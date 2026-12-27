@@ -33,13 +33,13 @@ export interface SimulatorApp {
   relaunch: boolean;
   /** the app open is not the one chosen, or not in this version: only a launch shows the choice */
   outdated: boolean;
-  /** of the app launched from Atrium, on the device shown: one opened another way is not seen, so `idle` and `stopped` do not say that none runs */
+  /** of the app launched from Snowkite, on the device shown: one opened another way is not seen, so `idle` and `stopped` do not say that none runs */
   phase: 'idle' | 'launching' | 'running' | 'stopped' | 'crashed' | 'failed';
   step: AppStep | null;
   /** the file being compiled, '' between two */
   file: string;
   since: number;
-  /** the files compiled since the launch (tasks, for Gradle); none from an older Atrium */
+  /** the files compiled since the launch (tasks, for Gradle); none from an older Snowkite */
   built?: number;
   /** a past launch like the one under way, null when none is known */
   usual?: PastLaunch | null;
@@ -49,7 +49,7 @@ export interface SimulatorApp {
   errors: BuildError[];
   /** the end of what the failed step printed */
   output: string;
-  /** the code's server is Open Space's, the user's own (never stopped), or none */
+  /** the code's server is Snowkite's, the user's own (never stopped), or none */
   metro: 'ours' | 'theirs' | null;
   /** the same app on the devices put beside the session's own, by their udid */
   beside: Record<string, BesideState>;

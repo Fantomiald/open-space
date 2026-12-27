@@ -158,12 +158,12 @@ to be carried with an application that uses them.
 MPL-2.0 asks that changes to its own files be published, not the application's. No GPL or LGPL applies: where they
 appear it is as one choice beside a permissive one.
 
-Atrium's own window adds web views through `wry`, which brings MPL-2.0 crates too (see `native/NOTICES.md`); the Rune counts above are for a bare application.
+Snowkite's own window adds web views through `wry`, which brings MPL-2.0 crates too (see `native/NOTICES.md`); the Rune counts above are for a bare application.
 
 The GPUI window's own tree is larger (949 crates, 548 on macOS) because it adds a web view: that brings four more
 MPL-2.0 crates through `wry` (`cssparser`, `cssparser-macros`, `selectors`, `dtoa-short`), not in the macOS tree.
 
-The npm side of Atrium (the server and the page) is not looked at here.
+The npm side of Snowkite (the server and the page) is not looked at here.
 
 ## Open reports that touch us
 
@@ -171,7 +171,7 @@ Open on 22 December, found by searching titles (tray, always on top, notificatio
 memory, webview, updater). This is what a title search shows, not a review of every report. Open reports in all:
 Rune 202, GPUI Kit 39, GPUI 254.
 
-| Report | What it is for Atrium |
+| Report | What it is for Snowkite |
 | --- | --- |
 | [rune#11497](https://github.com/anomalyco/rune/issues/11497) | GNOME Wayland: no always on top, no window on every desktop (the windows taken out) |
 | [rune#11303](https://github.com/anomalyco/rune/issues/11303) | Linux tray: a menu click cannot bring the window forward |

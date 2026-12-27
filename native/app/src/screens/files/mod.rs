@@ -14,22 +14,22 @@ mod tests;
 
 use std::collections::{BTreeMap, HashMap};
 
-use atrium_core::protocol::{ClientMessage, FileOutcome, Message, Session, Unreadable};
-use atrium_core::rules::machines::machine_of;
-use atrium_core::state::desk::{self, ToastKind};
-use atrium_core::state::store::Connection;
-use atrium_core::state::workspace::files::{Explorer, move_paths, preview_of};
-use atrium_core::state::workspace::reach_of;
-use atrium_core::state::workspace::{self, files};
-use atrium_core::state::{Change, Effects, State, store};
-use atrium_core::words::t;
 use rune::{Cx, El, TextEdit, Tx, col, el, row};
 use serde_json::{Value, json};
+use snowkite_core::protocol::{ClientMessage, FileOutcome, Message, Session, Unreadable};
+use snowkite_core::rules::machines::machine_of;
+use snowkite_core::state::desk::{self, ToastKind};
+use snowkite_core::state::store::Connection;
+use snowkite_core::state::workspace::files::{Explorer, move_paths, preview_of};
+use snowkite_core::state::workspace::reach_of;
+use snowkite_core::state::workspace::{self, files};
+use snowkite_core::state::{Change, Effects, State, store};
+use snowkite_core::words::t;
 
 use crate::kit::frames::ResizeHandle;
 use crate::screens::shared::marks::can;
 use crate::theme::sizes;
-use crate::{Atrium, Panel, Place};
+use crate::{Panel, Place, Snowkite};
 
 /// The tree's width: the least, the usual one, and the part of the panel it never passes.
 const TREE: (f32, f32) = (160.0, 240.0);
@@ -79,35 +79,35 @@ struct View {
     asked: u64,
 }
 
-fn session<'a>(app: &'a Atrium, id: &str) -> Option<&'a Session> {
+fn session<'a>(app: &'a Snowkite, id: &str) -> Option<&'a Session> {
     app.state.sessions().iter().find(|session| session.id == id)
 }
 
-fn explorer<'a>(app: &'a Atrium, id: &str) -> &'a Explorer {
+fn explorer<'a>(app: &'a Snowkite, id: &str) -> &'a Explorer {
     app.state.workspace.files.explorer(id)
 }
 
 /// Whether this window and the session's computer may be asked this.
-fn may(app: &Atrium, id: &str, kind: &str) -> bool {
+fn may(app: &Snowkite, id: &str, kind: &str) -> bool {
     can(&app.state.store, kind, machine_of(id))
 }
 
-fn view<'a>(app: &'a mut Atrium, id: &str) -> &'a mut View {
+fn view<'a>(app: &'a mut Snowkite, id: &str) -> &'a mut View {
     app.files.views.entry(id.to_owned()).or_default()
 }
 
-fn last_error(app: &Atrium) -> u64 {
+fn last_error(app: &Snowkite) -> u64 {
     app.state.desk.ui().toasts.iter().filter(|toast| toast.kind == ToastKind::Error).map(|toast| toast.id).max().unwrap_or(0)
 }
 
 /// One of the functions of the state, and the places told what it changed.
-fn act(app: &mut Atrium, tx: &mut Tx, act: impl FnOnce(&mut files::Files, &store::Store, &mut Effects)) {
+fn act(app: &mut Snowkite, tx: &mut Tx, act: impl FnOnce(&mut files::Files, &store::Store, &mut Effects)) {
     let ((), effects) = app.state.edit(|State { workspace, store, .. }, effects| act(&mut workspace.files, store, effects));
     app.apply(effects, tx);
 }
 
 /// What is typed in the open file is put aside before another takes its place.
-fn put_aside(app: &mut Atrium, id: &str) {
+fn put_aside(app: &mut Snowkite, id: &str) {
     let error = last_error(app);
     let kept = explorer(app, id).file.as_ref().and_then(|file| Some((file.disk.path.clone(), (file.draft.clone()?, file.disk.version.clone()))));
     let view = view(app, id);
@@ -115,7 +115,7 @@ fn put_aside(app: &mut Atrium, id: &str) {
     view.asked = error;
 }
 
-fn open(app: &mut Atrium, id: &str, path: &str, tx: &mut Tx) {
+fn open(app: &mut Snowkite, id: &str, path: &str, tx: &mut Tx) {
     if explorer(app, id).file.as_ref().is_none_or(|file| file.disk.path != path) {
         put_aside(app, id);
         act(app, tx, |files, store, effects| files.open(id, path, store, effects));
@@ -124,7 +124,7 @@ fn open(app: &mut Atrium, id: &str, path: &str, tx: &mut Tx) {
 }
 
 /// Brings the panel up to what the state says of its files.
-fn follow(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn follow(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     // still open, the one that was to take its place never asked for: nothing is put aside
     if let Some(path) = explorer(app, id).file.as_ref().filter(|file| file.draft.is_some()).map(|file| file.disk.path.clone()) {
         view(app, id).aside.remove(&path);
@@ -172,7 +172,7 @@ fn follow(app: &mut Atrium, id: &str, tx: &mut Tx) {
 
 /// What had been typed in the file just read, back in it. The session wrote it meanwhile: it is asked whose text stays,
 /// as after a refused save.
-fn take_back(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn take_back(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let Some(file) = &explorer(app, id).file else { return };
     let Some(text) = file.disk.text.clone().filter(|_| !file.loading && file.draft.is_none()) else { return };
     let disk = file.disk.clone();
@@ -184,7 +184,7 @@ fn take_back(app: &mut Atrium, id: &str, tx: &mut Tx) {
 }
 
 /// Reads the folder and the file again: as the panel opens, at the end of each turn, and once the computer is back.
-fn read(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn read(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let store = &app.state.store;
     let reach = if store.connection() == Connection::Live { reach_of(store, machine_of(id)) } else { None };
     let now = reach.zip(session(app, id).map(|session| session.turns));
@@ -198,7 +198,7 @@ fn read(app: &mut Atrium, id: &str, tx: &mut Tx) {
 }
 
 /// Shows the line asked for once its file is read and its text drawn in this window, and puts the keyboard there.
-fn go_to(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn go_to(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let explorer = explorer(app, id);
     let Some((file, asked)) = explorer.file.as_ref().zip(explorer.go_to.as_ref()).filter(|(file, asked)| !file.loading && file.disk.path == asked.path) else { return };
     let Some(shown) = app.files.views.get(id).filter(|view| view.shown && view.window.as_deref() == tx.window_key()) else { return };
@@ -213,17 +213,17 @@ fn go_to(app: &mut Atrium, id: &str, tx: &mut Tx) {
     act(app, tx, |files, _, effects| files.line_shown(id, effects));
 }
 
-fn tree_width(app: &Atrium, view: &View) -> f32 {
+fn tree_width(app: &Snowkite, view: &View) -> f32 {
     let kept = view.tree.or_else(|| app.state.desk.kept("filesTree").and_then(Value::as_f64).map(|width| width as f32));
     kept.unwrap_or(TREE.1).clamp(TREE.0, (view.width * MOST).max(TREE.0))
 }
 
 impl Place for Files {
-    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         tree::removal(app, cx)
     }
 
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         match change {
             Change::Workspace(workspace::Change::Files(id)) => follow(app, id, tx),
             Change::Store(store::Change::Server | store::Change::Machines | store::Change::Sessions | store::Change::Session(_)) => {
@@ -248,7 +248,7 @@ impl Place for Files {
         }
     }
 
-    fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, _: f64, tx: &mut Tx) -> bool {
         let asked: Vec<String> = app.files.views.keys().filter(|id| explorer(app, id).go_to.is_some()).cloned().collect();
         for id in asked {
             go_to(app, &id, tx);
@@ -267,7 +267,7 @@ impl Place for Files {
 
 impl Panel for Files {
     /// The files of the folder of this session.
-    fn of(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
+    fn of(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
         let Some(session) = session(app, id) else { return el() };
         let theme = &app.look.theme;
         let c = &theme.colors;
@@ -282,19 +282,19 @@ impl Panel for Files {
             .w_full()
             .h_full()
             .min_h(0.0)
-            .on_layout_tx(move |app: &mut Atrium, [_, _, width, _]: [f32; 4], _: &mut Tx| {
+            .on_layout_tx(move |app: &mut Snowkite, [_, _, width, _]: [f32; 4], _: &mut Tx| {
                 if width > 0.0 {
                     self::view(app, &sized).width = width;
                 }
             })
-            .on_mount(move |app: &mut Atrium, tx: &mut Tx| {
+            .on_mount(move |app: &mut Snowkite, tx: &mut Tx| {
                 let file = explorer(app, &opened).file.is_some();
                 let view = self::view(app, &opened);
                 (view.shown, view.file_side, view.window) = (true, file, tx.window_key().map(str::to_owned));
                 follow(app, &opened, tx);
                 read(app, &opened, tx);
             })
-            .on_unmount(move |app: &mut Atrium, _: &mut Tx| {
+            .on_unmount(move |app: &mut Snowkite, _: &mut Tx| {
                 if let Some(view) = app.files.views.get_mut(&closed) {
                     (view.shown, view.read) = (false, None);
                 }
@@ -314,13 +314,13 @@ impl Panel for Files {
         let width = tree_width(app, view);
         let (moved, ended) = (id.to_owned(), id.to_owned());
         let edge = ResizeHandle::new(&format!("files-{id}-split"), words.resize, width, TREE.0..=(view.width * MOST).max(TREE.0))
-            .on_move(move |app: &mut Atrium, width, _| self::view(app, &moved).tree = Some(width.round()))
-            .on_end(move |app: &mut Atrium, tx| {
+            .on_move(move |app: &mut Snowkite, width, _| self::view(app, &moved).tree = Some(width.round()))
+            .on_end(move |app: &mut Snowkite, tx| {
                 if let Some(width) = self::view(app, &ended).tree.take() {
                     app.act(tx, |desk| desk.keep("filesTree", json!(width)));
                 }
             })
-            .on_reset(|app: &mut Atrium, tx| app.act(tx, |desk| desk.keep("filesTree", json!(TREE.1))));
+            .on_reset(|app: &mut Snowkite, tx| app.act(tx, |desk| desk.keep("filesTree", json!(TREE.1))));
         whole
             .child(side.w(width).child(tree::pane(app, session, view)))
             .child(el().w(sizes::BORDER).h_full().fill(c.border))
@@ -329,7 +329,7 @@ impl Panel for Files {
     }
 }
 
-fn reveal(app: &mut Atrium, id: &str, path: &str, tx: &mut Tx) {
+fn reveal(app: &mut Snowkite, id: &str, path: &str, tx: &mut Tx) {
     let message = ClientMessage::RevealFile { session_id: id.to_owned(), path: path.to_owned() };
     app.act(tx, |desk| desk.send(&message));
 }

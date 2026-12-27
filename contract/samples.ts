@@ -714,14 +714,14 @@ const mod = {
   logo: 'github', catalog: { id: 'sales', version: 2 }, connection: 'jira' as const, addedAt: at, opened: true, uses: 'gh', connected: true,
   making: { request: 'Today’s sales', at, written: false }, madeIn: 40_000,
 };
-/** a mod Atrium ships, told once at the start */
+/** a mod Snowkite ships, told once at the start */
 const catalogMod = {
   id: 'jira', version: 1, name: { fr: 'Jira', en: 'Jira' }, description: { fr: 'Les tickets', en: 'The tickets' }, icon: 'ticket' as const, width: 900, height: 600, refresh: 300, connection: 'jira' as const,
   env: [{ name: 'JIRA_SITE', label: { fr: 'Adresse', en: 'Address' }, url: 'https://example.com/keys', example: 'acme.atlassian.net', plain: true as const }],
 };
 const computer = {
   on: true, phase: 'waiting' as const, app: { bundleId: 'com.example.app', name: 'Example' }, card: { id: 'card-1', app: { bundleId: 'com.example.app', name: 'Example' }, once: true, always: true, asked: { kind: 'open' as const }, reason: 'new' as const },
-  holder: sessionId, hidden: 'password' as const, missing: ['screen' as const], host: 'Atrium', failure: 'The driver stopped.',
+  holder: sessionId, hidden: 'password' as const, missing: ['screen' as const], host: 'Snowkite', failure: 'The driver stopped.',
 };
 const deviceScope = { messages: ['send' as const, 'log' as const], preferences: ['language' as const], full: true as const };
 const machine = { id: machineId, name: 'Box', address: 'box.example.ts.net', state: 'online' as const, version: '2.7.1', seenAt: at };
@@ -875,7 +875,7 @@ const bareHello: Bare<Said<'hello'>> = {
 const leanHello: Said<'hello'> = {
   ...bareHello, sessions: [leanSession], commands: [{ name: 'clear' }], folderCommands: { [cwd]: [{ name: 'clear' }] }, models: [{ value: 'default', label: 'Default', efforts: [] }],
   quota: bareQuota, crew: [{ name: 'Robin' }], workerDetails: { codex: { models: [], limits: [] } }, limitQuestions: [{ id: 'limit-2', account: '', direction: 'back', resetsAt: null, sessions: [] }],
-  machines: [{ id: machineId, name: 'Box', state: 'offline', sessions: [] }], computers: { [sessionId]: { on: false, phase: 'off', app: null, card: null, holder: null, hidden: null, missing: [], host: 'Atrium' } },
+  machines: [{ id: machineId, name: 'Box', state: 'offline', sessions: [] }], computers: { [sessionId]: { on: false, phase: 'off', app: null, card: null, holder: null, hidden: null, missing: [], host: 'Snowkite' } },
   device: { id: deviceId, name: 'Phone', scope: { messages: [], preferences: [] } },
   simulators: { [sessionId]: bareSimulator }, simulatorApps: { [sessionId]: bareSimulatorApp }, modCatalog: [],
   // a linked device never sees the line that launches an added agent

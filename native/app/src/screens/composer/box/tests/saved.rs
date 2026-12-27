@@ -78,7 +78,7 @@ fn eight_lines_at_most_with_the_prompts() {
 #[test]
 fn a_new_session_is_offered_the_prompts_but_no_terminal_command() {
     let mut desk = desk();
-    desk.window.rt.update(|app, tx| app.act(tx, |desk| desk.open_new_session(Some(atrium_core::state::desk::NewSessionDraft::default()))));
+    desk.window.rt.update(|app, tx| app.act(tx, |desk| desk.open_new_session(Some(snowkite_core::state::desk::NewSessionDraft::default()))));
     desk.window.frame();
     desk.window.frame();
     desk.types("/");

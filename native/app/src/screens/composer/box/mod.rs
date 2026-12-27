@@ -17,14 +17,14 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use atrium_core::protocol::{ImageUpload, SendKey, Session, TeamRun};
-use atrium_core::state::store::drafts::{LAUNCHER_DRAFT, run_draft};
-use atrium_core::state::{Change, desk, rewind, store, teams};
 use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx, col};
+use snowkite_core::protocol::{ImageUpload, SendKey, Session, TeamRun};
+use snowkite_core::state::store::drafts::{LAUNCHER_DRAFT, run_draft};
+use snowkite_core::state::{Change, desk, rewind, store, teams};
 
 use crate::screens::composer::dictation;
 use crate::screens::new_session;
-use crate::{Atrium, Panel, Place};
+use crate::{Panel, Place, Snowkite};
 use files::Files;
 use offers::People;
 
@@ -192,7 +192,7 @@ impl MessageBox {
 }
 
 /// The field "@" and "/" are typed in for `id`: the launcher keeps its own.
-pub(super) fn edit_of<'a>(app: &'a Atrium, id: &str) -> Option<&'a TextEdit> {
+pub(super) fn edit_of<'a>(app: &'a Snowkite, id: &str) -> Option<&'a TextEdit> {
     match id {
         LAUNCHER_DRAFT => Some(new_session::field(app)),
         _ => app.message_box.drafts.get(id).map(|draft| &draft.edit),
@@ -200,22 +200,22 @@ pub(super) fn edit_of<'a>(app: &'a Atrium, id: &str) -> Option<&'a TextEdit> {
 }
 
 /// Whether Enter alone breaks the line: the settings keep sending for Enter with the modifier.
-fn enter_breaks(app: &Atrium) -> bool {
+fn enter_breaks(app: &Snowkite) -> bool {
     app.state.store.preferences().is_some_and(|preferences| preferences.send_key == Some(SendKey::Mod))
 }
 
 /// Whether this key sends whatever the settings say and whatever is offered over the field of `id`: Enter with Command or
 /// Control, where Rune knows only one of the two on a Mac.
-pub fn sends(app: &Atrium, id: &str, event: &KeyEvent) -> bool {
+pub fn sends(app: &Snowkite, id: &str, event: &KeyEvent) -> bool {
     let mods = event.mods;
     event.key == Key::Enter && !mods.shift && (mods.cmd || mods.ctrl) && !edit_of(app, id).is_some_and(TextEdit::is_composing)
 }
 
 /// A field that is not a box's own, given the lists and the paste of one; `id` is the draft its files go in. Its own
 /// `on_input_change` calls [`typed`], and [`grown`] draws what it names.
-pub fn assisted(app: &Atrium, id: &str, input: El) -> El {
+pub fn assisted(app: &Snowkite, id: &str, input: El) -> El {
     let pasted = id.to_owned();
-    let input = input.return_inserts_newline(enter_breaks(app)).on_input_paste(move |app: &mut Atrium, content, tx| files::paste(app, &pasted, content, tx));
+    let input = input.return_inserts_newline(enter_breaks(app)).on_input_paste(move |app: &mut Snowkite, content, tx| files::paste(app, &pasted, content, tx));
     match offers::chosen(app, id) {
         Some(line) => input.expanded(true).controls(offers::list_key(id)).active_descendant(line),
         None => input.expanded(false),
@@ -225,11 +225,11 @@ pub fn assisted(app: &Atrium, id: &str, input: El) -> El {
 /// `field` with the keys of its list, and the mark the list is drawn beside.
 pub fn assisted_box(id: &str, field: El) -> El {
     let keyed = id.to_owned();
-    col().w_full().on_key_preview(move |app: &mut Atrium, event, tx| offers::key(app, &keyed, event, tx)).child(field::over(id)).child(field)
+    col().w_full().on_key_preview(move |app: &mut Snowkite, event, tx| offers::key(app, &keyed, event, tx)).child(field::over(id)).child(field)
 }
 
 /// Writes what the box of `id` holds, and keeps it for the next start.
-fn write(app: &mut Atrium, id: &str, words: &str, tx: &mut Tx) {
+fn write(app: &mut Snowkite, id: &str, words: &str, tx: &mut Tx) {
     let edit = &mut app.message_box.draft(id).edit;
     if edit.text != words {
         // an undo away, unlike `replace_text`
@@ -240,18 +240,18 @@ fn write(app: &mut Atrium, id: &str, words: &str, tx: &mut Tx) {
 }
 
 /// Writes dictated words in the box of `id`, its caret at `caret`.
-pub(super) fn dictated(app: &mut Atrium, id: &str, words: &str, caret: usize, tx: &mut Tx) {
+pub(super) fn dictated(app: &mut Snowkite, id: &str, words: &str, caret: usize, tx: &mut Tx) {
     write(app, id, words, tx);
     app.message_box.draft(id).edit.set_caret(caret);
 }
 
 /// Sends what the box of `id` holds, as Enter does in it.
-pub(super) fn submit(app: &mut Atrium, id: &str, tx: &mut Tx) {
+pub(super) fn submit(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     send::submit(app, id, tx);
 }
 
 /// Keeps what is typed for the next start.
-pub fn keep(app: &mut Atrium, id: &str, tx: &mut Tx) {
+pub fn keep(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     if id == LAUNCHER_DRAFT {
         return new_session::keep(app, tx);
     }
@@ -260,7 +260,7 @@ pub fn keep(app: &mut Atrium, id: &str, tx: &mut Tx) {
 }
 
 /// Reads the draft of `id` the first time it is needed.
-pub fn open(app: &mut Atrium, id: &str) {
+pub fn open(app: &mut Snowkite, id: &str) {
     if !app.message_box.drafts.contains_key(id) {
         let words = app.state.store.drafts().read(id).to_owned();
         app.message_box.draft(id).edit.replace_text(words);
@@ -268,7 +268,7 @@ pub fn open(app: &mut Atrium, id: &str) {
 }
 
 /// The draft of `id` was written by a rewind, its undo or the panel of the simulator: its field shows it, with the files that came back.
-fn read_again(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn read_again(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let words = app.state.store.drafts().read(id).to_owned();
     write(app, id, &words, tx);
     let attached = app.state.rewind.take_files(id);
@@ -282,7 +282,7 @@ fn read_again(app: &mut Atrium, id: &str, tx: &mut Tx) {
 }
 
 /// Words from elsewhere in the window go in the box of `id`, after those typed, and it takes the keyboard.
-pub fn fill(app: &mut Atrium, id: &str, words: &str, tx: &mut Tx) {
+pub fn fill(app: &mut Snowkite, id: &str, words: &str, tx: &mut Tx) {
     open(app, id);
     let typed = app.message_box.text(id).trim_end();
     let next = if typed.is_empty() || words.is_empty() { format!("{typed}{words}") } else { format!("{typed}\n\n{words}") };
@@ -290,27 +290,27 @@ pub fn fill(app: &mut Atrium, id: &str, words: &str, tx: &mut Tx) {
     focus(app, id, tx);
 }
 
-fn session<'a>(app: &'a Atrium, id: &str) -> Option<&'a Session> {
+fn session<'a>(app: &'a Snowkite, id: &str) -> Option<&'a Session> {
     app.state.sessions().iter().find(|session| session.id == id)
 }
 
 /// Says a word in the emptied field, for a moment.
-fn say(app: &mut Atrium, id: &str, word: &'static str, tx: &mut Tx) {
+fn say(app: &mut Snowkite, id: &str, word: &'static str, tx: &mut Tx) {
     app.message_box.draft(id).said = Some((word, tx.clock() + SAID));
     tx.wake_after(Duration::from_secs_f64(SAID));
 }
 
 /// The run whose room the box `id` is in: it has the key of the run's draft.
-pub fn run_of<'a>(app: &'a Atrium, id: &str) -> Option<&'a TeamRun> {
+pub fn run_of<'a>(app: &'a Snowkite, id: &str) -> Option<&'a TeamRun> {
     app.state.teams.pipelines().runs.iter().find(|run| run_draft(&run.id) == id)
 }
 
-pub(super) fn is_run(app: &Atrium, id: &str) -> bool {
+pub(super) fn is_run(app: &Snowkite, id: &str) -> bool {
     run_of(app, id).is_some()
 }
 
 /// Gives the keyboard to the field of `id`, in this window.
-pub(super) fn focus(app: &Atrium, id: &str, tx: &mut Tx) {
+pub(super) fn focus(app: &Snowkite, id: &str, tx: &mut Tx) {
     if id == LAUNCHER_DRAFT {
         return tx.focus(new_session::FIELD, false);
     }
@@ -326,11 +326,11 @@ fn wall_now() -> f64 {
 
 impl Place for MessageBox {
     /// The list of commands, sessions or files, over everything that would cut it.
-    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         offers::list(app, cx)
     }
 
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         offers::ask_tools(app, tx);
         match change {
             Change::Store(store::Change::Sessions | store::Change::Session(_) | store::Change::Machines | store::Change::Preferences)
@@ -351,11 +351,11 @@ impl Place for MessageBox {
         }
     }
 
-    fn heard(app: &mut Atrium, message: &str, tx: &mut Tx) {
+    fn heard(app: &mut Snowkite, message: &str, tx: &mut Tx) {
         send::heard(app, message, tx);
     }
 
-    fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
         let mut changed = send::poll(app, tx) | files::poll(app, tx) | offers::poll(app, now, tx);
         let dictated: Vec<String> = app.message_box.drafts.keys().filter(|id| dictation::busy(app, id)).cloned().collect();
         for (id, draft) in &mut app.message_box.drafts {
@@ -375,7 +375,7 @@ impl Place for MessageBox {
 }
 
 /// The sessions shown changed: each has its draft, and what is lost with a session is said.
-fn follow(app: &mut Atrium, tx: &mut Tx) {
+fn follow(app: &mut Snowkite, tx: &mut Tx) {
     let shown = app.state.desk.held().to_vec();
     for id in &shown {
         open(app, id);
@@ -417,7 +417,7 @@ fn follow(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// Says that a session went with text that was not sent.
-fn say_removed(app: &mut Atrium, tx: &mut Tx) {
+fn say_removed(app: &mut Snowkite, tx: &mut Tx) {
     match app.state.opened() {
         Some(open) => app.message_box.draft(open).note = Some(REMOVED),
         // no box shows to say it above
@@ -426,15 +426,15 @@ fn say_removed(app: &mut Atrium, tx: &mut Tx) {
 }
 
 impl Panel for MessageBox {
-    fn of(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
+    fn of(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
         above::composer(app, id, cx)
     }
 }
 
-/// One of Atrium's own commands, typed in the palette; false when it is not one.
-pub fn run_own_command(app: &mut Atrium, command: &str, tx: &mut Tx) -> bool {
+/// One of Snowkite's own commands, typed in the palette; false when it is not one.
+pub fn run_own_command(app: &mut Snowkite, command: &str, tx: &mut Tx) -> bool {
     let id = app.state.opened().map(str::to_owned);
     let provider = id.as_deref().and_then(|id| session(app, id)).and_then(|session| session.provider.clone());
-    let Some(own) = atrium_core::state::thread::commands::own_command(command, provider.as_deref()) else { return false };
+    let Some(own) = snowkite_core::state::thread::commands::own_command(command, provider.as_deref()) else { return false };
     commands::run(app, own.name, &own.argument, id.as_deref(), tx)
 }

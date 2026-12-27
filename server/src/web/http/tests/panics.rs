@@ -51,13 +51,13 @@ async fn answers_an_error_goes_on_and_logs_nothing_the_panic_carried() {
 /// The error output is a log too. Run in a process of its own: the hook is the whole process's.
 #[test]
 fn a_panic_says_where_it_happened_and_nothing_it_carried() {
-    if std::env::var_os("ATRIUM_TEST_PANIC").is_some() {
+    if std::env::var_os("SNOWKITE_TEST_PANIC").is_some() {
         crate::web::http::quiet_panics();
         let _ = std::thread::spawn(|| panic!("could not read {CARRIED}")).join();
         return;
     }
     let name = "web::http::tests::panics::a_panic_says_where_it_happened_and_nothing_it_carried";
-    let ran = Command::new(std::env::current_exe().unwrap()).args(["--exact", name, "--nocapture"]).env("ATRIUM_TEST_PANIC", "1").output().unwrap();
+    let ran = Command::new(std::env::current_exe().unwrap()).args(["--exact", name, "--nocapture"]).env("SNOWKITE_TEST_PANIC", "1").output().unwrap();
     let said = format!("{}{}", String::from_utf8_lossy(&ran.stdout), String::from_utf8_lossy(&ran.stderr));
     assert!(ran.status.success() && said.contains("1 passed"), "{said}");
     assert!(said.contains("panicked at ") && said.contains("panics.rs:"), "{said}");

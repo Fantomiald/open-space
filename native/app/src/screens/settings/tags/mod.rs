@@ -14,17 +14,17 @@ mod tests;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use atrium_core::protocol::{ClientMessage, CodeRepo, Preferences, RuleAction, RuleActionKind, RuleCondition, RuleTextField, SavedTag, Session, TagRules};
-use atrium_core::rules::js;
-use atrium_core::rules::tag_rules::{RuleSubject, SeenFolder, WorktreeBranch, seen_repos};
-use atrium_core::rules::tags::{MAX_TAG, fold_tag, parse_saved_tags};
-use atrium_core::state::desk::{self, ToastKind};
-use atrium_core::state::{Change, store};
-use atrium_core::words::t;
 use rune::{TextEdit, Tx};
+use snowkite_core::protocol::{ClientMessage, CodeRepo, Preferences, RuleAction, RuleActionKind, RuleCondition, RuleTextField, SavedTag, Session, TagRules};
+use snowkite_core::rules::js;
+use snowkite_core::rules::tag_rules::{RuleSubject, SeenFolder, WorktreeBranch, seen_repos};
+use snowkite_core::rules::tags::{MAX_TAG, fold_tag, parse_saved_tags};
+use snowkite_core::state::desk::{self, ToastKind};
+use snowkite_core::state::{Change, store};
+use snowkite_core::words::t;
 
 use crate::screens::settings::main as settings;
-use crate::{Atrium, Place};
+use crate::{Place, Snowkite};
 
 use editor::Editing;
 pub use rules::rules;
@@ -103,7 +103,7 @@ impl Tags {
 
 /// `~/…` for a folder of the home, as the rules are read.
 fn relative(folder: &str) -> String {
-    atrium_core::help::format::home_relative(folder)
+    snowkite_core::help::format::home_relative(folder)
 }
 
 fn last_part(folder: &str) -> &str {
@@ -111,12 +111,12 @@ fn last_part(folder: &str) -> &str {
 }
 
 /// The two settings as they are being changed, none while the settings are closed.
-fn kept(app: &Atrium) -> Option<Kept> {
+fn kept(app: &Snowkite) -> Option<Kept> {
     let now = settings::draft(app)?;
     Some(Kept { rules: now.tag_rules.clone().unwrap_or_default(), tags: app.tags.tags.clone() })
 }
 
-fn change(app: &mut Atrium, tx: &mut Tx, edit: impl FnOnce(&mut Kept)) {
+fn change(app: &mut Snowkite, tx: &mut Tx, edit: impl FnOnce(&mut Kept)) {
     let Some(before) = kept(app) else { return };
     let mut next = before.clone();
     edit(&mut next);
@@ -137,12 +137,12 @@ fn change(app: &mut Atrium, tx: &mut Tx, edit: impl FnOnce(&mut Kept)) {
     });
 }
 
-fn send(app: &Atrium, message: ClientMessage) -> bool {
+fn send(app: &Snowkite, message: ClientMessage) -> bool {
     app.connected && serde_json::to_value(message).is_ok_and(|message| app.outbox.send(&message))
 }
 
 /// Tells the server the tags renamed, in their order. One it cannot be told waits for it.
-fn send_renames(app: &mut Atrium) {
+fn send_renames(app: &mut Snowkite) {
     while let Some((from, to)) = app.tags.renames.first().cloned() {
         if !send(app, ClientMessage::RenameTag { from, to }) {
             return;
@@ -152,7 +152,7 @@ fn send_renames(app: &mut Atrium) {
 }
 
 /// The screen goes. A name being typed is left; a tag the server cannot be told of is said, and told once it is back.
-fn leave(app: &mut Atrium, tx: &mut Tx) {
+fn leave(app: &mut Snowkite, tx: &mut Tx) {
     name_left(app, tx);
     app.tags.open = None;
     let why = t().settings.no_server;
@@ -163,7 +163,7 @@ fn leave(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// The settings are not as they were read: what is not being typed here follows.
-fn told(app: &mut Atrium, tx: &mut Tx) {
+fn told(app: &mut Snowkite, tx: &mut Tx) {
     let Some(now) = settings::draft(app) else { return };
     let (rules, said) = (now.tag_rules.clone().unwrap_or_default(), now.saved_tags.clone().unwrap_or_default());
     if let Some(editing) = &mut app.tags.editing {
@@ -189,7 +189,7 @@ fn told(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// A rule was asked for from a session: a new one opens, with what is known of it.
-fn turned(app: &mut Atrium, tx: &mut Tx) {
+fn turned(app: &mut Snowkite, tx: &mut Tx) {
     let ui = app.state.desk.ui();
     if !ui.settings_open || ui.rule_draft.is_none() {
         return;
@@ -219,7 +219,7 @@ fn turned(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// The name of a tag was typed again and is left: the tag has it wherever it is.
-fn name_left(app: &mut Atrium, tx: &mut Tx) {
+fn name_left(app: &mut Snowkite, tx: &mut Tx) {
     let Some((at, from)) = app.tags.named.take() else { return };
     let to = app.tags.tags.get(at).map(|tag| js::trim(&tag.name).to_owned()).unwrap_or_default();
     if from.is_empty() || to.is_empty() || from == to {
@@ -259,7 +259,7 @@ struct Subject<'a> {
     rule: RuleSubject,
 }
 
-fn subjects(app: &Atrium) -> Vec<Subject<'_>> {
+fn subjects(app: &Snowkite) -> Vec<Subject<'_>> {
     let all = app.state.sessions().iter().filter(|session| session.team.is_none());
     all.map(|session| Subject {
         session,
@@ -284,7 +284,7 @@ fn seen(subjects: &[Subject]) -> Vec<SeenFolder> {
 }
 
 impl Place for Tags {
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         match change {
             Change::Store(store::Change::Preferences) => told(app, tx),
             Change::Store(store::Change::Sessions | store::Change::Session(_)) => app.tags.hits.borrow_mut().clear(),
@@ -301,7 +301,7 @@ impl Place for Tags {
         }
     }
 
-    fn poll(app: &mut Atrium, _: f64, _: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, _: f64, _: &mut Tx) -> bool {
         if app.connected && !app.tags.renames.is_empty() {
             send_renames(app);
         }

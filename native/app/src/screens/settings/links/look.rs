@@ -3,10 +3,10 @@
 
 use rune::{Color, Cx, El, LiveRegion, Span, TextEdit, TextStyle, Tx, col, el, rich, row, text};
 
-use atrium_core::rules::js;
+use snowkite_core::rules::js;
 
 use super::Links;
-use crate::Atrium;
+use crate::Snowkite;
 use crate::icons;
 use crate::kit::{Button, Copied, Field, shown};
 use crate::screens::settings::main::look::{PHONE, PHONE_SIDE, Row};
@@ -27,7 +27,7 @@ pub struct Look<'a> {
 }
 
 impl<'a> Look<'a> {
-    pub fn new(app: &'a Atrium, key: &str, cx: &Cx<Atrium>) -> Self {
+    pub fn new(app: &'a Snowkite, key: &str, cx: &Cx<Snowkite>) -> Self {
         let room = cx.layout_size(key).map_or_else(|| cx.window_width() - 346.0, |[width, _]| width);
         Self { theme: &app.look.theme, phone: cx.window_width() <= PHONE, narrow: room <= NARROW }
     }
@@ -162,7 +162,7 @@ impl<'a> Look<'a> {
         let place = before.len()..before.len() + link.len();
         let span = Span::new(place.start, place.end).color(c.accent).underline(c.accent);
         rich(format!("{before}{link}{after}"), vec![span]).font(sizes::SMALL.lh(18.0)).color(c.text_muted).wrap().link(rune::Link::new(place, url)).on_link(
-            |_: &mut Atrium, url, tx: &mut Tx| {
+            |_: &mut Snowkite, url, tx: &mut Tx| {
                 // refused by the system: the address is written there to be read
                 let _ = tx.open_url(url);
             },
@@ -207,19 +207,19 @@ impl Column {
 pub const BODY: TextStyle = sizes::BODY.lh(sizes::TEXT_SM * sizes::LEADING);
 
 /// A value to copy whole. `block`: all of it is shown.
-pub fn copyable(app: &Atrium, key: &str, words: &str, block: bool) -> El {
+pub fn copyable(app: &Snowkite, key: &str, words: &str, block: bool) -> El {
     shown::copyable(words, block, copy(app, key, words), &app.look.theme)
 }
 
 /// The same with its button under it, for an address longer than its line.
-pub fn copyable_below(app: &Atrium, key: &str, words: &str) -> El {
+pub fn copyable_below(app: &Snowkite, key: &str, words: &str) -> El {
     let c = &app.look.theme.colors;
     let value = text(words.to_owned()).font(sizes::SMALL.mono().lh(18.0)).color(c.text).wrap_anywhere().w_full().selectable(true);
     let ground = col().w_full().px(12.0).py(8.0).radius(sizes::RADIUS_MD).border(1.0, c.border).fill(c.canvas).child(value);
     col().w_full().gap(8.0).items_start().child(ground).child(copy(app, key, words).build(&app.look.theme))
 }
 
-fn copy(app: &Atrium, key: &str, words: &str) -> Button {
+fn copy(app: &Snowkite, key: &str, words: &str) -> Button {
     let other = Copied::default();
     let copied = app.links.open.copied.as_ref().filter(|(ours, _)| ours == key).map_or(&other, |(_, copied)| copied);
     let id = key.to_owned();
@@ -227,7 +227,7 @@ fn copy(app: &Atrium, key: &str, words: &str) -> Button {
 }
 
 /// Lets a closure be known to give back what it is given.
-fn returns<F: for<'a> Fn(&'a mut Atrium) -> &'a mut Copied + Clone>(kept: F) -> F {
+fn returns<F: for<'a> Fn(&'a mut Snowkite) -> &'a mut Copied + Clone>(kept: F) -> F {
     kept
 }
 
@@ -241,9 +241,9 @@ fn kept<'a>(links: &'a mut Links, key: &str) -> &'a mut Copied {
 }
 
 /// The field of a name, kept to `MAX_NAME`.
-pub fn name_field(key: &str, label: &str, edit: &TextEdit, of: impl for<'a> Fn(&'a mut Atrium) -> &'a mut TextEdit + Clone + 'static) -> Field {
+pub fn name_field(key: &str, label: &str, edit: &TextEdit, of: impl for<'a> Fn(&'a mut Snowkite) -> &'a mut TextEdit + Clone + 'static) -> Field {
     let cut = of.clone();
-    Field::new(key, label, edit).on_edit(of).on_change(move |app: &mut Atrium, _: &mut Tx| {
+    Field::new(key, label, edit).on_edit(of).on_change(move |app: &mut Snowkite, _: &mut Tx| {
         let edit = cut(app);
         if js::len(&edit.text) > MAX_NAME {
             let short = js::slice(&edit.text, 0, MAX_NAME);

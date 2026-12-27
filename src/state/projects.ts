@@ -14,7 +14,7 @@ export interface Project { folder: string; path: string; machine?: string; name:
 
 const pathOf = (session: SessionInfo) => session.worktree?.home ?? session.checkout ?? session.cwd;
 
-/** The folder a session works for: the one asked for in the main checkout when it runs on a branch of its own, made by Open Space or not. */
+/** The folder a session works for: the one asked for in the main checkout when it runs on a branch of its own, made by Snowkite or not. */
 export const projectOf = (session: SessionInfo) => placeOf(session.machine, pathOf(session));
 
 /** Whether a session belongs to the project picked in the header ('' = all of them). */

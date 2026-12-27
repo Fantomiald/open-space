@@ -1,6 +1,6 @@
-{"t":"create","options":{"cwd":"/tmp/atrium/work/app","model":"sonnet","effort":"high","ultracode":false,"fastMode":false,"permissionMode":"plan","name":"Ada","text":"Hello","images":[{"mediaType":"image/png","data":"aGVsbG8="}],"files":["0123456789abcdef/notes.txt"],"trust":"folder","resumeId":"0f8fad5b-d9cb-469f-a165-70867728950e","isolate":{"base":"main"},"account":"work","agent":"reviewer","background":"pipeline","provider":"codex","providerModel":"gpt-5","ref":"r1","providerOptions":{"speed":"fast"}}}
-{"t":"create","options":{"cwd":"/tmp/atrium/work/app"},"machine":"box12345"}
-{"t":"conversations","cwd":"/tmp/atrium/work/app","query":"total"}
+{"t":"create","options":{"cwd":"/tmp/snowkite/work/app","model":"sonnet","effort":"high","ultracode":false,"fastMode":false,"permissionMode":"plan","name":"Ada","text":"Hello","images":[{"mediaType":"image/png","data":"aGVsbG8="}],"files":["0123456789abcdef/notes.txt"],"trust":"folder","resumeId":"0f8fad5b-d9cb-469f-a165-70867728950e","isolate":{"base":"main"},"account":"work","agent":"reviewer","background":"pipeline","provider":"codex","providerModel":"gpt-5","ref":"r1","providerOptions":{"speed":"fast"}}}
+{"t":"create","options":{"cwd":"/tmp/snowkite/work/app"},"machine":"box12345"}
+{"t":"conversations","cwd":"/tmp/snowkite/work/app","query":"total"}
 {"t":"send","sessionId":"sess-1","text":"Hello","images":[{"mediaType":"image/png","data":"aGVsbG8="}],"files":["0123456789abcdef/notes.txt"]}
 {"t":"send","sessionId":"sess-1","text":"Hello"}
 {"t":"answer","sessionId":"sess-1","requestId":"req-1","decision":"always"}
@@ -36,10 +36,10 @@
 {"t":"wake","sessionId":"sess-1"}
 {"t":"forget","sessionId":"sess-1","branch":"keep"}
 {"t":"forget","sessionId":"sess-1"}
-{"t":"folderInfo","cwd":"/tmp/atrium/work/app"}
+{"t":"folderInfo","cwd":"/tmp/snowkite/work/app"}
 {"t":"branch","sessionId":"sess-1","action":"merge"}
-{"t":"branches","cwd":"/tmp/atrium/work/app","machine":"box12345"}
-{"t":"cleanBranches","cwd":"/tmp/atrium/work/app","branches":[{"branch":"os/a","folder":null,"head":"0000000000000000000000000000000000000000","dirty":0},{"branch":"os/b","folder":"/tmp/atrium/work/app/.claude/worktrees/os-b","head":"0000000000000000000000000000000000000000","dirty":2}]}
+{"t":"branches","cwd":"/tmp/snowkite/work/app","machine":"box12345"}
+{"t":"cleanBranches","cwd":"/tmp/snowkite/work/app","branches":[{"branch":"os/a","folder":null,"head":"0000000000000000000000000000000000000000","dirty":0},{"branch":"os/b","folder":"/tmp/snowkite/work/app/.claude/worktrees/os-b","head":"0000000000000000000000000000000000000000","dirty":2}]}
 {"t":"log","sessionId":"sess-1","after":0}
 {"t":"getLogs"}
 {"t":"stopLogs"}
@@ -74,7 +74,7 @@
 {"t":"revealFile","sessionId":"sess-1","path":"src/a.ts"}
 {"t":"openIn","sessionId":"sess-1","target":"zed"}
 {"t":"findPaths","id":1,"query":"a","sessionId":"sess-1"}
-{"t":"findPaths","id":2,"query":"a","cwd":"/tmp/atrium/work/app"}
+{"t":"findPaths","id":2,"query":"a","cwd":"/tmp/snowkite/work/app"}
 {"t":"tune","sessionId":"sess-1","model":"opus","effort":"","ultracode":true,"fastMode":false,"permissionMode":"manual","options":{"speed":"fast"}}
 {"t":"tune","sessionId":"sess-1","effort":"max"}
 {"t":"remoteControl","sessionId":"sess-1","enabled":true}
@@ -105,12 +105,12 @@
 {"t":"modStoreGet","id":"demo","name":"count"}
 {"t":"modStoreSet","id":"demo","name":"count","value":{"clicks":2}}
 {"t":"automatonLog","runId":"run-1"}
-{"t":"saveTrigger","trigger":{"name":"Morning","cwd":"/tmp/atrium/work/app","prompt":"Say hello","kind":"cron","cron":"0 8 * * 1-5","enabled":true,"role":"","model":"","effort":"","permissionMode":"auto","remote":true,"browser":"","account":"","allowedTools":["Read"],"mayStart":[],"launchChoices":false,"team":"","messengers":[],"notifyDone":true,"maxCost":2,"maxMinutes":30,"catchUp":false,"once":false,"spawned":"close","restrict":{"plugins":[],"mcpServers":[],"claudeMd":[],"skills":[],"autoMemoryOff":false},"script":{"command":"echo ok","minutes":1,"keys":[],"cwd":"","give":true},"atOnce":1,"provider":"codex"}}
-{"t":"saveTrigger","id":"trig0001","trigger":{"name":"Morning","cwd":"/tmp/atrium/work/app","prompt":"Say hello","kind":"cron","cron":"0 8 * * 1-5","enabled":true,"role":"","model":"","effort":"","permissionMode":"auto","remote":true,"browser":"","account":"","allowedTools":["Read"],"mayStart":[],"launchChoices":false,"team":"","messengers":[],"notifyDone":true,"maxCost":2,"maxMinutes":30,"catchUp":false,"once":false,"spawned":"close","restrict":{"plugins":[],"mcpServers":[],"claudeMd":[],"skills":[],"autoMemoryOff":false},"script":{"command":"echo ok","minutes":1,"keys":[],"cwd":"","give":true},"atOnce":1,"provider":"codex"}}
+{"t":"saveTrigger","trigger":{"name":"Morning","cwd":"/tmp/snowkite/work/app","prompt":"Say hello","kind":"cron","cron":"0 8 * * 1-5","enabled":true,"role":"","model":"","effort":"","permissionMode":"auto","remote":true,"browser":"","account":"","allowedTools":["Read"],"mayStart":[],"launchChoices":false,"team":"","messengers":[],"notifyDone":true,"maxCost":2,"maxMinutes":30,"catchUp":false,"once":false,"spawned":"close","restrict":{"plugins":[],"mcpServers":[],"claudeMd":[],"skills":[],"autoMemoryOff":false},"script":{"command":"echo ok","minutes":1,"keys":[],"cwd":"","give":true},"atOnce":1,"provider":"codex"}}
+{"t":"saveTrigger","id":"trig0001","trigger":{"name":"Morning","cwd":"/tmp/snowkite/work/app","prompt":"Say hello","kind":"cron","cron":"0 8 * * 1-5","enabled":true,"role":"","model":"","effort":"","permissionMode":"auto","remote":true,"browser":"","account":"","allowedTools":["Read"],"mayStart":[],"launchChoices":false,"team":"","messengers":[],"notifyDone":true,"maxCost":2,"maxMinutes":30,"catchUp":false,"once":false,"spawned":"close","restrict":{"plugins":[],"mcpServers":[],"claudeMd":[],"skills":[],"autoMemoryOff":false},"script":{"command":"echo ok","minutes":1,"keys":[],"cwd":"","give":true},"atOnce":1,"provider":"codex"}}
 {"t":"deleteTrigger","id":"trig0001"}
 {"t":"restoreTrigger","id":"trig0001","at":1798045779312}
-{"t":"saveTeam","team":{"name":"Release","note":"","cwd":"/tmp/atrium/work/app","permissionMode":"auto","lead":{"name":"Lena","prompt":"","model":"","effort":""},"members":[{"id":"build","name":"Builder","job":"Builds","command":"","prompt":"Build it.","model":"sonnet","effort":"high","after":[]},{"id":"ship","name":"Shipper","job":"Releases","command":"","prompt":"","model":"","effort":"","after":["build"],"wait":{"kind":"pullRequest","event":"merged","from":"build","all":true,"repo":"app","label":"Merged"},"onKo":"lead","limit":{"minutes":30,"action":"notify"},"spot":{"x":10,"y":20}}],"spawned":"close"}}
-{"t":"saveTeam","id":"abc12345","team":{"name":"Release","note":"","cwd":"/tmp/atrium/work/app","permissionMode":"auto","lead":{"name":"Lena","prompt":"","model":"","effort":""},"members":[{"id":"build","name":"Builder","job":"Builds","command":"","prompt":"Build it.","model":"sonnet","effort":"high","after":[]},{"id":"ship","name":"Shipper","job":"Releases","command":"","prompt":"","model":"","effort":"","after":["build"],"wait":{"kind":"pullRequest","event":"merged","from":"build","all":true,"repo":"app","label":"Merged"},"onKo":"lead","limit":{"minutes":30,"action":"notify"},"spot":{"x":10,"y":20}}],"spawned":"close"}}
+{"t":"saveTeam","team":{"name":"Release","note":"","cwd":"/tmp/snowkite/work/app","permissionMode":"auto","lead":{"name":"Lena","prompt":"","model":"","effort":""},"members":[{"id":"build","name":"Builder","job":"Builds","command":"","prompt":"Build it.","model":"sonnet","effort":"high","after":[]},{"id":"ship","name":"Shipper","job":"Releases","command":"","prompt":"","model":"","effort":"","after":["build"],"wait":{"kind":"pullRequest","event":"merged","from":"build","all":true,"repo":"app","label":"Merged"},"onKo":"lead","limit":{"minutes":30,"action":"notify"},"spot":{"x":10,"y":20}}],"spawned":"close"}}
+{"t":"saveTeam","id":"abc12345","team":{"name":"Release","note":"","cwd":"/tmp/snowkite/work/app","permissionMode":"auto","lead":{"name":"Lena","prompt":"","model":"","effort":""},"members":[{"id":"build","name":"Builder","job":"Builds","command":"","prompt":"Build it.","model":"sonnet","effort":"high","after":[]},{"id":"ship","name":"Shipper","job":"Releases","command":"","prompt":"","model":"","effort":"","after":["build"],"wait":{"kind":"pullRequest","event":"merged","from":"build","all":true,"repo":"app","label":"Merged"},"onKo":"lead","limit":{"minutes":30,"action":"notify"},"spot":{"x":10,"y":20}}],"spawned":"close"}}
 {"t":"deleteTeam","id":"abc12345"}
 {"t":"launchTeam","id":"abc12345","task":"Ship it","account":"main"}
 {"t":"approveTeamMember","runId":"abc12345","memberId":"ship","go":false,"words":"Not yet"}
@@ -129,7 +129,7 @@
 {"t":"teamSay","runId":"abc12345","text":"Go on","images":[{"mediaType":"image/png","data":"aGVsbG8="}],"files":["0123456789abcdef/notes.txt"]}
 {"t":"triggerKeys","id":"trig0001","entries":[{"name":"DEMO_TOKEN","value":"made-up","scope":"project"}]}
 {"t":"saveKey","name":"DEMO_KEY","value":"made-up","scope":{"kind":"all"}}
-{"t":"saveKey","name":"DEMO_KEY","value":"made-up","scope":{"kind":"project","path":"/tmp/atrium/work/app"}}
+{"t":"saveKey","name":"DEMO_KEY","value":"made-up","scope":{"kind":"project","path":"/tmp/snowkite/work/app"}}
 {"t":"replaceKey","id":"key-1","value":"made-up"}
 {"t":"deleteKey","id":"key-1"}
 {"t":"saveMessenger","messenger":{"name":"Bot","token":"123456:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","allSessions":true,"markRelayed":false,"model":""}}
@@ -141,7 +141,7 @@
 {"t":"runTrigger","id":"trig0001","test":true,"body":"{\"made\":\"up\"}"}
 {"t":"runTrigger","id":"trig0001"}
 {"t":"cancelTriggerRun","id":"trig0001"}
-{"t":"agentRoles","cwd":"/tmp/atrium/work/app"}
+{"t":"agentRoles","cwd":"/tmp/snowkite/work/app"}
 {"t":"externalMcp","enabled":false}
 {"t":"search","id":3,"query":"total"}
 {"t":"costs","fresh":true}
@@ -204,28 +204,28 @@
 {"t":"retry","sessionId":"sess-1","model":"sonnet"}
 {"t":"showVersion","sessionId":"sess-1","version":0}
 {"t":"git","sessionId":"sess-1"}
-{"t":"gitFiles","sessionId":"sess-1","root":"/tmp/atrium/work/app","range":{"kind":"branch"}}
-{"t":"gitFiles","sessionId":"sess-1","root":"/tmp/atrium/work/app","range":{"kind":"commit","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}
-{"t":"gitFiles","sessionId":"sess-1","root":"/tmp/atrium/work/app","range":{"kind":"since","sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}
-{"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"commit","root":"/tmp/atrium/work/app","message":"Add the export","files":["src/a.ts"],"push":true}}
-{"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"commit","root":"/tmp/atrium/work/app","message":"Add the export","files":["src/a.ts"],"push":false,"branch":"export"}}
-{"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"push","root":"/tmp/atrium/work/app"}}
-{"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"update","root":"/tmp/atrium/work/app"}}
-{"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"update","root":"/tmp/atrium/work/app","own":true}}
-{"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"discard","root":"/tmp/atrium/work/app","path":"src/a.ts"}}
-{"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"restore","root":"/tmp/atrium/work/app","undo":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}
-{"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"suggest","root":"/tmp/atrium/work/app","files":["src/a.ts"],"for":"commit"}}
-{"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"suggest","root":"/tmp/atrium/work/app","files":[],"for":"pullRequest"}}
-{"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"open","root":"/tmp/atrium/work/app","title":"Export","body":"What it does","draft":false}}
-{"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"settle","root":"/tmp/atrium/work/app","files":["src/a.ts"]}}
-{"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"settle","root":"/tmp/atrium/work/app","files":["src/a.ts"],"own":true}}
-{"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"repair","root":"/tmp/atrium/work/app","output":"hook refused"}}
+{"t":"gitFiles","sessionId":"sess-1","root":"/tmp/snowkite/work/app","range":{"kind":"branch"}}
+{"t":"gitFiles","sessionId":"sess-1","root":"/tmp/snowkite/work/app","range":{"kind":"commit","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}
+{"t":"gitFiles","sessionId":"sess-1","root":"/tmp/snowkite/work/app","range":{"kind":"since","sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}
+{"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"commit","root":"/tmp/snowkite/work/app","message":"Add the export","files":["src/a.ts"],"push":true}}
+{"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"commit","root":"/tmp/snowkite/work/app","message":"Add the export","files":["src/a.ts"],"push":false,"branch":"export"}}
+{"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"push","root":"/tmp/snowkite/work/app"}}
+{"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"update","root":"/tmp/snowkite/work/app"}}
+{"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"update","root":"/tmp/snowkite/work/app","own":true}}
+{"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"discard","root":"/tmp/snowkite/work/app","path":"src/a.ts"}}
+{"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"restore","root":"/tmp/snowkite/work/app","undo":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}
+{"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"suggest","root":"/tmp/snowkite/work/app","files":["src/a.ts"],"for":"commit"}}
+{"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"suggest","root":"/tmp/snowkite/work/app","files":[],"for":"pullRequest"}}
+{"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"open","root":"/tmp/snowkite/work/app","title":"Export","body":"What it does","draft":false}}
+{"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"settle","root":"/tmp/snowkite/work/app","files":["src/a.ts"]}}
+{"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"settle","root":"/tmp/snowkite/work/app","files":["src/a.ts"],"own":true}}
+{"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"repair","root":"/tmp/snowkite/work/app","output":"hook refused"}}
 {"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"review"}}
 {"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"review","by":"codex"}}
-{"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"fixPoints","root":"/tmp/atrium/work/app"}}
-{"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"passReview","root":"/tmp/atrium/work/app"}}
-{"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"fly","root":"/tmp/atrium/work/app","on":true}}
-{"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"flyOption","root":"/tmp/atrium/work/app","option":"merge","on":false}}
+{"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"fixPoints","root":"/tmp/snowkite/work/app"}}
+{"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"passReview","root":"/tmp/snowkite/work/app"}}
+{"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"fly","root":"/tmp/snowkite/work/app","on":true}}
+{"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"flyOption","root":"/tmp/snowkite/work/app","option":"merge","on":false}}
 {"t":"gitAct","sessionId":"sess-1","id":"act-1","action":{"kind":"seen","point":"p1"}}
 {"t":"pr","sessionId":"sess-1","url":"https://github.com/acme/web/pull/7"}
 {"t":"pr","sessionId":"sess-1","url":"https://github.com/acme/web/pull/7","known":true}

@@ -76,7 +76,7 @@ fn finds_the_files_written_by_the_editing_tools() {
     assert_eq!(edited_files(&transcript), [file("c.ts"), file("n.ipynb"), file("a.ts")]);
 }
 
-/// finds the files an agent wrote in Open Space’s own log, then shows the same git diff
+/// finds the files an agent wrote in Snowkite’s own log, then shows the same git diff
 #[tokio::test]
 async fn finds_the_files_of_an_agent_in_the_log() {
     let (_folder, base) = temporary();

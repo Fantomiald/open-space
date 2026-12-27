@@ -217,7 +217,7 @@ async fn finds_a_session_by_its_tag() {
         server.manager.set_tags(&pl, &["Pro".to_owned(), "paywall".to_owned()], false).unwrap();
         server.create(json!({ "cwd": world.a(), "name": "Iris", "text": "demande à @Paywall où il en est" })).await;
         let sent = server.told("demande").sent()[0].clone();
-        assert!(sent.contains("\n\n@paywall: la session « PL » d’Atrium, taguée « paywall »") && sent.contains("to: \"PL\""), "{sent}");
+        assert!(sent.contains("\n\n@paywall: la session « PL » de Snowkite, taguée « paywall »") && sent.contains("to: \"PL\""), "{sent}");
         server.manager.shutdown().await;
     })
     .await;
@@ -238,7 +238,7 @@ async fn calls_a_session_by_its_title() {
         let asking = server.create(json!({ "cwd": world.a(), "name": "Iris", "text": "demande à @Kit des mods" })).await.id;
         let iris = server.told("demande");
         let sent = iris.sent()[0].clone();
-        assert!(sent.contains("\n\n@Kit des mods: la session « Kit des mods » d’Atrium (") && sent.contains("to: \"Kit des mods\""), "{sent}");
+        assert!(sent.contains("\n\n@Kit des mods: la session « Kit des mods » de Snowkite (") && sent.contains("to: \"Kit des mods\""), "{sent}");
         server.send(&kit.id, "continue");
         let sent = server.process(0).last_sent();
         assert!(sent.contains("« Kit des mods »") && sent.ends_with("continue"), "{sent}");
@@ -248,7 +248,7 @@ async fn calls_a_session_by_its_title() {
         server.send(&asking, &format!("redemande à @{}", kit.name));
         assert_eq!(server.last_process().launch.name, "Kit des mods");
         let sent = iris.last_sent();
-        assert!(sent.contains("« Kit des mods » d’Atrium (") && sent.contains("to: \"Kit des mods\""), "{sent}");
+        assert!(sent.contains("« Kit des mods » de Snowkite (") && sent.contains("to: \"Kit des mods\""), "{sent}");
         server.manager.shutdown().await;
     })
     .await;

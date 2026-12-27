@@ -2,23 +2,23 @@
 //! the conversation. Once answered it can be replied to; closing it takes back a question still being answered
 //! (`src/command/AsidePanel.tsx`).
 
-use atrium_core::protocol::{Aside, AsideState, ClientMessage};
-use atrium_core::rules::session_names::display_name;
-use atrium_core::words::t;
 use rune::{El, LiveRegion, LoopSpec, ScrollSpec, TextStyle, Tx, col, el, row, text};
+use snowkite_core::protocol::{Aside, AsideState, ClientMessage};
+use snowkite_core::rules::session_names::display_name;
+use snowkite_core::words::t;
 
 use super::session;
 use crate::kit::{Field, icon_button};
 use crate::screens::shared::media::{Prose, copied};
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// The most of the window it takes.
 const TALLEST: f32 = 0.4;
 /// What fades at the edges of what scrolls.
 const FADE: f32 = 8.0;
 
-fn reply(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn reply(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let question = app.blocks.replies.get(id).map(|edit| edit.text.trim().to_owned()).unwrap_or_default();
     let message = ClientMessage::Aside { session_id: id.to_owned(), question: question.clone(), follow: Some(true) };
     if !question.is_empty()
@@ -30,7 +30,7 @@ fn reply(app: &mut Atrium, id: &str, tx: &mut Tx) {
 }
 
 /// A question that follows the first: on the user's side, as in the conversation.
-fn followed(app: &Atrium, key: String, words: &str) -> El {
+fn followed(app: &Snowkite, key: String, words: &str) -> El {
     let c = &app.look.theme.colors;
     let words = text(words.to_owned()).font(sizes::BODY).color(c.text).selectable(true).wrap().wrap_anywhere();
     let bubble = col().key(key).shrink().min_w(0.0).px(sizes::SPACE_3).py(5.0).radius(sizes::RADIUS_LG).fill(c.bubble_mine).border(1.0, c.bubble_mine_edge).child(words);
@@ -38,7 +38,7 @@ fn followed(app: &Atrium, key: String, words: &str) -> El {
 }
 
 /// Being answered, with nothing written yet.
-fn thinking(app: &Atrium, name: &str) -> El {
+fn thinking(app: &Snowkite, name: &str) -> El {
     let c = &app.look.theme.colors;
     let said = (t().session.feed.thinking)(name);
     let beat = |late| LoopSpec { delay: late, ..LoopSpec::opacity(1.2, 0.0, 0.3, 1.0) };
@@ -50,7 +50,7 @@ fn thinking(app: &Atrium, name: &str) -> El {
     mark.w_fit().gap(4.0).px(sizes::SPACE_3).py(sizes::SPACE_2).radius(sizes::RADIUS_MD).fill(c.canvas).children(dots)
 }
 
-fn head(app: &Atrium, id: &str, aside: &Aside, question: &str) -> El {
+fn head(app: &Snowkite, id: &str, aside: &Aside, question: &str) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.aside;
@@ -59,7 +59,7 @@ fn head(app: &Atrium, id: &str, aside: &Aside, question: &str) -> El {
     let session = id.to_owned();
     let close = icon_button(format!("aside-{id}-close"), words.close, icons::sized(icons::close(), sizes::ICON_MD))
         .help(if aside.state == AsideState::Asking { words.withdraw } else { words.close_title })
-        .on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        .on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             app.act(tx, |desk| desk.send(&ClientMessage::AsideClose { session_id: session.clone() }));
         });
     let asked = text(question.to_owned()).font(sizes::BODY).color(c.text_muted).truncate().grow(1.0).min_w(0.0);
@@ -67,7 +67,7 @@ fn head(app: &Atrium, id: &str, aside: &Aside, question: &str) -> El {
 }
 
 /// `window`: the height of the window it is in.
-pub(super) fn view(app: &Atrium, id: &str, window: f32) -> Option<El> {
+pub(super) fn view(app: &Snowkite, id: &str, window: f32) -> Option<El> {
     let aside = app.state.store.aside(id)?;
     let session = session(app, id)?;
     let theme = &app.look.theme;
@@ -102,8 +102,8 @@ pub(super) fn view(app: &Atrium, id: &str, window: f32) -> Option<El> {
         let field = Field::new(format!("aside-{id}-reply"), words.reply_label, app.blocks.replies.get(id).unwrap_or(&empty))
             .placeholder(words.reply)
             .tall()
-            .on_edit(move |app: &mut Atrium| app.blocks.replies.entry(edited.clone()).or_default())
-            .on_submit(move |app: &mut Atrium, tx: &mut Tx| reply(app, &sent, tx));
+            .on_edit(move |app: &mut Snowkite| app.blocks.replies.entry(edited.clone()).or_default())
+            .on_submit(move |app: &mut Snowkite, tx: &mut Tx| reply(app, &sent, tx));
         row().w_full().child(field.build(theme))
     });
     let panel = col()

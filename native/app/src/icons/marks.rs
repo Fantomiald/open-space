@@ -1,4 +1,4 @@
-//! The marks: an agent's logo and its badge, an agent of a pipeline, the chat apps, Atrium itself.
+//! The marks: an agent's logo and its badge, an agent of a pipeline, the chat apps, Snowkite itself.
 
 use super::{SIZE, drawn, shape, sized};
 use rune::{Color, El, Icon, el, icon};
@@ -159,7 +159,7 @@ pub fn agent_mark(icon: El, color: Color, size: MarkSize, title: Option<&str>) -
     }
 }
 
-/// A chat app Atrium speaks to.
+/// A chat app Snowkite speaks to.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ChatApp {
     Telegram,
@@ -178,7 +178,7 @@ pub fn chat_app(app: ChatApp, size: f32) -> El {
     el().size(size, size).center().radius(6.0).fill(Color::srgb(ground)).child(mark).a11y_hidden()
 }
 
-/// Atrium's own mark, `size` points.
-pub fn atrium(size: f32) -> El {
-    drawn(shape!("brand-atrium")).size(size, size)
+/// Snowkite's own mark, `size` points.
+pub fn snowkite(size: f32) -> El {
+    drawn(shape!("brand-snowkite")).size(size, size)
 }

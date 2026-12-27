@@ -59,7 +59,7 @@ pub fn without_npm_entries(search_path: &str, delimiter: char) -> String {
 /// the same plus those 3 with it), so Anthropic may rename or drop it.
 const FIXED: [(&str, &str); 1] = [("CLAUDE_CODE_ARTIFACT", "1")];
 
-/// What `build_claude_environment` adds for Claude Code alone: Atrium's own switch and the subscription token.
+/// What `build_claude_environment` adds for Claude Code alone: Snowkite's own switch and the subscription token.
 pub const CLAUDE_ONLY_NAMES: [&str; 2] = ["CLAUDE_CODE_ARTIFACT", "CLAUDE_CODE_OAUTH_TOKEN"];
 
 /// A shell of the user's (the integrated terminal) must look like their own, not like one of an agent: a `claude` started

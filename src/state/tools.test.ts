@@ -31,7 +31,7 @@ describe('the tools shown', () => {
     assert.equal(offered.length, TOOLS.length - 1);
   });
 
-  it('shows a tool Open Space is signed in to instead of Claude Code’s own, and every connection of the user’s', () => {
+  it('shows a tool Snowkite is signed in to instead of Claude Code’s own, and every connection of the user’s', () => {
     const connections = [{ id: 'a'.repeat(16), label: 'Acme', status: 'connected' as const }];
     const state = { working: [], servers: [server('my-linear', 'linear'), server('mine', null)], connected: [{ name: 'linear', tool: 'linear', connections }, { name: 'mine', tool: null, connections }] };
     const { installed } = shownTools(state, off);

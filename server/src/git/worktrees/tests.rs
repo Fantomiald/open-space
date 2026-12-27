@@ -305,7 +305,7 @@ async fn a_worktree_with_changes_is_not_removed_unless_forced() {
     assert_eq!(worktree_list(&root).await.unwrap().len(), 1);
 }
 
-/// the branches of a repository: worktrees of Atrium and Claude Code, os/* branches without a folder, merged or not
+/// the branches of a repository: worktrees of Snowkite and Claude Code, os/* branches without a folder, merged or not
 #[tokio::test]
 async fn the_branches_of_a_repository() {
     let scratch = scratch();
@@ -477,7 +477,7 @@ fn a_locked_worktree_is_in_use() {
     assert!(!is_alive(2_000_000_000));
 }
 
-/// the cleaning panel: a worktree in use is marked, os/* branches Atrium did not make are not listed, a user branch is never deleted
+/// the cleaning panel: a worktree in use is marked, os/* branches Snowkite did not make are not listed, a user branch is never deleted
 #[tokio::test]
 async fn the_cleaning_panel_leaves_what_is_the_users() {
     let scratch = scratch();
@@ -581,7 +581,7 @@ async fn work_is_saved_without_an_identity_nor_the_hooks() {
     fs::set_permissions(root.join(".git").join("hooks").join("pre-commit"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     write(&root.join("new.ts"), "new\n");
     assert_eq!(commit_work(&root, "Ana").await, Ok(true));
-    assert_eq!(sh(&root, &["log", "-1", "--format=%s by %an"]).trim(), "wip: Ana by Atrium");
+    assert_eq!(sh(&root, &["log", "-1", "--format=%s by %an"]).trim(), "wip: Ana by Snowkite");
 }
 
 /// sub-agents' transcripts that could not all be copied stay where they were

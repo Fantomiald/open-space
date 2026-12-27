@@ -1,5 +1,5 @@
-//! What Claude Code runs with when Atrium sets nothing: read from its own files (<home>/.claude/settings.json, and
-//! <home>/.claude.json where /config keeps a few rows). Read only: Atrium never writes Claude Code's files.
+//! What Claude Code runs with when Snowkite sets nothing: read from its own files (<home>/.claude/settings.json, and
+//! <home>/.claude.json where /config keeps a few rows). Read only: Snowkite never writes Claude Code's files.
 
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;

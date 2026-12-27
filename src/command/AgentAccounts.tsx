@@ -83,7 +83,7 @@ export function AgentRow({ cli, isDefault, place }: { cli: WorkerCli; isDefault:
   );
 }
 
-/** An agent's sheet: its usage, its switch (off, Atrium never uses it), its model, and an added agent's name and command. */
+/** An agent's sheet: its usage, its switch (off, Snowkite never uses it), its model, and an added agent's name and command. */
 function AgentSheet({ cli, isDefault, onClose }: { cli: WorkerCli; isDefault: boolean; onClose: () => void }) {
   const { preferences, status, details, hint, name } = useAgentStatus(cli);
   const words = t.common.accounts.agents;

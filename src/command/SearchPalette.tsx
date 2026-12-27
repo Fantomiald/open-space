@@ -159,10 +159,10 @@ function PaletteContent() {
   const runCommand = (text: string) => {
     const s = store();
     close();
-    // Open Space's own (/focus, /tag…): never sent to a session, nor to a new one
+    // Snowkite's own (/focus, /tag…): never sent to a session, nor to a new one
     const own = ownCommand(text, forSession?.provider);
     if (own) { runOwnCommand(own.name, own.argument, forSession); return; }
-    // a view of Open Space's own for the open session (/mcp, /context, /usage), rather than Claude Code's line of text
+    // a view of Snowkite's own for the open session (/mcp, /context, /usage), rather than Claude Code's line of text
     const view = nativeView(text, forSession?.provider);
     if (target === 'selected' && selected && view) s.showPanel(view);
     else if (target === 'selected' && selected) s.sendText(selected.id, text);

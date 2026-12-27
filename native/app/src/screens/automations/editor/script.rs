@@ -1,17 +1,17 @@
 //! A script: its fields, what is wrong in them, and what a run of one gave (`src/command/ScriptFields.tsx`).
 
-use atrium_core::help::format;
-use atrium_core::protocol::{Script, ScriptOutcome};
-use atrium_core::rules::scripts::{MAX_SCRIPT_KEYS, parse_script};
-use atrium_core::state::list::labels::Words;
-use atrium_core::words::t;
 use rune::{El, ScrollSpec, col, row, text};
 use serde_json::json;
+use snowkite_core::help::format;
+use snowkite_core::protocol::{Script, ScriptOutcome};
+use snowkite_core::rules::scripts::{MAX_SCRIPT_KEYS, parse_script};
+use snowkite_core::state::list::labels::Words;
+use snowkite_core::words::t;
 
 use super::fields::Text;
 use super::view::Form;
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// Whether a key may have this name, as the server checks it.
 pub fn is_key(name: &str) -> bool {
@@ -63,7 +63,7 @@ fn end_of(outcome: &ScriptOutcome) -> String {
 }
 
 /// How a run of a script ended and what it wrote, as plain text: a script's output is never read as Markdown.
-pub fn result(app: &Atrium, key: &str, outcome: &ScriptOutcome) -> El {
+pub fn result(app: &Snowkite, key: &str, outcome: &ScriptOutcome) -> El {
     let words = &t().common.script;
     let c = &app.look.theme.colors;
     let small = |said: &str| text(said.to_owned()).font(sizes::SMALL).color(c.text_muted);

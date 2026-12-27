@@ -1,7 +1,7 @@
 //! What the page has, read in its own files, against what is here; and what a screen reader hears of it.
 
 use super::fibre::{fibre, fibre_line};
-use super::marks::{Badge, ChatApp, MarkSize, ROBOT, agent_badge, agent_logo, agent_mark, atrium, chat_app, kind_icon, logo};
+use super::marks::{Badge, ChatApp, MarkSize, ROBOT, agent_badge, agent_logo, agent_mark, chat_app, kind_icon, logo, snowkite};
 use super::tools::{Tile, mod_logo, mod_mark, tool_logo};
 use super::*;
 use crate::theme::Theme;
@@ -176,7 +176,7 @@ fn a_decoration_is_silent_and_a_mark_with_a_title_is_named() {
         ("badge", || agent_badge("codex", 24.0, Badge::Here(Color::WHITE))),
         ("mark", || agent_mark(kind_icon("lead"), Color::WHITE, MarkSize::Md, None)),
         ("chat app", || chat_app(ChatApp::Slack, 20.0)),
-        ("Atrium", || atrium(20.0)),
+        ("Snowkite", || snowkite(20.0)),
         ("tool", || tool_logo(Some("slack"), false, Tile::Large, &Theme::default())),
         ("tool without a logo", || tool_logo(None, true, Tile::Normal, &Theme::default())),
         ("mod", || mod_logo(Some("jira"), "coffee", None, &Theme::default())),

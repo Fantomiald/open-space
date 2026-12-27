@@ -197,7 +197,7 @@ async fn finds_first_the_conversations_whose_tags_hold_every_word() {
     assert!(home.search_with(searched, "proj-1576", &[A, B], tags, SearchLimits::default()).await.unwrap().is_empty());
 }
 
-/// puts the name of an Atrium session (its custom title) before what it was asked
+/// puts the name of a Snowkite session (its custom title) before what it was asked
 #[tokio::test]
 async fn puts_the_name_of_a_session_before_what_it_was_asked() {
     let home = Home::new();
@@ -351,7 +351,7 @@ async fn finds_the_answer_before_a_message_of_the_thread() {
     let answer = |uuid: &str| json!({ "type": "assistant", "uuid": uuid, "message": { "role": "assistant", "content": [{ "type": "text", "text": "ok" }] } });
     let ask = |uuid: &str, text: &str| json!({ "type": "user", "uuid": uuid, "message": { "role": "user", "content": text } });
     let tool = json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "tool_result", "content": "one" }] } });
-    home.write(CWD, A, &[ask("u1", "(a note of Atrium)\n\none"), answer("a1"), tool, ask("u2", "two"), answer("a2"), ask("u3", "three"), answer("a3")]);
+    home.write(CWD, A, &[ask("u1", "(a note of Snowkite)\n\none"), answer("a1"), tool, ask("u2", "two"), answer("a2"), ask("u3", "three"), answer("a3")]);
     let asks = ["one".to_owned(), "two".to_owned(), "three".to_owned()];
     let before = |index: usize, until: Option<&str>| message_before(CWD.to_owned(), A.to_owned(), asks.to_vec(), index, until.map(str::to_owned), home.path().to_owned());
     assert_eq!(before(0, None).await, Some(None), "nothing came before the first");

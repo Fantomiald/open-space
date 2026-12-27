@@ -1,7 +1,7 @@
 //! Days ("2026-12-23") as a browser writes them in the language shown.
 
-use atrium_core::help::format::Locale;
-use atrium_core::state::accounts::usage::{days_after, monday_of};
+use snowkite_core::help::format::Locale;
+use snowkite_core::state::accounts::usage::{days_after, monday_of};
 
 const DAYS: [[&str; 7]; 2] =
     [["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"], ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]];

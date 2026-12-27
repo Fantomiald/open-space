@@ -4,26 +4,26 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 
-use atrium_core::net::link::{News, Outbox, news};
-use atrium_core::words::t;
 use futures::channel::mpsc::unbounded;
 use rune::{Cx, El, Env, Ime, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{News, Outbox, news};
+use snowkite_core::words::t;
 
 use super::{GitPanel, count};
 use crate::testing::inks;
-use crate::{Atrium, Panel};
+use crate::{Panel, Snowkite};
 
-fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn body(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     GitPanel::of(app, "a", cx)
 }
 
-fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     crate::frame(body, app, cx)
 }
 
 struct Bench {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     up: Arc<AtomicBool>,
     sent: Receiver<String>,
     now: f64,
@@ -64,7 +64,7 @@ impl Bench {
     fn new(sessions: Vec<Value>) -> Self {
         let (outbox, up, sent) = Outbox::kept();
         let (_, waiting) = unbounded();
-        let mut rt = Runtime::new(Atrium::new(outbox, waiting, None, None), view, (480., 900.), Env::new(true, 1.0));
+        let mut rt = Runtime::new(Snowkite::new(outbox, waiting, None, None), view, (480., 900.), Env::new(true, 1.0));
         rt.window_focus(true);
         rt.frame(0.0);
         let mut bench = Self { rt, up, sent, now: 1.0 };

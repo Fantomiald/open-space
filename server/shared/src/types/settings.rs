@@ -122,7 +122,7 @@ pub struct CatalogInstall {
     pub windows: Option<String>,
 }
 
-/// An agent of the ACP registry Atrium knows how to start.
+/// An agent of the ACP registry Snowkite knows how to start.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CatalogAgent {
     pub id: String,

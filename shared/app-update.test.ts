@@ -8,7 +8,7 @@ const session = (extra: Partial<SessionInfo>): SessionInfo => ({
   permissions: [], subagents: [], command: '', lastMessage: '', resumable: true, lastSeq: 1, ...extra,
 });
 
-describe('restarting the app on a new Atrium', () => {
+describe('restarting the app on a new Snowkite', () => {
   it('finds the sessions with a turn under way', () => {
     assert.deepEqual(busySessions([session({}), session({ state: 'closed' }), session({ state: 'error' })]), []);
     for (const state of ['starting', 'work', 'perm'] as const) assert.deepEqual(busySessions([session({}), session({ id: 'b', state })]).map((one) => one.id), ['b'], state);

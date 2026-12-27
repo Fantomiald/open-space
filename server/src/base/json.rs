@@ -41,7 +41,7 @@ pub fn as_number(value: &Value, fallback: f64) -> f64 {
 
 /// `JSON.parse`, None where it throws. A lone half of an emoji (`\ud83d`, which JSON.stringify writes for a text cut inside
 /// one) is read as U+FFFD: serde_json refuses it, and a saved file holding one would be set aside as unreadable.
-// ponytail: serde_json also stops at 128 levels of nesting and at numbers past f64, which no file of Atrium holds
+// ponytail: serde_json also stops at 128 levels of nesting and at numbers past f64, which no file of Snowkite holds
 pub fn parse(text: &str) -> Option<Value> {
     serde_json::from_str(text).ok().or_else(|| serde_json::from_str(&without_lone_surrogates(text)).ok())
 }
@@ -86,7 +86,7 @@ pub fn stringify_pretty(value: &impl Serialize) -> String {
 
 fn write(value: &impl Serialize, layout: impl Formatter) -> String {
     let mut out = Vec::new();
-    value.serialize(&mut Serializer::with_formatter(&mut out, JsNumbers(layout))).expect("a value of Atrium is writable as JSON");
+    value.serialize(&mut Serializer::with_formatter(&mut out, JsNumbers(layout))).expect("a value of Snowkite is writable as JSON");
     String::from_utf8(out).expect("serde_json writes UTF-8")
 }
 

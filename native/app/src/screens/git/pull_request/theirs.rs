@@ -1,19 +1,19 @@
 //! A pull request of someone else: read here, then reviewed with the points the session proposes.
 
-use atrium_core::protocol::{GitFile, PrAction, PullRequestState, ReviewEvent, ReviewNote, ReviewPoint, SessionState};
-use atrium_core::rules::js;
-use atrium_core::state::desk::ToastKind;
-use atrium_core::state::git::{OpenFile, Source};
-use atrium_core::words::t;
 use rune::{Cursor, Cx, El, ScrollSpec, TextStyle, Tx, col, row, text};
 use rune_kit::headless;
+use snowkite_core::protocol::{GitFile, PrAction, PullRequestState, ReviewEvent, ReviewNote, ReviewPoint, SessionState};
+use snowkite_core::rules::js;
+use snowkite_core::state::desk::ToastKind;
+use snowkite_core::state::git::{OpenFile, Source};
+use snowkite_core::words::t;
 
 use super::{On, any_busy, description, field, is_busy, is_set, list, opens, read, run, runs, sent, set, written};
 use crate::kit::{Button, icon_button};
 use crate::screens::git::panel::parts::{Choice, MainAction, file_path, fold, foot, note, quiet, section, tick};
 use crate::screens::git::panel::{Want, file_list, following};
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 fn of_body(url: &str) -> String {
     format!("review {url}")
@@ -28,14 +28,14 @@ fn of_tick(url: &str, point: &str) -> String {
 }
 
 /// The points that leave with the review, as the user left them.
-fn kept(app: &Atrium, on: &On) -> Vec<ReviewNote> {
+fn kept(app: &Snowkite, on: &On) -> Vec<ReviewNote> {
     let url = &on.detail.url;
     let points = on.pilot.points.iter().flatten().filter(|point| is_set(app, &of_tick(url, &point.id), true));
     let notes = points.map(|point| ReviewNote { path: point.path.clone(), line: point.line, text: written(app, &of_point(url, &point.id), &point.text) });
     notes.filter(|note| !js::trim(&note.text).is_empty()).collect()
 }
 
-fn submit(app: &mut Atrium, id: &str, url: &str, event: &ReviewEvent, tx: &mut Tx) {
+fn submit(app: &mut Snowkite, id: &str, url: &str, event: &ReviewEvent, tx: &mut Tx) {
     let Some(on) = read(app, id, url) else { return };
     let points = kept(app, &on);
     let body = written(app, &of_body(url), "");
@@ -53,7 +53,7 @@ fn submit(app: &mut Atrium, id: &str, url: &str, event: &ReviewEvent, tx: &mut T
 }
 
 /// What the review can say: nothing written, it can only approve. The first is that of the main button.
-fn choices(app: &Atrium, id: &str, url: &str) -> Vec<(ReviewEvent, &'static str, &'static str)> {
+fn choices(app: &Snowkite, id: &str, url: &str) -> Vec<(ReviewEvent, &'static str, &'static str)> {
     let words = &t().git.theirs;
     let Some(on) = read(app, id, url) else { return vec![] };
     let points = !kept(app, &on).is_empty();
@@ -66,7 +66,7 @@ fn choices(app: &Atrium, id: &str, url: &str) -> Vec<(ReviewEvent, &'static str,
     if points { vec![comment, approve, request] } else { vec![approve, comment, request] }
 }
 
-fn point(app: &Atrium, id: &str, url: &str, point: &ReviewPoint) -> El {
+fn point(app: &Snowkite, id: &str, url: &str, point: &ReviewPoint) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let (draft, ticked) = (of_point(url, &point.id), of_tick(url, &point.id));
@@ -77,7 +77,7 @@ fn point(app: &Atrium, id: &str, url: &str, point: &ReviewPoint) -> El {
         let look = look.child(file_path(&point.path, &theme.colors)).children(point.line.map(|line| quiet(line.to_string(), theme)));
         let file = OpenFile { root: String::new(), path: point.path.clone(), source: Source::Pr(url.to_owned()), line: point.line };
         let whose = id.to_owned();
-        let press = move |app: &mut Atrium, _: &mut Tx| app.state.git.open_file(&whose, Some(file.clone()));
+        let press = move |app: &mut Snowkite, _: &mut Tx| app.state.git.open_file(&whose, Some(file.clone()));
         headless::Button::new(look).label(point.line.map_or(point.path.clone(), |line| format!("{} {line}", point.path))).on_press(press).build()
     });
     let words = field(app, format!("pr-note-{}", point.id), t().git.pr.reply_placeholder, &draft, &point.text, usize::MAX).rows(2, 12).build(theme);
@@ -87,7 +87,7 @@ fn point(app: &Atrium, id: &str, url: &str, point: &ReviewPoint) -> El {
 }
 
 /// Someone else's, in the place of the steps: its review.
-pub fn other(app: &Atrium, id: &str, url: &str, _: &mut Cx<Atrium>) -> El {
+pub fn other(app: &Snowkite, id: &str, url: &str, _: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().git.theirs;
@@ -106,7 +106,7 @@ pub fn other(app: &Atrium, id: &str, url: &str, _: &mut Cx<Atrium>) -> El {
     let head = row().w_full().gap(sizes::SPACE_3).items_start().child(col().grow(1.0).min_w(0.0).gap(2.0).child(title).child(said)).child(open);
     let mut all = col().key("git-body").w_full().grow(1.0).min_h(0.0).px(16.0).pt(16.0).pb(24.0).scroll(ScrollSpec::default()).child(head);
     if acts && pilot.points.is_none() {
-        all = all.child(row().w_full().mt(sizes::SPACE_4).child(if pilot.busy == Some(atrium_core::protocol::PilotBusy::Review) {
+        all = all.child(row().w_full().mt(sizes::SPACE_4).child(if pilot.busy == Some(snowkite_core::protocol::PilotBusy::Review) {
             super::busy_note(words.asking, theme)
         } else {
             let ask = Button::new("pr-ask", words.ask).icon(icons::sparkles()).help(words.ask_title);
@@ -135,7 +135,7 @@ pub fn other(app: &Atrium, id: &str, url: &str, _: &mut Cx<Atrium>) -> El {
         let choices_ = choices(app, id, url);
         let presses = |event: ReviewEvent| {
             let (id, url) = (id.to_owned(), url.to_owned());
-            move |app: &mut Atrium, tx: &mut Tx| submit(app, &id, &url, &event, tx)
+            move |app: &mut Snowkite, tx: &mut Tx| submit(app, &id, &url, &event, tx)
         };
         let (event, label, _) = choices_[0].clone();
         let count = (words.count)(kept(app, &on).len() as f64, &detail.viewer);

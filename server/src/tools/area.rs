@@ -39,7 +39,7 @@ pub struct Tools {
     parts: RefCell<Option<Parts>>,
 }
 
-/// The `--mcp-config` of the tools a session reaches through Atrium.
+/// The `--mcp-config` of the tools a session reaches through Snowkite.
 fn config(servers: Vec<(String, String)>) -> Option<String> {
     let servers: Map<String, Value> = servers.into_iter().map(|(name, url)| (name, json!({ "type": "http", "url": url }))).collect();
     (!servers.is_empty()).then(|| json::stringify(&json!({ "mcpServers": servers })))
@@ -77,7 +77,7 @@ impl Tools {
         self.parts().map(|parts| parts.connections)
     }
 
-    /// Atrium's own calls to the tools connected, for the mods' services.
+    /// Snowkite's own calls to the tools connected, for the mods' services.
     pub fn calls(&self) -> Option<ToolCalls> {
         self.parts().map(|parts| parts.calls)
     }
@@ -96,7 +96,7 @@ impl Tools {
         parts.connections.tools().iter().filter_map(used).collect()
     }
 
-    /// The `--mcp-config` that hands a session of `runner` the tools Atrium is signed in to, without those `off` (its
+    /// The `--mcp-config` that hands a session of `runner` the tools Snowkite is signed in to, without those `off` (its
     /// trigger's or role's). The caller gives none to a session whose folder was not trusted.
     pub fn tool_servers(&self, session_id: &str, runner: &str, off: &[String]) -> Option<String> {
         let port = self.hub.config().port;

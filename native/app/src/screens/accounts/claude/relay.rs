@@ -1,15 +1,15 @@
 //! Who takes over at a usage limit: their order and what changes it (`src/command/useRelayOrder.ts`), and who can now
 //! (`src/command/useRelays.ts`).
 
-use atrium_core::protocol::{AccountInfo, Preferences, Session};
-use atrium_core::rules::providers::{LimitedSession, Provider, Relay, RelayAccount, account_relay, agents_at_limit, is_worker_cli, relay_account, relay_list, saved_relays};
-use atrium_core::state::accounts::agents::{agent_default, dropped_relay, moved_relay};
-use atrium_core::state::list::machines::on_computer;
-use atrium_core::state::list::queue::{Relays, agent_on, claude_can_resume, relay_off, relays_at_limit};
 use rune::Tx;
+use snowkite_core::protocol::{AccountInfo, Preferences, Session};
+use snowkite_core::rules::providers::{LimitedSession, Provider, Relay, RelayAccount, account_relay, agents_at_limit, is_worker_cli, relay_account, relay_list, saved_relays};
+use snowkite_core::state::accounts::agents::{agent_default, dropped_relay, moved_relay};
+use snowkite_core::state::list::machines::on_computer;
+use snowkite_core::state::list::queue::{Relays, agent_on, claude_can_resume, relay_off, relays_at_limit};
 
 use super::{keep, read};
-use crate::Atrium;
+use crate::Snowkite;
 
 /// The order as it is now.
 pub struct Order {
@@ -35,15 +35,15 @@ pub struct Standing {
     pub down: bool,
 }
 
-pub fn account_of<'a>(app: &'a Atrium, relay: &str) -> Option<&'a AccountInfo> {
+pub fn account_of<'a>(app: &'a Snowkite, relay: &str) -> Option<&'a AccountInfo> {
     read::find(app, relay_account(relay)?)
 }
 
-fn usable(app: &Atrium, relay: &str) -> bool {
+fn usable(app: &Snowkite, relay: &str) -> bool {
     if is_worker_cli(relay) { app.state.store.home(None).worker_status.contains_key(relay) && agent_on(relay, read::preferences(app)) } else { account_of(app, relay).is_some() }
 }
 
-pub fn order(app: &Atrium) -> Order {
+pub fn order(app: &Snowkite) -> Order {
     let preferences = read::preferences(app);
     let first = agent_default(preferences, &app.state.store.home(None).worker_status).unwrap_or_else(|| account_relay(read::default_account(app)));
     let saved = saved_relays(preferences.agents.as_deref().unwrap_or_default(), preferences.provider_fallback_order.as_deref().unwrap_or_default());
@@ -57,13 +57,13 @@ pub fn order(app: &Atrium) -> Order {
 
 impl Order {
     /// Everyone, those that never take over last.
-    pub fn everyone(&self, app: &Atrium) -> Vec<Relay> {
+    pub fn everyone(&self, app: &Snowkite) -> Vec<Relay> {
         let others = app.state.accounts.accounts().iter().map(|account| account_relay(&account.id)).filter(|relay| !self.list.contains(relay));
         self.list.iter().cloned().chain(others).collect()
     }
 
     /// None for one that cannot take over: an agent that is off, or not there.
-    pub fn standing(&self, app: &Atrium, relay: &str) -> Option<Standing> {
+    pub fn standing(&self, app: &Snowkite, relay: &str) -> Option<Standing> {
         if !usable(app, relay) {
             return None;
         }
@@ -74,13 +74,13 @@ impl Order {
     }
 
     /// `list` as it is saved: a key is not put in the order by being the default account.
-    fn kept(&self, app: &Atrium, list: Vec<Relay>) -> Vec<Relay> {
+    fn kept(&self, app: &Snowkite, list: Vec<Relay>) -> Vec<Relay> {
         let paid = account_of(app, &self.first).is_some_and(|account| account.api.is_some());
         let first = !paid || self.saved.contains(&self.first);
         list.into_iter().filter(|relay| *relay != self.first || first).collect()
     }
 
-    fn save(&self, app: &mut Atrium, list: Vec<Relay>, tx: &mut Tx) {
+    fn save(&self, app: &mut Snowkite, list: Vec<Relay>, tx: &mut Tx) {
         if list != self.list {
             let list = self.kept(app, list);
             keep(app, Preferences { provider_fallback_order: Some(list), ..Preferences::default() }, tx);
@@ -89,21 +89,21 @@ impl Order {
 }
 
 /// One place up (-1) or down (1).
-pub fn step(app: &mut Atrium, relay: &str, by: isize, tx: &mut Tx) {
+pub fn step(app: &mut Snowkite, relay: &str, by: isize, tx: &mut Tx) {
     let order = order(app);
     let list = moved_relay(&order.list, &order.moving, relay, by);
     order.save(app, list, tx);
 }
 
 /// Just before or after `target`; the first one stays so.
-pub fn put(app: &mut Atrium, relay: &str, target: &str, after: bool, tx: &mut Tx) {
+pub fn put(app: &mut Snowkite, relay: &str, target: &str, after: bool, tx: &mut Tx) {
     let order = order(app);
     let list = dropped_relay(&order.list, relay, target, after || target == order.first);
     order.save(app, list, tx);
 }
 
 /// Whether it takes over. A key is put in the order the first time.
-pub fn turn(app: &mut Atrium, relay: &str, on: bool, tx: &mut Tx) {
+pub fn turn(app: &mut Snowkite, relay: &str, on: bool, tx: &mut Tx) {
     let order = order(app);
     let mut change = Preferences::default();
     if on && !order.list.iter().any(|each| each == relay) {
@@ -117,7 +117,7 @@ pub fn turn(app: &mut Atrium, relay: &str, on: bool, tx: &mut Tx) {
 
 /// Who can take over sessions a usage limit stopped on the same agent, first one first: the agents, the limits and
 /// Claude Code of the computer the sessions are on.
-pub fn relays(app: &Atrium, stopped: &[&Session]) -> Vec<Provider> {
+pub fn relays(app: &Snowkite, stopped: &[&Session]) -> Vec<Provider> {
     let machine = stopped.first().and_then(|session| session.machine.as_deref());
     let store = &app.state.store;
     let home = store.home(machine);

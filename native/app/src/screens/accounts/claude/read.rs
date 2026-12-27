@@ -3,22 +3,22 @@
 use std::sync::LazyLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use atrium_core::protocol::{AccountColor, AccountInfo, ApiProvider, Preferences, Quota, QuotaWindow, WorkerCli, WorkerSignIn};
-use atrium_core::rules::js;
-use atrium_core::rules::providers::agent_clis;
-use atrium_core::state::list::queue::agent_on;
-use atrium_core::words::t;
 use rune::{Color, El, el};
+use snowkite_core::protocol::{AccountColor, AccountInfo, ApiProvider, Preferences, Quota, QuotaWindow, WorkerCli, WorkerSignIn};
+use snowkite_core::rules::js;
+use snowkite_core::rules::providers::agent_clis;
+use snowkite_core::state::list::queue::agent_on;
+use snowkite_core::words::t;
 
 use crate::icons::marks::{Badge, agent_badge, agent_logo};
 use crate::screens::shared::marks::{is_limited, live_quota};
 use crate::theme::Theme;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// The settings before the server spoke.
 static UNHEARD: LazyLock<Preferences> = LazyLock::new(Preferences::default);
 
-pub fn preferences(app: &Atrium) -> &Preferences {
+pub fn preferences(app: &Snowkite) -> &Preferences {
     app.state.store.preferences().unwrap_or(&UNHEARD)
 }
 
@@ -26,7 +26,7 @@ pub fn now() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |since| since.as_millis() as f64)
 }
 
-pub fn find<'a>(app: &'a Atrium, id: &str) -> Option<&'a AccountInfo> {
+pub fn find<'a>(app: &'a Snowkite, id: &str) -> Option<&'a AccountInfo> {
     app.state.accounts.accounts().iter().find(|account| account.id == id)
 }
 
@@ -53,11 +53,11 @@ pub fn moved(account: &AccountInfo) -> bool {
 }
 
 /// The account new sessions start on, while it is still there; else the main one.
-pub fn default_account(app: &Atrium) -> &str {
+pub fn default_account(app: &Snowkite) -> &str {
     preferences(app).default_account.as_deref().filter(|id| find(app, id).is_some()).unwrap_or_default()
 }
 
-pub fn default_first(app: &Atrium) -> Vec<&AccountInfo> {
+pub fn default_first(app: &Snowkite) -> Vec<&AccountInfo> {
     let chosen = default_account(app);
     let mut all: Vec<_> = app.state.accounts.accounts().iter().collect();
     all.sort_by_key(|account| account.id != chosen);
@@ -65,7 +65,7 @@ pub fn default_first(app: &Atrium) -> Vec<&AccountInfo> {
 }
 
 /// The agents sessions may use that were found here; none on a device held to its scope.
-pub fn agents(app: &Atrium) -> Vec<WorkerCli> {
+pub fn agents(app: &Snowkite) -> Vec<WorkerCli> {
     if is_limited(&app.state.store) {
         return vec![];
     }
@@ -73,7 +73,7 @@ pub fn agents(app: &Atrium) -> Vec<WorkerCli> {
     agent_clis(preferences.agents.as_deref().unwrap_or_default()).into_iter().filter(|cli| status.contains_key(cli) && agent_on(cli, preferences)).collect()
 }
 
-pub fn is_ready(app: &Atrium, cli: &str) -> bool {
+pub fn is_ready(app: &Snowkite, cli: &str) -> bool {
     app.state.store.home(None).worker_status.get(cli) == Some(&WorkerSignIn::Ready)
 }
 
@@ -153,7 +153,7 @@ pub fn cli_badge(cli: &str, missing: bool, size: f32, theme: &Theme) -> El {
 
 #[cfg(test)]
 mod tests {
-    use atrium_core::protocol::ClaudeAccount;
+    use snowkite_core::protocol::ClaudeAccount;
 
     use super::*;
 

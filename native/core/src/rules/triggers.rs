@@ -53,7 +53,7 @@ impl TriggerError {
     }
 }
 
-/// The MCP servers Atrium gives its sessions itself, their testers' aside.
+/// The MCP servers Snowkite gives its sessions itself, their testers' aside.
 const OWN_SERVERS: [&str; 4] = ["open-space", "playwright", "shared-browser", "claude-in-chrome"];
 const DEFAULT_SPAWNED: &str = "close";
 
@@ -195,7 +195,7 @@ pub fn no_restrict() -> TriggerRestrict {
     TriggerRestrict { plugins: Vec::new(), mcp_servers: Vec::new(), claude_md: Vec::new(), skills: Vec::new(), auto_memory_off: false }
 }
 
-/// The MCP servers Atrium gives its sessions itself (its own, their browsers, their testers'): a run needs them.
+/// The MCP servers Snowkite gives its sessions itself (its own, their browsers, their testers'): a run needs them.
 pub fn is_own_server(name: &str) -> bool {
     OWN_SERVERS.contains(&name) || is_tester_server(name)
 }
@@ -207,7 +207,7 @@ pub fn is_restricted(restrict: &TriggerRestrict) -> bool {
 }
 
 /// A trigger's restrictions from outside, over `base` for a key left out; the error when one does not fit: an unknown key,
-/// a wrong type, a name empty, malformed or too long, too many names, a server of Atrium's own.
+/// a wrong type, a name empty, malformed or too long, too many names, a server of Snowkite's own.
 pub fn parse_restrict(raw: &Value, base: &TriggerRestrict) -> Result<TriggerRestrict, TriggerError> {
     const KEYS: [&str; 5] = ["plugins", "mcpServers", "claudeMd", "skills", "autoMemoryOff"];
     let raw = raw.as_object().filter(|raw| raw.keys().all(|key| KEYS.contains(&key.as_str()))).ok_or(TriggerError::Restrict)?;

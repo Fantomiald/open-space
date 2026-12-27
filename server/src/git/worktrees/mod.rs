@@ -1,10 +1,10 @@
 //! Worktrees and branches of a session: git for the sessions that work on a branch of their own, in a worktree of their
-//! repository (docs/superpowers/specs/2026-10-21-worktrees-design.md). Atrium makes the worktree itself, where Claude
+//! repository (docs/superpowers/specs/2026-10-21-worktrees-design.md). Snowkite makes the worktree itself, where Claude
 //! Code's own `claude --worktree` would (<repo>/.claude/worktrees/<name>), so the terminal and Claude Code find the same
 //! folders, and it keeps the part that must be safe: checking and moving the base branch, never losing work without saying
 //! so. The part that needs judgement (one clean commit, catching up, conflicts) is asked of the session itself.
 //!
-//! What Atrium remembers of a branch lives in the repository's own config (branch.<name>.openspace-*, local, never
+//! What Snowkite remembers of a branch lives in the repository's own config (branch.<name>.openspace-*, local, never
 //! committed): who it is for, its base, the conversation that works on it. `git branch -D` takes it away with the branch.
 
 pub mod code_repo;
@@ -54,14 +54,14 @@ pub struct WorktreeEntry {
     pub lock: String,
 }
 
-/// What Atrium keeps of a branch, in the repository's config.
+/// What Snowkite keeps of a branch, in the repository's config.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct BranchNote {
     pub name: Option<String>,
     pub base: Option<String>,
     pub sub: Option<String>,
     pub conversation: Option<String>,
-    /// Atrium made the branch itself, whatever its name, and may delete it
+    /// Snowkite made the branch itself, whatever its name, and may delete it
     pub made: Option<String>,
 }
 
@@ -212,7 +212,7 @@ pub fn parse_worktree_list(text: &str) -> Vec<WorktreeEntry> {
 
 /// A locked worktree is in use: by a program still running, when its reason names a process ("claude session x (pid 465
 /// start …)" is what `claude --worktree` leaves, and keeps after it ended: checked with 2.1.306), or for good, locked by
-/// hand. Atrium never removes one.
+/// hand. Snowkite never removes one.
 pub fn in_use(entry: &WorktreeEntry, alive: impl Fn(i32) -> bool) -> bool {
     if !entry.locked {
         return false;
@@ -711,8 +711,8 @@ pub async fn commit_work(worktree_root: &Path, name: &str) -> Result<bool, GitEr
     if run(worktree_root, &message, None).await.code == 0 {
         return Ok(true);
     }
-    // no identity set up for git on this computer: Atrium signs it
-    let signed: Vec<&str> = ["-c", "user.name=Atrium", "-c", "user.email=open-space@localhost"].into_iter().chain(message).collect();
+    // no identity set up for git on this computer: Snowkite signs it
+    let signed: Vec<&str> = ["-c", "user.name=Snowkite", "-c", "user.email=open-space@localhost"].into_iter().chain(message).collect();
     git(worktree_root, &signed).await?;
     Ok(true)
 }
@@ -767,7 +767,7 @@ pub async fn delete_branch(main_root: &Path, branch: &str, merged_into: Option<&
     Ok(true)
 }
 
-/// The branches Atrium may delete: its own, and those `claude --worktree` makes; any other is the user's.
+/// The branches Snowkite may delete: its own, and those `claude --worktree` makes; any other is the user's.
 fn is_session_branch(branch: &str) -> bool {
     branch.starts_with(BRANCH_PREFIX) || branch.starts_with("worktree-")
 }
@@ -792,7 +792,7 @@ struct Found {
     in_use: bool,
 }
 
-/// The branches of a repository worth tidying: every worktree in .claude/worktrees (Atrium's and Claude Code's), and every
+/// The branches of a repository worth tidying: every worktree in .claude/worktrees (Snowkite's and Claude Code's), and every
 /// os/* branch without one. The base of a branch is the one noted when it was made, else the main checkout's.
 pub async fn list_branches(main_root: &Path) -> Result<Vec<BranchRow>, GitError> {
     let list = worktree_list(main_root).await?;
@@ -807,7 +807,7 @@ pub async fn list_branches(main_root: &Path) -> Result<Vec<BranchRow>, GitError>
         .map(|entry| Found { branch: entry.branch.clone().unwrap_or_default(), folder: Some(entry.path.clone()), head: entry.head.clone(), in_use: in_use(entry, is_alive) })
         .collect();
     let checked_out: HashSet<&String> = list.iter().filter_map(|entry| entry.branch.as_ref()).collect();
-    // an os/* branch Atrium did not make (no note of it) is the user's own; before `made` was noted, all of its own were os/*
+    // an os/* branch Snowkite did not make (no note of it) is the user's own; before `made` was noted, all of its own were os/*
     let refs = git(main_root, &["for-each-ref", "--format=%(refname:short)%09%(objectname)", "refs/heads"]).await?;
     for line in lines(&refs) {
         let Some((branch, head)) = line.split_once('\t') else { continue };
@@ -905,7 +905,7 @@ pub fn worktree_made_at(root: &Path) -> f64 {
 }
 
 /// Moves a conversation's transcripts from where Claude Code keeps those of one folder to another's
-/// (~/.claude/projects/<folder key>/<id>.jsonl, and <id>/ for its sub-agents), its process stopped: Atrium looks for them
+/// (~/.claude/projects/<folder key>/<id>.jsonl, and <id>/ for its sub-agents), its process stopped: Snowkite looks for them
 /// by the session's folder, and the next launch, from the new folder, finds them there (checked with 2.1.306). A file
 /// already there (written by a resume from the other folder) is kept if it is the larger one.
 pub async fn move_conversation(from_cwd: &str, to_cwd: &str, ids: &[&str], home: &Path) -> io::Result<()> {

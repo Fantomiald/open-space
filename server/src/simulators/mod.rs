@@ -3,7 +3,7 @@
 //!
 //! `xcrun simctl` lists, boots and shuts down the devices; the pictures and the touches go through a process apart
 //! (native/package/simulator-host.mjs, serve-sim inside, see host.rs), started with the first device and stopped with the last
-//! one. A device belongs to one session at a time. Atrium shuts down only the devices it booted: one that was already on
+//! one. A device belongs to one session at a time. Snowkite shuts down only the devices it booted: one that was already on
 //! is left on.
 
 pub mod android;
@@ -141,7 +141,7 @@ async fn ran_bytes(mut command: Command, input: Option<String>, limit: Duration)
     }
 }
 
-/// Runs a program that outlives Atrium, which does not wait for it.
+/// Runs a program that outlives Snowkite, which does not wait for it.
 pub fn run_detached(program: &str, args: &[String]) {
     let mut command = std::process::Command::new(program);
     command.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());

@@ -2,7 +2,7 @@
 //!
 //! The window fetches the file with its cookie; the web view only ever has this address, which serves that file and
 //! nothing else, under a name nobody can guess, until it is dropped. A page keeps the sandbox the server gives it
-//! (`page_csp`, server/src/web/http/served.rs): scripts of its own, and no way to Atrium.
+//! (`page_csp`, server/src/web/http/served.rs): scripts of its own, and no way to Snowkite.
 
 use std::borrow::Cow;
 use std::hash::{BuildHasher, RandomState};
@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use atrium_core::net::link::Link;
+use snowkite_core::net::link::Link;
 
 /// What the server gives a page, less who may frame it: nobody does here.
 const PAGE: &str = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms; default-src https: data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src https:; frame-ancestors 'none'; base-uri 'none'";

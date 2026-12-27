@@ -2,24 +2,24 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 
-use atrium_core::net::link::{News, Outbox};
-use atrium_core::protocol;
-use atrium_core::words::{self, t};
 use futures::channel::mpsc::unbounded;
 use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{News, Outbox};
+use snowkite_core::protocol;
+use snowkite_core::words::{self, t};
 
 use super::clock::DAY;
 use super::{Automations, Editing, View, editing};
 use crate::testing::inks;
-use crate::{Atrium, Place};
+use crate::{Place, Snowkite};
 
-fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     crate::frame(Automations::view, app, cx)
 }
 
 struct Page {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     up: Arc<AtomicBool>,
     sent: Receiver<String>,
     now: i64,
@@ -61,12 +61,12 @@ impl Page {
         words::follow(Some("en"));
         let (outbox, up, sent) = Outbox::kept();
         let (_, news) = unbounded();
-        let mut spec = AppSpec::<Atrium>::without_init("Automations", size, view);
+        let mut spec = AppSpec::<Snowkite>::without_init("Automations", size, view);
         spec.poll = Some(crate::poll);
         spec.on_key = Some(crate::key);
         spec.fonts = crate::theme::sizes::FONTS;
         spec.families = crate::theme::sizes::FAMILIES;
-        let mut rt = spec.with_state(Atrium::new(outbox, news, None, None)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
+        let mut rt = spec.with_state(Snowkite::new(outbox, news, None, None)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
         rt.window_focus(true);
         let mut page = Self { rt, up, sent, now: 0 };
         page.hello(&[]);

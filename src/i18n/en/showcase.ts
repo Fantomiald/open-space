@@ -3,7 +3,7 @@ import type { Dictionary } from '../index.ts';
 export const showcase: Dictionary['showcase'] = {
   whatsNew: {
     title: 'What’s new',
-    kicker: (version: string) => `Atrium ${version}`,
+    kicker: (version: string) => `Snowkite ${version}`,
     fresh: 'New',
     history: 'Previous versions',
     back: 'Back to what’s new',

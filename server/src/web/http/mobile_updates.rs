@@ -6,7 +6,7 @@
 //!   updates/<id>/manifest.json, signature.txt  the manifest exactly as signed, and its RSA-SHA256 signature
 //!   assets/<sha-256 hex>                       the bundle and the pictures and fonts it uses
 //! Any session may write in that folder, and what is served needs no cookie: a file goes out only when its own bytes
-//! prove it belongs to an update, so a link to one of Atrium's keys, hard or symbolic, gives nothing.
+//! prove it belongs to an update, so a link to one of Snowkite's keys, hard or symbolic, gives nothing.
 
 use std::fs::{self, File};
 use std::io::{self, Read as _, Seek as _};

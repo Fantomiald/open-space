@@ -1,8 +1,8 @@
 //! What a session reaches a connected tool by (server/tool-relay.ts): /relay/<session>/<connection>/<key>, given to
 //! every agent as an MCP server like any other. A request is passed on to the tool with the connection's token, the answer
 //! passed back as it comes (Streamable HTTP, events included). The agent sees neither the token nor the tool's sign-in: a
-//! refusal is told to it in words, or it would try to sign in by itself, to Atrium.
-//! With it, one request to a connected tool (server/tool-reach.ts), shared with Atrium's own calls (calls.rs).
+//! refusal is told to it in words, or it would try to sign in by itself, to Snowkite.
+//! With it, one request to a connected tool (server/tool-reach.ts), shared with Snowkite's own calls (calls.rs).
 
 use std::future::Future;
 use std::time::Duration;
@@ -26,7 +26,7 @@ const HEAD_WITHIN: Duration = Duration::from_secs(300);
 const METHODS: [&str; 3] = ["POST", "GET", "DELETE"];
 const PASSED: [&str; 3] = ["accept", "content-type", "last-event-id"];
 const RETURNED: [&str; 3] = ["content-type", "cache-control", "retry-after"];
-/// What MCP answers in; anything else (a page) keeps its status and loses its body: this address is Atrium's own.
+/// What MCP answers in; anything else (a page) keeps its status and loses its body: this address is Snowkite's own.
 const ANSWERS: [&str; 2] = ["application/json", "text/event-stream"];
 const SAFE: [(&str, &str); 2] = [("x-content-type-options", "nosniff"), ("content-security-policy", "sandbox; default-src 'none'")];
 /// What a client reads as an error of the server's own (JSON-RPC).

@@ -158,12 +158,12 @@ async fn gives_the_sleep_back_then_removes_its_rule() {
 
 #[test]
 fn lets_root_run_three_exact_commands() {
-    assert_eq!(lid_rule(501), "#501 ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0, /bin/rm -f /private/etc/sudoers.d/atrium-lid");
+    assert_eq!(lid_rule(501), "#501 ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0, /bin/rm -f /private/etc/sudoers.d/snowkite-lid");
     assert!(sleep_is_off("System-wide power settings:\n SleepDisabled\t\t1\n"));
     assert!(!sleep_is_off(" SleepDisabled\t\t0\n"));
 }
 
-/// the process that holds it turns the sleep off, then back on once released, or once Atrium's end of its input is gone
+/// the process that holds it turns the sleep off, then back on once released, or once Snowkite's end of its input is gone
 #[cfg(unix)]
 #[tokio::test]
 async fn the_process_that_holds_it_gives_the_sleep_back() {
@@ -188,7 +188,7 @@ async fn the_process_that_holds_it_gives_the_sleep_back() {
     assert_eq!((heard(), mark.exists()), (format!("{off}\n"), true));
     Box::new(hold).release().await;
     assert_eq!((heard(), mark.exists()), (format!("{off}\n{back}\n"), false));
-    // dropped without a word, as when Atrium is killed
+    // dropped without a word, as when Snowkite is killed
     fs::remove_file(&told).unwrap();
     drop(start_hold(&mark, sudo.to_str().unwrap()).unwrap());
     until(2).await;

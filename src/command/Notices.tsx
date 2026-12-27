@@ -35,7 +35,7 @@ function ConnectionNotice() {
     return ready.length ? <Notice tone="work" text={t.common.notices.claudeMissingAgents(ready.join(', '))}/> : <Notice tone="error" text={t.common.notices.claudeMissing}/>;
   }
   // opened through Tailscale (the phone): the authorisation link is in the computer's settings, not in a terminal, and
-  // a server out of reach may as well be a computer asleep or a Tailscale signed out as an Open Space stopped
+  // a server out of reach may as well be a computer asleep or a Tailscale signed out as a Snowkite stopped
   const phone = onPhoneAddress();
   const notice = phone && connection === 'unpaired' ? 'unpairedPhone' : phone && connection === 'stopped' ? 'unreachablePhone' : connection;
   return <Notice tone={connection === 'connecting' ? 'work' : 'error'} text={t.common.notices[notice]}/>;

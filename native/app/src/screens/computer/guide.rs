@@ -3,25 +3,25 @@
 
 use std::time::{Duration, Instant};
 
-use atrium_core::protocol::{ComputerCommand, ComputerPhase, ComputerState};
-use atrium_core::state::store::Connection;
-use atrium_core::state::workspace::computer::{SetupStep, StepId, StepStatus, setup_steps, waits_for_permission};
-use atrium_core::words::t;
 use rune::{Cx, El, LiveRegion, Span, TextStyle, Tx, col, el, rich, row, text};
+use snowkite_core::protocol::{ComputerCommand, ComputerPhase, ComputerState};
+use snowkite_core::state::store::Connection;
+use snowkite_core::state::workspace::computer::{SetupStep, StepId, StepStatus, setup_steps, waits_for_permission};
+use snowkite_core::words::t;
 
 use serde_json::json;
 
 use super::{Spot, command, state_of};
 use crate::kit::{Tone, digits};
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// macOS tells nobody that a permission was given in its settings: it is looked for this often.
 const CHECK: Duration = Duration::from_secs(2);
 const DRIVER_PAGE: &str = "https://github.com/trycua/cua";
 
 /// Looks for the permission the guides of this window wait for, while they can be seen.
-pub(super) fn look(app: &mut Atrium, tx: &mut Tx) {
+pub(super) fn look(app: &mut Snowkite, tx: &mut Tx) {
     let window = tx.window_key().map(str::to_owned);
     let now = Instant::now();
     let due: Vec<Spot> = app.computer.guides.iter().filter(|(spot, last)| spot.0 == window && now.duration_since(**last) >= CHECK).map(|(spot, _)| spot.clone()).collect();
@@ -71,8 +71,8 @@ fn permission(session: &str, state: &ComputerState, id: StepId, theme: &Theme) -
     let retry = state.failure.is_some().then(|| command("computer", session, ComputerCommand::Check, said.retry).build(theme));
     let acts = row().w_full().flex_wrap().gap(sizes::SPACE_2).child(command("computer", session, ask, said.ask).tone(Tone::Primary).build(theme));
     let acts = acts.child(command("computer", session, open, said.open).build(theme)).children(retry);
-    // every host but the app itself is the terminal Atrium was started in
-    let (spread, restart) = if state.host == "Atrium" { (said.all_sessions, said.restart_app) } else { (said.all_programs, said.restart_terminal) };
+    // every host but the app itself is the terminal Snowkite was started in
+    let (spread, restart) = if state.host == "Snowkite" { (said.all_sessions, said.restart_app) } else { (said.all_programs, said.restart_terminal) };
     let small = |said: &str, color| text(said.to_owned()).font(sizes::SMALL).color(color).wrap().w_full();
     let spread = noted(icons::sized(icons::alert(), sizes::ICON_SM).color(c.permission), small(spread, c.text_secondary));
     vec![
@@ -118,7 +118,7 @@ fn step(session: &str, state: &ComputerState, at: usize, step: SetupStep, last: 
     col().key(key).w_full().pb(20.0).role("listitem").children(thread).child(head).children(body)
 }
 
-pub(super) fn guide(app: &Atrium, session: &str, state: &ComputerState, cx: &mut Cx<Atrium>) -> El {
+pub(super) fn guide(app: &Snowkite, session: &str, state: &ComputerState, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let steps = setup_steps(state);
     let last = steps.len() - 1;
@@ -126,11 +126,11 @@ pub(super) fn guide(app: &Atrium, session: &str, state: &ComputerState, cx: &mut
     let spot: Spot = (cx.window_key().map(str::to_owned), session.to_owned());
     let left = spot.clone();
     let body = col().key("computer-guide").w_full().max_w(480.0).px(sizes::SPACE_4).py(20.0).child(list);
-    body.on_mount(move |app: &mut Atrium, tx: &mut Tx| {
+    body.on_mount(move |app: &mut Snowkite, tx: &mut Tx| {
         app.computer.guides.insert(spot.clone(), Instant::now());
         tx.wake_after(CHECK);
     })
-    .on_unmount(move |app: &mut Atrium, _: &mut Tx| {
+    .on_unmount(move |app: &mut Snowkite, _: &mut Tx| {
         app.computer.guides.remove(&left);
     })
 }

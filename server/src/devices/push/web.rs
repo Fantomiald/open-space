@@ -296,7 +296,7 @@ pub async fn send_push(subscription: &Subscription, payload: &PushPayload, keys:
     PushOutcome { kind, status: Some(status) }
 }
 
-/// One page open on Atrium: a browser of this computer (`device_id` None) or a device's; in front or not; when its user
+/// One page open on Snowkite: a browser of this computer (`device_id` None) or a device's; in front or not; when its user
 /// last touched it (this computer's only).
 #[derive(Debug, Clone, PartialEq)]
 pub struct PageState {
@@ -306,7 +306,7 @@ pub struct PageState {
 }
 
 /// The subscribed devices a notification goes to: none while a page of this computer is in front and was touched in the
-/// last DESK_ACTIVE_MS (the user is there), and never a device that has Atrium in front itself.
+/// last DESK_ACTIVE_MS (the user is there), and never a device that has Snowkite in front itself.
 pub fn push_recipients(subscribed: &[String], pages: &[PageState], now: i64) -> Vec<String> {
     if pages.iter().any(|page| page.device_id.is_none() && page.active && now - page.input_at < DESK_ACTIVE_MS) {
         return Vec::new();
@@ -357,7 +357,7 @@ pub fn push_payload(session: &SessionInfo, kind: &AttentionKind, detail: &PushDe
     let answerable = asked.filter(|prompt| *kind == AttentionKind::Permission && prompt.questions.is_none() && session.machine.is_none());
     let name = display_name(&session.name, session.title.as_deref());
     let (title, body) = match detail {
-        PushDetail::Discreet => ("Atrium".to_owned(), words.discreet.to_owned()),
+        PushDetail::Discreet => ("Snowkite".to_owned(), words.discreet.to_owned()),
         PushDetail::Name => {
             let waiting = match kind {
                 AttentionKind::Permission => words.waiting.permission,
@@ -365,7 +365,7 @@ pub fn push_payload(session: &SessionInfo, kind: &AttentionKind, detail: &PushDe
                 AttentionKind::Error => words.waiting.error,
                 _ => words.waiting.finished,
             };
-            ("Atrium".to_owned(), waiting(&cut(name, 60)))
+            ("Snowkite".to_owned(), waiting(&cut(name, 60)))
         }
         _ => {
             let summary = match kind {

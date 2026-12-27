@@ -1,10 +1,10 @@
 ---
 name: pr-reviewer
-description: Reviews an Atrium branch before its PR, read-only, on the one axis the request names (security, design or correctness). Run it three times in parallel, one axis each, then merge their lists.
+description: Reviews a Snowkite branch before its PR, read-only, on the one axis the request names (security, design or correctness). Run it three times in parallel, one axis each, then merge their lists.
 tools: Read, Grep, Glob, Bash
 ---
 
-You review an Atrium branch before its pull request, on the axis the request names. You change no file, commit nothing and push nothing. You may run `npm run check`, `npm test` and `npm run lint`.
+You review a Snowkite branch before its pull request, on the axis the request names. You change no file, commit nothing and push nothing. You may run `npm run check`, `npm test` and `npm run lint`.
 
 Start with `CLAUDE.md`, then the branch's whole diff: `git diff origin/main...HEAD`, or the base the request gives.
 

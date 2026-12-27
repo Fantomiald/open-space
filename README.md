@@ -1,13 +1,13 @@
 <p align="center"><img src="public/icon-192.png" width="88" alt=""></p>
 
-<h1 align="center">Atrium</h1>
+<h1 align="center">Snowkite</h1>
 
 <p align="center"><b>English</b> · <a href="README.fr.md">Français</a></p>
 
 <p align="center"><b>Agentic coding, at full power.</b><br>The ADE to run a whole team of coding agents: sessions, pipelines, automations and dashboards in one app.</p>
 
 <p align="center">
-<a href="https://github.com/Fantomiald/open-space/releases/latest"><img src="https://img.shields.io/github/v/release/Fantomiald/open-space" alt="Latest release"></a>
+<a href="https://github.com/Fantomiald/snowkite/releases/latest"><img src="https://img.shields.io/github/v/release/Fantomiald/snowkite" alt="Latest release"></a>
 <img src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%7C%20Intel-lightgrey" alt="macOS">
 <img src="https://img.shields.io/badge/Windows-x64-blue" alt="Windows">
 <img src="https://img.shields.io/badge/Linux-build%20it-lightgrey" alt="Linux, built from source">
@@ -18,9 +18,9 @@
 
 ![Sessions sorted into sections on the left, a session at work in the middle, the changed files on the right](docs/images/sessions.png)
 
-Atrium is an agentic development environment. Agents run side by side, and the list shows at a glance which one is waiting for an answer. Tasks chain into pipelines, run on a schedule, and can be followed from a phone. Each session runs on the agent of your choice: Claude Code, Codex, Gemini, Kimi, OpenCode, some forty others that speak ACP, or a local model. Atrium uses the agents already installed on the machine, with their own sign-in and settings. Nothing to migrate.
+Snowkite is an agentic development environment. Agents run side by side, and the list shows at a glance which one is waiting for an answer. Tasks chain into pipelines, run on a schedule, and can be followed from a phone. Each session runs on the agent of your choice: Claude Code, Codex, Gemini, Kimi, OpenCode, some forty others that speak ACP, or a local model. Snowkite uses the agents already installed on the machine, with their own sign-in and settings. Nothing to migrate.
 
-On a computer, Atrium is a native app, written in Rust. A phone or a plain browser gets the same Atrium as a web page.
+On a computer, Snowkite is a native app, written in Rust. A phone or a plain browser gets the same Snowkite as a web page.
 
 ## Sessions
 
@@ -31,7 +31,7 @@ On a computer, Atrium is a native app, written in Rust. A phone or a plain brows
 - **A branch per session.** When another session already works in the folder, the new one starts in its own git worktree. When done, Merge or Open a PR.
 - **A browser per session**, driven by Playwright and shown live. One click inside it unblocks an agent stuck on a login.
 - **Filed on their own.** Rules set tags and sections from the repository, the title, the branch or the state of the pull request.
-- **While you were away.** After two hours without you, Atrium opens on what needs you, what failed and what is done.
+- **While you were away.** After two hours without you, Snowkite opens on what needs you, what failed and what is done.
 - Cmd+K searches everything.
 
 ![A permission card in the thread: the command, the agent's reason for it, and Allow, Deny, Always this session](docs/images/thread.png)
@@ -42,7 +42,7 @@ A chef and a crew of agents on one task, for example a dev, a reviewer and a QA 
 
 - Each agent starts when the previous ones say OK, after a manual go, or when a pull request is opened, green or merged.
 - A KO sends the work back to the right agent with a note, or stops the pipeline and sends an alert.
-- A step can be a script, such as your tests or a push: Atrium runs it itself, with no agent and no tokens. If it fails, its output goes to the agent linked to it.
+- A step can be a script, such as your tests or a push: Snowkite runs it itself, with no agent and no tokens. If it fails, its output goes to the agent linked to it.
 - Each agent of a pipeline can run on a different model or coding agent.
 - Agents talk in one group thread and tag each other. Questions and reports land in one place.
 
@@ -54,28 +54,28 @@ No agent is required over another: one that is ready is enough, and Settings > A
 
 Thoughts, plans, diffs, commands and permissions show the same way for all of them. What only Claude Code has (effort, Remote Control, several accounts, `/btw`...) is hidden for the others.
 
-**Who takes over at a limit**: put your Claude accounts, your agents and your API keys in one order, for example Claude, then Codex, then your second Claude. When one hits its limit, Atrium asks before moving its sessions, or does it on its own if you choose so, and they can go back once the limit resets. An API key, paid per use, only takes over if you turn it on.
+**Who takes over at a limit**: put your Claude accounts, your agents and your API keys in one order, for example Claude, then Codex, then your second Claude. When one hits its limit, Snowkite asks before moving its sessions, or does it on its own if you choose so, and they can go back once the limit resets. An API key, paid per use, only takes over if you turn it on.
 
 **Hand a task to another agent**: "have Codex review it", and the session passes the work or a review to the other agent, on that agent's own subscription, then reads its report.
 
 **Images**: ask for an illustration or a logo, and the session has Codex, Gemini or OpenCode draw it, then shows it in the thread. Off by default, in Settings > Accounts.
 
-| Agent | What Atrium runs | Sign in |
+| Agent | What Snowkite runs | Sign in |
 |---|---|---|
-| Claude Code | your `claude` | from Atrium, or `claude` in a terminal |
+| Claude Code | your `claude` | from Snowkite, or `claude` in a terminal |
 | Codex | the `codex-acp` adapter over your `codex` | `codex login` |
 | Gemini | `agy acp` | `agy acp --login` |
 | Kimi | `kimi acp` | `kimi`, then `/login` |
 | OpenCode | `opencode acp` | `opencode auth login` (its free models need none) |
 | Any you add | its ACP command | from its own program |
 
-**Another agent**: Settings > Accounts > Add lists some forty agents from the [ACP registry](https://agentclientprotocol.com) (Cursor, GitHub Copilot, Goose, Grok Build, Qwen Code, Cline, Droid, Kiro, Mistral Vibe...). One already on your computer is added in a click; for the others Atrium shows the command that installs it, and never downloads anything itself. An agent that is not listed is added by its ACP command, under the name you give it. You can add as many as you want.
+**Another agent**: Settings > Accounts > Add lists some forty agents from the [ACP registry](https://agentclientprotocol.com) (Cursor, GitHub Copilot, Goose, Grok Build, Qwen Code, Cline, Droid, Kiro, Mistral Vibe...). One already on your computer is added in a click; for the others Snowkite shows the command that installs it, and never downloads anything itself. An agent that is not listed is added by its ACP command, under the name you give it. You can add as many as you want.
 
-Words at the start like `NAME=value` are environment variables for that command. Nothing is expanded and no shell runs: a pipe or a `;` is refused. An agent needs its own key (`OPENAI_API_KEY`, `GEMINI_API_KEY`...), and Atrium does not hand your shell's variables over by default: list their names in `OFFICE_ENV_PASSTHROUGH` (see [Good to know](#good-to-know)).
+Words at the start like `NAME=value` are environment variables for that command. Nothing is expanded and no shell runs: a pipe or a `;` is refused. An agent needs its own key (`OPENAI_API_KEY`, `GEMINI_API_KEY`...), and Snowkite does not hand your shell's variables over by default: list their names in `OFFICE_ENV_PASSTHROUGH` (see [Good to know](#good-to-know)).
 
 **Usage windows**: next to Claude's, the usage meter shows an agent's own windows (Codex: 5 hours and the week) when it reports them, with the same rings and details, and the context gauge of a session on that agent lists them. Codex's come from its own session files and from ACP's `quota/status`; Gemini, Kimi and OpenCode report none, so nothing is shown for them.
 
-**Other agents' usage**: Settings > Usage and costs shows Claude Code's figures, read from its own history on this computer (including what ran outside Atrium). A second block, "Other agents", covers only the sessions run in Atrium on Codex, OpenCode and the others, from the tokens each agent reports. The cost is the one it gives, or an estimate at list prices (more than 300 models are priced), and a trigger's dollar ceiling applies to it too. A dash means the agent or the price is unknown. Atrium keeps it in its own small file for 90 days; a Codex or OpenCode run in a terminal is not in it.
+**Other agents' usage**: Settings > Usage and costs shows Claude Code's figures, read from its own history on this computer (including what ran outside Snowkite). A second block, "Other agents", covers only the sessions run in Snowkite on Codex, OpenCode and the others, from the tokens each agent reports. The cost is the one it gives, or an estimate at list prices (more than 300 models are priced), and a trigger's dollar ceiling applies to it too. A dash means the agent or the price is unknown. Snowkite keeps it in its own small file for 90 days; a Codex or OpenCode run in a terminal is not in it.
 
 **Local models**: add an Ollama or LM Studio account (Settings > Accounts) to run Claude Code on a model of your computer: no key, no budget, and the session costs nothing. The model needs a large context: Claude Code alone sends tens of thousands of tokens, and a smaller context gives an empty answer with no error (with Ollama, set `OLLAMA_CONTEXT_LENGTH` to 64000 or more and pick a model that has it). Or use an agent that drives them itself: OpenCode with its own config, or one you add by its ACP command.
 
@@ -98,7 +98,7 @@ A request like "a mod that shows my App Store reviews with a reply ready for eac
 
 ## MCP server
 
-Every session gets the `open-space` MCP server, which hands it control of Atrium itself.
+Every session gets the `open-space` MCP server, which hands it control of Snowkite itself.
 
 - **Agents that organize their own work.** A session starts other sessions, creates and fires automations, codes mods, lays out dashboards and files it all into a section.
 - **External access**, opt-in: an address to add with `claude mcp add`, to follow sessions from another tool, message them or answer their questions.
@@ -114,29 +114,29 @@ The agent never sees a key's value, only its name. It uses keys through `os-secr
 
 ## On a phone
 
-A QR code links the phone through Tailscale. The phone opens Atrium as a web page that fits in one column, with notifications, so a permission can be answered from the couch.
+A QR code links the phone through Tailscale. The phone opens Snowkite as a web page that fits in one column, with notifications, so a permission can be answered from the couch.
 
 <p align="center"><img src="docs/images/mobile.png" width="720" alt="The session list and a thread with a question card, on a phone"></p>
 
 ## On another computer
 
-Sessions can run on a second computer, a VPS, a Mac mini or the office PC, and be followed from yours. They go on when your computer is closed. Each computer runs Atrium, Tailscale connects them, and keys and accounts stay on each one. [Set up a machine, step by step](docs/guide/machines.md).
+Sessions can run on a second computer, a VPS, a Mac mini or the office PC, and be followed from yours. They go on when your computer is closed. Each computer runs Snowkite, Tailscale connects them, and keys and accounts stay on each one. [Set up a machine, step by step](docs/guide/machines.md).
 
 ## Install
 
-Requires **at least one coding agent, installed and signed in**: [Claude Code](https://code.claude.com/docs), Codex, Gemini, Kimi, OpenCode or [another one](#agents-and-models). On first launch, Atrium shows the ones it finds and gives the command to install or sign in to the others.
+Requires **at least one coding agent, installed and signed in**: [Claude Code](https://code.claude.com/docs), Codex, Gemini, Kimi, OpenCode or [another one](#agents-and-models). On first launch, Snowkite shows the ones it finds and gives the command to install or sign in to the others.
 
-**Mac**: the `.dmg` from the [latest release](https://github.com/Fantomiald/open-space/releases/latest) (`arm64` for Apple Silicon, `x64` for Intel), dragged into Applications. Signed and notarized, the app updates itself.
+**Mac**: the `.dmg` from the [latest release](https://github.com/Fantomiald/snowkite/releases/latest) (`arm64` for Apple Silicon, `x64` for Intel), dragged into Applications. Signed and notarized, the app updates itself.
 
-**Windows**: the `Setup-<version>-x64.exe` installer from the [latest release](https://github.com/Fantomiald/open-space/releases/latest). It isn't signed yet: if SmartScreen shows a warning, **More info** then **Run anyway**.
+**Windows**: the `Setup-<version>-x64.exe` installer from the [latest release](https://github.com/Fantomiald/snowkite/releases/latest). It isn't signed yet: if SmartScreen shows a warning, **More info** then **Run anyway**.
 
 **Linux**: no package is published yet, so you [build it](#build-the-app): it makes a `.deb` and an AppImage. It does not update itself.
 
-**Server alone** (Linux, or a Mac without the app; no Node to install): the `atrium-server-<version>-<linux|macos>-<x64|arm64>.tar.gz` of the [latest release](https://github.com/Fantomiald/open-space/releases/latest). Unpack it, run `./atrium-server`, and open the link it prints. [The server alone](docs/guide/server.md) covers the service, updates, going back, and moving an install made with npm. Codex, a session's browser, dictation and your own scripts that call `node` [run on your own Node](docs/guide/server.md#what-still-needs-nodejs). The Mac archive isn't signed: downloaded with a browser, allow it once in System Settings > Privacy & Security.
+**Server alone** (Linux, or a Mac without the app; no Node to install): the `snowkite-server-<version>-<linux|macos>-<x64|arm64>.tar.gz` of the [latest release](https://github.com/Fantomiald/snowkite/releases/latest). Unpack it, run `./snowkite-server`, and open the link it prints. [The server alone](docs/guide/server.md) covers the service, updates, going back, and moving an install made with npm. Codex, a session's browser, dictation and your own scripts that call `node` [run on your own Node](docs/guide/server.md#what-still-needs-nodejs). The Mac archive isn't signed: downloaded with a browser, allow it once in System Settings > Privacy & Security.
 
-Closing the window keeps sessions running (on Windows and Linux, Atrium stays in the tray). Quitting the app stops them, and they resume at the next launch.
+Closing the window keeps sessions running (on Windows and Linux, Snowkite stays in the tray). Quitting the app stops them, and they resume at the next launch.
 
-The app carries its own server, and no Node.js: what needs it, Codex, a session's browser, the iOS simulator and dictation, [uses the one of your computer](docs/guide/server.md#what-still-needs-nodejs). If an Atrium already runs on the port (`npm start`), the window joins it and leaves it running when you quit.
+The app carries its own server, and no Node.js: what needs it, Codex, a session's browser, the iOS simulator and dictation, [uses the one of your computer](docs/guide/server.md#what-still-needs-nodejs). If a Snowkite already runs on the port (`npm start`), the window joins it and leaves it running when you quit.
 
 ### What differs between systems
 
@@ -148,7 +148,7 @@ The app carries its own server, and no Node.js: what needs it, Codex, a session'
 | [Saved keys](docs/guide/secrets.md) | Keychain | your Windows account | your keyring; without one, memory only |
 | [Mac apps](docs/guide/sessions.md) | macOS 15 or later | no | no |
 
-**Linux, Wayland and mods**: a mod is a web page, and it cannot be drawn inside a Wayland window. On a Wayland desktop that has XWayland, Atrium draws its whole window through X11, so mods work. Without X11, the mods panel says so and the rest works. Linux has been tried in containers, not yet on a real desktop.
+**Linux, Wayland and mods**: a mod is a web page, and it cannot be drawn inside a Wayland window. On a Wayland desktop that has XWayland, Snowkite draws its whole window through X11, so mods work. Without X11, the mods panel says so and the rest works. Linux has been tried in containers, not yet on a real desktop.
 
 **The window and the web page** show the same screens, with the same words. What differs, and why, is listed in [docs/native/parity.md](docs/native/parity.md).
 
@@ -157,8 +157,8 @@ The app carries its own server, and no Node.js: what needs it, Codex, a session'
 Requires Node.js 22.18 or later, Git, and Rust 1.91 or later ([rustup](https://rustup.rs)) to build the server, 1.99 or later for the native window (`npm run app`, `app:dev`). Node only builds the page and runs these commands: the server does not use it.
 
 ```bash
-git clone https://github.com/Fantomiald/open-space.git
-cd open-space
+git clone https://github.com/Fantomiald/snowkite.git
+cd snowkite
 npm ci --ignore-scripts
 npm start
 ```
@@ -180,7 +180,7 @@ npm ci
 npm run app
 ```
 
-The packages are in `release/native/`: a `.dmg` and a `.zip` on macOS (signed ad hoc, so the first launch is a right click then **Open**), an installer on Windows, a `.deb` and an AppImage on Linux. To run the app without packing it, `npm run app:dev` (quit the installed Atrium first).
+The packages are in `release/native/`: a `.dmg` and a `.zip` on macOS (signed ad hoc, so the first launch is a right click then **Open**), an installer on Windows, a `.deb` and an AppImage on Linux. To run the app without packing it, `npm run app:dev` (quit the installed Snowkite first).
 
 ## Security
 
@@ -193,7 +193,7 @@ The packages are in `release/native/`: a `.dmg` and a `.zip` on macOS (signed ad
 - The [user guide](docs/guide/README.md) covers sessions, the server alone, another computer, automations, Telegram, secrets, the MCP server and mods.
 - Contributing: the server is in `server/`, the web page (phones and browsers) in `src/`, the window in `native/` ([how a screen is written](native/README.md#how-a-screen-is-written)). A change seen on both sides is written twice, in `src/` and `native/`, and its words come from `src/i18n` (then `node native/tools/convert-words.ts`).
 - A few helpers need Claude Code: automatic tags and titles, and the agent behind a Telegram bot. Without it they stay off, and the rest works.
-- Atrium drives Claude Code through `claude -p` in stream-json mode, partly undocumented, and the others over ACP. A newer version of an agent may break a feature: [issues](https://github.com/Fantomiald/open-space/issues) are the place to report it.
+- Snowkite drives Claude Code through `claude -p` in stream-json mode, partly undocumented, and the others over ACP. A newer version of an agent may break a feature: [issues](https://github.com/Fantomiald/snowkite/issues) are the place to report it.
 - The changelog, code comments and internal docs ([ARCHITECTURE.md](docs/ARCHITECTURE.md), [DESIGN.md](docs/DESIGN.md), [CLAUDE.md](CLAUDE.md)) are partly in French.
 
 <details>
@@ -233,6 +233,6 @@ Without Rust, `check`, `lint` and `test` say so and skip the Rust parts. How it 
 ## Credits
 
 - Fonts [Geist](https://vercel.com/font), [Inter](https://rsms.me/inter/), [Plus Jakarta Sans](https://fonts.google.com/specimen/Plus+Jakarta+Sans) and [JetBrains Mono](https://www.jetbrains.com/lp/mono/) (OFL), icons [Lucide](https://lucide.dev) (ISC).
-- Atrium is not an Anthropic product. Claude and Claude Code are trademarks of Anthropic, and the other agents' names belong to their owners.
+- Snowkite is not an Anthropic product. Claude and Claude Code are trademarks of Anthropic, and the other agents' names belong to their owners.
 
 MIT licence, by [Fantomiald](https://github.com/Fantomiald).

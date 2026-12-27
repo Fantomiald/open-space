@@ -97,7 +97,7 @@ export interface ModManifest {
 export interface ModOrigin { id: string; version: number }
 
 /**
- * A mod Open Space ships (public/mod-catalog/<id>: a page, and a mod.json whose name and description are given per
+ * A mod Snowkite ships (public/mod-catalog/<id>: a page, and a mod.json whose name and description are given per
  * language): installed, it is a copy in the user's mods, which remembers where it came from.
  */
 export interface CatalogMod extends Pick<ModManifest, 'icon' | 'width' | 'height' | 'refresh' | 'connection'> {
@@ -154,7 +154,7 @@ export function sortedMods<T extends Pick<ModInfo, 'addedAt' | 'name'>>(mods: re
   return [...mods.filter((mod) => isNewMod(mod, now)).sort(latest), ...mods.filter((mod) => !isNewMod(mod, now)).sort(order)];
 }
 
-/** What the settings change in a mod: written in its mod.json, but `env`, kept by Open Space (a value of '' keeps the one given before). */
+/** What the settings change in a mod: written in its mod.json, but `env`, kept by Snowkite (a value of '' keeps the one given before). */
 /** `logo`: a shipped logo or a picture, null for none; left out, it stays as it is. */
 export interface ModSettings { name: string; description: string; icon: ModIcon; logo?: string | null; refresh: number; refreshTrigger: string | null; env: { name: string; value: string }[] }
 

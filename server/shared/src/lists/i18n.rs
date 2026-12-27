@@ -1,4 +1,4 @@
-//! The languages Atrium speaks (shared/i18n.ts). The page and the server each keep their own words; the language itself
+//! The languages Snowkite speaks (shared/i18n.ts). The page and the server each keep their own words; the language itself
 //! is a setting, guessed from the browser until the user picks one.
 
 use crate::types::Language;
@@ -9,7 +9,7 @@ pub fn is_language(value: &str) -> bool {
     LANGUAGES.iter().any(|language| language.as_str() == value)
 }
 
-/// The first of the browser's languages that Atrium speaks (navigator.languages), English when none.
+/// The first of the browser's languages that Snowkite speaks (navigator.languages), English when none.
 pub fn language_of(tags: &[impl AsRef<str>]) -> Language {
     let primary = tags.iter().map(|tag| tag.as_ref().to_lowercase().split('-').next().unwrap_or_default().to_owned());
     primary.filter(|tag| is_language(tag)).map(|tag| Language::from(tag.as_str())).next().unwrap_or(Language::En)

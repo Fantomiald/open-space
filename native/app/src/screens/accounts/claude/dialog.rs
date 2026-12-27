@@ -1,12 +1,12 @@
 //! The dialog that adds an account or changes a key account (`src/command/AccountDialog.tsx`), and the question before
 //! this computer signs out (`AccountAction.tsx`).
 
-use atrium_core::help::format::capitalized;
-use atrium_core::protocol::{ApiProvider, ClientMessage};
-use atrium_core::rules::js;
-use atrium_core::words::t;
 use rune::{Cursor, Cx, El, TextEdit, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::help::format::capitalized;
+use snowkite_core::protocol::{ApiProvider, ClientMessage};
+use snowkite_core::rules::js;
+use snowkite_core::words::t;
 
 use super::api::{self, ALIASES, PROVIDERS, Typed};
 use super::panel::cut;
@@ -15,7 +15,7 @@ use crate::icons::marks::agent_logo;
 use crate::kit::{Button, Dialog, Field, Tone};
 use crate::screens::accounts::agents;
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 const MAX_NAME: usize = 40;
 const MAX_KEY: usize = 400;
@@ -65,12 +65,12 @@ impl Adder {
 }
 
 /// "Add an account" was pressed in the settings.
-pub fn add(app: &mut Atrium) {
+pub fn add(app: &mut Snowkite) {
     app.claude.adder = Adder { step: Some(Step::What), ..Adder::default() };
 }
 
 /// The dialog on a key account: its key is never sent back by the server, so never shown.
-pub fn edit(app: &mut Atrium, id: &str) {
+pub fn edit(app: &mut Snowkite, id: &str) {
     let Some(own) = read::find(app, id).and_then(|account| account.api.clone()) else { return };
     let models = [own.models.opus, own.models.sonnet, own.models.haiku].map(TextEdit::new);
     let budget = if own.budget > 0.0 { own.budget.to_string() } else { String::new() };
@@ -79,12 +79,12 @@ pub fn edit(app: &mut Atrium, id: &str) {
     app.claude.adder = Adder { step: Some(step), url: TextEdit::new(own.url), region: TextEdit::new(region), models, budget: TextEdit::new(budget), ..Adder::default() };
 }
 
-pub fn close(app: &mut Atrium) {
+pub fn close(app: &mut Snowkite) {
     app.claude.adder = Adder::default();
 }
 
 /// The account being changed is gone: there is nothing left to change.
-pub fn follow(app: &mut Atrium) {
+pub fn follow(app: &mut Snowkite) {
     if let Some(Step::Key { account: Some(id), .. }) = &app.claude.adder.step
         && read::find(app, id).is_none()
     {
@@ -92,7 +92,7 @@ pub fn follow(app: &mut Atrium) {
     }
 }
 
-fn go(app: &mut Atrium, step: Step, tx: &mut Tx) {
+fn go(app: &mut Snowkite, step: Step, tx: &mut Tx) {
     let first = match &step {
         Step::Subscription => Some("account-name"),
         Step::Key { provider, .. } => Some(if api::is_free(provider) { "account-name" } else { "account-key" }),
@@ -110,7 +110,7 @@ fn go(app: &mut Atrium, step: Step, tx: &mut Tx) {
     }
 }
 
-pub fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+pub fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     if app.claude.leaving {
         return Some(sign_out(app, cx));
     }
@@ -121,7 +121,7 @@ pub fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
         Step::Key { account: Some(id), .. } => (words.edit_title)(read::find(app, id).map_or(words.main, read::name)),
         _ => words.add_title.to_owned(),
     };
-    let dialog = Dialog::new("add-account", &title).on_close(|app: &mut Atrium, _| close(app));
+    let dialog = Dialog::new("add-account", &title).on_close(|app: &mut Snowkite, _| close(app));
     let dialog = match step {
         Step::What => dialog.child(step_body("what", [what(app, cx)])),
         Step::Subscription => {
@@ -147,22 +147,22 @@ fn step_body(step: &str, all: impl IntoIterator<Item = El>) -> El {
     col().key(format!("adder-{step}")).w_full().gap(16.0).children(all)
 }
 
-fn sign_out(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn sign_out(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let words = &t().settings.prefs.rows.account;
-    let stay = Button::new("logout-stay", t().settings.prefs.update.cancel).on_press(|app: &mut Atrium, _: &mut Tx| app.claude.leaving = false);
-    let go = Button::new("logout-go", words.logout).tone(Tone::Primary).on_press(|app: &mut Atrium, tx: &mut Tx| {
+    let stay = Button::new("logout-stay", t().settings.prefs.update.cancel).on_press(|app: &mut Snowkite, _: &mut Tx| app.claude.leaving = false);
+    let go = Button::new("logout-go", words.logout).tone(Tone::Primary).on_press(|app: &mut Snowkite, tx: &mut Tx| {
         // what cannot leave is said, and the question stays
         app.claude.leaving = !tell(app, &ClientMessage::ClaudeLogout, tx);
     });
     let why = text(words.logout_warning).font(sizes::BODY).color(theme.colors.text_muted).wrap().w_full();
     let dialog = Dialog::new("logout", words.logout_question).child(why).actions([stay.build(theme), go.build(theme).autofocus()]);
-    dialog.on_close(|app: &mut Atrium, _| app.claude.leaving = false).build(theme, cx.window_size())
+    dialog.on_close(|app: &mut Snowkite, _| app.claude.leaving = false).build(theme, cx.window_size())
 }
 
 fn back(to: Step, theme: &Theme) -> El {
     let back = Button::new("account-back", t().common.accounts.back).tone(Tone::Quiet);
-    back.on_press(move |app: &mut Atrium, tx: &mut Tx| go(app, to.clone(), tx)).build(theme)
+    back.on_press(move |app: &mut Snowkite, tx: &mut Tx| go(app, to.clone(), tx)).build(theme)
 }
 
 /// One of the ways to go on: a mark, its name, and what it is.
@@ -177,7 +177,7 @@ fn choice(key: &str, mark: El, name: &str, about: &str, to: Step, theme: &Theme)
     let body = row().key(key.to_owned()).w_full().padding(12.0).gap(14.0).items_center().radius(sizes::RADIUS_MD).hover_fill(c.tint_2).focus_ring(2.0, -2.0, c.focus);
     let body = body.cursor(Cursor::Pointer).child(mark).child(words.a11y_hidden()).child(icons::sized(icons::chevron_right(), sizes::ICON_SM).color(c.text_muted));
     let button = headless::Button::new(body).label(name.to_owned()).description(about.to_owned());
-    button.on_press(move |app: &mut Atrium, tx: &mut Tx| go(app, to.clone(), tx)).build()
+    button.on_press(move |app: &mut Snowkite, tx: &mut Tx| go(app, to.clone(), tx)).build()
 }
 
 fn tile(mark: El, theme: &Theme) -> El {
@@ -190,7 +190,7 @@ fn monogram(provider: &ApiProvider, theme: &Theme) -> El {
     el().size(36.0, 36.0).center().radius(sizes::RADIUS_MD).fill(ground).child(icons::sized(icons::provider_icon(provider.as_str()), sizes::ICON_LG).color(ink))
 }
 
-fn what(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn what(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().common.accounts;
@@ -229,12 +229,12 @@ fn labelled(words: &str, field: Field, theme: &Theme) -> El {
     col().w_full().gap(4.0).child(label).child(field.tall().build(theme))
 }
 
-fn name_field(app: &Atrium, placeholder: &str, enter: fn(&mut Atrium, &mut Tx)) -> Field {
+fn name_field(app: &Snowkite, placeholder: &str, enter: fn(&mut Snowkite, &mut Tx)) -> Field {
     let field = Field::new("account-name", t().common.accounts.name, &app.claude.adder.name).placeholder(placeholder);
-    field.on_edit(|app: &mut Atrium| &mut app.claude.adder.name).on_change(|app: &mut Atrium, _| cut(&mut app.claude.adder.name, MAX_NAME)).on_submit(enter)
+    field.on_edit(|app: &mut Snowkite| &mut app.claude.adder.name).on_change(|app: &mut Snowkite, _| cut(&mut app.claude.adder.name, MAX_NAME)).on_submit(enter)
 }
 
-fn key_form(app: &Atrium, provider: &ApiProvider, new: bool) -> Vec<El> {
+fn key_form(app: &Snowkite, provider: &ApiProvider, new: bool) -> Vec<El> {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().common.accounts;
@@ -260,17 +260,17 @@ fn key_form(app: &Atrium, provider: &ApiProvider, new: bool) -> Vec<El> {
         } else {
             words.key_where.get(id).unwrap_or_default()
         };
-        let field = Field::new("account-key", name, &adder.key).placeholder(hint).secret().on_edit(|app: &mut Atrium| &mut app.claude.adder.key);
-        form.push(labelled(name, field.on_change(|app: &mut Atrium, _| cut(&mut app.claude.adder.key, MAX_KEY)).on_submit(submit), theme));
+        let field = Field::new("account-key", name, &adder.key).placeholder(hint).secret().on_edit(|app: &mut Snowkite| &mut app.claude.adder.key);
+        form.push(labelled(name, field.on_change(|app: &mut Snowkite, _| cut(&mut app.claude.adder.key, MAX_KEY)).on_submit(submit), theme));
     }
     if own {
-        let field = Field::new("account-url", words.url, &adder.url).placeholder("https://").on_edit(|app: &mut Atrium| &mut app.claude.adder.url);
+        let field = Field::new("account-url", words.url, &adder.url).placeholder("https://").on_edit(|app: &mut Snowkite| &mut app.claude.adder.url);
         form.push(labelled(words.url, field.on_submit(submit), theme));
     }
     if !free {
         let unit = text("$").font(sizes::BODY).color(c.text_muted).a11y_hidden();
         let field = Field::new("account-budget", words.budget, &adder.budget).placeholder(words.budget_none).after(unit);
-        let field = field.on_edit(|app: &mut Atrium| &mut app.claude.adder.budget).on_submit(submit);
+        let field = field.on_edit(|app: &mut Snowkite| &mut app.claude.adder.budget).on_submit(submit);
         form.push(labelled(words.budget, field, theme).child(note(words.budget_hint, theme)));
     }
     form.push(models(app, provider));
@@ -279,7 +279,7 @@ fn key_form(app: &Atrium, provider: &ApiProvider, new: bool) -> Vec<El> {
 }
 
 /// The models and the region, folded unless the account cannot do without them.
-fn models(app: &Atrium, provider: &ApiProvider) -> El {
+fn models(app: &Snowkite, provider: &ApiProvider) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().common.accounts;
@@ -291,7 +291,7 @@ fn models(app: &Atrium, provider: &ApiProvider) -> El {
     let fold = row().key("account-more").gap(4.0).items_center().radius(sizes::RADIUS_SM).cursor(Cursor::Pointer).hover_group().focus_ring(2.0, 2.0, c.focus);
     let fold = fold.child(icons::sized(chevron, sizes::ICON_SM).color(c.text_muted));
     let fold = fold.child(text(title).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM)).color(c.text_muted).group_color(c.text).a11y_hidden());
-    let fold = headless::Button::new(fold).label(title).on_press(move |app: &mut Atrium, _: &mut Tx| app.claude.adder.more = Some(!open)).build().expanded(open);
+    let fold = headless::Button::new(fold).label(title).on_press(move |app: &mut Snowkite, _: &mut Tx| app.claude.adder.more = Some(!open)).build().expanded(open);
     let all = col().w_full().gap(12.0).items_start().child(fold);
     if !open {
         return all;
@@ -300,32 +300,32 @@ fn models(app: &Atrium, provider: &ApiProvider) -> El {
         let (alias, name) = (ALIASES[at], capitalized(ALIASES[at]));
         let label = text(name.clone()).font(sizes::BODY).color(c.text_muted).a11y_hidden();
         let field = Field::new(format!("account-model-{alias}"), name, &adder.models[at]).placeholder(if free { words.model_local } else { words.model_default });
-        let field = field.on_edit(move |app: &mut Atrium| &mut app.claude.adder.models[at]).on_submit(submit).tall();
+        let field = field.on_edit(move |app: &mut Snowkite| &mut app.claude.adder.models[at]).on_submit(submit).tall();
         col().flex_basis(0.0).grow(1.0).min_w(0.0).gap(4.0).child(label).child(field.build(theme))
     };
     let all = all.child(row().w_full().gap(8.0).children((0..ALIASES.len()).map(field))).child(note(words.models_hint, theme));
     if *provider != ApiProvider::Bedrock {
         return all;
     }
-    let region = Field::new("account-region", words.region, &adder.region).on_edit(|app: &mut Atrium| &mut app.claude.adder.region).on_submit(submit);
+    let region = Field::new("account-region", words.region, &adder.region).on_edit(|app: &mut Snowkite| &mut app.claude.adder.region).on_submit(submit);
     all.child(labelled(words.region, region, theme))
 }
 
 /// Closed once the server was told; what is typed stays otherwise.
-fn send(app: &mut Atrium, message: &ClientMessage, tx: &mut Tx) {
+fn send(app: &mut Snowkite, message: &ClientMessage, tx: &mut Tx) {
     if tell(app, message, tx) {
         close(app);
     }
 }
 
-fn subscribe(app: &mut Atrium, tx: &mut Tx) {
+fn subscribe(app: &mut Snowkite, tx: &mut Tx) {
     let name = js::trim(&app.claude.adder.name.text).to_owned();
     if app.claude.adder.step == Some(Step::Subscription) && !name.is_empty() {
         send(app, &ClientMessage::AddAccount { name }, tx);
     }
 }
 
-fn submit(app: &mut Atrium, tx: &mut Tx) {
+fn submit(app: &mut Snowkite, tx: &mut Tx) {
     let adder = &app.claude.adder;
     let Some(Step::Key { provider, account }) = &adder.step else { return };
     if !adder.ready(provider, account.as_ref()) {

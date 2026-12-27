@@ -1,16 +1,16 @@
-use atrium_core::protocol::Session;
 use rune::{Cx, El, Runtime, el};
 use serde_json::{Value, json};
+use snowkite_core::protocol::Session;
 
 use super::test_help::{a11y, click, live, runtime};
 use super::update_action;
-use crate::Atrium;
+use crate::Snowkite;
 
-fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     el().absolute(0.0, 0.0).w_full().h_full().child(update_action(app, cx)).child(<super::Notices as crate::Place>::overlay(app, cx).unwrap_or_else(el))
 }
 
-fn shown(update: Value) -> Runtime<Atrium> {
+fn shown(update: Value) -> Runtime<Snowkite> {
     let mut rt = runtime(view, 800.0, 600.0);
     live(&mut rt, json!({ "t": "hello", "sessions": [] }));
     live(&mut rt, json!({ "t": "appUpdate", "update": update }));
@@ -21,7 +21,7 @@ fn shown(update: Value) -> Runtime<Atrium> {
 fn checking_keeps_the_button_busy() {
     let rt = shown(json!({ "state": "checking" }));
     let button = a11y(&rt, "update-check");
-    assert_eq!(button["name"], atrium_core::words::t().settings.prefs.update.check);
+    assert_eq!(button["name"], snowkite_core::words::t().settings.prefs.update.check);
     assert!(button.to_string().contains("busy"), "{button}");
 }
 
@@ -29,7 +29,7 @@ fn checking_keeps_the_button_busy() {
 fn a_failed_check_says_retry_and_keeps_the_reason() {
     let rt = shown(json!({ "state": "failed", "text": "network down" }));
     let button = a11y(&rt, "update-check");
-    let words = &atrium_core::words::t().settings.prefs.update;
+    let words = &snowkite_core::words::t().settings.prefs.update;
     assert_eq!(button["name"], words.retry);
     assert_eq!(button["description"], (words.failed)("network down"));
 }
@@ -37,11 +37,11 @@ fn a_failed_check_says_retry_and_keeps_the_reason() {
 #[test]
 fn downloading_has_a_named_progress_and_a_percent() {
     let rt = shown(json!({ "state": "downloading", "version": "1.2.3", "percent": 42 }));
-    let words = &atrium_core::words::t().settings.prefs.update;
+    let words = &snowkite_core::words::t().settings.prefs.update;
     let progress = a11y(&rt, "update-progress");
     assert_eq!(progress["role"], "progress-indicator");
     assert_eq!(progress["name"], (words.app_downloading)("1.2.3"));
-    assert_eq!(a11y(&rt, "update-percent")["name"], (atrium_core::words::t().common.percent)(42.0));
+    assert_eq!(a11y(&rt, "update-percent")["name"], (snowkite_core::words::t().common.percent)(42.0));
 }
 
 #[test]
@@ -49,7 +49,7 @@ fn restart_warns_before_cutting_short_a_busy_session() {
     let mut rt = shown(json!({ "state": "ready", "version": "1.2.3" }));
     live(&mut rt, json!({ "t": "session", "session": { "id": "a", "name": "Ada", "state": "work" } }));
     click(&mut rt, "update-restart");
-    let words = &atrium_core::words::t().settings.prefs.update;
+    let words = &snowkite_core::words::t().settings.prefs.update;
     let dialog = a11y(&rt, "update-warning-dialog");
     assert_eq!(rt.elements().iter().filter(|one| one.key.as_deref() == Some("update-warning-dialog")).count(), 1, "the warning has one render owner");
     assert_eq!(dialog["name"], words.restart_question);
@@ -62,7 +62,7 @@ fn restart_warns_before_cutting_short_a_busy_session() {
 fn checking_uses_the_native_updater() {
     let mut rt = shown(json!({ "state": "upToDate" }));
     click(&mut rt, "update-check");
-    let words = &atrium_core::words::t().settings.prefs.update;
+    let words = &snowkite_core::words::t().settings.prefs.update;
     let button = a11y(&rt, "update-check");
     assert_eq!(button["name"], words.retry);
     assert_eq!(button["description"], (words.failed)("dev build"));

@@ -1,7 +1,7 @@
 // The external runs: headless `claude -p` that another program of the user's launches on its own (launchd, cron, a
-// script), outside Open Space. Open Space only watches them, read-only, from the folder named in the settings
+// script), outside Snowkite. Snowkite only watches them, read-only, from the folder named in the settings
 // (Preferences.automataFolder), through a small generic contract (AutomatonRun). See server/src/automation/watch/automata.rs.
-// The sessions Open Space starts itself from a trigger (shared/triggers.ts) are ordinary sessions, not these.
+// The sessions Snowkite starts itself from a trigger (shared/triggers.ts) are ordinary sessions, not these.
 import { isFullPath } from './paths.ts';
 
 /** The setting as typed: a full path (or from the home, "~/…") to a folder, or nothing (the feature is off). */

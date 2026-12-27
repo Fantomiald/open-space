@@ -2,7 +2,7 @@
 //! sessions wait for), on every tick, and what the buttons under those messages do.
 //!
 //! What was read before a message went may have changed by the time it is there (a button pressed, a box answered in
-//! Atrium), so the sessions are read again after each send.
+//! Snowkite), so the sessions are read again after each send.
 
 use std::{cell::RefCell, collections::HashSet, rc::Rc};
 

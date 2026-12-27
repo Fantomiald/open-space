@@ -69,7 +69,7 @@ mod tests {
         assert_eq!(at(130_000.0), LaunchProgress { elapsed: 130_000.0, left: None, share: Some(0.97), late: true });
     }
 
-    /// is not made up without one, as from an older Atrium
+    /// is not made up without one, as from an older Snowkite
     #[test]
     fn is_not_made_up_without_one() {
         assert_eq!(launch_progress(0.0, None, 25_000.0), LaunchProgress { elapsed: 25_000.0, left: None, share: None, late: false });

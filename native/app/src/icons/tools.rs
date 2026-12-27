@@ -519,7 +519,7 @@ pub fn tool_logo(logo: Option<&str>, local: bool, size: Tile, theme: &Theme) -> 
     tile(logo, if local { super::terminal } else { super::mcp }, size, theme)
 }
 
-/// The logo of a mod Atrium makes, by its id in the catalogue.
+/// The logo of a mod Snowkite makes, by its id in the catalogue.
 fn official_logo(id: &str) -> Option<&'static str> {
     match id {
         "jira" => Some("atlassian"),

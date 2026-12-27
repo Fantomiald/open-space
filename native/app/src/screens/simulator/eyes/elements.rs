@@ -1,14 +1,14 @@
 //! What is on the screen of a device, as a screen reader finds it: numbered over its picture and in a list, those
 //! without a name told. `useElements`, `ElementMarks` and `ElementList` of `src/command/SimulatorEyes.tsx`.
 
-use atrium_core::protocol::{ScreenElement, SimulatorAction, SimulatorOrientation};
-use atrium_core::rules::session_names::display_name;
-use atrium_core::rules::simulator::session_of_simulator;
-use atrium_core::state::simulator::pick::chosen_app;
-use atrium_core::state::store::Connection;
-use atrium_core::words::t;
 use rune::{Color, El, ScrollSpec, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::protocol::{ScreenElement, SimulatorAction, SimulatorOrientation};
+use snowkite_core::rules::session_names::display_name;
+use snowkite_core::rules::simulator::session_of_simulator;
+use snowkite_core::state::simulator::pick::chosen_app;
+use snowkite_core::state::store::Connection;
+use snowkite_core::words::t;
 
 use super::{Draft, Sheet, act};
 use crate::kit::frames::{empty, line};
@@ -16,7 +16,7 @@ use crate::kit::shown::skeleton_rows;
 use crate::kit::{Button, digits, icon_button};
 use crate::screens::simulator::view;
 use crate::theme::{sizes, tags};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// How long after an answer the screen is read again: a read asks iOS about each point of it. In seconds.
 const READ_AGAIN: f64 = 1.5;
@@ -45,7 +45,7 @@ pub(super) fn button_key(id: &str) -> String {
 }
 
 /// Shows the elements of the device `id` in the place of what is under its picture, or hides them.
-fn show(app: &mut Atrium, id: &str, shown: bool, tx: &mut Tx) {
+fn show(app: &mut Snowkite, id: &str, shown: bool, tx: &mut Tx) {
     let session = session_of_simulator(id).to_owned();
     if shown {
         // the screens again, when the settings were in their place
@@ -57,15 +57,15 @@ fn show(app: &mut Atrium, id: &str, shown: bool, tx: &mut Tx) {
     tx.focus_when_shown(button_key(id), false);
 }
 
-pub(super) fn button(app: &Atrium, id: &str) -> El {
+pub(super) fn button(app: &Snowkite, id: &str) -> El {
     // its list is what reads them
     let shown = app.simulator_eyes.readings.contains_key(id);
     let of = id.to_owned();
     let button = icon_button(button_key(id), t().session.simulator.elements.title, icons::elements()).small().pressed(shown);
-    button.on_press(move |app: &mut Atrium, tx: &mut Tx| show(app, &of, !shown, tx)).build(&app.look.theme)
+    button.on_press(move |app: &mut Snowkite, tx: &mut Tx| show(app, &of, !shown, tx)).build(&app.look.theme)
 }
 
-pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
+pub(super) fn poll(app: &mut Snowkite, tx: &mut Tx) -> bool {
     let (window, now) = (tx.window_key().map(str::to_owned), tx.clock());
     let live = app.state.store.connection() == Connection::Live;
     let mut changed = false;
@@ -105,12 +105,12 @@ pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
     changed
 }
 
-fn known<'a>(app: &'a Atrium, id: &str) -> Option<&'a [ScreenElement]> {
+fn known<'a>(app: &'a Snowkite, id: &str) -> Option<&'a [ScreenElement]> {
     app.simulator_eyes.readings.get(id)?.elements.as_ref()?.as_deref()
 }
 
 /// The outlines over the picture, numbered as in the list. `size`: of the picture, in points.
-pub(super) fn marks(app: &Atrium, id: &str, size: (f32, f32), round: f32) -> Option<El> {
+pub(super) fn marks(app: &Snowkite, id: &str, size: (f32, f32), round: f32) -> Option<El> {
     let elements = known(app, id)?;
     let marked = app.simulator_eyes.readings.get(id)?.marked;
     let session = session_of_simulator(id);
@@ -132,20 +132,20 @@ fn role_of(element: &ScreenElement) -> &str {
     t().session.simulator.elements.roles.get(&element.r#type).unwrap_or(&element.role)
 }
 
-fn mark(app: &mut Atrium, id: &str, at: usize) {
+fn mark(app: &mut Snowkite, id: &str, at: usize) {
     if let Some(reading) = app.simulator_eyes.readings.get_mut(id) {
         reading.marked = Some(at);
     }
 }
 
 /// The elements by name; those a screen reader has no name for are told, and the session asked to name them.
-pub(super) fn list(app: &Atrium, id: &str, draft: Option<Draft>) -> El {
+pub(super) fn list(app: &Snowkite, id: &str, draft: Option<Draft>) -> El {
     let (theme, words) = (&app.look.theme, &t().session.simulator.elements);
     let c = &theme.colors;
     let (on, off, left) = (id.to_owned(), id.to_owned(), id.to_owned());
     let reading = app.simulator_eyes.readings.get(id);
     let title = text(words.title).font(TextStyle::new(sizes::TEXT_XS, sizes::SEMIBOLD)).color(c.text).truncate().grow(1.0).min_w(0.0).role("heading");
-    let close = icon_button("simulator-elements-close", words.hide, icons::close()).small().on_press(move |app: &mut Atrium, tx: &mut Tx| show(app, &left, false, tx));
+    let close = icon_button("simulator-elements-close", words.hide, icons::close()).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| show(app, &left, false, tx));
     let head = row().w_full().min_h(40.0).shrink_by(0.0).pl(12.0).pr(8.0).items_center().child(title).child(close.build(theme));
     let body = match reading.and_then(|reading| reading.elements.as_ref()) {
         None => col().w_full().px(6.0).child(skeleton_rows("simulator-elements-reading", words.reading, 3, None, theme)),
@@ -168,7 +168,7 @@ pub(super) fn list(app: &Atrium, id: &str, draft: Option<Draft>) -> El {
             let name = chosen_app(app.state.simulators.apps.of(session_of_simulator(id))).map_or("", |(_, name)| name);
             let (asked, to, fill) = ((words.ask)(name, &all, reader), draft.id.to_owned(), draft.fill);
             let button = Button::new("simulator-elements-ask", words.ask_session).icon(icons::send_up());
-            button.on_press(move |app: &mut Atrium, tx: &mut Tx| fill(app, &to, &asked, tx)).build(theme)
+            button.on_press(move |app: &mut Snowkite, tx: &mut Tx| fill(app, &to, &asked, tx)).build(theme)
         });
         let foot =
             row().w_full().px(12.0).pt(8.0).pb(10.0).gap(8.0).items_center().child(icons::sized(icons::alert(), sizes::ICON_SM).color(c.permission)).child(said).children(ask);
@@ -182,23 +182,23 @@ pub(super) fn list(app: &Atrium, id: &str, draft: Option<Draft>) -> El {
         .shrink()
         .role("region")
         .label(words.title)
-        .on_mount(move |app: &mut Atrium, tx: &mut Tx| {
+        .on_mount(move |app: &mut Snowkite, tx: &mut Tx| {
             app.simulator_eyes.readings.insert(on.clone(), Reading { window: tx.window_key().map(str::to_owned), ..Reading::default() });
             tx.wake_at(tx.clock());
         })
-        .on_unmount(move |app: &mut Atrium, _: &mut Tx| drop(app.simulator_eyes.readings.remove(&off)))
+        .on_unmount(move |app: &mut Snowkite, _: &mut Tx| drop(app.simulator_eyes.readings.remove(&off)))
         .child(line(theme))
         .child(head)
         .child(col().key("simulator-elements-lines").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(body))
         .children(foot)
 }
 
-fn nothing(app: &Atrium) -> El {
+fn nothing(app: &Snowkite) -> El {
     let words = &t().session.simulator.elements;
     col().w_full().items_center().px(16.0).py(8.0).child(empty(icons::elements(), words.none, Some(words.none_text), &app.look.theme))
 }
 
-fn line_of(app: &Atrium, id: &str, at: usize, element: &ScreenElement, marked: bool) -> El {
+fn line_of(app: &Snowkite, id: &str, at: usize, element: &ScreenElement, marked: bool) -> El {
     let c = &app.look.theme.colors;
     let (said, ink) = if element.named {
         let words = [element.label.as_str(), element.value.as_str()].into_iter().filter(|words| !words.is_empty()).collect::<Vec<_>>().join(", ");
@@ -219,16 +219,16 @@ fn line_of(app: &Atrium, id: &str, at: usize, element: &ScreenElement, marked: b
         .child(name)
         .child(kind)
         .help_when_descendant_truncated("words", said.clone(), None)
-        .on_hover_change(move |app: &mut Atrium, on, _: &mut Tx| {
+        .on_hover_change(move |app: &mut Snowkite, on, _: &mut Tx| {
             if on {
                 mark(app, &over, at);
             }
         })
-        .on_focus_change(move |app: &mut Atrium, focused, _: &mut Tx| {
+        .on_focus_change(move |app: &mut Snowkite, focused, _: &mut Tx| {
             if focused {
                 mark(app, &on, at);
             }
         });
-    let button = headless::Button::new(body).label(format!("{} {said} {role}", at + 1)).on_press(move |app: &mut Atrium, _: &mut Tx| mark(app, &pressed, at)).build();
+    let button = headless::Button::new(body).label(format!("{} {said} {role}", at + 1)).on_press(move |app: &mut Snowkite, _: &mut Tx| mark(app, &pressed, at)).build();
     row().w_full().role("listitem").child(button)
 }

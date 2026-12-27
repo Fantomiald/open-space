@@ -100,7 +100,7 @@ struct ClaudeProcess(Rc<Inner>);
 impl ClaudeProcess {
     fn start(binary: &ClaudeBinary, environment: &Environment, launch: &LaunchOptions, handlers: ProcessHandlers) -> Self {
         // CLAUDE_CODE_ATTACHMENTS_BY_PATH gives Claude its SendUserFile tool and has it hand the files' paths over instead of
-        // uploading them (checked with 2.1.302): Atrium shows them in the thread
+        // uploading them (checked with 2.1.302): Snowkite shows them in the thread
         // auto-compact turned off in Claude Code's own /config is kept in ~/.claude.json, which wins over --settings: the
         // variable turns it off whatever that file says
         let mut env = environment.clone();
@@ -270,7 +270,7 @@ impl ProcessHandle for ClaudeProcess {
 
     /// A control request we do not handle: answered at once so Claude Code does not wait for nothing.
     fn refuse_control(&self, request_id: &str) {
-        self.respond(json!({ "subtype": "error", "request_id": request_id, "error": "Not supported by Atrium" }));
+        self.respond(json!({ "subtype": "error", "request_id": request_id, "error": "Not supported by Snowkite" }));
     }
 
     fn interrupt(&self) {
@@ -540,7 +540,7 @@ mod tests {
                         answered("p3", r#"{"behavior":"deny","message":"The user denied this action. Do something else, or ask them."}"#),
                         answered("e1", r#"{"action":"accept","content":{"name":"Ada"}}"#),
                         answered("e2", r#"{"action":"decline"}"#),
-                        r#"{"type":"control_response","response":{"subtype":"error","request_id":"r1","error":"Not supported by Atrium"}}"#.to_owned(),
+                        r#"{"type":"control_response","response":{"subtype":"error","request_id":"r1","error":"Not supported by Snowkite"}}"#.to_owned(),
                     ]
                 );
                 let interrupt: Value = serde_json::from_str(lines[8]).unwrap();

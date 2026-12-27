@@ -227,7 +227,7 @@ pub trait ManagerDeps {
     fn probe_catalog(&self) -> Option<CatalogProbe> {
         None
     }
-    /// the browsers Atrium shows, for a session and its testers
+    /// the browsers Snowkite shows, for a session and its testers
     fn browser_mcp(&self, _session_id: &str, _untrusted: bool, _accounts: AccountsBrowser) -> BrowserLaunch {
         BrowserLaunch::default()
     }

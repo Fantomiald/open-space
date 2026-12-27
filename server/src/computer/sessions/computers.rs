@@ -121,8 +121,8 @@ pub(super) struct Session {
     pub(super) pid: Option<i64>,
     pub(super) hidden: Option<ComputerHidden>,
     pub(super) view: Option<View>,
-    /// the app's window holds a page of Atrium
-    pub(super) shows_atrium: bool,
+    /// the app's window holds a page of Snowkite
+    pub(super) shows_snowkite: bool,
     pub(super) picture: Option<Rc<Picture>>,
     /// the pages watching
     pub(super) viewers: Vec<Watching>,
@@ -645,14 +645,14 @@ impl Computers {
     }
 
     pub(super) fn verdict(&self, session_id: &str, reading: &Reading, action: &ComputerAction, allowed_once: Option<ComputerApp>, plan_mode: bool) -> Verdict {
-        let (now, atrium_in_browser) = (self.server.now(), self.server.atrium_in_browser());
+        let (now, snowkite_in_browser) = (self.server.now(), self.server.snowkite_in_browser());
         let state = self.state.borrow();
         let card_waiting = state.sessions.iter().any(|(_, session)| session.borrow().card.is_some());
         let Some(session) = state.sessions.iter().find(|(id, _)| id == session_id).map(|(_, session)| session.borrow()) else {
             return Verdict::Refuse { why: Refusal::NoApp };
         };
-        let in_browser = session.app.as_ref().is_some_and(|app| is_browser(&app.bundle_id)) && atrium_in_browser;
-        let context = GateContext { now, plan_mode, shows_atrium: session.shows_atrium || in_browser, card_waiting, allowed_once };
+        let in_browser = session.app.as_ref().is_some_and(|app| is_browser(&app.bundle_id)) && snowkite_in_browser;
+        let context = GateContext { now, plan_mode, shows_snowkite: session.shows_snowkite || in_browser, card_waiting, allowed_once };
         judge(Some(reading), session.app.as_ref(), action, &session.agreed, &context)
     }
 

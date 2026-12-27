@@ -1,4 +1,4 @@
-// Open Space installed on a linked phone: its service worker (src/pwa/sw.ts) keeps the app's page and compiled files,
+// Snowkite installed on a linked phone: its service worker (src/pwa/sw.ts) keeps the app's page and compiled files,
 // so the app opens and says the computer is out of reach when it is. Registered only by a linked device's page (the
 // server said so in `hello.device`): never in the desktop app nor in a browser of the computer. Forgotten, with what it
 // kept, once the server no longer knows this device (revoked, or unused for 30 days).

@@ -1,8 +1,8 @@
 //! An agent as points of light (`src/state/agent-light.ts`, `src/design/agent-light.css`): their shape says its role,
 //! their colour and the side they are lit from its name.
 
-use atrium_core::state::teams::agents::{MarkKind, mark_hue, mark_side};
 use rune::{Color, El, Shadow, canvas_with, el};
+use snowkite_core::state::teams::agents::{MarkKind, mark_hue, mark_side};
 
 use crate::icons::marks::MarkSize;
 use crate::theme::Theme;
@@ -131,8 +131,8 @@ pub fn agent_light(kind: MarkKind, name: &str, size: MarkSize, title: Option<&st
 mod tests {
     use std::process::Command;
 
-    use atrium_core::state::teams::agents::{mark_hue, mark_kind, mark_side};
     use serde_json::{Value, json};
+    use snowkite_core::state::teams::agents::{mark_hue, mark_kind, mark_side};
 
     use super::{HUES, LEVELS, points};
 

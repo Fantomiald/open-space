@@ -12,7 +12,7 @@ use url::Url;
 
 use crate::base::json::{self, Json, Value};
 
-/// The file, in the shared profile, of the sites visited and not cleared yet: Atrium stopping or the Chrome idling out
+/// The file, in the shared profile, of the sites visited and not cleared yet: Snowkite stopping or the Chrome idling out
 /// loses none.
 pub const SITES_FILE: &str = "open-space-sites.json";
 /// The sites whose logins the shared browser keeps, with their subdomains: what an owner leaves on any other is cleared.

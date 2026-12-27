@@ -8,7 +8,7 @@ use rune_kit::{Kit, MenuMetrics, MenuState, PopupRowMetrics, Radius};
 
 use crate::kit::over::over;
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, Place};
+use crate::{Place, Snowkite};
 
 mod items;
 mod pickers;
@@ -27,7 +27,7 @@ pub use tune::{AccountChoice, ProviderChoice, TuneChange, Tuned, Tuning, session
 #[cfg(test)]
 mod tests;
 
-type Items = Rc<dyn Fn(&Atrium) -> MenuItems>;
+type Items = Rc<dyn Fn(&Snowkite) -> MenuItems>;
 
 #[derive(Clone, Copy)]
 enum Anchor {
@@ -71,7 +71,7 @@ impl Menus {
         open.key == key && open.window.as_deref() == tx.window_key()
     }
 
-    fn show(app: &mut Atrium, key: String, anchor: Anchor, items: Items, tx: &mut Tx, toggle: bool) {
+    fn show(app: &mut Snowkite, key: String, anchor: Anchor, items: Items, tx: &mut Tx, toggle: bool) {
         if toggle
             && let Some(Open::Menu(open)) = &mut app.menus.open
             && Self::same_window(open, &key, tx)
@@ -88,11 +88,11 @@ impl Menus {
     }
 
     /// The menu of a row, in the place of the menu the row is in.
-    fn open_from_row(app: &mut Atrium, at: PointerPress, return_to: String, items: Items, tx: &mut Tx) {
+    fn open_from_row(app: &mut Snowkite, at: PointerPress, return_to: String, items: Items, tx: &mut Tx) {
         Self::set(app, "row-context".to_owned(), Anchor::At(at.x, at.y), return_to, items, tx);
     }
 
-    fn set(app: &mut Atrium, key: String, anchor: Anchor, return_to: String, items: Items, tx: &mut Tx) {
+    fn set(app: &mut Snowkite, key: String, anchor: Anchor, return_to: String, items: Items, tx: &mut Tx) {
         let focus = format!("{key}-menu");
         app.menus.open = Some(Open::Menu(OpenMenu { key, window: tx.window_key().map(str::to_owned), anchor, return_to, items, state: MenuState::with_open(true) }));
         // from the keyboard Enter picks the first row at once; from the pointer no row is chosen yet
@@ -102,15 +102,15 @@ impl Menus {
 }
 
 /// An area that opens `items` at a secondary press, at Shift+F10, or after a touch held for 450 ms.
-pub fn context_menu(key: impl Into<String>, area: El, items: impl Fn(&Atrium) -> MenuItems + 'static) -> El {
+pub fn context_menu(key: impl Into<String>, area: El, items: impl Fn(&Snowkite) -> MenuItems + 'static) -> El {
     let key = key.into();
     let area = area.key(key.clone());
     let items: Items = Rc::new(items);
-    let open = Rc::new(move |app: &mut Atrium, point: PointerPress, tx: &mut Tx| {
+    let open = Rc::new(move |app: &mut Snowkite, point: PointerPress, tx: &mut Tx| {
         Menus::show(app, key.clone(), Anchor::At(point.x, point.y), items.clone(), tx, false);
     });
     let secondary = open.clone();
-    held(area.on_secondary_press(move |app: &mut Atrium, point, tx: &mut Tx| secondary(app, point, tx)), move |app, point, tx| open(app, point.window(), tx))
+    held(area.on_secondary_press(move |app: &mut Snowkite, point, tx: &mut Tx| secondary(app, point, tx)), move |app, point, tx| open(app, point.window(), tx))
 }
 
 /// Where the menu of [`context_menu_beside`] opens.
@@ -125,18 +125,18 @@ pub enum Beside {
 const BESIDE_GAP: f32 = 8.0;
 
 /// A [`context_menu`] that opens beside a button instead of over it.
-pub fn context_menu_beside(key: impl Into<String>, area: El, beside: Beside, items: impl Fn(&Atrium) -> MenuItems + 'static) -> El {
+pub fn context_menu_beside(key: impl Into<String>, area: El, beside: Beside, items: impl Fn(&Snowkite) -> MenuItems + 'static) -> El {
     let key = key.into();
     let area = area.key(key.clone());
     let items: Items = Rc::new(items);
-    let open = Rc::new(move |app: &mut Atrium, point: PointerEvent, tx: &mut Tx| {
+    let open = Rc::new(move |app: &mut Snowkite, point: PointerEvent, tx: &mut Tx| {
         let (key, items) = (key.clone(), items.clone());
         if beside == Beside::Always {
             let (right, top) = (point.window_x - point.x + point.w, point.window_y - point.y);
             Menus::show(app, key, Anchor::At(right + BESIDE_GAP, top), items, tx, false);
         } else if let Some(focused) = tx.focused().filter(|_| tx.by_keys()).map(str::to_owned) {
             let window = tx.window_key().map(str::to_owned);
-            tx.read_layout(focused.clone(), move |app: &mut Atrium, rect, tx| {
+            tx.read_layout(focused.clone(), move |app: &mut Snowkite, rect, tx| {
                 let at = rect.map_or(Anchor::At(point.window_x, point.window_y), |[x, y, w, _]| Anchor::At(x + w + BESIDE_GAP, y));
                 let focus = format!("{key}-menu");
                 Menus::set(app, key, at, focused, items, tx);
@@ -151,26 +151,26 @@ pub fn context_menu_beside(key: impl Into<String>, area: El, beside: Beside, ite
         }
     });
     let secondary = open.clone();
-    held(area.on_secondary_press_local(move |app: &mut Atrium, point, tx: &mut Tx| secondary(app, point, tx)), move |app, point, tx| open(app, point, tx))
+    held(area.on_secondary_press_local(move |app: &mut Snowkite, point, tx: &mut Tx| secondary(app, point, tx)), move |app, point, tx| open(app, point, tx))
 }
 
 /// What a touch held still does.
-fn held(area: El, open: impl Fn(&mut Atrium, PointerEvent, &mut Tx) + 'static) -> El {
+fn held(area: El, open: impl Fn(&mut Snowkite, PointerEvent, &mut Tx) + 'static) -> El {
     area.on_long_press(open).long_press_delay(Duration::from_millis(450)).long_press_pointer_kinds([PointerKind::Touch])
 }
 
 /// A button that opens `items` below it. Its key is `<key>-trigger`; the overlay is drawn by `Menus` at the window root.
-pub fn menu_under(key: impl Into<String>, trigger: El, items: impl Fn(&Atrium) -> MenuItems + 'static) -> El {
+pub fn menu_under(key: impl Into<String>, trigger: El, items: impl Fn(&Snowkite) -> MenuItems + 'static) -> El {
     let key = key.into();
     let items: Items = Rc::new(items);
     let open = items.clone();
     let toggle_key = key.clone();
     trigger
         .key(format!("{key}-trigger"))
-        .chain_on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        .chain_on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             Menus::show(app, toggle_key.clone(), Anchor::Under, open.clone(), tx, true);
         })
-        .chain_on_key(move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| {
+        .chain_on_key(move |app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| {
             if event.key == Key::Function(10) && event.mods.shift {
                 Menus::show(app, key.clone(), Anchor::Under, items.clone(), tx, false);
                 true
@@ -181,7 +181,7 @@ pub fn menu_under(key: impl Into<String>, trigger: El, items: impl Fn(&Atrium) -
 }
 
 impl Place for Menus {
-    fn heard(app: &mut Atrium, message: &str, tx: &mut Tx) {
+    fn heard(app: &mut Snowkite, message: &str, tx: &mut Tx) {
         if message != r#"{"openSpace":"pressed"}"# {
             return;
         }
@@ -193,7 +193,7 @@ impl Place for Menus {
         }
     }
 
-    fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, _: f64, tx: &mut Tx) -> bool {
         let changed = pickers::poll(app, tx) | tune::poll(app, tx);
         let empty = match &app.menus.open {
             Some(Open::Menu(open)) if open.state.is_open() => (open.items)(app).entries.is_empty(),
@@ -205,7 +205,7 @@ impl Place for Menus {
         changed || empty
     }
 
-    fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+    fn key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
         if event.key != Key::Tab {
             return false;
         }
@@ -224,7 +224,7 @@ impl Place for Menus {
         }
     }
 
-    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         match &app.menus.open {
             Some(Open::Menu(open)) => {
                 if open.window.as_deref() != cx.window_key() {
@@ -232,7 +232,7 @@ impl Place for Menus {
                 }
                 let content = (open.items)(app);
                 let least = if matches!(open.anchor, Anchor::At(..)) { 212.0 } else { 240.0 };
-                let mut menu = content.build(&open.key, least, &app.look.theme, cx).modal(false).open_state(&open.state, |app: &mut Atrium| {
+                let mut menu = content.build(&open.key, least, &app.look.theme, cx).modal(false).open_state(&open.state, |app: &mut Snowkite| {
                     let Some(Open::Menu(open)) = &mut app.menus.open else { unreachable!() };
                     &mut open.state
                 });

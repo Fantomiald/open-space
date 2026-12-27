@@ -2,22 +2,22 @@
 //! between the versions of its last answer (`RewindDialog.tsx`, `TurnButtons`), and the place it is left at, found again
 //! when it is shown again (`src/state/thread-place.ts`, `ThreadScroller.tsx`).
 
-use atrium_core::protocol::{AnswerVersions, ClientMessage};
-use atrium_core::rules::machines::machine_of;
-use atrium_core::state::list::labels::is_running;
-use atrium_core::state::rewind::goes_back;
-use atrium_core::state::thread::feed::last_turn_of;
-use atrium_core::state::thread::points::model_name;
-use atrium_core::state::workspace::left_off::Place;
-use atrium_core::state::{Item, Kind};
-use atrium_core::words::t;
 use rune::{Cursor, El, ScrollAnchor, TextStyle, Tx, row, text};
+use snowkite_core::protocol::{AnswerVersions, ClientMessage};
+use snowkite_core::rules::machines::machine_of;
+use snowkite_core::state::list::labels::is_running;
+use snowkite_core::state::rewind::goes_back;
+use snowkite_core::state::thread::feed::last_turn_of;
+use snowkite_core::state::thread::points::model_name;
+use snowkite_core::state::workspace::left_off::Place;
+use snowkite_core::state::{Item, Kind};
+use snowkite_core::words::t;
 
 use super::{Spot, counts_as_news, entries, session};
 use crate::kit::{digits, icon_button, ring};
 use crate::screens::shared::marks::can_now;
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// The rewind that can be undone, and the version of the last answer shown among how many.
 #[derive(Debug, Default, PartialEq)]
@@ -26,28 +26,28 @@ pub(super) struct Offers {
     versions: Option<(u64, usize)>,
 }
 
-pub(super) fn offers(app: &Atrium, id: &str) -> Offers {
+pub(super) fn offers(app: &Snowkite, id: &str) -> Offers {
     Offers { undo: undoable(app, id), versions: versions_of(app, id).map(|versions| (versions.shown, versions.list.len())) }
 }
 
 /// The cut of the rewind this session can still undo.
-pub(super) fn undoable(app: &Atrium, id: &str) -> Option<u64> {
+pub(super) fn undoable(app: &Snowkite, id: &str) -> Option<u64> {
     session(app, id)?.rewound.as_ref().map(|rewound| rewound.cut)
 }
 
 /// The versions of the last answer of a session, while another can be shown.
-fn versions_of<'a>(app: &'a Atrium, id: &str) -> Option<&'a AnswerVersions> {
+fn versions_of<'a>(app: &'a Snowkite, id: &str) -> Option<&'a AnswerVersions> {
     let session = session(app, id).filter(|session| goes_back(session) && !is_running(session))?;
     session.versions.as_ref().filter(|_| can_now(&app.state.store, "retry", machine_of(id)))
 }
 
 /// The same, for the end of this turn: only the last one has them.
-pub(super) fn versions_at<'a>(app: &'a Atrium, id: &str, turn: u64) -> Option<&'a AnswerVersions> {
+pub(super) fn versions_at<'a>(app: &'a Snowkite, id: &str, turn: u64) -> Option<&'a AnswerVersions> {
     versions_of(app, id).filter(|_| last_turn_of(app.state.items(id)) == Some(turn))
 }
 
 /// The arrows between the versions of the last answer, at the end of its turn.
-pub(super) fn versions(app: &Atrium, spot: &Spot, turn: u64) -> Option<El> {
+pub(super) fn versions(app: &Snowkite, spot: &Spot, turn: u64) -> Option<El> {
     let versions = versions_at(app, &spot.session, turn).filter(|_| spot.agent.is_none())?;
     let theme = &app.look.theme;
     let c = &theme.colors;
@@ -59,7 +59,7 @@ pub(super) fn versions(app: &Atrium, spot: &Spot, turn: u64) -> Option<El> {
     let arrow = |key: &str, name: &str, icon: El, to: Option<u64>| {
         let of = spot.session.clone();
         let button = icon_button(key, name, icon).small().disabled(to.is_none());
-        let press = move |app: &mut Atrium, tx: &mut Tx| {
+        let press = move |app: &mut Snowkite, tx: &mut Tx| {
             if let Some(version) = to {
                 app.act(tx, |desk| desk.send(&ClientMessage::ShowVersion { session_id: of.clone(), version }));
             }
@@ -80,7 +80,7 @@ pub(super) fn versions(app: &Atrium, spot: &Spot, turn: u64) -> Option<El> {
 }
 
 /// A line of the thread about the session itself, with what can be done of it at its end.
-fn line(app: &Atrium, icon: El, said: Option<El>, act: Option<El>) -> El {
+fn line(app: &Snowkite, icon: El, said: Option<El>, act: Option<El>) -> El {
     let c = &app.look.theme.colors;
     let said = said.map(|said| said.font(sizes::SMALL).color(c.text_secondary).selectable(true).wrap().grow(1.0).min_w(0.0));
     row()
@@ -98,7 +98,7 @@ fn line(app: &Atrium, icon: El, said: Option<El>, act: Option<El>) -> El {
 }
 
 /// The words at the end of a line, which do something.
-fn link(app: &Atrium, key: String, words: &'static str, press: impl Fn(&mut Atrium, &mut Tx) + 'static) -> El {
+fn link(app: &Snowkite, key: String, words: &'static str, press: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> El {
     let theme = &app.look.theme;
     let said = text(words).font(TextStyle { weight: sizes::MEDIUM, ..sizes::SMALL }).color(theme.colors.text).a11y_hidden();
     let button = row().key(key).role("button").label(words).focusable(true).cursor(Cursor::Pointer).radius(sizes::RADIUS_XS).hover_fill(theme.colors.tint_2);
@@ -106,7 +106,7 @@ fn link(app: &Atrium, key: String, words: &'static str, press: impl Fn(&mut Atri
 }
 
 /// The session went back: undone from here until its next message.
-pub(super) fn rewound(app: &Atrium, spot: &Spot, cut: u64, said: Option<El>) -> El {
+pub(super) fn rewound(app: &Snowkite, spot: &Spot, cut: u64, said: Option<El>) -> El {
     let of = spot.session.clone();
     let undo = can_now(&app.state.store, "undoRewind", machine_of(&of)).then(|| {
         link(app, format!("undo-{cut}"), t().session.message.rewind.undo, move |app, tx| {
@@ -118,7 +118,7 @@ pub(super) fn rewound(app: &Atrium, spot: &Spot, cut: u64, said: Option<El>) -> 
 }
 
 /// The session goes on from another one, opened from here while it is there.
-pub(super) fn forked(app: &Atrium, spot: &Spot, item: u64, from: &str, said: Option<El>) -> El {
+pub(super) fn forked(app: &Snowkite, spot: &Spot, item: u64, from: &str, said: Option<El>) -> El {
     // named as on its own computer
     let source = machine_of(&spot.session).map_or_else(|| from.to_owned(), |machine| format!("{machine}_{from}"));
     let open = session(app, &source).is_some().then(|| link(app, format!("forked-{item}"), t().session.message.open, move |app, tx| app.show(&source, tx)));
@@ -131,7 +131,7 @@ fn sent_last(items: &[Item]) -> Option<u64> {
 }
 
 /// In tabs, each conversation that leaves the screen is remembered at its top message.
-pub(super) fn leave(app: &mut Atrium, held: &[String], tx: &mut Tx) {
+pub(super) fn leave(app: &mut Snowkite, held: &[String], tx: &mut Tx) {
     if !app.state.desk.tabbed() {
         return;
     }
@@ -150,7 +150,7 @@ pub(super) fn leave(app: &mut Atrium, held: &[String], tx: &mut Tx) {
             ..Place::default()
         };
         let id = spot.session.clone();
-        tx.read_anchors(format!("{}/rows", spot.list()), 1, move |app: &mut Atrium, anchors, tx| {
+        tx.read_anchors(format!("{}/rows", spot.list()), 1, move |app: &mut Snowkite, anchors, tx| {
             let top = anchors.first().and_then(|anchor| Some((anchor.key.strip_prefix("row-")?.parse::<u32>().ok()?, anchor.local_offset)));
             let entry = top.and_then(|(name, offset)| Some((names.iter().find(|known| known.0 == name)?.1.to_string(), offset)));
             let (entry, offset) = entry.unzip();
@@ -165,7 +165,7 @@ pub(super) fn leave(app: &mut Atrium, held: &[String], tx: &mut Tx) {
 }
 
 /// A conversation shown again goes back where it was left.
-pub(super) fn come_back(app: &mut Atrium, spot: &Spot, tx: &mut Tx) {
+pub(super) fn come_back(app: &mut Snowkite, spot: &Spot, tx: &mut Tx) {
     let place = app.state.workspace.left_off.place(&spot.session).filter(|place| !place.stuck && app.state.desk.tabbed()).cloned();
     if let Some(view) = app.thread.views.get_mut(spot) {
         view.returning = place;
@@ -174,7 +174,7 @@ pub(super) fn come_back(app: &mut Atrium, spot: &Spot, tx: &mut Tx) {
 }
 
 /// Goes to the place looked for, once the list is drawn and its rows are there.
-pub(super) fn find_place(app: &mut Atrium, spot: &Spot, tx: &mut Tx) {
+pub(super) fn find_place(app: &mut Snowkite, spot: &Spot, tx: &mut Tx) {
     let Some(view) = app.thread.views.get(spot).filter(|view| view.height > 0.0 && !view.lines.is_empty()) else { return };
     let Some(place) = view.returning.clone() else { return };
     let mine = sent_last(app.state.items(&spot.session));

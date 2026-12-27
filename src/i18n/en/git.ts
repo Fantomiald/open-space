@@ -17,7 +17,7 @@ export const git: typeof reference = {
   open: 'Open on GitHub',
   refresh: 'Read again',
   reading: 'Reading the repository…',
-  offline: 'Atrium no longer answers. Check before trying again.',
+  offline: 'Snowkite no longer answers. Check before trying again.',
   more: 'Other choices',
   cancel: 'Cancel',
   close: 'Close',
@@ -170,7 +170,7 @@ export const git: typeof reference = {
 
   connect: {
     title: 'Connect GitHub',
-    text: 'The PR, its checks and its comments will show here. Atrium goes through gh, with your account.',
+    text: 'The PR, its checks and its comments will show here. Snowkite goes through gh, with your account.',
     missing: 'Install gh, GitHub’s tool',
     signIn: 'Sign in from a terminal',
     on: 'Turn GitHub on',

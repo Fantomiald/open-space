@@ -6,7 +6,7 @@ fail() {
   echo "FAILED: $*"
   import -window root /results/linux-failed.png 2>/dev/null || true
   tail -n 30 "$OFFICE_DIR/server.log" 2>/dev/null || true
-  xwininfo -root -tree 2>/dev/null | grep -i atrium || echo "no window bears the app's name"
+  xwininfo -root -tree 2>/dev/null | grep -i snowkite || echo "no window bears the app's name"
   exit 1
 }
 
@@ -30,10 +30,10 @@ listens() {
 }
 
 gone() {
-  ! kill -0 "$app" 2>/dev/null && ! pgrep -f resources/atrium-server && ! listens
+  ! kill -0 "$app" 2>/dev/null && ! pgrep -f resources/snowkite-server && ! listens
 }
 
-packaged=$(find /opt/Atrium \( -name node -o -name node.exe -o -name electron \) -type f)
+packaged=$(find /opt/Snowkite \( -name node -o -name node.exe -o -name electron \) -type f)
 [ -z "$packaged" ] || fail "the package holds $packaged"
 ! command -v node >/dev/null || fail "there is a Node on the PATH: nothing would show that the app needs none"
 
@@ -48,8 +48,8 @@ printf '#!/bin/sh\nexec %s /src/scripts/bench/fake-claude.ts "$@"\n' "$node" >"$
 chmod +x "$data/claude"
 export CLAUDE_BIN="$data/claude" DISPLAY=:99
 # a fixed place, so that the clicks below fall where they are meant: the app reads it because it is installed
-mkdir -p "$XDG_CONFIG_HOME/Atrium"
-echo '{"x":0,"y":0,"width":1400,"height":860,"maximized":false}' >"$XDG_CONFIG_HOME/Atrium/window.json"
+mkdir -p "$XDG_CONFIG_HOME/Snowkite"
+echo '{"x":0,"y":0,"width":1400,"height":860,"maximized":false}' >"$XDG_CONFIG_HOME/Snowkite/window.json"
 
 Xvfb :99 -screen 0 1440x900x24 -nolisten tcp >/results/xvfb.log 2>&1 &
 wait_for 20 "the virtual screen" xdpyinfo
@@ -61,12 +61,12 @@ managed() {
 wait_for 20 "the window manager" managed
 
 start() {
-  atrium >"/results/$1.log" 2>&1 &
+  snowkite >"/results/$1.log" 2>&1 &
   app=$!
   wait_for 60 "the server of the app" listens
-  pgrep -f resources/atrium-server >/dev/null || fail "what listens is not the server of the package"
+  pgrep -f resources/snowkite-server >/dev/null || fail "what listens is not the server of the package"
   from=$(date +%s)
-  wait_for 120 "the window" xdotool search --onlyvisible --class atrium
+  wait_for 120 "the window" xdotool search --onlyvisible --class snowkite
   echo "$1: the window is there $(($(date +%s) - from)) s after its server"
   # the sessions arrive and are drawn
   sleep 5
@@ -85,12 +85,12 @@ sent() {
 }
 
 size() {
-  xdotool search --onlyvisible --class atrium getwindowgeometry --shell | grep -E "^(WIDTH|HEIGHT)="
+  xdotool search --onlyvisible --class snowkite getwindowgeometry --shell | grep -E "^(WIDTH|HEIGHT)="
 }
 
 # frame_button <pixels from the right edge>: a button of the frame openbox draws, clicked
 frame_button() {
-  id=$(xdotool search --onlyvisible --class atrium | head -n 1)
+  id=$(xdotool search --onlyvisible --class snowkite | head -n 1)
   xwininfo -id "$id" >"$data/window"
   left=$(awk '/Absolute upper-left X/ { print $NF }' "$data/window")
   top=$(awk '/Absolute upper-left Y/ { print $NF }' "$data/window")
@@ -99,7 +99,7 @@ frame_button() {
 }
 
 maximized() {
-  xprop -id "$(xdotool search --onlyvisible --class atrium | head -n 1)" _NET_WM_STATE | grep -q MAXIMIZED_VERT
+  xprop -id "$(xdotool search --onlyvisible --class snowkite | head -n 1)" _NET_WM_STATE | grep -q MAXIMIZED_VERT
 }
 
 not_maximized() {
@@ -108,24 +108,24 @@ not_maximized() {
 
 # the app runs without a window: a second start gives it back
 open_again() {
-  timeout 20 atrium >>/results/linux-open-again.log 2>&1 || true
-  wait_for 10 "the window opened again" xdotool search --onlyvisible --class atrium
+  timeout 20 snowkite >>/results/linux-open-again.log 2>&1 || true
+  wait_for 10 "the window opened again" xdotool search --onlyvisible --class snowkite
 }
 
 closed() {
-  ! xdotool search --onlyvisible --class atrium
+  ! xdotool search --onlyvisible --class snowkite
 }
 
 # kept <true|false>: the size of the window when it is not maximized, and whether it is, saved for the next start
 kept() {
   "$node" -e "
-    const { width, height, maximized } = JSON.parse(require('fs').readFileSync('$XDG_CONFIG_HOME/Atrium/window.json', 'utf8'));
+    const { width, height, maximized } = JSON.parse(require('fs').readFileSync('$XDG_CONFIG_HOME/Snowkite/window.json', 'utf8'));
     process.exit('WIDTH=' + width + ' HEIGHT=' + height + ' ' + maximized === '$(echo $first) $1' ? 0 : 1)"
 }
 
 # kept_after <what> <true|false>
 kept_after() {
-  kept "$2" || fail "after $1, not kept as $(echo $first) maximized=$2: $(cat "$XDG_CONFIG_HOME/Atrium/window.json")"
+  kept "$2" || fail "after $1, not kept as $(echo $first) maximized=$2: $(cat "$XDG_CONFIG_HOME/Snowkite/window.json")"
 }
 
 start linux-window
@@ -134,7 +134,7 @@ first=$(size)
 xdotool key Escape
 sleep 1
 # the message box of the session shown first: at a fixed height above the foot of the window, whose size varies
-eval "$(xdotool search --onlyvisible --class atrium getwindowgeometry --shell)"
+eval "$(xdotool search --onlyvisible --class snowkite getwindowgeometry --shell)"
 # relative to the window: the place getwindowgeometry gives counts the frame twice under openbox
 xdotool mousemove --window "$WINDOW" 600 $((HEIGHT - 138)) click 1
 sleep 0.5
@@ -145,7 +145,7 @@ sleep 3
 import -window root /results/linux-session.png
 quit
 
-[ -f "$XDG_CONFIG_HOME/Atrium/preferences.json" ] || fail "nothing was remembered in $XDG_CONFIG_HOME/Atrium"
+[ -f "$XDG_CONFIG_HOME/Snowkite/preferences.json" ] || fail "nothing was remembered in $XDG_CONFIG_HOME/Snowkite"
 start linux-again
 again=$(size)
 [ "$again" = "$first" ] || fail "the window came back at another size:" $again "instead of" $first
@@ -197,9 +197,9 @@ quit
 kept_after "quitting once no longer maximized" false
 
 # the AppImage, without FUSE as a container has none
-cp /results/*.AppImage "$data/Atrium.AppImage"
-chmod +x "$data/Atrium.AppImage"
-setsid "$data/Atrium.AppImage" --appimage-extract-and-run >/results/appimage.log 2>&1 &
+cp /results/*.AppImage "$data/Snowkite.AppImage"
+chmod +x "$data/Snowkite.AppImage"
+setsid "$data/Snowkite.AppImage" --appimage-extract-and-run >/results/appimage.log 2>&1 &
 app=$!
 wait_for 90 "the server of the AppImage" listens
 sleep 5

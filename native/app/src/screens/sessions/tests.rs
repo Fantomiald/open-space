@@ -1,8 +1,8 @@
 use crate::testing::{Window, nowhere};
-use atrium_core::net::link::{News, Outbox};
-use atrium_core::words::t;
 use rune::{Key, KeyEvent, Mods};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{News, Outbox};
+use snowkite_core::words::t;
 use std::cell::Cell;
 use std::sync::mpsc::Receiver;
 
@@ -27,7 +27,7 @@ fn session(id: &str, since: u64, more: Value) -> Value {
 fn a_backlog_of_sessions_makes_the_list_once_for_the_frame() {
     let mut window = shown(vec![session("a", 1, json!({})), session("b", 2, json!({}))]);
     let told = json!({ "t": "session", "session": session("c", 3, json!({})) });
-    let told = atrium_core::protocol::parse(&told.to_string()).expect("a message");
+    let told = snowkite_core::protocol::parse(&told.to_string()).expect("a message");
     window.rt.update(|app, tx| app.hear(News::Message(Box::new(told)), tx));
     assert_eq!(window.rt.state.sessions.lines.len(), 2, "not made while the news is being heard");
     window.frame();
@@ -148,7 +148,7 @@ impl Served {
     }
 
     fn told(&mut self, message: &Value) {
-        let message = atrium_core::protocol::parse(&message.to_string()).expect("a message");
+        let message = snowkite_core::protocol::parse(&message.to_string()).expect("a message");
         self.window.rt.update(|app, tx| app.hear(News::Message(Box::new(message)), tx));
         self.settle();
     }
@@ -714,7 +714,7 @@ fn lines_that_change_while_the_list_glides_are_drawn() {
         let more = if turn % 2 == 0 { json!({ "tags": ["one", "two"], "subagents": [{ "id": "s", "name": "Explore", "type": "x" }] }) } else { json!({}) };
         for id in turn * 5..turn * 5 + 12 {
             let told = json!({ "t": "session", "session": session(&id.to_string(), 10_000 - id, more.clone()) });
-            let told = atrium_core::protocol::parse(&told.to_string()).expect("a message");
+            let told = snowkite_core::protocol::parse(&told.to_string()).expect("a message");
             served.window.rt.update(|app, tx| app.hear(News::Message(Box::new(told)), tx));
         }
         for _ in 0..3 {

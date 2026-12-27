@@ -8,7 +8,7 @@ import { Modal } from './Modal.tsx';
 import { displayName } from '../state/queue.ts';
 
 /**
- * What the Mac app can do about a new Open Space, wherever the settings show it: look for one, follow its download,
+ * What the Mac app can do about a new Snowkite, wherever the settings show it: look for one, follow its download,
  * then restart on it, after a warning when sessions are at work.
  */
 export function AppUpdateAction() {

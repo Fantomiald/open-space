@@ -1,19 +1,19 @@
 //! What goes in the next commit: its message, written or proposed, the push, and what was refused.
 
-use atrium_core::protocol::{GitAction, GitFile, GitOperation, GitOutcome, GitRefused, GitRepo, SuggestFor};
-use atrium_core::rules::git::branch_from;
-use atrium_core::rules::js;
-use atrium_core::state::desk::SettingsSection;
-use atrium_core::state::git::commit_key;
-use atrium_core::state::git::places::{Batch, Tone, batches_of};
-use atrium_core::words::t;
 use rune::{El, Key, KeyEvent, TextEdit, Tx, row};
+use snowkite_core::protocol::{GitAction, GitFile, GitOperation, GitOutcome, GitRefused, GitRepo, SuggestFor};
+use snowkite_core::rules::git::branch_from;
+use snowkite_core::rules::js;
+use snowkite_core::state::desk::SettingsSection;
+use snowkite_core::state::git::commit_key;
+use snowkite_core::state::git::places::{Batch, Tone, batches_of};
+use snowkite_core::words::t;
 
 use super::parts::{Choice, MainAction, foot, notice, toast_failure};
 use super::{On, Want, act, following, on};
 use crate::kit::{Button, Field, Tone as Kind, icon_button};
 use crate::screens::shared::marks::can_set;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// The most of what a hook wrote that is handed to the session, from its end.
 const OUTPUT: usize = 4000;
@@ -56,7 +56,7 @@ struct Run {
     unsent: Option<Refusal>,
 }
 
-fn batches<'a>(app: &'a Atrium, id: &str) -> Vec<Batch<'a>> {
+fn batches<'a>(app: &'a Snowkite, id: &str) -> Vec<Batch<'a>> {
     app.state.git.state(id).map(|state| batches_of(&state.repos, app.state.git.ticks(id))).unwrap_or_default()
 }
 
@@ -65,21 +65,21 @@ fn merging<'a>(batches: &[Batch<'a>]) -> Option<&'a GitRepo> {
 }
 
 /// The message as it would leave: what was typed, else that of the merge under way.
-fn message(app: &Atrium, id: &str) -> String {
+fn message(app: &Snowkite, id: &str) -> String {
     let typed = app.state.git.drafted(&commit_key(id)).map(str::to_owned);
     typed.or_else(|| merging(&batches(app, id)).map(|repo| (t().git.commit.merge)(repo.base.as_deref().unwrap_or_default()))).unwrap_or_default()
 }
 
-fn kept<'a>(app: &'a mut Atrium, id: &str) -> &'a mut Box {
+fn kept<'a>(app: &'a mut Snowkite, id: &str) -> &'a mut Box {
     app.git_panel.commits.entry(id.to_owned()).or_default()
 }
 
-fn busy(app: &Atrium, id: &str) -> Option<Busy> {
+fn busy(app: &Snowkite, id: &str) -> Option<Busy> {
     app.git_panel.commits.get(id).and_then(|kept| kept.busy)
 }
 
 /// Starts something that ends on its own; false when something else is not over.
-fn start(app: &mut Atrium, id: &str, what: Busy) -> bool {
+fn start(app: &mut Snowkite, id: &str, what: Busy) -> bool {
     let free = busy(app, id).is_none();
     if free {
         kept(app, id).busy = Some(what);
@@ -87,12 +87,12 @@ fn start(app: &mut Atrium, id: &str, what: Busy) -> bool {
     free
 }
 
-fn end(app: &mut Atrium, id: &str, refusal: Option<Refusal>) {
+fn end(app: &mut Snowkite, id: &str, refusal: Option<Refusal>) {
     *kept(app, id) = Box { busy: None, refusal };
 }
 
 /// Commits what is ticked, one repository after the other.
-fn commit(app: &mut Atrium, id: &str, push: bool, on_branch: bool, tx: &mut Tx) {
+fn commit(app: &mut Snowkite, id: &str, push: bool, on_branch: bool, tx: &mut Tx) {
     let message = message(app, id);
     let parts: Vec<Part> =
         batches(app, id).into_iter().map(|batch| Part { root: batch.repo.root.clone(), name: batch.repo.name.clone(), files: batch.files, on_base: batch.repo.on_base }).collect();
@@ -104,7 +104,7 @@ fn commit(app: &mut Atrium, id: &str, push: bool, on_branch: bool, tx: &mut Tx) 
     next(app, id.to_owned(), Run { parts: parts.into_iter(), message, push, branch, unsent: None }, tx);
 }
 
-fn next(app: &mut Atrium, id: String, mut run: Run, tx: &mut Tx) {
+fn next(app: &mut Snowkite, id: String, mut run: Run, tx: &mut Tx) {
     let Some(part) = run.parts.next() else {
         // what was typed since is for the next one
         if message(app, &id) == run.message {
@@ -129,7 +129,7 @@ fn next(app: &mut Atrium, id: String, mut run: Run, tx: &mut Tx) {
     });
 }
 
-fn push(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn push(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let Some(repo) = on(app, id).and_then(|on| on.place.repo) else { return };
     let (root, name) = (repo.root.clone(), repo.name.clone());
     if !start(app, id, Busy::Commit) {
@@ -143,13 +143,13 @@ fn push(app: &mut Atrium, id: &str, tx: &mut Tx) {
 }
 
 /// Takes in what someone else pushed on the branch, then pushes again.
-fn catch_up(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn catch_up(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let Some(refusal) = app.git_panel.commits.get(id).and_then(|kept| kept.refusal.clone()) else { return };
     if !start(app, id, Busy::Commit) {
         return;
     }
     let whose = id.to_owned();
-    let ended = move |app: &mut Atrium, outcome: GitOutcome| {
+    let ended = move |app: &mut Snowkite, outcome: GitOutcome| {
         let refused = Refusal { outcome: GitOutcome { refused: Some(GitRefused::Push), ..outcome.clone() }, ..refusal.clone() };
         end(app, &whose, (!outcome.ok).then_some(refused));
     };
@@ -163,7 +163,7 @@ fn catch_up(app: &mut Atrium, id: &str, tx: &mut Tx) {
     });
 }
 
-fn repair(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn repair(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let Some(refusal) = app.git_panel.commits.get(id).and_then(|kept| kept.refusal.as_ref()) else { return };
     let why = refusal.outcome.why.clone().unwrap_or_default();
     let output = js::slice(&why, js::len(&why).saturating_sub(OUTPUT), usize::MAX);
@@ -176,7 +176,7 @@ fn repair(app: &mut Atrium, id: &str, tx: &mut Tx) {
 }
 
 /// Has a message proposed. `asked`: by the user, who is told when it fails.
-fn write(app: &mut Atrium, id: &str, asked: bool, tx: &mut Tx) {
+fn write(app: &mut Snowkite, id: &str, asked: bool, tx: &mut Tx) {
     let batch = batches(app, id).into_iter().next().map(|batch| (batch.repo.root.clone(), batch.files));
     let Some((root, files)) = batch else { return };
     if !start(app, id, Busy::Write) {
@@ -205,14 +205,14 @@ fn stamp(id: &str, batches: &[Batch]) -> String {
 }
 
 /// The changes have rested: a message is proposed for them, once.
-pub(super) fn propose(app: &mut Atrium, id: &str, tx: &mut Tx) {
+pub(super) fn propose(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let stamp = stamp(id, &batches(app, id));
     if app.git_panel.suggested.insert(stamp) {
         write(app, id, false, tx);
     }
 }
 
-fn is_wanted(app: &Atrium, on: &On, repo: &GitRepo, batches: &[Batch], text: &str) -> bool {
+fn is_wanted(app: &Snowkite, on: &On, repo: &GitRepo, batches: &[Batch], text: &str) -> bool {
     let id = &on.session.id;
     let store = &app.state.store;
     let preferences = store.home(on.session.machine.as_deref()).preferences.as_deref().or(store.preferences());
@@ -222,12 +222,12 @@ fn is_wanted(app: &Atrium, on: &On, repo: &GitRepo, batches: &[Batch], text: &st
 }
 
 /// What the main button does: commits and pushes, or has the message written when there is none.
-fn go(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn go(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     if js::trim(&message(app, id)).is_empty() { write(app, id, true, tx) } else { commit(app, id, true, false, tx) }
 }
 
 /// The other ways to commit, none while there is nothing to commit.
-fn choices(app: &Atrium, id: &str) -> Vec<Choice> {
+fn choices(app: &Snowkite, id: &str) -> Vec<Choice> {
     let words = &t().git.commit;
     let batches = batches(app, id);
     let text = message(app, id);
@@ -245,7 +245,7 @@ fn choices(app: &Atrium, id: &str) -> Vec<Choice> {
 }
 
 /// The field shows the message kept, unless it is the one that has just changed.
-fn edited<'a>(app: &'a mut Atrium, id: &str) -> &'a mut TextEdit {
+fn edited<'a>(app: &'a mut Snowkite, id: &str) -> &'a mut TextEdit {
     let text = message(app, id);
     let kept = app.git_panel.messages.entry(id.to_owned()).or_default();
     if kept.synced != text {
@@ -257,7 +257,7 @@ fn edited<'a>(app: &'a mut Atrium, id: &str) -> &'a mut TextEdit {
     &mut kept.edit
 }
 
-fn typed(app: &mut Atrium, id: &str) {
+fn typed(app: &mut Snowkite, id: &str) {
     let Some(kept) = app.git_panel.messages.get_mut(id) else { return };
     kept.synced = kept.edit.text.to_string();
     let text = kept.synced.clone();
@@ -265,7 +265,7 @@ fn typed(app: &mut Atrium, id: &str) {
 }
 
 /// Enter alone does nothing: the message is a line, unless Shift is held. Cmd+Enter commits.
-fn field_key(app: &mut Atrium, id: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
+fn field_key(app: &mut Snowkite, id: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
     // during a composition, Enter is its own
     let composing = app.git_panel.messages.get(id).is_some_and(|kept| kept.edit.preedit().is_some());
     if event.key != Key::Enter || event.mods.shift || composing {
@@ -277,7 +277,7 @@ fn field_key(app: &mut Atrium, id: &str, event: &KeyEvent, tx: &mut Tx) -> bool 
     true
 }
 
-fn field(app: &Atrium, on: &On, text: &str) -> El {
+fn field(app: &Snowkite, on: &On, text: &str) -> El {
     let theme = &app.look.theme;
     let words = &t().git.commit;
     let id = &on.session.id;
@@ -288,9 +288,9 @@ fn field(app: &Atrium, on: &On, text: &str) -> El {
     }
     let whose = id.clone();
     let writes = icon_button("git-write", words.write, icons::sparkles()).busy(now == Some(Busy::Write)).disabled(now == Some(Busy::Commit));
-    let writes = writes.on_press(move |app: &mut Atrium, tx: &mut Tx| write(app, &whose, true, tx)).build(theme);
+    let writes = writes.on_press(move |app: &mut Snowkite, tx: &mut Tx| write(app, &whose, true, tx)).build(theme);
     let tunes = can_set(&app.state.store, "gitStyle").then(|| {
-        let press = |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.open_settings(true, Some(SettingsSection::Git), None));
+        let press = |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.open_settings(true, Some(SettingsSection::Git), None));
         icon_button("git-tune", words.tune, icons::tune()).on_press(press).build(theme)
     });
     let [of_edit, of_change, of_key] = [id.clone(), id.clone(), id.clone()];
@@ -298,13 +298,13 @@ fn field(app: &Atrium, on: &On, text: &str) -> El {
         .placeholder(if now == Some(Busy::Write) { words.writing } else { words.placeholder })
         .rows(1, 7)
         .after(row().my(-3.0).child(writes).children(tunes))
-        .on_edit(move |app: &mut Atrium| edited(app, &of_edit))
-        .on_change(move |app: &mut Atrium, _: &mut Tx| typed(app, &of_change))
-        .on_key(move |app: &mut Atrium, event, tx: &mut Tx| field_key(app, &of_key, event, tx))
+        .on_edit(move |app: &mut Snowkite| edited(app, &of_edit))
+        .on_change(move |app: &mut Snowkite, _: &mut Tx| typed(app, &of_change))
+        .on_key(move |app: &mut Snowkite, event, tx: &mut Tx| field_key(app, &of_key, event, tx))
         .build(theme)
 }
 
-fn refused(app: &Atrium, id: &str, repo: &GitRepo, refusal: &Refusal, several: bool) -> El {
+fn refused(app: &Snowkite, id: &str, repo: &GitRepo, refusal: &Refusal, several: bool) -> El {
     let theme = &app.look.theme;
     let words = &t().git.commit;
     let Refusal { root, name, outcome, committed } = refusal;
@@ -314,20 +314,20 @@ fn refused(app: &Atrium, id: &str, repo: &GitRepo, refusal: &Refusal, several: b
     let [repairs, catches, closes] = [id.to_owned(), id.to_owned(), id.to_owned()];
     let mut end = vec![];
     if outcome.refused == Some(GitRefused::Commit) {
-        end.push(Button::new("git-repair", words.repair).small().on_press(move |app: &mut Atrium, tx: &mut Tx| repair(app, &repairs, tx)));
+        end.push(Button::new("git-repair", words.repair).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| repair(app, &repairs, tx)));
     }
     if pushed {
         let waits = busy(app, id).is_some();
-        end.push(Button::new("git-catch-up", words.catch_up).small().busy(waits).on_press(move |app: &mut Atrium, tx: &mut Tx| catch_up(app, &catches, tx)));
+        end.push(Button::new("git-catch-up", words.catch_up).small().busy(waits).on_press(move |app: &mut Snowkite, tx: &mut Tx| catch_up(app, &catches, tx)));
     }
-    end.push(Button::new("git-refusal-close", t().git.close).tone(Kind::Quiet).small().on_press(move |app: &mut Atrium, _: &mut Tx| kept(app, &closes).refusal = None));
+    end.push(Button::new("git-refusal-close", t().git.close).tone(Kind::Quiet).small().on_press(move |app: &mut Snowkite, _: &mut Tx| kept(app, &closes).refusal = None));
     let tone = if outcome.refused.is_some() { Tone::Bad } else { Tone::Warn };
     let only = (*committed && pushed).then(|| words.committed_only.to_owned());
     notice(tone, &title, only, outcome.why.clone(), end.into_iter().map(|button| button.build(theme)).collect(), theme)
 }
 
 /// At the foot of the panel: the message and its button, the commits left to push, and what was refused.
-pub(super) fn view(app: &Atrium, on: &On, repo: &GitRepo) {
+pub(super) fn view(app: &Snowkite, on: &On, repo: &GitRepo) {
     let words = &t().git.commit;
     let id = &on.session.id;
     let batches = batches(app, id);
@@ -352,7 +352,7 @@ pub(super) fn view(app: &Atrium, on: &On, repo: &GitRepo) {
             _ => words.write_first,
         };
         let whose = id.clone();
-        let mut main = MainAction::new(label, move |app: &mut Atrium, tx: &mut Tx| go(app, &whose, tx)).note(note).busy(now.is_some());
+        let mut main = MainAction::new(label, move |app: &mut Snowkite, tx: &mut Tx| go(app, &whose, tx)).note(note).busy(now.is_some());
         if ready && now.is_none() {
             let whose = id.clone();
             main = main.choices(id, move |app| choices(app, &whose));
@@ -361,7 +361,7 @@ pub(super) fn view(app: &Atrium, on: &On, repo: &GitRepo) {
     } else if repo.unpushed > 0 {
         let whose = id.clone();
         let label = (words.push_commits)(repo.unpushed as f64);
-        all.push(MainAction::new(label, move |app: &mut Atrium, tx: &mut Tx| push(app, &whose, tx)).busy(now == Some(Busy::Commit)).build(app));
+        all.push(MainAction::new(label, move |app: &mut Snowkite, tx: &mut Tx| push(app, &whose, tx)).busy(now == Some(Busy::Commit)).build(app));
     }
     foot(app, all);
 }

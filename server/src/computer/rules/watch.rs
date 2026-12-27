@@ -1,4 +1,4 @@
-//! Atrium's own eyes on the Mac, apart from the driver: a program that writes one JSON line per tick, what is in front,
+//! Snowkite's own eyes on the Mac, apart from the driver: a program that writes one JSON line per tick, what is in front,
 //! the windows on screen, whether a password field has the focus and how long the user has not touched anything. The rules
 //! (`gate`) judge each action on the last one. It only looks, and needs no permission of macOS. What a card shows of an app,
 //! its names and its icon, is asked of macOS here too.

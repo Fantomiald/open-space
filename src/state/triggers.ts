@@ -83,7 +83,7 @@ export function versionChanges(version: TriggerInput, current: TriggerInput): Na
   return changed.length > named.length ? [...named, 'other'] : named;
 }
 
-/** What another program puts in its MCP configuration to reach Open Space. */
+/** What another program puts in its MCP configuration to reach Snowkite. */
 export const externalMcpConfig = (url: string) => JSON.stringify({ mcpServers: { [MCP_SERVER_NAME]: { type: 'http', url } } }, null, 2);
 
 /** The same with Claude Code's own command. */

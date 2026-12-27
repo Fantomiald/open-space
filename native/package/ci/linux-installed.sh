@@ -13,13 +13,13 @@ install() {
 
 libraries() {
   # ldd fails on a program that is not there, not on a library that is not
-  ldd /opt/Atrium/atrium /opt/Atrium/atrium-webview /opt/Atrium/resources/atrium-server >/tmp/libraries || return 1
+  ldd /opt/Snowkite/snowkite /opt/Snowkite/snowkite-webview /opt/Snowkite/resources/snowkite-server >/tmp/libraries || return 1
   ! grep "not found" /tmp/libraries
 }
 
 remove() {
   apt-get remove -y "$package" || return 1
-  for left in /opt/Atrium /usr/bin/atrium /usr/share/applications/atrium.desktop; do
+  for left in /opt/Snowkite /usr/bin/snowkite /usr/share/applications/snowkite.desktop; do
     if [ -e "$left" ]; then
       echo "still there after the removal: $left"
       return 1
@@ -29,5 +29,5 @@ remove() {
 
 step install install
 step libraries libraries
-step used su atrium -c 'sh /src/native/package/ci/linux-used.sh'
+step used su snowkite -c 'sh /src/native/package/ci/linux-used.sh'
 step remove remove

@@ -9,11 +9,11 @@ import { t } from '../i18n/index.ts';
  * - heapdump: memory diagnostics, already hidden from Claude Code's own menu;
  * - fast: "not available in the Agent SDK";
  * - agents, extra-usage: removed and renamed (to /usage-credits); workflow-launch-exec: internal.
- * focus and rename are Open Space's own (OWN_COMMANDS), which replace Claude Code's.
+ * focus and rename are Snowkite's own (OWN_COMMANDS), which replace Claude Code's.
  */
 const UNUSABLE_HERE: ReadonlySet<string> = new Set(['color', 'heapdump', 'fast', 'agents', 'extra-usage', 'workflow-launch-exec']);
 
-/** Commands Open Space answers with a view of its own in the session panel, instead of the text Claude Code gives -p. */
+/** Commands Snowkite answers with a view of its own in the session panel, instead of the text Claude Code gives -p. */
 const NATIVE_VIEWS: Readonly<Record<string, InspectView>> = { mcp: 'mcp', context: 'context', usage: 'usage' };
 
 /** The view a message asks for ("/mcp" alone), else null: only on Claude Code, which has them. */
@@ -85,8 +85,8 @@ export function findCommands(commands: readonly SlashCommand[], query: string): 
 }
 
 /**
- * Open Space's own commands, done by the page (src/command/ownCommands.ts) instead of Claude Code: those it only takes
- * in a terminal, and those Open Space has a button for. `argument`: what follows the name ('none': the command alone);
+ * Snowkite's own commands, done by the page (src/command/ownCommands.ts) instead of Claude Code: those it only takes
+ * in a terminal, and those Snowkite has a button for. `argument`: what follows the name ('none': the command alone);
  * `session`: it acts on a session, so the search palette offers it only for one.
  */
 const OWN_COMMANDS = {
@@ -119,7 +119,7 @@ const offeredTo = (command: object, provider?: WorkerCli | 'claude') => !('needs
 const isOwnName = (name: string): name is OwnName => Object.hasOwn(OWN_COMMANDS, name);
 
 /**
- * Open Space's commands (only those that need none when there is no session) before Claude Code's, which they replace.
+ * Snowkite's commands (only those that need none when there is no session) before Claude Code's, which they replace.
  * `searchKeys`: the search's shortcut as shown, which /help tells.
  */
 export function withOwnCommands(commands: readonly SlashCommand[], inSession: boolean, searchKeys: string, provider?: WorkerCli | 'claude'): SlashCommand[] {
@@ -141,7 +141,7 @@ export function sessionCommands(base: readonly SlashCommand[], agent: readonly S
   return [...agent.filter((command) => !base.some((each) => each.name === command.name)), ...base];
 }
 
-/** An Open Space command typed alone or with what it takes ("/tag front", "/focus"), else null: the text goes to Claude Code. */
+/** A Snowkite command typed alone or with what it takes ("/tag front", "/focus"), else null: the text goes to Claude Code. */
 export function ownCommand(text: string, provider?: WorkerCli | 'claude'): { name: OwnName; argument: string } | null {
   const [, typed, argument = ''] = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(text.trim()) ?? [];
   const name = typed && Object.entries(OWN_COMMANDS).find(([own, command]) => own === typed || ('aliases' in command && command.aliases.includes(typed)))?.[0];
@@ -158,7 +158,7 @@ export function commandSuggestions(commands: readonly SlashCommand[], text: stri
 }
 
 /**
- * What "/model <name>" or "/effort <level>" asks for ('' : the default), else null: Open Space changes the session
+ * What "/model <name>" or "/effort <level>" asks for ('' : the default), else null: Snowkite changes the session
  * itself, so that it keeps the choice when its process is launched again. "/effort auto" is the default effort.
  */
 export function tuning(text: string, provider?: WorkerCli | 'claude'): { model: string } | { effort: Effort | '' } | null {

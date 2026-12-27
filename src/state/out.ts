@@ -1,4 +1,4 @@
-// A window taken out of Open Space: a session, a mod or a browser in a popup of the browser. Its page is Open Space's own
+// A window taken out of Snowkite: a session, a mod or a browser in a popup of the browser. Its page is Snowkite's own
 // on /?out=<key>, showing that window alone.
 import { MOD_HEAD } from './mods.ts';
 import { SIMULATOR_LANE } from '../../shared/simulator.ts';
@@ -31,7 +31,7 @@ export function parseOut(key: string | null | undefined): OutTarget | null {
 /** The page of that window. */
 export const outPath = (target: OutTarget) => `/?out=${encodeURIComponent(outKey(target))}`;
 
-/** The link that puts it back in Open Space's window: #session=<id>, #mod=<id>, #browser=<id>:<lane> (see App). */
+/** The link that puts it back in Snowkite's window: #session=<id>, #mod=<id>, #browser=<id>:<lane> (see App). */
 export const backHash = (target: OutTarget) => outKey(target).replace(':', '=');
 
 export const parseBackHash = (hash: string) => parseOut(/^#?(\w+)=(.+)$/.exec(hash)?.slice(1).join(':'));
@@ -48,5 +48,5 @@ export function outSize(target: OutTarget, mod?: { width: number; height: number
   }
 }
 
-/** The window this page is, when it is one taken out; null for Open Space itself. */
+/** The window this page is, when it is one taken out; null for Snowkite itself. */
 export const outTarget: OutTarget | null = typeof location === 'undefined' ? null : parseOut(new URLSearchParams(location.search).get('out'));

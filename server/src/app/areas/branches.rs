@@ -137,7 +137,7 @@ impl Server {
         Some((info, id))
     }
 
-    /// Starts a turn on a prompt of Atrium's own.
+    /// Starts a turn on a prompt of Snowkite's own.
     fn ask_session(&self, session_id: &str, prompt: &str, shown: &str) -> Result<(), String> {
         let Some(app) = self.app() else { return Err(st().sessions.not_found.to_owned()) };
         let session = app.sessions.manager.session(session_id)?;
@@ -163,7 +163,7 @@ impl PanelDeps for Server {
     fn written<'a>(&'a self, session_id: &'a str) -> LocalBoxFuture<'a, Vec<String>> {
         async move {
             let (Some(app), Some((info, id))) = (self.app(), self.conversation(session_id)) else { return Vec::new() };
-            // a session that ran on an agent has its edits in Atrium's log only
+            // a session that ran on an agent has its edits in Snowkite's log only
             let ran_on_agent = info.provider.is_some() || info.provider_conversations.is_some();
             let logged = if ran_on_agent { logged_files(&app.sessions.manager.read_log(session_id, 0.0).await.events, &info.cwd) } else { Vec::new() };
             written_files(&info.cwd, &id, &self.home(), &logged).await
@@ -547,7 +547,7 @@ mod tests {
         git(folder, &["init", "-q", "-b", "main"]);
         git(folder, &["commit", "-q", "--allow-empty", "-m", "start"]);
         git(folder, &["branch", "os/done"]);
-        // the panel lists the branches Atrium made only
+        // the panel lists the branches Snowkite made only
         git(folder, &["config", "branch.os/done.openspace-base", "main"]);
     }
 

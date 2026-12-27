@@ -3,12 +3,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use atrium_core::rules::simulator::SIMULATOR_LANE;
-use atrium_core::state::Change;
-use atrium_core::state::layout::out::{OutTarget, parse_out};
 use rune::{Cx, El, Ime, Tx, col};
+use snowkite_core::rules::simulator::SIMULATOR_LANE;
+use snowkite_core::state::Change;
+use snowkite_core::state::layout::out::{OutTarget, parse_out};
 
-use crate::{Atrium, Panel, Place};
+use crate::{Panel, Place, Snowkite};
 
 mod pane;
 mod pip;
@@ -30,16 +30,16 @@ pub struct Browser {
 }
 
 /// A session's browser in a window of its own, whose key is the one of `OutTarget::Browser`.
-pub fn alone(app: &Atrium, session: &str, lane: u64, cx: &mut Cx<Atrium>) -> El {
+pub fn alone(app: &Snowkite, session: &str, lane: u64, cx: &mut Cx<Snowkite>) -> El {
     pip::alone(app, session, lane, cx)
 }
 
 impl Place for Browser {
-    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         pip::overlay(app, cx)
     }
 
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         if !matches!(change, Change::Store(_) | Change::Desk(_) | Change::Workspace(_)) {
             return;
         }
@@ -49,24 +49,24 @@ impl Place for Browser {
         pane::fetch_shots(app);
     }
 
-    fn poll(app: &mut Atrium, _: f64, _: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, _: f64, _: &mut Tx) -> bool {
         let seen = app.browser.views.values_mut().fold(false, |changed, view| view.poll() | changed);
         app.browser.addresses.values_mut().fold(seen, |changed, address| address.poll() | changed)
     }
 
     /// What a dead key or an input method composed (`App::on_ime`).
-    fn ime(app: &mut Atrium, ime: &Ime, tx: &mut Tx) -> bool {
+    fn ime(app: &mut Snowkite, ime: &Ime, tx: &mut Tx) -> bool {
         screen::typed(app, if let Ime::Commit(words) = ime { words } else { "" }, tx)
     }
 
     /// The clipboard, pasted while the page has the keyboard (the window's root hears it).
-    fn paste(app: &mut Atrium, words: &str, tx: &mut Tx) -> bool {
+    fn paste(app: &mut Snowkite, words: &str, tx: &mut Tx) -> bool {
         screen::typed(app, words, tx)
     }
 }
 
 impl Panel for Browser {
-    fn of(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
+    fn of(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
         // the window of its own a simulator is in, which a browser's lane names
         if matches!(cx.window_key().and_then(parse_out), Some(OutTarget::Browser { lane, .. }) if u64::from(lane) == SIMULATOR_LANE) {
             return pip::alone(app, id, SIMULATOR_LANE, cx);

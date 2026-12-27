@@ -52,7 +52,7 @@ pub fn attention_kind(session: &Session, seen: &Seen) -> Option<AttentionKind> {
         let question = asked.is_some_and(|asked| asked.questions.is_some() || asked.secrets.is_some());
         return Some(if question { AttentionKind::Question } else { AttentionKind::Permission });
     }
-    // what came after `quiet_from` was Atrium compacting the conversation on its own: nothing new to read
+    // what came after `quiet_from` was Snowkite compacting the conversation on its own: nothing new to read
     let unseen = session.unread || session.quiet_from.unwrap_or(session.last_seq) > seen.get(&session.id).copied().unwrap_or(0);
     match session.state {
         Error if unseen => Some(AttentionKind::Error),

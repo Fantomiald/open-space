@@ -107,7 +107,7 @@ pub struct Hub {
     /// who may call (Host, Origin, cookie), with the secret the keys of the addresses come from
     pub policy: Rc<RefCell<AccessPolicy>>,
     config: RefCell<Rc<Config>>,
-    /// Atrium's own folders as the server started with them (the mods)
+    /// Snowkite's own folders as the server started with them (the mods)
     own_roots: Vec<PathBuf>,
     pub settings: RefCell<Settings>,
     pub crew: RefCell<Crew>,
@@ -115,7 +115,7 @@ pub struct Hub {
     pub claude_defaults: RefCell<ClaudeDefaults>,
     claude: RefCell<Option<Rc<Claude>>>,
     pub app_port: Option<Rc<AppPort>>,
-    /// a new Atrium the desktop app found, as it last said
+    /// a new Snowkite the desktop app found, as it last said
     pub app_update: RefCell<Option<AppUpdate>>,
     /// the webhooks' own port, once it listens
     pub hooks_port: Cell<Option<u32>>,
@@ -215,7 +215,7 @@ impl Hub {
         if !worktrees.is_empty() {
             match std::fs::create_dir_all(worktrees).and_then(|()| real_path(Path::new(worktrees))) {
                 Ok(folder) => config.own_roots.push(folder),
-                Err(error) => eprintln!("Atrium: cannot use the worktrees' folder {worktrees}: {error}"),
+                Err(error) => eprintln!("Snowkite: cannot use the worktrees' folder {worktrees}: {error}"),
             }
         }
         if !config.max_live_locked {

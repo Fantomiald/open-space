@@ -340,7 +340,7 @@ impl Dialog {
                 if !self.actions.is_empty() {
                     panel = panel.child(line()).child(row().w_full().px(20.0).py(12.0).gap(8.0).justify_end().children(self.actions));
                 }
-                let close = icon_button(format!("{}-close", self.key), atrium_core::words::t().settings.close, icons::close()).disabled(self.locked);
+                let close = icon_button(format!("{}-close", self.key), snowkite_core::words::t().settings.close, icons::close()).disabled(self.locked);
                 let close = match &self.close {
                     Some(handler) => close.on_press(handler.clone()),
                     None => close,

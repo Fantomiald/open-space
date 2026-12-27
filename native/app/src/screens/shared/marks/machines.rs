@@ -1,10 +1,10 @@
 //! The machine a session runs on, and how long it has been out of reach.
 
-use atrium_core::protocol::{Machine, MachineState, Session};
-use atrium_core::state::store::Store;
-use atrium_core::state::workspace::reach_of;
-use atrium_core::words::t;
 use rune::{El, TextStyle, row, text};
+use snowkite_core::protocol::{Machine, MachineState, Session};
+use snowkite_core::state::store::Store;
+use snowkite_core::state::workspace::reach_of;
+use snowkite_core::words::t;
 
 use crate::icons;
 use crate::theme::{Theme, sizes};

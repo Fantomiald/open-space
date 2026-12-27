@@ -1,4 +1,4 @@
-//! Notifications when a session needs the user and no page of Atrium is in front: shown by the desktop
+//! Notifications when a session needs the user and no page of Snowkite is in front: shown by the desktop
 //! app when the server runs inside it, on macOS and Windows, or on macOS when the applet runs (scripts/macos-app.py), so
 //! they carry its name and icon and a click opens that session; otherwise on macOS by osascript itself. Elsewhere, only
 //! through the app.
@@ -83,7 +83,7 @@ pub fn notify(app: Option<&AppPort>, environment: &Environment, session: &Sessio
     notify_text(app, environment, &title, &body, &session.id, log);
 }
 
-/// A notification of the desktop, about a session (a click opens it) or about Atrium itself (`session_id` ''). `app`: the
+/// A notification of the desktop, about a session (a click opens it) or about Snowkite itself (`session_id` ''). `app`: the
 /// desktop app's channel when the server runs inside it.
 pub fn notify_text(app: Option<&AppPort>, environment: &Environment, title: &str, body: &str, session_id: &str, log: impl FnOnce(&str) + 'static) {
     if let Some(app) = app {

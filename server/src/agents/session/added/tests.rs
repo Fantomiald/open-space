@@ -168,7 +168,7 @@ fn asks_for_every_tool_first_then_allows_what_only_reads() {
     }
     assert_eq!(decides(&Manual, "edit", "*"), "ask");
     assert_eq!(decides(&AcceptEdits, "edit", "*"), "allow");
-    assert_eq!(decides(&Auto, "edit", "*"), "allow", "auto edits as accept edits does, and puts the rest to Atrium");
+    assert_eq!(decides(&Auto, "edit", "*"), "allow", "auto edits as accept edits does, and puts the rest to Snowkite");
     assert_eq!(decides(&Auto, "bash", "*"), "ask");
 }
 

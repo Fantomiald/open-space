@@ -52,7 +52,7 @@ impl AcpDeps for Deps {
         (provider != "missing").then(|| AgentLaunch { file: "unused".to_owned(), args: Vec::new(), env: Environment::new(), masked: Vec::new() })
     }
     fn client(&self) -> ClientInfo {
-        ClientInfo { name: "Atrium".to_owned(), version: "test".to_owned() }
+        ClientInfo { name: "Snowkite".to_owned(), version: "test".to_owned() }
     }
     fn key_files(&self) -> Option<Vec<String>> {
         self.key_files.clone()
@@ -548,9 +548,9 @@ async fn passes_the_open_space_mcp_server_over_http() {
     .await;
 }
 
-/// gives the agent the tools Atrium is signed in to, their addresses alone: nothing of its environment goes with them
+/// gives the agent the tools Snowkite is signed in to, their addresses alone: nothing of its environment goes with them
 #[tokio::test]
-async fn passes_the_tools_atrium_is_signed_in_to() {
+async fn passes_the_tools_snowkite_is_signed_in_to() {
     run(async {
         let mut launch = codex();
         launch.session.tools_mcp = Some(json!({ "mcpServers": { "linear": { "type": "http", "url": "http://127.0.0.1:1/relay/s/c/k" } } }).to_string());
@@ -1742,7 +1742,7 @@ async fn a_runs_effort_and_fast_mode_are_the_agents_options() {
 #[tokio::test]
 async fn an_agent_of_unknown_modes_never_runs_a_plan_and_takes_its_modes_variables() {
     run(async {
-        // added by the user: none of the modes Atrium asks for is offered
+        // added by the user: none of the modes Snowkite asks for is offered
         let strange = || scripted(mode_option("careful", &["careful"]), |_, _, _| async { None }.boxed_local());
         let (transport, sent) = strange();
         let kept = started(transport, launch_of("acp-strange", PermissionMode::Manual), Deps::default());

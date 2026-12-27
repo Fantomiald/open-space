@@ -16,16 +16,16 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
-use atrium_core::protocol::{SentFile, Session, SessionState};
-use atrium_core::rules::session_names::display_name;
-use atrium_core::state::list::labels::is_running;
-use atrium_core::state::thread::feed::{Subagent, SubagentStatus, thread_of};
-use atrium_core::state::workspace::left_off;
-use atrium_core::state::{Change, Kind, Row, desk, store, thread};
 use rune::{Cx, El, Key, KeyEvent, Tx, col};
+use snowkite_core::protocol::{SentFile, Session, SessionState};
+use snowkite_core::rules::session_names::display_name;
+use snowkite_core::state::list::labels::is_running;
+use snowkite_core::state::thread::feed::{Subagent, SubagentStatus, thread_of};
+use snowkite_core::state::workspace::left_off;
+use snowkite_core::state::{Change, Kind, Row, desk, store, thread};
 
 use crate::screens::window::out;
-use crate::{Atrium, Panel, Place};
+use crate::{Panel, Place, Snowkite};
 use find::Find;
 
 pub use files::{given, page_title, published};
@@ -141,22 +141,22 @@ pub struct Thread {
 }
 
 /// The session, when it is still there.
-fn session<'a>(app: &'a Atrium, id: &str) -> Option<&'a Session> {
+fn session<'a>(app: &'a Snowkite, id: &str) -> Option<&'a Session> {
     app.state.sessions().iter().find(|session| session.id == id)
 }
 
 /// The name of a session, as what it says is signed.
-fn speaker(app: &Atrium, id: &str) -> String {
+fn speaker(app: &Snowkite, id: &str) -> String {
     session(app, id).map(|session| display_name(&session.name, session.title.as_deref()).to_owned()).unwrap_or_default()
 }
 
 /// At work on a turn, and not waiting for the user.
-fn working(app: &Atrium, id: &str) -> bool {
+fn working(app: &Snowkite, id: &str) -> bool {
     session(app, id).is_some_and(|session| is_running(session) && session.state != SessionState::Perm)
 }
 
 /// The card of one of a session's agents.
-fn card<'a>(app: &'a Atrium, session: &str, agent: &str) -> Option<&'a Subagent> {
+fn card<'a>(app: &'a Snowkite, session: &str, agent: &str) -> Option<&'a Subagent> {
     app.state.items(session).iter().rev().find_map(|item| match &item.kind {
         Kind::Subagent(card) if card.agent_id == agent => Some(&**card),
         _ => None,
@@ -164,12 +164,12 @@ fn card<'a>(app: &'a Atrium, session: &str, agent: &str) -> Option<&'a Subagent>
 }
 
 /// The agent whose thread is shown in place of the conversation of this session, for its tabs.
-pub fn shown_agent<'a>(app: &'a Atrium, session: &str) -> Option<&'a Subagent> {
+pub fn shown_agent<'a>(app: &'a Snowkite, session: &str) -> Option<&'a Subagent> {
     card(app, session, app.thread.agents.get(session)?)
 }
 
 /// Shows the thread of one of a session's agents in place of its conversation; none goes back to it.
-pub fn show_agent(app: &mut Atrium, session: &str, agent: Option<&str>) {
+pub fn show_agent(app: &mut Snowkite, session: &str, agent: Option<&str>) {
     let before = app.thread.agents.get(session).cloned();
     if before.as_deref() == agent {
         return;
@@ -191,12 +191,12 @@ pub fn show_agent(app: &mut Atrium, session: &str, agent: Option<&str>) {
 }
 
 /// What is shown of a session: its conversation, or the thread of the agent chosen.
-fn spot_of(app: &Atrium, session: &str) -> Spot {
+fn spot_of(app: &Snowkite, session: &str) -> Spot {
     Spot::new(session, shown_agent(app, session).map(|card| card.agent_id.as_str()))
 }
 
 /// What is drawn of a session, by this screen or the one that shows an agent.
-fn drawn(app: &Atrium, session: &str) -> Spot {
+fn drawn(app: &Snowkite, session: &str) -> Spot {
     app.thread.drawn.borrow().get(session).cloned().unwrap_or_else(|| spot_of(app, session))
 }
 
@@ -224,7 +224,7 @@ impl Thread {
 }
 
 /// The entries a list is made of.
-fn entries<'a>(app: &'a Atrium, spot: &Spot) -> &'a [Row] {
+fn entries<'a>(app: &'a Snowkite, spot: &Spot) -> &'a [Row] {
     if spot.agent.is_none() {
         return app.state.rows(&spot.session);
     }
@@ -232,7 +232,7 @@ fn entries<'a>(app: &'a Atrium, spot: &Spot) -> &'a [Row] {
 }
 
 /// What counts as new under what is read: what was said or asked, not the actions.
-fn counts_as_news(app: &Atrium, session: &str, row: &Row) -> bool {
+fn counts_as_news(app: &Snowkite, session: &str, row: &Row) -> bool {
     match row {
         Row::Pictures(_) => true,
         Row::Tools(_) | Row::Action(_) => false,
@@ -241,7 +241,7 @@ fn counts_as_news(app: &Atrium, session: &str, row: &Row) -> bool {
 }
 
 /// Whether an entry is drawn at all.
-fn is_shown(app: &Atrium, session: &str, row: &Row) -> bool {
+fn is_shown(app: &Snowkite, session: &str, row: &Row) -> bool {
     let Row::Item(at) = row else { return true };
     match &app.state.items(session)[*at].kind {
         Kind::Turn { ok, stopped, .. } if *ok || *stopped => says_turns(app) || back::versions_at(app, session, app.state.items(session)[*at].id).is_some(),
@@ -251,12 +251,12 @@ fn is_shown(app: &Atrium, session: &str, row: &Row) -> bool {
 }
 
 /// Whether the settings show how long a turn took.
-fn says_turns(app: &Atrium) -> bool {
+fn says_turns(app: &Snowkite) -> bool {
     app.state.store.preferences().and_then(|preferences| preferences.turn_duration).unwrap_or(true)
 }
 
 /// Brings a list up to date: the entries from `from` on changed. True when the user said something new.
-fn follow(app: &mut Atrium, spot: &Spot, from: usize) -> bool {
+fn follow(app: &mut Snowkite, spot: &Spot, from: usize) -> bool {
     let mut view = app.thread.views.remove(spot).unwrap_or_default();
     let mut from = from;
     if let Some(agent) = &spot.agent {
@@ -314,7 +314,7 @@ fn follow(app: &mut Atrium, spot: &Spot, from: usize) -> bool {
 
 /// Gives the message that starts to be written its name. One that is taken up again, the server having gone in the
 /// middle, keeps its own: the user, a notice or the end of a turn came since when it is another one.
-fn name_draft(app: &mut Atrium, spot: &Spot) {
+fn name_draft(app: &mut Snowkite, spot: &Spot) {
     let writing = app.state.store.writing_by(&spot.session, spot.who()).is_some();
     let starts = |view: &View| writing && (!view.writing || view.draft.is_none());
     if !app.thread.view(spot).is_some_and(starts) {
@@ -336,19 +336,19 @@ fn name_draft(app: &mut Atrium, spot: &Spot) {
 }
 
 /// Every list drawn of a session.
-fn spots(app: &Atrium, session: &str) -> Vec<Spot> {
+fn spots(app: &Snowkite, session: &str) -> Vec<Spot> {
     app.thread.views.keys().filter(|spot| spot.session == session).cloned().collect()
 }
 
 /// Every list drawn made again: a preference says which entries are shown.
-fn refollow(app: &mut Atrium) {
+fn refollow(app: &mut Snowkite) {
     for spot in app.thread.views.keys().cloned().collect::<Vec<_>>() {
         follow(app, &spot, 0);
     }
 }
 
 /// What ticks: a turn or an agent at work.
-fn ticks(app: &Atrium) -> bool {
+fn ticks(app: &Snowkite) -> bool {
     app.thread.views.keys().any(|spot| {
         spot.agent.is_none()
             && (working(app, &spot.session)
@@ -358,11 +358,11 @@ fn ticks(app: &Atrium) -> bool {
 }
 
 impl Place for Thread {
-    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         list::copied(app, cx)
     }
 
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         match change {
             // the search is of the conversation left behind: it closes with it
             Change::Desk(desk::Change::Shown) => {
@@ -411,7 +411,7 @@ impl Place for Thread {
         }
     }
 
-    fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
         let window = tx.window_key().map(str::to_owned);
         let mut changed = app.thread.moved.remove(&window);
         // the thread of an agent was chosen in the tabs: the one chosen here gives way to it
@@ -441,7 +441,7 @@ impl Place for Thread {
     }
 
     /// The search shortcut, and Escape to close its bar, for the conversation that has the keyboard.
-    fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+    fn key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
         if app.part.is_some() {
             return false;
         }
@@ -457,7 +457,7 @@ impl Place for Thread {
 }
 
 impl Panel for Thread {
-    fn of(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
+    fn of(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
         let spot = spot_of(app, id);
         let back = spot.agent.is_some().then(|| list::back(app, id));
         // the same elements around the list whether there is a way back or not
@@ -466,12 +466,12 @@ impl Panel for Thread {
 }
 
 /// A file a session sent, shown in its conversation and in the room of a run: `key` is its own on the screen.
-pub fn sent(app: &Atrium, key: &str, session: &str, file: &SentFile, caption: &str) -> El {
+pub fn sent(app: &Snowkite, key: &str, session: &str, file: &SentFile, caption: &str) -> El {
     files::sent(app, key, session, file, caption, None)
 }
 
 /// The thread of one of a session's own agents.
-pub fn agent(app: &Atrium, session: &str, agent: &str, cx: &mut Cx<Atrium>) -> El {
+pub fn agent(app: &Snowkite, session: &str, agent: &str, cx: &mut Cx<Snowkite>) -> El {
     if app.thread.agents.contains_key(session) {
         app.thread.elsewhere.borrow_mut().insert(session.to_owned());
     }

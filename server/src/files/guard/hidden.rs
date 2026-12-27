@@ -35,7 +35,7 @@ const KEY_FILES: [&str; 15] = [
     "connections.json",
 ];
 const ACCOUNT_KEY_FILES: [&str; 3] = ["accounts/*/.credentials.json*", "accounts/*/.claude.json*", "accounts/*/backups/.claude.json*"];
-/// With the key files, what Atrium writes in OFFICE_DIR at any time, hidden before it exists: a session started earlier
+/// With the key files, what Snowkite writes in OFFICE_DIR at any time, hidden before it exists: a session started earlier
 /// must not reach it either. A `*` stands for any part of one name.
 const WRITTEN: [&str; 11] = [
     "browsers/",
@@ -67,7 +67,7 @@ fn both_paths(data_dir: &Path) -> Vec<PathBuf> {
 }
 
 /// Every entry of `data_dir` but OPEN_FOLDERS and PUBLISHED_FOLDERS (and, of ACCOUNTS, only the account key files), those
-/// found now and those Atrium writes later, under its path as given and its real one. A folder ends with the separator.
+/// found now and those Snowkite writes later, under its path as given and its real one. A folder ends with the separator.
 pub fn hidden_paths(data_dir: &Path) -> Vec<String> {
     let found = entries(data_dir).unwrap_or_default().into_iter().map(|(name, kind)| format!("{}{}", name.to_string_lossy(), if kind.is_dir() { "/" } else { "" }));
     let mut seen = HashSet::new();

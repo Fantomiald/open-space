@@ -1,4 +1,4 @@
-//! The Chrome Atrium launches: which one, with what arguments, and its process.
+//! The Chrome Snowkite launches: which one, with what arguments, and its process.
 
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
@@ -29,7 +29,7 @@ const CHROMES: [&str; 4] = [
     "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
 ];
 
-/// The Chrome Atrium launches: OFFICE_CHROME, else the first one installed.
+/// The Chrome Snowkite launches: OFFICE_CHROME, else the first one installed.
 pub fn find_chrome(env: &Environment) -> Option<PathBuf> {
     // Windows reads a variable's name whatever its case
     let value = |name: &str| {
@@ -51,7 +51,7 @@ pub fn find_chrome(env: &Environment) -> Option<PathBuf> {
 /// screen around the window instead of headless's 800×600 (checked with Chrome 158: 7 protected sites out of 8 let it in).
 const HUMAN_LOOK: [&str; 2] = ["--disable-blink-features=AutomationControlled", "--screen-info={0,0 2560x1440 workAreaTop=25}"];
 
-/// The arguments of a Chrome Atrium launches on `profile`. The shared one keeps every window drawn: each owner works in a
+/// The arguments of a Chrome Snowkite launches on `profile`. The shared one keeps every window drawn: each owner works in a
 /// window of its own, and Chrome stops drawing a window under another one after a few seconds otherwise (checked with
 /// Chrome 156), so its owner's Playwright could not click in it any more. None plays sound: what an agent tests (a video, a
 /// song) would play out loud on the user's speakers, and the page only shows its picture.
@@ -102,7 +102,7 @@ pub(super) async fn version_of(chrome: &Path) -> Option<String> {
     done.status.success().then(|| user_agent_of(&String::from_utf8_lossy(&done.stdout), std::env::consts::OS))?
 }
 
-/// A Chrome left by an Atrium that did not stop cleanly still holds the profile (a second one exits with code 21): it is
+/// A Chrome left by a Snowkite that did not stop cleanly still holds the profile (a second one exits with code 21): it is
 /// stopped, its lock is its "host-pid". Only if that process is still a Chrome on this profile: a pid is reused.
 #[cfg(unix)]
 pub(super) async fn free_profile(profile: &Path, _chrome: &Path) -> Result<(), String> {
@@ -141,7 +141,7 @@ fn signal(pid: libc::pid_t, signal: i32) -> bool {
     unsafe { libc::kill(pid, signal) == 0 }
 }
 
-/// A Chrome Atrium launched: a session's, a tester's, or the shared one (shown by a view per session).
+/// A Chrome Snowkite launched: a session's, a tester's, or the shared one (shown by a view per session).
 pub struct Chrome {
     pub port: u16,
     /// its own WebSocket, the one a session's Playwright connects to

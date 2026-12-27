@@ -1,6 +1,6 @@
 // The iOS simulator each session may run (see server/simulators.ts): what the page shows of it and what the user does in it.
 
-/** The lane of a session's simulator among its floating pictures (src/command/BrowserPip.tsx): no browser of Open Space's. */
+/** The lane of a session's simulator among its floating pictures (src/command/BrowserPip.tsx): no browser of Snowkite's. */
 export const SIMULATOR_LANE = 97;
 
 /** The devices a session may have side by side: each takes about 4 GB of memory (measured on iOS 27.3). */
@@ -73,7 +73,7 @@ export interface SimulatorState {
   /** while it starts: made blank if asked, iOS booting, then its first picture */
   step: 'erase' | 'boot' | 'picture';
   since: number;
-  /** booted by Open Space, which shuts it down when the session rests; one already on is left on */
+  /** booted by Snowkite, which shuts it down when the session rests; one already on is left on */
   owned: boolean;
   failure?: { reason: SimulatorFailure; detail: string };
   orientation: SimulatorOrientation;

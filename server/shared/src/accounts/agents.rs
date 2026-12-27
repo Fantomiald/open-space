@@ -1,5 +1,5 @@
 //! shared/agents.ts, agent-options.ts, agent-catalog.ts and custom-command.ts: the crew, what an agent offers, the agents
-//! Atrium can add, and the launch line of an added one.
+//! Snowkite can add, and the launch line of an added one.
 
 use std::collections::HashSet;
 use std::sync::LazyLock;
@@ -137,9 +137,9 @@ pub fn choice_changes(raw: Option<&Value>) -> Option<Option<Record<String>>> {
     }))
 }
 
-// ── The agents Atrium can add (agent-catalog.ts) ────────────────────────────
+// ── The agents Snowkite can add (agent-catalog.ts) ────────────────────────────
 
-/// The ACP agents Atrium ships, the file scripts/update-agent-catalog.ts writes.
+/// The ACP agents Snowkite ships, the file scripts/update-agent-catalog.ts writes.
 pub fn agent_catalog() -> &'static [CatalogAgent] {
     static CATALOG: LazyLock<Vec<CatalogAgent>> =
         LazyLock::new(|| serde_json::from_str(include_str!("../../../../shared/agent-catalog-data.json")).expect("the shipped catalog is a list of agents"));
@@ -248,7 +248,7 @@ fn is_model_name(model: &str) -> bool {
     model.len() <= 80 && model.starts_with(|first: char| first.is_ascii_alphanumeric()) && model.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._[]-".contains(&byte))
 }
 
-/// A crew member Atrium ships. `former_name` is the first name it had.
+/// A crew member Snowkite ships. `former_name` is the first name it had.
 #[derive(Debug, Clone, Copy)]
 pub struct Preset {
     pub id: &'static str,

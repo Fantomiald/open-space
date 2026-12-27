@@ -121,7 +121,7 @@ async fn try_again_works_once_the_main_folder_is_committed() {
         server.turn(0, &id);
         assert_eq!(server.failed(&id).await, json!({ "step": "failed", "problem": { "kind": "overlap", "count": 1 } }));
         assert_eq!(read(repo.join("menu.ts")), "one\ntwo\nthree\nfour\nfive\nSIX\n");
-        // the user commits their change, then Try again: the session catches up (no conflict here), Atrium merges
+        // the user commits their change, then Try again: the session catches up (no conflict here), Snowkite merges
         git(&repo, &["commit", "-q", "-am", "six in capitals"]);
         server.manager.merge_branch(&id, false).await.expect("asked again");
         git(&root, &["rebase", "-q", "main"]);

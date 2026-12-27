@@ -1,6 +1,6 @@
-// What Open Space itself saw of the sessions it ran on another agent than Claude Code (Codex, OpenCode...): one bucket
+// What Snowkite itself saw of the sessions it ran on another agent than Claude Code (Codex, OpenCode...): one bucket
 // per hour, agent, model and folder. Claude Code's own figures are read from its transcripts (server/src/usage/); an
-// agent has no transcript Open Space reads.
+// agent has no transcript Snowkite reads.
 
 import { HOUR_MS, USAGE_DAYS } from './usage.ts';
 

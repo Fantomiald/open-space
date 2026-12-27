@@ -1,19 +1,19 @@
 //! The screen of a device as its pictures come, and the user's hand and keyboard over it: `LivePicture`,
 //! `SimulatorScreen` and `SimulatorStage` of `src/command/SimulatorView.tsx`. It is a video (`video`) where the system
-//! decodes one, else its pictures one after the other (`atrium_core::state::workspace::picture`).
+//! decodes one, else its pictures one after the other (`snowkite_core::state::workspace::picture`).
 
 use std::f32::consts::FRAC_PI_2;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use atrium_core::net::video::Told;
-use atrium_core::protocol::{ClientMessage, DeviceFamily, SimulatorInput, SimulatorOrientation, SimulatorPhase, SimulatorState, TouchType};
-use atrium_core::rules::simulator::session_of_simulator;
-use atrium_core::state::simulator::pick::{Held, key_input, pinches, screen_fraction, text_pieces};
-use atrium_core::state::store::Connection;
-use atrium_core::state::workspace::picture::{Seen, Source, Watch, watch};
-use atrium_core::words::t;
 use rune::{Color, Cx, Drag, El, KeyEvent, Mods, NativeSurface, Phase, Pixels, SurfaceFit, Tx, WheelEvent, el};
+use snowkite_core::net::video::Told;
+use snowkite_core::protocol::{ClientMessage, DeviceFamily, SimulatorInput, SimulatorOrientation, SimulatorPhase, SimulatorState, TouchType};
+use snowkite_core::rules::simulator::session_of_simulator;
+use snowkite_core::state::simulator::pick::{Held, key_input, pinches, screen_fraction, text_pieces};
+use snowkite_core::state::store::Connection;
+use snowkite_core::state::workspace::picture::{Seen, Source, Watch, watch};
+use snowkite_core::words::t;
 
 use super::notes;
 use super::{chooses, name_of, together};
@@ -21,7 +21,7 @@ use crate::screens::browser::{RING, agent_cursor, kept_by_app, named};
 use crate::screens::shared::marks::can;
 use crate::screens::simulator::{eyes, video};
 use crate::theme::{sizes, tags};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// Where a device's screen is seen: in its session's panel, floating over the windows, or in a window of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -188,12 +188,12 @@ impl View {
 }
 
 /// The device `id` when its screen can be seen.
-fn live<'a>(app: &'a Atrium, id: &str) -> Option<&'a SimulatorState> {
+fn live<'a>(app: &'a Snowkite, id: &str) -> Option<&'a SimulatorState> {
     app.state.simulators.all().get(id).filter(|simulator| simulator.phase == SimulatorPhase::Live && simulator.size.is_some())
 }
 
 /// It is on screen: its picture is asked for.
-fn mount(app: &mut Atrium, spot: &Spot, tx: &mut Tx) {
+fn mount(app: &mut Snowkite, spot: &Spot, tx: &mut Tx) {
     let pictures = !video::PLAYS;
     #[cfg(test)]
     let pictures = pictures || app.simulator.pictures_only;
@@ -203,13 +203,13 @@ fn mount(app: &mut Atrium, spot: &Spot, tx: &mut Tx) {
 }
 
 /// It is no longer: the finger is lifted, and the picture left.
-fn unmount(app: &mut Atrium, spot: &Spot) {
+fn unmount(app: &mut Snowkite, spot: &Spot) {
     let_go(app, spot);
     app.simulator.views.remove(spot);
 }
 
 /// Watches the screens someone can see, and nothing else, since the host draws each of their pictures for whoever asks.
-pub(super) fn follow(app: &mut Atrium, tx: &mut Tx) {
+pub(super) fn follow(app: &mut Snowkite, tx: &mut Tx) {
     let connected = app.state.store.connection() == Connection::Live;
     let spots: Vec<Spot> = app.simulator.views.keys().cloned().collect();
     for spot in spots {
@@ -244,7 +244,7 @@ pub(super) fn follow(app: &mut Atrium, tx: &mut Tx) {
     }
 }
 
-fn start(app: &mut Atrium, spot: &Spot) {
+fn start(app: &mut Snowkite, spot: &Spot) {
     let Some(link) = app.link.clone() else { return };
     let waker = app.waker.clone();
     let Some(view) = app.simulator.views.get_mut(spot) else { return };
@@ -284,7 +284,7 @@ fn start(app: &mut Atrium, spot: &Spot) {
 }
 
 /// Asked for again by the user.
-fn ask_again(app: &mut Atrium, spot: &Spot, tx: &mut Tx) {
+fn ask_again(app: &mut Snowkite, spot: &Spot, tx: &mut Tx) {
     if let Some(view) = app.simulator.views.get_mut(spot) {
         (view.live, view.tries) = (Live::Off, 0);
     }
@@ -292,7 +292,7 @@ fn ask_again(app: &mut Atrium, spot: &Spot, tx: &mut Tx) {
 }
 
 /// Once a frame of each window: whether its screens are still seen, and what their pictures became.
-pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
+pub(super) fn poll(app: &mut Snowkite, tx: &mut Tx) -> bool {
     let (window, hidden) = (tx.window_key().map(str::to_owned), !tx.window_visible());
     let mut changed = false;
     let mut next: Option<Instant> = None;
@@ -318,7 +318,7 @@ pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
 
 /// Sends what the user did to the device, or to all those of the session: nothing is kept for later. Only a press, a key
 /// or words say why they cannot.
-fn send(app: &mut Atrium, spot: &Spot, input: SimulatorInput, tx: &mut Tx) {
+fn send(app: &mut Snowkite, spot: &Spot, input: SimulatorInput, tx: &mut Tx) {
     if !can(&app.state.store, "simulatorInput", None) {
         return;
     }
@@ -336,7 +336,7 @@ fn send(app: &mut Atrium, spot: &Spot, input: SimulatorInput, tx: &mut Tx) {
     leave(app, spot, input);
 }
 
-fn leave(app: &Atrium, spot: &Spot, input: SimulatorInput) {
+fn leave(app: &Snowkite, spot: &Spot, input: SimulatorInput) {
     let all = spot.seat == Seat::Panel && together(app, session_of_simulator(&spot.id));
     let message = ClientMessage::SimulatorInput { session_id: spot.id.clone(), input, all };
     app.outbox.send(&serde_json::to_value(message).unwrap_or_default());
@@ -347,7 +347,7 @@ fn touch(pinch: bool, r#type: TouchType, (x, y): (f64, f64)) -> SimulatorInput {
 }
 
 /// Lifts the finger where it was: the screen goes while it is pressed. Said to nobody when the server is gone.
-fn let_go(app: &mut Atrium, spot: &Spot) {
+fn let_go(app: &mut Snowkite, spot: &Spot) {
     if let Some(finger) = app.simulator.views.get_mut(spot).and_then(|view| view.finger.take()) {
         leave(app, spot, touch(finger.pinch, TouchType::End, finger.at));
     }
@@ -363,7 +363,7 @@ const MAC: bool = cfg!(target_os = "macos");
 /// The key held to touch with two fingers.
 pub(super) const PINCH_KEY: &str = if MAC { "⌥" } else { "Ctrl" };
 
-fn drag(app: &mut Atrium, spot: &Spot, drag: &mut Drag, tx: &mut Tx) {
+fn drag(app: &mut Snowkite, spot: &Spot, drag: &mut Drag, tx: &mut Tx) {
     let at = screen_fraction((f64::from(drag.w), f64::from(drag.h)), (f64::from(drag.x), f64::from(drag.y)));
     if drag.phase == Phase::Down {
         tx.focus(spot.key(), false);
@@ -395,7 +395,7 @@ fn drag(app: &mut Atrium, spot: &Spot, drag: &mut Drag, tx: &mut Tx) {
     send(app, spot, input, tx);
 }
 
-fn wheel(app: &mut Atrium, spot: &Spot, wheel: WheelEvent, size: (f32, f32), tx: &mut Tx) -> bool {
+fn wheel(app: &mut Snowkite, spot: &Spot, wheel: WheelEvent, size: (f32, f32), tx: &mut Tx) -> bool {
     let side = (f64::from(size.0), f64::from(size.1));
     if (wheel.dx, wheel.dy) != (0.0, 0.0) && side.0 > 0.0 && side.1 > 0.0 {
         let (x, y) = screen_fraction(side, (f64::from(wheel.x), f64::from(wheel.y)));
@@ -406,7 +406,7 @@ fn wheel(app: &mut Atrium, spot: &Spot, wheel: WheelEvent, size: (f32, f32), tx:
     true
 }
 
-fn key(app: &mut Atrium, spot: &Spot, event: &KeyEvent, tx: &mut Tx) -> bool {
+fn key(app: &mut Snowkite, spot: &Spot, event: &KeyEvent, tx: &mut Tx) -> bool {
     if kept_by_app(event) || !can(&app.state.store, "simulatorInput", None) {
         return false;
     }
@@ -416,7 +416,7 @@ fn key(app: &mut Atrium, spot: &Spot, event: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 /// What the user pasted, or composed with a dead key or an input method, while a screen of this window has the keyboard.
-pub(super) fn typed(app: &mut Atrium, words: &str, tx: &mut Tx) -> bool {
+pub(super) fn typed(app: &mut Snowkite, words: &str, tx: &mut Tx) -> bool {
     let window = tx.window_key().map(str::to_owned);
     let Some(spot) = app.simulator.views.iter().find(|(_, view)| view.focused && view.window == window).map(|(spot, _)| spot.clone()) else { return false };
     for text in text_pieces(words) {
@@ -427,7 +427,7 @@ pub(super) fn typed(app: &mut Atrium, words: &str, tx: &mut Tx) -> bool {
 
 /// The device as it is now: its start, its failure, its screen, or that there is none (a window of its own outlives it).
 /// `alone`: it has the whole of its place.
-pub(super) fn stage(app: &Atrium, spot: &Spot, alone: bool, cx: &mut Cx<Atrium>) -> El {
+pub(super) fn stage(app: &Snowkite, spot: &Spot, alone: bool, cx: &mut Cx<Snowkite>) -> El {
     let Some(simulator) = app.state.simulators.all().get(&spot.id) else { return notes::none_here(app, spot, cx) };
     match simulator.phase {
         SimulatorPhase::Starting => notes::starting(app, spot, simulator, cx),
@@ -441,7 +441,7 @@ const FRAME: u32 = 0x05_05_06;
 
 /// The device's screen, live: a press touches it, a drag swipes, the wheel scrolls, and the keys typed while it has the
 /// focus go to it.
-fn screen(app: &Atrium, spot: &Spot, simulator: &SimulatorState, alone: bool, cx: &mut Cx<Atrium>) -> El {
+fn screen(app: &Snowkite, spot: &Spot, simulator: &SimulatorState, alone: bool, cx: &mut Cx<Snowkite>) -> El {
     let (theme, words) = (&app.look.theme, &t().session.simulator);
     let c = &theme.colors;
     let drives = can(&app.state.store, "simulatorInput", None);
@@ -458,14 +458,14 @@ fn screen(app: &Atrium, spot: &Spot, simulator: &SimulatorState, alone: bool, cx
         .fill(c.canvas)
         .role("application")
         .label(if drives { words.view } else { words.watched })
-        .on_mount(move |app: &mut Atrium, tx: &mut Tx| mount(app, &at, tx))
-        .on_unmount(move |app: &mut Atrium, _: &mut Tx| unmount(app, &left));
+        .on_mount(move |app: &mut Snowkite, tx: &mut Tx| mount(app, &at, tx))
+        .on_unmount(move |app: &mut Snowkite, _: &mut Tx| unmount(app, &left));
     if view.is_some_and(View::cut) {
-        return place.child(notes::cut(app, simulator, move |app: &mut Atrium, tx: &mut Tx| ask_again(app, &on, tx)));
+        return place.child(notes::cut(app, simulator, move |app: &mut Snowkite, tx: &mut Tx| ask_again(app, &on, tx)));
     }
     if !covered {
-        place = place.focusable(true).on_key(move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| key(app, &on, event, tx)).on_focus_change(
-            move |app: &mut Atrium, focused, tx: &mut Tx| {
+        place = place.focusable(true).on_key(move |app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| key(app, &on, event, tx)).on_focus_change(
+            move |app: &mut Snowkite, focused, tx: &mut Tx| {
                 if let Some(view) = app.simulator.views.get_mut(&to) {
                     (view.focused, view.ringed) = (focused, focused && tx.focus_visible());
                 }
@@ -521,8 +521,8 @@ fn screen(app: &Atrium, spot: &Spot, simulator: &SimulatorState, alone: bool, cx
     if !covered {
         let (touched, scrolled) = (spot.clone(), spot.clone());
         shown = shown
-            .on_drag(move |app: &mut Atrium, dragged: &mut Drag, tx: &mut Tx| drag(app, &touched, dragged, tx))
-            .on_wheel(move |app: &mut Atrium, event: WheelEvent, tx: &mut Tx| wheel(app, &scrolled, event, (long, tall), tx));
+            .on_drag(move |app: &mut Snowkite, dragged: &mut Drag, tx: &mut Tx| drag(app, &touched, dragged, tx))
+            .on_wheel(move |app: &mut Snowkite, event: WheelEvent, tx: &mut Tx| wheel(app, &scrolled, event, (long, tall), tx));
     }
     body = body.child(shown);
     if !view.is_some_and(View::shows) {

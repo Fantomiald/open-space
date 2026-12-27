@@ -295,7 +295,7 @@ impl Center {
     }
 
     fn client(&self) -> ClientInfo {
-        ClientInfo { name: "Atrium".to_owned(), version: self.hub.version.clone() }
+        ClientInfo { name: "Snowkite".to_owned(), version: self.hub.version.clone() }
     }
 
     fn key_files(&self) -> Vec<String> {
@@ -849,7 +849,7 @@ impl Accounts {
         self.updating.set(false);
     }
 
-    /// The programs of the agents found: their version, and whether Atrium knows how to update them.
+    /// The programs of the agents found: their version, and whether Snowkite knows how to update them.
     async fn agent_programs(&self) -> Record<AgentProgram> {
         let env = self.center.worker_env();
         let added = self.hub.settings.borrow().preferences.agents.clone().unwrap_or_default();
@@ -1085,7 +1085,7 @@ impl Accounts {
         }
     }
 
-    /// A page connected: what may have changed outside Atrium since is read again.
+    /// A page connected: what may have changed outside Snowkite since is read again.
     async fn connected(&self) {
         let checks = &self.checks;
         futures_util::join!(

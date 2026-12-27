@@ -1,5 +1,5 @@
-//! shared/claude-settings.ts: Claude Code's own settings (its /config) that Atrium can set for its sessions only: kept in
-//! Atrium's settings, handed to each `claude` as --settings, so the terminal's Claude Code keeps its own. A key left out
+//! shared/claude-settings.ts: Claude Code's own settings (its /config) that Snowkite can set for its sessions only: kept in
+//! Snowkite's settings, handed to each `claude` as --settings, so the terminal's Claude Code keeps its own. A key left out
 //! runs as Claude Code's settings files say.
 
 use std::sync::LazyLock;

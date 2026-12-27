@@ -670,7 +670,7 @@ mod of_triggers_and_mods {
         .await;
     }
 
-    /// leave their names beside the data, for Atrium started without its app
+    /// leave their names beside the data, for Snowkite started without its app
     #[tokio::test]
     async fn leave_their_names_beside_the_data() {
         local(async {

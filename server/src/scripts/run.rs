@@ -108,7 +108,7 @@ impl Scripts {
         Self { shell, host, quitting: watch::Sender::new(false), running: watch::Sender::new(0) }
     }
 
-    /// Stops every running script and resolves once they ended; none starts after it (Atrium is quitting).
+    /// Stops every running script and resolves once they ended; none starts after it (Snowkite is quitting).
     pub async fn stop_all(&self) {
         self.quitting.send_replace(true);
         // it cannot fail: the sender is here

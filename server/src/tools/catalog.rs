@@ -216,7 +216,7 @@ fn hidden_on<'a>(hidden: Option<&'a HiddenServers>, account: &str) -> &'a [Strin
     hidden.and_then(|hidden| hidden.get(account)).map_or(&[], Vec::as_slice)
 }
 
-/// Whether Claude Code's own server gives way to a tool Atrium is signed in to.
+/// Whether Claude Code's own server gives way to a tool Snowkite is signed in to.
 fn replaced(server: &ToolServer, connected: &[ConnectedTool]) -> bool {
     connected.iter().any(|each| !each.connections.is_empty() && (each.name == server.name || (each.tool.is_some() && each.tool == server.tool)))
 }
@@ -229,7 +229,7 @@ pub struct SessionTool {
     pub logo: Option<String>,
 }
 
-/// The servers a session of `runner` has: the tools Atrium hands it, then Claude Code's own for a Claude account.
+/// The servers a session of `runner` has: the tools Snowkite hands it, then Claude Code's own for a Claude account.
 pub fn servers_of(servers: &[ToolServer], connected: &[ConnectedTool], runner: &str, claude: bool, uses: Option<&ToolUses>, hidden: Option<&HiddenServers>) -> Vec<SessionTool> {
     let shown = |name: &str, tool: &Option<String>, logo: &Option<String>| SessionTool { name: name.to_owned(), tool: tool.clone(), logo: logo.clone() };
     let handed = connected.iter().filter(|each| connection_for(each, uses, runner).is_some()).map(|each| shown(&each.name, &each.tool, &each.logo));
@@ -238,7 +238,7 @@ pub fn servers_of(servers: &[ToolServer], connected: &[ConnectedTool], runner: &
     handed.chain(own).collect()
 }
 
-/// Claude Code's servers a Claude account starts without: those turned off for it, and those Atrium takes the place of.
+/// Claude Code's servers a Claude account starts without: those turned off for it, and those Snowkite takes the place of.
 pub fn denied_servers(servers: &[ToolServer], connected: &[ConnectedTool], account: &str, hidden: Option<&HiddenServers>) -> Vec<String> {
     let mut denied = hidden_on(hidden, account).to_vec();
     for server in servers.iter().filter(|server| replaced(server, connected)) {

@@ -145,7 +145,7 @@ pub struct Picture {
     pub height: u32,
 }
 
-/// Runs a program that outlives Atrium.
+/// Runs a program that outlives Snowkite.
 pub type RunDetached = Box<dyn Fn(&str, &[String])>;
 /// Films a device's screen into a file.
 pub type FilmMaker = Box<dyn Fn(&str, &Path, Option<&str>) -> Film>;
@@ -156,7 +156,7 @@ pub struct Deps {
     /// `std::env::consts::OS` and `ARCH`
     pub os: &'static str,
     pub arch: &'static str,
-    /// where the devices Atrium booted are written down, to shut them down after a crash
+    /// where the devices Snowkite booted are written down, to shut them down after a crash
     pub file: PathBuf,
     pub host: Rc<dyn Host>,
     /// the one of the light picture
@@ -465,7 +465,7 @@ impl Simulators {
         self.run(XCRUN, &all, RunOptions::default()).await
     }
 
-    /// Looks for Xcode, then shuts down what an Atrium that crashed left on since the computer started.
+    /// Looks for Xcode, then shuts down what a Snowkite that crashed left on since the computer started.
     pub async fn init(&self) {
         if self.check().await != SimulatorSupport::Ready {
             return;
@@ -767,7 +767,7 @@ impl Simulators {
         join_all(ids.iter().map(|id| self.stop_one(id, false))).await;
     }
 
-    /// The device leaves the session, shut down if Atrium booted it; a start still under way is called off. Those put beside
+    /// The device leaves the session, shut down if Snowkite booted it; a start still under way is called off. Those put beside
     /// it leave with the session's own.
     pub async fn stop(&self, id: &str) {
         if place_of_simulator(id) == Some(0) {
@@ -794,7 +794,7 @@ impl Simulators {
         going_off.map_or_else(|| futures_util::future::ready(()).boxed_local(), FutureExt::boxed_local)
     }
 
-    /// The session's device made blank, then started again; only one Atrium turned on, which it may turn off. It stays the
+    /// The session's device made blank, then started again; only one Snowkite turned on, which it may turn off. It stays the
     /// session's meanwhile.
     pub async fn erase(&self, id: &str) -> Result<(), Error> {
         let live = self.shown(id)?;
@@ -874,7 +874,7 @@ impl Simulators {
         }
     }
 
-    /// Atrium stops: the devices it booted go down on their own, without making it wait.
+    /// Snowkite stops: the devices it booted go down on their own, without making it wait.
     pub fn shutdown(&self) {
         let owned: Vec<String> = self.saved.borrow().owned.iter().map(|(udid, _)| udid.clone()).collect();
         // written down as gone: the user may turn one on themselves before the next launch, which must then leave it alone
@@ -1343,7 +1343,7 @@ impl Simulators {
         }
     }
 
-    /// The films an Atrium that crashed left: one may still be going on, by the only path it can have.
+    /// The films a Snowkite that crashed left: one may still be going on, by the only path it can have.
     async fn clear_films(&self) {
         if !self.films.exists() {
             return;
@@ -1370,7 +1370,7 @@ impl Simulators {
 
     async fn picture(&self, live: &Live, convert: &[&str], extension: &str) -> Result<Vec<u8>, Error> {
         let display = self.display_of(live);
-        let folder = tempfile::Builder::new().prefix("atrium-simulator-").tempdir().map_err(|error| error.to_string())?;
+        let folder = tempfile::Builder::new().prefix("snowkite-simulator-").tempdir().map_err(|error| error.to_string())?;
         let shot = folder.path().join("screen.png").to_string_lossy().into_owned();
         let made = folder.path().join(format!("shown.{extension}")).to_string_lossy().into_owned();
         let udid = live.udid();

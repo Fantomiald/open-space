@@ -23,7 +23,7 @@ const buttonBeside = (slot: HTMLElement) => {
   return beside?.matches('button') ? beside as HTMLElement : beside?.querySelector('button');
 };
 
-/** The pages this rail can show here, hidden or not: a linked phone or an Atrium without a mod lacks some. */
+/** The pages this rail can show here, hidden or not: a linked phone or a Snowkite without a mod lacks some. */
 export function useRailPages(): { page: RailPage; label: string; icon: ReactNode }[] {
   const tools = useCan('addTool');
   const mods = useSessions((s) => !isLimited(s.scope) || !!s.mods?.length);

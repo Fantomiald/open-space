@@ -112,7 +112,7 @@ mod tests {
 
         impl App {
             fn new(name: &str) -> Self {
-                let folder = std::env::temp_dir().join(format!("atrium-signed-{}-{name}", std::process::id()));
+                let folder = std::env::temp_dir().join(format!("snowkite-signed-{}-{name}", std::process::id()));
                 std::fs::create_dir_all(folder.join("Acme.app/Contents/MacOS")).unwrap();
                 std::fs::create_dir_all(folder.join("Acme.app/Contents/Resources")).unwrap();
                 let app = Self { folder, running: vec![] };
@@ -135,7 +135,7 @@ mod tests {
             }
 
             fn program(&self) -> PathBuf {
-                self.bundle().join("Contents/Resources/atrium-server")
+                self.bundle().join("Contents/Resources/snowkite-server")
             }
 
             /// A new file, as a replacement makes one: writing over a signed program leaves the kernel's old view of it.

@@ -1,4 +1,4 @@
-//! A window taken out of Atrium: a session, a mod or a browser in a window of its own, over the other apps
+//! A window taken out of Snowkite: a session, a mod or a browser in a window of its own, over the other apps
 //! (`src/state/out.ts`). Its key names what it shows: one window per key, wherever it is asked for.
 
 use super::Size;

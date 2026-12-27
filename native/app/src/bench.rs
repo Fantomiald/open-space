@@ -9,7 +9,7 @@
 //! Each gap between two beats longer than [`LONG`] is also said with where its time went.
 //!
 //! The headless runtime waits for the GPU to finish each draw, to time it. A window on screen does not: it presents and
-//! goes on. So every gap is also given without that wait, and `ATRIUM_BENCH_GPU_WAIT=no` measures with no wait at all.
+//! goes on. So every gap is also given without that wait, and `SNOWKITE_BENCH_GPU_WAIT=no` measures with no wait at all.
 //!
 //! It needs a build with `--features tooling`.
 
@@ -23,8 +23,8 @@ use rune::tooling::{HeadlessStepper, HeadlessStepperConfig};
 use rune::{App, Key, KeyEvent, Mods, Runtime, Tx};
 use serde_json::{Value, json};
 
-use crate::{Atrium, app};
-use atrium_core::net::link::{self, Link};
+use crate::{Snowkite, app};
+use snowkite_core::net::link::{self, Link};
 
 /// A frame at 60 Hz.
 const FRAME: Duration = Duration::from_nanos(16_666_667);
@@ -32,7 +32,7 @@ const FRAME: Duration = Duration::from_nanos(16_666_667);
 const BEAT: Duration = Duration::from_millis(5);
 /// The conversation is drawn once nothing changed in the window for this long.
 const STILL: Duration = Duration::from_millis(300);
-/// The content of the headless Chrome page of the React bench, unless ATRIUM_BENCH_SIZE says another, and its pixels
+/// The content of the headless Chrome page of the React bench, unless SNOWKITE_BENCH_SIZE says another, and its pixels
 /// per point.
 const SIZE: (f32, f32) = (1728., 1030.);
 const SCALE: f32 = 2.;
@@ -46,7 +46,7 @@ thread_local! {
     static NEWS: Cell<f64> = const { Cell::new(0.) };
 }
 
-fn timed_poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+fn timed_poll(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
     let from = Instant::now();
     let changed = crate::poll(app, now, tx);
     NEWS.set(NEWS.get() + since(from));
@@ -159,16 +159,16 @@ fn error(why: impl Into<String>) -> Value {
 
 /// What shows the app: a runtime, and what is done with each draw.
 trait Shown {
-    fn runtime(&mut self) -> &mut Runtime<Atrium>;
+    fn runtime(&mut self) -> &mut Runtime<Snowkite>;
 
     /// The window drew.
     fn render(&mut self) -> Result<Rendered, String>;
 }
 
-struct OnGpu(HeadlessStepper<Atrium>);
+struct OnGpu(HeadlessStepper<Snowkite>);
 
 impl Shown for OnGpu {
-    fn runtime(&mut self) -> &mut Runtime<Atrium> {
+    fn runtime(&mut self) -> &mut Runtime<Snowkite> {
         self.0.runtime_mut()
     }
 
@@ -428,22 +428,22 @@ fn stay_awake() {
 fn stay_awake() {}
 
 /// The window of the page bench, on the server of `pair`: the conversation `open` shown, and no sound.
-fn window_of(pair: &str, open: &str) -> Result<App<Atrium>, String> {
+fn window_of(pair: &str, open: &str) -> Result<App<Snowkite>, String> {
     let link = Link::parse(Some(pair))?;
     let (outbox, news) = link::start(link.clone());
-    atrium_core::words::follow(None);
-    let mut atrium = Atrium::new(outbox, news, Some(link), None);
-    atrium.state.restore([("layout".to_owned(), json!({ "columns": [[open]], "selectedId": open })), ("sound".to_owned(), false.into())].into_iter().collect());
-    Ok(app(atrium))
+    snowkite_core::words::follow(None);
+    let mut snowkite = Snowkite::new(outbox, news, Some(link), None);
+    snowkite.state.restore([("layout".to_owned(), json!({ "columns": [[open]], "selectedId": open })), ("sound".to_owned(), false.into())].into_iter().collect());
+    Ok(app(snowkite))
 }
 
 fn start() -> Result<(), String> {
     let asked = |name: &str| std::env::var(name).map_err(|_| format!("{name} is not set"));
-    let app = window_of(&asked("ATRIUM_PAIR")?, &asked("ATRIUM_BENCH_OPEN")?)?;
-    let size = size_of(std::env::var("ATRIUM_BENCH_SIZE").ok())?;
+    let app = window_of(&asked("SNOWKITE_PAIR")?, &asked("SNOWKITE_BENCH_OPEN")?)?;
+    let size = size_of(std::env::var("SNOWKITE_BENCH_SIZE").ok())?;
     stay_awake();
     // the timestamps are what the runtime waits for
-    let gpu_timestamps = std::env::var("ATRIUM_BENCH_GPU_WAIT").as_deref() != Ok("no");
+    let gpu_timestamps = std::env::var("SNOWKITE_BENCH_GPU_WAIT").as_deref() != Ok("no");
     let config = HeadlessStepperConfig { size: Some(size), scale: SCALE, gpu_timestamps, ..HeadlessStepperConfig::default() };
     let window = OnGpu(app.headless_stepper(config)?);
     let (send, lines) = channel();
@@ -474,25 +474,25 @@ pub fn run() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::{Command, Driver, Rendered, Shown, answers, parse, size_of};
-    use crate::{Atrium, app};
-    use atrium_core::Part;
-    use atrium_core::net::link::{self, Link, News};
-    use atrium_core::protocol;
+    use crate::{Snowkite, app};
     use futures::channel::mpsc::{UnboundedSender, unbounded};
     use rune::{Env, Runtime};
     use serde_json::{Value, json};
+    use snowkite_core::Part;
+    use snowkite_core::net::link::{self, Link, News};
+    use snowkite_core::protocol;
     use std::time::{Duration, Instant};
 
     /// A window that only counts the draws it was given, those of the start apart.
     struct Counted {
-        rt: Runtime<Atrium>,
+        rt: Runtime<Snowkite>,
         rendered: u64,
         /// how long the GPU takes over a draw
         gpu: Duration,
     }
 
     impl Shown for Counted {
-        fn runtime(&mut self) -> &mut Runtime<Atrium> {
+        fn runtime(&mut self) -> &mut Runtime<Snowkite> {
             &mut self.rt
         }
 
@@ -506,9 +506,9 @@ mod tests {
     fn driver(part: Option<Part>) -> (Driver<Counted>, UnboundedSender<News>) {
         let (outbox, _news) = link::start(Link::parse(Some("http://127.0.0.1:9/pair?secret=made-up")).expect("a link"));
         let (send, news) = unbounded();
-        let mut atrium = Atrium::new(outbox, news, None, part);
-        atrium.state.restore([("layout".to_owned(), json!({ "columns": [["a"]], "selectedId": "a" }))].into_iter().collect());
-        let rt = app(atrium).headless_runtime((1200., 800.), Env { system_dark: true, scale: 1.0 });
+        let mut snowkite = Snowkite::new(outbox, news, None, part);
+        snowkite.state.restore([("layout".to_owned(), json!({ "columns": [["a"]], "selectedId": "a" }))].into_iter().collect());
+        let rt = app(snowkite).headless_runtime((1200., 800.), Env { system_dark: true, scale: 1.0 });
         (Driver::new(Counted { rt, rendered: 0, gpu: Duration::ZERO }, (1200., 800.), 1.0), send)
     }
 

@@ -94,7 +94,7 @@ pub const CODE: TextStyle = words(TEXT_SM, REGULAR).mono();
 /// a note's title on the board, as written with a marker
 pub const MARKER: TextStyle = words(TEXT_LG, REGULAR).family(Family::Named("Kalam"));
 
-/// The fonts Atrium comes with, whole and under the OFL: `assets/fonts` has the licences.
+/// The fonts Snowkite comes with, whole and under the OFL: `assets/fonts` has the licences.
 pub const FONTS: &[&[u8]] = &[
     include_bytes!("../../assets/fonts/Geist.ttf"),
     include_bytes!("../../assets/fonts/JetBrainsMono.ttf"),

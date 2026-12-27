@@ -1,7 +1,7 @@
-use atrium_core::net::video::{NotAVideo, Player};
-use atrium_core::state::workspace::picture::Frame;
 use rune::tooling::headless::{HeadlessStepper, HeadlessStepperConfig};
 use rune::{App, AppSpec, NativeSurface, SurfaceFit, el};
+use snowkite_core::net::video::{NotAVideo, Player};
+use snowkite_core::state::workspace::picture::Frame;
 
 use super::mac::Screen;
 

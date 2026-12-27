@@ -5,46 +5,46 @@ const REVIEW_ANSWER: &str =
 
 fn worktree_note(Place { branch, base, root, main_root }: Place<'_>) -> String {
     format!(
-        "You work on a branch of your own, \"{branch}\", started from \"{base}\", in a folder of your own: {root} (a git worktree). The project's main folder, {main_root}, belongs to the other sessions: never write in it, and run no git command there. Commit on your branch when it helps; Atrium merges into \"{base}\" when the user asks. A dev server started from the main folder may already hold its port: check before starting one (lsof -i :<port>), take another port if needed, and never start a second Metro."
+        "You work on a branch of your own, \"{branch}\", started from \"{base}\", in a folder of your own: {root} (a git worktree). The project's main folder, {main_root}, belongs to the other sessions: never write in it, and run no git command there. Commit on your branch when it helps; Snowkite merges into \"{base}\" when the user asks. A dev server started from the main folder may already hold its port: check before starting one (lsof -i :<port>), take another port if needed, and never start a second Metro."
     )
 }
 
 pub static EN: ServerDictionary = ServerDictionary {
-    lid_password: "Atrium wants to keep your Mac awake with its lid closed while a session works.",
+    lid_password: "Snowkite wants to keep your Mac awake with its lid closed while a session works.",
     dictation_needs_node: "Dictation needs Node on this computer.",
     prompt: Prompt {
         pending: |user| {
             format!(
-                "When your turn ends on something only {} can settle for your task (a key or an access to give, a step to do by hand, a decision to make), say it with the set_pending tool of open-space, one short line per item. Not the state of git (Atrium reads it itself), not what you could do next, not suggestions: when in doubt, leave it out. Call it again with an empty list once all is settled.",
+                "When your turn ends on something only {} can settle for your task (a key or an access to give, a step to do by hand, a decision to make), say it with the set_pending tool of open-space, one short line per item. Not the state of git (Snowkite reads it itself), not what you could do next, not suggestions: when in doubt, leave it out. Call it again with an empty list once all is settled.",
                 if user.is_empty() { "the user" } else { user }
             )
         },
-        pull_requests: "When you create a pull request or push to one, link it to your session with the link_pull_request tool of open-space (its address, or its number): Atrium shows it with its checks and reviews, and watches it. When you are asked to wait for its checks or a review, do not loop waiting: make sure it is watched (watch_pull_request) and end your turn; Atrium writes to you when its checks finish, a review comes, or it is merged or closed.",
+        pull_requests: "When you create a pull request or push to one, link it to your session with the link_pull_request tool of open-space (its address, or its number): Snowkite shows it with its checks and reviews, and watches it. When you are asked to wait for its checks or a review, do not loop waiting: make sure it is watched (watch_pull_request) and end your turn; Snowkite writes to you when its checks finish, a review comes, or it is merged or closed.",
         run: "You are an automaton's run, started on your own, and these instructions come before those of your message. If what you receive says what you work on (a ticket's key, a PR's title…), first give your session a short name with the rename_session tool of open-space (for instance \"PROJ-1549\"). Last step of every run, always: if your task is done and nothing waits for an answer from the user, call finish_run just before your final answer; your session closes and its conversation stays in Resume. Do not call it if you wait for their go or an answer.",
         tester: PromptTester {
-            description: "Tests a flow in a browser of its own, shown live in Atrium. Launch it with the flow, the address and what should happen. For several flows at once, a browser-tester of a different number per flow.",
+            description: "Tests a flow in a browser of its own, shown live in Snowkite. Launch it with the flow, the address and what should happen. For several flows at once, a browser-tester of a different number per flow.",
             prompt: "You test a web flow in your own browser (the tester-browser tools), which the user watches live. Go through the flow you are given as a real visitor would, without changing any code. Watch the console and what shows at each step, take a screenshot of the key steps. Report briefly: what works, then each problem with how to reproduce it.",
             shared: " Your shared-browser tools drive the browser shared by every session, signed in to the user's own accounts: use them only for those accounts (for example to check Google Tag Manager or its preview), read and preview only, without publishing, saving or changing anything. On a sign-in page or a password or code prompt, stop and say so in your report; never type a password.",
         },
         shared_browser: |who| {
             format!(
-                "The shared-browser tools drive a second browser, shared by every session, where {who} signed in to their own accounts (Google Tag Manager, Google Analytics...). Use it only for those accounts, never to test your app or to sign in as a test user: that goes in your own browser. Read and preview only: never publish, save, submit, delete or change anything there unless {who} asked for that change in this session. If it shows a sign-in page or asks for a password or a code, stop and ask {who} to sign in from the shared browser in Atrium's browser panel; never type a password. Do not let other sub-agents use it, except browser-tester-1 to -4."
+                "The shared-browser tools drive a second browser, shared by every session, where {who} signed in to their own accounts (Google Tag Manager, Google Analytics...). Use it only for those accounts, never to test your app or to sign in as a test user: that goes in your own browser. Read and preview only: never publish, save, submit, delete or change anything there unless {who} asked for that change in this session. If it shows a sign-in page or asks for a password or a code, stop and ask {who} to sign in from the shared browser in Snowkite's browser panel; never type a password. Do not let other sub-agents use it, except browser-tester-1 to -4."
             )
         },
         chrome: |who| {
             format!(
-                "The claude-in-chrome tools (Claude in Chrome) drive {who}'s own Chrome, signed in to all their accounts: their mail, their tools, their clients. If they say Chrome or the extension is not connected, wait ten seconds or so and try again: Atrium opens Chrome when the session starts; if it still does not answer, run `open -g -a \"Google Chrome\"` (Bash), wait, then try again. Use them only for those accounts, never to test your app or to sign in as a test user: that goes in your own browser. Read and preview only: never publish, save, submit, delete or change anything there unless {who} asked for that change in this session. If it shows a sign-in page or asks for a password or a code, stop and ask {who} to sign in in their Chrome; never type a password. When you are done, close the tabs you opened, the empty tab of your group included: the group goes with its last tab. Do not let your sub-agents use it."
+                "The claude-in-chrome tools (Claude in Chrome) drive {who}'s own Chrome, signed in to all their accounts: their mail, their tools, their clients. If they say Chrome or the extension is not connected, wait ten seconds or so and try again: Snowkite opens Chrome when the session starts; if it still does not answer, run `open -g -a \"Google Chrome\"` (Bash), wait, then try again. Use them only for those accounts, never to test your app or to sign in as a test user: that goes in your own browser. Read and preview only: never publish, save, submit, delete or change anything there unless {who} asked for that change in this session. If it shows a sign-in page or asks for a password or a code, stop and ask {who} to sign in in their Chrome; never type a password. When you are done, close the tabs you opened, the empty tab of your group included: the group goes with its last tab. Do not let your sub-agents use it."
             )
         },
-        formats: "Atrium can also show these formats. Use none by default: write plain text. Keep them for the rare cases where text alone would be clearly harder to follow, one per answer at most, or when asked: `mermaid` diagrams, `> [!NOTE]` callouts, `<details><summary>` sections and the color of a code like `#FF5733`.",
+        formats: "Snowkite can also show these formats. Use none by default: write plain text. Keep them for the rare cases where text alone would be clearly harder to follow, one per answer at most, or when asked: `mermaid` diagrams, `> [!NOTE]` callouts, `<details><summary>` sections and the color of a code like `#FF5733`.",
         secrets: |who| {
             format!(
-                "Keys and tokens: when you need an API key, a token or an app password, never ask for it in the conversation and never read a .env to find it. Run `os-secret ask NAME --why \"what it is for\"` (Bash, with a 600000 timeout): you get the key {who} already saved (for this project or for every session), otherwise {who} pastes it in a small Atrium box and chooses to keep it for this session, this project or everywhere; you only know its name, and the answer says whether it was saved or pasted. When a key you got does not work (refused, expired), `os-secret ask NAME --again --why \"what failed\"` asks {who} to replace it. Then `os-secret env NAME [file] [--as VAR]` writes it into a .env (never into the code: the code reads the environment variable, and the .env must be in .gitignore); `os-secret run NAME -- sh -c 'command using \"$NAME\"'` runs a command with the key as an environment variable (single quotes, so that the command reads $NAME); `os-secret file NAME -- command` writes the key in a temporary file (600) whose path is in $NAME_FILE, for a tool that wants a file (a .p8 key), and deletes it after; `os-secret cookie NAME https://site --as cookie_name` sets it as a cookie in your browser; `os-secret auth NAME https://site [--user USER]` signs your browser in to a site behind a password prompt (basic auth, a staging site), the key being user:password, or the password alone with --user; `os-secret type NAME https://site/page` types it into the password field you clicked in, as a paste would, in your tab on that site (the address may be left out when you have one tab only), and with `--any-field` into another field (an API key field) whose page does not show it back; cookie and type take `--shared` for your tabs of the shared browser; `os-secret list` gives the names of the keys already there, then those saved that `os-secret ask` hands you: look there before asking for a key; `os-secret forget NAME` forgets one for this session only. Never print nor read their value. While an `os-secret run` is going, do not list processes with their arguments (`ps aux`, `pgrep -fl`): on macOS they show the environment too, so the key; read the output or the log instead, or use `pgrep -l`."
+                "Keys and tokens: when you need an API key, a token or an app password, never ask for it in the conversation and never read a .env to find it. Run `os-secret ask NAME --why \"what it is for\"` (Bash, with a 600000 timeout): you get the key {who} already saved (for this project or for every session), otherwise {who} pastes it in a small Snowkite box and chooses to keep it for this session, this project or everywhere; you only know its name, and the answer says whether it was saved or pasted. When a key you got does not work (refused, expired), `os-secret ask NAME --again --why \"what failed\"` asks {who} to replace it. Then `os-secret env NAME [file] [--as VAR]` writes it into a .env (never into the code: the code reads the environment variable, and the .env must be in .gitignore); `os-secret run NAME -- sh -c 'command using \"$NAME\"'` runs a command with the key as an environment variable (single quotes, so that the command reads $NAME); `os-secret file NAME -- command` writes the key in a temporary file (600) whose path is in $NAME_FILE, for a tool that wants a file (a .p8 key), and deletes it after; `os-secret cookie NAME https://site --as cookie_name` sets it as a cookie in your browser; `os-secret auth NAME https://site [--user USER]` signs your browser in to a site behind a password prompt (basic auth, a staging site), the key being user:password, or the password alone with --user; `os-secret type NAME https://site/page` types it into the password field you clicked in, as a paste would, in your tab on that site (the address may be left out when you have one tab only), and with `--any-field` into another field (an API key field) whose page does not show it back; cookie and type take `--shared` for your tabs of the shared browser; `os-secret list` gives the names of the keys already there, then those saved that `os-secret ask` hands you: look there before asking for a key; `os-secret forget NAME` forgets one for this session only. Never print nor read their value. While an `os-secret run` is going, do not list processes with their arguments (`ps aux`, `pgrep -fl`): on macOS they show the environment too, so the key; read the output or the log instead, or use `pgrep -l`."
             )
         },
         workers: |names, gemini, images| {
             format!(
-                "External agents are available: {names}, other AI agents Atrium runs in your folder. Hand them work only when the user asks for it, with the open-space delegate tool: kind \"task\" for an external agent to change files (one task at a time), \"review\" for it to read without changing anything. delegate returns at once and the report reaches you as a message: do not loop waiting for it, go on or end your turn. While a task is handed out, do not touch the files it covers.{} When it reports, read the diff and sort its remarks before applying any; list_workers says who is working, stop_worker stops one.{}",
+                "External agents are available: {names}, other AI agents Snowkite runs in your folder. Hand them work only when the user asks for it, with the open-space delegate tool: kind \"task\" for an external agent to change files (one task at a time), \"review\" for it to read without changing anything. delegate returns at once and the report reaches you as a message: do not loop waiting for it, go on or end your turn. While a task is handed out, do not touch the files it covers.{} When it reports, read the diff and sort its remarks before applying any; list_workers says who is working, stop_worker stops one.{}",
                 if gemini { " Gemini runs no command: run the tests yourself after it." } else { "" },
                 if !images.is_empty() {
                     format!(
@@ -58,10 +58,10 @@ pub static EN: ServerDictionary = ServerDictionary {
         acp_browser: |user, shared| {
             let who = if user.is_empty() { "the user" } else { user };
             format!(
-                "Your browser (the tools of its Playwright MCP server) is shown live in Atrium, and {who} can click in it: use it to test what you build. When you are done with it, close it (browser_close): otherwise it stays on screen.{}",
+                "Your browser (the tools of its Playwright MCP server) is shown live in Snowkite, and {who} can click in it: use it to test what you build. When you are done with it, close it (browser_close): otherwise it stays on screen.{}",
                 if shared {
                     format!(
-                        " The shared-browser tools drive a second browser, shared by every session, where {who} signed in to their own accounts. Use it only for those accounts, never to test your app: read and preview only, never publish, save, submit, delete or change anything there unless {who} asked for it in this session. On a sign-in page or a password or code prompt, stop and ask {who} to sign in from Atrium's Browser panel; never type a password."
+                        " The shared-browser tools drive a second browser, shared by every session, where {who} signed in to their own accounts. Use it only for those accounts, never to test your app: read and preview only, never publish, save, submit, delete or change anything there unless {who} asked for it in this session. On a sign-in page or a password or code prompt, stop and ask {who} to sign in from Snowkite's Browser panel; never type a password."
                     )
                 } else {
                     String::new()
@@ -71,7 +71,7 @@ pub static EN: ServerDictionary = ServerDictionary {
         acp_identity: |name, provider, user, note| {
             let who = if user.is_empty() { "the user" } else { user };
             format!(
-                "In {} Atrium, you are the agent “{name}”. If asked your name or who you are, answer “{name}” (you are still {provider}). Several agents work in parallel, each under its own name. {} follows several sessions at once: be concise. No preamble nor recap, a few short sentences are enough. This is about your messages, not the quality or completeness of the work. One exception: right before an action that may ask {who}’s approval, write one short sentence saying what you do and why. {} {}{}",
+                "In {} Snowkite, you are the agent “{name}”. If asked your name or who you are, answer “{name}” (you are still {provider}). Several agents work in parallel, each under its own name. {} follows several sessions at once: be concise. No preamble nor recap, a few short sentences are enough. This is about your messages, not the quality or completeness of the work. One exception: right before an action that may ask {who}’s approval, write one short sentence saying what you do and why. {} {}{}",
                 if !user.is_empty() { format!("{user}’s") } else { "the user’s".to_owned() },
                 if user.is_empty() { "The user" } else { user },
                 EN.prompt.formats,
@@ -82,14 +82,14 @@ pub static EN: ServerDictionary = ServerDictionary {
         identity: |name, user, note, browser, shared, chrome| {
             let who = if user.is_empty() { "the user" } else { user };
             format!(
-                "In {} Atrium, you are the agent \"{name}\". If you are asked your name or who you are, answer \"{name}\" (you are still Claude, Anthropic's model). Several agents work in parallel, each under their own name. {} follows several sessions at once: be concise. No preamble and no recap of what you just did, no narration of each step; a few short sentences are enough, and only go into detail when asked. This instruction is about your messages, not about the quality or completeness of the work. One exception: right before a tool that may ask {} for permission (changing a file, running a command), write one short sentence saying what you are doing and why (\"Updating the release note to 1.45.1\"), without the file name or the command: Atrium shows it above the request. {} Atrium shows in the thread the pictures you send with SendUserFile and the pages you publish with Artifact.{}{}{} {}{}",
+                "In {} Snowkite, you are the agent \"{name}\". If you are asked your name or who you are, answer \"{name}\" (you are still Claude, Anthropic's model). Several agents work in parallel, each under their own name. {} follows several sessions at once: be concise. No preamble and no recap of what you just did, no narration of each step; a few short sentences are enough, and only go into detail when asked. This instruction is about your messages, not about the quality or completeness of the work. One exception: right before a tool that may ask {} for permission (changing a file, running a command), write one short sentence saying what you are doing and why (\"Updating the release note to 1.45.1\"), without the file name or the command: Snowkite shows it above the request. {} Snowkite shows in the thread the pictures you send with SendUserFile and the pages you publish with Artifact.{}{}{} {}{}",
                 if !user.is_empty() { format!("{user}'s") } else { "the user's".to_owned() },
                 if user.is_empty() { "The user" } else { user },
                 if user.is_empty() { "the user" } else { user },
                 EN.prompt.formats,
                 if browser {
                     format!(
-                        " Your browser (the Playwright tools) is shown live in Atrium, and {} can click in it: use it to test what you build. To test several flows at once, launch the sub-agents browser-tester-1 to browser-tester-4 in parallel, a different number per flow: each has a browser of its own, shown too. When you are done with it, close your browser (browser_close): otherwise it stays on screen.",
+                        " Your browser (the Playwright tools) is shown live in Snowkite, and {} can click in it: use it to test what you build. To test several flows at once, launch the sub-agents browser-tester-1 to browser-tester-4 in parallel, a different number per flow: each has a browser of its own, shown too. When you are done with it, close your browser (browser_close): otherwise it stays on screen.",
                         if user.is_empty() { "the user" } else { user }
                     )
                 } else {
@@ -103,15 +103,15 @@ pub static EN: ServerDictionary = ServerDictionary {
         },
         idle_compact: "/compact Keep what is needed to go on without explaining anything again: where things stand (branch, uncommitted files), each decision and why, what the user asked for or refused in their own words, what is left to do, the key files and the pitfalls already met.",
         mention_pipeline: |mention, pipeline, lead, how| {
-            format!("@{mention}: the Atrium pipeline \"{pipeline}\", led by its session \"{lead}\". To write to it: {how}. Its lead passes it on to its agents.")
+            format!("@{mention}: the Snowkite pipeline \"{pipeline}\", led by its session \"{lead}\". To write to it: {how}. Its lead passes it on to its agents.")
         },
         mention: |mention, name, folder, how, address, tagged| {
             let tag = if tagged { format!(", tagged \"{mention}\"") } else { String::new() };
             let only = if address == name { String::new() } else { format!(" That is only its address: when you speak of it, say \"{name}\".") };
-            format!("@{mention}: the Atrium session \"{name}\"{tag} (folder {folder}). To write to it: {how}.{only}")
+            format!("@{mention}: the Snowkite session \"{name}\"{tag} (folder {folder}). To write to it: {how}.{only}")
         },
         mention_asleep: |mention, name| {
-            format!("@{mention}: the Atrium session \"{name}\" is asleep, and too many sessions are at work to wake it: a SendMessage would not reach it.")
+            format!("@{mention}: the Snowkite session \"{name}\" is asleep, and too many sessions are at work to wake it: a SendMessage would not reach it.")
         },
         attached: |paths| {
             if paths.len() == 1 {
@@ -120,31 +120,31 @@ pub static EN: ServerDictionary = ServerDictionary {
                 format!("Attached files:\n{}", paths.iter().map(|file| format!("- {file}")).collect::<Vec<_>>().join("\n"))
             }
         },
-        rename: |name| format!("(Note from Atrium: your name is now \"{name}\". Keep this name.)\n\n"),
+        rename: |name| format!("(Note from Snowkite: your name is now \"{name}\". Keep this name.)\n\n"),
         shared_browser_note: |user| {
-            format!("(Note from Atrium: you now have a shared browser. {})\n\n", (EN.prompt.shared_browser)(if user.is_empty() { "the user" } else { user }))
+            format!("(Note from Snowkite: you now have a shared browser. {})\n\n", (EN.prompt.shared_browser)(if user.is_empty() { "the user" } else { user }))
         },
         chrome_note: |user| {
             format!(
-                "(Note from Atrium: the shared browser is gone, you now have {} Chrome. {})\n\n",
+                "(Note from Snowkite: the shared browser is gone, you now have {} Chrome. {})\n\n",
                 if !user.is_empty() { format!("{user}'s") } else { "the user's".to_owned() },
                 (EN.prompt.chrome)(if user.is_empty() { "the user" } else { user })
             )
         },
         browser_switched: |browser| {
             format!(
-                "(Atrium note: your session was relaunched on {}, as asked. Go on with your task where you left it.)",
+                "(Snowkite note: your session was relaunched on {}, as asked. Go on with your task where you left it.)",
                 if browser == "chrome" { "the user's own Chrome (the claude-in-chrome tools)" } else { "the shared browser" }
             )
         },
-        secrets_note: |user| format!("(Note from Atrium: {})\n\n", (EN.prompt.secrets)(if user.is_empty() { "the user" } else { user })),
+        secrets_note: |user| format!("(Note from Snowkite: {})\n\n", (EN.prompt.secrets)(if user.is_empty() { "the user" } else { user })),
         ways: |prompt, skills| {
             format!(
                 "How you work:\n{prompt}{}",
                 if !skills.is_empty() { format!("\n\nYour skills: {}", skills.iter().map(|skill| format!("/{skill}")).collect::<Vec<_>>().join(", ")) } else { String::new() }
             )
         },
-        workers_note: |names, gemini, images| format!("(Note from Atrium: {})\n\n", (EN.prompt.workers)(names, gemini, images)),
+        workers_note: |names, gemini, images| format!("(Note from Snowkite: {})\n\n", (EN.prompt.workers)(names, gemini, images)),
         aside: "Side question (/btw), asked while you are working: answer briefly, from what is already in the conversation, without using any tool. Your answer does not enter the main conversation.",
         aside_reply: |earlier, reply| {
             format!(
@@ -153,11 +153,11 @@ pub static EN: ServerDictionary = ServerDictionary {
             )
         },
         worktree: |worktree| worktree_note(worktree),
-        into_worktree: |worktree| format!("(Note from Atrium: you moved to another folder. {})\n\n", worktree_note(worktree)),
-        back_home: |folder| format!("(Note from Atrium: your branch and its folder are gone. You now work in the project's main folder, {folder}, with the other sessions.)\n\n"),
+        into_worktree: |worktree| format!("(Note from Snowkite: you moved to another folder. {})\n\n", worktree_note(worktree)),
+        back_home: |folder| format!("(Note from Snowkite: your branch and its folder are gone. You now work in the project's main folder, {folder}, with the other sessions.)\n\n"),
         merge: |Merge { branch, base, root, main_root }| {
             format!(
-                "Atrium asks you to merge your branch \"{branch}\" into \"{base}\". Work in your own folder only ({root}):\n1. Squash all your work into one commit on your branch, with a clear message saying what it brings (git add -A, git reset --soft $(git merge-base {base} HEAD), then a single git commit).\n2. Bring your branch up to date: git rebase {base}. If there are conflicts, settle them keeping the work of both sides, then git rebase --continue.\n3. Run the project's quick checks if it has any (types, lint, short tests) and fix what breaks.\n4. Do not merge or push, and do not touch the main folder ({main_root}): Atrium moves \"{base}\" itself at the end of your turn.\nEnd with your folder clean (everything committed), and say in one sentence what the commit holds."
+                "Snowkite asks you to merge your branch \"{branch}\" into \"{base}\". Work in your own folder only ({root}):\n1. Squash all your work into one commit on your branch, with a clear message saying what it brings (git add -A, git reset --soft $(git merge-base {base} HEAD), then a single git commit).\n2. Bring your branch up to date: git rebase {base}. If there are conflicts, settle them keeping the work of both sides, then git rebase --continue.\n3. Run the project's quick checks if it has any (types, lint, short tests) and fix what breaks.\n4. Do not merge or push, and do not touch the main folder ({main_root}): Snowkite moves \"{base}\" itself at the end of your turn.\nEnd with your folder clean (everything committed), and say in one sentence what the commit holds."
             )
         },
         catch_up: |base| {
@@ -167,7 +167,7 @@ pub static EN: ServerDictionary = ServerDictionary {
         },
         pull_request: |PullRequest { branch, base, main_root }| {
             format!(
-                "Atrium asks you to open a pull request for your branch \"{branch}\" into \"{base}\": commit what is left, push your branch (git push -u origin {branch}), then open the PR with gh pr create --base {base}, a clear title and description. Do not touch the main folder ({main_root}). Then link it with the link_pull_request tool of open-space if you have it, and end with the link to the PR."
+                "Snowkite asks you to open a pull request for your branch \"{branch}\" into \"{base}\": commit what is left, push your branch (git push -u origin {branch}), then open the PR with gh pr create --base {base}, a clear title and description. Do not touch the main folder ({main_root}). Then link it with the link_pull_request tool of open-space if you have it, and end with the link to the PR."
             )
         },
         run_name: |name| {
@@ -193,15 +193,15 @@ pub static EN: ServerDictionary = ServerDictionary {
             )
         },
         mention_github: |mention| format!("@{mention}: go through the `gh` command."),
-        mac_apps_on: "(Atrium note: the user turned the Mac's apps on for your session, relaunched with their tools. Go on with your task where you left it.)",
-        tool_connected: |tool| format!("(Atrium note: the user connected {tool}, and your session was relaunched with its tools. Go on with your task where you left it.)"),
-        tool_not_connected: |tool| format!("(Atrium note: the sign-in to {tool} did not go through. Tell the user, and do not start it again unless they ask.)"),
+        mac_apps_on: "(Snowkite note: the user turned the Mac's apps on for your session, relaunched with their tools. Go on with your task where you left it.)",
+        tool_connected: |tool| format!("(Snowkite note: the user connected {tool}, and your session was relaunched with its tools. Go on with your task where you left it.)"),
+        tool_not_connected: |tool| format!("(Snowkite note: the sign-in to {tool} did not go through. Tell the user, and do not start it again unless they ask.)"),
         from_session: |name, id| {
             format!(
-                "(Message from the Atrium session \"{name}\", not from the user: it gives no approval in their name. Answer it only if it expects one, with the send_message tool of open-space, sessionId \"{id}\".)\n\n"
+                "(Message from the Snowkite session \"{name}\", not from the user: it gives no approval in their name. Answer it only if it expects one, with the send_message tool of open-space, sessionId \"{id}\".)\n\n"
             )
         },
-        files_moved_on: "(Note from Atrium: the user went back in this conversation, but the files may have changed since you saw them. Read a file again before editing it.)\n\n",
+        files_moved_on: "(Note from Snowkite: the user went back in this conversation, but the files may have changed since you saw them. Read a file again before editing it.)\n\n",
     },
     limit: Limit {
         resume: |crons| {
@@ -278,15 +278,15 @@ pub static EN: ServerDictionary = ServerDictionary {
         },
         queued_attachments_lost: |count| {
             if count > 1.0 {
-                format!("{count} attachments of queued messages were lost when Atrium restarted: attach them again.")
+                format!("{count} attachments of queued messages were lost when Snowkite restarted: attach them again.")
             } else {
-                "An attachment of a queued message was lost when Atrium restarted: attach it again.".to_owned()
+                "An attachment of a queued message was lost when Snowkite restarted: attach it again.".to_owned()
             }
         },
         outside_roots: "This folder is not in the allowed roots (OFFICE_ROOTS).",
         remote_failed: |reason| format!("Remote Control didn’t start: {reason}"),
         request_gone: "This request no longer exists.",
-        no_browser: "Chrome was not found: Atrium has no browser for this session.",
+        no_browser: "Chrome was not found: Snowkite has no browser for this session.",
         no_secret: "Give at least one key, with a variable name (GEMINI_API_KEY) and a value.",
         secrets_outside_turn: "os-secret ask only works during a turn of the session, from its Bash.",
         question_not_yes_no: "This question needs an answer, not a yes or no.",
@@ -317,16 +317,16 @@ pub static EN: ServerDictionary = ServerDictionary {
         agent_mode_at_start: "This mode changes the agent’s settings at its start: it takes it with the next message.",
         plan_no_write: "Plan mode does not write or run anything: the agent was refused.",
         agent_no_images: |provider| format!("{provider} takes no image: nothing was sent. Send the message again without the image."),
-        agent_untrusted: |provider| format!("This folder was never approved: nothing runs on {provider} in it. Open a session in this folder once from Atrium to approve it."),
+        agent_untrusted: |provider| format!("This folder was never approved: nothing runs on {provider} in it. Open a session in this folder once from Snowkite to approve it."),
         agent_untrusted_start: |provider| format!("{provider} does not run in a folder that was never approved: the session started on Claude."),
         agent_untrusted_moved: |provider| format!("Its new folder was never approved: {provider} does not run there, the session goes back to Claude."),
         agent_busy: |provider, seconds| format!("{provider} is busy for a moment (rate limit): trying again in {seconds} s."),
-        agent_key_file: "The agent reached one of Atrium’s key files: its turn was stopped, nothing it read was shown, and its next message starts a new conversation.",
-        key_file_refused: "One of Atrium’s key files: stopped.",
-        agent_forbidden_mode: |mode| format!("The agent’s “{mode}” mode never asks before acting: Atrium does not run it."),
+        agent_key_file: "The agent reached one of Snowkite’s key files: its turn was stopped, nothing it read was shown, and its next message starts a new conversation.",
+        key_file_refused: "One of Snowkite’s key files: stopped.",
+        agent_forbidden_mode: |mode| format!("The agent’s “{mode}” mode never asks before acting: Snowkite does not run it."),
         agent_unknown_modes: |agent| {
             format!(
-                "{agent} offers no mode Atrium knows to ask before acting: started by another session, it could do more than that session, so nothing was run. Start it yourself from Atrium."
+                "{agent} offers no mode Snowkite knows to ask before acting: started by another session, it could do more than that session, so nothing was run. Start it yourself from Snowkite."
             )
         },
         not_found: "This session doesn’t exist.",
@@ -387,7 +387,7 @@ pub static EN: ServerDictionary = ServerDictionary {
         refused_by_rule: |tool| format!("{tool} refused by a deny rule in your Claude Code settings. Claude Code does not say which one."),
     },
     notifier: Notifier {
-        test_title: "Atrium",
+        test_title: "Snowkite",
         test_body: "Notifications work. You will know when an agent needs you.",
         finished: "is done",
         permission: "needs your permission",
@@ -461,7 +461,7 @@ pub static EN: ServerDictionary = ServerDictionary {
         },
         services: ModsServices {
             disconnected: "This mod is not connected.",
-            unknown: |operation| format!("Atrium has no operation named \"{operation}\"."),
+            unknown: |operation| format!("Snowkite has no operation named \"{operation}\"."),
             unreachable: "The service did not answer.",
             said: |service, words| format!("{service} says: {words}"),
             sentry_reads: "This connection can only read Sentry. Sign in again and tick \"Triage Issues\" at Sentry.",
@@ -559,7 +559,7 @@ pub static EN: ServerDictionary = ServerDictionary {
         finishes_on_verdict: "is done only once it gives its verdict",
         limit_of: |minutes, halt| format!("past {minutes} min, {}", if halt { "the pipeline stops" } else { "you are told" }),
         ko_goes_to: |names| format!("on KO, {} takes over", names.join(" and ")),
-        waits_for: |name, what| format!("[Pipeline] {name} waits for {what} before it starts. Atrium starts it by itself as soon as it happens."),
+        waits_for: |name, what| format!("[Pipeline] {name} waits for {what} before it starts. Snowkite starts it by itself as soon as it happens."),
         member_no_verdict: |name, said| {
             format!(
                 "[Pipeline] {name} ended its turn without a verdict: its part is not done, it is probably waiting for something (a pull request, a task). What it says:\n{}",
@@ -593,11 +593,11 @@ pub static EN: ServerDictionary = ServerDictionary {
             Some(code) => format!("exit code {code} after {seconds} s"),
         },
         script_timed_out: |minutes| format!("stopped after {minutes} min, its time limit"),
-        roster_script: "a script Atrium runs, not someone to write to",
+        roster_script: "a script Snowkite runs, not someone to write to",
         ko_output: |name, reason| format!("[Pipeline] {name} ended KO{}{reason}. Its output:", if !reason.is_empty() { ": " } else { "" }),
         member_interrupted: |name, user| {
             format!(
-                "[Pipeline] {name}'s session stopped on the way, their part is not finished. {} can relaunch them from Atrium.",
+                "[Pipeline] {name}'s session stopped on the way, their part is not finished. {} can relaunch them from Snowkite.",
                 if user.is_empty() { "The user" } else { user }
             )
         },
@@ -618,13 +618,13 @@ pub static EN: ServerDictionary = ServerDictionary {
         },
         too_big: |needed, most| {
             format!(
-                "This pipeline starts {needed} sessions at once (the lead and the agents who wait for no one), more than the {most} Atrium runs at once. Remove agents or raise the number in Settings > Sessions."
+                "This pipeline starts {needed} sessions at once (the lead and the agents who wait for no one), more than the {most} Snowkite runs at once. Remove agents or raise the number in Settings > Sessions."
             )
         },
         cannot_reopen: "This run is not closed or no longer exists.",
         waits_for_user: |name, user| {
             format!(
-                "[Pipeline] {name} waits for {}'s go (button in Atrium, or start_pipeline_agent if {} tells you).",
+                "[Pipeline] {name} waits for {}'s go (button in Snowkite, or start_pipeline_agent if {} tells you).",
                 if user.is_empty() { "the user" } else { user },
                 if user.is_empty() { "the user" } else { user }
             )
@@ -666,7 +666,7 @@ pub static EN: ServerDictionary = ServerDictionary {
         },
         lead_prompt: |LeadPrompt { mate, names, team, lead, user, brief, roster, task }| {
             format!(
-                "You are {lead}, lead of the pipeline \"{team}\". {} starts you on the task below. At the start, if its name does not say yet what it handles, rename the run with pipeline_rename (its name then the ticket key or the project, such as \"{team} PROJ-1371\"): that is what tells it apart from the others in the list.{}\n\nYour pipeline, each in an Atrium session of their own:\n{}\n\n{}Atrium starts each agent on its own at the right time: at launch, or once those it waits for are done (and {}'s go when it waits for it). You get a message when an agent starts, finishes or stops, with what it said. open-space tools: pipeline_say (speak in the pipeline's room, as in a chat: short, @Name to talk to someone (« @{mate} »)), pipeline_status (where each one stands), start_pipeline_agent (wake an agent still waiting, only when nothing blocks it any more or {} asks), pipeline_send_back (give an agent who is done their part back to rework, with a note). Each agent gives an OK or KO verdict; a KO holds those waiting for them as its \"if KO\" setting says (in the list), and you get a message when it is yours to decide. Do not redo the agents' work nor run commands to check it: trust what they say. Split it, link them, answer {}, and at the end sum up what is done and what is left. The pipeline's conversation only shows what you write with pipeline_say, plus the comings and goings Atrium shows itself; what you write at the end of a turn stays in your session. Stay quiet: write in the conversation to answer {}, unblock someone, decide, or when an agent stops on an error; never to announce, sum up, confirm what an agent just said or cheer. Each agent already gets the task, what those it waits for said and the messages addressed to it: never pass on an instruction or a review already written, even reworded. An agent talking to you without a question expects no answer. Write like a colleague on Slack: one or two short sentences, @Name to address someone, no headings, no lists, no « Done / Left », no full paths, for example « The login test fails on Safari. @{mate} can you take it? » or « All good on my side, everything is in the report folder. ». You decide when the goal is reached: then stop the back-and-forth and sum up. If two agents go in circles, decide.\n\nTask:\n{}",
+                "You are {lead}, lead of the pipeline \"{team}\". {} starts you on the task below. At the start, if its name does not say yet what it handles, rename the run with pipeline_rename (its name then the ticket key or the project, such as \"{team} PROJ-1371\"): that is what tells it apart from the others in the list.{}\n\nYour pipeline, each in a Snowkite session of their own:\n{}\n\n{}Snowkite starts each agent on its own at the right time: at launch, or once those it waits for are done (and {}'s go when it waits for it). You get a message when an agent starts, finishes or stops, with what it said. open-space tools: pipeline_say (speak in the pipeline's room, as in a chat: short, @Name to talk to someone (« @{mate} »)), pipeline_status (where each one stands), start_pipeline_agent (wake an agent still waiting, only when nothing blocks it any more or {} asks), pipeline_send_back (give an agent who is done their part back to rework, with a note). Each agent gives an OK or KO verdict; a KO holds those waiting for them as its \"if KO\" setting says (in the list), and you get a message when it is yours to decide. Do not redo the agents' work nor run commands to check it: trust what they say. Split it, link them, answer {}, and at the end sum up what is done and what is left. The pipeline's conversation only shows what you write with pipeline_say, plus the comings and goings Snowkite shows itself; what you write at the end of a turn stays in your session. Stay quiet: write in the conversation to answer {}, unblock someone, decide, or when an agent stops on an error; never to announce, sum up, confirm what an agent just said or cheer. Each agent already gets the task, what those it waits for said and the messages addressed to it: never pass on an instruction or a review already written, even reworded. An agent talking to you without a question expects no answer. Write like a colleague on Slack: one or two short sentences, @Name to address someone, no headings, no lists, no « Done / Left », no full paths, for example « The login test fails on Safari. @{mate} can you take it? » or « All good on my side, everything is in the report folder. ». You decide when the goal is reached: then stop the back-and-forth and sum up. If two agents go in circles, decide.\n\nTask:\n{}",
                 if user.is_empty() { "The user" } else { user },
                 if !brief.is_empty() { format!("\nYour role: {brief}") } else { String::new() },
                 if roster.is_empty() { "(no agent)" } else { roster },
@@ -755,8 +755,8 @@ pub static EN: ServerDictionary = ServerDictionary {
             verdict_lead: "The lead gives no verdict: only the agents do, for their part.",
             verdict_after_done: "Your part is already done and those after you may have started: a KO now would change nothing. Tell the lead with pipeline_say; next time, give your verdict before ending your part.",
             not_from_team: "A pipeline session or an automaton run does not create, change or launch pipelines, nor create agents.",
-            locked: "A mission's folder and permission mode are changed in Atrium (Missions), not from a session.",
-            rules_from_page: "An agent's permission rules (allowedTools) are set in Atrium or by the external program, never from a session.",
+            locked: "A mission's folder and permission mode are changed in Snowkite (Missions), not from a session.",
+            rules_from_page: "An agent's permission rules (allowedTools) are set in Snowkite or by the external program, never from a session.",
             send_back: TeamsMcpSendBack {
                 unknown: "Nobody of that name in the pipeline.",
                 ended: "This group is closed.",
@@ -764,8 +764,8 @@ pub static EN: ServerDictionary = ServerDictionary {
                 not_done: "This agent is not done: talk to them with pipeline_say.",
                 too_many: "Sent back too many times in this run: ask the user.",
             },
-            script_step: |name| format!("The script step {name} is only changed in Atrium: give it back by its name, as list_pipelines shows it."),
-            script_waited: |name| format!("A step waits for the script step {name}: it is only taken out in Atrium."),
+            script_step: |name| format!("The script step {name} is only changed in Snowkite: give it back by its name, as list_pipelines shows it."),
+            script_waited: |name| format!("A step waits for the script step {name}: it is only taken out in Snowkite."),
             script_start: |name| format!("{name} is a script step: it starts only when it waits for the lead (wait \"lead\")."),
             script_send_back: |name| format!("{name} is a script step: it runs again by itself after a KO, or the user runs it again."),
         },
@@ -778,7 +778,7 @@ pub static EN: ServerDictionary = ServerDictionary {
         },
         still_busy: "Skipped: the previous run is still working.",
         queue_full: "Skipped: too many calls already waiting.",
-        lost_in_queue: "Lost: Atrium stopped before its turn.",
+        lost_in_queue: "Lost: Snowkite stopped before its turn.",
         changed_while_waiting: "Not started: the trigger changed (folder, rights, account, browser or script) before the run could start. The next run takes its new settings.",
         no_seat: |minutes, places, kept, locked| {
             let taken = if places == 1.0 {
@@ -791,8 +791,8 @@ pub static EN: ServerDictionary = ServerDictionary {
             format!("Not started: no place freed up in {minutes} min, {taken} ({places}/{places}).{} Put some to sleep or {raise}.", if kept != 0.0 { more } else { String::new() })
         },
         paused: "Not started: the automatons are paused.",
-        disabled: "This trigger is turned off: only Atrium can start it.",
-        missed: |at| format!("Missed at {at}: the Mac was asleep or Atrium was closed."),
+        disabled: "This trigger is turned off: only Snowkite can start it.",
+        missed: |at| format!("Missed at {at}: the Mac was asleep or Snowkite was closed."),
         ends: TriggersEnds {
             succeeded: "finished",
             errored: "failed",
@@ -808,7 +808,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             )
         },
         missed_notice: |name, at, caught_up| {
-            format!("Automaton \"{name}\": run of {at} missed (Mac asleep or Atrium closed).{}", if caught_up { " Started now to catch up." } else { "" })
+            format!("Automaton \"{name}\": run of {at} missed (Mac asleep or Snowkite closed).{}", if caught_up { " Started now to catch up." } else { "" })
         },
         held_notice: |name| {
             format!("Automaton \"{name}\": run skipped, its pipeline's previous run is still going or waits for something. The next ones are skipped too until it is done.")
@@ -843,9 +843,9 @@ pub static EN: ServerDictionary = ServerDictionary {
         script_timed_out: |minutes| format!("The script was stopped after {minutes} min, its time limit."),
         script_nothing: "Nothing to do: the script found nothing.",
         script_stopped: "The script was stopped before it ended.",
-        keys_elsewhere: "This trigger’s keys are in the Atrium app’s vault, which this server started outside the app cannot read: start Atrium from its app for this run.",
+        keys_elsewhere: "This trigger’s keys are in the Snowkite app’s vault, which this server started outside the app cannot read: start Snowkite from its app for this run.",
         trust_needed: |folder| {
-            format!("The folder {folder} runs code of its own (hooks, MCP servers) and was never approved: open a session in it once from Atrium to approve it.")
+            format!("The folder {folder} runs code of its own (hooks, MCP servers) and was never approved: open a session in it once from Snowkite to approve it.")
         },
         errors: TriggersErrors {
             invalid: "These settings do not fit.",
@@ -861,7 +861,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             unknown: "This trigger no longer exists.",
             too_many: "Too many triggers (50 at most).",
             restrict: "A restriction does not fit: plugins as name@marketplace or *, server names, CLAUDE.md as absolute paths or globs, skill names, 50 of each at most.",
-            own_server: "This MCP server is one Atrium gives its sessions: its runs need it.",
+            own_server: "This MCP server is one Snowkite gives its sessions: its runs need it.",
             may_start: "The triggers it may start are not a list of trigger ids (50 at most).",
             team: "This pipeline no longer exists.",
             script: "The script does not fit: a command, 1 to 1440 minutes and key names; a script run alone starts no pipeline.",
@@ -898,11 +898,11 @@ pub static EN: ServerDictionary = ServerDictionary {
             no_wait: "This request no longer waits for an answer.",
             no_decision: "Answer allow, deny, or always when canAlways allows it.",
             no_answers: "Give the answers: each question text to the label chosen.",
-            keys_in_page: "A request for keys is only answered in Atrium.",
-            rules_from_page: "What a trigger does without asking is set in Atrium, not from a session.",
-            browser_from_page: "A trigger's browser is set in Atrium, not from a session.",
-            launch_choices_from_page: "Whether a webhook call may pick the model, effort and account of a pipeline's agents is set in Atrium, not from a session.",
-            provider_from_page: "The agent a trigger, one of its runs or a pipeline agent works on is set in Atrium or by the external program, not from a session.",
+            keys_in_page: "A request for keys is only answered in Snowkite.",
+            rules_from_page: "What a trigger does without asking is set in Snowkite, not from a session.",
+            browser_from_page: "A trigger's browser is set in Snowkite, not from a session.",
+            launch_choices_from_page: "Whether a webhook call may pick the model, effort and account of a pipeline's agents is set in Snowkite, not from a session.",
+            provider_from_page: "The agent a trigger, one of its runs or a pipeline agent works on is set in Snowkite or by the external program, not from a session.",
             session_provider_from_page: "Another agent than Claude for a new session is never chosen by an automaton’s run, a pipeline’s agent, a session one of them started, nor a chat: leave provider out, it starts on Claude.",
             unknown_agent: |name, ready| format!("No agent \"{name}\" here: nothing was started. Ready now: {}.", ready.join(", ")),
             agent_not_ready: |why, ready| format!("{why} Nothing was started. Ready now: {}.", ready.join(", ")),
@@ -929,21 +929,21 @@ pub static EN: ServerDictionary = ServerDictionary {
                 format!("Permission mode \"{given}\" instead of \"{asked}\": a session never gives another more rights than its own, nor a mode in which that agent would do more.")
             },
             agent_ignored: |agent, fields| format!("Left out, only Claude Code has them: {} (the session is on {agent}).", fields.join(", ")),
-            agent_may_refuse: |agent| format!("Atrium does not know {agent}'s modes: if it offers none that asks before acting, its first turn ends in error and nothing runs."),
-            may_start_from_page: "Which triggers a trigger's runs may start is set in Atrium, not from a session.",
-            spawned_from_page: "What becomes of the sessions a trigger or a pipeline starts (close, hide, keep) is set in Atrium, not from a session.",
-            claude_md_from_page: "A session may leave out project CLAUDE.md files by their path, not the user's ~/.claude ones nor a glob: set those in Atrium.",
-            script_from_page: "A script’s command is written and changed only in Atrium, by the user at the computer: leave script out, or give it back as it is.",
-            script_folder: "A script runs in this folder: it is changed in Atrium.",
-            no_bot: "No bot yet: add one in Atrium, Connections page.",
+            agent_may_refuse: |agent| format!("Snowkite does not know {agent}'s modes: if it offers none that asks before acting, its first turn ends in error and nothing runs."),
+            may_start_from_page: "Which triggers a trigger's runs may start is set in Snowkite, not from a session.",
+            spawned_from_page: "What becomes of the sessions a trigger or a pipeline starts (close, hide, keep) is set in Snowkite, not from a session.",
+            claude_md_from_page: "A session may leave out project CLAUDE.md files by their path, not the user's ~/.claude ones nor a glob: set those in Snowkite.",
+            script_from_page: "A script’s command is written and changed only in Snowkite, by the user at the computer: leave script out, or give it back as it is.",
+            script_folder: "A script runs in this folder: it is changed in Snowkite.",
+            no_bot: "No bot yet: add one in Snowkite, Connections page.",
             which_bot: |known| format!("Which bot? Your bots: {}.", known.join(", ")),
             unknown_bot: |name, known| {
-                format!("No bot \"{name}\". {}", if !known.is_empty() { format!("Your bots: {}.", known.join(", ")) } else { "Add one in Atrium, Connections page.".to_owned() })
+                format!("No bot \"{name}\". {}", if !known.is_empty() { format!("Your bots: {}.", known.join(", ")) } else { "Add one in Snowkite, Connections page.".to_owned() })
             },
-            not_arun: "Only an automaton's run ends this way: a session opened by hand is closed in Atrium.",
-            not_from_run: "An automaton's run never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Atrium).",
-            widened_from_app: "This trigger has rights the user gave it for its task (allowedTools rules, their Chrome, mayStart, keys, their CLAUDE.md left out, another agent): changing its message, folder, pipeline or mode is done in Atrium (Automatons panel), not from a session.",
-            mode_up_from_app: "From a session, a trigger's permission mode only goes down (plan, manual, acceptEdits, auto): raising it is done in Atrium (Automatons panel).",
+            not_arun: "Only an automaton's run ends this way: a session opened by hand is closed in Snowkite.",
+            not_from_run: "An automaton's run never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Snowkite).",
+            widened_from_app: "This trigger has rights the user gave it for its task (allowedTools rules, their Chrome, mayStart, keys, their CLAUDE.md left out, another agent): changing its message, folder, pipeline or mode is done in Snowkite (Automatons panel), not from a session.",
+            mode_up_from_app: "From a session, a trigger's permission mode only goes down (plan, manual, acceptEdits, auto): raising it is done in Snowkite (Automatons panel).",
             no_name: "Give a name.",
             not_yours: "A session only changes those it started itself with create_session.",
             needs_approval: |name| {
@@ -953,7 +953,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             },
             approval_in_app: |name| {
                 format!(
-                    "\"{name}\" has rights the user gave (allowedTools rules, their Chrome, keys, their CLAUDE.md left out, another agent) or a freer permission mode than your session's: a session on this agent cannot start it nor make a trigger for it, the user does in Atrium."
+                    "\"{name}\" has rights the user gave (allowedTools rules, their Chrome, keys, their CLAUDE.md left out, another agent) or a freer permission mode than your session's: a session on this agent cannot start it nor make a trigger for it, the user does in Snowkite."
                 )
             },
             approval_fields: "with_approval takes tool (run_trigger, launch_pipeline or create_trigger), arguments (that tool's own) and name, the exact name of the trigger or pipeline those arguments are for.",
@@ -966,7 +966,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             pipeline_nothing: "Nothing to do: the pipeline is already in that state.",
             no_tune: "Give model, effort or permissionMode.",
             bad_effort: "Unknown effort.",
-            session_mode_up: "From a session, another session's permission mode only goes down (plan, manual, acceptEdits, auto): raising it is done in Atrium.",
+            session_mode_up: "From a session, another session's permission mode only goes down (plan, manual, acceptEdits, auto): raising it is done in Snowkite.",
             no_mod_change: "Give name, icon, refresh or refreshTrigger.",
             bad_icon: |icons| format!("Unknown icon. The icons: {}.", icons.join(", ")),
             bad_refresh: |seconds| format!("refresh is a number of seconds among {}.", seconds.iter().map(f64::to_string).collect::<Vec<_>>().join(", ")),
@@ -998,7 +998,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             site_kept: |site| format!("Done: the shared browser keeps the sign-ins to {site} and its subdomains."),
             site_already_kept: |site| format!("{site} is already kept: go on."),
             too_many_sites: |max| format!("The shared browser already keeps {max} sites, the most it can: the user has to remove one in the settings first."),
-            switching_browser: "Done. End your turn now, without doing anything else: Atrium relaunches your session with that browser and sends you a message to go on.",
+            switching_browser: "Done. End your turn now, without doing anything else: Snowkite relaunches your session with that browser and sends you a message to go on.",
             send_self: "That is your own session.",
             send_from_run: "An automaton's run, a pipeline's agent or a session they started only writes to the sessions it started itself.",
             send_freer: |name| format!("\"{name}\" has a freer permission mode than yours: ask the user to write to it."),
@@ -1018,17 +1018,17 @@ pub static EN: ServerDictionary = ServerDictionary {
             no_start: "Give cwd (an absolute path on that computer) and prompt.",
             bad_shortcuts: "railShortcuts is a list of 6 shortcuts at most, none twice: {kind, id}, kind among pipeline, trigger, command, session.",
             bad_rail_hidden: |pages| format!("railHidden is a list of pages, none twice, among {}.", pages.join(", ")),
-            mac_not_confirmed: "Not turned on: the yes only counts when given in Atrium, at the Mac (not from a phone, Telegram or the Claude app). Tell the user.",
+            mac_not_confirmed: "Not turned on: the yes only counts when given in Snowkite, at the Mac (not from a phone, Telegram or the Claude app). Tell the user.",
             mac_already_on: "Your session already has the Mac's apps.",
             mac_turning_on: |missing| {
                 let still = if missing.is_empty() { String::new() } else { format!(" Still missing: {}. The user sees what to do in the Mac apps tab.", missing.join(", ")) };
-                format!("Turned on. End your turn now: Atrium relaunches your session with their tools and tells you to go on.{still}")
+                format!("Turned on. End your turn now: Snowkite relaunches your session with their tools and tells you to go on.{still}")
             },
             tool_not_offered: |id, known| format!("\"{id}\" cannot be connected from here. Those that can: {}. The others: the Tools page.", known.join(", ")),
             tool_already: |name| format!("{name} is already connected. If you do not have its tools, the user must restart your session."),
             tool_opened: |name| {
                 format!(
-                    "The sign-in page of {name} is opening in the user's browser. End your turn: once they are signed in, Atrium relaunches your session with its tools and tells you to go on."
+                    "The sign-in page of {name} is opening in the user's browser. End your turn: once they are signed in, Snowkite relaunches your session with its tools and tells you to go on."
                 )
             },
             result: TriggersMcpResult {
@@ -1063,19 +1063,19 @@ pub static EN: ServerDictionary = ServerDictionary {
         keys: |who, names, why| {
             if names.len() > 1 {
                 format!(
-                    "{who} waits for keys: {}{}\n\nReply to this message with their values, one per line, in this order: your message is deleted at once, the agent never sees them, and they are kept for this session only. Or give them in Atrium.",
+                    "{who} waits for keys: {}{}\n\nReply to this message with their values, one per line, in this order: your message is deleted at once, the agent never sees them, and they are kept for this session only. Or give them in Snowkite.",
                     names.join(", "),
                     if !why.is_empty() { format!("\n{why}") } else { String::new() }
                 )
             } else {
                 format!(
-                    "{who} waits for a key: {}{}\n\nReply to this message with its value: your message is deleted at once, the agent never sees it, and it is kept for this session only. Or give it in Atrium.",
+                    "{who} waits for a key: {}{}\n\nReply to this message with its value: your message is deleted at once, the agent never sees it, and it is kept for this session only. Or give it in Snowkite.",
                     names.join(", "),
                     if !why.is_empty() { format!("\n{why}") } else { String::new() }
                 )
             }
         },
-        keys_in_page: |who, names| format!("{who} wants saved keys: {}. Answer in Atrium.", names.join(", ")),
+        keys_in_page: |who, names| format!("{who} wants saved keys: {}. Answer in Snowkite.", names.join(", ")),
         keys_given: |kept, refused| {
             format!(
                 "{} from Telegram: {}.{}",
@@ -1091,7 +1091,7 @@ pub static EN: ServerDictionary = ServerDictionary {
                 "I need one value, on a single line: nothing was kept. Reply to the request again.".to_owned()
             }
         },
-        key_refused: "Not kept by Atrium (a value too long, or too many keys in this session). Try again, or give it in Atrium.",
+        key_refused: "Not kept by Snowkite (a value too long, or too many keys in this session). Try again, or give it in Snowkite.",
         key_gone: "This key is no longer awaited: your message is deleted, nothing was kept.",
         key_as_text: "A key is sent as text, in reply to the request: your message is deleted.",
         key_not_deleted: "I could not delete your message: delete it yourself.",
@@ -1099,12 +1099,12 @@ pub static EN: ServerDictionary = ServerDictionary {
         send: "Send",
         or_reply: "Or reply to this message to write your own answer.",
         pick_one: "Pick at least one option.",
-        test: "Atrium test: it works, you will get everything here.",
+        test: "Snowkite test: it works, you will get everything here.",
         deny: "Deny",
         always: "Always",
         decided: MessengersDecided { allow: "Allowed from Telegram.", deny: "Denied from Telegram.", always: "Always allowed, from Telegram." },
         answered: |answer| format!("Answered: {answer}"),
-        answered_elsewhere: "Answered in Atrium.",
+        answered_elsewhere: "Answered in Snowkite.",
         limit_title: |agent| format!("{agent} hit its limit"),
         limit_back_title: |agent| format!("{agent} is back"),
         limit_away: |relays, count, name| {
@@ -1170,22 +1170,22 @@ pub static EN: ServerDictionary = ServerDictionary {
         },
         continued_in_file: "The rest is in the file below.",
         in_file_above: "The whole request is in the file above.",
-        not_whole: "Telegram did not take the whole request: answer in Atrium.",
-        change_not_given: "The change itself was not given: you can allow it in Atrium.",
+        not_whole: "Telegram did not take the whole request: answer in Snowkite.",
+        change_not_given: "The change itself was not given: you can allow it in Snowkite.",
         done: |name, said| format!("{name} is done.{}", if !said.is_empty() { format!("\n\n{said}") } else { String::new() }),
         mentioned: |team, name, said| format!("{team} · {name} mentions you:\n\n{said}"),
-        failed: |name| format!("{name} stopped on an error. Have a look in Atrium."),
+        failed: |name| format!("{name} stopped on an error. Have a look in Snowkite."),
         linked: |name| format!("Linked: {name} will tell you here. Write to me in plain words, or /help for the commands."),
-        private_only: "Atrium only links a private chat: open one with me and send the code shown in Atrium.",
+        private_only: "Snowkite only links a private chat: open one with me and send the code shown in Snowkite.",
         relayed: "[Relayed by the messenger agent: not the user's own words]",
         passed: |name| format!("Sent to {name}."),
         session_gone: "This session no longer exists.",
-        files_sent: |files| format!("Files sent (in Atrium): {}", files.join(", ")),
+        files_sent: |files| format!("Files sent (in Snowkite): {}", files.join(", ")),
         file_too_large: "I could not get this file (20 MB at most).",
         agent_silent: "I have no answer, try again.",
         agent_failed: "I cannot reach Claude Code right now.",
         not_linked: "This bot is linked to no chat.",
-        file_refused: "This file is not in Atrium's folders.",
+        file_refused: "This file is not in Snowkite's folders.",
         no_sessions: "No session open.",
         states: MessengersStates { starting: "starting", work: "at work", perm: "waits for you", wait: "ready", done: "done", closed: "closed", error: "error" },
         which_trigger: |names| if !names.is_empty() { format!("Which one? /run <name> [text]\n{}", names.join("\n")) } else { "No trigger yet.".to_owned() },
@@ -1212,7 +1212,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             )
         },
         context: MessengersContext { locale: "en-GB", time: "Time", sessions: "Open sessions", folders: "Project folders", quote: "Message they reply to", none: "none" },
-        agent_prompt: "You are the Telegram assistant of Atrium, the app running the user's Claude Code sessions on their computer. They write to you from their phone.\nYou act through the open-space tools only:\n- list_sessions: the sessions, a short row each: their state (work: at work; perm: waits for the user; wait: done with its turn) and the kinds they wait for. With ids, what one said last and what it waits for in detail.\n- send_message: passes a message to a session. Its answer comes to the chat by itself at the end of its turn: say it was passed, do not watch for it.\n- stop_session (interrupts its turn), rest_session (puts it to sleep, frees its place), set_remote (Remote Control, enabled true or false).\n- create_session: starts a session in an absolute folder from the folders of the context, never a parent folder; remote true to follow it in the Claude app.\n- list_triggers, run_trigger: the automations.\n- follow_session: follow (tell me everything), mute (only what it waits for), unfollow (nothing).\n- send_file: sends a file by its absolute path.\n- set_model: changes the model you answer with (haiku, sonnet, opus) when the user asks, from their next message on.\nYou do not answer the sessions' permissions or questions: the user does it with the chat's buttons. You have no other way to act (no reminders, no web, no files): if asked, say so plainly, promise nothing.\nEach message starts with a <context> block (local time, open sessions, project folders, quoted message): use it without copying it.\nSpeak of sessions by their name and project (\"JD, on pilou\"). \"Him\", \"her\" or \"it\" is the session last talked about.\nAnswer in the user's language, in one to three short sentences of plain text, no markdown. Do what is asked without asking for confirmation, unless it is unclear.",
+        agent_prompt: "You are the Telegram assistant of Snowkite, the app running the user's Claude Code sessions on their computer. They write to you from their phone.\nYou act through the open-space tools only:\n- list_sessions: the sessions, a short row each: their state (work: at work; perm: waits for the user; wait: done with its turn) and the kinds they wait for. With ids, what one said last and what it waits for in detail.\n- send_message: passes a message to a session. Its answer comes to the chat by itself at the end of its turn: say it was passed, do not watch for it.\n- stop_session (interrupts its turn), rest_session (puts it to sleep, frees its place), set_remote (Remote Control, enabled true or false).\n- create_session: starts a session in an absolute folder from the folders of the context, never a parent folder; remote true to follow it in the Claude app.\n- list_triggers, run_trigger: the automations.\n- follow_session: follow (tell me everything), mute (only what it waits for), unfollow (nothing).\n- send_file: sends a file by its absolute path.\n- set_model: changes the model you answer with (haiku, sonnet, opus) when the user asks, from their next message on.\nYou do not answer the sessions' permissions or questions: the user does it with the chat's buttons. You have no other way to act (no reminders, no web, no files): if asked, say so plainly, promise nothing.\nEach message starts with a <context> block (local time, open sessions, project folders, quoted message): use it without copying it.\nSpeak of sessions by their name and project (\"JD, on pilou\"). \"Him\", \"her\" or \"it\" is the session last talked about.\nAnswer in the user's language, in one to three short sentences of plain text, no markdown. Do what is asked without asking for confirmation, unless it is unclear.",
         reset: "Starting over.",
         help: "Write to me in plain words (\"where is JD at?\", \"tell him to add the tests\"), or reply to one of my messages to write to its session.\n\n/sessions who does what\n/run <trigger> [text] start a trigger\n/new <folder> <task> new session, with Remote Control\n/stop <name> stop a session\n/remote <name> turn Remote Control on\n/follow <name> tell me about a session\n/mute <name> only what a session waits for\n/unfollow <name> stop telling me about a session\n/reset forget our conversation",
         commands: MessengersCommands {
@@ -1227,11 +1227,11 @@ pub static EN: ServerDictionary = ServerDictionary {
             reset: "Forget the conversation",
             help: "Help",
         },
-        use_mac_apps: "to use the Mac's apps (the answer only counts in Atrium, at the Mac)",
+        use_mac_apps: "to use the Mac's apps (the answer only counts in Snowkite, at the Mac)",
         connect_tool: "to connect a tool of the Tools page",
     },
     devices: Devices {
-        title: "Atrium: devices",
+        title: "Snowkite: devices",
         asks: |name| format!("{name} asks to link to this computer: check the code in Settings > Devices."),
         twice: "Pairing cancelled: another device used the code, or tried it too many times. Nothing is linked. Make a new code.",
         linked: |name| format!("{name} is linked to this computer."),
@@ -1276,7 +1276,7 @@ pub static EN: ServerDictionary = ServerDictionary {
     },
     forges: Forges {
         names: ForgesNames { github: "GitHub", gitea: "Forgejo / Gitea" },
-        off: |forge| format!("{} is off in Atrium’s settings: ask the user to turn it on.", EN.forges.names.get(forge).unwrap_or(forge)),
+        off: |forge| format!("{} is off in Snowkite’s settings: ask the user to turn it on.", EN.forges.names.get(forge).unwrap_or(forge)),
         missing: |cli| format!("{cli} is not installed on this computer."),
         signed_out: |cli, host| format!("{cli} is signed in to no account on {host}: run {cli} auth login."),
         unknown_host: |host| format!("{host} is not GitHub, and gt has no account on such a Forgejo / Gitea (gt auth login)."),
@@ -1300,7 +1300,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             conflicts: "in conflict",
         },
         summary: |number, repo, news, url| format!("PR #{number} ({repo}): {}. {url}", news.join(", ")),
-        wake: |summary| format!("(Atrium note: {summary} Look at what happened and go on with your task if it asks for it.)"),
+        wake: |summary| format!("(Snowkite note: {summary} Look at what happened and go on with your task if it asks for it.)"),
         told: |name, summary| if !name.is_empty() { format!("{name}: {summary}") } else { summary.to_owned() },
         shown: |number, repo, news| format!("PR #{number} ({repo}): {}.", news.join(", ")),
     },
@@ -1351,7 +1351,7 @@ pub static EN: ServerDictionary = ServerDictionary {
         not_here: "The Mac apps cannot be turned on for this session: only for one you opened, on Claude, in a trusted folder.",
         unsupported: "The Mac apps need macOS 15 or later.",
         terminal: "your terminal",
-        asks: |app| format!("Asks to use {app}: answer in Atrium."),
+        asks: |app| format!("Asks to use {app}: answer in Snowkite."),
         driver: ComputerDriver {
             network: "Cua Driver could not be downloaded: check the network, then try again.",
             install: "Cua Driver could not be installed: try again.",
@@ -1362,7 +1362,7 @@ pub static EN: ServerDictionary = ServerDictionary {
     },
     server: Server { stopping_retry: "The server is stopping: try again once it’s back.", name_taken: |asked, name| format!("{asked} wasn’t free: {name} is on it.") },
     console: Console {
-        port_taken: |port| format!("  Port {port} is already taken: Atrium may already be running."),
+        port_taken: |port| format!("  Port {port} is already taken: Snowkite may already be running."),
         cannot_start: "  The server won’t start:",
         dev_bridge: "  (bridge only, the UI is served by Vite)",
         bookmark: "  (bookmark it)",
@@ -1389,19 +1389,19 @@ pub static EN: ServerDictionary = ServerDictionary {
         diff_cut: |shown, total| format!("[diff cut: {shown} of {total} characters shown]"),
         failed: "the external agent stopped without a report",
         stopped: "external agent stopped",
-        key_file: "stopped: the external agent reached one of Atrium’s key files, nothing of its work is reported",
+        key_file: "stopped: the external agent reached one of Snowkite’s key files, nothing of its work is reported",
         timeout: |minutes| format!("timeout: the external agent was stopped after {minutes} min"),
         signed_out: |cli, login| format!("{cli} is not signed in. Ask the user to run `{login}` in a terminal, then try again."),
         signed_out_own: |cli| format!("{cli} is not signed in: it signs in the way its own command says. Ask the user to do that, then try again."),
         no_read_only: |cli, mode| format!("{cli} does not offer its read-only mode (\"{mode}\"): no review without it"),
         no_task_mode: |cli, mode| format!("{cli} does not offer its \"{mode}\" mode: no task in another one"),
-        no_model_choice: |cli| format!("{cli} does not know this model or does not let Atrium choose it: try again without model"),
+        no_model_choice: |cli| format!("{cli} does not know this model or does not let Snowkite choose it: try again without model"),
         stop_reason: |reason| {
             if reason == "cancelled" { "the external agent stopped its turn (often after a refused action)".to_owned() } else { format!("the external agent stopped: {reason}") }
         },
         image_prompt: |description| {
             format!(
-                "Generate one image with your image generation tool: {description}\n\nDo not write, move or delete any file, and run no command: Atrium keeps the image the tool gives back. Then reply in one short sentence saying what you made."
+                "Generate one image with your image generation tool: {description}\n\nDo not write, move or delete any file, and run no command: Snowkite keeps the image the tool gives back. Then reply in one short sentence saying what you made."
             )
         },
         no_image: "the external agent generated no image",
@@ -1474,7 +1474,7 @@ pub static EN: ServerDictionary = ServerDictionary {
         },
         not_repo: "This folder is not in a git repository: no checkpoints.",
         failed: |reason| format!("The files could not be brought back: {reason}"),
-        off: "No checkpoints for this session: its folder is not trusted, it runs restricted, or its repository is the home folder, holds Atrium’s data or runs git filters.",
+        off: "No checkpoints for this session: its folder is not trusted, it runs restricted, or its repository is the home folder, holds Snowkite’s data or runs git filters.",
         shared: |names| format!("{} worked in the same repository since then: {} files would go back too.", names.join(", "), if names.len() > 1 { "their" } else { "its" }),
         not_kept: |paths, total| {
             let more = if total > paths.len() as f64 { format!(" and {} more", total - paths.len() as f64) } else { String::new() };
@@ -1485,21 +1485,21 @@ pub static EN: ServerDictionary = ServerDictionary {
         },
     },
     tools: Tools {
-        unknown: "This tool is not in Atrium’s catalog.",
+        unknown: "This tool is not in Snowkite’s catalog.",
         taken: |name| format!("A server is already called {name}. Pick another name."),
         failed: "Claude Code could not make this change.",
         too_many: "Too many connections: remove one first.",
-        signed_out: |name| format!("Atrium is no longer signed in to {name}. Tell the user to sign in again on the Tools page."),
-        unreachable: |name| format!("{name} does not answer Atrium. Try again in a moment."),
+        signed_out: |name| format!("Snowkite is no longer signed in to {name}. Tell the user to sign in again on the Tools page."),
+        unreachable: |name| format!("{name} does not answer Snowkite. Try again in a moment."),
         back: ToolsBack {
-            done: ToolsBackPage { title: "Connected", text: "You can close this tab and go back to Atrium." },
-            refused: ToolsBackPage { title: "The sign-in did not go through", text: "Go back to Atrium to try again." },
-            unknown: ToolsBackPage { title: "This sign-in is over", text: "Start it again from Atrium, on the Tools page." },
+            done: ToolsBackPage { title: "Connected", text: "You can close this tab and go back to Snowkite." },
+            refused: ToolsBackPage { title: "The sign-in did not go through", text: "Go back to Snowkite to try again." },
+            unknown: ToolsBackPage { title: "This sign-in is over", text: "Start it again from Snowkite, on the Tools page." },
         },
     },
     simulator: Simulator {
         failed: |why| format!("Simulator: {why}"),
-        needs_node: "The simulator needs Node.js 20 or newer on this computer: install it, then start the device again. The rest of Atrium works without it.",
+        needs_node: "The simulator needs Node.js 20 or newer on this computer: install it, then start the device again. The rest of Snowkite works without it.",
         none: "No simulator is running in this session: start one with action \"start\".",
         no_device: "No device with that name or udid: action \"devices\" lists them. If there is none, the user adds one in Xcode or Android Studio.",
         taken: |name| format!("{name} is used by another session: pick another device."),

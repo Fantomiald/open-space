@@ -2,25 +2,25 @@
 //! of its folder. The cross removes a line for good; Later moves the session down to the ready ones until that changes,
 //! and folds the list (`src/command/PendingStrip.tsx`).
 
-use atrium_core::protocol::{ClientMessage, Session, SessionState};
-use atrium_core::state::desk::PanelView;
-use atrium_core::state::list::pending::git_summary;
-use atrium_core::state::list::queue::is_working;
-use atrium_core::words::t;
 use rune::{Cursor, El, ScrollSpec, TextStyle, Tx, col, row, text};
 use rune_kit::headless;
+use snowkite_core::protocol::{ClientMessage, Session, SessionState};
+use snowkite_core::state::desk::PanelView;
+use snowkite_core::state::list::pending::git_summary;
+use snowkite_core::state::list::queue::is_working;
+use snowkite_core::words::t;
 
 use super::session;
 use crate::kit::{Button, digits, icon_button};
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// Under this height, a window placed by hand starts with the list folded.
 const COMPACT_BELOW: f64 = 520.0;
 
 /// Whether the list starts folded: the window is small, or the session was put off. `window`: the height of the one it
 /// is in.
-fn starts_folded(app: &Atrium, session: &Session, window: f32) -> bool {
+fn starts_folded(app: &Snowkite, session: &Session, window: f32) -> bool {
     let desk = &app.state.desk;
     let ui = desk.ui();
     let id = &session.id;
@@ -33,20 +33,20 @@ fn starts_folded(app: &Atrium, session: &Session, window: f32) -> bool {
     compact || app.state.list.is_put_off(session)
 }
 
-fn put_off(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn put_off(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let Some(session) = session(app, id).cloned() else { return };
     let ((), effects) = app.state.edit(|state, effects| state.list.put_off(&session, effects));
     app.apply(effects, tx);
     app.blocks.folded.get_mut().insert(id.to_owned(), true);
 }
 
-fn line(icon: El, words: &str, app: &Atrium) -> El {
+fn line(icon: El, words: &str, app: &Snowkite) -> El {
     let c = &app.look.theme.colors;
     let said = text(words.to_owned()).font(sizes::BODY).color(c.text_secondary).truncate().grow(1.0).min_w(0.0);
     row().role("listitem").w_full().h(sizes::HEIGHT).gap(sizes::SPACE_2).items_center().hover_group().child(icons::sized(icon, sizes::ICON_SM).color(c.text_muted)).child(said)
 }
 
-pub(super) fn view(app: &Atrium, id: &str, window: f32) -> Option<El> {
+pub(super) fn view(app: &Snowkite, id: &str, window: f32) -> Option<El> {
     let session = session(app, id)?;
     // decided once, as its window opens: a second one opened beside does not fold it
     let folded = *app.blocks.folded.borrow_mut().entry(id.to_owned()).or_insert_with(|| starts_folded(app, session, window));
@@ -80,7 +80,7 @@ pub(super) fn view(app: &Atrium, id: &str, window: f32) -> Option<El> {
     let title = headless::Button::new(visual)
         .label(format!("{} {many}", words.title))
         .expanded(!folded)
-        .on_press(move |app: &mut Atrium, _: &mut Tx| {
+        .on_press(move |app: &mut Snowkite, _: &mut Tx| {
             app.blocks.folded.get_mut().insert(toggled.clone(), !folded);
         })
         .build();
@@ -88,7 +88,11 @@ pub(super) fn view(app: &Atrium, id: &str, window: f32) -> Option<El> {
         text(words.put_away).font(sizes::SMALL).color(c.text_muted)
     } else {
         let later = id.to_owned();
-        Button::new(format!("pending-{id}-later"), words.later).small().help(words.later_title).on_press(move |app: &mut Atrium, tx: &mut Tx| put_off(app, &later, tx)).build(theme)
+        Button::new(format!("pending-{id}-later"), words.later)
+            .small()
+            .help(words.later_title)
+            .on_press(move |app: &mut Snowkite, tx: &mut Tx| put_off(app, &later, tx))
+            .build(theme)
     };
     let head = row().w_full().h(sizes::HEIGHT_SMALL).gap(sizes::SPACE_2).items_center().justify_between().child(title).child(after);
 
@@ -96,7 +100,7 @@ pub(super) fn view(app: &Atrium, id: &str, window: f32) -> Option<El> {
         let lines = items.iter().map(|item| {
             let (session, line_id) = (id.to_owned(), item.id.clone());
             let dismiss = icon_button(format!("pending-{id}-dismiss-{}", item.id), words.dismiss, icons::sized(icons::close(), sizes::ICON_XS)).small().on_press(
-                move |app: &mut Atrium, tx: &mut Tx| {
+                move |app: &mut Snowkite, tx: &mut Tx| {
                     app.act(tx, |desk| desk.send(&ClientMessage::DismissPending { session_id: session.clone(), id: line_id.clone() }));
                 },
             );

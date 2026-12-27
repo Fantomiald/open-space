@@ -2,19 +2,19 @@
 
 use std::rc::Rc;
 
-use atrium_core::help::format::{dollars, home_relative};
-use atrium_core::protocol::{ClaudeSettings, ClientMessage, ComputerApp, Preferences, SavedTag, SessionLayout};
-use atrium_core::rules::app_preferences::{AppPreferences, CLEAN_WORKTREES_DAYS, MAX_BRANCH_PREFIX};
-use atrium_core::rules::js;
-use atrium_core::rules::places::{DEFAULT_MAX_LIVE, MAX_MAX_LIVE, MIN_MAX_LIVE, SESSION_MEMORY_MB, heavy_for};
-use atrium_core::rules::worktrees::worktree_names;
-use atrium_core::state::accounts::star::{ended, parse_prompt};
-use atrium_core::state::desk::SettingsSection;
-use atrium_core::state::list::labels::{locale, mode_label, models};
-use atrium_core::state::list::settings_index::{SettingEntry, row_shown};
-use atrium_core::state::store::scope::{is_device, is_limited};
-use atrium_core::words::{language, t};
 use rune::{Cx, El, Key, TextEdit, Tx, col, el, row, text};
+use snowkite_core::help::format::{dollars, home_relative};
+use snowkite_core::protocol::{ClaudeSettings, ClientMessage, ComputerApp, Preferences, SavedTag, SessionLayout};
+use snowkite_core::rules::app_preferences::{AppPreferences, CLEAN_WORKTREES_DAYS, MAX_BRANCH_PREFIX};
+use snowkite_core::rules::js;
+use snowkite_core::rules::places::{DEFAULT_MAX_LIVE, MAX_MAX_LIVE, MIN_MAX_LIVE, SESSION_MEMORY_MB, heavy_for};
+use snowkite_core::rules::worktrees::worktree_names;
+use snowkite_core::state::accounts::star::{ended, parse_prompt};
+use snowkite_core::state::desk::SettingsSection;
+use snowkite_core::state::list::labels::{locale, mode_label, models};
+use snowkite_core::state::list::settings_index::{SettingEntry, row_shown};
+use snowkite_core::state::store::scope::{is_device, is_limited};
+use snowkite_core::words::{language, t};
 
 use super::look;
 use super::look::{CONTROL, HINT, NARROW, PHONE, PHONE_SIDE, Row, heavier, quiet, words};
@@ -26,9 +26,9 @@ use crate::screens::computer::{IconSize, app_icon};
 use crate::screens::settings::{programs, saved, tags};
 use crate::screens::{notices, onboarding};
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
-pub const REPOSITORY: &str = "https://github.com/Fantomiald/open-space";
+pub const REPOSITORY: &str = "https://github.com/Fantomiald/snowkite";
 
 const IDLE_MINUTES: [u64; 6] = [0, 15, 30, 60, 120, 240];
 const RUN_MINUTES: [u64; 5] = [0, 5, 10, 30, 60];
@@ -78,7 +78,7 @@ impl Drawer<'_, '_> {
 
     fn switch(&self, row: Row, on: bool, set: impl Fn(&mut Preferences, bool) + 'static) -> El {
         let set = Rc::new(set);
-        let control = switch(format!("{}-switch", self.id), self.title, on).on_change(move |app: &mut Atrium, on, tx| {
+        let control = switch(format!("{}-switch", self.id), self.title, on).on_change(move |app: &mut Snowkite, on, tx| {
             let set = set.clone();
             change(app, tx, |now| set(now, on));
         });
@@ -91,7 +91,7 @@ impl Drawer<'_, '_> {
         let ids: Vec<String> = options.iter().map(|(id, _)| id.clone()).collect();
         // an empty value has a name in its key: the model's own effort
         let choices = options.into_iter().map(|(id, name)| Choice::new(if id.is_empty() { "auto" } else { &id }, name).disabled(off.contains(&id.as_str()))).collect();
-        let control = segmented(self.id, self.title, choices, at).disabled(disabled).on_choose(move |app: &mut Atrium, at, tx| {
+        let control = segmented(self.id, self.title, choices, at).disabled(disabled).on_choose(move |app: &mut Snowkite, at, tx| {
             let id = ids[at].clone();
             change(app, tx, |now| set(now, &id));
         });
@@ -106,8 +106,8 @@ impl Drawer<'_, '_> {
         let width = menu_width(&options, self.page.width);
         let options = options.into_iter().map(|(id, name)| Opt::new(id, name)).collect();
         let menu = select(key, self.title, options, Some(chosen), self.page.is_open(key)).disabled(disabled).list_width(CONTROL);
-        let menu = menu.on_open(move |app: &mut Atrium, open, _| app.settings.fields.open = open.then(|| key.to_owned()));
-        let menu = menu.on_choose(move |app: &mut Atrium, id: &str, tx| change(app, tx, |now| set(now, id)));
+        let menu = menu.on_open(move |app: &mut Snowkite, open, _| app.settings.fields.open = open.then(|| key.to_owned()));
+        let menu = menu.on_choose(move |app: &mut Snowkite, id: &str, tx| change(app, tx, |now| set(now, id)));
         let phone = self.page.width <= PHONE;
         let (theme, layer) = (self.page.theme, &mut self.page.layer);
         let control = menu.build(theme, layer);
@@ -122,8 +122,8 @@ impl Drawer<'_, '_> {
 
     /// The same, `clean` saying what is kept of what is typed.
     fn field_of(&self, placeholder: &str, edit: fn(&mut Fields) -> &mut TextEdit, shown: &TextEdit, clean: impl Fn(&str) -> String + 'static, set: Set) -> Field {
-        let field = Field::new(format!("{}-field", self.id), self.title, shown).placeholder(placeholder).on_edit(move |app: &mut Atrium| edit(&mut app.settings.fields));
-        let field = field.on_change(move |app: &mut Atrium, tx| {
+        let field = Field::new(format!("{}-field", self.id), self.title, shown).placeholder(placeholder).on_edit(move |app: &mut Snowkite| edit(&mut app.settings.fields));
+        let field = field.on_change(move |app: &mut Snowkite, tx| {
             let edit = edit(&mut app.settings.fields);
             let kept = clean(&edit.text);
             if kept != edit.text {
@@ -131,7 +131,7 @@ impl Drawer<'_, '_> {
             }
             change(app, tx, |now| set(now, &kept));
         });
-        field.on_key(|_: &mut Atrium, event, tx| {
+        field.on_key(|_: &mut Snowkite, event, tx| {
             let leaves = event.key == Key::Escape;
             if leaves {
                 tx.blur();
@@ -155,7 +155,7 @@ fn block(page: &Page, id: &str, title: &str, hint: &str, body: El) -> El {
 /// (never when the password is refused), and it is not one of the settings saved together.
 fn lid_awake(draw: &Drawer, awake: bool) -> El {
     let on = awake && draw.page.app.state.store.preferences().is_some_and(|told| told.lid_awake.unwrap_or_default());
-    let control = switch("lidAwake-switch", draw.title, on).disabled(!awake).on_change(|app: &mut Atrium, on, tx| {
+    let control = switch("lidAwake-switch", draw.title, on).disabled(!awake).on_change(|app: &mut Snowkite, on, tx| {
         let preferences = Preferences { lid_awake: Some(on), ..Preferences::default() };
         app.act(tx, |desk| desk.send(&ClientMessage::Preferences { preferences: Box::new(preferences) }));
     });
@@ -170,12 +170,12 @@ fn menu_width(options: &[(String, String)], window: f32) -> f32 {
 
 /// A row of an agent, which lives in Accounts: a search finds it, and leads there.
 pub fn account(page: &Page, entry: &SettingEntry) -> El {
-    let open = Button::new(format!("open-{}", entry.row), t().settings.prefs.open).on_press(|app: &mut Atrium, tx: &mut Tx| go_to(app, SettingsSection::Accounts, tx));
+    let open = Button::new(format!("open-{}", entry.row), t().settings.prefs.open).on_press(|app: &mut Snowkite, tx: &mut Tx| go_to(app, SettingsSection::Accounts, tx));
     Row::new(&format!("found-{}", entry.row), entry.label).hint(entry.words.trim(), page.theme).control(open.build(page.theme)).build(page.theme, page.width <= PHONE, false)
 }
 
 /// Claude Code's settings with one changed, or left to Claude Code when that is what it does anyway.
-fn set_claude(app: &mut Atrium, tx: &mut Tx, edit: impl FnOnce(&mut ClaudeSettings, &ClaudeSettings)) {
+fn set_claude(app: &mut Snowkite, tx: &mut Tx, edit: impl FnOnce(&mut ClaudeSettings, &ClaudeSettings)) {
     let own = app.state.store.claude_defaults().map(|defaults| defaults.current.clone()).unwrap_or_default();
     change(app, tx, |now| edit(now.claude.get_or_insert_default(), &own));
 }
@@ -194,10 +194,10 @@ fn claude_switch(draw: &Drawer, hint: &str, field: fn(&mut ClaudeSettings) -> &m
     let mut row = draw.row(hint);
     if here.is_some() {
         let shown = (prefs.inherit)(if own == Some(false) { prefs.off } else { prefs.on });
-        let back = move |app: &mut Atrium, tx: &mut Tx| set_claude(app, tx, |now, _| *field(now) = None);
+        let back = move |app: &mut Snowkite, tx: &mut Tx| set_claude(app, tx, |now, _| *field(now) = None);
         row = row.extra(quiet(&format!("{}-inherit", draw.id), &shown, back, draw.theme()));
     }
-    let control = switch(format!("{}-switch", draw.id), draw.title, here.or(own).unwrap_or(true)).on_change(move |app: &mut Atrium, on, tx| {
+    let control = switch(format!("{}-switch", draw.id), draw.title, here.or(own).unwrap_or(true)).on_change(move |app: &mut Snowkite, on, tx| {
         set_claude(app, tx, |now, own| {
             let own = *field(&mut own.clone());
             *field(now) = unless(Some(on), &own);
@@ -226,7 +226,7 @@ fn is_folded(page: &Page, id: &str) -> bool {
 
 /// A row, none for one this window does not show now.
 #[allow(clippy::too_many_lines)] // one arm a row, as the page
-pub fn one(page: &mut Page, id: &str, cx: &mut Cx<Atrium>) -> Option<El> {
+pub fn one(page: &mut Page, id: &str, cx: &mut Cx<Snowkite>) -> Option<El> {
     let (app, now) = (page.app, page.now);
     let scope = app.state.store.scope();
     if !row_shown(scope, id) || is_folded(page, id) {
@@ -299,7 +299,7 @@ pub fn one(page: &mut Page, id: &str, cx: &mut Cx<Atrium>) -> Option<El> {
         "aquarium" => toggle!("aquarium" aquarium),
         "sound" => {
             let draw = draw!("sound", rows.sound.title);
-            let sound = switch("sound-switch", rows.sound.title, !app.state.desk.ui().muted).on_change(|app: &mut Atrium, _, tx| app.act(tx, |desk| desk.toggle_sound()));
+            let sound = switch("sound-switch", rows.sound.title, !app.state.desk.ui().muted).on_change(|app: &mut Snowkite, _, tx| app.act(tx, |desk| desk.toggle_sound()));
             draw.end(draw.row(rows.sound.hint).beside().control(sound.build(draw.theme())))
         }
         "notifications" => toggle!("notifications" notifications),
@@ -607,7 +607,7 @@ pub fn one(page: &mut Page, id: &str, cx: &mut Cx<Atrium>) -> Option<El> {
         }
         "automata" => {
             let draw = draw!("automata", rows.automata.title);
-            let open = Button::new("automata-open", rows.automata.action).on_press(|app: &mut Atrium, tx: &mut Tx| {
+            let open = Button::new("automata-open", rows.automata.action).on_press(|app: &mut Snowkite, tx: &mut Tx| {
                 close(app, tx);
                 app.act(tx, |desk| desk.open_automata(true, None, None, false));
             });
@@ -623,7 +623,7 @@ pub fn one(page: &mut Page, id: &str, cx: &mut Cx<Atrium>) -> Option<El> {
         "hooksAddress" => hooks_address(&draw!("hooksAddress", rows.hooks_address.title)),
         "version" => {
             let draw = draw!("version", rows.version.title);
-            let row = draw.row(if is_limited(scope) { "" } else { rows.version.hint }).mark(icons::marks::atrium(24.0)).badge(frame::version());
+            let row = draw.row(if is_limited(scope) { "" } else { rows.version.hint }).mark(icons::marks::snowkite(24.0)).badge(frame::version());
             draw.end(if is_device(scope) { row } else { row.control(notices::update_action(app, cx)) })
         }
         "claude" => programs::agents(app, cx),
@@ -631,7 +631,7 @@ pub fn one(page: &mut Page, id: &str, cx: &mut Cx<Atrium>) -> Option<El> {
         "links" => links(&draw!("links", rows.links.title)),
         "star" => {
             let draw = draw!("star", rows.star.title);
-            let star = Button::new("star-open", rows.star.action).icon(icons::star()).on_press(|app: &mut Atrium, tx: &mut Tx| {
+            let star = Button::new("star-open", rows.star.action).icon(icons::star()).on_press(|app: &mut Snowkite, tx: &mut Tx| {
                 // asked no more
                 let over = ended(parse_prompt(app.state.desk.kept("star-prompt").unwrap_or(&serde_json::Value::Null)));
                 app.act(tx, |desk| desk.keep("star-prompt", serde_json::to_value(over).unwrap_or_default()));
@@ -652,8 +652,8 @@ fn claude_select(draw: &mut Drawer, hint: &str, options: Vec<(String, String)>, 
     let width = menu_width(&options, draw.page.width);
     let options = options.into_iter().map(|(id, name)| Opt::new(id, name)).collect();
     let menu = select(key, draw.title, options, Some(chosen), draw.page.is_open(key)).list_width(CONTROL);
-    let menu = menu.on_open(move |app: &mut Atrium, open, _| app.settings.fields.open = open.then(|| key.to_owned()));
-    let menu = menu.on_choose(move |app: &mut Atrium, id: &str, tx| set_claude(app, tx, |now, own| set(now, own, (!id.is_empty()).then(|| id.to_owned()))));
+    let menu = menu.on_open(move |app: &mut Snowkite, open, _| app.settings.fields.open = open.then(|| key.to_owned()));
+    let menu = menu.on_choose(move |app: &mut Snowkite, id: &str, tx| set_claude(app, tx, |now, own| set(now, own, (!id.is_empty()).then(|| id.to_owned()))));
     let phone = draw.page.width <= PHONE;
     let (theme, layer) = (draw.page.theme, &mut draw.page.layer);
     let control = menu.build(theme, layer);
@@ -684,7 +684,7 @@ fn agreed_app(draw: &Drawer, one: &ComputerApp) -> El {
     let words = &t().settings.prefs.rows.computer_apps;
     let id = one.bundle_id.clone();
     let forget = Button::new(format!("computerApps-remove-{id}"), words.remove).tone(Tone::Quiet).small();
-    let forget = forget.on_press(move |app: &mut Atrium, tx: &mut Tx| {
+    let forget = forget.on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         app.act(tx, |desk| desk.send(&ClientMessage::ComputerForget { bundle_id: id.clone() }));
     });
     let name = text(one.name.clone()).font(sizes::BODY).color(draw.theme().colors.text).truncate().grow(1.0).min_w(0.0);
@@ -708,7 +708,7 @@ fn permissions(draw: &Drawer) -> El {
     let chosen = draw.page.now.permission_mode.as_ref().and_then(|mode| ids.iter().position(|id| *id == mode.as_str()));
     let choices = ids.map(|id| Choice::new(id, modes.get(id).unwrap_or(id)).help(mode_label(id.into(), false))).into_iter().collect();
     let control =
-        segmented("permissions", draw.title, choices, chosen).on_choose(move |app: &mut Atrium, at, tx| change(app, tx, |now| now.permission_mode = Some(ids[at].into())));
+        segmented("permissions", draw.title, choices, chosen).on_choose(move |app: &mut Snowkite, at, tx| change(app, tx, |now| now.permission_mode = Some(ids[at].into())));
     draw.end(draw.row(t().settings.prefs.rows.permissions.hint).control(control.build(draw.theme())))
 }
 
@@ -745,7 +745,7 @@ fn live_sessions(draw: &Drawer) -> El {
     }
     let bounds = u64::from(MIN_MAX_LIVE)..=u64::from(MAX_MAX_LIVE);
     let field = NumberField::new("maxLive-field", draw.title, &app.settings.fields.live, value, bounds, DEFAULT_MAX_LIVE.into()).disabled(fixed.is_some());
-    let field = field.on_change(|app: &mut Atrium| &mut app.settings.fields.live, |app: &mut Atrium, value, tx| change(app, tx, |now| now.max_live = value));
+    let field = field.on_change(|app: &mut Snowkite| &mut app.settings.fields.live, |app: &mut Snowkite, value, tx| change(app, tx, |now| now.max_live = value));
     let field = field.build(draw.theme());
     draw.end(row.control(field.w(80.0)))
 }
@@ -765,7 +765,7 @@ fn roots(draw: &Drawer) -> El {
         other_of: |app| &mut app.settings.fields.other_folder,
         change: |app, tx, edit| change(app, tx, |now| edit(now.roots.get_or_insert_default())),
     };
-    let picked = |app: &mut Atrium, path: &std::path::Path, tx: &mut Tx| {
+    let picked = |app: &mut Snowkite, path: &std::path::Path, tx: &mut Tx| {
         let folder = path.to_string_lossy().into_owned();
         change(app, tx, |now| {
             let roots = now.roots.get_or_insert_default();
@@ -788,7 +788,7 @@ fn hooks_address(draw: &Drawer) -> El {
     let Some(port) = app.state.teams.automations().hooks_port else {
         return draw.end(row.control(note(&[(said.closed, false)])));
     };
-    let copy = |key: &str, command: &str, copied: &Copied, kept: fn(&mut Atrium) -> &mut Copied| copyable(command, false, copy_button(key, command, copied, kept), theme);
+    let copy = |key: &str, command: &str, copied: &Copied, kept: fn(&mut Snowkite) -> &mut Copied| copyable(command, false, copy_button(key, command, copied, kept), theme);
     let option = |name: &str, how: &str, code: Option<&str>, command: Option<El>| {
         let title = text(name.to_owned()).font(heavier(HINT, sizes::SEMIBOLD)).color(c.text);
         let mut parts = vec![(" · ", false), (how, false)];
@@ -817,11 +817,11 @@ fn hooks_address(draw: &Drawer) -> El {
 fn links(draw: &Drawer) -> El {
     let theme = draw.theme();
     let said = &t().settings.prefs.rows.links;
-    let news = Button::new("links-news", t().showcase.whats_new.reopen).on_press(|app: &mut Atrium, tx: &mut Tx| {
+    let news = Button::new("links-news", t().showcase.whats_new.reopen).on_press(|app: &mut Snowkite, tx: &mut Tx| {
         close(app, tx);
         app.act(tx, |desk| desk.open_whats_new(true));
     });
-    let intro = Button::new("links-intro", said.intro).on_press(|app: &mut Atrium, tx: &mut Tx| onboarding::replay(app, tx));
+    let intro = Button::new("links-intro", said.intro).on_press(|app: &mut Snowkite, tx: &mut Tx| onboarding::replay(app, tx));
     let all = row().gap(8.0).flex_wrap().items_center().child(news.build(theme)).child(intro.build(theme));
     draw.end(draw.row("").control(all))
 }

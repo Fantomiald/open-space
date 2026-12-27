@@ -17,7 +17,7 @@ const NAME = 'box.example.ts.net';
 /** what a data folder says once past the welcome (the server's `ONBOARDING`) */
 const ONBOARDING = 2;
 /** the machine's container, the image and the network, one per checkout: two copies of the code do not share a lab */
-export const BOX = `atrium-lab-${createHash('sha256').update(CHECKOUT).digest('hex').slice(0, 8)}`;
+export const BOX = `snowkite-lab-${createHash('sha256').update(CHECKOUT).digest('hex').slice(0, 8)}`;
 export const FOLDER = path.join(os.tmpdir(), BOX);
 const LAPTOP = `${BOX}-laptop`;
 const STATE = path.join(FOLDER, 'state.json');
@@ -109,8 +109,8 @@ export async function restart() {
 
 /** `npm run machine -- link` on the machine, its address pasted in the laptop, the digits compared, then yes. */
 async function pair() {
-  await inBox('atrium-server', 'machine', 'on');
-  const command = spawn(DOCKER, ['exec', '-i', BOX, 'atrium-server', 'machine', 'link'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  await inBox('snowkite-server', 'machine', 'on');
+  const command = spawn(DOCKER, ['exec', '-i', BOX, 'snowkite-server', 'machine', 'link'], { stdio: ['pipe', 'pipe', 'inherit'] });
   const desk = await page();
   try {
     let said = '';
@@ -226,7 +226,7 @@ export async function up({ withPage = false } = {}) {
     await starting;
     await retry('the machine', 30, async () => {
       if ((await docker('inspect', '-f', '{{.State.Running}}', BOX)).trim() !== 'true') throw new Error(await docker('logs', '--tail', '30', BOX));
-      await inBox('atrium-server', 'machine', 'status');
+      await inBox('snowkite-server', 'machine', 'status');
     });
     if (withPage) await docker('cp', path.join(CHECKOUT, 'dist'), `${BOX}:/app/dist`);
     stillMine();

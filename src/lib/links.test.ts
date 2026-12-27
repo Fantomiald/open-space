@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { withLinks } from './links.ts';
 
-const PR = 'https://github.com/Fantomiald/open-space/pull/52';
+const PR = 'https://github.com/Fantomiald/snowkite/pull/52';
 
 it('leaves a copy without links as it is', () => {
   assert.equal(withLinks('Just words,\nover two lines.', []), 'Just words,\nover two lines.');

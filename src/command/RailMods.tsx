@@ -16,7 +16,7 @@ import { ModMark } from './ModLogo.tsx';
 const NONE: readonly string[] = [];
 const NO_MODS: readonly ModInfo[] = [];
 /** its own type: a text field does not take a carried mod for text */
-const CARRIED_MOD = 'application/x-atrium-mod';
+const CARRIED_MOD = 'application/x-snowkite-mod';
 const TOUCH = '(pointer: coarse)';
 const OPENING_ICONS = { page: MaximizeIcon, beside: ColumnsIcon, floating: PipIcon };
 

@@ -90,46 +90,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
-name = "atrium-server"
-version = "0.0.0"
-dependencies = [
- "aes-gcm",
- "agent-client-protocol-schema",
- "base64",
- "bytes",
- "fancy-regex",
- "flate2",
- "futures-util",
- "h2",
- "hkdf",
- "http-body-util",
- "hyper",
- "hyper-util",
- "jiff 1.1.1",
- "libc",
- "notify",
- "p256",
- "portable-pty",
- "ring",
- "rustls",
- "serde",
- "serde_json",
- "sha2",
- "shared",
- "tar",
- "tempfile",
- "tokio",
- "tokio-rustls",
- "tokio-tungstenite",
- "trash",
- "unicode-normalization",
- "unicode-segmentation",
- "url",
- "webpki-roots 1.0.12",
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "autocfg"
 version = "1.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1920,6 +1880,46 @@ name = "smallvec"
 version = "1.16.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
+
+[[package]]
+name = "snowkite-server"
+version = "0.0.0"
+dependencies = [
+ "aes-gcm",
+ "agent-client-protocol-schema",
+ "base64",
+ "bytes",
+ "fancy-regex",
+ "flate2",
+ "futures-util",
+ "h2",
+ "hkdf",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "jiff 1.1.1",
+ "libc",
+ "notify",
+ "p256",
+ "portable-pty",
+ "ring",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "shared",
+ "tar",
+ "tempfile",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+ "trash",
+ "unicode-normalization",
+ "unicode-segmentation",
+ "url",
+ "webpki-roots 1.0.12",
+ "windows-sys 0.61.2",
+]
 
 [[package]]
 name = "socket2"

@@ -431,7 +431,7 @@ fn the_keys_of_a_terminal_are_its_own() {
     let mut desk = asked(&json!([]), &json!([]));
     let tabs = json!({ "t": "terminalTabs", "available": true, "tabs": [{ "id": "t1", "sessionId": "a", "title": "zsh" }] });
     for told in [tabs, json!({ "t": "terminalOutput", "terminalId": "t1", "data": "$ ", "replay": true })] {
-        desk.rt.update(|app, tx| atrium_core::net::link::news(&told.to_string()).for_each(|one| app.hear(one, tx)));
+        desk.rt.update(|app, tx| snowkite_core::net::link::news(&told.to_string()).for_each(|one| app.hear(one, tx)));
         desk.pass(0.1);
     }
     desk.rt.update(|app, tx| {

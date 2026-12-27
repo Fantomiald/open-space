@@ -80,7 +80,7 @@ fn a_draft_filled_from_elsewhere_goes_after_what_is_typed_and_takes_the_keyboard
 /// a list with nothing late is the same one, and an emptied field keeps nothing
 #[test]
 fn a_file_of_50_mb_on_its_way_goes_with_the_message_of_its_own_session() {
-    let folder = std::env::temp_dir().join(format!("atrium-box-{}-away", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("snowkite-box-{}-away", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let file = folder.join("film.bin");
     std::fs::File::create(&file).unwrap().set_len(50 << 20).unwrap();

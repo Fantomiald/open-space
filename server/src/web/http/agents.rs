@@ -32,7 +32,7 @@ const MAX_SECRETS_FORM: usize = 128 * 1024;
 /// The page a sign-in's browser ends on: words of ours alone, nothing it was given.
 const SIGNED_IN_CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const SIGNED_IN_HEAD: &str = concat!(
-    "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Atrium</title>",
+    "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Snowkite</title>",
     "<style>:root{color-scheme:dark}body{margin:0;min-height:100vh;display:grid;place-content:center;gap:8px;padding:24px;text-align:center;background:#0c0d11;color:#eceef4;font:15px/1.5 system-ui,-apple-system,sans-serif}h1{margin:0;font-size:22px;letter-spacing:-.02em}p{margin:0;color:#9a9fae}</style>",
 );
 
@@ -276,7 +276,7 @@ impl Server {
     /// /browser/<session>/cdp/<key>[/lane/<n>]/json/version/: asked by the session's Playwright before it connects (no
     /// cookie: the key, given in its --mcp-config, is what lets it in), /lane/<n> by its nth tester's. Launches the browser.
     /// /browser/<session>/shared/<key>[/lane/<n>]/json/version/: the same for the shared browser, whose WebSocket is then
-    /// Atrium's own, so that each owner sees its own tabs only.
+    /// Snowkite's own, so that each owner sees its own tabs only.
     pub(super) async fn browser(&self, call: &Call) -> Handled {
         let mut segments = call.segments("/browser/");
         let mut next = || segments.next().unwrap_or_default().to_owned();

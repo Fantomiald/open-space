@@ -1,20 +1,20 @@
 //! One shell as it is drawn, on Rune's grid: what it said, the keys, the mouse and the selection. What the shell writes is
-//! read by `atrium_core::state::workspace::terminal`.
+//! read by `snowkite_core::state::workspace::terminal`.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use atrium_core::protocol::TerminalTab;
-use atrium_core::rules::shortcuts::KeyPress;
-use atrium_core::state::workspace::tabs::is_terminal_shortcut;
-use atrium_core::state::workspace::terminal::{self as engine, Backlog, Cursor, Engine, Line, Mods, Palette, Pick, Pointer, Shape, Underline, chunks};
 use rune::tok::{Family, TextStyle};
 use rune::{Color, Cx, Drag, El, GridRow, ImePurpose, Key, KeyEvent, Phase, PointerEvent, Span, TextDecoration, Tx, WheelEvent, col, el, grid, text};
 use serde_json::json;
+use snowkite_core::protocol::TerminalTab;
+use snowkite_core::rules::shortcuts::KeyPress;
+use snowkite_core::state::workspace::tabs::is_terminal_shortcut;
+use snowkite_core::state::workspace::terminal::{self as engine, Backlog, Cursor, Engine, Line, Mods, Palette, Pick, Pointer, Shape, Underline, chunks};
 
 use super::reach;
-use crate::Atrium;
+use crate::Snowkite;
 
 /// The height of a row, and the size of the text in it.
 pub(super) const LINE: f32 = 17.0;
@@ -206,17 +206,17 @@ pub(super) fn cells(room: (f32, f32), cell: f32) -> (u16, u16) {
 }
 
 /// The shell takes what is typed: it runs, and its computer is reached.
-fn takes_input(app: &Atrium, id: &str) -> bool {
+fn takes_input(app: &Snowkite, id: &str) -> bool {
     app.terminal.views.get(id).is_some_and(|view| view.tab.exit_code.is_none() && view.attached.is_some() && view.attached == reach(app, id)) && !app.terminal.is_lost(id)
 }
 
 /// Sends to the shell, in the pieces the server takes. False when it did not go.
-fn send(app: &Atrium, id: &str, data: &str) -> bool {
+fn send(app: &Snowkite, id: &str, data: &str) -> bool {
     takes_input(app, id) && chunks(data).all(|piece| app.outbox.send(&json!({ "t": "terminalInput", "terminalId": id, "data": piece })))
 }
 
 /// What the user typed or pasted: sent, or said not to be.
-pub(super) fn typed(app: &mut Atrium, id: &str, data: &str) {
+pub(super) fn typed(app: &mut Snowkite, id: &str, data: &str) {
     if data.is_empty() {
         return;
     }
@@ -234,13 +234,13 @@ pub(super) fn typed(app: &mut Atrium, id: &str, data: &str) {
     view.engine.unselect();
 }
 
-pub(super) fn paste(app: &mut Atrium, id: &str, text: &str) {
+pub(super) fn paste(app: &mut Snowkite, id: &str, text: &str) {
     let Some(marked) = app.terminal.views.get(id).map(|view| view.engine.paste(text)) else { return };
     typed(app, id, &marked);
 }
 
 /// Reads what the shell wrote, answers its questions and turns its cursor on and off. True when it is drawn otherwise.
-pub(super) fn tick(app: &mut Atrium, id: &str, now: f64, tx: &mut Tx) -> bool {
+pub(super) fn tick(app: &mut Snowkite, id: &str, now: f64, tx: &mut Tx) -> bool {
     let still = app.look.choice().reduce_motion;
     let Some(view) = app.terminal.views.get_mut(id) else { return false };
     let mut changed = false;
@@ -294,7 +294,7 @@ fn copy(view: &View, tx: &mut Tx) -> bool {
 }
 
 /// The shortcut that shows and hides the panel: the one key a shell leaves to the window.
-fn shows_and_hides(app: &Atrium, event: &KeyEvent, tx: &Tx) -> bool {
+fn shows_and_hides(app: &Snowkite, event: &KeyEvent, tx: &Tx) -> bool {
     let mac = cfg!(target_os = "macos");
     let mods = event.mods;
     let Some(key) = rune::dom_key(&event.key).filter(|_| !(mac && mods.ctrl && !mods.cmd)) else { return false };
@@ -311,7 +311,7 @@ fn of_the_system(event: &KeyEvent) -> bool {
 }
 
 /// Keys of the panel's bar: none is a shortcut of the window, but the one that shows and hides the panel. False: not taken.
-pub(super) fn panel_key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+pub(super) fn panel_key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
     let taken = match &event.key {
         Key::Text(text) => text != " ",
         Key::Escape | Key::Command(_) => true,
@@ -323,7 +323,7 @@ pub(super) fn panel_key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool
 }
 
 /// The keys while the shell has the keyboard. False: the window's own.
-fn key(app: &mut Atrium, id: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
+fn key(app: &mut Snowkite, id: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
     if of_the_system(event) || shows_and_hides(app, event, tx) {
         return false;
     }
@@ -338,7 +338,7 @@ fn key(app: &mut Atrium, id: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
     let sent = match &event.key {
         Key::Command('v') => {
             let id = id.to_owned();
-            tx.read_clipboard(move |app: &mut Atrium, content, _| paste(app, &id, content.text()));
+            tx.read_clipboard(move |app: &mut Snowkite, content, _| paste(app, &id, content.text()));
             return true;
         }
         Key::Command('c') if copy(view, tx) => {
@@ -403,7 +403,7 @@ fn key(app: &mut Atrium, id: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 /// Tells a program that listens to the mouse. False: the pointer selects.
-fn report(app: &mut Atrium, id: &str, pointer: Pointer, button: u8, (x, y): (f32, f32), held: rune::Mods) -> bool {
+fn report(app: &mut Snowkite, id: &str, pointer: Pointer, button: u8, (x, y): (f32, f32), held: rune::Mods) -> bool {
     let cell = app.terminal.cell;
     let Some(view) = app.terminal.views.get_mut(id) else { return false };
     // Shift keeps the mouse for the selection, and the history is not the program's screen
@@ -421,7 +421,7 @@ fn report(app: &mut Atrium, id: &str, pointer: Pointer, button: u8, (x, y): (f32
     true
 }
 
-fn drag(app: &mut Atrium, id: &str, drag: &mut Drag, tx: &mut Tx) {
+fn drag(app: &mut Snowkite, id: &str, drag: &mut Drag, tx: &mut Tx) {
     let pointer = match drag.phase {
         Phase::Down => Pointer::Press,
         Phase::Move => Pointer::Drag,
@@ -466,7 +466,7 @@ fn drag(app: &mut Atrium, id: &str, drag: &mut Drag, tx: &mut Tx) {
     }
 }
 
-fn wheel(app: &mut Atrium, id: &str, event: &WheelEvent) {
+fn wheel(app: &mut Snowkite, id: &str, event: &WheelEvent) {
     let cell = app.terminal.cell;
     let Some(view) = app.terminal.views.get_mut(id) else { return };
     view.wheel += event.dy / LINE;
@@ -480,7 +480,7 @@ fn wheel(app: &mut Atrium, id: &str, event: &WheelEvent) {
 
 /// Laid out unseen, to know how wide a cell is.
 pub(super) fn measure() -> El {
-    text(MEASURE).key("measure").font(style(400.0)).absolute(0.0, 0.0).opacity(0.0).a11y_hidden().on_layout(|app: &mut Atrium, [_, _, width, _]| {
+    text(MEASURE).key("measure").font(style(400.0)).absolute(0.0, 0.0).opacity(0.0).a11y_hidden().on_layout(|app: &mut Snowkite, [_, _, width, _]| {
         if width > 0.0 {
             app.terminal.cell = width / MEASURE.len() as f32;
             app.terminal.measured = true;
@@ -489,7 +489,7 @@ pub(super) fn measure() -> El {
 }
 
 /// The screen of a shell, which takes the keyboard.
-pub(super) fn screen(app: &Atrium, id: &str, view: &View, cx: &mut Cx<Atrium>) -> El {
+pub(super) fn screen(app: &Snowkite, id: &str, view: &View, cx: &mut Cx<Snowkite>) -> El {
     let (palette, cell) = (&app.look.theme.terminal, app.terminal.cell);
     view.front.set(cx.window_focused());
     let (columns, _) = view.engine.size();
@@ -511,25 +511,25 @@ pub(super) fn screen(app: &Atrium, id: &str, view: &View, cx: &mut Cx<Atrium>) -
         .clip_rounded(0.0)
         .focusable(true)
         .cursor(rune::Cursor::Text)
-        .on_key(move |app: &mut Atrium, event, tx| key(app, &keyed, event, tx))
-        .on_focus_change(move |app: &mut Atrium, on, _| {
+        .on_key(move |app: &mut Snowkite, event, tx| key(app, &keyed, event, tx))
+        .on_focus_change(move |app: &mut Snowkite, on, _| {
             app.terminal.composing.clear();
             if let Some(view) = app.terminal.views.get_mut(&focused) {
                 view.focused = on;
                 view.awake = true;
             }
         })
-        .on_drag(move |app: &mut Atrium, event, tx| drag(app, &dragged, event, tx))
-        .on_pointer_move_local(move |app: &mut Atrium, event: PointerEvent, tx| {
+        .on_drag(move |app: &mut Snowkite, event, tx| drag(app, &dragged, event, tx))
+        .on_pointer_move_local(move |app: &mut Snowkite, event: PointerEvent, tx| {
             if !event.pressing {
                 report(app, &hovered, Pointer::Move, 0, (event.x, event.y), tx.mods());
             }
         })
-        .on_secondary_press_local(move |app: &mut Atrium, event: PointerEvent, tx| {
+        .on_secondary_press_local(move |app: &mut Snowkite, event: PointerEvent, tx| {
             report(app, &pressed, Pointer::Press, 2, (event.x, event.y), tx.mods());
             report(app, &pressed, Pointer::Release, 2, (event.x, event.y), tx.mods());
         })
-        .on_wheel(move |app: &mut Atrium, event: WheelEvent, _| {
+        .on_wheel(move |app: &mut Snowkite, event: WheelEvent, _| {
             wheel(app, &wheeled, &event);
             true
         })

@@ -1,4 +1,4 @@
-//! The filter around a fake Playwright server (a shell script) and a fake Atrium that knows the session's keys.
+//! The filter around a fake Playwright server (a shell script) and a fake Snowkite that knows the session's keys.
 
 use std::cell::RefCell;
 use std::path::Path;
@@ -37,7 +37,7 @@ fn run(test: impl Future<Output = ()>) {
 }
 
 /// Answers each request with the session's keys, and keeps the head of each.
-async fn atrium(asked: Rc<RefCell<Vec<String>>>) -> String {
+async fn snowkite(asked: Rc<RefCell<Vec<String>>>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("http://{}/secrets/s/key", listener.local_addr().unwrap());
     spawn_local(async move {
@@ -75,7 +75,7 @@ fn hides_the_keys_in_the_answers_and_files_and_keeps_the_exit_code() {
     run(async {
         let folder = tempfile::tempdir().unwrap();
         let asked = Rc::default();
-        let env = Environment::from([("OPEN_SPACE_SECRETS".to_owned(), atrium(Rc::clone(&asked)).await)]);
+        let env = Environment::from([("OPEN_SPACE_SECRETS".to_owned(), snowkite(Rc::clone(&asked)).await)]);
         let (code, stdout) = through(folder.path(), env, &[]).await;
         assert_eq!(code, 3);
         assert!(!stdout.contains("hunter2-staging") && !stdout.contains("say \\\"hi"), "{stdout}");
@@ -96,9 +96,9 @@ fn hides_the_keys_in_the_answers_and_files_and_keeps_the_exit_code() {
     });
 }
 
-/// passes everything through outside Atrium
+/// passes everything through outside Snowkite
 #[test]
-fn passes_everything_through_outside_atrium() {
+fn passes_everything_through_outside_snowkite() {
     run(async {
         let folder = tempfile::tempdir().unwrap();
         let (code, stdout) = through(folder.path(), Environment::new(), &[]).await;
@@ -108,7 +108,7 @@ fn passes_everything_through_outside_atrium() {
 }
 
 #[test]
-fn writes_where_it_was_told_to_and_passes_on_when_atrium_is_gone() {
+fn writes_where_it_was_told_to_and_passes_on_when_snowkite_is_gone() {
     run(async {
         for (args, env) in [(vec!["--output-dir", "shots"], None), (vec![], Some("shots"))] {
             let folder = tempfile::tempdir().unwrap();
@@ -176,7 +176,7 @@ answer() { printf '{"id":1,"result":{"content":[{"type":"text","text":"%s"}]}}\n
 answer '### Snapshot\n- [Snapshot](./shot.yml)\n- [Network](sub/dump)\n- [Screenshot](./picture.png)'
 answer 'see [a](../outside.yml) and [b](https://site.example/x.json) and [c](missing.txt) and [d]('
 "#;
-        let env = Environment::from([("OPEN_SPACE_SECRETS".to_owned(), atrium(Rc::default()).await)]);
+        let env = Environment::from([("OPEN_SPACE_SECRETS".to_owned(), snowkite(Rc::default()).await)]);
         let args = ["sh".to_owned(), "-c".to_owned(), script.to_owned()];
         // a file of the project from long before, linked by a page
         let old = std::fs::File::options().write(true).open(project.join("untouched.json")).unwrap();

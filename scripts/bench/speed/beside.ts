@@ -88,10 +88,10 @@ const loud = (folder: string): SpawnOptions => ({ cwd: folder, stdio: ['ignore',
 /** The release build of the native window that can be driven, under a name of its own: never one that opens a window. */
 async function buildNative(here: Throwaway, project: string) {
   const native = path.join(project, 'native');
-  await finished(here.run('cargo', ['build', '--release', '-p', 'atrium-rune', '--features', 'tooling', '--locked'], loud(native)), 'cargo build');
-  const built = path.join(here.root, 'atrium-rune-bench');
+  await finished(here.run('cargo', ['build', '--release', '-p', 'snowkite-rune', '--features', 'tooling', '--locked'], loud(native)), 'cargo build');
+  const built = path.join(here.root, 'snowkite-rune-bench');
   const target = process.env.CARGO_TARGET_DIR ?? path.join(native, 'target');
-  copyFileSync(path.join(path.resolve(native, target), 'release', 'atrium-rune'), built);
+  copyFileSync(path.join(path.resolve(native, target), 'release', 'snowkite-rune'), built);
   return built;
 }
 
@@ -119,7 +119,7 @@ async function measureBoth(here: Throwaway, project: string, base: Base, { round
     native: {
       folder: project,
       open: (round: Throwaway, pair: string, sessionId: string) => openNative(round, ['/usr/bin/sandbox-exec', '-p', SANDBOX, program, '--bench'], {
-        PATH: '/usr/bin:/bin', HOME: path.join(round.root, 'home'), TMPDIR: path.join(round.root, 'tmp'), ATRIUM_PAIR: pair, ATRIUM_BENCH_OPEN: sessionId, ...(!gpuWait && { ATRIUM_BENCH_GPU_WAIT: 'no' }),
+        PATH: '/usr/bin:/bin', HOME: path.join(round.root, 'home'), TMPDIR: path.join(round.root, 'tmp'), SNOWKITE_PAIR: pair, SNOWKITE_BENCH_OPEN: sessionId, ...(!gpuWait && { SNOWKITE_BENCH_GPU_WAIT: 'no' }),
       }),
     },
   };

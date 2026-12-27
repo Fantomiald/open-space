@@ -19,10 +19,10 @@ A trigger starts a session on its own, at a set time (cron) or when another prog
 | Model | The session's model. | empty |
 | Permission mode | What the session may do without asking you. | `auto` |
 | Rules | Tools it may use without asking, on top of its mode. One rule per line in Claude Code's format, 40 at most. | none |
-| May start | The other triggers its runs may start themselves with `run_trigger` (a coordinator and its workers). Set in Atrium only, never from a session. | none |
+| May start | The other triggers its runs may start themselves with `run_trigger` (a coordinator and its workers). Set in Snowkite only, never from a session. | none |
 | Keys | Values handed to every run through `os-secret`, pasted here or chosen among your saved keys (see below). | none |
 | Remote Control | Follow the run and approve from the Claude app on your phone. | on |
-| Browser for your accounts | As in the settings, the shared browser, or "My Chrome" (your real Chrome through Claude in Chrome). Atrium opens Chrome in the background when it is closed (macOS). Set in Atrium only, never from a session. | as in the settings |
+| Browser for your accounts | As in the settings, the shared browser, or "My Chrome" (your real Chrome through Claude in Chrome). Snowkite opens Chrome in the background when it is closed (macOS). Set in Snowkite only, never from a session. | as in the settings |
 | Tell | The Telegram bots that get what its runs wait for and the files they send. | none |
 | Tell when done | Also sends the last answer of each run to those bots. Off, a run you replied to or answered from Telegram still sends its next answer, unless Remote Control is on for it. | on |
 | Cost cap ($) | The run stops once it has spent this much, estimated at list prices. 1,000 at most. | no cap |
@@ -42,13 +42,13 @@ The rule shortcuts add these rules:
 | Push | `Bash(git push *)` |
 | Open a PR | `Bash(gh pr create *)` |
 
-Anything not covered by the mode or the rules waits for your go, in Atrium, on Telegram, or in the Claude app with Remote Control.
+Anything not covered by the mode or the rules waits for your go, in Snowkite, on Telegram, or in the Claude app with Remote Control.
 
-The folder must have been approved once if its settings run code (hooks, MCP servers). Nobody is there to answer that question when a trigger fires, so the run fails until you open a session in that folder from Atrium and approve it.
+The folder must have been approved once if its settings run code (hooks, MCP servers). Nobody is there to answer that question when a trigger fires, so the run fails until you open a session in that folder from Snowkite and approve it.
 
 ## Cron triggers
 
-Atrium checks the schedules every 20 seconds and starts each matching trigger once per minute. One run at a time: while the previous run works or waits for your go, the next start is skipped. A run you start yourself (**Run now**, `/run` on Telegram) always starts, beside the one still at work; the schedule then waits until both are done. A run that only waits for your answer to its question does not hold the trigger: the next one starts, and your answer still reaches the run that asked (one such run at a time).
+Snowkite checks the schedules every 20 seconds and starts each matching trigger once per minute. One run at a time: while the previous run works or waits for your go, the next start is skipped. A run you start yourself (**Run now**, `/run` on Telegram) always starts, beside the one still at work; the schedule then waits until both are done. A run that only waits for your answer to its question does not hold the trigger: the next one starts, and your answer still reaches the run that asked (one such run at a time).
 
 ## Webhook triggers
 
@@ -64,7 +64,7 @@ A `POST` to that address starts a run. The request body (64 KB at most, otherwis
 curl -X POST --data '{"issue": "PROJ-123"}' http://127.0.0.1:4848/hooks/<trigger id>/<token>
 ```
 
-Each call starts its own session, up to 3 at once by default. **Runs at once**, on the trigger, sets it from 1 to 20. The next calls wait in a queue, in order, 20 at most. Calls beyond that are skipped. A queue lives in memory: calls still waiting when Atrium stops are lost and marked as such. Lowering the number stops no run.
+Each call starts its own session, up to 3 at once by default. **Runs at once**, on the trigger, sets it from 1 to 20. The next calls wait in a queue, in order, 20 at most. Calls beyond that are skipped. A queue lives in memory: calls still waiting when Snowkite stops are lost and marked as such. Lowering the number stops no run.
 
 A run also needs a free [place](sessions.md#the-limit-on-active-sessions) among the live sessions, and 2 places are always kept for the sessions you open. When the others are all taken, the run shows "waiting for a place", starts by itself when one frees, and the call gets its answer only then.
 
@@ -91,7 +91,7 @@ The keys of a trigger are given to each run's `os-secret` when it starts. The se
 
 A linked key that is deleted, unreadable or another project's shows in amber on the trigger. A run that needs it does not start, and says which one is missing. Saving it again, under the same name and scope, is enough to repair the link.
 
-Only you make this link, in Atrium: never a session, a bot or an external program. Without a link, the runs get no key of a project or of everywhere. It takes the vault, so the desktop app. See [Secrets](secrets.md).
+Only you make this link, in Snowkite: never a session, a bot or an external program. Without a link, the runs get no key of a project or of everywhere. It takes the vault, so the desktop app. See [Secrets](secrets.md).
 
 ## Ending a run
 
@@ -99,7 +99,7 @@ A run's session can call the MCP tool `finish_run` once its task is done and not
 
 ## Scripts
 
-A script is a command Atrium runs itself, with no agent and no model: it costs no tokens. It can be the **condition** of a trigger, the whole run of a **script-only** trigger, or a **step of a pipeline**.
+A script is a command Snowkite runs itself, with no agent and no model: it costs no tokens. It can be the **condition** of a trigger, the whole run of a **script-only** trigger, or a **step of a pipeline**.
 
 It also has no permission prompt and no sandbox: it does what your user account can do. So only you write or change a script, at this computer (or from a linked device you gave full access). Sessions, bots and external programs never do (see [MCP server](mcp.md)), and a device without full access sees neither the command nor the key names.
 
@@ -171,7 +171,7 @@ On a KO, **If its verdict is KO** applies as for an agent: the pipeline stops (t
 
 A script that had passed runs again when the work before it is redone, whoever sent it back: a review, another script, the lead or you. The agent that sent the work back looks at it again only once the scripts between them have passed, and it gets their output. This goes for every script after that work, a push included: put **Your go** on one that must not run again by itself.
 
-**Stop** also stops a running script and what it started, and so does closing the run. **Continue** runs that script again **from its start**, so write one that can run twice. A script that waits for your go asks for it again before each run. Quitting Atrium stops the scripts too: a step can then be relaunched, and a trigger's run is marked failed. On a trigger, the **Stop** button of a run stops its script.
+**Stop** also stops a running script and what it started, and so does closing the run. **Continue** runs that script again **from its start**, so write one that can run twice. A script that waits for your go asks for it again before each run. Quitting Snowkite stops the scripts too: a step can then be relaunched, and a trigger's run is marked failed. On a trigger, the **Stop** button of a run stops its script.
 
 ### A full example
 
@@ -189,7 +189,7 @@ Nothing to do costs nothing: no session starts. Failed tests go back to Code wit
 
 A trigger that launches a pipeline does not wait for the previous run to end: pick a schedule that leaves it the time. Taking the label off keeps the next check from picking the same issue.
 
-`npm test` runs files the agents wrote: give it no key. Publish is written in Atrium, outside the project, but `git push` still runs the repository's hooks: read the diff before your go.
+`npm test` runs files the agents wrote: give it no key. Publish is written in Snowkite, outside the project, but `git push` still runs the repository's hooks: read the diff before your go.
 
 ## From an agent
 

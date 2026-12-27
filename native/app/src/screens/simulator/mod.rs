@@ -1,5 +1,5 @@
 //! The simulators and the phones of a session, a folder each: `view` is the panel, and draws with the others. A device
-//! is named by its session, or `<session>.<place>` for one beside it (`atrium_core::rules::simulator::simulator_id`).
+//! is named by its session, or `<session>.<place>` for one beside it (`snowkite_core::rules::simulator::simulator_id`).
 
 pub mod android;
 pub mod app;

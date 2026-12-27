@@ -1,21 +1,21 @@
 use std::sync::mpsc::Receiver;
 
-use atrium_core::net::link::{News, Outbox};
-use atrium_core::protocol;
-use atrium_core::words::{self, t};
 use futures::channel::mpsc::unbounded;
 use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime, ScrollSpec, Tx, col, row};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{News, Outbox};
+use snowkite_core::protocol;
+use snowkite_core::words::{self, t};
 
 use super::{AccountField, account_field, panel, relays, several, switcher};
 use crate::screens::accounts::agents::signed_in;
 use crate::theme::sizes;
-use crate::{Atrium, frame};
+use crate::{Snowkite, frame};
 
 const KEY: &str = "sk-made-up-0123456789";
 
 /// The rail's button at the bottom left, and the settings beside it, as the window has them.
-fn screen(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn screen(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let rail = col().w(48.0).h_full().justify_end().items_center().pb(12.0).child(switcher(app, cx));
     let body = col()
         .w_full()
@@ -26,12 +26,12 @@ fn screen(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     row().w_full().h_full().child(rail).child(col().grow(1.0).min_w(0.0).h_full().scroll(ScrollSpec::default()).child(body))
 }
 
-fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     frame(screen, app, cx)
 }
 
 struct Bench {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     sent: Receiver<String>,
 }
 
@@ -66,12 +66,12 @@ impl Bench {
         words::follow(preferences["language"].as_str());
         let (outbox, _, sent) = Outbox::kept();
         let (_, news) = unbounded();
-        let mut spec = AppSpec::<Atrium>::without_init("Accounts", size, view);
+        let mut spec = AppSpec::<Snowkite>::without_init("Accounts", size, view);
         spec.poll = Some(crate::poll);
         spec.on_key = Some(crate::key);
         spec.fonts = sizes::FONTS;
         spec.families = sizes::FAMILIES;
-        let mut rt = spec.with_state(Atrium::new(outbox, news, None, None)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
+        let mut rt = spec.with_state(Snowkite::new(outbox, news, None, None)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
         rt.window_focus(true);
         rt.frame(0.0);
         let mut bench = Self { rt, sent };
@@ -104,7 +104,7 @@ impl Bench {
         }
     }
 
-    fn act(&mut self, act: impl FnOnce(&mut Atrium, &mut Tx)) {
+    fn act(&mut self, act: impl FnOnce(&mut Snowkite, &mut Tx)) {
         self.rt.update(act);
         self.draw();
     }
@@ -959,17 +959,17 @@ fn an_untrusted_session_goes_to_claude_only() {
 
 #[test]
 fn two_menus_of_accounts_are_each_their_own() {
-    fn two(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn two(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         let field = |key: &str| AccountField { key: key.into(), value: "work".into(), heading: "Account".into(), ..AccountField::default() };
-        let pick = |app: &mut Atrium, id: &str, tx: &mut Tx| app.act(tx, |desk| desk.set_project(id));
+        let pick = |app: &mut Snowkite, id: &str, tx: &mut Tx| app.act(tx, |desk| desk.set_project(id));
         frame(|_, _| col(), app, cx).child(col().w(300.0).child(account_field(app, field("one"), pick, cx)).child(account_field(app, field("two"), pick, cx)))
     }
     let (outbox, _, _) = Outbox::kept();
-    let mut rt = Runtime::new(Atrium::new(outbox, unbounded().1, None, None), two, (500.0, 500.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(Snowkite::new(outbox, unbounded().1, None, None), two, (500.0, 500.0), Env::new(true, 1.0));
     rt.frame(0.0);
     let accounts = protocol::parse(&json!({ "t": "accounts", "accounts": [main_account(), work()] }).to_string()).expect("a message");
     rt.update(|app, tx| app.hear(News::Message(Box::new(accounts)), tx));
-    let click = |rt: &mut Runtime<Atrium>, key: &str| {
+    let click = |rt: &mut Runtime<Snowkite>, key: &str| {
         rt.click(key);
         rt.frame(1.0 / 60.0);
         rt.settle_all();

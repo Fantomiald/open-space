@@ -1,4 +1,4 @@
-// Rewrites the list prices Atrium ships for the models it has no price of its own for (shared/model-prices-data.json), from
+// Rewrites the list prices Snowkite ships for the models it has no price of its own for (shared/model-prices-data.json), from
 // OpenRouter's public catalog. Run by hand before a release: `node scripts/update-model-prices.ts`.
 import { writeFileSync } from 'node:fs';
 import { modelKey } from '../shared/usage.ts';

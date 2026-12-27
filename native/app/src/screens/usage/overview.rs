@@ -2,23 +2,23 @@
 
 use std::collections::BTreeMap;
 
-use atrium_core::help::format::{self, TimeZone, folder_name, home_relative, percent};
-use atrium_core::protocol::CostReport;
-use atrium_core::rules::usage::{HOUR_MS, USAGE_DAYS, day_of, is_priced, model_name, total_tokens};
-use atrium_core::state::accounts::agents::agent_name;
-use atrium_core::state::accounts::usage::{
+use rune::{Cursor, Cx, El, TextStyle, Tx, col, el, row, text};
+use rune_kit::headless;
+use snowkite_core::help::format::{self, TimeZone, folder_name, home_relative, percent};
+use snowkite_core::protocol::CostReport;
+use snowkite_core::rules::usage::{HOUR_MS, USAGE_DAYS, day_of, is_priced, model_name, total_tokens};
+use snowkite_core::state::accounts::agents::agent_name;
+use snowkite_core::state::accounts::usage::{
     AgentRow, Metric, OTHERS, PERIODS, Span, Spending, Summary, agent_usage_in, by_model, by_project, days_until, per_day, per_hour, rebuilds_on, rows_of, series_of, sessions_in,
     spent_on, summary_of,
 };
-use atrium_core::words::t;
-use rune::{Cursor, Cx, El, TextStyle, Tx, col, el, row, text};
-use rune_kit::headless;
+use snowkite_core::words::t;
 
 use super::look::{Chart, Look, Rank, dot, medium};
 use super::{days, place_of};
 use crate::kit::{Button, Choice, Tone, digits, ring, segmented};
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// The days listed before the others are asked for.
 const DAYS_SHOWN: usize = 7;
@@ -86,7 +86,7 @@ impl Figures {
     }
 }
 
-pub fn view(look: &Look, report: &CostReport, cx: &Cx<Atrium>) -> Vec<El> {
+pub fn view(look: &Look, report: &CostReport, cx: &Cx<Snowkite>) -> Vec<El> {
     let usage = &look.app.usage;
     let figures = usage.figures.get_or_init(|| Figures::of(report, usage.chosen.period, &look.zone));
     let mut all = vec![tiles(look, figures), spending(look, figures, cx), totals(look, &figures.summary), parts(look, &figures.summary)];
@@ -116,7 +116,7 @@ fn tiles(look: &Look, figures: &Figures) -> El {
     look.tiles(tiles)
 }
 
-fn spending(look: &Look, figures: &Figures, cx: &Cx<Atrium>) -> El {
+fn spending(look: &Look, figures: &Figures, cx: &Cx<Snowkite>) -> El {
     let words = &t().usage.chart;
     let chosen = &look.app.usage.chosen;
     let (metric, summary) = (chosen.metric, &figures.summary);
@@ -129,14 +129,14 @@ fn spending(look: &Look, figures: &Figures, cx: &Cx<Atrium>) -> El {
     };
     let sub = text(format!("{over} · {}", (words.sessions)(figures.sessions as f64))).font(sizes::BODY).color(look.theme.colors.text).wrap();
     let metrics = vec![Choice::new("cost", words.metrics.cost), Choice::new("tokens", words.metrics.tokens)];
-    let metrics = segmented("usage-metric", words.metric, metrics, Some(usize::from(!cost))).on_choose(|app: &mut Atrium, at, _: &mut Tx| {
+    let metrics = segmented("usage-metric", words.metric, metrics, Some(usize::from(!cost))).on_choose(|app: &mut Snowkite, at, _: &mut Tx| {
         app.usage.chosen.metric = if at == 0 { Metric::Cost } else { Metric::Tokens };
     });
     let periods = PERIODS.map(|period| match period {
         Span::Last(days) => Choice::new(days.to_string(), (words.ranges)(days as f64)),
         _ => Choice::new("24h", words.range_hours),
     });
-    let periods = segmented("usage-period", words.range, periods.into(), place_of(chosen.period)).on_choose(|app: &mut Atrium, at, _: &mut Tx| {
+    let periods = segmented("usage-period", words.range, periods.into(), place_of(chosen.period)).on_choose(|app: &mut Snowkite, at, _: &mut Tx| {
         app.usage.chosen.period = PERIODS[at];
         app.usage.chosen.column = None;
         app.usage.figures.take();
@@ -233,7 +233,7 @@ fn agents(look: &Look, rows: &[AgentRow]) -> Option<El> {
         return None;
     }
     let words = &t().usage.agents;
-    let nobody = atrium_core::protocol::Preferences::default();
+    let nobody = snowkite_core::protocol::Preferences::default();
     let preferences = look.app.state.store.preferences().unwrap_or(&nobody);
     let lines = rows.iter().enumerate().map(|(at, one)| {
         let name = agent_name(&one.provider, preferences);
@@ -263,7 +263,7 @@ fn by_day(look: &Look, report: &CostReport, figures: &Figures) -> El {
     let older = figures.recent.len().saturating_sub(shown);
     let more = (older > 0).then(|| {
         let more = Button::new("usage-more", (words.more)(older as f64)).tone(Tone::Quiet);
-        row().w_full().child(more.on_press(|app: &mut Atrium, _: &mut Tx| app.usage.chosen.all_days = true).build(look.theme))
+        row().w_full().child(more.on_press(|app: &mut Snowkite, _: &mut Tx| app.usage.chosen.all_days = true).build(look.theme))
     });
     look.card(words.by_day, [Some(look.eyebrow(words.by_day)), Some(list), more].into_iter().flatten())
 }
@@ -289,7 +289,7 @@ fn day_line(look: &Look, figures: &Figures, at: usize, day: &str, spent: &Spent,
         line.child(rest(look.small(models))).child(look.small(tokens)).child(row().w(88.0).justify_end().child(cost))
     };
     let turned = (!open).then(|| day.to_owned());
-    let press = move |app: &mut Atrium, _: &mut Tx| app.usage.chosen.open_day.clone_from(&turned);
+    let press = move |app: &mut Snowkite, _: &mut Tx| app.usage.chosen.open_day.clone_from(&turned);
     headless::Button::new(ring(line, look.theme)).label(said).on_press(press).build().expanded(open)
 }
 

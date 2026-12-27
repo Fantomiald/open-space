@@ -1,12 +1,12 @@
 //! The icon of an app of the Mac, as the Finder draws it; its initial when macOS gives none. `src/command/AppIcon.tsx`.
 
-use atrium_core::net::files::app_icon as address;
-use atrium_core::protocol::ComputerApp;
 use rune::{El, Image, ImageCache, SurfaceFit, TextStyle, Tx, el, row, text};
+use snowkite_core::net::files::app_icon as address;
+use snowkite_core::protocol::ComputerApp;
 
 use crate::screens::shared::media::Fetch;
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 pub(super) struct Icon {
     fetch: Fetch,
@@ -52,7 +52,7 @@ impl IconSize {
 }
 
 /// `session`: the one that uses the app, or `apps` for the ones agreed to for good.
-pub fn app_icon(app: &Atrium, session: &str, used: Option<&ComputerApp>, size: IconSize) -> El {
+pub fn app_icon(app: &Snowkite, session: &str, used: Option<&ComputerApp>, size: IconSize) -> El {
     let side = size.points();
     let c = &app.look.theme.colors;
     if let Some(used) = used.filter(|used| !used.bundle_id.is_empty()) {
@@ -78,13 +78,13 @@ pub fn app_icon(app: &Atrium, session: &str, used: Option<&ComputerApp>, size: I
 }
 
 /// What stands where the icon of an app would.
-pub(super) fn tile(app: &Atrium, inside: El, size: IconSize) -> El {
+pub(super) fn tile(app: &Snowkite, inside: El, size: IconSize) -> El {
     let c = &app.look.theme.colors;
     let side = size.points();
     row().size(side, side).shrink_by(0.0).items_center().justify_center().radius(size.radius()).fill(c.node).border(1.0, c.tint_2).a11y_hidden().child(inside)
 }
 
-pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
+pub(super) fn poll(app: &mut Snowkite, tx: &mut Tx) -> bool {
     let waker = app.waker.clone();
     let computer = &mut app.computer;
     let mut changed = false;
@@ -104,6 +104,6 @@ pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
 }
 
 /// The server is back: what could not come is asked for again.
-pub(super) fn forget_failures(app: &mut Atrium) {
+pub(super) fn forget_failures(app: &mut Snowkite) {
     app.computer.icons.get_mut().retain(|_, icon| !icon.fetch.failed());
 }

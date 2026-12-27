@@ -5,12 +5,12 @@
   "description": "The ADE to run a whole team of coding agents: sessions, pipelines, automations and dashboards in one app.",
   "author": "Fantomiald",
   "license": "MIT",
-  "homepage": "https://github.com/Fantomiald/open-space#readme",
+  "homepage": "https://github.com/Fantomiald/snowkite#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Fantomiald/open-space.git"
+    "url": "git+https://github.com/Fantomiald/snowkite.git"
   },
-  "bugs": "https://github.com/Fantomiald/open-space/issues",
+  "bugs": "https://github.com/Fantomiald/snowkite/issues",
   "keywords": [
     "claude-code",
     "claude",

@@ -1,13 +1,13 @@
 //! A picture of every colour, size, shadow and font of a style, to be looked at beside the page. No window is opened:
 //!
-//!   cargo run -p atrium-rune --example theme_plate -- <style> <file.png> [<zoom steps> [<thread font>]]
+//!   cargo run -p snowkite-rune --example theme_plate -- <style> <file.png> [<zoom steps> [<thread font>]]
 
 #[cfg(debug_assertions)]
 fn main() -> Result<(), String> {
-    use atrium_core::net::link::{self, Link};
-    use atrium_rune::Atrium;
-    use atrium_rune::theme::{Choice, dress, dressed, sizes, style};
     use rune::AppSpec;
+    use snowkite_core::net::link::{self, Link};
+    use snowkite_rune::Snowkite;
+    use snowkite_rune::theme::{Choice, dress, dressed, sizes, style};
 
     const USAGE: &str = "theme_plate <style> <file.png> [<zoom steps> [<thread font>]]";
     let mut given = std::env::args().skip(1);
@@ -20,7 +20,7 @@ fn main() -> Result<(), String> {
 
     // a state with no server behind it
     let (outbox, news) = link::start(Link::parse(Some("http://127.0.0.1:9/pair?secret=made-up"))?);
-    let mut spec = AppSpec::<Atrium>::without_init("Plate", (1500.0, 1240.0), |app, cx| {
+    let mut spec = AppSpec::<Snowkite>::without_init("Plate", (1500.0, 1240.0), |app, cx| {
         dress(app, cx);
         plate::view(app)
     });
@@ -32,9 +32,9 @@ fn main() -> Result<(), String> {
         true
     });
     plate::ASKED.set(Some(Choice::read(&serde_json::json!({ "windowStyle": name, "threadFont": font }))));
-    let mut atrium = Atrium::new(outbox, news, None, None);
-    atrium.look.zoom_by(steps);
-    dressed(atrium, |atrium| spec.with_state(atrium)).args(["--snap".to_owned(), file, "--at".to_owned(), "1".to_owned()]).run();
+    let mut snowkite = Snowkite::new(outbox, news, None, None);
+    snowkite.look.zoom_by(steps);
+    dressed(snowkite, |snowkite| spec.with_state(snowkite)).args(["--snap".to_owned(), file, "--at".to_owned(), "1".to_owned()]).run();
     Ok(())
 }
 
@@ -48,16 +48,16 @@ fn main() -> Result<(), String> {
 mod plate {
     use std::cell::RefCell;
 
-    use atrium_rune::Atrium;
-    use atrium_rune::theme::{Choice, Colors, sizes, tags};
     use rune::tok::{Family, TextStyle};
     use rune::{Color, El, Shadow, col, el, row, text};
+    use snowkite_rune::Snowkite;
+    use snowkite_rune::theme::{Choice, Colors, sizes, tags};
 
     thread_local! {
         pub static ASKED: RefCell<Option<Choice>> = const { RefCell::new(None) };
     }
 
-    pub fn view(app: &Atrium) -> El {
+    pub fn view(app: &Snowkite) -> El {
         let theme = &app.look.theme;
         let c = &theme.colors;
         let card =
@@ -115,7 +115,7 @@ mod plate {
         })
     }
 
-    fn words(app: &Atrium) -> El {
+    fn words(app: &Snowkite) -> El {
         let c = &app.look.theme.colors;
         let line = |what: &str, style: TextStyle| {
             row()
@@ -142,7 +142,7 @@ mod plate {
         .fold(col().gap(3.0), |list, (what, style)| list.child(line(what, style)))
     }
 
-    fn shapes(app: &Atrium) -> El {
+    fn shapes(app: &Snowkite) -> El {
         let theme = &app.look.theme;
         let c = &theme.colors;
         let named = |what: String| text(what).font(sizes::CAPTION).color(c.text_muted);
@@ -166,7 +166,7 @@ mod plate {
         col().gap(10.0).child(radii).child(shadows).child(heights)
     }
 
-    fn rows(app: &Atrium) -> El {
+    fn rows(app: &Snowkite) -> El {
         let theme = &app.look.theme;
         let c = &theme.colors;
         let dots = |colors: Vec<Color>| colors.into_iter().fold(row().gap(6.0), |list, color| list.child(el().size(22.0, 14.0).radius(3.0).fill(color)));

@@ -6,22 +6,22 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
 
-use atrium_core::help::format::without_trailing_separator;
-use atrium_core::protocol::{ClientMessage, Isolate, Language, Message, PermissionMode, Preferences, parse};
-use atrium_core::rules::app_preferences::AppPreferences;
-use atrium_core::rules::paths::is_full_path;
-use atrium_core::rules::providers::{AskMode, agent_clis, ask_modes, is_built_in, provider_order};
-use atrium_core::state::accounts::agents::agent_name;
-use atrium_core::state::accounts::catalog::{AgentOffer, OfferState, agent_offers, catalog_agent, with_agent};
-use atrium_core::state::accounts::setup::{SetupAgent, SetupState, ask_mode_for, setup_agents, setup_default};
-use atrium_core::state::store::Connection;
-use atrium_core::state::{Change, store};
 use rune::{FileDialogOptions, Key, KeyEvent, TextEdit, Tx};
 use serde_json::{Value, json};
+use snowkite_core::help::format::without_trailing_separator;
+use snowkite_core::protocol::{ClientMessage, Isolate, Language, Message, PermissionMode, Preferences, parse};
+use snowkite_core::rules::app_preferences::AppPreferences;
+use snowkite_core::rules::paths::is_full_path;
+use snowkite_core::rules::providers::{AskMode, agent_clis, ask_modes, is_built_in, provider_order};
+use snowkite_core::state::accounts::agents::agent_name;
+use snowkite_core::state::accounts::catalog::{AgentOffer, OfferState, agent_offers, catalog_agent, with_agent};
+use snowkite_core::state::accounts::setup::{SetupAgent, SetupState, ask_mode_for, setup_agents, setup_default};
+use snowkite_core::state::store::Connection;
+use snowkite_core::state::{Change, store};
 
 use super::opening::Opening;
 use super::{on_main, version};
-use crate::Atrium;
+use crate::Snowkite;
 
 /// Agent, folders, permissions, notifications, launch.
 pub const STEPS: usize = 5;
@@ -237,19 +237,19 @@ impl Facts {
     }
 }
 
-/// The first start is to be done: the server said so, and the window is Atrium's own.
-fn due(app: &Atrium) -> bool {
+/// The first start is to be done: the server said so, and the window is Snowkite's own.
+fn due(app: &Snowkite) -> bool {
     !app.onboarding.quiet() && app.part.is_none() && app.state.store.preferences().is_some() && !app.state.store.onboarded()
 }
 
-/// Nobody knows yet whether it is: the window that never went through one shows nothing, not an empty Atrium.
-pub fn unknown(app: &Atrium) -> bool {
+/// Nobody knows yet whether it is: the window that never went through one shows nothing, not an empty Snowkite.
+pub fn unknown(app: &Snowkite) -> bool {
     let store = &app.state.store;
     let before = app.state.desk.kept("onboarded-2") == Some(&Value::Bool(true));
     !app.onboarding.quiet() && app.part.is_none() && app.memory.is_some() && !before && store.preferences().is_none() && store.connection() == Connection::Connecting
 }
 
-pub fn facts(app: &Atrium, draft: &Draft) -> Facts {
+pub fn facts(app: &Snowkite, draft: &Draft) -> Facts {
     let setup = &app.onboarding.setup;
     let store = &app.state.store;
     let here = store.home(None);
@@ -262,7 +262,7 @@ pub fn facts(app: &Atrium, draft: &Draft) -> Facts {
     Facts { checked: setup.known && setup.settled >= agents.len(), agents, ready, chosen, roots, home, modes, mode: ask_mode_for(modes, draft.mode) }
 }
 
-pub fn name_of(app: &Atrium, cli: &str) -> String {
+pub fn name_of(app: &Snowkite, cli: &str) -> String {
     match app.state.store.preferences() {
         Some(preferences) if cli != "claude" => agent_name(cli, preferences),
         _ => "Claude Code".to_owned(),
@@ -270,25 +270,25 @@ pub fn name_of(app: &Atrium, cli: &str) -> String {
 }
 
 /// The agents of the catalogue found on this computer and not added.
-pub fn also_here(app: &Atrium) -> Vec<AgentOffer> {
+pub fn also_here(app: &Snowkite) -> Vec<AgentOffer> {
     let Some(preferences) = app.state.store.preferences() else { return vec![] };
     let offers = agent_offers(preferences, &app.state.store.home(None).worker_status, &app.onboarding.setup.found, "");
     offers.into_iter().filter(|offer| offer.state == OfferState::Here).take(ALSO_HERE).collect()
 }
 
-pub fn send(app: &mut Atrium, message: &ClientMessage, tx: &mut Tx) -> bool {
+pub fn send(app: &mut Snowkite, message: &ClientMessage, tx: &mut Tx) -> bool {
     app.act(tx, |desk| desk.send(message))
 }
 
 /// Changes what is chosen, and remembers it.
-pub fn edit(app: &mut Atrium, tx: &mut Tx, change: impl FnOnce(&mut Draft)) {
+pub fn edit(app: &mut Snowkite, tx: &mut Tx, change: impl FnOnce(&mut Draft)) {
     let Some(draft) = &mut app.onboarding.setup.draft else { return };
     change(draft);
     let kept = draft.kept();
     app.act(tx, |desk| desk.keep(KEPT, kept));
 }
 
-pub fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+pub fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
     if !matches!(change, Change::Store(store::Change::Server | store::Change::Preferences)) {
         return;
     }
@@ -327,13 +327,13 @@ pub fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
 }
 
 /// Asks the server what is on this computer.
-fn look(app: &mut Atrium, tx: &mut Tx) {
+fn look(app: &mut Snowkite, tx: &mut Tx) {
     send(app, &ClientMessage::CheckSetup, tx);
     app.onboarding.setup.asked = Some(tx.clock());
     tx.wake_after(Duration::from_secs_f64(PATIENCE));
 }
 
-pub fn look_again(app: &mut Atrium, tx: &mut Tx) {
+pub fn look_again(app: &mut Snowkite, tx: &mut Tx) {
     let setup = &mut app.onboarding.setup;
     (setup.known, setup.revealed, setup.settled, setup.since) = (false, 0, 0, tx.clock());
     open(app, None);
@@ -341,7 +341,7 @@ pub fn look_again(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// Shows how to get an agent, or closes it.
-pub fn open(app: &mut Atrium, cli: Option<String>) {
+pub fn open(app: &mut Snowkite, cli: Option<String>) {
     app.onboarding.setup.opened = cli;
     app.onboarding.setup.copied = false;
 }
@@ -353,7 +353,7 @@ fn answered(setup: &mut Setup, now: f64) {
     setup.asked = None;
 }
 
-pub fn heard(app: &mut Atrium, message: &str, tx: &mut Tx) {
+pub fn heard(app: &mut Snowkite, message: &str, tx: &mut Tx) {
     if app.onboarding.setup.draft.is_none() || !["\"setup\"", "\"workerStatus\"", "\"rootSuggestions\""].iter().any(|kind| message.contains(kind)) {
         return;
     }
@@ -375,7 +375,7 @@ pub fn heard(app: &mut Atrium, message: &str, tx: &mut Tx) {
 }
 
 /// Tells whether the frame being drawn reduces motion.
-pub fn drawn(app: &Atrium, reduced: bool) {
+pub fn drawn(app: &Snowkite, reduced: bool) {
     if app.onboarding.setup.reduced.replace(Some(reduced)).is_none()
         && let Some(wake) = &app.waker
     {
@@ -383,22 +383,22 @@ pub fn drawn(app: &Atrium, reduced: bool) {
     }
 }
 
-pub fn is_still(app: &Atrium) -> bool {
+pub fn is_still(app: &Snowkite) -> bool {
     app.onboarding.setup.reduced.get() == Some(true)
 }
 
-pub fn opening(app: &Atrium) -> Option<&Opening> {
+pub fn opening(app: &Snowkite) -> Option<&Opening> {
     match &app.onboarding.setup.shown {
         Shown::Opening(opening) => Some(opening),
         _ => None,
     }
 }
 
-pub fn on_steps(app: &Atrium) -> bool {
+pub fn on_steps(app: &Snowkite) -> bool {
     matches!(app.onboarding.setup.shown, Shown::Steps)
 }
 
-pub fn skip(app: &mut Atrium, tx: &mut Tx) {
+pub fn skip(app: &mut Snowkite, tx: &mut Tx) {
     if let Shown::Opening(opening) = &mut app.onboarding.setup.shown {
         opening.skip();
         tx.wake_after(Duration::ZERO);
@@ -406,7 +406,7 @@ pub fn skip(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// Moves on what is timed; true when something shown changed.
-pub fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
+pub fn poll(app: &mut Snowkite, tx: &mut Tx) -> bool {
     if !on_main(tx.window_key()) || app.onboarding.setup.draft.is_none() {
         return false;
     }
@@ -433,7 +433,7 @@ pub fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
     changed | leave(app, now, tx)
 }
 
-fn steps(app: &mut Atrium, now: f64, tx: &mut Tx) {
+fn steps(app: &mut Snowkite, now: f64, tx: &mut Tx) {
     app.onboarding.setup.shown = Shown::Steps;
     app.onboarding.setup.since = now;
     tx.focus_when_shown(STAGE, false);
@@ -444,7 +444,7 @@ fn wait(until: f64, now: f64, tx: &mut Tx) {
 }
 
 /// One agent after the other: it comes, it is looked at, it is said.
-fn reveal(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+fn reveal(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
     let count = app.onboarding.setup.draft.as_ref().map_or(0, |draft| facts(app, draft).agents.len());
     let setup = &mut app.onboarding.setup;
     if let Some(asked) = setup.asked {
@@ -492,7 +492,7 @@ fn note(setup: &mut Setup, plays: bool, now: f64, tx: &mut Tx) -> bool {
 }
 
 /// The settings leave once the screen has faded. It comes back when they could not, or when nothing answers.
-fn leave(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+fn leave(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
     let Some(leaving) = app.onboarding.setup.leaving else { return false };
     if let Some(sent) = app.onboarding.setup.sent {
         let over = now >= sent + ANSWER;
@@ -519,8 +519,8 @@ fn leave(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
     true
 }
 
-/// Every setting, as the page sends them: those chosen, and the others as Atrium starts with them.
-fn wishes(app: &Atrium, draft: &Draft) -> Option<Preferences> {
+/// Every setting, as the page sends them: those chosen, and the others as Snowkite starts with them.
+fn wishes(app: &Snowkite, draft: &Draft) -> Option<Preferences> {
     let now = app.state.store.preferences()?;
     let facts = facts(app, draft);
     let agent = facts.agent();
@@ -554,7 +554,7 @@ fn wishes(app: &Atrium, draft: &Draft) -> Option<Preferences> {
     Some(wishes)
 }
 
-pub fn go(app: &mut Atrium, step: usize, tx: &mut Tx) {
+pub fn go(app: &mut Snowkite, step: usize, tx: &mut Tx) {
     let Some(before) = app.onboarding.setup.draft.as_ref().map(|draft| draft.step) else { return };
     let stays = match tx.focused() {
         Some("setup-next") => true,
@@ -569,7 +569,7 @@ pub fn go(app: &mut Atrium, step: usize, tx: &mut Tx) {
     }
 }
 
-pub fn next(app: &mut Atrium, tx: &mut Tx) {
+pub fn next(app: &mut Snowkite, tx: &mut Tx) {
     let Some(draft) = &app.onboarding.setup.draft else { return };
     let (step, facts) = (draft.step, facts(app, draft));
     if step == STEPS - 1 {
@@ -584,7 +584,7 @@ pub fn next(app: &mut Atrium, tx: &mut Tx) {
     }
 }
 
-pub fn back(app: &mut Atrium, tx: &mut Tx) {
+pub fn back(app: &mut Snowkite, tx: &mut Tx) {
     if let Some(step) = app.onboarding.setup.draft.as_ref().and_then(|draft| draft.step.checked_sub(1)) {
         go(app, step, tx);
     }
@@ -592,7 +592,7 @@ pub fn back(app: &mut Atrium, tx: &mut Tx) {
 
 /// Before any control hears it: Enter goes on, the arrows choose an agent or go back. The rest is for what has the
 /// keyboard, never for the window under this one.
-pub fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+pub fn key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
     if opening(app).is_some() {
         let skips = super::skips(&event.key);
         if skips {
@@ -630,13 +630,13 @@ pub fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-pub fn pick(app: &mut Atrium, cli: String, tx: &mut Tx) {
+pub fn pick(app: &mut Snowkite, cli: String, tx: &mut Tx) {
     open(app, None);
     edit(app, tx, |draft| draft.picked = Some(cli));
 }
 
 /// A press on an agent: the default one when it is ready, else how to get it.
-pub fn press_agent(app: &mut Atrium, cli: &str, tx: &mut Tx) {
+pub fn press_agent(app: &mut Snowkite, cli: &str, tx: &mut Tx) {
     let Some(facts) = app.onboarding.setup.draft.as_ref().map(|draft| facts(app, draft)).filter(|facts| facts.checked) else { return };
     if facts.ready.iter().any(|ready| ready == cli) {
         pick(app, cli.to_owned(), tx);
@@ -647,7 +647,7 @@ pub fn press_agent(app: &mut Atrium, cli: &str, tx: &mut Tx) {
 }
 
 /// One more agent, from those found on this computer.
-pub fn add_agent(app: &mut Atrium, cli: &str, tx: &mut Tx) {
+pub fn add_agent(app: &mut Snowkite, cli: &str, tx: &mut Tx) {
     if is_built_in(cli) {
         return;
     }
@@ -657,7 +657,7 @@ pub fn add_agent(app: &mut Atrium, cli: &str, tx: &mut Tx) {
     }
 }
 
-pub fn speak(app: &mut Atrium, language: Language, tx: &mut Tx) {
+pub fn speak(app: &mut Snowkite, language: Language, tx: &mut Tx) {
     let preferences = Preferences { language: Some(language), ..Preferences::default() };
     send(app, &ClientMessage::Preferences { preferences: Box::new(preferences) }, tx);
 }
@@ -668,27 +668,27 @@ fn with(folders: &mut Vec<String>, folder: &str) {
     }
 }
 
-pub fn toggle_folder(app: &mut Atrium, folder: &str, tx: &mut Tx) {
+pub fn toggle_folder(app: &mut Snowkite, folder: &str, tx: &mut Tx) {
     edit(app, tx, |draft| if draft.roots.iter().any(|root| root == folder) { draft.roots.retain(|root| root != folder) } else { draft.roots.push(folder.to_owned()) });
 }
 
-pub fn default_folder(app: &mut Atrium, folder: &str, tx: &mut Tx) {
+pub fn default_folder(app: &mut Snowkite, folder: &str, tx: &mut Tx) {
     edit(app, tx, |draft| {
         folder.clone_into(&mut draft.home);
         with(&mut draft.roots, folder);
     });
 }
 
-fn add_folder(app: &mut Atrium, folder: &str, tx: &mut Tx) {
+fn add_folder(app: &mut Snowkite, folder: &str, tx: &mut Tx) {
     edit(app, tx, |draft| {
         with(&mut draft.added, folder);
         with(&mut draft.roots, folder);
     });
 }
 
-pub fn ask_folder(app: &mut Atrium, tx: &mut Tx) {
+pub fn ask_folder(app: &mut Snowkite, tx: &mut Tx) {
     app.onboarding.setup.failed = false;
-    tx.open_folder(FileDialogOptions::default(), |app: &mut Atrium, answer, tx| match answer {
+    tx.open_folder(FileDialogOptions::default(), |app: &mut Snowkite, answer, tx| match answer {
         Ok(Some(path)) if Path::is_dir(&path) => add_folder(app, &path.display().to_string(), tx),
         Ok(None) => {}
         _ => unpicked(app, tx),
@@ -696,12 +696,12 @@ pub fn ask_folder(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// The system's picker did not open: the path is typed.
-pub fn unpicked(app: &mut Atrium, tx: &mut Tx) {
+pub fn unpicked(app: &mut Snowkite, tx: &mut Tx) {
     (app.onboarding.setup.failed, app.onboarding.setup.typing) = (true, true);
     tx.focus_when_shown("setup-path", false);
 }
 
-pub fn add_typed(app: &mut Atrium, tx: &mut Tx) {
+pub fn add_typed(app: &mut Snowkite, tx: &mut Tx) {
     let typed = app.onboarding.setup.path.text.trim().to_owned();
     let folder = without_trailing_separator(&typed);
     if is_full_path(folder) {
@@ -710,7 +710,7 @@ pub fn add_typed(app: &mut Atrium, tx: &mut Tx) {
     }
 }
 
-pub fn stop_typing(app: &mut Atrium, tx: &mut Tx) {
+pub fn stop_typing(app: &mut Snowkite, tx: &mut Tx) {
     app.onboarding.setup.typing = false;
     app.onboarding.setup.path.clear();
     tx.focus(STAGE, false);

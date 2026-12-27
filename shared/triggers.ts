@@ -1,5 +1,5 @@
-// The triggers: what starts a session on its own, at a time (cron) or when another program calls Open Space (webhook).
-// A trigger's run is an ordinary Open Space session, started the same way as from the page (server/src/automation/triggers/), that
+// The triggers: what starts a session on its own, at a time (cron) or when another program calls Snowkite (webhook).
+// A trigger's run is an ordinary Snowkite session, started the same way as from the page (server/src/automation/triggers/), that
 // stands in the server room as a robot. Shared by the server, the page and the open-space MCP server.
 import { CHROME_SERVER, PLAYWRIGHT_SERVER, SHARED_SERVER } from './browser.ts';
 import { isCron } from './cron.ts';
@@ -94,7 +94,7 @@ export interface TriggerInput {
    */
   provider?: WorkerCli;
   /**
-   * a command Atrium runs when it fires (shared/scripts.ts): a condition of the run, or with `only` the whole run.
+   * a command Snowkite runs when it fires (shared/scripts.ts): a condition of the run, or with `only` the whole run.
    * Written by the user from the computer, never by a session, a bot or another program.
    */
   script?: TriggerScript;
@@ -107,7 +107,7 @@ export interface TriggerInput {
 export interface TriggerRestrict {
   /** plugins turned off, as "name@marketplace"; ALL_PLUGINS for every plugin the user's Claude Code settings turn on */
   plugins: string[];
-  /** MCP servers turned off, by name (never one Open Space gives its sessions itself: isOwnServer) */
+  /** MCP servers turned off, by name (never one Snowkite gives its sessions itself: isOwnServer) */
   mcpServers: string[];
   /** CLAUDE.md files not loaded when a run starts: absolute paths or globs, as claudeMdExcludes takes them */
   claudeMd: string[];
@@ -282,7 +282,7 @@ const CLAUDE_MD = /^(?:\/|[A-Za-z]:[\\/]|\*\*\/)\P{Cc}{1,499}$/u;
 /** A skill's name as Claude Code lists it: "deploy", or with its namespace, "anthropic-skills:pdf". */
 const SKILL_NAME = /^\w[\w.-]{0,99}(?::\w[\w.-]{0,99})?$/;
 
-/** The MCP servers Open Space gives its sessions itself (its own, their browsers, their testers'): a run needs them. */
+/** The MCP servers Snowkite gives its sessions itself (its own, their browsers, their testers'): a run needs them. */
 export const isOwnServer = (name: string) => [MCP_SERVER_NAME, PLAYWRIGHT_SERVER, SHARED_SERVER, CHROME_SERVER].includes(name) || /^tester-(browser|shared)-\d+$/.test(name);
 
 /** Whether a restriction turns anything off. */
@@ -290,7 +290,7 @@ export const isRestricted = (restrict: TriggerRestrict) => restrict.plugins.leng
 
 /**
  * A trigger's restrictions from outside, over `base` for a key left out; the error's key when one does not fit: an
- * unknown key, a wrong type, a name empty, malformed or too long, too many names, a server of Open Space's own.
+ * unknown key, a wrong type, a name empty, malformed or too long, too many names, a server of Snowkite's own.
  */
 export function parseRestrict(raw: unknown, base: TriggerRestrict = NO_RESTRICT): TriggerRestrict | 'restrict' | 'ownServer' {
   if (!isRecord(raw) || Object.keys(raw).some((key) => !Object.hasOwn(NO_RESTRICT, key))) return 'restrict';
@@ -478,7 +478,7 @@ export function lastRuns(runs: readonly TriggerRun[]): Map<string, TriggerRun> {
   return last;
 }
 
-/** The name of Open Space's own MCP server in a configuration: its tools are mcp__open-space__<tool> (server/src/mcp/). */
+/** The name of Snowkite's own MCP server in a configuration: its tools are mcp__open-space__<tool> (server/src/mcp/). */
 export const MCP_SERVER_NAME = 'open-space';
 /** The open-space tool a session switches its browser with: Claude Code always asks the user before it runs (claude-process.ts). */
 export const SWITCH_BROWSER = 'switch_browser';
@@ -488,7 +488,7 @@ export const KEEP_SIGNED_IN = 'keep_signed_in';
 export const KEEP_SIGNED_IN_TOOL = `mcp__${MCP_SERVER_NAME}__${KEEP_SIGNED_IN}`;
 export const WITH_APPROVAL = 'with_approval';
 export const WITH_APPROVAL_TOOL = `mcp__${MCP_SERVER_NAME}__${WITH_APPROVAL}`;
-/** The open-space tool a session asks for the Mac's apps with: the yes only counts when given in Atrium, at the Mac (server/index.ts). */
+/** The open-space tool a session asks for the Mac's apps with: the yes only counts when given in Snowkite, at the Mac (server/index.ts). */
 export const USE_MAC_APPS = 'use_mac_apps';
 export const USE_MAC_APPS_TOOL = `mcp__${MCP_SERVER_NAME}__${USE_MAC_APPS}`;
 /** The open-space tool a session has the user sign in to a tool of the Tools page with. */

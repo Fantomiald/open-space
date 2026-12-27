@@ -9,10 +9,10 @@ use super::{Items, Menus};
 use crate::kit::shown::kbd;
 use crate::kit::{digits, switch};
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// What picking a row does.
-pub type Action = Rc<dyn Fn(&mut Atrium, &mut Tx)>;
+pub type Action = Rc<dyn Fn(&mut Snowkite, &mut Tx)>;
 
 /// One action or choice in a menu.
 pub struct Item {
@@ -97,7 +97,7 @@ impl Item {
     }
 
     /// The menu this row has of its own, which takes the place of the one it is in. `return_to`: what has the keyboard then.
-    pub fn context(mut self, return_to: String, items: impl Fn(&Atrium) -> MenuItems + 'static) -> Self {
+    pub fn context(mut self, return_to: String, items: impl Fn(&Snowkite) -> MenuItems + 'static) -> Self {
         self.context = Some((return_to, Rc::new(items)));
         self
     }
@@ -188,7 +188,7 @@ impl Item {
         self
     }
 
-    pub fn on_select(mut self, action: impl Fn(&mut Atrium, &mut Tx) + 'static) -> Self {
+    pub fn on_select(mut self, action: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> Self {
         self.action = Some(Rc::new(action));
         self
     }
@@ -266,8 +266,8 @@ impl MenuItems {
     }
 
     /// `least`: how wide it is at least, unless it says so itself.
-    pub(crate) fn build(self, key: &str, least: f32, theme: &Theme, cx: &Cx<Atrium>) -> Menu {
-        let label = if self.label.is_empty() { atrium_core::words::t().session.detail.more } else { &self.label };
+    pub(crate) fn build(self, key: &str, least: f32, theme: &Theme, cx: &Cx<Snowkite>) -> Menu {
+        let label = if self.label.is_empty() { snowkite_core::words::t().session.detail.more } else { &self.label };
         let mut menu = Menu::new(key).label(label).min_width(self.min_width.unwrap_or(least)).placement(self.placement).gutter(self.gutter);
         if let Some(width) = self.max_width {
             menu = menu.max_width(width);
@@ -291,7 +291,7 @@ impl MenuItems {
 }
 
 /// How wide a menu is laid out, its padding left out (a border takes no room): what its rows reach across.
-fn width(key: &str, cx: &Cx<Atrium>) -> f32 {
+fn width(key: &str, cx: &Cx<Snowkite>) -> f32 {
     cx.layout_size(key).map_or(0.0, |[width, _]| width - 2.0 * 4.0)
 }
 
@@ -309,7 +309,7 @@ struct Rows<'a> {
 }
 
 impl Rows<'_> {
-    fn item(&self, item: Item, cx: &Cx<Atrium>) -> RuneItem {
+    fn item(&self, item: Item, cx: &Cx<Snowkite>) -> RuneItem {
         let looks = self.looks(&item, cx);
         let Item { key, label, said, description, help, disabled, aria_disabled, checked, radio, selected, close, action, children, .. } = item;
         let tall = description.is_some();
@@ -341,12 +341,12 @@ impl Rows<'_> {
             row = row.key(key);
         }
         if let Some(action) = action {
-            row = row.on_select_tx(move |app: &mut Atrium, tx: &mut Tx| action(app, tx));
+            row = row.on_select_tx(move |app: &mut Snowkite, tx: &mut Tx| action(app, tx));
         }
         row
     }
 
-    fn looks(&self, item: &Item, cx: &Cx<Atrium>) -> El {
+    fn looks(&self, item: &Item, cx: &Cx<Snowkite>) -> El {
         let c = &self.theme.colors;
         let ink = if item.danger {
             c.error
@@ -386,6 +386,6 @@ impl Rows<'_> {
         let after = if self.slots > 0 { 8.0 + 8.0 + 24.0 * f32::from(self.slots) } else { 8.0 };
         let looks = looks.min_w(self.width - 16.0).ml(-4.0).mr(2.0 - after);
         let Some((return_to, items)) = item.context.clone() else { return looks };
-        looks.on_secondary_press(move |app: &mut Atrium, point: PointerPress, tx: &mut Tx| Menus::open_from_row(app, point, return_to.clone(), items.clone(), tx))
+        looks.on_secondary_press(move |app: &mut Snowkite, point: PointerPress, tx: &mut Tx| Menus::open_from_row(app, point, return_to.clone(), items.clone(), tx))
     }
 }

@@ -1,12 +1,12 @@
 //! What waits for the user in a run, over the message box: a go to give, an agent that asks, is blocked, gave a KO or
 //! was interrupted. One at a time, the others behind two arrows.
 
-use atrium_core::protocol::{ClientMessage, MemberStep, Session, TeamRun};
-use atrium_core::rules::js;
-use atrium_core::state::teams::runs::{handed_in, script_end};
-use atrium_core::words::t;
 use rune::{Color, Cursor, Cx, El, LiveRegion, ScrollSpec, Shadow, TextEdit, Tx, col, el, row, text};
 use rune_kit::headless::{self, TextField};
+use snowkite_core::protocol::{ClientMessage, MemberStep, Session, TeamRun};
+use snowkite_core::rules::js;
+use snowkite_core::state::teams::runs::{handed_in, script_end};
+use snowkite_core::words::t;
 
 use super::people::{Person, can_send_back};
 use super::thread::face;
@@ -17,7 +17,7 @@ use crate::screens::questions::Questions;
 use crate::screens::shared::marks::session_pin;
 use crate::screens::shared::media::Prose;
 use crate::theme::sizes;
-use crate::{Atrium, Panel, icons};
+use crate::{Panel, Snowkite, icons};
 
 /// The most of a word said with a go.
 const WORD: usize = 2000;
@@ -41,7 +41,7 @@ struct Request<'a> {
 }
 
 /// Those that need an answer first come first. One for each session that asks: its card goes through its own questions.
-fn requests<'a>(app: &'a Atrium, run: &TeamRun, view: &'a View) -> Vec<Request<'a>> {
+fn requests<'a>(app: &'a Snowkite, run: &TeamRun, view: &'a View) -> Vec<Request<'a>> {
     if run.ended == Some(true) {
         return vec![];
     }
@@ -66,7 +66,7 @@ fn requests<'a>(app: &'a Atrium, run: &TeamRun, view: &'a View) -> Vec<Request<'
     all
 }
 
-pub(super) fn draw(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> Option<El> {
+pub(super) fn draw(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> Option<El> {
     let (run, view) = (shown.run, shown.view);
     let all = requests(app, run, view);
     let at = all.iter().position(|one| Some(&one.id) == view.chosen.as_ref()).unwrap_or(0);
@@ -123,13 +123,13 @@ pub(super) fn draw(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> Option<E
 }
 
 /// "1 of 2", and the arrows to the others.
-fn pager(app: &Atrium, id: &str, all: &[Request], at: usize) -> El {
+fn pager(app: &Snowkite, id: &str, all: &[Request], at: usize) -> El {
     let theme = &app.look.theme;
     let words = &t().teams.salon;
     let to = |key: &str, label: &str, icon: El, by: usize| {
         let (id, next) = (id.to_owned(), all[(at + by) % all.len()].id.clone());
         let icon = row().center().child(icons::sized(icon, sizes::ICON_SM).color(theme.colors.text_muted).group_color(theme.colors.text));
-        icon_button(format!("{key}-{id}"), label, icon).small().on_press(move |app: &mut Atrium, _: &mut Tx| {
+        icon_button(format!("{key}-{id}"), label, icon).small().on_press(move |app: &mut Snowkite, _: &mut Tx| {
             if let Some(view) = app.room.views.get_mut(&id) {
                 view.chosen = Some(next.clone());
             }
@@ -146,7 +146,7 @@ fn pager(app: &Atrium, id: &str, all: &[Request], at: usize) -> El {
 }
 
 /// A block the user was told before: one line, and its card once pressed.
-fn again(app: &Atrium, id: &str, one: &Request, open: bool) -> El {
+fn again(app: &Snowkite, id: &str, one: &Request, open: bool) -> El {
     let c = &app.look.theme.colors;
     let said = one.person.blocked.join(" · ");
     let chevron = icons::sized(if open { icons::chevron_down() } else { icons::chevron_right() }, sizes::ICON_XS).color(c.text_muted);
@@ -154,7 +154,7 @@ fn again(app: &Atrium, id: &str, one: &Request, open: bool) -> El {
     // open, the card says it
     let line = line.child(chevron).children((!open).then(|| text(said.clone()).font(sizes::SMALL).color(c.text_muted).truncate().shrink().min_w(0.0)));
     let (run, request) = (id.to_owned(), one.id.clone());
-    let line = headless::Button::new(line).label(said).on_press(move |app: &mut Atrium, _: &mut Tx| {
+    let line = headless::Button::new(line).label(said).on_press(move |app: &mut Snowkite, _: &mut Tx| {
         if let Some(view) = app.room.views.get_mut(&run) {
             view.again = (!open).then(|| request.clone());
         }
@@ -163,7 +163,7 @@ fn again(app: &Atrium, id: &str, one: &Request, open: bool) -> El {
 }
 
 /// Blocked, a KO or interrupted: why, and the one thing to do about it.
-fn stuck_card(app: &Atrium, id: &str, one: &Request) -> El {
+fn stuck_card(app: &Snowkite, id: &str, one: &Request) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().teams.salon;
@@ -188,7 +188,7 @@ fn stuck_card(app: &Atrium, id: &str, one: &Request) -> El {
 }
 
 /// The user's go: what was handed in or what is to be done, a word to add, and the answer.
-fn go_card(app: &Atrium, shown: &Shown, person: &Person) -> El {
+fn go_card(app: &Snowkite, shown: &Shown, person: &Person) -> El {
     let (run, view) = (shown.run, shown.view);
     let theme = &app.look.theme;
     let c = &theme.colors;
@@ -230,7 +230,7 @@ fn go_card(app: &Atrium, shown: &Shown, person: &Person) -> El {
     let mut actions = row().w_full().flex_wrap().justify_end().gap(8.0);
     if let (Some(previous), Some(_)) = (previous, back.filter(|back| can_send_back(back))) {
         let (run, member, step) = (id.clone(), previous.id.clone(), person.id.clone());
-        let send = Button::new(format!("send-back-{id}"), (own.send_back_to)(&previous.name)).icon(icons::turn_left()).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        let send = Button::new(format!("send-back-{id}"), (own.send_back_to)(&previous.name)).icon(icons::turn_left()).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             let note = word(app, &run, &step);
             answer(app, &run, &step, ClientMessage::SendBackTeamMember { run_id: run.clone(), member_id: member.clone(), note }, tx);
         });
@@ -238,7 +238,7 @@ fn go_card(app: &Atrium, shown: &Shown, person: &Person) -> El {
     }
     let go = |go: bool| {
         let (run, step) = (id.clone(), person.id.clone());
-        move |app: &mut Atrium, tx: &mut Tx| {
+        move |app: &mut Snowkite, tx: &mut Tx| {
             let words = Some(word(app, &run, &step)).filter(|word| !word.is_empty());
             answer(app, &run, &step, ClientMessage::ApproveTeamMember { run_id: run.clone(), member_id: step.clone(), go: (!go).then_some(false), words }, tx);
         }
@@ -255,7 +255,7 @@ fn go_card(app: &Atrium, shown: &Shown, person: &Person) -> El {
         .key(format!("go-word-{id}"))
         .label(label.clone())
         .placeholder(label, c.text_faint)
-        .on_edit(move |app: &mut Atrium| app.room.edit(&run, |view| Some(view.words.entry(step.clone()).or_default())))
+        .on_edit(move |app: &mut Snowkite| app.room.edit(&run, |view| Some(view.words.entry(step.clone()).or_default())))
         .on_submit(go(true))
         .build()
         .max_len(WORD)
@@ -267,12 +267,12 @@ fn go_card(app: &Atrium, shown: &Shown, person: &Person) -> El {
 }
 
 /// What was written beside the go of this step.
-fn word(app: &Atrium, run: &str, step: &str) -> String {
+fn word(app: &Snowkite, run: &str, step: &str) -> String {
     app.room.views.get(run).and_then(|view| view.words.get(step)).map(|word| js::trim(&word.text).to_owned()).unwrap_or_default()
 }
 
 /// Sends an answer. What was written goes with it, or stays when it cannot leave.
-fn answer(app: &mut Atrium, run: &str, step: &str, message: ClientMessage, tx: &mut Tx) {
+fn answer(app: &mut Snowkite, run: &str, step: &str, message: ClientMessage, tx: &mut Tx) {
     if app.act(tx, |desk| desk.send(&message))
         && let Some(word) = app.room.views.get_mut(run).and_then(|view| view.words.get_mut(step))
     {

@@ -226,7 +226,7 @@ pub fn client_address(policy: &AccessPolicy, headers: &HeaderMap, remote: Option
     forwarded.or_else(|| remote.map(|address| address.to_string())).unwrap_or_default()
 }
 
-/// Whether a request comes from Atrium's own page (its Origin), as the WebSocket and the uploads must.
+/// Whether a request comes from Snowkite's own page (its Origin), as the WebSocket and the uploads must.
 pub fn origin_allowed(policy: &AccessPolicy, headers: &HeaderMap) -> bool {
     joined(headers, ORIGIN, ", ").is_some_and(|origin| policy.allowed_origins.contains(&origin))
 }

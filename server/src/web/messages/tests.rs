@@ -876,9 +876,9 @@ fn takes_a_tool_or_a_server() {
     }
 }
 
-/// never touches Atrium’s own servers nor the browsers’
+/// never touches Snowkite’s own servers nor the browsers’
 #[test]
-fn never_touches_atriums_own_servers() {
+fn never_touches_snowkites_own_servers() {
     for name in ["open-space", "playwright", "shared-browser", "claude-in-chrome", "tester-browser-1", "a b", ""] {
         refused(json!({ "t": "addServer", "name": name, "url": "https://x.com" }));
         refused(json!({ "t": "removeServer", "name": name }));

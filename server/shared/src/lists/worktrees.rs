@@ -1,4 +1,4 @@
-//! The names of the branches and folders Atrium makes worktrees under (shared/worktrees.ts).
+//! The names of the branches and folders Snowkite makes worktrees under (shared/worktrees.ts).
 
 use std::borrow::Cow;
 
@@ -7,7 +7,7 @@ use unicode_normalization::UnicodeNormalization;
 use super::js;
 use super::tags::unaccented;
 
-/// Where Atrium and Claude Code (claude --worktree) keep worktrees, from the root of the repository.
+/// Where Snowkite and Claude Code (claude --worktree) keep worktrees, from the root of the repository.
 pub const WORKTREES_FOLDER: &str = ".claude/worktrees";
 pub const BRANCH_PREFIX: &str = "os/";
 const MAX_SLUG: usize = 24;

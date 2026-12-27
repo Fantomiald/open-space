@@ -7,26 +7,26 @@ use std::time::Instant;
 
 use super::Terminal;
 use super::screen::LINE;
-use atrium_core::Part;
-use atrium_core::net::link::{News, Outbox};
-use atrium_core::state::workspace::tabs::Paste;
-use atrium_core::state::workspace::terminal::BACKLOG;
-use atrium_core::words::t;
 use futures::channel::mpsc::unbounded;
 use rune::{App, AppSpec, Cx, El, Env, Ime, Key, KeyEvent, Mods, PhysicalInput, Runtime, WheelEvent, col, el, row};
 use serde_json::{Value, json};
+use snowkite_core::Part;
+use snowkite_core::net::link::{News, Outbox};
+use snowkite_core::state::workspace::tabs::Paste;
+use snowkite_core::state::workspace::terminal::BACKLOG;
+use snowkite_core::words::t;
 
 use crate::theme::Choice;
-use crate::{Atrium, Panel, app};
+use crate::{Panel, Snowkite, app};
 
 struct Window {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     sent: Receiver<String>,
     up: Arc<AtomicBool>,
 }
 
 /// The sessions side by side, each with its panel at the bottom, as the window of a session has it.
-fn sessions(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn sessions(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let shown = app.state.desk.shown().to_vec();
     row().w_full().h_full().children(shown.iter().map(|id| {
         let field = el().key("field").w_full().h(40.0).focusable(true).role("textbox").label("Message");
@@ -34,26 +34,26 @@ fn sessions(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     }))
 }
 
-fn page(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn page(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     crate::frame(sessions, app, cx)
 }
 
-fn paged(atrium: Atrium) -> App<Atrium> {
-    let mut spec = AppSpec::<Atrium>::without_init("Atrium", (1200., 800.), page);
+fn paged(snowkite: Snowkite) -> App<Snowkite> {
+    let mut spec = AppSpec::<Snowkite>::without_init("Snowkite", (1200., 800.), page);
     spec.setup = Some(crate::setup);
     spec.poll = Some(crate::poll);
     spec.on_key = Some(crate::key);
     spec.fonts = crate::theme::sizes::FONTS;
     spec.families = crate::theme::sizes::FAMILIES;
-    crate::theme::dressed(atrium, |atrium| spec.with_state(atrium).on_ime(crate::composed))
+    crate::theme::dressed(snowkite, |snowkite| spec.with_state(snowkite).on_ime(crate::composed))
 }
 
 impl Window {
     fn on(part: Option<Part>) -> Self {
         let (outbox, up, sent) = Outbox::kept();
         let (_, news) = unbounded();
-        let atrium = Atrium::new(outbox, news, None, part);
-        let app = if part.is_some() { app(atrium) } else { paged(atrium) };
+        let snowkite = Snowkite::new(outbox, news, None, part);
+        let app = if part.is_some() { app(snowkite) } else { paged(snowkite) };
         let mut rt = app.headless_runtime((1200., 800.), Env { system_dark: true, scale: 1.0 });
         rt.window_focus(true);
         rt.frame(0.0);
@@ -62,7 +62,7 @@ impl Window {
         window
     }
 
-    /// The window on session "a", its settings putting the terminal in Atrium.
+    /// The window on session "a", its settings putting the terminal in Snowkite.
     fn new() -> Self {
         let mut window = Self::on(None);
         window.hears(hello(&["a"]));
@@ -97,7 +97,7 @@ impl Window {
         let text = message.to_string();
         self.rt.update(|app, tx| {
             app.connected = true;
-            atrium_core::net::link::news(&text).for_each(|one| app.hear(one, tx));
+            snowkite_core::net::link::news(&text).for_each(|one| app.hear(one, tx));
         });
         self.frame();
     }
@@ -850,7 +850,7 @@ fn a_window_that_does_not_show_the_terminal_opens_no_shell() {
     assert_eq!(window.asked(), [""; 0]);
 }
 
-/// Timed on a release build: `cargo test --release -p atrium-rune flood -- --ignored --nocapture`.
+/// Timed on a release build: `cargo test --release -p snowkite-rune flood -- --ignored --nocapture`.
 #[test]
 #[ignore = "a timing: meaningful on a release build only"]
 fn a_flood_of_lines_keeps_every_frame_short() {

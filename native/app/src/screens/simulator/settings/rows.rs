@@ -4,19 +4,19 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use atrium_core::net::files::{Answer, Uploaded};
-use atrium_core::protocol::{SimulatorSettings as Told, SimulatorSettingsAction, TextSize};
-use atrium_core::rules::simulator_settings::{CITIES, MAX_MEDIA, MEDIA, ROUTES, TEXT_SIZES, is_route, openable_url, place_of};
-use atrium_core::state::desk::ToastKind;
-use atrium_core::words::t;
 use rune::{El, FileDialogOptions, Key, TextEdit, TextStyle, Tx, col, el, row, text};
+use snowkite_core::net::files::{Answer, Uploaded};
+use snowkite_core::protocol::{SimulatorSettings as Told, SimulatorSettingsAction, TextSize};
+use snowkite_core::rules::simulator_settings::{CITIES, MAX_MEDIA, MEDIA, ROUTES, TEXT_SIZES, is_route, openable_url, place_of};
+use snowkite_core::state::desk::ToastKind;
+use snowkite_core::words::t;
 
 use super::{Open, act};
 use crate::kit::choices::Slider;
 use crate::kit::{Button, Field, Tone};
 use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::theme::{Colors, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// One setting: its name, what it does or how it is, its control, and what is written `under` them.
 pub(super) fn setting(c: &Colors, icon: Option<El>, name: &str, hint: Option<String>, control: Option<El>, under: Option<El>) -> El {
@@ -68,7 +68,7 @@ fn sizes_of(settings: &Told) -> &[TextSize] {
 }
 
 /// Sends the size once the slider rests; true when what is shown changed.
-pub(super) fn rest(app: &mut Atrium, id: &str, tx: &mut Tx) -> bool {
+pub(super) fn rest(app: &mut Snowkite, id: &str, tx: &mut Tx) -> bool {
     let now = tx.clock();
     let Some(size) = app.simulator_settings.panels.get_mut(id).map(|open| &mut open.size) else { return false };
     if std::mem::take(&mut size.moved) {
@@ -84,7 +84,7 @@ pub(super) fn rest(app: &mut Atrium, id: &str, tx: &mut Tx) -> bool {
 }
 
 /// Sends the size held on the slider, if it waits.
-pub(super) fn send_size(app: &mut Atrium, id: &str, tx: &mut Tx) {
+pub(super) fn send_size(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let Some(size) = app.simulator_settings.panels.get_mut(id).map(|open| &mut open.size).filter(|size| size.waits()) else { return };
     (size.moved, size.due) = (false, None);
     let value = size.held.and_then(|at| app.state.simulators.settings.of(id).and_then(|settings| sizes_of(settings).get(at)).cloned());
@@ -95,7 +95,7 @@ pub(super) fn send_size(app: &mut Atrium, id: &str, tx: &mut Tx) {
     }
 }
 
-pub(super) fn text_size(app: &Atrium, id: &str, settings: &Told, open: &Open) -> El {
+pub(super) fn text_size(app: &Snowkite, id: &str, settings: &Told, open: &Open) -> El {
     let (theme, words) = (&app.look.theme, &t().session.simulator.settings);
     let c = &theme.colors;
     let sizes = sizes_of(settings);
@@ -106,7 +106,7 @@ pub(super) fn text_size(app: &Atrium, id: &str, settings: &Told, open: &Open) ->
     let last = sizes.len().saturating_sub(1).max(1);
     let slider =
         Slider::new("simulator-text-size", words.text_size, shown.unwrap_or(0) as f32, 0.0..=last as f32).step(1.0).said(name.unwrap_or_default()).wide().disabled(shown.is_none());
-    let slider = slider.on_change(move |app: &mut Atrium, value, _| {
+    let slider = slider.on_change(move |app: &mut Snowkite, value, _| {
         let at = value.round().max(0.0) as usize;
         if Some(at) != shown
             && let Some(open) = app.simulator_settings.panels.get_mut(&of)
@@ -143,7 +143,7 @@ struct LineField {
 const PLACE: &str = "simulator-place";
 const LINK: &str = "simulator-link";
 
-fn open_field(app: &mut Atrium, id: &str, of: fn(&mut Open) -> &mut Option<Written>, key: &str, start: &str, tx: &mut Tx) {
+fn open_field(app: &mut Snowkite, id: &str, of: fn(&mut Open) -> &mut Option<Written>, key: &str, start: &str, tx: &mut Tx) {
     let Some(open) = app.simulator_settings.panels.get_mut(id) else { return };
     let mut written = Written::default();
     written.edit.replace_text(start.to_owned());
@@ -152,12 +152,12 @@ fn open_field(app: &mut Atrium, id: &str, of: fn(&mut Open) -> &mut Option<Writt
 }
 
 impl LineField {
-    fn build(self, app: &Atrium, id: &str, written: &Written) -> El {
+    fn build(self, app: &Snowkite, id: &str, written: &Written) -> El {
         let theme = &app.look.theme;
         let Self { key, label, submit, wrong, of, read, back } = self;
         let send = {
             let id = id.to_owned();
-            move |app: &mut Atrium, tx: &mut Tx| {
+            move |app: &mut Snowkite, tx: &mut Tx| {
                 let Some(written) = app.simulator_settings.panels.get_mut(&id).and_then(|open| of(open).as_mut()) else { return };
                 let action = read(&written.edit.text);
                 written.refused = action.is_none();
@@ -171,14 +171,14 @@ impl LineField {
             .placeholder(label)
             .tall()
             .error(written.refused.then_some(wrong))
-            .on_edit(move |app: &mut Atrium| &mut of(app.simulator_settings.panels.entry(typed.clone()).or_default()).get_or_insert_default().edit)
-            .on_change(move |app: &mut Atrium, _: &mut Tx| {
+            .on_edit(move |app: &mut Snowkite| &mut of(app.simulator_settings.panels.entry(typed.clone()).or_default()).get_or_insert_default().edit)
+            .on_change(move |app: &mut Snowkite, _: &mut Tx| {
                 if let Some(written) = app.simulator_settings.panels.get_mut(&changed).and_then(|open| of(open).as_mut()) {
                     written.refused = false;
                 }
             })
             .on_submit(send.clone())
-            .on_key(move |app: &mut Atrium, event, tx: &mut Tx| {
+            .on_key(move |app: &mut Snowkite, event, tx: &mut Tx| {
                 let escape = event.key == Key::Escape;
                 if escape && let Some(open) = app.simulator_settings.panels.get_mut(&left) {
                     *of(open) = None;
@@ -204,7 +204,7 @@ fn is_point(place: Option<&str>) -> bool {
 }
 
 /// Where the device is: a city, a route, or a point written by hand.
-pub(super) fn place(app: &Atrium, id: &str, place: Option<&str>, routes: bool, open: &Open) -> El {
+pub(super) fn place(app: &Snowkite, id: &str, place: Option<&str>, routes: bool, open: &Open) -> El {
     let (theme, words) = (&app.look.theme, &t().session.simulator.settings);
     let shown = place_name(place);
     let of = id.to_owned();
@@ -226,7 +226,7 @@ pub(super) fn place(app: &Atrium, id: &str, place: Option<&str>, routes: bool, o
     setting(&theme.colors, Some(icons::place()), words.place, Some(hint.to_owned()), Some(button), field)
 }
 
-fn place_menu(app: &Atrium, id: &str, routes: bool) -> MenuItems {
+fn place_menu(app: &Snowkite, id: &str, routes: bool) -> MenuItems {
     let words = &t().session.simulator.settings;
     let mut menu = MenuItems::new(words.place);
     let Some(settings) = app.state.simulators.settings.of(id) else { return menu };
@@ -234,7 +234,7 @@ fn place_menu(app: &Atrium, id: &str, routes: bool) -> MenuItems {
     let item = |key: &str, name: &str, checked: bool| Item::new(name).key(format!("{PLACE}-{key}")).radio(checked).icon(if checked { icons::check() } else { el() });
     let goes = |place: Option<&str>| {
         let (id, place) = (id.to_owned(), place.map(str::to_owned));
-        move |app: &mut Atrium, tx: &mut Tx| {
+        move |app: &mut Snowkite, tx: &mut Tx| {
             if let Some(open) = app.simulator_settings.panels.get_mut(&id) {
                 open.place = None;
             }
@@ -256,10 +256,10 @@ fn place_menu(app: &Atrium, id: &str, routes: bool) -> MenuItems {
     menu.item(item("point", words.point, is_point(now)).on_select(move |app, tx| open_field(app, &of, |open| &mut open.place, PLACE, &start, tx)))
 }
 
-pub(super) fn link(app: &Atrium, id: &str, open: &Open) -> El {
+pub(super) fn link(app: &Snowkite, id: &str, open: &Open) -> El {
     let (theme, words) = (&app.look.theme, &t().session.simulator.settings);
     let (of, writing) = (id.to_owned(), open.link.is_some());
-    let button = Button::new(LINK, words.open_link).small().on_press(move |app: &mut Atrium, tx: &mut Tx| {
+    let button = Button::new(LINK, words.open_link).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         if !writing {
             open_field(app, &of, |open| &mut open.link, LINK, "", tx);
         } else if let Some(open) = app.simulator_settings.panels.get_mut(&of) {
@@ -290,16 +290,16 @@ pub(super) enum Added {
 /// How often the files on their way are looked for.
 const LOOK: Duration = Duration::from_millis(30);
 
-pub(super) fn media(app: &Atrium, id: &str, contacts: bool) -> El {
+pub(super) fn media(app: &Snowkite, id: &str, contacts: bool) -> El {
     let (theme, words) = (&app.look.theme, &t().session.simulator.settings);
     let adding = app.simulator_settings.adding.contains_key(id);
     let of = id.to_owned();
     let add = Button::new("simulator-media", if adding { words.adding } else { words.add }).icon(icons::plus()).small().disabled(adding);
-    let add = add.on_press(move |_: &mut Atrium, tx: &mut Tx| {
+    let add = add.on_press(move |_: &mut Snowkite, tx: &mut Tx| {
         let ends = MEDIA.iter().filter(|end| contacts || **end != "vcf").map(|end| (*end).to_owned()).collect();
         let options = FileDialogOptions { filters: vec![(words.media.to_owned(), ends)], ..FileDialogOptions::default() };
         let of = of.clone();
-        tx.open_files(options, move |app: &mut Atrium, result, tx| match result {
+        tx.open_files(options, move |app: &mut Snowkite, result, tx| match result {
             Ok(paths) => add_files(app, &of, paths.unwrap_or_default(), tx),
             Err(error) => app.warn(&error.to_string(), tx),
         });
@@ -307,7 +307,7 @@ pub(super) fn media(app: &Atrium, id: &str, contacts: bool) -> El {
     setting(&theme.colors, Some(icons::image()), words.media, Some(words.media_hint.to_owned()), Some(add.build(theme)), None)
 }
 
-fn add_files(app: &mut Atrium, id: &str, mut paths: Vec<PathBuf>, tx: &mut Tx) {
+fn add_files(app: &mut Snowkite, id: &str, mut paths: Vec<PathBuf>, tx: &mut Tx) {
     let words = &t().session.simulator.settings;
     if paths.is_empty() {
         return;
@@ -327,7 +327,7 @@ fn add_files(app: &mut Atrium, id: &str, mut paths: Vec<PathBuf>, tx: &mut Tx) {
 }
 
 /// Gives each device its files once all of them are with the server; true when some are, or did not get there.
-pub(super) fn take_added(app: &mut Atrium, tx: &mut Tx) -> bool {
+pub(super) fn take_added(app: &mut Snowkite, tx: &mut Tx) -> bool {
     let mut over = vec![];
     app.simulator_settings.adding.retain(|id, files| {
         let mut failed = false;
@@ -362,7 +362,7 @@ pub(super) fn take_added(app: &mut Atrium, tx: &mut Tx) -> bool {
 const ERASE: &str = "simulator-erase";
 const KEEP: &str = "simulator-erase-keep";
 
-fn asks_to_erase(app: &mut Atrium, id: &str, asks: bool, tx: &mut Tx) {
+fn asks_to_erase(app: &mut Snowkite, id: &str, asks: bool, tx: &mut Tx) {
     if let Some(open) = app.simulator_settings.panels.get_mut(id) {
         open.erasing = asks;
         // the button that was pressed goes
@@ -370,19 +370,19 @@ fn asks_to_erase(app: &mut Atrium, id: &str, asks: bool, tx: &mut Tx) {
     }
 }
 
-pub(super) fn erase(app: &Atrium, id: &str, owned: bool, erasing: bool) -> El {
+pub(super) fn erase(app: &Snowkite, id: &str, owned: bool, erasing: bool) -> El {
     let (theme, words) = (&app.look.theme, &t().session.simulator.settings);
     let (asked, kept, erased) = (id.to_owned(), id.to_owned(), id.to_owned());
     let choice = if erasing {
-        let keep = Button::new(KEEP, words.keep).small().on_press(move |app: &mut Atrium, tx: &mut Tx| asks_to_erase(app, &kept, false, tx));
-        let yes = Button::new("simulator-erase-yes", words.confirm_erase).small().tone(Tone::Danger).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        let keep = Button::new(KEEP, words.keep).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| asks_to_erase(app, &kept, false, tx));
+        let yes = Button::new("simulator-erase-yes", words.confirm_erase).small().tone(Tone::Danger).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             asks_to_erase(app, &erased, false, tx);
             act(app, &erased, SimulatorSettingsAction::Erase, tx);
         });
         row().gap(6.0).child(keep.build(theme)).child(yes.build(theme))
     } else {
         let erase = Button::new(ERASE, words.erase_button).small().disabled(!owned);
-        row().child(erase.on_press(move |app: &mut Atrium, tx: &mut Tx| asks_to_erase(app, &asked, true, tx)).build(theme))
+        row().child(erase.on_press(move |app: &mut Snowkite, tx: &mut Tx| asks_to_erase(app, &asked, true, tx)).build(theme))
     };
     let hint = if owned { words.erase_hint } else { words.erase_elsewhere };
     setting(&theme.colors, Some(icons::remove()), words.erase, Some(hint.to_owned()), Some(choice), None)

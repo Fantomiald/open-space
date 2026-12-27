@@ -467,7 +467,7 @@ const fastNote = (blocked: string) => {
   return notes[blocked] ?? t.composer.tune.fastBlocked.unknown;
 };
 
-/** "Opus 5.5", and Open Space's short name for Claude Code's default: its own ("Default (recommended)") is long for a chip. */
+/** "Opus 5.5", and Snowkite's short name for Claude Code's default: its own ("Default (recommended)") is long for a chip. */
 /** An agent's effort step, worded as Claude's when it is one of them. */
 const levelName = (id: string) => ((EFFORTS as readonly string[]).includes(id) ? t.composer.tune.effortSteps[id as Effort] : id);
 

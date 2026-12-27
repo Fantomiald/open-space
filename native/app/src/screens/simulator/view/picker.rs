@@ -1,11 +1,11 @@
 //! The devices to pick from: `DevicePicker` and `useDevices` of `src/command/SimulatorView.tsx`.
 
-use atrium_core::protocol::{AndroidSupport, DeviceFamily, SimulatorAction, SimulatorDevice, SimulatorSupport};
-use atrium_core::rules::simulator::MAX_SIMULATORS;
-use atrium_core::state::simulator::pick::{DeviceGroup, Phone, device_groups};
-use atrium_core::words::t;
 use rune::{Cursor, Cx, El, ScrollSpec, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::protocol::{AndroidSupport, DeviceFamily, SimulatorAction, SimulatorDevice, SimulatorSupport};
+use snowkite_core::rules::simulator::MAX_SIMULATORS;
+use snowkite_core::state::simulator::pick::{DeviceGroup, Phone, device_groups};
+use snowkite_core::words::t;
 
 use super::{Picking, act, current, devices_of, follow, name_of, notes};
 use crate::kit::frames::{empty, view_bar};
@@ -13,19 +13,19 @@ use crate::kit::shown::skeleton_rows;
 use crate::kit::{Button, Choice, Field, icon_button, segmented};
 use crate::screens::decoration::ground::empty_in_halo;
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// The devices are asked for each time `shown` is about to be, and again once the server is back.
 pub(super) fn asks(shown: El, session: &str, key: &'static str) -> El {
     let (on, off) = (session.to_owned(), session.to_owned());
     shown
-        .on_mount(move |app: &mut Atrium, tx: &mut Tx| {
+        .on_mount(move |app: &mut Snowkite, tx: &mut Tx| {
             if let Some(open) = app.simulator.panels.get_mut(&on) {
                 (open.asking, open.asked) = (Some(key), false);
             }
             follow(app, tx);
         })
-        .on_unmount(move |app: &mut Atrium, _: &mut Tx| {
+        .on_unmount(move |app: &mut Snowkite, _: &mut Tx| {
             // what took its place asks for itself
             if let Some(open) = app.simulator.panels.get_mut(&off).filter(|open| open.asking == Some(key)) {
                 open.asking = None;
@@ -35,7 +35,7 @@ pub(super) fn asks(shown: El, session: &str, key: &'static str) -> El {
 
 const SEARCH: &str = "simulator-search";
 
-fn show(app: &mut Atrium, session: &str, picking: Picking, tx: &mut Tx) {
+fn show(app: &mut Snowkite, session: &str, picking: Picking, tx: &mut Tx) {
     if let Some(open) = app.simulator.panels.get_mut(session) {
         open.picking = Some(picking);
         open.query.clear();
@@ -45,22 +45,22 @@ fn show(app: &mut Atrium, session: &str, picking: Picking, tx: &mut Tx) {
 }
 
 /// The devices to put in the place of the current one.
-pub(super) fn open(app: &mut Atrium, session: &str, tx: &mut Tx) {
+pub(super) fn open(app: &mut Snowkite, session: &str, tx: &mut Tx) {
     show(app, session, Picking::Instead, tx);
 }
 
 /// The devices to put beside those running.
-pub(super) fn add(app: &mut Atrium, session: &str, tx: &mut Tx) {
+pub(super) fn add(app: &mut Snowkite, session: &str, tx: &mut Tx) {
     show(app, session, Picking::Beside, tx);
 }
 
-pub(super) fn open_button(app: &Atrium, session: &str, name: &str) -> El {
+pub(super) fn open_button(app: &Snowkite, session: &str, name: &str) -> El {
     let session = session.to_owned();
-    Button::new("simulator-choose", name).on_press(move |app: &mut Atrium, tx: &mut Tx| open(app, &session, tx)).build(&app.look.theme)
+    Button::new("simulator-choose", name).on_press(move |app: &mut Snowkite, tx: &mut Tx| open(app, &session, tx)).build(&app.look.theme)
 }
 
 /// Starts this device, or an empty copy of it, in the place of the current one or beside it.
-pub(super) fn pick(app: &mut Atrium, session: &str, device: &SimulatorDevice, copy: bool, tx: &mut Tx) {
+pub(super) fn pick(app: &mut Snowkite, session: &str, device: &SimulatorDevice, copy: bool, tx: &mut Tx) {
     let here = devices_of(app, session).into_iter().find(|id| app.state.simulators.all().get(id).is_some_and(|running| running.udid == device.udid));
     let id = current(app, session);
     let Some(open) = app.simulator.panels.get_mut(session) else { return };
@@ -74,12 +74,12 @@ pub(super) fn pick(app: &mut Atrium, session: &str, device: &SimulatorDevice, co
     act(app, &id, if copy { SimulatorAction::Copy { udid, beside } } else { SimulatorAction::Start { udid, beside } }, false, tx);
 }
 
-pub(super) fn view(app: &Atrium, session: &str, beside: bool, cx: &mut Cx<Atrium>) -> El {
+pub(super) fn view(app: &Snowkite, session: &str, beside: bool, cx: &mut Cx<Snowkite>) -> El {
     let (theme, words) = (&app.look.theme, &t().session.simulator);
     let c = &theme.colors;
     let Some(open) = app.simulator.panels.get(session) else { return el() };
     let (left, typed) = (session.to_owned(), session.to_owned());
-    let back = icon_button("simulator-back", words.back, icons::back()).on_press(move |app: &mut Atrium, _: &mut Tx| {
+    let back = icon_button("simulator-back", words.back, icons::back()).on_press(move |app: &mut Snowkite, _: &mut Tx| {
         if let Some(open) = app.simulator.panels.get_mut(&left) {
             open.picking = None;
         }
@@ -87,7 +87,7 @@ pub(super) fn view(app: &Atrium, session: &str, beside: bool, cx: &mut Cx<Atrium
     let search = Field::new(SEARCH, words.search, &open.query)
         .placeholder(words.search)
         .icon(icons::search())
-        .on_edit(move |app: &mut Atrium| &mut app.simulator.panels.entry(typed.clone()).or_default().query);
+        .on_edit(move |app: &mut Snowkite| &mut app.simulator.panels.entry(typed.clone()).or_default().query);
     let mut all = col().key("simulator-picker").w_full().grow(1.0).min_h(0.0);
     all = all.child(view_bar([back.build(theme), row().grow(1.0).min_w(0.0).child(search.build(theme))], theme));
     let ios = app.state.simulators.support() == SimulatorSupport::Ready;
@@ -98,7 +98,7 @@ pub(super) fn view(app: &Atrium, session: &str, beside: bool, cx: &mut Cx<Atrium
         let of = session.to_owned();
         let chosen = kinds.iter().position(|kind| *kind == open.platform);
         let switch = segmented("simulator-platform", words.platforms.label, names.map(|(key, name)| Choice::new(key, name)).into(), chosen);
-        let switch = switch.on_choose(move |app: &mut Atrium, at, _: &mut Tx| {
+        let switch = switch.on_choose(move |app: &mut Snowkite, at, _: &mut Tx| {
             if let Some(open) = app.simulator.panels.get_mut(&of) {
                 open.platform = kinds[at];
             }
@@ -145,7 +145,7 @@ pub(super) fn view(app: &Atrium, session: &str, beside: bool, cx: &mut Cx<Atrium
     asks(all.child(body), session, "simulator-picker")
 }
 
-fn section(app: &Atrium, session: &str, beside: bool, group: &DeviceGroup) -> El {
+fn section(app: &Snowkite, session: &str, beside: bool, group: &DeviceGroup) -> El {
     let c = &app.look.theme.colors;
     let title = group.version.unwrap_or(t().session.simulator.on).to_owned();
     let head = text(title.clone()).font(TextStyle::new(sizes::TEXT_2XS, sizes::MEDIUM)).color(c.text_muted).role("heading");
@@ -154,7 +154,7 @@ fn section(app: &Atrium, session: &str, beside: bool, group: &DeviceGroup) -> El
     col().key(format!("simulator-group-{title}")).w_full().role("group").label(title).child(head).children(rows)
 }
 
-fn device_row(app: &Atrium, session: &str, beside: bool, device: &SimulatorDevice, on: bool) -> El {
+fn device_row(app: &Snowkite, session: &str, beside: bool, device: &SimulatorDevice, on: bool) -> El {
     let (theme, words) = (&app.look.theme, &t().session.simulator);
     let c = &theme.colors;
     let holder = device.session_id.as_deref();
@@ -191,12 +191,12 @@ fn device_row(app: &Atrium, session: &str, beside: bool, device: &SimulatorDevic
     if !about.is_empty() {
         press = press.description(about);
     }
-    let press = press.on_press(move |app: &mut Atrium, tx: &mut Tx| pick(app, &of, &picked, false, tx)).build();
+    let press = press.on_press(move |app: &mut Snowkite, tx: &mut Tx| pick(app, &of, &picked, false, tx)).build();
     // a device of another session is left to it: an empty copy of it starts here
     let copies = (taken && device.platform.is_none()).then(|| {
         let (of, copied) = (session.to_owned(), device.clone());
         let copy = Button::new(format!("{key}-copy"), words.copy).small().icon(icons::copy()).help(format!("{}: {}", words.copy, device.name));
-        copy.on_press(move |app: &mut Atrium, tx: &mut Tx| pick(app, &of, &copied, true, tx)).build(theme)
+        copy.on_press(move |app: &mut Snowkite, tx: &mut Tx| pick(app, &of, &copied, true, tx)).build(theme)
     });
     let lacking = device.broken.as_ref().map(|broken| {
         let hint = text(words.broken_hint).font(sizes::CAPTION).color(c.text_muted).wrap();

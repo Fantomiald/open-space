@@ -7,17 +7,17 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
-use atrium_core::help::format::Locale;
-use atrium_core::net::link::{News, Outbox, news};
-use atrium_core::protocol::InspectView;
-use atrium_core::state::desk::PanelView;
 use futures::channel::mpsc::unbounded;
 use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime, col, el, row};
 use serde_json::{Value, json};
+use snowkite_core::help::format::Locale;
+use snowkite_core::net::link::{News, Outbox, news};
+use snowkite_core::protocol::InspectView;
+use snowkite_core::state::desk::PanelView;
 
 use super::ClaudeViews;
 use crate::theme::sizes;
-use crate::{Atrium, Panel};
+use crate::{Panel, Snowkite};
 
 thread_local! {
     /// it only moves when a test says so
@@ -29,7 +29,7 @@ pub(super) fn clock() -> Instant {
 }
 
 /// As the window draws them: the panel, and the meter at the bottom of it.
-fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn body(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let panel = match app.state.desk.ui().panel("a") {
         PanelView::Inspect(_) => ClaudeViews::of(app, "a", cx),
         _ => el().key("the-conversation"),
@@ -38,7 +38,7 @@ fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     col().w_full().h_full().child(col().w_full().grow(1.0).min_h(0.0).child(panel)).child(meter)
 }
 
-fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     crate::frame(body, app, cx)
 }
 
@@ -102,7 +102,7 @@ fn usage(plan: &str) -> Value {
 }
 
 struct Bench {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     up: Arc<AtomicBool>,
     sent: Receiver<String>,
 }
@@ -125,12 +125,12 @@ impl Bench {
         let (outbox, up, sent) = Outbox::kept();
         let (_, waiting) = unbounded();
         let size = (900., 1600.);
-        let mut spec = AppSpec::<Atrium>::without_init("Views", size, view);
+        let mut spec = AppSpec::<Snowkite>::without_init("Views", size, view);
         spec.poll = Some(crate::poll);
         spec.on_key = Some(crate::key);
         spec.fonts = sizes::FONTS;
         spec.families = sizes::FAMILIES;
-        let mut rt = spec.with_state(Atrium::new(outbox, waiting, None, None)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
+        let mut rt = spec.with_state(Snowkite::new(outbox, waiting, None, None)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
         rt.window_focus(true);
         rt.frame(0.0);
         let mut bench = Self { rt, up, sent };
@@ -322,7 +322,7 @@ fn a_window_that_may_not_act_only_shows_the_servers() {
     bench.says(json!({ "t": "hello", "sessions": [session(json!({}))], "preferences": { "language": "en" }, "device": { "id": "d", "name": "Phone", "scope": { "messages": ["inspect"], "preferences": [] } } }));
     bench.open(InspectView::Mcp);
     bench.answers(mcp(&servers()));
-    if atrium_core::state::store::scope::is_limited(bench.rt.state.state.store.scope()) {
+    if snowkite_core::state::store::scope::is_limited(bench.rt.state.state.store.scope()) {
         assert_eq!(bench.has("button", "Reconnect") + bench.has("button", "Turn off"), 0);
     } else {
         panic!("the window is not held to a scope");
@@ -463,7 +463,7 @@ fn without_a_plan_the_cost_is_the_one_paid() {
     let mut bench = Bench::new();
     bench.open(InspectView::Usage);
     bench.answers(usage(""));
-    assert!(bench.reads(atrium_core::words::t().session.usage.no_plan) && !bench.reads(atrium_core::words::t().session.usage.cost_note));
+    assert!(bench.reads(snowkite_core::words::t().session.usage.no_plan) && !bench.reads(snowkite_core::words::t().session.usage.cost_note));
 }
 
 /// The language is one for all the tests of a run: French is asked for by hand.

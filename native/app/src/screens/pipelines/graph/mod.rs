@@ -5,7 +5,7 @@
 //! The page reads and changes the draft with [`draft`], [`change`], [`problem`] and [`saving`], and makes a new pipeline
 //! with the id [`NEW`], then [`create`].
 //!
-//! Where the cards go and which links there are is `atrium_core::state::teams::graph`; what Rune's node graph gives and what
+//! Where the cards go and which links there are is `snowkite_core::state::teams::graph`; what Rune's node graph gives and what
 //! is missing in it: `docs/native/graph.md`.
 
 mod add;
@@ -20,15 +20,15 @@ mod tests;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use atrium_core::protocol::TeamInput;
-use atrium_core::state::teams::Change as Teams;
-use atrium_core::state::teams::graph as shapes;
-use atrium_core::state::teams::graph::{LEAD, START};
-use atrium_core::state::teams::{edit, runs};
-use atrium_core::state::{Change, Effects, store};
-use atrium_core::words::t;
 use rune::{Cx, DragHandler, El, Key, KeyEvent, LineCap, PointerButton, Shape, Tx, canvas, col, el, row, text};
 use rune_kit::headless::node_graph::{GridStyle, NodeGraph, NodeGraphLook, PortStyle, eval_cubic};
+use snowkite_core::protocol::TeamInput;
+use snowkite_core::state::teams::Change as Teams;
+use snowkite_core::state::teams::graph as shapes;
+use snowkite_core::state::teams::graph::{LEAD, START};
+use snowkite_core::state::teams::{edit, runs};
+use snowkite_core::state::{Change, Effects, store};
+use snowkite_core::words::t;
 
 use crate::kit::autosave::{Saving, Status};
 use crate::kit::{Button, icon_button, over};
@@ -37,7 +37,7 @@ use crate::screens::pipelines::page;
 use crate::screens::shared::marks::can;
 use crate::screens::window::out;
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, Place, icons};
+use crate::{Place, Snowkite, icons};
 
 use board::{ADD, Aim, Board, Did, GHOST, GRID, PAUSE};
 use cards::Scene;
@@ -57,7 +57,7 @@ const NARROW: f32 = 960.0;
 const SHEET: f32 = 0.72;
 
 /// Told the id of a step, or of an agent.
-pub type Go = Rc<dyn Fn(&mut Atrium, &str, &mut Tx)>;
+pub type Go = Rc<dyn Fn(&mut Snowkite, &str, &mut Tx)>;
 
 /// What its page puts around the editor.
 #[derive(Default)]
@@ -115,29 +115,29 @@ impl Graph {
     }
 }
 
-fn manages(app: &Atrium) -> bool {
+fn manages(app: &Snowkite) -> bool {
     can(&app.state.store, "saveTeam", None)
 }
 
 /// Does something to a board, with the rest of the app at hand. None when it is gone.
-fn on<R>(app: &mut Atrium, id: &str, act: impl FnOnce(&mut Board, &mut Atrium) -> R) -> Option<R> {
+fn on<R>(app: &mut Snowkite, id: &str, act: impl FnOnce(&mut Board, &mut Snowkite) -> R) -> Option<R> {
     let mut board = app.graph.boards.remove(id)?;
     let answer = act(&mut board, app);
     app.graph.boards.insert(id.to_owned(), board);
     Some(answer)
 }
 
-fn sync(board: &mut Board, app: &Atrium) {
+fn sync(board: &mut Board, app: &Snowkite) {
     board.sync(&app.state, manages(app) && board.draft.is_some(), &app.look.theme.colors);
 }
 
 /// The draft of this pipeline as changed in the editor, none while it was never shown.
-pub fn draft<'a>(app: &'a Atrium, team: &str) -> Option<&'a TeamInput> {
+pub fn draft<'a>(app: &'a Snowkite, team: &str) -> Option<&'a TeamInput> {
     app.graph.boards.get(team)?.draft.as_ref().map(|draft| &draft.input)
 }
 
 /// Changes the draft, in one step back. `field`: the one it was typed in, none for a click.
-pub fn change(app: &mut Atrium, team: &str, next: TeamInput, field: Option<&str>, tx: &mut Tx) {
+pub fn change(app: &mut Snowkite, team: &str, next: TeamInput, field: Option<&str>, tx: &mut Tx) {
     on(app, team, |board, app| {
         if board.draft.as_mut().is_some_and(|draft| draft.change(next, field, tx)) {
             sync(board, app);
@@ -147,14 +147,14 @@ pub fn change(app: &mut Atrium, team: &str, next: TeamInput, field: Option<&str>
 }
 
 /// The canvas and the settings of its page show one pipeline: what changed here is told there.
-fn tell_page(app: &mut Atrium, team: &str, field: Option<&str>, tx: &mut Tx) {
+fn tell_page(app: &mut Snowkite, team: &str, field: Option<&str>, tx: &mut Tx) {
     if let Some(next) = draft(app, team).cloned() {
         page::from_canvas(app, team, &next, field, tx);
     }
 }
 
 /// The settings gave this draft to the server: the canvas, which holds the same, has nothing left to send.
-pub(super) fn sent_by_page(app: &mut Atrium, team: &str, sent: &TeamInput, tx: &mut Tx) {
+pub(super) fn sent_by_page(app: &mut Snowkite, team: &str, sent: &TeamInput, tx: &mut Tx) {
     if let Some(draft) = app.graph.boards.get_mut(team).and_then(|board| board.draft.as_mut()).filter(|draft| draft.input == *sent) {
         // already given: nothing goes, and the note says it is saved
         let _ = draft.save.flush(&draft.input, tx, |_| Saving::Sent);
@@ -162,18 +162,18 @@ pub(super) fn sent_by_page(app: &mut Atrium, team: &str, sent: &TeamInput, tx: &
 }
 
 /// Why the last change was not taken, or why the pipeline cannot be created.
-pub fn problem<'a>(app: &'a Atrium, team: &str) -> Option<&'a str> {
+pub fn problem<'a>(app: &'a Snowkite, team: &str) -> Option<&'a str> {
     app.graph.boards.get(team)?.draft.as_ref()?.problem.as_deref()
 }
 
 /// Where its saving stands, and whether it was saved a moment ago: what `kit::shown::save_note` takes.
-pub fn saving<'a>(app: &'a Atrium, team: &str) -> Option<(&'a Status, bool)> {
+pub fn saving<'a>(app: &'a Snowkite, team: &str) -> Option<(&'a Status, bool)> {
     let draft = app.graph.boards.get(team)?.draft.as_ref().filter(|draft| draft.id.is_some())?;
     Some((draft.save.status(), draft.save.just_saved()))
 }
 
 /// Asks the server for the new pipeline, the draft [`NEW`]. False when it cannot be made: [`problem`] says why.
-pub fn create(app: &mut Atrium, tx: &mut Tx) -> bool {
+pub fn create(app: &mut Snowkite, tx: &mut Tx) -> bool {
     let mut effects = Effects::default();
     let made = on(app, NEW, |board, app| board.draft.as_mut().is_some_and(|draft| draft.create(&mut app.state, &mut effects)));
     app.apply(effects, tx);
@@ -181,14 +181,14 @@ pub fn create(app: &mut Atrium, tx: &mut Tx) -> bool {
 }
 
 /// Opens the panel of a step, of the lead (`lead`), or none.
-fn open(app: &mut Atrium, id: &str, card: Option<String>) {
+fn open(app: &mut Snowkite, id: &str, card: Option<String>) {
     on(app, id, |board, app| {
         board.show(card);
         sync(board, app);
     });
 }
 
-fn start_adding(app: &mut Atrium, id: &str, at: Option<AddAt>, tx: &mut Tx) {
+fn start_adding(app: &mut Snowkite, id: &str, at: Option<AddAt>, tx: &mut Tx) {
     let adds = at.is_some();
     on(app, id, |board, app| {
         board.add(at);
@@ -203,7 +203,7 @@ fn start_adding(app: &mut Atrium, id: &str, at: Option<AddAt>, tx: &mut Tx) {
 }
 
 /// Keeps what the hand did.
-fn did(app: &mut Atrium, id: &str, did: Did, tx: &mut Tx) {
+fn did(app: &mut Snowkite, id: &str, did: Did, tx: &mut Tx) {
     match did {
         Did::Nothing => {
             on(app, id, |board, app| sync(board, app));
@@ -229,7 +229,7 @@ fn did(app: &mut Atrium, id: &str, did: Did, tx: &mut Tx) {
     }
 }
 
-fn step_back(app: &mut Atrium, id: &str, back: bool, tx: &mut Tx) {
+fn step_back(app: &mut Snowkite, id: &str, back: bool, tx: &mut Tx) {
     on(app, id, |board, app| {
         if board.draft.as_mut().is_some_and(|draft| draft.step(back, tx)) {
             board.forget_gone();
@@ -240,19 +240,19 @@ fn step_back(app: &mut Atrium, id: &str, back: bool, tx: &mut Tx) {
 }
 
 /// Another step like this one, open.
-fn duplicate(app: &mut Atrium, id: &str, step: &str, tx: &mut Tx) -> bool {
+fn duplicate(app: &mut Snowkite, id: &str, step: &str, tx: &mut Tx) -> bool {
     let Some((team, copy)) = draft(app, id).and_then(|team| duplicated(team, step)) else { return false };
     did(app, id, Did::Added(Box::new(team), copy), tx);
     true
 }
 
-fn remove(app: &mut Atrium, id: &str, step: &str, tx: &mut Tx) {
+fn remove(app: &mut Snowkite, id: &str, step: &str, tx: &mut Tx) {
     let Some(team) = draft(app, id).map(|team| edit::without_member(team, step)) else { return };
     change(app, id, team, None, tx);
     open(app, id, None);
 }
 
-fn remove_wait(app: &mut Atrium, id: &str, step: &str, tx: &mut Tx) {
+fn remove_wait(app: &mut Snowkite, id: &str, step: &str, tx: &mut Tx) {
     let Some(team) = draft(app, id).map(|team| edit::with_wait(team, step, None)) else { return };
     change(app, id, team, None, tx);
     open(app, id, None);
@@ -271,7 +271,7 @@ fn command(event: &KeyEvent) -> Option<char> {
 }
 
 /// The keys of the editor, wherever the keyboard is in its window but in a text. `ahead`: before the element that has it.
-fn keys(app: &mut Atrium, id: &str, event: &KeyEvent, ahead: bool, tx: &mut Tx) -> bool {
+fn keys(app: &mut Snowkite, id: &str, event: &KeyEvent, ahead: bool, tx: &mut Tx) -> bool {
     if !manages(app) || app.menus.is_open() {
         return false;
     }
@@ -339,7 +339,7 @@ fn keys(app: &mut Atrium, id: &str, event: &KeyEvent, ahead: bool, tx: &mut Tx) 
 
 /// Escape closes one thing at a time, as the page: what is being added, a wait, the link picked, the panel, the cards
 /// picked.
-fn escaped(app: &mut Atrium, id: &str, typing: bool, tx: &mut Tx) -> bool {
+fn escaped(app: &mut Snowkite, id: &str, typing: bool, tx: &mut Tx) -> bool {
     if typing {
         tx.blur();
         return true;
@@ -362,11 +362,11 @@ fn escaped(app: &mut Atrium, id: &str, typing: bool, tx: &mut Tx) -> bool {
 }
 
 impl Place for Graph {
-    fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         alone(app, cx)
     }
 
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         let ids: Vec<String> = app.graph.boards.keys().cloned().collect();
         match change {
             Change::Store(store::Change::Server) => app.graph.heard = false,
@@ -408,7 +408,7 @@ impl Place for Graph {
         }
     }
 
-    fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
         let mut changed = false;
         let ids: Vec<String> = app.graph.boards.keys().cloned().collect();
         let (mut effects, mut sent) = (Effects::default(), Vec::new());
@@ -440,7 +440,7 @@ impl Place for Graph {
         changed
     }
 
-    fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+    fn key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
         let window = tx.window_key().map(str::to_owned);
         let shown = app.graph.boards.iter().find(|(_, board)| board.mounted && board.draft.is_some() && board.window == window).map(|(id, _)| id.clone());
         shown.is_some_and(|id| keys(app, &id, event, false, tx))
@@ -448,12 +448,12 @@ impl Place for Graph {
 }
 
 /// The editor of one pipeline ([`NEW`]: one being made), on its page.
-pub fn editor(app: &Atrium, team: &str, cx: &mut Cx<Atrium>) -> El {
+pub fn editor(app: &Snowkite, team: &str, cx: &mut Cx<Snowkite>) -> El {
     editor_in(app, team, Around::default(), cx)
 }
 
 /// The editor with what its page puts around it.
-pub fn editor_in(app: &Atrium, team: &str, around: Around, cx: &mut Cx<Atrium>) -> El {
+pub fn editor_in(app: &Snowkite, team: &str, around: Around, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let board = app.graph.boards.get(team).filter(|board| board.mounted);
@@ -483,23 +483,23 @@ pub fn editor_in(app: &Atrium, team: &str, around: Around, cx: &mut Cx<Atrium>) 
         .key(format!("editor-{team}"))
         .role("region")
         .label(t().teams.flow.label)
-        .on_key_preview(move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| keys(app, &ahead, event, true, tx))
-        .on_unmount(move |app: &mut Atrium, tx: &mut Tx| close(app, &closed, tx));
+        .on_key_preview(move |app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| keys(app, &ahead, event, true, tx))
+        .on_unmount(move |app: &mut Snowkite, tx: &mut Tx| close(app, &closed, tx));
     over(all, layer)
 }
 
 /// What is open on the canvas of `team`, for a page that puts it in a column of its own. The keys of the canvas
 /// (Escape) work in it too.
-pub fn opened(app: &Atrium, team: &str, layer: &mut Vec<El>, cx: &mut Cx<Atrium>) -> Option<El> {
+pub fn opened(app: &Snowkite, team: &str, layer: &mut Vec<El>, cx: &mut Cx<Snowkite>) -> Option<El> {
     let board = app.graph.boards.get(team).filter(|board| board.mounted && manages(app))?;
     let panel = panel::panel(app, board, None, layer, cx)?;
     let id = team.to_owned();
     let all = col().key("pipe-opened").w_full().h_full().min_h(0.0).child(panel);
-    Some(all.on_key_preview(move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| keys(app, &id, event, true, tx)))
+    Some(all.on_key_preview(move |app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| keys(app, &id, event, true, tx)))
 }
 
 /// The editor is closed: what waited is saved now. What cannot be is kept, and sent once it can.
-fn close(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn close(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     app.graph.waiting.remove(id);
     if id == NEW {
         app.graph.boards.remove(id);
@@ -519,7 +519,7 @@ fn close(app: &mut Atrium, id: &str, tx: &mut Tx) {
 }
 
 /// [`Draft::send`], with what left added to `sent`: the settings of its page hold the same.
-fn send(draft: &mut Draft, app: &mut Atrium, now: bool, effects: &mut Effects, sent: &mut Vec<(String, TeamInput)>, tx: &mut Tx) -> bool {
+fn send(draft: &mut Draft, app: &mut Snowkite, now: bool, effects: &mut Effects, sent: &mut Vec<(String, TeamInput)>, tx: &mut Tx) -> bool {
     let waited = *draft.save.status() != Status::Saved;
     let shown = draft.send(&mut app.state, app.graph.heard, now, effects, tx);
     if waited
@@ -532,7 +532,7 @@ fn send(draft: &mut Draft, app: &mut Atrium, now: bool, effects: &mut Effects, s
 }
 
 /// The pane is drawn, this large: its board is made, or taken up again.
-fn mounted(app: &mut Atrium, id: &str, pane: Pane, tx: &mut Tx) {
+fn mounted(app: &mut Snowkite, id: &str, pane: Pane, tx: &mut Tx) {
     if !app.graph.boards.contains_key(id) {
         let runs = &app.state.teams.pipelines().runs;
         let made = match pane.run {
@@ -572,9 +572,9 @@ fn mounted(app: &mut Atrium, id: &str, pane: Pane, tx: &mut Tx) {
 }
 
 /// The canvas showing a run, in a column: a step opens its session.
-pub fn run(app: &Atrium, run: &str, cx: &mut Cx<Atrium>) -> El {
+pub fn run(app: &Snowkite, run: &str, cx: &mut Cx<Snowkite>) -> El {
     let (open, go) = (run.to_owned(), run.to_owned());
-    let open: Go = Rc::new(move |app: &mut Atrium, step: &str, tx: &mut Tx| {
+    let open: Go = Rc::new(move |app: &mut Snowkite, step: &str, tx: &mut Tx| {
         let run = app.state.teams.pipelines().runs.iter().find(|run| run.id == open);
         let lead = run.and_then(|run| run.lead_session_id.clone()).unwrap_or_default();
         let own = if step == LEAD { Some(lead.clone()) } else { run.and_then(|run| run.members.iter().find(|member| member.member_id == step)?.session_id.clone()) };
@@ -583,7 +583,7 @@ pub fn run(app: &Atrium, run: &str, cx: &mut Cx<Atrium>) -> El {
             out::team_tab(app, &open, &from, Some(&own), &lead, tx);
         }
     });
-    let go: Go = Rc::new(move |app: &mut Atrium, step: &str, tx: &mut Tx| {
+    let go: Go = Rc::new(move |app: &mut Snowkite, step: &str, tx: &mut Tx| {
         let (_, effects) = app.state.edit(|state, effects| state.teams.approve_member(&state.store, &go, step, "", true, effects));
         app.apply(effects, tx);
     });
@@ -591,11 +591,11 @@ pub fn run(app: &Atrium, run: &str, cx: &mut Cx<Atrium>) -> El {
 }
 
 /// The canvas showing a run as its room asks.
-pub fn run_in(app: &Atrium, run: &str, how: Run, cx: &mut Cx<Atrium>) -> El {
+pub fn run_in(app: &Snowkite, run: &str, how: Run, cx: &mut Cx<Snowkite>) -> El {
     let board = app.graph.boards.get(run).filter(|board| board.mounted && board.upright == how.upright);
     let closed = run.to_owned();
     col().key(format!("run-{run}")).role("region").label(t().teams.flow.label).w_full().h_full().min_h(0.0).child(flow(app, run, board, Some(&how), false, cx)).on_unmount(
-        move |app: &mut Atrium, _: &mut Tx| {
+        move |app: &mut Snowkite, _: &mut Tx| {
             app.graph.waiting.remove(&closed);
             app.graph.boards.remove(&closed);
         },
@@ -603,12 +603,12 @@ pub fn run_in(app: &Atrium, run: &str, how: Run, cx: &mut Cx<Atrium>) -> El {
 }
 
 /// The canvas and what floats on it. `how`: a run's.
-fn flow(app: &Atrium, id: &str, board: Option<&Board>, how: Option<&Run>, foot: bool, cx: &mut Cx<Atrium>) -> El {
+fn flow(app: &Snowkite, id: &str, board: Option<&Board>, how: Option<&Run>, foot: bool, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let (key, run) = (id.to_owned(), how.map(|how| how.upright));
     let pane = col().key(format!("pane-{id}")).w_full().grow(1.0).min_h(0.0).fill(c.canvas).clip_soft(0.0);
-    let pane = pane.on_layout_tx(move |app: &mut Atrium, rect, tx| {
+    let pane = pane.on_layout_tx(move |app: &mut Snowkite, rect, tx| {
         let window = tx.window_key().map(str::to_owned);
         mounted(app, &key, Pane { run, rect, window }, tx);
     });
@@ -633,7 +633,7 @@ fn flow(app: &Atrium, id: &str, board: Option<&Board>, how: Option<&Run>, foot: 
     look.edge_width = 1.5;
     let (lens, changes, pressed) = (id.to_owned(), id.to_owned(), id.to_owned());
     let opens = how.map(|how| how.open.clone());
-    let graph = NodeGraph::new(move |app: &mut Atrium| &mut app.graph.board(&lens).canvas)
+    let graph = NodeGraph::new(move |app: &mut Snowkite| &mut app.graph.board(&lens).canvas)
         .key(board.key())
         .label(t().teams.flow.label)
         .grid(GridStyle::Dots { spacing: GRID })
@@ -645,12 +645,12 @@ fn flow(app: &Atrium, id: &str, board: Option<&Board>, how: Option<&Run>, foot: 
         .focusable_edges(manages)
         .read_only(!manages)
         .port_style_for(|_, _| PortStyle::new().with_hit_size(14.0))
-        .on_change(move |app: &mut Atrium, moved, tx| {
+        .on_change(move |app: &mut Snowkite, moved, tx| {
             if let Some(team) = on(app, &changes, |board, _| board.changed_on_canvas(moved, tx)).flatten() {
                 change(app, &changes, team, None, tx);
             }
         })
-        .on_node_activate(move |app: &mut Atrium, card, tx| match (card.as_str(), &opens) {
+        .on_node_activate(move |app: &mut Snowkite, card, tx| match (card.as_str(), &opens) {
             (START | GHOST, _) => {}
             (ADD, _) => start_adding(app, &pressed, Some(AddAt::after(START)), tx),
             (card, Some(opens)) => opens(app, card, tx),
@@ -672,7 +672,7 @@ fn flow(app: &Atrium, id: &str, board: Option<&Board>, how: Option<&Run>, foot: 
             |_, _| el(),
         );
     let ground = id.to_owned();
-    let graph = graph.chain_on_drag_handler(DragHandler::new(move |app: &mut Atrium, drag: &mut rune::Drag, tx: &mut Tx| {
+    let graph = graph.chain_on_drag_handler(DragHandler::new(move |app: &mut Snowkite, drag: &mut rune::Drag, tx: &mut Tx| {
         let clicked = on(app, &ground, |board, _| board.grounded(drag, tx)).unwrap_or_default();
         if clicked && app.graph.boards.get(&ground).is_some_and(|board| board.ui.open.is_some() || board.ui.adding.is_some()) {
             on(app, &ground, |board, app| {
@@ -699,7 +699,7 @@ fn flow(app: &Atrium, id: &str, board: Option<&Board>, how: Option<&Run>, foot: 
 /// The canvas with the menu of what is under the pointer; on the ground, a step is added there.
 fn menu(id: &str, graph: El) -> El {
     let (key, aimed) = (id.to_owned(), id.to_owned());
-    let area = col().w_full().h_full().child(graph).on_any_press(move |app: &mut Atrium, button, point, tx: &mut Tx| {
+    let area = col().w_full().h_full().child(graph).on_any_press(move |app: &mut Snowkite, button, point, tx: &mut Tx| {
         let shown = app.graph.boards.get(&aimed).is_some_and(|board| {
             board.mounted && board.rect.is_some_and(|[x, y, width, height]| (x..x + width).contains(&point.window_x) && (y..y + height).contains(&point.window_y))
         });
@@ -707,7 +707,7 @@ fn menu(id: &str, graph: El) -> El {
             return;
         }
         let id = aimed.clone();
-        tx.elements_at(point.window_x, point.window_y, move |app: &mut Atrium, stack, tx| {
+        tx.elements_at(point.window_x, point.window_y, move |app: &mut Snowkite, stack, tx| {
             let keys: Vec<String> = stack.iter().filter_map(|one| one.key().map(str::to_owned)).collect();
             let graph = format!("flow-{id}");
             let over = |key: &String| ["tools-", "flow-prompt", "flow-beside"].iter().any(|start| key.starts_with(start));
@@ -725,11 +725,11 @@ fn menu(id: &str, graph: El) -> El {
     context_menu(format!("flow-menu-{id}"), area, move |app| rows(app, &key))
 }
 
-fn rows(app: &Atrium, id: &str) -> MenuItems {
+fn rows(app: &Snowkite, id: &str) -> MenuItems {
     let words = &t().teams.flow;
     let menu = MenuItems::new(words.label);
     let Some((board, aim)) = app.graph.boards.get(id).and_then(|board| Some((board, board.ui.aimed.clone()?))) else { return menu };
-    let item = |label: &str, icon: El, act: fn(&mut Atrium, &str, &str, &mut Tx), what: &str| {
+    let item = |label: &str, icon: El, act: fn(&mut Snowkite, &str, &str, &mut Tx), what: &str| {
         let (id, what) = (id.to_owned(), what.to_owned());
         Item::new(label).icon(icon).on_select(move |app, tx| act(app, &id, &what, tx))
     };
@@ -791,17 +791,17 @@ fn floating(theme: &Theme) -> El {
     row().items_center().gap(2.0).padding(4.0).radius(sizes::RADIUS_LG).border(1.0, c.line).fill(c.field).shadow(16.0, 40.0, c.shade_3)
 }
 
-fn tools(app: &Atrium, id: &str, board: &Board, manages: bool, foot: bool) -> El {
+fn tools(app: &Snowkite, id: &str, board: &Board, manages: bool, foot: bool) -> El {
     let theme = &app.look.theme;
     let words = &t().teams.flow;
     let mac = cfg!(target_os = "macos");
     let mut line = floating(theme).key(format!("tools-{id}"));
-    let button = |name: &str, label: &str, icon: El, act: fn(&mut Atrium, &str, &mut Tx)| {
+    let button = |name: &str, label: &str, icon: El, act: fn(&mut Snowkite, &str, &mut Tx)| {
         let id = id.to_owned();
-        icon_button(format!("{name}-{id}"), label, icon).on_press(move |app: &mut Atrium, tx: &mut Tx| act(app, &id, tx))
+        icon_button(format!("{name}-{id}"), label, icon).on_press(move |app: &mut Snowkite, tx: &mut Tx| act(app, &id, tx))
     };
     if let Some(draft) = board.draft.as_ref().filter(|_| manages) {
-        let help = |words: &str, key: &str| format!("{words} ({})", atrium_core::help::platform::shortcut(mac, key));
+        let help = |words: &str, key: &str| format!("{words} ({})", snowkite_core::help::platform::shortcut(mac, key));
         let undo = button("undo", words.undo, icons::undo(), |app, id, tx| step_back(app, id, true, tx)).disabled(!draft.undo.can_undo()).help(help(words.undo, "Z"));
         let redo = button("redo", words.redo, icons::redo(), |app, id, tx| step_back(app, id, false, tx)).disabled(!draft.undo.can_redo()).help(help(words.redo, "⇧Z"));
         line = line.child(undo.build(theme)).child(redo.build(theme)).child(el().px(2.0).child(el().w(1.0).h(20.0).fill(theme.colors.tint_2)));
@@ -859,8 +859,8 @@ pub fn refusal_words(why: shapes::Refusal) -> &'static str {
 }
 
 /// Where the whole run stands, over the canvas.
-fn standing(app: &Atrium, run: &atrium_core::protocol::TeamRun, team: &TeamInput) -> El {
-    use atrium_core::protocol::{MemberStep, PostKind, Verdict};
+fn standing(app: &Snowkite, run: &snowkite_core::protocol::TeamRun, team: &TeamInput) -> El {
+    use snowkite_core::protocol::{MemberStep, PostKind, Verdict};
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().teams.flow;
@@ -904,7 +904,7 @@ fn standing(app: &Atrium, run: &atrium_core::protocol::TeamRun, team: &TeamInput
 }
 
 /// `--part graph`: the pipelines and their runs, one shown.
-fn alone(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn alone(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let state = app.state.teams.pipelines();
     let (team, run) = &app.graph.part;
@@ -914,7 +914,7 @@ fn alone(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
         return el().key("graph").role("status").label(words).padding(16.0).child(text(words).font(sizes::BODY).color(theme.colors.text_secondary).a11y_hidden());
     };
     let to = |key: String, name: &str, on: bool, team: String, run: Option<String>| {
-        Button::new(key, name).pressed(on).on_press(move |app: &mut Atrium, _: &mut Tx| app.graph.part = (Some(team.clone()), run.clone())).build(theme)
+        Button::new(key, name).pressed(on).on_press(move |app: &mut Snowkite, _: &mut Tx| app.graph.part = (Some(team.clone()), run.clone())).build(theme)
     };
     let mut bar = row().w_full().px(8.0).py(6.0).gap(6.0);
     for each in &state.teams {

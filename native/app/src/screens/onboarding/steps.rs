@@ -1,14 +1,14 @@
 //! The five steps of the first start, as the page draws them.
 
-use atrium_core::help::format::{capitalized, home_relative};
-use atrium_core::protocol::{ClientMessage, Isolate, Language, RootSuggestion};
-use atrium_core::rules::providers::{AskMode, is_built_in};
-use atrium_core::state::accounts::setup::{SetupAgent, SetupState, install_command, sign_in_line};
-use atrium_core::state::desk::ToastKind;
-use atrium_core::words::t;
 use rune::{Align, Color, Cursor, Cx, El, IntoPressHandler, Key, LiveRegion, ScrollSpec, Shadow, TextStyle, Transition, Tx, col, el, row, text};
 use rune_kit::headless;
 use rune_kit::headless::text_field::TextField;
+use snowkite_core::help::format::{capitalized, home_relative};
+use snowkite_core::protocol::{ClientMessage, Isolate, Language, RootSuggestion};
+use snowkite_core::rules::providers::{AskMode, is_built_in};
+use snowkite_core::state::accounts::setup::{SetupAgent, SetupState, install_command, sign_in_line};
+use snowkite_core::state::desk::ToastKind;
+use snowkite_core::words::t;
 
 use super::setup::{self, Draft, Facts, List, STAGE, STEPS};
 use super::{cover, look};
@@ -17,7 +17,7 @@ use crate::icons::{self, fibre::fibre, marks};
 use crate::kit::{Opt, over, select, switch};
 use crate::screens::accounts::agents;
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, kit};
+use crate::{Snowkite, kit};
 
 /// The rem of the page.
 const REM: f32 = 16.0;
@@ -48,7 +48,7 @@ struct Room {
 }
 
 struct Draw<'a> {
-    app: &'a Atrium,
+    app: &'a Snowkite,
     theme: &'a Theme,
     draft: &'a Draft,
     facts: Facts,
@@ -77,7 +77,7 @@ fn inset(width: f32, color: Color) -> Shadow {
     Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: width, color, inset: true }
 }
 
-pub fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+pub fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let setup = &app.onboarding.setup;
     let draft = setup.draft.as_ref()?;
     let theme = look::classic();
@@ -106,7 +106,7 @@ pub fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     let body = body.opacity_motion(sizes::ease(setup::LEAVE)).blur_motion(sizes::ease(setup::LEAVE)).scale_motion(sizes::ease(setup::LEAVE));
     if setup.catalog {
         let title = t().common.accounts.agents.others;
-        let close = |app: &mut Atrium, tx: &mut Tx| {
+        let close = |app: &mut Snowkite, tx: &mut Tx| {
             app.onboarding.setup.catalog = false;
             tx.focus(STAGE, false);
         };
@@ -120,7 +120,7 @@ pub fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
 }
 
 /// What the window says at its top: this screen covers the messages there.
-fn notices(app: &Atrium, width: f32) -> Option<El> {
+fn notices(app: &Snowkite, width: f32) -> Option<El> {
     let c = &app.look.theme.colors;
     let toasts = &app.state.desk.ui().toasts;
     let gone = app.state.store.gone().then_some(t().common.notices.stopped);
@@ -141,7 +141,7 @@ fn notices(app: &Atrium, width: f32) -> Option<El> {
                 ToastKind::Success => c.reply,
                 ToastKind::Info => c.text_muted,
             };
-            let dismiss = move |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.dismiss_toast(id));
+            let dismiss = move |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.dismiss_toast(id));
             press(format!("setup-toast-{id}"), &toast.text, line(&toast.text, dot), dismiss).live_region(LiveRegion::Polite)
         })
         .collect();
@@ -162,7 +162,7 @@ impl Draw<'_> {
             if here { tile.fill(c.tint_1) } else { tile }
         };
         let places = card()
-            .child(col().pt(10.0).pb(4.0).child(marks::atrium(22.0).color(c.text)))
+            .child(col().pt(10.0).pb(4.0).child(marks::snowkite(22.0).color(c.text)))
             .child(col().py(4.0).child(el().w(24.0).h(1.0).fill(c.tint_2)))
             .child(tile(icons::sessions(), true))
             .child(tile(icons::pipeline(), false))
@@ -176,7 +176,7 @@ impl Draw<'_> {
     }
 
     /// The card the steps are on. It has the keyboard while no control has.
-    fn stage(&self, cx: &mut Cx<Atrium>, layer: &mut Vec<El>) -> El {
+    fn stage(&self, cx: &mut Cx<Snowkite>, layer: &mut Vec<El>) -> El {
         let c = &self.theme.colors;
         let step = self.draft.step;
         let way = if self.app.onboarding.setup.forward { 18.0 } else { -18.0 };
@@ -246,8 +246,8 @@ impl Draw<'_> {
         let open = self.app.onboarding.setup.list == Some(List::Language);
         let chosen = select("setup-language", t().settings.language, languages, Some(now), open)
             .list_width(160.0)
-            .on_open(|app: &mut Atrium, open, _: &mut Tx| app.onboarding.setup.list = open.then_some(List::Language))
-            .on_choose(|app: &mut Atrium, id, tx: &mut Tx| setup::speak(app, Language::from(id), tx));
+            .on_open(|app: &mut Snowkite, open, _: &mut Tx| app.onboarding.setup.list = open.then_some(List::Language))
+            .on_choose(|app: &mut Snowkite, id, tx: &mut Tx| setup::speak(app, Language::from(id), tx));
         let side = if self.room.small { 16.0 } else { 22.0 };
         row().w_full().h(TOP).px(side).items_center().justify_between().child(crumb).child(row().w(104.0).child(chosen.build(self.theme, layer)))
     }
@@ -257,7 +257,7 @@ impl Draw<'_> {
         let words = &t().onboarding;
         let step = self.draft.step;
         let blocked = step == 0 && self.facts.blocked();
-        let quiet = |key: &str, name: &'static str, pressed: fn(&mut Atrium, &mut Tx)| {
+        let quiet = |key: &str, name: &'static str, pressed: fn(&mut Snowkite, &mut Tx)| {
             let words = text(name).font(font(13.5, sizes::MEDIUM)).color(c.text_muted).group_color(c.text).a11y_hidden();
             press(key, name, row().h(38.0).px(16.0).items_center().radius(10.0).hover_group().hover_fill(c.tint_1).child(words), pressed)
         };
@@ -361,7 +361,7 @@ impl Draw<'_> {
         let (title, lead) = self.check_words();
         let checked = self.facts.checked;
         let helped = self.helped().filter(|_| checked);
-        let head = self.head(Some(self.orb(marks::atrium(42.0), !checked)), 24.0, title, lead);
+        let head = self.head(Some(self.orb(marks::snowkite(42.0), !checked)), 24.0, title, lead);
         let tiles = self.facts.agents.iter().enumerate().map(|(at, agent)| self.tile(at, agent, helped));
         // side by side as long as the card has room for them, a little over its margins if need be
         let line = self.facts.agents.len() as f32 * (TILE + 12.0) - 12.0;
@@ -444,7 +444,7 @@ impl Draw<'_> {
         }
         let cli = agent.cli.clone();
         let label = if state.is_empty() { name } else { format!("{name}, {state}") };
-        let tile = press(format!("setup-agent-{cli}"), &label, body, move |app: &mut Atrium, tx: &mut Tx| setup::press_agent(app, &cli, tx));
+        let tile = press(format!("setup-agent-{cli}"), &label, body, move |app: &mut Snowkite, tx: &mut Tx| setup::press_agent(app, &cli, tx));
         if ready { tile.role("radio").checked(chosen) } else { tile.expanded(open) }
     }
 
@@ -460,11 +460,11 @@ impl Draw<'_> {
             let body = body.child(marks::agent_logo(&offer.cli, 14.0).color(c.text)).child(said(offer.name, HINT, c.text).a11y_hidden());
             let body = body.child(icons::sized(icons::plus(), 14.0).color(c.text));
             let cli = offer.cli;
-            press(format!("setup-add-{cli}"), &name, body, move |app: &mut Atrium, tx: &mut Tx| setup::add_agent(app, &cli, tx))
+            press(format!("setup-add-{cli}"), &name, body, move |app: &mut Snowkite, tx: &mut Tx| setup::add_agent(app, &cli, tx))
         });
         let all = text(words.others).font(font(HINT, sizes::REGULAR)).color(c.text_muted).group_color(c.text).a11y_hidden();
         let all = row().h(30.0).px(10.0).items_center().radius(8.0).hover_group().child(all);
-        let all = press("setup-all-agents", words.others, all, |app: &mut Atrium, _: &mut Tx| app.onboarding.setup.catalog = true);
+        let all = press("setup-all-agents", words.others, all, |app: &mut Snowkite, _: &mut Tx| app.onboarding.setup.catalog = true);
         row().w_full().flex_wrap().items_center().justify_center().gap(8.0).pt(18.0).children(title).children(offers).child(all)
     }
 
@@ -500,7 +500,7 @@ impl Draw<'_> {
         let title = (words.connect)(&name);
         if cli == "claude" {
             let busy = self.app.state.accounts.claude().is_some_and(|account| account.busy.is_some());
-            let sign_in = |app: &mut Atrium, tx: &mut Tx| {
+            let sign_in = |app: &mut Snowkite, tx: &mut Tx| {
                 setup::send(app, &ClientMessage::ClaudeLogin, tx);
             };
             return self.help(&title, words.browser, Some(self.allow("setup-sign-in", words.sign_in, false, busy, sign_in)));
@@ -536,8 +536,8 @@ impl Draw<'_> {
         let copy = row().h(22.0).px(8.0).items_center().radius(sizes::RADIUS_SM).fill(c.tint_2).hover_group();
         let copy = copy.child(said(name, 11.5, c.text_muted).group_color(c.text).a11y_hidden());
         let copied = command.to_owned();
-        let copy = press("setup-copy", name, copy, move |_: &mut Atrium, tx: &mut Tx| {
-            tx.copy_then(copied.clone(), |app: &mut Atrium, answer, tx| {
+        let copy = press("setup-copy", name, copy, move |_: &mut Snowkite, tx: &mut Tx| {
+            tx.copy_then(copied.clone(), |app: &mut Snowkite, answer, tx| {
                 if answer.is_ok() {
                     app.onboarding.setup.copied = true;
                     tx.announce(t().onboarding.check.copied, LiveRegion::Polite);
@@ -568,7 +568,7 @@ impl Draw<'_> {
     }
 
     /// The button of a row; `done`: it was pressed.
-    fn allow(&self, key: &str, name: &'static str, done: bool, busy: bool, pressed: fn(&mut Atrium, &mut Tx)) -> El {
+    fn allow(&self, key: &str, name: &'static str, done: bool, busy: bool, pressed: fn(&mut Snowkite, &mut Tx)) -> El {
         let c = &self.theme.colors;
         let (ground, ink) = if done { (c.reply_soft, c.reply) } else { (c.accent, c.accent_text) };
         let mut body = row().h(30.0).px(12.0).gap(6.0).items_center().radius(sizes::RADIUS_MD).fill(ground).shrink_by(0.0);
@@ -612,9 +612,9 @@ impl Draw<'_> {
                 .key("setup-path")
                 .label(words.add)
                 .placeholder(words.path_placeholder, c.text_faint)
-                .on_edit(|app: &mut Atrium| &mut app.onboarding.setup.path)
+                .on_edit(|app: &mut Snowkite| &mut app.onboarding.setup.path)
                 .on_submit(setup::add_typed)
-                .on_key(|app: &mut Atrium, event, tx| {
+                .on_key(|app: &mut Snowkite, event, tx| {
                     let leaves = event.key == Key::Escape;
                     if leaves {
                         setup::stop_typing(app, tx);
@@ -645,7 +645,7 @@ impl Draw<'_> {
         let tile = tile.cursor(Cursor::Pointer).focus_ring(2.0, 2.0, look::RING.color());
         let toggled = path.clone();
         let check = headless::Button::new(tile.key(format!("setup-folder-{at}"))).label(folder).disabled(locked);
-        let check = check.on_press(move |app: &mut Atrium, tx: &mut Tx| setup::toggle_folder(app, &toggled, tx)).build().role("checkbox").checked(on);
+        let check = check.on_press(move |app: &mut Snowkite, tx: &mut Tx| setup::toggle_folder(app, &toggled, tx)).build().role("checkbox").checked(on);
         let name = text(home_relative(folder)).font(TextStyle::new(HINT, sizes::MEDIUM).lh(HINT * 1.5).mono()).color(c.text).truncate().w_full().help(folder.to_owned());
         let mut names = col().grow(1.0).min_w(0.0).child(name);
         if !detail.is_empty() {
@@ -658,7 +658,7 @@ impl Draw<'_> {
             let body = row().px(8.0).py(3.0).radius(sizes::RADIUS_SM).shrink_by(0.0);
             let body = if home { body.fill(c.tint_2).border(1.0, c.tint_2) } else { body };
             let body = body.child(said(name, 11.5, if home { c.text } else { c.text_faint }).group_color(if home { c.text } else { c.text_muted }).a11y_hidden());
-            line = line.child(press(format!("setup-home-{at}"), &format!("{name}, {folder}"), body, move |app: &mut Atrium, tx: &mut Tx| setup::default_folder(app, &path, tx)));
+            line = line.child(press(format!("setup-home-{at}"), &format!("{name}, {folder}"), body, move |app: &mut Snowkite, tx: &mut Tx| setup::default_folder(app, &path, tx)));
         }
         line
     }
@@ -676,7 +676,7 @@ impl Draw<'_> {
         let hint = if agent == "claude" { words.model_hint.to_owned() } else { (words.agent_model_hint)(&name) };
         let model = if agent == "claude" { self.models() } else { self.agent_model(agent, &name, layer) };
         let isolate = switch("setup-isolate", words.isolate, self.draft.isolate != Isolate::Never)
-            .on_change(|app: &mut Atrium, on, tx: &mut Tx| setup::edit(app, tx, |draft| draft.isolate = if on { Isolate::Busy } else { Isolate::Never }));
+            .on_change(|app: &mut Snowkite, on, tx: &mut Tx| setup::edit(app, tx, |draft| draft.isolate = if on { Isolate::Busy } else { Isolate::Never }));
         let line = |line: El| line.px(16.0).py(14.0);
         let card = self.card(if self.room.narrow { CARD } else { WIDE });
         let card = card.child(line(self.row(words.model, &hint, Some(model)))).child(el().w_full().h(1.0).fill(c.tint_2)).child(line(self.row(
@@ -718,7 +718,7 @@ impl Draw<'_> {
         }
         let under = if self.room.narrow { 12.0 } else { 22.0 };
         let content = col().w_full().child(tile).child(name.pt(under)).child(said(said_of, HINT, c.text_muted).wrap().pt(6.0));
-        let choose = move |app: &mut Atrium, tx: &mut Tx| setup::edit(app, tx, |draft| draft.mode = mode);
+        let choose = move |app: &mut Snowkite, tx: &mut Tx| setup::edit(app, tx, |draft| draft.mode = mode);
         radio(format!("setup-mode-{}", setup::mode_name(mode)), title, on, body.child(content.a11y_hidden()), choose).description(said_of)
     }
 
@@ -731,7 +731,7 @@ impl Draw<'_> {
             let body = row().h(28.0).px(12.0).items_center().radius(7.0).hover_group();
             let body = if on { body.fill(c.tint_3).border(1.0, c.tint_3) } else { body };
             let body = body.child(said(name.clone(), HINT, if on { c.text } else { c.text_muted }).group_color(c.text).a11y_hidden());
-            radio(format!("setup-model-{model}"), &name, on, body, move |app: &mut Atrium, tx: &mut Tx| setup::edit(app, tx, |draft| model.clone_into(&mut draft.model)))
+            radio(format!("setup-model-{model}"), &name, on, body, move |app: &mut Snowkite, tx: &mut Tx| setup::edit(app, tx, |draft| model.clone_into(&mut draft.model)))
         });
         row().padding(3.0).radius(9.0).fill(c.tint_1).border(1.0, c.tint_2).shrink_by(0.0).role("radiogroup").label(t().onboarding.work.model).children(choices)
     }
@@ -750,8 +750,8 @@ impl Draw<'_> {
         let agent = agent.to_owned();
         let list = select("setup-agent-model", words.model, options, Some(chosen), open)
             .tall()
-            .on_open(|app: &mut Atrium, open, _: &mut Tx| app.onboarding.setup.list = open.then_some(List::Model))
-            .on_choose(move |app: &mut Atrium, id, tx: &mut Tx| {
+            .on_open(|app: &mut Snowkite, open, _: &mut Tx| app.onboarding.setup.list = open.then_some(List::Model))
+            .on_choose(move |app: &mut Snowkite, id, tx: &mut Tx| {
                 setup::edit(app, tx, |draft| {
                     draft.agent_models.insert(agent.clone(), id.to_owned());
                 });
@@ -769,7 +769,7 @@ impl Draw<'_> {
         let allow = self.allow("setup-allow", if allowed { words.allowed } else { words.allow }, allowed, false, |app, tx| {
             app.onboarding.setup.allowed |= setup::send(app, &ClientMessage::TestNotification, tx);
         });
-        let sound = switch("setup-sound", words.sound, !self.app.state.desk.ui().muted).on_change(|app: &mut Atrium, _, tx: &mut Tx| app.act(tx, |desk| desk.toggle_sound()));
+        let sound = switch("setup-sound", words.sound, !self.app.state.desk.ui().muted).on_change(|app: &mut Snowkite, _, tx: &mut Tx| app.act(tx, |desk| desk.toggle_sound()));
         let line = |line: El| line.px(16.0).py(14.0);
         let card = self
             .card(CARD)
@@ -785,7 +785,7 @@ impl Draw<'_> {
         let words = &t().onboarding.notify.sample;
         let ground = [(0.0, look::DESK[0].color()), (0.7, look::DESK[1].color())];
         let icon = el().size(34.0, 34.0).center().radius(9.0).linear_gradient(std::f32::consts::PI, [(0.0, look::NOTE_ICON[0].color()), (1.0, look::NOTE_ICON[1].color())]);
-        let icon = icon.border(1.0, Color::WHITE.alpha(0.11)).child(marks::atrium(18.0).color(look::MARK.color()));
+        let icon = icon.border(1.0, Color::WHITE.alpha(0.11)).child(marks::snowkite(18.0).color(look::MARK.color()));
         let title = text(words.title).font(font(HINT, sizes::SEMIBOLD)).color(look::MARK.color()).truncate().min_w(0.0).shrink();
         let title = row().w_full().justify_between().gap(8.0).child(title).child(said(words.when, 11.0, look::NOTE_WHEN.color()));
         let body = text(words.text).font(TextStyle::new(12.0, sizes::REGULAR).lh(16.8)).color(look::NOTE_TEXT.color()).wrap().pt(3.0);

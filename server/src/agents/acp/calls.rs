@@ -76,7 +76,7 @@ fn is_mcp_word(word: &str) -> bool {
 
 const SEPARATORS: [&str; 5] = [": ", ":", ".", "__", "/"];
 
-/// The MCP tool a call runs, named as under Claude (mcp__<server>__<tool>), or None; only ever a server Atrium gave the
+/// The MCP tool a call runs, named as under Claude (mcp__<server>__<tool>), or None; only ever a server Snowkite gave the
 /// session (`servers`), never a call that carries a command, and never a call of a kind that reads, writes, deletes, moves
 /// or fetches (OpenCode titles a write with its file: `open-space/set_pending` would pass for the tool). codex-acp gives it
 /// in its raw input ({server, tool, arguments}, of kind execute: fixtures/acp-codex-key-files.jsonl) and titles it
@@ -236,7 +236,7 @@ mod tests {
         // codex-acp's MCP call is of kind execute (fixtures/acp-codex-key-files.jsonl)
         let codex = call(json!({ "kind": "execute", "title": "node_repl: js", "rawInput": { "server": "node_repl", "tool": "js", "arguments": { "code": "1" } } }));
         assert_eq!(mcp_tool_name(&codex, &["open-space", "playwright", "node_repl"]), some("mcp__node_repl__js"));
-        assert_eq!(mcp_tool_name(&codex, &SERVERS), None, "a server Atrium did not give the session is not named as one");
+        assert_eq!(mcp_tool_name(&codex, &SERVERS), None, "a server Snowkite did not give the session is not named as one");
         assert_eq!(mcp_arguments(codex.raw_input.as_ref()), json!({ "code": "1" }));
         assert!(is_mcp_call(codex.raw_input.as_ref()));
         assert_eq!(named(json!({ "title": "mcp__open-space__startup" })), some("mcp__open-space__startup"));
@@ -255,7 +255,7 @@ mod tests {
         // fixtures/acp-opencode-session.jsonl: kind other, title "open-space_set_pending", no server in the raw input
         assert_eq!(named(json!({ "kind": "other", "title": "open-space_set_pending", "rawInput": {} })), some("mcp__open-space__set_pending"));
         assert_eq!(named(json!({ "kind": "other", "title": "playwright_browser_click", "rawInput": { "pending": "x" } })), some("mcp__playwright__browser_click"));
-        assert_eq!(mcp_tool_name(&call(json!({ "kind": "other", "title": "open-space_set_pending" })), &["playwright"]), None, "a server Atrium did not give");
+        assert_eq!(mcp_tool_name(&call(json!({ "kind": "other", "title": "open-space_set_pending" })), &["playwright"]), None, "a server Snowkite did not give");
         assert_eq!(named(json!({ "kind": "execute", "title": "open-space_set_pending", "rawInput": { "command": "open-space_set_pending" } })), None);
         assert_eq!(named(json!({ "kind": "execute", "title": "open-space_set_pending" })), None);
         assert_eq!(named(json!({ "kind": "other", "title": "open-space_set_pending", "rawInput": { "command": "rm -rf ~" } })), None);

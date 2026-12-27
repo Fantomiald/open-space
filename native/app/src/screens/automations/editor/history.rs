@@ -1,19 +1,19 @@
 //! The versions of an automation replaced from somewhere else, to put one back (`TriggerHistory` of
 //! `src/command/AutomataDialog.tsx`).
 
-use atrium_core::help::format;
-use atrium_core::protocol::{ClientMessage, TriggerAuthor, TriggerVersion};
-use atrium_core::state::desk::ToastKind;
-use atrium_core::state::list::labels::Words;
-use atrium_core::state::teams::triggers::version_changes;
-use atrium_core::words::t;
 use rune::{Cursor, El, ScrollSpec, Shadow, TextStyle, Tx, col, row, text};
+use snowkite_core::help::format;
+use snowkite_core::protocol::{ClientMessage, TriggerAuthor, TriggerVersion};
+use snowkite_core::state::desk::ToastKind;
+use snowkite_core::state::list::labels::Words;
+use snowkite_core::state::teams::triggers::version_changes;
+use snowkite_core::words::t;
 
 use super::kept;
 use super::view::{Form, heading, lined, part};
 use crate::kit::{Button, ring};
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 fn author(by: &TriggerAuthor) -> String {
     let words = &t().automata.triggers.authors;
@@ -27,7 +27,7 @@ fn author(by: &TriggerAuthor) -> String {
     }
 }
 
-fn restore(app: &mut Atrium, id: &str, at: u64, tx: &mut Tx) {
+fn restore(app: &mut Snowkite, id: &str, at: u64, tx: &mut Tx) {
     let message = ClientMessage::RestoreTrigger { id: id.to_owned(), at };
     let (sent, effects) = app.state.edit(|state, effects| state.teams.tell(&state.store, message, effects));
     app.apply(effects, tx);
@@ -61,7 +61,7 @@ fn version(form: &Form, id: &str, one: &TriggerVersion, changes: &[&str]) -> El 
     }
     if changes.contains(&"prompt") {
         let open = form.ui.unfolded.contains(&at);
-        let toggle = move |app: &mut Atrium, _: &mut Tx| {
+        let toggle = move |app: &mut Snowkite, _: &mut Tx| {
             let unfolded = &mut kept(app).unfolded;
             if !unfolded.remove(&at) {
                 unfolded.insert(at);
@@ -81,6 +81,6 @@ fn version(form: &Form, id: &str, one: &TriggerVersion, changes: &[&str]) -> El 
     }
     let id = id.to_owned();
     let back = Button::new(format!("auto-restore-{at}"), words.restore).small().icon(icons::undo()).help(words.restore_hint).disabled(changes.is_empty());
-    let back = back.on_press(move |app: &mut Atrium, tx: &mut Tx| restore(app, &id, at, tx)).build(form.theme);
+    let back = back.on_press(move |app: &mut Snowkite, tx: &mut Tx| restore(app, &id, at, tx)).build(form.theme);
     row().key(format!("auto-version-{at}")).role("listitem").w_full().py(12.0).gap(16.0).items_start().child(said).child(back)
 }

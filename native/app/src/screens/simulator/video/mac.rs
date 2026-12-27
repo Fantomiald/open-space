@@ -3,8 +3,6 @@
 use std::ptr::{self, NonNull};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use atrium_core::net::video::{Description, NotAVideo, Player, read_description};
-use atrium_core::state::workspace::picture::Frame;
 use block2::RcBlock;
 use objc2_core_foundation::{CFArray, CFDictionary, CFNumber, CFRetained, CFString, CFType};
 use objc2_core_media::{CMBlockBuffer, CMFormatDescription, CMSampleBuffer, CMTime, CMVideoFormatDescriptionCreateFromH264ParameterSets, kCMBlockBufferAssureMemoryNowFlag};
@@ -16,6 +14,8 @@ use objc2_video_toolbox::{VTDecodeFrameFlags, VTDecodeInfoFlags, VTDecompression
 use rune::NativeSurface;
 use rune::native_surface::macos::{CFRetained as Kept, CVPixelBuffer, PixelBuffer};
 use rune::native_surface::{ByteFrame, ColorInfo, Format, Transfer};
+use snowkite_core::net::video::{Description, NotAVideo, Player, read_description};
+use snowkite_core::state::workspace::picture::Frame;
 
 pub(super) struct Screen {
     surface: NativeSurface,

@@ -3,14 +3,14 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use atrium_core::help::format::folder_name;
-use atrium_core::protocol::{ClientMessage, KeysStorage, OfferScope, PasteScope, PermissionDecision, PermissionPrompt, Secret, SecretEntry, StoredOffer};
-use atrium_core::rules::js;
-use atrium_core::rules::session_names::display_name;
-use atrium_core::state::desk::SettingsSection;
-use atrium_core::words::t;
 use rune::{ClipboardContent, Cx, El, InputPasteHandler, TextDecoration, TextEdit, TextStyle, Tx, col, row, text};
 use rune_kit::headless::text_field::TextField;
+use snowkite_core::help::format::folder_name;
+use snowkite_core::protocol::{ClientMessage, KeysStorage, OfferScope, PasteScope, PermissionDecision, PermissionPrompt, Secret, SecretEntry, StoredOffer};
+use snowkite_core::rules::js;
+use snowkite_core::rules::session_names::display_name;
+use snowkite_core::state::desk::SettingsSection;
+use snowkite_core::words::t;
 
 use super::permission::actions;
 use super::{asked, asked_mut, decide, give, held, key, lens_of, on, session, words};
@@ -18,7 +18,7 @@ use crate::kit::{Button, Dialog, Tone, icon_button, ring};
 use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::screens::shared::marks::can;
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 const MONO: TextStyle = TextStyle::new(sizes::TEXT_XS, sizes::REGULAR).lh(sizes::TEXT_XS * sizes::LEADING).mono();
 const SCOPES: [PasteScope; 3] = [PasteScope::Session, PasteScope::Project, PasteScope::All];
@@ -137,15 +137,15 @@ impl KeyRows {
         Some(Self { scopes, ..Self::fixed(prompt.secrets.as_ref()?) })
     }
 
-    pub fn set(app: &mut Atrium, place: &str, rows: Self) {
+    pub fn set(app: &mut Snowkite, place: &str, rows: Self) {
         app.questions.rows.insert(place.to_owned(), rows);
     }
 
-    pub fn get<'a>(app: &'a Atrium, place: &str) -> Option<&'a Self> {
+    pub fn get<'a>(app: &'a Snowkite, place: &str) -> Option<&'a Self> {
         app.questions.rows.get(place)
     }
 
-    pub fn drop(app: &mut Atrium, place: &str) {
+    pub fn drop(app: &mut Snowkite, place: &str) {
         app.questions.rows.remove(place);
     }
 
@@ -185,15 +185,15 @@ impl KeyRows {
     }
 }
 
-fn rows_mut<'a>(app: &'a mut Atrium, place: &str) -> &'a mut KeyRows {
+fn rows_mut<'a>(app: &'a mut Snowkite, place: &str) -> &'a mut KeyRows {
     app.questions.rows.entry(place.to_owned()).or_default()
 }
 
 /// What Enter does in a field.
-type Submit = Rc<dyn Fn(&mut Atrium, &mut Tx)>;
+type Submit = Rc<dyn Fn(&mut Snowkite, &mut Tx)>;
 
 /// The keys something asks by name (a mod, a linked service), typed in the rows it gave to `place`.
-pub fn secret_rows(app: &Atrium, place: &str, cx: &mut Cx<Atrium>) -> El {
+pub fn secret_rows(app: &Snowkite, place: &str, cx: &mut Cx<Snowkite>) -> El {
     match KeyRows::get(app, place) {
         Some(rows) => drawn(app, place, rows, None, false, cx),
         None => rune::el(),
@@ -201,7 +201,7 @@ pub fn secret_rows(app: &Atrium, place: &str, cx: &mut Cx<Atrium>) -> El {
 }
 
 /// `first`: the first empty field takes the keyboard as its dialog opens.
-fn drawn(app: &Atrium, place: &str, rows: &KeyRows, submit: Option<Submit>, first: bool, cx: &mut Cx<Atrium>) -> El {
+fn drawn(app: &Snowkite, place: &str, rows: &KeyRows, submit: Option<Submit>, first: bool, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let said = &t().composer.secrets;
     let narrow = cx.layout_size(place).is_some_and(|[width, _]| width < 544.0);
@@ -209,7 +209,7 @@ fn drawn(app: &Atrium, place: &str, rows: &KeyRows, submit: Option<Submit>, firs
     let add = rows.more.then(|| {
         let place = place.to_owned();
         let add = Button::new(format!("{place}-add"), rows.add_label.clone().unwrap_or(said.add_row.to_owned())).tone(Tone::Quiet).icon(icons::plus());
-        row().ml(-4.0).child(add.on_press(move |app: &mut Atrium, _: &mut Tx| rows_mut(app, &place).rows.push(Row::new(""))).build(theme))
+        row().ml(-4.0).child(add.on_press(move |app: &mut Snowkite, _: &mut Tx| rows_mut(app, &place).rows.push(Row::new(""))).build(theme))
     });
     col().key(place.to_owned()).w_full().gap(sizes::SPACE_2).children(lines.collect::<Vec<_>>()).children(add)
 }
@@ -232,13 +232,13 @@ fn line(place: &str, rows: &KeyRows, at: usize, submit: Option<&Submit>, first: 
             let row = app.questions.rows.get_mut(&lens_place)?.rows.get_mut(at)?;
             Some(if in_value { &mut row.value } else { &mut row.name })
         });
-        let paste = InputPasteHandler::new(move |app: &mut Atrium, pasted: &ClipboardContent, _: &mut Tx| {
+        let paste = InputPasteHandler::new(move |app: &mut Snowkite, pasted: &ClipboardContent, _: &mut Tx| {
             app.questions.rows.get_mut(&paste_place).is_some_and(|rows| rows.paste(at, in_value, pasted.text()))
         });
         let style = if in_value { sizes::BODY } else { MONO };
         let input = TextField::input(edit, style).key(format!("{base}-{field}")).secure(in_value).on_edit_opt(lens).on_paste_handler(paste);
         match submit {
-            Some(submit) => input.on_submit(move |app: &mut Atrium, tx: &mut Tx| submit(app, tx)),
+            Some(submit) => input.on_submit(move |app: &mut Snowkite, tx: &mut Tx| submit(app, tx)),
             None => input,
         }
     };
@@ -263,7 +263,7 @@ fn line(place: &str, rows: &KeyRows, at: usize, submit: Option<&Submit>, first: 
     let value = match &each.lines {
         Some(lines) => {
             let place = place.to_owned();
-            let clear = icon_button(format!("{base}-clear"), said.clear_value, icons::close()).small().on_press(move |app: &mut Atrium, tx: &mut Tx| {
+            let clear = icon_button(format!("{base}-clear"), said.clear_value, icons::close()).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
                 if let Some(row) = rows_mut(app, &place).rows.get_mut(at) {
                     row.put("");
                 }
@@ -302,7 +302,7 @@ fn line(place: &str, rows: &KeyRows, at: usize, submit: Option<&Submit>, first: 
     };
     let remove = (!fixed && (rows.rows.len() > 1 || kept)).then(|| {
         let place = place.to_owned();
-        let remove = move |app: &mut Atrium, _: &mut Tx| {
+        let remove = move |app: &mut Snowkite, _: &mut Tx| {
             let rows = &mut rows_mut(app, &place).rows;
             if at < rows.len() {
                 rows.remove(at);
@@ -366,7 +366,7 @@ fn scope(place: &str, rows: &KeyRows, at: usize, theme: &Theme) -> Option<El> {
 
 /// Keys of the vault offered to a session: each with where it is kept (or the account it is the key of), and a button to
 /// leave it out or take it back when `leaving` says of which request.
-fn stored_chips(app: &Atrium, stored: &[StoredOffer], leaving: Option<(&str, &str)>) -> El {
+fn stored_chips(app: &Snowkite, stored: &[StoredOffer], leaving: Option<(&str, &str)>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let said = &t().composer.secrets;
@@ -417,7 +417,7 @@ fn group(label: Option<&str>, theme: &Theme, content: El) -> El {
 /// An agent's `os-secret ask`. When every key it wants is in the vault: their names, handed over this time or for good
 /// in this project. Otherwise the vault's keys it may have, each of which can be left out, then a row per key to paste
 /// with where to keep it, or the key to replace when the agent says the saved one fails.
-pub(super) fn prompt(app: &Atrium, id: &str, prompt: &PermissionPrompt, cx: &mut Cx<Atrium>) -> El {
+pub(super) fn prompt(app: &Snowkite, id: &str, prompt: &PermissionPrompt, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let said = &t().composer.secrets;
@@ -510,25 +510,25 @@ fn capital(words: &str) -> String {
 }
 
 /// The names of the saved keys that are not left out.
-fn handed(app: &Atrium, id: &str, request: &str) -> Vec<String> {
+fn handed(app: &Snowkite, id: &str, request: &str) -> Vec<String> {
     let Some(asked) = asked(app, id, request) else { return vec![] };
     let stored = super::prompt(app, id, request).and_then(|prompt| prompt.keys.as_ref()).map(|card| card.stored.as_slice()).unwrap_or_default();
     stored.iter().map(|offer| offer.name.clone()).filter(|name| !asked.skipped.contains(name)).collect()
 }
 
-fn ready(app: &Atrium, id: &str, request: &str) -> bool {
+fn ready(app: &Snowkite, id: &str, request: &str) -> bool {
     let wanted = super::prompt(app, id, request).and_then(|prompt| prompt.secrets.as_ref()).is_some_and(|names| !names.is_empty());
     if wanted { KeyRows::get(app, &place(id)).is_some_and(KeyRows::valid) } else { !handed(app, id, request).is_empty() }
 }
 
-fn give_typed(app: &mut Atrium, id: &str, request: &str, tx: &mut Tx) {
+fn give_typed(app: &mut Snowkite, id: &str, request: &str, tx: &mut Tx) {
     if ready(app, id, request) {
         let entries = KeyRows::get(app, &place(id)).filter(|rows| rows.valid()).map(KeyRows::entries).unwrap_or_default();
         hand_over(app, id, request, entries, handed(app, id, request), false, tx);
     }
 }
 
-fn hand_over(app: &mut Atrium, id: &str, request: &str, entries: Vec<SecretEntry>, stored: Vec<String>, always: bool, tx: &mut Tx) {
+fn hand_over(app: &mut Snowkite, id: &str, request: &str, entries: Vec<SecretEntry>, stored: Vec<String>, always: bool, tx: &mut Tx) {
     let stored = (!stored.is_empty()).then_some(stored);
     let message = ClientMessage::Secrets { session_id: id.to_owned(), request_id: Some(request.to_owned()), entries, stored, always };
     give(app, id, request, tx, |desk| desk.send(&message));
@@ -542,7 +542,7 @@ pub(super) struct Target {
 }
 
 /// The window of keys follows what the desk says is open: what is typed goes when it closes.
-pub(super) fn follow_dialog(app: &mut Atrium, tx: &Tx) {
+pub(super) fn follow_dialog(app: &mut Snowkite, tx: &Tx) {
     let open = app.state.desk.ui().secrets.clone();
     match (&app.questions.keys_of, open) {
         (Some(Target { session, .. }), Some((id, _))) if *session == id => {}
@@ -558,12 +558,12 @@ pub(super) fn follow_dialog(app: &mut Atrium, tx: &Tx) {
     }
 }
 
-fn close_dialog(app: &mut Atrium, tx: &mut Tx) {
+fn close_dialog(app: &mut Snowkite, tx: &mut Tx) {
     app.act(tx, |desk| desk.open_secrets(None, ""));
 }
 
 /// New keys, given without being asked: the rows start over once they left.
-fn add(app: &mut Atrium, tx: &mut Tx) {
+fn add(app: &mut Snowkite, tx: &mut Tx) {
     let Some(entries) = KeyRows::get(app, WINDOW).filter(|rows| rows.valid()).map(KeyRows::entries) else { return };
     let Some(session_id) = app.questions.keys_of.as_ref().map(|target| target.session.clone()) else { return };
     let message = ClientMessage::Secrets { session_id, request_id: None, entries, stored: None, always: false };
@@ -572,19 +572,19 @@ fn add(app: &mut Atrium, tx: &mut Tx) {
     }
 }
 
-fn forget(app: &mut Atrium, names: Option<&str>, tx: &mut Tx) {
+fn forget(app: &mut Snowkite, names: Option<&str>, tx: &mut Tx) {
     let Some(session_id) = app.questions.keys_of.as_ref().map(|target| target.session.clone()) else { return };
     let message = ClientMessage::ForgetSecrets { session_id, names: names.map(|name| vec![name.to_owned()]) };
     app.act(tx, |desk| desk.send(&message));
 }
 
 /// The names already given, each with a button that forgets it.
-fn held_names(base: &str, names: &[&String], label: &str, forget: impl Fn(&mut Atrium, &str, &mut Tx) + Clone + 'static, theme: &Theme) -> El {
+fn held_names(base: &str, names: &[&String], label: &str, forget: impl Fn(&mut Snowkite, &str, &mut Tx) + Clone + 'static, theme: &Theme) -> El {
     let c = &theme.colors;
     let chips = names.iter().map(|name| {
         let (forget, forgotten) = (forget.clone(), (*name).clone());
         let button = icon_button(format!("{base}-forget-{name}"), (t().composer.secrets.forget)(name), icons::remove());
-        let button = button.small().on_press(move |app: &mut Atrium, tx: &mut Tx| forget(app, &forgotten, tx)).build(theme);
+        let button = button.small().on_press(move |app: &mut Snowkite, tx: &mut Tx| forget(app, &forgotten, tx)).build(theme);
         let chip = row().py(2.0).pl(sizes::SPACE_2).pr(sizes::SPACE_1).gap(sizes::SPACE_1).items_center().radius(sizes::RADIUS_SM).fill(c.canvas).border(1.0, c.border);
         chip.role("listitem").child(text((*name).clone()).font(MONO).color(c.text).truncate().shrink()).child(button)
     });
@@ -593,7 +593,7 @@ fn held_names(base: &str, names: &[&String], label: &str, forget: impl Fn(&mut A
 
 /// The keys a session holds (names only): those given to it alone and those it was handed from the vault, forgotten one
 /// by one or all at once; new ones given without being asked, for this session only.
-pub(super) fn dialog(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+pub(super) fn dialog(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let target = app.questions.keys_of.as_ref().filter(|target| target.window.as_deref() == cx.window_key())?;
     let theme = &app.look.theme;
     let c = &theme.colors;
@@ -607,7 +607,7 @@ pub(super) fn dialog(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     };
     let lasting = app.state.accounts.keys().is_some_and(|keys| keys.storage != KeysStorage::Memory);
     let manage = lasting.then(|| {
-        let open = |app: &mut Atrium, tx: &mut Tx| {
+        let open = |app: &mut Snowkite, tx: &mut Tx| {
             close_dialog(app, tx);
             app.act(tx, |desk| desk.open_settings(true, Some(SettingsSection::Keys), None));
         };
@@ -620,7 +620,7 @@ pub(super) fn dialog(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     let submit: Submit = Rc::new(add);
     let form = drawn(app, WINDOW, rows, Some(submit), true, cx);
     let everything = (given.len() + inherited.len() > 1)
-        .then(|| Button::new("session-keys-forget-all", said.forget_all).tone(Tone::Danger).on_press(|app: &mut Atrium, tx: &mut Tx| forget(app, None, tx)).build(theme));
+        .then(|| Button::new("session-keys-forget-all", said.forget_all).tone(Tone::Danger).on_press(|app: &mut Snowkite, tx: &mut Tx| forget(app, None, tx)).build(theme));
     let close = Button::new("session-keys-leave", said.close).on_press(close_dialog).build(theme);
     let give = Button::new("session-keys-give", said.add).tone(Tone::Primary).disabled(!rows.valid()).on_press(add).build(theme);
     let name = display_name(&session.name, session.title.as_deref());

@@ -2,21 +2,21 @@
 
 use std::borrow::Cow;
 
-use atrium_core::help::format::{self, capitalized};
-use atrium_core::protocol::{ScriptOutcome, TriggerRun};
-use atrium_core::rules::js;
-use atrium_core::rules::session_names::display_name;
-use atrium_core::state::list::labels::Words;
-use atrium_core::state::teams::board::{RunTone, needs_check, tone_of};
-use atrium_core::state::teams::triggers::{RunAction, RunStatus, run_action};
-use atrium_core::words::t;
 use rune::{Color, Cursor, El, GrowthSpec, ScrollSpec, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::help::format::{self, capitalized};
+use snowkite_core::protocol::{ScriptOutcome, TriggerRun};
+use snowkite_core::rules::js;
+use snowkite_core::rules::session_names::display_name;
+use snowkite_core::state::list::labels::Words;
+use snowkite_core::state::teams::board::{RunTone, needs_check, tone_of};
+use snowkite_core::state::teams::triggers::{RunAction, RunStatus, run_action};
+use snowkite_core::words::t;
 
 use super::{Board, Line, cancel, follow, list, pick, relist};
 use crate::kit::{Button, Choice, digits, frames, icon_button, segmented};
 use crate::theme::{Colors, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 pub(super) const NAMES: TextStyle = TextStyle::new(sizes::TEXT_XS, sizes::MEDIUM).lh(sizes::TEXT_XS * sizes::LEADING);
 pub(super) const MEDIUM: TextStyle = TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(sizes::TEXT_SM * sizes::LEADING);
@@ -73,7 +73,7 @@ fn action(board: &Board, run: &TriggerRun) -> Option<El> {
     let session = board.session(run);
     let key = format!("run-{}-action", run.id);
     let id = run.id.clone();
-    let stop = move |app: &mut Atrium, tx: &mut Tx| cancel(app, &id, tx);
+    let stop = move |app: &mut Snowkite, tx: &mut Tx| cancel(app, &id, tx);
     let button = match run_action(run, session, board.can("cancelTriggerRun"))? {
         RunAction::CancelQueued => Button::new(key, words.cancel_queued).small().on_press(stop),
         RunAction::Stop => icon_button(key, words.stop, icons::stop()).small().on_press(stop),
@@ -81,13 +81,13 @@ fn action(board: &Board, run: &TriggerRun) -> Option<El> {
             let session = session?;
             let name = format!("{} · {}", display_name(&session.name, session.title.as_deref()), words.open_session);
             let id = session.id.clone();
-            icon_button(key, name, icons::message()).small().on_press(move |app: &mut Atrium, tx: &mut Tx| follow(app, &id, tx))
+            icon_button(key, name, icons::message()).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| follow(app, &id, tx))
         }
         RunAction::Output => {
             let detail = &t().automata.board.detail;
             let open = board.app.automations.outputs.contains(&run.id);
             let id = run.id.clone();
-            let turn = move |app: &mut Atrium, _: &mut Tx| {
+            let turn = move |app: &mut Snowkite, _: &mut Tx| {
                 let outputs = &mut app.automations.outputs;
                 if !outputs.remove(&id) {
                     outputs.insert(id.clone());
@@ -128,7 +128,7 @@ pub(super) fn draw(board: &Board, run: &TriggerRun, name: Option<&str>, bare: bo
         let id = run.trigger_id.clone();
         let words = text(name.to_owned()).font(NAMES).color(c.text).truncate().a11y_hidden();
         let button = row().key(format!("run-{}-name", run.id)).max_w_full().cursor(Cursor::Pointer).focus_ring(2.0, 2.0, c.focus).child(words);
-        let button = headless::Button::new(button).label(name.to_owned()).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        let button = headless::Button::new(button).label(name.to_owned()).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             super::show_view(app, super::View::List, tx);
             pick(app, &id, true, tx);
         });
@@ -183,7 +183,7 @@ fn script_result(run: &str, outcome: &ScriptOutcome, board: &Board) -> El {
 }
 
 /// The key of a line is that of its element.
-fn key_of(app: &Atrium, at: usize) -> Cow<'_, str> {
+fn key_of(app: &Snowkite, at: usize) -> Cow<'_, str> {
     let run = |run: &usize| app.state.teams.automations().runs.get(*run);
     match app.automations.lines.get(at) {
         Some(Line::Day { title, .. }) => format!("day-{title}").into(),
@@ -193,8 +193,8 @@ fn key_of(app: &Atrium, at: usize) -> Cow<'_, str> {
 }
 
 /// The runs of `lines`, only those in view being built. `named`: with the name of their automation.
-pub(super) fn long_list(app: &Atrium, key: &str, named: bool) -> El {
-    col().key(key.to_owned()).w_full().growth(GrowthSpec::default()).virtual_rows(app.automations.lines.len(), GUESS, key_of, move |app: &Atrium, at| {
+pub(super) fn long_list(app: &Snowkite, key: &str, named: bool) -> El {
+    col().key(key.to_owned()).w_full().growth(GrowthSpec::default()).virtual_rows(app.automations.lines.len(), GUESS, key_of, move |app: &Snowkite, at| {
         let board = Board::of(app);
         let c = &board.theme.colors;
         match app.automations.lines.get(at) {
@@ -224,7 +224,7 @@ pub(super) fn history(board: &Board) -> El {
         Choice::new("all", words.history.all).count(board.state.runs.len().to_string(), false),
         Choice::new("failed", words.history.failed).count(wrong.to_string(), wrong > 0),
     ];
-    let choice = segmented("auto-history", words.views.history, choices, Some(usize::from(app.automations.failed))).on_choose(|app: &mut Atrium, at, tx: &mut Tx| {
+    let choice = segmented("auto-history", words.views.history, choices, Some(usize::from(app.automations.failed))).on_choose(|app: &mut Snowkite, at, tx: &mut Tx| {
         app.automations.failed = at == 1;
         tx.scroll_to_instant("auto-rows", 0.0, 0.0);
         relist(app);

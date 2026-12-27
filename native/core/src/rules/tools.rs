@@ -63,8 +63,8 @@ pub const TOOLS: [CatalogTool; 13] = [
         mentions: &[],
         line: Words { fr: "PR, issues et checks", en: "PRs, issues and checks" },
         about: Words {
-            fr: "Atrium suit tes pull requests et prévient l’agent quand un check casse ou qu’un avis tombe.",
-            en: "Atrium follows your pull requests and tells the agent when a check fails or a review comes in.",
+            fr: "Snowkite suit tes pull requests et prévient l’agent quand un check casse ou qu’un avis tombe.",
+            en: "Snowkite follows your pull requests and tells the agent when a check fails or a review comes in.",
         },
         category: ToolCategory::Code,
         url: None,

@@ -2,18 +2,18 @@
 
 use std::rc::Rc;
 
-use atrium_core::help::format::{folder_name, home_relative, is_absolute_folder, split_path, without_trailing_separator};
-use atrium_core::protocol::{LibraryAgent, Team};
-use atrium_core::state::list::folders::match_folders;
-use atrium_core::words::t;
 use rune::{Align, Cx, El, Key, KeyEvent, Side, TextEdit, TextStyle, Tx, el, row, text};
 use rune_kit::{PopupItem, PopupList, TextInput};
+use snowkite_core::help::format::{folder_name, home_relative, is_absolute_folder, split_path, without_trailing_separator};
+use snowkite_core::protocol::{LibraryAgent, Team};
+use snowkite_core::state::list::folders::match_folders;
+use snowkite_core::words::t;
 
 use super::Open;
 use crate::kit::over::over;
 use crate::kit::{Button, Field, Tone, icon_button};
 use crate::theme::{Colors, Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// The person or pipeline which takes a session.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -28,15 +28,15 @@ pub enum Who {
 pub const AUTO: Who = Who::Auto;
 
 /// A folder choice for a screen draft. Existing sessions can use `SessionFolderCallback`.
-pub type FolderCallback = Rc<dyn Fn(&mut Atrium, &str, &mut Tx)>;
+pub type FolderCallback = Rc<dyn Fn(&mut Snowkite, &str, &mut Tx)>;
 /// A folder choice with the existing session's id first.
-pub type SessionFolderCallback = Rc<dyn Fn(&mut Atrium, &str, &str, &mut Tx)>;
+pub type SessionFolderCallback = Rc<dyn Fn(&mut Snowkite, &str, &str, &mut Tx)>;
 /// A person choice for a screen draft. Existing sessions can use `SessionWhoCallback`.
-pub type WhoCallback = Rc<dyn Fn(&mut Atrium, Who, &mut Tx)>;
+pub type WhoCallback = Rc<dyn Fn(&mut Snowkite, Who, &mut Tx)>;
 /// A person choice with the existing session's id first.
-pub type SessionWhoCallback = Rc<dyn Fn(&mut Atrium, &str, Who, &mut Tx)>;
+pub type SessionWhoCallback = Rc<dyn Fn(&mut Snowkite, &str, Who, &mut Tx)>;
 /// The caller's field, kept outside the menu state.
-pub type FolderEdit = Rc<dyn for<'a> Fn(&'a mut Atrium) -> &'a mut TextEdit>;
+pub type FolderEdit = Rc<dyn for<'a> Fn(&'a mut Snowkite) -> &'a mut TextEdit>;
 
 /// The fresh values a FolderMenu reads when it is drawn.
 #[derive(Clone, Debug, Default)]
@@ -162,9 +162,9 @@ enum Kind {
     Person,
 }
 
-type MenuProps = Rc<dyn Fn(&Atrium) -> FolderMenuProps>;
-type PickerProps = Rc<dyn Fn(&Atrium) -> FolderPickerProps>;
-type PeopleProps = Rc<dyn Fn(&Atrium) -> PersonPickerProps>;
+type MenuProps = Rc<dyn Fn(&Snowkite) -> FolderMenuProps>;
+type PickerProps = Rc<dyn Fn(&Snowkite) -> FolderPickerProps>;
+type PeopleProps = Rc<dyn Fn(&Snowkite) -> PersonPickerProps>;
 
 /// The content is a getter, not a captured set of rows: an open picker follows its screen's draft.
 #[derive(Clone)]
@@ -216,7 +216,7 @@ impl Content {
         }
     }
 
-    fn view(&self, app: &Atrium, state: &PickerState, key: &str) -> View {
+    fn view(&self, app: &Snowkite, state: &PickerState, key: &str) -> View {
         match self {
             Self::FolderMenu { props, .. } => {
                 let props = props(app);
@@ -274,7 +274,7 @@ impl Content {
         }
     }
 
-    fn emit(&self, app: &mut Atrium, choice: Choice, tx: &mut Tx) {
+    fn emit(&self, app: &mut Snowkite, choice: Choice, tx: &mut Tx) {
         match self {
             Self::FolderMenu { on_change, .. } => {
                 if let Emission::Folder(folder) = choice.emission {
@@ -475,7 +475,7 @@ fn same_window(open: &OpenPicker, tx: &Tx) -> bool {
     open.window.as_deref() == tx.window_key()
 }
 
-fn close(app: &mut Atrium, key: &str) {
+fn close(app: &mut Snowkite, key: &str) {
     if let Some(Open::Picker(open)) = &mut app.menus.open
         && open.key == key
     {
@@ -483,7 +483,7 @@ fn close(app: &mut Atrium, key: &str) {
     }
 }
 
-fn show(app: &mut Atrium, tx: &mut Tx, key: String, content: Content, toggle: bool) {
+fn show(app: &mut Snowkite, tx: &mut Tx, key: String, content: Content, toggle: bool) {
     if toggle
         && let Some(Open::Picker(open)) = &app.menus.open
         && open.key == key
@@ -500,7 +500,7 @@ fn show(app: &mut Atrium, tx: &mut Tx, key: String, content: Content, toggle: bo
     tx.focus_when_shown(format!("{key}-search"), false);
 }
 
-fn focus_external(app: &mut Atrium, tx: &mut Tx, key: String, content: Content) {
+fn focus_external(app: &mut Snowkite, tx: &mut Tx, key: String, content: Content) {
     let Content::FolderPicker { props, edit, .. } = &content else { return };
     let props = props(app);
     edit(app).replace_text(&props.value);
@@ -526,7 +526,7 @@ fn focus_external(app: &mut Atrium, tx: &mut Tx, key: String, content: Content) 
 }
 
 /// Selects after Rune has focused the inner editor; selecting in the focus callback is overwritten by that focus commit.
-pub(crate) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
+pub(crate) fn poll(app: &mut Snowkite, tx: &mut Tx) -> bool {
     let edit = {
         let Some(Open::Picker(open)) = &app.menus.open else { return false };
         if !open.state.select_all || open.window.as_deref() != tx.window_key() || !tx.text_focused() {
@@ -544,7 +544,7 @@ pub(crate) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
     true
 }
 
-fn ensure_external(app: &mut Atrium, tx: &mut Tx, key: &str, content: Content) {
+fn ensure_external(app: &mut Snowkite, tx: &mut Tx, key: &str, content: Content) {
     if let Some(Open::Picker(open)) = &app.menus.open
         && open.key == key
         && same_window(open, tx)
@@ -558,7 +558,7 @@ fn ensure_external(app: &mut Atrium, tx: &mut Tx, key: &str, content: Content) {
     app.menus.open = Some(Open::Picker(Box::new(OpenPicker { key: key.into(), window: tx.window_key().map(str::to_owned), return_to: key.into(), content, state })));
 }
 
-fn change_external(app: &mut Atrium, tx: &mut Tx, key: &str, content: Content) {
+fn change_external(app: &mut Snowkite, tx: &mut Tx, key: &str, content: Content) {
     let Content::FolderPicker { edit, on_change, .. } = &content else { return };
     let raw = edit(app).text.clone();
     let exists = matches!(&app.menus.open, Some(Open::Picker(open)) if open.key == key && same_window(open, tx) && open.state.open);
@@ -577,7 +577,7 @@ fn change_external(app: &mut Atrium, tx: &mut Tx, key: &str, content: Content) {
     on_change(app, &raw, tx);
 }
 
-fn blur_external(app: &mut Atrium, key: &str, content: Content) {
+fn blur_external(app: &mut Snowkite, key: &str, content: Content) {
     let Content::FolderPicker { props, edit, .. } = &content else { return };
     let props = props(app);
     let raw = match &app.menus.open {
@@ -590,14 +590,14 @@ fn blur_external(app: &mut Atrium, key: &str, content: Content) {
 }
 
 /// In the frame that closes it, one that nobody reads.
-fn search_edit<'a>(app: &'a mut Atrium, key: &str) -> &'a mut TextEdit {
+fn search_edit<'a>(app: &'a mut Snowkite, key: &str) -> &'a mut TextEdit {
     match &mut app.menus.open {
         Some(Open::Picker(open)) if open.key == key => &mut open.state.query,
         _ => &mut app.menus.typed.find,
     }
 }
 
-fn search_changed(app: &mut Atrium, key: &str) {
+fn search_changed(app: &mut Snowkite, key: &str) {
     let active = {
         let Some(Open::Picker(open)) = &app.menus.open else { return };
         if open.key != key {
@@ -612,7 +612,7 @@ fn search_changed(app: &mut Atrium, key: &str) {
     }
 }
 
-fn set_active(app: &mut Atrium, key: &str, active: usize) {
+fn set_active(app: &mut Snowkite, key: &str, active: usize) {
     if let Some(Open::Picker(open)) = &mut app.menus.open
         && open.key == key
     {
@@ -620,7 +620,7 @@ fn set_active(app: &mut Atrium, key: &str, active: usize) {
     }
 }
 
-fn choose(app: &mut Atrium, tx: &mut Tx, key: &str, id: &str) {
+fn choose(app: &mut Snowkite, tx: &mut Tx, key: &str, id: &str) {
     let (content, choice, return_to, kind) = {
         let Some(Open::Picker(open)) = &app.menus.open else { return };
         if open.key != key || !open.state.open {
@@ -638,7 +638,7 @@ fn choose(app: &mut Atrium, tx: &mut Tx, key: &str, id: &str) {
     }
 }
 
-fn handle_key(app: &mut Atrium, tx: &mut Tx, key: &str, event: &KeyEvent, content: Content) -> bool {
+fn handle_key(app: &mut Snowkite, tx: &mut Tx, key: &str, event: &KeyEvent, content: Content) -> bool {
     let kind = content.kind();
     if kind == Kind::FolderPicker && matches!(event.key, Key::Down | Key::Up) {
         ensure_external(app, tx, key, content.clone());
@@ -695,13 +695,13 @@ fn search_header(key: &str, search: Search, content: Content, theme: &Theme) -> 
         .placeholder(search.placeholder)
         .icon(icons::search())
         .tall()
-        .on_edit(move |app: &mut Atrium| search_edit(app, &edited))
-        .on_change(move |app: &mut Atrium, _| search_changed(app, &changed))
-        .on_key(move |app: &mut Atrium, event, tx| handle_key(app, tx, &keys, event, content.clone()));
+        .on_edit(move |app: &mut Snowkite| search_edit(app, &edited))
+        .on_change(move |app: &mut Snowkite, _| search_changed(app, &changed))
+        .on_key(move |app: &mut Snowkite, event, tx| handle_key(app, tx, &keys, event, content.clone()));
     el().w_full().px(8.0).pt(8.0).child(field.build(theme))
 }
 
-fn build(key: &str, content: &Content, view: View, theme: &Theme, cx: &Cx<Atrium>, layer: &mut Vec<El>) {
+fn build(key: &str, content: &Content, view: View, theme: &Theme, cx: &Cx<Snowkite>, layer: &mut Vec<El>) {
     let View { model, search, label, empty, anchor, side, width, max_height, active, .. } = view;
     let c = &theme.colors;
     let rows = model.rows.into_iter().map(|row| row.item.label_with(row.looks.draw(c))).collect::<Vec<_>>();
@@ -725,16 +725,16 @@ fn build(key: &str, content: &Content, view: View, theme: &Theme, cx: &Cx<Atrium
         .header_divider(false)
         .non_blocking_dismiss(true)
         .exclude_anchor_press(true)
-        .on_active(move |app: &mut Atrium, at| set_active(app, &active_key, at))
-        .on_choose(move |app: &mut Atrium, id, tx| choose(app, tx, &choose_key, id))
-        .on_close(move |app: &mut Atrium| close(app, &close_key));
+        .on_active(move |app: &mut Snowkite, at| set_active(app, &active_key, at))
+        .on_choose(move |app: &mut Snowkite, id, tx| choose(app, tx, &choose_key, id))
+        .on_close(move |app: &mut Snowkite| close(app, &close_key));
     if let Some(search) = search {
         list = list.header(search_header(key, search, content.clone(), theme));
     }
     list.build(&kit, layer);
 }
 
-pub(crate) fn overlay(app: &Atrium, open: &OpenPicker, cx: &mut Cx<Atrium>) -> Option<El> {
+pub(crate) fn overlay(app: &Snowkite, open: &OpenPicker, cx: &mut Cx<Snowkite>) -> Option<El> {
     if open.window.as_deref() != cx.window_key() || !open.state.open {
         return None;
     }
@@ -748,7 +748,12 @@ pub(crate) fn overlay(app: &Atrium, open: &OpenPicker, cx: &mut Cx<Atrium>) -> O
 }
 
 /// A folder button which opens a searchable listbox under it.
-pub fn folder_menu(app: &Atrium, key: impl Into<String>, props: impl Fn(&Atrium) -> FolderMenuProps + 'static, on_change: impl Fn(&mut Atrium, &str, &mut Tx) + 'static) -> El {
+pub fn folder_menu(
+    app: &Snowkite,
+    key: impl Into<String>,
+    props: impl Fn(&Snowkite) -> FolderMenuProps + 'static,
+    on_change: impl Fn(&mut Snowkite, &str, &mut Tx) + 'static,
+) -> El {
     let key = key.into();
     let props: MenuProps = Rc::new(props);
     let current = props(app);
@@ -764,20 +769,20 @@ pub fn folder_menu(app: &Atrium, key: impl Into<String>, props: impl Fn(&Atrium)
         .tone(Tone::Quiet)
         .disabled(current.disabled)
         .help(current.title.unwrap_or_else(|| cwd.clone()))
-        .on_press(move |app: &mut Atrium, tx: &mut Tx| show(app, tx, toggle.clone(), open.clone(), true))
+        .on_press(move |app: &mut Snowkite, tx: &mut Tx| show(app, tx, toggle.clone(), open.clone(), true))
         .build(&app.look.theme)
         .label(format!("{}: {cwd}", t().composer.folder_picker.label))
 }
 
 /// A typed external folder field. The caller owns `edit` and supplies its mutable lens.
 pub fn folder_picker(
-    app: &Atrium,
+    app: &Snowkite,
     key: impl Into<String>,
     edit: &TextEdit,
-    props: impl Fn(&Atrium) -> FolderPickerProps + 'static,
-    on_edit: impl for<'a> Fn(&'a mut Atrium) -> &'a mut TextEdit + 'static,
-    on_change: impl Fn(&mut Atrium, &str, &mut Tx) + 'static,
-    cx: &mut Cx<Atrium>,
+    props: impl Fn(&Snowkite) -> FolderPickerProps + 'static,
+    on_edit: impl for<'a> Fn(&'a mut Snowkite) -> &'a mut TextEdit + 'static,
+    on_change: impl Fn(&mut Snowkite, &str, &mut Tx) + 'static,
+    cx: &mut Cx<Snowkite>,
 ) -> El {
     let key = key.into();
     let props: PickerProps = Rc::new(props);
@@ -811,15 +816,15 @@ pub fn folder_picker(
         .label(t().composer.folder_picker.label)
         .placeholder(placeholder)
         .select_all_on_focus(true)
-        .on_edit(move |app: &mut Atrium| edited(app))
-        .on_change(move |app: &mut Atrium, tx| change_external(app, tx, &change_key, changed.clone()))
-        .on_key(move |app: &mut Atrium, event, tx| handle_key(app, tx, &key_key, event, keys.clone()))
-        .on_focus_change(move |app: &mut Atrium, is_focused, tx| {
+        .on_edit(move |app: &mut Snowkite| edited(app))
+        .on_change(move |app: &mut Snowkite, tx| change_external(app, tx, &change_key, changed.clone()))
+        .on_key(move |app: &mut Snowkite, event, tx| handle_key(app, tx, &key_key, event, keys.clone()))
+        .on_focus_change(move |app: &mut Snowkite, is_focused, tx| {
             if is_focused {
                 focus_external(app, tx, focus_key.clone(), focus_content.clone());
             }
         })
-        .on_blur(move |app: &mut Atrium, _| blur_external(app, &blur_key, blurred.clone()))
+        .on_blur(move |app: &mut Snowkite, _| blur_external(app, &blur_key, blurred.clone()))
         .build(&kit)
         .key(key.clone())
         .help(if current.value.is_empty() { current.placeholder.clone() } else { current.value.clone() });
@@ -827,7 +832,12 @@ pub fn folder_picker(
 }
 
 /// A button which opens the web WhoPicker's Default/Pipelines/Agents listbox.
-pub fn person_picker(app: &Atrium, key: impl Into<String>, props: impl Fn(&Atrium) -> PersonPickerProps + 'static, on_choose: impl Fn(&mut Atrium, Who, &mut Tx) + 'static) -> El {
+pub fn person_picker(
+    app: &Snowkite,
+    key: impl Into<String>,
+    props: impl Fn(&Snowkite) -> PersonPickerProps + 'static,
+    on_choose: impl Fn(&mut Snowkite, Who, &mut Tx) + 'static,
+) -> El {
     let key = key.into();
     let props: PeopleProps = Rc::new(props);
     let current = props(app);
@@ -856,7 +866,7 @@ pub fn person_picker(app: &Atrium, key: impl Into<String>, props: impl Fn(&Atriu
     button
         .tone(Tone::Quiet)
         .help(title)
-        .on_press(move |app: &mut Atrium, tx: &mut Tx| show(app, tx, toggle.clone(), open.clone(), true))
+        .on_press(move |app: &mut Snowkite, tx: &mut Tx| show(app, tx, toggle.clone(), open.clone(), true))
         .build(&app.look.theme)
         .label((words.trigger_label)(&named))
 }
@@ -868,9 +878,9 @@ pub use person_picker as who_picker;
 mod tests {
     use std::rc::Rc;
 
-    use atrium_core::net::link::News;
-    use atrium_core::protocol::{Agent, LibraryAgent, Team, TeamInput};
     use rune::{Cx, Env, KeyEvent, Mods, Runtime, col, el};
+    use snowkite_core::net::link::News;
+    use snowkite_core::protocol::{Agent, LibraryAgent, Team, TeamInput};
 
     use super::*;
     use crate::testing::nowhere;
@@ -907,7 +917,7 @@ mod tests {
         }
     }
 
-    fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn body(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         let _ = cx;
         col()
             .w_full()
@@ -926,22 +936,22 @@ mod tests {
                     app.act(tx, |desk| desk.set_project(&chosen));
                 },
             ))
-            .child(el().key("outside").w_full().grow(1.0).on_press(|app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.set_project("outside"))))
+            .child(el().key("outside").w_full().grow(1.0).on_press(|app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.set_project("outside"))))
     }
 
-    fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         crate::frame(body, app, cx)
     }
 
-    fn runtime() -> Runtime<Atrium> {
+    fn runtime() -> Runtime<Snowkite> {
         let (outbox, news) = nowhere();
-        let mut rt = Runtime::new(Atrium::new(outbox, news, None, None), view, (500.0, 400.0), Env::new(true, 1.0));
+        let mut rt = Runtime::new(Snowkite::new(outbox, news, None, None), view, (500.0, 400.0), Env::new(true, 1.0));
         rt.frame(0.0);
         rt.settle_all();
         rt
     }
 
-    fn settle(rt: &mut Runtime<Atrium>) {
+    fn settle(rt: &mut Runtime<Snowkite>) {
         rt.update(|app, tx| {
             crate::poll(app, 1.0, tx);
         });
@@ -949,17 +959,17 @@ mod tests {
         rt.settle_all();
     }
 
-    fn click(rt: &mut Runtime<Atrium>, key: &str) {
+    fn click(rt: &mut Runtime<Snowkite>, key: &str) {
         rt.click(key);
         settle(rt);
     }
 
-    fn key(rt: &mut Runtime<Atrium>, key: Key) {
+    fn key(rt: &mut Runtime<Snowkite>, key: Key) {
         rt.key(KeyEvent { key, mods: Mods::default() });
         settle(rt);
     }
 
-    fn external_props(app: &Atrium) -> FolderPickerProps {
+    fn external_props(app: &Snowkite) -> FolderPickerProps {
         FolderPickerProps {
             directories: vec!["/Users/me/code/alpha".into(), "/Users/me/code/beta".into()],
             value: app.state.desk.ui().project.clone(),
@@ -968,14 +978,14 @@ mod tests {
         }
     }
 
-    fn external_edit(app: &mut Atrium) -> &mut TextEdit {
+    fn external_edit(app: &mut Snowkite) -> &mut TextEdit {
         match &mut app.menus.open {
             Some(Open::Picker(open)) if open.key == "external" => &mut open.state.query,
             _ => panic!("the external test edit is not mounted"),
         }
     }
 
-    fn external_change(app: &mut Atrium, raw: &str, tx: &mut Tx) {
+    fn external_change(app: &mut Snowkite, raw: &str, tx: &mut Tx) {
         app.act(tx, |desk| desk.set_project(raw));
     }
 
@@ -983,7 +993,7 @@ mod tests {
         Content::FolderPicker { props: Rc::new(external_props), edit: Rc::new(external_edit), on_change: Rc::new(external_change) }
     }
 
-    fn external_body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn external_body(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         let edit = match &app.menus.open {
             Some(Open::Picker(open)) if open.key == "external" => &open.state.query,
             _ => panic!("the external test edit is not mounted"),
@@ -992,16 +1002,16 @@ mod tests {
             .w_full()
             .h_full()
             .child(folder_picker(app, "external", edit, external_props, external_edit, external_change, cx))
-            .child(el().key("external-outside").w_full().grow(1.0).on_press(|app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.set_project("outside"))))
+            .child(el().key("external-outside").w_full().grow(1.0).on_press(|app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.set_project("outside"))))
     }
 
-    fn external_view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn external_view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         crate::frame(external_body, app, cx)
     }
 
-    fn external_runtime() -> Runtime<Atrium> {
+    fn external_runtime() -> Runtime<Snowkite> {
         let (outbox, news) = nowhere();
-        let mut app = Atrium::new(outbox, news, None, None);
+        let mut app = Snowkite::new(outbox, news, None, None);
         app.menus.open = Some(Open::Picker(Box::new(OpenPicker {
             key: "external".into(),
             window: None,

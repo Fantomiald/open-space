@@ -39,7 +39,7 @@ test('a port given to a test process is given to no other while it runs', { time
 
 // a test reads served.json while the stand-in is run again
 test('the stand-in for Tailscale replaces its file whole, never rewrites it in place', (t) => {
-  const home = mkdtempSync(path.join(os.tmpdir(), 'atrium-tailscale-'));
+  const home = mkdtempSync(path.join(os.tmpdir(), 'snowkite-tailscale-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const serve = (...args: string[]) => assert.equal(spawnSync(process.execPath, [path.join(import.meta.dirname, 'fake-tailscale.ts'), 'serve', ...args], { env: { ...process.env, HOME: home }, stdio: 'inherit' }).status, 0);
   const file = path.join(home, 'served.json'), before = path.join(home, 'before.json');

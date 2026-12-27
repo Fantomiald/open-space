@@ -1,13 +1,13 @@
 //! What the bar of a window shows: its tabs by section, those there is room for, and what each says.
 
-use atrium_core::protocol::Session;
-use atrium_core::rules::session_names::display_name;
-use atrium_core::state::list::labels::state_label;
-use atrium_core::state::list::queue::attention_kind;
-use atrium_core::state::list::status::{Status, session_status};
-use atrium_core::state::tabs::{Fitting, fitting_tabs};
+use snowkite_core::protocol::Session;
+use snowkite_core::rules::session_names::display_name;
+use snowkite_core::state::list::labels::state_label;
+use snowkite_core::state::list::queue::attention_kind;
+use snowkite_core::state::list::status::{Status, session_status};
+use snowkite_core::state::tabs::{Fitting, fitting_tabs};
 
-use crate::Atrium;
+use crate::Snowkite;
 use crate::screens::sessions;
 
 /// A tab shrinks to this before it goes behind the button that lists the others.
@@ -60,17 +60,17 @@ pub struct Plan {
     renaming: Option<String>,
 }
 
-pub fn find<'a>(app: &'a Atrium, id: &str) -> Option<&'a Session> {
+pub fn find<'a>(app: &'a Snowkite, id: &str) -> Option<&'a Session> {
     app.state.sessions().iter().find(|session| session.id == id)
 }
 
 /// The tabs closed lately whose session is still there.
-pub fn closed(app: &Atrium) -> Vec<String> {
-    let there = |id: &&String| find(app, id).is_some_and(|session| session.state != atrium_core::protocol::SessionState::Closed);
+pub fn closed(app: &Snowkite) -> Vec<String> {
+    let there = |id: &&String| find(app, id).is_some_and(|session| session.state != snowkite_core::protocol::SessionState::Closed);
     app.state.desk.tabs().closed.iter().filter(there).cloned().collect()
 }
 
-pub fn face(app: &Atrium, session: &Session, current: Option<&str>) -> Face {
+pub fn face(app: &Snowkite, session: &Session, current: Option<&str>) -> Face {
     let seen = app.state.store.seen();
     let own = display_name(&session.name, session.title.as_deref());
     let (name, status, state, key) = match &session.team {
@@ -113,7 +113,7 @@ fn section_width(section: &Section, first: bool) -> f64 {
 
 impl Plan {
     /// The bar of the window that shows `session`, `room` wide.
-    pub fn of(app: &Atrium, session: &str, adding: bool, room: f64) -> Self {
+    pub fn of(app: &Snowkite, session: &str, adding: bool, room: f64) -> Self {
         let tabs = app.state.desk.tabs();
         let current = (!adding).then(|| session.to_owned());
         let alone = [session.to_owned()];

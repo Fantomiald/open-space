@@ -1,5 +1,5 @@
 //! The keys the user gives a session, never logged nor sent to the page, and used by the agent through
-//! `os-secret`, a script Atrium writes and puts first in the sessions' PATH. The script talks to
+//! `os-secret`, a script Snowkite writes and puts first in the sessions' PATH. The script talks to
 //! /secrets/<session>/<key>/<action> (key: web/security's `secrets_key`, given in the session's environment only). A key
 //! given for this session only stays in memory; one kept for a project or every session lives in the vault (vault.rs) and
 //! reaches a session only once handed to it: with the user's consent, or without asking in a project they allowed.
@@ -565,7 +565,7 @@ pub async fn answer_secrets(store: &SecretStore, deps: &dyn SecretsDeps, session
             }
             let file = Some(form.get("file")).filter(|given| !given.is_empty()).unwrap_or(".env");
             let Some(file) = env_file_at(form.get("cwd"), file, &deps.roots()) else {
-                return reply(400, "That file is outside the folders Atrium works in, or its folder does not exist.");
+                return reply(400, "That file is outside the folders Snowkite works in, or its folder does not exist.");
             };
             let shown = file.display();
             if deps.ignored(file.clone()).await == Some(false) {
@@ -685,7 +685,7 @@ async fn ask(store: &SecretStore, deps: &dyn SecretsDeps, session_id: &str, form
 }
 
 /// Writes the script under OFFICE_DIR/bin (put first in the sessions' PATH): rewritten at each start, so it follows
-/// Atrium's version. Returns that folder.
+/// Snowkite's version. Returns that folder.
 pub fn install_script(data_dir: &Path) -> io::Result<PathBuf> {
     let folder = data_dir.join("bin");
     DirBuilder::new().recursive(true).create(&folder)?;
@@ -702,9 +702,9 @@ pub fn install_script(data_dir: &Path) -> io::Result<PathBuf> {
 /// The `os-secret` command (bash: macOS, Linux, and Git Bash under Windows, which Claude Code's Bash tool runs). Written
 /// here rather than read from a file: the compiler turns a Windows checkout's line ends back into bash's.
 const SCRIPT: &str = r#"#!/usr/bin/env bash
-# os-secret: the keys the user gave this session in Atrium, used without ever printing them.
+# os-secret: the keys the user gave this session in Snowkite, used without ever printing them.
 base=$OPEN_SPACE_SECRETS
-if [ -z "$base" ]; then echo "os-secret only works in an Atrium session." >&2; exit 2; fi
+if [ -z "$base" ]; then echo "os-secret only works in a Snowkite session." >&2; exit 2; fi
 wait=30
 # the body, then the status on a line of its own
 call() { local action=$1; shift; curl -sS --max-time "$wait" -w '\n%{http_code}' "$base/$action" --data-urlencode "cwd=$PWD" "$@"; }
@@ -723,14 +723,14 @@ value_of() {
 }
 usage() {
   cat <<'EOF'
-os-secret ask NAME... [--why "what it is for"]   takes the keys the user saved, or asks for them (a box in Atrium, waits up to 10 min)
+os-secret ask NAME... [--why "what it is for"]   takes the keys the user saved, or asks for them (a box in Snowkite, waits up to 10 min)
 os-secret ask NAME --again --why "what failed"    the key you were given does not work: asks the user to replace it
 os-secret list                                    the names of the keys given, then those saved you can ask for (never their values)
 os-secret env NAME [FILE] [--as VAR]              writes NAME into a .env file (default .env here), replacing its line
 os-secret run NAME... -- COMMAND...               runs COMMAND with the keys as environment variables, output masked
 os-secret file NAME -- COMMAND...                 writes the key in a temporary file (600) whose path is in $NAME_FILE, runs COMMAND, then deletes it; output masked
-os-secret cookie NAME URL [--as COOKIE]           puts the key as a cookie for URL in your Atrium browser
-os-secret auth NAME URL [--user USER]             signs your Atrium browser in to the site of URL (basic auth): the key is user:password, or the password with --user
+os-secret cookie NAME URL [--as COOKIE]           puts the key as a cookie for URL in your Snowkite browser
+os-secret auth NAME URL [--user USER]             signs your Snowkite browser in to the site of URL (basic auth): the key is user:password, or the password with --user
 os-secret type NAME [URL] [--any-field]           types the key into the password field that has focus in your browser's tab (the one on the site of URL, needed with several tabs); --any-field: another field too
   cookie and type take --shared: your tabs of the shared browser instead of your own browser
 os-secret forget NAME                             forgets a key in this session (a saved one stays saved)
@@ -768,7 +768,7 @@ case "$command" in
     reply "$command" --data-urlencode "name=$name" --data-urlencode "url=$url" --data-urlencode "as=$as" --data-urlencode "user=$user" --data-urlencode "shared=$shared" --data-urlencode "any=$any" ;;
   forget) reply forget --data-urlencode "name=$1" ;;
   run)
-    # names are environment variable names (checked by Atrium), so a plain list splits safely
+    # names are environment variable names (checked by Snowkite), so a plain list splits safely
     names=""
     while [ $# -gt 0 ] && [ "$1" != -- ]; do names="$names $1"; shift; done
     if [ $# -eq 0 ] || [ -z "$names" ]; then usage >&2; exit 2; fi

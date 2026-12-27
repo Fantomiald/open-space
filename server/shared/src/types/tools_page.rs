@@ -99,7 +99,7 @@ pub struct CatalogEnvNeed {
     pub plain: bool,
 }
 
-/// A mod Atrium ships.
+/// A mod Snowkite ships.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CatalogMod {
     pub id: String,

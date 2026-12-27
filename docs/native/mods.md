@@ -13,10 +13,10 @@ Several mods at once, each in its window (left free, docked in the grid of the s
 ```sh
 cd native && cargo test --workspace
 # against node native/tools/serve.ts, which prints the pair link and where its data is
-ATRIUM_PAIR='<the pair link>' ATRIUM_MOD_OFFICE='<its data>/office' ATRIUM_MOD_PROOF=/tmp/mod ATRIUM_DATA=/tmp/mod-data cargo run -p atrium-rune --example mod_hidden
+SNOWKITE_PAIR='<the pair link>' SNOWKITE_MOD_OFFICE='<its data>/office' SNOWKITE_MOD_PROOF=/tmp/mod SNOWKITE_DATA=/tmp/mod-data cargo run -p snowkite-rune --example mod_hidden
 ```
 
-The second command makes a window that is never shown (and quits if one is) and drives two real pages of its own at once. Tried on macOS (Apple silicon), wry 0.57.4: the look and the four kinds of data, variables given to one and not told to the other, the store, the refresh, a pipeline asked for; Atrium's own address and the other mod's cannot be read, nor gone to; the process of one page ended, which is loaded again while the other stays; one mod removed while shown. Run again with `ATRIUM_MOD_AGAIN=1`, it finds what the first run saved.
+The second command makes a window that is never shown (and quits if one is) and drives two real pages of its own at once. Tried on macOS (Apple silicon), wry 0.57.4: the look and the four kinds of data, variables given to one and not told to the other, the store, the refresh, a pipeline asked for; Snowkite's own address and the other mod's cannot be read, nor gone to; the process of one page ended, which is loaded again while the other stays; one mod removed while shown. Run again with `SNOWKITE_MOD_AGAIN=1`, it finds what the first run saved.
 
 What follows was written when the first page was put in the window, for the choice of the toolkit.
 
@@ -73,20 +73,20 @@ The hidden window is not quite a shown one: Rune draws no frame there (tried: th
 
 ## Linux
 
-The page is drawn by a second program, `atrium-webview` (`native/app/src/bin/`), which Atrium starts for each page and finds beside itself. It puts a WebKitGTK view (wry) in the X11 window Rune holds for the panel, so Rune's cut, hiding and clipping apply to it. One JSON a line goes each way (`desktop/webview.rs`); the page's address is given on its input, not among its arguments. On Linux wry does not say which frame sends a message, and every frame has the channel: the window's own scripts, which run in the page only, begin what they send with a secret made for that page, and the rest is not heard.
+The page is drawn by a second program, `snowkite-webview` (`native/app/src/bin/`), which Snowkite starts for each page and finds beside itself. It puts a WebKitGTK view (wry) in the X11 window Rune holds for the panel, so Rune's cut, hiding and clipping apply to it. One JSON a line goes each way (`desktop/webview.rs`); the page's address is given on its input, not among its arguments. On Linux wry does not say which frame sends a message, and every frame has the channel: the window's own scripts, which run in the page only, begin what they send with a secret made for that page, and the rest is not heard.
 
 Why a program of its own and not a loop of GTK turned at each frame:
 
-- Atrium then asks the system for no GTK and no WebKitGTK to start, and says in the panel which library is missing (release build: `libc`, `libm`, `libgcc_s` only; a debug build still links them, rustc sharing generic code with wry's own objects).
+- Snowkite then asks the system for no GTK and no WebKitGTK to start, and says in the panel which library is missing (release build: `libc`, `libm`, `libgcc_s` only; a debug build still links them, rustc sharing generic code with wry's own objects).
 - A page that dies or hangs takes nothing with it, and a window left alone is not woken to turn another toolkit's loop.
 
-On a Wayland desktop with X11 beside it (XWayland), the window is drawn through X11 when pages can be drawn (`choose_display`): `WAYLAND_DISPLAY` is blank while the window chooses and is given back at the first frame, for the browser and the other programs started from Atrium. Without X11 the panel says mods need it. The helper runs with `WEBKIT_DISABLE_DMABUF_RENDERER=1`: with that renderer, what the menu had covered stayed black (tried under Xvfb, not on a real GPU).
+On a Wayland desktop with X11 beside it (XWayland), the window is drawn through X11 when pages can be drawn (`choose_display`): `WAYLAND_DISPLAY` is blank while the window chooses and is given back at the first frame, for the browser and the other programs started from Snowkite. Without X11 the panel says mods need it. The helper runs with `WEBKIT_DISABLE_DMABUF_RENDERER=1`: with that renderer, what the menu had covered stayed black (tried under Xvfb, not on a real GPU).
 
-Tried in a container, under Xvfb with Openbox, against the throwaway server, release build, mouse and keys sent by `xdotool`: the page gets theme and sessions; a click and keys reach it and the keyboard goes back to Atrium's message box; the menu is cut out of the page and closes by its button, Escape or a press in the page; hide, show, reload, window resize, mod removed and put back; its web process killed and the helper frozen are both said; a link goes to the browser and a redirect out of the mod is refused; the helper ends with its page and with Atrium; without WebKitGTK the panel says so and the rest works; with a Weston session beside Xvfb the window takes X11. At 192 dpi the page follows the window, but fields and buttons with no style of their own come out bigger (WebKitGTK's).
+Tried in a container, under Xvfb with Openbox, against the throwaway server, release build, mouse and keys sent by `xdotool`: the page gets theme and sessions; a click and keys reach it and the keyboard goes back to Snowkite's message box; the menu is cut out of the page and closes by its button, Escape or a press in the page; hide, show, reload, window resize, mod removed and put back; its web process killed and the helper frozen are both said; a link goes to the browser and a redirect out of the mod is refused; the helper ends with its page and with Snowkite; without WebKitGTK the panel says so and the rest works; with a Weston session beside Xvfb the window takes X11. At 192 dpi the page follows the window, but fields and buttons with no style of their own come out bigger (WebKitGTK's).
 
 Not tried: a real desktop and GPU, a real compositor's XWayland, input methods and dead keys in the page, a screen reader.
 
-The Linux packages put `atrium-webview` beside `atrium`, and the deb depends on `libwebkit2gtk-4.1-0`.
+The Linux packages put `snowkite-webview` beside `snowkite`, and the deb depends on `libwebkit2gtk-4.1-0`.
 
 ## Windows
 
@@ -95,7 +95,7 @@ The panel makes the WebView2 itself, as on macOS. What differs is in `desktop/we
 - WebView2 gives the window's scripts to every frame: they do nothing outside the mod's own page.
 - A dead browser or page process is said, from `ProcessFailed`.
 - A child WebView2 does not follow its holder: it is given the size of its place, as the page on Linux is.
-- Its files go under `%LOCALAPPDATA%\Atrium\WebView2`; without the runtime the panel says so.
+- Its files go under `%LOCALAPPDATA%\Snowkite\WebView2`; without the runtime the panel says so.
 
 Unlike macOS, a frame from another site inside a mod is not refused (WebView2's navigation handler hears the page only), as in the browser.
 
@@ -103,7 +103,7 @@ Built and linted for `x86_64-pc-windows-msvc` from a container; never run.
 
 ## Checks for a person, on a lit screen
 
-Start a shown window against the throwaway server: `ATRIUM_PAIR='<the pair link>' cargo run --manifest-path native/Cargo.toml -p atrium-rune`.
+Start a shown window against the throwaway server: `SNOWKITE_PAIR='<the pair link>' cargo run --manifest-path native/Cargo.toml -p snowkite-rune`.
 
 1. Two mods are open at once, one docked and one left free, each under its name, and follow the window when it is resized.
 2. With the window left alone on a quiet server, change a mod's page: it is loaded again without moving the mouse or typing.

@@ -205,7 +205,7 @@ async fn relays_the_waits_with_buttons_and_syncs_the_answers_both_ways() {
         assert_eq!(rig.done(), ["answer s1 r1 allow"]);
         assert_eq!(edited(&rig).len(), 1);
 
-        // answered in Atrium: the buttons go
+        // answered in Snowkite: the buttons go
         set_waits(&rig, vec![permission(json!({ "requestId": "r2", "tool": "Write", "detail": "notes.md", "canAlways": false }))]);
         tick(&rig).await;
         set_waits(&rig, Vec::new());
@@ -910,7 +910,7 @@ async fn closes_a_request_on_its_last_message_only() {
     .await;
 }
 
-/// offers no Allow when the message ${refused} is refused, and says once to answer in Atrium
+/// offers no Allow when the message ${refused} is refused, and says once to answer in Snowkite
 #[tokio::test(start_paused = true)]
 async fn offers_no_allow_when_a_piece_is_refused() {
     local(async {
@@ -1062,7 +1062,7 @@ async fn says_nothing_of_an_old_request_to_a_chat_linked_since() {
     .await;
 }
 
-/// answers nothing of a request answered in Atrium while its messages were going: ${meanwhile} closes it
+/// answers nothing of a request answered in Snowkite while its messages were going: ${meanwhile} closes it
 #[tokio::test(start_paused = true)]
 async fn answers_nothing_of_a_request_answered_while_its_messages_were_going() {
     local(async {
@@ -1265,7 +1265,7 @@ async fn tells_what_a_pipeline_agent_waits_for_and_nothing_else_of_it() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn closes_a_pipeline_agent_s_wait_in_every_chat_once_answered_in_atrium() {
+async fn closes_a_pipeline_agent_s_wait_in_every_chat_once_answered_in_snowkite() {
     local(async {
         let bot = |id: &str, chat: i64| json!({ "id": id, "name": "A", "token": TOKEN, "chatId": chat, "model": "" });
         let rig = rig_on(Some(&json!([bot("abcdef0123456789", 42), bot("abcdef012345678a", 43)]).to_string()));

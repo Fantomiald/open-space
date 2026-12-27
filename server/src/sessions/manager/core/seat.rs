@@ -329,7 +329,7 @@ impl SessionDeps for Seat {
 }
 
 impl SessionManager {
-    /// The folders a session may run in: the user's, and Atrium's own.
+    /// The folders a session may run in: the user's, and Snowkite's own.
     pub(crate) fn roots(&self) -> Vec<PathBuf> {
         let config = self.deps.config();
         let mut allowed: Vec<PathBuf> = config.roots.iter().chain(&config.own_roots).cloned().collect();

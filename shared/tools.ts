@@ -1,4 +1,4 @@
-// The tools of the Tools page: MCP servers Open Space signs in to itself (server/connections.ts) and hands to every agent
+// The tools of the Tools page: MCP servers Snowkite signs in to itself (server/connections.ts) and hands to every agent
 // through its relay (server/tool-relay.ts), and the ones the user's Claude Code already has (server/tools.ts), for Claude alone.
 // Only official remote servers are offered: each address was read in the service's own docs, and each but the `claudeOnly`
 // ones registered an app it did not know (checked 23/12/2026).
@@ -33,7 +33,7 @@ export const TOOLS: readonly CatalogTool[] = [
   {
     id: 'github', name: same('GitHub'), category: 'code', url: null, site: 'https://github.com',
     line: { fr: 'PR, issues et checks', en: 'PRs, issues and checks' },
-    about: { fr: 'Atrium suit tes pull requests et prévient l’agent quand un check casse ou qu’un avis tombe.', en: 'Atrium follows your pull requests and tells the agent when a check fails or a review comes in.' },
+    about: { fr: 'Snowkite suit tes pull requests et prévient l’agent quand un check casse ou qu’un avis tombe.', en: 'Snowkite follows your pull requests and tells the agent when a check fails or a review comes in.' },
     asks: { fr: ['Relis les pull requests qui m’attendent', 'Répare les checks de ma dernière pull request', 'Trie les nouvelles issues'], en: ['Review the pull requests waiting for me', 'Fix the checks of my last pull request', 'Sort the new issues'] },
   },
   {
@@ -163,7 +163,7 @@ export interface ToolConnection {
   /** the browser is open on the sign-in; `link` is its address, once known */
   waiting?: { link: string | null };
 }
-/** A tool Open Space holds the sign-ins of, every agent's. */
+/** A tool Snowkite holds the sign-ins of, every agent's. */
 export interface ConnectedTool { name: string; tool: string | null; logo?: string; connections: ToolConnection[] }
 
 /** `working`: the names Claude Code is adding or removing right now. */
@@ -211,11 +211,11 @@ export function forgetUses(uses: ToolUses | undefined, gone: { name?: string; ru
   }));
 }
 
-/** Whether Claude Code's own server gives way to a tool Open Space is signed in to. */
+/** Whether Claude Code's own server gives way to a tool Snowkite is signed in to. */
 const replaced = (server: Pick<ToolServer, 'name' | 'tool'>, connected: readonly ConnectedTool[]) =>
   connected.some((each) => each.connections.length > 0 && (each.name === server.name || (each.tool !== null && each.tool === server.tool)));
 
-/** The servers a session of `runner` has: the tools Open Space hands it, then Claude Code's own for a Claude account. */
+/** The servers a session of `runner` has: the tools Snowkite hands it, then Claude Code's own for a Claude account. */
 export function serversOf({ servers, connected }: Pick<ToolsState, 'servers' | 'connected'>, runner: ToolRunner, claude: boolean, { uses, hidden }: { uses?: ToolUses; hidden?: HiddenServers }): Pick<ToolServer, 'name' | 'tool' | 'logo'>[] {
   return [
     ...connected.filter((each) => connectionFor(each, uses, runner)),
@@ -223,7 +223,7 @@ export function serversOf({ servers, connected }: Pick<ToolsState, 'servers' | '
   ].map(({ name, tool, logo }) => ({ name, tool, ...(logo ? { logo } : {}) }));
 }
 
-/** Claude Code's servers a Claude account starts without: those turned off for it, and those Open Space takes the place of. */
+/** Claude Code's servers a Claude account starts without: those turned off for it, and those Snowkite takes the place of. */
 export const deniedServers = ({ servers, connected }: Pick<ToolsState, 'servers' | 'connected'>, account: string, hidden: HiddenServers | undefined): string[] =>
   [...new Set([...hiddenOn(hidden, account), ...servers.filter((server) => replaced(server, connected)).map((server) => server.name)])];
 
@@ -288,7 +288,7 @@ export function summaryOf(server: ToolServer, accounts: readonly string[], hidde
   return { is: states.some((each) => each.status === 'signedOut') ? 'signedOut' : 'failed' };
 }
 
-/** A tool Open Space is signed in to, at a glance, over its connections. */
+/** A tool Snowkite is signed in to, at a glance, over its connections. */
 export function connectedSummary({ connections }: ConnectedTool): ToolSummary {
   const all = (status: ToolStatus) => connections.every((each) => each.status === status);
   const some = (status: ToolStatus) => connections.some((each) => each.status === status);

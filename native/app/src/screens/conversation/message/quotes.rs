@@ -1,15 +1,15 @@
 //! The passages quoted in the message being written (`src/command/Quotes.tsx`).
 
-use atrium_core::words::t;
 use rune::{Cx, El, Tx, col, row, text};
+use snowkite_core::words::t;
 
 use super::to_field;
 use crate::kit::icon_button;
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// The passages quoted in the message being written, over its field; none without any.
-pub fn quotes(app: &Atrium, field: &str, _: &mut Cx<Atrium>) -> Option<El> {
+pub fn quotes(app: &Snowkite, field: &str, _: &mut Cx<Snowkite>) -> Option<El> {
     let quotes = app.state.thread.quotes.of(field);
     if quotes.is_empty() {
         return None;
@@ -19,7 +19,7 @@ pub fn quotes(app: &Atrium, field: &str, _: &mut Cx<Atrium>) -> Option<El> {
     let words = &t().session.message;
     let items = quotes.iter().map(|quote| {
         let (of, id) = (field.to_owned(), quote.id);
-        let off = icon_button(format!("unquote-{id}"), words.unquote, icons::close()).small().on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        let off = icon_button(format!("unquote-{id}"), words.unquote, icons::close()).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             let ((), effects) = app.state.edit(|state, effects| state.thread.quotes.unquote(&of, id, effects));
             app.apply(effects, tx);
             // the button is gone: back to what is being written

@@ -27,12 +27,12 @@ describe('the "What\'s new" window', () => {
     const [major, minor] = version.split('.').map(Number);
     const [newsMajor, newsMinor] = RELEASES[0].split('.').map(Number);
     assert.ok(major < newsMajor || (major === newsMajor && minor <= newsMinor),
-      `Atrium ${version} has no news: write its release in src/state/whats-new.ts, i18n showcase.whatsNew and WhatsNewDialog.tsx`);
+      `Snowkite ${version} has no news: write its release in src/state/whats-new.ts, i18n showcase.whatsNew and WhatsNewDialog.tsx`);
   });
 
   it('has the capture of the latest release', () => {
     assert.ok(existsSync(new URL(`../../public${captureOf(RELEASES[0])}`, import.meta.url)),
-      `Atrium ${RELEASES[0]} has no capture: take one of its main change, with fake data, into public${captureOf(RELEASES[0])}`);
+      `Snowkite ${RELEASES[0]} has no capture: take one of its main change, with fake data, into public${captureOf(RELEASES[0])}`);
   });
 
   it('compares the numbers, not the text', () => {

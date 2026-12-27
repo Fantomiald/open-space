@@ -10,17 +10,17 @@ mod tests;
 
 use std::cell::OnceCell;
 
-use atrium_core::help::format;
-use atrium_core::protocol::ClientMessage;
-use atrium_core::state::accounts::usage::{Metric, PERIODS, Span};
-use atrium_core::state::desk::{self, SettingsSection};
-use atrium_core::state::{Change, accounts, store};
-use atrium_core::words::t;
 use rune::{Cx, El, LiveRegion, Tx, col, el, row, text};
+use snowkite_core::help::format;
+use snowkite_core::protocol::ClientMessage;
+use snowkite_core::state::accounts::usage::{Metric, PERIODS, Span};
+use snowkite_core::state::desk::{self, SettingsSection};
+use snowkite_core::state::{Change, accounts, store};
+use snowkite_core::words::t;
 
 use crate::kit::{Choice, icon_button, segmented};
 use crate::theme::sizes;
-use crate::{Atrium, Place, icons};
+use crate::{Place, Snowkite, icons};
 
 use look::Look;
 
@@ -78,16 +78,16 @@ impl Usage {
 }
 
 /// False when it could not leave: the user was told why.
-fn ask(app: &mut Atrium, fresh: Option<bool>, tx: &mut Tx) -> bool {
+fn ask(app: &mut Snowkite, fresh: Option<bool>, tx: &mut Tx) -> bool {
     app.act(tx, |desk| desk.send(&ClientMessage::Costs { fresh }))
 }
 
-fn refresh(app: &mut Atrium, tx: &mut Tx) {
+fn refresh(app: &mut Snowkite, tx: &mut Tx) {
     app.usage.refreshing = ask(app, Some(true), tx);
 }
 
 impl Place for Usage {
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         match change {
             Change::Desk(desk::Change::Dialogs) => {
                 let ui = app.state.desk.ui();
@@ -121,7 +121,7 @@ impl Place for Usage {
         }
     }
 
-    fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         let look = Look::of(app, cx);
         let words = &t().usage;
         let c = &look.theme.colors;
@@ -131,7 +131,7 @@ impl Place for Usage {
 
         let tabs = [("overview", words.tabs.overview), (REWIND, words.tabs.rewind)].map(|(id, name)| Choice::new(id, name));
         let tabs = segmented("usage-tab", words.tabs_label, tabs.into(), Some(usize::from(app.usage.week))).tabs();
-        let tabs = tabs.on_choose(|app: &mut Atrium, at, _: &mut Tx| {
+        let tabs = tabs.on_choose(|app: &mut Snowkite, at, _: &mut Tx| {
             if app.usage.week != (at == 1) {
                 app.usage.turn_to(at == 1);
             }

@@ -2,17 +2,17 @@
 
 use std::collections::BTreeMap;
 
-use atrium_core::protocol::{MemberStep, PostKind, PullRequestLink, Session, SessionState, Team, TeamRun, TeamRunMember, TeamWait};
-use atrium_core::rules::session_names::display_name;
-use atrium_core::state::list::labels::state_label;
-use atrium_core::state::list::queue::attention_kind;
-use atrium_core::state::list::session_line::{LineTone, SessionLine, asker_of, from_sentence, plain, session_line};
-use atrium_core::state::list::status::{Status, session_status};
-use atrium_core::state::teams::graph::LEAD;
-use atrium_core::state::teams::runs::{RunReason, run_progress};
-use atrium_core::words::t;
+use snowkite_core::protocol::{MemberStep, PostKind, PullRequestLink, Session, SessionState, Team, TeamRun, TeamRunMember, TeamWait};
+use snowkite_core::rules::session_names::display_name;
+use snowkite_core::state::list::labels::state_label;
+use snowkite_core::state::list::queue::attention_kind;
+use snowkite_core::state::list::session_line::{LineTone, SessionLine, asker_of, from_sentence, plain, session_line};
+use snowkite_core::state::list::status::{Status, session_status};
+use snowkite_core::state::teams::graph::LEAD;
+use snowkite_core::state::teams::runs::{RunReason, run_progress};
+use snowkite_core::words::t;
 
-use crate::Atrium;
+use crate::Snowkite;
 
 pub struct Face<'a> {
     pub name: String,
@@ -35,7 +35,7 @@ pub struct Face<'a> {
     pub known: bool,
 }
 
-pub fn run<'a>(app: &'a Atrium, id: &str) -> Option<&'a TeamRun> {
+pub fn run<'a>(app: &'a Snowkite, id: &str) -> Option<&'a TeamRun> {
     app.state.teams.pipelines().runs.iter().find(|run| run.id == id)
 }
 
@@ -88,7 +88,7 @@ fn said(reason: RunReason, names: &str) -> String {
 }
 
 /// `front`: the agent the list chose.
-pub fn face<'a>(app: &'a Atrium, id: &str, front: &'a Session) -> Face<'a> {
+pub fn face<'a>(app: &'a Snowkite, id: &str, front: &'a Session) -> Face<'a> {
     let (sessions, seen) = (app.state.sessions(), app.state.store.seen());
     let words = &t().teams.list;
     let run = run(app, id);

@@ -1,4 +1,4 @@
-//! shared/scripts.ts: a command Atrium runs itself, without the model, for a step of a pipeline or for a trigger. What is
+//! shared/scripts.ts: a command Snowkite runs itself, without the model, for a step of a pipeline or for a trigger. What is
 //! saved, what a run of it gives back, and what its exit code means.
 
 use serde_json::Value;

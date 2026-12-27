@@ -5,35 +5,35 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 
-use atrium_core::help::format::Locale;
-use atrium_core::net::link::{News, Outbox, news};
-use atrium_core::protocol::{self, TimeFormat};
-use atrium_core::state::desk::{AddonsPage, PanelView, SettingsSection, View};
-use atrium_core::words::{language, t};
 use futures::channel::mpsc::unbounded;
 use rune::time::LocalTime;
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, col};
 use serde_json::{Value, json};
+use snowkite_core::help::format::Locale;
+use snowkite_core::net::link::{News, Outbox, news};
+use snowkite_core::protocol::{self, TimeFormat};
+use snowkite_core::state::desk::{AddonsPage, PanelView, SettingsSection, View};
+use snowkite_core::words::{language, t};
 
 use super::{find, view};
 use crate::screens::settings::main::Settings;
-use crate::{Atrium, Place};
+use crate::{Place, Snowkite};
 
 const NOW: f64 = 1_797_791_400_000.0;
 const FIELD: &str = "palette-query";
 const CMD: Mods = Mods::CMD;
 
-fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn body(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let shown = app.state.desk.ui().settings_open;
     col().w_full().h_full().children(shown.then(|| Settings::view(app, cx)))
 }
 
-fn window(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn window(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     crate::frame(body, app, cx)
 }
 
 struct Bench {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     up: Arc<AtomicBool>,
     sent: Receiver<String>,
 }
@@ -80,7 +80,7 @@ impl Bench {
     fn with(sessions: &[Value]) -> Self {
         let (outbox, up, sent) = Outbox::kept();
         let (_, inbox) = unbounded();
-        let mut rt = Runtime::new(Atrium::new(outbox, inbox, None, None), window, (1200.0, 1400.0), Env::new(true, 1.0));
+        let mut rt = Runtime::new(Snowkite::new(outbox, inbox, None, None), window, (1200.0, 1400.0), Env::new(true, 1.0));
         rt.window_focus(true);
         rt.frame(0.0);
         let mut bench = Self { rt, up, sent };
@@ -109,7 +109,7 @@ impl Bench {
         self.draw();
     }
 
-    fn act(&mut self, click: impl FnOnce(&mut atrium_core::state::desk::Click)) {
+    fn act(&mut self, click: impl FnOnce(&mut snowkite_core::state::desk::Click)) {
         self.rt.update(|app, tx| app.act(tx, click));
         self.draw();
     }
@@ -247,7 +247,7 @@ fn it_opens_while_the_settings_still_fade() {
 
 #[test]
 fn it_is_drawn_over_the_notes_as_the_last_one_opened() {
-    atrium_core::words::follow(Some("en"));
+    snowkite_core::words::follow(Some("en"));
     let mut bench = Bench::new();
     bench.act(|desk| desk.open_board(true));
     bench.wait(1.0);
@@ -467,13 +467,13 @@ fn tab_goes_through_the_kinds_that_have_something() {
     bench.open("login");
     let counted = bench.keys().len();
     bench.key(Key::Tab);
-    assert_eq!(bench.rt.state.palette.filter, atrium_core::state::list::search::Filter::Session);
+    assert_eq!(bench.rt.state.palette.filter, snowkite_core::state::list::search::Filter::Session);
     assert_eq!(bench.keys(), ["s:s1", "s:s4"]);
     assert!(bench.has_keyboard().contains(FIELD));
     bench.press(Key::Tab, Mods { shift: true, ..Mods::default() });
     assert_eq!(bench.keys().len(), counted);
     bench.press(Key::Tab, Mods { shift: true, ..Mods::default() });
-    assert_ne!(bench.rt.state.palette.filter, atrium_core::state::list::search::Filter::All, "from the first to the last");
+    assert_ne!(bench.rt.state.palette.filter, snowkite_core::state::list::search::Filter::All, "from the first to the last");
 }
 
 #[test]

@@ -235,7 +235,7 @@ fn conversation_files(cwd: &str, exclude: &HashSet<String>, home: &Path) -> Vec<
 }
 
 /// A conversation's title and first message, from the start of its file; None for an empty or unreadable one. One of a
-/// worktree (Claude Desktop's) has its session's title as custom title, not a name of Atrium's.
+/// worktree (Claude Desktop's) has its session's title as custom title, not a name of Snowkite's.
 fn describe(found: &Found) -> Option<Conversation> {
     let (mut ai_title, mut custom_title, mut preview) = (String::new(), String::new(), String::new());
     for record in records(&read_slice(&found.file, false, HEAD_BYTES).ok()?) {
@@ -253,7 +253,7 @@ fn describe(found: &Found) -> Option<Conversation> {
         return None;
     }
     let either = |first: String, second: String| if first.is_empty() { second } else { first };
-    // a session of Atrium has its name as custom title (claude --name) and, run with -p, no title of Claude's:
+    // a session of Snowkite has its name as custom title (claude --name) and, run with -p, no title of Claude's:
     // "Margot · what it was asked"
     let about = either(ai_title, text::slice(&preview, 0, Some(80)));
     let (title, name) = if found.worktree {
@@ -438,7 +438,7 @@ pub fn last_exchanges(cwd: &str, id: &str, max: usize, home: &Path) -> Vec<Excha
     exchanges
 }
 
-/// What was sent to Claude in a record, notes of Atrium and all; None for anything else (tool results, interruptions).
+/// What was sent to Claude in a record, notes of Snowkite and all; None for anything else (tool results, interruptions).
 fn prompt_text(record: &Value) -> Option<String> {
     if record["type"] != "user" || record["isMeta"] == true || !record["message"].is_object() {
         return None;
@@ -454,7 +454,7 @@ fn prompt_text(record: &Value) -> Option<String> {
 }
 
 /// The message a conversation is resumed at to go back before `asks[index]`, the messages its thread shows in order
-/// (matched from the last one: Atrium adds notes around their text): the answer before it, `Some(None)` when nothing came
+/// (matched from the last one: Snowkite adds notes around their text): the answer before it, `Some(None)` when nothing came
 /// before, None when that message is not found. `until`: the conversation is read up to that message only.
 pub async fn message_before(cwd: String, id: String, asks: Vec<String>, index: usize, until: Option<String>, home: PathBuf) -> Option<Option<String>> {
     if !is_conversation_id(&id) {
@@ -497,7 +497,7 @@ pub async fn message_before(cwd: String, id: String, asks: Vec<String>, index: u
     .await
 }
 
-/// The name a session of Atrium last gave the conversation (its custom title, claude --name).
+/// The name a session of Snowkite last gave the conversation (its custom title, claude --name).
 pub fn last_name(cwd: &str, id: &str, home: &Path) -> Option<String> {
     if !is_conversation_id(id) {
         return None;

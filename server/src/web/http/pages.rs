@@ -59,7 +59,7 @@ impl Server {
     }
 
     /// A file the user sends with a message (POST, the file as the body, its name in ?name=): kept in uploads/, answered
-    /// with its id, which the message then names. Like the WebSocket, only from Atrium's own page (Origin) with the
+    /// with its id, which the message then names. Like the WebSocket, only from Snowkite's own page (Origin) with the
     /// session cookie: another site cannot drop files here.
     pub(super) async fn upload(&self, call: &mut Call) -> Handled {
         if call.method() != "POST" {
@@ -195,7 +195,7 @@ impl Server {
         let Some(relative) = relative_path(&joined).filter(|relative| !relative.is_empty()) else { return not_found() };
         let extension = Path::new(relative).extension().map(|extension| extension.to_string_lossy().to_lowercase()).unwrap_or_default();
         let Some(kind) = preview_type(&extension) else { return not_found() };
-        // a linked computer never reads Atrium's own files, nor a phone without full access
+        // a linked computer never reads Snowkite's own files, nor a phone without full access
         let from_device = self.is_computer(&caller) || (matches!(caller, Principal::Device { .. }) && !self.permissions().is_some_and(|permissions| permissions.full));
         let Some(file) = self.options.session_file.as_ref().and_then(|find| find(&session, relative, from_device)) else { return not_found() };
         Ok(served::ranges(&file, call.header(RANGE).as_deref(), preview_answer(kind).headers).await?)

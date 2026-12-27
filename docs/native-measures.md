@@ -57,7 +57,7 @@ The window's code is the same at the three commits: between them only the bench 
 
 ## With the server in Rust in the app
 
-Measured at `3ccd0a2a`, 26 December 2026, on the same Mac: the app now starts `atrium-server` and ships no Node. One round of 10 minutes of the native window alone (`npm run speed -- --native --alone --rounds 1 --minutes 10`), and the package weighed. Today's app was not measured again, it did not change: its figures and sizes are those of runs 1 and 2 (`9493f4cb`).
+Measured at `3ccd0a2a`, 26 December 2026, on the same Mac: the app now starts `snowkite-server` and ships no Node. One round of 10 minutes of the native window alone (`npm run speed -- --native --alone --rounds 1 --minutes 10`), and the package weighed. Today's app was not measured again, it did not change: its figures and sizes are those of runs 1 and 2 (`9493f4cb`).
 
 | Figure | This round (`3ccd0a2a`) | Last three rounds (`758eb616`) |
 |---|---|---|

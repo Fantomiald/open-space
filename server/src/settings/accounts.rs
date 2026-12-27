@@ -154,9 +154,9 @@ fn link_to(target: &Path, link: &Path) -> io::Result<()> {
     }
     // std makes no junction. The paths go through variables, so that cmd reads no `&` nor `%` of theirs as its own.
     let done = std::process::Command::new("cmd")
-        .raw_arg(r#"/d /c mklink /J "%ATRIUM_LINK%" "%ATRIUM_TARGET%""#)
-        .env("ATRIUM_LINK", link)
-        .env("ATRIUM_TARGET", target)
+        .raw_arg(r#"/d /c mklink /J "%SNOWKITE_LINK%" "%SNOWKITE_TARGET%""#)
+        .env("SNOWKITE_LINK", link)
+        .env("SNOWKITE_TARGET", target)
         .creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW)
         .output()?;
     if done.status.success() { Ok(()) } else { Err(io::Error::other(text::trim(&String::from_utf8_lossy(&done.stderr)).to_owned())) }

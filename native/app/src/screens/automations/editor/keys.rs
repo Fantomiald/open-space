@@ -2,22 +2,22 @@
 //! and the rows new ones are typed in (`TriggerKeys`, `BrokenLinks`, `SavedKeys` and `SecretRows` of
 //! `src/command/SecretPrompt.tsx`).
 
-use atrium_core::help::format::folder_name;
-use atrium_core::protocol::{ClientMessage, KeyLink, KeyLinkProblem, KeyScope, KeysStorage, SecretEntry};
-use atrium_core::rules::js;
-use atrium_core::state::accounts::keys::{is_linked, linkable_keys};
-use atrium_core::state::desk::SettingsSection;
-use atrium_core::words::t;
 use rune::{ClipboardContent, Cursor, El, InputPasteHandler, Shadow, TextEdit, Tx, col, row, text};
 use rune_kit::headless;
 use rune_kit::headless::text_field::TextField;
+use snowkite_core::help::format::folder_name;
+use snowkite_core::protocol::{ClientMessage, KeyLink, KeyLinkProblem, KeyScope, KeysStorage, SecretEntry};
+use snowkite_core::rules::js;
+use snowkite_core::state::accounts::keys::{is_linked, linkable_keys};
+use snowkite_core::state::desk::SettingsSection;
+use snowkite_core::words::t;
 
 use super::kept;
 use super::script::is_key;
 use super::view::Form;
 use crate::kit::{Button, Tone, icon_button, ring};
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// A key being given.
 #[derive(Default)]
@@ -101,7 +101,7 @@ fn pasted(rows: &mut Vec<Row>, at: usize, value: bool, words: &str) -> bool {
     }
 }
 
-fn save(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn save(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let Some(entries) = entries(&kept(app).keys) else { return };
     // not sent, the reason is said and the rows stay
     if app.act(tx, |desk| desk.send(&ClientMessage::TriggerKeys { id: id.to_owned(), entries })) {
@@ -109,7 +109,7 @@ fn save(app: &mut Atrium, id: &str, tx: &mut Tx) {
     }
 }
 
-fn edit_of(app: &mut Atrium, at: usize, value: bool) -> Option<&mut TextEdit> {
+fn edit_of(app: &mut Snowkite, at: usize, value: bool) -> Option<&mut TextEdit> {
     let row = kept(app).keys.get_mut(at)?;
     Some(if value { &mut row.value } else { &mut row.name })
 }
@@ -118,10 +118,10 @@ fn edit_of(app: &mut Atrium, at: usize, value: bool) -> Option<&mut TextEdit> {
 fn field(at: usize, value: bool, edit: &TextEdit, label: &str, hint: &str, wrong: bool, theme: &Theme) -> El {
     let c = &theme.colors;
     let key = format!("auto-key-{}-{at}", if value { "value" } else { "name" });
-    let paste = InputPasteHandler::new(move |app: &mut Atrium, content: &ClipboardContent, _: &mut Tx| pasted(&mut kept(app).keys, at, value, content.text()));
+    let paste = InputPasteHandler::new(move |app: &mut Snowkite, content: &ClipboardContent, _: &mut Tx| pasted(&mut kept(app).keys, at, value, content.text()));
     let style = if value { sizes::BODY } else { sizes::SMALL.mono() };
     let input = TextField::input(edit, style).key(key.clone()).label(label.to_owned()).placeholder(hint.to_owned(), c.text_faint).secure(value).invalid(wrong);
-    let input = input.on_edit_opt(move |app: &mut Atrium| edit_of(app, at, value)).on_paste_handler(paste).build().color(c.text).no_focus_ring().spellcheck(false);
+    let input = input.on_edit_opt(move |app: &mut Snowkite| edit_of(app, at, value)).on_paste_handler(paste).build().color(c.text).no_focus_ring().spellcheck(false);
     let lit = if wrong { c.error } else { c.accent };
     let body = row().role("textbox").w_full().min_h(sizes::HEIGHT).px(10.0).items_center().radius(sizes::RADIUS_MD).fill(c.field);
     let body = body.border(1.0, if wrong { c.error } else { c.line }).focus_within_ring(1.0, -1.0, lit.alpha(0.6)).child(input.grow(1.0).min_w(0.0));
@@ -137,7 +137,7 @@ fn warning(key: &str, said: String, theme: &Theme) -> El {
 }
 
 /// The saved keys linked to an automation that its runs cannot get any more; nothing when all can be given.
-pub fn broken_links(app: &Atrium, id: &str) -> Option<El> {
+pub fn broken_links(app: &Snowkite, id: &str) -> Option<El> {
     let links = app.state.teams.automations().links.get(id)?;
     let broken: Vec<String> = links.iter().filter(|link| link.problem.is_some()).map(|link| link.name.clone()).collect();
     (!broken.is_empty()).then(|| warning("auto-keys-broken", (t().automata.triggers.fields.link_broken)(&broken), &app.look.theme))
@@ -157,7 +157,7 @@ fn problem_words(problem: &KeyLinkProblem) -> &'static str {
     }
 }
 
-fn forget(app: &mut Atrium, id: &str, name: &str, tx: &mut Tx) {
+fn forget(app: &mut Snowkite, id: &str, name: &str, tx: &mut Tx) {
     app.act(tx, |desk| desk.send(&ClientMessage::ForgetTriggerKey { id: id.to_owned(), name: name.to_owned() }));
 }
 
@@ -166,7 +166,7 @@ fn held_key(id: &str, name: &str, link: Option<&KeyLink>, theme: &Theme) -> El {
     let c = &theme.colors;
     let label = if link.is_some() { (t().automata.triggers.fields.unlink)(name) } else { (t().composer.secrets.forget)(name) };
     let (of, gone) = (id.to_owned(), name.to_owned());
-    let button = icon_button(format!("auto-key-forget-{name}"), label, icons::remove()).small().on_press(move |app: &mut Atrium, tx: &mut Tx| forget(app, &of, &gone, tx));
+    let button = icon_button(format!("auto-key-forget-{name}"), label, icons::remove()).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| forget(app, &of, &gone, tx));
     let said = text(name.to_owned()).font(sizes::SMALL.mono()).color(c.text).truncate().shrink();
     let key = format!("auto-key-{}-{name}", if link.is_some() { "link" } else { "held" });
     let body = row().key(key).role("listitem").max_w_full().pl(10.0).pr(2.0).py(2.0).gap(4.0).items_center().radius(sizes::RADIUS_MD).fill(c.canvas).border(1.0, c.border);
@@ -199,7 +199,7 @@ fn saved_keys(form: &Form, id: &str, held: &[String], links: &[KeyLink]) -> El {
             state = format!("{state}, {}", fields.pick_replaces);
         }
         let (of, saved, name) = (id.to_owned(), key.id.clone(), key.name.clone());
-        let press = move |app: &mut Atrium, tx: &mut Tx| {
+        let press = move |app: &mut Snowkite, tx: &mut Tx| {
             if on {
                 forget(app, &of, &name, tx);
             } else {
@@ -219,7 +219,7 @@ fn saved_keys(form: &Form, id: &str, held: &[String], links: &[KeyLink]) -> El {
     });
     let choices = (!offered.is_empty()).then(|| row().key("auto-saved-keys").role("group").label(fields.pick_saved).w_full().flex_wrap().gap(8.0).children(choices));
     let manage = t().composer.secrets.manage;
-    let go = |app: &mut Atrium, tx: &mut Tx| {
+    let go = |app: &mut Snowkite, tx: &mut Tx| {
         app.act(tx, |desk| {
             desk.open_automata(false, None, None, false);
             desk.open_settings(true, Some(SettingsSection::Keys), None);
@@ -252,7 +252,7 @@ pub fn panel(form: &Form, id: &str) -> El {
     if lasting {
         let open = form.ui.picking;
         let pick = Button::new("auto-keys-pick", if open { fields.pick_close } else { fields.pick_saved }).small().icon(icons::key());
-        let pick = pick.on_press(move |app: &mut Atrium, _: &mut Tx| kept(app).picking = !open).build(theme).expanded(open);
+        let pick = pick.on_press(move |app: &mut Snowkite, _: &mut Tx| kept(app).picking = !open).build(theme).expanded(open);
         body = body.child(row().w_full().child(pick)).children(open.then(|| saved_keys(form, id, held, links)));
     }
     let rows = &form.ui.keys;
@@ -263,7 +263,7 @@ pub fn panel(form: &Form, id: &str) -> El {
         let value = match &one.lines {
             Some(lines) => {
                 let said = text((words.lines)(lines.text.split('\n').count() as f64)).font(sizes::BODY).color(c.text_muted).truncate().grow(1.0).min_w(0.0);
-                let clear = icon_button(format!("auto-key-clear-{at}"), words.clear_value, icons::close()).small().on_press(move |app: &mut Atrium, _: &mut Tx| {
+                let clear = icon_button(format!("auto-key-clear-{at}"), words.clear_value, icons::close()).small().on_press(move |app: &mut Snowkite, _: &mut Tx| {
                     if let Some(row) = kept(app).keys.get_mut(at) {
                         row.lines = None;
                     }
@@ -273,7 +273,7 @@ pub fn panel(form: &Form, id: &str) -> El {
             }
             None => field(at, true, &one.value, &of, if known { words.kept_placeholder } else { words.value_placeholder }, false, theme),
         };
-        let remove = icon_button(format!("auto-key-remove-{at}"), words.remove_row, icons::remove()).small().on_press(move |app: &mut Atrium, _: &mut Tx| {
+        let remove = icon_button(format!("auto-key-remove-{at}"), words.remove_row, icons::remove()).small().on_press(move |app: &mut Snowkite, _: &mut Tx| {
             let rows = &mut kept(app).keys;
             if at < rows.len() {
                 rows.remove(at);
@@ -291,9 +291,9 @@ pub fn panel(form: &Form, id: &str) -> El {
             .child(value.grow(3.0))
             .children((rows.len() > 1 || known).then(|| remove.build(theme)))
     })));
-    let add = Button::new("auto-key-add", words.add_row).icon(icons::plus()).tone(Tone::Quiet).on_press(|app: &mut Atrium, _: &mut Tx| kept(app).keys.push(Row::default()));
+    let add = Button::new("auto-key-add", words.add_row).icon(icons::plus()).tone(Tone::Quiet).on_press(|app: &mut Snowkite, _: &mut Tx| kept(app).keys.push(Row::default()));
     let id = id.to_owned();
-    let save = Button::new("auto-keys-save", fields.keys_save).small().disabled(entries(rows).is_none()).on_press(move |app: &mut Atrium, tx: &mut Tx| save(app, &id, tx));
+    let save = Button::new("auto-keys-save", fields.keys_save).small().disabled(entries(rows).is_none()).on_press(move |app: &mut Snowkite, tx: &mut Tx| save(app, &id, tx));
     body.child(add.build(theme)).child(row().w_full().justify_end().child(save.build(theme)))
 }
 

@@ -17,7 +17,7 @@ import { usePresence } from './usePresence.ts';
 const NO_SPOT = { left: 0, top: 0 };
 
 /**
- * The page of a window taken out of Open Space (src/state/out.ts): that session, mod or browser alone, filling the
+ * The page of a window taken out of Snowkite (src/state/out.ts): that session, mod or browser alone, filling the
  * window. It closes once what it shows is gone (a session switched off, a mod deleted).
  */
 export function OutApp({ target }: { target: OutTarget }) {
@@ -40,7 +40,7 @@ export function OutApp({ target }: { target: OutTarget }) {
     useSessions.setState((s) => ({ aloneId: s.aloneId ?? target.sessionId }));
     useSessions.getState().focus(useSessions.getState().aloneId ?? target.sessionId);
   }, [target, live]);
-  // what is seen here is seen in Open Space's page too
+  // what is seen here is seen in Snowkite's page too
   useEffect(() => {
     if (target.kind !== 'session') return;
     return useSessions.subscribe((s, before) => {
@@ -50,9 +50,9 @@ export function OutApp({ target }: { target: OutTarget }) {
   }, [target]);
   const aloneId = useSessions((s) => (s.aloneId && s.aloneId in s.sessions ? s.aloneId : null));
   const name = session?.name ?? mod?.name;
-  useEffect(() => { document.title = name ? `${name} · Atrium` : 'Atrium'; }, [name]);
+  useEffect(() => { document.title = name ? `${name} · Snowkite` : 'Snowkite'; }, [name]);
 
-  // Escape, as in Open Space: back to the conversation from another view, then interrupts the session at work
+  // Escape, as in Snowkite: back to the conversation from another view, then interrupts the session at work
   useEffect(() => {
     if (target.kind !== 'session') return;
     const onKey = (e: KeyboardEvent) => {

@@ -2,14 +2,14 @@
 
 use std::collections::{HashMap, HashSet};
 
-use atrium_core::protocol::{ListSections, SavedTag, Session, TeamRun};
-use atrium_core::rules::list_sections::{Listed, filed_runs, is_pinned};
-use atrium_core::state::list::list_groups::{GroupKind, Kept, ListOptions, ListSort, Need, RunFace, list_groups, need_of};
-use atrium_core::state::list::status::{RunReason, RunStatuses, outside_ended_runs, resting_sessions, run_statuses};
-use atrium_core::state::teams::runs::{self, run_progress};
-use atrium_core::words::t;
+use snowkite_core::protocol::{ListSections, SavedTag, Session, TeamRun};
+use snowkite_core::rules::list_sections::{Listed, filed_runs, is_pinned};
+use snowkite_core::state::list::list_groups::{GroupKind, Kept, ListOptions, ListSort, Need, RunFace, list_groups, need_of};
+use snowkite_core::state::list::status::{RunReason, RunStatuses, outside_ended_runs, resting_sessions, run_statuses};
+use snowkite_core::state::teams::runs::{self, run_progress};
+use snowkite_core::words::t;
 
-use crate::Atrium;
+use crate::Snowkite;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Kind {
@@ -47,7 +47,7 @@ pub fn key_of(session: &Session) -> String {
     session.team.as_ref().map_or_else(|| session.id.clone(), |team| format!("run:{}", team.run_id))
 }
 
-pub fn sections(app: &Atrium) -> ListSections {
+pub fn sections(app: &Snowkite) -> ListSections {
     app.state.store.preferences().and_then(|preferences| preferences.list_sections.clone()).unwrap_or_default()
 }
 
@@ -79,7 +79,7 @@ fn reason(of: runs::RunReason) -> RunReason {
     }
 }
 
-pub fn statuses(app: &Atrium) -> RunStatuses {
+pub fn statuses(app: &Snowkite) -> RunStatuses {
     let store = &app.state.store;
     run_statuses(&app.state.teams.pipelines().runs, |run| reason(run_progress(run, store.sessions(), store.seen()).reason))
 }
@@ -89,7 +89,7 @@ fn faces(runs: &[TeamRun]) -> HashMap<String, RunFace> {
 }
 
 /// The lines of the list, then the sessions that rest, the latest first.
-pub fn lines(app: &Atrium, statuses: &RunStatuses, folded: &[String], sort: ListSort, kept: &[Kept]) -> (Vec<Line>, Vec<String>) {
+pub fn lines(app: &Snowkite, statuses: &RunStatuses, folded: &[String], sort: ListSort, kept: &[Kept]) -> (Vec<Line>, Vec<String>) {
     let store = &app.state.store;
     let (all, seen) = (store.sessions(), store.seen());
     let runs = &app.state.teams.pipelines().runs;

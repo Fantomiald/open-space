@@ -250,7 +250,7 @@ fn announce(app: &App) -> String {
     };
     let lines = [
         String::new(),
-        "  Atrium".to_owned(),
+        "  Snowkite".to_owned(),
         format!("  ->  {address}{}", if hub.dev { console.dev_bridge } else { console.bookmark }),
         // under the app the link goes to it on their channel: what is printed ends in server.log, which holds no secret
         (console.pair)(if hub.app_port.is_some() { &shown } else { &link }),

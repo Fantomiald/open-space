@@ -1,19 +1,19 @@
 //! The rail itself: the pages, then the mods, then the shortcuts, and its menu.
 
-use atrium_core::help::media::is_small;
-use atrium_core::protocol::{Preferences, RailPage};
-use atrium_core::rules::dashboards::{has_news, unread_mods};
-use atrium_core::state::desk::{AddonsPage, ToastKind, View};
-use atrium_core::state::list::list_groups::listed_count;
-use atrium_core::state::list::queue::{AttentionItem, SessionsSignal, is_paused, is_working, sessions_signal};
-use atrium_core::state::list::status::{RunReason, SessionPlace, not_hidden, state_groups, user_queue};
-use atrium_core::state::store::Connection;
-use atrium_core::state::teams::agents::seated_runs;
-use atrium_core::state::teams::runs::{RunReason as Reason, run_progress};
-use atrium_core::state::workspace::mods::mods_news;
-use atrium_core::words::t;
 use rune::{Color, Cursor, Cx, El, ScrollSpec, Shadow, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::help::media::is_small;
+use snowkite_core::protocol::{Preferences, RailPage};
+use snowkite_core::rules::dashboards::{has_news, unread_mods};
+use snowkite_core::state::desk::{AddonsPage, ToastKind, View};
+use snowkite_core::state::list::list_groups::listed_count;
+use snowkite_core::state::list::queue::{AttentionItem, SessionsSignal, is_paused, is_working, sessions_signal};
+use snowkite_core::state::list::status::{RunReason, SessionPlace, not_hidden, state_groups, user_queue};
+use snowkite_core::state::store::Connection;
+use snowkite_core::state::teams::agents::seated_runs;
+use snowkite_core::state::teams::runs::{RunReason as Reason, run_progress};
+use snowkite_core::state::workspace::mods::mods_news;
+use snowkite_core::words::t;
 
 use super::rules::{dashboards_shown, is_page_shown, toggle_page};
 use super::{WIDTH, keep, mods, shortcuts};
@@ -22,7 +22,7 @@ use crate::kit::{digits, over::helped_beside, ring};
 use crate::screens::shared::marks::{can, can_set, is_limited};
 use crate::theme::{Theme, sizes};
 use crate::{
-    Atrium,
+    Snowkite,
     screens::menus::{Beside, Item, MenuItems, context_menu_beside},
 };
 
@@ -43,7 +43,7 @@ impl Tab {
         Self { key: key.into(), name: name.into(), icon, pressed, news: false, help: None, count: None }
     }
 
-    pub fn build(self, theme: &Theme, press: impl Fn(&mut Atrium, &mut Tx) + 'static) -> El {
+    pub fn build(self, theme: &Theme, press: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> El {
         let c = &theme.colors;
         let ink = if self.pressed { c.text } else { c.text_muted };
         let size = sizes::HEIGHT_LARGE;
@@ -60,7 +60,7 @@ impl Tab {
         if let Some(said) = self.help {
             button = button.description(said);
         }
-        let button = button.on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        let button = button.on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             leave_settings(app, tx);
             press(app, tx);
         });
@@ -69,7 +69,7 @@ impl Tab {
 }
 
 /// The settings lie over the page: a button of the rail's groups leaves them before it does its own (the page's `onHeader`).
-pub(super) fn leave_settings(app: &mut Atrium, tx: &mut Tx) {
+pub(super) fn leave_settings(app: &mut Snowkite, tx: &mut Tx) {
     if app.state.desk.ui().settings_open {
         app.act(tx, |desk| desk.open_settings(false, None, None));
     }
@@ -113,7 +113,7 @@ fn reason(reason: Reason) -> RunReason {
     }
 }
 
-fn counts(app: &Atrium) -> Counts {
+fn counts(app: &Snowkite) -> Counts {
     let (sessions, seen) = (app.state.sessions(), app.state.store.seen());
     let shown = || sessions.iter().filter(|session| not_hidden(session));
     let queue: Vec<AttentionItem> = user_queue(shown(), &app.state.teams.pipelines().runs, seen, |run| reason(run_progress(run, sessions, seen).reason));
@@ -156,8 +156,8 @@ pub struct Page {
     pub label: &'static str,
 }
 
-/// The pages this rail can show here, hidden or not: a linked device or an Atrium without a mod lacks some.
-pub fn rail_pages(app: &Atrium) -> Vec<Page> {
+/// The pages this rail can show here, hidden or not: a linked device or a Snowkite without a mod lacks some.
+pub fn rail_pages(app: &Snowkite) -> Vec<Page> {
     let (store, words) = (&app.state.store, &t().common.header);
     let all = [
         (RailPage::Pipelines, words.teams_tab, true),
@@ -169,26 +169,26 @@ pub fn rail_pages(app: &Atrium) -> Vec<Page> {
     all.into_iter().filter(|(.., here)| *here).map(|(page, label, _)| Page { page, label }).collect()
 }
 
-fn hidden(app: &Atrium) -> &[RailPage] {
+fn hidden(app: &Snowkite) -> &[RailPage] {
     app.state.store.preferences().and_then(|preferences| preferences.rail_hidden.as_deref()).unwrap_or_default()
 }
 
 /// Hides a page of the rail or shows it again; false, said to the user, when the server is not there.
-pub fn toggle_rail_page(app: &mut Atrium, page: &RailPage, tx: &mut Tx) -> bool {
+pub fn toggle_rail_page(app: &mut Snowkite, page: &RailPage, tx: &mut Tx) -> bool {
     let next = toggle_page(page, hidden(app));
     keep(app, Preferences { rail_hidden: Some(next), ..Preferences::default() }, tx)
 }
 
 /// Whether a page may be hidden here. Not in a small window, which shows them all.
-pub(super) fn may_hide(app: &Atrium) -> bool {
+pub(super) fn may_hide(app: &Snowkite) -> bool {
     can_set(&app.state.store, "railHidden") && !is_small(app.rail.width.get() as f32)
 }
 
 /// One line per page in the menu of the rail, ticked when it shows.
-pub(super) fn page_items(app: &Atrium) -> Vec<Item> {
+pub(super) fn page_items(app: &Snowkite) -> Vec<Item> {
     let line = |Page { page, label }: Page| {
         let item = Item::new(label).key(format!("rail-page-{}", page.as_str())).icon(page_icon(&page)).checked(!hidden(app).contains(&page));
-        item.close_on_select(false).on_select(move |app: &mut Atrium, tx| {
+        item.close_on_select(false).on_select(move |app: &mut Snowkite, tx| {
             toggle_rail_page(app, &page, tx);
         })
     };
@@ -210,7 +210,7 @@ fn key_of(page: &RailPage) -> String {
     format!("rail-{}", if *page == RailPage::Automata { "automations" } else { page.as_str() })
 }
 
-fn open(app: &mut Atrium, page: &RailPage, tx: &mut Tx) {
+fn open(app: &mut Snowkite, page: &RailPage, tx: &mut Tx) {
     app.act(tx, |desk| match page {
         RailPage::Pipelines => desk.open_teams(true, None),
         RailPage::Automata => desk.open_automata(true, None, None, false),
@@ -221,7 +221,7 @@ fn open(app: &mut Atrium, page: &RailPage, tx: &mut Tx) {
 }
 
 /// Whether a page is the one open, under the settings or not.
-fn is_open(app: &Atrium, page: &RailPage) -> bool {
+fn is_open(app: &Snowkite, page: &RailPage) -> bool {
     let ui = app.state.desk.ui();
     match page {
         RailPage::Pipelines => ui.teams_open,
@@ -234,7 +234,7 @@ fn is_open(app: &Atrium, page: &RailPage) -> bool {
 
 /// The menu of a page's button. `beside`: the button that takes the keyboard when this one goes.
 fn hiding(page: RailPage, label: &'static str, beside: String) -> MenuItems {
-    MenuItems::new(label).item(Item::new(t().mods.rail_hide).key("rail-hide").icon(icons::rail_hide()).on_select(move |app: &mut Atrium, tx| {
+    MenuItems::new(label).item(Item::new(t().mods.rail_hide).key("rail-hide").icon(icons::rail_hide()).on_select(move |app: &mut Snowkite, tx| {
         if !toggle_rail_page(app, &page, tx) {
             return;
         }
@@ -248,7 +248,7 @@ fn hiding(page: RailPage, label: &'static str, beside: String) -> MenuItems {
     }))
 }
 
-fn pages(app: &Atrium) -> El {
+fn pages(app: &Snowkite) -> El {
     let theme = &app.look.theme;
     let words = &t().common.header;
     let ui = app.state.desk.ui();
@@ -293,23 +293,23 @@ fn pages(app: &Atrium) -> El {
     nav(words.rooms, buttons, theme)
 }
 
-fn home(app: &Atrium) -> El {
+fn home(app: &Snowkite) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let open = app.state.desk.ui().recap_open;
     let size = sizes::HEIGHT_LARGE;
     let mark = row().key("rail-recap").size(size, size).center().radius(sizes::RADIUS_MD).fill(if open { c.panel_selected } else { Color::TRANSPARENT });
-    let mark = mark.hover_fill(if open { c.panel_selected } else { c.tint_1 }).cursor(Cursor::Pointer).child(icons::marks::atrium(20.0).color(c.text));
+    let mark = mark.hover_fill(if open { c.panel_selected } else { c.tint_1 }).cursor(Cursor::Pointer).child(icons::marks::snowkite(20.0).color(c.text));
     let name = t().common.header.recap;
     headless::Button::new(helped_beside(ring(mark, theme).help(name)))
         .label(name)
         .pressed(open)
-        .on_press(move |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.open_recap(!open)))
+        .on_press(move |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.open_recap(!open)))
         .build()
 }
 
 /// Only while something is wrong: a live connection is the normal state.
-fn signal(app: &Atrium) -> Option<El> {
+fn signal(app: &Snowkite) -> Option<El> {
     let c = &app.look.theme.colors;
     let (color, soft) = match app.state.store.connection() {
         Connection::Live => return None,
@@ -328,7 +328,7 @@ fn card(key: &str, theme: &Theme) -> El {
 
 /// The rail, 56 points wide and as tall as the window. `tools` (the search, the usage, the settings) are at its foot,
 /// always in sight: what is above scrolls when the window is too low.
-pub fn rail(app: &Atrium, tools: Option<El>, cx: &mut Cx<Atrium>) -> El {
+pub fn rail(app: &Snowkite, tools: Option<El>, cx: &mut Cx<Snowkite>) -> El {
     app.rail.width.set(f64::from(cx.window_width()));
     let theme = &app.look.theme;
     let top = card("rail-top", theme)

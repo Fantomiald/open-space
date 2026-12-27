@@ -12,7 +12,7 @@ pub type Provider = String;
 /// Who may take over at a usage limit: a [`Provider`] or `account:<id>`.
 pub type Relay = String;
 
-/// An agent Atrium ships: its name, shown as is in every language, what the user runs to sign in, and how to install it.
+/// An agent Snowkite ships: its name, shown as is in every language, what the user runs to sign in, and how to install it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ProviderInfo {
     pub name: &'static str,

@@ -1,10 +1,10 @@
 //! The automation picked: its state, its last days, what it does, its settings and its runs.
 
-use atrium_core::protocol::{Session, SessionState, Trigger, TriggerKind};
-use atrium_core::state::teams::board::{RunTone, needs_check, tone_of};
-use atrium_core::words::t;
 use rune::{Cursor, El, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::protocol::{Session, SessionState, Trigger, TriggerKind};
+use snowkite_core::state::teams::board::{RunTone, needs_check, tone_of};
+use snowkite_core::words::t;
 
 use super::clock::{DAY, day_of};
 use super::list::{card, family_of, folder_name, kind_icon, more_button, point, scrolled, team_name, trigger_tile, upcoming};
@@ -14,7 +14,7 @@ use crate::kit::{Button, Tone, digits, frames, icon_button, switch};
 use crate::screens::automations::editor::broken_links;
 use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// How many days are shown, today last.
 const DAYS: i64 = 14;
@@ -57,7 +57,7 @@ fn head(board: &Board, trigger: &Trigger, narrow: bool) -> El {
 
     let mut title = row().w_full().gap(12.0).items_center();
     if narrow {
-        let back = |app: &mut Atrium, _: &mut Tx| app.automations.chosen = None;
+        let back = |app: &mut Snowkite, _: &mut Tx| app.automations.chosen = None;
         title = title.child(icon_button("auto-back", detail.back, icons::back()).on_press(back).build(board.theme));
     }
     let what = if only { detail.script.to_owned() } else { some(team_name(board, trigger), !input.team.is_empty()).map_or_else(|| family_of(&input.model), str::to_owned) };
@@ -75,7 +75,7 @@ fn head(board: &Board, trigger: &Trigger, narrow: bool) -> El {
     if manages {
         let id = id.clone();
         let on = switch("auto-side-on", if input.enabled { words.pause } else { words.resume }, input.enabled);
-        title = title.child(on.on_change(move |app: &mut Atrium, _, tx: &mut Tx| toggle(app, &id, tx)).build(board.theme));
+        title = title.child(on.on_change(move |app: &mut Snowkite, _, tx: &mut Tx| toggle(app, &id, tx)).build(board.theme));
     }
 
     let mut actions = row().w_full().gap(8.0).items_center();
@@ -83,11 +83,11 @@ fn head(board: &Board, trigger: &Trigger, narrow: bool) -> El {
         let taken = busy.is_some() || script.is_some();
         let id = id.clone();
         let run = Button::new("auto-run-now", words.run_now).icon(icons::play()).tone(if taken { Tone::Secondary } else { Tone::Primary }).disabled(taken);
-        actions = actions.child(run.on_press(move |app: &mut Atrium, tx: &mut Tx| run_now(app, &id, tx)).build(board.theme));
+        actions = actions.child(run.on_press(move |app: &mut Snowkite, tx: &mut Tx| run_now(app, &id, tx)).build(board.theme));
     }
     let opens = |id: &str, test: bool| {
         let on = Editing { id: Some(id.to_owned()), test };
-        move |app: &mut Atrium, _: &mut Tx| edit(app, Some(on.clone()))
+        move |app: &mut Snowkite, _: &mut Tx| edit(app, Some(on.clone()))
     };
     if manages && hook && input.team.is_empty() && !only {
         actions = actions.child(Button::new("auto-test", words.test).icon(icons::test()).on_press(opens(id, true)).build(board.theme));
@@ -101,7 +101,7 @@ fn head(board: &Board, trigger: &Trigger, narrow: bool) -> El {
         (Some(session), _) => session_strip(board, session, working.len()),
         (None, Some(run)) => {
             let id = run.id.clone();
-            let stop = Button::new("auto-stop", words.stop).icon(icons::stop()).tone(Tone::Quiet).on_press(move |app: &mut Atrium, tx: &mut Tx| cancel(app, &id, tx));
+            let stop = Button::new("auto-stop", words.stop).icon(icons::stop()).tone(Tone::Quiet).on_press(move |app: &mut Snowkite, tx: &mut Tx| cancel(app, &id, tx));
             state(said(board, detail.script_working.to_owned())).children(board.can("cancelTriggerRun").then(|| stop.build(board.theme)))
         }
         _ => idle_strip(board, trigger, hook),
@@ -116,7 +116,7 @@ fn some(words: &str, there: bool) -> Option<&str> {
 /// What it can also be asked, its deletion by two presses.
 fn menu(board: &Board, id: &str) -> El {
     let own = id.to_owned();
-    let button = menu_under("auto-more", more_button(board, t().automata.board.more), move |app: &Atrium| {
+    let button = menu_under("auto-more", more_button(board, t().automata.board.more), move |app: &Snowkite| {
         let words = &t().automata.triggers;
         let detail = &t().automata.board.detail;
         let mut menu = MenuItems::new(t().automata.board.more);
@@ -125,12 +125,12 @@ fn menu(board: &Board, id: &str) -> El {
             let id = own.clone();
             let copied = app.automations.copied.is_copied();
             let copy = Item::new(if copied { detail.hook_copied } else { detail.copy_hook }).key("auto-copy").icon(icons::copy()).close_on_select(false);
-            menu = menu.item(copy.on_select(move |app: &mut Atrium, tx| copy_hook(app, &id, tx)));
+            menu = menu.item(copy.on_select(move |app: &mut Snowkite, tx| copy_hook(app, &id, tx)));
         }
         let id = own.clone();
         let sure = app.automations.removing;
         let gone = Item::new(if sure { words.confirm_remove } else { words.remove }).key("auto-delete").icon(icons::remove()).danger(true).close_on_select(sure);
-        menu.item(gone.on_select(move |app: &mut Atrium, tx| {
+        menu.item(gone.on_select(move |app: &mut Snowkite, tx| {
             if sure {
                 remove(app, &id, tx);
             }
@@ -138,7 +138,7 @@ fn menu(board: &Board, id: &str) -> El {
         }))
     });
     // opened again, it asks again
-    button.chain_on_press(|app: &mut Atrium, _: &mut Tx| app.automations.removing = false)
+    button.chain_on_press(|app: &mut Snowkite, _: &mut Tx| app.automations.removing = false)
 }
 
 fn said(board: &Board, words: String) -> El {
@@ -161,10 +161,10 @@ fn session_strip(board: &Board, session: &Session, many: usize) -> El {
     };
     let id = session.id.clone();
     let open =
-        Button::new("auto-open", t().automata.board.detail.open).icon(icons::message()).tone(Tone::Quiet).on_press(move |app: &mut Atrium, tx: &mut Tx| follow(app, &id, tx));
+        Button::new("auto-open", t().automata.board.detail.open).icon(icons::message()).tone(Tone::Quiet).on_press(move |app: &mut Snowkite, tx: &mut Tx| follow(app, &id, tx));
     let id = session.id.clone();
     let stop = icon_button("auto-stop", (words.stop_hint)(&session.name), icons::stop()).disabled(session.state == SessionState::Starting);
-    let stop = stop.on_press(move |app: &mut Atrium, tx: &mut Tx| interrupt(app, &id, tx));
+    let stop = stop.on_press(move |app: &mut Snowkite, tx: &mut Tx| interrupt(app, &id, tx));
     let strip = state(said(board, told)).child(open.build(board.theme));
     strip.children(board.can("runTrigger").then(|| stop.build(board.theme)))
 }
@@ -181,7 +181,7 @@ fn idle_strip(board: &Board, trigger: &Trigger, hook: bool) -> El {
         let copied = board.app.automations.copied.is_copied();
         let id = trigger.id.clone();
         let copy = Button::new("auto-copy-hook", if copied { detail.hook_copied } else { detail.copy_hook }).icon(icons::copy()).tone(Tone::Quiet);
-        let copy = copy.on_press(move |app: &mut Atrium, tx: &mut Tx| copy_hook(app, &id, tx)).build(board.theme);
+        let copy = copy.on_press(move |app: &mut Snowkite, tx: &mut Tx| copy_hook(app, &id, tx)).build(board.theme);
         return state(said(board, detail.waiting_hook.to_owned())).child(copy);
     }
     let Some(next) = board.next(trigger) else { return state(said(board, t().automata.triggers.fields.no_next.to_owned())) };
@@ -197,7 +197,7 @@ fn block(board: &Board, name: &str, link: Option<El>) -> El {
     col().w_full().gap(6.0).role("region").label(name.to_owned()).child(title)
 }
 
-fn link(board: &Board, key: &str, name: &str, press: impl Fn(&mut Atrium, &mut Tx) + 'static) -> El {
+fn link(board: &Board, key: &str, name: &str, press: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> El {
     let c = &board.theme.colors;
     let words = text(name.to_owned()).font(sizes::LABEL).color(c.text_secondary).group_color(c.text).a11y_hidden();
     let body = row().key(key.to_owned()).cursor(Cursor::Pointer).hover_group().radius(sizes::RADIUS_XS).focus_ring(2.0, 2.0, c.focus).child(words);
@@ -208,7 +208,7 @@ fn note(board: &Board, words: String) -> El {
     text(words).font(sizes::SMALL).color(board.theme.colors.text_faint).wrap().w_full()
 }
 
-fn show_all(all: bool) -> impl Fn(&mut Atrium, &mut Tx) {
+fn show_all(all: bool) -> impl Fn(&mut Snowkite, &mut Tx) {
     move |app, tx| {
         app.automations.all_runs = all;
         tx.scroll_to_instant("auto-body", 0.0, 0.0);
@@ -254,7 +254,7 @@ fn overview(board: &Board, trigger: &Trigger) -> El {
         last.child(note(board, t().automata.triggers.no_runs.to_owned()))
     } else {
         let cancels = board.can("cancelTriggerRun");
-        let bare = !shown.iter().any(|run| atrium_core::state::teams::triggers::run_action(run, board.session(run), cancels).is_some());
+        let bare = !shown.iter().any(|run| snowkite_core::state::teams::triggers::run_action(run, board.session(run), cancels).is_some());
         last.child(col().w_full().role("list").label(detail.runs).children(shown.iter().enumerate().map(|(at, run)| runs::draw(board, run, None, bare, at + 1 == shown.len()))))
     };
     col().w_full().gap(18.0).child(days(board, &trigger.id)).child(what).child(settings(board, trigger, command)).child(last)
@@ -269,7 +269,7 @@ fn days(board: &Board, trigger: &str) -> El {
     let clock = &board.clock;
     let today = day_of(clock.now, clock.zone);
     let mut found = vec![vec![]; DAYS as usize];
-    for run in board.runs(trigger).filter(|run| run.source != atrium_core::protocol::RunSource::Test) {
+    for run in board.runs(trigger).filter(|run| run.source != snowkite_core::protocol::RunSource::Test) {
         let index = DAYS - 1 - (today - day_of(run.at as i64, clock.zone));
         if let Some(day) = usize::try_from(index).ok().and_then(|index| found.get_mut(index)) {
             day.push(tone_of(board.status(run)));

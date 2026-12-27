@@ -1,4 +1,4 @@
-//! The user's tools plugged into Atrium, and who uses them (`src/command/ToolsMap.tsx`).
+//! The user's tools plugged into Snowkite, and who uses them (`src/command/ToolsMap.tsx`).
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -12,7 +12,7 @@ use super::{open_panel, words};
 use crate::icons::tools::Tile;
 use crate::kit::ring;
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 const WIDTH: f32 = 500.0;
 const HEIGHT: f32 = 216.0;
@@ -30,10 +30,10 @@ const TIMES: f64 = 2.0;
 /// how much of a wire it covers
 const LIGHT: f32 = 0.14;
 
-/// Atrium's mark.
+/// Snowkite's mark.
 static BRAND: Icon = Icon::svg(
-    "atrium-brand",
-    r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path fill="#000" d="M14 57.2V24A18 18 0 0 1 26.859 6.75C28.186 6.44 28.733 7.044 28.299 8.338C26.12 15.368 24 27.358 24 40V57.2A0.8 0.8 0 0 1 23.2 58H14.8A0.8 0.8 0 0 1 14 57.2ZM50 57.2V24A18 18 0 0 0 37.141 6.75C35.814 6.44 35.267 7.044 35.701 8.338C37.88 15.368 40 27.358 40 40V57.2A0.8 0.8 0 0 0 40.8 58H49.2A0.8 0.8 0 0 0 50 57.2Z"/></svg>"##,
+    "snowkite-brand",
+    r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path fill="#000" d="M11.626 12.982C11.231 13.01 11.071 13.317 11.103 13.678C11.956 23.352 12.946 33.015 13.579 42.707C13.79 45.944 13.963 49.184 14.084 52.426C14.125 53.519 14.159 54.613 14.187 55.707C14.203 56.3 14.198 56.899 14.228 57.492C14.291 58.028 14.945 58.18 15.251 57.742C18.34 53.304 21.29 48.773 24.067 44.133C25.415 41.881 26.712 39.593 27.937 37.271C29.479 34.347 30.932 31.385 32.283 28.368C33.752 25.087 35.033 21.724 36.185 18.319C36.981 15.966 37.684 13.57 38.274 11.157C38.526 10.128 38.765 9.096 38.993 8.061C39.075 7.687 39.214 7.069 39.286 6.626C39.329 6.174 38.865 5.861 38.462 6.072C34.075 8.551 29.401 10.474 24.508 11.679C21.997 12.298 19.432 12.669 16.856 12.872C15.633 12.969 14.406 13 13.18 13.005C12.662 13.008 12.144 12.979 11.626 12.982ZM18.822 55.091C18.503 55.617 19.103 56.188 19.613 55.844C26.68 50.719 33.961 45.903 41.295 41.171C43.826 39.539 46.363 37.914 48.895 36.284C49.717 35.755 50.539 35.226 51.359 34.695C51.8 34.41 52.254 34.135 52.684 33.835C52.935 33.635 52.976 33.29 52.781 33.037C49.151 28.634 46.233 23.658 44.343 18.264C43.995 17.271 43.668 16.271 43.376 15.26C43.201 14.657 43.057 14.045 42.883 13.443C42.7 12.935 42.014 12.933 41.828 13.44C40.686 16.907 39.386 20.313 37.909 23.652C35.029 30.157 31.55 36.383 27.71 42.367C25.843 45.277 23.889 48.132 21.872 50.94C21.19 51.889 20.501 52.832 19.806 53.771C19.512 54.167 19.124 54.66 18.822 55.091Z"/></svg>"##,
 );
 
 /// How far the light is.
@@ -155,7 +155,7 @@ fn wires(page: &Page, lines: Vec<(Vec<[f32; 2]>, bool)>) -> [El; 2] {
 }
 
 /// `width`: how much room the map has; it is drawn smaller when it needs more.
-pub fn map(page: &Page, width: f32, cx: &Cx<Atrium>) -> El {
+pub fn map(page: &Page, width: f32, cx: &Cx<Snowkite>) -> El {
     let theme = page.theme;
     let c = &theme.colors;
     let scale = (width / WIDTH).min(1.0);
@@ -178,7 +178,7 @@ pub fn map(page: &Page, width: f32, cx: &Cx<Atrium>) -> El {
         let (name, key) = (one.name().to_owned(), one.key.clone());
         let node = el().key(format!("map-{key}")).radius(sizes::RADIUS_MD).fill(c.work).box_shadow(under(6.0, 18.0, c.shade_2)).cursor(Cursor::Pointer).help(name.clone());
         let node = put(tool_spot(at, count), TILE, node.border(1.0, c.line).hover_border(c.tint_4).child(page.logo(one, Tile::Normal)));
-        drawn = drawn.child(headless::Button::new(ring(node, theme)).label(name).on_press(move |app: &mut Atrium, _: &mut Tx| open_panel(app, &key)).build());
+        drawn = drawn.child(headless::Button::new(ring(node, theme)).label(name).on_press(move |app: &mut Snowkite, _: &mut Tx| open_panel(app, &key)).build());
     }
     let more = el()
         .key("map-next")
@@ -191,7 +191,7 @@ pub fn map(page: &Page, width: f32, cx: &Cx<Atrium>) -> El {
         .hover_group()
         .help(words().tools.next);
     let more = put(next, TILE, more.child(icons::sized(icons::plus(), icons::SIZE).color(c.text_muted).group_color(c.text)));
-    drawn = drawn.child(headless::Button::new(ring(more, theme)).label(words().tools.next).on_press(|_: &mut Atrium, tx: &mut Tx| tx.focus("tools-search", true)).build());
+    drawn = drawn.child(headless::Button::new(ring(more, theme)).label(words().tools.next).on_press(|_: &mut Snowkite, tx: &mut Tx| tx.focus("tools-search", true)).build());
     let hub = el().center().radius(16.0).linear_gradient(std::f32::consts::PI, [(0.0, c.node.mix(c.text, 0.06)), (1.0, c.node)]);
     let hub = hub.box_shadow(edge(c.line)).box_shadow(Shadow { y: 1.0, spread: 0.0, ..edge(c.tint_4) });
     let hub = hub.box_shadow(under(0.0, 44.0, c.working.alpha(0.14))).box_shadow(under(10.0, 28.0, c.shade_3));

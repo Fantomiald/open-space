@@ -1,6 +1,6 @@
-//! The Atrium screen drawn with Rune.
+//! The Snowkite screen drawn with Rune.
 //!
-//! What is not drawing is in `atrium_core`. Here: what the whole screen keeps, how news reaches it, and where each
+//! What is not drawing is in `snowkite_core`. Here: what the whole screen keeps, how news reaches it, and where each
 //! place plugs in. How a screen and a piece of state are written is in native/README.md.
 
 pub mod access;
@@ -22,14 +22,14 @@ pub(crate) mod testing;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender};
 
-use atrium_core::Part;
-use atrium_core::help::preferences::{Preferences, Problem};
-use atrium_core::net::link::{Link, News, Outbox};
-use atrium_core::protocol::Message;
-use atrium_core::state::{Change, Effects, State, desk};
-use atrium_core::words::t;
 use futures::channel::mpsc::UnboundedReceiver;
 use rune::{App, AppSpec, Cx, El, Ime, KeyEvent, PanicReport, SharedWindowSpec, Tx, Waker, col, el, text};
+use snowkite_core::Part;
+use snowkite_core::help::preferences::{Preferences, Problem};
+use snowkite_core::net::link::{Link, News, Outbox};
+use snowkite_core::protocol::Message;
+use snowkite_core::state::{Change, Effects, State, desk};
+use snowkite_core::words::t;
 
 use crate::kit::{Button, Tone};
 use crate::screens::window::{out::Out, root::Root, root::open_link};
@@ -37,34 +37,34 @@ use crate::screens::window::{out::Out, root::Root, root::open_link};
 /// The key of the main window.
 pub const MAIN: &str = "main";
 
-/// A piece of the screen. It keeps what is its own in itself, a field of `Atrium`, and reads the rest there.
+/// A piece of the screen. It keeps what is its own in itself, a field of `Snowkite`, and reads the rest there.
 /// Every hook does nothing unless the place says otherwise.
 pub trait Place {
-    fn view(_: &Atrium, _: &mut Cx<Atrium>) -> El {
+    fn view(_: &Snowkite, _: &mut Cx<Snowkite>) -> El {
         el()
     }
     /// What it draws over the whole window: a dialog, a menu, a toast. It positions itself.
-    fn overlay(_: &Atrium, _: &mut Cx<Atrium>) -> Option<El> {
+    fn overlay(_: &Snowkite, _: &mut Cx<Snowkite>) -> Option<El> {
         None
     }
     /// The state changed.
-    fn changed(_: &mut Atrium, _: &Change, _: &mut Tx) {}
+    fn changed(_: &mut Snowkite, _: &Change, _: &mut Tx) {}
     /// A message of the server the state does not read, as it came.
-    fn heard(_: &mut Atrium, _: &str, _: &mut Tx) {}
-    /// Once a frame of each window, and after `Atrium::waker` was called: true when what is shown changed.
-    fn poll(_: &mut Atrium, _: f64, _: &mut Tx) -> bool {
+    fn heard(_: &mut Snowkite, _: &str, _: &mut Tx) {}
+    /// Once a frame of each window, and after `Snowkite::waker` was called: true when what is shown changed.
+    fn poll(_: &mut Snowkite, _: f64, _: &mut Tx) -> bool {
         false
     }
     /// A key no element took: true when it was for this place.
-    fn key(_: &mut Atrium, _: &KeyEvent, _: &mut Tx) -> bool {
+    fn key(_: &mut Snowkite, _: &KeyEvent, _: &mut Tx) -> bool {
         false
     }
     /// What an input method composes, when no text field has the keyboard.
-    fn ime(_: &mut Atrium, _: &Ime, _: &mut Tx) -> bool {
+    fn ime(_: &mut Snowkite, _: &Ime, _: &mut Tx) -> bool {
         false
     }
     /// A paste no text field took.
-    fn paste(_: &mut Atrium, _: &str, _: &mut Tx) -> bool {
+    fn paste(_: &mut Snowkite, _: &str, _: &mut Tx) -> bool {
         false
     }
 }
@@ -72,27 +72,27 @@ pub trait Place {
 /// A panel there is once per session, several sessions being open side by side and in windows of their own.
 pub trait Panel: Place {
     /// What it draws for this session (the room of a run takes the run's id, a message box its draft's).
-    fn of(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El;
+    fn of(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El;
 }
 
 struct Hooks {
-    overlay: fn(&Atrium, &mut Cx<Atrium>) -> Option<El>,
-    changed: fn(&mut Atrium, &Change, &mut Tx),
-    heard: fn(&mut Atrium, &str, &mut Tx),
-    poll: fn(&mut Atrium, f64, &mut Tx) -> bool,
-    key: fn(&mut Atrium, &KeyEvent, &mut Tx) -> bool,
-    ime: fn(&mut Atrium, &Ime, &mut Tx) -> bool,
-    paste: fn(&mut Atrium, &str, &mut Tx) -> bool,
+    overlay: fn(&Snowkite, &mut Cx<Snowkite>) -> Option<El>,
+    changed: fn(&mut Snowkite, &Change, &mut Tx),
+    heard: fn(&mut Snowkite, &str, &mut Tx),
+    poll: fn(&mut Snowkite, f64, &mut Tx) -> bool,
+    key: fn(&mut Snowkite, &KeyEvent, &mut Tx) -> bool,
+    ime: fn(&mut Snowkite, &Ime, &mut Tx) -> bool,
+    paste: fn(&mut Snowkite, &str, &mut Tx) -> bool,
 }
 
 const fn hooks<P: Place>() -> Hooks {
     Hooks { overlay: P::overlay, changed: P::changed, heard: P::heard, poll: P::poll, key: P::key, ime: P::ime, paste: P::paste }
 }
 
-/// Every place there is, once: what it keeps is a field of `Atrium`, and its hooks are called in this order.
+/// Every place there is, once: what it keeps is a field of `Snowkite`, and its hooks are called in this order.
 macro_rules! places {
     ($($field:ident: $place:ty),* $(,)?) => {
-        pub struct Atrium {
+        pub struct Snowkite {
             /// one for all the windows
             pub state: State,
             pub outbox: Outbox,
@@ -112,7 +112,7 @@ macro_rules! places {
             $(pub $field: $place),*
         }
 
-        impl Atrium {
+        impl Snowkite {
             pub fn new(outbox: Outbox, news: UnboundedReceiver<News>, link: Option<Link>, part: Option<Part>) -> Self {
                 let (queue, inbox) = std::sync::mpsc::channel();
                 Self { state: State::default(), outbox, link, part, connected: false, waker: None, news: Some(news), queue, inbox, memory: None, $($field: Default::default()),* }
@@ -201,7 +201,7 @@ places! {
     old_data: desktop::old_data::OldData,
 }
 
-impl Atrium {
+impl Snowkite {
     /// Remembers what is open in `folder`, and gives back what was at the last start: before the server speaks.
     pub fn remember(&mut self, folder: &Path) {
         let (memory, problem) = Preferences::open(folder);
@@ -269,7 +269,7 @@ impl Atrium {
     /// An error said as the server says one, by the place that shows them.
     fn warn(&mut self, words: &str, tx: &mut Tx) {
         let toast = serde_json::json!({ "t": "toast", "kind": "error", "text": words }).to_string();
-        atrium_core::net::link::news(&toast).for_each(|one| self.hear(one, tx));
+        snowkite_core::net::link::news(&toast).for_each(|one| self.hear(one, tx));
     }
 
     /// Everything that waits: the messages of the server are applied together, so that each change is told once.
@@ -326,8 +326,8 @@ impl Atrium {
 }
 
 /// The app on its main window: what `main` and the tests start.
-pub fn app(atrium: Atrium) -> App<Atrium> {
-    let mut spec = AppSpec::<Atrium>::without_init("Atrium", (1200., 800.), main_view);
+pub fn app(snowkite: Snowkite) -> App<Snowkite> {
+    let mut spec = AppSpec::<Snowkite>::without_init("Snowkite", (1200., 800.), main_view);
     spec.setup = Some(setup);
     spec.poll = Some(poll);
     spec.on_key = Some(key);
@@ -336,11 +336,11 @@ pub fn app(atrium: Atrium) -> App<Atrium> {
     // a panic in one screen must not end the process: the server it started would go with it, turns under way and all
     // a window in sight but not in front: what runs by itself (the lights of what works) is drawn far less often, in
     // every window, where the page pauses it
-    theme::dressed(atrium, |atrium| spec.with_state(atrium).on_ime(composed).on_open_url(open_link).recover_panics_with(broken).unfocused_fps(10.0))
+    theme::dressed(snowkite, |snowkite| spec.with_state(snowkite).on_ime(composed).on_open_url(open_link).recover_panics_with(broken).unfocused_fps(10.0))
 }
 
 /// Another window on the same state: `window::out` draws it from its key.
-pub fn window_spec(key: impl Into<String>, title: impl Into<String>, size: (f32, f32)) -> SharedWindowSpec<Atrium> {
+pub fn window_spec(key: impl Into<String>, title: impl Into<String>, size: (f32, f32)) -> SharedWindowSpec<Snowkite> {
     let mut spec = SharedWindowSpec::new(key, title, size, out_view).on_ime(composed);
     spec.poll = Some(places_poll);
     spec.on_key = Some(self::key);
@@ -348,12 +348,12 @@ pub fn window_spec(key: impl Into<String>, title: impl Into<String>, size: (f32,
 }
 
 /// What a window shows in place of a screen that panicked (the page's `ErrorBoundary`): why, and a way back.
-fn broken(app: &Atrium, report: &PanicReport, cx: &mut Cx<Atrium>) -> El {
+fn broken(app: &Snowkite, report: &PanicReport, cx: &mut Cx<Snowkite>) -> El {
     theme::dress(app, cx);
     let (theme, words) = (&app.look.theme, &t().common.error_boundary);
     let c = &theme.colors;
     let said = |words: &str, color| text(words.to_owned()).font(theme::sizes::BODY).color(color).wrap().max_w(440.0).align(rune::Align::Center);
-    let reload = Button::new("panic-reload", words.reload).tone(Tone::Primary).on_press(|_: &mut Atrium, tx: &mut Tx| tx.recover_panic());
+    let reload = Button::new("panic-reload", words.reload).tone(Tone::Primary).on_press(|_: &mut Snowkite, tx: &mut Tx| tx.recover_panic());
     col()
         .key("panic")
         .role("alert")
@@ -370,7 +370,7 @@ fn broken(app: &Atrium, report: &PanicReport, cx: &mut Cx<Atrium>) -> El {
         .child(reload.build(theme))
 }
 
-fn setup(app: &mut Atrium, waker: Waker) {
+fn setup(app: &mut Snowkite, waker: Waker) {
     app.waker = Some(waker.clone());
     if let Some(news) = app.news.take() {
         pump(news, app.queue.clone(), waker);
@@ -390,7 +390,7 @@ fn pump(news: UnboundedReceiver<News>, queue: Sender<News>, waker: Waker) {
 }
 
 /// The main window reads the news, so that every place hears it once; then each place has its turn.
-fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+fn poll(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
     let waiting: Vec<News> = app.inbox.try_iter().collect();
     // a server this app starts has a link once it listens: had before anything it says is heard
     if app.link.is_none() {
@@ -401,7 +401,7 @@ fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
     changed | places_poll(app, now, tx)
 }
 
-fn places_poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+fn places_poll(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
     for place in PLACES {
         changed |= (place.poll)(app, now, tx);
@@ -409,38 +409,38 @@ fn places_poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+fn key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
     PLACES.iter().any(|place| (place.key)(app, event, tx))
 }
 
-fn composed(app: &mut Atrium, ime: &Ime, tx: &mut Tx) -> bool {
+fn composed(app: &mut Snowkite, ime: &Ime, tx: &mut Tx) -> bool {
     PLACES.iter().any(|place| (place.ime)(app, ime, tx))
 }
 
 /// Files are dragged over a window, or no longer are.
-fn files_over(app: &mut Atrium, over: bool, tx: &mut Tx) {
+fn files_over(app: &mut Snowkite, over: bool, tx: &mut Tx) {
     app.simulator_app.files_over(tx.drag_paths().filter(|_| over).unwrap_or_default());
 }
 
-fn pasted(app: &mut Atrium, words: &str, tx: &mut Tx) {
+fn pasted(app: &mut Snowkite, words: &str, tx: &mut Tx) {
     PLACES.iter().any(|place| (place.paste)(app, words, tx));
 }
 
-fn main_view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn main_view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     frame(Root::view, app, cx)
 }
 
-fn out_view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn out_view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     frame(Out::view, app, cx)
 }
 
 /// What every window has around what it shows: the paste no field took, and what is drawn over it.
-fn frame(view: fn(&Atrium, &mut Cx<Atrium>) -> El, app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn frame(view: fn(&Snowkite, &mut Cx<Snowkite>) -> El, app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let window = cx.window_key().unwrap_or(MAIN).to_owned();
     keys::noting_modals(app, &window, || drawn(view, app, cx))
 }
 
-fn drawn(view: fn(&Atrium, &mut Cx<Atrium>) -> El, app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn drawn(view: fn(&Snowkite, &mut Cx<Snowkite>) -> El, app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     // first: the view reads its size and its motion
     theme::dress(app, cx);
     let body = view(app, cx);
@@ -463,7 +463,7 @@ mod tests {
     #[test]
     fn a_window_that_is_not_in_front_draws_less_often() {
         let (outbox, news) = testing::nowhere();
-        let asked = app(Atrium::new(outbox, news, None, None)).unfocused_period;
+        let asked = app(Snowkite::new(outbox, news, None, None)).unfocused_period;
         assert_eq!(asked, Some(std::time::Duration::from_millis(100)));
     }
 }

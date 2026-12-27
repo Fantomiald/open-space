@@ -1,6 +1,6 @@
 # The server
 
-Atrium's server, in Rust. The desktop app runs it (`native/app/src/desktop/server.rs`), and so do `npm start` and `npm run dev`.
+Snowkite's server, in Rust. The desktop app runs it (`native/app/src/desktop/server.rs`), and so do `npm start` and `npm run dev`.
 `contract/` tries it from outside: what it says to its clients (the messages of `shared/`, the HTTP addresses, the MCP
 tools, the command line, the port, the data folder, the signs of a paired device).
 
@@ -20,7 +20,7 @@ so in one line and go on with the rest; under CI they fail.
 ## Layout
 
 `shared/` (crate `shared`) holds the types and the pure rules of the repository's `shared/`: no file, no network. `src/` (crate
-`atrium-server`, library and program) holds one folder for each part of the server, each saying in its first line what
+`snowkite-server`, library and program) holds one folder for each part of the server, each saying in its first line what
 goes there. The folders and the libraries are all declared already: a new module adds its files inside its own folder,
 and changes neither `Cargo.toml`, `lib.rs` nor a `mod.rs` above it.
 
@@ -67,4 +67,4 @@ request's checks can run it.
 
 `fixtures/` holds real outputs of `claude -p` and of the agents (cleaned), the stand-ins the tests run, and
 `device-rules.json`: what each kind of device may send and is sent. A change of those rules made on purpose is written
-there with `ATRIUM_RECORD=1 cargo test device_rules`, and read in the diff.
+there with `SNOWKITE_RECORD=1 cargo test device_rules`, and read in the diff.

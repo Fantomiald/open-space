@@ -41,7 +41,7 @@ pub fn computer_support(system: &str, release: &str) -> ComputerSupport {
 /// The program macOS gives the permissions to: the app, or the terminal the server was started from.
 pub fn computer_host(in_app: bool, env: &Environment) -> String {
     if in_app {
-        return "Atrium".to_owned();
+        return "Snowkite".to_owned();
     }
     match env.get("TERM_PROGRAM").map(String::as_str) {
         Some("Apple_Terminal") => "Terminal",

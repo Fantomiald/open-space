@@ -1,4 +1,4 @@
-//! The tools of this folder on a made-up Atrium, the tests of the old `mcp.test.ts` about them carried over.
+//! The tools of this folder on a made-up Snowkite, the tests of the old `mcp.test.ts` about them carried over.
 
 mod arrived;
 mod create;
@@ -77,7 +77,7 @@ pub(super) fn bot() -> Caller {
 
 pub(super) const EXTERNAL: Caller = Caller::External;
 
-/// What the tools did to Atrium, a line each.
+/// What the tools did to Snowkite, a line each.
 pub(super) fn done(api: &FakeApi) -> Vec<String> {
     api.done.borrow().clone()
 }

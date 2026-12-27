@@ -1,5 +1,5 @@
 // The machine, inside its container: a certificate made up for its name, a TLS door on 443 that hands every byte to
-// Atrium (as `tailscale serve` does, the Host included), and the Atrium of this checkout.
+// Snowkite (as `tailscale serve` does, the Host included), and the Snowkite of this checkout.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import net from 'node:net';

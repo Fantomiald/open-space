@@ -3,16 +3,16 @@
 
 use std::collections::BTreeMap;
 
-use atrium_core::protocol::{ClientMessage, Event};
-use atrium_core::rules::machines::machine_of;
-use atrium_core::state::list::machines::reach_of;
-use atrium_core::state::thread::diff::{LineComment, LineSide, ReviewWords, compose_review, put_comment};
-use atrium_core::words::t;
 use rune::{TextEdit, Tx};
 use serde_json::{Map, Value, json};
+use snowkite_core::protocol::{ClientMessage, Event};
+use snowkite_core::rules::machines::machine_of;
+use snowkite_core::state::list::machines::reach_of;
+use snowkite_core::state::thread::diff::{LineComment, LineSide, ReviewWords, compose_review, put_comment};
+use snowkite_core::words::t;
 
 use super::{card, find, panel};
-use crate::Atrium;
+use crate::Snowkite;
 
 /// Where the comments are remembered: the page's key.
 pub(super) const KEPT: &str = "lineComments";
@@ -25,7 +25,7 @@ pub(super) struct Sent {
     back: bool,
 }
 
-pub(super) fn editing<'a>(app: &'a Atrium, id: &str) -> Option<&'a LineComment> {
+pub(super) fn editing<'a>(app: &'a Snowkite, id: &str) -> Option<&'a LineComment> {
     app.git_code.editing.as_ref().filter(|(session, _)| session == id).map(|(_, target)| target)
 }
 
@@ -37,7 +37,7 @@ fn side_name(side: LineSide) -> &'static str {
 }
 
 /// Remembers the comments, what is being typed with them: a start later it waits as a comment.
-pub(super) fn save(app: &mut Atrium, tx: &mut Tx) {
+pub(super) fn save(app: &mut Snowkite, tx: &mut Tx) {
     let comments = &app.git_code.comments;
     let mut all: BTreeMap<&str, Vec<LineComment>> = comments.sessions().map(|id| (id, comments.of(id).to_vec())).collect();
     if let Some((id, draft)) = comments.draft().filter(|(_, draft)| !draft.text.trim().is_empty()) {
@@ -50,7 +50,7 @@ pub(super) fn save(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// Reads the comments of the last start, once.
-pub(super) fn load(app: &mut Atrium) {
+pub(super) fn load(app: &mut Snowkite) {
     if std::mem::replace(&mut app.git_code.loaded, true) {
         return;
     }
@@ -68,7 +68,7 @@ pub(super) fn load(app: &mut Atrium) {
 }
 
 /// Lets go of what is kept of sessions that are no more. One of a machine that has not spoken yet is waited for.
-pub(super) fn forget(app: &mut Atrium, tx: &mut Tx) {
+pub(super) fn forget(app: &mut Snowkite, tx: &mut Tx) {
     let store = &app.state.store;
     let waited = |id: &str| machine_of(id).and_then(|machine| store.machine(machine)).is_some_and(|machine| machine.heard.is_none() || reach_of(store, machine_of(id)).is_none());
     let there = |id: &str| store.sessions().iter().any(|session| session.id == id) || waited(id);
@@ -85,14 +85,14 @@ pub(super) fn forget(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// The field closes on its own: what was typed is kept.
-pub(super) fn close_field(app: &mut Atrium, tx: &mut Tx) {
+pub(super) fn close_field(app: &mut Snowkite, tx: &mut Tx) {
     app.git_code.comments.keep_draft();
     app.git_code.editing = None;
     save(app, tx);
 }
 
 /// Opens the field of a line, with what its comment says.
-pub(super) fn open_field(app: &mut Atrium, id: &str, target: LineComment, tx: &mut Tx) {
+pub(super) fn open_field(app: &mut Snowkite, id: &str, target: LineComment, tx: &mut Tx) {
     let key = target.key();
     if editing(app, id).is_none_or(|target| target.key() != key) {
         close_field(app, tx);
@@ -103,7 +103,7 @@ pub(super) fn open_field(app: &mut Atrium, id: &str, target: LineComment, tx: &m
     tx.focus_in(panel(id), card::FIELD, false);
 }
 
-pub(super) fn typed(app: &mut Atrium, tx: &mut Tx) {
+pub(super) fn typed(app: &mut Snowkite, tx: &mut Tx) {
     if let Some((id, target)) = app.git_code.editing.clone() {
         app.git_code.comments.type_in(&id, LineComment { text: app.git_code.field.text.to_string(), ..target });
         save(app, tx);
@@ -111,7 +111,7 @@ pub(super) fn typed(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// The field is done with: the keyboard goes back to its line.
-pub(super) fn done(app: &mut Atrium, id: &str, key: &str, tx: &mut Tx) {
+pub(super) fn done(app: &mut Snowkite, id: &str, key: &str, tx: &mut Tx) {
     app.git_code.comments.drop_draft();
     app.git_code.editing = None;
     save(app, tx);
@@ -119,25 +119,25 @@ pub(super) fn done(app: &mut Atrium, id: &str, key: &str, tx: &mut Tx) {
 }
 
 /// Keeps what the field says: nothing, and the line has no comment.
-pub(super) fn keep(app: &mut Atrium, tx: &mut Tx) {
+pub(super) fn keep(app: &mut Snowkite, tx: &mut Tx) {
     let Some((id, target)) = app.git_code.editing.clone() else { return };
     let key = target.key();
     app.git_code.comments.put(&id, LineComment { text: app.git_code.field.text.to_string(), ..target });
     done(app, &id, &key, tx);
 }
 
-pub(super) fn cancel(app: &mut Atrium, tx: &mut Tx) {
+pub(super) fn cancel(app: &mut Snowkite, tx: &mut Tx) {
     if let Some((id, target)) = app.git_code.editing.clone() {
         done(app, &id, &target.key(), tx);
     }
 }
 
-pub(super) fn remove(app: &mut Atrium, id: &str, key: &str, tx: &mut Tx) {
+pub(super) fn remove(app: &mut Snowkite, id: &str, key: &str, tx: &mut Tx) {
     app.git_code.comments.remove(id, key);
     save(app, tx);
 }
 
-pub(super) fn clear(app: &mut Atrium, id: &str, tx: &mut Tx) {
+pub(super) fn clear(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     app.git_code.comments.clear(id);
     if editing(app, id).is_some() {
         app.git_code.comments.drop_draft();
@@ -147,7 +147,7 @@ pub(super) fn clear(app: &mut Atrium, id: &str, tx: &mut Tx) {
 }
 
 /// Sends the comments of a session as one message, what is being typed with them. They stay when it cannot leave.
-pub(super) fn send_all(app: &mut Atrium, id: &str, tx: &mut Tx) {
+pub(super) fn send_all(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     app.git_code.comments.keep_draft();
     let comments = app.git_code.comments.of(id).to_vec();
     let Some(cwd) = find(app, id).map(|session| session.cwd.clone()).filter(|_| !comments.is_empty()) else { return };
@@ -163,7 +163,7 @@ pub(super) fn send_all(app: &mut Atrium, id: &str, tx: &mut Tx) {
 }
 
 /// Follows what was sent: seen in the session it is done with; the server gone before, the comments come back.
-pub(super) fn follow(app: &mut Atrium, tx: &mut Tx) {
+pub(super) fn follow(app: &mut Snowkite, tx: &mut Tx) {
     let Some(sent) = &app.git_code.sent else { return };
     let said = |event: &Event| matches!(event, Event::Start { text, .. } if *text == sent.text);
     let waits = find(app, &sent.session).is_some_and(|session| session.queued.iter().flatten().any(|message| message.text == sent.text));

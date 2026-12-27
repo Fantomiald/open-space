@@ -6,20 +6,20 @@
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
-use atrium_core::protocol::{ClientMessage, Preferences, RunSource, Session, SessionState, Trigger, TriggerRun, TriggersState};
-use atrium_core::state::desk::ToastKind;
-use atrium_core::state::teams::board::{FILTERS, needs_check, script_run_of, tone_of};
-use atrium_core::state::teams::triggers::{RunStatus, run_action, run_status};
-use atrium_core::state::teams::{self, NotSaved};
-use atrium_core::state::thread::search::fold_query;
-use atrium_core::state::{Change, desk, store};
-use atrium_core::words::t;
 use rune::{Cx, El, LiveRegion, Tx};
+use snowkite_core::protocol::{ClientMessage, Preferences, RunSource, Session, SessionState, Trigger, TriggerRun, TriggersState};
+use snowkite_core::state::desk::ToastKind;
+use snowkite_core::state::teams::board::{FILTERS, needs_check, script_run_of, tone_of};
+use snowkite_core::state::teams::triggers::{RunStatus, run_action, run_status};
+use snowkite_core::state::teams::{self, NotSaved};
+use snowkite_core::state::thread::search::fold_query;
+use snowkite_core::state::{Change, desk, store};
+use snowkite_core::words::t;
 
 use crate::kit::Copied;
 use crate::screens::shared::marks::can;
 use crate::theme::Theme;
-use crate::{Atrium, MAIN, Place};
+use crate::{MAIN, Place, Snowkite};
 
 mod clock;
 mod inspector;
@@ -101,7 +101,7 @@ pub struct Automations {
 
 /// What the board is drawn from, read once a frame.
 struct Board<'a> {
-    app: &'a Atrium,
+    app: &'a Snowkite,
     theme: &'a Theme,
     clock: Clock<'static>,
     state: &'a TriggersState,
@@ -109,7 +109,7 @@ struct Board<'a> {
 }
 
 impl<'a> Board<'a> {
-    fn of(app: &'a Atrium) -> Self {
+    fn of(app: &'a Snowkite) -> Self {
         let sessions = app.state.sessions().iter().map(|session| (session.id.as_str(), session)).collect();
         Self { app, theme: &app.look.theme, clock: Clock::of(app), state: app.state.teams.automations(), sessions }
     }
@@ -193,12 +193,12 @@ fn asks(session: &Session) -> bool {
 }
 
 /// What the editor is open on, while it takes the board's place.
-pub fn editing(app: &Atrium) -> Option<&Editing> {
+pub fn editing(app: &Snowkite) -> Option<&Editing> {
     app.automations.editing.as_ref()
 }
 
 /// Opens the editor, or closes it.
-pub fn edit(app: &mut Atrium, on: Option<Editing>) {
+pub fn edit(app: &mut Snowkite, on: Option<Editing>) {
     if on.is_some() && app.automations.view == View::Outside {
         app.automations.view = View::List;
     }
@@ -207,7 +207,7 @@ pub fn edit(app: &mut Atrium, on: Option<Editing>) {
 }
 
 /// Works out the runs listed: only the rows in view are built, from these.
-fn relist(app: &mut Atrium) {
+fn relist(app: &mut Snowkite) {
     if !app.automations.open {
         return;
     }
@@ -239,7 +239,7 @@ fn relist(app: &mut Atrium) {
     app.automations.lines = lines;
 }
 
-fn pick(app: &mut Atrium, id: &str, all_runs: bool, tx: &mut Tx) {
+fn pick(app: &mut Snowkite, id: &str, all_runs: bool, tx: &mut Tx) {
     let page = &mut app.automations;
     page.chosen = Some(id.to_owned());
     page.editing = None;
@@ -253,7 +253,7 @@ fn pick(app: &mut Atrium, id: &str, all_runs: bool, tx: &mut Tx) {
     relist(app);
 }
 
-fn show_view(app: &mut Atrium, view: View, tx: &mut Tx) {
+fn show_view(app: &mut Snowkite, view: View, tx: &mut Tx) {
     app.automations.editing = None;
     app.automations.view = view;
     relist(app);
@@ -261,33 +261,33 @@ fn show_view(app: &mut Atrium, view: View, tx: &mut Tx) {
 }
 
 /// Shows a session in place of the page.
-fn follow(app: &mut Atrium, session: &str, tx: &mut Tx) {
+fn follow(app: &mut Snowkite, session: &str, tx: &mut Tx) {
     app.act(tx, |desk| desk.open_automata(false, None, None, false));
     app.show(session, tx);
 }
 
-fn send(app: &mut Atrium, message: &ClientMessage, tx: &mut Tx) {
+fn send(app: &mut Snowkite, message: &ClientMessage, tx: &mut Tx) {
     // refused: the reason is said
     app.act(tx, |desk| desk.send(message));
 }
 
-fn run_now(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn run_now(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     send(app, &ClientMessage::RunTrigger { id: id.to_owned(), test: None, body: None }, tx);
 }
 
-fn cancel(app: &mut Atrium, run: &str, tx: &mut Tx) {
+fn cancel(app: &mut Snowkite, run: &str, tx: &mut Tx) {
     send(app, &ClientMessage::CancelTriggerRun { id: run.to_owned() }, tx);
 }
 
-fn interrupt(app: &mut Atrium, session: &str, tx: &mut Tx) {
+fn interrupt(app: &mut Snowkite, session: &str, tx: &mut Tx) {
     send(app, &ClientMessage::Interrupt { session_id: session.to_owned() }, tx);
 }
 
-fn remove(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn remove(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     send(app, &ClientMessage::DeleteTrigger { id: id.to_owned() }, tx);
 }
 
-fn restore(app: &mut Atrium, id: &str, at: u64, tx: &mut Tx) {
+fn restore(app: &mut Snowkite, id: &str, at: u64, tx: &mut Tx) {
     let message = ClientMessage::RestoreTrigger { id: id.to_owned(), at };
     let (sent, effects) = app.state.edit(|state, effects| state.teams.tell(&state.store, message, effects));
     app.apply(effects, tx);
@@ -297,7 +297,7 @@ fn restore(app: &mut Atrium, id: &str, at: u64, tx: &mut Tx) {
 }
 
 /// Turns an automation on or off.
-fn toggle(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn toggle(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let Some(trigger) = app.state.teams.automations().triggers.iter().find(|trigger| trigger.id == id) else { return };
     let mut input = trigger.input.clone();
     input.enabled = !input.enabled;
@@ -318,19 +318,19 @@ fn toggle(app: &mut Atrium, id: &str, tx: &mut Tx) {
     app.act(tx, |desk| desk.toast(ToastKind::Error, why));
 }
 
-fn pause_all(app: &mut Atrium, paused: bool, tx: &mut Tx) {
+fn pause_all(app: &mut Snowkite, paused: bool, tx: &mut Tx) {
     let preferences = Preferences { automata_paused: Some(paused), ..Preferences::default() };
     send(app, &ClientMessage::Preferences { preferences: Box::new(preferences) }, tx);
 }
 
 /// The address another program calls to start it, its key included.
-fn copy_hook(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn copy_hook(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let state = app.state.teams.automations();
     let Some(trigger) = state.triggers.iter().find(|trigger| trigger.id == id) else { return };
     let public = app.state.store.preferences().and_then(|preferences| preferences.hooks_address.as_deref()).filter(|address| !address.is_empty());
     let base = public.map_or_else(|| state.hook_base.clone(), |address| format!("{address}/hooks"));
     let address = format!("{base}/{}/{}", trigger.id, *trigger.token);
-    tx.copy_then(address, |app: &mut Atrium, copied, tx| {
+    tx.copy_then(address, |app: &mut Snowkite, copied, tx| {
         if copied.is_ok() {
             app.automations.copied.trigger_tx(1.5, tx);
             tx.announce(t().automata.board.detail.hook_copied, LiveRegion::Polite);
@@ -339,7 +339,7 @@ fn copy_hook(app: &mut Atrium, id: &str, tx: &mut Tx) {
 }
 
 /// The page opened or closed, or was asked for a run.
-fn moved(app: &mut Atrium, tx: &mut Tx) {
+fn moved(app: &mut Snowkite, tx: &mut Tx) {
     let ui = app.state.desk.ui();
     let (open, run, fresh) = (ui.automata_open, ui.automaton_id.is_some(), ui.automata_fresh);
     if open && !app.automations.open {
@@ -364,7 +364,7 @@ fn moved(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// The server said what the automations are, or what became of a run.
-fn told(app: &mut Atrium) {
+fn told(app: &mut Snowkite) {
     let triggers = &app.state.teams.automations().triggers;
     let page = &mut app.automations;
     if !page.open {
@@ -386,11 +386,11 @@ fn told(app: &mut Atrium) {
 }
 
 impl Place for Automations {
-    fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         list::page(app, cx)
     }
 
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         match change {
             Change::Desk(desk::Change::Pages) => moved(app, tx),
             Change::Store(store::Change::Server) => {
@@ -409,7 +409,7 @@ impl Place for Automations {
         }
     }
 
-    fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
         if !app.automations.open || tx.window_key().unwrap_or(MAIN) != MAIN {
             return false;
         }
@@ -426,6 +426,6 @@ impl Place for Automations {
 }
 
 /// The filter chosen.
-fn filter(app: &Atrium) -> atrium_core::state::teams::board::BoardFilter {
+fn filter(app: &Snowkite) -> snowkite_core::state::teams::board::BoardFilter {
     FILTERS[app.automations.filter]
 }

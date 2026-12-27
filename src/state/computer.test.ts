@@ -5,7 +5,7 @@ import type { SessionInfo } from '../../shared/protocol.ts';
 import { barSession, computerView, hasComputerTab, maySwitch, phaseWord, goToComputer, keysOf, linesOf, seesComputer, setupSteps, showsPicture, tabSignal, waitsForPermission } from './computer.ts';
 
 const session = (more: Partial<SessionInfo> = {}) => ({ id: 's', name: 'Ada', ...more }) as SessionInfo;
-const on = (more: Partial<ComputerState> = {}): ComputerState => ({ on: true, phase: 'ready', app: null, card: null, holder: null, hidden: null, missing: [], host: 'Atrium', ...more });
+const on = (more: Partial<ComputerState> = {}): ComputerState => ({ on: true, phase: 'ready', app: null, card: null, holder: null, hidden: null, missing: [], host: 'Snowkite', ...more });
 
 describe('who may have the switch of the Mac’s apps', () => {
   it('a session the user opened', () => assert.equal(maySwitch(session()), true));

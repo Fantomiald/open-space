@@ -1,21 +1,21 @@
 //! The stack in the whole window, headless: windows carried, docked, left free and resized, by hand and by the keys.
 
-use atrium_core::Part;
-use atrium_core::net::link::News;
-use atrium_core::protocol;
-use atrium_core::state::desk::PanelView;
-use atrium_core::state::layout::Rect;
-use atrium_core::state::layout::docking::mod_slot;
-use atrium_core::words::t;
 use futures::channel::mpsc::unbounded;
 use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, PhysicalInput, Runtime, el};
 use serde_json::{Value, json};
+use snowkite_core::Part;
+use snowkite_core::net::link::News;
+use snowkite_core::protocol;
+use snowkite_core::state::desk::PanelView;
+use snowkite_core::state::layout::Rect;
+use snowkite_core::state::layout::docking::mod_slot;
+use snowkite_core::words::t;
 
 use super::{Stack, title_bar};
 use crate::testing::nowhere;
-use crate::{Atrium, Place, app};
+use crate::{Place, Snowkite, app};
 
-type Window = Runtime<Atrium>;
+type Window = Runtime<Snowkite>;
 
 const ENV: Env = Env { system_dark: true, scale: 1.0 };
 
@@ -40,7 +40,7 @@ fn hello(rt: &mut Window, ids: &[&str]) {
 fn blank(size: (f32, f32)) -> Window {
     let (outbox, _) = nowhere();
     let (_, news) = unbounded();
-    let mut rt = app(Atrium::new(outbox, news, None, None::<Part>)).headless_runtime(size, ENV);
+    let mut rt = app(Snowkite::new(outbox, news, None, None::<Part>)).headless_runtime(size, ENV);
     draw(&mut rt);
     rt
 }
@@ -240,8 +240,8 @@ fn a_window_closed_beside_the_one_carried_does_not_drop_it() {
 }
 
 /// The stack with a title bar over the window of "a", with a button in it.
-fn with_bar(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
-    let button = el().key("button").size(40.0, 20.0).on_press(|app: &mut Atrium, tx: &mut rune::Tx| app.close("b", tx));
+fn with_bar(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
+    let button = el().key("button").size(40.0, 20.0).on_press(|app: &mut Snowkite, tx: &mut rune::Tx| app.close("b", tx));
     let bar = title_bar(el().key("bar"), "a").pin(Some(600.0), Some(0.0), None, None).w(200.0).h(30.0).paint_order(90).child(button);
     el().w_full().h_full().child(Stack::view(app, cx).w_full()).child(bar)
 }
@@ -250,9 +250,9 @@ fn with_bar(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
 fn the_title_bar_carries_the_window_and_its_buttons_keep_their_click() {
     let (outbox, _) = nowhere();
     let (_, news) = unbounded();
-    let mut spec = AppSpec::<Atrium>::without_init("Atrium", (1200., 800.), with_bar);
+    let mut spec = AppSpec::<Snowkite>::without_init("Snowkite", (1200., 800.), with_bar);
     spec.poll = Some(crate::poll);
-    let mut rt = spec.with_state(Atrium::new(outbox, news, None, None)).headless_runtime((1200., 800.), ENV);
+    let mut rt = spec.with_state(Snowkite::new(outbox, news, None, None)).headless_runtime((1200., 800.), ENV);
     draw(&mut rt);
     hello(&mut rt, &["a", "b"]);
     rt.update(|app, tx| app.show_beside("b", tx));
@@ -427,15 +427,15 @@ fn one_shown_alone_covers_the_others_which_come_back_as_they_were() {
 
 #[test]
 fn four_sessions_and_a_mod_are_found_again_after_a_restart() {
-    let folder = std::env::temp_dir().join(format!("atrium-stack-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("snowkite-stack-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     let start = || {
         // as the app starts: what was left is read, the window is drawn, then the server speaks
         let (outbox, _) = nowhere();
         let (_, news) = unbounded();
-        let mut atrium = Atrium::new(outbox, news, None, None::<Part>);
-        atrium.remember(&folder);
-        let mut rt = app(atrium).headless_runtime((1700.0, 900.0), ENV);
+        let mut snowkite = Snowkite::new(outbox, news, None, None::<Part>);
+        snowkite.remember(&folder);
+        let mut rt = app(snowkite).headless_runtime((1700.0, 900.0), ENV);
         draw(&mut rt);
         hello(&mut rt, &["a", "b", "c", "d"]);
         rt
@@ -469,7 +469,7 @@ fn four_sessions_and_a_mod_are_found_again_after_a_restart() {
 fn told_the_width_after_the_sessions_the_window_stays_as_it_was_left() {
     let (outbox, _) = nowhere();
     let (_, news) = unbounded();
-    let mut rt = app(Atrium::new(outbox, news, None, None::<Part>)).headless_runtime((1200., 800.), ENV);
+    let mut rt = app(Snowkite::new(outbox, news, None, None::<Part>)).headless_runtime((1200., 800.), ENV);
     let hand_made = vec![vec!["a".to_owned()], vec!["b".to_owned(), "c".to_owned()]];
     rt.update(|app, tx| app.act(tx, |desk| desk.arrange(hand_made.clone(), None)));
     draw(&mut rt);

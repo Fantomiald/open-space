@@ -13,7 +13,7 @@ export type ComputerMissing = 'system' | 'install' | 'screen' | 'accessibility';
 
 /**
  * Why a card asks: an app not agreed yet ('new'), or one that asks at each action: a password manager, System Settings,
- * a terminal, an automation tool, Atrium itself, an app that runs code. 'files' is the Finder: agreed once, but it opens programs too.
+ * a terminal, an automation tool, Snowkite itself, an app that runs code. 'files' is the Finder: agreed once, but it opens programs too.
  */
 export type ComputerReason = 'new' | 'files' | 'passwords' | 'system' | 'terminal' | 'code' | 'automation' | 'atrium';
 

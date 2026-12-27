@@ -40,7 +40,7 @@ pub const POLL: Duration = Duration::from_millis(1500);
 
 pub struct RelayOptions {
     pub machines: Rc<Machines>,
-    /// the version of Atrium here
+    /// the version of Snowkite here
     pub version: String,
     /// this computer's home folder
     pub home: String,

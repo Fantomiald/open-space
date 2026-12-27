@@ -212,7 +212,7 @@ async fn starts_a_script_step_only_when_it_waits_for_the_lead() {
     assert_eq!(*api.done.borrow(), ["start teammate run1 m5", "send back run1 m1 lead again"]);
 }
 
-/// answers a trigger whose script runs as started, and says in its tools that scripts are written in Atrium
+/// answers a trigger whose script runs as started, and says in its tools that scripts are written in Snowkite
 #[tokio::test]
 async fn answers_a_running_script_as_started() {
     let (api, server) = scripted();
@@ -224,6 +224,6 @@ async fn answers_a_running_script_as_started() {
     for name in ["create_trigger", "update_trigger", "create_pipeline", "update_pipeline"] {
         let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
         let description = tool["description"].as_str().unwrap().to_lowercase();
-        assert!(description.split_once("script").is_some_and(|(_, after)| after.contains("in atrium")), "{name}");
+        assert!(description.split_once("script").is_some_and(|(_, after)| after.contains("in snowkite")), "{name}");
     }
 }

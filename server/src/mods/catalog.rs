@@ -1,4 +1,4 @@
-//! The mods Atrium ships (dist/mod-catalog): installed as copies the user may change, brought up to date.
+//! The mods Snowkite ships (dist/mod-catalog): installed as copies the user may change, brought up to date.
 
 use std::fs;
 use std::io;
@@ -90,7 +90,7 @@ fn say_connection(manifest: &mut Json, entry: &CatalogMod, english: bool) {
 }
 
 impl Mods {
-    /// The mods Atrium ships, by id: every folder of the catalogue whose mod.json reads.
+    /// The mods Snowkite ships, by id: every folder of the catalogue whose mod.json reads.
     pub fn catalog(&self) -> Vec<CatalogMod> {
         let Some(folder) = &self.options.catalog_dir else { return Vec::new() };
         let Ok(entries) = fs::read_dir(folder) else { return Vec::new() };

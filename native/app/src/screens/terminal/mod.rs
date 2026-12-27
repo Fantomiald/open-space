@@ -9,25 +9,25 @@ mod tests;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use atrium_core::Part;
-use atrium_core::help::shell_code::{Family, one_line};
-use atrium_core::protocol::{ShellFamily, TerminalTab};
-use atrium_core::rules::machines::machine_of;
-use atrium_core::state::store::{self, Connection};
-use atrium_core::state::workspace::reach_of;
-use atrium_core::state::workspace::tabs::{Tabs, opening_for, tabs_of};
-use atrium_core::state::workspace::terminal::{Said, said};
-use atrium_core::state::{Change, Effects, State};
-use atrium_core::words::{language, t};
 use rune::{Cursor, Cx, Drag, El, Ime, Key, KeyEvent, Phase, Tx, col, el, row, text};
 use rune_kit::headless;
 use serde_json::json;
+use snowkite_core::Part;
+use snowkite_core::help::shell_code::{Family, one_line};
+use snowkite_core::protocol::{ShellFamily, TerminalTab};
+use snowkite_core::rules::machines::machine_of;
+use snowkite_core::state::store::{self, Connection};
+use snowkite_core::state::workspace::reach_of;
+use snowkite_core::state::workspace::tabs::{Tabs, opening_for, tabs_of};
+use snowkite_core::state::workspace::terminal::{Said, said};
+use snowkite_core::state::{Change, Effects, State};
+use snowkite_core::words::{language, t};
 
 use crate::kit::icon_button;
 use crate::screens::shared::marks::away_note;
 use crate::screens::window::out;
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, Panel, Place, icons};
+use crate::{Panel, Place, Snowkite, icons};
 use screen::{Replay, View};
 
 /// The least height of a panel, how far an arrow moves its edge, and the share of its window it never passes.
@@ -83,37 +83,37 @@ impl Terminal {
 }
 
 /// The session's panel is open, and its computer has a terminal: a machine has its own, whatever this computer can do.
-fn open(app: &Atrium, session: &str) -> bool {
+fn open(app: &Snowkite, session: &str) -> bool {
     let tabs = &app.state.workspace.tabs;
     tabs.shown(session) && (tabs.available() || machine_of(session).is_some())
 }
 
 /// Which connection reaches the computer of a session or a shell, none while there is none.
-fn reach(app: &Atrium, id: &str) -> Option<u64> {
+fn reach(app: &Snowkite, id: &str) -> Option<u64> {
     let store = &app.state.store;
     if store.connection() == Connection::Live { reach_of(store, machine_of(id)) } else { None }
 }
 
 /// The tab the state shows for the session.
-fn chosen<'a>(app: &'a Atrium, session: &str) -> Option<&'a String> {
+fn chosen<'a>(app: &'a Snowkite, session: &str) -> Option<&'a String> {
     app.state.workspace.tabs.book().active.get(session)
 }
 
 /// The tab drawn: a lost shell the user looks at, else the state's, else what is left.
-fn active(app: &Atrium, session: &str) -> Option<String> {
+fn active(app: &Snowkite, session: &str) -> Option<String> {
     let chosen = chosen(app, session);
     let picked = app.terminal.panels.get(session).and_then(|panel| panel.picked.as_ref());
     let picked = picked.filter(|(id, beside)| app.terminal.is_lost(id) && beside.as_ref() == chosen).map(|(id, _)| id);
     picked.or(chosen).cloned().or_else(|| app.terminal.lost_of(session).next().map(|view| view.tab.id.clone()))
 }
 
-fn edit(app: &mut Atrium, tx: &mut Tx, act: impl FnOnce(&mut Tabs, &store::Store, &mut Effects)) {
+fn edit(app: &mut Snowkite, tx: &mut Tx, act: impl FnOnce(&mut Tabs, &store::Store, &mut Effects)) {
     let (_, effects) = app.state.edit(|State { workspace, store, .. }, effects| act(&mut workspace.tabs, store, effects));
     app.apply(effects, tx);
 }
 
 /// The views of panels closed, or of sessions no window draws: the server is told, their shells run on.
-fn let_go(app: &mut Atrium) {
+fn let_go(app: &mut Snowkite) {
     let kept: Vec<String> = app.state.desk.held().iter().filter(|session| open(app, session)).cloned().collect();
     let known = |session: &str| app.state.store.gone() || app.state.sessions().iter().any(|each| each.id == session);
     let closed: Vec<String> = app.terminal.views.iter().filter(|(_, view)| !kept.contains(&view.tab.session_id)).map(|(id, _)| id.clone()).collect();
@@ -132,7 +132,7 @@ fn let_go(app: &mut Atrium) {
 }
 
 /// A shell the server no longer lists: closed by someone, or gone with the server, which is said.
-fn forget(app: &mut Atrium, session: &str, id: &str) {
+fn forget(app: &mut Snowkite, session: &str, id: &str) {
     let Some(view) = app.terminal.views.get_mut(id) else { return };
     if !view.cut {
         app.terminal.views.remove(id);
@@ -150,7 +150,7 @@ fn forget(app: &mut Atrium, session: &str, id: &str) {
 }
 
 /// Has the server send what the shell writes, its screen first: anew on each connection.
-fn attach(app: &mut Atrium, id: &str) {
+fn attach(app: &mut Snowkite, id: &str) {
     let reach = reach(app, id);
     let Some(view) = app.terminal.views.get_mut(id).filter(|view| view.attached != reach) else { return };
     view.cut |= view.attached.take().is_some();
@@ -163,7 +163,7 @@ fn attach(app: &mut Atrium, id: &str) {
 }
 
 /// Fits the shell drawn to the room it has, and tells the server.
-fn fit(app: &mut Atrium, id: &str, size: (u16, u16)) -> bool {
+fn fit(app: &mut Snowkite, id: &str, size: (u16, u16)) -> bool {
     let Some(view) = app.terminal.views.get_mut(id) else { return false };
     let changed = view.resize(size);
     let size = view.size();
@@ -184,7 +184,7 @@ fn family(shell: Option<&ShellFamily>) -> Family {
 }
 
 /// A code block's command: pasted as the user would, once the shell is ready, then Enter if it is to run.
-fn paste_waiting(app: &mut Atrium, session: &str, id: &str, now: f64, tx: &mut Tx) {
+fn paste_waiting(app: &mut Snowkite, session: &str, id: &str, now: f64, tx: &mut Tx) {
     let Some(waiting) = app.state.workspace.tabs.book().pastes.get(id).cloned() else { return };
     let Some(view) = app.terminal.views.get(id) else { return };
     let Replay::At(replayed) = view.replay else { return };
@@ -209,7 +209,7 @@ fn paste_waiting(app: &mut Atrium, session: &str, id: &str, now: f64, tx: &mut T
 }
 
 /// Brings an open panel up to what the state says, then lets its shells speak. True when it is drawn otherwise.
-fn follow(app: &mut Atrium, session: &str, now: f64, tx: &mut Tx) -> bool {
+fn follow(app: &mut Snowkite, session: &str, now: f64, tx: &mut Tx) -> bool {
     let book = app.state.workspace.tabs.book();
     let listed: Vec<TerminalTab> = tabs_of(&book.tabs, session).cloned().collect();
     let opening = opening_for(book, session).is_some();
@@ -260,13 +260,13 @@ fn follow(app: &mut Atrium, session: &str, now: f64, tx: &mut Tx) -> bool {
 }
 
 /// The shell that has the keyboard in this window: each window has its own.
-fn focused(app: &Atrium, tx: &Tx) -> Option<String> {
+fn focused(app: &Snowkite, tx: &Tx) -> Option<String> {
     let path = tx.focused_path()?;
     app.terminal.views.keys().find(|id| path.split('/').any(|key| key == screen::key_of(id))).cloned()
 }
 
 impl Place for Terminal {
-    fn changed(app: &mut Atrium, change: &Change, _: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, _: &mut Tx) {
         // it may be back before the next frame: what was attached to it is attached again
         if matches!(change, Change::Store(store::Change::Server)) && app.state.gone() {
             for view in app.terminal.views.values_mut() {
@@ -275,7 +275,7 @@ impl Place for Terminal {
         }
     }
 
-    fn heard(app: &mut Atrium, message: &str, _: &mut Tx) {
+    fn heard(app: &mut Snowkite, message: &str, _: &mut Tx) {
         if app.terminal.views.is_empty() {
             return;
         }
@@ -286,7 +286,7 @@ impl Place for Terminal {
         }
     }
 
-    fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
         if app.part == Some(Part::Terminal)
             && !app.terminal.opened
             && app.state.workspace.tabs.available()
@@ -310,7 +310,7 @@ impl Place for Terminal {
     }
 
     /// What an input method composes: dead keys, CJK, the emoji picker, dictation.
-    fn ime(app: &mut Atrium, ime: &Ime, tx: &mut Tx) -> bool {
+    fn ime(app: &mut Snowkite, ime: &Ime, tx: &mut Tx) -> bool {
         let Some(id) = focused(app, tx) else { return false };
         match ime {
             Ime::Preedit(composing, ..) => app.terminal.composing.clone_from(composing),
@@ -324,7 +324,7 @@ impl Place for Terminal {
     }
 
     /// A paste the shell takes as typed.
-    fn paste(app: &mut Atrium, text: &str, tx: &mut Tx) -> bool {
+    fn paste(app: &mut Snowkite, text: &str, tx: &mut Tx) -> bool {
         let Some(id) = focused(app, tx) else { return false };
         screen::paste(app, &id, text);
         true
@@ -334,7 +334,7 @@ impl Place for Terminal {
 impl Panel for Terminal {
     /// Nothing while the session's panel is closed. For the bottom of the session's window, keyed "s-<id>", under all the
     /// rest: its height is a share of it.
-    fn of(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
+    fn of(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
         let alone = app.part == Some(Part::Terminal);
         let window = if alone { "terminal".to_owned() } else { format!("s-{id}") };
         let panel = if open(app, id) { drawer(app, id, &window, cx) } else { el().key("terminal-closed") };
@@ -342,7 +342,7 @@ impl Panel for Terminal {
     }
 }
 
-fn drawer(app: &Atrium, session: &str, window: &str, cx: &mut Cx<Atrium>) -> El {
+fn drawer(app: &Snowkite, session: &str, window: &str, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let words = &t().session.terminal;
     let (width, height) = (cx.window_width(), cx.window_height());
@@ -359,9 +359,10 @@ fn drawer(app: &Atrium, session: &str, window: &str, cx: &mut Cx<Atrium>) -> El 
 
     let owner = session.to_owned();
     let mut body = col().key("terminal-body").w_full().grow(1.0).min_h(0.0).pt(sizes::SPACE_1).pl(sizes::SPACE_2);
-    let mut inside = col().key("terminal-room").w_full().fill(c.canvas).grow(1.0).min_h(0.0).child(screen::measure()).on_layout(move |app: &mut Atrium, [_, _, width, height]| {
-        app.terminal.panels.entry(owner.clone()).or_default().room = (width, height);
-    });
+    let mut inside =
+        col().key("terminal-room").w_full().fill(c.canvas).grow(1.0).min_h(0.0).child(screen::measure()).on_layout(move |app: &mut Snowkite, [_, _, width, height]| {
+            app.terminal.panels.entry(owner.clone()).or_default().room = (width, height);
+        });
     if let Some(view) = active.as_ref().and_then(|id| app.terminal.views.get(id)) {
         inside = inside.child(screen::screen(app, &view.tab.id, view, cx));
     } else if active.is_none() {
@@ -389,7 +390,7 @@ fn note(key: &str, words: &str, theme: &Theme) -> El {
 }
 
 /// What is to be known of the shell: its computer is away, what was typed was not sent, some of the history is missing.
-fn said_over(app: &Atrium, session: &str, active: Option<&str>) -> Option<El> {
+fn said_over(app: &Snowkite, session: &str, active: Option<&str>) -> Option<El> {
     let theme = &app.look.theme;
     if app.state.store.connection() == Connection::Live
         && let Some(away) = away_note("terminal-away", machine_of(session), Some(t().focus.machine_typing), &app.state.store, theme)
@@ -412,7 +413,7 @@ fn skipped() -> &'static str {
 }
 
 /// The tabs, the button for a new one and the one that hides the panel.
-fn bar(app: &Atrium, session: &str, active: Option<&str>, narrow: bool) -> El {
+fn bar(app: &Snowkite, session: &str, active: Option<&str>, narrow: bool) -> El {
     let theme = &app.look.theme;
     let words = &t().session.terminal;
     let listed = tabs_of(&app.state.workspace.tabs.book().tabs, session).map(|shell| (shell, false));
@@ -436,12 +437,12 @@ fn bar(app: &Atrium, session: &str, active: Option<&str>, narrow: bool) -> El {
         .child(row().key("terminal-tabs").role("tablist").label(words.tabs).grow(1.0).min_w(0.0).gap(sizes::SPACE_1).scroll_x().children(tabs))
         .child(
             icon_button("terminal-new", words.new_tab, icons::plus())
-                .on_press(move |app: &mut Atrium, tx: &mut Tx| edit(app, tx, |tabs, store, effects| tabs.open_tab(&new, None, store, effects)))
+                .on_press(move |app: &mut Snowkite, tx: &mut Tx| edit(app, tx, |tabs, store, effects| tabs.open_tab(&new, None, store, effects)))
                 .build(theme),
         )
         .child(
             icon_button("terminal-hide", words.hide, icons::chevron_down())
-                .on_press(move |app: &mut Atrium, tx: &mut Tx| edit(app, tx, |tabs, store, effects| tabs.show(&hide, false, store, effects)))
+                .on_press(move |app: &mut Snowkite, tx: &mut Tx| edit(app, tx, |tabs, store, effects| tabs.show(&hide, false, store, effects)))
                 .build(theme),
         );
     col().w_full().shrink_by(0.0).child(bar).child(el().w_full().h(sizes::BORDER).fill(theme.colors.tint_2))
@@ -461,7 +462,7 @@ fn tab(shell: &TerminalTab, lost: bool, on: bool, width: f32, theme: &Theme) -> 
     let face = row().key(format!("terminal-tab-{}", shell.id)).grow(1.0).min_w(0.0).gap(sizes::SPACE_1).items_center().px(sizes::SPACE_2).py(sizes::SPACE_1);
     let face = face.radius(sizes::RADIUS_SM).focus_ring(2.0, -2.0, c.focus).cursor(Cursor::Pointer).help(help).child(title).children(said);
     let picked = shell.clone();
-    let pick = move |app: &mut Atrium, tx: &mut Tx| {
+    let pick = move |app: &mut Snowkite, tx: &mut Tx| {
         let beside = chosen(app, &picked.session_id).cloned();
         app.terminal.panels.entry(picked.session_id.clone()).or_default().picked = lost.then(|| (picked.id.clone(), beside));
         if !lost {
@@ -474,7 +475,7 @@ fn tab(shell: &TerminalTab, lost: bool, on: bool, width: f32, theme: &Theme) -> 
     let cross = row().key(format!("terminal-close-{id}")).size(20.0, 20.0).shrink_by(0.0).items_center().justify_center().radius(10.0).hover_group().hover_fill(c.tint_1);
     let cross = cross.focus_ring(2.0, 0.0, c.focus).cursor(Cursor::Pointer).help(close.clone());
     let cross = cross.child(icons::sized(icons::close(), sizes::ICON_XS).color(if on { c.text } else { c.text_muted }).group_color(c.text));
-    let cross = headless::Button::new(cross).label(close).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+    let cross = headless::Button::new(cross).label(close).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         if lost {
             // the server knows nothing of it any more
             app.terminal.lost.retain(|lost| *lost != id);
@@ -506,7 +507,7 @@ fn grip(session: &str, height: f32, most: f32, theme: &Theme) -> El {
         .hover_fill(theme.colors.accent_soft)
         .focus_fill(theme.colors.accent_soft)
         .cursor(Cursor::ResizeRow)
-        .on_drag(move |app: &mut Atrium, drag: &mut Drag, tx: &mut Tx| {
+        .on_drag(move |app: &mut Snowkite, drag: &mut Drag, tx: &mut Tx| {
             let at = drag.window_point()[1];
             if drag.phase == Phase::Down {
                 // the panel is drawn again while it moves: what it was is kept with the drag
@@ -526,7 +527,7 @@ fn grip(session: &str, height: f32, most: f32, theme: &Theme) -> El {
                 edit(app, tx, |tabs, _, effects| tabs.set_height(f64::from(to), effects));
             }
         })
-        .on_key(move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| {
+        .on_key(move |app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| {
             let step = match event.key {
                 Key::Up => STEP,
                 Key::Down => -STEP,

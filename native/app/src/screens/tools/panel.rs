@@ -1,12 +1,12 @@
 //! The panel of a tool (`src/command/ToolPanel.tsx`): what it is, its sign-in, who has it, what to ask with it.
 
-use atrium_core::protocol::{AccountInfo, ClientMessage, LoginStep, Preferences, ToolKind, ToolProblem, ToolServer, ToolStatus};
-use atrium_core::rules::js;
-use atrium_core::rules::tools::{CatalogTool, agent_runner, hidden_on, hide_server};
-use atrium_core::state::desk::NewSessionDraft;
-use atrium_core::state::tools::{GithubProblem, ShownTool, in_language, is_github};
 use rune::{Cursor, El, ScrollSpec, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::protocol::{AccountInfo, ClientMessage, LoginStep, Preferences, ToolKind, ToolProblem, ToolServer, ToolStatus};
+use snowkite_core::rules::js;
+use snowkite_core::rules::tools::{CatalogTool, agent_runner, hidden_on, hide_server};
+use snowkite_core::state::desk::NewSessionDraft;
+use snowkite_core::state::tools::{GithubProblem, ShownTool, in_language, is_github};
 
 use super::connections::{again, connections, copies, note, trouble};
 use super::read::{Page, Runner, account_badge, account_name, preferences};
@@ -17,7 +17,7 @@ use crate::icons::tools::Tile;
 use crate::kit::shown::copyable;
 use crate::kit::{Button, Tone, frames, icon_button, ring, switch};
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 const GITHUB_CLI: &str = "https://cli.github.com";
 const GITHUB_INSTALL: &str = if cfg!(windows) { "winget install --id GitHub.cli" } else { "brew install gh" };
@@ -67,12 +67,12 @@ fn head(crumb: &str, site: Option<(&'static str, String)>, remove: Option<El>, t
     let c = &theme.colors;
     let crumb = text(crumb.to_owned()).font(sizes::SMALL).color(c.text_muted).truncate().grow(1.0).min_w(0.0);
     let site = site.map(|(address, name)| icon_button("panel-site", name, icons::external_link()).on_press(goes(address)).build(theme).role("link"));
-    let close = icon_button("panel-close", words().close, icons::close()).on_press(|app: &mut Atrium, _: &mut Tx| close_panel(app)).build(theme);
+    let close = icon_button("panel-close", words().close, icons::close()).on_press(|app: &mut Snowkite, _: &mut Tx| close_panel(app)).build(theme);
     let line = row().w_full().h(48.0).pl(16.0).pr(10.0).gap(2.0).items_center().fill(c.head);
     col().w_full().shrink_by(0.0).child(line.child(crumb).children(remove).children(site).child(close)).child(frames::line(theme))
 }
 
-fn goes(address: &'static str) -> impl Fn(&mut Atrium, &mut Tx) + 'static {
+fn goes(address: &'static str) -> impl Fn(&mut Snowkite, &mut Tx) + 'static {
     move |_, tx| {
         open_link(address, tx);
     }
@@ -88,13 +88,13 @@ fn remove(page: &Page, github: bool, name: &str) -> El {
         return el().size(sizes::HEIGHT, sizes::HEIGHT).center().role("status").label(label).child(mark);
     }
     if !page.app.tools_page.sure {
-        let ask = |app: &mut Atrium, _: &mut Tx| app.tools_page.sure = true;
+        let ask = |app: &mut Snowkite, _: &mut Tx| app.tools_page.sure = true;
         let body = row().key("panel-remove").size(sizes::HEIGHT, sizes::HEIGHT).center().radius(sizes::RADIUS_MD).hover_fill(c.tint_2).cursor(Cursor::Pointer).hover_group();
         let body = body.help(label).child(icons::sized(icons::remove(), sizes::ICON_SM).color(c.text_secondary).group_color(c.error));
         return headless::Button::new(ring(body, page.theme)).label(label).on_press(ask).build();
     }
     let name = name.to_owned();
-    let sure = move |app: &mut Atrium, tx: &mut Tx| {
+    let sure = move |app: &mut Snowkite, tx: &mut Tx| {
         app.tools_page.sure = false;
         if github {
             turn_github(app, false, tx);
@@ -102,7 +102,7 @@ fn remove(page: &Page, github: bool, name: &str) -> El {
             tell(app, &ClientMessage::RemoveServer { name: name.clone() }, tx);
         }
     };
-    let elsewhere = |app: &mut Atrium, on: bool, _: &mut Tx| app.tools_page.sure &= on;
+    let elsewhere = |app: &mut Snowkite, on: bool, _: &mut Tx| app.tools_page.sure &= on;
     let button = Button::new("panel-remove", if github { said.github.turn_off_sure } else { said.remove_sure }).tone(Tone::Danger).on_press(sure);
     button.build(page.theme).on_focus_change(elsewhere).on_hover_change(elsewhere)
 }
@@ -135,7 +135,7 @@ fn body(page: &Page, one: &ShownTool, name: &str, is_in: bool, layer: &mut Vec<E
     }
     if let Some(server) = one.server {
         if let Some(tool) = one.tool.filter(|tool| !tool.claude_only) {
-            let everyone = Button::new("panel-everyone", said.everyone).tone(Tone::Primary).on_press(move |app: &mut Atrium, tx: &mut Tx| install(app, tool, tx));
+            let everyone = Button::new("panel-everyone", said.everyone).tone(Tone::Primary).on_press(move |app: &mut Snowkite, tx: &mut Tx| install(app, tool, tx));
             all.push(starts([full(everyone, theme), note(None, &(said.claude_has_it)(name), theme)]).key("panel-for-all"));
         }
         all.extend(server_of_claude(page, server, name));
@@ -164,7 +164,7 @@ fn offer(page: &Page, tool: &'static CatalogTool, name: &str) -> El {
         _ => words().tools.connect,
     };
     let button = Button::new("panel-connect", label).tone(Tone::Primary).busy(adding).disabled(!page.claude && tool.claude_only);
-    let button = button.on_press(move |app: &mut Atrium, tx: &mut Tx| install(app, tool, tx));
+    let button = button.on_press(move |app: &mut Snowkite, tx: &mut Tx| install(app, tool, tx));
     let safe = if is_forge { said.github.note.to_owned() } else { (said.private)(name) };
     let only = tool.claude_only.then(|| note(None, &if page.claude { (said.only_claude)(name) } else { (said.no_claude)(name) }, page.theme).key("only"));
     starts([full(button, page.theme), note(Some(icons::guard()), &safe, page.theme)].into_iter().chain(only))
@@ -188,7 +188,7 @@ fn github(page: &Page) -> Option<El> {
             body.child(text(said.other_install).font(sizes::SMALL).color(c.accent).a11y_hidden()).child(icons::sized(icons::external_link(), sizes::ICON_XS).color(c.accent));
         row().child(headless::Button::new(ring(body, page.theme)).label(said.other_install).on_press(goes(GITHUB_CLI)).build().role("link"))
     });
-    let look = |app: &mut Atrium, tx: &mut Tx| {
+    let look = |app: &mut Snowkite, tx: &mut Tx| {
         tell(app, &ClientMessage::Forges, tx);
     };
     let look = Button::new("panel-retry", words().panel.retry).tone(Tone::Primary).icon(icons::refresh()).on_press(look);
@@ -238,7 +238,7 @@ fn account_row(page: &Page, server: &ToolServer, account: &AccountInfo, name: &s
     let shown = text(who.to_owned()).font(sizes::BODY).color(c.text).truncate().w_full();
     let both = col().grow(1.0).min_w(0.0).gap(2.0).child(shown).child(account_state(server, &account.id, off, theme));
     let (id, held) = (account.id.clone(), server.name.clone());
-    let sees = switch(format!("account-{at}"), (words().panel.sees)(who, name), !off).on_change(move |app: &mut Atrium, on, tx| {
+    let sees = switch(format!("account-{at}"), (words().panel.sees)(who, name), !off).on_change(move |app: &mut Snowkite, on, tx| {
         let hidden = hide_server(preferences(app).hidden_servers.as_ref(), &id, &held, !on);
         keep(app, Preferences { hidden_servers: Some(hidden), ..Preferences::default() }, tx);
     });
@@ -277,7 +277,7 @@ fn server_sign_in(page: &Page, server: &ToolServer, account: &str, row: Option<(
     let key = |end: &str| row.map_or_else(|| format!("panel-{end}"), |(at, _)| format!("account-{at}-{end}"));
     let (name, id) = (server.name.clone(), account.to_owned());
     if on.busy == Some(LoginStep::Login) {
-        let cancel = Button::new(key("cancel"), said.cancel).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        let cancel = Button::new(key("cancel"), said.cancel).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             tell(app, &ClientMessage::ServerLoginCancel { name: name.clone(), account: id.clone() }, tx);
         });
         if row.is_some() {
@@ -288,7 +288,7 @@ fn server_sign_in(page: &Page, server: &ToolServer, account: &str, row: Option<(
     // in the list, it is said under it
     let why = on.problem.as_ref().filter(|_| row.is_none()).map(|why| trouble(problem(why), theme));
     if on.status == Some(ToolStatus::SignedOut) && !server.keyed {
-        let act = move |app: &mut Atrium, tx: &mut Tx| sign_in(app, &name, &id, tx);
+        let act = move |app: &mut Snowkite, tx: &mut Tx| sign_in(app, &name, &id, tx);
         let button = Button::new(key("connect"), words().tools.connect).on_press(act);
         return match row {
             Some((_, who)) => vec![button.build(theme).label((said.sign_in_to)(who))],
@@ -299,7 +299,7 @@ fn server_sign_in(page: &Page, server: &ToolServer, account: &str, row: Option<(
         if server.keyed || on.problem == Some(ToolProblem::NoSignIn) {
             return why.into_iter().collect();
         }
-        let act = move |app: &mut Atrium, tx: &mut Tx| {
+        let act = move |app: &mut Snowkite, tx: &mut Tx| {
             tell(app, &ClientMessage::ServerLogout { name: name.clone(), account: id.clone() }, tx);
         };
         return vec![match row {
@@ -307,7 +307,7 @@ fn server_sign_in(page: &Page, server: &ToolServer, account: &str, row: Option<(
             None => el().child(Button::new(key("logout"), said.sign_out).icon(icons::logout()).on_press(act).build(theme)),
         }];
     }
-    let ask = |app: &mut Atrium, tx: &mut Tx| {
+    let ask = |app: &mut Snowkite, tx: &mut Tx| {
         tell(app, &ClientMessage::Tools { again: true, list: false }, tx);
     };
     vec![match row {
@@ -336,7 +336,7 @@ fn asks(page: &Page, one: &ShownTool, tool: &CatalogTool) -> El {
     let names = able.iter().map(|runner| runner.name.as_str()).collect::<Vec<_>>().join(", ");
     let elsewhere = elsewhere.then(|| note(None, &(said.pick_runner)(&names), theme));
     let title = if ready { said.launch } else { said.asks };
-    let asks = if atrium_core::words::language() == "fr" { tool.asks.fr } else { tool.asks.en };
+    let asks = if snowkite_core::words::language() == "fr" { tool.asks.fr } else { tool.asks.en };
     let lines = asks.iter().enumerate().map(|(at, &ask)| {
         let shown = shown_ask(ask);
         let words = text(shown.clone()).font(sizes::BODY.lh(sizes::TEXT_SM * 1.4)).color(c.text_secondary).wrap().grow(1.0).min_w(0.0);
@@ -354,8 +354,8 @@ fn asks(page: &Page, one: &ShownTool, tool: &CatalogTool) -> El {
     section("panel-asks", title, elsewhere.into_iter().chain([list]), theme)
 }
 
-fn starts_session(ask: &'static str) -> impl Fn(&mut Atrium, &mut Tx) + 'static {
-    move |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.open_new_session(Some(NewSessionDraft { command: Some(ask.to_owned()), ..NewSessionDraft::default() })))
+fn starts_session(ask: &'static str) -> impl Fn(&mut Snowkite, &mut Tx) + 'static {
+    move |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.open_new_session(Some(NewSessionDraft { command: Some(ask.to_owned()), ..NewSessionDraft::default() })))
 }
 
 #[cfg(test)]

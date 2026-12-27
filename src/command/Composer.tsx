@@ -74,7 +74,7 @@ export const Composer = memo(function Composer({ session, plan = NO_PLAN, attach
   const queued = (session.queued ?? []).filter((message) => !message.quiet);
   const paused = isPaused(session);
   const own = attachments.items.length ? null : ownCommand(text, session.provider);
-  // during a turn a message waits for its end in the queue, unless it is one of Open Space's own commands (Session.send)
+  // during a turn a message waits for its end in the queue, unless it is one of Snowkite's own commands (Session.send)
   const waits = busy && !own;
   /** a word from a command (/copy) shown in the emptied field for a moment */
   const [note, setNote] = useState<string | null>(null);
@@ -98,10 +98,10 @@ export const Composer = memo(function Composer({ session, plan = NO_PLAN, attach
       if (question && send({ t: 'aside', sessionId: session.id, question })) setText('');
       return;
     }
-    // "/mcp", "/context", "/usage": Open Space's own view of it, in the panel, instead of Claude Code's line of text
+    // "/mcp", "/context", "/usage": Snowkite's own view of it, in the panel, instead of Claude Code's line of text
     const view = attachments.items.length ? null : nativeView(text, session.provider);
     if (view) { showPanel(view); setText(''); return; }
-    // "/tag front", "/focus", "/copy"…: done by Open Space at once (ownCommands.ts)
+    // "/tag front", "/focus", "/copy"…: done by Snowkite at once (ownCommands.ts)
     if (own) { if (runOwnCommand(own.name, own.argument, session, say)) setText(''); return; }
     // "/model sonnet", "/effort high": the same as the buttons below the field, so the session keeps it
     if (!providerCan(session.provider, 'effort') && /^\/effort(\s|$)/.test(text.trim())) { say(words.claudeOnly); return; }

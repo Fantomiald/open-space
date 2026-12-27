@@ -1,18 +1,18 @@
 //! A step that is a script: how its run ended and what it wrote, and the window of the ones that have no session.
 
-use atrium_core::help::format::duration;
-use atrium_core::protocol::{ClientMessage, ScriptOutcome, TeamRun};
-use atrium_core::rules::teams::can_relaunch;
-use atrium_core::state::list::labels::Words;
-use atrium_core::state::teams::runs::{script_end, script_runs};
-use atrium_core::words::t;
 use rune::{Cx, El, ScrollSpec, TextHighlight, Tx, col, row, text};
+use snowkite_core::help::format::duration;
+use snowkite_core::protocol::{ClientMessage, ScriptOutcome, TeamRun};
+use snowkite_core::rules::teams::can_relaunch;
+use snowkite_core::state::list::labels::Words;
+use snowkite_core::state::teams::runs::{script_end, script_runs};
+use snowkite_core::words::t;
 
 use super::people::step_words;
 use super::{Asked, allowed, find_run};
 use crate::kit::{Button, Dialog, Tone};
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// Plain text in the font of code: what a script writes is never read as Markdown. `whole`: as tall as it is.
 pub(super) fn written(key: &str, words: &str, found: Vec<TextHighlight>, whole: bool, theme: &Theme) -> El {
@@ -52,13 +52,13 @@ pub(super) fn result(key: &str, outcome: &ScriptOutcome, found: Vec<TextHighligh
     col().w_full().gap(12.0).child(facts).child(col().w_full().gap(4.0).child(said(words.output)).child(written(&format!("{key}-output"), output, found, whole, theme)))
 }
 
-pub(super) fn dialog(app: &Atrium, run: &TeamRun, id: &str, cx: &Cx<Atrium>) -> Option<El> {
+pub(super) fn dialog(app: &Snowkite, run: &TeamRun, id: &str, cx: &Cx<Snowkite>) -> Option<El> {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let person = app.room.views.get(&run.id)?.people.iter().find(|person| person.id == id)?;
     let member = run.members.iter().find(|member| member.member_id == id)?;
     let outcome = script_end(Some(member));
-    let mut dialog = Dialog::new(&format!("script-{}", run.id), &person.name).on_close(|app: &mut Atrium, _| app.room.asked = None);
+    let mut dialog = Dialog::new(&format!("script-{}", run.id), &person.name).on_close(|app: &mut Snowkite, _| app.room.asked = None);
     if let Some(command) = person.script.as_ref().filter(|command| !command.is_empty()) {
         dialog = dialog.child(written("script-command", command, vec![], false, theme));
     }
@@ -81,13 +81,13 @@ pub(super) fn dialog(app: &Atrium, run: &TeamRun, id: &str, cx: &Cx<Atrium>) -> 
 /// The button that launches a step again.
 pub(super) fn relaunch(key: &str, run: &str, member: &str, name: &str) -> Button {
     let message = ClientMessage::RelaunchTeamMember { run_id: run.to_owned(), member_id: member.to_owned() };
-    Button::new(key, (t().teams.salon.relaunch)(name)).icon(icons::reset()).tone(Tone::Primary).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+    Button::new(key, (t().teams.salon.relaunch)(name)).icon(icons::reset()).tone(Tone::Primary).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         app.act(tx, |desk| desk.send(&message));
     })
 }
 
 /// Shows a script step of a run, in the window of `tx`.
-pub(super) fn open(app: &mut Atrium, run: &str, member: &str, tx: &Tx) {
+pub(super) fn open(app: &mut Snowkite, run: &str, member: &str, tx: &Tx) {
     if find_run(app, run).is_some() {
         super::ask(app, run, Asked::Script(member.to_owned()), tx);
     }

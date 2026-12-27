@@ -86,7 +86,7 @@ words! { enum ComputerPhase { Off = "off", Missing = "missing", Installing = "in
 words! { enum ComputerMissing { System = "system", Install = "install", Screen = "screen", Accessibility = "accessibility" } }
 words! {
     enum ComputerReason {
-        New = "new", Files = "files", Passwords = "passwords", System = "system", Terminal = "terminal", Code = "code", Automation = "automation", Atrium = "atrium",
+        New = "new", Files = "files", Passwords = "passwords", System = "system", Terminal = "terminal", Code = "code", Automation = "automation", Snowkite = "atrium",
     }
 }
 words! { enum ComputerHidden { Password = "password" } }

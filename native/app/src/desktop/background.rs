@@ -2,24 +2,24 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use atrium_core::words;
 #[cfg(any(target_os = "macos", test))]
 use rune::MenuItem;
 use rune::{App, AppHandle, Cx, El, Label, QuitReason, QuitResponse, Tray, TrayItem, Tx};
 #[cfg(not(target_os = "macos"))]
 use rune::{TrayEvent, TrayIcon, TraySpec};
+use snowkite_core::words;
 
 use crate::desktop::server;
 use crate::kit::buttons::{Button, Tone};
 use crate::kit::over::Dialog;
 use crate::theme::sizes;
-use crate::{Atrium, MAIN, Place};
+use crate::{MAIN, Place, Snowkite};
 
 pub(crate) const APP_ID: &str = "io.github.fantomiald.open-space";
 
 #[derive(Default)]
 pub struct Background {
-    handle: Option<AppHandle<Atrium>>,
+    handle: Option<AppHandle<Snowkite>>,
     tray: Arc<Mutex<Option<Arc<Tray>>>>,
     language: &'static str,
     /// this process claimed the instance lock, rather than a headless run
@@ -30,7 +30,7 @@ pub struct Background {
 
 impl Background {
     /// The app itself, which can bring its main window back.
-    pub(crate) fn app_handle(&self) -> Option<&AppHandle<Atrium>> {
+    pub(crate) fn app_handle(&self) -> Option<&AppHandle<Snowkite>> {
         self.handle.as_ref()
     }
 
@@ -49,18 +49,18 @@ impl Drop for Background {
 }
 
 impl Place for Background {
-    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         // in the main window only, which is opened to ask
         let working = app.background.asking.filter(|_| cx.window_key().is_none_or(|key| key == MAIN))?;
         let (title, detail, quit, cancel) = question(words::language(), working);
         let theme = &app.look.theme;
         let cancel = Button::new("quit-cancel", cancel).on_press(stay).build(theme).autofocus();
-        let quit = Button::new("quit-confirm", quit).tone(Tone::Primary).on_press(|_: &mut Atrium, tx: &mut Tx| tx.quit()).build(theme);
+        let quit = Button::new("quit-confirm", quit).tone(Tone::Primary).on_press(|_: &mut Snowkite, tx: &mut Tx| tx.quit()).build(theme);
         let detail = rune::text(detail).font(sizes::BODY).color(theme.colors.text).wrap();
         Some(Dialog::new("quit", title).child(detail).actions([cancel, quit]).on_close(stay).build(theme, cx.window_size()))
     }
 
-    fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, _: f64, tx: &mut Tx) -> bool {
         if tx.window_key() != Some(MAIN) {
             return false;
         }
@@ -86,12 +86,12 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// Asks before a quit that would stop sessions at work.
-fn asks_before_quitting(app: App<Atrium>) -> App<Atrium> {
+fn asks_before_quitting(app: App<Snowkite>) -> App<Snowkite> {
     // every quit the user or the system asks for; `AppHandle::quit` (SIGTERM) and `Tx::quit` (an update) pass by
     app.on_quit_request_with_reason(quit_request)
 }
 
-fn quit_request(app: &mut Atrium, reason: QuitReason, _: &mut Tx) -> QuitResponse {
+fn quit_request(app: &mut Snowkite, reason: QuitReason, _: &mut Tx) -> QuitResponse {
     let working = app.server.working();
     // a computer shutting down is held back by nothing, and an update was accepted already
     if working == 0 || matches!(reason, QuitReason::SessionEnd | QuitReason::Update) {
@@ -108,7 +108,7 @@ fn quit_request(app: &mut Atrium, reason: QuitReason, _: &mut Tx) -> QuitRespons
     QuitResponse::Defer
 }
 
-fn stay(app: &mut Atrium, _: &mut Tx) {
+fn stay(app: &mut Snowkite, _: &mut Tx) {
     app.background.asking = None;
 }
 
@@ -121,15 +121,15 @@ fn question(language: &str, working: u64) -> (&'static str, String, &'static str
         } else {
             format!("{working} session travaille encore et sera arrêtée. Tu pourras la reprendre ensuite.")
         };
-        ("Quitter Atrium ?", detail, "Quitter", "Annuler")
+        ("Quitter Snowkite ?", detail, "Quitter", "Annuler")
     } else {
         let (are, them) = if many { ("sessions are", "them") } else { ("session is", "it") };
-        ("Quit Atrium?", format!("{working} {are} still working and will be stopped. You can resume {them} later."), "Quit", "Cancel")
+        ("Quit Snowkite?", format!("{working} {are} still working and will be stopped. You can resume {them} later."), "Quit", "Cancel")
     }
 }
 
 /// What closing and quitting do, before the app runs.
-pub fn setup(app: App<Atrium>) -> App<Atrium> {
+pub fn setup(app: App<Snowkite>) -> App<Snowkite> {
     let headless = headless();
     let language = words::language();
     install_labels(language);
@@ -154,14 +154,14 @@ pub fn setup(app: App<Atrium>) -> App<Atrium> {
         let handle = handle.clone();
         move || handle.quit()
     }) {
-        eprintln!("Atrium cannot listen for SIGTERM: {why}");
+        eprintln!("Snowkite cannot listen for SIGTERM: {why}");
     }
     #[cfg(not(target_os = "macos"))]
     install_tray(&handle, &tray, language);
     app.keep_running()
 }
 
-/// Another Atrium runs already and was brought to the front: this one stops.
+/// Another Snowkite runs already and was brought to the front: this one stops.
 pub fn already_running() -> bool {
     another_instance(headless(), || rune::single_instance(APP_ID))
 }
@@ -179,9 +179,9 @@ fn another_instance(headless: bool, claim: impl FnOnce() -> bool) -> bool {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn install_tray(handle: &AppHandle<Atrium>, slot: &Arc<Mutex<Option<Arc<Tray>>>>, language: &'static str) {
+fn install_tray(handle: &AppHandle<Snowkite>, slot: &Arc<Mutex<Option<Arc<Tray>>>>, language: &'static str) {
     let icon = TrayIcon::from_png_resized(include_bytes!("../../../package/icon.png"), 32).expect("the bundled icon is a PNG");
-    let spec = TraySpec::new(APP_ID, "Atrium", icon).tooltip("Atrium").menu(tray_items(language));
+    let spec = TraySpec::new(APP_ID, "Snowkite", icon).tooltip("Snowkite").menu(tray_items(language));
     let handle = handle.clone();
     match Tray::new(spec, move |event| match event {
         TrayEvent::Activate { token } => {
@@ -199,12 +199,12 @@ fn install_tray(handle: &AppHandle<Atrium>, slot: &Arc<Mutex<Option<Arc<Tray>>>>
         _ => {}
     }) {
         Ok(tray) => *lock(slot) = Some(Arc::new(tray)),
-        Err(why) => eprintln!("Atrium's tray is unavailable: {why}"),
+        Err(why) => eprintln!("Snowkite's tray is unavailable: {why}"),
     }
 }
 
 fn tray_items(language: &str) -> Vec<TrayItem> {
-    let (open, quit) = if language == "fr" { ("Ouvrir Atrium", "Quitter Atrium") } else { ("Open Atrium", "Quit Atrium") };
+    let (open, quit) = if language == "fr" { ("Ouvrir Snowkite", "Quitter Snowkite") } else { ("Open Snowkite", "Quit Snowkite") };
     vec![TrayItem::action("open", open), TrayItem::Separator, TrayItem::action("quit", quit)]
 }
 
@@ -272,7 +272,7 @@ fn text(language: &str, label: Label<'_>) -> String {
 
 // only macOS has the menu: the installed app has none on Windows either
 #[cfg(any(target_os = "macos", test))]
-fn view_items(language: &str) -> Vec<MenuItem<Atrium>> {
+fn view_items(language: &str) -> Vec<MenuItem<Snowkite>> {
     let (reset, zoom_in_text, zoom_out_text, full_screen) =
         if language == "fr" { ("Taille réelle", "Zoomer", "Dézoomer", "Basculer en mode plein écran") } else { ("Actual Size", "Zoom In", "Zoom Out", "Toggle Full Screen") };
     vec![
@@ -285,27 +285,27 @@ fn view_items(language: &str) -> Vec<MenuItem<Atrium>> {
 }
 
 #[cfg(any(target_os = "macos", test))]
-fn accelerated(title: &str, id: &str, action: fn(&mut Atrium, &mut Tx), keys: &str) -> MenuItem<Atrium> {
+fn accelerated(title: &str, id: &str, action: fn(&mut Snowkite, &mut Tx), keys: &str) -> MenuItem<Snowkite> {
     MenuItem::new(title, action).id(id).menu("View").key_equivalent(keys.parse().expect("a valid menu shortcut"))
 }
 
 #[cfg(any(target_os = "macos", test))]
-fn zoom_reset(app: &mut Atrium, _: &mut Tx) {
+fn zoom_reset(app: &mut Snowkite, _: &mut Tx) {
     app.look.zoom_reset();
 }
 
 #[cfg(any(target_os = "macos", test))]
-fn zoom_in(app: &mut Atrium, _: &mut Tx) {
+fn zoom_in(app: &mut Snowkite, _: &mut Tx) {
     app.look.zoom_by(1);
 }
 
 #[cfg(any(target_os = "macos", test))]
-fn zoom_out(app: &mut Atrium, _: &mut Tx) {
+fn zoom_out(app: &mut Snowkite, _: &mut Tx) {
     app.look.zoom_by(-1);
 }
 
 #[cfg(any(target_os = "macos", test))]
-fn toggle_full_screen(_: &mut Atrium, tx: &mut Tx) {
+fn toggle_full_screen(_: &mut Snowkite, tx: &mut Tx) {
     tx.toggle_full_screen();
 }
 
@@ -435,7 +435,7 @@ mod tests {
 
     #[test]
     fn the_tray_menu_is_in_both_languages() {
-        for (language, open, quit) in [("en", "Open Atrium", "Quit Atrium"), ("fr", "Ouvrir Atrium", "Quitter Atrium")] {
+        for (language, open, quit) in [("en", "Open Snowkite", "Quit Snowkite"), ("fr", "Ouvrir Snowkite", "Quitter Snowkite")] {
             let items = tray_items(language);
             let actions: Vec<(&str, &str)> = items
                 .iter()
@@ -451,12 +451,12 @@ mod tests {
     #[test]
     fn the_system_and_picture_menus_are_in_both_languages() {
         for (language, save, copy, quit, edit, view) in [
-            ("en", "Save Image As…", "Copy Image", "Quit Atrium", "Edit", "View"),
-            ("fr", "Enregistrer l’image sous…", "Copier l’image", "Quitter Atrium", "Édition", "Présentation"),
+            ("en", "Save Image As…", "Copy Image", "Quit Snowkite", "Edit", "View"),
+            ("fr", "Enregistrer l’image sous…", "Copier l’image", "Quitter Snowkite", "Édition", "Présentation"),
         ] {
             assert_eq!(text(language, Label::SaveImageAs), save);
             assert_eq!(text(language, Label::CopyImage), copy);
-            assert_eq!(text(language, Label::Quit("Atrium")), quit);
+            assert_eq!(text(language, Label::Quit("Snowkite")), quit);
             assert_eq!(text(language, Label::Menu("Edit")), edit);
             assert_eq!(text(language, Label::Menu("View")), view);
         }
@@ -465,13 +465,13 @@ mod tests {
     #[test]
     fn the_view_menu_zooms_and_resets_the_whole_window() {
         let (outbox, news) = nowhere();
-        let mut app = Atrium::new(outbox, news, None, None);
+        let mut app = Snowkite::new(outbox, news, None, None);
         let mut tx = Tx::default();
         let items = view_items("en");
         for id in ["view-zoom-in", "view-zoom-out", "view-zoom-reset", "view-full-screen"] {
             assert!(items.iter().any(|item| item.item_id() == id), "missing {id}");
         }
-        let invoke = |id: &str, app: &mut Atrium, tx: &mut Tx| {
+        let invoke = |id: &str, app: &mut Snowkite, tx: &mut Tx| {
             assert!(items.iter().find(|item| item.item_id() == id).unwrap().invoke(app, tx), "{id} did not run");
         };
         invoke("view-zoom-in", &mut app, &mut tx);
@@ -498,15 +498,15 @@ mod tests {
 
     impl Quitting {
         fn new(name: &str, working: u64, settings: Option<&str>) -> Self {
-            let data = std::env::temp_dir().join(format!("atrium-quit-{}-{name}", std::process::id()));
+            let data = std::env::temp_dir().join(format!("snowkite-quit-{}-{name}", std::process::id()));
             std::fs::create_dir_all(&data).unwrap();
             if let Some(settings) = settings {
                 std::fs::write(data.join("settings.json"), settings).unwrap();
             }
             let (outbox, news) = nowhere();
-            let mut atrium = Atrium::new(outbox, news, None, None);
-            atrium.server = Server::of_a_test(&data, working);
-            let app = asks_before_quitting(crate::app(atrium).keep_running());
+            let mut snowkite = Snowkite::new(outbox, news, None, None);
+            snowkite.server = Server::of_a_test(&data, working);
+            let app = asks_before_quitting(crate::app(snowkite).keep_running());
             let handle = app.handle();
             let held = handle.clone();
             handle.update(move |app, _| app.background.handle = Some(held));
@@ -542,7 +542,7 @@ mod tests {
         words::follow(Some("en"));
         let mut app = Quitting::new("one", 1, None);
         assert_eq!(app.asks(QuitReason::User), QuitResponse::Defer);
-        assert_eq!(app.dialogs(), ["Quit Atrium?"]);
+        assert_eq!(app.dialogs(), ["Quit Snowkite?"]);
         assert!(app.says("1 session is still working and will be stopped. You can resume it later."));
         assert_eq!(app.asks(QuitReason::User), QuitResponse::Defer);
         assert_eq!(app.dialogs().len(), 1, "asked once");
@@ -566,7 +566,7 @@ mod tests {
         words::follow(Some("fr"));
         let mut app = Quitting::new("two", 2, Some(r#"{"confirmQuit":true}"#));
         assert_eq!(app.asks(QuitReason::Unknown), QuitResponse::Defer);
-        assert_eq!(app.dialogs(), ["Quitter Atrium ?"]);
+        assert_eq!(app.dialogs(), ["Quitter Snowkite ?"]);
         assert!(app.says("2 sessions travaillent encore et seront arrêtées. Tu pourras les reprendre ensuite."));
         for name in ["Quitter", "Annuler"] {
             assert!(app.window.names("button").iter().any(|button| button == name), "{:?}", app.window.names("button"));
@@ -611,7 +611,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn sigterm_asks_the_app_to_quit() {
-        const CHILD: &str = "ATRIUM_BACKGROUND_SIGNAL_CHILD";
+        const CHILD: &str = "SNOWKITE_BACKGROUND_SIGNAL_CHILD";
         if std::env::var_os(CHILD).is_some() {
             let (send, heard) = std::sync::mpsc::channel();
             signals::install(move || send.send(()).unwrap()).unwrap();

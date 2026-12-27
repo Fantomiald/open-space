@@ -1,4 +1,4 @@
-//! A window style: the six colours a person picks, those they may add, and the styles Atrium comes with
+//! A window style: the six colours a person picks, those they may add, and the styles Snowkite comes with
 //! (`shared/custom-style.ts` and the table of `src/design/themes.ts`).
 
 use std::collections::BTreeMap;
@@ -126,7 +126,7 @@ const BUILT_INS: &[BuiltIn] = &[
     ("hacker", [0x030504, 0x0a110d, 0x173022, 0xd6f5df, 0x7aa88c, 0x5ff08f], &[("nav", 0x060b08), ("permission", 0xe8d26a), ("reply", 0x5ff08f), ("working", 0x6fd6e8), ("error", 0xff6b6b), ("idle", 0x86a493), ("peer", 0xe59ad6), ("compact", 0xa6f0c0)]),
 ];
 
-/// The names of the styles Atrium comes with, in the order they are offered.
+/// The names of the styles Snowkite comes with, in the order they are offered.
 pub fn built_ins() -> impl Iterator<Item = &'static str> {
     BUILT_INS.iter().map(|(name, ..)| *name)
 }

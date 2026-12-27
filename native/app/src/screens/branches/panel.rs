@@ -1,18 +1,18 @@
-//! The branches of a project: every worktree of Atrium and Claude Code, every `os/*` branch without one. The merged ones
+//! The branches of a project: every worktree of Snowkite and Claude Code, every `os/*` branch without one. The merged ones
 //! nobody works on are checked; checking one with work turns the button red with what it would lose. Nothing goes
 //! before the press on Clean.
 
 use std::collections::HashSet;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use atrium_core::help::format::{age, folder_name};
-use atrium_core::protocol::{self, CleanedBranch, ClientMessage, MachineState, Message, Session};
-use atrium_core::state::list::labels::Words;
-use atrium_core::state::list::worktrees::{BranchLine, RowSession, branch_lines, checked_by_default, key_of, loss};
-use atrium_core::state::store::machines::place_of;
-use atrium_core::words::t;
 use rune::{Color, Cursor, Cx, El, ScrollSpec, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::help::format::{age, folder_name};
+use snowkite_core::protocol::{self, CleanedBranch, ClientMessage, MachineState, Message, Session};
+use snowkite_core::state::list::labels::Words;
+use snowkite_core::state::list::worktrees::{BranchLine, RowSession, branch_lines, checked_by_default, key_of, loss};
+use snowkite_core::state::store::machines::place_of;
+use snowkite_core::words::t;
 
 use super::{last_error, reach, written};
 use crate::kit::frames::{empty, line as hairline};
@@ -20,7 +20,7 @@ use crate::kit::over::Dialog;
 use crate::kit::{Button, Tone, digits, icon_button};
 use crate::screens::shared::marks::{away_note, can, machine_badge, session_pin, status_pin};
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, MAIN, icons};
+use crate::{MAIN, Snowkite, icons};
 
 /// The ages are told again this often, in seconds.
 const MINUTE: f64 = 60.0;
@@ -49,13 +49,13 @@ impl Open {
     }
 }
 
-fn defaults(app: &Atrium, open: &Open) -> Option<HashSet<String>> {
+fn defaults(app: &Snowkite, open: &Open) -> Option<HashSet<String>> {
     let list = app.state.store.branches(&open.place())?;
     Some(checked_by_default(&branch_lines(&list.rows, app.state.sessions(), open.machine.as_deref())))
 }
 
 /// A dialog opened or closed: maybe this one.
-pub(super) fn asked(app: &mut Atrium, tx: &Tx) {
+pub(super) fn asked(app: &mut Snowkite, tx: &Tx) {
     let wanted = app.state.desk.ui().branches_for.clone();
     if wanted.as_ref().map(|(folder, machine)| (folder, machine)) == app.branches.panel.as_ref().map(|open| (&open.folder, &open.machine)) {
         return;
@@ -69,7 +69,7 @@ pub(super) fn asked(app: &mut Atrium, tx: &Tx) {
 }
 
 /// A window of its own closed: the panel opened in it goes too.
-pub(super) fn left(app: &mut Atrium, tx: &mut Tx) {
+pub(super) fn left(app: &mut Snowkite, tx: &mut Tx) {
     let window = app.branches.panel.as_ref().and_then(|open| open.window.as_deref());
     if window.is_some_and(|window| window != MAIN && !app.state.desk.ui().out.iter().any(|out| out == window)) {
         app.act(tx, |desk| desk.open_branches(None, None));
@@ -77,7 +77,7 @@ pub(super) fn left(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// The branches as they are now, read or cleaned: the merged ones are checked again.
-pub(super) fn heard(app: &mut Atrium, message: &str) {
+pub(super) fn heard(app: &mut Snowkite, message: &str) {
     let Some(open) = &app.branches.panel else { return };
     let ours = matches!(protocol::parse(message), Some(Message::Branches { cwd, machine, .. }) if place_of(machine.as_deref(), &cwd) == open.place());
     if ours {
@@ -89,7 +89,7 @@ pub(super) fn heard(app: &mut Atrium, message: &str) {
 }
 
 /// An error said, a connection lost or back, a machine removed.
-pub(super) fn follow(app: &mut Atrium, tx: &mut Tx) {
+pub(super) fn follow(app: &mut Snowkite, tx: &mut Tx) {
     let Some(open) = &app.branches.panel else { return };
     let machine = open.machine.clone();
     if machine.as_ref().is_some_and(|machine| app.state.store.machine(machine).is_none()) {
@@ -110,7 +110,7 @@ pub(super) fn follow(app: &mut Atrium, tx: &mut Tx) {
     }
 }
 
-pub(super) fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+pub(super) fn poll(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
     let Some(open) = app.branches.panel.as_mut().filter(|open| open.window.as_deref() == tx.window_key()) else { return false };
     if now < open.due {
         return false;
@@ -120,7 +120,7 @@ pub(super) fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
     true
 }
 
-fn toggle(app: &mut Atrium, key: &str) {
+fn toggle(app: &mut Snowkite, key: &str) {
     if let Some(open) = &mut app.branches.panel {
         let checked = open.checked.get_or_insert_default();
         if !checked.remove(key) {
@@ -129,7 +129,7 @@ fn toggle(app: &mut Atrium, key: &str) {
     }
 }
 
-fn clean(app: &mut Atrium, tx: &mut Tx) {
+fn clean(app: &mut Snowkite, tx: &mut Tx) {
     let Some(open) = app.branches.panel.as_ref().filter(|open| !open.cleaning) else { return };
     let (Some(list), Some(checked)) = (app.state.store.branches(&open.place()), &open.checked) else { return };
     // what was seen of each: one that got work since is left by the server
@@ -164,7 +164,7 @@ fn check(on: bool, locked: bool, theme: &Theme) -> El {
     check.children(on.then(|| icons::sized(icons::check(), sizes::ICON_XS).color(c.accent_text)))
 }
 
-fn branch(app: &Atrium, line: &BranchLine, at: usize, on: bool, now: f64) -> El {
+fn branch(app: &Snowkite, line: &BranchLine, at: usize, on: bool, now: f64) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().branches.panel;
@@ -224,10 +224,10 @@ fn branch(app: &Atrium, line: &BranchLine, at: usize, on: bool, now: f64) -> El 
         return control(body).description(why).build();
     }
     let of = key_of(line);
-    control(body.hover_fill(c.tint_2).hover_border(c.tint_3).cursor(Cursor::Pointer)).on_toggle(move |app: &mut Atrium| toggle(app, &of)).build().press_on_return()
+    control(body.hover_fill(c.tint_2).hover_border(c.tint_3).cursor(Cursor::Pointer)).on_toggle(move |app: &mut Snowkite| toggle(app, &of)).build().press_on_return()
 }
 
-pub(super) fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+pub(super) fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let open = app.branches.panel.as_ref().filter(|open| open.window.as_deref() == cx.window_key())?;
     let store = &app.state.store;
     let theme = &app.look.theme;
@@ -242,7 +242,7 @@ pub(super) fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     let lost = loss(&lines, checked);
     let losing = lost.commits > 0 || lost.files > 0;
     let title = (words.title)(folder_name(list.map(|list| &list.root).filter(|root| !root.is_empty()).unwrap_or(&open.folder)));
-    let close = |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.open_branches(None, None));
+    let close = |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.open_branches(None, None));
 
     // only its name is used: this computer has no badge
     let there = Session { machine: open.machine.clone(), ..Session::default() };

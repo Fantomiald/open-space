@@ -7,12 +7,12 @@
 use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
 
-use atrium_core::protocol::{AccessState, ClientMessage, DeviceKind, DeviceVia, MachineLinking, MachineState, PairingState, Secret};
-use atrium_core::rules::js;
-use atrium_core::state::desk::{NewSessionDraft, ToastKind};
-use atrium_core::words::t;
 use rune::{Cursor, Cx, El, LiveRegion, Shadow, Span, TextEdit, TextStyle, Tx, col, el, rich, row, text};
 use rune_kit::headless;
+use snowkite_core::protocol::{AccessState, ClientMessage, DeviceKind, DeviceVia, MachineLinking, MachineState, PairingState, Secret};
+use snowkite_core::rules::js;
+use snowkite_core::state::desk::{NewSessionDraft, ToastKind};
+use snowkite_core::words::t;
 
 use super::devices::{access, status};
 use super::look::{Look, copyable_below};
@@ -21,7 +21,7 @@ use crate::kit::qr::qr_code;
 use crate::kit::{Button, Dialog, Field, Tone, digits};
 use crate::screens::settings::main;
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// `MAX_LINK`, server/src/web/messages/mod.rs: longer, the server drops it.
 const MAX_LINK: usize = 500;
@@ -79,16 +79,16 @@ fn kind(goal: Goal) -> DeviceKind {
 }
 
 /// The offer under way, of the kind being linked.
-fn mine(app: &Atrium, goal: Goal) -> Option<&PairingState> {
+fn mine(app: &Snowkite, goal: Goal) -> Option<&PairingState> {
     app.links.devices.pairing.as_ref().filter(|pairing| pairing.kind == kind(goal))
 }
 
-fn linking(app: &Atrium) -> Option<&MachineLinking> {
+fn linking(app: &Snowkite) -> Option<&MachineLinking> {
     app.state.store.linking().filter(|_| !app.links.open.link.cut)
 }
 
 /// Why something cannot be linked now.
-fn blocked(app: &Atrium, goal: Goal) -> Option<String> {
+fn blocked(app: &Snowkite, goal: Goal) -> Option<String> {
     let state = &app.links.devices;
     if goal != Goal::Drive {
         return (state.max > 0 && state.devices.len() as u64 >= state.max).then(|| (t().settings.devices.full)(state.max as f64));
@@ -98,7 +98,7 @@ fn blocked(app: &Atrium, goal: Goal) -> Option<String> {
 }
 
 /// Opens it on what is to be linked, or on the choice of it.
-pub fn open(app: &mut Atrium, goal: Option<Goal>, tx: &mut Tx) {
+pub fn open(app: &mut Snowkite, goal: Option<Goal>, tx: &mut Tx) {
     // from a phone there is one thing to link; what cannot be linked now is said by the choice
     let goal = if on_device(app) { Some(Goal::Phone) } else { goal.filter(|goal| blocked(app, *goal).is_none()) };
     app.links.open.link = Open { shown: true, ..Open::default() };
@@ -106,7 +106,7 @@ pub fn open(app: &mut Atrium, goal: Option<Goal>, tx: &mut Tx) {
 }
 
 /// The settings are opened on Devices with a link under way: its window is there again.
-pub fn resume(app: &mut Atrium, tx: &mut Tx) {
+pub fn resume(app: &mut Snowkite, tx: &mut Tx) {
     let goal = match &app.links.devices.pairing {
         Some(pairing) => Some(if pairing.kind == DeviceKind::Computer { Goal::Share } else { Goal::Phone }),
         None => linking(app).filter(|linking| linking.error.is_none()).map(|_| Goal::Drive),
@@ -117,7 +117,7 @@ pub fn resume(app: &mut Atrium, tx: &mut Tx) {
     }
 }
 
-fn go(app: &mut Atrium, goal: Option<Goal>, tx: &mut Tx) {
+fn go(app: &mut Snowkite, goal: Option<Goal>, tx: &mut Tx) {
     let known = match goal {
         Some(Goal::Drive) => app.state.store.machines().map(|machine| machine.listed.id.clone()).collect(),
         _ => app.links.devices.devices.iter().map(|device| device.id.clone()).collect(),
@@ -130,7 +130,7 @@ fn go(app: &mut Atrium, goal: Option<Goal>, tx: &mut Tx) {
 }
 
 /// The keyboard goes to what the step shown is about: what had it may be gone.
-fn focus(app: &Atrium, tx: &mut Tx) {
+fn focus(app: &Snowkite, tx: &mut Tx) {
     let open = &app.links.open.link;
     let first = match open.goal {
         None => (0..3).map(|at| [Goal::Phone, Goal::Drive, Goal::Share][at]).find(|goal| blocked(app, *goal).is_none()).map(choice_key),
@@ -150,7 +150,7 @@ fn focus(app: &Atrium, tx: &mut Tx) {
 }
 
 /// The name of what has just been linked, and its id.
-fn added(app: &Atrium, goal: Goal) -> Option<(String, String)> {
+fn added(app: &Snowkite, goal: Goal) -> Option<(String, String)> {
     let known = &app.links.open.link.known;
     if goal == Goal::Drive {
         let found = super::machines(app).into_iter().find(|machine| !known.contains(&machine.id))?;
@@ -161,7 +161,7 @@ fn added(app: &Atrium, goal: Goal) -> Option<(String, String)> {
 }
 
 /// The server said how the devices are: the code is asked for as soon as the access works, once.
-pub fn devices_changed(app: &mut Atrium, tx: &mut Tx) {
+pub fn devices_changed(app: &mut Snowkite, tx: &mut Tx) {
     let Some(goal) = app.links.open.link.goal.filter(|goal| app.links.open.link.shown && *goal != Goal::Drive) else { return };
     if mine(app, goal).is_some() {
         app.links.open.link.offer = Offer::Shown;
@@ -174,15 +174,15 @@ pub fn devices_changed(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// Another offer, or none: its link is hidden again.
-pub fn hide(app: &mut Atrium) {
+pub fn hide(app: &mut Snowkite) {
     app.links.open.link.link_shown = false;
 }
 
-pub fn machines_heard(app: &mut Atrium) {
+pub fn machines_heard(app: &mut Snowkite) {
     app.links.open.link.cut = false;
 }
 
-pub fn machines_changed(app: &mut Atrium) {
+pub fn machines_changed(app: &mut Snowkite) {
     let Some(under_way) = linking(app).map(|linking| linking.error.is_none()) else {
         if app.links.open.link.goal == Some(Goal::Drive) && added(app, Goal::Drive).is_some() {
             // the address was good once: nothing of it is kept
@@ -194,7 +194,7 @@ pub fn machines_changed(app: &mut Atrium) {
 }
 
 /// The server is gone, and with it the offer it made and the link it was making: both are said to be over.
-pub fn server_gone(app: &mut Atrium) {
+pub fn server_gone(app: &mut Snowkite) {
     let open = &mut app.links.open.link;
     open.cut = true;
     if open.offer == Offer::Asked {
@@ -212,7 +212,7 @@ enum Step {
     Linked,
 }
 
-fn step(app: &Atrium) -> Step {
+fn step(app: &Snowkite) -> Step {
     let Some(goal) = app.links.open.link.goal else { return Step::Under };
     if added(app, goal).is_some() {
         Step::Linked
@@ -228,7 +228,7 @@ fn step(app: &Atrium) -> Step {
 }
 
 /// Something was heard: another step has the keyboard.
-pub fn follow(app: &mut Atrium, tx: &mut Tx) {
+pub fn follow(app: &mut Snowkite, tx: &mut Tx) {
     let step = step(app);
     if app.links.open.link.shown && step != app.links.open.link.step {
         app.links.open.link.step = step;
@@ -237,7 +237,7 @@ pub fn follow(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// What is under way is called off, but a device already let in.
-fn stop(app: &mut Atrium, tx: &mut Tx) {
+fn stop(app: &mut Snowkite, tx: &mut Tx) {
     if app.links.devices.pairing.as_ref().is_some_and(|pairing| pairing.request.as_ref().is_none_or(|request| !request.approved)) {
         send(app, &ClientMessage::DeviceOfferCancel, tx);
     }
@@ -246,11 +246,11 @@ fn stop(app: &mut Atrium, tx: &mut Tx) {
     }
 }
 
-fn close(app: &mut Atrium, _: &mut Tx) {
+fn close(app: &mut Snowkite, _: &mut Tx) {
     app.links.open.link = Open::default();
 }
 
-pub fn dialog(app: &Atrium, cx: &Cx<Atrium>) -> Option<El> {
+pub fn dialog(app: &Snowkite, cx: &Cx<Snowkite>) -> Option<El> {
     let open = &app.links.open.link;
     if !open.shown {
         return None;
@@ -263,7 +263,7 @@ pub fn dialog(app: &Atrium, cx: &Cx<Atrium>) -> Option<El> {
         Some(Goal::Drive) => words.goals.drive.title,
         Some(Goal::Share) => words.goals.share.title,
     };
-    let quit = |app: &mut Atrium, tx: &mut Tx| {
+    let quit = |app: &mut Snowkite, tx: &mut Tx| {
         stop(app, tx);
         close(app, tx);
     };
@@ -286,7 +286,7 @@ fn choice_key(goal: Goal) -> &'static str {
     }
 }
 
-fn choices(app: &Atrium, look: Look) -> El {
+fn choices(app: &Snowkite, look: Look) -> El {
     let words = &t().settings.devices.goals;
     let c = &look.theme.colors;
     let one = |goal: Goal, icon: El, title: &'static str, about: &'static str| {
@@ -299,7 +299,7 @@ fn choices(app: &Atrium, look: Look) -> El {
         let body = row().key(choice_key(goal)).w_full().padding(12.0).gap(14.0).items_center().radius(sizes::RADIUS_MD).focus_ring(2.0, -2.0, c.focus);
         let body = if off { body.opacity(0.55) } else { body.hover_fill(c.tint_2).cursor(Cursor::Pointer) };
         let body = body.child(tile).child(said).child(icons::sized(icons::chevron_right(), sizes::ICON_SM).color(c.text_muted));
-        let press = move |app: &mut Atrium, tx: &mut Tx| go(app, Some(goal), tx);
+        let press = move |app: &mut Snowkite, tx: &mut Tx| go(app, Some(goal), tx);
         headless::Button::new(body).label(title).description(about).disabled(off).on_press(press).build()
     };
     col()
@@ -362,8 +362,8 @@ fn code(code: &str, look: Look) -> El {
     row().key("link-code").gap(8.0).children(said.split(' ').map(half)).role("status").label(said.clone()).live_region(LiveRegion::Polite)
 }
 
-fn back(app: &Atrium, look: Look) -> Option<El> {
-    let back = |app: &mut Atrium, tx: &mut Tx| {
+fn back(app: &Snowkite, look: Look) -> Option<El> {
+    let back = |app: &mut Snowkite, tx: &mut Tx| {
         stop(app, tx);
         go(app, None, tx);
     };
@@ -379,7 +379,7 @@ fn countdown(ms: f64) -> String {
 }
 
 /// A phone scans the code, or another computer is given the address; then who asks is let in or not.
-fn offer(app: &Atrium, goal: Goal, look: Look) -> (El, Vec<El>) {
+fn offer(app: &Snowkite, goal: Goal, look: Look) -> (El, Vec<El>) {
     let words = &t().settings.devices;
     let c = &look.theme.colors;
     let open = &app.links.open.link;
@@ -395,7 +395,7 @@ fn offer(app: &Atrium, goal: Goal, look: Look) -> (El, Vec<El>) {
 
     let mut first = vec![look.small(words.tailscale.hint).mt(-6.0)];
     if state == AccessState::Off {
-        let on = |app: &mut Atrium, tx: &mut Tx| main::change(app, tx, |all| all.phone_access = Some(true));
+        let on = |app: &mut Snowkite, tx: &mut Tx| main::change(app, tx, |all| all.phone_access = Some(true));
         first.push(Button::new("link-turn-on", words.turn_on).tone(Tone::Primary).on_press(on).build(look.theme).autofocus());
     } else {
         first.push(status("link-access", &state, look));
@@ -405,7 +405,7 @@ fn offer(app: &Atrium, goal: Goal, look: Look) -> (El, Vec<El>) {
     match mine {
         None if open.offer == Offer::Shown => {
             second.push(look.warning("link-ended", words.ended, true));
-            let again = |app: &mut Atrium, tx: &mut Tx| {
+            let again = |app: &mut Snowkite, tx: &mut Tx| {
                 app.links.open.link.offer = Offer::None;
                 devices_changed(app, tx);
                 focus(app, tx);
@@ -415,7 +415,7 @@ fn offer(app: &Atrium, goal: Goal, look: Look) -> (El, Vec<El>) {
         None => second.push(waits(words.preparing, look)),
         Some(mine) if goal == Goal::Phone => {
             let show = (!open.link_shown).then(|| {
-                let show = |app: &mut Atrium, tx: &mut Tx| {
+                let show = |app: &mut Snowkite, tx: &mut Tx| {
                     app.links.open.link.link_shown = true;
                     tx.focus_when_shown("pairing-copy", false);
                 };
@@ -449,7 +449,7 @@ fn offer(app: &Atrium, goal: Goal, look: Look) -> (El, Vec<El>) {
     }
     let decide = |allow: bool| {
         let id = request.id.clone();
-        move |app: &mut Atrium, tx: &mut Tx| {
+        move |app: &mut Snowkite, tx: &mut Tx| {
             send(app, &ClientMessage::DeviceDecide { request_id: id.clone(), allow }, tx);
         }
     };
@@ -459,7 +459,7 @@ fn offer(app: &Atrium, goal: Goal, look: Look) -> (El, Vec<El>) {
 }
 
 /// The address of the other computer, then the digits to compare; why it did not work stays under it, the address in it.
-fn drive(app: &Atrium, look: Look) -> (El, Vec<El>) {
+fn drive(app: &Snowkite, look: Look) -> (El, Vec<El>) {
     let words = &t().settings.machines;
     let open = &app.links.open.link;
     let linking = linking(app);
@@ -469,7 +469,7 @@ fn drive(app: &Atrium, look: Look) -> (El, Vec<El>) {
     let problem = linking.and_then(|linking| linking.error.clone()).or_else(|| (open.waiting && linking.is_none()).then(|| words.stopped.to_owned()));
 
     let field = Field::new("machine-address", words.address, &open.address).placeholder("https://name.ts.net/computer#…").disabled(running).tall();
-    let field = field.on_edit(|app: &mut Atrium| &mut app.links.open.link.address).on_submit(submit);
+    let field = field.on_edit(|app: &mut Snowkite| &mut app.links.open.link.address).on_submit(submit);
     let mut second = vec![field.build(look.theme)];
     second.extend(running.then(|| waits(words.reaching, look)));
     second.extend(problem.map(|problem| look.warning("machine-problem", &problem, true)));
@@ -487,14 +487,14 @@ fn drive(app: &Atrium, look: Look) -> (El, Vec<El>) {
 /// Where the other computer shows its address.
 fn there(theme: &Theme) -> El {
     let words = &t().settings.machines;
-    let command = "~/atrium/current/atrium-server machine link";
+    let command = "~/snowkite/current/snowkite-server machine link";
     let said = format!("{}\n{} {command}", words.how, words.no_screen);
     let from = said.len() - command.len();
     let span = Span::new(from, said.len()).mono();
     rich(said, vec![span]).font(sizes::SMALL.lh(18.0)).color(theme.colors.text_muted).wrap().w_full()
 }
 
-fn submit(app: &mut Atrium, tx: &mut Tx) {
+fn submit(app: &mut Snowkite, tx: &mut Tx) {
     if linking(app).is_some_and(|linking| linking.error.is_none()) {
         return;
     }
@@ -519,7 +519,7 @@ fn linked(goal: Goal, name: &str, id: String, look: Look) -> (El, Vec<El>) {
     if goal != Goal::Drive {
         return (body, vec![finish.tone(Tone::Primary).build(look.theme)]);
     }
-    let start = move |app: &mut Atrium, tx: &mut Tx| {
+    let start = move |app: &mut Snowkite, tx: &mut Tx| {
         close(app, tx);
         let draft = NewSessionDraft { machine: Some(id.clone()), ..NewSessionDraft::default() };
         app.act(tx, |desk| {

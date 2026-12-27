@@ -211,7 +211,7 @@ impl Session {
                 inner.shown_result = None;
             }
         }
-        // what Claude says while Open Space compacts on its own (an error, the session limit) is not shown
+        // what Claude says while Snowkite compacts on its own (an error, the session limit) is not shown
         let compacting_alone = self.get().auto_compaction.is_some();
         if compacting_alone && matches!(ev, OfficeEvent::Say { .. }) {
             return;
@@ -484,7 +484,7 @@ impl Session {
     }
 }
 
-/// The copies Atrium keeps of files Claude sent, as the thread shows them.
+/// The copies Snowkite keeps of files Claude sent, as the thread shows them.
 async fn keep_files(deps: &Rc<dyn SessionDeps>, files: &[SentPath], display: &str) -> Vec<SentFile> {
     let stored = join_all(files.iter().map(|file| deps.copy_file(file.path.clone()))).await;
     let attached = display == "attach";

@@ -2,20 +2,20 @@
 
 use std::sync::mpsc::Receiver;
 
-use atrium_core::net::link::{News, Outbox};
-use atrium_core::protocol;
-use atrium_core::state::desk::{PanelView, TeamView};
-use atrium_core::state::layout::out::OutTarget;
-use atrium_core::state::{Change, desk};
-use atrium_core::words::{self, t};
 use futures::channel::mpsc::unbounded;
 use rune::{Env, Key, KeyEvent, Mods, PointerButton, Runtime};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{News, Outbox};
+use snowkite_core::protocol;
+use snowkite_core::state::desk::{PanelView, TeamView};
+use snowkite_core::state::layout::out::OutTarget;
+use snowkite_core::state::{Change, desk};
+use snowkite_core::words::{self, t};
 
-use crate::{Atrium, app};
+use crate::{Snowkite, app};
 
 struct Desk {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     sent: Receiver<String>,
 }
 
@@ -28,7 +28,7 @@ impl Desk {
     fn new(width: f32) -> Self {
         let (outbox, _, sent) = Outbox::kept();
         let (_, news) = unbounded();
-        let mut rt = app(Atrium::new(outbox, news, None, None)).headless_runtime((width, 900.0), Env { system_dark: true, scale: 1.0 });
+        let mut rt = app(Snowkite::new(outbox, news, None, None)).headless_runtime((width, 900.0), Env { system_dark: true, scale: 1.0 });
         rt.frame(0.0);
         rt.window_focus(true);
         Self { rt, sent }

@@ -1,4 +1,4 @@
-//! What Atrium opens on the user's computer: a terminal window, from the room (a click on the user's own screen), an
+//! What Snowkite opens on the user's computer: a terminal window, from the room (a click on the user's own screen), an
 //! editor, a folder, and a web page in the default browser (an MCP server's sign-in).
 
 use std::path::{Path, PathBuf};
@@ -189,7 +189,7 @@ pub fn installed_editors() -> &'static [EditorLaunch] {
     EDITORS.get_or_init(|| find_editors(&environment::current(), |file| file.exists(), Platform::CURRENT, &std::env::home_dir().unwrap_or_default()))
 }
 
-/// Opens a folder in one of the editors found, on its own: it stays open when Atrium stops.
+/// Opens a folder in one of the editors found, on its own: it stays open when Snowkite stops.
 pub fn open_in_editor(folder: &str, kind: &EditorKind) -> Result<(), String> {
     let Some(editor) = installed_editors().iter().find(|editor| &editor.id == kind) else {
         let name = EDITOR_PLACES.iter().find(|place| &place.id == kind).map_or(kind.as_str(), |place| place.name);
@@ -201,7 +201,7 @@ pub fn open_in_editor(folder: &str, kind: &EditorKind) -> Result<(), String> {
 fn editor_command(editor: &EditorLaunch, folder: &str) -> Command {
     let mut command = Command::new(&editor.file);
     command.args(&editor.args).arg(folder).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    // Atrium's own Electron may have set it: the editor, an Electron app too, would then run as plain Node
+    // Snowkite's own Electron may have set it: the editor, an Electron app too, would then run as plain Node
     command.env_remove("ELECTRON_RUN_AS_NODE");
     command
 }
@@ -381,7 +381,7 @@ mod tests {
         let said = std::fs::read_to_string(said).unwrap();
         let (group, rest) = said.split_once('\n').unwrap();
         // SAFETY: a number is read
-        assert_ne!(group.trim(), unsafe { libc::getpgrp() }.to_string(), "a group of its own: stopping Atrium leaves it");
+        assert_ne!(group.trim(), unsafe { libc::getpgrp() }.to_string(), "a group of its own: stopping Snowkite leaves it");
         assert_eq!(rest, "/work/it's here\n");
     }
 

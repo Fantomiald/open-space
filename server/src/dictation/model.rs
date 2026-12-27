@@ -120,7 +120,7 @@ fn open_part(part: &Path, resumed: bool) -> io::Result<fs::File> {
 }
 
 impl ModelStore {
-    /// The model Atrium uses, in `folder`.
+    /// The model Snowkite uses, in `folder`.
     pub fn new(folder: PathBuf, environment: &Environment) -> Self {
         Self::of(folder, MODEL_FILES.to_vec(), format!("{SOURCE}/{REVISION}"), over_https(environment), RETRY)
     }
@@ -169,7 +169,7 @@ impl ModelStore {
             let (mut sender, connection) = timeout(STALLED, http1::handshake(TokioIo::new(stream))).await.map_err(|_| silent())?.map_err(|error| unreachable(error.to_string()))?;
             tokio::task::spawn_local(connection);
             let host = url[url::Position::BeforeHost..url::Position::AfterPort].to_owned();
-            let mut request = hyper::Request::get(&url[url::Position::BeforePath..url::Position::AfterQuery]).header(header::HOST, host).header(header::USER_AGENT, "atrium");
+            let mut request = hyper::Request::get(&url[url::Position::BeforePath..url::Position::AfterQuery]).header(header::HOST, host).header(header::USER_AGENT, "snowkite");
             if kept > 0 {
                 request = request.header(header::RANGE, format!("bytes={kept}-"));
             }

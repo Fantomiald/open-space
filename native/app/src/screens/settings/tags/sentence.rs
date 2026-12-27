@@ -1,8 +1,8 @@
 //! A rule as a sentence: "If the branch contains PROJ- → Acme + section Work".
 
-use atrium_core::protocol::{RuleAction, RuleActionKind, RuleCondition, RulePrState, SavedTag};
-use atrium_core::words::t;
 use rune::{El, TextStyle, row, text};
+use snowkite_core::protocol::{RuleAction, RuleActionKind, RuleCondition, RulePrState, SavedTag};
+use snowkite_core::words::t;
 
 use super::relative;
 use crate::icons;

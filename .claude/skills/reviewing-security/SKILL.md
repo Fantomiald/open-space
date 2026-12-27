@@ -1,11 +1,11 @@
 ---
 name: reviewing-security
-description: Use before opening or merging an Atrium PR that touches a client message, an MCP tool, a setting, a permission mode, an agent (ACP, workers), a folder or worktree, a file of OFFICE_DIR, or relayed text (thread, handoff, push, Telegram). Reads the PR as an attacker would: who can call what, what runs code, what reads keys.
+description: Use before opening or merging a Snowkite PR that touches a client message, an MCP tool, a setting, a permission mode, an agent (ACP, workers), a folder or worktree, a file of OFFICE_DIR, or relayed text (thread, handoff, push, Telegram). Reads the PR as an attacker would: who can call what, what runs code, what reads keys.
 ---
 
-# Atrium security review
+# Snowkite security review
 
-Atrium runs code on someone's computer, with their accounts. A hole here gives away a shell, or the keys of all their bots. Read the rules of `CLAUDE.md` first (security, folder trust, network): this review checks that a PR keeps them.
+Snowkite runs code on someone's computer, with their accounts. A hole here gives away a shell, or the keys of all their bots. Read the rules of `CLAUDE.md` first (security, folder trust, network): this review checks that a PR keeps them.
 
 Read the branch's whole diff (`git diff origin/main...HEAD`), not only the files the description names. For each point, open the code: never conclude from a function's name.
 

@@ -21,7 +21,7 @@ export function assertUnderTemporary(folder: string, temporary: string, home: st
 }
 
 export function throwaway() {
-  const root = mkdtempSync(path.join(os.tmpdir(), 'atrium-bench-'));
+  const root = mkdtempSync(path.join(os.tmpdir(), 'snowkite-bench-'));
   const running = new Set<ChildProcess>();
   let removing: Promise<void> | undefined;
   let interrupted = false;

@@ -1,24 +1,24 @@
 //! The choice of a shortcut to add to the rail, found by its name.
 
-use atrium_core::help::format::{Locale, capitalized, folder_name};
-use atrium_core::protocol::{Preferences, RailShortcut, ShortcutKind, Team, TimeFormat, TriggerInput, TriggerKind};
-use atrium_core::rules::js;
-use atrium_core::rules::session_names::display_name;
-use atrium_core::state::list::labels::locale;
-use atrium_core::state::list::status::not_hidden;
-use atrium_core::state::teams::triggers::{Schedule, day_groups, monthly_of, schedule_of};
-use atrium_core::state::thread::commands::typed_name;
-use atrium_core::state::thread::snippets::{first_line, usable_snippets};
-use atrium_core::words::t;
 use rune::{Cx, El, Key, KeyEvent, ScrollSpec, TextEdit, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless::text_field::TextField;
+use snowkite_core::help::format::{Locale, capitalized, folder_name};
+use snowkite_core::protocol::{Preferences, RailShortcut, ShortcutKind, Team, TimeFormat, TriggerInput, TriggerKind};
+use snowkite_core::rules::js;
+use snowkite_core::rules::session_names::display_name;
+use snowkite_core::state::list::labels::locale;
+use snowkite_core::state::list::status::not_hidden;
+use snowkite_core::state::teams::triggers::{Schedule, day_groups, monthly_of, schedule_of};
+use snowkite_core::state::thread::commands::typed_name;
+use snowkite_core::state::thread::snippets::{first_line, usable_snippets};
+use snowkite_core::words::t;
 
 use super::keep;
 use super::shortcuts::{icon_of, placed, prompts};
 use crate::kit::Dialog;
 use crate::kit::shown::kbd;
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 const SHOWN: usize = 8;
 
@@ -67,7 +67,7 @@ fn schedule_label(trigger: &TriggerInput, half_days: bool) -> String {
     }
 }
 
-fn choices(app: &Atrium, kind: &ShortcutKind) -> Vec<Choice> {
+fn choices(app: &Snowkite, kind: &ShortcutKind) -> Vec<Choice> {
     let choice = |id: &str, name: String, detail: String| Choice { shortcut: RailShortcut { kind: kind.clone(), id: id.to_owned() }, name, detail };
     match kind {
         ShortcutKind::Pipeline => {
@@ -103,7 +103,7 @@ fn choices(app: &Atrium, kind: &ShortcutKind) -> Vec<Choice> {
 }
 
 /// What the words typed find among what is not in the rail yet, and how many.
-fn found(app: &Atrium, pick: &Pick) -> (Vec<Choice>, usize) {
+fn found(app: &Snowkite, pick: &Pick) -> (Vec<Choice>, usize) {
     let wanted = js::trim(&pick.query.text).to_lowercase();
     let mut found = choices(app, &pick.kind);
     found.retain(|choice| !placed(app).contains(&choice.shortcut) && (wanted.is_empty() || format!("{} {}", choice.name, choice.detail).to_lowercase().contains(&wanted)));
@@ -123,11 +123,11 @@ pub(super) fn kind_name(kind: &ShortcutKind) -> &'static str {
     }
 }
 
-pub(super) fn open(app: &mut Atrium, kind: &ShortcutKind, tx: &mut Tx) {
+pub(super) fn open(app: &mut Snowkite, kind: &ShortcutKind, tx: &mut Tx) {
     app.rail.pick = Some(Pick { kind: kind.clone(), window: tx.window_key().map(str::to_owned), query: TextEdit::default(), active: 0 });
 }
 
-fn choose(app: &mut Atrium, at: usize, tx: &mut Tx) {
+fn choose(app: &mut Snowkite, at: usize, tx: &mut Tx) {
     let Some(pick) = &app.rail.pick else { return };
     let Some(choice) = found(app, pick).0.into_iter().nth(at) else { return };
     let all = placed(app).iter().cloned().chain([choice.shortcut]).collect();
@@ -137,7 +137,7 @@ fn choose(app: &mut Atrium, at: usize, tx: &mut Tx) {
     }
 }
 
-fn typed_key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+fn typed_key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(pick) = &app.rail.pick else { return false };
     if pick.query.preedit().is_some() {
         return false;
@@ -173,19 +173,19 @@ fn line(index: usize, active: bool, kind: &ShortcutKind, choice: &Choice, theme:
     }
     line.child(tile.a11y_hidden())
         .child(words.a11y_hidden())
-        .on_pointer_move(move |app: &mut Atrium, _| {
+        .on_pointer_move(move |app: &mut Snowkite, _| {
             if let Some(pick) = &mut app.rail.pick {
                 pick.active = index;
             }
         })
-        .on_press(move |app: &mut Atrium, tx: &mut Tx| choose(app, index, tx))
+        .on_press(move |app: &mut Snowkite, tx: &mut Tx| choose(app, index, tx))
         .role("option")
         .label(label)
         .a11y_selected(active)
         .focusable(false)
 }
 
-pub(super) fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+pub(super) fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let pick = app.rail.pick.as_ref().filter(|pick| pick.window.as_deref() == cx.window_key())?;
     let theme = &app.look.theme;
     let c = &theme.colors;
@@ -203,11 +203,11 @@ pub(super) fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
         .key("rail-pick-search")
         .label(title)
         .placeholder(title, c.text_muted)
-        .on_edit(|app: &mut Atrium| match &mut app.rail.pick {
+        .on_edit(|app: &mut Snowkite| match &mut app.rail.pick {
             Some(pick) => &mut pick.query,
             None => app.rail.tags.spare(),
         })
-        .on_change(|app: &mut Atrium, _| {
+        .on_change(|app: &mut Snowkite, _| {
             if let Some(pick) = &mut app.rail.pick {
                 pick.active = 0;
             }
@@ -246,6 +246,6 @@ pub(super) fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
         foot = foot.child(hint((words.more)((all - shown.len()) as f64)));
     }
     let body = col().w_full().min_h(0.0).max_h(544.0).child(head).child(edge()).child(list).child(edge()).child(foot);
-    let dialog = Dialog::new("rail-pick", title).bare(sizes::PALETTE_WIDTH, None).child(body).on_close(|app: &mut Atrium, _| app.rail.pick = None);
+    let dialog = Dialog::new("rail-pick", title).bare(sizes::PALETTE_WIDTH, None).child(body).on_close(|app: &mut Snowkite, _| app.rail.pick = None);
     Some(dialog.build(theme, cx.window_size()))
 }

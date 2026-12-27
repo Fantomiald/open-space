@@ -485,7 +485,7 @@ mod tests {
         assert!(connect(&Environment::new()).unwrap().is_none());
     }
 
-    const CHILD: &str = "ATRIUM_TEST_APP_CHILD";
+    const CHILD: &str = "SNOWKITE_TEST_APP_CHILD";
 
     /// The server's side of `keeps_stdin_and_stdout_for_the_app_alone`, run in a process of its own.
     #[tokio::test]

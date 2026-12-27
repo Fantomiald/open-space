@@ -1,4 +1,4 @@
-//! A mod's page wherever it is shown, its window or a dashboard's tile (`src/command/useModPage.tsx`): what Atrium says
+//! A mod's page wherever it is shown, its window or a dashboard's tile (`src/command/useModPage.tsx`): what Snowkite says
 //! to it and hears from it through the kit (public/mod-kit/kit.js), its refresh (the button, and the pace of its
 //! settings while shown), the trigger or pipeline it asks to start, and its calls to the service the user connected it to
 //! (`src/state/mod-services.ts`). A mod reaches only what is here: the data it watches, its own variables and values, and

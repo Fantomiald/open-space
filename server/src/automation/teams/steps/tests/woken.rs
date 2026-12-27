@@ -261,7 +261,7 @@ fn gets_the_waiting_news_after_a_stop_and_an_end() {
     });
 }
 
-/// shows the agent interrupted when Atrium stops before a place freed, without writing to the lead
+/// shows the agent interrupted when Snowkite stops before a place freed, without writing to the lead
 #[test]
 fn shows_the_agent_interrupted_at_a_stop() {
     local(async {

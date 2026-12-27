@@ -1,10 +1,10 @@
-//! shared/secrets.ts: the keys the user hands a session through Atrium (a token, an API key) without the agent ever
+//! shared/secrets.ts: the keys the user hands a session through Snowkite (a token, an API key) without the agent ever
 //! reading them: the agent only knows their names and uses them through the `os-secret` command.
 
 use super::js;
 use crate::types::{PasteScope, Secret, SecretEntry};
 
-/// How long a key given to one session only is kept in memory (it also goes when the session is switched off or Atrium
+/// How long a key given to one session only is kept in memory (it also goes when the session is switched off or Snowkite
 /// stops).
 pub const SECRET_TTL_MS: f64 = 12.0 * 60.0 * 60.0 * 1000.0;
 pub const MAX_SECRET_LENGTH: usize = 20_000;

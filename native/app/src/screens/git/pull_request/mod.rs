@@ -14,14 +14,14 @@ mod theirs;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use atrium_core::protocol::{
-    ClientMessage, Forge, ForgeStatus, GitOutcome, Message, PrAction, PrCheck, PrDetail, PrPilot, PullRequestLink, PullRequestState, Session, SessionState,
-};
-use atrium_core::rules::js;
-use atrium_core::state::{Change, git};
-use atrium_core::words::t;
 use rune::{Cursor, Cx, El, IntoPressHandler, TextEdit, TextStyle, Tx, col, row, text};
 use rune_kit::headless;
+use snowkite_core::protocol::{
+    ClientMessage, Forge, ForgeStatus, GitOutcome, Message, PrAction, PrCheck, PrDetail, PrPilot, PullRequestLink, PullRequestState, Session, SessionState,
+};
+use snowkite_core::rules::js;
+use snowkite_core::state::{Change, git};
+use snowkite_core::words::t;
 
 use super::panel::act_pr;
 use super::panel::parts::{MainAction, foot, quiet, toast_failure};
@@ -31,7 +31,7 @@ use crate::kit::shown::Copied;
 use crate::screens::shared::marks::can;
 use crate::screens::shared::media::Prose;
 use crate::theme::{Theme, sizes};
-use crate::{Atrium, Place, icons};
+use crate::{Place, Snowkite, icons};
 
 pub use create::create;
 pub use feedback::feedback;
@@ -68,10 +68,10 @@ struct Written {
 }
 
 impl Place for PullRequest {
-    fn changed(app: &mut Atrium, change: &Change, _: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, _: &mut Tx) {
         if let Change::Git(git::Change::PullRequest(id)) = change {
             let git = &app.state.git;
-            let is_red = |check: &PrCheck| check.state == atrium_core::protocol::CheckState::Failure;
+            let is_red = |check: &PrCheck| check.state == snowkite_core::protocol::CheckState::Failure;
             app.pull_request.again.retain(|(url, name)| {
                 let detail = git.pull_request(id, url).and_then(|entry| entry.detail.as_ref());
                 detail.is_none_or(|detail| detail.checks.iter().any(|check| check.name == *name && is_red(check)))
@@ -79,13 +79,13 @@ impl Place for PullRequest {
         }
     }
 
-    fn heard(app: &mut Atrium, text: &str, _: &mut Tx) {
-        if let Some(Message::Forges { forges }) = atrium_core::protocol::parse(text) {
+    fn heard(app: &mut Snowkite, text: &str, _: &mut Tx) {
+        if let Some(Message::Forges { forges }) = snowkite_core::protocol::parse(text) {
             app.pull_request.forges = Some(forges);
         }
     }
 
-    fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
         let copied = app.pull_request.copied.poll(now);
         merge::forget(app, now, tx) || copied
     }
@@ -100,7 +100,7 @@ struct On<'a> {
     allowed: bool,
 }
 
-fn read<'a>(app: &'a Atrium, id: &str, url: &str) -> Option<On<'a>> {
+fn read<'a>(app: &'a Snowkite, id: &str, url: &str) -> Option<On<'a>> {
     let session = find(app, id)?;
     let entry = app.state.git.pull_request(id, url)?;
     let allowed = can(&app.state.store, "prAct", session.machine.as_deref());
@@ -122,11 +122,11 @@ impl On<'_> {
     }
 }
 
-fn find<'a>(app: &'a Atrium, id: &str) -> Option<&'a Session> {
+fn find<'a>(app: &'a Snowkite, id: &str) -> Option<&'a Session> {
     app.state.sessions().iter().find(|session| session.id == id)
 }
 
-fn link_of<'a>(app: &'a Atrium, id: &str, url: &str) -> Option<&'a PullRequestLink> {
+fn link_of<'a>(app: &'a Snowkite, id: &str, url: &str) -> Option<&'a PullRequestLink> {
     find(app, id)?.pull_requests.iter().flatten().find(|link| link.url == url)
 }
 
@@ -151,26 +151,26 @@ fn name_of(action: &PrAction) -> String {
     }
 }
 
-fn is_busy(app: &Atrium, id: &str, on: &str, what: &str) -> bool {
+fn is_busy(app: &Snowkite, id: &str, on: &str, what: &str) -> bool {
     app.pull_request.busy.iter().any(|(session, of, name)| session == id && of == on && name == what)
 }
 
 /// Something is under way on this pull request.
-fn any_busy(app: &Atrium, id: &str, on: &str) -> bool {
+fn any_busy(app: &Snowkite, id: &str, on: &str) -> bool {
     app.pull_request.busy.iter().any(|(session, of, _)| session == id && of == on)
 }
 
 /// Notes that `what` starts; false when it is already under way.
-fn start(app: &mut Atrium, id: &str, on: &str, what: &str) -> bool {
+fn start(app: &mut Snowkite, id: &str, on: &str, what: &str) -> bool {
     app.pull_request.busy.insert((id.to_owned(), on.to_owned(), what.to_owned()))
 }
 
-fn end(app: &mut Atrium, id: &str, on: &str, what: &str) {
+fn end(app: &mut Snowkite, id: &str, on: &str, what: &str) {
     app.pull_request.busy.remove(&(id.to_owned(), on.to_owned(), what.to_owned()));
 }
 
 /// Asks for an action, once until it ends; why it failed is said, then `then` is told whether it went through.
-fn run(app: &mut Atrium, id: &str, url: &str, action: PrAction, tx: &mut Tx, then: impl FnOnce(&mut Atrium, bool, &mut Tx) + 'static) {
+fn run(app: &mut Snowkite, id: &str, url: &str, action: PrAction, tx: &mut Tx, then: impl FnOnce(&mut Snowkite, bool, &mut Tx) + 'static) {
     let what = name_of(&action);
     if !start(app, id, url, &what) {
         return;
@@ -184,26 +184,26 @@ fn run(app: &mut Atrium, id: &str, url: &str, action: PrAction, tx: &mut Tx, the
 }
 
 /// A press that asks for this, and nothing after it.
-fn runs(id: &str, url: &str, action: PrAction) -> impl Fn(&mut Atrium, &mut Tx) + 'static {
+fn runs(id: &str, url: &str, action: PrAction) -> impl Fn(&mut Snowkite, &mut Tx) + 'static {
     let (id, url) = (id.to_owned(), url.to_owned());
-    move |app: &mut Atrium, tx: &mut Tx| run(app, &id, &url, action.clone(), tx, |_, _, _| {})
+    move |app: &mut Snowkite, tx: &mut Tx| run(app, &id, &url, action.clone(), tx, |_, _, _| {})
 }
 
-fn is_set(app: &Atrium, key: &str, at_first: bool) -> bool {
+fn is_set(app: &Snowkite, key: &str, at_first: bool) -> bool {
     app.pull_request.set.get(key).copied().unwrap_or(at_first)
 }
 
-fn set(app: &mut Atrium, key: &str, on: bool) {
+fn set(app: &mut Snowkite, key: &str, on: bool) {
     app.pull_request.set.insert(key.to_owned(), on);
 }
 
 /// What the user wrote under `draft`, else `first`.
-fn written(app: &Atrium, draft: &str, first: &str) -> String {
+fn written(app: &Snowkite, draft: &str, first: &str) -> String {
     app.state.git.drafted(draft).unwrap_or(first).to_owned()
 }
 
 /// Lets go of a draft that has left, unless it was changed since.
-fn sent(app: &mut Atrium, draft: &str, first: &str, text: &str) {
+fn sent(app: &mut Snowkite, draft: &str, first: &str, text: &str) {
     if written(app, draft, first) == text {
         app.state.git.draft(draft, None);
     }
@@ -211,13 +211,13 @@ fn sent(app: &mut Atrium, draft: &str, first: &str, text: &str) {
 
 /// A field whose words are kept as a draft, while the user looks elsewhere too. `first`: what it says until written in;
 /// `most`: its longest, in UTF-16 units.
-fn field(app: &Atrium, key: impl Into<String>, name: impl Into<String>, draft: &str, first: &str, most: usize) -> Field {
+fn field(app: &Snowkite, key: impl Into<String>, name: impl Into<String>, draft: &str, first: &str, most: usize) -> Field {
     let words = written(app, draft, first);
     let kept = app.pull_request.fields.get(draft).filter(|kept| kept.edit.text == words);
     let edit = kept.map_or_else(|| TextEdit::new(words), |kept| kept.edit.clone());
     let (of_edit, first, of_change) = (draft.to_owned(), first.to_owned(), draft.to_owned());
     Field::new(key, name, &edit)
-        .on_edit(move |app: &mut Atrium| {
+        .on_edit(move |app: &mut Snowkite| {
             let words = written(app, &of_edit, &first);
             let kept = app.pull_request.fields.entry(of_edit.clone()).or_default();
             // written elsewhere: not by the key that is being read now
@@ -229,7 +229,7 @@ fn field(app: &Atrium, key: impl Into<String>, name: impl Into<String>, draft: &
             }
             &mut kept.edit
         })
-        .on_change(move |app: &mut Atrium, _: &mut Tx| {
+        .on_change(move |app: &mut Snowkite, _: &mut Tx| {
             let Some(kept) = app.pull_request.fields.get_mut(&of_change) else { return };
             if js::len(&kept.edit.text) > most {
                 let cut = js::head(&kept.edit.text, most);
@@ -251,9 +251,9 @@ fn see<M>(key: String, words: &str, before: Option<El>, after: Option<El>, theme
 }
 
 /// A press that opens an address of the web, and no other.
-fn opens(url: &str) -> impl Fn(&mut Atrium, &mut Tx) + 'static {
+fn opens(url: &str) -> impl Fn(&mut Snowkite, &mut Tx) + 'static {
     let url = url.to_owned();
-    move |_: &mut Atrium, tx: &mut Tx| {
+    move |_: &mut Snowkite, tx: &mut Tx| {
         open_link(&url, tx);
     }
 }
@@ -267,7 +267,7 @@ fn list(items: Vec<El>) -> El {
 }
 
 /// The step "pull request" once it is there: its link and its state.
-pub fn step(app: &Atrium, id: &str, url: &str, _: &mut Cx<Atrium>) -> El {
+pub fn step(app: &Snowkite, id: &str, url: &str, _: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let words = &t().git;
     let Some(link) = link_of(app, id, url) else { return col() };
@@ -283,16 +283,16 @@ pub fn step(app: &Atrium, id: &str, url: &str, _: &mut Cx<Atrium>) -> El {
     all.child(see("pr-open-url".to_owned(), words.open, None, Some(icons::external_link()), theme, opens(url)).build().role("link"))
 }
 
-fn description(app: &Atrium, id: &str, detail: &PrDetail) -> El {
+fn description(app: &Snowkite, id: &str, detail: &PrDetail) -> El {
     col().w_full().py(sizes::SPACE_3).child(Prose::new(&format!("pr-body-{id}-{}", detail.url), &detail.body).note().build(app))
 }
 
 /// What is said of one merged or closed.
-pub fn ended(app: &Atrium, id: &str, url: &str, _: &mut Cx<Atrium>) -> El {
+pub fn ended(app: &Snowkite, id: &str, url: &str, _: &mut Cx<Snowkite>) -> El {
     let rests = read(app, id, url).is_some_and(|on| on.detail.state == PullRequestState::Merged && on.session.state == SessionState::Wait);
     if rests {
         let id = id.to_owned();
-        let rest = MainAction::new(t().git.pr.rest, move |app: &mut Atrium, tx: &mut Tx| {
+        let rest = MainAction::new(t().git.pr.rest, move |app: &mut Snowkite, tx: &mut Tx| {
             app.act(tx, |desk| desk.send(&ClientMessage::Rest { session_id: id.clone() }));
         });
         foot(app, [rest.build(app)]);

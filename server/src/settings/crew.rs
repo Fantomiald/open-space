@@ -39,7 +39,7 @@ fn is_self(entry: &Json) -> bool {
 /// A file of OFFICE_DIR, None when there is none. One that cannot be read, or holds no object, is moved aside and told: the
 /// next save replaces nothing.
 pub(super) fn read_stored_object(file: &std::path::Path) -> Option<Value> {
-    read_stored_json(file, Value::is_object, |message| eprintln!("Atrium: {message}"))
+    read_stored_json(file, Value::is_object, |message| eprintln!("Snowkite: {message}"))
 }
 
 /// The JSON of a file that is not ours to move, None when there is none or it cannot be read.

@@ -22,7 +22,7 @@ The session menu offers three ways to stop.
 
 - **Interrupt** stops the current turn. The session stays open and keeps its process. The MCP tool `stop_session` and the Telegram `/stop` command do the same.
 - **Rest** puts the session to sleep. Its agent stops, and the session no longer takes a slot. Its next message starts the process again on the same conversation. Turning Remote Control on also brings it back. The MCP tool `rest_session` does the same.
-- **Switch off** removes the session from Atrium. Its keys are dropped. If it has its own branch, you choose to merge, keep or discard it. You can pick it up again from **Resume**: it comes back with its name, and with its whole thread for 30 days. Claude Code's own transcript is not touched.
+- **Switch off** removes the session from Snowkite. Its keys are dropped. If it has its own branch, you choose to merge, keep or discard it. You can pick it up again from **Resume**: it comes back with its name, and with its whole thread for 30 days. Claude Code's own transcript is not touched.
 
 If the session started background work (sub-agents, background tasks, scheduled wake-ups), Rest asks first: what they started stops with them.
 
@@ -36,7 +36,7 @@ When the `OFFICE_MAX_LIVE` variable is set, it wins: the page shows its number a
 
 Count about 500 MB of memory for a live session with its helper processes, and several times that while it builds. The page warns when the number you chose would take more than half of this computer's memory.
 
-When a new session needs a process and the limit is reached, Atrium releases the live session that has been waiting the longest. It never releases a session that is working, asking you something, or keeping its process (see below). If none can be released, the new session does not start: "Too many sessions at work (12 at most): none is waiting, to make room. Stop one."
+When a new session needs a process and the limit is reached, Snowkite releases the live session that has been waiting the longest. It never releases a session that is working, asking you something, or keeping its process (see below). If none can be released, the new session does not start: "Too many sessions at work (12 at most): none is waiting, to make room. Stop one."
 
 An automaton's run or a pipeline agent, which nobody is there to start again, waits its turn instead: the Automata panel shows the run "waiting for a place (10/10)", the pipeline's room says which agent waits, and **Settings > Sessions** names everyone waiting. A sleeping run or agent that gets a message from its pipeline, or news of a pull request, waits the same way before it wakes: the message is kept and sent then. It starts as soon as a place frees up (a session that ends its turn and can be released, a session put to rest, a run that ends), oldest first. After `OFFICE_SEAT_WAIT_MINUTES` (default `120`), it fails and a notification gives the reason.
 
@@ -78,7 +78,7 @@ The same settings can close quiet tabs after a day or a week: those of a session
 **Settings > General > Terminal** chooses where a session's terminal opens (Ctrl/Cmd+Alt+T, the palette, the terminal button of the session):
 
 - **In a window** (default): a terminal window of your computer, as before.
-- **In Atrium**: a drawer at the bottom of the session's window.
+- **In Snowkite**: a drawer at the bottom of the session's window.
 
 On Windows, the **Shell** row (cmd, PowerShell, Git Bash) applies to both.
 
@@ -98,16 +98,16 @@ Open the session's **Mac apps** tab and click **Turn on for this session**. The 
 
 The first time, the tab shows what is missing:
 
-1. **The driver.** Click **Install** to download [Cua Driver](https://github.com/trycua/cua) (MIT licence, 14 MB) from GitHub, into `~/.open-space/computer`. Atrium checks the program before it starts it.
+1. **The driver.** Click **Install** to download [Cua Driver](https://github.com/trycua/cua) (MIT licence, 14 MB) from GitHub, into `~/.open-space/computer`. Snowkite checks the program before it starts it.
 2. **Screen Recording**, so that the agent can see the windows.
-3. **Accessibility**, so that it can click and type. macOS 27.0 to 27.2 call it **Device Control and Data Access**. Since macOS 27.3, open **System & App Protection Override** in Privacy & Security, click **+**, add Atrium (or your terminal), then **Override System Protections**: not **Choose Apps**, with which it cannot click reliably.
+3. **Accessibility**, so that it can click and type. macOS 27.0 to 27.2 call it **Device Control and Data Access**. Since macOS 27.3, open **System & App Protection Override** in Privacy & Security, click **+**, add Snowkite (or your terminal), then **Override System Protections**: not **Choose Apps**, with which it cannot click reliably.
 
-macOS gives these two permissions to the program that runs Atrium: the app, or the terminal you ran `npm start` in. **They count for all of it, not for the driver alone**: a terminal's for every program started there, Atrium's for every session, which could use them through a command, with none of the cards below and even with the Mac apps off. Claude Code's own permission for commands is then what holds it back. Take them back once you no longer use the Mac apps (see below). If a step stays open after you ticked it, restart Atrium (and quit the terminal first, if it runs from one).
+macOS gives these two permissions to the program that runs Snowkite: the app, or the terminal you ran `npm start` in. **They count for all of it, not for the driver alone**: a terminal's for every program started there, Snowkite's for every session, which could use them through a command, with none of the cards below and even with the Mac apps off. Claude Code's own permission for commands is then what holds it back. Take them back once you no longer use the Mac apps (see below). If a step stays open after you ticked it, restart Snowkite (and quit the terminal first, if it runs from one).
 
 ### What it asks
 
 - The first time the agent wants an app, a card asks: **For this session**, **Always** or **Refuse**. **Always** holds for every session you turn the Mac apps on for, until you take it back in **Settings > Browser and apps > Mac apps**. The Finder, web browsers (your accounts are open there) and the apps below never offer it. You answer on the computer. Allowing an app covers all it can do, in all its windows and tabs.
-- These ask at each action: password managers, Keychain Access and Passwords, System Settings, terminals, code editors and coding agents (VS Code, Cursor, Xcode, JetBrains…), automation tools (Script Editor, Automator, Shortcuts, Raycast, Alfred…), and Atrium itself (and so does a window that shows a page of Atrium, and any web browser while one is open there). The card then says what it is about to do: the whole text, the key, or the point of the click on the picture. A yes covers that and nothing else.
+- These ask at each action: password managers, Keychain Access and Passwords, System Settings, terminals, code editors and coding agents (VS Code, Cursor, Xcode, JetBrains…), automation tools (Script Editor, Automator, Shortcuts, Raycast, Alfred…), and Snowkite itself (and so does a window that shows a page of Snowkite, and any web browser while one is open there). The card then says what it is about to do: the whole text, the key, or the point of the click on the picture. A yes covers that and nothing else.
 - The card names the app macOS really opens. When several apps on your Mac bear the same identifier, it names them all: a yes counts for each of them.
 - In plan mode, the agent can only look.
 
@@ -127,14 +127,14 @@ What the agent sees is part of its conversation with Claude, like any file it re
 
 - **Stop**, in the tab or in the bar at the top of the window, ends it at once: it cuts the driver, turns the Mac apps off for that session and interrupts its turn. A linked phone can press it too, but cannot turn the Mac apps on or answer a card.
 - **Go to the app it uses** (from the Dock): its window comes back to your screen. While you act there it waits, and goes on by itself 2 seconds after you last did something. In the other apps, each of you works on your own.
-- An app the agent starts can come in front for an instant as it opens. Some do it on purpose: Atrium puts them back behind.
-- **Turn off**, at the top of the tab, switches it off for the session. So do putting the session to rest, closing it and restarting Atrium. The apps you allowed for the session are asked again next time.
+- An app the agent starts can come in front for an instant as it opens. Some do it on purpose: Snowkite puts them back behind.
+- **Turn off**, at the top of the tab, switches it off for the session. So do putting the session to rest, closing it and restarting Snowkite. The apps you allowed for the session are asked again next time.
 
 One session at a time uses the Mac apps. The others wait for their turn.
 
 ### Take the permissions back
 
-In **System Settings > Privacy & Security**, untick Atrium (or your terminal) under **Screen Recording** and under **Accessibility**. To remove the driver, delete `~/.open-space/computer`.
+In **System Settings > Privacy & Security**, untick Snowkite (or your terminal) under **Screen Recording** and under **Accessibility**. To remove the driver, delete `~/.open-space/computer`.
 
 ### Not supported yet
 

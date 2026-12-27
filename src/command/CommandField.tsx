@@ -108,7 +108,7 @@ interface Props {
   cwd?: string;
   /** the commands of the agent a session runs on, offered instead of Claude Code's */
   agentCommands?: readonly SlashCommand[];
-  /** a session's field: Open Space's own commands are offered too (/tag, /focus…) */
+  /** a session's field: Snowkite's own commands are offered too (/tag, /focus…) */
   own?: boolean;
   /** what runs the session (absent: Claude): the commands only Claude Code has are not offered to another */
   provider?: WorkerCli | 'claude';

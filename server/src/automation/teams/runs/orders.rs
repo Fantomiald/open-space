@@ -42,7 +42,7 @@ pub(crate) fn working(state: Option<SessionState>) -> bool {
     matches!(state, Some(SessionState::Work | SessionState::Perm | SessionState::Starting))
 }
 
-/// What a message carries, kept from passing for Atrium: whole, a line of the room cuts it to what it holds.
+/// What a message carries, kept from passing for Snowkite: whole, a line of the room cuts it to what it holds.
 fn said(text: &str) -> String {
     defused(text::trim(text))
 }
@@ -201,7 +201,7 @@ impl Teams {
         }
     }
 
-    /// Starts a done member's turn again with a message: in its session when Atrium still has it, else in a new one
+    /// Starts a done member's turn again with a message: in its session when Snowkite still has it, else in a new one
     /// (its prompt reads the room).
     pub(crate) async fn wake(self: &Rc<Self>, plan: &TeamPlan, run: &Run, member_id: &str, message: &str) {
         {
@@ -529,7 +529,7 @@ impl Teams {
         Ok(())
     }
 
-    /// Atrium stops with messages of these sessions still waiting for a place: they are not kept, so their agents show as
+    /// Snowkite stops with messages of these sessions still waiting for a place: they are not kept, so their agents show as
     /// interrupted, to relaunch.
     pub fn cut_off(&self, session_ids: &[String]) {
         for session_id in session_ids {

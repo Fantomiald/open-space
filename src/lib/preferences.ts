@@ -1,7 +1,7 @@
 import { outTarget } from '../state/out.ts';
 
 /**
- * What only Open Space's own page keeps: a window taken out (src/state/out.ts) reads them but never writes its own
+ * What only Snowkite's own page keeps: a window taken out (src/state/out.ts) reads them but never writes its own
  * (it has no windows laid out, and its seen marks go to that page, see src/net/out.ts).
  */
 const PAGE_ONLY = new Set(['layout', 'tabs', 'windows', 'seen', 'mods-open', 'pip', 'view', 'project']);

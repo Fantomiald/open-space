@@ -1,4 +1,4 @@
-//! What `atrium-server machine` says, in the two languages Atrium speaks.
+//! What `snowkite-server machine` says, in the two languages Snowkite speaks.
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -54,15 +54,15 @@ pub(super) fn fr_date(millis: i64, zone: &TimeZone) -> String {
 }
 
 const EN: Words = Words {
-    usage: "Usage: atrium-server machine on|off|link|list|revoke <name>|status",
-    not_running: |port, dir| format!("Atrium is not running on port {port} (data folder: {dir}). Start it with: atrium-server"),
-    refused: |port| format!("Atrium on port {port} refused this command: run it with the same OFFICE_DIR as the server."),
-    lost: "Atrium stopped answering.",
-    no_answer: "Atrium did not answer in time.",
-    off: "Remote access is off. Turn it on with: atrium-server machine on",
+    usage: "Usage: snowkite-server machine on|off|link|list|revoke <name>|status",
+    not_running: |port, dir| format!("Snowkite is not running on port {port} (data folder: {dir}). Start it with: snowkite-server"),
+    refused: |port| format!("Snowkite on port {port} refused this command: run it with the same OFFICE_DIR as the server."),
+    lost: "Snowkite stopped answering.",
+    no_answer: "Snowkite did not answer in time.",
+    off: "Remote access is off. Turn it on with: snowkite-server machine on",
     ready: |address| format!("Remote access is ready: {address}"),
     waiting: |reason| match reason {
-        AccessWait::Starting => "Tailscale is still starting. Look again in a moment with: atrium-server machine status",
+        AccessWait::Starting => "Tailscale is still starting. Look again in a moment with: snowkite-server machine status",
         AccessWait::NoTailscale => "Tailscale is not installed: get it from tailscale.com/download, sign in, then run this again.",
         AccessWait::SignedOut => "Tailscale is stopped or signed out: run \"tailscale up\" (with sudo on Linux), then run this again.",
         AccessWait::HttpsOff => {
@@ -79,9 +79,9 @@ const EN: Words = Words {
     compare: |digits| format!("Check that it shows the same code: {digits}"),
     confirm: "Link it? y/N ",
     linked: |name| format!("Linked: {name}"),
-    linked_elsewhere: |name| format!("Linked: {name}. It was accepted in Atrium, in Settings > Devices. To unlink it: atrium-server machine revoke <name>"),
+    linked_elsewhere: |name| format!("Linked: {name}. It was accepted in Snowkite, in Settings > Devices. To unlink it: snowkite-server machine revoke <name>"),
     not_linked: "Not linked.",
-    cancelled: "Not linked: the request was refused, cancelled or timed out. Start again with: atrium-server machine link",
+    cancelled: "Not linked: the request was refused, cancelled or timed out. Start again with: snowkite-server machine link",
     none: "No computer is linked.",
     computer: |name, seen, zone| format!("{name} (last seen {})", en_date(seen, zone)),
     unknown: |name| format!("No linked computer is named “{name}”."),
@@ -89,15 +89,15 @@ const EN: Words = Words {
 };
 
 const FR: Words = Words {
-    usage: "Usage : atrium-server machine on|off|link|list|revoke <nom>|status",
-    not_running: |port, dir| format!("Atrium ne tourne pas sur le port {port} (dossier de données : {dir}). Lance-le avec : atrium-server"),
-    refused: |port| format!("Atrium sur le port {port} a refusé la commande : lance-la avec le même OFFICE_DIR que le serveur."),
-    lost: "Atrium ne répond plus.",
-    no_answer: "Atrium n’a pas répondu à temps.",
-    off: "L’accès à distance est éteint. Allume-le avec : atrium-server machine on",
+    usage: "Usage : snowkite-server machine on|off|link|list|revoke <nom>|status",
+    not_running: |port, dir| format!("Snowkite ne tourne pas sur le port {port} (dossier de données : {dir}). Lance-le avec : snowkite-server"),
+    refused: |port| format!("Snowkite sur le port {port} a refusé la commande : lance-la avec le même OFFICE_DIR que le serveur."),
+    lost: "Snowkite ne répond plus.",
+    no_answer: "Snowkite n’a pas répondu à temps.",
+    off: "L’accès à distance est éteint. Allume-le avec : snowkite-server machine on",
     ready: |address| format!("Accès à distance prêt : {address}"),
     waiting: |reason| match reason {
-        AccessWait::Starting => "Tailscale démarre encore. Regarde à nouveau dans un instant avec : atrium-server machine status",
+        AccessWait::Starting => "Tailscale démarre encore. Regarde à nouveau dans un instant avec : snowkite-server machine status",
         AccessWait::NoTailscale => "Tailscale n’est pas installé : prends-le sur tailscale.com/download, connecte-toi, puis relance cette commande.",
         AccessWait::SignedOut => "Tailscale est arrêté ou déconnecté : lance « tailscale up » (avec sudo sous Linux), puis relance cette commande.",
         AccessWait::HttpsOff => {
@@ -116,9 +116,9 @@ const FR: Words = Words {
     compare: |digits| format!("Vérifie qu’il affiche le même code : {digits}"),
     confirm: "Le lier ? o/N ",
     linked: |name| format!("Lié : {name}"),
-    linked_elsewhere: |name| format!("Lié : {name}. Il a été accepté dans Atrium, dans Réglages > Appareils. Pour le délier : atrium-server machine revoke <nom>"),
+    linked_elsewhere: |name| format!("Lié : {name}. Il a été accepté dans Snowkite, dans Réglages > Appareils. Pour le délier : snowkite-server machine revoke <nom>"),
     not_linked: "Pas lié.",
-    cancelled: "Pas lié : la demande a été refusée, annulée ou a expiré. Recommence avec : atrium-server machine link",
+    cancelled: "Pas lié : la demande a été refusée, annulée ou a expiré. Recommence avec : snowkite-server machine link",
     none: "Aucun ordinateur n’est lié.",
     computer: |name, seen, zone| format!("{name} (vu le {})", fr_date(seen, zone)),
     unknown: |name| format!("Aucun ordinateur lié ne s’appelle « {name} »."),

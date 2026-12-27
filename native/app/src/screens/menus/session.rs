@@ -2,26 +2,26 @@
 
 use std::rc::Rc;
 
-use atrium_core::protocol::{ClientMessage, ListSections, OpenTarget, Preferences, Session, SessionState};
-use atrium_core::rules::js;
-use atrium_core::rules::list_sections::{Listed, add_section, is_pinned, pin_session, place_run, place_session, placement_of};
-use atrium_core::rules::providers::{Capability, provider_can};
-use atrium_core::rules::session_names::display_name;
-use atrium_core::state::desk::ToastKind;
-use atrium_core::state::list::queue::can_mark_unread;
-use atrium_core::state::store::scope;
-use atrium_core::words::t;
 use rune::{El, Tx};
+use snowkite_core::protocol::{ClientMessage, ListSections, OpenTarget, Preferences, Session, SessionState};
+use snowkite_core::rules::js;
+use snowkite_core::rules::list_sections::{Listed, add_section, is_pinned, pin_session, place_run, place_session, placement_of};
+use snowkite_core::rules::providers::{Capability, provider_can};
+use snowkite_core::rules::session_names::display_name;
+use snowkite_core::state::desk::ToastKind;
+use snowkite_core::state::list::queue::can_mark_unread;
+use snowkite_core::state::store::scope;
+use snowkite_core::words::t;
 
 use super::{Item, MenuItems, context_menu, menu_under};
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// A screen action which needs the session id, such as renaming it.
-pub type SessionCallback = Rc<dyn Fn(&mut Atrium, &str, &mut Tx)>;
+pub type SessionCallback = Rc<dyn Fn(&mut Snowkite, &str, &mut Tx)>;
 /// A screen action for resting or switching off a session.
-pub type LeaveCallback = Rc<dyn Fn(&mut Atrium, &str, Leaving, &mut Tx)>;
+pub type LeaveCallback = Rc<dyn Fn(&mut Snowkite, &str, Leaving, &mut Tx)>;
 /// Rows only the calling screen can provide (search, keys, window actions).
-pub type SessionRows = Rc<dyn Fn(&Atrium, &str) -> Vec<Item>>;
+pub type SessionRows = Rc<dyn Fn(&Snowkite, &str) -> Vec<Item>>;
 
 /// The parts of the web menu which belong to its calling screen.
 #[derive(Clone, Default)]
@@ -52,29 +52,29 @@ impl Leaving {
 }
 
 /// Sends a leaving choice after the calling screen's confirmation.
-pub fn send_leaving(app: &mut Atrium, tx: &mut Tx, session_id: &str, leaving: Leaving) {
+pub fn send_leaving(app: &mut Snowkite, tx: &mut Tx, session_id: &str, leaving: Leaving) {
     let message = leaving.message(session_id);
     app.act(tx, |desk| desk.send(&message));
 }
 
-fn find_session<'a>(app: &'a Atrium, session_id: &str) -> Option<&'a Session> {
+fn find_session<'a>(app: &'a Snowkite, session_id: &str) -> Option<&'a Session> {
     app.state.sessions().iter().find(|session| session.id == session_id)
 }
 
-fn sections(app: &Atrium) -> ListSections {
+fn sections(app: &Snowkite) -> ListSections {
     app.state.store.preferences().and_then(|preferences| preferences.list_sections.clone()).unwrap_or_default()
 }
 
-fn by_tag(app: &Atrium) -> bool {
+fn by_tag(app: &Snowkite) -> bool {
     app.state.store.preferences().and_then(|preferences| preferences.sections_by_tag).unwrap_or(true)
 }
 
-fn can(app: &Atrium, session: &Session, kind: &str) -> bool {
+fn can(app: &Snowkite, session: &Session, kind: &str) -> bool {
     let machine = session.machine.as_deref().and_then(|id| app.state.store.machine(id)).and_then(|machine| machine.scope.as_ref());
     scope::can(app.state.store.scope(), kind, machine)
 }
 
-fn tags(app: &Atrium, session: &Session) -> Vec<String> {
+fn tags(app: &Snowkite, session: &Session) -> Vec<String> {
     session
         .team
         .as_ref()
@@ -87,34 +87,34 @@ fn listed<'a>(session: &'a Session, tags: &'a [String]) -> Listed<'a> {
     Listed { id: &session.id, run_id: session.team.as_ref().map(|team| team.run_id.as_str()), tags }
 }
 
-fn send(app: &mut Atrium, tx: &mut Tx, message: ClientMessage) {
+fn send(app: &mut Snowkite, tx: &mut Tx, message: ClientMessage) {
     app.act(tx, |desk| desk.send(&message));
 }
 
-fn send_sections(app: &mut Atrium, tx: &mut Tx, list_sections: ListSections) {
+fn send_sections(app: &mut Snowkite, tx: &mut Tx, list_sections: ListSections) {
     let preferences = Preferences { list_sections: Some(list_sections), ..Preferences::default() };
     send(app, tx, ClientMessage::Preferences { preferences: Box::new(preferences) });
 }
 
 fn message_row(label: impl Into<String>, key: impl Into<String>, icon: El, message: ClientMessage) -> Item {
-    Item::new(label).key(key).icon(icon).on_select(move |app: &mut Atrium, tx| send(app, tx, message.clone()))
+    Item::new(label).key(key).icon(icon).on_select(move |app: &mut Snowkite, tx| send(app, tx, message.clone()))
 }
 
 fn callback_row(label: impl Into<String>, key: impl Into<String>, icon: El, session_id: &str, callback: SessionCallback) -> Item {
     let session_id = session_id.to_owned();
-    Item::new(label).key(key).icon(icon).on_select(move |app: &mut Atrium, tx| callback(app, &session_id, tx))
+    Item::new(label).key(key).icon(icon).on_select(move |app: &mut Snowkite, tx| callback(app, &session_id, tx))
 }
 
 fn leave_row(label: impl Into<String>, key: impl Into<String>, icon: El, session_id: &str, leaving: Leaving, callback: LeaveCallback) -> Item {
     let session_id = session_id.to_owned();
-    Item::new(label).key(key).icon(icon).on_select(move |app: &mut Atrium, tx| callback(app, &session_id, leaving, tx))
+    Item::new(label).key(key).icon(icon).on_select(move |app: &mut Snowkite, tx| callback(app, &session_id, leaving, tx))
 }
 
 fn blocked_row(label: impl Into<String>, key: impl Into<String>, icon: El) -> Item {
     Item::new(label).key(key).icon(icon).description(t().composer.composer.claude_only).aria_disabled(true).wrap(true)
 }
 
-fn with_rows(mut menu: MenuItems, rows: Option<&SessionRows>, app: &Atrium, session_id: &str) -> MenuItems {
+fn with_rows(mut menu: MenuItems, rows: Option<&SessionRows>, app: &Snowkite, session_id: &str) -> MenuItems {
     if let Some(rows) = rows {
         for item in rows(app, session_id) {
             menu = menu.item(item);
@@ -123,7 +123,7 @@ fn with_rows(mut menu: MenuItems, rows: Option<&SessionRows>, app: &Atrium, sess
     menu
 }
 
-fn file_session_in(app: &mut Atrium, tx: &mut Tx, session_id: &str, section: Option<&str>, current: ListSections) {
+fn file_session_in(app: &mut Snowkite, tx: &mut Tx, session_id: &str, section: Option<&str>, current: ListSections) {
     let Some(session) = find_session(app, session_id).cloned() else { return };
     let by_tag = by_tag(app);
     let (next, notice) = if let Some(team) = session.team.as_ref() {
@@ -145,12 +145,12 @@ fn file_session_in(app: &mut Atrium, tx: &mut Tx, session_id: &str, section: Opt
     }
 }
 
-fn file_session(app: &mut Atrium, tx: &mut Tx, session_id: &str, section: Option<&str>) {
+fn file_session(app: &mut Snowkite, tx: &mut Tx, session_id: &str, section: Option<&str>) {
     let current = sections(app);
     file_session_in(app, tx, session_id, section, current);
 }
 
-fn new_section(app: &mut Atrium, tx: &mut Tx, session_id: &str) {
+fn new_section(app: &mut Snowkite, tx: &mut Tx, session_id: &str) {
     let current = sections(app);
     let id = js::random_id(16);
     let next = add_section(&current, &id, t().session.list.new_section);
@@ -164,7 +164,7 @@ fn new_section(app: &mut Atrium, tx: &mut Tx, session_id: &str) {
     });
 }
 
-fn toggle_pin(app: &mut Atrium, tx: &mut Tx, session_id: &str) {
+fn toggle_pin(app: &mut Snowkite, tx: &mut Tx, session_id: &str) {
     let Some(session) = find_session(app, session_id).cloned() else { return };
     let current = sections(app);
     let tags = tags(app, &session);
@@ -173,22 +173,22 @@ fn toggle_pin(app: &mut Atrium, tx: &mut Tx, session_id: &str) {
     send_sections(app, tx, next);
 }
 
-fn open_terminal(app: &mut Atrium, tx: &mut Tx, session_id: &str) {
+fn open_terminal(app: &mut Snowkite, tx: &mut Tx, session_id: &str) {
     let effects = app.state.edit(|state, effects| state.workspace.tabs.open_terminal(Some(session_id), Some(session_id), &state.store, effects)).1;
     app.apply(effects, tx);
 }
 
 /// The localized rows for one session. The id is read again for every frame, so an open menu follows server news.
-pub fn menu_items(app: &Atrium, session_id: &str, actions: &SessionActions) -> MenuItems {
+pub fn menu_items(app: &Snowkite, session_id: &str, actions: &SessionActions) -> MenuItems {
     rows(app, session_id, actions, false)
 }
 
 /// The same from the list of sessions, where one that was read can be marked as unread.
-pub fn list_menu_items(app: &Atrium, session_id: &str, actions: &SessionActions) -> MenuItems {
+pub fn list_menu_items(app: &Snowkite, session_id: &str, actions: &SessionActions) -> MenuItems {
     rows(app, session_id, actions, true)
 }
 
-fn rows(app: &Atrium, session_id: &str, actions: &SessionActions, in_list: bool) -> MenuItems {
+fn rows(app: &Snowkite, session_id: &str, actions: &SessionActions, in_list: bool) -> MenuItems {
     let words = &t().session.detail;
     let Some(session) = find_session(app, session_id) else { return MenuItems::new(words.more) };
     let mut menu = MenuItems::new(display_name(&session.name, session.title.as_deref()));
@@ -218,11 +218,11 @@ fn rows(app: &Atrium, session_id: &str, actions: &SessionActions, in_list: bool)
             Item::new(if pinned { words.unpin } else { words.pin })
                 .key(if pinned { "unpin" } else { "pin" })
                 .icon(if pinned { icons::unpin() } else { icons::pin() })
-                .on_select(move |app: &mut Atrium, tx| toggle_pin(app, tx, &id)),
+                .on_select(move |app: &mut Snowkite, tx| toggle_pin(app, tx, &id)),
         );
         let id = session.id.clone();
         let mut choices =
-            vec![Item::new(t().session.list.unsorted).key("file-unsorted").radio(shown_in.is_none()).on_select(move |app: &mut Atrium, tx| file_session(app, tx, &id, None))];
+            vec![Item::new(t().session.list.unsorted).key("file-unsorted").radio(shown_in.is_none()).on_select(move |app: &mut Snowkite, tx| file_session(app, tx, &id, None))];
         for section in &current.sections {
             let id = session.id.clone();
             let section_id = section.id.clone();
@@ -230,17 +230,18 @@ fn rows(app: &Atrium, session_id: &str, actions: &SessionActions, in_list: bool)
                 Item::new(section.name.clone())
                     .key(format!("file-{}", section.id))
                     .radio(shown_in.as_deref() == Some(section.id.as_str()))
-                    .on_select(move |app: &mut Atrium, tx| file_session(app, tx, &id, Some(&section_id))),
+                    .on_select(move |app: &mut Snowkite, tx| file_session(app, tx, &id, Some(&section_id))),
             );
         }
         if !actions.phone {
             let id = session.id.clone();
-            choices.push(Item::new(t().session.list.new_section).key("file-new").icon(icons::plus()).apart(true).on_select(move |app: &mut Atrium, tx| new_section(app, tx, &id)));
+            choices
+                .push(Item::new(t().session.list.new_section).key("file-new").icon(icons::plus()).apart(true).on_select(move |app: &mut Snowkite, tx| new_section(app, tx, &id)));
         }
         menu = menu.item(Item::new(words.file_in).key("file-in").icon(icons::inbox()).submenu(choices));
         if rules && session.team.is_none() {
             let id = session.id.clone();
-            menu = menu.item(Item::new(words.make_rule).key("make-rule").icon(icons::layers()).on_select(move |app: &mut Atrium, tx| app.act(tx, |desk| desk.make_rule(&id))));
+            menu = menu.item(Item::new(words.make_rule).key("make-rule").icon(icons::layers()).on_select(move |app: &mut Snowkite, tx| app.act(tx, |desk| desk.make_rule(&id))));
         }
     }
 
@@ -257,7 +258,7 @@ fn rows(app: &Atrium, session_id: &str, actions: &SessionActions, in_list: bool)
                         .key("duplicate")
                         .icon(icons::duplicate())
                         .help(words.duplicate_title)
-                        .on_select(move |app: &mut Atrium, tx| app.act(tx, |desk| desk.duplicate(&id))),
+                        .on_select(move |app: &mut Snowkite, tx| app.act(tx, |desk| desk.duplicate(&id))),
                 );
             } else {
                 menu = menu.item(blocked_row(words.duplicate, "duplicate", icons::duplicate()));
@@ -303,7 +304,7 @@ fn rows(app: &Atrium, session_id: &str, actions: &SessionActions, in_list: bool)
         }
         if terminal {
             let id = session.id.clone();
-            choices.push(Item::new(words.terminal).key("open-terminal").icon(icons::terminal()).on_select(move |app: &mut Atrium, tx| open_terminal(app, tx, &id)));
+            choices.push(Item::new(words.terminal).key("open-terminal").icon(icons::terminal()).on_select(move |app: &mut Snowkite, tx| open_terminal(app, tx, &id)));
         }
         if opens {
             for editor in app.state.store.editors() {
@@ -346,53 +347,53 @@ mod tests {
     use std::rc::Rc;
     use std::sync::mpsc::Receiver;
 
-    use atrium_core::net::link::{News, Outbox};
-    use atrium_core::protocol;
-    use atrium_core::words::t;
     use futures::channel::mpsc::unbounded;
     use rune::{Cx, El, Env, Runtime, el};
     use serde_json::{Value, json};
+    use snowkite_core::net::link::{News, Outbox};
+    use snowkite_core::protocol;
+    use snowkite_core::words::t;
 
     use super::{Leaving, MenuItems, SessionActions, list_menu_items, menu_items, session_context_menu, session_menu_under};
-    use crate::Atrium;
+    use crate::Snowkite;
     use crate::screens::menus::{Action, Entry, Item};
 
     fn actions() -> SessionActions {
         SessionActions { on_rename: Some(Rc::new(|_, _, _| {})), on_leave: Some(Rc::new(|_, _, _, _| {})), ..SessionActions::default() }
     }
 
-    fn context_body(_: &Atrium, _: &mut Cx<Atrium>) -> El {
+    fn context_body(_: &Snowkite, _: &mut Cx<Snowkite>) -> El {
         session_context_menu("context", el().key("area").w_full().h_full(), "a", actions())
     }
 
-    fn under_body(_: &Atrium, _: &mut Cx<Atrium>) -> El {
+    fn under_body(_: &Snowkite, _: &mut Cx<Snowkite>) -> El {
         session_menu_under("under", el().w_full().h_full(), "a", actions())
     }
 
-    fn context_view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn context_view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         crate::frame(context_body, app, cx)
     }
 
-    fn under_view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn under_view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         crate::frame(under_body, app, cx)
     }
 
-    fn window(view: fn(&Atrium, &mut Cx<Atrium>) -> El) -> (Runtime<Atrium>, Receiver<String>) {
+    fn window(view: fn(&Snowkite, &mut Cx<Snowkite>) -> El) -> (Runtime<Snowkite>, Receiver<String>) {
         let (outbox, _, sent) = Outbox::kept();
         let (_, news) = unbounded();
-        let mut rt = Runtime::new(Atrium::new(outbox, news, None, None), view, (500.0, 400.0), Env::new(true, 1.0));
+        let mut rt = Runtime::new(Snowkite::new(outbox, news, None, None), view, (500.0, 400.0), Env::new(true, 1.0));
         rt.frame(0.0);
         (rt, sent)
     }
 
-    fn frame(rt: &mut Runtime<Atrium>) {
+    fn frame(rt: &mut Runtime<Snowkite>) {
         for _ in 0..3 {
             rt.frame(1.0 / 60.0);
             rt.settle_all();
         }
     }
 
-    fn hears(rt: &mut Runtime<Atrium>, value: Value) {
+    fn hears(rt: &mut Runtime<Snowkite>, value: Value) {
         let message = protocol::parse(&value.to_string()).expect("a message");
         rt.update(|app, tx| app.hear(News::Message(Box::new(message)), tx));
         frame(rt);
@@ -434,7 +435,7 @@ mod tests {
         find_item(entries, key).and_then(|item| item.action.clone())
     }
 
-    fn pick(rt: &mut Runtime<Atrium>, actions: &SessionActions, key: &str) {
+    fn pick(rt: &mut Runtime<Snowkite>, actions: &SessionActions, key: &str) {
         rt.update(|app, tx| {
             let menu = menu_items(app, "a", actions);
             let action = find_action(&menu.entries, key).unwrap_or_else(|| panic!("no action for {key}"));
@@ -503,7 +504,7 @@ mod tests {
         assert_eq!(serde_json::to_value(Leaving::Off.message("a")).unwrap(), json!({ "t": "forget", "sessionId": "a" }));
     }
 
-    fn labels(rt: &mut Runtime<Atrium>, rows: fn(&Atrium, &str, &SessionActions) -> MenuItems) -> Vec<String> {
+    fn labels(rt: &mut Runtime<Snowkite>, rows: fn(&Snowkite, &str, &SessionActions) -> MenuItems) -> Vec<String> {
         let mut labels = vec![];
         rt.update(|app, _| {
             labels = rows(app, "a", &actions()).entries.into_iter().filter_map(|entry| if let Entry::Item(item) = entry { Some(item.label) } else { None }).collect();

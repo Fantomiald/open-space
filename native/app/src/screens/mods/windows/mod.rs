@@ -14,19 +14,19 @@ mod tests;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
-use atrium_core::protocol::Mod;
-use atrium_core::state::desk::{self, Ui, View};
-use atrium_core::state::layout::docking::{mod_slot, within};
-use atrium_core::state::layout::out::{MOD_HEAD, OutTarget, out_key, parse_out};
-use atrium_core::state::layout::pip::{Surface, place_pip};
-use atrium_core::state::layout::windows::Edge;
-use atrium_core::state::layout::{DRAG_THRESHOLD, Point, Rect, Size};
-use atrium_core::state::store::Connection;
-use atrium_core::state::workspace::mods::{ModPlacement, WindowSize, mod_box, opening_spots, placement_key, resize_mod};
-use atrium_core::state::{Change, layout, store};
-use atrium_core::words::t;
 use rune::{Anim, Cursor, Cx, Drag, El, Phase, PointerButton, PointerEvent, Tx, col, el, row, text};
 use serde_json::json;
+use snowkite_core::protocol::Mod;
+use snowkite_core::state::desk::{self, Ui, View};
+use snowkite_core::state::layout::docking::{mod_slot, within};
+use snowkite_core::state::layout::out::{MOD_HEAD, OutTarget, out_key, parse_out};
+use snowkite_core::state::layout::pip::{Surface, place_pip};
+use snowkite_core::state::layout::windows::Edge;
+use snowkite_core::state::layout::{DRAG_THRESHOLD, Point, Rect, Size};
+use snowkite_core::state::store::Connection;
+use snowkite_core::state::workspace::mods::{ModPlacement, WindowSize, mod_box, opening_spots, placement_key, resize_mod};
+use snowkite_core::state::{Change, layout, store};
+use snowkite_core::words::t;
 
 pub use self::page::{Shown, page, preview, refresh, shown};
 pub use self::settings::{picker, settings, takes_escape};
@@ -39,7 +39,7 @@ use crate::screens::rail::pin_item;
 use crate::screens::shared::marks::can;
 use crate::screens::window::{out, stack};
 use crate::theme::sizes;
-use crate::{Atrium, MAIN, Place, icons};
+use crate::{MAIN, Place, Snowkite, icons};
 
 /// The place of a page in the window of its mod (`page`).
 const WINDOW: &str = "window";
@@ -98,11 +98,11 @@ enum How {
     Free,
 }
 
-fn listed<'a>(app: &'a Atrium, id: &str) -> Option<&'a Mod> {
+fn listed<'a>(app: &'a Snowkite, id: &str) -> Option<&'a Mod> {
     app.state.mods().iter().find(|each| each.id == id)
 }
 
-fn placement(app: &Atrium, id: &str) -> ModPlacement {
+fn placement(app: &Snowkite, id: &str) -> ModPlacement {
     app.state.desk.kept(&placement_key(id)).and_then(|kept| serde_json::from_value(kept.clone()).ok()).unwrap_or_default()
 }
 
@@ -112,7 +112,7 @@ fn own_size(of: &Mod) -> Size {
 
 /// The window the free ones stay within.
 // ponytail: without the aquarium at its foot, not drawn yet: the window ends where it starts
-fn surface(app: &Atrium) -> Surface {
+fn surface(app: &Snowkite) -> Surface {
     let drawn = app.mod_windows.windows.borrow().get(MAIN).copied().unwrap_or_default();
     Surface { width: drawn.width.into(), height: drawn.height.into(), top: None }
 }
@@ -123,7 +123,7 @@ fn docked(ui: &Ui, id: &str) -> bool {
 }
 
 /// The mods of the main window, in one order whatever is on top.
-fn seats(app: &Atrium) -> Vec<Seat<'_>> {
+fn seats(app: &Snowkite) -> Vec<Seat<'_>> {
     let ui = app.state.desk.ui();
     if ui.view == View::Dashboards {
         return vec![];
@@ -179,28 +179,28 @@ fn taken(seat: &Seat) -> Rect {
 }
 
 /// The mod whose window is in front at this point of the main window.
-fn front(app: &Atrium, point: Point) -> Option<String> {
+fn front(app: &Snowkite, point: Point) -> Option<String> {
     let under = seats(app).into_iter().filter(|seat| !seat.away && within(taken(seat), point, 0.0));
     under.max_by_key(|seat| seat.order).map(|seat| seat.of.id.clone())
 }
 
-fn keep(app: &mut Atrium, id: &str, placed: &ModPlacement, tx: &mut Tx) {
+fn keep(app: &mut Snowkite, id: &str, placed: &ModPlacement, tx: &mut Tx) {
     app.act(tx, |desk| desk.keep(&placement_key(id), json!(placed)));
 }
 
-fn fold(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn fold(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let mut placed = placement(app, id);
     placed.folded = !placed.folded;
     keep(app, id, &placed, tx);
 }
 
-fn close(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn close(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let as_page = app.state.desk.ui().mod_page.as_deref() == Some(id);
     app.act(tx, |desk| if as_page { desk.open_mod_page(None) } else { desk.close_mod(id) });
 }
 
 /// The window pressed comes over the others. Those it covers hear the press too.
-fn raise(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn raise(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let ui = app.state.desk.ui();
     if ui.mod_page.is_none() && ui.open_mods.last().is_some_and(|last| last != id) {
         app.act(tx, |desk| desk.open_mod(id));
@@ -208,7 +208,7 @@ fn raise(app: &mut Atrium, id: &str, tx: &mut Tx) {
 }
 
 /// A side or a corner pulled, or the title bar (no `edge`) where the stack does not carry windows.
-fn pull(app: &mut Atrium, id: &str, edge: Option<Edge>, drag: &Drag, tx: &mut Tx) {
+fn pull(app: &mut Snowkite, id: &str, edge: Option<Edge>, drag: &Drag, tx: &mut Tx) {
     if drag.phase == Phase::Down {
         let start = seats(app).into_iter().find(|seat| seat.of.id == id && seat.how == How::Free).map(|seat| seat.rect);
         app.mod_windows.held = start.map(|start| Held { id: id.to_owned(), start, rect: None });
@@ -238,13 +238,13 @@ fn pull(app: &mut Atrium, id: &str, edge: Option<Edge>, drag: &Drag, tx: &mut Tx
 }
 
 /// What the menu of a window offers: its settings, folding it, its place in the rail, taking it out.
-fn items(app: &Atrium, id: &str) -> MenuItems {
+fn items(app: &Snowkite, id: &str) -> MenuItems {
     let Some(of) = listed(app, id) else { return MenuItems::new("") };
     let (words, ui) = (&t().mods, app.state.desk.ui());
     let mut menu = MenuItems::new(of.name.clone());
     if can(&app.state.store, "configureMod", None) {
         let id = id.to_owned();
-        let open = move |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.open_mod_settings(Some(&id)));
+        let open = move |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.open_mod_settings(Some(&id)));
         menu = menu.item(Item::new(words.settings).key("mod-settings").icon(icons::settings()).on_select(open));
     }
     let target = OutTarget::Mod { mod_id: id.to_owned() };
@@ -253,20 +253,20 @@ fn items(app: &Atrium, id: &str) -> MenuItems {
         let folded = placement(app, id).folded;
         let (name, icon) = if folded { (words.unfold, icons::chevron_down()) } else { (words.fold, icons::chevron_up()) };
         let id = id.to_owned();
-        menu = menu.item(Item::new(name).key("mod-fold").icon(icon).on_select(move |app: &mut Atrium, tx| fold(app, &id, tx)));
+        menu = menu.item(Item::new(name).key("mod-fold").icon(icon).on_select(move |app: &mut Snowkite, tx| fold(app, &id, tx)));
     }
     if let Some(pin) = pin_item(app, id) {
         menu = menu.item(pin);
     }
     if !is_out {
-        let pop_out = move |app: &mut Atrium, tx: &mut Tx| app.act(tx, |desk| desk.pop_out(&target));
+        let pop_out = move |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.pop_out(&target));
         menu = menu.item(Item::new(t().common.out.pop_out).key("mod-pop-out").icon(icons::pop_out()).on_select(pop_out));
     }
     menu
 }
 
 /// The title bar of a mod's window; `ends` are its last buttons.
-fn head(app: &Atrium, of: &Mod, refreshing: bool, ends: El, cx: &mut Cx<Atrium>) -> El {
+fn head(app: &Snowkite, of: &Mod, refreshing: bool, ends: El, cx: &mut Cx<Snowkite>) -> El {
     let (words, theme) = (&t().mods, &app.look.theme);
     let c = &theme.colors;
     let (id, key) = (of.id.as_str(), format!("mod-{}", of.id));
@@ -276,7 +276,7 @@ fn head(app: &Atrium, of: &Mod, refreshing: bool, ends: El, cx: &mut Cx<Atrium>)
         let help = named.map_or_else(|| (words.reload_title)(of.refresh as f64), |trigger| (words.rerun_title)(&trigger.input.name));
         let again = id.to_owned();
         let reload = icon_button(format!("{key}-reload"), words.reload, icons::refresh()).help(help).busy(refreshing);
-        controls = controls.child(reload.on_press(move |app: &mut Atrium, tx: &mut Tx| page::refresh(app, WINDOW, &again, tx)).build(theme));
+        controls = controls.child(reload.on_press(move |app: &mut Snowkite, tx: &mut Tx| page::refresh(app, WINDOW, &again, tx)).build(theme));
     }
     let more = icon_button(format!("{key}-more-trigger"), t().session.detail.more, icons::more()).build(theme);
     let listed = id.to_owned();
@@ -294,7 +294,7 @@ fn head(app: &Atrium, of: &Mod, refreshing: bool, ends: El, cx: &mut Cx<Atrium>)
 }
 
 /// What is under the title bar: the page, the choice of its account before it, or who is writing it.
-fn body(app: &Atrium, of: &Mod, shown: bool, cx: &mut Cx<Atrium>) -> El {
+fn body(app: &Snowkite, of: &Mod, shown: bool, cx: &mut Cx<Snowkite>) -> El {
     if let Some(tool) = connect::lacks(app, of) {
         return connect::choice(app, of, tool);
     }
@@ -310,18 +310,18 @@ fn body(app: &Atrium, of: &Mod, shown: bool, cx: &mut Cx<Atrium>) -> El {
     body = body.children([0.9, 0.65, 0.78].map(|width| skeleton(width, 10.0, 5.0, theme)));
     if let Some(session) = writer {
         let id = session.id.clone();
-        let show = Button::new(format!("mod-{}-session", of.id), words.show_session).on_press(move |app: &mut Atrium, tx: &mut Tx| app.show(&id, tx));
+        let show = Button::new(format!("mod-{}-session", of.id), words.show_session).on_press(move |app: &mut Snowkite, tx: &mut Tx| app.show(&id, tx));
         body = body.child(row().pt(sizes::SPACE_1).child(show.build(theme)));
     }
     body
 }
 
-fn line(app: &Atrium) -> El {
+fn line(app: &Snowkite) -> El {
     el().w_full().h(1.0).fill(app.look.theme.colors.border)
 }
 
 /// The window of a mod over the main one.
-fn seated(app: &Atrium, seat: &Seat, cx: &mut Cx<Atrium>) -> El {
+fn seated(app: &Snowkite, seat: &Seat, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let id = seat.of.id.as_str();
@@ -329,20 +329,20 @@ fn seated(app: &Atrium, seat: &Seat, cx: &mut Cx<Atrium>) -> El {
     let carried = seat.order == CARRIED || app.mod_windows.held.as_ref().is_some_and(|held| held.id == id && held.rect.is_some());
 
     let closed = id.to_owned();
-    let cross = icon_button(format!("{key}-close"), t().mods.close, icons::close()).on_press(move |app: &mut Atrium, tx: &mut Tx| close(app, &closed, tx)).build(theme);
+    let cross = icon_button(format!("{key}-close"), t().mods.close, icons::close()).on_press(move |app: &mut Snowkite, tx: &mut Tx| close(app, &closed, tx)).build(theme);
     let mut bar = head(app, seat.of, page::shown(app, WINDOW, id, None).refreshing, cross, cx);
     if seat.how != How::Page {
         bar = if stack::movable(app) {
             stack::title_bar(bar, &mod_slot(id))
         } else {
             let id = id.to_owned();
-            bar.on_drag(move |app: &mut Atrium, drag: &mut Drag, tx| pull(app, &id, None, drag, tx))
+            bar.on_drag(move |app: &mut Snowkite, drag: &mut Drag, tx| pull(app, &id, None, drag, tx))
         };
         bar = bar.cursor(if carried { Cursor::Grabbing } else { Cursor::Grab });
     }
     if seat.how == How::Free {
         let id = id.to_owned();
-        bar = bar.on_double_press(move |app: &mut Atrium, tx: &mut Tx| fold(app, &id, tx));
+        bar = bar.on_double_press(move |app: &mut Snowkite, tx: &mut Tx| fold(app, &id, tx));
     }
     let mut panel = col().key("panel").w_full().padding(1.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.nav).border(1.0, c.border).child(bar);
     if !seat.folded {
@@ -364,13 +364,13 @@ fn seated(app: &Atrium, seat: &Seat, cx: &mut Cx<Atrium>) -> El {
     window = window
         .paint_order(seat.order)
         .frame_motion(Anim::INSTANT)
-        .on_any_press(move |app: &mut Atrium, _: PointerButton, at: PointerEvent, tx: &mut Tx| {
+        .on_any_press(move |app: &mut Snowkite, _: PointerButton, at: PointerEvent, tx: &mut Tx| {
             let at = at.window();
             if front(app, Point { x: at.x.into(), y: at.y.into() }).as_deref() == Some(&*raised) {
                 raise(app, &raised, tx);
             }
         })
-        .child(back.on_press(|_: &mut Atrium, _: &mut Tx| {}).focusable(false))
+        .child(back.on_press(|_: &mut Snowkite, _: &mut Tx| {}).focusable(false))
         .child(panel);
     if seat.how == How::Free && !seat.folded {
         let id = id.to_owned();
@@ -380,7 +380,7 @@ fn seated(app: &Atrium, seat: &Seat, cx: &mut Cx<Atrium>) -> El {
 }
 
 /// A mod alone in a window of its own, which it fills: that window carries and resizes it.
-pub fn window(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
+pub fn window(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
     let Some(of) = listed(app, id) else { return el() };
     let refreshing = page::shown(app, WINDOW, id, cx.window_key()).refreshing;
     let controls = out::controls(app, cx);
@@ -389,13 +389,13 @@ pub fn window(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
 }
 
 /// What a page asked to start, until the user says yes or no.
-fn question(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
-    use atrium_core::state::workspace::modpage::QuestionKind;
+fn question(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
+    use snowkite_core::state::workspace::modpage::QuestionKind;
 
     let (number, name, asked) = page::question(app, cx.window_key())?;
     let (words, theme) = (&t().mods, &app.look.theme);
     let c = &theme.colors;
-    let answer = move |yes: bool| move |app: &mut Atrium, tx: &mut Tx| page::answer_question(app, number, yes, tx);
+    let answer = move |yes: bool| move |app: &mut Snowkite, tx: &mut Tx| page::answer_question(app, number, yes, tx);
     let said = if asked.kind == QuestionKind::Trigger { (words.run_text)(name) } else { (words.launch_text)(name) };
     let mut dialog = Dialog::new("mod-ask", &(words.run_question)(&asked.name)).child(text(said).font(sizes::BODY).color(c.text_muted).wrap());
     if !asked.task.is_empty() {
@@ -410,15 +410,15 @@ fn question(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
 
 impl Place for ModWindows {
     /// The room of the mod shown as a page: its window is drawn over it with the others.
-    fn view(_: &Atrium, _: &mut Cx<Atrium>) -> El {
-        el().key("mod-room").w_full().h_full().on_layout_tx(|app: &mut Atrium, [left, top, width, height], tx| {
+    fn view(_: &Snowkite, _: &mut Cx<Snowkite>) -> El {
+        el().key("mod-room").w_full().h_full().on_layout_tx(|app: &mut Snowkite, [left, top, width, height], tx| {
             let [left, top, width, height] = [left, top, width, height].map(f64::from);
             app.mod_windows.room = Some(Rect { left, top, width, height }).filter(|room| room.width > 0.0 && room.height > 0.0);
             tx.instant();
         })
     }
 
-    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         let (width, height) = cx.window_size();
         let drawn = Drawn { width, height, zoom: app.look.zoom() * cx.system_text_scale() };
         let key = cx.window_key().unwrap_or(MAIN).to_owned();
@@ -432,7 +432,7 @@ impl Place for ModWindows {
         Some(over.children(question(app, cx)))
     }
 
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         page::changed(app, change);
         match change {
             // a mod deleted elsewhere: its window goes
@@ -447,7 +447,7 @@ impl Place for ModWindows {
         }
     }
 
-    fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, _: f64, tx: &mut Tx) -> bool {
         #[cfg(all(target_os = "macos", debug_assertions))]
         let driven = proof::step(app, tx);
         #[cfg(not(all(target_os = "macos", debug_assertions)))]
@@ -462,7 +462,7 @@ impl Place for ModWindows {
 }
 
 /// Says where the free windows are, for the stack to carry them from there.
-fn note(app: &mut Atrium, tx: &mut Tx) {
+fn note(app: &mut Snowkite, tx: &mut Tx) {
     let (open, opened) = (&app.state.desk.ui().open_mods, &mut app.mod_windows.opened);
     opened.retain(|id| open.contains(id));
     opened.extend(open.iter().filter(|id| !opened.contains(id)).cloned().collect::<Vec<_>>());
@@ -506,7 +506,7 @@ fn fitting(need: f32, drawn: Drawn, own: f32, last: Option<Fitted>) -> Option<Fi
 }
 
 /// A window of its own is as tall as what the mod has to show, no taller than it opened.
-fn fit(app: &mut Atrium, key: &str, tx: &mut Tx) {
+fn fit(app: &mut Snowkite, key: &str, tx: &mut Tx) {
     let Some(OutTarget::Mod { mod_id }) = parse_out(key) else { return };
     let Some(drawn) = app.mod_windows.windows.borrow().get(key).copied() else { return };
     let Some(fit) = page::shown(app, WINDOW, &mod_id, Some(key)).fit else { return };

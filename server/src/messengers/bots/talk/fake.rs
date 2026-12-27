@@ -429,7 +429,7 @@ impl BotsHost for Host {
         if self.refuse_keys.get() {
             return Err("too long".to_owned());
         }
-        // the box closes once a key is kept, as in Atrium
+        // the box closes once a key is kept, as in Snowkite
         for session in self.sessions.borrow_mut().iter_mut().filter(|session| session.id == session_id) {
             session.permissions.clear();
         }

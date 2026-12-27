@@ -130,7 +130,7 @@ pub fn chrome_note(user: &str) -> String {
     (st().prompt.chrome_note)(text::trim(user))
 }
 
-/// Told once to a conversation started before Atrium had os-secret.
+/// Told once to a conversation started before Snowkite had os-secret.
 pub fn secrets_note(user: &str) -> String {
     (st().prompt.secrets_note)(text::trim(user))
 }
@@ -210,9 +210,9 @@ mod tests {
     fn follows_the_language_of_the_settings() {
         set_server_language("en");
         let english = identity_prompt(&Identity { name: "Iris", user: "Max", note: "call me Max", ..Default::default() });
-        assert!(english.starts_with("In Max's Atrium, you are the agent \"Iris\""), "{english}");
+        assert!(english.starts_with("In Max's Snowkite, you are the agent \"Iris\""), "{english}");
         assert!(english.contains("be concise") && english.ends_with("What Max asks of all their agents: call me Max"), "{english}");
-        assert_eq!(rename_note("Iris"), "(Note from Atrium: your name is now \"Iris\". Keep this name.)\n\n");
+        assert_eq!(rename_note("Iris"), "(Note from Snowkite: your name is now \"Iris\". Keep this name.)\n\n");
         set_server_language("fr");
         assert!(identity_prompt(&Identity { name: "Iris", ..Default::default() }).contains("sois concis"));
     }

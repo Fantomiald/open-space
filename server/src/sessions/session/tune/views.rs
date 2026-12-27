@@ -20,7 +20,7 @@ impl Session {
             InspectView::Usage => {
                 let mut report = parse_usage_report(&ask(json!({ "subtype": "get_usage" })).await?);
                 self.report_usage(&report);
-                // Claude Code's total_cost_usd prices every answer as a Claude model: another provider's is Atrium's own sum
+                // Claude Code's total_cost_usd prices every answer as a Claude model: another provider's is Snowkite's own sum
                 let inner = self.get();
                 if inner.other_provider {
                     report.session.cost_usd = Num(inner.spent);

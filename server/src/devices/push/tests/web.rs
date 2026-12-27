@@ -301,9 +301,9 @@ fn nobody_while_this_computer_is_in_use() {
     assert_eq!(push_recipients(&both, &page(false, now), now), both, "touched, then left for another window");
 }
 
-/// every subscribed device but one that has Atrium in front
+/// every subscribed device but one that has Snowkite in front
 #[test]
-fn every_subscribed_device_but_one_that_has_atrium_in_front() {
+fn every_subscribed_device_but_one_that_has_snowkite_in_front() {
     let page = |id: &str, active| PageState { device_id: Some(id.to_owned()), active, input_at: 0 };
     let both = ["a".to_owned(), "b".to_owned()];
     assert_eq!(push_recipients(&both, &[page("a", true), page("b", false)], 10_000_000), ["b"]);

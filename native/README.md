@@ -1,6 +1,6 @@
 # The native window
 
-Atrium's interface for a computer, drawn with [Rune](https://github.com/anomalyco/rune): why, and the plan of the move, in [docs/RUST-UI-CHOICE.md](../docs/RUST-UI-CHOICE.md). It is the app: `npm run app:dev` runs it from the sources, `npm run app` packs it.
+Snowkite's interface for a computer, drawn with [Rune](https://github.com/anomalyco/rune): why, and the plan of the move, in [docs/RUST-UI-CHOICE.md](../docs/RUST-UI-CHOICE.md). It is the app: `npm run app:dev` runs it from the sources, `npm run app` packs it.
 
 | | |
 | --- | --- |
@@ -18,7 +18,7 @@ How it is packaged, signed and published: [package/README.md](package/README.md)
 
 Rust 1.99 or newer (tried with 1.100): an older cargo cannot read the manifest of Rune and only says it finds no package named `rune`. Rune is pre-release and pinned to one git revision in `app/Cargo.toml`.
 
-From the root of the repository, `npm run check`, `npm run lint` and `npm test` run `cargo clippy`, `cargo fmt --check` and `cargo test` here with the rest. Without Rust they say so in one line and go on (they fail under CI); `ATRIUM_NATIVE=skip` leaves this folder out. By hand:
+From the root of the repository, `npm run check`, `npm run lint` and `npm test` run `cargo clippy`, `cargo fmt --check` and `cargo test` here with the rest. Without Rust they say so in one line and go on (they fail under CI); `SNOWKITE_NATIVE=skip` leaves this folder out. By hand:
 
 ```sh
 cd native && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings
@@ -26,13 +26,13 @@ cd native && cargo test --workspace && cargo clippy --workspace --all-targets --
 
 Run by hand, `cargo test` is started in `native/`: `.cargo/config.toml` gives the threads of the tests the 8 MiB of stack the window has, and cargo reads it from there only.
 
-On Linux the build needs the headers of GTK 3 and WebKitGTK 4.1 (`libgtk-3-dev libwebkit2gtk-4.1-dev`). Mods are drawn there by a second program, `atrium-webview`, looked for beside the first: `cargo run` alone does not build it, `cargo build -p atrium-rune` builds both.
+On Linux the build needs the headers of GTK 3 and WebKitGTK 4.1 (`libgtk-3-dev libwebkit2gtk-4.1-dev`). Mods are drawn there by a second program, `snowkite-webview`, looked for beside the first: `cargo run` alone does not build it, `cargo build -p snowkite-rune` builds both.
 
 The libraries are declared once, in the two `Cargo.toml`; their licences are in [NOTICES.md](NOTICES.md).
 
 ## Run
 
-It runs against a throwaway Atrium, never against the one you work in (port 4848 is refused). From the root of the repository:
+It runs against a throwaway Snowkite, never against the one you work in (port 4848 is refused). From the root of the repository:
 
 ```sh
 npm ci && npm run build
@@ -42,7 +42,7 @@ node native/tools/serve.ts        # prints a pair link; Ctrl+C removes everythin
 In another terminal, to get a picture and the accessibility tree without any window (macOS):
 
 ```sh
-ATRIUM_PAIR='<the pair link>' native/headless.sh --shot window.png --tree tree.json
+SNOWKITE_PAIR='<the pair link>' native/headless.sh --shot window.png --tree tree.json
 ```
 
 | Option | |
@@ -54,11 +54,11 @@ ATRIUM_PAIR='<the pair link>' native/headless.sh --shot window.png --tree tree.j
 | `--script <file.json>` | clicks and keys played before the picture, in Rune's script format |
 | `--part <name>` | one piece alone: `graph` (the pipelines, [what was tried](../docs/native/graph.md)), `terminal` (a shell of the first session, [notes](../docs/native/terminal.md)), `picture` (a session's browser, [how it works](../docs/native/picture.md)) or `diff` ([written](../docs/native/diff.md)) |
 
-Without `ATRIUM_PAIR`, the packaged app joins the Atrium already on the port (if that one stops within 15 s, as one still closing does, the app starts its own), or starts the `atrium-server` laid beside it and stops it when it quits ([desktop/server.rs](app/src/desktop/server.rs)). To try this from the repository on a throwaway folder, name a server program instead (it gets no key vault, so nothing is asked of the system):
+Without `SNOWKITE_PAIR`, the packaged app joins the Snowkite already on the port (if that one stops within 15 s, as one still closing does, the app starts its own), or starts the `snowkite-server` laid beside it and stops it when it quits ([desktop/server.rs](app/src/desktop/server.rs)). To try this from the repository on a throwaway folder, name a server program instead (it gets no key vault, so nothing is asked of the system):
 
 ```sh
 cargo build --manifest-path server/Cargo.toml
-ATRIUM_SERVER=server/target/debug/atrium-server OFFICE_DIR=/tmp/atrium-try PORT=5050 native/headless.sh --shot window.png
+SNOWKITE_SERVER=server/target/debug/snowkite-server OFFICE_DIR=/tmp/snowkite-try PORT=5050 native/headless.sh --shot window.png
 ```
 
 To compare with the page, one command starts its own throwaway server, takes the page in a headless Chrome and the window without one, and writes both side by side, at 1440 and 900 px wide, in French and English (macOS):
@@ -73,7 +73,7 @@ The places are in `PLACES` of [tools/pictures.ts](tools/pictures.ts): a screen w
 
 ## What the installed app remembers
 
-At its first start the app, once packaged, copies `window.json`, `out-windows.json` and the page's `poste:` values from the installed app's folder (`open-space` in the system's folder for app data) into its own (`Atrium`, beside it), then never reads them again. The old folder is only read, so the old app opens it as before, with one exception: signing out of claude.ai also removes what the old app kept of that account (`Partitions/claude-*`). What could not be read is said in one line of `server.log` and tried again at the next start. A build run from its sources does none of this: to try it, give both folders, `ATRIUM_OLD_DATA` and `ATRIUM_DATA` ([old_data.rs](app/src/desktop/old_data.rs)).
+At its first start the app, once packaged, copies `window.json`, `out-windows.json` and the page's `poste:` values from the installed app's folder (`open-space` in the system's folder for app data) into its own (`Snowkite`, beside it), then never reads them again. The old folder is only read, so the old app opens it as before, with one exception: signing out of claude.ai also removes what the old app kept of that account (`Partitions/claude-*`). What could not be read is said in one line of `server.log` and tried again at the next start. A build run from its sources does none of this: to try it, give both folders, `SNOWKITE_OLD_DATA` and `SNOWKITE_DATA` ([old_data.rs](app/src/desktop/old_data.rs)).
 
 The tests read a folder written by Electron, as the app was until the native one, with made up data, kept in one file (`app/src/desktop/old_data/fixtures/electron-user-data.json`): `npm install --no-save electron@44.5.1 && node native/app/src/desktop/old_data/fixtures/write.cjs` writes it again.
 
@@ -83,7 +83,7 @@ GitHub folds them in a pull request (`.gitattributes`): `core/src/words/{compare
 
 ## How a screen is written
 
-A screen is a folder of `app/src/screens/`, and it is written without touching anything outside it: every screen is already listed in `lib.rs`, with its field of `Atrium` (named after the folder) and its hooks.
+A screen is a folder of `app/src/screens/`, and it is written without touching anything outside it: every screen is already listed in `lib.rs`, with its field of `Snowkite` (named after the folder) and its hooks.
 
 - Its struct keeps what is its own (the cursor of a list, the text being typed). It is made with `Default`. What the server said, and what is open, is read from `app.state`.
 - `Place` is the hooks, all doing nothing until written: `view`, `overlay` (a dialog, a menu or a toast over the window, which positions itself), `changed` (the state changed), `heard` (a message as text: every one but those the state alone reads), `poll`, `key`, `ime` and `paste`. The first place that returns true takes a key, a composition or a paste.
@@ -148,13 +148,13 @@ A piece is a folder of `core/src/state/`: a struct with `hear(&Message, &mut Eff
 - `protocol` holds every message of `shared/protocol.ts`, typed, a file for each domain. It grows: a message or a field is added, one that is read is not renamed. A message the TypeScript gains fails `cargo test` until it is here (or ignored with its reason) and has a sample in `protocol/samples` (`client.jsonl` is also checked against the server, `tools/protocol-samples.test.ts`). What may hold a key is a `Secret`, which prints nothing.
 - A logic taken from the page brings the cases of its TypeScript test, each with its title in the doc comment of the Rust test.
 
-What is open (windows, project, view, mods, floating browser), what was seen and the drafts are written there as they change, under the page's keys, on a thread of their own ([memory.rs](app/src/memory.rs)). A build run from its sources writes them only when `ATRIUM_DATA` names a folder.
+What is open (windows, project, view, mods, floating browser), what was seen and the drafts are written there as they change, under the page's keys, on a thread of their own ([memory.rs](app/src/memory.rs)). A build run from its sources writes them only when `SNOWKITE_DATA` names a folder.
 
 ## Updates
 
 `app/src/desktop/update.rs` reads the releases the Electron app read (`latest-mac.yml`, `latest.yml`): it looks at launch and every hour, downloads, and replaces the app only when the user restarts from it or quits. It uses the system's own `curl`, `ditto` and `codesign`: the new app must meet the running one's designated requirement (identifier and signing team), so an ad hoc build is never updated. On Windows the installer is started with `--updated /S`, and `--force-run` to restart.
 
-Only an installed app looks: a `.app` bundle on macOS; on Windows the folder of the NSIS install, in a build made with `ATRIUM_VERSION=<the version>` set. There is no update on Linux. To try one, serve `latest/download/latest-mac.yml` and `download/v<version>/<zip>` from this computer and start the installed app with `ATRIUM_UPDATE_FEED=http://127.0.0.1:<port>` (only a server of this computer is accepted).
+Only an installed app looks: a `.app` bundle on macOS; on Windows the folder of the NSIS install, in a build made with `SNOWKITE_VERSION=<the version>` set. There is no update on Linux. To try one, serve `latest/download/latest-mac.yml` and `download/v<version>/<zip>` from this computer and start the installed app with `SNOWKITE_UPDATE_FEED=http://127.0.0.1:<port>` (only a server of this computer is accepted).
 
 ## Traps of Rune, already met
 

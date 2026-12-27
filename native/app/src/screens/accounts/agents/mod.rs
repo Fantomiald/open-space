@@ -6,17 +6,17 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::LazyLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use atrium_core::protocol::{self, ClientMessage, Message, Preferences, WorkerSignIn};
-use atrium_core::rules::custom_command::CustomCommandError;
-use atrium_core::rules::js;
-use atrium_core::state::{Change, desk, store, teams};
-use atrium_core::words::t;
 use rune::{Cx, El, TextEdit, TextStyle, Tx, col, el, row, text};
+use snowkite_core::protocol::{self, ClientMessage, Message, Preferences, WorkerSignIn};
+use snowkite_core::rules::custom_command::CustomCommandError;
+use snowkite_core::rules::js;
+use snowkite_core::state::{Change, desk, store, teams};
+use snowkite_core::words::t;
 
 use crate::icons::marks::agent_logo;
 use crate::kit::Copied;
 use crate::theme::{Colors, Theme, sizes};
-use crate::{Atrium, MAIN, Place};
+use crate::{MAIN, Place, Snowkite};
 
 mod accounts;
 mod catalog;
@@ -46,21 +46,21 @@ pub struct Agents {
     roles: BTreeMap<String, library::Role>,
 }
 
-fn preferences(app: &Atrium) -> &Preferences {
+fn preferences(app: &Snowkite) -> &Preferences {
     static NONE: LazyLock<Preferences> = LazyLock::new(Preferences::default);
     app.state.store.preferences().unwrap_or(&NONE)
 }
 
-fn status(app: &Atrium) -> &BTreeMap<String, WorkerSignIn> {
+fn status(app: &Snowkite) -> &BTreeMap<String, WorkerSignIn> {
     &app.state.store.home(None).worker_status
 }
 
 /// Asks for a change of the settings: false, and said, when the server is not there.
-fn set(app: &mut Atrium, preferences: Preferences, tx: &mut Tx) -> bool {
+fn set(app: &mut Snowkite, preferences: Preferences, tx: &mut Tx) -> bool {
     app.act(tx, |desk| desk.send(&ClientMessage::Preferences { preferences: Box::new(preferences) }))
 }
 
-fn make_default(app: &mut Atrium, cli: &str, tx: &mut Tx) {
+fn make_default(app: &mut Snowkite, cli: &str, tx: &mut Tx) {
     set(app, Preferences { default_provider: Some(cli.to_owned()), ..Preferences::default() }, tx);
 }
 
@@ -69,7 +69,7 @@ fn now() -> f64 {
 }
 
 /// Tells the server without a word when it is not there.
-fn tell(app: &Atrium, message: &ClientMessage) -> bool {
+fn tell(app: &Snowkite, message: &ClientMessage) -> bool {
     serde_json::to_value(message).is_ok_and(|message| app.outbox.send(&message))
 }
 
@@ -127,7 +127,7 @@ fn stack(gap: f32) -> El {
 }
 
 impl Place for Agents {
-    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         if cx.window_key().unwrap_or(MAIN) != MAIN {
             return None;
         }
@@ -138,7 +138,7 @@ impl Place for Agents {
         accounts::sheet(app, cx)
     }
 
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         match change {
             Change::Store(store::Change::Preferences) => accounts::follow(app),
             // it may have been installed elsewhere, on another server
@@ -155,7 +155,7 @@ impl Place for Agents {
         }
     }
 
-    fn heard(app: &mut Atrium, message: &str, _: &mut Tx) {
+    fn heard(app: &mut Snowkite, message: &str, _: &mut Tx) {
         if !message.contains("\"workerStatus\"") {
             return;
         }
@@ -165,7 +165,7 @@ impl Place for Agents {
         }
     }
 
-    fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
         if tx.window_key().unwrap_or(MAIN) != MAIN {
             return false;
         }

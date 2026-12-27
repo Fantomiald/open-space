@@ -163,7 +163,7 @@ pub async fn find_agents(tools: LaunchTools<'_>, env: &Environment) -> Vec<(Work
     found.await.into_iter().flatten().collect()
 }
 
-/// The adapter of Codex that Atrium ships, a script of Node; in the app, beside its archive.
+/// The adapter of Codex that Snowkite ships, a script of Node; in the app, beside its archive.
 pub fn codex_acp_script(root: &Path) -> Option<PathBuf> {
     let candidates = [root.join("codex-acp.mjs"), root.join("node_modules/@agentclientprotocol/codex-acp/dist/index.js")];
     let unpacked = |file: PathBuf| {
@@ -278,7 +278,7 @@ pub struct AcpDriverOptions {
     pub transport: Option<TransportOf>,
     /// [`WORKER_TIMEOUT`] when none
     pub timeout: Option<Duration>,
-    /// Atrium's key files: a call that names one ends the run, nothing of it reported
+    /// Snowkite's key files: a call that names one ends the run, nothing of it reported
     pub hidden: Vec<String>,
 }
 
@@ -494,7 +494,7 @@ impl Run {
         let wanted: Vec<&str> = known.iter().copied().filter(|id| asks(id)).collect();
         let picked = pick_mode(&session, &wanted);
         let forbidden = st().sessions.agent_forbidden_mode;
-        // an agent Atrium knows nothing about keeps its own default for a task; any other run that cannot take its mode does not run
+        // an agent Snowkite knows nothing about keeps its own default for a task; any other run that cannot take its mode does not run
         if picked.is_none() && driver.spec.lenient_modes && *kind == WorkerKind::Task {
             if let Some(own) = current_mode(&session).filter(|own| !own.is_empty() && !asks(own)) {
                 self.end(false, Some(forbidden(&own)), None);

@@ -1,4 +1,4 @@
-// One place of Atrium in the page and in the native window, on the same made up data, side by side in one picture:
+// One place of Snowkite in the page and in the native window, on the same made up data, side by side in one picture:
 // 1440 and 900 px wide, in French and English. No window opens. macOS, where headless.sh draws without the screen.
 //
 //   node native/tools/pictures.ts --place conversation --out <folder>
@@ -195,7 +195,7 @@ async function serve(here: Throwaway) {
   child.stderr!.on('data', hear);
   const [pair, root] = await until('the server to start', 90, () => {
     if (child.exitCode !== null) throw new Error(`the server stopped:\n${said}`);
-    const link = /ATRIUM_PAIR='([^']+)'/.exec(said)?.[1];
+    const link = /SNOWKITE_PAIR='([^']+)'/.exec(said)?.[1];
     const folder = /Its data is under (.+)\. In another terminal/.exec(said)?.[1];
     return link && folder ? [link, folder] : null;
   });
@@ -209,7 +209,7 @@ type Server = Awaited<ReturnType<typeof serve>>;
 async function build(here: Throwaway, project: string) {
   console.error('building the page and the window');
   await done(here.run(process.execPath, [path.join(project, 'node_modules/vite/bin/vite.js'), 'build', '--logLevel', 'error'], { cwd: project, stdio: 'pipe' }), 'the build of the page');
-  await done(here.run('cargo', ['build', '--release', '-p', 'atrium-rune', '--features', 'tooling'], { cwd: path.join(project, 'native'), stdio: 'inherit' }), 'the build of the window');
+  await done(here.run('cargo', ['build', '--release', '-p', 'snowkite-rune', '--features', 'tooling'], { cwd: path.join(project, 'native'), stdio: 'inherit' }), 'the build of the window');
 }
 
 /** The page in a headless Chrome, showing the server's session: what takes its picture and lays two side by side. */
@@ -285,7 +285,7 @@ async function windowPicture(here: Throwaway, project: string, server: Server, p
   }
   await done(here.run('/bin/sh', [path.join(project, 'native/headless.sh'), ...options], {
     // nothing of the user's is read by the window; cargo keeps its own folders
-    env: { ...process.env, ATRIUM_PAIR: server.pair, HOME: path.join(here.root, 'home'), CARGO_HOME: process.env.CARGO_HOME ?? path.join(os.homedir(), '.cargo'), RUSTUP_HOME: process.env.RUSTUP_HOME ?? path.join(os.homedir(), '.rustup') },
+    env: { ...process.env, SNOWKITE_PAIR: server.pair, HOME: path.join(here.root, 'home'), CARGO_HOME: process.env.CARGO_HOME ?? path.join(os.homedir(), '.cargo'), RUSTUP_HOME: process.env.RUSTUP_HOME ?? path.join(os.homedir(), '.rustup') },
     stdio: 'pipe',
   }), 'the window', 600);
   if (server.child.exitCode !== null) throw new Error('the server stopped');

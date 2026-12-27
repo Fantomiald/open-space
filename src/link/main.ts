@@ -2,7 +2,7 @@
 // any cookie. Plain DOM, no React, under a strict CSP. It reads the offer from the fragment (#<offerId>.<code>, never
 // sent to a server) and wipes it, makes the device's key (WebCrypto, not extractable) and a nonce, lets the user name
 // the phone, asks the computer, shows the 6 digits the computer shows too, then asks every 1.5 s until the computer
-// said yes (its device cookie comes, the key is kept, Open Space opens) or no.
+// said yes (its device cookie comes, the key is kept, Snowkite opens) or no.
 import { guessedDeviceName, MAX_DEVICE_NAME, spacedCode, verificationCode } from '../../shared/devices.ts';
 import { languageOf } from '../../shared/i18n.ts';
 import { link as en } from '../i18n/en/link.ts';
@@ -15,7 +15,7 @@ import '../design/link.css';
 const language = languageOf(navigator.languages);
 const words = language === 'fr' ? fr : en;
 document.documentElement.lang = language;
-document.title = `${words.title} · Atrium`;
+document.title = `${words.title} · Snowkite`;
 
 const POLL_MS = 1500;
 /** Network failures in a row before the page gives up asking. */
@@ -133,13 +133,13 @@ async function linkByTailscale(): Promise<boolean> {
   }
 }
 
-/** Set for the tab once the page sent a linked device back to Open Space: never twice in a row (no loop). */
+/** Set for the tab once the page sent a linked device back to Snowkite: never twice in a row (no loop). */
 const BACK_ONCE = 'open-space:link-back';
 
 /**
  * Sent here by the server (a page asked without a device it knows) or by the app (connection.ts relink). A launch from
  * the home screen comes from no site, so the browser keeps the device's SameSite=Strict cookie off that first load:
- * the page asks for a challenge (same site, the cookie goes) and a device the computer knows goes back to Open Space.
+ * the page asks for a challenge (same site, the cookie goes) and a device the computer knows goes back to Snowkite.
  * Otherwise this device is not linked, so the installed app's worker and what it kept go.
  */
 async function notLinked(reason: string | null) {

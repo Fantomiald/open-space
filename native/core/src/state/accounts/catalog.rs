@@ -15,7 +15,7 @@ pub struct Install {
     pub windows: Option<String>,
 }
 
-/// An agent of the ACP registry Atrium knows how to start, once its program is on this computer.
+/// An agent of the ACP registry Snowkite knows how to start, once its program is on this computer.
 #[derive(Debug, Clone, Deserialize)]
 pub struct CatalogAgent {
     pub id: String,

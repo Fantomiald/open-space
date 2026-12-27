@@ -1,4 +1,4 @@
-//! What Atrium knows, as a mod sees it (`src/state/mods.ts`): the quota, the costs, the pipeline it names, and
+//! What Snowkite knows, as a mod sees it (`src/state/mods.ts`): the quota, the costs, the pipeline it names, and
 //! what stands between it and its service (`src/state/mod-services.ts`). The sessions are in [`super::modview`].
 
 use jiff::tz::TimeZone;

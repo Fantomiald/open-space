@@ -4,24 +4,24 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 
-use atrium_core::net::link::{News, Outbox, news};
-use atrium_core::state::git::Source;
-use atrium_core::words::t;
 use futures::channel::mpsc::unbounded;
 use rune::{A11yAuditRule, Cx, El, Env, Ime, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{News, Outbox, news};
+use snowkite_core::state::git::Source;
+use snowkite_core::words::t;
 
 use crate::screens::git::panel::beside;
-use crate::{Atrium, frame};
+use crate::{Snowkite, frame};
 
 const URL: &str = "https://github.com/acme/web/pull/7";
 
-fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     frame(|app, cx| beside(app, "a", cx), app, cx)
 }
 
 struct Bench {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     up: Arc<AtomicBool>,
     sent: Receiver<String>,
     now: f64,
@@ -82,7 +82,7 @@ impl Bench {
     fn new(session: Value, repo: Value, github: bool) -> Self {
         let (outbox, up, sent) = Outbox::kept();
         let (_, waiting) = unbounded();
-        let mut rt = Runtime::new(Atrium::new(outbox, waiting, None, None), view, (480., 1400.), Env::new(true, 1.0));
+        let mut rt = Runtime::new(Snowkite::new(outbox, waiting, None, None), view, (480., 1400.), Env::new(true, 1.0));
         rt.window_focus(true);
         rt.frame(0.0);
         let mut bench = Self { rt, up, sent, now: 1.0 };

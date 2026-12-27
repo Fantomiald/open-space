@@ -164,7 +164,7 @@ impl Area for Machines {
 fn this_computer() -> String {
     let name = host_name();
     let end = name.len().checked_sub(".local".len()).filter(|&at| name.get(at..).is_some_and(|end| end.eq_ignore_ascii_case(".local")));
-    device_name(&name[..end.unwrap_or(name.len())].into()).unwrap_or_else(|| "Atrium".to_owned())
+    device_name(&name[..end.unwrap_or(name.len())].into()).unwrap_or_else(|| "Snowkite".to_owned())
 }
 
 #[cfg(unix)]

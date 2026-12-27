@@ -3,21 +3,21 @@
 
 use std::collections::HashMap;
 
-use atrium_core::protocol::{ClientMessage, Session, TeamRun};
-use atrium_core::rules::js;
-use atrium_core::rules::providers::{Capability, provider_can};
-use atrium_core::rules::session_names::display_name;
-use atrium_core::state::desk::{PanelView, TeamView};
-use atrium_core::state::list::machines::{reach_of, window_asks};
-use atrium_core::state::store::Connection;
-use atrium_core::state::teams::graph::LEAD;
-use atrium_core::state::thread::diff::changes_message;
-use atrium_core::state::thread::feed::{Subagent, SubagentStatus, last_new_page, published_pages};
-use atrium_core::state::workspace::computer::has_computer_tab;
-use atrium_core::state::{Change, Kind, desk, git as repositories, thread};
-use atrium_core::words::t;
 use rune::{Cx, El, PointerButton, PointerEvent, Shadow, TextEdit, Tx, col, el, row};
 use serde_json::{Value, json};
+use snowkite_core::protocol::{ClientMessage, Session, TeamRun};
+use snowkite_core::rules::js;
+use snowkite_core::rules::providers::{Capability, provider_can};
+use snowkite_core::rules::session_names::display_name;
+use snowkite_core::state::desk::{PanelView, TeamView};
+use snowkite_core::state::list::machines::{reach_of, window_asks};
+use snowkite_core::state::store::Connection;
+use snowkite_core::state::teams::graph::LEAD;
+use snowkite_core::state::thread::diff::changes_message;
+use snowkite_core::state::thread::feed::{Subagent, SubagentStatus, last_new_page, published_pages};
+use snowkite_core::state::workspace::computer::has_computer_tab;
+use snowkite_core::state::{Change, Kind, desk, git as repositories, thread};
+use snowkite_core::words::t;
 
 use crate::kit::buttons::{Button, Tone};
 use crate::kit::frames::ResizeHandle;
@@ -29,7 +29,7 @@ use crate::screens::simulator::view::Simulator;
 use crate::screens::window::{out, tabs as tabs_open};
 use crate::screens::{browser, claude_views, computer, files, git, pages, questions, terminal};
 use crate::theme::sizes;
-use crate::{Atrium, Panel, Place, icons};
+use crate::{Panel, Place, Snowkite, icons};
 
 mod chips;
 mod head;
@@ -127,7 +127,7 @@ impl SessionWindow {
 }
 
 /// Opens this under the head of a session, or closes what is open there.
-fn open(app: &mut Atrium, session: &str, what: Option<Opened>, tx: &Tx) {
+fn open(app: &mut Snowkite, session: &str, what: Option<Opened>, tx: &Tx) {
     app.session_window.open = what.map(|what| Open { session: session.to_owned(), window: tx.window_key().map(str::to_owned), what });
 }
 
@@ -183,25 +183,25 @@ fn is_side(view: &PanelView, team: bool) -> bool {
     }
 }
 
-fn find<'a>(app: &'a Atrium, id: &str) -> Option<&'a Session> {
+fn find<'a>(app: &'a Snowkite, id: &str) -> Option<&'a Session> {
     app.state.sessions().iter().find(|session| session.id == id)
 }
 
-fn run_of<'a>(app: &'a Atrium, session: &Session) -> Option<&'a TeamRun> {
+fn run_of<'a>(app: &'a Snowkite, session: &Session) -> Option<&'a TeamRun> {
     let id = &session.team.as_ref()?.run_id;
     app.state.teams.pipelines().runs.iter().find(|run| run.id == *id)
 }
 
 /// Whether a session has a simulator to show: its folder holds an app for one, or it runs one already. Never one of a
 /// machine: a folder of the same path here is not its own.
-fn has_simulator(app: &Atrium, session: &Session) -> bool {
+fn has_simulator(app: &Snowkite, session: &Session) -> bool {
     let all = &app.state.simulators;
     let drives = || can(&app.state.store, "simulator", None) && all.apps.folders().contains(&session.cwd);
     session.machine.is_none() && (all.all().contains_key(&session.id) || drives())
 }
 
 /// The view asked for, unless this session or this window no longer has it.
-fn asked_view(app: &Atrium, session: &Session) -> PanelView {
+fn asked_view(app: &Snowkite, session: &Session) -> PanelView {
     let store = &app.state.store;
     let there = |view: &PanelView| match view {
         PanelView::Computer => has_computer_tab(app.state.workspace.computers.support(), session),
@@ -213,7 +213,7 @@ fn asked_view(app: &Atrium, session: &Session) -> PanelView {
     Some(app.state.desk.ui().panel(&session.id)).filter(there).unwrap_or_default()
 }
 
-fn shown<'a>(app: &'a Atrium, id: &'a str, window_key: Option<&str>) -> Option<Shown<'a>> {
+fn shown<'a>(app: &'a Snowkite, id: &'a str, window_key: Option<&str>) -> Option<Shown<'a>> {
     let session = find(app, id)?;
     let window = app.session_window.windows.get(id)?;
     let run = run_of(app, session);
@@ -244,12 +244,12 @@ fn shown<'a>(app: &'a Atrium, id: &'a str, window_key: Option<&str>) -> Option<S
 
 /// Whether something else stands in the place of the conversation of `id`, in this window: a panel without room beside it,
 /// or a view of Claude Code.
-pub fn covers_talk(app: &Atrium, id: &str, window_key: Option<&str>) -> bool {
+pub fn covers_talk(app: &Snowkite, id: &str, window_key: Option<&str>) -> bool {
     shown(app, id, window_key).is_some_and(|shown| shown.view != PanelView::Thread && !shown.split())
 }
 
 impl Place for SessionWindow {
-    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         let here = cx.window_key().map(str::to_owned);
         if let Some(asked) = app.session_window.leaving.as_ref().filter(|asked| asked.window == here) {
             return leave::dialog(app, asked, cx);
@@ -265,7 +265,7 @@ impl Place for SessionWindow {
         Some(el().absolute(0.0, 0.0).w_full().h_full().children(layer))
     }
 
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         match change {
             Change::Desk(desk::Change::Shown | desk::Change::Out) => {
                 hold(app);
@@ -288,7 +288,7 @@ impl Place for SessionWindow {
         }
     }
 
-    fn heard(app: &mut Atrium, message: &str, _: &mut Tx) {
+    fn heard(app: &mut Snowkite, message: &str, _: &mut Tx) {
         if let Some((session, changes)) = changes_message(message) {
             app.session_window.changes.insert(session, (changes.files.len(), changes.added, changes.removed));
         }
@@ -296,7 +296,7 @@ impl Place for SessionWindow {
 }
 
 /// Keeps something for each session some window draws, and lets go of the others.
-fn hold(app: &mut Atrium) {
+fn hold(app: &mut Snowkite) {
     let held = app.state.desk.held().to_vec();
     let share = app.state.desk.kept("splitShare").and_then(Value::as_f64).map(|share| share as f32);
     // the room of a pipeline, in the window of one of its sessions, has the tools of the one that leads
@@ -328,7 +328,7 @@ fn hold(app: &mut Atrium) {
 }
 
 /// What a window shows moved: the tool shown is one of those open, and a panel closed is no longer expanded.
-fn follow(app: &mut Atrium) {
+fn follow(app: &mut Snowkite) {
     for id in app.state.desk.held().to_vec() {
         let Some(session) = find(app, &id) else { continue };
         let view = asked_view(app, session);
@@ -347,7 +347,7 @@ fn follow(app: &mut Atrium) {
 
 /// Asks what each session changed, and its branch: as its window opens, after each of its turns, when a sub-agent comes
 /// or goes, when something moved in its repositories, and once its computer is back.
-fn ask(app: &mut Atrium, tx: &mut Tx) {
+fn ask(app: &mut Snowkite, tx: &mut Tx) {
     let mut messages = vec![];
     let store = &app.state.store;
     let live = store.connection() == Connection::Live;
@@ -376,7 +376,7 @@ fn ask(app: &mut Atrium, tx: &mut Tx) {
 
 /// The thread of a session moved: the pages it has, and a new one opens in the panel beside the conversation when a tool
 /// is open there. No panel opens by itself: without one, the button of the tools says it.
-fn read(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn read(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let items = app.state.items(id);
     let loaded = app.state.store.log(id).is_some_and(|log| log.loaded());
     let (pages, last) = (published_pages(items, id).len(), last_new_page(items));
@@ -398,12 +398,12 @@ fn read(app: &mut Atrium, id: &str, tx: &mut Tx) {
 }
 
 /// Shows this view of the session.
-fn show(app: &mut Atrium, id: &str, view: PanelView, tx: &mut Tx) {
+fn show(app: &mut Snowkite, id: &str, view: PanelView, tx: &mut Tx) {
     app.act(tx, |desk| desk.set_panel(id, view));
 }
 
 /// What the cross does: closes the window. An agent of a pipeline under way gives its place back to its group.
-fn hide(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn hide(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     if out::shown_in(app, tx.window_key()) == Some(id) {
         tx.close_window();
         return;
@@ -417,7 +417,7 @@ fn hide(app: &mut Atrium, id: &str, tx: &mut Tx) {
 }
 
 impl Panel for SessionWindow {
-    fn of(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
+    fn of(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
         let (pressed, focused, sized) = (id.to_owned(), id.to_owned(), id.to_owned());
         // a field's focus is in its `TextEdit`, one for all windows: it moves in a window behind too
         let in_front = cx.window_focused();
@@ -433,17 +433,17 @@ impl Panel for SessionWindow {
             .fill(c.work)
             .on_key_preview(crate::keys::over_field)
             // a press anywhere in the window is told to every column: only the one it fell in answers
-            .on_any_press(move |app: &mut Atrium, _: PointerButton, at: PointerEvent, tx: &mut Tx| {
+            .on_any_press(move |app: &mut Snowkite, _: PointerButton, at: PointerEvent, tx: &mut Tx| {
                 if at.x >= 0.0 && at.y >= 0.0 && at.x < at.w && at.y < at.h {
                     take_keyboard(app, &pressed, tx);
                 }
             })
-            .on_focus_within_change(move |app: &mut Atrium, within, tx: &mut Tx| {
+            .on_focus_within_change(move |app: &mut Snowkite, within, tx: &mut Tx| {
                 if within && in_front {
                     take_keyboard(app, &focused, tx);
                 }
             })
-            .on_layout(move |app: &mut Atrium, [_, _, width, _]: [f32; 4]| {
+            .on_layout(move |app: &mut Snowkite, [_, _, width, _]: [f32; 4]| {
                 let width = width - 2.0 * border;
                 // a width of 0 is a window out of sight, not a narrow one: its panel stays beside
                 if width > 0.0
@@ -477,12 +477,12 @@ impl Panel for SessionWindow {
 }
 
 /// The bar of a window takes the tabs carried over it.
-fn takes_tabs(app: &Atrium, shown: &Shown, window: El) -> El {
+fn takes_tabs(app: &Snowkite, shown: &Shown, window: El) -> El {
     if shown.detached { window } else { window.children(tabs_open::landing(app, shown.id)) }
 }
 
 /// The terminal of this session, while its panel is open and its computer has one.
-pub fn terminal_of(app: &Atrium, session: &Session, cx: &mut Cx<Atrium>) -> Option<El> {
+pub fn terminal_of(app: &Snowkite, session: &Session, cx: &mut Cx<Snowkite>) -> Option<El> {
     let (tabs, id) = (&app.state.workspace.tabs, &session.id);
     let there = tabs.shown(id) && (tabs.available() || session.machine.is_some());
     let height = (tabs.height() as f32).min(cx.window_size().1 * TERMINAL);
@@ -491,13 +491,13 @@ pub fn terminal_of(app: &Atrium, session: &Session, cx: &mut Cx<Atrium>) -> Opti
 
 /// The tool looked at in the room of a run, `lead` being the session that leads it; the conversation when it has no such
 /// tool.
-pub fn room_view(app: &Atrium, lead: &Session) -> PanelView {
+pub fn room_view(app: &Snowkite, lead: &Session) -> PanelView {
     let view = asked_view(app, lead);
     if tabs::all(app, lead).iter().any(|tool| tool.view == view) { view } else { PanelView::Thread }
 }
 
 /// The tabs over the panel of a room, `width` wide, beside its conversation (`split`) or in its place.
-pub fn room_tabs(app: &Atrium, lead: &Session, split: bool, several: bool, width: f32) -> El {
+pub fn room_tabs(app: &Snowkite, lead: &Session, split: bool, several: bool, width: f32) -> El {
     let Some(window) = app.session_window.windows.get(&lead.id) else { return el() };
     let view = PanelView::Flow;
     let shown = Shown { id: &lead.id, session: lead, window, view, side: true, roomy: split, detached: false, several, room: true, active: true, run: None, agents: vec![] };
@@ -505,21 +505,21 @@ pub fn room_tabs(app: &Atrium, lead: &Session, split: bool, several: bool, width
 }
 
 /// What is under the conversation is no wider than its lines, and in the middle as they are.
-fn under_thread(app: &Atrium, content: El) -> El {
+fn under_thread(app: &Snowkite, content: El) -> El {
     let most = app.look.choice().thread_width + 2.0 * sizes::SPACE_4;
     col().w_full().items_center().child(col().w_full().max_w(most).child(content))
 }
 
 /// The conversation, or the panel in its place, and the panel beside it. The elements around the conversation are the
 /// same whatever is beside: a list that moved in the tree would be a new one, back at its end.
-fn body(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
+fn body(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
     let (id, split) = (shown.id, shown.split());
     let theme = &app.look.theme;
     let agent = shown.agent();
     let back = agent.filter(|_| split || shown.view == PanelView::Thread).map(|_| {
         let session = id.to_owned();
         let back = Button::new(format!("agent-back-{id}"), t().focus.panel_chat).tone(Tone::Quiet).icon(icons::back());
-        let back = back.on_press(move |app: &mut Atrium, _: &mut Tx| {
+        let back = back.on_press(move |app: &mut Snowkite, _: &mut Tx| {
             if let Some(window) = app.session_window.window(&session) {
                 window.agent = None;
             }
@@ -562,16 +562,16 @@ fn body(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
     let taken = (width * shown.window.share.unwrap_or(0.5)).clamp(LEAST.0, most);
     let (moved, ended, reset) = (id.to_owned(), id.to_owned(), id.to_owned());
     let handle = ResizeHandle::new(&format!("split-{id}"), t().session.detail.resize_split, taken, LEAST.0..=most)
-        .on_move(move |app: &mut Atrium, size, _| {
+        .on_move(move |app: &mut Snowkite, size, _| {
             if let Some(window) = app.session_window.window(&moved) {
                 window.share = Some(size / window.width);
             }
         })
-        .on_end(move |app: &mut Atrium, tx| {
+        .on_end(move |app: &mut Snowkite, tx| {
             let share = app.session_window.window(&ended).and_then(|window| window.share);
             app.act(tx, |desk| desk.keep("splitShare", json!(share)));
         })
-        .on_reset(move |app: &mut Atrium, tx| {
+        .on_reset(move |app: &mut Snowkite, tx| {
             if let Some(window) = app.session_window.window(&reset) {
                 window.share = None;
             }
@@ -590,13 +590,13 @@ fn body(app: &Atrium, shown: &Shown, cx: &mut Cx<Atrium>) -> El {
 }
 
 /// The tool shown, under the tabs of those open, `width` wide.
-fn work(app: &Atrium, shown: &Shown, width: f32, cx: &mut Cx<Atrium>) -> El {
+fn work(app: &Snowkite, shown: &Shown, width: f32, cx: &mut Cx<Snowkite>) -> El {
     let section = col().key(format!("work-{}", shown.id)).role("region").label(t().focus.panel_tabs).h_full();
     section.child(tabs::bar(app, shown, width)).child(panel(app, shown, &shown.view, cx))
 }
 
 /// What a tool shows.
-fn panel(app: &Atrium, shown: &Shown, view: &PanelView, cx: &mut Cx<Atrium>) -> El {
+fn panel(app: &Snowkite, shown: &Shown, view: &PanelView, cx: &mut Cx<Snowkite>) -> El {
     let id = shown.id;
     let content = match view {
         PanelView::Files => files::Files::of(app, id, cx),
@@ -611,7 +611,7 @@ fn panel(app: &Atrium, shown: &Shown, view: &PanelView, cx: &mut Cx<Atrium>) -> 
     col().key(format!("panel-{id}-{}", tabs::name_of(view))).w_full().grow(1.0).min_h(0.0).child(content)
 }
 
-fn take_keyboard(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn take_keyboard(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     // one marked as unread is gone back to by a press in it, though it never lost the keyboard
     let there = app.state.desk.focused() == Some(id) && find(app, id).is_some_and(|session| !session.unread);
     // a window of its own leaves the main one as it was
@@ -622,18 +622,18 @@ fn take_keyboard(app: &mut Atrium, id: &str, tx: &mut Tx) {
 
 /// The button of Git in the head of a session, or of a pipeline's room: the lines it changed. It opens the panel, or
 /// closes it. Nothing without any change.
-pub fn git_button(app: &Atrium, session: &str, _: &mut Cx<Atrium>) -> El {
+pub fn git_button(app: &Snowkite, session: &str, _: &mut Cx<Snowkite>) -> El {
     tools::git(app, session, tools::Looks::default()).unwrap_or_else(el)
 }
 
 /// The button of the other tools there: the list of those the session has, with a point on it while one is at work or
 /// asks for something. What is picked opens in the panel.
-pub fn tools_button(app: &Atrium, session: &str, _: &mut Cx<Atrium>) -> El {
+pub fn tools_button(app: &Snowkite, session: &str, _: &mut Cx<Snowkite>) -> El {
     tools::list(app, session, &mut vec![])
 }
 
 /// Sends a new name; false when it cannot leave.
-fn rename(app: &mut Atrium, id: &str, name: String, tx: &mut Tx) -> bool {
+fn rename(app: &mut Snowkite, id: &str, name: String, tx: &mut Tx) -> bool {
     app.act(tx, |desk| desk.send(&ClientMessage::Rename { session_id: id.to_owned(), name }))
 }
 

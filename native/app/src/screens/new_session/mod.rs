@@ -5,19 +5,19 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, HashSet};
 use std::rc::Rc;
 
-use atrium_core::protocol::{ClientMessage, Effort, PermissionMode};
-use atrium_core::rules::providers::{Capability, provider_can};
-use atrium_core::state::desk::{self, NewSessionDraft, ToastKind};
-use atrium_core::state::store::{Connection, drafts::LAUNCHER_DRAFT};
-use atrium_core::state::{Change, State};
-use atrium_core::words::t;
 use rune::{Cx, El, TextEdit, Tx};
 use serde_json::json;
+use snowkite_core::protocol::{ClientMessage, Effort, PermissionMode};
+use snowkite_core::rules::providers::{Capability, provider_can};
+use snowkite_core::state::desk::{self, NewSessionDraft, ToastKind};
+use snowkite_core::state::store::{Connection, drafts::LAUNCHER_DRAFT};
+use snowkite_core::state::{Change, State};
+use snowkite_core::words::t;
 
 use crate::screens::composer::r#box::{self as message_box, Attached};
 use crate::screens::composer::dictation;
 use crate::screens::menus::{AUTO, TuneChange, Tuned, Who};
-use crate::{Atrium, MAIN, Place};
+use crate::{MAIN, Place, Snowkite};
 
 mod choice;
 #[cfg(test)]
@@ -136,7 +136,7 @@ fn shown(state: &State) -> bool {
 }
 
 /// Writes the words of the field, and keeps them for the next start of the app.
-fn write(app: &mut Atrium, words: &str, tx: &mut Tx) {
+fn write(app: &mut Snowkite, words: &str, tx: &mut Tx) {
     if app.new_session.edit.text != words {
         app.new_session.edit.replace_text(words);
     }
@@ -144,23 +144,23 @@ fn write(app: &mut Atrium, words: &str, tx: &mut Tx) {
 }
 
 /// Keeps what is typed for the next start.
-pub fn keep(app: &mut Atrium, tx: &mut Tx) {
+pub fn keep(app: &mut Snowkite, tx: &mut Tx) {
     let effects = app.state.write_draft(LAUNCHER_DRAFT, &app.new_session.edit.text);
     app.apply(effects, tx);
 }
 
 /// The field, for the lists of the message box.
-pub fn field(app: &Atrium) -> &TextEdit {
+pub fn field(app: &Snowkite) -> &TextEdit {
     &app.new_session.edit
 }
 
-pub fn field_mut(app: &mut Atrium) -> &mut TextEdit {
+pub fn field_mut(app: &mut Snowkite) -> &mut TextEdit {
     &mut app.new_session.edit
 }
 
 /// What dictation writes into: the words stay when the launcher goes.
 fn dictated() -> dictation::Field {
-    let write = |app: &mut Atrium, words: &str, caret, tx: &mut Tx| {
+    let write = |app: &mut Snowkite, words: &str, caret, tx: &mut Tx| {
         let edit = &mut app.new_session.edit;
         // an undo away, unlike `replace_text`
         edit.set_selection(0, edit.text.len());
@@ -181,22 +181,22 @@ fn dictated() -> dictation::Field {
 }
 
 /// The computer picked; none: this one.
-pub fn computer(app: &Atrium) -> Option<String> {
+pub fn computer(app: &Snowkite) -> Option<String> {
     Choice::of(app).machine.map(str::to_owned)
 }
 
 /// The folder, the computer and the agent a session would start on, for what the field offers.
-pub fn offering(app: &Atrium) -> (String, Option<String>, String) {
+pub fn offering(app: &Snowkite) -> (String, Option<String>, String) {
     let now = Choice::of(app);
     (now.cwd.to_owned(), now.machine.map(str::to_owned), now.provider)
 }
 
 /// The account a session would start on.
-pub fn account(app: &Atrium) -> String {
+pub fn account(app: &Snowkite) -> String {
     Choice::of(app).account()
 }
 
-fn choose_machine(app: &mut Atrium, machine: &str, tx: &mut Tx) {
+fn choose_machine(app: &mut Snowkite, machine: &str, tx: &mut Tx) {
     app.act(tx, |desk| desk.keep(MACHINE, json!(machine)));
     let kept = std::mem::take(&mut app.new_session.chosen);
     // a branch, a folder or an account is told apart by its computer, or is no matter on another one
@@ -205,7 +205,7 @@ fn choose_machine(app: &mut Atrium, machine: &str, tx: &mut Tx) {
     app.new_session.followed = false;
 }
 
-fn choose_who(app: &mut Atrium, who: Who) {
+fn choose_who(app: &mut Snowkite, who: Who) {
     if let Who::Agent(id) = &who
         && let Some(agent) = app.state.teams.agents().iter().find(|each| &each.agent.id == id)
     {
@@ -221,7 +221,7 @@ fn choose_who(app: &mut Atrium, who: Who) {
     app.new_session.followed = false;
 }
 
-fn tune(app: &mut Atrium, tuned: Tuned) {
+fn tune(app: &mut Snowkite, tuned: Tuned) {
     let now = Choice::of(app);
     let (provider, place) = (now.provider.clone(), now.place());
     let on_agent = now.on_agent();
@@ -262,7 +262,7 @@ fn tune(app: &mut Atrium, tuned: Tuned) {
     app.new_session.followed = false;
 }
 
-fn pick_conversation(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn pick_conversation(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let resume = &mut app.new_session.chosen.resume;
     if resume.as_deref() == Some(id) {
         *resume = None;
@@ -273,7 +273,7 @@ fn pick_conversation(app: &mut Atrium, id: &str, tx: &mut Tx) {
 }
 
 /// A "/" at the start of the words, a "@" at their end.
-fn insert(app: &mut Atrium, mark: char, tx: &mut Tx) {
+fn insert(app: &mut Snowkite, mark: char, tx: &mut Tx) {
     let text = &app.new_session.edit.text;
     let next = match mark {
         '/' if text.starts_with('/') => text.clone(),
@@ -286,19 +286,19 @@ fn insert(app: &mut Atrium, mark: char, tx: &mut Tx) {
 }
 
 /// The quotes left with the message.
-fn clear_quotes(app: &mut Atrium, tx: &mut Tx) {
+fn clear_quotes(app: &mut Snowkite, tx: &mut Tx) {
     let ((), effects) = app.state.edit(|state, effects| state.thread.quotes.clear(LAUNCHER_DRAFT, effects));
     app.apply(effects, tx);
 }
 
 /// It left: the launcher is as new.
-fn done(app: &mut Atrium, tx: &mut Tx) {
+fn done(app: &mut Snowkite, tx: &mut Tx) {
     write(app, "", tx);
     clear_quotes(app, tx);
     (app.new_session.chosen.resume, app.new_session.chosen.who) = (None, AUTO);
 }
 
-fn start(app: &mut Atrium, tx: &mut Tx) {
+fn start(app: &mut Snowkite, tx: &mut Tx) {
     let now = Choice::of(app);
     if !now.ready() {
         return;
@@ -341,7 +341,7 @@ fn start(app: &mut Atrium, tx: &mut Tx) {
 
 /// What was asked of this computer did not start, or nobody can say: it is in the field again, before what was typed
 /// since.
-fn give_back(app: &mut Atrium, tx: &mut Tx) {
+fn give_back(app: &mut Snowkite, tx: &mut Tx) {
     let Some(sent) = &app.new_session.sent else { return };
     if app.state.sessions().iter().any(|session| session.machine.is_none() && !sent.known.contains(&session.id)) {
         app.new_session.sent = None;
@@ -368,7 +368,7 @@ fn give_back(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// A request for a new session (its shortcut, the palette, the list) lands here.
-fn take_request(app: &mut Atrium, draft: NewSessionDraft, tx: &mut Tx) {
+fn take_request(app: &mut Snowkite, draft: NewSessionDraft, tx: &mut Tx) {
     let path = [draft.resume_in, draft.folder].into_iter().flatten().find(|path| !path.is_empty());
     // the one already picked keeps what was chosen on it
     if (path.is_some() || draft.machine.is_some()) && draft.machine != computer(app) {
@@ -385,7 +385,7 @@ fn take_request(app: &mut Atrium, draft: NewSessionDraft, tx: &mut Tx) {
 }
 
 /// Takes over what changed in the state, and asks the server what the launcher shows.
-fn follow(app: &mut Atrium, tx: &mut Tx) {
+fn follow(app: &mut Snowkite, tx: &mut Tx) {
     give_back(app, tx);
     let on = shown(&app.state);
     if on != app.new_session.shown {
@@ -439,7 +439,7 @@ fn follow(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// Asks what has waited long enough.
-fn ask(app: &mut Atrium, tx: &mut Tx) {
+fn ask(app: &mut Snowkite, tx: &mut Tx) {
     let (repo, conversations) = (app.new_session.repo.is_due(tx), app.new_session.conversations.is_due(tx));
     if !repo && !conversations {
         return;
@@ -457,11 +457,11 @@ fn ask(app: &mut Atrium, tx: &mut Tx) {
 }
 
 impl Place for NewSession {
-    fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         launcher(app, None, cx)
     }
 
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         app.new_session.followed = false;
         if *change == Change::Desk(desk::Change::Started) {
             // what left with it, and nothing written since
@@ -476,7 +476,7 @@ impl Place for NewSession {
         }
     }
 
-    fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, _: f64, tx: &mut Tx) -> bool {
         if tx.window_key().unwrap_or(MAIN) != MAIN {
             return false;
         }

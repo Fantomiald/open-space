@@ -1,16 +1,16 @@
 //! The handles of the stack: the gutters that share the room of the grid, and the sides and corners of a window left
 //! free.
 
-use atrium_core::state::desk::GridSizes;
-use atrium_core::state::layout::Rect;
-use atrium_core::state::layout::stack::{Columns, FOCUS_TILING as TILING};
-use atrium_core::state::layout::windows::{Edge, FOCUS_GAP, MIN_WINDOW, equal, heights_of, resize_track, widths_of};
-use atrium_core::words::t;
 use rune::{Cursor, Drag, El, Key, KeyEvent, Mods, Phase, Tx, el, row};
+use snowkite_core::state::desk::GridSizes;
+use snowkite_core::state::layout::Rect;
+use snowkite_core::state::layout::stack::{Columns, FOCUS_TILING as TILING};
+use snowkite_core::state::layout::windows::{Edge, FOCUS_GAP, MIN_WINDOW, equal, heights_of, resize_track, widths_of};
+use snowkite_core::words::t;
 
 use super::placed;
 use super::scene::Scene;
-use crate::Atrium;
+use crate::Snowkite;
 
 /// How far an arrow moves a gutter, as the other handles of the window.
 const NUDGE: f64 = 16.0;
@@ -56,7 +56,7 @@ fn moved(line: Line, columns: &Columns, sizes: Option<&GridSizes>, by: Option<f6
 }
 
 /// The gutters of the grid, pulled or moved by the arrows; a double click, or Enter, shares the room out evenly again.
-pub fn gutters(app: &Atrium, scene: &Scene) -> Vec<El> {
+pub fn gutters(app: &Snowkite, scene: &Scene) -> Vec<El> {
     let columns = &scene.columns;
     let size = scene.size();
     let across = columns.iter().take(columns.len().saturating_sub(1)).enumerate().map(|(at, ids)| {
@@ -72,7 +72,7 @@ pub fn gutters(app: &Atrium, scene: &Scene) -> Vec<El> {
     across.chain(down).map(|(line, id, rect)| gutter(app, scene, line, id, rect)).collect()
 }
 
-fn gutter(app: &Atrium, scene: &Scene, line: Line, id: &str, rect: Rect) -> El {
+fn gutter(app: &Snowkite, scene: &Scene, line: Line, id: &str, rect: Rect) -> El {
     let (c, words) = (&app.look.theme.colors, &t().common.stack);
     let pulled = app.stack.gutter.as_ref().is_some_and(|gutter| gutter.line == line);
     let sizes = app.state.desk.ui().grid_sizes.as_ref();
@@ -95,8 +95,8 @@ fn gutter(app: &Atrium, scene: &Scene, line: Line, id: &str, rect: Rect) -> El {
         .range_value((share * 100.0).round(), 0.0, 100.0)
         .focusable(true)
         .focus_ring(2.0, 0.0, c.focus)
-        .on_drag(move |app: &mut Atrium, drag: &mut Drag, tx| pull(app, line, drag, tx))
-        .on_key(move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| {
+        .on_drag(move |app: &mut Snowkite, drag: &mut Drag, tx| pull(app, line, drag, tx))
+        .on_key(move |app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| {
             if event.mods != Mods::default() {
                 return false;
             }
@@ -109,17 +109,17 @@ fn gutter(app: &Atrium, scene: &Scene, line: Line, id: &str, rect: Rect) -> El {
             share_out(app, line, by, tx);
             true
         })
-        .on_double_press(move |app: &mut Atrium, tx: &mut Tx| share_out(app, line, None, tx))
+        .on_double_press(move |app: &mut Snowkite, tx: &mut Tx| share_out(app, line, None, tx))
         .child(hair)
 }
 
-fn share_out(app: &mut Atrium, line: Line, by: Option<f64>, tx: &mut Tx) {
+fn share_out(app: &mut Snowkite, line: Line, by: Option<f64>, tx: &mut Tx) {
     let scene = Scene::of(app);
     let next = moved(line, &scene.columns, app.state.desk.ui().grid_sizes.as_ref(), by, scene.area);
     app.act(tx, |desk| desk.resize_grid(Some(next)));
 }
 
-fn pull(app: &mut Atrium, line: Line, drag: &mut Drag, tx: &mut Tx) {
+fn pull(app: &mut Snowkite, line: Line, drag: &mut Drag, tx: &mut Tx) {
     if drag.phase == Phase::Down {
         app.stack.gutter = Some(Pulled { line, columns: Scene::of(app).columns, before: app.state.desk.ui().grid_sizes.clone() });
         return;
@@ -139,7 +139,7 @@ fn pull(app: &mut Atrium, line: Line, drag: &mut Drag, tx: &mut Tx) {
 
 /// The sides and corners of a window left free, pulled to resize it: nothing is drawn, the pointer's shape shows them.
 /// They go in the window's own element, over what it holds. Not in the accessibility tree, as in the page.
-pub fn handles(key: &str, pulled: impl Fn(&mut Atrium, Edge, &mut Drag, &mut Tx) + Clone + 'static) -> El {
+pub fn handles(key: &str, pulled: impl Fn(&mut Snowkite, Edge, &mut Drag, &mut Tx) + Clone + 'static) -> El {
     let (out, corner) = (Some(-3.0), Some(12.0));
     let handles = EDGES.map(|(edge, name, cursor)| {
         let side = |here: bool, there: bool| {
@@ -163,7 +163,7 @@ pub fn handles(key: &str, pulled: impl Fn(&mut Atrium, Edge, &mut Drag, &mut Tx)
             _ => handle.size(14.0, 14.0),
         };
         let pulled = pulled.clone();
-        handle.on_drag(move |app: &mut Atrium, drag: &mut Drag, tx| pulled(app, edge, drag, tx))
+        handle.on_drag(move |app: &mut Snowkite, drag: &mut Drag, tx| pulled(app, edge, drag, tx))
     });
     el().key(key.to_owned()).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).paint_order(2).children(handles)
 }

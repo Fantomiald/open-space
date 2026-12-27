@@ -1,9 +1,9 @@
 //! An Android device in the panel: what main's page says and does with one (`src/command/SimulatorView.tsx`,
 //! `SimulatorSettings.tsx`), on a server that is made up.
 
-use atrium_core::words::t;
 use rune::Key;
 use serde_json::{Value, json};
+use snowkite_core::words::t;
 
 use crate::screens::simulator::eyes::tests::{Desk, device};
 

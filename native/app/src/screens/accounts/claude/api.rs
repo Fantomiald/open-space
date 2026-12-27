@@ -1,8 +1,8 @@
 //! An account paid by a key, or run on this computer (`shared/api-accounts.ts`): what each maker needs, and whether
 //! what is typed makes one. The server checks it again.
 
-use atrium_core::protocol::{AccountApi, ApiModels, ApiProvider};
-use atrium_core::rules::js;
+use snowkite_core::protocol::{AccountApi, ApiModels, ApiProvider};
+use snowkite_core::rules::js;
 
 pub const PROVIDERS: [ApiProvider; 7] =
     [ApiProvider::Anthropic, ApiProvider::Deepseek, ApiProvider::Openrouter, ApiProvider::Bedrock, ApiProvider::Ollama, ApiProvider::Lmstudio, ApiProvider::Custom];

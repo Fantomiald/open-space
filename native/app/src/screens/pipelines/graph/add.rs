@@ -5,13 +5,13 @@ use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use atrium_core::protocol::{ClientMessage, LibraryAgent, TeamInput, TeamMember};
-use atrium_core::rules::js;
-use atrium_core::state::teams::agents::{blank_agent, free_agent_name};
-use atrium_core::state::teams::edit;
-use atrium_core::state::teams::graph::START;
-use atrium_core::words::t;
 use rune::{El, Tx, col, el, text};
+use snowkite_core::protocol::{ClientMessage, LibraryAgent, TeamInput, TeamMember};
+use snowkite_core::rules::js;
+use snowkite_core::state::teams::agents::{blank_agent, free_agent_name};
+use snowkite_core::state::teams::edit;
+use snowkite_core::state::teams::graph::START;
+use snowkite_core::words::t;
 
 use super::board::{Did, PAUSE};
 use super::cards::{model_badge, wait_icon, wait_tone};
@@ -24,11 +24,11 @@ use crate::kit::Button;
 use crate::kit::shown::kbd;
 use crate::screens::shared::marks::session_face;
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 const WAITS: [&str; 4] = ["you", "pullRequest", "delay", "lead"];
 
-/// The agents whose name or job says these words, those that come with Atrium first.
+/// The agents whose name or job says these words, those that come with Snowkite first.
 fn found<'a>(agents: &'a [LibraryAgent], query: &str) -> Vec<&'a LibraryAgent> {
     let wanted = js::trim(query).to_lowercase();
     let says = |words: &str| words.to_lowercase().contains(&wanted);
@@ -36,7 +36,7 @@ fn found<'a>(agents: &'a [LibraryAgent], query: &str) -> Vec<&'a LibraryAgent> {
 }
 
 /// Adds the step this makes where it was asked, and opens it.
-fn put(app: &mut Atrium, id: &str, make: impl FnOnce(&TeamInput) -> TeamMember, tx: &mut Tx) {
+fn put(app: &mut Snowkite, id: &str, make: impl FnOnce(&TeamInput) -> TeamMember, tx: &mut Tx) {
     let Some(adding) = app.graph.boards.get(id).and_then(|board| board.ui.adding.clone()) else { return };
     let Some(team) = draft(app, id) else { return };
     let member = make(team);
@@ -44,7 +44,7 @@ fn put(app: &mut Atrium, id: &str, make: impl FnOnce(&TeamInput) -> TeamMember, 
     did(app, id, Did::Added(Box::new(next), step), tx);
 }
 
-fn of_library(app: &mut Atrium, id: &str, agent: &str, name: &str, tx: &mut Tx) {
+fn of_library(app: &mut Snowkite, id: &str, agent: &str, name: &str, tx: &mut Tx) {
     put(app, id, |team| TeamMember { agent: Some(agent.to_owned()), ..edit::new_member(team, &edit::free_name(team, name)) }, tx);
 }
 
@@ -58,7 +58,7 @@ fn random() -> f64 {
 }
 
 /// A new agent of the library, put in the pipeline at once. Nothing while the server is away.
-fn create(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn create(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let name = free_agent_name(app.state.teams.agents().iter().map(|each| each.agent.name.as_str()), t().teams.agents.new_name);
     let agent = blank_agent(&name, &mut random);
     let message = ClientMessage::SaveAgent { agent: agent.clone() };
@@ -88,7 +88,7 @@ pub fn panel(panel: &Panel, adding: &AddAt) -> El {
     let id = panel.id();
     let enter = first.clone();
     let search = panel.text("", Text::Search, own.search, |field| {
-        field.placeholder(own.search).icon(icons::search()).on_submit(move |app: &mut Atrium, tx| {
+        field.placeholder(own.search).icon(icons::search()).on_submit(move |app: &mut Snowkite, tx| {
             if let Some((agent, name)) = &enter {
                 of_library(app, &id, agent, name, tx);
             }
@@ -137,7 +137,7 @@ pub fn panel(panel: &Panel, adding: &AddAt) -> El {
         }));
     }
     let id = panel.id();
-    let make = Button::new(format!("create-agent-{id}"), own.create).icon(icons::plus()).on_press(move |app: &mut Atrium, tx: &mut Tx| create(app, &id, tx));
+    let make = Button::new(format!("create-agent-{id}"), own.create).icon(icons::plus()).on_press(move |app: &mut Snowkite, tx: &mut Tx| create(app, &id, tx));
     rows.push(el().w_full().pt(12.0).child(wide_button(make, panel.theme())));
     panel.scrolled(head, None, vec![col().role("menu").label(words.pick).w_full().gap(2.0).children(rows)])
 }
@@ -148,7 +148,7 @@ mod tests {
 
     #[test]
     fn two_new_agents_never_share_an_id() {
-        let ids: std::collections::BTreeSet<String> = (0..1000).map(|_| atrium_core::state::teams::agents::new_agent_id(&mut random)).collect();
+        let ids: std::collections::BTreeSet<String> = (0..1000).map(|_| snowkite_core::state::teams::agents::new_agent_id(&mut random)).collect();
         assert_eq!(ids.len(), 1000);
         assert!(ids.iter().all(|id| id.len() == 12));
     }

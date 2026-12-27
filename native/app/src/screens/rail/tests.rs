@@ -4,22 +4,22 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 
-use atrium_core::net::link::{News, Outbox};
-use atrium_core::protocol;
-use atrium_core::state::desk::{AddonsPage, View};
-use atrium_core::words::t;
 use futures::channel::mpsc::unbounded;
 use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime, col, row};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{News, Outbox};
+use snowkite_core::protocol;
+use snowkite_core::state::desk::{AddonsPage, View};
+use snowkite_core::words::t;
 
 use super::{rail, session_tags};
-use crate::Atrium;
+use crate::Snowkite;
 use crate::theme::sizes;
 
 const SESSIONS: [&str; 3] = ["a", "b", "c"];
 
 /// The rail beside the heads of three sessions and of a run of a pipeline.
-fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn body(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let mut heads = col().grow(1.0).gap(200.0);
     for id in SESSIONS.into_iter().chain(["run"]) {
         let tags = session_tags(app, id, cx);
@@ -28,20 +28,20 @@ fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     row().w_full().h_full().child(rail(app, None, cx)).child(heads)
 }
 
-fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     crate::frame(body, app, cx)
 }
 
 /// The head of a session whose window is `WIDTH` points wide.
-fn head<const WIDTH: u16>(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn head<const WIDTH: u16>(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let tags = session_tags(app, "a", cx);
     crate::frame(|_, _| col(), app, cx).child(row().absolute(0.0, 0.0).key("s-a").w(f32::from(WIDTH)).child(tags))
 }
 
-type Drawn = fn(&Atrium, &mut Cx<Atrium>) -> El;
+type Drawn = fn(&Snowkite, &mut Cx<Snowkite>) -> El;
 
 struct Bench {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     up: Arc<AtomicBool>,
     sent: Receiver<String>,
 }
@@ -54,12 +54,12 @@ impl Bench {
     fn of(view: Drawn, preferences: Value) -> Self {
         let (outbox, up, sent) = Outbox::kept();
         let (_, news) = unbounded();
-        let mut spec = AppSpec::<Atrium>::without_init("Rail", (1200., 900.), view);
+        let mut spec = AppSpec::<Snowkite>::without_init("Rail", (1200., 900.), view);
         spec.poll = Some(crate::poll);
         spec.on_key = Some(crate::key);
         spec.fonts = sizes::FONTS;
         spec.families = sizes::FAMILIES;
-        let mut rt = spec.with_state(Atrium::new(outbox, news, None, None)).headless_runtime((1200., 900.), Env::new(true, 1.0));
+        let mut rt = spec.with_state(Snowkite::new(outbox, news, None, None)).headless_runtime((1200., 900.), Env::new(true, 1.0));
         rt.window_focus(true);
         let mut bench = Self { rt, up, sent };
         let session = |id: &str| json!({ "id": id, "name": id, "title": format!("Session {id}"), "state": "wait", "cwd": format!("/work/{id}"), "tags": ["Pro"] });

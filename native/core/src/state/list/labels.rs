@@ -218,14 +218,14 @@ pub fn is_running(session: &Session) -> bool {
     matches!(session.state, Starting | Work | Perm)
 }
 
-/// The tools of Atrium's own server the user is asked about, by the names Claude Code gives them (shared/triggers.ts).
+/// The tools of Snowkite's own server the user is asked about, by the names Claude Code gives them (shared/triggers.ts).
 const SWITCH_BROWSER_TOOL: &str = "mcp__open-space__switch_browser";
 const KEEP_SIGNED_IN_TOOL: &str = "mcp__open-space__keep_signed_in";
 const WITH_APPROVAL_TOOL: &str = "mcp__open-space__with_approval";
 const USE_MAC_APPS_TOOL: &str = "mcp__open-space__use_mac_apps";
 const CONNECT_TOOL_TOOL: &str = "mcp__open-space__connect_tool";
 
-/// A permission's title: the tool's name, in words for Atrium's own.
+/// A permission's title: the tool's name, in words for Snowkite's own.
 pub fn permission_title(tool: &str) -> &str {
     let words = &t().composer.permission;
     match tool {

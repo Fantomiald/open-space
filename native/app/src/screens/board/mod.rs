@@ -1,10 +1,10 @@
 //! The notes of a folder (`BoardDialog.tsx`) and the recap of an absence (`RecapPage.tsx`).
 
-use atrium_core::protocol::{self, Message};
-use atrium_core::state::{Change, desk, store};
 use rune::{Cx, El, KeyEvent, Tx};
+use snowkite_core::protocol::{self, Message};
+use snowkite_core::state::{Change, desk, store};
 
-use crate::{Atrium, MAIN, Place};
+use crate::{MAIN, Place, Snowkite};
 
 mod notes;
 mod recap;
@@ -23,7 +23,7 @@ fn main_window(key: Option<&str>) -> bool {
 }
 
 /// Whether a dialog is open: the recap does not open over it, nor takes its keys.
-fn dialog(app: &Atrium) -> bool {
+fn dialog(app: &Snowkite) -> bool {
     let ui = app.state.desk.ui();
     ui.palette.is_some()
         || ui.usage_open
@@ -39,15 +39,15 @@ fn dialog(app: &Atrium) -> bool {
 }
 
 impl Place for Board {
-    fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         recap::page(app, cx)
     }
 
-    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         (app.board.notes.open && main_window(cx.window_key())).then(|| sheet::dialog(app, cx))
     }
 
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         match change {
             Change::Desk(desk::Change::Dialogs) | Change::Store(store::Change::Device) => notes::turned(app, tx),
             Change::Desk(desk::Change::Pages) => recap::turned(app),
@@ -57,7 +57,7 @@ impl Place for Board {
         }
     }
 
-    fn heard(app: &mut Atrium, message: &str, tx: &mut Tx) {
+    fn heard(app: &mut Snowkite, message: &str, tx: &mut Tx) {
         if !message.contains(r#""t":"note"#) {
             return;
         }
@@ -68,11 +68,11 @@ impl Place for Board {
         }
     }
 
-    fn poll(app: &mut Atrium, now: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
         main_window(tx.window_key()) && notes::poll(app, now, tx) | recap::poll(app, tx)
     }
 
-    fn key(app: &mut Atrium, event: &KeyEvent, tx: &mut Tx) -> bool {
+    fn key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
         main_window(tx.window_key()) && if app.board.notes.open { sheet::key(app, event, tx) } else { recap::key(app, event, tx) }
     }
 }

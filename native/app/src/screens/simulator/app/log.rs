@@ -3,17 +3,17 @@
 
 use std::borrow::Cow;
 
-use atrium_core::protocol::{AppLog, AppLogLevel, AppPhase, SimulatorApp, SimulatorAppAction};
-use atrium_core::state::simulator::app::{chosen, shown_logs, trouble_of};
-use atrium_core::words::t;
 use rune::time::LocalTime;
 use rune::{Cx, El, GrowthSpec, Key, KeyEvent, ScrollSpec, TextEdit, TextStyle, Tx, col, row, text};
+use snowkite_core::protocol::{AppLog, AppLogLevel, AppPhase, SimulatorApp, SimulatorAppAction};
+use snowkite_core::state::simulator::app::{chosen, shown_logs, trouble_of};
+use snowkite_core::words::t;
 
 use super::{NARROW, act, fill, log_key, open_of, shown, trouble, width_of};
 use crate::kit::frames::{empty, line};
 use crate::kit::{Button, Choice, Field, digits, icon_button, segmented};
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// The log of an app while it shows.
 #[derive(Default)]
@@ -43,16 +43,16 @@ fn field_key(session: &str) -> String {
     format!("simulator-app-searched-{session}")
 }
 
-fn log_of<'a>(app: &'a mut Atrium, session: &str) -> Option<&'a mut Log> {
+fn log_of<'a>(app: &'a mut Snowkite, session: &str) -> Option<&'a mut Log> {
     app.simulator_app.open.get_mut(session)?.log.as_mut()
 }
 
 /// It is open, and the errors of a launch are not over it.
-pub(super) fn is_shown(app: &Atrium, session: &str) -> bool {
+pub(super) fn is_shown(app: &Snowkite, session: &str) -> bool {
     !app.simulator_eyes.sheets.contains_key(session) && app.simulator_app.open.get(session).is_some_and(|open| open.log.is_some()) && !trouble::is_shown(app, session)
 }
 
-pub(super) fn toggle(app: &mut Atrium, session: &str, tx: &mut Tx) {
+pub(super) fn toggle(app: &mut Snowkite, session: &str, tx: &mut Tx) {
     let shows = is_shown(app, session);
     if trouble::is_shown(app, session) {
         trouble::toggle(app, session);
@@ -70,13 +70,13 @@ pub(super) fn toggle(app: &mut Atrium, session: &str, tx: &mut Tx) {
 }
 
 /// The lines to show, chosen again.
-pub(super) fn follow(app: &mut Atrium, session: &str) {
+pub(super) fn follow(app: &mut Snowkite, session: &str) {
     let Some(log) = app.simulator_app.open.get_mut(session).and_then(|open| open.log.as_mut()) else { return };
     let all = log.frozen.as_deref().unwrap_or_else(|| app.state.simulators.apps.log(session));
     log.lines = shown_logs(all, log.level.as_ref(), log.query.as_ref().map_or("", |query| &query.text));
 }
 
-fn search(app: &mut Atrium, session: &str, tx: &mut Tx) {
+fn search(app: &mut Snowkite, session: &str, tx: &mut Tx) {
     let Some(log) = log_of(app, session) else { return };
     if log.query.take().is_some() {
         tx.focus(search_key(session), tx.by_keys());
@@ -87,7 +87,7 @@ fn search(app: &mut Atrium, session: &str, tx: &mut Tx) {
     follow(app, session);
 }
 
-fn freeze(app: &mut Atrium, session: &str, tx: &mut Tx) {
+fn freeze(app: &mut Snowkite, session: &str, tx: &mut Tx) {
     let now = app.state.simulators.apps.log(session).to_vec();
     let Some(log) = log_of(app, session) else { return };
     log.frozen = if log.frozen.is_some() { None } else { Some(now) };
@@ -95,7 +95,7 @@ fn freeze(app: &mut Atrium, session: &str, tx: &mut Tx) {
     tx.scroll_to_bottom_instant(list_key(session));
 }
 
-fn clear(app: &mut Atrium, session: &str, tx: &mut Tx) {
+fn clear(app: &mut Snowkite, session: &str, tx: &mut Tx) {
     if let Some(log) = log_of(app, session) {
         log.frozen = None;
     }
@@ -105,7 +105,7 @@ fn clear(app: &mut Atrium, session: &str, tx: &mut Tx) {
 
 /// Under the screens; none while it is closed. `draft`: the message box the session is asked in, none where nothing can be
 /// written.
-pub fn log(app: &Atrium, session: &str, draft: Option<&str>, cx: &mut Cx<Atrium>) -> Option<El> {
+pub fn log(app: &Snowkite, session: &str, draft: Option<&str>, cx: &mut Cx<Snowkite>) -> Option<El> {
     if !is_shown(app, session) {
         return None;
     }
@@ -113,9 +113,9 @@ pub fn log(app: &Atrium, session: &str, draft: Option<&str>, cx: &mut Cx<Atrium>
     let log = app.simulator_app.open.get(session)?.log.as_ref()?;
     let (theme, words) = (&app.look.theme, &t().session.simulator.app);
     let c = &theme.colors;
-    let tool = |key: String, name: &str, icon: El, press: fn(&mut Atrium, &str, &mut Tx)| {
+    let tool = |key: String, name: &str, icon: El, press: fn(&mut Snowkite, &str, &mut Tx)| {
         let of = session.to_owned();
-        icon_button(key, name, icon).small().on_press(move |app: &mut Atrium, tx: &mut Tx| press(app, &of, tx))
+        icon_button(key, name, icon).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| press(app, &of, tx))
     };
     let title = (width_of(session, cx) > NARROW).then(|| text(words.log).font(TextStyle::new(sizes::TEXT_XS, sizes::SEMIBOLD)).color(c.text).nowrap().role("heading"));
     let count = |count: u64| if count > 0 { count.to_string() } else { String::new() };
@@ -127,7 +127,7 @@ pub fn log(app: &Atrium, session: &str, draft: Option<&str>, cx: &mut Cx<Atrium>
     let choices = vec![choice("all", filters.all, String::new()), choice("warn", filters.warn, count(launched.warned)), choice("error", filters.error, count(launched.failed))];
     let of = session.to_owned();
     let levels = segmented(&format!("simulator-app-levels-{session}"), words.log, choices, LEVELS.iter().position(|level| *level == log.level));
-    let levels = levels.on_choose(move |app: &mut Atrium, at, _: &mut Tx| {
+    let levels = levels.on_choose(move |app: &mut Snowkite, at, _: &mut Tx| {
         if let Some(log) = log_of(app, &of) {
             log.level.clone_from(&LEVELS[at]);
         }
@@ -147,9 +147,9 @@ pub fn log(app: &Atrium, session: &str, draft: Option<&str>, cx: &mut Cx<Atrium>
     let field = log.query.as_ref().map(|query| {
         let (of, changed, left) = (session.to_owned(), session.to_owned(), session.to_owned());
         let field = Field::new(field_key(session), words.search_log, query).placeholder(words.search_log).icon(icons::search());
-        let field = field.on_edit(move |app: &mut Atrium| open_of(app, &of).log.get_or_insert_default().query.get_or_insert_default());
-        let field = field.on_change(move |app: &mut Atrium, _: &mut Tx| follow(app, &changed));
-        let field = field.on_key(move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| {
+        let field = field.on_edit(move |app: &mut Snowkite| open_of(app, &of).log.get_or_insert_default().query.get_or_insert_default());
+        let field = field.on_change(move |app: &mut Snowkite, _: &mut Tx| follow(app, &changed));
+        let field = field.on_key(move |app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| {
             let leaves = event.key == Key::Escape;
             if leaves {
                 search(app, &left, tx);
@@ -174,7 +174,7 @@ pub fn log(app: &Atrium, session: &str, draft: Option<&str>, cx: &mut Cx<Atrium>
     let asks = draft.filter(|_| launched.failed > 0).map(|draft| {
         let (of, draft) = (session.to_owned(), draft.to_owned());
         let ask = Button::new(format!("simulator-app-ask-{session}"), words.ask_session).icon(icons::send_up());
-        let ask = ask.on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        let ask = ask.on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             let Some(name) = shown(app, &of).and_then(chosen).map(|app| app.name.clone()) else { return };
             let running = SimulatorApp { phase: AppPhase::Running, ..SimulatorApp::default() };
             let words = (t().session.simulator.app.ask_log)(&name, &trouble_of(&running, app.state.simulators.apps.log(&of)));
@@ -189,20 +189,20 @@ pub fn log(app: &Atrium, session: &str, draft: Option<&str>, cx: &mut Cx<Atrium>
 }
 
 /// Only those in view are built.
-fn lines(app: &Atrium, session: &str, log: &Log) -> El {
+fn lines(app: &Snowkite, session: &str, log: &Log) -> El {
     let c = &app.look.theme.colors;
     let (of, on) = (session.to_owned(), session.to_owned());
-    let line_of = |app: &'_ Atrium, session: &str, at: usize| app.simulator_app.open.get(session)?.log.as_ref()?.lines.get(at).cloned();
+    let line_of = |app: &'_ Snowkite, session: &str, at: usize| app.simulator_app.open.get(session)?.log.as_ref()?.lines.get(at).cloned();
     let rows = col().key(format!("simulator-app-rows-{session}")).w_full().pb(8.0).selection_group(true).growth(GrowthSpec::default()).virtual_rows(
         log.lines.len(),
         GUESS,
-        move |app: &Atrium, at| Cow::Owned(line_of(app, &of, at).map_or_else(|| format!("none-{at}"), |line| format!("line-{}", line.n))),
-        move |app: &Atrium, at| line_of(app, &on, at).map_or_else(rune::el, |line| written(app, &line)),
+        move |app: &Snowkite, at| Cow::Owned(line_of(app, &of, at).map_or_else(|| format!("none-{at}"), |line| format!("line-{}", line.n))),
+        move |app: &Snowkite, at| line_of(app, &on, at).map_or_else(rune::el, |line| written(app, &line)),
     );
     let key = list_key(session);
     let list = col().key(key.clone()).w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::stick_bottom()).focusable(true).focus_ring(2.0, -2.0, c.focus);
     let list = list.role("list").label(t().session.simulator.app.log);
-    list.on_key(move |_: &mut Atrium, event: &KeyEvent, tx: &mut Tx| scroll_key(&key, event, tx)).child(rows)
+    list.on_key(move |_: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| scroll_key(&key, event, tx)).child(rows)
 }
 
 fn scroll_key(list: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
@@ -216,7 +216,7 @@ fn scroll_key(list: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-fn written(app: &Atrium, line: &AppLog) -> El {
+fn written(app: &Snowkite, line: &AppLog) -> El {
     let c = &app.look.theme.colors;
     let font = sizes::SMALL.mono();
     let LocalTime { hour, minute, second, .. } = LocalTime::at(line.at as i64);

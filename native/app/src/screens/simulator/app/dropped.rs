@@ -4,17 +4,17 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use atrium_core::net::files::AppSent;
-use atrium_core::protocol::{SimulatorAppAction, SimulatorPhase};
-use atrium_core::state::simulator::app::{is_app, may_hold_app};
-use atrium_core::state::store::Connection;
-use atrium_core::words::t;
 use rune::{El, Tx, col, el, text};
+use snowkite_core::net::files::AppSent;
+use snowkite_core::protocol::{SimulatorAppAction, SimulatorPhase};
+use snowkite_core::state::simulator::app::{is_app, may_hold_app};
+use snowkite_core::state::store::Connection;
+use snowkite_core::words::t;
 
 use super::{act, is_android};
 use crate::kit::shown::progress;
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// How often what left is looked at.
 const LOOK: Duration = Duration::from_millis(100);
@@ -33,16 +33,16 @@ pub(super) fn holds_app(files: &[PathBuf]) -> bool {
 }
 
 /// The screen of the device `id`, which takes an app dropped on it.
-pub fn drop_target(app: &Atrium, id: &str, screen: El) -> El {
+pub fn drop_target(app: &Snowkite, id: &str, screen: El) -> El {
     let (dropped, over) = (id.to_owned(), id.to_owned());
     // the window has a place of its own for files, which lies on the panel: this one goes over it, only while
     // what may be an app is dragged: what is raised takes the pictures and the wheel from what is under
     let takes = el()
         .key(format!("simulator-drop-{id}"))
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .accepts_drag(|_: &Atrium, paths| holds_app(paths))
-        .on_drop_hover(move |app: &mut Atrium, on, _: &mut Tx| app.simulator_app.over = on.then(|| over.clone()))
-        .on_drop_files(move |app: &mut Atrium, paths, tx| {
+        .accepts_drag(|_: &Snowkite, paths| holds_app(paths))
+        .on_drop_hover(move |app: &mut Snowkite, on, _: &mut Tx| app.simulator_app.over = on.then(|| over.clone()))
+        .on_drop_files(move |app: &mut Snowkite, paths, tx| {
             app.simulator_app.over = None;
             if let Some(path) = paths.iter().find(|path| may_hold_app(path, path.is_dir())) {
                 send(app, &dropped, path.clone(), tx);
@@ -52,7 +52,7 @@ pub fn drop_target(app: &Atrium, id: &str, screen: El) -> El {
     col().w_full().grow(1.0).flex_basis(0.0).min_h(0.0).child(screen).child(takes.children(zone(app, id)))
 }
 
-fn zone(app: &Atrium, id: &str) -> Option<El> {
+fn zone(app: &Snowkite, id: &str) -> Option<El> {
     let (theme, words) = (&app.look.theme, &t().session.simulator.app);
     let c = &theme.colors;
     let sending = app.simulator_app.sending.get(id);
@@ -75,7 +75,7 @@ fn zone(app: &Atrium, id: &str) -> Option<El> {
     Some(zone.child(crate::kit::frames::empty_mark(icon, theme)).child(title).child(under))
 }
 
-fn send(app: &mut Atrium, id: &str, path: PathBuf, tx: &mut Tx) {
+fn send(app: &mut Snowkite, id: &str, path: PathBuf, tx: &mut Tx) {
     let words = &t().session.simulator.app;
     let android = is_android(app, id);
     if !is_app(&path, path.is_dir(), android) {
@@ -96,7 +96,7 @@ fn send(app: &mut Atrium, id: &str, path: PathBuf, tx: &mut Tx) {
 }
 
 /// Installs the apps that arrived whole, and says of the others that they did not; true while one is on its way.
-pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
+pub(super) fn poll(app: &mut Snowkite, tx: &mut Tx) -> bool {
     if app.simulator_app.sending.is_empty() {
         return false;
     }

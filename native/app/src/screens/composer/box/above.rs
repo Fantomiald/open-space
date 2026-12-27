@@ -2,19 +2,19 @@
 
 use std::time::Duration;
 
-use atrium_core::help::format::TimeWords;
-use atrium_core::protocol::{ClientMessage, PlanStatus, Preferences, Session, SessionState, TimeFormat};
-use atrium_core::rules::js;
-use atrium_core::rules::providers::{Capability, provider_can};
-use atrium_core::state::layout::out::parse_out;
-use atrium_core::state::list::labels::{ContextLevel, Words, context_level, is_running};
-use atrium_core::state::list::queue::is_paused;
-use atrium_core::state::teams::agents::agent_name;
-use atrium_core::state::thread::hints;
-use atrium_core::words::{locale, t};
 use rune::time::LocalTime;
 use rune::{Color, Cursor, Cx, El, Key, KeyEvent, ScrollSpec, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::help::format::TimeWords;
+use snowkite_core::protocol::{ClientMessage, PlanStatus, Preferences, Session, SessionState, TimeFormat};
+use snowkite_core::rules::js;
+use snowkite_core::rules::providers::{Capability, provider_can};
+use snowkite_core::state::layout::out::parse_out;
+use snowkite_core::state::list::labels::{ContextLevel, Words, context_level, is_running};
+use snowkite_core::state::list::queue::is_paused;
+use snowkite_core::state::teams::agents::agent_name;
+use snowkite_core::state::thread::hints;
+use snowkite_core::words::{locale, t};
 
 use super::files::{self, Over};
 use super::send::{self, Ask, tell};
@@ -29,24 +29,24 @@ use crate::screens::menus::{Item, MenuItems, menu_under, session_tune_menu};
 use crate::screens::shared::marks::{cache_band, can};
 use crate::screens::window::{out, session as session_window, stack};
 use crate::theme::sizes;
-use crate::{Atrium, Panel, icons};
+use crate::{Panel, Snowkite, icons};
 
 /// The room around the box in its window.
 const MARGIN: f32 = 16.0;
 
 /// Whether the window of this session is a small one: the conversation keeps its height.
-pub(super) fn compact(app: &Atrium, id: &str, cx: &Cx<Atrium>) -> bool {
+pub(super) fn compact(app: &Snowkite, id: &str, cx: &Cx<Snowkite>) -> bool {
     out::session_of(cx.window_key()).is_none() && stack::compact(app, id)
 }
 
 /// Whether the field of this session is one line: it is empty and without the keyboard, and something else than the
 /// conversation is looked at.
-pub(super) fn folded(app: &Atrium, id: &str, cx: &Cx<Atrium>) -> bool {
+pub(super) fn folded(app: &Snowkite, id: &str, cx: &Cx<Snowkite>) -> bool {
     let rests = app.message_box.drafts.get(id).is_none_or(|draft| !draft.fold.open && draft.edit.text.is_empty() && !draft.edit.is_composing() && draft.files.is_empty());
     rests && session_window::covers_talk(app, id, cx.window_key())
 }
 
-pub(super) fn composer(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
+pub(super) fn composer(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
     let c = &app.look.theme.colors;
     let draft = app.message_box.drafts.get(id);
     let focused = draft.is_some_and(|draft| draft.edit.focused);
@@ -75,18 +75,18 @@ pub(super) fn composer(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> El {
     let ground = el().w_full().radius(sizes::RADIUS_LG).fill(c.field).border(sizes::BORDER, if focused { c.tint_4 } else { c.tint_3 });
     let ground = ground.child(inside.radius(sizes::RADIUS_LG - 1.0).clip_rounded(sizes::RADIUS_LG - 1.0));
     let of = id.to_owned();
-    let ground = ground.on_focus_within_change(move |app: &mut Atrium, within, tx: &mut Tx| app.message_box.draft(&of).fold.focused(within, tx));
+    let ground = ground.on_focus_within_change(move |app: &mut Snowkite, within, tx: &mut Tx| app.message_box.draft(&of).fold.focused(within, tx));
     with_escape(id, col().key("composer").w_full().px(MARGIN).pb(MARGIN).child(files::taking(app, ground, id, Over::Box)))
 }
 
 fn with_escape(id: &str, composer: El) -> El {
     let of = id.to_owned();
-    composer.on_key_preview(move |app: &mut Atrium, event: &KeyEvent, tx: &mut Tx| escape(app, &of, event, tx))
+    composer.on_key_preview(move |app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| escape(app, &of, event, tx))
 }
 
 /// Escape is for the window, and the field keeps the keyboard: Rune would take it for itself, and leave the field. Not in
 /// the middle of a composition, nor with a list open over the field, which it closes.
-fn escape(app: &mut Atrium, id: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
+fn escape(app: &mut Snowkite, id: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
     let composing = app.message_box.drafts.get(id).is_some_and(|draft| draft.edit.is_composing());
     let own = event.key == Key::Escape && tx.text_focused() && !composing && offers::chosen(app, id).is_none() && session(app, id).is_some();
     if own {
@@ -101,7 +101,7 @@ fn escape(app: &mut Atrium, id: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
     own
 }
 
-fn above(app: &Atrium, session: &Session, folded: bool, cx: &mut Cx<Atrium>) -> Vec<El> {
+fn above(app: &Snowkite, session: &Session, folded: bool, cx: &mut Cx<Snowkite>) -> Vec<El> {
     let id = &session.id;
     let provider = session.provider.as_deref();
     let paused = is_paused(session);
@@ -124,7 +124,7 @@ fn above(app: &Atrium, session: &Session, folded: bool, cx: &mut Cx<Atrium>) -> 
     lines.extend(compact_hint(app, session).filter(|_| !noted && provider_can(provider, Capability::Compact)));
     if !noted && provider_can(provider, Capability::CacheTimer) {
         let (open, toggled) = (app.message_box.drafts.get(id).is_some_and(|draft| draft.cache_open), id.clone());
-        let toggle = move |app: &mut Atrium, open, _: &mut Tx| app.message_box.draft(&toggled).cache_open = open;
+        let toggle = move |app: &mut Snowkite, open, _: &mut Tx| app.message_box.draft(&toggled).cache_open = open;
         let band = cache_band(&format!("cache-{id}"), session, app.message_box.now, app.state.store.preferences(), open, &app.look.theme, clock(app), toggle);
         lines.extend(band);
     }
@@ -134,14 +134,14 @@ fn above(app: &Atrium, session: &Session, folded: bool, cx: &mut Cx<Atrium>) -> 
 
 /// What is right over the field of `id`, a session's or a pipeline's: a word of the dictation, then what leaves with the
 /// message, what it quotes and its files.
-pub fn over(app: &Atrium, id: &str, cx: &mut Cx<Atrium>) -> Vec<El> {
+pub fn over(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> Vec<El> {
     let note = col().key("box-dictation").w_full().child(dictation::note(app, &dictation::message(id)));
     [note].into_iter().chain(message::quotes(app, id, cx)).chain(files::strip(app, id)).collect()
 }
 
 /// The steps the agent gave itself, until all are done: the one it is at, and all of them once open
 /// (`src/command/PlanStrip.tsx`).
-fn plan(app: &Atrium, id: &str) -> Option<El> {
+fn plan(app: &Snowkite, id: &str) -> Option<El> {
     let plan = app.state.thread.plan(id);
     let done = plan.iter().filter(|step| step.status == PlanStatus::Completed).count();
     if done == plan.len() {
@@ -162,7 +162,7 @@ fn plan(app: &Atrium, id: &str) -> Option<El> {
         .child(digits(text(count.clone()).font(sizes::CAPTION).color(c.text_muted)).a11y_hidden());
     let toggled = id.to_owned();
     let title = headless::Button::new(ring(title, theme).key(format!("plan-{id}"))).label(format!("{words}, {count}, {current}")).expanded(open);
-    let title = title.on_press(move |app: &mut Atrium, _: &mut Tx| {
+    let title = title.on_press(move |app: &mut Snowkite, _: &mut Tx| {
         let open = &mut app.message_box.draft(&toggled).plan_open;
         *open = !*open;
     });
@@ -186,7 +186,7 @@ fn plan(app: &Atrium, id: &str) -> Option<El> {
 }
 
 /// Claude refused the account of this session, which waits: whose, and the way back in when it is here.
-fn signed_out(app: &Atrium, session: &Session) -> El {
+fn signed_out(app: &Snowkite, session: &Session) -> El {
     let c = &app.look.theme.colors;
     let words = &t().composer.composer;
     let id = session.account.as_deref().unwrap_or_default();
@@ -205,7 +205,7 @@ fn signed_out(app: &Atrium, session: &Session) -> El {
 }
 
 /// What was sent during a turn and waits for its end.
-fn queue(app: &Atrium, session: &Session) -> Option<El> {
+fn queue(app: &Snowkite, session: &Session) -> Option<El> {
     let queued: Vec<_> = session.queued.iter().flatten().filter(|message| !message.quiet).collect();
     if queued.is_empty() {
         return None;
@@ -227,7 +227,7 @@ fn queue(app: &Atrium, session: &Session) -> Option<El> {
         let now = Button::new(format!("queue-now-{id}"), if busy { words.send_now } else { words.send }).tone(Tone::Primary).small();
         let now = if busy { now.help(words.send_now_title) } else { now };
         head = head.child(
-            now.on_press(move |app: &mut Atrium, tx: &mut Tx| {
+            now.on_press(move |app: &mut Snowkite, tx: &mut Tx| {
                 tell(app, &message, tx);
             })
             .build(theme),
@@ -241,10 +241,10 @@ fn queue(app: &Atrium, session: &Session) -> Option<El> {
             Some(row().items_center().gap(2.0).role("note").label(words.clone()).help(words).child(icons::sized(icon, sizes::ICON_SM).color(c.text_muted)).child(number))
         };
         let (session, queue, said) = (id.clone(), message.id.clone(), message.text.clone());
-        let unqueue = move |app: &mut Atrium, tx: &mut Tx| tell(app, &ClientMessage::Unqueue { session_id: session.clone(), queue_id: queue.clone() }, tx);
+        let unqueue = move |app: &mut Snowkite, tx: &mut Tx| tell(app, &ClientMessage::Unqueue { session_id: session.clone(), queue_id: queue.clone() }, tx);
         let (remove, session) = (unqueue.clone(), id.clone());
         let edit = icon_button(format!("queue-edit-{}", message.id), words.edit_label, icons::pencil()).help(words.edit).small();
-        let edit = edit.on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        let edit = edit.on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             if !unqueue(app, tx) {
                 return;
             }
@@ -253,7 +253,7 @@ fn queue(app: &Atrium, session: &Session) -> Option<El> {
             super::focus(app, &session, tx);
         });
         let off = icon_button(format!("queue-remove-{}", message.id), words.remove_label, icons::close()).help(words.remove).small();
-        let off = off.on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        let off = off.on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             remove(app, tx);
         });
         let tools = row().gap(4.0).group_opacity(0.0, 1.0).child(edit.build(theme)).child(off.build(theme));
@@ -290,7 +290,7 @@ struct Banner {
 }
 
 impl Banner {
-    fn build(self, app: &Atrium, actions: impl IntoIterator<Item = El>) -> El {
+    fn build(self, app: &Snowkite, actions: impl IntoIterator<Item = El>) -> El {
         let c = &app.look.theme.colors;
         let words = text(self.words.clone()).font(sizes::SMALL).color(c.text_secondary).a11y_hidden();
         let words = if self.long { words.wrap() } else { words.truncate() };
@@ -304,7 +304,7 @@ impl Banner {
 }
 
 /// A small button in the colour of its banner.
-fn action(app: &Atrium, key: String, icon: Option<El>, words: &str, help: Option<&str>, tone: Color, message: ClientMessage) -> El {
+fn action(app: &Snowkite, key: String, icon: Option<El>, words: &str, help: Option<&str>, tone: Color, message: ClientMessage) -> El {
     let label = TextStyle::new(sizes::TEXT_XS, sizes::SEMIBOLD);
     let body = row().h(sizes::HEIGHT_SMALL).px(8.0).gap(4.0).items_center().radius(sizes::RADIUS_SM).fill(tone.alpha(0.12)).hover_fill(tone.alpha(0.2)).cursor(Cursor::Pointer);
     let body = body.children(icon.map(|icon| icons::sized(icon, sizes::ICON_SM).color(tone)));
@@ -314,13 +314,13 @@ fn action(app: &Atrium, key: String, icon: Option<El>, words: &str, help: Option
     }
     headless::Button::new(body)
         .label(words.to_owned())
-        .on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        .on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             tell(app, &message, tx);
         })
         .build()
 }
 
-fn home_preferences<'a>(app: &'a Atrium, session: &Session) -> Option<&'a Preferences> {
+fn home_preferences<'a>(app: &'a Snowkite, session: &Session) -> Option<&'a Preferences> {
     app.state.store.home(session.machine.as_deref()).preferences.as_deref().or(app.state.store.preferences())
 }
 
@@ -333,7 +333,7 @@ fn here(session: &Session) -> &str {
 }
 
 /// A usage limit paused the session: whose, until when, and the ways not to wait.
-fn pause(app: &Atrium, session: &Session, until: f64) -> El {
+fn pause(app: &Snowkite, session: &Session, until: f64) -> El {
     let c = &app.look.theme.colors;
     let words = &t().composer.composer;
     let preferences = home_preferences(app, session);
@@ -348,7 +348,7 @@ fn pause(app: &Atrium, session: &Session, until: f64) -> El {
     banner.build(app, relay.into_iter().chain([again]))
 }
 
-fn logo(app: &Atrium, provider: &str) -> El {
+fn logo(app: &Snowkite, provider: &str) -> El {
     let c = &app.look.theme.colors;
     let color = match provider {
         "claude" => c.text_secondary,
@@ -362,7 +362,7 @@ fn logo(app: &Atrium, provider: &str) -> El {
 }
 
 /// A switch of agent waits for the end of the turn: it says so, and the current agent can be kept.
-fn switching(app: &Atrium, session: &Session) -> Option<El> {
+fn switching(app: &Snowkite, session: &Session) -> Option<El> {
     let to = &session.pending_switch.as_ref()?.to;
     let words = &t().composer.composer;
     let name = agent_name(to, app.state.store.home(session.machine.as_deref()).preferences.as_deref());
@@ -380,7 +380,7 @@ fn switching(app: &Atrium, session: &Session) -> Option<El> {
 }
 
 /// A usage limit made the session leave its agent: until when, then the offer to go back or stay.
-fn origin(app: &Atrium, session: &Session) -> Option<El> {
+fn origin(app: &Snowkite, session: &Session) -> Option<El> {
     let origin = session.limit_origin.as_ref()?;
     let ink = app.look.theme.colors.text_secondary;
     let words = &t().composer.composer;
@@ -398,7 +398,7 @@ fn origin(app: &Atrium, session: &Session) -> Option<El> {
 }
 
 /// Says when a long conversation is worth compacting, with the button that does it, told what to keep.
-fn compact_hint(app: &Atrium, session: &Session) -> Option<El> {
+fn compact_hint(app: &Snowkite, session: &Session) -> Option<El> {
     let theme = &app.look.theme;
     let (level, tone) = match context_level(session.context.as_ref())? {
         ContextLevel::Calm => return None,
@@ -415,7 +415,7 @@ fn compact_hint(app: &Atrium, session: &Session) -> Option<El> {
     let banner = Banner { key: "box-compact", icon: icons::alert().color(tone), words: (words.level)(&(t().common.percent)(percent)), tone: Some(tone), long: false, role: "note" };
     let asked = ClientMessage::Send { session_id: session.id.clone(), text: words.compact_command.to_owned(), images: None, files: None };
     let compact = action(app, format!("compact-{}", session.id), None, words.compact, None, tone, asked);
-    let hide = icon_button(format!("compact-hide-{}", session.id), words.hide, icons::close()).small().on_press(move |app: &mut Atrium, tx: &mut Tx| {
+    let hide = icon_button(format!("compact-hide-{}", session.id), words.hide, icons::close()).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         let mut closed = closed_hints(app);
         hints::close_compact(&mut closed, &hint);
         app.act(tx, |desk| desk.keep(hints::KEY, closed.into()));
@@ -423,11 +423,11 @@ fn compact_hint(app: &Atrium, session: &Session) -> Option<El> {
     Some(banner.build(app, [compact, hide.build(theme)]))
 }
 
-fn closed_hints(app: &Atrium) -> Vec<String> {
+fn closed_hints(app: &Snowkite) -> Vec<String> {
     app.state.desk.kept(hints::KEY).and_then(|kept| serde_json::from_value(kept.clone()).ok()).unwrap_or_default()
 }
 
-fn under(app: &Atrium, session: &Session, folded: bool, cx: &mut Cx<Atrium>) -> El {
+fn under(app: &Snowkite, session: &Session, folded: bool, cx: &mut Cx<Snowkite>) -> El {
     let id = &session.id;
     let line = row().key("box-under").items_center();
     if folded {
@@ -446,13 +446,13 @@ fn under(app: &Atrium, session: &Session, folded: bool, cx: &mut Cx<Atrium>) -> 
 
 /// The tools under the field of `id`, a session's or a pipeline's (`src/command/ComposerTools.tsx`): "+", the
 /// microphone, then `more` at their end, all but the microphone out of its way while it listens.
-pub fn tools(app: &Atrium, id: &str, more: Vec<El>, cx: &mut Cx<Atrium>) -> El {
+pub fn tools(app: &Snowkite, id: &str, more: Vec<El>, cx: &mut Cx<Snowkite>) -> El {
     let tools = row().key(format!("tools-{id}")).grow(1.0).min_w(0.0).items_center().gap(4.0).child(add_menu(app, id)).child(Dictation::of(app, id, cx));
     if dictation::busy(app, id) { tools } else { tools.child(el().grow(1.0)).children(more) }
 }
 
 /// "+" of a box: files, commands, a session to name.
-pub fn add_menu(app: &Atrium, id: &str) -> El {
+pub fn add_menu(app: &Snowkite, id: &str) -> El {
     let key = format!("add-{id}");
     let button = icon_button(format!("{key}-trigger"), t().composer.attachments.add, icons::plus()).build(&app.look.theme);
     let (id, grouped) = (id.to_owned(), session(app, id).is_none());
@@ -461,7 +461,7 @@ pub fn add_menu(app: &Atrium, id: &str) -> El {
         let (chosen, named, asked) = (id.clone(), id.clone(), id.clone());
         MenuItems::new(words.add)
             .item(Item::new(words.attach).key(format!("{key}-files")).icon(icons::paperclip()).on_select(move |_, tx| files::choose(&chosen, tx)))
-            .item(Item::new(words.commands).key(format!("{key}-commands")).icon(icons::slash_command()).shortcut("/").on_select(move |app: &mut Atrium, tx| match grouped {
+            .item(Item::new(words.commands).key(format!("{key}-commands")).icon(icons::slash_command()).shortcut("/").on_select(move |app: &mut Snowkite, tx| match grouped {
                 // the palette's commands are those of a session: the group's box takes the "/" instead
                 true => field::command(app, &asked, tx),
                 false => app.act(tx, |desk| desk.open_palette(Some("/"))),
@@ -471,7 +471,7 @@ pub fn add_menu(app: &Atrium, id: &str) -> El {
 }
 
 /// While it works and nothing is written, the button stops it (Escape too); a message written joins the turn.
-fn send_button(app: &Atrium, session: &Session) -> El {
+fn send_button(app: &Snowkite, session: &Session) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let key = format!("send-{}", session.id);
@@ -485,7 +485,7 @@ fn send_button(app: &Atrium, session: &Session) -> El {
         let body = if starting { body.opacity(0.4) } else { body.cursor(Cursor::Pointer) };
         let stop = headless::Button::new(ring(body, theme).help(words.interrupt_title).key(key)).label(words.interrupt).disabled(starting);
         return stop
-            .on_press(move |app: &mut Atrium, tx: &mut Tx| {
+            .on_press(move |app: &mut Snowkite, tx: &mut Tx| {
                 tell(app, &ClientMessage::Interrupt { session_id: id.clone() }, tx);
             })
             .build();
@@ -495,12 +495,12 @@ fn send_button(app: &Atrium, session: &Session) -> El {
         Ask::Shell(_) => words.run,
         Ask::Aside(_) => words.ask_aside,
         Ask::Message if stopped => words.resume_and_send,
-        // one of Atrium's own commands does not wait for the end of the turn
+        // one of Snowkite's own commands does not wait for the end of the turn
         Ask::Message if send::busy(session) && send::own(app, session).is_none() => words.queue,
         Ask::Message => words.send,
     };
     let send = icon_button(key, label, icons::sized(icons::send_up(), sizes::ICON_MD)).tone(Tone::Primary).disabled(!ready);
-    send.on_press(move |app: &mut Atrium, tx: &mut Tx| {
+    send.on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         send::submit(app, &id, tx);
         super::focus(app, &id, tx);
     })
@@ -530,7 +530,7 @@ fn pause_time(until: f64, now: f64) -> String {
 }
 
 /// A time of day as the user has it written, from milliseconds.
-pub(super) fn clock(app: &Atrium) -> impl Fn(f64) -> String + 'static {
+pub(super) fn clock(app: &Snowkite) -> impl Fn(f64) -> String + 'static {
     let format = app.state.store.preferences().and_then(|preferences| preferences.time_format.clone());
     let twelve = match format {
         Some(TimeFormat::H12) => true,
@@ -544,7 +544,7 @@ pub(super) fn clock(app: &Atrium) -> impl Fn(f64) -> String + 'static {
 }
 
 /// Moves on the time of what counts down above a box: each second for the cache, each minute for a pause.
-pub(super) fn poll(app: &mut Atrium, tx: &mut Tx) -> bool {
+pub(super) fn poll(app: &mut Snowkite, tx: &mut Tx) -> bool {
     let cache = app.state.store.preferences().is_some_and(|preferences| preferences.cache_timer == Some(true));
     let held = |session: &&Session| app.message_box.shown.contains(&session.id);
     let step = app.state.sessions().iter().filter(held).fold(None, |step: Option<f64>, session| match session {

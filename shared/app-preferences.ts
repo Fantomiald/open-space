@@ -33,7 +33,7 @@ export interface AppPreferences {
   /** the Claude model that writes commit messages and pull requests */
   gitModel: GitModel;
   gitDraft: boolean;
-  /** what the branches Atrium makes start with ('' : nothing) */
+  /** what the branches Snowkite makes start with ('' : nothing) */
   branchPrefix: string;
   /** the folder that holds the worktrees, one subfolder per repository ('' : <repo>/.claude/worktrees) */
   worktreesFolder: string;

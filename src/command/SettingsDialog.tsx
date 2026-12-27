@@ -54,7 +54,7 @@ import { AboutHero, AboutPrograms, AgentsCheckup, CheckAgain, ToolsCheckup } fro
 import { MERGE_METHODS } from '../../shared/git.ts';
 import { TAG_FALLBACKS } from '../../shared/tags.ts';
 
-export const REPOSITORY = 'https://github.com/Fantomiald/open-space';
+export const REPOSITORY = 'https://github.com/Fantomiald/snowkite';
 
 /** The rows of the agents, kept in Settings > Accounts itself: a search finds them and opens that section. */
 const ACCOUNT_ROWS: ReadonlySet<string> = new Set([...BUILT_IN_CLIS.flatMap((cli) => [workerKey(cli), workerModelKey(cli)]), 'agents', 'defaultProvider', 'providerFallback', 'providerFallbackOrder', 'imageAgent', 'imageRelay']);
@@ -101,12 +101,12 @@ const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group
   folders: [['places', ['roots', 'defaultFolder']], ['files', ['journalFolder']]],
   worktrees: [['creation', ['isolate', 'branchPrefix', 'worktreesFolder']], ['scripts', ['projectScripts']], ['cleanup', ['cleanWorktreesDays']]],
   git: [['commits', ['gitSuggest', 'gitModel', 'gitStyle', 'gitRule']], ['pullRequests', ['gitDraft', 'gitReview', 'gitMerge', 'gitPullRule']]],
-  // what starts sessions without the user at the keyboard, and the chat bots and programs that reach Open Space (body())
+  // what starts sessions without the user at the keyboard, and the chat bots and programs that reach Snowkite (body())
   connections: [['automata', ['automata', 'automataPaused', 'runPermissionMinutes', 'hooksAddress', 'automataFolder']]],
   about: [],
 };
 
-/** At the top of the settings while the Mac app downloads a new Open Space, then to restart on it. */
+/** At the top of the settings while the Mac app downloads a new Snowkite, then to restart on it. */
 function AppUpdateBanner() {
   const update = useSessions((s) => s.appUpdate);
   // the Mac app restarts from the computer only
@@ -322,7 +322,7 @@ function SettingsEditor() {
   const matches = useMemo(() => (query.trim() ? settingEntries(scope).filter((entry) => matchesAll(`${entry.label} ${entry.sectionLabel} ${entry.words}`, query)) : null), [query, scope]);
 
   const setClaude = <K extends keyof ClaudeSettings>(key: K, value: ClaudeSettings[K]) => change({ claude: withSetting(draft.claude, key, value, claudeDefaults[key]) });
-  /** Under a Claude Code row that Open Space sets: Claude Code's own value, and the way back to it. */
+  /** Under a Claude Code row that Snowkite sets: Claude Code's own value, and the way back to it. */
   const inheritButton = (key: keyof ClaudeSettings, shown: string) => draft.claude[key] !== undefined && (
     <button type="button" className="cp-prefs__inherit" onClick={() => setClaude(key, undefined)}>{words.inherit(shown)}</button>
   );

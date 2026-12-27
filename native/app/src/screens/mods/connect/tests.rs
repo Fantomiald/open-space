@@ -3,18 +3,18 @@
 
 use std::sync::mpsc::Receiver;
 
-use atrium_core::Part;
-use atrium_core::net::link::{News, Outbox, news};
-use atrium_core::state::desk::Click;
-use atrium_core::words;
 use futures::channel::mpsc::unbounded;
 use rune::{Env, Key, KeyEvent, Mods, Runtime, Tx};
 use serde_json::{Value, json};
+use snowkite_core::Part;
+use snowkite_core::net::link::{News, Outbox, news};
+use snowkite_core::state::desk::Click;
+use snowkite_core::words;
 
-use crate::{Atrium, app};
+use crate::{Snowkite, app};
 
 struct Bench {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     sent: Receiver<String>,
 }
 
@@ -42,7 +42,7 @@ impl Bench {
         words::follow(Some("en"));
         let (outbox, _, sent) = Outbox::kept();
         let (_, none) = unbounded();
-        let rt = app(Atrium::new(outbox, none, None, None::<Part>)).headless_runtime((1500.0, 1000.0), Env { system_dark: true, scale: 1.0 });
+        let rt = app(Snowkite::new(outbox, none, None, None::<Part>)).headless_runtime((1500.0, 1000.0), Env { system_dark: true, scale: 1.0 });
         let mut bench = Self { rt, sent };
         bench.rt.window_focus(true);
         bench.draw();
@@ -59,7 +59,7 @@ impl Bench {
         self.rt.frame(1.0 / 60.0);
     }
 
-    fn with(&mut self, act: impl FnOnce(&mut Atrium, &mut Tx)) {
+    fn with(&mut self, act: impl FnOnce(&mut Snowkite, &mut Tx)) {
         let mut act = Some(act);
         self.rt.update(|app, tx| act.take().into_iter().for_each(|act| act(app, tx)));
         self.draw();

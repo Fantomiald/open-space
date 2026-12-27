@@ -1,14 +1,14 @@
 //! A tool call waiting for yes, no or always, with the exact command, path or change it is about.
 
-use atrium_core::protocol::{FileDiff, PermissionDecision, PermissionPrompt, Session};
-use atrium_core::state::list::labels::permission_title;
-use atrium_core::state::thread::diff::{DiffHunk, EditRow, Kind, edit_rows};
-use atrium_core::words::t;
 use rune::{Color, El, ScrollSpec, Shadow, Span, TextStyle, Tx, col, el, rich, row, text};
 use rune_kit::syntax::{Highlighter, Paint, Syntax, lang_for_path};
+use snowkite_core::protocol::{FileDiff, PermissionDecision, PermissionPrompt, Session};
+use snowkite_core::state::list::labels::permission_title;
+use snowkite_core::state::thread::diff::{DiffHunk, EditRow, Kind, edit_rows};
+use snowkite_core::words::t;
 
 use super::{asked, asked_mut, decide, held, key, on, words};
-use crate::Atrium;
+use crate::Snowkite;
 use crate::kit::{Button, Tone};
 use crate::screens::shared::marks::session_pin;
 use crate::theme::{Theme, sizes};
@@ -32,7 +32,7 @@ pub(super) fn actions(buttons: impl IntoIterator<Item = El>) -> El {
     row().w_full().flex_wrap().gap(sizes::SPACE_2).children(buttons)
 }
 
-pub(super) fn prompt(app: &Atrium, session: &Session, prompt: &PermissionPrompt, in_card: bool) -> El {
+pub(super) fn prompt(app: &Snowkite, session: &Session, prompt: &PermissionPrompt, in_card: bool) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let said = &t().composer.permission;
@@ -92,7 +92,7 @@ pub(super) fn prompt(app: &Atrium, session: &Session, prompt: &PermissionPrompt,
 
 /// The change a call would make to a file, line by line (`EditDiff` of `DiffBlock.tsx`).
 // the shared short diff (`changes::short`) is still empty: nothing would say what is allowed
-fn change(app: &Atrium, id: &str, request: &str, diff: &FileDiff) -> El {
+fn change(app: &Snowkite, id: &str, request: &str, diff: &FileDiff) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let said = &t().session.feed.diff;

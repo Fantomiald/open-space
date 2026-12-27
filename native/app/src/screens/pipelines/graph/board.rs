@@ -4,16 +4,16 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use atrium_core::protocol::{TeamInput, TeamRun};
-use atrium_core::state::State;
-use atrium_core::state::teams::edit;
-use atrium_core::state::teams::graph::{self, LEAD, NODE_HEIGHT, NODE_WIDTH, Refusal, START, Side, Spots};
-use atrium_core::words::t;
 use rune::{Drag, Path, Phase, Tx};
 use rune_kit::headless::node_graph::{
     ChangePhase, EdgeStroke, GraphEdge, GraphEdgeId, GraphNode, GraphNodeId, NodeGraphChange, NodeGraphPhase, NodeGraphState, PortEndpoint, PortSide, PortSpec, ViewportSnapshot,
 };
 use rune_kit::headless::zoom_pan::ZoomPanView;
+use snowkite_core::protocol::{TeamInput, TeamRun};
+use snowkite_core::state::State;
+use snowkite_core::state::teams::edit;
+use snowkite_core::state::teams::graph::{self, LEAD, NODE_HEIGHT, NODE_WIDTH, Refusal, START, Side, Spots};
+use snowkite_core::words::t;
 
 use super::cards::{self, Spec};
 use super::draft::{AddAt, Draft, dropped, unlink};
@@ -252,7 +252,7 @@ impl Board {
         let mut links = Vec::new();
         for link in graph::links(shape) {
             let start = link.from == START;
-            let live = run.map(atrium_core::state::teams::runs::drawn);
+            let live = run.map(snowkite_core::state::teams::runs::drawn);
             let held = live.as_ref().is_some_and(|run| !link.ko && graph::held_by_ko(shape, run, &link.to).contains(&link.from));
             let at_work = live.as_ref().and_then(|run| run.member(&link.to)).is_some_and(|live| !link.ko && live.step == "started");
             let (color, dash): (_, &[f32]) = if held {

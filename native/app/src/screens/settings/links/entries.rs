@@ -2,15 +2,15 @@
 //! `NAME=value` lines pasted in any field fills them at once; a value of several other lines stays whole, and shows as
 //! its count of lines.
 
-use atrium_core::rules::js;
-use atrium_core::words::t;
 use rune::{ClipboardContent, El, TextEdit, Tx, col, row, text};
 use rune_kit::headless::text_field::TextField;
+use snowkite_core::rules::js;
+use snowkite_core::words::t;
 
 use super::look::Look;
 use crate::kit::{Button, Tone, icon_button};
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// `MAX_SECRET_LENGTH`, shared/secrets.ts: longer, the server drops it.
 pub const MAX_VALUE: usize = 20_000;
@@ -107,10 +107,10 @@ impl Entries {
 }
 
 /// Where the rows are kept: none once their form is closed.
-type Of = fn(&mut Atrium) -> Option<&mut Entries>;
+type Of = fn(&mut Snowkite) -> Option<&mut Entries>;
 
 /// The rows; `fixed`: the one there is has its name for good, and none is added.
-pub fn rows(entries: &Entries, fixed: bool, of: Of, submit: fn(&mut Atrium, &mut Tx), look: Look) -> El {
+pub fn rows(entries: &Entries, fixed: bool, of: Of, submit: fn(&mut Snowkite, &mut Tx), look: Look) -> El {
     let words = &t().composer.secrets;
     let c = &look.theme.colors;
     let several = entries.rows.len() > 1;
@@ -123,12 +123,12 @@ pub fn rows(entries: &Entries, fixed: bool, of: Of, submit: fn(&mut Atrium, &mut
         } else {
             let wrong = !entry.name().is_empty() && !is_name(entry.name());
             let field = TextField::input(&entry.name, sizes::SMALL.mono()).key(format!("entry-{id}-name")).label(words.name).placeholder(words.name_placeholder, c.text_faint);
-            let field = field.on_edit_opt(move |app: &mut Atrium| Some(&mut of(app)?.row(id)?.name)).invalid(wrong);
+            let field = field.on_edit_opt(move |app: &mut Snowkite| Some(&mut of(app)?.row(id)?.name)).invalid(wrong);
             boxed(field.on_submit(submit), wrong, taking(of, id, false), look)
         };
         let value = if let Some(whole) = &entry.whole {
             let said = (words.lines)(whole.split('\n').count() as f64);
-            let clear = icon_button(format!("entry-{id}-clear"), words.clear_value, icons::close()).small().on_press(move |app: &mut Atrium, tx: &mut Tx| {
+            let clear = icon_button(format!("entry-{id}-clear"), words.clear_value, icons::close()).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
                 if let Some(row) = of(app).and_then(|all| all.row(id)) {
                     row.put("");
                     tx.focus_when_shown(format!("entry-{id}-value"), false);
@@ -139,11 +139,11 @@ pub fn rows(entries: &Entries, fixed: bool, of: Of, submit: fn(&mut Atrium, &mut
             ground.role("group").label(value_name).child(said).child(clear.build(look.theme))
         } else {
             let field = TextField::input(&entry.value, sizes::BODY).key(format!("entry-{id}-value")).label(value_name).placeholder(words.value_placeholder, c.text_faint);
-            let field = field.secure(true).on_edit_opt(move |app: &mut Atrium| Some(&mut of(app)?.row(id)?.value));
+            let field = field.secure(true).on_edit_opt(move |app: &mut Snowkite| Some(&mut of(app)?.row(id)?.value));
             boxed(field.on_submit(submit), false, taking(of, id, true), look)
         };
         let remove = (!fixed && several).then(|| {
-            let drop = move |app: &mut Atrium, _: &mut Tx| {
+            let drop = move |app: &mut Snowkite, _: &mut Tx| {
                 if let Some(all) = of(app) {
                     all.rows.retain(|row| row.id != id);
                 }
@@ -158,7 +158,7 @@ pub fn rows(entries: &Entries, fixed: bool, of: Of, submit: fn(&mut Atrium, &mut
         return body;
     }
     let more = |of: Of| {
-        move |app: &mut Atrium, tx: &mut Tx| {
+        move |app: &mut Snowkite, tx: &mut Tx| {
             if let Some(all) = of(app) {
                 all.add("", "");
                 tx.focus_when_shown(format!("entry-{}-name", all.last), false);
@@ -169,7 +169,7 @@ pub fn rows(entries: &Entries, fixed: bool, of: Of, submit: fn(&mut Atrium, &mut
 }
 
 /// What a paste in a field does before the field has it.
-fn taking(of: Of, id: u64, in_value: bool) -> impl Fn(&mut Atrium, &ClipboardContent, &mut Tx) -> bool + 'static {
+fn taking(of: Of, id: u64, in_value: bool) -> impl Fn(&mut Snowkite, &ClipboardContent, &mut Tx) -> bool + 'static {
     move |app, pasted, tx| {
         let taken = of(app).is_some_and(|all| all.paste(id, in_value, pasted.text()));
         if taken {
@@ -181,7 +181,7 @@ fn taking(of: Of, id: u64, in_value: bool) -> impl Fn(&mut Atrium, &ClipboardCon
 }
 
 /// A field as the kit draws them: its own do not say what is pasted.
-fn boxed(field: TextField, wrong: bool, paste: impl Fn(&mut Atrium, &ClipboardContent, &mut Tx) -> bool + 'static, look: Look) -> El {
+fn boxed(field: TextField, wrong: bool, paste: impl Fn(&mut Snowkite, &ClipboardContent, &mut Tx) -> bool + 'static, look: Look) -> El {
     let c = &look.theme.colors;
     let lit = if wrong { c.error } else { c.accent };
     let input = field.build().on_input_paste(paste).color(c.text).no_focus_ring().grow(1.0).min_w(0.0);

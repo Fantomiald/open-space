@@ -1,6 +1,6 @@
 // One data folder opened by an older server, then by this one, then by the older again, each making changes: what one
 // wrote, the other reads and writes back with the same values. Then both killed in the middle of their writes.
-// ATRIUM_OLD_SERVER_CMD names the older one, `node <checkout>/server/index.ts` of a version before the server in Rust:
+// SNOWKITE_OLD_SERVER_CMD names the older one, `node <checkout>/server/index.ts` of a version before the server in Rust:
 // with none there is nothing to go between, and those tests are left out. The others try this server's care of a folder.
 import assert from 'node:assert/strict';
 import { appendFileSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -13,13 +13,13 @@ import { deadProxy, FILES, filesUnder, filled, NO_PROXY_SUPPORT } from './office
 
 process.umask(0o022);
 
-const OLD = process.env.ATRIUM_OLD_SERVER_CMD ?? '';
+const OLD = process.env.SNOWKITE_OLD_SERVER_CMD ?? '';
 const NEW = COMMAND;
 // the harness starts one command: this one runs whichever server the file beside the data folder names
 // Windows has no sh to read it with: the server under test is started, and nothing goes to another one there
 const EITHER = process.platform === 'win32' ? COMMAND : `sh -c 'exec $(cat "$OFFICE_DIR/../server")'`;
 const NO_PROXY = NO_PROXY_SUPPORT && 'needs a Node that takes a proxy';
-const BOTH = { timeout: 300_000, skip: (process.platform === 'win32' && 'changes the command between two starts, which sh does') || (!OLD && 'needs ATRIUM_OLD_SERVER_CMD, the server to go to and come back from') || NO_PROXY };
+const BOTH = { timeout: 300_000, skip: (process.platform === 'win32' && 'changes the command between two starts, which sh does') || (!OLD && 'needs SNOWKITE_OLD_SERVER_CMD, the server to go to and come back from') || NO_PROXY };
 const ALONE = { timeout: 90_000, skip: NO_PROXY };
 const PROJECT = path.dirname(import.meta.dirname);
 const LARGE = 2300;

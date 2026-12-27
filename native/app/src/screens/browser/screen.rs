@@ -1,26 +1,26 @@
 //! The page of one browser of a session as its pictures come, and the user's clicks, drags, scrolls, keys and accents
 //! over it sent back: `BrowserScreen` and `DriverOverlay` of `src/command/BrowserView.tsx`. The stream, the decoding and
-//! where the pointer is on the page are in `atrium_core::state::workspace::picture`.
+//! where the pointer is on the page are in `snowkite_core::state::workspace::picture`.
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
-use atrium_core::protocol::{BrowserFormat, BrowserState, Session, SubagentInfo};
-use atrium_core::rules::session_names::display_name;
-use atrium_core::state::layout::{Point, Size};
-use atrium_core::state::list::labels::is_running;
-use atrium_core::state::store::Connection;
-use atrium_core::state::workspace::lanes::{CHROME_LANE, SHARED_LANE, Zoom, browser_action_of, browser_tool, launched_by_looking, modifiers_of, zoom_at};
-use atrium_core::state::workspace::picture::{Button as Pressed, Hands, Seen, Source, Stage, Watch, watch};
-use atrium_core::state::workspace::reach_of;
-use atrium_core::words::t;
 use rune::{
     Align, Color, Curve, Cx, Drag, Easing, El, Key, KeyEvent, MagnifyEvent, Mods, Phase, PhysicalInput, Pixels, PointerButton, PointerEvent, SurfaceFit, TextStyle, Transition, Tx,
     WheelEvent, col, el, row, text,
 };
 use serde_json::{Value, json};
+use snowkite_core::protocol::{BrowserFormat, BrowserState, Session, SubagentInfo};
+use snowkite_core::rules::session_names::display_name;
+use snowkite_core::state::layout::{Point, Size};
+use snowkite_core::state::list::labels::is_running;
+use snowkite_core::state::store::Connection;
+use snowkite_core::state::workspace::lanes::{CHROME_LANE, SHARED_LANE, Zoom, browser_action_of, browser_tool, launched_by_looking, modifiers_of, zoom_at};
+use snowkite_core::state::workspace::picture::{Button as Pressed, Hands, Seen, Source, Stage, Watch, watch};
+use snowkite_core::state::workspace::reach_of;
+use snowkite_core::words::t;
 
-use crate::Atrium;
+use crate::Snowkite;
 use crate::icons;
 use crate::kit::Button;
 use crate::screens::decoration::ground::empty_in_halo;
@@ -149,24 +149,24 @@ enum Stand {
     Page,
 }
 
-pub(super) fn session_of<'a>(app: &'a Atrium, id: &str) -> Option<&'a Session> {
+pub(super) fn session_of<'a>(app: &'a Snowkite, id: &str) -> Option<&'a Session> {
     app.state.sessions().iter().find(|session| session.id == id)
 }
 
-pub(super) fn machine_of<'a>(app: &'a Atrium, id: &str) -> Option<&'a str> {
+pub(super) fn machine_of<'a>(app: &'a Snowkite, id: &str) -> Option<&'a str> {
     session_of(app, id)?.machine.as_deref()
 }
 
-pub(super) fn browser_of<'a>(app: &'a Atrium, session: &str, lane: u64) -> Option<&'a BrowserState> {
+pub(super) fn browser_of<'a>(app: &'a Snowkite, session: &str, lane: u64) -> Option<&'a BrowserState> {
     app.state.workspace.browsers.get(session, lane)
 }
 
 /// The page a browser shows.
-pub(super) fn tab_of(browser: &BrowserState) -> Option<&atrium_core::protocol::BrowserTab> {
+pub(super) fn tab_of(browser: &BrowserState) -> Option<&snowkite_core::protocol::BrowserTab> {
     browser.tabs.iter().find(|tab| Some(&tab.id) == browser.active.as_ref())
 }
 
-fn stand(app: &Atrium, spot: &Spot, seen: bool, said: Status) -> Stand {
+fn stand(app: &Snowkite, spot: &Spot, seen: bool, said: Status) -> Stand {
     let machine = machine_of(app, &spot.session);
     if reach_of(&app.state.store, machine).is_none() {
         Stand::Away
@@ -180,19 +180,19 @@ fn stand(app: &Atrium, spot: &Spot, seen: bool, said: Status) -> Stand {
 }
 
 /// It is on screen: its picture is asked for, which starts the session's own browser.
-pub(super) fn mount(app: &mut Atrium, spot: &Spot, tx: &mut Tx) {
+pub(super) fn mount(app: &mut Snowkite, spot: &Spot, tx: &mut Tx) {
     app.browser.views.insert(spot.clone(), View { window: tx.window_key().map(str::to_owned), ..View::default() });
     follow(app);
 }
 
 /// It is no longer: what is held on the page is let go of, and the picture left.
-pub(super) fn unmount(app: &mut Atrium, spot: &Spot) {
+pub(super) fn unmount(app: &mut Snowkite, spot: &Spot) {
     let_go(app, spot);
     app.browser.views.remove(spot);
 }
 
 /// Watches what is on screen and can be, once, and nothing else. A picture that ended is not asked again by itself.
-pub(super) fn follow(app: &mut Atrium) {
+pub(super) fn follow(app: &mut Snowkite) {
     let spots: Vec<Spot> = app.browser.views.keys().cloned().collect();
     for spot in spots {
         let running = browser_of(app, &spot.session, spot.lane);
@@ -218,7 +218,7 @@ pub(super) fn follow(app: &mut Atrium) {
     }
 }
 
-fn leave(app: &mut Atrium, spot: &Spot) {
+fn leave(app: &mut Snowkite, spot: &Spot) {
     let_go(app, spot);
     if let Some(view) = app.browser.views.get_mut(spot) {
         view.live = None;
@@ -227,7 +227,7 @@ fn leave(app: &mut Atrium, spot: &Spot) {
     }
 }
 
-fn start(app: &mut Atrium, spot: &Spot, reach: u64) {
+fn start(app: &mut Snowkite, spot: &Spot, reach: u64) {
     leave(app, spot);
     let (Some(link), Ok(lane)) = (app.link.clone(), u32::try_from(spot.lane)) else { return };
     let source = Source::Browser { session: spot.session.clone(), lane };
@@ -258,7 +258,7 @@ fn start(app: &mut Atrium, spot: &Spot, reach: u64) {
 }
 
 /// Asked for again by the user.
-fn reopen(app: &mut Atrium, spot: &Spot) {
+fn reopen(app: &mut Snowkite, spot: &Spot) {
     leave(app, spot);
     if let Some(view) = app.browser.views.get_mut(spot) {
         view.seen = false;
@@ -267,7 +267,7 @@ fn reopen(app: &mut Atrium, spot: &Spot) {
 }
 
 /// Sends what the user did to the page: nothing is kept for later. Only a press, a key or words say why they cannot.
-pub(super) fn send(app: &mut Atrium, spot: &Spot, input: impl IntoIterator<Item = Value>, tx: &mut Tx) {
+pub(super) fn send(app: &mut Snowkite, spot: &Spot, input: impl IntoIterator<Item = Value>, tx: &mut Tx) {
     if !can(&app.state.store, "browserInput", machine_of(app, &spot.session)) {
         return;
     }
@@ -285,7 +285,7 @@ pub(super) fn send(app: &mut Atrium, spot: &Spot, input: impl IntoIterator<Item 
 }
 
 /// Releases what is held on the page. Said to nobody when the server is gone.
-fn let_go(app: &mut Atrium, spot: &Spot) {
+fn let_go(app: &mut Snowkite, spot: &Spot) {
     let Some(view) = app.browser.views.get_mut(spot) else { return };
     let held = view.hands.let_go();
     let Some(live) = &view.live else { return };
@@ -340,7 +340,7 @@ pub fn kept_by_app(event: &KeyEvent) -> bool {
     event.mods.cmd && matches!(event.key, Key::Command('q' | 'w' | 'h' | 'm' | 'v'))
 }
 
-fn key_down(app: &mut Atrium, spot: &Spot, event: &KeyEvent, tx: &mut Tx) -> bool {
+fn key_down(app: &mut Snowkite, spot: &Spot, event: &KeyEvent, tx: &mut Tx) -> bool {
     if kept_by_app(event) {
         return false;
     }
@@ -353,7 +353,7 @@ fn key_down(app: &mut Atrium, spot: &Spot, event: &KeyEvent, tx: &mut Tx) -> boo
 
 /// The release of a physical key. `on_key_up` alone would miss some: a key let go after shift can come up as a dead one,
 /// which has no name.
-fn physical(app: &mut Atrium, spot: &Spot, event: &PhysicalInput, tx: &mut Tx) -> bool {
+fn physical(app: &mut Snowkite, spot: &Spot, event: &PhysicalInput, tx: &mut Tx) -> bool {
     let PhysicalInput::Key { key, mods, pressed: false, .. } = event else { return false };
     let Some(code) = rune::dom_code(*key) else { return false };
     let input = app.browser.views.get_mut(spot).and_then(|view| view.hands.key_up("", code, modifiers(*mods)));
@@ -363,7 +363,7 @@ fn physical(app: &mut Atrium, spot: &Spot, event: &PhysicalInput, tx: &mut Tx) -
 }
 
 /// The release of a key Rune gives no physical code for.
-fn key_up(app: &mut Atrium, spot: &Spot, event: &KeyEvent, tx: &mut Tx) -> bool {
+fn key_up(app: &mut Snowkite, spot: &Spot, event: &KeyEvent, tx: &mut Tx) -> bool {
     let Some((name, code)) = named(&event.key) else { return false };
     let input = app.browser.views.get_mut(spot).and_then(|view| view.hands.key_up(&name, &code, modifiers(event.mods)));
     let taken = input.is_some();
@@ -371,7 +371,7 @@ fn key_up(app: &mut Atrium, spot: &Spot, event: &KeyEvent, tx: &mut Tx) -> bool 
     taken
 }
 
-fn drag(app: &mut Atrium, spot: &Spot, drag: &mut Drag, tx: &mut Tx) {
+fn drag(app: &mut Snowkite, spot: &Spot, drag: &mut Drag, tx: &mut Tx) {
     let held = modifiers(tx.mods());
     let at = (f64::from(drag.x), f64::from(drag.y));
     let Some(view) = app.browser.views.get_mut(spot) else { return };
@@ -396,7 +396,7 @@ fn drag(app: &mut Atrium, spot: &Spot, drag: &mut Drag, tx: &mut Tx) {
     send(app, spot, input, tx);
 }
 
-fn hover(app: &mut Atrium, spot: &Spot, pointer: PointerEvent, tx: &mut Tx) {
+fn hover(app: &mut Snowkite, spot: &Spot, pointer: PointerEvent, tx: &mut Tx) {
     let held = modifiers(tx.mods());
     if let Some(view) = app.browser.views.get_mut(spot) {
         let (stage, now) = (view.stage((pointer.w, pointer.h)), view.now());
@@ -407,7 +407,7 @@ fn hover(app: &mut Atrium, spot: &Spot, pointer: PointerEvent, tx: &mut Tx) {
     tx.live_only();
 }
 
-fn wheel(app: &mut Atrium, spot: &Spot, wheel: WheelEvent, tx: &mut Tx) -> bool {
+fn wheel(app: &mut Snowkite, spot: &Spot, wheel: WheelEvent, tx: &mut Tx) -> bool {
     // Rune says where the content goes, a browser where the page scrolls to
     let delta = (0.0 - f64::from(wheel.dx), 0.0 - f64::from(wheel.dy));
     let Some(view) = app.browser.views.get(spot).filter(|_| delta != (0.0, 0.0)) else { return true };
@@ -418,7 +418,7 @@ fn wheel(app: &mut Atrium, spot: &Spot, wheel: WheelEvent, tx: &mut Tx) -> bool 
 }
 
 /// A pinch, or the wheel with Ctrl: it zooms the view around the pointer instead of scrolling the page.
-fn pinch(app: &mut Atrium, spot: &Spot, pinch: MagnifyEvent, tx: &mut Tx) -> bool {
+fn pinch(app: &mut Snowkite, spot: &Spot, pinch: MagnifyEvent, tx: &mut Tx) -> bool {
     if let Some(view) = app.browser.views.get_mut(spot).filter(|view| view.live.is_some()) {
         let size = Size { width: view.area.0, height: view.area.1 };
         let at = Point { x: f64::from(pinch.x), y: f64::from(pinch.y) };
@@ -436,7 +436,7 @@ struct Driver<'a> {
 }
 
 /// Who works in the browser of `lane` right now: the session's agent in its own or the shared one, a tester in its own.
-fn driver<'a>(app: &'a Atrium, spot: &Spot) -> Option<Driver<'a>> {
+fn driver<'a>(app: &'a Snowkite, spot: &Spot) -> Option<Driver<'a>> {
     let session = session_of(app, &spot.session).filter(|session| is_running(session))?;
     if spot.lane == CHROME_LANE {
         return None;
@@ -452,7 +452,7 @@ fn driver<'a>(app: &'a Atrium, spot: &Spot) -> Option<Driver<'a>> {
 
 /// The agent at work in the page: an outline in its colour round the page, and its cursor gliding to each point its
 /// mouse goes to, with what it does next to it.
-fn overlay(app: &Atrium, view: &View, browser: Option<&BrowserState>, driver: &Driver) -> El {
+fn overlay(app: &Snowkite, view: &View, browser: Option<&BrowserState>, driver: &Driver) -> El {
     let ink = Color::srgb(tags::dark_enough_for_white(tags::color(driver.name)).packed());
     let phone = browser.is_some_and(|browser| browser.format == BrowserFormat::Mobile);
     let page = browser.and_then(|browser| browser.size.as_ref()).map_or(if phone { (390.0, 844.0) } else { (1920.0, 1080.0) }, |size| (size.width, size.height));
@@ -475,7 +475,7 @@ fn overlay(app: &Atrium, view: &View, browser: Option<&BrowserState>, driver: &D
 
 /// The cursor of an agent gliding to each point it goes to, `at`, with what it does next to it. `ring`: the number of the
 /// click it just made.
-pub fn agent_cursor(app: &Atrium, ink: Color, em: f32, at: (f32, f32), ring: Option<u64>, action: &str) -> El {
+pub fn agent_cursor(app: &Snowkite, ink: Color, em: f32, at: (f32, f32), ring: Option<u64>, action: &str) -> El {
     let ring = ring.map(|click| {
         let side = 1.87 * em * 1.6;
         el().key(format!("ring-{click}"))
@@ -500,12 +500,12 @@ pub(super) fn note(key: &str, words: El, action: Option<El>) -> El {
     col().absolute(0.0, 0.0).w_full().h_full().items_center().justify_center().child(body)
 }
 
-pub(super) fn said(app: &Atrium, words: &str) -> El {
+pub(super) fn said(app: &Snowkite, words: &str) -> El {
     text(words.to_owned()).font(sizes::BODY).color(app.look.theme.colors.text_muted).wrap().align(Align::Center).role("status")
 }
 
 /// What stands in place of the page.
-fn instead(app: &Atrium, spot: &Spot, stand: Stand) -> El {
+fn instead(app: &Snowkite, spot: &Spot, stand: Stand) -> El {
     let (theme, words) = (&app.look.theme, &t().session.browser);
     let machine = machine_of(app, &spot.session);
     let name = || machine.map(|id| app.state.store.machine(id).map_or(id, |machine| machine.listed.name.as_str()));
@@ -516,7 +516,7 @@ fn instead(app: &Atrium, spot: &Spot, stand: Stand) -> El {
             // a tester's browser is only ever launched by the tester; one still running is only watched again
             let comes_back = spot.lane == 0 || browser_of(app, &spot.session, spot.lane).is_some();
             let back = spot.clone();
-            let button = comes_back.then(|| Button::new("reopen", words.reopen).on_press(move |app: &mut Atrium, _: &mut Tx| reopen(app, &back)).build(theme));
+            let button = comes_back.then(|| Button::new("reopen", words.reopen).on_press(move |app: &mut Snowkite, _: &mut Tx| reopen(app, &back)).build(theme));
             note("note", said(app, words.closed), button)
         }
     }
@@ -526,12 +526,12 @@ fn instead(app: &Atrium, spot: &Spot, stand: Stand) -> El {
 macro_rules! on_spot {
     ($spot:expr, $act:path $(, $arg:ident: $kind:ty)*) => {{
         let spot = $spot.clone();
-        move |app: &mut Atrium $(, $arg: $kind)*, tx: &mut Tx| $act(app, &spot $(, $arg)*, tx)
+        move |app: &mut Snowkite $(, $arg: $kind)*, tx: &mut Tx| $act(app, &spot $(, $arg)*, tx)
     }};
 }
 
 /// The page, `corners` rounded, or what stands in its place. It has the keyboard once clicked: the keys go to the page.
-pub(super) fn screen(app: &Atrium, spot: &Spot, corners: [f32; 4], cx: &mut Cx<Atrium>) -> El {
+pub(super) fn screen(app: &Snowkite, spot: &Spot, corners: [f32; 4], cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let (c, words) = (&theme.colors, &t().session.browser);
     let view = app.browser.views.get(spot);
@@ -552,8 +552,8 @@ pub(super) fn screen(app: &Atrium, spot: &Spot, corners: [f32; 4], cx: &mut Cx<A
         .focusable(true)
         .focus_ring(2.0, -2.0, c.accent)
         .on_mount(on_spot!(spot, mount))
-        .on_unmount(move |app: &mut Atrium, _: &mut Tx| unmount(app, &left))
-        .on_layout(move |app: &mut Atrium, [_, _, width, height]| {
+        .on_unmount(move |app: &mut Snowkite, _: &mut Tx| unmount(app, &left))
+        .on_layout(move |app: &mut Snowkite, [_, _, width, height]| {
             if let Some(view) = app.browser.views.get_mut(&area) {
                 view.area = (f64::from(width), f64::from(height));
             }
@@ -568,7 +568,7 @@ pub(super) fn screen(app: &Atrium, spot: &Spot, corners: [f32; 4], cx: &mut Cx<A
         .on_key(on_spot!(spot, key_down, event: &KeyEvent))
         .on_key_up(on_spot!(spot, key_up, event: &KeyEvent))
         .on_physical_input(on_spot!(spot, physical, event: &PhysicalInput))
-        .on_focus_change(move |app: &mut Atrium, focused, _: &mut Tx| {
+        .on_focus_change(move |app: &mut Snowkite, focused, _: &mut Tx| {
             if let Some(view) = app.browser.views.get_mut(&focus) {
                 view.focused = focused;
             }
@@ -604,7 +604,7 @@ pub(super) fn screen(app: &Atrium, spot: &Spot, corners: [f32; 4], cx: &mut Cx<A
         screen = screen.child(page);
         if zoom.scale > 1.0 {
             let back = spot.clone();
-            let unzoom = Button::new("unzoom", format!("{:.0} %", zoom.scale * 100.0)).help(words.reset_zoom).on_press(move |app: &mut Atrium, _: &mut Tx| {
+            let unzoom = Button::new("unzoom", format!("{:.0} %", zoom.scale * 100.0)).help(words.reset_zoom).on_press(move |app: &mut Snowkite, _: &mut Tx| {
                 if let Some(view) = app.browser.views.get_mut(&back) {
                     view.zoom = None;
                 }
@@ -630,7 +630,7 @@ pub(super) fn screen(app: &Atrium, spot: &Spot, corners: [f32; 4], cx: &mut Cx<A
 }
 
 /// What the user pasted, or composed with a dead key or an input method, while a page of this window has the keyboard.
-pub(super) fn typed(app: &mut Atrium, words: &str, tx: &mut Tx) -> bool {
+pub(super) fn typed(app: &mut Snowkite, words: &str, tx: &mut Tx) -> bool {
     let window = tx.window_key().map(str::to_owned);
     let Some(spot) = app.browser.views.iter().find(|(_, view)| view.focused && view.window == window).map(|(spot, _)| spot.clone()) else { return false };
     if !words.is_empty() {
@@ -640,6 +640,6 @@ pub(super) fn typed(app: &mut Atrium, words: &str, tx: &mut Tx) -> bool {
 }
 
 /// The name of a session as it is read.
-pub(super) fn name_of<'a>(app: &'a Atrium, id: &str) -> &'a str {
+pub(super) fn name_of<'a>(app: &'a Snowkite, id: &str) -> &'a str {
     session_of(app, id).map_or("", |session| display_name(&session.name, session.title.as_deref()))
 }

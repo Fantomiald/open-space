@@ -99,7 +99,7 @@ mod tests {
         assert_eq!(shown(&events), ["q", "one", "cut"]);
     }
 
-    /// what the user wrote, not what Atrium or a handoff sent
+    /// what the user wrote, not what Snowkite or a handoff sent
     #[test]
     fn a_message_of_the_user_is_one_to_go_back_before() {
         let events =

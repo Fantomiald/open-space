@@ -10,21 +10,21 @@ mod tests;
 use std::collections::BTreeSet;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use atrium_core::protocol::{ClientMessage, Dashboard, DashboardTile, Mod, Preferences};
-use atrium_core::rules::dashboard_grid::{DASHBOARD_GAP, TileBox, add_tile, cells_of, column_width, grid_height, move_tile, remove_tile, resize_tile, stacked, tile_box};
-use atrium_core::rules::dashboards::{DASHBOARD_COLUMNS, DASHBOARD_ROW, MAX_DASHBOARD_NAME, MAX_DASHBOARDS};
-use atrium_core::rules::js;
-use atrium_core::state::desk::{self, View};
-use atrium_core::state::layout::out::MOD_HEAD;
-use atrium_core::state::store::Connection;
-use atrium_core::state::{Change, store};
-use atrium_core::words::t;
 use rune::{Cx, Drag, El, Key, KeyEvent, Phase, ScrollPos, TextEdit, Tx};
 use serde_json::json;
+use snowkite_core::protocol::{ClientMessage, Dashboard, DashboardTile, Mod, Preferences};
+use snowkite_core::rules::dashboard_grid::{DASHBOARD_GAP, TileBox, add_tile, cells_of, column_width, grid_height, move_tile, remove_tile, resize_tile, stacked, tile_box};
+use snowkite_core::rules::dashboards::{DASHBOARD_COLUMNS, DASHBOARD_ROW, MAX_DASHBOARD_NAME, MAX_DASHBOARDS};
+use snowkite_core::rules::js;
+use snowkite_core::state::desk::{self, View};
+use snowkite_core::state::layout::out::MOD_HEAD;
+use snowkite_core::state::store::Connection;
+use snowkite_core::state::{Change, store};
+use snowkite_core::words::t;
 
 use super::windows;
 use crate::screens::shared::marks::can_set;
-use crate::{Atrium, MAIN, Place};
+use crate::{MAIN, Place, Snowkite};
 
 /// Under this width the grid becomes one column, tiles one under the other, not moved by hand.
 const NARROW: f64 = 640.0;
@@ -90,36 +90,36 @@ fn clock() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |since| since.as_millis() as f64)
 }
 
-fn all(app: &Atrium) -> &[Dashboard] {
+fn all(app: &Snowkite) -> &[Dashboard] {
     let saved = || app.state.store.preferences().and_then(|preferences| preferences.dashboards.as_deref()).unwrap_or_default();
     app.dashboards.sent.last().map_or_else(saved, Vec::as_slice)
 }
 
-fn current(app: &Atrium) -> Option<&Dashboard> {
+fn current(app: &Snowkite) -> Option<&Dashboard> {
     let chosen = app.state.desk.kept(CHOSEN).and_then(|kept| kept.as_str());
     all(app).iter().find(|each| Some(each.id.as_str()) == chosen).or_else(|| all(app).first())
 }
 
-fn find<'a>(app: &'a Atrium, id: &str) -> Option<&'a Mod> {
+fn find<'a>(app: &'a Snowkite, id: &str) -> Option<&'a Mod> {
     app.state.mods().iter().find(|each| each.id == id)
 }
 
 /// The tiles of the dashboard shown. A mod deleted since it was put there is left out, the others close up.
-fn known(app: &Atrium) -> Vec<DashboardTile> {
+fn known(app: &Snowkite) -> Vec<DashboardTile> {
     current(app).map(|shown| shown.tiles.iter().filter(|tile| find(app, &tile.r#mod).is_some()).cloned().collect()).unwrap_or_default()
 }
 
 /// A linked device shows the dashboards as they are: making and arranging them is the computer's.
-fn edits(app: &Atrium) -> bool {
+fn edits(app: &Snowkite) -> bool {
     can_set(&app.state.store, "dashboards")
 }
 
-fn on_screen(app: &Atrium) -> bool {
+fn on_screen(app: &Snowkite) -> bool {
     let ui = app.state.desk.ui();
     ui.view == View::Dashboards && ui.mod_page.is_none() && !ui.settings_open
 }
 
-fn narrow(app: &Atrium) -> bool {
+fn narrow(app: &Snowkite) -> bool {
     app.dashboards.width > 0.0 && app.dashboards.width < NARROW
 }
 
@@ -127,7 +127,7 @@ fn narrow(app: &Atrium) -> bool {
 
 /// Asks for these dashboards, shown until the server tells them back. False when it cannot leave: the reason is said,
 /// and what there was stays.
-fn save(app: &mut Atrium, next: Vec<Dashboard>, tx: &mut Tx) -> bool {
+fn save(app: &mut Snowkite, next: Vec<Dashboard>, tx: &mut Tx) -> bool {
     let preferences = Box::new(Preferences { dashboards: Some(next.clone()), ..Preferences::default() });
     let left = app.act(tx, |desk| desk.send(&ClientMessage::Preferences { preferences }));
     if left {
@@ -136,13 +136,13 @@ fn save(app: &mut Atrium, next: Vec<Dashboard>, tx: &mut Tx) -> bool {
     left
 }
 
-fn choose(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn choose(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     app.dashboards.naming = None;
     app.act(tx, |desk| desk.keep(CHOSEN, json!(id)));
 }
 
 /// Another dashboard, shown at once.
-fn make(app: &mut Atrium, name: String, tiles: Vec<DashboardTile>, tx: &mut Tx) -> Option<String> {
+fn make(app: &mut Snowkite, name: String, tiles: Vec<DashboardTile>, tx: &mut Tx) -> Option<String> {
     let id = format!("d{:x}", clock() as u64);
     let mut next = all(app).to_vec();
     next.push(Dashboard { id: id.clone(), name, tiles });
@@ -153,7 +153,7 @@ fn make(app: &mut Atrium, name: String, tiles: Vec<DashboardTile>, tx: &mut Tx) 
 }
 
 /// Changes the dashboard `id` with `edit`.
-fn alter(app: &mut Atrium, id: &str, edit: impl FnOnce(&mut Dashboard), tx: &mut Tx) -> bool {
+fn alter(app: &mut Snowkite, id: &str, edit: impl FnOnce(&mut Dashboard), tx: &mut Tx) -> bool {
     let mut next = all(app).to_vec();
     let Some(one) = next.iter_mut().find(|each| each.id == id) else { return false };
     edit(one);
@@ -161,14 +161,14 @@ fn alter(app: &mut Atrium, id: &str, edit: impl FnOnce(&mut Dashboard), tx: &mut
 }
 
 /// Lays the dashboard shown out so. The first mod added makes the first dashboard.
-fn lay(app: &mut Atrium, tiles: Vec<DashboardTile>, tx: &mut Tx) -> bool {
+fn lay(app: &mut Snowkite, tiles: Vec<DashboardTile>, tx: &mut Tx) -> bool {
     match current(app).map(|shown| shown.id.clone()) {
         Some(id) => alter(app, &id, |shown| shown.tiles = tiles, tx),
         None => make(app, t().mods.dashboards.first_name.to_owned(), tiles, tx).is_some(),
     }
 }
 
-fn create(app: &mut Atrium, tx: &mut Tx) {
+fn create(app: &mut Snowkite, tx: &mut Tx) {
     let name = (t().mods.dashboards.new_name)((all(app).len() + 1) as f64);
     if let Some(id) = make(app, name, vec![], tx) {
         rename(app, &id, tx);
@@ -176,7 +176,7 @@ fn create(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// Opens the field of the name of `id`, what it has selected.
-fn rename(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn rename(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let Some(name) = all(app).iter().find(|each| each.id == id).map(|each| each.name.clone()) else { return };
     if !edits(app) {
         return;
@@ -189,7 +189,7 @@ fn rename(app: &mut Atrium, id: &str, tx: &mut Tx) {
 }
 
 /// The name typed is kept, unless nothing is left of it.
-fn named(app: &mut Atrium, tx: &mut Tx) {
+fn named(app: &mut Snowkite, tx: &mut Tx) {
     let Some(id) = app.dashboards.naming.take() else { return };
     let name = js::trim(&app.dashboards.name.text).to_owned();
     if !name.is_empty() && all(app).iter().any(|each| each.id == id && each.name != name) {
@@ -197,30 +197,30 @@ fn named(app: &mut Atrium, tx: &mut Tx) {
     }
 }
 
-fn remove(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn remove(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let next = all(app).iter().filter(|each| each.id != id).cloned().collect();
     save(app, next, tx);
 }
 
 /// The columns and rows a mod takes at its own size.
-fn cells_for(app: &Atrium, of: &Mod) -> (f64, f64) {
+fn cells_for(app: &Snowkite, of: &Mod) -> (f64, f64) {
     let width = if app.dashboards.width > 0.0 { app.dashboards.width.max(NARROW) } else { 1200.0 };
     (cells_of(of.width as f64, column_width(width)), cells_of(of.height as f64 + MOD_HEAD, DASHBOARD_ROW as f64))
 }
 
-fn add(app: &mut Atrium, id: &str, tx: &mut Tx) -> bool {
+fn add(app: &mut Snowkite, id: &str, tx: &mut Tx) -> bool {
     let tiles = known(app);
     let Some((w, h)) = find(app, id).map(|of| cells_for(app, of)) else { return false };
     tiles.iter().any(|tile| tile.r#mod == id) || lay(app, add_tile(&tiles, id, w, h), tx)
 }
 
-fn take_off(app: &mut Atrium, id: &str, tx: &mut Tx) {
+fn take_off(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let tiles = remove_tile(&known(app), id);
     lay(app, tiles, tx);
 }
 
 /// Asks for the mod described.
-fn describe(app: &mut Atrium, tx: &mut Tx) {
+fn describe(app: &mut Snowkite, tx: &mut Tx) {
     let words = js::trim(&app.dashboards.request.text).to_owned();
     // not sent, the reason is said and the words stay
     if !words.is_empty() && app.act(tx, |desk| desk.create_mod(&words, true)) {
@@ -229,7 +229,7 @@ fn describe(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// The mod asked for here is there: it takes its place.
-fn place_made(app: &mut Atrium, tx: &mut Tx) {
+fn place_made(app: &mut Snowkite, tx: &mut Tx) {
     let Some(id) = app.state.desk.ui().made_here.clone().filter(|id| on_screen(app) && find(app, id).is_some()) else { return };
     if add(app, &id, tx) {
         app.act(tx, |desk| desk.placed_here());
@@ -249,7 +249,7 @@ struct Scene {
 }
 
 /// Where the tile held would land, once it is carried.
-fn landing(app: &Atrium, known: &[DashboardTile]) -> Option<Vec<DashboardTile>> {
+fn landing(app: &Snowkite, known: &[DashboardTile]) -> Option<Vec<DashboardTile>> {
     let held = app.dashboards.held.as_ref().filter(|held| held.started && !narrow(app) && known.iter().any(|tile| tile.r#mod == held.of))?;
     let column = column_width(app.dashboards.width);
     let (dx, dy) = held.travel(app.dashboards.scroll);
@@ -281,7 +281,7 @@ impl Held {
     }
 }
 
-fn scene(app: &Atrium) -> Scene {
+fn scene(app: &Snowkite) -> Scene {
     let me = &app.dashboards;
     let (known, narrow) = (known(app), narrow(app));
     let column = column_width(me.width);
@@ -318,14 +318,14 @@ fn scene(app: &Atrium) -> Scene {
 
 impl Scene {
     /// Whether this tile is in the part of the grid that shows.
-    fn shows(&self, app: &Atrium, id: &str) -> bool {
+    fn shows(&self, app: &Snowkite, id: &str) -> bool {
         let (from, to) = (app.dashboards.scroll, app.dashboards.scroll + app.dashboards.tall);
         self.tiles.iter().any(|(of, at)| of == id && at.top < to && at.top + at.height > from)
     }
 }
 
 /// A title held, or a corner.
-fn hold(app: &mut Atrium, id: &str, resize: bool, drag: &Drag, tx: &mut Tx) {
+fn hold(app: &mut Snowkite, id: &str, resize: bool, drag: &Drag, tx: &mut Tx) {
     if drag.phase == Phase::Down {
         let start = known(app).into_iter().find(|tile| tile.r#mod == id).filter(|_| !narrow(app) && edits(app));
         let scroll = app.dashboards.scroll;
@@ -350,7 +350,7 @@ fn hold(app: &mut Atrium, id: &str, resize: bool, drag: &Drag, tx: &mut Tx) {
 
 /// The arrows on a title move the tile, with Shift they resize it: to the next place that changes something, since what
 /// has nothing over it falls back up. True for a key that is one of them.
-fn nudge(app: &mut Atrium, id: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
+fn nudge(app: &mut Snowkite, id: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
     let (dx, dy) = match event.key {
         Key::Left => (-1.0, 0.0),
         Key::Right => (1.0, 0.0),
@@ -377,9 +377,9 @@ fn nudge(app: &mut Atrium, id: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
 
 /// The dashboard scrolled, or changed size. It is drawn again only when that shows: a tile is held, or one came into
 /// sight, whose page then asks for its place in the window.
-fn scrolled(app: &mut Atrium, at: ScrollPos, tx: &mut Tx) {
+fn scrolled(app: &mut Snowkite, at: ScrollPos, tx: &mut Tx) {
     let scene = scene(app);
-    let shown = |app: &Atrium| scene.tiles.iter().map(|(id, _)| scene.shows(app, id)).collect::<Vec<_>>();
+    let shown = |app: &Snowkite| scene.tiles.iter().map(|(id, _)| scene.shows(app, id)).collect::<Vec<_>>();
     let before = shown(app);
     (app.dashboards.scroll, app.dashboards.tall) = (at.offset[1].into(), at.viewport[1].into());
     if before == shown(app) && app.dashboards.held.is_none() {
@@ -388,16 +388,16 @@ fn scrolled(app: &mut Atrium, at: ScrollPos, tx: &mut Tx) {
 }
 
 impl Place for Dashboards {
-    fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+    fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         view::page(app, cx)
     }
 
-    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+    fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         let main = cx.window_key().is_none_or(|key| key == MAIN);
         if main && on_screen(app) { view::question(app, cx) } else { None }
     }
 
-    fn changed(app: &mut Atrium, change: &Change, tx: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         match change {
             Change::Store(store::Change::Preferences) => {
                 let saved = app.state.store.preferences().and_then(|preferences| preferences.dashboards.as_ref());
@@ -417,7 +417,7 @@ impl Place for Dashboards {
         }
     }
 
-    fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, _: f64, tx: &mut Tx) -> bool {
         if tx.window_key().is_some_and(|key| key != MAIN) {
             return false;
         }

@@ -33,15 +33,15 @@ describe('npm run speed -- --native', () => {
 
   test('weighs what is downloaded and what is installed', () => {
     const release = path.join(scratch, 'release');
-    const app = path.join(release, 'mac-arm64', 'Atrium.app', 'Contents');
+    const app = path.join(release, 'mac-arm64', 'Snowkite.app', 'Contents');
     mkdirSync(app, { recursive: true });
     writeFileSync(path.join(app, 'program'), Buffer.alloc(3 * 1_048_576));
     // a framework of macOS names its own files twice over, by links: what they weigh is counted once
     symlinkSync('.', path.join(app, 'Current'));
     symlinkSync('program', path.join(app, 'also'));
-    writeFileSync(path.join(release, 'Atrium-1.0.0-arm64.dmg'), Buffer.alloc(2 * 1_048_576));
-    writeFileSync(path.join(release, 'Atrium-1.0.0-arm64-mac.zip'), Buffer.alloc(1_048_576));
-    writeFileSync(path.join(release, 'Atrium-1.0.0-arm64-mac.zip.blockmap'), 'x');
+    writeFileSync(path.join(release, 'Snowkite-1.0.0-arm64.dmg'), Buffer.alloc(2 * 1_048_576));
+    writeFileSync(path.join(release, 'Snowkite-1.0.0-arm64-mac.zip'), Buffer.alloc(1_048_576));
+    writeFileSync(path.join(release, 'Snowkite-1.0.0-arm64-mac.zip.blockmap'), 'x');
     assert.deepEqual(packageSizes(release), { dmg: 2, zip: 1, installed: 3 });
     assert.throws(() => packageSizes(scratch + '/release/mac-arm64'), /no \.dmg/);
   });

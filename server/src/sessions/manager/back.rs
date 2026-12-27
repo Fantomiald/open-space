@@ -63,7 +63,7 @@ impl SessionManager {
         info.untrusted != Some(true) && self.session_trusted(info) && info.restrict.is_none()
     }
 
-    /// Where checkpoints are never kept: a repository that is the home folder, or that holds Atrium's data folder.
+    /// Where checkpoints are never kept: a repository that is the home folder, or that holds Snowkite's data folder.
     fn checkpoint_guard(&self) -> Guard {
         Guard { home: Some(self.deps.home()), data_dir: Some(self.deps.config().data_dir.clone()) }
     }

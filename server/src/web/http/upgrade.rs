@@ -1,4 +1,4 @@
-//! The WebSockets: the page's (/ws), and those a session's Playwright reaches a browser by, through Atrium.
+//! The WebSockets: the page's (/ws), and those a session's Playwright reaches a browser by, through Snowkite.
 
 use std::rc::Rc;
 

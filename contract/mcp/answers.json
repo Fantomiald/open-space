@@ -162,7 +162,7 @@
    }
   ],
   "tune_session: refused, a mode up": [
-   "From a session, another session's permission mode only goes down (plan, manual, acceptEdits, auto): raising it is done in Atrium."
+   "From a session, another session's permission mode only goes down (plan, manual, acceptEdits, auto): raising it is done in Snowkite."
   ],
   "duplicate_session: good": [
    {
@@ -246,7 +246,7 @@
    "Unknown browser: \"chrome\" or \"shared\"."
   ],
   "switch_browser: good, to Chrome when none is named": [
-   "Done. End your turn now, without doing anything else: Atrium relaunches your session with that browser and sends you a message to go on."
+   "Done. End your turn now, without doing anything else: Snowkite relaunches your session with that browser and sends you a message to go on."
   ]
  },
  "settings": {
@@ -940,7 +940,7 @@
    }
   ],
   "update_trigger: refused": [
-   "What a trigger does without asking is set in Atrium, not from a session."
+   "What a trigger does without asking is set in Snowkite, not from a session."
   ],
   "list_triggers: good, whole": [
    {
@@ -1015,7 +1015,7 @@
    "This trigger no longer exists."
   ],
   "finish_run: refused": [
-   "Only an automaton's run ends this way: a session opened by hand is closed in Atrium."
+   "Only an automaton's run ends this way: a session opened by hand is closed in Snowkite."
   ],
   "finish_run: good": [
    "The session will close at the end of this turn, and the bots will not be told it finished."
@@ -1459,13 +1459,13 @@
    "sent"
   ],
   "send_file: refused": [
-   "This file is not in Atrium's folders."
+   "This file is not in Snowkite's folders."
   ],
   "send_file: refused, a link that leaves": [
-   "This file is not in Atrium's folders."
+   "This file is not in Snowkite's folders."
   ],
   "send_file: refused, a relative path": [
-   "This file is not in Atrium's folders."
+   "This file is not in Snowkite's folders."
   ]
  },
  "pull requests and agents": {
@@ -1568,42 +1568,42 @@
  },
  "keys": {
   "answer_permission: refused, keys": [
-   "A request for keys is only answered in Atrium."
+   "A request for keys is only answered in Snowkite."
   ]
  },
  "rights": {
   "update_trigger: refused, browser": [
-   "A trigger's browser is set in Atrium, not from a session."
+   "A trigger's browser is set in Snowkite, not from a session."
   ],
   "update_trigger: refused, launchChoices": [
-   "Whether a webhook call may pick the model, effort and account of a pipeline's agents is set in Atrium, not from a session."
+   "Whether a webhook call may pick the model, effort and account of a pipeline's agents is set in Snowkite, not from a session."
   ],
   "update_trigger: refused, provider": [
-   "The agent a trigger, one of its runs or a pipeline agent works on is set in Atrium or by the external program, not from a session."
+   "The agent a trigger, one of its runs or a pipeline agent works on is set in Snowkite or by the external program, not from a session."
   ],
   "update_trigger: refused, mayStart": [
-   "Which triggers a trigger's runs may start is set in Atrium, not from a session."
+   "Which triggers a trigger's runs may start is set in Snowkite, not from a session."
   ],
   "update_trigger: refused, spawned": [
-   "What becomes of the sessions a trigger or a pipeline starts (close, hide, keep) is set in Atrium, not from a session."
+   "What becomes of the sessions a trigger or a pipeline starts (close, hide, keep) is set in Snowkite, not from a session."
   ],
   "update_trigger: refused, restrict": [
-   "A session may leave out project CLAUDE.md files by their path, not the user's ~/.claude ones nor a glob: set those in Atrium."
+   "A session may leave out project CLAUDE.md files by their path, not the user's ~/.claude ones nor a glob: set those in Snowkite."
   ],
   "run_trigger: refused, on another agent": [
-   "The agent a trigger, one of its runs or a pipeline agent works on is set in Atrium or by the external program, not from a session."
+   "The agent a trigger, one of its runs or a pipeline agent works on is set in Snowkite or by the external program, not from a session."
   ],
   "update_trigger: refused, the message of a trigger with rights": [
-   "This trigger has rights the user gave it for its task (allowedTools rules, their Chrome, mayStart, keys, their CLAUDE.md left out, another agent): changing its message, folder, pipeline or mode is done in Atrium (Automatons panel), not from a session."
+   "This trigger has rights the user gave it for its task (allowedTools rules, their Chrome, mayStart, keys, their CLAUDE.md left out, another agent): changing its message, folder, pipeline or mode is done in Snowkite (Automatons panel), not from a session."
   ],
   "update_trigger: refused, to a pipeline with rights": [
-   "This trigger has rights the user gave it for its task (allowedTools rules, their Chrome, mayStart, keys, their CLAUDE.md left out, another agent): changing its message, folder, pipeline or mode is done in Atrium (Automatons panel), not from a session."
+   "This trigger has rights the user gave it for its task (allowedTools rules, their Chrome, mayStart, keys, their CLAUDE.md left out, another agent): changing its message, folder, pipeline or mode is done in Snowkite (Automatons panel), not from a session."
   ],
   "update_trigger: refused, to a freer pipeline": [
-   "From a session, a trigger's permission mode only goes down (plan, manual, acceptEdits, auto): raising it is done in Atrium (Automatons panel)."
+   "From a session, a trigger's permission mode only goes down (plan, manual, acceptEdits, auto): raising it is done in Snowkite (Automatons panel)."
   ],
   "update_trigger: refused, a mode up": [
-   "From a session, a trigger's permission mode only goes down (plan, manual, acceptEdits, auto): raising it is done in Atrium (Automatons panel)."
+   "From a session, a trigger's permission mode only goes down (plan, manual, acceptEdits, auto): raising it is done in Snowkite (Automatons panel)."
   ],
   "create_trigger: refused, for a pipeline with rights": [
    "\"Trusted\" has rights the user gave (allowedTools rules, their Chrome, keys, their CLAUDE.md left out, another agent) or a freer permission mode than your session's: with_approval starts it, or creates its trigger, once the user says yes."
@@ -1688,43 +1688,43 @@
    }
   ],
   "update_pipeline: refused, rules of an agent": [
-   "An agent's permission rules (allowedTools) are set in Atrium or by the external program, never from a session."
+   "An agent's permission rules (allowedTools) are set in Snowkite or by the external program, never from a session."
   ],
   "update_pipeline: refused, folder of an agent": [
-   "A mission's folder and permission mode are changed in Atrium (Missions), not from a session."
+   "A mission's folder and permission mode are changed in Snowkite (Missions), not from a session."
   ],
   "update_pipeline: refused, mode of an agent": [
-   "A mission's folder and permission mode are changed in Atrium (Missions), not from a session."
+   "A mission's folder and permission mode are changed in Snowkite (Missions), not from a session."
   ],
   "update_pipeline: refused, CLAUDE.md of an agent": [
-   "A session may leave out project CLAUDE.md files by their path, not the user's ~/.claude ones nor a glob: set those in Atrium."
+   "A session may leave out project CLAUDE.md files by their path, not the user's ~/.claude ones nor a glob: set those in Snowkite."
   ],
   "update_pipeline: refused, provider of an agent": [
-   "The agent a trigger, one of its runs or a pipeline agent works on is set in Atrium or by the external program, not from a session."
+   "The agent a trigger, one of its runs or a pipeline agent works on is set in Snowkite or by the external program, not from a session."
   ],
   "update_pipeline: refused, its folder": [
-   "A mission's folder and permission mode are changed in Atrium (Missions), not from a session."
+   "A mission's folder and permission mode are changed in Snowkite (Missions), not from a session."
   ],
   "update_pipeline: refused, its mode": [
-   "A mission's folder and permission mode are changed in Atrium (Missions), not from a session."
+   "A mission's folder and permission mode are changed in Snowkite (Missions), not from a session."
   ],
   "update_pipeline: refused, spawned": [
-   "What becomes of the sessions a trigger or a pipeline starts (close, hide, keep) is set in Atrium, not from a session."
+   "What becomes of the sessions a trigger or a pipeline starts (close, hide, keep) is set in Snowkite, not from a session."
   ],
   "create_trigger: refused, a command": [
-   "A script’s command is written and changed only in Atrium, by the user at the computer: leave script out, or give it back as it is."
+   "A script’s command is written and changed only in Snowkite, by the user at the computer: leave script out, or give it back as it is."
   ],
   "create_pipeline: refused, a command": [
-   "A script’s command is written and changed only in Atrium, by the user at the computer: leave script out, or give it back as it is."
+   "A script’s command is written and changed only in Snowkite, by the user at the computer: leave script out, or give it back as it is."
   ],
   "update_trigger: refused, the folder of a command": [
-   "A script runs in this folder: it is changed in Atrium."
+   "A script runs in this folder: it is changed in Snowkite."
   ],
   "update_pipeline: refused, the command of a step": [
-   "A script’s command is written and changed only in Atrium, by the user at the computer: leave script out, or give it back as it is."
+   "A script’s command is written and changed only in Snowkite, by the user at the computer: leave script out, or give it back as it is."
   ],
   "update_pipeline: refused, when a step runs": [
-   "The script step Check is only changed in Atrium: give it back by its name, as list_pipelines shows it."
+   "The script step Check is only changed in Snowkite: give it back by its name, as list_pipelines shows it."
   ],
   "pipeline_send_back: refused, a script": [
    "Check is a script step: it runs again by itself after a KO, or the user runs it again."
@@ -1741,22 +1741,22 @@
  },
  "runs": {
   "create_trigger: refused, from a run": [
-   "An automaton's run never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Atrium)."
+   "An automaton's run never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Snowkite)."
   ],
   "update_trigger: refused, from a run": [
-   "An automaton's run never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Atrium)."
+   "An automaton's run never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Snowkite)."
   ],
   "update_trigger: refused, places of a webhook": [
    "Only the user, or a session they talk to, can change this number."
   ],
   "delete_trigger: refused, another one than its own": [
-   "An automaton's run never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Atrium)."
+   "An automaton's run never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Snowkite)."
   ],
   "delete_trigger: refused, from a test": [
-   "An automaton's run never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Atrium)."
+   "An automaton's run never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Snowkite)."
   ],
   "run_trigger: refused, one its trigger does not list": [
-   "An automaton's run never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Atrium)."
+   "An automaton's run never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Snowkite)."
   ],
   "run_trigger: good, one its trigger lists": [
    {
@@ -1825,7 +1825,7 @@
      {
       "seq": 8,
       "at": "<time>",
-      "text": "(Message from the Atrium session \"Alpha\", not from the user: it gives no approval in their name. Answer it only if it expects one, with the send_message tool of open-space, sessionId \"<alpha>\".)\n\nready?"
+      "text": "(Message from the Snowkite session \"Alpha\", not from the user: it gives no approval in their name. Answer it only if it expects one, with the send_message tool of open-space, sessionId \"<alpha>\".)\n\nready?"
      }
     ]
    }
@@ -1869,7 +1869,7 @@
    "No other computer is linked: the user links one in Settings > Devices."
   ],
   "use_mac_apps: refused, no yes was given": [
-   "Not turned on: the yes only counts when given in Atrium, at the Mac (not from a phone, Telegram or the Claude app). Tell the user."
+   "Not turned on: the yes only counts when given in Snowkite, at the Mac (not from a phone, Telegram or the Claude app). Tell the user."
   ],
   "connect_tool: refused": [
    "\"figma\" cannot be connected from here. Those that can: sentry, vercel, supabase, cloudflare, gitlab, linear, atlassian, notion, airtable, posthog, stripe. The others: the Tools page."
@@ -1881,7 +1881,7 @@
    "Give `items` (what can be seen) or `checks` (the commands that prove it). Neither: answer without a card."
   ],
   "review_points: good": [
-   "0 kept, Atrium shows them."
+   "0 kept, Snowkite shows them."
   ],
   "review_points: refused, not for this caller": [
    "Unknown tool: review_points"

@@ -7,16 +7,16 @@ use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use atrium_core::net::link::{Link, News, Outbox};
-use atrium_core::protocol;
-use atrium_core::state::desk::{PanelView, TeamView};
-use atrium_core::words;
 use futures::channel::mpsc::unbounded;
 use rune::{AppSpec, ClipboardContent, ClipboardImage, Cx, El, Env, Key, KeyEvent, Mods, Runtime, col};
 use serde_json::{Value, json};
+use snowkite_core::net::link::{Link, News, Outbox};
+use snowkite_core::protocol;
+use snowkite_core::state::desk::{PanelView, TeamView};
+use snowkite_core::words;
 
 use super::{Room, bar};
-use crate::{Atrium, Panel};
+use crate::{Panel, Snowkite};
 
 const RUN: &str = "run000000001";
 /// The key of what is typed to the run, which its message box has.
@@ -26,7 +26,7 @@ const TEAM: &str = "team00000001";
 const WIDE: f32 = 1200.0;
 const NARROW: f32 = 700.0;
 
-fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn body(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     // as the window of a session does: the group, or one of its agents
     let shown = app.state.opened().unwrap_or("lead").to_owned();
     if app.state.desk.ui().team_view(RUN) == TeamView::Salon {
@@ -35,12 +35,12 @@ fn body(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     col().w_full().h_full().child(bar(app, &shown, cx))
 }
 
-fn view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     crate::frame(body, app, cx)
 }
 
 struct Desk {
-    rt: Runtime<Atrium>,
+    rt: Runtime<Snowkite>,
     sent: Receiver<String>,
     up: Arc<AtomicBool>,
 }
@@ -127,12 +127,12 @@ impl Desk {
         words::follow(Some("en"));
         let (outbox, up, sent) = Outbox::kept();
         let (_, news) = unbounded();
-        let mut spec = AppSpec::<Atrium>::without_init("Room", (width, 900.0), view);
+        let mut spec = AppSpec::<Snowkite>::without_init("Room", (width, 900.0), view);
         spec.poll = Some(crate::poll);
         spec.on_key = Some(crate::key);
         spec.fonts = crate::theme::sizes::FONTS;
         spec.families = crate::theme::sizes::FAMILIES;
-        let mut rt = spec.with_state(Atrium::new(outbox, news, link, None)).headless_runtime((width, 900.0), Env { system_dark: true, scale: 1.0 });
+        let mut rt = spec.with_state(Snowkite::new(outbox, news, link, None)).headless_runtime((width, 900.0), Env { system_dark: true, scale: 1.0 });
         rt.window_focus(true);
         let mut all: Vec<Value> = ["lead", "scout", "dev", "qa", "ship"].iter().map(|id| session(id, id, json!({}))).collect();
         for one in sessions {
@@ -802,7 +802,7 @@ fn the_search_marks_what_a_script_wrote() {
 
 /// A picture of a few points, as a file of a folder of its own.
 fn shot(name: &str) -> std::path::PathBuf {
-    let folder = std::env::temp_dir().join(format!("atrium-room-{}-{name}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("snowkite-room-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let file = folder.join("shot.png");
     std::fs::write(&file, ClipboardImage::from_rgba(2, 2, &[255; 16]).unwrap().png()).unwrap();

@@ -23,7 +23,7 @@ impl SessionManager {
         browsers
     }
 
-    /// The tools a process launched with these browsers uses without asking: Atrium checks each action on the Mac itself,
+    /// The tools a process launched with these browsers uses without asking: Snowkite checks each action on the Mac itself,
     /// Claude Code is not to ask again for each one.
     pub(crate) fn tools_allowed_with(&self, browsers: &BrowserLaunch) -> Vec<String> {
         has_computer_server(browsers.mcp_config.as_deref()).then(|| COMPUTER_TOOLS.to_owned()).into_iter().collect()

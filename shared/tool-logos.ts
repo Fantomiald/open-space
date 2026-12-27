@@ -1,4 +1,4 @@
-// The logos of the tools: those Open Space ships (public/tools), recognised without asking any service, and the pictures the
+// The logos of the tools: those Snowkite ships (public/tools), recognised without asking any service, and the pictures the
 // user gives the servers it does not recognise (Preferences.toolLogos). A logo is written as the name of a file of public/tools or as a picture.
 
 /** The shipped logos, each with its mention's tint; null for a logo without a colour of its own. */

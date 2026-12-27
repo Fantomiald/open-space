@@ -72,7 +72,7 @@ export function ModWindows() {
  * carries it, resized by its edges and corners, folded to its title. Docked in the sessions' grid, it sits over the slot
  * the stack laid out for it and is resized by the grid's gutters; the stack's drag carries it, docked or floating, so it
  * docks and undocks like a session's window (dock.ts). It tells the page the look of the user's windows and the data the
- * page asks for (the kit's OpenSpace.watch), while it is open. `detached`: alone in a window taken out of Open Space
+ * page asks for (the kit's OpenSpace.watch), while it is open. `detached`: alone in a window taken out of Snowkite
  * (OutApp), which it fills; the app's window carries and resizes it.
  */
 export function ModWindow({ mod, depth, spot, detached = false, asPage = false, hiddenByPage = false }: { asPage?: boolean; hiddenByPage?: boolean; mod: ModInfo; depth: number; spot: { left: number; top: number }; detached?: boolean }) {
@@ -171,7 +171,7 @@ export function ModWindow({ mod, depth, spot, detached = false, asPage = false, 
     ...pin,
     ...(detached ? [] : [{ label: t.common.out.popOut, icon: <PopOutIcon />, run: () => popOut({ kind: 'mod' as const, modId: mod.id }) }]),
   ];
-  // the same title bar as a session's window: its own actions, then out of Open Space, then close
+  // the same title bar as a session's window: its own actions, then out of Snowkite, then close
   return (
     <section
       className="cp-mod" aria-label={words.windowLabel(mod.name)} data-folded={folded} data-building={mod.draft} data-moving={moving || !!lifted} data-detached={detached || undefined}

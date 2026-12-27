@@ -1,20 +1,20 @@
 //! The dialog that goes back in a conversation (`src/command/RewindDialog.tsx`), and the two Escapes that open it.
 
-use atrium_core::protocol::ClientMessage;
-use atrium_core::rules::machines::machine_of;
-use atrium_core::state::Kind;
-use atrium_core::state::list::labels::is_running;
-use atrium_core::state::rewind::{OwnMessage, Preview};
-use atrium_core::words::t;
 use rune::{Cursor, Cx, El, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::protocol::ClientMessage;
+use snowkite_core::rules::machines::machine_of;
+use snowkite_core::state::Kind;
+use snowkite_core::state::list::labels::is_running;
+use snowkite_core::state::rewind::{OwnMessage, Preview};
+use snowkite_core::words::t;
 
 use super::that_goes_back;
 use crate::kit::over::Dialog;
 use crate::screens::shared::marks::can_now;
 use crate::screens::window::out;
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// How many files are named.
 const NAMED: usize = 3;
@@ -30,13 +30,13 @@ pub(super) struct Rewinding {
     message: Option<OwnMessage>,
 }
 
-pub(super) fn open(app: &mut Atrium, session: &str, before: u64, message: Option<OwnMessage>, tx: &mut Tx) {
+pub(super) fn open(app: &mut Snowkite, session: &str, before: u64, message: Option<OwnMessage>, tx: &mut Tx) {
     app.messages.rewinding = Some(Box::new(Rewinding { window: tx.window_key().map(str::to_owned), session: session.to_owned(), before, message }));
     ask(app, tx);
 }
 
 /// Asks what would change: when the dialog opens, and again when the server is back with it still open.
-pub(super) fn ask(app: &mut Atrium, tx: &mut Tx) {
+pub(super) fn ask(app: &mut Snowkite, tx: &mut Tx) {
     if let Some(Rewinding { session, before, .. }) = app.messages.rewinding.as_deref() {
         let message = ClientMessage::PreviewRewind { session_id: session.clone(), before: *before };
         app.act(tx, |desk| desk.send(&message));
@@ -44,19 +44,19 @@ pub(super) fn ask(app: &mut Atrium, tx: &mut Tx) {
 }
 
 /// The dialog goes with its session.
-pub(super) fn forget(app: &mut Atrium) {
+pub(super) fn forget(app: &mut Snowkite) {
     let sessions = app.state.sessions();
     let gone = |asked: &mut Box<Rewinding>| !sessions.iter().any(|session| session.id == asked.session);
     app.messages.rewinding.take_if(gone);
 }
 
-fn go(app: &mut Atrium, files: bool, tx: &mut Tx) {
+fn go(app: &mut Snowkite, files: bool, tx: &mut Tx) {
     let Some(asked) = app.messages.rewinding.take() else { return };
     let (_, effects) = app.state.go_back(&asked.session, asked.before, files, asked.message);
     app.apply(effects, tx);
 }
 
-pub(super) fn escaped(app: &mut Atrium, tx: &mut Tx) -> bool {
+pub(super) fn escaped(app: &mut Snowkite, tx: &mut Tx) -> bool {
     let Some(id) = out::session_of(tx.window_key()).or(app.state.opened()).map(str::to_owned) else { return false };
     let allowed = can_now(&app.state.store, "previewRewind", machine_of(&id));
     if !allowed || !that_goes_back(app, &id).is_some_and(|session| !is_running(session)) {
@@ -92,7 +92,7 @@ fn files_line(files: &[String]) -> String {
 }
 
 /// One of the two ways to go back: what it does, and under it what becomes of the files.
-fn choice(app: &Atrium, icon: El, name: &str, about: &str, whole: Option<String>, files: bool, disabled: bool) -> El {
+fn choice(app: &Snowkite, icon: El, name: &str, about: &str, whole: Option<String>, files: bool, disabled: bool) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let mark = el().size(36.0, 36.0).center().radius(sizes::RADIUS_MD).fill(c.node).border(1.0, c.tint_2);
@@ -111,10 +111,10 @@ fn choice(app: &Atrium, icon: El, name: &str, about: &str, whole: Option<String>
         None => body,
     };
     let button = headless::Button::new(body).label(name.to_owned()).description(about.to_owned()).disabled(disabled);
-    button.on_press(move |app: &mut Atrium, tx: &mut Tx| go(app, files, tx)).build()
+    button.on_press(move |app: &mut Snowkite, tx: &mut Tx| go(app, files, tx)).build()
 }
 
-pub(super) fn dialog(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+pub(super) fn dialog(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let asked = app.messages.rewinding.as_ref().filter(|asked| asked.window.as_deref() == cx.window_key())?;
     let theme = &app.look.theme;
     let words = &t().session.message.rewind;
@@ -134,5 +134,5 @@ pub(super) fn dialog(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
     let talk = choice(app, icons::message(), words.talk_only, words.files_stay, None, false, !may || preview.is_none());
     let what = text(what).font(TextStyle::new(sizes::TEXT_SM, sizes::REGULAR).lh(sizes::TEXT_SM * 1.5)).color(theme.colors.text_secondary).wrap().w_full();
     let dialog = Dialog::new("rewind", if own { words.title_own } else { words.title }).child(what).child(col().mx(-8.0).gap(2.0).child(both).child(talk));
-    Some(dialog.on_close(|app: &mut Atrium, _: &mut Tx| app.messages.rewinding = None).build(theme, cx.window_size()))
+    Some(dialog.on_close(|app: &mut Snowkite, _: &mut Tx| app.messages.rewinding = None).build(theme, cx.window_size()))
 }

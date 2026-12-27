@@ -1,7 +1,7 @@
 //! What this window and the session's machine allow it to ask.
 
-use atrium_core::state::store::Store;
-use atrium_core::state::store::scope as permission;
+use snowkite_core::state::store::Store;
+use snowkite_core::state::store::scope as permission;
 
 /// Whether this window and the session's machine may send a message of this type.
 pub fn can(store: &Store, kind: &str, machine: Option<&str>) -> bool {

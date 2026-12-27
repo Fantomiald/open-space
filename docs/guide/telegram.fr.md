@@ -2,42 +2,42 @@
 
 [English](telegram.md) · [Sommaire du guide](README.fr.md)
 
-Un bot Telegram que tu crées te prévient quand une session a besoin de toi, avec des boutons pour répondre, quand elle a fini, et t'envoie ses fichiers. Tu peux aussi lui écrire normalement. Telegram est la seule connexion sortante d'Atrium, et seulement une fois un bot ajouté.
+Un bot Telegram que tu crées te prévient quand une session a besoin de toi, avec des boutons pour répondre, quand elle a fini, et t'envoie ses fichiers. Tu peux aussi lui écrire normalement. Telegram est la seule connexion sortante de Snowkite, et seulement une fois un bot ajouté.
 
 ## Ajouter un bot
 
 1. Dans Telegram, ouvre @BotFather et envoie `/newbot`. Il te demande un nom, puis un identifiant qui finit par `bot`.
 2. Copie le token qu'il te donne (une longue suite comme `123456789:AAH…`).
-3. Dans Atrium, ouvre **Réglages > Automates et connexions**, clique sur **Relier Telegram** et colle le token.
+3. Dans Snowkite, ouvre **Réglages > Automates et connexions**, clique sur **Relier Telegram** et colle le token.
 
 Le token reste sur cet ordinateur, dans `messengers.json` sous `OFFICE_DIR`, lisible par ton compte seulement. Il n'est jamais réaffiché. Tu peux ajouter 10 bots au plus.
 
 ## Relier ton téléphone
 
-Atrium ne relie un bot qu'à une conversation : ta conversation privée avec lui. Les groupes et les canaux ne peuvent pas être reliés, car n'importe lequel de leurs membres pourrait lire tes sessions et répondre à leurs permissions.
+Snowkite ne relie un bot qu'à une conversation : ta conversation privée avec lui. Les groupes et les canaux ne peuvent pas être reliés, car n'importe lequel de leurs membres pourrait lire tes sessions et répondre à leurs permissions.
 
-Un nouveau bot n'est relié à aucune conversation. Scanne le code QR avec ton téléphone et appuie sur **Démarrer**. Sans le code QR, envoie au bot le message affiché dans Atrium : `/start <code>`, avec un code à usage unique de 6 chiffres. Seule la conversation qui envoie ce code pilote le bot. Toutes les autres sont ignorées. Un groupe ou un canal qui essaie de se relier reçoit un court refus, et le code qu'il a montré est remplacé.
+Un nouveau bot n'est relié à aucune conversation. Scanne le code QR avec ton téléphone et appuie sur **Démarrer**. Sans le code QR, envoie au bot le message affiché dans Snowkite : `/start <code>`, avec un code à usage unique de 6 chiffres. Seule la conversation qui envoie ce code pilote le bot. Toutes les autres sont ignorées. Un groupe ou un canal qui essaie de se relier reçoit un court refus, et le code qu'il a montré est remplacé.
 
-Si tu avais relié un groupe avec une version précédente, Atrium le délie : il ne reçoit plus ni message ni bouton, rien de ce qui y est envoyé ou touché n'est pris en compte, et le bot apparaît comme non relié dans Atrium. Relie ta conversation privée avec le nouveau code. Une conversation privée déjà reliée continue de marcher.
+Si tu avais relié un groupe avec une version précédente, Snowkite le délie : il ne reçoit plus ni message ni bouton, rien de ce qui y est envoyé ou touché n'est pris en compte, et le bot apparaît comme non relié dans Snowkite. Relie ta conversation privée avec le nouveau code. Une conversation privée déjà reliée continue de marcher.
 
 **Relier un autre téléphone** crée un nouveau code. **Envoyer un test** vérifie que le bot t'écrit.
 
 ## Ce que le bot te dit
 
-Atrium regarde les sessions toutes les 2 secondes et prévient chaque bot relié pour les sessions qu'il suit :
+Snowkite regarde les sessions toutes les 2 secondes et prévient chaque bot relié pour les sessions qu'il suit :
 
 - une permission, avec les boutons **Autoriser**, **Refuser** et **Toujours** ;
 - une question, avec un bouton par option. Tu peux aussi répondre au message avec ta propre réponse ;
-- une demande de clés : un simple avis. Les clés se donnent dans Atrium, jamais dans Telegram ;
+- une demande de clés : un simple avis. Les clés se donnent dans Snowkite, jamais dans Telegram ;
 - les fichiers qu'une session envoie ;
 - une session qui s'arrête sur une erreur ;
 - une session qui finit son tour, avec ses derniers mots. Pas un run qui s'est fini par `finish_run` avec `quiet` : il n'a rien pour toi.
 
-Rien n'est coupé. Un texte trop long pour un message Telegram arrive en plusieurs, numérotés 1/3, 2/3, 3/3, environ un par seconde. Une permission montre tout, tel quel : la commande entière, ou les lignes que change l'écriture ou la modification d'un fichier. Ses boutons sont sous le dernier message, envoyé seulement une fois les autres arrivés. Si l'un d'eux n'arrive pas, il n'y a pas d'**Autoriser** : réponds dans Atrium. Un texte qui prendrait plus de 8 messages arrive en fichier, avec les boutons dans le message en dessous. Quand l'agent ne donne pas la modification qu'il demande, le bot le dit et ne propose que **Refuser**.
+Rien n'est coupé. Un texte trop long pour un message Telegram arrive en plusieurs, numérotés 1/3, 2/3, 3/3, environ un par seconde. Une permission montre tout, tel quel : la commande entière, ou les lignes que change l'écriture ou la modification d'un fichier. Ses boutons sont sous le dernier message, envoyé seulement une fois les autres arrivés. Si l'un d'eux n'arrive pas, il n'y a pas d'**Autoriser** : réponds dans Snowkite. Un texte qui prendrait plus de 8 messages arrive en fichier, avec les boutons dans le message en dessous. Quand l'agent ne donne pas la modification qu'il demande, le bot le dit et ne propose que **Refuser**.
 
 Un lien qu'une session écrit `[libellé](https://…)` s'affiche comme son libellé, qu'on touche pour l'ouvrir.
 
-Quand tu réponds dans Atrium, les boutons disparaissent de Telegram.
+Quand tu réponds dans Snowkite, les boutons disparaissent de Telegram.
 
 Un bot suit :
 
@@ -70,14 +70,14 @@ Sans nom, `/run`, `/new`, `/stop` et les autres listent ce que tu peux choisir.
 
 ## En langage normal
 
-Tout le reste va à un petit agent : un `claude -p` à lui, Haiku par défaut. Tu changes son modèle dans les réglages du bot (**Modèle de l'agent**), ou en le lui demandant dans le chat (« passe sur opus ») : il prend haiku, sonnet ou opus dès ton message suivant, et garde la conversation. Ses seuls outils sont ceux du serveur MCP d'Atrium. Il peut lister les sessions, leur écrire, les arrêter, les mettre au repos, activer Remote Control, lancer des sessions et des déclencheurs, et t'envoyer des fichiers. Il ne répond jamais à une permission ni à une question : tu le fais avec les boutons. Il garde sa conversation d'un message à l'autre, jusqu'à `/reset`.
+Tout le reste va à un petit agent : un `claude -p` à lui, Haiku par défaut. Tu changes son modèle dans les réglages du bot (**Modèle de l'agent**), ou en le lui demandant dans le chat (« passe sur opus ») : il prend haiku, sonnet ou opus dès ton message suivant, et garde la conversation. Ses seuls outils sont ceux du serveur MCP de Snowkite. Il peut lister les sessions, leur écrire, les arrêter, les mettre au repos, activer Remote Control, lancer des sessions et des déclencheurs, et t'envoyer des fichiers. Il ne répond jamais à une permission ni à une question : tu le fais avec les boutons. Il garde sa conversation d'un message à l'autre, jusqu'à `/reset`.
 
 ## Les problèmes
 
-Le bot affiche un problème dans Atrium quand :
+Le bot affiche un problème dans Snowkite quand :
 
 - Telegram refuse le token : recopie-le depuis @BotFather (`/mybots`, puis API Token) et utilise **Nouveau token** ;
-- un autre programme lit déjà le même bot : arrête-le, ou crée un bot rien que pour Atrium ;
+- un autre programme lit déjà le même bot : arrête-le, ou crée un bot rien que pour Snowkite ;
 - Telegram ne répond pas : ça reprend tout seul.
 
-Supprimer le bot dans Atrium arrête les messages. Le bot reste sur Telegram : supprime-le avec @BotFather.
+Supprimer le bot dans Snowkite arrête les messages. Le bot reste sur Telegram : supprime-le avec @BotFather.

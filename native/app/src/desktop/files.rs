@@ -1,8 +1,8 @@
 //! Links, files and folders, handed to the system.
 //!
 //! A file a session sent lives on the server (of this computer or of a machine): its `address` is one of
-//! [`atrium_core::net::files`], fetched with the cookie of the pair link. The web view that shows it is given the
-//! bytes alone, under a scheme of its own: it never has the cookie nor Atrium's address.
+//! [`snowkite_core::net::files`], fetched with the cookie of the pair link. The web view that shows it is given the
+//! bytes alone, under a scheme of its own: it never has the cookie nor Snowkite's address.
 
 #[cfg(any(target_os = "macos", target_os = "windows", test))]
 use std::borrow::Cow;
@@ -11,14 +11,14 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use atrium_core::net::files::Failure;
-use atrium_core::net::link::Link;
-use atrium_core::words::t;
 use rune::{Cx, El, FileDialogOptions, NativeView, SharedWindowSpec, Tx, Waker, col, el, text};
+use snowkite_core::net::files::Failure;
+use snowkite_core::net::link::Link;
+use snowkite_core::words::t;
 #[cfg(any(target_os = "macos", target_os = "windows", test))]
 use wry::http::Response;
 
-use crate::{Atrium, Place};
+use crate::{Place, Snowkite};
 
 /// What the server answered, filled in off the drawing thread.
 type Arrived = Arc<Mutex<Option<Result<Vec<u8>, Failure>>>>;
@@ -78,7 +78,7 @@ fn kind_of(address: &str) -> Option<Kind> {
 const OWN: &str = if cfg!(windows) { "http://sent.localhost/file" } else { "sent://localhost/file" };
 
 #[cfg(any(target_os = "macos", target_os = "windows", test))]
-/// The policy of a sent page, `page_csp` of server/src/web/http/served.rs: an origin of its own, the web and nothing of Atrium.
+/// The policy of a sent page, `page_csp` of server/src/web/http/served.rs: an origin of its own, the web and nothing of Snowkite.
 const PAGE_POLICY: &str = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms; default-src https: data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src https:; frame-ancestors 'self'; base-uri 'none'";
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -103,7 +103,7 @@ fn stays(to: &str) -> bool {
 }
 
 impl Place for SystemFiles {
-    fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
+    fn poll(app: &mut Snowkite, _: f64, tx: &mut Tx) -> bool {
         let failed = std::mem::take(&mut *app.system_files.failed.lock().unwrap_or_else(PoisonError::into_inner));
         let mut changed = !failed.is_empty();
         // taken here and not by the file's own window: a change made by the main window is what redraws the others
@@ -159,12 +159,12 @@ pub fn open_link(url: &str, tx: &mut Tx) -> bool {
 }
 
 /// False when OFFICE_ROOTS fixed the folders of the server: the picker is not to be offered.
-pub fn can_pick_folder(app: &Atrium) -> bool {
+pub fn can_pick_folder(app: &Snowkite) -> bool {
     !app.state.store.roots_locked()
 }
 
 /// Asks for a folder; `picked` is told the one chosen, and nothing when the question is closed.
-pub fn pick_folder(app: &mut Atrium, tx: &mut Tx, picked: fn(&mut Atrium, &Path, &mut Tx)) {
+pub fn pick_folder(app: &mut Snowkite, tx: &mut Tx, picked: fn(&mut Snowkite, &Path, &mut Tx)) {
     if !can_pick_folder(app) {
         return;
     }
@@ -177,7 +177,7 @@ pub fn pick_folder(app: &mut Atrium, tx: &mut Tx, picked: fn(&mut Atrium, &Path,
 }
 
 /// Shows a file in its folder.
-pub fn reveal(app: &mut Atrium, path: &Path, tx: &mut Tx) {
+pub fn reveal(app: &mut Snowkite, path: &Path, tx: &mut Tx) {
     if !path.exists() {
         app.warn(&format!("{}: {}", path.display(), t().session.explorer.missing), tx);
     } else if let Err(error) = rune::reveal_path(path) {
@@ -185,7 +185,7 @@ pub fn reveal(app: &mut Atrium, path: &Path, tx: &mut Tx) {
     }
 }
 
-fn file_view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
+fn file_view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let Some(file) = cx.window_key().and_then(|key| app.system_files.open.get(key)) else {
         return el();
     };
@@ -197,7 +197,7 @@ fn file_view(app: &Atrium, cx: &mut Cx<Atrium>) -> El {
     } else {
         let holder = el().key("file-page").w_full().h_full().native_view(&file.slot);
         #[cfg(any(target_os = "macos", target_os = "windows"))]
-        let holder = holder.on_layout_tx(|app: &mut Atrium, [_, _, width, height], tx| {
+        let holder = holder.on_layout_tx(|app: &mut Snowkite, [_, _, width, height], tx| {
             let size = ((width * tx.scale()).round() as u32, (height * tx.scale()).round() as u32);
             if let Some(file) = tx.window_key().and_then(|key| app.system_files.open.get_mut(key)) {
                 file.size = size;
@@ -259,7 +259,7 @@ fn open_web(file: &OpenFile, waker: Option<Waker>) -> wry::Result<wry::WebView> 
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-fn file_poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
+fn file_poll(app: &mut Snowkite, _: f64, tx: &mut Tx) -> bool {
     let Some(key) = tx.window_key().map(str::to_owned) else {
         return false;
     };
@@ -277,7 +277,7 @@ fn file_poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
         } else if !file.awaited {
             // the holder is put in the window after this frame, and nothing says when
             file.awaited = true;
-            tx.after_presented(move |app: &mut Atrium, outcome, _| {
+            tx.after_presented(move |app: &mut Snowkite, outcome, _| {
                 let Some(file) = app.system_files.open.get_mut(&key) else {
                     return;
                 };
@@ -295,7 +295,7 @@ fn file_poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-fn file_close(app: &mut Atrium, tx: &mut Tx) {
+fn file_close(app: &mut Snowkite, tx: &mut Tx) {
     if let Some(key) = tx.window_key() {
         app.system_files.open.remove(key);
     }
@@ -304,7 +304,7 @@ fn file_close(app: &mut Atrium, tx: &mut Tx) {
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
 /// A sent file (a PDF or a page) in a window of the app; `title` is its own name.
-pub fn open_file(app: &mut Atrium, address: String, title: &str, tx: &mut Tx) {
+pub fn open_file(app: &mut Snowkite, address: String, title: &str, tx: &mut Tx) {
     let Some(kind) = kind_of(&address) else {
         app.warn(&format!("{title}: {}", t().session.explorer.binary), tx);
         return;
@@ -335,7 +335,7 @@ pub fn open_file(app: &mut Atrium, address: String, title: &str, tx: &mut Tx) {
 pub fn save_as(address: String, title: &str, tx: &mut Tx) {
     let name = title.rsplit(['/', '\\']).next().unwrap_or(title).to_owned();
     let options = FileDialogOptions { file_name: Some(name.clone()), ..FileDialogOptions::default() };
-    tx.save_file(options, move |app: &mut Atrium, result, tx| match result {
+    tx.save_file(options, move |app: &mut Snowkite, result, tx| match result {
         Ok(Some(destination)) => {
             let Some(link) = app.link.clone() else {
                 app.warn(t().common.notices.not_connected, tx);
@@ -356,7 +356,7 @@ pub fn save_as(address: String, title: &str, tx: &mut Tx) {
 
 /// Written beside, then put in place: what was at `destination` stays whole until the new file is.
 fn write_whole(destination: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let beside: PathBuf = destination.with_file_name(format!(".atrium-save-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    let beside: PathBuf = destination.with_file_name(format!(".snowkite-save-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
     let written = std::fs::write(&beside, bytes).and_then(|()| std::fs::rename(&beside, destination));
     if written.is_err() {
         // it may never have been made
@@ -374,9 +374,9 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
-    use atrium_core::net::link::Link;
     use rune::FileDialogKind;
     use serde_json::json;
+    use snowkite_core::net::link::Link;
 
     use super::*;
     use crate::testing::{Window, nowhere};
@@ -385,12 +385,12 @@ mod tests {
         static PICKED: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
     }
 
-    fn picked(_: &mut Atrium, path: &Path, _: &mut Tx) {
+    fn picked(_: &mut Snowkite, path: &Path, _: &mut Tx) {
         PICKED.with_borrow_mut(|picked| picked.push(path.to_path_buf()));
     }
 
     fn folder(name: &str) -> PathBuf {
-        let folder = std::env::temp_dir().join(format!("atrium-system-{}-{name}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("snowkite-system-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         folder
     }

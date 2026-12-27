@@ -1,4 +1,4 @@
-//! shared/plain-formats.ts: a section and a callout as plain text, where Atrium does not draw them.
+//! shared/plain-formats.ts: a section and a callout as plain text, where Snowkite does not draw them.
 
 use std::sync::LazyLock;
 
@@ -35,7 +35,7 @@ pub fn without_formats(text: &str) -> String {
 mod tests {
     use super::*;
 
-    /// a section and a callout read as plain text where Atrium does not draw them
+    /// a section and a callout read as plain text where Snowkite does not draw them
     #[test]
     fn a_section_and_a_callout_read_as_plain_text() {
         assert_eq!(without_formats("Avant\n\n<details><summary>Le détail</summary>\n\n- un\n\n</details>\n\nAprès"), "Avant\n\nLe détail\n- un\n\nAprès");

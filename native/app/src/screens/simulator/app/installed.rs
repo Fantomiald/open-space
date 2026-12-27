@@ -1,16 +1,16 @@
 //! The apps on the device: opened, closed, removed, and one built elsewhere installed (`InstalledApps` of
 //! `src/command/SimulatorApp.tsx`).
 
-use atrium_core::protocol::{AppPhase, InstalledApp, SimulatorAppAction, SimulatorPhase};
-use atrium_core::words::t;
 use rune::{El, ScrollSpec, TextStyle, Tx, col, row, text};
+use snowkite_core::protocol::{AppPhase, InstalledApp, SimulatorAppAction, SimulatorPhase};
+use snowkite_core::words::t;
 
 use super::{act, apps_key, is_android, open_of};
 use crate::kit::frames::{empty, view_bar};
 use crate::kit::shown::skeleton_rows;
 use crate::kit::{Button, Tone, icon_button};
 use crate::theme::sizes;
-use crate::{Atrium, icons};
+use crate::{Snowkite, icons};
 
 /// The apps of a device while they show.
 #[derive(Default)]
@@ -22,7 +22,7 @@ pub(super) struct List {
 }
 
 /// Shows the apps of the device `on` in the place of the screens, or these again.
-pub fn show_installed(app: &mut Atrium, session: &str, on: Option<&str>, tx: &mut Tx) {
+pub fn show_installed(app: &mut Snowkite, session: &str, on: Option<&str>, tx: &mut Tx) {
     let was = std::mem::replace(&mut open_of(app, session).installed, on.map(|_| List::default())).is_some();
     if let Some(id) = on {
         tx.focus_when_shown(back_key(session), tx.by_keys());
@@ -34,7 +34,7 @@ pub fn show_installed(app: &mut Atrium, session: &str, on: Option<&str>, tx: &mu
 }
 
 /// They are asked for as they are shown, and again once the server is back or the app of the folder changed.
-pub(super) fn follow(app: &mut Atrium, session: &str, id: &str, live: bool, tx: &mut Tx) {
+pub(super) fn follow(app: &mut Snowkite, session: &str, id: &str, live: bool, tx: &mut Tx) {
     let phase = app.state.simulators.apps.of(session).map(|launched| launched.phase.clone());
     let there = app.state.simulators.all().get(id).is_some_and(|simulator| simulator.phase == SimulatorPhase::Live);
     let open = open_of(app, session);
@@ -56,7 +56,7 @@ fn back_key(session: &str) -> String {
 }
 
 /// In the place of the screens; none while they are not shown. `id`: the device they are on.
-pub fn installed(app: &Atrium, session: &str, id: &str) -> Option<El> {
+pub fn installed(app: &Snowkite, session: &str, id: &str) -> Option<El> {
     let list = app.simulator_app.open.get(session)?.installed.as_ref()?;
     let (theme, words) = (&app.look.theme, &t().session.simulator.app);
     let c = &theme.colors;
@@ -64,12 +64,12 @@ pub fn installed(app: &Atrium, session: &str, id: &str) -> Option<El> {
     let hint = if android { words.install_hint_android } else { words.install_hint };
     let of = session.to_owned();
     let back = icon_button(back_key(session), words.back_to_screen, icons::back()).small();
-    let back = back.on_press(move |app: &mut Atrium, tx: &mut Tx| show_installed(app, &of, None, tx)).build(theme);
+    let back = back.on_press(move |app: &mut Snowkite, tx: &mut Tx| show_installed(app, &of, None, tx)).build(theme);
     let title = text(words.apps).font(TextStyle::new(sizes::TEXT_XS, sizes::SEMIBOLD)).color(c.text).truncate().grow(1.0).min_w(0.0).role("heading");
     let pick = (!android).then(|| {
         let on = id.to_owned();
         let pick = Button::new(format!("simulator-app-install-{session}"), words.install).icon(icons::plus());
-        pick.on_press(move |app: &mut Atrium, tx: &mut Tx| act(app, &on, SimulatorAppAction::Pick, tx)).build(theme)
+        pick.on_press(move |app: &mut Snowkite, tx: &mut Tx| act(app, &on, SimulatorAppAction::Pick, tx)).build(theme)
     });
     let head = view_bar([back, title].into_iter().chain(pick), theme);
     let body = match app.state.simulators.apps.installed(id) {
@@ -90,7 +90,7 @@ pub fn installed(app: &Atrium, session: &str, id: &str) -> Option<El> {
     Some(col().key(format!("simulator-app-list-{session}")).w_full().grow(1.0).min_h(0.0).child(head).child(body).child(hint))
 }
 
-fn entry(app: &Atrium, session: &str, id: &str, list: &List, installed: &InstalledApp) -> El {
+fn entry(app: &Snowkite, session: &str, id: &str, list: &List, installed: &InstalledApp) -> El {
     let (theme, words) = (&app.look.theme, &t().session.simulator.app);
     let c = &theme.colors;
     let (bundle, name) = (&installed.bundle_id, &installed.name);
@@ -102,7 +102,7 @@ fn entry(app: &Atrium, session: &str, id: &str, list: &List, installed: &Install
     let (first, second) = (format!("simulator-app-first-{bundle}"), format!("simulator-app-remove-{bundle}"));
     let remove = move |to: Option<String>, first: String| {
         let of = session.to_owned();
-        move |app: &mut Atrium, tx: &mut Tx| {
+        move |app: &mut Snowkite, tx: &mut Tx| {
             if let Some(list) = &mut open_of(app, &of).installed {
                 list.removing.clone_from(&to);
             }
@@ -112,13 +112,13 @@ fn entry(app: &Atrium, session: &str, id: &str, list: &List, installed: &Install
     };
     let does = |action: SimulatorAppAction| {
         let on = id.to_owned();
-        move |app: &mut Atrium, tx: &mut Tx| act(app, &on, action.clone(), tx)
+        move |app: &mut Snowkite, tx: &mut Tx| act(app, &on, action.clone(), tx)
     };
     let bundle_id = bundle.clone();
     let buttons = if list.removing.as_ref() == Some(bundle) {
         let keep = Button::new(first.clone(), words.keep).small().on_press(remove(None, first.clone()));
         let (leave, uninstall) = (remove(None, first), does(SimulatorAppAction::Uninstall { bundle_id }));
-        let yes = Button::new(second, words.confirm_uninstall).small().tone(Tone::Danger).help((words.uninstall)(name)).on_press(move |app: &mut Atrium, tx: &mut Tx| {
+        let yes = Button::new(second, words.confirm_uninstall).small().tone(Tone::Danger).help((words.uninstall)(name)).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             leave(app, tx);
             uninstall(app, tx);
         });
