@@ -21,9 +21,18 @@ pub struct Home {
     pub browser_available: bool,
     pub worker_status: BTreeMap<String, WorkerSignIn>,
     pub worker_details: BTreeMap<String, WorkerDetails>,
+    /// the agents, and 'browser', that cannot run on it for want of Node
+    pub needs_node: Vec<String>,
     pub claude: Option<ClaudeInfo>,
     pub quota: Option<Quota>,
     pub preferences: Option<Box<Preferences>>,
+}
+
+impl Home {
+    /// An agent that is installed there and cannot run for want of Node.
+    pub fn lacks_node(&self, cli: &str) -> bool {
+        !self.worker_status.contains_key(cli) && self.needs_node.iter().any(|each| each == cli)
+    }
 }
 
 /// A machine: as listed, what it said of itself, and what it lets this computer do.
@@ -88,6 +97,7 @@ impl Home {
             browser_available: hello.browser_available,
             worker_status: hello.worker_status.clone().unwrap_or_default(),
             worker_details: hello.worker_details.clone().unwrap_or_default(),
+            needs_node: hello.needs_node.clone().unwrap_or_default(),
             claude: Some(hello.claude.clone()),
             quota: hello.quota.clone(),
             preferences: Some(hello.preferences.clone()),
@@ -121,11 +131,13 @@ impl Home {
                 self.quota.clone_from(quota);
                 Change::Usage
             }
-            Message::WorkerStatus { workers, details, .. } => {
+            Message::WorkerStatus { workers, details, needs_node, .. } => {
                 let details = details.as_ref().unwrap_or(&self.worker_details);
-                if (&self.worker_status, &self.worker_details) == (workers, details) {
+                let needs_node = needs_node.as_ref().unwrap_or(&self.needs_node);
+                if (&self.worker_status, &self.worker_details, &self.needs_node) == (workers, details, needs_node) {
                     return None;
                 }
+                self.needs_node = needs_node.clone();
                 self.worker_details = details.clone();
                 self.worker_status.clone_from(workers);
                 Change::Usage
