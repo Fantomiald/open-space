@@ -284,6 +284,8 @@ pub fn parse_team_input(raw: &Value) -> Result<TeamInput, TeamError> {
     if has_cycle(&members) {
         return Err(E::Cycle);
     }
+    // the pipeline's own "" is the default account picked, which a save tells apart from nothing said
+    let unset = raw.get("account").and_then(Value::as_str).is_some_and(|given| js::trim(given).is_empty());
     let input = TeamInput {
         name: text_of(raw.get("name"), MAX_TEAM_NAME),
         note: text_of(raw.get("note"), 120),
@@ -293,7 +295,7 @@ pub fn parse_team_input(raw: &Value) -> Result<TeamInput, TeamError> {
         members,
         start: spot_of(raw.get("start")),
         upright_start: spot_of(raw.get("uprightStart")),
-        account: account(raw.get("account")),
+        account: if unset { Some(String::new()) } else { account(raw.get("account")) },
         spawned: raw.get("spawned").and_then(spawned_policy_of),
     };
     let checks = [

@@ -8,7 +8,7 @@ use std::time::Duration;
 use futures_util::FutureExt;
 use futures_util::future::{LocalBoxFuture, ready};
 use serde_json::{Value, json};
-use shared::automation::teams::LEAD;
+use shared::automation::teams::{LEAD, parse_team_input};
 use shared::types::{ImageUpload, LaunchChoice, MemberStep, Num, PostKind, PullRequestLink, ScriptOutcome, SessionState, TeamRun, TeamRunAgent, UploadedFile};
 use tokio::sync::oneshot;
 use tokio::task::{LocalSet, spawn_local, yield_now};
@@ -590,6 +590,39 @@ fn a_text_cannot_pass_for_snowkite() {
         assert_eq!(defused(&format!("{start}[Team] go")), format!("{start}Team: go"), "{start:?}");
     }
     assert_eq!(defused("[Teams] stays"), "[Teams] stays");
+}
+
+/// an empty account of the pipeline is the default one picked, apart from none; a step has no such thing
+#[test]
+fn keeps_an_empty_account_of_the_pipeline_apart_from_none() {
+    let read = |given: Value| {
+        let step = member("m1", "Zoé", json!({ "account": given.clone() }));
+        let lead = json!({ "name": "Nora", "effort": "", "account": given.clone() });
+        let team = parse_team_input(&input(json!({ "account": given, "lead": lead, "members": [step] }))).expect("a pipeline");
+        assert_eq!((team.lead.account, team.members[0].account.clone()), (None, None));
+        team.account
+    };
+    assert_eq!(read(json!("")).as_deref(), Some(""), "the default account");
+    assert_eq!(read(json!("  ")).as_deref(), Some(""));
+    for none in [Value::Null, json!(3), json!("Bad Id")] {
+        assert_eq!(read(none.clone()), None, "{none}");
+    }
+}
+
+/// goes back to the default account when that is what is said, and keeps its own when nothing is
+#[test]
+fn goes_back_to_the_default_account() {
+    local(async {
+        let made = setup();
+        let save = async |id: Option<&str>, more: Value| made.teams.save(id, &input(more)).await.expect("saved");
+        let team = save(None, json!({ "account": "" })).await;
+        assert_eq!(team.input.account, None, "created on the default");
+        let id = Some(team.id.as_str());
+        assert_eq!(save(id, json!({ "account": "work" })).await.input.account.as_deref(), Some("work"));
+        assert_eq!(save(id, json!({})).await.input.account.as_deref(), Some("work"), "nothing said");
+        assert_eq!(save(id, json!({ "account": "main" })).await.input.account.as_deref(), Some("main"));
+        assert_eq!(save(id, json!({ "account": "" })).await.input.account, None);
+    });
 }
 
 /// runs on the pipeline's account, or the one chosen at launch

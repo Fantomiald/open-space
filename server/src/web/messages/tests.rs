@@ -607,6 +607,10 @@ fn takes_stop_continue_and_launch_account() {
     kept(json!({ "t": "haltTeamRun", "runId": RUN }));
     kept(json!({ "t": "continueTeamRun", "runId": RUN }));
     kept(json!({ "t": "launchTeam", "id": RUN, "task": "x", "account": "main" }));
+    // the default account, picked for this launch or saved on the pipeline
+    kept(json!({ "t": "launchTeam", "id": RUN, "task": "x", "account": "" }));
+    let team = json!({ "name": "Ship", "cwd": "/w", "account": "", "lead": { "name": "Nora", "effort": "" }, "members": [] });
+    assert_eq!(read(json!({ "t": "saveTeam", "team": team }))["team"]["account"], "");
     gives(json!({ "t": "launchTeam", "id": RUN, "task": "x", "account": "../" }), json!({ "t": "launchTeam", "id": RUN, "task": "x" }));
 }
 
