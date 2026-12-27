@@ -391,6 +391,22 @@ test('a webhook may name the account of an agent by its email', LIMIT, async (t)
   assert.equal(taken, 202, String(said));
 });
 
+test('a pipeline put back on the default account stays there after a restart, one told nothing keeps its account', LIMIT, async (t) => {
+  const { server, page } = await office(t);
+  const input: TeamInput = { ...DEFAULT_TEAM, name: 'Build', cwd: server.work, lead: { ...DEFAULT_LEAD, name: 'Paula' }, members: [member('ada', 'Ada', [])] };
+  const savedAs = (on: Page, note: string) => told(on, 'teams', `the pipeline ${note}`, (state) => state.teams.find((team) => team.note === note));
+  page.send({ t: 'saveTeam', team: { ...input, note: 'made', account: 'main' } });
+  const { id } = await savedAs(page, 'made');
+  // an older page says nothing of the account
+  page.send({ t: 'saveTeam', id, team: { ...input, note: 'untold' } });
+  assert.equal((await savedAs(page, 'untold')).account, 'main');
+  page.send({ t: 'saveTeam', id, team: { ...input, note: 'default', account: '' } });
+  assert.equal((await savedAs(page, 'default')).account, undefined);
+
+  await server.restart();
+  assert.equal((await savedAs(await server.connect(), 'default')).account, undefined);
+});
+
 test('a run is filed in the sections of the list as a whole, by hand too, until it is forgotten', LIMIT, async (t) => {
   const { server, page } = await office(t);
   const runId = await launch(page, server, [member('ada', 'Ada', [])]);
