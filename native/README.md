@@ -123,7 +123,7 @@ cargo build --example theme_plate && sandbox-exec -f no-window.sb target/debug/e
 
 ## The shared controls
 
-`app/src/kit` has each control of the page once: buttons, segmented choices, switch, select, slider, fields, number field, badges, cards, dialog, popover, tooltip, tabs, table, meters, skeletons, page head, panel frame, bar of a view, row of a setting, save note, copy button, scrolling name, resize handle, bar chart, QR code. A screen does not draw one again. Their roles, keys and focus come from `rune_kit::headless`, their look from [docs/DESIGN.md](../docs/DESIGN.md).
+`app/src/kit` has each control of the page once: buttons, segmented choices, switch, select, slider, fields, number field, badges, cards, dialog, popover, tooltip, meters, skeletons, panel frame, bar of a view, save note, copy button, scrolling name, resize handle, bar chart, QR code. A screen does not draw one again. Their roles, keys and focus come from `rune_kit::headless`, their look from [docs/DESIGN.md](../docs/DESIGN.md).
 
 - A control takes the theme and keeps nothing: `Button::new("save", words.save).tone(Tone::Primary).on_press(..).build(&app.look.theme)`. What it needs from one frame to the next is a field of the screen: whether it is open, a `TextEdit`, a `Typed` for a number, a `Copied` (whose `poll` the screen calls).
 - The key given to a control is the one of the element that has the keyboard; its parts add to it (`<key>-box`, `<key>-close`, `<key>-option-<id>`).

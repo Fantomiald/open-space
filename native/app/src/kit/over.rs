@@ -53,7 +53,6 @@ pub struct Popover<F> {
     inner: headless::Popover,
     open: bool,
     placement: headless::Placement,
-    gap: f32,
     padding: f32,
     content: Option<F>,
 }
@@ -62,13 +61,7 @@ impl<F: FnOnce() -> El> Popover<F> {
     /// The panel is keyed `<key>-content`; `button` opens it (`open`) by its own press.
     pub fn new(key: &str, name: &str, button: El, open: bool) -> Self {
         let inner = headless::Popover::new(key).label(name).trigger(button).open(open);
-        Self { inner, open, placement: headless::Placement::BottomEnd, gap: 4.0, padding: 4.0, content: None }
-    }
-
-    /// Above its button, from its left edge: for the message box, at the bottom of the window.
-    pub fn above(mut self) -> Self {
-        (self.placement, self.gap) = (headless::Placement::TopStart, 8.0);
-        self
+        Self { inner, open, placement: headless::Placement::BottomEnd, padding: 4.0, content: None }
     }
 
     /// From the left edge of its button, in place of the right one.
@@ -94,7 +87,7 @@ impl<F: FnOnce() -> El> Popover<F> {
     }
 
     pub fn build(self, theme: &Theme, layer: &mut Vec<El>) -> El {
-        let placed = headless::FloatingPlacement::new(self.placement).gap(self.gap).margin(self.gap).flip_align(true).round(true);
+        let placed = headless::FloatingPlacement::new(self.placement).gap(4.0).margin(4.0).flip_align(true).round(true);
         let mut inner = self.inner.floating(placed).transition(Transition::opacity());
         if let Some(content) = self.content.filter(|_| self.open) {
             // what does not fit in the window scrolls
