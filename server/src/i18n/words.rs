@@ -170,18 +170,6 @@ pub struct PromptTester {
     pub shared: &'static str,
 }
 
-impl PromptTester {
-    /// The text under the key the old server reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "description" => Some(self.description),
-            "prompt" => Some(self.prompt),
-            "shared" => Some(self.shared),
-            _ => None,
-        }
-    }
-}
-
 pub struct Limit {
     pub resume: fn(f64) -> String,
     pub paused: fn(&str) -> String,
@@ -207,18 +195,6 @@ pub struct Process {
     pub stopped: &'static str,
     pub refused: &'static str,
     pub timed_out: &'static str,
-}
-
-impl Process {
-    /// The text under the key the old server reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "stopped" => Some(self.stopped),
-            "refused" => Some(self.refused),
-            "timedOut" => Some(self.timed_out),
-            _ => None,
-        }
-    }
 }
 
 pub struct Aside {
@@ -385,21 +361,6 @@ pub struct Notifier {
     pub error: &'static str,
 }
 
-impl Notifier {
-    /// The text under the key the old server reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "testTitle" => Some(self.test_title),
-            "testBody" => Some(self.test_body),
-            "finished" => Some(self.finished),
-            "permission" => Some(self.permission),
-            "question" => Some(self.question),
-            "error" => Some(self.error),
-            _ => None,
-        }
-    }
-}
-
 pub struct Push {
     pub discreet: &'static str,
     pub waiting: PushWaiting,
@@ -493,112 +454,32 @@ pub struct AgentsPresetsDeveloper {
     pub role: &'static str,
 }
 
-impl AgentsPresetsDeveloper {
-    /// The text under the key the old server reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "role" => Some(self.role),
-            _ => None,
-        }
-    }
-}
-
 pub struct AgentsPresetsCodeReviewer {
     pub role: &'static str,
-}
-
-impl AgentsPresetsCodeReviewer {
-    /// The text under the key the old server reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "role" => Some(self.role),
-            _ => None,
-        }
-    }
 }
 
 pub struct AgentsPresetsQaTester {
     pub role: &'static str,
 }
 
-impl AgentsPresetsQaTester {
-    /// The text under the key the old server reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "role" => Some(self.role),
-            _ => None,
-        }
-    }
-}
-
 pub struct AgentsPresetsDesigner {
     pub role: &'static str,
-}
-
-impl AgentsPresetsDesigner {
-    /// The text under the key the old server reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "role" => Some(self.role),
-            _ => None,
-        }
-    }
 }
 
 pub struct AgentsPresetsCopywriter {
     pub role: &'static str,
 }
 
-impl AgentsPresetsCopywriter {
-    /// The text under the key the old server reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "role" => Some(self.role),
-            _ => None,
-        }
-    }
-}
-
 pub struct AgentsPresetsSeo {
     pub role: &'static str,
-}
-
-impl AgentsPresetsSeo {
-    /// The text under the key the old server reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "role" => Some(self.role),
-            _ => None,
-        }
-    }
 }
 
 pub struct AgentsPresetsMarketing {
     pub role: &'static str,
 }
 
-impl AgentsPresetsMarketing {
-    /// The text under the key the old server reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "role" => Some(self.role),
-            _ => None,
-        }
-    }
-}
-
 pub struct AgentsPresetsResearch {
     pub role: &'static str,
-}
-
-impl AgentsPresetsResearch {
-    /// The text under the key the old server reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "role" => Some(self.role),
-            _ => None,
-        }
-    }
 }
 
 pub struct Teams {
@@ -712,19 +593,6 @@ pub struct TeamsPullRequestEventsAll {
     pub merged: &'static str,
 }
 
-impl TeamsPullRequestEventsAll {
-    /// The text under the key the old server reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "opened" => Some(self.opened),
-            "checksPassed" => Some(self.checks_passed),
-            "approved" => Some(self.approved),
-            "merged" => Some(self.merged),
-            _ => None,
-        }
-    }
-}
-
 pub struct TeamsPullRequestEvents {
     pub opened: &'static str,
     pub checks_passed: &'static str,
@@ -732,35 +600,10 @@ pub struct TeamsPullRequestEvents {
     pub merged: &'static str,
 }
 
-impl TeamsPullRequestEvents {
-    /// The text under the key the old server reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "opened" => Some(self.opened),
-            "checksPassed" => Some(self.checks_passed),
-            "approved" => Some(self.approved),
-            "merged" => Some(self.merged),
-            _ => None,
-        }
-    }
-}
-
 pub struct TeamsOnKo {
     pub halt: &'static str,
     pub lead: &'static str,
     pub r#continue: &'static str,
-}
-
-impl TeamsOnKo {
-    /// The text under the key the old server reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "halt" => Some(self.halt),
-            "lead" => Some(self.lead),
-            "continue" => Some(self.r#continue),
-            _ => None,
-        }
-    }
 }
 
 pub struct TeamsMcp {
@@ -794,20 +637,6 @@ pub struct TeamsMcpSendBack {
     pub self_: &'static str,
     pub not_done: &'static str,
     pub too_many: &'static str,
-}
-
-impl TeamsMcpSendBack {
-    /// The text under the key the old server reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "unknown" => Some(self.unknown),
-            "ended" => Some(self.ended),
-            "self" => Some(self.self_),
-            "notDone" => Some(self.not_done),
-            "tooMany" => Some(self.too_many),
-            _ => None,
-        }
-    }
 }
 
 pub struct Triggers {
@@ -854,20 +683,6 @@ pub struct TriggersEnds {
     pub limited: &'static str,
     pub capped: &'static str,
     pub unfinished: &'static str,
-}
-
-impl TriggersEnds {
-    /// The text under the key the old server reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "succeeded" => Some(self.succeeded),
-            "errored" => Some(self.errored),
-            "limited" => Some(self.limited),
-            "capped" => Some(self.capped),
-            "unfinished" => Some(self.unfinished),
-            _ => None,
-        }
-    }
 }
 
 pub struct TriggersErrors {
@@ -1114,18 +929,6 @@ pub struct MessengersDecided {
     pub always: &'static str,
 }
 
-impl MessengersDecided {
-    /// The text under the key the old server reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "allow" => Some(self.allow),
-            "deny" => Some(self.deny),
-            "always" => Some(self.always),
-            _ => None,
-        }
-    }
-}
-
 pub struct MessengersGo {
     pub ask: fn(&str, &str, Option<AskLast<'_>>) -> String,
     pub or_reply: &'static str,
@@ -1169,21 +972,6 @@ pub struct MessengersContext {
     pub folders: &'static str,
     pub quote: &'static str,
     pub none: &'static str,
-}
-
-impl MessengersContext {
-    /// The text under the key the old server reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "locale" => Some(self.locale),
-            "time" => Some(self.time),
-            "sessions" => Some(self.sessions),
-            "folders" => Some(self.folders),
-            "quote" => Some(self.quote),
-            "none" => Some(self.none),
-            _ => None,
-        }
-    }
 }
 
 pub struct MessengersCommands {
@@ -1241,21 +1029,6 @@ pub struct DevicesAccessLost {
     pub https_off: &'static str,
     pub taken: &'static str,
     pub failed: &'static str,
-}
-
-impl DevicesAccessLost {
-    /// The text under the key the old server reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "starting" => Some(self.starting),
-            "noTailscale" => Some(self.no_tailscale),
-            "signedOut" => Some(self.signed_out),
-            "httpsOff" => Some(self.https_off),
-            "taken" => Some(self.taken),
-            "failed" => Some(self.failed),
-            _ => None,
-        }
-    }
 }
 
 pub struct Machines {
@@ -1329,23 +1102,6 @@ pub struct ForgesNews {
     pub merged: &'static str,
     pub closed: &'static str,
     pub conflicts: &'static str,
-}
-
-impl ForgesNews {
-    /// The text under the key the old server reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "checksPassed" => Some(self.checks_passed),
-            "checksFailed" => Some(self.checks_failed),
-            "approved" => Some(self.approved),
-            "changesRequested" => Some(self.changes_requested),
-            "commented" => Some(self.commented),
-            "conflicts" => Some(self.conflicts),
-            "merged" => Some(self.merged),
-            "closed" => Some(self.closed),
-            _ => None,
-        }
-    }
 }
 
 pub struct Computer {
