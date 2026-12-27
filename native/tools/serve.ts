@@ -2,8 +2,6 @@
 //
 //   node native/tools/serve.ts [number of sessions] [--every-change]
 //
-// It runs the server of this checkout: npm run build and node scripts/server.ts app first.
-//
 // The first conversation has changed files; --every-change adds a binary one, one outside git and one too long.
 import { cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -11,6 +9,7 @@ import { parseArgs } from 'node:util';
 import { seed } from '../../scripts/bench/seed.ts';
 import { startServer } from '../../scripts/bench/server.ts';
 import { throwaway } from '../../scripts/bench/throwaway.ts';
+import { buildHere } from '../../scripts/server.ts';
 import { seedChanges } from './changes.ts';
 
 /** the pipelines and the open conversations of the made up data take this many */
@@ -18,6 +17,8 @@ const FEWEST = 130;
 const { values: asked, positionals } = parseArgs({ options: { 'every-change': { type: 'boolean' } }, allowPositionals: true });
 const count = Number(positionals[0] ?? 2300);
 if (!Number.isInteger(count) || count < FEWEST) throw new Error(`the number of sessions is a whole number, ${FEWEST} or more`);
+const program = buildHere();
+if (typeof program !== 'string') throw new Error('the server could not be built');
 
 const MOD_PAGE = `<!doctype html>
 <meta charset="utf-8">
@@ -102,7 +103,7 @@ try {
   writeFileSync(path.join(mod, 'index.html'), MOD_PAGE);
   release(data.office);
   brought(data.office, data.open[0]);
-  const server = await startServer(here, path.join(import.meta.dirname, '..', '..'), data);
+  const server = await startServer(here, path.join(import.meta.dirname, '..', '..'), data, '20', program);
   console.log(`A throwaway Snowkite with ${count} made up sessions, two pipelines and two mods is running. Ctrl+C removes it.
 
 Its data is under ${here.root}. In another terminal, from the root of the repository:

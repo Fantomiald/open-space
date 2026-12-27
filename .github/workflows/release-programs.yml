@@ -1,0 +1,39 @@
+name: Release programs
+
+# The six programs of a release, unsigned: `npm run app:publish -- --from-github` fetches them and signs them on a Mac.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['**']
+    paths: ['package.json', '.github/workflows/release-programs.yml']
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  program:
+    name: ${{ matrix.part }} ${{ matrix.system }}
+    strategy:
+      matrix:
+        part: [server, window]
+        system: [darwin-x64, darwin-arm64, win32-x64]
+    runs-on: ${{ startsWith(matrix.system, 'win32') && 'windows-latest' || 'macos-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Rust
+        run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
+      - if: matrix.part == 'server'
+        run: node scripts/server.ts app ${{ matrix.system }}
+      - if: matrix.part == 'window'
+        run: node scripts/package-native.ts window ${{ startsWith(matrix.system, 'win32') && '--win' || '--mac' }} ${{ endsWith(matrix.system, 'arm64') && '--arm64' || '--x64' }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: program-${{ matrix.part }}-${{ matrix.system }}
+          path: out/native/${{ matrix.system }}/snowkite-*
+          if-no-files-found: error

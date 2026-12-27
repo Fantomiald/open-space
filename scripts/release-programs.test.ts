@@ -1,0 +1,62 @@
+import { test, type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fetchPrograms, pushedCommit, runOf, type Run, type Tool } from './release-programs.ts';
+
+const run = (changes: Partial<Run>): Run => ({ databaseId: 1, status: 'completed', conclusion: 'success', event: 'push', headSha: 'abc', ...changes });
+
+test('only a build of this commit, started by the repository itself, is used', () => {
+  assert.equal(runOf([run({ headSha: 'other' })], 'abc'), undefined);
+  assert.equal(runOf([run({ event: 'pull_request' })], 'abc'), undefined);
+  assert.equal(runOf([run({ conclusion: 'failure' })], 'abc'), undefined);
+  assert.equal(runOf([run({ databaseId: 2, status: 'in_progress', conclusion: '' }), run({ databaseId: 3 })], 'abc')?.databaseId, 3);
+  assert.equal(runOf([run({ databaseId: 2, status: 'queued', conclusion: '' })], 'abc')?.databaseId, 2);
+});
+
+const git = (changed: string, branches: string): Tool => (_, args) => {
+  if (args[0] === 'status') return changed;
+  if (args[0] === 'rev-parse') return 'abc\n';
+  return args[0] === 'for-each-ref' ? branches : '';
+};
+
+test('what is not committed and pushed is refused', () => {
+  assert.throws(() => pushedCommit(git(' M package.json\n', 'main\n')), /commit or remove/);
+  assert.throws(() => pushedCommit(git('', 'HEAD\n')), /push it first/);
+  assert.deepEqual(pushedCommit(git('', 'HEAD\nfix\nmain\n')), { commit: 'abc', branch: 'main' });
+});
+
+function fetching(t: TestContext, parts: string[]) {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'release-programs-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const tool: Tool = (program, args) => {
+    if (program === 'git') return git('', 'main\n')(program, args);
+    if (args[1] === 'list') return JSON.stringify([run({ databaseId: 7 })]);
+    if (args[1] === 'download') {
+      const folder = args[args.indexOf('--dir') + 1];
+      for (const part of parts) {
+        mkdirSync(path.join(folder, `program-${part}-darwin-x64`));
+        writeFileSync(path.join(folder, `program-${part}-darwin-x64`, part === 'server' ? 'snowkite-server' : 'snowkite-rune'), part);
+      }
+    }
+    return '';
+  };
+  return { root, tool };
+}
+
+test('the programs fetched can be run, and take the place of older ones', async (t) => {
+  const { root, tool } = fetching(t, ['server', 'window']);
+  const folder = path.join(root, 'out', 'native', 'darwin-x64');
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(path.join(folder, 'snowkite-server'), 'old');
+  await fetchPrograms(tool, 'some/repository', ['darwin-x64'], root);
+  assert.equal(readFileSync(path.join(folder, 'snowkite-server'), 'utf8'), 'server');
+  if (process.platform !== 'win32') assert.equal(statSync(path.join(folder, 'snowkite-rune')).mode & 0o111, 0o111);
+});
+
+test('a build that lacks a program is refused', async (t) => {
+  const { root, tool } = fetching(t, ['server']);
+  await assert.rejects(fetchPrograms(tool, 'some/repository', ['darwin-x64'], root), /no window for darwin-x64/);
+  assert.equal(existsSync(path.join(root, 'out', 'native', 'darwin-x64', 'snowkite-rune')), false);
+});

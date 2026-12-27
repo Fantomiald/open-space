@@ -18,12 +18,13 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import os from 'node:os';
 import path from 'node:path';
 import { tooOld } from './native.ts';
+import { fetchPrograms, programsOf, tools } from './release-programs.ts';
 import { buildHere, buildProgram, layBeside } from './server.ts';
 
 export type System = 'mac' | 'win' | 'linux';
 export type Arch = 'x64' | 'arm64';
-export type Mode = 'dev' | 'app' | 'release' | 'publish';
-export interface Options { mode: Mode; builds: { system: System; arch: Arch }[]; headlessTools?: boolean }
+export type Mode = 'dev' | 'window' | 'app' | 'release' | 'publish';
+export interface Options { mode: Mode; builds: { system: System; arch: Arch }[]; headlessTools?: boolean; fromGithub?: boolean }
 
 const ROOT = path.join(import.meta.dirname, '..');
 const OUT = path.join(ROOT, 'release', 'native');
@@ -46,16 +47,16 @@ const TRIPLES: Record<System, Record<Arch, string>> = {
   linux: { x64: 'x86_64-unknown-linux-gnu', arm64: 'aarch64-unknown-linux-gnu' },
 };
 
-const USAGE = 'node scripts/package-native.ts dev|app|release|publish [--mac|--win|--linux] [--x64|--arm64] [--headless-tools]';
+const USAGE = 'node scripts/package-native.ts dev|window|app|release|publish [--mac|--win|--linux] [--x64|--arm64] [--headless-tools] [--from-github]';
 
 /** What the command line asks for, on a computer of `platform` and `arch`. */
 export function options(args: string[], platform: string, arch: string): Options {
   const [mode, ...flags] = args;
-  if (mode !== 'dev' && mode !== 'app' && mode !== 'release' && mode !== 'publish') throw new Error(USAGE);
+  if (mode !== 'dev' && mode !== 'window' && mode !== 'app' && mode !== 'release' && mode !== 'publish') throw new Error(USAGE);
   const here = SYSTEMS[platform];
   if (!here) throw new Error(`No package is made on ${platform}.`);
   // what is run from the sources is run here: no system nor chip to choose
-  const known = new Set([...(mode === 'dev' ? [] : ['--mac', '--win', '--linux', '--x64', '--arm64']), ...(mode === 'dev' || mode === 'app' ? ['--headless-tools'] : [])]);
+  const known = new Set([...(mode === 'dev' ? [] : ['--mac', '--win', '--linux', '--x64', '--arm64']), ...(mode === 'dev' || mode === 'app' ? ['--headless-tools'] : []), ...(mode === 'dev' || mode === 'window' ? [] : ['--from-github'])]);
   const unknown = flags.find((flag) => !known.has(flag));
   if (unknown) throw new Error(`${unknown} is not known here: ${USAGE}`);
   const system = flags.findLast((flag) => ['--mac', '--win', '--linux'].includes(flag))?.slice(2) as System | undefined;
@@ -69,7 +70,9 @@ export function options(args: string[], platform: string, arch: string): Options
     if (each !== 'win' && each !== here) throw new Error(`The ${NAMES[each]} app is built on ${NAMES[each]}.`);
     return archsOf(each, mode, chosen, arch).map((one) => ({ system: each, arch: one }));
   });
-  return headlessTools ? { mode, builds, headlessTools } : { mode, builds };
+  const fromGithub = flags.includes('--from-github');
+  if (fromGithub && (headlessTools || builds.some((each) => each.system === 'linux' || (each.system === 'win' && each.arch === 'arm64')))) throw new Error('GitHub builds the programs of a release alone: both chips of macOS, and Windows x64.');
+  return { mode, builds, ...(headlessTools ? { headlessTools } : {}), ...(fromGithub ? { fromGithub } : {}) };
 }
 
 function archsOf(system: System, mode: Mode, chosen: Arch | undefined, host: string): Arch[] {
@@ -243,6 +246,17 @@ function compile(system: System, arch: Arch, version: string, headlessTools: boo
   return path.join(process.env.CARGO_TARGET_DIR || path.join(ROOT, 'native', 'target'), triple, 'release');
 }
 
+function buildWindow({ system, arch }: { system: System; arch: Arch }, version: string) {
+  const target = `${PLATFORMS[system]}-${arch}`;
+  if (process.env.CI) run('rustup', ['target', 'add', TRIPLES[system][arch]]);
+  const built = compile(system, arch, version, false);
+  const name = programsOf(target).window;
+  const folder = path.join(ROOT, 'out', 'native', target);
+  mkdirSync(folder, { recursive: true });
+  rmSync(path.join(folder, name), { force: true });
+  cpSync(path.join(built, name), path.join(folder, name));
+}
+
 /** The licences of what the package carries beyond those laid with the server. */
 function notices(resources: string) {
   const folder = path.join(resources, 'licenses');
@@ -409,8 +423,10 @@ function dev({ system, arch }: { system: System; arch: Arch }, headlessTools: bo
 
 /** The folder electron-builder packs, ready and signed. */
 async function assemble(system: System, arch: Arch, options: Options, version: string, work: string): Promise<string> {
-  const server = buildProgram(`${PLATFORMS[system]}-${arch}`);
-  const built = compile(system, arch, version, options.headlessTools ?? false);
+  const target = `${PLATFORMS[system]}-${arch}`;
+  const fetched = path.join(ROOT, 'out', 'native', target);
+  const server = options.fromGithub ? path.join(fetched, programsOf(target).server) : buildProgram(target);
+  const built = options.fromGithub ? fetched : compile(system, arch, version, options.headlessTools ?? false);
   const folder = path.join(work, system === 'mac' ? 'Snowkite.app' : `${system}-unpacked`);
   const resources = system === 'mac' ? path.join(folder, 'Contents', 'Resources') : path.join(folder, 'resources');
   layOut(ROOT, resources, server, PLATFORMS[system], arch);
@@ -469,7 +485,9 @@ async function main(args: string[]) {
   if (old) throw new Error(old);
   if (asked.mode === 'publish') said('gh', ['--version']);
   const { version } = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { version: string };
-  run(process.execPath, [path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--outDir', PAGES, '--emptyOutDir', '--logLevel', 'warn']);
+  if (asked.mode === 'window') return buildWindow(asked.builds[0], version);
+  if (asked.fromGithub) await fetchPrograms(tools(ROOT), REPOSITORY, asked.builds.map((build) => `${PLATFORMS[build.system]}-${build.arch}`), ROOT);
+  run(process.execPath, [path.join(ROOT, 'node_modules', 'vite','bin', 'vite.js'), 'build', '--outDir', PAGES, '--emptyOutDir', '--logLevel', 'warn']);
   if (asked.mode === 'dev') return dev(asked.builds[0], asked.headlessTools ?? false);
   const files: string[] = [];
   for (const system of systems) {
