@@ -1128,5 +1128,9 @@ fn a_browser_its_agent_cannot_drive_says_why_and_stays_the_users() {
     settled(&mut rt);
     assert!(said(&rt, &(words.needs_node_on)("Studio")));
     assert!(!said(&rt, t().common.accounts.agents.recheck), "checked again in its own Atrium");
+    // the server is lost: what stands in place of the page says why, and nothing about Node
+    rt.update(|app, tx| app.hear(News::Gone, tx));
+    settled(&mut rt);
+    assert!(!said(&rt, &(words.needs_node_on)("Studio")));
     drop(fake);
 }
