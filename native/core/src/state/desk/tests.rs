@@ -738,8 +738,6 @@ fn a_mod_asked_for_opens_once_made() {
     hear(&mut state, json!({ "t": "modCreated", "id": "clock", "sessionId": "s" }));
     assert_eq!(state.desk.ui().open_mods, ["clock"]);
     assert!(state.desk.ui().columns.concat().contains(&"mod:clock".to_owned()));
-    state.act(|desk| desk.clear_desk());
-    assert!(state.desk.ui().open_mods.is_empty() && state.desk.ui().columns.is_empty());
 }
 
 #[test]

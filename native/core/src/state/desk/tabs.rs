@@ -243,13 +243,6 @@ impl Click<'_> {
         }
     }
 
-    /// A session put to rest or removed leaves the screen, its tab too when it does not show.
-    pub fn put_away(&mut self, id: &str) {
-        if self.is_open(id) || self.desk.tabs.group_of(id).is_some() {
-            self.close(id);
-        }
-    }
-
     /// A tab carried to the window of `into`, before the tab `before` (none: last).
     pub fn move_tab(&mut self, id: &str, into: &str, before: Option<&str>) {
         let tabs = &self.desk.tabs;

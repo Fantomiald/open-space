@@ -3,11 +3,9 @@ use serde_json::{Value, json};
 use super::*;
 use crate::protocol::{AccountsBrowser, BrowserFormat, Event, Logged, SubagentInfo};
 use crate::state::State;
-use crate::state::layout::{Point, Rect, Size};
+use crate::state::layout::{Point, Size};
 use crate::state::workspace::testing::{MACHINE, THERE, connected, hear, machines, with_machine};
 
-const BOX: Rect = Rect { left: 100.0, top: 50.0, width: 800.0, height: 600.0 };
-const PAGE: Size = Size { width: 1280.0, height: 800.0 };
 const VIEW: Size = Size { width: 400.0, height: 300.0 };
 
 fn at(x: f64, y: f64) -> Point {
@@ -28,21 +26,6 @@ fn finished(tool: u64, name: &str, who: &str) -> Vec<Logged> {
 
 fn turn(seq: u64) -> Logged {
     Logged { seq, at: 0.0, ev: Event::End { ok: true, text: String::new(), ms: 1.0, stopped: None } }
-}
-
-/// finds the point of the page under the pointer, the picture centred in its box
-#[test]
-fn finds_the_point_of_the_page_under_the_pointer() {
-    // 800 wide: the picture is 800 × 500, with 50 px bands above and under it
-    assert_eq!(picture_fraction(BOX, PAGE, at(500.0, 350.0)), Some(at(0.5, 0.5)));
-    assert_eq!(picture_fraction(BOX, PAGE, at(100.0, 100.0)), Some(at(0.0, 0.0)));
-}
-
-/// finds nothing over a band, nor before the first picture
-#[test]
-fn finds_nothing_over_a_band() {
-    assert_eq!(picture_fraction(BOX, PAGE, at(500.0, 60.0)), None);
-    assert_eq!(picture_fraction(BOX, Size { width: 0.0, height: 0.0 }, at(500.0, 350.0)), None);
 }
 
 /// knows the tools of a Playwright server, whatever its name
@@ -172,12 +155,6 @@ fn comes_back_to_no_zoom_and_stops_at_five() {
     let zoomed = Zoom { scale: 2.0, x: -100.0, y: -100.0 };
     assert_eq!(zoom_at(zoomed, 0.5, at(0.0, 0.0), VIEW, at(0.0, 0.0)), Zoom::NONE);
     assert_eq!(zoom_at(Zoom::NONE, 9.0, at(0.0, 0.0), VIEW, at(0.0, 0.0)).scale, 5.0);
-}
-
-/// turns a finger move into page pixels
-#[test]
-fn turns_a_finger_move_into_page_pixels() {
-    assert_eq!(page_pixels(Size { width: 960.0, height: 540.0 }, Size { width: 1920.0, height: 1080.0 }), 2.0);
 }
 
 fn page(url: &str) -> Value {

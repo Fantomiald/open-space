@@ -175,20 +175,6 @@ impl Click<'_> {
         }
     }
 
-    /// A click on the background: what is docked in the grid closes, conversations and mods; what floats stays.
-    pub fn clear_desk(&mut self) {
-        self.desk.ui.zoomed = None;
-        let mods: Vec<String> = docking::mods_in(&self.desk.ui.columns).into_iter().map(str::to_owned).collect();
-        for id in mods {
-            self.close_mod(&id);
-        }
-        self.arrange(Columns::new(), None);
-        match self.desk.open.last().cloned() {
-            Some(id) => self.focus(&id),
-            None => self.unfocus(),
-        }
-    }
-
     /// A click on a session: brought forward if it is open, else beside the open ones while there is room, else in
     /// the place of the one the keyboard is in. A pipeline shown as a whole has one window for all its agents.
     pub fn show(&mut self, id: &str) {
