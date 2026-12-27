@@ -51,16 +51,29 @@ async function finishedRun(tool: Tool, repository: string, settle: number): Prom
   return run.databaseId;
 }
 
+async function download(tool: Tool, repository: string, run: number, name: string, folder: string, settle: number): Promise<string> {
+  for (let attempt = 1; ; attempt++) {
+    const to = path.join(folder, `${name}-${attempt}`);
+    try {
+      tool('gh', ['run', 'download', String(run), '--repo', repository, '--name', name, '--dir', to]);
+      return to;
+    } catch (error) {
+      if (attempt === 4) throw error;
+      console.log(`${name} did not arrive whole: asked again.`);
+      await sleep(settle);
+    }
+  }
+}
+
 export async function fetchPrograms(tool: Tool, repository: string, systems: string[], root: string, settle = 10_000) {
   const run = await finishedRun(tool, repository, settle);
   const downloaded = mkdtempSync(path.join(os.tmpdir(), 'snowkite-programs-'));
   try {
-    tool('gh', ['run', 'download', String(run), '--repo', repository, '--dir', downloaded, '--pattern', 'program-*']);
     for (const system of systems) {
       const folder = path.join(root, 'out', 'native', system);
       mkdirSync(folder, { recursive: true });
       for (const [part, name] of Object.entries(programsOf(system))) {
-        const from = path.join(downloaded, `program-${part}-${system}`, name);
+        const from = path.join(await download(tool, repository, run, `program-${part}-${system}`, downloaded, settle), name);
         if (!existsSync(from)) throw new Error(`The build ${run} has no ${part} for ${system}.`);
         const to = path.join(folder, name);
         rmSync(to, { force: true });

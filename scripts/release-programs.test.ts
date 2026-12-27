@@ -35,10 +35,10 @@ function fetching(t: TestContext, parts: string[]) {
     if (args[1] === 'list') return JSON.stringify([run({ databaseId: 7 })]);
     if (args[1] === 'download') {
       const folder = args[args.indexOf('--dir') + 1];
-      for (const part of parts) {
-        mkdirSync(path.join(folder, `program-${part}-darwin-x64`));
-        writeFileSync(path.join(folder, `program-${part}-darwin-x64`, part === 'server' ? 'snowkite-server' : 'snowkite-rune'), part);
-      }
+      const part = parts.find((each) => args.includes(`program-${each}-darwin-x64`));
+      if (!part) throw new Error('no artifact of that name');
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(path.join(folder, part === 'server' ? 'snowkite-server' : 'snowkite-rune'), part);
     }
     return '';
   };
@@ -57,7 +57,7 @@ test('the programs fetched can be run, and take the place of older ones', async 
 
 test('a build that lacks a program is refused', async (t) => {
   const { root, tool } = fetching(t, ['server']);
-  await assert.rejects(fetchPrograms(tool, 'some/repository', ['darwin-x64'], root), /no window for darwin-x64/);
+  await assert.rejects(fetchPrograms(tool, 'some/repository', ['darwin-x64'], root, 0), /no artifact of that name/);
   assert.equal(existsSync(path.join(root, 'out', 'native', 'darwin-x64', 'snowkite-rune')), false);
 });
 
@@ -72,4 +72,15 @@ test('a build that failed is started again for what failed alone, and waited for
   assert.match(said[1], /^run rerun 7 .*--failed$/);
   assert.match(said[2], /^run watch 7 .*--exit-status/);
   assert.match(said[3], /^run download 7 /);
+});
+
+test('a download cut half way is asked again', async (t) => {
+  const { root, tool } = fetching(t, ['server', 'window']);
+  let cuts = 2;
+  const cutting: Tool = (program, args) => {
+    if (args[1] === 'download' && cuts-- > 0) throw new Error('operation timed out');
+    return tool(program, args);
+  };
+  await fetchPrograms(cutting, 'some/repository', ['darwin-x64'], root, 0);
+  assert.equal(readFileSync(path.join(root, 'out', 'native', 'darwin-x64', 'snowkite-server'), 'utf8'), 'server');
 });

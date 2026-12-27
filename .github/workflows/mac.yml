@@ -46,6 +46,7 @@ jobs:
 
   # the app's dmg and zip, signed ad hoc: native/package/README.md
   package:
+    if: ${{ !startsWith(github.event.head_commit.message, 'Snowkite ') }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
