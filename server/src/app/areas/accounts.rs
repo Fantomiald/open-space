@@ -1384,7 +1384,7 @@ impl Accounts {
         self.center.lacks_node(provider)
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) async fn look_for_node(&self) {
         self.center.node().await;
     }
@@ -1995,6 +1995,7 @@ mod tests {
     }
 
     /// A program of the test: a script that can be run.
+    #[cfg(unix)]
     fn program(file: &std::path::Path, script: &str) {
         use std::os::unix::fs::PermissionsExt;
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();

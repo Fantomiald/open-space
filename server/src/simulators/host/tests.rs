@@ -157,6 +157,7 @@ async fn under_node_it_stopped_before_it_listens_tells_who_waits_and_leaves_no_p
             let bin = folder.path().join("old/bin");
             std::fs::create_dir_all(&bin).unwrap();
             std::fs::write(bin.join("node"), "#!/bin/sh\necho v18.19.0\n").unwrap();
+            #[cfg(unix)]
             std::fs::set_permissions(bin.join("node"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
             let old = Environment::from([("PATH".to_owned(), bin.to_string_lossy().into_owned())]);
             let mut later = NodeHost::new(script.clone(), old, folder.path().to_owned(), Vec::new(), Vec::new(), || "needs Node".to_owned());
