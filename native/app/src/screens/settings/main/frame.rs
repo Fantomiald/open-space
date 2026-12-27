@@ -67,7 +67,8 @@ fn layout(section: SettingsSection) -> &'static [(&'static str, &'static [&'stat
             ("theme", &["windowStyle"]),
             ("text", &["threadFont", "threadSize", "threadWidth", "terminalThread", "timestamps", "turnDuration", "detailedActions"]),
             ("openSessions", &["sessionLayout", "tabsBySection", "quietTabs", "restoreTabs"]),
-            ("motion", &["reduceMotion", "aquarium"]),
+            ("banner", &["aquarium", "bannerPlace"]),
+            ("motion", &["reduceMotion"]),
         ],
         S::Sessions => &[("defaults", &["model", "effort", "permissions", "agentNote"]), ("running", &["maxLive", "keepCheckpoints", "pipelineNews"])],
         S::Claude => &[

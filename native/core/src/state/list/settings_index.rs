@@ -148,6 +148,7 @@ static ROWS: &[Row] = rows! {
     restore_tabs "restoreTabs" Office Set("restoreTabs"), hinted;
     reduce_motion "reduceMotion" Office Set("reduceMotion"), hinted;
     aquarium "aquarium" Office Set("aquarium"), hinted;
+    banner_place "bannerPlace" Office Set("bannerPlace"), hinted;
     model "model" Sessions Set("model"), hinted;
     effort "effort" Sessions Set("effort"), hinted;
     permissions "permissions" Sessions Set("permissionMode"), hinted;

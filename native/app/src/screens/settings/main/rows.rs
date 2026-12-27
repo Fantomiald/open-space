@@ -18,7 +18,7 @@ use snowkite_core::words::{language, t};
 
 use super::look;
 use super::look::{CONTROL, HINT, NARROW, PHONE, PHONE_SIDE, Row, heavier, quiet, words};
-use super::{Fields, Page, change, close, folders, frame, go_to, style};
+use super::{Fields, Page, banner, change, close, folders, frame, go_to, style};
 use crate::desktop::files::open_link;
 use crate::kit::shown::{Copied, copy_button, copyable};
 use crate::kit::{Button, Choice, Field, NumberField, Opt, Tone, segmented, select, switch};
@@ -297,7 +297,14 @@ pub fn one(page: &mut Page, id: &str, cx: &mut Cx<Snowkite>) -> Option<El> {
             })
         }
         "terminalThread" => toggle!("terminalThread" terminal_thread),
-        "aquarium" => toggle!("aquarium" aquarium),
+        "aquarium" => {
+            let picker = (now.aquarium == Some(true)).then(|| banner::view(page, cx));
+            let side = if page.width <= PHONE { PHONE_SIDE } else { 0.0 };
+            let picker = picker.map(|picker| col().w_full().px(side).pb(14.0).child(picker));
+            col().w_full().child(toggle!("aquarium" aquarium)).children(picker)
+        }
+        "bannerPlace" if now.aquarium != Some(true) => return None,
+        "bannerPlace" => app_choice!("bannerPlace" banner_place: "bottom", "top"),
         "sound" => {
             let draw = draw!("sound", rows.sound.title);
             let sound = switch("sound-switch", rows.sound.title, !app.state.desk.ui().muted).on_change(|app: &mut Snowkite, _, tx| app.act(tx, |desk| desk.toggle_sound()));

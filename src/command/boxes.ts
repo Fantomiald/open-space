@@ -15,7 +15,7 @@ export const boxVariables = ({ left, top, width, height }: Box) => {
 export function floatingSurface(): Surface {
   const head = document.querySelector('.cp-header');
   const header = head && !head.hasAttribute('data-rail') ? head.getBoundingClientRect().bottom : 0;
-  const aquarium = document.querySelector('.cp-aquarium')?.getBoundingClientRect();
-  const bottom = aquarium?.height ? aquarium.top : window.innerHeight;
-  return { width: window.innerWidth, height: Math.round(bottom), top: Math.round(header) + PIP_MARGIN };
+  const banner = document.querySelector('.cp-aquarium')?.getBoundingClientRect(), above = document.querySelector('.cp-app')?.getAttribute('data-aquarium') === 'top';
+  const bottom = banner?.height && !above ? banner.top : window.innerHeight, top = banner?.height && above ? Math.max(header, banner.bottom) : header;
+  return { width: window.innerWidth, height: Math.round(bottom), top: Math.round(top) + PIP_MARGIN };
 }

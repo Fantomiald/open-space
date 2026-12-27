@@ -910,6 +910,8 @@
      "sendKey": "enter",
      "threadSize": "medium",
      "threadWidth": "full",
+     "banner": "aquarium",
+     "bannerPlace": "bottom",
      "gitModel": "haiku",
      "gitDraft": false,
      "branchPrefix": "os/",
