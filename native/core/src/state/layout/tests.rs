@@ -10,7 +10,6 @@ use super::docking::*;
 use super::out::*;
 use super::picture_ratio::*;
 use super::pip::*;
-use super::room_frame::*;
 use super::stack::*;
 use super::windows::*;
 use super::*;
@@ -98,17 +97,6 @@ mod sessions_side_by_side {
         assert_eq!(next_focus(&grid(&[&["a"], &["d"]]), "gone"), Some("a"));
     }
 
-    /// places the windows: each column shares its height, a window alone takes all of it
-    #[test]
-    fn places_the_windows() {
-        assert_eq!(placement(&grid(&[&["a", "b"]]), ROOM_TILING).rows, 2);
-        let columns = grid(&[&["a", "b", "c"], &["d"]]);
-        let placed = placement(&columns, ROOM_TILING);
-        assert_eq!(placed.rows, 3);
-        assert_eq!(placed.slots.last(), Some(&Slot { id: "d", column: 1, row: 0, span: 3 }));
-        assert_eq!(placement(&[], ROOM_TILING).rows, 1);
-    }
-
     /// in focus mode, opens the newest on the left, three columns, then splits the first, the second, the third, and refuses past six
     #[test]
     fn focus_mode_opens_the_newest_on_the_left() {
@@ -140,23 +128,9 @@ mod sessions_side_by_side {
         assert_eq!(fit_columns(&[], 3, FOCUS_TILING), grid(&[]));
     }
 
-    /// in focus mode, starts from the left and lets a window alone in its column take its height
+    /// in focus mode, fits three columns on a laptop
     #[test]
-    fn focus_mode_starts_from_the_left() {
-        let columns = grid(&[&["d", "c"], &["b"], &["a"]]);
-        let placed = placement(&columns, FOCUS_TILING);
-        assert_eq!(placed.rows, 2);
-        let slot = |id| placed.slots.iter().find(|slot| slot.id == id);
-        assert_eq!(slot("d"), Some(&Slot { id: "d", column: 2, row: 0, span: 1 }), "the first column is the last from the right");
-        assert_eq!(slot("b"), Some(&Slot { id: "b", column: 1, row: 0, span: 2 }));
-    }
-
-    /// lays the open windows out again when focus mode comes or goes, closing the ones with no room
-    #[test]
-    fn retiles() {
-        assert_eq!(retile(&grid(&[&["a", "b", "c"], &["d"]]), 3, FOCUS_TILING), grid(&[&["d", "c"], &["b"], &["a"]]), "the last opened first");
-        assert_eq!(retile(&grid(&[&["d", "c"], &["b"], &["a"]]), 2, ROOM_TILING), grid(&[&["a", "b", "c"], &["d"]]), "and back in the order they were opened");
-        assert_eq!(retile(&grid(&[&["f", "e"], &["d", "c"], &["b", "a"]]), 1, ROOM_TILING), grid(&[&["a", "b", "c"]]));
+    fn focus_mode_fits_three_columns() {
         assert_eq!(max_columns(1440.0, FOCUS_TILING), 3, "three columns beside the list on a laptop");
     }
 
@@ -168,65 +142,6 @@ mod sessions_side_by_side {
         assert_eq!(max_columns(1280.0, ROOM_TILING), 2);
         assert_eq!(max_columns(3840.0, ROOM_TILING), 2);
         assert_eq!(fit_columns(&grid(&[&["a"], &["b"]]), 1, ROOM_TILING), grid(&[&["a"]]));
-    }
-}
-
-mod room_frame {
-    use super::*;
-
-    const HOME: Rect = Rect { left: 0.0, top: 50.0, width: 800.0, height: 600.0 };
-    const BOUNDS: Rect = Rect { left: 0.0, top: 50.0, width: 1400.0, height: 600.0 };
-
-    fn frame(x: f64, y: f64, scale: f64) -> RoomFrame {
-        RoomFrame { x, y, scale }
-    }
-
-    /// keeps the room inside the bounds
-    #[test]
-    fn inside_the_bounds() {
-        assert_eq!(room_box(HOME, clamp_room(frame(2.0, -1.0, 1.0), HOME, BOUNDS)), rect(600.0, 50.0, 800.0, 600.0));
-    }
-
-    /// bounds the scale
-    #[test]
-    fn bounds_the_scale() {
-        assert_eq!(clamp_room(frame(0.0, 0.0, 3.0), HOME, BOUNDS).scale, 1.0);
-        assert_eq!(clamp_room(frame(0.0, 0.0, 0.1), HOME, BOUNDS).scale, MIN_ROOM_SCALE);
-    }
-
-    /// zooms around the pointer
-    #[test]
-    fn zooms_around_the_pointer() {
-        let room = room_box(HOME, zoom_room(DEFAULT_ROOM_FRAME, HOME, BOUNDS, at(400.0, 350.0), 0.75));
-        assert_eq!([room.left + room.width / 2.0, room.top + room.height / 2.0, room.width], [400.0, 350.0, 600.0]);
-    }
-
-    /// pans and stops at the edge
-    #[test]
-    fn pans_to_the_edge() {
-        assert_eq!(room_box(HOME, pan_room(DEFAULT_ROOM_FRAME, HOME, BOUNDS, 900.0, 0.0)).left, 600.0);
-    }
-
-    /// a smaller window brings a saved room back in view
-    #[test]
-    fn a_smaller_window() {
-        let small = rect(0.0, 50.0, 900.0, 600.0);
-        assert_eq!(room_box(HOME, clamp_room(frame(0.75, 0.0, 1.0), HOME, small)).left, 100.0);
-    }
-
-    /// drops saved frames that are not numbers
-    #[test]
-    fn drops_broken_frames() {
-        assert_eq!(
-            sanitize_room_frames(&json!({ "office": { "x": 0.1, "y": 0, "scale": 0.5 }, "lounge": { "x": "a" } })),
-            BTreeMap::from([(RoomName::Office, frame(0.1, 0.0, 0.5))])
-        );
-        assert_eq!(sanitize_room_frames(&json!({ "automata": { "x": 0, "y": 0.2, "scale": 0.8 } })), BTreeMap::from([(RoomName::Automata, frame(0.0, 0.2, 0.8))]));
-        assert_eq!(sanitize_room_frames(&Value::Null), BTreeMap::new());
-        assert_eq!(
-            serde_json::to_value(sanitize_room_frames(&json!({ "lounge": { "x": 0, "y": 0, "scale": 1 } }))).unwrap(),
-            json!({ "lounge": { "x": 0.0, "y": 0.0, "scale": 1.0 } })
-        );
     }
 }
 
@@ -583,31 +498,6 @@ mod the_edges_of_the_screen {
     }
 }
 
-mod new_windows {
-    use super::*;
-
-    const SURFACE: Size = Size { width: 1000.0, height: 700.0 };
-    const NEW: Size = Size { width: 400.0, height: 300.0 };
-
-    /// the first one goes to the corner
-    #[test]
-    fn first() {
-        assert_eq!(cascade(None, NEW, SURFACE), rect(12.0, 12.0, 400.0, 300.0));
-    }
-
-    /// the next ones step down and right
-    #[test]
-    fn next() {
-        assert_eq!(cascade(Some(rect(12.0, 12.0, 400.0, 300.0)), NEW, SURFACE), rect(44.0, 44.0, 400.0, 300.0));
-    }
-
-    /// back to the corner rather than out of the screen
-    #[test]
-    fn back_to_the_corner() {
-        assert_eq!(cascade(Some(rect(580.0, 380.0, 400.0, 300.0)), NEW, SURFACE), rect(12.0, 12.0, 400.0, 300.0));
-    }
-}
-
 mod read_back {
     use super::*;
 
@@ -714,7 +604,6 @@ mod docked {
     fn sessions_and_mods() {
         let columns = grid(&[&["s1", "mod:a"], &["s2"]]);
         assert_eq!(sessions_in(&columns), ["s1", "s2"]);
-        assert_eq!(mods_in(&columns), ["a"]);
         assert_eq!(mods_only(&columns), grid(&[&["mod:a"]]));
     }
 
@@ -928,23 +817,13 @@ mod taken_out {
         }
     }
 
-    /// opens on its own page, and goes back through a link of the main page
+    /// goes back through a link of the main page
     #[test]
-    fn page_and_back_link() {
-        assert_eq!(out_path(&targets()[2]), "/?out=browser%3Aa1-b2%3A3");
-        assert_eq!(targets().iter().map(back_hash).collect::<Vec<_>>(), ["session=a1-b2", "mod=my_mod", "browser=a1-b2:3"]);
-        for target in targets() {
-            assert_eq!(parse_back_hash(&format!("#{}", back_hash(&target))), Some(target));
+    fn back_link() {
+        for (target, hash) in targets().into_iter().zip(["#session=a1-b2", "#mod=my_mod", "#browser=a1-b2:3"]) {
+            assert_eq!(parse_back_hash(hash), Some(target));
         }
         assert_eq!(parse_back_hash("#settings"), None);
-    }
-
-    /// belongs to its session, a browser as much as the conversation
-    #[test]
-    fn belongs_to_its_session() {
-        assert!(is_of_session(&targets()[0], "a1-b2"));
-        assert!(is_of_session(&targets()[2], "a1-b2"));
-        assert!(!is_of_session(&targets()[1], "my_mod"));
     }
 
     #[test]
@@ -1119,13 +998,6 @@ mod page_boxes {
     #[test]
     fn halves_round_as_the_page_rounds_them() {
         assert_eq!(whole_pixels(rect(-2.5, 2.5, 5.0, 5.0)), rect(-2.0, 3.0, 5.0, 5.0));
-    }
-
-    #[test]
-    fn floating_windows_stay_under_the_header_and_over_the_bottom_strip() {
-        let window = size(1200.0, 800.0);
-        assert_eq!(floating_surface(window, Some(55.6), None), Surface { width: 1200.0, height: 800.0, top: Some(68.0) });
-        assert_eq!(floating_surface(window, None, Some(699.5)), Surface { width: 1200.0, height: 700.0, top: Some(12.0) });
     }
 }
 

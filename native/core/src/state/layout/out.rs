@@ -41,30 +41,12 @@ pub fn parse_out(key: &str) -> Option<OutTarget> {
     }
 }
 
-/// The page of that window. Ids hold letters, digits, `_` and `-`: only the colons are escaped.
-pub fn out_path(target: &OutTarget) -> String {
-    format!("/?out={}", out_key(target).replace(':', "%3A"))
-}
-
-/// The link that puts it back in the main window: `#session=<id>`, `#mod=<id>`, `#browser=<id>:<lane>`.
-pub fn back_hash(target: &OutTarget) -> String {
-    out_key(target).replacen(':', "=", 1)
-}
-
 pub fn parse_back_hash(hash: &str) -> Option<OutTarget> {
     let (kind, rest) = hash.strip_prefix('#').unwrap_or(hash).split_once('=')?;
     if kind.contains(':') {
         return None;
     }
     parse_out(&format!("{kind}:{rest}"))
-}
-
-/// Whether the window is about that session: its conversation or one of its browsers.
-pub fn is_of_session(target: &OutTarget, session: &str) -> bool {
-    match target {
-        OutTarget::Session { session_id } | OutTarget::Browser { session_id, .. } => session_id == session,
-        OutTarget::Mod { .. } => false,
-    }
 }
 
 /// The size a window opens at, before the user resizes it. `of_mod` is the mod's own size.

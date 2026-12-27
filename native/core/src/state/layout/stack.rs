@@ -143,17 +143,6 @@ pub fn fit_columns(columns: &[Vec<String>], max: usize, tiling: Tiling) -> Colum
     columns.iter().take(max).cloned().collect()
 }
 
-/// The open sessions laid out again for the other tiling; the ones with no room left go. The room's order is the order
-/// they were opened in, focus mode's the other way round.
-pub fn retile(columns: &[Vec<String>], max: usize, tiling: Tiling) -> Columns {
-    let mut ids: Vec<String> = columns.iter().flatten().rev().cloned().collect();
-    if tiling.spread {
-        ids.truncate(max * tiling.per_column);
-        return lay_out(&ids, max, tiling).unwrap_or_default();
-    }
-    ids.iter().fold(Vec::new(), |placed, id| add_to(&placed, id, max, tiling).unwrap_or(placed))
-}
-
 /// The session that takes the keyboard when `closed` leaves: the one under it, else above it, else in the other column.
 pub fn next_focus<'a>(columns: &'a [Vec<String>], closed: &str) -> Option<&'a str> {
     let beside = columns.iter().find_map(|column| {
@@ -161,33 +150,6 @@ pub fn next_focus<'a>(columns: &'a [Vec<String>], closed: &str) -> Option<&'a st
         column.get(at + 1).or_else(|| column.get(at.checked_sub(1)?))
     });
     beside.or_else(|| columns.iter().flatten().find(|id| *id != closed)).map(String::as_str)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Slot<'a> {
-    pub id: &'a str,
-    pub column: usize,
-    pub row: usize,
-    pub span: usize,
-}
-
-#[derive(Debug, PartialEq)]
-pub struct Placement<'a> {
-    pub rows: usize,
-    pub slots: Vec<Slot<'a>>,
-}
-
-/// Where each session sits: its column from the right (the grid's own order, whatever side the first column is on), its
-/// row from the top and how many rows it takes, and how many rows the grid has. Each column shares its whole height
-/// between its windows (`windows`); the rows only place them before the stack is measured.
-pub fn placement(columns: &[Vec<String>], tiling: Tiling) -> Placement<'_> {
-    let rows = columns.iter().map(Vec::len).max().unwrap_or(0).max(1);
-    let from_right = |column: usize| if tiling.side == Side::Right { column } else { columns.len() - 1 - column };
-    let slots = columns.iter().enumerate().flat_map(|(column, ids)| {
-        let span = if ids.len() == 1 { rows } else { 1 };
-        ids.iter().enumerate().map(move |(row, id)| Slot { id, column: from_right(column), row, span })
-    });
-    Placement { rows, slots: slots.collect() }
 }
 
 /// A column of its own, before or after another one (in the order of the columns).
