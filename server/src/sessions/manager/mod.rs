@@ -374,7 +374,6 @@ struct AsideEntry {
 type Probe = Shared<LocalBoxFuture<'static, ()>>;
 
 /// Everything that changes in the list.
-#[allow(dead_code)] // some are only used by parts of the list not carried yet
 struct State {
     /// in the order they were opened
     sessions: Record<Rc<Session>>,

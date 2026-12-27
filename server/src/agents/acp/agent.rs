@@ -744,11 +744,6 @@ impl AcpAgent {
         self.0.state.borrow().takes_images
     }
 
-    /// It says its usage windows (agentCapabilities.quota).
-    pub fn has_quota(&self) -> bool {
-        self.0.state.borrow().has_quota
-    }
-
     /// What the last turn's answer said it used.
     pub fn turn_usage(&self) -> Option<Value> {
         self.0.state.borrow().turn_usage.clone()

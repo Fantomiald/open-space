@@ -287,7 +287,6 @@ impl Drop for Timer {
 }
 
 /// Everything that changes in a session.
-#[allow(dead_code)] // some are only read by parts of the session not carried yet
 pub struct Inner {
     /// what is stored of it: the computed fields stay empty here (see `Session::snapshot`)
     pub info: SessionInfo,
