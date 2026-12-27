@@ -18,5 +18,4 @@ serde.workspace = true
 # its own: the window takes this crate too, without the features the server asks of the workspace one
 serde_json = "1"
 unicode-normalization.workspace = true
-unicode-segmentation.workspace = true
 url.workspace = true
