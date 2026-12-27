@@ -27,6 +27,7 @@ export const onboarding: Dictionary['onboarding'] = {
     plan: (plan: string) => `${plan} plan`,
     signedOut: 'Not signed in',
     missing: 'Not installed',
+    needsNode: 'Needs Node.js',
     needs: { claude: 'With a Claude plan', codex: 'With a ChatGPT plan', gemini: 'With a Google account', kimi: 'With a Kimi Code plan', opencode: 'Free with some models' },
     after: { claude: 'Then sign in here', codex: 'Then run codex login', gemini: 'Then run agy acp --login', kimi: 'Then run kimi and type /login', opencode: 'No account needed' },
     terminal: 'Run it in a terminal, then check again',

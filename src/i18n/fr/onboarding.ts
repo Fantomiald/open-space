@@ -25,6 +25,7 @@ export const onboarding = {
     plan: (plan: string) => `Abonnement ${plan}`,
     signedOut: 'Pas connecté',
     missing: 'Pas installé',
+    needsNode: 'Demande Node.js',
     needs: { claude: 'Avec un abonnement Claude', codex: 'Avec un abonnement ChatGPT', gemini: 'Avec un compte Google', kimi: 'Avec un abonnement Kimi Code', opencode: 'Gratuit avec certains modèles' },
     after: { claude: 'Puis connecte-toi ici', codex: 'Puis lance codex login', gemini: 'Puis lance agy acp --login', kimi: 'Puis lance kimi et tape /login', opencode: 'Aucun compte à connecter' },
     terminal: 'À lancer dans un terminal, puis vérifie à nouveau',

@@ -214,6 +214,7 @@ pub static EN: Dictionary = Dictionary {
                 off: "Off",
                 signed_out: "Not signed in: sign in from its own program, in a terminal",
                 not_found: "Not found: check that it is installed, and its command in its settings",
+                needs_node: |name| format!("{name} is installed, but it needs Node.js 18 or newer. Install it from nodejs.org, then check again."),
                 on_computer: "Not ready on the computer: its command is set there, in Settings > Accounts.",
                 invalid: CommonAccountsAgentsInvalid {
                     empty: "Type its command.",
@@ -1424,6 +1425,12 @@ pub static EN: Dictionary = Dictionary {
             reset_zoom: "Back to normal size",
             paste: "Paste",
             missing: "No Chrome on this computer: install Google Chrome (or Chromium, Edge, Brave) to get the built-in browser.",
+            needs_node: "The agent cannot use this browser: it needs Node.js 18 or newer, with npx, on this computer. Install it from nodejs.org, check again, then start a new session. You can still browse here yourself.",
+            needs_node_on: |name| {
+                format!(
+                    "The agent cannot use this browser: it needs Node.js 18 or newer, with npx, on {name}. Install it there from nodejs.org, check again in its Atrium, then start a new session. You can still browse here yourself."
+                )
+            },
             actions: SessionBrowserActions {
                 click: "Clicking",
                 r#type: "Typing",
@@ -5212,6 +5219,7 @@ pub static EN: Dictionary = Dictionary {
             plan: |plan| format!("{plan} plan"),
             signed_out: "Not signed in",
             missing: "Not installed",
+            needs_node: "Needs Node.js",
             needs: OnboardingCheckNeeds {
                 claude: "With a Claude plan",
                 codex: "With a ChatGPT plan",

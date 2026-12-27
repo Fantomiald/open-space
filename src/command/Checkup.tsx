@@ -6,8 +6,10 @@ import { IS_WINDOWS } from '../lib/platform.ts';
 import { agentName } from '../state/agent-name.ts';
 import { isLimited } from '../state/scope.ts';
 import { useSessions } from '../state/sessions.ts';
+import { lacksNode } from '../state/agent-catalog.ts';
 import { setupAgents } from '../state/setup-agents.ts';
 import { ProviderLogo } from './AgentBadge.tsx';
+import { NodeText } from './AgentCatalog.tsx';
 import { AppUpdateAction } from './AppUpdateAction.tsx';
 import { Copyable } from './Copyable.tsx';
 import { BranchIcon, BrandMark, CheckIcon, DownloadIcon, PullRequestIcon, RefreshIcon, StarIcon, StartingIcon } from './Icons.tsx';
@@ -38,14 +40,14 @@ export function AboutHero({ onNews, onIntro, onStar }: { onNews: () => void; onI
   );
 }
 
-function ProgramTile({ id, provider, logo, name, version, health, note, children }: { id: string; provider?: Provider; logo: ReactNode; name: string; version?: string; health: Health; note?: string; children?: ReactNode }) {
+function ProgramTile({ id, provider, logo, name, version, health, said, note, children }: { id: string; provider?: Provider; logo: ReactNode; name: string; version?: string; health: Health; /** in place of the health's own word */ said?: string; note?: string; children?: ReactNode }) {
   const words = t.settings.prefs.rows.checkup;
   return (
     <li className="cp-program" id={`setting-check-${id}`} data-health={health}>
       <span className="cp-program__logo" data-provider={health === 'missing' ? undefined : provider} aria-hidden="true">{logo}</span>
       <div className="cp-program__text">
         <strong>{name}</strong>
-        <span className="cp-program__meta">{health === 'ready' && version ? <code>{version}</code> : words[health]}{note && health === 'ready' && ` · ${note}`}</span>
+        <span className="cp-program__meta">{health === 'ready' && version ? <code>{version}</code> : said ?? words[health]}{note && health === 'ready' && ` · ${note}`}</span>
       </div>
       {children}
     </li>
@@ -67,17 +69,19 @@ function useAgentPrograms() {
   const status = useSessions((s) => s.workerStatus);
   const preferences = useSessions((s) => s.preferences);
   const programs = useSessions((s) => s.agentPrograms);
+  const needsNode = useSessions((s) => s.needsNode);
   const updates = useSessions((s) => s.agentUpdates);
   const claudeUpdate = useSessions((s) => s.claudeUpdate);
   const updatesClaude = useCan('updateClaude');
   const updatesAgents = useCan('updateAgent');
   return setupAgents({ claude, account, status, preferences })
     .map(({ cli, state }) => ({ cli, state: cli === 'claude' && state === 'signedOut' && accounts.some((each) => each.loggedIn) ? 'ready' as const : state }))
-    .filter(({ cli, state }) => state !== 'missing' || cli === 'claude')
+    .map((agent) => ({ ...agent, needsNode: agent.cli !== 'claude' && lacksNode(agent.cli, { status, needsNode }) }))
+    .filter((agent) => agent.state !== 'missing' || agent.cli === 'claude' || agent.needsNode)
     .sort((a, b) => HEALTH_ORDER.indexOf(a.state) - HEALTH_ORDER.indexOf(b.state))
-    .map(({ cli, state }) => (isWorkerCli(cli)
-      ? { cli: cli as Provider, state, name: agentName(cli, preferences), version: programs[cli]?.version, update: updates[cli], run: updatesAgents && programs[cli]?.updates ? () => { useSessions.getState().send({ t: 'updateAgent', cli }); } : null }
-      : { cli: cli as Provider, state, name: 'Claude Code', version: claude?.version, update: claudeUpdate, run: updatesClaude && claude?.found ? () => useSessions.getState().updateClaude() : null }));
+    .map(({ cli, state, needsNode }) => (isWorkerCli(cli)
+      ? { cli: cli as Provider, state, needsNode, name: agentName(cli, preferences), version: programs[cli]?.version, update: updates[cli], run: updatesAgents && !needsNode && programs[cli]?.updates ? () => { useSessions.getState().send({ t: 'updateAgent', cli }); } : null }
+      : { cli: cli as Provider, state, needsNode, name: 'Claude Code', version: claude?.version, update: claudeUpdate, run: updatesClaude && claude?.found ? () => useSessions.getState().updateClaude() : null }));
 }
 
 function UpdateAll() {
@@ -109,9 +113,10 @@ export function AgentsCheckup() {
   const agents = useAgentPrograms();
   return (
       <ul className="cp-programs">
-        {agents.map(({ cli, state, name, version, update, run }) => (
-          <ProgramTile key={cli} id={cli} provider={cli} logo={<ProviderLogo provider={cli} />} name={name} version={version} health={state}>
-            {state === 'missing' ? <div className="cp-program__fix"><Copyable text={CLAUDE_INSTALL} /></div>
+        {agents.map(({ cli, state, needsNode, name, version, update, run }) => (
+          <ProgramTile key={cli} id={cli} provider={cli} logo={<ProviderLogo provider={cli} />} name={name} version={version} health={state} said={needsNode ? t.onboarding.check.needsNode : undefined}>
+            {needsNode && <p className="cp-program__fix cp-program__why"><NodeText text={t.common.accounts.agents.needsNode(name)} /></p>}
+            {state === 'missing' ? !needsNode && <div className="cp-program__fix"><Copyable text={CLAUDE_INSTALL} /></div>
               : state === 'signedOut' ? <button type="button" className="cp-button" data-size="small" onClick={() => useSessions.getState().openSettings(true, 'accounts')}>{t.common.accounts.login}</button>
               : run && <UpdateButton name={name} update={update} onClick={run} />}
           </ProgramTile>

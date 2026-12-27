@@ -556,6 +556,7 @@
 .cp-roster__name .cp-accounts__tag { flex: none; margin: 0; }
 .cp-roster__meta { overflow: hidden; font-size: var(--text-xs); line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-muted); }
 .cp-roster__meta > .cp-accounts__failed { display: block; white-space: normal; }
+.cp-roster__meta:has(> .cp-node-link) { white-space: normal; }
 .cp-roster__gauge { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.375rem; min-width: 0; }
 .cp-roster__gauge[data-wide], .cp-roster__note { grid-column: span 2; }
 .cp-roster__value { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; font-size: var(--text-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -567,7 +568,7 @@
 .cp-roster__note { font-size: var(--text-xs); color: var(--color-text-faint); }
 .cp-roster__when { display: none; }
 .cp-roster__relay { display: grid; justify-self: end; }
-.cp-roster:not([data-alone]) .cp-roster__row[data-off] :is(.cp-account__badge, .cp-roster__text) { opacity: 0.5; }
+.cp-roster:not([data-alone]) .cp-roster__row[data-off] :is(.cp-account__badge, .cp-roster__text:not(:has(.cp-node-link))) { opacity: 0.5; }
 .cp-roster[data-alone] { --roster: 0 minmax(0, 1fr) 8rem 8rem 0 2rem; }
 .cp-roster .cp-accounts__moved { grid-column: 2 / -1; margin: 0.25rem 0 0.25rem 3rem; }
 @media (hover: hover) {
@@ -618,6 +619,7 @@
 .cp-program__state .cp-icon { width: 0.875rem; height: 0.875rem; }
 .cp-program__state[data-done] { color: var(--tone-reply); }
 .cp-program__fix { flex: 1 0 100%; min-width: 0; }
+.cp-program__why { margin: 0; font-size: var(--text-xs); line-height: 1.5; color: var(--color-text-muted); }
 
 .cp-invite { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); min-height: 15rem; margin-top: 0.75rem; overflow: hidden; border: 1px solid var(--tint-3); border-radius: var(--radius-lg); background: var(--float-node); }
 .cp-invite__text { display: grid; align-content: center; justify-items: start; gap: 0.5rem; padding: 1.5rem; }
