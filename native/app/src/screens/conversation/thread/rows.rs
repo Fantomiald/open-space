@@ -834,7 +834,9 @@ fn user(pen: &Pen, key: &str, item: &Item, images: &[String], given: &[snowkite_
             let mark = text("❯").font(app.look.choice().thread_text()).color(c.text_muted).a11y_hidden();
             bubble.w_full().pl(9.0).items_start().child(row().w(24.0).child(mark)).child(prose.grow(1.0))
         } else {
-            bubble.shrink().child(prose)
+            // a table is as wide as its room: in a bubble as wide as its words, it would never widen again
+            let table = matches!(pen.pieces.get(2 + given.len()), Some(Piece::Prose(_, source)) if media::has_table(source));
+            if table { bubble.grow(1.0) } else { bubble }.shrink().child(prose)
         }
     });
     // nine tenths of the row at most, at its end
