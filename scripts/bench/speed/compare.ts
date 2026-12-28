@@ -153,9 +153,9 @@ async function measureSides(here: Throwaway, project: string, sha: string, round
     measured[side].push({ ...figures, size: sizes[side] } as Figures);
   });
 
-  // the branch first: without it there is nothing to say
-  await build('branch');
-  await build('base');
+  // both at once: one after the other, the two release builds of the server take most of the time a job is given.
+  // A branch that cannot be built still ends the run: there is nothing to say without it
+  await Promise.all([build('branch'), build('base')]);
   for (let number = 1; number <= rounds; number++) {
     const order: Side[] = number % 2 ? ['base', 'branch'] : ['branch', 'base'];
     for (const side of order) await round(side, number);

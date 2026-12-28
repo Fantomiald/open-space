@@ -4,6 +4,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, mock, test } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
 import { throwaway } from '../throwaway.ts';
 import { baseCommit, compare, parseOptions, type Tools } from './compare.ts';
 import { FIGURES } from './figures.ts';
@@ -144,6 +145,23 @@ describe('compare', unix, () => {
     const all = names.map((name) => `Slower on purpose: ${name}, wanted`).join('\n');
     assert.equal((await run(project, { description: all })).code, 0);
     assert.equal((await run(project, { description: 'Slower on purpose: typing-p50, wanted' })).code, 1);
+  });
+
+  test('both sides are being built at the same time', async () => {
+    const project = checkout();
+    const fakes = fake(project);
+    const { build } = fakes.tools;
+    let baseBegins = () => {};
+    const base = new Promise<boolean>((resolve) => { baseBegins = () => resolve(true); });
+    let together: boolean | undefined;
+    fakes.tools.build = async (here, folder) => {
+      // the branch's build does not end before the base's has begun, unless nothing begins it
+      if (folder === project) together = await Promise.race([base, setTimeout(2000, false, { ref: false })]);
+      else baseBegins();
+      await build(here, folder);
+    };
+    await run(project, { rounds: 1 }, fakes);
+    assert.equal(together, true);
   });
 
   test('a base that cannot be built: the branch alone, a warning, exit 0', async () => {
