@@ -311,7 +311,7 @@ pub static FR: ServerDictionary = ServerDictionary {
         stopping_no_create: "Le serveur s’arrête: aucune session ne peut être créée.",
         claude_missing: "Claude Code n’est pas installé sur cet ordinateur.",
         provider_missing: |provider| format!("{provider} n’est pas installé sur cet ordinateur."),
-        provider_needs_node: |name| format!("{name} a besoin de Node.js 18 ou plus récent sur cet ordinateur : installez-le depuis nodejs.org, puis réessayez."),
+        provider_needs_node: |name| format!("{name} a besoin de Node.js 18 ou plus récent sur cet ordinateur: installe-le depuis nodejs.org, puis réessaie."),
         provider_off: |provider| format!("{provider} est coupé dans Réglages > Comptes : rallume « Utiliser {provider} » pour lancer une session dessus."),
         provider_takes: |provider| format!("{provider} prend la suite."),
         agent_only: "Ces options sont celles d’un autre agent: cette session tourne sur Claude Code.",
