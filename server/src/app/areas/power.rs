@@ -20,7 +20,7 @@ use crate::power::lid::{Lid, LidSystem, MacLid};
 
 const TELL_EVERY: Duration = Duration::from_secs(2);
 const FIRST_CLEANING: Duration = Duration::from_secs(5 * 60);
-const CLEAN_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+const CLEAN_EVERY: Duration = Duration::from_secs(3 * 60 * 60);
 
 pub struct Power {
     hub: Rc<Hub>,

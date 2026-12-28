@@ -2471,7 +2471,7 @@ pub static EN: Dictionary = Dictionary {
                 },
                 clean_caches: SettingsPrefsRowsCleanCaches {
                     title: "Empty the caches of closed sessions",
-                    hint: "node_modules and build files unused for a day. Your code is not touched.",
+                    hint: "Build files unused for 3 hours, node_modules for a day. Your code is not touched.",
                     freed: |gigabytes| format!("Last cleaning: about {gigabytes} GB."),
                 },
                 project_scripts: SettingsPrefsRowsProjectScripts {

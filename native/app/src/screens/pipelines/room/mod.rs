@@ -626,7 +626,7 @@ fn split(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
     let handle = ResizeHandle::new(&format!("split-{id}"), t().session.detail.resize_split, taken, LEAST.0..=most)
         .on_move(move |app: &mut Snowkite, size, _| {
             let whole = app.room.width(&moved);
-            share(app, &moved, (whole > 0.0).then(|| size / whole));
+            share(app, &moved, (whole > 0.0).then_some(size / whole));
         })
         .on_end(move |app: &mut Snowkite, tx| {
             let share = app.room.views.get(&ended).and_then(|view| view.share);

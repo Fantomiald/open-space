@@ -66,7 +66,7 @@ impl Wires {
             return;
         }
         let ran = now - *self.since.get_or_insert(now) - DELAY;
-        let at = (0.0..PERIOD * TIMES).contains(&ran).then(|| (ran % PERIOD / PERIOD) as f32);
+        let at = (0.0..PERIOD * TIMES).contains(&ran).then_some((ran % PERIOD / PERIOD) as f32);
         if at != self.at.replace(at) {
             self.rev.bump();
         }

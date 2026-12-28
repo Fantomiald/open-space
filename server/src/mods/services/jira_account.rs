@@ -359,7 +359,7 @@ impl<T: ToolAccess> JiraAccount<T> {
         ticket["comments"] = comments.into();
         ticket["priorities"] = priorities.into();
         ticket["fields"] = serde_json::to_value(own_fields(&found, &issue, writes)).unwrap_or_default();
-        let estimate = place.points.as_ref().and_then(Option::as_deref).is_some_and(&can);
+        let estimate = place.points.as_ref().and_then(Option::as_deref).is_some_and(can);
         ticket["can"] = json!({ "assign": can("assignee"), "label": can("labels"), "estimate": estimate });
         Ok(ticket)
     }

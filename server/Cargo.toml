@@ -99,6 +99,12 @@ windows-sys = { version = "0.61", features = [
 # time is paused and moved by hand
 tokio = { version = "1", features = ["test-util"] }
 
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 lto = true
 codegen-units = 1

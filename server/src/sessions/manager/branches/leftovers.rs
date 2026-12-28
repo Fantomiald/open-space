@@ -1,19 +1,20 @@
 //! What closed sessions leave behind them: the caches of their worktrees and of the agents' own folders, emptied once
-//! nothing touched them for a day. The code and the user's own files stay.
+//! nothing touched them for a while. The code and the user's own files stay.
 
 use std::path::{Path, PathBuf};
 
 use crate::files::guard::paths::real_path;
-use crate::git::worktrees::caches::{caches_of, caches_under, linked_folders, open_paths, remove_cache, weight, worktree_used_at};
+use crate::git::worktrees::caches::{caches_of, caches_under, is_packages, linked_folders, open_paths, remove_cache, weight, worktree_used_at};
 use crate::git::worktrees::{in_use, is_alive, project_of, worktree_list};
 use crate::sessions::manager::SessionManager;
 
-/// How long nothing touched a folder before its caches go.
-const UNUSED_MS: f64 = 86_400_000.0;
+const PACKAGES_UNUSED_MS: f64 = 86_400_000.0;
+const BUILDS_UNUSED_MS: f64 = 10_800_000.0;
 
 /// A folder no open session uses, and its caches.
 struct Leftover {
     folder: PathBuf,
+    used: f64,
     caches: Vec<PathBuf>,
 }
 
@@ -67,8 +68,8 @@ impl SessionManager {
                 if in_use(&entry, is_alive) || self.allowed(&folder.to_string_lossy()).is_none() || self.is_taken(&folder) {
                     continue;
                 }
-                if worktree_used_at(&folder).await.is_some_and(|used| used < old) {
-                    found.push(Leftover { caches: caches_of(&folder).await, folder });
+                if let Some(used) = worktree_used_at(&folder).await.filter(|used| *used < old) {
+                    found.push(Leftover { caches: caches_of(&folder).await, used, folder });
                 }
             }
         }
@@ -80,21 +81,20 @@ impl SessionManager {
         let mut found = Vec::new();
         for folder in folders_in(agents).iter().flat_map(|project| folders_in(project)) {
             if is_conversation_id(&name_of(&folder)) && !self.is_taken(&folder) {
-                found.push(Leftover { caches: caches_under(&folder).await, folder });
+                found.push(Leftover { caches: caches_under(&folder).await, used: 0.0, folder });
             }
         }
         found
     }
 
-    /// Empties the caches closed sessions left. One something links to, holds open or wrote in since a day stays, and so
+    /// Empties the caches closed sessions left. One something links to, holds open or wrote in lately stays, and so
     /// does one that cannot be told apart. Returns the room they took, in bytes.
     pub async fn clean_caches(&self, now: f64) -> u64 {
         if !self.deps.worktree_choices().clean_caches {
             return 0;
         }
-        let old = now - UNUSED_MS;
         let agents = self.deps.agents_folder();
-        let mut leftovers = self.left_worktrees(old).await;
+        let mut leftovers = self.left_worktrees(now - BUILDS_UNUSED_MS).await;
         if let Some(agents) = &agents {
             leftovers.extend(self.left_by_agents(agents).await);
         }
@@ -105,13 +105,14 @@ impl SessionManager {
         let tops = self.roots().into_iter().chain(agents).collect();
         let Some(linked) = linked_folders(tops).await else { return 0 };
         let mut freed = 0;
-        for Leftover { folder, caches } in leftovers {
+        for Leftover { folder, used, caches } in leftovers {
             let Some(open) = open_paths().await else { break };
             if open.iter().any(|path| path.starts_with(&folder)) {
                 continue;
             }
             for cache in caches.iter().filter(|cache| !linked.iter().any(|target| target.starts_with(cache))) {
-                let Some(weight) = weight(cache).await.filter(|weight| weight.written < old) else { continue };
+                let old = now - if is_packages(cache) { PACKAGES_UNUSED_MS } else { BUILDS_UNUSED_MS };
+                let Some(weight) = weight(cache).await.filter(|weight| weight.written.max(used) < old) else { continue };
                 // a session may have started there since
                 if self.is_taken(&folder) {
                     break;

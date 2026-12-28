@@ -7,6 +7,7 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { prepareBuild, shareLibraries } from './build-cache.ts';
 
 const MANIFEST = ['--manifest-path', fileURLToPath(new URL('../native/Cargo.toml', import.meta.url))];
 const CLIPPY = ['clippy', ...MANIFEST, '--workspace', '--all-targets', '--locked', '--', '-D', 'warnings'];
@@ -36,6 +37,7 @@ function run(step: string): number {
     return 2;
   }
   if (process.env.SNOWKITE_NATIVE === 'skip') return 0;
+  prepareBuild('native');
   for (const args of STEPS[step]) {
     // CARGO: the variable cargo itself sets, to name another one than the first of the PATH
     const cargo = process.env.CARGO || 'cargo';
@@ -52,6 +54,7 @@ function run(step: string): number {
       return result.status ?? 1;
     }
   }
+  if (step === 'test') shareLibraries('native');
   return 0;
 }
 
