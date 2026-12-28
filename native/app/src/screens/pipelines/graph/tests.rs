@@ -293,7 +293,7 @@ fn made_by_the_page() -> Value {
         step("m2", "Agent 2", json!({ "after": ["m4"], "finish": "verdict" })),
         step("m3", "Script", json!({ "after": ["m2"], "script": { "command": "npm test", "minutes": 10, "keys": [] } })),
         step("m4", "Agent 4", json!({ "after": ["m1"], "wait": { "kind": "you" }, "finish": "verdict" })),
-    ], "spawned": "close" })
+    ], "spawned": "close", "account": "" })
 }
 
 fn create_it(desk: &mut Desk) -> Value {
@@ -517,7 +517,10 @@ fn my_own_save_coming_back_changes_nothing() {
     let from = desk.card("a");
     desk.drag(from, [from[0] - 100.0, from[1]]);
     let mine = desk.draft().clone();
-    desk.hears(json!({ "t": "teams", "state": { "teams": [with(sent["team"].clone(), json!({ "id": T, "createdAt": 1 }))], "runs": [] } }));
+    // the server says the default account back as none
+    let mut kept = with(sent["team"].clone(), json!({ "id": T, "createdAt": 1 }));
+    kept.as_object_mut().expect("a pipeline").remove("account");
+    desk.hears(json!({ "t": "teams", "state": { "teams": [kept], "runs": [] } }));
     assert_eq!(desk.draft(), &mine);
     assert!(desk.rt.state.state.desk.ui().toasts.is_empty());
 }

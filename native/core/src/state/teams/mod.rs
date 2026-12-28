@@ -229,6 +229,8 @@ impl Teams {
             let current = self.pipelines.teams.iter().find(|team| team.id == id).map(|team| &team.input);
             self.team_saves.sending(id, read_at, current, &input)?;
         }
+        // said even when it is the default one, or the server keeps the old account; remembered as it says it back
+        let input = TeamInput { account: Some(input.account.unwrap_or_default()), ..input };
         self.tell(store, ClientMessage::SaveTeam { id: id.map(str::to_owned), team: Box::new(input) }, effects);
         Ok(())
     }

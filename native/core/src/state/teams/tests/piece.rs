@@ -83,6 +83,20 @@ fn own_saves_one_after_the_other_change_no_revision() {
 }
 
 #[test]
+fn a_save_on_the_default_account_says_it_and_its_echo_is_its_own() {
+    let mut state = live();
+    teams(&mut state, json!([with(pipeline(""), json!({ "account": "work" }))]), json!([]));
+    let mut draft = input(&state);
+    draft.account = None;
+    let (saved, effects) = save(&mut state, Some("p1"), 0, &draft);
+    assert_eq!(saved, Ok(()));
+    assert_eq!(effects.send[0]["team"]["account"], "", "nothing said would keep the old one");
+    // the server holds no account for the default one
+    teams(&mut state, json!([pipeline("")]), json!([]));
+    assert_eq!(state.teams.revision("p1"), 0);
+}
+
+#[test]
 fn a_save_is_checked_as_the_server_checks_it() {
     let mut state = live();
     let (saved, effects) = save(&mut state, None, 0, &TeamInput { name: String::new(), ..team(vec![]) });

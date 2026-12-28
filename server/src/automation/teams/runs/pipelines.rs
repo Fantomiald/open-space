@@ -30,7 +30,10 @@ impl Teams {
             member.cwd = Some(own).filter(|own| *own != cwd);
         }
         input.cwd = cwd;
+        // "" is the default account picked: nothing is stored for it
+        let picked = |account: Option<String>| account.filter(|account| !account.is_empty());
         let Some(id) = id else {
+            input.account = picked(input.account);
             if self.teams.borrow().len() >= MAX_TEAMS {
                 return Err(TeamError::TooMany);
             }
@@ -45,7 +48,7 @@ impl Teams {
             // what the new one leaves out stays, as the spread of the old server keeps it
             input.start = input.start.or_else(|| held.input.start.take());
             input.upright_start = input.upright_start.or_else(|| held.input.upright_start.take());
-            input.account = input.account.or_else(|| held.input.account.take());
+            input.account = picked(input.account.or_else(|| held.input.account.take()));
             input.spawned = input.spawned.or_else(|| held.input.spawned.take());
             held.input = input;
             held.clone()

@@ -2098,7 +2098,8 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   },
   saveTeam: (id, team) => {
     set({ teamError: null });
-    if (!get().send({ t: 'saveTeam', ...(id ? { id } : {}), team })) return false;
+    // the account is said even when it is the default one, or the server keeps the old one
+    if (!get().send({ t: 'saveTeam', ...(id ? { id } : {}), team: { ...team, account: team.account ?? '' } })) return false;
     if (id) sentTeams.set(id, [...(sentTeams.get(id) ?? []), teamKey(team)].slice(-MAX_SENT));
     return true;
   },
