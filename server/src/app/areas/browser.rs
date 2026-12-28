@@ -126,7 +126,8 @@ impl Browser {
     /// Whether this computer has a Chrome but its Playwright server cannot start for want of Node.
     pub fn lacks_node(&self) -> bool {
         let of_node = |program: &str| Path::new(program).file_stem().is_some_and(|stem| stem == "npx" || stem == "node");
-        self.browsers.available() && self.playwright(&(self.user_servers)()).is_err_and(|program| of_node(&program))
+        let looked = self.hub.app().is_some_and(|app| app.accounts.browser_node_found().is_some());
+        looked && self.browsers.available() && self.playwright(&(self.user_servers)()).is_err_and(|program| of_node(&program))
     }
 
     /// Opens the user's own Chrome.
