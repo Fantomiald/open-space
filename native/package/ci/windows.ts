@@ -1,5 +1,5 @@
-// The Windows steps of .github/workflows/ci.yml, one command a step so that a red run names it. Logs, pictures and
-// what was compared stay in release/native-ci/windows, kept by the run.
+// The Windows steps of CI, one command a step so that a red run names it: `picture` in .github/workflows/ci.yml, the
+// others in package.yml. Logs, pictures and what was compared stay in release/native-ci/windows, kept by the run.
 //
 //   node native/package/ci/windows.ts picture   the window drawn without a screen, on a throwaway Snowkite
 //   node native/package/ci/windows.ts old       the last published Snowkite installed, given made up data, run once
