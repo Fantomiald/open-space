@@ -15,7 +15,7 @@ For every new client message (`shared/protocol.ts`), MCP tool (`server/src/mcp/`
 
 | Caller | Where it is decided | Can it? |
 |---|---|---|
-| The computer's page (master cookie) | `server/src/web/security/` | |
+| The computer's page (master cookie) | `server/src/web/security/`, keys and secrets in `server/src/base/secrets.rs` | |
 | A linked device, limited access | allow list of `server/src/devices/linked/device_scope.rs` | |
 | A linked device, full access | `devicePermissions.full` | |
 | A session, through MCP (caller `session`) | `audienceOf`, the tool's `for:` | |

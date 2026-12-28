@@ -12,10 +12,10 @@ use shared::types::{GitAction, GitRange, GitStyle, ReviewEnd, SessionInfo};
 
 use super::*;
 use crate::base::now_ms;
+use crate::claude::TurnEnd;
 use crate::git::changes::run::CliResult;
 use crate::git::changes::shell_runs::ShellRun;
 use crate::git::worktrees::testing::{Scratch, read, scratch, sh, write};
-use crate::sessions::session::TurnEnd;
 
 #[derive(Default)]
 struct World {

@@ -33,9 +33,9 @@ use crate::agents::acp::options::{AcpSession, current_mode, current_model};
 use crate::agents::acp::transport::{Transport, spawn_transport};
 use crate::agents::specs::agents::{AgentLaunch, spec_of};
 use crate::agents::specs::labels::agent_label;
-use crate::agents::specs::limit_question::random_id;
 use crate::base::environment::Environment;
 use crate::base::json::{Json, as_json, as_string};
+use crate::base::secrets::random_id;
 use crate::claude::process::{AcpLaunch, ElicitationAnswer, ExitInfo, LaunchOptions, PermissionAnswer, ProcessHandle, ProcessHandlers};
 use crate::i18n::st;
 

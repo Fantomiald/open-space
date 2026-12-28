@@ -1,5 +1,6 @@
 //! Text, JSON, files and processes as JavaScript and Node gave them.
 
+pub mod claude_folders;
 pub mod config;
 pub mod date;
 pub mod environment;
@@ -9,8 +10,11 @@ pub mod net;
 pub mod once;
 pub mod order;
 pub mod process_tree;
+pub mod secrets;
 pub mod server_log;
 pub mod stored_file;
+#[cfg(test)]
+pub mod testing;
 pub mod text;
 pub mod windows;
 

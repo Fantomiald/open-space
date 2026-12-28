@@ -8,8 +8,8 @@ use serde_json::{Value, json};
 use shared::types::{FileStatus, LoggedEvent, SessionChanges};
 
 use super::*;
+use crate::base::claude_folders::project_folder;
 use crate::files::guard::paths::real_path;
-use crate::sessions::store::conversations::project_folder;
 
 fn temporary() -> (tempfile::TempDir, PathBuf) {
     let folder = tempfile::tempdir().unwrap();

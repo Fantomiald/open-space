@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 use shared::types::{CacheRebuildCause, Conversation, Num};
 
 use super::conversations::*;
+use crate::base::claude_folders::{project_folder, project_key};
+use crate::claude::transcripts::last_branch;
 
 const CWD: &str = "/Users/me/code/my_app";
 const A: &str = "0552561c-ed98-44d9-97f9-e8b3abc2bf14";
@@ -101,15 +103,6 @@ fn first_home() -> Home {
     home.write(CWD, B, &[json!({ "type": "queue-operation" })]);
     fs::write(folder.join("notes.txt"), "x").unwrap();
     home
-}
-
-/// finds the folder of a project the way Claude Code names it
-#[test]
-fn finds_the_folder_of_a_project() {
-    let folder = project_folder(CWD, Path::new("/home/me"));
-    assert_eq!(folder, Path::new("/home/me/.claude/projects/-Users-me-code-my-app"));
-    // as `replace(/[^a-zA-Z0-9]/g, '-')`, which counts in UTF-16 units
-    assert_eq!(project_key("C:\\été 😀"), "C---t----");
 }
 
 /// lists the conversations with their title and first message, without empty ones or those already open
@@ -289,35 +282,6 @@ fn reads_the_prompt_cache_of_the_main_thread() {
         "the repeated block and the sub-agent left out"
     );
     assert_eq!(cache.requests[1].rebuild, Some(CacheRebuildCause::Idle), "sent two hours after a cache kept one hour");
-}
-
-fn launched() -> Home {
-    let home = Home::new();
-    let subagents = home.project(CWD).join(A).join("subagents");
-    fs::create_dir_all(&subagents).unwrap();
-    fs::write(
-        subagents.join("agent-af0bd0a530450e836.meta.json"),
-        json!({ "agentType": "opus", "description": "Vidéos", "toolUseId": "toolu_01XrkihB9qTwFQgufxpbKzLp", "requestShape": "background" }).to_string(),
-    )
-    .unwrap();
-    fs::write(subagents.join("agent-a2c808b20819e745d.meta.json"), "not json").unwrap();
-    home
-}
-
-/// reads its Agent call, type and description from the record next to the transcript
-#[test]
-fn reads_how_a_sub_agent_was_launched() {
-    let launch = agent_launch(CWD, A, "af0bd0a530450e836", launched().path());
-    assert_eq!(launch, Some(AgentLaunch { call: "toolu_01XrkihB9qTwFQgufxpbKzLp".into(), r#type: "opus".into(), description: Some("Vidéos".into()) }));
-}
-
-/// gives nothing for an unknown, unreadable or suspicious id
-#[test]
-fn gives_nothing_for_an_unknown_or_suspicious_id() {
-    let home = launched();
-    for id in ["a0000000000000000", "a2c808b20819e745d", "../../x", ""] {
-        assert_eq!(agent_launch(CWD, A, id, home.path()), None, "{id}");
-    }
 }
 
 #[test]

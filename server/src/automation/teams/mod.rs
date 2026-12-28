@@ -22,6 +22,21 @@ use tokio::task::JoinHandle;
 use crate::base::now_ms;
 use crate::scripts::run::{ScriptRefused, ScriptRequest, ScriptResult};
 
+/// Where a pipeline agent's words went; `paused`, `halted`: they wait.
+#[derive(Debug, Clone, Default)]
+pub struct TeamSaid {
+    pub to: Vec<String>,
+    pub paused: bool,
+    pub halted: bool,
+}
+
+/// Why a session has no say in a pipeline.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TeamGone {
+    NotInTeam,
+    Ended,
+}
+
 /// A run, shared by all that works on it: what waits keeps hold of it even once it is forgotten.
 pub type Run = Rc<RefCell<TeamRun>>;
 

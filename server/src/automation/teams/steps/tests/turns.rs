@@ -98,7 +98,7 @@ fn runs_a_mission_several_times_at_once() {
         for session in ["s1", "s2", "s3"] {
             made.state(session, SessionState::Closed);
         }
-        assert_eq!(made.teams.say("s2", "still here", false).await.map(|_| ()), Err(crate::mcp::server::TeamGone::Ended));
+        assert_eq!(made.teams.say("s2", "still here", false).await.map(|_| ()), Err(crate::automation::teams::TeamGone::Ended));
         assert!(!made.teams.user_says(&id_of(&run), "hello", Attached::default()).await);
         assert_eq!(made.teams.reopen(&id_of(&run)).await, Ok(()));
         assert_eq!(run.borrow().ended, Some(false));

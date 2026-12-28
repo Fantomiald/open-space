@@ -21,6 +21,7 @@ use tokio::task::spawn_local;
 
 use crate::base::json::{Value, as_array, as_number, as_string};
 use crate::base::text;
+use crate::claude::TurnEnd;
 use crate::files::guard::paths::real_path;
 use crate::git::changes::forges::parse_remote;
 use crate::git::changes::run::CliResult;
@@ -29,7 +30,6 @@ use crate::git::repo::{
     Undo, Whose, base_of, branch_of, commit_files, diff_text, done, failed, fetch_branch, in_turn, origin_of, push_branch, range_files, read_repo, root_of, update_branch,
 };
 use crate::git::words::words;
-use crate::sessions::session::TurnEnd;
 
 use shell_writes::shell_writes;
 

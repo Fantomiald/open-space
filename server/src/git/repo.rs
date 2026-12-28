@@ -18,8 +18,8 @@ use super::changes::forges::parse_remote;
 use super::changes::{apart, cut_patch, parse_numstat, split_patch, units, untracked};
 use super::words::words;
 use super::worktrees::exec::{Ran, exec, git};
-use crate::agents::specs::limit_question::random_id;
 use crate::base::config::resolve;
+use crate::base::secrets::random_id;
 use crate::base::{order, text};
 
 #[cfg(test)]

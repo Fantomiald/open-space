@@ -21,6 +21,8 @@ use crate::keys::secrets::SecretsReply;
 use crate::tools::connections::SignInAnswer;
 use crate::tools::relay::RelayedRequest;
 
+pub use crate::base::net::McpReply;
+
 /// A WebSocket the server upgraded and hands over, to be relayed.
 pub type ClientSocket = WebSocketStream<TokioIo<Upgraded>>;
 
@@ -133,18 +135,6 @@ pub enum Caller {
     Session(String),
     External,
     Messenger(String),
-}
-
-/// A JSON-RPC answer, and what the HTTP side does around it.
-pub struct McpReply {
-    pub status: u16,
-    pub json: Option<Value>,
-    /// sent first: the answer then goes as an event stream
-    pub notification: Option<Value>,
-    /// what the answer waits for, once the notification is sent
-    pub ready: Option<LocalBoxFuture<'static, ()>>,
-    /// called once the answer is sent
-    pub sent: Option<Box<dyn FnOnce()>>,
 }
 
 pub trait Mcp {

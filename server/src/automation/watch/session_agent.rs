@@ -9,6 +9,8 @@ use std::sync::LazyLock;
 use crate::base::text;
 use crate::i18n::st;
 
+pub use crate::agents::specs::is_model_name;
+
 /// An agent a session may run on besides Claude.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SessionAgent {
@@ -27,13 +29,6 @@ const MODELS_LISTED: usize = 30;
 
 /// Claude Code's own names for a model.
 static CLAUDE_ALIAS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^(?:default|best|opusplan|opus|sonnet|haiku|fable)(?:\[1m\])?$").expect("a pattern"));
-/// server/src/agents/tasks/registry.rs isModelName
-static MODEL_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,99}$").expect("a pattern"));
-
-/// Whether a CLI can take this model name after its model flag: never read as an option of its own.
-pub fn is_model_name(model: &str) -> bool {
-    MODEL_NAME.is_match(model).unwrap_or(false)
-}
 
 fn same(one: &str, other: &str) -> bool {
     text::trim(one).to_lowercase() == text::trim(other).to_lowercase()

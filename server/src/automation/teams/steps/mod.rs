@@ -20,7 +20,7 @@ use super::runs::orders::member_of;
 use super::runs::stored::blocked_of;
 use super::runs::words::{last_words_of, member_mut, note, plain};
 use super::{Run, TeamPlan, Teams};
-use crate::sessions::session::TurnEnd;
+use crate::claude::TurnEnd;
 
 /// How a turn or a script ended, for what comes next. `said`: its last words, or the script's output.
 struct Ending {

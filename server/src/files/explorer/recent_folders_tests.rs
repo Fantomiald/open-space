@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
 use super::recent_folders::*;
+use crate::base::claude_folders::{project_folder, project_key};
 use crate::files::guard::paths::tests::temporary;
-use crate::sessions::store::conversations::{project_folder, project_key};
 
 fn conversation(key: &Path, name: &str, seconds: u64) {
     fs::create_dir_all(key).unwrap();

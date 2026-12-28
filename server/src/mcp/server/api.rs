@@ -10,11 +10,10 @@ use shared::types::{
     AccountInfo, AccountsBrowser, Agent, AgentRole, AppLog, CatalogMod, Dashboard, Effort, FollowMode, LaunchChoice, LibraryAgent, ListSections, MachineKnown, ModAnswer, ModInfo,
     ModSettings, PermissionDecision, Preferences, PullRequestLink, ResultCheck, RunTune, SessionInfo, SessionOptions, SimulatorApp, SimulatorDevice, SimulatorFold,
     SimulatorSettings, SimulatorSettingsAction, SimulatorState, SpawnedPolicy, Team, TeamError, TeamRun, Trigger, TriggerAuthor, TriggerError, TriggerRun, TuneChange, WorkerCli,
-    WorkerInfo, WorkerKind,
+    WorkerInfo,
 };
 
 use super::Caller;
-use crate::agents::acp::types::WorkerScope;
 use crate::base::json::{Json, Value};
 use crate::claude::stream::result_card::{ResultRefusal, ResultRequest};
 use crate::sessions::manager::RewindPreview;
@@ -66,24 +65,9 @@ pub struct StartOptions {
     pub from_run: bool,
 }
 
+pub use crate::agents::tasks::registry::{DelegateRequest, Delegated};
+pub use crate::automation::teams::{TeamGone, TeamSaid};
 pub use crate::automation::watch::session_agent::SessionAgent;
-
-/// What a session hands to an external agent.
-#[derive(Debug, Clone, PartialEq)]
-pub struct DelegateRequest {
-    pub worker: WorkerCli,
-    pub kind: WorkerKind,
-    pub task: String,
-    pub model: Option<String>,
-    pub scope: WorkerScope,
-}
-
-/// The external agent a task was handed to.
-#[derive(Debug, Clone, Serialize)]
-pub struct Delegated {
-    pub id: String,
-    pub name: String,
-}
 
 /// A bot of the user, as a tool names it.
 #[derive(Debug, Clone, PartialEq)]
@@ -112,21 +96,6 @@ pub struct CreatedMod {
 pub enum BrowserSwitch {
     Switching,
     Same,
-}
-
-/// Where a pipeline agent's words went; `paused`, `halted`: they wait.
-#[derive(Debug, Clone, Default)]
-pub struct TeamSaid {
-    pub to: Vec<String>,
-    pub paused: bool,
-    pub halted: bool,
-}
-
-/// Why a session has no say in a pipeline.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum TeamGone {
-    NotInTeam,
-    Ended,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

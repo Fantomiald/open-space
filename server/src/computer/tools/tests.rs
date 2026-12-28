@@ -15,8 +15,8 @@ use tokio::task::{LocalSet, spawn_local};
 use tokio::time::sleep;
 
 use crate::base::environment::{self, Environment};
+use crate::base::secrets::{computer_key, session_mcp_key};
 use crate::i18n::st;
-use crate::web::security::{computer_key, session_mcp_key};
 
 use super::super::driver::{Button, Direction, Driver, DriverError, DriverReason, Permission, Size};
 use super::super::rules::gate::Refusal;

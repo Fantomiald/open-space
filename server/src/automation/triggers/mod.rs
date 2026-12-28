@@ -29,11 +29,11 @@ use tokio::task::{JoinHandle, spawn_local};
 use tokio::time::{Instant, MissedTickBehavior, interval_at};
 
 use self::stored::{KeptDeleted, Saved, parse_stored};
+use crate::base::secrets::secrets_match;
 use crate::base::stored_file::{read_stored_json, write_whole};
 use crate::base::{json, now_ms, text};
 use crate::i18n::st;
 use crate::scripts::run::{ScriptOwner, ScriptRefused, ScriptRequest, ScriptResult};
-use crate::web::security::secrets_match;
 
 pub mod keys;
 pub mod seats;

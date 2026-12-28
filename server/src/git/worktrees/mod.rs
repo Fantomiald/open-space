@@ -33,12 +33,13 @@ use tokio::sync::oneshot;
 use tokio::task::spawn_local;
 
 use self::exec::{Ran, exec, git as git_command};
+use crate::base::claude_folders::project_folder;
 use crate::base::config::resolve;
 use crate::base::environment::DELIMITER;
 use crate::base::text;
+use crate::claude::transcripts::last_branch;
 use crate::files::guard::paths::{is_within, real_path};
 use crate::i18n::st;
-use crate::sessions::store::conversations::{last_branch, project_folder};
 
 /// Git said no; the text is its last words.
 #[derive(Debug, Clone, PartialEq)]

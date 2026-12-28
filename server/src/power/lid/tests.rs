@@ -2,7 +2,7 @@
 use std::time::Duration;
 
 use super::*;
-use crate::sessions::session::core::tests::local;
+use crate::base::testing::local;
 
 const ON_POWER: &str = "Now drawing from 'AC Power'\n -InternalBattery-0 (id=1)\t12%; charging;";
 

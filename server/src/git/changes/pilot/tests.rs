@@ -13,10 +13,10 @@ use shared::types::{
 
 use super::board::*;
 use super::*;
+use crate::claude::TurnEnd;
 use crate::git::panel::autopilot::DEFAULT_PILOT_OPTIONS;
 use crate::git::repo::done;
 use crate::git::words::words;
-use crate::sessions::session::TurnEnd;
 
 const S: &str = "session-1";
 const URL: &str = "https://github.com/acme/web/pull/7";

@@ -26,9 +26,9 @@ use std::time::Duration;
 use shared::types::{FileChange, FileStatus, LoggedEvent, Num, OfficeEvent, SessionChanges};
 
 use self::shell_runs::{OpenRuns, ShellRun, read_shell_runs};
+use crate::base::claude_folders::project_folder;
 use crate::base::config;
 use crate::base::json::{self, as_array, as_string};
-use crate::sessions::store::conversations::project_folder;
 
 const EDITING_TOOLS: [&str; 4] = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 const FILE_LIMIT: usize = 200;

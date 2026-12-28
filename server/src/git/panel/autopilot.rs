@@ -18,8 +18,8 @@ use unicode_normalization::UnicodeNormalization;
 use crate::base::json::{self, Value, as_number, as_string};
 use crate::base::stored_file::write_whole;
 use crate::base::{self, text};
+use crate::claude::TurnEnd;
 use crate::git::words::words;
-use crate::sessions::session::TurnEnd;
 
 #[cfg(test)]
 #[path = "autopilot_tests.rs"]

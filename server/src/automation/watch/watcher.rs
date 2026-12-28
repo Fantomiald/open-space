@@ -18,9 +18,10 @@ use tokio::task::{AbortHandle, spawn_blocking, spawn_local};
 use tokio::time::{MissedTickBehavior, interval};
 
 use super::automata::{RunThread, agents_at_work, automata_state, parse_run, records_of, with_liveness};
+use crate::base::claude_folders::{is_conversation_id, project_folder};
 use crate::base::json;
+use crate::claude::transcripts::agent_launch;
 use crate::files::guard::paths::resolve_directory;
-use crate::sessions::store::conversations::{agent_launch, is_conversation_id, project_folder};
 use crate::settings::agent_roles::read_roles;
 
 const POLL: Duration = Duration::from_secs(2);

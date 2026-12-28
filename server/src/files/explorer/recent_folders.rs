@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::UNIX_EPOCH;
 
-use crate::sessions::store::conversations::project_key;
+use crate::base::claude_folders::project_key;
 
 /// Claude Code cuts a longer key to this many characters and appends "-<hash>" (a hash we do not reproduce).
 const KEY_MAX: usize = 200;

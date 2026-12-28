@@ -2,7 +2,7 @@
 //! for it, and, in `switch`, what the server needs around Computers. Whether an action is done is not decided here:
 //! Computers judges each one against the screen.
 //!
-//! The key to a session's address is `web::security::computer_key`.
+//! The key to a session's address is `base::secrets::computer_key`.
 
 mod switch;
 #[cfg(test)]
@@ -21,9 +21,9 @@ use shared::types::ComputerApp;
 use crate::base::text;
 
 use crate::base::json::{self, Json, as_json};
+use crate::base::net::McpReply;
 use crate::base::text::trim;
 use crate::i18n::st;
-use crate::web::http::sides::McpReply;
 
 use super::driver::{Button, Direction};
 use super::sessions::{ClickAt, ComputerOutcome, ComputerRequest, Control, WaitingFor};

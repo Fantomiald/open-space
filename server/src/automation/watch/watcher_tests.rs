@@ -11,7 +11,7 @@ use tokio::task::LocalSet;
 
 use super::automata_tests::{SESSION, run, transcript};
 use super::watcher::{AutomataDeps, AutomataWatch, process_alive};
-use crate::sessions::store::conversations::project_folder;
+use crate::base::claude_folders::project_folder;
 
 #[derive(Default)]
 struct Fake {

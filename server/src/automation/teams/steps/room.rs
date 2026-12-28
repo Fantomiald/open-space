@@ -10,8 +10,8 @@ use crate::automation::teams::runs::orders::member_of;
 use crate::automation::teams::runs::words::{member_mut, note};
 use crate::automation::teams::runs::{defused, unsigned};
 use crate::automation::teams::{Attached, Run, TeamPlan, Teams};
+use crate::automation::teams::{TeamGone, TeamSaid};
 use crate::base::text;
-use crate::mcp::server::{TeamGone, TeamSaid};
 
 fn add(list: &mut Option<Vec<String>>, id: &str) {
     let list = list.get_or_insert_default();

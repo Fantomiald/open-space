@@ -12,6 +12,7 @@ use agent_client_protocol_schema::v1::Cost;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use futures_util::future::{FutureExt, LocalBoxFuture};
+use serde::Serialize;
 use serde_json::{Value, json};
 use shared::accounts::providers::is_worker_cli;
 use shared::types::{GeneratedPicture, ImageFailure, ImageFailureCause, ImageUpload, Num, OfficeEvent, SayRelay, SentFile, WorkerCli, WorkerInfo, WorkerKind};
@@ -23,13 +24,12 @@ use crate::agents::acp::pictures::picture_size;
 use crate::agents::acp::types::{WorkerDriver, WorkerEvent, WorkerRunOptions, WorkerScope};
 use crate::agents::session::says_quota;
 use crate::agents::specs::agents::image_agents;
+use crate::agents::specs::is_model_name;
 use crate::agents::specs::labels::agent_label;
-use crate::agents::specs::limit_question::random_id;
-use crate::automation::watch::session_agent::is_model_name;
 use crate::base::json::Json;
+use crate::base::secrets::random_id;
 use crate::base::text;
 use crate::i18n::st;
-use crate::mcp::server::{DelegateRequest, Delegated};
 
 pub const MAX_WORKERS: usize = 3;
 pub const REPORT_MAX: usize = 8_000;
@@ -37,6 +37,23 @@ pub const REPORT_MAX: usize = 8_000;
 const PROMPT_KEPT: i64 = 2_000;
 const REASON_KEPT: i64 = 600;
 const FILES_SHOWN: usize = 30;
+
+/// What a session hands to an external agent.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DelegateRequest {
+    pub worker: WorkerCli,
+    pub kind: WorkerKind,
+    pub task: String,
+    pub model: Option<String>,
+    pub scope: WorkerScope,
+}
+
+/// The external agent a task was handed to.
+#[derive(Debug, Clone, Serialize)]
+pub struct Delegated {
+    pub id: String,
+    pub name: String,
+}
 
 /// What the registry knows of a session.
 pub struct HostInfo {

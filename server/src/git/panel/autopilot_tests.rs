@@ -13,9 +13,9 @@ use shared::types::{
 use tokio::task::LocalSet;
 
 use super::*;
+use crate::claude::TurnEnd;
 use crate::git::repo::{done, failed};
 use crate::git::worktrees::testing::{Scratch, scratch};
-use crate::sessions::session::TurnEnd;
 
 const S: &str = "session-1";
 const ROOT: &str = "/work";

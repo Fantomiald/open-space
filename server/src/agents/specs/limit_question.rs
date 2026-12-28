@@ -1,12 +1,13 @@
 //! The questions the usage limit asks.
 
-use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::Value;
 use shared::accounts::providers::is_worker_cli;
 use shared::types::{LimitDirection, LimitQuestion, Num};
 
 use super::labels::agent_label;
 use crate::base::json::as_array;
+
+pub use crate::base::secrets::random_id;
 use crate::i18n::st;
 
 /// An agent's id, "claude", "wait", "stay" or `account:<id>`.
@@ -53,17 +54,6 @@ pub fn choice_account(choice: Option<&str>) -> Option<&str> {
 pub struct LimitQuestions {
     questions: Vec<LimitQuestion>,
     new_id: Box<dyn Fn() -> String>,
-}
-
-/// `crypto.randomUUID()`.
-pub fn random_id() -> String {
-    let mut bytes = [0u8; 16];
-    SystemRandom::new().fill(&mut bytes).expect("the system gives random bytes");
-    // a UUID of version 4
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
-    format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..])
 }
 
 impl Default for LimitQuestions {
@@ -331,15 +321,5 @@ mod tests {
         assert_eq!(choice_account(Some("account:router")), Some("router"));
         assert_eq!(choice_account(Some("claude")), None);
         assert_eq!(choice_account(None), None);
-    }
-
-    #[test]
-    fn makes_ids_that_are_uuids() {
-        let (first, second) = (random_id(), random_id());
-        assert_ne!(first, second);
-        let groups: Vec<&str> = first.split('-').collect();
-        assert_eq!(groups.iter().map(|group| group.len()).collect::<Vec<_>>(), [8, 4, 4, 4, 12]);
-        assert!(groups.concat().bytes().all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase()));
-        assert!(groups[2].starts_with('4') && groups[3].starts_with(['8', '9', 'a', 'b']));
     }
 }

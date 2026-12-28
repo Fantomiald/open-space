@@ -11,9 +11,9 @@ use shared::types::{AccountsBrowser, BrowserFormat, BrowserState, BrowserTab, Ke
 
 use super::*;
 use crate::base::json::{Json, as_json};
+use crate::base::secrets::browser_key;
 use crate::claude::process::{LaunchOptions, build_claude_args};
 use crate::i18n::PromptTester;
-use crate::web::security::browser_key;
 
 const ENDPOINT: &str = "http://127.0.0.1:4848/browser/s1/cdp/key";
 

@@ -29,12 +29,12 @@ use super::detail::GithubPullRequests;
 use crate::base::json::{self, Value, as_array, as_number, as_string};
 use crate::base::stored_file::write_whole;
 use crate::base::{self, text};
+use crate::claude::TurnEnd;
 use crate::git::panel::autopilot::{DEFAULT_PILOT_OPTIONS, PILOT_ATTEMPTS, PILOT_BUDGET_USD, PullRequestPilots};
 use crate::git::panel::read_points;
 use crate::git::repo;
 use crate::git::words::words;
 use crate::i18n::st;
-use crate::sessions::session::TurnEnd;
 
 /// the failed checks whose log is read, the others only named
 const LOGS: usize = 3;

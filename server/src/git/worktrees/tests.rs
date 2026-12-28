@@ -10,7 +10,7 @@ use tokio::task::LocalSet;
 
 use super::testing::{commit, read, repository, scratch, sh, try_sh, write};
 use super::*;
-use crate::sessions::store::conversations::project_folder;
+use crate::base::claude_folders::project_folder;
 
 fn note(name: Option<&str>) -> BranchNote {
     BranchNote { name: name.map(str::to_owned), ..BranchNote::default() }

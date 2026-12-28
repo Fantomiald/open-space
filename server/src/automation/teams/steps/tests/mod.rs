@@ -18,7 +18,7 @@ pub(crate) use tokio::task::spawn_local;
 
 pub(crate) use crate::automation::teams::runs::tests::*;
 pub(crate) use crate::automation::teams::*;
-pub(crate) use crate::sessions::session::TurnEnd;
+pub(crate) use crate::claude::TurnEnd;
 
 pub(crate) use MemberStep::{Blocked, Done, Failed, Interrupted, Ready, Started, Waiting};
 

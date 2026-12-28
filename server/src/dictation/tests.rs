@@ -14,8 +14,8 @@ use tokio::time::sleep;
 
 use super::model::{Connect, ModelFile, ModelStore, Problem, Progress, Store};
 use super::*;
+use crate::base::testing::local;
 use crate::computer::driver::Pipe;
-use crate::sessions::session::core::tests::local;
 use crate::simulators::host::{Gone, ProgramHost};
 
 fn content() -> Vec<u8> {

@@ -7,7 +7,9 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use futures_util::StreamExt;
+use futures_util::future::LocalBoxFuture;
 use futures_util::stream::FuturesUnordered;
+use serde_json::Value;
 use tokio::net::{TcpStream, lookup_host};
 use tokio::time::sleep;
 
@@ -48,6 +50,30 @@ async fn first_to_answer<A, T, F: Future<Output = io::Result<T>>>(addresses: Vec
             () = async { if more { sleep(NEXT_ADDRESS).await } else { pending().await } } => {}
         }
     }
+}
+
+/// `decodeURIComponent`: None where it would throw.
+pub fn decode_uri_component(text: &str) -> Option<String> {
+    let mut parts = text.split('%');
+    let mut bytes = parts.next().unwrap_or_default().as_bytes().to_vec();
+    for part in parts {
+        let hex = part.get(..2).filter(|hex| hex.bytes().all(|digit| digit.is_ascii_hexdigit()))?;
+        bytes.push(u8::from_str_radix(hex, 16).ok()?);
+        bytes.extend_from_slice(&part.as_bytes()[2..]);
+    }
+    String::from_utf8(bytes).ok()
+}
+
+/// A JSON-RPC answer, and what the HTTP side does around it.
+pub struct McpReply {
+    pub status: u16,
+    pub json: Option<Value>,
+    /// sent first: the answer then goes as an event stream
+    pub notification: Option<Value>,
+    /// what the answer waits for, once the notification is sent
+    pub ready: Option<LocalBoxFuture<'static, ()>>,
+    /// called once the answer is sent
+    pub sent: Option<Box<dyn FnOnce()>>,
 }
 
 #[cfg(test)]
