@@ -3,9 +3,9 @@
 //! shown to them ([`crate::state::store::Store::seen`]).
 
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
-use crate::protocol::SessionState::{Closed, Done, Error, Perm, Starting, Wait, Work};
+use crate::protocol::SessionState::{Error, Perm, Starting, Wait, Work};
 use crate::protocol::{LimitQuestion, Preferences, Quota, Session, WorkerSignIn};
 use crate::rules::providers::{self, Provider};
 
@@ -93,44 +93,9 @@ pub fn by_latest(a: &Session, b: &Session) -> Ordering {
     since(b).total_cmp(&since(a))
 }
 
-/// Sessions that are not in the queue: running, ready (new, or finished and seen), or stopped (seen errors included).
-#[derive(Debug, Default)]
-pub struct SessionGroups<'a> {
-    pub working: Vec<&'a Session>,
-    pub idle: Vec<&'a Session>,
-    pub stopped: Vec<&'a Session>,
-}
-
-pub fn other_sessions<'a>(sessions: impl IntoIterator<Item = &'a Session>, seen: &Seen) -> SessionGroups<'a> {
-    let mut rest: Vec<&Session> = sessions.into_iter().filter(|session| attention_kind(session, seen).is_none()).collect();
-    rest.sort_by(|a, b| b.state_since.total_cmp(&a.state_since));
-    let mut groups = SessionGroups::default();
-    for session in rest {
-        if is_working(session) {
-            groups.working.push(session);
-        } else if session.state == Wait {
-            groups.idle.push(session);
-        } else if matches!(session.state, Closed | Done | Error) {
-            groups.stopped.push(session);
-        }
-    }
-    groups
-}
-
 /// Whether it calls the user: an agent of a pipeline ending its turn does not, its lead does.
 pub fn concerns_user(item: &AttentionItem) -> bool {
     !(item.kind == AttentionKind::Finished && item.session.team.as_ref().is_some_and(|team| team.member != "lead"))
-}
-
-/// Sessions that just started needing the user (for notifications), errors and those marked as unread left out.
-pub fn newly_waiting<'a>(before: &[Session], after: impl IntoIterator<Item = &'a Session>, seen: &Seen) -> Vec<AttentionItem<'a>> {
-    let before: HashMap<&str, &Session> = before.iter().map(|session| (session.id.as_str(), session)).collect();
-    let mut waiting = attention_queue(after, seen);
-    waiting.retain(|item| {
-        let marked = item.kind == AttentionKind::Finished && item.session.unread;
-        !marked && item.kind != AttentionKind::Error && before.get(item.session.id.as_str()).is_none_or(|previous| attention_kind(previous, seen) != Some(item.kind))
-    });
-    waiting
 }
 
 pub fn tab_title(count: usize, base: &str) -> String {

@@ -18,7 +18,6 @@ The libraries `native/` asks for, and their licences. What each of them brings i
 | rusty-leveldb | MIT |
 | tungstenite, ureq | MIT or Apache-2.0 |
 | unicode-normalization | MIT or Apache-2.0, with Unicode data under Unicode-3.0 |
-| unicode-segmentation | MIT or Apache-2.0 |
 | webkit2gtk (gtk-rs, Linux) | MIT |
 | webview2-com (Windows) | MIT |
 | wry | Apache-2.0 or MIT |

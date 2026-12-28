@@ -7,44 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Effort, GeneratedPicture, Language, Manual, PermissionMode, ResultInfo, Script, ScriptOutcome, SentFile, SpawnedPolicy, TriggerRestrict, UploadedFile, WorkerCli};
 
-words!(KoPolicy { Halt = "halt", Lead = "lead", Continue = "continue" });
-words!(PullRequestEvent { Opened = "opened", ChecksPassed = "checksPassed", Approved = "approved", Merged = "merged" });
-words!(Finish { Turn = "turn", Verdict = "verdict" });
-words!(LateAction { Notify = "notify", Halt = "halt" });
-words!(MemberStep {
-    Waiting = "waiting",
-    Ready = "ready",
-    Started = "started",
-    Blocked = "blocked",
-    Done = "done",
-    Failed = "failed",
-    Interrupted = "interrupted",
-});
-words!(Verdict { Ok = "ok", Ko = "ko" });
-words!(PostKind {
-    User = "user",
-    Say = "say",
-    Message = "message",
-    Unlock = "unlock",
-    Waits = "waits",
-    Go = "go",
-    Done = "done",
-    Failed = "failed",
-    Interrupted = "interrupted",
-    Resumed = "resumed",
-    Reopened = "reopened",
-    SentBack = "sentBack",
-    Returned = "returned",
-    Declined = "declined",
-    Blocked = "blocked",
-    Cut = "cut",
-    Halted = "halted",
-    Continued = "continued",
-    Ko = "ko",
-    Event = "event",
-    Late = "late",
-    Seat = "seat",
-});
+pub use shared::types::{Finish, KoPolicy, LateAction, MemberStep, PostKind, PullRequestEvent, Verdict};
 
 /// What an agent waits for before it starts.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

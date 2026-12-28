@@ -27,11 +27,6 @@ pub fn project_of(session: &Session) -> String {
     place_of(session.machine.as_deref(), shown_folder(session))
 }
 
-/// Whether a session belongs to the project picked in the header ("" = all of them).
-pub fn in_project(session: &Session, project: &str) -> bool {
-    project.is_empty() || project_of(session) == project
-}
-
 /// The projects of the sessions in a room, by name; two folders with the same name show their parent too. One on a
 /// machine says which, by the name `machine_name` gives.
 pub fn projects_of<'a>(all: &[Session], seen: &Seen, runs: &[TeamRun], machine_name: impl Fn(&str) -> Option<&'a str>) -> Vec<Project> {

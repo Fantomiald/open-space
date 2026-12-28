@@ -266,19 +266,6 @@ fn draws_a_chord_as_the_keys_of_the_mac() {
     assert_eq!(keys_of("Return"), ["↵"]);
 }
 
-/// says when the agent acts, and when it waits for the user
-#[test]
-fn the_tab_says_when_the_agent_acts_and_when_it_waits_for_the_user() {
-    use ComputerSignal::*;
-    assert_eq!(tab_signal(None), Quiet);
-    assert_eq!(tab_signal(Some(&on())), Quiet);
-    assert_eq!(tab_signal(Some(&ComputerState { on: false, ..phase(ComputerPhase::Paused) })), Quiet);
-    assert_eq!(tab_signal(Some(&phase(ComputerPhase::Waiting))), Quiet);
-    assert_eq!(tab_signal(Some(&phase(ComputerPhase::Acting))), Acting);
-    assert_eq!(tab_signal(Some(&phase(ComputerPhase::Paused))), Quiet);
-    assert_eq!(tab_signal(Some(&ComputerState { card: Some(card()), ..on() })), Asks);
-}
-
 /// is not over the Mac apps it would lead to
 #[test]
 fn the_bar_is_not_over_the_mac_apps_it_would_lead_to() {

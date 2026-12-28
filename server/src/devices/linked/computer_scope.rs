@@ -8,7 +8,7 @@
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use shared::accounts::devices::DEFAULT_DEVICE_PERMISSIONS;
+use crate::devices::rules::DEFAULT_DEVICE_PERMISSIONS;
 use shared::accounts::machines::named_machine;
 use shared::types::{ClientMessage, DevicePermissions, DeviceScope, OwnMessage, PasteScope, ServerMessage};
 

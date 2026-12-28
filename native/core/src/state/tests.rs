@@ -271,10 +271,6 @@ fn what_was_quoted_and_left_goes_with_its_session_or_its_run() {
         }
     });
     assert_eq!(state.thread.quotes.of("a").iter().map(|quote| quote.text.as_str()).collect::<Vec<_>>(), ["two"]);
-    state.workspace.left_off.forget_answers("b", "another");
-    assert!(state.workspace.left_off.answers("b").is_some());
-    state.workspace.left_off.forget_answers("b", "q");
-    assert!(state.workspace.left_off.answers("b").is_none());
 
     hear(&mut state, json!({ "t": "forgotten", "sessionId": "a" }));
     let there = |state: &State| ["a", "b", "run:r1"].map(|key| !state.workspace.left_off.tools(key).is_empty() && state.workspace.left_off.place(key).is_some());

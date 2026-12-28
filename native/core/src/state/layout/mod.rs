@@ -18,7 +18,6 @@ pub mod docking;
 pub mod out;
 pub mod picture_ratio;
 pub mod pip;
-pub mod room_frame;
 pub mod stack;
 pub mod windows;
 

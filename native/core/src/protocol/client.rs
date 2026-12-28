@@ -7,8 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::*;
 
-words!(Trust { Folder = "folder", Restricted = "restricted" });
-words!(Background { Pipeline = "pipeline" });
+pub use shared::types::{Background, Trust};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

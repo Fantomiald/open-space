@@ -13,8 +13,8 @@
 
 use std::borrow::Cow;
 
+use crate::devices::rules::{DEVICE_PERMISSIONS, MASTER_ONLY_PREFERENCES};
 use serde_json::Value;
-use shared::accounts::devices::{DEVICE_PERMISSIONS, MASTER_ONLY_PREFERENCES};
 use shared::types::{
     ClaudeInfo, ClientMessage, DeviceKind, DevicePermission, DevicePermissions, DeviceScope, ForgetBranch, OwnMessage, Preferences, Record, Script, Secret, ServerMessage,
     SessionInfo, SessionOptions, SimulatorState, TeamLead, TeamMember, Trust,

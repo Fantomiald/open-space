@@ -356,7 +356,7 @@ fn full_says_the_question_the_end_of_the_turn_or_the_error() {
     let done = session(json!({ "title": "", "permissions": [], "lastMessage": "Done,\n\n**all** green." }));
     let payload = push_payload(&done, &AttentionKind::Finished, &PushDetail::Full);
     assert!(payload.title.starts_with("api-refactor "), "an empty title gives the name: {}", payload.title);
-    assert_eq!(payload.body, shared::lists::activity::cut(&shared::lists::plain_formats::without_formats("Done,\n\n**all** green."), 120));
+    assert_eq!(payload.body, crate::sessions::activity::cut(&shared::lists::plain_formats::without_formats("Done,\n\n**all** green."), 120));
     let broke = session(json!({ "permissions": [], "error": "code 1" }));
     assert_eq!(push_payload(&broke, &AttentionKind::Error, &PushDetail::Full).body, "code 1");
 }

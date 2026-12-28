@@ -1,5 +1,5 @@
 use rune::runtime::ElementInfo;
-use rune::{AppSpec, Cx, El, Env, Key, Runtime, TextEdit, col, row};
+use rune::{AppSpec, Cx, El, Env, Key, Runtime, col, row};
 use serde_json::{Value, json};
 use snowkite_core::help::format;
 use snowkite_core::protocol::{
@@ -25,7 +25,6 @@ pub struct Desk {
     pub state: State,
     pub preferences: Option<Preferences>,
     pub lit: bool,
-    pub edit: TextEdit,
     pub now: f64,
     pub cache_open: bool,
     pub pull_requests: Vec<PullRequestLink>,
@@ -35,9 +34,6 @@ pub struct Desk {
     pub quota_open: bool,
     pub chosen: Option<String>,
     pub agent_open: bool,
-    pub model_open: bool,
-    pub model: String,
-    pub model_provider: String,
 }
 
 pub type Drawn = fn(&Desk, &mut Cx<Desk>) -> El;
@@ -89,12 +85,6 @@ impl Bench {
     pub fn key(&mut self, key: Key) {
         self.rt.key(rune::KeyEvent { key, mods: rune::Mods::default() });
         self.draw();
-    }
-
-    pub fn types(&mut self, words: &str) {
-        for letter in words.chars() {
-            self.key(Key::Text(letter.to_string()));
-        }
     }
 
     pub fn tree(&self) -> Value {
@@ -728,14 +718,13 @@ fn agent_desk() -> Desk {
     });
     let message = snowkite_core::protocol::parse(&hello.to_string()).expect("a message");
     let _ = state.hear(&message);
-    Desk { state, model_provider: "codex".into(), model: "fast".into(), ..Desk::default() }
+    Desk { state, ..Desk::default() }
 }
 
 fn agent_page(desk: &Desk, _: &mut Cx<Desk>) -> El {
     let theme = &desk.theme;
     let store = &desk.state.store;
     let choices = agent_choices(store, None, desk.chosen.as_deref());
-    let models = agent_models(store, None, &desk.model_provider);
     let mut layer = vec![];
     let select = agent_select(
         "agent",
@@ -748,20 +737,7 @@ fn agent_page(desk: &Desk, _: &mut Cx<Desk>) -> El {
         |desk: &mut Desk, open, _| desk.agent_open = open,
         |desk: &mut Desk, chosen, _| desk.chosen = chosen,
     );
-    let model = agent_model(
-        "model",
-        &models,
-        &desk.model,
-        desk.model_open,
-        &desk.edit,
-        theme,
-        &mut layer,
-        |desk: &mut Desk| &mut desk.edit,
-        |desk: &mut Desk, open, _| desk.model_open = open,
-        |desk: &mut Desk, chosen, _| desk.model = chosen.to_owned(),
-        |desk: &mut Desk, _| desk.model = desk.edit.text.clone(),
-    );
-    over(col().w_full().h_full().gap(8.0).items_start().child(select).child(model), layer)
+    over(col().w_full().h_full().gap(8.0).items_start().child(select), layer)
 }
 
 #[test]
@@ -784,44 +760,6 @@ fn the_agent_select_chooses_an_agent_and_claude_by_keyboard() {
     bench.click("agent-trigger");
     bench.click("agent-option-claude");
     assert_eq!(bench.rt.state.chosen, None);
-}
-
-#[test]
-fn the_model_select_keeps_a_typed_value_and_uses_the_id_when_a_name_is_empty() {
-    let mut desk = agent_desk();
-    desk.model = "typed".into();
-    let mut bench = Bench::of(desk, agent_page);
-    bench.click("model-trigger");
-    assert!(bench.find("model-option-typed").is_some());
-    assert!(bench.named("slow"));
-    bench.click("model-option-fast");
-    assert_eq!(bench.rt.state.model, "fast");
-    assert!(!bench.rt.state.model_open);
-}
-
-#[test]
-fn a_free_model_is_trimmed_and_limited_to_eighty_utf16_units() {
-    let mut desk = agent_desk();
-    desk.model_provider = "acp-goose".into();
-    desk.model = "  fast  ".into();
-    desk.edit = TextEdit::new("  fast  ");
-    let mut bench = Bench::of(desk, agent_page);
-    bench.click("model");
-    bench.key(Key::End);
-    bench.types("x");
-    assert_eq!(bench.rt.state.edit.text, "fast  x");
-    assert_eq!(bench.rt.state.model, "fast  x");
-
-    let mut desk = agent_desk();
-    desk.model_provider = "acp-goose".into();
-    desk.model = "x".repeat(79);
-    desk.edit = TextEdit::new(&desk.model);
-    let mut bench = Bench::of(desk, agent_page);
-    bench.click("model");
-    bench.key(Key::End);
-    bench.types("ab");
-    assert_eq!(snowkite_core::rules::js::len(&bench.rt.state.edit.text), 80);
-    assert!(!bench.rt.state.edit.text.ends_with('b'));
 }
 
 #[test]

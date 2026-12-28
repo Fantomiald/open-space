@@ -1,6 +1,7 @@
 //! A pipeline as a tool gives it, over the one saved: what a session may not change, script steps given back as they are,
 //! first names turned into ids, and the same pipeline as a tool shows it.
 
+use crate::base::json::truthy;
 use serde_json::{Value, json};
 use shared::automation::scripts::parse_script;
 use shared::automation::teams::{new_member_id, wait_of};
@@ -8,7 +9,7 @@ use shared::automation::triggers::{UNSET_SPAWNED, provider_of};
 use shared::types::{Team, TeamMember, TeamRun, TeamWait};
 
 use super::rights::drops_user_rules;
-use super::{same, string, truthy};
+use super::{same, string};
 use crate::base::json::{Json, as_array, as_json, as_string};
 use crate::base::text::{slice, trim};
 use crate::i18n::st;
@@ -103,7 +104,7 @@ fn with_ids(mut member: Json, id_of: &dyn Fn(&Value) -> Value) -> Json {
     }
     if member.get("wait").is_some_and(|wait| wait["kind"] == "pullRequest") {
         let wait = &mut member["wait"];
-        wait["from"] = if truthy(wait.get("from")) { id_of(&wait["from"]) } else { "".into() };
+        wait["from"] = if wait.get("from").is_some_and(truthy) { id_of(&wait["from"]) } else { "".into() };
     }
     member
 }
@@ -120,7 +121,7 @@ fn as_saved(given: &Json, own: &TeamMember, id_of: &dyn Fn(&Value) -> Value) -> 
         "wait" => {
             let mut wait = value.clone();
             if wait["kind"] == "pullRequest" {
-                wait["from"] = if truthy(wait.get("from")) { id_of(&wait["from"]) } else { "".into() };
+                wait["from"] = if wait.get("from").is_some_and(truthy) { id_of(&wait["from"]) } else { "".into() };
             }
             wait_of(&json!({ "wait": wait })) == own.wait
         }
@@ -184,7 +185,7 @@ pub(super) fn team_from_tool(args: &Json, folder: String, base: Option<&Team>) -
         found.and_then(|member| member.get("id")).cloned().unwrap_or_else(|| format!("?{}", as_string(name, "")).into())
     };
     // a script step holds ids already, and no name of the others is read as one of them
-    let is_step = |member: &Json| truthy(member.get("script")) && steps.iter().any(|step| member.get("id").is_some_and(|id| *id == *step.id));
+    let is_step = |member: &Json| member.get("script").is_some_and(truthy) && steps.iter().any(|step| member.get("id").is_some_and(|id| *id == *step.id));
     let members: Vec<Json> = named.iter().map(|member| if given.is_none() || is_step(member) { member.clone() } else { with_ids(member.clone(), &id_of) }).collect();
     if let Some(words) = given.as_ref().and_then(|given| script_step_refusal(given, &members, base, &id_of)) {
         return Err(words);
@@ -196,7 +197,7 @@ pub(super) fn team_from_tool(args: &Json, folder: String, base: Option<&Team>) -
         _ => folder,
     };
     // a step without a folder of its own runs in the pipeline's: moving it moves the command
-    if base.is_some_and(|base| cwd != base.input.cwd) && members.iter().any(|member| truthy(member.get("script")) && !truthy(member.get("cwd"))) {
+    if base.is_some_and(|base| cwd != base.input.cwd) && members.iter().any(|member| member.get("script").is_some_and(truthy) && !member.get("cwd").is_some_and(truthy)) {
         return Err(st().triggers.mcp.script_folder.to_owned());
     }
     let mut team: Json = base.map(|base| as_json(&json!(base)).clone()).unwrap_or_default();

@@ -7,8 +7,8 @@ use fancy_regex::Regex;
 use ring::hmac;
 use serde_json::Value;
 
-use super::js;
-use crate::types::{
+use shared::accounts::js;
+use shared::types::{
     AccessKnown, AccessState, AccessWait, AccessWatch, AttentionKind, DeviceKind, DevicePermission, DevicePermissions, DeviceVia, DevicesState, Num, PushDetail, PushLabels,
     PushPayload, TailscaleFacts,
 };
@@ -262,7 +262,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::types::{AccessKnown, AccessState, AccessWait, AccessWatch, Num, ServeOutcome, TailscaleFacts, TailscaleSeen};
+    use shared::types::{AccessKnown, AccessState, AccessWait, AccessWatch, Num, ServeOutcome, TailscaleFacts, TailscaleSeen};
 
     /// cuts the HMAC-SHA256 down to 6 digits as TOTP does (RFC 6238 test vector, T = 1)
     #[test]

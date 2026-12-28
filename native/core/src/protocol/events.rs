@@ -5,13 +5,9 @@ use serde::{Deserialize, Serialize};
 
 use super::{FileDiff, GeneratedPicture, KeysCard, Question, ResultInfo, SentFile, SessionState, ToolOutput, UploadedFile, WorkerCli};
 
-words!(PlanStatus { Pending = "pending", InProgress = "in_progress", Completed = "completed" });
-words!(ImageFailureCause { Limit = "limit", SignedOut = "signedOut", NoImage = "noImage", Error = "error" });
-words!(BranchNews { Moved = "moved", Merged = "merged", Discarded = "discarded", Kept = "kept", Cleaned = "cleaned" });
-words!(
-    /// Why events are out of the thread.
-    CutReason { Rewind = "rewind", Retry = "retry", Version = "version" }
-);
+/// Why events are out of the thread.
+pub use shared::types::CutReason;
+pub use shared::types::{BranchNews, ImageFailureCause, PlanStatus};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

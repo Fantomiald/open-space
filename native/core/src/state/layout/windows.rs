@@ -124,7 +124,6 @@ pub const TITLE_HEIGHT: f64 = 56.0;
 pub const KEEP_VISIBLE: f64 = 120.0;
 /// How close an edge comes to another before it sticks.
 pub const SNAP: f64 = 8.0;
-pub const CASCADE_STEP: f64 = 32.0;
 /// How close the pointer comes to the edge of the screen for a window to take its half, its quarter or all of it.
 pub const EDGE_ZONE: f64 = 6.0;
 
@@ -378,15 +377,6 @@ pub fn zone_box(zone: Zone, surface: Size) -> Rect {
         Zone::BottomLeft => quarter(GAP, lower),
         Zone::BottomRight => quarter(right, lower),
     }
-}
-
-/// Where a new window placed by hand opens: a step down and right of the last one, or back in the corner.
-pub fn cascade(last: Option<Rect>, size: Size, surface: Size) -> Rect {
-    let Size { width, height } = size;
-    let corner = Rect { left: GAP, top: GAP, width, height };
-    let Some(last) = last else { return corner };
-    let next = Rect { left: last.left + CASCADE_STEP, top: last.top + CASCADE_STEP, width, height };
-    if next.left + width > surface.width - GAP || next.top + height > surface.height - GAP { corner } else { next }
 }
 
 /// The windows floating (each window is docked in the grid otherwise): their boxes in fractions of the area they float

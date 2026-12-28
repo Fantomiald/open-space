@@ -26,7 +26,6 @@ pub struct Item {
     pub(crate) context: Option<(String, Items)>,
     pub(crate) shortcut: Option<String>,
     pub(crate) badge: Option<String>,
-    pub(crate) waits: bool,
     pub(crate) description: Option<String>,
     pub(crate) help: Option<String>,
     pub(crate) danger: bool,
@@ -54,7 +53,6 @@ impl Item {
             context: None,
             shortcut: None,
             badge: None,
-            waits: false,
             description: None,
             help: None,
             danger: false,
@@ -109,12 +107,6 @@ impl Item {
 
     pub fn badge(mut self, badge: impl Into<String>) -> Self {
         self.badge = Some(badge.into());
-        self
-    }
-
-    /// Its badge asks for attention.
-    pub fn waits(mut self, waits: bool) -> Self {
-        self.waits = waits;
         self
     }
 
@@ -214,12 +206,11 @@ pub struct MenuItems {
     pub(crate) min_width: Option<f32>,
     pub(crate) max_width: Option<f32>,
     pub(crate) placement: Placement,
-    pub(crate) gutter: f32,
 }
 
 impl MenuItems {
     pub fn new(label: impl Into<String>) -> Self {
-        Self { label: label.into(), entries: vec![], min_width: None, max_width: None, placement: Placement::BottomEnd, gutter: 4.0 }
+        Self { label: label.into(), entries: vec![], min_width: None, max_width: None, placement: Placement::BottomEnd }
     }
 
     pub fn item(mut self, item: Item) -> Self {
@@ -260,15 +251,10 @@ impl MenuItems {
         self
     }
 
-    pub fn gutter(mut self, gutter: f32) -> Self {
-        self.gutter = gutter;
-        self
-    }
-
     /// `least`: how wide it is at least, unless it says so itself.
     pub(crate) fn build(self, key: &str, least: f32, theme: &Theme, cx: &Cx<Snowkite>) -> Menu {
         let label = if self.label.is_empty() { snowkite_core::words::t().session.detail.more } else { &self.label };
-        let mut menu = Menu::new(key).label(label).min_width(self.min_width.unwrap_or(least)).placement(self.placement).gutter(self.gutter);
+        let mut menu = Menu::new(key).label(label).min_width(self.min_width.unwrap_or(least)).placement(self.placement).gutter(4.0);
         if let Some(width) = self.max_width {
             menu = menu.max_width(width);
         }
@@ -361,7 +347,7 @@ impl Rows<'_> {
         let note = item.description.clone().map(|note| text(note).font(sizes::CAPTION).color(c.text_faint).max_w(240.0).wrap());
         let mut end = vec![];
         end.extend(item.shortcut.as_ref().map(|keys| kbd(keys, false, self.theme)));
-        end.extend(item.badge.clone().map(|badge| digits(text(badge).font(sizes::SMALL)).color(if item.waits { c.permission } else { c.text_muted })));
+        end.extend(item.badge.clone().map(|badge| digits(text(badge).font(sizes::SMALL)).color(c.text_muted)));
         end.extend(match item.checked {
             Some(on) if !item.radio && !item.many => Some(switch("switch", "", on).build(self.theme).inert()),
             Some(true) if item.many || item.lead.is_none() => Some(small(icons::check())),

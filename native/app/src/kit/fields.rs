@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use rune::{El, Key, Mods, TextEdit, Tx, auto_grow, col, row, text};
 use rune_kit::headless::text_field::TextField;
+use snowkite_core::rules::js;
 
 use crate::icons;
 use crate::theme::{Theme, sizes};
@@ -295,5 +296,46 @@ impl NumberField {
         let (from, to) = (*self.bounds.start() as f64, *self.bounds.end() as f64);
         let value = self.value.unwrap_or(self.fallback) as f64;
         col().w(88.0).child(Field { number: Some([value, from, to]), ..self.field }.build(theme))
+    }
+}
+
+/// A field from one frame to the next: what is typed, and the value of the draft it was last made to say.
+#[derive(Clone, Default)]
+pub struct Typing {
+    pub edit: TextEdit,
+    said: Option<String>,
+}
+
+impl Typing {
+    /// Says the draft's value when it is not the one it said last: undone, or changed elsewhere.
+    pub fn follow(&mut self, value: &str) {
+        if self.said.as_deref() != Some(value) {
+            self.said = Some(value.to_owned());
+            if self.edit.text != value {
+                self.edit.replace_text(value);
+            }
+        }
+    }
+
+    /// What was typed made this value of it. `loose`: the field may say more than its value, as an empty line just begun.
+    pub fn typed(&mut self, loose: bool, value: &str) {
+        if loose {
+            self.said = Some(value.to_owned());
+        } else {
+            self.said = None;
+            self.follow(value);
+        }
+    }
+
+    /// The field was left: a number says what is kept of it.
+    pub fn left(&mut self) {
+        self.said = None;
+    }
+}
+
+/// Takes what is typed past `most` UTF-16 units off, as a field of the page does; not while a letter is composed.
+pub fn cut(edit: &mut TextEdit, most: usize) {
+    if edit.preedit().is_none() && js::len(&edit.text) > most {
+        edit.replace_text(js::head(&edit.text, most));
     }
 }

@@ -1,7 +1,7 @@
 //! The old `device-scope.test.ts`
 
+use crate::devices::rules::{DEFAULT_DEVICE_PERMISSIONS, DEVICE_PERMISSIONS, no_devices, parse_device_permissions};
 use serde_json::{Value, json};
-use shared::accounts::devices::{DEFAULT_DEVICE_PERMISSIONS, DEVICE_PERMISSIONS, no_devices, parse_device_permissions};
 use shared::types::{DeviceKind, DevicePermission, DevicePermissions, SessionInfo, SessionOptions};
 
 use super::*;

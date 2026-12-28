@@ -41,7 +41,7 @@ mod plate {
     use snowkite_rune::icons;
     use snowkite_rune::kit::autosave::Status;
     use snowkite_rune::kit::chart::{Bar, BarChart};
-    use snowkite_rune::kit::frames::{Column, PageHead, PanelFrame, Setting, Tab, card, empty, line, table, tabs};
+    use snowkite_rune::kit::frames::{PanelFrame, card, empty};
     use snowkite_rune::kit::qr::qr_code;
     use snowkite_rune::kit::shown::{badge, copy_button, copyable, count, kbd, meter, progress, save_note, scrolling_name, skeleton_rows};
     use snowkite_rune::kit::{Button, Choice, Copied, Dialog, Field, NumberField, Opt, Popover, Slider, Tone, Typed, dress, icon_button, over, segmented, select, switch};
@@ -74,7 +74,7 @@ mod plate {
         let mut layer = vec![];
         let part = |title: &str, body: Vec<El>| card(t).padding(14.0).gap(10.0).child(text(title.to_owned()).font(sizes::STRONG).color(t.colors.text)).children(body);
         let left = col().w(440.0).gap(8.0).children([part("Buttons", buttons(t)), part("Choices", choices(t)), part("Fields", fields(plate, &mut layer))]);
-        let middle = col().w(440.0).gap(8.0).children([part("Marks", marks(plate, cx)), part("Settings", settings(t)), part("Chart", vec![chart(t, cx)])]);
+        let middle = col().w(440.0).gap(8.0).children([part("Marks", marks(plate, cx)), part("Chart", vec![chart(t, cx)])]);
         let right = col().grow(1.0).min_w(0.0).gap(8.0).children([part("Frames", frames(t)), part("Loading, empty, code", waiting(t))]);
         if plate.open == "dialog" {
             layer.push(dialog(plate, cx));
@@ -197,20 +197,6 @@ mod plate {
         ]
     }
 
-    fn settings(t: &Theme) -> Vec<El> {
-        let words = "Continuer toute seule après une limite d’usage, sans rien demander";
-        let rows = [
-            Setting::new("resume", words).hint("La session reprend dès que la limite est levée.").control(switch("resume-on", words, true).build(t)).build(t),
-            line(t),
-            Setting::new("effort", "Effort")
-                .badge(badge("/config", None, t))
-                .control(segmented("efforts", "Effort", ["low", "medium", "high"].map(|one| Choice::new(one, one)).into(), Some(1)).build(t))
-                .flash(true)
-                .build(t),
-        ];
-        vec![col().w_full().children(rows)]
-    }
-
     fn chart(t: &Theme, cx: &mut Cx<Plate>) -> El {
         let series = t.series();
         let day = |at: usize| Bar::new(format!("{at} déc."), vec![(at * 7 % 11) as f64, (at * 5 % 7) as f64, if at.is_multiple_of(3) { 2.0 } else { 0.0 }]);
@@ -219,17 +205,9 @@ mod plate {
     }
 
     fn frames(t: &Theme) -> Vec<El> {
-        let head = PageHead::new("head", "Relecture du soir", icons::pipeline()).intro("Relit ce qui a changé dans la journée").back(|_: &mut Plate| {});
-        let head = head
-            .child(Button::new("copy-it", "Dupliquer").build(t))
-            .child(icon_button("remove", "Supprimer", icons::remove()).tone(Tone::Danger).build(t))
-            .close(|_: &mut Plate| {});
-        let shells = vec![Tab::new("a", "zsh"), Tab::new("b", "npm run dev"), Tab::new("c", "un titre de terminal bien trop long pour son onglet")];
-        let shells = tabs("shells", "Terminaux", shells, Some(1)).on_close(|_: &mut Plate, _, _| {}).build(t);
-        let cell = |words: &str| text(words.to_owned()).font(sizes::BODY).color(t.colors.text).truncate().shrink();
-        let rows = [("GITHUB_TOKEN", "là"), ("OPENAI_API_KEY", "manque")].map(|(name, state)| vec![cell(name), cell(state)]).into();
-        let panel = PanelFrame::new("panel", "Contexte", "12 fichiers, 34 % du contexte").back(|_: &mut Plate| {}).refresh(|_: &mut Plate| {}).build(cell("src/main.rs"), t);
-        vec![head.build(t), row().w_full().child(shells), table("keys", "Clés", &[Column::wide("Nom"), Column::of("État", 120.0)], rows, t), col().w_full().h(110.0).child(panel)]
+        let words = text("src/main.rs").font(sizes::BODY).color(t.colors.text).truncate().shrink();
+        let panel = PanelFrame::new("panel", "Contexte", "12 fichiers, 34 % du contexte").back(|_: &mut Plate| {}).refresh_named("Actualiser", |_: &mut Plate| {}).build(words, t);
+        vec![col().w_full().h(110.0).child(panel)]
     }
 
     fn waiting(t: &Theme) -> Vec<El> {

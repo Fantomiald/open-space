@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use serde_json::{Value, json};
-use shared::accounts::browser::{SHARED_LANE, address_of, browser_id, lanes_of, modifiers, session_of_browser, shown_format};
+use shared::accounts::browser::{SHARED_LANE, address_of, browser_id, modifiers, session_of_browser, shown_format};
 use shared::types::{AccountsBrowser, BrowserFormat, BrowserState, BrowserTab, KeyEvent, Num, PageSize, Secret};
 
 use super::*;
@@ -157,8 +157,6 @@ fn names_each_browser_by_its_lane() {
     assert_eq!(browser_id("s1", 0), "s1");
     assert_eq!(browser_id("s1", 2), "s1.2");
     assert_eq!(session_of_browser("s1.2"), "s1");
-    let ids = ["s1.2", "s2", "s1", "s1.1"].map(str::to_owned);
-    assert_eq!(lanes_of(&ids, "s1"), [0, 1, 2]);
 }
 
 /// gets a key of its own session, which another session’s does not open

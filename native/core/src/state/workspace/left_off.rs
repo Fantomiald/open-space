@@ -72,13 +72,6 @@ impl LeftOff {
         self.answers.insert(session.to_owned(), begun);
     }
 
-    /// The answers to a request were sent, or it was declined.
-    pub fn forget_answers(&mut self, session: &str, request: &str) {
-        if self.answers.get(session).is_some_and(|begun| begun.request == request) {
-            self.answers.remove(session);
-        }
-    }
-
     pub fn place(&self, key: &str) -> Option<&Place> {
         self.places.get(key)
     }

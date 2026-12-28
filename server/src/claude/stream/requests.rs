@@ -3,10 +3,10 @@
 
 use std::sync::LazyLock;
 
+use crate::sessions::activity::{cut, permission_detail};
 use fancy_regex::Regex;
 use serde::Serialize;
 use shared::automation::triggers::ALWAYS_ASKED_TOOLS;
-use shared::lists::activity::{cut, permission_detail};
 use shared::lists::js;
 use shared::types::{OfficeEvent, PermissionPrompt, Question, QuestionOption};
 

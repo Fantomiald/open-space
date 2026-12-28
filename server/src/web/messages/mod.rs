@@ -1,10 +1,10 @@
 //! Checking what a page sends. Nothing from the network is trusted: an unknown or malformed message
 //! is dropped (`None`), and a string is bounded, counted in UTF-16 units as the page counts it.
 
+use crate::devices::rules::device_name;
 use serde_json::Value;
 use shared::accounts::agents::{choice_changes, is_agent_id, parse_agent};
 use shared::accounts::api::{MAX_KEY, api_key_for, is_account_color, parse_account_api};
-use shared::accounts::devices::device_name;
 use shared::accounts::machines::is_machine_id;
 use shared::accounts::messengers::{is_messenger_id, parse_messenger_input};
 use shared::accounts::mods::{GH_ACCOUNT, MAX_MOD_CALL, MAX_MOD_REQUEST, MAX_MOD_STORE, is_mod_call_name, is_mod_id, is_mod_store_name};
@@ -13,7 +13,7 @@ use shared::accounts::secrets::{MAX_SECRETS, is_secret_name};
 use shared::accounts::tools::{ADDABLE_TOOLS, clean_label, is_connection_id, is_server_name, server_url};
 use shared::automation::automata::is_run_id;
 use shared::automation::teams::{MAX_TEAM_TASK, is_member_id, is_team_id, parse_team_input};
-use shared::automation::triggers::{MAX_HOOK_BODY, default_trigger, is_own_server, is_trigger_id, parse_trigger_input};
+use shared::automation::triggers::{MAX_HOOK_BODY, default_trigger, is_account_id, is_own_server, is_trigger_id, parse_trigger_input};
 use shared::lists::journal::{MAX_NOTE, is_note_name};
 use shared::lists::js::head;
 use shared::lists::tags::{MAX_TAG, stored_tags};

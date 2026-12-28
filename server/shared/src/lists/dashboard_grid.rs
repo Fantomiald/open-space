@@ -110,54 +110,14 @@ pub fn add_tile(tiles: &[DashboardTile], r#mod: &str, w: f64, h: f64) -> Vec<Das
     all
 }
 
-pub fn remove_tile(tiles: &[DashboardTile], r#mod: &str) -> Vec<DashboardTile> {
-    let left: Vec<DashboardTile> = tiles.iter().filter(|tile| tile.r#mod != r#mod).cloned().collect();
-    compact(&left, None)
-}
-
-/// On a narrow page, one tile under the other in reading order, each the full width.
-pub fn stacked(tiles: &[DashboardTile]) -> Vec<DashboardTile> {
-    let mut y = 0.0;
-    let mut placed = sorted(tiles, None);
-    for tile in &mut placed {
-        (tile.x, tile.w, tile.y) = (Num(0.0), Num(DASHBOARD_COLUMNS), Num(y));
-        y += tile.h.0;
-    }
-    in_order(tiles, &placed)
-}
-
 /// The width of one column for a grid this wide.
 pub fn column_width(width: f64) -> f64 {
     (width - DASHBOARD_GAP * (DASHBOARD_COLUMNS - 1.0)) / DASHBOARD_COLUMNS
 }
 
-/// Where a tile sits in the grid's box, in pixels.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct TileBox {
-    pub left: f64,
-    pub top: f64,
-    pub width: f64,
-    pub height: f64,
-}
-
-pub fn tile_box(tile: &DashboardTile, column: f64) -> TileBox {
-    TileBox {
-        left: round(tile.x.0 * (column + DASHBOARD_GAP)),
-        top: tile.y.0 * (DASHBOARD_ROW + DASHBOARD_GAP),
-        width: round(tile.w.0 * column + (tile.w.0 - 1.0) * DASHBOARD_GAP),
-        height: tile.h.0 * DASHBOARD_ROW + (tile.h.0 - 1.0) * DASHBOARD_GAP,
-    }
-}
-
 /// How many columns (or rows, with `step` a row's height) a length in pixels is worth, to the nearest.
 pub fn cells_of(pixels: f64, step: f64) -> f64 {
     round((pixels + DASHBOARD_GAP) / (step + DASHBOARD_GAP))
-}
-
-/// The grid's height in pixels: its lowest tile, and `spare` rows under it to drop a tile there.
-pub fn grid_height(tiles: &[DashboardTile], spare: f64) -> f64 {
-    let rows = tiles.iter().map(|tile| tile.y.0 + tile.h.0).fold(0.0, f64::max) + spare;
-    if rows == 0.0 { 0.0 } else { rows * (DASHBOARD_ROW + DASHBOARD_GAP) - DASHBOARD_GAP }
 }
 
 /// The cells (w, h) a mod's window of this size (its page, title bar aside) takes on a usual page.
@@ -261,30 +221,10 @@ mod tests {
         assert_eq!(add_tile(&tiles, "d", 6.0, 4.0).last(), Some(&sized("d", 0, 4, 6, 4)));
     }
 
-    /// closes the gap of a tile taken off
-    #[test]
-    fn closes_the_gap() {
-        assert_eq!(at(&remove_tile(&[tile("a", 0, 0), tile("b", 0, 4)], "a")), json!({ "b": [0, 0] }));
-    }
-
-    /// stacks the tiles in reading order on a narrow page
-    #[test]
-    fn stacks_the_tiles() {
-        assert_eq!(stacked(&[sized("b", 6, 0, 6, 3), sized("a", 0, 0, 6, 5)]), [sized("b", 0, 5, 12, 3), sized("a", 0, 0, 12, 5)]);
-    }
-
-    /// measures the grid down to its lowest tile
-    #[test]
-    fn measures_the_grid() {
-        assert_eq!(grid_height(&[], 0.0), 0.0);
-        assert_eq!(grid_height(&[sized("a", 0, 0, 4, 2)], 0.0), 2.0 * 32.0 + 12.0);
-    }
-
     #[test]
     fn turns_cells_into_pixels_and_back() {
         let column = column_width(1400.0);
         assert_eq!(column, (1400.0 - 12.0 * 11.0) / 12.0);
-        assert_eq!(tile_box(&sized("a", 1, 2, 3, 4), 100.0), TileBox { left: 112.0, top: 88.0, width: 324.0, height: 164.0 });
         assert_eq!(cells_of(164.0, 32.0), 4.0);
         assert_eq!(tile_size_of(461.0, 301.0), (4.0, 8.0));
     }

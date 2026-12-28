@@ -13,11 +13,6 @@ fn folded(text: &str) -> String {
     if text.bytes().all(|b| (b' '..=b'~').contains(&b)) { text.to_ascii_lowercase() } else { fold(text).folded }
 }
 
-/// The folder a path is in, from the session's folder ("": the folder itself).
-pub fn folder_of_path(path: &str) -> &str {
-    path.rsplit_once('/').map_or("", |(folder, _)| folder)
-}
-
 /// The paths that fit what follows the "@", accents and case aside, best first: the path typed in full, then the names in
 /// the folder typed ("src/co": what is in src starting with "co"; without a "/", at the top of the session's folder),
 /// then those names deeper or in a folder of that name anywhere, then the paths that hold the text. The shallowest first
@@ -58,35 +53,8 @@ pub fn rank_paths<'a>(entries: &'a [PathEntry], query: &str, limit: usize) -> Ve
     ranked
 }
 
-/// What completing a path writes in the message: `caret`, where the caret goes in it; `whole`, what is typed once it is
-/// all there.
-#[derive(Debug, Clone, PartialEq)]
-pub struct PathMention {
-    pub insert: String,
-    pub caret: usize,
-    pub whole: String,
-}
-
-/// A folder ends with "/" and no space, to type on into it; a path with a space goes in quotes, as Claude Code writes it
-/// (`@"my notes.txt"`), the caret before the closing quote for a folder.
-pub fn path_mention(entry: &PathEntry) -> PathMention {
-    let shown = if entry.folder { format!("{}/", entry.path) } else { entry.path.clone() };
-    let spaced = shown.contains(js::is_space);
-    let (insert, whole) = match (spaced, entry.folder) {
-        (false, true) => (format!("@{shown}"), format!("@{shown}")),
-        (false, false) => (format!("@{shown} "), format!("@{shown}")),
-        (true, true) => (format!("@\"{shown}\""), format!("@\"{shown}")),
-        (true, false) => (format!("@\"{shown}\" "), format!("@\"{shown}\"")),
-    };
-    // inside the quotes of a folder, to type on into it
-    let caret = js::len(&insert) - usize::from(spaced && entry.folder);
-    PathMention { insert, caret, whole }
-}
-
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
 
     fn file(path: &str) -> PathEntry {
@@ -114,11 +82,6 @@ mod tests {
 
     fn paths(query: &str, limit: usize) -> Vec<String> {
         rank_paths(&entries(), query, limit).into_iter().map(|entry| entry.path.clone()).collect()
-    }
-
-    fn written(entry: PathEntry) -> serde_json::Value {
-        let mention = path_mention(&entry);
-        json!({ "insert": mention.insert, "caret": mention.caret, "whole": mention.whole })
     }
 
     /// offers the names starting with what is typed first, the shallowest first, then the paths that hold it
@@ -150,22 +113,5 @@ mod tests {
     fn starts_with_the_folder_own_entries() {
         assert_eq!(paths("", 5), ["app", "docs", "README.md", "src", "app/src"]);
         assert_eq!(rank_paths(&entries(), "zzz", MAX_PATH_MATCHES).len(), 0);
-    }
-
-    /// writes a mention Claude Code reads: a folder open to go on typing, a name with a space in quotes
-    #[test]
-    fn writes_a_mention() {
-        assert_eq!(written(file("src/compute.ts")), json!({ "insert": "@src/compute.ts ", "caret": 16, "whole": "@src/compute.ts" }));
-        assert_eq!(written(folder("src/command")), json!({ "insert": "@src/command/", "caret": 13, "whole": "@src/command/" }));
-        assert_eq!(written(file("docs/my notes.txt")), json!({ "insert": "@\"docs/my notes.txt\" ", "caret": 21, "whole": "@\"docs/my notes.txt\"" }));
-        // the caret stays inside the quotes, before the closing one, to type on into the folder
-        assert_eq!(written(folder("my docs")), json!({ "insert": "@\"my docs/\"", "caret": 10, "whole": "@\"my docs/" }));
-    }
-
-    /// tells the folder an entry is in, the root as ""
-    #[test]
-    fn tells_the_folder_of_an_entry() {
-        assert_eq!(folder_of_path("src/command/Composer.tsx"), "src/command");
-        assert_eq!(folder_of_path("README.md"), "");
     }
 }

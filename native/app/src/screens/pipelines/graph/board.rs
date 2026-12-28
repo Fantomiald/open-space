@@ -17,7 +17,8 @@ use snowkite_core::words::t;
 
 use super::cards::{self, Spec};
 use super::draft::{AddAt, Draft, dropped, unlink};
-use super::fields::{Text, Typing};
+use super::fields::Text;
+use crate::kit::Typing;
 use crate::theme::Colors;
 
 pub const GRID: f32 = 20.0;

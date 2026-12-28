@@ -7,7 +7,7 @@ use serde_json::Value;
 use url::Url;
 
 use super::js;
-use super::providers::once;
+use crate::lists::js::{encode_uri_component, once};
 use crate::types::{BrowserFormat, BrowserState, CacheRule};
 
 // ── A session's browser (browser.ts) ────────────────────────────────────────
@@ -20,8 +20,6 @@ pub fn browser_id(session_id: &str, lane: u32) -> String {
 
 /// The lane of a session's view of the shared browser: the one signed in to the user's own accounts.
 pub const SHARED_LANE: u32 = 99;
-/// The lane of the user's own Chrome in a session's Browser view: no browser of Snowkite's, what the agent last saw there.
-pub const CHROME_LANE: u32 = 98;
 /// The name of the server `claude --chrome` adds, on the user's own Chrome: its tools' prefix.
 pub const CHROME_SERVER: &str = "claude-in-chrome";
 /// The name of the session's Playwright server on the shared browser, its tools' prefix.
@@ -35,13 +33,6 @@ pub fn session_of_browser(id: &str) -> &str {
 
 pub fn lane_of(id: &str) -> u32 {
     id.split('.').nth(1).and_then(|lane| lane.parse().ok()).unwrap_or(0)
-}
-
-/// The lanes of a session's running browsers, its own first.
-pub fn lanes_of(ids: &[String], session_id: &str) -> Vec<u32> {
-    let mut lanes: Vec<u32> = ids.iter().filter(|id| session_of_browser(id) == session_id).map(|id| lane_of(id)).collect();
-    lanes.sort_unstable();
-    lanes
 }
 
 /// The most sites the user may keep in the shared browser (Preferences.keptSites), on top of Google's.
@@ -101,15 +92,8 @@ pub fn shown_format(state: &BrowserState) -> BrowserFormat {
 
 /// Bits of CDP's `modifiers`.
 pub mod modifiers {
-    pub const ALT: u32 = 1;
     pub const CTRL: u32 = 2;
     pub const META: u32 = 4;
-    pub const SHIFT: u32 = 8;
-}
-
-/// `encodeURIComponent(text)`.
-fn encoded(text: &str) -> String {
-    text.bytes().map(|byte| if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) { char::from(byte).to_string() } else { format!("%{byte:02X}") }).collect()
 }
 
 /// What the address bar opens: a web address as typed, a local one in http ("localhost:5173"), a host in https, anything
@@ -125,7 +109,7 @@ pub fn address_of(typed: &str) -> Option<String> {
     // the patterns read an address in any case
     let lower = text.to_ascii_lowercase();
     let web = ["http://", "https://"].iter().any(|start| lower.strip_prefix(start).is_some_and(|rest| rest.starts_with(|first| !js::is_space(first))));
-    let search = || Some(format!("https://www.google.com/search?q={}", encoded(text)));
+    let search = || Some(format!("https://www.google.com/search?q={}", encode_uri_component(text)));
     if web || lower == "about:blank" {
         Some(text.to_owned())
     } else if text.contains(js::is_space) {
@@ -169,23 +153,6 @@ pub const ICONS: [Icon; 4] = [
 
 /// Vite's output, named by content: a name never comes back with other bytes.
 const ASSETS: &str = "/assets/";
-
-/// The worker's caches, one per build: `open-space-<version>-<build>`.
-const CACHE_PREFIX: &str = "open-space-";
-
-pub fn cache_name(version: &str, build: &str) -> String {
-    format!("{CACHE_PREFIX}{version}-{build}")
-}
-
-/// Of a site's caches, the worker's: all of them when the device is unlinked.
-pub fn our_caches(names: &[String]) -> Vec<String> {
-    names.iter().filter(|name| name.starts_with(CACHE_PREFIX)).cloned().collect()
-}
-
-/// The worker's caches of older builds, once a new one runs.
-pub fn stale_caches(names: &[String], current: &str) -> Vec<String> {
-    our_caches(names).into_iter().filter(|name| name != current).collect()
-}
 
 /// What the worker does with a request: `pass` leaves it to the browser as if there were no worker; `shell`, the app's page
 /// opened, asks the network first and falls back on the kept page; `asset`, a compiled file, is taken from the cache first;
@@ -306,22 +273,10 @@ mod tests {
         assert!(keepable(200, "basic", false, Some("text/javascript"), Some(&CacheRule::Asset)));
     }
 
-    /// drops the caches of older builds and keeps the running one’s, never another of the site’s caches
-    #[test]
-    fn drops_the_caches_of_older_builds() {
-        let current = cache_name("1.38.0", "b2");
-        let older = [cache_name("1.37.6", "a1"), cache_name("1.38.0", "b1")];
-        let names = [older[0].clone(), older[1].clone(), current.clone(), "a-mod-cache".to_owned()];
-        assert_eq!(stale_caches(&names, &current), older);
-        assert_eq!(our_caches(&names), names[..3]);
-    }
-
     #[test]
     fn names_a_sessions_browsers_and_its_lanes() {
         assert_eq!((browser_id("s1", 0), browser_id("s1", 2)), ("s1".to_owned(), "s1.2".to_owned()));
         assert_eq!((session_of_browser("s1.2"), lane_of("s1.2"), lane_of("s1")), ("s1", 2, 0));
-        let ids = ["s1.99", "s2.1", "s1", "s1.2"].map(str::to_owned);
-        assert_eq!(lanes_of(&ids, "s1"), [0, 2, SHARED_LANE]);
     }
 
     #[test]

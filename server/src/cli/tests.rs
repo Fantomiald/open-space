@@ -6,13 +6,13 @@ use std::future::Future;
 use std::rc::Rc;
 use std::time::Duration;
 
+use crate::devices::rules::{MAX_DEVICES, tailscale_state};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use futures_util::{SinkExt, StreamExt};
 use ring::rand::{SecureRandom as _, SystemRandom};
 use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair as _};
 use serde_json::{Value, json};
-use shared::accounts::devices::{MAX_DEVICES, tailscale_state};
 use shared::types::{AccessState, ClientMessage, DeviceKind, DeviceVia, DevicesState, Num, PairingState, Secret, ServeOutcome, TailscaleFacts, TailscaleSeen};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Notify;

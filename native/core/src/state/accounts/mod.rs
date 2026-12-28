@@ -170,11 +170,6 @@ impl Accounts {
         self.server_logs = Some(Vec::new());
         effects.changed(Change::Logs);
     }
-
-    /// Asks for the costs; `fresh`: read again rather than from what the server kept.
-    pub fn load_costs(fresh: bool, effects: &mut Effects) {
-        effects.send.push(if fresh { json!({ "t": "costs", "fresh": true }) } else { json!({ "t": "costs" }) });
-    }
 }
 
 /// The language numbers are written in.

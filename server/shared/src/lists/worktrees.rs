@@ -134,6 +134,8 @@ mod tests {
         assert_eq!(worktree_names("Lina", "apple pay", 1, BRANCH_PREFIX), names("os/apple-pay", "os-apple-pay"));
         assert_eq!(worktree_names("Lina", "", 1, BRANCH_PREFIX), names("os/lina", "os-lina"));
         assert_eq!(worktree_names("Lina", "apple pay", 2, BRANCH_PREFIX), names("os/apple-pay-2", "os-apple-pay-2"));
+        assert_eq!(worktree_names("Lina", "apple pay", 1, "feat/"), names("feat/apple-pay", "os-apple-pay"));
+        assert_eq!(worktree_names("Lina", "apple pay", 1, ""), names("apple-pay", "os-apple-pay"));
     }
 
     /// a folder is inside a root, not beside it

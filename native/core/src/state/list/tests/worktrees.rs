@@ -60,13 +60,6 @@ fn offers_isolation_when_the_folder_is_taken() {
     assert_eq!(offer(Isolate::Always, Some(""), 2), (false, false), "a detached checkout has no base");
 }
 
-/// shows the branch the server will name
-#[test]
-fn shows_the_branch_the_server_will_name() {
-    assert_eq!(branch_preview("Lina", "Ajoute Apple Pay au checkout"), "os/apple-pay-checkout");
-    assert_eq!(branch_preview("Zoé", ""), "os/zoe");
-}
-
 fn isolated(state: &str, more: Value) -> Session {
     session("Lina", state, json!({ "worktree": worktree(more) }))
 }

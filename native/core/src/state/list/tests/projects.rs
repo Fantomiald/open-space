@@ -72,8 +72,6 @@ fn keeps_every_session_in_sight_with_no_project_picked() {
     let one = session("a", "/code/app", json!({}));
     assert_eq!(active_project(&of(std::slice::from_ref(&one), json!([])), "/code/app"), "");
     assert_eq!(active_project(&of(&[one.clone(), session("b", "/code/blog", json!({}))], json!([])), "/code/gone"), "");
-    assert!(in_project(&one, ""));
-    assert!(!in_project(&one, "/code/blog"));
 }
 
 #[test]

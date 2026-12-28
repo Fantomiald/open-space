@@ -22,7 +22,7 @@ pub use pickers::{
 pub use session::{
     LeaveCallback, Leaving, SessionActions, SessionCallback, SessionRows, list_menu_items, menu_items as session_menu_items, send_leaving, session_context_menu, session_menu_under,
 };
-pub use tune::{AccountChoice, ProviderChoice, TuneChange, Tuned, Tuning, session_tune_menu, tune_menu};
+pub use tune::{AccountChoice, ProviderChoice, TuneChange, Tuned, Tuning, cli_badge, session_tune_menu, tune_menu};
 
 #[cfg(test)]
 mod tests;

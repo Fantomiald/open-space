@@ -65,24 +65,6 @@ pub fn phase_word(state: &ComputerState) -> PhaseWord {
     if state.card.is_some() && state.phase != ComputerPhase::Paused { PhaseWord::Asking } else { PhaseWord::Phase(state.phase.clone()) }
 }
 
-/// What the tab of the Mac apps says from the other tabs.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum ComputerSignal {
-    Quiet,
-    /// the agent acts there
-    Acting,
-    /// a card waits for the user
-    Asks,
-}
-
-pub fn tab_signal(state: Option<&ComputerState>) -> ComputerSignal {
-    match state.filter(|state| state.on) {
-        Some(state) if state.card.is_some() => ComputerSignal::Asks,
-        Some(state) if state.phase == ComputerPhase::Acting => ComputerSignal::Acting,
-        _ => ComputerSignal::Quiet,
-    }
-}
-
 pub fn shows_picture(view: ComputerView, state: Option<&ComputerState>) -> bool {
     matches!(view, ComputerView::Live | ComputerView::Paused) && state.is_none_or(|state| state.hidden.is_none())
 }

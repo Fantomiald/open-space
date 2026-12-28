@@ -4,9 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Quota;
 
-words!(LoginStep { Login = "login", Logout = "logout" });
-words!(AccountColor { Orange = "orange", Green = "green", Violet = "violet", Pink = "pink", Teal = "teal", Sand = "sand" });
-words!(ApiProvider { Anthropic = "anthropic", Deepseek = "deepseek", Openrouter = "openrouter", Bedrock = "bedrock", Ollama = "ollama", Lmstudio = "lmstudio", Custom = "custom" });
+pub use shared::types::{AccountColor, ApiProvider, LoginStep};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

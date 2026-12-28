@@ -2,12 +2,14 @@
 //! gave and the private half of the key this computer made for it. This computer is the client here: it pairs as the
 //! devices of another computer expect, over https to the machine's Tailscale name, certificate always checked.
 
+use crate::base::{new_key, random};
 use std::cell::RefCell;
 use std::io;
 use std::path::PathBuf;
 use std::pin::pin;
 use std::time::Duration;
 
+use crate::devices::rules::{OFFER_TTL_MS, device_name, verification_code};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64URL;
 use bytes::Bytes;
@@ -18,10 +20,8 @@ use hyper::header::{CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, HOST, ORIG
 use hyper_util::rt::TokioIo;
 use p256::SecretKey;
 use p256::elliptic_curve::sec1::ToSec1Point as _;
-use ring::rand::{SecureRandom as _, SystemRandom};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
-use shared::accounts::devices::{OFFER_TTL_MS, device_name, verification_code};
 use shared::accounts::machines::{MAX_MACHINES, is_machine_id, machine_address, parse_offer_link};
 use shared::types::Secret;
 use tokio_rustls::TlsConnector;
@@ -105,20 +105,6 @@ impl PrivateKey {
     /// The private key itself; None when the file holds something else.
     pub(super) fn key(&self) -> Option<SecretKey> {
         SecretKey::from_slice(&BASE64URL.decode(self.0.get("d")?.as_str()?).ok()?).ok()
-    }
-}
-
-fn random<const N: usize>() -> [u8; N] {
-    let mut bytes = [0; N];
-    SystemRandom::new().fill(&mut bytes).expect("the system gives random bytes");
-    bytes
-}
-
-fn new_key() -> SecretKey {
-    loop {
-        if let Ok(key) = SecretKey::from_slice(&random::<32>()) {
-            return key;
-        }
     }
 }
 

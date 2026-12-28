@@ -373,7 +373,7 @@ fn no_key_is_printed() {
     }
 }
 
-/// A session, settings and an account kept before main still read; what they lack is what main starts it with.
+/// A session, settings and an account kept before main still read.
 #[test]
 fn what_was_saved_before_main_still_reads_with_mains_defaults() {
     let session: super::Session = serde_json::from_value(json!({ "id": "a", "name": "A", "state": "wait" })).expect("a session");
@@ -383,22 +383,4 @@ fn what_was_saved_before_main_still_reads_with_mains_defaults() {
     assert!(super::AccountInfo { expired: true, ..account }.needs_sign_in());
     let saved: super::Preferences = serde_json::from_value(json!({ "autoTag": true, "shortcuts": { "search": "Mod+j" } })).expect("settings");
     assert_eq!((saved.session_layout, saved.keep_checkpoints), (None, None));
-
-    // the defaults are those the server starts with
-    let source = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../server/src/settings/preferences.rs"));
-    let source = source.split_once("pub fn default_preferences(").expect("the server's defaults").1.split_once("\n}").expect("their end").0;
-    let Value::Object(defaults) = serde_json::to_value(super::Preferences::added_by_main()).expect("written") else { panic!("an object") };
-    assert_eq!(defaults.len(), 12);
-    for (key, value) in defaults {
-        // `gitSuggest: true` is `git_suggest: Some(true)` there
-        let field: String = key.chars().flat_map(|c| if c.is_ascii_uppercase() { vec!['_', c.to_ascii_lowercase()] } else { vec![c] }).collect();
-        let written = source.lines().map(str::trim).find_map(|line| line.strip_prefix(&format!("{field}: "))).unwrap_or_else(|| panic!("{field} has no default"));
-        // the server's ways of writing that value: `OrEmpty(None)` is its empty word, `Num(0.0)` its number
-        let as_said = match &value {
-            Value::String(word) if word.is_empty() => vec!["String::new()".to_owned(), "OrEmpty(None)".to_owned()],
-            Value::String(word) => vec![format!("::{}{}", word[..1].to_ascii_uppercase(), &word[1..])],
-            other => vec![format!("({other})"), format!("Num({other}.0)")],
-        };
-        assert!(as_said.iter().any(|way| written.contains(way)), "{key}: {written} is not {value}");
-    }
 }

@@ -1,6 +1,7 @@
 //! How a file is answered, decided by the name it is asked by: here, and for the files of a machine. With the content
 //! policies of the pages the server writes.
 
+use shared::lists::js::encode_uri_component;
 use std::io::{self, SeekFrom};
 use std::path::Path;
 
@@ -171,11 +172,6 @@ pub fn attachment_answer(name: &str, title: Option<&str>) -> Served {
     answer
 }
 
-/// `encodeURIComponent(text)`.
-pub(crate) fn encoded(text: &str) -> String {
-    text.bytes().map(|byte| if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) { char::from(byte).to_string() } else { format!("%{byte:02X}") }).collect()
-}
-
 /// /uploads/<id>: a file the user sent: a picture, a PDF, a video or a sound played, a text read, anything else
 /// downloaded.
 pub fn upload_answer(file_name: &str, download: bool) -> Served {
@@ -192,7 +188,7 @@ pub fn upload_answer(file_name: &str, download: bool) -> Served {
             return served(&AS_TEXT);
         }
     }
-    let disposition = format!("attachment; filename*=UTF-8''{}", encoded(file_name));
+    let disposition = format!("attachment; filename*=UTF-8''{}", encode_uri_component(file_name));
     Served { ranged: true, ..served(&[(CONTENT_TYPE, "application/octet-stream"), (CACHE_CONTROL, IMMUTABLE), (CONTENT_DISPOSITION, &disposition)]) }
 }
 

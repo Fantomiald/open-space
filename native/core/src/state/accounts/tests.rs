@@ -910,14 +910,6 @@ fn drops_its_own_toasts_when_the_logs_were_cleared_elsewhere() {
 }
 
 #[test]
-fn asks_for_the_costs() {
-    let mut effects = Effects::default();
-    Accounts::load_costs(false, &mut effects);
-    Accounts::load_costs(true, &mut effects);
-    assert_eq!(effects.send, [json!({ "t": "costs" }), json!({ "t": "costs", "fresh": true })]);
-}
-
-#[test]
 fn the_release_told_is_the_one_of_the_page() {
     let page = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/state/whats-new.ts"));
     let listed: Vec<String> = super::whats_new::RELEASES.iter().map(|release| format!("'{release}'")).collect();

@@ -18,9 +18,3 @@ pub mod cron;
 pub mod scripts;
 pub mod teams;
 pub mod triggers;
-
-/// `[...new Set(list)]`.
-fn once(list: impl IntoIterator<Item = String>) -> Vec<String> {
-    let mut seen = std::collections::HashSet::new();
-    list.into_iter().filter(|item| seen.insert(item.clone())).collect()
-}

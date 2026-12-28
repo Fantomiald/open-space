@@ -76,7 +76,7 @@ fn accounts<'a>(app: &'a Snowkite, question: &LimitQuestion, preferences: Option
     app.state.accounts.accounts().iter().filter(free).collect()
 }
 
-/// Until when, on the clock of this computer: `labels::pause_time`, whose time zone only the core's own library reads.
+/// Until when, on the clock of this computer: the time alone today, with its day otherwise.
 fn until(at: LocalTime, now: LocalTime) -> String {
     let time = format!("{:02}:{:02}", at.hour, at.minute);
     let days = days_of(at) - days_of(now);

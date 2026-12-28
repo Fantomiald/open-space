@@ -10,7 +10,7 @@ use snowkite_core::rules::providers::agent_clis;
 use snowkite_core::state::list::queue::agent_on;
 use snowkite_core::words::t;
 
-use crate::icons::marks::{Badge, agent_badge, agent_logo};
+use crate::icons::marks::agent_logo;
 use crate::screens::shared::marks::{is_limited, live_quota};
 use crate::theme::Theme;
 use crate::{Snowkite, icons};
@@ -136,19 +136,6 @@ pub fn account_badge(account: &AccountInfo, size: f32, theme: &Theme) -> El {
             badge.fill(ground).child(icons::sized(icons::provider_icon(api.provider.as_str()), inner).color(ink))
         }
     }
-}
-
-pub fn cli_badge(cli: &str, missing: bool, size: f32, theme: &Theme) -> El {
-    let c = &theme.colors;
-    let look = match cli {
-        _ if missing => Badge::Missing { edge: c.line, text: c.text_muted },
-        "codex" => Badge::Here(c.codex),
-        "gemini" => Badge::Here(c.gemini),
-        "kimi" => Badge::Here(c.kimi),
-        "opencode" => Badge::Here(c.opencode),
-        _ => Badge::Here(c.custom_agent),
-    };
-    agent_badge(cli, size, look)
 }
 
 #[cfg(test)]

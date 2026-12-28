@@ -128,13 +128,6 @@ pub fn mention_names<'a>(sessions: impl IntoIterator<Item = Named<'a>>) -> Vec<S
     all.filter(|name| !name.is_empty()).map(str::to_owned).collect()
 }
 
-/// Whether a mention found in a text names this session, by its name, its title or one of its tags.
-pub fn is_named_by(mention: &str, session: Named) -> bool {
-    let wanted = mention.to_lowercase();
-    let is = |name: &str| name.to_lowercase() == wanted;
-    is(session.name) || session.title.is_some_and(is) || session.tags.iter().any(|tag| is(tag))
-}
-
 /// An "@" being typed: where it starts, where it ends, and what follows it up to the caret.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Typing {
@@ -266,10 +259,6 @@ mod tests {
         let listed = mention_names([iris, Named { name: "PL", title: None, tags: &[] }]);
         assert_eq!(listed, words(&["Iris", "dark mode", "Pro", "PL"]));
         assert_eq!(named(&Names::new(&listed).find("demande à @dark mode, @pro et @pl")), ["dark mode", "Pro", "PL"]);
-        assert!(is_named_by("Dark Mode", iris));
-        assert!(is_named_by("pro", iris));
-        assert!(is_named_by("iris", iris));
-        assert!(!is_named_by("PL", iris));
     }
 
     /// names a session by its title too
@@ -280,8 +269,6 @@ mod tests {
         let listed = mention_names([landing, Named { name: "Iris", title: None, tags: &[] }]);
         assert_eq!(listed, words(&["PL", "Landing page, nom à changer", "landing", "Iris"]));
         assert_eq!(named(&Names::new(&listed).find("demande à @landing page, nom à changer puis @iris")), ["Landing page, nom à changer", "Iris"]);
-        assert!(is_named_by("landing page, nom à changer", landing));
-        assert!(!is_named_by("Landing page", landing));
     }
 
     /// finds nothing in a text without "@", and ignores an empty name

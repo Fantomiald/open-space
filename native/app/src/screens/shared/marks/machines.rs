@@ -24,7 +24,7 @@ pub fn machine_text(machine: &Machine, away: impl Fn(&Machine) -> Option<String>
 }
 
 /// The other computer's name, and while it is offline how long it has been out of reach.
-/// `away` gives the raw `away_since` text: empty when the machine was never seen, none while it is reachable.
+/// `away` gives when it was last there: empty when the machine was never seen, none while it is reachable.
 pub fn machine_badge(key: &str, session: &Session, store: &Store, since: bool, theme: &Theme, away: impl Fn(&Machine) -> Option<String>) -> Option<El> {
     let machine = &store.machine(session.machine.as_deref()?)?.listed;
     let offline = offline(machine, &away);

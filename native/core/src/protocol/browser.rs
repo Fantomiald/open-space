@@ -4,13 +4,9 @@ use serde::{Deserialize, Serialize};
 
 use super::Secret;
 
-words!(
-    /// Where the sessions reach the user's signed-in accounts.
-    AccountsBrowser { Shared = "shared", Chrome = "chrome" }
-);
-words!(BrowserFormat { Desktop = "desktop", Mobile = "mobile" });
-words!(MouseEvent { Pressed = "mousePressed", Released = "mouseReleased", Moved = "mouseMoved" });
-words!(MouseButton { Left = "left", Middle = "middle", Right = "right", None = "none" });
+/// Where the sessions reach the user's signed-in accounts.
+pub use shared::types::AccountsBrowser;
+pub use shared::types::{BrowserFormat, MouseButton, MouseEvent};
 words!(KeyStroke { Down = "keyDown", Up = "keyUp" });
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

@@ -230,7 +230,7 @@ fn only_the_last_post_of_a_script_carries_its_outcome() {
 }
 
 #[test]
-fn a_pipeline_counts_its_live_runs_and_finds_one() {
+fn a_pipeline_counts_its_live_runs() {
     let mut runs: Vec<TeamRun> = read(json!([
         { "id": "r1", "teamId": "t", "members": [{ "memberId": "m1", "step": "failed" }] },
         { "id": "r2", "teamId": "t", "members": [{ "memberId": "m1", "step": "ready" }] },
@@ -238,9 +238,7 @@ fn a_pipeline_counts_its_live_runs_and_finds_one() {
         { "id": "r4", "teamId": "other" },
     ]));
     assert_eq!(live_counts("t", &runs, &[], &BTreeMap::new()), LiveCounts { live: 2, asking: 1, failed: 1 });
-    assert_eq!(live_run_of("t", &runs).map(|run| run.id.as_str()), Some("r1"));
     assert_eq!(failed_member(&runs[0]).map(|member| member.member_id.as_str()), Some("m1"));
-    assert_eq!(team_run_of(&tagged("a", "r2", "wait"), &runs).map(|run| run.id.as_str()), Some("r2"));
     runs[0].lead_session_id = Some("a".into());
     assert_eq!(ids(&run_sessions(&runs[0], &[session("a", json!({})), session("b", json!({}))])), ["a"]);
 }

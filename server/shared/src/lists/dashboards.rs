@@ -52,20 +52,8 @@ pub fn parse_dashboards(raw: &Value) -> Option<Vec<Dashboard>> {
     Some(kept)
 }
 
-/// A mod on this dashboard has something new the user has not seen (its id is in `unread`).
-pub fn has_news(dashboard: &Dashboard, unread: &HashSet<String>) -> bool {
-    dashboard.tiles.iter().any(|tile| unread.contains(&tile.r#mod))
-}
-
-/// The mods with something new, by id, out of each mod's id and whether it has.
-pub fn unread_mods<'a>(mods: impl IntoIterator<Item = (&'a str, bool)>) -> HashSet<String> {
-    mods.into_iter().filter(|(_, unread)| *unread).map(|(id, _)| id.to_owned()).collect()
-}
-
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
-
     use serde_json::json;
 
     use super::*;
@@ -81,14 +69,5 @@ mod tests {
             { "id": "bad id!", "name": "x", "tiles": [] },
         ]));
         assert_eq!(serde_json::to_value(read).expect("dashboards"), json!([{ "id": "main", "name": "Mes apps", "tiles": [tile(8, 0, 4, 3)] }]));
-    }
-
-    #[test]
-    fn says_which_mods_have_news() {
-        let unread: HashSet<String> = unread_mods([("a", true), ("b", false)]);
-        assert_eq!(unread, HashSet::from(["a".to_owned()]));
-        let board: Dashboard = serde_json::from_value(json!({ "id": "d", "name": "", "tiles": [{ "mod": "a", "x": 0, "y": 0, "w": 4, "h": 4 }] })).expect("a dashboard");
-        assert!(has_news(&board, &unread));
-        assert!(!has_news(&board, &HashSet::new()));
     }
 }

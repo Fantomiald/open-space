@@ -6,18 +6,20 @@
 //! Its other settings can run code too: an env with BASH_ENV runs a script before every Bash command, a statusLine or a
 //! plugin runs its own (checked: BASH_ENV ran without a word). So any key outside the harmless ones counts.
 
+use crate::base::random_hex;
+use crate::base::text::hex;
 use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::sessions::activity::cut;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use shared::lists::activity::cut;
 use shared::types::FolderCode;
 
 use super::paths::{entries, utf16_order};
-use super::{hex, random_hex, read_regular, read_regular_bytes};
+use super::{read_regular, read_regular_bytes};
 use crate::base::json::{self, Json, as_array, as_json, as_string};
 use crate::base::{stored_file, text};
 use crate::i18n::st;

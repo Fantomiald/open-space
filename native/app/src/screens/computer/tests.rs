@@ -257,7 +257,6 @@ fn stop_is_there_once_whether_the_view_is_open_or_not() {
     bench.rt.update(|app, tx| app.act(tx, |desk| desk.open_automata(true, None, None, false)));
     bench.draw();
     assert!(bench.there("computer-bar-stop"));
-    assert!(super::shows_bar(&bench.rt.state));
 }
 
 #[test]

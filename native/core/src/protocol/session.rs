@@ -9,21 +9,11 @@ use super::{
     WorktreeInfo,
 };
 
-words!(
-    /// Where a session stands: `perm` waits for a yes or no, `wait` for a message.
-    SessionState { Starting = "starting", Work = "work", Perm = "perm", Wait = "wait", Done = "done", Closed = "closed", Error = "error" }
-);
-words!(PermissionMode { Auto = "auto", AcceptEdits = "acceptEdits", Manual = "manual", Plan = "plan" });
-words!(
-    /// How hard it thinks; the empty word is the model's default.
-    Effort { Low = "low", Medium = "medium", High = "high", Xhigh = "xhigh", Max = "max" }
-);
-words!(PermissionDecision { Allow = "allow", Deny = "deny", Always = "always" });
-words!(Compacting { Auto = "auto", Manual = "manual" });
-words!(WorkerKind { Review = "review", Task = "task", Image = "image" });
-words!(BackgroundKind { Shell = "shell", Monitor = "monitor" });
-words!(SwitchReason { Limit = "limit", User = "user" });
-words!(RemoteState { Connecting = "connecting", Connected = "connected", Failed = "failed" });
+/// How hard it thinks; the empty word is the model's default.
+pub use shared::types::Effort;
+/// Where a session stands: `perm` waits for a yes or no, `wait` for a message.
+pub use shared::types::SessionState;
+pub use shared::types::{AsideState, BackgroundKind, Compacting, LogLevel, LogSource, PermissionDecision, PermissionMode, RemoteState, SearchAuthor, SwitchReason, WorkerKind};
 
 /// The id of an agent besides Claude (`codex`, `acp-…`), or `claude` where the page allows it.
 pub type WorkerCli = String;
@@ -367,8 +357,6 @@ pub struct AsideExchange {
     pub answer: String,
 }
 
-words!(AsideState { Asking = "asking", Answered = "answered", Failed = "failed" });
-
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Aside {
@@ -439,8 +427,6 @@ pub struct FolderCode {
     pub instructions: bool,
 }
 
-words!(SearchAuthor { User = "user", Agent = "agent", Peer = "peer" });
-
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SearchHit {
@@ -459,9 +445,6 @@ pub struct RootSuggestion {
     pub path: String,
     pub projects: i64,
 }
-
-words!(LogLevel { Error = "error", Info = "info" });
-words!(LogSource { Server = "server", Toast = "toast" });
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

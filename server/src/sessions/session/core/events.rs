@@ -7,10 +7,10 @@ use std::future::Future;
 use std::path::Path;
 use std::rc::Rc;
 
+use crate::sessions::activity::{cut, tail};
 use futures_util::future::join_all;
 use serde_json::json;
 use shared::accounts::cache::add_request;
-use shared::lists::activity::{cut, tail};
 use shared::types::{
     BackgroundTask, CheckStatus, ChromePicture, ChromeView, Compacting, ContextFill, ImageUpload, Num, OfficeEvent, OwnMessage, ResultCheck, ResultInfo, SentFile, SubagentInfo,
     UsageReport,

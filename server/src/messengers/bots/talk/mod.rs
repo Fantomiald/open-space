@@ -9,6 +9,7 @@ pub(crate) mod fake;
 #[cfg(test)]
 mod tests;
 
+use crate::base::{random, random_hex};
 use std::{
     cell::RefCell,
     collections::HashMap,
@@ -20,7 +21,6 @@ use std::{
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use jiff::Timestamp;
-use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::{Value, json};
 use shared::{
     accounts::messengers::MAX_MESSENGERS,
@@ -68,14 +68,8 @@ enum KeysOutcome {
     Say(String),
 }
 
-fn random_bytes<const N: usize>() -> [u8; N] {
-    let mut bytes = [0; N];
-    SystemRandom::new().fill(&mut bytes).expect("the system gives random bytes");
-    bytes
-}
-
 fn random_word<const N: usize>() -> String {
-    URL_SAFE_NO_PAD.encode(random_bytes::<N>())
+    URL_SAFE_NO_PAD.encode(random::<N>())
 }
 
 /// The id a button carries.
@@ -234,7 +228,7 @@ impl Messengers {
                     (at, another)
                 }
                 (None, Some(token)) if bots.len() < MAX_MESSENGERS => {
-                    let id: String = random_bytes::<8>().iter().map(|byte| format!("{byte:02x}")).collect();
+                    let id: String = random_hex(8);
                     let mut fields = serde_json::Map::new();
                     fields.insert("id".to_owned(), json!(id));
                     fields.insert("token".to_owned(), json!(token.expose()));

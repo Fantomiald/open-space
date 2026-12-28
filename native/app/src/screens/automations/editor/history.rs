@@ -3,8 +3,7 @@
 
 use rune::{Cursor, El, ScrollSpec, Shadow, TextStyle, Tx, col, row, text};
 use snowkite_core::help::format;
-use snowkite_core::protocol::{ClientMessage, TriggerAuthor, TriggerVersion};
-use snowkite_core::state::desk::ToastKind;
+use snowkite_core::protocol::TriggerVersion;
 use snowkite_core::state::list::labels::Words;
 use snowkite_core::state::teams::triggers::version_changes;
 use snowkite_core::words::t;
@@ -12,29 +11,9 @@ use snowkite_core::words::t;
 use super::kept;
 use super::view::{Form, heading, lined, part};
 use crate::kit::{Button, ring};
+use crate::screens::automations::board::{author, restore};
 use crate::theme::sizes;
 use crate::{Snowkite, icons};
-
-fn author(by: &TriggerAuthor) -> String {
-    let words = &t().automata.triggers.authors;
-    match by {
-        TriggerAuthor::Session { name } => (words.session)(name),
-        TriggerAuthor::Messenger { name } => (words.messenger)(name),
-        TriggerAuthor::External => words.external.to_owned(),
-        TriggerAuthor::Page => words.page.to_owned(),
-        TriggerAuthor::Restore => words.restore.to_owned(),
-        TriggerAuthor::Other => "?".to_owned(),
-    }
-}
-
-fn restore(app: &mut Snowkite, id: &str, at: u64, tx: &mut Tx) {
-    let message = ClientMessage::RestoreTrigger { id: id.to_owned(), at };
-    let (sent, effects) = app.state.edit(|state, effects| state.teams.tell(&state.store, message, effects));
-    app.apply(effects, tx);
-    if !sent {
-        app.act(tx, |desk| desk.toast(ToastKind::Error, t().common.notices.not_connected));
-    }
-}
 
 pub fn panel(form: &Form, id: &str) -> Option<El> {
     let state = form.app.state.teams.automations();

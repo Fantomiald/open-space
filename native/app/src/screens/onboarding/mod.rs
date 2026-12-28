@@ -1,10 +1,9 @@
 //! The first start and what is new (`src/command/Onboarding.tsx`, `Intro.tsx`, `WhatsNewDialog.tsx`).
 
-use std::sync::LazyLock;
-
 use rune::{Cx, El, Key, KeyEvent, Tx, col, el};
 use snowkite_core::state::Change;
 
+use crate::screens::settings::programs::version;
 use crate::{MAIN, Place, Snowkite};
 
 mod logo_dots;
@@ -37,15 +36,6 @@ impl Onboarding {
         #[cfg(not(test))]
         false
     }
-}
-
-/// The version of Snowkite: the one of the project it was built from.
-fn version() -> &'static str {
-    static VERSION: LazyLock<String> = LazyLock::new(|| {
-        let package: serde_json::Value = serde_json::from_str(include_str!("../../../../../package.json")).unwrap_or_default();
-        package["version"].as_str().unwrap_or_default().to_owned()
-    });
-    &VERSION
 }
 
 fn on_main(window: Option<&str>) -> bool {

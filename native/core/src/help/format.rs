@@ -35,7 +35,6 @@ pub trait TimeWords {
     fn days(&self, count: u64) -> String;
     fn just_now(&self) -> String;
     fn ago(&self, duration: &str) -> String;
-    fn since(&self, duration: &str) -> String;
     fn today(&self) -> String;
     fn tomorrow(&self) -> String;
     /// `month` comes with two digits.
@@ -68,26 +67,6 @@ pub fn clock(locale: Locale, format: ClockFormat, zone: &TimeZone, at: i64) -> S
     format!("{hour:02}:{:02}{half}", time.minute())
 }
 
-fn day_of(locale: Locale, time: &ZonedDateTime) -> String {
-    match locale {
-        Locale::Fr => format!("{:02}/{:02}", time.day(), time.month()),
-        Locale::En => format!("{:02}/{:02}", time.month(), time.day()),
-    }
-}
-
-/// "23/12" in French, "12/23" in English.
-pub fn day(locale: Locale, zone: &TimeZone, at: i64) -> String {
-    day_of(locale, &zoned(zone, at))
-}
-
-/// "23/12 14:05:09": when a line of the logs came, to the second.
-pub fn log_time(locale: Locale, format: ClockFormat, zone: &TimeZone, at: i64) -> String {
-    let time = zoned(zone, at);
-    let (hour, half) = hour_of(locale, format, &time);
-    let comma = if locale == Locale::En { "," } else { "" };
-    format!("{}{comma} {hour:02}:{:02}:{:02}{half}", day_of(locale, &time), time.minute(), time.second())
-}
-
 /// "14 h" or "2 PM".
 pub fn hour(locale: Locale, format: ClockFormat, zone: &TimeZone, at: i64) -> String {
     let time = zoned(zone, at);
@@ -104,10 +83,6 @@ fn weekday_of(locale: Locale, time: &ZonedDateTime) -> &'static str {
         Locale::Fr => ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"][day],
         Locale::En => ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][day],
     }
-}
-
-pub fn weekday(locale: Locale, zone: &TimeZone, at: i64) -> &'static str {
-    weekday_of(locale, &zoned(zone, at))
 }
 
 /// A span in milliseconds, in its largest unit.
@@ -160,11 +135,6 @@ pub fn age(words: &dyn TimeWords, span: i64) -> String {
 /// "3 min ago", or "now" under a minute.
 pub fn ago(words: &dyn TimeWords, span: i64) -> String {
     if span < 60_000 { words.just_now() } else { words.ago(&duration(words, span)) }
-}
-
-/// "for 3 min".
-pub fn since(words: &dyn TimeWords, from: i64, now: i64) -> String {
-    words.since(&duration(words, now.saturating_sub(from)))
 }
 
 /// A usage window's reset comes in Unix seconds or in milliseconds.
@@ -325,12 +295,6 @@ pub fn percent(locale: Locale, share: f64) -> String {
         format!("{}{sign}", number(locale, rounded(value, 2, 1), 0, true))
     };
     if share > 0.0 && share < 0.001 { format!("<{}", write(0.001)) } else { write(share) }
-}
-
-/// "1 session", "3 sessions": the singular for what the language counts as one (0 too in French).
-pub fn plural(locale: Locale, count: u64, one: &str, many: &str) -> String {
-    let single = count == 1 || (locale == Locale::Fr && count == 0);
-    format!("{count} {}", if single { one } else { many })
 }
 
 /// "medium" gives "Medium".

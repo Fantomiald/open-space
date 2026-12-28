@@ -7,10 +7,6 @@ pub const PNG_LIMIT_BYTES: usize = 2_500_000;
 /// Pictures per message (as on the server).
 pub const MAX_IMAGES: usize = 8;
 
-pub fn is_picture(media_type: &str) -> bool {
-    media_type.starts_with("image/")
-}
-
 /// The size to redraw a picture at, none when it goes as it is: small, light and of a type Claude reads.
 pub fn fit(width: u32, height: u32, media_type: &str, bytes: usize) -> Option<(u32, u32)> {
     let longest = width.max(height);

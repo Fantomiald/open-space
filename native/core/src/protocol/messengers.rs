@@ -4,8 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Secret;
 
-words!(MessengerKind { Telegram = "telegram" });
-words!(MessengerProblem { Token = "token", Elsewhere = "elsewhere", Network = "network", Chat = "chat" });
+pub use shared::types::{MessengerKind, MessengerProblem};
 
 /// A bot as the page sees it: never its token.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

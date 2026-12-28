@@ -2,265 +2,14 @@
 //! home folder as "~", and no longer than MAX_LOG_TEXT. The server runs it before keeping a line, with the values it
 //! knows to be secret.
 
-use std::borrow::Cow;
-use std::sync::LazyLock;
-
-use fancy_regex::{Captures, Regex, RegexBuilder};
-
-use super::js::{self, SPACES};
-
-pub const MASK: &str = "•••";
-pub const MAX_LOG_TEXT: usize = 2000;
-/// A known value this long or longer is masked wherever it is, even inside a word.
-const MIN_KNOWN_LENGTH: usize = 4;
-/// A short known value is masked only standing alone, never inside a word ("ab" in "table").
-const SHORT_KNOWN_LENGTH: usize = 2;
-/// How far back from the early cut a whitespace is looked for; without one, that much is dropped.
-const CUT_MARGIN: usize = 256;
-
-/// What a rule leaves of a match.
-enum Shown {
-    /// a template, with the match's groups
-    As(&'static str),
-    Judged(fn(&Captures<'_, str>) -> String),
-}
-
-fn compiled(pattern: &str) -> Regex {
-    // the rules run on a few thousand characters at most: room for their worst case, far over the default
-    RegexBuilder::new(pattern).backtrack_limit(50_000_000).build().expect("a pattern of this code")
-}
-
-fn basic(found: &Captures<'_, str>) -> String {
-    let value = &found[3];
-    // "Basic dXNlcjpwYXNz", not "Basic settings": a credential holds a digit, a sign of base64, or capitals inside
-    let credential = value.contains(|c: char| c.is_ascii_digit() || "=+/".contains(c)) || value.chars().skip(1).any(|c| c.is_ascii_uppercase());
-    if credential { format!("{}{}{MASK}", &found[1], &found[2]) } else { found[0].to_owned() }
-}
-
-fn long_run(found: &Captures<'_, str>) -> String {
-    let run = &found[0];
-    let mixed = run.contains(|c: char| c.is_ascii_uppercase()) && run.contains(|c: char| c.is_ascii_lowercase()) && run.contains(|c: char| c.is_ascii_digit());
-    if mixed { MASK.to_owned() } else { run.to_owned() }
-}
-
-/// Each shape a key takes in a text, and what is left of it. Run in this order: the widest shapes first.
-static RULES: LazyLock<Vec<(Regex, Shown)>> = LazyLock::new(|| {
-    use Shown::{As, Judged};
-    // JavaScript's `\b` before and after a word, which knows ASCII letters alone
-    let start = r"(?<![A-Za-z0-9_])";
-    let end = r"(?![A-Za-z0-9_])";
-    let space = format!("[{SPACES}]");
-    let name = r"[A-Za-z0-9_.-]*(?:key|token|secret|password|passwd|pwd|pass|auth(?!or)|cookie|credential|signature)[A-Za-z0-9_.-]*";
-    [
-        (r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)".to_owned(), As(MASK)),
-        // headers: what follows them is a key whatever its shape
-        (format!(r"(?i){start}((?:proxy-)?authorization|set-cookie|cookie|x-api-key|api-key)({space}*:{space}*)[^\r\n]+"), As("$1$2•••")),
-        (format!(r"(?i){start}(bearer)({space}+)[A-Za-z0-9._~+/=-]{{6,}}"), As("$1$2•••")),
-        (format!(r"{start}(Basic|Token)({space}+)([A-Za-z0-9._~+/-]{{6,}}=*)"), Judged(basic)),
-        // https://user:password@host
-        (format!(r"(?i){start}([a-z][a-z0-9+.-]*://[^{SPACES}/:@]+:)[^{SPACES}/@]+@"), As("$1•••@")),
-        // Snowkite's own addresses with a key in them (server/src/web/http/mod.rs, `logged_path`)
-        (format!(r#"(/(?:mcp|secrets|hooks)/[^/{SPACES}?#'"]+/|/browser/[^/{SPACES}?#'"]+/(?:cdp|shared)/)[^/{SPACES}?#'"&)]+"#), As("$1•••")),
-        // "token": "value", and secret=value in an address, a command line or an environment
-        (format!(r#"(?i)("{name}"{space}*:{space}*")[^"]*"#), As("$1•••")),
-        (format!(r#"(?i)(?<![A-Za-z0-9_.-])({name}=)("?)[^{SPACES}&"'#,;]+"#), As("$1$2•••")),
-        // the shapes of well-known keys
-        (format!(r"{start}sk-[A-Za-z0-9_-]{{16,}}"), As(MASK)),
-        (format!(r"{start}(?:ghp|gho|ghs|ghu|ghr)_[A-Za-z0-9]{{20,}}|{start}github_pat_[A-Za-z0-9_]{{20,}}"), As(MASK)),
-        (format!(r"{start}xox[abprs]-[A-Za-z0-9-]{{10,}}"), As(MASK)),
-        (r"(?<![0-9])[0-9]{6,}:[A-Za-z0-9_-]{30,}".to_owned(), As(MASK)),
-        (format!(r"{start}(?:AKIA|ASIA)[A-Z0-9]{{16}}{end}"), As(MASK)),
-        (format!(r"{start}eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*"), As(MASK)),
-        // anything random enough to be one: a long hex, or a long base64 run mixing capitals, small letters and digits
-        (r"(?<![A-Za-z0-9])[A-Fa-f0-9]{32,}(?![A-Za-z0-9])".to_owned(), As(MASK)),
-        (r"(?<![A-Za-z0-9_+-])[A-Za-z0-9_+-]{40,}={0,2}".to_owned(), Judged(long_run)),
-    ]
-    .into_iter()
-    .map(|(pattern, shown)| (compiled(&pattern), shown))
-    .collect()
-});
-
-/// A home folder in any user's place on macOS, Linux or Windows (/Users/name, /home/name, C:\Users\name).
-static ANY_HOME: LazyLock<Regex> = LazyLock::new(|| {
-    compiled(&format!(r#"(?<![A-Za-z0-9_])[A-Za-z]:[\\/][Uu][Ss][Ee][Rr][Ss][\\/][^\\/{SPACES}'"`:;,)]+|(?<![A-Za-z0-9_.:/~-])/(?:Users|home)/[^/{SPACES}'"`:;,)]+"#))
-});
-
-/// `home` wherever it starts a path, written with either slash (and in any case, for a Windows one).
-fn home_pattern(home: &str) -> Option<Regex> {
-    let trimmed = home.trim_end_matches(['\\', '/']);
-    if js::len(trimmed) < 2 {
-        return None;
-    }
-    let windows = trimmed.contains('\\') || matches!(trimmed.as_bytes(), [letter, b':', ..] if letter.is_ascii_alphabetic());
-    let parts: Vec<_> = trimmed.split(['\\', '/']).enumerate().filter(|(at, part)| *at == 0 || !part.is_empty()).map(|(_, part)| fancy_regex::escape(part)).collect();
-    let flags = if windows { "(?i)" } else { "" };
-    let source = parts.join(r"[\\/]+");
-    Regex::new(&format!(r#"{flags}{source}(?![^\\/{SPACES}'"`:;,)])"#)).ok()
-}
-
-/// `value` in base64, without padding.
-fn base64_of(value: &str) -> String {
-    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(value.len().div_ceil(3) * 4);
-    for chunk in value.as_bytes().chunks(3) {
-        let mut three = [0; 3];
-        three[..chunk.len()].copy_from_slice(chunk);
-        let bits = u32::from_be_bytes([0, three[0], three[1], three[2]]);
-        out.extend((0..=chunk.len()).map(|at| char::from(DIGITS[(bits >> (18 - 6 * at)) as usize & 63])));
-    }
-    out
-}
-
-/// How a value shows in a text: as it is, in an address, inside a JSON string, in base64 and base64url (without padding).
-fn writings_of(value: &str) -> [String; 5] {
-    let mut in_address = String::new();
-    for byte in value.bytes() {
-        if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) {
-            in_address.push(char::from(byte));
-        } else {
-            in_address.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    let quoted = serde_json::Value::from(value).to_string();
-    let base64 = base64_of(value);
-    let url_safe = base64.replace('+', "-").replace('/', "_");
-    [value.to_owned(), in_address, quoted[1..quoted.len() - 1].to_owned(), base64, url_safe]
-}
-
-/// The writings of the known values, ready to be looked for. It has no Debug: it holds the keys.
-struct Masker {
-    /// longest first, so that one holding another goes whole, each with whether it must stand alone
-    writings: Vec<(String, bool)>,
-    /// which pairs of bytes a writing starts with, to pass over every other place of a long text at once
-    starts: Vec<bool>,
-}
-
-fn pair(bytes: &[u8]) -> usize {
-    usize::from(bytes[0]) << 8 | usize::from(bytes[1])
-}
-
-impl Masker {
-    /// `short` false: the values of 2 or 3 characters are left. A 1-character value is never looked for: it would mask
-    /// every such letter of the text.
-    fn new(known: &[impl AsRef<str>], short: bool) -> Self {
-        let shortest = if short { SHORT_KNOWN_LENGTH } else { MIN_KNOWN_LENGTH };
-        let mut writings: Vec<String> =
-            known.iter().map(AsRef::as_ref).filter(|value| js::len(value) >= shortest).flat_map(writings_of).filter(|writing| js::len(writing) >= shortest).collect();
-        writings.sort_by(|a, b| js::len(b).cmp(&js::len(a)).then_with(|| a.cmp(b)));
-        writings.dedup();
-        let mut starts = vec![false; 1 << 16];
-        for writing in &writings {
-            // two characters at least, so two bytes
-            starts[pair(writing.as_bytes())] = true;
-        }
-        let writings = writings.into_iter().map(|writing| (js::len(&writing) < MIN_KNOWN_LENGTH, writing)).map(|(alone, writing)| (writing, alone)).collect();
-        Self { writings, starts }
-    }
-
-    /// One pass over the text: at each place, the longest writing that is there.
-    fn mask<'a>(&self, text: &'a str) -> Cow<'a, str> {
-        let bytes = text.as_bytes();
-        let token = |byte: Option<&u8>| byte.is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'_' || *byte == b'-');
-        let mut out = String::new();
-        let (mut copied, mut at) = (0, 0);
-        let last = if self.writings.is_empty() { 0 } else { bytes.len().saturating_sub(1) };
-        while at < last {
-            let here = |(writing, alone): &&(String, bool)| {
-                bytes[at..].starts_with(writing.as_bytes()) && !(*alone && (token(at.checked_sub(1).map(|before| &bytes[before])) || token(bytes.get(at + writing.len()))))
-            };
-            match self.starts[pair(&bytes[at..])].then(|| self.writings.iter().find(here)).flatten() {
-                Some((writing, _)) => {
-                    // a writing starts with a character's first byte, so these are boundaries
-                    out.push_str(&text[copied..at]);
-                    out.push_str(MASK);
-                    at += writing.len();
-                    copied = at;
-                }
-                None => at += 1,
-            }
-        }
-        if copied == 0 {
-            return Cow::Borrowed(text);
-        }
-        out.push_str(&text[copied..]);
-        Cow::Owned(out)
-    }
-}
-
-/// `text` with every value of `known`, however it is written (in an address, in JSON, in base64), replaced by MASK.
-/// `short` false: the values of 2 or 3 characters are left, for a text the user reads as it is (a toast on screen).
-pub fn mask_known(text: &str, known: &[impl AsRef<str>], short: bool) -> String {
-    Masker::new(known, short).mask(text).into_owned()
-}
-
-/// The text the rules work on: at most twice MAX_LOG_TEXT (masking shortens it; the final cut comes after). It is cut at
-/// the last whitespace before that, so a key-like run, which holds none, is never split and left half unmasked; with no
-/// whitespace in the last CUT_MARGIN characters, those are dropped.
-fn cut_before_rules(text: &str) -> &str {
-    let limit = MAX_LOG_TEXT * 2;
-    if text.len() <= limit {
-        return text;
-    }
-    let (mut units, mut space, mut margin) = (0, None, 0);
-    for (at, c) in text.char_indices() {
-        if units <= limit - CUT_MARGIN {
-            margin = at;
-        } else if js::is_space(c) {
-            space = Some(at);
-        }
-        units += c.len_utf16();
-        if units > limit {
-            return &text[..space.unwrap_or(margin)];
-        }
-    }
-    text
-}
-
-/// `redact` with the known values and the home turned into patterns once, for many texts. It has no Debug: it holds
-/// the keys.
-pub struct Redactor {
-    known: Masker,
-    home: Option<Regex>,
-}
-
-impl Redactor {
-    pub fn new(known: &[impl AsRef<str>], home: Option<&str>) -> Self {
-        Self { known: Masker::new(known, true), home: home.and_then(home_pattern) }
-    }
-
-    pub fn redact(&self, text: &str) -> String {
-        // the known values first, on the whole text (one linear pass), so the cut never splits one, even over several lines
-        let masked = self.known.mask(text);
-        let mut out = cut_before_rules(&masked).to_owned();
-        let homes = self.home.iter().chain([&*ANY_HOME]).map(|home| (home, &Shown::As("~")));
-        for (pattern, shown) in homes.chain(RULES.iter().map(|(pattern, shown)| (pattern, shown))) {
-            let replaced = match shown {
-                Shown::As(template) => pattern.try_replacen(&out, 0, *template),
-                Shown::Judged(judge) => pattern.try_replacen(&out, 0, judge),
-            };
-            match replaced {
-                Ok(Cow::Owned(next)) => out = next,
-                Ok(Cow::Borrowed(_)) => {}
-                // a rule that gives up has not looked everywhere: nothing of the text may show
-                Err(_) => return MASK.to_owned(),
-            }
-        }
-        if js::len(&out) > MAX_LOG_TEXT { format!("{}…", js::slice(&out, 0, MAX_LOG_TEXT)) } else { out }
-    }
-}
-
-/// `text` with every value of `known` and every key-like run replaced by MASK, the home folder (`home`, and any user's
-/// home folder) by "~", cut to MAX_LOG_TEXT.
-pub fn redact(text: &str, known: &[impl AsRef<str>], home: Option<&str>) -> String {
-    Redactor::new(known, home).redact(text)
-}
+pub use shared::lists::redact::*;
 
 #[cfg(test)]
 mod tests {
     use std::time::Instant;
 
-    use super::js;
     use super::*;
+    use crate::rules::js;
 
     /// masks every shape of key, keeping what surrounds it
     #[test]
@@ -366,8 +115,8 @@ mod tests {
         let cases = [
             ("URL-encoded", "GET /?q=p%40ss%20w%C3%B6rd%22%2F%2B failed".to_owned()),
             ("JSON-escaped", format!("body {{\"value\":{}}} refused", serde_json::to_string(key).expect("a text"))),
-            ("base64", format!("header {} refused", base64_of(key))),
-            ("base64url", format!("path /x/{} refused", base64_of(key).replace('+', "-").replace('/', "_"))),
+            ("base64", "header cEBzcyB3w7ZyZCIvKw refused".to_owned()),
+            ("base64url", "path /x/cEBzcyB3w7ZyZCIvKw refused".to_owned()),
         ];
         for (name, text) in cases {
             let shown = redact(&text, &[key], None);
@@ -452,7 +201,7 @@ mod tests {
     fn writes_base64_as_btoa_does() {
         // node -e 'for (const v of ["", "f", "fo", "foo", "p@ss wörd\\"/+"]) console.log(Buffer.from(v).toString("base64"))'
         for (value, written) in [("", ""), ("f", "Zg"), ("fo", "Zm8"), ("foo", "Zm9v"), ("p@ss wörd\"/+", "cEBzcyB3w7ZyZCIvKw")] {
-            assert_eq!(base64_of(value), written, "{value}");
+            assert_eq!(writings_of(value)[3], written, "{value}");
         }
     }
 }

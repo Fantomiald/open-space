@@ -29,7 +29,7 @@ use snowkite_core::state::{Change, layout, store};
 use snowkite_core::words::t;
 
 pub use self::page::{Shown, page, preview, refresh, shown};
-pub use self::settings::{picker, settings, takes_escape};
+pub use self::settings::{cut, picker, settings, takes_escape};
 use crate::icons::tools::mod_mark;
 use crate::kit::shown::skeleton;
 use crate::kit::{Button, Dialog, Tone, icon_button};

@@ -77,7 +77,7 @@ fn typed(app: &mut Snowkite, id: &str, step: &str, what: Text, tx: &mut Tx) {
         let team = &board.draft.as_ref()?.input;
         let typing = board.ui.texts.get_mut(&what)?;
         let next = what.write(team, step, &typing.edit.text);
-        typing.typed(what, &what.read(&next, step));
+        typing.typed(what.loose(), &what.read(&next, step));
         (next != *team).then_some(next)
     });
     if let Some(next) = next.flatten() {

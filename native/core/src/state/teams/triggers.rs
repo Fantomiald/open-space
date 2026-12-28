@@ -1,21 +1,12 @@
-//! What the Automates screen shows of a trigger (`src/state/triggers.ts`). The clock and the time zone are given.
+//! What the Automates screen shows of a trigger (`src/state/triggers.ts`).
 
 use std::cmp::Ordering;
 
-use jiff::tz::TimeZone;
 use serde_json::json;
 
-use crate::protocol::{RunEnd, RunOutcome, Script, Session, SessionState, TriggerInput, TriggerKind, TriggerRun, TriggerScript};
-use crate::rules::cron::{next_cron_run, parse_cron};
+use crate::protocol::{RunEnd, RunOutcome, Script, Session, SessionState, TriggerInput, TriggerRun, TriggerScript};
 use crate::rules::scripts::DEFAULT_SCRIPT_MINUTES;
 use crate::rules::triggers::changed_fields;
-
-/// When a cron trigger starts next: `Some(None)` when its schedule never comes, `None` when it is not a valid cron
-/// (or a webhook).
-pub fn next_start(kind: &TriggerKind, cron: &str, now: f64, zone: &TimeZone) -> Option<Option<f64>> {
-    let cron = parse_cron(cron).filter(|_| *kind == TriggerKind::Cron)?;
-    Some(next_cron_run(&cron, now, zone))
-}
 
 /// What became of a run: one that started a session is at work, waits for a go, or is over. `Nothing`: its script
 /// found nothing to do.
@@ -82,11 +73,6 @@ pub fn run_action(run: &TriggerRun, session: Option<&Session>, cancels: bool) ->
         _ if session.is_some() => Some(RunAction::Open),
         _ => run.script.as_ref().map(|_| RunAction::Output),
     }
-}
-
-/// The last `max` firings of one trigger, newest first.
-pub fn runs_of<'a>(runs: &'a [TriggerRun], trigger: &str, max: usize) -> Vec<&'a TriggerRun> {
-    runs.iter().filter(|run| run.trigger_id == trigger).take(max).collect()
 }
 
 /// The choice of what a trigger starts that stands for a script run alone; the others are "" (a session) and pipeline

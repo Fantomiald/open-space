@@ -32,13 +32,6 @@ fn each_step_one_column_after_those_it_waits_for() {
     assert!(spots[LEAD][1] < spots["a"][1]);
 }
 
-/// flowSpots keeps a saved spot
-#[test]
-fn a_saved_spot_is_kept() {
-    let moved = place_member(&team(vec![member("a", &[])]), "a", spot(900.0, 40.0));
-    assert_eq!(spots(&moved)["a"], [900.0, 40.0]);
-}
-
 /// linkAfter adds a wait, refuses loops, and the start link clears waits
 #[test]
 fn a_link_adds_a_wait() {
@@ -72,20 +65,6 @@ fn a_library_agent_joins_under_its_name() {
     let joined: Vec<_> = twice.members.iter().map(|each| (each.name.as_str(), each.agent.as_deref())).collect();
     assert_eq!(joined, [("Lulu", Some("designer")), ("Lulu 2", Some("designer"))]);
     assert_eq!(id, twice.members[1].id);
-}
-
-/// moving one card keeps the lead, the launch and the other agents where they were
-#[test]
-fn moving_one_card_keeps_the_others() {
-    let team = team(vec![member("m1", &[]), member("m2", &[]), member("m3", &["m1"])]);
-    let before = spots(&team);
-    let moved = place_member(&team, "m1", spot(-400.0, 900.0));
-    let after = spots(&moved);
-    assert_eq!(after["m1"], [-400.0, 900.0]);
-    for id in [LEAD, START, "m2", "m3"] {
-        assert_eq!(after[id], before[id], "{id}");
-    }
-    assert!(parsed(&moved).start.is_some());
 }
 
 /// uprightSpots stacks the lead, the launch and each step in one centred column, parallel steps side by side
@@ -126,7 +105,8 @@ fn an_agent_added_inserted_and_paused() {
     let between = insert_between(&team, "m1", "m2", member("m3", &[]));
     assert_eq!(after(&between, "m2"), ["m3"]);
     assert_eq!(after(&between, "m3"), ["m1"]);
-    let pinned = place_member(&team, "m1", spot(0.0, 0.0));
+    let mut pinned = team.clone();
+    pinned.members[0].spot = Some(spot(0.0, 0.0));
     let moved = insert_between(&pinned, "m1", "m2", member("m3", &[]));
     let at = spots(&pinned)["m2"];
     let now = spots(&moved);

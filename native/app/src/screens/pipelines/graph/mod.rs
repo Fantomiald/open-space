@@ -143,13 +143,13 @@ pub fn change(app: &mut Snowkite, team: &str, next: TeamInput, field: Option<&st
             sync(board, app);
         }
     });
-    tell_page(app, team, field, tx);
+    tell_page(app, team, tx);
 }
 
 /// The canvas and the settings of its page show one pipeline: what changed here is told there.
-fn tell_page(app: &mut Snowkite, team: &str, field: Option<&str>, tx: &mut Tx) {
+fn tell_page(app: &mut Snowkite, team: &str, tx: &mut Tx) {
     if let Some(next) = draft(app, team).cloned() {
-        page::from_canvas(app, team, &next, field, tx);
+        page::from_canvas(app, team, &next, tx);
     }
 }
 
@@ -236,7 +236,7 @@ fn step_back(app: &mut Snowkite, id: &str, back: bool, tx: &mut Tx) {
             sync(board, app);
         }
     });
-    tell_page(app, id, None, tx);
+    tell_page(app, id, tx);
 }
 
 /// Another step like this one, open.

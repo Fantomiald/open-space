@@ -76,12 +76,6 @@ pub fn context_of(request: &CacheRequest) -> f64 {
     request.read.0 + request.write.0 + request.uncached.0 + request.output.0
 }
 
-/// The share of what was sent that was read from the cache, 0 to 1 (0 when nothing was sent).
-pub fn hit_rate(read: f64, write: f64, uncached: f64) -> f64 {
-    let sent = read + write + uncached;
-    if sent > 0.0 { read / sent } else { 0.0 }
-}
-
 fn written(tokens: f64, ttl: &CacheTtl) -> Tokens {
     let mut written = Tokens::default();
     let kind = if *ttl == CacheTtl::OneHour { &mut written.cache_write_1h } else { &mut written.cache_write_5m };
@@ -91,21 +85,6 @@ fn written(tokens: f64, ttl: &CacheTtl) -> Tokens {
 
 fn read_back(tokens: f64) -> Tokens {
     Tokens { cache_read: Num(tokens), ..Tokens::default() }
-}
-
-/// What the next message costs before its own words, in dollars at list prices.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct NextCost {
-    pub warm: f64,
-    pub cold: f64,
-}
-
-/// `warm` while the cache lasts (the conversation read, the last answer written), `cold` once it expired (all of it written
-/// again).
-pub fn next_cost(request: &CacheRequest, ttl: &CacheTtl) -> NextCost {
-    let prefix = context_of(request);
-    let warm = Tokens { cache_read: Num(prefix - request.output.0), ..written(request.output.0, ttl) };
-    NextCost { warm: cost_of(&request.model, &warm, request.fast, None), cold: cost_of(&request.model, &written(prefix, ttl), request.fast, None) }
 }
 
 /// Why `request` wrote again what `previous` left in the cache, if it did.
@@ -346,24 +325,6 @@ mod tests {
         let kept: Vec<f64> = cache.requests.iter().map(|each| each.at.0 / MINUTE).collect();
         assert_eq!(kept, [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0]);
         assert_eq!((cache.totals.requests.0, cache.totals.read.0, cache.totals.write.0), (12.0, 11_000.0, 1110.0));
-    }
-
-    /// prices the next message warm (the conversation read, the last answer written) and cold (all of it written)
-    #[test]
-    fn prices_the_next_message() {
-        let last = answered(90_000.0, 10_000.0, 1000.0);
-        let hour = next_cost(&last, &CacheTtl::OneHour);
-        close(Some(hour.warm), 0.028); // 100 000 read at $0.20 + 1 000 written at $8
-        close(Some(hour.cold), 0.808); // 101 000 written at $8
-        close(Some(next_cost(&last, &CacheTtl::FiveMinutes).cold), 0.505);
-        close(Some(next_cost(&CacheRequest { fast: true, ..last }, &CacheTtl::OneHour).cold), 1.616);
-    }
-
-    /// gives the share read from the cache, nothing sent being none
-    #[test]
-    fn gives_the_share_read_from_the_cache() {
-        assert_eq!(hit_rate(75.0, 20.0, 5.0), 0.75);
-        assert_eq!(hit_rate(0.0, 0.0, 0.0), 0.0);
     }
 
     /// reads back a saved cache, leaving out what is not one

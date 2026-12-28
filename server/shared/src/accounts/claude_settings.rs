@@ -10,16 +10,6 @@ use serde_json::{Map, Value};
 use super::js;
 use crate::types::{ClaudeSettings, ClaudeSwitch, InboundPolicy, WorkflowSize};
 
-/// The on/off settings, by their settings.json key.
-pub const CLAUDE_SWITCHES: [ClaudeSwitch; 7] = [
-    ClaudeSwitch::AlwaysThinkingEnabled,
-    ClaudeSwitch::AutoCompactEnabled,
-    ClaudeSwitch::AutoContinueAtUsageLimit,
-    ClaudeSwitch::EnableWorkflows,
-    ClaudeSwitch::WorkflowKeywordTriggerEnabled,
-    ClaudeSwitch::EnableArtifact,
-    ClaudeSwitch::UseAutoModeDuringPlan,
-];
 pub const WORKFLOW_SIZES: [WorkflowSize; 4] = [WorkflowSize::Small, WorkflowSize::Medium, WorkflowSize::Large, WorkflowSize::Unrestricted];
 /// What a session does with a message from another Claude Code session of the machine.
 pub const INBOUND_POLICIES: [InboundPolicy; 3] = [InboundPolicy::Accept, InboundPolicy::Hold, InboundPolicy::Refuse];

@@ -15,14 +15,6 @@ pub fn is_color(code: &str) -> bool {
     code.strip_prefix('#').is_some_and(|hex| matches!(hex.len(), 3 | 6 | 8) && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
 }
 
-/// Whether a code block is a diagram to draw: only once it is closed. `raw` is the block with its fences.
-pub fn is_diagram(language: &str, raw: &str) -> bool {
-    let end = raw.trim_end();
-    let start = end.trim_end_matches('`');
-    let start = if end.len() - start.len() >= 3 { start } else { end.trim_end_matches('~') };
-    language.eq_ignore_ascii_case("mermaid") && end.len() - start.len() >= 3 && start.trim_end_matches([' ', '\t']).ends_with('\n')
-}
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Callout {
     Note,
