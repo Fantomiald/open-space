@@ -69,7 +69,7 @@ La dernière ligne compte : sans elle, Snowkite s'arrête quand tu fermes SSH et
 
 `OFFICE_ROOTS` est la liste des dossiers où les sessions peuvent travailler, séparés par `:`. Les dossiers doivent exister.
 
-Le service ne lit pas les réglages de ton shell (`.bashrc`). Son `PATH` doit contenir le dossier de chaque programme que Snowkite lance : ton agent (`command -v claude`), et [Node.js](#ce-qui-demande-encore-nodejs) si tu te sers de ce qui le demande. Une variable dont une session a besoin se met dans le fichier sur une autre ligne `Environment=`, et son nom dans `OFFICE_ENV_PASSTHROUGH`. Après avoir changé le fichier, lance `systemctl --user daemon-reload`, puis `systemctl --user restart snowkite`.
+Le service ne lit pas les réglages de ton shell (`.bashrc`). Son `PATH` doit contenir le dossier de chaque programme que Snowkite lance : ton agent (`command -v claude`), et [Node.js](#ce-qui-demande-encore-nodejs) si un script, un serveur MCP ou un agent à toi l'appelle. Une variable dont une session a besoin se met dans le fichier sur une autre ligne `Environment=`, et son nom dans `OFFICE_ENV_PASSTHROUGH`. Après avoir changé le fichier, lance `systemctl --user daemon-reload`, puis `systemctl --user restart snowkite`.
 
 | Pour | Commande |
 |---|---|
@@ -164,7 +164,7 @@ mv ~/Library/LaunchAgents/local.atrium.plist ~/snowkite/npm.plist
 3. Écris le nouveau service avec le bloc de [Linux](#le-laisser-tourner-sous-linux) ou d'[un Mac](#le-laisser-tourner-sur-un-mac). Si ton ancien fichier avait d'autres lignes (`Environment=`, d'autres dossiers dans `OFFICE_ROOTS`, un `PORT`, un `OFFICE_DIR`), reporte-les dans le nouveau.
 4. Vérifie que tes sessions sont là.
 
-Node.js peut rester : voir [ce qui le demande encore](#ce-qui-demande-encore-nodejs). Si tu gardes Node.js d'un gestionnaire de versions, ajoute son dossier au `PATH` du service.
+Node.js peut rester : voir [ce qui le demande encore](#ce-qui-demande-encore-nodejs). Si tu gardes Node.js d'un gestionnaire de versions et que tes scripts, serveurs MCP ou agents à toi l'appellent, ajoute son dossier au `PATH` du service.
 
 Pour revenir, remets ta copie et redémarre :
 
@@ -186,7 +186,7 @@ Sans service, arrête `npm start` avec Ctrl+C et lance `~/snowkite/current/snowk
 
 ## Compiler depuis le code
 
-Il te faut Git, [Rust](https://rustup.rs) 1.91 ou plus récent pour le serveur, un compilateur C et un éditeur de liens (`build-essential` sur Debian et Ubuntu, `xcode-select --install` sur un Mac), et [Node.js](https://nodejs.org/en/download) 22.18 ou plus récent, qui ne sert qu'à construire la page : ce que tu obtiens ne l'utilise pas.
+Il te faut Git, [Rust](https://rustup.rs) 1.91 ou plus récent pour le serveur, un compilateur C et un éditeur de liens (`build-essential` sur Debian et Ubuntu, `xcode-select --install` sur un Mac), et [Node.js](https://nodejs.org/en/download) 22.18 ou plus récent, qui ne sert qu'à construire la page : ce que tu obtiens ne l'utilise pas. La première compilation télécharge aussi les bibliothèques de la dictée, une dizaine de Mo, depuis les versions publiées de [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) sur GitHub.
 
 ```bash
 git clone https://github.com/Fantomiald/snowkite.git
@@ -211,12 +211,11 @@ Pas le serveur. Ceci, oui, et se sert du Node.js de l'ordinateur, avec l'app Sno
 
 | Quoi | Pourquoi | Sans Node.js |
 |---|---|---|
-| Codex | Son adaptateur est un script pour Node.js 18 ou plus récent. La commande `codex` est nécessaire aussi. | Codex n'est pas proposé. |
-| Le navigateur d'une session | Il passe par le [serveur MCP de Playwright](https://github.com/microsoft/playwright-mcp), lancé avec `npx`. Chrome ou Chromium est nécessaire aussi. | La session n'a pas de navigateur, et le journal du serveur dit pourquoi. |
+| Codex | Son adaptateur est un script pour Node.js 18 ou plus récent. La commande `codex` est nécessaire aussi. | Codex reste dans la liste et dit qu'il lui faut Node.js. |
+| Le navigateur d'une session | Il passe par le [serveur MCP de Playwright](https://github.com/microsoft/playwright-mcp), lancé avec `npx` : ton Node.js (20 ou plus récent) doit le fournir. Chrome ou Chromium est nécessaire aussi. | La session n'a pas de navigateur pour son agent, et son onglet Navigateur dit pourquoi. |
 | Le simulateur iOS (Mac avec puce Apple et Xcode) | [serve-sim](https://github.com/EvanBacon/serve-sim), qui montre un appareil et le touche, est un paquet pour Node.js 20 ou plus récent. L'app et l'archive de ces Mac le contiennent. | L'appareil ne s'affiche pas, et Snowkite dit pourquoi. Le reste marche. |
-| La dictée, le micro d’un champ de message | Son moteur, [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), est un paquet pour Node.js 18 ou plus récent. L'app et l'archive le contiennent. Le modèle est téléchargé au clic sur **Installer**. | Le téléchargement du modèle n'est pas proposé, ce que tu dictes n'est pas écrit, et le journal du serveur dit pourquoi. Le reste marche. |
 | Un script à toi (d'un déclencheur ou d'une étape de pipeline) qui appelle `node` ou `npm` | C'est ta commande. | Il échoue, avec le message du shell. |
 
 De même pour un serveur MCP ou un agent à toi lancé avec `node` ou `npx`. Claude Code, installé avec son propre installeur, n'en demande pas.
 
-`npx` et `node` sont cherchés dans le `PATH` avec lequel Snowkite a été lancé : celui du service, si tu en as un. L'app Snowkite sur Mac prend le `PATH` de ton shell de connexion. Le Node.js des paquets de Debian et d'Ubuntu peut être trop vieux pour le navigateur ; [NodeSource](https://github.com/nodesource/distributions) en a des récents.
+Pour ce que Snowkite lance lui-même (Codex, le navigateur, le simulateur iOS), Node.js est cherché dans le `PATH` avec lequel Snowkite a été lancé (celui du service, si tu en as un ; l'app Snowkite sur Mac prend le `PATH` de ton shell de connexion), dans `/opt/homebrew/bin` et `/usr/local/bin`, puis parmi les versions installées par nvm, fnm, Volta, asdf et mise. Tu viens de l'installer ? **Vérifier à nouveau** relance la recherche. Tes scripts, serveurs MCP et agents à toi ne trouvent `node` et `npx` que dans ce `PATH`. Le Node.js des paquets de Debian et d'Ubuntu peut être trop vieux pour le navigateur ; [NodeSource](https://github.com/nodesource/distributions) en a des récents.

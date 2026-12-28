@@ -365,7 +365,7 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
         "launchTeam" => M::LaunchTeam {
             id: team()?,
             task: head(raw["task"].as_str()?, MAX_TEAM_TASK),
-            account: matching(&raw["account"], |account| account == "main" || is_account_id(account)),
+            account: matching(&raw["account"], |account| account.is_empty() || account == "main" || is_account_id(account)),
         },
         "approveTeamMember" => M::ApproveTeamMember {
             run_id: run()?,

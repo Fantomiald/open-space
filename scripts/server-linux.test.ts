@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -41,6 +43,22 @@ test('says in one line that Docker is missing', { skip: process.platform === 'wi
   const run = spawnSync(process.execPath, [SCRIPT, 'x64'], { encoding: 'utf8', env: { PATH: path.dirname(SCRIPT) } });
   assert.equal(run.status, 1);
   assert.equal(run.stderr, 'Docker is needed to try the server on Linux, and `docker` was not found.\n');
+});
+
+test('cargo is given the speech libraries, and both programs are read and started', { skip: process.platform === 'win32' }, (t) => {
+  const folder = mkdtempSync(path.join(os.tmpdir(), 'snowkite-server-linux-test-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const docker = path.join(folder, 'docker');
+  writeFileSync(docker, '#!/bin/sh\necho "$*" >> "$SAID"\ncase "$*" in *objdump*) echo "(GLIBC_2.34)";; esac\n');
+  chmodSync(docker, 0o755);
+  const said = path.join(folder, 'said');
+  const run = spawnSync(process.execPath, [SCRIPT, 'x64'], { encoding: 'utf8', env: { ...process.env, DOCKER: docker, SAID: said } });
+  assert.equal(run.status, 0, run.stderr);
+  const asked = readFileSync(said, 'utf8');
+  // fetched before the first cargo command, and exported to them all
+  assert.match(asked, /SHERPA_ONNX_LIB_DIR=\$\(node scripts\/speech-engines\.mjs [^\n]*\nexport SHERPA_ONNX_LIB_DIR\n[\s\S]*cargo clippy/);
+  for (const program of ['snowkite-server', 'snowkite-dictation']) assert.match(asked, new RegExp(`objdump -T /target/release/${program}\\n`));
+  for (const system of ['debian:12', 'ubuntu:22.04']) assert.match(asked, new RegExp(`${system} .*/target/release/snowkite-dictation`));
 });
 
 // Docker passes Ctrl+C on to the first process of the container alone: a shell that waits for a step would go on

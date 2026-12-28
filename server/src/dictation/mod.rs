@@ -1,6 +1,6 @@
 //! What is dictated, heard on this computer: a model installed at the user's click (model.rs), and a process of its own
-//! that hears with it (native/package/dictation-host.mjs, sherpa-onnx inside), started when the microphone is opened and stopped
-//! once nobody talks.
+//! that hears with it (snowkite-dictation, server/dictation, sherpa-onnx inside), started when the microphone is opened and
+//! stopped once nobody talks.
 
 pub mod model;
 
@@ -24,14 +24,13 @@ use url::Url;
 
 use crate::base::json::{self, Value};
 use crate::base::{environment::Environment, net};
-use crate::i18n::st;
-use crate::simulators::host::{Host, NodeHost};
+use crate::simulators::host::{Host, ProgramHost};
 use model::{Problem, Store};
 
 const START: Duration = Duration::from_secs(60);
 const HEAR: Duration = Duration::from_secs(120);
 pub const IDLE: Duration = Duration::from_secs(5 * 60);
-/// what the model variable is named for the process (native/package/dictation-host.mjs)
+/// what the model variable is named for the process (server/dictation)
 pub const MODEL_VARIABLE: &str = "DICTATION_MODEL";
 
 /// Why a recording was not heard.
@@ -44,17 +43,14 @@ pub enum HearError {
 
 /// What the HTTP server asks of the dictation.
 pub trait Dictates {
-    /// `runs_here`: as [`Self::runs_here`] just said. What cannot run is told as such, its model installed or not.
-    fn status(&self, can_install: bool, runs_here: bool) -> DictationModel;
-    /// Whether this computer can run it at all: there is nothing to install on one that cannot.
-    fn runs_here(&self) -> LocalBoxFuture<'static, bool>;
+    fn status(&self, can_install: bool) -> DictationModel;
     fn install(&self);
     fn cancel_install(&self);
     fn warm(&self);
     fn hear(&self, speech: Vec<u8>, rate: u32) -> LocalBoxFuture<'static, Result<String, HearError>>;
 }
 
-/// What the process gets of the environment: enough for its Node, none of the user's keys.
+/// What the process gets of the environment: enough to run, none of the user's keys.
 pub fn host_environment(source: &Environment, model: &Path) -> Vec<(String, String)> {
     let kept = ["PATH", "HOME", "USERPROFILE", "TMPDIR", "TEMP", "TMP", "SystemRoot", "LANG"];
     let mut environment: Vec<(String, String)> = kept.iter().filter_map(|name| Some(((*name).to_owned(), source.get(*name)?.clone()))).collect();
@@ -62,17 +58,13 @@ pub fn host_environment(source: &Environment, model: &Path) -> Vec<(String, Stri
     environment
 }
 
-/// The helper's script, as it lies beside the program; in the repository, where its sources are.
-const HOST_SCRIPT: &str = "dictation-host.mjs";
-
-/// The dictation of this computer: its model under `data`, its process run by the computer's own Node.
+/// The dictation of this computer: its model under `data`, heard by the program that lies beside this one.
 pub fn of_this_computer(data: &Path, env: &Environment, home: &str, log: Box<dyn Fn(&str)>) -> Rc<Dictation> {
     let store = Rc::new(model::ModelStore::new(data.join("dictation").join("parakeet-ultra"), env));
-    let beside = std::env::current_exe().ok().and_then(|program| Some(program.parent()?.join(HOST_SCRIPT))).filter(|script| script.is_file());
-    let script = beside.unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../native/package").join(HOST_SCRIPT));
-    let system = ["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from).to_vec();
-    let needs_node = || st().dictation_needs_node.to_owned();
-    let host: Rc<dyn Host> = Rc::new(NodeHost::new(script, env.clone(), PathBuf::from(home), system, host_environment(env, &store.folder), needs_node));
+    let name = format!("snowkite-dictation{}", std::env::consts::EXE_SUFFIX);
+    // never the name alone, which would be looked for in the PATH
+    let program = std::env::current_exe().unwrap_or_else(|_| data.join("snowkite-server")).with_file_name(name);
+    let host: Rc<dyn Host> = Rc::new(ProgramHost::new(program, PathBuf::from(home), host_environment(env, &store.folder)));
     Dictation::new(store, host, log, IDLE)
 }
 
@@ -187,11 +179,13 @@ impl Dictation {
         }));
         let (host, me) = (self.host.clone(), self.me.borrow().clone());
         let starting = spawn_local(async move {
-            let address = match timeout(START, started).await {
+            let mut started = started;
+            let address = match timeout(START, &mut started).await {
                 Ok(address) => address,
+                // ended, then asked what it has to say of it: its host names the program
                 Err(_) => {
                     host.stop();
-                    Err("the dictation host did not start".to_owned())
+                    started.await
                 }
             };
             if address.is_err()
@@ -237,12 +231,8 @@ impl Dictation {
 }
 
 impl Dictates for Dictation {
-    fn status(&self, can_install: bool, runs_here: bool) -> DictationModel {
+    fn status(&self, can_install: bool) -> DictationModel {
         let total = Num(self.store.total() as f64);
-        // all it can lack is a Node: nothing is heard or installed until there is one
-        if !runs_here {
-            return DictationModel::Missing { total, can_install: false, problem: Some(DictationProblem::Node) };
-        }
         if let Some((received, _)) = self.installing.borrow().as_ref() {
             return DictationModel::Installing { total, can_install, received: Num(received.get() as f64) };
         }
@@ -250,18 +240,6 @@ impl Dictates for Dictation {
             return DictationModel::Ready;
         }
         DictationModel::Missing { total, can_install, problem: self.problem.get().map(DictationProblem::from) }
-    }
-
-    fn runs_here(&self) -> LocalBoxFuture<'static, bool> {
-        let (lacks, me) = (self.host.lacks(), self.me.borrow().clone());
-        async move {
-            let Some(why) = lacks.await else { return true };
-            if let Some(dictation) = me.upgrade() {
-                (dictation.log)(&format!("dictation: {why}"));
-            }
-            false
-        }
-        .boxed_local()
     }
 
     fn install(&self) {

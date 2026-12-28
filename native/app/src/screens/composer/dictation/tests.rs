@@ -565,16 +565,6 @@ fn elsewhere_than_on_its_computer_the_model_is_not_installed() {
 }
 
 #[test]
-fn a_computer_without_node_is_told_it_needs_one() {
-    let words = &t().composer.composer;
-    let mut desk = Desk::on(Server::new(r#"{"state":"missing","total":671607441,"canInstall":false,"problem":"node"}"#));
-    desk.click("dictate-a");
-    desk.until(|desk| desk.has(words.model_node));
-    assert!(desk.has(words.model_node_help));
-    assert!(desk.rt.find("dictate-install-a").is_none() && !desk.has(words.model_elsewhere) && !desk.has(words.model_failed));
-}
-
-#[test]
 fn a_model_gone_during_a_dictation_is_told_and_asked_again() {
     let mut desk = Desk::new();
     desk.dictate();

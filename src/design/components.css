@@ -2656,7 +2656,7 @@ dl.cp-keys { gap: 0; }
 @media (prefers-reduced-motion: reduce) { .cp-access__status[data-reason='starting'] .cp-icon { animation: none; } }
 .cp-access__address { font-family: var(--font-mono); font-size: var(--text-xs); overflow-wrap: anywhere; }
 .cp-access__fix { margin: 0; font-size: var(--text-xs); line-height: 1.5; color: var(--color-text-muted); overflow-wrap: anywhere; }
-.cp-access__fix a { color: var(--color-accent); }
+.cp-access__fix a, .cp-node-link { color: var(--color-accent); }
 .cp-access__detail { font-family: var(--font-mono); }
 .cp-devices__link { display: grid; gap: var(--space-1); min-width: 0; width: 100%; }
 .cp-devices__link .cp-trigger__copy { flex-wrap: wrap; }

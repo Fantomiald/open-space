@@ -132,7 +132,7 @@ fn real_chrome_is_driven_by_playwright_watched_and_clicked() {
             }
         });
 
-        let config: Value = serde_json::from_str(&browser_mcp_config(&format!("http://127.0.0.1:{port}/cdp"), &Json::new(), None, None)).unwrap();
+        let config: Value = serde_json::from_str(&browser_mcp_config(&format!("http://127.0.0.1:{port}/cdp"), &Json::new(), None, None, None)).unwrap();
         let server = &config["mcpServers"]["playwright"];
         let mut child = tokio::process::Command::new(server["command"].as_str().unwrap())
             .args(server["args"].as_array().unwrap().iter().map(|arg| arg.as_str().unwrap()))

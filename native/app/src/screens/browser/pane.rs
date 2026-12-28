@@ -12,6 +12,7 @@ use snowkite_core::rules::providers::{Capability, provider_can};
 use snowkite_core::rules::simulator::SIMULATOR_LANE;
 use snowkite_core::state::workspace::lanes::{CHROME_LANE, SHARED_LANE, accounts_browser_of_lane, accounts_lanes, browser_lanes, shown_lane, testers_at_work, used_accounts_lane};
 use snowkite_core::state::workspace::picture::decode;
+use snowkite_core::state::workspace::reach_of;
 use snowkite_core::words::t;
 
 use super::screen::{Seat, Spot, browser_of, machine_of, note, said, screen, session_of, tab_of};
@@ -19,6 +20,7 @@ use crate::Snowkite;
 use crate::icons;
 use crate::kit::frames::{line, view_bar};
 use crate::kit::{Button, Field, Tone, digits, icon_button};
+use crate::screens::accounts::agents::{node_text, recheck};
 use crate::screens::conversation::thread::clock;
 use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::screens::shared::marks::can;
@@ -360,7 +362,30 @@ fn browser(app: &Snowkite, session: &Session, lane: u64, picker: El, cx: &mut Cx
         .on_unmount(move |app: &mut Snowkite, _: &mut Tx| drop(app.browser.addresses.remove(&gone)))
         .child(view_bar(inside, theme))
         .child(picker)
+        .children(node_note(app, session, lane))
         .child(page)
+}
+
+/// Why the session's agent cannot drive the browser shown: its computer has a Chrome, and no recent Node. The page
+/// below stays the user's.
+fn node_note(app: &Snowkite, session: &Session, lane: u64) -> Option<El> {
+    let (theme, words) = (&app.look.theme, &t().session.browser);
+    let store = &app.state.store;
+    let machine = session.machine.as_deref();
+    let home = store.home(machine);
+    let lacks = home.browser_available && home.needs_node.iter().any(|each| each == "browser");
+    if !lacks || reach_of(store, machine).is_none() || (lane != 0 && lane != SHARED_LANE) {
+        return None;
+    }
+    let why = match machine {
+        Some(id) => (words.needs_node_on)(store.machine(id).map_or(id, |machine| machine.listed.name.as_str())),
+        None => words.needs_node.to_owned(),
+    };
+    // a linked machine is checked again in its own Snowkite
+    let again = (machine.is_none() && can(store, "checkSetup", None)).then(|| recheck(app, "browser-recheck").small().build(theme));
+    let why = col().grow(1.0).flex_basis(0.0).min_w(0.0).role("status").child(node_text(&why, sizes::SMALL, theme));
+    let note = row().key("browser-node").w_full().px(12.0).py(4.0).gap(8.0).items_center().child(why).children(again);
+    Some(col().w_full().child(note).child(line(theme)))
 }
 
 fn address(app: &Snowkite, id: &str, lane: u64, available: bool) -> El {

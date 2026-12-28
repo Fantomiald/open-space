@@ -81,8 +81,6 @@ pub struct AskLast<'a> {
 pub struct ServerDictionary {
     /// what macOS shows when the user's password is asked for the lid's setting
     pub lid_password: &'static str,
-    /// said when the server runs alone on a computer without Node, which hears what is dictated
-    pub dictation_needs_node: &'static str,
     pub prompt: Prompt,
     pub limit: Limit,
     pub handoff: Handoff,
@@ -250,6 +248,7 @@ pub struct Sessions {
     pub stopping_no_create: &'static str,
     pub claude_missing: &'static str,
     pub provider_missing: fn(&str) -> String,
+    pub provider_needs_node: fn(&str) -> String,
     pub provider_off: fn(&str) -> String,
     pub provider_takes: fn(&str) -> String,
     pub agent_only: &'static str,

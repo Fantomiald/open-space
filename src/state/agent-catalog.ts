@@ -21,6 +21,9 @@ export function offerState(cli: WorkerCli, { preferences, status, catalogFound }
   return catalogFound.includes(cli.slice('acp-'.length)) ? 'here' : 'missing';
 }
 
+/** Installed, but it cannot run without a recent Node: what it says in place of « not found ». */
+export const lacksNode = (cli: WorkerCli, { status, needsNode }: Pick<Known, 'status'> & { needsNode: readonly string[] }): boolean => !status[cli] && needsNode.includes(cli);
+
 /** Every agent on offer, those whose program is here first: nothing to install for them. */
 export function agentOffers(known: Known, query = ''): AgentOffer[] {
   const all = [...BUILT_IN_CLIS.map((cli) => ({ cli, name: PROVIDERS[cli].name as string })), ...AGENT_CATALOG.map((agent) => ({ cli: cliOf(agent) as WorkerCli, name: agent.name }))]

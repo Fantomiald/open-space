@@ -531,3 +531,33 @@ fn the_catalogue_can_be_drawn_by_another_dialog() {
     bench.click("offer-own");
     assert!(bench.there("own-command") && !bench.there("agent-offers-dialog"));
 }
+
+#[test]
+fn an_agent_without_node_says_so_and_offers_no_install() {
+    let mut bench = Bench::accounts(&json!({ "imageAgent": "auto" }));
+    let words = &t().common.accounts.agents;
+    let said = (words.needs_node)("Codex");
+    bench.hears(&json!({ "t": "workerStatus", "workers": { "gemini": "signedOut" }, "needsNode": ["codex", "browser"] }));
+    assert!(bench.there("setting-agent-codex") && bench.reads(&said), "its row stays, with why");
+    bench.click("agent-images");
+    assert!(bench.reads(t().onboarding.check.needs_node));
+    bench.key(Key::Escape);
+    bench.open();
+    bench.said();
+    bench.types("codex");
+    bench.click("offer-codex");
+    assert!(bench.reads(&said));
+    assert!(!bench.there("offer-copy-0") && !bench.reads(words.install), "no install command");
+    bench.click("offer-recheck");
+    assert_eq!(bench.said(), [json!({ "t": "checkSetup" })]);
+    // Node is there: today's page
+    bench.hears(&json!({ "t": "workerStatus", "workers": { "codex": "ready" }, "needsNode": [] }));
+    assert!(!bench.reads(&said));
+}
+
+#[test]
+fn without_node_and_an_empty_list_nothing_is_said() {
+    let mut bench = Bench::accounts(&json!({}));
+    bench.hears(&json!({ "t": "workerStatus", "workers": { "gemini": "signedOut" }, "needsNode": [] }));
+    assert!(!bench.there("setting-agent-codex") && !bench.reads(&(t().common.accounts.agents.needs_node)("Codex")));
+}

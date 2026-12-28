@@ -11,7 +11,6 @@ fn worktree_note(Place { branch, base, root, main_root }: Place<'_>) -> String {
 
 pub static EN: ServerDictionary = ServerDictionary {
     lid_password: "Snowkite wants to keep your Mac awake with its lid closed while a session works.",
-    dictation_needs_node: "Dictation needs Node on this computer.",
     prompt: Prompt {
         pending: |user| {
             format!(
@@ -306,6 +305,7 @@ pub static EN: ServerDictionary = ServerDictionary {
         stopping_no_create: "The server is stopping: no session can be created.",
         claude_missing: "Claude Code is not installed on this computer.",
         provider_missing: |provider| format!("{provider} is not installed on this computer."),
+        provider_needs_node: |name| format!("{name} needs Node.js 18 or newer on this computer: install it from nodejs.org, then try again."),
         provider_off: |provider| format!("{provider} is turned off in Settings > Accounts: turn “Use {provider}” back on to start a session on it."),
         provider_takes: |provider| format!("{provider} takes over."),
         agent_only: "These options belong to another agent: this session runs on Claude Code.",

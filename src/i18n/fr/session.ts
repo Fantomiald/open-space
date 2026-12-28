@@ -653,6 +653,8 @@ export const session = {
     resetZoom: 'Revenir à la taille normale',
     paste: 'Coller',
     missing: 'Aucun Chrome sur cet ordinateur: installe Google Chrome (ou Chromium, Edge, Brave) pour avoir le navigateur intégré.',
+    needsNode: 'L’agent ne peut pas utiliser ce navigateur: il lui faut Node.js 20 ou plus récent, avec npx, sur cet ordinateur. Installe-le depuis nodejs.org, vérifie à nouveau, puis lance une nouvelle session. Tu peux quand même naviguer ici toi-même.',
+    needsNodeOn: (name: string) => `L’agent ne peut pas utiliser ce navigateur: il lui faut Node.js 20 ou plus récent, avec npx, sur ${name}. Installe-le là-bas depuis nodejs.org, vérifie à nouveau dans son Snowkite, puis lance une nouvelle session. Tu peux quand même naviguer ici toi-même.`,
     /** what the agent does in the page, by Playwright tool (browserActionOf), next to its cursor */
     actions: {
       click: 'Clique', type: 'Tape', fill_form: 'Remplit le formulaire', press_key: 'Appuie sur une touche', hover: 'Survole',

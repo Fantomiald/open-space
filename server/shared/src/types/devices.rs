@@ -185,6 +185,8 @@ pub struct MachineHello {
     pub worker_status: Option<Record<WorkerSignIn>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub worker_details: Option<Record<WorkerDetails>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub needs_node: Option<Vec<String>>,
     pub browser_available: bool,
     pub browsers: Record<BrowserState>,
     pub device: MachineDevice,

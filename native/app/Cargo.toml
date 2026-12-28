@@ -24,11 +24,11 @@ serde_json = "1"
 fancy-regex = "0.22.0"
 # Rune's default features, all but `jspi`, which is for a browser, and `retained-paint`: at 42a2073 it took a
 # list that has just appeared for an unchanged one, which panics a debug build (two short conversations side by side).
-# Without it frames cost the same here.
+# Without it frames cost the same here. `native-file-dialog` is not among them: without it, choosing a file or a folder only gives an error.
 rune = { git = "https://github.com/anomalyco/rune", rev = "a29d16a1a9afc0e76fe28f85fd63ccce846ae600", default-features = false, features = [
     "a11y-tree", "aat", "accessibility", "animated", "animated-icons", "app-drag", "autohint", "bmp", "cpu-boot", "css-grid", "dbus", "desktop-shell",
     "devtools", "embedded-fonts", "full-runtime", "gif", "headless", "hunspell", "icc", "ico", "icons", "jpeg", "json", "layer-effects", "macos-media",
-    "macos-standard-menus", "media", "memory-inspect", "metal-backend", "metal-wgsl-compiler", "partial-damage", "pdf-preview", "png",
+    "macos-standard-menus", "media", "memory-inspect", "metal-backend", "metal-wgsl-compiler", "native-file-dialog", "partial-damage", "pdf-preview", "png",
     "spellcheck", "svg", "svg-raster", "terminal-grid", "text-edit", "text-full", "text-selection", "tt-hinting", "uber-shaders", "virtual-list",
     "audio-decode", "wayland-csd-frame", "wayland-csd-title", "web-browser", "web-video", "webp", "wgsl-compiler", "windows-media", "x11",
 ] }

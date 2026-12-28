@@ -6,6 +6,8 @@
 //   node scripts/server.ts app [<system>]        the program the app ships, in out/native/<system>/
 //   node scripts/server.ts archive [<system>]    the server alone, in release/ (after npm run build)
 //
+// The server's workspace holds snowkite-dictation too, linked with libraries scripts/speech-engines.mjs fetches.
+//
 // <system> is darwin, win32 or linux, then -x64 or -arm64: this computer's when left out. scripts/package-native.ts
 // builds and lays the app's program with the functions of this file.
 //
@@ -27,6 +29,8 @@ const STEPS: Record<string, string[]> = {
   fmt: ['fmt', ...MANIFEST, '--all', '--check'],
   test: ['test', ...MANIFEST, '--workspace', '--locked'],
 };
+/** the system this runs on, named as <system> above */
+const HERE = `${process.platform}-${process.arch}`;
 /** cargo's name for each system, as Node and electron-builder name it */
 const TARGETS: Record<string, string> = {
   'darwin-arm64': 'aarch64-apple-darwin',
@@ -41,12 +45,31 @@ const MACOS_MIN = '12.0';
 const NO_RUST = 'Rust is not installed (https://rustup.rs)';
 
 // CARGO: the variable cargo itself sets, to name another one than the first of the PATH
-const cargo = (args: string[], env = process.env) => spawnSync(process.env.CARGO || 'cargo', args, { stdio: 'inherit', env });
+const cargo = (args: string[], env = process.env, stdio: 'inherit' | 'ignore' = 'inherit') => spawnSync(process.env.CARGO || 'cargo', args, { stdio, env });
 const isMissing = (result: ReturnType<typeof cargo>) => (result.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT';
+
+/**
+ * What scripts/speech-engines.mjs gives, fetched if it is not there yet: the folder of the speech libraries of a system,
+ * or the file of the notices.
+ */
+function fetchSpeech(asked: string, what: string): string {
+  const found = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'speech-engines.mjs'), asked], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
+  if (found.status !== 0) throw new Error(`${what} could not be fetched`);
+  return found.stdout.trim();
+}
+
+const speechLibraries = (system: string) => fetchSpeech(system, `the speech libraries of ${system}`);
+
+/** cargo's environment to build for `system`. Without Rust nothing is fetched. */
+function withSpeech(system: string, env = process.env): NodeJS.ProcessEnv {
+  if (isMissing(cargo(['--version'], env, 'ignore'))) return env;
+  return { ...env, SHERPA_ONNX_LIB_DIR: speechLibraries(system) };
+}
 
 /** Runs one check and gives the exit code of the command. */
 function check(step: string): number {
-  const result = cargo(STEPS[step]);
+  // the format of the sources needs no library
+  const result = cargo(STEPS[step], step === 'fmt' ? process.env : withSpeech(HERE));
   if (isMissing(result)) {
     console.error(`${NO_RUST}: server/ was not checked (cargo ${step}).`);
     return process.env.CI ? 1 : 0;
@@ -66,18 +89,21 @@ export function buildProgram(system: string, root = ROOT): string {
   // away from Windows, its SDK comes through cargo-xwin (cargo install cargo-xwin)
   const through = windows && process.platform !== 'win32' ? ['xwin'] : [];
   const env = system.startsWith('darwin') ? { ...process.env, MACOSX_DEPLOYMENT_TARGET: MACOS_MIN } : process.env;
-  const result = cargo([...through, 'build', '--release', '--locked', ...MANIFEST, '--target', target], env);
+  const result = cargo([...through, 'build', '--release', '--locked', ...MANIFEST, '--workspace', '--target', target], withSpeech(system, env));
   if (isMissing(result)) throw new Error(`${NO_RUST}: the server cannot be built.`);
   if (result.status !== 0) throw new Error(`cargo could not build the server for ${system} (target ${target})`);
-  const name = windows ? 'snowkite-server.exe' : 'snowkite-server';
   const folder = path.join(root, 'out', 'native', system);
   mkdirSync(folder, { recursive: true });
-  // a new file: macOS keeps what it knew of a signed program written over
-  rmSync(path.join(folder, name), { force: true });
-  copyFileSync(path.join(process.env.CARGO_TARGET_DIR || path.join(ROOT, 'server', 'target'), target, 'release', name), path.join(folder, name));
-  // the installer does not carry the Visual C++ runtime: .cargo/config.toml links it into the program
-  if (windows && readFileSync(path.join(folder, name)).includes('VCRUNTIME140')) throw new Error(`${name} of ${system} asks for VCRUNTIME140.dll: build from the repository, whose .cargo/config.toml links it in.`);
-  return path.join(folder, name);
+  const laid = ['snowkite-server', 'snowkite-dictation'].map((each) => {
+    const name = windows ? `${each}.exe` : each;
+    // a new file: macOS keeps what it knew of a signed program written over
+    rmSync(path.join(folder, name), { force: true });
+    copyFileSync(path.join(process.env.CARGO_TARGET_DIR || path.join(ROOT, 'server', 'target'), target, 'release', name), path.join(folder, name));
+    // the installer does not carry the Visual C++ runtime: .cargo/config.toml links it into the program
+    if (windows && readFileSync(path.join(folder, name)).includes('VCRUNTIME140')) throw new Error(`${name} of ${system} asks for VCRUNTIME140.dll: build from the repository, whose .cargo/config.toml links it in.`);
+    return path.join(folder, name);
+  });
+  return laid[0]!;
 }
 
 /**
@@ -94,25 +120,30 @@ function addSimulators(root: string, folder: string) {
 }
 
 /**
- * What the server alone needs to hear what is dictated: the script the computer's own Node runs, sherpa-onnx and its
- * engine for this system (fetched by its lock file's hash when npm left it out, as for another system than this one).
+ * What hears what is dictated: snowkite-dictation as built beside `program`, the two libraries it is linked with and looks
+ * for beside itself, and their licences.
  */
-function addDictation(root: string, folder: string, system: string) {
-  // sherpa-onnx names its packages "win", not "win32"
-  const platform = system.replace('win32', 'win');
-  const engine = path.join('node_modules', `sherpa-onnx-${platform}`);
-  if (!existsSync(path.join(root, engine))) {
-    const fetched = spawnSync(process.execPath, [path.join(root, 'scripts', 'speech-engines.mjs'), platform], { stdio: 'inherit' });
-    if (fetched.status !== 0) throw new Error(`the speech engine of ${system} could not be fetched`);
+function addDictation(root: string, folder: string, system: string, program: string) {
+  const windows = system.startsWith('win32');
+  const name = windows ? 'snowkite-dictation.exe' : 'snowkite-dictation';
+  copyFileSync(path.join(path.dirname(program), name), path.join(folder, name));
+  chmodSync(path.join(folder, name), 0o755);
+  const libraries = speechLibraries(system);
+  const suffix = system.startsWith('darwin') ? 'dylib' : 'so';
+  for (const each of ['onnxruntime', 'sherpa-onnx-c-api']) {
+    const library = windows ? `${each}.dll` : `lib${each}.${suffix}`;
+    copyFileSync(path.join(libraries, library), path.join(folder, library));
   }
-  copyFileSync(path.join(root, 'native', 'package', 'dictation-host.mjs'), path.join(folder, 'dictation-host.mjs'));
-  copyFileSync(path.join(root, 'native', 'package', 'licenses', 'sherpa-onnx.LICENSE'), path.join(folder, 'sherpa-onnx.LICENSE'));
-  for (const each of [path.join('node_modules', 'sherpa-onnx-node'), engine]) cpSync(path.join(root, each), path.join(folder, each), { recursive: true });
+  for (const licence of ['sherpa-onnx.LICENSE', 'onnxruntime.LICENSE']) {
+    copyFileSync(path.join(root, 'native', 'package', 'licenses', licence), path.join(folder, licence));
+  }
+  copyFileSync(fetchSpeech('notices', 'the notices of ONNX Runtime'), path.join(folder, 'onnxruntime.ThirdPartyNotices.txt'));
 }
 
 /**
- * Lays the server in `folder` with everything it looks for beside itself: the built pages, the adapter of Codex, the
- * scripts the computer's own Node runs and their modules. The app and the server alone hold the same.
+ * Lays the server in `folder` with everything it looks for beside itself: the built pages, the adapter of Codex, what
+ * hears what is dictated, and the script the computer's own Node runs with its modules. The app and the server alone hold
+ * the same.
  */
 export function layBeside(folder: string, program: string, pages: string, system: string, root = ROOT) {
   if (!existsSync(path.join(pages, 'index.html'))) throw new Error(`no built pages in ${pages}: npm run build first.`);
@@ -125,7 +156,7 @@ export function layBeside(folder: string, program: string, pages: string, system
   copyFileSync(path.join(adapter, 'dist', 'index.js'), path.join(folder, 'codex-acp.mjs'));
   copyFileSync(path.join(adapter, 'LICENSE'), path.join(folder, 'codex-acp.LICENSE'));
   if (system === 'darwin-arm64') addSimulators(root, folder);
-  addDictation(root, folder, system);
+  addDictation(root, folder, system, program);
 }
 
 /** The server alone, for a computer without the app: the program, what it looks for beside itself and the licences. */
@@ -164,7 +195,14 @@ const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
  * not installed).
  */
 export function buildHere(profile: 'debug' | 'release' = 'debug'): string | number | null {
-  const result = cargo(['build', ...(profile === 'release' ? ['--release'] : []), '--locked', ...MANIFEST]);
+  let env: NodeJS.ProcessEnv;
+  try {
+    env = withSpeech(HERE);
+  } catch (error) {
+    console.error((error as Error).message);
+    return 1;
+  }
+  const result = cargo(['build', ...(profile === 'release' ? ['--release'] : []), '--locked', ...MANIFEST, '--workspace'], env);
   if (isMissing(result)) return null;
   if (result.error) console.error(result.error.message);
   return result.status === 0 ? builtHere(profile) : (result.status ?? 1);
@@ -233,7 +271,8 @@ export function develop(folders = SOURCES) {
     await gone;
   };
   const compile = () => new Promise<boolean>((resolve) => {
-    building = spawn(process.env.CARGO || 'cargo', ['build', '--locked', ...MANIFEST], { stdio: 'inherit' });
+    // a fetch that fails rejects: restart says why, and the next change tries again
+    building = spawn(process.env.CARGO || 'cargo', ['build', '--locked', ...MANIFEST, '--workspace'], { stdio: 'inherit', env: withSpeech(HERE) });
     building.on('error', (error) => {
       console.error((error as NodeJS.ErrnoException).code === 'ENOENT' ? `${NO_RUST}: the server cannot be built.` : error.message);
       resolve(false);
@@ -279,14 +318,21 @@ export function develop(folders = SOURCES) {
 }
 
 async function run(step: string, rest: string[]): Promise<number> {
-  if (Object.hasOwn(STEPS, step)) return check(step);
+  if (Object.hasOwn(STEPS, step)) {
+    try {
+      return check(step);
+    } catch (error) {
+      console.error((error as Error).message);
+      return 1;
+    }
+  }
   if (step === 'start') return start(rest);
   if (step === 'contract') return contract();
   if (step !== 'app' && step !== 'archive') {
     console.error(`node scripts/server.ts ${[...Object.keys(STEPS), 'contract', 'start', 'app', 'archive'].join('|')}`);
     return 2;
   }
-  const system = rest[0] ?? `${process.platform}-${process.arch}`;
+  const system = rest[0] ?? HERE;
   try {
     console.log(step === 'app' ? buildProgram(system) : archive(system));
     return 0;

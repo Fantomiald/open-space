@@ -392,3 +392,16 @@ fn a_linked_device_has_neither_the_tools_nor_the_updates() {
     assert!(tiles(&desk).len() == 1 && !desk.shows("program-claude-update") && !desk.shows("update-check") && !desk.shows("programs-check"));
     assert!(desk.asked(&CHECK).is_empty());
 }
+
+#[test]
+fn an_agent_without_node_has_its_tile_and_why_with_no_command() {
+    let mut desk = four();
+    desk.hears(json!({ "t": "workerStatus", "workers": { "kimi": "signedOut", "gemini": "ready" }, "needsNode": ["codex"] }));
+    let said = tiles(&desk);
+    let codex = said.iter().find(|tile| tile.contains("Codex")).expect("its tile");
+    assert!(codex.contains(t().onboarding.check.needs_node), "{codex}");
+    assert!(desk.says(&(t().common.accounts.agents.needs_node)("Codex")));
+    assert!(!desk.shows("program-codex-copy") && !desk.shows("program-codex-update"));
+    desk.hears(json!({ "t": "workerStatus", "workers": { "kimi": "signedOut", "gemini": "ready", "codex": "ready" }, "needsNode": [] }));
+    assert!(!desk.says(t().onboarding.check.needs_node));
+}

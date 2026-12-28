@@ -21,8 +21,8 @@ import { markNewsSeen } from './WhatsNewDialog.tsx';
 import { AgentLogo } from './AgentBadge.tsx';
 import { Fibre } from './Fibre.tsx';
 import { agentName } from '../state/agent-name.ts';
-import { agentOffers, catalogAgent, withAgent } from '../state/agent-catalog.ts';
-import { AgentCatalogDialog } from './AgentCatalog.tsx';
+import { agentOffers, catalogAgent, lacksNode, withAgent } from '../state/agent-catalog.ts';
+import { AgentCatalogDialog, NodeText } from './AgentCatalog.tsx';
 
 const STEPS = ['check', 'folders', 'work', 'notify', 'launch'] as const;
 const MODE_ICONS: Record<AskMode, ReactNode> = { manual: <HandIcon />, acceptEdits: <PencilIcon />, auto: <GuardIcon /> };
@@ -39,6 +39,7 @@ export function Onboarding() {
   const [leaving, setLeaving] = useState(false);
   const claude = useSessions((s) => s.claude);
   const workerStatus = useSessions((s) => s.workerStatus);
+  const needsNode = useSessions((s) => s.needsNode);
   const storedPreferences = useSessions((s) => s.preferences);
   const workerDetails = useSessions((s) => s.workerDetails);
   const account = useSessions((s) => s.claudeAccount);
@@ -87,6 +88,7 @@ export function Onboarding() {
   const chosenAgent = setupDefault(agents, picked, saved);
   const agent = chosenAgent ?? 'claude';
   const nameOf = (cli: SetupCli) => (cli === 'claude' ? 'Claude Code' : agentName(cli, storedPreferences));
+  const wantsNode = (cli: SetupCli) => cli !== 'claude' && lacksNode(cli, { status: workerStatus, needsNode });
   const known = checks > checksBefore;
   const [shown, setShown] = useState(0);
   const [settled, setSettled] = useState(0);
@@ -187,7 +189,7 @@ export function Onboarding() {
               <div className="cp-onb__agents" role="radiogroup" aria-label={words.check.which} data-blocked={blocked || undefined} data-none={(blocked && !signedOut) || undefined}>
                 {agents.map((each, index) => (
                   <AgentTile
-                    key={each.cli} agent={each} name={nameOf(each.cli)} text={stateText(each, account?.plan, workerDetails)}
+                    key={each.cli} agent={each} name={nameOf(each.cli)} text={wantsNode(each.cli) ? words.check.needsNode : stateText(each, account?.plan, workerDetails)}
                     state={index >= shown ? 'hidden' : index >= settled ? 'busy' : each.state}
                     chosen={checked && each.cli === chosenAgent} open={checked && each.cli === shownAgent?.cli}
                     onClick={() => {
@@ -207,7 +209,7 @@ export function Onboarding() {
                 </div>
               )}
               <div className="cp-onb__detail" aria-live="polite">
-                {checked && (shownAgent && shownAgent.state !== 'ready' ? <AgentHelp key={shownAgent.cli} agent={shownAgent} name={nameOf(shownAgent.cli)} busy={!!account?.busy} onSignIn={() => send({ t: 'claudeLogin' })} />
+                {checked && (shownAgent && shownAgent.state !== 'ready' ? <AgentHelp key={shownAgent.cli} agent={shownAgent} needsNode={wantsNode(shownAgent.cli)} onCheck={blocked ? undefined : checkAgain} name={nameOf(shownAgent.cli)} busy={!!account?.busy} onSignIn={() => send({ t: 'claudeLogin' })} />
                   : git === null ? <Help title={words.check.gitMissing} text={words.check.gitWhy}><Command text={IS_WINDOWS ? 'winget install Git.Git' : 'xcode-select --install'} /></Help>
                     : chosenAgent && chosenAgent !== 'claude' && <p key={chosenAgent} className="cp-onb__only">{words.check.claudeOnly(nameOf(chosenAgent))}</p>)}
               </div>
@@ -316,14 +318,16 @@ function AgentTile({ agent, name, text, state, chosen, open, onClick }: { agent:
   );
 }
 
-function Help({ title, text, children }: { title: string; text: string; children: ReactNode }) {
+function Help({ title, text, children }: { title: string; text: ReactNode; children: ReactNode }) {
   return <div className="cp-onb__how"><div><b>{title}</b><small>{text}</small></div>{children}</div>;
 }
 
 const isSetup = (cli: SetupCli): cli is BuiltInCli | 'claude' => cli === 'claude' || isBuiltIn(cli);
 
-function AgentHelp({ agent: { cli, state }, name, busy, onSignIn }: { agent: SetupAgent; name: string; busy: boolean; onSignIn: () => void }) {
+/** `onCheck`: only while the foot of the page does not already offer to check again. */
+function AgentHelp({ agent: { cli, state }, needsNode, name, busy, onCheck, onSignIn }: { agent: SetupAgent; needsNode: boolean; name: string; busy: boolean; onCheck?: () => void; onSignIn: () => void }) {
   const words = t.onboarding.check;
+  if (needsNode) return <Help title={words.needsNode} text={<NodeText text={t.common.accounts.agents.needsNode(name)} />}>{onCheck && <button type="button" className="cp-onb__allow" onClick={onCheck}>{words.again}</button>}</Help>;
   if (state === 'missing') return <Help title={isSetup(cli) ? words.needs[cli] : name} text={isSetup(cli) ? words.after[cli] : ''}><Command text={installCommand(cli, IS_WINDOWS)} /></Help>;
   if (cli === 'claude') return <Help title={words.connect(name)} text={words.browser}><button type="button" className="cp-onb__allow" disabled={busy} onClick={onSignIn}>{words.signIn}</button></Help>;
   if (!isBuiltIn(cli)) return <Help title={words.connect(name)} text={words.customSignIn}>{null}</Help>;

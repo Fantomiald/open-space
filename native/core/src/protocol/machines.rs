@@ -48,6 +48,7 @@ pub struct MachineHello {
     pub preferences: Box<Preferences>,
     pub worker_status: Option<BTreeMap<String, WorkerSignIn>>,
     pub worker_details: Option<BTreeMap<String, WorkerDetails>>,
+    pub needs_node: Option<Vec<String>>,
     pub browser_available: bool,
     pub browsers: BTreeMap<String, BrowserState>,
     pub device: MachineScope,

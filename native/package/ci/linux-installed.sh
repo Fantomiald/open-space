@@ -13,7 +13,7 @@ install() {
 
 libraries() {
   # ldd fails on a program that is not there, not on a library that is not
-  ldd /opt/Snowkite/snowkite /opt/Snowkite/snowkite-webview /opt/Snowkite/resources/snowkite-server >/tmp/libraries || return 1
+  ldd /opt/Snowkite/snowkite /opt/Snowkite/snowkite-webview /opt/Snowkite/resources/snowkite-server /opt/Snowkite/resources/snowkite-dictation >/tmp/libraries || return 1
   ! grep "not found" /tmp/libraries
 }
 

@@ -1,5 +1,5 @@
-//! The process that shows the devices (native/package/simulator-host.mjs, serve-sim inside). serve-sim is a Node package:
-//! the computer's own Node runs it, under the app as with the server alone.
+//! A helper process that says where it listens: the one that shows the devices (native/package/simulator-host.mjs,
+//! serve-sim inside: a Node package, run by the computer's own Node), and a program that needs no Node (the dictation's).
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -15,7 +15,7 @@ use tokio::process::Command;
 use tokio::sync::oneshot;
 use tokio::task::{AbortHandle, spawn_local};
 
-use crate::agents::tasks::run::find_node;
+use crate::agents::tasks::run::{NODE_MIN, find_node_at_least};
 use crate::base::environment::Environment;
 
 const START: Duration = Duration::from_secs(20);
@@ -32,10 +32,6 @@ pub type Gone = Box<dyn FnOnce()>;
 pub trait Host {
     fn start(&self, on_gone: Gone) -> LocalBoxFuture<'static, Result<String, String>>;
     fn stop(&self);
-    /// What this computer is missing to run the process, when it is missing something.
-    fn lacks(&self) -> LocalBoxFuture<'static, Option<String>> {
-        async { None }.boxed_local()
-    }
 }
 
 /// `host.start`, given up after a while.
@@ -62,12 +58,14 @@ pub fn host_environment(source: &Environment, light: bool) -> Vec<(String, Strin
 
 /// Run by the computer's own Node, told to end by the end of its standard input.
 pub struct NodeHost {
-    /// native/package/simulator-host.mjs or dictation-host.mjs, beside which (or above which) its Node package is installed
+    /// native/package/simulator-host.mjs, beside which (or above which) its Node package is installed
     pub script: PathBuf,
     pub env: Environment,
     pub home: PathBuf,
     /// where Node is looked for after the PATH
     pub system: Vec<PathBuf>,
+    /// the oldest major of Node the script's package runs on
+    pub min: u32,
     /// what the process gets of the environment, none of the user's keys
     pub given: Vec<(String, String)>,
     /// said when this computer has no Node
@@ -78,7 +76,7 @@ pub struct NodeHost {
 
 impl NodeHost {
     pub fn new(script: PathBuf, env: Environment, home: PathBuf, system: Vec<PathBuf>, given: Vec<(String, String)>, needs_node: fn() -> String) -> Self {
-        Self { script, env, home, system, given, needs_node, running: RefCell::default() }
+        Self { script, env, home, system, min: NODE_MIN, given, needs_node, running: RefCell::default() }
     }
 }
 
@@ -89,60 +87,105 @@ fn address_of(line: &str) -> Option<String> {
 }
 
 impl Host for NodeHost {
-    fn lacks(&self) -> LocalBoxFuture<'static, Option<String>> {
-        let (env, home, system, needs_node) = (self.env.clone(), self.home.clone(), self.system.clone(), self.needs_node);
-        async move { find_node(&env, &home, &system).await.is_none().then(needs_node) }.boxed_local()
-    }
-
     fn start(&self, on_gone: Gone) -> LocalBoxFuture<'static, Result<String, String>> {
-        let (stop, mut stopped) = oneshot::channel();
-        *self.running.borrow_mut() = Some(stop);
-        let (listening, address) = oneshot::channel();
-        let (script, env, home, system, given, needs_node) = (self.script.clone(), self.env.clone(), self.home.clone(), self.system.clone(), self.given.clone(), self.needs_node);
-        spawn_local(async move {
-            let mut listening = Some(listening);
-            let ran = async {
-                let Some(node) = find_node(&env, &home, &system).await else {
-                    return Err(needs_node());
-                };
-                let mut command = Command::new(node);
-                command.arg(&script).env_clear().envs(given);
-                command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
-                #[cfg(windows)]
-                command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
-                let mut child = command.spawn().map_err(|error| error.to_string())?;
-                // held for as long as the process is wanted
-                let _stdin = child.stdin.take();
-                let mut lines = child.stdout.take().map(|stdout| BufReader::new(stdout).lines()).ok_or(STOPPED)?;
-                loop {
-                    let line = lines.next_line().await.ok().flatten().ok_or(STOPPED)?;
-                    if let Some(address) = address_of(&line) {
-                        let Some(listening) = listening.take() else { continue };
-                        let _ = listening.send(Ok(address));
-                        break;
-                    }
-                }
-                // what it prints is read so that it never blocks on a full pipe
-                spawn_local(async move { while let Ok(Some(_)) = lines.next_line().await {} });
-                let _ = child.wait().await;
-                Ok(())
-            };
-            let ended = tokio::select! {
-                // asked to end: the child is dropped, so killed
-                _ = &mut stopped => return,
-                ended = ran => ended,
-            };
-            if let Some(listening) = listening {
-                let _ = listening.send(Err(ended.err().unwrap_or_else(|| STOPPED.to_owned())));
-            }
-            on_gone();
-        });
-        async move { address.await.unwrap_or_else(|_| Err(STOPPED.to_owned())) }.boxed_local()
+        let (script, env, home, system, min, needs_node) = (self.script.clone(), self.env.clone(), self.home.clone(), self.system.clone(), self.min, self.needs_node);
+        let command = async move {
+            let mut command = Command::new(find_node_at_least(&env, &home, &system, min).await.ok_or_else(needs_node)?);
+            command.arg(&script);
+            Ok(command)
+        };
+        run(&self.running, command, self.given.clone(), on_gone)
     }
 
     fn stop(&self) {
         self.running.borrow_mut().take();
     }
+}
+
+/// A program that needs no Node, told to end by the end of its standard input.
+pub struct ProgramHost {
+    pub program: PathBuf,
+    /// where it runs
+    pub home: PathBuf,
+    /// what the process gets of the environment, none of the user's keys
+    pub given: Vec<(String, String)>,
+    running: RefCell<Option<oneshot::Sender<()>>>,
+}
+
+impl ProgramHost {
+    pub fn new(program: PathBuf, home: PathBuf, given: Vec<(String, String)>) -> Self {
+        Self { program, home, given, running: RefCell::default() }
+    }
+}
+
+impl Host for ProgramHost {
+    /// What goes wrong names the program.
+    fn start(&self, on_gone: Gone) -> LocalBoxFuture<'static, Result<String, String>> {
+        let mut command = Command::new(&self.program);
+        command.current_dir(&self.home);
+        let starting = run(&self.running, async { Ok(command) }, self.given.clone(), on_gone);
+        let program = self.program.clone();
+        async move {
+            starting.await.map_err(|error| {
+                let why = if error == STOPPED { "stopped before it listened".to_owned() } else { error };
+                format!("{}: {why}", program.display())
+            })
+        }
+        .boxed_local()
+    }
+
+    fn stop(&self) {
+        self.running.borrow_mut().take();
+    }
+}
+
+/// Runs what `command` makes, with `given` as its whole environment: its address once it says it, `on_gone` when it stops
+/// on its own. Dropping what `running` then holds ends it.
+fn run(
+    running: &RefCell<Option<oneshot::Sender<()>>>,
+    command: impl Future<Output = Result<Command, String>> + 'static,
+    given: Vec<(String, String)>,
+    on_gone: Gone,
+) -> LocalBoxFuture<'static, Result<String, String>> {
+    let (stop, mut stopped) = oneshot::channel();
+    *running.borrow_mut() = Some(stop);
+    let (listening, address) = oneshot::channel();
+    spawn_local(async move {
+        let mut listening = Some(listening);
+        let ran = async {
+            let mut command = command.await?;
+            command.env_clear().envs(given);
+            command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
+            #[cfg(windows)]
+            command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+            let mut child = command.spawn().map_err(|error| error.to_string())?;
+            // held for as long as the process is wanted
+            let _stdin = child.stdin.take();
+            let mut lines = child.stdout.take().map(|stdout| BufReader::new(stdout).lines()).ok_or(STOPPED)?;
+            loop {
+                let line = lines.next_line().await.ok().flatten().ok_or(STOPPED)?;
+                if let Some(address) = address_of(&line) {
+                    let Some(listening) = listening.take() else { continue };
+                    let _ = listening.send(Ok(address));
+                    break;
+                }
+            }
+            // what it prints is read so that it never blocks on a full pipe
+            spawn_local(async move { while let Ok(Some(_)) = lines.next_line().await {} });
+            let _ = child.wait().await;
+            Ok::<(), String>(())
+        };
+        let ended = tokio::select! {
+            // asked to end: the child is dropped, so killed
+            _ = &mut stopped => return,
+            ended = ran => ended,
+        };
+        if let Some(listening) = listening {
+            let _ = listening.send(Err(ended.err().unwrap_or_else(|| STOPPED.to_owned())));
+        }
+        on_gone();
+    });
+    async move { address.await.unwrap_or_else(|_| Err(STOPPED.to_owned())) }.boxed_local()
 }
 
 /// A start under way or done, waited for by all who ask.

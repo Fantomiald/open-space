@@ -87,3 +87,17 @@ describe('a pipeline changed elsewhere', () => {
     assert.equal(writerEnd(session('w', 'starting'), session('w', 'wait')), null);
   });
 });
+
+describe('a pipeline saved on the default account', () => {
+  it('says so, and takes what the server answers for its own save', () => {
+    const sent: ClientMessage[] = [];
+    useSessions.setState({ send: (message) => { sent.push(message); return true; }, teamRevisions: {} });
+    receive(teams({ ...team('d1'), account: 'work' }));
+    const draft = inputOfTeam(team('d1'));
+    assert.equal(useSessions.getState().saveTeam('d1', draft), true);
+    assert.deepEqual(sent.at(-1), { t: 'saveTeam', id: 'd1', team: { ...draft, account: '' } });
+    // the server holds no account for the default one
+    receive(teams(team('d1')));
+    assert.equal(useSessions.getState().teamRevisions.d1, undefined);
+  });
+});

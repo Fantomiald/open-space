@@ -219,6 +219,7 @@ pub static FR: Dictionary = Dictionary {
                 off: "Coupé",
                 signed_out: "Pas connecté: connecte-toi depuis son programme, dans un terminal",
                 not_found: "Introuvable: vérifie qu’il est installé, et sa commande dans ses réglages",
+                needs_node: |name| format!("{name} est installé, mais il lui faut Node.js 18 ou plus récent. Installe-le depuis nodejs.org, puis vérifie à nouveau."),
                 on_computer: "Pas prêt sur l’ordinateur: sa commande se règle là-bas, dans Réglages > Comptes.",
                 invalid: CommonAccountsAgentsInvalid {
                     empty: "Écris sa commande.",
@@ -1451,6 +1452,12 @@ pub static FR: Dictionary = Dictionary {
             reset_zoom: "Revenir à la taille normale",
             paste: "Coller",
             missing: "Aucun Chrome sur cet ordinateur: installe Google Chrome (ou Chromium, Edge, Brave) pour avoir le navigateur intégré.",
+            needs_node: "L’agent ne peut pas utiliser ce navigateur: il lui faut Node.js 20 ou plus récent, avec npx, sur cet ordinateur. Installe-le depuis nodejs.org, vérifie à nouveau, puis lance une nouvelle session. Tu peux quand même naviguer ici toi-même.",
+            needs_node_on: |name| {
+                format!(
+                    "L’agent ne peut pas utiliser ce navigateur: il lui faut Node.js 20 ou plus récent, avec npx, sur {name}. Installe-le là-bas depuis nodejs.org, vérifie à nouveau dans son Snowkite, puis lance une nouvelle session. Tu peux quand même naviguer ici toi-même."
+                )
+            },
             actions: SessionBrowserActions {
                 click: "Clique",
                 r#type: "Tape",
@@ -1789,8 +1796,6 @@ pub static FR: Dictionary = Dictionary {
             model_missing: "Installe la dictée pour parler",
             model_help: |size| format!("{size} Mo, une seule fois. Ta voix reste sur ton ordinateur."),
             model_elsewhere: "À faire depuis l’ordinateur où tourne Snowkite",
-            model_node: "La dictée demande Node",
-            model_node_help: "Installe-le depuis nodejs.org sur l’ordinateur où tourne Snowkite, puis réessaie",
             model_install: "Installer",
             model_installing: "Installation…",
             model_progress: |received, total| format!("{received} sur {total} Mo"),
@@ -5334,6 +5339,7 @@ pub static FR: Dictionary = Dictionary {
             plan: |plan| format!("Abonnement {plan}"),
             signed_out: "Pas connecté",
             missing: "Pas installé",
+            needs_node: "Demande Node.js",
             needs: OnboardingCheckNeeds {
                 claude: "Avec un abonnement Claude",
                 codex: "Avec un abonnement ChatGPT",

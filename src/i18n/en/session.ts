@@ -641,6 +641,8 @@ export const session: Dictionary['session'] = {
     resetZoom: 'Back to normal size',
     paste: 'Paste',
     missing: 'No Chrome on this computer: install Google Chrome (or Chromium, Edge, Brave) to get the built-in browser.',
+    needsNode: 'The agent cannot use this browser: it needs Node.js 20 or newer, with npx, on this computer. Install it from nodejs.org, check again, then start a new session. You can still browse here yourself.',
+    needsNodeOn: (name) => `The agent cannot use this browser: it needs Node.js 20 or newer, with npx, on ${name}. Install it there from nodejs.org, check again in its Snowkite, then start a new session. You can still browse here yourself.`,
     actions: {
       click: 'Clicking', type: 'Typing', fill_form: 'Filling the form', press_key: 'Pressing a key', hover: 'Hovering',
       select_option: 'Choosing', drag: 'Dragging', drop: 'Dropping', file_upload: 'Uploading a file', navigate: 'Opening the page',

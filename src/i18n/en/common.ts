@@ -160,6 +160,7 @@ export const common: Dictionary['common'] = {
       off: 'Off',
       signedOut: 'Not signed in: sign in from its own program, in a terminal',
       notFound: 'Not found: check that it is installed, and its command in its settings',
+      needsNode: (name: string) => `${name} is installed, but it needs Node.js 18 or newer. Install it from nodejs.org, then check again.`,
       onComputer: 'Not ready on the computer: its command is set there, in Settings > Accounts.',
       invalid: { empty: 'Type its command.', operator: 'Refused: no pipe, redirect, ; or & in the command, it is run as is.', unclosed: 'Refused: a quote is not closed.', noProgram: 'Refused: the command holds variables but no program.' },
       kind: 'Agent',

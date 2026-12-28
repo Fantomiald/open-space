@@ -1,6 +1,6 @@
 {
   "name": "open-space",
-  "version": "3.0.2",
+  "version": "3.0.3",
   "private": true,
   "description": "The ADE to run a whole team of coding agents: sessions, pipelines, automations and dashboards in one app.",
   "author": "Fantomiald",
@@ -67,7 +67,6 @@
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "serve-sim": "0.1.50",
-    "sherpa-onnx-node": "2.0.4",
     "zustand": "^5.0.15"
   },
   "devDependencies": {

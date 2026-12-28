@@ -11,7 +11,7 @@ export type Tool = (program: 'gh' | 'git', args: string[], shown?: boolean) => s
 
 export const programsOf = (system: string) => {
   const end = system.startsWith('win32') ? '.exe' : '';
-  return { server: `snowkite-server${end}`, window: `snowkite-rune${end}` };
+  return { server: `snowkite-server${end}`, dictation: `snowkite-dictation${end}`, window: `snowkite-rune${end}` };
 };
 
 export function runOf(runs: Run[], commit: string): Run | undefined {
@@ -72,13 +72,18 @@ export async function fetchPrograms(tool: Tool, repository: string, systems: str
     for (const system of systems) {
       const folder = path.join(root, 'out', 'native', system);
       mkdirSync(folder, { recursive: true });
-      for (const [part, name] of Object.entries(programsOf(system))) {
-        const from = path.join(await download(tool, repository, run, `program-${part}-${system}`, downloaded, settle), name);
-        if (!existsSync(from)) throw new Error(`The build ${run} has no ${part} for ${system}.`);
-        const to = path.join(folder, name);
-        rmSync(to, { force: true });
-        copyFileSync(from, to);
-        chmodSync(to, 0o755);
+      const { server, dictation, window } = programsOf(system);
+      // the build named after the server holds what hears what is dictated too
+      for (const [part, names] of [['server', [server, dictation]], ['window', [window]]] as const) {
+        const artifact = await download(tool, repository, run, `program-${part}-${system}`, downloaded, settle);
+        for (const name of names) {
+          const from = path.join(artifact, name);
+          if (!existsSync(from)) throw new Error(`The build ${run} has no ${name} for ${system}.`);
+          const to = path.join(folder, name);
+          rmSync(to, { force: true });
+          copyFileSync(from, to);
+          chmodSync(to, 0o755);
+        }
       }
     }
   } finally {

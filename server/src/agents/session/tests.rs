@@ -49,7 +49,10 @@ struct Deps {
 
 impl AcpDeps for Deps {
     fn launch(&self, provider: &str) -> Option<AgentLaunch> {
-        (provider != "missing").then(|| AgentLaunch { file: "unused".to_owned(), args: Vec::new(), env: Environment::new(), masked: Vec::new() })
+        (!["missing", "nodeless"].contains(&provider)).then(|| AgentLaunch { file: "unused".to_owned(), args: Vec::new(), env: Environment::new(), masked: Vec::new() })
+    }
+    fn lacks_node(&self, provider: &str) -> bool {
+        provider == "nodeless"
     }
     fn client(&self) -> ClientInfo {
         ClientInfo { name: "Snowkite".to_owned(), version: "test".to_owned() }
@@ -1113,6 +1116,7 @@ async fn never_runs_a_session_for_a_folder_that_is_not_approved() {
         let why = refused(launch);
         assert!(why.contains("approved") || why.contains("approuvé"), "{why}");
         assert_eq!(refused(launch_of("missing", PermissionMode::Manual)), (st().sessions.provider_missing)(&agent_label("missing")));
+        assert_eq!(refused(launch_of("nodeless", PermissionMode::Manual)), (st().sessions.provider_needs_node)(&agent_label("nodeless")));
     })
     .await;
 }

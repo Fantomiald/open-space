@@ -26,7 +26,7 @@ pub(in crate::screens) use web::Web;
 
 pub use audio::audio_player;
 pub use pictures::{gallery, picture, sent_pictures, size_of, user_pictures};
-pub use prose::{Mark, Prose, copied, texts};
+pub use prose::{Mark, Prose, copied, has_table, texts};
 pub use viewer::{Kind, Original, Source, Viewed, open, open_among};
 
 /// A shell block to paste into the terminal of its session, and to run there too when `run`.
@@ -43,6 +43,8 @@ pub struct Media {
     sections: HashSet<String>,
     /// the code just copied, by the key of its button
     copies: HashMap<String, CopyButtonState>,
+    /// how wide the texts with a table are, by the key of their block: Rune wraps a table in a width it is told
+    widths: HashMap<String, f32>,
     pictures: RefCell<load::Pictures>,
     sounds: RefCell<audio::Sounds>,
     viewer: Option<viewer::Viewer>,

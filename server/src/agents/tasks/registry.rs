@@ -69,6 +69,10 @@ pub trait WorkersDeps {
     fn drivers(&self) -> Vec<Rc<dyn WorkerDriver>>;
     /// the model of the settings, "" for none
     fn model(&self, cli: &str) -> String;
+    /// an agent that is here but cannot run for want of Node
+    fn lacks_node(&self, _cli: &str) -> bool {
+        false
+    }
     fn fingerprint(&self, cwd: &Path) -> LocalBoxFuture<'static, String> {
         let cwd = cwd.to_owned();
         async move { folder_fingerprint(&cwd).await }.boxed_local()
@@ -304,7 +308,11 @@ impl Workers {
         if info.untrusted {
             return Err(refuse.untrusted.to_owned());
         }
-        let driver = inner.driver(&request.worker).ok_or_else(|| (refuse.unavailable)(&agent_label(&request.worker)))?;
+        let missing = || {
+            let why = if inner.deps.lacks_node(&request.worker) { st().sessions.provider_needs_node } else { refuse.unavailable };
+            why(&agent_label(&request.worker))
+        };
+        let driver = inner.driver(&request.worker).ok_or_else(missing)?;
         let mine = inner.session_entries(session_id);
         if mine.len() >= MAX_WORKERS {
             return Err((refuse.too_many)(MAX_WORKERS as f64));
