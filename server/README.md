@@ -24,15 +24,36 @@ so in one line and go on with the rest; under CI they fail.
 
 ## Layout
 
-`shared/` (crate `shared`) holds the types and the pure rules of the repository's `shared/`: no file, no network. Above it,
-`common/` (crate `common`) holds what the rest stands on (files, settings, keys, processes) and `coding/` (crate `coding`)
-the coding agents and git. Above those two, and apart from each other, `drivers/` (crate `drivers`) holds what drives this
-computer (browser, computer use, simulators, dictation) and `flows/` (crate `flows`) what runs on its own (teams, triggers,
-watched runs). `src/` (crate `snowkite-server`, library and program) holds the other parts of the server, one folder for
-each, each saying in its first line what goes there. It re-exports the modules of the other crates, so a path reads
-`crate::files` or `crate::browser` wherever it is written. What the tests of one crate take from a lower one sits behind its
-`testing` feature, which only dev-dependencies turn on. The folders and the libraries are all declared already: a new module adds its files inside its own folder,
-and changes neither `Cargo.toml`, `lib.rs` nor a `mod.rs` above it.
+The server is one workspace of several crates, so that an edit rebuilds less.
+
+| Folder | Crate | What it holds |
+|---|---|---|
+| `shared/` | `shared` | the types and the pure rules of the repository's `shared/`: no file, no network |
+| `common/` | `common` | what the rest stands on: `base`, `i18n`, files, settings, usage, keys, scripts, terminal, power, the rules for linked devices, how a tool call reads in a session |
+| `coding/` | `coding` | the coding agents and what they work on: Claude Code, the other agents, git |
+| `drivers/` | `drivers` | what drives this computer: browser, computer use, simulators, dictation |
+| `flows/` | `flows` | what runs on its own: teams, triggers, watched runs |
+| `src/` | `snowkite-server` | the library and the program: everything else, the app, the sessions and the web server among it |
+
+A crate never refers to one above it. From the bottom: `shared`, `common`, `coding`, then `drivers` and `flows` side by
+side (neither refers to the other), then `snowkite-server`. What a lower crate needs from a higher one moves down, or is
+given to it as a trait (see Rules).
+
+`snowkite-server` re-exports the modules of `common`, `coding`, `drivers` and `flows`, so a path there reads
+`crate::files` or `crate::browser` wherever the module lives. In `src/`, each folder says in its first line what goes
+there. The folders and the libraries are all declared already: a new module adds its files inside its own folder, and
+changes neither `Cargo.toml`, `lib.rs` nor a `mod.rs` above it.
+
+A crate built for another crate's tests does not see `cfg(test)`. The helpers that the tests of a higher crate take from
+it, and what behaves differently under tests, sit behind `cfg(any(test, feature = "testing"))`. Only dev-dependencies turn
+the `testing` feature on, never the program.
+
+To test one crate, which builds only it and what it stands on, name it with `-p`; after an edit this is much quicker
+than the whole workspace:
+
+```bash
+cargo test --manifest-path server/Cargo.toml -p common      # or coding, drivers, flows, snowkite-server
+```
 
 `src/app/` puts the server together: `hub.rs` holds what every area shares and who is told what, and each file of
 `areas/` is one part of the app: the methods of the `Area` trait it needs, and the hooks declared there, which the rest
