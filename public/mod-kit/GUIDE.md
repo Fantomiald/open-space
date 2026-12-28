@@ -27,9 +27,28 @@ Un mod est une petite page que Snowkite affiche en carte dans un dashboard, ou d
    Un contenu d'un autre site (une vidéo YouTube, une playlist Spotify, une carte) : son lecteur intégré, dans une `<iframe>` en `https` (l'adresse « embed » que le site donne pour l'intégrer ailleurs). Un site qui refuse d'être intégré (`X-Frame-Options`, `frame-ancestors`) reste vide dans une iframe, et sa connexion aussi : propose plutôt un lien qui l'ouvre dans le navigateur.
 4. Teste : ouvre la page dans ton navigateur à **quatre largeurs**, 260, 420, 900 et 1300 px (`browser_resize`), vérifie qu'aucun texte ne déborde, qu'aucune barre de défilement horizontale n'apparaît, que les états chargement, vide et erreur s'affichent. L'adresse de la page est dans le fichier `.address` du dossier (sans cookie : elle marche dans ton navigateur). Hors de Snowkite, la page prend le style sombre par défaut et ne reçoit pas les données d'`OpenSpace.watch` : teste la mise en page avec des données d'exemple, puis retire-les.
 5. Passe `draft` à `false`. Le mod apparaît dans la fenêtre de l'utilisateur.
-6. Dis en une ou deux phrases ce que fait le mod, et d'où viennent ses données.
+6. Dis à l'utilisateur en deux ou trois phrases ce que le mod montre, d'où viennent ses données et où le trouver : le bouton Mods, à son nom, avec « Modifier » pour demander un changement et « Réglages » pour son nom, son rafraîchissement et ses clés.
 
 Pour modifier un mod plus tard, la même règle : l'utilisateur te le demande dans la session ouverte sur ce dossier.
+
+## Reprendre un mod de Claude Code
+
+Un mod de Claude Code est un plugin qui dessine un volet dans le terminal. Son panneau n'est pas dans la fenêtre Mods de Snowkite : quand l'utilisateur veut le garder ici, réécris-le en mod de Snowkite.
+
+Lis d'abord son `hooks/register.tsx` et son `.claude-plugin/plugin.json`. Puis :
+
+| Dans le mod de Claude Code | Dans le mod de Snowkite |
+|---|---|
+| Le dessin du volet | `index.html`, avec le kit |
+| `Button`, `Input` | `.os-button`, `.os-input` |
+| `$.state`, `$.store` | `OpenSpace.store` |
+| `$.clock` | `refresh` dans `mod.json` et `OpenSpace.onRefresh` |
+| `$.process`, `$.fs` | Pas d'équivalent dans une page : un script écrit `data/`, un déclencheur le lance |
+| Sa commande slash | Le bouton Mods |
+
+Les hooks sur les appels d'outils ou les prompts, les thèmes, la ligne d'état et les notifications ne se reprennent pas : dis lesquels, et laisse-les où ils sont.
+
+Ne modifie et ne supprime jamais l'ancien dossier tant que l'utilisateur n'a pas vu le nouveau mod et ne l'a pas demandé.
 
 ## Les règles qui ne se discutent pas
 

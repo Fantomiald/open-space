@@ -12,7 +12,11 @@ In the app, a mod is drawn by the web view of your system. On Linux that needs W
 2. Under **New mod**, describe the mod you want, then **Create**.
 3. An agent writes it in a session. While it works, the window shows "Being built…" and **Show the session** opens that session. The window fills in once the agent is done.
 
-An agent can also make a mod through the [MCP server](mcp.md) (`create_mod`).
+You can also ask for one in any Claude Code session, in your own words ("make me a mod that shows my open pull requests"). The agent makes it with `create_mod`, through the [MCP server](mcp.md): it shows in the Mods panel, and the agent says what it shows and where to find it.
+
+## Moving a Claude Code mod
+
+Claude Code has mods of its own: plugins that draw a pane in the terminal. They are not listed in the Mods panel, and Snowkite does not draw their panes. Ask a session to make yours a Snowkite mod: it writes a new mod with the same content, and leaves the old folder until you say otherwise. A page cannot do everything a plugin does: hooks on tool calls or prompts, themes, the status line and toasts stay in Claude Code.
 
 ## Managing a mod
 
