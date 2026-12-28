@@ -1,7 +1,7 @@
 // The server (server/, in Rust) for the npm commands: its checks and tests, its start, and its release builds.
 //
 //   node scripts/server.ts clippy|fmt|test
-//   node scripts/server.ts test <filter>         only the server's own tests whose name holds <filter>
+//   node scripts/server.ts test <filter>         only the Rust unit tests whose name holds <filter>
 //   node scripts/server.ts contract              contract/ on the program built here (after npm run build)
 //   node scripts/server.ts start [--open]        the server from the sources, built in preview (`npm start`)
 //   node scripts/server.ts app [<system>]        the program the app ships, in out/native/<system>/
@@ -72,7 +72,7 @@ function withSpeech(system: string, env = process.env): NodeJS.ProcessEnv {
 function check(step: string, filter: string[] = []): number {
   const compiles = step !== 'fmt';
   if (compiles) prepareBuild('server');
-  const args = step === 'test' && filter.length ? ['test', ...MANIFEST, '--locked', '--lib', '--', ...filter] : STEPS[step];
+  const args = step === 'test' && filter.length ? ['test', ...MANIFEST, '--workspace', '--locked', '--lib', '--', ...filter] : STEPS[step];
   // the format of the sources needs no library
   const result = cargo(args, compiles ? withSpeech(HERE) : process.env);
   if (isMissing(result)) {
@@ -255,7 +255,7 @@ function contract(): number {
   return tests.status ?? 1;
 }
 
-const SOURCES = ['server/src', 'server/shared/src', 'shared'].map((folder) => path.join(ROOT, folder));
+const SOURCES = ['server/src', 'server/common/src', 'server/coding/src', 'server/shared/src', 'shared'].map((folder) => path.join(ROOT, folder));
 /** what the program is made of; shared/ holds the page's TypeScript too */
 const COMPILED = /\.(rs|json|toml|applescript)$/;
 

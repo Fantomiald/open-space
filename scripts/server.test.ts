@@ -42,8 +42,8 @@ process.on('exit', () => rmSync(TARGET, { recursive: true, force: true }));
 const IS_THERE = '[ "$1" = --version ] && exit 0';
 
 /** Runs one step with only `folder` to find programs in, and only the variables given. */
-function run(step: string, folder: string, env: Record<string, string> = {}) {
-  return spawnSync(process.execPath, [SCRIPT, step], { encoding: 'utf8', env: { PATH: folder, SystemRoot: process.env.SystemRoot ?? '', CARGO_TARGET_DIR: TARGET, ...env } });
+function run(step: string | string[], folder: string, env: Record<string, string> = {}) {
+  return spawnSync(process.execPath, [SCRIPT, ...[step].flat()], { encoding: 'utf8', env: { PATH: folder, SystemRoot: process.env.SystemRoot ?? '', CARGO_TARGET_DIR: TARGET, ...env } });
 }
 
 function folderWith(t: import('node:test').TestContext, cargo?: string): string {
@@ -80,6 +80,13 @@ test('each step runs cargo on the server, with warnings refused by clippy', unix
   assert.match(lines[1], /^fmt .*--all --check$/);
   assert.match(lines[2], /^test .*--workspace/);
   for (const line of lines) assert.match(line, /--manifest-path \S*server[\\/]Cargo\.toml/);
+});
+
+test('a filtered test looks in the library of every crate of the server', unix, (t) => {
+  const folder = folderWith(t, 'echo "$@" >> "$SAID"');
+  const said = path.join(folder, 'said');
+  assert.equal(run(['test', 'vault'], folder, { SAID: said }).status, 0);
+  assert.match(readFileSync(said, 'utf8'), /^test .*--workspace .*--lib -- vault$/m);
 });
 
 test('clippy and the tests are given the speech libraries of this computer', unix, (t) => {
