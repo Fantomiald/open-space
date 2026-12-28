@@ -130,14 +130,12 @@ struct Served {
     window: Window,
     sent: Receiver<String>,
     preferences: Value,
-    /// the server is there
-    up: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Served {
     fn new(sessions: Vec<Value>, more: Value) -> Self {
-        let (outbox, up, sent) = Outbox::kept();
-        let mut served = Self { window: Window::new(outbox), sent, preferences: json!({}), up };
+        let (outbox, _, sent) = Outbox::kept();
+        let mut served = Self { window: Window::new(outbox), sent, preferences: json!({}) };
         let mut hello = json!({ "t": "hello", "sessions": sessions });
         for (key, value) in more.as_object().expect("an object") {
             hello[key] = value.clone();

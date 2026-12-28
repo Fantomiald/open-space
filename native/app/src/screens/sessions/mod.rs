@@ -524,7 +524,7 @@ impl Place for Sessions {
             Change::Desk(desk::Change::Dialogs | desk::Change::Pages) | Change::Workspace(_) => {
                 app.sessions.elsewhere = true;
                 if matches!(change, Change::Desk(_)) {
-                    card::close(app, tx);
+                    card::close(app);
                 }
                 return;
             }

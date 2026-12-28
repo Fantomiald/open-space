@@ -57,6 +57,8 @@ struct Asked {
     next: Option<(usize, Instant)>,
     /// every line of its diff
     unfolded: bool,
+    /// the lines of its command still under the bottom of its box
+    below: usize,
     /// the saved keys left out
     skipped: BTreeSet<String>,
 }

@@ -1,0 +1,67 @@
+import { useEffect, useState } from 'react';
+import type { PermissionPrompt, SessionInfo } from '../../shared/protocol.ts';
+import { t } from '../i18n/index.ts';
+import { choiceLabel, rowAnswer } from '../state/row-answer.ts';
+import { useSessions } from '../state/sessions.ts';
+import { CheckIcon } from './Icons.tsx';
+import { useAnswerButtons } from './useAnswerButtons.ts';
+import { useCan } from './useCan.ts';
+
+const GIVEN_MS = 1200;
+
+interface Given { prompt: PermissionPrompt; label: string }
+
+export function RowAnswers({ session, layout, onOpen }: { session: SessionInfo | undefined; layout: string; onOpen: (id: string) => void }) {
+  const [given, setGiven] = useState<Given | null>(null);
+  useEffect(() => {
+    if (!given) return;
+    const timer = window.setTimeout(() => setGiven(null), GIVEN_MS);
+    return () => window.clearTimeout(timer);
+  }, [given]);
+  const prompt = given?.prompt ?? session?.permissions[0];
+  if (!session || !prompt) return null;
+  return <Answers key={prompt.requestId} session={session} prompt={prompt} layout={layout} given={given?.label} onGiven={(label) => setGiven({ prompt, label })} onOpen={() => onOpen(session.id)} />;
+}
+
+function Answers({ session, prompt, layout, given, onGiven, onOpen }: { session: SessionInfo; prompt: PermissionPrompt; layout: string; given: string | undefined; onGiven: (label: string) => void; onOpen: () => void }) {
+  const buttons = useAnswerButtons(layout);
+  const allows = useCan('answer', session);
+  const replies = useCan('reply', session);
+  const words = t.composer.permission;
+  const answer = rowAnswer(prompt);
+  if (!answer) return null;
+  const gives = (label: string, send: () => boolean) => () => {
+    if (buttons.disabled) return;
+    const sent = send();
+    buttons.sent(sent);
+    if (sent) onGiven(label);
+  };
+  const button = (label: string, send: () => boolean, primary = false) => (
+    <button key={label} type="button" className="cp-button" data-variant={primary ? 'primary' : undefined} data-given={given === label || undefined} disabled={given !== undefined || (buttons.armed && buttons.disabled)} onClick={gives(label, send)}>
+      {given === label && <CheckIcon />}{choiceLabel(label)}
+    </button>
+  );
+  const { answerPermission, answerQuestions } = useSessions.getState();
+  if (answer.kind === 'permission' && allows) {
+    return (
+      <div className="cp-list__answers" role="group" aria-label={words.label(prompt.tool)}>
+        <code className="cp-list__command">{answer.command}</code>
+        {button(words.yes, () => answerPermission(session.id, prompt.requestId, 'allow'), true)}
+        {button(words.no, () => answerPermission(session.id, prompt.requestId, 'deny'))}
+      </div>
+    );
+  }
+  if (answer.kind === 'choices' && replies) {
+    const { question, options } = answer.question;
+    return (
+      <div className="cp-list__answers" role="group" aria-label={question}>
+        {options.map(({ label }) => button(label, () => answerQuestions(session.id, prompt.requestId, { [question]: label })))}
+      </div>
+    );
+  }
+  return (
+    <div className="cp-list__answers">
+      <button type="button" className="cp-button" onClick={onOpen}>{answer.kind === 'open' && !answer.reads ? t.session.list.answer : t.session.list.readAndAnswer}</button>
+    </div>
+  );
+}

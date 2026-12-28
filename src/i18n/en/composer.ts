@@ -235,6 +235,7 @@ export const composer: Dictionary['composer'] = {
     useMacApps: 'Use the Mac’s apps (allow it at the Mac)',
     connectTool: 'Connect a tool',
     morePending: (count: number) => `and ${count} more waiting`,
+    linesBelow: (count: number) => `${plural(count, 'more line', 'more lines')}, scroll down`,
     yes: 'Allow',
     no: 'Deny',
     alwaysTitle: 'Until the session ends, without writing to your settings',

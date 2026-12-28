@@ -5,7 +5,6 @@
 pub mod ask_card;
 pub mod folders;
 pub mod labels;
-pub mod last_said;
 pub mod list_groups;
 pub mod machines;
 pub mod pending;

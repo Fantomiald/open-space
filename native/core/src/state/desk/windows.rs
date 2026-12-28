@@ -141,11 +141,6 @@ impl Click<'_> {
         self.store.mark_seen(id, true, true, self.effects);
     }
 
-    /// Follows the conversation of a session that is not open, while a card shows its last answer.
-    pub fn peek(&mut self, id: Option<&str>) {
-        self.desk.peeked = id.map(str::to_owned);
-    }
-
     /// Opens this session alone (none: none); the docked mods stay. In tabs, those of every window gather in its own.
     pub fn select(&mut self, id: Option<&str>) {
         if let Some(id) = id

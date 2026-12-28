@@ -21,9 +21,12 @@ use fancy_regex::Regex;
 use shared::lists::search::{fold_query, matches_all, snippet_of};
 use shared::lists::session_names::is_numbered_name;
 use shared::types::{Conversation, Num, SessionCache, TextMatch};
+use unicode_normalization::UnicodeNormalization;
 
 use crate::base::json::{self, Value, as_array, as_number, as_string};
 use crate::base::text;
+use crate::files::guard::paths::real_path;
+use crate::git::worktrees::project_of;
 use crate::usage::record::{CacheTrail, follow_record};
 
 /// Enough of a file's start to find its title and first message, and of its end to find the last exchanges.
@@ -47,6 +50,29 @@ pub fn project_key(cwd: &str) -> String {
 
 pub fn project_folder(cwd: &str, home: &Path) -> PathBuf {
     home.join(".claude").join("projects").join(project_key(cwd))
+}
+
+/// The real folder of the memory Claude Code keeps for `cwd`, when the config folder `config` only links to it: it takes a
+/// memory reached through a link for a protected file, and asks at every write even in auto mode (checked with 2.1.358).
+/// None for a memory that is not there, so that a key Claude Code makes otherwise never moves one, or when a settings file
+/// already names its folder.
+pub fn linked_memory(config: &Path, cwd: &Path) -> Option<PathBuf> {
+    let projects = config.join("projects");
+    if !projects.is_symlink() {
+        return None;
+    }
+    let project = project_of(cwd);
+    let names_its_own = |file: PathBuf| {
+        let settings = fs::read(file).ok().and_then(|bytes| json::parse(&String::from_utf8_lossy(&bytes)));
+        settings.is_some_and(|settings| settings.get("autoMemoryDirectory").is_some())
+    };
+    let folders = [config.to_owned(), cwd.join(".claude"), project.join(".claude")];
+    if folders.iter().any(|folder| ["settings.json", "settings.local.json"].iter().any(|name| names_its_own(folder.join(name)))) {
+        return None;
+    }
+    let key = project_key(&project.to_string_lossy().nfc().collect::<String>());
+    let memory = real_path(&projects).ok()?.join(key).join("memory");
+    memory.is_dir().then_some(memory)
 }
 
 /// The entries of a folder by name, as node lists them; none when it cannot be read.

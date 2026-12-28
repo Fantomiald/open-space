@@ -21,7 +21,7 @@ fn strings(json: &Value) -> Vec<String> {
     json.as_array().expect("a list").iter().map(|item| string(item).to_owned()).collect()
 }
 
-pub static KEYS: [&str; 4905] = [
+pub static KEYS: [&str; 4903] = [
     "common.stack.resizeColumns",
     "common.stack.resizeRows",
     "common.stack.resizeTitle",
@@ -1378,11 +1378,8 @@ pub static KEYS: [&str; 4905] = [
     "session.list.sectionUp",
     "session.list.sectionDown",
     "session.list.pinned",
-    "session.list.markRead",
-    "session.list.seen",
-    "session.list.reply",
-    "session.list.replyTo",
-    "session.list.sendReply",
+    "session.list.answer",
+    "session.list.readAndAnswer",
     "session.list.wantsToRun",
     "session.list.wantsToEdit",
     "session.list.wantsKeys",
@@ -1720,6 +1717,7 @@ pub static KEYS: [&str; 4905] = [
     "composer.permission.useMacApps",
     "composer.permission.connectTool",
     "composer.permission.morePending",
+    "composer.permission.linesBelow",
     "composer.permission.yes",
     "composer.permission.no",
     "composer.permission.alwaysTitle",
@@ -6319,11 +6317,8 @@ fn session(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "session.list.sectionUp" => json!(words.session.list.section_up),
         "session.list.sectionDown" => json!(words.session.list.section_down),
         "session.list.pinned" => json!(words.session.list.pinned),
-        "session.list.markRead" => json!(words.session.list.mark_read),
-        "session.list.seen" => json!(words.session.list.seen),
-        "session.list.reply" => json!(words.session.list.reply),
-        "session.list.replyTo" => Value::from((words.session.list.reply_to)(string(&args[0]))),
-        "session.list.sendReply" => json!(words.session.list.send_reply),
+        "session.list.answer" => json!(words.session.list.answer),
+        "session.list.readAndAnswer" => json!(words.session.list.read_and_answer),
         "session.list.wantsToRun" => json!(words.session.list.wants_to_run),
         "session.list.wantsToEdit" => json!(words.session.list.wants_to_edit),
         "session.list.wantsKeys" => Value::from((words.session.list.wants_keys)(&strings(&args[0]))),
@@ -6667,6 +6662,7 @@ fn composer(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "composer.permission.useMacApps" => json!(words.composer.permission.use_mac_apps),
         "composer.permission.connectTool" => json!(words.composer.permission.connect_tool),
         "composer.permission.morePending" => Value::from((words.composer.permission.more_pending)(number(&args[0]))),
+        "composer.permission.linesBelow" => Value::from((words.composer.permission.lines_below)(number(&args[0]))),
         "composer.permission.yes" => json!(words.composer.permission.yes),
         "composer.permission.no" => json!(words.composer.permission.no),
         "composer.permission.alwaysTitle" => json!(words.composer.permission.always_title),

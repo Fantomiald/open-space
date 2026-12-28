@@ -1628,11 +1628,8 @@ pub static FR: Dictionary = Dictionary {
             section_up: "Monter",
             section_down: "Descendre",
             pinned: "Épinglée",
-            mark_read: "Marquer comme lu",
-            seen: "Vu",
-            reply: "Répondre…",
-            reply_to: |name| format!("Répondre à {name}"),
-            send_reply: "Envoyer",
+            answer: "Répondre",
+            read_and_answer: "Lire et répondre",
             wants_to_run: "Veut lancer",
             wants_to_edit: "Veut modifier",
             wants_keys: |names| {
@@ -2012,6 +2009,7 @@ pub static FR: Dictionary = Dictionary {
             use_mac_apps: "Utiliser les apps du Mac (à autoriser sur le Mac)",
             connect_tool: "Connecter un outil",
             more_pending: |count| format!("et {} en attente", super::plural(count, "autre", "autres")),
+            lines_below: |count| format!("encore {}, fais défiler", super::plural(count, "ligne", "lignes")),
             yes: "Autoriser",
             no: "Refuser",
             always_title: "Jusqu’à la fin de la session, sans rien écrire dans tes réglages",
@@ -4393,7 +4391,7 @@ pub static FR: Dictionary = Dictionary {
                         },
                         list: ShowcaseWhatsNewReleases30ItemsList {
                             title: "Réponds depuis la liste",
-                            text: "Survole une session pour lire sa dernière réponse et lui répondre, sans l’ouvrir. Chaque ligne dit où elle en est.",
+                            text: "Survole une session qui te pose une question ou demande une autorisation, et réponds sans l’ouvrir. Chaque ligne dit où elle en est.",
                         },
                         prompts: ShowcaseWhatsNewReleases30ItemsPrompts {
                             title: "Tes prompts enregistrés",

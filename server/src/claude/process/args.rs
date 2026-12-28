@@ -84,6 +84,8 @@ pub struct LaunchOptions {
     pub chrome: bool,
     /// a prompt_suggestion message after each turn Claude Code predicts the next message for
     pub prompt_suggestions: bool,
+    /// where its memory really is, on an account whose folder only links to it (`linked_memory`)
+    pub memory: Option<PathBuf>,
     /// variables of this session only, on top of the shared environment (os-secret's address)
     pub env: Environment,
     /// it works on a branch of its own, in a worktree: its conversation is told so when it starts
@@ -131,6 +133,7 @@ impl Default for LaunchOptions {
             hidden: Vec::new(),
             chrome: false,
             prompt_suggestions: false,
+            memory: None,
             env: Environment::new(),
             worktree: None,
             workers: Vec::new(),
@@ -332,6 +335,9 @@ fn settings_argument(options: &LaunchOptions, mcp_configs: &[&str]) -> Json {
     if given(&options.open_space_mcp).is_some() || options.hold_pushes {
         settings.insert("permissions".to_owned(), json!({ "ask": asked_tools(options.hold_pushes) }));
     }
+    if let Some(memory) = &options.memory {
+        settings.insert("autoMemoryDirectory".to_owned(), json!(memory));
+    }
     if options.ultracode {
         settings.insert("ultracode".to_owned(), Value::Bool(true));
     }
@@ -382,6 +388,15 @@ mod tests {
 
     fn settings_of(args: &[String]) -> Value {
         serde_json::from_str(after(args, "--settings")).unwrap()
+    }
+
+    /// names the real folder of a linked memory, and says nothing of the others
+    #[test]
+    fn names_the_real_folder_of_a_linked_memory() {
+        let memory = "/home/me/.claude/projects/-work-app/memory";
+        let args = build_claude_args(&LaunchOptions { memory: Some(memory.into()), ..base() });
+        assert_eq!(settings_of(&args), json!({ "autoMemoryDirectory": memory }));
+        assert!(!has(&build_claude_args(&base()), "--settings"));
     }
 
     /// the servers its account does not see join those of the trigger, and never the session's own
