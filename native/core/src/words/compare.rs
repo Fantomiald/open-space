@@ -21,7 +21,7 @@ fn strings(json: &Value) -> Vec<String> {
     json.as_array().expect("a list").iter().map(|item| string(item).to_owned()).collect()
 }
 
-pub static KEYS: [&str; 4903] = [
+pub static KEYS: [&str; 4901] = [
     "common.stack.resizeColumns",
     "common.stack.resizeRows",
     "common.stack.resizeTitle",
@@ -1513,8 +1513,6 @@ pub static KEYS: [&str; 4903] = [
     "composer.composer.modelMissing",
     "composer.composer.modelHelp",
     "composer.composer.modelElsewhere",
-    "composer.composer.modelNode",
-    "composer.composer.modelNodeHelp",
     "composer.composer.modelInstall",
     "composer.composer.modelInstalling",
     "composer.composer.modelProgress",
@@ -6458,8 +6456,6 @@ fn composer(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "composer.composer.modelMissing" => json!(words.composer.composer.model_missing),
         "composer.composer.modelHelp" => Value::from((words.composer.composer.model_help)(number(&args[0]))),
         "composer.composer.modelElsewhere" => json!(words.composer.composer.model_elsewhere),
-        "composer.composer.modelNode" => json!(words.composer.composer.model_node),
-        "composer.composer.modelNodeHelp" => json!(words.composer.composer.model_node_help),
         "composer.composer.modelInstall" => json!(words.composer.composer.model_install),
         "composer.composer.modelInstalling" => json!(words.composer.composer.model_installing),
         "composer.composer.modelProgress" => Value::from((words.composer.composer.model_progress)(number(&args[0]), number(&args[1]))),

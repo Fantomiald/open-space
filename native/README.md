@@ -59,7 +59,7 @@ SNOWKITE_PAIR='<the pair link>' native/headless.sh --shot window.png --tree tree
 Without `SNOWKITE_PAIR`, the packaged app joins the Snowkite already on the port (if that one stops within 15 s, as one still closing does, the app starts its own), or starts the `snowkite-server` laid beside it and stops it when it quits ([desktop/server.rs](app/src/desktop/server.rs)). To try this from the repository on a throwaway folder, name a server program instead (it gets no key vault, so nothing is asked of the system):
 
 ```sh
-cargo build --manifest-path server/Cargo.toml
+cargo build --manifest-path server/Cargo.toml --workspace
 SNOWKITE_SERVER=server/target/debug/snowkite-server OFFICE_DIR=/tmp/snowkite-try PORT=5050 native/headless.sh --shot window.png
 ```
 

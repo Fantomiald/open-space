@@ -8,8 +8,6 @@ pub enum DictationProblem {
     Network,
     Disk,
     Damaged,
-    /// there is none on the server's computer: nothing to install here would help
-    Node,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

@@ -1789,8 +1789,6 @@ pub static FR: Dictionary = Dictionary {
             model_missing: "Installe la dictée pour parler",
             model_help: |size| format!("{size} Mo, une seule fois. Ta voix reste sur ton ordinateur."),
             model_elsewhere: "À faire depuis l’ordinateur où tourne Snowkite",
-            model_node: "La dictée demande Node",
-            model_node_help: "Installe-le depuis nodejs.org sur l’ordinateur où tourne Snowkite, puis réessaie",
             model_install: "Installer",
             model_installing: "Installation…",
             model_progress: |received, total| format!("{received} sur {total} Mo"),

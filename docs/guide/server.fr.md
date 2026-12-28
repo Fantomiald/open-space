@@ -186,7 +186,7 @@ Sans service, arrête `npm start` avec Ctrl+C et lance `~/snowkite/current/snowk
 
 ## Compiler depuis le code
 
-Il te faut Git, [Rust](https://rustup.rs) 1.91 ou plus récent pour le serveur, un compilateur C et un éditeur de liens (`build-essential` sur Debian et Ubuntu, `xcode-select --install` sur un Mac), et [Node.js](https://nodejs.org/en/download) 22.18 ou plus récent, qui ne sert qu'à construire la page : ce que tu obtiens ne l'utilise pas.
+Il te faut Git, [Rust](https://rustup.rs) 1.91 ou plus récent pour le serveur, un compilateur C et un éditeur de liens (`build-essential` sur Debian et Ubuntu, `xcode-select --install` sur un Mac), et [Node.js](https://nodejs.org/en/download) 22.18 ou plus récent, qui ne sert qu'à construire la page : ce que tu obtiens ne l'utilise pas. La première compilation télécharge aussi les bibliothèques de la dictée, une dizaine de Mo, depuis les versions publiées de [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) sur GitHub.
 
 ```bash
 git clone https://github.com/Fantomiald/snowkite.git
@@ -214,7 +214,6 @@ Pas le serveur. Ceci, oui, et se sert du Node.js de l'ordinateur, avec l'app Sno
 | Codex | Son adaptateur est un script pour Node.js 18 ou plus récent. La commande `codex` est nécessaire aussi. | Codex n'est pas proposé. |
 | Le navigateur d'une session | Il passe par le [serveur MCP de Playwright](https://github.com/microsoft/playwright-mcp), lancé avec `npx`. Chrome ou Chromium est nécessaire aussi. | La session n'a pas de navigateur, et le journal du serveur dit pourquoi. |
 | Le simulateur iOS (Mac avec puce Apple et Xcode) | [serve-sim](https://github.com/EvanBacon/serve-sim), qui montre un appareil et le touche, est un paquet pour Node.js 20 ou plus récent. L'app et l'archive de ces Mac le contiennent. | L'appareil ne s'affiche pas, et Snowkite dit pourquoi. Le reste marche. |
-| La dictée, le micro d’un champ de message | Son moteur, [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), est un paquet pour Node.js 18 ou plus récent. L'app et l'archive le contiennent. Le modèle est téléchargé au clic sur **Installer**. | Le téléchargement du modèle n'est pas proposé, ce que tu dictes n'est pas écrit, et le journal du serveur dit pourquoi. Le reste marche. |
 | Un script à toi (d'un déclencheur ou d'une étape de pipeline) qui appelle `node` ou `npm` | C'est ta commande. | Il échoue, avec le message du shell. |
 
 De même pour un serveur MCP ou un agent à toi lancé avec `node` ou `npx`. Claude Code, installé avec son propre installeur, n'en demande pas.
