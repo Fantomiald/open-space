@@ -15,7 +15,7 @@ For every new client message (`shared/protocol.ts`), MCP tool (`server/src/mcp/`
 
 | Caller | Where it is decided | Can it? |
 |---|---|---|
-| The computer's page (master cookie) | `server/src/web/security/`, keys and secrets in `server/src/base/secrets.rs` | |
+| The computer's page (master cookie) | `server/src/web/security/`, keys and secrets in `server/common/src/base/secrets.rs` | |
 | A linked device, limited access | allow list of `server/src/devices/linked/device_scope.rs` | |
 | A linked device, full access | `devicePermissions.full` | |
 | A session, through MCP (caller `session`) | `audienceOf`, the tool's `for:` | |
@@ -32,8 +32,8 @@ A parameter that runs code or decides how it runs belongs to the page and the ex
 
 ## 3. Folders and trust
 
-- Every path from the client or an agent goes through `server/src/files/guard/paths.rs` (realpath, roots).
-- Every folder that runs code (hooks, `.mcp.json`, an agent's config such as `opencode.json`) waits for the user's word (`server/src/files/guard/trust.rs`). A worktree, a branch or a moved session goes through that check again: a branch brings its own config.
+- Every path from the client or an agent goes through `server/common/src/files/guard/paths.rs` (realpath, roots).
+- Every folder that runs code (hooks, `.mcp.json`, an agent's config such as `opencode.json`) waits for the user's word (`server/common/src/files/guard/trust.rs`). A worktree, a branch or a moved session goes through that check again: a branch brings its own config.
 
 ## 4. Key files and secrets
 

@@ -6,7 +6,7 @@ import { type Page, start, until } from './harness.ts';
 
 const LIMIT = { timeout: 90_000 };
 /** for the tests that type into the shell and read its lines */
-const POSIX = { ...LIMIT, skip: process.platform === 'win32' && 'types the commands of a POSIX shell: the server has its own tests of a Windows one (server/src/terminal/pty.rs)' };
+const POSIX = { ...LIMIT, skip: process.platform === 'win32' && 'types the commands of a POSIX shell: the server has its own tests of a Windows one (server/common/src/terminal/pty.rs)' };
 /** the tabs a session may have at once */
 const MOST_TABS = 8;
 

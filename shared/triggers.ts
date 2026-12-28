@@ -26,7 +26,7 @@ export const spawnedPolicyOf = (value: unknown): SpawnedPolicy | null => SPAWNED
 /** What the user (or an agent, through the MCP server) says of a trigger. */
 export interface TriggerInput {
   name: string;
-  /** the project's folder, inside the allowed roots (checked by the server with server/src/files/guard/paths.rs) */
+  /** the project's folder, inside the allowed roots (checked by the server with server/common/src/files/guard/paths.rs) */
   cwd: string;
   /** the first message of each run */
   prompt: string;
@@ -101,7 +101,7 @@ export interface TriggerInput {
 }
 
 /**
- * What a trigger's runs start without, merged into their --settings (server/src/claude/process/ restrictionSettings):
+ * What a trigger's runs start without, merged into their --settings (server/coding/src/claude/process/ restrictionSettings):
  * every key turns something off, none turns anything on.
  */
 export interface TriggerRestrict {

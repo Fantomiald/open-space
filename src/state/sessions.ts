@@ -331,7 +331,7 @@ export interface CommandPostState {
   workerDetails: Partial<Record<WorkerCli, WorkerDetails>>;
   /** the agents, by id, and 'browser', that cannot run on this computer for want of Node */
   needsNode: string[];
-  /** the questions of Claude's usage limit still open (server/src/agents/specs/limit_question.rs) */
+  /** the questions of Claude's usage limit still open (server/coding/src/agents/specs/limit_question.rs) */
   limitQuestions: LimitQuestion[];
   /** what Claude Code runs with where Snowkite sets nothing, and its output styles */
   claudeDefaults: ClaudeDefaults;

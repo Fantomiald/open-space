@@ -12,7 +12,7 @@ cargo run --manifest-path server/Cargo.toml -- --version   # the program alone
 npm run check   # also cargo clippy, warnings refused
 npm run lint    # also cargo fmt --check
 npm test        # also cargo test and contract/
-node scripts/server.ts test <filter>   # only the server's tests whose name holds <filter>
+node scripts/server.ts test <filter>   # only the Rust unit tests whose name holds <filter>, in every crate
 ```
 
 On a Mac, `scripts/build-cache.ts` keeps these builds small and quick to start: a new worktree clones the libraries another
@@ -24,9 +24,12 @@ so in one line and go on with the rest; under CI they fail.
 
 ## Layout
 
-`shared/` (crate `shared`) holds the types and the pure rules of the repository's `shared/`: no file, no network. `src/` (crate
-`snowkite-server`, library and program) holds one folder for each part of the server, each saying in its first line what
-goes there. The folders and the libraries are all declared already: a new module adds its files inside its own folder,
+`shared/` (crate `shared`) holds the types and the pure rules of the repository's `shared/`: no file, no network. Above it,
+`common/` (crate `common`) holds what the rest stands on (files, settings, keys, processes) and `coding/` (crate `coding`)
+the coding agents and git. `src/` (crate `snowkite-server`, library and program) holds the other parts of the server, one
+folder for each, each saying in its first line what goes there. It re-exports the modules of `common` and `coding`, so a
+path reads `crate::files` or `crate::git` wherever it is written. What the tests of one crate take from a lower one sits
+behind its `testing` feature, which only dev-dependencies turn on. The folders and the libraries are all declared already: a new module adds its files inside its own folder,
 and changes neither `Cargo.toml`, `lib.rs` nor a `mod.rs` above it.
 
 `src/app/` puts the server together: `hub.rs` holds what every area shares and who is told what, and each file of

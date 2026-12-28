@@ -1,5 +1,5 @@
 // What Settings > Logs may show of an error or a toast: the keys it might carry masked, the user's home folder as "~",
-// and no longer than MAX_LOG_TEXT. The server runs it before keeping a line (server/src/base/server_log.rs), with the values it
+// and no longer than MAX_LOG_TEXT. The server runs it before keeping a line (server/common/src/base/server_log.rs), with the values it
 // knows to be secret; the page runs it on the toasts it shows, which it keeps too.
 
 export const MASK = '•••';
