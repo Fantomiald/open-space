@@ -3,7 +3,7 @@
 //   node scripts/server.ts clippy|fmt|test
 //   node scripts/server.ts test <filter>         only the server's own tests whose name holds <filter>
 //   node scripts/server.ts contract              contract/ on the program built here (after npm run build)
-//   node scripts/server.ts start [--open]        the server from the sources, built in release (`npm start`)
+//   node scripts/server.ts start [--open]        the server from the sources, built in preview (`npm start`)
 //   node scripts/server.ts app [<system>]        the program the app ships, in out/native/<system>/
 //   node scripts/server.ts archive [<system>]    the server alone, in release/ (after npm run build)
 //
@@ -192,7 +192,7 @@ export function archive(system: string, root = ROOT): string {
 const PROGRAM = process.platform === 'win32' ? 'snowkite-server.exe' : 'snowkite-server';
 
 /** Where `cargo build` leaves the program of this computer. */
-const builtHere = (profile: 'debug' | 'release', name = PROGRAM) => path.join(process.env.CARGO_TARGET_DIR || path.join(ROOT, 'server', 'target'), profile, name);
+const builtHere = (profile: 'debug' | 'preview', name = PROGRAM) => path.join(process.env.CARGO_TARGET_DIR || path.join(ROOT, 'server', 'target'), profile, name);
 
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 
@@ -200,7 +200,7 @@ const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
  * Builds the server for this computer: the program's path, else the exit code of a cargo that could not (null: Rust is
  * not installed).
  */
-export function buildHere(profile: 'debug' | 'release' = 'debug'): string | number | null {
+export function buildHere(profile: 'debug' | 'preview' = 'debug'): string | number | null {
   let env: NodeJS.ProcessEnv;
   try {
     env = withSpeech(HERE);
@@ -209,7 +209,7 @@ export function buildHere(profile: 'debug' | 'release' = 'debug'): string | numb
     return 1;
   }
   if (profile === 'debug') prepareBuild('server');
-  const result = cargo(['build', ...(profile === 'release' ? ['--release'] : []), '--locked', ...MANIFEST, '--workspace'], env);
+  const result = cargo(['build', ...(profile === 'preview' ? ['--profile', 'preview'] : []), '--locked', ...MANIFEST, '--workspace'], env);
   if (isMissing(result)) return null;
   if (result.error) console.error(result.error.message);
   return result.status === 0 ? builtHere(profile) : (result.status ?? 1);
@@ -217,7 +217,7 @@ export function buildHere(profile: 'debug' | 'release' = 'debug'): string | numb
 
 /** `npm start`: builds the server and runs it, ending as it ends. */
 async function start(args: string[]): Promise<number> {
-  const program = buildHere('release');
+  const program = buildHere('preview');
   if (program === null) console.error(`${NO_RUST}: the server cannot be built.`);
   if (typeof program !== 'string') return program ?? 1;
   // set before the server says anything: a signal that comes as it starts must not end this process alone

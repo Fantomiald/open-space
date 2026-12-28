@@ -5,7 +5,7 @@ Snowkite's server, in Rust. The desktop app runs it (`native/app/src/desktop/ser
 tools, the command line, the port, the data folder, the signs of a paired device).
 
 ```bash
-npm start               # builds the page and the program (release), runs it, opens it
+npm start               # builds the page and the program (preview), runs it, opens it
 npm run dev             # the program built and started again when its sources change, and Vite
 npm run machine -- status                                  # the program's `machine` command
 cargo run --manifest-path server/Cargo.toml -- --version   # the program alone

@@ -234,7 +234,7 @@ function serving(t: import('node:test').TestContext, then: string) {
     'PATH=/usr/bin:/bin',
     'echo "cargo $@" >> "$SAID"',
     '[ -e "$FAIL" ] && exit 101',
-    'profile=debug; case "$*" in *--release*) profile=release;; esac',
+    'profile=debug; case "$*" in *"--profile preview"*) profile=preview;; esac',
     'mkdir -p "$CARGO_TARGET_DIR/$profile"',
     `cp '${path.join(root, 'server.sh')}' "$CARGO_TARGET_DIR/$profile/snowkite-server"`,
   ].join('\n'));
@@ -256,11 +256,12 @@ async function heard(said: () => string[], wanted: RegExp, times = 1) {
 const UNTIL_ASKED = `trap 'sleep 0.3; echo saved >> "$SAID"; exit 0' INT TERM HUP
 while :; do sleep 0.05; done`;
 
-test('start builds the server in release, runs it with its arguments and ends with its code', unix, (t) => {
+test('start builds the server in preview, runs it with its arguments and ends with its code', unix, (t) => {
   const { said } = serving(t, 'exit 3');
   const result = spawnSync(process.execPath, [SCRIPT, 'start', '--open'], { encoding: 'utf8' });
   assert.equal(result.status, 3, result.stderr);
-  assert.match(said()[0]!, /^cargo build .*--release/);
+  assert.match(said()[0]!, /^cargo build --profile preview /);
+  assert.doesNotMatch(said()[0]!, /--release/);
   assert.match(said()[1]!, /^started \d+ --open$/);
 });
 

@@ -29,7 +29,7 @@
     "serve": "node scripts/server.ts start",
     "check": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p src/pwa/tsconfig.json && tsc --noEmit -p scripts/tsconfig.json && tsc --noEmit -p contract/tsconfig.json && tsc --noEmit -p native/tsconfig.json && node scripts/check-orphans.ts && node scripts/server.ts clippy && node scripts/native.ts check",
     "orphans": "node scripts/check-orphans.ts",
-    "machine": "cargo run --quiet --release --locked --manifest-path server/Cargo.toml -- machine",
+    "machine": "cargo run --quiet --profile preview --locked --manifest-path server/Cargo.toml -- machine",
     "lint": "biome lint && node scripts/server.ts fmt && node scripts/native.ts lint",
     "test": "node scripts/server.ts test && node --test \"shared/**/*.test.ts\" \"src/**/*.test.ts\" \"scripts/**/*.test.ts\" \"native/tools/**/*.test.ts\" \"native/package/**/*.test.ts\" && npm run contract && node scripts/native.ts test",
     "contract": "vite build --logLevel warn && node scripts/server.ts contract",
