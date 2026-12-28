@@ -2534,7 +2534,7 @@ pub static FR: Dictionary = Dictionary {
                 },
                 clean_caches: SettingsPrefsRowsCleanCaches {
                     title: "Vider les caches des sessions fermées",
-                    hint: "Fichiers de compilation inutilisés depuis 3 heures, node_modules depuis un jour. Ton code n’est pas touché.",
+                    hint: "Compilations inutilisées depuis 3 heures, node_modules depuis un jour. Ton code n’est pas touché.",
                     freed: |gigabytes| format!("Dernier ménage: environ {gigabytes} Go."),
                 },
                 project_scripts: SettingsPrefsRowsProjectScripts {
