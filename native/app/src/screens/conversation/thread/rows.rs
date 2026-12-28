@@ -156,7 +156,7 @@ fn call_pieces(call: &Call) -> [Piece; CALL] {
 }
 
 /// "14:05" or "02:05 PM", as the user wants it written.
-fn clock(app: &Snowkite, at: f64) -> String {
+pub fn clock(app: &Snowkite, at: f64) -> String {
     let time = LocalTime::at(at as i64);
     let format = app.state.store.preferences().and_then(|preferences| preferences.time_format.clone());
     let half = match format {

@@ -14,7 +14,6 @@ use snowkite_core::state::teams::triggers::Schedule;
 use snowkite_core::state::teams::triggers::{SCRIPT_ONLY, folder_choices, schedule_of, starts_changed, with_condition};
 use snowkite_core::words::t;
 
-use super::clock::Clock;
 use super::draft::{Draft, error_words, proposed};
 use super::fields::Text;
 use super::{Ui, counted, create, edit_of, edited, history, kept, keys, schedule, script, send, try_hook, typed};
@@ -22,6 +21,7 @@ use crate::icons::marks::{ChatApp, chat_app};
 use crate::kit::shown::{copy_button, copyable, save_note};
 use crate::kit::{Button, Choice, Field, NumberField, Opt, Tone, digits, icon_button, over, ring, segmented, select, switch};
 use crate::screens::automations::board;
+use crate::screens::automations::board::clock::Clock;
 use crate::screens::menus::{FolderPickerProps, Item, MenuItems, folder_picker, menu_under};
 use crate::screens::shared::marks::{agent_choices, agent_models, agent_select, offers_agents};
 use crate::theme::{Theme, sizes};
@@ -88,7 +88,7 @@ pub struct Form<'a> {
     pub ui: &'a Ui,
     pub input: &'a TriggerInput,
     pub theme: &'a Theme,
-    pub clock: Clock,
+    pub clock: Clock<'static>,
     draft: &'a Draft,
     /// the one that exists
     trigger: Option<&'a Trigger>,
@@ -957,7 +957,7 @@ impl Form<'_> {
         if !nexts.is_empty() {
             let list = nexts.iter().map(|&at| {
                 let ring = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: c.text_muted, inset: true };
-                let said = digits(text(format!("{}, {}", capitalized(&clock.short_day(at)), clock.time(at))).font(sizes::SMALL).color(c.text_secondary));
+                let said = digits(text(format!("{}, {}", capitalized(&clock.short_weekday(at)), clock.time(at))).font(sizes::SMALL).color(c.text_secondary));
                 row().role("listitem").gap(8.0).items_center().child(el().size(5.0, 5.0).radius(2.5).box_shadow(ring)).child(said)
             });
             body = body.child(heading(editor.nexts, self.theme).mt(10.0)).child(col().w_full().gap(6.0).role("list").label(editor.nexts).children(list.collect::<Vec<_>>()));

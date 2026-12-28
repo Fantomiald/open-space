@@ -173,22 +173,6 @@ pub fn stage_of(detail: &PrDetail, pilot: &PrPilot) -> PrStage {
     }
 }
 
-/// What the automatic mode takes on now, from what its options allow; only what the repository's people and known review
-/// bots wrote.
-pub fn auto_items<'a>(board: &'a PrBoard, options: &PilotOptions, checks: &[PrCheck]) -> Vec<&'a str> {
-    let running = checks.iter().any(|check| check.state == CheckState::Pending);
-    fixable(board)
-        .into_iter()
-        .filter(|point| match point.kind {
-            PointKind::Conflict => options.conflicts,
-            // a fix waits for all the checks: one push for everything they say
-            PointKind::Check => options.checks && !running,
-            PointKind::Thread => options.comments && point.thread.as_ref().is_some_and(|thread| thread.trusted),
-        })
-        .map(|point| point.id.as_str())
-        .collect()
-}
-
 /// A branch's name from what a commit says: "Export des factures" gives "export-des-factures".
 pub fn branch_from(message: &str) -> String {
     static TICKET: LazyLock<Regex> = LazyLock::new(|| js::regex("^[A-Za-z][A-Za-z0-9]+-[0-9]+"));
@@ -206,8 +190,7 @@ pub fn branch_from(message: &str) -> String {
 mod tests {
     use super::*;
     use crate::protocol::{
-        CheckState, FixStatus, MergeMethod, PilotOptions, PointVerdict, PrCheck, PrComment, PrDetail, PrFix, PrPilot, PrReviewState, PrReviewer, PrThread, PrVerdict,
-        PullRequestState,
+        CheckState, FixStatus, MergeMethod, PointVerdict, PrCheck, PrComment, PrDetail, PrFix, PrPilot, PrReviewState, PrReviewer, PrThread, PrVerdict, PullRequestState,
     };
 
     fn comment(id: u64, author: &str) -> PrComment {
@@ -274,7 +257,7 @@ mod tests {
         assert_eq!(stage_of(&PrDetail { conflicts: true, ..detail() }, &PrPilot { fix: Some(fix), ..new_pilot() }), PrStage::Ready);
     }
 
-    /// the automatic mode leaves out strangers, what its options turn off, and checks while some still run
+    /// ticks the conflict, the failing check and the thread of the team, never a stranger's
     #[test]
     fn the_automatic_mode_leaves_out() {
         let given = PrDetail {
@@ -285,11 +268,6 @@ mod tests {
         };
         let board = board_of(&given, &new_pilot());
         let tests = check_id("tests");
-        assert_eq!(auto_items(&board, &DEFAULT_PILOT_OPTIONS, &given.checks), [CONFLICT, &tests, "team"]);
-        let options = PilotOptions { comments: false, conflicts: false, ..DEFAULT_PILOT_OPTIONS };
-        assert_eq!(auto_items(&board, &options, &given.checks), [tests.as_str()]);
-        let running: Vec<PrCheck> = given.checks.iter().cloned().chain([check("build", CheckState::Pending)]).collect();
-        assert_eq!(auto_items(&board, &DEFAULT_PILOT_OPTIONS, &running), [CONFLICT, "team"]);
         assert_eq!(ticked_first(&fixable(&board)), [CONFLICT, &tests, "team"]);
     }
 

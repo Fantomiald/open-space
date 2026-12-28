@@ -7,66 +7,18 @@ use serde::{Deserialize, Serialize};
 
 use super::{Secret, is_false};
 
-words!(SimulatorSupport { Ready = "ready", NoXcode = "noXcode", NotMac = "notMac", Intel = "intel" });
-words!(AndroidSupport { Ready = "ready", NoSdk = "noSdk", NoEmulator = "noEmulator" });
-words!(SimulatorOrientation { Portrait = "portrait", LandscapeLeft = "landscape_left" });
-words!(SimulatorFold { Closed = "closed", Book = "book", Open = "open" });
+pub use shared::types::{
+    AndroidSupport, AppConfiguration, AppKind, AppLogLevel, AppPhase, AppStep, Appearance, BesideState, FilmPhase, PermissionAnswer, SimulatorAct, SimulatorFold, SimulatorKey,
+    SimulatorOrientation, SimulatorPhase, SimulatorStep, SimulatorSupport, TextSize, TouchType,
+};
 words!(DevicePlatform { Android = "android" });
 words!(DeviceFamily { Iphone = "iphone", Ipad = "ipad" });
-words!(SimulatorPhase { Starting = "starting", Live = "live", Failed = "failed" });
-words!(SimulatorStep { Erase = "erase", Boot = "boot", Picture = "picture" });
 words!(SimulatorFailure { Timeout = "timeout", Boot = "boot", Picture = "picture", Off = "off" });
-words!(SimulatorAct {
-    Touch = "touch",
-    Swipe = "swipe",
-    Type = "type",
-    Home = "home",
-    Back = "back",
-    Rotate = "rotate",
-    Fold = "fold",
-    Screenshot = "screenshot",
-    Elements = "elements",
-    Wait = "wait",
-});
-words!(FilmPhase { Starting = "starting", On = "on", Ending = "ending" });
-words!(TouchType { Begin = "begin", Move = "move", End = "end" });
-words!(SimulatorKey {
-    Enter = "Enter",
-    Escape = "Escape",
-    Backspace = "Backspace",
-    Delete = "Delete",
-    Tab = "Tab",
-    ArrowUp = "ArrowUp",
-    ArrowDown = "ArrowDown",
-    ArrowLeft = "ArrowLeft",
-    ArrowRight = "ArrowRight",
-});
-words!(AppKind { Expo = "expo", ReactNative = "react-native", Xcode = "xcode", Gradle = "gradle" });
-words!(AppConfiguration { Debug = "Debug", Release = "Release" });
-words!(AppStep { Device = "device", Project = "project", Pods = "pods", Metro = "metro", Compile = "compile", Install = "install", Open = "open" });
 words!(
     /// The compiler's errors, or the step that did not go through.
     AppFailure { Build = "build", Modules = "modules", Packages = "packages", Tool = "tool", Device = "device", Project = "project", Pods = "pods", Metro = "metro", Compile = "compile", Install = "install", Open = "open" }
 );
-words!(BesideState { Installing = "installing", Running = "running", Stopped = "stopped", Crashed = "crashed", Failed = "failed" });
-words!(AppPhase { Idle = "idle", Launching = "launching", Running = "running", Stopped = "stopped", Crashed = "crashed", Failed = "failed" });
 words!(Metro { Ours = "ours", Theirs = "theirs" });
-words!(AppLogLevel { Info = "info", Warn = "warn", Error = "error" });
-words!(Appearance { Light = "light", Dark = "dark" });
-words!(TextSize {
-    ExtraSmall = "extra-small",
-    Small = "small",
-    Medium = "medium",
-    Large = "large",
-    ExtraLarge = "extra-large",
-    ExtraExtraLarge = "extra-extra-large",
-    ExtraExtraExtraLarge = "extra-extra-extra-large",
-    AccessibilityMedium = "accessibility-medium",
-    AccessibilityLarge = "accessibility-large",
-    AccessibilityExtraLarge = "accessibility-extra-large",
-    AccessibilityExtraExtraLarge = "accessibility-extra-extra-large",
-    AccessibilityExtraExtraExtraLarge = "accessibility-extra-extra-extra-large",
-});
 words!(Permission {
     Photos = "photos",
     Location = "location",
@@ -79,7 +31,6 @@ words!(Permission {
     Camera = "camera",
     Notifications = "notifications",
 });
-words!(PermissionAnswer { Ask = "ask", Granted = "granted", Denied = "denied" });
 
 /// A device to pick from.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

@@ -20,7 +20,7 @@ concurrency:
 jobs:
   speed:
     runs-on: ubuntu-latest
-    # the server of each side is built in release
+    # the server of each side is built in release, both sides at once
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4

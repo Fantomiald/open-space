@@ -1,5 +1,10 @@
 //! What JavaScript did with text and numbers without saying: lengths and cuts in UTF-16 units, its trim, its numbers.
 
+/// `buffer.toString('hex')`.
+pub fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 /// `text.length`.
 pub fn len(text: &str) -> usize {
     text.encode_utf16().count()

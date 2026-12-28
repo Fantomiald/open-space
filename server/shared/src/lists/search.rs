@@ -103,6 +103,18 @@ pub fn snippet_of(text: &str, query: &str, width: usize) -> Option<Snippet> {
 mod tests {
     use super::*;
 
+    /// ignores capitals and accents, and maps each match back to the original text
+    #[test]
+    fn maps_each_match_back_to_the_original_text() {
+        let Folded { folded, origin } = fold("Élève CAFÉ");
+        assert_eq!(folded, "eleve cafe");
+        assert_eq!(origin.len(), folded.len());
+        assert_eq!(find_all(&folded, &fold_query(" café ")), [6]);
+        assert_eq!(origin[6], 6);
+        assert_eq!(find_all("aaaa", "aa"), [0, 2], "no overlap");
+        assert!(find_all("abc", "").is_empty());
+    }
+
     #[test]
     fn folds_case_and_accents_and_keeps_where_each_unit_came_from() {
         let folded = fold("Éa😀");

@@ -5,8 +5,7 @@ use std::sync::LazyLock;
 
 use fancy_regex::Regex;
 
-use super::js::{self, SPACES};
-use super::search::fold;
+use super::js;
 use crate::types::{Mention, Num};
 
 struct Candidate {
@@ -70,16 +69,6 @@ impl Names {
         listed.filter(move |candidate| prefix(rest, candidate.length).is_some_and(|written| written.to_lowercase() == candidate.lower))
     }
 
-    /// Every name written after an "@" of `text`, whatever stands around it: what `find` can find in any part of it.
-    pub fn written(&self, text: &str) -> Vec<String> {
-        let mut seen = HashSet::new();
-        text.match_indices('@')
-            .flat_map(|(at, _)| self.written_at(&text[at + 1..]))
-            .filter(|candidate| seen.insert(candidate.name.as_str()))
-            .map(|candidate| candidate.name.clone())
-            .collect()
-    }
-
     /// The sessions named in `text` by "@" and their name, in any case: the longest name that fits wins, and an "@"
     /// inside a word (an email), a name going on ("@Anabelle" for Ana) or a path that starts like a name is none.
     pub fn find(&self, text: &str) -> Vec<Mention> {
@@ -128,46 +117,6 @@ pub fn is_named_by(mention: &str, session: Named) -> bool {
     is(session.name) || session.title.is_some_and(is) || session.tags.iter().any(|tag| is(tag))
 }
 
-/// An "@" being typed: where it starts, where it ends, and what follows it up to the caret.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Typing {
-    pub start: usize,
-    pub end: usize,
-    pub typed: String,
-}
-
-/// The "@" being typed where the caret is ("va voir @Li"), else None. A quoted path (`@"my no`) takes its spaces, and
-/// ends after its closing quote when one follows the caret in the same word. A session's name takes its spaces too, as
-/// long as one of `names` goes on that way.
-pub fn mention_at(text: &str, caret: usize, names: &[String]) -> Option<Typing> {
-    static OPENS: LazyLock<String> = LazyLock::new(|| format!(r"(?:^|[{SPACES}(])@"));
-    static QUOTED: LazyLock<Regex> = LazyLock::new(|| js::regex(&format!(r#"{}("[^"\n]*)$"#, *OPENS)));
-    static CLOSING: LazyLock<Regex> = LazyLock::new(|| js::regex(&format!(r#"^[^"{SPACES}]*""#)));
-    static WORD: LazyLock<Regex> = LazyLock::new(|| js::regex(&format!(r"{}([^{SPACES}@]*)$", *OPENS)));
-    static SPACED: LazyLock<Regex> = LazyLock::new(|| js::regex(&format!(r#"{}([^{SPACES}@"][^\n@]*)$"#, *OPENS)));
-
-    let split = js::byte_at(text, caret);
-    let (before, after) = text.split_at(split);
-    let typed_in = |pattern: &Regex| pattern.captures(before).ok().flatten().and_then(|found| found.get(1)).map(|group| group.as_str());
-    if let Some(quoted) = typed_in(&QUOTED) {
-        let closing = CLOSING.find(after).ok().flatten().map_or(0, |found| js::len(found.as_str()));
-        return Some(Typing { start: caret - js::len(quoted) - 1, end: caret + closing, typed: quoted.to_owned() });
-    }
-    let typed = typed_in(&WORD).or_else(|| typed_in(&SPACED))?;
-    if typed.contains(js::is_space) && !names_go_on(names, typed) {
-        return None;
-    }
-    Some(Typing { start: caret - js::len(typed) - 1, end: caret, typed: typed.to_owned() })
-}
-
-/// Whether what is typed after an "@", spaces included ("Pull req"), is still part of a session's name, and not a whole
-/// one followed by a space.
-fn names_go_on(names: &[String], typed: &str) -> bool {
-    let wanted = fold(typed).folded;
-    let folded: Vec<String> = names.iter().map(|name| fold(name).folded).collect();
-    folded.iter().any(|name| name.contains(&wanted)) && !folded.iter().any(|name| name == wanted.trim_end_matches(js::is_space))
-}
-
 #[cfg(test)]
 mod tests {
     use std::time::Instant;
@@ -188,10 +137,6 @@ mod tests {
         found.iter().map(|mention| mention.name.as_str()).collect()
     }
 
-    fn at(text: &str, caret: usize, names: &[String]) -> serde_json::Value {
-        mention_at(text, caret, names).map_or(json!(null), |found| json!({ "start": found.start, "end": found.end, "typed": found.typed }))
-    }
-
     /// finds the sessions named by "@", the longest name first, in any case
     #[test]
     fn finds_the_sessions_named() {
@@ -203,43 +148,6 @@ mod tests {
     #[test]
     fn skips_what_is_no_mention() {
         assert_eq!(names().find("écris à pl@example.com, @Anabelle ou @Bob"), []);
-    }
-
-    /// reads the "@" being typed under the caret
-    #[test]
-    fn reads_the_at_being_typed() {
-        assert_eq!(at("va voir @Li", 11, &[]), json!({ "start": 8, "end": 11, "typed": "Li" }));
-        assert_eq!(at("@", 1, &[]), json!({ "start": 0, "end": 1, "typed": "" }));
-        assert_eq!(at("pl@exa", 6, &[]), json!(null));
-        assert_eq!(at("@Li puis", 8, &[]), json!(null));
-        assert_eq!(at("😀 @Li", 6, &[]), json!({ "start": 3, "end": 6, "typed": "Li" }), "in UTF-16 units");
-    }
-
-    /// goes on after a space while a session’s name does, accents and case aside
-    #[test]
-    fn goes_on_after_a_space_while_a_name_does() {
-        let long = words(&["Pull requests en attente", "Ana", "Ana Lou", "Équipe été"]);
-        let typed = |text: &str| mention_at(text, crate::lists::js::len(text), &long).map(|found| found.typed);
-        let some = |typed: &str| Some(typed.to_owned());
-        assert_eq!(typed("après @pull "), some("pull "));
-        assert_eq!(typed("après @pull req"), some("pull req"));
-        assert_eq!(typed("@requests en att"), some("requests en att"));
-        assert_eq!(typed("@equipe é"), some("equipe é"));
-        assert_eq!(typed("@ana l"), some("ana l"));
-        assert_eq!(typed("@Ana "), None, "a whole name is done: Enter sends");
-        assert_eq!(typed("@Pull requests en attente "), None);
-        assert_eq!(typed("@pull puis autre chose"), None);
-        assert_eq!(typed("@pull\nreq"), None);
-        assert_eq!(typed("@src/app.ts puis"), None);
-    }
-
-    /// reads a quoted path being typed, spaces included, up to its closing quote after the caret
-    #[test]
-    fn reads_a_quoted_path_being_typed() {
-        assert_eq!(at("lis @\"my no", 11, &[]), json!({ "start": 4, "end": 11, "typed": "\"my no" }));
-        assert_eq!(at("lis @\"my docs/\" vite", 14, &[]), json!({ "start": 4, "end": 15, "typed": "\"my docs/" }));
-        assert_eq!(at("lis @\"my f puis \"ceci\"", 10, &[]), json!({ "start": 4, "end": 10, "typed": "\"my f" }));
-        assert_eq!(at("lis @\"my notes.txt\" ", 20, &[]), json!(null));
     }
 
     /// does not take a path for a session of the same name
@@ -310,15 +218,5 @@ mod tests {
         let spent = from.elapsed().as_millis();
         // far over what it takes (a busy machine runs it several times slower), far under rebuilding the list each call
         assert!(spent < 2000, "{spent} ms");
-    }
-
-    /// lists every name written after an "@", whatever stands around it: Markdown decides what is a mention
-    #[test]
-    fn lists_every_name_written() {
-        let mut written = names().written("_@ana_ and @Ana Lou");
-        written.sort();
-        assert_eq!(written, ["Ana", "Ana Lou"]);
-        assert_eq!(names().written("Ana, pl@example.com and @Bob"), Vec::<String>::new());
-        assert_eq!(names().written("no one here"), Vec::<String>::new());
     }
 }

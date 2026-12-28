@@ -2,7 +2,7 @@
 //! placed in one by hand; the others come first, without a title. Kept in the settings, so every browser and the phone
 //! see the same ones.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use serde_json::Value;
 
@@ -140,12 +140,6 @@ pub fn shift_section(current: &ListSections, id: &str, by: i8) -> ListSections {
     move_section(current, id, before)
 }
 
-/// The sections' names, one per spelling: the tags the automatic tag picks from when sessions are filed by tag.
-pub fn section_tags(current: &ListSections) -> Vec<String> {
-    let mut seen = HashSet::new();
-    current.sections.iter().map(|section| section.name.clone()).filter(|name| seen.insert(fold_tag(name))).collect()
-}
-
 /// Where a session is shown. `by_tag` (Preferences.sectionsByTag): the section named like one of its tags, case and
 /// accents aside, wins over where it was put by hand.
 pub fn placement_of<'a>(current: &'a ListSections, session: Listed, by_tag: bool) -> Option<&'a str> {
@@ -172,43 +166,8 @@ pub fn place_run(current: &ListSections, run_id: &str, member_ids: &[String], se
     ListSections { placed: placed_with(placed, run, section), ..current.clone() }
 }
 
-/// Without what is gone: the sessions no longer open, the runs forgotten. `runs` are the members of each run, by its id;
-/// what was placed under a member goes to its run. The same value when nothing is gone.
-pub fn keep_open_sessions(current: &ListSections, open: &HashSet<String>, runs: &BTreeMap<String, Vec<String>>) -> ListSections {
-    let run_of: HashMap<&str, &str> = runs.iter().flat_map(|(run_id, members)| members.iter().map(move |member| (member.as_str(), run_id.as_str()))).collect();
-    let known = |key: &str| key.strip_prefix("run:").map_or_else(|| open.contains(key), |run_id| runs.get(run_id).is_some());
-    let mut placed: BTreeMap<String, String> = BTreeMap::default();
-    for (key, section) in current.placed.iter() {
-        if let Some(run_id) = run_of.get(key.as_str()) {
-            let run = run_key(run_id);
-            placed.entry(run.clone()).or_insert_with(|| current.placed.get(&run).unwrap_or(section).clone());
-        } else if known(key) {
-            placed.insert(key.to_owned(), section.clone());
-        }
-    }
-    let pinned: Option<Vec<String>> = current.pinned.as_ref().map(|pinned| pinned.iter().filter(|key| known(key)).cloned().collect());
-    let same = pinned.as_ref().map(Vec::len) == current.pinned.as_ref().map(Vec::len)
-        && placed.len() == current.placed.len()
-        && placed.iter().all(|(key, section)| current.placed.get(key) == Some(section));
-    if same {
-        return current.clone();
-    }
-    ListSections { sections: current.sections.clone(), placed, pinned: pinned.filter(|pinned| !pinned.is_empty()) }
-}
-
-/// The section named like a renamed tag takes its new name, unless one already has it.
-pub fn rename_tag_sections(current: &ListSections, from: &str, to: &str) -> ListSections {
-    let named = |name: &str| current.sections.iter().find(|section| fold_tag(&section.name) == fold_tag(name));
-    match (named(to), named(from)) {
-        (None, Some(section)) => rename_section(current, &section.id, to),
-        _ => current.clone(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
-
     use serde_json::json;
 
     use super::*;
@@ -231,18 +190,6 @@ mod tests {
 
     fn ids(current: &ListSections) -> Vec<&str> {
         current.sections.iter().map(|section| section.id.as_str()).collect()
-    }
-
-    fn open(ids: &[&str]) -> HashSet<String> {
-        ids.iter().map(|id| (*id).to_owned()).collect()
-    }
-
-    fn runs(list: &[(&str, &[&str])]) -> BTreeMap<String, Vec<String>> {
-        list.iter().map(|(id, members)| ((*id).to_owned(), members.iter().map(|m| (*m).to_owned()).collect())).collect()
-    }
-
-    fn no_runs() -> BTreeMap<String, Vec<String>> {
-        BTreeMap::default()
     }
 
     fn alone(id: &str) -> Listed<'_> {
@@ -291,14 +238,6 @@ mod tests {
         assert_eq!(shift_section(&three, "gone", 1), three);
     }
 
-    /// forgets the sessions that are no longer open
-    #[test]
-    fn forgets_the_sessions_no_longer_open() {
-        let current = place_session(&place_session(&add_section(&none(), "a", "MEP"), "s1", Some("a")), "s2", Some("a"));
-        assert_eq!(keep_open_sessions(&current, &open(&["s1", "s2", "s3"]), &no_runs()), current, "nothing gone, nothing changed");
-        assert_eq!(keep_open_sessions(&current, &open(&["s2"]), &no_runs()), given(json!({ "sections": [{ "id": "a", "name": "MEP" }], "placed": { "s2": "a" } })));
-    }
-
     /// places a pipeline run as one, whoever fronts it
     #[test]
     fn places_a_run_as_one() {
@@ -315,23 +254,10 @@ mod tests {
         assert_eq!(placed(&place_run(&current, "abcdefgh12", &members, None)), json!({}), "back to To sort");
     }
 
-    /// keeps a run's place while the run exists, and moves a member's old place to its run
-    #[test]
-    fn keeps_the_place_of_a_run() {
-        let base = add_section(&none(), "a", "MEP");
-        let team = runs(&[("abcdefgh12", &["lead1", "m1"])]);
-        let old = place_session(&place_session(&base, "lead1", Some("a")), "s2", Some("a"));
-        assert_eq!(placed(&keep_open_sessions(&old, &open(&["lead1", "m1", "s2"]), &team)), json!({ "s2": "a", "run:abcdefgh12": "a" }), "migrated");
-        let kept = place_run(&base, "abcdefgh12", &[], Some("a"));
-        assert_eq!(keep_open_sessions(&kept, &open(&["m1"]), &team), kept, "the lead closed, the run keeps its place");
-        assert_eq!(placed(&keep_open_sessions(&kept, &open(&["m1"]), &no_runs())), json!({}), "the run forgotten");
-    }
-
-    /// keeps an ended run's place while its sessions are all closed, until the run is forgotten
+    /// counts a run among the filed ones until its section is removed
     #[test]
     fn keeps_the_place_of_an_ended_run() {
         let kept = place_run(&add_section(&none(), "a", "À déployer"), "abcdefgh12", &["lead1".to_owned(), "m1".to_owned()], Some("a"));
-        assert_eq!(keep_open_sessions(&kept, &open(&[]), &runs(&[("abcdefgh12", &["lead1", "m1"])])), kept, "no session open, the run still in the teams");
         assert_eq!(filed_runs(&kept), ["abcdefgh12"]);
         assert_eq!(filed_runs(&remove_section(&kept, "a")), Vec::<&str>::new(), "its section removed");
     }
@@ -354,17 +280,6 @@ mod tests {
         assert_eq!(placement_of(&base, Listed { id: "lead1", run_id: Some("abcdefgh12"), tags: &perso }, true), Some("b"), "a run, by its front's tags");
         assert_eq!(tagged(&place_session(&base, "s1", Some("b")), "Facturation", false), at("b"), "the setting off: by hand only");
         assert_eq!(tagged(&rename_section(&base, "a", "Clients"), "Facturation", true), None, "renamed, its tag follows its name");
-        assert_eq!(section_tags(&add_section(&base, "c", "perso")), ["Facturation", "Perso"], "one tag per spelling, for the automatic tag");
-    }
-
-    /// renames the section named like it, unless one already has the new name
-    #[test]
-    fn renames_the_section_of_a_renamed_tag() {
-        let current = given(json!({ "sections": [{ "id": "a", "name": "Pro" }, { "id": "b", "name": "Perso" }], "placed": {} }));
-        let renamed = rename_tag_sections(&current, "pro", "Work");
-        assert_eq!(renamed.sections, given(json!({ "sections": [{ "id": "a", "name": "Work" }, { "id": "b", "name": "Perso" }], "placed": {} })).sections);
-        assert_eq!(rename_tag_sections(&current, "Pro", "perso"), current);
-        assert_eq!(rename_tag_sections(&current, "Other", "Work"), current);
     }
 
     /// pins a session or its whole run, and takes it off
@@ -377,12 +292,9 @@ mod tests {
         assert_eq!(pin_session(&pin_session(&pinned, run, false), alone("s1"), false), none());
     }
 
-    /// keeps the pins of open sessions only, through the settings file too
+    /// reads the saved pins, each once
     #[test]
     fn keeps_the_pins_of_open_sessions_only() {
-        let current = given(json!({ "sections": [], "placed": {}, "pinned": ["s1", "s2"] }));
-        assert_eq!(keep_open_sessions(&current, &open(&["s2"]), &no_runs()).pinned, Some(vec!["s2".to_owned()]));
-        assert_eq!(keep_open_sessions(&current, &open(&["s1", "s2"]), &no_runs()), current);
         assert_eq!(read(json!({ "sections": [], "placed": {}, "pinned": ["s1", "s1", 4, "../x"] })).and_then(|read| read.pinned), Some(vec!["s1".to_owned()]));
         assert_eq!(read(json!({ "sections": [], "placed": {} })), Some(none()), "a file from before");
     }

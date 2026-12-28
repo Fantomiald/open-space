@@ -1,5 +1,6 @@
 //! Triggers, their clock and their places.
 
+use crate::base::{random, random_hex};
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::future::Future;
@@ -14,7 +15,6 @@ use futures_util::FutureExt;
 use futures_util::future::{LocalBoxFuture, ready};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::Value;
 use shared::automation::cron::{ClockMinute, cron_matches, minute_of, next_cron_run, parse_cron, repeated_run, skipped_run_due, wall_minute_of};
 use shared::automation::scripts::condition_of;
@@ -105,19 +105,9 @@ const ANSWER_WAITS: usize = 1;
 /// The end of a script's output a failed run's reason keeps: with its first line, within what a reload keeps of it.
 const ERROR_OUTPUT: i64 = 200;
 
-fn random<const N: usize>() -> [u8; N] {
-    let mut bytes = [0; N];
-    SystemRandom::new().fill(&mut bytes).expect("the system gives random bytes");
-    bytes
-}
-
-fn hex<const N: usize>() -> String {
-    random::<N>().iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
 /// The id of a trigger or of a run.
 pub fn new_id() -> String {
-    hex::<8>()
+    random_hex(8)
 }
 
 /// What a webhook's address ends with.
@@ -141,7 +131,7 @@ pub fn run_prompt(prompt: &str, payload: Option<&str>) -> String {
     let body = js::head(payload, MAX_HOOK_BODY);
     // what is not JSON is sent as text
     let body = json::parse(&body).map_or(body, |value| json::stringify_pretty(&value));
-    format!("{prompt}{}", data_block(&format!("webhook-data-{}", hex::<6>()), st().prompt.webhook_data, &body))
+    format!("{prompt}{}", data_block(&format!("webhook-data-{}", random_hex(6)), st().prompt.webhook_data, &body))
 }
 
 /// A run's first message with what its condition wrote, as data too; nothing added when it wrote nothing.
@@ -149,7 +139,7 @@ fn with_output(prompt: String, output: &str) -> String {
     if text::trim(output).is_empty() {
         return prompt;
     }
-    prompt + &data_block(&format!("script-output-{}", hex::<6>()), st().prompt.script_output, output)
+    prompt + &data_block(&format!("script-output-{}", random_hex(6)), st().prompt.script_output, output)
 }
 
 /// Why a script failed: its time limit or its exit code, then the end of what it wrote.

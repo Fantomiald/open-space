@@ -139,8 +139,8 @@ pub(super) fn head(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
     col().w_full().child(head).child(el().w_full().h(1.0).fill(c.tint_2))
 }
 
-/// Since when a machine out of reach was last there: `state::list::machines::away_since` on the system's clock, whose time
-/// zone only the core's own library reads.
+/// Since when a machine out of reach was last there, on the system's clock, with the day once that is not today: "" when
+/// it never was, none while it is not offline.
 pub fn last_there(machine: &Machine, now: i64, format: Option<&TimeFormat>) -> Option<String> {
     if machine.state != MachineState::Offline {
         return None;
@@ -321,7 +321,7 @@ fn search(app: &Snowkite, id: &str) -> Item {
 }
 
 /// The keys of the search, as the user set them.
-fn search_keys(app: &Snowkite) -> String {
+pub fn search_keys(app: &Snowkite) -> String {
     let own = app.state.store.preferences().and_then(|preferences| preferences.shortcuts.clone()).unwrap_or_default();
     let mac = cfg!(target_os = "macos");
     let names = KeyNames { r#mod: platform::modifier(mac).into(), alt: platform::option(mac).into(), shift: platform::shift(mac).into(), mac };

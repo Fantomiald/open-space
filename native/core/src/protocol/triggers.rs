@@ -7,11 +7,9 @@ use serde::{Deserialize, Serialize};
 
 use super::{AccountsBrowser, Effort, KeyLink, Messenger, PermissionMode, Secret, WorkerCli, is_false};
 
-words!(TriggerKind { Cron = "cron", Webhook = "webhook" });
-words!(SpawnedPolicy { Close = "close", Hide = "hide", Keep = "keep" });
+pub use shared::types::{RunEnd, SpawnedPolicy, TriggerKind};
 words!(RunSource { Cron = "cron", Webhook = "webhook", Manual = "manual", Agent = "agent", Test = "test", CatchUp = "catchUp" });
 words!(RunOutcome { Started = "started", Queued = "queued", Seat = "seat", Script = "script", Cancelled = "cancelled", Skipped = "skipped", Failed = "failed", Missed = "missed" });
-words!(RunEnd { Succeeded = "succeeded", Errored = "errored", Limited = "limited", Capped = "capped", Unfinished = "unfinished" });
 
 /// A command Snowkite runs itself, without the model.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

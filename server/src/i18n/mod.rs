@@ -64,10 +64,4 @@ mod tests {
         set_server_language("de");
         assert_eq!(st().terminal.failed, "Le terminal ne s’ouvre pas.");
     }
-
-    #[test]
-    fn a_text_is_found_by_its_key() {
-        assert_eq!(st().forges.news.get("checksFailed"), Some("checks en échec"));
-        assert_eq!(st().forges.news.get("nothing"), None);
-    }
 }

@@ -4,11 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Secret;
 
-words!(ComputerPhase { Off = "off", Missing = "missing", Installing = "installing", Ready = "ready", Waiting = "waiting", Acting = "acting", Paused = "paused" });
-words!(ComputerMissing { System = "system", Install = "install", Screen = "screen", Accessibility = "accessibility" });
-words!(ComputerReason { New = "new", Files = "files", Passwords = "passwords", System = "system", Terminal = "terminal", Code = "code", Automation = "automation", Snowkite = "atrium" });
-words!(ComputerSupport { Yes = "yes", NotMac = "notMac", OldMac = "oldMac" });
-words!(ComputerAnswer { Allow = "allow", Always = "always", Refuse = "refuse" });
+pub use shared::types::{ComputerAnswer, ComputerCommand, ComputerMissing, ComputerPhase, ComputerReason, ComputerSupport};
 words!(ClickButton { Left = "left", Right = "right", Middle = "middle" });
 words!(ScrollDirection { Up = "up", Down = "down", Left = "left", Right = "right" });
 
@@ -50,16 +46,6 @@ pub enum ComputerAsked {
     #[serde(other)]
     Other,
 }
-words!(ComputerCommand {
-    On = "on",
-    Off = "off",
-    Install = "install",
-    Check = "check",
-    AskScreen = "askScreen",
-    AskAccessibility = "askAccessibility",
-    OpenScreen = "openScreen",
-    OpenAccessibility = "openAccessibility",
-});
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]

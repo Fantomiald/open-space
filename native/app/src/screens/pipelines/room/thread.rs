@@ -20,10 +20,11 @@ use snowkite_core::state::workspace::left_off::Place;
 use snowkite_core::words::t;
 
 use super::people::{Line, Person, event_text, is_mine, names, speaks, types};
-use super::{Shown, View, clock, find_run, lead_of, open_person, script};
+use super::{Shown, View, find_run, lead_of, open_person, script};
 use crate::icons::marks::{MarkSize, agent_mark};
 use crate::kit::{digits, frames, icon_button};
 use crate::screens::conversation::message::{self, Message, Source};
+use crate::screens::conversation::thread::clock;
 use crate::screens::conversation::{result, thread as conversation};
 use crate::screens::shared::marks::session_face;
 use crate::screens::shared::media::{self, Mark, Prose, texts};

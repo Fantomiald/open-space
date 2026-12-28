@@ -3,10 +3,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rune::time::LocalTime;
-use snowkite_core::help::format::Locale;
-use snowkite_core::protocol::{
-    Conversation, FolderRepo, Isolation, LibraryAgent, MachineState, Preferences, Session, SessionExtras, SessionOptions, Team, TimeFormat, WorkerSignIn,
-};
+use snowkite_core::protocol::{Conversation, FolderRepo, Isolation, LibraryAgent, MachineState, Preferences, Session, SessionExtras, SessionOptions, Team, WorkerSignIn};
 use snowkite_core::rules::folders::default_folder;
 use snowkite_core::rules::providers::{Capability, agent_clis, new_session_provider, provider_can};
 use snowkite_core::state::list::labels;
@@ -22,23 +19,11 @@ use snowkite_core::words::t;
 use super::{MACHINE, NewSession, Settings};
 use crate::Snowkite;
 use crate::screens::menus::{AUTO, AccountChoice, ProviderChoice, Tuning, Who};
+pub(super) use crate::screens::settings::links::last_there;
 use crate::screens::shared::marks::{can_now, is_limited};
 
 pub(super) fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
-}
-
-/// "14:05", with the day before it once that is not today: `state::list::machines::away_since` on the system's clock, whose
-/// time zone only the core's own library reads.
-pub(super) fn last_there(at: LocalTime, now: LocalTime, locale: Locale, format: &TimeFormat) -> String {
-    let twelve = *format == TimeFormat::H12 || *format != TimeFormat::H24 && locale == Locale::En;
-    let (hour, half) = if twelve { ((at.hour + 11) % 12 + 1, if at.hour < 12 { " AM" } else { " PM" }) } else { (at.hour, "") };
-    let time = format!("{hour:02}:{:02}{half}", at.minute);
-    if (at.year, at.month, at.day) == (now.year, now.month, now.day) {
-        return time;
-    }
-    let (first, second) = if locale == Locale::Fr { (at.day, at.month) } else { (at.month, at.day) };
-    format!("{first:02}/{second:02} {time}")
 }
 
 /// The launcher as it stands, read anew for each frame and each click.

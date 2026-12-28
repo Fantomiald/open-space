@@ -84,11 +84,6 @@ fn bar_of(app: &Snowkite) -> Option<&str> {
     bar_session(app.state.workspace.computers.all()).filter(|id| !sees_computer(&app.state.desk, id))
 }
 
-/// Whether the bar at the top of the window has something to say.
-pub fn shows_bar(app: &Snowkite) -> bool {
-    bar_of(app).is_some()
-}
-
 /// The bar at the top of the window, with Stop; nothing while it has nothing to say. Its place gives it its margin.
 pub fn bar(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     bar::bar(app, cx).unwrap_or_else(el)

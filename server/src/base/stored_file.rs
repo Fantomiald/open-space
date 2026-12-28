@@ -38,6 +38,15 @@ pub fn read_stored_json(file: &Path, valid: impl FnOnce(&Value) -> bool, log: im
     raw
 }
 
+/// Makes a folder, and those above it, for the user's account only.
+pub fn make_private(folder: &Path) -> io::Result<()> {
+    let mut builder = DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(folder)
+}
+
 /// Writes a file whole or not at all (a temporary file renamed over it), readable by the user's account only.
 pub fn write_whole(file: &Path, text: &str) -> io::Result<()> {
     let mut folder = DirBuilder::new();

@@ -21,13 +21,13 @@ use crate::screens::shared::marks::can;
 use crate::theme::Theme;
 use crate::{MAIN, Place, Snowkite};
 
-mod clock;
+pub mod clock;
 mod inspector;
 mod list;
 mod outside;
 mod runs;
 
-pub use list::trigger_tile;
+pub use list::{author, trigger_tile};
 #[cfg(test)]
 mod tests;
 
@@ -111,7 +111,7 @@ struct Board<'a> {
 impl<'a> Board<'a> {
     fn of(app: &'a Snowkite) -> Self {
         let sessions = app.state.sessions().iter().map(|session| (session.id.as_str(), session)).collect();
-        Self { app, theme: &app.look.theme, clock: Clock::of(app), state: app.state.teams.automations(), sessions }
+        Self { app, theme: &app.look.theme, clock: Clock::at(app, app.automations.now), state: app.state.teams.automations(), sessions }
     }
 
     fn preferences(&self) -> Option<&'a Preferences> {
@@ -287,7 +287,7 @@ fn remove(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     send(app, &ClientMessage::DeleteTrigger { id: id.to_owned() }, tx);
 }
 
-fn restore(app: &mut Snowkite, id: &str, at: u64, tx: &mut Tx) {
+pub fn restore(app: &mut Snowkite, id: &str, at: u64, tx: &mut Tx) {
     let message = ClientMessage::RestoreTrigger { id: id.to_owned(), at };
     let (sent, effects) = app.state.edit(|state, effects| state.teams.tell(&state.store, message, effects));
     app.apply(effects, tx);

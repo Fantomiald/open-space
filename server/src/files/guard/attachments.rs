@@ -2,6 +2,8 @@
 //! (its SendUserFile tool): stored once in OFFICE_DIR/attachments, named by their content, so the thread can show them
 //! again even once the original changed. Served under /attachments/ to paired browsers only.
 
+use crate::base::stored_file::make_private;
+use crate::base::text::hex;
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -17,7 +19,7 @@ use shared::types::{ImageType, ImageUpload};
 
 use super::paths::resolve_inside;
 use super::uploads::age_ms;
-use super::{Half, hex, is_kept, keep_once, make_folder, read_regular};
+use super::{Half, is_kept, keep_once, read_regular};
 use crate::base::json::{self, Json};
 #[cfg(test)]
 use crate::base::now_ms;
@@ -113,7 +115,7 @@ fn store_copy(folder: &Path, source: &Path) -> io::Result<Option<String>> {
         other if is_extension(other) => other,
         _ => "bin",
     };
-    make_folder(folder)?;
+    make_private(folder)?;
     let (half, mut copy) = Half::new(folder)?;
     let mut read = File::open(source)?;
     let mut hash = Sha256::new();

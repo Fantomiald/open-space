@@ -7,25 +7,12 @@ use serde::{Deserialize, Serialize};
 
 use super::{PullRequestState, is_false};
 
-words!(GitFileStatus { Modified = "modified", Added = "added", Deleted = "deleted", Conflict = "conflict" });
-words!(GitOperation { Merge = "merge", Rebase = "rebase", CherryPick = "cherry-pick", Revert = "revert" });
-words!(ReviewEnd { Clean = "clean", Fixed = "fixed", Skipped = "skipped" });
-words!(FlightStep { Commit = "commit", Repair = "repair", Review = "review", Fix = "fix", Open = "open" });
-words!(PilotStop { Attempts = "attempts", Budget = "budget", Moved = "moved", Empty = "empty", Failed = "failed" });
-words!(PilotOption { Review = "review", Checks = "checks", Comments = "comments", Conflicts = "conflicts", Merge = "merge" });
-words!(PilotMode { Manual = "manual", Auto = "auto" });
-words!(PilotBusy { Triage = "triage", Review = "review" });
-words!(PointVerdict { Fix = "fix", Ask = "ask", Leave = "leave" });
-words!(FixStatus { Working = "working", Ready = "ready", Pushing = "pushing" });
-words!(CheckState { Success = "success", Failure = "failure", Pending = "pending", Skipped = "skipped" });
-words!(DiffSide { Old = "old", New = "new" });
-words!(PrReviewState { Approved = "approved", ChangesRequested = "changes_requested", Commented = "commented", Pending = "pending" });
-words!(
-    /// How a pull request merges; the empty word is what the repository says (`Preferences.gitMerge`).
-    MergeMethod { Squash = "squash", Merge = "merge", Rebase = "rebase" }
-);
-words!(ReviewEvent { Comment = "COMMENT", RequestChanges = "REQUEST_CHANGES", Approve = "APPROVE" });
-words!(SuggestFor { Commit = "commit", PullRequest = "pullRequest" });
+/// How a pull request merges; the empty word is what the repository says (`Preferences.gitMerge`).
+pub use shared::types::MergeMethod;
+pub use shared::types::{
+    CheckState, DiffSide, FixStatus, FlightStep, GitFileStatus, GitOperation, PilotBusy, PilotMode, PilotOption, PilotStop, PointVerdict, PrReviewState, ReviewEnd, ReviewEvent,
+    SuggestFor,
+};
 words!(GitRefused { Commit = "commit", Push = "push" });
 
 /// A changed file, `path` from its repository's root. `mine`: the session wrote it; `by`: the other session that did.

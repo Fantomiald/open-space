@@ -103,11 +103,6 @@ pub fn panel(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     panel::panel(app, cx)
 }
 
-/// Closes the dialog that adds one: an agent of the catalogue was added.
-pub fn added(app: &mut Snowkite) {
-    dialog::close(app);
-}
-
 /// The account in use, in the header, and its menu; nothing without a choice to make.
 pub fn switcher(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     if !several(app) { el() } else { helped_beside(menu::header_button(app, cx)) }

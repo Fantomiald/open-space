@@ -43,7 +43,7 @@ pub struct Form {
 }
 
 /// Takes what is typed past `most` UTF-16 units off, as a field of the page does.
-pub(super) fn cut(edit: &mut TextEdit, most: usize) {
+pub fn cut(edit: &mut TextEdit, most: usize) {
     if js::len(&edit.text) > most {
         let kept = js::slice(&edit.text, 0, most);
         edit.replace_text(&kept);

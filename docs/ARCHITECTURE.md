@@ -12,7 +12,7 @@ Mets **http://127.0.0.1:4848** en favori. Cette adresse ne change jamais et ne c
 
 ## Architecture du serveur
 
-Le serveur est en Rust : `server/`, crate `snowkite-server` (voir [server/README.md](../server/README.md)). Les chemins du tableau partent de `server/src/`. Les types et les règles pures de `shared/*.ts`, que la page garde en TypeScript, ont leur double en Rust dans `server/shared/`.
+Le serveur est en Rust : `server/`, crate `snowkite-server` (voir [server/README.md](../server/README.md)). Les chemins du tableau partent de `server/src/`. Les types et les règles pures de `shared/*.ts`, que la page garde en TypeScript, ont leur double en Rust dans la crate `shared` (`server/shared/`), que la fenêtre native prend aussi par son chemin (`native/core`) : les listes de mots des messages n'y sont écrites qu'une fois. Les règles que seul le serveur applique aux appareils et au fil d'une session sont dans `server/src/` (`devices/rules.rs`, `sessions/activity.rs`).
 
 | Module | Rôle |
 |---|---|

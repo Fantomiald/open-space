@@ -2,7 +2,8 @@
 
 mod open;
 
-use std::fs::{self, DirBuilder};
+use crate::base::stored_file::make_private;
+use std::fs;
 use std::io::{self, Write};
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
@@ -126,15 +127,6 @@ async fn assemble(env: Environment, app_port: Option<Rc<AppPort>>, dev: bool) ->
         app.hub.set_claude(claude);
     }
     Ok(app)
-}
-
-/// A folder of the user's account only.
-fn make_private(folder: &Path) -> io::Result<()> {
-    let mut builder = DirBuilder::new();
-    builder.recursive(true);
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-    builder.create(folder)
 }
 
 /// The built page: the folder of OFFICE_DIST, else `dist` beside the program, else the repository's.

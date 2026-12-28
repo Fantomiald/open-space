@@ -49,16 +49,6 @@ fn last(mut tags: Vec<String>) -> Option<Vec<String>> {
     (!tags.is_empty()).then_some(tags)
 }
 
-/// What is done by hand once the tags went from `before` to `after`: a tag put or taken off by hand is remembered.
-pub fn tags_by_hand(held: Option<&TagsByHand>, before: &[String], after: &[String]) -> TagsByHand {
-    let held_added = held.and_then(|held| held.added.as_deref()).unwrap_or_default();
-    let held_removed = held.and_then(|held| held.removed.as_deref()).unwrap_or_default();
-    let added =
-        held_added.iter().filter(|tag| has_tag(after, tag)).chain(after.iter().filter(|tag| !has_tag(before, tag) && !has_tag(held_added, tag) && !has_tag(held_removed, tag)));
-    let removed = held_removed.iter().filter(|tag| !has_tag(after, tag)).chain(before.iter().filter(|tag| !has_tag(after, tag) && !has_tag(held_removed, tag)));
-    TagsByHand { added: last(added.cloned().collect()), removed: last(removed.cloned().collect()) }
-}
-
 pub fn parse_tags_by_hand(raw: &Value) -> TagsByHand {
     let list = |key: &str| last(strings(&raw[key]).map(js::trim).filter(|tag| !tag.is_empty()).map(|tag| js::head(tag, MAX_TAG)).collect());
     TagsByHand { added: list("added"), removed: list("removed") }
@@ -132,15 +122,6 @@ pub fn parse_saved_tags(raw: &Value) -> Option<Vec<SavedTag>> {
     Some(saved_tags(entries.map(|entry| (entry["name"].as_str().unwrap_or_default(), entry["hint"].as_str().unwrap_or_default(), hue(entry)))))
 }
 
-pub fn renamed_tags_by_hand(held: &TagsByHand, from: &str, to: &str) -> Option<TagsByHand> {
-    let added = renamed_tags(held.added.as_deref().unwrap_or_default(), from, to);
-    let removed = renamed_tags(held.removed.as_deref().unwrap_or_default(), from, to);
-    if added.is_none() && removed.is_none() {
-        return None;
-    }
-    Some(TagsByHand { added: added.or_else(|| held.added.clone()), removed: removed.or_else(|| held.removed.clone()) })
-}
-
 pub fn is_saved_tag(saved: &[SavedTag], tag: &str) -> bool {
     let wanted = fold_tag(tag);
     saved.iter().any(|each| fold_tag(&each.name) == wanted)
@@ -163,22 +144,6 @@ pub fn usual_tags<'a>(tag_lists: impl IntoIterator<Item = &'a [String]>, saved: 
     counts.into_iter().map(|(_, name, count)| (name, count)).collect()
 }
 
-/// `tags` with `from` renamed to `to`; `None` when `from` is not among them.
-pub fn renamed_tags(tags: &[String], from: &str, to: &str) -> Option<Vec<String>> {
-    let wanted = fold_tag(from);
-    if !tags.iter().any(|tag| fold_tag(tag) == wanted) {
-        return None;
-    }
-    let mut seen = std::collections::HashSet::new();
-    let renamed = tags.iter().map(|tag| if fold_tag(tag) == wanted { to } else { tag });
-    Some(tidy(renamed.filter(|tag| seen.insert(fold_tag(tag)))))
-}
-
-pub fn renamed_saved_tags(saved: &[SavedTag], from: &str, to: &str) -> Vec<SavedTag> {
-    let wanted = fold_tag(from);
-    saved_tags(saved.iter().map(|tag| (if fold_tag(&tag.name) == wanted { to } else { &tag.name }, tag.hint.as_str(), tag.hue)))
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -198,13 +163,6 @@ mod tests {
     fn keeps_a_colour_of_the_twelve() {
         let found = parse_saved_tags(&json!([{ "name": "a", "hue": 11 }, { "name": "b", "hue": 12 }, { "name": "c", "hue": "3" }, { "name": "d", "hue": 1.5 }]));
         assert_eq!(found, Some(vec![SavedTag { hue: Some(11), ..saved("a", "") }, saved("b", ""), saved("c", ""), saved("d", "")]));
-    }
-
-    /// follows a tag that is renamed
-    #[test]
-    fn a_colour_follows_a_rename() {
-        let chosen = SavedTag { hue: Some(0), ..saved("shop", "") };
-        assert_eq!(renamed_saved_tags(&[chosen], "shop", "store"), [SavedTag { hue: Some(0), ..saved("store", "") }]);
     }
 
     /// reads several tags separated by commas, trimmed, without doubles whatever their case
@@ -229,16 +187,6 @@ mod tests {
         assert_eq!(without_tag(&words(&["Pro", "PDF"]), "pdf"), words(&["Pro"]));
     }
 
-    /// renames a tag in place whatever its case, without a double when the new name is already there
-    #[test]
-    fn renames_a_tag_in_place() {
-        assert_eq!(renamed_tags(&words(&["Pro", "PDF"]), "pro", "Work"), Some(words(&["Work", "PDF"])));
-        assert_eq!(renamed_tags(&words(&["Pro", "Équipe", "PDF"]), "PDF", "equipe"), Some(words(&["Pro", "Équipe"])));
-        assert_eq!(renamed_tags(&words(&["PDF"]), "Pro", "Work"), None, "a session without the tag is left as it is");
-        assert_eq!(renamed_saved_tags(&[saved("Pro", "le taf"), saved("Perso", "")], "pro", "Work"), vec![saved("Work", "le taf"), saved("Perso", "")]);
-        assert_eq!(renamed_saved_tags(&[saved("Pro", ""), saved("Work", "x")], "Pro", "work"), vec![saved("work", "")]);
-    }
-
     /// reads the tags stored by this version, or the single tag of an older one
     #[test]
     fn reads_stored_tags() {
@@ -259,11 +207,6 @@ mod tests {
 
     #[test]
     fn remembers_what_was_added_and_taken_off_by_hand() {
-        let held = tags_by_hand(None, &words(&["a", "b"]), &words(&["b", "c"]));
-        assert_eq!(held, TagsByHand { added: Some(words(&["c"])), removed: Some(words(&["a"])) });
-        let back = tags_by_hand(Some(&held), &words(&["b", "c"]), &words(&["a", "b", "c"]));
-        assert_eq!(back, TagsByHand { added: Some(words(&["c"])), removed: None }, "put back: neither added nor taken off");
-        assert_eq!(tags_by_hand(None, &[], &[]), TagsByHand { added: None, removed: None });
         assert_eq!(parse_tags_by_hand(&json!({ "added": [" x ", 3, "  "], "removed": "y" })), TagsByHand { added: Some(words(&["x"])), removed: None });
     }
 
@@ -278,10 +221,5 @@ mod tests {
     fn reads_the_saved_tags_of_the_settings() {
         assert_eq!(parse_saved_tags(&json!("x")), None);
         assert_eq!(parse_saved_tags(&json!([{ "name": " Pro ", "hint": 3 }, { "name": "pro" }, null, { "name": "" }, []])), Some(vec![saved("Pro", "")]));
-        assert_eq!(
-            renamed_tags_by_hand(&TagsByHand { added: Some(words(&["a"])), removed: Some(words(&["b"])) }, "B", "c"),
-            Some(TagsByHand { added: Some(words(&["a"])), removed: Some(words(&["c"])) })
-        );
-        assert_eq!(renamed_tags_by_hand(&TagsByHand { added: None, removed: None }, "B", "c"), None);
     }
 }

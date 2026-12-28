@@ -3,16 +3,13 @@
 //! (`Preferences.automataFolder`). The sessions Snowkite starts itself from a trigger are ordinary sessions, not these.
 
 use crate::lists::{js, paths::is_full_path};
-use crate::types::{AutomataFolder, AutomataState, RunStatus};
+use crate::types::{AutomataFolder, AutomataState};
 
 /// The setting as typed: a full path (or from the home, "~/…") to a folder, or nothing (the feature is off).
 pub fn is_automata_folder(folder: &str) -> bool {
     let folder = js::trim(folder);
     folder.is_empty() || is_full_path(folder)
 }
-
-/// Where a run is: as its file says, or `interrupted` when it says running but its process is gone.
-pub const RUN_STATUSES: [RunStatus; 4] = [RunStatus::Running, RunStatus::Done, RunStatus::Failed, RunStatus::Interrupted];
 
 pub fn no_automata() -> AutomataState {
     AutomataState { folder: AutomataFolder::Off, running: Vec::new(), recent: Vec::new(), roles: Vec::new(), agents: Default::default() }
@@ -21,22 +18,6 @@ pub fn no_automata() -> AutomataState {
 shape! {
     /// A run's id as its program names its file: nothing that leaves the folder.
     pub fn is_run_id = r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$"
-}
-
-const PERSON: &str = "automaton:";
-
-/// The id the room and the page give an automaton, apart from the sessions'.
-pub fn automaton_person_id(run_id: &str) -> String {
-    format!("{PERSON}{run_id}")
-}
-
-/// A run's sub-agent in the room: a person of its own, apart from the run's.
-pub fn automaton_agent_person_id(run_id: &str, agent_id: &str) -> String {
-    format!("{PERSON}{run_id}/{agent_id}")
-}
-
-pub fn run_of_person(person_id: &str) -> Option<&str> {
-    person_id.strip_prefix(PERSON)
 }
 
 /// A role's name as people read it: "code-reviewer" -> "Code reviewer".
@@ -83,14 +64,6 @@ mod tests {
         for id in ["", ".", "..", "-a", "a/b", "é", "a\n", &"a".repeat(129)] {
             assert!(!is_run_id(id), "{id}");
         }
-    }
-
-    #[test]
-    fn names_an_automaton_and_its_sub_agents_apart_from_the_sessions() {
-        assert_eq!(automaton_person_id("r1"), "automaton:r1");
-        assert_eq!(automaton_agent_person_id("r1", "a2"), "automaton:r1/a2");
-        assert_eq!(run_of_person("automaton:r1"), Some("r1"));
-        assert_eq!(run_of_person("session-1"), None);
     }
 
     #[test]

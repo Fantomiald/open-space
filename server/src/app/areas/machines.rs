@@ -7,7 +7,7 @@ use std::io;
 use std::rc::Rc;
 use std::time::Duration;
 
-use shared::accounts::devices::device_name;
+use crate::devices::rules::device_name;
 use shared::lists::redact::mask_known;
 use shared::types::{ClientMessage, Hello, MachineState, OwnMessage, ServerMessage, SessionInfo, ToastKind};
 

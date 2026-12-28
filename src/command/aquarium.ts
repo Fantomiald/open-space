@@ -26,6 +26,29 @@ function rng(seed: number): Random {
   };
 }
 
+// Written out, not sort(() => R() - 0.5): how often and in what order a sort asks its comparator belongs to
+// the engine, and one chance more or less plants another garden. The native window does the same.
+export function shuffle<T>(list: T[], R: Random): T[] {
+  if (list.length < 2) return list;
+  const before = (): boolean => R() - 0.5 < 0;
+  // The run the list starts with, turned round if it falls, then each one put in its place.
+  const falling = before();
+  let run = 2;
+  while (run < list.length && before() === falling) run++;
+  if (falling) list.splice(0, run, ...list.slice(0, run).reverse());
+  for (let at = run; at < list.length; at++) {
+    let low = 0;
+    let high = at;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (before()) high = middle;
+      else low = middle + 1;
+    }
+    list.splice(low, 0, ...list.splice(at, 1));
+  }
+  return list;
+}
+
 const WATER = pal(AQUARIUM.water);
 const SAND = pal(AQUARIUM.sand);
 const SLATE = pal(AQUARIUM.slate);
@@ -148,7 +171,7 @@ const SPONGE_PURPLE = pal(AQUARIUM.spongePurple);
 function makeTubes(R: Random, h: number, ramp: number[]): Grid {
   const n = 3 + Math.floor(R() * 3);
   const g = grid(n * 5 + 4, h + 3);
-  const order = [...Array(n).keys()].sort(() => R() - 0.5);
+  const order = shuffle([...new Array(n).keys()], R);
   for (const i of order) {
     const x = 1 + i * 4;
     const mid = 1 - Math.abs(i - (n - 1) / 2) / n;
@@ -377,7 +400,7 @@ function build(W: number, H: number, seed: number, card: boolean): AquariumState
   const plan: [SpeciesName, number][] = [['angel', 2], ['clown', 1], ['tang', 1], ['gold', 1], ['yellow', 1.4], ['barb', 2]];
   for (const [name, n] of plan) for (let i = 0; i < count(n); i++) addFish(S, SPECIES[name]);
   if (S.anemones.length) {
-    const homes = S.anemones.slice().sort(() => R() - 0.5).slice(0, Math.max(1, Math.round(scale)));
+    const homes = shuffle(S.anemones.slice(), R).slice(0, Math.max(1, Math.round(scale)));
     for (const a of homes) addFish(S, SPECIES.clown, a);
   }
   S.schools = [];

@@ -42,7 +42,7 @@ pub fn byte_at(text: &str, units: usize) -> usize {
 }
 
 /// A regex written in this code, so one that compiles.
-pub(crate) fn regex(pattern: &str) -> fancy_regex::Regex {
+pub fn regex(pattern: &str) -> fancy_regex::Regex {
     fancy_regex::Regex::new(pattern).expect("a pattern of this code")
 }
 
@@ -62,6 +62,17 @@ pub fn head(text: &str, length: usize) -> String {
 /// `/^[\w-]{1,max}$/`.
 pub fn is_id(text: &str, max: usize) -> bool {
     !text.is_empty() && text.len() <= max && text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// `[...new Set(list)]`: each one once, where it comes first.
+pub fn once(list: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    list.into_iter().filter(|item| seen.insert(item.clone())).collect()
+}
+
+/// `encodeURIComponent(text)`.
+pub fn encode_uri_component(text: &str) -> String {
+    text.bytes().map(|byte| if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) { char::from(byte).to_string() } else { format!("%{byte:02X}") }).collect()
 }
 
 /// Eight random digits of `radix`, for an id that only has to differ from the others (not a secret).

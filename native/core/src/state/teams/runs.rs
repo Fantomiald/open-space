@@ -136,10 +136,6 @@ pub fn post_outcome<'a>(run: &'a TeamRun, post: &TeamPost) -> Option<&'a ScriptO
     (last.id == post.id && Some(js::trim(&outcome.output)) == post.text.as_deref()).then_some(outcome)
 }
 
-pub fn live_run_of<'a>(team: &str, runs: &'a [TeamRun]) -> Option<&'a TeamRun> {
-    runs.iter().find(|run| run.team_id == team && !ended(run))
-}
-
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct LiveCounts {
     pub live: usize,
@@ -286,11 +282,6 @@ pub fn run_progress(run: &TeamRun, sessions: &[Session], seen: &Seen) -> RunProg
     }
     let finished = lead.is_some_and(|lead| attention_kind(lead, seen) == Some(Attention::Finished));
     at(if finished { RunReason::Finished } else { RunReason::Resting }, vec![])
-}
-
-pub fn team_run_of<'a>(session: &Session, runs: &'a [TeamRun]) -> Option<&'a TeamRun> {
-    let tag = session.team.as_ref()?;
-    runs.iter().find(|run| run.id == tag.run_id)
 }
 
 /// A session hidden by its automaton or pipeline is shown only while it asks something or has failed.

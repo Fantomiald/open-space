@@ -4,7 +4,6 @@
 //! An automation that exists saves itself, a new one is created by its button. What could not be saved is kept with its
 //! reason, under the automation it is of, until it can be or until the user gives it up.
 
-mod clock;
 mod draft;
 mod fields;
 mod history;
@@ -25,7 +24,7 @@ use snowkite_core::state::teams::triggers::schedule_of;
 use snowkite_core::state::{Change, Effects, store, teams::triggers::Schedule};
 use snowkite_core::words::t;
 
-use crate::kit::{Copied, Typed};
+use crate::kit::{Copied, Typed, Typing};
 use crate::screens::automations::board::{self, Editing};
 use crate::screens::shared::marks::can;
 use crate::{MAIN, Place, Snowkite};
@@ -33,7 +32,7 @@ use crate::{MAIN, Place, Snowkite};
 pub use keys::broken_links;
 
 use draft::{Draft, NEW};
-use fields::{Text, Typing};
+use fields::Text;
 use view::Section;
 
 /// How often the ages and the next starts are worked out again, in milliseconds.
@@ -129,7 +128,7 @@ fn typed(app: &mut Snowkite, what: Text, tx: &mut Tx) {
     edited(app, |input| what.write(input, &words), tx);
     let Some(value) = app.editor.draft().map(|draft| what.read(&draft.input)) else { return };
     if let Some(typing) = kept(app).texts.get_mut(&what) {
-        typing.typed(what, &value);
+        typing.typed(what.loose(), &value);
     }
 }
 
@@ -359,11 +358,4 @@ impl Place for Editor {
         tx.wake_after(std::time::Duration::from_millis((app.editor.now + EVERY - wall).max(1) as u64));
         changed
     }
-}
-
-/// What the script of a run's step printed, and how it ended. Nothing when it did not end.
-pub fn script_result(app: &Snowkite, run: &str, step: &str, _: &mut Cx<Snowkite>) -> El {
-    let run = app.state.teams.pipelines().runs.iter().find(|each| each.id == run);
-    let outcome = run.and_then(|run| run.members.iter().find(|member| member.member_id == step)?.script.as_ref());
-    outcome.map_or_else(el, |outcome| script::result(app, &format!("script-{step}"), outcome))
 }

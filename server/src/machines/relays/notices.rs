@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use shared::lists::activity::cut;
+use crate::sessions::activity::cut;
 use shared::types::{AttentionKind, OfficeEvent, OwnMessage, SessionInfo, SessionState};
 
 use crate::base::now_ms;

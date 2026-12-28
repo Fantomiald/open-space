@@ -79,11 +79,6 @@ pub fn toggle_after(team: &TeamInput, id: &str, other: &str) -> TeamInput {
     })
 }
 
-/// `id` is `other`, or waits for it, directly or not.
-pub fn waits_on(team: &TeamInput, id: &str, other: &str) -> bool {
-    id == other || is_downstream(&team.members, other, id)
-}
-
 /// Why an OK link, or a KO link, cannot be made from one step to another.
 pub fn link_refusal(team: &TeamInput, from: &str, to: &str, ko: bool) -> Option<Refusal> {
     graph::refusal(&shape(team), from, to, ko)
@@ -196,21 +191,4 @@ pub fn place_upright(team: &TeamInput, id: &str, spot: TeamSpot) -> TeamInput {
         LEAD => TeamInput { lead: TeamLead { upright_spot: Some(spot), ..team.lead.clone() }, ..team.clone() },
         _ => changed(team, id, |member| member.upright_spot = Some(spot.clone())),
     }
-}
-
-/// A card put somewhere: the others are kept where they were.
-pub fn place_member(team: &TeamInput, id: &str, spot: TeamSpot) -> TeamInput {
-    let at = flow_spots(team);
-    let mut next = team.clone();
-    next.start = next.start.or_else(|| Some(at(START)));
-    next.lead.spot = next.lead.spot.or_else(|| Some(at(LEAD)));
-    for member in &mut next.members {
-        member.spot = member.spot.take().or_else(|| Some(at(&member.id)));
-    }
-    match id {
-        START => next.start = Some(spot),
-        LEAD => next.lead.spot = Some(spot),
-        _ => next.members.iter_mut().filter(|member| member.id == id).for_each(|member| member.spot = Some(spot.clone())),
-    }
-    next
 }

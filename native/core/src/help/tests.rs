@@ -1,11 +1,9 @@
 use super::format::{self, ClockFormat, Locale, TimeWords};
 use super::images::{self, fit};
 use super::links::{Link, is_safe_url, with_links};
-use super::lru::Lru;
 use super::markdown::{self, Block, Callout};
 use super::preferences::{Preferences, Problem};
 use super::shell_code::{Family, command_of, is_shell_language, one_line};
-use super::submenu::{self, Item, Side, Size, menu_place, submenu_place};
 use super::{media, platform};
 use jiff::tz::TimeZone;
 
@@ -52,10 +50,10 @@ fn numbers_and_dates_are_written_as_intl_writes_them() {
             };
             let zone = paris();
             check(format!("{locale:?} clock {at}"), format::clock(locale, clock, &zone, at), &row[2]);
-            check(format!("{locale:?} log time {at}"), format::log_time(locale, clock, &zone, at), &row[3]);
             check(format!("{locale:?} hour {at}"), format::hour(locale, clock, &zone, at), &row[4]);
-            check(format!("{locale:?} day {at}"), format::day(locale, &zone, at), &row[5]);
-            check(format!("{locale:?} weekday {at}"), format::weekday(locale, &zone, at).into(), &row[6]);
+            // three days before, a reset is told by its weekday
+            let reset = format::reset_label(&Words, locale, &zone, at, at - 3 * 86_400_000);
+            check(format!("{locale:?} weekday {at}"), reset.split(" at ").next().unwrap_or_default().into(), &row[6]);
         }
     }
     assert!(wrong.is_empty(), "{} differ, first: {:#?}", wrong.len(), &wrong[..wrong.len().min(15)]);
@@ -138,9 +136,6 @@ impl TimeWords for Words {
     fn ago(&self, duration: &str) -> String {
         format!("{duration} ago")
     }
-    fn since(&self, duration: &str) -> String {
-        format!("for {duration}")
-    }
     fn today(&self) -> String {
         "today".into()
     }
@@ -164,7 +159,6 @@ fn durations_ages_and_countdowns() {
     assert_eq!(format::countdown(-1), "0:00");
     assert_eq!(format::age(&Words, 59_999), "now");
     assert_eq!(format::ago(&Words, 180_000), "3m ago");
-    assert_eq!(format::since(&Words, 1000, 181_000), "for 3m");
     assert_eq!(format::minutes(&Words, 40.6), "41m");
     assert_eq!(format::minutes(&Words, 3130.0), "52h10");
 }
@@ -190,11 +184,7 @@ fn a_usage_window_frees_up_today_tomorrow_a_day_or_a_date() {
 }
 
 #[test]
-fn plurals_capitals_and_usage_levels() {
-    assert_eq!(format::plural(Locale::En, 0, "session", "sessions"), "0 sessions");
-    assert_eq!(format::plural(Locale::Fr, 0, "session", "sessions"), "0 session");
-    assert_eq!(format::plural(Locale::En, 1, "session", "sessions"), "1 session");
-    assert_eq!(format::plural(Locale::Fr, 2, "session", "sessions"), "2 sessions");
+fn capitals() {
     assert_eq!(format::capitalized("élan"), "Élan");
     assert_eq!(format::capitalized(""), "");
 }
@@ -355,15 +345,6 @@ fn color_codes() {
     }
 }
 
-/// a diagram is drawn only once its block is closed; its text stays there to copy
-#[test]
-fn a_diagram_once_closed() {
-    assert!(!markdown::is_diagram("mermaid", "```mermaid\ngraph TD\nA --> B"));
-    assert!(markdown::is_diagram("Mermaid", "```mermaid\ngraph TD\nA --> B\n```\n"));
-    assert!(markdown::is_diagram("mermaid", "~~~mermaid\npie\n  ~~~"));
-    assert!(!markdown::is_diagram("js", "```js\nx\n```"));
-}
-
 /// are those in a shell language, whatever its case
 #[test]
 fn shell_languages() {
@@ -510,85 +491,12 @@ fn here_document() {
     assert_eq!(one_line("cat <<EOF > notes.txt\nhello\nEOF\n", Family::Posix), "cat <<EOF > notes.txt\nhello\nEOF");
 }
 
-/// lets go of the entry used least recently once full
-#[test]
-fn lru_lets_go() {
-    let mut cache = Lru::new(2);
-    cache.set("a", 1);
-    cache.set("b", 2);
-    assert_eq!(cache.get(&"a"), Some(&1));
-    cache.set("c", 3);
-    assert_eq!(cache.get(&"b"), None);
-    assert_eq!(cache.get(&"a"), Some(&1));
-    assert_eq!(cache.get(&"c"), Some(&3));
-    assert_eq!(cache.len(), 2);
-}
-
-/// keeps a key set again once, with its new value
-#[test]
-fn lru_set_again() {
-    let mut cache = Lru::new(2);
-    cache.set("a", 1);
-    cache.set("a", 4);
-    cache.set("b", 2);
-    assert_eq!(cache.len(), 2);
-    assert_eq!(cache.get(&"a"), Some(&4));
-    cache.clear();
-    assert_eq!(cache.len(), 0);
-}
-
-const VIEW: Size = Size { width: 1000.0, height: 800.0 };
-const MENU: Size = Size { width: 200.0, height: 150.0 };
-
-fn beside(left: f32, right: f32, top: f32, view: Size) -> (f32, f32, Side) {
-    let place = submenu_place(Item { left, right, top }, MENU, view, submenu::GAP);
-    (place.0, place.1, place.2)
-}
-
-/// opens a submenu on the right of its item when it fits
-#[test]
-fn submenu_right() {
-    assert_eq!(beside(300.0, 500.0, 100.0, VIEW), (504.0, 96.0, Side::Right));
-}
-
-/// opens it on the left when the right edge of the window is too close
-#[test]
-fn submenu_left() {
-    assert_eq!(beside(600.0, 900.0, 100.0, VIEW), (396.0, 96.0, Side::Left));
-}
-
-/// takes the side with more room and stays inside the window when neither side fits
-#[test]
-fn submenu_no_room() {
-    let narrow = Size { width: 450.0, height: 800.0 };
-    assert_eq!(beside(100.0, 300.0, 100.0, narrow), (246.0, 96.0, Side::Right));
-    assert_eq!(beside(150.0, 350.0, 100.0, narrow), (4.0, 96.0, Side::Left));
-}
-
-/// raises it when it would pass the bottom of the window
-#[test]
-fn submenu_bottom() {
-    assert_eq!(beside(300.0, 500.0, 750.0, VIEW).1, 646.0);
-}
-
-/// opens a menu at the pointer, on its left near the right edge, raised near the bottom
-#[test]
-fn menu_at_the_pointer() {
-    let menu = Size { width: 200.0, height: 300.0 };
-    let at = |x, y, view| menu_place((x, y), menu, view, submenu::EDGE);
-    assert_eq!(at(100.0, 50.0, VIEW), (100.0, 50.0));
-    assert_eq!(at(950.0, 50.0, VIEW), (750.0, 50.0));
-    assert_eq!(at(100.0, 700.0, VIEW), (100.0, 492.0));
-    assert_eq!(at(150.0, 700.0, Size { width: 300.0, height: 200.0 }), (8.0, 8.0));
-}
-
 #[test]
 fn a_picture_is_shrunk_only_when_it_has_to() {
     assert_eq!(fit(1568, 900, "image/png", 100), None);
     assert_eq!(fit(3136, 1800, "image/png", 100), Some((1568, 900)));
     assert_eq!(fit(100, 100, "image/bmp", 100), Some((100, 100)));
     assert_eq!(fit(100, 100, "image/png", images::PNG_LIMIT_BYTES + 1), Some((100, 100)));
-    assert!(images::is_picture("image/heic") && !images::is_picture("text/plain"));
 }
 
 #[test]

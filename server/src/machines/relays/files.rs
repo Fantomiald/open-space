@@ -5,6 +5,7 @@
 //! the name asked, only its status (200, 206, 304, 404), length and range are copied, and its bytes are passed on as they
 //! come, never kept.
 
+use shared::lists::js::encode_uri_component;
 use std::cell::Cell;
 use std::io;
 use std::pin::Pin;
@@ -40,7 +41,7 @@ use crate::files::guard::attachments::is_attachment_name;
 use crate::files::guard::uploads::{MAX_UPLOAD_BYTES, is_upload_id};
 use crate::i18n::st;
 use crate::machines::link::Dial;
-use crate::web::http::served::{Served, attachment_answer, encoded, preview_answer, preview_type, upload_answer};
+use crate::web::http::served::{Served, attachment_answer, preview_answer, preview_type, upload_answer};
 use crate::web::http::sides::{MachineCaller, MachineFiles};
 use crate::web::http::{Body, decode_uri_component, reply};
 use crate::web::messages::relative_path;
@@ -98,7 +99,7 @@ fn attachment(rest: &str, url: &Url) -> Option<Wanted> {
         return None;
     }
     let title = query(url, "name");
-    let asked = title.as_deref().map(|title| format!("?name={}", encoded(title))).unwrap_or_default();
+    let asked = title.as_deref().map(|title| format!("?name={}", encode_uri_component(title))).unwrap_or_default();
     Some(Wanted { served: attachment_answer(rest, title.as_deref()), path: format!("/attachments/{rest}{asked}") })
 }
 
@@ -110,7 +111,7 @@ fn uploaded_file(rest: &str, url: &Url) -> Option<Wanted> {
     }
     let download = query(url, "download").is_some();
     let asked = if download { "?download" } else { "" };
-    Some(Wanted { served: upload_answer(name, download), path: format!("/uploads/{folder}/{}{asked}", encoded(name)) })
+    Some(Wanted { served: upload_answer(name, download), path: format!("/uploads/{folder}/{}{asked}", encode_uri_component(name)) })
 }
 
 fn session_file(machine: &str, rest: &str) -> Option<Wanted> {
@@ -120,7 +121,7 @@ fn session_file(machine: &str, rest: &str) -> Option<Wanted> {
     let joined = names.iter().map(Option::as_deref).collect::<Option<Vec<_>>>()?.join("/");
     let relative = relative_path(&joined).filter(|relative| !relative.is_empty())?;
     let kind = preview_type(&relative.rsplit('.').next()?.to_lowercase())?;
-    let path = relative.split('/').map(encoded).collect::<Vec<_>>().join("/");
+    let path = relative.split('/').map(encode_uri_component).collect::<Vec<_>>().join("/");
     Some(Wanted { served: preview_answer(kind), path: format!("/files/{session}/{path}") })
 }
 
@@ -376,7 +377,7 @@ async fn upload(options: &MachineFilesOptions, method: &Method, headers: &Header
         drain(body);
         return refused;
     }
-    let path = format!("/upload?name={}", encoded(&query(url, "name").unwrap_or_default()));
+    let path = format!("/upload?name={}", encode_uri_component(&query(url, "name").unwrap_or_default()));
     let sent = vec![(ORIGIN, machine.address.clone()), (CONTENT_TYPE, "application/octet-stream".to_owned()), (CONTENT_LENGTH, declared.unwrap_or_default().to_string())];
     let Some(answered) = call(options, machine, Method::POST, &path, sent, passed_on(body)).await else { return unreachable(&machine.name) };
     match uploaded_as(answered, options.answer).await {

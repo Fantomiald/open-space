@@ -299,19 +299,9 @@ pub fn server_url(raw: &str) -> Option<String> {
     Some(format!("{scheme}://{host}{path}"))
 }
 
-/// The tool of the catalogue a server's address belongs to: its host is enough.
-pub fn tool_of_url(url: &str) -> Option<&'static str> {
-    let host = parts_of(url)?.1;
-    TOOLS.iter().find(|tool| tool.url.and_then(parts_of).is_some_and(|own| own.1 == host)).map(|tool| tool.id)
-}
-
 pub const MAX_LABEL: usize = 40;
 
 shape!(pub fn is_connection_id = r"^[a-f0-9]{16}$");
-
-pub fn clean_label(value: &str) -> String {
-    js::head(&js::squeeze(value), MAX_LABEL)
-}
 
 /// Who uses the tools: a Claude account, by its id, or another agent ([`agent_runner`]).
 pub fn agent_runner(cli: &str) -> String {
@@ -348,25 +338,6 @@ pub fn choose_connection(uses: Option<&ToolUses>, runner: &str, name: &str, chos
     next
 }
 
-/// Those of `runners` that used a connection now gone lose the tool, rather than write to another company's without a word.
-pub fn leave_connection(uses: Option<&ToolUses>, runners: &[&str], connection: &str, name: &str, first: bool) -> ToolUses {
-    let all = once(runners.iter().map(|&runner| runner.to_owned()).chain(uses.into_iter().flat_map(|uses| uses.keys().cloned())));
-    all.into_iter().fold(uses.cloned().unwrap_or_default(), |left, runner| {
-        let used = picked(Some(&left), &runner, name);
-        if used == Some(connection) || (used.is_none() && first) { choose_connection(Some(&left), &runner, name, Some(NO_CONNECTION)) } else { left }
-    })
-}
-
-/// The same without a tool that is gone, or without a runner that is.
-pub fn forget_uses(uses: Option<&ToolUses>, name: Option<&str>, runner: Option<&str>) -> ToolUses {
-    let mut left = uses.cloned().unwrap_or_default();
-    left.retain(|who, own| {
-        own.retain(|tool, _| Some(tool.as_str()) != name);
-        Some(who.as_str()) != runner && !own.is_empty()
-    });
-    left
-}
-
 /// The servers each account does not see, by account id; an account left out sees them all.
 pub type HiddenServers = BTreeMap<String, Vec<String>>;
 
@@ -386,16 +357,6 @@ pub fn hide_server(hidden: Option<&HiddenServers>, account: &str, server: &str, 
         next.insert(account.to_owned(), names);
     }
     next
-}
-
-/// The same without a server that is gone, or without an account that is.
-pub fn forget_hidden(hidden: Option<&HiddenServers>, server: Option<&str>, account: Option<&str>) -> HiddenServers {
-    let mut left = hidden.cloned().unwrap_or_default();
-    left.retain(|who, names| {
-        names.retain(|name| Some(name.as_str()) != server);
-        Some(who.as_str()) != account && !names.is_empty()
-    });
-    left
 }
 
 /// Whether Claude Code's own server gives way to a tool the app is signed in to.
@@ -601,7 +562,6 @@ mod tests {
             assert!(TOOL_CATEGORIES.contains(&tool.category), "{}", tool.id);
             if let Some(url) = tool.url {
                 assert!(server_url(url).is_some() && url.starts_with("https://") && !url.contains('?'), "{}", tool.id);
-                assert_eq!(tool_of_url(url), Some(tool.id));
             }
         }
         assert_eq!(TOOLS.iter().filter(|tool| tool.url.is_none()).map(|tool| tool.id).collect::<Vec<_>>(), ["github"]);
@@ -622,15 +582,6 @@ mod tests {
             }
         }
         assert_eq!(TOOLS.len(), source.matches("    id: '").count());
-    }
-
-    /// knows a tool by its host, a project or an older version in the path
-    #[test]
-    fn knows_a_tool_by_its_host() {
-        assert_eq!(tool_of_url("https://mcp.sentry.dev/mcp/acme/web"), Some("sentry"));
-        assert_eq!(tool_of_url("https://mcp.atlassian.com/v1/mcp"), Some("atlassian"));
-        assert_eq!(tool_of_url("https://evil.example/mcp.sentry.dev"), None);
-        assert_eq!(tool_of_url("not an address"), None);
     }
 
     /// has a plain name
@@ -675,14 +626,6 @@ mod tests {
         assert_eq!(two, hidden([("", &["linear"]), ("work", &["linear"])]), "the main account has an empty id; never twice");
         assert_eq!(hide_server(Some(&two), "work", "linear", false), hidden([("", &["linear"])]));
         assert!(hidden_on(Some(&two), "constructor").is_empty());
-    }
-
-    /// forgets a server that is gone, or an account
-    #[test]
-    fn forgets_a_server_or_an_account() {
-        let given = hidden([("work", &["linear", "notion"]), ("home", &["linear"])]);
-        assert_eq!(forget_hidden(Some(&given), Some("linear"), None), hidden([("work", &["notion"])]));
-        assert_eq!(forget_hidden(Some(&given), None, Some("work")), hidden([("home", &["linear"])]));
     }
 
     fn accounts<const N: usize>(tool: Option<&str>, entries: [(&str, ToolOnAccount); N]) -> ToolServer {
@@ -746,18 +689,6 @@ mod tests {
         assert_eq!(used(&jira(vec![connection("acme")]), "work"), Some("acme".into()), "the one chosen is gone");
         assert_eq!(used(&tool, "constructor"), Some("acme".into()));
         assert_eq!(choose_connection(Some(&chosen), &codex, "atlassian", None), uses([("work", "nova")]));
-        assert_eq!(forget_uses(Some(&chosen), Some("atlassian"), None), ToolUses::new());
-        assert_eq!(forget_uses(Some(&chosen), None, Some(&codex)), uses([("work", "nova")]));
-    }
-
-    /// leaves without the tool those whose connection is gone, never on another company’s
-    #[test]
-    fn leaves_without_the_tool() {
-        let codex = agent_runner("codex");
-        let given = uses([("work", "nova"), (&codex, "acme")]);
-        let runners = ["", "work", &codex];
-        assert_eq!(leave_connection(Some(&given), &runners, "nova", "atlassian", false), uses([("work", "off"), (&codex, "acme")]));
-        assert_eq!(leave_connection(Some(&given), &runners, "acme", "atlassian", true), uses([("", "off"), ("work", "nova"), (&codex, "off")]));
     }
 
     /// takes the place of Claude Code’s own server, turned off or not
@@ -787,9 +718,7 @@ mod tests {
     }
 
     #[test]
-    fn a_label_is_one_line_cut_short() {
-        assert_eq!(clean_label("  Acme \n  Inc  "), "Acme Inc");
-        assert_eq!(clean_label(&"a".repeat(50)).len(), MAX_LABEL);
+    fn a_connection_id_is_sixteen_hex_digits() {
         assert!(is_connection_id("0123456789abcdef") && !is_connection_id("0123456789ABCDEF") && !is_connection_id("x"));
     }
 }

@@ -7,11 +7,11 @@ pub mod system_folders;
 pub mod trust;
 pub mod uploads;
 
-use std::fs::{self, DirBuilder, File, OpenOptions};
+use crate::base::random_hex;
+use crate::base::stored_file::make_private;
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-
-use ring::rand::{SecureRandom, SystemRandom};
 
 /// Whether a copy of `file` set aside as damaged is beside it (base/stored_file.rs): what it listed is not all known, and
 /// what it named is not to be removed.
@@ -31,24 +31,6 @@ fn read_regular_bytes(file: &Path) -> Option<Vec<u8>> {
 /// The same as text, as `readFileSync(file, 'utf8')`.
 fn read_regular(file: &Path) -> Option<String> {
     read_regular_bytes(file).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-fn random_hex(bytes: usize) -> String {
-    let mut random = vec![0; bytes];
-    SystemRandom::new().fill(&mut random).expect("the system gives random bytes");
-    hex(&random)
-}
-
-/// The folders a kept file needs, for this account only.
-fn make_folder(folder: &Path) -> io::Result<()> {
-    let mut builder = DirBuilder::new();
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-    builder.recursive(true).create(folder)
 }
 
 /// A copy being written: its own new file, for this account only, gone unless it is moved to its place.
@@ -87,7 +69,7 @@ fn keep_once(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<bool> {
     if is_kept(&file) {
         return Ok(true);
     }
-    make_folder(folder)?;
+    make_private(folder)?;
     let (half, mut written) = Half::new(folder)?;
     written.write_all(bytes)?;
     drop(written);

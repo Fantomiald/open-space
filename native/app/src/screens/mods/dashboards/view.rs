@@ -1,7 +1,7 @@
 //! How the dashboards are drawn: the head, the grid and its tiles, the drawer of a mod's settings, the questions.
 
 use rune::tok::TextStyle;
-use rune::{Align, Anim, Color, Cursor, Cx, Drag, DragAutoScroll, El, Key, KeyEvent, ScrollPos, ScrollSpec, Shadow, TextEdit, Transition, Tx, col, el, row, text};
+use rune::{Align, Anim, Color, Cursor, Cx, Drag, DragAutoScroll, El, Key, KeyEvent, ScrollPos, ScrollSpec, Shadow, Transition, Tx, col, el, row, text};
 use rune_kit::headless;
 use snowkite_core::help::format;
 use snowkite_core::protocol::Mod;
@@ -183,7 +183,7 @@ fn name_field(app: &Snowkite) -> El {
         .key("dash-name")
         .label(t().mods.dashboards.name_label)
         .on_edit(|app: &mut Snowkite| &mut app.dashboards.name)
-        .on_change(|app: &mut Snowkite, _: &mut Tx| cut(&mut app.dashboards.name, MAX_DASHBOARD_NAME))
+        .on_change(|app: &mut Snowkite, _: &mut Tx| windows::cut(&mut app.dashboards.name, MAX_DASHBOARD_NAME))
         .on_submit(named)
         .on_blur(named)
         .on_key(|app: &mut Snowkite, event: &KeyEvent, _: &mut Tx| {
@@ -195,14 +195,6 @@ fn name_field(app: &Snowkite) -> El {
         });
     let field = field.build().color(c.text).no_focus_ring().grow(1.0).min_w(0.0);
     row().h(sizes::HEIGHT_LARGE).w(256.0).shrink().px(sizes::SPACE_3).items_center().radius(sizes::RADIUS_MD).fill(c.panel_raised).border(1.0, c.focus).child(field)
-}
-
-/// Takes what is typed past `most` UTF-16 units off, as a field of the page does.
-fn cut(edit: &mut TextEdit, most: usize) {
-    if js::len(&edit.text) > most {
-        let kept = js::slice(&edit.text, 0, most);
-        edit.replace_text(&kept);
-    }
 }
 
 fn open_field(app: &mut Snowkite, tx: &mut Tx) {
@@ -239,7 +231,7 @@ fn new_mod(app: &Snowkite, small: bool, layer: &mut Vec<El>) -> Option<El> {
     let content = || {
         let mut field = Field::new("dash-describe", words.new_heading, &me.request).placeholder(words.dashboards.describe).icon(icons::sparkles()).tall();
         field = field.on_edit(|app: &mut Snowkite| &mut app.dashboards.request).on_submit(describe);
-        field = field.on_change(|app: &mut Snowkite, _| cut(&mut app.dashboards.request, MAX_REQUEST));
+        field = field.on_change(|app: &mut Snowkite, _| windows::cut(&mut app.dashboards.request, MAX_REQUEST));
         if !js::trim(&me.request.text).is_empty() {
             field = field.after(icon_button("dash-describe-send", words.create, icons::send_up()).tone(Tone::Primary).small().on_press(describe).build(theme));
         }

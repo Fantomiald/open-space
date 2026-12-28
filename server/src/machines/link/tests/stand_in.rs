@@ -8,10 +8,10 @@ use std::io;
 use std::rc::Rc;
 use std::time::Duration;
 
+use crate::devices::rules::DEFAULT_DEVICE_PERMISSIONS;
 use futures_util::future::LocalBoxFuture;
 use serde_json::{Value, json};
 use shared::accounts::app::CAPABILITIES;
-use shared::accounts::devices::DEFAULT_DEVICE_PERMISSIONS;
 use shared::types::{ClientMessage, DeviceKind, DeviceVia, Secret, ServerMessage};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};

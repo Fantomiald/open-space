@@ -9,7 +9,7 @@ use snowkite_core::net::link::{News, Outbox};
 use snowkite_core::protocol;
 use snowkite_core::words::{self, t};
 
-use super::{Editor, Section, TRY, script_result};
+use super::{Editor, Section, TRY};
 use crate::screens::automations::board::{self, Editing};
 use crate::{Place, Snowkite};
 
@@ -587,20 +587,4 @@ fn a_narrow_window_has_the_parts_over_the_form_and_no_preview() {
         assert!(x + w <= width, "{width}");
         assert_eq!(steps < form - 60.0, width < 960.0, "{width}: {steps} and {form}");
     }
-}
-
-#[test]
-fn the_result_of_a_script_says_how_it_ended() {
-    fn result(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
-        script_result(app, "run", "dev", cx)
-    }
-    let mut page = Page::new(TALL);
-    let script = json!({ "code": 2, "ms": 61000, "output": "**not** Markdown" });
-    let run = json!({ "id": "run", "teamId": "team00000001", "teamName": "Release", "at": 1, "members": [{ "memberId": "dev", "step": "failed", "script": script }] });
-    page.hears(&json!({ "t": "teams", "state": { "teams": [], "runs": [run] } }));
-    let state = page.rt.state;
-    let mut rt = AppSpec::<Snowkite>::without_init("Script", (600.0, 400.0), result).with_state(state).headless_runtime((600.0, 400.0), Env { system_dark: true, scale: 1.0 });
-    rt.frame(1.0 / 60.0);
-    let tree = rt.accessibility_json().to_string();
-    assert!(tree.contains(&(t().common.script.exit_code)(2.0)) && tree.contains("**not** Markdown"));
 }

@@ -2,6 +2,7 @@
 //! `parseStoredSession` and the parse functions after it, `saveNow`). What is read is what the old server reads: a value
 //! that does not fit is left out, a field it does not know is not written again.
 
+use shared::automation::triggers::is_account_id;
 use std::io;
 use std::path::Path;
 
@@ -84,11 +85,6 @@ pub fn write_state(
 /// `^[\w-]{1,max}$`
 fn is_word(text: &str, max: usize) -> bool {
     (1..=max).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
-}
-
-/// `ACCOUNT_ID` of shared/protocol.ts: `^[a-z0-9-]{0,24}$`.
-fn is_account_id(id: &str) -> bool {
-    id.len() <= 24 && id.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
 }
 
 /// workers/registry.ts `isModelName`: `^[A-Za-z0-9][\w.:/-]{0,99}$`.

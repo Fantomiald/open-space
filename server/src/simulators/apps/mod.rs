@@ -17,6 +17,7 @@ pub mod times;
 #[cfg(test)]
 pub(crate) mod tests;
 
+use shared::lists::js::encode_uri_component;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -461,11 +462,6 @@ fn read_source(folder: &Path, named: &Path) -> Option<String> {
     let told = file.metadata().ok()?;
     let inside = file.starts_with(folder.canonicalize().ok()?) && told.is_file() && told.len() < MAX_SOURCE;
     inside.then(|| std::fs::read(file).ok()).flatten().map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-}
-
-/// `encodeURIComponent`.
-fn encode(text: &str) -> String {
-    text.bytes().map(|byte| if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) { char::from(byte).to_string() } else { format!("%{byte:02X}") }).collect()
 }
 
 impl SimulatorApps {
@@ -1342,7 +1338,7 @@ impl SimulatorApps {
         let plist = app.join("Info.plist").to_string_lossy().into_owned();
         let info = (self.deps.run)(PLUTIL, &words(&["-extract", "CFBundleURLTypes", "json", "-o", "-", &plist]), RunOptions::default()).await;
         let Some(scheme) = SCHEME.captures(&info.stdout).ok().flatten().and_then(|found| Some(found.get(1)?.as_str().to_owned())) else { return };
-        let url = format!("{scheme}://expo-development-client/?url={}", encode(&format!("http://localhost:{port}")));
+        let url = format!("{scheme}://expo-development-client/?url={}", encode_uri_component(&format!("http://localhost:{port}")));
         (self.deps.run)(XCRUN, &words(&["simctl", "openurl", udid, &url]), RunOptions::default()).await;
     }
 

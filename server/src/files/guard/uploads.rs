@@ -3,6 +3,7 @@
 //! cannot give a path of the user's disk, so the file is first uploaded (POST /upload) and kept here, in
 //! OFFICE_DIR/uploads/<the start of its SHA-256>/<its own name>, a folder every session may read (--add-dir).
 
+use crate::base::stored_file::make_private;
 use std::collections::HashSet;
 use std::fs::{self, FileTimes, OpenOptions};
 use std::io;
@@ -13,8 +14,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use fancy_regex::Regex;
 
 use super::attachments::sha256_hex;
+use super::keep_once;
 use super::paths::resolve_inside;
-use super::{keep_once, make_folder};
 #[cfg(test)]
 use crate::base::now_ms;
 use crate::base::text;
@@ -82,7 +83,7 @@ pub fn save_upload(folder: &Path, raw_name: &str, bytes: &[u8]) -> io::Result<St
     let hash = &sha256_hex(bytes)[..16];
     let name = upload_name(raw_name);
     let directory = folder.join(hash);
-    make_folder(folder)?;
+    make_private(folder)?;
     // a link there would take the file anywhere
     if fs::symlink_metadata(&directory).is_ok_and(|kept| kept.is_symlink()) {
         return Err(io::Error::other("the folder of this upload is a link"));

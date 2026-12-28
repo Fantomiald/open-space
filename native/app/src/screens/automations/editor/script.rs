@@ -1,17 +1,14 @@
-//! A script: its fields, what is wrong in them, and what a run of one gave (`src/command/ScriptFields.tsx`).
+//! A script: its fields, what is wrong in them (`src/command/ScriptFields.tsx`).
 
-use rune::{El, ScrollSpec, col, row, text};
+use rune::{El, col, text};
 use serde_json::json;
-use snowkite_core::help::format;
-use snowkite_core::protocol::{Script, ScriptOutcome};
+use snowkite_core::protocol::Script;
 use snowkite_core::rules::scripts::{MAX_SCRIPT_KEYS, parse_script};
-use snowkite_core::state::list::labels::Words;
 use snowkite_core::words::t;
 
 use super::fields::Text;
 use super::view::Form;
 use crate::theme::{Theme, sizes};
-use crate::{Snowkite, icons};
 
 /// Whether a key may have this name, as the server checks it.
 pub fn is_key(name: &str) -> bool {
@@ -48,48 +45,4 @@ pub fn fields(form: &Form, script: &Script) -> El {
         .child(field(Text::Minutes, words.minutes, minutes))
         .child(field(Text::Keys, words.keys, keys))
         .children(errors.collect::<Vec<_>>())
-}
-
-fn end_of(outcome: &ScriptOutcome) -> String {
-    let words = &t().common.script;
-    if outcome.timed_out {
-        return words.timed_out.to_owned();
-    }
-    if outcome.stopped {
-        return words.stopped.to_owned();
-    }
-    // no code: killed by a signal, or never started; the outcome does not say which
-    outcome.code.map_or_else(|| words.no_code.to_owned(), |code| (words.exit_code)(code as f64))
-}
-
-/// How a run of a script ended and what it wrote, as plain text: a script's output is never read as Markdown.
-pub fn result(app: &Snowkite, key: &str, outcome: &ScriptOutcome) -> El {
-    let words = &t().common.script;
-    let c = &app.look.theme.colors;
-    let small = |said: &str| text(said.to_owned()).font(sizes::SMALL).color(c.text_muted);
-    let fact = |icon: Option<El>, name: &str, said: String| {
-        let name = row().gap(4.0).items_center().children(icon.map(|icon| icons::sized(icon, sizes::ICON_SM).color(c.text_muted))).child(small(name));
-        col().child(name).child(text(said).font(sizes::BODY).color(c.text))
-    };
-    let facts = row().w_full().flex_wrap().gap(24.0).child(fact(Some(icons::terminal()), words.result, end_of(outcome))).child(fact(
-        None,
-        words.duration,
-        format::duration(&Words, outcome.ms as i64),
-    ));
-    let output = if outcome.output.is_empty() { words.no_output } else { &outcome.output };
-    let output = text(output.to_owned()).font(sizes::SMALL.mono()).color(c.text).wrap_anywhere().w_full().selectable(true);
-    let output = col()
-        .key(format!("{key}-output"))
-        .w_full()
-        .max_h(256.0)
-        .px(12.0)
-        .py(8.0)
-        .radius(sizes::RADIUS_MD)
-        .border(1.0, c.border)
-        .fill(c.canvas)
-        .role("region")
-        .label(words.output)
-        .scroll(ScrollSpec::default())
-        .child(output);
-    col().key(key.to_owned()).w_full().gap(12.0).child(facts).child(col().w_full().gap(4.0).child(small(words.output)).child(output))
 }

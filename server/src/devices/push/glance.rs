@@ -7,7 +7,6 @@ use std::sync::LazyLock;
 use fancy_regex::Regex;
 use jiff::{Timestamp, tz::TimeZone};
 use shared::lists::{
-    activity::cut,
     js::{SPACES, trim},
     plain_formats::without_formats,
     session_names::display_name,
@@ -15,7 +14,7 @@ use shared::lists::{
 use shared::types::{FocusTone, Glance, GlanceFocus, GlanceLine, GlanceTone, Num, PushDetail, SessionInfo, SessionState};
 
 use super::web::shown_detail;
-use crate::i18n::st;
+use crate::{i18n::st, sessions::activity::cut};
 
 const MAX_LINES: usize = 4;
 const NAME: usize = 60;

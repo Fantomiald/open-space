@@ -7,7 +7,7 @@ use snowkite_core::rules::js;
 use snowkite_core::state::desk::View;
 use snowkite_core::state::teams::writer::{Step, TeamWriter};
 
-use crate::kit::{Button, Tone, icon_button};
+use crate::kit::{Button, Tone, cut, icon_button};
 use crate::theme::sizes;
 use crate::{Snowkite, icons};
 
@@ -122,12 +122,5 @@ impl Describe<'_> {
             body = body.child(icon_button(format!("{key}-send"), words.send, icons::send_up()).tone(Tone::Primary).on_press(self.send).build(theme));
         }
         el().w_full().radius(sizes::RADIUS_LG).focus_within_ring(3.0, 0.0, c.accent.alpha(0.14)).child(body)
-    }
-}
-
-/// Takes what is typed past `most` UTF-16 units off, as a field of the page does; not while a letter is composed.
-fn cut(edit: &mut TextEdit, most: usize) {
-    if edit.preedit().is_none() && js::len(&edit.text) > most {
-        edit.replace_text(js::head(&edit.text, most));
     }
 }

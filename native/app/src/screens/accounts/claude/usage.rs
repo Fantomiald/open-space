@@ -13,6 +13,7 @@ use snowkite_core::words::t;
 
 use super::{menu, read};
 use crate::kit::digits;
+use crate::screens::menus::cli_badge;
 use crate::screens::shared::marks::live_quota;
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
@@ -198,7 +199,7 @@ pub fn agent_row(app: &Snowkite, cli: &str, checked: bool, now: f64) -> UsageRow
     UsageRow {
         key: format!("{ROW}agent-{cli}"),
         name: agent_name(cli, read::preferences(app)),
-        badge: read::cli_badge(cli, false, 24.0, &app.look.theme),
+        badge: cli_badge(cli, false, 24.0, &app.look.theme.colors),
         choice: Choice::Agent(cli.to_owned()),
         checked,
         disabled: !ready,

@@ -2,6 +2,7 @@
 //! every session of the same limit, and the way back once it has reset.
 
 use shared::accounts::providers::{LimitedSession, RelayAccount, account_relay, agents_at_limit, is_provider, is_worker_cli, relay_account, relay_list, relay_order, saved_relays};
+use shared::lists::js::once;
 use shared::lists::session_names::display_name;
 use shared::types::{LimitChoice, LimitDirection, LimitQuestion, Num, OwnMessage, Provider, Relay, SessionInfo, SwitchReason};
 
@@ -9,16 +10,6 @@ use crate::agents::specs::labels::agent_label;
 use crate::agents::specs::limit_question::{LimitDetails, LimitText, choice_account, limit_question_text};
 use crate::i18n::st;
 use crate::sessions::manager::SessionManager;
-
-fn once(list: impl IntoIterator<Item = String>) -> Vec<String> {
-    let mut kept: Vec<String> = Vec::new();
-    for each in list {
-        if !kept.contains(&each) {
-            kept.push(each);
-        }
-    }
-    kept
-}
 
 fn on(info: &SessionInfo) -> &str {
     info.provider.as_deref().unwrap_or("claude")

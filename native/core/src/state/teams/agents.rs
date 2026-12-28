@@ -1,7 +1,7 @@
 //! The agents: the library's (`src/state/agents.ts`), the mark and name each is shown with, what a run of one may be
 //! asked (`agent-options.ts`), and the runs of another program that take a seat (`automata.ts`).
 
-use crate::protocol::{Agent, AgentRole, AutomataState, AutomatonAgent, AutomatonRun, Effort, LibraryAgent, Logged, Preferences, TeamMember, WorkerOption};
+use crate::protocol::{Agent, AgentRole, AutomataState, AutomatonAgent, AutomatonRun, Effort, LibraryAgent, Logged, Preferences, WorkerOption};
 use crate::rules::providers::{Capability, provider_can, provider_name};
 use crate::state::store::Store;
 use crate::words::t;
@@ -28,22 +28,6 @@ pub fn free_agent_name<'a>(used: impl IntoIterator<Item = &'a str>, wanted: &str
 
 pub fn blank_agent(name: &str, random: &mut impl FnMut() -> f64) -> Agent {
     Agent { id: new_agent_id(random), name: name.to_owned(), ..Agent::default() }
-}
-
-/// An agent of the library as one of the user's own, beside it.
-pub fn copy_of_agent(agent: &LibraryAgent, agents: &[LibraryAgent], random: &mut impl FnMut() -> f64) -> Agent {
-    let name = free_agent_name(agents.iter().map(|each| each.agent.name.as_str()), &agent.agent.name);
-    Agent { id: new_agent_id(random), name, ..agent.agent.clone() }
-}
-
-/// Which copy of its library agent the step of this name is, from 0.
-pub fn agent_copy(members: &[TeamMember], name: &str) -> usize {
-    let Some(own) = members.iter().position(|member| member.name == name) else { return 0 };
-    let agent = &members[own].agent;
-    if agent.is_none() {
-        return 0;
-    }
-    members[..own].iter().filter(|member| &member.agent == agent).count()
 }
 
 /// An agent's name on screen: an added one by the name it was given, else « Agent perso » in the language shown.

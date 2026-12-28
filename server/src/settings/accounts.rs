@@ -3,6 +3,7 @@
 //! other entries are links to the main folder's: the settings, plugins, skills, hooks, memory and conversations stay the
 //! same whatever the account, and a conversation goes on from one account to the other.
 
+use shared::automation::triggers::is_account_id;
 use std::ffi::OsStr;
 use std::fs::{self, DirBuilder};
 use std::io;
@@ -74,11 +75,6 @@ pub fn main_config(env: &Environment, home: &str) -> MainConfig {
         }
         None => MainConfig { dir: Path::new(home).join(".claude"), global_file: Path::new(home).join(".claude.json") },
     }
-}
-
-/// `^[a-z0-9-]{0,24}$`: `ACCOUNT_ID` of shared/protocol.ts.
-pub(super) fn is_account_id(id: &str) -> bool {
-    id.len() <= 24 && id.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
 }
 
 /// An id for a new account named `name`: its letters, unique among `taken`.

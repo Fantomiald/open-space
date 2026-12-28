@@ -2,13 +2,11 @@
 
 use rune::{Cx, El, Key, KeyEvent, ScrollSpec, TextEdit, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless::text_field::TextField;
-use snowkite_core::help::format::{Locale, capitalized, folder_name};
-use snowkite_core::protocol::{Preferences, RailShortcut, ShortcutKind, Team, TimeFormat, TriggerInput, TriggerKind};
+use snowkite_core::help::format::folder_name;
+use snowkite_core::protocol::{Preferences, RailShortcut, ShortcutKind, Team};
 use snowkite_core::rules::js;
 use snowkite_core::rules::session_names::display_name;
-use snowkite_core::state::list::labels::locale;
 use snowkite_core::state::list::status::not_hidden;
-use snowkite_core::state::teams::triggers::{Schedule, day_groups, monthly_of, schedule_of};
 use snowkite_core::state::thread::commands::typed_name;
 use snowkite_core::state::thread::snippets::{first_line, usable_snippets};
 use snowkite_core::words::t;
@@ -17,6 +15,7 @@ use super::keep;
 use super::shortcuts::{icon_of, placed, prompts};
 use crate::kit::Dialog;
 use crate::kit::shown::kbd;
+use crate::screens::automations::board::clock::Clock;
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
@@ -35,38 +34,6 @@ struct Choice {
     detail: String,
 }
 
-/// When an automation starts, in words: `scheduleLabel` of the page.
-fn schedule_label(trigger: &TriggerInput, half_days: bool) -> String {
-    let words = &t().automata.triggers;
-    if trigger.kind == TriggerKind::Webhook {
-        return words.webhook.to_owned();
-    }
-    let time = |hour: u8, minute: u8| match (half_days, hour) {
-        (false, _) => format!("{hour:02}:{minute:02}"),
-        (true, ..12) => format!("{:02}:{minute:02} AM", (hour + 11) % 12 + 1),
-        (true, _) => format!("{:02}:{minute:02} PM", (hour + 11) % 12 + 1),
-    };
-    let every = &words.fields.frequencies;
-    match schedule_of(&trigger.cron) {
-        Schedule::Custom => match monthly_of(&trigger.cron) {
-            Some(monthly) => format!("{}, {}", (words.monthly)(f64::from(monthly.day)), time(monthly.hour, monthly.minute)),
-            None => (words.cron)(&trigger.cron),
-        },
-        Schedule::Hours { every: 1, .. } => every.hours1.to_owned(),
-        Schedule::Hours { every: 3, .. } => every.hours3.to_owned(),
-        Schedule::Hours { .. } => every.hours6.to_owned(),
-        Schedule::Days { days, hour, minute } if days.len() == 7 => format!("{}, {}", every.daily, time(hour, minute)),
-        Schedule::Days { days, hour, minute } => {
-            let name = |day: u8| t().automata.board.days[usize::from(day)];
-            let groups = day_groups(&days).into_iter().map(|group| match group[..] {
-                [first, .., last] => format!("{}-{}", name(first), name(last)),
-                _ => group.iter().map(|day| name(*day)).collect(),
-            });
-            format!("{}, {}", capitalized(&groups.collect::<Vec<_>>().join(", ")), time(hour, minute))
-        }
-    }
-}
-
 fn choices(app: &Snowkite, kind: &ShortcutKind) -> Vec<Choice> {
     let choice = |id: &str, name: String, detail: String| Choice { shortcut: RailShortcut { kind: kind.clone(), id: id.to_owned() }, name, detail };
     match kind {
@@ -76,12 +43,9 @@ fn choices(app: &Snowkite, kind: &ShortcutKind) -> Vec<Choice> {
             app.state.teams.pipelines().teams.iter().map(|team| choice(&team.id, team.input.name.clone(), detail(team))).collect()
         }
         ShortcutKind::Trigger => {
-            let half_days = match app.state.store.preferences().and_then(|preferences| preferences.time_format.as_ref()) {
-                Some(TimeFormat::H12) => true,
-                Some(TimeFormat::H24) => false,
-                _ => locale() == Locale::En,
-            };
-            app.state.teams.automations().triggers.iter().map(|trigger| choice(&trigger.id, trigger.input.name.clone(), schedule_label(&trigger.input, half_days))).collect()
+            // a schedule in words does not depend on the present
+            let clock = Clock::at(app, 0);
+            app.state.teams.automations().triggers.iter().map(|trigger| choice(&trigger.id, trigger.input.name.clone(), clock.schedule(&trigger.input))).collect()
         }
         ShortcutKind::Command => app
             .state

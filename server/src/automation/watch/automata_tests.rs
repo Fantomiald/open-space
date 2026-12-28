@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use serde_json::{Value, json};
-use shared::automation::automata::{automaton_person_id, is_automata_folder, role_label, run_of_person};
+use shared::automation::automata::{is_automata_folder, role_label};
 use shared::types::{AutomatonAgent, ClientMessage, LoggedEvent, OfficeEvent, RunStatus};
 
 use super::automata::{RunThread, agents_at_work, automata_state, parse_run, prompt_of, records_of, task_notification, with_liveness};
@@ -109,8 +109,6 @@ fn tells_the_runs_in_order() {
 /// names an automaton apart from the sessions, and its role for people
 #[test]
 fn names_an_automaton_apart_from_the_sessions() {
-    assert_eq!(run_of_person(&automaton_person_id("r-1")), Some("r-1"));
-    assert_eq!(run_of_person("some-session"), None);
     assert_eq!(role_label("code-reviewer"), "Code reviewer");
     assert!(is_automata_folder(""));
     assert!(is_automata_folder("~/agents"));

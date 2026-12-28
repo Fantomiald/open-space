@@ -699,16 +699,6 @@ fn going_to_a_session_leaves_the_page_that_covers_them() {
     assert!(state.desk.ui().automata_open);
 }
 
-/// a session put to rest leaves the screen: its window, or its tab even when it does not show
-#[test]
-fn a_session_put_to_rest_leaves_the_screen() {
-    let mut state = window();
-    open(&mut state, &["a", "b"]);
-    state.act(|desk| desk.put_away("a"));
-    state.act(|desk| desk.put_away("c"));
-    assert_eq!((groups(&state), shown(&state).0, closed(&state)), (grouped(&[&["b"]]), words(&["b"]), words(&["a"])));
-}
-
 /// a new session asked for with nothing shown leaves the tabs that wait, and so does closing the last one known
 #[test]
 fn the_tabs_that_wait_stay_when_nothing_else_is_shown() {
@@ -722,12 +712,6 @@ fn the_tabs_that_wait_stay_when_nothing_else_is_shown() {
     state.act(|desk| desk.focus("a"));
     close(&mut state, "a");
     assert_eq!((groups(&state), closed(&state), shown(&state).0), (grouped(&[&[&x]]), words(&["a"]), vec![]));
-    let mut state = window();
-    state.desk.tabs.groups = grouped(&[&["a", "b", &x]]);
-    state.act(|desk| desk.arrange(grouped(&[&["a"]]), None));
-    state.act(|desk| desk.focus("a"));
-    state.act(|desk| desk.clear_desk());
-    assert_eq!((groups(&state), closed(&state)), (grouped(&[&[&x]]), words(&["a", "b"])));
 }
 
 /// thirty tabs that become windows are all still there, among the closed ones
@@ -874,17 +858,6 @@ fn what_was_left_off_stays_while_the_tab_can_open_again() {
     assert!(state.workspace.left_off.place("run:run").is_some());
     runs(&mut state, json!([]));
     assert!(state.workspace.left_off.place("run:run").is_none());
-}
-
-/// the answers begun go once they are sent, not when another request of the session is answered
-#[test]
-fn the_answers_begun_go_with_their_request_only() {
-    let mut state = window();
-    state.workspace.left_off.begin_answers("a", crate::state::workspace::left_off::Begun { request: "r".into(), ..Default::default() });
-    state.workspace.left_off.forget_answers("a", "other");
-    assert!(state.workspace.left_off.answers("a").is_some());
-    state.workspace.left_off.forget_answers("a", "r");
-    assert!(state.workspace.left_off.answers("a").is_none());
 }
 
 /// says beforehand whether a tab has room for a window of its own

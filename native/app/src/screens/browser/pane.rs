@@ -4,17 +4,16 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use rune::time::LocalTime;
 use rune::{Cursor, Cx, El, Key, Mods, Pixels, SurfaceFit, TextEdit, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
 use snowkite_core::net::files::attachment;
-use snowkite_core::protocol::{AccountsBrowser, BrowserAction, BrowserFormat, BrowserState, ClientMessage, Preferences, Session, TimeFormat};
+use snowkite_core::protocol::{AccountsBrowser, BrowserAction, BrowserFormat, BrowserState, ClientMessage, Preferences, Session};
 use snowkite_core::rules::providers::{Capability, provider_can};
 use snowkite_core::rules::simulator::SIMULATOR_LANE;
 use snowkite_core::state::workspace::lanes::{CHROME_LANE, SHARED_LANE, accounts_browser_of_lane, accounts_lanes, browser_lanes, shown_lane, testers_at_work, used_accounts_lane};
 use snowkite_core::state::workspace::picture::decode;
 use snowkite_core::state::workspace::reach_of;
-use snowkite_core::words::{language, t};
+use snowkite_core::words::t;
 
 use super::screen::{Seat, Spot, browser_of, machine_of, note, said, screen, session_of, tab_of};
 use crate::Snowkite;
@@ -22,6 +21,7 @@ use crate::icons;
 use crate::kit::frames::{line, view_bar};
 use crate::kit::{Button, Field, Tone, digits, icon_button};
 use crate::screens::accounts::agents::{node_text, recheck};
+use crate::screens::conversation::thread::clock;
 use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::screens::shared::marks::can;
 use crate::theme::sizes;
@@ -214,18 +214,6 @@ fn address_shown(app: &Snowkite, words: &str, whole: Option<&str>) -> El {
         Some(whole) => body.help(whole.to_owned()),
         None => body,
     }
-}
-
-/// "14:05" or "02:05 PM", as the user wants it written.
-fn clock(app: &Snowkite, at: f64) -> String {
-    let time = LocalTime::at(at as i64);
-    let format = app.state.store.preferences().and_then(|preferences| preferences.time_format.clone());
-    let half = match format {
-        Some(TimeFormat::H12) => true,
-        Some(TimeFormat::H24) => false,
-        _ => language() != "fr",
-    };
-    if half { format!("{:02}:{:02} {}", (time.hour + 11) % 12 + 1, time.minute, if time.hour < 12 { "AM" } else { "PM" }) } else { format!("{:02}:{:02}", time.hour, time.minute) }
 }
 
 /// The user's own Chrome: the page the agent last worked on there, and the last screenshot it took.

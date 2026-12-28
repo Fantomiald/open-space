@@ -30,7 +30,7 @@ use find::Find;
 
 pub use files::{given, page_title, published};
 pub use list::{Sources, copied_across, copy_selected, heard, noted, one_author, scroll_key, to_end};
-pub use rows::{agent_face, agent_title};
+pub use rows::{agent_face, agent_title, clock};
 
 /// Who the session's own agent is, as the server names those who write.
 const MAIN: &str = "chef";

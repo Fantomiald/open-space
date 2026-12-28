@@ -1,6 +1,5 @@
 //! Tags, lists, search, masking.
 
-pub mod activity;
 pub mod app_preferences;
 pub mod custom_style;
 pub mod cut_markdown;

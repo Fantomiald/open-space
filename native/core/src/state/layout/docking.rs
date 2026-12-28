@@ -26,10 +26,6 @@ pub fn sessions_in(columns: &[Vec<String>]) -> Vec<&str> {
     columns.iter().flatten().map(String::as_str).filter(|id| mod_of_slot(id).is_none()).collect()
 }
 
-pub fn mods_in(columns: &[Vec<String>]) -> Vec<&str> {
-    columns.iter().flatten().filter_map(|id| mod_of_slot(id)).collect()
-}
-
 /// The floating windows from back to front.
 fn floating_ids(free: &FreeLayout) -> impl Iterator<Item = &str> {
     let ordered = free.order.iter().filter(|id| free.boxes.contains_key(*id));

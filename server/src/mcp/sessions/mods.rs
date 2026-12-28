@@ -1,5 +1,6 @@
 //! Mods and their dashboards.
 
+use crate::base::random_hex;
 use serde_json::{Value, json};
 use shared::accounts::app::KEPT_PLACES;
 use shared::accounts::mods::{MAX_MOD_CALL, MAX_MOD_NAME, MAX_MOD_REQUEST, MAX_MOD_STORE, MOD_ICONS, MOD_REFRESH, is_mod_store_name};
@@ -9,7 +10,7 @@ use shared::lists::dashboard_grid::{arrange_tiles, tile_size_of};
 use shared::lists::dashboards::{MAX_DASHBOARD_NAME, MAX_DASHBOARDS};
 use shared::types::{AskedTile, Dashboard, ModEnvValue, ModIcon, ModInfo, ModSettings, Num, PermissionMode};
 
-use super::{merged, random_hex, squeezed};
+use super::{merged, squeezed};
 use crate::automation::watch::session_agent::from_automation;
 use crate::base::json::{Json, as_array, as_json, as_string, stringify, stringify_pretty};
 use crate::base::text::{slice, trim};

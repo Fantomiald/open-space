@@ -110,26 +110,6 @@ pub fn heard(message: &str) -> Option<Said> {
     })
 }
 
-/// What the kit asks that the panel of one mod answers.
-#[derive(Debug, PartialEq)]
-pub enum Ask {
-    Ready,
-    /// the height its content needs
-    Size(f32),
-    /// the sessions, watched or no longer
-    Watch(bool),
-}
-
-pub fn asked(message: &str) -> Option<Ask> {
-    match heard(message)? {
-        Said::Ready => Some(Ask::Ready),
-        Said::Size(height) => Some(Ask::Size(height)),
-        Said::Watch(ModData::Sessions) => Some(Ask::Watch(true)),
-        Said::Unwatch(ModData::Sessions) => Some(Ask::Watch(false)),
-        _ => None,
-    }
-}
-
 /// The folder a mod's page is served from: its own address.
 pub fn base(url: &str) -> &str {
     url.rfind('/').map_or(url, |end| &url[..=end])
@@ -270,14 +250,9 @@ pub fn sessions_for_mods(sessions: &[Session]) -> Value {
         .collect()
 }
 
-/// The message that hands the sessions to a mod that watches them.
-pub fn sessions_data(sessions: &[Session]) -> Value {
-    json!({ "openSpace": "data", "name": "sessions", "value": sessions_for_mods(sessions) })
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{Ask, ModData, Said, answer, asked, base, heard, leaving, model_name, sessions_data, sessions_for_mods, stays, theme, theme_for};
+    use super::{ModData, Said, answer, base, heard, leaving, model_name, sessions_for_mods, stays, theme, theme_for};
     use crate::protocol::Session;
     use serde_json::{Value, json};
 
@@ -285,27 +260,17 @@ mod tests {
 
     #[test]
     fn what_the_kit_asks_is_read() {
-        let said = |message: Value| asked(&message.to_string());
-        assert_eq!(said(json!({ "openSpace": "ready", "kind": "ready" })), Some(Ask::Ready));
-        assert_eq!(said(json!({ "openSpace": "size", "kind": "size", "height": 212 })), Some(Ask::Size(212.)));
-        assert_eq!(said(json!({ "openSpace": "watch", "kind": "watch", "name": "sessions" })), Some(Ask::Watch(true)));
-        assert_eq!(said(json!({ "openSpace": "unwatch", "kind": "unwatch", "name": "sessions" })), Some(Ask::Watch(false)));
+        let said = |message: Value| heard(&message.to_string());
+        assert_eq!(said(json!({ "openSpace": "ready", "kind": "ready" })), Some(Said::Ready));
+        assert_eq!(said(json!({ "openSpace": "size", "kind": "size", "height": 212 })), Some(Said::Size(212.)));
+        assert_eq!(said(json!({ "openSpace": "watch", "kind": "watch", "name": "sessions" })), Some(Said::Watch(ModData::Sessions)));
+        assert_eq!(said(json!({ "openSpace": "unwatch", "kind": "unwatch", "name": "sessions" })), Some(Said::Unwatch(ModData::Sessions)));
     }
 
     #[test]
-    fn the_rest_and_garbage_are_ignored() {
-        for message in [
-            r#"{"openSpace":"watch","name":"quota"}"#,
-            r#"{"openSpace":"env"}"#,
-            r#"{"openSpace":"run-trigger"}"#,
-            r#"{"openSpace":"size","height":"tall"}"#,
-            r#"{"openSpace":"size","height":-3}"#,
-            r#"{"openSpace":1}"#,
-            r#""ready""#,
-            "[",
-            "",
-        ] {
-            assert_eq!(asked(message), None, "{message}");
+    fn garbage_is_ignored() {
+        for message in [r#"{"openSpace":"size","height":"tall"}"#, r#"{"openSpace":"size","height":-3}"#, r#"{"openSpace":1}"#, r#""ready""#, "[", ""] {
+            assert_eq!(heard(message), None, "{message}");
         }
     }
 
@@ -440,14 +405,6 @@ mod tests {
                   "createdAt": 1, "stateSince": 2, "busySince": null, "subagents": 0, "context": null },
             ])
         );
-    }
-
-    #[test]
-    fn the_sessions_are_told_as_the_data_the_kit_watches() {
-        let one = session(json!({ "id": "a", "name": "Session 1", "state": "wait" }));
-        let told = sessions_data(std::slice::from_ref(&one));
-        assert_eq!((told["openSpace"].as_str(), told["name"].as_str()), (Some("data"), Some("sessions")));
-        assert_eq!(told["value"], sessions_for_mods(std::slice::from_ref(&one)));
     }
 
     #[test]

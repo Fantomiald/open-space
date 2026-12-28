@@ -4,12 +4,12 @@
 
 use std::collections::BTreeMap;
 
-use super::{Change, picture};
+use super::Change;
 use crate::protocol::{AccountsBrowser, BrowserState, Event, Logged, Message, SubagentInfo};
 use crate::rules::machines::machine_of;
 use crate::state::Effects;
 use crate::state::layout::pip::went_to_page;
-use crate::state::layout::{Point, Rect, Size};
+use crate::state::layout::{Point, Size};
 use crate::state::store::{MAIN, Store};
 
 /// The lane of a session's view of the shared browser: the one signed in to the user's own accounts. Lane 0 is the
@@ -39,18 +39,6 @@ pub fn zoom_at(zoom: Zoom, scale: f64, at: Point, view: Size, pan: Point) -> Zoo
     }
     let held = |value: f64, size: f64| value.max(size - size * next).min(0.0);
     Zoom { scale: next, x: held(at.x - (at.x - zoom.x) * next / zoom.scale + pan.x, view.width), y: held(at.y - (at.y - zoom.y) * next / zoom.scale + pan.y, view.height) }
-}
-
-/// How many pixels of the page one pixel of its picture on screen stands for: a finger's move turns into a scroll.
-pub fn page_pixels(area: Size, picture: Size) -> f64 {
-    let scale = (area.width / picture.width).min(area.height / picture.height);
-    if scale > 0.0 { 1.0 / scale } else { 1.0 }
-}
-
-/// The pointer over the page, as fractions of it ([`picture::fraction`]).
-pub fn picture_fraction(area: Rect, picture: Size, pointer: Point) -> Option<Point> {
-    let at = (pointer.x - area.left, pointer.y - area.top);
-    picture::fraction((area.width, area.height), (picture.width as u32, picture.height as u32), at).map(|(x, y)| Point { x, y })
 }
 
 /// The modifier keys held, as CDP counts them.

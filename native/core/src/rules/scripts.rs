@@ -1,19 +1,16 @@
 //! shared/scripts.ts: a command Snowkite runs itself, without the model, for a step of a pipeline or for a trigger. What is
-//! saved, what a run of it gives back, and what its exit code means.
+//! saved of it.
 
 use serde_json::Value;
 
 use super::is_secret_name;
 use super::js;
-use crate::protocol::{Script, ScriptOutcome, TriggerScript};
+use crate::protocol::{Script, TriggerScript};
 
 pub const MAX_SCRIPT_COMMAND: usize = 8000;
 pub const DEFAULT_SCRIPT_MINUTES: u64 = 10;
 pub const MAX_SCRIPT_MINUTES: u64 = 1440;
 pub const MAX_SCRIPT_KEYS: usize = 20;
-/// The exit code of a trigger's condition that found nothing to do. Not 1, which is what a broken script returns, nor 77
-/// (a skipped test for some build tools), which curl returns on a certificate it cannot read.
-pub const NOTHING_TO_DO: u8 = 118;
 
 fn is_text(value: &str) -> bool {
     !value.contains('\0')
@@ -62,24 +59,6 @@ pub fn parse_trigger_script(raw: &Value) -> Option<TriggerScript> {
 /// True when both are absent or both hold the same: what tells whether a save changes a command.
 pub fn same_script<T: PartialEq>(a: Option<&T>, b: Option<&T>) -> bool {
     a == b
-}
-
-/// What the run of a trigger's condition says.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ScriptCondition {
-    Go,
-    Nothing,
-    Error,
-}
-
-/// What a condition's run says: go on 0, nothing to do on `NOTHING_TO_DO`, an error for everything else.
-pub fn condition_of(outcome: &ScriptOutcome) -> ScriptCondition {
-    match outcome.code {
-        _ if outcome.timed_out || outcome.stopped => ScriptCondition::Error,
-        Some(0) => ScriptCondition::Go,
-        Some(code) if code == i64::from(NOTHING_TO_DO) => ScriptCondition::Nothing,
-        _ => ScriptCondition::Error,
-    }
 }
 
 #[cfg(test)]
@@ -210,27 +189,5 @@ mod tests {
             change(&mut other);
             assert!(!same_script(Some(&full()), Some(&other)), "{other:?}");
         }
-    }
-
-    fn outcome(code: Option<i64>) -> ScriptOutcome {
-        ScriptOutcome { code, ms: 1.0, output: String::new(), timed_out: false, stopped: false }
-    }
-
-    /// goes on 0, has nothing to do on 118 only
-    #[test]
-    fn goes_on_0_has_nothing_to_do_on_118() {
-        assert_eq!(condition_of(&outcome(Some(0))), ScriptCondition::Go);
-        assert_eq!(NOTHING_TO_DO, 118);
-        assert_eq!(condition_of(&outcome(Some(i64::from(NOTHING_TO_DO)))), ScriptCondition::Nothing);
-    }
-
-    /// is an error for any other code, no code, a timeout and a stop
-    #[test]
-    fn is_an_error_for_anything_else() {
-        for code in [Some(1), Some(2), Some(77), Some(126), Some(127), Some(255), None] {
-            assert_eq!(condition_of(&outcome(code)), ScriptCondition::Error, "{code:?}");
-        }
-        assert_eq!(condition_of(&ScriptOutcome { timed_out: true, ..outcome(Some(0)) }), ScriptCondition::Error);
-        assert_eq!(condition_of(&ScriptOutcome { stopped: true, ..outcome(Some(i64::from(NOTHING_TO_DO))) }), ScriptCondition::Error);
     }
 }

@@ -15,11 +15,6 @@ pub fn language_of(tags: &[impl AsRef<str>]) -> Language {
     primary.filter(|tag| is_language(tag)).map(|tag| Language::from(tag.as_str())).next().unwrap_or(Language::En)
 }
 
-/// The locale dates and numbers are written in.
-pub fn locale_of(language: &Language) -> &'static str {
-    if *language == Language::Fr { "fr-FR" } else { "en-US" }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -31,6 +26,5 @@ mod tests {
         assert_eq!(language_of(&["de"]), Language::En);
         assert_eq!(language_of(&[] as &[&str]), Language::En);
         assert!(is_language("fr") && !is_language("de") && !is_language("FR"));
-        assert_eq!((locale_of(&Language::Fr), locale_of(&Language::En)), ("fr-FR", "en-US"));
     }
 }

@@ -43,55 +43,14 @@ fn runs() -> Vec<TriggerRun> {
     ]
 }
 
-/// counts the week, its success and its trend, what to check and the next start
+/// filters by kind, by pause and by what is to check
 #[test]
-fn the_week_is_counted() {
-    let stats = board_stats(&triggers(), &runs(), &[], now(), &TimeZone::UTC);
-    assert_eq!(stats, BoardStats { runs: 3, capped: 1, success: Some(33), trend: Some(-17), check: 1, next: Some(Next { at: at(18, 3), count: 1 }) });
-}
-
-/// counts the runs of each of the last seven days, today last
-#[test]
-fn the_runs_of_the_last_seven_days() {
-    assert_eq!(week_bars(&runs(), now(), &TimeZone::UTC), [0, 0, 0, 0, 1, 2, 0]);
-}
-
-/// filters, sorts by next start, and shows the last five runs oldest first
-#[test]
-fn triggers_filtered_sorted_and_their_last_runs() {
+fn triggers_filtered() {
     let triggers = triggers();
     let kept = |filter| triggers.iter().filter(|each| matches_filter(filter, each, None)).map(|each| each.id.as_str()).collect::<Vec<_>>();
     assert_eq!(kept(BoardFilter::Webhook), ["hook"]);
     assert_eq!(kept(BoardFilter::Paused), ["off"]);
     assert!(matches_filter(BoardFilter::Check, &triggers[0], Some(RunTone::Capped)));
-    let sorted = sort_triggers(&triggers, BoardSort::Next, now(), &TimeZone::UTC, Ord::cmp);
-    assert_eq!(sorted.iter().map(|each| each.id.as_str()).collect::<Vec<_>>(), ["early", "daily", "hook", "off"]);
-    let by_name = sort_triggers(&triggers, BoardSort::Name, now(), &TimeZone::UTC, Ord::cmp);
-    assert_eq!(by_name[0].id, "daily");
-    use RunStatus::{Errored, Succeeded};
-    assert_eq!(last_five(&runs(), "daily", &[]), [None, Some(Errored), Some(Succeeded), Some(Errored), Some(Succeeded)]);
-}
-
-/// puts the runs of the last day and the starts of the next on one track
-#[test]
-fn a_day_behind_and_a_day_ahead() {
-    let marks = day_marks(&triggers(), &runs(), &[], now(), DAY, &TimeZone::UTC);
-    let seen: Vec<_> = marks.iter().map(|mark| (mark.trigger_id.as_str(), mark.tone)).collect();
-    assert_eq!(seen, [("early", Some(RunTone::Capped)), ("daily", Some(RunTone::Ok)), ("early", None), ("daily", None)]);
-    assert!(marks.iter().all(|mark| (0.0..=1.0).contains(&mark.left)));
-    let hours: Vec<_> = day_ticks(now(), DAY, 6, &TimeZone::UTC).iter().map(|tick| tick.hour).collect();
-    assert_eq!(hours, [6, 12, 18, 0, 6, 12, 18, 0]);
-}
-
-/// gives each of the last 14 days the worst end of its runs, tests left out
-#[test]
-fn the_worst_end_of_each_day() {
-    let tones = day_tones(&runs(), "daily", &[], now(), 14, &TimeZone::UTC);
-    assert_eq!(tones.len(), 14);
-    for (day, tone) in [(13, None), (12, Some(RunTone::Ok)), (11, Some(RunTone::Bad)), (4, Some(RunTone::Ok)), (3, Some(RunTone::Bad))] {
-        assert_eq!(tones[day], tone, "{day}");
-    }
-    assert!(day_tones(&runs(), "hook", &[], now(), 14, &TimeZone::UTC).iter().all(Option::is_none));
 }
 
 /// puts a question first, then a bad last run, then a run at work
@@ -107,9 +66,8 @@ fn what_to_watch_first() {
 /// counts a script run alone that failed as to check, and leaves one that found nothing quiet
 #[test]
 fn a_failed_script_is_to_check() {
-    let alone = [trigger("alone", json!({ "script": { "command": "false", "minutes": 1, "only": true } }))];
     let failed = run("g", "alone", 1.0, json!({ "end": "errored" }));
-    assert_eq!(board_stats(&alone, std::slice::from_ref(&failed), &[], now(), &TimeZone::UTC).check, 1);
+    assert!(needs_check(last_tones(std::slice::from_ref(&failed), &[]).get("alone").copied()));
     let nothing = run("h", "alone", 0.0, json!({ "outcome": "skipped", "end": null, "times": 12 }));
     assert_eq!(tone_of(RunStatus::Nothing), RunTone::Idle);
     assert_eq!(last_tones(&[nothing, failed], &[]).get("alone"), Some(&RunTone::Idle));

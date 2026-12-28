@@ -4,6 +4,7 @@
 //! no relay. Each message is encrypted for the phone (aes128gcm): the push service sees a blob and a time. Nothing here
 //! logs an endpoint's address beyond its host, nor any key.
 
+use crate::base::{new_key, random};
 use std::{fmt, io, path::Path, time::Duration};
 
 use base64::{
@@ -18,19 +19,17 @@ use p256::{
     ecdsa::{Signature, SigningKey, signature::Signer},
     elliptic_curve::sec1::ToSec1Point,
 };
-use ring::{
-    aead::{AES_128_GCM, Aad, LessSafeKey, Nonce, UnboundKey},
-    rand::{SecureRandom, SystemRandom},
-};
+use ring::aead::{AES_128_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use serde::Serialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use shared::lists::{activity::cut, plain_formats::without_formats, session_names::display_name};
+use shared::lists::{plain_formats::without_formats, session_names::display_name};
 use shared::types::{AttentionKind, PermissionPrompt, PushDetail, PushLabels, PushPayload, Secret, SessionInfo};
 use url::Url;
 
 use crate::base::{json::Value, stored_file::write_whole, text};
 use crate::i18n::st;
+use crate::sessions::activity::cut;
 
 /// The push services a subscription may lead to: exact names, and the domains whose subdomains are theirs.
 const PUSH_HOSTS: [&str; 2] = ["fcm.googleapis.com", "updates.push.services.mozilla.com"];
@@ -148,22 +147,6 @@ fn vapid_of(jwk: &Value) -> Option<VapidKeys> {
     let keys = VapidKeys::new(SecretKey::from_slice(&part("d")?).ok()?);
     let kept = [vec![4], part("x")?, part("y")?].concat();
     (b64(&kept) == keys.public_key).then_some(keys)
-}
-
-/// Random bytes of the system, for a salt and for a key.
-fn random<const N: usize>() -> [u8; N] {
-    let mut bytes = [0; N];
-    SystemRandom::new().fill(&mut bytes).expect("the system gives random bytes");
-    bytes
-}
-
-fn new_key() -> SecretKey {
-    loop {
-        // all but one number in 2^32 is a key
-        if let Ok(key) = SecretKey::from_slice(&random::<32>()) {
-            return key;
-        }
-    }
 }
 
 /// The VAPID keys of this computer, made the first time (0600). A file that cannot be read gets new ones: the phones then

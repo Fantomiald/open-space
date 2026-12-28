@@ -1,26 +1,8 @@
 use super::{Bench, Desk, page};
 use crate::icons;
-use crate::kit::frames::{Column, PageHead, PanelFrame, ResizeHandle, Setting, Tab, card, empty, table, tabs, view_bar};
-use crate::kit::{Button, icon_button, switch};
+use crate::kit::frames::{PanelFrame, ResizeHandle, empty, view_bar};
+use crate::kit::icon_button;
 use rune::{Cx, El, Key, col, row, text};
-
-#[test]
-fn a_page_head_goes_back_acts_and_closes_and_its_cross_stays_on_its_line() {
-    let mut bench = Bench::sized(Desk::default(), (460.0, 300.0), |desk, _| {
-        let head = PageHead::new("head", "Un pipeline au nom vraiment très long qui ne tient pas", icons::pipeline())
-            .intro("Ce qu’il fait, en une phrase qui passe à la ligne quand il le faut")
-            .back(|desk: &mut Desk| desk.pressed.push("back"))
-            .child(Button::new("copy", "Dupliquer").build(&desk.theme))
-            .close(|desk: &mut Desk| desk.pressed.push("close"));
-        col().w_full().child(head.build(&desk.theme))
-    });
-    bench.click("head-back");
-    bench.click("head-close");
-    assert_eq!(bench.rt.state.pressed, ["back", "close"]);
-    let [[x, y, w, _], [_, other, _, _]] = ["head-close", "copy"].map(|key| bench.element(key).rect);
-    assert!(x + w <= 460.0 && y == other);
-    bench.heard("heading", "Un pipeline au nom vraiment très long qui ne tient pas");
-}
 
 #[test]
 fn a_panel_goes_back_refreshes_and_scrolls_under_its_head() {
@@ -28,70 +10,13 @@ fn a_panel_goes_back_refreshes_and_scrolls_under_its_head() {
         let lines = col().children((0..80).map(|line| text(format!("Ligne {line}"))));
         PanelFrame::new("panel", "Contexte", "12 fichiers")
             .back(|desk: &mut Desk| desk.pressed.push("back"))
-            .refresh(|desk: &mut Desk| desk.pressed.push("refresh"))
-            .foot(Button::new("send", "Envoyer").build(&desk.theme))
+            .refresh_named("Actualiser", |desk: &mut Desk| desk.pressed.push("refresh"))
             .build(lines, &desk.theme)
     });
     bench.click("panel-back");
     bench.click("panel-refresh");
     assert_eq!(bench.rt.state.pressed, ["back", "refresh"]);
-    let [_, y, _, h] = bench.element("send").rect;
-    assert!(y + h <= 300.0, "its foot stays in sight");
     bench.heard("region", "Contexte");
-}
-
-/// The control stays on the line of its title, whatever the words; a wide one goes under them.
-#[test]
-fn a_setting_keeps_its_control_in_sight_of_long_words() {
-    let bench = Bench::sized(Desk::default(), (420.0, 400.0), |desk, _| {
-        let words = "Continuer toute seule après une limite d’usage, sans rien demander";
-        let short = Setting::new("one", words)
-            .hint("Une explication plus longue encore, qui prend autant de lignes qu’il lui en faut.")
-            .control(switch("on", words, true).build(&desk.theme));
-        let wide = Setting::new("two", "Dossiers").wide().control(Button::new("add", "Ajouter").build(&desk.theme));
-        card(&desk.theme).children([short.build(&desk.theme), wide.build(&desk.theme)])
-    });
-    let [x, _, w, _] = bench.element("on").rect;
-    assert!(x + w <= 420.0 - 16.0, "{x}");
-    let [_, title, _, height] = bench.element("two-title").rect;
-    assert!(bench.element("add").rect[1] >= title + height);
-}
-
-fn drawn(desk: &Desk, _: &mut Cx<Desk>) -> El {
-    let t = &desk.theme;
-    let list = vec![Tab::new("a", "zsh"), Tab::new("b", "npm run dev"), Tab::new("c", "un titre de terminal bien trop long pour un onglet")];
-    let list = tabs("shells", "Terminaux", list, Some(desk.chosen))
-        .on_choose(|desk: &mut Desk, at, _| desk.chosen = at)
-        .on_close(|desk: &mut Desk, at, _| desk.pressed.push(["a", "b", "c"][at]))
-        .build(t);
-    page([row().w(400.0).child(list)])
-}
-
-#[test]
-fn tabs_are_chosen_and_closed_by_the_mouse_and_the_keyboard() {
-    let mut bench = Bench::of(Desk::default(), drawn);
-    bench.click("shells-b");
-    assert_eq!(bench.rt.state.chosen, 1);
-    bench.key(Key::Right);
-    assert_eq!(bench.rt.state.chosen, 2);
-    bench.key(Key::Delete);
-    bench.click("shells-a-close");
-    assert_eq!((bench.rt.state.pressed.as_slice(), bench.rt.state.chosen), (["c", "a"].as_slice(), 2), "a cross closes and does not choose");
-    let [x, _, w, _] = bench.element("shells-c").rect;
-    assert!(x + w <= 440.0);
-}
-
-#[test]
-fn a_table_says_its_rows_and_columns() {
-    let bench = Bench::of(Desk::default(), |desk, _| {
-        let cells = |name: &str, state: &str| vec![text(name.to_owned()), text(state.to_owned())];
-        page([table("keys", "Clés", &[Column::wide("Nom"), Column::of("État", 120.0)], vec![cells("GITHUB_TOKEN", "là"), cells("OPENAI_API_KEY", "manque")], &desk.theme)])
-    });
-    let heard = bench.heard("table", "Clés").to_string();
-    for words in ["Nom", "État", "GITHUB_TOKEN", "manque"] {
-        assert!(heard.contains(words), "{words}: {heard}");
-    }
-    assert_eq!(heard.matches("\"role\":\"row\"").count(), 3);
 }
 
 #[test]

@@ -1,27 +1,11 @@
 use std::cmp::Ord;
 
-use jiff::civil::date;
-use jiff::tz::TimeZone;
 use serde_json::{Value, json};
 
 use super::{read, with};
 use crate::protocol::{Session, TriggerInput, TriggerRun, TriggerScript};
 use crate::rules::triggers::default_trigger;
 use crate::state::teams::triggers::*;
-
-fn utc(hour: i8, minute: i8) -> f64 {
-    TimeZone::UTC.to_ambiguous_timestamp(date(2026, 11, 9).at(hour, minute, 0, 0)).compatible().expect("a time").as_millisecond() as f64
-}
-
-/// says when a cron trigger starts next, and nothing for a webhook or a bad schedule
-#[test]
-fn when_a_trigger_starts_next() {
-    let next = |kind: &str, cron: &str| next_start(&kind.into(), cron, utc(7, 30), &TimeZone::UTC);
-    assert_eq!(next("cron", "0 8 * * *"), Some(Some(utc(8, 0))));
-    assert_eq!(next("cron", "0 0 31 2 *"), Some(None));
-    assert_eq!(next("cron", "nope"), None);
-    assert_eq!(next("webhook", ""), None);
-}
 
 fn days(days: &[u8], hour: u8, minute: u8) -> Schedule {
     Schedule::Days { days: days.to_vec(), hour, minute }
@@ -77,12 +61,9 @@ fn run(more: Value) -> TriggerRun {
     read(with(json!({ "id": "r", "triggerId": "t", "at": 0, "source": "manual", "outcome": "started", "sessionId": "s" }), more))
 }
 
-/// lists a trigger's runs, the folders to pick, and what another program pastes
+/// lists the folders to pick, and what another program pastes
 #[test]
-fn runs_folders_and_what_is_pasted() {
-    let runs = [run(json!({ "triggerId": "a", "at": 3 })), run(json!({ "triggerId": "b", "at": 2 })), run(json!({ "triggerId": "a", "at": 1 }))];
-    assert_eq!(runs_of(&runs, "a", 8).iter().map(|run| run.at).collect::<Vec<_>>(), [3.0, 1.0]);
-    assert_eq!(runs_of(&runs, "a", 1).len(), 1);
+fn folders_and_what_is_pasted() {
     let sessions: Vec<Session> = read(json!([{ "cwd": "/p/app" }, { "cwd": "/p/app" }, { "cwd": "/p/wt", "worktree": {} }, { "cwd": "/far", "machine": "m" }]));
     assert_eq!(folder_choices(&sessions, &["/p".to_owned()], Ord::cmp), ["/p", "/p/app"]);
     let config: Value = serde_json::from_str(&external_mcp_config("http://127.0.0.1:1/mcp/external/k")).expect("json");

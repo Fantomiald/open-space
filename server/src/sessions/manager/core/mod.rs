@@ -8,9 +8,9 @@ mod seat;
 #[cfg(test)]
 mod tests;
 
+use crate::base::stored_file::make_private;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::fs::DirBuilder;
 use std::io;
 use std::path::Path;
 use std::rc::Rc;
@@ -66,15 +66,6 @@ fn orphan_worker_ids(events: &[LoggedEvent]) -> Vec<String> {
             _ => None,
         })
         .collect()
-}
-
-/// A folder of the user's account only.
-fn make_private(folder: &Path) -> io::Result<()> {
-    let mut builder = DirBuilder::new();
-    builder.recursive(true);
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-    builder.create(folder)
 }
 
 impl SessionManager {
