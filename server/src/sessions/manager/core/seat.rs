@@ -21,7 +21,7 @@ use crate::mods::mods_folder;
 use crate::scripts::shell::ShellRunner;
 use crate::sessions::manager::{ManagerDeps, SessionManager};
 use crate::sessions::session::{Session, SessionDeps, TurnEnd};
-use crate::sessions::store::conversations::agent_launch;
+use crate::sessions::store::conversations::{agent_launch, linked_memory};
 use crate::sessions::store::log::SessionLog;
 
 struct Seat {
@@ -375,6 +375,7 @@ impl SessionManager {
                 return Err((st().sessions.account_moved)(&accounts.name_of(&account), &was, &now));
             }
             launch.env = accounts.env(&account)?;
+            launch.memory = launch.env.get("CLAUDE_CONFIG_DIR").and_then(|config| linked_memory(Path::new(config), Path::new(&launch.cwd)));
         }
         launch.env.extend(self.deps.secret_env(id));
         self.state.borrow_mut().launched_accounts.insert(id.to_owned(), account);

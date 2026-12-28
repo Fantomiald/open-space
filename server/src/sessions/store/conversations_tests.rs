@@ -360,3 +360,31 @@ async fn finds_the_answer_before_a_message_of_the_thread() {
     assert_eq!(before(2, Some("a2")).await, None, "read up to that message only");
     assert_eq!(message_before(CWD.to_owned(), B.to_owned(), asks.to_vec(), 0, None, home.path().to_owned()).await, None, "no transcript");
 }
+
+/// the memory an added account links to is given by its real path, a worktree's being that of its repository; nothing is
+/// given for a config folder of its own, a memory that is not there, or a folder the user chose
+#[cfg(unix)]
+#[test]
+fn finds_the_real_folder_of_a_linked_memory() {
+    let home = Home::new();
+    let root = home.path().canonicalize().unwrap();
+    let (main, account, repo) = (root.join(".claude"), root.join("account"), root.join("app"));
+    let (worktree, entry) = (root.join("app-fix"), repo.join(".git/worktrees/app-fix"));
+    for folder in [&account, &worktree, &entry, &repo.join("src"), &root.join("loose")] {
+        fs::create_dir_all(folder).unwrap();
+    }
+    fs::write(worktree.join(".git"), format!("gitdir: {}\n", entry.display())).unwrap();
+    fs::write(entry.join("commondir"), "../..\n").unwrap();
+    fs::write(entry.join("gitdir"), format!("{}\n", worktree.join(".git").display())).unwrap();
+    let memory = main.join("projects").join(project_key(repo.to_str().unwrap())).join("memory");
+    fs::create_dir_all(&memory).unwrap();
+    std::os::unix::fs::symlink(main.join("projects"), account.join("projects")).unwrap();
+
+    for folder in [&repo, &repo.join("src"), &worktree] {
+        assert_eq!(linked_memory(&account, folder), Some(memory.clone()), "{}", folder.display());
+    }
+    assert_eq!(linked_memory(&main, &repo), None, "not a link");
+    assert_eq!(linked_memory(&account, &root.join("loose")), None, "no memory there");
+    fs::write(account.join("settings.json"), r#"{ "autoMemoryDirectory": "~/notes" }"#).unwrap();
+    assert_eq!(linked_memory(&account, &repo), None, "the user chose its folder");
+}
