@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::*;
 
-pub use shared::types::{Background, Trust};
+pub use shared::types::{Background, ModFileAsked, Trust};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -765,6 +765,11 @@ pub enum ClientMessage {
     },
     DisconnectMod {
         id: String,
+    },
+    AllowModFiles {
+        id: String,
+        files: Vec<ModFileAsked>,
+        allow: bool,
     },
     ModCall {
         id: String,

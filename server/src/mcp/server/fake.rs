@@ -646,7 +646,7 @@ impl OpenSpaceApi for FakeApi {
 /// A mod of the page's list, with what a test says of it.
 pub fn a_mod(fields: Value) -> ModInfo {
     built(
-        json!({ "id": "couts", "name": "couts", "description": "", "icon": "puzzle", "width": 380, "height": 320, "draft": true, "refresh": 0, "env": [], "envSet": [], "addedAt": 0, "opened": false, "connected": false,
+        json!({ "id": "couts", "name": "couts", "description": "", "icon": "puzzle", "width": 380, "height": 320, "draft": true, "refresh": 0, "env": [], "envSet": [], "files": [], "fileStates": [], "addedAt": 0, "opened": false, "connected": false,
             "folder": "/mods/couts", "url": "/mods/k/couts/", "version": 0, "unread": false, "dataAt": null, "trigger": null, "pipeline": null, "refreshTrigger": null }),
         fields,
     )

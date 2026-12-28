@@ -7,7 +7,7 @@ use shared::accounts::agents::{choice_changes, is_agent_id, parse_agent};
 use shared::accounts::api::{MAX_KEY, api_key_for, is_account_color, parse_account_api};
 use shared::accounts::machines::is_machine_id;
 use shared::accounts::messengers::{is_messenger_id, parse_messenger_input};
-use shared::accounts::mods::{GH_ACCOUNT, MAX_MOD_CALL, MAX_MOD_REQUEST, MAX_MOD_STORE, is_mod_call_name, is_mod_id, is_mod_store_name};
+use shared::accounts::mods::{GH_ACCOUNT, MAX_MOD_CALL, MAX_MOD_FILES, MAX_MOD_REQUEST, MAX_MOD_STORE, is_mod_call_name, is_mod_id, is_mod_store_name};
 use shared::accounts::providers::is_worker_cli;
 use shared::accounts::secrets::{MAX_SECRETS, is_secret_name};
 use shared::accounts::tools::{ADDABLE_TOOLS, clean_label, is_connection_id, is_server_name, server_url};
@@ -168,6 +168,7 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
             M::ConnectMod { id: mod_id()?, env, connection }
         }
         "disconnectMod" => M::DisconnectMod { id: mod_id()? },
+        "allowModFiles" => M::AllowModFiles { id: mod_id()?, files: list_of(&raw["files"], MAX_MOD_FILES, mod_file)?, allow: raw["allow"].as_bool()? },
         "modCall" => {
             let args = raw.get("args").filter(|args| args.is_object() && text::len(&json::stringify(args)) <= MAX_MOD_CALL)?;
             let call = |key: &str| matching(&raw[key], is_mod_call_name);

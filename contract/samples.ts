@@ -618,6 +618,7 @@ const client = {
   updateMod: [{ t: 'updateMod', id: 'sales' }],
   connectMod: [{ t: 'connectMod', id: 'sales', env: [{ name: 'API_KEY', value: 'made-up' }] }, { t: 'connectMod', id: 'sales', connection: connectionId }],
   disconnectMod: [{ t: 'disconnectMod', id: 'sales' }],
+  allowModFiles: [{ t: 'allowModFiles', id: 'sales', files: [{ name: 'targets', real: '/home/sam/sales/targets.json' }], allow: true }],
   modCall: [{ t: 'modCall', id: 'sales', call: 'call-1', operation: 'search', args: { query: 'checkout', limit: 10 } }],
   linkTriggerKeys: [{ t: 'linkTriggerKeys', id: triggerId, keys: ['key-1'] }],
   computerForget: [{ t: 'computerForget', bundleId: 'com.example.app' }],
@@ -713,6 +714,7 @@ const mod = {
   pipeline: teamId, refreshTrigger: triggerId, id: 'sales', folder: '/home/sam/.open-space/mods/sales', url: 'http://sales.localhost:4849/', version: 3, unread: true, dataAt: at, envSet: ['API_KEY'],
   logo: 'github', catalog: { id: 'sales', version: 2 }, connection: 'jira' as const, addedAt: at, opened: true, uses: 'gh', connected: true,
   making: { request: 'Today’s sales', at, written: false }, madeIn: 40_000,
+  files: [{ name: 'targets', path: '~/sales/targets.json', label: 'The targets of the month' }], fileStates: [{ name: 'targets', real: '/home/sam/sales/targets.json', state: 'ask' as const }],
 };
 /** a mod Snowkite ships, told once at the start */
 const catalogMod = {

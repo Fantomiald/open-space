@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 use shared::accounts::agents::{is_agent_id, stored_choices};
-use shared::accounts::mods::{MAX_MOD_DESCRIPTION, MAX_MOD_ENV, MAX_MOD_NAME, MOD_ICONS, MOD_REFRESH};
+use shared::accounts::mods::{MAX_MOD_DESCRIPTION, MAX_MOD_ENV, MAX_MOD_NAME, MOD_ICONS, MOD_REFRESH, is_mod_store_name};
 use shared::accounts::providers::is_worker_cli;
 use shared::accounts::secrets::{MAX_SECRET_LENGTH, MAX_SECRETS, is_paste_scope, is_secret_name};
 use shared::accounts::tools::{TOOL_LOGOS, is_logo_picture};
@@ -12,9 +12,9 @@ use shared::lists::js;
 use shared::lists::simulator::{MAX_MEDIA, MAX_SIMULATOR_TEXT, is_app_upload, is_bundle_id, is_route, is_udid, openable_url, place_of, push_payload};
 use shared::types::{
     AppConfiguration, Appearance, Background, BrowserAction, BrowserFormat, BrowserInput, CleanedBranch, Effort, FileAction, ImageType, ImageUpload, Isolate, KeyEvent,
-    ModEnvValue, ModSettings, MouseButton, MouseEvent, Num, PartialPreferences, PasteScope, PermissionAnswer, PermissionMode, Preferences, Record, Secret, SecretEntry,
-    SessionOptions, SimulatorAction, SimulatorAppAction, SimulatorFold, SimulatorInput, SimulatorKey, SimulatorPermission, SimulatorSettingsAction, TextSize, TouchType, Trust,
-    VaultScope,
+    ModEnvValue, ModFileAsked, ModSettings, MouseButton, MouseEvent, Num, PartialPreferences, PasteScope, PermissionAnswer, PermissionMode, Preferences, Record, Secret,
+    SecretEntry, SessionOptions, SimulatorAction, SimulatorAppAction, SimulatorFold, SimulatorInput, SimulatorKey, SimulatorPermission, SimulatorSettingsAction, TextSize,
+    TouchType, Trust, VaultScope,
 };
 
 use super::{MAX_IMAGES, MAX_NAME, MAX_TEXT};
@@ -25,6 +25,8 @@ use crate::files::guard::uploads::{MAX_FILES, is_upload_id};
 use crate::sessions::store::conversations::is_conversation_id;
 use crate::settings::preferences::default_preferences;
 
+/// The longest real path a file of a mod is answered about.
+const MAX_REAL_PATH: usize = 4096;
 /// The size of a picture in base64 (Claude takes 5 MB a picture; the page shrinks them first).
 const MAX_IMAGE_BASE64: usize = 5 * 1024 * 1024 * 4 / 3;
 
@@ -339,6 +341,11 @@ pub(super) fn mod_variables(raw: &Value) -> Option<Vec<ModEnvValue>> {
     let env = list_of(raw, MAX_MOD_ENV, mod_variable)?;
     let twice = env.iter().enumerate().any(|(at, variable)| env[..at].iter().any(|before| before.name == variable.name));
     (!twice).then_some(env)
+}
+
+/// A file of a mod as the user was shown it: its name and where it leads.
+pub(super) fn mod_file(raw: &Value) -> Option<ModFileAsked> {
+    Some(ModFileAsked { name: matching(&raw["name"], is_mod_store_name)?, real: filled(&raw["real"], MAX_REAL_PATH)? })
 }
 
 /// A mod's logo: a shipped one, a picture, or `null` for none.

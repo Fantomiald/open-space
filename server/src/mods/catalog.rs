@@ -140,6 +140,7 @@ impl Mods {
             _ => called.clone(),
         };
         let own = folder.join(&made);
+        self.forget_files(|known| known != made)?;
         make_private(&own, false)?;
         let description = if english { &entry.description.en } else { &entry.description.fr };
         let mut manifest = Json::new();

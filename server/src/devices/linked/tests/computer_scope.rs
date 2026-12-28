@@ -27,7 +27,7 @@ fn sends() -> Vec<(&'static str, bool)> {
         saveKey replaceKey deleteKey saveMessenger deleteMessenger testMessenger relinkMessenger agentRoles externalMcp search costs deviceOffer \
         accessRetry deviceOfferCancel deviceDecide deviceRename deviceRevoke deviceRevokeAll machineLink machineLinkCancel machineRename machineRemove \
         machineRetry computer computerAnswer computerStop computerForget tools addTool addServer removeServer connection nameConnection serverLogin serverLoginCancel serverLogout installMod \
-        updateMod connectMod disconnectMod modCall linkTriggerKeys simulator simulatorInput simulatorApp simulatorSettings";
+        updateMod connectMod disconnectMod allowModFiles modCall linkTriggerKeys simulator simulatorInput simulatorApp simulatorSettings";
     let decided = |list: &'static str, may: bool| list.split_whitespace().map(move |kind| (kind, may));
     decided(allowed, true).chain(decided(refused, false)).collect()
 }

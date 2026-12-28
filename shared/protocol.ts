@@ -1319,6 +1319,8 @@ export type ClientMessage =
   | { t: 'connectMod'; id: string; connection: string }
   /** ends it, and forgets the variables it asked for */
   | { t: 'disconnectMod'; id: string }
+  /** the user's answer about the files outside its folder a mod asks for (ModInfo.fileStates), each as it was shown to them; refused when one leads elsewhere by now */
+  | { t: 'allowModFiles'; id: string; files: { name: string; real: string }[]; allow: boolean }
   /** an operation a mod's page asks of its service through the server (answered with `modAnswer`, under the same `call`) */
   | { t: 'modCall'; id: string; call: string; operation: string; args: Record<string, unknown> }
   /** the variables the user gave a mod, which its page asks for (answered with `modEnv`) */

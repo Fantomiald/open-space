@@ -193,6 +193,9 @@
     "agentRoles": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
+    "allowModFiles": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
     "answer": [
       "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
     ],

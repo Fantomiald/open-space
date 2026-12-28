@@ -1,9 +1,10 @@
 // A mod, as a page sees it: made with a session that writes it, its news seen, its values stored, its settings, removed.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHmac } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
-import type { ModInfo, ModSettings } from '../shared/mods.ts';
+import type { ModAnswer, ModFileState, ModInfo, ModSettings } from '../shared/mods.ts';
 import { type Page, start } from './harness.ts';
 import { WINDOWS } from './stand-in.ts';
 
@@ -113,4 +114,67 @@ test('a mod removed leaves the list and its folder goes to the Trash', LIMIT, as
   if (!WINDOWS) assert.ok(existsSync(path.join(server.home, '.Trash', id, 'mod.json')));
   await server.restart();
   assert.deepEqual((await (await server.connect()).wait('hello')).mods, []);
+});
+
+/** One call of a page to a file of its mod, and what it is answered. */
+let calls = 0;
+async function asks(page: Page, id: string, operation: 'file-read' | 'file-write', args: Record<string, unknown>) {
+  const call = `file-${++calls}`;
+  const from = page.send({ t: 'modCall', id, call, operation, args });
+  return (await page.wait('modAnswer', { call }, from)).answer as ModAnswer;
+}
+
+test('a mod saves a value in a file outside its folder once the user allowed it, and never without', LIMIT, async (t) => {
+  const { server, page, id, sessionId, file } = await made(t);
+  const target = path.join(server.home, 'team', 'limits.json');
+  mkdirSync(path.dirname(target));
+  writeFileSync(target, '{"max":1}\n');
+  let from = page.messages.length;
+  writeFileSync(file('mod.json'), JSON.stringify({ name: 'Limits', files: [{ name: 'limits', path: '~/team/limits.json', label: 'The limits of the team' }] }));
+  const mod = await told(page, from, { name: 'Limits' });
+  const real = realpathSync(target);
+  assert.deepEqual([mod.files, mod.fileStates], [[{ name: 'limits', path: '~/team/limits.json', label: 'The limits of the team' }], [{ name: 'limits', real, state: 'ask' } satisfies ModFileState]]);
+
+  const refused = async () => {
+    for (const [operation, args] of [['file-read', { name: 'limits' }], ['file-write', { name: 'limits', text: '{"max":9}\n', version: '' }]] as const) {
+      const answer = await asks(page, id, operation, args);
+      assert.ok(!answer.ok && answer.reason === 'disconnected', JSON.stringify(answer));
+    }
+  };
+  await refused();
+  assert.equal(readFileSync(target, 'utf8'), '{"max":1}\n');
+
+  // an answer about a path the user was not shown is refused, and nothing is allowed
+  from = page.send({ t: 'allowModFiles', id, files: [{ name: 'limits', real: `${real}.other` }], allow: true });
+  await page.wait('toast', { kind: 'error' }, from);
+  await refused();
+
+  from = page.send({ t: 'allowModFiles', id, files: [{ name: 'limits', real }], allow: true });
+  await told(page, from, { fileStates: { 0: { state: 'allowed' } } });
+  const read = await asks(page, id, 'file-read', { name: 'limits' });
+  assert.ok(read.ok, JSON.stringify(read));
+  const { text, version } = read.value as { text: string; version: string };
+  assert.equal(text, '{"max":1}\n');
+  const saved = await asks(page, id, 'file-write', { name: 'limits', text: '{"max":2}\n', version });
+  assert.ok(saved.ok && (saved.value as { saved: boolean }).saved, JSON.stringify(saved));
+  assert.equal(readFileSync(target, 'utf8'), '{"max":2}\n');
+
+  // an agent does not save through the yes given to the page
+  const key = createHmac('sha256', readFileSync(path.join(server.office, 'secret'), 'utf8').trim()).update(`mcp:${sessionId}`).digest('base64url');
+  const response = await fetch(`http://127.0.0.1:${server.port}/mcp/${sessionId}/${key}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }, signal: AbortSignal.timeout(30_000),
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'act_on_mod', arguments: { id, action: 'file-write', args: { name: 'limits', text: 'agent', version: '' } } } }),
+  });
+  const { result } = await response.json() as { result: { isError?: boolean } };
+  assert.equal(result.isError, true);
+  assert.equal(readFileSync(target, 'utf8'), '{"max":2}\n');
+
+  await server.restart();
+  const again = await server.connect();
+  assert.equal((await again.wait('hello')).mods![0]!.fileStates[0]!.state, 'allowed');
+  const kept = await asks(again, id, 'file-read', { name: 'limits' });
+  assert.ok(kept.ok, JSON.stringify(kept));
+  const after = await asks(again, id, 'file-write', { name: 'limits', text: '{"max":3}\n', version: (kept.value as { version: string }).version });
+  assert.ok(after.ok, JSON.stringify(after));
+  assert.equal(readFileSync(target, 'utf8'), '{"max":3}\n');
 });

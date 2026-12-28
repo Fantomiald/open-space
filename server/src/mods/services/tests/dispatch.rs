@@ -67,6 +67,7 @@ fn mod_(connection: Option<&str>, uses: Option<&str>, connected: bool) -> ModInf
         env_set: Vec::new(),
         uses: uses.map(str::to_owned),
         connected,
+        file_states: Vec::new(),
         making: None,
         made_in: None,
     }

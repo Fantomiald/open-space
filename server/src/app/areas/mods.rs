@@ -277,6 +277,8 @@ impl Area for Mods {
             keys,
             trash_file: config.data_dir.join("mods-trashed.json"),
             trash,
+            files_file: config.data_dir.join("mods-files.json"),
+            home: self.hub.home.clone(),
             secret: self.hub.policy.borrow().secret.clone(),
             port: u16::try_from(config.mods_port).unwrap_or(0),
             on_change,
@@ -328,6 +330,13 @@ impl Area for Mods {
                 }
                 mods.disconnect(&id).map_err(|error| error.to_string())?;
                 mods.announce();
+            }
+            M::AllowModFiles { id, files, allow } => self.mods()?.allow_files(&id, &files, allow)?,
+            // Snowkite's own, for the page alone: never a service's, nor reached by an agent (call_for_agent). Answered at
+            // once: nothing comes between the check and the write
+            M::ModCall { id, call, operation, args } if matches!(operation.as_str(), "file-read" | "file-write") => {
+                let answer = self.mods()?.file_call(&id, &operation, json::as_json(&args));
+                self.hub.send(&from.page, OwnMessage::ModAnswer { call, answer });
             }
             // not waited for: a slow service never holds the page's other messages
             M::ModCall { id, call, operation, args } => {

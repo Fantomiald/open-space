@@ -9,6 +9,7 @@
 
 pub mod actions;
 mod catalog;
+mod files;
 pub mod page;
 pub mod services;
 
@@ -79,6 +80,10 @@ pub struct ModsOptions {
     /// OFFICE_DIR/mods-trashed.json: the mods put in the Trash, whose variables stay until the Trash is emptied
     pub trash_file: PathBuf,
     pub trash: Trash,
+    /// OFFICE_DIR/mods-files.json: what the user answered for the files outside its folder a mod asks for
+    pub files_file: PathBuf,
+    /// what "~" stands for in the path of a file a mod asks for
+    pub home: String,
     pub secret: Secret,
     /// the port the mods' pages are served on (config.modsPort)
     pub port: u16,
@@ -416,6 +421,7 @@ impl Mods {
         let uses = tool_of_mod(read.connection.as_ref()).and_then(|_| (self.options.uses)(&id));
         let connected = read.connection.is_some() && (uses.is_some() || (!read.env.is_empty() && read.env.iter().all(|need| env_set.contains(&need.name))));
         let (making, made_in) = self.making_of(&own, read.draft);
+        let file_states = self.file_states(&id, &read.files);
         let made = fs::metadata(&own);
         Some(ModInfo {
             manifest: read,
@@ -429,6 +435,7 @@ impl Mods {
             env_set,
             uses,
             connected,
+            file_states,
             making,
             made_in,
             folder: own.to_string_lossy().into_owned(),
@@ -461,6 +468,8 @@ impl Mods {
         let starter = fs::read(kit_dir.join(STARTER))?;
         let taken = fs::read_dir(folder)?.map(|entry| entry.map(|entry| entry.file_name().to_string_lossy().into_owned())).collect::<io::Result<Vec<_>>>()?;
         let id = mod_id_for(request, &taken);
+        // before anything is made: what was answered for a mod of this id is not this one's
+        self.forget_files(|known| known != id)?;
         let own = folder.join(&id);
         make_private(&own, false)?;
         let manifest = serde_json::json!({ "name": id, "description": "", "icon": "puzzle", "width": 380, "height": 320, "draft": true });
@@ -502,8 +511,10 @@ impl Mods {
         };
         self.state.borrow_mut().seen.remove(id);
         let seen = self.save_seen();
+        // one put back from the Trash is asked about again
+        let forgot = self.forget_files(|known| known != id);
         self.announce();
-        kept.and(seen)
+        kept.and(seen).and(forgot)
     }
 
     /// The mods in the Trash, by id, with their name: their variables are still kept.
@@ -546,6 +557,9 @@ impl Mods {
         let pruned = prune_shelf(self.options.keys.as_ref(), |id| mods.iter().any(|each| each.id == id) || trashed.get(id).is_some());
         if let Err(error) = pruned {
             self.log(&format!("cannot forget the variables of mods gone: {error}"));
+        }
+        if let Err(error) = self.forget_files(|id| mods.iter().any(|each| each.id == id)) {
+            self.log(&format!("cannot forget the files allowed to mods gone: {error}"));
         }
     }
 

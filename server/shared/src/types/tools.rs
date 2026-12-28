@@ -192,6 +192,35 @@ pub struct ModManifest {
     pub catalog: Option<ModOrigin>,
     /// the service its page works with, which the user connects it to
     pub connection: Option<ModService>,
+    /// the files outside its folder its page asks to read and change, which the user allows first
+    #[serde(default)]
+    pub files: Vec<ModFile>,
+}
+
+/// A file a mod asks for: the name its page calls it by, its path (absolute or from the home) and what the mod says it is.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ModFile {
+    pub name: String,
+    pub path: String,
+    pub label: String,
+}
+
+// `ask`: no answer yet for where it leads; `closed`: Snowkite never opens it to a mod
+words! { enum ModFileAccess { Ask = "ask", Allowed = "allowed", Denied = "denied", Closed = "closed" } }
+
+/// Where a mod's file leads now, links followed, and what may be done with it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ModFileState {
+    pub name: String,
+    pub real: String,
+    pub state: ModFileAccess,
+}
+
+/// A file as the user was shown it when answering.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ModFileAsked {
+    pub name: String,
+    pub real: String,
 }
 
 /// The mod of the catalogue a mod was installed from.
@@ -242,6 +271,9 @@ pub struct ModInfo {
     pub uses: Option<String>,
     /// it has what its service asks for
     pub connected: bool,
+    /// one for each of its `files`
+    #[serde(default)]
+    pub file_states: Vec<ModFileState>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub making: Option<ModMaking>,
     #[serde(skip_serializing_if = "Option::is_none")]

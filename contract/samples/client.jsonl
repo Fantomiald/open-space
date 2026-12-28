@@ -282,6 +282,7 @@
 {"t":"connectMod","id":"sales","env":[{"name":"API_KEY","value":"made-up"}]}
 {"t":"connectMod","id":"sales","connection":"0123456789abcdef"}
 {"t":"disconnectMod","id":"sales"}
+{"t":"allowModFiles","id":"sales","files":[{"name":"targets","real":"/home/sam/sales/targets.json"}],"allow":true}
 {"t":"modCall","id":"sales","call":"call-1","operation":"search","args":{"query":"checkout","limit":10}}
 {"t":"linkTriggerKeys","id":"trigger01","keys":["key-1"]}
 {"t":"computerForget","bundleId":"com.example.app"}

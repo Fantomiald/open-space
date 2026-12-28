@@ -444,6 +444,10 @@ pub static FR: ServerDictionary = ServerDictionary {
     mods: Mods {
         request: |text| format!("Fabrique ce mod, en suivant le CLAUDE.md du dossier parent: {text}"),
         change: |text| format!("Change ce mod, en suivant le CLAUDE.md du dossier parent: {text}"),
+        files_changed: "Les fichiers de ce mod ont changé depuis la question. Regardez-les à nouveau.",
+        file_not_allowed: "Vous n'avez pas autorisé ce mod à ouvrir ce fichier.",
+        file_not_text: "Ce fichier dépasse 100 Ko ou n'est pas du texte.",
+        file_bad_call: "Cet appel ne nomme aucun fichier du mod, ou il manque son texte ou sa version.",
         mcp: ModsMcp {
             no_request: "Dis ce que le mod doit montrer ou changer.",
             unknown: |known| {

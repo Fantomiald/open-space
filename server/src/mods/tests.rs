@@ -1,7 +1,12 @@
 use super::*;
+use crate::base::json::Json;
+use crate::files::explorer::journal::version_of;
+use crate::i18n::st;
 use crate::keys::key_file::KeyFile;
 use crate::keys::vault::tests::entry;
 use serde_json::json;
+use shared::accounts::mods::is_unshown;
+use shared::types::ModFileAsked;
 use shared::types::{ModEnvValue, ModIcon};
 use std::cell::Cell;
 use std::collections::VecDeque;
@@ -62,6 +67,8 @@ impl Base {
             keys: Rc::new(KeyFile::new(&self.path(name).join("env.json"), |_| {})),
             trash_file: self.path(name).join("trashed.json"),
             trash: move_to_trash,
+            files_file: self.path(name).join("files.json"),
+            home: self.path("home").to_string_lossy().into_owned(),
             secret: Secret::from("secret".to_owned()),
             port: 4850,
             on_change: Box::new(move |mods| changes.borrow_mut().push(mods.to_vec())),
@@ -416,6 +423,8 @@ async fn forgets_the_variables_at_once_when_the_mod_is_deleted() {
             keys: keys.clone(),
             trash_file: base.path("trashed.json"),
             trash: Box::new(|folder| Box::pin(async move { fs::remove_dir_all(folder).map(|()| None) })),
+            files_file: base.path("files.json"),
+            home: base.path("home").to_string_lossy().into_owned(),
             secret: Secret::from("secret".to_owned()),
             port: 4850,
             on_change: Box::new(|_| {}),
@@ -763,6 +772,418 @@ async fn an_update_writes_through_no_link_left_in_the_mod() {
         assert_eq!(fs::read_to_string(base.path("kept.txt")).unwrap(), "mine");
         assert!(!base.path("elsewhere/a.svg").exists());
         assert_eq!(fs::read_to_string(own.join("index.html")).unwrap(), "two");
+    })
+    .await;
+}
+
+// ── the files outside its folder a mod's page reads and saves ──
+
+const LIMITS: &str = "~/team/limits.json";
+
+/// The data folder `data` with the mod `form`, which asks for these files, and a home with ~/team/limits.json.
+struct Form {
+    base: Base,
+    mods: Rc<Mods>,
+}
+
+impl Form {
+    fn new(files: &[(&str, &str)]) -> Self {
+        let base = Base::new();
+        fs::create_dir_all(base.path("home/team")).unwrap();
+        fs::write(base.path("home/team/limits.json"), "old").unwrap();
+        let mods = base.prepared("data");
+        fs::create_dir_all(base.path("data/mods/form")).unwrap();
+        let form = Self { base, mods };
+        form.asks(files);
+        form
+    }
+
+    fn asks(&self, files: &[(&str, &str)]) {
+        let files: Vec<_> = files.iter().map(|(name, path)| json!({ "name": name, "path": path })).collect();
+        fs::write(self.base.path("data/mods/form/mod.json"), json!({ "name": "Form", "files": files }).to_string()).unwrap();
+    }
+
+    fn home(&self, relative: &str) -> PathBuf {
+        self.base.path("home").join(relative)
+    }
+
+    fn content(&self, relative: &str) -> String {
+        fs::read_to_string(self.home(relative)).unwrap()
+    }
+
+    /// Where `name` leads and what may be done with it, as the pages are told.
+    fn state(&self, name: &str) -> (String, String) {
+        let states = info(&self.mods, "form").file_states;
+        let found = states.into_iter().find(|each| each.name == name).unwrap();
+        (found.real, found.state.as_str().to_owned())
+    }
+
+    fn answer(&self, name: &str, allow: bool) -> Result<(), String> {
+        self.mods.allow_files("form", &[ModFileAsked { name: name.to_owned(), real: self.state(name).0 }], allow)
+    }
+
+    fn call(&self, operation: &str, args: serde_json::Value) -> serde_json::Value {
+        let args: Json = serde_json::from_value(args).unwrap();
+        serde_json::to_value(self.mods.file_call("form", operation, &args)).unwrap()
+    }
+
+    fn read(&self, name: &str) -> serde_json::Value {
+        self.call("file-read", json!({ "name": name }))
+    }
+
+    fn write(&self, name: &str, text: &str, version: &str) -> serde_json::Value {
+        self.call("file-write", json!({ "name": name, "text": text, "version": version }))
+    }
+
+    /// The version a page would save from, were it allowed: that of the content as it is.
+    fn version(&self, relative: &str) -> String {
+        version_of(&self.content(relative))
+    }
+
+    /// Both calls answer that nothing is allowed, and the file is as it was.
+    fn refused(&self, name: &str) {
+        let before = self.content("team/limits.json");
+        for answer in [self.read(name), self.write(name, "new", &self.version("team/limits.json"))] {
+            assert_eq!((&answer["ok"], &answer["reason"], answer.get("value")), (&json!(false), &json!("disconnected"), None), "{answer}");
+        }
+        assert_eq!(self.content("team/limits.json"), before);
+    }
+}
+
+fn real(path: &Path) -> String {
+    fs::canonicalize(path).unwrap().to_string_lossy().into_owned()
+}
+
+#[tokio::test]
+async fn opens_no_file_before_the_user_allowed_it_then_reads_and_saves_it() {
+    local(async {
+        let form = Form::new(&[("limits", LIMITS)]);
+        assert_eq!(form.state("limits"), (real(&form.home("team/limits.json")), "ask".to_owned()));
+        form.refused("limits");
+
+        form.answer("limits", true).unwrap();
+        assert_eq!(form.state("limits").1, "allowed");
+        assert_eq!(form.base.changes.borrow().last().unwrap()[0].file_states[0].state.as_str(), "allowed", "the pages are told");
+        let read = form.read("limits");
+        assert_eq!(read, json!({ "ok": true, "value": { "text": "old", "version": form.version("team/limits.json") } }));
+        let saved = form.write("limits", "new", read["value"]["version"].as_str().unwrap());
+        assert_eq!(saved, json!({ "ok": true, "value": { "saved": true, "version": version_of("new") } }));
+        assert_eq!(form.content("team/limits.json"), "new");
+
+        // and after a restart
+        form.mods.stop();
+        let mods = form.base.prepared("data");
+        assert_eq!(info(&mods, "form").file_states[0].state.as_str(), "allowed");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn opens_nothing_once_the_user_said_no_or_took_the_yes_back() {
+    local(async {
+        let form = Form::new(&[("limits", LIMITS)]);
+        form.answer("limits", false).unwrap();
+        assert_eq!(form.state("limits").1, "denied");
+        form.refused("limits");
+        form.answer("limits", true).unwrap();
+        form.answer("limits", false).unwrap();
+        form.refused("limits");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn asks_again_when_the_name_leads_elsewhere() {
+    local(async {
+        let form = Form::new(&[("limits", LIMITS)]);
+        fs::write(form.home("team/other.json"), "other").unwrap();
+        form.answer("limits", true).unwrap();
+        // mod.json now names another file
+        form.asks(&[("limits", "~/team/other.json")]);
+        assert_eq!(form.state("limits"), (real(&form.home("team/other.json")), "ask".to_owned()));
+        form.refused("limits");
+        assert_eq!(form.content("team/other.json"), "other");
+        form.asks(&[("limits", LIMITS)]);
+        assert_eq!(form.state("limits").1, "allowed", "the yes is for the file");
+    })
+    .await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn asks_again_and_tells_the_pages_when_a_link_is_moved() {
+    local(async {
+        let form = Form::new(&[("limits", "~/link.json")]);
+        fs::write(form.home("team/other.json"), "other").unwrap();
+        std::os::unix::fs::symlink(form.home("team/limits.json"), form.home("link.json")).unwrap();
+        assert_eq!(form.state("limits").0, real(&form.home("team/limits.json")), "where the link leads is what is shown");
+        form.answer("limits", true).unwrap();
+        assert_eq!(form.read("limits")["value"]["text"], "old");
+
+        fs::remove_file(form.home("link.json")).unwrap();
+        std::os::unix::fs::symlink(form.home("team/other.json"), form.home("link.json")).unwrap();
+        let told = form.base.changes.borrow().len();
+        form.refused("limits");
+        assert_eq!(form.content("team/other.json"), "other");
+        assert_eq!(form.base.changes.borrow().len(), told + 1, "the pages ask again");
+        assert_eq!(form.state("limits"), (real(&form.home("team/other.json")), "ask".to_owned()));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn refuses_an_answer_about_a_file_the_user_was_not_shown() {
+    local(async {
+        let form = Form::new(&[("limits", LIMITS)]);
+        let shown = ModFileAsked { name: "limits".to_owned(), real: form.state("limits").0 };
+        let wrong = ModFileAsked { name: "limits".to_owned(), real: form.home("team/other.json").to_string_lossy().into_owned() };
+        let unknown = ModFileAsked { name: "other".to_owned(), real: shown.real.clone() };
+        for asked in [vec![wrong.clone()], vec![unknown], vec![shown.clone(), wrong]] {
+            assert_eq!(form.mods.allow_files("form", &asked, true), Err(st().mods.files_changed.to_owned()), "{asked:?}");
+        }
+        assert_eq!(form.mods.allow_files("gone", std::slice::from_ref(&shown), true), Err(st().mods.files_changed.to_owned()));
+        assert_eq!(form.state("limits").1, "ask", "nothing is kept of a refused answer");
+        // moved since it was shown
+        form.asks(&[("limits", "~/team/other.json")]);
+        assert!(form.mods.allow_files("form", &[shown], true).is_err());
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn never_opens_snowkites_folder_keys_start_files_or_programs() {
+    local(async {
+        let form = Form::new(&[]);
+        let data = form.base.path("data");
+        fs::write(data.join("settings.json"), "kept").unwrap();
+        fs::write(data.join("mods/form/index.html"), "kept").unwrap();
+        let mut paths: Vec<PathBuf> = ["settings.json", "mods-files.json", "mods/form/mod.json", "mods/form/index.html", "mods/other/mod.json"].map(|name| data.join(name)).into();
+        paths.extend(
+            [
+                ".ssh/config",
+                ".SSH/config",
+                ".gnupg/gpg.conf",
+                ".aws/credentials",
+                "team/.git/config",
+                "team/.git",
+                ".claude/settings.json",
+                ".codex/config.toml",
+                "Library/LaunchAgents/a.plist",
+                "Library/launchdaemons/a.plist",
+                "team/.env",
+                "team/.ENV",
+                "team/.env.local",
+                ".claude.json",
+                "team/.mcp.json",
+                ".gitconfig",
+                ".zshrc",
+                ".zshenv",
+                ".zprofile",
+                ".zlogin",
+                ".zlogout",
+                ".bashrc",
+                ".bash_profile",
+                ".bash_login",
+                ".bash_logout",
+                ".profile",
+                ".z\u{17f}hrc",
+                "team",
+                "nowhere/limits.json",
+                "team/trailing ",
+                "team/\u{202e}nosj.json",
+                // the keys the app keeps outside its folder
+                "Library/Application Support/open-space/keys-vault.json",
+            ]
+            .map(|name| form.home(name)),
+        );
+        for path in &paths {
+            // some are there, some would be made by the first save
+            let _ = path.parent().filter(|parent| !parent.ends_with("nowhere")).map(fs::create_dir_all);
+            never_opened(&form, path);
+            if fs::metadata(path).is_err() && path.parent().is_some_and(Path::is_dir) && fs::write(path, "kept").is_ok() {
+                never_opened(&form, path);
+            }
+        }
+    })
+    .await;
+}
+
+/// The mod asks for this path: it is shown as closed, no answer opens it, and no call reads, writes nor makes it.
+fn never_opened(form: &Form, path: &Path) {
+    // asking may itself write it: the mod.json of this mod is one of the paths
+    form.asks(&[("it", path.to_str().unwrap())]);
+    let before = fs::read(path).ok();
+    let states = info(&form.mods, "form").file_states;
+    if states.is_empty() {
+        // not even read from mod.json
+        assert!(path.to_string_lossy().chars().any(is_unshown), "{path:?}");
+        return;
+    }
+    assert_eq!(states[0].state.as_str(), "closed", "{path:?}");
+    assert!(form.answer("it", true).is_err(), "{path:?}");
+    // as if a yes had been kept for it: still closed
+    fs::write(form.base.path("data/files.json"), json!({ "form": { states[0].real.clone(): true } }).to_string()).unwrap();
+    for answer in [form.read("it"), form.write("it", "new", ""), form.write("it", "new", &version_of("kept"))] {
+        assert_eq!(answer["ok"], false, "{path:?}: {answer}");
+    }
+    assert_eq!(fs::read(path).ok(), before, "{path:?}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn never_opens_an_executable_a_second_name_of_a_file_or_a_link_to_what_is_closed() {
+    local(async {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let form = Form::new(&[]);
+        fs::create_dir(form.home(".ssh")).unwrap();
+        fs::write(form.home(".ssh/config"), "kept").unwrap();
+        fs::write(form.home("team/run"), "kept").unwrap();
+        fs::set_permissions(form.home("team/run"), fs::Permissions::from_mode(0o700)).unwrap();
+        // the closed file under an innocent name
+        fs::hard_link(form.home(".ssh/config"), form.home("team/hard.json")).unwrap();
+        symlink(form.home(".ssh/config"), form.home("team/soft.json")).unwrap();
+        symlink(form.home(".ssh"), form.home("team/folder")).unwrap();
+        symlink(form.home("team/nothing"), form.home("team/dangling.json")).unwrap();
+        symlink(form.base.path("data"), form.home("team/data")).unwrap();
+        for name in ["team/run", "team/hard.json", "team/soft.json", "team/folder/new.json", "team/dangling.json", "team/data/settings.json"] {
+            never_opened(&form, &form.home(name));
+        }
+        assert_eq!(form.content(".ssh/config"), "kept");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn takes_a_name_of_its_mod_json_never_a_path() {
+    local(async {
+        let form = Form::new(&[("limits", LIMITS)]);
+        form.answer("limits", true).unwrap();
+        let version = form.version("team/limits.json");
+        for name in ["other", LIMITS, "../limits", ""] {
+            form.refused(name);
+        }
+        form.refused(&form.state("limits").0);
+        for args in [json!({}), json!({ "name": 1 }), json!({ "path": LIMITS })] {
+            assert_eq!(form.call("file-read", args)["ok"], false);
+        }
+        for args in [json!({ "name": "limits", "version": version }), json!({ "name": "limits", "text": 1, "version": version }), json!({ "name": "limits", "text": "new" })] {
+            let answer = form.call("file-write", args);
+            assert_eq!((&answer["reason"], &answer["message"]), (&json!("failed"), &json!(st().mods.file_bad_call)), "{answer}");
+        }
+        assert_eq!(form.content("team/limits.json"), "old");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn does_not_write_over_a_file_changed_since_it_was_read() {
+    local(async {
+        let form = Form::new(&[("limits", LIMITS)]);
+        form.answer("limits", true).unwrap();
+        let version = form.read("limits")["value"]["version"].as_str().unwrap().to_owned();
+        fs::write(form.home("team/limits.json"), "by hand").unwrap();
+        for version in [version.as_str(), ""] {
+            let answer = form.write("limits", "new", version);
+            assert_eq!(answer, json!({ "ok": true, "value": { "saved": false, "text": "by hand", "version": version_of("by hand") } }));
+        }
+        assert_eq!(form.content("team/limits.json"), "by hand");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn makes_a_file_not_there_yet_in_a_folder_that_is() {
+    local(async {
+        let form = Form::new(&[("new", "~/team/new.json"), ("lost", "~/nowhere/new.json")]);
+        assert_eq!(form.state("new"), (real(&form.home("team")) + "/new.json", "ask".to_owned()));
+        form.answer("new", true).unwrap();
+        assert_eq!(form.read("new"), json!({ "ok": true, "value": { "text": null, "version": "" } }));
+        assert_eq!(form.write("new", "made", "")["value"], json!({ "saved": true, "version": version_of("made") }));
+        assert_eq!(form.content("team/new.json"), "made");
+        assert_eq!(form.state("new").1, "allowed", "the file made is the one allowed");
+        assert_eq!(form.state("lost"), (form.home("nowhere/new.json").to_string_lossy().into_owned(), "closed".to_owned()));
+        assert!(form.answer("lost", true).is_err());
+        assert!(!form.home("nowhere").exists());
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn neither_shows_nor_replaces_what_is_too_large_or_no_text() {
+    local(async {
+        let form = Form::new(&[("limits", LIMITS)]);
+        form.answer("limits", true).unwrap();
+        let large = "x".repeat(100 * 1024 + 1);
+        for content in [large.as_bytes(), b"a\0b", b"caf\xe9"] {
+            fs::write(form.home("team/limits.json"), content).unwrap();
+            for answer in [form.read("limits"), form.write("limits", "new", ""), form.write("limits", "new", &version_of(&String::from_utf8_lossy(content)))] {
+                assert_eq!((&answer["ok"], &answer["reason"], &answer["message"]), (&json!(false), &json!("failed"), &json!(st().mods.file_not_text)));
+            }
+            assert_eq!(fs::read(form.home("team/limits.json")).unwrap(), content);
+        }
+        // nor does a save make such a file
+        fs::write(form.home("team/limits.json"), "old").unwrap();
+        for text in [large.as_str(), "a\0b"] {
+            assert_eq!(form.write("limits", text, &version_of("old"))["message"], st().mods.file_not_text);
+        }
+        assert_eq!(form.content("team/limits.json"), "old");
+        assert_eq!(form.write("limits", &large[1..], &version_of("old"))["value"]["saved"], true, "100 KB is taken");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn forgets_the_answers_of_a_mod_removed_or_made_again_under_the_same_id() {
+    local(async {
+        let base = Base::new();
+        fs::create_dir_all(base.path("home/team")).unwrap();
+        base.ship("kanban", 1, "<!doctype html>one");
+        let mods = base.prepared("data");
+        let asks =
+            |id: &str| fs::write(base.path("data/mods").join(id).join("mod.json"), json!({ "files": [{ "name": "limits", "path": "~/team/limits.json" }] }).to_string()).unwrap();
+        let state = |mods: &Mods, id: &str| info(mods, id).file_states[0].state.as_str().to_owned();
+        let allow = |mods: &Mods, id: &str| {
+            let real = info(mods, id).file_states[0].real.clone();
+            mods.allow_files(id, &[ModFileAsked { name: "limits".to_owned(), real }], true).unwrap();
+        };
+
+        let made = mods.create("form test").unwrap().id;
+        asks(&made);
+        allow(&mods, &made);
+        mods.remove(&made).await.unwrap();
+        assert_eq!(mods.create("form test").unwrap().id, made);
+        asks(&made);
+        assert_eq!(state(&mods, &made), "ask", "made again");
+
+        // deleted then put back from the Trash
+        fs::remove_dir_all(base.path("Trash").join(&made)).unwrap();
+        allow(&mods, &made);
+        mods.remove(&made).await.unwrap();
+        fs::rename(base.path("Trash").join(&made), base.path("data/mods").join(&made)).unwrap();
+        assert_eq!(state(&mods, &made), "ask", "put back");
+
+        // deleted by hand: gone at the next start, or when a mod takes its id
+        allow(&mods, &made);
+        fs::remove_dir_all(base.path("data/mods").join(&made)).unwrap();
+        mods.stop();
+        let mods = base.prepared("data");
+        fs::create_dir(base.path("data/mods").join(&made)).unwrap();
+        asks(&made);
+        assert_eq!(state(&mods, &made), "ask", "gone meanwhile");
+
+        allow(&mods, &made);
+        fs::remove_dir_all(base.path("data/mods").join(&made)).unwrap();
+        assert_eq!(mods.create("form test").unwrap().id, made);
+        asks(&made);
+        assert_eq!(state(&mods, &made), "ask", "its id taken again");
+
+        let installed = mods.install("kanban", "en", None).unwrap().unwrap().id;
+        asks(&installed);
+        allow(&mods, &installed);
+        fs::remove_dir_all(base.path("data/mods").join(&installed)).unwrap();
+        mods.install("kanban", "en", None).unwrap();
+        asks(&installed);
+        assert_eq!(state(&mods, &installed), "ask", "installed again");
     })
     .await;
 }

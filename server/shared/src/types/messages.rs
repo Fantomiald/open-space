@@ -717,6 +717,11 @@ pub enum ClientMessage {
     DisconnectMod {
         id: String,
     },
+    AllowModFiles {
+        id: String,
+        files: Vec<ModFileAsked>,
+        allow: bool,
+    },
     ModCall {
         id: String,
         call: String,

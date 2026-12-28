@@ -1,6 +1,7 @@
 // Mods: small pages the user's agents write, each in a folder of OFFICE_DIR/mods (mod.json + index.html), shown by the
 // page as floating windows. Here: what a mod is, and how its manifest is read. Pure, shared by the server and the page.
 import { LANGUAGES, type Language } from './i18n.ts';
+import { isAbsolutePath } from './paths.ts';
 import { isSecretName } from './secrets.ts';
 import { TEAM_ID } from './teams.ts';
 import { TOOL_LOGOS } from './tool-logos.ts';
@@ -27,6 +28,11 @@ export const MAX_MOD_REQUEST = 2000;
 /** How often a mod's window refreshes it, in seconds (0: never by itself), as the settings offer it. */
 export const MOD_REFRESH = [0, 60, 300, 900, 1800, 3600, 21600] as const;
 export const MAX_MOD_ENV = 30;
+/** the files outside its folder a mod may ask to read and change */
+export const MAX_MOD_FILES = 10;
+const MAX_MOD_FILE_PATH = 500;
+/** what would make a path or a label read as something else than it is: control and text-direction characters */
+const UNSHOWN = /[\p{Cc}\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/gu;
 /** What a mod's page saves (the kit's OpenSpace.store): a name per value, a JSON value of this many bytes at most. */
 export const MAX_MOD_STORE = 256 * 1024;
 /** The https port `tailscale serve` gives the mods on the phone (server/src/devices/linked/tailscale.rs): <mod>.localhost only reaches the Mac itself. */
@@ -92,7 +98,16 @@ export interface ModManifest {
   catalog: ModOrigin | null;
   /** the service its page works with, which the user connects it to; null for none */
   connection: ModService | null;
+  /** the files outside its folder its page asks to read and change (the kit's OpenSpace.files), by name; the user allows them first */
+  files: ModFile[];
 }
+
+/** A file a mod asks for: the name its page calls it by, its path (absolute or from the home, "~/…") and what the mod says it is. */
+export interface ModFile { name: string; path: string; label: string }
+/** `ask`: the user has not answered for where it leads; `closed`: Snowkite never opens it to a mod. */
+export type ModFileAccess = 'ask' | 'allowed' | 'denied' | 'closed';
+/** Where a mod's file leads now (`real`, links followed: what the user is asked about) and what may be done with it. */
+export interface ModFileState { name: string; real: string; state: ModFileAccess }
 
 export interface ModOrigin { id: string; version: number }
 
@@ -135,6 +150,8 @@ export interface ModInfo extends ModManifest {
   uses: string | null;
   /** it has what its service asks for: a connection, or every variable */
   connected: boolean;
+  /** one for each of its `files` */
+  fileStates: ModFileState[];
   making?: ModMaking;
   madeIn?: number;
 }
@@ -193,6 +210,16 @@ export const isLogoFile = (value: unknown): value is string => typeof value === 
 
 const triggerId = (value: unknown) => (typeof value === 'string' && TRIGGER_ID.test(value) ? value : null);
 
+function filesOf(raw: unknown): ModFile[] {
+  const files = new Map<string, ModFile>();
+  for (const { name, path, label } of (Array.isArray(raw) ? raw : []).map(asRecord)) {
+    if (!isModStoreName(name) || files.has(name) || typeof path !== 'string') continue;
+    if (path.length > MAX_MOD_FILE_PATH || path.search(UNSHOWN) >= 0 || !(path.startsWith('~/') || isAbsolutePath(path))) continue;
+    files.set(name, { name, path, label: text(text(label, Infinity).replace(UNSHOWN, ''), MAX_MOD_ENV_LABEL) });
+  }
+  return [...files.values()].slice(0, MAX_MOD_FILES);
+}
+
 /** A manifest as written in mod.json, whatever is missing or wrong replaced: a mod half written still shows. */
 export function readManifest(raw: unknown, id: string): ModManifest {
   const given = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
@@ -211,6 +238,7 @@ export function readManifest(raw: unknown, id: string): ModManifest {
     refreshTrigger: triggerId(given.refreshTrigger),
     catalog: originOf(given.catalog),
     connection: MOD_SERVICES.find((service) => service === given.connection) ?? null,
+    files: filesOf(given.files),
   };
 }
 

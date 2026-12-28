@@ -253,6 +253,7 @@
 {"t":"connectMod","id":"jira","env":[{"name":"JIRA_TOKEN","value":"made-up"}]}
 {"t":"connectMod","id":"linear","connection":"0123456789abcdef"}
 {"t":"disconnectMod","id":"jira"}
+{"t":"allowModFiles","id":"jira","files":[{"name":"limits","real":"/home/sam/team/limits.json"}],"allow":true}
 {"t":"modCall","id":"jira","call":"c1","operation":"tickets","args":{"mine":true}}
 {"t":"configureMod","id":"demo","settings":{"name":"Demo","description":"","icon":"pull-request","logo":null,"refresh":0,"refreshTrigger":null,"env":[]}}
 {"t":"configureMod","id":"demo","settings":{"name":"Demo","description":"","icon":"chart","logo":"github","refresh":0,"refreshTrigger":null,"env":[]}}

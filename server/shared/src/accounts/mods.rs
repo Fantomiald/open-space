@@ -8,7 +8,8 @@ use super::js;
 use super::secrets::is_secret_name;
 use super::tools::TOOL_LOGOS;
 use crate::lists::js::once;
-use crate::types::{CatalogEnvNeed, CatalogMod, ModEnvNeed, ModIcon, ModManifest, ModOrigin, ModService, Num, Translated};
+use crate::lists::paths::is_absolute_path;
+use crate::types::{CatalogEnvNeed, CatalogMod, ModEnvNeed, ModFile, ModIcon, ModManifest, ModOrigin, ModService, Num, Translated};
 
 /// The pictures a mod may wear in the panel and on its window.
 pub const MOD_ICONS: [ModIcon; 102] = [
@@ -134,6 +135,9 @@ pub const MAX_MOD_REQUEST: usize = 2000;
 /// How often a mod's window refreshes it, in seconds (0: never by itself), as the settings offer it.
 pub const MOD_REFRESH: [f64; 7] = [0.0, 60.0, 300.0, 900.0, 1800.0, 3600.0, 21600.0];
 pub const MAX_MOD_ENV: usize = 30;
+/// the files outside its folder a mod may ask to read and change
+pub const MAX_MOD_FILES: usize = 10;
+const MAX_MOD_FILE_PATH: usize = 500;
 /// The connection to GitHub: the `gh` command, not one of the Tools page.
 pub const GH_ACCOUNT: &str = "gh";
 pub const GH_TOOL: &str = "gh";
@@ -188,6 +192,24 @@ fn id(value: Option<&Value>) -> Option<String> {
 }
 
 const MAX_MOD_ENV_EXAMPLE: usize = 60;
+
+/// What would make a path or a label read as something else than it is: a control or text-direction character.
+pub fn is_unshown(char: char) -> bool {
+    char.is_control() || matches!(char, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+fn files(value: Option<&Value>) -> Vec<ModFile> {
+    let mut files: Vec<ModFile> = Vec::new();
+    for raw in value.and_then(Value::as_array).into_iter().flatten() {
+        let Some(name) = raw.get("name").and_then(Value::as_str).filter(|name| is_mod_store_name(name) && files.iter().all(|known| known.name != *name)) else { continue };
+        let shown = |path: &&str| js::len(path) <= MAX_MOD_FILE_PATH && !path.chars().any(is_unshown) && (path.starts_with("~/") || is_absolute_path(path));
+        let Some(path) = raw.get("path").and_then(Value::as_str).filter(shown) else { continue };
+        let label: String = text(raw.get("label"), usize::MAX).chars().filter(|&char| !is_unshown(char)).collect();
+        files.push(ModFile { name: name.to_owned(), path: path.to_owned(), label: text(Some(&Value::from(label)), MAX_MOD_ENV_LABEL) });
+    }
+    files.truncate(MAX_MOD_FILES);
+    files
+}
 
 /// `^https://[^\s"<>]{1,300}$`
 fn is_https_address(url: &str) -> bool {
@@ -286,6 +308,7 @@ pub fn read_manifest(raw: &Value, folder: &str) -> ModManifest {
         refresh_trigger: id(given("refreshTrigger")),
         catalog: origin(given("catalog")),
         connection,
+        files: files(given("files")),
     }
 }
 
@@ -364,7 +387,7 @@ mod tests {
         assert_eq!(
             manifest(json!(null), "ventes"),
             json!({ "name": "ventes", "description": "", "icon": "puzzle", "logo": null, "width": 380, "height": 320, "draft": false, "refresh": 0, "env": [],
-                "trigger": null, "pipeline": null, "refreshTrigger": null, "catalog": null, "connection": null })
+                "trigger": null, "pipeline": null, "refreshTrigger": null, "catalog": null, "connection": null, "files": [] })
         );
         let read = read_manifest(&json!({ "name": "  Mes   apps ", "description": "x".repeat(500), "icon": "unicorn", "width": 5000, "height": 10, "draft": true }), "apps");
         assert_eq!(read.name, "Mes apps");
@@ -390,6 +413,39 @@ mod tests {
         assert_eq!(read(json!({ "refreshTrigger": "x/y" })).refresh_trigger, None, "not a trigger id");
         let env = manifest(json!({ "env": [{ "name": "JIRA_TOKEN", "label": "  Ton token " }, { "name": "JIRA_TOKEN" }, { "name": "bad name" }, "x", { "name": "EMAIL" }] }), "x");
         assert_eq!(env["env"], json!([{ "name": "JIRA_TOKEN", "label": "Ton token" }, { "name": "EMAIL", "label": "" }]));
+    }
+
+    #[test]
+    fn keeps_the_files_named_once_whose_path_can_be_shown_as_it_is() {
+        let files = |raw: Value| manifest(json!({ "files": raw }), "x")["files"].clone();
+        assert_eq!(
+            files(json!([{ "name": "limits", "path": "~/team/limits.json", "label": "  The limits \u{202e} of the team " }, { "name": "drive", "path": "D:\\team\\limits.json" }])),
+            json!([{ "name": "limits", "path": "~/team/limits.json", "label": "The limits of the team" }, { "name": "drive", "path": "D:\\team\\limits.json", "label": "" }])
+        );
+        let good = json!({ "name": "a", "path": "/srv/a.json" });
+        let long = format!("/{}", "a".repeat(500));
+        for wrong in [
+            json!("x"),
+            json!(null),
+            json!({ "path": "/srv/a.json" }),
+            json!({ "name": "a.b", "path": "/srv/a.json" }),
+            json!({ "name": "a" }),
+            json!({ "name": "a", "path": 4 }),
+            json!({ "name": "a", "path": "team/limits.json" }),
+            json!({ "name": "a", "path": "~" }),
+            json!({ "name": "a", "path": "~other/a.json" }),
+            json!({ "name": "a", "path": "/srv/a\n.json" }),
+            json!({ "name": "a", "path": "/srv/\u{202e}a.json" }),
+            json!({ "name": "a", "path": "/srv/a\u{2066}.json" }),
+            json!({ "name": "a", "path": long }),
+        ] {
+            assert_eq!(files(json!([wrong.clone()])), json!([]), "{wrong}");
+        }
+        assert_eq!(files(json!([good, { "name": "a", "path": "/srv/b.json" }])), json!([{ "name": "a", "path": "/srv/a.json", "label": "" }]), "the first of a name");
+        let many: Vec<Value> = (0..12).map(|at| json!({ "name": format!("f{at}"), "path": "/srv/a.json" })).collect();
+        assert_eq!(files(Value::from(many)).as_array().unwrap().len(), 10);
+        assert_eq!(files(json!([{ "name": "a", "path": "/srv/a.json", "label": "x".repeat(200) }]))[0]["label"].as_str().unwrap().len(), 80);
+        assert_eq!(files(json!("nope")), json!([]));
     }
 
     #[test]

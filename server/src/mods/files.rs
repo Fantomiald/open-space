@@ -1,0 +1,245 @@
+//! The files outside its folder a mod's page reads and saves, by the names its mod.json gives them (shared/mods.ts
+//! `files`). Nothing is opened before the user said yes to where a name leads, links followed, and some places never are:
+//! see `closed`. The answers are kept in OFFICE_DIR/mods-files.json, which neither a mod nor its session can write. A page
+//! never gives a path, and every call reads mod.json and follows the links again.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io;
+use std::path::{Component, MAIN_SEPARATOR, Path, PathBuf};
+
+use serde_json::json;
+use shared::accounts::mods::{is_unshown, read_manifest};
+use shared::lists::paths::expand_home_path;
+use shared::types::{ModAnswer, ModFile, ModFileAccess, ModFileAsked, ModFileState, ModRefusal};
+
+use super::Mods;
+use crate::base::json::{self, Json, Value};
+use crate::base::stored_file::{read_stored_json, write_whole};
+use crate::files::explorer::files::{is_entry_name, read_session_file, write_session_file};
+use crate::files::guard::hidden::is_hidden_path;
+use crate::files::guard::paths::real_path;
+use crate::i18n::st;
+
+/// The largest file a page reads or saves (bytes).
+const MAX_FILE: usize = 100 * 1024;
+
+/// What holds keys, or settings that make a program run something: no mod opens anything under such a name.
+const CLOSED_FOLDERS: [&str; 8] = [".ssh", ".gnupg", ".aws", ".git", ".claude", ".codex", "launchagents", "launchdaemons"];
+/// The same for a file's own name, the shell's start and end files and Snowkite's keys included. `.env.*` too.
+const CLOSED_FILES: [&str; 15] = [
+    ".env",
+    ".claude.json",
+    ".mcp.json",
+    ".gitconfig",
+    ".zshrc",
+    ".zshenv",
+    ".zprofile",
+    ".zlogin",
+    ".zlogout",
+    ".bashrc",
+    ".bash_profile",
+    ".bash_login",
+    ".bash_logout",
+    ".profile",
+    // the keys the app keeps for Snowkite, outside its folder
+    "keys-vault.json",
+];
+/// Windows runs these by their name, with no execute right to tell them by.
+const WINDOWS_PROGRAMS: [&str; 8] = ["exe", "com", "bat", "cmd", "ps1", "psm1", "vbs", "msi"];
+
+/// Whether Snowkite never opens this real path to a mod: its own folder (the mods included), keys, what makes a program run
+/// something, a program, what is no plain file, and a file with a second name (it may be one of those).
+fn closed(real: &Path, data_dir: &Path) -> bool {
+    if real.to_str().is_none_or(|path| path.chars().any(is_unshown)) {
+        return true;
+    }
+    if is_hidden_path(real, &[format!("{}{MAIN_SEPARATOR}", data_dir.display())]) {
+        return true;
+    }
+    // under the names the disk itself gives, then as it folds their case (a long s is an s to a Mac)
+    let spelled = fs::canonicalize(real).unwrap_or_else(|_| real.to_owned());
+    let names: Vec<String> = spelled
+        .components()
+        .filter_map(|part| match part {
+            Component::Normal(name) => Some(name.to_string_lossy().to_uppercase().to_lowercase()),
+            _ => None,
+        })
+        .collect();
+    let file = names.last().map_or("", String::as_str);
+    if names.iter().any(|name| CLOSED_FOLDERS.contains(&name.as_str())) || CLOSED_FILES.contains(&file) || file.starts_with(".env.") {
+        return true;
+    }
+    if cfg!(windows) && Path::new(file).extension().is_some_and(|extension| WINDOWS_PROGRAMS.iter().any(|program| extension == *program)) {
+        return true;
+    }
+    match fs::symlink_metadata(real) {
+        Ok(found) => {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                if found.mode() & 0o111 != 0 || found.nlink() > 1 {
+                    return true;
+                }
+            }
+            !found.is_file()
+        }
+        Err(error) => error.kind() != io::ErrorKind::NotFound,
+    }
+}
+
+/// Where a path of mod.json leads, links followed; for a file not there yet, its real folder plus its name. None when it
+/// leads nowhere a file can be: no such folder, a link to nothing.
+fn leads_to(path: &str, home: &str) -> Option<PathBuf> {
+    let asked = PathBuf::from(expand_home_path(path, home));
+    if !asked.is_absolute() {
+        return None;
+    }
+    match real_path(&asked) {
+        Ok(real) => Some(real),
+        Err(_) if fs::symlink_metadata(&asked).is_err() => {
+            let folder = real_path(asked.parent()?).ok().filter(|folder| folder.is_dir())?;
+            Some(folder.join(asked.file_name()?))
+        }
+        Err(_) => None,
+    }
+}
+
+/// What the user answered, by mod then by real path.
+type Answers = BTreeMap<String, BTreeMap<String, bool>>;
+
+/// A file of a mod that may be opened now: its real folder and its name.
+struct Open {
+    folder: PathBuf,
+    name: String,
+}
+
+impl Open {
+    /// Lets the explorer's reading and saving reach this file alone: not what a link put there meanwhile leads to.
+    fn elsewhere(&self) -> impl Fn(&Path) -> bool + use<> {
+        let (file, folder) = (self.folder.join(&self.name), self.folder.clone());
+        move |found: &Path| found != file && found != folder
+    }
+
+    /// Refuses what a page could not show as it is, so that no save replaces it.
+    fn check_text(&self) -> Result<(), String> {
+        let file = self.folder.join(&self.name);
+        let said = |error: io::Error| error.to_string();
+        match fs::metadata(&file) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(said(error)),
+            Ok(found) if found.len() > MAX_FILE as u64 => Err(st().mods.file_not_text.to_owned()),
+            Ok(_) => String::from_utf8(fs::read(file).map_err(said)?).ok().filter(|text| is_text(text)).map(drop).ok_or_else(|| st().mods.file_not_text.to_owned()),
+        }
+    }
+}
+
+fn is_text(text: &str) -> bool {
+    text.len() <= MAX_FILE && !text.contains('\0')
+}
+
+impl Mods {
+    fn answers(&self) -> Answers {
+        let stored = read_stored_json(&self.options.files_file, Value::is_object, |message| self.log(message));
+        let mods = stored.as_ref().and_then(Value::as_object).into_iter().flatten();
+        mods.map(|(id, files)| {
+            let files = files.as_object().into_iter().flatten().filter_map(|(real, allowed)| Some((real.clone(), allowed.as_bool()?)));
+            (id.clone(), files.collect())
+        })
+        .collect()
+    }
+
+    fn save_answers(&self, answers: &Answers) -> io::Result<()> {
+        write_whole(&self.options.files_file, &format!("{}\n", json!(answers)))
+    }
+
+    /// The answers of a mod gone, or of one about to take its id, are not another's.
+    pub(super) fn forget_files(&self, keep: impl Fn(&str) -> bool) -> io::Result<()> {
+        let mut answers = self.answers();
+        let before = answers.len();
+        answers.retain(|id, _| keep(id));
+        if answers.len() == before { Ok(()) } else { self.save_answers(&answers) }
+    }
+
+    /// Where each file a mod asks for leads now, and what may be done with it.
+    pub(super) fn file_states(&self, id: &str, files: &[ModFile]) -> Vec<ModFileState> {
+        if files.is_empty() {
+            return Vec::new();
+        }
+        let answers = self.answers();
+        let data_dir = self.options.folder.parent().unwrap_or(&self.options.folder);
+        files
+            .iter()
+            .map(|file| {
+                let found = leads_to(&file.path, &self.options.home);
+                let open = found.as_deref().filter(|real| !closed(real, data_dir) && real.file_name().and_then(|name| name.to_str()).is_some_and(is_entry_name));
+                let real = found.as_deref().map_or_else(|| expand_home_path(&file.path, &self.options.home), |real| real.to_string_lossy().into_owned());
+                let state = match open.map(|_| answers.get(id).and_then(|answered| answered.get(&real))) {
+                    None => ModFileAccess::Closed,
+                    Some(None) => ModFileAccess::Ask,
+                    Some(Some(true)) => ModFileAccess::Allowed,
+                    Some(Some(false)) => ModFileAccess::Denied,
+                };
+                ModFileState { name: file.name.clone(), real, state }
+            })
+            .collect()
+    }
+
+    /// Where the files of a mod lead, as its mod.json and the disk say now.
+    fn states_now(&self, id: &str) -> Vec<ModFileState> {
+        let Some((_, manifest)) = self.manifest_of(id) else { return Vec::new() };
+        let raw = fs::read(manifest).ok().and_then(|bytes| json::parse(&String::from_utf8_lossy(&bytes))).unwrap_or(Value::Null);
+        self.file_states(id, &read_manifest(&raw, id).files)
+    }
+
+    /// Keeps the user's answer, yes or no, for the files they were shown. Refused whole when one of them is not, or no
+    /// longer, where its name leads, or is closed.
+    pub fn allow_files(&self, id: &str, asked: &[ModFileAsked], allow: bool) -> Result<(), String> {
+        let states = self.states_now(id);
+        let shown = |file: &ModFileAsked| states.iter().any(|now| now.name == file.name && now.real == file.real && now.state != ModFileAccess::Closed);
+        if !asked.iter().all(shown) {
+            self.announce();
+            return Err(st().mods.files_changed.to_owned());
+        }
+        let mut answers = self.answers();
+        answers.entry(id.to_owned()).or_default().extend(asked.iter().map(|file| (file.real.clone(), allow)));
+        self.save_answers(&answers).map_err(|error| error.to_string())?;
+        self.announce();
+        Ok(())
+    }
+
+    /// A page's 'file-read' or 'file-write'. Nothing is awaited between the check and the write.
+    pub fn file_call(&self, id: &str, operation: &str, args: &Json) -> ModAnswer {
+        let refused = |reason, message: String| ModAnswer { ok: false, value: None, reason: Some(reason), message: Some(message), fields: None };
+        let name = args.get("name").and_then(Value::as_str);
+        let state = self.states_now(id).into_iter().find(|each| Some(each.name.as_str()) == name && each.state == ModFileAccess::Allowed);
+        let open = state.and_then(|state| {
+            let real = PathBuf::from(state.real);
+            Some(Open { folder: real.parent()?.to_owned(), name: real.file_name()?.to_str()?.to_owned() })
+        });
+        let Some(open) = open else {
+            // a file moved since the pages were told: they ask again
+            self.announce();
+            return refused(ModRefusal::Disconnected, st().mods.file_not_allowed.to_owned());
+        };
+        let elsewhere = open.elsewhere();
+        let value = match operation {
+            "file-read" => open.check_text().and_then(|()| {
+                let read = read_session_file(&open.folder, &open.name, &elsewhere)?;
+                Ok(json!({ "text": read.text, "version": read.version }))
+            }),
+            _ => match (args.get("text").and_then(Value::as_str), args.get("version").and_then(Value::as_str)) {
+                (Some(text), Some(_)) if !is_text(text) => Err(st().mods.file_not_text.to_owned()),
+                (Some(text), Some(version)) => open.check_text().and_then(|()| {
+                    let (saved, now) = write_session_file(&open.folder, &open.name, text, version, &elsewhere)?;
+                    Ok(if saved { json!({ "saved": true, "version": now.version }) } else { json!({ "saved": false, "text": now.text, "version": now.version }) })
+                }),
+                _ => Err(st().mods.file_bad_call.to_owned()),
+            },
+        };
+        match value {
+            Ok(value) => ModAnswer { ok: true, value: Some(value), reason: None, message: None, fields: None },
+            Err(message) => refused(ModRefusal::Failed, message),
+        }
+    }
+}
