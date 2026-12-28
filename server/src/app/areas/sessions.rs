@@ -672,6 +672,10 @@ impl ManagerDeps for Deps {
         self.app().map(|app| app.accounts.agents_ready()).unwrap_or_default()
     }
 
+    fn lacks_node(&self, provider: &str) -> bool {
+        self.app().is_some_and(|app| app.accounts.lacks_node(provider))
+    }
+
     fn agents_found(&self) -> Vec<WorkerCli> {
         self.app().map(|app| app.accounts.agents_found()).unwrap_or_default()
     }

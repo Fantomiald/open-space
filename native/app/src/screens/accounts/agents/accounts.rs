@@ -15,7 +15,7 @@ use snowkite_core::state::list::labels::Words;
 use snowkite_core::state::list::queue::agent_on;
 use snowkite_core::words::{language, t};
 
-use super::{actions, badge, command_error, hold, make_default, muted, now, preferences, set, stack, status};
+use super::{actions, badge, command_error, hold, make_default, muted, node_text, now, preferences, recheck, set, stack, status};
 use crate::kit::frames::line;
 use crate::kit::{Button, Dialog, Field, Opt, Popover, Tone, icon_button, over, select, switch};
 use crate::screens::accounts::claude::panel::{automations, tag};
@@ -229,6 +229,9 @@ fn hint(app: &Snowkite, cli: &str) -> String {
     if !agent_on(cli, known) {
         return words.off.to_owned();
     }
+    if lacks_node(app, cli) {
+        return (words.needs_node)(&agent_name(cli, known));
+    }
     let (signed_out, missing) = match cli {
         "codex" => (rows.codex_worker.signed_out, Some(rows.codex_worker.missing)),
         "gemini" => (rows.gemini_worker.signed_out, Some(rows.gemini_worker.missing)),
@@ -257,6 +260,10 @@ fn hint(app: &Snowkite, cli: &str) -> String {
 
 fn details<'a>(app: &'a Snowkite, cli: &str) -> Option<&'a WorkerDetails> {
     app.state.store.home(None).worker_details.get(cli)
+}
+
+fn lacks_node(app: &Snowkite, cli: &str) -> bool {
+    app.state.store.home(None).lacks_node(cli)
 }
 
 fn ready(app: &Snowkite, cli: &str) -> bool {
@@ -295,7 +302,8 @@ fn usage(key: &str, limit: &WorkerLimit, theme: &Theme) -> El {
 pub fn entry(app: &Snowkite, cli: &str) -> Option<Entry> {
     let known = preferences(app);
     let missing = !status(app).contains_key(cli);
-    if missing && added_agent(known.agents.as_deref().unwrap_or_default(), cli).is_none() {
+    let needs_node = lacks_node(app, cli);
+    if missing && !needs_node && added_agent(known.agents.as_deref().unwrap_or_default(), cli).is_none() {
         return None;
     }
     let theme = &app.look.theme;
@@ -310,7 +318,8 @@ pub fn entry(app: &Snowkite, cli: &str) -> Option<Entry> {
         key: format!("setting-agent-{cli}"),
         badge: badge(cli, missing, 36.0, &theme.colors),
         title: roster::title(&name, tags.into_iter().flatten().collect(), theme),
-        meta: vec![roster::meta(&hint(app, cli), theme)],
+        // the sentence about Node is read whole, with its link; the others keep to one line
+        meta: vec![if needs_node { node_text(&hint(app, cli), sizes::SMALL.lh(17.0), theme) } else { roster::meta(&hint(app, cli), theme) }],
         used: usage_row(app, cli, false, now()),
         note: None,
         menu: menu_under(format!("agent-{cli}"), more, move |app| row_menu(app, &id)),
@@ -410,10 +419,13 @@ pub(super) fn sheet(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         let press = move |app: &mut Snowkite, tx: &mut Tx| make_default(app, &id, tx);
         buttons.push(Button::new("agent-default", t().common.accounts.make_default).icon(icons::star()).on_press(press).build(theme));
     }
+    if lacks_node(app, cli) {
+        buttons.push(recheck(app, "agent-recheck").build(theme));
+    }
     buttons.push(Button::new("agent-done", words.done).tone(Tone::Primary).on_press(close).build(theme).autofocus());
 
     let dialog = Dialog::new("agent-sheet", &name)
-        .child(muted(&hint(app, cli), sizes::READING, theme))
+        .child(node_text(&hint(app, cli), sizes::READING, theme))
         .on_close(close)
         .child(stack(16.0).children(usage).child(card).child(muted(words.claude_only, sizes::READING, theme)).child(actions(buttons)));
     Some(over(dialog.build(theme, cx.window_size()), layer).absolute(0.0, 0.0).w_full().h_full())
@@ -453,6 +465,9 @@ fn sheet_row(icon: El, title: &str, hint: &str, control: El, wide: bool, theme: 
 /// Why an agent that draws cannot be picked for the images.
 fn blocked(app: &Snowkite, cli: &str) -> Option<&'static str> {
     let words = &t().common.accounts.agents.images;
+    if lacks_node(app, cli) {
+        return Some(t().onboarding.check.needs_node);
+    }
     if !status(app).contains_key(cli) {
         return Some(words.not_found);
     }

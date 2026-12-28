@@ -292,6 +292,10 @@ pub trait ManagerDeps {
     fn agents_ready(&self) -> Vec<WorkerCli> {
         Vec::new()
     }
+    /// an agent that is here but cannot run for want of Node
+    fn lacks_node(&self, _provider: &str) -> bool {
+        false
+    }
     /// the agents found, signed in or not
     fn agents_found(&self) -> Vec<WorkerCli> {
         Vec::new()

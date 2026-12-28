@@ -483,3 +483,23 @@ fn not_while_it_is_away() {
     assert_eq!(start_state(&state.store, M), Some(MachineState::Offline));
     assert_eq!(start_state(&state.store, "zzzzzzzz"), Some(MachineState::Offline), "nor on one that is not listed");
 }
+
+/// keeps who needs Node apart for each computer, and lets go of it when told so
+#[test]
+fn keeps_who_needs_node_for_each_computer() {
+    let mut state = linked();
+    let needs = |state: &State, machine: Option<&str>| state.store.home(machine).needs_node.clone();
+    said(&mut state, with(hello(vec![here()], vec![info("online", vec![])]), json!({ "needsNode": ["codex"] })));
+    said(&mut state, json!({ "t": "machine", "id": M, "sessions": [there()], "hello": with(theirs(), json!({ "needsNode": ["browser"] })) }));
+    assert_eq!((needs(&state, None), needs(&state, Some(M))), (vec!["codex".to_owned()], vec!["browser".to_owned()]));
+    // the same sign-ins, another list: told apart, and said as a change
+    let told = said(&mut state, json!({ "t": "workerStatus", "workers": {}, "needsNode": ["codex", "browser"] }));
+    assert!(told.changes.contains(&Change::Store(crate::state::store::Change::Usage)), "{:?}", told.changes);
+    assert_eq!(needs(&state, None), ["codex", "browser"]);
+    // none from a server older than the list: what was known stays
+    said(&mut state, json!({ "t": "workerStatus", "workers": { "gemini": "ready" } }));
+    assert_eq!(needs(&state, None), ["codex", "browser"]);
+    said(&mut state, json!({ "t": "workerStatus", "workers": { "gemini": "ready" }, "needsNode": [] }));
+    assert_eq!(needs(&state, None), Vec::<String>::new());
+    assert_eq!(needs(&state, Some(M)), ["browser"], "the machine keeps its own");
+}

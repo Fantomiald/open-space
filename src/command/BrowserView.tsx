@@ -9,6 +9,7 @@ import { IS_WINDOWS } from '../lib/platform.ts';
 import { accountsBrowserOfLane, accountsLanes, browserActionOf, browserLanes, browserTool, keyboardLift, launchedByLooking, usedAccountsLane, modifiersOf, NO_ZOOM, pagePixels, pictureFraction, shownLane, testersAtWork, zoomAt, type Zoom } from '../state/browser.ts';
 import { fileUrl, homeOf } from '../state/machines.ts';
 import { formatClock } from '../lib/format.ts';
+import { NodeText, RecheckButton } from './AgentCatalog.tsx';
 import { useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { MoreIcon, PhoneIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, CursorIcon, GlobeIcon, PipIcon, PowerIcon, RefreshIcon } from './Icons.tsx';
@@ -151,6 +152,22 @@ function ChromePane({ session, children }: { session: SessionInfo; children: Rea
   );
 }
 
+/** Why the session's agent cannot drive the browser shown: its computer has a Chrome, and no recent Node. The page below stays the user's. */
+function NodeNote({ session, lane }: { session: SessionInfo; lane: number }) {
+  const lacking = useSessions((s) => { const home = homeOf(s, session); return home.browserAvailable && home.needsNode.includes('browser'); });
+  const machine = useSessions((s) => (session.machine ? (s.machines[session.machine]?.name ?? session.machine) : null));
+  const reach = useReach(session.machine);
+  const checks = useCan('checkSetup');
+  const words = t.session.browser;
+  if (!lacking || reach === null || (lane !== 0 && lane !== SHARED_LANE)) return null;
+  return (
+    <div className="cp-browser__switch">
+      <span role="status"><NodeText text={machine === null ? words.needsNode : words.needsNodeOn(machine)} /></span>
+      {checks && machine === null && <RecheckButton size="small" />}
+    </div>
+  );
+}
+
 /** One browser of the session with its address bar, its tabs and the page. */
 function BrowserPane({ session, lane, children }: { session: SessionInfo; lane: number; children: ReactNode }) {
   const send = useSessions((s) => s.send);
@@ -199,6 +216,7 @@ function BrowserPane({ session, lane, children }: { session: SessionInfo; lane: 
           ...(drives && browser ? [{ label: words.close, icon: <PowerIcon />, danger: true, run: () => act({ kind: 'stop' }) }] : []),
         ]} />
       </PreviewBar>
+      <NodeNote session={session} lane={lane} />
       {children}
       <BrowserScreen session={session} lane={lane} />
     </section>

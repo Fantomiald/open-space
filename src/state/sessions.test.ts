@@ -19,6 +19,22 @@ const hello = (sessions: SessionInfo[]) => ({
   preferences: { language: 'fr' } as Preferences, onboarded: true, rootsLocked: false, claudeDefaults: {}, appUpdate: null, browsers: {}, browserAvailable: false,
 }) as unknown as ServerMessage;
 
+describe('what needs Node on this computer', () => {
+  it('is what the hello says, kept when a status says nothing of it, cleared by an empty list', () => {
+    const needs = () => useSessions.getState().needsNode;
+    const receive = (message: object) => useSessions.getState().receive(message as ServerMessage);
+    receive({ ...hello([]), needsNode: ['codex', 'browser'] });
+    assert.deepEqual(needs(), ['codex', 'browser']);
+    receive({ t: 'workerStatus', workers: {} });
+    assert.deepEqual(needs(), ['codex', 'browser']);
+    receive({ t: 'workerStatus', workers: {}, needsNode: [] });
+    assert.deepEqual(needs(), []);
+    receive({ t: 'workerStatus', workers: {}, needsNode: ['codex'] });
+    receive(hello([]));
+    assert.deepEqual(needs(), [], 'a hello that says nothing of it');
+  });
+});
+
 describe('the windows a reload brings back', () => {
   it('ask the server for the conversation of each of them, not only of the one with the keyboard', () => {
     stored.set('poste:layout', JSON.stringify({ columns: [['ines'], ['alice']], selectedId: 'alice' }));

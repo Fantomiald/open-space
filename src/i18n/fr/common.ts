@@ -158,6 +158,7 @@ export const common = {
       off: 'Coupé',
       signedOut: 'Pas connecté: connecte-toi depuis son programme, dans un terminal',
       notFound: 'Introuvable: vérifie qu’il est installé, et sa commande dans ses réglages',
+      needsNode: (name: string) => `${name} est installé, mais il lui faut Node.js 18 ou plus récent. Installe-le depuis nodejs.org, puis vérifie à nouveau.`,
       onComputer: 'Pas prêt sur l’ordinateur: sa commande se règle là-bas, dans Réglages > Comptes.',
       invalid: { empty: 'Écris sa commande.', operator: 'Refusée: pas de pipe, de redirection, de ; ni de & dans la commande, elle est lancée telle quelle.', unclosed: 'Refusée: un guillemet n’est pas fermé.', noProgram: 'Refusée: la commande a des variables mais pas de programme.' },
       kind: 'Agent',

@@ -1,13 +1,14 @@
 // The agents to add (Settings > Accounts, the onboarding): a grid of the built-in ones and of the ACP catalog, then one
 // agent's page, with what installs it or the button that adds it, and the form for a command of the user's own.
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { type CustomCommandError, parseCustomCommand } from '../../shared/custom-command.ts';
+import type { WorkerSignIn } from '../../shared/protocol.ts';
 import { isBuiltIn, type WorkerCli } from '../../shared/providers.ts';
 import { t } from '../i18n/index.ts';
 import { IS_WINDOWS } from '../lib/platform.ts';
 import { agentDefault } from '../state/agent-accounts.ts';
-import { agentOffers, catalogAgent, fewOffers, offerState, ownAgentId, withAgent } from '../state/agent-catalog.ts';
+import { agentOffers, catalogAgent, fewOffers, lacksNode, type OfferState, offerState, ownAgentId, withAgent } from '../state/agent-catalog.ts';
 import { agentName } from '../state/agent-name.ts';
 import { useSessions } from '../state/sessions.ts';
 import { signInLine, installCommand } from '../state/setup-agents.ts';
@@ -16,11 +17,19 @@ import { Copyable } from './Copyable.tsx';
 import { CheckIcon, ExternalLinkIcon, RefreshIcon, StartingIcon, SearchIcon, TerminalIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 
+const NODE_SITE = 'nodejs.org';
+
+/** A sentence that may send to Node's site: its address in it is a link. */
+export function NodeText({ text }: { text: string }) {
+  return text.split(NODE_SITE).map((part, index) => <Fragment key={part}>{index > 0 && <a className="cp-node-link" href={`https://${NODE_SITE}`} target="_blank" rel="noreferrer">{NODE_SITE}</a>}{part}</Fragment>);
+}
+
 function useKnown() {
   const preferences = useSessions((s) => s.preferences);
   const status = useSessions((s) => s.workerStatus);
   const catalogFound = useSessions((s) => s.catalogFound);
-  return { preferences, status, catalogFound };
+  const needsNode = useSessions((s) => s.needsNode);
+  return { preferences, status, catalogFound, needsNode };
 }
 
 export function AgentGrid({ query, onPick, onOwn }: { query: string; onPick: (cli: WorkerCli) => void; onOwn: () => void }) {
@@ -46,6 +55,14 @@ export function AgentGrid({ query, onPick, onOwn }: { query: string; onPick: (cl
   );
 }
 
+function offerText(state: OfferState, status: WorkerSignIn | undefined): string {
+  const words = t.common.accounts.agents;
+  if (state === 'missing') return words.missingText;
+  if (state === 'here') return words.hereText;
+  if (status === 'ready') return words.readyText;
+  return status === 'signedOut' ? words.signedOut : words.notFound;
+}
+
 /** One agent of the grid: how to install it, the button that adds it, or how it stands once it is in the list. */
 export function AgentOfferPage({ cli, onBack, onDone }: { cli: WorkerCli; onBack: () => void; onDone: () => void }) {
   const known = useKnown();
@@ -58,18 +75,19 @@ export function AgentOfferPage({ cli, onBack, onDone }: { cli: WorkerCli; onBack
   const signIn = signInLine(cli);
   const store = useSessions.getState;
   const add = () => { if (entry && !isBuiltIn(cli)) store().setPreferences(withAgent(known.preferences, { id: cli, name: entry.name, command: entry.command })); };
-  const text = state === 'missing' ? words.missingText : state === 'here' ? words.hereText : status === 'ready' ? words.readyText : status === 'signedOut' ? words.signedOut : words.notFound;
+  const needsNode = lacksNode(cli, known);
+  const text = needsNode ? words.needsNode(name) : offerText(state, status);
   return (
     <div className="cp-agent-sheet">
       <div className="cp-agent-offer">
         <AgentBadge cli={cli} missing={false} />
         <div>
           <strong>{name}</strong>
-          <span className="cp-muted">{text}</span>
+          <span className="cp-muted"><NodeText text={text} /></span>
         </div>
         {entry && <a className="cp-agent-offer__site" href={entry.site} target="_blank" rel="noreferrer">{words.site}<ExternalLinkIcon /></a>}
       </div>
-      {state === 'missing' && (install
+      {state === 'missing' && !needsNode && (install
         ? <div className="cp-agent-step"><span>{words.install}</span><Copyable text={install} /></div>
         : entry && <p className="cp-muted">{words.installOnSite(name)}</p>)}
       {state === 'here' && entry && <div className="cp-agent-step"><span>{words.runs}</span><Copyable text={entry.command} /></div>}
@@ -78,7 +96,7 @@ export function AgentOfferPage({ cli, onBack, onDone }: { cli: WorkerCli; onBack
         : <p className="cp-muted">{words.signInOwn(name)}</p>)}
       <div className="cp-form__actions">
         <button type="button" className="cp-button" data-variant="quiet" onClick={onBack}>{t.common.accounts.back}</button>
-        {state === 'missing' || status !== 'ready' && state === 'added' ? <RecheckButton />
+        {state === 'missing' || status !== 'ready' && state === 'added' ? <RecheckButton variant="primary" />
           : state === 'here' ? <button type="button" className="cp-button" data-variant="primary" onClick={add}>{words.addNamed(name)}</button>
           : (
             <>
@@ -92,7 +110,7 @@ export function AgentOfferPage({ cli, onBack, onDone }: { cli: WorkerCli; onBack
 }
 
 /** Looks for the agents again, one installed or signed in to since included. */
-function RecheckButton() {
+export function RecheckButton({ size, variant }: { size?: 'small'; variant?: 'primary' }) {
   const status = useSessions((s) => s.workerStatus);
   const [checked, setChecked] = useState<typeof status | null>(null);
   const busy = checked === status;
@@ -103,7 +121,7 @@ function RecheckButton() {
   }, [busy]);
   const words = t.common.accounts.agents;
   return (
-    <button type="button" className="cp-button" data-variant="primary" disabled={busy} onClick={() => { if (useSessions.getState().send({ t: 'checkSetup' })) setChecked(status); }}>
+    <button type="button" className="cp-button" data-size={size} data-variant={variant} disabled={busy} onClick={() => { if (useSessions.getState().send({ t: 'checkSetup' })) setChecked(status); }}>
       {busy ? <StartingIcon /> : <RefreshIcon />}{busy ? words.checking : words.recheck}
     </button>
   );

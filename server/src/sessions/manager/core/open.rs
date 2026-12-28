@@ -69,7 +69,11 @@ impl SessionManager {
             return Some((st().sessions.provider_off)(&label));
         }
         let found = factory && self.deps.agents_found().iter().any(|found| found == provider);
-        Some(if found { (st().sessions.provider_signed_out)(&label, &sign_in_command(provider)) } else { (st().sessions.provider_missing)(&label) })
+        if found {
+            return Some((st().sessions.provider_signed_out)(&label, &sign_in_command(provider)));
+        }
+        let missing = if self.deps.lacks_node(provider) { st().sessions.provider_needs_node } else { st().sessions.provider_missing };
+        Some(missing(&label))
     }
 
     /// The agent a new session runs on instead of Claude: one asked for that is ready, in a trusted folder, for a

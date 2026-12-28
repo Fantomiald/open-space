@@ -103,10 +103,12 @@ fn hosts(hub: &Hub) -> (Rc<dyn Host>, Rc<dyn Host>) {
     let beside = std::env::current_exe().ok().and_then(|program| Some(program.parent()?.join(HOST_SCRIPT))).filter(|script| script.is_file());
     let script = beside.unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../native/package").join(HOST_SCRIPT));
     let host = |light| -> Rc<dyn Host> {
-        let system = ["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from).to_vec();
         let needs_node = || st().simulator.needs_node.to_owned();
         let given = host_environment(&hub.env, light);
-        Rc::new(NodeHost::new(script.clone(), hub.env.clone(), PathBuf::from(&hub.home), system, given, needs_node))
+        let mut host = NodeHost::new(script.clone(), hub.env.clone(), PathBuf::from(&hub.home), Vec::new(), given, needs_node);
+        // serve-sim asks for it
+        host.min = 20;
+        Rc::new(host)
     };
     (host(false), host(true))
 }

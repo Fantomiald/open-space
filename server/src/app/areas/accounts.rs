@@ -24,14 +24,14 @@ use shared::types::{
 use super::{Area, Asker};
 use crate::agents::acp::agent::{ClientInfo, SignIn};
 use crate::agents::acp::types::WorkerDriver;
-use crate::agents::session::added::{find_added_agent, find_catalog};
+use crate::agents::session::added::{find_added_agent, find_catalog, find_program};
 use crate::agents::session::{AcpDeps, start as start_acp};
 use crate::agents::specs::agents::{AgentLaunch, LaunchTools, spec_of};
 use crate::agents::specs::codex_info::{codex_home, read_codex_details};
 use crate::agents::specs::labels::set_added_agents;
 use crate::agents::specs::worker_models::{ModelMemory, OptionMemory};
 use crate::agents::tasks::registry::{HostInfo, SavedImage, WorkerHost, Workers, WorkersDeps};
-use crate::agents::tasks::run::{AcpDriverOptions, codex_acp_script, create_acp_driver, find_agents, find_node, sign_in_state};
+use crate::agents::tasks::run::{AcpDriverOptions, codex_acp_script, create_acp_driver, find_agents, find_cli, find_node, find_node_at_least, sign_in_state};
 use crate::agents::tasks::updates::{agent_file, agent_program, update_agent as run_update_agent};
 use crate::agents::tasks::worker_details::compose_worker_details;
 use crate::app::App;
@@ -51,6 +51,7 @@ use crate::sessions::manager::{AcpFactory, ClaudeAccounts, SessionManager, Sessi
 use crate::settings::accounts::Accounts as AccountStore;
 use crate::settings::agent_roles::roles_for;
 use crate::tools::catalog::{forget_hidden, forget_uses};
+use shared::accounts::agents::parse_custom_command;
 use tokio::sync::oneshot;
 use tokio::task::spawn_local;
 use tokio::time::{Instant, sleep};
@@ -60,6 +61,8 @@ const CLAUDE_CHECK: Duration = Duration::from_secs(10 * 60);
 const WORKER_DETAILS_EVERY: Duration = Duration::from_secs(60);
 /// how long after one a page connecting asks again
 const CONNECTION_CHECK: Duration = Duration::from_secs(30);
+/// the browser's Playwright server quits on an older Node, which Codex still takes
+const BROWSER_NODE_MIN: u32 = 20;
 /// how often the accounts are read again while the sign-in of one is refused
 const REFUSED_CHECK: Duration = Duration::from_secs(30);
 const WORKER_CHECK: Duration = Duration::from_secs(5 * 60);
@@ -174,6 +177,12 @@ struct Center {
     model_memory: RefCell<ModelMemory>,
     option_memory: RefCell<OptionMemory>,
     workers: RefCell<Option<Weak<Workers>>>,
+    /// what the last lookup of Node gave; None until one was made
+    node: RefCell<Option<Option<PathBuf>>>,
+    /// the same, of [`BROWSER_NODE_MIN`] or newer
+    browser_node: RefCell<Option<Option<PathBuf>>>,
+    /// Codex is here with its adapter, and no Node to run it
+    codex_lacks_node: Cell<bool>,
 }
 
 impl Center {
@@ -349,7 +358,13 @@ impl Center {
 
     fn tell_workers(&self) {
         let worker = self.worker.borrow();
-        self.hub.broadcast(OwnMessage::WorkerStatus { workers: worker.status.clone(), details: Some(worker.details.clone()), catalog_found: Some(worker.catalog_found.clone()) });
+        let needs_node = Some(self.needs_node());
+        self.hub.broadcast(OwnMessage::WorkerStatus {
+            workers: worker.status.clone(),
+            details: Some(worker.details.clone()),
+            catalog_found: Some(worker.catalog_found.clone()),
+            needs_node,
+        });
     }
 
     fn set_worker_status(&self, cli: &str, status: WorkerSignIn) {
@@ -415,7 +430,39 @@ impl Center {
     }
 
     async fn node(&self) -> Option<String> {
-        find_node(&self.worker_env(), Path::new(&self.hub.home), &[]).await.map(|node| node.to_string_lossy().into_owned())
+        let (env, home) = (self.worker_env(), Path::new(&self.hub.home));
+        let (found, for_browser) = tokio::join!(find_node(&env, home, &[]), find_node_at_least(&env, home, &[], BROWSER_NODE_MIN));
+        *self.node.borrow_mut() = Some(found.clone());
+        *self.browser_node.borrow_mut() = Some(for_browser);
+        found.map(|node| node.to_string_lossy().into_owned())
+    }
+
+    /// The added agents run by `npx` or `node` that are not there, on a computer known to have no Node.
+    fn added_lacking_node(&self) -> Vec<String> {
+        if !matches!(*self.node.borrow(), Some(None)) {
+            return Vec::new();
+        }
+        let env = self.worker_env();
+        let missing = |line: &str| {
+            parse_custom_command(line).command.is_some_and(|command| {
+                let stem = Path::new(&command.program).file_stem();
+                stem.is_some_and(|stem| stem == "npx" || stem == "node") && find_program(&command.program, &env).is_none()
+            })
+        };
+        let added = self.hub.settings.borrow().preferences.agents.clone().unwrap_or_default();
+        added.into_iter().filter(|agent| agent.command.as_ref().is_some_and(|command| missing(command.expose()))).map(|agent| agent.id).collect()
+    }
+
+    /// Whether this agent cannot run for want of Node.
+    fn lacks_node(&self, provider: &str) -> bool {
+        (provider == "codex" && self.codex_lacks_node.get()) || self.added_lacking_node().iter().any(|id| id == provider)
+    }
+
+    /// Who cannot run here for want of Node: agents by id, and 'browser'.
+    fn needs_node(&self) -> Vec<String> {
+        let codex = self.codex_lacks_node.get().then(|| "codex".to_owned());
+        let browser = self.hub.app().is_some_and(|app| app.browser.lacks_node()).then(|| "browser".to_owned());
+        codex.into_iter().chain(self.added_lacking_node()).chain(browser).collect()
     }
 
     fn codex_script(&self) -> Option<String> {
@@ -495,6 +542,8 @@ impl Center {
         let script = self.codex_script();
         let env = self.worker_env();
         let found = find_agents(LaunchTools { node: node.as_deref(), codex_script: script.as_deref() }, &env).await;
+        let lacks = node.is_none() && script.is_some() && find_cli(spec_of("codex").binary, &env, true).await.is_some();
+        self.codex_lacks_node.set(lacks);
         for (cli, launch) in found {
             if !self.worker.borrow().launches.get(&cli).is_some() {
                 self.put_launch(&cli, launch);
@@ -638,6 +687,10 @@ impl AcpDeps for Center {
         Some(Center::key_files(self))
     }
 
+    fn lacks_node(&self, provider: &str) -> bool {
+        Center::lacks_node(self, provider)
+    }
+
     fn models(&self, provider: &str, models: Vec<WorkerModel>) {
         self.worker.borrow_mut().models.insert(provider.to_owned(), models.clone());
         self.model_memory.borrow_mut().set(provider, &models);
@@ -691,6 +744,10 @@ impl WorkersDeps for Center {
 
     fn drivers(&self) -> Vec<Rc<dyn WorkerDriver>> {
         Center::drivers(self)
+    }
+
+    fn lacks_node(&self, cli: &str) -> bool {
+        Center::lacks_node(self, cli)
     }
 
     fn model(&self, cli: &str) -> String {
@@ -788,6 +845,9 @@ impl Accounts {
             model_memory: RefCell::new(ModelMemory::new(config.data_dir.join("worker-models.json"))),
             option_memory: RefCell::new(OptionMemory::new(config.data_dir.join("worker-options.json"))),
             workers: RefCell::default(),
+            node: RefCell::default(),
+            browser_node: RefCell::default(),
+            codex_lacks_node: Cell::new(false),
         });
         let forges = Rc::new(Forges::new(Rc::new(ForgeDeps(Rc::downgrade(&center)))));
         let checks = Checks {
@@ -1333,6 +1393,20 @@ impl Accounts {
         self.center.ready_clis()
     }
 
+    /// The Node the last lookup gave the browser; None until one was made.
+    pub fn browser_node_found(&self) -> Option<Option<PathBuf>> {
+        self.center.browser_node.borrow().clone()
+    }
+
+    pub fn lacks_node(&self, provider: &str) -> bool {
+        self.center.lacks_node(provider)
+    }
+
+    #[cfg(all(test, unix))]
+    pub(crate) async fn look_for_node(&self) {
+        self.center.node().await;
+    }
+
     /// The other agents found, signed in or not.
     pub fn agents_found(&self) -> Vec<WorkerCli> {
         self.center.found_clis()
@@ -1603,6 +1677,7 @@ impl Area for Accounts {
             hello.worker_details = Some(worker.details.clone());
             hello.catalog_found = Some(worker.catalog_found.clone());
         }
+        hello.needs_node = Some(self.center.needs_node()).filter(|needs| !needs.is_empty());
         let mut messages = Vec::new();
         if let Some(account) = self.center.main.borrow().clone() {
             messages.push(OwnMessage::ClaudeAccount { account });
@@ -1937,6 +2012,70 @@ mod tests {
             .await;
     }
 
+    /// A program of the test: a script that can be run.
+    #[cfg(unix)]
+    fn program(file: &std::path::Path, script: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, script).unwrap();
+        std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// Codex installed and no Node: it is named, as is an added agent run by a Node that is not there, and the browser
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn without_node_those_who_need_it_are_named_and_a_recent_one_clears_them() {
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let bin = folder.path().join("bin");
+                program(&bin.join("codex"), "#!/bin/sh\necho 1.0.0\n");
+                let env =
+                    [("OFFICE_DIR", folder.path().to_string_lossy().into_owned()), ("PATH", bin.to_string_lossy().into_owned()), ("OFFICE_CHROME", "/usr/bin/false".to_owned())];
+                let app = crate::app::tests::app_from(folder.path(), env.into_iter().map(|(name, value)| (name.to_owned(), value)).collect(), None, Vec::new());
+                let added = serde_json::json!([{ "id": "own", "name": "Own", "command": "/nowhere/bin/npx some-agent", "on": true, "model": "" }]);
+                app.hub.settings.borrow_mut().preferences.agents = serde_json::from_value(added).unwrap();
+                let (from, mut screen) = asker(&app).await;
+                app.accounts.center.tell_workers();
+                assert_eq!(until(&mut screen, "workerStatus").await["needsNode"], serde_json::json!([]), "not looked yet, and an empty list is said");
+                app.accounts.center.find_built_ins().await;
+                assert_eq!(app.accounts.center.needs_node(), ["codex", "own", "browser"]);
+                assert!(app.accounts.lacks_node("codex") && app.accounts.lacks_node("own") && !app.accounts.lacks_node("gemini"));
+                let mut hello = app.hello_of_the_server();
+                app.accounts.hello(&mut hello, &from.page);
+                assert_eq!(hello.needs_node.as_deref().map(<[String]>::len), Some(3));
+                let node = folder.path().join(".nvm/versions/node/v22.1.0/bin");
+                program(&node.join("node"), "#!/bin/sh\necho v22.1.0\n");
+                program(&node.join("npx"), "#!/bin/sh\n");
+                app.accounts.center.find_built_ins().await;
+                assert_eq!(app.accounts.center.needs_node(), Vec::<String>::new());
+                let mut hello = app.hello_of_the_server();
+                app.accounts.hello(&mut hello, &from.page);
+                assert_eq!(hello.needs_node, None);
+            })
+            .await;
+    }
+
+    /// Node 18 starts Codex, but the browser's Playwright server quits on it
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn with_node_18_only_the_browser_is_named_and_codex_is_not() {
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let bin = folder.path().join("bin");
+                program(&bin.join("codex"), "#!/bin/sh\necho 1.0.0\n");
+                program(&bin.join("node"), "#!/bin/sh\necho v18.20.8\n");
+                program(&bin.join("npx"), "#!/bin/sh\n");
+                let env =
+                    [("OFFICE_DIR", folder.path().to_string_lossy().into_owned()), ("PATH", bin.to_string_lossy().into_owned()), ("OFFICE_CHROME", "/usr/bin/false".to_owned())];
+                let app = crate::app::tests::app_from(folder.path(), env.into_iter().map(|(name, value)| (name.to_owned(), value)).collect(), None, Vec::new());
+                app.accounts.center.find_built_ins().await;
+                assert_eq!(app.accounts.center.needs_node(), ["browser"]);
+            })
+            .await;
+    }
+
     /// checking the setup tells the main account
     #[cfg(unix)]
     #[tokio::test]
@@ -2138,9 +2277,10 @@ mod tests {
                 let folder = tempfile::tempdir().unwrap();
                 let app = crate::app::tests::app(folder.path());
                 claude(&app, folder.path(), SIGNED_IN, ANSWERS);
-                // the first one of each round waits for a browser that never comes back
+                // the first one of each round waits for a browser that never comes back; it says it opened last, as it is
+                // stopped from then on
                 let script = folder.path().join("claude");
-                let waits = "\"auth login\") echo $$ >> \"$here/opened\"; [ -e \"$here/once\" ] || { touch \"$here/once\"; exec sleep 30; };;\n\"auth \"*) ;;";
+                let waits = "\"auth login\") [ -e \"$here/once\" ]; again=$?; touch \"$here/once\"; echo $$ >> \"$here/opened\"; [ $again = 0 ] || exec sleep 30;;\n\"auth \"*) ;;";
                 std::fs::write(&script, std::fs::read_to_string(&script).unwrap().replace("\"auth \"*) ;;", waits)).unwrap();
                 let (from, _screen) = asker(&app).await;
                 let from = Rc::new(from);

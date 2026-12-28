@@ -258,6 +258,7 @@ impl App {
             worker_status: None,
             worker_details: None,
             catalog_found: None,
+            needs_node: None,
             limit_questions: None,
             browsers: Default::default(),
             browser_available: false,

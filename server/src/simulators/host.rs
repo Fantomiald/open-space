@@ -15,7 +15,7 @@ use tokio::process::Command;
 use tokio::sync::oneshot;
 use tokio::task::{AbortHandle, spawn_local};
 
-use crate::agents::tasks::run::find_node;
+use crate::agents::tasks::run::{NODE_MIN, find_node_at_least};
 use crate::base::environment::Environment;
 
 const START: Duration = Duration::from_secs(20);
@@ -64,6 +64,8 @@ pub struct NodeHost {
     pub home: PathBuf,
     /// where Node is looked for after the PATH
     pub system: Vec<PathBuf>,
+    /// the oldest major of Node the script's package runs on
+    pub min: u32,
     /// what the process gets of the environment, none of the user's keys
     pub given: Vec<(String, String)>,
     /// said when this computer has no Node
@@ -74,7 +76,7 @@ pub struct NodeHost {
 
 impl NodeHost {
     pub fn new(script: PathBuf, env: Environment, home: PathBuf, system: Vec<PathBuf>, given: Vec<(String, String)>, needs_node: fn() -> String) -> Self {
-        Self { script, env, home, system, given, needs_node, running: RefCell::default() }
+        Self { script, env, home, system, min: NODE_MIN, given, needs_node, running: RefCell::default() }
     }
 }
 
@@ -86,9 +88,9 @@ fn address_of(line: &str) -> Option<String> {
 
 impl Host for NodeHost {
     fn start(&self, on_gone: Gone) -> LocalBoxFuture<'static, Result<String, String>> {
-        let (script, env, home, system, needs_node) = (self.script.clone(), self.env.clone(), self.home.clone(), self.system.clone(), self.needs_node);
+        let (script, env, home, system, min, needs_node) = (self.script.clone(), self.env.clone(), self.home.clone(), self.system.clone(), self.min, self.needs_node);
         let command = async move {
-            let mut command = Command::new(find_node(&env, &home, &system).await.ok_or_else(needs_node)?);
+            let mut command = Command::new(find_node_at_least(&env, &home, &system, min).await.ok_or_else(needs_node)?);
             command.arg(&script);
             Ok(command)
         };

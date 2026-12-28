@@ -42,7 +42,7 @@ fn takes_the_users_own_server() {
         "web": { "type": "stdio", "command": "/usr/bin/npx", "args": ["@playwright/mcp@latest", "--browser", "firefox", "--headless", "--user-data-dir=/tmp/p", "--caps", "vision"], "env": { "PATH": "/bin" } },
         "other": { "command": "x" },
     }));
-    let (name, server) = server_of(&browser_mcp_config(ENDPOINT, &user, None, None));
+    let (name, server) = server_of(&browser_mcp_config(ENDPOINT, &user, None, None, None));
     assert_eq!(name, "web");
     assert_eq!(server["command"], "/usr/bin/npx");
     assert_eq!(server["env"], json!({ "PATH": "/bin" }));
@@ -52,7 +52,7 @@ fn takes_the_users_own_server() {
 /// is npx @playwright/mcp when the user has none
 #[test]
 fn is_npx_when_the_user_has_none() {
-    let (name, server) = server_of(&browser_mcp_config(ENDPOINT, &object(json!({ "other": { "command": "x" } })), None, None));
+    let (name, server) = server_of(&browser_mcp_config(ENDPOINT, &object(json!({ "other": { "command": "x" } })), None, None, None));
     assert_eq!(name, "playwright");
     let mut args = vec!["-y", "@playwright/mcp@latest", "--cdp-endpoint", ENDPOINT];
     if cfg!(windows) {
@@ -66,13 +66,13 @@ fn is_npx_when_the_user_has_none() {
 #[test]
 fn runs_through_the_filter() {
     let user = object(json!({ "web": { "command": "/usr/bin/npx", "args": ["@playwright/mcp@latest"], "env": { "PATH": "/bin" } } }));
-    let (_, server) = server_of(&browser_mcp_config(ENDPOINT, &user, None, Some("/app/snowkite-server")));
+    let (_, server) = server_of(&browser_mcp_config(ENDPOINT, &user, None, Some("/app/snowkite-server"), None));
     assert_eq!(server["command"], "/app/snowkite-server");
     assert_eq!(server["args"], json!(["playwright-filter", "/usr/bin/npx", "@playwright/mcp@latest", "--cdp-endpoint", ENDPOINT]));
     assert_eq!(server["env"], json!({ "PATH": "/bin" }));
-    let shared = read(&browser_mcp_config(ENDPOINT, &Json::new(), Some("http://h/shared"), Some("/f")));
+    let shared = read(&browser_mcp_config(ENDPOINT, &Json::new(), Some("http://h/shared"), Some("/f"), None));
     assert!(as_json(&shared["mcpServers"]).values().all(|each| each["command"] == "/f" && each["args"][0] == "playwright-filter"));
-    let tester = read(&tester_agents(ENDPOINT, &Json::new(), &words("p"), Some("http://h/shared"), false, Some("/f")))[tester_agent(1)].clone();
+    let tester = read(&tester_agents(ENDPOINT, &Json::new(), &words("p"), Some("http://h/shared"), false, Some("/f"), None))[tester_agent(1)].clone();
     assert!(tester["mcpServers"].as_array().unwrap().iter().all(|each| as_json(each).values().next().unwrap()["command"] == "/f"));
 }
 
@@ -88,7 +88,7 @@ fn launched() -> LaunchOptions {
 /// reaches claude with --mcp-config, and the session is told its browser is shown
 #[test]
 fn reaches_claude_with_its_config() {
-    let config = browser_mcp_config(ENDPOINT, &Json::new(), None, None);
+    let config = browser_mcp_config(ENDPOINT, &Json::new(), None, None, None);
     let args = build_claude_args(&LaunchOptions { mcp_config: Some(config.clone()), ..launched() });
     assert_eq!(after(&args, "--mcp-config"), Some(config.as_str()));
     assert!(after(&args, "--append-system-prompt").unwrap().contains("Playwright"));
@@ -100,7 +100,7 @@ fn reaches_claude_with_its_config() {
 #[test]
 fn gives_each_tester_a_browser_of_its_own() {
     let user = object(json!({ "web": { "command": "npx", "args": ["@playwright/mcp@latest"] } }));
-    let agents = read(&tester_agents(ENDPOINT, &user, &words("use tester-browser"), None, false, None));
+    let agents = read(&tester_agents(ENDPOINT, &user, &words("use tester-browser"), None, false, None, None));
     assert_eq!(as_json(&agents).len(), TESTERS as usize);
     let second = &agents[tester_agent(2)];
     assert_eq!(second["mcpServers"], json!([{ "tester-browser-2": { "command": "npx", "args": ["@playwright/mcp@latest", "--cdp-endpoint", format!("{ENDPOINT}/lane/2")] } }]));
@@ -115,7 +115,7 @@ fn gives_each_tester_a_browser_of_its_own() {
 fn adds_the_shared_browser() {
     let shared = "http://127.0.0.1:4848/browser/s1/shared/key";
     let user = object(json!({ "web": { "command": "npx", "args": ["@playwright/mcp@latest", "--extension"] } }));
-    let servers = read(&browser_mcp_config(ENDPOINT, &user, Some(shared), None))["mcpServers"].clone();
+    let servers = read(&browser_mcp_config(ENDPOINT, &user, Some(shared), None, None))["mcpServers"].clone();
     assert_eq!(as_json(&servers).keys().collect::<Vec<_>>(), ["web", "shared-browser"]);
     assert_eq!(servers["shared-browser"]["args"], json!(["@playwright/mcp@latest", "--cdp-endpoint", shared]));
 }
@@ -125,7 +125,7 @@ fn adds_the_shared_browser() {
 fn gives_each_tester_the_shared_browser() {
     let shared = "http://127.0.0.1:4848/browser/s1/shared/key";
     let user = object(json!({ "web": { "command": "npx", "args": ["@playwright/mcp@latest"] } }));
-    let agents = read(&tester_agents(ENDPOINT, &user, &words("use tester-browser and shared-browser"), Some(shared), false, None));
+    let agents = read(&tester_agents(ENDPOINT, &user, &words("use tester-browser and shared-browser"), Some(shared), false, None, None));
     let second = &agents[tester_agent(2)];
     assert_eq!(second["mcpServers"][1], json!({ "tester-shared-2": { "command": "npx", "args": ["@playwright/mcp@latest", "--cdp-endpoint", format!("{shared}/lane/2")] } }));
     assert_eq!(second["prompt"], "use tester-browser-2 and tester-shared-2");
@@ -135,9 +135,9 @@ fn gives_each_tester_the_shared_browser() {
 /// leaves the shared browser out when not asked
 #[test]
 fn leaves_the_shared_browser_out() {
-    let servers = read(&browser_mcp_config(ENDPOINT, &Json::new(), None, None))["mcpServers"].clone();
+    let servers = read(&browser_mcp_config(ENDPOINT, &Json::new(), None, None, None))["mcpServers"].clone();
     assert_eq!(as_json(&servers).keys().collect::<Vec<_>>(), ["playwright"]);
-    let tester = read(&tester_agents(ENDPOINT, &Json::new(), &words("p"), None, false, None))[tester_agent(1)].clone();
+    let tester = read(&tester_agents(ENDPOINT, &Json::new(), &words("p"), None, false, None, None))[tester_agent(1)].clone();
     assert_eq!(tester["mcpServers"].as_array().unwrap().len(), 1);
     assert_eq!(tester["disallowedTools"], json!(["mcp__playwright"]));
 }
@@ -145,7 +145,7 @@ fn leaves_the_shared_browser_out() {
 /// keeps the user’s own Chrome from every tester when the session has it
 #[test]
 fn keeps_the_users_chrome_from_testers() {
-    let agents = read(&tester_agents(ENDPOINT, &Json::new(), &words("p"), None, true, None));
+    let agents = read(&tester_agents(ENDPOINT, &Json::new(), &words("p"), None, true, None, None));
     for lane in 1..=TESTERS {
         assert_eq!(agents[tester_agent(lane)]["disallowedTools"], json!(["mcp__playwright", "mcp__claude-in-chrome"]));
     }
@@ -187,8 +187,8 @@ fn reads_the_users_servers_again_when_the_file_changes() {
 
 #[test]
 fn tells_whether_a_session_has_the_shared_browser() {
-    assert!(has_shared_browser(Some(&browser_mcp_config(ENDPOINT, &Json::new(), Some("http://h/s"), None))));
-    assert!(!has_shared_browser(Some(&browser_mcp_config(ENDPOINT, &Json::new(), None, None))));
+    assert!(has_shared_browser(Some(&browser_mcp_config(ENDPOINT, &Json::new(), Some("http://h/s"), None, None))));
+    assert!(!has_shared_browser(Some(&browser_mcp_config(ENDPOINT, &Json::new(), None, None, None))));
     assert!(!has_shared_browser(Some("{")));
     assert!(!has_shared_browser(None));
 }

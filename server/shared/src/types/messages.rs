@@ -825,6 +825,9 @@ pub struct Hello {
     pub worker_details: Option<Record<WorkerDetails>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub catalog_found: Option<Vec<String>>,
+    /// the agents, and 'browser', that cannot run here for want of Node
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub needs_node: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limit_questions: Option<Vec<LimitQuestion>>,
     pub browsers: Record<BrowserState>,
@@ -876,6 +879,8 @@ pub enum OwnMessage {
         details: Option<Record<WorkerDetails>>,
         #[serde(skip_serializing_if = "Option::is_none")]
         catalog_found: Option<Vec<String>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        needs_node: Option<Vec<String>>,
     },
     LimitQuestions {
         questions: Vec<LimitQuestion>,

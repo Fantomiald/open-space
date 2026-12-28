@@ -65,7 +65,7 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | Settings and its search | SettingsDialog.tsx | screens/settings/main/{frame,rows,mod,draft}.rs | same |
 | Settings rows | PrefsRow.tsx | screens/settings/main/rows.rs | same |
 | Apps of the Mac a session may use without asking | AgreedAppsRow.tsx | screens/settings/main/rows.rs | same |
-| About: the version, the programs and their updates, the checkup | src/command/Checkup.tsx | screens/settings/programs/ | same; on a lost server "Check again" is freed and asks again, and an update under way is forgotten when the server comes back, where the page says it for ever |
+| About: the version, the programs and their updates, the checkup | src/command/Checkup.tsx | screens/settings/programs/ | same; on a lost server "Check again" is freed and asks again, and an update under way is forgotten when the server comes back, where the page says it for ever; without Node.js, the tile and its sentence as the page |
 | Saved prompts, scripts of each repository | src/command/Snippets.tsx, ProjectScripts.tsx | screens/settings/saved/ | same |
 | Accounts and agents in the order they take over | src/command/Roster.tsx | screens/accounts/ | same |
 | Messengers (chat bots) | src/command/Messengers.tsx | screens/settings/links/bots.rs | same |
@@ -84,8 +84,8 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | Tag rules | TagRules.tsx | screens/settings/tags/{rules,sentence}.rs | same |
 | Claude accounts | Accounts.tsx, AccountAction.tsx, AccountMeter.tsx | screens/accounts/claude/{panel,menu,usage,read}.rs | same |
 | Add an account or agent | AccountDialog.tsx | screens/accounts/claude/{dialog,api}.rs | same |
-| Agent accounts | AgentAccounts.tsx, AgentFields.tsx | screens/accounts/agents/{accounts,library}.rs | same |
-| Agent catalogue | AgentCatalog.tsx | screens/accounts/agents/catalog.rs | same |
+| Agent accounts | AgentAccounts.tsx, AgentFields.tsx | screens/accounts/agents/{accounts,library}.rs | same; without Node.js, the row, the sheet and the image menu say it, with Check again in the sheet |
+| Agent catalogue | AgentCatalog.tsx | screens/accounts/agents/catalog.rs | same; without Node.js, its page says it, with no install command |
 | Agents view | AgentsView.tsx | screens/accounts/agents/mod.rs | same |
 | Fallback order | RelayOrder.tsx | screens/accounts/claude/relay.rs | same |
 | Automations board | AutomataBoard.tsx | screens/automations/board/ | same |
@@ -101,7 +101,7 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | Notes board | BoardDialog.tsx | screens/board/{sheet,notes}.rs | same |
 | Recap | RecapPage.tsx | screens/board/recap.rs | same |
 | Saved pages | PagesView.tsx | screens/pages/ | same |
-| First start | Onboarding.tsx, Intro.tsx | screens/onboarding/{setup,steps,opening}.rs | same |
+| First start | Onboarding.tsx, Intro.tsx | screens/onboarding/{setup,steps,opening}.rs | same; without Node.js, the tile and its help say it |
 | What is new | WhatsNewDialog.tsx | screens/onboarding/news.rs | same |
 | GitHub star card | StarPrompt.tsx | screens/notices/mod.rs | same |
 | Aquarium | Aquarium.tsx | screens/decoration/aquarium/ | same |
@@ -126,7 +126,7 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | Room of a run: message box | TeamSalon.tsx (GroupComposer) | pipelines/room/mod.rs composer() | same |
 | Back bar over an agent's session, stop button | TeamBar.tsx | pipelines/room/head.rs bar() | same |
 | Terminal panel | TerminalPanel.tsx | screens/terminal/ | same |
-| Browser view | BrowserView.tsx | screens/browser/ | same |
+| Browser view | BrowserView.tsx | screens/browser/ | same; without Node.js, the line under the bar, with Check again on this computer |
 | Browser picture in picture | BrowserPip.tsx | screens/browser/pip.rs | same |
 | Mac apps: bar, card, guide, view | ComputerBar.tsx, ComputerCard.tsx, ComputerGuide.tsx, ComputerView.tsx, ComputerPhase.tsx, AppIcon.tsx | screens/computer/ | same |
 | Changes and line comments | GitCode.tsx, DiffBlock.tsx | screens/git/code/, screens/changes/ | same; a blank line of a diff is named for a screen reader by what a press on it does |

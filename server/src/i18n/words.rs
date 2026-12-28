@@ -272,6 +272,7 @@ pub struct Sessions {
     pub stopping_no_create: &'static str,
     pub claude_missing: &'static str,
     pub provider_missing: fn(&str) -> String,
+    pub provider_needs_node: fn(&str) -> String,
     pub provider_off: fn(&str) -> String,
     pub provider_takes: fn(&str) -> String,
     pub agent_only: &'static str,

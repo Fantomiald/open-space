@@ -69,7 +69,7 @@ The last line matters: without it, Snowkite stops when you close SSH and does no
 
 `OFFICE_ROOTS` is the list of folders sessions may work in, separated by `:`. The folders must exist.
 
-The service does not read your shell's settings (`.bashrc`). Its `PATH` must hold the folder of each program Snowkite runs: your agent (`command -v claude`), and [Node.js](#what-still-needs-nodejs) if you use what needs it. A variable a session needs goes in the file as another `Environment=` line, and its name in `OFFICE_ENV_PASSTHROUGH`. After changing the file, run `systemctl --user daemon-reload`, then `systemctl --user restart snowkite`.
+The service does not read your shell's settings (`.bashrc`). Its `PATH` must hold the folder of each program Snowkite runs: your agent (`command -v claude`), and [Node.js](#what-still-needs-nodejs) if a script, MCP server or agent of your own calls it. A variable a session needs goes in the file as another `Environment=` line, and its name in `OFFICE_ENV_PASSTHROUGH`. After changing the file, run `systemctl --user daemon-reload`, then `systemctl --user restart snowkite`.
 
 | To | Run |
 |---|---|
@@ -164,7 +164,7 @@ mv ~/Library/LaunchAgents/local.atrium.plist ~/snowkite/npm.plist
 3. Write the new service with the block of [Linux](#keep-it-running-on-linux) or [a Mac](#keep-it-running-on-a-mac). If your old file had other lines (`Environment=`, other folders in `OFFICE_ROOTS`, a `PORT`, an `OFFICE_DIR`), put them in the new one.
 4. Check that your sessions are there.
 
-Node.js can stay: see [what still needs it](#what-still-needs-nodejs). If you keep Node.js from a version manager, add its folder to the service's `PATH`.
+Node.js can stay: see [what still needs it](#what-still-needs-nodejs). If you keep Node.js from a version manager and your own scripts, MCP servers or agents call it, add its folder to the service's `PATH`.
 
 To go back, put your copy back and restart:
 
@@ -211,11 +211,11 @@ The server does not. These do, and use the Node.js of the computer, with the Sno
 
 | What | Why | Without Node.js |
 |---|---|---|
-| Codex | Its adapter is a script for Node.js 18 or newer. The `codex` command is needed too. | Codex is not offered. |
-| The browser of a session | It runs through [Playwright's MCP server](https://github.com/microsoft/playwright-mcp), started with `npx`. Chrome or Chromium is needed too. | The session has no browser, and the server's log says why. |
+| Codex | Its adapter is a script for Node.js 18 or newer. The `codex` command is needed too. | Codex stays in the list and says it needs Node.js. |
+| The browser of a session | It runs through [Playwright's MCP server](https://github.com/microsoft/playwright-mcp), started with `npx`: your Node.js (20 or newer) must come with it. Chrome or Chromium is needed too. | The session has no browser for its agent, and its Browser tab says why. |
 | The iOS simulator (Mac with Apple Silicon and Xcode) | [serve-sim](https://github.com/EvanBacon/serve-sim), which shows a device and touches it, is a package for Node.js 20 or newer. The app and the archive for these Macs hold it. | The device does not show, and Snowkite says why. The rest works. |
 | A script of yours (of a trigger or of a pipeline step) that calls `node` or `npm` | It is your command. | It fails, with the shell's message. |
 
 The same goes for an MCP server or an agent of your own that is started with `node` or `npx`. Claude Code, installed with its own installer, needs none.
 
-`npx` and `node` are looked for in the `PATH` Snowkite was started with: that of the service, if you use one. The Snowkite app on a Mac takes the `PATH` of your login shell. Node.js in Debian and Ubuntu's own packages can be too old for the browser; [NodeSource](https://github.com/nodesource/distributions) has recent ones.
+For what Snowkite runs itself (Codex, the browser, the iOS simulator), Node.js is looked for in the `PATH` Snowkite was started with (that of the service, if you use one; the Snowkite app on a Mac takes the `PATH` of your login shell), in `/opt/homebrew/bin` and `/usr/local/bin`, then among the versions installed by nvm, fnm, Volta, asdf and mise. Installed it since? **Check again** looks again. Your own scripts, MCP servers and agents find `node` and `npx` in that `PATH` only. Node.js in Debian and Ubuntu's own packages can be too old for the browser; [NodeSource](https://github.com/nodesource/distributions) has recent ones.

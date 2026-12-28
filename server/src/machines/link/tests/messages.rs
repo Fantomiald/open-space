@@ -285,7 +285,7 @@ fn tells_its_sessions_and_what_it_is_at_each_connection() {
         "commands": [{ "name": "a" }], "folderCommands": { "/home/x": [{ "name": "b" }] },
         "models": [{ "value": "default", "label": "Default", "efforts": ["low"], "fast": true, "description": "d" }],
         "quota": { "fiveHour": 1, "resetsAt": null, "windows": [{ "name": "five_hour", "utilization": 1, "resetsAt": null }], "seenAt": 1 },
-        "preferences": preferences, "workerStatus": { "codex": "ready" },
+        "preferences": preferences, "workerStatus": { "codex": "ready" }, "needsNode": ["browser"],
         "workerDetails": { "codex": { "models": [{ "id": "a", "name": "A" }], "limits": [{ "percent": 1, "windowMinutes": 2, "resetsAt": 3 }], "plan": "p" } },
         "browserAvailable": true, "browsers": { "s1.1": browser }, "device": { "id": "d", "name": "laptop", "scope": scope() }, "version": "2.6.2", "boot": "b",
         "capabilities": ["protocol-1"], "crew": [{ "name": "x" }], "build": "z", "onboarded": true
@@ -295,7 +295,7 @@ fn tells_its_sessions_and_what_it_is_at_each_connection() {
         "t": "machine", "id": M, "sessions": [session(&prefixed("s1"), json!({ "machine": M }))],
         "hello": {
             "claude": { "found": true, "version": "2" }, "roots": hello["roots"], "commands": hello["commands"], "folderCommands": hello["folderCommands"],
-            "models": hello["models"], "quota": hello["quota"], "preferences": shown, "workerStatus": hello["workerStatus"], "workerDetails": hello["workerDetails"],
+            "models": hello["models"], "quota": hello["quota"], "preferences": shown, "workerStatus": hello["workerStatus"], "needsNode": ["browser"], "workerDetails": hello["workerDetails"],
             "browserAvailable": true, "browsers": { prefixed("s1.1"): browser }, "device": { "scope": scope() }
         }
     });

@@ -12,8 +12,8 @@ import { useSessions } from '../state/sessions.ts';
 import { Meter } from './AccountMeter.tsx';
 import { CheckIcon, ChevronDownIcon, ImageIcon, MoreIcon, OffIcon, RefreshIcon, PauseIcon, PowerIcon, RemoveIcon, SettingsIcon, SparklesIcon, StarIcon, TerminalIcon, TypeIcon } from './Icons.tsx';
 import { AgentBadge } from './AgentBadge.tsx';
-import { commandError } from './AgentCatalog.tsx';
-import { withoutAgent } from '../state/agent-catalog.ts';
+import { commandError, NodeText, RecheckButton } from './AgentCatalog.tsx';
+import { lacksNode, withoutAgent } from '../state/agent-catalog.ts';
 import { Modal } from './Modal.tsx';
 import { Row } from './PrefsRow.tsx';
 import { agentRow } from './Accounts.tsx';
@@ -29,18 +29,21 @@ function useAgentStatus(cli: WorkerCli) {
   const preferences = useSessions((s) => s.preferences);
   const status = useSessions((s) => s.workerStatus[cli]);
   const details = useSessions((s) => s.workerDetails[cli]);
+  const needsNode = useSessions((s) => lacksNode(cli, { status: s.workerStatus, needsNode: s.needsNode }));
   const words = t.common.accounts.agents;
   const own = isBuiltIn(cli) ? t.settings.prefs.rows[workerKey(cli)] : words;
   const added = addedAgent(preferences, cli);
   const limit = status === 'ready' ? workerLimit(details) : null;
+  const name = agentName(cli, preferences);
   const missing = (): string => {
+    if (needsNode) return words.needsNode(name);
     if (isBuiltIn(cli)) return t.settings.prefs.rows[workerKey(cli)].missing;
     if (added?.command === undefined) return words.onComputer;
     const parsed = parseCustomCommand(added.command);
     return parsed.ok ? words.notFound : commandError(parsed.error);
   };
   const hint = !agentOn(cli, preferences) ? words.off : status === 'ready' ? words.ready(details?.plan && capitalized(details.plan)) : status === 'signedOut' ? own.signedOut : missing();
-  return { preferences, status, details, limit, hint, name: agentName(cli, preferences) };
+  return { preferences, status, details, limit, hint, name, needsNode };
 }
 
 export function AgentRow({ cli, isDefault, place }: { cli: WorkerCli; isDefault: boolean; place: RelayPlace | null }) {
@@ -52,16 +55,16 @@ export function AgentRow({ cli, isDefault, place }: { cli: WorkerCli; isDefault:
   const close = useCallback(() => setOpen(false), []);
   useDismiss(open, box, close);
   useMenuBelow(open, box, menu);
-  const { preferences, status, details, limit, hint, name } = useAgentStatus(cli);
+  const { preferences, status, details, limit, hint, name, needsNode } = useAgentStatus(cli);
   const added = addedAgent(preferences, cli);
   const words = t.common.accounts;
   const store = useSessions.getState;
   const pick = (action: () => void) => () => { close(); action(); };
-  if (!status && !added) return null;
+  if (!status && !added && !needsNode) return null;
   const usage = agentRow(cli, name, status === 'ready', details, now);
   return (
     <RosterRow
-      id={`setting-agent-${cli}`} badge={<AgentBadge cli={cli} missing={!status} />} name={name} place={place} isDefault={isDefault} meta={hint}
+      id={`setting-agent-${cli}`} badge={<AgentBadge cli={cli} missing={!status} />} name={name} place={place} isDefault={isDefault} meta={<NodeText text={hint} />}
       title={<><b>{name}</b>{isDefault && <span className="cp-accounts__tag">{words.isDefault}</span>}{limit && limit.percent >= 90 && <span className="cp-accounts__tag" data-tone="error">{words.nearLimit}</span>}</>}
       usage={<RosterUsage five={usage.five} longer={usage.longer} />}
       menu={(
@@ -85,7 +88,7 @@ export function AgentRow({ cli, isDefault, place }: { cli: WorkerCli; isDefault:
 
 /** An agent's sheet: its usage, its switch (off, Snowkite never uses it), its model, and an added agent's name and command. */
 function AgentSheet({ cli, isDefault, onClose }: { cli: WorkerCli; isDefault: boolean; onClose: () => void }) {
-  const { preferences, status, details, hint, name } = useAgentStatus(cli);
+  const { preferences, status, details, hint, name, needsNode } = useAgentStatus(cli);
   const words = t.common.accounts.agents;
   const rows = t.settings.prefs.rows;
   const store = useSessions.getState;
@@ -97,7 +100,7 @@ function AgentSheet({ cli, isDefault, onClose }: { cli: WorkerCli; isDefault: bo
   return createPortal(
     <Modal title={name} onClose={onClose}>
       <div className="cp-agent-sheet">
-        <p className="cp-muted">{hint}</p>
+        <p className="cp-muted"><NodeText text={hint} /></p>
         {limits.length > 0 && (
           <div className="cp-agent-sheet__usage">
             {limits.map((limit) => <Meter key={limit.windowMinutes} label={`${rows.codexWorker.window(limit.windowMinutes)} · ${resetLabel(limit.resetsAt, new Date())}`} value={Math.round(limit.resetsAt <= Date.now() ? 0 : limit.percent)} />)}
@@ -122,6 +125,7 @@ function AgentSheet({ cli, isDefault, onClose }: { cli: WorkerCli; isDefault: bo
         <div className="cp-form__actions">
           {added?.command !== undefined && <button type="button" className="cp-button" data-variant="danger" onClick={() => { store().setPreferences(withoutAgent(preferences, cli)); onClose(); }}><RemoveIcon />{words.removeCustom}</button>}
           {status === 'ready' && !isDefault && <button type="button" className="cp-button" onClick={() => store().setPreferences({ defaultProvider: cli })}><StarIcon />{t.common.accounts.makeDefault}</button>}
+          {needsNode && <RecheckButton />}
           <button type="button" className="cp-button" data-variant="primary" data-autofocus onClick={onClose}>{words.done}</button>
         </div>
       </div>
@@ -174,8 +178,9 @@ export function AgentLimitRow() {
 }
 
 /** Why an agent that draws cannot be picked for images, or null when it can. */
-function imageBlock(status: string | undefined, on: boolean): string | null {
+function imageBlock(status: string | undefined, on: boolean, needsNode: boolean): string | null {
   const words = t.common.accounts.agents.images;
+  if (needsNode) return t.onboarding.check.needsNode;
   if (!status) return words.notFound;
   if (!on) return words.off;
   return null;
@@ -192,7 +197,9 @@ export function ImageAgentRows() {
   useDismiss(open, box, close);
   useMenuBelow(open, box, menu);
   const words = t.common.accounts.agents.images;
-  const usable = IMAGE_AGENTS.filter((cli) => !imageBlock(workerStatus[cli], preferences[workerKey(cli)]));
+  const needsNode = useSessions((s) => s.needsNode);
+  const blockOf = (cli: (typeof IMAGE_AGENTS)[number]) => imageBlock(workerStatus[cli], preferences[workerKey(cli)], lacksNode(cli, { status: workerStatus, needsNode }));
+  const usable = IMAGE_AGENTS.filter((cli) => !blockOf(cli));
   const automatic = imageOrder({ ...preferences, imageAgent: 'auto' }, usable).map((cli) => agentName(cli, preferences));
   const wanted = preferences.imageAgent;
   const chosen: ImageAgentChoice = wanted === 'off' || (wanted !== 'auto' && usable.includes(wanted)) ? wanted : 'auto';
@@ -224,7 +231,7 @@ export function ImageAgentRows() {
                 </button>
                 <div className="cp-account__separator" />
                 {IMAGE_AGENTS.map((cli) => {
-                  const blocked = imageBlock(workerStatus[cli], preferences[workerKey(cli)]);
+                  const blocked = blockOf(cli);
                   return (
                     <button key={cli} type="button" role="menuitemradio" aria-checked={chosen === cli} className="cp-account__item" disabled={!!blocked} onClick={() => pick(cli)}>
                       <AgentBadge cli={cli} missing={!workerStatus[cli]} />
