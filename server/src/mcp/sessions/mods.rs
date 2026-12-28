@@ -19,7 +19,8 @@ use crate::mcp::server::{ToolCall, ToolResult, failure, json_text, text};
 use crate::mods::actions::{SAVE, SAVED, actions_of, is_reached, told_actions};
 
 const BUILD_IT_YOURSELF: &str = "Write the mod yourself in `folder`, following `guide` (the CLAUDE.md of the mods folder): mod.json, index.html, then draft: false. \
-Its address, to test it in your browser, is in `.address` there. If you cannot write in that folder, ask the user to allow it.";
+Its address, to test it in your browser, is in `.address` there. If you cannot write in that folder, ask the user to allow it. \
+Once it is ready, tell the user in two or three sentences what it shows, where its data comes from, and where to find it: the Mods button, under its name, with Edit to ask for a change and Settings for its name, its refresh and its keys.";
 
 fn unknown_mod(mods: &[ModInfo]) -> String {
     let ids: Vec<String> = mods.iter().map(|each| each.id.clone()).collect();

@@ -153,6 +153,7 @@ pub struct Prompt {
     pub webhook_data: fn(&str) -> String,
     pub script_output: fn(&str) -> String,
     pub show_result: &'static str,
+    pub mods: fn(&str) -> String,
     pub mention_tool: fn(&str, &str, bool) -> String,
     pub mention_github: fn(&str) -> String,
     pub mac_apps_on: &'static str,

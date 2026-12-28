@@ -38,7 +38,7 @@ pub fn identity_prompt(identity: &Identity<'_>) -> String {
     let user = text::trim(identity.user);
     let mut parts = vec![(prompt.identity)(identity.name, user, text::trim(identity.note), identity.browser, identity.shared, identity.chrome)];
     if identity.pending {
-        parts.extend([(prompt.pending)(user), prompt.show_result.to_owned(), prompt.pull_requests.to_owned()]);
+        parts.extend([(prompt.pending)(user), prompt.show_result.to_owned(), (prompt.mods)(user), prompt.pull_requests.to_owned()]);
     }
     if !identity.workers.is_empty() {
         let (names, gemini, images) = worker_words(identity.workers, identity.image_workers, identity.added_agents);
@@ -226,6 +226,23 @@ mod tests {
         let sentence = &drawn[drawn.find("generate_image").expect("told of the tool")..];
         assert!(sentence[..sentence.find('.').unwrap_or(sentence.len())].contains("Codex"), "{sentence}");
         assert!(!prompt(&[]).contains("generate_image"));
+    }
+
+    /// with the open-space server, is told that a mod is a page of Snowkite, not one of Claude Code's plugins
+    #[test]
+    fn tells_of_the_mods_only_with_the_open_space_server() {
+        let told = |pending| identity_prompt(&Identity { name: "Iris", user: "Max", pending, ..Default::default() });
+        for (language, edit, unnamed) in [("en", "Edit", "the user"), ("fr", "Modifier", "l’utilisateur")] {
+            set_server_language(language);
+            let mods = told(true);
+            for said in ["create_mod", "install_mod", "plugin-authoring", edit, "Max"] {
+                assert!(mods.contains(said), "{language} {said}: {mods}");
+            }
+            assert!(identity_prompt(&Identity { name: "Iris", pending: true, ..Default::default() }).contains(&(st().prompt.mods)(unnamed)));
+            assert!(!told(false).contains("create_mod"), "no tool, no word of it");
+            assert!(!acp_identity_prompt(&AcpIdentity { name: "Iris", provider: "codex", pending: true, ..Default::default() }).contains("create_mod"));
+        }
+        set_server_language("fr");
     }
 
     #[test]

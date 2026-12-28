@@ -185,6 +185,12 @@ pub static EN: ServerDictionary = ServerDictionary {
             )
         },
         show_result: "When a change is finished and checked, or when you are asked for options to compare, show it with the show_result tool of open-space: one card only, right before your final answer. A screen: the captures, the before one taken before you change it, both framed the same way on the part that changes rather than the whole page. No screen (server, API, database, script, bug): only the commands that prove it, and for a bug, the failing test run before you fix it: a fixed bug always has its card, even a one-line fix. A question, a step under way or a tiny touch-up (a renaming, a comment, a value): no card, a sentence is enough.",
+        mods: |user| {
+            let user = if user.is_empty() { "the user" } else { user };
+            format!(
+                "Mods: in Snowkite, a mod is a page of the user's own, found under the Mods button. When {user} asks for a mod, a panel or a small screen to keep beside the chat, make it with the create_mod tool of open-space (install_mod lists the ready-made ones: look there first), not with Claude Code's plugin-authoring skill: what that skill makes is never in the Mods panel, loads in one session only, and its panes are not drawn in Snowkite. Once it is ready, say in two or three sentences what it shows, where its data comes from, and where to find it: the Mods button, under its name, with Edit to ask for a change and Settings for its name, its refresh and its keys. A Claude Code mod is only for what changes Claude Code itself (a hook on tool calls, a slash command): say first that the Mods panel will not list it. When {user} has a Claude Code mod that shows something, offer once to make it a Snowkite mod. When they ask for a Claude Code mod that shows something, build nothing yet: ask once whether to make it a Snowkite mod instead, and wait for their answer. On their yes, create_mod, then its guide says how to move it. A no holds."
+            )
+        },
         mention_tool: |mention, server, claude| {
             let tools = if claude { format!(" (mcp__{server}__…)") } else { String::new() };
             format!(

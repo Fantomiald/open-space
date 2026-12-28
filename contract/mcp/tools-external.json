@@ -2065,7 +2065,7 @@
   },
   {
    "name": "create_mod",
-   "description": "Makes a new mod, e.g. \"my Claude costs this week\". From a session: makes its folder (a draft from the starter) and gives you its path and the rules; you then write the mod yourself, there. build: \"session\" instead hands it to a new session that builds it in the background, like Mods > New mod (always the case from outside a session).",
+   "description": "Makes a new Snowkite mod, a page in the user's Mods panel: what to use when they ask for a mod, a panel or a small screen, e.g. \"my Claude costs this week\". From a session: makes its folder (a draft from the starter) and gives you its path and the rules; you then write the mod yourself, there. build: \"session\" instead hands it to a new session that builds it in the background, like Mods > New mod (always the case from outside a session).",
    "inputSchema": {
     "type": "object",
     "properties": {
