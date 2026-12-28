@@ -1,7 +1,6 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { buildEnv, infoPlist, layOut, isCode, signing, mergeUpdates, missingVariables, devLayout, identity, options, publish } from './package-native.ts';
@@ -274,8 +273,8 @@ test('installers are made on main, on release tags, by hand and for pull request
     assert.doesNotMatch(text, /actions\/cache|rust-cache/, file);
     const listed = [...(/\n {4}paths:\n((?: {6}.*\n)+)/.exec(text)?.[1] ?? '').matchAll(/- '(.+)'/g)].map((found) => found[1]);
     for (const pattern of listed) {
-      const tracked = spawnSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', `:(glob)${pattern}`], { cwd: repository, encoding: 'utf8' });
-      assert.notEqual(tracked.stdout.trim(), '', `${file}: ${pattern} names no file`);
+      const found = globSync(pattern, { cwd: repository, exclude: ['**/target', '**/node_modules'] });
+      assert.notEqual(found.length, 0, `${file}: ${pattern} names no file`);
     }
     assert.ok(listed.includes(`.github/workflows/${file}`), `${file} does not list itself`);
     return listed.filter((each) => !each.startsWith('.github/'));
