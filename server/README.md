@@ -26,10 +26,12 @@ so in one line and go on with the rest; under CI they fail.
 
 `shared/` (crate `shared`) holds the types and the pure rules of the repository's `shared/`: no file, no network. Above it,
 `common/` (crate `common`) holds what the rest stands on (files, settings, keys, processes) and `coding/` (crate `coding`)
-the coding agents and git. `src/` (crate `snowkite-server`, library and program) holds the other parts of the server, one
-folder for each, each saying in its first line what goes there. It re-exports the modules of `common` and `coding`, so a
-path reads `crate::files` or `crate::git` wherever it is written. What the tests of one crate take from a lower one sits
-behind its `testing` feature, which only dev-dependencies turn on. The folders and the libraries are all declared already: a new module adds its files inside its own folder,
+the coding agents and git. Above those two, and apart from each other, `drivers/` (crate `drivers`) holds what drives this
+computer (browser, computer use, simulators, dictation) and `flows/` (crate `flows`) what runs on its own (teams, triggers,
+watched runs). `src/` (crate `snowkite-server`, library and program) holds the other parts of the server, one folder for
+each, each saying in its first line what goes there. It re-exports the modules of the other crates, so a path reads
+`crate::files` or `crate::browser` wherever it is written. What the tests of one crate take from a lower one sits behind its
+`testing` feature, which only dev-dependencies turn on. The folders and the libraries are all declared already: a new module adds its files inside its own folder,
 and changes neither `Cargo.toml`, `lib.rs` nor a `mod.rs` above it.
 
 `src/app/` puts the server together: `hub.rs` holds what every area shares and who is told what, and each file of

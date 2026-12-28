@@ -227,7 +227,7 @@ export interface CommandPostState {
   directories: string[];
   /** what each session changed in its files, as last asked for */
   changes: Record<string, SessionChanges>;
-  /** the sessions' browsers that are running, by browserId: their own and their testers' (see server/src/browser/) */
+  /** the sessions' browsers that are running, by browserId: their own and their testers' (see server/drivers/src/browser/) */
   browsers: Record<string, BrowserState>;
   /** a Chrome to launch was found on the computer */
   browserAvailable: boolean;

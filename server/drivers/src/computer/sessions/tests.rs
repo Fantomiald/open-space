@@ -28,7 +28,7 @@ use super::super::rules::gate::{Bounds, Front, Reading, Refusal, ScreenWindow};
 use super::super::rules::watch::ComputerWatch;
 use super::*;
 
-const FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/fake-computer.mjs");
+const FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../fixtures/fake-computer.mjs");
 
 type App = (&'static str, &'static str);
 const EDIT: App = ("com.apple.TextEdit", "TextEdit");

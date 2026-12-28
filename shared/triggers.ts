@@ -1,5 +1,5 @@
 // The triggers: what starts a session on its own, at a time (cron) or when another program calls Snowkite (webhook).
-// A trigger's run is an ordinary Snowkite session, started the same way as from the page (server/src/automation/triggers/), that
+// A trigger's run is an ordinary Snowkite session, started the same way as from the page (server/flows/src/automation/triggers/), that
 // stands in the server room as a robot. Shared by the server, the page and the open-space MCP server.
 import { CHROME_SERVER, PLAYWRIGHT_SERVER, SHARED_SERVER } from './browser.ts';
 import { isCron } from './cron.ts';
@@ -130,7 +130,7 @@ export type TriggerRunSource = (typeof RUN_SOURCES)[number];
 /**
  * Whether a firing started a session, waits its turn (a webhook trigger's runs all busy), was cancelled while waiting,
  * was skipped (a cron trigger's previous run still works, or the queue is full), or failed (the reason in `error`).
- * `seat`: it waits for a place among the live sessions, all taken (server/src/automation/triggers/seats.rs). `script`: its script runs.
+ * `seat`: it waits for a place among the live sessions, all taken (server/flows/src/automation/triggers/seats.rs). `script`: its script runs.
  */
 export const RUN_OUTCOMES = ['started', 'queued', 'seat', 'script', 'cancelled', 'skipped', 'failed', 'missed'] as const;
 export type TriggerRunOutcome = (typeof RUN_OUTCOMES)[number];

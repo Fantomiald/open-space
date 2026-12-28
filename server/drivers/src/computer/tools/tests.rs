@@ -27,7 +27,7 @@ use super::super::sessions::{
 };
 use super::*;
 
-const FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/fake-computer.mjs");
+const FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../fixtures/fake-computer.mjs");
 
 fn text_edit() -> ComputerApp {
     ComputerApp { bundle_id: "com.apple.TextEdit".into(), name: "TextEdit".into() }

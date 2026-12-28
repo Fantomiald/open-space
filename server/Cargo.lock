@@ -513,6 +513,38 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2"
 
 [[package]]
+name = "drivers"
+version = "0.0.0"
+dependencies = [
+ "base64 0.23.1",
+ "bytes",
+ "coding",
+ "common",
+ "fancy-regex",
+ "futures-util",
+ "h2",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "jiff 1.1.1",
+ "libc",
+ "ring",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "shared",
+ "tempfile",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+ "unicode-normalization",
+ "url",
+ "webpki-roots 1.0.12",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "dyn-clone"
 version = "1.0.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -634,6 +666,27 @@ dependencies = [
  "crc32fast",
  "miniz_oxide",
  "zlib-rs",
+]
+
+[[package]]
+name = "flows"
+version = "0.0.0"
+dependencies = [
+ "base64 0.23.1",
+ "coding",
+ "common",
+ "fancy-regex",
+ "futures-util",
+ "jiff 1.1.1",
+ "libc",
+ "ring",
+ "serde",
+ "serde_json",
+ "shared",
+ "tempfile",
+ "tokio",
+ "unicode-normalization",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2044,7 +2097,9 @@ dependencies = [
  "bytes",
  "coding",
  "common",
+ "drivers",
  "fancy-regex",
+ "flows",
  "futures-util",
  "h2",
  "hkdf",

@@ -90,7 +90,7 @@ const allow: Record<string, string> = JSON.parse(read('scripts/orphans-allow.jso
 const pageSources = filesIn('src', ['.ts', '.tsx']).filter((file) => !file.startsWith('src/i18n/'));
 const pageTexts = pageSources.map(read);
 /** the server's sources but its dictionaries, their tests left out */
-const serverTexts = ['server/src', 'server/common/src', 'server/coding/src', 'server/shared/src'].flatMap((folder) => filesIn(folder, ['.rs']))
+const serverTexts = ['server/src', 'server/common/src', 'server/coding/src', 'server/drivers/src', 'server/flows/src', 'server/shared/src'].flatMap((folder) => filesIn(folder, ['.rs']))
   .filter((file) => !file.startsWith('server/common/src/i18n/') && !/[/_]tests?(\/|\.rs$)/.test(file)).map(read);
 
 const listed = (items: string[]) => items.map((item) => `  ${item}`).join('\n');

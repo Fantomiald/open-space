@@ -45,7 +45,7 @@ pub struct Uploaded {
     pub size: u64,
 }
 
-/// The largest app the server takes, all its files together (`MAX_APP_BYTES`, server/src/simulators/apps/dropped.rs).
+/// The largest app the server takes, all its files together (`MAX_APP_BYTES`, server/drivers/src/simulators/apps/dropped.rs).
 pub const MAX_APP_BYTES: u64 = 1 << 30;
 /// How many files of an app leave at once.
 const SENT_AT_ONCE: usize = 6;

@@ -10,7 +10,7 @@ const LIBRARY = 'server/target/debug/build/tokio/0a1b/out/libtokio.rlib';
 const OWN = 'server/target/debug/build/snowkite-server/2c3d/out/server';
 
 /** what the project's other crates leave in cargo's folder */
-const OWN_CRATES = ['common', 'coding'].map((name) => `server/target/debug/build/${name}/4e5f/out/lib${name}.rlib`);
+const OWN_CRATES = ['common', 'coding', 'drivers', 'flows'].map((name) => `server/target/debug/build/${name}/4e5f/out/lib${name}.rlib`);
 
 beforeEach(() => {
   delete process.env.CI;

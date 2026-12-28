@@ -11,7 +11,7 @@ use snowkite_core::rules::dictation::{DictationModel, speech_type};
 use snowkite_core::state::thread::dictation::Speech;
 use ureq::Agent;
 
-/// Longer than the server gives its own model (server/src/dictation/mod.rs): 60 s to start, 120 s to hear.
+/// Longer than the server gives its own model (server/drivers/src/dictation/mod.rs): 60 s to start, 120 s to hear.
 const HEARD: Duration = Duration::from_secs(200);
 const ANSWERED: Duration = Duration::from_secs(20);
 /// How often an install under way is looked at.

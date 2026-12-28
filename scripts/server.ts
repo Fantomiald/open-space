@@ -255,7 +255,7 @@ function contract(): number {
   return tests.status ?? 1;
 }
 
-const SOURCES = ['server/src', 'server/common/src', 'server/coding/src', 'server/shared/src', 'shared'].map((folder) => path.join(ROOT, folder));
+const SOURCES = ['server/src', 'server/common/src', 'server/coding/src', 'server/drivers/src', 'server/flows/src', 'server/shared/src', 'shared'].map((folder) => path.join(ROOT, folder));
 /** what the program is made of; shared/ holds the page's TypeScript too */
 const COMPILED = /\.(rs|json|toml|applescript)$/;
 

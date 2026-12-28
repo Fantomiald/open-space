@@ -32,4 +32,4 @@ The desktop app passes two variables to the server it starts: `OPEN_SPACE_VAULT`
 
 ## The agents' browser
 
-`OFFICE_CHROME` (read in `server/src/browser/`, not in `server/common/src/base/config.rs`) is the path of the Chromium browser Snowkite launches for agents. When it is set and the file does not exist, no browser is found. When it is not set, Snowkite takes the first one installed among Google Chrome, Chromium, Microsoft Edge and Brave.
+`OFFICE_CHROME` (read in `server/drivers/src/browser/`, not in `server/common/src/base/config.rs`) is the path of the Chromium browser Snowkite launches for agents. When it is set and the file does not exist, no browser is found. When it is not set, Snowkite takes the first one installed among Google Chrome, Chromium, Microsoft Edge and Brave.

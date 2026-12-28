@@ -32,4 +32,4 @@ L'app de bureau passe deux variables au serveur qu'elle lance : `OPEN_SPACE_VAUL
 
 ## Le navigateur des agents
 
-`OFFICE_CHROME` (lue dans `server/src/browser/`, pas dans `server/common/src/base/config.rs`) est le chemin du navigateur Chromium que Snowkite lance pour les agents. Quand elle est fixée et que le fichier n'existe pas, aucun navigateur n'est trouvé. Sans elle, Snowkite prend le premier installé parmi Google Chrome, Chromium, Microsoft Edge et Brave.
+`OFFICE_CHROME` (lue dans `server/drivers/src/browser/`, pas dans `server/common/src/base/config.rs`) est le chemin du navigateur Chromium que Snowkite lance pour les agents. Quand elle est fixée et que le fichier n'existe pas, aucun navigateur n'est trouvé. Sans elle, Snowkite prend le premier installé parmi Google Chrome, Chromium, Microsoft Edge et Brave.

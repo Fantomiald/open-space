@@ -2,20 +2,17 @@
 
 pub use coding::{agents, claude, git};
 pub use common::{base, files, i18n, keys, power, scripts, settings, terminal, usage};
+pub use drivers::{browser, computer, dictation, simulators};
+pub use flows::automation;
 
 pub mod app;
-pub mod automation;
-pub mod browser;
 pub mod cli;
-pub mod computer;
 pub mod devices;
-pub mod dictation;
 pub mod machines;
 pub mod mcp;
 pub mod messengers;
 pub mod mods;
 pub mod sessions;
-pub mod simulators;
 pub mod tools;
 pub mod web;
 

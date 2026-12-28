@@ -32,7 +32,7 @@ export interface Config {
   maxLive: number;
   /** set by OFFICE_MAX_LIVE: the page cannot change it */
   maxLiveLocked?: boolean;
-  /** how long an automaton's run or a pipeline's agent waits for a place among the maxLive ones before it fails (server/src/automation/triggers/seats.rs) */
+  /** how long an automaton's run or a pipeline's agent waits for a place among the maxLive ones before it fails (server/flows/src/automation/triggers/seats.rs) */
   seatWaitMs: number;
   idleMs: number;
   passthrough: string[];

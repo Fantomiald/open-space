@@ -1,7 +1,7 @@
 # Every library the server needs is declared here and in shared/Cargo.toml, so that adding a module touches neither.
 [workspace]
 resolver = "3"
-members = ["coding", "common", "dictation", "shared"]
+members = ["coding", "common", "dictation", "drivers", "flows", "shared"]
 
 [workspace.package]
 version = "0.0.0"
@@ -35,6 +35,13 @@ tempfile = "3"
 # no rt-multi-thread: the server cannot be given a second thread by mistake
 tokio = { version = "1", features = ["fs", "io-std", "io-util", "macros", "net", "process", "rt", "signal", "sync", "time"] }
 trash = "5"
+webpki-roots = "1"
+bytes = "1"
+h2 = "0.4"
+tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
+# ring only: see ring
+rustls = { version = "0.23", default-features = false, features = ["logging", "ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["logging", "ring", "tls12"] }
 libc = "0.2"
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
@@ -70,6 +77,8 @@ workspace = true
 [dependencies]
 common = { path = "common" }
 coding = { path = "coding" }
+drivers = { path = "drivers" }
+flows = { path = "flows" }
 shared = { path = "shared" }
 
 base64.workspace = true
@@ -83,16 +92,16 @@ url.workspace = true
 
 tokio.workspace = true
 futures-util.workspace = true
-bytes = "1"
+bytes.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
 http-body-util.workspace = true
-h2 = "0.4"
-tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
+h2.workspace = true
+tokio-tungstenite.workspace = true
 # ring only, see above
-rustls = { version = "0.23", default-features = false, features = ["logging", "ring", "std", "tls12"] }
-tokio-rustls = { version = "0.26", default-features = false, features = ["logging", "ring", "tls12"] }
-webpki-roots = "1"
+rustls.workspace = true
+tokio-rustls.workspace = true
+webpki-roots.workspace = true
 ring.workspace = true
 p256.workspace = true
 hkdf = "0.13"
@@ -114,6 +123,8 @@ windows-sys.workspace = true
 # the helpers their tests share with the server's
 common = { path = "common", features = ["testing"] }
 coding = { path = "coding", features = ["testing"] }
+drivers = { path = "drivers", features = ["testing"] }
+flows = { path = "flows", features = ["testing"] }
 # time is paused and moved by hand
 tokio = { version = "1", features = ["test-util"] }
 

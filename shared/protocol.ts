@@ -1029,7 +1029,7 @@ export type CacheCostStyle = (typeof CACHE_COST_STYLES)[number];
 export interface ChromeView { url: string; title: string; at: number; picture?: { name: string; url: string; at: number } }
 
 /**
- * Where the sessions reach the user's signed-in accounts: Snowkite's shared browser (server/src/browser/shared/), or the
+ * Where the sessions reach the user's signed-in accounts: Snowkite's shared browser (server/drivers/src/browser/shared/), or the
  * user's own Chrome through the Claude in Chrome extension (`claude --chrome`), which reaches every account it is signed in to.
  */
 export const ACCOUNTS_BROWSERS = ['shared', 'chrome'] as const;

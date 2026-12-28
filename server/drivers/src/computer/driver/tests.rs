@@ -16,7 +16,7 @@ use crate::base::environment::{self, Environment};
 
 use super::*;
 
-pub(super) const FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/fake-computer.mjs");
+pub(super) const FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../fixtures/fake-computer.mjs");
 
 pub(super) struct Sandbox {
     _root: TempDir,
