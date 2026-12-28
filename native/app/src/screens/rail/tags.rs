@@ -7,6 +7,7 @@ use snowkite_core::protocol::{ClientMessage, Preferences, SavedTag, TeamRun};
 use snowkite_core::rules::js;
 use snowkite_core::rules::tags::{MAX_SAVED_TAGS, MAX_TAG, MAX_TAGS, fold_tag, has_tag, is_saved_tag, parse_tags, without_tag};
 use snowkite_core::state::desk::SettingsSection;
+use snowkite_core::state::store::drafts::run_draft;
 use snowkite_core::words::t;
 
 use super::{keep, whole};
@@ -15,7 +16,7 @@ use crate::kit::{Popover, digits, icon_button, ring};
 use crate::theme::{Theme, sizes, tags};
 use crate::{Snowkite, icons};
 
-/// The width of a session's window under which its head shows the first tag, then only how many there are.
+/// The width of the window of a session or of a run under which its head shows the first tag, then only how many there are.
 const FEW: f32 = 832.0;
 const COUNT: f32 = 544.0;
 
@@ -353,7 +354,9 @@ pub fn session_tags(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
     let c = &theme.colors;
     let words = &t().session.detail;
     let hues = tags::session_hues(tags, saved(app));
-    let width = cx.layout_size(&format!("s-{id}")).map_or(f32::INFINITY, |[width, _]| width);
+    // the window of a session, or of a run
+    let window = [id, &run_draft(id)].into_iter().find_map(|id| cx.layout_size(&format!("s-{id}")));
+    let width = window.map_or(f32::INFINITY, |[width, _]| width);
     let edited = app.rail.tags.field.as_ref().filter(|(of, tag, _)| of == id && tags.contains(tag));
     // in a narrow head the first tag alone, in a very narrow one none: how many there are says the rest
     let whole = if width <= COUNT {

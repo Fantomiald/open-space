@@ -1323,3 +1323,20 @@ fn what_the_simulator_asks_of_the_agent_is_written_in_the_field_of_the_room() {
     desk.runs(run(&at_work(), &[], json!({ "ended": true })));
     assert!(!desk.there("simulator-app-fix-lead"));
 }
+
+#[test]
+fn the_tags_of_a_room_make_way_for_its_buttons_however_narrow() {
+    for tags in [json!(["Pipeline build", "PROJ-479"]), json!(["A tag as long as one can write it", "Another one as long as the first"])] {
+        for width in [1440.0, 900.0, 700.0, 560.0, 500.0, 400.0, 320.0] {
+            let mut desk = Desk::new(width, run(&at_work(), &[], json!({ "tags": tags })));
+            desk.draw();
+            let head = desk.rect(&format!("room-head-{RUN}"));
+            let buttons = desk.rect("controls");
+            let tag = |key: &str| key.starts_with(&format!("tags-{RUN}-")) && (key.ends_with("-chip") || key.ends_with("-pile"));
+            let ends = desk.rt.elements().iter().filter(|one| !one.exiting && one.key.as_deref().is_some_and(tag)).map(|one| one.rect[0] + one.rect[2]).fold(0.0, f32::max);
+            assert!(ends > 0.0, "{width}: the tags, or how many there are");
+            assert!(ends <= buttons[0] + 0.5, "{width}: {tags} end at {ends}, the buttons start at {}", buttons[0]);
+            assert!(buttons[0] + buttons[2] <= head[0] + head[2] + 0.5, "{width}: the buttons are in the head");
+        }
+    }
+}

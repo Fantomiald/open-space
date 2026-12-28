@@ -462,6 +462,13 @@ mod tests {
             .expect("the window")
     }
 
+    /// The runtime of the tests stands in for the dialogs, with or without them: only the feature says that the app has the real ones.
+    #[test]
+    fn the_app_is_built_with_the_dialogs_of_the_system() {
+        let rune = include_str!("../../Cargo.toml").lines().skip_while(|line| !line.starts_with("rune = ")).take_while(|line| *line != "] }");
+        assert!(rune.collect::<String>().contains("\"native-file-dialog\""), "choosing a file or a folder would only give an error");
+    }
+
     #[test]
     fn only_http_and_https_links_open() {
         let mut window = Window::new(nowhere().0);
