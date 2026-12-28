@@ -9,6 +9,7 @@ Un mod est une petite page que Snowkite affiche en carte dans un dashboard, ou d
 - `mod.json` : `name` (court, 2 ou 3 mots, sans « mod »), `description` (une ligne, ce qu'on y voit), `icon` (un parmi `puzzle chart bars coins timer list bell calendar star heart bolt globe note terminal trophy shield message hourglass pull-request branch merge commit code bug test robot workflow webhook server database cloud cpu package rocket plug key lock wrench activity gauge trend pie target table layers board dashboard search eye alert inbox mail send tasks ticket flag pin tag bookmark clock alarm folder file book link briefcase building user users bulb brain sparkles palette image camera video music headphones mic game phone monitor card wallet receipt cart store gift home sun moon fire leaf paw coffee food fitness school car plane map compass`), au besoin `logo` (montré à la place de l'icône : le nom d'un service, comme `github`, `slack` ou `stripe`, ou une image PNG du dossier, 96 px, comme `icons/acme.png`), `width` et `height` en pixels (la taille d'ouverture, sans la barre de titre ; 240 à 1280 et 120 à 900 ; la fenêtre prend ensuite la hauteur de son contenu et ne la dépasse jamais, même redimensionnée ; laisse donc le contenu à sa hauteur naturelle, sans `height: 100%` ni `100vh` sur la page ; dans un dashboard, l'utilisateur choisit la taille de la carte, et les graphiques remplissent la hauteur libre, voir « Graphiques »), `draft`, et au besoin :
   - `refresh` : tous les combien la fenêtre rafraîchit le mod, en secondes, parmi `0` (jamais), `60`, `300`, `900`, `1800`, `3600`, `21600`. Choisis-le selon la donnée (des ventes : `900` ; un minuteur : `0`). L'utilisateur le change dans les réglages du mod.
   - `env` : les variables dont la page a besoin (une clé d'API, un identifiant), par exemple `[{ "name": "STRIPE_KEY", "label": "Clé secrète Stripe, dans Développeurs > Clés API" }]`. Le `label` dit à l'utilisateur ce que c'est et où la trouver. Il remplit les valeurs dans les réglages du mod (l'engrenage) ; tu ne les vois jamais.
+  - `files` : des fichiers **hors du dossier du mod** que la page lit et modifie, après l'accord de l'utilisateur (voir « Un fichier hors du dossier »). Seulement si l'utilisateur le demande.
   - `trigger` : l'identifiant d'un déclencheur Snowkite que la page peut lancer (un bouton « Lancer… » qui démarre une session), par exemple `"f0bbff1129e1da16"`. L'identifiant est dans la liste des déclencheurs (outil `list_triggers`). Seulement si l'utilisateur le demande.
   - `pipeline` : l'identifiant d'un pipeline Snowkite (outil `list_pipelines`) que la page peut lancer sur une tâche et suivre en direct (`OpenSpace.launchPipeline`, `OpenSpace.watch('pipeline')`). Seulement si l'utilisateur le demande.
 
@@ -167,6 +168,7 @@ Les composants sont des balises `os-*`. Les données passent en attribut JSON (`
 - `OpenSpace.runTrigger()` : lance le déclencheur nommé dans `trigger` de `mod.json`. Snowkite demande d'abord à l'utilisateur de confirmer ; sans `trigger`, il ne se passe rien. Ne l'appelle que sur un clic.
 - `OpenSpace.launchPipeline('PROJ-1371')` : lance le pipeline nommé dans `pipeline` de `mod.json` sur cette tâche. Snowkite montre la tâche à l'utilisateur et lui demande de confirmer. Le run arrive ensuite dans `watch('pipeline')`. Ne l'appelle que sur un clic.
 - `OpenSpace.draftSession('Corrige le bug du panier…')` : ouvre une nouvelle session de Snowkite avec ce texte déjà écrit dans son champ. Rien ne part : l'utilisateur choisit le dossier et envoie lui-même. 4 000 caractères au plus. Ne l'appelle que sur un clic.
+- `OpenSpace.files.read(nom)`, `OpenSpace.files.write(nom, texte)` : un fichier nommé dans `files` de `mod.json` (voir « Un fichier hors du dossier »).
 - `OpenSpace.watch('connection', …)`, `OpenSpace.connect()`, `OpenSpace.call(opération, arguments)` : un mod branché sur un service (voir « Un service à connecter »).
 - `OpenSpace.toast('Ticket créé', { tone: 'good' })` : le même message bref que ceux de Snowkite, en haut du mod. `tone` : `good`, `bad`, `warn` ou `info` ; `action: { label: 'Réessayer', run: () => … }` ajoute un bouton. C'est là que se dit une action refusée ou ratée, pas dans une ligne rouge au milieu de la page. Ce qui empêche toute la page de s'afficher reste un `<os-error>`, et un champ à remplir se montre à sa place.
 - `OpenSpace.onRefresh(() => …)` : appelé quand la fenêtre rafraîchit le mod (son bouton ↻, ou le rythme `refresh`). Sans lui, la fenêtre recharge la page entière. Recharge tes données dedans, sans effacer ce qui est affiché avant d'avoir la réponse. Renvoie une promesse (une fonction `async`) : le bouton ↻ tourne jusqu'à ce qu'elle se termine. `onRefresh` renvoie de quoi arrêter.
@@ -193,6 +195,104 @@ Tout passe alors par `await OpenSpace.call(opération, arguments)` :
 - Une erreur d'`OpenSpace.call` porte `reason` : `disconnected` ou `failed`, et un `message` déjà écrit pour l'utilisateur. Quand un ticket est refusé faute d'un champ, `fields` donne les champs à remplir.
 - Un agent peut agir à travers le mod (`act_on_mod`): ta page est alors rappelée par `OpenSpace.onRefresh`, et ce qu'il enregistre arrive dans `OpenSpace.store.watch`.
 - Les mods livrés avec Snowkite acceptent aussi une clé collée, déclarée dans `env` : `watch('connection')` donne alors `through` à `keys` au lieu de `account`. N'en ajoute pas dans un nouveau mod.
+
+## Un fichier hors du dossier
+
+Pour qu'une page modifie pour de vrai un réglage qui vit ailleurs (le fichier de configuration d'un outil ou d'un projet), nomme le fichier dans `mod.json` :
+
+```json
+{ "files": [{ "name": "limits", "path": "~/team/limits.json", "label": "Les limites de l'équipe" }] }
+```
+
+`name` : des lettres, des chiffres, `-` et `_`, un par fichier. `path` : un seul fichier, en chemin absolu ou commençant par `~/`, dans un dossier qui existe déjà. `label` : ce que c'est, en quelques mots (80 caractères au plus). 10 fichiers au plus, chacun en texte et de 100 Ko au plus.
+
+La page ne donne jamais un chemin, seulement le `name` :
+
+- `await OpenSpace.files.read('limits')` : le texte du fichier, ou `null` s'il n'existe pas encore.
+- `await OpenSpace.files.write('limits', texte)` : remplace son texte. Lis toujours avant d'écrire.
+
+Une erreur porte `reason` :
+
+- `not-allowed` : l'utilisateur n'a pas (ou plus) autorisé ce fichier, ou la page est ouverte hors de Snowkite.
+- `changed` (à l'écriture) : le fichier a changé depuis sa lecture, rien n'a été écrit. `error.text` est le fichier tel qu'il est maintenant : montre-le et laisse l'utilisateur enregistrer à nouveau.
+- `failed` : le reste, avec un `message` déjà écrit pour l'utilisateur.
+
+Les règles :
+
+- Seulement quand l'utilisateur demande de modifier quelque chose hors du mod, et seulement les fichiers nécessaires.
+- N'écris que sur un clic de l'utilisateur, jamais au chargement, sur une minuterie ou à un rafraîchissement.
+- Ne change que ce que le formulaire montre, garde tout le reste du fichier. Un contenu que la page ne comprend pas : ne l'écrase pas.
+- Jamais de clé ni de mot de passe dans un de ces fichiers.
+- L'accord se donne dans Snowkite, qui montre le vrai chemin de chaque fichier à la place de ta page, et se retire dans les réglages du mod. N'ajoute pas de bouton « Autoriser » à toi.
+- Toujours fermés, inutile de les demander : le dossier de Snowkite (les autres mods compris), `.ssh`, `.gnupg`, `.aws`, `.git`, `.claude`, `.codex`, `LaunchAgents`, `LaunchDaemons`, les fichiers `.env`, `.claude.json`, `.gitconfig`, les fichiers de démarrage du shell (`.zshrc`, `.bash_profile`…), les fichiers exécutables et les dossiers.
+
+Un exemple entier : un réglage d'un fichier JSON, les autres clés gardées.
+
+```html
+<!doctype html>
+<meta charset="utf-8">
+<link rel="stylesheet" href="/mod-kit/kit.css">
+<script src="/mod-kit/kit.js"></script>
+
+<style>form { display: grid; gap: var(--space-2); justify-items: start; }</style>
+<os-loading rows="2"></os-loading>
+<os-error hidden></os-error>
+<form hidden>
+  <label for="limit">Limite</label>
+  <input class="os-input" id="limit" type="number" min="0" required>
+  <button class="os-button" data-variant="primary">Enregistrer</button>
+  <p class="os-note" role="status"></p>
+</form>
+
+<script>
+  const [loading, failure, form] = ['os-loading', 'os-error', 'form'].map((each) => document.querySelector(each));
+  const limit = document.getElementById('limit');
+  const button = form.querySelector('button');
+  const said = form.querySelector('[role=status]');
+  let settings;
+
+  function fail(title, text) {
+    loading.hidden = form.hidden = true;
+    failure.setAttribute('title', title);
+    failure.setAttribute('text', text);
+    failure.hidden = false;
+  }
+  function refused(error) {
+    if (error.reason === 'not-allowed') fail('Pas d\'accès au fichier', 'Autorise-le dans les réglages de ce mod.');
+    else fail('Impossible de lire ou d\'enregistrer le fichier', error.message);
+  }
+  // false si le fichier n'est pas ce que le formulaire modifie : l'enregistrer l'écraserait
+  function show(text) {
+    try { settings = JSON.parse(text ?? '{}'); } catch { settings = null; }
+    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
+      fail('Ce fichier n\'est pas une liste de réglages', 'Il reste tel quel.');
+      return false;
+    }
+    limit.value = settings.limit ?? '';
+    loading.hidden = true;
+    form.hidden = false;
+    return true;
+  }
+  OpenSpace.files.read('limits').then(show, refused);
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const wanted = Number(limit.value);
+    button.disabled = true;
+    said.textContent = 'Enregistrement…';
+    try {
+      // seule cette clé change, les autres restent
+      await OpenSpace.files.write('limits', JSON.stringify({ ...settings, limit: wanted }, null, 2) + '\n');
+      settings.limit = wanted;
+      said.textContent = 'Enregistré.';
+    } catch (error) {
+      if (error.reason !== 'changed') refused(error);
+      else if (show(error.text)) said.textContent = `Le fichier a changé entre-temps : ${wanted} n'est pas enregistré. Voici sa valeur actuelle.`;
+    }
+    button.disabled = false;
+  });
+</script>
+```
 
 ## Exemple complet
 

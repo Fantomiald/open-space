@@ -30,6 +30,19 @@ Quand un fichier du dossier `data/` d'un mod change alors que sa fenêtre est fe
 
 La page d'un mod peut avoir besoin d'une clé ou d'un réglage, une clé d'API par exemple. Tu les remplis dans les **Réglages** du mod, sous **Variables d'environnement**. Snowkite les garde dans son coffre de clés avec la portée « ce mod » (sans coffre, dans `mods-env.json` sous `OFFICE_DIR`), hors du dossier du mod : l'agent qui écrit le mod n'en voit jamais la valeur, et seule la page du mod les reçoit.
 
+## Un mod qui modifie un fichier
+
+Un mod peut porter un vrai formulaire sur un fichier hors de son dossier, un fichier de réglages par exemple. Son `mod.json` nomme chaque fichier, un par un (10 au plus). Demande-le à l'agent qui écrit le mod.
+
+La première fois, la fenêtre du mod montre, à la place de la page, le vrai chemin de chaque fichier (liens suivis) avec ce que le mod en dit. Rien n'est lu ni écrit avant ta réponse :
+
+- **Autoriser** : le mod peut lire et modifier ces fichiers, sans redemander. Un fichier qu'un autre programme lit peut changer ce que fait ce programme. La page du mod peut aussi appeler des adresses web : ce qu'elle lit peut donc quitter ton ordinateur.
+- **Pas maintenant** : la page s'affiche sans accès aux fichiers.
+
+Pour autoriser plus tard ou retirer ton accord, ouvre les **Réglages** du mod, sous **Fichiers**. La question revient quand un chemin change, ou quand un lien mène ailleurs. Un fichier qui a changé depuis que la page l'a lu n'est pas écrasé.
+
+Un mod ne peut jamais ouvrir le dossier de Snowkite (les autres mods compris), ce qui est dans `.ssh`, `.gnupg`, `.aws`, `.git`, `.claude`, `.codex`, `LaunchAgents` ou `LaunchDaemons`, les fichiers `.env`, `.claude.json`, `.gitconfig`, les fichiers de démarrage du shell, les fichiers exécutables ni les dossiers. Aucune liste ne peut nommer tous les fichiers sensibles : lis le chemin avant d'autoriser.
+
 ## Un mod qui lance un déclencheur
 
 Un mod peut nommer un de tes déclencheurs. Sa page demande alors à le lancer, et Snowkite te le demande à chaque fois (« Lancer … ? ») avant de le faire.

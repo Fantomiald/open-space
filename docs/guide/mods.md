@@ -30,6 +30,19 @@ When a file in a mod's `data/` folder changes while its window is closed, Snowki
 
 A mod's page can need a key or a setting, such as an API key. You fill these in the mod's **Settings**, under **Environment variables**. Snowkite keeps them in its keys vault with the scope "this mod" (without a vault, in `mods-env.json` under `OFFICE_DIR`), outside the mod's folder: the agent that writes the mod never sees their values, and only the mod's page gets them.
 
+## A mod that changes a file
+
+A mod can hold a real form on a file outside its own folder, a settings file for example. Its `mod.json` names each file, one by one (10 at most). Ask the agent that writes the mod for it.
+
+The first time, the mod's window shows, in place of the page, the real path of each file (links followed) with what the mod says it is. Nothing is read or written before you answer:
+
+- **Allow**: the mod may read and change these files, without asking again. A file another program reads can change what that program does. The mod's page may also call web addresses, so what it reads can leave your computer.
+- **Not now**: the page shows without access to the files.
+
+To allow later or take your yes back, open the mod's **Settings**, under **Files**. You are asked again when a path changes, or when a link leads somewhere else. A file that changed since the page read it is not written over.
+
+A mod can never open Snowkite's own folder (other mods included), anything in `.ssh`, `.gnupg`, `.aws`, `.git`, `.claude`, `.codex`, `LaunchAgents` or `LaunchDaemons`, `.env` files, `.claude.json`, `.gitconfig`, shell start files, executable files or folders. No list can name every sensitive file: read the path before you allow it.
+
 ## A mod that starts a trigger
 
 A mod can name one of your triggers. Its page then asks to start it, and Snowkite asks you each time ("Start ...?") before it runs.
