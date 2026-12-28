@@ -14,7 +14,7 @@
 <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-blue" alt="MIT licence"></a>
 </p>
 
-<p align="center"><a href="#install"><b>Download</b></a> · <a href="#run-from-source">Run from source</a> · <a href="docs/guide/README.md">User guide</a> · <a href="CHANGELOG.md">Changelog</a> (in French)</p>
+<p align="center"><a href="https://snowkite.dev"><b>snowkite.dev</b></a> · <a href="#install"><b>Download</b></a> · <a href="#run-from-source">Run from source</a> · <a href="docs/guide/README.md">User guide</a> · <a href="CHANGELOG.md">Changelog</a> (in French)</p>
 
 ![Sessions sorted into sections on the left, a session at work in the middle, the changed files on the right](docs/images/sessions.png)
 
