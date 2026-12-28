@@ -146,7 +146,7 @@ mod tests {
 
     use super::*;
     use crate::keys::key_file::KeyFile;
-    use crate::keys::vault::tests::{all, entry, open, pairs, project, secret};
+    use crate::keys::vault::testing::{all, entry, open, pairs, project, secret};
     use crate::keys::vault::{ShelfKind, VaultShelf, read_vault_owners, write_vault_owners};
 
     struct Folders {

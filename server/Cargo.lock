@@ -253,6 +253,56 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 
 [[package]]
+name = "coding"
+version = "0.0.0"
+dependencies = [
+ "agent-client-protocol-schema",
+ "base64 0.23.1",
+ "common",
+ "fancy-regex",
+ "futures-util",
+ "jiff 1.1.1",
+ "libc",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2",
+ "shared",
+ "tempfile",
+ "tokio",
+ "unicode-normalization",
+ "url",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "common"
+version = "0.0.0"
+dependencies = [
+ "base64 0.23.1",
+ "fancy-regex",
+ "futures-util",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "jiff 1.1.1",
+ "libc",
+ "p256",
+ "portable-pty",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2",
+ "shared",
+ "tempfile",
+ "tokio",
+ "trash",
+ "unicode-normalization",
+ "url",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "const-oid"
 version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1992,6 +2042,8 @@ dependencies = [
  "agent-client-protocol-schema",
  "base64 0.23.1",
  "bytes",
+ "coding",
+ "common",
  "fancy-regex",
  "futures-util",
  "h2",
