@@ -14,12 +14,17 @@ fn says(id: &str, since: u64, more: Value) -> Value {
     said
 }
 
+/// A session that asks to run a command.
+fn wants(id: &str) -> Value {
+    asks(id, &json!({ "detail": "npm publish" }))
+}
+
 /// "a" is open; the others are only in the list.
 fn list(others: Vec<Value>) -> Served {
     let mut sessions = vec![session("a", 900, json!({}))];
     sessions.extend(others);
     let mut served = Served::new(sessions, json!({}));
-    served.window.rt.click("a");
+    served.window.rt.update(|app, tx| app.act(tx, |desk| desk.show_alone("a")));
     served.settle();
     assert_eq!(served.window.opened(), Some("a"));
     served.asked();
@@ -87,32 +92,74 @@ impl Served {
 }
 
 #[test]
-fn a_card_comes_after_a_moment_sooner_when_the_session_asks_and_goes_with_the_pointer() {
-    let mut served = list(vec![says("b", 500, json!({})), asks("c", &json!({ "detail": "npm publish" }))]);
+fn a_card_comes_after_a_moment_and_goes_with_the_pointer() {
+    let mut served = list(vec![wants("b")]);
     served.over("b", 100.0);
-    served.pass(360);
+    served.pass(280);
     assert_eq!(served.carded(), None);
     served.pass(40);
     assert_eq!(served.carded().as_deref(), Some("b"));
-    served.pass(200);
-    assert!(served.reads(LONG));
     served.away();
     served.pass(140);
     assert_eq!(served.carded().as_deref(), Some("b"));
     served.pass(40);
     assert_eq!(served.carded(), None);
-
-    served.over("c", 100.0);
-    served.pass(160);
-    assert_eq!(served.carded(), None);
-    served.pass(40);
-    assert_eq!(served.carded().as_deref(), Some("c"));
     assert_eq!(served.window.opened(), Some("a"));
 }
 
 #[test]
+fn an_agent_that_asks_in_a_pipeline_is_answered_from_its_row() {
+    let agent = |id: &str, member: &str| session(id, 100, json!({ "team": { "runId": "r", "teamId": "t", "name": "Release", "member": member } }));
+    let run = json!({ "id": "r", "teamId": "t", "teamName": "Release", "at": 1, "task": "Ship", "leadSessionId": "l",
+        "feed": [{ "id": 1, "at": 2, "kind": "say", "from": "m1", "text": "Half done." }],
+        "members": [{ "memberId": "m1", "name": "Builder", "step": "started", "sessionId": "m" }] });
+    let mut served = list(vec![agent("m", "m1"), agent("l", "lead")]);
+    served.told(&json!({ "t": "teams", "state": { "teams": [], "runs": [run] } }));
+    served.over("run:r", 100.0);
+    served.pass(1000);
+    assert_eq!(served.carded(), None, "what it said is no reason for a card");
+
+    let mut asking = wants("m");
+    (asking["team"], asking["title"]) = (json!({ "runId": "r", "teamId": "t", "name": "Release", "member": "m1" }), json!("Builder of Release"));
+    served.told(&json!({ "t": "session", "session": asking }));
+    served.away();
+    served.pass(200);
+    served.opens("run:r", "m");
+    assert!(served.reads("Builder of Release"));
+}
+
+#[test]
+fn a_long_command_says_how_much_of_it_is_below() {
+    let long = (0..40).map(|n| format!("npm run step-{n}")).collect::<Vec<_>>().join("\n");
+    let mut served = list(vec![asks("b", &json!({ "detail": long }))]);
+    served.opens("b", "b");
+    let below = |served: &Served| served.window.rt.state.questions.below("b");
+    let first = below(&served);
+    assert!(first > 10 && served.reads(&(t().composer.permission.lines_below)(first as f64)), "{first}");
+    let (x, y) = served.middle("ask-b-detail");
+    served.window.rt.wheel(x, y, -5000.0);
+    served.pass(1000);
+    assert_eq!(below(&served), 0);
+
+    let mut served = list(vec![wants("b")]);
+    served.opens("b", "b");
+    assert_eq!(below(&served), 0);
+}
+
+#[test]
+fn it_says_how_many_other_permissions_wait() {
+    let mut asking = wants("b");
+    let mut other = asking["permissions"][0].clone();
+    other["requestId"] = json!("r-2");
+    asking["permissions"].as_array_mut().expect("a list").push(other);
+    let mut served = list(vec![asking]);
+    served.opens("b", "b");
+    assert!(served.reads(&(t().composer.permission.more_pending)(1.0)));
+}
+
+#[test]
 fn a_pointer_that_only_crosses_a_row_opens_nothing() {
-    let mut served = list(vec![says("b", 500, json!({}))]);
+    let mut served = list(vec![wants("b")]);
     served.over("b", 100.0);
     served.pass(200);
     served.away();
@@ -122,7 +169,7 @@ fn a_pointer_that_only_crosses_a_row_opens_nothing() {
 
 #[test]
 fn it_goes_to_the_next_row_at_once_but_stays_for_a_pointer_that_comes_to_it() {
-    let mut served = list(vec![says("b", 500, json!({})), says("c", 400, json!({}))]);
+    let mut served = list(vec![wants("b"), wants("c")]);
     served.opens("b", "b");
     served.over("c", 100.0);
     served.pass(60);
@@ -144,9 +191,9 @@ fn it_goes_to_the_next_row_at_once_but_stays_for_a_pointer_that_comes_to_it() {
 }
 
 #[test]
-fn some_rows_have_no_card() {
+fn a_session_that_asks_nothing_has_no_card_nor_one_that_asks_for_a_key() {
     let secret = json!({ "tool": "os-secret", "detail": "to read the tickets", "secrets": ["JIRA_KEY"] });
-    let mut served = list(vec![says("b", 500, json!({ "lastMessage": "Short." })), asks("k", &secret)]);
+    let mut served = list(vec![says("b", 500, json!({ "unread": true })), asks("k", &secret)]);
     for row in ["a", "b", "k"] {
         served.over(row, 100.0);
         served.pass(1000);
@@ -154,9 +201,6 @@ fn some_rows_have_no_card() {
         served.away();
         served.pass(200);
     }
-    // a short answer not read yet has one: it can be marked as seen
-    served.told(&json!({ "t": "session", "session": says("b", 500, json!({ "lastMessage": "Short.", "lastSeq": 9 })) }));
-    served.opens("b", "b");
 }
 
 #[test]
@@ -168,17 +212,17 @@ fn one_question_with_one_choice_is_answered_by_the_click_and_opens_nothing() {
     served.button("Yes");
     assert_eq!(served.of_kind("reply"), [json!({ "t": "reply", "sessionId": "b", "requestId": "r-b", "answers": { "Ship it?": "Yes" } })]);
     assert_eq!(served.window.opened(), Some("a"));
-    // the session goes on: the card tells what it said
+    // the session goes on: nothing is asked any more
     served.told(&json!({ "t": "session", "session": says("b", 500, json!({ "state": "work" })) }));
     served.pass(100);
-    assert!(served.reads(LONG));
+    assert_eq!(served.carded(), None);
 }
 
 #[test]
 fn a_click_too_soon_answers_nothing() {
     let mut served = list(vec![asks("b", &json!({ "tool": "AskUserQuestion", "questions": [question("Ship it?")] }))]);
     served.over("b", 100.0);
-    served.pass(250);
+    served.pass(350);
     served.button("Yes");
     assert_eq!(served.of_kind("reply"), Vec::<Value>::new());
 }
@@ -210,13 +254,13 @@ fn a_permission_is_refused_or_always_allowed_there() {
 
 #[test]
 fn the_keyboard_opens_it_goes_in_it_and_comes_back() {
-    let mut served = list(vec![asks("b", &json!({ "tool": "AskUserQuestion", "questions": [question("Ship it?")] })), says("c", 400, json!({}))]);
-    let first = served.rows().iter().position(|row| row == "b").expect("its row");
-    assert_eq!(first, 0, "what asks comes first");
+    let mut served = list(vec![asks("b", &json!({ "tool": "AskUserQuestion", "questions": [question("Ship it?")] })), wants("c")]);
+    assert_eq!(served.rows()[..3], ["b", "c", "a"], "what asks comes first");
     served.window.rt.click("a");
     served.settle();
     served.window.rt.update(|_, tx| tx.focus("list", false));
     served.settle();
+    served.press(Key::Up);
     served.press(Key::Up);
     assert_eq!(served.window.rt.state.sessions.cursor.as_deref(), Some("b"));
     assert_eq!(served.carded().as_deref(), Some("b"), "at once");
@@ -233,16 +277,15 @@ fn the_keyboard_opens_it_goes_in_it_and_comes_back() {
     assert_eq!(served.window.opened(), Some("a"), "Escape closed the card alone");
     // a row without a card takes the one before away
     served.press(Key::Down);
-    served.press(Key::Down);
     assert_eq!(served.carded().as_deref(), Some("c"));
-    served.press(Key::Up);
+    served.press(Key::Down);
     served.pass(200);
     assert_eq!(served.carded(), None);
 }
 
 #[test]
 fn escape_closes_it_before_anything_else_wherever_the_keyboard_is() {
-    let mut served = list(vec![says("b", 500, json!({}))]);
+    let mut served = list(vec![wants("b")]);
     served.told(&json!({ "t": "session", "session": session("a", 900, json!({ "state": "work", "busySince": 900 })) }));
     served.window.rt.update(|_, tx| tx.focus_in("s-a", "message", false));
     served.settle();
@@ -258,118 +301,8 @@ fn escape_closes_it_before_anything_else_wherever_the_keyboard_is() {
 }
 
 #[test]
-fn a_reply_is_sent_with_enter() {
-    let mut served = list(vec![says("b", 500, json!({}))]);
-    served.opens("b", "b");
-    served.window.rt.click("card-reply");
-    served.settle();
-    served.away();
-    served.pass(1000);
-    assert_eq!(served.carded().as_deref(), Some("b"), "a click in it holds it");
-    served.press(Key::Enter);
-    assert_eq!(served.of_kind("send"), Vec::<Value>::new());
-    served.write("Go on");
-    assert_eq!(served.window.rt.state.state.store.drafts().read("b"), "Go on");
-    served.press(Key::Enter);
-    assert_eq!(served.of_kind("send"), [json!({ "t": "send", "sessionId": "b", "text": "Go on" })]);
-    assert_eq!(served.carded(), None);
-    assert_eq!((served.window.rt.state.message_box.text("b"), served.window.rt.state.state.store.drafts().read("b")), ("", ""));
-    assert_eq!(served.window.opened(), Some("a"));
-}
-
-#[test]
-fn a_reply_the_server_cannot_take_stays_and_one_it_never_got_comes_back() {
-    let mut served = list(vec![says("b", 500, json!({}))]);
-    served.opens("b", "b");
-    served.window.rt.click("card-reply");
-    served.settle();
-    served.write("Go on");
-    served.up.store(false, std::sync::atomic::Ordering::SeqCst);
-    served.window.rt.update(|app, tx| app.hear(News::Gone, tx));
-    served.settle();
-    served.press(Key::Enter);
-    assert_eq!(served.of_kind("send"), Vec::<Value>::new());
-    assert_eq!(served.carded().as_deref(), Some("b"));
-    assert_eq!(served.window.rt.state.message_box.text("b"), "Go on");
-    assert!(!served.window.rt.state.state.desk.ui().toasts.is_empty(), "and it is said");
-
-    // sent, then the connection drops before the session showed it
-    served.up.store(true, std::sync::atomic::Ordering::SeqCst);
-    served.told(&json!({ "t": "hello", "sessions": [session("a", 900, json!({})), says("b", 500, json!({}))] }));
-    served.press(Key::Enter);
-    assert_eq!(served.of_kind("send").len(), 1);
-    assert_eq!(served.carded(), None);
-    served.window.rt.update(|app, tx| app.hear(News::Gone, tx));
-    served.settle();
-    assert_eq!(served.window.rt.state.message_box.text("b"), "Go on");
-}
-
-#[test]
-fn seen_clears_the_mark_and_is_not_offered_once_read() {
-    let mut served = list(vec![says("b", 500, json!({ "unread": true }))]);
-    served.opens("b", "b");
-    assert!(served.reads(t().session.list.seen));
-    served.all_sent();
-    served.button(t().session.list.mark_read);
-    assert_eq!(served.of_kind("seen"), [json!({ "t": "seen", "sessionId": "b", "seq": 5 })]);
-    assert_eq!(served.carded(), None);
-
-    served.told(&json!({ "t": "session", "session": says("b", 500, json!({})) }));
-    served.away();
-    served.pass(200);
-    served.opens("b", "b");
-    assert!(!served.reads(t().session.list.seen));
-}
-
-#[test]
-fn its_last_answer_is_read_whole_with_its_result_card() {
-    let mut served = list(vec![says("b", 500, json!({}))]);
-    served.opens("b", "b");
-    assert_eq!(served.of_kind("log"), [json!({ "t": "log", "sessionId": "b", "after": 0 })]);
-    let events = json!([
-        { "seq": 1, "at": 1, "ev": { "k": "start", "text": "Make it fast" } },
-        { "seq": 2, "at": 2, "ev": { "k": "files", "who": "chef", "files": [], "result": { "title": "Half the time", "labels": [], "checks": [{ "command": "npm test", "status": "passed" }] } } },
-        { "seq": 3, "at": 3, "ev": { "k": "say", "who": "chef", "text": "All of it, told whole." } },
-    ]);
-    served.told(&json!({ "t": "log", "sessionId": "b", "events": events }));
-    let read = [served.reads("All of it, told whole."), served.reads("Half the time"), served.window.rt.presented("card-b-prose").is_some()];
-    assert_eq!(read, [true; 3]);
-}
-
-#[test]
-fn a_pipeline_shows_its_last_post_and_is_answered_in_its_room() {
-    let agent = |id: &str, member: &str| session(id, 100, json!({ "team": { "runId": "r", "teamId": "t", "name": "Release", "member": member } }));
-    let run = |ended: bool| {
-        json!({ "id": "r", "teamId": "t", "teamName": "Release", "at": 1, "task": "Ship", "leadSessionId": "l", "ended": ended,
-        "feed": [{ "id": 1, "at": 2, "kind": "say", "from": "m1", "text": "Half done." }, { "id": 2, "at": 3, "kind": "user", "text": "Good" }],
-        "members": [{ "memberId": "m1", "name": "Builder", "step": "started", "sessionId": "m" }] })
-    };
-    let mut served = list(vec![agent("m", "m1"), agent("l", "lead")]);
-    served.told(&json!({ "t": "teams", "state": { "teams": [], "runs": [run(false)] } }));
-    served.over("run:r", 100.0);
-    served.pass(500);
-    assert!(served.carded().is_some());
-    assert!(served.reads("Half done.") && served.reads("Builder"));
-    served.window.rt.click("card-reply");
-    served.settle();
-    served.write("Ship it");
-    served.press(Key::Enter);
-    assert_eq!(served.of_kind("teamSay"), [json!({ "t": "teamSay", "runId": "r", "text": "Ship it" })]);
-
-    // what one of its agents asks comes first, with its name
-    let mut asking = asks("m", &json!({ "detail": "npm publish" }));
-    (asking["team"], asking["title"]) = (json!({ "runId": "r", "teamId": "t", "name": "Release", "member": "m1" }), json!("Builder of Release"));
-    served.told(&json!({ "t": "session", "session": asking }));
-    served.away();
-    served.pass(200);
-    served.opens("run:r", "m");
-    assert!(served.reads("Builder of Release"));
-    assert!(served.window.rt.presented("card-reply").is_none());
-}
-
-#[test]
 fn a_scroll_of_the_list_closes_it_and_that_of_the_open_session_does_not() {
-    let mut served = list((0..60).map(|n| says(&format!("n{n}"), 500 - n, json!({}))).collect());
+    let mut served = list((0..60).map(|n| wants(&format!("n{n}"))).collect());
     served.opens("n1", "n1");
     served.window.rt.wheel(900.0, 400.0, -200.0);
     served.pass(500);
@@ -394,22 +327,24 @@ fn a_scroll_of_the_list_closes_it_and_that_of_the_open_session_does_not() {
 #[test]
 fn at_the_bottom_of_the_window_it_is_whole_beside_its_row() {
     let long = (0..80).map(|n| format!("Line {n} of what it said.\n\n")).collect::<String>();
-    let mut served = list((0..60).map(|n| says(&format!("n{n}"), 500 - n, json!({ "lastMessage": long }))).collect());
+    let mut served = list((0..60).map(|n| asks(&format!("n{n}"), &json!({ "detail": long }))).collect());
     let row = served.rows().into_iter().rfind(|row| served.window.rt.presented(row).is_some_and(|shown| shown.0[1] + shown.0[3] <= 790.0)).expect("a row at the bottom");
     served.opens(&row, &row);
     let ([left, _, wide, _], [x, y, w, h]) = (served.rect(&row), served.rect(CARD));
     assert!((x - (left + wide + 8.0)).abs() <= 1.0, "{x} beside {}", left + wide);
-    assert!((w - 368.0).abs() < 1.0 && h <= 320.0 && y >= 12.0 && y + h <= 788.5, "{:?}", [x, y, w, h]);
-    let [_, reply, _, height] = served.rect("card-reply");
-    assert!(reply > y && reply + height <= y + h, "the field is always in sight");
+    assert!((w - 368.0).abs() < 1.0 && h <= 512.0 && y >= 12.0 && y + h <= 788.5, "{:?}", [x, y, w, h]);
+    let [_, allow, _, height] = served.rect(&format!("ask-{row}-allow"));
+    assert!(allow > y && allow + height <= y + h, "its buttons are always in sight");
 }
 
 #[test]
 fn a_click_elsewhere_or_what_covers_the_list_closes_it() {
-    let mut served = list(vec![says("b", 500, json!({}))]);
+    let mut served = list(vec![wants("b")]);
     served.opens("b", "b");
-    served.window.rt.click("card-reply");
-    served.pass(100);
+    served.window.rt.click("ask-b-detail");
+    served.away();
+    served.pass(1000);
+    assert_eq!(served.carded().as_deref(), Some("b"), "a click in it holds it");
     served.window.rt.pointer_down(900.0, 300.0);
     served.window.rt.pointer_up(900.0, 300.0);
     served.settle();
@@ -420,14 +355,14 @@ fn a_click_elsewhere_or_what_covers_the_list_closes_it() {
     served.settle();
     assert_eq!((served.carded(), served.window.opened()), (None, Some("b")));
 
-    let mut served = list(vec![says("b", 500, json!({}))]);
+    let mut served = list(vec![wants("b")]);
     served.opens("b", "b");
     served.window.rt.update(|app, tx| app.act(tx, |desk| desk.open_settings(true, None, None)));
     served.settle();
     assert_eq!(served.carded(), None);
 
     // its session goes
-    let mut served = list(vec![says("b", 500, json!({}))]);
+    let mut served = list(vec![wants("b")]);
     served.opens("b", "b");
     served.told(&json!({ "t": "hello", "sessions": [session("a", 900, json!({}))] }));
     assert_eq!(served.carded(), None);
@@ -435,18 +370,20 @@ fn a_click_elsewhere_or_what_covers_the_list_closes_it() {
 
 #[test]
 fn every_control_of_the_card_has_a_name() {
-    let mut served = list(vec![says("b", 500, json!({ "unread": true }))]);
+    let mut served = list(vec![wants("b")]);
     served.opens("b", "b");
-    let words = &t().session.list;
+    let words = &t().composer.permission;
     assert!(served.window.rt.elements().iter().any(|element| element.key.as_deref() == Some(CARD) && element.label.as_deref() == Some("Title b")));
-    for (role, name) in [("textbox", (words.reply_to)("Title b")), ("button", words.mark_read.to_owned())] {
-        assert_eq!(served.window.rt.find_all_by_role(role, &name).len(), 1, "{role} {name}");
+    for (role, name) in [("button", words.yes), ("button", words.no), ("button", words.always)] {
+        assert_eq!(served.window.rt.find_all_by_role(role, name).len(), 1, "{role} {name}");
     }
 }
 
 #[test]
 fn over_the_title_it_opens_as_over_the_rest_of_the_row() {
-    let mut served = list(vec![says("b", 500, json!({ "title": "A title too long for the list, whatever the width it was dragged to" }))]);
+    let mut asking = wants("b");
+    asking["title"] = json!("A title too long for the list, whatever the width it was dragged to");
+    let mut served = list(vec![asking]);
     let [x, y, w, h] = served.rect("b-title");
     served.point(x + w / 2.0, y + h / 2.0);
     served.pass(900);
@@ -456,7 +393,7 @@ fn over_the_title_it_opens_as_over_the_rest_of_the_row() {
 #[test]
 fn what_is_opened_large_from_it_takes_its_place_and_closes() {
     use crate::screens::shared::media::{Kind, Original, Source, Viewed, open};
-    let mut served = list(vec![says("b", 500, json!({}))]);
+    let mut served = list(vec![wants("b")]);
     served.opens("b", "b");
     served.window.rt.update(|app, tx| {
         let film = Viewed {
@@ -477,29 +414,6 @@ fn what_is_opened_large_from_it_takes_its_place_and_closes() {
     served.window.rt.click("viewer-close");
     served.pass(500);
     assert!(served.window.rt.presented("viewer-close").is_none());
-}
-
-#[test]
-fn a_mention_is_offered_in_the_conversation_after_a_word_left_in_a_card() {
-    let left = ["b", "c", "d", "e"];
-    let mut served = list(left.map(|id| says(id, 500, json!({ "title": format!("Vérification {id}") }))).to_vec());
-    for id in left {
-        served.opens(id, id);
-        served.window.rt.click("card-reply");
-        served.settle();
-        served.write("x");
-        served.window.rt.update(|app, tx| {
-            crate::screens::sessions::card::close(app, tx);
-        });
-        served.settle();
-        served.away();
-        served.pass(300);
-    }
-    served.window.rt.click("field-a");
-    served.settle();
-    served.write("va voir @Vér");
-    served.settle();
-    assert!(served.reads("@Vérification b"), "{:?}", served.window.rt.state.message_box.text("a"));
 }
 
 #[test]

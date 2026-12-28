@@ -5,6 +5,7 @@ import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useNow } from '../lib/useNow.ts';
 import { permissionTitle } from '../state/labels.ts';
 import { lastDay, recapEmpty, recapOf, runKey, type RecapAsk, type RecapFailure, type RecapFinished } from '../state/recap.ts';
+import { choiceLabel } from '../state/row-answer.ts';
 import { useSessions } from '../state/sessions.ts';
 import { dayLabel, TriggerIcon } from './AutomataDialog.tsx';
 import { AutomatonIcon, CheckIcon, CloseIcon, FailedIcon, HandIcon, PermissionIcon, QuestionIcon, RefreshIcon, SendUpIcon } from './Icons.tsx';
@@ -14,7 +15,6 @@ import { useAnswerButtons } from './useAnswerButtons.ts';
 import { useCan } from './useCan.ts';
 
 const DISMISSED = 'automata-dismissed';
-const RECOMMENDED = /\s*\((?:recommended|recommandé|conseillé)\)\s*$/i;
 
 const openSession = (id: string) => { const state = useSessions.getState(); state.setView('focus'); state.show(id); };
 const clockOf = (at: number, now: number) => (new Date(at).toDateString() === new Date(now).toDateString() ? formatClock(at) : dayLabel(at, now));
@@ -147,7 +147,7 @@ function QuestionAsk({ ask }: { ask: Extract<RecapAsk, { kind: 'question' }> }) 
       <div className="cp-recap__options" data-count={options.length}>
         {options.map(({ label, description }) => (
           <button key={label} type="button" className="cp-recap__option" disabled={buttons.disabled} onClick={() => answer(label)}>
-            <b>{label.replace(RECOMMENDED, '')}{RECOMMENDED.test(label) && <small>{words.recommended}</small>}</b>
+            <b>{choiceLabel(label)}{choiceLabel(label) !== label && <small>{words.recommended}</small>}</b>
             {description && <span>{description}</span>}
           </button>
         ))}

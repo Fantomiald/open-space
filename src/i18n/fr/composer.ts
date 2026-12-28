@@ -237,6 +237,7 @@ export const composer = {
     useMacApps: 'Utiliser les apps du Mac (à autoriser sur le Mac)',
     connectTool: 'Connecter un outil',
     morePending: (count: number) => `et ${plural(count, 'autre', 'autres')} en attente`,
+    linesBelow: (count: number) => `encore ${plural(count, 'ligne', 'lignes')}, fais défiler`,
     yes: 'Autoriser',
     no: 'Refuser',
     alwaysTitle: 'Jusqu’à la fin de la session, sans rien écrire dans tes réglages',

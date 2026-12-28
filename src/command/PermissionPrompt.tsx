@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { PermissionDecision, PermissionPrompt as Prompt, SessionInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { permissionTitle } from '../state/labels.ts';
@@ -7,7 +8,7 @@ import { SessionPin } from './SessionFace.tsx';
 import { useAnswerButtons } from './useAnswerButtons.ts';
 
 /** A tool call waiting for yes / no / always, with the exact command or path it is about. Mount with `key={prompt.requestId}`. */
-export function PermissionPrompt({ sessionId, prompt, more, session }: { sessionId: string; prompt: Prompt; more?: number; session?: SessionInfo }) {
+export function PermissionPrompt({ sessionId, prompt, more, session, inCard = false }: { sessionId: string; prompt: Prompt; more?: number; session?: SessionInfo; inCard?: boolean }) {
   const answerPermission = useSessions((s) => s.answerPermission);
   const buttons = useAnswerButtons();
   const words = t.composer.permission;
@@ -22,7 +23,7 @@ export function PermissionPrompt({ sessionId, prompt, more, session }: { session
       </div>
       {prompt.reason && <p className="cp-permission__reason">{prompt.reason}</p>}
       {prompt.cause && <p className="cp-permission__cause">{prompt.cause}</p>}
-      {prompt.diff ? <div className="cp-permission__diff"><EditDiff diff={prompt.diff} /></div> : <pre className="cp-permission__detail">{prompt.detail}</pre>}
+      {prompt.diff ? <div className="cp-permission__diff"><EditDiff diff={prompt.diff} /></div> : <Detail text={prompt.detail} counted={inCard} />}
       <div className="cp-permission__actions">
         <button type="button" className="cp-button" data-variant="primary" disabled={buttons.disabled} onClick={() => answer('allow')}>{words.yes}</button>
         <button type="button" className="cp-button" disabled={buttons.disabled} onClick={() => answer('deny')}>{words.no}</button>
@@ -34,5 +35,22 @@ export function PermissionPrompt({ sessionId, prompt, more, session }: { session
       </div>
       {scope && <p className="cp-permission__always">{scope}</p>}
     </div>
+  );
+}
+
+function Detail({ text, counted }: { text: string; counted: boolean }) {
+  const box = useRef<HTMLPreElement>(null);
+  const [below, setBelow] = useState(0);
+  const count = () => {
+    const { current } = box;
+    if (!current || !counted) return;
+    setBelow(Math.round((current.scrollHeight - current.clientHeight - current.scrollTop) / Number.parseFloat(getComputedStyle(current).lineHeight)));
+  };
+  useLayoutEffect(count);
+  return (
+    <>
+      <pre ref={box} className="cp-permission__detail" onScroll={count}>{text}</pre>
+      {below > 0 && <p className="cp-permission__below">{t.composer.permission.linesBelow(below)}</p>}
+    </>
   );
 }

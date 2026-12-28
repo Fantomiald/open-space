@@ -85,6 +85,13 @@ fn command(request: &str, detail: &str, more: Value) -> Value {
     with(json!({ "requestId": request, "who": "chef", "tool": "Bash", "detail": detail, "canAlways": false }), more)
 }
 
+impl super::Questions {
+    /// The lines of the command of a session that are still to be scrolled to.
+    pub(crate) fn below(&self, id: &str) -> usize {
+        self.asked.get(id).map_or(0, |asked| asked.below)
+    }
+}
+
 fn question(text: &str, header: &str, labels: &[&str], several: bool) -> Value {
     let options: Vec<Value> = labels.iter().map(|label| json!({ "label": label, "description": format!("about {label}") })).collect();
     json!({ "question": text, "header": header, "options": options, "multiSelect": several })

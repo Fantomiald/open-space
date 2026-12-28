@@ -1,6 +1,6 @@
 //! A tool call waiting for yes, no or always, with the exact command, path or change it is about.
 
-use rune::{Color, El, ScrollSpec, Shadow, Span, TextStyle, Tx, col, el, rich, row, text};
+use rune::{Color, El, ScrollPos, ScrollSpec, Shadow, Span, TextStyle, Tx, col, el, rich, row, text};
 use rune_kit::syntax::{Highlighter, Paint, Syntax, lang_for_path};
 use snowkite_core::protocol::{FileDiff, PermissionDecision, PermissionPrompt, Session};
 use snowkite_core::state::list::labels::permission_title;
@@ -48,7 +48,7 @@ pub(super) fn prompt(app: &Snowkite, session: &Session, prompt: &PermissionPromp
         .mb(sizes::SPACE_2)
         .children((!in_card).then(|| session_pin(&format!("{base}-pin"), session, app.state.store.seen(), false, None, false, theme)))
         .child(text(title.to_owned()).font(TextStyle::new(sizes::TEXT_XS, sizes::SEMIBOLD)).color(c.text).truncate().shrink())
-        .children((more > 0 && !in_card).then(|| text((said.more_pending)(more as f64)).font(sizes::SMALL).color(c.text_muted)));
+        .children((more > 0).then(|| text((said.more_pending)(more as f64)).font(sizes::SMALL).color(c.text_muted)));
     let about = |name: &str, words_: &Option<String>, color| {
         let said = words_.as_ref().filter(|said| !said.is_empty())?;
         let said = words(said.clone(), sizes::BODY, color).selectable(true);
@@ -68,6 +68,7 @@ pub(super) fn prompt(app: &Snowkite, session: &Session, prompt: &PermissionPromp
                 .py(sizes::SPACE_2)
                 .scroll(ScrollSpec::default())
                 .child(command);
+            let command = if in_card { counted(command, id, request) } else { command };
             col().w_full().radius(sizes::RADIUS_SM).clip_rounded(sizes::RADIUS_SM).fill(c.canvas).box_shadow(hairline(theme)).child(command)
         }
     };
@@ -86,8 +87,21 @@ pub(super) fn prompt(app: &Snowkite, session: &Session, prompt: &PermissionPromp
         .children(about("reason", &prompt.reason, c.text))
         .children(about("cause", &prompt.cause, c.text_secondary))
         .child(what)
+        .children(
+            asked(app, id, request).filter(|asked| in_card && asked.below > 0).map(|asked| words((said.lines_below)(asked.below as f64), sizes::CAPTION, c.text_muted).mt(6.0)),
+        )
         .child(actions(buttons.into_iter().chain(always).map(|button| button.build(theme))).mt(10.0))
         .children(scope.map(|scope| words(scope, sizes::CAPTION, c.text_muted).mt(6.0)))
+}
+
+/// Counts the lines of a command that are still to be scrolled to.
+fn counted(command: El, id: &str, request: &str) -> El {
+    let (id, request) = (id.to_owned(), request.to_owned());
+    command.on_scroll_offset_state(move |app: &mut Snowkite, at: ScrollPos, _: &mut Tx| {
+        if let Some(asked) = asked_mut(app, &id, &request) {
+            asked.below = ((at.max[1] - at.offset[1]) / (sizes::TEXT_XS * sizes::LEADING)).round().max(0.0) as usize;
+        }
+    })
 }
 
 /// The change a call would make to a file, line by line (`EditDiff` of `DiffBlock.tsx`).

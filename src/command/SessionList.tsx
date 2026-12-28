@@ -36,14 +36,15 @@ import { useMenuBelow } from './useMenuBelow.ts';
 import { SessionPin, StatusPin } from './SessionFace.tsx';
 import { peopleOf, runLabel } from './TeamSalon.tsx';
 import { ScrollingName } from './ScrollingName.tsx';
+import { RowAnswers } from './RowAnswers.tsx';
 import { RowCard, useRowCard } from './RowCard.tsx';
 import { SessionLine, TagDots } from './SessionLine.tsx';
+import { lineAbove } from '../state/row-answer.ts';
 import { askerOf, sessionLine } from '../state/session-line.ts';
 import { MachineBadge, MachineOffline } from './MachineBadge.tsx';
 import { ListSkeleton } from './Skeleton.tsx';
 
 const AGENTS_SHOWN = 3;
-const SHORT_LINE = 36;
 const LIST_WIDTH = { min: 220, max: 480 };
 
 type Carried = { kind: 'session' | 'section'; id: string };
@@ -202,25 +203,26 @@ export function SessionList() {
 
   const keep = (id: string) => { const { tabs, sessions: all, keepTab } = useSessions.getState(); keepTab(tabFor(tabs, all, id)); };
   const card = useRowCard();
-  const cardOf = (session: SessionInfo): [string | undefined, boolean] => {
-    if (!wide || touch || openIds.includes(session.id)) return [undefined, false];
-    const own = session.team ? Object.values(sessions).filter((each) => each.team?.runId === session.team?.runId) : [session];
-    const found = askerOf(own);
-    if (found) return openIds.includes(found.id) ? [undefined, false] : [found.id, true];
-    const more = session.team ? !!runs.find((run) => run.id === session.team?.runId)?.feed?.some((post) => post.text && (post.kind === 'say' || post.kind === 'message')) : session.lastMessage.length > SHORT_LINE || attentionKind(session, seen) !== null;
-    return [more && !session.permissions.length ? session.id : undefined, false];
+  const answersInRow = !wide || touch;
+  const asker = (session: SessionInfo) => {
+    const found = askerOf(session.team ? Object.values(sessions).filter((each) => each.team?.runId === session.team?.runId) : [session]);
+    return found && !away(found) && !(wide && (openIds.includes(session.id) || openIds.includes(found.id))) ? found : undefined;
   };
+  const layout = answersInRow ? groups.flatMap((group) => (folded.includes(group.key) ? [] : group.sessions.map((session) => `${session.id}${asker(session)?.permissions[0]?.requestId ?? ''}`))).join() : '';
   const row = (session: SessionInfo) => {
     const status = sessionStatus(session, seen);
     const kind = attentionKind(session, seen);
     const elapsed = now - (isWorking(session) ? session.busySince ?? session.stateSince : session.stateSince);
     const pin = isPinned(sections, session) ? <span className="cp-list__pinned" title={words.pinned}><PinIcon /></span> : null;
     const carries = draggable && !session.trigger;
+    const asking = asker(session);
+    const cardFor = answersInRow ? undefined : asking?.id;
+    const answers = answersInRow && <RowAnswers session={asking ?? session} layout={layout} onOpen={open} />;
     const entry = {
       className: 'cp-list__entry', onDoubleClick: () => keep(session.id), draggable: carries, 'data-need': needOf(session, seen, statuses) ?? 'none', 'data-carried': carried?.id === session.id || undefined,
-      onDragStart: carries ? carry('session', session.id) : undefined, onDragEnd: carries ? endCarry : undefined, ...triggers({ kind: 'session', id: session.id }), ...card.over(...cardOf(session)), 'data-card': card.card?.id && cardOf(session)[0] === card.card.id ? '' : undefined,
+      onDragStart: carries ? carry('session', session.id) : undefined, onDragEnd: carries ? endCarry : undefined, ...triggers({ kind: 'session', id: session.id }), ...card.over(cardFor), 'data-card': cardFor && card.card?.id === cardFor ? '' : undefined, 'data-answers': (answersInRow && !!asking) || undefined,
     };
-    if (session.team) return <li key={session.id} {...entry}><TeamEntry front={session} elapsed={elapsed} selectedId={selectedId} openIds={openIds} onOpen={open} pin={pin} /></li>;
+    if (session.team) return <li key={session.id} {...entry}><TeamEntry front={session} answersInRow={answersInRow} elapsed={elapsed} selectedId={selectedId} openIds={openIds} onOpen={open} pin={pin} />{answers}</li>;
     if (renaming === session.id) return <li key={session.id} className="cp-list__entry"><NameField name={displayName(session)} label={t.session.detail.newName} onDone={saveName(session)} onCancel={() => setRenaming(null)} /></li>;
     return (
       <li key={session.id} {...entry}>
@@ -241,9 +243,10 @@ export function SessionList() {
               <span className="cp-list__time">{formatAge(elapsed)}</span>
               <CacheDot session={session} />
             </span>
-            {away(session) ? <MachineOffline session={session} /> : <SessionLine line={sessionLine(session, seen)} />}
+            {away(session) ? <MachineOffline session={session} /> : <SessionLine line={answersInRow ? lineAbove(session, seen) : sessionLine(session, seen)} />}
           </span>
         </button>
+        {answers}
         {agentsShown && session.subagents.length > 0 && (
           <ul className="cp-list__subagents" onClick={(event) => open(session.id, event.shiftKey)}>
             {(unfolded.has(session.id) ? session.subagents : session.subagents.slice(0, AGENTS_SHOWN)).map((agent) => (
@@ -368,7 +371,7 @@ export function SessionList() {
         </ContextMenu>
       )}
       {dialog}
-      {card.card && <RowCard key={card.card.id} card={card.card} hold={card.hold} leave={card.leave} keep={card.keep} drop={card.drop} onOpen={() => { if (card.card) open(card.card.id); card.drop(); }} />}
+      {card.card && <RowCard key={card.card.id} card={card.card} hold={card.hold} leave={card.leave} keep={card.keep} drop={card.drop} />}
     </nav>
   );
 }
@@ -437,8 +440,8 @@ function OptionsMenu({ sort, onSort, agentsShown, onToggleAgents, onNewSection }
   );
 }
 
-function TeamEntry({ front, elapsed, selectedId, openIds, onOpen, pin }: {
-  front: SessionInfo; elapsed: number; selectedId: string | null; openIds: readonly string[]; onOpen: (id: string, alone?: boolean) => void; pin: ReactNode;
+function TeamEntry({ front, answersInRow, elapsed, selectedId, openIds, onOpen, pin }: {
+  front: SessionInfo; answersInRow: boolean; elapsed: number; selectedId: string | null; openIds: readonly string[]; onOpen: (id: string, alone?: boolean) => void; pin: ReactNode;
 }) {
   const run = useSessions((s) => s.teams.runs.find((each) => each.id === front.team?.runId));
   const team = useSessions((s) => s.teams.teams.find((each) => each.id === front.team?.teamId));
@@ -463,7 +466,7 @@ function TeamEntry({ front, elapsed, selectedId, openIds, onOpen, pin }: {
   const status = progress ? runStatus(progress.reason) : sessionStatus(front, seen);
   const state = progress ? runLabel(run!, team, progress) : stateLabel(front, attentionKind(front, seen));
   const asking = askerOf(own);
-  const line = asking ? sessionLine(asking, seen) : { tone: ready.length ? 'asks' as const : 'quiet' as const, text: last };
+  const line = asking ? (answersInRow ? lineAbove : sessionLine)(asking, seen) : { tone: ready.length ? 'asks' as const : 'quiet' as const, text: last };
   const goes = !!run && !run.halted && ready.length > 0;
   return (
     <>
