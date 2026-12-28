@@ -45,6 +45,69 @@ const MOD_PAGE = `<!doctype html>
 </script>
 `;
 
+/** A form on a file of the user's, outside the mod's folder: what GUIDE.md shows, in English. */
+const LIMITS_PAGE = `<!doctype html>
+<meta charset="utf-8">
+<title>Limits</title>
+<link rel="stylesheet" href="/mod-kit/kit.css">
+<script src="/mod-kit/kit.js"></script>
+<style>form { display: grid; gap: var(--space-2); justify-items: start; }</style>
+<os-loading rows="2"></os-loading>
+<os-error hidden></os-error>
+<form hidden>
+  <label for="limit">Limit</label>
+  <input class="os-input" id="limit" type="number" min="0" required>
+  <button class="os-button" data-variant="primary">Save</button>
+  <p class="os-note" role="status"></p>
+</form>
+<script>
+  const [loading, failure, form] = ['os-loading', 'os-error', 'form'].map((each) => document.querySelector(each));
+  const limit = document.getElementById('limit');
+  const button = form.querySelector('button');
+  const said = form.querySelector('[role=status]');
+  let settings;
+  function fail(title, text) {
+    loading.hidden = form.hidden = true;
+    failure.setAttribute('title', title);
+    failure.setAttribute('text', text);
+    failure.hidden = false;
+  }
+  function refused(error) {
+    if (error.reason === 'not-allowed') fail('No access to the file', 'Allow it in the settings of this mod.');
+    else fail('The file could not be read or saved', error.message);
+  }
+  // false when the file is not what the form edits: saving would write over it
+  function show(text) {
+    try { settings = JSON.parse(text ?? '{}'); } catch { settings = null; }
+    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
+      fail('The file is not a list of settings', 'It is left as it is.');
+      return false;
+    }
+    limit.value = settings.limit ?? '';
+    loading.hidden = true;
+    form.hidden = false;
+    return true;
+  }
+  OpenSpace.files.read('limits').then(show, refused);
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const wanted = Number(limit.value);
+    button.disabled = true;
+    said.textContent = 'Saving…';
+    try {
+      // only this key changes, the others stay
+      await OpenSpace.files.write('limits', JSON.stringify({ ...settings, limit: wanted }, null, 2) + '\\n');
+      settings.limit = wanted;
+      said.textContent = 'Saved.';
+    } catch (error) {
+      if (error.reason !== 'changed') refused(error);
+      else if (show(error.text)) said.textContent = 'The file changed meanwhile: ' + wanted + ' was not saved. This is its value now.';
+    }
+    button.disabled = false;
+  });
+</script>
+`;
+
 /** A pipeline with every kind of link and card, and a run of it, beside the flat one of the benchmark's data. */
 function release(office: string) {
   const file = path.join(office, 'teams.json');
@@ -95,6 +158,18 @@ function brought(office: string, id: string) {
   writeFileSync(file, JSON.stringify(saved));
 }
 
+/** The mod "limits" and the file it asks to change, outside the office. */
+function limits(root: string, office: string) {
+  const file = path.join(root, 'settings', 'limits.json');
+  mkdirSync(path.dirname(file));
+  writeFileSync(file, `${JSON.stringify({ limit: 5, team: 'acme' }, null, 2)}\n`);
+  const mod = path.join(office, 'mods', 'limits');
+  mkdirSync(mod, { recursive: true });
+  const files = [{ name: 'limits', path: file, label: "The team's limits" }];
+  writeFileSync(path.join(mod, 'mod.json'), JSON.stringify({ name: 'Limits', description: 'Changes one number of a settings file', icon: 'wrench', width: 320, height: 240, files }));
+  writeFileSync(path.join(mod, 'index.html'), LIMITS_PAGE);
+}
+
 const here = throwaway();
 try {
   // git names a file by its real path, and macOS reaches its temporary folder through a link
@@ -105,10 +180,11 @@ try {
   mkdirSync(mod, { recursive: true });
   writeFileSync(path.join(mod, 'mod.json'), JSON.stringify({ name: 'Demo', description: 'Says what the window gave it', icon: 'chart', width: 320, height: 400 }));
   writeFileSync(path.join(mod, 'index.html'), MOD_PAGE);
+  limits(root, data.office);
   release(data.office);
   brought(data.office, data.open[0]);
   const server = await startServer(here, path.join(import.meta.dirname, '..', '..'), data, '20', program);
-  console.log(`A throwaway Snowkite with ${count} made up sessions, two pipelines and two mods is running. Ctrl+C removes it.
+  console.log(`A throwaway Snowkite with ${count} made up sessions, two pipelines and three mods is running. Ctrl+C removes it.
 
 Its data is under ${here.root}. In another terminal, from the root of the repository:
 
