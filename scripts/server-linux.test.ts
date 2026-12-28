@@ -49,7 +49,7 @@ test('cargo is given the speech libraries, and both programs are read and starte
   const folder = mkdtempSync(path.join(os.tmpdir(), 'snowkite-server-linux-test-'));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   const docker = path.join(folder, 'docker');
-  writeFileSync(docker, '#!/bin/sh\necho "$*" >> "$SAID"\ncase "$*" in *objdump*) echo "(GLIBC_2.34)";; esac\n');
+  writeFileSync(docker, '#!/bin/sh\ncat >/dev/null\necho "$*" >> "$SAID"\ncase "$*" in *objdump*) echo "(GLIBC_2.34)";; esac\n');
   chmodSync(docker, 0o755);
   const said = path.join(folder, 'said');
   const run = spawnSync(process.execPath, [SCRIPT, 'x64'], { encoding: 'utf8', env: { ...process.env, DOCKER: docker, SAID: said } });
