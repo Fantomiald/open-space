@@ -1,5 +1,16 @@
 # Versions
 
+## 3.0.3
+
+- Correction: le bouton qui ajoute un fichier à un message ouvre de nouveau la fenêtre du système. Choisir un dossier et « enregistrer sous » aussi.
+- Dictée: plus besoin d'installer Node.js. Un modèle déjà installé est gardé.
+- Node.js est trouvé même hors du PATH (Homebrew, nvm, fnm, Volta, asdf, mise). S'il manque, Codex et l'onglet Navigateur le disent au lieu de disparaître.
+- Un tableau dans un message prend la largeur de la fenêtre et passe à la ligne, au lieu de défiler sur le côté.
+- Correction: le compte par défaut choisi pour un pipeline est gardé, et peut être choisi pour un seul lancement.
+- Correction: dans une fenêtre étroite, les tags d'un pipeline ne couvrent plus ses boutons.
+
+Merci à JbPons pour toute cette version.
+
 ## 3.0.2
 
 - Bannière animée au choix: l'aquarium, un train japonais qui traverse le pays, ou un petit jeu de snowkite. Le train suit l'heure et la saison. Clique dans le jeu pour jouer: ton record est gardé.
