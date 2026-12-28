@@ -10,7 +10,9 @@ use serde_json::{Value, json};
 use shared::types::{CacheRebuildCause, Conversation, Num};
 
 use super::conversations::*;
-use crate::base::claude_folders::{project_folder, project_key};
+use crate::base::claude_folders::project_folder;
+#[cfg(unix)]
+use crate::base::claude_folders::project_key;
 use crate::claude::transcripts::last_branch;
 
 const CWD: &str = "/Users/me/code/my_app";
