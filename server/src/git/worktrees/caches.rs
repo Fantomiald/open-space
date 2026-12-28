@@ -43,9 +43,13 @@ fn is_tagged(folder: &Path) -> bool {
     regular && fs::File::open(&tag).and_then(|mut file| file.read_exact(&mut start)).is_ok() && start == CACHE_TAG
 }
 
+pub fn is_packages(folder: &Path) -> bool {
+    folder.file_name().is_some_and(|name| name == PACKAGES)
+}
+
 /// Installed packages beside the file that lists them, or a folder its own tool says is a cache. A link is neither.
 fn is_cache(folder: &Path) -> bool {
-    let packages = folder.file_name().is_some_and(|name| name == PACKAGES) && folder.with_file_name("package.json").is_file();
+    let packages = is_packages(folder) && folder.with_file_name("package.json").is_file();
     fs::symlink_metadata(folder).is_ok_and(|found| found.is_dir()) && (packages || is_tagged(folder))
 }
 

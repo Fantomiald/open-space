@@ -10,6 +10,10 @@ clone() {
   cp -cRp "$1" "$2.$$" && mv "$2.$$" "$2"
 }
 
+if [ "$(uname)" = Darwin ] && [ -d "$target/preview" ] && [ "$(du -skx "$target/preview" | cut -f1)" -gt 15728640 ] && ! lsof -t "$target"/preview/.cargo*lock >/dev/null 2>&1; then
+  echo "the preview build was too big, it starts afresh" >&2
+  rm -rf "$target/preview"
+fi
 if [ "$(uname)" = Darwin ] && [ ! -d "$target/preview" ]; then
   from=$shared
   if [ ! -d "$from" ]; then
@@ -19,6 +23,7 @@ if [ "$(uname)" = Darwin ] && [ ! -d "$target/preview" ]; then
   fi
   if [ -n "$from" ] && clone "$from" "$target/preview"; then
     echo "starting from the build in $from" >&2
+    [ -f "$target/CACHEDIR.TAG" ] || echo "Signature: 8a477f597d28d172789f06886806bc55" > "$target/CACHEDIR.TAG"
     find "$here/app" "$here/core" -name '*.rs' -exec touch {} +
   fi
 fi
@@ -30,4 +35,6 @@ if [ "${1:-}" = test ]; then
 fi
 # without them a release build ignores the headless flags and opens a real window
 nice -n 10 cargo build --profile preview -p snowkite-rune --features tooling --manifest-path "$here/Cargo.toml"
-if [ "$(uname)" = Darwin ] && [ ! -d "$shared" ]; then clone "$target/preview" "$shared" || true; fi
+if [ "$(uname)" = Darwin ] && [ ! -d "$shared" ] && clone "$target/preview" "$shared"; then
+  find "$(dirname "$shared")" -mindepth 1 -maxdepth 1 -type d ! -name "$key*" ! -name '*.*' -exec rm -rf {} +
+fi

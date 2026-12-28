@@ -298,7 +298,7 @@ pub fn day_ticks(now: f64, span: f64, every: i8, zone: &TimeZone) -> Vec<Tick> {
     let hours = std::iter::successors(Some(start - past_the_hour + HOUR), |at| Some(at + HOUR)).take_while(|&at| at < end);
     let tick = |at: f64| {
         let hour = local(at).hour();
-        (hour % every == 0).then(|| Tick { at, hour, left: (at - start) / (end - start) })
+        (hour % every == 0).then_some(Tick { at, hour, left: (at - start) / (end - start) })
     };
     hours.filter_map(tick).collect()
 }

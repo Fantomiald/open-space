@@ -12,7 +12,12 @@ cargo run --manifest-path server/Cargo.toml -- --version   # the program alone
 npm run check   # also cargo clippy, warnings refused
 npm run lint    # also cargo fmt --check
 npm test        # also cargo test and contract/
+node scripts/server.ts test <filter>   # only the server's tests whose name holds <filter>
 ```
+
+On a Mac, `scripts/build-cache.ts` keeps these builds small and quick to start: a new worktree clones the libraries another
+one compiled (`~/Library/Caches/snowkite-builds`), and a `target/debug` past 15 GB is emptied before the next build, as
+cargo never removes what it no longer uses. Before running cargo by hand in a new worktree: `node scripts/build-cache.ts`.
 
 It needs Rust 1.91 or newer, with clippy and rustfmt (<https://rustup.rs>). Without Rust `check`, `lint` and `test` say
 so in one line and go on with the rest; under CI they fail.

@@ -1,6 +1,7 @@
 // The server (server/, in Rust) for the npm commands: its checks and tests, its start, and its release builds.
 //
 //   node scripts/server.ts clippy|fmt|test
+//   node scripts/server.ts test <filter>         only the server's own tests whose name holds <filter>
 //   node scripts/server.ts contract              contract/ on the program built here (after npm run build)
 //   node scripts/server.ts start [--open]        the server from the sources, built in release (`npm start`)
 //   node scripts/server.ts app [<system>]        the program the app ships, in out/native/<system>/
@@ -21,6 +22,7 @@ import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, re
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { prepareBuild, shareLibraries } from './build-cache.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const MANIFEST = ['--manifest-path', fileURLToPath(new URL('../server/Cargo.toml', import.meta.url))];
@@ -67,14 +69,18 @@ function withSpeech(system: string, env = process.env): NodeJS.ProcessEnv {
 }
 
 /** Runs one check and gives the exit code of the command. */
-function check(step: string): number {
+function check(step: string, filter: string[] = []): number {
+  const compiles = step !== 'fmt';
+  if (compiles) prepareBuild('server');
+  const args = step === 'test' && filter.length ? ['test', ...MANIFEST, '--locked', '--lib', '--', ...filter] : STEPS[step];
   // the format of the sources needs no library
-  const result = cargo(STEPS[step], step === 'fmt' ? process.env : withSpeech(HERE));
+  const result = cargo(args, compiles ? withSpeech(HERE) : process.env);
   if (isMissing(result)) {
     console.error(`${NO_RUST}: server/ was not checked (cargo ${step}).`);
     return process.env.CI ? 1 : 0;
   }
   if (result.error) console.error(result.error.message);
+  if (step === 'test' && result.status === 0) shareLibraries('server');
   // no status: cargo did not start, or was killed
   return result.status ?? 1;
 }
@@ -202,6 +208,7 @@ export function buildHere(profile: 'debug' | 'release' = 'debug'): string | numb
     console.error((error as Error).message);
     return 1;
   }
+  if (profile === 'debug') prepareBuild('server');
   const result = cargo(['build', ...(profile === 'release' ? ['--release'] : []), '--locked', ...MANIFEST, '--workspace'], env);
   if (isMissing(result)) return null;
   if (result.error) console.error(result.error.message);
@@ -320,7 +327,7 @@ export function develop(folders = SOURCES) {
 async function run(step: string, rest: string[]): Promise<number> {
   if (Object.hasOwn(STEPS, step)) {
     try {
-      return check(step);
+      return check(step, rest);
     } catch (error) {
       console.error((error as Error).message);
       return 1;

@@ -12,7 +12,7 @@ const unix = { skip: process.platform === 'win32' };
 
 /** Runs one step with only `folder` to find programs in, and only the variables given. */
 function run(step: string, folder: string, env: Record<string, string> = {}) {
-  return spawnSync(process.execPath, [SCRIPT, step], { encoding: 'utf8', env: { PATH: folder, SystemRoot: process.env.SystemRoot ?? '', ...env } });
+  return spawnSync(process.execPath, [SCRIPT, step], { encoding: 'utf8', env: { PATH: folder, SystemRoot: process.env.SystemRoot ?? '', CARGO_TARGET_DIR: os.tmpdir(), ...env } });
 }
 
 function folderWith(t: import('node:test').TestContext, cargo?: string): string {

@@ -2,6 +2,12 @@
 resolver = "3"
 members = ["core", "app"]
 
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 lto = "thin"
 

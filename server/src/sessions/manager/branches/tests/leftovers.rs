@@ -4,6 +4,7 @@ use super::*;
 use crate::base::now_ms;
 
 const DAY: f64 = 86_400_000.0;
+const HOUR: f64 = 3_600_000.0;
 const TAG: &str = "Signature: 8a477f597d28d172789f06886806bc55\n";
 const CLOSED: &str = "0f6b1f5e-2d0c-4d53-9a5e-3b0a1c2d3e4f";
 
@@ -54,6 +55,20 @@ async fn empties_the_caches_of_a_worktree_nobody_uses() {
     .await;
 }
 
+/// empties what was built after three hours, the installed packages only after a day
+#[tokio::test]
+async fn empties_builds_before_packages() {
+    local(async {
+        let (_world, _repo, copy, server) = garden_by_hand().await;
+        server.manager.clean_caches(now_ms() as f64 + 2.0 * HOUR).await;
+        assert!(exists(copy.join("native/target")));
+        server.manager.clean_caches(now_ms() as f64 + 4.0 * HOUR).await;
+        assert!(!exists(copy.join("native/target")) && exists(copy.join("node_modules")));
+        server.stop().await;
+    })
+    .await;
+}
+
 /// leaves everything when the user turned it off
 #[tokio::test]
 async fn leaves_the_caches_when_turned_off() {
@@ -76,8 +91,12 @@ async fn leaves_the_worktree_of_an_open_session() {
         server.manager.clean_caches(later()).await;
         assert!(exists(copy.join("node_modules")));
         server.manager.forget(&info.id, None).await.expect("closed");
-        server.manager.clean_caches(later()).await;
-        assert!(!exists(copy.join("node_modules")));
+        let emptied = async {
+            while exists(copy.join("node_modules")) {
+                server.manager.clean_caches(later()).await;
+            }
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(10), emptied).await.expect("emptied once its program is gone");
         server.stop().await;
     })
     .await;
