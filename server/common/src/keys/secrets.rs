@@ -18,6 +18,7 @@ use shared::accounts::secrets::{MAX_SECRETS, SECRET_TTL_MS, is_secret_name};
 use shared::types::{KeysCard, OfferScope, PasteScope, Secret, SecretEntry, StoredOffer, VaultScope};
 use url::{Url, form_urlencoded};
 
+use crate::base::environment::Environment;
 use crate::base::{config, json, text};
 use crate::files::guard::paths::{real_path, resolve_allowed_directory};
 
@@ -501,6 +502,9 @@ pub trait SecretsDeps {
     fn unattended(&self, _session_id: &str) -> bool {
         false
     }
+    fn sandboxed(&self, _session_id: &str) -> bool;
+    fn allow_command<'a>(&'a self, session_id: &'a str, command: String, cwd: &'a str, names: &'a [String]) -> LocalBoxFuture<'a, Result<bool, String>>;
+    fn clean_environment(&self, session_id: &str) -> Environment;
     /// whether git ignores a file (None: not in a git repository)
     fn ignored(&self, file: PathBuf) -> LocalBoxFuture<'_, Option<bool>> {
         Box::pin(git_ignores(file))

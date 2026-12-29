@@ -15,6 +15,8 @@ pub(crate) struct Fake<'a> {
     answer: Option<Answer<'a>>,
     roots: Vec<PathBuf>,
     unattended: bool,
+    allows: Option<bool>,
+    commands: RefCell<Vec<(String, String, Vec<String>)>>,
     /// what the browser says instead of doing it
     refusal: Option<String>,
     asked: RefCell<Vec<(Vec<String>, KeysCard)>>,
@@ -31,6 +33,8 @@ impl<'a> Fake<'a> {
             answer: None,
             roots: vec![],
             unattended: false,
+            allows: None,
+            commands: RefCell::default(),
             refusal: None,
             asked: RefCell::default(),
             whys: RefCell::default(),
@@ -73,6 +77,15 @@ impl<'a> Fake<'a> {
         self
     }
 
+    pub(super) fn sandboxed(mut self, allows: bool) -> Self {
+        self.allows = Some(allows);
+        self
+    }
+
+    pub(super) fn commands(&self) -> Vec<(String, String, Vec<String>)> {
+        self.commands.borrow().clone()
+    }
+
     pub(crate) fn asked(&self) -> Vec<(Vec<String>, KeysCard)> {
         self.asked.borrow().clone()
     }
@@ -99,6 +112,19 @@ impl SecretsDeps for Fake<'_> {
 
     fn unattended(&self, _session_id: &str) -> bool {
         self.unattended
+    }
+
+    fn sandboxed(&self, _session_id: &str) -> bool {
+        self.allows.is_some()
+    }
+
+    fn allow_command<'a>(&'a self, _session_id: &'a str, command: String, cwd: &'a str, names: &'a [String]) -> LocalBoxFuture<'a, Result<bool, String>> {
+        self.commands.borrow_mut().push((command, cwd.to_owned(), names.to_vec()));
+        Box::pin(async { Ok(self.allows == Some(true)) })
+    }
+
+    fn clean_environment(&self, _session_id: &str) -> Environment {
+        Environment::from([("PATH".to_owned(), "/usr/bin:/bin".to_owned())])
     }
 
     fn set_cookie(&self, _session_id: &str, cookie: Cookie, shared: bool) -> LocalBoxFuture<'_, Result<(), String>> {

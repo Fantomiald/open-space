@@ -231,6 +231,8 @@ pub struct Sessions {
     pub no_browser: &'static str,
     pub no_secret: &'static str,
     pub secrets_outside_turn: &'static str,
+    pub command_outside_turn: &'static str,
+    pub leaves_the_sandbox: fn(&str, &str, &str) -> String,
     pub question_not_yes_no: &'static str,
     pub request_yes_no: &'static str,
     pub choose_answer: &'static str,

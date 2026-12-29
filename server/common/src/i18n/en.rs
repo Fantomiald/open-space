@@ -288,6 +288,8 @@ pub static EN: ServerDictionary = ServerDictionary {
         no_browser: "Chrome was not found: Snowkite has no browser for this session.",
         no_secret: "Give at least one key, with a variable name (GEMINI_API_KEY) and a value.",
         secrets_outside_turn: "os-secret ask only works during a turn of the session, from its Bash.",
+        command_outside_turn: "This command would leave the sandbox: it needs the user’s yes, which can only be asked during a turn of the session.",
+        leaves_the_sandbox: |agent, cwd, names| format!("This command would run outside {agent}’s sandbox, with your account’s rights, in {cwd}, with the key {names}."),
         question_not_yes_no: "This question needs an answer, not a yes or no.",
         request_yes_no: "This request needs a yes or no.",
         choose_answer: "Pick an answer before sending.",

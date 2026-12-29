@@ -12,7 +12,7 @@ use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep_until};
 
 use super::hiding::Mask;
-use super::{SecretStore, no_key};
+use super::{SecretStore, SecretsDeps, no_key};
 use crate::base::environment::Environment;
 use crate::base::process_tree::{self, Signal, Tree};
 
@@ -72,6 +72,42 @@ impl Drop for Running {
             self.tree.signal(Signal::Term);
         }
     }
+}
+
+fn is_unseen(c: char) -> bool {
+    c != '\n' && (c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}'))
+}
+
+fn quoted(word: &str) -> String {
+    if !word.is_empty() && word.chars().all(|c| c.is_ascii_alphanumeric() || "_./:@%+=,-".contains(c)) {
+        return word.to_owned();
+    }
+    let shown: String = word.chars().map(|c| if is_unseen(c) { c.escape_unicode().to_string() } else { c.to_string() }).collect();
+    format!("'{}'", shown.replace('\'', r"'\''"))
+}
+
+fn shown(order: &Order) -> String {
+    let words = order.names.iter().map(String::as_str).chain(["--"]).chain(order.command.iter().map(String::as_str));
+    let action = if matches!(order.handing, Handing::File) { "file" } else { "run" };
+    format!("os-secret {action} {}", words.map(quoted).collect::<Vec<_>>().join(" "))
+}
+
+pub async fn allowed(store: &SecretStore, deps: &dyn SecretsDeps, session_id: &str, mut order: Order) -> Result<Order, String> {
+    if !deps.sandboxed(session_id) {
+        return Ok(order);
+    }
+    if let Some(name) = order.names.iter().find(|name| store.get(session_id, name, false).is_none()) {
+        return Err(no_key(name));
+    }
+    if deps.unattended(session_id) {
+        return Err("Nothing was run: this command would leave your sandbox, so the user must allow it, and nobody can answer in this automatic run.".to_owned());
+    }
+    if !deps.allow_command(session_id, shown(&order), &order.cwd, &order.names).await? {
+        return Err("Nothing was run: the user did not allow this command.".to_owned());
+    }
+    order.env = deps.clean_environment(session_id);
+    order.bash = order.env.get("CLAUDE_CODE_GIT_BASH_PATH").filter(|path| !path.is_empty()).cloned().unwrap_or_else(|| "bash".to_owned());
+    Ok(order)
 }
 
 fn key_file(env: &Environment, value: &str) -> io::Result<TempPath> {

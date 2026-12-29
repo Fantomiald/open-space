@@ -490,10 +490,10 @@ impl sides::Secrets for Web {
     }
 
     fn run(&self, session_id: String, client: sides::ClientSocket) -> LocalBoxFuture<'static, ()> {
-        let store = self.hub.app().and_then(|app| app.mcp.secret_store());
+        let hub = self.hub.clone();
         async move {
-            if let Some(store) = store {
-                commands::serve(&store, &session_id, client).await;
+            if let Some(store) = hub.app().and_then(|app| app.mcp.secret_store()) {
+                commands::serve(&store, &Asked { hub }, &session_id, client).await;
             }
         }
         .boxed_local()
@@ -528,6 +528,24 @@ impl SecretsDeps for Asked {
     fn unattended(&self, session_id: &str) -> bool {
         let Some(app) = self.hub.app() else { return false };
         app.sessions.manager.place_of(session_id).is_some_and(|place| place.trigger) && !app.mcp.bots().followed(session_id)
+    }
+
+    fn sandboxed(&self, session_id: &str) -> bool {
+        self.hub.app().is_none_or(|app| app.sessions.manager.sandboxed(session_id))
+    }
+
+    fn allow_command<'a>(&'a self, session_id: &'a str, command: String, cwd: &'a str, names: &'a [String]) -> LocalBoxFuture<'a, Result<bool, String>> {
+        let app = self.hub.app().ok_or_else(|| crate::i18n::st().sessions.not_found.to_owned());
+        let asked = app.and_then(|app| app.sessions.manager.ask_command(session_id, &command, cwd, names));
+        async move { Ok(asked?.await) }.boxed_local()
+    }
+
+    fn clean_environment(&self, session_id: &str) -> Environment {
+        let mut env = build_claude_environment(&self.hub.env, &self.hub.config().passthrough);
+        if let Some(app) = self.hub.app() {
+            env.extend(app.mcp.secret_env(session_id));
+        }
+        env
     }
 
     fn set_cookie(&self, session_id: &str, cookie: Cookie, shared: bool) -> LocalBoxFuture<'_, Result<(), String>> {

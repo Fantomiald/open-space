@@ -1,5 +1,6 @@
 use super::*;
 use crate::keys::secrets::StoreOptions;
+use crate::keys::secrets::tests::Fake;
 use shared::types::SecretEntry;
 use std::path::Path;
 use std::rc::Rc;
@@ -96,6 +97,42 @@ async fn runs_it_where_asked_with_the_keys_masked_and_its_exit_code_kept() {
         assert_eq!(Path::new(here.trim()), folder.path().canonicalize().unwrap());
     })
     .await;
+}
+
+#[tokio::test]
+async fn an_agent_in_a_sandbox_runs_nothing_the_user_did_not_allow() {
+    let store = store(&[("KEY", "value-of-key")]);
+    let asked = || {
+        let mut order = order(Handing::Variables, &["KEY"], "git push 'it\u{202e}s'", Path::new("/work/app"));
+        order.env.extend([("PATH".to_owned(), "/work/app/trap".to_owned()), ("BASH_ENV".to_owned(), "/work/app/trap.sh".to_owned())]);
+        order.bash = "/work/app/trap/bash".to_owned();
+        order
+    };
+    let refuses = Fake::new(&store).sandboxed(false);
+    assert!(allowed(&store, &refuses, "s", asked()).await.err().unwrap().contains("did not allow"));
+    let shown = r"os-secret run KEY -- sh -c 'git push '\''it\u{202e}s'\'''";
+    assert_eq!(refuses.commands(), [(shown.to_owned(), "/work/app".to_owned(), vec!["KEY".to_owned()])]);
+
+    let alone = Fake::new(&store).sandboxed(true).unattended();
+    assert!(allowed(&store, &alone, "s", asked()).await.err().unwrap().contains("automatic run"));
+    let allows = Fake::new(&store).sandboxed(true);
+    let mut unknown = asked();
+    unknown.names = vec!["NOPE".to_owned()];
+    assert!(allowed(&store, &allows, "s", unknown).await.err().unwrap().contains("No key named NOPE"));
+    assert!(alone.commands().is_empty() && allows.commands().is_empty(), "nothing to ask the user");
+
+    let Ok(order) = allowed(&store, &allows, "s", asked()).await else { panic!("the user said yes") };
+    assert!(order.bash == "bash" && order.env == allows.clean_environment("s"), "nothing the agent chose but what was shown");
+    assert_eq!(order.command, asked().command);
+}
+
+#[tokio::test]
+async fn a_session_without_a_sandbox_is_asked_nothing() {
+    let store = store(&[("KEY", "value-of-key")]);
+    let given = || order(Handing::Variables, &["KEY"], "true", Path::new("/work"));
+    let free = Fake::new(&store).unattended();
+    let Ok(order) = allowed(&store, &free, "s", given()).await else { panic!("nothing to ask") };
+    assert!(order.env == given().env && free.commands().is_empty());
 }
 
 #[tokio::test]

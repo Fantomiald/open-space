@@ -67,6 +67,31 @@ async fn a_session_finds_os_secret_first_in_its_path_and_its_own_address() {
 }
 
 #[tokio::test]
+async fn the_agent_of_a_session_says_whether_it_has_a_sandbox() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    let work = root.join("work");
+    std::fs::create_dir(&work).unwrap();
+    let kept = |provider: &str| json!({ "id": format!("on-{provider}"), "name": provider, "cwd": work, "state": "wait", "provider": provider });
+    let mut sessions: Vec<Value> = ["codex", "gemini", "kimi", "opencode"].map(kept).to_vec();
+    sessions.push(json!({ "id": "on-claude", "name": "Alpha", "cwd": work, "state": "wait" }));
+    std::fs::write(root.join("sessions.json"), json!({ "sessions": sessions }).to_string()).unwrap();
+    let app = app(&root);
+    app.hub.settings.borrow_mut().preferences.roots = vec![work.to_string_lossy().into_owned()];
+    app.hub.apply_settings();
+    LocalSet::new()
+        .run_until(async {
+            app.sessions.manager.init().await.unwrap();
+            let boxed = || ["on-codex", "on-gemini", "on-kimi", "on-opencode", "on-claude", "gone"].map(|id| app.sessions.manager.sandboxed(id));
+            assert_eq!(boxed(), [true, true, false, false, false, true]);
+            std::fs::create_dir(work.join(".claude")).unwrap();
+            std::fs::write(work.join(".claude/settings.json"), r#"{"sandbox":{"enabled":true}}"#).unwrap();
+            assert_eq!(boxed(), [true, true, false, false, true, true], "Claude Code's own settings turn it on");
+        })
+        .await;
+}
+
+#[tokio::test]
 async fn a_key_given_to_a_session_is_listed_and_masked_and_forgotten() {
     on_a_session(|app, _| async move {
         app.sessions.manager.give_secrets("kept", None, &[entry("API_KEY", "made-up-value")], &Default::default()).unwrap();

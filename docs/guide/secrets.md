@@ -6,6 +6,8 @@ You can hand a session a key (a token, an API key, a password) without giving Cl
 
 This keeps a key out of the conversation, not out of reach: a command Claude runs with a key can read it, and so can whatever reads the `.env` it was written to. Prefer keys with limited rights.
 
+Such a command runs outside the sandbox of an agent that has one. For a session on Codex, Antigravity or an agent you added, and for Claude Code when its settings turn its sandbox on, each `run` or `file` therefore asks for your yes, with the whole command, its folder and the key's name. In a run nobody follows, it is refused. Snowkite reads Claude Code's settings files: a sandbox turned on another way (by your organization's server, for instance) is not seen.
+
 ## Giving a key
 
 - Type `/secret` in the composer, or `/secret NAME` to have the name already filled in. `/secrets`, `/key` and `/cle` do the same.

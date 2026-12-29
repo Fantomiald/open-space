@@ -294,6 +294,10 @@ pub static FR: ServerDictionary = ServerDictionary {
         no_browser: "Chrome est introuvable: Snowkite n’a pas de navigateur pour cette session.",
         no_secret: "Donne au moins une clé, avec un nom de variable (GEMINI_API_KEY) et une valeur.",
         secrets_outside_turn: "os-secret ask ne marche que pendant un tour de la session, depuis son Bash.",
+        command_outside_turn: "Cette commande sortirait du bac à sable: il lui faut l’accord de l’utilisateur, qui ne se demande que pendant un tour de la session.",
+        leaves_the_sandbox: |agent, cwd, names| {
+            format!("Cette commande tournerait hors du bac à sable de {agent}, avec les droits de ton compte, dans {cwd}, avec la clé {names}.")
+        },
         question_not_yes_no: "Cette question attend une réponse, pas un oui ou un non.",
         request_yes_no: "Cette demande attend un oui ou un non.",
         choose_answer: "Choisis une réponse avant d’envoyer.",

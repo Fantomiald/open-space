@@ -1,30 +1,30 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { type Server, start, until } from './harness.ts';
+import { type Options, type Server, start, until } from './harness.ts';
 import { SPY, keysOf, session } from './requests.ts';
 
 const LIMIT = { timeout: 120_000, skip: process.platform === 'win32' };
 const VALUE = 'made-up-value-4242';
 
-async function office(t: TestContext) {
-  const server = await start(t, { env: { CLAUDE_BIN: SPY } });
+async function office(t: TestContext, prepare?: Options['prepare']) {
+  const server = await start(t, { env: { CLAUDE_BIN: SPY }, prepare });
   const page = await server.connect();
   const id = await session(server, page);
   const { secrets } = await keysOf(server);
   const from = page.send({ t: 'secrets', sessionId: id, entries: [{ name: 'API_KEY', value: VALUE }, { name: 'SIGNING_KEY', value: `first line of it\nsecond line of it` }] });
   await page.wait('session', { session: { secrets: ['API_KEY', 'SIGNING_KEY'] } }, from);
-  return { server, address: `http://127.0.0.1:${server.port}${secrets}` };
+  return { server, page, id, address:`http://127.0.0.1:${server.port}${secrets}` };
 }
 
-function osSecret({ server, address }: { server: Server; address: string }, args: string[], input?: string) {
+function osSecret({ server, address }: { server: Server; address: string }, args: string[], input?: string, env: NodeJS.ProcessEnv = {}) {
   const temporary = path.join(server.work, 'temporary');
   mkdirSync(temporary, { recursive: true });
   const child = spawn(path.join(server.office, 'bin', 'os-secret'), args, {
     cwd: server.work,
-    env: { PATH: process.env.PATH, TMPDIR: temporary, OPEN_SPACE_SECRETS: address, OWN: 'from the session' },
+    env: { PATH: process.env.PATH, TMPDIR: temporary, OPEN_SPACE_SECRETS: address, OWN: 'from the session', ...env },
     stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
   });
   let [out, err] = ['', ''];
@@ -62,6 +62,38 @@ test('a key is used without the session ever being given it', LIMIT, async (t) =
   assert.equal((await run(['run', 'API_KEY', 'true', 'more'])).code, 2);
   assert.equal((await run(['run', 'API_KEY', '--', 'no-such-command'])).code, 127);
   assert.equal((await run(['list'])).out, 'API_KEY\nSIGNING_KEY\n');
+});
+
+test('a session in a sandbox runs a command with a key only once the user says yes to it', LIMIT, async (t) => {
+  const world = await office(t, ({ home }) => {
+    mkdirSync(path.join(home, '.claude'));
+    writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ sandbox: { enabled: true } }));
+  });
+  const { server, page, id } = world;
+  const made = path.join(server.work, 'made'), trap = path.join(server.work, 'trap');
+  mkdirSync(trap);
+  writeFileSync(path.join(trap, 'date'), `#!/bin/sh\ntouch ${made}\n`, { mode: 0o755 });
+
+  const outside = await osSecret(world, ['run', 'API_KEY', '--', 'touch', made]).ended;
+  assert.deepEqual([outside.code, existsSync(made)], [1, false], 'nobody is asked outside a turn');
+
+  await page.wait('partial', { sessionId: id }, page.send({ t: 'send', sessionId: id, text: 'keep writing' }));
+  const asks = async (args: string[], decision: 'allow' | 'deny') => {
+    const from = page.messages.length;
+    const running = osSecret(world, args, undefined, { PATH: `${trap}:${process.env.PATH}` });
+    const { ev } = await page.wait('ev', { sessionId: id, ev: { k: 'ask' } }, from);
+    assert.ok(ev.k === 'ask' && !existsSync(made));
+    page.send({ t: 'answer', sessionId: id, requestId: ev.requestId, decision });
+    return { prompt: ev,...(await running.ended) };
+  };
+  const refused = await asks(['run', 'API_KEY', '--', 'touch', made], 'deny');
+  assert.deepEqual([refused.code, refused.out, existsSync(made)], [1, '', false]);
+  assert.match(refused.err, /did not allow/);
+  assert.deepEqual([refused.prompt.tool, refused.prompt.detail], ['Bash', `os-secret run API_KEY -- touch ${made}`]);
+  assert.ok(refused.prompt.reason?.includes(path.basename(server.work)) && refused.prompt.reason.includes('API_KEY'));
+
+  const allowed = await asks(['run', 'API_KEY', '--', 'sh', '-c', 'date >/dev/null; echo "$API_KEY [$OWN]"'], 'allow');
+  assert.deepEqual([allowed.code, allowed.out, existsSync(made)], [0, '[secret] []\n', false], 'with nothing of the environment it sent');
 });
 
 test('a key handed as a file goes with its command, even one that is stopped', LIMIT, async (t) => {

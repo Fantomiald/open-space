@@ -6,6 +6,8 @@ Tu peux donner une clé à une session (un token, une clé d'API, un mot de pass
 
 La clé reste hors de la conversation, pas hors d'atteinte: une commande que Claude lance avec une clé peut la lire, et ce qui lit le `.env` où elle est écrite aussi. Préfère des clés à droits limités.
 
+Une telle commande tourne hors du bac à sable d'un agent qui en a un. Pour une session sur Codex, Antigravity ou un agent que tu as ajouté, et pour Claude Code quand ses réglages activent son bac à sable, chaque `run` ou `file` demande donc ton accord, avec la commande entière, son dossier et le nom de la clé. Dans un run que personne ne suit, c'est refusé. Snowkite lit les fichiers de réglages de Claude Code: un bac à sable activé autrement (par le serveur de ton organisation, par exemple) n'est pas vu.
+
 ## Donner une clé
 
 - Tape `/secret` dans la zone de saisie, ou `/secret NOM` pour avoir le nom déjà rempli. `/secrets`, `/key` et `/cle` font la même chose.

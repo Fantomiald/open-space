@@ -103,6 +103,7 @@ pub struct AgentSpec {
     modes_by_permission: SessionModes,
     /// its modes that leave the folder's sandbox or skip the permission prompts: never asked for
     pub never: &'static [&'static str],
+    pub sandbox: bool,
     /// an agent Snowkite knows nothing about: when it offers none of the wanted modes, it keeps its own default (plan excepted)
     pub lenient_modes: bool,
     pub images: Option<Images>,
@@ -128,6 +129,7 @@ pub fn spec_of(cli: &str) -> AgentSpec {
         task_modes: &[],
         modes_by_permission: SessionModes { auto: &[], accept_edits: &[], manual: &[], plan: &["plan"] },
         never: &[],
+        sandbox: false,
         lenient_modes: false,
         images: None,
         short_tool_list: false,
@@ -140,12 +142,14 @@ pub fn spec_of(cli: &str) -> AgentSpec {
             task_modes: &["workspace-write"],
             modes_by_permission: SessionModes { auto: &["workspace-write"], accept_edits: &["workspace-write"], manual: &["read-only"], plan: &["read-only"] },
             never: &["agent-full-access"],
+            sandbox: true,
             images: Some(Images::Codex),
             ..base(sign_in, "codex", &["codex.exe", "codex.cmd"], &[])
         },
         "gemini" => AgentSpec {
             task_modes: &["accept-edits"],
             modes_by_permission: SessionModes { auto: &["auto"], accept_edits: &["accept-edits"], manual: &["default"], plan: &["plan"] },
+            sandbox: true,
             images: Some(Images::Gemini),
             ..base(sign_in, "agy", &["agy.exe"], &[".local/bin"])
         },
@@ -174,6 +178,7 @@ pub fn spec_of(cli: &str) -> AgentSpec {
                 plan: &["plan", "read-only"],
             },
             never: &["yolo", "bypass", "bypassPermissions", "full-access", "agent-full-access"],
+            sandbox: true,
             lenient_modes: true,
             ..base(String::new(), "", &[], &[])
         },
@@ -387,6 +392,12 @@ mod tests {
         let short: Vec<bool> = BUILT_IN_CLIS.map(|cli| spec_of(cli).short_tool_list).to_vec();
         assert_eq!(short, [false, false, false, true]);
         assert_eq!(FIND_TOOLS, "find_tools");
+    }
+
+    #[test]
+    fn knows_which_agents_may_have_a_sandbox() {
+        let boxed = ["codex", "gemini", "kimi", "opencode", "acp-goose"].map(|cli| spec_of(cli).sandbox);
+        assert_eq!(boxed, [true, true, false, false, true], "one the user added may have one: taken as having it");
     }
 
     #[test]
