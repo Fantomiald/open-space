@@ -137,17 +137,8 @@ fn pictures(pictures: Pictures) -> Response<Body> {
     reply::headers(response, &[(CONTENT_TYPE, &kind), (CACHE_CONTROL, "no-store"), (X_CONTENT_TYPE_OPTIONS, "nosniff")])
 }
 
-const DELIVERY_HEADERS: [&str; 9] = [
-    "x-github-delivery",
-    "x-gitea-delivery",
-    "x-forgejo-delivery",
-    "x-gitlab-event-uuid",
-    "x-atlassian-webhook-identifier",
-    "linear-delivery",
-    "x-shopify-webhook-id",
-    "webhook-id",
-    "idempotency-key",
-];
+const DELIVERY_HEADERS: [&str; 8] =
+    ["x-github-delivery", "x-gitea-delivery", "x-forgejo-delivery", "x-atlassian-webhook-identifier", "linear-delivery", "x-shopify-webhook-id", "webhook-id", "idempotency-key"];
 const MAX_DELIVERY: usize = 200;
 
 pub(super) fn delivery_of(header: impl Fn(&str) -> Option<String>) -> Option<String> {

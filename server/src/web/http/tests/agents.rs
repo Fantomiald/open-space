@@ -566,5 +566,8 @@ fn reads_what_a_sender_calls_its_delivery() {
     let named = |headers: &'static [(&str, &str)]| delivery_of(|name| headers.iter().find(|(each, _)| *each == name).map(|(_, value)| (*value).to_owned()));
     assert_eq!(named(&[("x-github-delivery", "72d3162e"), ("idempotency-key", "k")]).as_deref(), Some("x-github-delivery:72d3162e"));
     assert_eq!(named(&[("idempotency-key", "72d3162e")]).as_deref(), Some("idempotency-key:72d3162e"));
+    let recursive = [("x-gitlab-event-uuid", "13792a34"), ("idempotency-key", "f5e5f430")];
+    assert_eq!(delivery_of(|name| recursive.iter().find(|(each, _)| *each == name).map(|(_, value)| (*value).to_owned())).as_deref(), Some("idempotency-key:f5e5f430"));
+    assert_eq!(named(&[("x-gitlab-event-uuid", "13792a34")]), None);
     assert_eq!(named(&[("x-github-delivery", ""), ("content-type", "application/json")]), None);
 }

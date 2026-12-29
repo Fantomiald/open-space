@@ -60,7 +60,7 @@ http://127.0.0.1:<port>/hooks/<trigger id>/<token>
 
 A `POST` to that address starts a run. The request body (64 KB at most, otherwise `413`) is added to the first message as data inside a fenced block, never as instructions. A [script](#scripts) reads it on its standard input. JSON is pretty-printed. The server answers `202` with `{"outcome": "..."}`, or `404` when the trigger does not exist, is paused, or the token is wrong. A call that has to wait for a free place is answered right away (`"outcome": "seat"`) and starts later.
 
-A sender that tries again does not start a second run: a delivery with the same identifier within 24 hours gets the outcome of the first one. A run that failed or was skipped starts again. The identifier is read from `X-GitHub-Delivery`, `X-Gitea-Delivery`, `X-Forgejo-Delivery`, `X-Gitlab-Event-UUID`, `X-Atlassian-Webhook-Identifier`, `Linear-Delivery`, `X-Shopify-Webhook-Id`, `Webhook-Id`, or from `Idempotency-Key`, which you can add to your own calls. Without one, every call is a run.
+A sender that tries again does not start a second run: a delivery with the same identifier within 24 hours gets the outcome of the first one. A run that failed or was skipped starts again. The identifier is read from `X-GitHub-Delivery`, `X-Gitea-Delivery`, `X-Forgejo-Delivery`, `X-Atlassian-Webhook-Identifier`, `Linear-Delivery`, `X-Shopify-Webhook-Id`, `Webhook-Id`, or from `Idempotency-Key`, which you can add to your own calls. Without one, every call is a run.
 
 ```
 curl -X POST --data '{"issue": "PROJ-123"}' http://127.0.0.1:4848/hooks/<trigger id>/<token>
