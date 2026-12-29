@@ -87,7 +87,7 @@ Le déclencheur garde ses 100 derniers runs. Chacun a une source (`cron`, `webho
 
 ## Les clés
 
-Les clés d'un déclencheur sont données au `os-secret` de chaque run à son lancement. La session s'en sert sans voir leur valeur. Une fois enregistrées, elles ne peuvent plus être relues, seulement remplacées. Elles sont gardées dans le coffre avec la portée « ce déclencheur » (sans coffre, dans `trigger-keys.json`). Elles ne passent jamais par le serveur MCP.
+Les clés d'un déclencheur sont données au `os-secret` de chaque run à son lancement. La session reçoit leurs noms, pas leurs valeurs. Une fois enregistrées, elles ne peuvent plus être relues, seulement remplacées. Elles sont gardées dans le coffre avec la portée « ce déclencheur » (sans coffre, dans `trigger-keys.json`). Elles ne passent jamais par le serveur MCP.
 
 **Choisir une clé enregistrée** donne au déclencheur une ou plusieurs clés de **Réglages > Clés** : celles de partout, et celles de son projet (celui de son dossier, ou du dossier de sa condition s'il lance un pipeline). Le déclencheur garde un lien, pas une copie : remplace la clé dans les réglages, et le prochain run de chaque déclencheur lié prend la nouvelle. Un nom ne vaut que pour une clé : en choisir une remplace celle collée ici sous le même nom, et l'inverse aussi.
 

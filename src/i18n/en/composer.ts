@@ -251,7 +251,7 @@ export const composer: Dictionary['composer'] = {
     valueOf: (name: string) => `Value of ${name}`,
     addRow: 'Add a key',
     removeRow: 'Remove this row',
-    never: 'The agent never sees the value, only the name. Given here, it only lasts for this session: 12 h at most, gone when you switch it off.',
+    never: 'The agent gets the name, never the value, but a command it runs with the key can read it. Given here, it only lasts for this session: 12 h at most, gone when you switch it off.',
     asksCount: (count: number) => `The session asks for ${count > 1 ? `${count} keys` : 'a key'}`,
     wantsStored: (count: number) => `The session wants ${count > 1 ? `${count} saved keys` : 'a saved key'}`,
     again: 'The agent says the saved key does not work any more',

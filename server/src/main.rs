@@ -61,6 +61,7 @@ fn run() -> ExitCode {
     let ended = LocalSet::new().block_on(&runtime, async move {
         match args.first().map(String::as_str) {
             Some("playwright-filter") => ExitCode::from(u8::try_from(browser::shared::playwright_filter(&args[1..]).await).unwrap_or(1)),
+            Some("os-secret") => cli::os_secret(&args[1..]).await,
             Some("machine") => cli::machine(&args[1..]).await,
             _ => app::boot::serve(args).await,
         }

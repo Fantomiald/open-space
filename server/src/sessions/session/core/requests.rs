@@ -1,14 +1,16 @@
 //! What waits for the user: permissions, questions, an MCP server's elicitations, key boxes, and their answers.
 
 use std::future::Future;
+use std::rc::Weak;
 
 use crate::sessions::activity::{cut, permission_detail};
 use serde_json::json;
 use shared::types::{AttentionKind, KeysCard, OfficeEvent, PermissionDecision, PermissionPrompt, Question, QuestionOption};
 use tokio::sync::oneshot;
 
+use crate::agents::specs::labels::agent_label;
 use crate::agents::specs::limit_question::random_id;
-use crate::base::json::{Json, Value};
+use crate::base::json::{Json, Value, as_json};
 use crate::base::text;
 use crate::claude::process::{ElicitationAnswer, PermissionAnswer};
 use crate::claude::stream::diffs::{WholeRequest, whole_change};
@@ -20,6 +22,19 @@ use crate::sessions::store::state::MachineInput;
 const REASON_LENGTH: usize = 600;
 /// The tools whose request is a change of files: its whole text is the change.
 const FILE_TOOLS: [&str; 4] = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
+
+struct Withdrawn {
+    session: Weak<Session>,
+    request_id: String,
+}
+
+impl Drop for Withdrawn {
+    fn drop(&mut self) {
+        if let Some(session) = self.session.upgrade() {
+            session.settle(&self.request_id, false, true);
+        }
+    }
+}
 
 impl Session {
     /// Keeps a request, shows it, and tells the user they are waited for.
@@ -176,6 +191,38 @@ impl Session {
         Ok(async move { answer.await.unwrap_or(None) })
     }
 
+    pub fn ask_command(&self, command: &str, cwd: &str, names: &[String]) -> Result<impl Future<Output = bool> + use<>, String> {
+        let working = matches!(self.get().context, shared::types::SessionState::Work | shared::types::SessionState::Perm);
+        if !self.alive() || !working {
+            return Err(st().sessions.command_outside_turn.to_owned());
+        }
+        let agent = agent_label(self.get().info.provider.as_deref().unwrap_or("claude"));
+        let input = json!({ "command": command });
+        let request_id = format!("command-{}", random_id());
+        let prompt = PermissionPrompt {
+            request_id: request_id.clone(),
+            who: "chef".to_owned(),
+            tool: "Bash".to_owned(),
+            detail: permission_detail("Bash", &input, "", true),
+            can_always: false,
+            always: None,
+            questions: None,
+            secrets: None,
+            keys: None,
+            declinable: None,
+            diff: None,
+            reason: Some((st().sessions.leaves_the_sandbox)(&agent, cwd, &names.join(", "))),
+            cause: None,
+        };
+        let (given, answer) = oneshot::channel();
+        self.ask(PendingRequest { input: as_json(&input).clone(), suggestions: Vec::new(), prompt, given: Some(given), fields: None }, None);
+        let withdrawn = Withdrawn { session: self.this.clone(), request_id };
+        Ok(async move {
+            let _withdrawn = withdrawn;
+            answer.await.is_ok_and(|allowed| allowed.is_some())
+        })
+    }
+
     /// The user gave keys in the box of an `os-secret ask` (already kept by the caller): the agent's command goes on.
     pub fn secrets_given(&self, request_id: &str) -> Result<(), String> {
         let given = {
@@ -215,10 +262,10 @@ impl Session {
         let process = self.live().ok_or_else(gone)?;
         // anything but a yes is a no
         let allow = matches!(decision, PermissionDecision::Allow | PermissionDecision::Always);
-        let (questions, elicitation, keys) = {
+        let (questions, elicitation, keys, command) = {
             let inner = self.get();
             let (_, request) = inner.requests.iter().find(|(id, _)| id == request_id).ok_or_else(gone)?;
-            (request.prompt.questions.is_some(), request.fields.is_some(), request.prompt.secrets.is_some())
+            (request.prompt.questions.is_some(), request.fields.is_some(), request.prompt.secrets.is_some(), request.given.is_some())
         };
         if questions && (allow || !elicitation) {
             return Err(st().sessions.question_not_yes_no.to_owned());
@@ -230,6 +277,11 @@ impl Session {
             // a box for keys is only refused this way: they are given with secrets_given
             self.settle(request_id, false, false);
             return Ok(());
+        } else if command {
+            let given = self.set().requests.iter_mut().find(|(id, _)| id == request_id).and_then(|(_, request)| request.given.take());
+            if let Some(given) = given {
+                let _ = given.send(allow.then(Vec::new));
+            }
         } else if !allow {
             process.answer_permission(request_id, PermissionAnswer::Deny);
         } else {

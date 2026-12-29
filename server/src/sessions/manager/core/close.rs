@@ -30,7 +30,7 @@ impl SessionManager {
             workers.stop_session(id);
         }
         if let Some(secrets) = self.deps.secrets() {
-            secrets.drop_keys(id, None);
+            secrets.let_go(id);
         }
         let worktree = session.snapshot().worktree;
         if worktree.is_some() && branch == Some(ForgetBranch::Merge) {

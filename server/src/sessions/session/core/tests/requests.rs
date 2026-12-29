@@ -494,6 +494,35 @@ async fn waits_for_the_user_when_the_delay_is_off() {
     .await;
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_command_that_leaves_the_sandbox_waits_for_a_yes() {
+    local(async {
+        let context = Context::new();
+        let ask = || context.session.ask_command("os-secret run KEY -- git push", "/work/app", &["KEY".to_owned()]);
+        assert!(ask().is_err(), "outside a turn");
+        context.send("go");
+        context.process(0).emit(init("s1"));
+        for (decision, allowed) in [(PermissionDecision::Allow, true), (PermissionDecision::Deny, false)] {
+            let asked = ask().ok().unwrap();
+            assert_eq!(context.state(), "perm");
+            let prompt = context.info().permissions[0].clone();
+            assert_eq!((prompt.tool.as_str(), prompt.detail.as_str(), prompt.can_always), ("Bash", "os-secret run KEY -- git push", false));
+            let reason = prompt.reason.unwrap();
+            assert!(reason.contains("/work/app") && reason.contains("KEY"), "{reason}");
+            context.session.answer(&prompt.request_id, &decision).unwrap();
+            assert_eq!(asked.await, allowed);
+            assert_eq!(context.state(), "work");
+        }
+        assert!(context.process(0).answers.borrow().is_empty(), "the agent itself asked nothing");
+        drop(ask().ok().unwrap());
+        assert!(context.info().permissions.is_empty(), "the command that asked is gone");
+        let cut = ask().ok().unwrap();
+        context.process(0).emit(result("done"));
+        assert!(!cut.await);
+    })
+    .await;
+}
+
 /// a key box waits for the user, then gives the command the names given, or nothing when refused or when the turn ends
 #[tokio::test(start_paused = true)]
 async fn a_key_box_goes_on_with_the_names_given() {

@@ -17,8 +17,9 @@ const PUBLISHED_FOLDERS: [&str; 1] = ["mobile-updates"];
 /// their paths there, so only who is signed in stays hidden (WRITTEN), in the accounts added later too.
 const ACCOUNTS: &str = "accounts";
 
-const KEY_FILES: [&str; 15] = [
+const KEY_FILES: [&str; 16] = [
     "secret",
+    "secret.sealed",
     "mcp-key",
     "settings.json",
     "apns.json",
@@ -225,6 +226,7 @@ mod tests {
         let hidden = hidden_paths(&office);
         for file in [
             "secret",
+            "secret.sealed",
             "apns.json",
             "triggers.json",
             "accounts/a1/.credentials.json",
@@ -350,6 +352,7 @@ mod tests {
         }
         for file in [
             "secret",
+            "secret.sealed",
             "mcp-key",
             "settings.json",
             "settings.json.corrupt-1",

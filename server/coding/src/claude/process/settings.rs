@@ -72,6 +72,34 @@ pub async fn read_claude_defaults(home: &Path) -> ClaudeDefaults {
     ClaudeDefaults { current: effective_settings(&settings, &global), output_styles }
 }
 
+fn managed_folder() -> &'static Path {
+    Path::new(if cfg!(target_os = "macos") {
+        "/Library/Application Support/ClaudeCode"
+    } else if cfg!(windows) {
+        r"C:\Program Files\ClaudeCode"
+    } else {
+        "/etc/claude-code"
+    })
+}
+
+pub fn has_sandbox(config: &Path, cwd: &Path) -> bool {
+    sandbox_in(managed_folder(), config, cwd)
+}
+
+fn sandbox_in(managed: &Path, config: &Path, cwd: &Path) -> bool {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(managed.join("managed-settings.d")).into_iter().flatten().flatten().map(|entry| entry.path()).collect();
+    files.sort();
+    files.reverse();
+    files.push(managed.join("managed-settings.json"));
+    let project = cwd.ancestors().find(|folder| folder.join(".git").exists()).unwrap_or(cwd);
+    for name in ["settings.local.json", "settings.json"] {
+        files.extend([cwd, project].map(|folder| folder.join(".claude").join(name)));
+    }
+    files.push(config.join("settings.json"));
+    let enabled = |file: PathBuf| json::parse(&String::from_utf8_lossy(&std::fs::read(file).ok()?))?["sandbox"]["enabled"].as_bool();
+    files.into_iter().find_map(enabled).unwrap_or(false)
+}
+
 /// The plugins the user's Claude Code settings turn on, read when a run starts: what a trigger's ALL_PLUGINS turns off.
 pub fn user_plugins(home: Option<&Path>) -> Vec<String> {
     let Some(home) = home.map(Path::to_path_buf).or_else(std::env::home_dir) else { return Vec::new() };
@@ -116,6 +144,30 @@ mod tests {
             (&json!(false), &json!(false), &json!("small"), &json!("french"))
         );
         assert_eq!(as_value(&effective_settings(&json!({ "disableArtifact": true, "enableArtifact": true }), &json!(null)))["enableArtifact"], json!(false));
+    }
+
+    #[test]
+    fn knows_when_its_settings_turn_the_sandbox_on() {
+        let folder = tempfile::tempdir().unwrap();
+        let at = |name: &str| folder.path().join(name);
+        let write = |name: &str, on: &str| {
+            std::fs::create_dir_all(at(name).parent().unwrap()).unwrap();
+            std::fs::write(at(name), format!(r#"{{"sandbox":{{"enabled":{on}}}}}"#)).unwrap();
+        };
+        let found = || sandbox_in(&at("managed"), &at("home"), &at("app/web"));
+        std::fs::create_dir_all(at("app/web")).unwrap();
+        std::fs::create_dir_all(at("app/.git")).unwrap();
+        assert!(!found(), "nothing says so");
+        write("home/settings.json", "true");
+        assert!(found());
+        write("app/.claude/settings.json", "false");
+        assert!(!found(), "the project over the user");
+        write("app/web/.claude/settings.local.json", "true");
+        assert!(found(), "its own settings over the project's");
+        write("managed/managed-settings.json", "false");
+        assert!(!found());
+        write("managed/managed-settings.d/10-box.json", "true");
+        assert!(found());
     }
 
     /// reads the files and lists the built-in styles with the user’s
