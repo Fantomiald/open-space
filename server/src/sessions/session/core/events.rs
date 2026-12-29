@@ -36,6 +36,15 @@ const PARTIAL_LONG_EVERY_MS: u64 = 500;
 /// get_usage calls claude.ai: asked at most this often per session.
 const USAGE_EVERY_MS: f64 = 5.0 * 60_000.0;
 
+/// Claude Code deletes the conversations left alone long enough (cleanupPeriodDays): asked for one, it says so and exits.
+/// The reason has a field of its own since 2.1.358; before, it is only said in words.
+fn resume_target_gone(message: &Json) -> bool {
+    let said = |error: &Value| error.as_str().is_some_and(|error| error.starts_with("No conversation found with session ID"));
+    message.get("type").is_some_and(|kind| kind == "result")
+        && (message.get("startup_failure_reason").is_some_and(|reason| reason == "resume_target_not_found")
+            || message.get("errors").and_then(Value::as_array).is_some_and(|errors| errors.iter().any(said)))
+}
+
 fn basename(path: &str) -> String {
     Path::new(path).file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned())
 }
@@ -84,6 +93,10 @@ impl Session {
             inner.process.clone()
         };
         let Some(process) = process else { return };
+        if resume_target_gone(&message) {
+            self.set().conversation_gone = true;
+            return;
+        }
         let message = Value::Object(message);
         // nothing is called back while the line is read, so what it says may use the reader again
         let handled = normalizer.borrow_mut().handle(&Reader(self), &message);

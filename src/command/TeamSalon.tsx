@@ -710,7 +710,7 @@ function Requests({ run, people, sessions, from }: { run: TeamRun; people: Perso
     ...people.filter((person) => person.step === 'blocked').map((person) => ({ kind: 'blocked' as const, id: `blocked:${person.id}`, person, own: person.sessionId ? sessions[person.sessionId] : undefined })),
     ...people.filter((person) => person.holds?.length).map((person) => ({ kind: 'ko' as const, id: `ko:${person.id}`, person, own: person.sessionId ? sessions[person.sessionId] : undefined })),
     ...(run.halted ? [] : people.filter((person) => person.step === 'ready' && asksUser(run, { memberId: person.id, step: 'ready' })).map((person) => ({ kind: 'go' as const, id: `go:${person.id}`, person }))),
-    ...(relaunches && !run.halted ? people.filter((person) => person.step === 'interrupted' && (person.sessionId || person.script !== undefined)).map((person) => ({ kind: 'interrupted' as const, id: `stop:${person.id}`, person })) : []),
+    ...(relaunches && !run.halted ? people.filter((person) => person.step === 'interrupted').map((person) => ({ kind: 'interrupted' as const, id: `stop:${person.id}`, person })) : []),
   ];
   if (!items.length) return scriptDialog;
   const index = Math.max(0, items.findIndex((item) => item.id === chosen));

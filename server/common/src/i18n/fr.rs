@@ -297,6 +297,12 @@ pub static FR: ServerDictionary = ServerDictionary {
                 "Un fichier joint n’existe plus: le message est parti sans lui. Joins-le de nouveau.".to_owned()
             }
         },
+        go_on_after_cut: "Snowkite s’est arrêté pendant que tu travaillais: ta conversation reprend maintenant. Tes commandes, tes sous-agents et tes tâches de fond se sont arrêtés avec lui, et ta dernière action a pu se faire ou non. Vérifie l’état réel (fichiers, git, services) avant de refaire quoi que ce soit, puis reprends où tu en étais.",
+        goes_on_after_cut: "Reprends où tu en étais (Snowkite s’était arrêté)",
+        conversation_gone: "Claude Code n’a plus cette conversation (il efface les plus anciennes): elle repart avec le fil gardé par Snowkite.",
+        conversation_gone_alone: "Claude Code n’a plus cette conversation (il efface les plus anciennes): elle repart avec le fil gardé par Snowkite, à ton prochain message.",
+        cut_title: "Travail coupé",
+        cut_many: |names| format!("{} sessions ont été coupées par l’arrêt de Snowkite: {}", names.len(), names.join(", ")),
         queued_attachments_lost: |count| {
             if count > 1.0 {
                 format!("{count} pièces jointes de messages en attente se sont perdues au redémarrage de Snowkite: joins-les de nouveau.")
@@ -661,6 +667,7 @@ pub static FR: ServerDictionary = ServerDictionary {
                 "Ce pipeline démarre {needed} sessions d’un coup (le chef et les agents qui n’attendent personne), plus que les {most} que Snowkite fait tourner en même temps. Retire des agents ou augmente le nombre dans Réglages > Sessions."
             )
         },
+        lead_never_started: "Snowkite s’est arrêté avant que le chef démarre: relance le pipeline.",
         cannot_reopen: "Ce lancement n’est pas clos ou n’existe plus.",
         waits_for_user: |name, user| {
             format!(

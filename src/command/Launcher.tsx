@@ -277,7 +277,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
     </>
   );
   const ticketChip = ticket && (
-    <button type="button" className="cp-launcher__section" title={words.leaveTicket} aria-label={`${words.onTicket(ticket.key)}, ${words.leaveTicket}`} onClick={() => { setTicket(null); field.current?.focus(); }}><TicketIcon />{ticket.key}<CloseIcon /></button>
+    <button type="button" className="cp-launcher__section cp-launcher__ticket" title={words.leaveTicket} aria-label={`${words.onTicket(ticket.key)}, ${words.leaveTicket}`} onClick={() => { setTicket(null); field.current?.focus(); }}><TicketIcon />{ticket.key}<CloseIcon /></button>
   );
   const sectionChip = section && (
     <button type="button" className="cp-launcher__section" title={words.leaveSection} aria-label={`${words.inSection(section.name)}, ${words.leaveSection}`} onClick={() => useSessions.setState({ newSessionSection: null })}>
@@ -366,8 +366,9 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
             <div className="cp-launcher__where">
               {folderMenu}
               {repo?.branch && <span className="cp-launcher__branch"><BranchIcon />{repo.branch}</span>}
-              {sectionChip}{ticketChip}
+              {sectionChip}
             </div>
+            {ticketChip}
             {shown && repo && canIsolate && (offer.shown || isolated) && isolateRow}
             {!machine && <p className="cp-launcher__hint"><kbd className="cp-kbd">{quickKeys}</kbd> {words.startNowShort}</p>}
           </div>

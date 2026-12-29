@@ -403,7 +403,7 @@
   .cp-app[data-mode='focus'][data-view] .cp-launcher[data-redesign] .cp-launcher__box textarea { min-height: 3.25rem; }
   .cp-app[data-mode='focus'][data-view] .cp-launcher[data-redesign] .cp-launcher__close { top: 0.5625rem; right: 0.75rem; }
   .cp-app[data-mode='focus'][data-view] .cp-launcher[data-redesign] .cp-launcher__under :is(.cp-launcher__where, .cp-launcher__hint) { display: none; }
-  .cp-app[data-mode='focus'][data-view] .cp-launcher[data-redesign] .cp-launcher__under:not(:has(.cp-isolate)) { display: none; }
+  .cp-app[data-mode='focus'][data-view] .cp-launcher[data-redesign] .cp-launcher__under:not(:has(.cp-isolate, .cp-launcher__ticket)) { display: none; }
   .cp-app[data-mode='focus'][data-view] .cp-launcher[data-redesign] .cp-launcher__intro h2 { margin: 0; font-size: var(--text-md); font-weight: var(--weight-semibold); letter-spacing: 0; }
   .cp-app[data-mode='focus'][data-view] .cp-launcher[data-redesign] .cp-launcher__page { gap: 0.75rem; }
 }

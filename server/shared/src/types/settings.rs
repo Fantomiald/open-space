@@ -641,6 +641,7 @@ preferences! {
         restore_tabs: bool,
         next_after_answer: bool,
         keep_checkpoints: bool,
+        resume_work: bool,
         mod_sort: ModSort,
         rail_hidden: Vec<RailPage>,
         hidden_servers: HiddenServers,

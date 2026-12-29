@@ -300,6 +300,7 @@ test('a halted pipeline starts nothing until it is continued, and a KO with nobo
 
 test('a restarted server has the pipeline as it was, its cut agent is launched again and the run goes on', LIMIT, async (t) => {
   const { server, page } = await office(t);
+  await page.wait('preferences', {}, page.send({ t: 'preferences', preferences: { resumeWork: false } }));
   const runId = await launch(page, server, [
     member('ada', 'Ada', [], { prompt: 'keep writing' }),
     scriptStep(shell('echo all green', "console.log('all green')"), ['ada']),
@@ -332,6 +333,19 @@ test('a restarted server has the pipeline as it was, its cut agent is launched a
   assert.deepEqual(stepsOf(await at(third, runId, 'rita', 'ready')), ['ada done', 'check done ok', 'rita ready']);
   third.send({ t: 'approveTeamMember', runId, memberId: 'rita' });
   await at(third, runId, 'rita', 'done');
+});
+
+test('a pipeline cut by a crash goes on by itself', LIMIT, async (t) => {
+  const { server, page } = await office(t);
+  const runId = await launch(page, server, [member('ada', 'Ada', [], { prompt: 'keep writing' }), member('rita', 'Rita', ['ada'], { wait: { kind: 'you' } })]);
+  const ada = await runWhere(page, runId, 'Ada to start', (run) => memberOf(run, 'ada').sessionId).then((run) => memberOf(run, 'ada').sessionId!);
+  await page.wait('partial', { sessionId: ada });
+  const saved = (name: string) => (existsSync(path.join(server.office, name)) ? readFileSync(path.join(server.office, name), 'utf8') : '');
+  await until('the run and its agent to be saved', 10, () => saved('teams.json').includes(ada) && saved('sessions.json').includes('"state":"work"'));
+  await server.restart('SIGKILL');
+  const second = await server.connect();
+  const ready = await at(second, runId, 'rita', 'ready');
+  assert.deepEqual([memberOf(ready, 'ada').sessionId, ...stepsOf(ready)], [ada, 'ada done', 'rita ready']);
 });
 
 // ── places ──

@@ -138,7 +138,12 @@ impl Session {
             self.resume_after_limit();
             return;
         }
-        let queued = self.get().info.queued.is_some() && !self.paused() && !self.get().info.signed_out;
+        let sends = std::mem::take(&mut self.set().sends_after_stop);
+        let broken = how == TurnEnd::Failed || (how == TurnEnd::Interrupted && !sends);
+        if broken && !self.paused() && !self.get().info.signed_out {
+            self.hold_queue();
+        }
+        let queued = self.has_leaving() && !self.paused() && !self.get().info.signed_out;
         // a mode the agent takes only at start, asked during the turn: released first, so the queue leaves in that mode
         if self.get().release_after_turn {
             let after = queued.then(|| Box::new(|session: std::rc::Rc<Session>| session.send_queued_or_say()) as crate::sessions::session::After);
@@ -193,7 +198,8 @@ impl Session {
     fn close_left_run(self: std::rc::Rc<Self>, turns: f64) {
         let waits = {
             let inner = self.get();
-            if inner.info.turns.0 != turns || inner.context != SessionState::Wait || inner.info.queued.is_some() {
+            let leaving = inner.info.queued.iter().flatten().any(|message| !message.held);
+            if inner.info.turns.0 != turns || inner.context != SessionState::Wait || leaving {
                 return;
             }
             let watching = inner.info.pull_requests.as_ref().is_some_and(|links| links.iter().any(|link| link.watched));

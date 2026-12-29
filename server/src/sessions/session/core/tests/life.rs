@@ -180,7 +180,7 @@ async fn interrupt_reaches_a_running_turn_only() {
     .await;
 }
 
-/// a session stopping with the server is closed while it works, and keeps waiting when it waited
+/// a session stopping with the server is in error while it works, and keeps waiting when it waited
 #[tokio::test(start_paused = true)]
 async fn shutdown_stops_the_process() {
     local(async {
@@ -189,23 +189,25 @@ async fn shutdown_stops_the_process() {
         waiting.process(0).feed("simple-turn");
         working.session.shutdown().await;
         waiting.session.shutdown().await;
-        assert_eq!((working.state().as_str(), waiting.state().as_str()), ("closed", "wait"));
+        assert_eq!((working.state().as_str(), waiting.state().as_str()), ("error", "wait"));
+        assert_eq!(working.info().error.as_deref(), Some(crate::i18n::st().sessions.stopped.server_stopped));
         assert_eq!((working.process(0).stop_calls.borrow().clone(), waiting.process(0).stop_calls.borrow().clone()), (vec![0], vec![500]));
     })
     .await;
 }
 
-/// marks a session found in a running state as closed (its process died with the server)
+/// a session found in a running state is in error (its process died with the server), and asks for the user
 #[tokio::test(start_paused = true)]
-async fn marks_a_running_session_as_closed_at_startup() {
+async fn marks_a_running_session_in_error_at_startup() {
     local(async {
         let context = Context::sent("hi");
         context.process(0).feed_part("simple-turn", 0, Some(3));
         let mut saved = context.info();
         saved.permissions.clear();
         let session = Session::new(saved, Rc::new(context.deps.clone()));
-        session.mark_interrupted();
-        assert_eq!(session.snapshot().state.as_str(), "closed");
+        assert!(session.mark_interrupted(true));
+        assert_eq!(session.snapshot().state.as_str(), "error");
+        assert_eq!(context.deps.attention.borrow().clone(), [AttentionKind::Error]);
         assert!(session.snapshot().resumable);
         assert!(matches!(context.events().last(), Some(OfficeEvent::State { .. })));
     })
@@ -227,7 +229,7 @@ async fn a_restart_keeps_the_queued_attachments() {
         context.session.send("look at the prices", Vec::new(), vec![file.clone()], false).unwrap();
         let saved = crate::sessions::store::saved::parse_stored_session(&serde_json::to_value(context.info()).unwrap()).unwrap();
         let session = Session::new(saved, Rc::new(context.deps.clone()));
-        session.mark_interrupted();
+        session.mark_interrupted(true);
         session.restore_attachments();
         let queued = session.snapshot().queued.unwrap();
         assert_eq!(queued.iter().map(|message| (message.images, message.files)).collect::<Vec<_>>(), [(Some(Num(1.0)), None), (None, Some(Num(1.0)))]);
@@ -444,6 +446,56 @@ async fn a_run_past_its_time_cap_is_closed() {
         assert_eq!(run_end(&context), Some(RunEnd::Capped));
         assert!(!context.process(0).alive.get());
         assert!(!context.deps.attention.borrow().contains(&AttentionKind::Finished));
+    })
+    .await;
+}
+
+/// Claude Code deleted the conversation: the session goes on in a new one, told the thread, and the message is not shown twice
+#[tokio::test(start_paused = true)]
+async fn starts_anew_when_the_conversation_is_gone() {
+    local(async {
+        let context = Context::sent("the first question");
+        context.process(0).emit(init("s1"));
+        context.process(0).emit(text_message("the first answer"));
+        context.process(0).emit(result("the first answer"));
+        context.session.release("released", None);
+        context.send("go on");
+        let process = context.process(1);
+        assert!(process.launch.resume);
+        process.emit(json!({ "type": "result", "subtype": "error_during_execution", "is_error": true, "errors": ["No conversation found with session ID: s1"], "startup_failure_reason": "resume_target_not_found" }));
+        process.exit(Some(1), None, "No conversation found with session ID: s1");
+        let again = context.process(2);
+        assert!(!again.launch.resume && again.launch.session_id != "s1");
+        let sent = again.last_sent();
+        assert!(sent.contains("the first answer") && sent.ends_with("go on"), "{sent}");
+        assert_eq!(sent.matches("go on").count(), 1, "{sent}");
+        let shown = context.events().iter().filter(|ev| matches!(ev, OfficeEvent::Start { text, .. } if text == "go on")).count();
+        assert_eq!((shown, context.info().turns.0, context.info().error), (1, 1.0, None));
+        again.emit(init(&again.launch.session_id));
+        again.emit(text_message("gone on"));
+        again.emit(result("gone on"));
+        assert_eq!(context.state(), "wait");
+        context.send("next");
+        assert_eq!(again.last_sent(), "next", "the thread is told once");
+    })
+    .await;
+}
+
+/// the conversation is found gone without a message of the user's: the next one goes to a new conversation, with the thread
+#[tokio::test(start_paused = true)]
+async fn starts_anew_at_the_next_message_when_nothing_was_asked() {
+    local(async {
+        let context = Context::sent("the first question");
+        context.process(0).emit(init("s1"));
+        context.process(0).emit(text_message("the first answer"));
+        context.process(0).emit(result("the first answer"));
+        context.session.release("released", None);
+        assert!(context.session.wake());
+        context.process(1).emit(json!({ "type": "result", "is_error": true, "errors": ["No conversation found with session ID: s1"] }));
+        context.process(1).exit(Some(1), None, "");
+        assert_eq!((context.processes(), context.state().as_str()), (2, "wait"));
+        context.send("go on");
+        assert!(context.process(2).last_sent().contains("the first answer"));
     })
     .await;
 }

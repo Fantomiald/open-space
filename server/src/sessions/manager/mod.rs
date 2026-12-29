@@ -153,6 +153,12 @@ pub trait ManagerDeps {
         Vec::new()
     }
     fn on_run_capped(&self, _run: &str) {}
+    /// whether what a stop or a crash (`crashed`) cut goes on by itself: the user wants it, and nothing of before still runs
+    fn resumes_work(&self, _crashed: bool) -> bool {
+        false
+    }
+    /// these were cut and wait for the user
+    fn on_cut(&self, _sessions: &[SessionInfo]) {}
     /// a session now waits for the user
     fn on_attention(&self, _kind: AttentionKind, _session: &SessionInfo) {}
     fn on_files(&self, _session_id: &str, _caption: &str, _files: &[SentFile], _result: Option<&ResultInfo>, _generated: Option<&GeneratedPicture>) {}
@@ -388,6 +394,7 @@ type Probe = Shared<LocalBoxFuture<'static, ()>>;
 /// Everything that changes in the list.
 struct State {
     shared_caps: limits::SharedCaps,
+    cut: core::cut::Cut,
     /// in the order they were opened
     sessions: Record<Rc<Session>>,
     logs: HashMap<String, SessionLog>,

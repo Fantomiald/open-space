@@ -13,6 +13,7 @@ use shared::types::{AppUpdate, AttentionKind, ClaudeDefaults, ClaudeInfo, LogEnt
 use super::App;
 use crate::base::config::Config;
 use crate::base::environment::{Environment, build_claude_environment};
+use crate::base::launched::Before;
 use crate::base::server_log::{self, Level, MAX_SERVER_LOG, ServerLog, ServerLogOptions, Source};
 use crate::claude::asides::{AsideRunner, ResultWriter, Tagger, Titler, create_aside_runner, create_result_writer, create_tagger, create_titler};
 use crate::claude::process::{CatalogProbe, ClaudeBinary, ProcessFactory, create_catalog_probe, create_process_factory};
@@ -119,6 +120,7 @@ pub struct Hub {
     pub app_update: RefCell<Option<AppUpdate>>,
     /// the webhooks' own port, once it listens
     pub hooks_port: Cell<Option<u32>>,
+    pub before: Cell<Before>,
     pub server_log: ServerLog,
     pages: RefCell<Vec<Rc<Page>>>,
     next_page: Cell<u64>,
@@ -184,6 +186,7 @@ impl Hub {
             app_port: started.app_port,
             app_update: RefCell::default(),
             hooks_port: Cell::default(),
+            before: Cell::default(),
             server_log,
             pages: RefCell::default(),
             next_page: Cell::default(),

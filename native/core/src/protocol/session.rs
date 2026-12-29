@@ -125,6 +125,8 @@ pub struct QueuedMessage {
     pub relay: Option<Relayed>,
     pub quiet: bool,
     pub sender: Option<SessionSender>,
+    /// its turn failed or was stopped: it stays until the user sends the queue or writes again
+    pub held: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

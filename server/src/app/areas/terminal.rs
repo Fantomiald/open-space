@@ -181,7 +181,7 @@ pub(crate) mod tests {
     /// A page of this computer.
     pub(crate) async fn screen(app: &App) -> (Rc<Page>, Screen) {
         let (near, far) = duplex(1 << 20);
-        let (client, _) = socket::open(WebSocketStream::from_raw_socket(near, Role::Server, None).await);
+        let (client, _) = socket::open(WebSocketStream::from_raw_socket(socket::Metered::new(near), Role::Server, None).await);
         let page = app.hub.join(client, &Principal::Master, false, "127.0.0.1".to_owned());
         (page, Screen(WebSocketStream::from_raw_socket(far, Role::Client, None).await))
     }

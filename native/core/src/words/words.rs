@@ -3675,6 +3675,7 @@ pub struct ComposerComposer {
     pub queue_label: &'static str,
     pub queued: fn(f64) -> String,
     pub leave_at_turn_end: fn(f64) -> String,
+    pub on_hold: &'static str,
     pub leave_at_resume: fn(f64) -> String,
     pub try_again: &'static str,
     pub signed_out: fn(&str) -> String,
@@ -5098,6 +5099,7 @@ pub struct SettingsPrefsRows {
     pub computer_apps: SettingsPrefsRowsComputerApps,
     pub kept_sites: SettingsPrefsRowsKeptSites,
     pub auto_pip: SettingsPrefsRowsAutoPip,
+    pub resume_work: SettingsPrefsRowsResumeWork,
     pub keep_checkpoints: SettingsPrefsRowsKeepCheckpoints,
     pub agent_cursor: SettingsPrefsRowsAgentCursor,
     pub roots: SettingsPrefsRowsRoots,
@@ -6982,6 +6984,22 @@ pub struct SettingsPrefsRowsAutoPip {
 }
 
 impl SettingsPrefsRowsAutoPip {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "title" => Some(self.title),
+            "hint" => Some(self.hint),
+            _ => None,
+        }
+    }
+}
+
+pub struct SettingsPrefsRowsResumeWork {
+    pub title: &'static str,
+    pub hint: &'static str,
+}
+
+impl SettingsPrefsRowsResumeWork {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {

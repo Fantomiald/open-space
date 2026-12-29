@@ -142,7 +142,7 @@ fn computer_sees(message: &OwnMessage) -> Sees {
         | M::Toast { .. } => Sees::Send,
         M::Changes { .. } | M::Branches { .. } | M::Folder { .. } | M::File { .. } | M::TextFound { .. } | M::Paths { .. } | M::Inspection { .. } | M::Browser { .. } => Sees::Send,
         M::RewindPreview { .. } | M::Git { .. } | M::GitStale { .. } | M::GitFiles { .. } | M::GitDone { .. } | M::Pr { .. } | M::PrFiles { .. } => Sees::Send,
-        M::Took { .. } | M::TerminalTabs { .. } | M::TerminalOpened { .. } | M::TerminalOutput { .. } => Sees::Send,
+        M::Took { .. } | M::Coming { .. } | M::TerminalTabs { .. } | M::TerminalOpened { .. } | M::TerminalOutput { .. } => Sees::Send,
         M::Hello(_) | M::Claude { .. } | M::Preferences { .. } => Sees::Redact,
         // the apps of a Mac are turned on, agreed to and seen at that Mac
         M::Computer { .. } | M::ComputerApps { .. } => Sees::Deny,

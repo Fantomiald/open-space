@@ -21,7 +21,7 @@ fn strings(json: &Value) -> Vec<String> {
     json.as_array().expect("a list").iter().map(|item| string(item).to_owned()).collect()
 }
 
-pub static KEYS: [&str; 5040] = [
+pub static KEYS: [&str; 5043] = [
     "common.stack.resizeColumns",
     "common.stack.resizeRows",
     "common.stack.resizeTitle",
@@ -1539,6 +1539,7 @@ pub static KEYS: [&str; 5040] = [
     "composer.composer.queueLabel",
     "composer.composer.queued",
     "composer.composer.leaveAtTurnEnd",
+    "composer.composer.onHold",
     "composer.composer.leaveAtResume",
     "composer.composer.tryAgain",
     "composer.composer.signedOut",
@@ -2511,6 +2512,8 @@ pub static KEYS: [&str; 5040] = [
     "settings.prefs.rows.keptSites.placeholder",
     "settings.prefs.rows.autoPip.title",
     "settings.prefs.rows.autoPip.hint",
+    "settings.prefs.rows.resumeWork.title",
+    "settings.prefs.rows.resumeWork.hint",
     "settings.prefs.rows.keepCheckpoints.title",
     "settings.prefs.rows.keepCheckpoints.hint",
     "settings.prefs.rows.agentCursor.title",
@@ -6622,6 +6625,7 @@ fn composer(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "composer.composer.queueLabel" => json!(words.composer.composer.queue_label),
         "composer.composer.queued" => Value::from((words.composer.composer.queued)(number(&args[0]))),
         "composer.composer.leaveAtTurnEnd" => Value::from((words.composer.composer.leave_at_turn_end)(number(&args[0]))),
+        "composer.composer.onHold" => json!(words.composer.composer.on_hold),
         "composer.composer.leaveAtResume" => Value::from((words.composer.composer.leave_at_resume)(number(&args[0]))),
         "composer.composer.tryAgain" => json!(words.composer.composer.try_again),
         "composer.composer.signedOut" => Value::from((words.composer.composer.signed_out)(string(&args[0]))),
@@ -7600,6 +7604,8 @@ fn settings(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "settings.prefs.rows.keptSites.placeholder" => json!(words.settings.prefs.rows.kept_sites.placeholder),
         "settings.prefs.rows.autoPip.title" => json!(words.settings.prefs.rows.auto_pip.title),
         "settings.prefs.rows.autoPip.hint" => json!(words.settings.prefs.rows.auto_pip.hint),
+        "settings.prefs.rows.resumeWork.title" => json!(words.settings.prefs.rows.resume_work.title),
+        "settings.prefs.rows.resumeWork.hint" => json!(words.settings.prefs.rows.resume_work.hint),
         "settings.prefs.rows.keepCheckpoints.title" => json!(words.settings.prefs.rows.keep_checkpoints.title),
         "settings.prefs.rows.keepCheckpoints.hint" => json!(words.settings.prefs.rows.keep_checkpoints.hint),
         "settings.prefs.rows.agentCursor.title" => json!(words.settings.prefs.rows.agent_cursor.title),

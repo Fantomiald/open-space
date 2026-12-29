@@ -150,7 +150,7 @@ test('the sessions, their threads and the question of the usage limit', OFFLINE,
   assert.deepEqual(hello.sessions.map(({ name, state, permissionMode, tags, turns, account, resumable }) => ({ name, state, permissionMode, tags, turns, account, resumable })), [
     { name: 'Alpha', state: 'wait', permissionMode: 'plan', tags: ['billing'], turns: 3, account: undefined, resumable: true },
     // it was at work when the server went, and its entry is from before permission modes and lists of tags
-    { name: 'Beta', state: 'closed', permissionMode: 'manual', tags: ['legacy'], turns: 1, account: undefined, resumable: true },
+    { name: 'Beta', state: 'error', permissionMode: 'manual', tags: ['legacy'], turns: 1, account: undefined, resumable: true },
     { name: 'Gamma', state: 'closed', permissionMode: 'auto', tags: undefined, turns: 2, account: 'side', resumable: true },
   ]);
   assert.deepEqual(hello.sessions[0].pending?.map((item) => item.text), ['Choose the colour of the button']);
@@ -195,7 +195,7 @@ test('the sessions, their threads and the question of the usage limit', OFFLINE,
   assert.ok(text(log).startsWith(given.get(log)!));
   const added = text(log).slice(given.get(log)!.length).trim().split('\n').map((line) => JSON.parse(line) as { seq: number; ev: { k: string; state?: string; text?: string } });
   assert.deepEqual(added.map(({ seq }) => seq), added.map((_, index) => index + 2));
-  assert.equal(added[0].ev.state, 'closed');
+  assert.equal(added[0].ev.state, 'error');
   // Claude Code was resumed, and given the message (after what Snowkite tells it first)
   assert.ok(added.some(({ ev }) => ev.k === 'say' && ev.text?.startsWith('resumed conversation, you said: ') && ev.text.endsWith('go on')));
   assert.equal(text(`logs/${S1}.jsonl`), given.get(`logs/${S1}.jsonl`));
@@ -338,10 +338,11 @@ test('the bots, their tokens never told to a page', OFFLINE, async (t) => {
   page.send({ t: 'saveMessenger', id: 'bot00001', messenger: { name: 'Pocket bot', allSessions: false, model: '' } });
   await page.wait('triggers', { state: { messengers: { 0: { name: 'Pocket bot' } } } });
   await until('the bots to have called Telegram', 10, () => asked.has('api.telegram.org:443'));
+  await until('the phone to be told of the session cut at work', 10, () => asked.has('fcm.googleapis.com:443'));
   await stop();
   assert.ok(!JSON.stringify(page.messages).includes('made-up-bot-token'), 'no token reaches a page');
   // nothing else was called, but the made-up machine
-  assert.deepEqual([...asked].filter((host) => !host.endsWith('.invalid.ts.net:443')), ['api.telegram.org:443']);
+  assert.deepEqual([...asked].filter((host) => !host.endsWith('.invalid.ts.net:443')).sort(), ['api.telegram.org:443', 'fcm.googleapis.com:443']);
 
   type Bot = Record<string, unknown> & { id: string; linkCode: string | null };
   const now = json<Bot[]>('messengers.json');

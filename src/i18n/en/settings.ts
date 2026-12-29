@@ -381,6 +381,7 @@ export const settings: Dictionary['settings'] = {
       computerApps: { title: 'Apps always allowed', hint: 'The agent uses them without asking when the Mac apps are on.', none: 'None', remove: 'Remove', removeLabel: (name) => `Remove ${name}` },
       keptSites: { title: 'Sites kept signed in', hint: 'One site per line, subdomains included. Google and YouTube already are.', placeholder: 'sso.example.org' },
       autoPip: { title: 'Automatic mini window', hint: 'A tester’s browser stays visible when you leave its view.' },
+      resumeWork: { title: 'Resume interrupted work', hint: 'At launch, a session cut by a stop or a crash goes on.' },
       keepCheckpoints: { title: 'Keep a checkpoint per turn', hint: 'The files after each turn, for “Go back before this message”.' },
       agentCursor: { title: 'Agent’s cursor', hint: 'Shows where the agent acts in a browser or a simulator.' },
       roots: { title: 'Allowed folders', hint: 'Sessions only work in these folders.' },

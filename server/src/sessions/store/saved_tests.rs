@@ -2,9 +2,8 @@ use std::fs;
 use std::path::Path;
 
 use serde_json::{Value, json};
-use shared::types::Record;
 
-use super::saved::{StoredState, parse_stored_session, read_state, write_state};
+use super::saved::{SavedState, StoredState, parse_stored_session, read_state, write_state};
 
 /// 2026-12-23, in ms.
 const NOW: f64 = 1_798_000_000_000.0;
@@ -17,7 +16,9 @@ fn read_at(file: &Path) -> (StoredState, Vec<String>) {
 }
 
 fn write(file: &Path, state: &StoredState) {
-    write_state(file, state.sessions.clone(), &state.commands, state.quota.as_ref(), &state.quotas, &state.limit_questions).unwrap();
+    let StoredState { sessions, commands, quota, quotas, limit_questions, stopped, resumes, runs } = state;
+    let saved = SavedState { sessions: sessions.clone(), commands, quota: quota.as_ref(), quotas, limit_questions, stopped, resumes, runs: runs.clone() };
+    write_state(file, saved).unwrap();
 }
 
 fn written(file: &Path) -> Value {
@@ -238,7 +239,7 @@ fn writes_the_list_whole_without_the_workers() {
     let file = folder.path().join("sessions.json");
     let mut info = parse_stored_session(&session(json!({}))).unwrap();
     info.workers = Some(Vec::new());
-    write_state(&file, vec![info], &[], None, &Record::default(), &json!([])).unwrap();
+    write(&file, &StoredState { sessions: vec![info], limit_questions: json!([]), ..StoredState::default() });
     let text = fs::read_to_string(&file).unwrap();
     assert!(
         text.starts_with("{\"version\":1,\"sessions\":[{") && !text.contains("workers") && text.ends_with("\"commands\":[],\"quota\":null,\"quotas\":{},\"limitQuestions\":[]}"),

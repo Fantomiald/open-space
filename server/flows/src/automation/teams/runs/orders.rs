@@ -573,13 +573,12 @@ impl Teams {
         self.run(run_id).filter(|run| run.borrow().ended != Some(true)).map_or_else(Vec::new, |run| sessions_of(&run))
     }
 
-    /// Whether something goes on in a run by itself: its lead or an agent at work, starting, or paused by the usage limit,
+    /// Whether something goes on in a run by itself: its lead, an agent or a script at work, starting, or paused by the usage limit,
     /// or an agent waiting for its time (a delay, a pull request, a go). Not one left open on a failed, blocked or
     /// interrupted agent, a KO, or halted: only the user moves it on.
     pub fn is_working(&self, run_id: &str) -> bool {
         let Some(run) = self.going(run_id) else { return false };
-        let prefix = run_key(run_id, "");
-        if run.borrow().members.iter().any(|member| member.step == MemberStep::Ready) || self.starting.borrow().iter().any(|key| key.starts_with(&prefix)) {
+        if run.borrow().members.iter().any(|member| member.step == MemberStep::Ready) || self.has_step_running(run_id) {
             return true;
         }
         sessions_of(&run).iter().any(|session| working(self.host.session_state(session)) || self.host.paused(session))

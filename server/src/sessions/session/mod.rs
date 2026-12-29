@@ -233,6 +233,8 @@ pub trait SessionDeps {
 pub enum StopReason {
     Closed,
     Idle,
+    /// Snowkite stops while it works
+    Cut,
 }
 
 /// What follows once the process is gone.
@@ -352,6 +354,12 @@ pub struct Inner {
     pub retry_shortly: bool,
     pub retry_timer: Option<Timer>,
     pub interrupted: bool,
+    /// it was stopped for the queue to leave
+    pub sends_after_stop: bool,
+    /// Claude Code no longer has the conversation it was asked to go on with
+    pub conversation_gone: bool,
+    /// the message sent again to a new conversation was already shown, after this event
+    pub again_after: Option<f64>,
     /// a mode its agent takes only when it starts was chosen during a turn
     pub release_after_turn: bool,
     /// a push from its shell asks the user first
@@ -447,6 +455,9 @@ impl Session {
                 retry_shortly: false,
                 retry_timer: None,
                 interrupted: false,
+                sends_after_stop: false,
+                conversation_gone: false,
+                again_after: None,
                 release_after_turn: false,
                 pushes_held: false,
                 command_log: CommandLog::default(),

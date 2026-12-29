@@ -29,6 +29,7 @@ impl Session {
     /// it was, when no process can start (too many alive).
     pub(crate) fn deliver(&self, clean: &str, images: Vec<ImageUpload>, files: Vec<String>, shown: Option<String>, handoff: Option<Handoff>, author: Author) -> Result<(), String> {
         let spawning = !self.alive();
+        let again_after = self.set().again_after.take();
         if let Some(refused) = self.deps.over_budget().filter(|_| !spawning) {
             return Err(refused);
         }
@@ -103,7 +104,8 @@ impl Session {
         let mut outgoing = outgoing;
         if let Some(pending) = pending {
             let log = self.deps.log();
-            let options = HandoffOptions { since: pending.since.map(|num| num.0), from: &pending.from, lost: Some(log.dropped_up_to()), ..HandoffOptions::default() };
+            let options =
+                HandoffOptions { since: pending.since.map(|num| num.0), from: &pending.from, until: again_after, lost: Some(log.dropped_up_to()), ..HandoffOptions::default() };
             let thread = handoff_text(&visible_events(&log.in_memory()), options);
             if !thread.is_empty() {
                 outgoing = format!("{thread}\n\n{outgoing}");
@@ -133,17 +135,19 @@ impl Session {
             })
             .collect();
         let attached = if uploaded.is_empty() { String::new() } else { (st().prompt.attached)(&uploaded.iter().map(|(_, path)| path.clone()).collect::<Vec<_>>()) };
-        self.set().asked_after = self.deps.log().last_seq();
+        self.set().asked_after = again_after.unwrap_or_else(|| self.deps.log().last_seq());
         let missing = files.len() - uploaded.len();
         let shown_files: Vec<_> = uploaded.into_iter().map(|(file, _)| file).collect();
-        self.record(OfficeEvent::Start {
-            text: shown.unwrap_or_else(|| clean.to_owned()),
-            images: (!names.is_empty()).then_some(names),
-            files: (!shown_files.is_empty()).then_some(shown_files),
-            handoff: handoff.is_some(),
-            quiet: author.quiet(),
-            sender: author.sender().cloned(),
-        });
+        if again_after.is_none() {
+            self.record(OfficeEvent::Start {
+                text: shown.unwrap_or_else(|| clean.to_owned()),
+                images: (!names.is_empty()).then_some(names),
+                files: (!shown_files.is_empty()).then_some(shown_files),
+                handoff: handoff.is_some(),
+                quiet: author.quiet(),
+                sender: author.sender().cloned(),
+            });
+        }
         if missing > 0 {
             self.note((st().sessions.uploads_gone)(missing as f64));
         }

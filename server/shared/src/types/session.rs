@@ -263,6 +263,14 @@ pub struct QueuedMessage {
     pub kept_files: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sender: Option<SessionSender>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub held: bool,
+}
+
+impl QueuedMessage {
+    pub fn new(id: String, text: String) -> Self {
+        Self { id, text, images: None, files: None, handoff: None, relay: None, quiet: false, kept_images: Vec::new(), kept_files: Vec::new(), sender: None, held: false }
+    }
 }
 
 words! { enum ImageType { Png = "image/png", Jpeg = "image/jpeg", Gif = "image/gif", Webp = "image/webp" } }

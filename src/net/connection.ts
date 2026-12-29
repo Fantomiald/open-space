@@ -18,7 +18,7 @@ import { keepOffline } from '../lib/offline.ts';
 import { followNotificationClicks, syncPush } from '../lib/push.ts';
 import { useTerminals } from '../state/terminals.ts';
 import { fileArrived } from '../state/waiting-files.ts';
-import { type Held, heldMessages, SILENCE_MS } from './held.ts';
+import { type Held, heldMessages, patienceFor } from './held.ts';
 
 /** Short on purpose: `npm start` only opens a new tab when no open one came back within ~3 s. */
 const MAX_RETRY_MS = 2000;
@@ -29,6 +29,7 @@ let build = '';
 let followingClicks = false;
 let boot: string | undefined;
 let movedAt = 0;
+let patience = patienceFor(0);
 let unsent = 0;
 let watching: number | undefined;
 
@@ -82,7 +83,7 @@ function watch() {
     const now = Date.now();
     if (socket.bufferedAmount < unsent) movedAt = now;
     unsent = socket.bufferedAmount;
-    if (now - Math.max(since, movedAt) > SILENCE_MS) cut?.();
+    if (now - Math.max(since, movedAt) > patience) cut?.();
   }, WATCH_MS);
 }
 
@@ -147,7 +148,7 @@ export function connect() {
     }
     const ws = new WebSocket(`${device ? 'wss' : 'ws'}://${location.host}/ws${query}`);
     socket = ws;
-    [movedAt, unsent] = [Date.now(), 0];
+    [movedAt, unsent, patience] = [Date.now(), 0, patienceFor(0)];
     cut = () => {
       ws.onmessage = ws.onclose = null;
       ws.close();
@@ -163,6 +164,8 @@ export function connect() {
       movedAt = Date.now();
       let message: ServerMessage;
       try { message = JSON.parse(String(event.data)) as ServerMessage; } catch { return; }
+      patience = patienceFor(message.t === 'coming' ? message.bytes : 0);
+      if (message.t === 'coming') return;
       inbox.push(message);
       if (flushing === undefined) flushing = window.setTimeout(flush, BATCH_MS);
     };
