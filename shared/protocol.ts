@@ -23,7 +23,7 @@ import type { BrowserAction, BrowserInput, BrowserState } from './browser.ts';
 import type { AppLog, InstalledApp, SimulatorApp, SimulatorAppAction } from './simulator-app.ts';
 import type { SimulatorSettings, SimulatorSettingsAction } from './simulator-settings.ts';
 import type { ScreenElement, SimulatorAction, SimulatorDevice, SimulatorInput, SimulatorState, AndroidSupport, SimulatorSupport } from './simulator.ts';
-import type { PathEntry } from './file-mentions.ts';
+import type { PathEntry, TextPlace } from './file-mentions.ts';
 import type { ClaudeDefaults, ClaudeSettings } from './claude-settings.ts';
 import type { Language } from './i18n.ts';
 import type { ShortcutAction } from './shortcuts.ts';
@@ -1274,8 +1274,9 @@ export type ClientMessage =
    * the files and folders "@" offers in the message field for what follows it (shared/file-mentions.ts): in a session's
    * folder, or in a folder of the launcher before its session exists (answered with `paths` carrying the same `id`)
    */
-  | { t: 'findPaths'; id: number; query: string; sessionId: string }
-  | { t: 'findPaths'; id: number; query: string; cwd: string; machine?: string }
+  | { t: 'findPaths'; id: number; query: string; sessionId: string; filesOnly?: true }
+  | { t: 'findPaths'; id: number; query: string; cwd: string; machine?: string; filesOnly?: true }
+  | { t: 'searchText'; id: number; query: string; sessionId: string }
   /** turns Remote Control on or off for a session (its process starts if needed, and stays while it is on) */
   /** changes the model, the effort, ultracode, fast mode or the permission mode of a session, at once if its process runs, else from its next launch ('' : the default) */
   | ({ t: 'tune'; sessionId: string } & TuneChange)
@@ -1553,6 +1554,8 @@ type OwnMessage =
   | { t: 'searchResults'; id: number; query: string; hits: SearchHit[] }
   /** the answer to 'findPaths': the best paths for `query`, at most MAX_PATH_MATCHES */
   | { t: 'paths'; id: number; query: string; paths: PathEntry[] }
+  /** the answer to 'searchText'; `more`: there are other places than these */
+  | { t: 'textFound'; id: number; sessionId: string; query: string; matches: TextPlace[]; more: boolean }
   | { t: 'costs'; report: CostReport }
   /** what a mod's service answered its page (`modCall`) */
   | { t: 'modAnswer'; call: string; answer: ModAnswer }

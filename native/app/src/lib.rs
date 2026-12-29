@@ -185,6 +185,7 @@ places! {
     board: screens::board::Board,
     // after the dialogs it can be opened over
     palette: screens::palette::Palette,
+    project_search: screens::project_search::ProjectFiles,
     onboarding: screens::onboarding::Onboarding,
     aquarium: screens::decoration::aquarium::Aquarium,
     banner: screens::decoration::banner::Banner,

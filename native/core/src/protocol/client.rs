@@ -315,6 +315,15 @@ pub enum ClientMessage {
         cwd: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         machine: Option<String>,
+        /// without the folders
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        files_only: bool,
+    },
+    /// for a text in the files of a session's folder
+    SearchText {
+        id: u64,
+        query: String,
+        session_id: String,
     },
     /// what is left out stays as it is
     Tune {

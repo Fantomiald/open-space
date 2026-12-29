@@ -119,6 +119,7 @@ export interface OwnMessage { text: string; attached: readonly AttachedFile[] }
 
 export interface NewSessionDraft { command?: string; resumeIn?: string; folder?: string; section?: string; machine?: string }
 
+export type ProjectSearchMode = 'files' | 'text';
 /** What the session panel shows under its header: the conversation, what the session changed, its browser, or one of the views of Claude Code. */
 export type PanelView = 'thread' | 'changes' | 'browser' | 'simulator' | 'computer' | 'files' | 'pages' | 'flow' | InspectView;
 /** The views a window keeps when another one takes the focus; the others go back to its conversation. */
@@ -357,6 +358,8 @@ export interface CommandPostState {
   /** a ding when a session finishes or needs the user */
   sound: boolean;
   paletteOpen: boolean;
+  /** the search in the files of the open session: by their name, or for a text in them */
+  projectSearch: ProjectSearchMode | null;
   usageOpen: boolean;
   /** what the search palette's field starts with ("/" for the commands) */
   paletteQuery: string;
@@ -503,6 +506,7 @@ export interface CommandPostState {
   toggleNotifications: () => void;
   toggleSound: () => void;
   openPalette: (open: boolean, query?: string) => void;
+  openProjectSearch: (mode: ProjectSearchMode | null) => void;
   openUsage: (open: boolean) => void;
   openSearch: (open: boolean, seed?: string) => void;
   /** asks the server for the events of every session that hold `query` */
@@ -1164,6 +1168,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   // a window out stays quiet: Snowkite's page rings already
   sound: !outTarget && readPreference('sound', true),
   paletteOpen: false,
+  projectSearch: null,
   usageOpen: false,
   paletteQuery: '',
   trustRequest: null,
@@ -2047,6 +2052,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   setPreferences: (changes) => get().send({ t: 'preferences', preferences: changes }),
 
   openPalette: (open, query = '') => set({ paletteOpen: open, paletteQuery: query }),
+  openProjectSearch: (mode) => set({ projectSearch: mode && get().selectedId ? mode : null }),
   openUsage: (open) => set({ usageOpen: open }),
   openSearch: (open, seed = '') => set({ searchOpen: open, searchSeed: seed }),
   searchThreads: (query) => {

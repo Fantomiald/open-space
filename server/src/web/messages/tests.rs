@@ -257,6 +257,10 @@ fn takes_a_search_of_paths() {
     refused(find(json!({ "id": 2.5, "query": "x", "sessionId": "s1" })));
     refused(find(json!({ "id": 1, "sessionId": "s1" })));
     refused(find(json!({ "id": 1, "query": "x".repeat(1025), "sessionId": "s1" })));
+    kept(json!({ "t": "findPaths", "id": 4, "query": "a", "sessionId": "s1", "filesOnly": true }));
+    kept(json!({ "t": "searchText", "id": 4, "query": "total(", "sessionId": "s1" }));
+    refused(json!({ "t": "searchText", "id": 4, "query": "x".repeat(201), "sessionId": "s1" }));
+    refused(json!({ "t": "searchText", "id": 4, "query": "x" }));
 }
 
 /// takes the worktree messages with a sane branch name, and drops the others

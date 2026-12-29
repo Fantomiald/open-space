@@ -145,6 +145,7 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | Claude's tools, context, usage | ClaudeViews.tsx | screens/claude_views/ | same |
 | Published pages | PagesView.tsx | screens/pages/ | same |
 | Search palette | SearchPalette.tsx | screens/palette/ | same |
+| Search in the files | ProjectSearch.tsx | screens/project_search/ | same |
 | Shortcuts help and global keys | Shortcuts.tsx, App.tsx | screens/palette/keys.rs, keys.rs | same |
 | Find in a conversation | FeedSearch.tsx | screens/conversation/thread/find.rs, pipelines/room/thread.rs | same |
 

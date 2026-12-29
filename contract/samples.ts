@@ -99,7 +99,7 @@ const fullPreferences: Full<Preferences> = {
   providerFallbackOrder: ['claude', 'account:work', 'codex', 'gemini', 'kimi', 'opencode'], imageAgent: 'auto', imageRelay: true, defaultProvider: 'claude',
   agents: [{ id: 'acp-acme', name: 'Acme', command: 'acme-agent --acp', on: true, model: 'acme/large' }],
   shortcuts: {
-    search: 'Mod+Shift+k', settings: 'Mod+;', usage: 'Mod+u', terminal: 'Mod+j', threadSearch: 'Mod+g', newSession: 'Mod+Shift+n', quickSession: 'Mod+Alt+n',
+    search: 'Mod+Shift+k', openFile: 'Mod+o', searchFiles: 'Mod+Alt+f', settings: 'Mod+;', usage: 'Mod+u', terminal: 'Mod+j', threadSearch: 'Mod+g', newSession: 'Mod+Shift+n', quickSession: 'Mod+Alt+n',
     tagSession: 'Mod+Shift+l', nextWaiting: 'Mod+Shift+j', lastTab: 'Mod+Shift+i', dictate: 'Mod+Shift+d', windowLeft: 'Alt+ArrowLeft', windowRight: 'Alt+ArrowRight', windowZoom: 'Mod+Shift+ArrowUp',
   },
   cacheTimer: true, cacheTtl: '1h', cacheLead: 5, cacheCostLimit: 0.5, cacheCostStyle: 'times', forges: { github: true, gitea: false },
@@ -493,10 +493,11 @@ const client = {
   revealFile: [{ t: 'revealFile', sessionId, path: 'src/a.ts' }],
   openIn: [{ t: 'openIn', sessionId, target: 'zed' }],
   findPaths: [
-    { t: 'findPaths', id: 1, query: 'app', sessionId },
-    { t: 'findPaths', id: 2, query: 'app', cwd, machine: machineId },
+    { t: 'findPaths', id: 1, query: 'app', sessionId, filesOnly: true },
+    { t: 'findPaths', id: 2, query: 'app', cwd, machine: machineId, filesOnly: true },
     { t: 'findPaths', id: 2, query: 'app', cwd },
   ],
+  searchText: [{ t: 'searchText', id: 1, query: 'total', sessionId }],
   tune: [
     { t: 'tune', sessionId, model: 'opus', effort: 'max', ultracode: false, fastMode: true, permissionMode: 'manual', options: { effort: 'high' } },
     { t: 'tune', sessionId, effort: '' },
@@ -1096,6 +1097,10 @@ const server = {
     { t: 'searchResults', id: 1, query: 'button', hits: [] },
   ],
   paths: [{ t: 'paths', machine: machineId, id: 1, query: 'app', paths: [{ path: 'src/app.ts', folder: false }] }, { t: 'paths', id: 1, query: 'app', paths: [] }],
+  textFound: [
+    { t: 'textFound', machine: machineId, id: 1, sessionId, query: 'total', matches: [{ path: 'src/app.ts', line: 12, text: 'const total = 1;', start: 6, length: 5 }], more: true },
+    { t: 'textFound', id: 1, sessionId, query: 'total', matches: [], more: false },
+  ],
   costs: [
     {
       t: 'costs', machine: machineId,

@@ -2978,6 +2978,8 @@ pub static FR: Dictionary = Dictionary {
             },
             shortcuts: SettingsPrefsShortcuts {
                 search: "Rechercher partout",
+                open_file: "Ouvrir un fichier de la session",
+                search_files: "Chercher dans les fichiers de la session",
                 settings: "Ouvrir les réglages",
                 usage: "Usage des comptes",
                 terminal: "Ouvrir un terminal",
@@ -4135,6 +4137,8 @@ pub static FR: Dictionary = Dictionary {
         states: SearchStates { work: "Au travail", waiting: "À toi", ready: "Prête", resting: "En veille", closed: "En veille", error: "Erreur" },
         actions: SearchActions {
             new_session: "Nouvelle session",
+            open_file: "Ouvrir un fichier",
+            search_files: "Chercher dans les fichiers",
             tools: "Outils",
             mods: "Mods",
             pipelines: "Pipelines",
@@ -4155,10 +4159,30 @@ pub static FR: Dictionary = Dictionary {
             notifications_on: "Activer les notifications",
             notifications_off: "Couper les notifications",
         },
+        project: SearchProject {
+            title: "Chercher dans le projet",
+            modes: SearchProjectModes { files: "Nom", text: "Contenu" },
+            open_file: "Ouvrir un fichier",
+            search_files: "Chercher dans les fichiers",
+            files_placeholder: |folder| format!("Nom d’un fichier de {folder}…"),
+            text_placeholder: |folder| format!("Texte à chercher dans {folder}…"),
+            searching: "Recherche dans les fichiers…",
+            too_short: "Deux caractères au moins.",
+            no_file: |query| format!("Aucun fichier pour « {query} »."),
+            no_text: |query| format!("« {query} » n’est dans aucun fichier."),
+            ignored: "Les fichiers ignorés par git ne sont pas cherchés.",
+            count: |lines, files, more| {
+                format!("{}{} dans {}", if more { "Plus de " } else { "" }, super::plural(lines, "ligne", "lignes"), super::plural(files, "fichier", "fichiers"))
+            },
+            line: |line| format!("ligne {line}"),
+            switch_mode: "nom ou contenu",
+        },
         show_in_rail: |page| format!("Afficher {page} dans le rail"),
         show_in_rail_words: "rail masquer masqué cacher caché page barre latérale remettre",
         action_words: SearchActionWords {
             new_session: "lancer créer démarrer agent",
+            open_file: "fichier code éditeur nom chemin",
+            search_files: "texte code grep contenu projet",
             tools: "outils mcp serveur connecter brancher linear jira notion sentry github figma",
             mods: "mod fenêtre widget graphique panneau",
             pipelines: "pipeline équipe agents étapes lancements",

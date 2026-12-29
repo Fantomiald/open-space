@@ -7,6 +7,9 @@ import { fold } from './search.ts';
 /** A file or a folder of a session's folder, `path` from it with "/" between names (no "/" at the end of a folder). */
 export interface PathEntry { path: string; folder: boolean }
 
+/** A line of a file that holds the text searched; `start`/`length`: where it is in `text`. */
+export interface TextPlace { path: string; line: number; text: string; start: number; length: number }
+
 /** How many paths the server answers a query with. */
 export const MAX_PATH_MATCHES = 50;
 

@@ -147,12 +147,18 @@ impl Area for Files {
                     OpenTarget::Other(_) => unreachable!("the message parser refuses an unknown open target"),
                 }
             }
-            M::FindPaths { id, query, session_id, cwd, .. } => {
+            M::SearchText { id, query, session_id } => {
+                let (root, closed) = self.folder(&session_id, from)?;
+                let found = self.finder.search(&root, &query, &closed).await;
+                self.hub.send(&from.page, OwnMessage::TextFound { id, session_id, query, matches: found.matches, more: found.more });
+            }
+            M::FindPaths { id, query, session_id, cwd, files_only, .. } => {
                 let root = match session_id {
                     Some(session_id) => root(&self.hub, &session_id).ok(),
                     None => resolve_allowed_directory(&cwd.unwrap_or_default(), &self.hub.config().roots, &self.hub.home),
                 };
                 let paths = match root {
+                    Some(root) if files_only => self.finder.find_files(&root, &query, &closed(&self.hub, from.from_device)).await,
                     Some(root) => self.finder.find(&root, &query, &closed(&self.hub, from.from_device)).await,
                     None => Vec::new(),
                 };
@@ -269,7 +275,7 @@ mod tests {
                 let folder = tempfile::tempdir().unwrap();
                 let app = crate::app::tests::app(folder.path());
                 let (from, mut screen) = asker(&app).await;
-                let message = ClientMessage::FindPaths { id: 1.0.into(), query: "a".to_owned(), session_id: Some("gone".to_owned()), cwd: None, machine: None };
+                let message = ClientMessage::FindPaths { id: 1.0.into(), query: "a".to_owned(), session_id: Some("gone".to_owned()), cwd: None, machine: None, files_only: false };
                 app.files.handle(message, &from).await.expect("no error");
                 let answer = screen.next().await;
                 assert_eq!((&answer["t"], &answer["paths"]), (&json!("paths"), &json!([])));

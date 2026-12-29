@@ -440,7 +440,7 @@ pub struct RailShortcut {
 
 words! {
     enum ShortcutAction {
-        Search = "search", Settings = "settings", Usage = "usage", Terminal = "terminal", ThreadSearch = "threadSearch", NewSession = "newSession",
+        Search = "search", OpenFile = "openFile", SearchFiles = "searchFiles", Settings = "settings", Usage = "usage", Terminal = "terminal", ThreadSearch = "threadSearch", NewSession = "newSession",
         QuickSession = "quickSession", TagSession = "tagSession", NextWaiting = "nextWaiting", LastTab = "lastTab", Dictate = "dictate", WindowLeft = "windowLeft", WindowRight = "windowRight", WindowZoom = "windowZoom",
     }
 }

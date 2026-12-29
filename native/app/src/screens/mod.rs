@@ -21,6 +21,7 @@ pub mod onboarding;
 pub mod pages;
 pub mod palette;
 pub mod pipelines;
+pub mod project_search;
 pub mod questions;
 pub mod rail;
 pub mod sessions;

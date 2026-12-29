@@ -80,7 +80,7 @@ impl Bench {
     fn with(sessions: &[Value]) -> Self {
         let (outbox, up, sent) = Outbox::kept();
         let (_, inbox) = unbounded();
-        let mut rt = Runtime::new(Snowkite::new(outbox, inbox, None, None), window, (1200.0, 1400.0), Env::new(true, 1.0));
+        let mut rt = Runtime::new(Snowkite::new(outbox, inbox, None, None), window, (1200.0, 1500.0), Env::new(true, 1.0));
         rt.window_focus(true);
         rt.frame(0.0);
         let mut bench = Self { rt, up, sent };
@@ -808,9 +808,9 @@ fn a_shortcut_is_set_by_its_keys_and_put_back() {
     let mut bench = Bench::shortcuts();
     bench.click(SEARCH);
     assert!(bench.listens());
-    bench.press(Key::Command('p'), CMD);
+    bench.press(Key::Command('o'), CMD);
     assert!(!bench.listens());
-    assert_eq!(bench.saved(), Some(json!({ "shortcuts": { "search": "Mod+p" } })));
+    assert_eq!(bench.saved(), Some(json!({ "shortcuts": { "search": "Mod+o" } })));
     assert!(!bench.is_open());
     bench.hears(&json!({ "t": "preferences", "preferences": { "roots": ["/work"], "journalFolder": "~/Journal", "shortcuts": { "search": "Mod+p" } } }));
     bench.click("shortcut-search-reset");
@@ -873,7 +873,7 @@ fn all_the_shortcuts_are_put_back_at_once() {
     let mut bench = Bench::shortcuts();
     assert!(!bench.there("shortcuts-reset-all"));
     bench.click(SEARCH);
-    bench.press(Key::Command('p'), CMD);
+    bench.press(Key::Command('o'), CMD);
     bench.click("shortcut-tagSession");
     bench.key(Key::Text("g".to_owned()));
     bench.saved();

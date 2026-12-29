@@ -811,6 +811,7 @@ const BROWSER: Shape = Object(&[
 ]);
 const TERMINAL_TAB: Shape =
     Object(&[("id", Must, Id), ("sessionId", Must, Id), ("title", Must, Str), ("exitCode", May, Num), ("shell", May, Word(&["cmd", "powershell", "posix"]))]);
+const TEXT_PLACE: Shape = Object(&[("path", Must, Str), ("line", Must, Num), ("text", Must, Str), ("start", Must, Num), ("length", Must, Num)]);
 const PATH_ENTRY: Shape = Object(&[("path", Must, Str), ("folder", Must, Bool)]);
 const CODE: Shape = Object(&[("hooks", Must, STRS), ("mcpServers", Must, STRS), ("settings", Must, STRS), ("instructions", Must, Bool)]);
 const CLAUDE_DEFAULTS: Shape = Object(&[("current", Must, Custom(claude_settings)), ("outputStyles", Must, STRS)]);
@@ -864,6 +865,7 @@ pub fn message(kind: &str) -> Option<(&'static Shape, bool)> {
         "pr" => by_id(of!(BY_SESSION, ("url", Must, URL), ("detail", May, PR_DETAIL), ("pilot", Must, PR_PILOT), ("error", May, Str))),
         "prFiles" => by_id(of!(BY_SESSION, ("url", Must, URL), ("files", Must, Each(&GIT_FILE)), ("error", May, Str))),
         "folder" => by_id(of!(BY_SESSION, ("folder", Must, Str), ("entries", Must, Nullable(&Each(&ENTRY))))),
+        "textFound" => by_id(of!(BY_SESSION, ("id", Must, Num), ("query", Must, Str), ("matches", Must, Each(&TEXT_PLACE)), ("more", Must, Bool))),
         "file" => by_id(of!(BY_SESSION, ("outcome", Must, Word(&["read", "saved", "conflict"])), ("file", Must, SESSION_FILE))),
         "inspection" => by_id(of!(BY_SESSION, ("inspection", Must, INSPECTION))),
         "browser" => by_id(of!(BY_SESSION, ("lane", Must, Custom(lane)), ("browser", Must, Nullable(&BROWSER)))),

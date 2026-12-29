@@ -100,7 +100,7 @@ fn permission_messages(permission: &DevicePermission) -> &'static [&'static str]
     match permission {
         DevicePermission::Notes => &["notes", "readNote", "writeNote", "deleteNote", "renameNote", "searchNotes"],
         // reading only: never writeFile, fileAction nor revealFile
-        DevicePermission::Files => &["listFolder", "readFile", "inspect", "findPaths"],
+        DevicePermission::Files => &["listFolder", "readFile", "inspect", "findPaths", "searchText"],
         // going back in a session brings its files back too, like throwing a branch away
         DevicePermission::Branches => &["branch", "cleanBranches", "gitAct", "prAct", "previewRewind", "rewind", "undoRewind", "retry", "showVersion"],
         DevicePermission::Triggers => &["runTrigger", "cancelTriggerRun"],
@@ -279,7 +279,7 @@ fn phone_sees(message: &OwnMessage) -> Sees {
             Sees::Redact
         }
         M::Notes { .. } | M::Note { .. } | M::NoteMatches { .. } => Sees::With(DevicePermission::Notes),
-        M::Folder { .. } | M::File { .. } | M::Inspection { .. } => Sees::With(DevicePermission::Files),
+        M::Folder { .. } | M::File { .. } | M::TextFound { .. } | M::Inspection { .. } => Sees::With(DevicePermission::Files),
         M::Devices { .. }
         | M::Places { .. }
         | M::Keys { .. }

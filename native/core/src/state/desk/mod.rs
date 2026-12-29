@@ -98,6 +98,13 @@ impl View {
     }
 }
 
+/// What the files of the open session are searched for: their name, or a text in them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProjectSearch {
+    Files,
+    Text,
+}
+
 /// What a session's window shows: its conversation, what it changed, its browser, or a view of Claude Code.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub enum PanelView {
@@ -314,6 +321,8 @@ pub struct Ui {
     pub returned: BTreeMap<String, Secret>,
     /// the search palette, with what its field starts with
     pub palette: Option<String>,
+    /// the search in the files of the open session
+    pub project_search: Option<ProjectSearch>,
     pub usage_open: bool,
     pub whats_new_open: bool,
     pub settings_open: bool,

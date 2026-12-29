@@ -13,6 +13,7 @@ import { Dashboards } from './command/Dashboards.tsx';
 import { BrowserPip } from './command/BrowserPip.tsx';
 import { ComputerBar } from './command/ComputerBar.tsx';
 import { barSession, seesComputer } from './state/computer.ts';
+import { ProjectSearch } from './command/ProjectSearch.tsx';
 import { SearchPalette } from './command/SearchPalette.tsx';
 import { CopyOnSelect } from './command/CopyOnSelect.tsx';
 import { Onboarding } from './command/Onboarding.tsx';
@@ -32,6 +33,7 @@ import { parseBackHash, parseOut } from './state/out.ts';
 import { Stack } from './command/Stack.tsx';
 import { ClosedTabs, useTabbed } from './command/OpenTabs.tsx';
 import { shiftSlot } from './state/docking.ts';
+import { can } from './state/scope.ts';
 import { TrustDialog } from './command/TrustDialog.tsx';
 import { WhatsNew } from './command/WhatsNewDialog.tsx';
 import { NoticeCards } from './command/NoticeCards.tsx';
@@ -170,6 +172,13 @@ export function App() {
         switch (what) {
           case 'terminal': e.preventDefault(); openTerminal(state.selectedId); return true;
           case 'search': e.preventDefault(); state.openPalette(!state.paletteOpen); return true;
+          case 'openFile': case 'searchFiles': {
+            const mode = what === 'openFile' ? 'files' : 'text';
+            if (!state.selectedId || (dialogOpen() && !state.projectSearch) || !can(state.scope, 'searchText')) return false;
+            e.preventDefault();
+            state.openProjectSearch(state.projectSearch === mode ? null : mode);
+            return true;
+          }
           case 'settings': e.preventDefault(); state.openSettings(!state.settingsOpen); return true;
           case 'usage': e.preventDefault(); state.openUsage(!state.usageOpen); return true;
           // with a session open, its thread (the browser's own search does not see folded actions)
@@ -289,6 +298,7 @@ export function App() {
       {view !== 'dashboards' && <ModWindows />}
       <BrowserPip />
       <SearchPalette />
+      <ProjectSearch />
       <CopyOnSelect />
       <SettingsDialog />
       <BoardDialog />

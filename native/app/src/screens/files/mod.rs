@@ -26,6 +26,8 @@ use snowkite_core::state::workspace::{self, files};
 use snowkite_core::state::{Change, Effects, State, store};
 use snowkite_core::words::t;
 
+pub use tree::kind_icon;
+
 use crate::kit::frames::ResizeHandle;
 use crate::screens::shared::marks::can;
 use crate::theme::sizes;

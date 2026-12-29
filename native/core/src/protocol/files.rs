@@ -155,6 +155,17 @@ pub enum FileAction {
     Delete { path: String },
 }
 
+/// A line of a file that holds the text searched; `start` and `length`: where it is in `text`, in UTF-16 units.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TextPlace {
+    pub path: String,
+    pub line: u64,
+    pub text: String,
+    pub start: usize,
+    pub length: usize,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PathEntry {

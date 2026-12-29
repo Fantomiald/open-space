@@ -8,9 +8,10 @@ import { EMPTY_EXPLORER, fileKind, parentOf, previewOf, previewUrl, treeRows, us
 import { machineOf } from '../state/machines.ts';
 import { useSessions } from '../state/sessions.ts';
 import { useCan } from './useCan.ts';
+import { useShortcutText } from './useShortcut.ts';
 import {
   AlertIcon, BackIcon, ChevronDownIcon, ChevronRightIcon, CodeIcon, CopyIcon, PreviewIcon, RevealIcon, FileArchiveIcon, FileAudioIcon, FileCodeIcon, FileConfigIcon, FileDataIcon, FileIcon, FileImageIcon, FileLockIcon,
-  FileTableIcon, FileTextIcon, FileVideoIcon, FolderIcon, FolderOpenIcon, NewFileIcon, NewFolderIcon, PencilIcon, RefreshIcon, RemoveIcon, SaveIcon,
+  FileTableIcon, FileTextIcon, FileVideoIcon, FolderIcon, FolderOpenIcon, NewFileIcon, NewFolderIcon, PencilIcon, RefreshIcon, RemoveIcon, SaveIcon, SearchIcon,
 } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { AwayNote, useReach } from './MachineBadge.tsx';
@@ -30,7 +31,7 @@ const KIND_ICONS: Record<FileKind, () => JSX.Element> = {
 };
 
 /** A file's icon, tinted by its kind (components.css, .cp-files__kind). */
-function KindIcon({ name }: { name: string }) {
+export function KindIcon({ name }: { name: string }) {
   const kind = fileKind(name);
   const Icon = KIND_ICONS[kind];
   return <span className="cp-files__kind" data-kind={kind}><Icon /></span>;
@@ -112,6 +113,7 @@ function FileTree({ session, rows, listed, expanded, openPath, dirty, onOpened }
   const { toggle, open, act, refresh } = useFiles.getState();
   // a linked phone reads the files, it never makes, renames nor deletes one (server/src/devices/linked/device_scope.rs)
   const writes = useCan('fileAction', session);
+  const searches = useCan('searchText', session), searchKeys = useShortcutText('searchFiles');
   const [naming, setNaming] = useState<Naming | null>(null);
   const [removing, setRemoving] = useState<TreeRow | null>(null);
   // a machine's files are in no Finder of this computer: its paths are copied
@@ -175,6 +177,7 @@ function FileTree({ session, rows, listed, expanded, openPath, dirty, onOpened }
       <header className="cp-files__head">
         <span className="cp-files__root" title={session.cwd}>{root}</span>
         <span className="cp-files__tools">
+          {searches && <button type="button" className="cp-icon-button" data-size="small" aria-label={t.search.project.searchFiles} title={`${t.search.project.searchFiles} (${searchKeys})`} onClick={() => { useSessions.getState().show(session.id); useSessions.getState().openProjectSearch('text'); }}><SearchIcon /></button>}
           {writes && <button type="button" className="cp-icon-button" data-size="small" aria-label={words.newFile} title={words.newFile} onClick={() => setNaming({ kind: 'newFile', folder: '' })}><NewFileIcon /></button>}
           {writes && <button type="button" className="cp-icon-button" data-size="small" aria-label={words.newFolder} title={words.newFolder} onClick={() => setNaming({ kind: 'newFolder', folder: '' })}><NewFolderIcon /></button>}
           <button type="button" className="cp-icon-button" data-size="small" aria-label={t.session.panel.refresh} title={t.session.panel.refresh} onClick={() => refresh(session.id)}><RefreshIcon /></button>

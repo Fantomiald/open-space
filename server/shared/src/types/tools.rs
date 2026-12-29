@@ -637,6 +637,16 @@ pub struct PathEntry {
     pub folder: bool,
 }
 
+/// A line of a file that holds the text searched; `start` and `length`: where it is in `text`, in UTF-16 units.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TextPlace {
+    pub path: String,
+    pub line: Num,
+    pub text: String,
+    pub start: Num,
+    pub length: Num,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Mention {
     pub start: Num,

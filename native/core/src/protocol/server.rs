@@ -403,6 +403,17 @@ pub enum Message {
         paths: Vec<PathEntry>,
         machine: Option<String>,
     },
+    /// where the files of a session's folder hold the query
+    TextFound {
+        id: u64,
+        session_id: String,
+        #[serde(default)]
+        query: String,
+        #[serde(default)]
+        matches: Vec<TextPlace>,
+        #[serde(default)]
+        more: bool,
+    },
     Costs {
         #[serde(default)]
         report: CostReport,

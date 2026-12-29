@@ -417,6 +417,8 @@ export const settings: Dictionary['settings'] = {
     },
     shortcuts: {
       search: 'Search everywhere',
+      openFile: 'Open a file of the session',
+      searchFiles: 'Search the session’s files',
       settings: 'Open settings',
       usage: 'Account usage',
       terminal: 'Open a terminal',

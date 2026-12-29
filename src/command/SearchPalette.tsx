@@ -19,7 +19,7 @@ import { MODIFIER } from '../lib/platform.ts';
 import { openTerminal } from '../state/terminals.ts';
 import { settingEntries } from '../state/settings-index.ts';
 import {
-  CheckIcon, AutomatonIcon, BellIcon, BranchIcon, ChartIcon, CostIcon, EnterIcon, KeyboardIcon, McpIcon, ModsIcon, NotesIcon, PipelineIcon, PlusIcon, RailIcon, SearchIcon, SettingsIcon, SoundIcon, TerminalIcon, TidyIcon, WeekIcon, DashboardIcon } from './Icons.tsx';
+  CheckIcon, AutomatonIcon, BellIcon, BranchIcon, ChartIcon, CostIcon, EnterIcon, FileIcon, KeyboardIcon, McpIcon, ModsIcon, NotesIcon, PipelineIcon, PlusIcon, RailIcon, SearchIcon, SettingsIcon, SoundIcon, TerminalIcon, TidyIcon, WeekIcon, DashboardIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { runOwnCommand } from './ownCommands.ts';
 import { toggleRailPage, useRailPages } from './RailPages.tsx';
@@ -44,7 +44,7 @@ const NO_PAGES: readonly RailPage[] = [];
 const TYPING_PAUSE_MS = 140;
 
 /** Everything the palette can do on its own, in the order shown when nothing is typed. */
-const ACTION_IDS = ['newSession', 'tools', 'mods', 'pipelines', 'dashboards', 'usage', 'rewind', 'settings', 'board', 'tidyWindows', 'recap', 'automata', 'newAutomaton', 'shortcuts', 'terminal', 'branches', 'sound', 'notifications'] as const;
+const ACTION_IDS = ['newSession', 'openFile', 'searchFiles', 'tools', 'mods', 'pipelines', 'dashboards', 'usage', 'rewind', 'settings', 'board', 'tidyWindows', 'recap', 'automata', 'newAutomaton', 'shortcuts', 'terminal', 'branches', 'sound', 'notifications'] as const;
 type ActionId = (typeof ACTION_IDS)[number];
 
 const DESKTOP_ONLY: ReadonlySet<ActionId> = new Set(['tidyWindows', 'shortcuts', 'terminal']);
@@ -53,13 +53,14 @@ const DESKTOP_ONLY: ReadonlySet<ActionId> = new Set(['tidyWindows', 'shortcuts',
 const ACTION_NEEDS: Partial<Record<ActionId, (scope: DeviceScope | null) => boolean>> = {
   newSession: (scope) => can(scope, 'create'), usage: (scope) => can(scope, 'costs'), rewind: (scope) => can(scope, 'costs'),
   board: (scope) => can(scope, 'notes'), automata: (scope) => can(scope, 'saveTrigger') || can(scope, 'runTrigger'), newAutomaton: (scope) => can(scope, 'saveTrigger'),
+  openFile: (scope) => can(scope, 'searchText'), searchFiles: (scope) => can(scope, 'searchText'),
   terminal: (scope) => can(scope, 'openTerminal'), tools: (scope) => can(scope, 'tools'), branches: (scope) => can(scope, 'branches'), notifications: (scope) => canSet(scope, 'notifications'),
   // the keyboard's shortcuts mean nothing on a linked phone, unless it has full access (a tablet with a keyboard)
   shortcuts: (scope) => !isLimited(scope),
 };
 
 const ACTION_ICONS: Record<ActionId, () => ReactNode> = {
-  newSession: PlusIcon, tools: McpIcon, mods: ModsIcon, pipelines: PipelineIcon, dashboards: DashboardIcon, usage: ChartIcon, rewind: WeekIcon, settings: SettingsIcon, board: NotesIcon, tidyWindows: TidyIcon,
+  newSession: PlusIcon, openFile: FileIcon, searchFiles: SearchIcon, tools: McpIcon, mods: ModsIcon, pipelines: PipelineIcon, dashboards: DashboardIcon, usage: ChartIcon, rewind: WeekIcon, settings: SettingsIcon, board: NotesIcon, tidyWindows: TidyIcon,
   recap: CheckIcon, automata: AutomatonIcon, newAutomaton: PlusIcon, shortcuts: KeyboardIcon, terminal: TerminalIcon, branches: BranchIcon, sound: () => <SoundIcon muted={false} />, notifications: () => <BellIcon muted={false} />,
 };
 
@@ -127,13 +128,13 @@ function PaletteContent() {
   const saved = useSessions((s) => s.preferences.snippets);
   const snippetActions = useMemo((): Action[] => usableSnippets(saved).map((snippet) => ({ id: `${SNIPPET_ACTION}${snippet.id}`, label: snippet.name, words: `${t.settings.prefs.sections.snippets} ${snippet.text}` })), [saved]);
   // a linked phone without a mod has no mods to open (Header.tsx hides their button)
-  const actions = useMemo<Action[]>(() => ACTION_IDS.filter((id) => (ACTION_NEEDS[id]?.(scope) ?? true) && !(phone && DESKTOP_ONLY.has(id)) && (id !== 'mods' || !isLimited(scope) || mods.length > 0) && (id !== 'dashboards' || hasDashboards)).map((id): Action => {
+  const actions = useMemo<Action[]>(() => ACTION_IDS.filter((id) => (ACTION_NEEDS[id]?.(scope) ?? true) && !(phone && DESKTOP_ONLY.has(id)) && (id !== 'mods' || !isLimited(scope) || mods.length > 0) && (id !== 'dashboards' || hasDashboards) && (!!selected || (id !== 'openFile' && id !== 'searchFiles'))).map((id): Action => {
     const label = id === 'sound' ? (sound ? words.actions.soundOff : words.actions.soundOn)
       : id === 'notifications' ? (notifications ? words.actions.notificationsOff : words.actions.notificationsOn) : words.actions[id];
     const more = id === 'sound' ? words.actionWords.soundOn : id === 'notifications' ? words.actionWords.notificationsOn : words.actionWords[id];
     return { id, label, words: more };
     // each mod opens or comes to the front by its name
-  }).concat(railActions, snippetActions, mods.map((mod) => ({ id: `${MOD_ACTION}${mod.id}`, label: mod.name, words: `mod ${mod.description}` }))), [sound, notifications, words, mods, scope, phone, hasDashboards, railActions, snippetActions]);
+  }).concat(railActions, snippetActions, mods.map((mod) => ({ id: `${MOD_ACTION}${mod.id}`, label: mod.name, words: `mod ${mod.description}` }))), [sound, notifications, words, mods, scope, phone, hasDashboards, selected, railActions, snippetActions]);
   const settings = useMemo(() => settingEntries(scope), [scope]);
   const teams = useSessions((s) => s.teams.teams);
   const pipelines = useMemo(() => (can(scope, 'launchTeam') ? teams.map((team) => ({ id: team.id, name: team.name, agents: team.members.length })) : []), [teams, scope]);
@@ -177,6 +178,8 @@ function PaletteContent() {
     if (id.startsWith(RAIL_ACTION)) { toggleRailPage(id.slice(RAIL_ACTION.length) as RailPage); return; }
     switch (id as ActionId) {
       case 'newSession': s.openNewSession({}); break;
+      case 'openFile': s.openProjectSearch('files'); break;
+      case 'searchFiles': s.openProjectSearch('text'); break;
       case 'tools': s.openAddons('tools'); break;
       case 'mods': s.openAddons('mods'); break;
       case 'pipelines': s.openTeams(true); break;

@@ -7246,6 +7246,8 @@ impl SettingsPrefsRowsStar {
 
 pub struct SettingsPrefsShortcuts {
     pub search: &'static str,
+    pub open_file: &'static str,
+    pub search_files: &'static str,
     pub settings: &'static str,
     pub usage: &'static str,
     pub terminal: &'static str,
@@ -9519,6 +9521,7 @@ pub struct Search {
     pub keys: SearchKeys,
     pub states: SearchStates,
     pub actions: SearchActions,
+    pub project: SearchProject,
     pub show_in_rail: fn(&str) -> String,
     pub show_in_rail_words: &'static str,
     pub action_words: SearchActionWords,
@@ -9622,6 +9625,8 @@ impl SearchStates {
 
 pub struct SearchActions {
     pub new_session: &'static str,
+    pub open_file: &'static str,
+    pub search_files: &'static str,
     pub tools: &'static str,
     pub mods: &'static str,
     pub pipelines: &'static str,
@@ -9648,6 +9653,8 @@ impl SearchActions {
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
             "newSession" => Some(self.new_session),
+            "openFile" => Some(self.open_file),
+            "searchFiles" => Some(self.search_files),
             "tools" => Some(self.tools),
             "mods" => Some(self.mods),
             "pipelines" => Some(self.pipelines),
@@ -9672,8 +9679,43 @@ impl SearchActions {
     }
 }
 
+pub struct SearchProject {
+    pub title: &'static str,
+    pub modes: SearchProjectModes,
+    pub open_file: &'static str,
+    pub search_files: &'static str,
+    pub files_placeholder: fn(&str) -> String,
+    pub text_placeholder: fn(&str) -> String,
+    pub searching: &'static str,
+    pub too_short: &'static str,
+    pub no_file: fn(&str) -> String,
+    pub no_text: fn(&str) -> String,
+    pub ignored: &'static str,
+    pub count: fn(f64, f64, bool) -> String,
+    pub line: fn(f64) -> String,
+    pub switch_mode: &'static str,
+}
+
+pub struct SearchProjectModes {
+    pub files: &'static str,
+    pub text: &'static str,
+}
+
+impl SearchProjectModes {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "files" => Some(self.files),
+            "text" => Some(self.text),
+            _ => None,
+        }
+    }
+}
+
 pub struct SearchActionWords {
     pub new_session: &'static str,
+    pub open_file: &'static str,
+    pub search_files: &'static str,
     pub tools: &'static str,
     pub mods: &'static str,
     pub pipelines: &'static str,
@@ -9700,6 +9742,8 @@ impl SearchActionWords {
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
             "newSession" => Some(self.new_session),
+            "openFile" => Some(self.open_file),
+            "searchFiles" => Some(self.search_files),
             "tools" => Some(self.tools),
             "mods" => Some(self.mods),
             "pipelines" => Some(self.pipelines),

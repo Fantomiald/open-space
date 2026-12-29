@@ -23,9 +23,9 @@ interface PathAnswers { latest: { scope: string; query: string; paths: PathEntry
 
 export const usePathAnswers = create<PathAnswers>(() => ({ latest: null }));
 
-export function askPaths(send: (message: ClientMessage) => boolean, scope: PathScope, query: string): void {
+export function askPaths(send: (message: ClientMessage) => boolean, scope: PathScope, query: string, filesOnly = false): void {
   asked = { id: asked.id + 1, scope: scopeKey(scope), machine: machineOfScope(scope) };
-  send({ t: 'findPaths', id: asked.id, query, ...scope });
+  send({ t: 'findPaths', id: asked.id, query, ...scope, ...(filesOnly ? { filesOnly } : {}) });
 }
 
 /** An answer (the 'paths' message), kept when it is for the latest question and from the computer asked (`machine`; undefined: this one). */
