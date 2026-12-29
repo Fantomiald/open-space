@@ -53,7 +53,7 @@ fn full() -> Value {
         "signedOut": true, "unread": true, "claudeVersion": "2.1.0", "compacting": "auto", "quietFrom": 3, "effort": "high", "ultracode": true, "fastMode": true,
         "fastModeBlocked": "cooldown", "introducedAs": "Lina", "tags": ["Pro"], "suggestedTag": "PDF", "title": "Fix", "titleDraft": true, "named": true, "untrusted": true,
         "pending": [{ "id": "p", "text": "a key", "since": 1 }], "dismissedPending": ["q"], "git": { "dirty": 1, "unpushed": 2, "noUpstream": false, "branch": "main" },
-        "pullRequests": [{ "forge": "github", "host": "github.com", "repo": "a/b", "number": 1, "url": "https://github.com/a/b/pull/1", "title": "t", "state": "open",
+        "ticket": { "key": "PROJ-3", "title": "t", "url": "https://a.b/PROJ-3" }, "pullRequests": [{ "forge": "github", "host": "github.com", "repo": "a/b", "number": 1, "url": "https://github.com/a/b/pull/1", "title": "t", "state": "open",
             "base": "main", "head": "x", "checks": "success", "review": "none", "headSha": "abc", "changesAt": "now", "conflicts": true, "watched": true, "checkedAt": 1 }],
         "repo": { "root": "/r", "main": "/r", "branch": "main" }, "firstMessage": "hi", "manual": { "tags": true, "section": true, "added": ["a"], "removed": ["b"] },
         "autoTag": "a", "resting": true,

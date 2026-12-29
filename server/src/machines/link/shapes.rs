@@ -373,7 +373,7 @@ const MODEL: Shape = Object(&[("value", Must, Str), ("label", Must, Str), ("desc
 const PENDING: Shape = Object(&[("id", Must, Str), ("text", Must, Str), ("since", Must, Num)]);
 const GIT: Shape = Object(&[("dirty", Must, Num), ("unpushed", Must, Num), ("noUpstream", Must, Bool), ("branch", Must, Str)]);
 const PULL_REQUEST: Shape = Object(&[
-    ("forge", Must, Word(&["github", "gitea"])),
+    ("forge", Must, Word(&["github", "gitlab", "gitea"])),
     ("host", Must, Str),
     ("repo", Must, Str),
     ("number", Must, Num),
@@ -473,7 +473,7 @@ const GIT_FILE: Shape = Object(&[
     ("by", May, Str),
 ]);
 const GIT_COMMIT: Shape = Object(&[("sha", Must, Str), ("subject", Must, Str), ("author", Must, Str), ("at", Must, Num), ("pushed", Must, Bool)]);
-const GIT_REMOTE: Shape = Object(&[("host", Must, Str), ("repo", Must, Str)]);
+const GIT_REMOTE: Shape = Object(&[("host", Must, Str), ("repo", Must, Str), ("path", May, Str), ("forge", May, Word(&["gitlab"]))]);
 const PILOT_OPTIONS: Shape =
     Object(&[("review", Or(|_| Value::Bool(true)), Bool), ("checks", Must, Bool), ("comments", Must, Bool), ("conflicts", Must, Bool), ("merge", Must, Bool)]);
 const PILOT_STOP: Shape = Word(&["attempts", "budget", "moved", "empty", "failed"]);

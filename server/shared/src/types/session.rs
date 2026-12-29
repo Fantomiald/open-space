@@ -997,7 +997,7 @@ pub struct CrewMember {
     pub is_self: Option<bool>,
 }
 
-words! { enum Forge { Github = "github", Gitea = "gitea" } }
+words! { enum Forge { Github = "github", Gitlab = "gitlab", Gitea = "gitea" } }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ForgeAccount {

@@ -52,7 +52,7 @@ impl Remotes {
 }
 
 pub fn repository_of(address: Option<&str>) -> Option<GitRemote> {
-    address.map(text::trim).and_then(parse_remote).map(|found| GitRemote { host: found.host, repo: found.repo })
+    address.map(text::trim).and_then(parse_remote).map(|found| GitRemote { host: found.host, repo: found.repo, path: found.path, forge: None })
 }
 
 #[cfg(test)]

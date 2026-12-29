@@ -28,7 +28,7 @@ export interface GitRepo {
   /** its branch exists on the remote */
   published: boolean;
   /** OWNER/REPO and its host, from the origin remote */
-  remote?: { host: string; repo: string };
+  remote?: { host: string; repo: string; path?: string; forge?: 'gitlab' };
   operation?: GitOperation;
   /** not committed */
   files: GitFile[];

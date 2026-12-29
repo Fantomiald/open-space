@@ -5,8 +5,8 @@ use shared::types::{ChecksState, Forge, ForgeAccount, ForgeStatus, PullRequestSt
 
 use super::*;
 
-fn repo(host: &str, repo: &str) -> Option<RepoRef> {
-    Some(RepoRef { host: host.to_owned(), repo: repo.to_owned() })
+fn repo(host: &str, repo: &str) -> Option<(String, String)> {
+    Some((host.to_owned(), repo.to_owned()))
 }
 
 fn account(host: &str, user: &str) -> ForgeAccount {
@@ -31,7 +31,7 @@ fn finds_the_repository_of_a_git_remote() {
         ("", None),
     ];
     for (remote, expected) in cases {
-        assert_eq!(parse_remote(remote), expected, "{remote}");
+        assert_eq!(parse_remote(remote).map(|found| (found.host, found.repo)), expected, "{remote}");
     }
 }
 
@@ -44,7 +44,10 @@ fn reads_a_pull_request_address() {
     assert_eq!(read("https://github.com/Acme/app/pull/12/files#diff"), found("github.com", "Acme/app", 12));
     assert_eq!(read("http://10.0.0.5:3000/team/app/pulls/31"), found("10.0.0.5:3000", "team/app", 31));
     assert_eq!(read("https://git.example.com/gitea/team/app/pulls/7"), found("git.example.com", "team/app", 7));
+    assert_eq!(read("https://gitlab.com/acme/shop/web/-/merge_requests/12/diffs"), found("gitlab.com", "acme/shop/web", 12));
     for wrong in [
+        "https://gitlab.com/acme/-/merge_requests/12",
+        "https://gitlab.com/acme/web/-/issues/12",
         "https://github.com/Acme/app/issues/12",
         "https://github.com/Acme/app/pull/new",
         "https://github.com/pull/12",
@@ -69,7 +72,7 @@ fn takes_github_com_for_github() {
     assert_eq!(forge_for("github.com", &[]), target(Forge::Github, "github.com"));
     assert_eq!(forge_for("10.0.0.5:3000", &statuses), target(Forge::Gitea, "http://10.0.0.5:3000"));
     assert_eq!(forge_for("git.example.com", &statuses), target(Forge::Gitea, "https://git.example.com"), "an SSH remote names the hostname alone");
-    assert_eq!(forge_for("gitlab.com", &statuses), None);
+    assert_eq!(forge_for("bitbucket.org", &statuses), None);
 }
 
 /// takes the checks together: a failure first, then one still running, then all passed
@@ -173,4 +176,12 @@ fn says_whether_a_pull_request_conflicts_with_its_base() {
     let conflicts = |mergeable: &str| from_gh(&json!({ "number": 1, "url": "https://github.com/a/b/pull/1", "mergeable": mergeable })).unwrap().conflicts;
     assert_eq!((conflicts("CONFLICTING"), conflicts("MERGEABLE"), conflicts("UNKNOWN")), (Some(true), Some(false), None));
     assert!(GH_FIELDS.split(',').any(|field| field == "mergeable"));
+}
+
+#[test]
+fn keeps_the_whole_path_of_a_project_in_a_group_s_group() {
+    let path = |remote: &str| parse_remote(remote).and_then(|found| found.path);
+    assert_eq!(path("git@gitlab.com:acme/shop/web.git").as_deref(), Some("acme/shop/web"));
+    assert_eq!(path("https://gitlab.com/acme/web.git"), None);
+    assert_eq!(forge_for("gitlab.com", &[]), Some(ForgeTarget { forge: Forge::Gitlab, host: "gitlab.com".to_owned() }));
 }

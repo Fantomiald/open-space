@@ -8,6 +8,7 @@
 
 pub mod detail;
 pub mod forges;
+pub mod gitlab;
 pub mod pilot;
 pub mod pull_requests;
 pub mod run;

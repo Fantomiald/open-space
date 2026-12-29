@@ -9407,6 +9407,7 @@ pub struct AutomataForges {
 
 pub struct AutomataForgesNames {
     pub github: &'static str,
+    pub gitlab: &'static str,
     pub gitea: &'static str,
 }
 
@@ -9415,6 +9416,7 @@ impl AutomataForgesNames {
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
             "github" => Some(self.github),
+            "gitlab" => Some(self.gitlab),
             "gitea" => Some(self.gitea),
             _ => None,
         }
@@ -9423,6 +9425,7 @@ impl AutomataForgesNames {
 
 pub struct AutomataForgesNotSignedIn {
     pub github: &'static str,
+    pub gitlab: &'static str,
     pub gitea: &'static str,
 }
 
@@ -9431,6 +9434,7 @@ impl AutomataForgesNotSignedIn {
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
             "github" => Some(self.github),
+            "gitlab" => Some(self.gitlab),
             "gitea" => Some(self.gitea),
             _ => None,
         }
@@ -9439,6 +9443,7 @@ impl AutomataForgesNotSignedIn {
 
 pub struct AutomataForgesInstall {
     pub github: &'static str,
+    pub gitlab: &'static str,
     pub gitea: &'static str,
 }
 
@@ -9447,6 +9452,7 @@ impl AutomataForgesInstall {
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
             "github" => Some(self.github),
+            "gitlab" => Some(self.gitlab),
             "gitea" => Some(self.gitea),
             _ => None,
         }
@@ -11590,21 +11596,26 @@ pub struct GitConnect {
     pub missing: &'static str,
     pub sign_in: &'static str,
     pub on: &'static str,
+    pub gitlab: GitConnectGitlab,
     pub recheck: &'static str,
     pub checking: &'static str,
 }
 
-impl GitConnect {
+pub struct GitConnectGitlab {
+    pub title: &'static str,
+    pub text: &'static str,
+    pub missing: &'static str,
+    pub on: &'static str,
+}
+
+impl GitConnectGitlab {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
             "title" => Some(self.title),
             "text" => Some(self.text),
             "missing" => Some(self.missing),
-            "signIn" => Some(self.sign_in),
             "on" => Some(self.on),
-            "recheck" => Some(self.recheck),
-            "checking" => Some(self.checking),
             _ => None,
         }
     }

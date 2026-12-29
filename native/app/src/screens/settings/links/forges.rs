@@ -11,7 +11,7 @@ use crate::screens::settings::main;
 use crate::screens::settings::main::look::Row;
 use crate::{Snowkite, icons};
 
-const FORGES: [Forge; 2] = [Forge::Github, Forge::Gitea];
+const FORGES: [Forge; 3] = [Forge::Github, Forge::Gitlab, Forge::Gitea];
 
 /// The forges Snowkite may call the command line of, to read and watch pull requests.
 pub fn panel(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {

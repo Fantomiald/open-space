@@ -966,8 +966,8 @@ export interface Preferences extends WorkerPreferences, AppPreferences {
   forges?: Partial<Record<Forge, boolean>>;
 }
 
-/** The source-control forges Snowkite follows pull requests on, each through its own CLI: gh for GitHub, gt for Forgejo / Gitea. */
-export const FORGES = ['github', 'gitea'] as const;
+/** The source-control forges Snowkite follows pull requests on, each through its own CLI: gh for GitHub, glab for GitLab, gt for Forgejo / Gitea. */
+export const FORGES = ['github', 'gitlab', 'gitea'] as const;
 export type Forge = (typeof FORGES)[number];
 
 /** What the server found of a forge's CLI: installed (its version), and the accounts it is signed in to. */

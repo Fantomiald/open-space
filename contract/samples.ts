@@ -102,7 +102,7 @@ const fullPreferences: Full<Preferences> = {
     search: 'Mod+Shift+k', openFile: 'Mod+o', searchFiles: 'Mod+Alt+f', settings: 'Mod+;', usage: 'Mod+u', terminal: 'Mod+j', threadSearch: 'Mod+g', newSession: 'Mod+Shift+n', quickSession: 'Mod+Alt+n',
     tagSession: 'Mod+Shift+l', nextWaiting: 'Mod+Shift+j', lastTab: 'Mod+Shift+i', dictate: 'Mod+Shift+d', windowLeft: 'Alt+ArrowLeft', windowRight: 'Alt+ArrowRight', windowZoom: 'Mod+Shift+ArrowUp',
   },
-  cacheTimer: true, cacheTtl: '1h', cacheLead: 5, cacheCostLimit: 0.5, cacheCostStyle: 'times', forges: { github: true, gitea: false },
+  cacheTimer: true, cacheTtl: '1h', cacheLead: 5, cacheCostLimit: 0.5, cacheCostStyle: 'times', forges: { github: true, gitlab: false, gitea: false },
   gitSuggest: true, gitStyle: 'conventional', gitRule: 'name the ticket', gitPullRule: 'say how to check it', gitReview: true, gitMerge: 'squash', sessionLayout: 'tabs',
   tabsBySection: true, quietTabs: 1, restoreTabs: true, nextAfterAnswer: true, keepCheckpoints: true, modSort: 'name', railHidden: ['tools'], hiddenServers: { main: ['linear'] },
   toolUses: { main: { linear: 'work' } }, toolLogos: { intranet: 'data:image/png;base64,iVBORw0KGgo=' }, relaysOff: ['account:work', 'gemini'], cachesFreed: 12_000_000_000,
@@ -743,7 +743,7 @@ const point = { id: 'p1', path: 'a.ts', line: null, text: 'look', root: cwd };
 
 const gitState: Full<GitState> = {
   repos: [{
-    root: cwd, name: 'app', branch: 'fix/button', base: 'main', onBase: false, behind: 1, unpushed: 1, published: true, remote: { host: 'github.com', repo: 'acme/app' },
+    root: cwd, name: 'app', branch: 'fix/button', base: 'main', onBase: false, behind: 1, unpushed: 1, published: true, remote: { host: 'github.com', repo: 'acme/app', path: 'acme/shop/web', forge: 'gitlab' },
     operation: 'cherry-pick', files: [gitFile], more: 0, commits: [{ sha: commit, subject: 'Fix the button', author: 'Sam', at, pushed: false }], reviewed: 'fixed',
     flight: { options: pilotOptions, step: 'review', attempts: 1, costUsd: 0.5, stopped: 'budget', problem: 'Too long.' }, options: pilotOptions,
   }],

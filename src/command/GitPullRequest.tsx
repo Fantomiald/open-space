@@ -29,16 +29,17 @@ export function usePullRequest(session: SessionInfo, link: PullRequestLink | und
   }, [live, reach, url, session.id]);
 }
 
-function ConnectGithub({ on, found, checked }: { on: boolean; found: boolean; checked: boolean }) {
-  const words = t.git.connect;
+function ConnectForge({ forge, on, found, checked }: { forge: 'github' | 'gitlab'; on: boolean; found: boolean; checked: boolean }) {
+  const words = { ...t.git.connect, ...(forge === 'gitlab' ? t.git.connect.gitlab : {}) };
+  const cli = forge === 'gitlab' ? 'glab' : 'gh';
   const { send, setPreferences } = useSessions.getState();
   const forges = useSessions((s) => s.preferences.forges);
   return (
     <div className="cp-git-connect">
       <b>{words.title}</b><p>{words.text}</p>
-      {checked && !found ? <div className="cp-agent-step"><span>{words.missing}</span><Copyable text={IS_WINDOWS ? 'winget install --id GitHub.cli' : 'brew install gh'} /></div>
-        : on && checked && <div className="cp-agent-step"><span>{words.signIn}</span><Copyable text="gh auth login" /></div>}
-      {!on && (found || !checked) ? <button type="button" className="cp-button" data-variant="primary" data-git-main onClick={() => setPreferences({ forges: { ...forges, github: true } })}>{words.on}</button>
+      {checked && !found ? <div className="cp-agent-step"><span>{words.missing}</span><Copyable text={IS_WINDOWS ? `winget install --id ${forge === 'gitlab' ? 'GLab.GLab' : 'GitHub.cli'}` : `brew install ${cli}`} /></div>
+        : on && checked && <div className="cp-agent-step"><span>{words.signIn}</span><Copyable text={`${cli} auth login`} /></div>}
+      {!on && (found || !checked) ? <button type="button" className="cp-button" data-variant="primary" data-git-main onClick={() => setPreferences({ forges: { ...forges, [forge]: true } })}>{words.on}</button>
         : <button type="button" className="cp-button" data-git-main disabled={!checked} onClick={() => send({ t: 'forges' })}>{checked ? <RefreshIcon /> : <StartingIcon />}{checked ? words.recheck : words.checking}</button>}
     </div>
   );
@@ -47,7 +48,8 @@ function ConnectGithub({ on, found, checked }: { on: boolean; found: boolean; ch
 export function CreatePullRequest({ session, place }: { session: SessionInfo; place: GitPlace }) {
   const words = t.git.create, repo = place.repo;
   const key = `create ${repo?.root}`;
-  const on = useSessions((s) => s.preferences.forges?.github === true), status = useSessions((s) => s.forges?.find((forge) => forge.forge === 'github'));
+  const forge = repo?.remote?.forge ?? 'github';
+  const on = useSessions((s) => s.preferences.forges?.[forge] === true), status = useSessions((s) => s.forges?.find((each) => each.forge === forge));
   const limited = !useCan('forges', session), allowed = useCan('gitAct', session);
   const drafts = useGit((s) => s.drafts);
   const { draft, act } = useGit.getState();
@@ -55,7 +57,7 @@ export function CreatePullRequest({ session, place }: { session: SessionInfo; pl
   const [asDraft, setAsDraft] = useState(draftFirst);
   const [busy, setBusy] = useState<'open' | 'write' | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
-  if (!limited && (!on || !status?.version || !status.accounts.length)) return <ConnectGithub on={on} found={!!status?.version} checked={!!status} />;
+  if (!limited && (!on || !status?.version || !status.accounts.length)) return <ConnectForge forge={forge} on={on} found={!!status?.version} checked={!!status} />;
   if (!repo?.commits.length) return null;
   const title = drafts[`${key} title`] ?? (repo.commits.length === 1 ? repo.commits[0]!.subject : session.title ?? repo.commits.at(-1)!.subject), body = drafts[`${key} body`] ?? '';
   const mine = repo.files.filter((file) => file.mine).length;

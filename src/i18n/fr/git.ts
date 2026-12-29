@@ -172,6 +172,7 @@ export const git = {
     missing: 'Installe gh, l’outil de GitHub',
     signIn: 'Connecte-toi dans un terminal',
     on: 'Activer GitHub',
+    gitlab: { title: 'Connecte GitLab', text: 'La merge request s’ouvrira d’ici, et sa pipeline sera suivie. Snowkite passe par glab, avec ton compte.', missing: 'Installe glab, l’outil de GitLab', on: 'Activer GitLab' },
     recheck: 'Vérifier',
     checking: 'Vérification…',
   },
