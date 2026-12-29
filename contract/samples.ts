@@ -1083,7 +1083,7 @@ const server = {
     {
       t: 'keys', machine: machineId,
       state: {
-        storage: 'keychain', keys: [{ id: 'key-1', name: 'API_KEY', scope: 'project', owner: cwd, usedIn: ['app'], triggers: [triggerId], unreadable: true, lastUsed: { at, by: 'Alpha' } }],
+        storage: 'keychain', keys: [{ id: 'key-1', name: 'API_KEY', scope: 'project', owner: cwd, usedIn: ['app'], triggers: [triggerId], unreadable: true, unsaved: true, lastUsed: { at, by: 'Alpha' } }],
         trashedMods: { sales: 'Sales' }, unreachable: { triggers: { [triggerId]: ['API_KEY'] }, mods: { sales: ['API_KEY'] } },
       },
     },

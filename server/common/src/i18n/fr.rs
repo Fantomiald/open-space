@@ -1287,6 +1287,11 @@ pub static FR: ServerDictionary = ServerDictionary {
     devices: Devices {
         title: "Snowkite: appareils",
         asks: |name| format!("{name} demande à se relier à cet ordinateur: vérifie le code dans Réglages > Appareils."),
+        key_not_kept: |name| {
+            format!(
+                "La clé {name} n’a pas pu être enregistrée: le trousseau de l’ordinateur a refusé. Elle marche jusqu’à la fermeture de Snowkite. Déverrouille le trousseau, puis enregistre-la de nouveau."
+            )
+        },
         twice: "Appairage annulé: un autre appareil a utilisé le code, ou l’a essayé trop de fois. Rien n’est relié. Crée un nouveau code.",
         linked: |name| format!("{name} est relié à cet ordinateur."),
         refused: |name| format!("Demande de {name} refusée."),

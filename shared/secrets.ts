@@ -55,6 +55,8 @@ export interface StoredKey {
   triggers?: string[];
   /** its value cannot be opened on this computer any more */
   unreadable?: true;
+  /** the keychain refused it: it is lost when Snowkite closes */
+  unsaved?: true;
   lastUsed?: { at: number; by: string };
 }
 

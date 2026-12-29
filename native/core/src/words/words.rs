@@ -4197,6 +4197,7 @@ pub struct SettingsKeys {
     pub automata: fn(f64) -> String,
     pub never: &'static str,
     pub unused: &'static str,
+    pub unsaved: &'static str,
     pub replace: &'static str,
     pub remove: &'static str,
     pub remove_linked: fn(&str, f64) -> String,
@@ -9818,8 +9819,8 @@ pub struct Branches {
     pub pill: fn(&str, &str) -> String,
     pub icon: fn(&str) -> String,
     pub card: BranchesCard,
-    pub switch_off: BranchesSwitchOff,
     pub local_files: fn(&str) -> String,
+    pub switch_off: BranchesSwitchOff,
     pub panel: BranchesPanel,
 }
 
@@ -9908,14 +9909,14 @@ pub struct BranchesSwitchOff {
     pub title: fn(&str) -> String,
     pub branch: &'static str,
     pub has: fn(f64, f64) -> String,
-    pub merge: &'static str,
     pub nothing: &'static str,
+    pub merge: &'static str,
     pub merge_text: fn(&str) -> String,
     pub keep: &'static str,
     pub keep_text: &'static str,
-    pub discard: &'static str,
     pub keep_folder: &'static str,
     pub keep_folder_text: &'static str,
+    pub discard: &'static str,
     pub discard_text: &'static str,
     pub desktop: &'static str,
     pub cancel: &'static str,
@@ -9937,8 +9938,8 @@ pub struct BranchesPanel {
     pub folders: fn(f64) -> String,
     pub clean: fn(f64) -> String,
     pub lost: fn(f64, f64) -> String,
-    pub failed: fn(&str) -> String,
     pub lost_unknown: &'static str,
+    pub failed: fn(&str) -> String,
     pub check: fn(&str) -> String,
     pub locked: &'static str,
     pub in_use: &'static str,
@@ -9951,9 +9952,9 @@ pub struct BranchesPanelStates {
     pub merged: &'static str,
     pub ahead: fn(f64) -> String,
     pub dirty: &'static str,
-}
     pub local: fn(f64) -> String,
     pub unread: &'static str,
+}
 
 pub struct BranchesPanelSessions {
     pub working: &'static str,

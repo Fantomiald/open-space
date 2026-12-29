@@ -1237,6 +1237,9 @@ pub static EN: ServerDictionary = ServerDictionary {
     devices: Devices {
         title: "Snowkite: devices",
         asks: |name| format!("{name} asks to link to this computer: check the code in Settings > Devices."),
+        key_not_kept: |name| {
+            format!("The key {name} could not be saved: the computer’s keychain refused. It works until Snowkite closes. Unlock the keychain, then save it again.")
+        },
         twice: "Pairing cancelled: another device used the code, or tried it too many times. Nothing is linked. Make a new code.",
         linked: |name| format!("{name} is linked to this computer."),
         refused: |name| format!("Request from {name} refused."),

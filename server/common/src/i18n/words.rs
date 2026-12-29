@@ -1012,6 +1012,7 @@ impl MessengersCommands {
 pub struct Devices {
     pub title: &'static str,
     pub asks: fn(&str) -> String,
+    pub key_not_kept: fn(&str) -> String,
     pub twice: &'static str,
     pub linked: fn(&str) -> String,
     pub refused: fn(&str) -> String,
