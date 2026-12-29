@@ -113,6 +113,8 @@ export interface TriggerRestrict {
   claudeMd: string[];
   /** skills turned off, by name (skillOverrides "off"): personal, project, bundled and claude.ai ones; a plugin's go with its plugin */
   skills: string[];
+  /** Claude Code built-in tools its runs start without, by exact name (--disallowedTools); left out when there is none */
+  tools?: string[];
   /** auto memory off */
   autoMemoryOff: boolean;
 }
@@ -282,21 +284,24 @@ const CLAUDE_MD = /^(?:\/|[A-Za-z]:[\\/]|\*\*\/)\P{Cc}{1,499}$/u;
 /** A skill's name as Claude Code lists it: "deploy", or with its namespace, "anthropic-skills:pdf". */
 const SKILL_NAME = /^\w[\w.-]{0,99}(?::\w[\w.-]{0,99})?$/;
 
+/** A built-in tool's name ("Workflow"): no rule ("Bash(rm *)"), glob, list nor MCP tool. */
+const TOOL_NAME = /^[A-Z][A-Za-z0-9]{0,99}$/;
+
 /** The MCP servers Snowkite gives its sessions itself (its own, their browsers, their testers'): a run needs them. */
 export const isOwnServer = (name: string) => [MCP_SERVER_NAME, PLAYWRIGHT_SERVER, SHARED_SERVER, CHROME_SERVER].includes(name) || /^tester-(browser|shared)-\d+$/.test(name);
 
 /** Whether a restriction turns anything off. */
-export const isRestricted = (restrict: TriggerRestrict) => restrict.plugins.length + restrict.mcpServers.length + restrict.claudeMd.length + restrict.skills.length > 0 || restrict.autoMemoryOff;
+export const isRestricted = (restrict: TriggerRestrict) => restrict.plugins.length + restrict.mcpServers.length + restrict.claudeMd.length + restrict.skills.length + (restrict.tools?.length ?? 0) > 0 || restrict.autoMemoryOff;
 
 /**
  * A trigger's restrictions from outside, over `base` for a key left out; the error's key when one does not fit: an
  * unknown key, a wrong type, a name empty, malformed or too long, too many names, a server of Snowkite's own.
  */
 export function parseRestrict(raw: unknown, base: TriggerRestrict = NO_RESTRICT): TriggerRestrict | 'restrict' | 'ownServer' {
-  if (!isRecord(raw) || Object.keys(raw).some((key) => !Object.hasOwn(NO_RESTRICT, key))) return 'restrict';
-  const list = (key: 'plugins' | 'mcpServers' | 'claudeMd' | 'skills', fits: (name: string) => boolean): string[] | null => {
+  if (!isRecord(raw) || Object.keys(raw).some((key) => key !== 'tools' && !Object.hasOwn(NO_RESTRICT, key))) return 'restrict';
+  const list = (key: 'plugins' | 'mcpServers' | 'claudeMd' | 'skills' | 'tools', fits: (name: string) => boolean): string[] | null => {
     const given = raw[key];
-    if (given === undefined) return base[key];
+    if (given === undefined) return base[key] ?? [];
     if (!Array.isArray(given) || given.length > MAX_RESTRICTED || !given.every((name) => typeof name === 'string' && fits(name))) return null;
     return [...new Set(given as string[])];
   };
@@ -304,10 +309,11 @@ export function parseRestrict(raw: unknown, base: TriggerRestrict = NO_RESTRICT)
   const mcpServers = list('mcpServers', (name) => SERVER_NAME.test(name));
   const claudeMd = list('claudeMd', (name) => CLAUDE_MD.test(name));
   const skills = list('skills', (name) => SKILL_NAME.test(name));
+  const tools = list('tools', (name) => TOOL_NAME.test(name));
   const autoMemoryOff = raw.autoMemoryOff === undefined ? base.autoMemoryOff : raw.autoMemoryOff;
-  if (!plugins || !mcpServers || !claudeMd || !skills || typeof autoMemoryOff !== 'boolean') return 'restrict';
+  if (!plugins || !mcpServers || !claudeMd || !skills || !tools || typeof autoMemoryOff !== 'boolean') return 'restrict';
   if (mcpServers.some(isOwnServer)) return 'ownServer';
-  return { plugins, mcpServers, claudeMd, skills, autoMemoryOff };
+  return { plugins, mcpServers, claudeMd, skills, autoMemoryOff, ...(tools.length ? { tools } : {}) };
 }
 
 export const DEFAULT_TRIGGER: TriggerInput = {

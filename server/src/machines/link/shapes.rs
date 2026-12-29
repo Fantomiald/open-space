@@ -459,7 +459,8 @@ const WORKTREE: Shape = Object(&[
     ("status", May, BRANCH_STATUS),
     ("merge", May, MERGE),
 ]);
-const RESTRICT: Shape = Object(&[("plugins", Must, STRS), ("mcpServers", Must, STRS), ("claudeMd", Must, STRS), ("skills", Must, STRS), ("autoMemoryOff", Must, Bool)]);
+const RESTRICT: Shape =
+    Object(&[("plugins", Must, STRS), ("mcpServers", Must, STRS), ("claudeMd", Must, STRS), ("skills", Must, STRS), ("autoMemoryOff", Must, Bool), ("tools", May, STRS)]);
 
 /// What git and GitHub say there (shared/git.ts): the links lead to the web only.
 const REVIEW_POINT: Shape = Object(&[("id", Must, Str), ("path", Must, Str), ("line", Must, Nullable(&Num)), ("text", Must, Str), ("root", May, Str)]);

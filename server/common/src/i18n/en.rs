@@ -893,7 +893,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             rules: "A rule does not fit: a tool, and what it applies to in brackets, like Bash(git push *). 40 at most.",
             unknown: "This trigger no longer exists.",
             too_many: "Too many triggers (50 at most).",
-            restrict: "A restriction does not fit: plugins as name@marketplace or *, server names, CLAUDE.md as absolute paths or globs, skill names, 50 of each at most.",
+            restrict: "A restriction does not fit: plugins as name@marketplace or *, server names, CLAUDE.md as absolute paths or globs, skill names, tool names such as Workflow, 50 of each at most.",
             own_server: "This MCP server is one Snowkite gives its sessions: its runs need it.",
             may_start: "The triggers it may start are not a list of trigger ids (50 at most).",
             team: "This pipeline no longer exists.",

@@ -68,6 +68,8 @@ pub struct TeamLead {
     pub spot: Option<TeamSpot>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub upright_spot: Option<TeamSpot>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub restrict: Option<TriggerRestrict>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -395,6 +397,9 @@ pub struct TriggerRestrict {
     pub claude_md: Vec<String>,
     pub skills: Vec<String>,
     pub auto_memory_off: bool,
+    /// Claude Code built-in tools they start without, by exact name; left out when there is none
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
