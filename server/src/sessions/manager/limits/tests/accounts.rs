@@ -550,3 +550,25 @@ async fn goes_back_to_the_first_account_as_soon_as_it_resets() {
     })
     .await;
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_living_process_stops_at_the_budget() {
+    local(async {
+        let world = World::new();
+        let now = RESET - HOUR;
+        let (store, account) = Store::new(&world, "OpenRouter", "openrouter", now);
+        let kept = store.clone();
+        let server = world.server(now, move |deps| *deps.accounts.borrow_mut() = Some(kept)).await;
+        let id = server.create(json!({ "cwd": world.a(), "text": "go", "account": account })).await;
+        let used = json!({ "mistralai/mistral-5-flash": { "inputTokens": 141_362, "outputTokens": 1000 } });
+        server.process(0).emit(json!({ "type": "result", "subtype": "success", "is_error": false, "result": "ok", "duration_ms": 5, "modelUsage": used }));
+        assert!(store.kept.borrow().over_budget(&account, now));
+        let refused = server.manager.send(&id, "again", Vec::new(), Vec::new(), false);
+        assert!(refused.is_err_and(|why| why.contains("budget")), "it says why");
+        assert_eq!((server.process(0).sent().len(), server.processes()), (1, 1), "nothing left for Claude Code");
+        let waiting = server.find(&id).queued.unwrap_or_default();
+        assert_eq!(waiting.iter().map(|message| message.text.as_str()).collect::<Vec<_>>(), ["again"]);
+        server.stop().await;
+    })
+    .await;
+}
