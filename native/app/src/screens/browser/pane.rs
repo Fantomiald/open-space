@@ -200,7 +200,12 @@ fn lane_row(app: &Snowkite, session: &Session, lanes: &[Lane], shown: u64) -> Op
             // the row comes with the other browser's pane: the keyboard stays on the name
             tx.focus(again.clone(), tx.by_keys());
         };
-        lane_button(app, key, each, picked == shown, press)
+        let name = lane_button(app, key.clone(), each, picked == shown, press);
+        if picked != shown {
+            return name;
+        }
+        // a row drawn anew starts at its first name: the one shown is brought back in sight
+        name.on_mount(move |_: &mut Snowkite, tx: &mut Tx| tx.scroll_into_view(key.clone()))
     });
     let row = row().key("panel-lanes").role("tablist").label(t().session.browser.lanes).focus_group().scroll_x();
     let row = row.w_full().px(8.0).py(4.0).gap(4.0).items_center().children(names);

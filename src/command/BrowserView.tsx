@@ -97,11 +97,13 @@ export function BrowserView({ session }: { session: SessionInfo }) {
   const running = lanes.filter((each) => each.running).map((each) => each.lane);
   const accounts = lanes.filter((each) => accountsBrowserOfLane(each.lane) !== null).map((each) => each.lane);
   const lane = shownLane(chosen, running, accounts);
-  // the row comes with the other browser's pane: the keyboard stays on the name picked
+  // the row comes with the other browser's pane: the name shown is brought back in sight, and keeps the keyboard if picked
   const row = useRef<HTMLDivElement>(null);
   const picked = useRef(false);
   useEffect(() => {
-    if (picked.current) row.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+    const name = row.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+    name?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (picked.current) name?.focus();
     picked.current = false;
   }, [lane]);
   const pick = (each: number) => {

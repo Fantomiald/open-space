@@ -650,6 +650,22 @@ fn the_keyboard_stays_in_the_row_from_one_browser_to_the_other() {
     assert!(it.rt.presented(SCREEN).is_some(), "{}", tree(&it.rt));
 }
 
+/// The row is drawn anew with each browser's pane: the name shown is brought back inside it.
+#[test]
+fn the_name_shown_stays_in_sight_in_a_row_too_long_for_the_panel() {
+    let mut it = shown();
+    for tester in 1..5 {
+        says(&mut it.rt, runs("a", tester, "https://made.up/test", json!({})));
+    }
+    it.rt.set_viewport((360.0, 800.0), 1.0);
+    settled(&mut it.rt);
+    for picked in [98, 0, 99] {
+        lane(&mut it.rt, picked);
+        let [x, _, w, _] = it.rt.presented(&format!("panel-lane-a-{picked}")).expect("the name").0;
+        assert!(x >= 0.0 && x + w <= 360.0, "lane {picked} from {x} to {}", x + w);
+    }
+}
+
 #[test]
 fn a_testers_browser_is_named_in_the_row_while_it_runs() {
     let mut it = shown();
