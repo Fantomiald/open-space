@@ -93,12 +93,17 @@ export function FormatSwitch({ session, lane, format }: { session: SessionInfo; 
 export function BrowserView({ session }: { session: SessionInfo }) {
   const lanes = useLanes(session);
   const chosen = useSessions((s) => s.browserLanes[session.id] ?? 0);
-
+  const showLane = useSessions((s) => s.showBrowserLane);
   const running = lanes.filter((each) => each.running).map((each) => each.lane);
   const accounts = lanes.filter((each) => accountsBrowserOfLane(each.lane) !== null).map((each) => each.lane);
   const lane = shownLane(chosen, running, accounts);
   const picker = (
     <>
+      {lanes.length > 1 && (
+        <div className="cp-browser__lanes" role="tablist" aria-label={t.session.browser.lanes}>
+          <LanePicker lanes={lanes} shown={lane} onPick={(each) => showLane(session.id, each)} />
+        </div>
+      )}
       {accounts.includes(lane) && <AccountsSwitch session={session} lane={lane} />}
     </>
   );

@@ -583,6 +583,69 @@ fn a_blank_page_says_what_to_do() {
     assert_eq!(address(&it.rt), "");
 }
 
+/// The row of the session's browsers above the page: each name with whether it is the one selected.
+fn row_of_browsers(rt: &Runtime<Snowkite>) -> Vec<(String, bool)> {
+    fn walk<'a>(node: &'a Value, found: &mut Option<&'a Value>) {
+        if node["role"] == "tab-list" && node["name"] == t().session.browser.lanes {
+            *found = Some(node);
+        }
+        node["children"].as_array().into_iter().flatten().for_each(|child| walk(child, found));
+    }
+    fn tabs(node: &Value, names: &mut Vec<(String, bool)>) {
+        if node["role"] == "tab" {
+            let selected = node["states"].as_array().is_some_and(|states| states.iter().any(|state| state == "selected"));
+            names.push((node["name"].as_str().unwrap_or_default().to_owned(), selected));
+        }
+        node["children"].as_array().into_iter().flatten().for_each(|child| tabs(child, names));
+    }
+    let tree: Value = serde_json::from_str(&rt.accessibility_json().to_string()).unwrap();
+    let (mut found, mut names) = (None, Vec::new());
+    walk(&tree, &mut found);
+    found.into_iter().for_each(|row| tabs(row, &mut names));
+    names
+}
+
+fn names_of(rows: &[(&str, bool)]) -> Vec<(String, bool)> {
+    rows.iter().map(|(name, selected)| ((*name).to_owned(), *selected)).collect()
+}
+
+#[test]
+fn a_row_above_the_page_goes_to_the_shared_browser_and_back() {
+    let mut it = shown();
+    let words = &t().session.browser;
+    assert_eq!(row_of_browsers(&it.rt), names_of(&[(words.own, true), (words.shared, false), (words.chrome, false)]), "{}", tree(&it.rt));
+    tap(&mut it.rt, "panel-lane-a-99");
+    assert!(it.rt.presented("browser-panel-a-99").is_some() && it.rt.presented(SCREEN).is_none());
+    assert_eq!(row_of_browsers(&it.rt), names_of(&[(words.own, false), (words.shared, true), (words.chrome, false)]));
+    // the user's own Chrome keeps the row, which leads back
+    tap(&mut it.rt, "panel-lane-a-98");
+    assert!(it.rt.presented("use-here").is_some());
+    tap(&mut it.rt, "panel-lane-a-0");
+    assert!(it.rt.presented(SCREEN).is_some());
+    assert_eq!(row_of_browsers(&it.rt), names_of(&[(words.own, true), (words.shared, false), (words.chrome, false)]));
+}
+
+#[test]
+fn a_testers_browser_is_named_in_the_row_while_it_runs() {
+    let mut it = shown();
+    let words = &t().session.browser;
+    let tester = (words.tester)(2.0);
+    says(&mut it.rt, runs("a", 2, "https://made.up/test", json!({})));
+    tap(&mut it.rt, "panel-lane-a-2");
+    assert!(it.rt.presented("browser-panel-a-2").is_some());
+    says(&mut it.rt, json!({ "t": "browser", "sessionId": "a", "lane": 2, "browser": null }));
+    assert!(it.rt.presented(SCREEN).is_some());
+    assert!(row_of_browsers(&it.rt).iter().all(|(name, _)| *name != tester));
+}
+
+#[test]
+fn a_session_with_its_own_browser_only_has_no_row() {
+    let mut it = shown();
+    says(&mut it.rt, json!({ "t": "session", "session": { "id": "a", "name": "A", "title": null, "state": "wait", "untrusted": true } }));
+    assert!(it.rt.presented(SCREEN).is_some());
+    assert!(it.rt.presented("panel-lane-a-0").is_none() && row_of_browsers(&it.rt).is_empty(), "{}", tree(&it.rt));
+}
+
 #[test]
 fn a_testers_browser_is_picked_and_its_own_picture_asked() {
     let mut it = shown();
