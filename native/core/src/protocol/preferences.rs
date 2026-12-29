@@ -54,6 +54,8 @@ pub struct SavedTag {
 pub struct ProjectScripts {
     pub setup: String,
     pub archive: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub commands: Option<String>,
 }
 
 /// A prompt or a terminal command ("!…") kept under a name.

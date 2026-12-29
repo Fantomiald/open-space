@@ -13,6 +13,10 @@ use shared::types::AccountsBrowser;
 use crate::base::json::{self, Json, as_json};
 use crate::i18n::PromptTester;
 
+/// The package the default server runs, at the version it was tried with: a new one goes through the ignored test of
+/// real_tests.rs, and must stay on a Playwright the shared browser's filter was read against (`ALLOWED`, shared/filter.rs).
+const PLAYWRIGHT_MCP: &str = "@playwright/mcp@0.0.88";
+
 /// Testers a session can run at once, each with a browser of its own (lanes 1 to TESTERS).
 pub const TESTERS: u32 = 4;
 
@@ -81,8 +85,8 @@ fn playwright_server(endpoint: &str, user_servers: &Json, filter: Option<&str>, 
     let program = npx.map_or("npx", |npx| npx.file.as_str());
     let mut server = match found {
         Some((_, server)) => as_json(server).clone(),
-        None if cfg!(windows) => as_json(&json!({ "type": "stdio", "command": "cmd.exe", "args": ["/d", "/c", program, "-y", "@playwright/mcp@latest"] })).clone(),
-        None => as_json(&json!({ "type": "stdio", "command": program, "args": ["-y", "@playwright/mcp@latest"] })).clone(),
+        None if cfg!(windows) => as_json(&json!({ "type": "stdio", "command": "cmd.exe", "args": ["/d", "/c", program, "-y", PLAYWRIGHT_MCP] })).clone(),
+        None => as_json(&json!({ "type": "stdio", "command": program, "args": ["-y", PLAYWRIGHT_MCP] })).clone(),
     };
     if let (None, Some(npx)) = (found, npx) {
         server.insert("env".to_owned(), json!({ "PATH": npx.path }));

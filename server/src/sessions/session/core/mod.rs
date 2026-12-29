@@ -48,6 +48,10 @@ impl Session {
         self.live().is_some()
     }
 
+    pub fn pid(&self) -> Option<u32> {
+        self.live()?.pid()
+    }
+
     pub fn state(&self) -> SessionState {
         self.get().info.state.clone()
     }

@@ -26,6 +26,9 @@ use crate::base::json::Json;
 /// What Snowkite asked Chrome: the method, its parameters, the session.
 type Call = (String, Value, Option<String>);
 
+/// What the page says is at a point of it.
+const ELEMENT: &str = r##"{ "tag": "button", "attributes": { "id": "pay" }, "box": { "x": 100, "y": 50, "width": 200, "height": 100 }, "view": { "width": 1000, "height": 500 }, "selector": "#pay" }"##;
+
 /// What the page says has the focus.
 #[derive(Clone)]
 struct Focused(Rc<Cell<&'static str>>);
@@ -132,7 +135,10 @@ impl Fake {
                 json!({})
             }
             "Page.getNavigationHistory" => json!({ "currentIndex": 1, "entries": [{ "id": 10 }, { "id": 11 }, { "id": 12 }] }),
+            "Runtime.evaluate" if params["contextId"].is_u64() => json!({ "result": { "value": ELEMENT } }),
             "Runtime.evaluate" => json!({ "result": { "value": self.focused.0.get() } }),
+            "Page.getFrameTree" => json!({ "frameTree": { "frame": { "id": "F1" } } }),
+            "Page.createIsolatedWorld" => json!({ "executionContextId": 9 }),
             _ => json!({}),
         };
         let mut answer = json!({ "id": command["id"], "result": result });
@@ -753,6 +759,42 @@ fn finishes_what_was_asked_when_the_one_who_asked_leaves() {
         until(|| rig.fake.calls.borrow().iter().any(|call| call.0 == "Emulation.setTouchEmulationEnabled" && call.1 == touched)).await;
         assert!(futures_util::poll!(std::pin::pin!(rig.browsers.forget("s1"))).is_pending());
         until(|| rig.running() == 0 && !rig.folder.path().join("browsers/s1").exists()).await;
+        rig.browsers.shutdown().await;
+    });
+}
+
+#[test]
+fn an_address_asked_as_the_view_opens_goes_to_the_one_tab_there_is() {
+    run(async {
+        let rig = Rig::new().await;
+        let (gone, viewer) = tokio::join!(rig.browsers.act("s1", BrowserAction::Navigate { url: "localhost:5173".to_owned() }), rig.browsers.watch("s1"));
+        gone.unwrap();
+        let _viewer = viewer.unwrap();
+        until(|| rig.fake.count("Page.navigate") == 1).await;
+        assert_eq!((rig.fake.count("Target.createTarget"), rig.tabs("s1")), (0, vec!["T1".to_owned()]));
+        rig.browsers.shutdown().await;
+    });
+}
+
+#[test]
+fn a_picked_element_is_pictured_with_the_view_left_as_it_was() {
+    run(async {
+        let rig = Rig::new().await;
+        rig.followed("s1").await;
+        let _viewer = rig.browsers.watch("s1").await.unwrap();
+        until(|| rig.fake.count("Page.startScreencast") == 1).await;
+        let mut page = Vec::new();
+        jpeg_encoder::Encoder::new(&mut page, 90).encode(&vec![200; 1000 * 500 * 3], 1000, 500, jpeg_encoder::ColorType::Rgb).unwrap();
+        rig.frame(&page, 1000, 500);
+        until(|| rig.browsers.state("s1").is_some_and(|state| state.size.is_some())).await;
+        let hovered = rig.browsers.point("s1", 0.2, 0.2, None).await.unwrap().unwrap();
+        assert_eq!((hovered.label.as_str(), hovered.text, hovered.picture), ("button#pay", None, None));
+        assert_eq!(rig.fake.last("Page.createIsolatedWorld"), json!({ "frameId": "F1", "worldName": "snowkite" }));
+        assert!(rig.fake.last("Runtime.evaluate")["expression"].as_str().unwrap().ends_with("(200, 100, false)"));
+        let picked = rig.browsers.point("s1", 0.2, 0.2, Some("Data of a page.")).await.unwrap().unwrap();
+        assert!(picked.text.unwrap().starts_with("Data of a page.") && STANDARD.decode(picked.picture.unwrap()).unwrap().starts_with(&[0xff, 0xd8]));
+        let cast: Vec<String> = rig.fake.methods().into_iter().filter(|method| method.ends_with("Screencast") || method.ends_with("Screenshot")).collect();
+        assert_eq!(cast, ["Page.startScreencast"], "Chrome takes no other picture: the view would show it");
         rig.browsers.shutdown().await;
     });
 }

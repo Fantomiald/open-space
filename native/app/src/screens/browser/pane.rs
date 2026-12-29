@@ -15,6 +15,7 @@ use snowkite_core::state::workspace::picture::decode;
 use snowkite_core::state::workspace::reach_of;
 use snowkite_core::words::t;
 
+use super::pointing;
 use super::screen::{Seat, Spot, browser_of, machine_of, note, said, screen, session_of, tab_of};
 use crate::Snowkite;
 use crate::icons;
@@ -177,11 +178,11 @@ pub(super) fn lane_of(app: &Snowkite, session: &Session, lanes: &[Lane]) -> u64 
 }
 
 /// The browser of the session that was picked among its tabs, in place of its thread.
-pub(super) fn view(app: &Snowkite, session: &Session, cx: &mut Cx<Snowkite>) -> El {
+pub(super) fn view(app: &Snowkite, session: &Session, draft: Option<&str>, cx: &mut Cx<Snowkite>) -> El {
     let lanes = lanes(app, session, false);
     let lane = lane_of(app, session, &lanes);
     let picker = col().w_full().children(accounts_switch(app, session, lane));
-    let shown = if lane == CHROME_LANE { chrome(app, session, picker) } else { browser(app, session, lane, picker, cx) };
+    let shown = if lane == CHROME_LANE { chrome(app, session, picker) } else { browser(app, session, lane, picker, draft, cx) };
     // another browser is another pane: what is typed and what is seen are its own
     shown.key(format!("browser-{}-{lane}", session.id)).w_full().h_full().grow(1.0).min_h(0.0)
 }
@@ -313,7 +314,7 @@ fn left(app: &mut Snowkite, session: &str, lane: u64) {
 }
 
 /// One browser of the session: a row with its address, its pages and the rest in menus, then the page.
-fn browser(app: &Snowkite, session: &Session, lane: u64, picker: El, cx: &mut Cx<Snowkite>) -> El {
+fn browser(app: &Snowkite, session: &Session, lane: u64, picker: El, draft: Option<&str>, cx: &mut Cx<Snowkite>) -> El {
     let (theme, words) = (&app.look.theme, &t().session.browser);
     let id = &session.id;
     let browser = browser_of(app, id, lane);
@@ -339,6 +340,14 @@ fn browser(app: &Snowkite, session: &Session, lane: u64, picker: El, cx: &mut Cx
         let title = tab.map(|tab| if tab.title.is_empty() { tab.url.as_str() } else { tab.title.as_str() }).filter(|title| !title.is_empty());
         inside.push(address_shown(app, title.unwrap_or(words.address_placeholder), tab.map(|tab| tab.url.as_str())));
     }
+    let points = can(&app.state.store, "pointElement", session.machine.as_deref());
+    inside.extend(draft.filter(|_| points).map(|draft| {
+        let (spot, draft) = (Spot::new(Seat::Panel, id, lane), draft.to_owned());
+        let on = pointing::is_on(app, &spot);
+        let blank = browser.and_then(tab_of).is_none_or(|tab| tab.url == "about:blank");
+        let button = icon_button("point", words.point, icons::point()).disabled(blank).on_press(move |app: &mut Snowkite, tx: &mut Tx| pointing::toggle(app, &spot, &draft, tx));
+        if on { button.build(theme).fill(theme.colors.tint_2) } else { button.build(theme) }
+    }));
     inside.extend(browser.filter(|browser| browser.tabs.len() > 1).map(|browser| {
         let c = &theme.colors;
         let count = digits(text(browser.tabs.len().to_string()).font(TextStyle::new(10.0, sizes::SEMIBOLD).lh(10.0))).color(c.text_secondary);

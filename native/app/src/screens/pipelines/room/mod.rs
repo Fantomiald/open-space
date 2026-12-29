@@ -591,7 +591,10 @@ fn work(app: &Snowkite, shown: &Shown, width: f32, cx: &mut Cx<Snowkite>) -> El 
     let panel = match shown.side {
         PanelView::Changes => git::panel::GitPanel::of(app, lead, cx),
         PanelView::Files => folder::Files::of(app, lead, cx),
-        PanelView::Browser => browser::Browser::of(app, lead, cx),
+        PanelView::Browser => {
+            let draft = writes(app, shown.run).then(|| run_draft(&shown.run.id));
+            browser::panel(app, lead, draft.as_deref(), cx)
+        }
         PanelView::Pages => claude_pages::Pages::of(app, lead, cx),
         PanelView::Simulator => {
             // the pictures taken go to the message of the group

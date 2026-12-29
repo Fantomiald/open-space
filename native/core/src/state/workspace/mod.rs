@@ -56,6 +56,8 @@ pub enum Change {
         lane: u64,
         arrived: bool,
     },
+    /// what is at the point of a page asked about
+    Pointed,
     /// the apps of the Mac of this session
     Computer(String),
     /// this page of a mod: something to tell it, a question for the user, its button, its height

@@ -31,7 +31,7 @@ pub fn named_machine(message: &Value) -> Option<String> {
 }
 
 /// The types of what a page sends on its own: nothing is said when its machine is away.
-pub const QUIET: [&str; 5] = ["seen", "log", "browserInput", "terminalResize", "terminalDetach"];
+pub const QUIET: [&str; 6] = ["seen", "log", "browserInput", "pointElement", "terminalResize", "terminalDetach"];
 
 /// `https://<name>.ts.net` as typed, or none: no port, user, path, query nor fragment. Read as `new URL` reads it, and
 /// stricter where that would rewrite the name (a `%`, a letter outside ASCII, a path of dots): those are refused.

@@ -237,7 +237,8 @@ pub(super) fn add(app: &mut Snowkite, id: &str, files: Vec<From>, tx: &mut Tx) {
         };
         let media = match &from {
             From::Path(path) => media_type(path),
-            From::Png(_) | From::Named(..) => Some("image/png"),
+            From::Png(_) => Some("image/png"),
+            From::Named(name, _) => Some(picture_type(name)),
             From::Server(Attached::Picture(name)) => Some(picture_type(name)),
             From::Server(Attached::File { .. }) => None,
         };

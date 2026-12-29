@@ -31,6 +31,7 @@ import { INTERACTIVE, WindowDragContext } from './useWindowDrag.ts';
 import { Feed, type Subagent } from './Feed.tsx';
 import { FilesView } from './FilesView.tsx';
 import { ChipLine, PanelTabs, useWorkViews } from './SessionTabs.tsx';
+import { DevServers, useServers } from './DevServers.tsx';
 import { AgentsButton, GitButton, ToolsButton } from './SessionHead.tsx';
 import { TeamBar } from './TeamBar.tsx';
 import { TerminalSlot } from './TerminalSlot.tsx';
@@ -231,6 +232,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   // panel by session, so another session starts without them)
   const attachments = useAttachments(sessionId);
   useReturnedFiles(sessionId, attachments);
+  const servers = useServers(sessionId);
   if (!session) return null;
 
   const back = () => showPanel('thread');
@@ -254,7 +256,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   );
 
   let sideContent = panelView === 'flow' ? <RunFlowView sessionId={session.id} />
-    : panelView === 'browser' ? <BrowserView session={session} />
+    : panelView === 'browser' ? <BrowserView session={session} message={{ field: session.id, attach: (file) => attachments.add([file]) }} />
     : panelView === 'simulator' ? <SimulatorView session={session} onCapture={(file) => attachments.add([file])} onAsk={(text) => fillDraft(session.id, text)} onFiles={() => showPanel('files')} />
     : panelView === 'pages' ? <PagesView session={session} pages={pages} />
     : panelView === 'files' ? <FilesView session={session} />
@@ -300,6 +302,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
     keys && session.secrets ? (
       <button key="keys" type="button" className="cp-changes-chip" title={t.session.detail.keysTitle} onClick={() => openSecrets(session.id)}><KeyIcon /><span className="cp-detail__chip-label">{t.session.detail.keys}</span><span className="cp-detail__chip-count">{session.secrets.length}</span></button>
     ) : null,
+    servers.length ? <DevServers key="servers" session={session} servers={servers} /> : null,
     session.background?.length ? <BackgroundTasks key="background" sessionId={session.id} tasks={session.background} /> : null,
   ];
   const status = (

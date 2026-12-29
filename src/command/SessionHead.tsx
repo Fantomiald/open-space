@@ -2,12 +2,15 @@ import { type ReactNode, useCallback, useRef, useState } from 'react';
 import { browserId } from '../../shared/browser.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
+import { useDevServers } from '../state/dev-servers.ts';
 import { shownUrl } from '../state/pip.ts';
 import { type PanelView, useSessions } from '../state/sessions.ts';
+import { tabsOf, useTerminals } from '../state/terminals.ts';
 import { AgentFace, type Subagent } from './Feed.tsx';
-import { AgentIcon, BranchIcon, OverviewIcon } from './Icons.tsx';
+import { AgentIcon, BranchIcon, OverviewIcon, PlayIcon } from './Icons.tsx';
 import { type Tab, useToolTabs } from './useToolTabs.tsx';
 import type { WorkView } from './SessionTabs.tsx';
+import { useCan } from './useCan.ts';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
 import { useSessionDiff } from './useSessionDiff.ts';
@@ -29,9 +32,9 @@ function HeadMenu({ label, title, className = 'cp-head-button', button, onOpen, 
   );
 }
 
-function Row({ icon, label, detail, state, onClick }: { icon: ReactNode; label: string; detail?: ReactNode; state?: 'acts' | 'asks'; onClick: () => void }) {
+function Row({ icon, label, detail, state, title, onClick }: { icon: ReactNode; label: string; detail?: ReactNode; state?: 'acts' | 'asks'; title?: string; onClick: () => void }) {
   return (
-    <button type="button" className="cp-session-card__row" onClick={onClick}>
+    <button type="button" className="cp-session-card__row" title={title} onClick={onClick}>
       {icon}
       <span>{label}</span>
       {detail && <small data-state={state}>{detail}</small>}
@@ -67,6 +70,23 @@ export function GitButton({ sessionId, open, onToggle }: { sessionId: string; op
 
 const shortAddress = (url: string) => url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
 
+function Commands({ sessionId, close }: { sessionId: string; close: () => void }) {
+  const commands = useDevServers((s) => s.commands[sessionId]);
+  const tabs = useTerminals((s) => s.tabs);
+  if (!commands?.length) return null;
+  const running = (name: string) => tabsOf(tabs, sessionId).some((tab) => tab.run === name && tab.exitCode === undefined);
+  return (
+    <section aria-label={t.focus.run}>
+      {commands.map((command) => (
+        <Row
+          key={command.name} icon={<PlayIcon />} label={command.name} detail={running(command.name) ? t.focus.runs : command.command} state={running(command.name) ? 'acts' : undefined}
+          title={command.command} onClick={() => { close(); useTerminals.getState().runCommand(sessionId, command); }}
+        />
+      ))}
+    </section>
+  );
+}
+
 export function ToolsButton({ sessionId, view, views, fresh = false, onOpen }: { sessionId: string; view: PanelView; views: readonly WorkView[]; fresh?: boolean; onOpen?: () => void }) {
   const { all, open } = useToolTabs(sessionId, views, view);
   const { files } = useSessionDiff(sessionId);
@@ -75,11 +95,18 @@ export function ToolsButton({ sessionId, view, views, fresh = false, onOpen }: {
   const detail = (tab: Tab) => tab.asks ? t.focus.cardAsks : tab.live ? t.focus.cardActs : tab.view === 'browser' ? address(tab) : tab.count || '';
   const tools = all.filter((tab) => (tab.view !== 'changes' || !files) && (!tab.lane || tab.live || address(tab)));
   const asking = views.find((each) => each.asks), acting = views.find((each) => each.live);
+  const session = useSessions((s) => s.sessions[sessionId]);
+  const runs = useCan('projectCommands', session);
+  const terminal = useTerminals((s) => s.available) || !!session?.machine;
+  const opened = () => {
+    onOpen?.();
+    if (runs && terminal) useSessions.getState().send({ t: 'projectCommands', sessionId });
+  };
   const news = asking ? `${asking.label}, ${t.focus.agentAsks}` : acting ? `${acting.label}, ${t.focus.agentHere}` : '';
   return (
-    <HeadMenu label={[t.focus.tools, news].filter(Boolean).join(': ')} title={t.focus.tools} className="cp-icon-button cp-panel-button" onOpen={onOpen}
+    <HeadMenu label={[t.focus.tools, news].filter(Boolean).join(': ')} title={t.focus.tools} className="cp-icon-button cp-panel-button" onOpen={opened}
       button={<><OverviewIcon />{(news || fresh) && <i className="cp-panel-button__dot" data-asks={!!asking || undefined} />}</>}>
-      {(close) => <section>{tools.map((tab) => <Row key={tab.key} icon={tab.icon} label={tab.label} detail={detail(tab)} state={tab.asks ? 'asks' : tab.live ? 'acts' : undefined} onClick={() => { close(); open(tab); }} />)}</section>}
+      {(close) => <><section>{tools.map((tab) => <Row key={tab.key} icon={tab.icon} label={tab.label} detail={detail(tab)} state={tab.asks ? 'asks' : tab.live ? 'acts' : undefined} onClick={() => { close(); open(tab); }} />)}</section>{runs && terminal && <Commands sessionId={sessionId} close={close} />}</>}
     </HeadMenu>
   );
 }

@@ -15,7 +15,7 @@ export type GitModel = (typeof GIT_MODELS)[number];
 /** Days without activity after which a finished worktree goes (0: never). */
 export const CLEAN_WORKTREES_DAYS = [0, 7, 14, 30] as const;
 
-export interface ProjectScripts { setup: string; archive: string }
+export interface ProjectScripts { setup: string; archive: string; commands?: string }
 export interface Snippet { id: string; name: string; text: string }
 
 export interface AppPreferences {
@@ -91,7 +91,8 @@ export function parseProjectScripts(raw: unknown): Record<string, ProjectScripts
   return Object.fromEntries(Object.entries(projects).flatMap(([root, value]) => {
     const scripts = record(value);
     if (!scripts || !isFullPath(root) || root.length > MAX_FOLDER) return [];
-    return [[root, { setup: text(scripts.setup, MAX_SCRIPT), archive: text(scripts.archive, MAX_SCRIPT) }]];
+    const commands = text(scripts.commands, MAX_SCRIPT);
+    return [[root, { setup: text(scripts.setup, MAX_SCRIPT), archive: text(scripts.archive, MAX_SCRIPT), ...(commands && { commands }) }]];
   }).slice(0, MAX_PROJECT_SCRIPTS));
 }
 

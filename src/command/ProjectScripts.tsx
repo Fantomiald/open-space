@@ -29,10 +29,10 @@ export function ProjectScripts({ value, onChange }: { value: Projects; onChange:
             <strong>{folderName(root)}</strong><span title={root}>{homeRelative(root)}</span>
             <button type="button" className="cp-icon-button" data-size="small" aria-label={words.remove(folderName(root))} title={words.remove(folderName(root))} onClick={() => { const { [root]: _, ...rest } = value; onChange(rest); }}><CloseIcon /></button>
           </header>
-          {(['setup', 'archive'] as const).map((which) => (
+          {(['setup', 'archive', 'commands'] as const).map((which) => (
             <label key={which} className="cp-scripts__field">
               <span>{words[which]}</span>
-              <textarea rows={1} maxLength={MAX_SCRIPT} value={value[root]![which]} placeholder={which === 'setup' ? words.setupPlaceholder : words.archivePlaceholder} spellCheck={false} autoCapitalize="none" onChange={(e) => onChange({ ...value, [root]: { ...value[root]!, [which]: e.target.value } })} />
+              <textarea rows={1} maxLength={MAX_SCRIPT} value={value[root]![which] ?? ''} placeholder={words.placeholders[which]} spellCheck={false} autoCapitalize="none" onChange={(e) => onChange({ ...value, [root]: { ...value[root]!, [which]: e.target.value } })} />
             </label>
           ))}
         </section>

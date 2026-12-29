@@ -871,3 +871,60 @@ fn a_flood_of_lines_keeps_every_frame_short() {
     println!("{frames} frames, the longest {longest:?}, {:?} in all", started.elapsed());
     assert!(longest.as_millis() < 50, "{longest:?}");
 }
+
+// ---- the search
+
+impl Window {
+    fn search(&mut self) {
+        let cmd = Mods { cmd: true, ..Mods::default() };
+        self.key(Key::Command('f'), if cfg!(target_os = "macos") { cmd } else { Mods { ctrl: true, shift: true, ..cmd } });
+    }
+
+    fn found(&self) -> String {
+        self.rt.state.terminal.views["t1"].selected().unwrap_or_default()
+    }
+}
+
+#[test]
+fn the_shortcut_searches_the_shell_and_escape_gives_it_back_the_keyboard() {
+    let mut window = Window::attached("Error one\r\nfine\r\nerror two\r\n$ ");
+    window.search();
+    window.text("error");
+    assert_eq!(window.typed(), "", "nothing goes to the shell");
+    window.says("2 of 2");
+    assert_eq!(window.found(), "error");
+    window.key(Key::Enter, Mods::default());
+    window.says("1 of 2");
+    assert_eq!(window.found(), "Error");
+    window.key(Key::Enter, Mods { shift: true, ..Mods::default() });
+    window.says("2 of 2");
+    window.text("zz");
+    window.says("No results");
+    window.key(Key::Escape, Mods::default());
+    window.quiet("No results");
+    assert_eq!(window.found(), "");
+    window.text("ls");
+    assert_eq!(window.typed(), "ls");
+}
+
+#[test]
+fn the_search_counts_what_the_shell_says_meanwhile_and_stays_where_it_is() {
+    let mut window = Window::attached("err a\r\nerr b\r\n");
+    window.press("terminal-search");
+    window.text("err");
+    window.says("2 of 2");
+    window.hears(output("t1", "err c\r\n", false));
+    window.wait(0.3);
+    window.says("2 of 3");
+}
+
+#[test]
+fn the_search_follows_the_tab_shown() {
+    let mut window = Window::with_two("one err$ ", "err err$ ");
+    window.search();
+    window.text("err");
+    window.says("2 of 2");
+    window.press("terminal-tab-t1");
+    window.wait(0.1);
+    window.says("1 of 1");
+}

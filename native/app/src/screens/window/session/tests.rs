@@ -946,3 +946,22 @@ fn the_button_that_adds_a_tag_waits_for_the_pointer_on_the_head_once_there_are_t
     desk.focus("tags-a-add");
     assert!(opacity(&desk) > 0.5, "from the keyboard: {}", opacity(&desk));
 }
+
+#[test]
+fn the_commands_of_the_project_are_offered_with_the_tools_and_run_when_pressed() {
+    let mut desk = Desk::with(1400.0, &[session("a", json!({}))]);
+    desk.press("tools-a");
+    assert!(desk.sent("projectCommands").is_empty(), "no terminal, nothing to run in");
+    desk.key(Key::Escape);
+    desk.hears(json!({ "t": "terminalTabs", "available": true, "tabs": [] }));
+    desk.press("tools-a");
+    assert_eq!(desk.sent("projectCommands"), [json!({ "t": "projectCommands", "sessionId": "a" })]);
+    let dev = json!({ "name": "dev", "command": "npm run dev" });
+    desk.hears(json!({ "t": "projectCommands", "sessionId": "a", "commands": [dev] }));
+    assert!(desk.says("npm run dev") && desk.sent("terminalOpen").is_empty());
+    desk.press("tools-a-run-dev");
+    assert_eq!(desk.sent("terminalOpen")[0]["run"], dev);
+    desk.hears(json!({ "t": "terminalTabs", "available": true, "tabs": [{ "id": "t1", "sessionId": "a", "title": "dev", "run": "dev" }] }));
+    desk.press("tools-a");
+    assert!(desk.says(&format!("dev, {}", t().focus.runs)));
+}

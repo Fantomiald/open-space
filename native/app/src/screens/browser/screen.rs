@@ -20,6 +20,7 @@ use snowkite_core::state::workspace::picture::{Button as Pressed, Hands, Seen, S
 use snowkite_core::state::workspace::reach_of;
 use snowkite_core::words::t;
 
+use super::pointing;
 use crate::Snowkite;
 use crate::icons;
 use crate::kit::Button;
@@ -187,6 +188,7 @@ pub(super) fn mount(app: &mut Snowkite, spot: &Spot, tx: &mut Tx) {
 
 /// It is no longer: what is held on the page is let go of, and the picture left.
 pub(super) fn unmount(app: &mut Snowkite, spot: &Spot) {
+    app.browser.pointing.take_if(|pointing| pointing.spot == *spot);
     let_go(app, spot);
     app.browser.views.remove(spot);
 }
@@ -344,6 +346,9 @@ fn key_down(app: &mut Snowkite, spot: &Spot, event: &KeyEvent, tx: &mut Tx) -> b
     if kept_by_app(event) {
         return false;
     }
+    if pointing::is_on(app, spot) {
+        return pointing::key(app, event);
+    }
     let (Some((name, code)), Some(view)) = (named(&event.key), app.browser.views.get_mut(spot)) else { return false };
     let code = tx.physical_key().and_then(rune::dom_code).unwrap_or(&code);
     let input = view.hands.key_down(&name, code, modifiers(event.mods));
@@ -374,6 +379,12 @@ fn key_up(app: &mut Snowkite, spot: &Spot, event: &KeyEvent, tx: &mut Tx) -> boo
 fn drag(app: &mut Snowkite, spot: &Spot, drag: &mut Drag, tx: &mut Tx) {
     let held = modifiers(tx.mods());
     let at = (f64::from(drag.x), f64::from(drag.y));
+    if pointing::is_on(app, spot) {
+        if drag.phase == Phase::Up && !drag.cancelled() {
+            pointing::ask(app, spot, (f64::from(drag.w), f64::from(drag.h)), at, true, tx);
+        }
+        return;
+    }
     let Some(view) = app.browser.views.get_mut(spot) else { return };
     // its own points, whatever the zoom draws it at
     let stage = view.stage((drag.w, drag.h));
@@ -397,6 +408,9 @@ fn drag(app: &mut Snowkite, spot: &Spot, drag: &mut Drag, tx: &mut Tx) {
 }
 
 fn hover(app: &mut Snowkite, spot: &Spot, pointer: PointerEvent, tx: &mut Tx) {
+    if pointing::is_on(app, spot) {
+        return pointing::ask(app, spot, (f64::from(pointer.w), f64::from(pointer.h)), (f64::from(pointer.x), f64::from(pointer.y)), false, tx);
+    }
     let held = modifiers(tx.mods());
     if let Some(view) = app.browser.views.get_mut(spot) {
         let (stage, now) = (view.stage((pointer.w, pointer.h)), view.now());
@@ -454,23 +468,27 @@ fn driver<'a>(app: &'a Snowkite, spot: &Spot) -> Option<Driver<'a>> {
 /// mouse goes to, with what it does next to it.
 fn overlay(app: &Snowkite, view: &View, browser: Option<&BrowserState>, driver: &Driver) -> El {
     let ink = Color::srgb(tags::dark_enough_for_white(tags::color(driver.name)).packed());
-    let phone = browser.is_some_and(|browser| browser.format == BrowserFormat::Mobile);
-    let page = browser.and_then(|browser| browser.size.as_ref()).map_or(if phone { (390.0, 844.0) } else { (1920.0, 1080.0) }, |size| (size.width, size.height));
-    let ratio = page.0 / page.1;
-    // the picture's own box: the outline goes round the page, the cursor lands on it
-    let width = view.area.0.min(view.area.1 * ratio);
-    let height = if ratio > 0.0 { width / ratio } else { 0.0 };
-    let em = (width * 15.0 / 1568.0).clamp(10.0, 15.0) as f32;
-    let left = ((view.area.0 - width) / 2.0) as f32;
-    let top = ((view.area.1 - height) / 2.0) as f32;
-    let mut stage = el().key("stage").absolute(left, top).size(width as f32, height as f32).border(2.0, ink).a11y_hidden();
+    let [left, top, width, height] = page_box(view, browser);
+    let em = (width * 15.0 / 1568.0).clamp(10.0, 15.0);
+    let mut stage = el().key("stage").absolute(left, top).size(width, height).border(2.0, ink).a11y_hidden();
     if let Some(pointer) = browser.and_then(|browser| browser.pointer.as_ref()) {
         let words = &t().session.browser;
         let action = words.actions.get(browser_action_of(driver.tool)).unwrap_or(words.acting);
-        let at = ((pointer.x * width) as f32, (pointer.y * height) as f32);
+        let at = (pointer.x as f32 * width, pointer.y as f32 * height);
         stage = stage.child(agent_cursor(app, ink, em, at, view.ring.map(|_| view.clicks), action));
     }
     stage
+}
+
+/// The picture's own box in the area that shows it: its left, top, width and height.
+fn page_box(view: &View, browser: Option<&BrowserState>) -> [f32; 4] {
+    let phone = browser.is_some_and(|browser| browser.format == BrowserFormat::Mobile);
+    let page = browser.and_then(|browser| browser.size.as_ref()).map_or(if phone { (390.0, 844.0) } else { (1920.0, 1080.0) }, |size| (size.width, size.height));
+    let ratio = page.0 / page.1;
+    // the outline goes round the page, the cursor lands on it
+    let width = view.area.0.min(view.area.1 * ratio);
+    let height = if ratio > 0.0 { width / ratio } else { 0.0 };
+    [(view.area.0 - width) / 2.0, (view.area.1 - height) / 2.0, width, height].map(|side| side as f32)
 }
 
 /// The cursor of an agent gliding to each point it goes to, `at`, with what it does next to it. `ring`: the number of the
@@ -598,8 +616,11 @@ pub(super) fn screen(app: &Snowkite, spot: &Spot, corners: [f32; 4], cx: &mut Cx
             page = page.pixels_fit(&live.pixels, SurfaceFit::Fit);
         }
         let cursor_shown = app.state.store.preferences().and_then(|preferences| preferences.agent_cursor).unwrap_or(true);
-        if let Some(driver) = driver(app, spot).filter(|_| cursor_shown) {
+        if let Some(driver) = driver(app, spot).filter(|_| cursor_shown && !pointing::is_on(app, spot)) {
             page = page.child(overlay(app, view, browser, &driver));
+        }
+        if pointing::is_on(app, spot) {
+            page = page.child(pointing::overlay(app, page_box(view, browser))).cursor(rune::Cursor::Crosshair);
         }
         screen = screen.child(page);
         if zoom.scale > 1.0 {

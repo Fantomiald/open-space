@@ -453,6 +453,12 @@ impl SessionManager {
         self.get(id).map(|session| session.state())
     }
 
+    /// The program of each session that has one running.
+    pub fn agent_pids(&self) -> Vec<(String, u32)> {
+        let sessions = self.state.borrow().sessions.clone();
+        sessions.iter().filter_map(|(id, session)| Some((id.to_owned(), session.pid()?))).collect()
+    }
+
     pub fn folder_of(&self, id: &str) -> Option<String> {
         self.get(id).map(|session| session.snapshot().cwd)
     }

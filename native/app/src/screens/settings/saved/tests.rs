@@ -124,6 +124,9 @@ fn a_repository_of_the_list_has_its_two_scripts() {
     desk.tabs_to(words.archive);
     desk.types("docker compose down");
     assert_eq!(desk.saved(), json!({ "projectScripts": { API: { "setup": "npm ci", "archive": "docker compose down" } } }));
+    desk.tabs_to(words.commands);
+    desk.types("dev: make dev");
+    assert_eq!(desk.saved(), json!({ "projectScripts": { API: { "setup": "npm ci", "archive": "docker compose down", "commands": "dev: make dev" } } }));
     desk.click("scripts-add-trigger");
     assert!(!desk.shows(&format!("scripts-add-option-{API}")), "no longer offered");
     desk.key(Key::Escape);

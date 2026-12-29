@@ -14,8 +14,8 @@ use crate::devices::linked::computer_scope::{Caller, To, computer_may, computer_
 fn sends() -> Vec<(&'static str, bool)> {
     let allowed = "log presence seen create directories folderInfo conversations send answer reply secrets interrupt unqueue sendNow resumeNow limitAnswer \
         switchProvider aside asideClose stopTask stopWorker dismissPending dismissSuggestedTag pullRequest forgetSecrets rename tags tune rest wake close forget duplicate changes branch branches \
-        cleanBranches listFolder readFile writeFile fileAction findPaths searchText shell stopShell terminalOpen terminalAttach terminalDetach terminalInput \
-        terminalResize terminalClose browser browserInput inspect unlinkMe unread fork previewRewind rewind undoRewind retry showVersion git gitFiles gitAct pr prFiles prAct";
+        cleanBranches listFolder readFile writeFile fileAction findPaths searchText shell stopShell projectCommands stopServer terminalOpen terminalAttach terminalDetach terminalInput \
+        terminalResize terminalClose browser browserInput pointElement inspect unlinkMe unread fork previewRewind rewind undoRewind retry showVersion git gitFiles gitAct pr prFiles prAct";
     // the machine's own screen, its devices and apps, its Tools page, keys, accounts, settings, automations, mods, notes, logs, updates, search and costs
     let refused = "pushSubscribe pushUnsubscribe apnsRegister apnsUnregister apnsActivity preferences onboard suggestRoots forges checkSetup \
         testNotification renameTag accountsBrowser getLogs stopLogs clearLogs updateClaude updateAgent claudeLogin addAccount \
@@ -111,7 +111,7 @@ fn answers_the_limit_never_with_an_account() {
 /// Every message the server sends, decided for a linked computer: as is, without what it may not have, or never.
 fn sees() -> Vec<(&'static str, &'static str)> {
     let send = "session forgotten ev aside partial log commands folderCommands models directories folderInfo trustNeeded quota branches changes paths \
-        conversations workerStatus limitQuestions toast browser folder file textFound inspection took coming terminalTabs terminalOpened terminalOutput rewindPreview git gitStale gitFiles gitDone pr prFiles";
+        conversations workerStatus limitQuestions toast browser folder file textFound inspection took coming pointedElement projectCommands devServers terminalTabs terminalOpened terminalOutput rewindPreview git gitStale gitFiles gitDone pr prFiles";
     let redact = "hello claude preferences";
     let deny = "absence deviceScope push rootSuggestions setup forges workItems terminals crew agents claudeUpdate agentUpdate claudeAccount accounts appUpdate notes note \
         noteMatches automata automatonLog automatonEvents triggers teams teamError keys triggerError agentRoles searchResults costs mods modCreated \

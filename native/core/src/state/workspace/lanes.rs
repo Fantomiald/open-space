@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use super::Change;
-use crate::protocol::{AccountsBrowser, BrowserState, Event, Logged, Message, SubagentInfo};
+use crate::protocol::{AccountsBrowser, BrowserState, Event, Logged, Message, PageElement, SubagentInfo};
 use crate::rules::machines::machine_of;
 use crate::state::Effects;
 use crate::state::layout::pip::went_to_page;
@@ -159,11 +159,25 @@ fn session_of(id: &str) -> &str {
 #[derive(Debug, Default)]
 pub struct Browsers {
     running: BTreeMap<String, BrowserState>,
+    pointed: Option<Pointed>,
+}
+
+/// What the server says is at the point of a page the user showed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pointed {
+    pub session: String,
+    pub lane: u64,
+    pub pick: bool,
+    pub element: Option<PageElement>,
 }
 
 impl Browsers {
     pub fn get(&self, session: &str, lane: u64) -> Option<&BrowserState> {
         self.running.get(&browser_id(session, lane))
+    }
+
+    pub fn take_pointed(&mut self) -> Option<Pointed> {
+        self.pointed.take()
     }
 
     /// The lanes of a session's running browsers, its own first.
@@ -176,6 +190,10 @@ impl Browsers {
 
     pub(super) fn hear(&mut self, message: &Message, store: &Store, effects: &mut Effects) {
         match message {
+            Message::PointedElement { session_id, lane, pick, element } => {
+                self.pointed = Some(Pointed { session: session_id.clone(), lane: *lane, pick: *pick, element: element.clone() });
+                effects.changed(Change::Pointed);
+            }
             Message::Browser { session_id, lane, browser } => {
                 let id = browser_id(session_id, *lane);
                 let arrived = floats_out_of_sight(*lane) && went_to_page(self.running.get(&id), browser.as_ref());
