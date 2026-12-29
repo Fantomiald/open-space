@@ -970,6 +970,8 @@ pub static FR: Dictionary = Dictionary {
             label: "Terminal",
             tabs: "Onglets du terminal",
             new_tab: "Nouveau terminal",
+            search: "Chercher dans le terminal",
+            search_title: |keys| format!("Chercher ({keys})"),
             close: |title| format!("Fermer {title}"),
             hide: "Masquer le terminal",
             resize: "Hauteur du terminal",

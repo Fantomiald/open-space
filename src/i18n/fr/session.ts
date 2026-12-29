@@ -374,6 +374,8 @@ export const session = {
     label: 'Terminal',
     tabs: 'Onglets du terminal',
     newTab: 'Nouveau terminal',
+    search: 'Chercher dans le terminal',
+    searchTitle: (keys: string) => `Chercher (${keys})`,
     close: (title: string) => `Fermer ${title}`,
     hide: 'Masquer le terminal',
     resize: 'Hauteur du terminal',

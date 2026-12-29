@@ -362,6 +362,8 @@ export const session: Dictionary['session'] = {
     label: 'Terminal',
     tabs: 'Terminal tabs',
     newTab: 'New terminal',
+    search: 'Search the terminal',
+    searchTitle: (keys) => `Search (${keys})`,
     close: (title) => `Close ${title}`,
     hide: 'Hide the terminal',
     resize: 'Terminal height',

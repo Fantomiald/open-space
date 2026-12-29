@@ -2,3 +2,4 @@
 
 pub mod marks;
 pub mod media;
+pub mod search_bar;

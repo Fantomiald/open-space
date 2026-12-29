@@ -2,6 +2,7 @@
 //! shells, which the server runs. Which panels are open and which tab each shows is in `state.workspace.tabs`; here are
 //! the views of the shells, kept while their panel is open, and the drawing. One shell's screen is in `screen`.
 
+mod find;
 mod screen;
 #[cfg(test)]
 mod tests;
@@ -70,6 +71,7 @@ struct Drawer {
     visible: Option<String>,
     /// a lost shell picked, and the tab the state showed then: another shown since takes its place
     picked: Option<(String, Option<String>)>,
+    find: Option<find::Find>,
 }
 
 impl Terminal {
@@ -248,9 +250,10 @@ fn follow(app: &mut Snowkite, session: &str, now: f64, tx: &mut Tx) -> bool {
         changed |= screen::tick(app, &tab.id, now, tx);
         paste_waiting(app, session, &tab.id, now, tx);
     }
+    changed |= find::follow(app, session, now, tx);
     let panel = app.terminal.panels.entry(session.to_owned()).or_default();
     if panel.visible != active {
-        if let Some(id) = &active {
+        if let Some(id) = active.as_ref().filter(|_| panel.find.is_none()) {
             tx.focus_when_shown(screen::key_of(id), false);
         }
         panel.visible = active;
@@ -364,25 +367,29 @@ fn drawer(app: &Snowkite, session: &str, window: &str, cx: &mut Cx<Snowkite>) ->
             app.terminal.panels.entry(owner.clone()).or_default().room = (width, height);
         });
     if let Some(view) = active.as_ref().and_then(|id| app.terminal.views.get(id)) {
-        inside = inside.child(screen::screen(app, &view.tab.id, view, cx));
+        let needle = app.terminal.panels.get(session).and_then(|panel| panel.find.as_ref()).map_or("", |find| find.needle.as_str());
+        inside = inside.child(screen::screen(app, &view.tab.id, view, needle, cx));
     } else if active.is_none() {
         inside = inside.child(note("terminal-opening", words.opening, theme));
     }
     body = body.child(inside);
 
-    col()
+    let owner = session.to_owned();
+    let panel = col()
         .key("terminal-panel")
         .role("region")
         .label(words.label)
         .w_full()
         .h(height)
         .fill(ground)
-        .on_key(screen::panel_key)
+        .on_key(move |app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| screen::panel_key(app, &owner, event, tx))
         .child(el().w_full().h(sizes::BORDER).fill(c.tint_3))
         .child(bar(app, session, active.as_deref(), narrow))
+        .children(find::bar(app, session))
         .children(said_over(app, session, active.as_deref()))
         .child(body)
-        .child(grip(session, height, most, theme))
+        .child(grip(session, height, most, theme));
+    col().key(format!("terminal-of-{session}")).w_full().shrink_by(0.0).child(panel)
 }
 
 fn note(key: &str, words: &str, theme: &Theme) -> El {
@@ -420,12 +427,12 @@ fn bar(app: &Snowkite, session: &str, active: Option<&str>, narrow: bool) -> El 
     let shells: Vec<(&TerminalTab, bool)> = listed.chain(app.terminal.lost_of(session).map(|view| (&view.tab, true))).collect();
     // what scrolls shrinks nothing in Rune: the tabs share the room the two buttons leave, then scroll
     let (basis, least) = if narrow { (128.0, 72.0) } else { (176.0, 88.0) };
-    let taken = sizes::SPACE_2 + 2.0 * (sizes::HEIGHT + sizes::SPACE_1);
+    let taken = sizes::SPACE_2 + 3.0 * (sizes::HEIGHT + sizes::SPACE_1);
     let room = app.terminal.panels.get(session).map_or(0.0, |panel| panel.room.0) - taken;
     let share = (room + sizes::SPACE_1) / shells.len().max(1) as f32 - sizes::SPACE_1;
     let width = share.clamp(least, basis);
     let tabs = shells.into_iter().map(|(shell, lost)| tab(shell, lost, active == Some(shell.id.as_str()), width, theme));
-    let (new, hide) = (session.to_owned(), session.to_owned());
+    let (new, hide, search) = (session.to_owned(), session.to_owned(), session.to_owned());
     let bar = row()
         .key("terminal-bar")
         .w_full()
@@ -435,6 +442,12 @@ fn bar(app: &Snowkite, session: &str, active: Option<&str>, narrow: bool) -> El 
         .px(sizes::SPACE_2)
         .py(sizes::SPACE_1)
         .child(row().key("terminal-tabs").role("tablist").label(words.tabs).grow(1.0).min_w(0.0).gap(sizes::SPACE_1).scroll_x().children(tabs))
+        .child(
+            icon_button("terminal-search", words.search, icons::search())
+                .help((words.search_title)(screen::FIND_KEYS))
+                .on_press(move |app: &mut Snowkite, tx: &mut Tx| find::open(app, &search, tx))
+                .build(theme),
+        )
         .child(
             icon_button("terminal-new", words.new_tab, icons::plus())
                 .on_press(move |app: &mut Snowkite, tx: &mut Tx| edit(app, tx, |tabs, store, effects| tabs.open_tab(&new, None, store, effects)))

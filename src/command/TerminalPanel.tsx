@@ -1,16 +1,21 @@
 import '@xterm/xterm/css/xterm.css';
 import { FitAddon } from '@xterm/addon-fit';
+import { SearchAddon } from '@xterm/addon-search';
 import { Terminal } from '@xterm/xterm';
-import { type KeyboardEvent, type PointerEvent, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { type KeyboardEvent, type PointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { TERMINAL_FONT_SIZE, TERMINAL_MIN_CONTRAST, terminalFont, terminalTheme } from '../design/terminal-palette.ts';
 import type { ShellFamily } from '../../shared/terminal.ts';
 import { t } from '../i18n/index.ts';
 import { oneLine } from '../lib/shell-code.ts';
 import { machineOf } from '../state/machines.ts';
 import { useSessions } from '../state/sessions.ts';
-import { chunkInput, isTerminalShortcut, noteSize, onOutput, openingFor, TERMINAL_HEIGHT, tabsOf, useTerminals } from '../state/terminals.ts';
-import { ChevronDownIcon, CloseIcon, PlusIcon } from './Icons.tsx';
+import { chunkInput, isTerminalSearch, isTerminalShortcut, noteSize, onOutput, openingFor, TERMINAL_HEIGHT, tabsOf, useTerminals } from '../state/terminals.ts';
+import { foundStatus, FOUND_LIMIT } from '../state/terminal-search.ts';
+import { IS_MAC, MODIFIER, SHIFT } from '../lib/platform.ts';
+import { ChevronDownIcon, CloseIcon, PlusIcon, SearchIcon } from './Icons.tsx';
 import { AwayNote, useReach } from './MachineBadge.tsx';
+import { SearchBar } from './SearchBar.tsx';
+import { useTerminalSearch, type SearchedTerminal } from './useTerminalSearch.ts';
 
 /**
  * A paste waits for the tab's replay (which clears the screen), then for the shell to have been quiet this long (its
@@ -32,7 +37,7 @@ const send = (...args: Parameters<ReturnType<typeof useSessions.getState>['send'
  * view hears its output all along. Hidden or closed, the panel lets go of them; opened again, each tab is attached
  * again and starts from the server's replay of its recent output.
  */
-function TerminalView({ terminalId, visible, ended, shell }: { terminalId: string; visible: boolean; ended: boolean; shell: ShellFamily | undefined }) {
+function TerminalView({ terminalId, visible, ended, shell, searched }: { terminalId: string; visible: boolean; ended: boolean; shell: ShellFamily | undefined; searched: RefObject<Map<string, SearchedTerminal>> }) {
   const host = useRef<HTMLDivElement>(null);
   /** `replayed`: since it was last attached, at which the replay clears it (a paste made before would be wiped) */
   const view = useRef<{ term: Terminal; replayed: number | null; lastOutput: number } | null>(null);
@@ -44,15 +49,19 @@ function TerminalView({ terminalId, visible, ended, shell }: { terminalId: strin
   useEffect(() => {
     const element = host.current;
     if (!element) return;
-    const term = new Terminal({ fontFamily: terminalFont(), fontSize: TERMINAL_FONT_SIZE, theme: terminalTheme(element), minimumContrastRatio: TERMINAL_MIN_CONTRAST, cursorBlink: true, scrollback: 5000 });
+    const term = new Terminal({ fontFamily: terminalFont(), fontSize: TERMINAL_FONT_SIZE, theme: terminalTheme(element), minimumContrastRatio: TERMINAL_MIN_CONTRAST, cursorBlink: true, scrollback: 5000, allowProposedApi: true });
     const fit = new FitAddon();
     term.loadAddon(fit);
+    const search = new SearchAddon({ highlightLimit: FOUND_LIMIT });
+    term.loadAddon(search);
+    const terminals = searched.current;
+    terminals.set(terminalId, { term, search, element });
     term.open(element);
     const state: { term: Terminal; replayed: number | null; lastOutput: number } = { term, replayed: null, lastOutput: 0 };
     view.current = state;
     term.attachCustomKeyEventHandler((event) => {
       // the shortcut that shows and hides the panel reaches the page, not the shell
-      if (isTerminalShortcut(event)) return false;
+      if (isTerminalShortcut(event) || isTerminalSearch(event, IS_MAC)) return false;
       // with a selection, Ctrl+C copies it (as in VS Code); without, it interrupts as usual
       if (event.type === 'keydown' && event.ctrlKey && !event.altKey && event.key.toLowerCase() === 'c' && term.hasSelection()) {
         void navigator.clipboard.writeText(term.getSelection()).catch(() => { /* refused: nothing copied */ });
@@ -101,9 +110,10 @@ function TerminalView({ terminalId, visible, ended, shell }: { terminalId: strin
       resized.disconnect();
       restyled.disconnect();
       view.current = null;
+      terminals.delete(terminalId);
       term.dispose();
     };
-  }, [terminalId]);
+  }, [terminalId, searched]);
 
   // attached while connected: a new connection attaches again, and the replay puts the screen back
   useEffect(() => {
@@ -156,6 +166,12 @@ export function TerminalDrawer({ sessionId }: { sessionId: string }) {
   const height = useTerminals((s) => s.height);
   const { show, openTab, pick, close, setHeight } = useTerminals.getState();
   const box = useRef<HTMLElement>(null);
+  const searched = useRef(new Map<string, SearchedTerminal>());
+  const [searching, setSearching] = useState(false);
+  const search = useTerminalSearch(searched, active, searching);
+  const openSearch = () => { setSearching(true); search.field.current?.select(); };
+  const closeSearch = () => { setSearching(false); if (active) searched.current.get(active)?.term.focus(); };
+  const searchKeys = `${MODIFIER}${IS_MAC ? 'F' : `+${SHIFT}+F`}`;
   useLayoutEffect(() => { box.current?.style.setProperty('--terminal-height', `${height}px`); }, [height]);
   // its last tab closed: the panel goes too
   useEffect(() => { if (!tabs.length && !opening) show(sessionId, false); }, [tabs.length, opening, show, sessionId]);
@@ -195,7 +211,10 @@ export function TerminalDrawer({ sessionId }: { sessionId: string }) {
   };
 
   return (
-    <section ref={box} className="cp-terminal" aria-label={words.label}>
+    <section
+      ref={box} className="cp-terminal" aria-label={words.label}
+      onKeyDown={(event) => { if (isTerminalSearch(event.nativeEvent, IS_MAC)) { event.preventDefault(); event.stopPropagation(); openSearch(); } }}
+    >
       <div
         className="cp-terminal__grip" role="separator" aria-orientation="horizontal" aria-label={words.resize} aria-valuenow={height} aria-valuemin={TERMINAL_HEIGHT.min}
         tabIndex={0} onPointerDown={drag} onKeyDown={nudge}
@@ -215,12 +234,19 @@ export function TerminalDrawer({ sessionId }: { sessionId: string }) {
             );
           })}
         </div>
+        <button type="button" className="cp-icon-button" data-size="small" aria-label={words.search} title={words.searchTitle(searchKeys)} aria-pressed={searching} onClick={openSearch}><SearchIcon /></button>
         <button type="button" className="cp-icon-button" data-size="small" aria-label={words.newTab} title={words.newTab} onClick={() => openTab(sessionId)}><PlusIcon /></button>
         <button type="button" className="cp-icon-button" data-size="small" aria-label={words.hide} title={words.hide} onClick={() => show(sessionId, false)}><ChevronDownIcon /></button>
       </header>
+      {searching && (
+        <SearchBar
+          field={search.field} label={words.search} query={search.query} onQuery={search.setQuery} count={search.found.count} status={foundStatus(search.found, t.session.search)}
+          onNext={search.next} onPrevious={search.previous} onClose={closeSearch}
+        />
+      )}
       <AwayNote machine={machineOf(sessionId)} words={t.focus.machineTyping} className="cp-terminal__note" />
       <div className="cp-terminal__body">
-        {tabs.map((tab) => <TerminalView key={tab.id} terminalId={tab.id} visible={tab.id === active} ended={tab.exitCode !== undefined} shell={tab.shell} />)}
+        {tabs.map((tab) => <TerminalView key={tab.id} terminalId={tab.id} visible={tab.id === active} ended={tab.exitCode !== undefined} shell={tab.shell} searched={searched} />)}
         {!tabs.length && <p className="cp-terminal__note">{words.opening}</p>}
       </div>
     </section>

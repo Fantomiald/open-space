@@ -1,14 +1,13 @@
 //! The search over a conversation (`FeedSearch.tsx`, `useFeedSearch.ts`): its bar, what it found, and going from one
 //! match to the next.
 
-use rune::{El, Key, KeyEvent, TextEdit, Tx, col, row, text, text_input};
+use rune::{El, TextEdit, Tx};
 use snowkite_core::state::thread::search::Search;
 use snowkite_core::words::t;
 
 use super::{Spot, list, rows};
-use crate::kit::{digits, icon_button};
-use crate::theme::sizes;
-use crate::{Snowkite, icons};
+use crate::Snowkite;
+use crate::screens::shared::search_bar::{Act, SearchBar};
 
 #[derive(Default)]
 pub(super) struct Find {
@@ -176,82 +175,16 @@ fn step(app: &mut Snowkite, spot: &Spot, forward: bool, tx: &mut Tx) {
     reveal(app, spot, tx);
 }
 
-/// Enter and Shift+Enter in the field go to the next match and the previous one, Escape closes the bar.
-fn field_key(app: &mut Snowkite, spot: &Spot, event: &KeyEvent, tx: &mut Tx) -> bool {
-    // during a composition, Enter and Escape are its own
-    if app.thread.find(spot).is_none_or(|find| find.edit.preedit().is_some()) {
-        return false;
-    }
-    match event.key {
-        Key::Enter => step(app, spot, !event.mods.shift, tx),
-        Key::Escape => close(app, spot, tx),
-        _ => return false,
-    }
-    true
-}
-
 /// The bar over the conversation, when it is open.
 pub(super) fn bar(app: &Snowkite, spot: &Spot) -> Option<El> {
     let find = app.thread.find(spot)?;
-    let theme = &app.look.theme;
-    let c = &theme.colors;
-    let words = &t().session.search;
-    let count = match find.search.position() {
-        Some((at, all)) => (words.position)(at as f64, all as f64),
-        None if find.edit.text.trim().is_empty() => String::new(),
-        None => words.none.to_owned(),
+    let bar = SearchBar { key: "find", label: t().session.search.label, edit: &find.edit, position: find.search.position() };
+    let (edited, asked) = (spot.clone(), spot.clone());
+    let act = move |app: &mut Snowkite, act: Act, tx: &mut Tx| match act {
+        Act::Typed => typed(app, &asked, tx),
+        Act::Next => step(app, &asked, true, tx),
+        Act::Previous => step(app, &asked, false, tx),
+        Act::Close => close(app, &asked, tx),
     };
-    // each handler keeps its own copy of where it is
-    let of = || spot.clone();
-    let (edited, changed, keys, previous, next, closed) = (of(), of(), of(), of(), of(), of());
-    let field = text_input(&find.edit, sizes::BODY)
-        .key("query")
-        .label(words.label)
-        .placeholder(words.label, c.text_muted)
-        .w_full()
-        .color(c.text)
-        .single_line()
-        .on_edit_opt(move |app: &mut Snowkite| app.thread.find_mut(&edited).map(|find| &mut find.edit))
-        .on_input_change(move |app, tx| typed(app, &changed, tx));
-    let alone = find.search.matches().len() < 2;
-    let button = |key: &str, name: &str, help: &str, icon: El| icon_button(key, name, icon).small().help(help);
-    let count = col()
-        .key("found-status")
-        .role("status")
-        .label(count.clone())
-        // in a narrow column the words being typed come first
-        .w(66.0)
-        .min_w(0.0)
-        .shrink()
-        .items_end()
-        .child(digits(text(count).key("found-count").font(sizes::SMALL).color(c.text_muted)).truncate().a11y_hidden());
-    let bar = row()
-        .key("find")
-        .role("search")
-        .label(words.label)
-        .w_full()
-        .h(41.0)
-        .pl(sizes::SPACE_3)
-        .pr(sizes::SPACE_2)
-        .gap(sizes::SPACE_1)
-        .items_center()
-        .fill(c.field)
-        .border_sides([0.0, 0.0, 1.0, 0.0], c.border)
-        .child(icons::sized(icons::search(), sizes::ICON_MD).color(c.text_muted))
-        .child(col().grow(1.0).min_w(64.0).px(sizes::SPACE_2).on_key_preview(move |app, event, tx| field_key(app, &keys, event, tx)).child(field))
-        .child(count)
-        .child(
-            button("found-previous", words.previous, words.previous_title, icons::chevron_up())
-                .disabled(alone)
-                .on_press(move |app: &mut Snowkite, tx: &mut Tx| step(app, &previous, false, tx))
-                .build(theme),
-        )
-        .child(
-            button("found-next", words.next, words.next_title, icons::chevron_down())
-                .disabled(alone)
-                .on_press(move |app: &mut Snowkite, tx: &mut Tx| step(app, &next, true, tx))
-                .build(theme),
-        )
-        .child(button("found-close", words.close, words.close_title, icons::close()).on_press(move |app: &mut Snowkite, tx: &mut Tx| close(app, &closed, tx)).build(theme));
-    Some(bar)
+    Some(bar.build(&app.look.theme, move |app| app.thread.find_mut(&edited).map(|find| &mut find.edit), act))
 }

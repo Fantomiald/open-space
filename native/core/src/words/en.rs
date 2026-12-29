@@ -944,6 +944,8 @@ pub static EN: Dictionary = Dictionary {
             label: "Terminal",
             tabs: "Terminal tabs",
             new_tab: "New terminal",
+            search: "Search the terminal",
+            search_title: |keys| format!("Search ({keys})"),
             close: |title| format!("Close {title}"),
             hide: "Hide the terminal",
             resize: "Terminal height",

@@ -36,6 +36,9 @@ pub fn find(text: &str, needle: &str) -> Vec<Range<usize>> {
     if needle.is_empty() {
         return vec![];
     }
+    if text.is_ascii() {
+        return text.to_ascii_lowercase().match_indices(needle).map(|(at, _)| at..at + needle.len()).collect();
+    }
     let (folded, origin) = fold(text);
     folded.match_indices(needle).map(|(at, _)| origin[at].start..origin[at + needle.len() - 1].end).collect()
 }

@@ -242,3 +242,6 @@ export const isTerminalShortcut = (event: KeyboardEvent) => {
 
 /** A key typed in a terminal goes to its shell, not to the page's shortcuts (but the terminal's own). */
 export const keyForShell = (event: KeyboardEvent) => event.target instanceof Element && event.target.closest('.cp-terminal') !== null && !isTerminalShortcut(event);
+
+export const isTerminalSearch = (event: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>, mac: boolean) =>
+  event.key.toLowerCase() === 'f' && !event.altKey && (mac ? event.metaKey && !event.ctrlKey && !event.shiftKey : event.ctrlKey && event.shiftKey && !event.metaKey);

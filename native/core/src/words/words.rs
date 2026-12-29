@@ -2129,6 +2129,8 @@ pub struct SessionTerminal {
     pub label: &'static str,
     pub tabs: &'static str,
     pub new_tab: &'static str,
+    pub search: &'static str,
+    pub search_title: fn(&str) -> String,
     pub close: fn(&str) -> String,
     pub hide: &'static str,
     pub resize: &'static str,
