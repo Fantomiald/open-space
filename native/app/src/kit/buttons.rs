@@ -53,6 +53,7 @@ pub struct Button {
     icon: Option<El>,
     /// after the words: a key, a count, a chevron
     after: Option<El>,
+    after_icon: Option<El>,
     icon_only: bool,
     tone: Tone,
     small: bool,
@@ -76,6 +77,7 @@ impl Button {
             name: name.into(),
             icon: None,
             after: None,
+            after_icon: None,
             icon_only: false,
             tone: Tone::default(),
             small: false,
@@ -95,6 +97,11 @@ impl Button {
 
     pub fn after(mut self, after: El) -> Self {
         self.after = Some(after);
+        self
+    }
+
+    pub fn after_icon(mut self, icon: El) -> Self {
+        self.after_icon = Some(icon);
         self
     }
 
@@ -162,7 +169,8 @@ impl Button {
         if idle {
             body = body.hover_fill(paint.hover).press_offset(0.0, 1.0).cursor(Cursor::Pointer);
         }
-        let tinted = |icon: El| icons::sized(icon, sizes::ICON_SM).color(paint.ink).group_color(if idle { paint.ink_hover } else { paint.ink });
+        let inked = |icon: El| icon.color(paint.ink).group_color(if idle { paint.ink_hover } else { paint.ink });
+        let tinted = |icon: El| inked(icons::sized(icon, sizes::ICON_SM));
         let icon = if self.busy { Some(tinted(icons::starting())) } else { self.icon.map(tinted) };
         body = body.children(icon);
         if !self.icon_only {
@@ -170,6 +178,7 @@ impl Button {
             body = body.child(words.truncate().shrink().a11y_hidden());
         }
         body = body.children(self.after.map(|after| after.a11y_hidden()));
+        body = body.children(self.after_icon.map(|icon| inked(icon).a11y_hidden()));
         body = match (self.help.clone().or(self.refused.clone()), self.icon_only) {
             (Some(help), _) => body.help(help),
             (None, true) => body.help(self.name.clone()),

@@ -80,11 +80,10 @@ pub(super) fn answered(app: &mut Snowkite, tx: &mut Tx) {
         app.warn(words.pointed_nothing, tx);
         return;
     };
-    let ((), effects) = app.state.edit(|state, effects| state.thread.quotes.show(&draft, &said, &label, effects));
+    let picture = picture.and_then(|picture| BASE64_STANDARD.decode(picture).ok());
+    let picture = picture.and_then(|picture| message_box::attach_numbered(app, &draft, (format!("{}.jpg", words.element_picture), picture), tx));
+    let ((), effects) = app.state.edit(|state, effects| state.thread.quotes.show(&draft, &said, &label, picture, effects));
     app.apply(effects, tx);
-    if let Some(picture) = picture.and_then(|picture| BASE64_STANDARD.decode(picture).ok()) {
-        message_box::attach(app, &draft, (format!("{}.jpg", words.element_picture), picture), tx);
-    }
     tx.focus_when_shown_in(format!("s-{draft}"), "message", false);
 }
 

@@ -58,6 +58,7 @@ impl Session {
         info.cache = None;
         info.result = None;
         (info.told_shared_browser, info.told_chrome, info.told_secrets, info.told_workers) = (false, false, false, false);
+        info.told_mods = false;
         inner.shell_notes.clear();
         inner.suggestion = None;
     }

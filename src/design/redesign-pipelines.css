@@ -399,7 +399,10 @@
 .cp-app .cp-detail.cp-salon .cp-detail__title h2 { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
 .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail.cp-salon .cp-detail__title > .cp-crew-row + .cp-detail__controls.cp-detail__controls { margin-left: 0.25rem; }
 @container head (max-width: 52rem) {
-  .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail.cp-salon .cp-detail__title > .cp-crew-row.cp-crew-row { order: 10; flex: 1 1 100%; justify-content: space-between; }
+  .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail.cp-salon .cp-detail__title > .cp-crew-row.cp-crew-row { order: 10; flex: 1 1 100%; margin-left: 0; }
+  .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail.cp-salon .cp-detail__title:not([data-under]) > .cp-crew-row { padding-left: calc(var(--under-title, 1.25rem) - 0.375rem); }
+  .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail.cp-salon .cp-detail__title:not([data-under]) > .cp-crew-row:has(.cp-crew__group) { padding-left: calc(var(--under-title, 1.25rem) + 0.125rem); }
+  .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail.cp-salon .cp-crew-row > .cp-detail__status { margin-left: 0; }
   .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail.cp-salon .cp-detail__title > .cp-crew-row + .cp-detail__controls.cp-detail__controls { margin-left: auto; }
 }
 @media (pointer: coarse) {
@@ -450,9 +453,6 @@
 }
 .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail.cp-salon .cp-crew-row > .cp-detail__line.cp-detail__line { flex: none; flex-wrap: nowrap; align-items: center; gap: 0; height: 1.5rem; margin: 0; padding: 0 0.125rem; border: 0; border-radius: var(--radius-sm); background: var(--tint-1); box-shadow: inset 0 0 0 1px var(--tint-2); }
 .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail.cp-salon .cp-crew-row > .cp-detail__line :is(.cp-branch-pill, .cp-changes-chip, .cp-pr--pill) { height: 1.25rem; min-height: 0; padding: 0 0.375rem; background: none; box-shadow: none; }
-@container head (max-width: 52rem) {
-  .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail.cp-salon .cp-crew-row > .cp-detail__line.cp-detail__line { margin-left: auto; }
-}
 @container head (max-width: 30rem) {
   .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail.cp-salon .cp-crew-row > .cp-detail__line :is(.cp-branch-pill, .cp-changes-chip) { display: none; }
   .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail.cp-salon .cp-crew-row > .cp-detail__line:not(:has(.cp-pr-pill)) { display: none; }
