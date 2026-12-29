@@ -664,6 +664,8 @@ fn an_app_has_its_own_icon_or_its_initial() {
     let asked = |bench: &Bench| bench.rt.state.computer.icons.borrow().len();
     assert_eq!(asked(&bench), 2);
     bench.cut();
+    // cut, the window asks once more: that answer has to be in before the server is back
+    bench.until("its initial again", |bench| bench.there("app-letter-M"));
     bench.hello(json!({}));
     assert_eq!(asked(&bench), 1);
 }
