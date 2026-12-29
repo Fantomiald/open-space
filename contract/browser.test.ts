@@ -178,10 +178,11 @@ const SHOWN = `<!doctype html><title>Shop</title><body style="margin:0"><script>
 <input type="text" value="typed-secret" style="position:absolute;left:0;top:50vh;width:100vw;height:50vh"></main>`;
 
 test('an element of the page is pointed at, then picked, as data the page cannot leave', LIMIT, async (t) => {
-  const { page, id } = await opened(t);
+  const { server, page, id } = await opened(t);
   const shop = http.createServer((_, res) => { res.writeHead(200, { 'Content-Type': 'text/html' }).end(SHOWN); }).listen(0, '127.0.0.1');
   await once(shop, 'listening');
   t.after(() => { shop.closeAllConnections(); shop.close(); });
+  await watch(t, server, page, id);
   page.send({ t: 'browser', sessionId: id, lane: 0, action: { kind: 'navigate', url: `http://127.0.0.1:${(shop.address() as AddressInfo).port}/?token=hidden` } });
   const point = async (y: number, pick: boolean) => {
     const from = page.send({ t: 'pointElement', sessionId: id, lane: 0, x: 0.5, y, pick });
