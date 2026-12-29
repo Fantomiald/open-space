@@ -85,7 +85,7 @@ impl Session {
     }
 
     /// Stops the process to go on at once on a new one: `then`, and Remote Control again if it was on.
-    fn restart(&self, note: &str, then: impl FnOnce(&Session) + 'static) {
+    pub(crate) fn restart(&self, note: &str, then: impl FnOnce(&Session) + 'static) {
         let remote = self.get().remote.is_some();
         self.clear_idle_timer();
         let after: After = Box::new(move |session| {

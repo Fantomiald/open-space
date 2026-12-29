@@ -431,6 +431,8 @@ pub struct Inner {
     pub launched_name: String,
     /// the thread said the account switch under way waits
     pub switch_wait_said: bool,
+    /// the pause being made is that of a start just refused, not of the usage limit
+    pub start_refused: bool,
 }
 
 pub struct Session {
@@ -501,6 +503,7 @@ impl Session {
                 titling: false,
                 launched_name: String::new(),
                 switch_wait_said: false,
+                start_refused: false,
             }),
             deps,
             this: this.clone(),

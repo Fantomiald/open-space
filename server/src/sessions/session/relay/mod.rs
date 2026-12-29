@@ -124,7 +124,9 @@ impl Session {
                     inner.info.queued.take().map(|queued| queued.into_iter().filter(|message| message.id != id).collect::<Vec<_>>()).filter(|queued| !queued.is_empty());
             }
             self.note(error);
+            self.set().start_refused = true;
             self.pause(self.now());
+            self.set().start_refused = false;
             self.set().info.paused_crons = crons;
         }
     }
@@ -188,9 +190,7 @@ impl Session {
         if works {
             self.note(st().sessions.work_stopped);
         }
-        self.clear_idle_timer();
-        let after: After = Box::new(|session| session.resume_after_limit());
-        drop(self.stop_process(StopReason::Idle, note, Some(after), GRACE_STOP));
+        self.restart(note, Session::resume_after_limit);
         true
     }
 

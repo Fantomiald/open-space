@@ -9,6 +9,7 @@ use shared::types::{AddedAgent, AttentionKind, ClaudeSettings, CodeRepo, ImageUp
 
 use tokio::task::spawn_local;
 
+use crate::base::environment::Environment;
 use crate::claude::asides::Titler;
 use crate::claude::process::{LaunchOptions, ProcessHandle, ProcessHandlers, Ways};
 use crate::claude::stream::normalizer::AgentLaunch;
@@ -403,13 +404,7 @@ impl SessionManager {
         let factory = self.deps.spawn_process().ok_or_else(|| st().sessions.claude_missing.to_owned())?;
         let account = self.account_of(id);
         if let Some(accounts) = self.deps.accounts() {
-            if let Some(refused) = over_budget(&*accounts, &account) {
-                return Err(refused);
-            }
-            if let Some((was, now)) = accounts.moved(&account) {
-                return Err((st().sessions.account_moved)(&accounts.name_of(&account), &was, &now));
-            }
-            launch.env = accounts.env(&account)?;
+            launch.env = account_env(&*accounts, &account)?;
             launch.memory = launch.env.get("CLAUDE_CONFIG_DIR").and_then(|config| linked_memory(Path::new(config), Path::new(&launch.cwd)));
         }
         launch.env.extend(self.deps.secret_env(id));
@@ -490,6 +485,17 @@ impl SessionManager {
             *self.state.borrow_mut().agent_spent.entry(id.to_owned()).or_default() += dollars;
         }
     }
+}
+
+/// The environment of a process on an account, or why none can start on it.
+pub(crate) fn account_env(accounts: &dyn ClaudeAccounts, account: &str) -> Result<Environment, String> {
+    if let Some(refused) = over_budget(accounts, account) {
+        return Err(refused);
+    }
+    if let Some((was, now)) = accounts.moved(account) {
+        return Err((st().sessions.account_moved)(&accounts.name_of(account), &was, &now));
+    }
+    accounts.env(account)
 }
 
 fn over_budget(accounts: &dyn ClaudeAccounts, account: &str) -> Option<String> {

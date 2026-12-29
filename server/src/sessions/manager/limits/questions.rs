@@ -20,8 +20,9 @@ impl SessionManager {
     /// its conversation kept, else the user is asked. An account the user chose by hand is never left for another one.
     pub(crate) fn fall_back(&self, id: &str) {
         let Some(session) = self.get(id).filter(|session| session.paused()) else { return };
-        // the limit is that of the account the user just took it off, its process not replaced yet
-        if session.get().info.account_chosen && self.account_changed(id) && self.go_on_moved(id) {
+        // the limit is that of the account the user just took it off, its process not replaced yet. Not after a refused
+        // start: going on again at once would be refused again, and pause again, without end
+        if session.get().info.account_chosen && !session.get().start_refused && self.account_changed(id) && self.go_on_moved(id) {
             return;
         }
         let taken = self.automatic_relays(&session.snapshot()).iter().any(|relay| match relay_account(relay) {

@@ -5,6 +5,7 @@ pub(super) mod names;
 mod open;
 mod places;
 mod seat;
+pub(crate) use seat::account_env;
 #[cfg(test)]
 mod tests;
 

@@ -9,6 +9,7 @@ mod tests;
 use shared::accounts::providers::{account_relay, provider_can, relay_account};
 use shared::types::{Num, OwnMessage, ProviderCapability, Quota, QuotaWindow, SwitchReason};
 
+use super::core::account_env;
 use super::{ClaudeAccounts, SessionManager};
 use crate::i18n::st;
 use crate::sessions::session::relay::Switched;
@@ -224,12 +225,13 @@ impl SessionManager {
         Ok(true)
     }
 
-    /// A paused session the user moved to another account goes on at once on it, unless that one is at its limit too.
-    /// false: it stays as it is.
+    /// A paused session the user moved to another account goes on at once on it, unless that one is at its limit too or no
+    /// process can start on it (past its budget, signed in to another email). false: it stays as it is, work and all.
     pub(super) fn go_on_moved(&self, id: &str) -> bool {
         let Some(session) = self.get(id) else { return false };
         let account = self.account_of(id);
-        if session.get().info.provider.is_some() || self.full_at(&account, 1.0) || !session.resume_moved(&self.goes_on_note(&account)) {
+        let refused = || self.deps.accounts().is_some_and(|accounts| account_env(&*accounts, &account).is_err());
+        if session.get().info.provider.is_some() || self.full_at(&account, 1.0) || refused() || !session.resume_moved(&self.goes_on_note(&account)) {
             return false;
         }
         self.leave_limit_question(id);

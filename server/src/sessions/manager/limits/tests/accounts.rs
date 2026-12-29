@@ -621,6 +621,72 @@ async fn a_paused_session_moved_by_hand_goes_on_at_once() {
     .await;
 }
 
+/// Moved by hand to an account past its month's budget, where no process can start: the pause goes on, and nothing is
+/// stopped for it.
+#[tokio::test(start_paused = true)]
+async fn a_paused_session_moved_past_a_budget_is_left_as_it_is() {
+    local(async {
+        let world = World::new();
+        let now = RESET - HOUR;
+        let (store, account) = Store::new(&world, "OpenRouter", "openrouter", now);
+        store.spend(&account, 1.0, None);
+        let kept = store.clone();
+        let server = world.server(now, move |deps| *deps.accounts.borrow_mut() = Some(kept)).await;
+        let id = server.create(json!({ "cwd": world.a(), "text": "go" })).await;
+        server.hit(0);
+        server.settle().await;
+        run_in_background(&server, &id);
+        assert_eq!(server.manager.set_account(&id, &account, false), Ok(true));
+        server.settle().await;
+        assert!(server.find(&id).paused_until.is_some());
+        assert!(server.process(0).alive.get(), "its background work goes on");
+        assert_eq!(server.processes(), 1);
+        assert!(!notes(&server, &id).iter().any(|note| note.contains("arrière-plan")), "{:?}", notes(&server, &id));
+        server.stop().await;
+    })
+    .await;
+}
+
+/// Nothing can start once the old process is gone: paused again, and tried later rather than at once over and over.
+#[tokio::test(start_paused = true)]
+async fn a_paused_session_moved_by_hand_waits_when_nothing_starts() {
+    local(async {
+        let world = World::new();
+        let server = world.server(RESET - HOUR, with(two(|_| {}), false)).await;
+        let id = server.create(json!({ "cwd": world.a(), "text": "go" })).await;
+        server.hit(0);
+        server.settle().await;
+        server.deps.claude.set(false);
+        assert_eq!(server.manager.set_account(&id, "taf", false), Ok(true));
+        server.settle().await;
+        assert!(server.find(&id).paused_until.is_some());
+        assert!(!server.process(0).alive.get());
+        assert_eq!(server.processes(), 1);
+        server.stop().await;
+    })
+    .await;
+}
+
+/// The new process it goes on with is asked for Remote Control as the old one had it.
+#[tokio::test(start_paused = true)]
+async fn a_paused_session_moved_by_hand_keeps_remote_control() {
+    local(async {
+        let world = World::new();
+        let server = world.server(RESET - HOUR, with(two(|_| {}), false)).await;
+        let id = server.create(json!({ "cwd": world.a(), "text": "go" })).await;
+        server.hit(0);
+        server.settle().await;
+        let session = server.manager.session(&id).expect("the session is there");
+        session.set_remote(true).await.expect("Remote Control is on");
+        assert_eq!(server.manager.set_account(&id, "taf", false), Ok(true));
+        server.settle().await;
+        assert_eq!(folder(&server, 1).as_deref(), Some("/accounts/taf"));
+        assert!(session.get().remote.is_some(), "Remote Control is on again");
+        server.stop().await;
+    })
+    .await;
+}
+
 /// The old account has room: background work holds the process, the thread says so once, and the switch follows it.
 #[tokio::test(start_paused = true)]
 async fn a_switch_waits_for_background_work_and_says_so() {
