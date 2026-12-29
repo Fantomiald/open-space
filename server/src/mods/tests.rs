@@ -1,6 +1,7 @@
 use super::*;
 use crate::base::json::Json;
 use crate::files::explorer::journal::version_of;
+use crate::files::guard::paths::real_path;
 use crate::i18n::st;
 use crate::keys::key_file::KeyFile;
 use crate::keys::vault::testing::entry;
@@ -850,8 +851,9 @@ impl Form {
     }
 }
 
+/// As the app spells where a name leads: on Windows, `canonicalize` adds a `\\?\` prefix.
 fn real(path: &Path) -> String {
-    fs::canonicalize(path).unwrap().to_string_lossy().into_owned()
+    real_path(path).unwrap().to_string_lossy().into_owned()
 }
 
 #[tokio::test]
@@ -1145,13 +1147,13 @@ async fn does_not_write_over_a_file_changed_since_it_was_read() {
 async fn makes_a_file_not_there_yet_in_a_folder_that_is() {
     local(async {
         let form = Form::new(&[("new", "~/team/new.json"), ("lost", "~/nowhere/new.json")]);
-        assert_eq!(form.state("new"), (real(&form.home("team")) + "/new.json", "ask".to_owned()));
+        assert_eq!(form.state("new"), (Path::new(&real(&form.home("team"))).join("new.json").to_string_lossy().into_owned(), "ask".to_owned()));
         form.answer("new", true).unwrap();
         assert_eq!(form.read("new"), json!({ "ok": true, "value": { "text": null, "version": "" } }));
         assert_eq!(form.write("new", "made", "")["value"], json!({ "saved": true, "version": version_of("made") }));
         assert_eq!(form.content("team/new.json"), "made");
         assert_eq!(form.state("new").1, "allowed", "the file made is the one allowed");
-        assert_eq!(form.state("lost"), (form.home("nowhere/new.json").to_string_lossy().into_owned(), "missing".to_owned()));
+        assert_eq!(form.state("lost"), (format!("{}/nowhere/new.json", form.base.path("home").display()), "missing".to_owned()));
         assert!(form.answer("lost", true).is_err());
         let answer = form.read("lost");
         assert_eq!((&answer["reason"], &answer["message"]), (&json!("failed"), &json!(st().mods.file_folder_missing)), "{answer}");
