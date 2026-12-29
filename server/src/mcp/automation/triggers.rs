@@ -156,10 +156,10 @@ pub(super) async fn save(call: ToolCall<'_>) -> ToolResult {
     if let Some(words) = places_refusal(calling.as_ref()).filter(|_| args.contains_key("atOnce")) {
         return Err(words.to_owned());
     }
-    if is_run(calling.as_ref()) {
+    if is_run(api, calling.as_ref()) {
         return Err(said.not_from_run.to_owned());
     }
-    if in_team(calling.as_ref()) && args.get("team").is_some_and(truthy) {
+    if in_team(api, calling.as_ref()) && args.get("team").is_some_and(truthy) {
         return Err(st().teams.mcp.not_from_team.to_owned());
     }
     let id = (call.name == "update_trigger").then(|| string(args, "id"));
@@ -211,7 +211,7 @@ pub(super) async fn delete(call: ToolCall<'_>) -> ToolResult {
     let calling = calling(&call);
     // a run may only delete its own trigger, its one-off task done; a test (plan mode) changes nothing
     let own = calling.as_ref().is_some_and(|run| run.permission_mode != PermissionMode::Plan && run.trigger.as_ref().is_some_and(|trigger| trigger.id == id));
-    if is_run(calling.as_ref()) && !own {
+    if is_run(call.api, calling.as_ref()) && !own {
         return Err(st().triggers.mcp.not_from_run.to_owned());
     }
     if !call.api.delete_trigger(id, author_of(call.api, call.caller, calling.as_ref())).await? {
@@ -227,7 +227,7 @@ pub(super) async fn run(call: ToolCall<'_>) -> ToolResult {
     let calling = calling(&call);
     // a run starts only what its own trigger lists (a coordinator and its workers)
     let listed = matches!(caller, Caller::Session(session) if run_may_start(api, session, id));
-    if is_run(calling.as_ref()) && !listed {
+    if is_run(api, calling.as_ref()) && !listed {
         return Err(said.not_from_run.to_owned());
     }
     let tune = parse_run_tune(&Value::Object(call.args.clone())).map_err(|error| st().triggers.errors.get(error.as_str()).unwrap_or(error.as_str()).to_owned())?;

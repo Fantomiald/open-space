@@ -15,6 +15,8 @@ pub mod mcp;
 pub mod messengers;
 pub mod mods;
 pub mod power;
+#[cfg(test)]
+mod runs_tests;
 pub mod sessions;
 pub mod simulators;
 pub mod terminal;

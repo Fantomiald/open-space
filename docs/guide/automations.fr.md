@@ -25,8 +25,8 @@ Un déclencheur lance une session tout seul, à heure fixe (cron) ou quand un au
 | Navigateur pour tes comptes | Comme les réglages, le navigateur partagé, ou « Mon Chrome » (ton vrai Chrome via Claude in Chrome). Snowkite ouvre Chrome en arrière-plan s'il est fermé (macOS). Se règle dans Snowkite seulement, jamais depuis une session. | comme les réglages |
 | Prévenir sur | Les bots Telegram qui reçoivent ce que ses runs attendent et les fichiers qu'ils envoient. | aucun |
 | Prévenir à la fin | Envoie aussi la dernière réponse de chaque run à ces bots. Désactivé, un run à qui tu as répondu depuis Telegram (message ou question) envoie quand même sa réponse suivante, sauf si Remote Control est activé pour lui. | activé |
-| Plafond de coût ($) | Le run s'arrête une fois cette somme dépensée, estimée au prix public. 1 000 au plus. | pas de plafond |
-| Plafond de temps (min) | Le run s'arrête au bout de ces minutes. 1 440 au plus. | pas de plafond |
+| Plafond de coût ($) | Le run s'arrête une fois cette somme dépensée, estimée au prix public, avec les sessions et les pipelines qu'il a lancés : tout s'arrête. 1 000 au plus. | pas de plafond |
+| Plafond de temps (min) | Le run s'arrête au bout de ces minutes, avec ce qu'il a lancé. 1 440 au plus. | pas de plafond |
 | Actif | Éteint, il ne part plus tout seul. | activé |
 
 Tu peux avoir 50 déclencheurs au plus.
@@ -193,4 +193,4 @@ Un déclencheur qui lance un pipeline n'attend pas la fin du run précédent : c
 
 ## Depuis un agent
 
-Les sessions, un programme externe et un bot Telegram gèrent les déclencheurs par le serveur MCP : `list_triggers`, `create_trigger`, `update_trigger`, `run_trigger`. Seul le programme externe peut fixer les règles d'un déclencheur. Un run ne crée, ne change ni ne supprime jamais de déclencheur, et ne lance que ceux que le sien liste dans **Peut lancer** ; un test n'en lance aucun. Voir [Serveur MCP](mcp.fr.md).
+Les sessions, un programme externe et un bot Telegram gèrent les déclencheurs par le serveur MCP : `list_triggers`, `create_trigger`, `update_trigger`, `run_trigger`. Seul le programme externe peut fixer les règles d'un déclencheur. Un run, ou une session qu'il a lancée, ne crée ni ne change de déclencheur, ne supprime que celui du run, et ne lance que ceux que le sien liste dans **Peut lancer** ; un test n'en lance aucun. Voir [Serveur MCP](mcp.fr.md).

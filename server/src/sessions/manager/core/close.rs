@@ -54,6 +54,7 @@ impl SessionManager {
             session.finish_preparing(false);
             return Err(error);
         }
+        self.leave_run(&session);
         self.close_aside(id);
         self.drop_checkpoints_of(session.snapshot());
         let log = {

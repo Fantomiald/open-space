@@ -102,6 +102,23 @@ impl Teams {
     /// sessions, it gives the run back at once and the lead starts later, unless `on_wait` is given: then it is told and
     /// the launch waits for the lead.
     pub async fn launch(self: &Rc<Self>, team_id: &str, task: &str, account: Option<&str>, choices: &[LaunchChoice], auto: bool, on_wait: Option<OnWait>) -> Result<Run, String> {
+        let run = self.new_run(team_id, task, account, choices, auto)?;
+        self.open_run(&run, on_wait).await;
+        Ok(run)
+    }
+
+    pub async fn launch_from(self: &Rc<Self>, session_id: &str, team_id: &str, task: &str, account: Option<&str>, choices: &[LaunchChoice]) -> Result<Run, String> {
+        let run = self.new_run(team_id, task, account, choices, true)?;
+        self.launchers.borrow_mut().insert(run.borrow().id.clone(), session_id.to_owned());
+        self.open_run(&run, None).await;
+        Ok(run)
+    }
+
+    pub fn launcher_of(&self, run_id: &str) -> Option<String> {
+        self.launchers.borrow().get(run_id).cloned()
+    }
+
+    fn new_run(&self, team_id: &str, task: &str, account: Option<&str>, choices: &[LaunchChoice], auto: bool) -> Result<Run, String> {
         let team = self.get(team_id).ok_or_else(|| st().teams.unknown.to_owned())?;
         let members = &team.input.members;
         let together = agents_of(members).filter(|member| starts_at_launch(member, members)).count() + 1;
@@ -150,12 +167,15 @@ impl Teams {
         if !task.is_empty() {
             self.post(&run, TeamPost { text: Some(task), ..note(PostKind::User) });
         }
-        // it was just made with its own copy
-        if let Some(plan) = self.plan_of(&run) {
-            let (teams, started) = (self.clone(), run.clone());
-            self.until_waiting(&run, LEAD, on_wait, |on_wait| teams.start_lead(plan, started, on_wait)).await;
-        }
         Ok(run)
+    }
+
+    async fn open_run(self: &Rc<Self>, run: &Run, on_wait: Option<OnWait>) {
+        // it was just made with its own copy
+        if let Some(plan) = self.plan_of(run) {
+            let (teams, started) = (self.clone(), run.clone());
+            self.until_waiting(run, LEAD, on_wait, |on_wait| teams.start_lead(plan, started, on_wait)).await;
+        }
     }
 
     async fn start_lead(self: Rc<Self>, plan: TeamPlan, run: Run, on_wait: OnWait) {

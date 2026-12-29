@@ -162,6 +162,7 @@ pub struct Teams {
     runs: RefCell<Vec<Run>>,
     /// the members whose session is starting, by run and member
     starting: RefCell<HashSet<String>>,
+    launchers: RefCell<HashMap<String, String>>,
     /// the running scripts, by run and member: saying true stops what it started, and its result then counts for nothing
     running: RefCell<HashMap<String, watch::Sender<bool>>>,
     /// the sweep of the runs, started and stopped by `steps`
@@ -170,6 +171,15 @@ pub struct Teams {
 
 impl Teams {
     pub fn new(file: PathBuf, host: Rc<dyn TeamsHost>) -> Rc<Self> {
-        Rc::new(Self { host, file, teams: RefCell::default(), runs: RefCell::default(), starting: RefCell::default(), running: RefCell::default(), timer: RefCell::default() })
+        Rc::new(Self {
+            host,
+            file,
+            teams: RefCell::default(),
+            runs: RefCell::default(),
+            starting: RefCell::default(),
+            launchers: RefCell::default(),
+            running: RefCell::default(),
+            timer: RefCell::default(),
+        })
     }
 }

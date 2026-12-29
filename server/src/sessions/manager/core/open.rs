@@ -109,6 +109,10 @@ impl SessionManager {
         if self.stopping() {
             return Err(Refused::Said(st().sessions.stopping_no_create.to_owned()));
         }
+        let run = started.run.clone().or_else(|| self.run_of(started.spawned_by.as_deref()?));
+        if let Some(refused) = run.as_deref().and_then(|run| self.run_refusal(run)) {
+            return Err(Refused::Said(refused));
+        }
         let cwd = self.allowed(&options.cwd).ok_or_else(|| Refused::Said(st().sessions.outside_roots.to_owned()))?;
         // a folder running code of its own (hooks, MCP servers, settings) needs the user's word once (see trust.rs)
         let trusted = self.folder_trusted(&cwd);
@@ -211,8 +215,8 @@ impl SessionManager {
         info.account = Some(account).filter(|account| !account.is_empty() && self.deps.accounts().is_some_and(|accounts| accounts.has(account)));
         let log = self.open_log(&id).await;
         let session = self.insert(info, log);
-        if let Some(caps) = started.caps {
-            session.limit(caps.cost, caps.minutes);
+        if let Some(run) = run.or_else(|| started.caps.map(|_| id.clone())) {
+            self.count_in_run(&session, &run, started.caps);
         }
         if resume.is_none() {
             self.state.borrow_mut().awaiting_tag.insert(id.clone());
@@ -422,6 +426,9 @@ impl SessionManager {
             }
         }
         let session = self.insert(info, log);
+        if source.from_run {
+            self.count_copy(&source.id, &session);
+        }
         self.publish_new(&session);
         if from.is_some() {
             session.forked_from(&source.id, &title);

@@ -71,16 +71,20 @@ pub trait SessionDeps {
 
     /// what an answer cost, and its model when it has no price
     fn on_spend(&self, _dollars: f64, _uncounted: Option<&str>) {}
+    fn past_cap(&self) -> Option<bool> {
+        None
+    }
+    fn on_capped(&self, _note: &str) {}
     /// the session's account says nothing of what an answer used until it is finished
     fn settles(&self) -> bool {
         false
     }
+    fn over_budget(&self) -> Option<String> {
+        None
+    }
     /// the session runs on a model on this computer: it costs nothing
     fn costless(&self) -> bool {
         false
-    }
-    fn over_budget(&self) -> Option<String> {
-        None
     }
     /// the session now waits for the user (a turn ended, a permission or a question, an error)
     fn on_attention(&self, _kind: AttentionKind, _session: &SessionInfo) {}
