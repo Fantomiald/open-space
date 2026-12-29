@@ -114,6 +114,91 @@ pub fn rows(patch: &str) -> Vec<DiffRow> {
     rows
 }
 
+fn blank(text: &str) -> String {
+    text.chars().filter(|letter| !letter.is_whitespace()).collect()
+}
+
+/// The most lines compared one with another, as removed times added: past it, only those in the same place are.
+const MOST_COMPARED: usize = 250_000;
+
+/// The pairs of lines, in order, that are the same once their spaces are left out: a longest common subsequence.
+fn same_lines(removed: &[DiffRow], added: &[DiffRow]) -> Vec<(usize, usize)> {
+    let [before, after] = [removed, added].map(|rows| rows.iter().map(|row| blank(&row.text)).collect::<Vec<_>>());
+    if before.len() * after.len() > MOST_COMPARED {
+        return before.iter().zip(&after).enumerate().filter(|(_, (a, b))| a == b).map(|(at, _)| (at, at)).collect();
+    }
+    let width = after.len() + 1;
+    let mut longest = vec![0u32; (before.len() + 1) * width];
+    for i in (0..before.len()).rev() {
+        for j in (0..after.len()).rev() {
+            longest[i * width + j] = if before[i] == after[j] { longest[(i + 1) * width + j + 1] + 1 } else { longest[(i + 1) * width + j].max(longest[i * width + j + 1]) };
+        }
+    }
+    let (mut pairs, mut i, mut j) = (vec![], 0, 0);
+    while i < before.len() && j < after.len() {
+        if before[i] == after[j] {
+            pairs.push((i, j));
+            (i, j) = (i + 1, j + 1);
+        } else if longest[(i + 1) * width + j] >= longest[i * width + j + 1] {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    pairs
+}
+
+/// The run of changed lines from `at`: where those removed end, and where those added do.
+fn changed_run(rows: &[DiffRow], at: usize) -> (usize, usize) {
+    let until = |from: usize, kind: Kind| from + rows[from..].iter().take_while(|row| row.kind == kind).count();
+    let added = until(at, Kind::Remove);
+    (added, until(added, Kind::Add))
+}
+
+/// The rows without the changes of spaces alone: a line that only moved them counts as kept, and a hunk with nothing left
+/// goes.
+pub fn without_blanks(rows: &[DiffRow]) -> Vec<DiffRow> {
+    let (mut kept, mut at) = (Vec::with_capacity(rows.len()), 0);
+    while at < rows.len() {
+        if rows[at].kind != Kind::Remove {
+            kept.push(rows[at].clone());
+            at += 1;
+            continue;
+        }
+        let (middle, end) = changed_run(rows, at);
+        let (removed, added) = (&rows[at..middle], &rows[middle..end]);
+        let (mut from, mut to) = (0, 0);
+        for (i, j) in same_lines(removed, added) {
+            kept.extend(removed[from..i].iter().chain(&added[to..j]).cloned());
+            kept.push(DiffRow { kind: Kind::Context, before: removed[i].before, after: added[j].after, text: added[j].text.clone() });
+            (from, to) = (i + 1, j + 1);
+        }
+        kept.extend(removed[from..].iter().chain(&added[to..]).cloned());
+        at = end;
+    }
+    let changed = |hunk: &&[DiffRow]| hunk.iter().any(|row| matches!(row.kind, Kind::Add | Kind::Remove));
+    kept.chunk_by(|_, next| next.kind != Kind::Hunk).filter(changed).flatten().cloned().collect()
+}
+
+/// A line of the two columns: what was on the left, what is on the right, as places in the rows; the same one for a hunk
+/// or a line kept.
+pub fn split_rows(rows: &[DiffRow]) -> Vec<(Option<usize>, Option<usize>)> {
+    let (mut split, mut at) = (vec![], 0);
+    while at < rows.len() {
+        if matches!(rows[at].kind, Kind::Hunk | Kind::Context) {
+            split.push((Some(at), Some(at)));
+            at += 1;
+            continue;
+        }
+        let (middle, end) = changed_run(rows, at);
+        for line in 0..(middle - at).max(end - middle) {
+            split.push((Some(at + line).filter(|at| *at < middle), Some(middle + line).filter(|at| *at < end)));
+        }
+        at = end;
+    }
+    split
+}
+
 /// A part of an edit's diff, as Claude Code gives it (`DiffHunk`).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -515,5 +600,37 @@ mod tests {
         assert_eq!((c.status, d.status), (Status::Outside, Status::Deleted));
         assert_eq!(changes_message(r#"{"t":"terminalOutput","data":"changes"}"#), None);
         assert_eq!(changes_message("not json"), None);
+    }
+
+    const PATCH: &str = "@@ -1,5 +1,6 @@\n a\n-b\n-  c\n+B\n+c\n+d\n e\n@@ -20,2 +21,2 @@ end\n x\n-\ty\n+  y";
+
+    /// a line that only moved its spaces counts as kept, and a hunk with nothing else goes
+    #[test]
+    fn changes_of_spaces_alone_are_left_out() {
+        let kept = |patch: &str| without_blanks(&rows(patch));
+        assert_eq!(
+            kept(PATCH),
+            [
+                row(Kind::Hunk, 1, 1, ""),
+                row(Kind::Context, 1, 1, "a"),
+                row(Kind::Remove, 2, None, "b"),
+                row(Kind::Add, None, 2, "B"),
+                row(Kind::Context, 3, 3, "c"),
+                row(Kind::Add, None, 4, "d"),
+                row(Kind::Context, 4, 5, "e"),
+            ]
+        );
+        assert!(kept("@@ -1,2 +1,2 @@\n-if (a) {\n-b }\n+if (a)  {\n+    b }").is_empty());
+        assert_eq!(kept("@@ -1,2 +1,3 @@\n-a\n-b\n+b\n+a\n+").iter().map(|row| row.kind).collect::<Vec<_>>(), [Kind::Hunk, Kind::Remove, Kind::Context, Kind::Add, Kind::Add]);
+    }
+
+    /// the two columns put a removed line in front of the one that takes its place
+    #[test]
+    fn two_columns_put_what_was_in_front_of_what_is() {
+        let rows = rows(PATCH);
+        let text = |at: Option<usize>| at.map(|at| rows[at].text.as_str());
+        let said: Vec<_> = split_rows(&rows).into_iter().map(|(left, right)| (text(left), text(right))).collect();
+        let same = |text| (Some(text), Some(text));
+        assert_eq!(said, [same(""), same("a"), (Some("b"), Some("B")), (Some("  c"), Some("c")), (None, Some("d")), same("e"), same("end"), same("x"), (Some("\ty"), Some("  y"))]);
     }
 }

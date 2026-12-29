@@ -84,7 +84,8 @@ const FLYING = { commit: 'committing', repair: 'repairing', open: 'opening' } as
 export function flowOf(state: GitState, place: GitPlace, entry: PrEntry | undefined): GitFlow {
   const { repo } = place, link = liveLink(place), detail = link && entry?.detail;
   const github = repo ? !!repo.remote : link?.forge === 'github';
-  const steps = github ? link && link.forge !== 'github' ? GIT_STEPS.slice(0, 3) : GIT_STEPS : GIT_STEPS.slice(0, 2);
+  const elsewhere = link ? link.forge !== 'github' : !!repo?.remote?.forge;
+  const steps = github ? elsewhere ? GIT_STEPS.slice(0, 3) : GIT_STEPS : GIT_STEPS.slice(0, 2);
   const flow = (found: Pick<GitFlow, 'step' | 'status' | 'tone'> & { busy?: boolean }, auto: boolean, hands = false): GitFlow =>
     ({ step: found.step, status: found.status, tone: found.tone, busy: !!found.busy, steps, auto, driving: auto && !hands, over: found.status.kind === 'merged' });
   const files = repo ? local(repo) : null;

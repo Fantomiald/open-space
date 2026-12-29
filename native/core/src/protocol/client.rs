@@ -40,6 +40,8 @@ partial!(
         provider_model: String,
         r#ref: String,
         provider_options: BTreeMap<String, String>,
+        /// what it is started for
+        ticket: Ticket,
     }
 );
 
@@ -146,6 +148,8 @@ pub enum ClientMessage {
     },
     SuggestRoots,
     Forges,
+    /// the pull requests and issues of every repository that wait for the user
+    Work,
     CheckSetup,
     TestNotification,
     /// stops watching a session's pull request
@@ -304,6 +308,8 @@ pub enum ClientMessage {
     OpenIn {
         session_id: String,
         target: OpenTarget,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        file: Option<OpenedFile>,
     },
     /// in a session's folder, or in a folder of the launcher
     FindPaths {
@@ -315,6 +321,15 @@ pub enum ClientMessage {
         cwd: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         machine: Option<String>,
+        /// without the folders
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        files_only: bool,
+    },
+    /// for a text in the files of a session's folder
+    SearchText {
+        id: u64,
+        query: String,
+        session_id: String,
     },
     /// what is left out stays as it is
     Tune {

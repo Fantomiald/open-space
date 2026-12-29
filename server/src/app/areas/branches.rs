@@ -23,7 +23,7 @@ use crate::base::environment::build_claude_environment;
 use crate::claude::asides::{ask_within, haiku_args, read_haiku_answer};
 use crate::files::guard::paths::resolve_allowed_directory;
 use crate::git::changes::detail::{GhRunner, GithubPullRequests};
-use crate::git::changes::forges::run_cli;
+use crate::git::changes::forges::{Forges, run_cli};
 use crate::git::changes::pilot::{Github, PilotDeps, Pilots};
 use crate::git::changes::pull_requests::{Asked, PULL_REQUEST_POLL};
 use crate::git::changes::run::CliResult;
@@ -201,6 +201,10 @@ impl PanelDeps for Server {
             Ok(run_cli("gh", &args, None::<&Path>).await)
         }
         .boxed_local()
+    }
+
+    fn forges(&self) -> Option<Rc<Forges>> {
+        self.app().map(|app| app.accounts.forges())
     }
 
     fn link<'a>(&'a self, session_id: &'a str, url: &'a str) -> LocalBoxFuture<'a, Result<(), String>> {

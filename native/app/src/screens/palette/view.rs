@@ -32,7 +32,7 @@ pub const LIST: &str = "palette-list";
 /// 34 rem inside its edge.
 const HEIGHT: f32 = 546.0;
 /// The widest a window is to have the palette at its top, without the keys at its foot.
-const NARROW: f32 = 960.0;
+pub const NARROW: f32 = 960.0;
 const NAME: TextStyle = TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(sizes::TEXT_SM * sizes::LEADING);
 
 const WEEKDAYS: [[&str; 7]; 2] = [["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."], ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]];
@@ -260,6 +260,8 @@ impl Page<'_, '_> {
 fn action_icon(id: &str) -> El {
     match id {
         "newSession" | "newAutomaton" => icons::plus(),
+        "openFile" => icons::file(),
+        "searchFiles" => icons::search(),
         "tools" => icons::mcp(),
         "mods" => icons::mods(),
         "pipelines" => icons::pipeline(),
@@ -419,11 +421,11 @@ pub fn palette(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         let body = body.child(list(&page, found, active, commands, asking));
         if window.0 <= NARROW { body } else { body.child(edge()).child(foot(&page, commands)) }
     });
-    dialog(app, body, window)
+    dialog(app, &format!("palette-open-{}", app.palette.times), t().search.title, body, window, close)
 }
 
 /// As the kit's bare dialog, but at the top of a narrow window, where a list as tall as this one stays in sight.
-fn dialog(app: &Snowkite, body: El, (width, height): (f32, f32)) -> El {
+pub fn dialog(app: &Snowkite, key: &str, title: &str, body: El, (width, height): (f32, f32), close: fn(&mut Snowkite, &mut Tx)) -> El {
     let c = &app.look.theme.colors;
     let side = if is_small(width) { sizes::GAP } else { sizes::GUTTER };
     let panel = col()
@@ -439,9 +441,9 @@ fn dialog(app: &Snowkite, body: El, (width, height): (f32, f32)) -> El {
     let mut layer = vec![];
     crate::keys::modal_drawn();
     // one that opens while the last one still fades is another: the same key twice breaks Rune's order of painting
-    headless::Dialog::new(format!("palette-open-{}", app.palette.times))
+    headless::Dialog::new(key.to_owned())
         .open(true)
-        .label(t().search.title)
+        .label(title.to_owned())
         .content(panel)
         .scrim(el().fill(c.shade_3).backdrop_blur(2.0))
         .layer_box(place)

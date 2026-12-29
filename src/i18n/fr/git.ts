@@ -172,6 +172,7 @@ export const git = {
     missing: 'Installe gh, l’outil de GitHub',
     signIn: 'Connecte-toi dans un terminal',
     on: 'Activer GitHub',
+    gitlab: { title: 'Connecte GitLab', text: 'La merge request s’ouvrira d’ici, et sa pipeline sera suivie. Snowkite passe par glab, avec ton compte.', missing: 'Installe glab, l’outil de GitLab', on: 'Activer GitLab' },
     recheck: 'Vérifier',
     checking: 'Vérification…',
   },
@@ -299,5 +300,10 @@ export const git = {
     gone: 'Ce fichier n’a plus de changement ici.',
     answer: (who: string) => `Répondre à ${who}`,
     settled: 'réglé',
+    view: 'Affichage du diff',
+    split: 'Deux colonnes',
+    splitNarrow: 'Élargis le panneau pour les voir',
+    blanks: 'Ignorer les espaces',
+    onlyBlanks: 'Seuls des espaces changent dans ce fichier.',
   },
 };

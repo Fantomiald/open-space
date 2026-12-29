@@ -1097,6 +1097,7 @@ pub struct Forges {
 
 pub struct ForgesNames {
     pub github: &'static str,
+    pub gitlab: &'static str,
     pub gitea: &'static str,
 }
 
@@ -1105,6 +1106,7 @@ impl ForgesNames {
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
             "github" => Some(self.github),
+            "gitlab" => Some(self.gitlab),
             "gitea" => Some(self.gitea),
             _ => None,
         }

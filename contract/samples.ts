@@ -60,6 +60,7 @@ const fullOptions: Full<SessionOptions> = {
   cwd, model: 'opus', effort: 'high', ultracode: true, fastMode: false, permissionMode: 'plan', name: 'Alpha', text: 'hello', images: [image], files: [upload],
   trust: 'folder', resumeId: otherId, isolate: { base: 'main' }, account: 'work', agent: 'developer', background: 'pipeline', provider: 'codex', providerModel: 'gpt-5', ref: 'ref-1',
   providerOptions: { effort: 'high' },
+  ticket: { key: 'PROJ-3', title: 'Round the total', url: 'https://acme.atlassian.net/browse/PROJ-3' },
 };
 
 // ── Settings ────────────────────────────────────────────────────────────────
@@ -99,10 +100,10 @@ const fullPreferences: Full<Preferences> = {
   providerFallbackOrder: ['claude', 'account:work', 'codex', 'gemini', 'kimi', 'opencode'], imageAgent: 'auto', imageRelay: true, defaultProvider: 'claude',
   agents: [{ id: 'acp-acme', name: 'Acme', command: 'acme-agent --acp', on: true, model: 'acme/large' }],
   shortcuts: {
-    search: 'Mod+Shift+k', settings: 'Mod+;', usage: 'Mod+u', terminal: 'Mod+j', threadSearch: 'Mod+g', newSession: 'Mod+Shift+n', quickSession: 'Mod+Alt+n',
+    search: 'Mod+Shift+k', openFile: 'Mod+o', searchFiles: 'Mod+Alt+f', settings: 'Mod+;', usage: 'Mod+u', terminal: 'Mod+j', threadSearch: 'Mod+g', newSession: 'Mod+Shift+n', quickSession: 'Mod+Alt+n',
     tagSession: 'Mod+Shift+l', nextWaiting: 'Mod+Shift+j', lastTab: 'Mod+Shift+i', dictate: 'Mod+Shift+d', windowLeft: 'Alt+ArrowLeft', windowRight: 'Alt+ArrowRight', windowZoom: 'Mod+Shift+ArrowUp',
   },
-  cacheTimer: true, cacheTtl: '1h', cacheLead: 5, cacheCostLimit: 0.5, cacheCostStyle: 'times', forges: { github: true, gitea: false },
+  cacheTimer: true, cacheTtl: '1h', cacheLead: 5, cacheCostLimit: 0.5, cacheCostStyle: 'times', forges: { github: true, gitlab: false, gitea: false },
   gitSuggest: true, gitStyle: 'conventional', gitRule: 'name the ticket', gitPullRule: 'say how to check it', gitReview: true, gitMerge: 'squash', sessionLayout: 'tabs',
   tabsBySection: true, quietTabs: 1, restoreTabs: true, nextAfterAnswer: true, keepCheckpoints: true, modSort: 'name', railHidden: ['tools'], hiddenServers: { main: ['linear'] },
   toolUses: { main: { linear: 'work' } }, toolLogos: { intranet: 'data:image/png;base64,iVBORw0KGgo=' }, relaysOff: ['account:work', 'gemini'], cachesFreed: 12_000_000_000,
@@ -436,6 +437,7 @@ const client = {
   onboard: [{ t: 'onboard', preferences: fullPreferences }, { t: 'onboard', preferences: barePreferences }],
   suggestRoots: [{ t: 'suggestRoots' }],
   forges: [{ t: 'forges' }],
+  work: [{ t: 'work' }],
   checkSetup: [{ t: 'checkSetup' }],
   testNotification: [{ t: 'testNotification' }],
   pullRequest: [
@@ -491,12 +493,13 @@ const client = {
   writeFile: [{ t: 'writeFile', sessionId, path: 'src/a.ts', text: 'export {};\n', version }],
   fileAction: Object.values(fileActions).flat().map((action) => ({ t: 'fileAction' as const, sessionId, action })),
   revealFile: [{ t: 'revealFile', sessionId, path: 'src/a.ts' }],
-  openIn: [{ t: 'openIn', sessionId, target: 'zed' }],
+  openIn: [{ t: 'openIn', sessionId, target: 'zed', file: { root: cwd, path: 'src/a.ts', line: 12 } }, { t: 'openIn', sessionId, target: 'zed' }],
   findPaths: [
-    { t: 'findPaths', id: 1, query: 'app', sessionId },
-    { t: 'findPaths', id: 2, query: 'app', cwd, machine: machineId },
+    { t: 'findPaths', id: 1, query: 'app', sessionId, filesOnly: true },
+    { t: 'findPaths', id: 2, query: 'app', cwd, machine: machineId, filesOnly: true },
     { t: 'findPaths', id: 2, query: 'app', cwd },
   ],
+  searchText: [{ t: 'searchText', id: 1, query: 'total', sessionId }],
   tune: [
     { t: 'tune', sessionId, model: 'opus', effort: 'max', ultracode: false, fastMode: true, permissionMode: 'manual', options: { effort: 'high' } },
     { t: 'tune', sessionId, effort: '' },
@@ -667,7 +670,7 @@ const fullSession: Full<SessionInfo> = {
   remote: { url: 'https://claude.ai/code/session_abc', state: 'connected' },
   chrome: { url: 'https://example.com/', title: 'Example', at, picture: { name: 'abc.png', url: 'https://example.com/', at } },
   suggestion: 'Run the tests.', accountsBrowser: 'chrome', account: 'work', provider: 'codex', providerConversations: { codex: 'conversation-1' }, providerSeen: { claude: 3, codex: 5 },
-  providerModels: { codex: 'gpt-5' }, providerOptions: { codex: { effort: 'high' } },
+  providerModels: { codex: 'gpt-5' }, providerOptions: { codex: { effort: 'high' } }, ticket: { key: 'PROJ-3', title: 'Round the total', url: 'https://acme.atlassian.net/browse/PROJ-3' },
   agentOptions: [{ id: 'effort', name: 'Effort', category: 'thought_level', current: 'high', values: [{ id: 'high', name: 'High', description: 'thinks more' }] }],
   commands: [{ name: 'review', description: 'Review the changes', argumentHint: '[branch]', aliases: ['r'] }], limitOrigin: { agent: 'claude', backAt: at }, agentLimits: { codex: at },
   pendingHandoff: { from: 'claude', since: 4 }, pendingSwitch: { to: 'codex', reason: 'limit' }, accountChosen: true,
@@ -742,7 +745,7 @@ const point = { id: 'p1', path: 'a.ts', line: null, text: 'look', root: cwd };
 
 const gitState: Full<GitState> = {
   repos: [{
-    root: cwd, name: 'app', branch: 'fix/button', base: 'main', onBase: false, behind: 1, unpushed: 1, published: true, remote: { host: 'github.com', repo: 'acme/app' },
+    root: cwd, name: 'app', branch: 'fix/button', base: 'main', onBase: false, behind: 1, unpushed: 1, published: true, remote: { host: 'github.com', repo: 'acme/app', path: 'acme/shop/web', forge: 'gitlab' },
     operation: 'cherry-pick', files: [gitFile], more: 0, commits: [{ sha: commit, subject: 'Fix the button', author: 'Sam', at, pushed: false }], reviewed: 'fixed',
     flight: { options: pilotOptions, step: 'review', attempts: 1, costUsd: 0.5, stopped: 'budget', problem: 'Too long.' }, options: pilotOptions,
   }],
@@ -933,6 +936,16 @@ const server = {
     { t: 'forges', machine: machineId, forges: [{ forge: 'github', cli: 'gh', version: '2.105.0', accounts: [{ host: 'github.com', user: 'sam' }], error: 'signed out' }] },
     { t: 'forges', forges: [{ forge: 'gitea', cli: 'gt', accounts: [] }] },
   ],
+  workItems: [
+    {
+      t: 'workItems', machine: machineId, forges: ['github'], failed: [{ forge: 'gitlab', host: 'gitlab.com', why: 'signed out' }],
+      items: [{
+        forge: 'github', host: 'github.com', repo: 'acme/app', number: 12, kind: 'pull', lists: ['review'], title: 'Fix the button', url: 'https://github.com/acme/app/pull/12', author: 'lea', state: 'open', branch: 'fix', base: 'main',
+        added: 3, removed: 1, files: 1, checks: 'success', review: 'none', conflicts: false, comments: 0, labels: [{ name: 'bug', color: '#d73a4a' }], body: 'Why', updatedAt: at, folder: cwd,
+      }],
+    },
+    { t: 'workItems', forges: [], failed: [], items: [] },
+  ],
   terminals: [{ t: 'terminals', machine: machineId, choices: [{ id: 'git-bash', name: 'Git Bash', path: 'C:\\Git\\bin\\bash.exe' }] }, { t: 'terminals', choices: [] }],
   terminalTabs: [
     { t: 'terminalTabs', machine: machineId, available: true, tabs: [{ id: terminalId, sessionId, title: 'zsh', exitCode: 1, shell: 'posix' }] },
@@ -1096,6 +1109,10 @@ const server = {
     { t: 'searchResults', id: 1, query: 'button', hits: [] },
   ],
   paths: [{ t: 'paths', machine: machineId, id: 1, query: 'app', paths: [{ path: 'src/app.ts', folder: false }] }, { t: 'paths', id: 1, query: 'app', paths: [] }],
+  textFound: [
+    { t: 'textFound', machine: machineId, id: 1, sessionId, query: 'total', matches: [{ path: 'src/app.ts', line: 12, text: 'const total = 1;', start: 6, length: 5 }], more: true },
+    { t: 'textFound', id: 1, sessionId, query: 'total', matches: [], more: false },
+  ],
   costs: [
     {
       t: 'costs', machine: machineId,

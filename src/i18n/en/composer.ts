@@ -132,6 +132,8 @@ export const composer: Dictionary['composer'] = {
   launcher: {
     inSection: (section: string) => `In the ${section} section`,
     leaveSection: 'File it nowhere',
+    onTicket: (key) => `For ${key}`,
+    leaveTicket: 'Take the ticket off',
     label: 'New session',
     close: 'Close (Esc)',
     replaces: (name) => `Six windows open: the new session will take the place of ${name}.`,

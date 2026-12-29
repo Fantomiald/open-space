@@ -7,6 +7,8 @@ use rune::{Cursor, Cx, El, GrowthSpec, Key, KeyEvent, Mods, ScrollSpec, Shadow, 
 use rune_kit::headless::text_field::TextField;
 use snowkite_core::help::format::{folder_name, without_trailing_separator};
 use snowkite_core::protocol::{FileAction, Session};
+use snowkite_core::rules::shortcuts::ShortcutAction;
+use snowkite_core::state::desk::ProjectSearch;
 use snowkite_core::state::store::Connection;
 use snowkite_core::state::workspace::files::{FileKind, TreeRow, file_kind, join_path, parent_of, tree_rows};
 use snowkite_core::state::workspace::reach_of;
@@ -17,6 +19,7 @@ use crate::kit::over::Dialog;
 use crate::kit::shown::skeleton;
 use crate::kit::{Button, Tone, icon_button};
 use crate::screens::menus::{Item, MenuItems, context_menu};
+use crate::screens::palette::keys_of;
 use crate::screens::shared::marks::away_note;
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
@@ -211,7 +214,7 @@ fn go(app: &mut Snowkite, id: &str, row: Option<&TreeRow>, tx: &mut Tx) -> bool 
 }
 
 /// A file's icon, tinted by what it is.
-pub(super) fn kind_icon(name: &str, size: f32, theme: &Theme) -> El {
+pub fn kind_icon(name: &str, size: f32, theme: &Theme) -> El {
     let c = &theme.colors;
     let (icon, color) = match file_kind(name) {
         FileKind::Code => (icons::file_code(), c.working),
@@ -296,6 +299,14 @@ pub(super) fn pane(app: &Snowkite, session: &Session, view: &View) -> El {
     let id = session.id.as_str();
     let root = folder_name(without_trailing_separator(&session.cwd));
     let mut tools = row().gap(2.0);
+    if may(app, id, "searchText") {
+        let of = id.to_owned();
+        let words = format!("{} ({})", t().search.project.search_files, keys_of(app, ShortcutAction::SearchFiles));
+        tools = tools.child(tool(format!("files-{id}-search"), words, icons::search(), theme, move |app, tx| {
+            app.show(&of, tx);
+            app.act(tx, |desk| desk.open_project_search(Some(ProjectSearch::Text)));
+        }));
+    }
     if may(app, id, "fileAction") {
         for (key, words, icon, folder) in [("new-file", words.new_file, icons::new_file(), false), ("new-folder", words.new_folder, icons::new_folder(), true)] {
             let of = id.to_owned();

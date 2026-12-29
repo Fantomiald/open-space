@@ -8,7 +8,9 @@
 
 use serde_json::{Value, json};
 
-use crate::protocol::{Preferences, Session};
+use shared::lists::tickets::parse_ticket;
+
+use crate::protocol::{Preferences, Session, Ticket};
 use crate::rules::mods::is_mod_call_name;
 pub use crate::rules::usage::model_name;
 
@@ -59,8 +61,8 @@ pub enum Said {
         operation: Option<String>,
         args: Value,
     },
-    /// a new session with these words in its field
-    DraftSession(String),
+    /// a new session with these words in its field, for this ticket
+    DraftSession(String, Option<Ticket>),
     Env,
     StoreGet(String),
     StoreSet(String, Value),
@@ -97,7 +99,7 @@ pub fn heard(message: &str) -> Option<Said> {
             let args = Some(&message["args"]).filter(|args| args.is_object()).cloned();
             Said::Call { call: name("call")?, operation: name("operation"), args: args.unwrap_or_else(|| json!({})) }
         }
-        "draft-session" => Said::DraftSession(message["text"].as_str()?.to_owned()),
+        "draft-session" => Said::DraftSession(message["text"].as_str()?.to_owned(), parse_ticket(&message["ticket"])),
         "env" => Said::Env,
         "store-get" => Said::StoreGet(store_name(&message["name"])?),
         "store-set" => Said::StoreSet(store_name(&message["name"])?, message.get("value")?.clone()),

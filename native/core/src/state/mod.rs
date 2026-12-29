@@ -205,7 +205,14 @@ impl State {
     /// Asks the server for the files and folders "@" offers in `scope`.
     pub fn ask_paths(&mut self, scope: &PathScope, query: &str) -> Effects {
         let mut effects = Effects::default();
-        self.thread.paths.ask(scope, query, &mut effects);
+        self.thread.paths.ask(scope, query, false, &mut effects);
+        effects
+    }
+
+    /// Asks the server for the files of `scope` alone, by their name.
+    pub fn ask_files(&mut self, scope: &PathScope, query: &str) -> Effects {
+        let mut effects = Effects::default();
+        self.thread.paths.ask(scope, query, true, &mut effects);
         effects
     }
 

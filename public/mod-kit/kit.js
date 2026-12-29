@@ -101,8 +101,8 @@
     calls.set(id, { resolve, reject });
     say({ kind: 'call', call: id, operation, args });
   });
-  /** Opens Snowkite's new session with `text` written in its field: the user picks the folder and sends it, or not. */
-  const draftSession = (text) => say({ kind: 'draft-session', text: String(text) });
+  /** Opens Snowkite's new session with `text` written in its field: the user picks the folder and sends it, or not. `ticket`: { key, title, url }, what it is for. */
+  const draftSession = (text, { ticket } = {}) => say({ kind: 'draft-session', text: String(text), ...(ticket ? { ticket: { key: String(ticket.key ?? ''), title: String(ticket.title ?? ''), url: String(ticket.url ?? '') } } : {}) });
   // what the page saves, kept by Snowkite in the mod's folder (in memory alone outside Snowkite)
   const storeAsked = new Map(); // name -> resolve functions
   const storeWatchers = new Map(); // name -> Set of functions

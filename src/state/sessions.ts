@@ -1,5 +1,6 @@
 // The browser-side state of Snowkite: connection, sessions, the log of the followed session,
 // slash commands and UI selection. Server messages go through `receive`; user actions through the `send` set by net/connection.ts.
+import type { Ticket } from '../../shared/tickets.ts';
 import type { Absence } from '../../shared/absence.ts';
 import { justReturned, resumeFrom, userHere } from '../lib/touch.ts';
 import { recapOf, worthOpening } from './recap.ts';
@@ -111,14 +112,15 @@ export interface Toast { id: number; kind: 'info' | 'success' | 'error'; text: s
 /** What the palette or the "new session" dialog starts with. */
 /** What the launcher starts with: a command in its field, someone of the crew to take it (a click on a visitor). */
 /** `resumeIn`: the launcher opens on that folder's conversations (/resume); `folder`: the folder it starts in (a project's +) */
-export type AddonsPage = 'tools' | 'mods';
+export type AddonsPage = 'tools' | 'mods' | 'work';
 /** `machine`: the computer `folder` or `resumeIn` is on (none: this one) */
 export interface AttachedFile { name: string; url: string }
 /** A message of the user's that goes back in the field. */
 export interface OwnMessage { text: string; attached: readonly AttachedFile[] }
 
-export interface NewSessionDraft { command?: string; resumeIn?: string; folder?: string; section?: string; machine?: string }
+export interface NewSessionDraft { command?: string; resumeIn?: string; folder?: string; section?: string; machine?: string; ticket?: Ticket }
 
+export type ProjectSearchMode = 'files' | 'text';
 /** What the session panel shows under its header: the conversation, what the session changed, its browser, or one of the views of Claude Code. */
 export type PanelView = 'thread' | 'changes' | 'browser' | 'simulator' | 'computer' | 'files' | 'pages' | 'flow' | InspectView;
 /** The views a window keeps when another one takes the focus; the others go back to its conversation. */
@@ -357,6 +359,8 @@ export interface CommandPostState {
   /** a ding when a session finishes or needs the user */
   sound: boolean;
   paletteOpen: boolean;
+  /** the search in the files of the open session: by their name, or for a text in them */
+  projectSearch: ProjectSearchMode | null;
   usageOpen: boolean;
   /** what the search palette's field starts with ("/" for the commands) */
   paletteQuery: string;
@@ -503,6 +507,7 @@ export interface CommandPostState {
   toggleNotifications: () => void;
   toggleSound: () => void;
   openPalette: (open: boolean, query?: string) => void;
+  openProjectSearch: (mode: ProjectSearchMode | null) => void;
   openUsage: (open: boolean) => void;
   openSearch: (open: boolean, seed?: string) => void;
   /** asks the server for the events of every session that hold `query` */
@@ -1164,6 +1169,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   // a window out stays quiet: Snowkite's page rings already
   sound: !outTarget && readPreference('sound', true),
   paletteOpen: false,
+  projectSearch: null,
   usageOpen: false,
   paletteQuery: '',
   trustRequest: null,
@@ -2047,6 +2053,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   setPreferences: (changes) => get().send({ t: 'preferences', preferences: changes }),
 
   openPalette: (open, query = '') => set({ paletteOpen: open, paletteQuery: query }),
+  openProjectSearch: (mode) => set({ projectSearch: mode && get().selectedId ? mode : null }),
   openUsage: (open) => set({ usageOpen: open }),
   openSearch: (open, seed = '') => set({ searchOpen: open, searchSeed: seed }),
   searchThreads: (query) => {

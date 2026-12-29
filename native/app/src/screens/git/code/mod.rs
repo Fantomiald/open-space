@@ -14,8 +14,9 @@ use std::collections::BTreeMap;
 use std::rc::{Rc, Weak};
 
 use rune::{Cx, El, Key, KeyEvent, LiveRegion, TextEdit, Tx, col, el, row, text};
+use serde_json::json;
 use snowkite_core::Part;
-use snowkite_core::protocol::{GitFile, GitRange, PrDetail, PullRequestState, Session};
+use snowkite_core::protocol::{GitFile, GitRange, OpenedFile, PrDetail, PullRequestState, Session};
 use snowkite_core::rules::git::{PrStage, stage_of};
 use snowkite_core::state::git::places::path_key;
 use snowkite_core::state::git::{OpenFile, PrEntry, Source};
@@ -26,6 +27,7 @@ use snowkite_core::words::t;
 use super::panel::parts::{file_counts, file_path, quiet};
 use super::panel::{Want, following};
 use crate::kit::{self, Button, Tone, digits, icon_button, segmented};
+use crate::screens::menus::{FileOf, Item, MenuItems, editor_items, menu_under};
 use crate::screens::shared::marks::can;
 use crate::screens::window::out;
 use crate::theme::sizes;
@@ -49,6 +51,8 @@ pub struct GitCode {
     read: RefCell<BTreeMap<String, Rc<Reading>>>,
     /// the sessions whose file is on screen: held by what draws it
     drawn: RefCell<BTreeMap<String, Weak<()>>>,
+    /// how wide each panel was last drawn
+    widths: RefCell<BTreeMap<String, f32>>,
     /// the line last gone to, with how many the file had
     gone_to: BTreeMap<String, (OpenFile, usize)>,
     /// the answers being written, by [`snowkite_core::state::git::places::reply_key`]
@@ -81,11 +85,12 @@ fn reading(app: &Snowkite, id: &str) -> Option<Rc<Reading>> {
     let (files, at) = files(app, id, open)?;
     let file = &files[at?];
     let path = path_key(&open.root, &file.path);
+    let blanks = lines::blanks(app);
     let mut read = app.git_code.read.borrow_mut();
-    if let Some(reading) = read.get(id).filter(|reading| reading.is_of(&path, &file.patch)) {
+    if let Some(reading) = read.get(id).filter(|reading| reading.is_of(&path, &file.patch, blanks)) {
         return Some(reading.clone());
     }
-    let reading = Rc::new(Reading::of(path, &file.patch));
+    let reading = Rc::new(Reading::of(path, &file.patch, blanks));
     read.insert(id.to_owned(), reading.clone());
     Some(reading)
 }
@@ -282,11 +287,33 @@ fn head(app: &Snowkite, id: &str, open: &OpenFile, found: Option<(&[GitFile], Op
         let next = icon_button("code-next", words.next, icons::chevron_down()).help(format!("{} (J)", words.next)).disabled(at + 1 == files.len());
         head = head.child(place).child(previous.on_press(on(|app, id| go(app, id, -1))).build(theme)).child(next.on_press(on(|app, id| go(app, id, 1))).build(theme));
     }
-    head.children(file.map(|file| {
+    head.child(view_menu(app, id)).children(file.map(|file| {
         let seen = app.state.git.is_seen(id, &stamp(open, Some(file)));
         let button = Button::new("code-seen", words.seen).small().pressed(seen).help(format!("{} (V)", words.seen)).on_press(on(toggle_seen));
         if seen { button.icon(icons::check().color(theme.colors.reply)) } else { button }.build(theme)
     }))
+}
+
+/// How the diff is shown, and the editors the file opens in.
+fn view_menu(app: &Snowkite, id: &str) -> El {
+    let words = &t().git.code;
+    let key = format!("code-view-{id}");
+    let button = icon_button(format!("{key}-trigger"), words.view, icons::more()).build(&app.look.theme);
+    let id = id.to_owned();
+    menu_under(key, button, move |app| {
+        let turn = |label: &'static str, key: &'static str, on: bool, icon: El| {
+            Item::new(label).key(key).icon(icon).many(on).on_select(move |app: &mut Snowkite, tx| app.act(tx, |desk| desk.keep(key, json!(!on))))
+        };
+        let split = turn(words.split, "diffSplit", lines::is_split(app), icons::columns());
+        let wide = app.git_code.widths.borrow().get(&id).is_none_or(|width| *width >= lines::SPLIT);
+        let split = if wide { split } else { split.description(words.split_narrow) };
+        let menu = MenuItems::new(words.view).item(split).item(turn(words.blanks, "diffBlanks", lines::blanks(app), icons::space()));
+        let Some(open) = app.state.git.opened(&id).filter(|open| !open.root.is_empty()).cloned() else { return menu };
+        let line = open.line.or_else(|| reading(app, &id)?.first_change());
+        let file = OpenedFile { root: Some(open.root), path: open.path, line };
+        let editors = editor_items(app, &id, &(Rc::new(move |_: &Snowkite| file.clone()) as FileOf));
+        editors.into_iter().enumerate().fold(menu, |menu, (at, item)| menu.item(item.apart(at == 0)))
+    })
 }
 
 /// The comments written on lines and not sent yet, with the button that sends them together: at the foot of the panel.

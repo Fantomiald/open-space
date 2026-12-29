@@ -186,7 +186,7 @@ The packages are in `release/native/`: a `.dmg` and a `.zip` on macOS (signed ad
 
 - The server only listens on `127.0.0.1` and refuses any browser without its cookie. A phone gets in only once linked.
 - Sessions only work in allowed folders. A folder whose settings run code (hooks, MCP servers) waits for approval before it starts.
-- Shell secrets are never passed to sessions, and the server calls no online service, except Telegram, Discord or Slack, push notifications and `gh` once turned on. It also connects to a machine you have linked, over Tailscale.
+- Shell secrets are never passed to sessions, and the server calls no online service, except Telegram, Discord or Slack, push notifications and `gh`, `glab` or `gt` once turned on. It also connects to a machine you have linked, over Tailscale.
 
 ## Good to know
 

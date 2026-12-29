@@ -951,6 +951,11 @@ mod tests {
         assert!(Command::new("kill").args(["-9", &pid.to_string()]).status().unwrap().success());
     }
 
+    #[cfg(windows)]
+    fn kill(pid: u32) {
+        assert!(Command::new("taskkill").args(["/F", "/PID", &pid.to_string()]).status().unwrap().success());
+    }
+
     #[cfg(unix)]
     #[test]
     fn killed_it_comes_back_and_the_window_with_it() {

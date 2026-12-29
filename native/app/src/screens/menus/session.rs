@@ -300,7 +300,7 @@ fn rows(app: &Snowkite, session_id: &str, actions: &SessionActions, in_list: boo
             } else {
                 words.files
             };
-            choices.push(message_row(folder, "open-folder", icons::folder(), ClientMessage::OpenIn { session_id: session.id.clone(), target: OpenTarget::Folder }));
+            choices.push(message_row(folder, "open-folder", icons::folder(), ClientMessage::OpenIn { session_id: session.id.clone(), target: OpenTarget::Folder, file: None }));
         }
         if terminal {
             let id = session.id.clone();
@@ -313,7 +313,7 @@ fn rows(app: &Snowkite, session_id: &str, actions: &SessionActions, in_list: boo
                     editor.name.clone(),
                     format!("open-{}", editor.id.as_str()),
                     icons::code(),
-                    ClientMessage::OpenIn { session_id: session.id.clone(), target },
+                    ClientMessage::OpenIn { session_id: session.id.clone(), target, file: None },
                 ));
             }
         }

@@ -7,6 +7,7 @@ use snowkite_core::protocol::ClientMessage;
 use snowkite_core::words::t;
 
 use super::{Opened, Shown, open};
+use crate::desktop::files::open_link;
 use crate::kit::digits;
 use crate::kit::over::Popover;
 use crate::screens::conversation::blocks;
@@ -76,6 +77,7 @@ fn pull_requests_pill(id: &str, all: &[snowkite_core::protocol::PullRequestLink]
 
 #[derive(Clone, Copy)]
 enum Chip {
+    Ticket,
     Branch,
     Keys,
     Background,
@@ -85,6 +87,7 @@ enum Chip {
 fn present(app: &Snowkite, shown: &Shown) -> Vec<Chip> {
     let session = shown.session;
     [
+        (Chip::Ticket, session.ticket.is_some()),
         (Chip::Branch, session.worktree.is_some()),
         (Chip::Keys, session.secrets.is_some() && can(&app.state.store, "secrets", None)),
         (Chip::Background, session.background.as_ref().is_some_and(|tasks| !tasks.is_empty())),
@@ -130,6 +133,15 @@ impl Chip {
         let lead = |icon: El| icons::sized(icon, sizes::ICON_SM).color(c.text_muted);
         let label = |words: &str| text(words.to_owned()).font(SMALL_TEXT).color(c.text_secondary);
         match self {
+            Self::Ticket => {
+                let Some(ticket) = &session.ticket else { return el() };
+                let help = (t().session.pull_requests.ticket)(&ticket.key, &ticket.title);
+                let url = ticket.url.clone();
+                let parts = vec![lead(icons::ticket()), label(&ticket.key)];
+                face("ticket", ticket.key.clone(), help).build(parts, theme, move |_: &mut Snowkite, tx: &mut Tx| {
+                    open_link(&url, tx);
+                })
+            }
             Self::Branch => {
                 let Some(worktree) = &session.worktree else { return el() };
                 let help = (t().branches.pill)(&worktree.branch, &worktree.base);
