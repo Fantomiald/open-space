@@ -603,6 +603,13 @@ impl SessionManager {
         }
     }
 
+    /// News calls it back from rest with nobody left to put it there again: it rests once it has answered.
+    pub fn rest_again(&self, id: &str) {
+        if let Some(session) = self.get(id) {
+            session.rest_again();
+        }
+    }
+
     // ── workers ──
     /// Set once the registry of workers exists: it needs the sessions, and they stop its workers with them.
     pub fn attach_workers(&self, workers: Rc<dyn SessionWorkers>) {

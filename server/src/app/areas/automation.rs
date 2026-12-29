@@ -228,9 +228,15 @@ impl Automation {
     /// Writes to a session on its own: an automaton's or a pipeline's waits for a place first.
     pub fn wake(&self, session_id: &str, text: &str) -> Result<(), String> {
         let Some(app) = self.hub.app() else { return Ok(()) };
-        let own = self.session(session_id).is_some_and(|session| session.trigger.is_some() || session.team.is_some());
-        let (id, text) = (session_id.to_owned(), text.to_owned());
         let manager = app.sessions.manager.clone();
+        let session = self.session(session_id);
+        let own = session.as_ref().is_some_and(|session| session.trigger.is_some() || session.team.is_some());
+        // an agent of a run that is over (or forgotten) goes back to rest once it has answered: nothing else would put it there
+        let rested = session.is_some_and(|session| session.team.is_some() && session.resting == Some(true));
+        if rested && self.teams.run_of(session_id).is_none_or(|(run, _)| run.borrow().ended == Some(true)) {
+            manager.rest_again(session_id);
+        }
+        let (id, text) = (session_id.to_owned(), text.to_owned());
         match own {
             true => self.wakes.send(session_id, Box::new(move || manager.send(&id, &text, Vec::new(), Vec::new(), false)), true),
             false => manager.send(&id, &text, Vec::new(), Vec::new(), false),

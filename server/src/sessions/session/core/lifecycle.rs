@@ -149,6 +149,12 @@ impl Session {
         Ok(())
     }
 
+    /// It rests again after its next turn, unless the user writes to it.
+    pub fn rest_again(&self) {
+        self.set().info.rest_when_done = true;
+        self.publish();
+    }
+
     /// The user follows it now: shown in the list again, and it no longer rests on its own after a turn.
     pub fn take_over(&self) {
         {
