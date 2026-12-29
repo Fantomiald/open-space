@@ -60,7 +60,7 @@ http://127.0.0.1:<port>/hooks/<id du déclencheur>/<token>
 
 Un `POST` sur cette adresse lance un run. Le corps de la requête (64 Ko au plus, sinon `413`) est ajouté au message de départ comme des données, dans un bloc délimité, jamais comme des instructions. Un [script](#scripts) le lit sur son entrée standard. Le JSON est remis en forme. Le serveur répond `202` avec `{"outcome": "..."}`, ou `404` quand le déclencheur n'existe pas, est en pause, ou que le token est faux. Un appel qui doit attendre une place libre a sa réponse tout de suite (`"outcome": "seat"`) et part plus tard.
 
-Un expéditeur qui réessaie ne lance pas un second run : un envoi avec le même identifiant dans les 24 heures reçoit l'issue du premier. Un run échoué ou ignoré repart. L'identifiant est lu dans `X-GitHub-Delivery`, `X-Gitea-Delivery`, `X-Forgejo-Delivery`, `X-Gitlab-Event-UUID`, `X-Atlassian-Webhook-Identifier`, `Linear-Delivery`, `X-Shopify-Webhook-Id`, `Webhook-Id`, ou dans `Idempotency-Key`, que tu peux ajouter à tes propres appels. Sans identifiant, chaque appel est un run.
+Un expéditeur qui réessaie ne lance pas un second run : un envoi avec le même identifiant dans les 24 heures reçoit l'issue du premier. Un run échoué ou ignoré repart. L'identifiant est lu dans `X-GitHub-Delivery`, `X-Gitea-Delivery`, `X-Forgejo-Delivery`, `X-Atlassian-Webhook-Identifier`, `Linear-Delivery`, `X-Shopify-Webhook-Id`, `Webhook-Id`, ou dans `Idempotency-Key`, que tu peux ajouter à tes propres appels. Sans identifiant, chaque appel est un run.
 
 ```
 curl -X POST --data '{"issue": "PROJ-123"}' http://127.0.0.1:4848/hooks/<id du déclencheur>/<token>
