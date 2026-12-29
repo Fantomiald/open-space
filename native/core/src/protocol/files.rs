@@ -140,6 +140,7 @@ pub struct SessionFile {
     pub path: String,
     pub text: Option<String>,
     pub unreadable: Option<Unreadable>,
+    pub not_utf8: bool,
     pub version: String,
     pub size: Option<u64>,
 }

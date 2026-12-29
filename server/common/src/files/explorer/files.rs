@@ -118,11 +118,11 @@ fn said(error: io::Error) -> String {
 }
 
 fn not_shown(relative: &str, why: Unreadable, size: Option<u64>) -> SessionFile {
-    SessionFile { path: relative.to_owned(), text: None, unreadable: Some(why), version: String::new(), size: size.map(|size| Num(size as f64)) }
+    SessionFile { path: relative.to_owned(), text: None, unreadable: Some(why), not_utf8: false, version: String::new(), size: size.map(|size| Num(size as f64)) }
 }
 
 fn shown(relative: &str, text: String) -> SessionFile {
-    SessionFile { path: relative.to_owned(), version: version_of(&text), text: Some(text), unreadable: None, size: None }
+    SessionFile { path: relative.to_owned(), version: version_of(&text), text: Some(text), unreadable: None, not_utf8: false, size: None }
 }
 
 fn read_at(file: &Path, relative: &str) -> Result<SessionFile, String> {
@@ -134,7 +134,10 @@ fn read_at(file: &Path, relative: &str) -> Result<SessionFile, String> {
     if content.contains(&0) {
         return Ok(not_shown(relative, Unreadable::Binary, Some(size)));
     }
-    Ok(shown(relative, String::from_utf8_lossy(&content).into_owned()))
+    Ok(match String::from_utf8(content) {
+        Ok(text) => shown(relative, text),
+        Err(error) => SessionFile { not_utf8: true, ..shown(relative, String::from_utf8_lossy(error.as_bytes()).into_owned()) },
+    })
 }
 
 /// A file as the editor shows it; one gone (or that is no file) comes back `missing`.
@@ -157,6 +160,9 @@ pub fn write_session_file(root: &Path, relative: &str, text: &str, version: &str
         let current = read_at(&file, relative)?;
         if current.version != version {
             return Ok((false, current));
+        }
+        if current.not_utf8 {
+            return Err(st().files.not_utf8.to_owned());
         }
         fs::write(file, text).map_err(said)?;
     } else {

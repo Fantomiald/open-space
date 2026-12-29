@@ -1001,7 +1001,7 @@ const server = {
     { t: 'folder', sessionId, folder: 'gone', entries: null },
   ],
   file: [
-    { t: 'file', machine: machineId, sessionId, file: { path: 'big.bin', text: null, unreadable: 'tooBig', version: '', size: 3_000_000 }, outcome: 'read' },
+    { t: 'file', machine: machineId, sessionId, file: { path: 'big.bin', text: null, unreadable: 'tooBig', notUtf8: true, version: '', size: 3_000_000 }, outcome: 'read' },
     { t: 'file', sessionId, file: { path: 'src/a.ts', text: 'export {};\n', version }, outcome: 'saved' },
   ],
   inspection: Object.values(inspections).flat().map((inspection, index) => ({ t: 'inspection' as const, ...(index === 0 ? { machine: machineId } : {}), sessionId, inspection })),

@@ -3226,6 +3226,8 @@ pub struct SessionExplorer {
     pub missing: &'static str,
     pub conflict: &'static str,
     pub keep_mine: &'static str,
+    pub not_utf8: &'static str,
+    pub not_utf8_title: &'static str,
     pub take_disk: &'static str,
 }
 
@@ -9817,9 +9819,9 @@ pub struct Branches {
     pub switch_off: BranchesSwitchOff,
     pub panel: BranchesPanel,
 }
+    pub local_files: fn(&str) -> String,
 
 pub struct BranchesLauncher {
-    pub local_files: fn(&str) -> String,
     pub title: &'static str,
     pub busy: fn(&str, f64, &str) -> String,
     pub alone: &'static str,
@@ -9907,15 +9909,15 @@ pub struct BranchesSwitchOff {
     pub merge: &'static str,
     pub merge_text: fn(&str) -> String,
     pub keep: &'static str,
+    pub nothing: &'static str,
     pub keep_text: &'static str,
     pub discard: &'static str,
-    pub nothing: &'static str,
     pub discard_text: &'static str,
     pub desktop: &'static str,
-    pub cancel: &'static str,
-}
     pub keep_folder: &'static str,
     pub keep_folder_text: &'static str,
+    pub cancel: &'static str,
+}
 
 pub struct BranchesPanel {
     pub title: fn(&str) -> String,
@@ -9936,9 +9938,9 @@ pub struct BranchesPanel {
     pub failed: fn(&str) -> String,
     pub check: fn(&str) -> String,
     pub locked: &'static str,
+    pub lost_unknown: &'static str,
     pub in_use: &'static str,
     pub close: &'static str,
-    pub lost_unknown: &'static str,
 }
 
 pub struct BranchesPanelStates {
@@ -9950,10 +9952,10 @@ pub struct BranchesPanelStates {
 }
 
 pub struct BranchesPanelSessions {
-    pub working: &'static str,
-    pub ready: &'static str,
     pub local: fn(f64) -> String,
     pub unread: &'static str,
+    pub working: &'static str,
+    pub ready: &'static str,
     pub resting: &'static str,
     pub off: &'static str,
 }

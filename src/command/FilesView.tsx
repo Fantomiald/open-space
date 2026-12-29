@@ -263,7 +263,8 @@ function FilePane({ sessionId, file, goTo, onBack, onReveal }: { sessionId: stri
   const reveal = () => useSessions.getState().send({ t: 'revealFile', sessionId, path: file.path });
   // on a linked phone: read only, and no Finder to show it in
   const there = { machine: machineOf(sessionId) ?? undefined };
-  const writes = useCan('writeFile', there), reveals = useCan('revealFile', there);
+  const allowed = useCan('writeFile', there), reveals = useCan('revealFile', there);
+  const writes = allowed && !file.notUtf8;
   const revealLabel = IS_WINDOWS ? words.revealWindows : words.reveal;
   return (
     <>
@@ -286,6 +287,7 @@ function FilePane({ sessionId, file, goTo, onBack, onReveal }: { sessionId: stri
         {reveals && file.text === null && file.unreadable !== 'missing' && !file.loading && (
           <button type="button" className="cp-icon-button" data-size="small" aria-label={revealLabel} title={revealLabel} onClick={reveal}><RevealIcon /></button>
         )}
+        {file.notUtf8 && <span className="cp-files__status" title={words.notUtf8Title}>{words.notUtf8}</span>}
         {file.saving ? <span className="cp-files__status" aria-live="polite">{words.saving}</span>
           : writes && dirty && !file.conflict && (
             <button type="button" className="cp-button cp-files__save" data-size="small" data-variant="primary" title={words.saveTitle(shortcut('S'))} onClick={() => save(sessionId)}>

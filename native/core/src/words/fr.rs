@@ -1553,6 +1553,8 @@ pub static FR: Dictionary = Dictionary {
             missing: "Ce fichier n’est plus là.",
             conflict: "La session a changé ce fichier depuis que tu l’as ouvert.",
             keep_mine: "Garder ma version",
+            not_utf8: "Lecture seule",
+            not_utf8_title: "Ce fichier n’est pas en UTF-8: l’enregistrer ici abîmerait ses accents.",
             take_disk: "Prendre la version sur disque",
         },
         changes: SessionChanges {
@@ -4310,9 +4312,9 @@ pub static FR: Dictionary = Dictionary {
         switch_off: BranchesSwitchOff {
             title: |name| format!("Éteindre {name} ?"),
             branch: "Sa branche",
+        local_files: |names| format!("Ces fichiers n’existent que dans son dossier: {names}."),
             has: |commits, files| {
                 let parts = [
-        local_files: |names| format!("Ces fichiers n’existent que dans son dossier: {names}."),
                     if commits != 0.0 { super::plural(commits, "commit non fusionné", "commits non fusionnés") } else { String::new() },
                     if files != 0.0 { super::plural(files, "fichier modifié non commité", "fichiers modifiés non commités") } else { String::new() },
                 ]
@@ -4324,15 +4326,15 @@ pub static FR: Dictionary = Dictionary {
             merge: "Fusionner puis éteindre",
             merge_text: |base| format!("La session commit, fusionne dans {base}, puis s’éteint"),
             keep: "Garder la branche",
+            nothing: " n’a rien à fusionner.",
             keep_text: "Le travail reste sur la branche, le dossier est supprimé",
             discard: "Tout supprimer",
-            nothing: " n’a rien à fusionner.",
             discard_text: "Branche et dossier supprimés",
             desktop: "Cette branche vient de Claude Desktop: la fusionner, la garder ou tout supprimer retire aussi son dossier à Desktop.",
-            cancel: "Annuler",
-        },
             keep_folder: "Garder la branche et le dossier",
             keep_folder_text: "Rien n’est supprimé, le dossier garde ces fichiers",
+            cancel: "Annuler",
+        },
         panel: BranchesPanel {
             title: |repo| format!("Branches de {repo}"),
             loading: "Lecture des branches…",
@@ -4350,10 +4352,10 @@ pub static FR: Dictionary = Dictionary {
             },
             sessions: BranchesPanelSessions { working: "au travail", ready: "prête", resting: "en veille", off: "éteinte" },
             ahead: |count| format!("{} d’avance", super::plural(count, "commit", "commits")),
-            rebranched: |base| format!("sera rebranchée sur {base}"),
-            nobody: "sans session",
                 local: |count| super::plural(count, "fichier local", "fichiers locaux"),
                 unread: "illisible par git",
+            rebranched: |base| format!("sera rebranchée sur {base}"),
+            nobody: "sans session",
             folders: |count| super::plural(count, "dossier", "dossiers"),
             clean: |count| format!("Nettoyer {}", super::plural(count, "branche", "branches")),
             lost: |commits, files| {
@@ -4369,9 +4371,9 @@ pub static FR: Dictionary = Dictionary {
             failed: |names| format!("Pas nettoyées (une session ou un terminal s’en sert, elles ont bougé depuis, ou git a refusé): {names}"),
             check: |branch| format!("Nettoyer {branch}"),
             locked: "Une session y travaille: impossible de la nettoyer.",
+            lost_unknown: "contenu inconnu",
             in_use: "Verrouillé (Claude Code dans un terminal, ou à la main): impossible de le nettoyer.",
             close: "Fermer",
-            lost_unknown: "contenu inconnu",
         },
     },
     showcase: Showcase {

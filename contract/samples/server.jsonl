@@ -143,7 +143,7 @@
 {"t":"changes","sessionId":"11111111-2222-4333-8444-555555555555","changes":{"files":[{"path":"src/a.ts","status":"added","added":1,"removed":0,"patch":"@@ -0,0 +1 @@\n+export {};"}],"added":1,"removed":0,"touched":1}}
 {"t":"folder","machine":"machine1","sessionId":"11111111-2222-4333-8444-555555555555","folder":"","entries":[{"name":"src","folder":true},{"name":"a.ts","folder":false}]}
 {"t":"folder","sessionId":"11111111-2222-4333-8444-555555555555","folder":"gone","entries":null}
-{"t":"file","machine":"machine1","sessionId":"11111111-2222-4333-8444-555555555555","file":{"path":"big.bin","text":null,"unreadable":"tooBig","version":"","size":3000000},"outcome":"read"}
+{"t":"file","machine":"machine1","sessionId":"11111111-2222-4333-8444-555555555555","file":{"path":"big.bin","text":null,"unreadable":"tooBig","notUtf8":true,"version":"","size":3000000},"outcome":"read"}
 {"t":"file","sessionId":"11111111-2222-4333-8444-555555555555","file":{"path":"src/a.ts","text":"export {};\n","version":"0123456789abcdef"},"outcome":"saved"}
 {"t":"inspection","machine":"machine1","sessionId":"11111111-2222-4333-8444-555555555555","inspection":{"view":"mcp","servers":[{"name":"tracker","state":"failed","source":"project","transport":"http","tools":0,"error":"no answer"}]}}
 {"t":"inspection","sessionId":"11111111-2222-4333-8444-555555555555","inspection":{"view":"mcp","servers":[{"name":"tracker","state":"connected","source":"user","transport":"stdio","tools":3}]}}

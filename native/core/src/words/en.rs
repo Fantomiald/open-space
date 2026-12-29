@@ -1526,6 +1526,8 @@ pub static EN: Dictionary = Dictionary {
             missing: "This file is not there any more.",
             conflict: "The session changed this file since you opened it.",
             keep_mine: "Keep mine",
+            not_utf8: "Read only",
+            not_utf8_title: "This file is not in UTF-8: saving it here would break its accents.",
             take_disk: "Take the version on disk",
         },
         changes: SessionChanges {
@@ -4223,9 +4225,9 @@ pub static EN: Dictionary = Dictionary {
         switch_off: BranchesSwitchOff {
             title: |name| format!("Switch {name} off?"),
             branch: "Their branch",
+        local_files: |names| format!("These files are only in its folder: {names}."),
             has: |commits, files| {
                 let parts = [
-        local_files: |names| format!("These files are only in its folder: {names}."),
                     if commits != 0.0 { super::plural(commits, "commit not merged", "commits not merged") } else { String::new() },
                     if files != 0.0 { super::plural(files, "changed file not committed", "changed files not committed") } else { String::new() },
                 ]
@@ -4237,15 +4239,15 @@ pub static EN: Dictionary = Dictionary {
             merge: "Merge, then switch off",
             merge_text: |base| format!("The session commits, merges into {base}, then switches off"),
             keep: "Keep the branch",
+            nothing: " has nothing to merge.",
             keep_text: "The work stays on the branch, the folder is removed",
             discard: "Delete everything",
-            nothing: " has nothing to merge.",
             discard_text: "Branch and folder removed",
             desktop: "This branch comes from Claude Desktop: merging it, keeping it or deleting everything removes its folder from Desktop too.",
-            cancel: "Cancel",
-        },
             keep_folder: "Keep the branch and the folder",
             keep_folder_text: "Nothing is removed, the folder keeps these files",
+            cancel: "Cancel",
+        },
         panel: BranchesPanel {
             title: |repo| format!("Branches of {repo}"),
             loading: "Reading the branches…",
@@ -4263,10 +4265,10 @@ pub static EN: Dictionary = Dictionary {
             },
             sessions: BranchesPanelSessions { working: "at work", ready: "ready", resting: "asleep", off: "switched off" },
             ahead: |count| format!("{} ahead", super::plural(count, "commit", "commits")),
-            rebranched: |base| format!("will be moved back to {base}"),
-            nobody: "no session",
                 local: |count| super::plural(count, "local file", "local files"),
                 unread: "unreadable by git",
+            rebranched: |base| format!("will be moved back to {base}"),
+            nobody: "no session",
             folders: |count| super::plural(count, "folder", "folders"),
             clean: |count| format!("Clean {}", super::plural(count, "branch", "branches")),
             lost: |commits, files| {
@@ -4282,9 +4284,9 @@ pub static EN: Dictionary = Dictionary {
             failed: |names| format!("Not cleaned (a session or a terminal uses it, it changed since, or git refused): {names}"),
             check: |branch| format!("Clean {branch}"),
             locked: "A session is working on it: it can’t be cleaned.",
+            lost_unknown: "unknown content",
             in_use: "Locked (Claude Code in a terminal, or by hand): it can’t be cleaned.",
             close: "Close",
-            lost_unknown: "unknown content",
         },
     },
     showcase: Showcase {

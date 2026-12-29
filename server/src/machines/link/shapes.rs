@@ -778,8 +778,14 @@ const LIMIT_QUESTION: Shape = Object(&[
 ]);
 
 const ENTRY: Shape = Object(&[("name", Must, Str), ("folder", Must, Bool)]);
-const SESSION_FILE: Shape =
-    Object(&[("path", Must, Str), ("text", Must, Nullable(&Str)), ("unreadable", May, Word(&["binary", "tooBig", "missing"])), ("version", Must, Str), ("size", May, Num)]);
+const SESSION_FILE: Shape = Object(&[
+    ("path", Must, Str),
+    ("text", Must, Nullable(&Str)),
+    ("unreadable", May, Word(&["binary", "tooBig", "missing"])),
+    ("notUtf8", May, Yes),
+    ("version", Must, Str),
+    ("size", May, Num),
+]);
 const TAB: Shape = Object(&[("id", Must, Str), ("url", Must, Str), ("title", Must, Str)]);
 const SIZE: Shape = Object(&[("width", Must, Num), ("height", Must, Num)]);
 const POINTER: Shape = Object(&[("x", Must, Num), ("y", Must, Num), ("clicks", Must, Num)]);

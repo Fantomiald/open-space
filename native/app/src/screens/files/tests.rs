@@ -321,6 +321,37 @@ fn what_was_typed_is_kept_when_another_file_is_opened() {
 }
 
 #[test]
+fn what_is_not_saved_is_named_until_it_is() {
+    let mut bench = Bench::editing("one");
+    assert!(unsaved_files(&bench.rt.state).is_empty());
+    bench.types("x");
+    assert_eq!(unsaved_files(&bench.rt.state), ["main.rs"]);
+    bench.opens("other.rs", "two", "w1");
+    bench.click("input");
+    bench.key(Key::Home, CMD);
+    bench.types("y");
+    assert_eq!(unsaved_files(&bench.rt.state), ["main.rs", "other.rs"]);
+    bench.key(Key::Command('s'), CMD);
+    bench.gives(file("other.rs", "ytwo", "w2"), "saved");
+    assert_eq!(unsaved_files(&bench.rt.state), ["main.rs"]);
+}
+
+#[test]
+fn a_file_not_in_utf8_is_shown_and_never_written() {
+    let mut bench = Bench::new();
+    bench.click(&row("main.rs"));
+    let mut legacy = file("main.rs", "caf\u{fffd}", "v1");
+    legacy["notUtf8"] = true.into();
+    bench.gives(legacy, "read");
+    assert!(bench.reads("Read only"), "{}", bench.tree());
+    bench.sent();
+    bench.types("x");
+    bench.key(Key::Command('s'), CMD);
+    assert_eq!(bench.draft(), None);
+    assert!(bench.sent().iter().all(|message| message["t"] != "writeFile"));
+}
+
+#[test]
 fn it_reads_again_at_the_end_of_a_turn_but_never_over_what_is_typed() {
     let mut bench = Bench::editing("one");
     bench.says(json!({ "t": "session", "session": session(2) }));
