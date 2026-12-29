@@ -224,6 +224,7 @@ icons! {
     server_off "server-off",
     instructions_off "file-x",
     skill_off "lightbulb-off",
+    tool_off "wrench-off",
     memory_off "book-x",
     inbox "inbox",
     unread "circle-check",
