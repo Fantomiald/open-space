@@ -6,6 +6,7 @@ import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
 import { AlertIcon, CloseIcon, KeyIcon, SparklesIcon } from './Icons.tsx';
 import { useModAccount } from './ModConnect.tsx';
+import { ModFilesField } from './ModFiles.tsx';
 import { SecretRows } from './SecretPrompt.tsx';
 import { ModIconPicker } from './ModIconPicker.tsx';
 import { hasLogo, ModMark } from './ModLogo.tsx';
@@ -75,6 +76,7 @@ export function ModSettingsView({ mod, onClose }: { mod: ModInfo; onClose: () =>
             </div>
           </div>
         )}
+        <ModFilesField mod={mod} />
         <label className="cp-mod-form__field">
           <span>{words.name}</span>
           <input value={name} maxLength={MAX_MOD_NAME} required onChange={(event) => setName(event.target.value)} autoComplete="off" ref={first} />

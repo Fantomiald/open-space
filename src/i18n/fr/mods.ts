@@ -69,6 +69,17 @@ export const mods = {
     disconnect: 'Déconnecter',
     disconnected: 'Pas connecté',
   },
+  /** the files outside its folder a mod asks to change (ModFiles.tsx) */
+  files: {
+    title: (mod: string, count: number) => `Laisser ${mod} modifier ${count === 1 ? 'ce fichier' : 'ces fichiers'} ?`,
+    text: (count: number) => `Il ${count === 1 ? 'le lira et le modifiera' : 'les lira et les modifiera'} sans redemander. Un fichier qu’un autre programme lit peut changer ce que fait ce programme.`,
+    allow: 'Autoriser',
+    notNow: 'Pas maintenant',
+    states: { ask: 'Pas autorisé', allowed: 'Autorisé', denied: 'Pas autorisé', closed: 'Snowkite n’ouvre jamais ce fichier à un mod' },
+    row: 'Fichiers',
+    withdraw: 'Retirer',
+    actOn: (act: string, file: string) => `${act}: ${file}`,
+  },
   windowLabel: (name: string) => `Mod ${name}`,
   reload: 'Recharger',
   rerunTitle: (trigger: string) => `Relancer « ${trigger} », puis recharger`,

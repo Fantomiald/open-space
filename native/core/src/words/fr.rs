@@ -3244,6 +3244,21 @@ pub static FR: Dictionary = Dictionary {
             disconnect: "Déconnecter",
             disconnected: "Pas connecté",
         },
+        files: ModsFiles {
+            title: |r#mod, count| format!("Laisser {} modifier {} ?", r#mod, if count == 1.0 { "ce fichier" } else { "ces fichiers" }),
+            text: |count| {
+                format!(
+                    "Il {} sans redemander. Un fichier qu’un autre programme lit peut changer ce que fait ce programme.",
+                    if count == 1.0 { "le lira et le modifiera" } else { "les lira et les modifiera" }
+                )
+            },
+            allow: "Autoriser",
+            not_now: "Pas maintenant",
+            states: ModsFilesStates { ask: "Pas autorisé", allowed: "Autorisé", denied: "Pas autorisé", closed: "Snowkite n’ouvre jamais ce fichier à un mod" },
+            row: "Fichiers",
+            withdraw: "Retirer",
+            act_on: |act, file| format!("{act}: {file}"),
+        },
         window_label: |name| format!("Mod {name}"),
         reload: "Recharger",
         rerun_title: |trigger| format!("Relancer « {trigger} », puis recharger"),

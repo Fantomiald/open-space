@@ -7765,6 +7765,7 @@ pub struct Mods {
     pub catalog: ModsCatalog,
     pub call_refused: &'static str,
     pub connect: ModsConnect,
+    pub files: ModsFiles,
     pub window_label: fn(&str) -> String,
     pub reload: &'static str,
     pub rerun_title: fn(&str) -> String,
@@ -7866,6 +7867,37 @@ pub struct ModsConnectMay {
     pub linear: fn(&str) -> String,
     pub sentry: fn(&str) -> String,
     pub github: fn(&str) -> String,
+}
+
+pub struct ModsFiles {
+    pub title: fn(&str, f64) -> String,
+    pub text: fn(f64) -> String,
+    pub allow: &'static str,
+    pub not_now: &'static str,
+    pub states: ModsFilesStates,
+    pub row: &'static str,
+    pub withdraw: &'static str,
+    pub act_on: fn(&str, &str) -> String,
+}
+
+pub struct ModsFilesStates {
+    pub ask: &'static str,
+    pub allowed: &'static str,
+    pub denied: &'static str,
+    pub closed: &'static str,
+}
+
+impl ModsFilesStates {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "ask" => Some(self.ask),
+            "allowed" => Some(self.allowed),
+            "denied" => Some(self.denied),
+            "closed" => Some(self.closed),
+            _ => None,
+        }
+    }
 }
 
 pub struct ModsSettingsView {
