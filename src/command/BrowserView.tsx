@@ -192,7 +192,7 @@ function NodeNote({ session, lane }: { session: SessionInfo; lane: number }) {
 
 /** One browser of the session with its address bar, its tabs and the page. */
 /** The message being written where the browser is shown, to which an element of its page is joined. */
-export interface MessageField { field: string; attach: (file: File) => void }
+export interface MessageField { field: string; attach: (file: File) => number | undefined }
 
 function usePicked(session: SessionInfo, lane: number, message: MessageField | undefined) {
   const id = browserId(session.id, lane);
@@ -208,9 +208,9 @@ function usePicked(session: SessionInfo, lane: number, message: MessageField | u
     const to = written.current;
     if (!to) return;
     if (!element?.text) { toast('error', t.session.browser.pointedNothing); return; }
-    useQuotes.getState().quote(to.field, { text: element.text, element: element.label });
-    const picture = pictureFile(element, t.session.browser.elementPicture);
-    if (picture) to.attach(picture);
+    const file = pictureFile(element, t.session.browser.elementPicture);
+    const picture = file ? to.attach(file) : undefined;
+    useQuotes.getState().quote(to.field, { text: element.text, element: element.label, ...(picture !== undefined && { picture }) });
     fillDraft(to.field, '');
   }, [picked]);
 }
