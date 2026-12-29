@@ -131,8 +131,9 @@ test('the folder keeps its files, and what nothing names any more goes', OFFLINE
   const made = ['accounts/side/CLAUDE.md', 'accounts/side/projects', 'bin/os-secret', 'emulators.json', 'mods/notes/.address', 'mods/spare/.address'];
   // written as the server stops, which Windows gives no way to ask of it: the harness can only kill it there
   if (!WINDOWS) made.push('simulators.json');
-  // a write the stop cut short may leave its temporary file
-  assert.deepEqual(filesUnder(server.office).filter((name) => !name.endsWith('.tmp') && name !== FILTER), [...[...given.keys()].filter((name) => !gone.includes(name)), ...made].sort());
+  // a write the stop cut short may leave its temporary file, and a killed server the list of what it launched
+  const left = (name: string) => name.endsWith('.tmp') || name === FILTER || (WINDOWS && name.startsWith('processes/'));
+  assert.deepEqual(filesUnder(server.office).filter((name) => !left(name)), [...[...given.keys()].filter((name) => !gone.includes(name)), ...made].sort());
 
   // what the server only reads is left byte for byte, its mode with it
   for (const name of ['account-keys.json', 'accounts/side/.credentials.json', 'agent-usage.json', 'apns.json', `attachments/${NAMED}`, 'browsers/_shared/open-space-sites.json', 'conversation-tags.json', `logs/${S1}.jsonl`, `logs/off/${THREAD}.jsonl`, 'mcp-key', 'mobile-updates/readme.txt', 'mods-trashed.json', 'mods/notes/.store/list.json', 'mods/notes/data/count.json', 'mods/notes/index.html', 'mods/notes/mod.json', 'mods/spare/index.html', 'mods/spare/mod.json', 'push-vapid.json', 'secret', 'settings.json', 'settings.json.corrupt-1700000000000', 'sounds/error.wav', 'trusted-folders.json', 'uploads/0123456789abcdef/notes.txt', 'vault-keys.json', 'worker-models.json', 'worker-options.json']) {
