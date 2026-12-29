@@ -160,8 +160,8 @@
 {"t":"saveKey","name":"API_KEY","value":"made-up","scope":{"kind":"project","path":"/home/sam/work/app"}}
 {"t":"replaceKey","id":"key-1","value":"made-up"}
 {"t":"deleteKey","id":"key-1"}
-{"t":"saveMessenger","id":"bot000001","messenger":{"name":"Bot","token":"00000000:made-up-made-up-made-up-made-up-made-up","allSessions":true,"markRelayed":true,"model":"haiku"}}
-{"t":"saveMessenger","messenger":{"name":"Bot","token":"00000000:made-up-made-up-made-up-made-up-made-up","allSessions":true,"markRelayed":true,"model":"haiku"}}
+{"t":"saveMessenger","id":"bot000001","messenger":{"kind":"slack","appToken":"made-up","name":"Bot","token":"00000000:made-up-made-up-made-up-made-up-made-up","allSessions":true,"markRelayed":true,"model":"haiku"}}
+{"t":"saveMessenger","messenger":{"kind":"slack","appToken":"made-up","name":"Bot","token":"00000000:made-up-made-up-made-up-made-up-made-up","allSessions":true,"markRelayed":true,"model":"haiku"}}
 {"t":"saveMessenger","id":"bot000001","messenger":{"name":"Bot","allSessions":false,"model":"haiku"}}
 {"t":"deleteMessenger","id":"bot000001"}
 {"t":"testMessenger","id":"bot000001"}

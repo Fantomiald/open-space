@@ -2050,7 +2050,7 @@
    "No other computer is linked: the user links one in Settings > Devices."
   ],
   "use_mac_apps: refused, no yes was given": [
-   "Not turned on: the yes only counts when given in Snowkite, at the Mac (not from a phone, Telegram or the Claude app). Tell the user."
+   "Not turned on: the yes only counts when given in Snowkite, at the Mac (not from a phone, a chat app or the Claude app). Tell the user."
   ],
   "connect_tool: refused": [
    "\"figma\" cannot be connected from here. Those that can: sentry, vercel, supabase, cloudflare, gitlab, linear, atlassian, notion, airtable, posthog, stripe. The others: the Tools page."

@@ -382,7 +382,7 @@ const simulatorSettingsActions = {
 type ServerSignIn = Sent<'serverLogin' | 'serverLoginCancel' | 'serverLogout'>;
 const connectionId = '0123456789abcdef';
 
-const messenger = { name: 'Bot', token: '00000000:made-up-made-up-made-up-made-up-made-up', allSessions: true, markRelayed: true, model: 'haiku' };
+const messenger = { kind: 'slack' as const, appToken: 'made-up', name: 'Bot', token: '00000000:made-up-made-up-made-up-made-up-made-up', allSessions: true, markRelayed: true, model: 'haiku' };
 
 type ClientLines = {
   [T in Exclude<ClientMessage['t'], 'fileAction' | 'browser' | 'browserInput' | 'gitFiles' | 'gitAct' | 'prAct' | ServerSignIn['t'] | 'saveMessenger' | 'findPaths' | 'tune'>]: Lines<Sent<T>>;
@@ -729,7 +729,7 @@ const crew = [{ name: 'Sam', self: true }, { name: 'Robin', self: false }];
 const note = { name: 'ideas.md', mtime: at };
 const tokens = { input: 1, output: 2, cacheWrite5m: 3, cacheWrite1h: 4, cacheRead: 5 };
 const trigger = { ...fullTrigger, id: triggerId, token: 'made-up', createdAt: at };
-const bot = { id: botId, kind: 'telegram' as const, name: 'Bot', username: 'made_up_bot', linked: true, linkCode: '123456', allSessions: true, markRelayed: true, model: 'haiku', problem: 'network' as const };
+const bot = { id: botId, kind: 'telegram' as const, name: 'Bot', username: 'made_up_bot', install: 'https://discord.com/oauth2/authorize?client_id=1', chat: 'https://discord.com/users/2', linked: true, linkCode: '123456', allSessions: true, markRelayed: true, model: 'haiku', problem: 'network' as const };
 const script = { code: 0, ms: 120, output: 'ok', timedOut: true as const, stopped: true as const };
 const team = { ...fullTeam, id: teamId, createdAt: at };
 

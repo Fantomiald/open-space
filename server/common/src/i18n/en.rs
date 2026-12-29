@@ -1019,7 +1019,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             no_start: "Give cwd (an absolute path on that computer) and prompt.",
             bad_shortcuts: "railShortcuts is a list of 6 shortcuts at most, none twice: {kind, id}, kind among pipeline, trigger, command, session.",
             bad_rail_hidden: |pages| format!("railHidden is a list of pages, none twice, among {}.", pages.join(", ")),
-            mac_not_confirmed: "Not turned on: the yes only counts when given in Snowkite, at the Mac (not from a phone, Telegram or the Claude app). Tell the user.",
+            mac_not_confirmed: "Not turned on: the yes only counts when given in Snowkite, at the Mac (not from a phone, a chat app or the Claude app). Tell the user.",
             mac_already_on: "Your session already has the Mac's apps.",
             mac_turning_on: |missing| {
                 let still = if missing.is_empty() { String::new() } else { format!(" Still missing: {}. The user sees what to do in the Mac apps tab.", missing.join(", ")) };
@@ -1077,9 +1077,24 @@ pub static EN: ServerDictionary = ServerDictionary {
             }
         },
         keys_in_page: |who, names| format!("{who} wants saved keys: {}. Answer in Snowkite.", names.join(", ")),
-        keys_given: |kept, refused| {
+        keys_by_form: |who, names, why| {
+            let (what, it) = if names.len() > 1 { ("keys", "them") } else { ("a key", "it") };
             format!(
-                "{} from Telegram: {}.{}",
+                "{who} waits for {what}: {}{}\n\nGive {it} with the button, never in a message: the agent does not see {it}, and nothing stays in the chat. Or give {it} in Snowkite.",
+                names.join(", "),
+                if !why.is_empty() { format!("\n{why}") } else { String::new() }
+            )
+        },
+        key_form: MessengersKeyForm {
+            open: |count| if count > 1 { "Give the keys" } else { "Give the key" },
+            title: |count| if count > 1 { "Keys needed" } else { "Key needed" },
+            give: "Give",
+            cancel: "Cancel",
+        },
+        key_in_form: "This message is not read and nothing is kept: use the button of the request, and delete your message if it holds a key, I cannot do it here.",
+        keys_given: |kept, refused, app| {
+            format!(
+                "{} from {app}: {}.{}",
                 if kept.len() > 1 { "Keys given" } else { "Key given" },
                 kept.join(", "),
                 if !refused.is_empty() { format!(" Not kept: {}.", refused.join(", ")) } else { String::new() }
@@ -1166,8 +1181,8 @@ pub static EN: ServerDictionary = ServerDictionary {
             yes: "Go",
             no: "No",
             noted: "Noted, they go with your Go or No.",
-            given: |words| format!("Go given from Telegram.{}", if !words.is_empty() { format!(" Your words: {words}") } else { String::new() }),
-            refused: |words| format!("No, from Telegram: the lead is told.{}", if !words.is_empty() { format!(" Your words: {words}") } else { String::new() }),
+            given: |words, app| format!("Go given from {app}.{}", if !words.is_empty() { format!(" Your words: {words}") } else { String::new() }),
+            refused: |words, app| format!("No, from {app}: the lead is told.{}", if !words.is_empty() { format!(" Your words: {words}") } else { String::new() }),
         },
         continued_in_file: "The rest is in the file below.",
         in_file_above: "The whole request is in the file above.",
@@ -1183,6 +1198,7 @@ pub static EN: ServerDictionary = ServerDictionary {
         session_gone: "This session no longer exists.",
         files_sent: |files| format!("Files sent (in Snowkite): {}", files.join(", ")),
         file_too_large: "I could not get this file (20 MB at most).",
+        file_not_taken: |name, file, app| format!("{name} sent {file}, too large for {app}: open it in Snowkite."),
         agent_silent: "I have no answer, try again.",
         agent_failed: "I cannot reach Claude Code right now.",
         not_linked: "This bot is linked to no chat.",
@@ -1228,6 +1244,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             reset: "Forget the conversation",
             help: "Help",
         },
+        command_text: "The name, then your text",
         use_mac_apps: "to use the Mac's apps (the answer only counts in Snowkite, at the Mac)",
         connect_tool: "to connect a tool of the Tools page",
     },

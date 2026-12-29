@@ -36,6 +36,7 @@ pub mod js;
 pub mod list_sections;
 pub mod machines;
 pub mod mentions;
+pub mod messengers;
 pub mod mods;
 pub mod paths;
 pub mod pending;

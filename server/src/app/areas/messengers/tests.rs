@@ -180,7 +180,15 @@ async fn the_page_adds_and_removes_a_bot_and_the_pages_hear_of_it() {
             }
         };
         let token = "999999:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-        let input = MessengerInput { name: "Second".to_owned(), token: Some(token.to_owned().into()), all_sessions: false, mark_relayed: None, model: String::new() };
+        let input = MessengerInput {
+            kind: None,
+            name: "Second".to_owned(),
+            token: Some(token.to_owned().into()),
+            app_token: None,
+            all_sessions: false,
+            mark_relayed: None,
+            model: String::new(),
+        };
         server.page_says(json!({ "t": "saveMessenger", "messenger": serde_json::to_value(&input).unwrap() })).await;
         let added = bots().await;
         assert_eq!((added[0]["name"].as_str(), added[1]["name"].as_str()), (Some("Phone"), Some("Second")));

@@ -851,7 +851,10 @@ pub struct Messengers {
     pub question: fn(&str, &str) -> String,
     pub keys: fn(&str, &[String], &str) -> String,
     pub keys_in_page: fn(&str, &[String]) -> String,
-    pub keys_given: fn(&[String], &[String]) -> String,
+    pub keys_by_form: fn(&str, &[String], &str) -> String,
+    pub key_form: MessengersKeyForm,
+    pub key_in_form: &'static str,
+    pub keys_given: fn(&[String], &[String], &str) -> String,
     pub key_count: fn(f64) -> String,
     pub key_refused: &'static str,
     pub key_gone: &'static str,
@@ -891,6 +894,7 @@ pub struct Messengers {
     pub session_gone: &'static str,
     pub files_sent: fn(&[String]) -> String,
     pub file_too_large: &'static str,
+    pub file_not_taken: fn(&str, &str, &str) -> String,
     pub agent_silent: &'static str,
     pub agent_failed: &'static str,
     pub not_linked: &'static str,
@@ -919,6 +923,7 @@ pub struct Messengers {
     pub reset: &'static str,
     pub help: &'static str,
     pub commands: MessengersCommands,
+    pub command_text: &'static str,
     pub use_mac_apps: &'static str,
     pub connect_tool: &'static str,
 }
@@ -935,8 +940,15 @@ pub struct MessengersGo {
     pub yes: &'static str,
     pub no: &'static str,
     pub noted: &'static str,
-    pub given: fn(&str) -> String,
-    pub refused: fn(&str) -> String,
+    pub given: fn(&str, &str) -> String,
+    pub refused: fn(&str, &str) -> String,
+}
+
+pub struct MessengersKeyForm {
+    pub open: fn(usize) -> &'static str,
+    pub title: fn(usize) -> &'static str,
+    pub give: &'static str,
+    pub cancel: &'static str,
 }
 
 pub struct MessengersStates {
