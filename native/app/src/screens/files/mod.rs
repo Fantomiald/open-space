@@ -12,7 +12,7 @@ mod tree;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use rune::{Cx, El, TextEdit, Tx, col, el, row};
 use serde_json::{Value, json};
@@ -85,6 +85,13 @@ fn session<'a>(app: &'a Snowkite, id: &str) -> Option<&'a Session> {
 
 fn explorer<'a>(app: &'a Snowkite, id: &str) -> &'a Explorer {
     app.state.workspace.files.explorer(id)
+}
+
+pub fn unsaved_files(app: &Snowkite) -> Vec<String> {
+    let open = app.state.workspace.files.unsaved();
+    let aside = app.files.views.iter().flat_map(|(id, view)| view.aside.keys().map(move |path| (id.as_str(), path.as_str())));
+    let all: BTreeSet<(&str, &str)> = open.chain(aside).collect();
+    all.into_iter().map(|(_, path)| path.rsplit('/').next().unwrap_or(path).to_owned()).collect()
 }
 
 /// Whether this window and the session's computer may be asked this.

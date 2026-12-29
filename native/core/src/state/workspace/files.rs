@@ -217,6 +217,16 @@ impl Files {
         self.explorers.get(session).unwrap_or(&NOTHING)
     }
 
+    pub fn unsaved(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.explorers.iter().filter_map(|(session, explorer)| Some((session.as_str(), explorer.file.as_ref().filter(|file| file.draft.is_some())?.disk.path.as_str())))
+    }
+
+    #[cfg(any(test, feature = "language-per-thread"))]
+    pub fn type_in(&mut self, session: &str, path: &str, text: &str, effects: &mut Effects) {
+        self.wait_for(session, path.to_owned(), effects);
+        self.edit(session, text, effects);
+    }
+
     pub(super) fn hear(&mut self, message: &Message, effects: &mut Effects) {
         match message {
             Message::Folder { session_id, folder, entries } => {
