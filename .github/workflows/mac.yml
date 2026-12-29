@@ -38,9 +38,12 @@ jobs:
           workspaces: server
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-bin: false
-      # the action empties this folder but keeps its directories, and scripts/speech-engines.mjs takes an existing lib/ as complete
-      - run: rm -rf server/target/speech
+      # the action empties these folders but keeps their directories, and an existing lib/ is taken as complete, by
+      # scripts/speech-engines.mjs and by sherpa-onnx's build script (the window's tests leave it its own download)
+      - run: rm -rf server/target/speech server/target/sherpa-onnx-prebuilt
         shell: bash
+      # the save drops the libraries its build script copied beside the programs, and keeps the note that it has run
+      - run: cargo clean --manifest-path server/Cargo.toml -p sherpa-onnx-sys
       - run: npm run check
       - run: npm run lint
       - run: npm test
@@ -67,8 +70,11 @@ jobs:
             native
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-bin: false
-      # the action empties this folder but keeps its directories, and scripts/speech-engines.mjs takes an existing lib/ as complete
-      - run: rm -rf server/target/speech
+      # the action empties these folders but keeps their directories, and an existing lib/ is taken as complete, by
+      # scripts/speech-engines.mjs and by sherpa-onnx's build script (the window's tests leave it its own download)
+      - run: rm -rf server/target/speech server/target/sherpa-onnx-prebuilt
         shell: bash
+      # the save drops the libraries its build script copied beside the programs, and keeps the note that it has run
+      - run: cargo clean --manifest-path server/Cargo.toml -p sherpa-onnx-sys
       - run: node scripts/native.ts lint
       - run: node scripts/native.ts test

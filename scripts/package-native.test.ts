@@ -247,7 +247,7 @@ test('the Rust steps of the Mac are in its own workflows, the others keep Linux 
   assert.doesNotMatch(others, /macos/);
 });
 
-test('check and native jobs keep only the outside libraries, saved by main alone, without the speech folder', () => {
+test('check and native jobs keep only the outside libraries, saved by main alone, with the speech libraries built again', () => {
   for (const file of ['ci.yml', 'mac.yml']) {
     for (const [name, workspaces] of [['check', 'workspaces: server\n'], ['native', 'workspaces: |\n            server\n            native\n']]) {
       const steps = job(workflow(file), name);
@@ -257,7 +257,9 @@ test('check and native jobs keep only the outside libraries, saved by main alone
       assert.ok(steps.includes("save-if: ${{ github.ref == 'refs/heads/main' }}\n"), at);
       assert.ok(steps.includes('cache-bin: false\n'), at);
       // the restore leaves empty lib/ folders, which scripts/speech-engines.mjs would take as fetched
-      assert.match(steps, /cache-bin: false\n(?:\s*#.*\n)*\s*- run: rm -rf server\/target\/speech\n\s*shell: bash\n/, at);
+      assert.match(steps, /cache-bin: false\n(?:\s*#.*\n)*\s*- run: rm -rf server\/target\/speech server\/target\/sherpa-onnx-prebuilt\n\s*shell: bash\n/, at);
+      // the save drops the libraries its build script copied beside the programs, and keeps the note that it has run
+      assert.match(steps, /shell: bash\n(?:\s*#.*\n)*\s*- run: cargo clean --manifest-path server\/Cargo\.toml -p sherpa-onnx-sys\n/, at);
     }
     assert.doesNotMatch(workflow(file), /actions\/cache|npm run app/, file);
   }
