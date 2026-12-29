@@ -18,7 +18,7 @@ pub struct Listening {
 
 pub use system::{end, listening, processes};
 
-#[cfg(any(not(target_os = "linux"), test))]
+#[cfg(not(target_os = "linux"))]
 async fn said(program: &str, args: &[&str]) -> String {
     let mut command = tokio::process::Command::new(program);
     command.args(args).env("LC_ALL", "C").stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).kill_on_drop(true);
