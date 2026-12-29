@@ -9,6 +9,9 @@ const mac = { skip: process.platform !== 'darwin' };
 const LIBRARY = 'server/target/debug/build/tokio/0a1b/out/libtokio.rlib';
 const OWN = 'server/target/debug/build/snowkite-server/2c3d/out/server';
 
+/** what the project's other crates leave in cargo's folder */
+const OWN_CRATES = ['common', 'coding', 'drivers', 'flows'].map((name) => `server/target/debug/build/${name}/4e5f/out/lib${name}.rlib`);
+
 beforeEach(() => {
   delete process.env.CI;
   delete process.env.CARGO_TARGET_DIR;
@@ -43,6 +46,7 @@ const has = (place: Place, file: string) => existsSync(path.join(place.root, fil
 function built(place: Place): Place {
   write(place, LIBRARY);
   write(place, OWN);
+  for (const file of OWN_CRATES) write(place, file);
   write(place, 'server/target/debug/incremental/snowkite_server/work');
   return place;
 }
@@ -54,6 +58,7 @@ test('a new copy starts from the libraries of another, never from its own code',
   prepareBuild('server', second);
   assert.ok(has(second, LIBRARY));
   assert.ok(!has(second, OWN) && !has(second, 'server/target/debug/incremental'));
+  assert.deepEqual(OWN_CRATES.filter((file) => has(second, file)), []);
   assert.match(readFileSync(path.join(second.root, 'server/target/CACHEDIR.TAG'), 'utf8'), /^Signature: 8a477f597d28d172789f06886806bc55/);
 });
 

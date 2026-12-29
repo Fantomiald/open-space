@@ -1,5 +1,6 @@
 name: Vérification
 
+# The installers are in package.yml, apart, as they are not made on every run.
 on:
   push:
     branches: ['**']
@@ -38,15 +39,19 @@ jobs:
       # the server in server/: one version on the three systems, so that a new lint does not turn a run red by itself
       - name: Rust
         run: rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt && rustup default 1.100.1
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            server/target
-          key: rust-1.100.1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('server/Cargo.lock') }}
-          restore-keys: rust-1.100.1-${{ runner.os }}-${{ runner.arch }}-
       - run: npm ci --ignore-scripts
+      # only the libraries from outside, not our own crates; a pull request restores what main saved and saves nothing
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: server
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-bin: false
+      # the action empties these folders but keeps their directories, and an existing lib/ is taken as complete, by
+      # scripts/speech-engines.mjs and by sherpa-onnx's build script (the window's tests leave it its own download)
+      - run: rm -rf server/target/speech server/target/sherpa-onnx-prebuilt
+        shell: bash
+      # the save drops the libraries its build script copied beside the programs, and keeps the note that it has run
+      - run: cargo clean --manifest-path server/Cargo.toml -p sherpa-onnx-sys
       - run: npm run check
       - run: npm run lint
       - run: npm test
@@ -55,7 +60,11 @@ jobs:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
       - run: npm run build
-      # npm test leaves contract/ out on Windows (scripts/server.ts): run here, on the program its Rust tests built
+      # npm test leaves contract/ out on Windows (scripts/server.ts): run here, on the program as it ships. The one its
+      # Rust tests left has the `testing` feature of its crates on
+      - name: Build the program (Windows)
+        if: runner.os == 'Windows'
+        run: cargo build --locked --manifest-path server/Cargo.toml
       - name: Contract tests (Windows)
         if: runner.os == 'Windows'
         run: node --test "contract/**/*.test.ts"
@@ -63,75 +72,6 @@ jobs:
           SNOWKITE_SERVER_CMD: ${{ github.workspace }}\server\target\debug\snowkite-server.exe
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
-
-  # the app's installers, made as a release makes them but not signed: native/package/README.md. The Mac's are in mac.yml
-  package:
-    strategy:
-      fail-fast: false
-      matrix:
-        # an older Ubuntu: the program asks for the C library it was built with, or a newer one
-        os: [ubuntu-22.04, windows-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci --ignore-scripts
-      - name: System libraries
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
-      - name: Rust
-        run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            native/target
-            server/target
-          key: package-1.100.1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/Cargo.lock', 'server/Cargo.lock') }}
-          restore-keys: package-1.100.1-${{ runner.os }}-${{ runner.arch }}-
-      - run: npm run app
-      # Windows: the installer just made goes silently over the last published Snowkite, with made up data. One command
-      # a step, so that a red run names what failed (native/package/ci/windows.ts)
-      - name: Windows, the published Snowkite installed and run with made up data
-        if: runner.os == 'Windows'
-        run: node native/package/ci/windows.ts old
-        # longer than all it waits for, so that a failure is told and pictured by the step itself
-        timeout-minutes: 20
-        env:
-          GH_TOKEN: ${{ github.token }}
-      - name: Windows, the new installer run silently over it and restarting the app
-        if: runner.os == 'Windows'
-        run: node native/package/ci/windows.ts over
-        timeout-minutes: 10
-      - name: Windows, the new app started and stopped
-        if: runner.os == 'Windows'
-        run: node native/package/ci/windows.ts run
-        timeout-minutes: 10
-      - name: Windows, what the published app had compared
-        if: runner.os == 'Windows'
-        run: node native/package/ci/windows.ts compare
-        timeout-minutes: 5
-      # a red run keeps them too
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && runner.os == 'Windows' }}
-        with:
-          name: windows-over-published
-          path: release/native-ci/windows/
-      - uses: actions/upload-artifact@v4
-        with:
-          name: native-${{ runner.os }}
-          path: |
-            release/native/*/*.zip
-            release/native/*/*.dmg
-            release/native/*/*.exe
-            release/native/*/*.AppImage
-            release/native/*/*.deb
-            release/native/*/*.blockmap
-            release/native/*/latest*.yml
 
   # the window in native/: one version of Rust on the three systems (mac.yml for the Mac), so that a new lint does not turn
   # a run red by itself
@@ -154,15 +94,20 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
       - name: Rust
         run: rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt && rustup default 1.100.1
-      - uses: actions/cache@v4
+      # only the libraries from outside, not our own crates; a pull request restores what main saved and saves nothing
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            native/target
-            server/target
-          key: native-1.100.1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/Cargo.lock', 'server/Cargo.lock') }}
-          restore-keys: native-1.100.1-${{ runner.os }}-${{ runner.arch }}-
+          workspaces: |
+            server
+            native
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-bin: false
+      # the action empties these folders but keeps their directories, and an existing lib/ is taken as complete, by
+      # scripts/speech-engines.mjs and by sherpa-onnx's build script (the window's tests leave it its own download)
+      - run: rm -rf server/target/speech server/target/sherpa-onnx-prebuilt
+        shell: bash
+      # the save drops the libraries its build script copied beside the programs, and keeps the note that it has run
+      - run: cargo clean --manifest-path server/Cargo.toml -p sherpa-onnx-sys
       - run: node scripts/native.ts lint
       - run: node scripts/native.ts test
       - name: Windows, the server built for the picture

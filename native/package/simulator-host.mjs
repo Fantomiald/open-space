@@ -1,6 +1,6 @@
 // A process of its own for the pictures and the touches of the iOS simulators: serve-sim's native module runs here, so
 // that a crash of it never takes the sessions down. Started by the server with the computer's own Node
-// (server/src/simulators/host.rs).
+// (server/drivers/src/simulators/host.rs).
 //
 // It listens on 127.0.0.1 behind an address nobody else knows, and serves only the picture, the size, the input and the
 // elements of a device: none of serve-sim's page, shell or host actions.

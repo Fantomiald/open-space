@@ -1,4 +1,4 @@
-// The same Chrome as the server's (server/src/browser/session/launch.rs), for the benches that drive one themselves.
+// The same Chrome as the server's (server/drivers/src/browser/session/launch.rs), for the benches that drive one themselves.
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 

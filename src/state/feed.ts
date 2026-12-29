@@ -58,7 +58,7 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
     // a command run with "!" is the user's own, outside the turns
     if (!turnFirst && ev.k !== 'state' && ev.k !== 'init' && ev.k !== 'shell' && ev.k !== 'shell_done') turnFirst = seq;
     switch (ev.k) {
-      // the thread handed to another provider (server/src/agents/specs/handoff.rs): its note says so, the text is not the user's
+      // the thread handed to another provider (server/coding/src/agents/specs/handoff.rs): its note says so, the text is not the user's
       case 'start': if (!ev.handoff && !ev.quiet) items.push({ id: seq, kind: 'user', at, text: ev.text, images: ev.images ?? [], files: ev.files ?? [] }); turnStart = items.length; break;
       // older logs hold the sub-agents' hand-backs as messages from another session: their report is in their tab
       case 'peer': {

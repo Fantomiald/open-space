@@ -251,7 +251,7 @@ Electron: `utilityProcess.fork`, `UtilityProcess` (`postMessage`, `kill`). Snowk
 | Rune | **to build** [source](https://doc.rust-lang.org/std/process/struct.Command.html) | **to build** [source](https://doc.rust-lang.org/std/process/struct.Command.html) | **to build** [source](https://doc.rust-lang.org/std/process/struct.Command.html) |
 | GPUI | **to build** [source](https://doc.rust-lang.org/std/process/struct.Command.html) | **to build** [source](https://doc.rust-lang.org/std/process/struct.Command.html) | **to build** [source](https://doc.rust-lang.org/std/process/struct.Command.html) |
 
-No toolkit part. Built since: the app starts `snowkite-server` beside it and they speak one message a line ([app_port.rs](../../server/src/keys/app_port.rs), `native/app/src/desktop/server.rs`).
+No toolkit part. Built since: the app starts `snowkite-server` beside it and they speak one message a line ([app_port.rs](../../server/common/src/keys/app_port.rs), `native/app/src/desktop/server.rs`).
 
 ### 20. Links open in the browser
 
@@ -315,7 +315,7 @@ Electron: `ipcMain.handle`, `ipcRenderer.invoke`, `contextBridge`, preload. Snow
 
 ## Moving the sealed keys
 
-`server/src/keys/vault.rs` keeps each value as base64 of what `safeStorage` returned. Electron uses Chromium's format, so a
+`server/common/src/keys/vault.rs` keeps each value as base64 of what `safeStorage` returned. Electron uses Chromium's format, so a
 native app can open it, but it has to do what Chromium does: `native/app/src/desktop/keys.rs`. Every name below is
 the one of `package.json` (`open-space`), which Electron took over the product's (`Snowkite`).
 

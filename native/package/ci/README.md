@@ -10,7 +10,9 @@ It checks, lints, tests, builds and packages this folder in one container. A sec
 
 ## Windows, in the pull request's run
 
-The `native` job runs the Rust tests and keeps a picture of the window drawn without a screen (`windows-picture`). The `package` job installs the last published Snowkite on made up data, runs the new installer silently over it, starts and stops the new app and compares the folders (`windows-over-published`, kept by a red run too, with a picture of the screen when a step failed). The steps are in [windows.ts](windows.ts). They install Snowkite and write in `%APPDATA%`, so they refuse to run anywhere but on a GitHub runner.
+The `native` job of `.github/workflows/ci.yml` runs the Rust tests and keeps a picture of the window drawn without a screen (`windows-picture`). The `package` job of `.github/workflows/package.yml` installs the last published Snowkite on made up data, runs the new installer silently over it, starts and stops the new app and compares the folders (`windows-over-published`, kept by a red run too, with a picture of the screen when a step failed). The steps are in [windows.ts](windows.ts). They install Snowkite and write in `%APPDATA%`, so they refuse to run anywhere but on a GitHub runner.
+
+`package.yml` (Linux and Windows) and `package-mac.yml` run on `main`, on release tags (`v*`), and on a pull request that touches what packaging reads (their `paths`). For the installers of any other branch, start them by hand (`Run workflow`, or `gh workflow run package.yml --ref <branch>`, once the file is on `main`). Those made for a pull request are built without link-time optimisation, to come sooner; the others keep the release setting.
 
 From another computer, the Windows program is compiled and linted with [cargo-xwin](https://github.com/rust-cross/cargo-xwin): `cargo xwin clippy --workspace --all-targets --target x86_64-pc-windows-msvc -- -D warnings` in `native/`.
 

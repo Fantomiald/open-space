@@ -2,7 +2,7 @@
 //!
 //! The app starts `snowkite-server`, laid beside the program (in `Contents/Resources` on macOS, in `resources` elsewhere)
 //! with what it looks for beside itself (scripts/server.ts, `layBeside`). They speak one JSON message a line
-//! (server/src/keys/app_port.rs): the server on its stdout, the app on its stdin. The app asks it to stop with a message,
+//! (server/common/src/keys/app_port.rs): the server on its stdout, the app on its stdin. The app asks it to stop with a message,
 //! as Windows has no SIGTERM, and a stdin that closes stops it too, so that none stays behind an app that was killed.
 //! What the server prints goes to `server.log` in the data folder. A message may hold a key: none is ever printed.
 
@@ -40,7 +40,7 @@ const GRACE: Duration = Duration::from_secs(15);
 const CLOSING: Duration = Duration::from_secs(15);
 /// How long the login shell has to say its PATH.
 const SHELL_PATIENCE: Duration = Duration::from_secs(5);
-/// The port of the server, when `PORT` names none (server/src/base/config.rs).
+/// The port of the server, when `PORT` names none (server/common/src/base/config.rs).
 const PORT: u16 = 4848;
 
 /// The one this program runs, for those that have no `Snowkite` at hand.
@@ -270,7 +270,7 @@ fn how(var: impl Fn(&str) -> Option<OsString>, exe: &Path, home: &Path) -> Resul
     }
     let port = var("PORT").and_then(|port| port.to_str()?.parse().ok()).filter(|port| *port != 0).unwrap_or(PORT);
     let office = var("OFFICE_DIR").map(PathBuf::from);
-    // as the server reads it (server/src/base/config.rs), which starts in the home folder
+    // as the server reads it (server/common/src/base/config.rs), which starts in the home folder
     let data = office.as_deref().map_or_else(|| home.join(".open-space"), |folder| home.join(folder.strip_prefix("~").unwrap_or(folder)));
     // `own`: the laid out app, not a server named by the variables
     let plan = |program: PathBuf, vault: PathBuf, own: bool| Plan {

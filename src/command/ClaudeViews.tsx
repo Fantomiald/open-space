@@ -1,5 +1,5 @@
 // The session panel's own views of what its Claude Code knows, opened by /mcp, /context and /usage: Claude Code only
-// answers them with a line of text in -p (or not at all for /mcp), so Snowkite asks it directly (server/src/claude/stream/inspect.rs).
+// answers them with a line of text in -p (or not at all for /mcp), so Snowkite asks it directly (server/coding/src/claude/stream/inspect.rs).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ContextCategory, ContextUsage, McpAction, McpServer, McpState, UsageLimit, UsageReport, UsageShare } from '../../shared/protocol.ts';
 import { locale, t } from '../i18n/index.ts';

@@ -19,7 +19,7 @@ const HERE: Place = {
   limitKilobytes: 15 * 1024 * 1024,
 };
 const TIED_TO_ONE_COPY: Record<Workspace, string[]> = {
-  server: ['snowkite-server', 'shared', 'snowkite-dictation', 'sherpa-onnx-sys'],
+  server: ['snowkite-server', 'common', 'coding', 'drivers', 'flows', 'shared', 'snowkite-dictation', 'sherpa-onnx-sys'],
   native: ['snowkite-rune', 'snowkite-core'],
 };
 const CARGO_LOCKS = ['.cargo-lock', '.cargo-build-lock', '.cargo-artifact-lock'];

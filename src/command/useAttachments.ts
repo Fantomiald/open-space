@@ -6,7 +6,7 @@ import { machineOf, uploadUrl } from '../state/machines.ts';
 import { useSessions } from '../state/sessions.ts';
 import { type Attachment, countUnderWay, fileArrived, filesOf, keepFiles, showField, underWayFor, withLate } from '../state/waiting-files.ts';
 
-/** Files per message, and the size of one (as on the server, see server/src/files/guard/uploads.rs). */
+/** Files per message, and the size of one (as on the server, see server/common/src/files/guard/uploads.rs). */
 const MAX_FILES = 10;
 const MAX_FILE_BYTES = 200 * 1024 * 1024;
 

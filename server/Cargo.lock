@@ -253,6 +253,56 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 
 [[package]]
+name = "coding"
+version = "0.0.0"
+dependencies = [
+ "agent-client-protocol-schema",
+ "base64 0.23.1",
+ "common",
+ "fancy-regex",
+ "futures-util",
+ "jiff 1.1.1",
+ "libc",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2",
+ "shared",
+ "tempfile",
+ "tokio",
+ "unicode-normalization",
+ "url",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "common"
+version = "0.0.0"
+dependencies = [
+ "base64 0.23.1",
+ "fancy-regex",
+ "futures-util",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "jiff 1.1.1",
+ "libc",
+ "p256",
+ "portable-pty",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2",
+ "shared",
+ "tempfile",
+ "tokio",
+ "trash",
+ "unicode-normalization",
+ "url",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "const-oid"
 version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -463,6 +513,38 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2"
 
 [[package]]
+name = "drivers"
+version = "0.0.0"
+dependencies = [
+ "base64 0.23.1",
+ "bytes",
+ "coding",
+ "common",
+ "fancy-regex",
+ "futures-util",
+ "h2",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "jiff 1.1.1",
+ "libc",
+ "ring",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "shared",
+ "tempfile",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+ "unicode-normalization",
+ "url",
+ "webpki-roots 1.0.12",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "dyn-clone"
 version = "1.0.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -584,6 +666,27 @@ dependencies = [
  "crc32fast",
  "miniz_oxide",
  "zlib-rs",
+]
+
+[[package]]
+name = "flows"
+version = "0.0.0"
+dependencies = [
+ "base64 0.23.1",
+ "coding",
+ "common",
+ "fancy-regex",
+ "futures-util",
+ "jiff 1.1.1",
+ "libc",
+ "ring",
+ "serde",
+ "serde_json",
+ "shared",
+ "tempfile",
+ "tokio",
+ "unicode-normalization",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1992,7 +2095,11 @@ dependencies = [
  "agent-client-protocol-schema",
  "base64 0.23.1",
  "bytes",
+ "coding",
+ "common",
+ "drivers",
  "fancy-regex",
+ "flows",
  "futures-util",
  "h2",
  "hkdf",

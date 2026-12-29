@@ -3,7 +3,7 @@ use crate::base::json::Json;
 use crate::files::explorer::journal::version_of;
 use crate::i18n::st;
 use crate::keys::key_file::KeyFile;
-use crate::keys::vault::tests::entry;
+use crate::keys::vault::testing::entry;
 use serde_json::json;
 use shared::accounts::mods::is_unshown;
 use shared::types::ModFileAsked;

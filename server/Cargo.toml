@@ -1,7 +1,7 @@
 # Every library the server needs is declared here and in shared/Cargo.toml, so that adding a module touches neither.
 [workspace]
 resolver = "3"
-members = ["dictation", "shared"]
+members = ["coding", "common", "dictation", "drivers", "flows", "shared"]
 
 [workspace.package]
 version = "0.0.0"
@@ -23,6 +23,37 @@ serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 unicode-normalization = "0.1"
 unicode-segmentation = "1"
 url = "2"
+agent-client-protocol-schema = "1"
+futures-util = { version = "0.3", features = ["sink"] }
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+p256 = { version = "0.14", features = ["ecdh", "ecdsa", "pem"] }
+portable-pty = "0.9"
+sha2 = "0.11"
+tempfile = "3"
+# no rt-multi-thread: the server cannot be given a second thread by mistake
+tokio = { version = "1", features = ["fs", "io-std", "io-util", "macros", "net", "process", "rt", "signal", "sync", "time"] }
+trash = "5"
+webpki-roots = "1"
+bytes = "1"
+h2 = "0.4"
+tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
+# ring only: see ring
+rustls = { version = "0.23", default-features = false, features = ["logging", "ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["logging", "ring", "tls12"] }
+libc = "0.2"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Console",
+    "Win32_System_JobObjects",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+] }
 
 [workspace.lints.clippy]
 # the server runs on one thread and shares its state in RefCells: a borrow kept over an await panics at run time
@@ -44,6 +75,10 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+common = { path = "common" }
+coding = { path = "coding" }
+drivers = { path = "drivers" }
+flows = { path = "flows" }
 shared = { path = "shared" }
 
 base64.workspace = true
@@ -55,47 +90,41 @@ unicode-normalization.workspace = true
 unicode-segmentation.workspace = true
 url.workspace = true
 
-# no rt-multi-thread: the server cannot be given a second thread by mistake
-tokio = { version = "1", features = ["fs", "io-std", "io-util", "macros", "net", "process", "rt", "signal", "sync", "time"] }
-futures-util = { version = "0.3", features = ["sink"] }
-bytes = "1"
-hyper = { version = "1", features = ["client", "http1", "server"] }
-hyper-util = { version = "0.1", features = ["tokio"] }
-http-body-util = "0.1"
-h2 = "0.4"
-tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
+tokio.workspace = true
+futures-util.workspace = true
+bytes.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+http-body-util.workspace = true
+h2.workspace = true
+tokio-tungstenite.workspace = true
 # ring only, see above
-rustls = { version = "0.23", default-features = false, features = ["logging", "ring", "std", "tls12"] }
-tokio-rustls = { version = "0.26", default-features = false, features = ["logging", "ring", "tls12"] }
-webpki-roots = "1"
+rustls.workspace = true
+tokio-rustls.workspace = true
+webpki-roots.workspace = true
 ring.workspace = true
-p256 = { version = "0.14", features = ["ecdh", "ecdsa", "pem"] }
+p256.workspace = true
 hkdf = "0.13"
-sha2 = "0.11"
-portable-pty = "0.9"
-agent-client-protocol-schema = "1"
+sha2.workspace = true
+portable-pty.workspace = true
+agent-client-protocol-schema.workspace = true
 notify = "9"
-trash = "5"
+trash.workspace = true
 tar = "0.4"
-tempfile = "3"
+tempfile.workspace = true
 
 [target.'cfg(unix)'.dependencies]
-libc = "0.2"
+libc.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = [
-    "Win32_Foundation",
-    "Win32_Security",
-    "Win32_Storage_FileSystem",
-    "Win32_System_Com",
-    "Win32_System_Console",
-    "Win32_System_JobObjects",
-    "Win32_System_SystemInformation",
-    "Win32_System_Threading",
-    "Win32_UI_Shell",
-] }
+windows-sys.workspace = true
 
 [dev-dependencies]
+# the helpers their tests share with the server's
+common = { path = "common", features = ["testing"] }
+coding = { path = "coding", features = ["testing"] }
+drivers = { path = "drivers", features = ["testing"] }
+flows = { path = "flows", features = ["testing"] }
 # time is paused and moved by hand
 tokio = { version = "1", features = ["test-util"] }
 
@@ -109,3 +138,14 @@ debug = false
 lto = true
 codegen-units = 1
 strip = true
+
+# what `npm start` and `npm run machine` build: optimised enough to use, and quick to build again after an edit
+[profile.preview]
+inherits = "release"
+lto = "off"
+incremental = true
+codegen-units = 256
+opt-level = 1
+
+[profile.preview.package."*"]
+opt-level = 3

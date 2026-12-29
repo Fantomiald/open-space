@@ -11,7 +11,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
-use std::io::{self, Read, Seek, SeekFrom};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,34 +23,25 @@ use shared::lists::session_names::is_numbered_name;
 use shared::types::{Conversation, Num, SessionCache, TextMatch};
 use unicode_normalization::UnicodeNormalization;
 
+use crate::base::claude_folders::project_key;
 use crate::base::json::{self, Value, as_array, as_number, as_string};
 use crate::base::text;
+use crate::claude::transcripts::{TAIL_BYTES, read_slice, records};
 use crate::files::guard::paths::real_path;
 use crate::git::worktrees::project_of;
 use crate::usage::record::{CacheTrail, follow_record};
 
+pub use crate::base::claude_folders::{is_conversation_id, project_folder};
+pub use crate::claude::transcripts::agent_launch;
+
 /// Enough of a file's start to find its title and first message, and of its end to find the last exchanges.
 const HEAD_BYTES: u64 = 192 * 1024;
-const TAIL_BYTES: u64 = 768 * 1024;
 const LIST_LIMIT: usize = 40;
 const TEXT_MAX: i64 = 2000;
 const SEARCH_BYTES: u64 = 1024 * 1024 * 1024;
 const PIECE_BYTES: u64 = 16 * 1024 * 1024;
 /// How wide the line shown around a match is.
 const SNIPPET_WIDTH: usize = 140;
-
-pub fn is_conversation_id(id: &str) -> bool {
-    id.len() == 36 && id.bytes().enumerate().all(|(at, byte)| if matches!(at, 8 | 13 | 18 | 23) { byte == b'-' } else { matches!(byte, b'0'..=b'9' | b'a'..=b'f') })
-}
-
-/// A folder's key in ~/.claude/projects: its path with every character but letters and digits turned into "-".
-pub fn project_key(cwd: &str) -> String {
-    cwd.chars().flat_map(|c| if c.is_ascii_alphanumeric() { std::iter::repeat_n(c, 1) } else { std::iter::repeat_n('-', c.len_utf16()) }).collect()
-}
-
-pub fn project_folder(cwd: &str, home: &Path) -> PathBuf {
-    home.join(".claude").join("projects").join(project_key(cwd))
-}
 
 /// The real folder of the memory Claude Code keeps for `cwd`, when the config folder `config` only links to it: it takes a
 /// memory reached through a link for a protected file, and asks at every write even in auto mode (checked with 2.1.358).
@@ -143,61 +134,6 @@ pub async fn import_conversation(cwd: &str, id: &str, home: &Path) -> io::Result
 
 async fn apart<T: Send + 'static>(read: impl FnOnce() -> T + Send + 'static) -> T {
     tokio::task::spawn_blocking(read).await.expect("reading conversations does not panic")
-}
-
-/// The branch a conversation last worked on (Claude Code writes it on its records as gitBranch), or ''.
-pub fn last_branch(folder: &Path, id: &str) -> String {
-    if !is_conversation_id(id) {
-        return String::new();
-    }
-    let slice = read_slice(&folder.join(format!("{id}.jsonl")), true, TAIL_BYTES).unwrap_or_default();
-    records(&slice).filter_map(|record| record["gitBranch"].as_str().filter(|branch| !branch.is_empty()).map(str::to_owned)).last().unwrap_or_default()
-}
-
-/// The Agent call that started a sub-agent, its type and what it was asked.
-#[derive(Debug, Clone, PartialEq)]
-pub struct AgentLaunch {
-    pub call: String,
-    pub r#type: String,
-    pub description: Option<String>,
-}
-
-/// From the record Claude Code keeps next to its transcript (<conversation>/subagents/agent-<agentId>.meta.json, checked
-/// with 2.1.303). Read on the spot: the stream waits for it, and the file is a few hundred bytes.
-pub fn agent_launch(cwd: &str, conversation: &str, agent: &str, home: &Path) -> Option<AgentLaunch> {
-    if agent.is_empty() || !agent.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_') {
-        return None;
-    }
-    let file = project_folder(cwd, home).join(conversation).join("subagents").join(format!("agent-{agent}.meta.json"));
-    let meta = json::parse(&String::from_utf8_lossy(&fs::read(file).ok()?))?;
-    let text = |key: &str| meta[key].as_str().unwrap_or_default().to_owned();
-    let call = text("toolUseId");
-    (!call.is_empty()).then(|| AgentLaunch { call, r#type: text("agentType"), description: Some(text("description")) })
-}
-
-/// The start or the end of a file, without the line cut in the middle.
-fn read_slice(file: &Path, from_end: bool, length: u64) -> io::Result<String> {
-    let mut file = File::open(file)?;
-    let size = file.metadata()?.len();
-    let start = if from_end { size.saturating_sub(length) } else { 0 };
-    file.seek(SeekFrom::Start(start))?;
-    let mut bytes = Vec::new();
-    file.take(length).read_to_end(&mut bytes)?;
-    let cut_at_the_end = !from_end && start + (bytes.len() as u64) < size;
-    let text = String::from_utf8_lossy(&bytes);
-    let mut lines: Vec<&str> = text.split('\n').collect();
-    if from_end && start > 0 {
-        lines.remove(0);
-    }
-    if cut_at_the_end {
-        lines.pop();
-    }
-    Ok(lines.join("\n"))
-}
-
-/// The objects of the lines that are some.
-fn records(text: &str) -> impl Iterator<Item = Value> {
-    text.split('\n').filter_map(json::parse).filter(Value::is_object)
 }
 
 /// The text parts of a message's content, one a line.
