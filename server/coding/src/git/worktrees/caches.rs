@@ -36,7 +36,7 @@ fn written_at(file: &Path) -> f64 {
     fs::symlink_metadata(file).and_then(|found| found.modified()).map_or(0.0, ms)
 }
 
-fn is_tagged(folder: &Path) -> bool {
+pub(super) fn is_tagged(folder: &Path) -> bool {
     let tag = folder.join("CACHEDIR.TAG");
     let mut start = [0; CACHE_TAG.len()];
     let regular = fs::symlink_metadata(&tag).is_ok_and(|found| found.is_file());

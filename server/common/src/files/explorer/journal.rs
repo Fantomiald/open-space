@@ -105,6 +105,9 @@ pub fn write_note(folder: &Path, name: &str, text: &str, version: Option<&str>) 
         if Some(current.version.as_str()) != version {
             return Ok((false, current));
         }
+        if String::from_utf8(fs::read(&found.file).map_err(said)?).is_err() {
+            return Err(st().files.not_utf8.to_owned());
+        }
         fs::write(&found.file, text).map_err(said)?;
     } else {
         // only where nothing is: a note created by someone else in between is not overwritten (the write fails instead)

@@ -319,6 +319,8 @@ pub struct Worktree {
     pub revived: fn(&str) -> String,
     pub borrowed: fn(&str) -> String,
     pub folder_gone: fn(&str, &str) -> String,
+    pub folder_kept: fn(&str, &[String]) -> String,
+    pub folder_unread: fn(&str, &str) -> String,
     pub wait_turn: fn(&str) -> String,
     pub nothing_to_merge: &'static str,
     pub not_isolated: &'static str,
@@ -406,6 +408,7 @@ pub struct Files {
     pub missing: fn(&str) -> String,
     pub bad_name: fn(&str) -> String,
     pub taken: fn(&str) -> String,
+    pub not_utf8: &'static str,
     pub too_big: &'static str,
     pub outside: &'static str,
 }
@@ -856,7 +859,10 @@ pub struct Messengers {
     pub question: fn(&str, &str) -> String,
     pub keys: fn(&str, &[String], &str) -> String,
     pub keys_in_page: fn(&str, &[String]) -> String,
-    pub keys_given: fn(&[String], &[String]) -> String,
+    pub keys_by_form: fn(&str, &[String], &str) -> String,
+    pub key_form: MessengersKeyForm,
+    pub key_in_form: &'static str,
+    pub keys_given: fn(&[String], &[String], &str) -> String,
     pub key_count: fn(f64) -> String,
     pub key_refused: &'static str,
     pub key_gone: &'static str,
@@ -896,6 +902,7 @@ pub struct Messengers {
     pub session_gone: &'static str,
     pub files_sent: fn(&[String]) -> String,
     pub file_too_large: &'static str,
+    pub file_not_taken: fn(&str, &str, &str) -> String,
     pub agent_silent: &'static str,
     pub agent_failed: &'static str,
     pub not_linked: &'static str,
@@ -924,6 +931,7 @@ pub struct Messengers {
     pub reset: &'static str,
     pub help: &'static str,
     pub commands: MessengersCommands,
+    pub command_text: &'static str,
     pub use_mac_apps: &'static str,
     pub connect_tool: &'static str,
 }
@@ -940,8 +948,15 @@ pub struct MessengersGo {
     pub yes: &'static str,
     pub no: &'static str,
     pub noted: &'static str,
-    pub given: fn(&str) -> String,
-    pub refused: fn(&str) -> String,
+    pub given: fn(&str, &str) -> String,
+    pub refused: fn(&str, &str) -> String,
+}
+
+pub struct MessengersKeyForm {
+    pub open: fn(usize) -> &'static str,
+    pub title: fn(usize) -> &'static str,
+    pub give: &'static str,
+    pub cancel: &'static str,
 }
 
 pub struct MessengersStates {
@@ -1014,6 +1029,7 @@ impl MessengersCommands {
 pub struct Devices {
     pub title: &'static str,
     pub asks: fn(&str) -> String,
+    pub key_not_kept: fn(&str) -> String,
     pub twice: &'static str,
     pub linked: fn(&str) -> String,
     pub refused: fn(&str) -> String,

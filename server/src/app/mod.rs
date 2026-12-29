@@ -268,7 +268,7 @@ impl App {
             computers: None,
             computer_support: None,
             version: None,
-            boot: None,
+            boot: Some(hub.boot.clone()),
             device: None,
             android_support: None,
             ios_folders: None,
@@ -290,14 +290,9 @@ impl App {
         let app = self.clone();
         let page = page.clone();
         spawn_local(async move {
-            match page.device_id().filter(|_| page.computer()).map(str::to_owned) {
-                // a linked computer sends again what it never saw taken: applied once (base/once.rs)
-                Some(device_id) => {
-                    let took = |mid: &str| app.hub.send(&page, OwnMessage::Took { mid: mid.to_owned() });
-                    app.once.apply(&device_id, &raw, app.receive(&page, &raw, message), took).await;
-                }
-                None => app.receive(&page, &raw, message).await,
-            }
+            let sender = page.device_id().unwrap_or_default().to_owned();
+            let took = |mid: &str| app.hub.send(&page, OwnMessage::Took { mid: mid.to_owned() });
+            app.once.apply(&sender, &raw, app.receive(&page, &raw, message), took).await;
         });
     }
 

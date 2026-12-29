@@ -2,10 +2,12 @@
 
 use std::path::Path;
 
-use shared::types::{BranchNews, OfficeEvent, WorktreeInfo};
+use shared::types::{BranchNews, OfficeEvent, OwnMessage, ToastKind, WorktreeInfo};
 
 use super::check_free;
-use crate::git::worktrees::{BranchNote, branch_status, check_on_branch, commit_work, delete_branch, drop_branch, remove_worktree, set_branch_note};
+use crate::git::worktrees::{
+    BranchNote, branch_status, check_on_branch, commit_work, delete_branch, drop_branch, forget_conversation, local_files, remove_worktree, set_branch_note,
+};
 use crate::i18n::st;
 use crate::sessions::manager::SessionManager;
 use crate::sessions::session::Session;
@@ -43,16 +45,33 @@ impl SessionManager {
         if !worktree.borrowed {
             self.archive_worktree(main_root, Path::new(root), branch).await;
         }
-        remove_worktree(main_root, Path::new(root), !merged).await.map_err(|error| error.0)?;
-        match delete_branch(main_root, branch, merged.then_some(base)).await {
-            Ok(true) => {}
-            Ok(false) => self.deps.log(&format!("kept the branch {branch}: it has commits that are not in {base}")),
-            Err(error) => self.deps.log(&format!("cannot delete the branch {branch}: {}", error.0)),
+        let kept = if merged { self.kept_for_local_files(Path::new(root)).await } else { None };
+        if kept.is_some() {
+            forget_conversation(main_root, branch).await;
+        } else {
+            remove_worktree(main_root, Path::new(root), !merged).await.map_err(|error| error.0)?;
+            match delete_branch(main_root, branch, merged.then_some(base)).await {
+                Ok(true) => {}
+                Ok(false) => self.deps.log(&format!("kept the branch {branch}: it has commits that are not in {base}")),
+                Err(error) => self.deps.log(&format!("cannot delete the branch {branch}: {}", error.0)),
+            }
         }
         self.move_transcripts(&info, &info.cwd, home).await;
         session.relocate(home, None)?;
         session.announce(OfficeEvent::Branch { what, branch: branch.clone(), base: base.clone(), behind: None });
+        if let Some(text) = kept {
+            session.announce(OfficeEvent::Note { text });
+        }
         Ok(())
+    }
+
+    async fn kept_for_local_files(&self, root: &Path) -> Option<String> {
+        let folder = root.to_string_lossy();
+        match local_files(root).await {
+            Ok(files) if files.is_empty() => None,
+            Ok(files) => Some((st().worktree.folder_kept)(&folder, &files)),
+            Err(error) => Some((st().worktree.folder_unread)(&folder, &error.0)),
+        }
     }
 
     /// What becomes of a switched off session's branch: thrown away when asked; kept when it holds work (what is left
@@ -81,6 +100,13 @@ impl SessionManager {
                     self.archive_worktree(main_root, root, branch).await;
                 }
                 let status = branch_status(root, base).await.ok();
+                if let Some(text) = self.kept_for_local_files(root).await {
+                    commit_work(root, &info.name).await?;
+                    set_branch_note(main_root, branch, &note).await?;
+                    session.announce(OfficeEvent::Note { text: text.clone() });
+                    self.tell(OwnMessage::Toast { kind: ToastKind::Info, text, r#ref: None, back: None });
+                    return Ok(());
+                }
                 self.deps.before_worktree_removal(&info.id);
                 // what cannot be read is kept, rather than lost
                 if status.is_none_or(|status| status.ahead.0 > 0.0 || status.dirty.0 > 0.0) {

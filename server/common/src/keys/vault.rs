@@ -47,6 +47,7 @@ struct Entry {
     scope: VaultScope,
     /// as written in the file; None until sealed (or when sealing failed: kept in memory only)
     sealed: Option<String>,
+    refused: bool,
     /// None when it could not be opened
     value: Option<Secret>,
     /// the projects where it is handed to a session without asking ("always for this project")
@@ -75,6 +76,8 @@ pub struct Found {
     pub allowed: bool,
 }
 
+type Refusal = Rc<dyn Fn(&str)>;
+
 pub struct Vault {
     storage: KeysStorage,
     file: PathBuf,
@@ -89,6 +92,7 @@ pub struct Vault {
     sealing: watch::Sender<usize>,
     failure: RefCell<Option<String>>,
     on_change: RefCell<Option<Rc<dyn Fn()>>>,
+    on_refusal: RefCell<Option<Refusal>>,
 }
 
 fn strings(raw: Option<&Value>) -> Vec<String> {
@@ -156,7 +160,7 @@ fn parse_entry(raw: Value) -> Option<Entry> {
     for known in ["id", "name", "scope", "sealed", "allowed", "usedIn", "lastUsed"] {
         rest.shift_remove(known);
     }
-    Some(Entry { id, name, scope, sealed: Some(sealed), value: None, allowed, used_in, last_used, rest })
+    Some(Entry { id, name, scope, sealed: Some(sealed), refused: false, value: None, allowed, used_in, last_used, rest })
 }
 
 impl Entry {
@@ -214,6 +218,7 @@ impl Vault {
             sealing: watch::Sender::new(0),
             failure: RefCell::default(),
             on_change: RefCell::default(),
+            on_refusal: RefCell::default(),
         })
     }
 
@@ -224,6 +229,10 @@ impl Vault {
     /// Called whenever a key is added, replaced, removed, or consented to.
     pub fn watch(&self, on_change: Box<dyn Fn()>) {
         *self.on_change.borrow_mut() = Some(on_change.into());
+    }
+
+    pub fn watch_refusals(&self, on_refusal: Box<dyn Fn(&str)>) {
+        *self.on_refusal.borrow_mut() = Some(on_refusal.into());
     }
 
     /// The keys, for the page: never their values.
@@ -248,6 +257,7 @@ impl Vault {
                 last_used: entry.last_used.clone(),
                 triggers: Some(triggers).filter(|triggers| !triggers.is_empty()),
                 unreadable: entry.value.is_none(),
+                unsaved: entry.refused,
             })
         });
         listed.collect()
@@ -355,6 +365,7 @@ impl Vault {
                         name: name.to_owned(),
                         scope,
                         sealed: None,
+                        refused: false,
                         value: Some(value.clone()),
                         allowed: vec![],
                         used_in: vec![],
@@ -381,13 +392,32 @@ impl Vault {
                     // replaced again meanwhile: the later value is sealed by its own turn
                     if let Some(entry) = vault.entries.borrow_mut().iter_mut().find(|entry| entry.id == id && entry.value.as_ref() == Some(&value)) {
                         entry.sealed = Some(sealed);
+                        entry.refused = false;
                     }
                     vault.write();
                 }
-                Err(why) => vault.failed(format!("the key {name} is kept in memory only: {why}")),
+                Err(why) => {
+                    vault.failed(format!("the key {name} is kept in memory only: {why}"));
+                    vault.refuse(&id, &name, &value);
+                }
             }
             vault.sealing.send_modify(|waiting| *waiting -= 1);
         });
+    }
+
+    fn refuse(&self, id: &str, name: &str, value: &Secret) {
+        {
+            let mut entries = self.entries.borrow_mut();
+            let Some(entry) = entries.iter_mut().find(|entry| entry.id == id && entry.value.as_ref() == Some(value)) else { return };
+            entry.sealed = None;
+            entry.refused = true;
+        }
+        self.write();
+        self.changed();
+        let on_refusal = self.on_refusal.borrow().clone();
+        if let Some(on_refusal) = on_refusal {
+            on_refusal(name);
+        }
     }
 
     /// Replaces the value of a key, wherever it is kept.

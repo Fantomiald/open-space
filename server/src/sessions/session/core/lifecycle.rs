@@ -388,10 +388,14 @@ impl Session {
 
     /// A trigger's run caps (0: none): past either, it is stopped and closed (its conversation stays in Resume).
     pub fn limit(&self, cost: f64, minutes: f64) {
+        self.limit_for(Caps { cost, minutes }, minutes * 60_000.0);
+    }
+
+    pub fn limit_for(&self, caps: Caps, left: f64) {
         {
             let mut inner = self.set();
-            inner.caps = Caps { cost, minutes };
-            inner.cap_left = minutes * 60_000.0;
+            inner.caps = caps;
+            inner.cap_left = left;
         }
         if !self.paused() {
             self.start_cap_clock();
@@ -414,6 +418,11 @@ impl Session {
         inner.cap_timer = Some(timer);
     }
 
+    pub fn cap_time_left(&self) -> f64 {
+        let inner = self.get();
+        if inner.cap_timer.is_some() { inner.cap_deadline - self.now() } else { inner.cap_left }
+    }
+
     pub(crate) fn stop_cap_clock(&self) {
         let now = self.now();
         let mut inner = self.set();
@@ -434,6 +443,7 @@ impl Session {
             inner.info.run_end = Some(RunEnd::Capped);
         }
         self.deps.stop_workers();
+        self.deps.on_capped(&note);
         tokio::task::spawn_local(self.close(Some(note)));
     }
 }

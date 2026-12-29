@@ -2,13 +2,13 @@
 
 [Français](telegram.fr.md) · [Guide index](README.md)
 
-A Telegram bot you create tells you when a session needs you, with buttons to answer, when it is done, and sends you its files. You can also write to it in plain words. Telegram is the only outgoing connection Snowkite makes, and only once you add a bot.
+A Telegram bot you create tells you when a session needs you, with buttons to answer, when it is done, and sends you its files. You can also write to it in plain words. Snowkite only reaches Telegram once you add a bot. For Discord and Slack, see [Discord and Slack bots](discord-slack.md).
 
 ## Adding a bot
 
 1. In Telegram, open @BotFather and send `/newbot`. It asks for a name, then a username ending in `bot`.
 2. Copy the token it gives you (a long string like `123456789:AAH…`).
-3. In Snowkite, open **Settings > Automatons and connections**, click **Link Telegram** and paste the token.
+3. In Snowkite, open **Settings > Automatons and connections**, click **Telegram** (or **Add a bot**) and paste the token.
 
 The token stays on this computer, in `messengers.json` under `OFFICE_DIR`, readable by your account only. It is never shown again. You can add 10 bots at most.
 

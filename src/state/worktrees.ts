@@ -49,7 +49,9 @@ export function branchCard(session: SessionInfo, snoozed: string | undefined): B
 }
 
 /** Switching off an isolated session asks what becomes of its branch when it has work on it (or when that is not known yet). */
-export const asksBeforeSwitchingOff = (session: SessionInfo) => !!session.worktree && (!session.worktree.status || hasNews(session.worktree.status));
+export const asksBeforeSwitchingOff = (session: SessionInfo) => !!session.worktree && (!session.worktree.status || hasNews(session.worktree.status) || !!session.worktree.status.localFiles?.length);
+
+export const shownFiles = (files: readonly string[]) => `${files.slice(0, 5).join(', ')}${files.length > 5 ? '…' : ''}`;
 
 /** Where a session's folder is for the user: the main checkout's folder for one in a worktree (made by Snowkite or not), not the worktree. */
 export const shownFolder = (session: SessionInfo) => session.worktree?.home ?? session.checkout ?? session.cwd;
@@ -89,8 +91,11 @@ export const checkedByDefault = (lines: readonly BranchLine[]) => new Set(lines.
 
 export const keyOf = (line: BranchLine) => `${line.row.branch}\u0000${line.row.folder ?? ''}`;
 
-/** What cleaning the checked lines would lose: commits not merged, files with changes not committed. */
-export function loss(lines: readonly BranchLine[], checked: ReadonlySet<string>): { commits: number; files: number } {
+export function loss(lines: readonly BranchLine[], checked: ReadonlySet<string>): { commits: number; files: number; unknown: boolean } {
   const chosen = lines.filter((line) => checked.has(keyOf(line)));
-  return { commits: chosen.reduce((sum, line) => sum + line.row.ahead, 0), files: chosen.reduce((sum, line) => sum + line.row.dirty, 0) };
+  return {
+    commits: chosen.reduce((sum, line) => sum + line.row.ahead, 0),
+    files: chosen.reduce((sum, line) => sum + line.row.dirty + (line.row.localFiles?.length ?? 0), 0),
+    unknown: chosen.some((line) => line.row.unread),
+  };
 }

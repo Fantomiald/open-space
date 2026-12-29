@@ -2624,6 +2624,7 @@ dl.cp-keys { gap: 0; }
 .cp-keys__pill { display: inline-flex; align-items: center; max-width: 12rem; min-height: var(--badge-height); padding: 0 var(--space-2); border: var(--border-width) solid var(--color-border); border-radius: 999px; background: var(--color-surface-sunken); font-size: var(--text-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cp-keys__pill[data-scope='all'] { border-color: var(--color-accent); background: var(--color-accent-soft); }
 .cp-keys__used { color: var(--color-text-muted); }
+.cp-keys__used[data-unsaved] { color: var(--color-error); }
 .cp-keys__when { white-space: nowrap; color: var(--color-text-muted); }
 .cp-keys__when[data-stale='true'] { color: var(--tone-permission); }
 .cp-keys__actions { text-align: right; white-space: nowrap; }

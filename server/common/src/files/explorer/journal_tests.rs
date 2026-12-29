@@ -73,6 +73,17 @@ fn saves_a_note_made_from_its_current_version() {
     assert_eq!(fs::read_to_string(folder.join("meadow.md")).unwrap(), "# Meadow\n- from Claude\n", "not overwritten");
 }
 
+/// a note in another encoding is never written over
+#[test]
+fn a_note_not_in_utf8_is_not_written_over() {
+    let board = board();
+    let before = b"# Caf\xe9\n";
+    fs::write(board.folder.join("meadow.md"), before).unwrap();
+    let version = read_note(&board.folder, "meadow.md").unwrap().version;
+    assert!(write_note(&board.folder, "meadow.md", "# Changed\n", Some(&version)).is_err());
+    assert_eq!(fs::read(board.folder.join("meadow.md")).unwrap(), before);
+}
+
 /// creates a note and its folder, but never over an existing one
 #[test]
 fn creates_a_note_and_its_folder() {

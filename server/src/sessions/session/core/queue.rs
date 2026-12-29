@@ -45,7 +45,17 @@ impl Session {
                 inner.info.first_message = Some(text::slice(&clean, 0, Some(MAX_FIRST_MESSAGE as i64)));
             }
             let id = random_id();
-            let queued = QueuedMessage { id: id.clone(), text: clean, images: count(images.len()), files: count(files.len()), handoff: None, relay: None, quiet };
+            let queued = QueuedMessage {
+                id: id.clone(),
+                text: clean,
+                images: count(images.len()),
+                files: count(files.len()),
+                handoff: None,
+                relay: None,
+                quiet,
+                kept_images: self.keep_images(&images),
+                kept_files: files.clone(),
+            };
             if !images.is_empty() {
                 inner.queued_images.insert(id.clone(), images);
             }
@@ -156,18 +166,38 @@ impl Session {
         }
     }
 
-    /// Called at startup: the pictures and files of the queued messages were kept in memory only. The messages go without
-    /// them, one left with nothing is dropped, and the thread says how many were lost.
-    pub fn drop_lost_attachments(&self) {
+    pub(crate) fn keep_images(&self, images: &[ImageUpload]) -> Vec<String> {
+        images.iter().filter_map(|image| self.deps.save_image(image).ok()).collect()
+    }
+
+    pub fn restore_attachments(&self) {
         let queued = self.get().info.queued.clone().unwrap_or_default();
-        let lost: f64 = queued.iter().map(|message| message.images.map_or(0.0, |num| num.0) + message.files.map_or(0.0, |num| num.0)).sum();
-        if lost == 0.0 {
-            return;
+        let number = |count: Option<Num>| count.map_or(0.0, |num| num.0);
+        let mut lost = 0.0;
+        let mut left = Vec::new();
+        for mut message in queued {
+            let asked = number(message.images) + number(message.files);
+            let images: Vec<ImageUpload> = message.kept_images.iter().filter_map(|name| self.deps.kept_image(name)).collect();
+            let files: Vec<String> = message.kept_files.iter().filter(|id| self.deps.upload_path(id).is_some()).cloned().collect();
+            lost += (asked - (images.len() + files.len()) as f64).max(0.0);
+            if message.text.is_empty() && images.is_empty() && files.is_empty() {
+                continue;
+            }
+            (message.images, message.files) = (count(images.len()), count(files.len()));
+            let mut inner = self.set();
+            if !images.is_empty() {
+                inner.queued_images.insert(message.id.clone(), images);
+            }
+            if !files.is_empty() {
+                inner.queued_files.insert(message.id.clone(), files);
+            }
+            left.push(message);
         }
-        let kept: Vec<_> = queued.into_iter().filter(|message| !message.text.is_empty()).map(|message| QueuedMessage { images: None, files: None, ..message }).collect();
-        self.set().info.queued = (!kept.is_empty()).then_some(kept);
-        self.note((st().sessions.queued_attachments_lost)(lost));
-        self.publish();
+        self.set().info.queued = (!left.is_empty()).then_some(left);
+        if lost > 0.0 {
+            self.note((st().sessions.queued_attachments_lost)(lost));
+            self.publish();
+        }
     }
 
     /// Its folder is being made (a worktree of its own): it shows as starting, with `note` in the thread, and what is sent

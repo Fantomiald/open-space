@@ -2,6 +2,7 @@
 
 use super::{SIZE, drawn, shape, sized};
 use rune::{Color, El, Icon, el, icon};
+use snowkite_core::protocol::MessengerKind;
 
 /// The logos of the catalog's agents, by their id in it.
 macro_rules! logos {
@@ -167,15 +168,34 @@ pub enum ChatApp {
     Discord,
 }
 
+impl ChatApp {
+    pub fn of(kind: &MessengerKind) -> Self {
+        match kind {
+            MessengerKind::Discord => Self::Discord,
+            MessengerKind::Slack => Self::Slack,
+            _ => Self::Telegram,
+        }
+    }
+
+    /// `--brand-<app>`
+    pub fn color(self) -> Color {
+        Color::srgb(match self {
+            Self::Telegram => 0x26a5e4,
+            Self::Slack => 0x4a154b,
+            Self::Discord => 0x5865f2,
+        })
+    }
+}
+
 /// A chat app's mark, white in a tile of its colour, `size` points.
 pub fn chat_app(app: ChatApp, size: f32) -> El {
-    let (shape, ground) = match app {
-        ChatApp::Telegram => (shape!("brand-telegram"), 0x26a5e4),
-        ChatApp::Slack => (shape!("brand-slack"), 0x4a154b),
-        ChatApp::Discord => (shape!("brand-discord"), 0x5865f2),
+    let shape = match app {
+        ChatApp::Telegram => shape!("brand-telegram"),
+        ChatApp::Slack => shape!("brand-slack"),
+        ChatApp::Discord => shape!("brand-discord"),
     };
     let mark = icon(shape, size * 0.76).color(Color::WHITE);
-    el().size(size, size).center().radius(6.0).fill(Color::srgb(ground)).child(mark).a11y_hidden()
+    el().size(size, size).center().radius(6.0).fill(app.color()).child(mark).a11y_hidden()
 }
 
 /// Snowkite's own mark, `size` points.

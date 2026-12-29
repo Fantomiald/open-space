@@ -1,10 +1,12 @@
 //! What a name typed on a phone means, and what a wait says with the buttons under it: no state.
 
+use std::sync::LazyLock;
+
 use fancy_regex::Regex;
-use serde::Serialize;
 use shared::{
+    accounts::messengers::messenger_name,
     lists::session_names::display_name,
-    types::{PermissionDecision, PermissionPrompt, Question, SessionInfo},
+    types::{MessengerKind, PermissionDecision, PermissionPrompt, Question, SessionInfo},
 };
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
@@ -12,6 +14,7 @@ use crate::{
     base::text,
     claude::stream::diffs::WholeRequest,
     i18n::st,
+    messengers::chat::Button,
     sessions::activity::{CONNECT_TOOL_TOOL, KEEP_SIGNED_IN_TOOL, SWITCH_BROWSER_TOOL, USE_MAC_APPS_TOOL, WITH_APPROVAL_TOOL},
 };
 
@@ -27,18 +30,27 @@ pub fn is_bot_command(name: &str) -> bool {
     name == "start" || COMMANDS.contains(&name)
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Button {
-    pub text: String,
-    pub callback_data: String,
-}
-
 /// What a wait or a go says and the buttons under it; `raw`: sent as written, as a Markdown link would hide its address.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Draft {
     pub text: String,
     pub buttons: Vec<Vec<Button>>,
     pub raw: bool,
+}
+
+/// The commands typed with a name after them.
+pub const NAMED_COMMANDS: [&str; 7] = ["run", "new", "stop", "remote", "follow", "mute", "unfollow"];
+
+static COMMAND_WORDS: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"(^|[\s?])/({})\b", COMMANDS.join("|"))).expect("a pattern of ours"));
+
+/// A text of ours with its commands as they are typed in the app: `/new` is `/snowkite new` in Slack.
+pub fn typed(said: &str, command: &str) -> String {
+    if command == "/" { said.to_owned() } else { COMMAND_WORDS.replace_all(said, format!("${{1}}{command}${{2}}")).into_owned() }
+}
+
+/// A text of ours that names Telegram, for another app.
+pub fn in_app(said: &str, kind: &MessengerKind) -> String {
+    said.replace("Telegram", messenger_name(kind))
 }
 
 /// `@name` in a text, any case, not inside a longer name (`@Sam` but not `@Samuel` nor `me@sam.dev`).
@@ -133,12 +145,29 @@ fn tool_words(tool: &str) -> &str {
     }
 }
 
+/// Who waits, with the trigger that started it.
+fn who(session: &SessionInfo) -> String {
+    let name = display_name(&session.name, session.title.as_deref());
+    session.trigger.as_ref().map_or_else(|| name.to_owned(), |trigger| format!("{name} ({})", trigger.name))
+}
+
+/// A request for keys where they are given in a form of `fields` lines at most; None when it asks for none.
+pub fn keys_by_form(session: &SessionInfo, wait: &PermissionPrompt, choice: &str, fields: usize) -> Option<Draft> {
+    let words = &st().messengers;
+    let names = wait.secrets.as_ref().filter(|names| !names.is_empty())?;
+    let who = who(session);
+    if names.len() > fields {
+        return Some(Draft { text: (words.keys_in_page)(&who, names), ..Draft::default() });
+    }
+    let open = Button { text: (words.key_form.open)(names.len()).to_owned(), callback_data: format!("k:{choice}") };
+    Some(Draft { text: (words.keys_by_form)(&who, names, &wait.detail), buttons: vec![vec![open]], raw: false })
+}
+
 /// What a session waits for, as a message and its buttons (`choice`: the random id the buttons carry). `whole`: a
 /// permission with all of its input; `at`: which of its questions it is at.
 pub fn wait_message(session: &SessionInfo, wait: &PermissionPrompt, choice: &str, whole: Option<&WholeRequest>, at: usize) -> Draft {
     let words = &st().messengers;
-    let name = display_name(&session.name, session.title.as_deref());
-    let who = session.trigger.as_ref().map_or_else(|| name.to_owned(), |trigger| format!("{name} ({})", trigger.name));
+    let who = who(session);
     let plain = |text| Draft { text, ..Draft::default() };
     // no buttons: the values come as a reply to this message; keys of the vault are handed over in the page only
     if let Some(secrets) = &wait.secrets {

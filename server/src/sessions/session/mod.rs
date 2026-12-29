@@ -75,6 +75,9 @@ pub trait SessionDeps {
     fn allowed_directory(&self, cwd: &str) -> Option<String>;
     /// stores a picture sent by the user and returns its name
     fn save_image(&self, image: &ImageUpload) -> Result<String, String>;
+    fn kept_image(&self, _name: &str) -> Option<ImageUpload> {
+        None
+    }
     /// how many claude processes are alive across all sessions
     fn live_count(&self) -> usize;
     fn max_live(&self) -> usize;
@@ -88,9 +91,16 @@ pub trait SessionDeps {
     }
     /// what an answer cost, and its model when it has no price
     fn on_spend(&self, _dollars: f64, _uncounted: Option<&str>) {}
+    fn past_cap(&self) -> Option<bool> {
+        None
+    }
+    fn on_capped(&self, _note: &str) {}
     /// the session's account says nothing of what an answer used until it is finished
     fn settles(&self) -> bool {
         false
+    }
+    fn over_budget(&self) -> Option<String> {
+        None
     }
     /// the session runs on a model on this computer: it costs nothing
     fn costless(&self) -> bool {

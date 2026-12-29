@@ -327,7 +327,7 @@
   },
   {
    "name": "send_file",
-   "description": "Sends a file to the user's chat (a screenshot, a video, a PDF) right now: its absolute path, inside the folders Snowkite allows or a file a session sent. For a one-off \"send me this on Telegram\"; never make a trigger for it.",
+   "description": "Sends a file to the user's chat (a screenshot, a video, a PDF) right now: its absolute path, inside the folders Snowkite allows or a file a session sent. For a one-off \"send me this on Telegram\" (or Discord, Slack); never make a trigger for it.",
    "inputSchema": {
     "type": "object",
     "properties": {

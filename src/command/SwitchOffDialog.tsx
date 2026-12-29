@@ -7,6 +7,7 @@ import { BranchName } from './BranchCard.tsx';
 import { KeepIcon, MergeIcon, RemoveIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { displayName } from '../state/queue.ts';
+import { hasNews, shownFiles } from '../state/worktrees.ts';
 
 /**
  * Switching off a session whose branch has work on it: what is there, and three ways out. Merge then switch off (the
@@ -22,6 +23,8 @@ export function SwitchOffDialog({ session, onClose }: { session: SessionInfo; on
   if (!worktree) return null;
   const words = t.branches.switchOff;
   const status = worktree.status;
+  const localFiles = status?.localFiles ?? [];
+  const merges = branches && (!status || hasNews(status));
   const switchOff = (branch: 'merge' | 'keep' | 'discard') => {
     // not sent (nothing connected there): the question stays, the session too
     if (!send({ t: 'forget', sessionId: session.id, branch })) return;
@@ -32,17 +35,18 @@ export function SwitchOffDialog({ session, onClose }: { session: SessionInfo; on
   const busy = backgroundWork(session);
   return (
     <Modal title={words.title(displayName(session))} onClose={onClose}>
-      <p className="cp-muted">{words.branch} <BranchName name={worktree.branch} />{words.has(status?.ahead ?? 0, status?.dirty ?? 0)}</p>
+      <p className="cp-muted">{words.branch} <BranchName name={worktree.branch} />{status && !hasNews(status) ? words.nothing : words.has(status?.ahead ?? 0, status?.dirty ?? 0)}</p>
+      {localFiles.length > 0 && <p className="cp-muted">{t.branches.localFiles(shownFiles(localFiles))}</p>}
       {busy.length > 0 && <p className="cp-muted">{t.session.detail.stopsWith(busy.join(', '))}</p>}
       {worktree.borrowed && <p className="cp-muted">{words.desktop}</p>}
       <div className="cp-choices">
-        {branches && (
+        {merges && (
           <button type="button" className="cp-choice" data-variant="primary" data-autofocus onClick={() => switchOff('merge')}>
             <MergeIcon /><strong>{words.merge}</strong><span>{words.mergeText(worktree.base)}</span>
           </button>
         )}
-        <button type="button" className="cp-choice" data-autofocus={!branches || undefined} onClick={() => switchOff('keep')}>
-          <KeepIcon /><strong>{words.keep}</strong><span>{words.keepText}</span>
+        <button type="button" className="cp-choice" data-autofocus={!merges || undefined} onClick={() => switchOff('keep')}>
+          <KeepIcon /><strong>{localFiles.length ? words.keepFolder : words.keep}</strong><span>{localFiles.length ? words.keepFolderText : words.keepText}</span>
         </button>
         {branches && (
           <button type="button" className="cp-choice" data-variant="danger" onClick={() => switchOff('discard')}>

@@ -93,6 +93,7 @@ fn asks_before_switching_off_only_with_work_on_the_branch() {
     assert!(asks_before_switching_off(&isolated("wait", json!({ "status": status(json!({ "dirty": 1 })) }))));
     assert!(!asks_before_switching_off(&isolated("wait", json!({ "status": status(json!({})) }))));
     assert!(asks_before_switching_off(&isolated("wait", json!({}))), "not known yet: asked");
+    assert!(asks_before_switching_off(&isolated("wait", json!({ "status": status(json!({ "localFiles": [".env"] })) }))), "files only its folder has");
     assert!(!asks_before_switching_off(&session("Lina", "wait", json!({}))));
     assert_eq!(shown_folder(&session("Lina", "wait", json!({ "cwd": ROOT, "worktree": worktree(json!({})) }))), "/work/garden");
 }
@@ -137,9 +138,9 @@ fn checks_the_merged_branches_nobody_works_on() {
     let mut checked = checked_by_default(&lines);
     let branches: Vec<&str> = lines.iter().filter(|line| checked.contains(&key_of(line))).map(|line| line.row.branch.as_str()).collect();
     assert_eq!((branches, checked.len()), (vec!["os/zoe-hero", "os/hugo-migration"], 2));
-    assert_eq!(loss(&lines, &checked), Loss { commits: 0, files: 0 });
+    assert_eq!(loss(&lines, &checked), Loss { commits: 0, files: 0, unknown: false });
     checked.extend([key_of(&lines[3]), key_of(&lines[4])]);
-    assert_eq!(loss(&lines, &checked), Loss { commits: 2, files: 4 });
+    assert_eq!(loss(&lines, &checked), Loss { commits: 2, files: 4, unknown: false });
 }
 
 /// a worktree still in use (Claude Code in a terminal) is locked, and never checked

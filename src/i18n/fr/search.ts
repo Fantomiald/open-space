@@ -61,7 +61,7 @@ export const search = {
     rewind: 'semaine bilan stats heatmap',
     board: 'journal tableau blanc notes',
     tidyWindows: 'grille mosaïque docker flottantes aligner',
-    automata: 'déclencheurs cron webhook robots réglages telegram connexions',
+    automata: 'déclencheurs cron webhook robots réglages telegram discord slack messagerie connexions',
     recap: 'récap retour absence résumé nuit matin',
     newAutomaton: 'créer déclencheur cron webhook robot',
     shortcuts: 'clavier touches',

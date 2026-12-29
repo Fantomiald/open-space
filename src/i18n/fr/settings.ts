@@ -47,6 +47,7 @@ export const settings = {
     automata: (count: number) => `${count} automates`,
     never: 'jamais',
     unused: 'pas encore utilisée',
+    unsaved: 'refusée par le trousseau: perdue à la fermeture',
     replace: 'Remplacer',
     remove: 'Supprimer',
     removeLinked: (name: string, count: number) => `Supprimer ${name} ? ${count > 1 ? `${count} automates s’en servent et ne partiront` : 'Un automate s’en sert et ne partira'} plus sans elle.`,

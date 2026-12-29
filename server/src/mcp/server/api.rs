@@ -258,12 +258,12 @@ pub trait OpenSpaceApi {
     fn mods(&self) -> Vec<ModInfo>;
     /// a new mod's folder, and the session that writes it as the Mods panel makes them unless `by_session` is false (the
     /// caller writes it)
-    fn create_mod<'a>(&'a self, request: &'a str, by_session: bool, from_run: bool) -> ApiFuture<'a, CreatedMod>;
+    fn create_mod<'a>(&'a self, request: &'a str, by_session: bool, by_run: Option<&'a str>) -> ApiFuture<'a, CreatedMod>;
     /// the rules for writing a mod (the mods folder's CLAUDE.md)
     fn mod_guide(&self) -> String;
     /// the change asked of a mod, to its open session or a new one in its folder (that session's id); None when there is no
     /// such mod
-    fn edit_mod<'a>(&'a self, id: &'a str, request: &'a str, from_run: bool) -> ApiFuture<'a, Option<String>>;
+    fn edit_mod<'a>(&'a self, id: &'a str, request: &'a str, by_run: Option<&'a str>) -> ApiFuture<'a, Option<String>>;
     /// keeps these dashboards of mods (Preferences.dashboards), every page shown them at once
     fn save_dashboards(&self, dashboards: Vec<Dashboard>) -> ApiFuture<'_, ()>;
     fn save_list_sections(&self, sections: ListSections) -> ApiFuture<'_, ()>;
@@ -343,7 +343,7 @@ pub trait OpenSpaceApi {
     fn team_runs(&self) -> Vec<TeamRun>;
     fn save_team<'a>(&'a self, id: Option<&'a str>, raw: Json) -> ApiFuture<'a, Result<Team, TeamError>>;
     /// `auto`: an automaton's run launches it, it closes by itself once done
-    fn launch_team<'a>(&'a self, id: &'a str, task: &'a str, account: Option<&'a str>, choices: Vec<LaunchChoice>, auto: bool) -> ApiFuture<'a, TeamRun>;
+    fn launch_team<'a>(&'a self, id: &'a str, task: &'a str, account: Option<&'a str>, choices: Vec<LaunchChoice>, by_run: Option<&'a str>) -> ApiFuture<'a, TeamRun>;
     /// the team run a session belongs to, and who it is in it (the lead, or a member id)
     fn team_of(&self, session_id: &str) -> Option<(TeamRun, String)>;
     fn team_status(&self, run_id: &str) -> Value;

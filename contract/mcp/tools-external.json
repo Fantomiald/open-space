@@ -1284,7 +1284,7 @@
   },
   {
    "name": "notify",
-   "description": "Writes a short text to the user on their phone (Telegram), right now: a question you need answered while they are away, or news they asked for. From a session, their reply to it comes back to you as a message; from the external program it does not, the text is plain. Not for what Snowkite already tells them (your permissions, the end of your turn).",
+   "description": "Writes a short text to the user in their chat app (Telegram, Discord or Slack), right now: a question you need answered while they are away, or news they asked for. From a session, their reply to it comes back to you as a message; from the external program it does not, the text is plain. Not for what Snowkite already tells them (your permissions, the end of your turn).",
    "inputSchema": {
     "type": "object",
     "properties": {

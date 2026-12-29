@@ -346,8 +346,7 @@ test('runs and pipelines wait for a place when all are taken, the user keeps the
   const first = await runsOf(page, trigger.id, 'the first to start', (run) => run.outcome === 'started');
   await page.wait('partial', { sessionId: first.sessionId });
 
-  // answered only once it has its place
-  const second = call();
+  assert.deepEqual(await call(), [202, { outcome: 'seat' }]);
   const waiting = await runsOf(page, trigger.id, 'the second to wait', (run) => run.outcome === 'seat');
   assert.deepEqual([waiting.places, waiting.sessionId], [1, undefined]);
   const places = await page.wait('places', { max: 3, shared: 1, locked: true, waiting: [{ title: 'Chore' }] });
@@ -364,7 +363,6 @@ test('runs and pipelines wait for a place when all are taken, the user keeps the
   await page.wait('ev', { sessionId: session.id, ev: { k: 'end', ok: true } }, from);
 
   page.send({ t: 'close', sessionId: first.sessionId! });
-  assert.deepEqual(await second, [202, { outcome: 'started' }]);
   const started = await runsOf(page, trigger.id, 'the second to start', (run) => run.id === waiting.id && run.outcome === 'started');
   await page.wait('partial', { sessionId: started.sessionId });
   // its turn over, it lets its place to the oldest waiting

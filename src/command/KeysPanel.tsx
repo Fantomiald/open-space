@@ -118,7 +118,7 @@ function KeyRow({ stored, replace }: { stored: StoredKey; replace: () => void })
     <tr>
       <KeyName name={stored.name} />
       <td className="cp-keys__scope"><span className="cp-keys__pill" data-scope={stored.scope} title={stored.scope === 'project' ? homeRelative(stored.owner ?? '') : undefined}>{owner}</span></td>
-      <td className="cp-keys__used">{usedBy}</td>
+      <td className="cp-keys__used" data-unsaved={stored.unsaved}>{stored.unsaved ? words.unsaved : usedBy}</td>
       <td className="cp-keys__when" data-stale={isStale(stored, now)} title={stored.lastUsed?.by}>{stored.lastUsed ? formatAgo(now - stored.lastUsed.at) : words.never}</td>
       <td className="cp-keys__actions">
         <Tooltip text={words.replace}><button type="button" className="cp-icon-button" data-size="small" aria-label={words.replace} onClick={replace}><PencilIcon /></button></Tooltip>

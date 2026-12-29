@@ -18,14 +18,17 @@ use snowkite_core::state::desk::{self, SettingsSection, Toast as ToastState, Toa
 use snowkite_core::state::list::labels::{Words, background_work};
 use snowkite_core::state::list::queue::{AttentionKind, agent_on, attention_kind, attention_queue, display_name, is_working};
 use snowkite_core::state::list::status::not_hidden;
+use snowkite_core::state::list::worktrees::{has_news, shown_files};
 use snowkite_core::state::store::{self, Connection, scope};
 use snowkite_core::state::thread::cache::{CacheAlert, CacheAlertKind, CachePrefs, due_cache_alerts};
 use snowkite_core::words::t;
 
+use crate::desktop::background::unsaved_words;
 use crate::desktop::update as updater;
 use crate::kit::shown::progress;
 use crate::kit::{Button, Dialog, Tone, icon_button};
 use crate::screens::accounts::claude::sign_in_button;
+use crate::screens::files::unsaved_files;
 use crate::screens::questions::{first_limit, limit_card};
 use crate::theme::{Theme, sizes};
 use crate::{MAIN, Place, Snowkite, icons};
@@ -720,14 +723,19 @@ fn switch_off_dialog(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let machine = session.machine.as_ref().and_then(|id| app.state.store.machine(id)).and_then(|machine| machine.scope.as_ref());
     let branches = scope::can(app.state.store.scope(), "branch", machine);
     let status = worktree.status.clone().unwrap_or_default();
+    let nothing = worktree.status.as_ref().is_some_and(|status| !has_news(status));
+    let has = if nothing { words.nothing.to_owned() } else { (words.has)(status.ahead as f64, status.dirty as f64) };
+    let merges = branches && !nothing;
+    let keeps_folder = !status.local_files.is_empty();
     let start = words.branch.len() + 1;
     let branch = Span::new(start, start + worktree.branch.len()).mono().weight(sizes::MEDIUM).color(theme.colors.accent);
-    let mut body = col().w_full().gap(sizes::SPACE_4).child(
-        rich(format!("{} {}{}", words.branch, worktree.branch, (words.has)(status.ahead as f64, status.dirty as f64)), vec![branch])
-            .wrap_anywhere()
-            .font(sizes::READING)
-            .color(theme.colors.text_muted),
-    );
+    let mut body = col()
+        .w_full()
+        .gap(sizes::SPACE_4)
+        .child(rich(format!("{} {}{}", words.branch, worktree.branch, has), vec![branch]).wrap_anywhere().font(sizes::READING).color(theme.colors.text_muted));
+    if keeps_folder {
+        body = body.child(text((t().branches.local_files)(&shown_files(&status.local_files))).font(sizes::READING).color(theme.colors.text_muted).wrap_anywhere());
+    }
     let working = background_work(&session);
     if !working.is_empty() {
         body = body.child(text((t().session.detail.stops_with)(&working.join(", "))).font(sizes::READING).color(theme.colors.text_muted).wrap_anywhere());
@@ -736,13 +744,14 @@ fn switch_off_dialog(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         body = body.child(text(words.desktop).font(sizes::READING).color(theme.colors.text_muted).wrap_anywhere());
     }
     let mut choices = Vec::new();
-    if branches {
+    if merges {
         choices.push(
             switch_choice("switch-off-merge", icons::merge(), words.merge, (words.merge_text)(&worktree.base), Tone::Primary, id.clone(), SwitchOff::Merge, theme).autofocus(),
         );
     }
-    let keep = switch_choice("switch-off-keep", icons::keep(), words.keep, words.keep_text.to_owned(), Tone::Secondary, id.clone(), SwitchOff::Keep, theme);
-    choices.push(if branches { keep } else { keep.autofocus() });
+    let (keep, keep_text) = if keeps_folder { (words.keep_folder, words.keep_folder_text) } else { (words.keep, words.keep_text) };
+    let keep = switch_choice("switch-off-keep", icons::keep(), keep, keep_text.to_owned(), Tone::Secondary, id.clone(), SwitchOff::Keep, theme);
+    choices.push(if merges { keep } else { keep.autofocus() });
     if branches {
         choices.push(switch_choice("switch-off-discard", icons::remove(), words.discard, words.discard_text.to_owned(), Tone::Danger, id, SwitchOff::Discard, theme));
     }
@@ -789,7 +798,7 @@ fn restart(app: &mut Snowkite, tx: &mut Tx) {
 }
 
 fn ask_restart(app: &mut Snowkite, tx: &mut Tx) {
-    if busy_names(app).is_empty() {
+    if busy_names(app).is_empty() && unsaved_files(app).is_empty() {
         restart(app, tx);
     } else {
         app.notices.restart_warning = true;
@@ -814,10 +823,14 @@ fn restart_warning(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let theme = &app.look.theme;
     let words = &t().settings.prefs.update;
     let names = busy_names(app);
-    let said = (words.restart_busy)(names.len() as f64, &joined(&names));
+    let loses = !unsaved_files(app).is_empty();
+    let unsaved = unsaved_words(snowkite_core::words::language(), &unsaved_files(app));
+    let busy = (!names.is_empty()).then(|| (words.restart_busy)(names.len() as f64, &joined(&names)));
+    let said = [unsaved, busy].into_iter().flatten().collect::<Vec<_>>().join("\n\n");
     let cancel = Button::new("update-warning-cancel", words.cancel).on_press(|app: &mut Snowkite, _: &mut Tx| app.notices.restart_warning = false).build(theme);
-    let anyway =
-        Button::new("update-warning-anyway", words.restart_anyway).tone(Tone::Primary).on_press(|app: &mut Snowkite, tx: &mut Tx| restart(app, tx)).build(theme).autofocus();
+    let cancel = if loses { cancel.autofocus() } else { cancel };
+    let anyway = Button::new("update-warning-anyway", words.restart_anyway).tone(Tone::Primary).on_press(|app: &mut Snowkite, tx: &mut Tx| restart(app, tx)).build(theme);
+    let anyway = if loses { anyway } else { anyway.autofocus() };
     Some(
         Dialog::new("update-warning", words.restart_question)
             .child(text(said).font(sizes::READING).color(theme.colors.text_muted).wrap_anywhere())

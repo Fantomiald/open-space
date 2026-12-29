@@ -86,7 +86,7 @@ Un déclencheur lance une session ou un pipeline sans intervention, à heure fix
 - Un run est une session comme les autres, qu'on reprend et à laquelle on répond.
 - Chaque déclencheur a son cadre: les actions permises sans demander, un plafond en dollars et en minutes, les clés autorisées.
 - Un script peut passer d'abord et ne lancer l'agent que s'il y a quelque chose à faire, ou être tout le run. Toi seul écris ces commandes, jamais une session ni un bot.
-- « Lancer maintenant » sert de test. Depuis Telegram, un run s'autorise, se reprend ou se lance.
+- « Lancer maintenant » sert de test. Depuis Telegram, Discord ou Slack, un run s'autorise, se reprend ou se lance.
 
 ![La page Automates: six déclencheurs avec leurs derniers runs, l'un ouvert avec son prochain départ et son historique](docs/images/automations.png)
 
@@ -186,13 +186,13 @@ Les paquets sont dans `release/native/`: un `.dmg` et un `.zip` sur macOS (sign�
 
 - Le serveur n'écoute que sur `127.0.0.1` et refuse tout navigateur sans son cookie. Un téléphone n'y accède qu'une fois lié.
 - Les sessions ne travaillent que dans les dossiers autorisés. Un dossier dont les réglages lancent du code (hooks, serveurs MCP) attend un accord avant de démarrer.
-- Les secrets du shell ne passent pas aux sessions, et le serveur n'appelle aucun service en ligne, sauf Telegram, les notifications push et `gh` une fois activés. Il se connecte aussi à une machine que tu as liée, par Tailscale.
+- Les secrets du shell ne passent pas aux sessions, et le serveur n'appelle aucun service en ligne, sauf Telegram, Discord ou Slack, les notifications push et `gh` une fois activés. Il se connecte aussi à une machine que tu as liée, par Tailscale.
 
 ## Bon à savoir
 
-- Le [guide](docs/guide/README.fr.md) détaille les sessions, le serveur seul, un autre ordinateur, les automates, Telegram, les clés, le serveur MCP et les mods.
+- Le [guide](docs/guide/README.fr.md) détaille les sessions, le serveur seul, un autre ordinateur, les automates, Telegram, Discord et Slack, les clés, le serveur MCP et les mods.
 - Pour contribuer: le serveur est dans `server/`, la page web (téléphones et navigateurs) dans `src/`, la fenêtre dans `native/` ([comment un écran s'écrit](native/README.md#how-a-screen-is-written), en anglais). Un changement visible des deux côtés s'écrit deux fois, dans `src/` et `native/`, et ses mots viennent de `src/i18n` (puis `node native/tools/convert-words.ts`).
-- Quelques aides demandent Claude Code: les tags et titres automatiques, et l'agent derrière un bot Telegram. Sans lui elles restent éteintes, et le reste marche.
+- Quelques aides demandent Claude Code: les tags et titres automatiques, et l'agent derrière un bot de messagerie. Sans lui elles restent éteintes, et le reste marche.
 - Snowkite pilote Claude Code par `claude -p` en stream-json, en partie non documenté, et les autres par ACP. Une version plus récente d'un agent peut casser une fonction: les [issues](https://github.com/Fantomiald/snowkite/issues) sont là pour le signaler.
 
 <details>
