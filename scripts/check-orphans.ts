@@ -43,7 +43,7 @@ function unreadKeys(dictionary: unknown, sources: string[], prefix: string): str
 }
 
 /**
- * The server's texts never read: a field of the tree under `ServerDictionary` (server/src/i18n/words.rs) that no other
+ * The server's texts never read: a field of the tree under `ServerDictionary` (server/common/src/i18n/words.rs) that no other
  * source of the server names. A group that is also read by key (`fn get`) counts as read whole.
  */
 export function unreadServerTexts(words: string, sources: string[]): string[] {
@@ -90,8 +90,8 @@ const allow: Record<string, string> = JSON.parse(read('scripts/orphans-allow.jso
 const pageSources = filesIn('src', ['.ts', '.tsx']).filter((file) => !file.startsWith('src/i18n/'));
 const pageTexts = pageSources.map(read);
 /** the server's sources but its dictionaries, their tests left out */
-const serverTexts = ['server/src', 'server/shared/src'].flatMap((folder) => filesIn(folder, ['.rs']))
-  .filter((file) => !file.startsWith('server/src/i18n/') && !/[/_]tests?(\/|\.rs$)/.test(file)).map(read);
+const serverTexts = ['server/src', 'server/common/src', 'server/coding/src', 'server/drivers/src', 'server/flows/src', 'server/shared/src'].flatMap((folder) => filesIn(folder, ['.rs']))
+  .filter((file) => !file.startsWith('server/common/src/i18n/') && !/[/_]tests?(\/|\.rs$)/.test(file)).map(read);
 
 const listed = (items: string[]) => items.map((item) => `  ${item}`).join('\n');
 
@@ -100,7 +100,7 @@ async function main() {
   const found: Record<string, string[]> = {
     'Composants jamais affichés': unusedComponents(filesIn('src', ['.ts', '.tsx'])),
     'Textes jamais lus (page)': unreadKeys(fr, pageTexts, 't'),
-    'Textes jamais lus (serveur)': unreadServerTexts(read('server/src/i18n/words.rs'), serverTexts),
+    'Textes jamais lus (serveur)': unreadServerTexts(read('server/common/src/i18n/words.rs'), serverTexts),
     'Classes sans style': unstyledClasses(filesIn('src', ['.tsx']), filesIn('src', ['.css'])),
   };
 

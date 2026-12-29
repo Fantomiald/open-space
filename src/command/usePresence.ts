@@ -6,7 +6,7 @@ const TOUCH_REPORT_MS = 30_000;
 
 /**
  * Tells the server whether this page is in front: Snowkite's main one and each window taken out of it alike. No macOS
- * notification goes while one is, and an agent acting on the Mac is asked about Snowkite (server/src/computer/).
+ * notification goes while one is, and an agent acting on the Mac is asked about Snowkite (server/drivers/src/computer/).
  */
 export function usePresence(): void {
   const live = useSessions((s) => s.connection === 'live');

@@ -35,20 +35,12 @@ use crate::claude::stream::schedules::Schedules;
 use crate::scripts::shell::ShellRunner;
 use crate::sessions::store::log::SessionLog;
 
+pub use crate::claude::TurnEnd;
+
 /// The longest first message kept, in UTF-16 units.
 pub const MAX_FIRST_MESSAGE: usize = 300;
 /// How long an empty turn and an interrupt without answer are given, unless the deps say otherwise.
 pub const GRACE_MS: u64 = 3000;
-
-/// The session is done for now: its turn ended and nothing is queued (`Done`, or `Failed` when Claude Code ended it on an
-/// error), the user stopped it (`Interrupted`), or its process went away on its own or was closed (`Exited`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TurnEnd {
-    Done,
-    Failed,
-    Interrupted,
-    Exited,
-}
 
 /// What a session needs from the rest of the server. A method with a default answers as a server that has nothing of the
 /// kind.

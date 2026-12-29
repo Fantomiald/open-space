@@ -227,7 +227,7 @@ export interface CommandPostState {
   directories: string[];
   /** what each session changed in its files, as last asked for */
   changes: Record<string, SessionChanges>;
-  /** the sessions' browsers that are running, by browserId: their own and their testers' (see server/src/browser/) */
+  /** the sessions' browsers that are running, by browserId: their own and their testers' (see server/drivers/src/browser/) */
   browsers: Record<string, BrowserState>;
   /** a Chrome to launch was found on the computer */
   browserAvailable: boolean;
@@ -331,7 +331,7 @@ export interface CommandPostState {
   workerDetails: Partial<Record<WorkerCli, WorkerDetails>>;
   /** the agents, by id, and 'browser', that cannot run on this computer for want of Node */
   needsNode: string[];
-  /** the questions of Claude's usage limit still open (server/src/agents/specs/limit_question.rs) */
+  /** the questions of Claude's usage limit still open (server/coding/src/agents/specs/limit_question.rs) */
   limitQuestions: LimitQuestion[];
   /** what Claude Code runs with where Snowkite sets nothing, and its output styles */
   claudeDefaults: ClaudeDefaults;

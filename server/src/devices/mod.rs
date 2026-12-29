@@ -2,4 +2,4 @@
 
 pub mod linked;
 pub mod push;
-pub mod rules;
+pub use common::devices::rules;

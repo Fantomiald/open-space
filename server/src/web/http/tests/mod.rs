@@ -19,7 +19,7 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::{HeaderName, HeaderValue};
 
 use super::{Door, Options, Server};
-use crate::files::guard::paths::tests::{link, put};
+use crate::files::guard::paths::testing::{link, put};
 use crate::web::security::loopback_policy;
 
 pub const SECRET: &str = "test-secret";

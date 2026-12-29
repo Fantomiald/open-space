@@ -1,7 +1,7 @@
 //! The file explorer of each session's window (`src/state/files.ts`): the folders listed so far, those unfolded, and the
 //! file open in the editor with what the user typed in it. Kept by session while the window lives, so leaving the tab
 //! or the window loses nothing. A save carries the version it was read at; the server refuses it when the session
-//! changed the file meanwhile, and the user then picks their text or the disk's (server/src/files/explorer/files.rs).
+//! changed the file meanwhile, and the user then picks their text or the disk's (server/common/src/files/explorer/files.rs).
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::LazyLock;
