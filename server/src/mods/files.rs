@@ -4,9 +4,11 @@
 //! never gives a path, and every call reads mod.json and follows the links again.
 
 use std::collections::BTreeMap;
+#[cfg(unix)]
+use std::collections::HashSet;
 use std::fs;
 use std::io;
-use std::path::{Component, MAIN_SEPARATOR, Path, PathBuf};
+use std::path::{Component, MAIN_SEPARATOR, Path, PathBuf, Prefix};
 
 use serde_json::json;
 use shared::accounts::mods::{is_unshown, read_manifest};
@@ -48,29 +50,63 @@ const CLOSED_FILES: [&str; 15] = [
 /// Windows runs these by their name, with no execute right to tell them by.
 const WINDOWS_PROGRAMS: [&str; 8] = ["exe", "com", "bat", "cmd", "ps1", "psm1", "vbs", "msi"];
 
-/// Whether Snowkite never opens this real path to a mod: its own folder (the mods included), keys, what makes a program run
-/// something, a program, what is no plain file, and a file with a second name (it may be one of those).
-fn closed(real: &Path, data_dir: &Path) -> bool {
-    if real.to_str().is_none_or(|path| path.chars().any(is_unshown)) {
-        return true;
-    }
-    if is_hidden_path(real, &[format!("{}{MAIN_SEPARATOR}", data_dir.display())]) {
-        return true;
-    }
-    // under the names the disk itself gives, then as it folds their case (a long s is an s to a Mac)
-    let spelled = fs::canonicalize(real).unwrap_or_else(|_| real.to_owned());
-    let names: Vec<String> = spelled
-        .components()
+/// The names of a path as a disk that takes no account of case folds them (a long s is an s to a Mac).
+fn folded(path: &Path) -> Vec<String> {
+    path.components()
         .filter_map(|part| match part {
             Component::Normal(name) => Some(name.to_string_lossy().to_uppercase().to_lowercase()),
             _ => None,
         })
-        .collect();
+        .collect()
+}
+
+fn has_closed_name(path: &Path) -> bool {
+    let names = folded(path);
     let file = names.last().map_or("", String::as_str);
-    if names.iter().any(|name| CLOSED_FOLDERS.contains(&name.as_str())) || CLOSED_FILES.contains(&file) || file.starts_with(".env.") {
+    names.iter().any(|name| CLOSED_FOLDERS.contains(&name.as_str()))
+        || CLOSED_FILES.contains(&file)
+        || file.starts_with(".env.")
+        || cfg!(windows) && Path::new(file).extension().is_some_and(|extension| WINDOWS_PROGRAMS.iter().any(|program| extension == *program))
+}
+
+/// Whether the file, or a folder above it, is by what it is on disk Snowkite's folder, what an entry of that folder leads
+/// to, or what a closed name of the home leads to (dotfiles are often links). A path says less: a Mac gives one folder two
+/// (/System/Volumes/Data).
+#[cfg(unix)]
+fn is_kept(real: &Path, data_dir: &Path, home: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let on_disk = |path: &Path| fs::metadata(path).ok().map(|found| (found.dev(), found.ino()));
+    let entries = fs::read_dir(data_dir).into_iter().flatten().filter_map(|entry| Some(entry.ok()?.path()));
+    let named = CLOSED_FOLDERS.iter().chain(&CLOSED_FILES).flat_map(|name| [home.join(name), home.join("Library").join(name)]);
+    let kept: HashSet<(u64, u64)> = std::iter::once(data_dir.to_owned()).chain(entries).chain(named).filter_map(|path| on_disk(&path)).collect();
+    real.ancestors().filter_map(on_disk).any(|found| kept.contains(&found))
+}
+
+/// Windows tells no file by a number here: its paths are compared (is_hidden_path), and only those of a drive are opened.
+#[cfg(not(unix))]
+fn is_kept(_: &Path, _: &Path, _: &Path) -> bool {
+    false
+}
+
+/// Whether Snowkite never opens this to a mod, `asked` being the path as mod.json writes it and `real` where it leads: its
+/// own folder (the mods included), keys, what makes a program run something, a program, what is no plain file, and a file
+/// with a second name (it may be one of those).
+fn closed(asked: &Path, real: &Path, data_dir: &Path, home: &Path) -> bool {
+    if real.to_str().is_none_or(|path| path.chars().any(is_unshown)) {
         return true;
     }
-    if cfg!(windows) && Path::new(file).extension().is_some_and(|extension| WINDOWS_PROGRAMS.iter().any(|program| extension == *program)) {
+    if is_hidden_path(real, &[format!("{}{MAIN_SEPARATOR}", data_dir.display())]) || is_kept(real, data_dir, home) {
+        return true;
+    }
+    // under the names the disk itself gives
+    let spelled = fs::canonicalize(real).unwrap_or_else(|_| real.to_owned());
+    // a share of the network, or a device: what it leads to on this computer is not told by its path
+    if let Some(Component::Prefix(start)) = spelled.components().next()
+        && !matches!(start.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+    {
+        return true;
+    }
+    if has_closed_name(asked) || has_closed_name(&spelled) {
         return true;
     }
     match fs::symlink_metadata(real) {
@@ -171,9 +207,13 @@ impl Mods {
         files
             .iter()
             .map(|file| {
-                let found = leads_to(&file.path, &self.options.home);
-                let open = found.as_deref().filter(|real| !closed(real, data_dir) && real.file_name().and_then(|name| name.to_str()).is_some_and(is_entry_name));
-                let real = found.as_deref().map_or_else(|| expand_home_path(&file.path, &self.options.home), |real| real.to_string_lossy().into_owned());
+                let home = &self.options.home;
+                let found = leads_to(&file.path, home);
+                let asked = expand_home_path(&file.path, home);
+                let open = found
+                    .as_deref()
+                    .filter(|real| !closed(Path::new(&asked), real, data_dir, Path::new(home)) && real.file_name().and_then(|name| name.to_str()).is_some_and(is_entry_name));
+                let real = found.as_deref().map_or_else(|| asked.clone(), |real| real.to_string_lossy().into_owned());
                 let state = match open.map(|_| answers.get(id).and_then(|answered| answered.get(&real))) {
                     None => ModFileAccess::Closed,
                     Some(None) => ModFileAccess::Ask,

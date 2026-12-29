@@ -1053,6 +1053,44 @@ async fn never_opens_an_executable_a_second_name_of_a_file_or_a_link_to_what_is_
     .await;
 }
 
+/// A Mac reads its data volume under a second path, which neither a link nor `canonicalize` turns into the first.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn never_opens_snowkites_folder_under_the_other_path_a_mac_gives_it() {
+    local(async {
+        let form = Form::new(&[]);
+        let data = format!("/System/Volumes/Data{}", real(&form.base.path("data")));
+        fs::write(form.base.path("data/settings.json"), "kept").unwrap();
+        assert_eq!(fs::read_to_string(format!("{data}/settings.json")).unwrap(), "kept", "the same file");
+        for name in ["settings.json", "mods-files.json", "mods-env.json", "mods/form/mod.json", "not-there-yet.json"] {
+            never_opened(&form, Path::new(&format!("{data}/{name}")));
+        }
+    })
+    .await;
+}
+
+/// Dotfiles are often links to a folder of their own: what is closed stays so under both of its paths.
+#[cfg(unix)]
+#[tokio::test]
+async fn never_opens_what_a_closed_file_links_to_under_either_path() {
+    local(async {
+        use std::os::unix::fs::symlink;
+        let form = Form::new(&[]);
+        fs::create_dir_all(form.home("dotfiles/ssh")).unwrap();
+        for name in ["dotfiles/zshrc", "dotfiles/env", "dotfiles/ssh/config", "dotfiles/settings.json"] {
+            fs::write(form.home(name), "kept").unwrap();
+        }
+        symlink(form.home("dotfiles/zshrc"), form.home(".zshrc")).unwrap();
+        symlink(form.home("dotfiles/ssh"), form.home(".ssh")).unwrap();
+        symlink(form.home("dotfiles/env"), form.home("team/.env")).unwrap();
+        symlink(form.home("dotfiles/settings.json"), form.base.path("data/settings.json")).unwrap();
+        for name in [".zshrc", "dotfiles/zshrc", ".ssh/config", "dotfiles/ssh/config", "dotfiles/ssh/new", "team/.env", "dotfiles/settings.json"] {
+            never_opened(&form, &form.home(name));
+        }
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn takes_a_name_of_its_mod_json_never_a_path() {
     local(async {
