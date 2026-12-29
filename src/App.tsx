@@ -20,6 +20,7 @@ import { SettingsDialog } from './command/SettingsDialog.tsx';
 import { Header } from './command/Header.tsx';
 import { Launcher } from './command/Launcher.tsx';
 import { AttentionAnnouncer, Notices } from './command/Notices.tsx';
+import { hasUnsavedFiles, useFiles } from './state/files.ts';
 import { activeProject, projectsOf } from './state/projects.ts';
 import { SessionList } from './command/SessionList.tsx';
 import { Banner } from './command/Banner.tsx';
@@ -105,6 +106,12 @@ export function App() {
   useEffect(() => { if (wentOnTo) focusSession(wentOnTo.sessionId); }, [wentOnTo]);
 
   useEffect(() => { document.title = tabTitle(attention); }, [attention]);
+
+  useEffect(() => {
+    const ask = (event: BeforeUnloadEvent) => { if (hasUnsavedFiles(useFiles.getState().explorers)) event.preventDefault(); };
+    window.addEventListener('beforeunload', ask);
+    return () => window.removeEventListener('beforeunload', ask);
+  }, []);
 
   // what happened in the open session while the tab was hidden is seen once the tab is back
   useEffect(() => {

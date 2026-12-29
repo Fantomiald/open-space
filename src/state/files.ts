@@ -32,6 +32,8 @@ export interface Explorer {
 /** A line of the tree as shown: a folder or a file at some depth under the session's folder. */
 export interface TreeRow { path: string; name: string; folder: boolean; depth: number }
 
+export const hasUnsavedFiles = (explorers: Record<string, Explorer>) => Object.values(explorers).some(({ file }) => !!file && file.draft !== null);
+
 export const EMPTY_EXPLORER: Explorer = { folders: {}, expanded: [], file: null };
 
 export const joinPath = (folder: string, name: string) => (folder ? `${folder}/${name}` : name);

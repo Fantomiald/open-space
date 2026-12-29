@@ -10,7 +10,7 @@ use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, col};
 use serde_json::{Value, json};
 use snowkite_core::net::link::{Link, News, Outbox, news};
 
-use super::Files;
+use super::{Files, unsaved_files};
 use crate::screens::shared::media::testing::Server;
 use crate::{Panel, Snowkite};
 
