@@ -102,7 +102,7 @@ Every session gets the `open-space` MCP server, which hands it control of Snowki
 
 - **Agents that organize their own work.** A session starts other sessions, creates and fires automations, codes mods, lays out dashboards and files it all into a section.
 - **External access**, opt-in: an address to add with `claude mcp add`, to follow sessions from another tool, message them or answer their questions.
-- **Hard limits.** No tool reaches keys, allowed folders or security settings, and every call goes through the session's permissions.
+- **Hard limits.** None of these tools reaches keys, allowed folders or security settings, and every call goes through the session's permissions. A shell command you allow runs with your account's rights.
 
 ## Keys and `os-secret`
 

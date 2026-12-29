@@ -1237,6 +1237,11 @@ pub struct Console {
     pub claude_missing: &'static str,
     pub claude_missing_agents: fn(&str) -> String,
     pub stop_hint: &'static str,
+    pub secret_in_file: &'static str,
+    pub secret_apart: &'static str,
+    pub secret_refused: &'static str,
+    pub secret_closed: fn(&str) -> String,
+    pub secret_closed_beside_file: fn(&str) -> String,
 }
 
 pub struct Workers {

@@ -102,7 +102,7 @@ Chaque session reçoit le serveur MCP `open-space`, qui lui donne la main sur Sn
 
 - **Des agents qui organisent leur propre travail.** Une session lance d'autres sessions, crée et déclenche des automates, code des mods, compose des dashboards et range le tout dans une section.
 - **Un accès externe**, sur option: une adresse à ajouter avec `claude mcp add` pour suivre les sessions depuis un autre outil, leur écrire ou répondre à leurs questions.
-- **Des limites fixes.** Aucun outil n'atteint les clés, les dossiers autorisés ni les réglages de sécurité, et chaque appel passe par les permissions de la session.
+- **Des limites fixes.** Aucun de ces outils n'atteint les clés, les dossiers autorisés ni les réglages de sécurité, et chaque appel passe par les permissions de la session. Une commande de terminal que tu autorises tourne avec les droits de ton compte.
 
 ## Clés et `os-secret`
 

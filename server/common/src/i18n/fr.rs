@@ -1451,6 +1451,19 @@ pub static FR: ServerDictionary = ServerDictionary {
         claude_missing: "  Aucun agent prêt: installe Claude Code, Codex ou un autre agent pour lancer des sessions.",
         claude_missing_agents: |names| format!("  Claude Code introuvable: les sessions tournent sur {names}."),
         stop_hint: "  Pour arrêter: Ctrl + C. Les onglets ouverts se reconnectent seuls au prochain lancement.",
+        secret_in_file: "Le secret de Snowkite est dans un fichier ici, « secret », lisible par ton compte seulement: pas de trousseau disponible (serveur lancé sans l’app, ou ordinateur sans trousseau).",
+        secret_apart: "Ce serveur tourne sans l’app, qui garde son secret dans le trousseau du système: il en utilise un à lui. Un navigateur de cet ordinateur ouvre une fois le lien affiché à son démarrage. Les téléphones et ordinateurs reliés le restent.",
+        secret_refused: "Le secret de Snowkite reste dans son fichier, « secret »: le trousseau du système ne l’a pas pris. Nouvel essai au prochain démarrage.",
+        secret_closed: |file| {
+            format!(
+                "Le trousseau du système n’a pas ouvert le secret de Snowkite: ce démarrage en utilise un temporaire. Les pages déjà ouvertes dans un navigateur de cet ordinateur redemandent l’accès; les téléphones et ordinateurs reliés le restent. Rien n’est perdu: quitte Snowkite, déverrouille le trousseau ou accepte sa question, et rouvre-le. S’il ne s’ouvre plus jamais, supprime {file} pour en créer un nouveau."
+            )
+        },
+        secret_closed_beside_file: |file| {
+            format!(
+                "Le trousseau du système n’a pas ouvert le secret de Snowkite: ce démarrage utilise celui du fichier « secret ». Quitte Snowkite, déverrouille le trousseau ou accepte sa question, et rouvre-le. S’il ne s’ouvre plus jamais, supprime {file}: celui du fichier est alors gardé."
+            )
+        },
     },
     workers: Workers {
         custom_agent: "Agent perso",

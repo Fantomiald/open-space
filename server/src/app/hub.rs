@@ -398,6 +398,11 @@ impl Hub {
         self.record(message, error, true);
     }
 
+    pub fn tell(&self, message: &str) {
+        let _ = writeln!(std::io::stderr(), "  {message}");
+        self.server_log.add_with(Level::Info, Source::Server, message, false, None);
+    }
+
     /// `live` false: kept for Settings > Logs, not sent to the pages (a failure of their own connection).
     pub fn record(&self, message: &str, error: Option<&str>, live: bool) {
         let line = match error {
