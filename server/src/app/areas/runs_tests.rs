@@ -10,6 +10,7 @@ use tokio::time::{sleep, timeout};
 
 use super::Area;
 use super::automation::no_tune;
+use super::devices::tests::fake_claude;
 use crate::app::App;
 use crate::app::tests::app_from;
 use crate::base::environment::Environment;
@@ -22,18 +23,18 @@ async fn on_an_app<F: Future<Output = ()>>(max_live: &str, test: impl FnOnce(Rc<
     let (data, work) = (root.join("data"), root.join("work"));
     std::fs::create_dir_all(&data).unwrap();
     std::fs::create_dir_all(&work).unwrap();
-    let env = Environment::from([
+    let mut env = Environment::from([
         ("OFFICE_DIR".to_owned(), data.to_string_lossy().into_owned()),
         ("OFFICE_MAX_LIVE".to_owned(), max_live.to_owned()),
         ("PATH".to_owned(), std::env::var("PATH").unwrap()),
     ]);
+    env.extend(std::env::var("SystemRoot").map(|root| ("SystemRoot".to_owned(), root)));
     let app = app_from(&data, env, None, Vec::new());
     app.hub.settings.borrow_mut().preferences.roots = vec![work.to_string_lossy().into_owned()];
     app.hub.apply_settings();
     LocalSet::new()
         .run_until(async {
-            let fake = concat!(env!("CARGO_MANIFEST_DIR"), "/../contract/fake-claude.ts").to_owned();
-            app.hub.set_claude(ClaudeBinary { path: fake, version: "2.1.337".to_owned() });
+            app.hub.set_claude(ClaudeBinary { path: fake_claude(&root), version: "2.1.337".to_owned() });
             app.sessions.manager.init().await.unwrap();
             app.automation.start().await.unwrap();
             app.automation.loaded().await;

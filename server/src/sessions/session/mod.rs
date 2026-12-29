@@ -18,8 +18,8 @@ use std::rc::{Rc, Weak};
 use futures_util::future::{LocalBoxFuture, ready};
 use serde_json::{Value, json};
 use shared::types::{
-    AddedAgent, AttentionKind, ChromeView, ClaudeSettings, CodeRepo, Handoff, ImageUpload, PermissionPrompt, Provider, Quota, Record, RemoteControl, SentFile, ServerMessage,
-    SessionInfo, SessionState, SlashCommand, WorkerCli,
+    AddedAgent, AttentionKind, ChromeView, ClaudeSettings, CodeRepo, Handoff, ImageUpload, PermissionPrompt, Provider, QueuedMessage, Quota, Record, RemoteControl, SentFile,
+    ServerMessage, SessionInfo, SessionSender, SessionState, SlashCommand, WorkerCli,
 };
 use tokio::sync::{oneshot, watch};
 use tokio::task::{AbortHandle, JoinHandle};
@@ -129,6 +129,8 @@ pub trait SessionDeps {
     fn upload_path(&self, _id: &str) -> Option<PathBuf> {
         None
     }
+    /// a file attached to a message: the sweep under way leaves it
+    fn renew_upload(&self, _id: &str) {}
     /// keeps a copy of a file Claude sent; its stored name
     fn copy_file(&self, _path: String) -> LocalBoxFuture<'static, Option<String>> {
         Box::pin(ready(None))
@@ -255,7 +257,32 @@ pub struct LastAsk {
     pub files: Vec<String>,
     pub handoff: Option<Provider>,
     pub relay: Option<Handoff>,
-    pub quiet: bool,
+    pub author: Author,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Author {
+    User,
+    ExternalAgent,
+    Session(SessionSender),
+}
+
+impl Author {
+    pub fn of(message: &QueuedMessage) -> Self {
+        match &message.sender {
+            _ if message.quiet => Self::ExternalAgent,
+            Some(sender) => Self::Session(sender.clone()),
+            None => Self::User,
+        }
+    }
+
+    pub fn quiet(&self) -> bool {
+        *self == Self::ExternalAgent
+    }
+
+    pub fn sender(&self) -> Option<&SessionSender> {
+        if let Self::Session(sender) = self { Some(sender) } else { None }
+    }
 }
 
 /// Snowkite compacts the conversation on its own: how the session was before, to go back to it.

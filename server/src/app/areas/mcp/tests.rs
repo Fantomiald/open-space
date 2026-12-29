@@ -23,6 +23,15 @@ async fn next_of(screen: &mut Screen, kind: &str) -> Value {
     }
 }
 
+async fn keys_once(screen: &mut Screen, wanted: impl Fn(&Vec<Value>) -> bool) -> Value {
+    loop {
+        let mut told = next_of(screen, "keys").await;
+        if wanted(told["state"]["keys"].as_array().unwrap()) {
+            return told["state"].take();
+        }
+    }
+}
+
 fn say(app: &Rc<App>, page: &Rc<Page>, message: Value) {
     app.hear(page, message.to_string());
 }
@@ -113,6 +122,8 @@ async fn the_keys_of_the_settings_are_saved_replaced_removed_and_told_to_the_pag
             let told = next_of(&mut screen, "keys").await;
             assert_eq!((&told["state"]["storage"], &told["state"]["keys"][0]["name"]), (&json!("keychain"), &json!("API_KEY")), "{told}");
             assert!(!told.to_string().contains("made-up-one"), "a value went to the page");
+            let refused = keys_once(&mut screen, |keys| keys[0]["unsaved"] == true).await;
+            assert!(!refused.to_string().contains("made-up-one"), "a value went to the page");
             // a key for a folder no session may start in is not saved
             say(&app, &page, json!({ "t": "saveKey", "name": "OUTSIDE", "value": "made-up-two", "scope": { "kind": "project", "path": "/" } }));
             let id = told["state"]["keys"][0]["id"].clone();
@@ -122,10 +133,10 @@ async fn the_keys_of_the_settings_are_saved_replaced_removed_and_told_to_the_pag
             let vault = app.accounts.vault().unwrap();
             assert!(vault.values().iter().any(|value| value.expose() == "made-up-three"));
             say(&app, &page, json!({ "t": "deleteKey", "id": told["state"]["keys"][0]["id"] }));
-            assert_eq!(next_of(&mut screen, "keys").await["state"]["keys"], json!([]));
+            keys_once(&mut screen, Vec::is_empty).await;
             // a key of the vault changed from anywhere is told too
             vault.set("LATER", VaultScope::All, &Secret::from("made-up-four".to_owned()));
-            assert_eq!(next_of(&mut screen, "keys").await["state"]["keys"][0]["name"], "LATER");
+            assert_eq!(keys_once(&mut screen, |keys| !keys.is_empty()).await["keys"][0]["name"], "LATER");
             app.mods.shutdown().await;
         })
         .await;

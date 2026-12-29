@@ -138,7 +138,18 @@ impl Session {
             let text = (st().limit.resume)(lost_crons);
             queued.insert(
                 0,
-                QueuedMessage { id: id.to_owned(), text, images: None, files: None, handoff: None, relay: None, quiet: false, kept_images: Vec::new(), kept_files: Vec::new() },
+                QueuedMessage {
+                    id: id.to_owned(),
+                    text,
+                    images: None,
+                    files: None,
+                    handoff: None,
+                    relay: None,
+                    quiet: false,
+                    kept_images: Vec::new(),
+                    kept_files: Vec::new(),
+                    sender: None,
+                },
             );
         }
     }
@@ -288,6 +299,7 @@ impl Session {
                 quiet: false,
                 kept_images: Vec::new(),
                 kept_files: Vec::new(),
+                sender: None,
             };
             if !thread.is_empty() {
                 queued.insert(0, message(thread, Some(to), Some(relay)));
@@ -384,9 +396,10 @@ impl Session {
             files: count(files.len()),
             handoff: ask.handoff.clone(),
             relay: ask.relay.clone(),
-            quiet: ask.quiet,
             kept_images,
             kept_files: files.clone(),
+            quiet: ask.author.quiet(),
+            sender: ask.author.sender().cloned(),
         };
         if !images.is_empty() {
             inner.queued_images.insert(message.id.clone(), images);

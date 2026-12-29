@@ -12,8 +12,9 @@ use shared::automation::teams::parse_team_input;
 use shared::automation::triggers::{default_trigger, parse_trigger_input};
 use shared::types::{
     AccountsBrowser, Agent, AgentRole, AppLog, CatalogMod, Dashboard, FollowMode, LaunchChoice, LibraryAgent, ListSections, MachineKnown, ModAnswer, ModInfo, ModSettings,
-    PermissionDecision, Preferences, PullRequestLink, ResultCheck, RunTune, SessionInfo, SessionOptions, SimulatorApp, SimulatorDevice, SimulatorFold, SimulatorSettings,
-    SimulatorSettingsAction, SimulatorState, Team, TeamError, TeamRun, Trigger, TriggerAuthor, TriggerError, TriggerRun, TriggerRunOutcome, TuneChange, WorkerCli, WorkerInfo,
+    PermissionDecision, Preferences, PullRequestLink, ResultCheck, RunTune, SessionInfo, SessionOptions, SessionSender, SimulatorApp, SimulatorDevice, SimulatorFold,
+    SimulatorSettings, SimulatorSettingsAction, SimulatorState, Team, TeamError, TeamRun, Trigger, TriggerAuthor, TriggerError, TriggerRun, TriggerRunOutcome, TuneChange,
+    WorkerCli, WorkerInfo,
 };
 
 use super::*;
@@ -305,6 +306,11 @@ impl OpenSpaceApi for FakeApi {
         self.known(session_id)?;
         self.senders.borrow_mut().push(caller.clone());
         self.did(format!("send {session_id} {text}"));
+        Ok(())
+    }
+    fn send_from(&self, session_id: &str, sender: SessionSender, text: &str) -> Result<(), String> {
+        self.known(session_id)?;
+        self.did(format!("send {session_id} from {} ({}) {text}", sender.name, sender.id));
         Ok(())
     }
     fn answer(&self, session_id: &str, request_id: &str, decision: PermissionDecision) -> Result<(), String> {

@@ -238,7 +238,7 @@ impl RunThread {
         if parent.is_none()
             && let Some(prompt) = prompt_of(record)
         {
-            self.push(OfficeEvent::Start { text: prompt, images: None, files: None, handoff: false, quiet: false });
+            self.push(OfficeEvent::Start { text: prompt, images: None, files: None, handoff: false, quiet: false, sender: None });
             return;
         }
         let Some(message) = stream_message(record, parent) else { return };
