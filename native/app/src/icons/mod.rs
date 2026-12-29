@@ -156,6 +156,7 @@ icons! {
     hand "hand",
     lead "crown",
     play "play",
+    server "radio",
     stop "circle-stop",
     next "skip-forward",
     send "arrow-right",

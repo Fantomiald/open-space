@@ -450,7 +450,7 @@ fn bar(app: &Snowkite, session: &str, active: Option<&str>, narrow: bool) -> El 
         )
         .child(
             icon_button("terminal-new", words.new_tab, icons::plus())
-                .on_press(move |app: &mut Snowkite, tx: &mut Tx| edit(app, tx, |tabs, store, effects| tabs.open_tab(&new, None, store, effects)))
+                .on_press(move |app: &mut Snowkite, tx: &mut Tx| edit(app, tx, |tabs, store, effects| tabs.open_tab(&new, None, None, store, effects)))
                 .build(theme),
         )
         .child(
@@ -469,7 +469,7 @@ fn tab(shell: &TerminalTab, lost: bool, on: bool, width: f32, theme: &Theme) -> 
     let small = sizes::SMALL.lh(sizes::TEXT_XS * sizes::LEADING);
     let ink = if on && ended.is_none() { c.text } else { c.text_muted };
     let title = text(shell.title.clone()).key("words").font(small.mono()).color(ink).truncate().shrink().min_w(20.0).a11y_hidden();
-    let said = ended.as_ref().map(|ended| text(ended.clone()).key("ended").font(small).color(c.error).truncate().shrink().a11y_hidden());
+    let said = ended.as_ref().map(|ended| text(ended.clone()).key("ended").font(small).color(if shell.run.is_some() && shell.exit_code == Some(0) { c.reply } else { c.error }).truncate().shrink().a11y_hidden());
     let name = ended.as_ref().map_or_else(|| shell.title.clone(), |ended| format!("{} {ended}", shell.title));
     let help = if ended.is_some() { words.ended_title.to_owned() } else { shell.title.clone() };
     let face = row().key(format!("terminal-tab-{}", shell.id)).grow(1.0).min_w(0.0).gap(sizes::SPACE_1).items_center().px(sizes::SPACE_2).py(sizes::SPACE_1);

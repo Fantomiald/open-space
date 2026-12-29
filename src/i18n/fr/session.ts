@@ -87,6 +87,16 @@ export const session = {
     off: 'Continuer la session depuis ton téléphone ou claude.ai',
     on: (state: string) => `Remote Control: ${state}`,
   },
+  servers: {
+    title: 'Serveurs lancés par cette session',
+    listLabel: 'Serveurs',
+    label: (count: number) => plural(count, 'serveur lancé', 'serveurs lancés'),
+    open: 'Ouvrir',
+    openTitle: (port: number) => `Ouvrir localhost:${port} dans le navigateur de la session`,
+    outside: (port: number) => `Ouvrir localhost:${port} dans ton navigateur`,
+    stop: 'Arrêter',
+    stopTitle: (name: string, port: number) => `Arrêter ${name} (:${port})`,
+  },
   background: {
     shells: (count: number) => plural(count, 'shell en fond', 'shells en fond'),
     monitors: (count: number) => plural(count, 'moniteur en fond', 'moniteurs en fond'),

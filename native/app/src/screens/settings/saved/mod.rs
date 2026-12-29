@@ -28,8 +28,8 @@ const OTHER: &str = "other";
 /// The first column: a name, or what a script is for.
 const NAMES: f32 = 176.0;
 
-/// What is typed of each prompt, or of each repository, by its id.
-type Rows = Vec<(String, [TextEdit; 2])>;
+/// What is typed of each prompt (its third field is never shown), or of each repository, by its id.
+type Rows = Vec<(String, [TextEdit; 3])>;
 
 #[derive(Default)]
 pub struct Saved {
@@ -45,7 +45,7 @@ pub struct Saved {
     spare: TextEdit,
 }
 
-/// One of the two fields of a row: whose rows, which side, and how many letters it takes.
+/// One of the fields of a row: whose rows, which side, and how many letters it takes.
 #[derive(Clone, Copy)]
 struct Side {
     rows: fn(&mut Saved) -> &mut Rows,
@@ -57,9 +57,10 @@ const NAME: Side = Side { rows: |saved| &mut saved.prompts, at: 0, most: MAX_SNI
 const TEXT: Side = Side { rows: |saved| &mut saved.prompts, at: 1, most: MAX_SNIPPET_TEXT };
 const SETUP: Side = Side { rows: |saved| &mut saved.projects, at: 0, most: MAX_SCRIPT };
 const ARCHIVE: Side = Side { rows: |saved| &mut saved.projects, at: 1, most: MAX_SCRIPT };
+const COMMANDS: Side = Side { rows: |saved| &mut saved.projects, at: 2, most: MAX_SCRIPT };
 
 /// The rows say what is kept, but one that already does. Those that are new go last.
-fn follow(rows: &mut Rows, kept: &[(&str, [&str; 2])]) {
+fn follow(rows: &mut Rows, kept: &[(&str, [&str; 3])]) {
     rows.retain(|(id, _)| kept.iter().any(|(there, _)| there == id));
     for (id, values) in kept {
         let at = rows.iter().position(|(there, _)| there == id).unwrap_or_else(|| {
@@ -78,8 +79,8 @@ fn follow(rows: &mut Rows, kept: &[(&str, [&str; 2])]) {
 fn told(app: &mut Snowkite) {
     let mut saved = std::mem::take(&mut app.saved);
     if let Some(now) = settings::draft(app) {
-        let prompts: Vec<_> = now.snippets.iter().flatten().map(|each| (each.id.as_str(), [each.name.as_str(), each.text.as_str()])).collect();
-        let projects: Vec<_> = now.project_scripts.iter().flatten().map(|(root, scripts)| (root.as_str(), [scripts.setup.as_str(), scripts.archive.as_str()])).collect();
+        let prompts: Vec<_> = now.snippets.iter().flatten().map(|each| (each.id.as_str(), [each.name.as_str(), each.text.as_str(), ""])).collect();
+        let projects: Vec<_> = now.project_scripts.iter().flatten().map(|(root, scripts)| (root.as_str(), [scripts.setup.as_str(), scripts.archive.as_str(), scripts.commands.as_deref().unwrap_or_default()])).collect();
         follow(&mut saved.prompts, &prompts);
         follow(&mut saved.projects, &projects);
     }
@@ -112,7 +113,7 @@ fn leaves(_: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 /// The field of one side of the row `id`; `set` keeps what is typed.
-fn field(key: String, name: &str, id: &str, side: Side, typed: &[TextEdit; 2], set: fn(&mut Preferences, &str, String)) -> Field {
+fn field(key: String, name: &str, id: &str, side: Side, typed: &[TextEdit; 3], set: fn(&mut Preferences, &str, String)) -> Field {
     let (read, id) = (id.to_owned(), id.to_owned());
     let field = Field::new(key, name, &typed[side.at]).on_key(leaves).on_edit(move |app: &mut Snowkite| {
         let Some(at) = (side.rows)(&mut app.saved).iter().position(|(there, _)| *there == read) else { return &mut app.saved.spare };
@@ -130,7 +131,7 @@ fn snippet<'a>(now: &'a mut Preferences, id: &str) -> Option<&'a mut Snippet> {
     now.snippets.iter_mut().flatten().find(|each| each.id == id)
 }
 
-fn prompt_row(app: &Snowkite, id: &str, typed: &[TextEdit; 2], phone: bool) -> El {
+fn prompt_row(app: &Snowkite, id: &str, typed: &[TextEdit; 3], phone: bool) -> El {
     let theme = &app.look.theme;
     let words = &t().settings.prefs.rows.snippets;
     let named = field(format!("snippet-name-{id}"), words.name, id, NAME, typed, |now, id, name| {
@@ -209,7 +210,7 @@ fn add_typed(app: &mut Snowkite, tx: &mut Tx) {
     }
 }
 
-fn project(app: &Snowkite, root: &str, typed: &[TextEdit; 2], phone: bool) -> El {
+fn project(app: &Snowkite, root: &str, typed: &[TextEdit; 3], phone: bool) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().settings.prefs.rows.project_scripts;
@@ -224,22 +225,27 @@ fn project(app: &Snowkite, root: &str, typed: &[TextEdit; 2], phone: bool) -> El
     let place = text(home_relative(root)).font(HINT).color(c.text_muted).truncate().grow(1.0).min_w(0.0).help(root.to_owned());
     let head = row().w_full().gap(8.0).items_center().child(title).child(place).child(remove.build(theme));
     let one = |side: Side, name: &'static str, placeholder: &str, set: fn(&mut Preferences, &str, String)| {
-        let which = if side.at == 0 { "setup" } else { "archive" };
+        let which = ["setup", "archive", "commands"][side.at];
         let field = field(format!("scripts-{which}-{root}"), name, root, side, typed, set).placeholder(placeholder).code().rows(1, 12).build(theme);
         let said = text(name).font(HINT.lh(28.0)).color(c.text_secondary).a11y_hidden();
         if phone { col().w_full().child(said).child(field) } else { row().w_full().gap(8.0).items_start().child(said.w(NAMES)).child(col().grow(1.0).min_w(0.0).child(field)) }
     };
-    let setup = one(SETUP, words.setup, words.setup_placeholder, |now, root, said| {
+    let setup = one(SETUP, words.setup, words.placeholders.setup, |now, root, said| {
         if let Some(scripts) = now.project_scripts.as_mut().and_then(|all| all.get_mut(root)) {
             scripts.setup = said;
         }
     });
-    let archive = one(ARCHIVE, words.archive, words.archive_placeholder, |now, root, said| {
+    let archive = one(ARCHIVE, words.archive, words.placeholders.archive, |now, root, said| {
         if let Some(scripts) = now.project_scripts.as_mut().and_then(|all| all.get_mut(root)) {
             scripts.archive = said;
         }
     });
-    let body = col().key(format!("scripts-{root}")).w_full().gap(8.0).role("region").label(name.to_owned()).child(head).child(setup).child(archive);
+    let commands = one(COMMANDS, words.commands, words.placeholders.commands, |now, root, said| {
+        if let Some(scripts) = now.project_scripts.as_mut().and_then(|all| all.get_mut(root)) {
+            scripts.commands = Some(said).filter(|said| !said.is_empty());
+        }
+    });
+    let body = col().key(format!("scripts-{root}")).w_full().gap(8.0).role("region").label(name.to_owned()).child(head).child(setup).child(archive).child(commands);
     body.child(el().w_full().pt(8.0).child(el().w_full().h(1.0).fill(c.tint_1)))
 }
 

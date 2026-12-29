@@ -87,6 +87,16 @@ export const session: Dictionary['session'] = {
     off: 'Continue the session from your phone or claude.ai',
     on: (state: string) => `Remote Control: ${state}`,
   },
+  servers: {
+    title: 'Servers this session started',
+    listLabel: 'Servers',
+    label: (count) => plural(count, 'running server', 'running servers'),
+    open: 'Open',
+    openTitle: (port) => `Open localhost:${port} in the session’s browser`,
+    outside: (port) => `Open localhost:${port} in your browser`,
+    stop: 'Stop',
+    stopTitle: (name, port) => `Stop ${name} (:${port})`,
+  },
   background: {
     shells: (count: number) => plural(count, 'background shell', 'background shells'),
     monitors: (count: number) => plural(count, 'background monitor', 'background monitors'),

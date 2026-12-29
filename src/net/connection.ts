@@ -6,6 +6,7 @@
 import { namedMachine, QUIET } from '../../shared/machines.ts';
 import { MAX_TEXT, type ClientMessage, type ServerMessage } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
+import { useDevServers } from '../state/dev-servers.ts';
 import { useFiles } from '../state/files.ts';
 import { offlineName, unheard } from '../state/machines.ts';
 import { can } from '../state/scope.ts';
@@ -207,6 +208,7 @@ function receive(message: ServerMessage) {
   if (message.t === 'textFound') heardText(message);
   if (message.t === 'folder' || message.t === 'file') useFiles.getState().receive(message);
   else if (message.t === 'terminalTabs' || message.t === 'terminalOutput' || message.t === 'terminalOpened') useTerminals.getState().receive(message);
+  else if (message.t === 'devServers' || message.t === 'projectCommands') useDevServers.getState().receive(message);
   else useSessions.getState().receive(message);
   if (message.t === 'hello') settleHeld(message.boot);
   // its notifications (lib/push.ts): the subscription its browser holds and the server's kept in step, a tap on one followed

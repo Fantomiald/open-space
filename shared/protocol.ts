@@ -32,7 +32,7 @@ import type { ShortcutAction } from './shortcuts.ts';
 import type { ToolLogos } from './tool-logos.ts';
 import type { HiddenServers, ToolsState, ToolUses } from './tools.ts';
 import type { CatalogMod, ModAnswer, ModInfo, ModSort, ModSettings } from './mods.ts';
-import type { EditorChoice, OpenedFile, OpenTarget, TerminalChoice, TerminalKind, TerminalMode, TerminalTab } from './terminal.ts';
+import type { DevServer, EditorChoice, OpenedFile, OpenTarget, ProjectCommand, TerminalChoice, TerminalKind, TerminalMode, TerminalTab } from './terminal.ts';
 import type { ComputerAnswer, ComputerApp, ComputerState, ComputerSupport } from './computer.ts';
 import type { CostReport } from './usage.ts';
 import type { MachineInfo, MachineKnown, MachineLinking, MachineSnapshot } from './machines.ts';
@@ -1444,7 +1444,11 @@ export type ClientMessage =
   | { t: 'machineRemove'; id: string }
   | { t: 'machineRetry'; id: string }
   /** the integrated terminal (shared/terminal.ts): a new tab with a shell in the session's folder, answered by `terminalTabs` */
-  | { t: 'terminalOpen'; sessionId: string; cols: number; rows: number; /** echoed back to this page only, by terminalOpened */ requestId: string }
+  | { t: 'terminalOpen'; sessionId: string; cols: number; rows: number; /** echoed back to this page only, by terminalOpened */ requestId: string; /** runs this command of the project alone, as it was shown to the user who pressed it */ run?: ProjectCommand }
+  /** what the session's project offers to run, answered to this page only; nothing runs */
+  | { t: 'projectCommands'; sessionId: string }
+  /** stops a server of `devServers`, with what it was launched with */
+  | { t: 'stopServer'; sessionId: string; port: number }
   /** this page shows the tab: it gets its recent output once (`replay`), then what follows; `terminalDetach` stops that */
   | { t: 'terminalAttach'; terminalId: string }
   | { t: 'terminalDetach'; terminalId: string }
@@ -1499,6 +1503,9 @@ type OwnMessage =
   /** to the page that sent terminalOpen only: its tab (`terminalId`), or why none was opened (`error`, a text for the user) */
   | { t: 'terminalOpened'; requestId: string; terminalId: string }
   | { t: 'terminalOpened'; requestId: string; error: string }
+  | { t: 'projectCommands'; sessionId: string; commands: ProjectCommand[] }
+  /** the servers the sessions' own programs listen with, on connect and at every change */
+  | { t: 'devServers'; servers: DevServer[] }
   /** output of a tab, to the pages attached to it; `replay`: its recent output, sent once on attach (the page clears the tab first) */
   | { t: 'terminalOutput'; terminalId: string; data: string; replay?: boolean }
   | { t: 'crew'; crew: CrewMember[] }

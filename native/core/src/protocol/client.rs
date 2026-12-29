@@ -641,6 +641,15 @@ pub enum ClientMessage {
         cols: u64,
         rows: u64,
         request_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run: Option<ProjectCommand>,
+    },
+    ProjectCommands {
+        session_id: String,
+    },
+    StopServer {
+        session_id: String,
+        port: u16,
     },
     TerminalAttach {
         terminal_id: String,

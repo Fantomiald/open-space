@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use super::{Change, Notice, send};
-use crate::protocol::{ClientMessage, Message, TerminalMode, TerminalTab};
+use crate::protocol::{ClientMessage, DevServer, Message, ProjectCommand, TerminalMode, TerminalTab};
 use crate::rules::machines::machine_of;
 use crate::rules::shortcuts::{KeyPress, ShortcutAction, action_of, combo_of, resolve_shortcuts};
 use crate::state::Effects;
@@ -29,6 +29,8 @@ pub struct Opening {
     pub session_id: String,
     /// what to paste into it once made
     pub paste: Option<Paste>,
+    /// the project's command it runs, by its name
+    pub run: Option<String>,
 }
 
 /// The tabs as the window knows them.
@@ -111,17 +113,41 @@ pub struct Tabs {
     /// the size of the last terminal fitted to its panel: a new tab starts at it, before its own view fits it
     size: (u16, u16),
     requests: u64,
+    /// what each session's project offers to run
+    commands: BTreeMap<String, Vec<ProjectCommand>>,
+    servers: Vec<DevServer>,
+}
+
+pub fn local_address(port: u16) -> String {
+    format!("http://localhost:{port}")
+}
+
+pub fn servers_of<'a>(servers: &'a [DevServer], session: &'a str) -> impl Iterator<Item = &'a DevServer> {
+    servers.iter().filter(move |server| server.session_id == session)
 }
 
 impl Default for Tabs {
     fn default() -> Self {
-        Self { book: Book::default(), available: false, shown: BTreeSet::new(), height: INITIAL_HEIGHT, size: (80, 24), requests: 0 }
+        Self { book: Book::default(), available: false, shown: BTreeSet::new(), height: INITIAL_HEIGHT, size: (80, 24), requests: 0, commands: BTreeMap::new(), servers: vec![] }
     }
 }
 
 impl Tabs {
     pub fn book(&self) -> &Book {
         &self.book
+    }
+
+    pub fn commands(&self, session: &str) -> &[ProjectCommand] {
+        self.commands.get(session).map_or(&[], Vec::as_slice)
+    }
+
+    pub fn servers(&self) -> &[DevServer] {
+        &self.servers
+    }
+
+    /// Whether the project's command of this name runs in a tab of the session.
+    pub fn runs(&self, session: &str, name: &str) -> bool {
+        tabs_of(&self.book.tabs, session).any(|tab| tab.run.as_deref() == Some(name) && tab.exit_code.is_none())
     }
 
     pub fn available(&self) -> bool {
@@ -175,6 +201,15 @@ impl Tabs {
                 }
                 effects.changed(Change::Terminals);
             }
+            Message::ProjectCommands { session_id, commands } => {
+                self.commands.insert(session_id.clone(), commands.clone());
+                effects.changed(Change::Terminals);
+            }
+            Message::DevServers { servers, machine } => {
+                self.servers.retain(|server| machine_of(&server.session_id) != machine.as_deref());
+                self.servers.extend(servers.iter().cloned());
+                effects.changed(Change::Terminals);
+            }
             _ => {}
         }
     }
@@ -226,18 +261,43 @@ impl Tabs {
         }
         effects.changed(Change::Terminals);
         if shown && tabs_of(&self.book.tabs, session).next().is_none() && opening_for(&self.book, session).is_none() {
-            self.open_tab(session, None, store, effects);
+            self.open_tab(session, None, None, store, effects);
         }
     }
 
     /// A new tab in the session's folder, shown once the server made it, `paste` pasted into it.
-    pub fn open_tab(&mut self, session: &str, paste: Option<Paste>, store: &Store, effects: &mut Effects) {
+    pub fn open_tab(&mut self, session: &str, paste: Option<Paste>, run: Option<&ProjectCommand>, store: &Store, effects: &mut Effects) {
         self.requests += 1;
         let request = format!("tab-{}", self.requests);
-        let message = ClientMessage::TerminalOpen { session_id: session.to_owned(), cols: self.size.0.into(), rows: self.size.1.into(), request_id: request.clone() };
+        let message = ClientMessage::TerminalOpen { session_id: session.to_owned(), cols: self.size.0.into(), rows: self.size.1.into(), request_id: request.clone(), run: run.cloned() };
         if send(&message, store, effects) {
-            self.book.opening.insert(request, Opening { session_id: session.to_owned(), paste });
+            self.book.opening.insert(request, Opening { session_id: session.to_owned(), paste, run: run.map(|run| run.name.clone()) });
             effects.changed(Change::Terminals);
+        }
+    }
+
+    /// Asks what the session's project offers to run: nothing runs.
+    pub fn ask_commands(&self, session: &str, store: &Store, effects: &mut Effects) {
+        send(&ClientMessage::ProjectCommands { session_id: session.to_owned() }, store, effects);
+    }
+
+    /// Runs a command of the project in a tab of its own: the one it already runs in is shown, one it ended in is
+    /// replaced.
+    pub fn run_command(&mut self, session: &str, command: &ProjectCommand, store: &Store, effects: &mut Effects) {
+        let mine: Vec<(String, bool)> =
+            tabs_of(&self.book.tabs, session).filter(|tab| tab.run.as_ref() == Some(&command.name)).map(|tab| (tab.id.clone(), tab.exit_code.is_none())).collect();
+        let asked = |book: &Book| book.opening.values().any(|asked| asked.session_id == session && asked.run.as_ref() == Some(&command.name));
+        let running = mine.iter().find(|(_, running)| *running);
+        if let Some((id, _)) = running {
+            self.pick(session, id, effects);
+        } else if !asked(&self.book) {
+            for (ended, _) in &mine {
+                self.close(ended, store, effects);
+            }
+            self.open_tab(session, None, Some(command), store, effects);
+        }
+        if running.is_some() || asked(&self.book) {
+            self.show(session, true, store, effects);
         }
     }
 
@@ -265,18 +325,19 @@ impl Tabs {
             effects.changed(Change::Notice(why));
             return;
         }
-        let running: Vec<&String> = tabs_of(&self.book.tabs, session).filter(|tab| tab.exit_code.is_none()).map(|tab| &tab.id).collect();
+        // a tab that runs one command reads no other
+        let running: Vec<&String> = tabs_of(&self.book.tabs, session).filter(|tab| tab.exit_code.is_none() && tab.run.is_none()).map(|tab| &tab.id).collect();
         let target = running.iter().find(|id| Some(**id) == self.book.active.get(session)).or(running.first()).map(|id| (*id).clone());
         match target {
             Some(target) => {
                 self.book.active.insert(session.to_owned(), target.clone());
                 self.book.pastes.insert(target, paste);
             }
-            None => match opening_for(&self.book, session).map(str::to_owned) {
+            None => match opening_for(&self.book, session).filter(|asked| self.book.opening[*asked].run.is_none()).map(str::to_owned) {
                 Some(asked) => {
-                    self.book.opening.insert(asked, Opening { session_id: session.to_owned(), paste: Some(paste) });
+                    self.book.opening.insert(asked, Opening { session_id: session.to_owned(), paste: Some(paste), run: None });
                 }
-                None => self.open_tab(session, Some(paste), store, effects),
+                None => self.open_tab(session, Some(paste), None, store, effects),
             },
         }
         self.show(session, true, store, effects);

@@ -1317,6 +1317,7 @@ pub struct Session {
     pub machine: SessionMachine,
     pub detail: SessionDetail,
     pub remote: SessionRemote,
+    pub servers: SessionServers,
     pub background: SessionBackground,
     pub message: SessionMessage,
     pub feed: SessionFeed,
@@ -1445,6 +1446,17 @@ impl SessionRemoteStates {
             _ => None,
         }
     }
+}
+
+pub struct SessionServers {
+    pub title: &'static str,
+    pub list_label: &'static str,
+    pub label: fn(f64) -> String,
+    pub open: &'static str,
+    pub open_title: fn(f64) -> String,
+    pub outside: fn(f64) -> String,
+    pub stop: &'static str,
+    pub stop_title: fn(&str, f64) -> String,
 }
 
 pub struct SessionBackground {
@@ -5388,10 +5400,28 @@ pub struct SettingsPrefsRowsProjectScripts {
     pub none: &'static str,
     pub setup: &'static str,
     pub archive: &'static str,
-    pub setup_placeholder: &'static str,
-    pub archive_placeholder: &'static str,
+    pub commands: &'static str,
+    pub placeholders: SettingsPrefsRowsProjectScriptsPlaceholders,
     pub remove: fn(&str) -> String,
     pub invalid: &'static str,
+}
+
+pub struct SettingsPrefsRowsProjectScriptsPlaceholders {
+    pub setup: &'static str,
+    pub archive: &'static str,
+    pub commands: &'static str,
+}
+
+impl SettingsPrefsRowsProjectScriptsPlaceholders {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "setup" => Some(self.setup),
+            "archive" => Some(self.archive),
+            "commands" => Some(self.commands),
+            _ => None,
+        }
+    }
 }
 
 pub struct SettingsPrefsRowsSnippets {
@@ -11175,6 +11205,8 @@ pub struct Focus {
     pub git_open: fn(f64, f64, f64) -> String,
     pub git_close: &'static str,
     pub tools: &'static str,
+    pub run: &'static str,
+    pub runs: &'static str,
     pub steps: &'static str,
     pub card_acts: &'static str,
     pub card_asks: &'static str,

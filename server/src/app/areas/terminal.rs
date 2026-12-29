@@ -3,18 +3,28 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::Path;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
+use std::time::Duration;
 
 use shared::lists::folders::default_folder;
-use shared::types::{ClientMessage, Hello, OwnMessage, ServerMessage, TerminalKind};
+use shared::types::{ClientMessage, DevServer, Hello, Num, OwnMessage, ServerMessage, TerminalKind};
 
 use super::{Area, Asker};
+use tokio::task::{AbortHandle, spawn_local};
+use tokio::time::sleep;
+
 use crate::app::hub::{Hub, Page};
 use crate::base::environment::build_claude_environment;
 use crate::i18n::st;
 use crate::terminal::desktop::{Platform, find_terminals, open_terminal};
 use crate::terminal::manager::{TerminalDeps, TerminalListener, TerminalManager};
+use crate::terminal::processes::{self, Process};
 use crate::terminal::pty::{NativePtys, end_tree};
+use crate::terminal::servers::{Launcher, Root, Server, Watch};
+
+const LOOK_EVERY: Duration = Duration::from_secs(3);
+/// How long a server has to end after it was asked to.
+const KILL_AFTER: Duration = Duration::from_secs(3);
 
 pub struct Terminal {
     hub: Rc<Hub>,
@@ -24,6 +34,14 @@ pub struct Terminal {
     listeners: RefCell<HashMap<u64, TerminalListener>>,
     /// which system's terminal is opened on this computer: a test picks one that opens none
     platform: Platform,
+    /// the servers the sessions' own programs listen with
+    watch: RefCell<Watch>,
+    looking: RefCell<Option<AbortHandle>>,
+}
+
+fn said(servers: Vec<Server>) -> OwnMessage {
+    let servers = servers.into_iter().map(|Server { session_id, port, name }| DevServer { session_id, port: Num(f64::from(port)), name });
+    OwnMessage::DevServers { servers: servers.collect() }
 }
 
 impl Terminal {
@@ -41,7 +59,58 @@ impl Terminal {
             choices: Box::new(move || find_terminals(&env, Path::exists)),
             kill_tree: Box::new(end_tree),
         });
-        Self { hub: hub.clone(), manager, listeners: RefCell::default(), platform: Platform::CURRENT }
+        Self { hub: hub.clone(), manager, listeners: RefCell::default(), platform: Platform::CURRENT, watch: RefCell::default(), looking: RefCell::default() }
+    }
+
+    fn roots(&self) -> Vec<Root> {
+        let agents = self.hub.app().map(|app| app.sessions.manager.agent_pids()).unwrap_or_default();
+        let agents = agents.into_iter().map(|(session_id, pid)| Root { session_id, pid, launcher: Launcher::Agent });
+        self.manager.roots().into_iter().chain(agents).collect()
+    }
+
+    /// Looks at what the sessions' programs listen on, and tells the pages when it changed.
+    async fn look(&self) -> Vec<Process> {
+        let roots = self.roots();
+        let before = self.watch.borrow().servers();
+        if roots.is_empty() && before.is_empty() {
+            return Vec::new();
+        }
+        let running = processes::processes().await;
+        let pids = self.watch.borrow_mut().follow(&roots, &running);
+        let listening = if pids.is_empty() { Vec::new() } else { processes::listening(&pids).await };
+        let now = self.watch.borrow_mut().listen(&listening, &running);
+        if now != before {
+            self.hub.broadcast(said(now));
+        }
+        running
+    }
+
+    /// Ends a server with what it was launched with, only when it is still one of a session's own.
+    async fn stop_server(&self, session_id: &str, port: u16) -> Result<(), String> {
+        self.look().await;
+        let asked = self.watch.borrow().launch_of(session_id, port);
+        if asked.is_empty() {
+            return Err(st().terminal.server_gone.to_owned());
+        }
+        processes::end(&asked, false);
+        let (hub, session_id) = (Rc::downgrade(&self.hub), session_id.to_owned());
+        spawn_local(async move {
+            for waited in [KILL_AFTER / 6, KILL_AFTER] {
+                sleep(waited).await;
+                let Some(app) = hub.upgrade().and_then(|hub| hub.app()) else { return };
+                app.terminal.look().await;
+                let left: Vec<u32> = app.terminal.watch.borrow().launch_of(&session_id, port).into_iter().filter(|pid| asked.contains(pid)).collect();
+                if left.is_empty() {
+                    return;
+                }
+                if waited == KILL_AFTER {
+                    processes::end(&left, true);
+                    sleep(KILL_AFTER / 6).await;
+                    app.terminal.look().await;
+                }
+            }
+        });
+        Ok(())
     }
 
     /// The session's shells are stopped: it is gone, or its folder is about to be removed.
@@ -77,13 +146,31 @@ impl Terminal {
 }
 
 impl Area for Terminal {
+    fn listening(&self) {
+        let hub: Weak<Hub> = Rc::downgrade(&self.hub);
+        let looking = spawn_local(async move {
+            loop {
+                sleep(LOOK_EVERY).await;
+                let Some(hub) = hub.upgrade().filter(|hub| !hub.stopping()) else { return };
+                // nobody to tell
+                if hub.pages().is_empty() {
+                    continue;
+                }
+                if let Some(app) = hub.app() {
+                    app.terminal.look().await;
+                }
+            }
+        });
+        self.looking.replace(Some(looking.abort_handle()));
+    }
+
     async fn handle(&self, message: ClientMessage, from: &Asker) -> Result<Option<ClientMessage>, String> {
         use ClientMessage as M;
         match message {
             // the answer goes to the page that asked, with the reason when there is none
-            M::TerminalOpen { session_id, cols, rows, request_id } => {
+            M::TerminalOpen { session_id, cols, rows, request_id, run } => {
                 let opened = match self.folder_of(&session_id) {
-                    Some(folder) => self.manager.open(&session_id, &folder, cols.0 as u16, rows.0 as u16),
+                    Some(folder) => self.manager.open(&session_id, &folder, cols.0 as u16, rows.0 as u16, run.as_ref()),
                     None => Err(st().terminal.no_folder.to_owned()),
                 };
                 let (terminal_id, error) = match opened {
@@ -92,6 +179,11 @@ impl Area for Terminal {
                 };
                 self.hub.send(&from.page, OwnMessage::TerminalOpened { request_id, terminal_id, error });
             }
+            M::ProjectCommands { session_id } => {
+                let commands = self.hub.app().map(|app| app.sessions.manager.project_commands(&session_id)).unwrap_or_default();
+                self.hub.send(&from.page, OwnMessage::ProjectCommands { session_id, commands });
+            }
+            M::StopServer { session_id, port } => self.stop_server(&session_id, port.0 as u16).await?,
             // a page that left meanwhile would never be detached
             M::TerminalAttach { terminal_id } => {
                 if self.hub.connected(&from.page) {
@@ -119,6 +211,7 @@ impl Area for Terminal {
             after.push(OwnMessage::Terminals { choices: find_terminals(&self.hub.env, Path::exists) });
         }
         after.push(self.manager.message().message);
+        after.push(said(self.watch.borrow().servers()));
         after
     }
 
@@ -129,6 +222,9 @@ impl Area for Terminal {
     }
 
     async fn shutdown(&self) {
+        if let Some(looking) = self.looking.take() {
+            looking.abort();
+        }
         self.manager.shutdown();
     }
 }
@@ -220,7 +316,7 @@ pub(crate) mod tests {
     }
 
     fn open(app: &App, folder: &Path) -> String {
-        app.terminal.manager.open("kept", &folder.to_string_lossy(), 80, 24).unwrap().id
+        app.terminal.manager.open("kept", &folder.to_string_lossy(), 80, 24, None).unwrap().id
     }
 
     #[tokio::test]

@@ -129,7 +129,7 @@ fn text(value: &Value, max: usize) -> String {
 
 pub fn parse_project_scripts(raw: &Value) -> Option<BTreeMap<String, ProjectScripts>> {
     let kept = raw.as_object()?.iter().filter(|(root, scripts)| scripts.is_object() && is_full_path(root) && js::len(root) <= MAX_FOLDER);
-    let read = |scripts: &Value| ProjectScripts { setup: text(&scripts["setup"], MAX_SCRIPT), archive: text(&scripts["archive"], MAX_SCRIPT) };
+    let read = |scripts: &Value| ProjectScripts { setup: text(&scripts["setup"], MAX_SCRIPT), archive: text(&scripts["archive"], MAX_SCRIPT), commands: Some(text(&scripts["commands"], MAX_SCRIPT)).filter(|commands| !commands.is_empty()) };
     Some(kept.take(MAX_PROJECT_SCRIPTS).map(|(root, scripts)| (root.clone(), read(scripts))).collect())
 }
 
@@ -234,7 +234,7 @@ mod tests {
     #[test]
     fn keeps_scripts_and_prompts_once() {
         let found = read(json!({ "projectScripts": { "/code/a": { "setup": "npm ci" }, "relative": { "setup": "x" }, "/code/b": "x" } }));
-        let scripts = ProjectScripts { setup: "npm ci".into(), archive: String::new() };
+        let scripts = ProjectScripts { setup: "npm ci".into(), archive: String::new(), commands: None };
         assert_eq!(found.project_scripts.unwrap().into_iter().collect::<Vec<_>>(), [("/code/a".to_owned(), scripts)]);
         let found = read(
             json!({ "snippets": [{ "id": "abcd", "name": "qa", "text": "!npm test" }, { "id": "abcd", "name": "again", "text": "" }, { "id": "../x", "name": "x", "text": "x" }] }),

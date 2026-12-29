@@ -1846,6 +1846,7 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-background__kind { flex: none; color: var(--color-text-muted); font-family: var(--font-mono); font-size: var(--text-xs); }
 .cp-background__description { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--color-text-muted); }
 .cp-background__task > .cp-button { flex: none; }
+.cp-servers__port { flex: none; color: var(--color-text); font-family: var(--font-mono); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 /*
  * The effort heats up as it rises, as in Claude Code: the slider fills and glows from cool to hot, the level takes
  * its colour, and max shimmers. Ultracode gets a rainbow edge that turns, on the panel and on the chip.
@@ -3311,6 +3312,7 @@ a.cp-button { text-decoration: none; }
 .cp-terminal__tab > button:first-child { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--space-1); padding: var(--space-1) var(--space-2); text-align: start; white-space: nowrap; }
 .cp-terminal__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--font-mono); }
 .cp-terminal__ended { flex: none; color: var(--tone-error); }
+.cp-terminal__tab[data-passed] .cp-terminal__ended { color: var(--tone-reply); }
 .cp-terminal__tab[data-ended='true'] .cp-terminal__title { color: var(--color-text-muted); }
 .cp-terminal__close { flex: none; display: grid; place-items: center; width: 1.25rem; height: 1.25rem; margin-inline-end: var(--space-1); border-radius: 50%; }
 .cp-terminal__close:hover { background: var(--color-surface); color: var(--color-text); }

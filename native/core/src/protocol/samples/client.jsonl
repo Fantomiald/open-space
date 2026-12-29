@@ -179,6 +179,9 @@
 {"t":"machineRemove","id":"box12345"}
 {"t":"machineRetry","id":"box12345"}
 {"t":"terminalOpen","sessionId":"sess-1","cols":80,"rows":24,"requestId":"q1"}
+{"t":"terminalOpen","sessionId":"sess-1","cols":80,"rows":24,"requestId":"q1","run":{"name":"dev","command":"npm run dev"}}
+{"t":"projectCommands","sessionId":"sess-1"}
+{"t":"stopServer","sessionId":"sess-1","port":5173}
 {"t":"terminalAttach","terminalId":"term-1"}
 {"t":"terminalDetach","terminalId":"term-1"}
 {"t":"terminalInput","terminalId":"term-1","data":"ls\r"}

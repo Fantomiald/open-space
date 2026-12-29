@@ -24,7 +24,7 @@ thread_local! {
 fn body(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let rows = (0..app.state.items("a").len()).map(|at| action(app, "a", at)).collect::<Vec<_>>();
     let above = col().w_full().grow(1.0).min_h(0.0).scroll(rune::ScrollSpec::default()).child(col().w_full().gap(12.0).children(rows));
-    col().w_full().h_full().child(tasks(app, "a", cx)).child(above).child(aside(app, "a", cx)).child(pending(app, "a", cx))
+    col().w_full().h_full().child(tasks(app, "a", cx)).child(servers(app, "a")).child(above).child(aside(app, "a", cx)).child(pending(app, "a", cx))
 }
 
 fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
@@ -498,4 +498,27 @@ fn in_a_terminal_conversation_an_edit_has_its_dot_too() {
     let mut desk = Desk::told(&[session(json!({}))], json!({ "terminalThread": true }));
     desk.logged(&events);
     assert!(desk.there("diff-a-1-dot"));
+}
+
+#[test]
+fn a_server_is_opened_or_stopped_from_the_list() {
+    let mut desk = Desk::new(json!({}));
+    let listening = |servers: Value| json!({ "t": "devServers", "servers": servers });
+    let (dev, api) = (json!({ "sessionId": "a", "port": 5173, "name": "dev" }), json!({ "sessionId": "a", "port": 8000, "name": "python3" }));
+    assert!(!desk.there("servers-a"));
+    desk.hears(listening(json!([dev, api, { "sessionId": "b", "port": 9000, "name": "node" }])));
+    assert_eq!(desk.node(&(t().session.servers.label)(2.0))["role"], "button");
+    desk.click("servers-a");
+    assert!(desk.there("servers-a-stop-5173") && desk.there("servers-a-outside-8000") && !desk.there("servers-a-stop-9000"));
+    assert!(!desk.there("servers-a-open-5173"), "no browser on this computer");
+    desk.click("servers-a-stop-5173");
+    assert_eq!(desk.asked(), [json!({ "t": "stopServer", "sessionId": "a", "port": 5173 })]);
+    desk.click("servers-a-stop-5173");
+    assert!(desk.asked().is_empty(), "asked once");
+    desk.hears(listening(json!([api])));
+    assert!(!desk.there("servers-a-stop-5173") && desk.there("servers-a-stop-8000"));
+    desk.hears(listening(json!([])));
+    assert!(!desk.there("servers-a") && !desk.there("servers-a-stop-8000"));
+    desk.hears(listening(json!([dev])));
+    assert!(!desk.there("servers-a-stop-5173"), "it does not open by itself for the next one");
 }

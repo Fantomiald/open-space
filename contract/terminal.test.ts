@@ -1,5 +1,10 @@
 // The terminal of a session: a real shell, typed in, resized and closed, seen by the pages that attach to it.
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import path from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { TerminalTab } from '../shared/terminal.ts';
 import { type Page, start, until } from './harness.ts';
@@ -50,6 +55,15 @@ function tabs(page: Page, from: number, wanted: (list: TerminalTab[]) => boolean
     const last = page.messages.slice(from).findLast((message) => message.t === 'terminalTabs');
     return last && wanted(last.tabs) && last.tabs;
   });
+}
+
+async function freePort() {
+  for (let port = 21_000 + (process.pid % 9000); ; port++) {
+    const tried = createServer().listen(port, '127.0.0.1');
+    const free = await Promise.race([once(tried, 'listening').then(() => true), once(tried, 'error').then(() => false)]);
+    tried.close();
+    if (free) return port;
+  }
 }
 
 const alive = (pid: number) => {
@@ -127,4 +141,40 @@ test('a tab too many, or for no session, is refused with its reason', LIMIT, asy
   assert.ok('error' in over && over.error.includes(String(MOST_TABS)), JSON.stringify(over));
   const nowhere = await ask(page, '00000000-0000-4000-8000-000000000000', 'nowhere');
   assert.ok('error' in nowhere && nowhere.error, JSON.stringify(nowhere));
+});
+
+const SERVER = "const { createServer } = require('node:http'); createServer((_, answer) => answer.end('ok')).listen(0, '127.0.0.1', function () { console.log('at ' + this.address().port + ' pid ' + process.pid); });";
+
+test('a project’s command runs in a tab of its own only once asked, and its server is listed, then stopped', POSIX, async (t) => {
+  const { server, page, id } = await opened(t);
+  const port = await freePort();
+  writeFileSync(path.join(server.work, 'package.json'), JSON.stringify({ scripts: { dev: 'node server.cjs', test: 'echo "Error: no test specified" && exit 1' } }));
+  writeFileSync(path.join(server.work, 'server.cjs'), SERVER.replace('listen(0', `listen(${port}`));
+  const asked = page.send({ t: 'projectCommands', sessionId: id });
+  const { commands } = await page.wait('projectCommands', { sessionId: id }, asked);
+  assert.deepEqual(commands, [{ name: 'dev', command: 'npm run dev' }]);
+  assert.equal(page.messages.some((message) => message.t === 'terminalTabs' && message.tabs.length), false, 'nothing ran by itself');
+
+  const from = page.send({ t: 'terminalOpen', sessionId: id, cols: 80, rows: 24, requestId: 'dev', run: commands[0]! });
+  await page.wait('terminalOpened', { requestId: 'dev' }, from);
+  const [shown] = await tabs(page, from, (list) => list.length === 1);
+  assert.deepEqual([shown!.title, shown!.run], ['dev', 'dev']);
+  await page.wait('devServers', { servers: [{ sessionId: id, port, name: 'dev' }] }, from);
+  assert.equal(await (await fetch(`http://127.0.0.1:${port}`)).text(), 'ok');
+
+  const stopped = page.send({ t: 'stopServer', sessionId: id, port });
+  await page.wait('devServers', { servers: [] }, stopped);
+  await assert.rejects(fetch(`http://127.0.0.1:${port}`));
+  await tabs(page, stopped, (list) => list[0]?.exitCode !== undefined);
+});
+
+test('a server the session did not start is neither shown nor stopped', POSIX, async (t) => {
+  const { page, id } = await opened(t);
+  const other = createServer((_, answer) => answer.end('mine')).listen(0, '127.0.0.1');
+  t.after(() => other.close());
+  await once(other, 'listening');
+  const { port } = other.address() as AddressInfo;
+  const from = page.send({ t: 'stopServer', sessionId: id, port });
+  await page.wait('toast', { kind: 'error' }, from);
+  assert.equal(await (await fetch(`http://127.0.0.1:${port}`)).text(), 'mine');
 });

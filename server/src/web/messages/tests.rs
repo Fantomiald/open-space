@@ -334,6 +334,16 @@ fn keeps_the_size_a_pty_takes() {
     gives(json!({ "t": "terminalResize", "terminalId": "t-1", "cols": 0, "rows": 9999 }), json!({ "t": "terminalResize", "terminalId": "t-1", "cols": 2, "rows": 300 }));
     refused(json!({ "t": "terminalResize", "terminalId": "t-1", "cols": "80", "rows": 24 }));
     refused(json!({ "t": "terminalResize", "terminalId": "t-1", "cols": null, "rows": 24 }));
+    let run = |run: Value| json!({ "t": "terminalOpen", "sessionId": "s1", "requestId": "r-1", "cols": 100, "rows": 30, "run": run });
+    kept(run(json!({ "name": "dev", "command": "npm run dev" })));
+    for odd in [json!("npm run dev"), json!({ "name": "dev" }), json!({ "name": "", "command": "x" }), json!({ "name": "dev", "command": "x".repeat(8001) })] {
+        refused(run(odd));
+    }
+    kept(json!({ "t": "projectCommands", "sessionId": "s1" }));
+    kept(json!({ "t": "stopServer", "sessionId": "s1", "port": 5173 }));
+    for port in [json!(0), json!(65_536), json!("5173"), json!(51.5), Value::Null] {
+        refused(json!({ "t": "stopServer", "sessionId": "s1", "port": port }));
+    }
     refused(json!({ "t": "terminalOpen", "cols": 80, "rows": 24, "requestId": "r-1" }));
     refused(json!({ "t": "terminalOpen", "sessionId": "s1", "cols": 80, "rows": 24 })); // the page waits for an answer it can match
     refused(json!({ "t": "terminalOpen", "sessionId": "s1", "requestId": "x".repeat(101), "cols": 80, "rows": 24 }));

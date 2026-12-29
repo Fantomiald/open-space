@@ -224,7 +224,7 @@ export function TerminalDrawer({ sessionId }: { sessionId: string }) {
           {tabs.map((tab) => {
             const ended = tab.exitCode !== undefined;
             return (
-              <div key={tab.id} className="cp-terminal__tab" data-active={tab.id === active} data-ended={ended}>
+              <div key={tab.id} className="cp-terminal__tab" data-active={tab.id === active} data-ended={ended} data-passed={(tab.run && tab.exitCode === 0) || undefined}>
                 <button type="button" role="tab" aria-selected={tab.id === active} title={ended ? words.endedTitle : tab.title} onClick={() => pick(sessionId, tab.id)}>
                   <span className="cp-terminal__title">{tab.title}</span>
                   {tab.exitCode !== undefined && <span className="cp-terminal__ended">{words.ended(tab.exitCode)}</span>}

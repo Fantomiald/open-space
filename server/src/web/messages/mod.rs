@@ -12,6 +12,7 @@ use shared::accounts::providers::is_worker_cli;
 use shared::accounts::secrets::{MAX_SECRETS, is_secret_name};
 use shared::accounts::tools::{ADDABLE_TOOLS, clean_label, is_connection_id, is_server_name, server_url};
 use shared::automation::automata::is_run_id;
+use shared::automation::scripts::MAX_SCRIPT_COMMAND;
 use shared::automation::teams::{MAX_TEAM_TASK, is_member_id, is_team_id, parse_team_input};
 use shared::automation::triggers::{MAX_HOOK_BODY, default_trigger, is_account_id, is_own_server, is_trigger_id, parse_trigger_input};
 use shared::lists::journal::{MAX_NOTE, is_note_name};
@@ -19,7 +20,7 @@ use shared::lists::js::head;
 use shared::lists::tags::{MAX_TAG, stored_tags};
 use shared::types::{
     AccountColor, AccountsBrowser, BranchAction, ClientMessage, ComputerAnswer, ComputerCommand, ConnectionDo, DeviceKind, DeviceVia, ForgetBranch, InspectView, McpAction, Num,
-    OpenTarget, OrEmpty, OwnMessage, PermissionDecision, PushKeys, PushSubscription, ServerMessage, ToastKind, TuneChange, TypedText,
+    OpenTarget, OrEmpty, OwnMessage, PermissionDecision, ProjectCommand, PushKeys, PushSubscription, ServerMessage, ToastKind, TuneChange, TypedText,
 };
 
 use crate::agents::specs::limit_question::is_limit_choice;
@@ -43,6 +44,7 @@ pub const MAX_TEXT: usize = 500_000;
 /// Pictures per message.
 pub const MAX_IMAGES: usize = 8;
 /// A machine's link as printed: an address and the offer after it.
+const MAX_COMMAND_NAME: usize = 100;
 const MAX_LINK: usize = 500;
 /// `Number.MAX_SAFE_INTEGER`.
 const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
@@ -452,8 +454,14 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
         "machineRetry" => M::MachineRetry { id: matching(&raw["id"], is_machine_id)? },
         "terminalOpen" => {
             let (cols, rows) = terminal_size(raw)?;
-            M::TerminalOpen { session_id: session()?, cols, rows, request_id: identifier(&raw["requestId"])? }
+            let run = match &raw["run"] {
+                Value::Null => None,
+                run => Some(ProjectCommand { name: trimmed(&run["name"], MAX_COMMAND_NAME)?, command: trimmed(&run["command"], MAX_SCRIPT_COMMAND)? }),
+            };
+            M::TerminalOpen { session_id: session()?, cols, rows, request_id: identifier(&raw["requestId"])?, run }
         }
+        "projectCommands" => M::ProjectCommands { session_id: session()? },
+        "stopServer" => M::StopServer { session_id: session()?, port: raw["port"].as_u64().filter(|port| (1..=65_535).contains(port)).map(|port| Num(port as f64))? },
         "terminalResize" => {
             let (cols, rows) = terminal_size(raw)?;
             M::TerminalResize { terminal_id: terminal()?, cols, rows }

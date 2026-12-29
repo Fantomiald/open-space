@@ -595,6 +595,15 @@ pub enum ClientMessage {
         cols: Num,
         rows: Num,
         request_id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        run: Option<ProjectCommand>,
+    },
+    ProjectCommands {
+        session_id: String,
+    },
+    StopServer {
+        session_id: String,
+        port: Num,
     },
     TerminalAttach {
         terminal_id: String,
@@ -957,6 +966,13 @@ pub enum OwnMessage {
         terminal_id: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<String>,
+    },
+    ProjectCommands {
+        session_id: String,
+        commands: Vec<ProjectCommand>,
+    },
+    DevServers {
+        servers: Vec<DevServer>,
     },
     TerminalOutput {
         terminal_id: String,

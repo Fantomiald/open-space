@@ -427,6 +427,7 @@ pub static EN: ServerDictionary = ServerDictionary {
         too_many: |max| format!("A session has at most {max} terminals."),
         shell_failed: "The shell won’t start.",
         no_folder: "This session has no folder to open a terminal in.",
+        server_gone: "This server is already stopped, or this session did not start it.",
     },
     editor: Editor { failed: |name| format!("{name} won’t open.") },
     trust: Trust { entry: |name, what| format!("{name}: {what}"), unreadable: "unreadable" },

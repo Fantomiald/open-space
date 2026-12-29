@@ -396,6 +396,7 @@ pub struct Terminal {
     pub too_many: fn(f64) -> String,
     pub shell_failed: &'static str,
     pub no_folder: &'static str,
+    pub server_gone: &'static str,
 }
 
 pub struct Editor {
