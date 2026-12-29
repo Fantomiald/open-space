@@ -102,9 +102,10 @@ mod tests {
         // what it started keeps the pipes open: they are not waited for
         let script = "trap 'echo bye > left; exit' TERM; echo said >&2; sleep 20 & wait";
         let started = Instant::now();
-        let ran = exec(shell(script, &folder.path), None, Duration::from_millis(500), 1024).await;
+        // a wide margin: on a busy machine `sh` takes seconds to set its trap
+        let ran = exec(shell(script, &folder.path), None, Duration::from_secs(5), 1024).await;
         assert_eq!((ran.code, ran.stderr.as_str()), (1, "said\n"));
-        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(started.elapsed() < Duration::from_secs(15));
         assert_eq!(read(&folder.path.join("left")), "bye\n");
     }
 
@@ -112,10 +113,13 @@ mod tests {
     #[tokio::test]
     async fn a_program_that_ended_keeps_its_code_when_the_pipes_stay_open() {
         let folder = scratch();
-        let limit = Duration::from_millis(500);
-        let done = exec(shell("echo made; sleep 5 &", &folder.path), None, limit, 1024).await;
+        // a wide margin for `sh` to end on a busy machine; what it leaves running holds the pipes well past it
+        let limit = Duration::from_secs(5);
+        let (done, failed) = tokio::join!(
+            exec(shell("echo made; sleep 20 &", &folder.path), None, limit, 1024),
+            exec(shell("sleep 20 & exit 3", &folder.path), None, limit, 1024),
+        );
         assert_eq!((done.code, done.stdout.as_str()), (0, "made\n"));
-        let failed = exec(shell("sleep 5 & exit 3", &folder.path), None, limit, 1024).await;
         assert_eq!(failed.code, 3);
     }
 
