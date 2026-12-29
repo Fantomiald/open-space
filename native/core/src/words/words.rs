@@ -4197,6 +4197,7 @@ pub struct SettingsKeys {
     pub automata: fn(f64) -> String,
     pub never: &'static str,
     pub unused: &'static str,
+    pub unsaved: &'static str,
     pub replace: &'static str,
     pub remove: &'static str,
     pub remove_linked: fn(&str, f64) -> String,

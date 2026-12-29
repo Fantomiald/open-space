@@ -393,6 +393,8 @@ pub struct StoredKey {
     /// its value cannot be opened on this computer any more
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unreadable: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unsaved: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_used: Option<LastUsed>,
 }

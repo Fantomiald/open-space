@@ -21,7 +21,7 @@ fn strings(json: &Value) -> Vec<String> {
     json.as_array().expect("a list").iter().map(|item| string(item).to_owned()).collect()
 }
 
-pub static KEYS: [&str; 4952] = [
+pub static KEYS: [&str; 4953] = [
     "common.stack.resizeColumns",
     "common.stack.resizeRows",
     "common.stack.resizeTitle",
@@ -1846,6 +1846,7 @@ pub static KEYS: [&str; 4952] = [
     "settings.keys.automata",
     "settings.keys.never",
     "settings.keys.unused",
+    "settings.keys.unsaved",
     "settings.keys.replace",
     "settings.keys.remove",
     "settings.keys.removeLinked",
@@ -6846,6 +6847,7 @@ fn settings(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "settings.keys.automata" => Value::from((words.settings.keys.automata)(number(&args[0]))),
         "settings.keys.never" => json!(words.settings.keys.never),
         "settings.keys.unused" => json!(words.settings.keys.unused),
+        "settings.keys.unsaved" => json!(words.settings.keys.unsaved),
         "settings.keys.replace" => json!(words.settings.keys.replace),
         "settings.keys.remove" => json!(words.settings.keys.remove),
         "settings.keys.removeLinked" => Value::from((words.settings.keys.remove_linked)(string(&args[0]), number(&args[1]))),

@@ -2160,6 +2160,7 @@ pub static FR: Dictionary = Dictionary {
             automata: |count| format!("{count} automates"),
             never: "jamais",
             unused: "pas encore utilisée",
+            unsaved: "refusée par le trousseau: perdue à la fermeture",
             replace: "Remplacer",
             remove: "Supprimer",
             remove_linked: |name, count| {

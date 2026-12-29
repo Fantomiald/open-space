@@ -74,6 +74,7 @@ pub struct StoredKey {
     pub triggers: Option<Vec<String>>,
     /// its value cannot be opened on this computer any more
     pub unreadable: bool,
+    pub unsaved: bool,
     pub last_used: Option<KeyUse>,
 }
 

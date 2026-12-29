@@ -18,7 +18,7 @@ use shared::lists::tag_rules::renamed_rules;
 use shared::lists::tags::{fold_tag, renamed_saved_tags};
 use shared::types::{
     AccountInfo, AgentProgram, ClaudeAccount, ClaudeUpdate, ClientMessage, LoginStep, MachineKnown, MachineState, Num, OfficeEvent, OwnMessage, PartialPreferences, Record, Secret,
-    SecretEntry, WorkerCli, WorkerDetails, WorkerLimit, WorkerModel, WorkerOption, WorkerSignIn,
+    SecretEntry, ToastKind, WorkerCli, WorkerDetails, WorkerLimit, WorkerModel, WorkerOption, WorkerSignIn,
 };
 
 use super::{Area, Asker};
@@ -39,12 +39,14 @@ use crate::app::hub::{Hub, Page};
 use crate::base::environment::{Environment, build_claude_environment, without_claude_only};
 use crate::base::now_ms;
 use crate::claude::process::{ClaudeBinary, find_claude, read_account, read_claude_defaults, read_version, run_auth, run_update};
+use crate::devices::linked::computer_scope::To;
 use crate::devices::push::notifier::notify_text;
 use crate::files::guard::attachments::{attachments_folder, save_attachment};
 use crate::files::guard::hidden::key_paths;
 use crate::files::guard::paths::resolve_allowed_directory;
 use crate::git::changes::forges::{Forges, ForgesDeps, run_cli};
 use crate::i18n::set_server_language;
+use crate::i18n::st;
 use crate::keys::key_file::KeyFile;
 use crate::keys::vault::{ACCOUNT_KEY, KeyShelf, ShelfKind, Vault, VaultShelf, migrate_shelf, write_vault_owners};
 use crate::sessions::manager::{AcpFactory, ClaudeAccounts, SessionManager, SessionWorkers};
@@ -1332,6 +1334,11 @@ impl Accounts {
             let Some(app) = hub.upgrade().and_then(|hub| hub.app()) else { return };
             app.mcp.vault_changed();
             app.mods.keys_changed();
+        }));
+        let (hub, told) = (Rc::downgrade(&self.hub), RefCell::new(HashSet::new()));
+        vault.watch_refusals(Box::new(move |name| {
+            let Some(hub) = hub.upgrade().filter(|_| told.borrow_mut().insert(name.to_owned())) else { return };
+            hub.broadcast_to(OwnMessage::Toast { kind: ToastKind::Error, text: (st().devices.key_not_kept)(name), r#ref: None, back: None }, To::Master);
         }));
     }
 

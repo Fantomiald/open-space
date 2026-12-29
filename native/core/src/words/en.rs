@@ -2117,6 +2117,7 @@ pub static EN: Dictionary = Dictionary {
             automata: |count| format!("{count} automatons"),
             never: "never",
             unused: "not used yet",
+            unsaved: "refused by the keychain: lost at closing",
             replace: "Replace",
             remove: "Delete",
             remove_linked: |name, count| {

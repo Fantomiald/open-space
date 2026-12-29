@@ -337,7 +337,7 @@ On macOS another program reading that Keychain entry makes the system ask the us
 identity should be let through; this has to be tried with the signed app before anything is promised. A value that
 cannot be opened already counts as missing in the vault, so the worst case is that keys are typed again. On macOS
 and Windows the vault stays after a refusal, as in the installed app: new keys are kept in memory only and are gone at
-the next launch, though the page still names the system's store. With no vault the server would write the keys of
+the next launch. The page says so when it happens, and the key is marked; a value that was replaced leaves the file too. With no vault the server would write the keys of
 triggers, mods and accounts to its own files in clear, which is left to a Linux with no keyring.
 
 ## The published app
