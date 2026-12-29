@@ -21,6 +21,7 @@ use super::*;
 use crate::base::json::Json;
 use crate::claude::stream::result_card::{ResultRefusal, ResultRequest};
 use crate::sessions::manager::RewindPreview;
+use crate::sessions::session::Hold;
 use crate::settings::preferences::{default_preferences, parse_preferences};
 use crate::simulators::Error as SimulatorError;
 use crate::simulators::manager::{ElementWhy, Picture};
@@ -70,6 +71,7 @@ pub struct FakeApi {
     pub addresses: RefCell<Vec<(String, String)>>,
     pub last_words: RefCell<String>,
     pub session_agents: RefCell<Vec<SessionAgent>>,
+    pub account_waits: RefCell<Option<Hold>>,
     pub mods: RefCell<Vec<ModInfo>>,
     /// whether a run finds a place
     pub place_free: Cell<bool>,
@@ -124,6 +126,7 @@ impl Default for FakeApi {
             addresses: RefCell::default(),
             last_words: RefCell::default(),
             session_agents: RefCell::default(),
+            account_waits: RefCell::default(),
             mods: RefCell::default(),
             place_free: Cell::new(true),
             started: RefCell::default(),
@@ -248,6 +251,9 @@ impl OpenSpaceApi for FakeApi {
         self.known(session_id)?;
         self.did(format!("account {session_id} {account}"));
         Ok(true)
+    }
+    fn account_waits(&self, _session_id: &str) -> Option<Hold> {
+        *self.account_waits.borrow()
     }
     fn agents(&self) -> Vec<LibraryAgent> {
         self.agents.borrow().clone()

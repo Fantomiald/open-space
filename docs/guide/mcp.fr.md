@@ -69,7 +69,7 @@ La clé est gardée dans `mcp-key` sous `OFFICE_DIR`.
 | `rename_tag` | Session, externe | Renomme un tag partout: sessions, lancements de pipeline, tes tags habituels et les sections rangées par tag. |
 | `tune_session` | Session, externe | Change le `model`, l'`effort` ou le `permissionMode` d'une session. Depuis une session, seulement une qu'elle a lancée avec `create_session`, et le mode de permission ne fait que baisser. |
 | `duplicate_session` | Session, externe | Copie la conversation d'une session dans une nouvelle session. Depuis une session, seulement une qu'elle a lancée avec `create_session`. |
-| `switch_account` | Tous | Passe une session sur un autre compte Claude, dès son prochain message. Depuis une session, elle-même ou une qu'elle a lancée. |
+| `switch_account` | Tous | Passe une session sur un autre compte Claude, dès son prochain message. Des sous-agents, du travail en arrière-plan ou un réveil planifié le retardent jusqu'à leur fin, sauf si l'ancien compte est à sa limite. Depuis une session, elle-même ou une qu'elle a lancée. |
 | `launch_pipeline` | Tous | Lance un pipeline sur une tâche maintenant. |
 | `delete_trigger` | Tous sauf un bot | Supprime un déclencheur. Tu es prévenu et tu peux le restaurer. |
 | `move_to_section` | Tous sauf un bot | Range une session ou un run de pipeline dans une de tes sections. |
