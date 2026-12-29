@@ -501,6 +501,8 @@ pub struct CommonNotices {
     pub claude_missing: &'static str,
     pub claude_missing_agents: fn(&str) -> String,
     pub not_connected: &'static str,
+    pub message_back: &'static str,
+    pub not_confirmed: &'static str,
     pub not_from_phone: &'static str,
     pub not_on_machine: fn(&str) -> String,
     pub machine_offline: fn(&str) -> String,
@@ -3224,10 +3226,10 @@ pub struct SessionExplorer {
     pub show_code: &'static str,
     pub show_preview: &'static str,
     pub missing: &'static str,
-    pub conflict: &'static str,
-    pub keep_mine: &'static str,
     pub not_utf8: &'static str,
     pub not_utf8_title: &'static str,
+    pub conflict: &'static str,
+    pub keep_mine: &'static str,
     pub take_disk: &'static str,
 }
 
@@ -9817,9 +9819,9 @@ pub struct Branches {
     pub icon: fn(&str) -> String,
     pub card: BranchesCard,
     pub switch_off: BranchesSwitchOff,
+    pub local_files: fn(&str) -> String,
     pub panel: BranchesPanel,
 }
-    pub local_files: fn(&str) -> String,
 
 pub struct BranchesLauncher {
     pub title: &'static str,
@@ -9907,15 +9909,15 @@ pub struct BranchesSwitchOff {
     pub branch: &'static str,
     pub has: fn(f64, f64) -> String,
     pub merge: &'static str,
+    pub nothing: &'static str,
     pub merge_text: fn(&str) -> String,
     pub keep: &'static str,
-    pub nothing: &'static str,
     pub keep_text: &'static str,
     pub discard: &'static str,
-    pub discard_text: &'static str,
-    pub desktop: &'static str,
     pub keep_folder: &'static str,
     pub keep_folder_text: &'static str,
+    pub discard_text: &'static str,
+    pub desktop: &'static str,
     pub cancel: &'static str,
 }
 
@@ -9936,9 +9938,9 @@ pub struct BranchesPanel {
     pub clean: fn(f64) -> String,
     pub lost: fn(f64, f64) -> String,
     pub failed: fn(&str) -> String,
+    pub lost_unknown: &'static str,
     pub check: fn(&str) -> String,
     pub locked: &'static str,
-    pub lost_unknown: &'static str,
     pub in_use: &'static str,
     pub close: &'static str,
 }
@@ -9950,10 +9952,10 @@ pub struct BranchesPanelStates {
     pub ahead: fn(f64) -> String,
     pub dirty: &'static str,
 }
-
-pub struct BranchesPanelSessions {
     pub local: fn(f64) -> String,
     pub unread: &'static str,
+
+pub struct BranchesPanelSessions {
     pub working: &'static str,
     pub ready: &'static str,
     pub resting: &'static str,
