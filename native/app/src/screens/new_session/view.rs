@@ -328,7 +328,8 @@ fn under(app: &Snowkite, now: &Choice, frame: Frame) -> Option<El> {
     let words = &t().composer.launcher;
     let isolate = now.repo.filter(|_| now.can_isolate && (now.offer.shown || now.isolated)).map(|repo| isolate(now, repo, frame, theme));
     if frame.compact {
-        return isolate;
+        let ticket = ticket(app, theme).map(|chip| row().w_full().px(4.0).child(chip));
+        return (isolate.is_some() || ticket.is_some()).then(|| col().w_full().gap(8.0).children(ticket).children(isolate));
     }
     let bar = || el().w(1.0).h_full().fill(c.tint_3);
     let mut place = row().key("launcher-where").h(sizes::HEIGHT).shrink().min_w(0.0).items_center().radius(sizes::RADIUS_SM).border(sizes::BORDER, c.tint_3);
