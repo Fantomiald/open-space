@@ -437,7 +437,7 @@ mod tests {
         let editor = |id, file: &str, args: &[&str]| EditorLaunch { id, name: "", file: file.into(), args: args.iter().map(|&arg| arg.to_owned()).collect() };
         let given = |editor: &EditorLaunch, shown, there: bool| {
             let (program, arguments) = editor_arguments(editor, "/work", shown, |_| there);
-            format!("{} {}", program.display(), arguments.join("|"))
+            format!("{} {}", program.to_string_lossy().replace('\\', "/"), arguments.join("|"))
         };
         let code = editor(EditorKind::Vscode, "/usr/bin/code", &[]);
         assert_eq!(given(&code, shown, true), "/usr/bin/code /work|--goto|/work/src/a b.rs:12");
