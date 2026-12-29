@@ -723,6 +723,29 @@ async fn remote_control_goes_on_after_a_switch() {
     .await;
 }
 
+/// An account past its month's budget is at its limit too: switched away from, its process is not kept.
+#[tokio::test(start_paused = true)]
+async fn leaves_an_account_past_its_budget_despite_background_work() {
+    local(async {
+        let world = World::new();
+        let now = RESET - HOUR;
+        let (store, account) = Store::new(&world, "OpenRouter", "openrouter", now);
+        let kept = store.clone();
+        let server = world.server(now, move |deps| *deps.accounts.borrow_mut() = Some(kept)).await;
+        let id = server.create(json!({ "cwd": world.a(), "text": "go", "account": account })).await;
+        let used = json!({ "mistralai/mistral-5-flash": { "inputTokens": 141_362, "outputTokens": 1000 } });
+        server.process(0).emit(json!({ "type": "result", "subtype": "success", "is_error": false, "result": "ok", "duration_ms": 5, "modelUsage": used }));
+        run_in_background(&server, &id);
+        assert_eq!(server.manager.set_account(&id, "", false), Ok(true));
+        assert_eq!(server.manager.send(&id, "again", Vec::new(), Vec::new(), false), Ok(()));
+        server.settle().await;
+        assert!(!server.process(0).alive.get());
+        assert_eq!(server.process(1).sent(), ["again"]);
+        server.stop().await;
+    })
+    .await;
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_living_process_stops_at_the_budget() {
     local(async {

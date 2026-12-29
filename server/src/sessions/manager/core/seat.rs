@@ -120,8 +120,10 @@ impl SessionDeps for Seat {
         if !manager.account_changed(&self.id) {
             return None;
         }
-        let name = self.deps.accounts()?.name_of(&manager.account_of(&self.id));
-        Some(AccountSwitch { name, old_at_limit: manager.full_at(&manager.running_account(&self.id), 1.0) })
+        let accounts = self.deps.accounts()?;
+        let old = manager.running_account(&self.id);
+        let old_at_limit = manager.full_at(&old, 1.0) || accounts.over_budget(&old);
+        Some(AccountSwitch { name: accounts.name_of(&manager.account_of(&self.id)), old_at_limit })
     }
 
     fn on_spend(&self, dollars: f64, uncounted: Option<&str>) {
