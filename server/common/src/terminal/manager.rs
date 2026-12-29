@@ -8,11 +8,12 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use ring::rand::{SecureRandom, SystemRandom};
-use shared::types::{Num, OwnMessage, ServerMessage, TerminalChoice, TerminalKind, TerminalTab};
+use shared::types::{Num, OwnMessage, ProjectCommand, ServerMessage, TerminalChoice, TerminalKind, TerminalTab};
 use tokio::task::AbortHandle;
 
 use super::desktop::Platform;
-use super::shell::{MAX_SCROLLBACK, append_scrollback, choose_shell, tab_title};
+use super::servers::{Launcher, Root};
+use super::shell::{MAX_SCROLLBACK, append_scrollback, choose_shell, running, tab_title};
 use crate::base::environment::{Environment, without_claude_only};
 use crate::base::text;
 use crate::i18n::st;
@@ -137,6 +138,15 @@ impl TerminalManager {
         self.0.tabs.borrow().iter().map(|tab| tab.info.clone()).collect()
     }
 
+    /// The shells that run, for what they start to be known.
+    pub fn roots(&self) -> Vec<Root> {
+        let root = |tab: &Tab| {
+            let launcher = tab.info.run.clone().map_or(Launcher::Shell, Launcher::Command);
+            Some(Root { session_id: tab.info.session_id.clone(), pid: tab.pty.as_ref()?.pid(), launcher })
+        };
+        self.0.tabs.borrow().iter().filter_map(root).collect()
+    }
+
     pub fn message(&self) -> ServerMessage {
         say(OwnMessage::TerminalTabs { available: self.available(), tabs: self.list() })
     }
@@ -146,7 +156,7 @@ impl TerminalManager {
     }
 
     /// A new tab with a shell in `cwd`; Err: what the user should read when it cannot.
-    pub fn open(&self, session_id: &str, cwd: &str, cols: u16, rows: u16) -> Result<TerminalTab, String> {
+    pub fn open(&self, session_id: &str, cwd: &str, cols: u16, rows: u16, run: Option<&ProjectCommand>) -> Result<TerminalTab, String> {
         let deps = &self.0.deps;
         let ptys = deps.ptys.as_ref().ok_or_else(|| st().terminal.unavailable.to_owned())?;
         let mine: Vec<String> = self.list().into_iter().filter(|tab| tab.session_id == session_id).map(|tab| tab.title).collect();
@@ -158,7 +168,8 @@ impl TerminalManager {
         let added = shell.env.iter().copied().chain([("TERM", "xterm-256color"), ("COLORTERM", "truecolor")]);
         env.extend(added.map(|(name, value)| (name.to_owned(), value.to_owned())));
         let id = self.new_id();
-        let spawn = Spawn { file: shell.file, args: shell.args, cwd: cwd.to_owned(), cols, rows, env };
+        let args = run.map_or_else(|| shell.args.clone(), |run| running(&shell, &run.command));
+        let spawn = Spawn { file: shell.file, args, cwd: cwd.to_owned(), cols, rows, env };
         // weak: a shell must not keep the tabs alive
         let (inner, of) = (Rc::downgrade(&self.0), id.clone());
         let events: PtyEvents = Box::new(move |event| {
@@ -173,7 +184,14 @@ impl TerminalManager {
             st().terminal.shell_failed.to_owned()
         })?;
         let taken: Vec<&str> = mine.iter().map(String::as_str).collect();
-        let info = TerminalTab { id, session_id: session_id.to_owned(), title: tab_title(&shell.title, &taken), exit_code: None, shell: Some(shell.family) };
+        let info = TerminalTab {
+            id,
+            session_id: session_id.to_owned(),
+            title: tab_title(run.map_or(&shell.title, |run| &run.name), &taken),
+            exit_code: None,
+            shell: Some(shell.family),
+            run: run.map(|run| run.name.clone()),
+        };
         let tab = Tab { info: info.clone(), pty: Some(Rc::from(pty)), scrollback: VecDeque::new(), length: 0, pending: String::new(), batch: None, listeners: Vec::new() };
         self.0.tabs.borrow_mut().push(tab);
         self.changed();
@@ -465,7 +483,7 @@ mod tests {
             let manager = World::default().manager(Platform::Linux, false);
             assert!(!manager.available());
             assert_eq!(serde_json::to_value(manager.message()).unwrap(), serde_json::json!({ "t": "terminalTabs", "available": false, "tabs": [] }));
-            assert_eq!(manager.open("s1", "/work", 80, 24), Err(st().terminal.unavailable.to_owned()));
+            assert_eq!(manager.open("s1", "/work", 80, 24, None), Err(st().terminal.unavailable.to_owned()));
         });
     }
 
@@ -475,7 +493,7 @@ mod tests {
         run(async {
             let world = World::default();
             let manager = world.manager(Platform::Linux, true);
-            let tab = manager.open("s1", "/work/tree", 100, 30).unwrap();
+            let tab = manager.open("s1", "/work/tree", 100, 30, None).unwrap();
             {
                 let pty = world.pty(0);
                 let pty = pty.pty();
@@ -484,9 +502,9 @@ mod tests {
                 let expected: Environment = expected.iter().map(|(name, value)| (name.to_string(), value.to_string())).collect();
                 assert_eq!(pty.env, expected, "nothing that is for Claude Code alone");
             }
-            let announced = TerminalTab { id: tab.id.clone(), session_id: "s1".to_owned(), title: "bash".to_owned(), exit_code: None, shell: Some(ShellFamily::Posix) };
+            let announced = TerminalTab { id: tab.id.clone(), session_id: "s1".to_owned(), title: "bash".to_owned(), exit_code: None, shell: Some(ShellFamily::Posix), run: None };
             assert_eq!(world.tabs(), [announced]);
-            let second = manager.open("s1", "/work", 80, 24).unwrap();
+            let second = manager.open("s1", "/work", 80, 24, None).unwrap();
             assert_eq!(second.title, "bash 2");
             // an id of its own, written as randomUUID writes one
             assert_ne!(second.id, tab.id);
@@ -502,10 +520,10 @@ mod tests {
         run(async {
             let manager = World::default().manager(Platform::Linux, true);
             for _ in 0..MAX_TABS_PER_SESSION {
-                manager.open("s1", "/work", 80, 24).unwrap();
+                manager.open("s1", "/work", 80, 24, None).unwrap();
             }
-            assert_eq!(manager.open("s1", "/work", 80, 24), Err((st().terminal.too_many)(8.0)));
-            assert!(manager.open("s2", "/work", 80, 24).is_ok());
+            assert_eq!(manager.open("s1", "/work", 80, 24, None), Err((st().terminal.too_many)(8.0)));
+            assert!(manager.open("s2", "/work", 80, 24, None).is_ok());
         });
     }
 
@@ -515,7 +533,7 @@ mod tests {
             let world = World::default();
             let manager = world.manager(Platform::Linux, true);
             world.refuse.set(true);
-            assert_eq!(manager.open("s1", "/work", 80, 24), Err(st().terminal.shell_failed.to_owned()));
+            assert_eq!(manager.open("s1", "/work", 80, 24, None), Err(st().terminal.shell_failed.to_owned()));
             assert_eq!(*world.logged.borrow(), ["cannot start a terminal: no such shell"]);
             assert!(manager.list().is_empty() && world.broadcasts.borrow().is_empty());
         });
@@ -527,7 +545,7 @@ mod tests {
         run(async {
             let world = World::default();
             let manager = world.manager(Platform::Linux, true);
-            let tab = manager.open("s1", "/work", 80, 24).unwrap();
+            let tab = manager.open("s1", "/work", 80, 24, None).unwrap();
             let pty = world.pty(0);
             let (attached, listener) = page();
             pty.output("one ");
@@ -549,7 +567,7 @@ mod tests {
         run(async {
             let world = World::default();
             let manager = world.manager(Platform::Linux, true);
-            let tab = manager.open("s1", "/work", 80, 24).unwrap();
+            let tab = manager.open("s1", "/work", 80, 24, None).unwrap();
             let (attached, listener) = page();
             manager.attach(&tab.id, &listener);
             world.pty(0).output("one");
@@ -569,7 +587,7 @@ mod tests {
         run(async {
             let world = World::default();
             let manager = world.manager(Platform::Linux, true);
-            let tab = manager.open("s1", "/work", 80, 24).unwrap();
+            let tab = manager.open("s1", "/work", 80, 24, None).unwrap();
             for letter in ["a", "b", "c"] {
                 world.pty(0).output(&letter.repeat(200_000));
                 tick().await;
@@ -587,7 +605,7 @@ mod tests {
         run(async {
             let world = World::default();
             let manager = world.manager(Platform::Linux, true);
-            let (first, second) = (manager.open("s1", "/work", 80, 24).unwrap(), manager.open("s1", "/work", 80, 24).unwrap());
+            let (first, second) = (manager.open("s1", "/work", 80, 24, None).unwrap(), manager.open("s1", "/work", 80, 24, None).unwrap());
             let ((on_first, one), (on_second, two)) = (page(), page());
             manager.attach(&first.id, &one);
             manager.attach(&second.id, &two);
@@ -606,7 +624,7 @@ mod tests {
         run(async {
             let world = World::default();
             let manager = world.manager(Platform::Linux, true);
-            let tab = manager.open("s1", "/work", 80, 24).unwrap();
+            let tab = manager.open("s1", "/work", 80, 24, None).unwrap();
             let ((detached, one), (gone, two)) = (page(), page());
             manager.attach(&tab.id, &one);
             manager.attach(&tab.id, &two);
@@ -624,7 +642,7 @@ mod tests {
         run(async {
             let world = World::default();
             let manager = world.manager(Platform::Linux, true);
-            let tab = manager.open("s1", "/work", 80, 24).unwrap();
+            let tab = manager.open("s1", "/work", 80, 24, None).unwrap();
             manager.input(&tab.id, "echo hi\r");
             manager.resize(&tab.id, 120, 40);
             manager.input("nope", "x");
@@ -644,7 +662,7 @@ mod tests {
         run(async {
             let world = World::default();
             let manager = world.manager(Platform::Linux, true);
-            let tab = manager.open("s1", "/work", 80, 24).unwrap();
+            let tab = manager.open("s1", "/work", 80, 24, None).unwrap();
             let (got, listener) = page();
             manager.attach(&tab.id, &listener);
             let before = world.broadcasts.borrow().len();
@@ -652,7 +670,8 @@ mod tests {
             world.pty(0).exit(3);
             assert_eq!(got.borrow().last(), Some(&followed("bye")), "flushed before the exit is announced");
             assert_eq!(world.broadcasts.borrow().len(), before + 1);
-            let ended = TerminalTab { id: tab.id.clone(), session_id: "s1".to_owned(), title: "bash".to_owned(), exit_code: Some(Num(3.0)), shell: Some(ShellFamily::Posix) };
+            let ended =
+                TerminalTab { id: tab.id.clone(), session_id: "s1".to_owned(), title: "bash".to_owned(), exit_code: Some(Num(3.0)), shell: Some(ShellFamily::Posix), run: None };
             assert_eq!(world.tabs(), [ended]);
             manager.input(&tab.id, "ignored");
             manager.resize(&tab.id, 1, 1);
@@ -670,9 +689,9 @@ mod tests {
         run(async {
             let world = World::default();
             let manager = world.manager(Platform::Linux, true);
-            let first = manager.open("s1", "/work", 80, 24).unwrap();
-            manager.open("s1", "/work", 80, 24).unwrap();
-            manager.open("s2", "/work", 80, 24).unwrap();
+            let first = manager.open("s1", "/work", 80, 24, None).unwrap();
+            manager.open("s1", "/work", 80, 24, None).unwrap();
+            manager.open("s2", "/work", 80, 24, None).unwrap();
             manager.close(&first.id);
             assert_eq!(world.pty(0).pty().killed, 1);
             assert_eq!(world.tabs().len(), 2);
@@ -694,11 +713,11 @@ mod tests {
         run(async {
             let world = World::default();
             let manager = world.manager(Platform::Linux, true);
-            manager.open("s1", "/work", 80, 24).unwrap();
+            manager.open("s1", "/work", 80, 24, None).unwrap();
             manager.close_session("s1");
             assert!(world.killed.borrow().is_empty(), "a pty's own kill is enough on a Unix");
             let manager = world.manager(Platform::Windows, true);
-            let tab = manager.open("s1", "C:/work", 80, 24).unwrap();
+            let tab = manager.open("s1", "C:/work", 80, 24, None).unwrap();
             manager.close(&tab.id);
             assert_eq!(*world.killed.borrow(), [4242]);
         });
@@ -710,7 +729,7 @@ mod tests {
         run(async {
             let world = World::default();
             let manager = world.manager(Platform::Linux, true);
-            let tab = manager.open("s1", "/work", 80, 24).unwrap();
+            let tab = manager.open("s1", "/work", 80, 24, None).unwrap();
             let (got, listener) = page();
             manager.attach(&tab.id, &listener);
             manager.close(&tab.id);
@@ -720,6 +739,24 @@ mod tests {
             tick().await;
             assert_eq!(world.broadcasts.borrow().len(), before);
             assert_eq!(got.borrow().len(), 1);
+        });
+    }
+
+    /// a command of the project runs alone in its tab, which has its name and ends with it
+    #[test]
+    fn a_command_has_a_tab_of_its_own() {
+        run(async {
+            let world = World::default();
+            let manager = world.manager(Platform::Mac, true);
+            let dev = ProjectCommand { name: "dev".to_owned(), command: "npm run dev".to_owned() };
+            let tab = manager.open("s1", "/work", 80, 24, Some(&dev)).unwrap();
+            assert_eq!((tab.title.as_str(), tab.run.as_deref()), ("dev", Some("dev")));
+            assert_eq!(world.pty(0).pty().args, ["-l", "-i", "-c", "npm run dev"]);
+            manager.open("s1", "/work", 80, 24, None).unwrap();
+            let launchers: Vec<Launcher> = manager.roots().into_iter().map(|root| root.launcher).collect();
+            assert_eq!(launchers, [Launcher::Command("dev".to_owned()), Launcher::Shell]);
+            world.pty(0).exit(1);
+            assert_eq!(manager.roots().len(), 1, "a tab that ended starts nothing more");
         });
     }
 }

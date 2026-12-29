@@ -70,6 +70,7 @@ pub fn told_by(message: &Message) -> Option<&str> {
         | Message::Preferences { machine, .. }
         | Message::TerminalTabs { machine, .. }
         | Message::TerminalOpened { machine, .. }
+        | Message::DevServers { machine, .. }
         | Message::Conversations { machine, .. }
         | Message::FolderInfo { machine, .. }
         | Message::Branches { machine, .. }

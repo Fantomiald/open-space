@@ -25,11 +25,21 @@ pub fn quotes(app: &Snowkite, field: &str, _: &mut Cx<Snowkite>) -> Option<El> {
             // the button is gone: back to what is being written
             to_field(&of, tx);
         });
-        let from = quote.from.as_ref().map_or_else(|| words.quoted.to_owned(), |from| (words.message_of)(from));
+        let from = match (&quote.element, &quote.from) {
+            (Some(_), _) => words.element.to_owned(),
+            (None, Some(from)) => (words.message_of)(from),
+            _ => words.quoted.to_owned(),
+        };
         let line = |said: String, ink| text(said).font(sizes::SMALL).color(ink).truncate().w_full();
-        let said = quote.text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let said = quote.element.as_ref().unwrap_or(&quote.text).split_whitespace().collect::<Vec<_>>().join(" ");
         let body = col().grow(1.0).min_w(0.0).child(line(from, c.text_muted)).child(line(said, c.text));
-        let icon = if quote.from.is_some() { icons::message() } else { icons::quote() };
+        let icon = if quote.element.is_some() {
+            icons::point()
+        } else if quote.from.is_some() {
+            icons::message()
+        } else {
+            icons::quote()
+        };
         row()
             .key(format!("quote-{id}"))
             .role("listitem")

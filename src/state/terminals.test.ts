@@ -141,6 +141,39 @@ describe('the terminal of a session of a machine', () => {
   });
 });
 
+describe('a command of the project', () => {
+  const dev = { name: 'dev', command: 'npm run dev' };
+  const sent: ClientMessage[] = [];
+  beforeEach(() => {
+    sent.length = 0;
+    useSessions.setState({ connection: 'live', send: (message) => { sent.push(message); return true; } });
+  });
+  const ran = (exitCode?: number) => ({ ...tab('t1', 'here'), run: 'dev', ...(exitCode !== undefined && { exitCode }) });
+
+  it('runs once, in a tab of its own', () => {
+    useTerminals.setState({ tabs: [tab('t0', 'here')], active: {}, opening: {}, pastes: {}, shown: {} });
+    useTerminals.getState().runCommand('here', dev);
+    useTerminals.getState().runCommand('here', dev);
+    assert.deepEqual(sent.map((message) => [message.t, 'run' in message && message.run]), [['terminalOpen', dev]]);
+    assert.equal(useTerminals.getState().shown.here, true);
+  });
+
+  it('shows the tab it runs in, and replaces the one it ended in', () => {
+    useTerminals.setState({ tabs: [ran()], active: {}, opening: {}, pastes: {}, shown: {} });
+    useTerminals.getState().runCommand('here', dev);
+    assert.deepEqual([sent.length, useTerminals.getState().active.here], [0, 't1']);
+    useTerminals.setState({ tabs: [ran(1)] });
+    useTerminals.getState().runCommand('here', dev);
+    assert.deepEqual(sent.map((message) => message.t), ['terminalClose', 'terminalOpen']);
+  });
+
+  it('keeps its tab to itself: a code block goes to another', () => {
+    useTerminals.setState({ tabs: [ran(), tab('t2', 'here')], active: { here: 't1' }, opening: {}, pastes: {}, shown: {} });
+    useTerminals.getState().run('here', { text: 'ls', run: true });
+    assert.deepEqual(Object.keys(useTerminals.getState().pastes), ['t2']);
+  });
+});
+
 describe('what is typed into a terminal', () => {
   it('goes in pieces the server takes, which put back together give it whole', () => {
     const text = 'x'.repeat(25);

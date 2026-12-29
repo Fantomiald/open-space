@@ -1,7 +1,8 @@
 import { create } from 'zustand';
 import { t } from '../i18n/index.ts';
 
-export interface Quote { id: number; text: string; from?: string }
+/** `element`: the name of an element of a web page shown to the agent, whose `text` is already written for it. */
+export interface Quote { id: number; text: string; from?: string; element?: string }
 
 interface QuotesState {
   quotes: Readonly<Record<string, readonly Quote[]>>;
@@ -22,7 +23,8 @@ export const useQuotes = create<QuotesState>((set) => ({
 
 export const quotesOf = (field: string) => (state: QuotesState) => state.quotes[field] ?? NONE;
 
-const block = ({ text, from }: Quote) => {
+const block = ({ text, from, element }: Quote) => {
+  if (element) return text;
   const lines = text.trim().split('\n').map((line) => (line ? `> ${line}` : '>')).join('\n');
   return from ? `${t.session.message.quotedFrom(from)}\n\n${lines}` : lines;
 };

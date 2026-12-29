@@ -775,7 +775,7 @@ fn what_could_not_be_done_beside_a_conversation_is_said() {
     let words = &crate::words::t().common.notices;
     let said = |state: &State| state.desk.ui().toasts.last().map(|toast| toast.text.clone()).unwrap_or_default();
     let mut state = State::default();
-    let (_, effects) = state.edit(|state, effects| state.workspace.tabs.open_tab("a", None, &state.store, effects));
+    let (_, effects) = state.edit(|state, effects| state.workspace.tabs.open_tab("a", None, None, &state.store, effects));
     assert!(effects.changes.contains(&Change::Desk(Desk::Toasts)), "{effects:?}");
     assert_eq!(said(&state), words.not_connected);
 }

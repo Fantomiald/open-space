@@ -11,9 +11,9 @@ use serde_json::json;
 use snowkite_core::protocol::TerminalTab;
 use snowkite_core::rules::shortcuts::KeyPress;
 use snowkite_core::state::workspace::tabs::is_terminal_shortcut;
-use snowkite_core::state::workspace::terminal::{self as engine, Backlog, Cursor, Engine, Line, Mods, Palette, Pick, Pointer, Shape, Underline, chunks};
+use snowkite_core::state::workspace::terminal::{self as engine, Backlog, Cursor, Engine, Line, Match, Mods, Palette, Pick, Pointer, Shape, Underline, chunks};
 
-use super::reach;
+use super::{find, reach};
 use crate::Snowkite;
 
 /// The height of a row, and the size of the text in it.
@@ -61,6 +61,7 @@ pub(super) struct View {
     /// when it last wrote, and whether it did since the last frame
     last_output: f64,
     wrote: bool,
+    pub heard: u64,
     /// something typed was not sent
     pub unsent: bool,
     /// output was skipped that the history would have kept
@@ -81,7 +82,7 @@ pub(super) struct View {
 }
 
 /// The colours and cell width rows are built for.
-type Look = ([u32; 16], [u32; 4], u32);
+type Look = ([u32; 16], [u32; 6], u32);
 
 #[derive(Default)]
 struct Drawn {
@@ -102,6 +103,7 @@ impl View {
             output: Backlog::default(),
             last_output: 0.0,
             wrote: false,
+            heard: 0,
             unsent: false,
             skipped: false,
             wheel: 0.0,
@@ -123,6 +125,7 @@ impl View {
             self.engine.replay(&data);
             self.replay = Replay::Came;
             self.cut = false;
+            self.heard += 1;
         } else {
             self.skipped |= self.output.push(data);
         }
@@ -131,7 +134,25 @@ impl View {
 
     /// True when the size changed.
     pub fn resize(&mut self, (columns, rows): (u16, u16)) -> bool {
-        self.engine.resize(columns, rows)
+        let changed = self.engine.resize(columns, rows);
+        self.heard += u64::from(changed);
+        changed
+    }
+
+    pub fn find(&self, needle: &str) -> Vec<Match> {
+        self.engine.find(needle)
+    }
+
+    pub fn nearest(&self, matches: &[Match]) -> Option<usize> {
+        self.engine.nearest(matches)
+    }
+
+    pub fn show(&mut self, found: Match) {
+        self.engine.show(found);
+    }
+
+    pub fn unselect(&mut self) {
+        self.engine.unselect();
     }
 
     pub fn size(&self) -> (u16, u16) {
@@ -165,15 +186,15 @@ impl View {
         (column, row, across - f32::from(column) > 0.5)
     }
 
-    fn rows(&self, cell: f32, palette: &Palette) -> Vec<Rc<GridRow>> {
+    fn rows(&self, cell: f32, palette: &Palette, needle: &str) -> Vec<Rc<GridRow>> {
         let cursor = self.cursor(self.focused && self.front.get());
         let mut drawn = self.drawn.borrow_mut();
-        let look = (palette.ansi, [palette.foreground, palette.background, palette.cursor, palette.selection], cell.to_bits());
+        let look = (palette.ansi, [palette.foreground, palette.background, palette.cursor, palette.selection, palette.found, palette.found_current], cell.to_bits());
         if drawn.look != look {
             *drawn = Drawn { look, rows: Vec::new() };
         }
         let mut before = std::mem::take(&mut drawn.rows).into_iter();
-        for (row, line) in self.engine.lines(palette).into_iter().enumerate() {
+        for (row, line) in self.engine.lines_with(palette, needle).into_iter().enumerate() {
             let here = cursor.filter(|cursor| usize::from(cursor.row) == row);
             let built = match before.next() {
                 Some(kept) if kept.0 == line && kept.1 == here => kept,
@@ -191,6 +212,11 @@ impl View {
     #[cfg(test)]
     pub fn text(&self) -> String {
         self.drawn.borrow().rows.iter().map(|row| row.0.text()).collect::<Vec<_>>().join("\n")
+    }
+
+    #[cfg(test)]
+    pub fn selected(&self) -> Option<String> {
+        self.engine.selected()
     }
 
     #[cfg(test)]
@@ -259,6 +285,7 @@ pub(super) fn tick(app: &mut Snowkite, id: &str, now: f64, tx: &mut Tx) -> bool 
     {
         left = left.saturating_sub(piece.len());
         answers += &view.engine.feed(&piece, &app.look.theme.terminal);
+        view.heard += 1;
         changed = true;
     }
     if view.output.waiting() > 0 {
@@ -310,8 +337,19 @@ fn of_the_system(event: &KeyEvent) -> bool {
     cfg!(target_os = "macos") && event.mods.cmd && matches!(event.key, Key::Command('q' | 'w' | 'h' | 'm' | '=' | '+' | '-' | '0'))
 }
 
+pub(super) const FIND_KEYS: &str = if cfg!(target_os = "macos") { "⌘F" } else { "Ctrl+Shift+F" };
+
+fn searches(event: &KeyEvent) -> bool {
+    let held = event.mods.cmd && !event.mods.alt && event.mods.shift != cfg!(target_os = "macos");
+    held && matches!(event.key, Key::Command('f' | 'F'))
+}
+
 /// Keys of the panel's bar: none is a shortcut of the window, but the one that shows and hides the panel. False: not taken.
-pub(super) fn panel_key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
+pub(super) fn panel_key(app: &mut Snowkite, session: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if searches(event) {
+        find::open(app, session, tx);
+        return true;
+    }
     let taken = match &event.key {
         Key::Text(text) => text != " ",
         Key::Escape | Key::Command(_) => true,
@@ -324,7 +362,7 @@ pub(super) fn panel_key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bo
 
 /// The keys while the shell has the keyboard. False: the window's own.
 fn key(app: &mut Snowkite, id: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
-    if of_the_system(event) || shows_and_hides(app, event, tx) {
+    if searches(event) || of_the_system(event) || shows_and_hides(app, event, tx) {
         return false;
     }
     let Some(view) = app.terminal.views.get_mut(id) else { return false };
@@ -489,12 +527,12 @@ pub(super) fn measure() -> El {
 }
 
 /// The screen of a shell, which takes the keyboard.
-pub(super) fn screen(app: &Snowkite, id: &str, view: &View, cx: &mut Cx<Snowkite>) -> El {
+pub(super) fn screen(app: &Snowkite, id: &str, view: &View, needle: &str, cx: &mut Cx<Snowkite>) -> El {
     let (palette, cell) = (&app.look.theme.terminal, app.terminal.cell);
     view.front.set(cx.window_focused());
     let (columns, _) = view.engine.size();
     let at = view.engine.cursor();
-    let mut cells = grid(columns, cell, LINE, view.rows(cell, palette)).key("grid").absolute(0.0, 0.0).w(f32::from(columns) * cell + 1.0);
+    let mut cells = grid(columns, cell, LINE, view.rows(cell, palette, needle)).key("grid").absolute(0.0, 0.0).w(f32::from(columns) * cell + 1.0);
     if let Some(cursor) = at {
         cells = cells.grid_caret(cursor.column, cursor.row);
     }

@@ -6,13 +6,14 @@ use std::collections::{HashMap, HashSet};
 
 use rune::{Cx, El, TextEdit, Tx, el};
 use snowkite_core::protocol::Session;
-use snowkite_core::state::{Change, desk, store};
+use snowkite_core::state::{Change, desk, store, workspace};
 
 use crate::{Place, Snowkite};
 
 mod action;
 mod aside;
 mod pending;
+mod servers;
 mod tasks;
 #[cfg(test)]
 mod tests;
@@ -26,11 +27,12 @@ pub struct Blocks {
     /// by session, whether what is left to do is folded
     folded: RefCell<HashMap<String, bool>>,
     tasks: Option<tasks::Open>,
+    servers: Option<servers::Open>,
 }
 
 impl Place for Blocks {
     fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
-        tasks::overlay(app, cx)
+        tasks::overlay(app, cx).or_else(|| servers::overlay(app, cx))
     }
 
     fn changed(app: &mut Snowkite, change: &Change, _: &mut Tx) {
@@ -41,7 +43,9 @@ impl Place for Blocks {
                 app.blocks.replies.retain(|id, _| held.contains(id));
                 app.blocks.folded.get_mut().retain(|id, _| held.contains(id));
                 tasks::follow(app);
+                servers::follow(app);
             }
+            Change::Workspace(workspace::Change::Terminals) => servers::follow(app),
             Change::Store(store::Change::Server) => {
                 // what was asked before the connection was lost may never be answered: the buttons are given back
                 if let Some(open) = &mut app.blocks.tasks {
@@ -68,6 +72,11 @@ pub fn action(app: &Snowkite, id: &str, at: usize) -> El {
 /// The commands a session left running, as a button of its head that lists them.
 pub fn tasks(app: &Snowkite, id: &str, _: &mut Cx<Snowkite>) -> El {
     tasks::view(app, id).unwrap_or_else(el)
+}
+
+/// The servers a session's own programs listen with, as a button of its head that lists them.
+pub fn servers(app: &Snowkite, id: &str) -> El {
+    servers::view(app, id).unwrap_or_else(el)
 }
 
 /// A question asked aside of a session, above its message box.

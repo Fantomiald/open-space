@@ -475,6 +475,9 @@
     "openTerminal": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
+    "pointElement": [
+      "1 000000000000000000000000ffffffffffffffffffffffff"
+    ],
     "pr": [
       "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
     ],
@@ -493,6 +496,9 @@
     ],
     "previewRewind": [
       "1 000fff000fff000fff000fffffffffffffffffffffffffff"
+    ],
+    "projectCommands": [
+      "1 000000000000000000000000ffffffffffffffffffffffff"
     ],
     "pullRequest": [
       "1 000000000000000000000000ffffffffffffffffffffffff"
@@ -653,6 +659,9 @@
     ],
     "stopLogs": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "stopServer": [
+      "1 000000000000000000000000ffffffffffffffffffffffff"
     ],
     "stopShell": [
       "1 000000000000000000000000ffffffffffffffffffffffff"
@@ -832,6 +841,9 @@
     "crew": [
       "-========"
     ],
+    "devServers": [
+      "=-------="
+    ],
     "deviceScope": [
       "-========"
     ],
@@ -950,6 +962,9 @@
     "places": [
       "--------="
     ],
+    "pointedElement": [
+      "=-------="
+    ],
     "pr": [
       "========="
     ],
@@ -959,6 +974,9 @@
     "preferences": [
       "=========",
       "~~~~~~~~="
+    ],
+    "projectCommands": [
+      "=-------="
     ],
     "push": [
       "-========"

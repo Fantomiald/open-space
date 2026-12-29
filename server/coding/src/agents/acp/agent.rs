@@ -545,7 +545,7 @@ impl Inner {
 impl AcpAgent {
     /// Connects to the agent's process. Must run inside a `LocalSet`.
     pub fn new(transport: Transport, setup: AgentSetup) -> Self {
-        let Transport { reader, writer, exited, kill } = transport;
+        let Transport { reader, writer, exited, kill, .. } = transport;
         let inner = Rc::new(Inner { setup, exited, kill, rpc: OnceCell::new(), state: RefCell::default(), signed: Notify::new() });
         let rpc = Rpc::connect(reader, writer, Rc::new(Heard(Rc::downgrade(&inner))));
         let _ = inner.rpc.set(rpc);

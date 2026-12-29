@@ -112,6 +112,7 @@ fn silent(gone: Option<&str>) -> (Transport, Rc<Cell<bool>>) {
             // its end of the pipes is held until it is stopped
             let _held = &agent;
         }),
+        pid: None,
     };
     (transport, killed)
 }

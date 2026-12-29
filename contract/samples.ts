@@ -109,7 +109,7 @@ const fullPreferences: Full<Preferences> = {
   toolUses: { main: { linear: 'work' } }, toolLogos: { intranet: 'data:image/png;base64,iVBORw0KGgo=' }, relaysOff: ['account:work', 'gemini'], cachesFreed: 12_000_000_000,
   notifyAsks: true, notifyDone: false, notifyErrors: true, keepAwake: false, lidAwake: true, confirmQuit: false, autoUpdate: false, sendKey: 'mod', threadSize: 'large', threadWidth: 'narrow', banner: 'train', bannerPlace: 'top',
   gitModel: 'sonnet', gitDraft: true, branchPrefix: 'feat/', worktreesFolder: '/home/sam/worktrees', cleanWorktreesDays: 14, cleanCaches: true,
-  projectScripts: { [cwd]: { setup: 'npm ci', archive: 'rm -rf dist' } }, snippets: [{ id: 'abcd', name: 'qa', text: '!npm test' }],
+  projectScripts: { [cwd]: { setup: 'npm ci', archive: 'rm -rf dist', commands: 'dev: npm run dev' } }, snippets: [{ id: 'abcd', name: 'qa', text: '!npm test' }],
 };
 
 const barePreferences: Bare<Preferences> = {
@@ -589,7 +589,10 @@ const client = {
   machineRename: [{ t: 'machineRename', id: machineId, name: 'Box' }],
   machineRemove: [{ t: 'machineRemove', id: machineId }],
   machineRetry: [{ t: 'machineRetry', id: machineId }],
-  terminalOpen: [{ t: 'terminalOpen', sessionId, cols: 80, rows: 24, requestId }],
+  terminalOpen: [{ t: 'terminalOpen', sessionId, cols: 80, rows: 24, requestId, run: { name: 'dev', command: 'npm run dev' } }, { t: 'terminalOpen', sessionId, cols: 80, rows: 24, requestId }],
+  pointElement: [{ t: 'pointElement', sessionId, lane: 0, x: 0.5, y: 0.25, pick: true }],
+  projectCommands: [{ t: 'projectCommands', sessionId }],
+  stopServer: [{ t: 'stopServer', sessionId, port: 5173 }],
   terminalAttach: [{ t: 'terminalAttach', terminalId }],
   terminalDetach: [{ t: 'terminalDetach', terminalId }],
   terminalInput: [{ t: 'terminalInput', terminalId, data: 'ls\n' }],
@@ -951,9 +954,15 @@ const server = {
   ],
   terminals: [{ t: 'terminals', machine: machineId, choices: [{ id: 'git-bash', name: 'Git Bash', path: 'C:\\Git\\bin\\bash.exe' }] }, { t: 'terminals', choices: [] }],
   terminalTabs: [
-    { t: 'terminalTabs', machine: machineId, available: true, tabs: [{ id: terminalId, sessionId, title: 'zsh', exitCode: 1, shell: 'posix' }] },
+    { t: 'terminalTabs', machine: machineId, available: true, tabs: [{ id: terminalId, sessionId, title: 'zsh', exitCode: 1, shell: 'posix', run: 'dev' }] },
     { t: 'terminalTabs', available: false, tabs: [{ id: terminalId, sessionId, title: 'zsh' }] },
   ],
+  pointedElement: [
+    { t: 'pointedElement', machine: machineId, sessionId, lane: 0, pick: true, element: { label: 'button#pay', box: { x: 0.1, y: 0.2, width: 0.3, height: 0.05 }, text: 'An element', picture: 'aGVsbG8=' } },
+    { t: 'pointedElement', sessionId, lane: 0, pick: false, element: null },
+  ],
+  projectCommands: [{ t: 'projectCommands', machine: machineId, sessionId, commands: [{ name: 'dev', command: 'npm run dev' }] }, { t: 'projectCommands', sessionId, commands: [{ name: 'dev', command: 'npm run dev' }] }],
+  devServers: [{ t: 'devServers', machine: machineId, servers: [{ sessionId, port: 5173, name: 'dev' }] }, { t: 'devServers', servers: [] }],
   terminalOpened: [
     { t: 'terminalOpened', machine: machineId, requestId, terminalId }, { t: 'terminalOpened', requestId, terminalId },
     { t: 'terminalOpened', machine: machineId, requestId, error: 'No terminal here.' }, { t: 'terminalOpened', requestId, error: 'No terminal here.' },

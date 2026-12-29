@@ -23,7 +23,13 @@ export type ShellFamily = 'cmd' | 'powershell' | 'posix';
  * One shell of the integrated terminal, a tab in its session's panel; `exitCode` once its shell has ended. `shell`: its
  * family, for what the page pastes into it (absent from an older server).
  */
-export interface TerminalTab { id: string; sessionId: string; title: string; exitCode?: number; shell?: ShellFamily }
+export interface TerminalTab { id: string; sessionId: string; title: string; exitCode?: number; shell?: ShellFamily; /** the project's command it runs, by its name */ run?: string }
+
+/** A command a project offers to run in a terminal tab. */
+export interface ProjectCommand { name: string; command: string }
+
+/** A server a session's own programs listen with. */
+export interface DevServer { sessionId: string; port: number; name: string }
 
 /** At most this much text per `terminalInput` (a paste bigger than this is cut by the page). */
 export const MAX_TERMINAL_INPUT = 65_536;

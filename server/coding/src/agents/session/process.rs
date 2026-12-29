@@ -153,6 +153,7 @@ pub(super) struct Bridge {
     pub mode_env: Environment,
     /// where a picture its agent names may be read from; none for an agent that draws nothing
     pub picture_folders: Vec<PathBuf>,
+    pid: Option<u32>,
 }
 
 /// Starts a session's process on an agent. Must run inside a `LocalSet`; the handlers are never called before it returns.
@@ -177,7 +178,7 @@ pub fn start(deps: Rc<dyn AcpDeps>, mut launch: AgentSessionLaunch, handlers: Pr
     let server_env = SERVER_ENV.iter().filter_map(|&name| env.get(name).filter(|value| !value.is_empty()).map(|value| (name.to_owned(), value.clone()))).collect();
     let cwd = PathBuf::from(&launch.session.cwd);
     let transport = deps.transport(&cwd, &agent_launch, &env);
-    let exited = transport.exited.clone();
+    let (exited, pid) = (transport.exited.clone(), transport.pid);
     let client = deps.client();
     let bridge = Rc::new(Bridge {
         deps,
@@ -191,6 +192,7 @@ pub fn start(deps: Rc<dyn AcpDeps>, mut launch: AgentSessionLaunch, handlers: Pr
         server_env,
         mode_env,
         picture_folders: spec.images.map(|images| images.folders(&env)).unwrap_or_default(),
+        pid,
     });
     let host = Rc::new(Host(Rc::downgrade(&bridge)));
     let _ = bridge.agent.set(AcpAgent::new(transport, AgentSetup { cwd, client, images: spec.images, host }));
@@ -533,6 +535,10 @@ struct Handle(Rc<Bridge>);
 impl ProcessHandle for Handle {
     fn alive(&self) -> bool {
         !self.0.state.borrow().exited
+    }
+
+    fn pid(&self) -> Option<u32> {
+        self.0.pid.filter(|_| self.alive())
     }
 
     fn send(&self, text: &str, images: &[ImageUpload]) -> bool {

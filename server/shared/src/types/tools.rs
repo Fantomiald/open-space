@@ -45,6 +45,27 @@ pub struct BrowserPointer {
     pub clicks: Num,
 }
 
+/// Where an element is in the picture of its page, as fractions of it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ElementBox {
+    pub x: Num,
+    pub y: Num,
+    pub width: Num,
+    pub height: Num,
+}
+
+/// An element of a page the user points at: `text`, for the agent, and `picture` (JPEG, base64) once picked.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PageElement {
+    pub label: String,
+    #[serde(rename = "box")]
+    pub at: ElementBox,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum BrowserAction {
