@@ -1323,7 +1323,7 @@ impl AutomataDeps for Host {
 }
 
 impl Hooks for Host {
-    fn run(&self, id: String, token: Secret, body: String) -> LocalBoxFuture<'static, HookOutcome> {
+    fn run(&self, id: String, token: Secret, body: String, delivery: Option<String>) -> LocalBoxFuture<'static, HookOutcome> {
         let Some(app) = self.app() else { return ready(HookOutcome::Unknown).boxed_local() };
         let triggers = app.automation.triggers();
         let Some(trigger) = triggers.hook(&id, token.expose()) else { return ready(HookOutcome::Unknown).boxed_local() };
@@ -1335,7 +1335,7 @@ impl Hooks for Host {
             Ok(choices) => choices,
             Err(why) => return ready(HookOutcome::Refused(why)).boxed_local(),
         };
-        let fired: LocalBoxFuture<'static, TriggerRun> = triggers.fire(&trigger.id, TriggerRunSource::Webhook, Some(body), no_tune(), choices);
+        let fired: LocalBoxFuture<'static, TriggerRun> = triggers.deliver(&trigger.id, body, choices, delivery);
         async move {
             let outcome: TriggerRunOutcome = fired.await.outcome;
             HookOutcome::Run(outcome)
@@ -1489,7 +1489,7 @@ mod tests {
             let (from, _screen) = page(&app).await;
             let trigger = saved_trigger(&app, &from, &folder).await;
             let web = app.automation.web().unwrap();
-            let call = |id: &str, token: &str| web.run(id.to_owned(), Secret::from(token.to_owned()), String::new());
+            let call = |id: &str, token: &str| web.run(id.to_owned(), Secret::from(token.to_owned()), String::new(), None);
             assert!(matches!(call("nobody", trigger.token.expose()).await, HookOutcome::Unknown));
             assert!(matches!(call(&trigger.id, "wrong").await, HookOutcome::Unknown));
             assert!(app.automation.triggers().recent_runs().is_empty());
@@ -1519,7 +1519,7 @@ mod tests {
             says(&app, &from, ClientMessage::SaveTrigger { id: None, trigger: Box::new(trigger) }).await;
             let trigger = app.automation.triggers().list().pop().unwrap();
             let body = json!({ "members": [{ "name": "Ada", "account": "API" }] }).to_string();
-            let answer = app.automation.web().unwrap().run(trigger.id.clone(), Secret::from(trigger.token.expose().to_owned()), body).await;
+            let answer = app.automation.web().unwrap().run(trigger.id.clone(), Secret::from(trigger.token.expose().to_owned()), body, None).await;
             let refused = match answer {
                 HookOutcome::Refused(why) => why,
                 _ => String::new(),

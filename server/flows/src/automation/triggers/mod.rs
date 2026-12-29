@@ -24,7 +24,7 @@ use shared::types::{
     DeletedTrigger, LaunchChoice, Num, PermissionMode, Record, RunEnd, RunTune, ScriptCondition, ScriptOutcome, Secret, SessionState, Trigger, TriggerAuthor, TriggerError,
     TriggerInput, TriggerKind, TriggerRun, TriggerRunOutcome, TriggerRunSource, TriggerScript, TriggerVersion, TriggerWithoutToken,
 };
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 use tokio::task::{JoinHandle, spawn_local};
 use tokio::time::{Instant, MissedTickBehavior, interval_at};
 
@@ -212,10 +212,22 @@ struct Call {
     payload: Option<String>,
     tune: RunTune,
     choices: Vec<LaunchChoice>,
+    seat: Rc<Notify>,
 }
+
+struct Delivery {
+    trigger_id: String,
+    name: String,
+    at: f64,
+    run: Run,
+}
+
+const DELIVERY_KEPT_MS: f64 = 24.0 * 3_600_000.0;
+const KEPT_DELIVERIES: usize = 1000;
 
 #[derive(Default)]
 struct State {
+    deliveries: VecDeque<Delivery>,
     triggers: Vec<Trigger>,
     /// newest first
     runs: Vec<Run>,
@@ -594,45 +606,88 @@ impl Triggers {
     /// trigger's pipeline, already checked. A test run is in plan mode: the session says what it would do and changes
     /// nothing. All that it decides is done by the call itself: the run goes on whether or not the answer is waited for.
     pub fn fire(self: &Rc<Self>, id: &str, source: TriggerRunSource, payload: Option<String>, tune: RunTune, choices: Vec<LaunchChoice>) -> LocalBoxFuture<'static, TriggerRun> {
-        let mut run = self.new_run(id, source.clone());
-        let answered = |run: TriggerRun| ready(run).boxed_local();
-        let failed = |mut run: TriggerRun, why: &str| {
-            (run.outcome, run.error) = (TriggerRunOutcome::Failed, Some(why.to_owned()));
-            answered(run)
+        let run = Rc::new(RefCell::new(self.new_run(id, source)));
+        self.admit(id, Call { run, payload, tune, choices, seat: Rc::default() })
+    }
+
+    pub fn deliver(self: &Rc<Self>, id: &str, payload: String, choices: Vec<LaunchChoice>, delivery: Option<String>) -> LocalBoxFuture<'static, TriggerRun> {
+        let taken = delivery.as_ref().and_then(|delivery| self.taken(id, delivery));
+        if let Some(run) = taken {
+            return ready(run).boxed_local();
+        }
+        let run = Rc::new(RefCell::new(self.new_run(id, TriggerRunSource::Webhook)));
+        if let Some(name) = delivery {
+            let at = self.host.now();
+            let mut state = self.state.borrow_mut();
+            state.deliveries.push_back(Delivery { trigger_id: id.to_owned(), name, at, run: run.clone() });
+            if state.deliveries.len() > KEPT_DELIVERIES {
+                state.deliveries.pop_front();
+            }
+        }
+        let seat = Rc::new(Notify::new());
+        let mut started = self.admit(id, Call { run: run.clone(), payload: Some(payload), tune: no_tune(), choices, seat: seat.clone() });
+        async move {
+            tokio::select! {
+                biased;
+                now = &mut started => now,
+                () = seat.notified() => run.borrow().clone(),
+            }
+        }
+        .boxed_local()
+    }
+
+    fn taken(&self, id: &str, name: &str) -> Option<TriggerRun> {
+        let mut state = self.state.borrow_mut();
+        let now = self.host.now();
+        state.deliveries.retain(|delivery| {
+            let again = matches!(delivery.run.borrow().outcome, TriggerRunOutcome::Failed | TriggerRunOutcome::Skipped);
+            now - delivery.at < DELIVERY_KEPT_MS && !again
+        });
+        let known = state.deliveries.iter().find(|delivery| delivery.trigger_id == id && delivery.name == name)?;
+        Some(known.run.borrow().clone())
+    }
+
+    fn admit(self: &Rc<Self>, id: &str, call: Call) -> LocalBoxFuture<'static, TriggerRun> {
+        let run = call.run.clone();
+        let source = run.borrow().source.clone();
+        let ended = |outcome: TriggerRunOutcome, why: &str| {
+            let mut run = run.borrow_mut();
+            (run.outcome, run.error) = (outcome, Some(why.to_owned()));
         };
-        let skipped = |mut run: TriggerRun, why: &str| {
-            (run.outcome, run.error) = (TriggerRunOutcome::Skipped, Some(why.to_owned()));
-            answered(self.record(&Rc::new(RefCell::new(run))))
+        let failed = |why: &str| {
+            ended(TriggerRunOutcome::Failed, why);
+            ready(run.borrow().clone()).boxed_local()
         };
-        let Some(trigger) = self.get(id) else { return failed(run, st().triggers.unknown) };
+        let skipped = |why: &str| {
+            ended(TriggerRunOutcome::Skipped, why);
+            ready(self.record(&run)).boxed_local()
+        };
+        let Some(trigger) = self.get(id) else { return failed(st().triggers.unknown) };
         if self.host.paused() {
-            return skipped(run, st().triggers.paused);
+            return skipped(st().triggers.paused);
         }
         if source == TriggerRunSource::Agent && !trigger.input.enabled {
-            return failed(run, st().triggers.disabled);
+            return failed(st().triggers.disabled);
         }
         let queued = self.state.borrow_mut().queue(id).map_or(0, |queue| queue.len());
-        let call = |run| Call { run: Rc::new(RefCell::new(run)), payload, tune, choices };
         if queued == 0 && self.room(&trigger) > 0 {
-            return self.launch(trigger, call(run));
+            return self.launch(trigger, call);
         }
         if trigger.input.kind != TriggerKind::Webhook {
             // the user's own run of a cron trigger is never turned away: it starts beside the one still at work, and counts
             // like it in room(), so the clock waits for both
             if source == TriggerRunSource::Manual {
-                return self.launch(trigger, call(run));
+                return self.launch(trigger, call);
             }
             if !trigger.input.team.is_empty() && source != TriggerRunSource::Agent && !self.held_already(id) {
                 self.host.on_held(&trigger);
             }
-            return skipped(run, st().triggers.still_busy);
+            return skipped(st().triggers.still_busy);
         }
         if queued >= MAX_QUEUED {
-            return skipped(run, st().triggers.queue_full);
+            return skipped(st().triggers.queue_full);
         }
-        run.outcome = TriggerRunOutcome::Queued;
-        let call = call(run);
-        let run = call.run.clone();
+        run.borrow_mut().outcome = TriggerRunOutcome::Queued;
         {
             let mut state = self.state.borrow_mut();
             if state.queue(id).is_none() {
@@ -642,7 +697,7 @@ impl Triggers {
                 queue.push_back(call);
             }
         }
-        answered(self.record(&run))
+        ready(self.record(&run)).boxed_local()
     }
 
     /// Whether the trigger's latest run was already skipped for a run still at work.
@@ -854,7 +909,7 @@ impl Triggers {
 
     /// The session or pipeline of a run, asked for at once; why it did not start is kept on the run.
     fn open(self: &Rc<Self>, trigger: Trigger, prompt: String, call: Call) -> impl Future<Output = ()> + 'static {
-        let Call { run, tune, choices, .. } = call;
+        let Call { run, tune, choices, seat, .. } = call;
         let test = run.borrow().source == TriggerRunSource::Test;
         let name = trigger.input.name.clone();
         let starting = if test && !trigger.input.team.is_empty() {
@@ -867,6 +922,7 @@ impl Triggers {
                 if let Some(triggers) = triggers.upgrade() {
                     triggers.waits_for_seat(&waiting, places);
                 }
+                seat.notify_one();
             });
             self.host.start(trigger, prompt, on_wait, tune, choices)
         };
