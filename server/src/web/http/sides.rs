@@ -126,7 +126,7 @@ pub enum HookOutcome {
 
 /// The triggers' webhooks: fires the trigger whose id and token match, with the body as data.
 pub trait Hooks {
-    fn run(&self, id: String, token: Secret, body: String) -> LocalBoxFuture<'static, HookOutcome>;
+    fn run(&self, id: String, token: Secret, body: String, delivery: Option<String>) -> LocalBoxFuture<'static, HookOutcome>;
 }
 
 /// Who calls the open-space MCP server.

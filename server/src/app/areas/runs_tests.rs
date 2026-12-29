@@ -4,9 +4,9 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use shared::automation::triggers::default_trigger;
-use shared::types::{Num, PermissionMode, SessionInfo, SessionState, Trigger, TriggerInput, TriggerKind, TriggerRunSource};
+use shared::types::{Num, PermissionMode, Secret, SessionInfo, SessionState, Trigger, TriggerInput, TriggerKind, TriggerRunOutcome, TriggerRunSource};
 use tokio::task::LocalSet;
-use tokio::time::sleep;
+use tokio::time::{sleep, timeout};
 
 use super::Area;
 use super::automation::no_tune;
@@ -113,6 +113,23 @@ async fn a_child_of_a_run_is_held_like_the_run() {
 }
 
 #[tokio::test]
+async fn a_webhook_is_answered_while_no_place_is_free() {
+    on_an_app("3", |app, work| async move {
+        let trigger = saved(&app, hook(&work, "Hook", "keep writing"));
+        let web = app.automation.web().unwrap();
+        let post = || web.run(trigger.id.clone(), Secret::from(trigger.token.expose().to_owned()), "{\"order\":1}".to_owned(), None);
+        assert!(timeout(Duration::from_secs(10), post()).await.is_ok(), "the first has a place");
+        assert!(timeout(Duration::from_secs(5), post()).await.is_ok(), "the second is answered while it waits");
+        let outcomes = || app.automation.triggers().recent_runs().iter().map(|run| run.outcome.clone()).collect::<Vec<_>>();
+        assert_eq!(outcomes(), [TriggerRunOutcome::Seat, TriggerRunOutcome::Started]);
+        let first = app.sessions.manager.list().into_iter().find(|each| each.trigger.is_some()).unwrap().id;
+        app.sessions.manager.close(&first).await.unwrap();
+        until("the call started", || outcomes().first() == Some(&TriggerRunOutcome::Started)).await;
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn a_pipeline_launched_by_a_run_counts_in_its_cap_and_stops_with_it() {
     on_an_app("12", |app, work| async move {
         let cwd = work.to_string_lossy().into_owned();
@@ -136,6 +153,24 @@ async fn a_pipeline_launched_by_a_run_counts_in_its_cap_and_stops_with_it() {
         until("all of it closed", || [&run, &lead, &helper].iter().all(|id| state(&app, id) == SessionState::Closed)).await;
         assert!(app.automation.teams().all_runs().iter().all(|run| run.borrow().ended == Some(true)));
         assert!(!call(&app, &run, "create_session", json!({ "cwd": cwd, "prompt": "more" })).await.0, "nothing more starts");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_delivery_sent_again_is_the_same_run() {
+    on_an_app("12", |app, work| async move {
+        let trigger = saved(&app, hook(&work, "Hook", "keep writing"));
+        let web = app.automation.web().unwrap();
+        let post = |delivery: Option<&str>| web.run(trigger.id.clone(), Secret::from(trigger.token.expose().to_owned()), "{}".to_owned(), delivery.map(str::to_owned));
+        let _ = tokio::join!(post(Some("d-1")), post(Some("d-1")));
+        drop(post(Some("d-1")).await);
+        let runs = || app.sessions.manager.list().iter().filter(|each| each.trigger.is_some()).count();
+        assert_eq!(runs(), 1, "one delivery, one run");
+        for (delivery, count) in [(Some("d-2"), 2), (None, 3), (None, 4)] {
+            drop(post(delivery).await);
+            assert_eq!(app.automation.triggers().recent_runs().len(), count, "{delivery:?}");
+        }
     })
     .await;
 }

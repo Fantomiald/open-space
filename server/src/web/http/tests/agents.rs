@@ -10,6 +10,7 @@ use tokio::sync::oneshot;
 
 use super::*;
 use crate::keys::secrets::SecretsReply;
+use crate::web::http::agents::delivery_of;
 use crate::web::http::sides::{Caller, Computer, HookOutcome, Hooks, Mcp, McpReply, Pictures, Secrets};
 use crate::web::security::{allow_phone, device_cookie};
 
@@ -22,7 +23,7 @@ struct HooksFake {
 }
 
 impl Hooks for HooksFake {
-    fn run(&self, id: String, token: Secret, body: String) -> LocalBoxFuture<'static, HookOutcome> {
+    fn run(&self, id: String, token: Secret, body: String, _delivery: Option<String>) -> LocalBoxFuture<'static, HookOutcome> {
         let outcome = if id != HOOK_ID || token.expose() != HOOK_TOKEN {
             HookOutcome::Unknown
         } else if body.contains("refuse-me") {
@@ -558,4 +559,12 @@ async fn takes_the_browser_back_from_a_sign_in() {
         assert_eq!(site.post("/relay/callback?state=waited&code=abc", &[], "").await.status, 404);
     })
     .await;
+}
+
+#[test]
+fn reads_what_a_sender_calls_its_delivery() {
+    let named = |headers: &'static [(&str, &str)]| delivery_of(|name| headers.iter().find(|(each, _)| *each == name).map(|(_, value)| (*value).to_owned()));
+    assert_eq!(named(&[("x-github-delivery", "72d3162e"), ("idempotency-key", "k")]).as_deref(), Some("x-github-delivery:72d3162e"));
+    assert_eq!(named(&[("idempotency-key", "72d3162e")]).as_deref(), Some("idempotency-key:72d3162e"));
+    assert_eq!(named(&[("x-github-delivery", ""), ("content-type", "application/json")]), None);
 }
