@@ -654,7 +654,7 @@ const fullSession: Full<SessionInfo> = {
     checks: 'failure', review: 'changes_requested', conflicts: true, headSha: commit, changesAt: '2027-01-15T10:00:00Z', watched: true, checkedAt: at,
   }],
   repo: { root: cwd, main: cwd, branch: 'main' }, firstMessage: 'Fix the button.', manual: { tags: true, section: true, added: ['Pro'], removed: ['Old'] }, autoTag: 'Shop', resting: true,
-  queued: [{ id: 'queued-1', text: 'And the tests.', images: 1, files: 2, handoff: 'claude', relay: { from: 'codex', since: 4 }, quiet: true }],
+  queued: [{ id: 'queued-1', text: 'And the tests.', images: 1, files: 2, handoff: 'claude', relay: { from: 'codex', since: 4 }, quiet: true, keptImages: [`${'a'.repeat(64)}.png`], keptFiles: [`${'d'.repeat(16)}/prices.csv`] }],
   state: 'perm', stateSince: at, busySince: at, remoteSession: 'remote-1', createdAt: at, turns: 3, permissions: [prompt], secrets: ['API_KEY'], inheritedSecrets: ['API_KEY'], project: cwd,
   spawned: true, spawnedBy: otherId, fromRun: true, strictModes: true, restWhenDone: true, hidden: true, subagents: [{ id: 'task-1', name: 'Scout', type: 'general-purpose', task: 'Look around' }],
   workers: [{ id: 'worker-1', name: 'Codex', worker: 'codex', kind: 'review', since: at }], background: [{ id: 'task-2', description: 'npm test', kind: 'shell' }], scheduled: 1,

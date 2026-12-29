@@ -251,6 +251,10 @@ pub struct QueuedMessage {
     pub relay: Option<Handoff>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub quiet: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept_images: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept_files: Vec<String>,
 }
 
 words! { enum ImageType { Png = "image/png", Jpeg = "image/jpeg", Gif = "image/gif", Webp = "image/webp" } }
@@ -290,19 +294,19 @@ pub struct SessionChanges {
 words! { enum BranchAction { Merge = "merge", Pr = "pr", Discard = "discard", Refresh = "refresh", Dismiss = "dismiss" } }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BranchStatus {
     pub ahead: Num,
     pub behind: Num,
     pub files: Num,
-#[serde(rename_all = "camelCase")]
     pub dirty: Num,
     pub head: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub local_files: Vec<String>,
 }
 
 /// Why a merge did not go through.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub local_files: Vec<String>,
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum MergeProblem {
     Dirty { count: Num },
@@ -363,32 +367,32 @@ pub struct BranchRow {
     pub head: String,
     pub ahead: Num,
     pub dirty: Num,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub local_files: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unread: bool,
     pub merged: bool,
     pub claude: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub in_use: bool,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub local_files: Vec<String>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub unread: bool,
 }
 
 /// A branch the cleaning panel was told to remove, as the page saw it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CleanedBranch {
     pub branch: String,
     pub folder: Option<String>,
     pub head: String,
-#[serde(rename_all = "camelCase")]
     pub dirty: Num,
-}
-
-/// What the launcher knows of a folder in a git repository.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub local_files: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unread: bool,
+}
+
+/// What the launcher knows of a folder in a git repository.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FolderRepo {
     pub root: String,
     pub sub: String,
@@ -1097,18 +1101,18 @@ words! { enum Unreadable { Binary = "binary", TooBig = "tooBig", Missing = "miss
 
 /// A file of a session's folder, opened in its explorer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SessionFile {
     pub path: String,
     pub text: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-#[serde(rename_all = "camelCase")]
     pub unreadable: Option<Unreadable>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub not_utf8: bool,
     pub version: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub size: Option<Num>,
 }
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub not_utf8: bool,
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]

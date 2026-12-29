@@ -212,7 +212,32 @@ async fn marks_a_running_session_as_closed_at_startup() {
     .await;
 }
 
-/// a restart loses the pictures and files of the queued messages: the thread says so, a message left with nothing is dropped
+/// a restart finds the pictures and files of the queued messages again, and they leave with them
+#[tokio::test(start_paused = true)]
+async fn a_restart_keeps_the_queued_attachments() {
+    local(async {
+        use base64::Engine;
+        let context = Context::sent("hi");
+        let folder = context.deps.dir.path().join("uploads").join("dddddddddddddddd");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("prices.csv"), "a;b\n").unwrap();
+        let file = "dddddddddddddddd/prices.csv".to_owned();
+        let image = ImageUpload { media_type: ImageType::Png, data: base64::engine::general_purpose::STANDARD.encode("a picture") };
+        context.session.send("", vec![image.clone()], Vec::new(), false).unwrap();
+        context.session.send("look at the prices", Vec::new(), vec![file.clone()], false).unwrap();
+        let saved = crate::sessions::store::saved::parse_stored_session(&serde_json::to_value(context.info()).unwrap()).unwrap();
+        let session = Session::new(saved, Rc::new(context.deps.clone()));
+        session.mark_interrupted();
+        session.restore_attachments();
+        let queued = session.snapshot().queued.unwrap();
+        assert_eq!(queued.iter().map(|message| (message.images, message.files)).collect::<Vec<_>>(), [(Some(Num(1.0)), None), (None, Some(Num(1.0)))]);
+        assert_eq!(session.get().queued_images[&queued[0].id], [image]);
+        assert_eq!(session.get().queued_files[&queued[1].id], [file]);
+    })
+    .await;
+}
+
+/// a restart that does not find the pictures of the queued messages: the thread says so, a message left with nothing is dropped
 #[tokio::test(start_paused = true)]
 async fn a_restart_loses_the_queued_attachments() {
     local(async {
@@ -223,8 +248,9 @@ async fn a_restart_loses_the_queued_attachments() {
         context.session.send("regarde ça", vec![image], Vec::new(), false).unwrap();
         let saved = context.info();
         assert_eq!(saved.queued.as_ref().map(Vec::len), Some(2));
+        std::fs::remove_dir_all(context.deps.dir.path().join("attachments")).unwrap();
         let session = Session::new(saved, Rc::new(context.deps.clone()));
-        session.drop_lost_attachments();
+        session.restore_attachments();
         let queued = session.snapshot().queued.unwrap();
         assert_eq!(queued.iter().map(|message| (message.text.as_str(), message.images)).collect::<Vec<_>>(), [("regarde ça", None)]);
         let notes: Vec<_> = context.events().into_iter().filter_map(|ev| if let OfficeEvent::Note { text } = ev { Some(text) } else { None }).collect();

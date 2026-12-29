@@ -12,7 +12,7 @@ use tokio::task::spawn_local;
 use crate::claude::asides::Titler;
 use crate::claude::process::{LaunchOptions, ProcessHandle, ProcessHandlers, Ways};
 use crate::claude::stream::normalizer::AgentLaunch;
-use crate::files::guard::attachments::{attachments_folder, bundle_page, copy_attachment, save_attachment};
+use crate::files::guard::attachments::{attachments_folder, bundle_page, copy_attachment, kept_image, save_attachment};
 use crate::files::guard::paths::resolve_allowed_directory;
 use crate::files::guard::uploads::{upload_path, uploads_folder};
 use crate::git::worktrees::code_repo::{branch_at, code_repo_of, code_repo_of_command};
@@ -92,6 +92,10 @@ impl SessionDeps for Seat {
 
     fn save_image(&self, image: &ImageUpload) -> Result<String, String> {
         save_attachment(&self.attachments(), image).map_err(|error| error.to_string())
+    }
+
+    fn kept_image(&self, name: &str) -> Option<ImageUpload> {
+        kept_image(&self.attachments(), name)
     }
 
     fn live_count(&self) -> usize {

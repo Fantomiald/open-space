@@ -59,6 +59,9 @@ pub trait SessionDeps {
     fn allowed_directory(&self, cwd: &str) -> Option<String>;
     /// stores a picture sent by the user and returns its name
     fn save_image(&self, image: &ImageUpload) -> Result<String, String>;
+    fn kept_image(&self, _name: &str) -> Option<ImageUpload> {
+        None
+    }
     /// how many claude processes are alive across all sessions
     fn live_count(&self) -> usize;
     fn max_live(&self) -> usize;
