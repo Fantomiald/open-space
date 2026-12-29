@@ -164,7 +164,7 @@ impl SessionManager {
             }
             let session = self.create_session(info, log.clone());
             session.mark_interrupted();
-            session.drop_lost_attachments();
+            session.restore_attachments();
             if session.state() == SessionState::Closed {
                 log.release();
             }
@@ -356,12 +356,16 @@ impl SessionManager {
     async fn sweep_once(&self) {
         self.drop_old_threads().await;
         let data_dir = self.deps.config().data_dir.clone();
-        let named = match named_in_logs_and(&self.logs_dir, &[&ATTACHMENT_PATTERN, &UPLOAD_PATTERN], &[data_dir.join("teams.json")]).await {
+        let mut named = match named_in_logs_and(&self.logs_dir, &[&ATTACHMENT_PATTERN, &UPLOAD_PATTERN], &[data_dir.join("teams.json")]).await {
             Ok(named) => named,
             Err(error) => return self.deps.log(&format!("cannot sweep the attachments: {error}")),
         };
         // the last screenshots of the user's Chrome are shown in their Browser view, named by no log
         let shown: HashSet<String> = self.list().into_iter().filter_map(|info| info.chrome?.picture.map(|picture| picture.name)).collect();
+        for message in self.list().into_iter().flat_map(|info| info.queued.unwrap_or_default()) {
+            named[0].extend(message.kept_images);
+            named[1].extend(message.kept_files.iter().filter_map(|id| id.split_once('/')).map(|(folder, _)| folder.to_owned()));
+        }
         let now = self.deps.now() as i64;
         if let Err(error) = sweep_attachments(&attachments_folder(&data_dir), &named[0], now, &shown).await {
             self.deps.log(&format!("cannot sweep the attachments: {error}"));
