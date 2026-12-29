@@ -234,6 +234,7 @@ fn queue(app: &Snowkite, session: &Session) -> Option<El> {
         );
     }
     let items = queued.into_iter().map(|message| {
+        let line = message.sender.as_ref().map_or_else(|| message.text.clone(), |sender| format!("{}: {}", sender.name, message.text));
         let count = |icon: El, count: Option<u64>, said: fn(f64) -> String| {
             let count = count.filter(|count| *count > 0)?;
             let words = said(count as f64);
@@ -266,7 +267,7 @@ fn queue(app: &Snowkite, session: &Session) -> Option<El> {
             .role("listitem")
             .hover_group()
             .hover_group_focus()
-            .child(text(message.text.replace('\n', " ")).font(sizes::BODY).color(c.text_secondary).truncate().shrink().min_w(0.0))
+            .child(text(line.replace('\n', " ")).font(sizes::BODY).color(c.text_secondary).truncate().shrink().min_w(0.0))
             .children(count(icons::image(), message.images, words.images))
             .children(count(icons::file(), message.files, words.files))
             .child(el().grow(1.0))

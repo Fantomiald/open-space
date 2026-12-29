@@ -18,7 +18,7 @@ const SNIPPET_WIDTH: usize = 140;
 /// The text of an event that people wrote or read, and who it is from; None for the other events.
 fn wording(event: &OfficeEvent) -> Option<(SearchAuthor, &str)> {
     match event {
-        OfficeEvent::Start { text, quiet, .. } => (!quiet).then_some((SearchAuthor::User, text.as_str())),
+        OfficeEvent::Start { text, quiet, sender, .. } => (!quiet).then_some((if sender.is_some() { SearchAuthor::Peer } else { SearchAuthor::User }, text.as_str())),
         OfficeEvent::Say { text, .. } | OfficeEvent::Report { text, .. } | OfficeEvent::End { text, .. } => Some((SearchAuthor::Agent, text)),
         OfficeEvent::Peer { text, .. } => Some((SearchAuthor::Peer, text)),
         _ => None,

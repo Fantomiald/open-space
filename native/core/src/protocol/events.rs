@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{FileDiff, GeneratedPicture, KeysCard, Question, ResultInfo, SentFile, SessionState, ToolOutput, UploadedFile, WorkerCli};
+use super::{FileDiff, GeneratedPicture, KeysCard, Question, ResultInfo, SentFile, SessionSender, SessionState, ToolOutput, UploadedFile, WorkerCli};
 
 /// Why events are out of the thread.
 pub use shared::types::CutReason;
@@ -45,6 +45,7 @@ pub enum Event {
         /// an external agent's report, shown otherwise
         #[serde(default)]
         quiet: bool,
+        sender: Option<SessionSender>,
     },
     Init {
         #[serde(default)]

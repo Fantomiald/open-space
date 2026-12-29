@@ -14,8 +14,8 @@ use shared::automation::teams::{keeps_scripts, parse_team_input};
 use shared::automation::triggers::{changed_fields, default_trigger, is_role_name, parse_trigger_input};
 use shared::types::{
     AccountsBrowser, Agent, AgentRole, Dashboard, FollowMode, LaunchChoice, LibraryAgent, ListSections, ModInfo, ModSettings, OwnMessage, PartialPreferences, PermissionDecision,
-    PermissionMode, Preferences, PullRequestLink, RunTune, SessionInfo, SessionOptions, SessionState, Team, TeamError, TeamRun, Trigger, TriggerAuthor, TriggerError, TriggerRun,
-    TriggerRunSource, TuneChange, WorkerCli, WorkerInfo,
+    PermissionMode, Preferences, PullRequestLink, RunTune, SessionInfo, SessionOptions, SessionSender, SessionState, Team, TeamError, TeamRun, Trigger, TriggerAuthor,
+    TriggerError, TriggerRun, TriggerRunSource, TuneChange, WorkerCli, WorkerInfo,
 };
 use shared::types::{CatalogMod, MachineKnown, ModAnswer, ResultCheck};
 
@@ -344,6 +344,10 @@ impl OpenSpaceApi for Api {
             self.app().mcp.bots().await_reply(bot, session_id);
         }
         self.manager().send(session_id, text, Vec::new(), Vec::new(), false)
+    }
+
+    fn send_from(&self, session_id: &str, sender: SessionSender, text: &str) -> Result<(), String> {
+        self.manager().send_from(session_id, sender, text)
     }
 
     fn relay(&self, bot_id: &str, words: &str) -> String {
