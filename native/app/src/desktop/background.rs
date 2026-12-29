@@ -12,6 +12,8 @@ use snowkite_core::words;
 use crate::desktop::server;
 use crate::kit::buttons::{Button, Tone};
 use crate::kit::over::Dialog;
+#[cfg(any(target_os = "macos", test))]
+use crate::screens::browser::zoom_page;
 use crate::theme::sizes;
 use crate::{MAIN, Place, Snowkite};
 
@@ -272,7 +274,7 @@ fn text(language: &str, label: Label<'_>) -> String {
 
 // only macOS has the menu: the installed app has none on Windows either
 #[cfg(any(target_os = "macos", test))]
-fn view_items(language: &str) -> Vec<MenuItem<Snowkite>> {
+pub(crate) fn view_items(language: &str) -> Vec<MenuItem<Snowkite>> {
     let (reset, zoom_in_text, zoom_out_text, full_screen) =
         if language == "fr" { ("Taille réelle", "Zoomer", "Dézoomer", "Basculer en mode plein écran") } else { ("Actual Size", "Zoom In", "Zoom Out", "Toggle Full Screen") };
     vec![
@@ -290,18 +292,24 @@ fn accelerated(title: &str, id: &str, action: fn(&mut Snowkite, &mut Tx), keys: 
 }
 
 #[cfg(any(target_os = "macos", test))]
-fn zoom_reset(app: &mut Snowkite, _: &mut Tx) {
-    app.look.zoom_reset();
+fn zoom_reset(app: &mut Snowkite, tx: &mut Tx) {
+    if !zoom_page(app, "0", tx) {
+        app.look.zoom_reset();
+    }
 }
 
 #[cfg(any(target_os = "macos", test))]
-fn zoom_in(app: &mut Snowkite, _: &mut Tx) {
-    app.look.zoom_by(1);
+fn zoom_in(app: &mut Snowkite, tx: &mut Tx) {
+    if !zoom_page(app, "=", tx) {
+        app.look.zoom_by(1);
+    }
 }
 
 #[cfg(any(target_os = "macos", test))]
-fn zoom_out(app: &mut Snowkite, _: &mut Tx) {
-    app.look.zoom_by(-1);
+fn zoom_out(app: &mut Snowkite, tx: &mut Tx) {
+    if !zoom_page(app, "-", tx) {
+        app.look.zoom_by(-1);
+    }
 }
 
 #[cfg(any(target_os = "macos", test))]

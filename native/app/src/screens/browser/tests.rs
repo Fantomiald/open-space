@@ -1134,3 +1134,89 @@ fn a_browser_its_agent_cannot_drive_says_why_and_stays_the_users() {
     assert!(!said(&rt, &(words.needs_node_on)("Studio")));
     drop(fake);
 }
+
+/// A pick in the View menu, which runs where rune runs it: the main window.
+fn menu(it: &mut Shown, id: &str) {
+    it.rt.update(|app, tx| assert!(crate::desktop::background::view_items("en").iter().find(|item| item.item_id() == id).expect(id).invoke(app, tx)));
+    settled(&mut it.rt);
+}
+
+fn clicked() -> Shown {
+    let mut it = shown();
+    let (x, y) = it.middle;
+    it.click(x, y);
+    it.sent();
+    it
+}
+
+/// The keyboard is elsewhere: the menu zooms the app and the page hears nothing.
+fn zooms_the_app(it: &mut Shown) {
+    menu(it, "view-zoom-in");
+    assert!(it.rt.state.look.zoom() > 1.0);
+    assert!(it.sent().is_empty());
+    menu(it, "view-zoom-reset");
+    assert_eq!(it.rt.state.look.zoom(), 1.0);
+}
+
+#[test]
+fn the_view_menu_zooms_the_page_that_has_the_keyboard() {
+    let mut it = clicked();
+    for (id, key, code) in [("view-zoom-in", "=", "Equal"), ("view-zoom-out", "-", "Minus"), ("view-zoom-reset", "0", "Digit0")] {
+        menu(&mut it, id);
+        assert_eq!(briefs(it.sent()), [format!("keyDown {key} {code} 4"), format!("keyUp {key} {code} 4")]);
+        assert_eq!(it.rt.state.look.zoom(), 1.0);
+    }
+}
+
+#[test]
+fn the_view_menu_zooms_the_app_with_the_keyboard_in_the_address_field() {
+    let mut it = clicked();
+    tap(&mut it.rt, "address");
+    settled(&mut it.rt);
+    zooms_the_app(&mut it);
+}
+
+#[test]
+fn the_view_menu_zooms_the_app_once_the_pages_window_is_left() {
+    let mut it = clicked();
+    it.rt.window_focus(false);
+    settled(&mut it.rt);
+    zooms_the_app(&mut it);
+    // back to it: the page again
+    it.rt.window_focus(true);
+    settled(&mut it.rt);
+    menu(&mut it, "view-zoom-in");
+    assert_eq!(it.sent().len(), 2);
+    assert_eq!(it.rt.state.look.zoom(), 1.0);
+}
+
+#[test]
+fn the_view_menu_zooms_the_app_once_the_picture_stopped() {
+    let mut it = clicked();
+    drop(std::mem::replace(&mut it.view, channel().0));
+    until(&mut it.rt, "stopped", |_, tree| tree.contains(t().session.browser.closed));
+    zooms_the_app(&mut it);
+}
+
+#[test]
+fn the_view_menu_zooms_the_app_once_the_browser_is_closed() {
+    let mut it = clicked();
+    says(&mut it.rt, json!({ "t": "browser", "sessionId": "a", "lane": 0, "browser": null }));
+    zooms_the_app(&mut it);
+}
+
+#[test]
+fn the_view_menu_zooms_the_app_when_the_keyboard_left_a_closed_browser_that_came_back() {
+    let mut it = clicked();
+    says(&mut it.rt, json!({ "t": "browser", "sessionId": "a", "lane": 0, "browser": null }));
+    tap(&mut it.rt, "address");
+    settled(&mut it.rt);
+    // the agent opens it again: nobody touches the page
+    says(&mut it.rt, runs("a", 0, "https://made.up/", json!({})));
+    let (_, view) = it.fake.views.recv_timeout(Duration::from_secs(10)).expect("asked again");
+    view.send(picture(PNG)).unwrap();
+    until(&mut it.rt, "shown again", |rt, _| size_of(&rt.state, &panel()) == (2, 1));
+    // what the pointer and the tap on the address field said is not the menu's
+    it.sent();
+    zooms_the_app(&mut it);
+}

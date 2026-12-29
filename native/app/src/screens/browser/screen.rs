@@ -538,7 +538,7 @@ pub(super) fn screen(app: &Snowkite, spot: &Spot, corners: [f32; 4], cx: &mut Cx
     let browser = browser_of(app, &spot.session, spot.lane);
     let tab = browser.and_then(tab_of);
     let stand = stand(app, spot, view.is_some_and(|view| view.seen), view.map_or(Status::Waiting, |view| view.said));
-    let (left, area) = (spot.clone(), spot.clone());
+    let (left, area, focus) = (spot.clone(), spot.clone(), spot.clone());
     let mut screen = el()
         .key(spot.key())
         .w_full()
@@ -557,17 +557,8 @@ pub(super) fn screen(app: &Snowkite, spot: &Spot, corners: [f32; 4], cx: &mut Cx
             if let Some(view) = app.browser.views.get_mut(&area) {
                 view.area = (f64::from(width), f64::from(height));
             }
-        });
-    if stand != Stand::Page {
-        return screen.child(instead(app, spot, stand));
-    }
-    let blank = tab.is_none_or(|tab| tab.url == "about:blank");
-    let focus = spot.clone();
-    screen = screen
-        .on_magnify(on_spot!(spot, pinch, event: MagnifyEvent))
-        .on_key(on_spot!(spot, key_down, event: &KeyEvent))
-        .on_key_up(on_spot!(spot, key_up, event: &KeyEvent))
-        .on_physical_input(on_spot!(spot, physical, event: &PhysicalInput))
+        })
+        // heard whatever it shows: a stopped picture must still learn that the keyboard left
         .on_focus_change(move |app: &mut Snowkite, focused, _: &mut Tx| {
             if let Some(view) = app.browser.views.get_mut(&focus) {
                 view.focused = focused;
@@ -576,6 +567,15 @@ pub(super) fn screen(app: &Snowkite, spot: &Spot, corners: [f32; 4], cx: &mut Cx
                 let_go(app, &focus);
             }
         });
+    if stand != Stand::Page {
+        return screen.child(instead(app, spot, stand));
+    }
+    let blank = tab.is_none_or(|tab| tab.url == "about:blank");
+    screen = screen
+        .on_magnify(on_spot!(spot, pinch, event: MagnifyEvent))
+        .on_key(on_spot!(spot, key_down, event: &KeyEvent))
+        .on_key_up(on_spot!(spot, key_up, event: &KeyEvent))
+        .on_physical_input(on_spot!(spot, physical, event: &PhysicalInput));
     if let Some(view) = view {
         let zoom = view.zoom();
         let title = tab.map(|tab| tab.title.clone()).unwrap_or_default();
@@ -636,6 +636,28 @@ pub(super) fn typed(app: &mut Snowkite, words: &str, tx: &mut Tx) -> bool {
     if !words.is_empty() {
         send(app, &spot, [json!({ "kind": "text", "text": words })], tx);
     }
+    true
+}
+
+/// A zoom shortcut the app's menu took (`=`, `-` or `0`), handed to the page that has the keyboard: false when none has
+/// it, and the shortcut stays the app's.
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn zoom_page(app: &mut Snowkite, key: &str, tx: &mut Tx) -> bool {
+    let code = match key {
+        "=" => "Equal",
+        "-" => "Minus",
+        _ => "Digit0",
+    };
+    // not the window asked: a menu pick always runs in the main one, whichever has the keyboard
+    let away = &app.browser.away;
+    let held = |view: &View| view.focused && !away.contains(&view.window) && view.said != Status::Ended && view.live.is_some();
+    let Some((spot, view)) = app.browser.views.iter_mut().find(|(_, view)| held(view)) else { return false };
+    let spot = spot.clone();
+    // the Command key, as the shortcut was typed
+    let command = modifiers_of(false, false, true, false);
+    let down = view.hands.key_down(key, code, command);
+    let up = view.hands.key_up(key, code, command);
+    send(app, &spot, [Some(down), up].into_iter().flatten(), tx);
     true
 }
 

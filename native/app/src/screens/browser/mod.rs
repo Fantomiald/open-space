@@ -16,6 +16,8 @@ mod screen;
 #[cfg(test)]
 mod tests;
 
+#[cfg(any(target_os = "macos", test))]
+pub(crate) use screen::zoom_page;
 pub(super) use screen::{RING, agent_cursor, kept_by_app, named};
 
 /// What is on screen of the browsers. A place that leaves it keeps nothing.
@@ -27,6 +29,18 @@ pub struct Browser {
     chrome: BTreeSet<String>,
     shots: BTreeMap<String, pane::Shot>,
     pip: pip::Pip,
+    /// the windows that lost the keyboard and did not get it back: what has it in them hears no shortcut
+    away: BTreeSet<Option<String>>,
+}
+
+/// This window got the keyboard of the system, or lost it.
+pub(crate) fn window_focus(app: &mut Snowkite, focused: bool, tx: &mut Tx) {
+    let window = tx.window_key().map(str::to_owned);
+    if focused {
+        app.browser.away.remove(&window);
+    } else {
+        app.browser.away.insert(window);
+    }
 }
 
 /// A session's browser in a window of its own, whose key is the one of `OutTarget::Browser`.
