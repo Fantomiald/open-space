@@ -70,6 +70,7 @@
         "readFile",
         "inspect",
         "findPaths",
+        "searchText",
         "branch",
         "cleanBranches",
         "gitAct",
@@ -598,6 +599,9 @@
     "searchNotes": [
       "0 1c71c71c71c71c71c71c71c7ffffffffffffffffffffffff"
     ],
+    "searchText": [
+      "1 03f03f03f03f03f03f03f03fffffffffffffffffffffffff"
+    ],
     "secrets": [
       "0 000000000000000000000000ffffffffffffffffffffffff",
       "1 000000000000000000000000ffffffffffffffffffffffff"
@@ -739,6 +743,9 @@
     ],
     "wake": [
       "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "work": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
     "writeFile": [
       "1 000000000000000000000000ffffffffffffffffffffffff"
@@ -1009,6 +1016,9 @@
     "terminals": [
       "--------="
     ],
+    "textFound": [
+      "=--=---=="
+    ],
     "toast": [
       "========="
     ],
@@ -1027,6 +1037,9 @@
     ],
     "trustNeeded": [
       "========="
+    ],
+    "workItems": [
+      "--------="
     ],
     "workerStatus": [
       "========="

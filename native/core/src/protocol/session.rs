@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    AccountsBrowser, CacheRequest, CodeRepo, FileDiff, GitPending, KeysCard, PullRequestLink, RunEnd, SlashCommand, TeamTag, TriggerRestrict, TriggerTag, WorkerOption,
+    AccountsBrowser, CacheRequest, CodeRepo, FileDiff, GitPending, KeysCard, PullRequestLink, RunEnd, SlashCommand, TeamTag, Ticket, TriggerRestrict, TriggerTag, WorkerOption,
     WorktreeInfo,
 };
 
@@ -269,6 +269,8 @@ pub struct Session {
     pub dismissed_pending: Option<Vec<String>>,
     pub git: Option<GitPending>,
     pub pull_requests: Option<Vec<PullRequestLink>>,
+    /// what it was started for
+    pub ticket: Option<Ticket>,
     pub repo: Option<CodeRepo>,
     pub first_message: Option<String>,
     pub manual: Option<Manual>,

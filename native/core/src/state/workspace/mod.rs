@@ -20,6 +20,8 @@ pub mod modview;
 pub mod picture;
 pub mod tabs;
 pub mod terminal;
+pub mod text_search;
+pub mod work;
 
 #[cfg(test)]
 pub(crate) mod testing;
@@ -60,6 +62,10 @@ pub enum Change {
     ModPage(u64),
     /// the mods to install
     ModCatalog,
+    /// the places that hold a text came
+    TextFound,
+    /// the pull requests and issues of every repository
+    Work,
 }
 
 #[derive(Default)]
@@ -71,6 +77,8 @@ pub struct Workspace {
     pub pages: modpage::Pages,
     pub making: making::Making,
     pub left_off: left_off::LeftOff,
+    pub text: text_search::TextSearch,
+    pub work: work::Work,
     /// the connection and the machines reached when last looked at
     connection: Connection,
     reached: BTreeSet<String>,
@@ -124,6 +132,8 @@ pub(super) fn send(message: &ClientMessage, store: &Store, effects: &mut Effects
 impl Workspace {
     pub fn hear(&mut self, message: &Message, store: &Store, effects: &mut Effects) {
         self.files.hear(message, effects);
+        self.text.hear(message, effects);
+        self.work.hear(message, effects);
         self.tabs.hear(message, effects);
         self.browsers.hear(message, store, effects);
         self.computers.hear(message, effects);
@@ -150,6 +160,7 @@ impl Workspace {
         let lost: Vec<String> = self.reached.difference(&reached).cloned().collect();
         self.tabs.drop_waiting(&lost, store, effects);
         if connection != self.connection {
+            self.work.lost();
             self.tabs.forget_asked(store, effects);
         }
         self.connection = connection;

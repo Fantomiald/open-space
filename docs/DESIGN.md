@@ -378,10 +378,17 @@ Refait le 23/12 (maquette `~/Futur/open-space-pro-maquettes/git-autopilote/`), �
 - **Autopilote**: commite, fait relire, pousse, ouvre la PR, répare, répond. Il s'arrête pour un choix, un push de quelqu'un d'autre, 3 essais ou 2 $. « Fusionner quand tout est vert » est éteint par défaut. « Reprendre la main » remplace le bouton du bas.
 - **La fibre**: un seul fil, sur la timeline, seulement avec l'autopilote. Il naît en fondu à côté de la ligne d'état et remplace le trait gris jusqu'à l'étape en cours, dont le rond est presque blanc avec un halo large et doux (Julien y tient: « le côté stylé de la barre »); une lumière y descend pendant qu'il travaille; ambre et immobile quand il attend. En CSS (`transform` et `anchor()`). Refusés: 7 fils (« un bordel énorme »), un fil qui part de l'interrupteur.
 - **Le code se lit à la place de la conversation**, le champ de message toujours là: J et K changent de fichier, V marque vu, Échap revient. Une ligne cliquée prend un commentaire pour la session; les commentaires de GitHub sont à leur ligne et on y répond sur place.
+- **Lecture du diff, 29/12** (menu « ⋯ » de l'en-tête du fichier): « Deux colonnes » (dès 520 px de large, sinon le menu dit d'élargir), « Ignorer les espaces », et « Ouvrir dans VS Code », Cursor ou Zed à la bonne ligne. Les deux premiers sont gardés d'un fichier à l'autre. Une ligne gardée n'a son bouton de commentaire que dans la colonne de droite.
 - **Fusion**: méthode, titre et description du commit final, puis un 2ᵉ clic pour confirmer.
 - **Prévenir**: conflit, check rouge, correction demandée, approbation ou fermeture d'une PR liée: notification sur l'ordinateur et les téléphones. Avec l'autopilote, seulement quand il a besoin de l'utilisateur ou que c'est prêt.
 - **Réglages > Commits et PR**: proposer un message, modèle de rédaction, style, consignes, brouillon par défaut, relecture avant d'ouvrir, fusion par défaut. Le template de pull request du dépôt est repris par le texte proposé.
 - **Pas de mot de trop**: un check déjà rouge sur main est dit tel, sans case; un commentaire d'un inconnu porte « Pas dans l'équipe du dépôt ».
+
+### PR et issues (29/12)
+`WorkPage.tsx`, `.cp-work` (dans `redesign-automata.css`, la famille des Automates). Une liste à gauche (À relire, Mes PR, Issues; filtre par mot et par dépôt), le détail en carte à droite avec **un seul bouton principal**: ouvrir une session, le texte déjà écrit et le bon dossier choisi. Rien ne part sans l'utilisateur. Une session déjà liée se voit sur la ligne et dans le détail. Une forge qui ne répond pas est dite en une ligne au-dessus, le reste s'affiche.
+
+### Recherche dans les fichiers (29/12)
+`ProjectSearch.tsx`, même cadre et mêmes lignes que ⌘K (`.cp-find`): ⌘P par nom, ⌘⇧F par contenu, Tab passe de l'un à l'autre sans perdre ce qui est tapé. Le contenu est groupé par fichier, le nom reste collé en haut. Une loupe dans l'en-tête des fichiers et deux actions de ⌘K y mènent.
 
 ### Outils et Mods
 Fait le 23/12 (maquette `~/Futur/open-space-pro-maquettes/plugins/`), à la place de la fenêtre Mods. Julien: « jles retrouve où ?? », « c'est assez abstrait », « faut un sélecteur de comptes? car les mcp sont par compte ». Le même jour: « on est plus claude first », donc une connexion sert à tous les agents (maquette `plugins/un-ou-deux-jira.png`). Code: `AddonsPage.tsx`, `ToolsTab.tsx`, `ToolPanel.tsx`, `ToolConnections.tsx`, `ToolsMap.tsx`, `ModsTab.tsx`, `addons.css`.

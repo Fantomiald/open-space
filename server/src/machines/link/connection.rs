@@ -42,7 +42,7 @@ use crate::web::security::DEVICE_COOKIE;
 /// what a machine must speak (shared/capabilities.ts)
 const NEEDED: [&str; 2] = ["protocol-1", "computer-1"];
 /// reads, and what is of the moment only: never kept, never sent again
-const NOT_KEPT: [&str; 21] = [
+const NOT_KEPT: [&str; 22] = [
     "log",
     "presence",
     "directories",
@@ -58,6 +58,7 @@ const NOT_KEPT: [&str; 21] = [
     "listFolder",
     "readFile",
     "findPaths",
+    "searchText",
     "inspect",
     "terminalAttach",
     "terminalDetach",

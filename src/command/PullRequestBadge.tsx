@@ -6,7 +6,7 @@ import type { PullRequestLink, SessionInfo } from '../../shared/protocol.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
-import { CheckIcon, CloseIcon, PullRequestClosedIcon, PullRequestDraftIcon, PullRequestIcon, MergeIcon, UnwatchIcon, PendingIcon } from './Icons.tsx';
+import { CheckIcon, CloseIcon, PullRequestClosedIcon, PullRequestDraftIcon, PullRequestIcon, MergeIcon, UnwatchIcon, PendingIcon, TicketIcon } from './Icons.tsx';
 import { ScrollingName } from './ScrollingName.tsx';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
@@ -50,6 +50,13 @@ export function PullRequestMark({ pullRequests }: { pullRequests?: PullRequestLi
   const latest = latestPullRequest(pullRequests);
   const label = words.mark(latest.number, words.states[latest.state], words.checks[latest.checks], pullRequests.length - 1);
   return <span className="cp-pr" role="img" aria-label={label} title={label}><Face pullRequests={pullRequests} /></span>;
+}
+
+export function TicketPill({ session }: { session: SessionInfo }) {
+  const { ticket } = session;
+  if (!ticket) return null;
+  const words = t.session.pullRequests;
+  return <a className="cp-pr cp-pr--pill" href={ticket.url} target="_blank" rel="noreferrer" title={words.ticket(ticket.key, ticket.title)}><TicketIcon /><span className="cp-pr__number">{ticket.key}</span></a>;
 }
 
 /** The pill in a session's head, and under it the menu of the session's pull requests. */

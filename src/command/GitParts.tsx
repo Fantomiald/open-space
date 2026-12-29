@@ -59,7 +59,7 @@ export function FileCounts({ file }: { file: Pick<GitFile, 'added' | 'removed' |
   return <LineCounts added={file.added} removed={file.removed} />;
 }
 
-export interface Choice { key: string; label: string; text?: string; icon?: ReactNode; checked?: boolean; danger?: boolean; run: () => void }
+export interface Choice { key: string; label: string; text?: string; icon?: ReactNode; checked?: boolean; /** turned on or off by itself, not one of several */ toggle?: boolean; disabled?: boolean; danger?: boolean; run: () => void }
 
 export function ChoiceMenu({ label, choices, trigger, className, up = false, quiet = false }: { quiet?: boolean; label: string; choices: readonly Choice[]; trigger: ReactNode; className: string; up?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -74,7 +74,7 @@ export function ChoiceMenu({ label, choices, trigger, className, up = false, qui
       {open && (
         <div ref={menu} className="cp-detail__menu cp-git-menu__list" popover="manual" role="menu" aria-label={label}>
           {choices.map((choice) => (
-            <button key={choice.key} type="button" {...(choice.checked === undefined ? { role: 'menuitem' } : { role: 'menuitemradio', 'aria-checked': choice.checked })} data-variant={choice.danger ? 'danger' : undefined} onClick={() => { close(); choice.run(); }}>
+            <button key={choice.key} type="button" {...(choice.checked === undefined ? { role: 'menuitem' } : { role: choice.toggle ? 'menuitemcheckbox' : 'menuitemradio', 'aria-checked': choice.checked })} disabled={choice.disabled} data-variant={choice.danger ? 'danger' : undefined} onClick={() => { close(); choice.run(); }}>
               {choice.icon}<span className="cp-git-menu__text"><span>{choice.label}</span>{choice.text && <small>{choice.text}</small>}</span>{choice.checked && <CheckIcon />}
             </button>
           ))}

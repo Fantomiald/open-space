@@ -393,9 +393,9 @@ pub fn parse_preferences(raw: &Value, home: &str) -> PartialPreferences {
         .filter(|folder| folder.is_empty() || is_absolute(folder))
         .map(|folder| if folder.is_empty() { folder } else { resolved(&folder) });
     // the forges whose CLI may be called: each true or false, the others left out (off)
-    found.forges = raw["forges"]
-        .as_object()
-        .map(|forges| ["github", "gitea"].iter().filter_map(|forge| forges.get(*forge).and_then(Value::as_bool).map(|on| ((*forge).to_owned(), on))).collect::<Record<bool>>());
+    found.forges = raw["forges"].as_object().map(|forges| {
+        ["github", "gitlab", "gitea"].iter().filter_map(|forge| forges.get(*forge).and_then(Value::as_bool).map(|on| ((*forge).to_owned(), on))).collect::<Record<bool>>()
+    });
     found.hooks_address = string("hooksAddress").and_then(hooks_address_of);
     found
 }
@@ -604,7 +604,11 @@ mod tests {
             parsed(json!({ "effort": "xhigh", "timeFormat": "12h", "timestamps": true, "turnDuration": false, "reduceMotion": "yes" })),
             json!({ "effort": "xhigh", "timeFormat": "12h", "timestamps": true, "turnDuration": false })
         );
-        assert_eq!(parsed(json!({ "forges": { "github": true, "gitea": "yes", "gitlab": true } })), json!({ "forges": { "github": true } }), "only the forges known, on or off");
+        assert_eq!(
+            parsed(json!({ "forges": { "github": true, "gitea": "yes", "gitlab": false, "bitbucket": true } })),
+            json!({ "forges": { "github": true, "gitlab": false } }),
+            "only the forges known, on or off"
+        );
         assert_eq!(default_preferences(HOME).kept_sites, Vec::<String>::new(), "Google's sites are built in: the list holds the user's own");
         assert_eq!(
             parsed(json!({ "keptSites": [" SSO.Example.org ", "example.com", "sso.example.org", "xn--bcher-kva.example"] })),

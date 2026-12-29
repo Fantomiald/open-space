@@ -450,7 +450,7 @@ fn centered(empty: El) -> El {
 fn has_autopilot(on: &On) -> bool {
     let there = match on.link {
         Some(link) => link.forge == Forge::Github && link.state != PullRequestState::Closed,
-        None => on.place.repo.is_some_and(|repo| repo.remote.is_some()),
+        None => on.place.repo.and_then(|repo| repo.remote.as_ref()).is_some_and(|remote| remote.forge.is_none()),
     };
     there && on.can_act && !on.flow.over && !on.theirs()
 }

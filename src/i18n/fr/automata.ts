@@ -293,17 +293,17 @@ export const automata = {
 
   forges: {
     title: 'Forges',
-    intro: 'Snowkite suit les pull requests de tes sessions, par le réseau, avec gh ou gt.',
+    intro: 'Snowkite suit les pull requests de tes sessions, par le réseau, avec gh, glab ou gt.',
     refresh: 'Vérifier à nouveau',
-    names: { github: 'GitHub', gitea: 'Forgejo / Gitea' },
+    names: { github: 'GitHub', gitlab: 'GitLab', gitea: 'Forgejo / Gitea' },
     toggle: (name: string) => `Suivre les pull requests sur ${name}`,
     checking: 'Vérification…',
     installed: (cli: string, version: string) => `${cli} ${version}`,
     account: (user: string, host: string) => `Connecté en tant que ${user} (${host})`,
     error: (message: string) => `Illisible: ${message}`,
-    notSignedIn: { github: 'Non connecté: lance gh auth login', gitea: 'Non connecté: lance gt auth login --host <url>' },
+    notSignedIn: { github: 'Non connecté: lance gh auth login', gitlab: 'Non connecté: lance glab auth login', gitea: 'Non connecté: lance gt auth login --host <url>' },
     notInstalled: 'Non installé',
-    install: { github: 'Installe gh: cli.github.com', gitea: 'Installe gt, puis lance gt auth login --host <url>' },
+    install: { github: 'Installe gh: cli.github.com', gitlab: 'Installe glab: gitlab.com/gitlab-org/cli', gitea: 'Installe gt, puis lance gt auth login --host <url>' },
   },
 
   runs: {

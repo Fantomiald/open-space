@@ -168,6 +168,14 @@ pub enum Message {
         cli: WorkerCli,
         update: ClaudeUpdate,
     },
+    WorkItems {
+        #[serde(default)]
+        items: Vec<WorkItem>,
+        #[serde(default)]
+        forges: Vec<Forge>,
+        #[serde(default)]
+        failed: Vec<WorkFailure>,
+    },
     Forges {
         #[serde(default)]
         forges: Vec<ForgeStatus>,
@@ -402,6 +410,17 @@ pub enum Message {
         #[serde(default)]
         paths: Vec<PathEntry>,
         machine: Option<String>,
+    },
+    /// where the files of a session's folder hold the query
+    TextFound {
+        id: u64,
+        session_id: String,
+        #[serde(default)]
+        query: String,
+        #[serde(default)]
+        matches: Vec<TextPlace>,
+        #[serde(default)]
+        more: bool,
     },
     Costs {
         #[serde(default)]

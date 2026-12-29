@@ -174,6 +174,7 @@ export const git: typeof reference = {
     missing: 'Install gh, GitHub’s tool',
     signIn: 'Sign in from a terminal',
     on: 'Turn GitHub on',
+    gitlab: { title: 'Connect GitLab', text: 'The merge request opens from here, and its pipeline is followed. Snowkite goes through glab, with your account.', missing: 'Install glab, GitLab’s tool', on: 'Turn GitLab on' },
     recheck: 'Check',
     checking: 'Checking…',
   },
@@ -301,5 +302,10 @@ export const git: typeof reference = {
     gone: 'This file has no change here any more.',
     answer: (who) => `Answer ${who}`,
     settled: 'settled',
+    view: 'Diff view',
+    split: 'Two columns',
+    splitNarrow: 'Widen the panel to see them',
+    blanks: 'Ignore spaces',
+    onlyBlanks: 'Only spaces change in this file.',
   },
 };

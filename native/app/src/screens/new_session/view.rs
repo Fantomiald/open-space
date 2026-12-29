@@ -328,7 +328,8 @@ fn under(app: &Snowkite, now: &Choice, frame: Frame) -> Option<El> {
     let words = &t().composer.launcher;
     let isolate = now.repo.filter(|_| now.can_isolate && (now.offer.shown || now.isolated)).map(|repo| isolate(now, repo, frame, theme));
     if frame.compact {
-        return isolate;
+        let ticket = ticket(app, theme).map(|chip| row().w_full().px(4.0).child(chip));
+        return (isolate.is_some() || ticket.is_some()).then(|| col().w_full().gap(8.0).children(ticket).children(isolate));
     }
     let bar = || el().w(1.0).h_full().fill(c.tint_3);
     let mut place = row().key("launcher-where").h(sizes::HEIGHT).shrink().min_w(0.0).items_center().radius(sizes::RADIUS_SM).border(sizes::BORDER, c.tint_3);
@@ -343,7 +344,7 @@ fn under(app: &Snowkite, now: &Choice, frame: Frame) -> Option<El> {
         let branch = row().px(8.0).gap(4.0).max_w(192.0).items_center().child(icons::sized(icons::branch(), sizes::ICON_XS).color(c.text_muted)).child(name);
         place = place.child(bar()).child(branch);
     }
-    let mut line = row().w_full().min_h(sizes::HEIGHT).px(4.0).gap(12.0).items_center().child(place).children(section(app, theme));
+    let mut line = row().w_full().min_h(sizes::HEIGHT).px(4.0).gap(12.0).items_center().child(place).children(section(app, theme)).children(ticket(app, theme));
     // on, it says much: a line of its own
     let below = if now.isolated {
         isolate
@@ -356,6 +357,21 @@ fn under(app: &Snowkite, now: &Choice, frame: Frame) -> Option<El> {
         line = line.child(el().grow(1.0)).child(hint);
     }
     Some(col().key("launcher-under").w_full().gap(8.0).child(line).children(below.map(|pill| el().w_full().px(4.0).child(pill))))
+}
+
+/// What it is for: a press takes it off.
+fn ticket(app: &Snowkite, theme: &Theme) -> Option<El> {
+    let ticket = app.new_session.chosen.ticket.as_ref()?;
+    let words = &t().composer.launcher;
+    let close = icons::sized(icons::close(), sizes::ICON_XS).color(theme.colors.text_secondary);
+    let chip = Button::new("launcher-ticket", ticket.key.clone()).icon(icons::ticket()).after(close).small().help(words.leave_ticket);
+    let chip = chip
+        .on_press(|app: &mut Snowkite, tx: &mut Tx| {
+            app.new_session.chosen.ticket = None;
+            tx.focus(FIELD, false);
+        })
+        .build(theme);
+    Some(chip.max_w(224.0).label(format!("{}, {}", (words.on_ticket)(&ticket.key), words.leave_ticket)))
 }
 
 /// The section of the list it will be filed in: a press files it nowhere.

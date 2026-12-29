@@ -1,15 +1,17 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { stageOf, type GitFile, type PrThread } from '../../shared/git.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
-import { diffRows, type DiffRow } from '../state/diff.ts';
+import { diffRows, splitRows, withoutBlanks, type DiffRow } from '../state/diff.ts';
+import { useDiffView } from '../state/diff-view.ts';
 import { entryAt, filesKey, pathKey, prKey, rangeKey, replyKey, threadsAt, useGit, type FileSource, type OpenFile } from '../state/git.ts';
 import { commentKey, composeReview, lineKey, rowTarget, useLineComments, useSessionComments, type LineComment } from '../state/line-comments.ts';
 import { machineOf } from '../state/machines.ts';
 import { useSessions } from '../state/sessions.ts';
-import { Face, FileCounts, FilePath, toastFailure } from './GitParts.tsx';
+import { useEditorChoices } from './EditorMenu.tsx';
+import { ChoiceMenu, Face, FileCounts, FilePath, toastFailure } from './GitParts.tsx';
 import { useReach } from './MachineBadge.tsx';
-import { AgentIcon, BackIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, MessageIcon, PencilIcon, RemoveIcon } from './Icons.tsx';
+import { AgentIcon, BackIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, ColumnsIcon, MessageIcon, MoreIcon, PencilIcon, RemoveIcon, SpaceIcon } from './Icons.tsx';
 import { Prose } from './Prose.tsx';
 import { Segmented } from './Segmented.tsx';
 import { useCan } from './useCan.ts';
@@ -119,9 +121,11 @@ function useColours(rows: readonly DiffRow[], path: string): readonly string[] |
   return coloured?.rows === rows ? coloured.lines : null;
 }
 
-function Diff({ session, file, open, threads, url }: { session: SessionInfo; file: GitFile; open: OpenFile; threads: readonly PrThread[]; url: string | undefined }) {
+function Diff({ session, file, open, threads, url, split }: { split: boolean; session: SessionInfo; file: GitFile; open: OpenFile; threads: readonly PrThread[]; url: string | undefined }) {
   const words = t.session.changes;
-  const rows = useMemo(() => diffRows(file.patch), [file.patch]);
+  const blanks = useDiffView((s) => s.blanks);
+  const rows = useMemo(() => (blanks ? withoutBlanks(diffRows(file.patch)) : diffRows(file.patch)), [file.patch, blanks]);
+  const lines = useMemo(() => (split ? splitRows(rows) : rows.map((row, at) => (row.kind === 'remove' ? { left: at, right: null } : { left: null, right: at }))), [rows, split]);
   const colours = useColours(rows, file.path);
   const canSend = useCan('send', session) && open.root !== '';
   const absolute = pathKey(open.root, file.path);
@@ -131,42 +135,63 @@ function Diff({ session, file, open, threads, url }: { session: SessionInfo; fil
   const sendAll = useSendComments(session);
   useEffect(() => { if (open.line) body.current?.querySelector(`[data-line='${open.line}']`)?.scrollIntoView({ block: 'center' }); }, [open.line, open.path, rows.length]);
   if (file.binary) return <p className="cp-git__empty">{words.binary}</p>;
+  if (!rows.length && blanks && file.patch) return <p className="cp-git__empty">{t.git.code.onlyBlanks}</p>;
   if (!rows.length) return <p className="cp-git__empty">{file.truncated ? words.tooLong : t.git.work.status[file.status]}</p>;
+  const span = split ? 6 : 3;
+  const noteOf = (at: number) => {
+    const row = rows[at], target = rowTarget(row);
+    if (!target) return null;
+    const key = lineKey(absolute, target.side, target.line), comment = pending.find((each) => commentKey(each) === key), here = threadsAt(threads, file.path, target.side, target.line);
+    const label = target.side === 'old' ? words.comments.commentOldLine(target.line) : words.comments.commentLine(target.line);
+    const shown = canSend && (!!comment || editing === key);
+    const edit = () => { if (editing !== key) useLineComments.getState().keepDraft(); setEditing(key); };
+    return { row, target, key, comment, here, label, shown, edit };
+  };
+  const cells = (at: number, number: number | null, newSide = true) => {
+    const note = noteOf(at);
+    if (!note) return null;
+    const { row, target, label, edit } = note;
+    const hot = open.line === target.line && target.side === 'new' && newSide;
+    return (
+      <Fragment key={`${target.side}${number}`}>
+        <td className="cp-diff__number" data-kind={row.kind} data-hot={hot || undefined}>{number}</td>
+        <td className="cp-diff__line" data-kind={row.kind} onClick={() => { if (canSend && !window.getSelection()?.toString()) edit(); }}>
+          <span aria-hidden="true">{row.kind === 'add' ? '+' : row.kind === 'remove' ? '−' : ' '}</span>
+          {colours?.[at] !== undefined
+            // biome-ignore lint/security/noDangerouslySetInnerHtml: highlightedLines escapes the code and only adds tok-* spans
+            ? <code dangerouslySetInnerHTML={{ __html: colours[at] }} />
+            : <code>{row.text}</code>}
+        </td>
+        <td className="cp-git-code__gutter" data-kind={row.kind}>{canSend && (newSide || row.kind === 'remove') && <button type="button" className="cp-diff__comment" aria-label={label} title={label} onClick={edit}><MessageIcon /></button>}</td>
+      </Fragment>
+    );
+  };
+  const nothing = (side: string) => <td key={`${side}-none`} colSpan={3} className="cp-git-code__none" />;
+  const columns = <><col className="cp-git-code__numbers" /><col /><col className="cp-git-code__margin" /></>;
   return (
-    <div ref={body} className="cp-diff cp-git-code__diff" data-commentable={canSend || undefined}>
+    <div ref={body} className="cp-diff cp-git-code__diff" data-commentable={canSend || undefined} data-split={split || undefined}>
       <table className="cp-code">
-        <colgroup><col className="cp-git-code__numbers" /><col /><col className="cp-git-code__margin" /></colgroup>
+        <colgroup>{columns}{split && columns}</colgroup>
         <tbody>
-          {rows.map((row, index) => {
-            if (row.kind === 'hunk' && index === 0 && row.after <= 1) return null;
-            if (row.kind === 'hunk') return <tr key={`h${row.before}:${row.after}`} data-kind="hunk"><td colSpan={3}>⋯ {row.text}</td></tr>;
-            const target = rowTarget(row);
-            if (!target) return null;
-            const key = lineKey(absolute, target.side, target.line), comment = pending.find((each) => commentKey(each) === key), here = threadsAt(threads, file.path, target.side, target.line);
-            const label = target.side === 'old' ? words.comments.commentOldLine(target.line) : words.comments.commentLine(target.line);
-            const shown = canSend && (!!comment || editing === key);
-            const edit = () => { if (editing !== key) useLineComments.getState().keepDraft(); setEditing(key); };
+          {lines.map(({ left, right }, index) => {
+            const first = rows[left ?? right ?? 0];
+            if (first.kind === 'hunk' && index === 0 && (first.after ?? 0) <= 1) return null;
+            if (first.kind === 'hunk') return <tr key={`h${first.before}:${first.after}`} data-kind="hunk"><td colSpan={span}>⋯ {first.text}</td></tr>;
+            const notes = [...new Set([left, right])].flatMap((at) => (at === null ? [] : noteOf(at) ?? [])).filter((note) => note.shown || note.here.length > 0);
+            const target = right === null ? null : rowTarget(rows[right]);
             return (
-              <Fragment key={`${row.kind}${row.before}:${row.after}`}>
-                <tr data-kind={row.kind} data-line={target.side === 'new' ? target.line : undefined} data-hot={open.line === target.line && target.side === 'new' ? true : undefined}>
-                  <td className="cp-diff__number">{row.after ?? row.before}</td>
-                  <td className="cp-diff__line" onClick={() => { if (canSend && !window.getSelection()?.toString()) edit(); }}>
-                    <span aria-hidden="true">{row.kind === 'add' ? '+' : row.kind === 'remove' ? '−' : ' '}</span>
-                    {colours?.[index] !== undefined
-                      // biome-ignore lint/security/noDangerouslySetInnerHtml: highlightedLines escapes the code and only adds tok-* spans
-                      ? <code dangerouslySetInnerHTML={{ __html: colours[index] }} />
-                      : <code>{row.text}</code>}
-                  </td>
-                  <td className="cp-git-code__gutter">{canSend && <button type="button" className="cp-diff__comment" aria-label={label} title={label} onClick={edit}><MessageIcon /></button>}</td>
+              <Fragment key={`${first.kind}${first.before}:${first.after}`}>
+                <tr data-kind={split ? undefined : first.kind} data-line={target?.side === 'new' ? target.line : undefined}>
+                  {split ? <>{left === null ? nothing('left') : cells(left, rows[left].before, false)}{right === null ? nothing('right') : cells(right, rows[right].after)}</> : cells(left ?? right ?? 0, first.after ?? first.before)}
                 </tr>
-                {(shown || here.length > 0) && (
-                  <tr className="cp-diff__thread">
-                    <td colSpan={3}>
+                {notes.map(({ row, target: place, key, comment, here, shown, edit }) => (
+                  <tr key={key} className="cp-diff__thread">
+                    <td colSpan={span}>
                       {here.map((thread) => <ThreadCard key={thread.id} thread={thread} sessionId={session.id} url={url} />)}
-                      {shown && <CommentCard sessionId={session.id} comment={comment} target={{ path: absolute, ...target, code: row.text }} editing={editing === key} onEdit={edit} onClose={() => setEditing(null)} onSendAll={sendAll} />}
+                      {shown && <CommentCard sessionId={session.id} comment={comment} target={{ path: absolute, ...place, code: row.text }} editing={editing === key} onEdit={edit} onClose={() => setEditing(null)} onSendAll={sendAll} />}
                     </td>
                   </tr>
-                )}
+                ))}
               </Fragment>
             );
           })}
@@ -201,6 +226,22 @@ export function PendingComments({ session }: { session: SessionInfo }) {
   );
 }
 
+const SPLIT_WIDTH = 520;
+
+function useWide(box: RefObject<HTMLElement | null>) {
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const element = box.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => { if (element.clientWidth) setWide(element.clientWidth >= SPLIT_WIDTH); });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [box]);
+  return wide;
+}
+
+const firstChange = (patch = '') => diffRows(patch).find((row) => row.kind === 'add')?.after ?? undefined;
+
 export function GitCode({ session, open }: { session: SessionInfo; open: OpenFile }) {
   const { openFile, markSeen } = useGit.getState();
   const files = useSourceFiles(session.id, open.root, open.source);
@@ -217,6 +258,9 @@ export function GitCode({ session, open }: { session: SessionInfo; open: OpenFil
     if (next) openFile(session.id, { ...open, path: next.path, line: undefined });
   };
   const box = useRef<HTMLElement>(null);
+  const { split, blanks, set } = useDiffView();
+  const wide = useWide(box);
+  const editors = useEditorChoices(session.id, () => { const line = open.line ?? firstChange(file?.patch); return { root: open.root, path: open.path, ...(line ? { line } : {}) }; });
   const act = useRef({ close, go, toggle: () => {} });
   act.current = { close, go, toggle: () => { markSeen(session.id, stamp, !seen); if (!seen) go(1); } };
   useEffect(() => {
@@ -252,11 +296,16 @@ export function GitCode({ session, open }: { session: SessionInfo; open: OpenFil
               <button type="button" className="cp-icon-button" disabled={place === files.length - 1} aria-label={words.next} title={`${words.next} (J)`} onClick={() => go(1)}><ChevronDownIcon /></button>
             </>
           )}
+          <ChoiceMenu className="cp-icon-button" label={words.view} trigger={<MoreIcon />} choices={[
+            { key: 'split', label: words.split, ...(wide ? {} : { text: words.splitNarrow }), checked: split, toggle: true, icon: <ColumnsIcon />, run: () => set({ split: !split }) },
+            { key: 'blanks', label: words.blanks, checked: blanks, toggle: true, icon: <SpaceIcon />, run: () => set({ blanks: !blanks }) },
+            ...(open.root ? editors : []),
+          ]} />
           {file && <button type="button" className="cp-button" data-size="small" aria-pressed={seen} title={`${words.seen} (V)`} onClick={() => act.current.toggle()}>{seen && <CheckIcon />}{words.seen}</button>}
         </span>
       </header>
       <div className="cp-git-code__body">
-        {file ? <Diff key={`${rangeKey(open.source)} ${open.path}`} session={session} file={file} open={open} threads={detail && open.source.kind !== 'work' ? detail.threads : NO_THREADS} url={detail?.state === 'open' || detail?.state === 'draft' ? detail.url : undefined} /> : <p className="cp-git__empty">{files ? words.gone : words.reading}</p>}
+        {file ? <Diff key={`${rangeKey(open.source)} ${open.path}`} split={split && wide} session={session} file={file} open={open} threads={detail && open.source.kind !== 'work' ? detail.threads : NO_THREADS} url={detail?.state === 'open' || detail?.state === 'draft' ? detail.url : undefined} /> : <p className="cp-git__empty">{files ? words.gone : words.reading}</p>}
       </div>
       <PendingComments session={session} />
     </section>

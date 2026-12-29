@@ -16,18 +16,21 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use futures_util::future::{LocalBoxFuture, join_all};
-use shared::types::{GitAction, GitFile, GitOutcome, GitRange, GitRepo, GitState, GitStyle, Num, ReviewEnd, ReviewPoint, SessionInfo, SessionState, SuggestFor};
+use shared::lists::tickets::with_ticket;
+use shared::types::{Forge, GitAction, GitFile, GitOutcome, GitRange, GitRemote, GitRepo, GitState, GitStyle, Num, ReviewEnd, ReviewPoint, SessionInfo, SessionState, SuggestFor};
 use tokio::task::spawn_local;
 
 use crate::base::json::{Value, as_array, as_number, as_string};
 use crate::base::text;
 use crate::claude::TurnEnd;
 use crate::files::guard::paths::real_path;
-use crate::git::changes::forges::parse_remote;
+use crate::git::changes::forges::{ForgeTarget, Forges};
+use crate::git::changes::gitlab::NewRequest;
 use crate::git::changes::run::CliResult;
 use crate::git::changes::shell_runs::ShellRun;
 use crate::git::repo::{
-    Undo, Whose, base_of, branch_of, commit_files, diff_text, done, failed, fetch_branch, in_turn, origin_of, push_branch, range_files, read_repo, root_of, update_branch,
+    Undo, Whose, base_of, branch_of, catch_up, commit_files, diff_text, done, failed, fetch_branch, in_turn, project_of, push_branch, pushed_to, range_files, read_repo,
+    remotes_of, root_of, update_branch,
 };
 use crate::git::words::words;
 
@@ -81,6 +84,10 @@ pub trait PanelDeps {
     fn reaches(&self, host: &str) -> bool;
     /// runs gh; why it may not
     fn gh<'a>(&'a self, args: Vec<String>) -> LocalBoxFuture<'a, Result<CliResult, String>>;
+    /// the forges, for a remote on another one than GitHub; None in a panel that has none
+    fn forges(&self) -> Option<Rc<Forges>> {
+        None
+    }
     /// links a pull request to the session
     fn link<'a>(&'a self, session_id: &'a str, url: &'a str) -> LocalBoxFuture<'a, Result<(), String>>;
     /// a small model's answer; None when it cannot be had
@@ -162,6 +169,11 @@ pub fn read_points(raw: &Value) -> Vec<ReviewPoint> {
         .collect()
 }
 
+/// The page of a repository on its forge.
+fn address_of(remote: &GitRemote) -> String {
+    format!("https://{}/{}", remote.host, remote.repo)
+}
+
 /// The first line of an answer without what a model puts around a title.
 fn title_line(line: &str) -> String {
     let around = |c: char| matches!(c, '"' | '\'' | '`') || shared::lists::js::is_space(c);
@@ -195,6 +207,56 @@ impl GitPanel {
 
     fn session(&self, id: &str) -> Option<SessionInfo> {
         self.deps.sessions().into_iter().find(|each| each.id == id)
+    }
+
+    /// Says that a remote is on GitLab, with all of its path: its projects can be in a group's group.
+    fn placed(&self, remote: &mut GitRemote) {
+        let target = self.deps.forges().and_then(|forges| forges.target_of(&remote.host));
+        if target.is_some_and(|target| target.forge == Forge::Gitlab) {
+            remote.forge = Some(Forge::Gitlab);
+            if let Some(path) = remote.path.take() {
+                remote.repo = path;
+            }
+        }
+    }
+
+    /// Where GitLab is read for this remote, when it is on.
+    fn gitlab(&self, remote: &GitRemote) -> Option<(Rc<Forges>, ForgeTarget)> {
+        let forges = self.deps.forges().filter(|_| remote.forge == Some(Forge::Gitlab))?;
+        let target = forges.target_of(&remote.host).filter(|target| forges.is_on(&target.forge))?;
+        Some((forges, target))
+    }
+
+    fn reached(&self, remote: &GitRemote) -> bool {
+        self.deps.reaches(&remote.host) || self.gitlab(remote).is_some()
+    }
+
+    /// The repository a branch is pushed to, told as the project it goes to is.
+    async fn pushed(&self, root: &str, branch: &str) -> Option<GitRemote> {
+        let mut pushed = pushed_to(root, &remotes_of(root, branch).await).await?;
+        self.placed(&mut pushed);
+        Some(pushed)
+    }
+
+    /// The open pull request of a branch, if it has one.
+    async fn request_of(&self, root: &str, project: &GitRemote, branch: &str) -> Result<Option<String>, String> {
+        let pushed = self.pushed(root, branch).await;
+        if let Some((forges, target)) = self.gitlab(project) {
+            let from = pushed.map_or_else(|| project.repo.clone(), |pushed| pushed.repo);
+            return forges.of_branch_gitlab(&target, &project.repo, &from, branch).await;
+        }
+        github::of_branch(&*self.deps, project, &github::head_of(project, pushed.as_ref(), branch)).await
+    }
+
+    /// Opens the pull request of a pushed branch and gives its address.
+    async fn request(&self, root: &str, project: &GitRemote, new: &NewRequest<'_>) -> Result<String, String> {
+        let pushed = self.pushed(root, new.head).await;
+        if let Some((forges, target)) = self.gitlab(project) {
+            let from = pushed.map_or_else(|| project.repo.clone(), |pushed| pushed.repo);
+            return forges.open_gitlab(&target, &project.repo, &from, new).await;
+        }
+        let head = github::head_of(project, pushed.as_ref(), new.head);
+        github::open(&*self.deps, project, new.base, &head, new.title, new.body, new.draft).await
     }
 
     /// The files a session wrote with its editing tools, by their real path, each folder looked at once.
@@ -303,10 +365,15 @@ impl GitPanel {
             read_repo(root, whose, base_for(&session, root))
         }))
         .await;
+        let read = read.into_iter().map(|mut repo| {
+            if let Some(remote) = &mut repo.remote {
+                self.placed(remote);
+            }
+            repo
+        });
         let linked = session.pull_requests.clone().unwrap_or_default();
         // a repository it wrote in once and that holds nothing of its own any more says nothing
         let mut repos: Vec<GitRepo> = read
-            .into_iter()
             .filter(|repo| {
                 Some(&repo.root) == found.home.as_ref()
                     || has_work(repo)
@@ -332,7 +399,7 @@ impl GitPanel {
 
     /// In the background: the base's latest commits, and the pull request the branch may already have.
     fn follow(self: &Rc<Self>, session: &SessionInfo, repo: &GitRepo) {
-        let Some(remote) = repo.remote.clone().filter(|remote| self.deps.reaches(&remote.host)) else { return };
+        let Some(remote) = repo.remote.clone().filter(|remote| self.reached(remote)) else { return };
         let now = Instant::now();
         let due = |last: Option<&Instant>, every: Duration| last.is_none_or(|last| now.duration_since(*last) > every);
         if let Some(base) = repo.base.clone()
@@ -341,7 +408,8 @@ impl GitPanel {
             self.fetched.borrow_mut().insert(repo.root.clone(), now);
             let (this, root, session_id) = (self.clone(), repo.root.clone(), session.id.clone());
             spawn_local(async move {
-                if in_turn(&root, fetch_branch(&root, &base)).await {
+                let remotes = remotes_of(&root, "").await;
+                if in_turn(&root, fetch_branch(&root, &remotes.base, &base)).await {
                     this.deps.stale(&session_id);
                 }
             });
@@ -353,10 +421,10 @@ impl GitPanel {
             return;
         }
         self.looked.borrow_mut().insert(key, now);
-        let (this, session_id) = (self.clone(), session.id.clone());
+        let (this, session_id, root) = (self.clone(), session.id.clone(), repo.root.clone());
         spawn_local(async move {
             let found = async {
-                if let Some(url) = github::of_branch(&*this.deps, &remote, &branch).await? {
+                if let Some(url) = this.request_of(&root, &remote, &branch).await? {
                     this.deps.link(&session_id, &url).await?;
                 }
                 Ok::<(), String>(())
@@ -423,12 +491,20 @@ impl GitPanel {
                 .await
             }
             A::Push { .. } => in_turn(&root, push_branch(&root, None)).await,
-            A::Update { own, .. } => in_turn(&root, async { update_branch(&root, &side(own).await).await }).await,
+            A::Update { own, .. } => {
+                in_turn(&root, async {
+                    let from = side(own).await;
+                    if own { catch_up(&root, &from).await } else { update_branch(&root, &from).await }
+                })
+                .await
+            }
             A::Discard { path, .. } => in_turn(&root, self.undo.discard(&root, &path)).await,
             A::Restore { undo, .. } => in_turn(&root, self.undo.restore(&root, &undo)).await,
             A::Settle { files, own, .. } => {
                 let side = side(own).await;
-                self.instruct(session_id, &(words().conflict)(&root, &side, &format!("origin/{side}"), &files), &(words().conflict_shown)(&side))
+                let remotes = remotes_of(&root, if own { &side } else { "" }).await;
+                let remote = if own { remotes.push } else { remotes.base };
+                self.instruct(session_id, &(words().conflict)(&root, &side, &format!("{remote}/{side}"), &files), &(words().conflict_shown)(&side))
             }
             A::Fly { .. } => {
                 if let Some(autopilot) = self.deps.autopilot() {
@@ -549,6 +625,7 @@ impl GitPanel {
 
     async fn suggest(&self, session: &SessionInfo, root: &str, names: &[String], what: SuggestFor) -> GitOutcome {
         let repo = read_repo(root, Whose { mine: None, others: None }, base_for(session, root)).await;
+        let address = repo.remote.as_ref().map(address_of).unwrap_or_default();
         let commit = what == SuggestFor::Commit;
         let files = if commit {
             repo.files.into_iter().filter(|file| names.contains(&file.path)).collect()
@@ -586,12 +663,20 @@ impl GitPanel {
         }
         let (first, rest) = answer.split_once('\n').unwrap_or((answer, ""));
         let line = title_line(first);
-        if commit { GitOutcome { text: Some(line), ..done() } } else { GitOutcome { title: Some(line), text: Some(text::trim(rest).to_owned()), ..done() } }
+        if commit {
+            return GitOutcome { text: Some(line), ..done() };
+        }
+        let body = with_ticket(text::trim(rest), session.ticket.as_ref(), &address);
+        GitOutcome { title: Some(line), text: Some(body), ..done() }
     }
 
     async fn open(&self, session: &SessionInfo, root: &str, title: &str, body: &str, draft: bool) -> Result<GitOutcome, String> {
         let repo = read_repo(root, Whose { mine: None, others: None }, base_for(session, root)).await;
-        let Some(remote) = repo.remote.filter(|remote| self.deps.reaches(&remote.host)) else { return Ok(failed(words().no_remote)) };
+        let mut remote = repo.remote;
+        if let Some(remote) = &mut remote {
+            self.placed(remote);
+        }
+        let Some(remote) = remote.filter(|remote| self.reached(remote)) else { return Ok(failed(words().no_remote)) };
         let (Some(branch), Some(base)) = (repo.branch, repo.base) else { return Ok(failed(words().detached)) };
         if repo.on_base {
             return Ok(failed((words().on_base)(&base)));
@@ -600,9 +685,10 @@ impl GitPanel {
         if !pushed.ok {
             return Ok(pushed);
         }
-        let url = match github::of_branch(&*self.deps, &remote, &branch).await? {
+        let body = &with_ticket(body, session.ticket.as_ref(), &address_of(&remote));
+        let url = match self.request_of(root, &remote, &branch).await? {
             Some(url) => url,
-            None => github::open(&*self.deps, &remote, &base, &branch, title, body, draft).await?,
+            None => self.request(root, &remote, &NewRequest { base: &base, head: &branch, title, body, draft }).await?,
         };
         self.deps.link(&session.id, &url).await?;
         Ok(GitOutcome { url: Some(url), ..done() })
@@ -614,8 +700,11 @@ impl GitPanel {
         let head = link.head.as_deref().filter(|head| !head.is_empty())?;
         let written = self.written(&session).await;
         for root in self.roots(&session, &written).await.roots {
-            let (branch, origin) = tokio::join!(branch_of(&root), origin_of(&root));
-            let remote = origin.and_then(|origin| parse_remote(&origin));
+            let branch = branch_of(&root).await;
+            let mut remote = project_of(&root, &remotes_of(&root, &branch).await).await;
+            if let Some(remote) = &mut remote {
+                self.placed(remote);
+            }
             if branch == head && remote.is_some_and(|remote| remote.host == link.host && remote.repo.eq_ignore_ascii_case(&link.repo)) {
                 return Some(root);
             }

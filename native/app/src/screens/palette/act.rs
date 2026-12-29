@@ -4,7 +4,7 @@ use rune::Tx;
 use snowkite_core::protocol::ClientMessage;
 use snowkite_core::rules::folders::default_folder;
 use snowkite_core::rules::js;
-use snowkite_core::state::desk::{AddonsPage, NewSessionDraft, PanelView, SettingsSection, View};
+use snowkite_core::state::desk::{AddonsPage, NewSessionDraft, PanelView, ProjectSearch, SettingsSection, View};
 use snowkite_core::state::list::search::Found;
 use snowkite_core::state::list::settings_index::SettingsSection as Listed;
 use snowkite_core::state::list::worktrees::shown_folder;
@@ -167,6 +167,8 @@ pub fn run_action(app: &mut Snowkite, id: &str, tx: &mut Tx) {
         }
         _ => app.act(tx, |desk| match id {
             "newSession" => desk.open_new_session(Some(NewSessionDraft::default())),
+            "openFile" => desk.open_project_search(Some(ProjectSearch::Files)),
+            "searchFiles" => desk.open_project_search(Some(ProjectSearch::Text)),
             "tools" => desk.open_addons(Some(AddonsPage::Tools)),
             "mods" => desk.open_addons(Some(AddonsPage::Mods)),
             "pipelines" => desk.open_teams(true, None),

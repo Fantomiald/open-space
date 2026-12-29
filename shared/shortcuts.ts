@@ -4,12 +4,14 @@
  * Control elsewhere; the key is one printable character in lower case (`+` included) or a name of NAMED_KEYS.
  */
 
-export const SHORTCUT_ACTIONS = ['search', 'settings', 'usage', 'terminal', 'threadSearch', 'newSession', 'quickSession', 'tagSession', 'nextWaiting', 'lastTab', 'dictate', 'windowLeft', 'windowRight', 'windowZoom'] as const;
+export const SHORTCUT_ACTIONS = ['search', 'openFile', 'searchFiles', 'settings', 'usage', 'terminal', 'threadSearch', 'newSession', 'quickSession', 'tagSession', 'nextWaiting', 'lastTab', 'dictate', 'windowLeft', 'windowRight', 'windowZoom'] as const;
 export type ShortcutAction = (typeof SHORTCUT_ACTIONS)[number];
 export type Shortcuts = Record<ShortcutAction, string>;
 
 export const DEFAULT_SHORTCUTS: Shortcuts = {
   search: 'Mod+k',
+  openFile: 'Mod+p',
+  searchFiles: 'Mod+Shift+f',
   settings: 'Mod+,',
   usage: 'Mod+Shift+u',
   terminal: 'Mod+Alt+t',
@@ -114,7 +116,7 @@ export function parseShortcuts(raw: unknown): Partial<Shortcuts> {
 }
 
 /** These came after the others: a combo the user had already given elsewhere stays there, and they have none. */
-const LATECOMERS = ['nextWaiting', 'lastTab', 'dictate'] as const;
+const LATECOMERS = ['nextWaiting', 'lastTab', 'dictate', 'openFile', 'searchFiles'] as const;
 
 /** Every action's combo: the user's own, the default for the others. */
 export function resolveShortcuts(overrides: Partial<Shortcuts> | undefined): Shortcuts {

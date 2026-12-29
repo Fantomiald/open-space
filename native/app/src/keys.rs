@@ -8,7 +8,7 @@ use snowkite_core::help::platform;
 use snowkite_core::protocol::{ClientMessage, SessionExtras, SessionOptions, SessionState};
 use snowkite_core::rules::folders::default_folder;
 use snowkite_core::rules::shortcuts::{KeyNames, KeyPress, ShortcutAction, action_of, combo_keys, combo_of, resolve_shortcuts};
-use snowkite_core::state::desk::{NewSessionDraft, PanelView, TeamView, ToastKind, View};
+use snowkite_core::state::desk::{NewSessionDraft, PanelView, ProjectSearch, TeamView, ToastKind, View};
 use snowkite_core::state::layout::docking::shift_slot;
 use snowkite_core::state::layout::stack::Beside;
 use snowkite_core::state::list::projects::{Project, active_project, projects_of};
@@ -19,6 +19,7 @@ use snowkite_core::words::t;
 use crate::screens::composer::dictation;
 use crate::screens::conversation::thread::Thread;
 use crate::screens::sessions::card;
+use crate::screens::shared::marks::can;
 use crate::screens::window::{out, tabs};
 use crate::{MAIN, Place, Snowkite};
 
@@ -87,6 +88,7 @@ pub fn dialog(app: &Snowkite) -> bool {
     let ui = app.state.desk.ui();
     app.shortcuts.modals.borrow().contains(MAIN)
         || ui.palette.is_some()
+        || ui.project_search.is_some()
         || ui.usage_open
         || ui.whats_new_open
         || ui.settings_open
@@ -169,6 +171,15 @@ fn run(app: &mut Snowkite, action: ShortcutAction, tx: &mut Tx) -> bool {
         ShortcutAction::Search => {
             let open = app.state.desk.ui().palette.is_none();
             app.act(tx, |desk| desk.open_palette(open.then_some("")));
+        }
+        ShortcutAction::OpenFile | ShortcutAction::SearchFiles => {
+            let open = app.state.desk.ui().project_search;
+            let covered = open.is_none() && dialog(app);
+            if app.state.opened().is_none() || out::session_of(tx.window_key()).is_some() || covered || !can(&app.state.store, "searchText", None) {
+                return false;
+            }
+            let mode = if action == ShortcutAction::OpenFile { ProjectSearch::Files } else { ProjectSearch::Text };
+            app.act(tx, |desk| desk.open_project_search((open != Some(mode)).then_some(mode)));
         }
         ShortcutAction::Settings => {
             let open = !app.state.desk.ui().settings_open;

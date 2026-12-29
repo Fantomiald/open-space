@@ -4,6 +4,7 @@ pub mod file_mentions;
 pub mod files;
 pub mod journal;
 pub mod recent_folders;
+pub mod text_search;
 pub mod trash;
 
 #[cfg(test)]
