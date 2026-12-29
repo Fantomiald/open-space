@@ -109,6 +109,11 @@ pub trait SessionDeps {
     fn titler(&self) -> Option<Titler> {
         None
     }
+    /// The folders of the Claude Code mods its conversation made. None: it is not told of mods (another agent, or no
+    /// open-space tools to make one of Snowkite's with).
+    fn claude_mods(&self) -> Option<Vec<String>> {
+        None
+    }
     /// the workers it may delegate to with the open-space tools
     fn workers(&self) -> Vec<WorkerCli> {
         Vec::new()

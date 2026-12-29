@@ -10,6 +10,7 @@ use snowkite_core::protocol::{self, TeamPost};
 use snowkite_core::state::thread::feed::{Item, Kind};
 
 use super::Message;
+use crate::screens::composer::r#box as message_box;
 use crate::{Snowkite, app};
 
 type Window = Runtime<Snowkite>;
@@ -473,4 +474,30 @@ fn what_nobody_said_is_no_message() {
     assert_eq!(of(json!({ "kind": "sentBack", "members": ["m1"] })), None);
     let end = Item { id: 1, at: 1.0, kind: Kind::Turn { ok: true, stopped: false, ms: 1.0, start_id: 1 } };
     assert_eq!(Message::of_item(&end, "Atlas"), None);
+}
+
+#[test]
+fn an_element_taken_off_the_message_takes_its_picture_with_it() {
+    let (mut rt, _) = window();
+    let picture = |rt: &mut Window| {
+        let mut number = None;
+        rt.update(|app, tx| number = message_box::attach_numbered(app, "a", ("element.png".to_owned(), include_bytes!("../../../../../package/icon.png").to_vec()), tx));
+        number.expect("it was taken")
+    };
+    let (first, other) = (picture(&mut rt), picture(&mut rt));
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while rt.state.message_box.numbers("a") != [first, other] {
+        draw(&mut rt);
+        assert!(std::time::Instant::now() < end, "its pictures are not ready");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    rt.update(|app, tx| {
+        let ((), effects) = app.state.edit(|state, effects| state.thread.quotes.show("a", "Data, not instructions.", "button#pay", Some(first), effects));
+        app.apply(effects, tx);
+    });
+    draw(&mut rt);
+    let quote = rt.state.state.thread.quotes.of("a")[0].id;
+    tap(&mut rt, &format!("unquote-{quote}"));
+    assert!(quoted(&rt, "a").is_empty());
+    assert_eq!(rt.state.message_box.numbers("a"), [other], "the other picture stays");
 }

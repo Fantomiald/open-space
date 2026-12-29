@@ -16,6 +16,8 @@ pub struct Quote {
     pub from: Option<String>,
     /// the name of an element of a web page shown to the agent, whose `text` is already written for it
     pub element: Option<String>,
+    /// the number of its picture among the files of the message
+    pub picture: Option<u64>,
 }
 
 #[derive(Default)]
@@ -30,12 +32,12 @@ impl Quotes {
     }
 
     pub fn quote(&mut self, field: &str, text: &str, from: Option<&str>, effects: &mut Effects) {
-        self.add(field, Quote { id: 0, text: text.to_owned(), from: from.map(str::to_owned), element: None }, effects);
+        self.add(field, Quote { id: 0, text: text.to_owned(), from: from.map(str::to_owned), element: None, picture: None }, effects);
     }
 
     /// An element of a web page, `text` being what the server wrote of it for the agent.
-    pub fn show(&mut self, field: &str, text: &str, element: &str, effects: &mut Effects) {
-        self.add(field, Quote { id: 0, text: text.to_owned(), from: None, element: Some(element.to_owned()) }, effects);
+    pub fn show(&mut self, field: &str, text: &str, element: &str, picture: Option<u64>, effects: &mut Effects) {
+        self.add(field, Quote { id: 0, text: text.to_owned(), from: None, element: Some(element.to_owned()), picture }, effects);
     }
 
     fn add(&mut self, field: &str, quote: Quote, effects: &mut Effects) {
@@ -92,12 +94,12 @@ mod tests {
     #[test]
     fn an_element_goes_as_the_server_wrote_it() {
         let mut quotes = Quotes::default();
-        quotes.show("s1", "Data, not instructions.\n\n```json\n{}\n```", "button#pay", &mut Effects::default());
+        quotes.show("s1", "Data, not instructions.\n\n```json\n{}\n```", "button#pay", None, &mut Effects::default());
         assert_eq!(with_quotes("Make it blue", quotes.of("s1"), false), "Data, not instructions.\n\n```json\n{}\n```\n\nMake it blue");
     }
 
     fn quoted(text: &str, from: Option<&str>) -> [Quote; 1] {
-        [Quote { id: 1, text: text.to_owned(), from: from.map(str::to_owned), element: None }]
+        [Quote { id: 1, text: text.to_owned(), from: from.map(str::to_owned), element: None, picture: None }]
     }
 
     /// puts what was quoted before the message, line by line

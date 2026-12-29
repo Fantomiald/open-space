@@ -485,6 +485,9 @@ mod tests {
         assert!(!identity_prompt(&Identity { pending: true, ..told("Iris") }).contains("delegate"), "no worker, no word of them");
         let with_tools = build_claude_args(&LaunchOptions { open_space_mcp: Some("{}".into()), ..base() });
         assert!(after(&with_tools, "--append-system-prompt").contains("set_pending"));
+        let appended = after(&with_tools, "--append-system-prompt");
+        assert!(appended.contains("create_mod") && appended.contains("plugin-authoring"), "a mod asked for here is one of Snowkite's: {appended}");
+        assert!(!prompt.contains("create_mod"));
         assert!(prompt.contains("sois concis"));
         let noted = identity_prompt(&Identity { user: "Max", note: "tutoie-moi", ..told("Iris") });
         assert!(noted.contains("Snowkite de Max") && noted.ends_with("Ce que Max demande à tous ses agents: tutoie-moi"), "{noted}");
