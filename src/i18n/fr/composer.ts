@@ -134,6 +134,8 @@ export const composer = {
   launcher: {
     inSection: (section: string) => `Dans la section ${section}`,
     leaveSection: 'Ne pas la ranger',
+    onTicket: (key: string) => `Pour ${key}`,
+    leaveTicket: 'Retirer le ticket',
     label: 'Nouvelle session',
     close: 'Fermer (Échap)',
     replaces: (name: string) => `Six fenêtres ouvertes: la nouvelle session prendra la place de ${name}.`,
@@ -253,7 +255,7 @@ export const composer = {
     valueOf: (name: string) => `Valeur de ${name}`,
     addRow: 'Ajouter une clé',
     removeRow: 'Retirer cette ligne',
-    never: 'L’agent ne voit jamais la valeur, seulement le nom. Donnée ici, elle ne vaut que pour cette session: 12 h au plus, effacée quand tu l’éteins.',
+    never: 'L’agent reçoit le nom, jamais la valeur, mais une commande qu’il lance avec la clé peut la lire. Donnée ici, elle ne vaut que pour cette session: 12 h au plus, effacée quand tu l’éteins.',
     asksCount: (count: number) => `La session demande ${plural(count, 'clé', 'clés')}`,
     wantsStored: (count: number) => `La session veut ${plural(count, 'clé enregistrée', 'clés enregistrées')}`,
     again: 'L’agent dit que la clé enregistrée ne marche plus',

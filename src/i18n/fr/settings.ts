@@ -418,6 +418,8 @@ export const settings = {
     },
     shortcuts: {
       search: 'Rechercher partout',
+      openFile: 'Ouvrir un fichier de la session',
+      searchFiles: 'Chercher dans les fichiers de la session',
       settings: 'Ouvrir les réglages',
       usage: 'Usage des comptes',
       terminal: 'Ouvrir un terminal',

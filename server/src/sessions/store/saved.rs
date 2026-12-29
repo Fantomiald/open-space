@@ -3,6 +3,7 @@
 //! that does not fit is left out, a field it does not know is not written again.
 
 use shared::automation::triggers::is_account_id;
+use shared::lists::tickets::parse_ticket;
 use std::io;
 use std::path::Path;
 
@@ -204,6 +205,7 @@ pub fn parse_stored_session(raw: &Value) -> Option<SessionInfo> {
         dismissed_pending: parse_dismissed(&raw["dismissedPending"]),
         git: None,
         pull_requests: parse_pull_request_links(&raw["pullRequests"]),
+        ticket: parse_ticket(raw.get("ticket").unwrap_or(&Value::Null)),
         repo: parse_code_repo(&raw["repo"]),
         first_message: Some(text::slice(as_string(&raw["firstMessage"], ""), 0, Some(MAX_FIRST_MESSAGE))).filter(|message| !message.is_empty()),
         manual: (manual["tags"] == true || manual["section"] == true).then(|| Manual {

@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use super::super::layout::docking::mod_slot;
 use super::super::layout::out::{OutTarget, out_key, parse_out};
 use super::super::layout::stack::{self, FOCUS_TILING as TILING};
-use super::{AddonsPage, Beside, Change, Click, NewSessionDraft, PanelView, PipTarget, RuleDraft, SettingsSection, UnderRecap, View};
+use super::{AddonsPage, Beside, Change, Click, NewSessionDraft, PanelView, PipTarget, ProjectSearch, RuleDraft, SettingsSection, UnderRecap, View};
 use crate::protocol::{ClientMessage, ModEnvValue, Preferences, Session, SessionExtras, SessionOptions};
 use crate::rules::simulator::SIMULATOR_LANE;
 use crate::state::store::scope;
@@ -181,6 +181,12 @@ impl Click<'_> {
     /// The search palette, its field starting with `query` ("/" for the commands); none closes it.
     pub fn open_palette(&mut self, query: Option<&str>) {
         self.desk.ui.palette = query.map(str::to_owned);
+        self.changed(Change::Dialogs);
+    }
+
+    /// The search in the files of the open session; none closes it.
+    pub fn open_project_search(&mut self, mode: Option<ProjectSearch>) {
+        self.desk.ui.project_search = mode;
         self.changed(Change::Dialogs);
     }
 

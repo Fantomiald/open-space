@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use super::mod_data::{connection_for_mods, costs_for_mods, pipeline_for_mods, quota_for_mods};
 use super::modview::{self, ModData, Said, sessions_for_mods};
 use super::{Change, quiet_send, send};
-use crate::protocol::{ClientMessage, CostReport, Message, Mod, ModAnswer, ModRefusal, RunOutcome, RunSource, SessionState, TeamsState, TriggersState};
+use crate::protocol::{ClientMessage, CostReport, Message, Mod, ModAnswer, ModRefusal, RunOutcome, RunSource, SessionState, TeamsState, Ticket, TriggersState};
 use crate::rules::js;
 use crate::rules::mods::{MAX_MOD_CALL, MAX_SESSION_DRAFT};
 use crate::state::Effects;
@@ -68,7 +68,7 @@ pub enum Wish {
     /// the dialog that connects its mod: the user agrees to it there, never the page
     Connect,
     /// a new session with these words in its field, for the user to read, and to send or not
-    Draft(String),
+    Draft(String, Option<Ticket>),
 }
 
 /// The refresh asked by the button.
@@ -252,10 +252,10 @@ impl Page {
                     self.wish(Wish::Connect, effects);
                 }
             }
-            Said::DraftSession(text) => {
+            Said::DraftSession(text, ticket) => {
                 let text = js::slice(js::trim(&text), 0, MAX_SESSION_DRAFT);
                 if !text.is_empty() && scope::can(around.store.scope(), "create", None) {
-                    self.wish(Wish::Draft(text), effects);
+                    self.wish(Wish::Draft(text, ticket), effects);
                 }
             }
             Said::Call { call, operation, args } => {

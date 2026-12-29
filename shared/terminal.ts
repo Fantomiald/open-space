@@ -9,6 +9,8 @@ export interface EditorChoice { id: EditorKind; name: string }
 /** Where a session's folder opens (the session menu's Open in…): the file manager, or a code editor found on this computer. */
 export const OPEN_TARGETS = ['folder', ...EDITORS] as const;
 export type OpenTarget = (typeof OPEN_TARGETS)[number];
+/** A file to open in an editor: `path` from `root`, a repository the session works in, else from the session's folder. */
+export interface OpenedFile { root?: string; path: string; line?: number }
 
 /** Where the room and the shortcut open a terminal: a window of the computer (the default), or tabs inside Snowkite. */
 export const TERMINAL_MODES = ['external', 'internal'] as const;

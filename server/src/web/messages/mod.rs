@@ -51,6 +51,7 @@ const MAX_QUERY: usize = 200;
 const MAX_NOTE_QUERY: usize = 200;
 /// What follows an "@" in the message field: a path from the session's folder, as long as the explorer takes one.
 const MAX_PATH_QUERY: usize = 1024;
+const MAX_TEXT_QUERY: usize = 200;
 /// How many branches the cleaning panel may remove at once.
 const MAX_CLEANED: usize = 200;
 /// AskUserQuestion takes at most 4 questions.
@@ -209,6 +210,7 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
         "preferences" => M::Preferences { preferences: Box::new(preferences()) },
         "suggestRoots" => M::SuggestRoots,
         "forges" => M::Forges,
+        "work" => M::Work,
         "checkSetup" => M::CheckSetup,
         "testNotification" => M::TestNotification,
         "onboard" => M::Onboard { preferences: Box::new(over_the_defaults(home, &preferences())?) },
@@ -281,21 +283,25 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
         "listFolder" => M::ListFolder { session_id: session()?, folder: folder(&raw["folder"])? },
         "readFile" => M::ReadFile { session_id: session()?, path: path_of(&raw["path"])? },
         "revealFile" => M::RevealFile { session_id: session()?, path: path_of(&raw["path"])? },
-        "openIn" => M::OpenIn { session_id: session()?, target: word::<OpenTarget>(&raw["target"], &["folder", "vscode", "cursor", "zed"])? },
+        "openIn" => {
+            M::OpenIn { session_id: session()?, target: word::<OpenTarget>(&raw["target"], &["folder", "vscode", "cursor", "zed"])?, file: optional(raw, "file", opened_file)? }
+        }
         "findPaths" => {
             let query = bounded(&raw["query"], MAX_PATH_QUERY)?;
             let id = Num(whole(&raw["id"])?);
+            let files_only = raw["filesOnly"] == true;
             // a session's folder (its own, on the server) or a folder of the launcher, never both;
             // a session's id says its machine itself
             if raw.get("sessionId").is_some() {
                 if raw.get("cwd").is_some() || raw.get("machine").is_some() {
                     return None;
                 }
-                M::FindPaths { id, query, session_id: Some(session()?), cwd: None, machine: None }
+                M::FindPaths { id, query, session_id: Some(session()?), cwd: None, machine: None, files_only }
             } else {
-                M::FindPaths { id, query, session_id: None, cwd: Some(filled(&raw["cwd"], 4096)?), machine: machine()? }
+                M::FindPaths { id, query, session_id: None, cwd: Some(filled(&raw["cwd"], 4096)?), machine: machine()?, files_only }
             }
         }
+        "searchText" => M::SearchText { id: Num(whole(&raw["id"])?), query: bounded(&raw["query"], MAX_TEXT_QUERY)?, session_id: session()? },
         "writeFile" => {
             M::WriteFile { session_id: session()?, path: path_of(&raw["path"])?, text: bounded(&raw["text"], MAX_SESSION_FILE)?, version: matching(&raw["version"], is_version)? }
         }

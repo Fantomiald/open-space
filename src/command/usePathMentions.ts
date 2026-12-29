@@ -12,7 +12,7 @@ const ASK_DELAY_MS = 120;
  * not asked at all on a phone without the Files permission (it would refuse), and the field then offers the names only. It is
  * asked once the user pauses; meanwhile its last answer for the same folder is ranked again for what is typed now.
  */
-export function usePathMentions(scope: PathScope | undefined, query: string | null): PathEntry[] {
+export function usePathMentions(scope: PathScope | undefined, query: string | null, filesOnly = false): PathEntry[] {
   const send = useSessions((s) => s.send);
   const latest = usePathAnswers((s) => s.latest);
   // the scope as plain values: the page builds a new object at each render
@@ -24,8 +24,8 @@ export function usePathMentions(scope: PathScope | undefined, query: string | nu
   useEffect(() => {
     if (!allowed || query === null || (!sessionId && !cwd)) return;
     const where: PathScope = sessionId ? { sessionId } : { cwd: cwd as string, machine };
-    const timer = window.setTimeout(() => askPaths(send, where, query), ASK_DELAY_MS);
+    const timer = window.setTimeout(() => askPaths(send, where, query, filesOnly), ASK_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [allowed, sessionId, cwd, machine, query, send]);
+  }, [allowed, sessionId, cwd, machine, query, filesOnly, send]);
   return useMemo(() => (key && query !== null && latest?.scope === key ? rankPaths(latest.paths, query) : []), [key, query, latest]);
 }

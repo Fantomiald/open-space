@@ -310,6 +310,10 @@ pub static FR: ServerDictionary = ServerDictionary {
         no_browser: "Chrome est introuvable: Snowkite n’a pas de navigateur pour cette session.",
         no_secret: "Donne au moins une clé, avec un nom de variable (GEMINI_API_KEY) et une valeur.",
         secrets_outside_turn: "os-secret ask ne marche que pendant un tour de la session, depuis son Bash.",
+        command_outside_turn: "Cette commande sortirait du bac à sable: il lui faut l’accord de l’utilisateur, qui ne se demande que pendant un tour de la session.",
+        leaves_the_sandbox: |agent, cwd, names| {
+            format!("Cette commande tournerait hors du bac à sable de {agent}, avec les droits de ton compte, dans {cwd}, avec la clé {names}.")
+        },
         question_not_yes_no: "Cette question attend une réponse, pas un oui ou un non.",
         request_yes_no: "Cette demande attend un oui ou un non.",
         choose_answer: "Choisis une réponse avant d’envoyer.",
@@ -1367,14 +1371,14 @@ pub static FR: ServerDictionary = ServerDictionary {
         no_status: "Pas de groupe Statut de PR: crée-le avec set_status_rules.",
     },
     forges: Forges {
-        names: ForgesNames { github: "GitHub", gitea: "Forgejo / Gitea" },
+        names: ForgesNames { github: "GitHub", gitlab: "GitLab", gitea: "Forgejo / Gitea" },
         off: |forge| format!("{} est désactivé dans les réglages de Snowkite: demande à l’utilisateur de l’activer.", FR.forges.names.get(forge).unwrap_or(forge)),
         missing: |cli| format!("{cli} n’est pas installé sur cet ordinateur."),
         signed_out: |cli, host| format!("{cli} n’est connecté à aucun compte sur {host}: il faut lancer {cli} auth login."),
-        unknown_host: |host| format!("{host} n’est pas GitHub, et gt n’a aucun compte sur ce Forgejo / Gitea (gt auth login)."),
-        not_apull_request: "Ce n’est pas l’adresse d’une pull request (…/OWNER/REPO/pull/N sur GitHub, …/pulls/N sur Gitea).",
+        unknown_host: |host| format!("{host} n’est pas GitHub, et ni glab ni gt n’y a de compte (glab auth login, gt auth login)."),
+        not_apull_request: "Ce n’est pas l’adresse d’une pull request (…/OWNER/REPO/pull/N sur GitHub, …/-/merge_requests/N sur GitLab, …/pulls/N sur Gitea).",
         no_origin: "Le dossier de ta session n’a pas de remote origin: donne l’adresse de la PR.",
-        unknown_remote: |remote| format!("Le remote origin ({remote}) n’est pas un dépôt GitHub ou Gitea: donne l’adresse de la PR."),
+        unknown_remote: |remote| format!("Le remote origin ({remote}) n’est pas un dépôt GitHub, GitLab ou Gitea: donne l’adresse de la PR."),
         failed: |cli, why| format!("{cli} n’a pas pu lire la PR: {why}"),
         unreadable: |cli| format!("{cli} a répondu quelque chose d’illisible."),
         no_target: "Donne `url`, l’adresse de la PR, ou `number`, son numéro dans le dépôt origin de ton dossier.",
@@ -1467,6 +1471,19 @@ pub static FR: ServerDictionary = ServerDictionary {
         claude_missing: "  Aucun agent prêt: installe Claude Code, Codex ou un autre agent pour lancer des sessions.",
         claude_missing_agents: |names| format!("  Claude Code introuvable: les sessions tournent sur {names}."),
         stop_hint: "  Pour arrêter: Ctrl + C. Les onglets ouverts se reconnectent seuls au prochain lancement.",
+        secret_in_file: "Le secret de Snowkite est dans un fichier ici, « secret », lisible par ton compte seulement: pas de trousseau disponible (serveur lancé sans l’app, ou ordinateur sans trousseau).",
+        secret_apart: "Ce serveur tourne sans l’app, qui garde son secret dans le trousseau du système: il en utilise un à lui. Un navigateur de cet ordinateur ouvre une fois le lien affiché à son démarrage. Les téléphones et ordinateurs reliés le restent.",
+        secret_refused: "Le secret de Snowkite reste dans son fichier, « secret »: le trousseau du système ne l’a pas pris. Nouvel essai au prochain démarrage.",
+        secret_closed: |file| {
+            format!(
+                "Le trousseau du système n’a pas ouvert le secret de Snowkite: ce démarrage en utilise un temporaire. Les pages déjà ouvertes dans un navigateur de cet ordinateur redemandent l’accès; les téléphones et ordinateurs reliés le restent. Rien n’est perdu: quitte Snowkite, déverrouille le trousseau ou accepte sa question, et rouvre-le. S’il ne s’ouvre plus jamais, supprime {file} pour en créer un nouveau."
+            )
+        },
+        secret_closed_beside_file: |file| {
+            format!(
+                "Le trousseau du système n’a pas ouvert le secret de Snowkite: ce démarrage utilise celui du fichier « secret ». Quitte Snowkite, déverrouille le trousseau ou accepte sa question, et rouvre-le. S’il ne s’ouvre plus jamais, supprime {file}: celui du fichier est alors gardé."
+            )
+        },
     },
     workers: Workers {
         custom_agent: "Agent perso",

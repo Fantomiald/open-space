@@ -2,14 +2,18 @@
 //! unknown session is said so.
 
 use std::future::Future;
+use std::path::Path;
 
 use shared::types::{InspectView, Inspection, KeysCard, McpAction, ProviderCapability, PullRequestLink, SecretEntry, TuneChange};
 
+use crate::agents::specs::agents::spec_of;
 use crate::base::text;
+use crate::claude::process::has_sandbox;
 use crate::i18n::st;
 use crate::keys::secrets::KeyConsent;
 use crate::sessions::manager::SessionManager;
 use crate::sessions::manager::core::names::MAX_NAME;
+use crate::settings::accounts::main_config;
 
 impl SessionManager {
     pub fn rename(&self, id: &str, name: &str) -> Result<(), String> {
@@ -86,6 +90,21 @@ impl SessionManager {
 
     pub fn ask_secrets(&self, id: &str, names: Vec<String>, why: &str, keys: Option<KeysCard>) -> Result<impl Future<Output = Option<Vec<String>>> + use<>, String> {
         self.session(id)?.ask_secrets(names, why, keys)
+    }
+
+    pub fn ask_command(&self, id: &str, command: &str, cwd: &str, names: &[String]) -> Result<impl Future<Output = bool> + use<>, String> {
+        self.session(id)?.ask_command(command, cwd, names)
+    }
+
+    pub fn sandboxed(&self, id: &str) -> bool {
+        let Some(session) = self.get(id) else { return true };
+        let info = session.snapshot();
+        if let Some(provider) = info.provider.filter(|provider| provider != "claude") {
+            return spec_of(&provider).sandbox;
+        }
+        let env = self.deps.accounts().and_then(|accounts| accounts.env(&self.account_of(id)).ok()).unwrap_or_default();
+        let config = main_config(&env, &self.deps.home().to_string_lossy()).dir;
+        has_sandbox(&config, Path::new(&info.cwd))
     }
 
     /// Keys the user gave a session, in the box of an `os-secret ask` (`request_id`) or on their own, and the keys of the

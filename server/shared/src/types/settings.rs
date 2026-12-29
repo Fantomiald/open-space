@@ -440,7 +440,7 @@ pub struct RailShortcut {
 
 words! {
     enum ShortcutAction {
-        Search = "search", Settings = "settings", Usage = "usage", Terminal = "terminal", ThreadSearch = "threadSearch", NewSession = "newSession",
+        Search = "search", OpenFile = "openFile", SearchFiles = "searchFiles", Settings = "settings", Usage = "usage", Terminal = "terminal", ThreadSearch = "threadSearch", NewSession = "newSession",
         QuickSession = "quickSession", TagSession = "tagSession", NextWaiting = "nextWaiting", LastTab = "lastTab", Dictate = "dictate", WindowLeft = "windowLeft", WindowRight = "windowRight", WindowZoom = "windowZoom",
     }
 }
@@ -457,7 +457,7 @@ pub struct KeyNames {
     pub mac: bool,
 }
 
-words! { enum RailPage { Pipelines = "pipelines", Automata = "automata", Tools = "tools", Mods = "mods", Dashboards = "dashboards" } }
+words! { enum RailPage { Pipelines = "pipelines", Automata = "automata", Work = "work", Tools = "tools", Mods = "mods", Dashboards = "dashboards" } }
 words! { enum GitStyle { Repo = "repo", Conventional = "conventional", Short = "short" } }
 words! { enum SessionLayout { Windows = "windows", Tabs = "tabs" } }
 

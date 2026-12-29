@@ -6,7 +6,7 @@ use fancy_regex::Regex;
 use shared::types::GitRemote;
 
 use super::PanelDeps;
-use crate::base::json::{self, as_string};
+use crate::base::json::{self, as_array, as_string};
 use crate::i18n::st;
 
 fn repo_of(remote: &GitRemote) -> String {
@@ -36,10 +36,18 @@ pub async fn open(deps: &dyn PanelDeps, remote: &GitRemote, base: &str, head: &s
     found.map(|found| found.as_str().to_owned()).ok_or_else(|| (st().forges.unreadable)("gh"))
 }
 
-/// The open pull request of a branch, if it has one.
-pub async fn of_branch(deps: &dyn PanelDeps, remote: &GitRemote, branch: &str) -> Result<Option<String>, String> {
+/// A branch as a pull request names it: with its owner when it is pushed to a fork.
+pub fn head_of(project: &GitRemote, pushed: Option<&GitRemote>, branch: &str) -> String {
+    let fork = pushed.filter(|pushed| pushed.host == project.host && !pushed.repo.eq_ignore_ascii_case(&project.repo));
+    fork.and_then(|fork| fork.repo.split_once('/')).map_or_else(|| branch.to_owned(), |(owner, _)| format!("{owner}:{branch}"))
+}
+
+/// The open pull request of a branch, if it has one: a branch of the same name in someone else's fork is not it.
+pub async fn of_branch(deps: &dyn PanelDeps, remote: &GitRemote, head: &str) -> Result<Option<String>, String> {
     let repo = repo_of(remote);
-    let result = deps.gh(words_of(&["pr", "list", "-R", &repo, "--head", branch, "--state", "open", "--limit", "1", "--json", "url"])).await?;
+    let (owner, branch) = head.split_once(':').unwrap_or_else(|| (remote.repo.split('/').next().unwrap_or_default(), head));
+    let result = deps.gh(words_of(&["pr", "list", "-R", &repo, "--head", branch, "--state", "open", "--limit", "50", "--json", "url,headRepositoryOwner"])).await?;
     let listed = json::parse(&result.stdout).unwrap_or_default();
-    Ok(Some(as_string(&listed[0]["url"], "").to_owned()).filter(|url| !url.is_empty()))
+    let ours = as_array(&listed).iter().find(|each| each["headRepositoryOwner"]["login"].as_str().is_none_or(|login| login.eq_ignore_ascii_case(owner)));
+    Ok(ours.map(|each| as_string(&each["url"], "").to_owned()).filter(|url| !url.is_empty()))
 }

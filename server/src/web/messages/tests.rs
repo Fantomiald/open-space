@@ -257,6 +257,20 @@ fn takes_a_search_of_paths() {
     refused(find(json!({ "id": 2.5, "query": "x", "sessionId": "s1" })));
     refused(find(json!({ "id": 1, "sessionId": "s1" })));
     refused(find(json!({ "id": 1, "query": "x".repeat(1025), "sessionId": "s1" })));
+    kept(json!({ "t": "findPaths", "id": 4, "query": "a", "sessionId": "s1", "filesOnly": true }));
+    kept(json!({ "t": "searchText", "id": 4, "query": "total(", "sessionId": "s1" }));
+    refused(json!({ "t": "searchText", "id": 4, "query": "x".repeat(201), "sessionId": "s1" }));
+    refused(json!({ "t": "searchText", "id": 4, "query": "x" }));
+}
+
+#[test]
+fn takes_a_file_to_open_in_an_editor() {
+    kept(json!({ "t": "openIn", "sessionId": "s1", "target": "zed" }));
+    kept(json!({ "t": "openIn", "sessionId": "s1", "target": "zed", "file": { "path": "src/a.ts" } }));
+    kept(json!({ "t": "openIn", "sessionId": "s1", "target": "vscode", "file": { "root": "/work/app", "path": "src/a.ts", "line": 12 } }));
+    for file in [json!({}), json!({ "path": "../a" }), json!({ "path": "a", "line": 0 }), json!({ "path": "a", "line": 1.5 }), json!("a")] {
+        refused(json!({ "t": "openIn", "sessionId": "s1", "target": "zed", "file": file }));
+    }
 }
 
 /// takes the worktree messages with a sane branch name, and drops the others

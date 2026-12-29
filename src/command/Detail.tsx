@@ -40,7 +40,7 @@ import { useSessionDiff } from './useSessionDiff.ts';
 import { useRoomy, useSplitShare } from './useRoomy.ts';
 import { BackIcon, BranchIcon, ChevronLeftIcon, CloseIcon, MaximizeIcon, MinimizeIcon, MoreIcon, KeyIcon, PopOutIcon, PutBackIcon, SearchIcon, ShieldOffIcon, FailedIcon } from './Icons.tsx';
 import { putBack } from '../net/out.ts';
-import { PullRequestPill } from './PullRequestBadge.tsx';
+import { PullRequestPill, TicketPill } from './PullRequestBadge.tsx';
 
 import { PermissionPrompt } from './PermissionPrompt.tsx';
 import { PagesView } from './PagesView.tsx';
@@ -290,6 +290,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   const untrusted = session.untrusted && <span className="cp-detail__untrusted" role="img" aria-label={t.session.detail.untrusted} title={t.session.detail.untrustedTitle}><ShieldOffIcon /></span>;
   const tagEditor = <span className="cp-detail__tags"><TagEditor tags={tags} onChange={setTags} id={session.id} suggested={session.suggestedTag} onDropSuggested={() => send({ t: 'dismissSuggestedTag', sessionId: session.id })} /></span>;
   const chips = [
+    session.ticket ? <TicketPill key="ticket" session={session} /> : null,
     session.pullRequests?.length ? <PullRequestPill key="pr" session={session} /> : null,
     session.worktree ? (
       <button key="branch" type="button" className="cp-branch-pill" title={t.branches.pill(session.worktree.branch, session.worktree.base)} onClick={() => openBranches(session.worktree?.home ?? session.cwd, session.machine)}>

@@ -256,27 +256,30 @@ mod socket {
         start_timed(link, Times::default())
     }
 
-    /// As [`start`], for a server that is still starting: `wait` gives its link, on the connection's thread. None: there
-    /// will be no server, and the news end.
-    pub fn start_when(wait: impl FnOnce() -> Option<Link> + Send + 'static) -> (Outbox, UnboundedReceiver<News>) {
-        connect(wait, Times::default())
+    pub fn start_when(links: Receiver<Link>) -> (Outbox, UnboundedReceiver<News>) {
+        connect(links, Times::default())
     }
 
     pub(super) fn start_timed(link: Link, times: Times) -> (Outbox, UnboundedReceiver<News>) {
-        connect(move || Some(link), times)
+        let (give, links) = std::sync::mpsc::channel();
+        let _ = give.send(link);
+        connect(links, times)
     }
 
-    fn connect(wait: impl FnOnce() -> Option<Link> + Send + 'static, times: Times) -> (Outbox, UnboundedReceiver<News>) {
+    fn connect(links: Receiver<Link>, times: Times) -> (Outbox, UnboundedReceiver<News>) {
         let (queue, outgoing) = std::sync::mpsc::channel();
         let (news, heard) = futures::channel::mpsc::unbounded();
         let outbox = Outbox { queue, up: Arc::default() };
         let up = outbox.up.clone();
         std::thread::spawn(move || {
-            let Some(link) = wait() else { return };
+            let Ok(mut link) = links.recv() else { return };
             let mut tries = 0;
             // whether it was said that there is no server, and then whether it is one that says no
             let mut told = None;
             while !news.is_closed() {
+                if let Some(newer) = links.try_iter().last() {
+                    link = newer;
+                }
                 let refused = match link.socket() {
                     Ok(mut socket) => {
                         // what was meant for the connection before is not for this one
@@ -419,7 +422,7 @@ mod tests {
     fn a_link_that_comes_later_is_waited_for() {
         let (listener, link) = serving();
         let (give, wait) = std::sync::mpsc::channel();
-        let (outbox, mut news) = start_when(move || wait.recv().ok());
+        let (outbox, mut news) = start_when(wait);
         std::thread::sleep(Duration::from_millis(100));
         assert!(news.try_recv().is_err(), "nothing is said while the link is not known");
         assert!(!outbox.send(&serde_json::json!({ "t": "log" })));
@@ -431,6 +434,27 @@ mod tests {
         give.send(link).unwrap();
         assert_eq!(forgotten(next(&mut news)), "late");
         drop(server.join().unwrap());
+    }
+
+    #[test]
+    fn the_link_of_a_server_started_again_replaces_the_one_before() {
+        let ((first, link), (second, newer)) = (serving(), serving());
+        let (give, wait) = std::sync::mpsc::channel();
+        let (_outbox, mut news) = start_when(wait);
+        give.send(link).unwrap();
+        let said = |listener: &TcpListener, id: &str| {
+            let mut socket = accept(listener);
+            socket.send(tungstenite::Message::text(format!(r#"{{"t":"forgotten","sessionId":"{id}"}}"#))).unwrap();
+        };
+        let server = std::thread::spawn(move || {
+            said(&first, "first");
+            give.send(newer).unwrap();
+            said(&second, "second");
+        });
+        assert_eq!(forgotten(next(&mut news)), "first");
+        assert!(matches!(next(&mut news), News::Gone));
+        assert_eq!(forgotten(next(&mut news)), "second");
+        server.join().unwrap();
     }
 
     #[test]

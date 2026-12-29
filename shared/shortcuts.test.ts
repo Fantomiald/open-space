@@ -86,7 +86,7 @@ describe('changing a shortcut', () => {
 
   it('lets an action take its own combo again, or a free one', () => {
     assert.equal(shortcutProblem('threadSearch', 'Mod+f', current), null);
-    assert.equal(shortcutProblem('search', 'Mod+p', current), null);
+    assert.equal(shortcutProblem('search', 'Mod+o', current), null);
   });
 
   it('stores only the combos that differ from the default', () => {

@@ -5,7 +5,7 @@ use serde_json::Value;
 use crate::protocol::{RailPage, RailShortcut, ShortcutKind};
 
 /// The pages of the rail that can be hidden. Sessions, the search and the settings always stay.
-pub const RAIL_PAGES: [RailPage; 5] = [RailPage::Pipelines, RailPage::Automata, RailPage::Tools, RailPage::Mods, RailPage::Dashboards];
+pub const RAIL_PAGES: [RailPage; 6] = [RailPage::Pipelines, RailPage::Automata, RailPage::Work, RailPage::Tools, RailPage::Mods, RailPage::Dashboards];
 
 /// The pages taken off the rail, in the rail's order; none when it is not a list.
 pub fn parse_rail_hidden(raw: &Value) -> Option<Vec<RailPage>> {

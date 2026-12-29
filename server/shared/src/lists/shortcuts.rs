@@ -10,14 +10,33 @@ use serde_json::Value;
 use super::js::{self, SPACES};
 use crate::types::{Record, ShortcutAction};
 
-pub const SHORTCUT_ACTIONS: [ShortcutAction; 14] = {
+pub const SHORTCUT_ACTIONS: [ShortcutAction; 16] = {
     use ShortcutAction::*;
-    [Search, Settings, Usage, Terminal, ThreadSearch, NewSession, QuickSession, TagSession, NextWaiting, LastTab, Dictate, WindowLeft, WindowRight, WindowZoom]
+    [
+        Search,
+        OpenFile,
+        SearchFiles,
+        Settings,
+        Usage,
+        Terminal,
+        ThreadSearch,
+        NewSession,
+        QuickSession,
+        TagSession,
+        NextWaiting,
+        LastTab,
+        Dictate,
+        WindowLeft,
+        WindowRight,
+        WindowZoom,
+    ]
 };
 
 /// The combo of each action of SHORTCUT_ACTIONS, in its order, until the user changes it.
-const DEFAULTS: [&str; 14] = [
+const DEFAULTS: [&str; 16] = [
     "Mod+k",
+    "Mod+p",
+    "Mod+Shift+f",
     "Mod+,",
     "Mod+Shift+u",
     "Mod+Alt+t",
@@ -154,7 +173,7 @@ pub fn parse_shortcuts(raw: &Value) -> Record<String> {
 }
 
 /// These came after the others: a combo the user had already given elsewhere stays there, and they have none.
-const LATECOMERS: [ShortcutAction; 3] = [ShortcutAction::NextWaiting, ShortcutAction::LastTab, ShortcutAction::Dictate];
+const LATECOMERS: [ShortcutAction; 5] = [ShortcutAction::NextWaiting, ShortcutAction::LastTab, ShortcutAction::Dictate, ShortcutAction::OpenFile, ShortcutAction::SearchFiles];
 
 /// Every action's combo: the user's own, the default for the others.
 pub fn resolve_shortcuts(overrides: &Record<String>) -> Record<String> {
@@ -272,7 +291,7 @@ mod tests {
     fn lets_an_action_take_its_own_combo() {
         let current = resolve_shortcuts(&Record::default());
         assert_eq!(shortcut_problem(&ShortcutAction::ThreadSearch, "Mod+f", &current), None);
-        assert_eq!(shortcut_problem(&ShortcutAction::Search, "Mod+p", &current), None);
+        assert_eq!(shortcut_problem(&ShortcutAction::Search, "Mod+o", &current), None);
     }
 
     /// a combo given to another action before the next session had it stays there (shared/shortcuts.test.ts on main)

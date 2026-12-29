@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-pub use shared::types::{BranchAction, ChecksState, Forge, PullRequestState, ReviewState};
+pub use shared::types::{BranchAction, ChecksState, Forge, PullRequestState, ReviewState, Ticket, WorkKind, WorkList};
 words!(SwitchOff { Merge = "merge", Keep = "keep", Discard = "discard" });
 words!(MergeStep { Asked = "asked", Failed = "failed" });
 
@@ -165,4 +165,67 @@ pub struct ForgeStatus {
     pub version: Option<String>,
     pub accounts: Vec<ForgeAccount>,
     pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WorkLabel {
+    pub name: String,
+    pub color: String,
+}
+
+/// A pull request or an issue that waits for the user on a forge, whatever its repository.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkItem {
+    pub forge: Forge,
+    #[serde(default)]
+    pub host: String,
+    #[serde(default)]
+    pub repo: String,
+    pub number: u64,
+    pub kind: WorkKind,
+    #[serde(default)]
+    pub lists: Vec<WorkList>,
+    #[serde(default)]
+    pub title: String,
+    pub url: String,
+    #[serde(default)]
+    pub author: String,
+    pub state: PullRequestState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    #[serde(default)]
+    pub added: u64,
+    #[serde(default)]
+    pub removed: u64,
+    #[serde(default)]
+    pub files: u64,
+    pub checks: ChecksState,
+    pub review: ReviewState,
+    #[serde(default)]
+    pub conflicts: bool,
+    #[serde(default)]
+    pub comments: u64,
+    #[serde(default)]
+    pub labels: Vec<WorkLabel>,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub updated_at: f64,
+    /// where the repository is on this computer
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+}
+
+/// A forge that could not be read.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkFailure {
+    pub forge: Forge,
+    #[serde(default)]
+    pub host: String,
+    #[serde(default)]
+    pub why: String,
 }

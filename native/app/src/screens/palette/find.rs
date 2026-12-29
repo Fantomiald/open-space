@@ -35,8 +35,10 @@ pub fn hidden_pages(app: &Snowkite) -> Vec<Page> {
 }
 
 /// Everything the palette can do on its own, in the order shown when nothing is typed.
-const ACTIONS: [&str; 18] = [
+const ACTIONS: [&str; 20] = [
     "newSession",
+    "openFile",
+    "searchFiles",
     "tools",
     "mods",
     "pipelines",
@@ -65,6 +67,7 @@ fn allowed(store: &Store, id: &str) -> bool {
         "automata" => can(store, "saveTrigger", None) || can(store, "runTrigger", None),
         "newAutomaton" => can(store, "saveTrigger", None),
         "terminal" => can(store, "openTerminal", None),
+        "openFile" | "searchFiles" => can(store, "searchText", None),
         "tools" => can(store, "tools", None),
         "dashboards" => dashboards_shown(store),
         "branches" => can(store, "branches", None),
@@ -78,7 +81,7 @@ fn allowed(store: &Store, id: &str) -> bool {
 fn actions(app: &Snowkite) -> Vec<Action> {
     let (store, words) = (&app.state.store, &t().search);
     let notifications = store.preferences().and_then(|preferences| preferences.notifications).unwrap_or(true);
-    let own = ACTIONS.into_iter().filter(|id| allowed(store, id)).map(|id| {
+    let own = ACTIONS.into_iter().filter(|id| allowed(store, id) && (selected(app).is_some() || !matches!(*id, "openFile" | "searchFiles"))).map(|id| {
         let (label, more) = match id {
             "sound" => (if app.state.desk.ui().muted { "soundOn" } else { "soundOff" }, "soundOn"),
             "notifications" => (if notifications { "notificationsOff" } else { "notificationsOn" }, "notificationsOn"),

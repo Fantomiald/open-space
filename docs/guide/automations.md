@@ -87,7 +87,7 @@ The trigger keeps its last 100 runs. Each has a source (`cron`, `webhook`, `manu
 
 ## Keys
 
-The keys of a trigger are given to each run's `os-secret` when it starts. The session uses them without seeing their value. Once saved they cannot be read again, only replaced. They are kept in the vault with the scope "this trigger" (without a vault, in `trigger-keys.json`). They never go through the MCP server.
+The keys of a trigger are given to each run's `os-secret` when it starts. The session gets their names, not their values. Once saved they cannot be read again, only replaced. They are kept in the vault with the scope "this trigger" (without a vault, in `trigger-keys.json`). They never go through the MCP server.
 
 **Choose a saved key** gives the trigger one or more keys of **Settings > Keys**: those kept for everywhere, and those of its project (its folder's, or its condition's folder's when it launches a pipeline). The trigger keeps a link, not a copy: replace the key in the settings, and the next run of every linked trigger gets the new one. One name stands for one key: choosing one replaces the key pasted here under the same name, and the other way round.
 

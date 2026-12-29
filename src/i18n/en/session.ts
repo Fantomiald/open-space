@@ -33,6 +33,7 @@ export const session: Dictionary['session'] = {
     keysHeld: (count: number) => (count > 1 ? `${count} keys` : '1 key'),
     terminalHere: 'Open a terminal here',
     openIn: 'Open in…',
+    openInEditor: (editor: string) => `Open in ${editor}`,
     fileIn: 'File in…',
     makeRule: 'Create a rule',
     terminal: 'Terminal',
@@ -859,6 +860,7 @@ export const session: Dictionary['session'] = {
   },
   /** the pull requests a session linked: the mark in the lists, the pill and menu in its head */
   pullRequests: {
+    ticket: (key: string, title: string) => (title ? `${key}: ${title}` : key),
     states: { open: 'open', draft: 'draft', merged: 'merged', closed: 'closed' },
     checks: { none: 'no checks', pending: 'checks running', success: 'checks passed', failure: 'a check failed' },
     /** the mark in the lists: the latest pull request's number, state and checks */

@@ -873,3 +873,46 @@ fn a_settled_thread_is_written_in_the_muted_colour() {
     said.sort_by(|a, b| a.0.r.total_cmp(&b.0.r));
     assert_eq!(said, [(c.text_muted, 1.0), (c.text, 1.0)]);
 }
+
+fn keep(bench: &mut Bench, key: &str) {
+    bench.rt.update(|app, tx| app.act(tx, |desk| desk.keep(key, json!(true))));
+    bench.draw();
+}
+
+#[test]
+fn two_columns_put_the_line_before_in_front_of_the_line_after_and_take_comments_on_both_sides() {
+    let mut bench = Bench::on(&[billing()]);
+    let drawn = |bench: &Bench, key: &str| bench.rt.elements().iter().any(|one| one.key.as_deref() == Some(key));
+    assert!(!drawn(&bench, "before"));
+    bench.click("code-view-a-trigger");
+    bench.click("diffSplit");
+    bench.press(Key::Escape, Mods::default());
+    assert!(drawn(&bench, "before") && drawn(&bench, "after"));
+    bench.comment("old:3", PATH);
+    bench.types("why");
+    bench.enter();
+    bench.comment("new:3", PATH);
+    bench.types("ok");
+    bench.enter();
+    assert_eq!(bench.pending("a"), [(3, "why".to_owned()), (3, "ok".to_owned())]);
+}
+
+#[test]
+fn a_change_of_spaces_alone_is_left_out_when_asked() {
+    let mut bench = Bench::on(&[file("billing.ts", "modified", 1, 1, "@@ -1 +1 @@\n-if (a) {\n+if (a)   {\n")]);
+    bench.hides(t().git.code.only_blanks);
+    keep(&mut bench, "diffBlanks");
+    bench.shows(t().git.code.only_blanks);
+}
+
+#[test]
+fn a_file_opens_in_an_editor_at_its_first_change() {
+    let mut bench = Bench::with(None);
+    bench.says(&with(hello(&[session("a", json!({}))]), json!({ "editors": [{ "id": "zed", "name": "Zed" }] })));
+    bench.says(&state("a", &[billing()]));
+    bench.open("billing.ts");
+    bench.click("code-view-a-trigger");
+    bench.click("open-zed");
+    let wanted = json!({ "t": "openIn", "sessionId": "a", "target": "zed", "file": { "root": "/w/shop", "path": "billing.ts", "line": 3 } });
+    assert_eq!(bench.sent(&["openIn"]), [wanted]);
+}

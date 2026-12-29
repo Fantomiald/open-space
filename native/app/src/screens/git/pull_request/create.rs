@@ -91,26 +91,33 @@ fn open(app: &mut Snowkite, id: &str, root: &str, tx: &mut Tx) {
     });
 }
 
-/// GitHub is off, its command is missing, or nobody is signed in.
-fn connect(app: &Snowkite, on: bool, status: Option<&ForgeStatus>) -> El {
+/// The forge is off, its command is missing, or nobody is signed in.
+fn connect(app: &Snowkite, forge: &Forge, on: bool, status: Option<&ForgeStatus>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().git.connect;
+    let gitlab = *forge == Forge::Gitlab;
+    let (title, about, missing, turn_on) =
+        if gitlab { (words.gitlab.title, words.gitlab.text, words.gitlab.missing, words.gitlab.on) } else { (words.title, words.text, words.missing, words.on) };
+    let install = match (gitlab, cfg!(windows)) {
+        (true, true) => "winget install --id GLab.GLab",
+        (true, false) => "brew install glab",
+        (false, true) => "winget install --id GitHub.cli",
+        (false, false) => "brew install gh",
+    };
+    let id = forge.as_str().to_owned();
     let checked = status.is_some();
     let found = status.is_some_and(|status| status.version.is_some());
     let step = |said: &str, command: &str| {
         let copy = copy_button("pr-copy", command, &app.pull_request.copied, |app: &mut Snowkite| &mut app.pull_request.copied);
         col().w_full().gap(sizes::SPACE_1).child(text(said.to_owned()).font(sizes::BODY).color(c.text_secondary).wrap().w_full()).child(copyable(command, false, copy, theme))
     };
-    let step = if checked && !found {
-        Some(step(words.missing, if cfg!(windows) { "winget install --id GitHub.cli" } else { "brew install gh" }))
-    } else {
-        (on && checked).then(|| step(words.sign_in, "gh auth login"))
-    };
+    let step =
+        if checked && !found { Some(step(missing, install)) } else { (on && checked).then(|| step(words.sign_in, if gitlab { "glab auth login" } else { "gh auth login" })) };
     let button = if !on && (found || !checked) {
-        Button::new("pr-connect", words.on).tone(Kind::Primary).on_press(|app: &mut Snowkite, tx: &mut Tx| {
+        Button::new("pr-connect", turn_on).tone(Kind::Primary).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             let mut forges = app.state.store.preferences().and_then(|all| all.forges.clone()).unwrap_or_default();
-            forges.insert("github".to_owned(), true);
+            forges.insert(id.clone(), true);
             let preferences = Box::new(Preferences { forges: Some(forges), ..Preferences::default() });
             app.act(tx, |desk| desk.send(&ClientMessage::Preferences { preferences }));
         })
@@ -120,8 +127,8 @@ fn connect(app: &Snowkite, on: bool, status: Option<&ForgeStatus>) -> El {
             app.act(tx, |desk| desk.send(&ClientMessage::Forges));
         })
     };
-    let title = text(words.title).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM)).color(c.text);
-    let said = text(words.text).font(sizes::BODY).color(c.text_muted).wrap().w_full();
+    let title = text(title).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM)).color(c.text);
+    let said = text(about).font(sizes::BODY).color(c.text_muted).wrap().w_full();
     col().w_full().gap(sizes::SPACE_2).items_start().child(title).child(said).children(step).child(button.build(theme))
 }
 
@@ -133,12 +140,13 @@ pub fn create(app: &Snowkite, id: &str, root: &str, _: &mut Cx<Snowkite>) -> El 
     let store = &app.state.store;
     let (Some(session), Some(repo)) = (find(app, id), repo_at(app, id, root)) else { return col() };
     let machine = session.machine.as_deref();
-    let on = store.preferences().and_then(|all| all.forges.as_ref()).and_then(|forges| forges.get("github")) == Some(&true);
-    let status = app.pull_request.forges.as_ref().and_then(|all| all.iter().find(|status| status.forge == Forge::Github));
+    let forge = repo.remote.as_ref().and_then(|remote| remote.forge.clone()).unwrap_or(Forge::Github);
+    let on = store.preferences().and_then(|all| all.forges.as_ref()).and_then(|forges| forges.get(forge.as_str())) == Some(&true);
+    let status = app.pull_request.forges.as_ref().and_then(|all| all.iter().find(|status| status.forge == forge));
     let ready = on && status.is_some_and(|status| status.version.is_some() && !status.accounts.is_empty());
     // a device that may not look at the forges is not told to connect them
     if can(store, "forges", machine) && !ready {
-        return connect(app, on, status);
+        return connect(app, &forge, on, status);
     }
     if repo.commits.is_empty() {
         return col();

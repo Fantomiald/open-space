@@ -61,6 +61,7 @@ fn options(cwd: String, text: String) -> SessionOptions {
         provider_model: None,
         r#ref: None,
         provider_options: None,
+        ticket: None,
     }
 }
 
