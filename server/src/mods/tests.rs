@@ -987,8 +987,17 @@ async fn never_opens_snowkites_folder_keys_start_files_or_programs() {
                 ".bash_logout",
                 ".profile",
                 ".z\u{17f}hrc",
+                // what git, systemd, the desktop and the shells of Linux run by themselves
+                ".config/git/config",
+                ".config/systemd/user/a.service",
+                ".config/autostart/a.desktop",
+                ".config/fish/config.fish",
+                ".config/environment.d/a.conf",
+                ".config/powershell/profile.ps1",
+                ".local/share/systemd/user/a.service",
+                // Windows drops a last dot: ".bashrc." would make ".bashrc"
+                "team/limits.json.",
                 "team",
-                "nowhere/limits.json",
                 "team/trailing ",
                 "team/\u{202e}nosj.json",
                 // the keys the app keeps outside its folder
@@ -1077,14 +1086,17 @@ async fn never_opens_what_a_closed_file_links_to_under_either_path() {
         use std::os::unix::fs::symlink;
         let form = Form::new(&[]);
         fs::create_dir_all(form.home("dotfiles/ssh")).unwrap();
-        for name in ["dotfiles/zshrc", "dotfiles/env", "dotfiles/ssh/config", "dotfiles/settings.json"] {
+        fs::create_dir_all(form.home("dotfiles/git")).unwrap();
+        fs::create_dir_all(form.home(".config")).unwrap();
+        symlink(form.home("dotfiles/git"), form.home(".config/git")).unwrap();
+        for name in ["dotfiles/zshrc", "dotfiles/env", "dotfiles/ssh/config", "dotfiles/settings.json", "dotfiles/git/config"] {
             fs::write(form.home(name), "kept").unwrap();
         }
         symlink(form.home("dotfiles/zshrc"), form.home(".zshrc")).unwrap();
         symlink(form.home("dotfiles/ssh"), form.home(".ssh")).unwrap();
         symlink(form.home("dotfiles/env"), form.home("team/.env")).unwrap();
         symlink(form.home("dotfiles/settings.json"), form.base.path("data/settings.json")).unwrap();
-        for name in [".zshrc", "dotfiles/zshrc", ".ssh/config", "dotfiles/ssh/config", "dotfiles/ssh/new", "team/.env", "dotfiles/settings.json"] {
+        for name in [".zshrc", "dotfiles/zshrc", ".ssh/config", "dotfiles/ssh/config", "dotfiles/ssh/new", "team/.env", "dotfiles/settings.json", "dotfiles/git/config"] {
             never_opened(&form, &form.home(name));
         }
     })
@@ -1139,9 +1151,17 @@ async fn makes_a_file_not_there_yet_in_a_folder_that_is() {
         assert_eq!(form.write("new", "made", "")["value"], json!({ "saved": true, "version": version_of("made") }));
         assert_eq!(form.content("team/new.json"), "made");
         assert_eq!(form.state("new").1, "allowed", "the file made is the one allowed");
-        assert_eq!(form.state("lost"), (form.home("nowhere/new.json").to_string_lossy().into_owned(), "closed".to_owned()));
+        assert_eq!(form.state("lost"), (form.home("nowhere/new.json").to_string_lossy().into_owned(), "missing".to_owned()));
         assert!(form.answer("lost", true).is_err());
+        let answer = form.read("lost");
+        assert_eq!((&answer["reason"], &answer["message"]), (&json!("failed"), &json!(st().mods.file_folder_missing)), "{answer}");
         assert!(!form.home("nowhere").exists());
+        // asked once the folder is there
+        fs::create_dir(form.home("nowhere")).unwrap();
+        assert_eq!(form.state("lost").1, "ask");
+        // what is never opened stays said so, folder or not
+        form.asks(&[("keys", "~/.ssh/nowhere/config")]);
+        assert_eq!(form.state("keys").1, "closed");
     })
     .await;
 }

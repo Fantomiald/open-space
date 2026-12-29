@@ -206,7 +206,7 @@ pub struct ModFile {
 }
 
 // `ask`: no answer yet for where it leads; `closed`: Snowkite never opens it to a mod
-words! { enum ModFileAccess { Ask = "ask", Allowed = "allowed", Denied = "denied", Closed = "closed" } }
+words! { enum ModFileAccess { Ask = "ask", Allowed = "allowed", Denied = "denied", Closed = "closed", Missing = "missing" } }
 
 /// Where a mod's file leads now, links followed, and what may be done with it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

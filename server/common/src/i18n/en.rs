@@ -438,6 +438,7 @@ pub static EN: ServerDictionary = ServerDictionary {
         change: |text| format!("Change this mod, following the CLAUDE.md of the parent folder: {text}"),
         files_changed: "This mod's files changed since you were asked. Look at them again.",
         file_not_allowed: "You have not allowed this mod to open this file.",
+        file_folder_missing: "The folder of this file does not exist yet. Create it, then open this mod again.",
         file_not_text: "This file is larger than 100 KB or is not text.",
         file_bad_call: "This call names no file of the mod, or lacks its text or version.",
         mcp: ModsMcp {

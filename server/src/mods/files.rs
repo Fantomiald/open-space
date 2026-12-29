@@ -47,6 +47,9 @@ const CLOSED_FILES: [&str; 15] = [
     // the keys the app keeps for Snowkite, outside its folder
     "keys-vault.json",
 ];
+/// Folders of a home that are closed by where they are, their own names being too common: git, systemd, the desktop, the
+/// shells and PowerShell run what is written there.
+const CLOSED_PLACES: [&str; 7] = [".config/git", ".config/systemd", ".config/autostart", ".config/fish", ".config/environment.d", ".config/powershell", ".local/share/systemd"];
 /// Windows runs these by their name, with no execute right to tell them by.
 const WINDOWS_PROGRAMS: [&str; 8] = ["exe", "com", "bat", "cmd", "ps1", "psm1", "vbs", "msi"];
 
@@ -63,7 +66,15 @@ fn folded(path: &Path) -> Vec<String> {
 fn has_closed_name(path: &Path) -> bool {
     let names = folded(path);
     let file = names.last().map_or("", String::as_str);
+    let in_place = |place: &str| {
+        let place: Vec<&str> = place.split('/').collect();
+        names.windows(place.len()).any(|found| found.iter().eq(&place))
+    };
     names.iter().any(|name| CLOSED_FOLDERS.contains(&name.as_str()))
+        || CLOSED_PLACES.iter().any(|place| in_place(place))
+        // Windows drops a last dot or space, and reads what follows a colon as a part of the file before it
+        || file.ends_with(['.', ' '])
+        || cfg!(windows) && file.contains(':')
         || CLOSED_FILES.contains(&file)
         || file.starts_with(".env.")
         || cfg!(windows) && Path::new(file).extension().is_some_and(|extension| WINDOWS_PROGRAMS.iter().any(|program| extension == *program))
@@ -78,6 +89,7 @@ fn is_kept(real: &Path, data_dir: &Path, home: &Path) -> bool {
     let on_disk = |path: &Path| fs::metadata(path).ok().map(|found| (found.dev(), found.ino()));
     let entries = fs::read_dir(data_dir).into_iter().flatten().filter_map(|entry| Some(entry.ok()?.path()));
     let named = CLOSED_FOLDERS.iter().chain(&CLOSED_FILES).flat_map(|name| [home.join(name), home.join("Library").join(name)]);
+    let named = named.chain(CLOSED_PLACES.iter().map(|place| home.join(place)));
     let kept: HashSet<(u64, u64)> = std::iter::once(data_dir.to_owned()).chain(entries).chain(named).filter_map(|path| on_disk(&path)).collect();
     real.ancestors().filter_map(on_disk).any(|found| kept.contains(&found))
 }
@@ -99,7 +111,9 @@ fn closed(asked: &Path, real: &Path, data_dir: &Path, home: &Path) -> bool {
         return true;
     }
     // under the names the disk itself gives
-    let spelled = fs::canonicalize(real).unwrap_or_else(|_| real.to_owned());
+    // (for a file not there yet, its folder's: Windows also takes a short name for one)
+    let in_folder = || Some(fs::canonicalize(real.parent()?).ok()?.join(real.file_name()?));
+    let spelled = fs::canonicalize(real).ok().or_else(in_folder).unwrap_or_else(|| real.to_owned());
     // a share of the network, or a device: what it leads to on this computer is not told by its path
     if let Some(Component::Prefix(start)) = spelled.components().next()
         && !matches!(start.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
@@ -139,6 +153,12 @@ fn leads_to(path: &str, home: &str) -> Option<PathBuf> {
         }
         Err(_) => None,
     }
+}
+
+/// Whether a path of mod.json is only waiting for its folder to be made: nothing closed by its name.
+fn lacks_folder(asked: &Path) -> bool {
+    let no_folder = |folder: &Path| fs::metadata(folder).is_err_and(|error| error.kind() == io::ErrorKind::NotFound);
+    asked.is_absolute() && !has_closed_name(asked) && asked.parent().is_some_and(no_folder)
 }
 
 /// What the user answered, by mod then by real path.
@@ -215,6 +235,7 @@ impl Mods {
                     .filter(|real| !closed(Path::new(&asked), real, data_dir, Path::new(home)) && real.file_name().and_then(|name| name.to_str()).is_some_and(is_entry_name));
                 let real = found.as_deref().map_or_else(|| asked.clone(), |real| real.to_string_lossy().into_owned());
                 let state = match open.map(|_| answers.get(id).and_then(|answered| answered.get(&real))) {
+                    None if found.is_none() && lacks_folder(Path::new(&asked)) => ModFileAccess::Missing,
                     None => ModFileAccess::Closed,
                     Some(None) => ModFileAccess::Ask,
                     Some(Some(true)) => ModFileAccess::Allowed,
@@ -236,7 +257,8 @@ impl Mods {
     /// longer, where its name leads, or is closed.
     pub fn allow_files(&self, id: &str, asked: &[ModFileAsked], allow: bool) -> Result<(), String> {
         let states = self.states_now(id);
-        let shown = |file: &ModFileAsked| states.iter().any(|now| now.name == file.name && now.real == file.real && now.state != ModFileAccess::Closed);
+        let shown =
+            |file: &ModFileAsked| states.iter().any(|now| now.name == file.name && now.real == file.real && !matches!(now.state, ModFileAccess::Closed | ModFileAccess::Missing));
         if !asked.iter().all(shown) {
             self.announce();
             return Err(st().mods.files_changed.to_owned());
@@ -252,8 +274,11 @@ impl Mods {
     pub fn file_call(&self, id: &str, operation: &str, args: &Json) -> ModAnswer {
         let refused = |reason, message: String| ModAnswer { ok: false, value: None, reason: Some(reason), message: Some(message), fields: None };
         let name = args.get("name").and_then(Value::as_str);
-        let state = self.states_now(id).into_iter().find(|each| Some(each.name.as_str()) == name && each.state == ModFileAccess::Allowed);
-        let open = state.and_then(|state| {
+        let state = self.states_now(id).into_iter().find(|each| Some(each.name.as_str()) == name);
+        if state.as_ref().is_some_and(|state| state.state == ModFileAccess::Missing) {
+            return refused(ModRefusal::Failed, st().mods.file_folder_missing.to_owned());
+        }
+        let open = state.filter(|state| state.state == ModFileAccess::Allowed).and_then(|state| {
             let real = PathBuf::from(state.real);
             Some(Open { folder: real.parent()?.to_owned(), name: real.file_name()?.to_str()?.to_owned() })
         });

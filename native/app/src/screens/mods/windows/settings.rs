@@ -213,6 +213,7 @@ fn outside(app: &Snowkite, of: &Mod) -> Option<El> {
             ModFileAccess::Ask => (words.states.ask, Some((words.allow, Tone::Secondary))),
             ModFileAccess::Denied => (words.states.denied, Some((words.allow, Tone::Secondary))),
             ModFileAccess::Closed => (words.states.closed, None),
+            ModFileAccess::Missing => (words.states.missing, None),
             // one a newer server has: nothing to answer
             ModFileAccess::Other(_) => ("", None),
         };

@@ -38,16 +38,20 @@ pub fn line(real: &str, said: &[&str], theme: &Theme) -> El {
     col().gap(2.0).min_w(0.0).child(path).children(said.collect::<Vec<_>>())
 }
 
-/// In the place of its page: may it read and change these files? Those never opened to a mod are shown too, and are no
-/// part of the answer.
+/// In the place of its page: may it read and change these files? Those never opened to a mod, or in a folder not there
+/// yet, are shown too, and are no part of the answer.
 pub fn choice(app: &Snowkite, of: &Mod) -> El {
     let (theme, words) = (&app.look.theme, &t().mods.files);
     let c = &theme.colors;
     let asked: Vec<ModFileAsked> = of.file_states.iter().filter(|file| file.state == ModFileAccess::Ask).map(shown).collect();
     let count = asked.len() as f64;
-    let listed = of.file_states.iter().filter(|file| matches!(file.state, ModFileAccess::Ask | ModFileAccess::Closed)).map(|file| {
+    let listed = of.file_states.iter().filter(|file| matches!(file.state, ModFileAccess::Ask | ModFileAccess::Closed | ModFileAccess::Missing)).map(|file| {
         let label = of.files.iter().find(|each| each.name == file.name).map_or("", |each| each.label.as_str());
-        let closed = if file.state == ModFileAccess::Closed { words.states.closed } else { "" };
+        let closed = match file.state {
+            ModFileAccess::Closed => words.states.closed,
+            ModFileAccess::Missing => words.states.missing,
+            _ => "",
+        };
         line(&file.real, &[label, closed], theme).key(format!("files-{}-{}", of.id, file.name))
     });
     let list = col().w_full().gap(sizes::SPACE_2).padding(10.0).radius(sizes::RADIUS_MD).fill(c.tint_1).role("list").children(listed.collect::<Vec<_>>());

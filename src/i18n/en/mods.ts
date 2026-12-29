@@ -71,7 +71,7 @@ export const mods: Dictionary['mods'] = {
     text: (count) => `It will read and change ${count === 1 ? 'it' : 'them'} without asking again. A file another program reads can change what that program does.`,
     allow: 'Allow',
     notNow: 'Not now',
-    states: { ask: 'Not allowed', allowed: 'Allowed', denied: 'Not allowed', closed: 'Snowkite never opens this file to a mod' },
+    states: { ask: 'Not allowed', allowed: 'Allowed', denied: 'Not allowed', closed: 'Snowkite never opens this file to a mod', missing: 'Its folder does not exist yet' },
     row: 'Files',
     withdraw: 'Withdraw',
     actOn: (act, file) => `${act}: ${file}`,

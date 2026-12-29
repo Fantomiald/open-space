@@ -418,6 +418,7 @@ pub struct Mods {
     /// an answer about files which are not, or no longer, what the user was shown
     pub files_changed: &'static str,
     pub file_not_allowed: &'static str,
+    pub file_folder_missing: &'static str,
     pub file_not_text: &'static str,
     pub file_bad_call: &'static str,
     pub mcp: ModsMcp,

@@ -53,11 +53,12 @@ describe('mod windows', () => {
   });
 
   it('asks only for the files not answered for, and says beside them which are never opened', () => {
-    const files = ['a', 'b', 'c', 'd'].map((name) => ({ name, path: `~/${name}.json`, label: `The ${name} file` }));
+    const files = ['a', 'b', 'c', 'd', 'e'].map((name) => ({ name, path: `~/${name}.json`, label: `The ${name} file` }));
     const states = (...each: ModFileAccess[]) => ({ files, fileStates: each.map((state, at) => ({ name: files[at].name, real: `/home/${files[at].name}.json`, state })) });
-    assert.deepEqual(filesToAsk(states('ask', 'allowed', 'denied', 'closed')), [
+    assert.deepEqual(filesToAsk(states('ask', 'allowed', 'denied', 'closed', 'missing')), [
       { name: 'a', real: '/home/a.json', label: 'The a file', state: 'ask' },
       { name: 'd', real: '/home/d.json', label: 'The d file', state: 'closed' },
+      { name: 'e', real: '/home/e.json', label: 'The e file', state: 'missing' },
     ]);
     for (const answered of [states('allowed', 'denied', 'closed'), states('closed'), states()]) assert.deepEqual(filesToAsk(answered), [], 'no question');
   });

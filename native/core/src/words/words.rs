@@ -7885,6 +7885,7 @@ pub struct ModsFilesStates {
     pub allowed: &'static str,
     pub denied: &'static str,
     pub closed: &'static str,
+    pub missing: &'static str,
 }
 
 impl ModsFilesStates {
@@ -7895,6 +7896,7 @@ impl ModsFilesStates {
             "allowed" => Some(self.allowed),
             "denied" => Some(self.denied),
             "closed" => Some(self.closed),
+            "missing" => Some(self.missing),
             _ => None,
         }
     }

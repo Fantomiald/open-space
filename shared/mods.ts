@@ -104,8 +104,8 @@ export interface ModManifest {
 
 /** A file a mod asks for: the name its page calls it by, its path (absolute or from the home, "~/…") and what the mod says it is. */
 export interface ModFile { name: string; path: string; label: string }
-/** `ask`: the user has not answered for where it leads; `closed`: Snowkite never opens it to a mod. */
-export type ModFileAccess = 'ask' | 'allowed' | 'denied' | 'closed';
+/** `ask`: the user has not answered for where it leads; `closed`: Snowkite never opens it to a mod; `missing`: its folder is not there yet. */
+export type ModFileAccess = 'ask' | 'allowed' | 'denied' | 'closed' | 'missing';
 /** Where a mod's file leads now (`real`, links followed: what the user is asked about) and what may be done with it. */
 export interface ModFileState { name: string; real: string; state: ModFileAccess }
 

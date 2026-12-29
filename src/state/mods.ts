@@ -71,12 +71,12 @@ export function resizeMod(start: Box, edge: Edge, dx: number, dy: number, surfac
 
 /**
  * What the user is asked about a mod's files (ModFiles.tsx): the ones they have not answered for, and beside them the ones
- * never opened to a mod. Empty when there is nothing to answer. What they already answered is not asked again, so that a
+ * that cannot be answered for (never opened to a mod, or in a folder not there yet). Empty when there is nothing to answer. What they already answered is not asked again, so that a
  * "Not now" for one file never takes back the yes given to another.
  */
 export function filesToAsk({ files, fileStates }: Pick<ModInfo, 'files' | 'fileStates'>): (ModFileState & { label: string })[] {
   if (!fileStates.some((file) => file.state === 'ask')) return [];
-  return fileStates.filter((file) => file.state === 'ask' || file.state === 'closed')
+  return fileStates.filter((file) => !['allowed', 'denied'].includes(file.state))
     .map((file) => ({ ...file, label: files.find((each) => each.name === file.name)?.label ?? '' }));
 }
 

@@ -21,7 +21,7 @@ fn strings(json: &Value) -> Vec<String> {
     json.as_array().expect("a list").iter().map(|item| string(item).to_owned()).collect()
 }
 
-pub static KEYS: [&str; 4914] = [
+pub static KEYS: [&str; 4915] = [
     "common.stack.resizeColumns",
     "common.stack.resizeRows",
     "common.stack.resizeTitle",
@@ -2829,6 +2829,7 @@ pub static KEYS: [&str; 4914] = [
     "mods.files.states.allowed",
     "mods.files.states.denied",
     "mods.files.states.closed",
+    "mods.files.states.missing",
     "mods.files.row",
     "mods.files.withdraw",
     "mods.files.actOn",
@@ -7803,6 +7804,7 @@ fn mods(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "mods.files.states.allowed" => json!(words.mods.files.states.allowed),
         "mods.files.states.denied" => json!(words.mods.files.states.denied),
         "mods.files.states.closed" => json!(words.mods.files.states.closed),
+        "mods.files.states.missing" => json!(words.mods.files.states.missing),
         "mods.files.row" => json!(words.mods.files.row),
         "mods.files.withdraw" => json!(words.mods.files.withdraw),
         "mods.files.actOn" => Value::from((words.mods.files.act_on)(string(&args[0]), string(&args[1]))),

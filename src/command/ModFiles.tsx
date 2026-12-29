@@ -38,7 +38,7 @@ export function ModFilesChoice({ mod, onFit }: { mod: ModInfo; onFit: (height: n
             <li key={file.name}>
               <FileLine real={file.real}>
                 {file.label && <small>{file.label}</small>}
-                {file.state === 'closed' && <small>{words.states.closed}</small>}
+                {file.state !== 'ask' && <small>{words.states[file.state]}</small>}
               </FileLine>
             </li>
           ))}
@@ -67,7 +67,7 @@ export function ModFilesField({ mod }: { mod: ModInfo }) {
           return (
             <li key={file.name}>
               <FileLine real={file.real}><small>{words.states[file.state]}</small></FileLine>
-              {answers && file.state !== 'closed' && (
+              {answers && file.state !== 'closed' && file.state !== 'missing' && (
                 <button type="button" className="cp-button" data-variant={allowed ? 'quiet' : undefined} data-size="small" aria-label={words.actOn(act, file.real)} onClick={() => answer(mod, [file], !allowed)}>{act}</button>
               )}
             </li>

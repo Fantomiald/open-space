@@ -41,7 +41,7 @@ La première fois, la fenêtre du mod montre, à la place de la page, le vrai ch
 
 Pour autoriser plus tard ou retirer ton accord, ouvre les **Réglages** du mod, sous **Fichiers**. La question revient quand un chemin change, ou quand un lien mène ailleurs. Un fichier qui a changé depuis que la page l'a lu n'est pas écrasé.
 
-Un mod ne peut jamais ouvrir le dossier de Snowkite (les autres mods compris), ce qui est dans `.ssh`, `.gnupg`, `.aws`, `.git`, `.claude`, `.codex`, `LaunchAgents` ou `LaunchDaemons`, les fichiers `.env`, `.claude.json`, `.gitconfig`, les fichiers de démarrage du shell, les fichiers exécutables ni les dossiers. Aucune liste ne peut nommer tous les fichiers sensibles : lis le chemin avant d'autoriser.
+Un mod ne peut jamais ouvrir le dossier de Snowkite (les autres mods compris), ce qui est dans `.ssh`, `.gnupg`, `.aws`, `.git`, `.claude`, `.codex`, `LaunchAgents` ou `LaunchDaemons`, les fichiers `.env`, `.claude.json`, `.mcp.json`, `.gitconfig`, les fichiers de démarrage du shell, `git`, `systemd`, `autostart`, `fish`, `environment.d` et `powershell` sous `~/.config`, `~/.local/share/systemd`, les fichiers exécutables ni les dossiers. Aucune liste ne peut nommer tous les fichiers sensibles : lis le chemin avant d'autoriser.
 
 ## Un mod qui lance un déclencheur
 

@@ -75,7 +75,7 @@ export const mods = {
     text: (count: number) => `Il ${count === 1 ? 'le lira et le modifiera' : 'les lira et les modifiera'} sans redemander. Un fichier qu’un autre programme lit peut changer ce que fait ce programme.`,
     allow: 'Autoriser',
     notNow: 'Pas maintenant',
-    states: { ask: 'Pas autorisé', allowed: 'Autorisé', denied: 'Pas autorisé', closed: 'Snowkite n’ouvre jamais ce fichier à un mod' },
+    states: { ask: 'Pas autorisé', allowed: 'Autorisé', denied: 'Pas autorisé', closed: 'Snowkite n’ouvre jamais ce fichier à un mod', missing: 'Son dossier n’existe pas encore' },
     row: 'Fichiers',
     withdraw: 'Retirer',
     actOn: (act: string, file: string) => `${act}: ${file}`,
