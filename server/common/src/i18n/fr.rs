@@ -645,6 +645,7 @@ pub static FR: ServerDictionary = ServerDictionary {
                 "Ce pipeline démarre {needed} sessions d’un coup (le chef et les agents qui n’attendent personne), plus que les {most} que Snowkite fait tourner en même temps. Retire des agents ou augmente le nombre dans Réglages > Sessions."
             )
         },
+        lead_never_started: "Snowkite s’est arrêté avant que le chef démarre: relance le pipeline.",
         cannot_reopen: "Ce lancement n’est pas clos ou n’existe plus.",
         waits_for_user: |name, user| {
             format!(

@@ -23,6 +23,7 @@ use crate::base::{json, text};
 use crate::claude::stream::normalizer::generated_of;
 use crate::claude::stream::result_card::stored_result;
 use crate::files::guard::uploads::is_upload_id;
+use crate::i18n::st;
 
 /// How many files a line of the room shows.
 pub(super) const MAX_POST_FILES: usize = 50;
@@ -271,9 +272,18 @@ impl Teams {
         *self.runs.borrow_mut() = runs.into_iter().map(|run| Rc::new(RefCell::new(run))).collect();
         self.prune();
         let runs = self.all_runs();
-        if runs.iter().filter(|run| self.interrupt_gone(run)).count() > 0 {
+        if runs.iter().filter(|run| self.close_without_lead(run) || self.interrupt_gone(run)).count() > 0 {
             self.store();
         }
+    }
+
+    fn close_without_lead(&self, run: &Run) -> bool {
+        if run.borrow().ended == Some(true) || run.borrow().lead_session_id.is_some() {
+            return false;
+        }
+        run.borrow_mut().error = Some(st().teams.lead_never_started.to_owned());
+        self.close(run);
+        true
     }
 
     /// Those at work whose session, or script, is no longer there are interrupted; whether any was.
@@ -283,16 +293,18 @@ impl Teams {
         }
         let run_id = run.borrow().id.clone();
         // by place in the list: a damaged file may hold the same member id twice
-        let at_work: Vec<(usize, String, Option<String>, bool)> = (run.borrow().members.iter().enumerate())
+        let at_work: Vec<(usize, String, Option<String>)> = (run.borrow().members.iter().enumerate())
             .filter(|(_, member)| member.step == MemberStep::Started)
-            .map(|(at, member)| (at, member.member_id.clone(), member.session_id.clone(), member.script.is_some()))
+            .map(|(at, member)| (at, member.member_id.clone(), member.session_id.clone()))
             .collect();
-        // a script step is there only as long as its script runs
         let lost: Vec<(usize, String)> = at_work
             .into_iter()
-            .filter(|(_, id, session, script)| match session {
+            .filter(|(_, id, session)| match session {
                 Some(session) => !alive(self.host.session_state(session)),
-                None => *script && !self.running.borrow().contains_key(&run_key(&run_id, id)),
+                None => {
+                    let key = run_key(&run_id, id);
+                    !self.starting.borrow().contains(&key) && !self.running.borrow().contains_key(&key)
+                }
             })
             .map(|(at, id, ..)| (at, id))
             .collect();

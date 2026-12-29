@@ -52,7 +52,7 @@ fn requests<'a>(app: &'a Snowkite, run: &TeamRun, view: &'a View) -> Vec<Request
         What::Blocked => person.is(MemberStep::Blocked),
         What::Ko => !person.holds.is_empty(),
         What::Go => !halted && person.asks_go,
-        What::Interrupted => relaunches && person.is(MemberStep::Interrupted) && (person.session.is_some() || person.script.is_some()),
+        What::Interrupted => relaunches && person.is(MemberStep::Interrupted),
     };
     let mut all = vec![];
     for (what, name) in [(What::Ask, "ask"), (What::Blocked, "blocked"), (What::Ko, "ko"), (What::Go, "go"), (What::Interrupted, "stop")] {

@@ -626,6 +626,7 @@ pub static EN: ServerDictionary = ServerDictionary {
                 "This pipeline starts {needed} sessions at once (the lead and the agents who wait for no one), more than the {most} Snowkite runs at once. Remove agents or raise the number in Settings > Sessions."
             )
         },
+        lead_never_started: "Snowkite stopped before the lead started: launch the pipeline again.",
         cannot_reopen: "This run is not closed or no longer exists.",
         waits_for_user: |name, user| {
             format!(

@@ -528,6 +528,7 @@ pub struct Teams {
     pub member_blocked: fn(&str, &[String], &str) -> String,
     pub too_big: fn(f64, f64) -> String,
     pub cannot_reopen: &'static str,
+    pub lead_never_started: &'static str,
     pub waits_for_user: fn(&str, &str) -> String,
     pub all_done: fn(&str) -> String,
     pub paused: fn(f64, &str) -> String,
