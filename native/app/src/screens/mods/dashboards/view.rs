@@ -21,6 +21,7 @@ use crate::icons::tools::mod_mark;
 use crate::kit::over::over;
 use crate::kit::{Button, Dialog, Field, Popover, Tone, digits, icon_button, ring};
 use crate::screens::menus::{Item, MenuItems, context_menu, menu_under};
+use crate::screens::mods::files;
 use crate::screens::rail::pin_item;
 use crate::screens::shared::marks::{can, is_limited};
 use crate::theme::{Theme, sizes};
@@ -379,7 +380,11 @@ fn tile(app: &Snowkite, scene: &Scene, of: &Mod, at: &TileBox, cx: &mut Cx<Snowk
     let id = of.id.as_str();
     let carried = scene.carried.as_ref().is_some_and(|(each, _)| each == id);
     let moves = !scene.narrow && edits(app);
-    let inside = if of.draft { building(app, of) } else { windows::page(app, TILE, id, scene.shows(app, id), cx) };
+    let inside = match of {
+        _ if of.draft => building(app, of),
+        _ if files::asks(app, of) => files::choice(app, of),
+        _ => windows::page(app, TILE, id, scene.shows(app, id), cx),
+    };
     let mut panel = col().w_full().h_full().padding(1.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.work).box_shadow(shine(theme));
     panel = panel.border(1.0, c.border).child(title(app, of, moves, carried)).child(inside);
 

@@ -6,6 +6,7 @@ Several mods at once, each in its window (left free, docked in the grid of the s
 - A page whose process dies is loaded again by itself; one that dies twice in a row says so, and its refresh button tries again.
 - What a page keeps in its own `localStorage` is there at the next start, where the window remembers what is open; on macOS apart from everything else, each mod under its own address. Not on Linux yet: what is saved through the kit is.
 - A page reaches the service of its mod (Jira, Linear, Sentry, GitHub) by the name of an operation, 128 KiB of arguments at most, and hears the answer to its own calls only. It names neither an address nor an account, and never sees the key of an account: the user connects the mod, in the window's own dialog, and the server makes the call. Only the values typed there in place of an account are read by the page, as its other variables.
+- A mod that asks to change files outside its folder has, in place of its page, their real paths with Allow and Not now; its settings list them and take a yes back. The page is loaded again after each answer.
 - Behind a dialog a page is out of sight, its window stays (a view of the system is drawn over what Rune draws).
 
 ## Run

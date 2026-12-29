@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use rune::tok::TextStyle;
 use rune::{Color, Cursor, Cx, El, ScrollSpec, TextEdit, Tx, col, el, row, text};
 use rune_kit::headless;
-use snowkite_core::protocol::{ClientMessage, Mod, ModEnvValue, ModIcon, ModSettings};
+use snowkite_core::protocol::{ClientMessage, Mod, ModEnvValue, ModFileAccess, ModIcon, ModSettings};
 use snowkite_core::rules::js;
 use snowkite_core::rules::mods::tool_of_mod;
 use snowkite_core::words::t;
@@ -17,8 +17,10 @@ use crate::kit::fields::Field;
 use crate::kit::over::{Opt, over, select};
 use crate::kit::{Button, Tone, icon_button, ring};
 use crate::screens::mods::connect::{self, account_name};
+use crate::screens::mods::files;
 use crate::screens::mods::page::{Picker, picker as pick_icon};
 use crate::screens::questions::{KeyRows, secret_rows};
+use crate::screens::shared::marks::can;
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
@@ -198,6 +200,34 @@ fn service(app: &Snowkite, of: &Mod) -> Option<El> {
     Some(col().w_full().gap(sizes::SPACE_2).role("group").label(words.row).child(title.a11y_hidden()).child(line))
 }
 
+/// The files outside its folder it asks for: what was answered for each, changed at once.
+fn outside(app: &Snowkite, of: &Mod) -> Option<El> {
+    if of.file_states.is_empty() {
+        return None;
+    }
+    let (theme, words) = (&app.look.theme, &t().mods.files);
+    let answers = can(&app.state.store, "allowModFiles", None);
+    let lines = of.file_states.iter().map(|file| {
+        let (said, act) = match file.state {
+            ModFileAccess::Allowed => (words.states.allowed, Some((words.withdraw, Tone::Quiet))),
+            ModFileAccess::Ask => (words.states.ask, Some((words.allow, Tone::Secondary))),
+            ModFileAccess::Denied => (words.states.denied, Some((words.allow, Tone::Secondary))),
+            ModFileAccess::Closed => (words.states.closed, None),
+            // one a newer server has: nothing to answer
+            ModFileAccess::Other(_) => ("", None),
+        };
+        let act = act.filter(|_| answers).map(|(act, tone)| {
+            let (id, asked, allow) = (of.id.clone(), [files::shown(file)], file.state != ModFileAccess::Allowed);
+            let button = Button::new(format!("mod-set-file-{}", file.name), act).tone(tone).small();
+            let button = button.on_press(move |app: &mut Snowkite, tx: &mut Tx| files::answer(app, &id, &asked, allow, tx)).build(theme);
+            el().shrink_by(0.0).child(button.label((words.act_on)(act, &file.real)))
+        });
+        row().w_full().gap(sizes::SPACE_3).items_center().child(files::line(&file.real, &[said], theme).grow(1.0)).children(act)
+    });
+    let title = text(words.row).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM)).color(theme.colors.text_muted);
+    Some(col().w_full().gap(sizes::SPACE_2).role("group").label(words.row).child(title.a11y_hidden()).children(lines.collect::<Vec<_>>()))
+}
+
 /// The settings of one mod, beside the page of the mods or in the drawer of the dashboards: those
 /// `desk.open_mod_settings` opened.
 pub fn settings(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
@@ -225,7 +255,7 @@ pub fn settings(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
     let description = Field::new("mod-set-description", words.description, &form.description).placeholder(words.description_placeholder);
     let description = description.on_change(|app: &mut Snowkite, _| cut(&mut app.mod_windows.form.description, MAX_DESCRIPTION)).on_submit(save);
     let mut content = col().key("mod-set-content").w_full().min_h(0.0).shrink().padding(sizes::SPACE_4).gap(sizes::SPACE_4).scroll(ScrollSpec::default());
-    content = content.children(service(app, of));
+    content = content.children(service(app, of)).children(outside(app, of));
     content = content.child(field(words.name, name.tall().on_edit(|app: &mut Snowkite| &mut app.mod_windows.form.name).build(theme)));
     content = content.child(field(words.description, description.tall().on_edit(|app: &mut Snowkite| &mut app.mod_windows.form.description).build(theme)));
 
