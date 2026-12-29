@@ -57,7 +57,7 @@ fn full() -> Value {
             "base": "main", "head": "x", "checks": "success", "review": "none", "headSha": "abc", "changesAt": "now", "conflicts": true, "watched": true, "checkedAt": 1 }],
         "repo": { "root": "/r", "main": "/r", "branch": "main" }, "firstMessage": "hi", "manual": { "tags": true, "section": true, "added": ["a"], "removed": ["b"] },
         "autoTag": "a", "resting": true,
-        "queued": [{ "id": "q1", "text": "next", "images": 1, "files": 1, "handoff": "claude", "relay": { "from": "codex", "since": null }, "quiet": true }],
+        "queued": [{ "id": "q1", "text": "next", "images": 1, "files": 1, "handoff": "claude", "relay": { "from": "codex", "since": null }, "quiet": true, "sender": { "id": "s2", "name": "Margot" } }],
         "busySince": 2, "remoteSession": "r",
         "permissions": [{ "requestId": "r1", "who": "chef", "tool": "Bash", "detail": "ls", "canAlways": true, "always": ["ls"],
             "questions": [{ "question": "Which?", "header": "h", "options": [{ "label": "a", "description": "b" }], "multiSelect": false, "hint": "x" }],
@@ -539,7 +539,7 @@ fn never_tells_of_the_apps_of_that_mac() {
 #[test]
 fn keeps_each_other_kind_of_event_whole() {
     let all = [
-        json!({ "k": "start", "text": "t", "images": [hash()], "files": [{ "id": format!("{}/x", "a".repeat(16)), "name": "x", "size": 1 }], "handoff": true, "quiet": true }),
+        json!({ "k": "start", "text": "t", "images": [hash()], "files": [{ "id": format!("{}/x", "a".repeat(16)), "name": "x", "size": 1 }], "handoff": true, "quiet": true, "sender": { "id": "s2", "name": "Margot" } }),
         json!({ "k": "init", "model": "m" }),
         json!({ "k": "think", "who": "chef" }),
         json!({ "k": "say", "who": "chef", "text": "t", "provider": "codex", "renamed": "r", "relay": { "to": "codex", "failure": { "by": "codex", "cause": "limit", "reason": "r" } } }),

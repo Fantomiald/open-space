@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use shared::automation::teams::LEAD;
 use shared::lists::pending::MAX_PENDING;
 use shared::lists::tags::{MAX_TAG, MAX_TAGS, with_tags, without_tag};
-use shared::types::{Effort, OrEmpty, PermissionDecision, PermissionMode, PermissionPrompt, SessionInfo, SessionState, TuneChange};
+use shared::types::{Effort, OrEmpty, PermissionDecision, PermissionMode, PermissionPrompt, SessionInfo, SessionSender, SessionState, TuneChange};
 
 use super::{merged, one_tag, squeezed};
 use crate::automation::watch::session_agent::from_automation;
@@ -103,8 +103,8 @@ pub(super) async fn send(call: ToolCall<'_>) -> ToolResult {
     if let Some(refusal) = write_refusal(&calling, &session) {
         return Ok(failure(refusal));
     }
-    let from = calling.title.as_deref().unwrap_or(&calling.name);
-    call.api.send(&session.id, &format!("{}{words}", (st().prompt.from_session)(from, own)), call.caller)?;
+    let name = calling.title.as_deref().unwrap_or(&calling.name).to_owned();
+    call.api.send_from(&session.id, SessionSender { id: own.to_owned(), name }, words)?;
     Ok(text("sent: its answer, if any, comes back to you as a message"))
 }
 

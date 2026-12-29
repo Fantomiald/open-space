@@ -263,6 +263,7 @@ macro_rules! ask {
     };
 }
 const PERMISSION: Shape = ask!();
+const SENDER: Shape = Object(&[("id", Must, Str), ("name", Must, Str)]);
 const UPLOADED: Shape = Object(&[("id", Must, Check(is_upload_id)), ("name", Must, Str), ("size", Must, Num)]);
 const FAILURE: Shape = Object(&[("by", Must, CLI), ("cause", Must, Word(&["limit", "signedOut", "noImage", "error"])), ("reason", Must, Str)]);
 const NO_STORED: fn(&mut Reading) -> Value = |_| Value::Null;
@@ -285,7 +286,8 @@ macro_rules! event {
 }
 
 fn event(reading: &mut Reading, raw: &Value) -> Option<Value> {
-    const START: Shape = event!(("text", Must, Str), ("images", May, Each(&STORED)), ("files", May, Each(&UPLOADED)), ("handoff", May, Yes), ("quiet", May, Yes));
+    const START: Shape =
+        event!(("text", Must, Str), ("images", May, Each(&STORED)), ("files", May, Each(&UPLOADED)), ("handoff", May, Yes), ("quiet", May, Yes), ("sender", May, SENDER));
     const INIT: Shape = event!(("model", Must, Str));
     const THINK: Shape = event!(("who", Must, Str));
     const SAY: Shape = event!(("who", Must, Str), ("text", Must, Str), ("provider", May, CLI), ("renamed", May, Str), ("relay", May, RELAY));
@@ -391,8 +393,16 @@ const PULL_REQUEST: Shape = Object(&[
 const CODE_REPO: Shape = Object(&[("root", Must, Str), ("main", Must, Str), ("branch", May, Str)]);
 const MANUAL: Shape = Object(&[("tags", May, Yes), ("section", May, Yes), ("added", May, STRS), ("removed", May, STRS)]);
 const QUEUED_RELAY: Shape = Object(&[("from", Must, AGENT), ("since", Must, Nullable(&Num))]);
-const QUEUED: Shape =
-    Object(&[("id", Must, Str), ("text", Must, Str), ("images", May, Num), ("files", May, Num), ("handoff", May, AGENT), ("relay", May, QUEUED_RELAY), ("quiet", May, Yes)]);
+const QUEUED: Shape = Object(&[
+    ("id", Must, Str),
+    ("text", Must, Str),
+    ("images", May, Num),
+    ("files", May, Num),
+    ("handoff", May, AGENT),
+    ("relay", May, QUEUED_RELAY),
+    ("quiet", May, Yes),
+    ("sender", May, SENDER),
+]);
 const SUBAGENT: Shape = Object(&[("id", Must, Str), ("name", Must, Str), ("type", Must, Str), ("task", May, Str)]);
 const WORKER: Shape = Object(&[("id", Must, Str), ("name", Must, Str), ("worker", Must, CLI), ("kind", Must, Word(&["review", "task", "image"])), ("since", Must, Num)]);
 const BACKGROUND: Shape = Object(&[("id", Must, Str), ("description", Must, Str), ("kind", May, Word(&["shell", "monitor"]))]);

@@ -109,6 +109,13 @@ pub struct Relayed {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+pub struct SessionSender {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct QueuedMessage {
     pub id: String,
     pub text: String,
@@ -117,6 +124,7 @@ pub struct QueuedMessage {
     pub handoff: Option<WorkerCli>,
     pub relay: Option<Relayed>,
     pub quiet: bool,
+    pub sender: Option<SessionSender>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

@@ -237,6 +237,12 @@ pub struct Handoff {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionSender {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QueuedMessage {
     pub id: String,
@@ -255,6 +261,8 @@ pub struct QueuedMessage {
     pub kept_images: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kept_files: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender: Option<SessionSender>,
 }
 
 words! { enum ImageType { Png = "image/png", Jpeg = "image/jpeg", Gif = "image/gif", Webp = "image/webp" } }
