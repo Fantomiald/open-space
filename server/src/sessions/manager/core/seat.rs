@@ -12,14 +12,14 @@ use tokio::task::spawn_local;
 use crate::claude::asides::Titler;
 use crate::claude::process::{LaunchOptions, ProcessHandle, ProcessHandlers, Ways};
 use crate::claude::stream::normalizer::AgentLaunch;
-use crate::files::guard::attachments::{attachments_folder, bundle_page, copy_attachment, save_attachment};
+use crate::files::guard::attachments::{attachments_folder, bundle_page, copy_attachment, kept_image, save_attachment};
 use crate::files::guard::paths::resolve_allowed_directory;
-use crate::files::guard::uploads::{upload_path, uploads_folder};
+use crate::files::guard::uploads::{renew_upload, upload_path, uploads_folder};
 use crate::git::worktrees::code_repo::{branch_at, code_repo_of, code_repo_of_command};
 use crate::i18n::st;
 use crate::mods::mods_folder;
 use crate::scripts::shell::ShellRunner;
-use crate::sessions::manager::{ManagerDeps, SessionManager};
+use crate::sessions::manager::{ClaudeAccounts, ManagerDeps, SessionManager};
 use crate::sessions::session::{Session, SessionDeps, TurnEnd};
 use crate::sessions::store::conversations::{agent_launch, linked_memory};
 use crate::sessions::store::log::SessionLog;
@@ -94,6 +94,10 @@ impl SessionDeps for Seat {
         save_attachment(&self.attachments(), image).map_err(|error| error.to_string())
     }
 
+    fn kept_image(&self, name: &str) -> Option<ImageUpload> {
+        kept_image(&self.attachments(), name)
+    }
+
     fn live_count(&self) -> usize {
         self.manager().map_or(0, |manager| manager.live_count())
     }
@@ -117,8 +121,22 @@ impl SessionDeps for Seat {
         }
     }
 
+    fn past_cap(&self) -> Option<bool> {
+        self.manager()?.past_run_cost(&self.id)
+    }
+
+    fn on_capped(&self, note: &str) {
+        if let Some(manager) = self.manager() {
+            manager.on_capped(&self.id, note);
+        }
+    }
+
     fn settles(&self) -> bool {
         self.claude_account().zip(self.deps.accounts()).is_some_and(|(account, accounts)| accounts.settles(&account))
+    }
+
+    fn over_budget(&self) -> Option<String> {
+        self.claude_account().zip(self.deps.accounts()).and_then(|(account, accounts)| over_budget(&*accounts, &account))
     }
 
     fn costless(&self) -> bool {
@@ -181,6 +199,12 @@ impl SessionDeps for Seat {
 
     fn upload_path(&self, id: &str) -> Option<PathBuf> {
         upload_path(&uploads_folder(&self.deps.config().data_dir), id)
+    }
+
+    fn renew_upload(&self, id: &str) {
+        if let Err(error) = renew_upload(&uploads_folder(&self.deps.config().data_dir), id) {
+            self.deps.log(&format!("cannot renew an upload: {error}"));
+        }
     }
 
     fn copy_file(&self, path: String) -> LocalBoxFuture<'static, Option<String>> {
@@ -368,8 +392,8 @@ impl SessionManager {
         let factory = self.deps.spawn_process().ok_or_else(|| st().sessions.claude_missing.to_owned())?;
         let account = self.account_of(id);
         if let Some(accounts) = self.deps.accounts() {
-            if accounts.over_budget(&account) {
-                return Err((st().sessions.over_budget)(&accounts.name_of(&account)));
+            if let Some(refused) = over_budget(&*accounts, &account) {
+                return Err(refused);
             }
             if let Some((was, now)) = accounts.moved(&account) {
                 return Err((st().sessions.account_moved)(&accounts.name_of(&account), &was, &now));
@@ -436,6 +460,7 @@ impl SessionManager {
 
     /// What an answer cost: on Claude its account's budget, on an agent the usage ledger's at the turn's end.
     fn spent_on(&self, id: &str, dollars: f64, uncounted: Option<&str>) {
+        self.spent_in_run(id, dollars);
         let Some(session) = self.get(id) else { return };
         if session.snapshot().provider.is_none() {
             if let Some(accounts) = self.deps.accounts() {
@@ -445,4 +470,8 @@ impl SessionManager {
             *self.state.borrow_mut().agent_spent.entry(id.to_owned()).or_default() += dollars;
         }
     }
+}
+
+fn over_budget(accounts: &dyn ClaudeAccounts, account: &str) -> Option<String> {
+    accounts.over_budget(account).then(|| (st().sessions.over_budget)(&accounts.name_of(account)))
 }

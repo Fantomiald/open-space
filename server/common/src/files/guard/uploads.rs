@@ -65,7 +65,7 @@ pub fn upload_name(raw: &str) -> String {
 }
 
 /// Changes the date of a file or a folder.
-fn set_modified(path: &Path, at: SystemTime) -> io::Result<()> {
+pub fn set_modified(path: &Path, at: SystemTime) -> io::Result<()> {
     let mut options = OpenOptions::new();
     options.read(true);
     #[cfg(windows)]
@@ -101,6 +101,13 @@ pub fn upload_path(folder: &Path, id: &str) -> Option<PathBuf> {
         return None;
     }
     resolve_inside(folder, id).filter(|real| real.is_file()).map(|_| folder.join(id))
+}
+
+pub fn renew_upload(folder: &Path, id: &str) -> io::Result<()> {
+    match upload_path(folder, id).as_deref().and_then(Path::parent) {
+        Some(directory) => set_modified(directory, SystemTime::now()),
+        None => Ok(()),
+    }
 }
 
 /// How long ago a path changed; a link counts as itself.

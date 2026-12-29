@@ -8,6 +8,7 @@ use std::{cell::RefCell, collections::HashSet, rc::Rc};
 
 use serde_json::{Value, json};
 use shared::{
+    accounts::messengers::messenger_name,
     lists::session_names::display_name,
     types::{LimitQuestion, MessengerProblem, OfficeEvent, PermissionDecision, SessionInfo, SessionState, Trigger, TriggerRunOutcome},
 };
@@ -17,13 +18,13 @@ use tokio::task::spawn_local;
 mod tests;
 
 use super::{
-    Choice, Messengers, Received, Seen, Shown, ShownRef, State,
-    talk::{Button, Failed, Follow, MAX_LABEL, mentions, question_keyboard, question_text, wait_message},
+    Choice, Messengers, Received, Seen, Shown, ShownRef, State, pressed_under,
+    talk::{Failed, Follow, KeysOutcome, MAX_LABEL, Reach, in_app, mentions, question_keyboard, question_text, wait_message},
 };
 use crate::{
     base::text,
     i18n::st,
-    messengers::telegram::{self, TelegramCallback, TelegramError},
+    messengers::chat::{Body, Button, ChatError, Filled, Form, Outgoing, Press},
 };
 
 /// What a press leaves of its buttons.
@@ -32,6 +33,15 @@ enum Pressed {
     Done,
     /// they stay, and the press is answered with this, if anything
     Stays(Option<&'static str>),
+    /// they stay, and a form is the answer to the press
+    Form,
+}
+
+/// The answer to a press.
+enum Reply {
+    Toast(Option<String>),
+    /// given already: a form
+    Form,
 }
 
 fn name_of(session: &SessionInfo) -> &str {
@@ -93,7 +103,7 @@ impl Messengers {
     }
 
     /// What one linked bot is told on a tick: a failure stops this bot only, the others are still told.
-    async fn tell_bot(self: &Rc<Self>, bot_id: &str, sessions: &[SessionInfo], triggers: &[Trigger]) -> Result<(), TelegramError> {
+    async fn tell_bot(self: &Rc<Self>, bot_id: &str, sessions: &[SessionInfo], triggers: &[Trigger]) -> Result<(), ChatError> {
         let mut pending = HashSet::new();
         let mut now = self.host.sessions();
         for id in sessions.iter().map(|session| &session.id) {
@@ -159,12 +169,17 @@ impl Messengers {
                 let caption = format!("{name} : {}", caption.as_deref().unwrap_or(&file.title));
                 let mut sent = Vec::new();
                 let series = self.series(bot_id).await;
-                if let Err(Failed::Telegram(error)) = self.captioned(&series, &path, &caption, &mut sent).await {
-                    self.host.log("messengers: cannot send a file", Some(&error.description));
-                }
+                let refused = self.captioned(&series, &path, &caption, &mut sent).await;
                 drop(series);
+                if let Err(Failed::Refused(error)) = refused {
+                    self.host.log("messengers: cannot send a file", Some(&error.description));
+                    if error.code == 413 {
+                        let said = (st().messengers.file_not_taken)(name, &file.title, messenger_name(&self.kind_of(bot_id)));
+                        sent.extend(self.say(bot_id, &said, None).await);
+                    }
+                }
                 for message in sent {
-                    self.remember(bot_id, message.message_id, &session.id);
+                    self.remember(bot_id, message.id.as_ref(), &session.id);
                 }
                 sent_any = true;
             }
@@ -205,7 +220,7 @@ impl Messengers {
     /// Something about a session, a reply to which goes back to it.
     async fn tell(&self, bot_id: &str, session_id: &str, said: &str) {
         for message in self.say(bot_id, said, None).await {
-            self.remember(bot_id, message.message_id, session_id);
+            self.remember(bot_id, message.id.as_ref(), session_id);
         }
     }
 
@@ -271,7 +286,7 @@ impl Messengers {
     }
 
     /// A usage limit's question, once per bot: one button per choice, answered for all its sessions.
-    async fn send_limit(&self, bot_id: &str, question: &LimitQuestion, key: &str) -> Result<(), TelegramError> {
+    async fn send_limit(&self, bot_id: &str, question: &LimitQuestion, key: &str) -> Result<(), ChatError> {
         let options = self.host.limit_options(question);
         // only waiting left: nothing to ask
         let Some((title, body)) = self.host.limit_words(question).filter(|_| options.iter().any(|(_, choice)| choice != "wait")) else { return Ok(()) };
@@ -281,21 +296,19 @@ impl Messengers {
             .enumerate()
             .map(|(index, (label, _))| vec![Button { text: text::slice(label, 0, Some(MAX_LABEL as i64)), callback_data: format!("l:{}:{index}", question.id) }])
             .collect();
-        let shown: ShownRef = Rc::new(RefCell::new(Shown { chat_id: self.chat_of(bot_id).unwrap_or_default(), text: said.clone(), ..Shown::default() }));
+        let shown: ShownRef = Rc::new(RefCell::new(Shown { chat_id: self.chat_of(bot_id), text: said.clone(), ..Shown::default() }));
         {
             let mut state = self.state.borrow_mut();
             state.limit_choices.insert(key.to_owned(), options.into_iter().map(|(_, choice)| choice).collect());
             state.sent.insert(key.to_owned(), shown.clone());
         }
-        let mut message = serde_json::to_value(telegram::formatted(&said)).unwrap_or_default();
-        message["reply_markup"] = json!({ "inline_keyboard": buttons });
         let series = self.series(bot_id).await;
-        match self.message(&series, message).await {
+        match self.message(&series, Outgoing { body: Body::new(&said), buttons: &buttons, reply_to: None }).await {
             Ok(message) => {
                 let mut shown = shown.borrow_mut();
-                shown.chat_id = message.chat.id;
-                shown.message_id = message.message_id;
-                shown.ids.push(message.message_id);
+                shown.chat_id = Some(message.chat);
+                shown.message_id = message.id.clone();
+                shown.ids.extend(message.id);
                 Ok(())
             }
             // not sent: asked again on a next tick
@@ -305,43 +318,65 @@ impl Messengers {
                 state.limit_choices.remove(key);
                 match failed {
                     Failed::Ended => Ok(()),
-                    Failed::Telegram(error) => Err(error),
+                    Failed::Refused(error) => Err(error),
                 }
             }
         }
     }
 
     /// A button pressed: what it stands for is done, and the press answered with what there is to say of it.
-    pub(super) async fn on_button(self: &Rc<Self>, bot_id: &str, button: TelegramCallback) {
-        let data = button.data.clone().unwrap_or_default();
-        let mut parts = data.split(':');
+    pub(super) async fn on_button(self: &Rc<Self>, bot_id: &str, button: Press) {
+        let mut parts = button.data.split(':');
         let kind = parts.next().unwrap_or_default();
         let number = parts.next().unwrap_or_default();
         let value = parts.next().unwrap_or_default();
-        let toast = match kind {
-            "g" => self.answer_go(bot_id, &button, number, value == "go").await.map(str::to_owned),
-            "l" => self.answer_limit(bot_id, &button, number, value).await.map(str::to_owned),
-            _ => self.answer_choice(bot_id, &button, kind, number, value, parts.next()).await,
+        let reply = match kind {
+            "g" => Reply::Toast(self.answer_go(bot_id, &button, number, value == "go").await.map(str::to_owned)),
+            "l" => Reply::Toast(self.answer_limit(bot_id, &button, number, value).await.map(str::to_owned)),
+            _ => self.answer_choice(bot_id, &button, number, (kind, value, parts.next())).await,
         };
-        let mut body = json!({ "callback_query_id": button.id });
-        if let Some(said) = toast.filter(|said| !said.is_empty()) {
-            body["text"] = json!(said);
+        if let Reply::Toast(toast) = reply {
+            self.acknowledge(bot_id, &button.handle, toast.as_deref()).await;
         }
-        if let Err(error) = self.api(bot_id, "answerCallbackQuery", &body).await {
+    }
+
+    async fn acknowledge(&self, bot_id: &str, handle: &Value, toast: Option<&str>) {
+        let answered = async {
+            let Reach { app, account } = self.reach(bot_id)?;
+            app.acknowledge(&account, handle, toast.filter(|said| !said.is_empty())).await
+        };
+        if let Err(error) = answered.await {
             self.host.log("messengers: cannot answer a button", Some(&error.description));
         }
     }
 
-    async fn answer_limit(self: &Rc<Self>, bot_id: &str, button: &TelegramCallback, question_id: &str, index: &str) -> Option<&'static str> {
+    /// The keys of a form, given to the wait whose button opened it.
+    pub(super) async fn on_form(self: &Rc<Self>, bot_id: &str, filled: Filled) {
+        let number = filled.data.split(':').nth(1).unwrap_or_default();
+        let choice = self.state.borrow().choices.get(number).cloned();
+        let key = choice.filter(|_| self.chat_of(bot_id).as_ref() == Some(&filled.chat)).and_then(|choice| {
+            let choice = choice.borrow();
+            let offered = choice.offered.as_ref().is_some_and(|offered| offered.contains(&filled.data));
+            (choice.bot_id == bot_id && offered).then(|| format!("{bot_id}|{}|{}", choice.session_id, choice.request_id))
+        });
+        let Some(key) = key else { return self.acknowledge(bot_id, &filled.handle, Some(st().messengers.key_gone)).await };
+        let values = filled.values.iter().map(|value| text::trim(value.expose())).filter(|value| !value.is_empty()).collect();
+        match self.give_keys(bot_id, &key, Some(values)) {
+            // settled at once: a tick meanwhile would say it was answered in Snowkite
+            KeysOutcome::Settle(outcome) => {
+                tokio::join!(self.settle(bot_id, &key, &outcome), self.acknowledge(bot_id, &filled.handle, None));
+            }
+            KeysOutcome::Say(said) => self.acknowledge(bot_id, &filled.handle, Some(&said)).await,
+        }
+    }
+
+    async fn answer_limit(self: &Rc<Self>, bot_id: &str, button: &Press, question_id: &str, index: &str) -> Option<&'static str> {
         let expired = Some(st().messengers.expired);
         let key = format!("{bot_id}|limit|{question_id}");
         let chat = self.chat_of(bot_id);
         let choice = {
             let state = self.state.borrow();
-            let pressed = button
-                .message
-                .as_ref()
-                .is_some_and(|message| Some(message.chat.id) == chat && state.sent.get(&key).is_some_and(|shown| shown.borrow().message_id == message.message_id));
+            let pressed = state.sent.get(&key).is_some_and(|shown| pressed_under(button, chat.as_ref(), shown.borrow().message_id.as_ref()));
             let choice = index.parse::<usize>().ok().and_then(|index| state.limit_choices.get(&key)?.get(index).cloned());
             choice.filter(|_| pressed)
         };
@@ -354,26 +389,25 @@ impl Messengers {
         None
     }
 
-    /// A button of a permission or of a question: the toast, if any.
-    async fn answer_choice(self: &Rc<Self>, bot_id: &str, button: &TelegramCallback, kind: &str, number: &str, value: &str, at: Option<&str>) -> Option<String> {
-        let expired = || Some(st().messengers.expired.to_owned());
+    /// A button of a permission, of keys or of a question.
+    async fn answer_choice(self: &Rc<Self>, bot_id: &str, button: &Press, number: &str, asked: (&str, &str, Option<&str>)) -> Reply {
+        let expired = || Reply::Toast(Some(st().messengers.expired.to_owned()));
         let chat = self.chat_of(bot_id);
         let choice = self.state.borrow().choices.get(number).cloned();
-        let pressed = button.message.as_ref().filter(|message| Some(message.chat.id) == chat);
-        let (Some(choice), Some(pressed)) = (choice, pressed) else { return expired() };
+        let Some(choice) = choice.filter(|_| pressed_under(button, chat.as_ref(), button.message.as_ref())) else { return expired() };
         let (session_id, request_id) = {
             let choice = choice.borrow();
-            // Telegram does not check a press against the message's buttons: without an Allow shown, none is taken
-            let offered = choice.offered.as_ref().is_none_or(|offered| button.data.as_ref().is_some_and(|data| offered.contains(data)));
+            // the app does not check a press against the message's buttons: without an Allow shown, none is taken
+            let offered = choice.offered.as_ref().is_none_or(|offered| offered.contains(&button.data));
             if choice.bot_id != bot_id || !offered {
                 return expired();
             }
             (choice.session_id.clone(), choice.request_id.clone())
         };
         let key = format!("{bot_id}|{session_id}|{request_id}");
-        let shown = self.state.borrow().sent.get(&key).map(|shown| shown.borrow().message_id);
+        let shown = self.state.borrow().sent.get(&key).and_then(|shown| shown.borrow().message_id.clone());
         let waiting = waits(&self.host.sessions(), &session_id, &request_id);
-        if !waiting || shown != Some(pressed.message_id) {
+        if !waiting || shown.is_none() || shown != button.message {
             // under an older message of a wait still there, the buttons of its last one stay good
             if !waiting {
                 self.state.borrow_mut().choices.remove(number);
@@ -381,24 +415,41 @@ impl Messengers {
             }
             return expired();
         }
-        match self.press(bot_id, number, &choice, kind, value, at).await {
+        match self.press(bot_id, number, &choice, asked, button).await {
             Ok(Pressed::Done) => {
                 self.state.borrow_mut().choices.remove(number);
-                None
+                Reply::Toast(None)
             }
-            Ok(Pressed::Stays(toast)) => toast.map(str::to_owned),
-            Err(error) => Some(text::slice(&error, 0, Some(190))),
+            Ok(Pressed::Stays(toast)) => Reply::Toast(toast.map(str::to_owned)),
+            Ok(Pressed::Form) => Reply::Form,
+            Err(error) => Reply::Toast(Some(text::slice(&error, 0, Some(190)))),
         }
     }
 
     /// What a press on a request still shown does.
-    async fn press(self: &Rc<Self>, bot_id: &str, number: &str, choice: &Rc<RefCell<Choice>>, kind: &str, value: &str, at: Option<&str>) -> Result<Pressed, String> {
+    async fn press(
+        self: &Rc<Self>,
+        bot_id: &str,
+        number: &str,
+        choice: &Rc<RefCell<Choice>>,
+        (kind, value, at): (&str, &str, Option<&str>),
+        button: &Press,
+    ) -> Result<Pressed, String> {
         let expired = Pressed::Stays(Some(st().messengers.expired));
         let (session_id, request_id, questions, current) = {
             let choice = choice.borrow();
             (choice.session_id.clone(), choice.request_id.clone(), choice.questions.clone(), choice.answers.len())
         };
         let key = format!("{bot_id}|{session_id}|{request_id}");
+        if kind == "k" {
+            let names = self.state.borrow().key_waits.get(&key).map(|wait| wait.names.clone());
+            let Some(names) = names else { return Ok(Pressed::Stays(Some(st().messengers.key_gone))) };
+            let words = &st().messengers.key_form;
+            let form = Form { title: (words.title)(names.len()), submit: words.give, cancel: words.cancel, data: &button.data, fields: &names };
+            let Reach { app, account } = self.reach(bot_id).map_err(|error| error.description)?;
+            app.open_form(&account, &button.handle, form).await.map_err(|error| error.description)?;
+            return Ok(Pressed::Form);
+        }
         if kind == "p" {
             let decided = &st().messengers.decided;
             let (decision, outcome) = match value {
@@ -408,7 +459,7 @@ impl Messengers {
                 _ => return Ok(expired),
             };
             self.host.answer(&session_id, &request_id, decision)?;
-            self.settle(bot_id, &key, outcome).await;
+            self.settle(bot_id, &key, &in_app(outcome, &self.kind_of(bot_id))).await;
             return Ok(Pressed::Done);
         }
         let Some(questions) = questions.filter(|_| matches!(kind, "q" | "m" | "v")) else { return Ok(expired) };
@@ -425,11 +476,14 @@ impl Messengers {
                 }
                 choice.picked.clone()
             };
-            let message = self.state.borrow().sent.get(&key).map(|shown| shown.borrow().message_id);
-            if let Some(message) = message {
-                let body =
-                    json!({ "chat_id": self.chat_of(bot_id), "message_id": message, "reply_markup": { "inline_keyboard": question_keyboard(number, question, &picked, current) } });
-                self.api(bot_id, "editMessageReplyMarkup", &body).await.map_err(|error| error.description)?;
+            let shown = self.state.borrow().sent.get(&key).map(|shown| {
+                let shown = shown.borrow();
+                (shown.chat_id.clone(), shown.message_id.clone(), shown.text.clone())
+            });
+            if let Some((Some(chat), Some(message), said)) = shown {
+                let buttons = question_keyboard(number, question, &picked, current);
+                let Reach { app, account } = self.reach(bot_id).map_err(|error| error.description)?;
+                app.edit_buttons(&account, &chat, &message, Body::new(&said), &buttons).await.map_err(|error| error.description)?;
             }
             return Ok(Pressed::Stays(None));
         }
@@ -477,17 +531,16 @@ impl Messengers {
         let said = question_text(&format!("{}\n\n{}", (st().messengers.answered)(&answer), next.question), next);
         let (chat, message, pieces) = {
             let shown = shown.borrow();
-            (shown.chat_id, shown.message_id, shown.ids.len())
+            let (Some(chat), Some(message)) = (shown.chat_id.clone(), shown.message_id.clone()) else { return Ok(false) };
+            (chat, message, shown.ids.len())
         };
-        if pieces > 1 || text::len(&said) > telegram::MAX_TEXT {
+        let Reach { app, account } = self.reach(bot_id).map_err(|error| error.description)?;
+        if pieces > 1 || !app.fits(Body::new(&said)) {
             self.ask_next(bot_id, number, &choice, &shown, &answer).await;
             return Ok(false);
         }
-        let mut body = serde_json::to_value(telegram::formatted(&said)).unwrap_or_default();
-        body["chat_id"] = json!(chat);
-        body["message_id"] = json!(message);
-        body["reply_markup"] = json!({ "inline_keyboard": question_keyboard(number, next, &[], asked + 1) });
-        if let Err(error) = self.api(bot_id, "editMessageText", &body).await {
+        let buttons = question_keyboard(number, next, &[], asked + 1);
+        if let Err(error) = app.edit(&account, &chat, &message, Body::new(&said), &buttons).await {
             // the message still asks the question before: its buttons keep answering that one
             choice.borrow_mut().answers.shift_remove(&question.question);
             return Err(error.description);

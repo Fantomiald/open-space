@@ -10,6 +10,7 @@
 pub mod caches;
 pub mod code_repo;
 pub(crate) mod exec;
+mod local_files;
 pub mod pending_git;
 
 use std::borrow::Cow;
@@ -33,6 +34,7 @@ use tokio::sync::oneshot;
 use tokio::task::spawn_local;
 
 use self::exec::{Ran, exec, git as git_command};
+pub use self::local_files::local_files;
 use crate::base::claude_folders::project_folder;
 use crate::base::config::resolve;
 use crate::base::environment::DELIMITER;
@@ -609,12 +611,17 @@ async fn commits_in(cwd: &Path, range: &str) -> Result<f64, GitError> {
 pub async fn branch_status(worktree_root: &Path, base: &str) -> Result<BranchStatus, GitError> {
     let base = local(base);
     let (ahead_of, behind_of) = (format!("{base}..HEAD"), format!("HEAD..{base}"));
-    let (head, ahead, behind, dirty) =
-        tokio::try_join!(commit_of(worktree_root, &["HEAD"]), commits_in(worktree_root, &ahead_of), commits_in(worktree_root, &behind_of), uncommitted(worktree_root),)?;
+    let (head, ahead, behind, dirty, local_files) = tokio::try_join!(
+        commit_of(worktree_root, &["HEAD"]),
+        commits_in(worktree_root, &ahead_of),
+        commits_in(worktree_root, &behind_of),
+        uncommitted(worktree_root),
+        local_files(worktree_root)
+    )?;
     let start = git(worktree_root, &["merge-base", &base, "HEAD"]).await?;
     let committed = git(worktree_root, &["diff", "--name-only", "--no-renames", text::trim(&start), "HEAD", "--"]).await?;
     let files: HashSet<&str> = lines(&committed).chain(dirty.iter().map(String::as_str)).collect();
-    Ok(BranchStatus { head, ahead: Num(ahead), behind: Num(behind), dirty: Num(dirty.len() as f64), files: Num(files.len() as f64) })
+    Ok(BranchStatus { head, ahead: Num(ahead), behind: Num(behind), dirty: Num(dirty.len() as f64), files: Num(files.len() as f64), local_files })
 }
 
 /// True when an executable called `name` is on the PATH given.
@@ -786,6 +793,19 @@ pub async fn kept_branch_of(main_root: &Path, conversation: &str) -> Result<Opti
     Ok(None)
 }
 
+pub async fn kept_folder_of(main_root: &Path, conversation: &str) -> Result<Option<(PathBuf, String, BranchNote)>, GitError> {
+    let notes = branch_notes(main_root).await;
+    let kept = worktree_list(main_root).await?.into_iter().skip(1).find_map(|entry| {
+        let (branch, note) = notes.iter().find(|(branch, note)| entry.branch.as_ref() == Some(branch) && note.conversation.as_deref() == Some(conversation))?;
+        Some((entry.path.clone(), branch.clone(), note.clone()))
+    });
+    Ok(kept)
+}
+
+pub async fn forget_conversation(main_root: &Path, branch: &str) {
+    run(main_root, &["config", "--unset-all", &format!("branch.{branch}.{NOTE}-conversation")], None).await;
+}
+
 /// A line of the cleaning panel before it is counted.
 struct Found {
     branch: String,
@@ -852,10 +872,12 @@ async fn counted_row(main_root: &Path, main_branch: &str, note: BranchNote, row:
     };
     let written = run(main_root, &["log", "-1", "--format=%ct", &row.head], None).await;
     let at = text::trim(&written.stdout).parse::<f64>().unwrap_or(0.0) * 1000.0;
-    let dirty = match row.folder.as_ref().filter(|folder| folder.exists()) {
-        Some(folder) => uncommitted(folder).await.map_or(0, |files| files.len()),
-        None => 0,
+    let held = match row.folder.as_ref().filter(|folder| folder.exists()) {
+        Some(folder) => tokio::try_join!(uncommitted(folder), local_files(folder)).ok(),
+        None => Some((Vec::new(), Vec::new())),
     };
+    let unread = held.is_none();
+    let (dirty, local_files) = held.unwrap_or_default();
     let claude = note.made.is_none() && row.folder.as_ref().is_some_and(|folder| !folder.file_name().is_some_and(|name| name.to_string_lossy().starts_with("os-")));
     BranchRow {
         branch: row.branch,
@@ -866,8 +888,10 @@ async fn counted_row(main_root: &Path, main_branch: &str, note: BranchNote, row:
         at: Num(at),
         head: row.head,
         ahead: Num(ahead),
-        dirty: Num(dirty as f64),
-        merged: known && ahead == 0.0 && dirty == 0,
+        dirty: Num(dirty.len() as f64),
+        merged: known && ahead == 0.0 && dirty.is_empty() && local_files.is_empty() && !unread,
+        local_files,
+        unread,
         claude,
         in_use: row.in_use,
     }

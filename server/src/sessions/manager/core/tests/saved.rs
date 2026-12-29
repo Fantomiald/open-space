@@ -70,9 +70,9 @@ async fn keeps_the_single_tag_of_an_older_version() {
     .await;
 }
 
-/// a restart loses the pictures and files of the queued messages: the thread says so, a message left with nothing is dropped
+/// a restart keeps the pictures of the queued messages; those no longer there are told, a message left with nothing is dropped
 #[tokio::test(start_paused = true)]
-async fn a_restart_loses_the_queued_attachments() {
+async fn a_restart_keeps_the_queued_attachments_still_there() {
     local(async {
         let world = World::new();
         let first = world.server();
@@ -85,9 +85,14 @@ async fn a_restart_loses_the_queued_attachments() {
         first.manager.shutdown().await;
         let second = world.server();
         second.init().await;
-        assert_eq!(queued(&second, &id), [("regarde ça".to_owned(), None)]);
-        assert!(second.notes(&id).contains(&(st().sessions.queued_attachments_lost)(2.0)), "{:?}", second.notes(&id));
+        assert_eq!(queued(&second, &id), [(String::new(), Some(1.0)), ("regarde ça".to_owned(), Some(1.0))]);
         second.manager.shutdown().await;
+        std::fs::remove_dir_all(world.path("data/attachments")).unwrap();
+        let third = world.server();
+        third.init().await;
+        assert_eq!(queued(&third, &id), [("regarde ça".to_owned(), None)]);
+        assert!(third.notes(&id).contains(&(st().sessions.queued_attachments_lost)(2.0)), "{:?}", third.notes(&id));
+        third.manager.shutdown().await;
     })
     .await;
 }

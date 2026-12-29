@@ -94,7 +94,7 @@ impl Bots for NoBots {
 
 pub struct Mcp {
     hub: Rc<Hub>,
-    server: Rc<McpServer>,
+    pub(super) server: Rc<McpServer>,
     /// the access of another program of this computer
     external: RefCell<ExternalKey>,
     /// made at its first use, once the accounts area has opened the vault

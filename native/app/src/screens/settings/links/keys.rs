@@ -178,7 +178,7 @@ fn list(app: &Snowkite, state: &KeysState, keys: &[StoredKey], look: Look) -> El
         let pill = pill.border(1.0, if everywhere { c.accent } else { c.border }).fill(if everywhere { c.accent_soft } else { c.canvas });
         let pill = pill.child(text(owner.clone()).font(sizes::SMALL).color(c.text).truncate().shrink());
         let pill = if key.scope == KeyScope::Project { pill.help(home_relative(key.owner.as_deref().unwrap_or_default())) } else { pill };
-        let used = text(used_by(app, state, key, &owner)).font(BODY).color(c.text_muted);
+        let used = if key.unsaved { text(words.unsaved).color(c.error) } else { text(used_by(app, state, key, &owner)).color(c.text_muted) }.font(BODY);
         let when = key.last_used.as_ref().map_or_else(|| words.never.to_owned(), |used| ago(&Words, (now - used.at) as i64));
         let when = text(when).font(if look.narrow { sizes::SMALL } else { BODY }).color(if is_stale(key, now) { c.permission } else { c.text_muted }).truncate().shrink();
         let when = match &key.last_used {

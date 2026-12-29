@@ -25,8 +25,8 @@ A trigger starts a session on its own, at a set time (cron) or when another prog
 | Browser for your accounts | As in the settings, the shared browser, or "My Chrome" (your real Chrome through Claude in Chrome). Snowkite opens Chrome in the background when it is closed (macOS). Set in Snowkite only, never from a session. | as in the settings |
 | Tell | The Telegram bots that get what its runs wait for and the files they send. | none |
 | Tell when done | Also sends the last answer of each run to those bots. Off, a run you replied to or answered from Telegram still sends its next answer, unless Remote Control is on for it. | on |
-| Cost cap ($) | The run stops once it has spent this much, estimated at list prices. 1,000 at most. | no cap |
-| Time cap (min) | The run stops after this many minutes. 1,440 at most. | no cap |
+| Cost cap ($) | The run stops once it has spent this much, estimated at list prices, with the sessions and pipelines it started: all of them stop. 1,000 at most. | no cap |
+| Time cap (min) | The run stops after this many minutes, with what it started. 1,440 at most. | no cap |
 | On | Off, the trigger no longer starts on its own. | on |
 
 You can have 50 triggers at most.
@@ -58,7 +58,9 @@ Each webhook trigger has its own address, shown in the trigger once it is create
 http://127.0.0.1:<port>/hooks/<trigger id>/<token>
 ```
 
-A `POST` to that address starts a run. The request body (64 KB at most, otherwise `413`) is added to the first message as data inside a fenced block, never as instructions. A [script](#scripts) reads it on its standard input. JSON is pretty-printed. The server answers `202` with `{"outcome": "..."}`, or `404` when the trigger does not exist, is paused, or the token is wrong.
+A `POST` to that address starts a run. The request body (64 KB at most, otherwise `413`) is added to the first message as data inside a fenced block, never as instructions. A [script](#scripts) reads it on its standard input. JSON is pretty-printed. The server answers `202` with `{"outcome": "..."}`, or `404` when the trigger does not exist, is paused, or the token is wrong. A call that has to wait for a free place is answered right away (`"outcome": "seat"`) and starts later.
+
+A sender that tries again does not start a second run: a delivery with the same identifier within 24 hours gets the outcome of the first one. A run that failed or was skipped starts again. The identifier is read from `X-GitHub-Delivery`, `X-Gitea-Delivery`, `X-Forgejo-Delivery`, `X-Atlassian-Webhook-Identifier`, `Linear-Delivery`, `X-Shopify-Webhook-Id`, `Webhook-Id`, or from `Idempotency-Key`, which you can add to your own calls. Without one, every call is a run.
 
 ```
 curl -X POST --data '{"issue": "PROJ-123"}' http://127.0.0.1:4848/hooks/<trigger id>/<token>
@@ -193,4 +195,4 @@ A trigger that launches a pipeline does not wait for the previous run to end: pi
 
 ## From an agent
 
-Sessions, an external program and a Telegram bot can manage triggers through the MCP server: `list_triggers`, `create_trigger`, `update_trigger`, `run_trigger`. Only the external program can set a trigger's rules. A trigger's run never creates, changes or deletes a trigger, and only starts those its trigger lists in **May start**; a test starts none. See [MCP server](mcp.md).
+Sessions, an external program and a Telegram bot can manage triggers through the MCP server: `list_triggers`, `create_trigger`, `update_trigger`, `run_trigger`. Only the external program can set a trigger's rules. A trigger's run, or a session it started, never creates or changes a trigger, deletes none but the run's own, and only starts those its trigger lists in **May start**; a test starts none. See [MCP server](mcp.md).

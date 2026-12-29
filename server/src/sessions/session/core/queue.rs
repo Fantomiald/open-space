@@ -1,12 +1,12 @@
 //! What is sent to a session: it leaves now, or waits in the queue.
 
-use shared::types::{Handoff, ImageUpload, Num, QueuedMessage};
+use shared::types::{Handoff, ImageUpload, Num, QueuedMessage, SessionSender};
 
 use crate::agents::specs::labels::agent_label;
 use crate::agents::specs::limit_question::random_id;
 use crate::base::text;
 use crate::i18n::st;
-use crate::sessions::session::{MAX_FIRST_MESSAGE, Session};
+use crate::sessions::session::{Author, MAX_FIRST_MESSAGE, Session};
 use crate::sessions::store::state::MachineInput;
 
 fn count(number: usize) -> Option<Num> {
@@ -18,20 +18,24 @@ impl Session {
     /// turn to send it at once with send_now); it leaves when the turn ends. Otherwise it leaves now, after anything still
     /// queued. `quiet`: an external agent's report, which the thread shows otherwise.
     pub fn send(&self, message: &str, images: Vec<ImageUpload>, files: Vec<String>, quiet: bool) -> Result<(), String> {
-        if self.queue(message, images, files, quiet)? { self.send_queued() } else { Ok(()) }
+        if self.queue(message, images, files, if quiet { Author::ExternalAgent } else { Author::User })? { self.send_queued() } else { Ok(()) }
+    }
+
+    pub fn send_from(&self, sender: SessionSender, message: &str) -> Result<(), String> {
+        if self.queue(message, Vec::new(), Vec::new(), Author::Session(sender))? { self.send_queued() } else { Ok(()) }
     }
 
     /// [`send`](Self::send) for a message the user typed. When no process can start for it (too many alive) it waits in
     /// the queue, shown, and the thread says why: told as failed, it would be put back in their box and could go twice.
     pub fn send_typed(&self, message: &str, images: Vec<ImageUpload>, files: Vec<String>) -> Result<(), String> {
-        if self.queue(message, images, files, false)? {
+        if self.queue(message, images, files, Author::User)? {
             self.send_queued_or_say();
         }
         Ok(())
     }
 
     /// Puts a message in the queue; true when the queue is to leave now.
-    fn queue(&self, message: &str, images: Vec<ImageUpload>, files: Vec<String>, quiet: bool) -> Result<bool, String> {
+    fn queue(&self, message: &str, images: Vec<ImageUpload>, files: Vec<String>, author: Author) -> Result<bool, String> {
         let clean = text::trim(message).to_owned();
         if clean.is_empty() && images.is_empty() && files.is_empty() {
             return Ok(false);
@@ -39,13 +43,27 @@ impl Session {
         if self.get().stop_request.is_some() {
             return Err(st().sessions.closing.to_owned());
         }
+        for id in &files {
+            self.deps.renew_upload(id);
+        }
         {
             let mut inner = self.set();
-            if !quiet && inner.info.first_message.is_none() && !clean.is_empty() && !clean.starts_with('/') {
+            if !author.quiet() && inner.info.first_message.is_none() && !clean.is_empty() && !clean.starts_with('/') {
                 inner.info.first_message = Some(text::slice(&clean, 0, Some(MAX_FIRST_MESSAGE as i64)));
             }
             let id = random_id();
-            let queued = QueuedMessage { id: id.clone(), text: clean, images: count(images.len()), files: count(files.len()), handoff: None, relay: None, quiet };
+            let queued = QueuedMessage {
+                id: id.clone(),
+                text: clean,
+                images: count(images.len()),
+                files: count(files.len()),
+                handoff: None,
+                relay: None,
+                kept_images: self.keep_images(&images),
+                kept_files: files.clone(),
+                quiet: author.quiet(),
+                sender: author.sender().cloned(),
+            };
             if !images.is_empty() {
                 inner.queued_images.insert(id.clone(), images);
             }
@@ -115,7 +133,7 @@ impl Session {
         if queued.is_empty() || self.paused() || self.get().stop_request.is_some() {
             return Ok(());
         }
-        let alone = queued.iter().position(|message| message.text.starts_with('/') || message.handoff.is_some() || message.quiet);
+        let alone = queued.iter().position(|message| message.text.starts_with('/') || message.handoff.is_some() || message.quiet || message.sender.is_some());
         let size = match alone {
             Some(0) => 1,
             Some(at) => at,
@@ -132,7 +150,7 @@ impl Session {
         let files = batch.iter().flat_map(|message| self.get().queued_files.get(&message.id).cloned().unwrap_or_default()).collect();
         let shown = handoff.map(|to| (st().handoff.shown)(&agent_label(&to)));
         // the queue only shrinks once the message has left: a refusal (too many live sessions) keeps it
-        self.deliver(&message, images, files, shown, relay, batch[0].quiet)?;
+        self.deliver(&message, images, files, shown, relay, Author::of(&batch[0]))?;
         {
             let mut inner = self.set();
             for message in batch {
@@ -153,18 +171,38 @@ impl Session {
         }
     }
 
-    /// Called at startup: the pictures and files of the queued messages were kept in memory only. The messages go without
-    /// them, one left with nothing is dropped, and the thread says how many were lost.
-    pub fn drop_lost_attachments(&self) {
+    pub(crate) fn keep_images(&self, images: &[ImageUpload]) -> Vec<String> {
+        images.iter().filter_map(|image| self.deps.save_image(image).ok()).collect()
+    }
+
+    pub fn restore_attachments(&self) {
         let queued = self.get().info.queued.clone().unwrap_or_default();
-        let lost: f64 = queued.iter().map(|message| message.images.map_or(0.0, |num| num.0) + message.files.map_or(0.0, |num| num.0)).sum();
-        if lost == 0.0 {
-            return;
+        let number = |count: Option<Num>| count.map_or(0.0, |num| num.0);
+        let mut lost = 0.0;
+        let mut left = Vec::new();
+        for mut message in queued {
+            let asked = number(message.images) + number(message.files);
+            let images: Vec<ImageUpload> = message.kept_images.iter().filter_map(|name| self.deps.kept_image(name)).collect();
+            let files: Vec<String> = message.kept_files.iter().filter(|id| self.deps.upload_path(id).is_some()).cloned().collect();
+            lost += (asked - (images.len() + files.len()) as f64).max(0.0);
+            if message.text.is_empty() && images.is_empty() && files.is_empty() {
+                continue;
+            }
+            (message.images, message.files) = (count(images.len()), count(files.len()));
+            let mut inner = self.set();
+            if !images.is_empty() {
+                inner.queued_images.insert(message.id.clone(), images);
+            }
+            if !files.is_empty() {
+                inner.queued_files.insert(message.id.clone(), files);
+            }
+            left.push(message);
         }
-        let kept: Vec<_> = queued.into_iter().filter(|message| !message.text.is_empty()).map(|message| QueuedMessage { images: None, files: None, ..message }).collect();
-        self.set().info.queued = (!kept.is_empty()).then_some(kept);
-        self.note((st().sessions.queued_attachments_lost)(lost));
-        self.publish();
+        self.set().info.queued = (!left.is_empty()).then_some(left);
+        if lost > 0.0 {
+            self.note((st().sessions.queued_attachments_lost)(lost));
+            self.publish();
+        }
     }
 
     /// Its folder is being made (a worktree of its own): it shows as starting, with `note` in the thread, and what is sent
@@ -206,7 +244,7 @@ impl Session {
         if self.busy() || self.get().preparing || self.get().stop_request.is_some() || self.get().info.queued.is_some() {
             return Err((st().worktree.wait_turn)(&name));
         }
-        self.deliver(prompt, Vec::new(), Vec::new(), Some(shown.to_owned()), None, false)?;
+        self.deliver(prompt, Vec::new(), Vec::new(), Some(shown.to_owned()), None, Author::User)?;
         self.publish();
         Ok(())
     }

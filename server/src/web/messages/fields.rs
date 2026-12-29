@@ -284,7 +284,14 @@ pub(super) fn cleaned_branch(raw: &Value) -> Option<CleanedBranch> {
         return None;
     }
     // what the page saw of it
-    Some(CleanedBranch { branch, folder, head: matching(&raw["head"], is_commit)?, dirty: Num(whole(&raw["dirty"])?) })
+    Some(CleanedBranch {
+        branch,
+        folder,
+        head: matching(&raw["head"], is_commit)?,
+        dirty: Num(whole(&raw["dirty"])?),
+        local_files: optional(raw, "localFiles", |files| list_of(files, 50, |file| bounded(file, 4096)))?.unwrap_or_default(),
+        unread: raw["unread"] == true,
+    })
 }
 
 /// Which browser of the session: its own when not said.

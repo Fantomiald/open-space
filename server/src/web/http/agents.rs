@@ -137,6 +137,15 @@ fn pictures(pictures: Pictures) -> Response<Body> {
     reply::headers(response, &[(CONTENT_TYPE, &kind), (CACHE_CONTROL, "no-store"), (X_CONTENT_TYPE_OPTIONS, "nosniff")])
 }
 
+const DELIVERY_HEADERS: [&str; 8] =
+    ["x-github-delivery", "x-gitea-delivery", "x-forgejo-delivery", "x-atlassian-webhook-identifier", "linear-delivery", "x-shopify-webhook-id", "webhook-id", "idempotency-key"];
+const MAX_DELIVERY: usize = 200;
+
+pub(super) fn delivery_of(header: impl Fn(&str) -> Option<String>) -> Option<String> {
+    let named = |name: &&str| Some(format!("{name}:{}", header(name).filter(|id| (1..=MAX_DELIVERY).contains(&id.len()))?));
+    DELIVERY_HEADERS.iter().find_map(named)
+}
+
 impl Server {
     /// POST /hooks/<trigger>/<token>: a webhook starting a trigger's run. The only request let in without the cookie nor
     /// our Host: a service (Jira) reaches it through a tunnel the user runs, which may pass its own public name as Host.
@@ -156,8 +165,9 @@ impl Server {
         if call.declared().is_some_and(|declared| declared > MAX_HOOK_BODY as u64) {
             return Ok(reply::empty(StatusCode::PAYLOAD_TOO_LARGE));
         }
+        let delivery = delivery_of(|name| call.header(name));
         let body = call.read_text(MAX_HOOK_BODY).await?;
-        Ok(match hooks.run(id, Secret::from(token), body).await {
+        Ok(match hooks.run(id, Secret::from(token), body, delivery).await {
             HookOutcome::Unknown => reply::empty(StatusCode::NOT_FOUND),
             // a launch choice that fits nothing: the caller is told why, and nothing started
             HookOutcome::Refused(why) => reply::json(StatusCode::BAD_REQUEST, &json!({ "error": why })),

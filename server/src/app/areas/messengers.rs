@@ -1,4 +1,4 @@
-//! The Telegram bots: what they ask of the server, and who reaches them.
+//! The chat bots: what they ask of the server, and who reaches them.
 //!
 //! The bots themselves are in `messengers/bots`, their agent among them; here they are given the sessions, the triggers
 //! and the pipelines, and the tools, the keys and the pipelines are given the bots.
@@ -11,6 +11,7 @@ use std::rc::Rc;
 use futures_util::FutureExt;
 use futures_util::future::{LocalBoxFuture, ready};
 use serde_json::Value;
+use shared::accounts::messengers::messenger_name;
 use shared::types::{
     ClientMessage, FollowMode, LimitChoice, LimitQuestion, LoggedEvent, PermissionDecision, PermissionMode, RunTune, SecretEntry, SessionInfo, SessionOptions, Trigger, TriggerRun,
     TriggerRunSource,
@@ -29,7 +30,8 @@ use crate::files::guard::uploads::{save_upload, uploads_folder};
 use crate::i18n::st;
 use crate::keys::secrets::KeyConsent;
 use crate::mcp::server::{ApiFuture, Bot};
-use crate::messengers::bots::{self, BotsHost, talk::agent::MessengerAgent};
+use crate::messengers::bots::{self, Apps, BotsHost, talk::agent::MessengerAgent};
+use crate::messengers::outside::Network;
 use crate::messengers::telegram::voice::{Transcriber, VoiceError, create_transcriber, find_binary};
 use crate::messengers::telegram::{Https, Telegram, Wire};
 use crate::sessions::manager::{Refused, Started};
@@ -75,7 +77,8 @@ impl Messengers {
 
     fn made(&self, wire: Rc<dyn Wire>) -> Rc<bots::Messengers> {
         let file = self.hub.config().data_dir.join("messengers.json");
-        bots::Messengers::new(Rc::new(Host { hub: self.hub.clone() }), file, Telegram::new(wire))
+        let apps = Apps::new(Telegram::new(wire), Rc::new(Network::new(&self.hub.env)));
+        bots::Messengers::new(Rc::new(Host { hub: self.hub.clone() }), file, apps)
     }
 
     /// The `claude -p` the bots' plain words go to: reached at each bot's own door, kept from the server's own files.
@@ -301,10 +304,13 @@ impl BotsHost for Host {
     }
 
     fn agent(&self, bot_id: String, model: String, text: String, conversation: Option<String>) -> LocalBoxFuture<'static, (String, Option<String>)> {
-        let agent = self.app().and_then(|app| app.messengers.agent.get().cloned());
+        let app = self.app();
+        let agent = app.as_ref().and_then(|app| app.messengers.agent.get().cloned());
+        let bot = app.and_then(|app| app.messengers.bots().list().into_iter().find(|bot| bot.id == bot_id));
+        let name = bot.map_or("Telegram", |bot| messenger_name(&bot.kind));
         async move {
             match agent {
-                Some(agent) => agent.ask(&bot_id, &model, &text, conversation).await,
+                Some(agent) => agent.ask((&bot_id, name), &model, &text, conversation).await,
                 None => (st().messengers.agent_failed.to_owned(), conversation),
             }
         }

@@ -33,6 +33,8 @@ pub enum OfficeEvent {
         handoff: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         quiet: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sender: Option<SessionSender>,
     },
     Init {
         model: String,

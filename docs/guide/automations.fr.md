@@ -25,8 +25,8 @@ Un déclencheur lance une session tout seul, à heure fixe (cron) ou quand un au
 | Navigateur pour tes comptes | Comme les réglages, le navigateur partagé, ou « Mon Chrome » (ton vrai Chrome via Claude in Chrome). Snowkite ouvre Chrome en arrière-plan s'il est fermé (macOS). Se règle dans Snowkite seulement, jamais depuis une session. | comme les réglages |
 | Prévenir sur | Les bots Telegram qui reçoivent ce que ses runs attendent et les fichiers qu'ils envoient. | aucun |
 | Prévenir à la fin | Envoie aussi la dernière réponse de chaque run à ces bots. Désactivé, un run à qui tu as répondu depuis Telegram (message ou question) envoie quand même sa réponse suivante, sauf si Remote Control est activé pour lui. | activé |
-| Plafond de coût ($) | Le run s'arrête une fois cette somme dépensée, estimée au prix public. 1 000 au plus. | pas de plafond |
-| Plafond de temps (min) | Le run s'arrête au bout de ces minutes. 1 440 au plus. | pas de plafond |
+| Plafond de coût ($) | Le run s'arrête une fois cette somme dépensée, estimée au prix public, avec les sessions et les pipelines qu'il a lancés : tout s'arrête. 1 000 au plus. | pas de plafond |
+| Plafond de temps (min) | Le run s'arrête au bout de ces minutes, avec ce qu'il a lancé. 1 440 au plus. | pas de plafond |
 | Actif | Éteint, il ne part plus tout seul. | activé |
 
 Tu peux avoir 50 déclencheurs au plus.
@@ -58,7 +58,9 @@ Chaque déclencheur par webhook a son adresse, affichée dans le déclencheur un
 http://127.0.0.1:<port>/hooks/<id du déclencheur>/<token>
 ```
 
-Un `POST` sur cette adresse lance un run. Le corps de la requête (64 Ko au plus, sinon `413`) est ajouté au message de départ comme des données, dans un bloc délimité, jamais comme des instructions. Un [script](#scripts) le lit sur son entrée standard. Le JSON est remis en forme. Le serveur répond `202` avec `{"outcome": "..."}`, ou `404` quand le déclencheur n'existe pas, est en pause, ou que le token est faux.
+Un `POST` sur cette adresse lance un run. Le corps de la requête (64 Ko au plus, sinon `413`) est ajouté au message de départ comme des données, dans un bloc délimité, jamais comme des instructions. Un [script](#scripts) le lit sur son entrée standard. Le JSON est remis en forme. Le serveur répond `202` avec `{"outcome": "..."}`, ou `404` quand le déclencheur n'existe pas, est en pause, ou que le token est faux. Un appel qui doit attendre une place libre a sa réponse tout de suite (`"outcome": "seat"`) et part plus tard.
+
+Un expéditeur qui réessaie ne lance pas un second run : un envoi avec le même identifiant dans les 24 heures reçoit l'issue du premier. Un run échoué ou ignoré repart. L'identifiant est lu dans `X-GitHub-Delivery`, `X-Gitea-Delivery`, `X-Forgejo-Delivery`, `X-Atlassian-Webhook-Identifier`, `Linear-Delivery`, `X-Shopify-Webhook-Id`, `Webhook-Id`, ou dans `Idempotency-Key`, que tu peux ajouter à tes propres appels. Sans identifiant, chaque appel est un run.
 
 ```
 curl -X POST --data '{"issue": "PROJ-123"}' http://127.0.0.1:4848/hooks/<id du déclencheur>/<token>
@@ -193,4 +195,4 @@ Un déclencheur qui lance un pipeline n'attend pas la fin du run précédent : c
 
 ## Depuis un agent
 
-Les sessions, un programme externe et un bot Telegram gèrent les déclencheurs par le serveur MCP : `list_triggers`, `create_trigger`, `update_trigger`, `run_trigger`. Seul le programme externe peut fixer les règles d'un déclencheur. Un run ne crée, ne change ni ne supprime jamais de déclencheur, et ne lance que ceux que le sien liste dans **Peut lancer** ; un test n'en lance aucun. Voir [Serveur MCP](mcp.fr.md).
+Les sessions, un programme externe et un bot Telegram gèrent les déclencheurs par le serveur MCP : `list_triggers`, `create_trigger`, `update_trigger`, `run_trigger`. Seul le programme externe peut fixer les règles d'un déclencheur. Un run, ou une session qu'il a lancée, ne crée ni ne change de déclencheur, ne supprime que celui du run, et ne lance que ceux que le sien liste dans **Peut lancer** ; un test n'en lance aucun. Voir [Serveur MCP](mcp.fr.md).

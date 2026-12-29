@@ -286,21 +286,25 @@ fn choice_key(goal: Goal) -> &'static str {
     }
 }
 
+/// One thing to choose: its tile, its name, what it is about.
+pub fn choice(key: &str, tile: El, title: &'static str, about: &str, off: bool, look: Look, press: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> El {
+    let c = &look.theme.colors;
+    let said = col().grow(1.0).min_w(0.0).gap(2.0).child(text(title).font(sizes::STRONG).color(c.text).wrap());
+    let said = said.child(text(about.to_owned()).font(sizes::SMALL.lh(sizes::TEXT_XS * 1.4)).color(c.text_muted).wrap()).a11y_hidden();
+    let body = row().key(key.to_owned()).w_full().padding(12.0).gap(14.0).items_center().radius(sizes::RADIUS_MD).focus_ring(2.0, -2.0, c.focus);
+    let body = if off { body.opacity(0.55) } else { body.hover_fill(c.tint_2).cursor(Cursor::Pointer) };
+    let body = body.child(tile).child(said).child(icons::sized(icons::chevron_right(), sizes::ICON_SM).color(c.text_muted));
+    headless::Button::new(body).label(title).description(about.to_owned()).disabled(off).on_press(press).build()
+}
+
 fn choices(app: &Snowkite, look: Look) -> El {
     let words = &t().settings.devices.goals;
     let c = &look.theme.colors;
     let one = |goal: Goal, icon: El, title: &'static str, about: &'static str| {
         let blocked = blocked(app, goal);
         let off = blocked.is_some();
-        let about = blocked.unwrap_or_else(|| about.to_owned());
         let tile = el().size(36.0, 36.0).center().radius(sizes::RADIUS_MD).fill(c.node).border(1.0, c.tint_2).child(icons::sized(icon, sizes::ICON_LG).color(c.text_secondary));
-        let said = col().grow(1.0).min_w(0.0).gap(2.0).child(text(title).font(sizes::STRONG).color(c.text).wrap());
-        let said = said.child(text(about.clone()).font(sizes::SMALL.lh(sizes::TEXT_XS * 1.4)).color(c.text_muted).wrap()).a11y_hidden();
-        let body = row().key(choice_key(goal)).w_full().padding(12.0).gap(14.0).items_center().radius(sizes::RADIUS_MD).focus_ring(2.0, -2.0, c.focus);
-        let body = if off { body.opacity(0.55) } else { body.hover_fill(c.tint_2).cursor(Cursor::Pointer) };
-        let body = body.child(tile).child(said).child(icons::sized(icons::chevron_right(), sizes::ICON_SM).color(c.text_muted));
-        let press = move |app: &mut Snowkite, tx: &mut Tx| go(app, Some(goal), tx);
-        headless::Button::new(body).label(title).description(about).disabled(off).on_press(press).build()
+        choice(choice_key(goal), tile, title, &blocked.unwrap_or_else(|| about.to_owned()), off, look, move |app, tx| go(app, Some(goal), tx))
     };
     col()
         .key("link-goals")

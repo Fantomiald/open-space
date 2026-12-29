@@ -110,7 +110,7 @@ async fn cleaning_leaves_a_branch_that_got_work_since() {
         let seen = rows.into_iter().find(|row| row.branch == server.worktree(&id).branch).expect("listed");
         assert!(seen.merged);
         commit(server.worktree(&id).root, "pay.ts", "pay\n");
-        let chosen = CleanedBranch { branch: seen.branch.clone(), folder: seen.folder.clone(), head: seen.head.clone(), dirty: seen.dirty };
+        let chosen = CleanedBranch { branch: seen.branch.clone(), folder: seen.folder.clone(), head: seen.head.clone(), dirty: seen.dirty, local_files: Vec::new(), unread: false };
         assert_eq!(server.manager.clean_branches(&folder, &[chosen]).await, Ok(vec![seen.branch.clone()]));
         assert!(exists(seen.folder.expect("its folder")));
         assert_eq!(git(&repo, &["log", "-1", "--format=%s", &seen.branch]), "change pay.ts");
@@ -162,7 +162,8 @@ async fn switched_off_while_its_folder_is_made_nothing_is_left() {
         }
         assert!(server.find(&id).worktree.is_none(), "still being made");
         server.manager.forget(&id, None).await.expect("switched off");
-        until("the folder and its branch taken back", || worktrees(&repo) == 1 && git(&repo, &["branch", "--list", "os/*"]).is_empty()).await;
+        until("its branch taken back", || git(&repo, &["for-each-ref", "refs/heads/os"]).is_empty()).await;
+        assert_eq!((worktrees(&repo), folder.exists()), (1, false));
         assert_eq!(server.processes(), 0);
         server.stop().await;
     })

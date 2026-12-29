@@ -23,7 +23,7 @@ use crate::base::json::{self, Json};
 use crate::claude::asides::Titler;
 use crate::claude::process::{ElicitationAnswer, ExitInfo, LaunchOptions, PermissionAnswer, ProcessHandle, ProcessHandlers};
 use crate::claude::stream::normalizer::AgentLaunch;
-use crate::files::guard::attachments::{copy_attachment, save_attachment};
+use crate::files::guard::attachments::{copy_attachment, kept_image, save_attachment};
 use crate::files::guard::uploads::upload_path;
 use crate::scripts::shell::{ShellOptions, ShellResult, ShellRunner, Stops};
 use crate::sessions::session::{Session, SessionDeps, TurnEnd, new_session_info};
@@ -296,6 +296,9 @@ impl SessionDeps for Rc<Deps> {
     }
     fn save_image(&self, image: &ImageUpload) -> Result<String, String> {
         save_attachment(&self.dir.path().join("attachments"), image).map_err(|error| error.to_string())
+    }
+    fn kept_image(&self, name: &str) -> Option<ImageUpload> {
+        kept_image(&self.dir.path().join("attachments"), name)
     }
     fn live_count(&self) -> usize {
         self.processes.borrow().iter().filter(|process| process.alive.get()).count()

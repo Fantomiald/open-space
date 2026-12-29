@@ -263,6 +263,7 @@ macro_rules! ask {
     };
 }
 const PERMISSION: Shape = ask!();
+const SENDER: Shape = Object(&[("id", Must, Str), ("name", Must, Str)]);
 const UPLOADED: Shape = Object(&[("id", Must, Check(is_upload_id)), ("name", Must, Str), ("size", Must, Num)]);
 const FAILURE: Shape = Object(&[("by", Must, CLI), ("cause", Must, Word(&["limit", "signedOut", "noImage", "error"])), ("reason", Must, Str)]);
 const NO_STORED: fn(&mut Reading) -> Value = |_| Value::Null;
@@ -285,7 +286,8 @@ macro_rules! event {
 }
 
 fn event(reading: &mut Reading, raw: &Value) -> Option<Value> {
-    const START: Shape = event!(("text", Must, Str), ("images", May, Each(&STORED)), ("files", May, Each(&UPLOADED)), ("handoff", May, Yes), ("quiet", May, Yes));
+    const START: Shape =
+        event!(("text", Must, Str), ("images", May, Each(&STORED)), ("files", May, Each(&UPLOADED)), ("handoff", May, Yes), ("quiet", May, Yes), ("sender", May, SENDER));
     const INIT: Shape = event!(("model", Must, Str));
     const THINK: Shape = event!(("who", Must, Str));
     const SAY: Shape = event!(("who", Must, Str), ("text", Must, Str), ("provider", May, CLI), ("renamed", May, Str), ("relay", May, RELAY));
@@ -391,8 +393,16 @@ const PULL_REQUEST: Shape = Object(&[
 const CODE_REPO: Shape = Object(&[("root", Must, Str), ("main", Must, Str), ("branch", May, Str)]);
 const MANUAL: Shape = Object(&[("tags", May, Yes), ("section", May, Yes), ("added", May, STRS), ("removed", May, STRS)]);
 const QUEUED_RELAY: Shape = Object(&[("from", Must, AGENT), ("since", Must, Nullable(&Num))]);
-const QUEUED: Shape =
-    Object(&[("id", Must, Str), ("text", Must, Str), ("images", May, Num), ("files", May, Num), ("handoff", May, AGENT), ("relay", May, QUEUED_RELAY), ("quiet", May, Yes)]);
+const QUEUED: Shape = Object(&[
+    ("id", Must, Str),
+    ("text", Must, Str),
+    ("images", May, Num),
+    ("files", May, Num),
+    ("handoff", May, AGENT),
+    ("relay", May, QUEUED_RELAY),
+    ("quiet", May, Yes),
+    ("sender", May, SENDER),
+]);
 const SUBAGENT: Shape = Object(&[("id", Must, Str), ("name", Must, Str), ("type", Must, Str), ("task", May, Str)]);
 const WORKER: Shape = Object(&[("id", Must, Str), ("name", Must, Str), ("worker", Must, CLI), ("kind", Must, Word(&["review", "task", "image"])), ("since", Must, Num)]);
 const BACKGROUND: Shape = Object(&[("id", Must, Str), ("description", Must, Str), ("kind", May, Word(&["shell", "monitor"]))]);
@@ -425,7 +435,7 @@ const PICTURE: Shape = Object(&[("name", Must, STORED), ("url", Must, Str), ("at
 const CHROME: Shape = Object(&[("url", Must, URL), ("title", Must, Str), ("at", Must, Num), ("picture", May, PICTURE)]);
 const LIMIT_ORIGIN: Shape = Object(&[("agent", Must, AGENT), ("backAt", May, Num)]);
 const PENDING_SWITCH: Shape = Object(&[("to", Must, AGENT), ("reason", Must, Word(&["limit", "user"]))]);
-const BRANCH_STATUS: Shape = Object(&[("ahead", Must, Num), ("behind", Must, Num), ("files", Must, Num), ("dirty", Must, Num), ("head", Must, Str)]);
+const BRANCH_STATUS: Shape = Object(&[("ahead", Must, Num), ("behind", Must, Num), ("files", Must, Num), ("dirty", Must, Num), ("head", Must, Str), ("localFiles", May, STRS)]);
 const PROBLEM: Shape = Any(&[
     Object(&[("kind", Must, Word(&["dirty", "overlap"])), ("count", Must, Num)]),
     Object(&[("kind", Must, Word(&["behind", "stopped"]))]),
@@ -738,6 +748,8 @@ const BRANCH_ROW: Shape = Object(&[
     ("head", Must, Str),
     ("ahead", Must, Num),
     ("dirty", Must, Num),
+    ("localFiles", May, STRS),
+    ("unread", May, Yes),
     ("merged", Must, Bool),
     ("claude", Must, Bool),
     ("inUse", May, Yes),
@@ -776,8 +788,14 @@ const LIMIT_QUESTION: Shape = Object(&[
 ]);
 
 const ENTRY: Shape = Object(&[("name", Must, Str), ("folder", Must, Bool)]);
-const SESSION_FILE: Shape =
-    Object(&[("path", Must, Str), ("text", Must, Nullable(&Str)), ("unreadable", May, Word(&["binary", "tooBig", "missing"])), ("version", Must, Str), ("size", May, Num)]);
+const SESSION_FILE: Shape = Object(&[
+    ("path", Must, Str),
+    ("text", Must, Nullable(&Str)),
+    ("unreadable", May, Word(&["binary", "tooBig", "missing"])),
+    ("notUtf8", May, Yes),
+    ("version", Must, Str),
+    ("size", May, Num),
+]);
 const TAB: Shape = Object(&[("id", Must, Str), ("url", Must, Str), ("title", Must, Str)]);
 const SIZE: Shape = Object(&[("width", Must, Num), ("height", Must, Num)]);
 const POINTER: Shape = Object(&[("x", Must, Num), ("y", Must, Num), ("clicks", Must, Num)]);

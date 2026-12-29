@@ -12,7 +12,7 @@ use crate::agents::specs::labels::agent_label;
 use crate::claude::process::{AcpLaunch, LaunchOptions, ProcessHandlers, chrome_note, place_note, rename_note, secrets_note, shared_browser_note, workers_note};
 use crate::claude::stream::normalizer::{Normalizer, Tally};
 use crate::i18n::st;
-use crate::sessions::session::{LastAsk, Session};
+use crate::sessions::session::{Author, LastAsk, Session};
 use crate::sessions::store::state::MachineInput;
 use crate::settings::names::draft_title;
 
@@ -24,11 +24,14 @@ fn command_of(message: &str) -> Option<String> {
 
 impl Session {
     /// `shown`: what the thread shows instead of the text; `handoff`: the text is the thread handed over, from there;
-    /// `quiet`: an external agent's report the thread shows otherwise, not shown. The sessions it names with "@" are woken
+    /// The sessions it names with "@" are woken
     /// once it is starting or at work, so the room one of them needs never takes its process. An error, the session left as
     /// it was, when no process can start (too many alive).
-    pub(crate) fn deliver(&self, clean: &str, images: Vec<ImageUpload>, files: Vec<String>, shown: Option<String>, handoff: Option<Handoff>, quiet: bool) -> Result<(), String> {
+    pub(crate) fn deliver(&self, clean: &str, images: Vec<ImageUpload>, files: Vec<String>, shown: Option<String>, handoff: Option<Handoff>, author: Author) -> Result<(), String> {
         let spawning = !self.alive();
+        if let Some(refused) = self.deps.over_budget().filter(|_| !spawning) {
+            return Err(refused);
+        }
         if spawning {
             // a new conversation gets the name in its system prompt, where it works, and the browsers its process was
             // launched with
@@ -49,7 +52,7 @@ impl Session {
             self.set().info.error = None;
         }
         self.clear_idle_timer();
-        let command = command_of(clean);
+        let command = if author.sender().is_some() { None } else { command_of(clean) };
         {
             let mut inner = self.set();
             inner.retry_timer = None;
@@ -77,7 +80,7 @@ impl Session {
             let info = &self.get().info;
             info.title.as_ref().is_none_or(String::is_empty) && !info.named
         };
-        if !quiet && untitled && command.is_none() && !crate::base::text::trim(clean).is_empty() {
+        if !author.quiet() && untitled && command.is_none() && !crate::base::text::trim(clean).is_empty() {
             {
                 let mut inner = self.set();
                 inner.info.title = Some(draft_title(clean)).filter(|title| !title.is_empty());
@@ -85,7 +88,8 @@ impl Session {
             }
             self.ask_title(clean);
         }
-        let outgoing = self.with_notes(clean, command.is_some());
+        let told = author.sender().map_or_else(|| clean.to_owned(), |sender| (st().prompt.from_session)(&sender.name, &sender.id) + clean);
+        let outgoing = self.with_notes(&told, command.is_some());
         let provider = self.provider_id();
         let pending = if command.is_some() || handoff.is_some() {
             None
@@ -109,7 +113,7 @@ impl Session {
             files: files.clone(),
             handoff: handoff.as_ref().map(|_| provider.clone()),
             relay: handoff.clone(),
-            quiet,
+            author: author.clone(),
         });
         let switched = self.set().switched_from.take();
         if switched.is_some_and(|from| from != provider) {
@@ -135,7 +139,8 @@ impl Session {
             images: (!names.is_empty()).then_some(names),
             files: (!shown_files.is_empty()).then_some(shown_files),
             handoff: handoff.is_some(),
-            quiet,
+            quiet: author.quiet(),
+            sender: author.sender().cloned(),
         });
         if missing > 0 {
             self.note((st().sessions.uploads_gone)(missing as f64));

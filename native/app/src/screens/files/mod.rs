@@ -12,7 +12,7 @@ mod tree;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use rune::{Cx, El, TextEdit, Tx, col, el, row};
 use serde_json::{Value, json};
@@ -87,6 +87,13 @@ fn explorer<'a>(app: &'a Snowkite, id: &str) -> &'a Explorer {
     app.state.workspace.files.explorer(id)
 }
 
+pub fn unsaved_files(app: &Snowkite) -> Vec<String> {
+    let open = app.state.workspace.files.unsaved();
+    let aside = app.files.views.iter().flat_map(|(id, view)| view.aside.keys().map(move |path| (id.as_str(), path.as_str())));
+    let all: BTreeSet<(&str, &str)> = open.chain(aside).collect();
+    all.into_iter().map(|(_, path)| path.rsplit('/').next().unwrap_or(path).to_owned()).collect()
+}
+
 /// Whether this window and the session's computer may be asked this.
 fn may(app: &Snowkite, id: &str, kind: &str) -> bool {
     can(&app.state.store, kind, machine_of(id))
@@ -155,7 +162,7 @@ fn follow(app: &mut Snowkite, id: &str, tx: &mut Tx) {
                 None => {
                     // in the same place: it is not laid out again
                     let size = view.editor.as_ref().map(|editor| editor.size).unwrap_or_default();
-                    let mut editor = editor::Editor::new(id, path, file.loaded, text, !readable);
+                    let mut editor = editor::Editor::new(id, path, file.loaded, text, !readable || file.disk.not_utf8);
                     editor.size = size;
                     view.editor = Some(editor);
                 }

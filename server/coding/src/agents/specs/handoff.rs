@@ -87,6 +87,10 @@ fn line_of(ev: &OfficeEvent, whole: bool) -> Option<String> {
     }
     let words = &st().handoff;
     Some(match ev {
+        OfficeEvent::Start { text, handoff: false, sender: Some(sender), .. } => {
+            let said = if whole { text::trim(text).to_owned() } else { clip(text) };
+            format!("{} : {}", lines_of(&sender.name).join(" "), quoted(&said))
+        }
         OfficeEvent::Start { text, handoff: false, quiet, .. } => {
             let speaker = if *quiet { words.external } else { words.user };
             let said = if whole { text::trim(text).to_owned() } else { clip(text) };
@@ -145,11 +149,11 @@ mod tests {
     }
 
     fn start(text: &str) -> OfficeEvent {
-        OfficeEvent::Start { text: text.into(), images: None, files: None, handoff: false, quiet: false }
+        OfficeEvent::Start { text: text.into(), images: None, files: None, handoff: false, quiet: false, sender: None }
     }
 
     fn quiet(text: &str) -> OfficeEvent {
-        OfficeEvent::Start { text: text.into(), images: None, files: None, handoff: false, quiet: true }
+        OfficeEvent::Start { text: text.into(), images: None, files: None, handoff: false, quiet: true, sender: None }
     }
 
     fn said(who: &str, text: &str, provider: Option<&str>) -> OfficeEvent {

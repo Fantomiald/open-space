@@ -18,7 +18,7 @@ use shared::lists::tag_rules::renamed_rules;
 use shared::lists::tags::{fold_tag, renamed_saved_tags};
 use shared::types::{
     AccountInfo, AgentProgram, ClaudeAccount, ClaudeUpdate, ClientMessage, LoginStep, MachineKnown, MachineState, Num, OfficeEvent, OwnMessage, PartialPreferences, Record, Secret,
-    SecretEntry, WorkerCli, WorkerDetails, WorkerLimit, WorkerModel, WorkerOption, WorkerSignIn,
+    SecretEntry, ToastKind, WorkerCli, WorkerDetails, WorkerLimit, WorkerModel, WorkerOption, WorkerSignIn,
 };
 
 use super::{Area, Asker};
@@ -39,12 +39,14 @@ use crate::app::hub::{Hub, Page};
 use crate::base::environment::{Environment, build_claude_environment, without_claude_only};
 use crate::base::now_ms;
 use crate::claude::process::{ClaudeBinary, find_claude, read_account, read_claude_defaults, read_version, run_auth, run_update};
+use crate::devices::linked::computer_scope::To;
 use crate::devices::push::notifier::notify_text;
 use crate::files::guard::attachments::{attachments_folder, save_attachment};
 use crate::files::guard::hidden::key_paths;
 use crate::files::guard::paths::resolve_allowed_directory;
 use crate::git::changes::forges::{Forges, ForgesDeps, run_cli};
 use crate::i18n::set_server_language;
+use crate::i18n::st;
 use crate::keys::key_file::KeyFile;
 use crate::keys::vault::{ACCOUNT_KEY, KeyShelf, ShelfKind, Vault, VaultShelf, migrate_shelf, write_vault_owners};
 use crate::sessions::manager::{AcpFactory, ClaudeAccounts, SessionManager, SessionWorkers};
@@ -1333,6 +1335,11 @@ impl Accounts {
             app.mcp.vault_changed();
             app.mods.keys_changed();
         }));
+        let (hub, told) = (Rc::downgrade(&self.hub), RefCell::new(HashSet::new()));
+        vault.watch_refusals(Box::new(move |name| {
+            let Some(hub) = hub.upgrade().filter(|_| told.borrow_mut().insert(name.to_owned())) else { return };
+            hub.broadcast_to(OwnMessage::Toast { kind: ToastKind::Error, text: (st().devices.key_not_kept)(name), r#ref: None, back: None }, To::Master);
+        }));
     }
 
     /// The shared vault, once the accounts area has started.
@@ -1900,12 +1907,14 @@ mod tests {
         let script = folder.join("claude");
         std::fs::write(folder.join("version"), "1.0.0").unwrap();
         std::fs::write(folder.join("account.json"), account).unwrap();
+        let written = folder.join("claude.sh");
         std::fs::write(
-            &script,
+            &written,
             format!("#!/bin/sh\nhere=$(dirname \"$0\")\ncase \"$1 $2\" in\n\"--version \") echo \"$(cat \"$here/version\") (Claude Code)\";;\n\"auth status\") {status};;\n\"auth \"*) ;;\n*) exec cat >/dev/null;;\nesac\n"),
         )
         .unwrap();
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::set_permissions(&written, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(std::process::Command::new("cp").arg("-p").args([&written, &script]).status().unwrap().success());
         app.hub.set_claude(ClaudeBinary { path: script.to_string_lossy().into_owned(), version: "1.0.0".to_owned() });
     }
 

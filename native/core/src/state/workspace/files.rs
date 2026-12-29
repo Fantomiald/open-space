@@ -186,6 +186,7 @@ pub fn file_after(open: OpenFile, file: &SessionFile, outcome: FileOutcome) -> O
                 path: file.path.clone(),
                 text: file.text.clone().or(open.disk.text),
                 unreadable: file.unreadable.clone().or(open.disk.unreadable),
+                not_utf8: file.not_utf8,
                 version: file.version.clone(),
                 size: file.size.or(open.disk.size),
             };
@@ -214,6 +215,16 @@ pub struct Files {
 impl Files {
     pub fn explorer(&self, session: &str) -> &Explorer {
         self.explorers.get(session).unwrap_or(&NOTHING)
+    }
+
+    pub fn unsaved(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.explorers.iter().filter_map(|(session, explorer)| Some((session.as_str(), explorer.file.as_ref().filter(|file| file.draft.is_some())?.disk.path.as_str())))
+    }
+
+    #[cfg(any(test, feature = "language-per-thread"))]
+    pub fn type_in(&mut self, session: &str, path: &str, text: &str, effects: &mut Effects) {
+        self.wait_for(session, path.to_owned(), effects);
+        self.edit(session, text, effects);
     }
 
     pub(super) fn hear(&mut self, message: &Message, effects: &mut Effects) {

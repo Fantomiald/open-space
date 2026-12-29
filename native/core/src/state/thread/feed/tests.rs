@@ -399,6 +399,13 @@ fn hand_backs_of_older_logs_are_left_out() {
     assert!(feed.items().is_empty());
 }
 
+/// shows a message another session sent through Snowkite as that session's, never as the user's
+#[test]
+fn another_sessions_message_is_not_the_users() {
+    let feed = built(&[json!({ "k": "start", "text": "ready?", "sender": { "id": "s2", "name": "Margot" } })]);
+    assert!(matches!(&feed.items()[0].kind, Kind::Peer { from, text, subagent: None } if from == "Margot" && text == "ready?"));
+}
+
 /// names a sub-agent’s message after the sub-agent, and folds its report under its card
 #[test]
 fn a_sub_agents_message_bears_its_name() {

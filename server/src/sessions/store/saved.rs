@@ -18,13 +18,15 @@ use shared::lists::session_names::is_numbered_name;
 use shared::lists::tags::{parse_tags_by_hand, stored_tags};
 use shared::types::{
     AccountsBrowser, AnswerVersion, AnswerVersions, BranchStatus, CodeRepo, ContextFill, ConversationPlace, Effort, Handoff, LimitOrigin, Manual, MergeProblem, MergeState, Num,
-    PendingItem, PendingSwitch, PermissionMode, QueuedMessage, Quota, QuotaWindow, Record, Rewound, SessionInfo, SessionResult, SessionState, SlashCommand, SwitchReason, TeamTag,
-    TriggerTag, WorktreeInfo,
+    PendingItem, PendingSwitch, PermissionMode, QueuedMessage, Quota, QuotaWindow, Record, Rewound, SessionInfo, SessionResult, SessionSender, SessionState, SlashCommand,
+    SwitchReason, TeamTag, TriggerTag, WorktreeInfo,
 };
 
 use crate::base::json::{self, Value, as_array, as_json, as_number, as_string};
 use crate::base::stored_file::{read_stored_json, write_whole};
 use crate::base::text;
+use crate::files::guard::attachments::is_attachment_name;
+use crate::files::guard::uploads::is_upload_id;
 use crate::git::changes::pull_requests::parse_pull_request_links;
 
 const MAX_FIRST_MESSAGE: i64 = 300;
@@ -406,6 +408,7 @@ fn parse_worktree(raw: &Value) -> Option<WorktreeInfo> {
         files: number("files"),
         dirty: number("dirty"),
         head: as_string(&status["head"], "").to_owned(),
+        local_files: status["localFiles"].as_array().into_iter().flatten().filter_map(|file| file.as_str().map(str::to_owned)).collect(),
     });
     let merge = &raw["merge"];
     let merge = merge.is_object().then(|| {
@@ -448,7 +451,10 @@ fn parse_limit_origin(raw: &Value) -> Option<LimitOrigin> {
     Some(LimitOrigin { agent: agent?, back_at: number_where(back_at, |at| at > 0.0) })
 }
 
-/// The queued messages of a saved session, with how many pictures and files each had (their content is lost).
+fn parse_sender(raw: &Value) -> Option<SessionSender> {
+    Some(SessionSender { id: said(&raw["id"])?, name: as_string(&raw["name"], "").to_owned() })
+}
+
 fn parse_queue(raw: &Value) -> Option<Vec<QueuedMessage>> {
     let queued: Vec<QueuedMessage> = as_array(raw)
         .iter()
@@ -462,7 +468,10 @@ fn parse_queue(raw: &Value) -> Option<Vec<QueuedMessage>> {
             }
             let handoff = provider(&item["handoff"]);
             let relay = handoff.is_some().then(|| parse_relay(&item["relay"])).flatten();
-            Some(QueuedMessage { id, text, images, files, handoff, relay, quiet: item["quiet"] == true })
+            let names =
+                |key: &str, is_right: fn(&str) -> bool| as_array(&item[key]).iter().filter_map(|name| name.as_str().filter(|name| is_right(name)).map(str::to_owned)).collect();
+            let (kept_images, kept_files) = (names("keptImages", is_attachment_name), names("keptFiles", is_upload_id));
+            Some(QueuedMessage { id, text, images, files, handoff, relay, quiet: item["quiet"] == true, kept_images, kept_files, sender: parse_sender(&item["sender"]) })
         })
         .collect();
     (!queued.is_empty()).then_some(queued)

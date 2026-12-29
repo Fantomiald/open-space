@@ -14,8 +14,8 @@ use shared::automation::teams::{keeps_scripts, parse_team_input};
 use shared::automation::triggers::{changed_fields, default_trigger, is_role_name, parse_trigger_input};
 use shared::types::{
     AccountsBrowser, Agent, AgentRole, Dashboard, FollowMode, LaunchChoice, LibraryAgent, ListSections, ModInfo, ModSettings, OwnMessage, PartialPreferences, PermissionDecision,
-    PermissionMode, Preferences, PullRequestLink, RunTune, SessionInfo, SessionOptions, SessionState, Team, TeamError, TeamRun, Trigger, TriggerAuthor, TriggerError, TriggerRun,
-    TriggerRunSource, TuneChange, WorkerCli, WorkerInfo,
+    PermissionMode, Preferences, PullRequestLink, RunTune, SessionInfo, SessionOptions, SessionSender, SessionState, Team, TeamError, TeamRun, Trigger, TriggerAuthor,
+    TriggerError, TriggerRun, TriggerRunSource, TuneChange, WorkerCli, WorkerInfo,
 };
 use shared::types::{CatalogMod, MachineKnown, ModAnswer, ResultCheck};
 
@@ -173,7 +173,7 @@ impl Api {
     }
 
     /// The change asked of a mod: to its open session, else to a new one in its folder.
-    fn change_mod(&self, id: &str, request: &str, from_run: bool) -> ApiFuture<'static, Option<String>> {
+    fn change_mod(&self, id: &str, request: &str, by_run: Option<&str>) -> ApiFuture<'static, Option<String>> {
         let app = self.app();
         let found = match app.mods.mods() {
             Ok(mods) => mods.list().into_iter().find(|each| each.id == id),
@@ -183,14 +183,16 @@ impl Api {
         let manager = app.sessions.manager.clone();
         let words = (st().mods.change)(request);
         // what a run asks never goes into a session of the user's: it would act there as the user
-        let open = manager.list().into_iter().find(|session| session.cwd == found.folder && session.state != SessionState::Closed && (!from_run || from_automation(Some(session))));
+        let open =
+            manager.list().into_iter().find(|session| session.cwd == found.folder && session.state != SessionState::Closed && (by_run.is_none() || from_automation(Some(session))));
         if let Some(open) = open {
             return done(manager.send(&open.id, &words, Vec::new(), Vec::new(), false).map(|()| Some(open.id)));
         }
         let mut options: SessionOptions = serde_json::from_value(serde_json::json!({ "cwd": found.folder })).expect("a session's options");
         options.text = Some(words);
+        let started = Started { from_run: by_run.is_some(), run: by_run.and_then(|session| manager.run_of(session)), ..Started::default() };
         async move {
-            match manager.create(options, Started { from_run, ..Started::default() }).await {
+            match manager.create(options, started).await {
                 Ok(session) => Ok(Some(session.id)),
                 Err(Refused::TrustNeeded { cwd, .. }) => Err((st().triggers.trust_needed)(&cwd)),
                 Err(Refused::Said(why)) => Err(why),
@@ -339,6 +341,10 @@ impl OpenSpaceApi for Api {
         self.manager().send(session_id, text, Vec::new(), Vec::new(), false)
     }
 
+    fn send_from(&self, session_id: &str, sender: SessionSender, text: &str) -> Result<(), String> {
+        self.manager().send_from(session_id, sender, text)
+    }
+
     fn relay(&self, bot_id: &str, words: &str) -> String {
         self.app().mcp.bots().relay(bot_id, words)
     }
@@ -430,11 +436,11 @@ impl OpenSpaceApi for Api {
         self.mods_kept().map(|mods| mods.list()).unwrap_or_default()
     }
 
-    fn create_mod<'a>(&'a self, request: &'a str, by_session: bool, from_run: bool) -> ApiFuture<'a, CreatedMod> {
+    fn create_mod<'a>(&'a self, request: &'a str, by_session: bool, by_run: Option<&'a str>) -> ApiFuture<'a, CreatedMod> {
         let app = self.app();
         async move {
             if by_session {
-                let (r#mod, session_id) = app.mods.make_mod(request, false, from_run).await?;
+                let (r#mod, session_id) = app.mods.make_mod(request, false, by_run).await?;
                 return Ok(CreatedMod { r#mod, session_id: Some(session_id) });
             }
             let r#mod = app.mods.mods()?.create(request).map_err(|error| error.to_string())?;
@@ -447,8 +453,8 @@ impl OpenSpaceApi for Api {
         self.mods_kept().map(|mods| mods.guide()).unwrap_or_default()
     }
 
-    fn edit_mod<'a>(&'a self, id: &'a str, request: &'a str, from_run: bool) -> ApiFuture<'a, Option<String>> {
-        self.change_mod(id, request, from_run)
+    fn edit_mod<'a>(&'a self, id: &'a str, request: &'a str, by_run: Option<&'a str>) -> ApiFuture<'a, Option<String>> {
+        self.change_mod(id, request, by_run)
     }
 
     fn save_dashboards(&self, dashboards: Vec<Dashboard>) -> ApiFuture<'_, ()> {
@@ -691,10 +697,14 @@ impl OpenSpaceApi for Api {
         .boxed_local()
     }
 
-    fn launch_team<'a>(&'a self, id: &'a str, task: &'a str, account: Option<&'a str>, choices: Vec<LaunchChoice>, auto: bool) -> ApiFuture<'a, TeamRun> {
+    fn launch_team<'a>(&'a self, id: &'a str, task: &'a str, account: Option<&'a str>, choices: Vec<LaunchChoice>, by_run: Option<&'a str>) -> ApiFuture<'a, TeamRun> {
         let teams = self.app().automation.teams();
+        let automaton_run = by_run.and_then(|session| self.manager().run_of(session));
         async move {
-            let run = teams.launch(id, task, account, &choices, auto, None).await?;
+            let run = match by_run {
+                Some(_) => teams.launch_from(automaton_run, id, task, account, &choices).await?,
+                None => teams.launch(id, task, account, &choices, false, None).await?,
+            };
             let run = run.borrow().clone();
             Ok(run)
         }

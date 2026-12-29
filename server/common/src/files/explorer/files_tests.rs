@@ -102,6 +102,20 @@ fn opens_up_to_two_megabytes_and_no_more() {
     assert_eq!(refused.unwrap_err(), crate::i18n::st().files.too_big);
 }
 
+/// a file in another encoding is shown, and never written over
+#[test]
+fn a_file_not_in_utf8_is_read_only() {
+    let project = project();
+    let file = project.root.join("legacy.php");
+    let before = b"// caf\xe9\n$a = 1;\n";
+    fs::write(&file, before).unwrap();
+    let opened = read(&project.root, "legacy.php");
+    assert!(opened.not_utf8 && opened.text.is_some());
+    let refused = write_session_file(&project.root, "legacy.php", "$a = 2;\n", &opened.version, &nothing_closed);
+    assert_eq!(refused.unwrap_err(), crate::i18n::st().files.not_utf8);
+    assert_eq!(fs::read(&file).unwrap(), before);
+}
+
 /// saves from the version read, and gives the file back when it changed meanwhile
 #[test]
 fn saves_from_the_version_read() {

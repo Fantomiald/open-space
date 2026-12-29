@@ -1,9 +1,10 @@
 use serde_json::{Value, json};
-use shared::types::{AttentionKind, ImageType, ImageUpload, OfficeEvent, SessionState};
+use shared::types::{AttentionKind, ImageType, ImageUpload, OfficeEvent, SessionSender, SessionState};
 
 use super::*;
 use crate::files::guard::attachments::is_attachment_name;
 use crate::files::guard::uploads::save_upload;
+use crate::i18n::st;
 
 fn picture() -> ImageUpload {
     use base64::Engine;
@@ -359,6 +360,27 @@ async fn remembers_the_last_slash_command() {
             json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "tool_use_id": "t1", "content": "done" }] }, "tool_use_result": { "status": "completed" } }),
         );
         assert!(context.info().subagents.is_empty());
+    })
+    .await;
+}
+
+/// tells the agent who writes, while the thread shows the words alone under the name of the session
+#[tokio::test(start_paused = true)]
+async fn shows_another_sessions_words_alone() {
+    local(async {
+        let sender = SessionSender { id: "s2".to_owned(), name: "Margot".to_owned() };
+        let context = Context::new();
+        context.session.send_from(sender.clone(), "/compact").unwrap();
+        let signed = (st().prompt.from_session)("Margot", "s2");
+        assert_eq!(context.process(0).sent(), [format!("{signed}/compact")]);
+        assert!(context.info().compacting.is_none(), "another session runs no command here");
+        let start = context.events().into_iter().find(|ev| matches!(ev, OfficeEvent::Start { .. }));
+        assert_eq!(start, Some(OfficeEvent::Start { text: "/compact".to_owned(), images: None, files: None, handoff: false, quiet: false, sender: Some(sender.clone()) }));
+        context.send("mine");
+        context.session.send_from(sender, "ready?").unwrap();
+        context.process(0).feed("simple-turn");
+        assert_eq!(context.process(0).sent()[1..], ["mine"], "never joined to the user's words");
+        assert_eq!(context.queued(), ["ready?"]);
     })
     .await;
 }
