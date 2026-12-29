@@ -1919,22 +1919,22 @@
  },
  "runs": {
   "create_trigger: refused, from a run": [
-   "An automaton's run never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Snowkite)."
+   "An automaton's run, or a session it started, never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Snowkite)."
   ],
   "update_trigger: refused, from a run": [
-   "An automaton's run never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Snowkite)."
+   "An automaton's run, or a session it started, never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Snowkite)."
   ],
   "update_trigger: refused, places of a webhook": [
    "Only the user, or a session they talk to, can change this number."
   ],
   "delete_trigger: refused, another one than its own": [
-   "An automaton's run never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Snowkite)."
+   "An automaton's run, or a session it started, never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Snowkite)."
   ],
   "delete_trigger: refused, from a test": [
-   "An automaton's run never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Snowkite)."
+   "An automaton's run, or a session it started, never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Snowkite)."
   ],
   "run_trigger: refused, one its trigger does not list": [
-   "An automaton's run never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Snowkite)."
+   "An automaton's run, or a session it started, never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Snowkite)."
   ],
   "run_trigger: good, one its trigger lists": [
    {
@@ -1952,7 +1952,7 @@
    "Only the user, or a session they talk to, can change this number."
   ],
   "update_settings: refused, pause, from a run": [
-   "An automaton's run never pauses nor resumes the automatons."
+   "An automaton's run, or a session it started, never pauses nor resumes the automatons."
   ],
   "create_pipeline: refused, from a run": [
    "A pipeline session or an automaton run does not create, change or launch pipelines, nor create agents."
