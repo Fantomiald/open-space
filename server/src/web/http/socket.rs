@@ -51,6 +51,8 @@ impl State {
 /// The last sign of life of a client: a byte read from it, or its link taking bytes while a ping waits behind them.
 struct Life {
     seen_at: Cell<Instant>,
+    /// when it was first asked for one since
+    asked_at: Cell<Option<Instant>>,
     sent_since: Cell<u64>,
     ping_waits: Cell<bool>,
 }
@@ -58,12 +60,14 @@ struct Life {
 impl Life {
     fn seen(&self) {
         self.seen_at.set(Instant::now());
+        self.asked_at.set(None);
         self.sent_since.set(0);
     }
 
     fn is_over(&self) -> bool {
         let allowed = SILENCE + Duration::from_secs(self.sent_since.get() / SLOW_LINK_BYTES_A_SECOND);
-        self.seen_at.get().elapsed() >= allowed.min(LONGEST_SILENCE)
+        let asked = self.asked_at.get().is_some_and(|at| at.elapsed() >= PING_INTERVAL);
+        asked && self.seen_at.get().elapsed() >= allowed.min(LONGEST_SILENCE)
     }
 }
 
@@ -75,7 +79,7 @@ pub struct Metered<S> {
 
 impl<S> Metered<S> {
     pub fn new(inner: S) -> Self {
-        Self { inner, life: Rc::new(Life { seen_at: Cell::new(Instant::now()), sent_since: Cell::new(0), ping_waits: Cell::new(false) }) }
+        Self { inner, life: Rc::new(Life { seen_at: Cell::new(Instant::now()), asked_at: Cell::default(), sent_since: Cell::new(0), ping_waits: Cell::new(false) }) }
     }
 }
 
@@ -233,6 +237,7 @@ where
                 if life.is_over() {
                     return;
                 }
+                life.asked_at.set(life.asked_at.get().or(Some(Instant::now())));
                 if !life.ping_waits.replace(true) {
                     kept.queue_up(Message::Ping(Bytes::new()), false);
                 }
