@@ -34,6 +34,11 @@ const TWO_LINES: f32 = 832.0;
 const CROWDED: f32 = 704.0;
 const TIGHT: f32 = 480.0;
 const TIGHTEST: f32 = 400.0;
+/// Where the name starts, after the dot of its state.
+const NAME_START: f32 = DOT + DOT_GAP;
+const DOT: f32 = 14.0;
+const DOT_GAP: f32 = 8.0;
+const COUNT_PADDING: f32 = 8.0;
 /// The marks shown of a group.
 const MARKS: usize = 3;
 const CODE: TextStyle = TextStyle::new(11.5, sizes::MEDIUM).mono();
@@ -52,12 +57,12 @@ pub(super) fn head(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
     if in_tabs {
         let named = shown.view.rename.as_ref().map(|edit| row().grow(1.0).child(row().w(320.0).max_w_full().child(name_field(&shown.run.id, edit).build(theme))));
         let bar = row().w_full().h(tabs::HEIGHT).gap(8.0).items_center().child(named.unwrap_or_else(|| tabs::bar(app, shown.from, false, cx))).child(controls(app, shown, cx));
-        let said = if two { col().gap(3.0).child(first).child(crew.w_full().justify_between()) } else { col().child(first.child(crew)) };
+        let said = if two { col().gap(3.0).child(first).child(crew.w_full()) } else { col().child(first.child(crew)) };
         let said = said.w_full().pl(4.0).pr(6.0);
         let heading = el().absolute(0.0, 0.0).size(1.0, 1.0).role("heading").label(name_of(shown.run));
         rows = col().w_full().pl(8.0).pr(4.0).gap(4.0).child(heading).child(bar).child(said);
     } else if two {
-        rows = rows.child(first.child(controls(app, shown, cx))).child(crew.w_full().justify_between());
+        rows = rows.child(first.child(controls(app, shown, cx))).child(crew.w_full());
     } else {
         rows = rows.child(first.child(crew).child(controls(app, shown, cx)));
     }
@@ -144,7 +149,7 @@ fn title(app: &Snowkite, shown: &Shown) -> El {
     if tone == c.working {
         dot = dot.box_shadow(halo);
     }
-    let dot = el().key(format!("room-state-{id}")).role("img").label(said.clone()).help(said).size(14.0, 14.0).center().child(dot);
+    let dot = el().key(format!("room-state-{id}")).role("img").label(said.clone()).help(said).size(DOT, DOT).center().child(dot);
     let renamed = id.clone();
     let name = name_of(shown.run);
     // without the keyboard it steps back
@@ -156,7 +161,7 @@ fn title(app: &Snowkite, shown: &Shown) -> El {
         .shrink()
         .min_w(68.0)
         .max_w_frac(0.45)
-        .gap(8.0)
+        .gap(DOT_GAP)
         .items_center()
         .child(dot)
         .child(name.cursor(Cursor::Default).on_double_press(move |app: &mut Snowkite, tx: &mut Tx| write_name(app, &renamed, tx)))
@@ -228,7 +233,13 @@ fn crew_row(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>, layer: &mut Ve
     }
     line = line.child(count(app, shown, &crew, cx, layer));
     let quick = quick(app, shown, width <= TIGHT || (width <= CROWDED && groups > 1), cx, layer);
-    row().key("crew").gap(8.0).items_center().child(line).children(quick).child(session_window::git_button(app, &shown.lead.id, cx))
+    let under_name = width <= TWO_LINES && !in_tabs(app, shown);
+    let indent = match (under_name, groups) {
+        (false, _) => 0.0,
+        (true, 0) => NAME_START - COUNT_PADDING,
+        (true, _) => NAME_START,
+    };
+    row().key("crew").pl(indent).gap(8.0).items_center().child(line).children(quick).child(session_window::git_button(app, &shown.lead.id, cx))
 }
 
 /// Some of the crew that stand alike: their marks, and the name of one alone or how many they are.
@@ -308,7 +319,7 @@ fn count(app: &Snowkite, shown: &Shown, crew: &[(&Person, Option<&Session>, Stan
     let body = row()
         .key(format!("crew-{id}"))
         .h(sizes::HEIGHT)
-        .pl(8.0)
+        .pl(COUNT_PADDING)
         .pr(6.0)
         .gap(3.0)
         .items_center()

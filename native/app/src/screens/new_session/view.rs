@@ -239,7 +239,7 @@ fn send(now: &Choice, theme: &Theme) -> El {
     let words = &t().composer.launcher;
     let (ready, team) = (now.ready(), now.team.is_some());
     let button = if team || now.resuming() {
-        let button = Button::new("launcher-send", if team { words.start_pipeline } else { words.resume }).after(icons::sized(icons::send_up(), sizes::ICON_MD));
+        let button = Button::new("launcher-send", if team { words.start_pipeline } else { words.resume }).after_icon(icons::sized(icons::send_up(), sizes::ICON_MD));
         // what it lacks
         if team && !ready { button.help(words.pipeline_task) } else { button }
     } else {
