@@ -23,6 +23,16 @@ async fn next_of(screen: &mut Screen, kind: &str) -> Value {
     }
 }
 
+/// The first "keys" message `wanted` says yes to: a key the keychain refuses is told once more, at any moment.
+async fn keys_until(screen: &mut Screen, wanted: impl Fn(&Value) -> bool) -> Value {
+    loop {
+        let message = next_of(screen, "keys").await;
+        if wanted(&message) {
+            return message;
+        }
+    }
+}
+
 fn say(app: &Rc<App>, page: &Rc<Page>, message: Value) {
     app.hear(page, message.to_string());
 }
@@ -117,15 +127,15 @@ async fn the_keys_of_the_settings_are_saved_replaced_removed_and_told_to_the_pag
             say(&app, &page, json!({ "t": "saveKey", "name": "OUTSIDE", "value": "made-up-two", "scope": { "kind": "project", "path": "/" } }));
             let id = told["state"]["keys"][0]["id"].clone();
             say(&app, &page, json!({ "t": "replaceKey", "id": id, "value": "made-up-three" }));
-            let told = next_of(&mut screen, "keys").await;
-            assert_eq!(told["state"]["keys"].as_array().unwrap().len(), 1, "{told}");
             let vault = app.accounts.vault().unwrap();
-            assert!(vault.values().iter().any(|value| value.expose() == "made-up-three"));
+            let replaced = || vault.values().iter().any(|value| value.expose() == "made-up-three");
+            let told = keys_until(&mut screen, |_| replaced()).await;
+            assert_eq!(told["state"]["keys"].as_array().unwrap().len(), 1, "{told}");
             say(&app, &page, json!({ "t": "deleteKey", "id": told["state"]["keys"][0]["id"] }));
-            assert_eq!(next_of(&mut screen, "keys").await["state"]["keys"], json!([]));
+            keys_until(&mut screen, |told| told["state"]["keys"] == json!([])).await;
             // a key of the vault changed from anywhere is told too
             vault.set("LATER", VaultScope::All, &Secret::from("made-up-four".to_owned()));
-            assert_eq!(next_of(&mut screen, "keys").await["state"]["keys"][0]["name"], "LATER");
+            keys_until(&mut screen, |told| told["state"]["keys"][0]["name"] == "LATER").await;
             app.mods.shutdown().await;
         })
         .await;
