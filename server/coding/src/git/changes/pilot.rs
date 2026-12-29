@@ -555,7 +555,7 @@ impl Pilots {
         let decided: Vec<String> = chosen.iter().filter_map(|point| Some((words().decided)(&point.id, point.choice.as_deref()?))).collect();
         let mut parts = Vec::new();
         if chosen.iter().any(|point| point.conflict) {
-            parts.push((words().fix_conflict)(&detail.base));
+            parts.push((words().fix_conflict)(&detail.base, &repo::remotes_of(root, "").await.base));
         }
         if !checks.is_empty() {
             parts.push(format!("{}\n\n{}", words().fix_checks, data_block(&tag, &logs.join("\n\n"))));

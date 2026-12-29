@@ -28,6 +28,8 @@ pub struct Words {
     /// (base, how many files)
     pub conflicts: fn(&str, usize) -> String,
     pub moved_on_remote: fn(&str) -> String,
+    /// (the remote that refuses, the other one)
+    pub push_elsewhere: fn(&str, &str) -> String,
     pub outside: &'static str,
     pub too_big: &'static str,
     pub undo_gone: &'static str,
@@ -69,7 +71,8 @@ pub struct Words {
     pub fix_shown: fn(u64, usize, bool) -> String,
     /// (number, repository, url, head, tag, parts)
     pub fix: fn(u64, &str, &str, &str, &str, &str) -> String,
-    pub fix_conflict: fn(&str) -> String,
+    /// (base, its remote)
+    pub fix_conflict: fn(&str, &str) -> String,
     pub fix_checks: &'static str,
     /// by the autopilot
     pub fix_threads: fn(bool) -> String,
@@ -146,6 +149,7 @@ pub static FR: Words = Words {
             format!("{count} fichiers ont changé aussi dans {base}. Rien n’a bougé ici.")
         }
     },
+    push_elsewhere: |refused, other| format!("Tu n’as pas le droit d’écrire sur {refused}. Pour envoyer tes branches sur {other}: git config remote.pushDefault {other}"),
     moved_on_remote: |branch| format!("Quelqu’un a poussé sur {branch} entre-temps. Récupère ses commits avant de pousser."),
     outside: "Ce fichier n’est pas dans le dépôt.",
     too_big: "Ce fichier est trop gros pour être annulé d’ici.",
@@ -200,9 +204,9 @@ pub static FR: Words = Words {
             data_fr(tag)
         )
     },
-    fix_conflict: |base| {
+    fix_conflict: |base, remote| {
         format!(
-            "La branche est en conflit avec {base}: fais git fetch origin {base}, puis git merge origin/{base}, garde l’intention des deux côtés et termine le merge. Pas de rebase. Si les deux versions se contredisent sur ce que le produit doit faire et que rien ne tranche, ne choisis pas: git merge --abort, puis l’outil pull_request_points d’open-space avec l’identifiant `conflict`, le verdict `ask`, un `title` qui pose la question en une phrase et 2 réponses courtes dans `options`."
+            "La branche est en conflit avec {base}: fais git fetch {remote} {base}, puis git merge {remote}/{base}, garde l’intention des deux côtés et termine le merge. Pas de rebase. Si les deux versions se contredisent sur ce que le produit doit faire et que rien ne tranche, ne choisis pas: git merge --abort, puis l’outil pull_request_points d’open-space avec l’identifiant `conflict`, le verdict `ask`, un `title` qui pose la question en une phrase et 2 réponses courtes dans `options`."
         )
     },
     fix_checks: "Ces checks échouent. Trouve pourquoi et corrige le code, pas le test, sauf si c’est le test qui a tort.",
@@ -278,6 +282,7 @@ pub static EN: Words = Words {
     conflicts: |base, count| {
         if count == 1 { format!("One file changed in {base} too. Nothing moved here.") } else { format!("{count} files changed in {base} too. Nothing moved here.") }
     },
+    push_elsewhere: |refused, other| format!("You cannot write to {refused}. To push your branches to {other}: git config remote.pushDefault {other}"),
     moved_on_remote: |branch| format!("Someone pushed to {branch} meanwhile. Get their commits before pushing."),
     outside: "This file is not in the repository.",
     too_big: "This file is too big to undo from here.",
@@ -324,9 +329,9 @@ pub static EN: Words = Words {
             data_en(tag)
         )
     },
-    fix_conflict: |base| {
+    fix_conflict: |base, remote| {
         format!(
-            "The branch conflicts with {base}: run git fetch origin {base}, then git merge origin/{base}, keep what both sides meant and finish the merge. No rebase. If the two versions contradict each other on what the product should do and nothing settles it, do not choose: git merge --abort, then open-space’s pull_request_points tool with the id `conflict`, the verdict `ask`, a `title` that asks the question in one sentence and 2 short answers in `options`."
+            "The branch conflicts with {base}: run git fetch {remote} {base}, then git merge {remote}/{base}, keep what both sides meant and finish the merge. No rebase. If the two versions contradict each other on what the product should do and nothing settles it, do not choose: git merge --abort, then open-space’s pull_request_points tool with the id `conflict`, the verdict `ask`, a `title` that asks the question in one sentence and 2 short answers in `options`."
         )
     },
     fix_checks: "These checks fail. Find out why and fix the code, not the test, unless the test is the one that is wrong.",

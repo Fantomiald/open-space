@@ -23,11 +23,11 @@ use crate::base::json::{Value, as_array, as_number, as_string};
 use crate::base::text;
 use crate::claude::TurnEnd;
 use crate::files::guard::paths::real_path;
-use crate::git::changes::forges::parse_remote;
 use crate::git::changes::run::CliResult;
 use crate::git::changes::shell_runs::ShellRun;
 use crate::git::repo::{
-    Undo, Whose, base_of, branch_of, commit_files, diff_text, done, failed, fetch_branch, in_turn, origin_of, push_branch, range_files, read_repo, root_of, update_branch,
+    Undo, Whose, base_of, branch_of, catch_up, commit_files, diff_text, done, failed, fetch_branch, in_turn, project_of, push_branch, pushed_to, range_files, read_repo,
+    remotes_of, root_of, update_branch,
 };
 use crate::git::words::words;
 
@@ -341,7 +341,8 @@ impl GitPanel {
             self.fetched.borrow_mut().insert(repo.root.clone(), now);
             let (this, root, session_id) = (self.clone(), repo.root.clone(), session.id.clone());
             spawn_local(async move {
-                if in_turn(&root, fetch_branch(&root, &base)).await {
+                let remotes = remotes_of(&root, "").await;
+                if in_turn(&root, fetch_branch(&root, &remotes.base, &base)).await {
                     this.deps.stale(&session_id);
                 }
             });
@@ -353,10 +354,11 @@ impl GitPanel {
             return;
         }
         self.looked.borrow_mut().insert(key, now);
-        let (this, session_id) = (self.clone(), session.id.clone());
+        let (this, session_id, root) = (self.clone(), session.id.clone(), repo.root.clone());
         spawn_local(async move {
             let found = async {
-                if let Some(url) = github::of_branch(&*this.deps, &remote, &branch).await? {
+                let pushed = pushed_to(&root, &remotes_of(&root, &branch).await).await;
+                if let Some(url) = github::of_branch(&*this.deps, &remote, &github::head_of(&remote, pushed.as_ref(), &branch)).await? {
                     this.deps.link(&session_id, &url).await?;
                 }
                 Ok::<(), String>(())
@@ -423,12 +425,20 @@ impl GitPanel {
                 .await
             }
             A::Push { .. } => in_turn(&root, push_branch(&root, None)).await,
-            A::Update { own, .. } => in_turn(&root, async { update_branch(&root, &side(own).await).await }).await,
+            A::Update { own, .. } => {
+                in_turn(&root, async {
+                    let from = side(own).await;
+                    if own { catch_up(&root, &from).await } else { update_branch(&root, &from).await }
+                })
+                .await
+            }
             A::Discard { path, .. } => in_turn(&root, self.undo.discard(&root, &path)).await,
             A::Restore { undo, .. } => in_turn(&root, self.undo.restore(&root, &undo)).await,
             A::Settle { files, own, .. } => {
                 let side = side(own).await;
-                self.instruct(session_id, &(words().conflict)(&root, &side, &format!("origin/{side}"), &files), &(words().conflict_shown)(&side))
+                let remotes = remotes_of(&root, if own { &side } else { "" }).await;
+                let remote = if own { remotes.push } else { remotes.base };
+                self.instruct(session_id, &(words().conflict)(&root, &side, &format!("{remote}/{side}"), &files), &(words().conflict_shown)(&side))
             }
             A::Fly { .. } => {
                 if let Some(autopilot) = self.deps.autopilot() {
@@ -600,9 +610,11 @@ impl GitPanel {
         if !pushed.ok {
             return Ok(pushed);
         }
-        let url = match github::of_branch(&*self.deps, &remote, &branch).await? {
+        let pushed = pushed_to(root, &remotes_of(root, &branch).await).await;
+        let head = github::head_of(&remote, pushed.as_ref(), &branch);
+        let url = match github::of_branch(&*self.deps, &remote, &head).await? {
             Some(url) => url,
-            None => github::open(&*self.deps, &remote, &base, &branch, title, body, draft).await?,
+            None => github::open(&*self.deps, &remote, &base, &head, title, body, draft).await?,
         };
         self.deps.link(&session.id, &url).await?;
         Ok(GitOutcome { url: Some(url), ..done() })
@@ -614,8 +626,8 @@ impl GitPanel {
         let head = link.head.as_deref().filter(|head| !head.is_empty())?;
         let written = self.written(&session).await;
         for root in self.roots(&session, &written).await.roots {
-            let (branch, origin) = tokio::join!(branch_of(&root), origin_of(&root));
-            let remote = origin.and_then(|origin| parse_remote(&origin));
+            let branch = branch_of(&root).await;
+            let remote = project_of(&root, &remotes_of(&root, &branch).await).await;
             if branch == head && remote.is_some_and(|remote| remote.host == link.host && remote.repo.eq_ignore_ascii_case(&link.repo)) {
                 return Some(root);
             }

@@ -17,6 +17,7 @@ use shared::types::{ChecksState, Forge, ForgeAccount, ForgeStatus, PullRequestSt
 use super::run::{self, CliResult};
 use crate::base::json::{self, Value, as_array, as_json, as_number, as_string};
 use crate::base::text;
+use crate::git::remotes::{ASKED, Remotes};
 use crate::i18n::st;
 
 #[cfg(test)]
@@ -360,7 +361,7 @@ pub trait ForgesDeps {
     }
 }
 
-/// The pull request asked for: by its address, or by its number in the folder's `origin`.
+/// The pull request asked for: by its address, or by its number in the project of the folder.
 pub enum Locate {
     Url(String),
     Number { number: f64, cwd: PathBuf },
@@ -439,7 +440,9 @@ impl Forges {
                 (found.host, found.repo, f64::from(found.number))
             }
             Locate::Number { number, cwd } => {
-                let origin = self.run("git", &["remote", "get-url", "origin"], Some(&cwd)).await;
+                let config = self.run("git", &ASKED, Some(&cwd)).await;
+                let base = Remotes::read(if config.code == 0 { &config.stdout } else { "" }, "").base;
+                let origin = self.run("git", &["remote", "get-url", &base], Some(&cwd)).await;
                 if origin.code != 0 {
                     return Err(st().forges.no_origin.to_owned());
                 }

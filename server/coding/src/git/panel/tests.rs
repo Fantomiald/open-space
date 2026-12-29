@@ -366,3 +366,73 @@ async fn the_end_of_a_turn_is_told_for_a_session_whose_panel_was_asked_for_only(
     lab.panel.turn_ended("mine", TurnEnd::Done).await;
     assert_eq!(lab.world.borrow().stale, ["mine"]);
 }
+
+/// The project's own repository, read only for the user, beside `origin`.
+fn project_beside(lab: &Lab, remote: &str, repo: &str) -> PathBuf {
+    let project = lab._top.path.join(format!("{remote}.git"));
+    fs::create_dir_all(&project).unwrap();
+    sh(&project, &["init", "-q", "--bare", "--initial-branch=main"]);
+    sh(&lab.repo, &["remote", "add", remote, &project.to_string_lossy()]);
+    sh(&lab.repo, &["push", "-q", remote, "main"]);
+    sh(&lab.repo, &["remote", "set-url", "--push", remote, &project.to_string_lossy()]);
+    sh(&lab.repo, &["remote", "set-url", remote, &format!("git@github.com:{repo}.git")]);
+    project
+}
+
+async fn opened_from_a_fork(lab: &Lab) -> GitOutcome {
+    lab.wrote("a.txt", "two\n");
+    lab.world.borrow_mut().reaches = true;
+    lab.world.borrow_mut().listed = r#"[{"url":"https://github.com/acme/web/pull/3","headRepositoryOwner":{"login":"someone"}}]"#.to_owned();
+    let commit = GitAction::Commit { root: lab.root.clone(), message: "two".to_owned(), files: vec!["a.txt".to_owned()], push: false, branch: Some("two".to_owned()) };
+    assert!(lab.act(commit).await.ok);
+    lab.act(GitAction::Open { root: lab.root.clone(), title: "Two".to_owned(), body: "Why".to_owned(), draft: false }).await
+}
+
+#[tokio::test]
+async fn a_clone_of_a_fork_opens_its_pull_request_in_the_project() {
+    let lab = lab();
+    let disk = sh(&lab.repo, &["remote", "get-url", "origin"]);
+    let project = project_beside(&lab, "upstream", "acme/web");
+    sh(&lab.repo, &["remote", "set-url", "--push", "origin", disk.trim()]);
+    sh(&lab.repo, &["remote", "set-url", "origin", "git@github.com:lea/web.git"]);
+    let opened = opened_from_a_fork(&lab).await;
+    assert_eq!((opened.ok, opened.url.as_deref()), (true, Some("https://github.com/acme/web/pull/7")));
+    let made = lab.world.borrow().gh.last().unwrap().clone();
+    assert_eq!(made[..8], ["pr", "create", "-R", "acme/web", "--base", "main", "--head", "lea:two"]);
+    assert!(sh(Path::new(disk.trim()), &["branch"]).contains("two"));
+    assert!(!sh(&project, &["branch"]).contains("two"));
+    lab.world.borrow_mut().reaches = false;
+    let repo = lab.panel.state("mine").await.repos.remove(0);
+    assert_eq!((repo.published, repo.unpushed.0, repo.remote.unwrap().repo), (true, 0.0, "acme/web".to_owned()));
+}
+
+#[tokio::test]
+async fn a_branch_goes_to_the_remote_git_was_told_to_push_to() {
+    let lab = lab();
+    on_github(&lab);
+    let fork = project_beside(&lab, "fork", "lea/web");
+    sh(&lab.repo, &["config", "remote.pushDefault", "fork"]);
+    let opened = opened_from_a_fork(&lab).await;
+    assert_eq!(opened.url.as_deref(), Some("https://github.com/acme/web/pull/7"));
+    let made = lab.world.borrow().gh.last().unwrap().clone();
+    assert_eq!(made[..8], ["pr", "create", "-R", "acme/web", "--base", "main", "--head", "lea:two"]);
+    assert!(sh(&fork, &["branch"]).contains("two"));
+    lab.world.borrow_mut().reaches = false;
+    assert!(lab.panel.state("mine").await.repos[0].published);
+}
+
+#[tokio::test]
+async fn a_push_the_project_refuses_names_the_other_remote() {
+    let lab = lab();
+    on_github(&lab);
+    let project = PathBuf::from(sh(&lab.repo, &["remote", "get-url", "--push", "origin"]).trim());
+    project_beside(&lab, "fork", "lea/web");
+    let hook = project.join("hooks").join("pre-receive");
+    write(&hook, "#!/bin/sh\necho 'Permission to acme/web.git denied to lea.' >&2\nexit 1\n");
+    #[cfg(unix)]
+    fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let refused = opened_from_a_fork(&lab).await;
+    assert!(!refused.ok);
+    let why = refused.why.unwrap();
+    assert!(why.contains("git config remote.pushDefault fork"), "{why}");
+}
