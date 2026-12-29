@@ -482,7 +482,7 @@ mod tests {
     #[test]
     fn looks_for_mods_in_the_account_it_runs_on() {
         let dir = tempfile::TempDir::new().expect("a temporary folder");
-        let mine = dir.path().join("side/dev-mods/c-1/clock");
+        let mine = dir.path().join("side").join("dev-mods").join("c-1").join("clock");
         std::fs::create_dir_all(mine.join("hooks")).unwrap();
         std::fs::write(mine.join("hooks/hooks.json"), "{}").unwrap();
         let env = Environment::from([("CLAUDE_CONFIG_DIR".to_owned(), dir.path().join("side").to_string_lossy().into_owned())]);
