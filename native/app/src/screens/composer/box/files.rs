@@ -211,7 +211,9 @@ fn media_type(path: &Path) -> Option<&'static str> {
     })
 }
 
-pub(super) fn add(app: &mut Snowkite, id: &str, files: Vec<From>, tx: &mut Tx) {
+/// Gives the numbers of those taken.
+pub(super) fn add(app: &mut Snowkite, id: &str, files: Vec<From>, tx: &mut Tx) -> Vec<u64> {
+    let mut taken = vec![];
     // a file added keeps its tab
     app.act(tx, |desk| desk.keep_tab(id));
     let words = &t().composer.attachments;
@@ -277,6 +279,7 @@ pub(super) fn add(app: &mut Snowkite, id: &str, files: Vec<From>, tx: &mut Tx) {
             sending
         };
         app.message_box.draft(id).files.coming.push(Coming { id: number, name, path, step, again: None, on: on.clone() });
+        taken.push(number);
     }
     if many {
         said.push((words.too_many)(MAX_IMAGES as f64));
@@ -288,6 +291,7 @@ pub(super) fn add(app: &mut Snowkite, id: &str, files: Vec<From>, tx: &mut Tx) {
         app.act(tx, |desk| desk.toast(ToastKind::Error, &words));
     }
     tx.wake_after(LOOK);
+    taken
 }
 
 /// The computer the message of `id` is for: that of its session, or the one picked in the launcher.
@@ -473,6 +477,11 @@ pub(super) fn paste(app: &mut Snowkite, id: &str, content: &ClipboardContent, tx
 /// Puts what was taken elsewhere in the window in the box of `id`: a PNG under its name, or a file by its path.
 pub fn attach(app: &mut Snowkite, id: &str, file: impl Into<From>, tx: &mut Tx) {
     add(app, id, vec![file.into()], tx);
+}
+
+/// The same, giving its number there to take it away later; none when it was refused.
+pub fn attach_numbered(app: &mut Snowkite, id: &str, file: impl Into<From>, tx: &mut Tx) -> Option<u64> {
+    add(app, id, vec![file.into()], tx).pop()
 }
 
 /// Asks which files to attach.

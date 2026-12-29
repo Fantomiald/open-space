@@ -30,7 +30,7 @@ use offers::People;
 
 pub use above::{add_menu, over, tools};
 pub use field::{field, grown};
-pub use files::{attach, choose as choose_files, drop_overlay, follow_computer, strip};
+pub use files::{attach, attach_numbered, choose as choose_files, drop_overlay, follow_computer, strip};
 pub use offers::{chosen as suggesting, typed};
 pub use send::reply;
 

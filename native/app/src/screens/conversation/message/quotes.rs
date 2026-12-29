@@ -18,10 +18,11 @@ pub fn quotes(app: &Snowkite, field: &str, _: &mut Cx<Snowkite>) -> Option<El> {
     let c = &theme.colors;
     let words = &t().session.message;
     let items = quotes.iter().map(|quote| {
-        let (of, id) = (field.to_owned(), quote.id);
+        let (of, id, picture) = (field.to_owned(), quote.id, quote.picture);
         let off = icon_button(format!("unquote-{id}"), words.unquote, icons::close()).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             let ((), effects) = app.state.edit(|state, effects| state.thread.quotes.unquote(&of, id, effects));
             app.apply(effects, tx);
+            app.message_box.remove_files(&of, picture.as_slice());
             // the button is gone: back to what is being written
             to_field(&of, tx);
         });

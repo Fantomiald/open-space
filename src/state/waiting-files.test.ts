@@ -9,7 +9,7 @@ function field(key: string, items: Attachment[] = [...filesOf(key)]) {
   const open = () => {
     const late = filesOf(key);
     shown.items = withLate(shown.items, late);
-    const close = showField(key, { place: (item) => { shown.items = withLate(shown.items, [item]); keepFiles(key, shown.items); }, underWay: (count) => { shown.underWay = count; } });
+    const close = showField(key, { place: (item) => { shown.items = withLate(shown.items, [item]); keepFiles(key, shown.items); }, remove: () => {}, underWay: (count) => { shown.underWay = count; } });
     keepFiles(key, shown.items);
     return close;
   };
