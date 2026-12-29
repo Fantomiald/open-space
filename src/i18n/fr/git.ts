@@ -299,5 +299,10 @@ export const git = {
     gone: 'Ce fichier n’a plus de changement ici.',
     answer: (who: string) => `Répondre à ${who}`,
     settled: 'réglé',
+    view: 'Affichage du diff',
+    split: 'Deux colonnes',
+    splitNarrow: 'Élargis le panneau pour les voir',
+    blanks: 'Ignorer les espaces',
+    onlyBlanks: 'Seuls des espaces changent dans ce fichier.',
   },
 };

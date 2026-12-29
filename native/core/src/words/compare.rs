@@ -21,7 +21,7 @@ fn strings(json: &Value) -> Vec<String> {
     json.as_array().expect("a list").iter().map(|item| string(item).to_owned()).collect()
 }
 
-pub static KEYS: [&str; 4975] = [
+pub static KEYS: [&str; 4980] = [
     "common.stack.resizeColumns",
     "common.stack.resizeRows",
     "common.stack.resizeTitle",
@@ -4766,6 +4766,11 @@ pub static KEYS: [&str; 4975] = [
     "git.code.gone",
     "git.code.answer",
     "git.code.settled",
+    "git.code.view",
+    "git.code.split",
+    "git.code.splitNarrow",
+    "git.code.blanks",
+    "git.code.onlyBlanks",
     "onboarding.label",
     "onboarding.count",
     "onboarding.back",
@@ -9857,6 +9862,11 @@ fn git(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "git.code.gone" => json!(words.git.code.gone),
         "git.code.answer" => Value::from((words.git.code.answer)(string(&args[0]))),
         "git.code.settled" => json!(words.git.code.settled),
+        "git.code.view" => json!(words.git.code.view),
+        "git.code.split" => json!(words.git.code.split),
+        "git.code.splitNarrow" => json!(words.git.code.split_narrow),
+        "git.code.blanks" => json!(words.git.code.blanks),
+        "git.code.onlyBlanks" => json!(words.git.code.only_blanks),
         _ => return None,
     })
 }

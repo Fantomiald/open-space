@@ -57,6 +57,7 @@ icons! {
     grip "grip-vertical",
     diff "file-diff",
     columns "columns-2",
+    space "space",
     panel_right "panel-right",
     overview "square-menu",
     failed "circle-x",

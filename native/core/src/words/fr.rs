@@ -5391,6 +5391,11 @@ pub static FR: Dictionary = Dictionary {
             gone: "Ce fichier n’a plus de changement ici.",
             answer: |who| format!("Répondre à {who}"),
             settled: "réglé",
+            view: "Affichage du diff",
+            split: "Deux colonnes",
+            split_narrow: "Élargis le panneau pour les voir",
+            blanks: "Ignorer les espaces",
+            only_blanks: "Seuls des espaces changent dans ce fichier.",
         },
     },
     onboarding: Onboarding {

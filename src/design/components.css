@@ -2051,7 +2051,7 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 /* one height whatever it finds, in the middle of the screen: nothing moves while typing */
 .cp-modal[data-look='palette'] { width: min(var(--palette-width), calc(100vw - 2 * var(--gutter))); margin: auto; overflow: hidden; }
 .cp-modal[data-look='palette'] .cp-modal__body, .cp-modal[data-look='panel'] .cp-modal__body { padding: 0; gap: 0; }
-.cp-find { display: flex; flex-direction: column; height: min(34rem, calc(100dvh - 2 * var(--gutter))); }
+.cp-find { min-width: 0; display: flex; flex-direction: column; height: min(34rem, calc(100dvh - 2 * var(--gutter))); }
 .cp-find__field { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: var(--border-width) solid var(--color-border); color: var(--color-text-muted); }
 #palette-query { flex: 1; min-width: 0; padding: var(--space-2) 0; border: 0; background: none; font-size: var(--text-lg); color: var(--color-text); outline: none; }
 #palette-query::placeholder { color: var(--color-text-muted); }

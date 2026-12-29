@@ -5285,6 +5285,11 @@ pub static EN: Dictionary = Dictionary {
             gone: "This file has no change here any more.",
             answer: |who| format!("Answer {who}"),
             settled: "settled",
+            view: "Diff view",
+            split: "Two columns",
+            split_narrow: "Widen the panel to see them",
+            blanks: "Ignore spaces",
+            only_blanks: "Only spaces change in this file.",
         },
     },
     onboarding: Onboarding {

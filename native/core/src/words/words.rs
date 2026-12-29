@@ -11834,6 +11834,11 @@ pub struct GitCode {
     pub gone: &'static str,
     pub answer: fn(&str) -> String,
     pub settled: &'static str,
+    pub view: &'static str,
+    pub split: &'static str,
+    pub split_narrow: &'static str,
+    pub blanks: &'static str,
+    pub only_blanks: &'static str,
 }
 
 pub struct Onboarding {

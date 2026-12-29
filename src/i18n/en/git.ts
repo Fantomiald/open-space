@@ -301,5 +301,10 @@ export const git: typeof reference = {
     gone: 'This file has no change here any more.',
     answer: (who) => `Answer ${who}`,
     settled: 'settled',
+    view: 'Diff view',
+    split: 'Two columns',
+    splitNarrow: 'Widen the panel to see them',
+    blanks: 'Ignore spaces',
+    onlyBlanks: 'Only spaces change in this file.',
   },
 };
