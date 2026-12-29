@@ -1806,7 +1806,7 @@ pub static EN: Dictionary = Dictionary {
             queue_label: "Queued messages",
             queued: |count| super::plural(count, "queued message", "queued messages"),
             leave_at_turn_end: |_| ", sent when the turn ends".to_owned(),
-            on_hold: ", on hold: the last turn did not finish",
+            on_hold: ", on hold (last turn failed or stopped)",
             leave_at_resume: |_| ", sent when it resumes".to_owned(),
             try_again: "Try again",
             signed_out: |account| format!("{account} is signed out, the session is waiting."),
