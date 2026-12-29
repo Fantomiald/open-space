@@ -375,7 +375,11 @@ impl SessionManager {
         visible
             .into_iter()
             .filter(is_ask)
-            .filter_map(|logged| if let OfficeEvent::Start { text, .. } = logged.ev { Some((logged.seq.0, logged.at.0, text)) } else { None })
+            .filter_map(|logged| {
+                let OfficeEvent::Start { text, sender, .. } = logged.ev else { return None };
+                let signed = sender.map_or_else(String::new, |sender| (st().prompt.from_session)(&sender.name, &sender.id));
+                Some((logged.seq.0, logged.at.0, signed + &text))
+            })
             .collect()
     }
 

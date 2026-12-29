@@ -80,7 +80,8 @@ const BUILT_IN_TOOLS: [&str; 44] = [
     "Write",
 ];
 
-pub fn build_agent_args(mcp_url: &str, model: &str, conversation: &str, resume: bool, hidden: &[String], said: &str) -> Vec<String> {
+/// `app`: the chat app the bot is in.
+pub fn build_agent_args(mcp_url: &str, model: &str, conversation: &str, resume: bool, hidden: &[String], app: &str, said: &str) -> Vec<String> {
     let denied: Vec<String> = BUILT_IN_TOOLS.iter().map(|tool| (*tool).to_owned()).chain(hidden_rules(hidden)).collect();
     [
         "-p",
@@ -101,7 +102,7 @@ pub fn build_agent_args(mcp_url: &str, model: &str, conversation: &str, resume: 
         &denied.join(","),
         "--disable-slash-commands",
         "--system-prompt",
-        st().messengers.agent_prompt,
+        &st().messengers.agent_prompt.replace("Telegram", app),
         "--",
         &text::slice(said, 0, Some(MAX_MESSAGE)),
     ]
@@ -153,10 +154,10 @@ impl MessengerAgent {
     }
 
     /// Answers plain words; `conversation`: to resume, None for a new one. Gives back the conversation to resume next.
-    pub async fn ask(self: &Rc<Self>, bot_id: &str, model: &str, said: &str, conversation: Option<String>) -> (String, Option<String>) {
+    pub async fn ask(self: &Rc<Self>, (bot_id, app): (&str, &str), model: &str, said: &str, conversation: Option<String>) -> (String, Option<String>) {
         let url = (self.mcp_url)(bot_id);
         if let Some(conversation) = &conversation {
-            match self.run(build_agent_args(&url, model, conversation, true, &self.hidden, said)).await {
+            match self.run(build_agent_args(&url, model, conversation, true, &self.hidden, app, said)).await {
                 Ok(answer) => return (answer, Some(conversation.clone())),
                 Err(NoAnswer::Cut) => return (self.failed.clone(), Some(conversation.clone())),
                 Err(NoAnswer::Failed) => {}
@@ -164,7 +165,7 @@ impl MessengerAgent {
         }
         // a first message, or a conversation that cannot be resumed any more: a new one
         let fresh = new_conversation();
-        match self.run(build_agent_args(&url, model, &fresh, false, &self.hidden, said)).await {
+        match self.run(build_agent_args(&url, model, &fresh, false, &self.hidden, app, said)).await {
             Ok(answer) => (answer, Some(fresh)),
             Err(_) => (self.failed.clone(), conversation),
         }
@@ -225,7 +226,7 @@ mod tests {
     /// the agent is left no built-in tool, those of the CLI's plugins, onboarding and tool search among them
     #[test]
     fn leaves_the_agent_no_built_in_tool() {
-        let args = build_agent_args("http://127.0.0.1:1/mcp/messenger/b/k", "", "c", false, &[], "hi");
+        let args = build_agent_args("http://127.0.0.1:1/mcp/messenger/b/k", "", "c", false, &[], "Telegram", "hi");
         let denied: Vec<&str> = args[args.iter().position(|arg| arg == "--disallowedTools").unwrap() + 1].split(',').collect();
         // what a real claude 2.1.357 still offered with the older list
         for tool in ["McpTaskCheck", "PublishPlugin", "SavePlugin", "ShareOnboardingGuide", "ToolSearch"] {

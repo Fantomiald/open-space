@@ -54,7 +54,7 @@ fn update_refusal(call: &ToolCall<'_>, asked: &Json) -> Option<String> {
         return Some(refused.join("\n"));
     }
     let calling = call.calling();
-    if calling.as_ref().is_some_and(|session| session.trigger.is_some()) && asked.contains_key("automataPaused") {
+    if calling.as_ref().is_some_and(|session| session.trigger.is_some() || session.from_run) && asked.contains_key("automataPaused") {
         return Some(mcp.paused_from_run.to_owned());
     }
     if let Some(max) = asked.get("maxLive")

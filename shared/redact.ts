@@ -30,7 +30,8 @@ const RULES: readonly (readonly [RegExp, string | ((match: string, ...groups: st
   // the shapes of well-known keys
   [/\bsk-[A-Za-z0-9_-]{16,}/g, MASK],
   [/\b(?:ghp|gho|ghs|ghu|ghr)_[A-Za-z0-9]{20,}|\bgithub_pat_[A-Za-z0-9_]{20,}/g, MASK],
-  [/\bxox[abprs]-[A-Za-z0-9-]{10,}/g, MASK],
+  [/\b(?:xox[abprs]|xapp)-[A-Za-z0-9-]{10,}/g, MASK],
+  [/\b[MNO][\w-]{22,28}\.[\w-]{6}\.[\w-]{27,45}/g, MASK],
   [/(?<!\d)\d{6,}:[A-Za-z0-9_-]{30,}/g, MASK],
   [/\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g, MASK],
   [/\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g, MASK],

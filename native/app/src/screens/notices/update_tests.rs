@@ -101,3 +101,14 @@ fn restart_busy_sessions_with_other_work() {
     assert!(super::busy(&busy_session(json!({ "background": [{ "id": "b1", "description": "npm run dev" }] }))));
     assert!(super::busy(&busy_session(json!({ "scheduled": 1 }))));
 }
+
+#[test]
+fn restart_warns_before_losing_a_file_not_saved() {
+    let mut rt = shown(json!({ "state": "ready", "version": "1.2.3" }));
+    live(&mut rt, json!({ "t": "session", "session": { "id": "a", "name": "Ada", "state": "wait" } }));
+    rt.update(|app, _| {
+        let ((), _) = app.state.edit(|state, effects| state.workspace.files.type_in("a", "src/menu.ts", "changed", effects));
+    });
+    click(&mut rt, "update-restart");
+    assert!(rt.accessibility_json().to_string().contains("menu.ts"));
+}

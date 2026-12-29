@@ -1228,7 +1228,7 @@
   },
   {
    "name": "switch_browser",
-   "description": "Switches the browser of the user's accounts your session uses: \"chrome\" (the user's own Chrome, through Claude in Chrome, the default) or \"shared\" (Snowkite's shared browser). Only when the user asked for it in this conversation or in your task, never on your own. The user confirms it in Snowkite, Telegram or the Claude app; once it is done, end your turn: Snowkite relaunches your session with that browser and tells you to go on.",
+   "description": "Switches the browser of the user's accounts your session uses: \"chrome\" (the user's own Chrome, through Claude in Chrome, the default) or \"shared\" (Snowkite's shared browser). Only when the user asked for it in this conversation or in your task, never on your own. The user confirms it in Snowkite, their chat app or the Claude app; once it is done, end your turn: Snowkite relaunches your session with that browser and tells you to go on.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1253,7 +1253,7 @@
   },
   {
    "name": "keep_signed_in",
-   "description": "Keeps the user signed in to a site in the shared browser: its cookies and those of its subdomains stay there for every session, and no session can change them. Only when the user asked for it (« garde ça connecté », « keep me signed in »), never on your own. The user confirms it in Snowkite, Telegram or the Claude app.",
+   "description": "Keeps the user signed in to a site in the shared browser: its cookies and those of its subdomains stay there for every session, and no session can change them. Only when the user asked for it (« garde ça connecté », « keep me signed in »), never on your own. The user confirms it in Snowkite, their chat app or the Claude app.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1336,7 +1336,7 @@
   },
   {
    "name": "with_approval",
-   "description": "Runs run_trigger, launch_pipeline or create_trigger once the user says yes, for a trigger or a pipeline with rights the user gave it or a freer permission mode than your session's (needsApproval in list_triggers and list_pipelines). The user sees its name and the arguments, and answers in Snowkite, Telegram or the Claude app.",
+   "description": "Runs run_trigger, launch_pipeline or create_trigger once the user says yes, for a trigger or a pipeline with rights the user gave it or a freer permission mode than your session's (needsApproval in list_triggers and list_pipelines). The user sees its name and the arguments, and answers in Snowkite, their chat app or the Claude app.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1623,7 +1623,7 @@
   },
   {
    "name": "send_file",
-   "description": "Sends a file to the user's chat (a screenshot, a video, a PDF) right now: its absolute path, inside the folders Snowkite allows or a file a session sent. For a one-off \"send me this on Telegram\"; never make a trigger for it.",
+   "description": "Sends a file to the user's chat (a screenshot, a video, a PDF) right now: its absolute path, inside the folders Snowkite allows or a file a session sent. For a one-off \"send me this on Telegram\" (or Discord, Slack); never make a trigger for it.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1650,7 +1650,7 @@
   },
   {
    "name": "notify",
-   "description": "Writes a short text to the user on their phone (Telegram), right now: a question you need answered while they are away, or news they asked for. From a session, their reply to it comes back to you as a message; from the external program it does not, the text is plain. Not for what Snowkite already tells them (your permissions, the end of your turn).",
+   "description": "Writes a short text to the user in their chat app (Telegram, Discord or Slack), right now: a question you need answered while they are away, or news they asked for. From a session, their reply to it comes back to you as a message; from the external program it does not, the text is plain. Not for what Snowkite already tells them (your permissions, the end of your turn).",
    "inputSchema": {
     "type": "object",
     "properties": {

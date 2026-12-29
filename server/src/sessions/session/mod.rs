@@ -18,8 +18,8 @@ use std::rc::{Rc, Weak};
 use futures_util::future::{LocalBoxFuture, ready};
 use serde_json::{Value, json};
 use shared::types::{
-    AddedAgent, AttentionKind, ChromeView, ClaudeSettings, CodeRepo, Handoff, ImageUpload, PermissionPrompt, Provider, Quota, Record, RemoteControl, SentFile, ServerMessage,
-    SessionInfo, SessionState, SlashCommand, WorkerCli,
+    AddedAgent, AttentionKind, ChromeView, ClaudeSettings, CodeRepo, Handoff, ImageUpload, PermissionPrompt, Provider, QueuedMessage, Quota, Record, RemoteControl, SentFile,
+    ServerMessage, SessionInfo, SessionSender, SessionState, SlashCommand, WorkerCli,
 };
 use tokio::sync::{oneshot, watch};
 use tokio::task::{AbortHandle, JoinHandle};
@@ -59,6 +59,9 @@ pub trait SessionDeps {
     fn allowed_directory(&self, cwd: &str) -> Option<String>;
     /// stores a picture sent by the user and returns its name
     fn save_image(&self, image: &ImageUpload) -> Result<String, String>;
+    fn kept_image(&self, _name: &str) -> Option<ImageUpload> {
+        None
+    }
     /// how many claude processes are alive across all sessions
     fn live_count(&self) -> usize;
     fn max_live(&self) -> usize;
@@ -68,9 +71,16 @@ pub trait SessionDeps {
 
     /// what an answer cost, and its model when it has no price
     fn on_spend(&self, _dollars: f64, _uncounted: Option<&str>) {}
+    fn past_cap(&self) -> Option<bool> {
+        None
+    }
+    fn on_capped(&self, _note: &str) {}
     /// the session's account says nothing of what an answer used until it is finished
     fn settles(&self) -> bool {
         false
+    }
+    fn over_budget(&self) -> Option<String> {
+        None
     }
     /// the session runs on a model on this computer: it costs nothing
     fn costless(&self) -> bool {
@@ -245,7 +255,32 @@ pub struct LastAsk {
     pub files: Vec<String>,
     pub handoff: Option<Provider>,
     pub relay: Option<Handoff>,
-    pub quiet: bool,
+    pub author: Author,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Author {
+    User,
+    ExternalAgent,
+    Session(SessionSender),
+}
+
+impl Author {
+    pub fn of(message: &QueuedMessage) -> Self {
+        match &message.sender {
+            _ if message.quiet => Self::ExternalAgent,
+            Some(sender) => Self::Session(sender.clone()),
+            None => Self::User,
+        }
+    }
+
+    pub fn quiet(&self) -> bool {
+        *self == Self::ExternalAgent
+    }
+
+    pub fn sender(&self) -> Option<&SessionSender> {
+        if let Self::Session(sender) = self { Some(sender) } else { None }
+    }
 }
 
 /// Snowkite compacts the conversation on its own: how the session was before, to go back to it.

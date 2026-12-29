@@ -501,6 +501,8 @@ pub struct CommonNotices {
     pub claude_missing: &'static str,
     pub claude_missing_agents: fn(&str) -> String,
     pub not_connected: &'static str,
+    pub message_back: &'static str,
+    pub not_confirmed: &'static str,
     pub not_from_phone: &'static str,
     pub not_on_machine: fn(&str) -> String,
     pub machine_offline: fn(&str) -> String,
@@ -3224,6 +3226,8 @@ pub struct SessionExplorer {
     pub show_code: &'static str,
     pub show_preview: &'static str,
     pub missing: &'static str,
+    pub not_utf8: &'static str,
+    pub not_utf8_title: &'static str,
     pub conflict: &'static str,
     pub keep_mine: &'static str,
     pub take_disk: &'static str,
@@ -4193,6 +4197,7 @@ pub struct SettingsKeys {
     pub automata: fn(f64) -> String,
     pub never: &'static str,
     pub unused: &'static str,
+    pub unsaved: &'static str,
     pub replace: &'static str,
     pub remove: &'static str,
     pub remove_linked: fn(&str, f64) -> String,
@@ -9157,24 +9162,27 @@ pub struct AutomataConnections {
     pub title: &'static str,
     pub invite_title: &'static str,
     pub intro: &'static str,
-    pub link: &'static str,
+    pub link: fn(&str) -> String,
     pub preview: AutomataConnectionsPreview,
-    pub soon: fn(&[String]) -> String,
     pub add: &'static str,
-    pub steps: AutomataConnectionsSteps,
-    pub checking: &'static str,
+    pub services: AutomataConnectionsServices,
+    pub slack_app: AutomataConnectionsSlackApp,
+    pub app_token: &'static str,
+    pub app_token_placeholder: &'static str,
+    pub discord_chat: &'static str,
+    pub slack_chat: &'static str,
+    pub link_short: &'static str,
+    pub add_to_server: &'static str,
+    pub open_chat: &'static str,
+    pub waiting_code: &'static str,
+    pub checking: fn(&str) -> String,
     pub next: &'static str,
     pub settings: &'static str,
-    pub link_phone: &'static str,
-    pub done_title: &'static str,
+    pub done_title: fn(&str) -> String,
     pub scan: &'static str,
     pub qr_label: &'static str,
     pub open_here: &'static str,
     pub waiting_phone: &'static str,
-    pub open_father: &'static str,
-    pub token: &'static str,
-    pub token_placeholder: &'static str,
-    pub token_hint: &'static str,
     pub name: &'static str,
     pub waiting: &'static str,
     pub linked: &'static str,
@@ -9183,7 +9191,6 @@ pub struct AutomataConnections {
     pub by_hand_text: fn(Option<&str>) -> String,
     pub linked_text: &'static str,
     pub test: &'static str,
-    pub relink: &'static str,
     pub replace_token: &'static str,
     pub problems: AutomataConnectionsProblems,
     pub mark_relayed: &'static str,
@@ -9218,48 +9225,152 @@ impl AutomataConnectionsPreview {
     }
 }
 
-pub struct AutomataConnectionsSteps {
-    pub create: &'static str,
-    pub create_text: &'static str,
-    pub token: &'static str,
-    pub phone: &'static str,
+pub struct AutomataConnectionsServices {
+    pub telegram: AutomataConnectionsServicesTelegram,
+    pub discord: AutomataConnectionsServicesDiscord,
+    pub slack: AutomataConnectionsServicesSlack,
 }
 
-impl AutomataConnectionsSteps {
+pub struct AutomataConnectionsServicesTelegram {
+    pub needs: &'static str,
+    pub create: &'static str,
+    pub create_text: &'static str,
+    pub open: &'static str,
+    pub paste: &'static str,
+    pub token: &'static str,
+    pub token_placeholder: &'static str,
+    pub token_hint: &'static str,
+    pub link_chat: &'static str,
+    pub relink: &'static str,
+    pub confirm: &'static str,
+    pub wrong_token: &'static str,
+    pub not_token: &'static str,
+}
+
+impl AutomataConnectionsServicesTelegram {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
+            "needs" => Some(self.needs),
             "create" => Some(self.create),
             "createText" => Some(self.create_text),
+            "open" => Some(self.open),
+            "paste" => Some(self.paste),
             "token" => Some(self.token),
-            "phone" => Some(self.phone),
+            "tokenPlaceholder" => Some(self.token_placeholder),
+            "tokenHint" => Some(self.token_hint),
+            "linkChat" => Some(self.link_chat),
+            "relink" => Some(self.relink),
+            "confirm" => Some(self.confirm),
+            "wrongToken" => Some(self.wrong_token),
+            "notToken" => Some(self.not_token),
+            _ => None,
+        }
+    }
+}
+
+pub struct AutomataConnectionsServicesDiscord {
+    pub needs: &'static str,
+    pub create: &'static str,
+    pub create_text: &'static str,
+    pub open: &'static str,
+    pub paste: &'static str,
+    pub token: &'static str,
+    pub token_placeholder: &'static str,
+    pub token_hint: &'static str,
+    pub link_chat: &'static str,
+    pub relink: &'static str,
+    pub confirm: &'static str,
+    pub wrong_token: &'static str,
+    pub not_token: &'static str,
+}
+
+impl AutomataConnectionsServicesDiscord {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "needs" => Some(self.needs),
+            "create" => Some(self.create),
+            "createText" => Some(self.create_text),
+            "open" => Some(self.open),
+            "paste" => Some(self.paste),
+            "token" => Some(self.token),
+            "tokenPlaceholder" => Some(self.token_placeholder),
+            "tokenHint" => Some(self.token_hint),
+            "linkChat" => Some(self.link_chat),
+            "relink" => Some(self.relink),
+            "confirm" => Some(self.confirm),
+            "wrongToken" => Some(self.wrong_token),
+            "notToken" => Some(self.not_token),
+            _ => None,
+        }
+    }
+}
+
+pub struct AutomataConnectionsServicesSlack {
+    pub needs: &'static str,
+    pub create: &'static str,
+    pub create_text: &'static str,
+    pub open: &'static str,
+    pub paste: &'static str,
+    pub token: &'static str,
+    pub token_placeholder: &'static str,
+    pub token_hint: &'static str,
+    pub link_chat: &'static str,
+    pub relink: &'static str,
+    pub confirm: &'static str,
+    pub wrong_token: &'static str,
+    pub not_token: &'static str,
+}
+
+impl AutomataConnectionsServicesSlack {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "needs" => Some(self.needs),
+            "create" => Some(self.create),
+            "createText" => Some(self.create_text),
+            "open" => Some(self.open),
+            "paste" => Some(self.paste),
+            "token" => Some(self.token),
+            "tokenPlaceholder" => Some(self.token_placeholder),
+            "tokenHint" => Some(self.token_hint),
+            "linkChat" => Some(self.link_chat),
+            "relink" => Some(self.relink),
+            "confirm" => Some(self.confirm),
+            "wrongToken" => Some(self.wrong_token),
+            "notToken" => Some(self.not_token),
+            _ => None,
+        }
+    }
+}
+
+pub struct AutomataConnectionsSlackApp {
+    pub description: &'static str,
+    pub command: &'static str,
+    pub hint: &'static str,
+}
+
+impl AutomataConnectionsSlackApp {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "description" => Some(self.description),
+            "command" => Some(self.command),
+            "hint" => Some(self.hint),
             _ => None,
         }
     }
 }
 
 pub struct AutomataConnectionsProblems {
-    pub token: &'static str,
-    pub elsewhere: &'static str,
-    pub network: &'static str,
-    pub chat: &'static str,
-}
-
-impl AutomataConnectionsProblems {
-    /// The text under the key the page reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "token" => Some(self.token),
-            "elsewhere" => Some(self.elsewhere),
-            "network" => Some(self.network),
-            "chat" => Some(self.chat),
-            _ => None,
-        }
-    }
+    pub elsewhere: fn() -> String,
+    pub network: fn(&str) -> String,
+    pub chat: fn(&str) -> String,
 }
 
 pub struct AutomataConnectionsErrors {
-    pub token: &'static str,
+    pub app_token: &'static str,
     pub model: &'static str,
     pub too_many: &'static str,
     pub unknown: &'static str,
@@ -9269,7 +9380,7 @@ impl AutomataConnectionsErrors {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
-            "token" => Some(self.token),
+            "appToken" => Some(self.app_token),
             "model" => Some(self.model),
             "tooMany" => Some(self.too_many),
             "unknown" => Some(self.unknown),
@@ -9848,6 +9959,7 @@ pub struct Branches {
     pub pill: fn(&str, &str) -> String,
     pub icon: fn(&str) -> String,
     pub card: BranchesCard,
+    pub local_files: fn(&str) -> String,
     pub switch_off: BranchesSwitchOff,
     pub panel: BranchesPanel,
 }
@@ -9937,10 +10049,13 @@ pub struct BranchesSwitchOff {
     pub title: fn(&str) -> String,
     pub branch: &'static str,
     pub has: fn(f64, f64) -> String,
+    pub nothing: &'static str,
     pub merge: &'static str,
     pub merge_text: fn(&str) -> String,
     pub keep: &'static str,
     pub keep_text: &'static str,
+    pub keep_folder: &'static str,
+    pub keep_folder_text: &'static str,
     pub discard: &'static str,
     pub discard_text: &'static str,
     pub desktop: &'static str,
@@ -9963,6 +10078,7 @@ pub struct BranchesPanel {
     pub folders: fn(f64) -> String,
     pub clean: fn(f64) -> String,
     pub lost: fn(f64, f64) -> String,
+    pub lost_unknown: &'static str,
     pub failed: fn(&str) -> String,
     pub check: fn(&str) -> String,
     pub locked: &'static str,
@@ -9976,6 +10092,8 @@ pub struct BranchesPanelStates {
     pub merged: &'static str,
     pub ahead: fn(f64) -> String,
     pub dirty: &'static str,
+    pub local: fn(f64) -> String,
+    pub unread: &'static str,
 }
 
 pub struct BranchesPanelSessions {

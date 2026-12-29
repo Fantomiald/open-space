@@ -28,7 +28,7 @@ use shared::types::{AccountInfo, PermissionMode, SessionInfo};
 
 use crate::base::json::{Json, as_json, as_string};
 use crate::i18n::st;
-use crate::mcp::server::{Caller, ToolCall, ToolGroup, ToolResult, calling_session, find_account, on_agent, spawned_mode};
+use crate::mcp::server::{Caller, OpenSpaceApi, ToolCall, ToolGroup, ToolResult, calling_session, find_account, on_agent, spawned_mode};
 
 pub struct AutomationTools;
 
@@ -107,14 +107,26 @@ fn same(a: &Value, b: &Value) -> bool {
     }
 }
 
-/// Whether the caller is an automaton's run.
-fn is_run(calling: Option<&SessionInfo>) -> bool {
-    calling.is_some_and(|session| session.trigger.is_some())
+fn is_run(api: &dyn OpenSpaceApi, calling: Option<&SessionInfo>) -> bool {
+    calling.is_some_and(|session| held_by(api, session, |held| held.trigger.is_some()))
 }
 
-/// Whether the caller is an agent of a pipeline.
-fn in_team(calling: Option<&SessionInfo>) -> bool {
-    calling.is_some_and(|session| session.team.is_some())
+fn in_team(api: &dyn OpenSpaceApi, calling: Option<&SessionInfo>) -> bool {
+    calling.is_some_and(|session| held_by(api, session, |held| held.team.is_some()))
+}
+
+fn held_by(api: &dyn OpenSpaceApi, session: &SessionInfo, held: impl Fn(&SessionInfo) -> bool) -> bool {
+    let known = api.sessions();
+    let mut at = Some(session);
+    for _ in 0..=known.len() {
+        match at {
+            Some(session) if session.trigger.is_some() || session.team.is_some() => return held(session),
+            Some(session) if !session.from_run => return false,
+            Some(session) => at = session.spawned_by.as_ref().and_then(|by| known.iter().find(|each| each.id == *by)),
+            None => return true,
+        }
+    }
+    true
 }
 
 /// The folder asked, else the calling session's.

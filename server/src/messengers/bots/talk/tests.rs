@@ -670,7 +670,7 @@ async fn gives_a_value_replied_to_the_keys_and_tells_no_one_else() {
         let settled = rig.fake.sent("editMessageText");
         assert_eq!(settled.len(), 1);
         assert_eq!(settled[0].body["message_id"], request);
-        assert!(settled[0].body["text"].as_str().unwrap().ends_with(&(st().messengers.keys_given)(&["GEMINI_API_KEY".to_owned()], &[])));
+        assert!(settled[0].body["text"].as_str().unwrap().ends_with(&(st().messengers.keys_given)(&["GEMINI_API_KEY".to_owned()], &[], "Telegram")));
         rig.bots.tick().await;
         assert_eq!(rig.fake.sent("editMessageText").len(), 1, "settled once");
     })
@@ -1015,7 +1015,7 @@ async fn asks_a_go_after_long_words_in_messages() {
         rig.fake.press(&button(&last, 0, 0), last.id);
         until(|| rig.done() == [format!("go run1 m4 true {words}")]).await;
         // no room left on the last message: what was decided comes under it
-        until(|| rig.fake.texts().last() == Some(&(st().messengers.go.given)(&words))).await;
+        until(|| rig.fake.texts().last() == Some(&(st().messengers.go.given)(&words, "Telegram"))).await;
         assert_eq!(rig.fake.sent("editMessageReplyMarkup")[0].body["message_id"], last.id);
     })
     .await;
@@ -1225,7 +1225,7 @@ async fn says_how_to_get_voice_messages_when_a_tool_is_missing() {
 
 fn args(hidden: &[&str]) -> Vec<String> {
     let hidden: Vec<String> = hidden.iter().map(|path| (*path).to_owned()).collect();
-    agent::build_agent_args("http://127.0.0.1:1/mcp/messenger/b/k", "", "c", false, &hidden, "hi")
+    agent::build_agent_args("http://127.0.0.1:1/mcp/messenger/b/k", "", "c", false, &hidden, "Telegram", "hi")
 }
 
 fn after<'a>(args: &'a [String], flag: &str) -> &'a str {
@@ -1288,14 +1288,14 @@ mod claude {
             // --resume fails for the conversation "gone", everything else answers with the arguments that tell them apart
             let agent =
                 agent_on(folder.path(), r#"case "$*" in *"--resume gone"*) exit 1;; *"--resume "*) echo '{"result":"resumed"}';; *) pwd >&2; echo '{"result":"new"}';; esac"#);
-            assert_eq!(agent.ask("b1", "", "hi", Some("kept".to_owned())).await, ("resumed".to_owned(), Some("kept".to_owned())));
-            let (answer, conversation) = agent.ask("b1", "", "hi", Some("gone".to_owned())).await;
+            assert_eq!(agent.ask(("b1", "Telegram"), "", "hi", Some("kept".to_owned())).await, ("resumed".to_owned(), Some("kept".to_owned())));
+            let (answer, conversation) = agent.ask(("b1", "Telegram"), "", "hi", Some("gone".to_owned())).await;
             assert_eq!(answer, "new");
             let conversation = conversation.unwrap();
             assert_eq!((conversation.len(), conversation.split('-').map(str::len).collect::<Vec<_>>()), (36, vec![8, 4, 4, 4, 12]));
             assert_eq!(std::fs::metadata(folder.path().join("agent")).unwrap().permissions().mode() & 0o777, 0o700);
             let failing = agent_on(folder.path(), "echo 'not signed in' >&2; exit 1");
-            assert_eq!(failing.ask("b1", "", "hi", Some("kept".to_owned())).await, ("failed".to_owned(), Some("kept".to_owned())));
+            assert_eq!(failing.ask(("b1", "Telegram"), "", "hi", Some("kept".to_owned())).await, ("failed".to_owned(), Some("kept".to_owned())));
         })
         .await;
     }
@@ -1306,7 +1306,7 @@ mod claude {
             let folder = tempfile::tempdir().unwrap();
             let runs = folder.path().join("runs");
             let agent = agent_on(folder.path(), &format!("echo run >> {}; exec sleep 600", runs.display()));
-            let (answer, ()) = tokio::join!(agent.ask("b1", "", "hi", Some("kept".to_owned())), async {
+            let (answer, ()) = tokio::join!(agent.ask(("b1", "Telegram"), "", "hi", Some("kept".to_owned())), async {
                 while !runs.exists() {
                     tokio::time::sleep(Duration::from_millis(10)).await;
                 }
@@ -1327,7 +1327,7 @@ mod claude {
             let agent = agent_on(folder.path(), &format!("touch {}; sleep 60; echo '{{\"result\":\"late\"}}'", started.display()));
             let answer = tokio::task::spawn_local({
                 let agent = agent.clone();
-                async move { agent.ask("b1", "", "hello", None).await }
+                async move { agent.ask(("b1", "Telegram"), "", "hello", None).await }
             });
             while !started.exists() {
                 tokio::time::sleep(Duration::from_millis(10)).await;

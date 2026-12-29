@@ -9,7 +9,7 @@ use shared::automation::triggers::is_restricted;
 use shared::lists::session_names::is_numbered_name;
 use shared::types::{
     ConversationPlace, Effort, FolderCode, ImageUpload, LoggedEvent, MergeState, OfficeEvent, OwnMessage, PermissionMode, ProviderCapability, SessionInfo, SessionOptions,
-    SpawnedPolicy, Trust, WorkerCli,
+    SessionSender, SpawnedPolicy, Trust, WorkerCli,
 };
 use tokio::task::spawn_local;
 
@@ -18,7 +18,7 @@ use crate::agents::specs::labels::agent_label;
 use crate::agents::specs::limit_question::random_id;
 use crate::base::text;
 use crate::files::guard::trust::{folder_code, runs_code, trusted_in_claude_code};
-use crate::git::worktrees::{borrowed_place, folder_repo, kept_branch_of, project_of};
+use crate::git::worktrees::{borrowed_place, folder_repo, kept_branch_of, kept_folder_of, project_of};
 use crate::i18n::st;
 use crate::sessions::manager::{Refused, SessionManager, Started};
 use crate::sessions::session::{Session, new_session_info};
@@ -108,6 +108,10 @@ impl SessionManager {
     pub async fn create(&self, options: SessionOptions, started: Started) -> Result<SessionInfo, Refused> {
         if self.stopping() {
             return Err(Refused::Said(st().sessions.stopping_no_create.to_owned()));
+        }
+        let run = started.run.clone().or_else(|| self.run_of(started.spawned_by.as_deref()?));
+        if let Some(refused) = run.as_deref().and_then(|run| self.run_refusal(run)) {
+            return Err(Refused::Said(refused));
         }
         let cwd = self.allowed(&options.cwd).ok_or_else(|| Refused::Said(st().sessions.outside_roots.to_owned()))?;
         // a folder running code of its own (hooks, MCP servers, settings) needs the user's word once (see trust.rs)
@@ -211,8 +215,8 @@ impl SessionManager {
         info.account = Some(account).filter(|account| !account.is_empty() && self.deps.accounts().is_some_and(|accounts| accounts.has(account)));
         let log = self.open_log(&id).await;
         let session = self.insert(info, log);
-        if let Some(caps) = started.caps {
-            session.limit(caps.cost, caps.minutes);
+        if let Some(run) = run.or_else(|| started.caps.map(|_| id.clone())) {
+            self.count_in_run(&session, &run, started.caps);
         }
         if resume.is_none() {
             self.state.borrow_mut().awaiting_tag.insert(id.clone());
@@ -243,7 +247,13 @@ impl SessionManager {
         // was switched off with its branch kept gets that branch's worktree back
         let repo = if options.isolate.is_some() || resume.is_some() { folder_repo(Path::new(&cwd)).await.ok().flatten() } else { None };
         let kept = match (&resume, &repo) {
-            (Some(resume), Some(repo)) => kept_branch_of(Path::new(&repo.root), resume).await.ok().flatten(),
+            (Some(resume), Some(repo)) => {
+                let folder = kept_folder_of(Path::new(&repo.root), resume).await.ok().flatten().filter(|(folder, ..)| !self.is_taken(folder));
+                match folder {
+                    Some((folder, branch, note)) => Some((Some(folder), branch, note)),
+                    None => kept_branch_of(Path::new(&repo.root), resume).await.ok().flatten().map(|(branch, note)| (None, branch, note)),
+                }
+            }
             _ => None,
         };
         // Claude Desktop's goes on in its worktree, or on its branch in a folder made again; else in the main folder, its
@@ -286,10 +296,10 @@ impl SessionManager {
                 manager.remote_by_default(&session);
             }
         };
-        if let (Some((branch, note)), Some(repo)) = (kept, repo.clone()) {
+        if let (Some((folder, branch, note)), Some(repo)) = (kept, repo.clone()) {
             let manager = self.rc();
             spawn_local(async move {
-                manager.revive_worktree(&id, repo, &branch, note.base).await;
+                manager.revive_worktree(&id, repo, folder, &branch, note.base).await;
                 remote(session);
             });
         } else if let (Some(borrowed), Some(repo)) = (borrowed, repo.clone()) {
@@ -297,7 +307,7 @@ impl SessionManager {
             spawn_local(async move {
                 match borrowed.root {
                     Some(root) => manager.borrow_worktree(&id, repo, root, &borrowed.branch, desktop_base).await,
-                    None => manager.revive_worktree(&id, repo, &borrowed.branch, desktop_base).await,
+                    None => manager.revive_worktree(&id, repo, None, &borrowed.branch, desktop_base).await,
                 }
                 remote(session);
             });
@@ -416,6 +426,9 @@ impl SessionManager {
             }
         }
         let session = self.insert(info, log);
+        if source.from_run {
+            self.count_copy(&source.id, &session);
+        }
         self.publish_new(&session);
         if from.is_some() {
             session.forked_from(&source.id, &title);
@@ -430,6 +443,10 @@ impl SessionManager {
 
     pub fn send(&self, id: &str, message: &str, images: Vec<ImageUpload>, files: Vec<String>, quiet: bool) -> Result<(), String> {
         self.send_by(id, message, quiet, |session| session.send(message, images, files, quiet))
+    }
+
+    pub fn send_from(&self, id: &str, sender: SessionSender, message: &str) -> Result<(), String> {
+        self.send_by(id, message, false, |session| session.send_from(sender, message))
     }
 
     /// [`send`](Self::send) for what a page's user typed (`Session::send_typed`).

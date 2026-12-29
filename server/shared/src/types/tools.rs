@@ -303,11 +303,10 @@ pub struct ModSettings {
 
 // ── Messengers ──────────────────────────────────────────────────────────────
 
-words! { enum MessengerKind { Telegram = "telegram" } }
-words! { enum SoonMessenger { Slack = "slack", Discord = "discord" } }
+words! { enum MessengerKind { Telegram = "telegram", Discord = "discord", Slack = "slack" } }
 words! { enum MessengerProblem { Token = "token", Elsewhere = "elsewhere", Network = "network", Chat = "chat" } }
 words! { enum FollowMode { Follow = "follow", Unfollow = "unfollow", Mute = "mute" } }
-words! { enum MessengerError { Token = "token", Model = "model", TooMany = "tooMany", Unknown = "unknown" } }
+words! { enum MessengerError { Token = "token", AppToken = "appToken", Model = "model", TooMany = "tooMany", Unknown = "unknown" } }
 
 /// A bot as the page sees it: never its token.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -317,6 +316,12 @@ pub struct Messenger {
     pub kind: MessengerKind,
     pub name: String,
     pub username: Option<String>,
+    /// where the user adds it to a server, once Discord said it
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub install: Option<String>,
+    /// where the user opens its private chat
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<String>,
     pub linked: bool,
     /// whoever sends it first gets the bot's chat
     pub link_code: Option<Secret>,
@@ -329,9 +334,15 @@ pub struct Messenger {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MessengerInput {
+    /// absent: Telegram
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<MessengerKind>,
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub token: Option<Secret>,
+    /// the second key of a Slack app, which opens its socket
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_token: Option<Secret>,
     pub all_sessions: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mark_relayed: Option<bool>,
@@ -414,6 +425,8 @@ pub struct StoredKey {
     /// its value cannot be opened on this computer any more
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unreadable: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unsaved: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_used: Option<LastUsed>,
 }

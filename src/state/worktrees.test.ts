@@ -83,8 +83,8 @@ describe('the cleaning panel', () => {
   it('checks the merged branches nobody works on, and says what the others would lose', () => {
     const checked = checkedByDefault(lines);
     assert.deepEqual([...checked].map((key) => key.split('\u0000')[0]), ['os/zoe-hero', 'os/hugo-migration']);
-    assert.deepEqual(loss(lines, checked), { commits: 0, files: 0 });
-    assert.deepEqual(loss(lines, new Set([...checked, keyOf(lines[3]), keyOf(lines[4])])), { commits: 2, files: 4 });
+    assert.deepEqual(loss(lines, checked), { commits: 0, files: 0, unknown: false });
+    assert.deepEqual(loss(lines, new Set([...checked, keyOf(lines[3]), keyOf(lines[4])])), { commits: 2, files: 4, unknown: false });
   });
 
   it('a worktree still in use (Claude Code in a terminal) is locked, and never checked', () => {

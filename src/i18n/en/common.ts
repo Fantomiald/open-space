@@ -237,6 +237,8 @@ export const common: Dictionary['common'] = {
     claudeMissing: 'No agent ready on this computer: install Claude Code, Codex or another agent to start sessions.',
     claudeMissingAgents: (names: string) => `Claude Code can’t be found on this computer: sessions run on ${names}. What needs Claude Code (its accounts, usage and tags) stays off.`,
     notConnected: 'Not connected to the server: try again in a moment.',
+    messageBack: 'The connection dropped while sending: your message is back in its field. Check that it did not go already.',
+    notConfirmed: 'The connection dropped: your last action may not have gone through.',
     notFromPhone: 'Not allowed from a phone.',
     notOnMachine: (name: string) => `Not from here on ${name}: do it there.`,
     machineOffline: (name: string) => `${name} is not connected: nothing was sent.`,

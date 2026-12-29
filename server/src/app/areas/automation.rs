@@ -237,6 +237,26 @@ impl Automation {
         }
     }
 
+    fn run_of_pipeline(&self, run_id: &str) -> String {
+        self.teams.automaton_run_of(run_id).unwrap_or_else(|| run_id.to_owned())
+    }
+
+    pub async fn reopen_for_user(&self, run_id: &str) -> Result<(), String> {
+        let spent = |run: String| self.hub.app()?.sessions.manager.run_refusal(&run);
+        if self.teams.automaton_run_of(run_id).and_then(spent).is_some() {
+            self.teams.leave_automaton_run(run_id);
+        }
+        self.teams.reopen(run_id).await
+    }
+
+    pub fn end_launched_by(&self, run: &str) {
+        let launched = |id: &str| self.teams.automaton_run_of(id).as_deref() == Some(run);
+        let ids: Vec<String> = self.teams.all_runs().iter().filter(|run| run.borrow().ended != Some(true)).map(|run| run.borrow().id.clone()).collect();
+        for id in ids.iter().filter(|id| launched(id)) {
+            self.teams.end(id);
+        }
+    }
+
     pub async fn rest_team_sessions(&self, ids: &[String]) {
         let Some(app) = self.hub.app() else { return };
         for id in ids {
@@ -562,7 +582,7 @@ impl Area for Automation {
                 }
             }
             M::ReopenTeamRun { run_id } => {
-                if let Err(text) = teams.reopen(&run_id).await {
+                if let Err(text) = self.reopen_for_user(&run_id).await {
                     self.hub.send(&from.page, OwnMessage::Toast { kind: ToastKind::Error, text, r#ref: None, back: None });
                 }
             }
@@ -633,7 +653,7 @@ fn whole_triggers_file(data: &Path) -> bool {
     }
 }
 
-fn no_tune() -> RunTune {
+pub(super) fn no_tune() -> RunTune {
     RunTune { model: None, effort: None, provider: None }
 }
 
@@ -845,7 +865,7 @@ impl TriggerHost for Host {
             let run = run.borrow();
             (run.id.clone(), run.ended != Some(true))
         };
-        let spent = teams.sessions_of_run(&id).iter().map(|session| app.sessions.manager.spent(session)).sum();
+        let spent = app.sessions.manager.spent_by_run(&id);
         Some(TriggerPipelineRun { open, working: teams.is_working(&id), spent })
     }
 
@@ -853,7 +873,9 @@ impl TriggerHost for Host {
         let Some(app) = self.app() else { return };
         let Some((run, _)) = app.automation.teams.run_of(lead_session_id) else { return };
         let id = run.borrow().id.clone();
-        let sessions = app.automation.teams.end(&id);
+        let mut sessions = app.automation.teams.end(&id);
+        let more = app.sessions.manager.sessions_of_run(&id).into_iter().filter(|session| !sessions.contains(session)).collect::<Vec<_>>();
+        sessions.extend(more);
         spawn_local(async move { app.automation.rest_team_sessions(&sessions).await });
     }
 
@@ -940,12 +962,14 @@ impl teams::TeamsHost for Host {
                     let mut allowed_tools: Vec<String> = TEAM_TOOLS.iter().map(|tool| format!("mcp__{MCP_SERVER_NAME}__{tool}")).collect();
                     allowed_tools.extend(asked.allowed_tools.unwrap_or_default());
                     let copy = asked.copy.map(|copy| Num(copy as f64));
+                    let counted_in = app.automation.run_of_pipeline(&asked.run.id);
                     let started = Started {
                         team: Some(TeamTag { run_id: asked.run.id.clone(), team_id: asked.team.id, name: asked.team.name, member: asked.member, agent: asked.agent, copy }),
                         allowed_tools,
                         role: asked.role,
                         restrict: asked.restrict,
                         provider: asked.provider,
+                        run: Some(counted_in),
                         ..Started::default()
                     };
                     let id = start_unattended(&app, options, started).await?;
@@ -1301,7 +1325,7 @@ impl AutomataDeps for Host {
 }
 
 impl Hooks for Host {
-    fn run(&self, id: String, token: Secret, body: String) -> LocalBoxFuture<'static, HookOutcome> {
+    fn run(&self, id: String, token: Secret, body: String, delivery: Option<String>) -> LocalBoxFuture<'static, HookOutcome> {
         let Some(app) = self.app() else { return ready(HookOutcome::Unknown).boxed_local() };
         let triggers = app.automation.triggers();
         let Some(trigger) = triggers.hook(&id, token.expose()) else { return ready(HookOutcome::Unknown).boxed_local() };
@@ -1313,7 +1337,7 @@ impl Hooks for Host {
             Ok(choices) => choices,
             Err(why) => return ready(HookOutcome::Refused(why)).boxed_local(),
         };
-        let fired: LocalBoxFuture<'static, TriggerRun> = triggers.fire(&trigger.id, TriggerRunSource::Webhook, Some(body), no_tune(), choices);
+        let fired: LocalBoxFuture<'static, TriggerRun> = triggers.deliver(&trigger.id, body, choices, delivery);
         async move {
             let outcome: TriggerRunOutcome = fired.await.outcome;
             HookOutcome::Run(outcome)
@@ -1467,7 +1491,7 @@ mod tests {
             let (from, _screen) = page(&app).await;
             let trigger = saved_trigger(&app, &from, &folder).await;
             let web = app.automation.web().unwrap();
-            let call = |id: &str, token: &str| web.run(id.to_owned(), Secret::from(token.to_owned()), String::new());
+            let call = |id: &str, token: &str| web.run(id.to_owned(), Secret::from(token.to_owned()), String::new(), None);
             assert!(matches!(call("nobody", trigger.token.expose()).await, HookOutcome::Unknown));
             assert!(matches!(call(&trigger.id, "wrong").await, HookOutcome::Unknown));
             assert!(app.automation.triggers().recent_runs().is_empty());
@@ -1497,7 +1521,7 @@ mod tests {
             says(&app, &from, ClientMessage::SaveTrigger { id: None, trigger: Box::new(trigger) }).await;
             let trigger = app.automation.triggers().list().pop().unwrap();
             let body = json!({ "members": [{ "name": "Ada", "account": "API" }] }).to_string();
-            let answer = app.automation.web().unwrap().run(trigger.id.clone(), Secret::from(trigger.token.expose().to_owned()), body).await;
+            let answer = app.automation.web().unwrap().run(trigger.id.clone(), Secret::from(trigger.token.expose().to_owned()), body, None).await;
             let refused = match answer {
                 HookOutcome::Refused(why) => why,
                 _ => String::new(),

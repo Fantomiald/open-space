@@ -59,6 +59,21 @@ test('a new page is told what the server has', LIMIT, async (t) => {
     { roots: ['<root>/work'], sessions: [], onboarded: true, rootsLocked: true, found: true, version: '2.1.337' });
 });
 
+test('a message sent again after a lost connection is said taken and goes once', LIMIT, async (t) => {
+  const { server, page, id } = await opened(t);
+  const { boot } = await page.wait('hello');
+  const message = { t: 'send' as const, sessionId: id, text: 'hello', mid: '00000000-0000-4000-8000-000000000001' };
+  await page.wait('took', { mid: message.mid }, page.send(message));
+  await page.wait('ev', { sessionId: id, ev: state('wait') }, page.messages.findIndex((each) => each.t === 'took'));
+  page.close();
+  const back = await server.connect();
+  assert.equal((await back.wait('hello')).boot, boot, 'the same run of the server');
+  await back.wait('took', { mid: message.mid }, back.send(message));
+  back.send({ t: 'log', sessionId: id, after: 0 });
+  const { events: log } = await back.wait('log', { sessionId: id });
+  assert.equal(log.filter(({ ev }) => ev.k === 'start').length, 1);
+});
+
 test('a session is made, takes a message and tells the turn', LIMIT, async (t) => {
   const { server, page, session, id } = await opened(t);
   assert.deepEqual(server.stable({ cwd: session.cwd, state: session.state, turns: session.turns, resumable: session.resumable, permissionMode: session.permissionMode }),

@@ -52,7 +52,8 @@ impl SessionManager {
             let name = if row.branch.is_empty() { row.folder.clone().unwrap_or_default() } else { row.branch.clone() };
             let session = self.session_on(&root, row);
             // what the user agreed to lose is what they saw: new commits or more changes since are not part of it
-            let changed = !row.merged && (row.head != wanted.head || row.dirty.0 > wanted.dirty.0);
+            let unseen = row.local_files.iter().any(|file| !wanted.local_files.contains(file)) || (row.unread && !wanted.unread);
+            let changed = !row.merged && (row.head != wanted.head || row.dirty.0 > wanted.dirty.0 || unseen);
             if row.in_use || changed || session.as_ref().is_some_and(|session| is_busy(&session.snapshot()) || session.is_preparing()) {
                 failed.push(name);
                 continue;

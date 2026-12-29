@@ -215,10 +215,15 @@ impl Mods {
     }
 
     /// A mod and the session that writes it, for the page and the MCP tools.
-    pub async fn make_mod(&self, request: &str, background: bool, from_run: bool) -> Result<(ModInfo, String), String> {
+    pub async fn make_mod(&self, request: &str, background: bool, by_run: Option<&str>) -> Result<(ModInfo, String), String> {
         let app = self.hub.app().ok_or_else(|| "the app is stopping".to_owned())?;
         let made = self.mods()?.create(request).map_err(|error| error.to_string())?;
-        let started = Started { afterwards: background.then_some(SpawnedPolicy::Hide), from_run, ..Started::default() };
+        let started = Started {
+            afterwards: background.then_some(SpawnedPolicy::Hide),
+            from_run: by_run.is_some(),
+            run: by_run.and_then(|session| app.sessions.manager.run_of(session)),
+            ..Started::default()
+        };
         match app.sessions.start_session(options(made.folder.clone(), (st().mods.request)(request)), started).await {
             Ok((session, _)) => Ok((made, session.id)),
             Err(Refused::Said(why)) => Err(why),
@@ -296,7 +301,7 @@ impl Area for Mods {
         use ClientMessage as M;
         match message {
             M::CreateMod { text, background } => {
-                let (made, session_id) = self.make_mod(&text, background, false).await?;
+                let (made, session_id) = self.make_mod(&text, background, None).await?;
                 self.hub.send(&from.page, OwnMessage::ModCreated { id: made.id, session_id });
             }
             M::InstallMod { entry, another } => drop(self.install_mod(&entry, another)?),

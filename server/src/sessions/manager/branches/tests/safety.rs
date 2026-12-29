@@ -110,7 +110,7 @@ async fn cleaning_leaves_a_branch_that_got_work_since() {
         let seen = rows.into_iter().find(|row| row.branch == server.worktree(&id).branch).expect("listed");
         assert!(seen.merged);
         commit(server.worktree(&id).root, "pay.ts", "pay\n");
-        let chosen = CleanedBranch { branch: seen.branch.clone(), folder: seen.folder.clone(), head: seen.head.clone(), dirty: seen.dirty };
+        let chosen = CleanedBranch { branch: seen.branch.clone(), folder: seen.folder.clone(), head: seen.head.clone(), dirty: seen.dirty, local_files: Vec::new(), unread: false };
         assert_eq!(server.manager.clean_branches(&folder, &[chosen]).await, Ok(vec![seen.branch.clone()]));
         assert!(exists(seen.folder.expect("its folder")));
         assert_eq!(git(&repo, &["log", "-1", "--format=%s", &seen.branch]), "change pay.ts");

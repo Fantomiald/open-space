@@ -65,7 +65,7 @@ pub fn upload_name(raw: &str) -> String {
 }
 
 /// Changes the date of a file or a folder.
-fn set_modified(path: &Path, at: SystemTime) -> io::Result<()> {
+pub fn set_modified(path: &Path, at: SystemTime) -> io::Result<()> {
     let mut options = OpenOptions::new();
     options.read(true);
     #[cfg(windows)]
