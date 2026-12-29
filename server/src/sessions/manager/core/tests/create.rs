@@ -4,8 +4,8 @@ use serde_json::json;
 use shared::types::{ImageUpload, OfficeEvent, OwnMessage};
 
 use super::*;
-use crate::files::guard::attachments::is_attachment_name;
-use crate::files::guard::uploads::save_upload;
+use crate::files::guard::attachments::{attachments_folder, is_attachment_name, save_attachment, sweep_attachments};
+use crate::files::guard::uploads::{save_upload, sweep_uploads, uploads_folder};
 use crate::i18n::st;
 use crate::sessions::manager::Refused;
 use crate::sessions::store::conversations::project_folder;
@@ -509,6 +509,32 @@ async fn an_old_session_switched_off_keeps_its_thread() {
     .await;
 }
 
+/// a sweep that read the logs before a message was sent does not take what the message carries
+#[tokio::test]
+async fn what_is_sent_during_a_sweep_is_kept() {
+    local(async {
+        let world = World::new();
+        let server = world.server();
+        server.init().await;
+        let id = server.create(json!({ "cwd": world.a(), "name": "Zard", "text": "un" })).await.id;
+        server.process(0).emit(init("c0"));
+        let data = world.path("data");
+        let (uploads, pictures) = (uploads_folder(&data), attachments_folder(&data));
+        let file = save_upload(&uploads, "prices.csv", b"a;b\n").unwrap();
+        let image: ImageUpload = serde_json::from_value(json!({ "mediaType": "image/png", "data": "iVBORw0KGgo=" })).unwrap();
+        let picture = pictures.join(save_attachment(&pictures, &image).unwrap());
+        days_ago(uploads.join(&file).parent().unwrap(), 2);
+        days_ago(&picture, 2);
+        server.manager.send(&id, "regarde", vec![image], vec![file.clone()], false).unwrap();
+        let (read_before, now) = (HashSet::new(), crate::base::now_ms());
+        sweep_uploads(&uploads, &read_before, now).await.unwrap();
+        sweep_attachments(&pictures, &read_before, now, &read_before).await.unwrap();
+        assert_eq!((uploads.join(&file).exists(), picture.exists()), (true, true));
+        server.manager.shutdown().await;
+    })
+    .await;
+}
+
 /// the file of a message still waiting is not swept, even past its grace
 #[tokio::test]
 async fn a_file_of_a_waiting_message_is_kept() {
@@ -519,12 +545,17 @@ async fn a_file_of_a_waiting_message_is_kept() {
         let id = server.create(json!({ "cwd": world.a(), "name": "Zard", "text": "un" })).await.id;
         let other = server.create(json!({ "cwd": world.a(), "name": "Tom", "text": "deux" })).await.id;
         server.process(0).emit(init("c0"));
+        while server.manager.state.borrow().sweeping {
+            super::wait(10).await;
+        }
         let (waiting, unused) = ("data/uploads/dddddddddddddddd", "data/uploads/eeeeeeeeeeeeeeee");
         for folder in [waiting, unused] {
             world.write(&format!("{folder}/prices.csv"), "a;b\n");
-            days_ago(&world.path(folder), 2);
         }
         server.manager.send(&id, "regarde", Vec::new(), vec!["dddddddddddddddd/prices.csv".to_owned()], false).unwrap();
+        for folder in [waiting, unused] {
+            days_ago(&world.path(folder), 2);
+        }
         server.manager.forget(&other, None).await.unwrap();
         for _ in 0..300 {
             if !world.path(unused).exists() {

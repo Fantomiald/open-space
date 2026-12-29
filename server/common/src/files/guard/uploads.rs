@@ -103,6 +103,13 @@ pub fn upload_path(folder: &Path, id: &str) -> Option<PathBuf> {
     resolve_inside(folder, id).filter(|real| real.is_file()).map(|_| folder.join(id))
 }
 
+pub fn renew_upload(folder: &Path, id: &str) -> io::Result<()> {
+    match upload_path(folder, id).as_deref().and_then(Path::parent) {
+        Some(directory) => set_modified(directory, SystemTime::now()),
+        None => Ok(()),
+    }
+}
+
 /// How long ago a path changed; a link counts as itself.
 pub(super) fn age_ms(path: &Path, now: i64) -> io::Result<i64> {
     let modified = fs::symlink_metadata(path)?.modified()?;
