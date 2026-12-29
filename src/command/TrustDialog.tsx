@@ -7,7 +7,7 @@ import { Modal } from './Modal.tsx';
 
 /**
  * Asked before the first session in a folder that runs code of its own (hooks, MCP servers, settings) and was never trusted,
- * here or in Claude Code: Claude Code asks this in a terminal, but not when Snowkite runs it (server/src/files/guard/trust.rs). Another
+ * here or in Claude Code: Claude Code asks this in a terminal, but not when Snowkite runs it (server/common/src/files/guard/trust.rs). Another
  * agent only runs in a trusted folder: without trust, the session starts on Claude, and the dialog says so.
  */
 export function TrustDialog() {

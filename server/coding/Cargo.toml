@@ -1,0 +1,44 @@
+# The coding agents and what they work on: Claude Code, the other agents, git.
+[package]
+name = "coding"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# what the tests of the crates above need of this one; only their dev-dependencies turn it on
+testing = []
+
+[dependencies]
+common = { path = "../common" }
+shared = { path = "../shared" }
+
+agent-client-protocol-schema.workspace = true
+base64.workspace = true
+fancy-regex.workspace = true
+futures-util.workspace = true
+jiff.workspace = true
+ring.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+unicode-normalization.workspace = true
+url.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+[dev-dependencies]
+common = { path = "../common", features = ["testing"] }
+# time is paused and moved by hand
+tokio = { version = "1", features = ["test-util"] }

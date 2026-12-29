@@ -1,6 +1,6 @@
 use super::*;
 use crate::keys::key_file::KeyFile;
-use crate::keys::vault::tests::entry;
+use crate::keys::vault::testing::entry;
 use serde_json::json;
 use shared::types::{ModEnvValue, ModIcon};
 use std::cell::Cell;

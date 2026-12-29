@@ -224,7 +224,7 @@ function BrowserPane({ session, lane, children }: { session: SessionInfo; lane: 
 }
 
 /**
- * The page of one browser of the session as its pictures come (server/src/browser/), and the user's clicks, scrolls and
+ * The page of one browser of the session as its pictures come (server/drivers/src/browser/), and the user's clicks, scrolls and
  * keys passed on to it. The same browser its Playwright tools drive, so both see what the other does.
  */
 export function BrowserScreen({ session, lane }: { session: SessionInfo; lane: number }) {

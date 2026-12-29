@@ -72,7 +72,7 @@ pub fn carry_over() {
     let var = |name: &str| std::env::var_os(name);
     let Ok(exe) = std::env::current_exe() else { return };
     let Some((old, new)) = places(&exe, &var) else { return };
-    // the address the page was at, as server/src/base/config.rs picks it
+    // the address the page was at, as server/common/src/base/config.rs picks it
     let port = var("PORT").and_then(|port| port.to_str()?.parse().ok()).filter(|port| *port > 0).unwrap_or(4848);
     if let Some(line) = carry(&old, &new, port) {
         say(&line);

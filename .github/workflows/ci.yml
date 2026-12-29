@@ -55,7 +55,11 @@ jobs:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
       - run: npm run build
-      # npm test leaves contract/ out on Windows (scripts/server.ts): run here, on the program its Rust tests built
+      # npm test leaves contract/ out on Windows (scripts/server.ts): run here, on the program as it ships. The one its
+      # Rust tests left has the `testing` feature of its crates on
+      - name: Build the program (Windows)
+        if: runner.os == 'Windows'
+        run: cargo build --locked --manifest-path server/Cargo.toml
       - name: Contract tests (Windows)
         if: runner.os == 'Windows'
         run: node --test "contract/**/*.test.ts"

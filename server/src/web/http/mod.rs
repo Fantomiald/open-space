@@ -51,6 +51,8 @@ use crate::messengers::telegram::voice::Transcriber;
 use crate::web::security::{AccessPolicy, HostKind, Principal, host_allowed, host_kind, origin_allowed, parse_request_url, principal_of};
 use sides::{Browsers, Computer, Devices, Hooks, MachineCaller, MachineFiles, Mcp, Mods, Secrets, Simulators, Tools};
 
+pub(crate) use crate::base::net::decode_uri_component;
+
 pub use socket::{Client, Connection};
 
 /// What answers with a file or a stream that may last: cut when its device is unlinked.
@@ -238,18 +240,6 @@ impl Call {
     async fn read_text(&mut self, max: usize) -> Result<String, Stop> {
         Ok(String::from_utf8_lossy(&self.read(max).await?).into_owned())
     }
-}
-
-/// `decodeURIComponent`: None where it would throw.
-pub(crate) fn decode_uri_component(text: &str) -> Option<String> {
-    let mut parts = text.split('%');
-    let mut bytes = parts.next().unwrap_or_default().as_bytes().to_vec();
-    for part in parts {
-        let hex = part.get(..2).filter(|hex| hex.bytes().all(|digit| digit.is_ascii_hexdigit()))?;
-        bytes.push(u8::from_str_radix(hex, 16).ok()?);
-        bytes.extend_from_slice(&part.as_bytes()[2..]);
-    }
-    String::from_utf8(bytes).ok()
 }
 
 /// A request's address as the log keeps it (Settings > Logs, the console): its first segment alone. What follows may be

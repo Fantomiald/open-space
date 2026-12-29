@@ -29,7 +29,7 @@ use crate::screens::shared::media::{Kind, Original, Source, Viewed, open};
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
-/// Files a message takes besides its pictures, as on the server (server/src/files/guard/uploads.rs).
+/// Files a message takes besides its pictures, as on the server (server/common/src/files/guard/uploads.rs).
 pub(super) const MAX_FILES: usize = 10;
 /// How often an answer is looked for.
 const LOOK: Duration = Duration::from_millis(30);

@@ -20,7 +20,7 @@ use super::link::{Link, Trouble};
 /// How long a transfer may stay silent: nothing is limited in all, a slow link takes what it takes.
 const SILENCE: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 120 });
 
-/// The largest file the server takes (`MAX_UPLOAD_BYTES`, server/src/files/guard/uploads.rs), and the largest one read back.
+/// The largest file the server takes (`MAX_UPLOAD_BYTES`, server/common/src/files/guard/uploads.rs), and the largest one read back.
 pub const MAX_UPLOAD_BYTES: u64 = 200 << 20;
 
 #[derive(Debug, PartialEq)]
@@ -45,7 +45,7 @@ pub struct Uploaded {
     pub size: u64,
 }
 
-/// The largest app the server takes, all its files together (`MAX_APP_BYTES`, server/src/simulators/apps/dropped.rs).
+/// The largest app the server takes, all its files together (`MAX_APP_BYTES`, server/drivers/src/simulators/apps/dropped.rs).
 pub const MAX_APP_BYTES: u64 = 1 << 30;
 /// How many files of an app leave at once.
 const SENT_AT_ONCE: usize = 6;
