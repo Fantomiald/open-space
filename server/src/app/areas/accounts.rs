@@ -1907,12 +1907,14 @@ mod tests {
         let script = folder.join("claude");
         std::fs::write(folder.join("version"), "1.0.0").unwrap();
         std::fs::write(folder.join("account.json"), account).unwrap();
+        let written = folder.join("claude.sh");
         std::fs::write(
-            &script,
+            &written,
             format!("#!/bin/sh\nhere=$(dirname \"$0\")\ncase \"$1 $2\" in\n\"--version \") echo \"$(cat \"$here/version\") (Claude Code)\";;\n\"auth status\") {status};;\n\"auth \"*) ;;\n*) exec cat >/dev/null;;\nesac\n"),
         )
         .unwrap();
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::set_permissions(&written, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(std::process::Command::new("cp").arg("-p").args([&written, &script]).status().unwrap().success());
         app.hub.set_claude(ClaudeBinary { path: script.to_string_lossy().into_owned(), version: "1.0.0".to_owned() });
     }
 
