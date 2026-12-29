@@ -21,6 +21,8 @@ describe('what Settings > Logs may show', () => {
       ['a GitHub token', 'remote: ghp_ABCDEFGHIJKLMNOPQRSTuvwxyz0123 denied', 'ghp_ABCDEFGHIJKLMNOPQRSTuvwxyz0123'],
       ['a GitHub fine-grained token', 'github_pat_11ABCDEFG0abcdefghij_klmnop', 'github_pat_11ABCDEFG0abcdefghij_klmnop'],
       ['a Telegram bot token', 'POST https://api.telegram.org/bot123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw/sendMessage', '123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw'],
+      ['a Discord bot token', `refused ${'M'.repeat(26)}.Gabcde.${'x'.repeat(38)}`, `Gabcde.${'x'.repeat(38)}`],
+      ['a Slack app token', 'refused xapp-1-A0123-456-abcdef', 'xapp-1-A0123-456-abcdef'],
       ['an AWS key', 'using AKIAIOSFODNN7EXAMPLE', 'AKIAIOSFODNN7EXAMPLE'],
       ['a JWT', 'jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl ok', 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl'],
       ['a long hex', 'key 0123456789abcdef0123456789abcdef', '0123456789abcdef0123456789abcdef'],

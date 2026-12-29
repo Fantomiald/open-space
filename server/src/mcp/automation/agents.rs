@@ -23,7 +23,7 @@ pub(super) fn list(call: &ToolCall<'_>) -> ToolResult {
 
 pub(super) async fn create(call: ToolCall<'_>) -> ToolResult {
     let calling = calling(&call);
-    if is_run(calling.as_ref()) || in_team(calling.as_ref()) {
+    if is_run(call.api, calling.as_ref()) || in_team(call.api, calling.as_ref()) {
         return Err(st().teams.mcp.not_from_team.to_owned());
     }
     let fields = parse_agent_fields(&Value::Object(call.args.clone())).ok_or_else(|| st().triggers.mcp.no_member.to_owned())?;

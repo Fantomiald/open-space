@@ -69,7 +69,8 @@ static RULES: LazyLock<Vec<(Regex, Shown)>> = LazyLock::new(|| {
         // the shapes of well-known keys
         (format!(r"{start}sk-[A-Za-z0-9_-]{{16,}}"), As(MASK)),
         (format!(r"{start}(?:ghp|gho|ghs|ghu|ghr)_[A-Za-z0-9]{{20,}}|{start}github_pat_[A-Za-z0-9_]{{20,}}"), As(MASK)),
-        (format!(r"{start}xox[abprs]-[A-Za-z0-9-]{{10,}}"), As(MASK)),
+        (format!(r"{start}(?:xox[abprs]|xapp)-[A-Za-z0-9-]{{10,}}"), As(MASK)),
+        (format!(r"{start}[MNO][A-Za-z0-9_-]{{22,28}}\.[A-Za-z0-9_-]{{6}}\.[A-Za-z0-9_-]{{27,45}}"), As(MASK)),
         (r"(?<![0-9])[0-9]{6,}:[A-Za-z0-9_-]{30,}".to_owned(), As(MASK)),
         (format!(r"{start}(?:AKIA|ASIA)[A-Z0-9]{{16}}{end}"), As(MASK)),
         (format!(r"{start}eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*"), As(MASK)),
@@ -272,6 +273,8 @@ mod tests {
             ("a GitHub token", "remote: ghp_ABCDEFGHIJKLMNOPQRSTuvwxyz0123 denied", "ghp_ABCDEFGHIJKLMNOPQRSTuvwxyz0123"),
             ("a GitHub fine-grained token", "github_pat_11ABCDEFG0abcdefghij_klmnop", "github_pat_11ABCDEFG0abcdefghij_klmnop"),
             ("a Telegram bot token", "POST https://api.telegram.org/bot123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw/sendMessage", "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw"),
+            ("a Discord bot token", "refused MMMMMMMMMMMMMMMMMMMMMMMMMM.Gabcde.xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "Gabcde.xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"),
+            ("a Slack app token", "refused xapp-1-A0123-456-abcdef", "xapp-1-A0123-456-abcdef"),
             ("an AWS key", "using AKIAIOSFODNN7EXAMPLE", "AKIAIOSFODNN7EXAMPLE"),
             ("a JWT", "jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl ok", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl"),
             ("a long hex", "key 0123456789abcdef0123456789abcdef", "0123456789abcdef0123456789abcdef"),

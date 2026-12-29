@@ -1,6 +1,6 @@
 //! Bots: what comes in and what goes out.
 //!
-//! The messengers (shared/messengers.ts) are the user's Telegram bots, kept in
+//! The messengers (shared/messengers.ts) are the user's Telegram, Discord and Slack bots, kept in
 //! OFFICE_DIR/messengers.json (readable by the user's account only: it holds their tokens, never sent to the page nor
 //! readable by a session's file tools).
 //!
@@ -12,7 +12,8 @@
 //! a pipeline waits for is told to every linked bot, followed or not, and nothing else of it.
 //! Keys are given by replying to their request with the values: the reply is deleted from the chat at once and its
 //! text only goes to the session's key store, like the box in Snowkite (never to its conversation, the agent nor the
-//! log). Any other reply to one of these messages goes to its session, files included; commands start, stop and list
+//! log). Where a bot cannot delete a message of the user (Discord, Slack), a button opens a form for them, and a reply to
+//! the request is not read. Any other reply to one of these messages goes to its session, files included; commands start, stop and list
 //! sessions and triggers; plain words go to a small agent driving Snowkite through its MCP server (`talk::agent`), which
 //! never answers a permission.
 //!
@@ -34,9 +35,10 @@ use futures_util::future::LocalBoxFuture;
 use jiff::tz::TimeZone;
 use serde_json::{Map, Value, json};
 use shared::{
-    accounts::messengers::is_messenger_id,
+    accounts::messengers::{MESSENGER_KINDS, is_messenger_id},
     types::{
-        FollowMode, LimitChoice, LimitQuestion, LoggedEvent, MessengerProblem, PermissionDecision, Question, Secret, SecretEntry, SessionInfo, SessionState, Trigger, TriggerRun,
+        FollowMode, LimitChoice, LimitQuestion, LoggedEvent, MessengerKind, MessengerProblem, PermissionDecision, Question, Secret, SecretEntry, SessionInfo, SessionState,
+        Trigger, TriggerRun,
     },
 };
 use tokio::sync::{oneshot, watch};
@@ -44,7 +46,13 @@ use tokio::sync::{oneshot, watch};
 use crate::{
     base::now_ms,
     claude::stream::diffs::WholeRequest,
-    messengers::telegram::{Telegram, voice::VoiceError},
+    messengers::{
+        chat::{Account, Id, Identity, Press, Transport},
+        discord::Discord,
+        outside::Outside,
+        slack::Slack,
+        telegram::{Telegram, voice::VoiceError},
+    },
 };
 
 /// The messages kept to route a reply to its session.
@@ -123,8 +131,29 @@ pub trait BotsHost {
 pub struct Messengers {
     host: Rc<dyn BotsHost>,
     file: PathBuf,
-    telegram: Telegram,
+    apps: Apps,
     state: RefCell<State>,
+}
+
+/// The chat apps, each with what reaches it.
+pub struct Apps {
+    telegram: Rc<dyn Transport>,
+    discord: Rc<dyn Transport>,
+    slack: Rc<dyn Transport>,
+}
+
+impl Apps {
+    pub fn new(telegram: Telegram, outside: Rc<dyn Outside>) -> Self {
+        Self { telegram: Rc::new(telegram), discord: Rc::new(Discord::new(outside.clone())), slack: Rc::new(Slack::new(outside)) }
+    }
+
+    fn of(&self, kind: &MessengerKind) -> Rc<dyn Transport> {
+        match kind {
+            MessengerKind::Discord => self.discord.clone(),
+            MessengerKind::Slack => self.slack.clone(),
+            _ => self.telegram.clone(),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -135,6 +164,8 @@ struct State {
     /// when the bots started: a session there before has its earlier mentions not sent again
     since: f64,
     problems: HashMap<String, MessengerProblem>,
+    /// what its app said of each bot
+    identities: HashMap<String, Identity>,
     /// what reads each bot, ended when it is dropped
     polling: HashMap<String, oneshot::Sender<()>>,
     /// what looks at the sessions, ended when it is dropped
@@ -190,9 +221,12 @@ type Turns = HashMap<String, Arc<tokio::sync::Mutex<()>>>;
 /// fields this server does not know are written back.
 struct Stored {
     id: String,
+    kind: MessengerKind,
     name: String,
     token: Secret,
-    chat_id: Option<i64>,
+    /// the second key of a Slack app
+    app_token: Option<Secret>,
+    chat_id: Option<Id>,
     username: Option<String>,
     link_code: Option<Secret>,
     /// when the link code was made (ms); absent in a file from before: the code is stale, and replaced
@@ -203,7 +237,7 @@ struct Stored {
     /// the agent's conversation, resumed from one message to the next
     conversation: Option<String>,
     /// the messages that asked for keys, kept on disk: a reply after a restart is deleted, never passed to the agent
-    key_requests: Option<Vec<i64>>,
+    key_requests: Option<Vec<Id>>,
     last_asked: Option<f64>,
     rest: Map<String, Value>,
 }
@@ -215,14 +249,21 @@ impl Stored {
         let text = |value: Value| if let Value::String(text) = value { Some(text) } else { None };
         let id = text(take("id")).filter(|id| is_messenger_id(id))?;
         let token = Secret::from(text(take("token"))?);
-        take("kind");
-        let chat_id = take("chatId").as_i64();
+        // one without a kind is Telegram's, one of an app this version does not know is left out
+        let kind = match take("kind") {
+            Value::String(kind) => MESSENGER_KINDS.into_iter().find(|known| known.as_str() == kind)?,
+            _ => MessengerKind::Telegram,
+        };
+        let read_id = |raw: Value| serde_json::from_value::<Id>(raw).ok();
+        let chat_id = read_id(take("chatId"));
         // only a private chat is linked (its id is positive): a group or a channel linked by an earlier version is
         // forgotten, with what the agent was told there
-        let group = chat_id.is_some_and(|id| id < 0);
+        let group = matches!(chat_id, Some(Id::Number(id)) if id < 0);
         Some(Self {
             id,
+            kind,
             token,
+            app_token: text(take("appToken")).map(Secret::from),
             name: text(take("name")).unwrap_or_default(),
             chat_id: chat_id.filter(|_| !group),
             username: text(take("username")),
@@ -232,7 +273,7 @@ impl Stored {
             mark_relayed: take("markRelayed").as_bool(),
             model: text(take("model")).unwrap_or_default(),
             conversation: text(take("conversation")).filter(|_| !group),
-            key_requests: take("keyRequests").as_array().map(|ids| ids.iter().filter_map(Value::as_i64).collect()),
+            key_requests: take("keyRequests").as_array().map(|ids| ids.iter().cloned().filter_map(read_id).collect()),
             last_asked: take("lastAsked").as_f64(),
             rest: fields,
         })
@@ -242,9 +283,12 @@ impl Stored {
         let mut fields = Map::new();
         let mut put = |name: &str, value: Value| fields.insert(name.to_owned(), value);
         put("id", json!(self.id));
-        put("kind", json!("telegram"));
+        put("kind", json!(self.kind));
         put("name", json!(self.name));
         put("token", json!(self.token.expose()));
+        if let Some(token) = &self.app_token {
+            put("appToken", json!(token.expose()));
+        }
         put("chatId", json!(self.chat_id));
         put("username", json!(self.username));
         put("linkCode", json!(self.link_code.as_ref().map(Secret::expose)));
@@ -266,6 +310,10 @@ impl Stored {
         fields.extend(self.rest.clone());
         Value::Object(fields)
     }
+
+    fn account(&self) -> Account {
+        Account { token: self.token.clone(), app_token: self.app_token.clone() }
+    }
 }
 
 /// What a button's message remembers it for.
@@ -277,14 +325,14 @@ enum Received {
     Keys(String),
 }
 
-/// A request shown in a chat: all its messages (`ids`), and the last one, with the buttons (`message_id`, 0 until all are
-/// there) and its text.
+/// A request shown in a chat: all its messages (`ids`), and the last one, with the buttons (`message_id`, None until all
+/// are there) and its text.
 #[derive(Default)]
 struct Shown {
-    chat_id: i64,
-    message_id: i64,
+    chat_id: Option<Id>,
+    message_id: Option<Id>,
     text: String,
-    ids: Vec<i64>,
+    ids: Vec<Id>,
     /// sent as written, as a Markdown link would hide its address
     raw: bool,
     /// what each of its messages is remembered for, as it arrives
@@ -295,7 +343,7 @@ struct Shown {
 
 type ShownRef = Rc<RefCell<Shown>>;
 
-/// What a button stands for. `offered`: the data of a permission's buttons, the only presses it takes.
+/// What a button stands for. `offered`: the data of the buttons of a permission or of keys, the only presses it takes.
 struct Choice {
     bot_id: String,
     session_id: String,
@@ -339,6 +387,11 @@ struct Scripted {
     run_id: String,
     bot_id: String,
     name: String,
+}
+
+/// Whether a press is under this message, in the bot's chat.
+fn pressed_under(press: &Press, chat: Option<&Id>, message: Option<&Id>) -> bool {
+    press.chat.is_some() && press.chat.as_ref() == chat && press.message.is_some() && press.message.as_ref() == message
 }
 
 /// The newest [`KEPT_REPLIES`] entries by key, the oldest forgotten first.

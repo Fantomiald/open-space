@@ -425,7 +425,7 @@ const PICTURE: Shape = Object(&[("name", Must, STORED), ("url", Must, Str), ("at
 const CHROME: Shape = Object(&[("url", Must, URL), ("title", Must, Str), ("at", Must, Num), ("picture", May, PICTURE)]);
 const LIMIT_ORIGIN: Shape = Object(&[("agent", Must, AGENT), ("backAt", May, Num)]);
 const PENDING_SWITCH: Shape = Object(&[("to", Must, AGENT), ("reason", Must, Word(&["limit", "user"]))]);
-const BRANCH_STATUS: Shape = Object(&[("ahead", Must, Num), ("behind", Must, Num), ("files", Must, Num), ("dirty", Must, Num), ("head", Must, Str)]);
+const BRANCH_STATUS: Shape = Object(&[("ahead", Must, Num), ("behind", Must, Num), ("files", Must, Num), ("dirty", Must, Num), ("head", Must, Str), ("localFiles", May, STRS)]);
 const PROBLEM: Shape = Any(&[
     Object(&[("kind", Must, Word(&["dirty", "overlap"])), ("count", Must, Num)]),
     Object(&[("kind", Must, Word(&["behind", "stopped"]))]),
@@ -739,6 +739,8 @@ const BRANCH_ROW: Shape = Object(&[
     ("head", Must, Str),
     ("ahead", Must, Num),
     ("dirty", Must, Num),
+    ("localFiles", May, STRS),
+    ("unread", May, Yes),
     ("merged", Must, Bool),
     ("claude", Must, Bool),
     ("inUse", May, Yes),
@@ -777,8 +779,14 @@ const LIMIT_QUESTION: Shape = Object(&[
 ]);
 
 const ENTRY: Shape = Object(&[("name", Must, Str), ("folder", Must, Bool)]);
-const SESSION_FILE: Shape =
-    Object(&[("path", Must, Str), ("text", Must, Nullable(&Str)), ("unreadable", May, Word(&["binary", "tooBig", "missing"])), ("version", Must, Str), ("size", May, Num)]);
+const SESSION_FILE: Shape = Object(&[
+    ("path", Must, Str),
+    ("text", Must, Nullable(&Str)),
+    ("unreadable", May, Word(&["binary", "tooBig", "missing"])),
+    ("notUtf8", May, Yes),
+    ("version", Must, Str),
+    ("size", May, Num),
+]);
 const TAB: Shape = Object(&[("id", Must, Str), ("url", Must, Str), ("title", Must, Str)]);
 const SIZE: Shape = Object(&[("width", Must, Num), ("height", Must, Num)]);
 const POINTER: Shape = Object(&[("x", Must, Num), ("y", Must, Num), ("clicks", Must, Num)]);

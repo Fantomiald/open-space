@@ -51,7 +51,7 @@ export const branches = {
     movedText: (base: string, behind: number | undefined) =>
       `${behind ? `${plural(behind, 'nouveau commit', 'nouveaux commits')} sur ${base} depuis le départ de la branche. ` : ''}La session remet sa branche à jour avant de fusionner, et règle les conflits si besoin.`,
     merged: (base: string) => `Fusionnée dans ${base}`,
-    mergedText: (folder: string, base: string) => `Le dossier de la branche est supprimé. La session continue dans ${folder}, sur ${base}.`,
+    mergedText: (folder: string, base: string) => `La session continue dans ${folder}, sur ${base}.`,
     discarded: 'Branche supprimée',
     discardedText: (branch: string, folder: string) => `${branch} et son dossier sont supprimés. La session continue dans ${folder}.`,
     kept: 'Branche gardée',
@@ -71,6 +71,7 @@ export const branches = {
     dismiss: 'Laisser',
     dismissTitle: 'La branche reste comme elle est',
   },
+  localFiles: (names: string) => `Ces fichiers n’existent que dans son dossier: ${names}.`,
   switchOff: {
     title: (name: string) => `Éteindre ${name} ?`,
     /** what the branch holds, in pieces around its name in monospace */
@@ -79,10 +80,13 @@ export const branches = {
       const parts = [commits ? `${plural(commits, 'commit non fusionné', 'commits non fusionnés')}` : '', files ? `${plural(files, 'fichier modifié non commité', 'fichiers modifiés non commités')}` : ''].filter(Boolean);
       return parts.length ? ` a ${parts.join(' et ')}.` : ' a peut-être du travail non fusionné.';
     },
+    nothing: ' n’a rien à fusionner.',
     merge: 'Fusionner puis éteindre',
     mergeText: (base: string) => `La session commit, fusionne dans ${base}, puis s’éteint`,
     keep: 'Garder la branche',
     keepText: 'Le travail reste sur la branche, le dossier est supprimé',
+    keepFolder: 'Garder la branche et le dossier',
+    keepFolderText: 'Rien n’est supprimé, le dossier garde ces fichiers',
     discard: 'Tout supprimer',
     discardText: 'Branche et dossier supprimés',
     desktop: 'Cette branche vient de Claude Desktop: la fusionner, la garder ou tout supprimer retire aussi son dossier à Desktop.',
@@ -102,6 +106,8 @@ export const branches = {
       merged: 'fusionnée',
       ahead: (count: number) => plural(count, 'commit non fusionné', 'commits non fusionnés'),
       dirty: 'modifs non commitées',
+      local: (count: number) => plural(count, 'fichier local', 'fichiers locaux'),
+      unread: 'illisible par git',
     },
     sessions: { working: 'au travail', ready: 'prête', resting: 'en veille', off: 'éteinte' },
     ahead: (count: number) => `${plural(count, 'commit', 'commits')} d’avance`,
@@ -110,6 +116,7 @@ export const branches = {
     folders: (count: number) => plural(count, 'dossier', 'dossiers'),
     clean: (count: number) => `Nettoyer ${plural(count, 'branche', 'branches')}`,
     lost: (commits: number, files: number) => [commits ? `${plural(commits, 'commit perdu', 'commits perdus')}` : '', files ? `${plural(files, 'fichier perdu', 'fichiers perdus')}` : ''].filter(Boolean).join(', '),
+    lostUnknown: 'contenu inconnu',
     failed: (names: string) => `Pas nettoyées (une session ou un terminal s’en sert, elles ont bougé depuis, ou git a refusé): ${names}`,
     check: (branch: string) => `Nettoyer ${branch}`,
     locked: 'Une session y travaille: impossible de la nettoyer.',

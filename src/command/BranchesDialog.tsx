@@ -5,7 +5,7 @@ import { useNow } from '../lib/useNow.ts';
 import { placeOf } from '../state/machines.ts';
 import { useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
-import { branchLines, checkedByDefault, keyOf, loss, type BranchLine } from '../state/worktrees.ts';
+import { branchLines, checkedByDefault, keyOf, loss, shownFiles, type BranchLine } from '../state/worktrees.ts';
 import { CheckIcon, CleanIcon, CloseIcon, BranchIcon } from './Icons.tsx';
 import { AwayNote, MachineBadge, useReach } from './MachineBadge.tsx';
 import { EmptyState } from './PrefsRow.tsx';
@@ -61,7 +61,7 @@ function BranchesPanel({ cwd, machine }: { cwd: string; machine?: string }) {
   const chosen = checked ?? new Set<string>();
   const picked = lines.filter((line) => chosen.has(keyOf(line)));
   const lost = loss(lines, chosen);
-  const losing = lost.commits > 0 || lost.files > 0;
+  const losing = lost.commits > 0 || lost.files > 0 || lost.unknown;
   const toggle = (line: BranchLine) => {
     if (line.locked) return;
     const next = new Set(chosen);
@@ -72,7 +72,7 @@ function BranchesPanel({ cwd, machine }: { cwd: string; machine?: string }) {
     if (!picked.length) return;
     setCleaning(true);
     // what was seen of each: one that got work since is left by the server
-    send({ t: 'cleanBranches', cwd, machine, branches: picked.map(({ row }) => ({ branch: row.branch, folder: row.folder, head: row.head, dirty: row.dirty })) });
+    send({ t: 'cleanBranches', cwd, machine, branches: picked.map(({ row }) => ({ branch: row.branch, folder: row.folder, head: row.head, dirty: row.dirty, localFiles: row.localFiles, unread: row.unread })) });
   };
 
   return (
@@ -111,6 +111,8 @@ function BranchesPanel({ cwd, machine }: { cwd: string; machine?: string }) {
                               : row.merged ? <span className="cp-state-pill" data-tone="merged">{words.states.merged}</span> : null}
                             {!line.locked && row.ahead > 0 && <span className="cp-state-pill" data-tone="ahead">{words.states.ahead(row.ahead)}</span>}
                             {!line.locked && row.dirty > 0 && <span className="cp-state-pill" data-tone="dirty">{words.states.dirty}</span>}
+                            {!line.locked && !!row.localFiles?.length && <span className="cp-state-pill" data-tone="dirty" title={shownFiles(row.localFiles)}>{words.states.local(row.localFiles.length)}</span>}
+                            {!line.locked && row.unread && <span className="cp-state-pill" data-tone="dirty">{words.states.unread}</span>}
                           </span>
                           <span className="cp-branches__who">{who} · {state}</span>
                         </span>
@@ -124,7 +126,7 @@ function BranchesPanel({ cwd, machine }: { cwd: string; machine?: string }) {
         {list?.failed && list.failed.length > 0 && <p className="cp-branches__failed" role="alert">{words.failed(list.failed.join(', '))}</p>}
         <footer className="cp-branches__foot">
           <span className="cp-branches__meta" data-losing={losing || undefined}>
-            {losing ? words.lost(lost.commits, lost.files) : picked.some((line) => line.row.folder) ? words.folders(picked.filter((line) => line.row.folder).length) : ''}
+            {losing ? [words.lost(lost.commits, lost.files), lost.unknown ? words.lostUnknown : ''].filter(Boolean).join(', ') : picked.some((line) => line.row.folder) ? words.folders(picked.filter((line) => line.row.folder).length) : ''}
           </span>
           {cleans && (
             <button type="button" className="cp-button" data-variant={losing ? 'danger' : 'primary'} disabled={!picked.length || cleaning} onClick={clean}>

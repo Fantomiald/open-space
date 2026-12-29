@@ -60,11 +60,11 @@ pub(super) async fn create(call: ToolCall<'_>) -> ToolResult {
         return Ok(failure(st().mods.mcp.no_request));
     }
     let itself = call.own_id().is_some() && call.string("build") != "session";
-    let automated = from_automation(call.calling().as_ref());
-    if !itself && automated && !call.api.place_for_run() {
+    let by_run = call.own_id().filter(|_| from_automation(call.calling().as_ref()));
+    if !itself && by_run.is_some() && !call.api.place_for_run() {
         return no_place();
     }
-    let made = call.api.create_mod(&request, !itself, automated).await?;
+    let made = call.api.create_mod(&request, !itself, by_run).await?;
     let (id, folder) = (made.r#mod.id, made.r#mod.folder);
     Ok(json_text(&if itself {
         json!({ "id": id, "folder": folder, "next": BUILD_IT_YOURSELF, "guide": call.api.mod_guide() })
@@ -137,11 +137,11 @@ pub(super) async fn update(call: ToolCall<'_>) -> ToolResult {
     if request.is_empty() {
         return Ok(failure(st().mods.mcp.no_request));
     }
-    let automated = from_automation(call.calling().as_ref());
-    if automated && !call.api.place_for_run() {
+    let by_run = call.own_id().filter(|_| from_automation(call.calling().as_ref()));
+    if by_run.is_some() && !call.api.place_for_run() {
         return no_place();
     }
-    Ok(match call.api.edit_mod(call.string("id"), &request, automated).await? {
+    Ok(match call.api.edit_mod(call.string("id"), &request, by_run).await? {
         Some(session) => json_text(&json!({ "sessionId": session })),
         None => failure(unknown_mod(&call.api.mods())),
     })

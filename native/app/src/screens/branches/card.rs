@@ -4,7 +4,7 @@
 use rune::{Color, Cx, El, LiveRegion, Span, Tx, col, el, rich, row, text};
 use snowkite_core::help::format::folder_name;
 use snowkite_core::protocol::{BranchAction, BranchNews, BranchStatus, ClientMessage, MergeProblem, Session, WorktreeInfo};
-use snowkite_core::state::list::worktrees::{BranchCard, branch_card, branch_signature};
+use snowkite_core::state::list::worktrees::{BranchCard, branch_card, branch_signature, shown_files};
 use snowkite_core::state::thread::Kind;
 use snowkite_core::words::t;
 
@@ -157,6 +157,9 @@ fn confirm(id: &str, session: &Session, worktree: &WorktreeInfo, pending: bool, 
     let words = &t().branches.card;
     let question = (words.discard_question)(&worktree.branch);
     let mut said = format!("{question} {}", (words.discard_text)(home(session)));
+    if let Some(status) = worktree.status.as_ref().filter(|status| !status.local_files.is_empty()) {
+        said = format!("{said} {}", (t().branches.local_files)(&shown_files(&status.local_files)));
+    }
     if worktree.borrowed == Some(true) {
         said = format!("{said} {}", words.desktop);
     }

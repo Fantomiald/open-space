@@ -1,23 +1,24 @@
-//! Telegram, voice and media helpers: as much of Telegram's Bot API as the bots need, one of the two outgoing connections
+//! Telegram, voice and media helpers: as much of Telegram's Bot API as the bots need, one of the outgoing connections
 //! of Snowkite, to api.telegram.org only and only once the user added a bot. Long polling (getUpdates) brings the messages,
 //! so no public address nor tunnel is needed.
 
 mod text;
+mod transport;
 pub mod voice;
 mod wire;
 
-use std::{path::Path, rc::Rc, time::Duration};
+use std::{path::Path, rc::Rc};
 
 use bytes::Bytes;
 use hyper::StatusCode;
-use ring::rand::{SecureRandom, SystemRandom};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use shared::types::Secret;
 
+use super::chat::{file_name, multipart, read_within, with_retry};
 use crate::base::json;
 
-pub use text::{Entity, Formatted, formatted, parse_command, pieces, split};
+pub use text::{Entity, Formatted, HEADER, address_pattern, formatted, link_pattern, numbered, parse_command, pieces, split};
 pub use wire::{Https, Request, Response, Wire};
 
 /// How long a getUpdates waits for a message before answering empty, in seconds.
@@ -95,28 +96,8 @@ pub struct TelegramUpdate {
     pub callback_query: Option<TelegramCallback>,
 }
 
-/// A call that did not work: `code` 401 for a wrong token, 403 when the chat refuses the bot, 409 when another program
-/// reads the same bot, 0 when Telegram gave no answer. It never holds the bot's token.
-#[derive(Debug, Clone, PartialEq)]
-pub struct TelegramError {
-    pub code: i64,
-    pub description: String,
-    pub retry_after: Option<f64>,
-}
-
-impl TelegramError {
-    pub fn new(code: i64, description: impl Into<String>) -> Self {
-        Self { code, description: description.into(), retry_after: None }
-    }
-}
-
-impl std::fmt::Display for TelegramError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.description)
-    }
-}
-
-impl std::error::Error for TelegramError {}
+/// A call that did not work, as every chat app says it.
+pub use super::chat::ChatError as TelegramError;
 
 /// A file a message carries, and the name to keep it under.
 #[derive(Debug, Clone, PartialEq)]
@@ -148,9 +129,6 @@ pub fn attached_file(message: &TelegramMessage) -> Option<Attached> {
     Some(Attached { file: other.clone(), name })
 }
 
-const MAX_RETRIES: u32 = 3;
-const MAX_RETRY_SECONDS: f64 = 60.0;
-
 fn path(prefix: &str, token: &Secret, rest: &str) -> Secret {
     Secret::from(format!("{prefix}/bot{}/{rest}", token.expose()))
 }
@@ -172,11 +150,6 @@ fn answer(response: Response) -> Result<Value, TelegramError> {
     Ok(body["result"].take())
 }
 
-/// A value of a form, its line breaks as a browser and Node send them.
-fn form_lines(value: &str) -> String {
-    value.replace("\r\n", "\n").replace('\r', "\n").replace('\n', "\r\n")
-}
-
 /// The Bot API over a [`Wire`]. A call is given up by dropping it, its wait for `retry_after` included.
 #[derive(Clone)]
 pub struct Telegram {
@@ -195,18 +168,7 @@ impl Telegram {
     /// Sends a method, and again after the wait Telegram asks for when it says too many requests.
     async fn post(&self, token: &Secret, method: &str, content_type: String, body: Bytes) -> Result<Value, TelegramError> {
         let request = Request { post: true, path: path("", token, method), content_type: Some(content_type), body };
-        let mut attempt = 0;
-        loop {
-            let error = match self.fetch(request.clone()).await.and_then(answer) {
-                Ok(result) => return Ok(result),
-                Err(error) => error,
-            };
-            match error.retry_after {
-                Some(wait) if wait <= MAX_RETRY_SECONDS && attempt < MAX_RETRIES => tokio::time::sleep(Duration::from_secs_f64(wait.max(0.0))).await,
-                _ => return Err(error),
-            }
-            attempt += 1;
-        }
+        with_retry(async || self.fetch(request.clone()).await.and_then(answer)).await
     }
 
     /// One method of the Bot API with a JSON body.
@@ -216,12 +178,8 @@ impl Telegram {
 
     /// Sends a file of the disk to a chat.
     pub async fn send_file(&self, token: &Secret, chat: i64, file: &Path, caption: &str, reply_to: Option<i64>) -> Result<TelegramMessage, TelegramError> {
-        let unreadable = |error: std::io::Error| TelegramError::new(0, error.to_string());
-        if tokio::fs::metadata(file).await.map_err(unreadable)?.len() > MAX_SEND {
-            return Err(too_large());
-        }
-        let bytes = tokio::fs::read(file).await.map_err(unreadable)?;
-        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        let bytes = read_within(file, MAX_SEND).await?;
+        let name = file_name(file);
         self.upload(token, chat, send_method(file), &bytes, &name, caption, reply_to).await
     }
 
@@ -240,26 +198,13 @@ impl Telegram {
         caption: &str,
         reply_to: Option<i64>,
     ) -> Result<TelegramMessage, TelegramError> {
-        let mut random = [0; 16];
-        SystemRandom::new().fill(&mut random).map_err(|_| TelegramError::new(0, "no random bytes"))?;
-        let boundary = format!("----snowkite-{:032x}", u128::from_le_bytes(random));
-        let mut form = Vec::with_capacity(bytes.len() + 1024);
-        let mut part = |disposition: &str, content: &[u8]| {
-            form.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; {disposition}\r\n\r\n").as_bytes());
-            form.extend_from_slice(content);
-            form.extend_from_slice(b"\r\n");
-        };
-        part("name=\"chat_id\"", chat.to_string().as_bytes());
-        if !caption.is_empty() {
-            part("name=\"caption\"", form_lines(caption).as_bytes());
-        }
-        if let Some(message) = reply_to.filter(|&message| message != 0) {
-            part("name=\"reply_parameters\"", json::stringify(&json!({ "message_id": message, "allow_sending_without_reply": true })).as_bytes());
-        }
-        let name = name.replace('\n', "%0A").replace('\r', "%0D").replace('"', "%22");
-        part(&format!("name=\"{field}\"; filename=\"{name}\"\r\nContent-Type: application/octet-stream"), bytes);
-        form.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
-        let result = self.post(token, method, format!("multipart/form-data; boundary={boundary}"), form.into()).await?;
+        let chat = chat.to_string();
+        let reply = reply_to.filter(|&message| message != 0).map(|message| json::stringify(&json!({ "message_id": message, "allow_sending_without_reply": true })));
+        let mut fields = vec![("chat_id", chat.as_str())];
+        fields.extend((!caption.is_empty()).then_some(("caption", caption)));
+        fields.extend(reply.as_deref().map(|reply| ("reply_parameters", reply)));
+        let (content_type, form) = multipart(&fields, field, name, bytes);
+        let result = self.post(token, method, content_type, form.into()).await?;
         serde_json::from_value(result).map_err(|_| TelegramError::new(0, "Telegram answered something else than a message"))
     }
 
@@ -268,7 +213,7 @@ impl Telegram {
         let found = self.call(token, "getFile", &json!({ "file_id": file_id })).await?;
         let file = found["file_path"].as_str().filter(|file| !file.is_empty());
         let Some(file) = file.filter(|_| found["file_size"].as_u64().unwrap_or(0) <= MAX_DOWNLOAD) else {
-            return Err(too_large());
+            return Err(TelegramError::too_large());
         };
         let response = self.fetch(Request { post: false, path: path("/file", token, file), content_type: None, body: Bytes::new() }).await?;
         if !(200..300).contains(&response.status) {
@@ -276,10 +221,6 @@ impl Telegram {
         }
         Ok(response.body)
     }
-}
-
-fn too_large() -> TelegramError {
-    TelegramError::new(413, "file too large")
 }
 
 #[cfg(test)]

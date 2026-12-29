@@ -117,10 +117,13 @@ fn head(app: &Snowkite, id: &str, file: &OpenFile, svg: bool, as_code: bool, nar
     if may(app, id, "revealFile") && file.disk.text.is_none() && file.disk.unreadable != Some(Unreadable::Missing) && !file.loading {
         line = line.child(icon_button(format!("files-{id}-reveal"), reveal_words(), icons::reveal()).small().on_press(reveal_press(id, path)).build(theme));
     }
+    if file.disk.not_utf8 {
+        line = line.child(text(words.not_utf8).font(sizes::SMALL).color(c.text_muted).help(words.not_utf8_title));
+    }
     if file.saving {
         return line.child(text(words.saving).font(sizes::SMALL).color(c.text_muted).role("status"));
     }
-    if dirty && file.conflict.is_none() && may(app, id, "writeFile") {
+    if dirty && file.conflict.is_none() && !file.disk.not_utf8 && may(app, id, "writeFile") {
         let of = id.to_owned();
         let button = Button::new(format!("files-{id}-save"), words.save).tone(Tone::Primary).icon(icons::save()).help((words.save_title)(&shortcut("S")));
         let button = if narrow { button } else { button.after(kbd(&shortcut("S"), true, theme)) };

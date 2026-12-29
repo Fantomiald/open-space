@@ -869,7 +869,7 @@ impl Form<'_> {
             let buttons = bots.iter().map(|bot| {
                 let id = bot.id.clone();
                 let toggle = move |app: &mut Snowkite, tx: &mut Tx| edited(app, |input| toggled(&mut input.messengers, &id), tx);
-                let button = Button::new(format!("auto-bot-{}", bot.id), &*bot.name).small().icon(chat_app(ChatApp::Telegram, sizes::ICON_SM));
+                let button = Button::new(format!("auto-bot-{}", bot.id), &*bot.name).small().icon(chat_app(ChatApp::of(&bot.kind), sizes::ICON_SM));
                 button.pressed(input.messengers.contains(&bot.id)).on_press(toggle).build(theme)
             });
             rows.push(Row::wide("messengers", fields.messengers, fields.messengers_hint).build(Self::presets("auto-bots", fields.messengers, buttons.collect()), theme));

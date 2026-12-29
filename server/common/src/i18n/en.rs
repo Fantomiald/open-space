@@ -367,6 +367,8 @@ pub static EN: ServerDictionary = ServerDictionary {
             )
         },
         folder_gone: |branch, folder| format!("The folder of the branch “{branch}” is gone: the session goes on in {folder}."),
+        folder_kept: |folder, files| format!("The folder {folder} is kept: these files are only there: {}. It can be removed from the project’s branches.", files.join(", ")),
+        folder_unread: |folder, reason| format!("The folder {folder} is kept: git could not tell what it holds ({reason})."),
         wait_turn: |name| format!("{name} is still working: wait for the end of their turn."),
         nothing_to_merge: "The branch has nothing new to merge.",
         not_isolated: "This session does not work on a branch of its own.",
@@ -438,6 +440,7 @@ pub static EN: ServerDictionary = ServerDictionary {
         missing: |name| format!("{} is not there any more.", if name.is_empty() { "This folder" } else { name }),
         bad_name: |name| format!("“{name}” cannot be a file name."),
         taken: |name| format!("{name} already exists here."),
+        not_utf8: "This file is not in UTF-8: saving it here would break its accents. Nothing was changed.",
         too_big: "This file is too long for the editor (2 MB at most).",
         outside: "This session’s folder is no longer among the allowed folders.",
     },
@@ -956,7 +959,7 @@ pub static EN: ServerDictionary = ServerDictionary {
                 format!("No bot \"{name}\". {}", if !known.is_empty() { format!("Your bots: {}.", known.join(", ")) } else { "Add one in Snowkite, Connections page.".to_owned() })
             },
             not_arun: "Only an automaton's run ends this way: a session opened by hand is closed in Snowkite.",
-            not_from_run: "An automaton's run never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Snowkite).",
+            not_from_run: "An automaton's run, or a session it started, never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Snowkite).",
             widened_from_app: "This trigger has rights the user gave it for its task (allowedTools rules, their Chrome, mayStart, keys, their CLAUDE.md left out, another agent): changing its message, folder, pipeline or mode is done in Snowkite (Automatons panel), not from a session.",
             mode_up_from_app: "From a session, a trigger's permission mode only goes down (plan, manual, acceptEdits, auto): raising it is done in Snowkite (Automatons panel).",
             no_name: "Give a name.",
@@ -987,7 +990,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             bad_refresh: |seconds| format!("refresh is a number of seconds among {}.", seconds.iter().map(f64::to_string).collect::<Vec<_>>().join(", ")),
             bad_refresh_trigger: "refreshTrigger is the id of a trigger (list_triggers), or \"\" for none.",
             rail_unknown: |ids, known| format!("No mod {}. The mods: {}.", ids.join(", "), known.join(", ")),
-            paused_from_run: "An automaton's run never pauses nor resumes the automatons.",
+            paused_from_run: "An automaton's run, or a session it started, never pauses nor resumes the automatons.",
             no_tag: "Give `tag`, a word or two your session does not have yet.",
             too_many_tags: |max| format!("Your session already has {max} tags, the most it may have."),
             no_such_tag: |tags| if !tags.is_empty() { format!("Your session has no such tag. Its tags: {}.", tags.join(", ")) } else { "Your session has no tag.".to_owned() },
@@ -1033,7 +1036,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             no_start: "Give cwd (an absolute path on that computer) and prompt.",
             bad_shortcuts: "railShortcuts is a list of 6 shortcuts at most, none twice: {kind, id}, kind among pipeline, trigger, command, session.",
             bad_rail_hidden: |pages| format!("railHidden is a list of pages, none twice, among {}.", pages.join(", ")),
-            mac_not_confirmed: "Not turned on: the yes only counts when given in Snowkite, at the Mac (not from a phone, Telegram or the Claude app). Tell the user.",
+            mac_not_confirmed: "Not turned on: the yes only counts when given in Snowkite, at the Mac (not from a phone, a chat app or the Claude app). Tell the user.",
             mac_already_on: "Your session already has the Mac's apps.",
             mac_turning_on: |missing| {
                 let still = if missing.is_empty() { String::new() } else { format!(" Still missing: {}. The user sees what to do in the Mac apps tab.", missing.join(", ")) };
@@ -1091,9 +1094,24 @@ pub static EN: ServerDictionary = ServerDictionary {
             }
         },
         keys_in_page: |who, names| format!("{who} wants saved keys: {}. Answer in Snowkite.", names.join(", ")),
-        keys_given: |kept, refused| {
+        keys_by_form: |who, names, why| {
+            let (what, it) = if names.len() > 1 { ("keys", "them") } else { ("a key", "it") };
             format!(
-                "{} from Telegram: {}.{}",
+                "{who} waits for {what}: {}{}\n\nGive {it} with the button, never in a message: the agent does not see {it}, and nothing stays in the chat. Or give {it} in Snowkite.",
+                names.join(", "),
+                if !why.is_empty() { format!("\n{why}") } else { String::new() }
+            )
+        },
+        key_form: MessengersKeyForm {
+            open: |count| if count > 1 { "Give the keys" } else { "Give the key" },
+            title: |count| if count > 1 { "Keys needed" } else { "Key needed" },
+            give: "Give",
+            cancel: "Cancel",
+        },
+        key_in_form: "This message is not read and nothing is kept: use the button of the request, and delete your message if it holds a key, I cannot do it here.",
+        keys_given: |kept, refused, app| {
+            format!(
+                "{} from {app}: {}.{}",
                 if kept.len() > 1 { "Keys given" } else { "Key given" },
                 kept.join(", "),
                 if !refused.is_empty() { format!(" Not kept: {}.", refused.join(", ")) } else { String::new() }
@@ -1180,8 +1198,8 @@ pub static EN: ServerDictionary = ServerDictionary {
             yes: "Go",
             no: "No",
             noted: "Noted, they go with your Go or No.",
-            given: |words| format!("Go given from Telegram.{}", if !words.is_empty() { format!(" Your words: {words}") } else { String::new() }),
-            refused: |words| format!("No, from Telegram: the lead is told.{}", if !words.is_empty() { format!(" Your words: {words}") } else { String::new() }),
+            given: |words, app| format!("Go given from {app}.{}", if !words.is_empty() { format!(" Your words: {words}") } else { String::new() }),
+            refused: |words, app| format!("No, from {app}: the lead is told.{}", if !words.is_empty() { format!(" Your words: {words}") } else { String::new() }),
         },
         continued_in_file: "The rest is in the file below.",
         in_file_above: "The whole request is in the file above.",
@@ -1197,6 +1215,7 @@ pub static EN: ServerDictionary = ServerDictionary {
         session_gone: "This session no longer exists.",
         files_sent: |files| format!("Files sent (in Snowkite): {}", files.join(", ")),
         file_too_large: "I could not get this file (20 MB at most).",
+        file_not_taken: |name, file, app| format!("{name} sent {file}, too large for {app}: open it in Snowkite."),
         agent_silent: "I have no answer, try again.",
         agent_failed: "I cannot reach Claude Code right now.",
         not_linked: "This bot is linked to no chat.",
@@ -1242,12 +1261,16 @@ pub static EN: ServerDictionary = ServerDictionary {
             reset: "Forget the conversation",
             help: "Help",
         },
+        command_text: "The name, then your text",
         use_mac_apps: "to use the Mac's apps (the answer only counts in Snowkite, at the Mac)",
         connect_tool: "to connect a tool of the Tools page",
     },
     devices: Devices {
         title: "Snowkite: devices",
         asks: |name| format!("{name} asks to link to this computer: check the code in Settings > Devices."),
+        key_not_kept: |name| {
+            format!("The key {name} could not be saved: the computer’s keychain refused. It works until Snowkite closes. Unlock the keychain, then save it again.")
+        },
         twice: "Pairing cancelled: another device used the code, or tried it too many times. Nothing is linked. Make a new code.",
         linked: |name| format!("{name} is linked to this computer."),
         refused: |name| format!("Request from {name} refused."),

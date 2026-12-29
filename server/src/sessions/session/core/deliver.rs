@@ -29,6 +29,9 @@ impl Session {
     /// it was, when no process can start (too many alive).
     pub(crate) fn deliver(&self, clean: &str, images: Vec<ImageUpload>, files: Vec<String>, shown: Option<String>, handoff: Option<Handoff>, quiet: bool) -> Result<(), String> {
         let spawning = !self.alive();
+        if let Some(refused) = self.deps.over_budget().filter(|_| !spawning) {
+            return Err(refused);
+        }
         if spawning {
             // a new conversation gets the name in its system prompt, where it works, and the browsers its process was
             // launched with

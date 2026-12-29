@@ -24,9 +24,18 @@ pub struct Formatted {
     pub entities: Option<Vec<Entity>>,
 }
 
-static MARKDOWN_LINK: LazyLock<Regex> = LazyLock::new(|| pattern(&format!(r"\[([^\]\n]+)\]\((https?://[^{SPACES})]+)\)")));
-// the punctuation that ends a sentence is not part of the address before it
-static BARE_URL: LazyLock<Regex> = LazyLock::new(|| pattern(&format!(r#"https?://[^{SPACES}<>]*[^{SPACES}<>.,;:!?)\]'"]"#)));
+/// The source of a pattern for `[label](https://…)`, its label and its address captured.
+pub fn link_pattern() -> String {
+    format!(r"\[([^\]\n]+)\]\((https?://[^{SPACES})]+)\)")
+}
+
+/// The source of a pattern for a bare address: the punctuation that ends a sentence is not part of the address before it.
+pub fn address_pattern() -> String {
+    format!(r#"https?://[^{SPACES}<>]*[^{SPACES}<>.,;:!?)\]'"]"#)
+}
+
+static MARKDOWN_LINK: LazyLock<Regex> = LazyLock::new(|| pattern(&link_pattern()));
+static BARE_URL: LazyLock<Regex> = LazyLock::new(|| pattern(&address_pattern()));
 static COMMAND: LazyLock<Regex> = LazyLock::new(|| pattern(&format!(r"^/([A-Za-z_]+)(?:@[A-Za-z0-9_]+)?(?:[{SPACES}]+((?s:.*)))?$")));
 
 fn pattern(source: &str) -> Regex {
@@ -118,8 +127,15 @@ pub fn pieces(text: &str) -> Vec<String> {
     if len(text) <= MAX_TEXT {
         return vec![text.to_owned()];
     }
-    // 8 characters for the header, "999/999" and its line break; it comes first because Telegram trims the start of a message
-    let parts = split(text, PIECE - 8);
+    numbered(text, PIECE)
+}
+
+/// The room of a number, "999/999" and its line break.
+pub const HEADER: usize = 8;
+
+/// A text in numbered messages of at most `piece`. The number comes first: Telegram trims the start of a message.
+pub fn numbered(text: &str, piece: usize) -> Vec<String> {
+    let parts = split(text, piece - HEADER);
     let count = parts.len();
     parts.into_iter().enumerate().map(|(index, part)| format!("{}/{count}\n{part}", index + 1)).collect()
 }

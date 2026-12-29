@@ -10,7 +10,7 @@ use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, col};
 use serde_json::{Value, json};
 use snowkite_core::net::link::{Link, News, Outbox, news};
 
-use super::Files;
+use super::{Files, unsaved_files};
 use crate::screens::shared::media::testing::Server;
 use crate::{Panel, Snowkite};
 
@@ -318,6 +318,37 @@ fn what_was_typed_is_kept_when_another_file_is_opened() {
     bench.opens("main.rs", "theirs", "v2");
     assert_eq!(bench.draft(), Some("xone"));
     assert_eq!(bench.all("alert").len(), 1);
+}
+
+#[test]
+fn what_is_not_saved_is_named_until_it_is() {
+    let mut bench = Bench::editing("one");
+    assert!(unsaved_files(&bench.rt.state).is_empty());
+    bench.types("x");
+    assert_eq!(unsaved_files(&bench.rt.state), ["main.rs"]);
+    bench.opens("other.rs", "two", "w1");
+    bench.click("input");
+    bench.key(Key::Home, CMD);
+    bench.types("y");
+    assert_eq!(unsaved_files(&bench.rt.state), ["main.rs", "other.rs"]);
+    bench.key(Key::Command('s'), CMD);
+    bench.gives(file("other.rs", "ytwo", "w2"), "saved");
+    assert_eq!(unsaved_files(&bench.rt.state), ["main.rs"]);
+}
+
+#[test]
+fn a_file_not_in_utf8_is_shown_and_never_written() {
+    let mut bench = Bench::new();
+    bench.click(&row("main.rs"));
+    let mut legacy = file("main.rs", "caf\u{fffd}", "v1");
+    legacy["notUtf8"] = true.into();
+    bench.gives(legacy, "read");
+    assert!(bench.reads("Read only"), "{}", bench.tree());
+    bench.sent();
+    bench.types("x");
+    bench.key(Key::Command('s'), CMD);
+    assert_eq!(bench.draft(), None);
+    assert!(bench.sent().iter().all(|message| message["t"] != "writeFile"));
 }
 
 #[test]

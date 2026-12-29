@@ -265,7 +265,10 @@ async fn the_cleaning_panel_brings_a_waiting_session_home() {
         let mut names: Vec<_> = rows.iter().map(|row| row.branch.as_str()).collect();
         names.sort_unstable();
         assert_eq!(names, ["os/apple-pay-checkout", "os/old-merged"]);
-        let chosen: Vec<_> = rows.into_iter().map(|row| CleanedBranch { branch: row.branch, folder: row.folder, head: row.head, dirty: row.dirty }).collect();
+        let chosen: Vec<_> = rows
+            .into_iter()
+            .map(|row| CleanedBranch { branch: row.branch, folder: row.folder, head: row.head, dirty: row.dirty, local_files: row.local_files, unread: row.unread })
+            .collect();
         // at work: left alone
         assert_eq!(server.manager.clean_branches(&folder, &chosen).await, Ok(vec!["os/apple-pay-checkout".to_owned()]));
         assert!(server.find(&id).worktree.is_some());

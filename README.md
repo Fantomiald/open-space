@@ -86,7 +86,7 @@ A trigger starts a session or a pipeline unattended, on a schedule (cron) or whe
 - A run is a regular session, open to replies and resumable like any other.
 - Each trigger has its own bounds: what it may do without asking, a ceiling in dollars and minutes, the keys it may use.
 - A script can run first and start the agent only when there is something to do, or be the whole run. Only you write these commands, never a session or a bot.
-- "Run now" serves as a test. From Telegram, runs can be approved, answered or started.
+- "Run now" serves as a test. From Telegram, Discord or Slack, runs can be approved, answered or started.
 
 ![The Automations page: six triggers with their latest runs, one opened with its next start and history](docs/images/automations.png)
 
@@ -186,13 +186,13 @@ The packages are in `release/native/`: a `.dmg` and a `.zip` on macOS (signed ad
 
 - The server only listens on `127.0.0.1` and refuses any browser without its cookie. A phone gets in only once linked.
 - Sessions only work in allowed folders. A folder whose settings run code (hooks, MCP servers) waits for approval before it starts.
-- Shell secrets are never passed to sessions, and the server calls no online service, except Telegram, push notifications and `gh` once turned on. It also connects to a machine you have linked, over Tailscale.
+- Shell secrets are never passed to sessions, and the server calls no online service, except Telegram, Discord or Slack, push notifications and `gh` once turned on. It also connects to a machine you have linked, over Tailscale.
 
 ## Good to know
 
-- The [user guide](docs/guide/README.md) covers sessions, the server alone, another computer, automations, Telegram, secrets, the MCP server and mods.
+- The [user guide](docs/guide/README.md) covers sessions, the server alone, another computer, automations, Telegram, Discord and Slack, secrets, the MCP server and mods.
 - Contributing: the server is in `server/`, the web page (phones and browsers) in `src/`, the window in `native/` ([how a screen is written](native/README.md#how-a-screen-is-written)). A change seen on both sides is written twice, in `src/` and `native/`, and its words come from `src/i18n` (then `node native/tools/convert-words.ts`).
-- A few helpers need Claude Code: automatic tags and titles, and the agent behind a Telegram bot. Without it they stay off, and the rest works.
+- A few helpers need Claude Code: automatic tags and titles, and the agent behind a chat bot. Without it they stay off, and the rest works.
 - Snowkite drives Claude Code through `claude -p` in stream-json mode, partly undocumented, and the others over ACP. A newer version of an agent may break a feature: [issues](https://github.com/Fantomiald/snowkite/issues) are the place to report it.
 - The changelog, code comments and internal docs ([ARCHITECTURE.md](docs/ARCHITECTURE.md), [DESIGN.md](docs/DESIGN.md), [CLAUDE.md](CLAUDE.md)) are partly in French.
 

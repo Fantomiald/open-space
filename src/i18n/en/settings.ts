@@ -47,6 +47,7 @@ export const settings: Dictionary['settings'] = {
     automata: (count: number) => `${count} automatons`,
     never: 'never',
     unused: 'not used yet',
+    unsaved: 'refused by the keychain: lost at closing',
     replace: 'Replace',
     remove: 'Delete',
     removeLinked: (name: string, count: number) => `Delete ${name}? ${count > 1 ? `${count} automatons use it and will` : 'An automaton uses it and will'} no longer start without it.`,

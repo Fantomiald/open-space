@@ -15,6 +15,8 @@ import { deviceProof } from '../lib/device-key.ts';
 import { keepOffline } from '../lib/offline.ts';
 import { followNotificationClicks, syncPush } from '../lib/push.ts';
 import { useTerminals } from '../state/terminals.ts';
+import { fileArrived } from '../state/waiting-files.ts';
+import { type Held, heldMessages, SILENCE_MS } from './held.ts';
 
 /** Short on purpose: `npm start` only opens a new tab when no open one came back within ~3 s. */
 const MAX_RETRY_MS = 2000;
@@ -23,6 +25,10 @@ let socket: WebSocket | null = null;
 let attempts = 0;
 let build = '';
 let followingClicks = false;
+let boot: string | undefined;
+let movedAt = 0;
+let unsent = 0;
+let watching: number | undefined;
 
 /** The text the user typed or pasted in a message, which the server bounds (MAX_TEXT). */
 const typedText = (message: ClientMessage): string =>
@@ -52,11 +58,53 @@ function send(message: ClientMessage): boolean {
       useSessions.getState().toast('error', t.common.notices.notOnMachine(machine.name));
       return false;
     }
-    socket.send(JSON.stringify(message));
+    const mid = boot ? heldMessages.track(message, boot, Date.now()) : null;
+    socket.send(JSON.stringify(mid ? { ...message, mid } : message));
+    if (mid) watch();
     return true;
   }
   useSessions.getState().toast('error', t.common.notices.notConnected);
   return false;
+}
+
+const WATCH_MS = 1000;
+
+function watch() {
+  watching ??= window.setInterval(() => {
+    const since = heldMessages.waitingSince();
+    if (since === null || socket?.readyState !== WebSocket.OPEN) {
+      clearInterval(watching);
+      watching = undefined;
+      return;
+    }
+    const now = Date.now();
+    if (socket.bufferedAmount < unsent) movedAt = now;
+    unsent = socket.bufferedAmount;
+    if (now - Math.max(since, movedAt) > SILENCE_MS) cut?.();
+  }, WATCH_MS);
+}
+
+let cut: (() => void) | undefined;
+
+function giveBack({ message, attachments = [] }: Held) {
+  const state = useSessions.getState();
+  if (message.t !== 'send') { state.toast('error', t.common.notices.notConfirmed); return; }
+  const { sessionId, text } = message;
+  useSessions.setState(({ returned }) => ({ returned: { ...returned, [sessionId]: [returned[sessionId], text].filter(Boolean).join('\n') } }));
+  for (const item of attachments) {
+    const preview = item.kind === 'image' ? `data:${item.upload.mediaType};base64,${item.upload.data}` : item.preview && URL.createObjectURL(item.file);
+    fileArrived(sessionId, { ...item, preview } as typeof item);
+  }
+  state.toast('error', t.common.notices.messageBack);
+}
+
+function settleHeld(now: string | undefined) {
+  boot = now;
+  if (!boot) return;
+  const { again, lost } = heldMessages.reconnected(boot, Date.now());
+  for (const { mid, message } of again) socket?.send(JSON.stringify({ ...message, mid }));
+  if (again.length) watch();
+  lost.forEach(giveBack);
 }
 
 /** Why the WebSocket closed: the bridge is down, this browser has no valid cookie, or neither (a passing failure). */
@@ -97,11 +145,20 @@ export function connect() {
     }
     const ws = new WebSocket(`${device ? 'wss' : 'ws'}://${location.host}/ws${query}`);
     socket = ws;
+    [movedAt, unsent] = [Date.now(), 0];
+    cut = () => {
+      ws.onmessage = ws.onclose = null;
+      ws.close();
+      cut = undefined;
+      useSessions.setState({ connection: 'connecting' });
+      void retry();
+    };
     ws.onopen = () => {
       attempts = 0;
       useSessions.setState((s) => ({ connection: 'live', machines: unheard(s.machines) }));
     };
     ws.onmessage = (event) => {
+      movedAt = Date.now();
       let message: ServerMessage;
       try { message = JSON.parse(String(event.data)) as ServerMessage; } catch { return; }
       inbox.push(message);
@@ -133,6 +190,7 @@ function flush() {
 }
 
 function receive(message: ServerMessage) {
+  if (message.t === 'took') { heldMessages.took(message.mid); return; }
   if (message.t === 'hello' && message.build !== 'dev') {
     // the UI was rebuilt since this tab was opened: reload to get the matching code
     if (build && build !== message.build) { location.reload(); return; }
@@ -143,6 +201,7 @@ function receive(message: ServerMessage) {
   if (message.t === 'folder' || message.t === 'file') useFiles.getState().receive(message);
   else if (message.t === 'terminalTabs' || message.t === 'terminalOutput' || message.t === 'terminalOpened') useTerminals.getState().receive(message);
   else useSessions.getState().receive(message);
+  if (message.t === 'hello') settleHeld(message.boot);
   // its notifications (lib/push.ts): the subscription its browser holds and the server's kept in step, a tap on one followed
   if (message.t === 'hello' && message.device?.push) {
     if (!followingClicks) { followingClicks = true; followNotificationClicks(); }

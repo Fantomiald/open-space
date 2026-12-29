@@ -12,6 +12,7 @@ use snowkite_core::words;
 use crate::desktop::server;
 use crate::kit::buttons::{Button, Tone};
 use crate::kit::over::Dialog;
+use crate::screens::files::unsaved_files;
 use crate::theme::sizes;
 use crate::{MAIN, Place, Snowkite};
 
@@ -52,11 +53,11 @@ impl Place for Background {
     fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         // in the main window only, which is opened to ask
         let working = app.background.asking.filter(|_| cx.window_key().is_none_or(|key| key == MAIN))?;
-        let (title, detail, quit, cancel) = question(words::language(), working);
+        let (title, detail, quit, cancel) = question(words::language(), working, &unsaved_files(app));
         let theme = &app.look.theme;
         let cancel = Button::new("quit-cancel", cancel).on_press(stay).build(theme).autofocus();
         let quit = Button::new("quit-confirm", quit).tone(Tone::Primary).on_press(|_: &mut Snowkite, tx: &mut Tx| tx.quit()).build(theme);
-        let detail = rune::text(detail).font(sizes::BODY).color(theme.colors.text).wrap();
+        let detail = rune::text(detail).font(sizes::BODY).color(theme.colors.text).wrap_anywhere();
         Some(Dialog::new("quit", title).child(detail).actions([cancel, quit]).on_close(stay).build(theme, cx.window_size()))
     }
 
@@ -92,13 +93,14 @@ fn asks_before_quitting(app: App<Snowkite>) -> App<Snowkite> {
 }
 
 fn quit_request(app: &mut Snowkite, reason: QuitReason, _: &mut Tx) -> QuitResponse {
-    let working = app.server.working();
     // a computer shutting down is held back by nothing, and an update was accepted already
-    if working == 0 || matches!(reason, QuitReason::SessionEnd | QuitReason::Update) {
+    if matches!(reason, QuitReason::SessionEnd | QuitReason::Update) {
         return QuitResponse::Quit;
     }
     // read where the server writes it, as it holds with a server that no longer answers
-    if app.server.settings_file().is_some_and(|file| server::read_settings(&file)["confirmQuit"] == false) {
+    let confirms = || app.server.settings_file().is_none_or(|file| server::read_settings(&file)["confirmQuit"] != false);
+    let working = Some(app.server.working()).filter(|working| *working > 0 && confirms()).unwrap_or_default();
+    if working == 0 && unsaved_files(app).is_empty() {
         return QuitResponse::Quit;
     }
     app.background.asking.get_or_insert(working);
@@ -112,20 +114,38 @@ fn stay(app: &mut Snowkite, _: &mut Tx) {
     app.background.asking = None;
 }
 
-/// The question's title, what it says of the `working` sessions, and its two buttons.
-fn question(language: &str, working: u64) -> (&'static str, String, &'static str, &'static str) {
+pub(crate) fn unsaved_words(language: &str, files: &[String]) -> Option<String> {
+    let (first, count) = (files.first()?, files.len());
+    let names = files.iter().take(5).map(String::as_str).collect::<Vec<_>>().join(", ");
+    let names = if count > 5 { format!("{names}…") } else { names };
+    Some(match (language, count) {
+        ("fr", 1) => format!("Le fichier {first} n’est pas enregistré: ses modifications seront perdues."),
+        ("fr", _) => format!("{count} fichiers ne sont pas enregistrés ({names}): leurs modifications seront perdues."),
+        (_, 1) => format!("The file {first} is not saved: its changes will be lost."),
+        _ => format!("{count} files are not saved ({names}): their changes will be lost."),
+    })
+}
+
+fn working_words(language: &str, working: u64) -> Option<String> {
     let many = working > 1;
-    if language == "fr" {
-        let detail = if many {
-            format!("{working} sessions travaillent encore et seront arrêtées. Tu pourras les reprendre ensuite.")
+    (working > 0).then(|| {
+        if language == "fr" {
+            if many {
+                format!("{working} sessions travaillent encore et seront arrêtées. Tu pourras les reprendre ensuite.")
+            } else {
+                format!("{working} session travaille encore et sera arrêtée. Tu pourras la reprendre ensuite.")
+            }
         } else {
-            format!("{working} session travaille encore et sera arrêtée. Tu pourras la reprendre ensuite.")
-        };
-        ("Quitter Snowkite ?", detail, "Quitter", "Annuler")
-    } else {
-        let (are, them) = if many { ("sessions are", "them") } else { ("session is", "it") };
-        ("Quit Snowkite?", format!("{working} {are} still working and will be stopped. You can resume {them} later."), "Quit", "Cancel")
-    }
+            let (are, them) = if many { ("sessions are", "them") } else { ("session is", "it") };
+            format!("{working} {are} still working and will be stopped. You can resume {them} later.")
+        }
+    })
+}
+
+fn question(language: &str, working: u64, unsaved: &[String]) -> (&'static str, String, &'static str, &'static str) {
+    let said = [unsaved_words(language, unsaved), working_words(language, working)];
+    let detail = said.into_iter().flatten().collect::<Vec<_>>().join("\n\n");
+    if language == "fr" { ("Quitter Snowkite ?", detail, "Quitter", "Annuler") } else { ("Quit Snowkite?", detail, "Quit", "Cancel") }
 }
 
 /// What closing and quitting do, before the app runs.
@@ -584,6 +604,19 @@ mod tests {
         assert_eq!(off.asks(QuitReason::User), QuitResponse::Quit);
         let mut damaged = Quitting::new("damaged", 2, Some("{not json"));
         assert_eq!(damaged.asks(QuitReason::User), QuitResponse::Defer, "asked when in doubt");
+    }
+
+    #[test]
+    fn a_file_not_saved_is_asked_about_even_with_the_option_off() {
+        words::follow(Some("en"));
+        let mut app = Quitting::new("unsaved", 0, Some(r#"{"confirmQuit":false}"#));
+        app.window.rt.update(|app, _| {
+            let ((), _) = app.state.edit(|state, effects| state.workspace.files.type_in("a", "src/menu.ts", "changed", effects));
+        });
+        assert_eq!(app.asks(QuitReason::User), QuitResponse::Defer);
+        assert_eq!(app.dialogs().len(), 1);
+        assert!(app.says("The file menu.ts is not saved: its changes will be lost."));
+        assert_eq!(app.asks(QuitReason::SessionEnd), QuitResponse::Quit);
     }
 
     #[test]

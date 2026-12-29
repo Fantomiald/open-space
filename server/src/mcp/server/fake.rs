@@ -376,23 +376,23 @@ impl OpenSpaceApi for FakeApi {
     fn mods(&self) -> Vec<ModInfo> {
         self.mods.borrow().clone()
     }
-    fn create_mod<'a>(&'a self, request: &'a str, by_session: bool, from_run: bool) -> ApiFuture<'a, CreatedMod> {
+    fn create_mod<'a>(&'a self, request: &'a str, by_session: bool, by_run: Option<&'a str>) -> ApiFuture<'a, CreatedMod> {
         let made = a_mod(json!({}));
         let mut mods = self.mods.borrow_mut();
         if !mods.iter().any(|each| each.id == made.id) {
             mods.push(made.clone());
         }
-        self.did(format!("mod {request}{}{}", if by_session { "" } else { " by the caller" }, if from_run { " from a run" } else { "" }));
+        self.did(format!("mod {request}{}{}", if by_session { "" } else { " by the caller" }, if by_run.is_some() { " from a run" } else { "" }));
         ready(Ok(CreatedMod { r#mod: made, session_id: by_session.then(|| "s9".into()) }))
     }
     fn mod_guide(&self) -> String {
         "# the rules".into()
     }
-    fn edit_mod<'a>(&'a self, id: &'a str, request: &'a str, from_run: bool) -> ApiFuture<'a, Option<String>> {
+    fn edit_mod<'a>(&'a self, id: &'a str, request: &'a str, by_run: Option<&'a str>) -> ApiFuture<'a, Option<String>> {
         if !self.mods.borrow().iter().any(|each| each.id == id) {
             return ready(Ok(None));
         }
-        self.did(format!("change {id} {request}{}", if from_run { " from a run" } else { "" }));
+        self.did(format!("change {id} {request}{}", if by_run.is_some() { " from a run" } else { "" }));
         ready(Ok(Some("s9".into())))
     }
     fn save_dashboards(&self, dashboards: Vec<Dashboard>) -> ApiFuture<'_, ()> {
@@ -590,9 +590,9 @@ impl OpenSpaceApi for FakeApi {
         }
         ready(Ok(Ok(saved)))
     }
-    fn launch_team<'a>(&'a self, id: &'a str, task: &'a str, account: Option<&'a str>, choices: Vec<LaunchChoice>, auto: bool) -> ApiFuture<'a, TeamRun> {
+    fn launch_team<'a>(&'a self, id: &'a str, task: &'a str, account: Option<&'a str>, choices: Vec<LaunchChoice>, by_run: Option<&'a str>) -> ApiFuture<'a, TeamRun> {
         self.did(format!("launch {id} {task}"));
-        self.launches.borrow_mut().push((id.to_owned(), task.to_owned(), account.map(str::to_owned), choices, auto));
+        self.launches.borrow_mut().push((id.to_owned(), task.to_owned(), account.map(str::to_owned), choices, by_run.is_some()));
         ready(Ok(run(json!({ "id": "run00001", "teamId": id, "task": task, "leadSessionId": "s7" }))))
     }
     fn team_of(&self, _session_id: &str) -> Option<(TeamRun, String)> {

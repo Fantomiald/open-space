@@ -100,7 +100,7 @@ impl Session {
         };
         self.deps.on_spend(dollars, (uncounted && !free).then_some(model));
         if cap != 0.0
-            && spent >= cap
+            && self.deps.past_cap().unwrap_or(spent >= cap)
             && let Some(session) = self.this.upgrade()
         {
             session.stop_capped((st().sessions.capped.cost)(cap));

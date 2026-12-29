@@ -1,8 +1,11 @@
 //! A session closed, or removed for good.
 
+use std::time::SystemTime;
+
 use futures_util::FutureExt;
 use shared::types::{ForgetBranch, OwnMessage};
 
+use crate::files::guard::uploads::set_modified;
 use crate::i18n::st;
 use crate::sessions::manager::SessionManager;
 use crate::sessions::store::log::switched_off_folder;
@@ -51,6 +54,7 @@ impl SessionManager {
             session.finish_preparing(false);
             return Err(error);
         }
+        self.leave_run(&session);
         self.close_aside(id);
         self.drop_checkpoints_of(session.snapshot());
         let log = {
@@ -74,6 +78,11 @@ impl SessionManager {
         let off = switched_off_folder(&self.logs_dir);
         let file = self.logs_dir.join(format!("{id}.jsonl"));
         let conversation = session.conversation_id();
+        if let Err(error) = set_modified(&file, SystemTime::now())
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            self.deps.log(&format!("cannot date the thread of {id}: {error}"));
+        }
         if tokio::fs::create_dir_all(&off).await.is_err() || tokio::fs::rename(&file, off.join(format!("{conversation}.jsonl"))).await.is_err() {
             let _ = tokio::fs::remove_file(&file).await;
         }
