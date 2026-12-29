@@ -119,7 +119,7 @@ export const automata: Dictionary['automata'] = {
       unlink: (name: string) => `Take ${name} back from this automaton`,
       linkProblems: { gone: 'deleted', unreadable: 'unreadable', otherProject: 'another project’s' },
       linkBroken: (names: readonly string[]) => `${names.join(', ')}: no longer available. A run that needs it does not start: choose another key, or save it again in Settings > Keys.`,
-      keysHint: 'Given to every run through os-secret, without exposing their value. Once saved they cannot be read again, only replaced: prefer keys with limited rights.',
+      keysHint: 'Given to every run through os-secret: the session only gets their names. Once saved they cannot be read again, only replaced: prefer keys with limited rights.',
       rulesHint: 'What it does without asking, on top of its mode: one rule per line in Claude Code’s format, or a shortcut. Anything else waits for your go. A test uses none.',
       mayStart: 'May start', mayStartHint: 'The only triggers its runs may start. A test starts none.',
       launchChoices: 'Let calls choose', launchChoicesHint: 'A call may pick the agents’ model, effort and account with "members": [{"name": "Developer", "model": "sonnet"}] in its JSON.',

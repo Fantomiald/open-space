@@ -30,6 +30,8 @@ Sans `OFFICE_MAX_LIVE`, la limite se choisit dans **Réglages > Sessions > Sessi
 
 L'app de bureau passe deux variables au serveur qu'elle lance : `OPEN_SPACE_VAULT` (le chemin de `keys-vault.json` dans le dossier propre à l'app) et `OPEN_SPACE_VAULT_STORAGE` (`keychain`, `windows` ou `linux`). Les deux sont vides sans coffre (pas d'app de bureau, ou Linux sans trousseau). Ne les règle pas toi-même. Voir [Secrets](secrets.fr.md).
 
+L'app fait aussi sceller par le système le secret de Snowkite lui-même, celui qui laisse entrer un navigateur de cet ordinateur: il est dans `secret.sealed` sous `OFFICE_DIR`, et plus en clair dans `secret`. Sans l'app (`npm start`) ou sans trousseau, il reste dans le fichier `secret`, lisible par ton compte seulement. Un serveur lancé sans l'app à côté d'un secret scellé en utilise un à lui: en passant de l'un à l'autre, un navigateur de cet ordinateur rouvre le lien affiché. Les téléphones et ordinateurs reliés le restent. Si le trousseau refuse d'ouvrir le secret, rien n'est remplacé: Snowkite démarre avec un secret temporaire, le dit dans **Réglages › Logs**, et retrouve le vrai dès que le trousseau s'ouvre.
+
 ## Le navigateur des agents
 
 `OFFICE_CHROME` (lue dans `server/drivers/src/browser/`, pas dans `server/common/src/base/config.rs`) est le chemin du navigateur Chromium que Snowkite lance pour les agents. Quand elle est fixée et que le fichier n'existe pas, aucun navigateur n'est trouvé. Sans elle, Snowkite prend le premier installé parmi Google Chrome, Chromium, Microsoft Edge et Brave.

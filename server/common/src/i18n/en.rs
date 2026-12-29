@@ -288,6 +288,8 @@ pub static EN: ServerDictionary = ServerDictionary {
         no_browser: "Chrome was not found: Snowkite has no browser for this session.",
         no_secret: "Give at least one key, with a variable name (GEMINI_API_KEY) and a value.",
         secrets_outside_turn: "os-secret ask only works during a turn of the session, from its Bash.",
+        command_outside_turn: "This command would leave the sandbox: it needs the user’s yes, which can only be asked during a turn of the session.",
+        leaves_the_sandbox: |agent, cwd, names| format!("This command would run outside {agent}’s sandbox, with your account’s rights, in {cwd}, with the key {names}."),
         question_not_yes_no: "This question needs an answer, not a yes or no.",
         request_yes_no: "This request needs a yes or no.",
         choose_answer: "Pick an answer before sending.",
@@ -1396,6 +1398,19 @@ pub static EN: ServerDictionary = ServerDictionary {
         claude_missing: "  No agent ready: install Claude Code, Codex or another agent to start sessions.",
         claude_missing_agents: |names| format!("  Claude Code not found: sessions run on {names}."),
         stop_hint: "  To stop: Ctrl + C. Open tabs reconnect on their own at the next launch.",
+        secret_in_file: "Snowkite’s own secret is in a file here, “secret”, readable by your account only: no keychain is at hand (server started without the app, or no keyring on this computer).",
+        secret_apart: "This server runs without the app, which keeps its secret in the system’s keychain: it uses one of its own. A browser of this computer opens once the link printed at its start. Phones and linked computers stay linked.",
+        secret_refused: "Snowkite’s own secret stays in its file, “secret”: the system’s keychain did not take it. It is tried again at the next start.",
+        secret_closed: |file| {
+            format!(
+                "The system’s keychain did not open Snowkite’s own secret: this start uses a temporary one. Pages already open in a browser of this computer ask to be let in again; phones and linked computers stay linked. Nothing is lost: quit Snowkite, unlock the keychain or accept its question, and open it again. If it never opens again, delete {file} to make a new one."
+            )
+        },
+        secret_closed_beside_file: |file| {
+            format!(
+                "The system’s keychain did not open Snowkite’s own secret: this start uses the one of the “secret” file. Quit Snowkite, unlock the keychain or accept its question, and open it again. If it never opens again, delete {file}: the file’s is then kept."
+            )
+        },
     },
     workers: Workers {
         custom_agent: "Custom agent",

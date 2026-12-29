@@ -5,7 +5,7 @@
 //! authorised once through the /pair link, then http://127.0.0.1:<port> keeps working. It is only good under this
 //! computer's own names (127.0.0.1, localhost). A phone, once the user turns its access on, comes through
 //! `tailscale serve` under https://<this computer>.ts.net, where only a device cookie is good (a token of its own),
-//! never the master one. Only [`read_or_create_secret`] touches the disk.
+//! never the master one.
 
 use std::collections::HashSet;
 use std::fs;
@@ -20,6 +20,8 @@ use url::Url;
 
 use crate::base::stored_file::write_whole;
 use crate::base::text;
+
+pub mod keeping;
 
 pub use crate::base::secrets::{browser_key, computer_key, create_secret, messenger_mcp_key, mod_key, relay_key, secrets_key, secrets_match, session_mcp_key};
 
@@ -68,13 +70,20 @@ const COOKIE_MAX_AGE_S: u32 = 400 * 24 * 3600;
 /// Takes back the master cookie a phone was given by the old /pair link: it is no longer good there.
 pub const CLEARED_SESSION_COOKIE: &str = "poste_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict";
 
+fn is_secret(text: &str) -> bool {
+    text.len() >= 43 && text.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+}
+
+fn stored_secret(file: &Path) -> Option<Secret> {
+    let stored = fs::read_to_string(file).ok()?;
+    let stored = text::trim(&stored);
+    is_secret(stored).then(|| Secret::from(stored.to_owned()))
+}
+
 /// The secret stored in `file`, created (0600, in a 0700 folder) on first use or when the file is unreadable.
 pub fn read_or_create_secret(file: &Path) -> io::Result<Secret> {
-    if let Ok(stored) = fs::read_to_string(file) {
-        let stored = text::trim(&stored);
-        if stored.len() >= 43 && stored.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-') {
-            return Ok(Secret::from(stored.to_owned()));
-        }
+    if let Some(stored) = stored_secret(file) {
+        return Ok(stored);
     }
     let secret = create_secret();
     write_whole(file, &format!("{}\n", secret.expose()))?;

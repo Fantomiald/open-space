@@ -30,6 +30,8 @@ Without `OFFICE_MAX_LIVE`, the limit is chosen in **Settings > Sessions > Live s
 
 The desktop app passes two variables to the server it starts: `OPEN_SPACE_VAULT` (the path of `keys-vault.json` in the app's own folder) and `OPEN_SPACE_VAULT_STORAGE` (`keychain`, `windows` or `linux`). Both are empty when there is no vault (no desktop app, or Linux without a keyring). Do not set them yourself. See [Secrets](secrets.md).
 
+The app also has the system seal Snowkite's own secret, the one that lets a browser of this computer in: it is in `secret.sealed` under `OFFICE_DIR`, no longer in clear in `secret`. Without the app (`npm start`) or without a keyring, it stays in the `secret` file, readable by your account only. A server started without the app beside a sealed secret uses one of its own: going from one to the other, a browser of this computer opens the printed link again. Phones and linked computers stay linked. If the keychain refuses to open the secret, nothing is replaced: Snowkite starts with a temporary one, says so in **Settings › Logs**, and finds the real one again once the keychain opens.
+
 ## The agents' browser
 
 `OFFICE_CHROME` (read in `server/drivers/src/browser/`, not in `server/common/src/base/config.rs`) is the path of the Chromium browser Snowkite launches for agents. When it is set and the file does not exist, no browser is found. When it is not set, Snowkite takes the first one installed among Google Chrome, Chromium, Microsoft Edge and Brave.
