@@ -341,6 +341,11 @@ pub static FR: ServerDictionary = ServerDictionary {
         already_open: "Cette conversation est déjà ouverte ici.",
         empty_name: "Le nom ne peut pas être vide.",
         trust_needed: "Ce dossier fait tourner du code à lui: confirme d’abord.",
+        account_waits: |name, what| format!("Le passage sur {name} attend la fin {what}: d’ici là, les messages partent sur le compte où était la session."),
+        held_by_subagents: "des sous-agents en cours",
+        held_by_background: "du travail en arrière-plan",
+        held_by_wakeup: "du réveil planifié",
+        work_stopped: "Les sous-agents, tâches en arrière-plan et réveils planifiés encore en cours ont été arrêtés.",
     },
     worktree: Worktree {
         preparing: "Préparation de la branche…",

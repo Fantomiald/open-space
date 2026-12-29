@@ -143,6 +143,16 @@ impl Session {
     /// The usage limit paused it and another account takes over (its account was changed first): its process stops, and
     /// it goes on now on a new one, the conversation kept. false: it cannot stop now (sub-agents, work in the background).
     pub fn resume_elsewhere(&self, note: &str) -> bool {
+        self.resume_on_new_process(note, false)
+    }
+
+    /// [`resume_elsewhere`](Self::resume_elsewhere) for the user's own move: sub-agents and background work do not hold it,
+    /// and the thread says they were stopped. false: a turn is under way.
+    pub(crate) fn resume_moved(&self, note: &str) -> bool {
+        self.resume_on_new_process(note, true)
+    }
+
+    fn resume_on_new_process(&self, note: &str, force: bool) -> bool {
         if !self.paused() || self.get().context == SessionState::Closed {
             return false;
         }
@@ -151,11 +161,18 @@ impl Session {
             self.resume_after_limit();
             return true;
         }
-        {
+        let works = {
             let inner = self.get();
-            if inner.context != SessionState::Wait || !inner.info.subagents.is_empty() || inner.info.background.is_some() {
+            if inner.context != SessionState::Wait {
                 return false;
             }
+            !inner.info.subagents.is_empty() || inner.info.background.is_some()
+        };
+        if works && !force {
+            return false;
+        }
+        if works {
+            self.note(st().sessions.work_stopped);
         }
         self.clear_idle_timer();
         let after: After = Box::new(|session| session.resume_after_limit());

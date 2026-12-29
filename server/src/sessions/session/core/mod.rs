@@ -214,6 +214,7 @@ impl Session {
             let mut inner = self.set();
             if account != inner.info.account {
                 inner.info.signed_out = false;
+                inner.switch_wait_said = false;
             }
             inner.info.account = account;
             inner.info.account_chosen = chosen;

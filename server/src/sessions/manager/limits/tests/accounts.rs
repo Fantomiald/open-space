@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use serde_json::json;
 use shared::accounts::api::{counts_at_end, parse_account_api};
 use shared::accounts::usage::cost_of;
-use shared::types::{Num, Quota, QuotaWindow, SubagentInfo, Tokens};
+use shared::types::{BackgroundTask, Num, OfficeEvent, Quota, QuotaWindow, SubagentInfo, Tokens};
 
 use super::*;
 use crate::settings::accounts::Accounts as Kept;
@@ -546,6 +546,178 @@ async fn goes_back_to_the_first_account_as_soon_as_it_resets() {
         assert!(!configured(&server, last));
         assert!(server.process(last).sent()[0].starts_with("La limite est repartie à zéro"));
         assert_eq!(account(&server, &by_hand), taf(), "one chosen by hand is left alone");
+        server.stop().await;
+    })
+    .await;
+}
+
+/// a command left running in the background: it would die with the process
+fn run_in_background(server: &Server, id: &str) {
+    let task = BackgroundTask { id: "bash-1".to_owned(), description: "npm run build".to_owned(), kind: None };
+    server.manager.session(id).expect("the session is there").set().info.background = Some(vec![task]);
+}
+
+/// the main account's five hours are used up
+fn fill_main(server: &Server) {
+    server.manager.set_quota(Quota { five_hour: Some(Num(1.0)), resets_at: Some(Num(RESET / 1000.0)), windows: Vec::new(), seen_at: None }, "");
+}
+
+fn notes(server: &Server, id: &str) -> Vec<String> {
+    let session = server.manager.session(id).expect("the session is there");
+    let events = session.deps.log().in_memory();
+    events.into_iter().filter_map(|logged| if let OfficeEvent::Note { text } = logged.ev { Some(text) } else { None }).collect()
+}
+
+/// a session on the main account, its first turn over
+async fn waiting(world: &World) -> (Server, String) {
+    let server = world.server(RESET - HOUR, with(two(|_| {}), false)).await;
+    let id = server.create(json!({ "cwd": world.a(), "text": "go" })).await;
+    server.process(0).feed("simple-turn");
+    (server, id)
+}
+
+/// The old account is at its limit: the next message leaves on the new one, background work or not.
+#[tokio::test(start_paused = true)]
+async fn leaves_an_account_at_its_limit_despite_background_work() {
+    local(async {
+        let world = World::new();
+        let (server, id) = waiting(&world).await;
+        run_in_background(&server, &id);
+        fill_main(&server);
+        assert_eq!(server.manager.set_account(&id, "taf", false), Ok(true));
+        server.send(&id, "again");
+        server.settle().await;
+        assert!(!server.process(0).alive.get());
+        assert_eq!(server.process(0).sent().len(), 1, "nothing more goes to the old account");
+        assert_eq!(folder(&server, 1).as_deref(), Some("/accounts/taf"));
+        assert!(server.process(1).launch.resume);
+        assert_eq!(server.process(1).sent(), ["again"]);
+        assert!(notes(&server, &id).iter().any(|note| note.contains("arrière-plan")), "{:?}", notes(&server, &id));
+        server.stop().await;
+    })
+    .await;
+}
+
+/// Moved by hand while the limit pauses it: it goes on at once, and the question about the limit leaves it alone.
+#[tokio::test(start_paused = true)]
+async fn a_paused_session_moved_by_hand_goes_on_at_once() {
+    local(async {
+        let world = World::new();
+        let server = world.server(RESET - HOUR, with(two(|_| {}), false)).await;
+        let id = server.create(json!({ "cwd": world.a(), "text": "go" })).await;
+        server.hit(0);
+        server.settle().await;
+        assert!(server.find(&id).paused_until.is_some());
+        run_in_background(&server, &id);
+        assert_eq!(server.manager.set_account(&id, "taf", false), Ok(true));
+        server.settle().await;
+        assert_eq!(server.find(&id).paused_until, None);
+        assert_eq!(folder(&server, 1).as_deref(), Some("/accounts/taf"));
+        assert!(server.process(1).sent()[0].starts_with("La limite est repartie à zéro"));
+        assert!(server.manager.open_limit_questions().is_empty());
+        assert!(notes(&server, &id).iter().any(|note| note.contains("arrière-plan")), "{:?}", notes(&server, &id));
+        server.stop().await;
+    })
+    .await;
+}
+
+/// The old account has room: background work holds the process, the thread says so once, and the switch follows it.
+#[tokio::test(start_paused = true)]
+async fn a_switch_waits_for_background_work_and_says_so() {
+    local(async {
+        let world = World::new();
+        let (server, id) = waiting(&world).await;
+        run_in_background(&server, &id);
+        assert_eq!(server.manager.set_account(&id, "taf", false), Ok(true));
+        server.send(&id, "again");
+        server.process(0).feed("simple-turn");
+        server.send(&id, "and again");
+        server.process(0).feed("simple-turn");
+        assert_eq!(server.process(0).sent()[1..], ["again", "and again"]);
+        let told = notes(&server, &id).iter().filter(|note| note.contains("attend")).count();
+        assert_eq!(told, 1, "{:?}", notes(&server, &id));
+        server.manager.session(&id).expect("the session is there").set().info.background = None;
+        server.send(&id, "now");
+        server.settle().await;
+        assert_eq!(folder(&server, 1).as_deref(), Some("/accounts/taf"));
+        assert_eq!(server.process(1).sent(), ["now"]);
+        server.stop().await;
+    })
+    .await;
+}
+
+/// A message queued during the turn leaves on the new account.
+#[tokio::test(start_paused = true)]
+async fn a_message_queued_during_a_switch_leaves_on_the_new_account() {
+    local(async {
+        let world = World::new();
+        let server = world.server(NOW, with(two(|_| {}), false)).await;
+        let id = server.create(json!({ "cwd": world.a(), "text": "go" })).await;
+        server.send(&id, "then this");
+        assert_eq!(server.manager.set_account(&id, "taf", false), Ok(true));
+        server.process(0).feed("simple-turn");
+        server.settle().await;
+        assert_eq!(server.process(0).sent().len(), 1);
+        assert_eq!(folder(&server, 1).as_deref(), Some("/accounts/taf"));
+        assert_eq!(server.process(1).sent(), ["then this"]);
+        server.stop().await;
+    })
+    .await;
+}
+
+/// Switched during a turn that then hits the old account's limit: it goes on on the new one, and the usage the old
+/// process reports stays the old account's.
+#[tokio::test(start_paused = true)]
+async fn a_limit_of_the_old_process_stays_with_the_old_account() {
+    local(async {
+        let world = World::new();
+        let server = world.server(RESET - HOUR, with(two(|_| {}), false)).await;
+        let id = server.create(json!({ "cwd": world.a(), "text": "go" })).await;
+        assert_eq!(server.manager.set_account(&id, "taf", false), Ok(true));
+        server.hit(0);
+        server.settle().await;
+        assert_eq!(server.manager.quota_of("taf"), None);
+        assert!(server.manager.quota_of("").is_some());
+        assert_eq!(server.find(&id).paused_until, None);
+        assert_eq!(folder(&server, 1).as_deref(), Some("/accounts/taf"));
+        server.stop().await;
+    })
+    .await;
+}
+
+/// Switched away and back before any message: its process is the right one, nothing restarts.
+#[tokio::test(start_paused = true)]
+async fn a_switch_taken_back_restarts_nothing() {
+    local(async {
+        let world = World::new();
+        let (server, id) = waiting(&world).await;
+        run_in_background(&server, &id);
+        assert_eq!(server.manager.set_account(&id, "taf", false), Ok(true));
+        assert_eq!(server.manager.set_account(&id, "", false), Ok(true));
+        server.send(&id, "again");
+        server.settle().await;
+        assert_eq!(server.processes(), 1);
+        assert_eq!(server.process(0).sent()[1..], ["again"]);
+        assert!(!notes(&server, &id).iter().any(|note| note.contains("attend")));
+        server.stop().await;
+    })
+    .await;
+}
+
+/// Remote Control alone holds nothing: the process is replaced, and it is asked for again on the new one.
+#[tokio::test(start_paused = true)]
+async fn remote_control_goes_on_after_a_switch() {
+    local(async {
+        let world = World::new();
+        let (server, id) = waiting(&world).await;
+        let session = server.manager.session(&id).expect("the session is there");
+        session.set_remote(true).await.expect("Remote Control is on");
+        assert_eq!(server.manager.set_account(&id, "taf", false), Ok(true));
+        server.send(&id, "again");
+        server.settle().await;
+        assert!(!server.process(0).alive.get());
+        assert_eq!(server.process(1).sent(), ["again"]);
+        assert!(session.get().remote.is_some(), "Remote Control is on again");
         server.stop().await;
     })
     .await;

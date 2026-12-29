@@ -8,7 +8,7 @@ use shared::types::{OfficeEvent, RunEnd, SessionState};
 use crate::claude::process::{ExitInfo, ProcessHandle};
 use crate::claude::stream::schedules::{Schedules, scheduled_until};
 use crate::i18n::st;
-use crate::sessions::session::{After, Caps, Session, StopReason, StopRequest, TurnEnd};
+use crate::sessions::session::{AccountSwitch, After, Caps, Hold, Session, StopReason, StopRequest, TurnEnd};
 use crate::sessions::store::state::{ExitReason, MachineInput};
 
 /// How long a process is given to end once its stdin is closed.
@@ -26,6 +26,79 @@ impl Session {
     fn keeps_process(&self) -> bool {
         let inner = self.get();
         !inner.info.subagents.is_empty() || inner.info.background.is_some() || inner.remote.is_some()
+    }
+
+    /// The work that would be lost with the process. Remote Control is not: it is asked for again on the next one.
+    fn held_by(&self) -> Option<Hold> {
+        let now = self.now();
+        let inner = self.get();
+        if !inner.info.subagents.is_empty() {
+            Some(Hold::Subagents)
+        } else if inner.info.background.is_some() {
+            Some(Hold::Background)
+        } else {
+            (scheduled_until(&inner.schedules, now) != 0.0).then_some(Hold::Wakeup)
+        }
+    }
+
+    /// The account switch its live Claude process has not followed yet.
+    pub(crate) fn pending_account(&self) -> Option<AccountSwitch> {
+        if !self.alive() || self.get().info.provider.is_some() {
+            return None;
+        }
+        self.deps.account_switch()
+    }
+
+    /// What an account switch waits for. None: the next message starts on the account the session is on now.
+    pub fn account_waits(&self) -> Option<Hold> {
+        self.pending_account().filter(|switch| !switch.old_at_limit).and_then(|_| self.held_by())
+    }
+
+    /// Before the queue leaves: a process still on the former account is replaced (true: the queue stays, the new one
+    /// sends it). It is kept while work of its own would be lost, unless that account is at its limit, and the thread says
+    /// once what the switch waits for.
+    pub(crate) fn leave_former_account(&self) -> bool {
+        if self.get().context != SessionState::Wait {
+            return false;
+        }
+        let Some(switch) = self.pending_account() else { return false };
+        let held = self.held_by();
+        if let Some(held) = held.filter(|_| !switch.old_at_limit) {
+            if !std::mem::replace(&mut self.set().switch_wait_said, true) {
+                let words = &st().sessions;
+                let what = match held {
+                    Hold::Subagents => words.held_by_subagents,
+                    Hold::Background => words.held_by_background,
+                    Hold::Wakeup => words.held_by_wakeup,
+                };
+                self.note((words.account_waits)(&switch.name, what));
+            }
+            return false;
+        }
+        // the stop's own note is not shown for a session that waits: what is lost is said apart
+        if held.is_some() {
+            self.note(st().sessions.work_stopped);
+        }
+        let note = (st().sessions.stopped.account)(&switch.name);
+        self.restart(&note, Session::send_queued_or_say);
+        true
+    }
+
+    /// Stops the process to go on at once on a new one: `then`, and Remote Control again if it was on.
+    fn restart(&self, note: &str, then: impl FnOnce(&Session) + 'static) {
+        let remote = self.get().remote.is_some();
+        self.clear_idle_timer();
+        let after: After = Box::new(move |session| {
+            then(&session);
+            if remote {
+                tokio::task::spawn_local(async move {
+                    if let Err(error) = session.set_remote(true).await {
+                        session.record(OfficeEvent::Error { message: error });
+                    }
+                });
+            }
+        });
+        drop(self.stop_process(StopReason::Idle, note, Some(after), GRACE_STOP));
     }
 
     pub(crate) fn clear_idle_timer(&self) {
@@ -72,30 +145,20 @@ impl Session {
     /// Restarts its process right away with `message` as its next one (the conversation goes on with --resume), and Remote
     /// Control again if it was on. false: it is at work, busy in the background, or already stopping.
     pub fn relaunch(&self, message: String, note: &str) -> bool {
-        let remote = {
+        {
             let inner = self.get();
             if inner.stop_request.is_some() || inner.context != SessionState::Wait || !inner.info.subagents.is_empty() || inner.info.background.is_some() {
                 return false;
             }
-            inner.remote.is_some()
-        };
+        }
         if !self.alive() {
             return false;
         }
-        self.clear_idle_timer();
-        let after: After = Box::new(move |session| {
+        self.restart(note, move |session| {
             if let Err(error) = session.send(&message, Vec::new(), Vec::new(), false) {
                 session.record(OfficeEvent::Error { message: error });
             }
-            if remote {
-                tokio::task::spawn_local(async move {
-                    if let Err(error) = session.set_remote(true).await {
-                        session.record(OfficeEvent::Error { message: error });
-                    }
-                });
-            }
         });
-        drop(self.stop_process(StopReason::Idle, note, Some(after), GRACE_STOP));
         true
     }
 

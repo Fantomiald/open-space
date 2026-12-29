@@ -115,6 +115,9 @@ impl Session {
         if queued.is_empty() || self.paused() || self.get().stop_request.is_some() {
             return Ok(());
         }
+        if self.leave_former_account() {
+            return Ok(());
+        }
         let alone = queued.iter().position(|message| message.text.starts_with('/') || message.handoff.is_some() || message.quiet);
         let size = match alone {
             Some(0) => 1,

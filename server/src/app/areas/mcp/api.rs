@@ -39,6 +39,7 @@ use crate::mcp::server::{
 };
 use crate::sessions::manager::RewindPreview;
 use crate::sessions::manager::{Refused, SessionManager, Started};
+use crate::sessions::session::Hold;
 use crate::settings::agent_roles::roles_for;
 use crate::settings::preferences::parse_preferences;
 use crate::tools::catalog::TOOLS;
@@ -273,6 +274,10 @@ impl OpenSpaceApi for Api {
 
     fn set_account(&self, session_id: &str, account: &str) -> Result<bool, String> {
         self.manager().set_account(session_id, account, false)
+    }
+
+    fn account_waits(&self, session_id: &str) -> Option<Hold> {
+        self.manager().session(session_id).ok()?.account_waits()
     }
 
     fn agents(&self) -> Vec<LibraryAgent> {

@@ -153,7 +153,7 @@ impl SessionManager {
     // ── accounts ──
     /// Whether an account's last usage says it is at its limit (or close): a window at `threshold` or more that has not
     /// reset.
-    fn full_at(&self, account: &str, threshold: f64) -> bool {
+    pub(crate) fn full_at(&self, account: &str, threshold: f64) -> bool {
         let Some(quota) = self.quota_of(account) else { return false };
         let now = self.deps.now();
         quota.five_hour.is_some_and(|used| used.0 >= threshold && ahead(quota.resets_at, now))
@@ -190,7 +190,6 @@ impl SessionManager {
     }
 
     /// Whether a session's process was started on another account than the one it now runs on.
-    #[allow(dead_code)] // switch_browsers releases such a process, not carried yet
     pub(crate) fn account_changed(&self, id: &str) -> bool {
         let launched = self.state.borrow().launched_accounts.get(id).cloned();
         launched.is_some_and(|launched| launched != self.account_of(id))
@@ -213,9 +212,25 @@ impl SessionManager {
         if !forced && !self.can_move(id, account) {
             return Ok(false);
         }
+        let from = self.account_of(id);
         session.set_account(Some(account.to_owned()).filter(|account| !account.is_empty()), !forced);
-        self.switch_browsers(id);
+        // moved by hand off the account whose limit pauses it: nothing is left to wait for
+        if forced || from == self.account_of(id) || !self.go_on_moved(id) {
+            self.switch_browsers(id);
+        }
         Ok(true)
+    }
+
+    /// A paused session the user moved to another account goes on at once on it, unless that one is at its limit too.
+    /// false: it stays as it is.
+    pub(super) fn go_on_moved(&self, id: &str) -> bool {
+        let Some(session) = self.get(id) else { return false };
+        let account = self.account_of(id);
+        if session.get().info.provider.is_some() || self.full_at(&account, 1.0) || !session.resume_moved(&self.goes_on_note(&account)) {
+            return false;
+        }
+        self.leave_limit_question(id);
+        true
     }
 
     /// An account was removed: its sessions go on on the main one.

@@ -333,6 +333,11 @@ pub static EN: ServerDictionary = ServerDictionary {
         already_open: "This conversation is already open here.",
         empty_name: "The name can’t be empty.",
         trust_needed: "This folder runs code of its own: confirm first.",
+        account_waits: |name, what| format!("The switch to {name} waits for {what} to end: until then, messages go to the account the session was on."),
+        held_by_subagents: "the sub-agents at work",
+        held_by_background: "the work running in the background",
+        held_by_wakeup: "the planned wake-up",
+        work_stopped: "The sub-agents, background tasks and planned wake-ups still under way were stopped.",
     },
     worktree: Worktree {
         preparing: "Getting the branch ready…",
