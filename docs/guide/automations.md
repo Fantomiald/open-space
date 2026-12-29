@@ -189,7 +189,7 @@ The pipeline "Ready issues", in the project's folder, is started by a cron trigg
 
 Nothing to do costs nothing: no session starts. Failed tests go back to Code with their output, then run again. What Code changes after a KO of Review goes through Tests again, then Review looks at it. Only Publish pushes, after your go, so the agents need no right to push.
 
-A trigger that launches a pipeline does not wait for the previous run to end: pick a schedule that leaves it the time. Taking the label off keeps the next check from picking the same issue.
+A trigger on a schedule skips a start as long as the pipeline it launched is still at work: an agent, a script, or a step waiting for your go. A pipeline left open on a failed agent or a KO does not hold it back. Taking the label off keeps the next check from picking the same issue.
 
 `npm test` runs files the agents wrote: give it no key. Publish is written in Snowkite, outside the project, but `git push` still runs the repository's hooks: read the diff before your go.
 

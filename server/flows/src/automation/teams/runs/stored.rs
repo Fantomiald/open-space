@@ -307,6 +307,12 @@ impl Teams {
         true
     }
 
+    /// Whether a session of the run is starting, or a script of it runs.
+    pub(crate) fn has_step_running(&self, run_id: &str) -> bool {
+        let prefix = run_key(run_id, "");
+        self.starting.borrow().iter().chain(self.running.borrow().keys()).any(|key| key.starts_with(&prefix))
+    }
+
     /// Every run going on, and the last closed ones of each pipeline.
     fn prune(&self) {
         let mut counts: HashMap<String, usize> = HashMap::new();
