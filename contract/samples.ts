@@ -382,7 +382,7 @@ const simulatorSettingsActions = {
 type ServerSignIn = Sent<'serverLogin' | 'serverLoginCancel' | 'serverLogout'>;
 const connectionId = '0123456789abcdef';
 
-const messenger = { name: 'Bot', token: '00000000:made-up-made-up-made-up-made-up-made-up', allSessions: true, markRelayed: true, model: 'haiku' };
+const messenger = { kind: 'slack' as const, appToken: 'made-up', name: 'Bot', token: '00000000:made-up-made-up-made-up-made-up-made-up', allSessions: true, markRelayed: true, model: 'haiku' };
 
 type ClientLines = {
   [T in Exclude<ClientMessage['t'], 'fileAction' | 'browser' | 'browserInput' | 'gitFiles' | 'gitAct' | 'prAct' | ServerSignIn['t'] | 'saveMessenger' | 'findPaths' | 'tune'>]: Lines<Sent<T>>;
@@ -457,7 +457,7 @@ const client = {
   branch: [{ t: 'branch', sessionId, action: 'merge' }],
   branches: [{ t: 'branches', cwd, machine: machineId }, { t: 'branches', cwd }],
   cleanBranches: [
-    { t: 'cleanBranches', cwd, branches: [{ branch: 'os/alpha', folder: `${cwd}/.claude/worktrees/alpha`, head: commit, dirty: 0 }, { branch: '', folder: cwd, head: commit, dirty: 1 }], machine: machineId },
+    { t: 'cleanBranches', cwd, branches: [{ branch: 'os/alpha', folder: `${cwd}/.claude/worktrees/alpha`, head: commit, dirty: 0, localFiles: ['local.sqlite'], unread: true }, { branch: '', folder: cwd, head: commit, dirty: 1, localFiles: ['data/'], unread: true }], machine: machineId },
     { t: 'cleanBranches', cwd, branches: [{ branch: 'os/beta', folder: null, head: commit, dirty: 0 }] },
   ],
   log: [{ t: 'log', sessionId, after: 0 }],
@@ -654,7 +654,7 @@ const fullSession: Full<SessionInfo> = {
     checks: 'failure', review: 'changes_requested', conflicts: true, headSha: commit, changesAt: '2027-01-15T10:00:00Z', watched: true, checkedAt: at,
   }],
   repo: { root: cwd, main: cwd, branch: 'main' }, firstMessage: 'Fix the button.', manual: { tags: true, section: true, added: ['Pro'], removed: ['Old'] }, autoTag: 'Shop', resting: true,
-  queued: [{ id: 'queued-1', text: 'And the tests.', images: 1, files: 2, handoff: 'claude', relay: { from: 'codex', since: 4 }, quiet: true }],
+  queued: [{ id: 'queued-1', text: 'And the tests.', images: 1, files: 2, handoff: 'claude', relay: { from: 'codex', since: 4 }, quiet: true, keptImages: [`${'a'.repeat(64)}.png`], keptFiles: [`${'d'.repeat(16)}/prices.csv`] }],
   state: 'perm', stateSince: at, busySince: at, remoteSession: 'remote-1', createdAt: at, turns: 3, permissions: [prompt], secrets: ['API_KEY'], inheritedSecrets: ['API_KEY'], project: cwd,
   spawned: true, spawnedBy: otherId, fromRun: true, strictModes: true, restWhenDone: true, hidden: true, subagents: [{ id: 'task-1', name: 'Scout', type: 'general-purpose', task: 'Look around' }],
   workers: [{ id: 'worker-1', name: 'Codex', worker: 'codex', kind: 'review', since: at }], background: [{ id: 'task-2', description: 'npm test', kind: 'shell' }], scheduled: 1,
@@ -672,7 +672,7 @@ const fullSession: Full<SessionInfo> = {
   commands: [{ name: 'review', description: 'Review the changes', argumentHint: '[branch]', aliases: ['r'] }], limitOrigin: { agent: 'claude', backAt: at }, agentLimits: { codex: at },
   pendingHandoff: { from: 'claude', since: 4 }, pendingSwitch: { to: 'codex', reason: 'limit' }, accountChosen: true,
   worktree: {
-    branch: 'os/alpha', base: 'main', root: `${cwd}/.claude/worktrees/alpha`, mainRoot: cwd, home: cwd, status: { ahead: 1, behind: 2, files: 3, dirty: 1, head: commit }, canPr: true,
+    branch: 'os/alpha', base: 'main', root: `${cwd}/.claude/worktrees/alpha`, mainRoot: cwd, home: cwd, status: { ahead: 1, behind: 2, files: 3, dirty: 1, head: commit, localFiles: ['local.sqlite', 'data/'] }, canPr: true,
     borrowed: true, merge: { step: 'failed', problem: { kind: 'overlap', count: 2 }, thenOff: true },
   },
   checkout: cwd, toldPlace: cwd, toldSharedBrowser: true, toldChrome: true, toldSecrets: true, toldWorkers: true, trigger: { id: triggerId, name: 'Nightly', role: 'developer' },
@@ -729,7 +729,7 @@ const crew = [{ name: 'Sam', self: true }, { name: 'Robin', self: false }];
 const note = { name: 'ideas.md', mtime: at };
 const tokens = { input: 1, output: 2, cacheWrite5m: 3, cacheWrite1h: 4, cacheRead: 5 };
 const trigger = { ...fullTrigger, id: triggerId, token: 'made-up', createdAt: at };
-const bot = { id: botId, kind: 'telegram' as const, name: 'Bot', username: 'made_up_bot', linked: true, linkCode: '123456', allSessions: true, markRelayed: true, model: 'haiku', problem: 'network' as const };
+const bot = { id: botId, kind: 'telegram' as const, name: 'Bot', username: 'made_up_bot', install: 'https://discord.com/oauth2/authorize?client_id=1', chat: 'https://discord.com/users/2', linked: true, linkCode: '123456', allSessions: true, markRelayed: true, model: 'haiku', problem: 'network' as const };
 const script = { code: 0, ms: 120, output: 'ok', timedOut: true as const, stopped: true as const };
 const team = { ...fullTeam, id: teamId, createdAt: at };
 
@@ -887,7 +887,7 @@ const account = {
 };
 const api = { provider: 'bedrock' as const, url: '', region: 'us-east-1', models: { opus: 'big', sonnet: 'medium', haiku: 'small' }, budget: 20 };
 const conversation = { id: otherId, title: 'The button', preview: 'Fix the button.', updatedAt: at, name: 'Alpha', tags: ['Pro'], archived: true, match: { text: 'the button', start: 4, length: 6 } };
-const branchRow = { branch: 'os/alpha', folder: cwd, base: 'main', name: 'Alpha', conversation: sessionId, at, head: commit, ahead: 1, dirty: 0, merged: false, claude: false, inUse: true as const };
+const branchRow = { branch: 'os/alpha', folder: cwd, base: 'main', name: 'Alpha', conversation: sessionId, at, head: commit, ahead: 1, dirty: 0, localFiles: ['local.sqlite'], unread: true as const, merged: false, claude: false, inUse: true as const };
 const run = { id: runId, sessionId: otherId, cwd, status: 'running' as const, pid: null, startedAt: at, endedAt: null, role: 'developer', task: 'Build' };
 
 const server = {
@@ -1001,7 +1001,7 @@ const server = {
     { t: 'folder', sessionId, folder: 'gone', entries: null },
   ],
   file: [
-    { t: 'file', machine: machineId, sessionId, file: { path: 'big.bin', text: null, unreadable: 'tooBig', version: '', size: 3_000_000 }, outcome: 'read' },
+    { t: 'file', machine: machineId, sessionId, file: { path: 'big.bin', text: null, unreadable: 'tooBig', notUtf8: true, version: '', size: 3_000_000 }, outcome: 'read' },
     { t: 'file', sessionId, file: { path: 'src/a.ts', text: 'export {};\n', version }, outcome: 'saved' },
   ],
   inspection: Object.values(inspections).flat().map((inspection, index) => ({ t: 'inspection' as const, ...(index === 0 ? { machine: machineId } : {}), sessionId, inspection })),
@@ -1083,7 +1083,7 @@ const server = {
     {
       t: 'keys', machine: machineId,
       state: {
-        storage: 'keychain', keys: [{ id: 'key-1', name: 'API_KEY', scope: 'project', owner: cwd, usedIn: ['app'], triggers: [triggerId], unreadable: true, lastUsed: { at, by: 'Alpha' } }],
+        storage: 'keychain', keys: [{ id: 'key-1', name: 'API_KEY', scope: 'project', owner: cwd, usedIn: ['app'], triggers: [triggerId], unreadable: true, unsaved: true, lastUsed: { at, by: 'Alpha' } }],
         trashedMods: { sales: 'Sales' }, unreachable: { triggers: { [triggerId]: ['API_KEY'] }, mods: { sales: ['API_KEY'] } },
       },
     },

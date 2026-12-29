@@ -49,7 +49,7 @@ impl SessionManager {
     }
 
     /// Whether an open session works in this folder, or it is that of its conversation.
-    fn is_taken(&self, folder: &Path) -> bool {
+    pub(in crate::sessions::manager) fn is_taken(&self, folder: &Path) -> bool {
         let real = |path: &str| real_path(Path::new(path)).unwrap_or_else(|_| PathBuf::from(path));
         let name = name_of(folder);
         self.list().into_iter().any(|info| {

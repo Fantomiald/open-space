@@ -655,7 +655,7 @@ fn to_link(id: &str) -> Value {
 }
 
 fn saves_token(id: Option<&str>, name: &str) -> Value {
-    let messenger = json!({ "name": name, "token": TOKEN, "allSessions": id.is_some(), "markRelayed": false, "model": "" });
+    let messenger = json!({ "kind": "telegram", "name": name, "token": TOKEN, "allSessions": id.is_some(), "markRelayed": false, "model": "" });
     let mut message = json!({ "t": "saveMessenger", "messenger": messenger });
     if let Some(id) = id {
         message["id"] = json!(id);
@@ -667,30 +667,31 @@ fn saves_token(id: Option<&str>, name: &str) -> Value {
 fn a_bot_is_linked_from_nothing_in_three_steps() {
     let mut desk = Desk::at(SettingsSection::Connections);
     let words = &t().automata.connections;
+    let service = &words.services.telegram;
     desk.hears(&triggers(&[], Value::Null));
     assert!(desk.reads(words.invite_title) && desk.reads(words.intro) && !desk.there("bots-add"));
-    desk.click("bots-link");
-    assert!(desk.reads(words.steps.create_text) && desk.reads(words.token_hint) && desk.there("bot-father"));
+    desk.click("bots-link-telegram");
+    assert!(desk.reads(service.create_text) && desk.reads(service.token_hint) && desk.there("bot-father"));
     // the keyboard is in the field
     desk.key(Key::Enter);
     desk.pastes("not a token");
     assert!(!desk.reads("not a token"), "what is typed there is read by nobody");
     desk.key(Key::Enter);
     assert_eq!(desk.said(), Vec::<Value>::new());
-    assert!(desk.reads(words.errors.token));
+    assert!(desk.reads(service.not_token));
     desk.empties();
-    assert!(!desk.reads(words.errors.token));
+    assert!(!desk.reads(service.not_token));
     desk.pastes(TOKEN);
     desk.key(Key::Enter);
     assert_eq!(desk.said(), [saves_token(None, "Telegram")]);
-    assert!(desk.reads(words.checking));
+    assert!(desk.reads(&(words.checking)("Telegram")));
     desk.click("bot-next");
     assert!(desk.said().is_empty(), "once is enough");
 
     // Telegram has not said its name yet
     desk.hears(&triggers(&[bot(ONE, json!({ "linked": false, "linkCode": "abcd1234", "username": null }))], Value::Null));
     assert_eq!(desk.rt.state.links.open.bots.typed(), "", "the token is not kept");
-    assert!(desk.reads(words.checking) && !desk.there("bot-token") && !desk.reads(words.qr_label));
+    assert!(desk.reads(&(words.checking)("Telegram")) && !desk.there("bot-token") && !desk.reads(words.qr_label));
     desk.hears(&triggers(&[to_link(ONE)], Value::Null));
     assert!(desk.reads(words.qr_label) && desk.reads(words.waiting_phone) && desk.reads(words.scan));
     // the phone never comes: it waits, and the code can be sent by hand
@@ -701,7 +702,7 @@ fn a_bot_is_linked_from_nothing_in_three_steps() {
     assert!(desk.reads("/start efgh5678") && !desk.reads("abcd1234"), "a code that is over is replaced");
 
     desk.hears(&triggers(&[bot(ONE, json!({}))], Value::Null));
-    assert!(desk.reads(words.done_title) && desk.reads(words.linked_text));
+    assert!(desk.reads(&(words.done_title)("Telegram")) && desk.reads(words.linked_text));
     desk.click("bot-test");
     assert_eq!(desk.said(), [json!({ "t": "testMessenger", "id": ONE })]);
     desk.click("bot-finish");
@@ -709,33 +710,94 @@ fn a_bot_is_linked_from_nothing_in_three_steps() {
     assert!(desk.said().is_empty());
 }
 
+/// The keys of a new bot of this app typed and sent; what was sent.
+fn adds(desk: &mut Desk, kind: &str, keys: &[&str]) -> Value {
+    desk.click(&format!("bots-link-{kind}"));
+    for key in keys {
+        desk.pastes(key);
+        desk.key(Key::Enter);
+    }
+    let said = desk.said();
+    assert_eq!(said.len(), 1, "{said:?}");
+    said[0].clone()
+}
+
+#[test]
+fn a_discord_bot_is_linked_by_a_code_sent_in_private() {
+    let mut desk = Desk::at(SettingsSection::Connections);
+    let words = &t().automata.connections;
+    let service = &words.services.discord;
+    desk.click("bots-link-discord");
+    assert!(desk.reads(service.create_text) && desk.reads(&(words.link)("Discord")) && !desk.there("bot-app-token"));
+    desk.pastes(TOKEN);
+    desk.key(Key::Enter);
+    assert!(desk.said().is_empty() && desk.reads(service.not_token), "a key of Telegram");
+    desk.key(Key::Escape);
+    let token = format!("{}.abcdef.{}", "M".repeat(26), "x".repeat(38));
+    let messenger = json!({ "kind": "discord", "name": "Discord", "token": token, "allSessions": false, "markRelayed": false, "model": "" });
+    assert_eq!(adds(&mut desk, "discord", &[&token]), json!({ "t": "saveMessenger", "messenger": messenger }));
+    // one of Telegram added elsewhere meanwhile is not it
+    let discord = |more: Value| {
+        let mut bot = bot(TWO, json!({ "kind": "discord", "username": "snow", "linked": false, "linkCode": "abcd1234" }));
+        bot.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        bot
+    };
+    desk.hears(&triggers(&[to_link(ONE)], Value::Null));
+    assert!(desk.there("bot-token"));
+    desk.hears(&triggers(&[to_link(ONE), discord(json!({}))], Value::Null));
+    assert!(desk.reads(&(words.checking)("Discord")) && !desk.there("bot-token"));
+    desk.hears(&triggers(&[discord(json!({ "install": "https://discord.com/oauth2/authorize?client_id=1", "chat": "https://discord.com/users/2" }))], Value::Null));
+    assert!(desk.reads(words.discord_chat) && desk.reads("abcd1234") && desk.there("bot-install") && desk.there("bot-here") && desk.reads(words.waiting_code));
+    assert!(!desk.reads("/start") && !desk.reads(words.qr_label));
+    desk.hears(&triggers(&[discord(json!({ "linked": true, "linkCode": null }))], Value::Null));
+    assert!(desk.reads(&(words.done_title)("Discord")));
+}
+
+#[test]
+fn a_slack_app_is_given_its_two_keys() {
+    let mut desk = Desk::at(SettingsSection::Connections);
+    let words = &t().automata.connections;
+    let (bot_key, app_key) = (format!("xoxb-{}", "1".repeat(40)), format!("xapp-1-A1-{}", "1".repeat(40)));
+    // Enter in the first goes to the second
+    let said = adds(&mut desk, "slack", &[&bot_key, &app_key]);
+    assert_eq!((&said["messenger"]["token"], &said["messenger"]["appToken"]), (&json!(bot_key), &json!(app_key)));
+    assert!(!format!("{:?}", desk.rt.elements()).contains("xapp-1"), "neither is drawn");
+    let slack = bot(ONE, json!({ "kind": "slack", "linked": false, "linkCode": "abcd1234", "chat": "https://slack.com/app_redirect?app=A1" }));
+    desk.hears(&triggers(std::slice::from_ref(&slack), Value::Null));
+    assert!(desk.reads(words.slack_chat) && desk.reads("abcd1234") && !desk.there("bot-install"));
+    desk.key(Key::Escape);
+    asked(&mut desk, &format!("bot-{ONE}"), "bot-remove");
+    assert!(desk.reads(words.services.slack.confirm));
+}
+
 #[test]
 fn a_token_telegram_refuses_is_said_and_replaced() {
     let mut desk = Desk::at(SettingsSection::Connections);
     let words = &t().automata.connections;
-    desk.click("bots-link");
+    let service = &words.services.telegram;
+    desk.click("bots-link-telegram");
     desk.pastes(TOKEN);
     desk.key(Key::Enter);
     desk.said();
     let refused = bot(ONE, json!({ "linked": false, "linkCode": "abcd1234", "username": null, "problem": "token" }));
     desk.hears(&triggers(std::slice::from_ref(&refused), Value::Null));
-    assert!(desk.reads(words.problems.token) && desk.there("bot-token") && !desk.reads(words.checking));
+    assert!(desk.reads(service.wrong_token) && desk.there("bot-token") && !desk.reads(&(words.checking)("Telegram")));
     // closed on it: its tile says the same, and what to do
     desk.key(Key::Escape);
-    assert!(!desk.there("bot-token") && desk.reads(words.problem) && desk.reads(words.problems.token) && desk.reads(words.replace_token));
+    assert!(!desk.there("bot-token") && desk.reads(words.problem) && desk.reads(service.wrong_token) && desk.reads(words.replace_token));
     desk.click(&format!("bot-{ONE}-link"));
     assert!(desk.said().is_empty(), "no phone to forget");
     desk.pastes("12345:short");
     desk.key(Key::Enter);
-    assert!(desk.reads(words.errors.token) && desk.said().is_empty());
+    assert!(desk.reads(service.not_token) && desk.said().is_empty());
     desk.empties();
     desk.pastes(TOKEN);
     desk.key(Key::Enter);
     assert_eq!(desk.said(), [saves_token(Some(ONE), "Home")]);
-    assert!(desk.reads(words.checking));
+    assert!(desk.reads(&(words.checking)("Telegram")));
     // refused again: it is asked again, in an empty field
     desk.hears(&triggers(&[refused], Value::Null));
-    assert!(desk.reads(words.problems.token) && desk.there("bot-token"));
+    assert!(desk.reads(service.wrong_token) && desk.there("bot-token"));
     assert_eq!(desk.rt.state.links.open.bots.typed(), "");
     desk.hears(&triggers(&[to_link(ONE)], Value::Null));
     assert!(desk.reads(words.qr_label) && !desk.there("bot-token"));
@@ -744,7 +806,7 @@ fn a_token_telegram_refuses_is_said_and_replaced() {
 #[test]
 fn a_token_is_never_drawn_read_nor_written() {
     let mut desk = Desk::at(SettingsSection::Connections);
-    desk.click("bots-link");
+    desk.click("bots-link-telegram");
     desk.pastes(TOKEN);
     let hidden = |desk: &Desk| !desk.reads(TOKEN) && !format!("{:?}", desk.rt.elements()).contains(TOKEN);
     assert!(hidden(&desk), "typed");
@@ -754,7 +816,7 @@ fn a_token_is_never_drawn_read_nor_written() {
     assert!(!format!("{sent:?}").contains(TOKEN), "nor in what a log would have of it");
     // left without a word: nothing of it is there again
     desk.key(Key::Escape);
-    desk.click("bots-link");
+    desk.click("bots-link-telegram");
     assert_eq!(desk.rt.state.links.open.bots.typed(), "");
 }
 
@@ -762,12 +824,12 @@ fn a_token_is_never_drawn_read_nor_written() {
 fn a_server_that_goes_while_a_bot_is_linked_says_so_and_keeps_the_token() {
     let mut desk = Desk::at(SettingsSection::Connections);
     let words = &t().automata.connections;
-    desk.click("bots-link");
+    desk.click("bots-link-telegram");
     desk.pastes(TOKEN);
     desk.key(Key::Enter);
     desk.said();
     desk.cut();
-    assert!(desk.reads(t().settings.no_server) && !desk.reads(words.checking));
+    assert!(desk.reads(t().settings.no_server) && !desk.reads(&(words.checking)("Telegram")));
     assert_eq!(desk.rt.state.links.open.bots.typed(), TOKEN);
     desk.key(Key::Enter);
     assert!(desk.reads(t().settings.no_server) && desk.said().is_empty(), "nor can it be sent then");
@@ -786,6 +848,7 @@ fn another_bot_is_not_taken_for_the_one_being_linked() {
     let words = &t().automata.connections;
     desk.hears(&triggers(&[bot(ONE, json!({}))], Value::Null));
     desk.click("bots-add");
+    desk.click("bots-pick-telegram");
     // added from another window meanwhile
     desk.hears(&triggers(&[bot(ONE, json!({})), to_link(TWO)], Value::Null));
     assert!(desk.there("bot-token") && !desk.reads(words.qr_label));
@@ -804,11 +867,11 @@ fn a_linked_phone_is_replaced_by_another() {
     desk.hears(&triggers(&[bot(ONE, json!({}))], Value::Null));
     asked(&mut desk, &format!("bot-{ONE}"), "bot-relink");
     assert_eq!(desk.said(), [json!({ "t": "relinkMessenger", "id": ONE })]);
-    assert!(!desk.reads(words.done_title), "the phone of before is not the one waited for");
+    assert!(!desk.reads(&(words.done_title)("Telegram")), "the phone of before is not the one waited for");
     desk.hears(&triggers(&[to_link(ONE)], Value::Null));
     assert!(desk.reads(words.qr_label));
     desk.hears(&triggers(&[bot(ONE, json!({}))], Value::Null));
-    assert!(desk.reads(words.done_title));
+    assert!(desk.reads(&(words.done_title)("Telegram")));
     // the keyboard is on what closes it
     desk.key(Key::Enter);
     assert!(!desk.there("bot-linking-dialog") && desk.said().is_empty());
@@ -823,11 +886,13 @@ fn a_linked_phone_is_replaced_by_another() {
 fn each_problem_of_a_bot_has_its_words_and_what_sets_it_right() {
     let mut desk = Desk::at(SettingsSection::Connections);
     let words = &t().automata.connections;
+    let service = &words.services.telegram;
     let button = format!("bot-{ONE}-link");
     desk.hears(&triggers(&[to_link(ONE)], Value::Null));
-    assert!(desk.reads(words.waiting) && desk.reads(words.link_phone) && !desk.reads(words.problem));
-    let problems = [("token", words.problems.token, Some(words.replace_token)), ("chat", words.problems.chat, Some(words.link_phone))];
-    for (problem, said, action) in problems.into_iter().chain([("elsewhere", words.problems.elsewhere, None), ("network", words.problems.network, None)]) {
+    assert!(desk.reads(words.waiting) && desk.reads(words.link_short) && !desk.reads(words.problem));
+    let (chat, elsewhere, network) = ((words.problems.chat)("Telegram"), (words.problems.elsewhere)(), (words.problems.network)("Telegram"));
+    let problems = [("token", service.wrong_token, Some(words.replace_token)), ("chat", &*chat, Some(words.link_short))];
+    for (problem, said, action) in problems.into_iter().chain([("elsewhere", &*elsewhere, None), ("network", &*network, None)]) {
         desk.hears(&triggers(&[bot(ONE, json!({ "problem": problem }))], Value::Null));
         assert!(desk.reads(words.problem) && desk.reads(said), "{problem}");
         assert_eq!((desk.there(&button), action.is_none_or(|action| desk.reads(action))), (action.is_some(), true), "{problem}");
@@ -841,7 +906,7 @@ fn each_problem_of_a_bot_has_its_words_and_what_sets_it_right() {
     desk.click(&button);
     assert_eq!(desk.said(), [json!({ "t": "relinkMessenger", "id": ONE })]);
     desk.hears(&triggers(&[bot(ONE, json!({ "linked": false, "linkCode": "abcd1234", "problem": "network" }))], Value::Null));
-    assert!(desk.there("bot-linking-dialog") && desk.reads(words.qr_label) && desk.reads(words.problems.network));
+    assert!(desk.there("bot-linking-dialog") && desk.reads(words.qr_label) && desk.reads(&network));
     // nothing but its words to be on: the keyboard still closes it
     desk.hears(&triggers(&[bot(ONE, json!({ "linked": false, "username": null, "problem": "network" }))], Value::Null));
     desk.key(Key::Escape);
@@ -854,6 +919,7 @@ fn ten_bots_at_most() {
     let many = |count: usize| -> Vec<Value> { (0..count).map(|at| bot(&format!("bot{at:05}"), json!({}))).collect() };
     desk.hears(&triggers(&many(9), Value::Null));
     desk.click("bots-add");
+    desk.click("bots-pick-telegram");
     // the tenth came from elsewhere: the server would say nothing
     desk.hears(&triggers(&many(10), Value::Null));
     desk.pastes(TOKEN);
@@ -871,7 +937,7 @@ fn a_bot_is_set_up_from_its_menu() {
     asked(&mut desk, &tile, "bot-test");
     assert_eq!(desk.said(), [json!({ "t": "testMessenger", "id": ONE })]);
     asked(&mut desk, &tile, "bot-settings");
-    let changed = |name: &str, all: bool, relayed: bool, model: &str| json!({ "t": "saveMessenger", "id": ONE, "messenger": { "name": name, "allSessions": all, "markRelayed": relayed, "model": model } });
+    let changed = |name: &str, all: bool, relayed: bool, model: &str| json!({ "t": "saveMessenger", "id": ONE, "messenger": { "kind": "telegram", "name": name, "allSessions": all, "markRelayed": relayed, "model": model } });
     desk.click("bot-relayed");
     desk.click("bot-all");
     desk.click("bot-model-trigger");

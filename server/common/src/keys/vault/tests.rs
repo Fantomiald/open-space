@@ -796,3 +796,39 @@ async fn keeps_the_key_of_a_connection_to_a_tool() {
     })
     .await;
 }
+
+/// a key the keychain refuses is told, marked, and the value it replaced does not come back at the next start
+#[tokio::test]
+async fn a_refused_key_is_told_and_the_old_value_does_not_come_back() {
+    struct OpensOnly;
+    impl Cipher for OpensOnly {
+        fn seal(&self, _: Secret) -> LocalBoxFuture<'static, Result<String, String>> {
+            Box::pin(async { Err("denied".to_owned()) })
+        }
+        fn open(&self, sealed: Vec<String>) -> LocalBoxFuture<'static, Vec<Option<Secret>>> {
+            Base64Cipher.open(sealed)
+        }
+    }
+    local(async {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("vault.json");
+        let (vault, _) = open_as(&file, Rc::new(Base64Cipher), Rc::default()).await;
+        vault.set("TOKEN", all(), &secret("old-value"));
+        vault.set("OTHER", all(), &secret("other-value"));
+        vault.flush().await.unwrap();
+        let (vault, _) = open_as(&file, Rc::new(OpensOnly), Rc::default()).await;
+        let refused: Rc<RefCell<Vec<String>>> = Rc::default();
+        let heard = refused.clone();
+        vault.watch_refusals(Box::new(move |name| heard.borrow_mut().push(name.to_owned())));
+        let id = vault.list().into_iter().find(|key| key.name == "TOKEN").unwrap().id;
+        assert!(vault.replace(&id, &secret("new-value")));
+        assert!(vault.flush().await.is_err());
+        assert_eq!(*refused.borrow(), ["TOKEN"]);
+        assert_eq!(found(&vault, "TOKEN", "/a").as_deref(), Some("new-value"));
+        assert!(vault.list().iter().all(|key| key.unsaved == (key.name == "TOKEN")));
+        let (again, _) = open_as(&file, Rc::new(Base64Cipher), Rc::default()).await;
+        assert_eq!(found(&again, "TOKEN", "/a"), None);
+        assert_eq!(found(&again, "OTHER", "/a").as_deref(), Some("other-value"));
+    })
+    .await;
+}

@@ -472,3 +472,69 @@ async fn a_run_on_an_agent_not_installed_is_refused() {
     })
     .await;
 }
+
+fn days_ago(path: &std::path::Path, days: u64) {
+    let at = std::time::SystemTime::now() - std::time::Duration::from_secs(days * 86_400);
+    crate::files::guard::uploads::set_modified(path, at).unwrap();
+}
+
+/// the 30 days of a thread start when its session is switched off, however long it was quiet
+#[tokio::test]
+async fn an_old_session_switched_off_keeps_its_thread() {
+    local(async {
+        let world = World::new();
+        let first = world.server();
+        first.init().await;
+        let id = first.create(json!({ "cwd": world.a(), "name": "Zard", "text": "Fais la story" })).await.id;
+        first.done(0, "Voila");
+        first.manager.shutdown().await;
+        days_ago(&world.path(&format!("data/logs/{id}.jsonl")), 31);
+        let server = world.server();
+        server.init().await;
+        let conversation = server.manager.session(&id).unwrap().conversation_id();
+        let gone = world.path("data/logs/off/gone.jsonl");
+        world.write("data/logs/off/gone.jsonl", "{}\n");
+        days_ago(&gone, 31);
+        server.manager.forget(&id, None).await.unwrap();
+        for _ in 0..300 {
+            if !gone.exists() {
+                break;
+            }
+            super::wait(10).await;
+        }
+        assert!(!gone.exists(), "the old threads were swept");
+        assert!(world.path(&format!("data/logs/off/{conversation}.jsonl")).exists());
+        server.manager.shutdown().await;
+    })
+    .await;
+}
+
+/// the file of a message still waiting is not swept, even past its grace
+#[tokio::test]
+async fn a_file_of_a_waiting_message_is_kept() {
+    local(async {
+        let world = World::new();
+        let server = world.server();
+        server.init().await;
+        let id = server.create(json!({ "cwd": world.a(), "name": "Zard", "text": "un" })).await.id;
+        let other = server.create(json!({ "cwd": world.a(), "name": "Tom", "text": "deux" })).await.id;
+        server.process(0).emit(init("c0"));
+        let (waiting, unused) = ("data/uploads/dddddddddddddddd", "data/uploads/eeeeeeeeeeeeeeee");
+        for folder in [waiting, unused] {
+            world.write(&format!("{folder}/prices.csv"), "a;b\n");
+            days_ago(&world.path(folder), 2);
+        }
+        server.manager.send(&id, "regarde", Vec::new(), vec!["dddddddddddddddd/prices.csv".to_owned()], false).unwrap();
+        server.manager.forget(&other, None).await.unwrap();
+        for _ in 0..300 {
+            if !world.path(unused).exists() {
+                break;
+            }
+            super::wait(10).await;
+        }
+        assert!(!world.path(unused).exists(), "the uploads were swept");
+        assert!(world.path(waiting).join("prices.csv").exists());
+        server.manager.shutdown().await;
+    })
+    .await;
+}

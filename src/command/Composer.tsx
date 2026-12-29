@@ -3,6 +3,7 @@ import type { Provider } from '../../shared/providers.ts';
 import { MAIN_ACCOUNT, needsSignIn, providerCan, type SessionInfo, type SlashCommand, type WorkerCli } from '../../shared/protocol.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
+import { heldMessages } from '../net/held.ts';
 import { asideQuestion, nativeView, ownCommand, tuning } from '../state/commands.ts';
 import { contextLevel, isRunning, pauseTime } from '../state/labels.ts';
 import { displayName, isPaused } from '../state/queue.ts';
@@ -108,7 +109,7 @@ export const Composer = memo(function Composer({ session, plan = NO_PLAN, attach
     const tune = attachments.items.length ? null : tuning(text, session.provider);
     if (tune) { if (send({ t: 'tune', sessionId: session.id, ...tune })) setText(''); return; }
     // the text and the pictures stay when they could not leave (too long, not connected), so nothing is lost
-    if (sendText(session.id, withQuotes(text.trim(), quotes), attachments.uploads, attachments.files)) { setText(''); useQuotes.getState().clear(session.id); attachments.clear(); }
+    if (sendText(session.id, withQuotes(text.trim(), quotes), attachments.uploads, attachments.files)) { heldMessages.attach(session.id, attachments.items); setText(''); useQuotes.getState().clear(session.id); attachments.clear(); }
   };
 
   const unqueue = (queueId: string) => send({ t: 'unqueue', sessionId: session.id, queueId });

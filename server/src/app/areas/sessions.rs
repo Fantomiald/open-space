@@ -453,6 +453,12 @@ impl ManagerDeps for Deps {
         }
     }
 
+    fn on_run_capped(&self, run: &str) {
+        if let Some(app) = self.app() {
+            app.automation.end_launched_by(run);
+        }
+    }
+
     fn on_turn_end(&self, session_id: &str, how: TurnEnd) {
         if let Some(app) = self.app() {
             app.automation.turn_ended(session_id, how);

@@ -71,7 +71,12 @@ pub fn branch_card<'a>(session: &'a Session, snoozed: Option<&str>) -> Option<Br
 /// Switching off an isolated session asks what becomes of its branch when it has work on it (or when that is not known
 /// yet).
 pub fn asks_before_switching_off(session: &Session) -> bool {
-    session.worktree.as_ref().is_some_and(|worktree| worktree.status.as_ref().is_none_or(has_news))
+    session.worktree.as_ref().is_some_and(|worktree| worktree.status.as_ref().is_none_or(|status| has_news(status) || !status.local_files.is_empty()))
+}
+
+pub fn shown_files(files: &[String]) -> String {
+    let first = files.iter().take(5).map(String::as_str).collect::<Vec<_>>().join(", ");
+    if files.len() > 5 { format!("{first}…") } else { first }
 }
 
 /// Where a session's folder is for the user: the main checkout's folder for one in a worktree (made by Snowkite or not),
@@ -133,16 +138,17 @@ pub fn checked_by_default(lines: &[BranchLine]) -> HashSet<String> {
     lines.iter().filter(|line| line.row.merged && !line.locked).map(key_of).collect()
 }
 
-/// What cleaning the checked lines would lose: commits not merged, files with changes not committed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Loss {
     pub commits: u64,
     pub files: u64,
+    pub unknown: bool,
 }
 
 pub fn loss(lines: &[BranchLine], checked: &HashSet<String>) -> Loss {
-    lines
-        .iter()
-        .filter(|line| checked.contains(&key_of(line)))
-        .fold(Loss::default(), |loss, line| Loss { commits: loss.commits + line.row.ahead, files: loss.files + line.row.dirty })
+    lines.iter().filter(|line| checked.contains(&key_of(line))).fold(Loss::default(), |loss, line| Loss {
+        commits: loss.commits + line.row.ahead,
+        files: loss.files + line.row.dirty + line.row.local_files.len() as u64,
+        unknown: loss.unknown || line.row.unread,
+    })
 }

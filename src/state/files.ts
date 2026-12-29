@@ -32,6 +32,8 @@ export interface Explorer {
 /** A line of the tree as shown: a folder or a file at some depth under the session's folder. */
 export interface TreeRow { path: string; name: string; folder: boolean; depth: number }
 
+export const hasUnsavedFiles = (explorers: Record<string, Explorer>) => Object.values(explorers).some(({ file }) => !!file && file.draft !== null);
+
 export const EMPTY_EXPLORER: Explorer = { folders: {}, expanded: [], file: null };
 
 export const joinPath = (folder: string, name: string) => (folder ? `${folder}/${name}` : name);
@@ -101,7 +103,7 @@ export function fileAfter(open: OpenFile | null, file: SessionFile, outcome: 're
   if (outcome === 'saved') {
     // typed on while it saved: what came after stays a draft
     const draft = open.draft !== null && open.draft !== file.text ? open.draft : null;
-    return { ...open, ...file, draft, conflict: null, saving: false };
+    return { ...open, ...file, notUtf8: file.notUtf8, draft, conflict: null, saving: false };
   }
   // read again after a turn: the user's draft wins until they save
   if (!open.loading && (open.draft !== null || (open.text === file.text && open.unreadable === file.unreadable && open.size === file.size))) return open;

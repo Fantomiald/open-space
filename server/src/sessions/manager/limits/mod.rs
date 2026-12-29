@@ -2,6 +2,7 @@
 //! the pauses, and who takes over a session the usage limit stopped (`questions`).
 
 mod questions;
+mod shared_caps;
 #[cfg(test)]
 mod tests;
 
@@ -11,6 +12,8 @@ use shared::types::{Num, OwnMessage, ProviderCapability, Quota, QuotaWindow, Swi
 use super::{ClaudeAccounts, SessionManager};
 use crate::i18n::st;
 use crate::sessions::session::relay::Switched;
+
+pub(crate) use shared_caps::SharedCaps;
 
 /// A session paused by the usage limit resumes this long after the reset, for claude.ai to have reset it too.
 const LIMIT_RESUME_DELAY_MS: f64 = 60_000.0;

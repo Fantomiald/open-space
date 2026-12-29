@@ -21,7 +21,9 @@ use crate::{
     base::{json, text},
     claude::stream::diffs::WholeRequest,
     messengers::{
-        bots::{BotsHost, Messengers},
+        bots::{Apps, BotsHost, Messengers},
+        chat::ChatError,
+        outside::{self, Outside, Socket},
         telegram::{Request, Response, Telegram, Wire, voice::VoiceError},
     },
 };
@@ -473,15 +475,34 @@ impl Drop for Rig {
 }
 
 pub fn input(all_sessions: bool) -> MessengerInput {
-    MessengerInput { name: "Phone".to_owned(), token: Some(TOKEN.to_owned().into()), all_sessions, mark_relayed: None, model: String::new() }
+    MessengerInput { kind: None, name: "Phone".to_owned(), token: Some(TOKEN.to_owned().into()), app_token: None, all_sessions, mark_relayed: None, model: String::new() }
 }
 
 pub fn open(file: PathBuf, fake: &Rc<Fake>, host: &Rc<Host>) -> Rc<Messengers> {
-    Messengers::new(host.clone(), file, Telegram::new(fake.clone()))
+    Messengers::new(host.clone(), file, Apps::new(Telegram::new(fake.clone()), Rc::new(Nowhere)))
+}
+
+/// A network without Discord nor Slack.
+struct Nowhere;
+
+impl Outside for Nowhere {
+    fn call(&self, _call: outside::Call) -> LocalBoxFuture<'_, Result<outside::Reply, ChatError>> {
+        Box::pin(std::future::ready(Err(ChatError::new(0, "nowhere"))))
+    }
+    fn open(&self, _url: String) -> LocalBoxFuture<'_, Option<Socket>> {
+        Box::pin(std::future::ready(None))
+    }
 }
 
 pub fn rig() -> Rig {
     rig_on(None)
+}
+
+/// Bots that reach Discord and Slack through `outside`.
+pub fn rig_out(outside: Rc<dyn Outside>) -> Rig {
+    let mut rig = rig();
+    rig.bots = Messengers::new(rig.host.clone(), rig.file.clone(), Apps::new(Telegram::new(rig.fake.clone()), outside));
+    rig
 }
 
 /// `stored`: what messengers.json holds before the bots open it.
@@ -498,6 +519,13 @@ pub fn rig_on(stored: Option<&str>) -> Rig {
 }
 
 impl Rig {
+    /// The last message of a request shown.
+    pub fn shown(&self, at: usize) -> String {
+        let state = self.bots.state.borrow();
+        let ids: Vec<String> = state.sent.values().filter_map(|shown| shown.borrow().message_id.as_ref().map(ToString::to_string)).collect();
+        ids[at].clone()
+    }
+
     pub fn id(&self) -> String {
         self.bots.list()[0].id.clone()
     }

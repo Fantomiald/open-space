@@ -20,20 +20,21 @@ use std::{
 };
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use futures_util::future::LocalBoxFuture;
 use jiff::Timestamp;
 use serde_json::{Value, json};
 use shared::{
-    accounts::messengers::MAX_MESSENGERS,
+    accounts::messengers::{MAX_MESSENGERS, messenger_name},
     lists::session_names::display_name,
     types::{FollowMode, Messenger, MessengerInput, MessengerKind, MessengerProblem, RemoteState, Secret, SecretEntry, SessionInfo, SessionState, Trigger, TriggerRunOutcome},
 };
 use tokio::{sync::oneshot, task::spawn_local, time::sleep};
 
-pub use words::{Button, COMMANDS, Draft, MAX_LABEL, match_by_name, mentions, question_keyboard, question_text, wait_message};
+pub use words::{COMMANDS, Draft, MAX_LABEL, NAMED_COMMANDS, in_app, match_by_name, mentions, question_keyboard, question_text, typed, wait_message};
 
-pub(super) use self::send::Failed;
+pub(super) use self::send::{Failed, Reach};
 use self::words::is_bot_command;
-use super::{Awaited, BotsHost, Capped, Choice, GoAsk, Messengers, Scripted, Shown, ShownRef, State, Stored, Turns};
+use super::{Apps, Awaited, BotsHost, Capped, Choice, GoAsk, Messengers, Scripted, Shown, ShownRef, State, Stored, Turns, pressed_under};
 use crate::{
     base::{
         date, json,
@@ -41,12 +42,14 @@ use crate::{
         text,
     },
     i18n::st,
-    messengers::telegram::{self, Telegram, TelegramCallback, TelegramError, TelegramMessage, TelegramUpdate, parse_command, voice::VoiceError},
+    messengers::{
+        chat::{Body, Button, ChatFile, ChatMessage, Ears, Filled, Id, Identity, Outgoing, Press},
+        telegram::{parse_command, voice::VoiceError},
+    },
 };
 
 /// How often the sessions are looked at.
 const TICK: Duration = Duration::from_secs(2);
-const TYPING: Duration = Duration::from_secs(4);
 /// The agent's conversation left longer than this is not resumed.
 const IDLE_RESET_MS: f64 = 2.0 * 60.0 * 60.0 * 1000.0;
 /// How long a link code holds: past it, a new one is shown in the page.
@@ -62,8 +65,8 @@ pub(super) struct Follow {
     pub muted: bool,
 }
 
-/// What a reply to a request for keys ends with: its wait settled with this outcome, or this said in the chat.
-enum KeysOutcome {
+/// What the keys given end with: its wait settled with this outcome, or this said in the chat.
+pub(super) enum KeysOutcome {
     Settle(String),
     Say(String),
 }
@@ -105,6 +108,60 @@ fn name_of(session: &SessionInfo) -> &str {
     display_name(&session.name, session.title.as_deref())
 }
 
+/// A link code sent alone, as [`new_link_code`] makes them: Discord and Slack have no `/start`.
+fn is_link_code(said: &str) -> bool {
+    said.len() == 32 && said.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+}
+
+/// A bot, for what comes from its app.
+struct Hearing {
+    bots: Rc<Messengers>,
+    bot_id: String,
+}
+
+impl Ears for Hearing {
+    fn identity(&self, identity: Identity) {
+        self.bots.identify(&self.bot_id, identity);
+    }
+
+    fn problem(&self, problem: Option<MessengerProblem>) {
+        if problem.is_some() || self.bots.state.borrow().problems.get(&self.bot_id) != Some(&MessengerProblem::Chat) {
+            self.bots.set_problem(&self.bot_id, problem);
+        }
+    }
+
+    /// Handled after the bot's earlier ones, without holding up what reads the bot: a voice message being transcribed or
+    /// a file being downloaded never keeps a button from being answered.
+    fn message(&self, message: ChatMessage) {
+        let turn = take_turn(&mut self.bots.state.borrow_mut().inbox, &self.bot_id);
+        let (bots, bot_id) = (self.bots.clone(), self.bot_id.clone());
+        spawn_local(async move {
+            let _turn = turn.lock_owned().await;
+            bots.handle(&bot_id, message).await;
+        });
+    }
+
+    fn press(&self, press: Press) -> LocalBoxFuture<'static, ()> {
+        let (bots, bot_id) = (self.bots.clone(), self.bot_id.clone());
+        let answering = spawn_local(async move { bots.on_button(&bot_id, press).await });
+        Box::pin(async move { answering.await.unwrap_or_default() })
+    }
+
+    fn form(&self, filled: Filled) -> LocalBoxFuture<'static, ()> {
+        let (bots, bot_id) = (self.bots.clone(), self.bot_id.clone());
+        let answering = spawn_local(async move { bots.on_form(&bot_id, filled).await });
+        Box::pin(async move { answering.await.unwrap_or_default() })
+    }
+
+    fn chat(&self) -> Option<Id> {
+        self.bots.chat_of(&self.bot_id)
+    }
+
+    fn log(&self, message: &str, error: Option<&str>) {
+        self.bots.host.log(message, error);
+    }
+}
+
 impl State {
     fn bot(&mut self, id: &str) -> Option<&mut Stored> {
         self.bots.iter_mut().find(|bot| bot.id == id)
@@ -112,8 +169,8 @@ impl State {
 }
 
 impl Messengers {
-    /// The bots of `file`. `telegram`: what reaches api.telegram.org, and nothing else.
-    pub fn new(host: Rc<dyn BotsHost>, file: PathBuf, telegram: Telegram) -> Rc<Self> {
+    /// The bots of `file`.
+    pub fn new(host: Rc<dyn BotsHost>, file: PathBuf, apps: Apps) -> Rc<Self> {
         let raw = read_stored_json(&file, Value::is_array, |message| host.log(&format!("messengers: {message}"), None));
         let grouped = |bot: &Value| bot["chatId"].as_i64().is_some_and(|id| id < 0);
         if raw.as_ref().and_then(Value::as_array).is_some_and(|bots| bots.iter().any(grouped)) {
@@ -124,7 +181,7 @@ impl Messengers {
             _ => Vec::new(),
         };
         let state = State { bots, since: host.now(), goes: Capped::default(), ..State::default() };
-        Rc::new(Self { host, file, telegram, state: RefCell::new(state) })
+        Rc::new(Self { host, file, apps, state: RefCell::new(state) })
     }
 
     /// The bots as the page sees them.
@@ -132,9 +189,11 @@ impl Messengers {
         let state = self.state.borrow();
         let shown = |bot: &Stored| Messenger {
             id: bot.id.clone(),
-            kind: MessengerKind::Telegram,
+            kind: bot.kind.clone(),
             name: bot.name.clone(),
             username: bot.username.clone(),
+            install: state.identities.get(&bot.id).and_then(|identity| identity.install.clone()),
+            chat: state.identities.get(&bot.id).and_then(|identity| identity.chat.clone()),
             linked: bot.chat_id.is_some(),
             link_code: bot.link_code.clone().filter(|_| bot.chat_id.is_none()),
             all_sessions: bot.all_sessions,
@@ -149,9 +208,9 @@ impl Messengers {
         self.state.borrow().bots.iter().any(|bot| bot.id == id)
     }
 
-    /// The bots' tokens, for nothing but masking them in Settings > Logs.
+    /// The bots' keys, for nothing but masking them in Settings > Logs.
     pub fn tokens(&self) -> Vec<Secret> {
-        self.state.borrow().bots.iter().map(|bot| bot.token.clone()).collect()
+        self.state.borrow().bots.iter().flat_map(|bot| [Some(bot.token.clone()), bot.app_token.clone()]).flatten().collect()
     }
 
     pub fn start(self: &Rc<Self>) {
@@ -206,9 +265,10 @@ impl Messengers {
     /// Adds a bot (no `id`) or changes one; false when there are too many, or the bot is unknown.
     pub fn save(self: &Rc<Self>, id: Option<&str>, input: MessengerInput) -> bool {
         let now = self.host.now();
-        let (id, another) = {
+        let kind = input.kind.unwrap_or(MessengerKind::Telegram);
+        let (id, reconnect) = {
             let mut state = self.state.borrow_mut();
-            let State { bots, link_tries, problems, .. } = &mut *state;
+            let State { bots, link_tries, problems, identities, .. } = &mut *state;
             let at = match id {
                 Some(id) => match bots.iter().position(|bot| bot.id == id) {
                     Some(at) => Some(at),
@@ -217,7 +277,10 @@ impl Messengers {
                 None => None,
             };
             let token = input.token.filter(|token| !token.expose().is_empty());
+            let app_token = input.app_token.filter(|token| !token.expose().is_empty());
             let (at, another) = match (at, token) {
+                // the keys of one app are no use to a bot of another
+                (Some(at), Some(_)) if bots[at].kind != kind => return false,
                 (Some(at), token) => {
                     let bot = &mut bots[at];
                     let another = token.is_some_and(|token| {
@@ -231,6 +294,7 @@ impl Messengers {
                     let id: String = random_hex(8);
                     let mut fields = serde_json::Map::new();
                     fields.insert("id".to_owned(), json!(id));
+                    fields.insert("kind".to_owned(), json!(kind));
                     fields.insert("token".to_owned(), json!(token.expose()));
                     let Some(bot) = Stored::read(Value::Object(fields)) else { return false };
                     bots.push(bot);
@@ -243,6 +307,11 @@ impl Messengers {
             bot.all_sessions = input.all_sessions;
             bot.mark_relayed = Some(input.mark_relayed == Some(true));
             bot.model = input.model;
+            let another_app_token = app_token.is_some_and(|token| {
+                let changed = bot.app_token.as_ref().map(Secret::expose) != Some(token.expose());
+                bot.app_token = Some(token);
+                changed
+            });
             // a new token is another bot: its chat is linked again
             if another {
                 bot.chat_id = None;
@@ -250,12 +319,16 @@ impl Messengers {
                 bot.conversation = None;
                 bot.key_requests = None;
                 new_link_code(bot, now, link_tries);
-                problems.remove(&bot.id);
             }
-            (bot.id.clone(), another)
+            let reconnect = another || another_app_token;
+            if reconnect {
+                problems.remove(&bot.id);
+                identities.remove(&bot.id);
+            }
+            (bot.id.clone(), reconnect)
         };
         self.write();
-        if another {
+        if reconnect {
             self.listen(&id);
         }
         self.host.on_change();
@@ -270,6 +343,7 @@ impl Messengers {
             let mut state = self.state.borrow_mut();
             state.polling.remove(id);
             state.problems.remove(id);
+            state.identities.remove(id);
             state.bots.retain(|bot| bot.id != id);
             let other = format!("{id}|");
             state.sent.retain(|key, _| !key.starts_with(&other));
@@ -321,10 +395,11 @@ impl Messengers {
         }
     }
 
-    /// `/start <code>` from a chat while the bot is not linked: the code shown in the page, still fresh, links that chat.
+    /// `/start <code>` from a chat while the bot is not linked, or the code alone in Discord and Slack: the one shown in the
+    /// page, still fresh, links that chat.
     /// Anything else counts as a wrong try, and the code is replaced after MAX_LINK_TRIES of them or once stale; the chat is
     /// told nothing either way.
-    async fn try_link(&self, bot_id: &str, code: &str, chat: i64) {
+    async fn try_link(&self, bot_id: &str, code: &str, chat: Id) {
         let now = self.host.now();
         let linked = {
             let mut state = self.state.borrow_mut();
@@ -349,13 +424,13 @@ impl Messengers {
         self.write();
         self.host.on_change();
         if let Some(name) = linked {
-            self.say(bot_id, &(st().messengers.linked)(&name), None).await;
+            self.say(bot_id, &self.typed(bot_id, &(st().messengers.linked)(&name)), None).await;
         }
     }
 
     /// `/start` from a group or a channel while the bot is not linked: it is told that only a private chat is, and a code
     /// its members could read there is replaced.
-    fn refuse_link(self: &Rc<Self>, bot_id: &str, code: &str, chat: i64) {
+    fn refuse_link(self: &Rc<Self>, bot_id: &str, code: &str, chat: Id) {
         let now = self.host.now();
         let seen = {
             let mut state = self.state.borrow_mut();
@@ -370,8 +445,9 @@ impl Messengers {
         // not waited for: a group the bot may not write to never holds up the user's own link
         let (this, bot_id) = (self.clone(), bot_id.to_owned());
         spawn_local(async move {
-            let body = json!({ "chat_id": chat, "text": st().messengers.private_only });
-            if let Err(error) = this.api(&bot_id, "sendMessage", &body).await {
+            let Ok(Reach { app, account }) = this.reach(&bot_id) else { return };
+            let said = Outgoing { body: Body::new(st().messengers.private_only), buttons: &[], reply_to: None };
+            if let Err(error) = app.send(&account, &chat, said).await {
                 this.host.log("messengers: cannot send", Some(&error.description));
             }
         });
@@ -445,18 +521,18 @@ impl Messengers {
         let said = session.as_ref().map_or_else(|| said.to_owned(), |session| format!("{} : {said}", name_of(session)));
         let sent = self.say(bot_id, &said, None).await;
         if sent.is_empty() {
-            return Err(st().messengers.not_sent.to_owned());
+            return Err(in_app(st().messengers.not_sent, &self.kind_of(bot_id)));
         }
         if let Some(session) = session {
             for message in sent {
-                self.remember(bot_id, message.message_id, &session.id);
+                self.remember(bot_id, message.id.as_ref(), &session.id);
             }
         }
         Ok(())
     }
 
-    pub(super) fn linked_bots(&self) -> Vec<(String, i64)> {
-        self.state.borrow().bots.iter().filter_map(|bot| Some((bot.id.clone(), bot.chat_id?))).collect()
+    pub(super) fn linked_bots(&self) -> Vec<(String, Id)> {
+        self.state.borrow().bots.iter().filter_map(|bot| Some((bot.id.clone(), bot.chat_id.clone()?))).collect()
     }
 
     pub async fn broadcast(&self, said: &str, session_id: Option<&str>) {
@@ -468,7 +544,7 @@ impl Messengers {
             }
             for message in self.say(&bot_id, said, None).await {
                 if let Some(session) = session_id {
-                    self.remember(&bot_id, message.message_id, session);
+                    self.remember(&bot_id, message.id.as_ref(), session);
                 }
             }
         }
@@ -482,7 +558,7 @@ impl Messengers {
             let id = choice_id();
             let button = |text: &str, answer: &str| Button { text: text.to_owned(), callback_data: format!("g:{id}:{answer}") };
             let draft = Draft { text: format!("{said}\n\n{}", words.or_reply), buttons: vec![vec![button(words.yes, "go"), button(words.no, "no")]], raw: false };
-            let shown = Rc::new(RefCell::new(Shown { chat_id: chat, ..Shown::default() }));
+            let shown = Rc::new(RefCell::new(Shown { chat_id: Some(chat), ..Shown::default() }));
             // kept before sending: words replied to its first messages are taken while the others are on their way
             let ask = GoAsk { bot_id: bot_id.clone(), run_id: run_id.to_owned(), member_id: member_id.to_owned(), words: String::new(), shown: shown.clone() };
             self.state.borrow_mut().goes.set(id.clone(), ask);
@@ -501,21 +577,18 @@ impl Messengers {
     }
 
     /// The id of the go asked in a chat by one of its messages.
-    fn go_at(&self, bot_id: &str, message_id: i64) -> Option<String> {
+    fn go_at(&self, bot_id: &str, message_id: &Id) -> Option<String> {
         let state = self.state.borrow();
-        state.goes.0.iter().find(|(_, ask)| ask.bot_id == bot_id && ask.shown.borrow().ids.contains(&message_id)).map(|(id, _)| id.clone())
+        state.goes.0.iter().find(|(_, ask)| ask.bot_id == bot_id && ask.shown.borrow().ids.contains(message_id)).map(|(id, _)| id.clone())
     }
 
     /// Gives the go (or the no) a button stands for, with the words replied before; what the button's toast says.
-    pub(super) async fn answer_go(self: &Rc<Self>, bot_id: &str, button: &TelegramCallback, id: &str, go: bool) -> Option<&'static str> {
+    pub(super) async fn answer_go(self: &Rc<Self>, bot_id: &str, button: &Press, id: &str, go: bool) -> Option<&'static str> {
         let expired = st().messengers.expired;
         let chat = self.chat_of(bot_id);
         let ask = {
             let mut state = self.state.borrow_mut();
-            let pressed = |ask: &GoAsk| {
-                let message = button.message.as_ref();
-                ask.bot_id == bot_id && message.is_some_and(|message| Some(message.chat.id) == chat && message.message_id == ask.shown.borrow().message_id)
-            };
+            let pressed = |ask: &GoAsk| ask.bot_id == bot_id && pressed_under(button, chat.as_ref(), ask.shown.borrow().message_id.as_ref());
             if !state.goes.get(id).is_some_and(pressed) {
                 return Some(expired);
             }
@@ -527,10 +600,11 @@ impl Messengers {
             false
         });
         let words = &st().messengers.go;
+        let app = messenger_name(&self.kind_of(bot_id));
         let outcome = match (taken, go) {
             (false, _) => expired.to_owned(),
-            (true, true) => (words.given)(&ask.words),
-            (true, false) => (words.refused)(&ask.words),
+            (true, true) => (words.given)(&ask.words, app),
+            (true, false) => (words.refused)(&ask.words, app),
         };
         self.close(bot_id, &ask.shown, &outcome).await;
         (!taken).then_some(expired)
@@ -543,7 +617,7 @@ impl Messengers {
         }
         let series = self.series(bot_id).await;
         match self.captioned(&series, file, caption, &mut Vec::new()).await {
-            Err(Failed::Telegram(error)) => Err(error.description),
+            Err(Failed::Refused(error)) => Err(error.description),
             _ => Ok(()),
         }
     }
@@ -569,117 +643,67 @@ impl Messengers {
         self.host.on_change();
     }
 
-    /// The bot's name at Telegram, and its commands there. A failure is told by getUpdates.
-    async fn introduce(&self, bot_id: &str) {
-        let Ok(me) = self.api(bot_id, "getMe", &json!({})).await else { return };
-        if let Some(username) = me["username"].as_str().filter(|name| !name.is_empty()) {
-            let renamed = self.state.borrow_mut().bot(bot_id).is_some_and(|bot| {
-                let renamed = bot.username.as_deref() != Some(username);
-                bot.username = Some(username.to_owned());
-                renamed
-            });
-            if renamed {
-                self.write();
-                self.host.on_change();
-            }
+    /// What its app says of the bot.
+    fn identify(&self, bot_id: &str, identity: Identity) {
+        let (renamed, moved) = {
+            let mut state = self.state.borrow_mut();
+            let Some(bot) = state.bot(bot_id) else { return };
+            let renamed = bot.username.as_deref() != Some(identity.username.as_str());
+            bot.username = Some(identity.username.clone());
+            let before = state.identities.insert(bot_id.to_owned(), identity.clone()).unwrap_or_default();
+            (renamed, (before.install, before.chat) != (identity.install, identity.chat))
+        };
+        if renamed {
+            self.write();
         }
-        let words = &st().messengers.commands;
-        let commands: Vec<Value> = COMMANDS.iter().map(|command| json!({ "command": command, "description": words.get(command) })).collect();
-        // told by getUpdates too
-        let _ = self.api(bot_id, "setMyCommands", &json!({ "commands": commands })).await;
+        if renamed || moved {
+            self.host.on_change();
+        }
     }
 
     /// Reads the bot's messages for as long as it is kept.
     fn listen(self: &Rc<Self>, bot_id: &str) {
+        let Ok(Reach { app, account }) = self.reach(bot_id) else { return };
         let (stop, mut stopped) = oneshot::channel::<()>();
         // the one before ends as its sender is dropped
         self.state.borrow_mut().polling.insert(bot_id.to_owned(), stop);
-        let (this, bot_id) = (self.clone(), bot_id.to_owned());
+        let ears = Hearing { bots: self.clone(), bot_id: bot_id.to_owned() };
         spawn_local(async move {
             tokio::select! {
                 biased;
-                _ = &mut stopped => return,
-                () = this.introduce(&bot_id) => {}
-            }
-            let mut offset = 0;
-            loop {
-                let asked = json!({ "offset": offset, "timeout": telegram::POLL_SECONDS, "allowed_updates": ["message", "channel_post", "callback_query"] });
-                let answered = tokio::select! {
-                    biased;
-                    _ = &mut stopped => return,
-                    answered = this.api(&bot_id, "getUpdates", &asked) => answered,
-                };
-                // an answer that is no list waits like no answer: asked again at once, it would be hammered
-                let updates = answered.and_then(|answered| match answered {
-                    Value::Array(updates) => Ok(updates),
-                    _ => Err(TelegramError::new(0, "Telegram answered something else than a list")),
-                });
-                match updates {
-                    Ok(updates) => {
-                        if this.state.borrow().problems.get(&bot_id) != Some(&MessengerProblem::Chat) {
-                            this.set_problem(&bot_id, None);
-                        }
-                        for update in &updates {
-                            offset = update["update_id"].as_i64().map_or(offset, |id| id + 1);
-                            this.take(&bot_id, update).await;
-                        }
-                    }
-                    Err(error) => {
-                        let (problem, wait) = match error.code {
-                            401 => (MessengerProblem::Token, 60),
-                            409 => (MessengerProblem::Elsewhere, 5),
-                            _ => (MessengerProblem::Network, 5),
-                        };
-                        this.set_problem(&bot_id, Some(problem));
-                        tokio::select! {
-                            biased;
-                            _ = &mut stopped => return,
-                            () = sleep(Duration::from_secs(wait)) => {}
-                        }
-                    }
-                }
+                _ = &mut stopped => {}
+                () = app.listen(account, &ears) => {}
             }
         });
     }
 
-    /// A button is answered at once; a message is handled after the bot's earlier ones, without holding up the poll loop:
-    /// a voice message being transcribed or a file being downloaded never keeps a button from being answered.
-    async fn take(self: &Rc<Self>, bot_id: &str, update: &Value) {
-        // one that cannot be read is left: said without what it holds, which may be keys
-        let Ok(update) = serde_json::from_value::<TelegramUpdate>(update.clone()) else {
-            self.host.log("messengers: cannot read a message", None);
-            return;
-        };
-        if let Some(button) = update.callback_query {
-            self.on_button(bot_id, button).await;
-        } else if let Some(message) = update.message.or(update.channel_post) {
-            let turn = take_turn(&mut self.state.borrow_mut().inbox, bot_id);
-            let (this, bot_id) = (self.clone(), bot_id.to_owned());
-            spawn_local(async move {
-                let _turn = turn.lock_owned().await;
-                this.handle(&bot_id, message).await;
-            });
-        }
+    /// A text of ours with the commands as the bot's app has them typed.
+    fn typed(&self, bot_id: &str, said: &str) -> String {
+        self.reach(bot_id).map_or_else(|_| said.to_owned(), |reach| typed(said, reach.app.limits().command))
     }
 
-    async fn handle(self: &Rc<Self>, bot_id: &str, message: TelegramMessage) {
-        let command = parse_command(message.text.as_deref().unwrap_or_default());
+    async fn handle(self: &Rc<Self>, bot_id: &str, message: ChatMessage) {
+        // what goes with a file is no command
+        let command = if message.files.is_empty() { parse_command(&message.text) } else { None };
         let chat = self.chat_of(bot_id);
         // a private chat is linked by the code shown in Snowkite; any other chat is ignored
         if chat.is_none() {
-            if let Some((_, code)) = command.filter(|(name, _)| name == "start") {
-                if message.chat.kind == "private" {
-                    self.try_link(bot_id, &code, message.chat.id).await;
-                } else {
-                    self.refuse_link(bot_id, &code, message.chat.id);
-                }
+            let code = match command {
+                Some((name, code)) if name == "start" => Some(code),
+                _ => Some(text::trim(&message.text).to_owned()).filter(|said| is_link_code(said) && self.kind_of(bot_id) != MessengerKind::Telegram),
+            };
+            match code {
+                Some(code) if message.private => self.try_link(bot_id, &code, message.chat).await,
+                Some(code) => self.refuse_link(bot_id, &code, message.chat),
+                None => {}
             }
             return;
         }
-        if chat != Some(message.chat.id) {
+        if chat.as_ref() != Some(&message.chat) {
             return;
         }
-        let replied_to = message.reply_to_message.as_ref().map(|replied| replied.message_id);
+        let replied_to = message.reply_to.as_ref().map(|replied| &replied.id);
+        let answer_to = message.answer_to.as_ref();
         // a reply to a request for keys holds their values: taken before anything reads or keeps the message (one of the
         // bot's commands stays a command; any other text, "/" first included, is values)
         let commanded = command.as_ref().is_some_and(|(name, _)| is_bot_command(name));
@@ -688,22 +712,22 @@ impl Messengers {
         {
             return self.take_keys(bot_id, &message, request, &wait).await;
         }
-        let heard = match &message.voice {
-            Some(voice) => match self.hear(bot_id, &voice.file_id, message.message_id).await {
+        let heard = match message.files.iter().find(|file| file.voice) {
+            Some(voice) => match self.hear(bot_id, &voice.source, answer_to).await {
                 Some(heard) => Some(heard),
                 None => return,
             },
             None => None,
         };
-        let files = if heard.is_none() { self.files_of(bot_id, &message).await } else { Vec::new() };
+        let files = if heard.is_none() { self.files_of(bot_id, &message.files).await } else { Vec::new() };
         let session_id = replied_to.and_then(|to| self.state.borrow().about.get(&format!("{bot_id}|{to}")).cloned());
-        let said = heard.unwrap_or_else(|| text::trim(message.text.as_deref().or(message.caption.as_deref()).unwrap_or_default()).to_owned());
+        let said = heard.unwrap_or_else(|| text::trim(&message.text).to_owned());
         if let Some(to) = replied_to.filter(|_| command.is_none() && !said.is_empty()) {
             if let Some(go) = self.go_at(bot_id, to) {
                 if let Some(ask) = self.state.borrow_mut().goes.0.iter_mut().find(|(id, _)| *id == go) {
                     ask.1.words = said;
                 }
-                self.say(bot_id, st().messengers.go.noted, Some(message.message_id)).await;
+                self.say(bot_id, st().messengers.go.noted, answer_to).await;
                 return;
             }
             if self.answer_reply(bot_id, to, &said).await {
@@ -711,32 +735,31 @@ impl Messengers {
             }
         }
         if let Some(session_id) = session_id.filter(|_| command.is_none()) {
-            return self.pass(bot_id, &session_id, &said, files, message.message_id).await;
+            return self.pass(bot_id, &session_id, &said, files, answer_to).await;
         }
         if let Some((name, rest)) = command {
-            return self.on_command(bot_id, &name, &rest, message.message_id).await;
+            return self.on_command(bot_id, &name, &rest, answer_to).await;
         }
         if said.is_empty() && files.is_empty() {
             return;
         }
-        let quote = message.reply_to_message.and_then(|replied| replied.text.or(replied.caption)).unwrap_or_default();
         let turn = take_turn(&mut self.state.borrow_mut().asking, bot_id);
         let (this, bot_id) = (self.clone(), bot_id.to_owned());
         spawn_local(async move {
             let _turn = turn.lock_owned().await;
-            this.ask(&bot_id, &said, &files, message.message_id, &quote).await;
+            this.ask(&bot_id, &said, &files, &message).await;
         });
     }
 
     /// The words replied to a message of a question, as its answer: false when that is no question still asked.
-    async fn answer_reply(self: &Rc<Self>, bot_id: &str, message_id: i64, said: &str) -> bool {
+    async fn answer_reply(self: &Rc<Self>, bot_id: &str, message_id: &Id, said: &str) -> bool {
         let Some((number, choice, shown)) = self.question_at(bot_id, message_id) else { return false };
         // what becomes of its message depends on all of it being there
         let arriving = shown.borrow().arriving.clone();
         if let Some(mut arriving) = arriving {
             while arriving.changed().await.is_ok() {}
         }
-        // gone when Telegram did not take the whole question: the words go to its session
+        // gone when the app did not take the whole question: the words go to its session
         if !self.state.borrow().choices.get(&number).is_some_and(|kept| Rc::ptr_eq(kept, &choice)) {
             return false;
         }
@@ -747,29 +770,29 @@ impl Messengers {
     }
 
     /// The question a message of the bot asks, while it waits.
-    fn question_at(&self, bot_id: &str, message_id: i64) -> Option<(String, Rc<RefCell<Choice>>, ShownRef)> {
+    fn question_at(&self, bot_id: &str, message_id: &Id) -> Option<(String, Rc<RefCell<Choice>>, ShownRef)> {
         let state = self.state.borrow();
         state.choices.iter().find_map(|(number, kept)| {
             let choice = kept.borrow();
             let shown = state.sent.get(&format!("{bot_id}|{}|{}", choice.session_id, choice.request_id))?;
-            let asks = choice.bot_id == bot_id && choice.questions.is_some() && shown.borrow().ids.contains(&message_id);
+            let asks = choice.bot_id == bot_id && choice.questions.is_some() && shown.borrow().ids.contains(message_id);
             asks.then(|| (number.clone(), kept.clone(), shown.clone()))
         })
     }
 
     /// A reply to a message about a session, passed to it.
-    async fn pass(&self, bot_id: &str, session_id: &str, said: &str, files: Vec<String>, message_id: i64) {
+    async fn pass(&self, bot_id: &str, session_id: &str, said: &str, files: Vec<String>, answer_to: Option<&Id>) {
         let Some(session) = self.host.sessions().into_iter().find(|each| each.id == session_id) else {
             self.say(bot_id, st().messengers.session_gone, None).await;
             return;
         };
         self.await_reply(bot_id, &session.id);
         if let Err(error) = self.host.send(&session.id, said, files) {
-            self.say(bot_id, &error, Some(message_id)).await;
+            self.say(bot_id, &error, answer_to).await;
             return;
         }
         self.state.borrow_mut().replied.insert(format!("{bot_id}|{}", session.id));
-        self.say(bot_id, &(st().messengers.passed)(name_of(&session)), Some(message_id)).await;
+        self.say(bot_id, &(st().messengers.passed)(name_of(&session)), answer_to).await;
     }
 
     /// What its agent passes on: unchanged when they are the user's own words, else marked as relayed if the bot asks.
@@ -792,9 +815,10 @@ impl Messengers {
         self.state.borrow_mut().awaited.insert(key, Awaited { after, started: false });
     }
 
-    /// Plain words to the bot's agent, "typing" shown while it answers.
-    async fn ask(&self, bot_id: &str, said: &str, files: &[String], message_id: i64, quote: &str) {
-        let Some(chat) = self.chat_of(bot_id) else { return };
+    /// Plain words to the bot's agent, the app showing meanwhile that it answers.
+    async fn ask(&self, bot_id: &str, said: &str, files: &[String], message: &ChatMessage) {
+        let quote = message.reply_to.as_ref().map_or("", |replied| replied.text.as_str());
+        let (Some(chat), Ok(Reach { app, account })) = (self.chat_of(bot_id), self.reach(bot_id)) else { return };
         let before: Vec<String> = self.host.sessions().into_iter().map(|session| session.id).collect();
         let now = self.host.now();
         let (model, conversation) = {
@@ -811,15 +835,9 @@ impl Messengers {
         let words = if files.is_empty() { said.to_owned() } else { format!("{said}\n\n{}", (st().messengers.files_sent)(files)) };
         let asked = format!("{}\n\n{words}", self.context(now, quote));
         let answering = self.host.agent(bot_id.to_owned(), model, asked, conversation);
-        let typing = async {
-            loop {
-                let _ = self.api(bot_id, "sendChatAction", &json!({ "chat_id": chat, "action": "typing" })).await;
-                sleep(TYPING).await;
-            }
-        };
         let (answer, conversation) = tokio::select! {
             biased;
-            () = typing => return,
+            () = app.busy(&account, &chat, message.id.as_ref()) => return,
             answered = answering => answered,
         };
         let changed = self.state.borrow_mut().bot(bot_id).is_some_and(|bot| {
@@ -837,7 +855,7 @@ impl Messengers {
             }
         }
         let answer = if answer.is_empty() { st().messengers.agent_silent } else { &answer };
-        self.say(bot_id, answer, Some(message_id)).await;
+        self.say(bot_id, answer, message.answer_to.as_ref()).await;
     }
 
     fn context(&self, now: f64, quote: &str) -> String {
@@ -877,13 +895,17 @@ impl Messengers {
     /// A reply to a request for keys (`wait_key`: its wait): its lines are their values, in the order asked. The message
     /// is deleted whatever happens, and its text goes nowhere but the session's key store: not to the session, the agent,
     /// the log, nor any message of the bot, which never answers the reply itself (Telegram would quote it) but the request.
-    async fn take_keys(self: &Rc<Self>, bot_id: &str, message: &TelegramMessage, request: i64, wait_key: &str) {
+    async fn take_keys(self: &Rc<Self>, bot_id: &str, message: &ChatMessage, request: &Id, wait_key: &str) {
+        let (Ok(Reach { app, account }), Some(message_id)) = (self.reach(bot_id), message.id.clone()) else { return };
+        if app.limits().fields.is_some() {
+            self.say(bot_id, st().messengers.key_in_form, Some(request)).await;
+            return;
+        }
         // asked first, whatever happens next
         let deleted = {
-            let (this, bot_id) = (self.clone(), bot_id.to_owned());
-            let body = json!({ "chat_id": self.chat_of(&bot_id), "message_id": message.message_id });
+            let (this, chat) = (self.clone(), message.chat.clone());
             spawn_local(async move {
-                let deleted = this.api(&bot_id, "deleteMessage", &body).await;
+                let deleted = app.remove(&account, &chat, &message_id).await;
                 if let Err(error) = &deleted {
                     this.host.log("messengers: cannot delete a reply holding keys", Some(&error.description));
                 }
@@ -891,7 +913,8 @@ impl Messengers {
             })
         };
         // settled before anything is awaited: a tick meanwhile would say it was answered in Snowkite
-        match self.give_keys(wait_key, message) {
+        let lines = || message.text.split('\n').map(text::trim).filter(|line| !line.is_empty()).collect();
+        match self.give_keys(bot_id, wait_key, (message.files.is_empty() && !message.text.is_empty()).then(lines)) {
             KeysOutcome::Settle(outcome) => self.settle(bot_id, wait_key, &outcome).await,
             KeysOutcome::Say(said) => {
                 self.say(bot_id, &said, Some(request)).await;
@@ -902,9 +925,9 @@ impl Messengers {
         }
     }
 
-    /// Gives the keys of a reply to their wait, if it still waits for them (nothing is awaited: it cannot end between the
-    /// check and the giving).
-    fn give_keys(&self, wait_key: &str, message: &TelegramMessage) -> KeysOutcome {
+    /// Gives keys to their wait, if it still waits for them (nothing is awaited: it cannot end between the check and the
+    /// giving). `values`: None when what was replied is no text.
+    pub(super) fn give_keys(&self, bot_id: &str, wait_key: &str, values: Option<Vec<&str>>) -> KeysOutcome {
         let words = &st().messengers;
         let say = |said: &str| KeysOutcome::Say(said.to_owned());
         // given in Snowkite or the turn over, even when the bot has not looked again yet
@@ -913,10 +936,7 @@ impl Messengers {
         };
         let kept = self.state.borrow().key_waits.get(wait_key).cloned();
         let Some(wait) = kept.filter(waits) else { return say(words.key_gone) };
-        let Some(written) = message.text.as_deref().filter(|written| !written.is_empty() && telegram::attached_file(message).is_none()) else {
-            return say(words.key_as_text);
-        };
-        let values: Vec<&str> = written.split('\n').map(text::trim).filter(|line| !line.is_empty()).collect();
+        let Some(values) = values else { return say(words.key_as_text) };
         if values.len() != wait.names.len() {
             return KeysOutcome::Say((words.key_count)(wait.names.len() as f64));
         }
@@ -928,14 +948,14 @@ impl Messengers {
             return say(words.key_refused);
         }
         let refused: Vec<String> = wait.names.into_iter().filter(|name| !kept.contains(name)).collect();
-        KeysOutcome::Settle((words.keys_given)(&kept, &refused))
+        KeysOutcome::Settle((words.keys_given)(&kept, &refused, messenger_name(&self.kind_of(bot_id))))
     }
 
     /// What a voice message says, told back to the chat; None when it could not be heard, which is said.
-    async fn hear(&self, bot_id: &str, file_id: &str, message_id: i64) -> Option<String> {
+    async fn hear(&self, bot_id: &str, source: &str, answer_to: Option<&Id>) -> Option<String> {
         let words = &st().messengers;
-        let token = self.token(bot_id)?;
-        let heard = match self.telegram.download(&token, file_id).await {
+        let Reach { app, account } = self.reach(bot_id).ok()?;
+        let heard = match app.download(&account, source).await {
             Ok(bytes) => self.host.transcribe(bytes, words.context.locale.to_owned()).await,
             Err(error) => Err(VoiceError::Failed(error.description)),
         };
@@ -948,30 +968,28 @@ impl Messengers {
                 (words.voice_failed.to_owned(), None)
             }
         };
-        self.say(bot_id, &said, Some(message_id)).await;
+        self.say(bot_id, &said, answer_to).await;
         heard
     }
 
     /// The files of a message, kept as uploads a session opens.
-    async fn files_of(&self, bot_id: &str, message: &TelegramMessage) -> Vec<String> {
-        let Some(attached) = telegram::attached_file(message) else { return Vec::new() };
-        let Some(token) = self.token(bot_id) else { return Vec::new() };
-        let kept = match self.telegram.download(&token, &attached.file.file_id).await {
-            Ok(bytes) => self.host.save_upload(&attached.name, &bytes),
-            Err(error) => Err(error.description),
-        };
-        match kept {
-            Ok(id) => vec![id],
-            Err(_) => {
-                self.say(bot_id, st().messengers.file_too_large, None).await;
-                Vec::new()
+    async fn files_of(&self, bot_id: &str, files: &[ChatFile]) -> Vec<String> {
+        let Ok(Reach { app, account }) = self.reach(bot_id) else { return Vec::new() };
+        let mut kept = Vec::new();
+        for file in files {
+            match app.download(&account, &file.source).await.map_err(|error| error.description).and_then(|bytes| self.host.save_upload(&file.name, &bytes)) {
+                Ok(id) => kept.push(id),
+                Err(_) => {
+                    self.say(bot_id, st().messengers.file_too_large, None).await;
+                }
             }
         }
+        kept
     }
 
-    async fn on_command(&self, bot_id: &str, command: &str, rest: &str, message_id: i64) {
+    async fn on_command(&self, bot_id: &str, command: &str, rest: &str, answer_to: Option<&Id>) {
         let answer = self.command(bot_id, command, rest).await;
-        self.say(bot_id, &answer, Some(message_id)).await;
+        self.say(bot_id, &answer, answer_to).await;
     }
 
     /// Does what a command asks; what the bot answers.
@@ -1001,7 +1019,7 @@ impl Messengers {
                 let folders = self.host.folders();
                 let found = match_by_name(&folders, |folder| folder_name(folder), rest).filter(|(_, rest)| !rest.is_empty());
                 let Some((folder, task)) = found else {
-                    return (words.which_folder)(&folders.iter().map(|folder| folder_name(folder)).collect::<Vec<_>>());
+                    return self.typed(bot_id, &(words.which_folder)(&folders.iter().map(|folder| folder_name(folder)).collect::<Vec<_>>()));
                 };
                 match self.host.start_session(folder.clone(), task).await {
                     Ok(session) => {
@@ -1037,7 +1055,7 @@ impl Messengers {
                 self.write();
                 words.reset.to_owned()
             }
-            _ => words.help.to_owned(),
+            _ => self.typed(bot_id, words.help),
         }
     }
 
@@ -1045,7 +1063,7 @@ impl Messengers {
         let words = &st().messengers;
         let triggers = self.host.triggers();
         let Some((trigger, payload)) = match_by_name(&triggers, |trigger| trigger.input.name.clone(), rest) else {
-            return (words.which_trigger)(&triggers.iter().map(|trigger| trigger.input.name.clone()).collect::<Vec<_>>());
+            return self.typed(bot_id, &(words.which_trigger)(&triggers.iter().map(|trigger| trigger.input.name.clone()).collect::<Vec<_>>()));
         };
         let name = &trigger.input.name;
         let run = self.host.fire(&trigger.id, (!payload.is_empty()).then_some(payload)).await;

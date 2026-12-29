@@ -59,7 +59,7 @@ export const search: Dictionary['search'] = {
     rewind: 'week summary stats heatmap',
     board: 'journal whiteboard notes',
     tidyWindows: 'grid tile dock floating arrange',
-    automata: 'triggers cron webhook robots settings telegram connections',
+    automata: 'triggers cron webhook robots settings telegram discord slack chat connections',
     recap: 'recap back absence summary night morning',
     newAutomaton: 'create trigger cron webhook robot',
     shortcuts: 'keyboard keys',

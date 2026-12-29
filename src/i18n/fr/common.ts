@@ -236,6 +236,8 @@ export const common = {
     claudeMissing: 'Aucun agent prêt sur cet ordinateur: installe Claude Code, Codex ou un autre agent pour lancer des sessions.',
     claudeMissingAgents: (names: string) => `Claude Code est introuvable sur cet ordinateur: les sessions tournent sur ${names}. Ce qui demande Claude Code (ses comptes, l’usage et les tags) reste coupé.`,
     notConnected: 'Pas connecté au serveur: réessaie dans un instant.',
+    messageBack: 'La connexion a coupé pendant l’envoi: ton message est revenu dans son champ. Vérifie qu’il n’est pas déjà parti.',
+    notConfirmed: 'La connexion a coupé: ta dernière action n’est peut-être pas passée.',
     notFromPhone: 'Pas autorisé depuis un téléphone.',
     notOnMachine: (name: string) => `Impossible d’ici sur ${name}: fais-le là-bas.`,
     machineOffline: (name: string) => `${name} n’est pas connectée : rien n’a été envoyé.`,

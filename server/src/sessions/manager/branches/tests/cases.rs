@@ -202,7 +202,9 @@ async fn cleaning_removes_only_what_was_checked() {
         merged.sort_unstable();
         assert_eq!(merged, [("os/ahead-one", false), ("os/merged-one", true)]);
         let head = rows.iter().find(|row| row.branch == "os/merged-one").expect("listed").head.clone();
-        let chosen = |branch: &str, folder: Option<String>| [CleanedBranch { branch: branch.to_owned(), folder, head: head.clone(), dirty: shared::types::Num(0.0) }];
+        let chosen = |branch: &str, folder: Option<String>| {
+            [CleanedBranch { branch: branch.to_owned(), folder, head: head.clone(), dirty: shared::types::Num(0.0), local_files: Vec::new(), unread: false }]
+        };
         assert_eq!(server.manager.clean_branches(&folder, &chosen("os/merged-one", None)).await, Ok(vec![]));
         assert_eq!(git(&repo, &["branch", "--list", "os/*"]), "os/ahead-one");
         // a folder the panel did not list is never removed

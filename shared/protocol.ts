@@ -297,7 +297,7 @@ export type LimitChoice = WorkerCli | 'claude' | 'wait' | 'stay' | `account:${st
  */
 export interface LimitQuestion { id: string; account: string; direction: 'away' | 'back'; resetsAt: number | null; sessions: string[]; answer?: LimitChoice; /** the agent that hit its limit, or that is back; absent: Claude */ agent?: WorkerCli }
 
-export interface QueuedMessage { id: string; text: string; /** how many pictures go with it */ images?: number; /** how many other files */ files?: number; /** the thread so far, for a provider taking over (server/coding/src/agents/specs/handoff.rs): sent alone, shown as one line */ handoff?: WorkerCli | 'claude'; /** with `handoff`: who handed over and from which event, told again with the next message if its turn fails */ relay?: { from: 'claude' | WorkerCli; since: number | null }; /** an external agent's report the thread already shows (an image's): sent alone, not shown */ quiet?: true }
+export interface QueuedMessage { id: string; text: string; /** how many pictures go with it */ images?: number; /** how many other files */ files?: number; /** the thread so far, for a provider taking over (server/coding/src/agents/specs/handoff.rs): sent alone, shown as one line */ handoff?: WorkerCli | 'claude'; /** with `handoff`: who handed over and from which event, told again with the next message if its turn fails */ relay?: { from: 'claude' | WorkerCli; since: number | null }; /** an external agent's report the thread already shows (an image's): sent alone, not shown */ quiet?: true; /** the pictures as kept in the attachments, the files by their upload ids: found again after a restart */ keptImages?: string[]; keptFiles?: string[] }
 
 /** A file of any kind the user sent with a message: `id` as uploaded (POST /upload, see server/common/src/files/guard/uploads.rs) */
 export interface UploadedFile { id: string; name: string; size: number }
@@ -338,9 +338,10 @@ export type BranchNews = 'moved' | 'merged' | 'discarded' | 'kept' | 'cleaned';
 
 /**
  * What an isolated session's branch holds against its base: commits ahead, commits the base got since (`behind`),
- * files changed (committed or not), files with changes not committed (`dirty`), and its last commit (`head`).
+ * files changed (committed or not), files with changes not committed (`dirty`), its last commit (`head`), and the
+ * ignored files only its folder has, or has in another version (`localFiles`, a folder ending with "/").
  */
-export interface BranchStatus { ahead: number; behind: number; files: number; dirty: number; head: string }
+export interface BranchStatus { ahead: number; behind: number; files: number; dirty: number; head: string; localFiles?: string[] }
 
 /**
  * Why a merge did not go through: the session left changes not committed, the base moved on again, the main checkout
@@ -394,6 +395,10 @@ export interface BranchRow {
   /** commits not in its base, and files with changes not committed */
   ahead: number;
   dirty: number;
+  /** the ignored files only its folder has, or has in another version */
+  localFiles?: string[];
+  /** git could not read its folder: it is never cleaned on its own */
+  unread?: true;
   /** nothing on it that its base lacks: it can go without losing anything */
   merged: boolean;
   /** made by Claude Code (claude --worktree), not by Snowkite */
@@ -403,7 +408,7 @@ export interface BranchRow {
 }
 
 /** A branch the cleaning panel was told to remove, as the page saw it (see BranchRow). */
-export interface CleanedBranch { branch: string; folder: string | null; head: string; dirty: number }
+export interface CleanedBranch { branch: string; folder: string | null; head: string; dirty: number; localFiles?: string[]; unread?: true }
 
 /** What the launcher knows of a folder in a git repository (see server/coding/src/git/worktrees/ folderRepo). */
 export interface FolderRepo {
@@ -1071,9 +1076,9 @@ export interface FileEntry { name: string; folder: boolean }
 export const MAX_SESSION_FILE = 2_000_000;
 /**
  * A file of a session's folder, opened in its explorer: `path` from the session's folder, with "/". `text` is null for a
- * file the editor cannot show (`unreadable`); `version` (a hash of the text) works as for a note.
+ * file the editor cannot show (`unreadable`); `notUtf8`: shown but never saved, which would break its characters; `version` (a hash of the text) works as for a note.
  */
-export interface SessionFile { path: string; text: string | null; unreadable?: 'binary' | 'tooBig' | 'missing'; version: string; /** bytes, for a file not shown as text */ size?: number }
+export interface SessionFile { path: string; text: string | null; unreadable?: 'binary' | 'tooBig' | 'missing'; notUtf8?: true; version: string; /** bytes, for a file not shown as text */ size?: number }
 /** The files the explorer previews instead of opening them as text, by extension, with their type (served under /files/, see http.ts). */
 export const PREVIEW_TYPES: Readonly<Record<string, string>> = {
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', ico: 'image/x-icon', bmp: 'image/bmp', svg: 'image/svg+xml',
@@ -1449,12 +1454,12 @@ type OwnMessage =
   | MachineSnapshot
   /** this page's own link to a machine dropped: nothing passes until the next snapshot, whatever `machines` says */
   | { t: 'machineCut'; id: string }
-  | { t: 'hello'; claude: ClaudeInfo; roots: string[]; sessions: SessionInfo[]; commands: SlashCommand[]; folderCommands: Record<string, SlashCommand[]>; models: ModelChoice[]; quota: Quota | null; build: string; absence?: Absence | null; activeAt?: number; /** what this server knows how to do (shared/capabilities.ts); none from a server older than the list */ capabilities?: string[]; crew: CrewMember[]; preferences: Preferences; onboarded: boolean; rootsLocked: boolean; claudeDefaults: ClaudeDefaults; appUpdate: AppUpdate | null; workerStatus?: Partial<Record<WorkerCli, WorkerSignIn>>; workerDetails?: Partial<Record<WorkerCli, WorkerDetails>>; catalogFound?: string[]; /** the agents, and 'browser', that cannot run there for want of Node; left out when none */ needsNode?: string[]; /** the questions of Claude's usage limit still open */ limitQuestions?: LimitQuestion[]; /** by browserId (shared/browser.ts) */ browsers: Record<string, BrowserState>; simulators?: Record<string, SimulatorState>; simulatorApps?: Record<string, SimulatorApp>; simulatorSupport?: SimulatorSupport; androidSupport?: AndroidSupport; iosFolders?: string[]; browserAvailable: boolean; /** the machines this computer drives, each with its last sessions known */ machines?: (Omit<MachineKnown, 'address'> & { address?: string })[]; /** none from a server older than the mods */ mods?: ModInfo[]; modCatalog?: CatalogMod[]; /** the code editors found on this computer (Open in…) */ editors?: EditorChoice[]; /** by sessionId (shared/computer.ts) */ computers?: Record<string, ComputerState>; computerSupport?: ComputerSupport; /** to a linked computer only: the version of Snowkite here */ version?: string; /** to a linked computer only: a random id of this run of the server */ boot?: string; /** this page is a linked device's (server/devices.ts): what it may do is limited, and the server says which one */ device?: { id: string; name: string; scope: DeviceScope; /** its notifications: the key its subscription is for (VAPID, public), and whether the server holds one */ push?: { key: string; on: boolean } } }
+  | { t: 'hello'; claude: ClaudeInfo; roots: string[]; sessions: SessionInfo[]; commands: SlashCommand[]; folderCommands: Record<string, SlashCommand[]>; models: ModelChoice[]; quota: Quota | null; build: string; absence?: Absence | null; activeAt?: number; /** what this server knows how to do (shared/capabilities.ts); none from a server older than the list */ capabilities?: string[]; crew: CrewMember[]; preferences: Preferences; onboarded: boolean; rootsLocked: boolean; claudeDefaults: ClaudeDefaults; appUpdate: AppUpdate | null; workerStatus?: Partial<Record<WorkerCli, WorkerSignIn>>; workerDetails?: Partial<Record<WorkerCli, WorkerDetails>>; catalogFound?: string[]; /** the agents, and 'browser', that cannot run there for want of Node; left out when none */ needsNode?: string[]; /** the questions of Claude's usage limit still open */ limitQuestions?: LimitQuestion[]; /** by browserId (shared/browser.ts) */ browsers: Record<string, BrowserState>; simulators?: Record<string, SimulatorState>; simulatorApps?: Record<string, SimulatorApp>; simulatorSupport?: SimulatorSupport; androidSupport?: AndroidSupport; iosFolders?: string[]; browserAvailable: boolean; /** the machines this computer drives, each with its last sessions known */ machines?: (Omit<MachineKnown, 'address'> & { address?: string })[]; /** none from a server older than the mods */ mods?: ModInfo[]; modCatalog?: CatalogMod[]; /** the code editors found on this computer (Open in…) */ editors?: EditorChoice[]; /** by sessionId (shared/computer.ts) */ computers?: Record<string, ComputerState>; computerSupport?: ComputerSupport; /** to a linked computer only: the version of Snowkite here */ version?: string; /** a random id of this run of the server: what was sent to another run is not sent again */ boot?: string; /** this page is a linked device's (server/devices.ts): what it may do is limited, and the server says which one */ device?: { id: string; name: string; scope: DeviceScope; /** its notifications: the key its subscription is for (VAPID, public), and whether the server holds one */ push?: { key: string; on: boolean } } }
   | { t: 'workerStatus'; workers: Partial<Record<WorkerCli, WorkerSignIn>>; details?: Partial<Record<WorkerCli, WorkerDetails>>; catalogFound?: string[]; /** all of them each time, an empty list clears */ needsNode?: string[] }
   /** the questions Claude's usage limit asks now (server/coding/src/agents/specs/limit_question.rs), all of them each time */
   | { t: 'limitQuestions'; questions: LimitQuestion[] }
   | { t: 'absence'; absence: Absence }
-  /** to a linked computer only: the message it sent with this `mid` is done with here (server/common/src/base/once.rs), not to be sent again */
+  /** to whoever sent a message with this `mid`: it is done with here (server/common/src/base/once.rs), not to be sent again */
   | { t: 'took'; mid: string }
   /** a linked device's scope changed (the desktop's Settings > Devices): to that device only */
   | { t: 'deviceScope'; scope: DeviceScope }

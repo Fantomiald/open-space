@@ -7,13 +7,14 @@ words!(SwitchOff { Merge = "merge", Keep = "keep", Discard = "discard" });
 words!(MergeStep { Asked = "asked", Failed = "failed" });
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(rename_all = "camelCase", default)]
 pub struct BranchStatus {
     pub ahead: u64,
     pub behind: u64,
     pub files: u64,
     pub dirty: u64,
     pub head: String,
+    pub local_files: Vec<String>,
 }
 
 /// Why a merge did not go through.
@@ -78,6 +79,8 @@ pub struct BranchRow {
     pub head: String,
     pub ahead: u64,
     pub dirty: u64,
+    pub local_files: Vec<String>,
+    pub unread: bool,
     pub merged: bool,
     pub claude: bool,
     pub in_use: Option<bool>,
@@ -85,12 +88,16 @@ pub struct BranchRow {
 
 /// A branch the cleaning panel was told to remove, as it saw it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(rename_all = "camelCase", default)]
 pub struct CleanedBranch {
     pub branch: String,
     pub folder: Option<String>,
     pub head: String,
     pub dirty: u64,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub local_files: Vec<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unread: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

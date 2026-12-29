@@ -5,6 +5,7 @@ mod cases;
 mod chosen;
 mod desktop;
 mod leftovers;
+mod local_files;
 mod safety;
 mod session;
 
