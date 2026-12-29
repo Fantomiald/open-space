@@ -23,7 +23,7 @@ use crate::base::text;
 
 const TIMEOUT: Duration = Duration::from_secs(120);
 const KILL_DELAY: Duration = Duration::from_secs(3);
-/// How long after the kill a script's pipes are still read, before they are closed.
+/// How long after the kill the pipes are still read, before they are closed.
 const CUT_DELAY: Duration = Duration::from_millis(500);
 /// Kept of each stream: the end, where the useful part of a long output usually is.
 const MAX_CHARS: usize = 30_000;
@@ -258,9 +258,7 @@ async fn follow(Started { mut child, tree, at, input, limit, is_script }: Starte
                 tree.signal(Signal::Kill);
                 kill_at = None;
                 // a process that left the group survives the kill and would hold the pipes for as long as it lives
-                if is_script {
-                    cut_at = Some(Instant::now() + CUT_DELAY);
-                }
+                cut_at = Some(Instant::now() + CUT_DELAY);
                 false
             }
             () = until(cut_at) => { (out.pipe, err.pipe, cut_at) = (None, None, None); false }
@@ -571,6 +569,20 @@ mod tests {
             sleep(Duration::from_millis(1500)).await;
             let pid = std::fs::read_to_string(folder.path().join("pid")).expect("it started");
             assert!(!alive_after_a_while(pid.trim().parse().unwrap()).await);
+        })
+        .await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn stops_a_command_whose_daemon_holds_the_output() {
+        local(async {
+            let daemon = r"/usr/bin/perl -MPOSIX -e 'exit if fork; POSIX::setsid(); sleep 25'; echo started";
+            let (sender, stops) = stop();
+            stop_in(sender, 500);
+            let ended = tokio::time::timeout(Duration::from_secs(10), shell().run(daemon, &temp(), stops, None)).await;
+            let result = ended.expect("the stop does not wait for the daemon");
+            assert_eq!((result.stopped, result.stdout.as_str()), (true, "started"));
         })
         .await;
     }
