@@ -117,12 +117,16 @@ async fn the_keys_of_the_settings_are_saved_replaced_removed_and_told_to_the_pag
             say(&app, &page, json!({ "t": "saveKey", "name": "OUTSIDE", "value": "made-up-two", "scope": { "kind": "project", "path": "/" } }));
             let id = told["state"]["keys"][0]["id"].clone();
             say(&app, &page, json!({ "t": "replaceKey", "id": id, "value": "made-up-three" }));
-            let told = next_of(&mut screen, "keys").await;
-            assert_eq!(told["state"]["keys"].as_array().unwrap().len(), 1, "{told}");
+            // nothing answers for the keychain here: each refusal tells the pages the keys again, before or after a message is
+            // taken up, so wait for what is looked for rather than for the next telling
             let vault = app.accounts.vault().unwrap();
-            assert!(vault.values().iter().any(|value| value.expose() == "made-up-three"));
+            let mut told = next_of(&mut screen, "keys").await;
+            while !vault.values().iter().any(|value| value.expose() == "made-up-three") {
+                told = next_of(&mut screen, "keys").await;
+            }
+            assert_eq!(told["state"]["keys"].as_array().unwrap().len(), 1, "{told}");
             say(&app, &page, json!({ "t": "deleteKey", "id": told["state"]["keys"][0]["id"] }));
-            assert_eq!(next_of(&mut screen, "keys").await["state"]["keys"], json!([]));
+            while next_of(&mut screen, "keys").await["state"]["keys"] != json!([]) {}
             // a key of the vault changed from anywhere is told too
             vault.set("LATER", VaultScope::All, &Secret::from("made-up-four".to_owned()));
             assert_eq!(next_of(&mut screen, "keys").await["state"]["keys"][0]["name"], "LATER");
