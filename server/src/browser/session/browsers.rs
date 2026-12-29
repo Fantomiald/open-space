@@ -17,7 +17,7 @@ use http_body_util::{BodyExt, Empty};
 use hyper_util::rt::TokioIo;
 use serde_json::json;
 use shared::accounts::browser::{SHARED_LANE, address_of, browser_id, lane_of, screen_of, session_of_browser, shown_format};
-use shared::types::{BrowserAction, BrowserFormat, BrowserInput, BrowserPointer, BrowserState, BrowserTab, MouseEvent, Num, PageSize, Record};
+use shared::types::{BrowserAction, BrowserFormat, BrowserInput, BrowserPointer, BrowserState, BrowserTab, KeyEvent, MouseEvent, Num, PageSize, Record};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
@@ -27,7 +27,7 @@ use tokio_tungstenite::WebSocketStream;
 
 use super::config::TESTERS;
 use super::launch::{self, Chrome, SHARED_PROFILE};
-use super::page::{FOCUSED_FIELD, PICTURE_HEAD, key_event, picture_part};
+use super::page::{FOCUSED_FIELD, PICTURE_HEAD, Zoom, key_event, picture_part, zoom_key};
 use super::relay::relay;
 use crate::base::json::{self, Json, Value, as_json};
 
@@ -37,6 +37,8 @@ pub const IDLE: Duration = Duration::from_secs(10 * 60);
 const MAX_PENDING_BYTES: usize = 2_000_000;
 /// The largest picture asked for, either side: a computer's screen, or a phone's at its scale, whatever the agent resized it to.
 const PICTURE_MAX: u32 = 1920;
+/// The zooms of the zoom shortcuts, one key from one to the next.
+const ZOOMS: [f64; 13] = [0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
 /// The address a tab Snowkite opens for itself starts on (an `os-secret auth` sign-in): no view shows it, and its closing does
 /// not stop a session's browser left with blank tabs only. In the shared browser it has no owner, like any tab without one.
 pub const HELPER_TAB: &str = "about:blank#open-space-helper";
@@ -77,6 +79,8 @@ struct Frame {
     data: Bytes,
     width: f64,
     height: f64,
+    /// the zoom the page was laid out at when pictured
+    zoom: f64,
 }
 
 struct Watcher {
@@ -107,6 +111,12 @@ struct Shown {
     casting: bool,
     frame: Option<Frame>,
     format: BrowserFormat,
+    /// picked with the zoom shortcuts
+    zoom: f64,
+    /// the zoom of the last layout asked, which the pictures show
+    laid_zoom: f64,
+    /// the code of the zoom shortcut held down, whose release the page does not get either
+    zoom_held: Option<String>,
     pointer: Option<BrowserPointer>,
     typing: bool,
     password: bool,
@@ -150,7 +160,8 @@ impl View {
             tabs: shown.tabs.clone(),
             active: shown.active.clone(),
             format: shown.format.clone(),
-            size: shown.frame.as_ref().map(|frame| PageSize { width: Num(frame.width), height: Num(frame.height) }),
+            // without the zoom, so that a desktop page zoomed to 300 % does not read as a phone's
+            size: shown.frame.as_ref().map(|frame| PageSize { width: Num((frame.width * frame.zoom).round()), height: Num((frame.height * frame.zoom).round()) }),
             pointer: shown.pointer.clone(),
             typing: shown.typing,
             password: Some(shown.password),
@@ -192,9 +203,16 @@ impl View {
         let Some(page) = self.session() else {
             return Ok(());
         };
-        let screen = screen_of(&self.shown.borrow().format);
-        let metrics = json!({ "width": screen.width, "height": screen.height, "deviceScaleFactor": screen.scale, "mobile": screen.mobile });
+        let (screen, zoom) = {
+            let shown = self.shown.borrow();
+            (screen_of(&shown.format), shown.zoom)
+        };
+        // Chrome takes no zoom of its own here: a smaller page at a larger scale looks and lays out the same
+        let side = |side: u32| Num((f64::from(side) / zoom).round());
+        let (width, height, scale) = (side(screen.width), side(screen.height), Num(f64::from(screen.scale) * zoom));
+        let metrics = json!({ "width": width, "height": height, "deviceScaleFactor": scale, "mobile": screen.mobile });
         self.chrome.cdp.send("Emulation.setDeviceMetricsOverride", metrics, Some(&page)).await?;
+        self.shown.borrow_mut().laid_zoom = zoom;
         let touch = if screen.mobile { json!({ "enabled": true, "maxTouchPoints": 5 }) } else { json!({ "enabled": false }) };
         self.chrome.cdp.send("Emulation.setTouchEmulationEnabled", touch, Some(&page)).await.map(drop)
     }
@@ -487,6 +505,9 @@ impl Browsers {
             casting: false,
             frame: None,
             format,
+            zoom: 1.0,
+            laid_zoom: 1.0,
+            zoom_held: None,
             pointer: None,
             typing: false,
             password: false,
@@ -724,7 +745,7 @@ impl Browsers {
             for watcher in &shown.watchers {
                 watcher.picture(&data);
             }
-            shown.frame = Some(Frame { data: data.into(), width, height });
+            shown.frame = Some(Frame { data: data.into(), width, height, zoom: shown.laid_zoom });
             resized
         };
         if resized {
@@ -858,6 +879,38 @@ impl Browsers {
         Ok(())
     }
 
+    /// The zoom shortcuts are the browser's, not the page's: whether `key` was one, or the release of one.
+    async fn zoom(&self, id: &str, view: &Rc<View>, kind: &KeyEvent, key: &str, code: &str, held: u32) -> Result<bool, String> {
+        if *kind == KeyEvent::Up {
+            return Ok(view.shown.borrow_mut().zoom_held.take_if(|down| down == code).is_some());
+        }
+        let Some(asked) = zoom_key(key, code, held) else {
+            view.shown.borrow_mut().zoom_held = None;
+            return Ok(false);
+        };
+        let state = view.state();
+        {
+            let mut shown = view.shown.borrow_mut();
+            shown.zoom_held = Some(code.to_owned());
+            let zoom = match asked {
+                Zoom::In => ZOOMS.into_iter().find(|level| *level > shown.zoom),
+                Zoom::Out => ZOOMS.into_iter().rev().find(|level| *level < shown.zoom),
+                Zoom::Reset => Some(1.0),
+            };
+            let Some(zoom) = zoom.filter(|zoom| *zoom != shown.zoom) else {
+                return Ok(true);
+            };
+            shown.zoom = zoom;
+            // laid out again in the format looked at, which the agent's resizing may have changed
+            shown.format = shown_format(&state);
+            self.formats.borrow_mut().insert(id.to_owned(), shown.format.clone());
+        }
+        self.emit(id);
+        let view = view.clone();
+        spawn_local(async move { view.restart(true).await }).await.map_err(|error| error.to_string())??;
+        Ok(true)
+    }
+
     /// What the user does over the picture: nothing is launched for it.
     pub async fn input(&self, id: &str, input: BrowserInput) -> Result<(), String> {
         let Some((view, page)) = self.view(id).and_then(|view| view.session().map(|page| (view, page))) else {
@@ -878,6 +931,9 @@ impl Browsers {
                 false
             }
             BrowserInput::Key { r#type, key, code, modifiers } => {
+                if self.zoom(id, &view, &r#type, &key, &code, modifiers.0 as u32).await? {
+                    return Ok(());
+                }
                 let event = key_event(&r#type, &key, &code, modifiers.0 as u32);
                 let leaves = event["type"] == "keyUp" && ["Enter", "Tab", "Escape"].contains(&key.as_str());
                 cdp.send("Input.dispatchKeyEvent", event, Some(&page)).await?;

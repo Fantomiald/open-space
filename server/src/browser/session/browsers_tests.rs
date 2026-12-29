@@ -756,3 +756,154 @@ fn finishes_what_was_asked_when_the_one_who_asked_leaves() {
         rig.browsers.shutdown().await;
     });
 }
+
+fn key(kind: KeyEvent, key: &str, code: &str, modifiers: u32) -> BrowserInput {
+    BrowserInput::Key { r#type: kind, key: key.to_owned(), code: code.to_owned(), modifiers: Num(modifiers.into()) }
+}
+
+const META: u32 = 4;
+
+impl Rig {
+    /// A zoom shortcut pressed and released over the picture of `id`.
+    async fn zoom(&self, id: &str, character: &str, code: &str) {
+        self.browsers.input(id, key(KeyEvent::Down, character, code, META)).await.unwrap();
+        self.browsers.input(id, key(KeyEvent::Up, character, code, META)).await.unwrap();
+    }
+
+    /// The last layout asked for: width, height, scale factor.
+    fn metrics(&self) -> (Value, Value, Value) {
+        let metrics = self.fake.last("Emulation.setDeviceMetricsOverride");
+        (metrics["width"].clone(), metrics["height"].clone(), metrics["deviceScaleFactor"].clone())
+    }
+
+    fn size(&self, id: &str) -> Option<(f64, f64)> {
+        self.browsers.state(id).unwrap().size.map(|size| (size.width.0, size.height.0))
+    }
+}
+
+#[test]
+fn zooms_the_page_on_the_zoom_shortcuts() {
+    run(async {
+        let rig = Rig::new().await;
+        rig.followed("s1").await;
+        rig.zoom("s1", "=", "Equal").await;
+        assert_eq!(rig.metrics(), (json!(1745), json!(982), json!(1.1)));
+        assert_eq!(rig.fake.count("Input.dispatchKeyEvent"), 0, "neither the press nor the release reaches the page");
+        rig.zoom("s1", "0", "Digit0").await;
+        assert_eq!(rig.metrics(), (json!(1920), json!(1080), json!(1)));
+        let asked = rig.fake.count("Emulation.setDeviceMetricsOverride");
+        rig.zoom("s1", "0", "Digit0").await;
+        assert_eq!(rig.fake.count("Emulation.setDeviceMetricsOverride"), asked, "nothing changes, nothing is sent");
+        // the command key released before the other one
+        rig.browsers.input("s1", key(KeyEvent::Down, "-", "Minus", META)).await.unwrap();
+        rig.browsers.input("s1", key(KeyEvent::Up, "-", "Minus", 0)).await.unwrap();
+        assert_eq!(rig.fake.count("Input.dispatchKeyEvent"), 0);
+        // without it the same keys are typed
+        rig.browsers.input("s1", key(KeyEvent::Down, "0", "Digit0", 0)).await.unwrap();
+        rig.browsers.input("s1", key(KeyEvent::Up, "0", "Digit0", 0)).await.unwrap();
+        rig.browsers.input("s1", key(KeyEvent::Up, "-", "Minus", 0)).await.unwrap();
+        assert_eq!(rig.fake.count("Input.dispatchKeyEvent"), 3);
+        rig.browsers.shutdown().await;
+    });
+}
+
+#[test]
+fn stops_zooming_at_both_ends() {
+    run(async {
+        let rig = Rig::new().await;
+        rig.followed("s1").await;
+        let ends = [("+", "Equal", (json!(640), json!(360), json!(3))), ("-", "Minus", (json!(3840), json!(2160), json!(0.5)))];
+        for (character, code, end) in ends {
+            for _ in 0..20 {
+                rig.zoom("s1", character, code).await;
+            }
+            assert_eq!(rig.metrics(), end);
+            let asked = rig.fake.count("Emulation.setDeviceMetricsOverride");
+            rig.zoom("s1", character, code).await;
+            assert_eq!(rig.fake.count("Emulation.setDeviceMetricsOverride"), asked);
+        }
+        rig.browsers.shutdown().await;
+    });
+}
+
+#[test]
+fn keeps_the_size_and_the_clicks_right_while_zoomed() {
+    run(async {
+        let rig = Rig::new().await;
+        rig.followed("s1").await;
+        let _viewer = rig.browsers.watch("s1").await.unwrap();
+        rig.frame(b"one", 1920, 1080);
+        until(|| rig.size("s1") == Some((1920.0, 1080.0))).await;
+        for _ in 0..7 {
+            rig.zoom("s1", "=", "Equal").await;
+        }
+        assert_eq!(rig.size("s1"), Some((1920.0, 1080.0)), "the picture of before is still the one shown");
+        rig.frame(b"two", 640, 360);
+        until(|| rig.fake.count("Page.screencastFrameAck") == 2).await;
+        assert_eq!(rig.size("s1"), Some((1920.0, 1080.0)));
+        rig.browsers.input("s1", mouse(MouseEvent::Pressed, 0.5, 0.5)).await.unwrap();
+        let click = rig.fake.last("Input.dispatchMouseEvent");
+        assert_eq!((&click["x"], &click["y"]), (&json!(320), &json!(180)));
+        rig.browsers.shutdown().await;
+    });
+}
+
+#[test]
+fn keeps_a_mobile_page_mobile_when_zoomed() {
+    run(async {
+        let rig = Rig::new().await;
+        rig.followed("s1").await;
+        rig.browsers.act("s1", BrowserAction::Format { format: BrowserFormat::Mobile }).await.unwrap();
+        let _viewer = rig.browsers.watch("s1").await.unwrap();
+        rig.frame(b"one", 390, 844);
+        until(|| rig.size("s1") == Some((390.0, 844.0))).await;
+        // held down, faster than the pictures come
+        for _ in 0..12 {
+            rig.zoom("s1", "=", "Equal").await;
+        }
+        assert_eq!(rig.metrics(), (json!(130), json!(281), json!(6)));
+        assert_eq!(rig.browsers.state("s1").unwrap().format, BrowserFormat::Mobile);
+        rig.browsers.shutdown().await;
+    });
+}
+
+#[test]
+fn zooms_a_page_the_agent_made_phone_wide_as_a_phone() {
+    run(async {
+        let rig = Rig::new().await;
+        rig.followed("s1").await;
+        let _viewer = rig.browsers.watch("s1").await.unwrap();
+        rig.frame(b"one", 400, 800);
+        until(|| rig.size("s1") == Some((400.0, 800.0))).await;
+        rig.zoom("s1", "=", "Equal").await;
+        assert_eq!(rig.browsers.state("s1").unwrap().format, BrowserFormat::Mobile);
+        assert_eq!(rig.metrics(), (json!(355), json!(767), json!(2.2)));
+        rig.browsers.shutdown().await;
+    });
+}
+
+#[test]
+fn zooms_the_shared_browser_too_and_keeps_the_zoom_across_tabs() {
+    run(async {
+        let rig = Rig::new().await;
+        let view = format!("s1.{SHARED_LANE}");
+        let shared = Rc::new(Shared::default());
+        shared.browsers.replace(Rc::downgrade(&rig.browsers));
+        rig.browsers.set_shared(Rc::new(shared.clone()));
+        let _viewer = rig.browsers.watch(&view).await.unwrap();
+        // the shared half hands the view its events
+        let opened = |id: &str| {
+            let params = json!({ "targetInfo": { "targetId": id, "type": "page", "url": "https://a.test/", "title": "A" } });
+            rig.browsers.view_event(&view, "Target.targetCreated", &crate::base::json::as_json(&params).clone(), None);
+        };
+        opened("T1");
+        until(|| rig.fake.count("Emulation.setTouchEmulationEnabled") > 0).await;
+        rig.zoom(&view, "+", "NumpadAdd").await;
+        assert_eq!(rig.metrics(), (json!(1745), json!(982), json!(1.1)));
+        let asked = rig.fake.count("Emulation.setDeviceMetricsOverride");
+        opened("T2");
+        until(|| rig.fake.count("Emulation.setDeviceMetricsOverride") > asked).await;
+        assert_eq!(rig.metrics(), (json!(1745), json!(982), json!(1.1)));
+        rig.browsers.shutdown().await;
+    });
+}

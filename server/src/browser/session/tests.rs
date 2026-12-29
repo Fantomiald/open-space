@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use shared::accounts::browser::{SHARED_LANE, address_of, browser_id, modifiers, session_of_browser, shown_format};
 use shared::types::{AccountsBrowser, BrowserFormat, BrowserState, BrowserTab, KeyEvent, Num, PageSize, Secret};
 
+use super::page::{Zoom, zoom_key};
 use super::*;
 use crate::base::json::{Json, as_json};
 use crate::claude::process::{LaunchOptions, build_claude_args};
@@ -498,4 +499,28 @@ fn is_told_back_without_its_query() {
     assert_eq!(short_address("https://staging.example.org/login?token=abc#x"), "https://staging.example.org/login");
     assert_eq!(short_address("about:blank#open-space-helper"), "about:blank");
     assert_eq!(short_address("not an address?x"), "not an address");
+}
+
+#[test]
+fn names_the_zoom_shortcuts() {
+    const SHIFT: u32 = 8;
+    let (ctrl, meta) = (modifiers::CTRL, modifiers::META);
+    for held in [ctrl, meta, meta | SHIFT] {
+        assert_eq!(zoom_key("+", "Equal", held), Some(Zoom::In), "{held}");
+        assert_eq!(zoom_key("=", "Equal", held), Some(Zoom::In), "{held}");
+        assert_eq!(zoom_key("-", "Minus", held), Some(Zoom::Out), "{held}");
+        assert_eq!(zoom_key("_", "Minus", held), Some(Zoom::Out), "{held}");
+        assert_eq!(zoom_key("0", "Digit0", held), Some(Zoom::Reset), "{held}");
+        assert_eq!(zoom_key("", "NumpadAdd", held), Some(Zoom::In), "{held}");
+        assert_eq!(zoom_key("", "NumpadSubtract", held), Some(Zoom::Out), "{held}");
+        assert_eq!(zoom_key("Insert", "Numpad0", held), Some(Zoom::Reset), "{held}");
+        assert_eq!(zoom_key("a", "KeyA", held), None, "{held}");
+    }
+    // a French keyboard gives another character on the zero's key
+    assert_eq!(zoom_key("à", "Digit0", meta), Some(Zoom::Reset));
+    assert_eq!(zoom_key(")", "Digit0", meta | SHIFT), None);
+    for held in [0, SHIFT, 1, ctrl | 1, meta | 1] {
+        assert_eq!(zoom_key("=", "Equal", held), None, "{held}");
+        assert_eq!(zoom_key("0", "Numpad0", held), None, "{held}");
+    }
 }
