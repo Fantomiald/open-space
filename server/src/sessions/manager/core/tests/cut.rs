@@ -134,6 +134,22 @@ async fn sees_a_turn_begun_just_before_the_crash() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_crash_before_it_goes_on_leaves_it_to_the_user() {
+    local(async {
+        let cut = cut(false).await;
+        let second = restarted(&cut, true).await;
+        wait(6_000).await;
+        let third = restarted(&cut, true).await;
+        let info = third.find(&cut.id);
+        assert_eq!((info.state.as_str(), info.error.as_deref()), ("error", Some(st().sessions.stopped.server_stopped)));
+        for server in [&third, &second, &cut.first] {
+            server.manager.shutdown().await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn stops_going_on_after_three_crashes_in_a_row() {
     local(async {
         let cut = cut(false).await;
@@ -144,7 +160,7 @@ async fn stops_going_on_after_three_crashes_in_a_row() {
             assert_eq!(next.processes(), usize::from(crash < 3), "crash {crash}");
             servers.push(next);
         }
-        assert_eq!(servers[3].deps.cut.borrow().clone(), [cut.id.clone()]);
+        assert_eq!(*servers[3].deps.cut.borrow(), [cut.id.as_str()]);
         for server in servers {
             server.manager.shutdown().await;
         }

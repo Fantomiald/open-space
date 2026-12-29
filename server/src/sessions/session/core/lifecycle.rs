@@ -222,6 +222,9 @@ impl Session {
             let mut inner = self.set();
             inner.info.state = state.clone();
             inner.context = state.clone();
+            if *state == SessionState::Error && inner.info.error.is_none() {
+                inner.info.error = Some(st().sessions.stopped.server_stopped.to_owned());
+            }
         }
     }
 
@@ -258,8 +261,10 @@ impl Session {
             }
             inner.preparing = true;
             inner.info.error = None;
+            // not in the thread: stopped again before it resumes, it reads as cut, not as starting
+            inner.context = SessionState::Starting;
+            inner.info.state = SessionState::Starting;
         }
-        self.apply(MachineInput::Prepare, None);
         true
     }
 

@@ -534,7 +534,8 @@ fn relaunches_an_agent_that_waited_for_a_place_at_the_stop() {
         again.teams.load();
         let read = again.teams.run(&run.borrow().id).expect("kept");
         assert_eq!(steps(&read), [Started, Interrupted, Waiting, Waiting]);
-        assert!(again.teams.relaunch(&run.borrow().id, "m2").await);
+        let id = run.borrow().id.clone();
+        assert!(again.teams.relaunch(&id, "m2").await);
         assert_eq!((step_of(&read, "m2"), again.names()), (Started, vec!["Malo".to_owned()]));
         assert!(read.borrow().members[1].session_id.is_some());
     });
