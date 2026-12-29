@@ -263,6 +263,16 @@ fn takes_a_search_of_paths() {
     refused(json!({ "t": "searchText", "id": 4, "query": "x" }));
 }
 
+#[test]
+fn takes_a_file_to_open_in_an_editor() {
+    kept(json!({ "t": "openIn", "sessionId": "s1", "target": "zed" }));
+    kept(json!({ "t": "openIn", "sessionId": "s1", "target": "zed", "file": { "path": "src/a.ts" } }));
+    kept(json!({ "t": "openIn", "sessionId": "s1", "target": "vscode", "file": { "root": "/work/app", "path": "src/a.ts", "line": 12 } }));
+    for file in [json!({}), json!({ "path": "../a" }), json!({ "path": "a", "line": 0 }), json!({ "path": "a", "line": 1.5 }), json!("a")] {
+        refused(json!({ "t": "openIn", "sessionId": "s1", "target": "zed", "file": file }));
+    }
+}
+
 /// takes the worktree messages with a sane branch name, and drops the others
 #[test]
 fn takes_the_worktree_messages() {

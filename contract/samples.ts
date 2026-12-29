@@ -491,7 +491,7 @@ const client = {
   writeFile: [{ t: 'writeFile', sessionId, path: 'src/a.ts', text: 'export {};\n', version }],
   fileAction: Object.values(fileActions).flat().map((action) => ({ t: 'fileAction' as const, sessionId, action })),
   revealFile: [{ t: 'revealFile', sessionId, path: 'src/a.ts' }],
-  openIn: [{ t: 'openIn', sessionId, target: 'zed' }],
+  openIn: [{ t: 'openIn', sessionId, target: 'zed', file: { root: cwd, path: 'src/a.ts', line: 12 } }, { t: 'openIn', sessionId, target: 'zed' }],
   findPaths: [
     { t: 'findPaths', id: 1, query: 'app', sessionId, filesOnly: true },
     { t: 'findPaths', id: 2, query: 'app', cwd, machine: machineId, filesOnly: true },

@@ -151,6 +151,11 @@ impl Editor {
         tx.focus_when_shown_in(self.key.clone(), "input", false);
     }
 
+    /// The line the cursor is on, from 1.
+    pub fn line(&self) -> usize {
+        self.edit.line_of_byte(self.edit.focus) + 1
+    }
+
     fn unfold(&mut self) {
         let line = self.edit.line_of_byte(self.edit.focus);
         for fold in self.folds.iter_mut().filter(|fold| fold.contains_body_line(line)) {

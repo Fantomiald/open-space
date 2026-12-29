@@ -12,7 +12,7 @@ use shared::lists::js;
 use shared::lists::simulator::{MAX_MEDIA, MAX_SIMULATOR_TEXT, is_app_upload, is_bundle_id, is_route, is_udid, openable_url, place_of, push_payload};
 use shared::types::{
     AppConfiguration, Appearance, Background, BrowserAction, BrowserFormat, BrowserInput, CleanedBranch, Effort, FileAction, ImageType, ImageUpload, Isolate, KeyEvent,
-    ModEnvValue, ModSettings, MouseButton, MouseEvent, Num, PartialPreferences, PasteScope, PermissionAnswer, PermissionMode, Preferences, Record, Secret, SecretEntry,
+    ModEnvValue, ModSettings, MouseButton, MouseEvent, Num, OpenedFile, PartialPreferences, PasteScope, PermissionAnswer, PermissionMode, Preferences, Record, Secret, SecretEntry,
     SessionOptions, SimulatorAction, SimulatorAppAction, SimulatorFold, SimulatorInput, SimulatorKey, SimulatorPermission, SimulatorSettingsAction, TextSize, TouchType, Trust,
     VaultScope,
 };
@@ -116,6 +116,11 @@ pub(super) fn folder(value: &Value) -> Option<String> {
 /// Something inside the session's folder, never the folder itself.
 pub(super) fn path_of(value: &Value) -> Option<String> {
     folder(value).filter(|path| !path.is_empty())
+}
+
+pub(super) fn opened_file(raw: &Value) -> Option<OpenedFile> {
+    let line = optional(raw, "line", |line| whole(line).filter(|line| (1.0..=f64::from(u32::MAX)).contains(line)).map(Num))?;
+    Some(OpenedFile { root: optional(raw, "root", |root| filled(root, 4096))?, path: path_of(&raw["path"])?, line })
 }
 
 pub(super) fn file_action(raw: &Value) -> Option<FileAction> {

@@ -33,6 +33,7 @@ export const session = {
     keysHeld: (count: number): string => (count > 1 ? `${count} clés` : '1 clé'),
     terminalHere: 'Ouvrir un terminal ici',
     openIn: 'Ouvrir dans…',
+    openInEditor: (editor: string) => `Ouvrir dans ${editor}`,
     fileIn: 'Ranger dans…',
     makeRule: 'Créer une règle',
     terminal: 'Terminal',

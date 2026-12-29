@@ -155,6 +155,17 @@ pub enum FileAction {
     Delete { path: String },
 }
 
+/// A file to open in an editor: `path` from `root`, a repository the session works in, else from the session's folder.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OpenedFile {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub root: Option<String>,
+    pub path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<u64>,
+}
+
 /// A line of a file that holds the text searched; `start` and `length`: where it is in `text`, in UTF-16 units.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

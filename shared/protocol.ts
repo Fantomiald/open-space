@@ -30,7 +30,7 @@ import type { ShortcutAction } from './shortcuts.ts';
 import type { ToolLogos } from './tool-logos.ts';
 import type { HiddenServers, ToolsState, ToolUses } from './tools.ts';
 import type { CatalogMod, ModAnswer, ModInfo, ModSort, ModSettings } from './mods.ts';
-import type { EditorChoice, OpenTarget, TerminalChoice, TerminalKind, TerminalMode, TerminalTab } from './terminal.ts';
+import type { EditorChoice, OpenedFile, OpenTarget, TerminalChoice, TerminalKind, TerminalMode, TerminalTab } from './terminal.ts';
 import type { ComputerAnswer, ComputerApp, ComputerState, ComputerSupport } from './computer.ts';
 import type { CostReport } from './usage.ts';
 import type { MachineInfo, MachineKnown, MachineLinking, MachineSnapshot } from './machines.ts';
@@ -1269,7 +1269,7 @@ export type ClientMessage =
   /** shows a file of the session's folder in the Finder (the Explorer on Windows) */
   | { t: 'revealFile'; sessionId: string; path: string }
   /** the session's folder in the file manager or an editor (server/common/src/terminal/desktop.rs), from a browser of this computer only */
-  | { t: 'openIn'; sessionId: string; target: OpenTarget }
+  | { t: 'openIn'; sessionId: string; target: OpenTarget; file?: OpenedFile }
   /**
    * the files and folders "@" offers in the message field for what follows it (shared/file-mentions.ts): in a session's
    * folder, or in a folder of the launcher before its session exists (answered with `paths` carrying the same `id`)

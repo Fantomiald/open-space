@@ -282,7 +282,9 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
         "listFolder" => M::ListFolder { session_id: session()?, folder: folder(&raw["folder"])? },
         "readFile" => M::ReadFile { session_id: session()?, path: path_of(&raw["path"])? },
         "revealFile" => M::RevealFile { session_id: session()?, path: path_of(&raw["path"])? },
-        "openIn" => M::OpenIn { session_id: session()?, target: word::<OpenTarget>(&raw["target"], &["folder", "vscode", "cursor", "zed"])? },
+        "openIn" => {
+            M::OpenIn { session_id: session()?, target: word::<OpenTarget>(&raw["target"], &["folder", "vscode", "cursor", "zed"])?, file: optional(raw, "file", opened_file)? }
+        }
         "findPaths" => {
             let query = bounded(&raw["query"], MAX_PATH_QUERY)?;
             let id = Num(whole(&raw["id"])?);

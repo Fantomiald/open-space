@@ -33,6 +33,7 @@ export const session: Dictionary['session'] = {
     keysHeld: (count: number) => (count > 1 ? `${count} keys` : '1 key'),
     terminalHere: 'Open a terminal here',
     openIn: 'Open in…',
+    openInEditor: (editor: string) => `Open in ${editor}`,
     fileIn: 'File in…',
     makeRule: 'Create a rule',
     terminal: 'Terminal',

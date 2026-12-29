@@ -503,6 +503,7 @@ pub static FR: Dictionary = Dictionary {
             keys_held: |count| if count > 1.0 { format!("{count} clés") } else { "1 clé".to_owned() },
             terminal_here: "Ouvrir un terminal ici",
             open_in: "Ouvrir dans…",
+            open_in_editor: |editor| format!("Ouvrir dans {editor}"),
             file_in: "Ranger dans…",
             make_rule: "Créer une règle",
             terminal: "Terminal",

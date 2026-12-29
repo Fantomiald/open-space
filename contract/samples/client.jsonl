@@ -91,6 +91,7 @@
 {"t":"fileAction","sessionId":"11111111-2222-4333-8444-555555555555","action":{"kind":"rename","path":"src/a.ts","name":"b.ts"}}
 {"t":"fileAction","sessionId":"11111111-2222-4333-8444-555555555555","action":{"kind":"delete","path":"src/b.ts"}}
 {"t":"revealFile","sessionId":"11111111-2222-4333-8444-555555555555","path":"src/a.ts"}
+{"t":"openIn","sessionId":"11111111-2222-4333-8444-555555555555","target":"zed","file":{"root":"/home/sam/work/app","path":"src/a.ts","line":12}}
 {"t":"openIn","sessionId":"11111111-2222-4333-8444-555555555555","target":"zed"}
 {"t":"findPaths","id":1,"query":"app","sessionId":"11111111-2222-4333-8444-555555555555","filesOnly":true}
 {"t":"findPaths","id":2,"query":"app","cwd":"/home/sam/work/app","machine":"machine1","filesOnly":true}

@@ -16,6 +16,7 @@ import {
 import { Modal } from './Modal.tsx';
 import { AwayNote, useReach } from './MachineBadge.tsx';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
+import { EditorMenu } from './EditorMenu.tsx';
 import { MenuItems } from './MenuItems.tsx';
 
 const CodeEditor = lazy(() => import('./CodeEditor.tsx'));
@@ -261,6 +262,7 @@ function FilePane({ sessionId, file, goTo, onBack, onReveal }: { sessionId: stri
   const preview = previewOf(name);
   // an SVG is text and a picture: shown as a picture, its code a click away (and while it is being edited)
   const [codeOf, setCodeOf] = useState<string | null>(null);
+  const cursor = useRef<{ path: string; line: number } | null>(null);
   const svg = preview === 'image' && file.text !== null;
   const asCode = svg && (codeOf === file.path || dirty);
   const reveal = () => useSessions.getState().send({ t: 'revealFile', sessionId, path: file.path });
@@ -291,6 +293,7 @@ function FilePane({ sessionId, file, goTo, onBack, onReveal }: { sessionId: stri
           <button type="button" className="cp-icon-button" data-size="small" aria-label={revealLabel} title={revealLabel} onClick={reveal}><RevealIcon /></button>
         )}
         {file.notUtf8 && <span className="cp-files__status" title={words.notUtf8Title}>{words.notUtf8}</span>}
+        {!file.loading && file.unreadable !== 'missing' && <EditorMenu sessionId={sessionId} fileOf={() => ({ path: file.path, ...(file.text !== null && cursor.current?.path === file.path ? { line: cursor.current.line } : {}) })} />}
         {file.saving ? <span className="cp-files__status" aria-live="polite">{words.saving}</span>
           : writes && dirty && !file.conflict && (
             <button type="button" className="cp-button cp-files__save" data-size="small" data-variant="primary" title={words.saveTitle(shortcut('S'))} onClick={() => save(sessionId)}>
@@ -321,7 +324,7 @@ function FilePane({ sessionId, file, goTo, onBack, onReveal }: { sessionId: stri
           <Suspense fallback={<Loading />}>
             <CodeEditor
               key={`${file.path}:${file.loaded}`} path={file.path} text={file.draft ?? file.text} label={words.editor(name)}
-              onChange={(text) => edit(sessionId, text)} onSave={() => { if (writes) save(sessionId); }} readOnly={!writes} goTo={file.loading ? undefined : goTo} onShown={() => lineShown(sessionId)}
+              onChange={(text) => edit(sessionId, text)} onSave={() => { if (writes) save(sessionId); }} onLine={(line) => { cursor.current = { path: file.path, line }; }} readOnly={!writes} goTo={file.loading ? undefined : goTo} onShown={() => lineShown(sessionId)}
             />
           </Suspense>
         )}

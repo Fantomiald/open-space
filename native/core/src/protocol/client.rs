@@ -304,6 +304,8 @@ pub enum ClientMessage {
     OpenIn {
         session_id: String,
         target: OpenTarget,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        file: Option<OpenedFile>,
     },
     /// in a session's folder, or in a folder of the launcher
     FindPaths {

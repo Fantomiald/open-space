@@ -21,7 +21,7 @@ fn strings(json: &Value) -> Vec<String> {
     json.as_array().expect("a list").iter().map(|item| string(item).to_owned()).collect()
 }
 
-pub static KEYS: [&str; 4974] = [
+pub static KEYS: [&str; 4975] = [
     "common.stack.resizeColumns",
     "common.stack.resizeRows",
     "common.stack.resizeTitle",
@@ -446,6 +446,7 @@ pub static KEYS: [&str; 4974] = [
     "session.detail.keysHeld",
     "session.detail.terminalHere",
     "session.detail.openIn",
+    "session.detail.openInEditor",
     "session.detail.fileIn",
     "session.detail.makeRule",
     "session.detail.terminal",
@@ -5456,6 +5457,7 @@ fn session(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "session.detail.keysHeld" => Value::from((words.session.detail.keys_held)(number(&args[0]))),
         "session.detail.terminalHere" => json!(words.session.detail.terminal_here),
         "session.detail.openIn" => json!(words.session.detail.open_in),
+        "session.detail.openInEditor" => Value::from((words.session.detail.open_in_editor)(string(&args[0]))),
         "session.detail.fileIn" => json!(words.session.detail.file_in),
         "session.detail.makeRule" => json!(words.session.detail.make_rule),
         "session.detail.terminal" => json!(words.session.detail.terminal),

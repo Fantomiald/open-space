@@ -486,6 +486,7 @@ pub static EN: Dictionary = Dictionary {
             keys_held: |count| if count > 1.0 { format!("{count} keys") } else { "1 key".to_owned() },
             terminal_here: "Open a terminal here",
             open_in: "Open in…",
+            open_in_editor: |editor| format!("Open in {editor}"),
             file_in: "File in…",
             make_rule: "Create a rule",
             terminal: "Terminal",

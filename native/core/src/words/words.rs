@@ -1372,6 +1372,7 @@ pub struct SessionDetail {
     pub keys_held: fn(f64) -> String,
     pub terminal_here: &'static str,
     pub open_in: &'static str,
+    pub open_in_editor: fn(&str) -> String,
     pub file_in: &'static str,
     pub make_rule: &'static str,
     pub terminal: &'static str,
