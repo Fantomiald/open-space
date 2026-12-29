@@ -194,19 +194,6 @@ impl View {
         }
     }
 
-    /// A picture of a part of the page. The view's own pictures stop meanwhile: they would show that part alone, and stay on
-    /// it.
-    async fn picture_of(&self, page: &str, clip: Value) -> Option<String> {
-        let _turn = self.following.lock().await;
-        if self.shown.borrow().casting {
-            let _ = self.chrome.cdp.send("Page.stopScreencast", json!({}), Some(page)).await;
-            self.shown.borrow_mut().casting = false;
-        }
-        let taken = self.chrome.cdp.send("Page.captureScreenshot", json!({ "format": "jpeg", "quality": 85, "clip": clip }), Some(page)).await;
-        let _ = self.cast().await;
-        taken.ok()?.get("data").and_then(Value::as_str).map(str::to_owned)
-    }
-
     /// The first tab, while the browser has none: its own is about to be told, or one is made.
     async fn page(&self) -> Option<String> {
         let first = async {
@@ -971,8 +958,12 @@ impl Browsers {
         let Some(found) = answer.get("result").and_then(|result| result["value"].as_str()).and_then(element::read) else {
             return Ok(None);
         };
-        let picture = match found.clip().filter(|_| intro.is_some()) {
-            Some(clip) => view.picture_of(&page, clip).await,
+        // cut from what the user sees: asked for a part of the page, Chrome lays the whole page out for it a moment, and the
+        // view may stay on that
+        let seen = view.shown.borrow().frame.as_ref().map(|frame| frame.data.clone()).filter(|_| intro.is_some());
+        let at = found.at.clone();
+        let picture = match seen {
+            Some(seen) => tokio::task::spawn_blocking(move || element::cut(&seen, &at)).await.ok().flatten().map(|cut| STANDARD.encode(cut)),
             None => None,
         };
         let text = intro.map(|intro| found.told(intro));

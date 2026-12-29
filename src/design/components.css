@@ -265,6 +265,7 @@ h1, h2, p { margin: 0; }
 }
 .cp-icon-button:hover { background: var(--color-surface-raised); border-color: transparent; color: var(--color-text); }
 .cp-icon-button[aria-pressed='true'] { color: var(--color-accent); }
+:is(.cp-browser, .cp-terminal__bar) .cp-icon-button[aria-pressed='true'] { background: var(--tint-2); }
 /* bordered, so neighbouring icon buttons (pause, stop, close) never blur into one another */
 .cp-icon-button[data-variant='outlined'] { border-color: var(--color-border-strong); color: var(--color-text); }
 .cp-icon-button[data-variant='outlined']:hover:not(:disabled) { border-color: var(--color-text-muted); background: var(--color-surface-raised); }

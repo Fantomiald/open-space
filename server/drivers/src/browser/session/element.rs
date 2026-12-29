@@ -2,8 +2,11 @@
 //! world of Snowkite's own (the page's scripts cannot change what reads it), cut to known fields and lengths, and given as
 //! one block of data that nothing in it can close.
 
+use jpeg_encoder::{ColorType, Encoder};
 use serde_json::{Map, Value, json};
 use shared::types::{ElementBox, Num};
+use zune_jpeg::JpegDecoder;
+use zune_jpeg::zune_core::bytestream::ZCursor;
 
 use crate::base::json;
 
@@ -12,18 +15,14 @@ const SCRIPT: &str = include_str!("element.js");
 pub const WORLD: &str = "snowkite";
 const MAX_FIELD: usize = 1600;
 const MAX_LABEL: usize = 80;
-/// Around the element in its picture, in points of the page.
+/// Around the element in its picture, in pixels.
 const MARGIN: f64 = 12.0;
-const LARGEST: f64 = 1400.0;
 
 /// An element as the page describes it, with only what is asked of it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pointed {
     pub label: String,
     pub at: ElementBox,
-    /// in points of the page
-    rect: [f64; 4],
-    view: [f64; 2],
     data: Map<String, Value>,
 }
 
@@ -80,7 +79,7 @@ pub fn read(answer: &str) -> Option<Pointed> {
         data.insert("styles".to_owned(), styles.into());
     }
     data.insert("size".to_owned(), json!({ "width": rect[2].round(), "height": rect[3].round() }));
-    Some(Pointed { label: label.chars().take(MAX_LABEL).collect(), at: ElementBox { x: left, y: top, width: wide, height: high }, rect, view, data })
+    Some(Pointed { label: label.chars().take(MAX_LABEL).collect(), at: ElementBox { x: left, y: top, width: wide, height: high }, data })
 }
 
 impl Pointed {
@@ -90,15 +89,25 @@ impl Pointed {
         let data = json::stringify(&Value::Object(self.data.clone())).replace('`', "\\u0060").replace('<', "\\u003c");
         format!("{intro}\n\n```json\n{data}\n```")
     }
+}
 
-    /// Where its picture is cut from the page, None for one that shows nothing.
-    pub fn clip(&self) -> Option<Value> {
-        let [x, y, width, height] = self.rect;
-        let (left, top) = ((x - MARGIN).max(0.0), (y - MARGIN).max(0.0));
-        let (right, bottom) = ((x + width + MARGIN).min(self.view[0]), (y + height + MARGIN).min(self.view[1]));
-        let (width, height) = (right - left, bottom - top);
-        (width >= 1.0 && height >= 1.0).then(|| json!({ "x": left, "y": top, "width": width, "height": height, "scale": (LARGEST / width.max(height)).min(1.0) }))
+/// The part of a page's picture (JPEG) an element takes; None when none of it shows.
+pub fn cut(picture: &[u8], at: &ElementBox) -> Option<Vec<u8>> {
+    let mut decoder = JpegDecoder::new(ZCursor::new(picture));
+    let pixels = decoder.decode().ok()?;
+    let (width, height) = decoder.dimensions()?;
+    if pixels.len() != width * height * 3 || at.width.0 <= 0.0 || at.height.0 <= 0.0 {
+        return None;
     }
+    let side = |from: f64, share: f64, all: usize| {
+        let all = all as f64;
+        ((from * all - MARGIN).clamp(0.0, all) as usize, ((from + share) * all + MARGIN).clamp(0.0, all) as usize)
+    };
+    let ((left, right), (top, bottom)) = (side(at.x.0, at.width.0, width), side(at.y.0, at.height.0, height));
+    let kept: Vec<u8> = (top..bottom).flat_map(|row| &pixels[(row * width + left) * 3..(row * width + right) * 3]).copied().collect();
+    let mut data = Vec::new();
+    Encoder::new(&mut data, 88).encode(&kept, u16::try_from(right - left).ok()?, u16::try_from(bottom - top).ok()?, ColorType::Rgb).ok()?;
+    Some(data)
 }
 
 #[cfg(test)]
@@ -151,10 +160,25 @@ mod tests {
         assert_eq!(read(&page(json!({ "view": { "width": 0, "height": 0 } }))), None);
     }
 
+    fn picture(width: u16, height: u16) -> Vec<u8> {
+        let mut data = Vec::new();
+        Encoder::new(&mut data, 90).encode(&vec![200; usize::from(width) * usize::from(height) * 3], width, height, ColorType::Rgb).unwrap();
+        data
+    }
+
+    fn size(data: &[u8]) -> (usize, usize) {
+        let mut decoder = JpegDecoder::new(ZCursor::new(data));
+        decoder.decode_headers().unwrap();
+        decoder.dimensions().unwrap()
+    }
+
     #[test]
-    fn a_picture_stays_in_the_page_and_within_a_size() {
-        let clip = read(&page(json!({ "box": { "x": -50, "y": 480, "width": 5000, "height": 40 } }))).unwrap().clip().unwrap();
-        assert_eq!((&clip["x"], &clip["y"], &clip["width"], &clip["height"]), (&json!(0.0), &json!(468.0), &json!(1000.0), &json!(32.0)));
-        assert_eq!(read(&page(json!({ "box": { "x": 2000, "y": 0, "width": 10, "height": 10 } }))).unwrap().clip(), None);
+    fn its_picture_is_cut_from_the_pages_with_a_little_around_it() {
+        let at = |x: f64, y: f64, width: f64, height: f64| ElementBox { x: Num(x), y: Num(y), width: Num(width), height: Num(height) };
+        let page = picture(400, 200);
+        assert_eq!(size(&cut(&page, &at(0.25, 0.25, 0.25, 0.25)).unwrap()), (124, 74));
+        assert_eq!(size(&cut(&page, &at(0.0, 0.0, 1.0, 1.0)).unwrap()), (400, 200), "never past its edges");
+        assert_eq!(cut(&page, &at(1.0, 0.5, 0.0, 0.1)), None, "nothing of it shows");
+        assert_eq!(cut(b"not a picture", &at(0.0, 0.0, 1.0, 1.0)), None);
     }
 }
