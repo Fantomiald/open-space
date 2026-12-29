@@ -200,7 +200,7 @@ impl Teams {
             copy: None,
             role: None,
             allowed_tools: None,
-            restrict: None,
+            restrict: lead.restrict.clone(),
             permission_mode: None,
             fast_mode: false,
             ultracode: false,

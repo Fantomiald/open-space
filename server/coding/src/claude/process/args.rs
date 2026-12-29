@@ -228,8 +228,11 @@ pub fn build_claude_args(options: &LaunchOptions) -> Vec<String> {
     if !allowed.is_empty() {
         push(&["--allowedTools", &allowed.join(",")]);
     }
-    if !options.hidden.is_empty() {
-        push(&["--disallowedTools", &hidden_rules(&options.hidden).join(",")]);
+    // one flag for the files it may not touch and the built-in tools it starts without
+    let mut denied = hidden_rules(&options.hidden);
+    denied.extend(options.restrict.iter().flat_map(|restrict| restrict.tools.iter().cloned()));
+    if !denied.is_empty() {
+        push(&["--disallowedTools", &denied.join(",")]);
     }
     if let Some(agents) = given(&options.agents) {
         push(&["--agents", agents]);
@@ -662,6 +665,18 @@ mod tests {
         assert_eq!(after(&args, "--disallowedTools"), "Read(//home/ada/.open-space/secret),Edit(//home/ada/.open-space/secret)");
     }
 
+    /// keeps the files closed and takes the excluded built-in tools away with one flag, there for either
+    #[test]
+    fn takes_excluded_tools_away_beside_the_closed_files() {
+        let restrict = Some(TriggerRestrict { tools: words(&["Workflow", "CronCreate"]), ..no_restrict() });
+        let hidden = words(&["/home/ada/.open-space/secret"]);
+        let args = build_claude_args(&LaunchOptions { hidden, restrict: restrict.clone(), ..base() });
+        assert_eq!(args.iter().filter(|arg| *arg == "--disallowedTools").count(), 1);
+        assert_eq!(after(&args, "--disallowedTools"), "Read(//home/ada/.open-space/secret),Edit(//home/ada/.open-space/secret),Workflow,CronCreate");
+        assert_eq!(after(&build_claude_args(&LaunchOptions { restrict, ..base() }), "--disallowedTools"), "Workflow,CronCreate");
+        assert!(!has(&build_claude_args(&LaunchOptions { restrict: Some(no_restrict()), ..base() }), "--disallowedTools"));
+    }
+
     #[test]
     fn gives_the_sub_agents() {
         assert_eq!(after(&build_claude_args(&LaunchOptions { agents: Some("{}".into()), ..base() }), "--agents"), "{}");
@@ -686,6 +701,7 @@ mod tests {
             claude_md: words(&["/tmp/work/CLAUDE.md", "/tmp/notes/**"]),
             skills: words(&["deploy", "anthropic-skills:pdf"]),
             auto_memory_off: true,
+            tools: Vec::new(),
         };
         let args = build_claude_args(&LaunchOptions {
             home: Some(home.path().into()),

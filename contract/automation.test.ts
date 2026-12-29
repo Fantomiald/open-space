@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { throwaway } from '../scripts/bench/throwaway.ts';
 import type { OfficeEvent, ServerMessage } from '../shared/protocol.ts';
 import { DEFAULT_LEAD, DEFAULT_TEAM, type TeamInput, type TeamMember, type TeamRun, type TeamsState } from '../shared/teams.ts';
-import { DEFAULT_TRIGGER, type TriggerInput, type TriggerRun, type TriggersState } from '../shared/triggers.ts';
+import { DEFAULT_TRIGGER, NO_RESTRICT, type TriggerInput, type TriggerRun, type TriggersState } from '../shared/triggers.ts';
 import { type Options, type Page, type Server, start, until } from './harness.ts';
 import { WINDOWS } from './stand-in.ts';
 
@@ -443,4 +443,24 @@ test('a run is filed in the sections of the list as a whole, by hand too, until 
   again.send({ t: 'haltTeamRun', runId });
   const from = again.send({ t: 'forgetTeamRun', runId });
   await again.wait('preferences', { preferences: { listSections: { placed: {} } } }, from);
+});
+
+test('a pipeline: its lead and its agents start without the built-in tools they exclude', LIMIT, async (t) => {
+  const { server, page } = await office(t);
+  const restrict = { ...NO_RESTRICT, tools: ['Workflow'] };
+  const lead = { ...DEFAULT_LEAD, name: 'Paula', restrict };
+  page.send({ t: 'saveTeam', team: { ...DEFAULT_TEAM, name: 'Build', cwd: server.work, lead, members: [member('ada', 'Ada', [], { restrict })] } });
+  const saved = await told(page, 'teams', 'the pipeline', (state) => state.teams[0]);
+  assert.deepEqual(saved.lead.restrict, restrict);
+  page.send({ t: 'launchTeam', id: saved.id, task: 'Ship the thing.' });
+  const run = (await told(page, 'teams', 'its run', (state) => state.runs[0])).id;
+  const started = await runWhere(page, run, 'both started', (each) => each.leadSessionId && memberOf(each, 'ada').sessionId);
+  for (const sessionId of [started.leadSessionId!, memberOf(started, 'ada').sessionId!]) {
+    // a session is noted by the stand-in once its process runs, which a turn waits for
+    const from = page.send({ t: 'send', sessionId, text: 'ask permission' });
+    await page.wait('ev', { sessionId, ev: { k: 'ask' } }, from);
+    const lines = readFileSync(path.join(server.home, 'claude-args.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line) as string[]);
+    const args = lines.findLast((each) => each.includes(sessionId) && each.includes('--mcp-config'))!;
+    assert.ok(args[args.indexOf('--disallowedTools') + 1].split(',').includes('Workflow'), `no Workflow denied: ${args.join(' ')}`);
+  }
 });
