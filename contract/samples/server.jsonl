@@ -14,6 +14,8 @@
 {"t":"absence","absence":{"from":1800000000000,"to":1800000000000}}
 {"t":"took","machine":"machine1","mid":"11111111-2222-4333-8444-555555555555"}
 {"t":"took","mid":"11111111-2222-4333-8444-555555555555"}
+{"t":"coming","machine":"machine1","bytes":120000}
+{"t":"coming","bytes":120000}
 {"t":"deviceScope","machine":"machine1","scope":{"messages":["send","log"],"preferences":["language"],"full":true}}
 {"t":"deviceScope","scope":{"messages":[],"preferences":[]}}
 {"t":"push","machine":"machine1","on":true}

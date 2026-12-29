@@ -3,6 +3,8 @@ import { readPreference, writePreference } from '../lib/preferences.ts';
 import type { Attachment } from '../state/waiting-files.ts';
 
 export const SILENCE_MS = 10_000;
+const SLOW_LINK_BYTES_A_MS = 25;
+export const patienceFor = (bytes: number) => SILENCE_MS + bytes / SLOW_LINK_BYTES_A_MS;
 export const RESEND_WITHIN_MS = 2 * 60_000;
 const KEY = 'held-messages';
 const HELD: ReadonlySet<ClientMessage['t']> = new Set<ClientMessage['t']>(['send', 'create', 'answer', 'reply', 'aside', 'shell']);

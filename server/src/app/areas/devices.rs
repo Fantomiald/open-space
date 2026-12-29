@@ -1050,7 +1050,7 @@ pub(crate) mod tests {
 
     async fn page(app: &App, caller: Principal, computer: bool) -> (Rc<Page>, TestScreen) {
         let (near, far) = tokio::io::duplex(1 << 20);
-        let (client, _) = socket::open(WebSocketStream::from_raw_socket(near, Role::Server, None).await);
+        let (client, _) = socket::open(WebSocketStream::from_raw_socket(socket::Metered::new(near), Role::Server, None).await);
         let page = app.hub.join(client, &caller, computer, "127.0.0.1".to_owned());
         (page, TestScreen(WebSocketStream::from_raw_socket(far, Role::Client, None).await))
     }

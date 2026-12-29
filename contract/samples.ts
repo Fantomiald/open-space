@@ -920,6 +920,7 @@ const server = {
   ],
   absence: [{ t: 'absence', machine: machineId, absence: { from: at, to: at } }, { t: 'absence', absence: { from: at, to: at } }],
   took: [{ t: 'took', machine: machineId, mid: sessionId }, { t: 'took', mid: sessionId }],
+  coming: [{ t: 'coming', machine: machineId, bytes: 120_000 }, { t: 'coming', bytes: 120_000 }],
   deviceScope: [{ t: 'deviceScope', machine: machineId, scope: deviceScope }, { t: 'deviceScope', scope: { messages: [], preferences: [] } }],
   push: [{ t: 'push', machine: machineId, on: true }, { t: 'push', on: false }],
   trustNeeded: [

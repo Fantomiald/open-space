@@ -132,6 +132,10 @@ pub enum Message {
         #[serde(default)]
         mid: String,
     },
+    Coming {
+        #[serde(default)]
+        bytes: f64,
+    },
     DeviceScope {
         #[serde(default)]
         scope: DeviceScope,

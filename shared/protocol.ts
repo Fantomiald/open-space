@@ -1472,6 +1472,8 @@ type OwnMessage =
   | { t: 'absence'; absence: Absence }
   /** to whoever sent a message with this `mid`: it is done with here (server/common/src/base/once.rs), not to be sent again */
   | { t: 'took'; mid: string }
+  /** the next message is that long: on a slow link, nothing is heard until the whole of it is there */
+  | { t: 'coming'; bytes: number }
   /** a linked device's scope changed (the desktop's Settings > Devices): to that device only */
   | { t: 'deviceScope'; scope: DeviceScope }
   /** whether the server holds this device's subscription now: to that device only */

@@ -940,7 +940,7 @@ mod tests {
             say(&area, &page, app_action(json!({ "kind": "look" }))).await.unwrap();
             heard(&mut screen, "simulatorApp").await;
             let (near, far) = tokio::io::duplex(1 << 16);
-            let (client, _) = socket::open(WebSocketStream::from_raw_socket(near, Role::Server, None).await);
+            let (client, _) = socket::open(WebSocketStream::from_raw_socket(socket::Metered::new(near), Role::Server, None).await);
             let computer = app.hub.join(client, &Principal::Device { device_id: "laptop".to_owned() }, true, "127.0.0.1".to_owned());
             drop(far);
             let mut hello = app.hello_of_the_server();
