@@ -79,6 +79,9 @@ pub trait SessionDeps {
     fn costless(&self) -> bool {
         false
     }
+    fn over_budget(&self) -> Option<String> {
+        None
+    }
     /// the session now waits for the user (a turn ended, a permission or a question, an error)
     fn on_attention(&self, _kind: AttentionKind, _session: &SessionInfo) {}
     /// a sub-agent is done (`kind`: its subagent_type)

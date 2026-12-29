@@ -19,7 +19,7 @@ use crate::git::worktrees::code_repo::{branch_at, code_repo_of, code_repo_of_com
 use crate::i18n::st;
 use crate::mods::mods_folder;
 use crate::scripts::shell::ShellRunner;
-use crate::sessions::manager::{ManagerDeps, SessionManager};
+use crate::sessions::manager::{ClaudeAccounts, ManagerDeps, SessionManager};
 use crate::sessions::session::{Session, SessionDeps, TurnEnd};
 use crate::sessions::store::conversations::{agent_launch, linked_memory};
 use crate::sessions::store::log::SessionLog;
@@ -135,6 +135,10 @@ impl SessionDeps for Seat {
 
     fn on_subagent_left(&self, kind: &str) {
         self.deps.on_subagent_left(&self.id, kind);
+    fn over_budget(&self) -> Option<String> {
+        self.claude_account().zip(self.deps.accounts()).and_then(|(account, accounts)| over_budget(&*accounts, &account))
+    }
+
     }
 
     fn on_files(&self, caption: &str, files: &[SentFile], result: Option<&ResultInfo>, generated: Option<&GeneratedPicture>) {
@@ -372,8 +376,8 @@ impl SessionManager {
         let factory = self.deps.spawn_process().ok_or_else(|| st().sessions.claude_missing.to_owned())?;
         let account = self.account_of(id);
         if let Some(accounts) = self.deps.accounts() {
-            if accounts.over_budget(&account) {
-                return Err((st().sessions.over_budget)(&accounts.name_of(&account)));
+            if let Some(refused) = over_budget(&*accounts, &account) {
+                return Err(refused);
             }
             if let Some((was, now)) = accounts.moved(&account) {
                 return Err((st().sessions.account_moved)(&accounts.name_of(&account), &was, &now));
@@ -449,4 +453,8 @@ impl SessionManager {
             *self.state.borrow_mut().agent_spent.entry(id.to_owned()).or_default() += dollars;
         }
     }
+}
+
+fn over_budget(accounts: &dyn ClaudeAccounts, account: &str) -> Option<String> {
+    accounts.over_budget(account).then(|| (st().sessions.over_budget)(&accounts.name_of(account)))
 }
