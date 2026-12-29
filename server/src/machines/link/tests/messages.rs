@@ -57,7 +57,7 @@ fn full() -> Value {
             "base": "main", "head": "x", "checks": "success", "review": "none", "headSha": "abc", "changesAt": "now", "conflicts": true, "watched": true, "checkedAt": 1 }],
         "repo": { "root": "/r", "main": "/r", "branch": "main" }, "firstMessage": "hi", "manual": { "tags": true, "section": true, "added": ["a"], "removed": ["b"] },
         "autoTag": "a", "resting": true,
-        "queued": [{ "id": "q1", "text": "next", "images": 1, "files": 1, "handoff": "claude", "relay": { "from": "codex", "since": null }, "quiet": true, "sender": { "id": "s2", "name": "Margot" } }],
+        "queued": [{ "id": "q1", "text": "next", "images": 1, "files": 1, "handoff": "claude", "relay": { "from": "codex", "since": null }, "quiet": true, "sender": { "id": "s2", "name": "Margot" }, "held": true }],
         "busySince": 2, "remoteSession": "r",
         "permissions": [{ "requestId": "r1", "who": "chef", "tool": "Bash", "detail": "ls", "canAlways": true, "always": ["ls"],
             "questions": [{ "question": "Which?", "header": "h", "options": [{ "label": "a", "description": "b" }], "multiSelect": false, "hint": "x" }],
@@ -154,6 +154,14 @@ fn only_ever_names_its_own() {
         (
             json!({ "t": "terminalOutput", "terminalId": "t1", "data": "x", "replay": true }),
             json!({ "t": "terminalOutput", "terminalId": prefixed("t1"), "data": "x", "replay": true }),
+        ),
+        (
+            json!({ "t": "devServers", "servers": [{ "sessionId": "s1", "port": 5173, "name": "dev", "pid": 12 }] }),
+            json!({ "t": "devServers", "servers": [{ "sessionId": prefixed("s1"), "port": 5173, "name": "dev" }], "machine": M }),
+        ),
+        (
+            json!({ "t": "projectCommands", "sessionId": "s1", "commands": [{ "name": "dev", "command": "npm run dev" }] }),
+            json!({ "t": "projectCommands", "sessionId": prefixed("s1"), "commands": [{ "name": "dev", "command": "npm run dev" }] }),
         ),
         (json!({ "t": "browser", "sessionId": "s1", "lane": 0, "browser": null }), json!({ "t": "browser", "sessionId": prefixed("s1"), "lane": 0, "browser": null })),
     ];

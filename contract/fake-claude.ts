@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // A stand-in for claude -p: it does what the message asks for, and says back what reached it, so that a test sees both
 // sides of the server. The messages it knows: "ask permission", "ask question", "keep writing", "your pid",
-// "your servers"; any other is repeated. Its environment is the one the server gives Claude Code:
+// "your servers", "outlive the server"; any other is repeated. Its environment is the one the server gives Claude Code:
 // nothing of the test reaches it but its messages.
 import { randomUUID } from 'node:crypto';
 import readline from 'node:readline';
@@ -39,6 +39,7 @@ const QUESTION = { question: 'Which color?', header: 'Color', multiSelect: false
 const ECHO_RULE = { type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'echo hello' }], behavior: 'allow', destination: 'localSettings' };
 let writing = false;
 let started = false;
+let outlives = false;
 
 function turn(text: string) {
   if (!started) {
@@ -59,7 +60,11 @@ function turn(text: string) {
     out({ type: 'stream_event', event: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }, parent_tool_use_id: null });
     out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Still writing' } }, parent_tool_use_id: null });
   } else if (text.includes('your pid')) say(`pid ${process.pid}`);
-  else if (text.includes('your servers')) say(args.find((each) => each.includes('"open-space"')) ?? 'no open-space server');
+  else if (text.includes('outlive the server')) {
+    outlives = true;
+    setInterval(() => {}, 1000);
+    assistant({ type: 'text', text: `pid ${process.pid}` });
+  } else if (text.includes('your servers')) say(args.find((each) => each.includes('"open-space"')) ?? 'no open-space server');
   else say(`${resumed ? 'resumed' : 'new'} conversation, you said: ${text}`);
 }
 
@@ -79,4 +84,4 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   } else if (message.type === 'control_response') {
     waiting.get(message.response!.request_id)?.(message.response!.response);
   } else if (message.type === 'user') turn(message.message!.content.map((part) => part.text ?? '').join(''));
-}).on('close', () => process.exit(0));
+}).on('close', () => { if (!outlives) process.exit(0); });

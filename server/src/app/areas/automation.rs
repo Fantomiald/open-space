@@ -1399,7 +1399,7 @@ mod tests {
 
     async fn page(app: &Rc<App>) -> (Asker, Screen) {
         let (near, far) = duplex(1 << 20);
-        let (client, _) = socket::open(WebSocketStream::from_raw_socket(near, Role::Server, None).await);
+        let (client, _) = socket::open(WebSocketStream::from_raw_socket(socket::Metered::new(near), Role::Server, None).await);
         let page: Rc<Page> = app.hub.join(client, &Principal::Master, false, "127.0.0.1".to_owned());
         (Asker { page, from_device: false }, Screen(WebSocketStream::from_raw_socket(far, Role::Client, None).await))
     }

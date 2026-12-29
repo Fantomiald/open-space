@@ -1,9 +1,10 @@
 //! teams.json (0600, written whole): the pipelines with their last runs, read field by field.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
+use serde::Serialize;
 use serde_json::{Value, json};
 use shared::automation::scripts::MAX_SCRIPT_OUTPUT;
 use shared::automation::teams::{KEPT_ENDED_POSTS, KEPT_POSTS, KEPT_TEAM_RUNS, LEAD, MAX_POST, MAX_TEAMS, MAX_VERDICT, MEMBER_STEPS, POST_KINDS, is_team_id, parse_team_input};
@@ -23,6 +24,7 @@ use crate::base::{json, text};
 use crate::claude::stream::normalizer::generated_of;
 use crate::claude::stream::result_card::stored_result;
 use crate::files::guard::uploads::is_upload_id;
+use crate::i18n::st;
 
 /// How many files a line of the room shows.
 pub(super) const MAX_POST_FILES: usize = 50;
@@ -240,6 +242,16 @@ fn run_of(raw: &Value) -> Option<TeamRun> {
     })
 }
 
+/// teams.json: what the page gets, and which automaton's run launched each run, whose caps it shares.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Stored<'a> {
+    #[serde(flatten)]
+    state: TeamsState,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    launched_in: BTreeMap<&'a String, &'a String>,
+}
+
 fn parse_stored(raw: &Value) -> (Vec<Team>, Vec<TeamRun>) {
     let teams = list(&raw["teams"])
         .iter()
@@ -268,12 +280,22 @@ impl Teams {
         let Some(raw) = read_stored_json(&self.file, Value::is_object, |message| self.host.log(message, None)) else { return };
         let (teams, runs) = parse_stored(&raw);
         *self.teams.borrow_mut() = teams;
+        *self.launched_in.borrow_mut() = json::as_json(&raw["launchedIn"]).iter().filter_map(|(run, by)| Some((run.clone(), by.as_str()?.to_owned()))).collect();
         *self.runs.borrow_mut() = runs.into_iter().map(|run| Rc::new(RefCell::new(run))).collect();
         self.prune();
         let runs = self.all_runs();
-        if runs.iter().filter(|run| self.interrupt_gone(run)).count() > 0 {
+        if runs.iter().filter(|run| self.close_without_lead(run) || self.interrupt_gone(run)).count() > 0 {
             self.store();
         }
+    }
+
+    fn close_without_lead(&self, run: &Run) -> bool {
+        if run.borrow().ended == Some(true) || run.borrow().lead_session_id.is_some() {
+            return false;
+        }
+        run.borrow_mut().error = Some(st().teams.lead_never_started.to_owned());
+        self.close(run);
+        true
     }
 
     /// Those at work whose session, or script, is no longer there are interrupted; whether any was.
@@ -283,16 +305,18 @@ impl Teams {
         }
         let run_id = run.borrow().id.clone();
         // by place in the list: a damaged file may hold the same member id twice
-        let at_work: Vec<(usize, String, Option<String>, bool)> = (run.borrow().members.iter().enumerate())
+        let at_work: Vec<(usize, String, Option<String>)> = (run.borrow().members.iter().enumerate())
             .filter(|(_, member)| member.step == MemberStep::Started)
-            .map(|(at, member)| (at, member.member_id.clone(), member.session_id.clone(), member.script.is_some()))
+            .map(|(at, member)| (at, member.member_id.clone(), member.session_id.clone()))
             .collect();
-        // a script step is there only as long as its script runs
         let lost: Vec<(usize, String)> = at_work
             .into_iter()
-            .filter(|(_, id, session, script)| match session {
+            .filter(|(_, id, session)| match session {
                 Some(session) => !alive(self.host.session_state(session)),
-                None => *script && !self.running.borrow().contains_key(&run_key(&run_id, id)),
+                None => {
+                    let key = run_key(&run_id, id);
+                    !self.starting.borrow().contains(&key) && !self.running.borrow().contains_key(&key)
+                }
             })
             .map(|(at, id, ..)| (at, id))
             .collect();
@@ -305,6 +329,12 @@ impl Teams {
         let gone = lost.into_iter().map(|(_, id)| id).collect();
         self.post(run, TeamPost { members: Some(gone), ..note(PostKind::Interrupted) });
         true
+    }
+
+    /// Whether a session of the run is starting, or a script of it runs.
+    pub(crate) fn has_step_running(&self, run_id: &str) -> bool {
+        let prefix = run_key(run_id, "");
+        self.starting.borrow().iter().chain(self.running.borrow().keys()).any(|key| key.starts_with(&prefix))
     }
 
     /// Every run going on, and the last closed ones of each pipeline.
@@ -327,7 +357,9 @@ impl Teams {
         self.prune();
         self.host.on_change();
         let state = TeamsState { teams: self.teams.borrow().clone(), runs: self.runs.borrow().iter().map(|run| run.borrow().clone()).collect() };
-        if let Err(error) = write_whole(&self.file, &json::stringify_pretty(&state)) {
+        let launched = self.launched_in.borrow();
+        let launched_in = launched.iter().filter(|(run, _)| state.runs.iter().any(|kept| kept.id == **run)).collect();
+        if let Err(error) = write_whole(&self.file, &json::stringify_pretty(&Stored { state, launched_in })) {
             self.host.log("cannot save the teams", Some(&error.to_string()));
         }
     }

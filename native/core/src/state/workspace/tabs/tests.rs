@@ -27,7 +27,7 @@ fn paste(text: &str, run: bool) -> Paste {
 }
 
 fn waiting(session: &str, what: Option<Paste>) -> Opening {
-    Opening { session_id: session.into(), paste: what }
+    Opening { session_id: session.into(), paste: what, run: None }
 }
 
 fn click(state: &mut State, act: impl FnOnce(&mut Tabs, &Store, &mut Effects)) -> Effects {
@@ -204,8 +204,8 @@ fn drops_what_waited_for_a_lost_machine() {
     click(&mut state, |tabs, store, effects| {
         tabs.run(THERE, paste("ls", true), store, effects);
         tabs.run("here", paste("ls", true), store, effects);
-        tabs.open_tab("abcd1234_s2", Some(paste("ls", true)), store, effects);
-        tabs.open_tab("here", None, store, effects);
+        tabs.open_tab("abcd1234_s2", Some(paste("ls", true)), None, store, effects);
+        tabs.open_tab("here", None, None, store, effects);
     });
     let effects = machines(&mut state, "offline");
     assert_eq!(book(&state).pastes.keys().collect::<Vec<_>>(), ["mine"]);
@@ -218,7 +218,7 @@ fn drops_what_waited_for_a_lost_machine() {
 fn takes_the_answer_of_the_computer_asked_only() {
     for (session, others, from) in [("here", [Some(MACHINE), Some(MACHINE)], None), (THERE, [Some("efgh5678"), None], Some(MACHINE))] {
         let mut state = with_machine();
-        let effects = click(&mut state, |tabs, store, effects| tabs.open_tab(session, Some(paste("ls", true)), store, effects));
+        let effects = click(&mut state, |tabs, store, effects| tabs.open_tab(session, Some(paste("ls", true)), None, store, effects));
         let request = request(&effects);
         let before = book(&state).clone();
         for machine in others {
@@ -245,7 +245,7 @@ fn shows_no_refusal_a_machine_sends_for_nothing_asked() {
 #[test]
 fn a_refusal_asked_for_is_said_in_the_servers_words() {
     let mut state = connected();
-    let effects = click(&mut state, |tabs, store, effects| tabs.open_tab("here", None, store, effects));
+    let effects = click(&mut state, |tabs, store, effects| tabs.open_tab("here", None, None, store, effects));
     let effects = answered(&mut state, &request(&effects), None, Some("no folder"), None);
     assert_eq!(notices(&effects), [Notice::Server("no folder".into())]);
     assert!(book(&state).opening.is_empty());
@@ -277,7 +277,7 @@ fn a_command_waiting_when_the_connection_is_lost_is_dropped_and_said() {
 #[test]
 fn a_tab_asked_for_with_no_command_is_forgotten_quietly() {
     let mut state = connected();
-    click(&mut state, |tabs, store, effects| tabs.open_tab("here", None, store, effects));
+    click(&mut state, |tabs, store, effects| tabs.open_tab("here", None, None, store, effects));
     let effects = state.lost();
     assert!(book(&state).opening.is_empty());
     assert_eq!(notices(&effects), []);
@@ -286,7 +286,7 @@ fn a_tab_asked_for_with_no_command_is_forgotten_quietly() {
 #[test]
 fn a_server_without_a_terminal_answers_nothing_asked() {
     let mut state = connected();
-    click(&mut state, |tabs, store, effects| tabs.open_tab("here", None, store, effects));
+    click(&mut state, |tabs, store, effects| tabs.open_tab("here", None, None, store, effects));
     listed(&mut state, json!([]), None, false);
     assert!(book(&state).opening.is_empty() && !state.workspace.tabs.available());
 }
@@ -316,7 +316,7 @@ fn a_shown_panel_has_a_tab_and_runs_in_it() {
 fn a_new_tab_starts_at_the_size_last_fitted() {
     let mut state = connected();
     state.workspace.tabs.note_size(120, 40);
-    let effects = click(&mut state, |tabs, store, effects| tabs.open_tab("here", None, store, effects));
+    let effects = click(&mut state, |tabs, store, effects| tabs.open_tab("here", None, None, store, effects));
     assert_eq!((&effects.send[0]["cols"], &effects.send[0]["rows"]), (&json!(120), &json!(40)));
 }
 
@@ -361,4 +361,39 @@ fn the_terminals_shortcut_is_the_one_of_the_settings() {
     assert!(!is_terminal_shortcut(&press("y"), &state.store));
     hear(&mut state, json!({ "t": "preferences", "preferences": { "shortcuts": { "terminal": "Mod+Alt+y" } } }));
     assert!(is_terminal_shortcut(&press("y"), &state.store));
+}
+
+#[test]
+fn a_command_of_the_project_runs_once_in_a_tab_of_its_own() {
+    let mut state = connected();
+    let dev = ProjectCommand { name: "dev".into(), command: "npm run dev".into() };
+    let effects = click(&mut state, |tabs, store, effects| tabs.run_command("here", &dev, store, effects));
+    assert_eq!((asked(&effects), &effects.send[0]["run"]), (vec!["terminalOpen"], &json!({ "name": "dev", "command": "npm run dev" })));
+    assert!(state.workspace.tabs.shown("here"));
+    let effects = click(&mut state, |tabs, store, effects| tabs.run_command("here", &dev, store, effects));
+    assert!(effects.send.is_empty(), "it was asked already");
+    let ran = |code: Option<i64>| json!([told("t0", "here"), { "id": "t1", "sessionId": "here", "title": "dev", "run": "dev", "exitCode": code }]);
+    listed(&mut state, ran(None), None, true);
+    state.workspace.tabs.book.opening.clear();
+    assert!(state.workspace.tabs.runs("here", "dev") && !state.workspace.tabs.runs("here", "test"));
+    let effects = click(&mut state, |tabs, store, effects| tabs.run_command("here", &dev, store, effects));
+    assert!(effects.send.is_empty(), "it runs: its tab is shown");
+    assert_eq!(book(&state).active["here"], "t1");
+    click(&mut state, |tabs, store, effects| tabs.run("here", paste("ls", true), store, effects));
+    assert_eq!(book(&state).pastes.keys().collect::<Vec<_>>(), ["t0"], "a code block never goes to a tab that runs a command");
+    listed(&mut state, ran(Some(1)), None, true);
+    let effects = click(&mut state, |tabs, store, effects| tabs.run_command("here", &dev, store, effects));
+    assert_eq!(asked(&effects), ["terminalClose", "terminalOpen"]);
+}
+
+#[test]
+fn each_computer_lists_its_own_servers() {
+    let mut state = with_machine();
+    let at = |state: &State| state.workspace.tabs.servers().iter().map(|server| server.port).collect::<Vec<_>>();
+    hear(&mut state, json!({ "t": "devServers", "servers": [{ "sessionId": "here", "port": 5173, "name": "dev" }] }));
+    hear(&mut state, json!({ "t": "devServers", "machine": MACHINE, "servers": [{ "sessionId": THERE, "port": 3000, "name": "node" }] }));
+    assert_eq!(at(&state), [5173, 3000]);
+    assert_eq!(servers_of(state.workspace.tabs.servers(), THERE).count(), 1);
+    hear(&mut state, json!({ "t": "devServers", "servers": [] }));
+    assert_eq!(at(&state), [3000]);
 }

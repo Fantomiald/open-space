@@ -14,7 +14,7 @@ use tokio_tungstenite::tungstenite::protocol::Role;
 use super::*;
 use crate::web::http::Connection;
 use crate::web::http::sides::{Browsers, ClientSocket, Pictures, SharedBrowser};
-use crate::web::http::socket;
+use crate::web::http::socket::{self, Metered};
 
 async fn page(connections: Rc<RefCell<Vec<Connection>>>) -> Site {
     site(move |options, _, _| options.on_connection = Box::new(move |connection| connections.borrow_mut().push(connection))).await
@@ -280,9 +280,9 @@ async fn relays_playwright_to_its_own_browser() {
 }
 
 /// The two ends of a WebSocket, over a pipe that holds `room` bytes.
-async fn pair(room: usize) -> (WebSocketStream<tokio::io::DuplexStream>, WebSocketStream<tokio::io::DuplexStream>) {
+async fn pair(room: usize) -> (WebSocketStream<Metered<tokio::io::DuplexStream>>, WebSocketStream<tokio::io::DuplexStream>) {
     let (server, client) = tokio::io::duplex(room);
-    futures_util::join!(WebSocketStream::from_raw_socket(server, Role::Server, None), WebSocketStream::from_raw_socket(client, Role::Client, None))
+    futures_util::join!(WebSocketStream::from_raw_socket(Metered::new(server), Role::Server, None), WebSocketStream::from_raw_socket(client, Role::Client, None))
 }
 
 #[tokio::test(start_paused = true)]
@@ -304,6 +304,58 @@ async fn pings_every_25_s_and_closes_what_does_not_answer() {
         assert_eq!(incoming.recv().await, None);
         assert_eq!(asleep.elapsed().as_secs(), 50);
         assert!(!client.is_open());
+    })
+    .await;
+}
+
+/// A page that reads all along, over a link that passes `rate` bytes a second and holds `room` of them: whether it gets
+/// the whole of `size` bytes.
+async fn gets_over_a_link_of(rate: usize, room: usize, size: usize) -> bool {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let ((server, near), (far, page)) = (tokio::io::duplex(room), tokio::io::duplex(16 * 1024));
+    let ((mut from_server, mut to_server), (mut from_page, mut to_page)) = (tokio::io::split(near), tokio::io::split(far));
+    tokio::task::spawn_local(async move {
+        let mut piece = vec![0; rate / 10];
+        while let Ok(read @ 1..) = from_server.read(&mut piece).await {
+            if to_page.write_all(&piece[..read]).await.is_err() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_secs_f64(read as f64 / rate as f64)).await;
+        }
+        let _ = to_page.shutdown().await;
+    });
+    tokio::task::spawn_local(async move { tokio::io::copy(&mut from_page, &mut to_server).await });
+    let (client, _incoming) = socket::open(WebSocketStream::from_raw_socket(Metered::new(server), Role::Server, None).await);
+    let mut page = WebSocketStream::from_raw_socket(page, Role::Client, None).await;
+    client.answer("x".repeat(size));
+    while let Some(Ok(message)) = page.next().await {
+        if message.len() == size {
+            return true;
+        }
+    }
+    false
+}
+
+#[tokio::test(start_paused = true)]
+async fn keeps_a_page_that_reads_over_a_slow_link() {
+    local(async {
+        for (rate, room, size) in [(1_000_000, 16_384, 5_000_000), (50_000, 16_384, 5_000_000), (15_000, 16_384, 1_500_000), (20_000, 2_000_000, 5_000_000)] {
+            assert!(gets_over_a_link_of(rate, room, size).await, "cut off at {rate} bytes a second");
+        }
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn cuts_a_page_gone_in_the_middle_of_a_long_answer() {
+    local(async {
+        let (server, page) = pair(16_384).await;
+        let (client, mut incoming) = socket::open(server);
+        client.answer("x".repeat(5_000_000));
+        let asleep = tokio::time::Instant::now();
+        assert_eq!(incoming.recv().await, None);
+        assert_eq!(asleep.elapsed().as_secs(), 75);
+        drop(page);
     })
     .await;
 }
@@ -372,6 +424,7 @@ async fn keeps_a_page_that_reads_however_much_it_is_sent() {
         let (client, _incoming) = socket::open(server);
         for _ in 0..20 {
             client.send("x".repeat(1_000_000));
+            assert_eq!(page.next().await.unwrap().unwrap().to_text().unwrap(), r#"{"t":"coming","bytes":1000000}"#);
             assert_eq!(page.next().await.unwrap().unwrap().len(), 1_000_000);
         }
         assert!(client.is_open());

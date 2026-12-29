@@ -5,10 +5,11 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 
-use shared::types::{CleanedBranch, Num, OfficeEvent, ProjectScripts, WorktreeInfo};
+use shared::types::{CleanedBranch, Num, OfficeEvent, ProjectCommand, ProjectScripts, WorktreeInfo};
 
 use crate::git::worktrees::{check_on_branch, is_absorbed, list_branches, project_of, worktree_made_at};
 use crate::i18n::st;
+use crate::scripts::project::commands_of;
 use crate::scripts::shell::ShellOptions;
 use crate::sessions::manager::SessionManager;
 use crate::sessions::session::Session;
@@ -25,6 +26,16 @@ const SETUP_LIMIT: Duration = Duration::from_secs(15 * 60);
 const ARCHIVE_LIMIT: Duration = Duration::from_secs(2 * 60);
 
 impl SessionManager {
+    /// What the project a session works in offers to run: nothing runs here.
+    pub fn project_commands(&self, id: &str) -> Vec<ProjectCommand> {
+        let Some(folder) = self.folder_of(id) else { return Vec::new() };
+        let main_root = self.get(id).and_then(|session| session.snapshot().worktree).map(|worktree| worktree.main_root);
+        let project = project_of(Path::new(main_root.as_deref().unwrap_or(&folder)));
+        let chosen = self.deps.worktree_choices();
+        let own = chosen.scripts.iter().filter(|(root, _)| project.starts_with(project_of(Path::new(root)))).max_by_key(|(root, _)| root.len());
+        commands_of(Path::new(&folder), own.and_then(|(_, scripts)| scripts.commands.as_deref()).unwrap_or_default())
+    }
+
     /// The user's command for this repository, '' when there is none.
     fn project_script(&self, which: Script, main_root: &Path) -> String {
         let chosen = self.deps.worktree_choices();

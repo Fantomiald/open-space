@@ -561,7 +561,7 @@ export const runIsLive = (run: TeamRun) => !run.ended;
 
 export const MEMBER_ENDS: readonly MemberStep[] = ['done', 'failed'];
 export const canSendBack = (member: TeamRunMember) => MEMBER_ENDS.includes(member.step) && (member.sentBack ?? 0) < MAX_SEND_BACKS;
-export const canRelaunch = (member: TeamRunMember) => (!!member.sessionId || !!member.script) && (member.step === 'interrupted' || member.step === 'failed');
+export const canRelaunch = (member: TeamRunMember) => member.step === 'interrupted' || member.step === 'failed';
 export const STUCK_STEPS: readonly MemberStep[] = ['blocked', 'interrupted', 'failed'];
 
 export function agentCopy(members: readonly Pick<TeamMember, 'name' | 'agent'>[], name: string): number {

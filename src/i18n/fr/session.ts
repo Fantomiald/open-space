@@ -87,6 +87,16 @@ export const session = {
     off: 'Continuer la session depuis ton téléphone ou claude.ai',
     on: (state: string) => `Remote Control: ${state}`,
   },
+  servers: {
+    title: 'Serveurs lancés par cette session',
+    listLabel: 'Serveurs',
+    label: (count: number) => plural(count, 'serveur lancé', 'serveurs lancés'),
+    open: 'Ouvrir',
+    openTitle: (port: number) => `Ouvrir localhost:${port} dans le navigateur de la session`,
+    outside: (port: number) => `Ouvrir localhost:${port} dans ton navigateur`,
+    stop: 'Arrêter',
+    stopTitle: (name: string, port: number) => `Arrêter ${name} (:${port})`,
+  },
   background: {
     shells: (count: number) => plural(count, 'shell en fond', 'shells en fond'),
     monitors: (count: number) => plural(count, 'moniteur en fond', 'moniteurs en fond'),
@@ -98,6 +108,7 @@ export const session = {
     stopTitle: (description: string) => `Arrêter « ${description} »`,
   },
   message: {
+    element: 'Élément de la page',
     more: 'Actions du message',
     copy: 'Copier',
     copied: 'Copié',
@@ -374,6 +385,8 @@ export const session = {
     label: 'Terminal',
     tabs: 'Onglets du terminal',
     newTab: 'Nouveau terminal',
+    search: 'Chercher dans le terminal',
+    searchTitle: (keys: string) => `Chercher (${keys})`,
     close: (title: string) => `Fermer ${title}`,
     hide: 'Masquer le terminal',
     resize: 'Hauteur du terminal',
@@ -634,6 +647,9 @@ export const session = {
     acts: { touch: 'Touche', swipe: 'Fait glisser', type: 'Tape', home: 'Revient à l’accueil', back: 'Revient en arrière', rotate: 'Tourne l’appareil', fold: 'Plie l’appareil', screenshot: 'Regarde l’écran', elements: 'Lit l’écran', wait: 'Attend que l’écran soit stable' },
   },
   browser: {
+    point: 'Montrer un élément à l’agent',
+    pointedNothing: 'Aucun élément ici, essaie ailleurs dans la page.',
+    elementPicture: 'élément',
     label: 'Navigateur',
     address: 'Adresse',
     addressPlaceholder: 'Adresse ou recherche',

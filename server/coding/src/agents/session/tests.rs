@@ -318,6 +318,7 @@ fn scripted(mode: Value, handle: impl Fn(Client, String, Value) -> LocalBoxFutur
     });
     let (killed, die) = (sent.killed.clone(), sent.die.clone());
     let transport = Transport {
+        pid: None,
         reader: Box::new(reader),
         writer: Box::new(writer),
         exited: exited({

@@ -61,7 +61,7 @@ pub fn ask_within(binary: &ClaudeBinary, environment: &Environment, args: Vec<St
     let (program, args) = claude_command(&binary.path, args);
     let mut command = Command::new(program);
     command.args(args).current_dir(std::env::temp_dir()).env_clear().envs(environment).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
-    let Ok((mut child, tree)) = process_tree::spawn(command) else { return Box::pin(ready(None)) };
+    let Ok((mut child, tree)) = process_tree::spawn_bound(command) else { return Box::pin(ready(None)) };
     let mut stdout = child.stdout.take().expect("stdout is piped");
     let call = spawn_local(async move {
         let mut output = Vec::new();

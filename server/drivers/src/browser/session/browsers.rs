@@ -17,7 +17,7 @@ use http_body_util::{BodyExt, Empty};
 use hyper_util::rt::TokioIo;
 use serde_json::json;
 use shared::accounts::browser::{SHARED_LANE, address_of, browser_id, lane_of, screen_of, session_of_browser, shown_format};
-use shared::types::{BrowserAction, BrowserFormat, BrowserInput, BrowserPointer, BrowserState, BrowserTab, KeyEvent, MouseEvent, Num, PageSize, Record};
+use shared::types::{BrowserAction, BrowserFormat, BrowserInput, BrowserPointer, BrowserState, BrowserTab, KeyEvent, MouseEvent, Num, PageElement, PageSize, Record};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
@@ -26,6 +26,7 @@ use tokio::time::Instant;
 use tokio_tungstenite::WebSocketStream;
 
 use super::config::TESTERS;
+use super::element;
 use super::launch::{self, Chrome, SHARED_PROFILE};
 use super::page::{FOCUSED_FIELD, PICTURE_HEAD, Zoom, key_event, picture_part, zoom_key};
 use super::relay::relay;
@@ -58,6 +59,11 @@ pub struct Options {
     /// what failed, and why
     pub log: Log,
 }
+
+/// How long the first tab of a browser is waited for.
+const FIRST_TAB: Duration = Duration::from_secs(5);
+/// How long a page has to say what is at a point of it.
+const POINTING: Duration = Duration::from_secs(3);
 
 /// What browser/shared adds: the one Chrome signed in to the user's own accounts. It launches it with
 /// [`Browsers::launch_chrome`], shows a session's tabs there with [`Browsers::add_view`] and hands the views their events
@@ -109,6 +115,8 @@ struct Shown {
     /// Snowkite's own CDP session on the shown tab, for its pictures and the user's input: the tab, the session
     attached: Option<(String, String)>,
     casting: bool,
+    /// a first tab was asked for, and is not told yet
+    coming: bool,
     frame: Option<Frame>,
     format: BrowserFormat,
     /// picked with the zoom shortcuts
@@ -195,6 +203,27 @@ impl View {
                 None => Ok(()),
             }
         }
+    }
+
+    /// The first tab, while the browser has none: its own is about to be told, or one is made.
+    async fn page(&self) -> Option<String> {
+        let first = async {
+            loop {
+                if let Some(page) = self.session() {
+                    return page;
+                }
+                tokio::time::sleep(Duration::from_millis(30)).await;
+            }
+        };
+        tokio::time::timeout(FIRST_TAB, first).await.ok()
+    }
+
+    /// Whether to make a first tab: there is none, and none was asked for.
+    fn needs_tab(&self) -> bool {
+        let mut shown = self.shown.borrow_mut();
+        let needs = shown.tabs.is_empty() && !shown.coming;
+        shown.coming |= needs;
+        needs
     }
 
     /// The shown tab laid out for the browser's format, as on that screen. Set on Snowkite's own CDP session: it lasts while
@@ -511,6 +540,7 @@ impl Browsers {
             pointer: None,
             typing: false,
             password: false,
+            coming: false,
             typing_checks: 0,
             watchers: Vec::new(),
             relays: 0,
@@ -683,6 +713,7 @@ impl Browsers {
         if method == "Target.targetCreated" && text(info, "type") == "page" {
             {
                 let mut shown = view.shown.borrow_mut();
+                shown.coming = false;
                 match known {
                     Some(at) => shown.tabs[at] = tab(),
                     None => shown.tabs.push(tab()),
@@ -796,12 +827,12 @@ impl Browsers {
         };
         if tab.is_some() {
             let _ = self.attach(&view).await;
-        } else {
+        } else if view.needs_tab() {
             let mut params = json!({ "url": self.blank(id) });
             if lane_of(id) == SHARED_LANE {
                 params["newWindow"] = true.into();
             }
-            view.chrome.cdp.send("Target.createTarget", params, None).await?;
+            view.chrome.cdp.send("Target.createTarget", params, None).await.inspect_err(|_| view.shown.borrow_mut().coming = false)?;
         }
         Ok(viewer)
     }
@@ -832,10 +863,13 @@ impl Browsers {
                 let Some(url) = address_of(&url) else {
                     return Ok(());
                 };
+                let own = lane_of(id) != SHARED_LANE;
+                // the tab a view just opened, or Chrome's first one, may not be followed yet
+                let page = if page.is_none() && own && !view.needs_tab() { view.page().await } else { page };
                 if let Some(page) = page {
                     cdp.send("Page.navigate", json!({ "url": url }), Some(&page)).await?;
-                } else if lane_of(id) != SHARED_LANE {
-                    cdp.send("Target.createTarget", json!({ "url": url }), None).await?;
+                } else if own {
+                    cdp.send("Target.createTarget", json!({ "url": url }), None).await.inspect_err(|_| view.shown.borrow_mut().coming = false)?;
                 } else {
                     // a tab of the shared browser is created empty, to be known as the session's, then sent to the address
                     let created = cdp.send("Target.createTarget", json!({ "url": self.blank(id), "newWindow": true }), None).await?;
@@ -956,6 +990,40 @@ impl Browsers {
             self.emit(id);
         }
         Ok(())
+    }
+
+    /// The element at a point of the picture, None when there is none. `intro`: it is picked, described for the agent and
+    /// pictured.
+    pub async fn point(&self, id: &str, x: f64, y: f64, intro: Option<&str>) -> Result<Option<PageElement>, String> {
+        // a page being replaced may leave a question without an answer
+        tokio::time::timeout(POINTING, self.pointed_at(id, x, y, intro)).await.unwrap_or(Ok(None))
+    }
+
+    async fn pointed_at(&self, id: &str, x: f64, y: f64, intro: Option<&str>) -> Result<Option<PageElement>, String> {
+        let Some((view, page)) = self.view(id).and_then(|view| view.session().map(|page| (view, page))) else {
+            return Ok(None);
+        };
+        let (width, height) = view.size();
+        let cdp = &view.chrome.cdp;
+        let tree = cdp.send("Page.getFrameTree", json!({}), Some(&page)).await?;
+        let frame = tree.get("frameTree").map(|tree| tree["frame"]["id"].clone()).unwrap_or_default();
+        let world = cdp.send("Page.createIsolatedWorld", json!({ "frameId": frame, "worldName": element::WORLD }), Some(&page)).await?;
+        let asked =
+            json!({ "expression": element::script(x * width, y * height, intro.is_some()), "contextId": world.get("executionContextId"), "returnByValue": true, "timeout": 2000 });
+        let answer = cdp.send("Runtime.evaluate", asked, Some(&page)).await?;
+        let Some(found) = answer.get("result").and_then(|result| result["value"].as_str()).and_then(element::read) else {
+            return Ok(None);
+        };
+        // cut from what the user sees: asked for a part of the page, Chrome lays the whole page out for it a moment, and the
+        // view may stay on that
+        let seen = view.shown.borrow().frame.as_ref().map(|frame| frame.data.clone()).filter(|_| intro.is_some());
+        let at = found.at.clone();
+        let picture = match seen {
+            Some(seen) => tokio::task::spawn_blocking(move || element::cut(&seen, &at)).await.ok().flatten().map(|cut| STANDARD.encode(cut)),
+            None => None,
+        };
+        let text = intro.map(|intro| found.told(intro));
+        Ok(Some(PageElement { label: found.label, at: found.at, text, picture }))
     }
 
     fn release(&self, owner: &str) -> Option<JoinHandle<()>> {

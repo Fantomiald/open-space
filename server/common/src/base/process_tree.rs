@@ -5,6 +5,8 @@ use std::io;
 
 use tokio::process::{Child, Command};
 
+use super::launched;
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Signal {
     Term,
@@ -40,6 +42,13 @@ pub fn spawn(mut command: Command) -> io::Result<(Child, Tree)> {
         #[cfg(windows)]
         child: child.raw_handle().and_then(|raw| unsafe { std::os::windows::io::BorrowedHandle::borrow_raw(raw) }.try_clone_to_owned().ok()),
     };
+    Ok((child, tree))
+}
+
+/// `spawn`, for what must not go on without this server: written down, so that the next one stops it after a crash.
+pub fn spawn_bound(command: Command) -> io::Result<(Child, Tree)> {
+    let (child, tree) = spawn(command)?;
+    launched::note(tree.pid);
     Ok((child, tree))
 }
 

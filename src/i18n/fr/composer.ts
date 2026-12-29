@@ -47,6 +47,7 @@ export const composer = {
     queueLabel: 'Messages en attente',
     queued: (count: number) => plural(count, 'message en attente', 'messages en attente'),
     leaveAtTurnEnd: (count: number): string => (count > 1 ? ', partent à la fin du tour' : ', part à la fin du tour'),
+    onHold: ', en pause (dernier tour raté ou arrêté)',
     leaveAtResume: (count: number): string => (count > 1 ? ', partent à la reprise' : ', part à la reprise'),
     tryAgain: 'Réessayer',
     signedOut: (account: string) => `${account} est déconnecté, la session est en attente.`,

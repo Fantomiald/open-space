@@ -25,6 +25,8 @@ export const focus = {
   gitOpen: (files: number, added: number, removed: number) => `Git: ${files} fichier${files > 1 ? 's' : ''}, +${added} −${removed}`,
   gitClose: 'Fermer Git',
   tools: 'Outils',
+  run: 'Commandes du projet',
+  runs: 'en cours',
   steps: 'Étapes de l’agent',
   cardActs: 'agit',
   cardAsks: 't’attend',

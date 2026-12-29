@@ -155,8 +155,10 @@ test('a restarted server has the session and its thread, and resumes it', LIMIT,
   assert.deepEqual(said(await turn(server, after.page, id, 'back')), ['resumed conversation, you said: back']);
 });
 
-test('a server killed during a turn comes back with the session marked interrupted', LIMIT, async (t) => {
+/** A server killed while a session writes, then started again. */
+async function killed(t: TestContext, resumeWork: boolean) {
   const { server, page, id } = await opened(t);
+  await page.wait('preferences', {}, page.send({ t: 'preferences', preferences: { resumeWork } }));
   const from = page.send({ t: 'send', sessionId: id, text: 'keep writing' });
   await page.wait('partial', { sessionId: id }, from);
   // the list is written a moment after it changes: killed before that, there would be nothing to interrupt
@@ -164,9 +166,24 @@ test('a server killed during a turn comes back with the session marked interrupt
   const working = () => (JSON.parse(readFileSync(file, 'utf8')) as { sessions: { id: string; state: string }[] }).sessions.some((session) => session.id === id && session.state === 'work');
   await until('the session to be saved as working', 10, () => existsSync(file) && working());
   await server.restart('SIGKILL');
+  return { server, id };
+}
+
+test('a server killed during a turn comes back with the session in error when work is not resumed', LIMIT, async (t) => {
+  const { server, id } = await killed(t, false);
   const after = await seenBy(server, id);
-  assert.equal(after.sessions[0].state, 'closed');
-  assert.deepEqual(after.log.at(-1)?.ev, { k: 'state', state: 'closed', reason: 'The server stopped while they were working.' });
+  assert.equal(after.sessions[0].state, 'error');
+  assert.deepEqual(after.log.at(-1)?.ev, { k: 'state', state: 'error', reason: 'The server stopped while they were working.' });
+});
+
+test('a server killed during a turn goes on with it', LIMIT, async (t) => {
+  const { server, id } = await killed(t, true);
+  const page = await server.connect();
+  const said = async () => {
+    const { events } = await page.wait('log', { sessionId: id }, page.send({ t: 'log', sessionId: id, after: 0 }));
+    return events.some(({ ev }) => ev.k === 'say' && ev.text.startsWith('resumed conversation, you said: Snowkite stopped'));
+  };
+  await until('the turn to go on', 20, said);
 });
 
 // a page asks for the thread of every session it shows, at once when it comes back

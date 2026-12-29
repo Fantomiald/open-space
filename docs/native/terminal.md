@@ -7,6 +7,7 @@
 ## What it does
 
 - The shells of the session, one tab each: a running one is attached and replayed, and a new one can be opened or closed. A replay answers none of the program's old questions. The panel's height can be dragged.
+- Search with Cmd+F (Ctrl+Shift+F off macOS) or the button of the bar: capitals and accents ignored, over the wrapped rows and the history, the latest match first, as in a conversation.
 - The 16 colours of `src/design/terminal-palette.ts` (a test compares them), where a dark window style puts its own tones in place of red, green, yellow, blue and magenta. 256 and true colours, at a contrast of 4.5 at least. Bold, dim, italic, underlines, strikethrough, reverse.
 - Wide and combined characters, box drawing, cursor shapes (hollow without the keyboard), the alternate screen, 5,000 lines of history, resize.
 - Keys as `xterm` sends them, dead keys and input methods, bracketed paste, mouse reports and the wheel. Shift keeps the mouse for a selection.

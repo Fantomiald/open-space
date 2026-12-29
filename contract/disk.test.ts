@@ -131,8 +131,9 @@ test('the folder keeps its files, and what nothing names any more goes', OFFLINE
   const made = ['accounts/side/CLAUDE.md', 'accounts/side/projects', 'bin/os-secret', 'emulators.json', 'mods/notes/.address', 'mods/spare/.address'];
   // written as the server stops, which Windows gives no way to ask of it: the harness can only kill it there
   if (!WINDOWS) made.push('simulators.json');
-  // a write the stop cut short may leave its temporary file
-  assert.deepEqual(filesUnder(server.office).filter((name) => !name.endsWith('.tmp') && name !== FILTER), [...[...given.keys()].filter((name) => !gone.includes(name)), ...made].sort());
+  // a write the stop cut short may leave its temporary file, and a killed server the list of what it launched
+  const left = (name: string) => name.endsWith('.tmp') || name === FILTER || (WINDOWS && name.startsWith('processes/'));
+  assert.deepEqual(filesUnder(server.office).filter((name) => !left(name)), [...[...given.keys()].filter((name) => !gone.includes(name)), ...made].sort());
 
   // what the server only reads is left byte for byte, its mode with it
   for (const name of ['account-keys.json', 'accounts/side/.credentials.json', 'agent-usage.json', 'apns.json', `attachments/${NAMED}`, 'browsers/_shared/open-space-sites.json', 'conversation-tags.json', `logs/${S1}.jsonl`, `logs/off/${THREAD}.jsonl`, 'mcp-key', 'mobile-updates/readme.txt', 'mods-trashed.json', 'mods/notes/.store/list.json', 'mods/notes/data/count.json', 'mods/notes/index.html', 'mods/notes/mod.json', 'mods/spare/index.html', 'mods/spare/mod.json', 'push-vapid.json', 'secret', 'settings.json', 'settings.json.corrupt-1700000000000', 'sounds/error.wav', 'trusted-folders.json', 'uploads/0123456789abcdef/notes.txt', 'vault-keys.json', 'worker-models.json', 'worker-options.json']) {
@@ -150,7 +151,7 @@ test('the sessions, their threads and the question of the usage limit', OFFLINE,
   assert.deepEqual(hello.sessions.map(({ name, state, permissionMode, tags, turns, account, resumable }) => ({ name, state, permissionMode, tags, turns, account, resumable })), [
     { name: 'Alpha', state: 'wait', permissionMode: 'plan', tags: ['billing'], turns: 3, account: undefined, resumable: true },
     // it was at work when the server went, and its entry is from before permission modes and lists of tags
-    { name: 'Beta', state: 'closed', permissionMode: 'manual', tags: ['legacy'], turns: 1, account: undefined, resumable: true },
+    { name: 'Beta', state: 'error', permissionMode: 'manual', tags: ['legacy'], turns: 1, account: undefined, resumable: true },
     { name: 'Gamma', state: 'closed', permissionMode: 'auto', tags: undefined, turns: 2, account: 'side', resumable: true },
   ]);
   assert.deepEqual(hello.sessions[0].pending?.map((item) => item.text), ['Choose the colour of the button']);
@@ -195,7 +196,7 @@ test('the sessions, their threads and the question of the usage limit', OFFLINE,
   assert.ok(text(log).startsWith(given.get(log)!));
   const added = text(log).slice(given.get(log)!.length).trim().split('\n').map((line) => JSON.parse(line) as { seq: number; ev: { k: string; state?: string; text?: string } });
   assert.deepEqual(added.map(({ seq }) => seq), added.map((_, index) => index + 2));
-  assert.equal(added[0].ev.state, 'closed');
+  assert.equal(added[0].ev.state, 'error');
   // Claude Code was resumed, and given the message (after what Snowkite tells it first)
   assert.ok(added.some(({ ev }) => ev.k === 'say' && ev.text?.startsWith('resumed conversation, you said: ') && ev.text.endsWith('go on')));
   assert.equal(text(`logs/${S1}.jsonl`), given.get(`logs/${S1}.jsonl`));
@@ -338,10 +339,11 @@ test('the bots, their tokens never told to a page', OFFLINE, async (t) => {
   page.send({ t: 'saveMessenger', id: 'bot00001', messenger: { name: 'Pocket bot', allSessions: false, model: '' } });
   await page.wait('triggers', { state: { messengers: { 0: { name: 'Pocket bot' } } } });
   await until('the bots to have called Telegram', 10, () => asked.has('api.telegram.org:443'));
+  await until('the phone to be told of the session cut at work', 10, () => asked.has('fcm.googleapis.com:443'));
   await stop();
   assert.ok(!JSON.stringify(page.messages).includes('made-up-bot-token'), 'no token reaches a page');
   // nothing else was called, but the made-up machine
-  assert.deepEqual([...asked].filter((host) => !host.endsWith('.invalid.ts.net:443')), ['api.telegram.org:443']);
+  assert.deepEqual([...asked].filter((host) => !host.endsWith('.invalid.ts.net:443')).sort(), ['api.telegram.org:443', 'fcm.googleapis.com:443']);
 
   type Bot = Record<string, unknown> & { id: string; linkCode: string | null };
   const now = json<Bot[]>('messengers.json');

@@ -151,6 +151,7 @@ pub struct Prompt {
     pub pull_request: fn(PullRequest<'_>) -> String,
     pub run_name: fn(&str) -> String,
     pub webhook_data: fn(&str) -> String,
+    pub page_element: &'static str,
     pub script_output: fn(&str) -> String,
     pub show_result: &'static str,
     pub mention_tool: fn(&str, &str, bool) -> String,
@@ -224,6 +225,12 @@ pub struct Sessions {
     pub too_many: fn(f64) -> String,
     pub folder_gone: &'static str,
     pub uploads_gone: fn(f64) -> String,
+    pub go_on_after_cut: &'static str,
+    pub goes_on_after_cut: &'static str,
+    pub conversation_gone: &'static str,
+    pub conversation_gone_alone: &'static str,
+    pub cut_title: &'static str,
+    pub cut_many: fn(&[String]) -> String,
     pub queued_attachments_lost: fn(f64) -> String,
     pub outside_roots: &'static str,
     pub remote_failed: fn(&str) -> String,
@@ -390,6 +397,7 @@ pub struct Terminal {
     pub too_many: fn(f64) -> String,
     pub shell_failed: &'static str,
     pub no_folder: &'static str,
+    pub server_gone: &'static str,
 }
 
 pub struct Editor {
@@ -528,6 +536,7 @@ pub struct Teams {
     pub member_blocked: fn(&str, &[String], &str) -> String,
     pub too_big: fn(f64, f64) -> String,
     pub cannot_reopen: &'static str,
+    pub lead_never_started: &'static str,
     pub waits_for_user: fn(&str, &str) -> String,
     pub all_done: fn(&str) -> String,
     pub paused: fn(f64, &str) -> String,

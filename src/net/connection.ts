@@ -6,9 +6,11 @@
 import { namedMachine, QUIET } from '../../shared/machines.ts';
 import { MAX_TEXT, type ClientMessage, type ServerMessage } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
+import { useDevServers } from '../state/dev-servers.ts';
 import { useFiles } from '../state/files.ts';
 import { offlineName, unheard } from '../state/machines.ts';
 import { can } from '../state/scope.ts';
+import { usePointing } from '../state/pointing.ts';
 import { batched } from '../state/batch.ts';
 import { useSessions } from '../state/sessions.ts';
 import { heardText } from '../state/text-search.ts';
@@ -18,7 +20,7 @@ import { keepOffline } from '../lib/offline.ts';
 import { followNotificationClicks, syncPush } from '../lib/push.ts';
 import { useTerminals } from '../state/terminals.ts';
 import { fileArrived } from '../state/waiting-files.ts';
-import { type Held, heldMessages, SILENCE_MS } from './held.ts';
+import { type Held, heldMessages, patienceFor } from './held.ts';
 
 /** Short on purpose: `npm start` only opens a new tab when no open one came back within ~3 s. */
 const MAX_RETRY_MS = 2000;
@@ -29,6 +31,7 @@ let build = '';
 let followingClicks = false;
 let boot: string | undefined;
 let movedAt = 0;
+let patience = patienceFor(0);
 let unsent = 0;
 let watching: number | undefined;
 
@@ -82,7 +85,7 @@ function watch() {
     const now = Date.now();
     if (socket.bufferedAmount < unsent) movedAt = now;
     unsent = socket.bufferedAmount;
-    if (now - Math.max(since, movedAt) > SILENCE_MS) cut?.();
+    if (now - Math.max(since, movedAt) > patience) cut?.();
   }, WATCH_MS);
 }
 
@@ -147,7 +150,7 @@ export function connect() {
     }
     const ws = new WebSocket(`${device ? 'wss' : 'ws'}://${location.host}/ws${query}`);
     socket = ws;
-    [movedAt, unsent] = [Date.now(), 0];
+    [movedAt, unsent, patience] = [Date.now(), 0, patienceFor(0)];
     cut = () => {
       ws.onmessage = ws.onclose = null;
       ws.close();
@@ -163,6 +166,8 @@ export function connect() {
       movedAt = Date.now();
       let message: ServerMessage;
       try { message = JSON.parse(String(event.data)) as ServerMessage; } catch { return; }
+      patience = patienceFor(message.t === 'coming' ? message.bytes : 0);
+      if (message.t === 'coming') return;
       inbox.push(message);
       if (flushing === undefined) flushing = window.setTimeout(flush, BATCH_MS);
     };
@@ -204,6 +209,8 @@ function receive(message: ServerMessage) {
   if (message.t === 'textFound') heardText(message);
   if (message.t === 'folder' || message.t === 'file') useFiles.getState().receive(message);
   else if (message.t === 'terminalTabs' || message.t === 'terminalOutput' || message.t === 'terminalOpened') useTerminals.getState().receive(message);
+  else if (message.t === 'pointedElement') usePointing.getState().receive(message);
+  else if (message.t === 'devServers' || message.t === 'projectCommands') useDevServers.getState().receive(message);
   else useSessions.getState().receive(message);
   if (message.t === 'hello') settleHeld(message.boot);
   // its notifications (lib/push.ts): the subscription its browser holds and the server's kept in step, a tap on one followed

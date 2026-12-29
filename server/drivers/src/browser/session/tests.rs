@@ -55,7 +55,7 @@ fn takes_the_users_own_server() {
 fn is_npx_when_the_user_has_none() {
     let (name, server) = server_of(&browser_mcp_config(ENDPOINT, &object(json!({ "other": { "command": "x" } })), None, None, None));
     assert_eq!(name, "playwright");
-    let mut args = vec!["-y", "@playwright/mcp@latest", "--cdp-endpoint", ENDPOINT];
+    let mut args = vec!["-y", "@playwright/mcp@0.0.88", "--cdp-endpoint", ENDPOINT];
     if cfg!(windows) {
         args.splice(0..0, ["/d", "/c", "npx"]);
     }

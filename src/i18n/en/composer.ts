@@ -46,6 +46,7 @@ export const composer: Dictionary['composer'] = {
     queueLabel: 'Queued messages',
     queued: (count: number) => plural(count, 'queued message', 'queued messages'),
     leaveAtTurnEnd: () => ', sent when the turn ends',
+    onHold: ', on hold (last turn failed or stopped)',
     leaveAtResume: () => ', sent when it resumes',
     tryAgain: 'Try again',
     signedOut: (account: string) => `${account} is signed out, the session is waiting.`,

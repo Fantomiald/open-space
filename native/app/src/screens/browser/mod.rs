@@ -5,13 +5,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rune::{Cx, El, Ime, Tx, col};
 use snowkite_core::rules::simulator::SIMULATOR_LANE;
-use snowkite_core::state::Change;
 use snowkite_core::state::layout::out::{OutTarget, parse_out};
+use snowkite_core::state::{Change, workspace};
 
 use crate::{Panel, Place, Snowkite};
 
 mod pane;
 mod pip;
+mod pointing;
 mod screen;
 #[cfg(test)]
 mod tests;
@@ -31,6 +32,8 @@ pub struct Browser {
     pip: pip::Pip,
     /// the windows that lost the keyboard and did not get it back: what has it in them hears no shortcut
     away: BTreeSet<Option<String>>,
+    /// an element of a page is being shown to the agent
+    pointing: Option<pointing::Pointing>,
 }
 
 /// This window got the keyboard of the system, or lost it.
@@ -57,6 +60,10 @@ impl Place for Browser {
         if !matches!(change, Change::Store(_) | Change::Desk(_) | Change::Workspace(_)) {
             return;
         }
+        if matches!(change, Change::Workspace(workspace::Change::Pointed)) {
+            pointing::answered(app, tx);
+            return;
+        }
         pip::follow(app, tx);
         screen::follow(app);
         pane::follow_address(app);
@@ -81,11 +88,16 @@ impl Place for Browser {
 
 impl Panel for Browser {
     fn of(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
-        // the window of its own a simulator is in, which a browser's lane names
-        if matches!(cx.window_key().and_then(parse_out), Some(OutTarget::Browser { lane, .. }) if u64::from(lane) == SIMULATOR_LANE) {
-            return pip::alone(app, id, SIMULATOR_LANE, cx);
-        }
-        let view = screen::session_of(app, id).map(|session| pane::view(app, session, cx));
-        col().key("picture").w_full().h_full().grow(1.0).min_h(0.0).children(view)
+        panel(app, id, Some(id), cx)
     }
+}
+
+/// The browsers of a session; `draft`: the message an element of a page can join, none where none is written.
+pub fn panel(app: &Snowkite, id: &str, draft: Option<&str>, cx: &mut Cx<Snowkite>) -> El {
+    // the window of its own a simulator is in, which a browser's lane names
+    if matches!(cx.window_key().and_then(parse_out), Some(OutTarget::Browser { lane, .. }) if u64::from(lane) == SIMULATOR_LANE) {
+        return pip::alone(app, id, SIMULATOR_LANE, cx);
+    }
+    let view = screen::session_of(app, id).map(|session| pane::view(app, session, draft, cx));
+    col().key("picture").w_full().h_full().grow(1.0).min_h(0.0).children(view)
 }

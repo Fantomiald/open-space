@@ -4,6 +4,7 @@
 use rune::{Cursor, Cx, El, Shadow, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
 use snowkite_core::protocol::ClientMessage;
+use snowkite_core::state::workspace::tabs::servers_of;
 use snowkite_core::words::t;
 
 use super::{Opened, Shown, open};
@@ -80,6 +81,7 @@ enum Chip {
     Ticket,
     Branch,
     Keys,
+    Servers,
     Background,
 }
 
@@ -90,6 +92,7 @@ fn present(app: &Snowkite, shown: &Shown) -> Vec<Chip> {
         (Chip::Ticket, session.ticket.is_some()),
         (Chip::Branch, session.worktree.is_some()),
         (Chip::Keys, session.secrets.is_some() && can(&app.state.store, "secrets", None)),
+        (Chip::Servers, servers_of(app.state.workspace.tabs.servers(), shown.id).next().is_some()),
         (Chip::Background, session.background.as_ref().is_some_and(|tasks| !tasks.is_empty())),
     ]
     .into_iter()
@@ -165,6 +168,7 @@ impl Chip {
                     app.act(tx, |desk| desk.open_secrets(Some(&owned), ""));
                 })
             }
+            Self::Servers => blocks::servers(app, id),
             Self::Background => blocks::tasks(app, id, cx),
         }
     }
