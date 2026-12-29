@@ -361,6 +361,8 @@ pub static FR: ServerDictionary = ServerDictionary {
             )
         },
         folder_gone: |branch, folder| format!("Le dossier de la branche « {branch} » a disparu: la session continue dans {folder}."),
+        folder_kept: |folder, files| format!("Le dossier {folder} est gardé: ces fichiers n’existent que là: {}. Il se supprime depuis les branches du projet.", files.join(", ")),
+        folder_unread: |folder, reason| format!("Le dossier {folder} est gardé: git n’a pas pu dire ce qu’il contient ({reason})."),
         wait_turn: |name| format!("{name} travaille encore: attends la fin de son tour."),
         nothing_to_merge: "La branche n’a rien de nouveau à fusionner.",
         not_isolated: "Cette session ne travaille pas sur une branche à elle.",

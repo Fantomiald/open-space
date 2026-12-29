@@ -4225,6 +4225,7 @@ pub static EN: Dictionary = Dictionary {
             branch: "Their branch",
             has: |commits, files| {
                 let parts = [
+        local_files: |names| format!("These files are only in its folder: {names}."),
                     if commits != 0.0 { super::plural(commits, "commit not merged", "commits not merged") } else { String::new() },
                     if files != 0.0 { super::plural(files, "changed file not committed", "changed files not committed") } else { String::new() },
                 ]
@@ -4238,10 +4239,13 @@ pub static EN: Dictionary = Dictionary {
             keep: "Keep the branch",
             keep_text: "The work stays on the branch, the folder is removed",
             discard: "Delete everything",
+            nothing: " has nothing to merge.",
             discard_text: "Branch and folder removed",
             desktop: "This branch comes from Claude Desktop: merging it, keeping it or deleting everything removes its folder from Desktop too.",
             cancel: "Cancel",
         },
+            keep_folder: "Keep the branch and the folder",
+            keep_folder_text: "Nothing is removed, the folder keeps these files",
         panel: BranchesPanel {
             title: |repo| format!("Branches of {repo}"),
             loading: "Reading the branches…",
@@ -4261,6 +4265,8 @@ pub static EN: Dictionary = Dictionary {
             ahead: |count| format!("{} ahead", super::plural(count, "commit", "commits")),
             rebranched: |base| format!("will be moved back to {base}"),
             nobody: "no session",
+                local: |count| super::plural(count, "local file", "local files"),
+                unread: "unreadable by git",
             folders: |count| super::plural(count, "folder", "folders"),
             clean: |count| format!("Clean {}", super::plural(count, "branch", "branches")),
             lost: |commits, files| {
@@ -4278,6 +4284,7 @@ pub static EN: Dictionary = Dictionary {
             locked: "A session is working on it: it can’t be cleaned.",
             in_use: "Locked (Claude Code in a terminal, or by hand): it can’t be cleaned.",
             close: "Close",
+            lost_unknown: "unknown content",
         },
     },
     showcase: Showcase {

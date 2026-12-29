@@ -353,6 +353,8 @@ pub static EN: ServerDictionary = ServerDictionary {
             )
         },
         folder_gone: |branch, folder| format!("The folder of the branch “{branch}” is gone: the session goes on in {folder}."),
+        folder_kept: |folder, files| format!("The folder {folder} is kept: these files are only there: {}. It can be removed from the project’s branches.", files.join(", ")),
+        folder_unread: |folder, reason| format!("The folder {folder} is kept: git could not tell what it holds ({reason})."),
         wait_turn: |name| format!("{name} is still working: wait for the end of their turn."),
         nothing_to_merge: "The branch has nothing new to merge.",
         not_isolated: "This session does not work on a branch of its own.",

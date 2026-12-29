@@ -21,7 +21,7 @@ fn strings(json: &Value) -> Vec<String> {
     json.as_array().expect("a list").iter().map(|item| string(item).to_owned()).collect()
 }
 
-pub static KEYS: [&str; 4903] = [
+pub static KEYS: [&str; 4915] = [
     "common.stack.resizeColumns",
     "common.stack.resizeRows",
     "common.stack.resizeTitle",
@@ -3791,13 +3791,17 @@ pub static KEYS: [&str; 4903] = [
     "branches.switchOff.has",
     "branches.switchOff.merge",
     "branches.switchOff.mergeText",
+    "branches.localFiles",
     "branches.switchOff.keep",
     "branches.switchOff.keepText",
     "branches.switchOff.discard",
+    "branches.switchOff.nothing",
     "branches.switchOff.discardText",
     "branches.switchOff.desktop",
     "branches.switchOff.cancel",
     "branches.panel.title",
+    "branches.switchOff.keepFolder",
+    "branches.switchOff.keepFolderText",
     "branches.panel.loading",
     "branches.panel.empty",
     "branches.panel.notRepo",
@@ -3814,6 +3818,8 @@ pub static KEYS: [&str; 4903] = [
     "branches.panel.sessions.resting",
     "branches.panel.sessions.off",
     "branches.panel.ahead",
+    "branches.panel.states.local",
+    "branches.panel.states.unread",
     "branches.panel.rebranched",
     "branches.panel.nobody",
     "branches.panel.folders",
@@ -3824,6 +3830,7 @@ pub static KEYS: [&str; 4903] = [
     "branches.panel.locked",
     "branches.panel.inUse",
     "branches.panel.close",
+    "branches.panel.lostUnknown",
     "showcase.whatsNew.title",
     "showcase.whatsNew.kicker",
     "showcase.whatsNew.fresh",
@@ -8789,13 +8796,17 @@ fn branches(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "branches.switchOff.discard" => json!(words.branches.switch_off.discard),
         "branches.switchOff.discardText" => json!(words.branches.switch_off.discard_text),
         "branches.switchOff.desktop" => json!(words.branches.switch_off.desktop),
+        "branches.localFiles" => Value::from((words.branches.local_files)(string(&args[0]))),
         "branches.switchOff.cancel" => json!(words.branches.switch_off.cancel),
         "branches.panel.title" => Value::from((words.branches.panel.title)(string(&args[0]))),
         "branches.panel.loading" => json!(words.branches.panel.loading),
+        "branches.switchOff.nothing" => json!(words.branches.switch_off.nothing),
         "branches.panel.empty" => json!(words.branches.panel.empty),
         "branches.panel.notRepo" => json!(words.branches.panel.not_repo),
         "branches.panel.list" => json!(words.branches.panel.list),
         "branches.panel.noBranch" => json!(words.branches.panel.no_branch),
+        "branches.switchOff.keepFolder" => json!(words.branches.switch_off.keep_folder),
+        "branches.switchOff.keepFolderText" => json!(words.branches.switch_off.keep_folder_text),
         "branches.panel.claude" => json!(words.branches.panel.claude),
         "branches.panel.states.working" => json!(words.branches.panel.states.working),
         "branches.panel.states.inUse" => json!(words.branches.panel.states.in_use),
@@ -8812,6 +8823,8 @@ fn branches(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "branches.panel.folders" => Value::from((words.branches.panel.folders)(number(&args[0]))),
         "branches.panel.clean" => Value::from((words.branches.panel.clean)(number(&args[0]))),
         "branches.panel.lost" => Value::from((words.branches.panel.lost)(number(&args[0]), number(&args[1]))),
+        "branches.panel.states.local" => Value::from((words.branches.panel.states.local)(number(&args[0]))),
+        "branches.panel.states.unread" => json!(words.branches.panel.states.unread),
         "branches.panel.failed" => Value::from((words.branches.panel.failed)(string(&args[0]))),
         "branches.panel.check" => Value::from((words.branches.panel.check)(string(&args[0]))),
         "branches.panel.locked" => json!(words.branches.panel.locked),
@@ -8822,6 +8835,7 @@ fn branches(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
 }
 
 fn showcase(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
+        "branches.panel.lostUnknown" => json!(words.branches.panel.lost_unknown),
     Some(match key {
         "showcase.whatsNew.title" => json!(words.showcase.whats_new.title),
         "showcase.whatsNew.kicker" => Value::from((words.showcase.whats_new.kicker)(string(&args[0]))),

@@ -18,6 +18,7 @@ use snowkite_core::state::desk::{self, SettingsSection, Toast as ToastState, Toa
 use snowkite_core::state::list::labels::{Words, background_work};
 use snowkite_core::state::list::queue::{AttentionKind, agent_on, attention_kind, attention_queue, display_name, is_working};
 use snowkite_core::state::list::status::not_hidden;
+use snowkite_core::state::list::worktrees::{has_news, shown_files};
 use snowkite_core::state::store::{self, Connection, scope};
 use snowkite_core::state::thread::cache::{CacheAlert, CacheAlertKind, CachePrefs, due_cache_alerts};
 use snowkite_core::words::t;
@@ -722,12 +723,17 @@ fn switch_off_dialog(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let status = worktree.status.clone().unwrap_or_default();
     let start = words.branch.len() + 1;
     let branch = Span::new(start, start + worktree.branch.len()).mono().weight(sizes::MEDIUM).color(theme.colors.accent);
-    let mut body = col().w_full().gap(sizes::SPACE_4).child(
-        rich(format!("{} {}{}", words.branch, worktree.branch, (words.has)(status.ahead as f64, status.dirty as f64)), vec![branch])
-            .wrap_anywhere()
-            .font(sizes::READING)
-            .color(theme.colors.text_muted),
-    );
+    let nothing = worktree.status.as_ref().is_some_and(|status| !has_news(status));
+    let has = if nothing { words.nothing.to_owned() } else { (words.has)(status.ahead as f64, status.dirty as f64) };
+    let merges = branches && !nothing;
+    let keeps_folder = !status.local_files.is_empty();
+    let mut body = col()
+        .w_full()
+        .gap(sizes::SPACE_4)
+        .child(rich(format!("{} {}{}", words.branch, worktree.branch, has), vec![branch]).wrap_anywhere().font(sizes::READING).color(theme.colors.text_muted));
+    if keeps_folder {
+        body = body.child(text((t().branches.local_files)(&shown_files(&status.local_files))).font(sizes::READING).color(theme.colors.text_muted).wrap_anywhere());
+    }
     let working = background_work(&session);
     if !working.is_empty() {
         body = body.child(text((t().session.detail.stops_with)(&working.join(", "))).font(sizes::READING).color(theme.colors.text_muted).wrap_anywhere());
@@ -736,13 +742,14 @@ fn switch_off_dialog(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         body = body.child(text(words.desktop).font(sizes::READING).color(theme.colors.text_muted).wrap_anywhere());
     }
     let mut choices = Vec::new();
-    if branches {
+    if merges {
         choices.push(
             switch_choice("switch-off-merge", icons::merge(), words.merge, (words.merge_text)(&worktree.base), Tone::Primary, id.clone(), SwitchOff::Merge, theme).autofocus(),
         );
     }
-    let keep = switch_choice("switch-off-keep", icons::keep(), words.keep, words.keep_text.to_owned(), Tone::Secondary, id.clone(), SwitchOff::Keep, theme);
-    choices.push(if branches { keep } else { keep.autofocus() });
+    let (keep, keep_text) = if keeps_folder { (words.keep_folder, words.keep_folder_text) } else { (words.keep, words.keep_text) };
+    let keep = switch_choice("switch-off-keep", icons::keep(), keep, keep_text.to_owned(), Tone::Secondary, id.clone(), SwitchOff::Keep, theme);
+    choices.push(if merges { keep } else { keep.autofocus() });
     if branches {
         choices.push(switch_choice("switch-off-discard", icons::remove(), words.discard, words.discard_text.to_owned(), Tone::Danger, id, SwitchOff::Discard, theme));
     }

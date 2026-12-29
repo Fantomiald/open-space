@@ -5,7 +5,7 @@ import { folderName } from '../lib/format.ts';
 import type { FeedItem } from '../state/feed.ts';
 import { useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
-import { branchCard, branchSignature } from '../state/worktrees.ts';
+import { branchCard, branchSignature, shownFiles } from '../state/worktrees.ts';
 import { BranchIcon, CheckIcon, MergeIcon, MoreIcon, PullRequestIcon, RefreshIcon, RemoveIcon, TimerIcon, FailedIcon } from './Icons.tsx';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
@@ -105,13 +105,14 @@ export function BranchCardView({ sessionId }: { sessionId: string }) {
   const acts = useCan('branch', session);
   if (!acts || !session || !worktree || !card) return null;
   const words = t.branches.card;
+  const localFiles = worktree.status?.localFiles ?? [];
   const act = (action: 'merge' | 'pr' | 'discard' | 'dismiss') => { setPending(true); send({ t: 'branch', sessionId, action }); };
   const discardable = () => setConfirming(true);
   // a branch of Claude Desktop's goes from Desktop too: said before anything is done
   const desktop = worktree.borrowed ? <p className="cp-branch-card__text">{words.desktop}</p> : null;
   const discard = confirming ? (
     <div className="cp-branch-card__confirm" role="alert">
-      <p><b>{words.discardQuestion(worktree.branch)}</b> {words.discardText(folderName(worktree.home))}{worktree.borrowed ? ` ${words.desktop}` : ''}</p>
+      <p><b>{words.discardQuestion(worktree.branch)}</b> {words.discardText(folderName(worktree.home))}{localFiles.length ? ` ${t.branches.localFiles(shownFiles(localFiles))}` : ''}{worktree.borrowed ? ` ${words.desktop}` : ''}</p>
       <div className="cp-branch-card__actions">
         <button type="button" className="cp-button" data-size="small" onClick={() => setConfirming(false)}>{words.cancel}</button>
         <button type="button" className="cp-button" data-size="small" data-variant="danger" disabled={pending} autoFocus onClick={() => act('discard')}><RemoveIcon />{words.discardConfirm}</button>

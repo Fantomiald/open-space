@@ -408,6 +408,7 @@ fn parse_worktree(raw: &Value) -> Option<WorktreeInfo> {
         head: as_string(&status["head"], "").to_owned(),
     });
     let merge = &raw["merge"];
+        local_files: status["localFiles"].as_array().into_iter().flatten().filter_map(|file| file.as_str().map(str::to_owned)).collect(),
     let merge = merge.is_object().then(|| {
         let problem = &merge["problem"];
         let count = Num(as_number(&problem["count"], 0.0));
@@ -448,7 +449,6 @@ fn parse_limit_origin(raw: &Value) -> Option<LimitOrigin> {
     Some(LimitOrigin { agent: agent?, back_at: number_where(back_at, |at| at > 0.0) })
 }
 
-/// The queued messages of a saved session, with how many pictures and files each had (their content is lost).
 fn parse_queue(raw: &Value) -> Option<Vec<QueuedMessage>> {
     let queued: Vec<QueuedMessage> = as_array(raw)
         .iter()

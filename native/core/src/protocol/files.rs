@@ -135,7 +135,7 @@ pub struct FileEntry {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(rename_all = "camelCase", default)]
 pub struct SessionFile {
     pub path: String,
     pub text: Option<String>,

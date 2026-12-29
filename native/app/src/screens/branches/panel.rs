@@ -10,7 +10,7 @@ use rune_kit::headless;
 use snowkite_core::help::format::{age, folder_name};
 use snowkite_core::protocol::{self, CleanedBranch, ClientMessage, MachineState, Message, Session};
 use snowkite_core::state::list::labels::Words;
-use snowkite_core::state::list::worktrees::{BranchLine, RowSession, branch_lines, checked_by_default, key_of, loss};
+use snowkite_core::state::list::worktrees::{BranchLine, RowSession, branch_lines, checked_by_default, key_of, loss, shown_files};
 use snowkite_core::state::store::machines::place_of;
 use snowkite_core::words::t;
 
@@ -136,7 +136,14 @@ fn clean(app: &mut Snowkite, tx: &mut Tx) {
     let branches: Vec<CleanedBranch> = branch_lines(&list.rows, app.state.sessions(), open.machine.as_deref())
         .iter()
         .filter(|line| checked.contains(&key_of(line)))
-        .map(|BranchLine { row, .. }| CleanedBranch { branch: row.branch.clone(), folder: row.folder.clone(), head: row.head.clone(), dirty: row.dirty })
+        .map(|BranchLine { row, .. }| CleanedBranch {
+            branch: row.branch.clone(),
+            folder: row.folder.clone(),
+            head: row.head.clone(),
+            dirty: row.dirty,
+            local_files: row.local_files.clone(),
+            unread: row.unread,
+        })
         .collect();
     if branches.is_empty() {
         return;
@@ -192,6 +199,8 @@ fn branch(app: &Snowkite, line: &BranchLine, at: usize, on: bool, now: f64) -> E
         pills.extend(of.merged.then(|| pill(words.states.merged, c.reply)));
         pills.extend((of.ahead > 0).then(|| pill(&(words.states.ahead)(of.ahead as f64), c.permission)));
         pills.extend((of.dirty > 0).then(|| pill(words.states.dirty, c.error)));
+        pills.extend((!of.local_files.is_empty()).then(|| pill(&(words.states.local)(of.local_files.len() as f64), c.error).help(shown_files(&of.local_files))));
+        pills.extend(of.unread.then(|| pill(words.states.unread, c.error)));
     }
     let name = written(if of.branch.is_empty() { words.no_branch } else { &of.branch }, sizes::TEXT_SM, theme);
     let said = col()
@@ -240,7 +249,7 @@ pub(super) fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let checked = open.checked.as_ref().unwrap_or(&nothing);
     let picked = || lines.iter().filter(|line| checked.contains(&key_of(line)));
     let lost = loss(&lines, checked);
-    let losing = lost.commits > 0 || lost.files > 0;
+    let losing = lost.commits > 0 || lost.files > 0 || lost.unknown;
     let title = (words.title)(folder_name(list.map(|list| &list.root).filter(|root| !root.is_empty()).unwrap_or(&open.folder)));
     let close = |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.open_branches(None, None));
 
@@ -269,7 +278,11 @@ pub(super) fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
 
     let folders = picked().filter(|line| line.row.folder.is_some()).count();
     let meta = match (losing, folders) {
-        (true, _) => (words.lost)(lost.commits as f64, lost.files as f64),
+        (true, _) => {
+            let known = (words.lost)(lost.commits as f64, lost.files as f64);
+            let said = [known.as_str(), if lost.unknown { words.lost_unknown } else { "" }];
+            said.into_iter().filter(|said| !said.is_empty()).collect::<Vec<_>>().join(", ")
+        }
         (false, 0) => String::new(),
         (false, folders) => (words.folders)(folders as f64),
     };

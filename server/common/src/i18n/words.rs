@@ -314,6 +314,8 @@ pub struct Worktree {
     pub revived: fn(&str) -> String,
     pub borrowed: fn(&str) -> String,
     pub folder_gone: fn(&str, &str) -> String,
+    pub folder_kept: fn(&str, &[String]) -> String,
+    pub folder_unread: fn(&str, &str) -> String,
     pub wait_turn: fn(&str) -> String,
     pub nothing_to_merge: &'static str,
     pub not_isolated: &'static str,

@@ -457,7 +457,7 @@ const client = {
   branch: [{ t: 'branch', sessionId, action: 'merge' }],
   branches: [{ t: 'branches', cwd, machine: machineId }, { t: 'branches', cwd }],
   cleanBranches: [
-    { t: 'cleanBranches', cwd, branches: [{ branch: 'os/alpha', folder: `${cwd}/.claude/worktrees/alpha`, head: commit, dirty: 0 }, { branch: '', folder: cwd, head: commit, dirty: 1 }], machine: machineId },
+    { t: 'cleanBranches', cwd, branches: [{ branch: 'os/alpha', folder: `${cwd}/.claude/worktrees/alpha`, head: commit, dirty: 0, localFiles: ['local.sqlite'], unread: true }, { branch: '', folder: cwd, head: commit, dirty: 1, localFiles: ['data/'], unread: true }], machine: machineId },
     { t: 'cleanBranches', cwd, branches: [{ branch: 'os/beta', folder: null, head: commit, dirty: 0 }] },
   ],
   log: [{ t: 'log', sessionId, after: 0 }],
@@ -672,7 +672,7 @@ const fullSession: Full<SessionInfo> = {
   commands: [{ name: 'review', description: 'Review the changes', argumentHint: '[branch]', aliases: ['r'] }], limitOrigin: { agent: 'claude', backAt: at }, agentLimits: { codex: at },
   pendingHandoff: { from: 'claude', since: 4 }, pendingSwitch: { to: 'codex', reason: 'limit' }, accountChosen: true,
   worktree: {
-    branch: 'os/alpha', base: 'main', root: `${cwd}/.claude/worktrees/alpha`, mainRoot: cwd, home: cwd, status: { ahead: 1, behind: 2, files: 3, dirty: 1, head: commit }, canPr: true,
+    branch: 'os/alpha', base: 'main', root: `${cwd}/.claude/worktrees/alpha`, mainRoot: cwd, home: cwd, status: { ahead: 1, behind: 2, files: 3, dirty: 1, head: commit, localFiles: ['local.sqlite', 'data/'] }, canPr: true,
     borrowed: true, merge: { step: 'failed', problem: { kind: 'overlap', count: 2 }, thenOff: true },
   },
   checkout: cwd, toldPlace: cwd, toldSharedBrowser: true, toldChrome: true, toldSecrets: true, toldWorkers: true, trigger: { id: triggerId, name: 'Nightly', role: 'developer' },
@@ -887,7 +887,7 @@ const account = {
 };
 const api = { provider: 'bedrock' as const, url: '', region: 'us-east-1', models: { opus: 'big', sonnet: 'medium', haiku: 'small' }, budget: 20 };
 const conversation = { id: otherId, title: 'The button', preview: 'Fix the button.', updatedAt: at, name: 'Alpha', tags: ['Pro'], archived: true, match: { text: 'the button', start: 4, length: 6 } };
-const branchRow = { branch: 'os/alpha', folder: cwd, base: 'main', name: 'Alpha', conversation: sessionId, at, head: commit, ahead: 1, dirty: 0, merged: false, claude: false, inUse: true as const };
+const branchRow = { branch: 'os/alpha', folder: cwd, base: 'main', name: 'Alpha', conversation: sessionId, at, head: commit, ahead: 1, dirty: 0, localFiles: ['local.sqlite'], unread: true as const, merged: false, claude: false, inUse: true as const };
 const run = { id: runId, sessionId: otherId, cwd, status: 'running' as const, pid: null, startedAt: at, endedAt: null, role: 'developer', task: 'Build' };
 
 const server = {

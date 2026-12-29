@@ -338,9 +338,10 @@ export type BranchNews = 'moved' | 'merged' | 'discarded' | 'kept' | 'cleaned';
 
 /**
  * What an isolated session's branch holds against its base: commits ahead, commits the base got since (`behind`),
- * files changed (committed or not), files with changes not committed (`dirty`), and its last commit (`head`).
+ * files changed (committed or not), files with changes not committed (`dirty`), its last commit (`head`), and the
+ * ignored files only its folder has, or has in another version (`localFiles`, a folder ending with "/").
  */
-export interface BranchStatus { ahead: number; behind: number; files: number; dirty: number; head: string }
+export interface BranchStatus { ahead: number; behind: number; files: number; dirty: number; head: string; localFiles?: string[] }
 
 /**
  * Why a merge did not go through: the session left changes not committed, the base moved on again, the main checkout
@@ -394,6 +395,10 @@ export interface BranchRow {
   /** commits not in its base, and files with changes not committed */
   ahead: number;
   dirty: number;
+  /** the ignored files only its folder has, or has in another version */
+  localFiles?: string[];
+  /** git could not read its folder: it is never cleaned on its own */
+  unread?: true;
   /** nothing on it that its base lacks: it can go without losing anything */
   merged: boolean;
   /** made by Claude Code (claude --worktree), not by Snowkite */
@@ -403,7 +408,7 @@ export interface BranchRow {
 }
 
 /** A branch the cleaning panel was told to remove, as the page saw it (see BranchRow). */
-export interface CleanedBranch { branch: string; folder: string | null; head: string; dirty: number }
+export interface CleanedBranch { branch: string; folder: string | null; head: string; dirty: number; localFiles?: string[]; unread?: true }
 
 /** What the launcher knows of a folder in a git repository (see server/coding/src/git/worktrees/ folderRepo). */
 export interface FolderRepo {
