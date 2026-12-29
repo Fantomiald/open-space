@@ -457,6 +457,18 @@ test('the tools on pipelines', LIMIT, async (t) => {
   await asks.good(me, 'list_pipelines', { ids: ['Build'] });
   await asks.refused(me, 'list_pipelines', { ids: ['nothing'] });
 
+  // the lead starts without what its restrict turns off, as an agent does
+  const withLead = (restrict?: object) => ({ id, lead: { name: 'Lena', prompt: 'Lead.', restrict } });
+  const restrictionOfLead = async (label: string) => read<{ lead: { restrict?: { tools?: string[] } } }[]>(await asks.good(me, 'list_pipelines', { ids: ['Build'] }, label))[0].lead.restrict;
+  await asks.good(me, 'update_pipeline', withLead({ tools: ['Workflow', 'CronCreate'] }), 'tools of the lead');
+  assert.deepEqual((await restrictionOfLead('the lead without tools'))?.tools, ['Workflow', 'CronCreate']);
+  await asks.refused(me, 'update_pipeline', withLead({ claudeMd: ['**/CLAUDE.md'] }), 'CLAUDE.md of the lead');
+  await asks.refused(me, 'update_pipeline', withLead({ tools: ['Bash(rm *)'] }), 'a rule for a tool name');
+  await asks.good(me, 'update_pipeline', withLead(), 'a lead without restrict');
+  assert.deepEqual((await restrictionOfLead('the restrictions kept'))?.tools, ['Workflow', 'CronCreate']);
+  await asks.good(me, 'update_pipeline', withLead({}), 'no restriction left');
+  assert.equal(await restrictionOfLead('the restrictions cleared'), undefined);
+
   const launched = await asks.good(external, 'launch_pipeline', { id, task: 'the contract' }, '', (result) => ({ [read(result).runId as string]: '<pipeline run>', [read(result).leadSessionId as string]: '<lena>' }));
   const { runId } = read<{ runId: string }>(launched);
   await asks.refused(external, 'launch_pipeline', { id: 'none', task: 'the contract' });
