@@ -501,6 +501,8 @@ pub struct CommonNotices {
     pub claude_missing: &'static str,
     pub claude_missing_agents: fn(&str) -> String,
     pub not_connected: &'static str,
+    pub message_back: &'static str,
+    pub not_confirmed: &'static str,
     pub not_from_phone: &'static str,
     pub not_on_machine: fn(&str) -> String,
     pub machine_offline: fn(&str) -> String,

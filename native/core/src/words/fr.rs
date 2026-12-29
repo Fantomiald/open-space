@@ -308,6 +308,8 @@ pub static FR: Dictionary = Dictionary {
                 )
             },
             not_connected: "Pas connecté au serveur: réessaie dans un instant.",
+            message_back: "La connexion a coupé pendant l’envoi: ton message est revenu dans son champ. Vérifie qu’il n’est pas déjà parti.",
+            not_confirmed: "La connexion a coupé: ta dernière action n’est peut-être pas passée.",
             not_from_phone: "Pas autorisé depuis un téléphone.",
             not_on_machine: |name| format!("Impossible d’ici sur {name}: fais-le là-bas."),
             machine_offline: |name| format!("{name} n’est pas connectée : rien n’a été envoyé."),

@@ -893,7 +893,6 @@ impl Area for Devices {
         self.inner.broadcast_devices(To::Master);
         if page.computer() {
             hello.version = Some(self.inner.hub.version.clone());
-            hello.boot = Some(self.inner.hub.boot.clone());
             hello.device = Some(HelloDevice { id: device.id, name: device.name, scope: computer_scope(), push: None });
         } else {
             let push = self.inner.vapid_or_null().map(|keys| HelloPush { key: keys.public_key.clone(), on: self.inner.linked.push_on(device_id) });

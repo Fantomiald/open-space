@@ -301,6 +301,8 @@ pub static EN: Dictionary = Dictionary {
                 format!("Claude Code can’t be found on this computer: sessions run on {names}. What needs Claude Code (its accounts, usage and tags) stays off.")
             },
             not_connected: "Not connected to the server: try again in a moment.",
+            message_back: "The connection dropped while sending: your message is back in its field. Check that it did not go already.",
+            not_confirmed: "The connection dropped: your last action may not have gone through.",
             not_from_phone: "Not allowed from a phone.",
             not_on_machine: |name| format!("Not from here on {name}: do it there."),
             machine_offline: |name| format!("{name} is not connected: nothing was sent."),

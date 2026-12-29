@@ -21,7 +21,7 @@ fn strings(json: &Value) -> Vec<String> {
     json.as_array().expect("a list").iter().map(|item| string(item).to_owned()).collect()
 }
 
-pub static KEYS: [&str; 4950] = [
+pub static KEYS: [&str; 4952] = [
     "common.stack.resizeColumns",
     "common.stack.resizeRows",
     "common.stack.resizeTitle",
@@ -273,6 +273,8 @@ pub static KEYS: [&str; 4950] = [
     "common.notices.claudeMissing",
     "common.notices.claudeMissingAgents",
     "common.notices.notConnected",
+    "common.notices.messageBack",
+    "common.notices.notConfirmed",
     "common.notices.notFromPhone",
     "common.notices.notOnMachine",
     "common.notices.machineOffline",
@@ -5253,6 +5255,8 @@ fn common(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "common.notices.claudeMissing" => json!(words.common.notices.claude_missing),
         "common.notices.claudeMissingAgents" => Value::from((words.common.notices.claude_missing_agents)(string(&args[0]))),
         "common.notices.notConnected" => json!(words.common.notices.not_connected),
+        "common.notices.messageBack" => json!(words.common.notices.message_back),
+        "common.notices.notConfirmed" => json!(words.common.notices.not_confirmed),
         "common.notices.notFromPhone" => json!(words.common.notices.not_from_phone),
         "common.notices.notOnMachine" => Value::from((words.common.notices.not_on_machine)(string(&args[0]))),
         "common.notices.machineOffline" => Value::from((words.common.notices.machine_offline)(string(&args[0]))),
