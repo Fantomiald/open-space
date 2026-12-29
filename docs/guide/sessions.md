@@ -26,6 +26,14 @@ The session menu offers three ways to stop.
 
 If the session started background work (sub-agents, background tasks, scheduled wake-ups), Rest asks first: what they started stops with them.
 
+Interrupt also keeps your queued messages: they stay above the field, and leave when you click **Send** or write again. The same goes after a turn that failed (an API outage, for example).
+
+## When Snowkite stops
+
+A session cut while it worked, by a stop, an update or a crash, goes on by itself at the next launch. Its agent is told, and checks where it was before doing anything again. An automation run keeps what is left of its cap.
+
+It waits for your message instead, in error in the list, if it was cut more than 24 h ago, if it was already resumed 3 times without finishing a turn, or if you turned off **Settings > Sessions > Resume interrupted work**.
+
 ## The limit on active sessions
 
 **Settings > Sessions > Live sessions** says how many sessions may be alive at once: 3 to 40, `12` by default. Every live `claude` process counts, including a session in `wait` that is only waiting for your next message. The change applies at once, with no restart. Lowering it stops no session: new ones wait, or are refused, until enough have ended.

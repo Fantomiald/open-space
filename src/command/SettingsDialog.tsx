@@ -90,7 +90,7 @@ const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group
     ['theme', ['windowStyle']], ['text', ['threadFont', 'threadSize', 'threadWidth', 'terminalThread', 'timestamps', 'turnDuration', 'detailedActions']],
     ['openSessions', ['sessionLayout', 'tabsBySection', 'quietTabs', 'restoreTabs']], ['banner', ['aquarium', 'bannerPlace']], ['motion', ['reduceMotion']],
   ],
-  sessions: [['defaults', ['model', 'effort', 'permissions', 'agentNote']], ['running', ['maxLive', 'keepCheckpoints', 'pipelineNews']]],
+  sessions: [['defaults', ['model', 'effort', 'permissions', 'agentNote']], ['running', ['maxLive', 'resumeWork', 'keepCheckpoints', 'pipelineNews']]],
   claude: [
     ['reasoning', ['thinking', 'outputStyle', 'responseLanguage', 'promptSuggestions']], ['autonomy', ['autoCompact', 'idleCompact', 'autoContinue', 'autoModeInPlan']],
     ['workflows', ['workflows', 'ultracodeKeyword', 'workflowSize']], ['together', ['inbound', 'remoteByDefault', 'artifacts']],
@@ -739,6 +739,11 @@ function SettingsEditor() {
       case 'keptSites': return (
         <Row key={id} id={id} flash={flash} wide icon={<LockIcon />} title={rows.keptSites.title} hint={rows.keptSites.hint}>
           <textarea aria-labelledby={`setting-${id}-title`} rows={3} value={(draft.keptSites ?? []).join('\n')} onChange={(e) => change({ keptSites: e.target.value.split('\n') })} placeholder={rows.keptSites.placeholder} spellCheck={false} autoCapitalize="none" />
+        </Row>
+      );
+      case 'resumeWork': return (
+        <Row key={id} id={id} flash={flash} icon={<RefreshIcon />} title={rows.resumeWork.title} hint={rows.resumeWork.hint}>
+          <Switch checked={draft.resumeWork !== false} onChange={(resumeWork) => change({ resumeWork })} label={rows.resumeWork.title} />
         </Row>
       );
       case 'keepCheckpoints': return (

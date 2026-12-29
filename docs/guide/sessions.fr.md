@@ -26,6 +26,14 @@ Le menu de la session propose trois façons d'arrêter.
 
 Si la session a lancé du travail en fond (sous-agents, tâches en arrière-plan, réveils programmés), Repos demande d'abord : ce qu'elle a lancé s'arrête avec elle.
 
+Interrompre garde aussi tes messages en attente : ils restent au-dessus du champ, et partent quand tu cliques **Envoyer** ou que tu écris de nouveau. Pareil après un tour raté (une panne d'API, par exemple).
+
+## Quand Snowkite s'arrête
+
+Une session coupée en plein travail, par un arrêt, une mise à jour ou un plantage, reprend toute seule au lancement suivant. Son agent est prévenu et vérifie où il en était avant de refaire une action. Un run d'automate garde ce qu'il lui reste de son plafond.
+
+Elle attend plutôt ton message, en erreur dans la liste, si la coupure date de plus de 24 h, si elle a déjà été reprise 3 fois sans finir un tour, ou si tu as éteint **Réglages > Sessions > Reprendre le travail coupé**.
+
 ## La limite de sessions actives
 
 **Réglages > Sessions > Sessions en vie** dit combien de sessions peuvent être en vie à la fois : de 3 à 40, `12` par défaut. Chaque processus `claude` vivant compte, y compris une session en `wait` qui attend seulement ton prochain message. Le changement s'applique tout de suite, sans redémarrage. Baisser le nombre n'arrête aucune session : les nouvelles attendent, ou sont refusées, jusqu'à ce qu'assez d'entre elles soient finies.

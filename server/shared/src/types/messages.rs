@@ -908,6 +908,9 @@ pub enum OwnMessage {
     Took {
         mid: String,
     },
+    Coming {
+        bytes: Num,
+    },
     DeviceScope {
         scope: DeviceScope,
     },

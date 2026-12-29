@@ -2,6 +2,7 @@
 
 mod back;
 mod create;
+mod cut;
 mod mentions;
 mod places;
 mod saved;
@@ -50,6 +51,9 @@ pub(super) struct Deps {
     pub tools: RefCell<Vec<String>>,
     pub runners: RefCell<Vec<String>>,
     pub keep_checkpoints: Cell<bool>,
+    /// what was cut goes on by itself
+    pub resumes: Cell<bool>,
+    pub cut: RefCell<Vec<String>>,
 }
 
 impl ManagerDeps for Deps {
@@ -108,6 +112,12 @@ impl ManagerDeps for Deps {
     }
     fn keep_checkpoints(&self) -> bool {
         self.keep_checkpoints.get()
+    }
+    fn resumes_work(&self, _crashed: bool) -> bool {
+        self.resumes.get()
+    }
+    fn on_cut(&self, sessions: &[SessionInfo]) {
+        self.cut.borrow_mut().extend(sessions.iter().map(|session| session.id.clone()));
     }
     fn spawn_acp_process(&self) -> Option<AcpFactory> {
         self.agents.borrow().is_some().then(|| Rc::new(|_, _| Err("no agent is started by these tests".to_owned())) as AcpFactory)
@@ -195,6 +205,8 @@ impl World {
             tools: RefCell::default(),
             runners: RefCell::default(),
             keep_checkpoints: Cell::new(true),
+            resumes: Cell::new(false),
+            cut: RefCell::default(),
         });
         Server { manager: SessionManager::new(deps.clone()), deps }
     }

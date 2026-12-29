@@ -512,6 +512,82 @@ fn marks_agents_without_a_session_interrupted_at_start() {
     });
 }
 
+fn waits_for_a_place(name: &'static str) -> Starter {
+    Rc::new(move |asked: &StartAsked, on_wait: OnWait| {
+        (asked.name == name).then(|| {
+            on_wait(10);
+            std::future::pending::<Result<String, String>>().boxed_local()
+        })
+    })
+}
+
+/// an agent that waited for a place when Snowkite stopped is interrupted, and starts once relaunched
+#[test]
+fn relaunches_an_agent_that_waited_for_a_place_at_the_stop() {
+    local(async {
+        let made = setup();
+        made.fake.starter.replace(Some(waits_for_a_place("Malo")));
+        let (_, run) = launched_on(&made, json!({})).await;
+        assert_eq!((step_of(&run, "m2"), run.borrow().members[1].session_id.clone()), (Started, None));
+        let again = setup_on(&made.file);
+        again.fake.states.borrow_mut().extend(["s1", "s2"].map(|id| (id.to_owned(), SessionState::Wait)));
+        again.teams.load();
+        let read = again.teams.run(&run.borrow().id).expect("kept");
+        assert_eq!(steps(&read), [Started, Interrupted, Waiting, Waiting]);
+        let id = run.borrow().id.clone();
+        assert!(again.teams.relaunch(&id, "m2").await);
+        assert_eq!((step_of(&read, "m2"), again.names()), (Started, vec!["Malo".to_owned()]));
+        assert!(read.borrow().members[1].session_id.is_some());
+    });
+}
+
+/// a restart still knows which automaton's run launched a pipeline, whose caps it shares
+#[test]
+fn keeps_which_run_launched_a_pipeline() {
+    local(async {
+        let made = setup();
+        let team = made.teams.save(None, &input(json!({}))).await.expect("saved");
+        let run = made.teams.launch_from(Some("run-1".to_owned()), &team.id, "Ship it", None, &[]).await.expect("launched");
+        let id = run.borrow().id.clone();
+        let again = setup_on(&made.file);
+        again.teams.load();
+        assert_eq!(again.teams.automaton_run_of(&id).as_deref(), Some("run-1"));
+    });
+}
+
+/// a run whose lead waited for a place when Snowkite stopped is over, and says why
+#[test]
+fn closes_a_run_whose_lead_never_started() {
+    local(async {
+        let made = setup();
+        made.fake.starter.replace(Some(waits_for_a_place("Nora")));
+        let (_, run) = launched_on(&made, json!({})).await;
+        assert_eq!((run.borrow().lead_session_id.clone(), run.borrow().ended), (None, None));
+        let again = setup_on(&made.file);
+        again.teams.load();
+        let read = again.teams.run(&run.borrow().id).expect("kept");
+        assert_eq!((read.borrow().ended, read.borrow().error.clone()), (Some(true), Some(crate::i18n::st().teams.lead_never_started.to_owned())));
+        assert!(again.names().is_empty());
+    });
+}
+
+/// a pipeline whose script runs is at work, though its lead waits
+#[test]
+fn a_running_script_is_work() {
+    local(async {
+        let script = json!({ "script": { "command": "npm test", "minutes": 10, "keys": [] } });
+        let (made, _, run) = launched(json!({ "members": [member("m1", "Tests", script)] })).await;
+        made.fake.states.borrow_mut().insert("s1".to_owned(), SessionState::Wait);
+        let id = run.borrow().id.clone();
+        assert_eq!(made.fake.scripts.borrow().len(), 1);
+        assert!(made.teams.is_working(&id));
+        let end = made.fake.scripts.borrow_mut()[0].end.take().expect("it runs");
+        let _ = end.send(Ok(script_result(Some(0), "", false)));
+        settle().await;
+        assert!(!made.teams.is_working(&id));
+    });
+}
+
 /// refuses a mission that starts more sessions at once than Snowkite runs, counting only those who wait for no one
 #[test]
 fn refuses_more_sessions_at_once_than_snowkite_runs() {
@@ -1295,7 +1371,7 @@ fn reads_each_field_of_a_stored_run_and_drops_what_does_not_fit() {
     let stored = json!({
         "teams": [{ "id": "../x", "name": "no" }],
         "runs": [{
-            "id": "abcdefgh12", "teamId": "abcdefgh34", "teamName": "Ship", "at": 5, "task": "t", "account": "", "auto": true, "halted": true, "cut": ["m1", 3], "chatter": 2.7,
+            "id": "abcdefgh12", "teamId": "abcdefgh34", "teamName": "Ship", "at": 5, "task": "t", "leadSessionId": "s1", "account": "", "auto": true, "halted": true, "cut": ["m1", 3], "chatter": 2.7,
             "tags": ["a", "a"], "manual": { "tags": true, "added": ["a"] }, "replyDue": ["m1"], "askedBy": { "m1": "lead" }, "unknown": 1,
             "members": [
                 { "memberId": "m1", "step": "blocked", "sessionId": "", "blocked": [" ", "no key"], "sentBack": -2, "takesBack": [""], "verdict": "maybe", "script": { "code": "1", "ms": 3, "output": "x" } },
@@ -1313,7 +1389,7 @@ fn reads_each_field_of_a_stored_run_and_drops_what_does_not_fit() {
         serde_json::to_value(&state.runs).expect("JSON"),
         json!([{
             "manual": { "tags": true, "added": ["a"] },
-            "id": "abcdefgh12", "teamId": "abcdefgh34", "teamName": "Ship", "at": 5, "task": "t", "account": "", "auto": true, "halted": true, "cut": ["m1"], "chatter": 2, "tags": ["a"],
+            "id": "abcdefgh12", "teamId": "abcdefgh34", "teamName": "Ship", "at": 5, "task": "t", "leadSessionId": "s1", "account": "", "auto": true, "halted": true, "cut": ["m1"], "chatter": 2, "tags": ["a"],
             "members": [{ "memberId": "m1", "step": "blocked", "sentBack": 0, "blocked": ["no key"], "script": { "code": null, "ms": 3, "output": "x" } }],
             "feed": [{ "id": 1, "at": 2, "kind": "say", "from": "m1", "text": "hi", "files": [{ "title": "a", "size": 1, "image": true, "stored": null }] }],
         }, { "id": "abcdefgh56", "teamId": "abcdefgh34", "teamName": "", "at": 0, "task": "", "ended": true, "members": [] }])

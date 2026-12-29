@@ -418,7 +418,7 @@ async fn shutdown_stops_every_process() {
         assert!(server.alive().iter().all(|alive| !alive));
         let restarted = world.server();
         restarted.init().await;
-        assert_eq!(restarted.find(&working).state.as_str(), "closed");
+        assert_eq!(restarted.find(&working).state.as_str(), "error");
         assert_eq!(restarted.find(&waiting).state.as_str(), "wait");
         restarted.manager.shutdown().await;
     })

@@ -163,7 +163,7 @@ fn start(store: &SecretStore, session_id: &str, order: Order) -> Result<Running,
     let mut command = Command::new(bash);
     command.args(["-c", "\"$@\"", "os-secret"]).args(asked).current_dir(cwd).env_clear().envs(env);
     command.stdin(if input { Stdio::piped() } else { Stdio::null() }).stdout(to.try_clone().map_err(failed)?).stderr(to);
-    let (child, tree) = process_tree::spawn(command).map_err(failed)?;
+    let (child, tree) = process_tree::spawn_bound(command).map_err(failed)?;
     let mask = Mask::of(keys.iter().map(|(_, value)| value.expose()));
     Ok(Running { child, tree, output: read_output(from), mask, ended: false, _file: file })
 }

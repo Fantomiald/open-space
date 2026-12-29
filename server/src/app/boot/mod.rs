@@ -20,6 +20,7 @@ use crate::app::App;
 use crate::app::hub::Started;
 use crate::base::config::load_config;
 use crate::base::environment::{self, Environment};
+use crate::base::launched;
 use crate::claude::process::{find_claude, read_claude_defaults};
 use crate::files::guard::attachments::attachments_folder;
 use crate::files::guard::paths::real_path;
@@ -179,6 +180,8 @@ async fn start(app: Rc<App>) -> Result<String, ExitCode> {
         }
         _ => cannot_start(&error.to_string()),
     })?;
+    app.hub.before.set(launched::stop_leftovers(&config.data_dir).await);
+    launched::begin(&config.data_dir);
     app.start().await.map_err(|error| cannot_start(&error.to_string()))?;
 
     let server = web_server(&app);
@@ -335,4 +338,5 @@ async fn shutdown(app: &App) {
         std::process::exit(1);
     });
     app.shutdown().await;
+    launched::end();
 }

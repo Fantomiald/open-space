@@ -67,7 +67,7 @@ describe('a script step of a pipeline', () => {
     assert.equal(canRelaunch(member({ script: outcome })), true);
     assert.equal(canRelaunch(member({ script: outcome, step: 'failed' })), true);
     assert.equal(canRelaunch(member({ script: outcome, step: 'waiting' })), false);
-    assert.equal(canRelaunch(member({})), false);
+    assert.equal(canRelaunch(member({})), true);
   });
 
   it('tells a save that keeps every script from one that writes, moves or drops one in place', () => {

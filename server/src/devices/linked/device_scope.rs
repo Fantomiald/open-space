@@ -288,7 +288,8 @@ fn phone_sees(message: &OwnMessage) -> Sees {
         | M::ModCreated { .. }
         | M::RootSuggestions { .. }
         | M::Terminals { .. }
-        | M::Took { .. } => Sees::Deny,
+        | M::Took { .. }
+        | M::Coming { .. } => Sees::Deny,
         // the answers to automatonLog, saveTrigger and updateClaude, never a device's (a failed update's text may name
         // Claude Code's path)
         M::AutomatonLog { .. } | M::TriggerError { .. } | M::ClaudeUpdate { .. } | M::AgentUpdate { .. } | M::TeamError { .. } | M::AgentRoles { .. } => Sees::Deny,

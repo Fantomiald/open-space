@@ -111,7 +111,7 @@ fn answers_the_limit_never_with_an_account() {
 /// Every message the server sends, decided for a linked computer: as is, without what it may not have, or never.
 fn sees() -> Vec<(&'static str, &'static str)> {
     let send = "session forgotten ev aside partial log commands folderCommands models directories folderInfo trustNeeded quota branches changes paths \
-        conversations workerStatus limitQuestions toast browser folder file textFound inspection took terminalTabs terminalOpened terminalOutput rewindPreview git gitStale gitFiles gitDone pr prFiles";
+        conversations workerStatus limitQuestions toast browser folder file textFound inspection took coming terminalTabs terminalOpened terminalOutput rewindPreview git gitStale gitFiles gitDone pr prFiles";
     let redact = "hello claude preferences";
     let deny = "absence deviceScope push rootSuggestions setup forges workItems terminals crew agents claudeUpdate agentUpdate claudeAccount accounts appUpdate notes note \
         noteMatches automata automatonLog automatonEvents triggers teams teamError keys triggerError agentRoles searchResults costs mods modCreated \

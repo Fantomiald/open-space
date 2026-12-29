@@ -1819,6 +1819,7 @@ pub static FR: Dictionary = Dictionary {
             queue_label: "Messages en attente",
             queued: |count| super::plural(count, "message en attente", "messages en attente"),
             leave_at_turn_end: |count| if count > 1.0 { ", partent à la fin du tour" } else { ", part à la fin du tour" }.to_owned(),
+            on_hold: ", en pause: le dernier tour n’a pas abouti",
             leave_at_resume: |count| if count > 1.0 { ", partent à la reprise" } else { ", part à la reprise" }.to_owned(),
             try_again: "Réessayer",
             signed_out: |account| format!("{account} est déconnecté, la session est en attente."),
@@ -2924,6 +2925,7 @@ pub static FR: Dictionary = Dictionary {
                     placeholder: "sso.example.org",
                 },
                 auto_pip: SettingsPrefsRowsAutoPip { title: "Mini-fenêtre automatique", hint: "Le navigateur d’un testeur reste visible quand tu quittes sa vue." },
+                resume_work: SettingsPrefsRowsResumeWork { title: "Reprendre le travail coupé", hint: "Au lancement, une session coupée par un arrêt ou un plantage continue." },
                 keep_checkpoints: SettingsPrefsRowsKeepCheckpoints {
                     title: "Garder un point de retour par tour",
                     hint: "Les fichiers après chaque tour, pour « Revenir avant ce message ».",

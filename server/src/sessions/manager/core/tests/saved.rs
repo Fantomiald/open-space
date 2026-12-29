@@ -117,9 +117,9 @@ async fn restores_names_and_logs() {
     .await;
 }
 
-/// marks a session found in a running state as closed (its process died with the server)
+/// marks a session found in a running state in error (its process died with the server)
 #[tokio::test(start_paused = true)]
-async fn marks_a_running_session_closed() {
+async fn marks_a_running_session_in_error() {
     local(async {
         let world = World::new();
         let first = world.server();
@@ -131,7 +131,7 @@ async fn marks_a_running_session_closed() {
         assert_eq!(stored(&world, &id)["state"], "work");
         let second = world.server();
         second.init().await;
-        assert_eq!(second.find(&id).state.as_str(), "closed");
+        assert_eq!(second.find(&id).state.as_str(), "error");
         assert!(second.find(&id).resumable);
         let events = second.manager.read_log(&id, 0.0).await.events;
         assert!(matches!(events.last().unwrap().ev, shared::types::OfficeEvent::State { .. }));

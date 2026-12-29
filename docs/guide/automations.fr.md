@@ -189,7 +189,7 @@ Le pipeline « Issues prêtes », dans le dossier du projet, est lancé par un d
 
 Rien à faire ne coûte rien : aucune session ne démarre. Des tests en échec retournent à Code avec leur sortie, puis repassent. Ce que Code change après un KO de Revue repasse par Tests, puis Revue le regarde. Seul Publier pousse, après ton go : les agents n'ont donc pas besoin du droit de pousser.
 
-Un déclencheur qui lance un pipeline n'attend pas la fin du run précédent : choisis un horaire qui lui en laisse le temps. Retirer le label évite que la vérification suivante reprenne la même issue.
+Un déclencheur à heures fixes saute un départ tant que le pipeline qu'il a lancé travaille encore : un agent, un script ou une étape qui attend ton go. Un pipeline resté ouvert sur un agent en échec ou un KO ne le retient pas. Retirer le label évite que la vérification suivante reprenne la même issue.
 
 `npm test` exécute des fichiers que les agents ont écrits : ne lui donne aucune clé. Publier est écrit dans Snowkite, hors du projet, mais `git push` exécute quand même les hooks du dépôt : lis le diff avant ton go.
 

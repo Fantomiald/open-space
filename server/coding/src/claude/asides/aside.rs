@@ -171,7 +171,7 @@ pub fn create_aside_runner(binary: ClaudeBinary, environment: Environment) -> As
         command.args(args).current_dir(&request.cwd).env_clear().envs(&environment).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let asked = Rc::new(Asked { on_end: RefCell::new(Some(on_end)), tree: RefCell::default() });
         let task = asked.clone();
-        match process_tree::spawn(command) {
+        match process_tree::spawn_bound(command) {
             Err(error) => {
                 let said = format!("Error: spawn {program}: {error}");
                 spawn_local(async move { task.end(false, said) });

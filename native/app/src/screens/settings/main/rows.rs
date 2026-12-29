@@ -492,6 +492,10 @@ pub fn one(page: &mut Page, id: &str, cx: &mut Cx<Snowkite>) -> Option<El> {
         }
         "restoreTabs" => toggle!("restoreTabs" restore_tabs),
         "nextAfterAnswer" => toggle!("nextAfterAnswer" next_after_answer),
+        "resumeWork" => {
+            let draw = draw!("resumeWork", rows.resume_work.title);
+            draw.switch(draw.row(rows.resume_work.hint), now.resume_work.unwrap_or(true), |now, on| now.resume_work = Some(on))
+        }
         "keepCheckpoints" => {
             let draw = draw!("keepCheckpoints", rows.keep_checkpoints.title);
             // an older server says nothing of it, and keeps them

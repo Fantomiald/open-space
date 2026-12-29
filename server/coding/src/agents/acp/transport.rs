@@ -119,7 +119,7 @@ pub fn spawn_transport(file: &str, args: &[String], cwd: &Path, env: &Environmen
     let secrets = secrets.as_slice();
     let mut command = Command::new(file);
     command.args(args).current_dir(cwd).env_clear().envs(env).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let (mut child, tree) = match process_tree::spawn(command) {
+    let (mut child, tree) = match process_tree::spawn_bound(command) {
         Ok(spawned) => spawned,
         Err(error) => {
             let why = match error.kind() {
