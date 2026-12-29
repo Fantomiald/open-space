@@ -9,6 +9,7 @@ use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
+use std::time::SystemTime;
 
 use base64::Engine;
 use base64::alphabet;
@@ -18,7 +19,7 @@ use sha2::{Digest, Sha256};
 use shared::types::{ImageType, ImageUpload};
 
 use super::paths::resolve_inside;
-use super::uploads::age_ms;
+use super::uploads::{age_ms, set_modified};
 use super::{Half, is_kept, keep_once, read_regular};
 use crate::base::json::{self, Json};
 #[cfg(test)]
@@ -88,7 +89,9 @@ pub fn save_attachment(folder: &Path, image: &ImageUpload) -> io::Result<String>
     let bytes = decode_base64(&image.data);
     let extension = image_extension(&image.media_type).ok_or_else(|| io::Error::other("this is no picture"))?;
     let name = format!("{}.{extension}", sha256_hex(&bytes));
-    keep_once(folder, &name, &bytes)?;
+    if keep_once(folder, &name, &bytes)? {
+        set_modified(&folder.join(&name), SystemTime::now())?;
+    }
     Ok(name)
 }
 

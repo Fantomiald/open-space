@@ -15,7 +15,7 @@ use crate::claude::process::{LaunchOptions, ProcessHandle, ProcessHandlers, Ways
 use crate::claude::stream::normalizer::AgentLaunch;
 use crate::files::guard::attachments::{attachments_folder, bundle_page, copy_attachment, kept_image, save_attachment};
 use crate::files::guard::paths::resolve_allowed_directory;
-use crate::files::guard::uploads::{upload_path, uploads_folder};
+use crate::files::guard::uploads::{renew_upload, upload_path, uploads_folder};
 use crate::git::worktrees::code_repo::{branch_at, code_repo_of, code_repo_of_command};
 use crate::i18n::st;
 use crate::mods::mods_folder;
@@ -226,6 +226,12 @@ impl SessionDeps for Seat {
 
     fn upload_path(&self, id: &str) -> Option<PathBuf> {
         upload_path(&uploads_folder(&self.deps.config().data_dir), id)
+    }
+
+    fn renew_upload(&self, id: &str) {
+        if let Err(error) = renew_upload(&uploads_folder(&self.deps.config().data_dir), id) {
+            self.deps.log(&format!("cannot renew an upload: {error}"));
+        }
     }
 
     fn copy_file(&self, path: String) -> LocalBoxFuture<'static, Option<String>> {
