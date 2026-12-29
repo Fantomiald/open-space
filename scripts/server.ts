@@ -23,6 +23,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { prepareBuild, shareLibraries } from './build-cache.ts';
+import './compiler-slots.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const MANIFEST = ['--manifest-path', fileURLToPath(new URL('../server/Cargo.toml', import.meta.url))];

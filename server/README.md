@@ -19,6 +19,10 @@ On a Mac, `scripts/build-cache.ts` keeps these builds small and quick to start: 
 one compiled (`~/Library/Caches/snowkite-builds`), and a `target/debug` past 15 GB is emptied before the next build, as
 cargo never removes what it no longer uses. Before running cargo by hand in a new worktree: `node scripts/build-cache.ts`.
 
+On a Mac too, the builds of every worktree share a number of compilers, half the cores (`SNOWKITE_COMPILERS` changes it): one
+more waits for its turn (`scripts/rustc-slot.sh`). For a cargo run by hand: `RUSTC_WRAPPER="$PWD/scripts/rustc-slot.sh" cargo …`,
+from the root.
+
 It needs Rust 1.91 or newer, with clippy and rustfmt (<https://rustup.rs>). Without Rust `check`, `lint` and `test` say
 so in one line and go on with the rest; under CI they fail.
 

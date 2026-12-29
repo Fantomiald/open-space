@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { prepareBuild, shareLibraries } from './build-cache.ts';
+import './compiler-slots.ts';
 
 const MANIFEST = ['--manifest-path', fileURLToPath(new URL('../native/Cargo.toml', import.meta.url))];
 const CLIPPY = ['clippy', ...MANIFEST, '--workspace', '--all-targets', '--locked', '--', '-D', 'warnings'];

@@ -29,6 +29,7 @@ if [ "$(uname)" = Darwin ] && [ ! -d "$target/preview" ]; then
 fi
 cores=$(getconf _NPROCESSORS_ONLN)
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-$(((cores + 1) / 2))}"
+[ "$(uname)" != Darwin ] || [ -n "${CI:-}" ] || export RUSTC_WRAPPER="${RUSTC_WRAPPER:-$here/../scripts/rustc-slot.sh}"
 if [ "${1:-}" = test ]; then
   shift
   exec nice -n 10 cargo test --config "$here/.cargo/config.toml" --profile preview --features tooling --locked --manifest-path "$here/Cargo.toml" -p snowkite-rune --lib -- "$@"
