@@ -162,7 +162,8 @@ async fn switched_off_while_its_folder_is_made_nothing_is_left() {
         }
         assert!(server.find(&id).worktree.is_none(), "still being made");
         server.manager.forget(&id, None).await.expect("switched off");
-        until("the folder and its branch taken back", || worktrees(&repo) == 1 && git(&repo, &["branch", "--list", "os/*"]).is_empty()).await;
+        until("its branch taken back", || git(&repo, &["for-each-ref", "refs/heads/os"]).is_empty()).await;
+        assert_eq!((worktrees(&repo), folder.exists()), (1, false));
         assert_eq!(server.processes(), 0);
         server.stop().await;
     })

@@ -43,6 +43,9 @@ impl Session {
         if self.get().stop_request.is_some() {
             return Err(st().sessions.closing.to_owned());
         }
+        for id in &files {
+            self.deps.renew_upload(id);
+        }
         {
             let mut inner = self.set();
             if !author.quiet() && inner.info.first_message.is_none() && !clean.is_empty() && !clean.starts_with('/') {

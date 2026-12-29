@@ -149,6 +149,8 @@ pub trait SessionDeps {
     fn upload_path(&self, _id: &str) -> Option<PathBuf> {
         None
     }
+    /// a file attached to a message: the sweep under way leaves it
+    fn renew_upload(&self, _id: &str) {}
     /// keeps a copy of a file Claude sent; its stored name
     fn copy_file(&self, _path: String) -> LocalBoxFuture<'static, Option<String>> {
         Box::pin(ready(None))
