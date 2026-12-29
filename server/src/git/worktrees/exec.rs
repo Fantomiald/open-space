@@ -115,10 +115,8 @@ mod tests {
         let folder = scratch();
         // a wide margin for `sh` to end on a busy machine; what it leaves running holds the pipes well past it
         let limit = Duration::from_secs(5);
-        let (done, failed) = tokio::join!(
-            exec(shell("echo made; sleep 20 &", &folder.path), None, limit, 1024),
-            exec(shell("sleep 20 & exit 3", &folder.path), None, limit, 1024),
-        );
+        let (done, failed) =
+            tokio::join!(exec(shell("echo made; sleep 20 &", &folder.path), None, limit, 1024), exec(shell("sleep 20 & exit 3", &folder.path), None, limit, 1024),);
         assert_eq!((done.code, done.stdout.as_str()), (0, "made\n"));
         assert_eq!(failed.code, 3);
     }
