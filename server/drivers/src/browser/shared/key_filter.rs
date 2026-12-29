@@ -8,9 +8,8 @@ use std::process::Stdio;
 use std::time::{Duration, SystemTime};
 
 use bytes::Bytes;
-use http_body_util::{BodyExt as _, Empty};
+use http_body_util::{BodyExt as _, Full};
 use hyper_util::rt::TokioIo;
-use shared::types::Secret;
 use tokio::io::{AsyncWrite, AsyncWriteExt as _, BufReader};
 use tokio::net::TcpStream;
 use tokio::process::{Child, Command};
@@ -22,116 +21,119 @@ use crate::base::environment::{self, Environment};
 use crate::base::json::{self, Value};
 use crate::base::lines::Lines;
 
-const ASK_TIMEOUT: Duration = Duration::from_secs(2);
+const ASK_TIMEOUT: Duration = Duration::from_secs(10);
 /// A file written during a scan is looked at again by the next one.
 const SCAN_SLACK: Duration = Duration::from_secs(2);
 const TEXT_FILES: [&str; 6] = ["yaml", "yml", "md", "txt", "log", "json"];
-/// As the mask of os-secret run: a shorter value is found by chance everywhere (a screenshot's base64, any word).
-const MIN_HIDDEN: usize = 4;
+const BATCH: usize = 4_000_000;
 
-/// The keys seen, with their names: a key once seen stays hidden, a page may still hold it after the session forgot it.
-#[derive(Default)]
-struct Keys(Vec<(Secret, String)>);
+struct Filter<'a> {
+    endpoint: Option<&'a str>,
+    holds: bool,
+}
 
-impl Keys {
-    fn add(&mut self, name: &str, value: &str) {
-        if value.encode_utf16().count() < MIN_HIDDEN {
-            return;
+struct Unreachable;
+
+fn withheld(message: &Value) -> Option<String> {
+    let id = message.get("id").filter(|_| message.get("method").is_none())?;
+    let why = "Snowkite did not answer, so the session's keys could not be hidden: what the browser said is withheld. Try again.";
+    Some(json::stringify(&serde_json::json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32000, "message": why } })))
+}
+
+fn texts_of<'a>(node: &'a mut Value, found: &mut Vec<&'a mut String>) {
+    match node {
+        Value::String(text) => found.push(text),
+        Value::Array(items) => items.iter_mut().for_each(|item| texts_of(item, found)),
+        Value::Object(fields) => {
+            // an image's base64 is left whole: a match in it is chance, and replacing it breaks the picture
+            let image = fields.get("type").and_then(Value::as_str) == Some("image");
+            fields.iter_mut().filter(|(name, _)| !(image && *name == "data")).for_each(|(_, field)| texts_of(field, found));
         }
-        match self.0.iter_mut().find(|(own, _)| own.expose() == value) {
-            Some((_, own)) => name.clone_into(own),
-            None => {
-                self.0.push((Secret::from(value.to_owned()), name.to_owned()));
-                // the longest first: one key may hold another
-                self.0.sort_by_key(|(value, _)| std::cmp::Reverse(value.expose().encode_utf16().count()));
+        _ => {}
+    }
+}
+
+fn changed_since(path: &Path, since: SystemTime) -> bool {
+    std::fs::metadata(path).ok().filter(std::fs::Metadata::is_file).and_then(|file| file.modified().ok()).is_some_and(|at| at >= since)
+}
+
+// ponytail: one walk of the folder per answer, a watcher if it ever holds thousands of files
+fn text_files(folder: &Path, since: SystemTime, found: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        // a link to a folder is not walked
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            text_files(&path, since, found);
+        } else if path.extension().and_then(|extension| extension.to_str()).is_some_and(|extension| TEXT_FILES.iter().any(|text| extension.eq_ignore_ascii_case(text)))
+            && changed_since(&path, since)
+        {
+            found.push(path);
+        }
+    }
+}
+
+impl Filter<'_> {
+    async fn hide(&mut self, texts: &[&str]) -> Result<Vec<String>, Unreachable> {
+        let same = || Ok(texts.iter().map(|text| (*text).to_owned()).collect());
+        let Some(endpoint) = self.endpoint else { return same() };
+        let answer = tokio::time::timeout(ASK_TIMEOUT, post(&format!("{endpoint}/hide"), json::stringify(&texts))).await.ok().flatten();
+        match answer.and_then(|answer| serde_json::from_str::<Option<Vec<String>>>(&answer).ok()) {
+            Some(Some(hidden)) if hidden.len() == texts.len() => {
+                self.holds = true;
+                Ok(hidden)
             }
+            Some(None) => same(),
+            _ if self.holds => Err(Unreachable),
+            _ => same(),
         }
     }
 
-    /// The session's keys, asked for each answer (one call to Snowkite on this machine): a key given meanwhile is hidden too.
-    /// Snowkite unreachable: the keys already seen.
-    async fn ask(&mut self, endpoint: &str) {
-        let Ok(Some(body)) = tokio::time::timeout(ASK_TIMEOUT, post(&format!("{endpoint}/values"))).await else {
-            return;
-        };
-        if let Some(Value::Object(keys)) = json::parse(&body) {
-            for (name, value) in &keys {
-                if let Value::String(value) = value {
-                    self.add(name, value);
+    async fn hide_in_files(&mut self, files: Vec<(PathBuf, String)>) -> Result<(), Unreachable> {
+        let mut files = files.into_iter().peekable();
+        while files.peek().is_some() {
+            let mut size = 0;
+            let mut batch = Vec::new();
+            while let Some(file) = files.next_if(|(_, text)| size == 0 || size + text.len() <= BATCH) {
+                size += file.1.len().max(1);
+                batch.push(file);
+            }
+            let texts: Vec<&str> = batch.iter().map(|(_, text)| text.as_str()).collect();
+            for ((path, text), hidden) in batch.iter().zip(self.hide(&texts).await?) {
+                if hidden != *text {
+                    let _ = std::fs::write(path, hidden);
                 }
             }
         }
-    }
-
-    /// A text with the keys replaced, as they are and as a quoted YAML or JSON string writes them.
-    fn hide(&self, text: &str) -> String {
-        let mut out = text.to_owned();
-        for (value, name) in &self.0 {
-            let quoted = json::stringify(&value.expose());
-            for form in [value.expose(), &quoted[1..quoted.len() - 1]] {
-                out = out.replace(form, &format!("<secret>{name}</secret>"));
-            }
-        }
-        out
-    }
-
-    fn hide_in(&self, node: &mut Value) {
-        match node {
-            Value::String(text) => *text = self.hide(text),
-            Value::Array(items) => items.iter_mut().for_each(|item| self.hide_in(item)),
-            Value::Object(fields) => {
-                // an image's base64 is left whole: a match in it is chance, and replacing it breaks the picture
-                let image = fields.get("type").and_then(Value::as_str) == Some("image");
-                fields.iter_mut().filter(|(name, _)| !(image && *name == "data")).for_each(|(_, field)| self.hide_in(field));
-            }
-            _ => {}
-        }
+        Ok(())
     }
 
     /// A message of the server (a line of JSON): the keys replaced in its strings, so that it stays valid JSON, and in the
     /// files of `cwd` it links to that were written since `since`.
-    fn hide_in_message(&self, line: &str, cwd: &Path, since: SystemTime) -> String {
-        let Some(mut message) = json::parse(line) else {
-            return self.hide(line);
+    async fn hide_in_message(&mut self, line: String, cwd: &Path, since: SystemTime) -> Option<String> {
+        let Some(mut message) = json::parse(&line) else {
+            return self.hide(&[&line]).await.ok()?.pop();
         };
         let mut linked = Vec::new();
         links(&message, &mut linked);
-        for file in linked {
-            // text only: a picture rewritten would be broken
-            self.hide_in_file(&cwd.join(file), since, |bytes| String::from_utf8(bytes).ok());
+        // text only: a picture rewritten would be broken
+        let linked = linked.into_iter().map(|file| cwd.join(file)).filter(|file| changed_since(file, since));
+        let files = linked.filter_map(|file| std::fs::read(&file).ok().and_then(|bytes| String::from_utf8(bytes).ok()).map(|text| (file, text))).collect();
+        if self.hide_in_files(files).await.is_err() {
+            return withheld(&message);
         }
-        self.hide_in(&mut message);
-        json::stringify(&message)
-    }
-
-    /// A file changed since `since`, as `read` reads it, rewritten with the keys replaced.
-    fn hide_in_file(&self, path: &Path, since: SystemTime, read: impl FnOnce(Vec<u8>) -> Option<String>) {
-        let changed = std::fs::metadata(path).ok().filter(std::fs::Metadata::is_file).and_then(|file| file.modified().ok()).is_some_and(|at| at >= since);
-        let Some(text) = changed.then(|| std::fs::read(path).ok()).flatten().and_then(read) else {
-            return;
+        let hidden = {
+            let mut texts = Vec::new();
+            texts_of(&mut message, &mut texts);
+            let shown: Vec<&str> = texts.iter().map(|text| text.as_str()).collect();
+            let hidden = self.hide(&shown).await;
+            hidden.map(|hidden| texts.into_iter().zip(hidden).for_each(|(text, hidden)| *text = hidden))
         };
-        let hidden = self.hide(&text);
-        if hidden != text {
-            let _ = std::fs::write(path, hidden);
-        }
-    }
-
-    /// The text files under `folder` changed since `since`, rewritten with the keys replaced.
-    // ponytail: one walk of the folder per answer, a watcher if it ever holds thousands of files
-    fn hide_in_files(&self, folder: &Path, since: SystemTime) {
-        let Ok(entries) = std::fs::read_dir(folder) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            // a link to a folder is not walked
-            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-                self.hide_in_files(&path, since);
-                continue;
-            }
-            if path.extension().and_then(|extension| extension.to_str()).is_some_and(|extension| TEXT_FILES.iter().any(|text| extension.eq_ignore_ascii_case(text))) {
-                self.hide_in_file(&path, since, |bytes| Some(String::from_utf8_lossy(&bytes).into_owned()));
-            }
+        match hidden {
+            Ok(()) => Some(json::stringify(&message)),
+            Err(Unreachable) => withheld(&message),
         }
     }
 }
@@ -150,14 +152,13 @@ fn links(node: &Value, found: &mut Vec<PathBuf>) {
     }
 }
 
-/// The body of a 200 answer to a POST with nothing in it, to Snowkite on this machine.
-async fn post(address: &str) -> Option<String> {
+async fn post(address: &str, body: String) -> Option<String> {
     let url = Url::parse(address).ok()?;
     let host = format!("{}:{}", url.host_str()?, url.port_or_known_default()?);
     let stream = TcpStream::connect(&host).await.ok()?;
     let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream)).await.ok()?;
     spawn_local(connection);
-    let request = hyper::Request::post(url.path()).header(hyper::header::HOST, host).body(Empty::<Bytes>::new()).ok()?;
+    let request = hyper::Request::post(url.path()).header(hyper::header::HOST, host).body(Full::new(Bytes::from(body))).ok()?;
     let answer = sender.send_request(request).await.ok()?;
     if answer.status() != hyper::StatusCode::OK {
         return None;
@@ -201,7 +202,7 @@ fn hand_on(child: &mut Child, _signal: i32) {
 
 /// The signals that ask this program to stop, as they come.
 #[cfg(unix)]
-fn asked_to_stop() -> mpsc::UnboundedReceiver<i32> {
+pub fn asked_to_stop() -> mpsc::UnboundedReceiver<i32> {
     use tokio::signal::unix::{SignalKind, signal};
     let (send, signals) = mpsc::unbounded_channel();
     for number in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
@@ -214,7 +215,7 @@ fn asked_to_stop() -> mpsc::UnboundedReceiver<i32> {
 }
 
 #[cfg(windows)]
-fn asked_to_stop() -> mpsc::UnboundedReceiver<i32> {
+pub fn asked_to_stop() -> mpsc::UnboundedReceiver<i32> {
     let (send, signals) = mpsc::unbounded_channel();
     spawn_local(async move { while tokio::signal::ctrl_c().await.is_ok() && send.send(2).is_ok() {} });
     signals
@@ -242,7 +243,7 @@ pub(super) async fn run(args: &[String], env: &Environment, cwd: &Path, input: S
         }
     };
     let mut lines = Lines::new(BufReader::new(child.stdout.take().expect("its output is piped")));
-    let mut keys = Keys::default();
+    let mut filter = Filter { endpoint: endpoint.map(String::as_str), holds: false };
     // the first scan takes every file of the output folder; a file linked to is one written since this server started
     let mut scanned = SystemTime::UNIX_EPOCH;
     let started = SystemTime::now() - SCAN_SLACK;
@@ -258,15 +259,19 @@ pub(super) async fn run(args: &[String], env: &Environment, cwd: &Path, input: S
         let Ok(Some(mut line)) = line else {
             break;
         };
-        if let Some(endpoint) = endpoint {
-            keys.ask(endpoint).await;
-        }
-        if !keys.0.is_empty() {
+        let _ = filter.hide(&[]).await;
+        if filter.holds {
             // the files the server wrote, before its answer tells where they are
-            let since = scanned;
-            scanned = SystemTime::now() - SCAN_SLACK;
-            keys.hide_in_files(&folder, since);
-            line = keys.hide_in_message(&line, cwd, since.max(started));
+            let now = SystemTime::now() - SCAN_SLACK;
+            let mut files = Vec::new();
+            text_files(&folder, scanned, &mut files);
+            let read = files.into_iter().filter_map(|file| std::fs::read(&file).ok().map(|bytes| (file, String::from_utf8_lossy(&bytes).into_owned()))).collect();
+            let since = scanned.max(started);
+            if filter.hide_in_files(read).await.is_ok() {
+                scanned = now;
+            }
+            let Some(hidden) = filter.hide_in_message(line, cwd, since).await else { continue };
+            line = hidden;
         }
         line.push('\n');
         // Claude gone: the server is still read, so that it is never left stuck on a full pipe

@@ -301,7 +301,7 @@ export const common: Dictionary['common'] = {
     cost: { description: 'Your subscription usage (like /usage)' },
     fork: { description: 'Duplicates the session: an independent copy of the conversation' },
     'remote-control': { description: 'Turns control from your phone (claude.ai) on or off' },
-    secret: { description: 'Gives the session a key or a token without it seeing the value', argumentHint: '[NAME]' },
+    secret: { description: 'Gives the session a key or a token: it only gets the name', argumentHint: '[NAME]' },
     stop: { description: 'Interrupts what the session is doing' },
     resume: { description: 'Resumes an earlier conversation of this folder' },
     stats: { description: 'The week in review: time, sessions, projects' },

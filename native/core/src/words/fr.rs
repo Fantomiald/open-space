@@ -403,7 +403,7 @@ pub static FR: Dictionary = Dictionary {
             cost: CommonOwnCommandsCost { description: "Ton usage de l’abonnement (comme /usage)" },
             fork: CommonOwnCommandsFork { description: "Duplique la session: une copie indépendante de la conversation" },
             remote_control: CommonOwnCommandsRemoteControl { description: "Active ou coupe le pilotage depuis le téléphone (claude.ai)" },
-            secret: CommonOwnCommandsSecret { description: "Donne une clé ou un token à la session sans qu’elle voie sa valeur", argument_hint: "[NOM]" },
+            secret: CommonOwnCommandsSecret { description: "Donne une clé ou un token à la session, qui n’en reçoit que le nom", argument_hint: "[NOM]" },
             stop: CommonOwnCommandsStop { description: "Interrompt ce que la session est en train de faire" },
             resume: CommonOwnCommandsResume { description: "Reprend une ancienne conversation de ce dossier" },
             stats: CommonOwnCommandsStats { description: "Le récap de la semaine: temps, sessions, projets" },
@@ -2029,7 +2029,7 @@ pub static FR: Dictionary = Dictionary {
             value_of: |name| format!("Valeur de {name}"),
             add_row: "Ajouter une clé",
             remove_row: "Retirer cette ligne",
-            never: "L’agent ne voit jamais la valeur, seulement le nom. Donnée ici, elle ne vaut que pour cette session: 12 h au plus, effacée quand tu l’éteins.",
+            never: "L’agent reçoit le nom, jamais la valeur, mais une commande qu’il lance avec la clé peut la lire. Donnée ici, elle ne vaut que pour cette session: 12 h au plus, effacée quand tu l’éteins.",
             asks_count: |count| format!("La session demande {}", super::plural(count, "clé", "clés")),
             wants_stored: |count| format!("La session veut {}", super::plural(count, "clé enregistrée", "clés enregistrées")),
             again: "L’agent dit que la clé enregistrée ne marche plus",
@@ -3771,7 +3771,7 @@ pub static FR: Dictionary = Dictionary {
                 link_broken: |names| {
                     format!("{}: plus disponible. Un run qui en a besoin ne part pas: choisis une autre clé, ou enregistre-la à nouveau dans Réglages > Clés.", names.join(", "))
                 },
-                keys_hint: "Fournies à chaque run via os-secret, sans exposer leur valeur. Une fois enregistrées, elles ne se relisent plus, elles se remplacent: préfère des clés à droits limités.",
+                keys_hint: "Fournies à chaque run via os-secret: la session n’en reçoit que les noms. Une fois enregistrées, elles ne se relisent plus, elles se remplacent: préfère des clés à droits limités.",
                 rules_hint: "Ce qu’il fait sans demander, en plus de son mode: une règle par ligne au format de Claude Code, ou un raccourci. Le reste attend ton accord. Un test n’en utilise aucune.",
                 may_start: "Peut lancer",
                 may_start_hint: "Les seuls déclencheurs que ses runs peuvent lancer. Un test n’en lance aucun.",

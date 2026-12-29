@@ -368,7 +368,7 @@ mod what_os_secret_asks_for {
             assert_eq!(answer(&fake, "s", "cookie", &[("name", "TOKEN"), ("url", url)]).await.status, 400, "{url}");
         }
         assert_eq!(text(&answer(&fake, "s", "list", &[]).await), "TOKEN");
-        assert_eq!(text(&answer(&fake, "s", "value", &[("name", "TOKEN")]).await), "tok-123456");
+        assert_eq!(answer(&fake, "s", "value", &[("name", "TOKEN")]).await.status, 404, "no way to read it back");
         assert_eq!(answer(&fake, "s", "forget", &[("name", "TOKEN")]).await.status, 200);
         let missing = answer(&fake, "s", "env", &[("name", "TOKEN"), ("cwd", path_text(&base))]).await;
         assert_eq!((missing.status, text(&missing).as_str()), (404, "No key named TOKEN: ask the user for it with `os-secret ask TOKEN`."));
@@ -416,16 +416,26 @@ mod what_os_secret_asks_for {
         assert_eq!(git_ignores(loose.join(".env")).await, None);
     }
 
-    /// gives the filter around the session’s Playwright every key, by name, to hide them
     #[tokio::test]
-    async fn gives_the_filter_every_key() {
-        let (store, _, _) = plain();
-        store.set("s", &[entry("TOKEN", "tok-123456"), entry("PASSWORD", "p\"w")]);
+    async fn hides_the_keys_in_the_texts_of_the_browser_without_giving_them() {
+        let (store, now, _) = plain();
         let fake = Fake::new(&store);
-        let reply = answer(&fake, "s", "values", &[]).await;
-        assert_eq!(reply.status, 200);
-        assert_eq!(text(&reply), "{\"PASSWORD\":\"p\\\"w\",\"TOKEN\":\"tok-123456\"}");
-        assert_eq!(text(&answer(&fake, "other", "values", &[]).await), "{}");
+        let hide = async |session: &str, texts: &[&str]| text(&answer_secrets(&store, &fake, session, "hide", &json::stringify(&texts)).await);
+        assert_eq!(hide("s", &["tok-123456"]).await, "null", "no key: nothing to hide");
+        store.set("s", &[entry("TOKEN", "tok-123456"), entry("LONGER", "tok-123456-long"), entry("GREETING", "say \"hi\""), entry("PIN", "abc")]);
+        let hidden = hide("s", &["a tok-123456, tok-123456-long", "abc", "say \\\"hi\\\""]).await;
+        assert_eq!(hidden, r#"["a <secret>TOKEN</secret>, <secret>LONGER</secret>","abc","<secret>GREETING</secret>"]"#);
+        assert_eq!(hide("other", &["tok-123456"]).await, "null");
+        assert_eq!(answer_secrets(&store, &fake, "s", "hide", "tok-123456").await.status, 400);
+        store.drop_keys("s", None);
+        assert_eq!(hide("s", &["tok-123456"]).await, r#"["<secret>TOKEN</secret>"]"#, "a page may still show it");
+        now.set(SECRET_TTL_MS as i64);
+        store.sweep();
+        assert_eq!(hide("s", &[]).await, "null", "nothing is kept past a key's time");
+        store.set("s", &[entry("TOKEN", "tok-123456")]);
+        hide("s", &[]).await;
+        store.let_go("s");
+        assert_eq!(hide("s", &["tok-123456"]).await, "null");
     }
 }
 
@@ -508,7 +518,7 @@ async fn says_no_value_in_a_debug_print_nor_an_error() {
     store.set("s", &[entry("TOKEN", "tok-123456"), entry("LOGIN", "qa-user-1:pw-654321")]);
     let fake = Fake::new(&store);
     let mut said = String::new();
-    for (action, name) in [("value", "TOKEN"), ("values", ""), ("value", "LOGIN")] {
+    for (action, name) in [("value", "TOKEN"), ("list", ""), ("env", "TOKEN"), ("forget", "NONE")] {
         said += &format!("{:?}", answer(&fake, "s", action, &[("name", name)]).await);
     }
     // a browser that echoes what it was given
@@ -594,7 +604,7 @@ mod the_os_secret_command {
                 });
             }
         });
-        let bin = install_script(&base.join("office")).unwrap().join("os-secret");
+        let bin = install_script(&base.join("office"), Path::new("/nowhere/snowkite-server")).unwrap().join("os-secret");
         Office { store, url, bin, base, _folder: folder, calls }
     }
 
@@ -634,50 +644,22 @@ mod the_os_secret_command {
         .await;
     }
 
-    /// runs a command with the key, its value masked in what it prints, and its exit code kept
     #[tokio::test]
-    async fn runs_a_command_with_the_key() {
+    async fn hands_run_and_file_to_the_program() {
         local(async {
-            let office = office().await;
-            office.store.set("s", &[entry("GEMINI_KEY", "gm-secret-value")]);
-            let (code, out, _) = office.run(&["run", "GEMINI_KEY", "--", "sh", "-c", "echo \"key=$GEMINI_KEY\"; exit 3"]).await;
-            assert_eq!((code, out.trim()), (3, "key=[secret]"));
-            let (code, _, err) = office.run(&["run", "NOPE", "--", "true"]).await;
-            assert_eq!(code, 1);
-            assert!(err.contains("No key named NOPE"), "{err}");
-        })
-        .await;
-    }
-
-    /// masks every line of a key of several lines, a .p8 key, but its BEGIN and END lines
-    #[tokio::test]
-    async fn masks_every_line_of_a_key_of_several_lines() {
-        local(async {
-            let office = office().await;
-            let p8 =
-                "-----BEGIN PRIVATE KEY-----\nMIGTAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBHkwdwIBAQQg\nVd3kq8wY2Lr7cQe0b7uZ1kT9pXn8aB3cD4eF5gH6iJ7kL\nshort\n-----END PRIVATE KEY-----";
-            office.store.set("s", &[entry("ASC_KEY", p8)]);
-            let (code, out, err) = office.run(&["run", "ASC_KEY", "--", "sh", "-c", "printf \"%s\\n\" \"$ASC_KEY\""]).await;
-            assert_eq!(code, 0, "{err}");
-            assert_eq!(out.trim(), "-----BEGIN PRIVATE KEY-----\n[secret]\n[secret]\nshort\n-----END PRIVATE KEY-----");
-        })
-        .await;
-    }
-
-    /// hands a key as a file of its own, removed after the command, even when it fails
-    #[tokio::test]
-    async fn hands_a_key_as_a_file() {
-        local(async {
-            let office = office().await;
-            office.store.set("s", &[entry("ASC_KEY", "line one of the key\nline two of the key")]);
-            let (code, out, _) =
-                office.run(&["file", "ASC_KEY", "--", "sh", "-c", "ls -l \"$ASC_KEY_FILE\" | cut -c1-10; cat \"$ASC_KEY_FILE\"; echo \"$ASC_KEY_FILE\" > used-path; exit 4"]).await;
-            assert_eq!(code, 4, "its exit code kept");
-            assert!(out.starts_with("-rw-------"), "{out}");
-            assert!(out.contains("[secret]\n[secret]"), "its value masked in what it prints: {out}");
-            let used = fs::read_to_string(office.base.join("used-path")).unwrap();
-            assert!(!Path::new(used.trim()).exists(), "removed");
-            assert_eq!(office.run(&["file", "ASC_KEY"]).await.0, 2, "a command is needed");
+            let mut office = office().await;
+            let program = office.base.join("it's here");
+            fs::write(&program, "#!/bin/sh\nfor each; do printf '%s|' \"$each\"; done\nexit 5\n").unwrap();
+            fs::set_permissions(&program, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+            office.bin = install_script(&office.base.join("office"), &program).unwrap().join("os-secret");
+            let (code, out, err) = office.run(&["run", "ONE", "TWO", "--", "sh", "-c", "echo \"$ONE\" *"]).await;
+            assert_eq!(code, 5, "{err}");
+            let given: Vec<&str> = out.split('|').collect();
+            assert_eq!((given[0], given[1], &given[3..]), ("os-secret", "run", &["ONE", "TWO", "--", "sh", "-c", "echo \"$ONE\" *", ""][..]));
+            assert!(given[2].ends_with("/bash"), "{out}");
+            for short in [&["run", "ONE"][..], &["run", "--", "true"], &["file", "ONE"], &["file"]] {
+                assert_eq!(office.run(short).await.0, 2, "{short:?}");
+            }
         })
         .await;
     }
@@ -741,7 +723,8 @@ mod the_os_secret_command {
 #[test]
 fn writes_the_command_over_at_each_start() {
     let folder = tempfile::tempdir().unwrap();
-    let bin = install_script(folder.path()).unwrap();
+    let program = Path::new("/nowhere/snowkite-server");
+    let bin = install_script(folder.path(), program).unwrap();
     assert_eq!(bin, folder.path().join("bin"));
     let written = fs::read_to_string(bin.join("os-secret")).unwrap();
     assert!(written.starts_with("#!/usr/bin/env bash\n"));
@@ -751,7 +734,7 @@ fn writes_the_command_over_at_each_start() {
     {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(bin.join("os-secret"), fs::Permissions::from_mode(0o600)).unwrap();
-        install_script(folder.path()).unwrap();
+        install_script(folder.path(), program).unwrap();
         assert_eq!(fs::metadata(bin.join("os-secret")).unwrap().permissions().mode() & 0o777, 0o755);
         assert_eq!(fs::read_to_string(bin.join("os-secret")).unwrap(), written);
     }

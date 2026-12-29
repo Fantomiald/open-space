@@ -36,6 +36,7 @@ use crate::web::http::sides;
 use crate::web::security::{messenger_mcp_key, secrets_key, session_mcp_key};
 
 mod api;
+mod commands;
 #[cfg(test)]
 mod tests;
 
@@ -260,7 +261,7 @@ impl Mcp {
 
 impl Area for Mcp {
     async fn start(&self) -> io::Result<()> {
-        *self.bin.borrow_mut() = Some(install_script(&self.hub.config().data_dir)?);
+        *self.bin.borrow_mut() = Some(install_script(&self.hub.config().data_dir, &std::env::current_exe()?)?);
         self.tell_external();
         let hub = Rc::downgrade(&self.hub);
         spawn_local(async move {
@@ -484,6 +485,16 @@ impl sides::Secrets for Web {
                 return SecretsReply { status: 404, text: Secret::from("Unknown action.".to_owned()) };
             };
             answer_secrets(&store, &Asked { hub }, &session_id, &action, &form).await
+        }
+        .boxed_local()
+    }
+
+    fn run(&self, session_id: String, client: sides::ClientSocket) -> LocalBoxFuture<'static, ()> {
+        let store = self.hub.app().and_then(|app| app.mcp.secret_store());
+        async move {
+            if let Some(store) = store {
+                commands::serve(&store, &session_id, client).await;
+            }
         }
         .boxed_local()
     }

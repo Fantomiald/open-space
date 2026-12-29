@@ -106,10 +106,10 @@ Chaque session reçoit le serveur MCP `open-space`, qui lui donne la main sur Sn
 
 ## Clés et `os-secret`
 
-L'agent ne voit jamais la valeur d'une clé, seulement son nom. Il s'en sert par `os-secret`, une commande placée dans le `PATH` de chaque session.
+L'agent reçoit le nom d'une clé, jamais sa valeur. Il s'en sert par `os-secret`, une commande placée dans le `PATH` de chaque session. Une commande qu'il lance avec une clé peut lire cette clé: préfère des clés à droits limités.
 
 - **Demandée au bon moment.** `os-secret ask STRIPE_KEY` ouvre une boîte dans le fil. La valeur collée vaut pour la session, le projet ou partout, et un bloc `.env` ou un fichier `.p8` se collent d'un coup.
-- **Utilisée sans être lue.** `os-secret run` lance une commande avec la clé en variable d'environnement et masque sa valeur dans la sortie. `os-secret env` l'écrit dans un `.env` ignoré par git, `os-secret type` la tape dans le champ mot de passe du navigateur.
+- **Utilisée sans être donnée.** Avec `os-secret run`, Snowkite lance la commande avec la clé en variable d'environnement et masque sa valeur dans la sortie. `os-secret env` l'écrit dans un `.env` ignoré par git, `os-secret type` la tape dans le champ mot de passe du navigateur.
 - **Gardée chiffrée** par le Trousseau macOS ou le compte Windows. Une clé enregistrée ne va qu'aux projets autorisés, sinon une carte demande l'accord.
 
 ## Sur téléphone

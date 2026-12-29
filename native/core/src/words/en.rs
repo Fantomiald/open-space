@@ -396,7 +396,7 @@ pub static EN: Dictionary = Dictionary {
             cost: CommonOwnCommandsCost { description: "Your subscription usage (like /usage)" },
             fork: CommonOwnCommandsFork { description: "Duplicates the session: an independent copy of the conversation" },
             remote_control: CommonOwnCommandsRemoteControl { description: "Turns control from your phone (claude.ai) on or off" },
-            secret: CommonOwnCommandsSecret { description: "Gives the session a key or a token without it seeing the value", argument_hint: "[NAME]" },
+            secret: CommonOwnCommandsSecret { description: "Gives the session a key or a token: it only gets the name", argument_hint: "[NAME]" },
             stop: CommonOwnCommandsStop { description: "Interrupts what the session is doing" },
             resume: CommonOwnCommandsResume { description: "Resumes an earlier conversation of this folder" },
             stats: CommonOwnCommandsStats { description: "The week in review: time, sessions, projects" },
@@ -1992,7 +1992,7 @@ pub static EN: Dictionary = Dictionary {
             value_of: |name| format!("Value of {name}"),
             add_row: "Add a key",
             remove_row: "Remove this row",
-            never: "The agent never sees the value, only the name. Given here, it only lasts for this session: 12 h at most, gone when you switch it off.",
+            never: "The agent gets the name, never the value, but a command it runs with the key can read it. Given here, it only lasts for this session: 12 h at most, gone when you switch it off.",
             asks_count: |count| format!("The session asks for {}", if count > 1.0 { format!("{count} keys") } else { "a key".to_owned() }),
             wants_stored: |count| format!("The session wants {}", if count > 1.0 { format!("{count} saved keys") } else { "a saved key".to_owned() }),
             again: "The agent says the saved key does not work any more",
@@ -3690,7 +3690,7 @@ pub static EN: Dictionary = Dictionary {
                 link_broken: |names| {
                     format!("{}: no longer available. A run that needs it does not start: choose another key, or save it again in Settings > Keys.", names.join(", "))
                 },
-                keys_hint: "Given to every run through os-secret, without exposing their value. Once saved they cannot be read again, only replaced: prefer keys with limited rights.",
+                keys_hint: "Given to every run through os-secret: the session only gets their names. Once saved they cannot be read again, only replaced: prefer keys with limited rights.",
                 rules_hint: "What it does without asking, on top of its mode: one rule per line in Claude Code’s format, or a shortcut. Anything else waits for your go. A test uses none.",
                 may_start: "May start",
                 may_start_hint: "The only triggers its runs may start. A test starts none.",

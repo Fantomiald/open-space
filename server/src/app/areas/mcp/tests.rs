@@ -72,9 +72,9 @@ async fn a_key_given_to_a_session_is_listed_and_masked_and_forgotten() {
         app.sessions.manager.give_secrets("kept", None, &[entry("API_KEY", "made-up-value")], &Default::default()).unwrap();
         assert!(app.known_secrets().contains(&"made-up-value".to_owned()));
         assert_eq!(answered(&app, "kept", "list", "").await.text.expose(), "API_KEY");
-        assert_eq!(answered(&app, "kept", "value", "name=API_KEY").await.text.expose(), "made-up-value");
+        assert_eq!(answered(&app, "kept", "hide", r#"["it is made-up-value"]"#).await.text.expose(), r#"["it is <secret>API_KEY</secret>"]"#);
         assert_eq!(answered(&app, "kept", "forget", "name=API_KEY").await.status, 200);
-        assert_eq!(answered(&app, "kept", "value", "name=API_KEY").await.status, 404);
+        assert_eq!(answered(&app, "kept", "list", "").await.text.expose(), "No key yet.");
     })
     .await;
 }
@@ -222,6 +222,18 @@ async fn the_bots_answer_once_they_hand_themselves_over() {
         let refused = tool(&app, &caller, "send_file", json!({ "path": office.join("secret") })).await;
         assert!(refused.contains("isError"), "{refused}");
         assert_eq!(*bots.0.borrow(), ["notify ready", "file report.txt"]);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn the_key_service_never_gives_a_value() {
+    on_a_session(|app, _| async move {
+        app.sessions.manager.give_secrets("kept", None, &[entry("API_KEY", "made-up-value-4242")], &Default::default()).unwrap();
+        for (action, form) in [("value", "name=API_KEY"), ("values", ""), ("list", ""), ("hide", "[]"), ("run", "name=API_KEY")] {
+            let answer = answered(&app, "kept", action, form).await;
+            assert!(!answer.text.expose().contains("4242"), "{action} gives the value");
+        }
     })
     .await;
 }

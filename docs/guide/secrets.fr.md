@@ -2,7 +2,9 @@
 
 [English](secrets.md) · [Sommaire du guide](README.fr.md)
 
-Tu peux donner une clé à une session (un token, une clé d'API, un mot de passe) sans que Claude lise jamais sa valeur. Claude ne connaît que le nom de la clé, et s'en sert par la commande `os-secret`.
+Tu peux donner une clé à une session (un token, une clé d'API, un mot de passe) sans donner sa valeur à Claude. Claude reçoit le nom de la clé, et s'en sert par la commande `os-secret`: Snowkite lance la commande avec la clé, et cache la valeur dans ce qu'elle affiche.
+
+La clé reste hors de la conversation, pas hors d'atteinte: une commande que Claude lance avec une clé peut la lire, et ce qui lit le `.env` où elle est écrite aussi. Préfère des clés à droits limités.
 
 ## Donner une clé
 
@@ -63,7 +65,7 @@ Snowkite met `os-secret` en tête du `PATH` de chaque session. Claude le lance c
 | `os-secret ask NOM --again --why "..."` | La clé reçue ne marche plus : la carte propose de la remplacer, à sa portée actuelle. |
 | `os-secret list` | Les noms des clés données, jamais leurs valeurs. |
 | `os-secret env NOM [FICHIER] [--as VAR]` | Écrit la clé dans un fichier `.env` (`.env` du dossier courant par défaut), en remplaçant sa ligne. Le fichier doit être dans un dossier où les sessions peuvent travailler. Dans un dépôt git, elle refuse un fichier que git n'ignore pas. |
-| `os-secret run NOM... -- COMMANDE...` | Lance une commande avec les clés en variables d'environnement. Leurs valeurs sont masquées dans sa sortie, une valeur sur plusieurs lignes aussi (chaque ligne de 8 caractères ou plus, sauf les lignes `-----BEGIN/END-----`). |
+| `os-secret run NOM... -- COMMANDE...` | Snowkite lance la commande avec les clés en variables d'environnement, dans le dossier et avec l'environnement où `os-secret` est appelé. Leurs valeurs sont masquées dans sa sortie, une valeur sur plusieurs lignes aussi (chaque ligne de 8 caractères ou plus, sauf les lignes `-----BEGIN/END-----`). |
 | `os-secret file NOM -- COMMANDE...` | Écrit la clé dans un fichier temporaire (600), met son chemin dans `$NOM_FILE`, lance la commande, puis efface le fichier, même en cas d'échec ou de Ctrl-C. Sortie masquée. |
 | `os-secret cookie NOM URL [--as COOKIE]` | Pose la clé comme cookie pour cette URL dans le navigateur Snowkite de la session. |
 | `os-secret auth NOM URL [--user UTILISATEUR]` | Connecte le navigateur de la session à ce site en authentification basique. La clé est `utilisateur:motdepasse`, ou le mot de passe seul avec `--user`. |
