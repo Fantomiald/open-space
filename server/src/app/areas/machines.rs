@@ -274,6 +274,22 @@ pub(crate) mod tests {
         told(screen, "machines", |message| message["machines"][0]["state"] == state).await
     }
 
+    /// The machine told online and its sessions told: the server sends the two in either order.
+    async fn online_with_sessions(screen: &mut Screen) -> Value {
+        let (mut online, mut sessions) = (None, false);
+        for _ in 0..200 {
+            let message = screen.next().await;
+            sessions |= message["t"] == "machine";
+            if message["t"] == "machines" && message["machines"][0]["state"] == "online" {
+                online = Some(message);
+            }
+            if let (Some(online), true) = (&online, sessions) {
+                return online.clone();
+            }
+        }
+        panic!("never told: the machine online and its sessions");
+    }
+
     fn on_a_world<F: Future<Output = ()>>(test: impl FnOnce(World) -> F) -> impl Future<Output = ()> {
         local(async move { test(World::new().await).await })
     }
@@ -309,9 +325,8 @@ pub(crate) mod tests {
             world.say(&master, json!({ "t": "machineLink", "address": world.machine.offer() }));
             let asked = told(&mut screen, "machines", |message| message["linking"]["code"].is_string()).await;
             assert_eq!(world.machine.approve(true).as_deref(), asked["linking"]["code"].as_str());
-            let online = in_state(&mut screen, "online").await;
+            let online = online_with_sessions(&mut screen).await;
             let id = online["machines"][0]["id"].as_str().unwrap().to_owned();
-            told(&mut screen, "machine", |_| true).await;
 
             world.say(&master, json!({ "t": "send", "sessionId": format!("{id}_s1"), "text": "go on" }));
             until("applied there", || *world.machine.held.applied.borrow() == ["go on"]).await;
@@ -319,8 +334,7 @@ pub(crate) mod tests {
             world.machine.cut();
             in_state(&mut screen, "offline").await;
             world.say(&master, json!({ "t": "machineRetry", "id": id }));
-            in_state(&mut screen, "online").await;
-            told(&mut screen, "machine", |_| true).await;
+            online_with_sessions(&mut screen).await;
 
             world.say(&master, json!({ "t": "machineRename", "id": id, "name": "Workshop" }));
             told(&mut screen, "machines", |message| message["machines"][0]["name"] == "Workshop").await;
