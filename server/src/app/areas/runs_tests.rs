@@ -174,3 +174,64 @@ async fn a_delivery_sent_again_is_the_same_run() {
     })
     .await;
 }
+
+async fn launched_pipeline(app: &Rc<App>, work: &Path) -> (String, String) {
+    let cwd = work.to_string_lossy().into_owned();
+    let member =
+        |id: &str, name: &str, after: &[&str]| json!({ "id": id, "name": name, "job": "", "command": "", "prompt": "keep writing", "model": "", "effort": "", "after": after });
+    let team = json!({ "name": "Pair", "note": "", "cwd": cwd, "permissionMode": "auto", "lead": { "name": "Nora", "prompt": "", "model": "", "effort": "" },
+        "members": [member("m1", "Ada", &[]), member("m2", "Bea", &["m1"])] });
+    let team = app.automation.teams().save(None, &team).await.expect("saved");
+    let mut input = hook(work, "Mail", "keep writing");
+    input.max_cost = Num(5.0);
+    let trigger = saved(app, input);
+    let run = app.automation.triggers().fire(&trigger.id, TriggerRunSource::Webhook, None, no_tune(), Vec::new()).await.session_id.expect("a run");
+    let (launched, said) = call(app, &run, "launch_pipeline", json!({ "id": team.id, "task": "Go" })).await;
+    assert!(launched, "{said}");
+    let pipeline = app.automation.teams().all_runs()[0].borrow().id.clone();
+    (run, pipeline)
+}
+
+fn is_there(app: &App, name: &str) -> bool {
+    app.sessions.manager.list().iter().any(|each| each.name == name)
+}
+
+#[tokio::test]
+async fn a_pipeline_keeps_the_cap_of_its_run_once_that_session_is_gone() {
+    on_an_app("12", |app, work| async move {
+        let (run, pipeline) = launched_pipeline(&app, &work).await;
+        let manager = &app.sessions.manager;
+        manager.forget(&run, None).await.unwrap();
+        app.automation.teams().start_now(&pipeline, "m2").await;
+        let late = named(&app, "Bea").id;
+        assert_eq!(manager.run_of(&late).as_deref(), Some(run.as_str()));
+        manager.session(&late).unwrap().on_spend(6.0, "", false);
+        until("the pipeline ended", || app.automation.teams().all_runs()[0].borrow().ended == Some(true)).await;
+        until("its agents closed", || ["Nora", "Ada", "Bea"].iter().all(|name| named(&app, name).state == SessionState::Closed)).await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_pipeline_past_its_runs_cap_starts_nobody() {
+    on_an_app("12", |app, work| async move {
+        let (run, pipeline) = launched_pipeline(&app, &work).await;
+        app.sessions.manager.spent_in_run(&run, 6.0);
+        app.automation.teams().start_now(&pipeline, "m2").await;
+        assert!(!is_there(&app, "Bea"), "no agent starts outside the cap");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_pipeline_the_user_reopens_past_its_runs_cap_goes_on() {
+    on_an_app("12", |app, work| async move {
+        let (run, pipeline) = launched_pipeline(&app, &work).await;
+        app.sessions.manager.spent_in_run(&run, 6.0);
+        app.automation.teams().end(&pipeline);
+        app.automation.reopen_for_user(&pipeline).await.unwrap();
+        app.automation.teams().start_now(&pipeline, "m2").await;
+        assert!(is_there(&app, "Bea"), "the user's own word lifts it");
+    })
+    .await;
+}

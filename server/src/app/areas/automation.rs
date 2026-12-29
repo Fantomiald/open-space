@@ -238,17 +238,19 @@ impl Automation {
     }
 
     fn run_of_pipeline(&self, run_id: &str) -> String {
-        let launched_in = || {
-            let manager = &self.hub.app()?.sessions.manager;
-            let run = manager.run_of(&self.teams.launcher_of(run_id)?)?;
-            manager.run_refusal(&run).is_none().then_some(run)
-        };
-        launched_in().unwrap_or_else(|| run_id.to_owned())
+        self.teams.automaton_run_of(run_id).unwrap_or_else(|| run_id.to_owned())
+    }
+
+    pub async fn reopen_for_user(&self, run_id: &str) -> Result<(), String> {
+        let spent = |run: String| self.hub.app()?.sessions.manager.run_refusal(&run);
+        if self.teams.automaton_run_of(run_id).and_then(spent).is_some() {
+            self.teams.leave_automaton_run(run_id);
+        }
+        self.teams.reopen(run_id).await
     }
 
     pub fn end_launched_by(&self, run: &str) {
-        let Some(app) = self.hub.app() else { return };
-        let launched = |id: &str| self.teams.launcher_of(id).and_then(|session| app.sessions.manager.run_of(&session)).as_deref() == Some(run);
+        let launched = |id: &str| self.teams.automaton_run_of(id).as_deref() == Some(run);
         let ids: Vec<String> = self.teams.all_runs().iter().filter(|run| run.borrow().ended != Some(true)).map(|run| run.borrow().id.clone()).collect();
         for id in ids.iter().filter(|id| launched(id)) {
             self.teams.end(id);
@@ -580,7 +582,7 @@ impl Area for Automation {
                 }
             }
             M::ReopenTeamRun { run_id } => {
-                if let Err(text) = teams.reopen(&run_id).await {
+                if let Err(text) = self.reopen_for_user(&run_id).await {
                     self.hub.send(&from.page, OwnMessage::Toast { kind: ToastKind::Error, text, r#ref: None, back: None });
                 }
             }

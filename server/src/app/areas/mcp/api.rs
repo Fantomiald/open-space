@@ -695,9 +695,10 @@ impl OpenSpaceApi for Api {
 
     fn launch_team<'a>(&'a self, id: &'a str, task: &'a str, account: Option<&'a str>, choices: Vec<LaunchChoice>, by_run: Option<&'a str>) -> ApiFuture<'a, TeamRun> {
         let teams = self.app().automation.teams();
+        let automaton_run = by_run.and_then(|session| self.manager().run_of(session));
         async move {
             let run = match by_run {
-                Some(session) => teams.launch_from(session, id, task, account, &choices).await?,
+                Some(_) => teams.launch_from(automaton_run, id, task, account, &choices).await?,
                 None => teams.launch(id, task, account, &choices, false, None).await?,
             };
             let run = run.borrow().clone();
