@@ -15,6 +15,7 @@ pub mod run;
 pub mod shell_runs;
 #[cfg(test)]
 mod tests;
+pub mod work;
 
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};

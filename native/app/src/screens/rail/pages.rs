@@ -199,6 +199,7 @@ pub(super) fn page_icon(page: &RailPage) -> El {
     match page {
         RailPage::Pipelines => icons::pipeline(),
         RailPage::Automata => icons::automaton(),
+        RailPage::Work => icons::pull_request(),
         RailPage::Tools => icons::mcp(),
         RailPage::Mods => icons::mods(),
         _ => icons::dashboard(),

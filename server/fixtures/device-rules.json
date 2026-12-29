@@ -744,6 +744,9 @@
     "wake": [
       "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
     ],
+    "work": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
     "writeFile": [
       "1 000000000000000000000000ffffffffffffffffffffffff"
     ],
@@ -1034,6 +1037,9 @@
     ],
     "trustNeeded": [
       "========="
+    ],
+    "workItems": [
+      "--------="
     ],
     "workerStatus": [
       "========="

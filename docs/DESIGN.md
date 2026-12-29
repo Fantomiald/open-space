@@ -384,6 +384,9 @@ Refait le 23/12 (maquette `~/Futur/open-space-pro-maquettes/git-autopilote/`), �
 - **Réglages > Commits et PR**: proposer un message, modèle de rédaction, style, consignes, brouillon par défaut, relecture avant d'ouvrir, fusion par défaut. Le template de pull request du dépôt est repris par le texte proposé.
 - **Pas de mot de trop**: un check déjà rouge sur main est dit tel, sans case; un commentaire d'un inconnu porte « Pas dans l'équipe du dépôt ».
 
+### PR et issues (29/12)
+`WorkPage.tsx`, `.cp-work` (dans `redesign-automata.css`, la famille des Automates). Une liste à gauche (À relire, Mes PR, Issues; filtre par mot et par dépôt), le détail en carte à droite avec **un seul bouton principal**: ouvrir une session, le texte déjà écrit et le bon dossier choisi. Rien ne part sans l'utilisateur. Une session déjà liée se voit sur la ligne et dans le détail. Une forge qui ne répond pas est dite en une ligne au-dessus, le reste s'affiche.
+
 ### Recherche dans les fichiers (29/12)
 `ProjectSearch.tsx`, même cadre et mêmes lignes que ⌘K (`.cp-find`): ⌘P par nom, ⌘⇧F par contenu, Tab passe de l'un à l'autre sans perdre ce qui est tapé. Le contenu est groupé par fichier, le nom reste collé en haut. Une loupe dans l'en-tête des fichiers et deux actions de ⌘K y mènent.
 

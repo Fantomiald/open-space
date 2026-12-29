@@ -148,6 +148,8 @@ pub enum ClientMessage {
     },
     SuggestRoots,
     Forges,
+    /// the pull requests and issues of every repository that wait for the user
+    Work,
     CheckSetup,
     TestNotification,
     /// stops watching a session's pull request

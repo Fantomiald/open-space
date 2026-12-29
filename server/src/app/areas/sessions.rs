@@ -35,6 +35,8 @@ use crate::files::guard::attachments::{SHOWN_EXTENSIONS, attachments_folder};
 use crate::files::guard::hidden::{hidden_paths, is_hidden_path};
 use crate::files::guard::paths::resolve_inside;
 use crate::files::guard::uploads::uploads_folder;
+use crate::git::changes::forges::FORGES;
+use crate::git::changes::work::placed;
 use crate::i18n::st;
 use crate::keys::secrets::{KeyConsent, SecretStore};
 use crate::scripts::shell::{Shell, ShellRunner};
@@ -309,6 +311,18 @@ impl Area for Sessions {
             M::Directories { .. } => {
                 let directories = manager.directories().await;
                 reply(OwnMessage::Directories { directories });
+            }
+            M::Work => {
+                let Some(app) = self.hub.app() else { return Ok(None) };
+                let (hub, page) = (self.hub.clone(), from.page.clone());
+                // the forges take a while: what the page asks meanwhile does not wait for them
+                spawn_local(async move {
+                    let forges = app.accounts.forges();
+                    let (mut items, failed) = forges.work().await;
+                    placed(&mut items, &app.sessions.manager.directories().await);
+                    let on = FORGES.into_iter().filter(|forge| forges.is_on(forge)).collect();
+                    hub.send(&page, OwnMessage::WorkItems { items, forges: on, failed });
+                });
             }
             M::Search { id, query } => reply(OwnMessage::SearchResults { id, hits: manager.search(&query), query }),
             M::Changes { session_id } => {

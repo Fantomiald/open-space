@@ -20,6 +20,7 @@ pub struct Dictionary {
     pub onboarding: Onboarding,
     pub recap: Recap,
     pub computer: Computer,
+    pub work: Work,
     pub link: Link,
     pub offline: Offline,
 }
@@ -12350,6 +12351,192 @@ impl ComputerGuideWhy {
             _ => None,
         }
     }
+}
+
+pub struct Work {
+    pub title: &'static str,
+    pub lists: WorkLists,
+    pub lists_label: &'static str,
+    pub search: &'static str,
+    pub all_repos: &'static str,
+    pub repos: &'static str,
+    pub refresh: &'static str,
+    pub reading: &'static str,
+    pub empty: WorkEmpty,
+    pub empty_text: WorkEmptyText,
+    pub no_match: &'static str,
+    pub no_match_text: &'static str,
+    pub off: &'static str,
+    pub off_text: &'static str,
+    pub open_settings: &'static str,
+    pub failed: fn(&str) -> String,
+    pub states: WorkStates,
+    pub checks: WorkChecks,
+    pub review: WorkReview,
+    pub conflicts: &'static str,
+    pub facts: WorkFacts,
+    pub files: fn(f64) -> String,
+    pub comments: fn(f64) -> String,
+    pub no_text: &'static str,
+    pub sessions: &'static str,
+    pub start: WorkStart,
+    pub not_here: &'static str,
+    pub see: fn(&str) -> String,
+    pub copy: &'static str,
+    pub back: &'static str,
+    pub ask: WorkAsk,
+}
+
+pub struct WorkLists {
+    pub review: &'static str,
+    pub mine: &'static str,
+    pub issues: &'static str,
+}
+
+impl WorkLists {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "review" => Some(self.review),
+            "mine" => Some(self.mine),
+            "issues" => Some(self.issues),
+            _ => None,
+        }
+    }
+}
+
+pub struct WorkEmpty {
+    pub review: &'static str,
+    pub mine: &'static str,
+    pub issues: &'static str,
+}
+
+impl WorkEmpty {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "review" => Some(self.review),
+            "mine" => Some(self.mine),
+            "issues" => Some(self.issues),
+            _ => None,
+        }
+    }
+}
+
+pub struct WorkEmptyText {
+    pub review: &'static str,
+    pub mine: &'static str,
+    pub issues: &'static str,
+}
+
+impl WorkEmptyText {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "review" => Some(self.review),
+            "mine" => Some(self.mine),
+            "issues" => Some(self.issues),
+            _ => None,
+        }
+    }
+}
+
+pub struct WorkStates {
+    pub open: &'static str,
+    pub draft: &'static str,
+}
+
+impl WorkStates {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "open" => Some(self.open),
+            "draft" => Some(self.draft),
+            _ => None,
+        }
+    }
+}
+
+pub struct WorkChecks {
+    pub success: &'static str,
+    pub failure: &'static str,
+    pub pending: &'static str,
+}
+
+impl WorkChecks {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "success" => Some(self.success),
+            "failure" => Some(self.failure),
+            "pending" => Some(self.pending),
+            _ => None,
+        }
+    }
+}
+
+pub struct WorkReview {
+    pub approved: &'static str,
+    pub changes_requested: &'static str,
+}
+
+impl WorkReview {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "approved" => Some(self.approved),
+            "changes_requested" => Some(self.changes_requested),
+            _ => None,
+        }
+    }
+}
+
+pub struct WorkFacts {
+    pub repo: &'static str,
+    pub branch: &'static str,
+    pub author: &'static str,
+    pub files: &'static str,
+    pub updated: &'static str,
+    pub labels: &'static str,
+}
+
+impl WorkFacts {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "repo" => Some(self.repo),
+            "branch" => Some(self.branch),
+            "author" => Some(self.author),
+            "files" => Some(self.files),
+            "updated" => Some(self.updated),
+            "labels" => Some(self.labels),
+            _ => None,
+        }
+    }
+}
+
+pub struct WorkStart {
+    pub review: &'static str,
+    pub mine: &'static str,
+    pub issues: &'static str,
+}
+
+impl WorkStart {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "review" => Some(self.review),
+            "mine" => Some(self.mine),
+            "issues" => Some(self.issues),
+            _ => None,
+        }
+    }
+}
+
+pub struct WorkAsk {
+    pub review: fn(f64, &str, &str) -> String,
+    pub mine: fn(f64, &str, &str) -> String,
+    pub issues: fn(f64, &str, &str) -> String,
 }
 
 pub struct Link {

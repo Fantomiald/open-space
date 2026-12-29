@@ -27,7 +27,7 @@ fn sends() -> Vec<(&'static str, bool)> {
         saveKey replaceKey deleteKey saveMessenger deleteMessenger testMessenger relinkMessenger agentRoles externalMcp search costs deviceOffer \
         accessRetry deviceOfferCancel deviceDecide deviceRename deviceRevoke deviceRevokeAll machineLink machineLinkCancel machineRename machineRemove \
         machineRetry computer computerAnswer computerStop computerForget tools addTool addServer removeServer connection nameConnection serverLogin serverLoginCancel serverLogout installMod \
-        updateMod connectMod disconnectMod modCall linkTriggerKeys simulator simulatorInput simulatorApp simulatorSettings";
+        updateMod connectMod disconnectMod modCall linkTriggerKeys simulator simulatorInput simulatorApp simulatorSettings work";
     let decided = |list: &'static str, may: bool| list.split_whitespace().map(move |kind| (kind, may));
     decided(allowed, true).chain(decided(refused, false)).collect()
 }
@@ -113,7 +113,7 @@ fn sees() -> Vec<(&'static str, &'static str)> {
     let send = "session forgotten ev aside partial log commands folderCommands models directories folderInfo trustNeeded quota branches changes paths \
         conversations workerStatus limitQuestions toast browser folder file textFound inspection took terminalTabs terminalOpened terminalOutput rewindPreview git gitStale gitFiles gitDone pr prFiles";
     let redact = "hello claude preferences";
-    let deny = "absence deviceScope push rootSuggestions setup forges terminals crew agents claudeUpdate agentUpdate claudeAccount accounts appUpdate notes note \
+    let deny = "absence deviceScope push rootSuggestions setup forges workItems terminals crew agents claudeUpdate agentUpdate claudeAccount accounts appUpdate notes note \
         noteMatches automata automatonLog automatonEvents triggers teams teamError keys triggerError agentRoles searchResults costs mods modCreated \
         modEnv modStore logs logEntry devices machines machine machineCut places computer computerApps modAnswer tools simulator simulatorDevices simulatorElements simulatorSupport \
         androidSupport simulatorApp simulatorSettings simulatorLog installedApps iosFolders";

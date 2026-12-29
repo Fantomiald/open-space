@@ -112,7 +112,7 @@ export interface Toast { id: number; kind: 'info' | 'success' | 'error'; text: s
 /** What the palette or the "new session" dialog starts with. */
 /** What the launcher starts with: a command in its field, someone of the crew to take it (a click on a visitor). */
 /** `resumeIn`: the launcher opens on that folder's conversations (/resume); `folder`: the folder it starts in (a project's +) */
-export type AddonsPage = 'tools' | 'mods';
+export type AddonsPage = 'tools' | 'mods' | 'work';
 /** `machine`: the computer `folder` or `resumeIn` is on (none: this one) */
 export interface AttachedFile { name: string; url: string }
 /** A message of the user's that goes back in the field. */

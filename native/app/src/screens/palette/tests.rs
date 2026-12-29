@@ -812,7 +812,7 @@ fn a_shortcut_is_set_by_its_keys_and_put_back() {
     assert!(!bench.listens());
     assert_eq!(bench.saved(), Some(json!({ "shortcuts": { "search": "Mod+o" } })));
     assert!(!bench.is_open());
-    bench.hears(&json!({ "t": "preferences", "preferences": { "roots": ["/work"], "journalFolder": "~/Journal", "shortcuts": { "search": "Mod+p" } } }));
+    bench.hears(&json!({ "t": "preferences", "preferences": { "roots": ["/work"], "journalFolder": "~/Journal", "shortcuts": { "search": "Mod+o" } } }));
     bench.click("shortcut-search-reset");
     assert_eq!(bench.saved(), Some(json!({ "shortcuts": {} })));
     assert!(!bench.there("shortcut-search-reset"));

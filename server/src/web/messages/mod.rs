@@ -210,6 +210,7 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
         "preferences" => M::Preferences { preferences: Box::new(preferences()) },
         "suggestRoots" => M::SuggestRoots,
         "forges" => M::Forges,
+        "work" => M::Work,
         "checkSetup" => M::CheckSetup,
         "testNotification" => M::TestNotification,
         "onboard" => M::Onboard { preferences: Box::new(over_the_defaults(home, &preferences())?) },

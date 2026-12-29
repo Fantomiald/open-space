@@ -1034,6 +1034,56 @@ pub struct Ticket {
     pub url: String,
 }
 
+words! { enum WorkKind { Pull = "pull", Issue = "issue" } }
+words! { enum WorkList { Review = "review", Mine = "mine", Issues = "issues" } }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkLabel {
+    pub name: String,
+    pub color: String,
+}
+
+/// A pull request or an issue that waits for the user on a forge, whatever its repository.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkItem {
+    pub forge: Forge,
+    pub host: String,
+    pub repo: String,
+    pub number: Num,
+    pub kind: WorkKind,
+    pub lists: Vec<WorkList>,
+    pub title: String,
+    pub url: String,
+    pub author: String,
+    pub state: PullRequestState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    pub added: Num,
+    pub removed: Num,
+    pub files: Num,
+    pub checks: ChecksState,
+    pub review: ReviewState,
+    pub conflicts: bool,
+    pub comments: Num,
+    pub labels: Vec<WorkLabel>,
+    pub body: String,
+    pub updated_at: Num,
+    /// where the repository is on this computer
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+}
+
+/// A forge that could not be read.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkFailure {
+    pub forge: Forge,
+    pub host: String,
+    pub why: String,
+}
+
 /// A pull request linked to a session.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

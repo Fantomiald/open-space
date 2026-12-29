@@ -174,6 +174,7 @@ fn computer_sees(message: &OwnMessage) -> Sees {
         | M::RootSuggestions { .. }
         | M::Setup { .. }
         | M::Forges { .. }
+        | M::WorkItems { .. }
         | M::Terminals { .. } => Sees::Deny,
         M::Absence { .. } | M::Crew { .. } | M::Agents { .. } | M::Machines { .. } | M::Machine(_) | M::MachineCut { .. } => Sees::Deny,
         // its places and what waits for one (titles of its runs): the limit is this computer's setting

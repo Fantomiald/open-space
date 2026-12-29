@@ -296,7 +296,7 @@ fn phone_sees(message: &OwnMessage) -> Sees {
         M::Accounts { .. } | M::Logs { .. } | M::LogEntry { .. } => Sees::Deny,
         M::TerminalTabs { .. } | M::TerminalOpened { .. } | M::TerminalOutput { .. } => Sees::Deny,
         // the forges' CLI and the accounts they are signed in to: Settings > Connections, the computer's only
-        M::Forges { .. } | M::Setup { .. } => Sees::Deny,
+        M::Forges { .. } | M::WorkItems { .. } | M::Setup { .. } => Sees::Deny,
         M::RewindPreview { .. } => Sees::With(DevicePermission::Branches),
         // the user's MCP servers and the accounts signed in to them, what a mod was answered, the apps of the Mac agreed
         // to for good: the computer's

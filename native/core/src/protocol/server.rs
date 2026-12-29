@@ -168,6 +168,14 @@ pub enum Message {
         cli: WorkerCli,
         update: ClaudeUpdate,
     },
+    WorkItems {
+        #[serde(default)]
+        items: Vec<WorkItem>,
+        #[serde(default)]
+        forges: Vec<Forge>,
+        #[serde(default)]
+        failed: Vec<WorkFailure>,
+    },
     Forges {
         #[serde(default)]
         forges: Vec<ForgeStatus>,

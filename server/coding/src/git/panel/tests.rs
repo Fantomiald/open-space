@@ -436,6 +436,7 @@ async fn a_push_the_project_refuses_names_the_other_remote() {
     let why = refused.why.unwrap();
     assert!(why.contains("git config remote.pushDefault fork"), "{why}");
 }
+
 #[tokio::test]
 async fn a_pull_request_names_the_ticket_of_its_session() {
     let lab = lab();

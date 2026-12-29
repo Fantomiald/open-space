@@ -437,6 +437,7 @@ const client = {
   onboard: [{ t: 'onboard', preferences: fullPreferences }, { t: 'onboard', preferences: barePreferences }],
   suggestRoots: [{ t: 'suggestRoots' }],
   forges: [{ t: 'forges' }],
+  work: [{ t: 'work' }],
   checkSetup: [{ t: 'checkSetup' }],
   testNotification: [{ t: 'testNotification' }],
   pullRequest: [
@@ -934,6 +935,16 @@ const server = {
   forges: [
     { t: 'forges', machine: machineId, forges: [{ forge: 'github', cli: 'gh', version: '2.105.0', accounts: [{ host: 'github.com', user: 'sam' }], error: 'signed out' }] },
     { t: 'forges', forges: [{ forge: 'gitea', cli: 'gt', accounts: [] }] },
+  ],
+  workItems: [
+    {
+      t: 'workItems', machine: machineId, forges: ['github'], failed: [{ forge: 'gitlab', host: 'gitlab.com', why: 'signed out' }],
+      items: [{
+        forge: 'github', host: 'github.com', repo: 'acme/app', number: 12, kind: 'pull', lists: ['review'], title: 'Fix the button', url: 'https://github.com/acme/app/pull/12', author: 'lea', state: 'open', branch: 'fix', base: 'main',
+        added: 3, removed: 1, files: 1, checks: 'success', review: 'none', conflicts: false, comments: 0, labels: [{ name: 'bug', color: '#d73a4a' }], body: 'Why', updatedAt: at, folder: cwd,
+      }],
+    },
+    { t: 'workItems', forges: [], failed: [], items: [] },
   ],
   terminals: [{ t: 'terminals', machine: machineId, choices: [{ id: 'git-bash', name: 'Git Bash', path: 'C:\\Git\\bin\\bash.exe' }] }, { t: 'terminals', choices: [] }],
   terminalTabs: [
