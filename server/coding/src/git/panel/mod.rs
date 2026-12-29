@@ -16,6 +16,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use futures_util::future::{LocalBoxFuture, join_all};
+use shared::lists::tickets::with_ticket;
 use shared::types::{Forge, GitAction, GitFile, GitOutcome, GitRange, GitRemote, GitRepo, GitState, GitStyle, Num, ReviewEnd, ReviewPoint, SessionInfo, SessionState, SuggestFor};
 use tokio::task::spawn_local;
 
@@ -166,6 +167,11 @@ pub fn read_points(raw: &Value) -> Vec<ReviewPoint> {
             })
         })
         .collect()
+}
+
+/// The page of a repository on its forge.
+fn address_of(remote: &GitRemote) -> String {
+    format!("https://{}/{}", remote.host, remote.repo)
 }
 
 /// The first line of an answer without what a model puts around a title.
@@ -619,6 +625,7 @@ impl GitPanel {
 
     async fn suggest(&self, session: &SessionInfo, root: &str, names: &[String], what: SuggestFor) -> GitOutcome {
         let repo = read_repo(root, Whose { mine: None, others: None }, base_for(session, root)).await;
+        let address = repo.remote.as_ref().map(address_of).unwrap_or_default();
         let commit = what == SuggestFor::Commit;
         let files = if commit {
             repo.files.into_iter().filter(|file| names.contains(&file.path)).collect()
@@ -659,7 +666,7 @@ impl GitPanel {
         if commit {
             return GitOutcome { text: Some(line), ..done() };
         }
-        let body = text::trim(rest).to_owned();
+        let body = with_ticket(text::trim(rest), session.ticket.as_ref(), &address);
         GitOutcome { title: Some(line), text: Some(body), ..done() }
     }
 
@@ -678,6 +685,7 @@ impl GitPanel {
         if !pushed.ok {
             return Ok(pushed);
         }
+        let body = &with_ticket(body, session.ticket.as_ref(), &address_of(&remote));
         let url = match self.request_of(root, &remote, &branch).await? {
             Some(url) => url,
             None => self.request(root, &remote, &NewRequest { base: &base, head: &branch, title, body, draft }).await?,

@@ -60,6 +60,7 @@ const fullOptions: Full<SessionOptions> = {
   cwd, model: 'opus', effort: 'high', ultracode: true, fastMode: false, permissionMode: 'plan', name: 'Alpha', text: 'hello', images: [image], files: [upload],
   trust: 'folder', resumeId: otherId, isolate: { base: 'main' }, account: 'work', agent: 'developer', background: 'pipeline', provider: 'codex', providerModel: 'gpt-5', ref: 'ref-1',
   providerOptions: { effort: 'high' },
+  ticket: { key: 'PROJ-3', title: 'Round the total', url: 'https://acme.atlassian.net/browse/PROJ-3' },
 };
 
 // ── Settings ────────────────────────────────────────────────────────────────
@@ -668,7 +669,7 @@ const fullSession: Full<SessionInfo> = {
   remote: { url: 'https://claude.ai/code/session_abc', state: 'connected' },
   chrome: { url: 'https://example.com/', title: 'Example', at, picture: { name: 'abc.png', url: 'https://example.com/', at } },
   suggestion: 'Run the tests.', accountsBrowser: 'chrome', account: 'work', provider: 'codex', providerConversations: { codex: 'conversation-1' }, providerSeen: { claude: 3, codex: 5 },
-  providerModels: { codex: 'gpt-5' }, providerOptions: { codex: { effort: 'high' } },
+  providerModels: { codex: 'gpt-5' }, providerOptions: { codex: { effort: 'high' } }, ticket: { key: 'PROJ-3', title: 'Round the total', url: 'https://acme.atlassian.net/browse/PROJ-3' },
   agentOptions: [{ id: 'effort', name: 'Effort', category: 'thought_level', current: 'high', values: [{ id: 'high', name: 'High', description: 'thinks more' }] }],
   commands: [{ name: 'review', description: 'Review the changes', argumentHint: '[branch]', aliases: ['r'] }], limitOrigin: { agent: 'claude', backAt: at }, agentLimits: { codex: at },
   pendingHandoff: { from: 'claude', since: 4 }, pendingSwitch: { to: 'codex', reason: 'limit' }, accountChosen: true,

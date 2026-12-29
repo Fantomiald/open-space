@@ -24,6 +24,7 @@ import type { AppLog, InstalledApp, SimulatorApp, SimulatorAppAction } from './s
 import type { SimulatorSettings, SimulatorSettingsAction } from './simulator-settings.ts';
 import type { ScreenElement, SimulatorAction, SimulatorDevice, SimulatorInput, SimulatorState, AndroidSupport, SimulatorSupport } from './simulator.ts';
 import type { PathEntry, TextPlace } from './file-mentions.ts';
+import type { Ticket } from './tickets.ts';
 import type { ClaudeDefaults, ClaudeSettings } from './claude-settings.ts';
 import type { Language } from './i18n.ts';
 import type { ShortcutAction } from './shortcuts.ts';
@@ -490,6 +491,8 @@ export interface SessionInfo {
   dismissedPending?: string[];
   /** what git says its folder holds that is not committed or not pushed (server/coding/src/git/worktrees/pending_git.rs); absent: nothing, or not a repository */
   git?: GitPending;
+  /** what it was started for */
+  ticket?: Ticket;
   /** the pull requests its agent linked (link_pull_request, server/coding/src/git/changes/forges.rs), oldest first; absent: none */
   pullRequests?: PullRequestLink[];
   repo?: CodeRepo;
@@ -791,6 +794,8 @@ export interface SessionOptions {
   ref?: string;
   /** that agent's own options for this session, by id (effort, speed…) */
   providerOptions?: Record<string, string>;
+  /** what it is started for: named by its branch and its pull request */
+  ticket?: Ticket;
 }
 
 /** A Claude Code conversation found on disk for a folder, that a new session can go on with. updatedAt: ms. */

@@ -1,5 +1,6 @@
 // The browser-side state of Snowkite: connection, sessions, the log of the followed session,
 // slash commands and UI selection. Server messages go through `receive`; user actions through the `send` set by net/connection.ts.
+import type { Ticket } from '../../shared/tickets.ts';
 import type { Absence } from '../../shared/absence.ts';
 import { justReturned, resumeFrom, userHere } from '../lib/touch.ts';
 import { recapOf, worthOpening } from './recap.ts';
@@ -117,7 +118,7 @@ export interface AttachedFile { name: string; url: string }
 /** A message of the user's that goes back in the field. */
 export interface OwnMessage { text: string; attached: readonly AttachedFile[] }
 
-export interface NewSessionDraft { command?: string; resumeIn?: string; folder?: string; section?: string; machine?: string }
+export interface NewSessionDraft { command?: string; resumeIn?: string; folder?: string; section?: string; machine?: string; ticket?: Ticket }
 
 export type ProjectSearchMode = 'files' | 'text';
 /** What the session panel shows under its header: the conversation, what the session changed, its browser, or one of the views of Claude Code. */

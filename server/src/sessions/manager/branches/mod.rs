@@ -14,6 +14,7 @@ mod tests;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use shared::lists::tickets::branch_start;
 use shared::types::{FolderCode, FolderRepo, MergeProblem, MergeState, OfficeEvent, SessionInfo, SessionState, WorktreeInfo};
 use tokio::task::spawn_local;
 
@@ -103,7 +104,9 @@ impl SessionManager {
         let note = BranchNote { name: Some(info.name.clone()), sub: Some(repo.sub.clone()), conversation: Some(info.id.clone()), ..BranchNote::default() };
         let chosen = self.deps.worktree_choices();
         let about = tag.map_or(about, String::as_str);
-        let new = NewBranch { main_root: Path::new(&repo.root), name: &info.name, about, base: &base, note, prefix: &chosen.prefix, folder: &chosen.folder };
+        let about = info.ticket.as_ref().map(|ticket| ticket.title.as_str()).filter(|title| !title.is_empty()).unwrap_or(about);
+        let prefix = format!("{}{}", chosen.prefix, info.ticket.as_ref().map(branch_start).unwrap_or_default());
+        let new = NewBranch { main_root: Path::new(&repo.root), name: &info.name, about, base: &base, note, prefix: &prefix, folder: &chosen.folder };
         let made = create_worktree(new).await.map_err(|error| error.0)?;
         let root = made.root.to_string_lossy().into_owned();
         let worktree = WorktreeInfo { branch: made.branch, base, root, main_root: repo.root, home: info.cwd, status: None, can_pr: None, borrowed: false, merge: None };

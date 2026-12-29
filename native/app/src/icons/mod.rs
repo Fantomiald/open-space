@@ -58,6 +58,7 @@ icons! {
     diff "file-diff",
     columns "columns-2",
     space "space",
+    ticket "ticket",
     panel_right "panel-right",
     overview "square-menu",
     failed "circle-x",

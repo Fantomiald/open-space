@@ -390,6 +390,7 @@ const PULL_REQUEST: Shape = Object(&[
     ("watched", Must, Bool),
     ("checkedAt", Must, Num),
 ]);
+const TICKET: Shape = Object(&[("key", Must, Str), ("title", Must, Str), ("url", Must, URL)]);
 const CODE_REPO: Shape = Object(&[("root", Must, Str), ("main", Must, Str), ("branch", May, Str)]);
 const MANUAL: Shape = Object(&[("tags", May, Yes), ("section", May, Yes), ("added", May, STRS), ("removed", May, STRS)]);
 const QUEUED_RELAY: Shape = Object(&[("from", Must, AGENT), ("since", Must, Nullable(&Num))]);
@@ -626,6 +627,7 @@ const SESSION_FIELDS: Shape = Object(&[
     ("dismissedPending", May, STRS),
     ("git", May, GIT),
     ("pullRequests", May, Each(&PULL_REQUEST)),
+    ("ticket", May, TICKET),
     ("repo", May, CODE_REPO),
     ("firstMessage", May, Str),
     ("manual", May, MANUAL),

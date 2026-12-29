@@ -40,6 +40,8 @@ partial!(
         provider_model: String,
         r#ref: String,
         provider_options: BTreeMap<String, String>,
+        /// what it is started for
+        ticket: Ticket,
     }
 );
 

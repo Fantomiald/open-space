@@ -31,7 +31,7 @@ pub use super::teams::NoticeKind as ToastKind;
 use super::workspace::{self, Notice};
 use super::{Effects, State};
 use super::{list, teams};
-use crate::protocol::{Absence, Background, FolderCode, InspectView, Inspection, LogLevel, NoteFile, NoteMatch, SearchHit, Secret, Session, SessionOptions, Trust};
+use crate::protocol::{Absence, Background, FolderCode, InspectView, Inspection, LogLevel, NoteFile, NoteMatch, SearchHit, Secret, Session, SessionOptions, Ticket, Trust};
 use crate::words::t;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -208,6 +208,8 @@ pub struct NewSessionDraft {
     pub folder: Option<String>,
     pub section: Option<String>,
     pub machine: Option<String>,
+    /// what the session is for
+    pub ticket: Option<Ticket>,
 }
 
 /// The session asked of a machine and not there yet.

@@ -416,7 +416,7 @@ pub(super) fn poll(app: &mut Snowkite, tx: &mut Tx) -> bool {
     for (of, id, wish) in wishes {
         match wish {
             Wish::Connect => connect::open(app, &id, Some(&of), tx),
-            Wish::Draft(text) => app.act(tx, |desk| desk.open_new_session(Some(NewSessionDraft { command: Some(text), ..NewSessionDraft::default() }))),
+            Wish::Draft(text, ticket) => app.act(tx, |desk| desk.open_new_session(Some(NewSessionDraft { command: Some(text), ticket, ..NewSessionDraft::default() }))),
         }
     }
     changed

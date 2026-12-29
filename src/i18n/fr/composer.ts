@@ -134,6 +134,8 @@ export const composer = {
   launcher: {
     inSection: (section: string) => `Dans la section ${section}`,
     leaveSection: 'Ne pas la ranger',
+    onTicket: (key: string) => `Pour ${key}`,
+    leaveTicket: 'Retirer le ticket',
     label: 'Nouvelle session',
     close: 'Fermer (Échap)',
     replaces: (name: string) => `Six fenêtres ouvertes: la nouvelle session prendra la place de ${name}.`,

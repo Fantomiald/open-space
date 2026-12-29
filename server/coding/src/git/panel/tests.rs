@@ -436,3 +436,23 @@ async fn a_push_the_project_refuses_names_the_other_remote() {
     let why = refused.why.unwrap();
     assert!(why.contains("git config remote.pushDefault fork"), "{why}");
 }
+#[tokio::test]
+async fn a_pull_request_names_the_ticket_of_its_session() {
+    let lab = lab();
+    on_github(&lab);
+    lab.wrote("a.txt", "two\n");
+    {
+        let mut world = lab.world.borrow_mut();
+        (world.reaches, world.listed) = (true, "[]".to_owned());
+        world.answer = Some("Title\n\n- what changes".to_owned());
+        let url = "https://github.com/acme/web/issues/157".to_owned();
+        world.sessions.first_mut().unwrap().ticket = Some(shared::types::Ticket { key: "#157".to_owned(), title: "Two".to_owned(), url });
+    }
+    let suggest = GitAction::Suggest { root: lab.root.clone(), files: Vec::new(), r#for: SuggestFor::PullRequest };
+    assert_eq!(lab.act(suggest).await.text.as_deref(), Some("- what changes\n\nCloses #157"));
+    let commit = GitAction::Commit { root: lab.root.clone(), message: "two".to_owned(), files: vec!["a.txt".to_owned()], push: false, branch: Some("two".to_owned()) };
+    assert!(lab.act(commit).await.ok);
+    assert!(lab.act(GitAction::Open { root: lab.root.clone(), title: "Two".to_owned(), body: "Why".to_owned(), draft: false }).await.ok);
+    let made = lab.world.borrow().gh.last().unwrap().clone();
+    assert!(made.contains(&"Why\n\nCloses #157".to_owned()), "{made:?}");
+}

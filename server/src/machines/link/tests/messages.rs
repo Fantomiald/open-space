@@ -100,7 +100,7 @@ fn the_full_session_has_every_field_a_machine_may_send() {
         told_shared_browser, told_chrome, told_secrets, told_workers, signed_out, unread, files_moved_on,
         fork_at, checkpoint_from, left_conversations, rewound, versions,
         r#ref, fork_of, claude_version, compacting, quiet_from, effort, ultracode, fast_mode, fast_mode_blocked, introduced_as, tags, suggested_tag, title, untrusted,
-        pending, dismissed_pending, git, pull_requests, repo, first_message, manual, auto_tag, resting, queued, busy_since, remote_session, secrets, inherited_secrets,
+        pending, dismissed_pending, git, pull_requests, ticket, repo, first_message, manual, auto_tag, resting, queued, busy_since, remote_session, secrets, inherited_secrets,
         project, workers, background, scheduled, paused_until, paused_crons, last_words, result, error, seen_seq, conversation_id, context, agent_cost_usd, cache,
         remote, chrome, suggestion, accounts_browser, account, provider, provider_conversations, provider_seen, provider_models, provider_options, agent_options,
         commands, limit_origin, agent_limits, pending_handoff, pending_switch, worktree, checkout, told_place, agent, run_end, role, allowed_tools, restrict,
@@ -109,7 +109,7 @@ fn the_full_session_has_every_field_a_machine_may_send() {
         ($($field:ident),*) => { $(assert!($field.is_some(), stringify!($field));)* };
     }
     given!(r#ref, fork_of, claude_version, compacting, quiet_from, effort, ultracode, fast_mode, fast_mode_blocked, introduced_as, tags, suggested_tag, title, untrusted);
-    given!(pending, dismissed_pending, git, pull_requests, repo, first_message, manual, auto_tag, resting, queued, busy_since, remote_session, secrets, inherited_secrets);
+    given!(pending, dismissed_pending, git, pull_requests, ticket, repo, first_message, manual, auto_tag, resting, queued, busy_since, remote_session, secrets, inherited_secrets);
     given!(project, workers, background, scheduled, paused_until, paused_crons, last_words, result, error, seen_seq, conversation_id, context, agent_cost_usd, cache);
     given!(remote, chrome, suggestion, accounts_browser, account, provider, provider_conversations, provider_seen, provider_models, provider_options, agent_options);
     given!(fork_at, checkpoint_from, left_conversations, rewound, versions);

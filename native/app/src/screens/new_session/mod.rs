@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use rune::{Cx, El, TextEdit, Tx};
 use serde_json::json;
-use snowkite_core::protocol::{ClientMessage, Effort, PermissionMode};
+use snowkite_core::protocol::{ClientMessage, Effort, PermissionMode, Ticket};
 use snowkite_core::rules::providers::{Capability, provider_can};
 use snowkite_core::state::desk::{self, NewSessionDraft, ToastKind};
 use snowkite_core::state::store::{Connection, drafts::LAUNCHER_DRAFT};
@@ -65,6 +65,8 @@ struct Chosen {
     isolated: For<bool>,
     base: For<String>,
     all_shown: bool,
+    /// what the session is for
+    ticket: Option<Ticket>,
 }
 
 /// A question for the server that waits for the typing to rest.
@@ -379,6 +381,7 @@ fn take_request(app: &mut Snowkite, draft: NewSessionDraft, tx: &mut Tx) {
     }
     if let Some(command) = draft.command.filter(|command| !command.is_empty()) {
         write(app, &command, tx);
+        app.new_session.chosen.ticket = draft.ticket;
     }
     tx.focus_when_shown(FIELD, false);
     app.act(tx, |desk| desk.open_new_session(None));

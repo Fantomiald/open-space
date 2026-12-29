@@ -21,7 +21,7 @@ fn strings(json: &Value) -> Vec<String> {
     json.as_array().expect("a list").iter().map(|item| string(item).to_owned()).collect()
 }
 
-pub static KEYS: [&str; 4987] = [
+pub static KEYS: [&str; 4990] = [
     "common.stack.resizeColumns",
     "common.stack.resizeRows",
     "common.stack.resizeTitle",
@@ -1450,6 +1450,7 @@ pub static KEYS: [&str; 4987] = [
     "session.pending.putOff",
     "session.pending.more",
     "session.pending.less",
+    "session.pullRequests.ticket",
     "session.pullRequests.states.open",
     "session.pullRequests.states.draft",
     "session.pullRequests.states.merged",
@@ -1628,6 +1629,8 @@ pub static KEYS: [&str; 4987] = [
     "composer.tune.modes.plan",
     "composer.launcher.inSection",
     "composer.launcher.leaveSection",
+    "composer.launcher.onTicket",
+    "composer.launcher.leaveTicket",
     "composer.launcher.label",
     "composer.launcher.close",
     "composer.launcher.replaces",
@@ -6473,6 +6476,7 @@ fn session(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "session.pending.putOff" => Value::from((words.session.pending.put_off)(number(&args[0]))),
         "session.pending.more" => Value::from((words.session.pending.more)(number(&args[0]))),
         "session.pending.less" => json!(words.session.pending.less),
+        "session.pullRequests.ticket" => Value::from((words.session.pull_requests.ticket)(string(&args[0]), string(&args[1]))),
         "session.pullRequests.states.open" => json!(words.session.pull_requests.states.open),
         "session.pullRequests.states.draft" => json!(words.session.pull_requests.states.draft),
         "session.pullRequests.states.merged" => json!(words.session.pull_requests.states.merged),
@@ -6657,6 +6661,8 @@ fn composer(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "composer.tune.modes.plan" => json!(words.composer.tune.modes.plan),
         "composer.launcher.inSection" => Value::from((words.composer.launcher.in_section)(string(&args[0]))),
         "composer.launcher.leaveSection" => json!(words.composer.launcher.leave_section),
+        "composer.launcher.onTicket" => Value::from((words.composer.launcher.on_ticket)(string(&args[0]))),
+        "composer.launcher.leaveTicket" => json!(words.composer.launcher.leave_ticket),
         "composer.launcher.label" => json!(words.composer.launcher.label),
         "composer.launcher.close" => json!(words.composer.launcher.close),
         "composer.launcher.replaces" => Value::from((words.composer.launcher.replaces)(string(&args[0]))),

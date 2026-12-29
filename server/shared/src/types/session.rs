@@ -549,6 +549,9 @@ pub struct SessionInfo {
     pub git: Option<GitPending>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pull_requests: Option<Vec<PullRequestLink>>,
+    /// what it was started for
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ticket: Option<Ticket>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub repo: Option<CodeRepo>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -963,6 +966,8 @@ pub struct SessionOptions {
     pub r#ref: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provider_options: Option<Record<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ticket: Option<Ticket>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1020,6 +1025,14 @@ pub struct ForgeStatus {
 words! { enum PullRequestState { Open = "open", Draft = "draft", Merged = "merged", Closed = "closed" } }
 words! { enum ChecksState { None = "none", Pending = "pending", Success = "success", Failure = "failure" } }
 words! { enum ReviewState { Approved = "approved", ChangesRequested = "changes_requested", Commented = "commented", None = "none" } }
+
+/// The ticket or the issue a session works on: `key` as its service writes it (PROJ-3, #157).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Ticket {
+    pub key: String,
+    pub title: String,
+    pub url: String,
+}
 
 /// A pull request linked to a session.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

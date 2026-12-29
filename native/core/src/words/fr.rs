@@ -1729,6 +1729,7 @@ pub static FR: Dictionary = Dictionary {
             less: "Réduire",
         },
         pull_requests: SessionPullRequests {
+            ticket: |key, title| if !title.is_empty() { format!("{key}: {title}") } else { key.to_owned() },
             states: SessionPullRequestsStates { open: "ouverte", draft: "brouillon", merged: "fusionnée", closed: "fermée" },
             checks: SessionPullRequestsChecks { none: "aucun contrôle", pending: "contrôles en cours", success: "contrôles réussis", failure: "un contrôle a échoué" },
             mark: |number, state, checks, more| {
@@ -1905,6 +1906,8 @@ pub static FR: Dictionary = Dictionary {
         launcher: ComposerLauncher {
             in_section: |section| format!("Dans la section {section}"),
             leave_section: "Ne pas la ranger",
+            on_ticket: |key| format!("Pour {key}"),
+            leave_ticket: "Retirer le ticket",
             label: "Nouvelle session",
             close: "Fermer (Échap)",
             replaces: |name| format!("Six fenêtres ouvertes: la nouvelle session prendra la place de {name}."),

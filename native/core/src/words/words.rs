@@ -3446,6 +3446,7 @@ pub struct SessionPending {
 }
 
 pub struct SessionPullRequests {
+    pub ticket: fn(&str, &str) -> String,
     pub states: SessionPullRequestsStates,
     pub checks: SessionPullRequestsChecks,
     pub mark: fn(f64, &str, &str, f64) -> String,
@@ -3862,6 +3863,8 @@ impl ComposerTuneModes {
 pub struct ComposerLauncher {
     pub in_section: fn(&str) -> String,
     pub leave_section: &'static str,
+    pub on_ticket: fn(&str) -> String,
+    pub leave_ticket: &'static str,
     pub label: &'static str,
     pub close: &'static str,
     pub replaces: fn(&str) -> String,

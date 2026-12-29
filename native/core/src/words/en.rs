@@ -1702,6 +1702,7 @@ pub static EN: Dictionary = Dictionary {
             less: "Show less",
         },
         pull_requests: SessionPullRequests {
+            ticket: |key, title| if !title.is_empty() { format!("{key}: {title}") } else { key.to_owned() },
             states: SessionPullRequestsStates { open: "open", draft: "draft", merged: "merged", closed: "closed" },
             checks: SessionPullRequestsChecks { none: "no checks", pending: "checks running", success: "checks passed", failure: "a check failed" },
             mark: |number, state, checks, more| format!("PR #{number}, {state}, {checks}{}", if more != 0.0 { format!(", and {more} more") } else { String::new() }),
@@ -1876,6 +1877,8 @@ pub static EN: Dictionary = Dictionary {
         launcher: ComposerLauncher {
             in_section: |section| format!("In the {section} section"),
             leave_section: "File it nowhere",
+            on_ticket: |key| format!("For {key}"),
+            leave_ticket: "Take the ticket off",
             label: "New session",
             close: "Close (Esc)",
             replaces: |name| format!("Six windows open: the new session will take the place of {name}."),

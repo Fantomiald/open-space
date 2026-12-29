@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-pub use shared::types::{BranchAction, ChecksState, Forge, PullRequestState, ReviewState};
+pub use shared::types::{BranchAction, ChecksState, Forge, PullRequestState, ReviewState, Ticket};
 words!(SwitchOff { Merge = "merge", Keep = "keep", Discard = "discard" });
 words!(MergeStep { Asked = "asked", Failed = "failed" });
 

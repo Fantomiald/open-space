@@ -252,6 +252,7 @@ export const ChevronRightIcon = icon(ChevronRight);
 export const BranchIcon = icon(GitBranch);
 export const MergeIcon = icon(GitMerge);
 export const CommitIcon = icon(GitCommitHorizontal);
+export const TicketIcon = icon(Ticket);
 export const PullRequestIcon = icon(GitPullRequest);
 export const PullRequestDraftIcon = icon(GitPullRequestDraft);
 export const PullRequestClosedIcon = icon(GitPullRequestClosed);

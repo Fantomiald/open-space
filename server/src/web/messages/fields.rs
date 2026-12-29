@@ -10,6 +10,7 @@ use shared::automation::triggers::is_account_id;
 use shared::automation::triggers::is_trigger_id;
 use shared::lists::js;
 use shared::lists::simulator::{MAX_MEDIA, MAX_SIMULATOR_TEXT, is_app_upload, is_bundle_id, is_route, is_udid, openable_url, place_of, push_payload};
+use shared::lists::tickets::parse_ticket;
 use shared::types::{
     AppConfiguration, Appearance, Background, BrowserAction, BrowserFormat, BrowserInput, CleanedBranch, Effort, FileAction, ImageType, ImageUpload, Isolate, KeyEvent,
     ModEnvValue, ModSettings, MouseButton, MouseEvent, Num, OpenedFile, PartialPreferences, PasteScope, PermissionAnswer, PermissionMode, Preferences, Record, Secret, SecretEntry,
@@ -224,6 +225,7 @@ pub(super) fn session_options(raw: &Value) -> Option<SessionOptions> {
         model: optional(raw, "model", model)?,
         provider_model: optional(raw, "providerModel", model)?,
         provider_options: raw.get("providerOptions").and_then(stored_choices),
+        ticket: optional(raw, "ticket", parse_ticket)?,
         effort: optional(raw, "effort", effort)?,
         ultracode: optional(raw, "ultracode", Value::as_bool)?,
         fast_mode: optional(raw, "fastMode", Value::as_bool)?,

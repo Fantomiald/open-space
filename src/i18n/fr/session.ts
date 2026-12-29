@@ -877,6 +877,7 @@ export const session = {
   },
   /** the pull requests a session linked: the mark in the lists, the pill and menu in its head */
   pullRequests: {
+    ticket: (key: string, title: string) => (title ? `${key}: ${title}` : key),
     states: { open: 'ouverte', draft: 'brouillon', merged: 'fusionnée', closed: 'fermée' },
     checks: { none: 'aucun contrôle', pending: 'contrôles en cours', success: 'contrôles réussis', failure: 'un contrôle a échoué' },
     /** the mark in the lists: the latest pull request's number, state and checks */
