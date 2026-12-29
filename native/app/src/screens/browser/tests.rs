@@ -626,6 +626,31 @@ fn a_row_above_the_page_goes_to_the_shared_browser_and_back() {
 }
 
 #[test]
+fn the_keyboard_stays_in_the_row_from_one_browser_to_the_other() {
+    let mut it = shown();
+    let in_row = |rt: &Runtime<Snowkite>| {
+        let tree = tree(rt);
+        tree.find("\"focused\"").is_some_and(|at| tree[..at].rfind("panel-lane-").is_some_and(|name| at - name < 200))
+    };
+    let press = |it: &mut Shown, pressed: Key| {
+        it.rt.key(key(pressed));
+        settled(&mut it.rt);
+    };
+    for _ in 0..60 {
+        press(&mut it, Key::Tab);
+        if in_row(&it.rt) {
+            break;
+        }
+    }
+    press(&mut it, Key::Right);
+    press(&mut it, Key::Enter);
+    assert!(it.rt.presented("browser-panel-a-99").is_some());
+    press(&mut it, Key::Left);
+    press(&mut it, Key::Enter);
+    assert!(it.rt.presented(SCREEN).is_some(), "{}", tree(&it.rt));
+}
+
+#[test]
 fn a_testers_browser_is_named_in_the_row_while_it_runs() {
     let mut it = shown();
     let words = &t().session.browser;

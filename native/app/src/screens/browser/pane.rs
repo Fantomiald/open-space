@@ -193,8 +193,14 @@ fn lane_row(app: &Snowkite, session: &Session, lanes: &[Lane], shown: u64) -> Op
     }
     let names = lanes.iter().map(|each| {
         let (id, picked) = (session.id.clone(), each.lane);
-        let press = move |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.show_lane(&id, picked));
-        lane_button(app, format!("panel-lane-{}-{picked}", session.id), each, picked == shown, press)
+        let key = format!("panel-lane-{}-{picked}", session.id);
+        let again = key.clone();
+        let press = move |app: &mut Snowkite, tx: &mut Tx| {
+            app.act(tx, |desk| desk.show_lane(&id, picked));
+            // the row comes with the other browser's pane: the keyboard stays on the name
+            tx.focus(again.clone(), tx.by_keys());
+        };
+        lane_button(app, key, each, picked == shown, press)
     });
     let row = row().key("panel-lanes").role("tablist").label(t().session.browser.lanes).focus_group().scroll_x();
     let row = row.w_full().px(8.0).py(4.0).gap(4.0).items_center().children(names);
