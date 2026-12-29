@@ -174,6 +174,7 @@ pub fn default_preferences(home: &str) -> Preferences {
         restore_tabs: Some(true),
         next_after_answer: Some(false),
         keep_checkpoints: Some(true),
+        resume_work: Some(true),
         mod_sort: None,
         rail_hidden: None,
         hidden_servers: None,
@@ -335,6 +336,7 @@ pub fn parse_preferences(raw: &Value, home: &str) -> PartialPreferences {
     found.restore_tabs = flag("restoreTabs");
     found.next_after_answer = flag("nextAfterAnswer");
     found.keep_checkpoints = flag("keepCheckpoints");
+    found.resume_work = flag("resumeWork");
     found.git_suggest = flag("gitSuggest");
     found.git_review = flag("gitReview");
     found.git_rule = string("gitRule").map(|rule| short(rule, MAX_TAG_RULE));
@@ -925,6 +927,8 @@ mod tests {
         assert_eq!(defaults()["keepCheckpoints"], true);
         assert_eq!(parsed(json!({ "keepCheckpoints": false })), json!({ "keepCheckpoints": false }));
         assert_eq!(parsed(json!({ "keepCheckpoints": "no" })), json!({}));
+        assert_eq!(defaults()["resumeWork"], true);
+        assert_eq!(parsed(json!({ "resumeWork": false })), json!({ "resumeWork": false }));
     }
 
     /// has of each new setting the value main starts with

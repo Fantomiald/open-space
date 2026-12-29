@@ -219,6 +219,44 @@ async fn keeps_a_session_and_its_thread_over_a_stop_signal() {
     assert!(log["events"].to_string().contains("new conversation, you said: hello"), "{log}");
 }
 
+fn runs(pid: i32) -> bool {
+    // SAFETY: signal 0 only asks whether the process is there
+    unsafe { libc::kill(pid, 0) == 0 }
+}
+
+#[tokio::test]
+async fn stops_an_agent_that_outlived_a_crash_then_goes_on_with_its_work() {
+    let home = Home::new();
+    let mut server = Server::start(&home, &[]);
+    let mut page = Page::connect(&home, &server).await;
+    page.send(json!({ "t": "create", "options": { "cwd": home.path("work/app"), "name": "Alpha", "text": "outlive the server" } })).await;
+    let said = page.wait(|message| message["ev"]["text"].as_str().is_some_and(|text| text.starts_with("pid "))).await;
+    let agent: i32 = said["ev"]["text"].as_str().unwrap()[4..].parse().unwrap();
+    // the same program, started from a terminal of the user's
+    let mut other = Command::new(repository().join("contract/fake-claude.ts")).args(["-p", "--session-id", "mine"]).stdin(Stdio::piped()).stdout(Stdio::null()).spawn().unwrap();
+    // the list of sessions is saved 5 s after a change
+    std::thread::sleep(Duration::from_millis(5500));
+    server.child.kill().unwrap();
+    server.child.wait().unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(runs(agent), "it goes on without its server");
+
+    let server = Server::start(&home, &[]);
+    assert!(!runs(agent));
+    let mut page = Page::connect(&home, &server).await;
+    let hello = page.next().await;
+    let session = &hello["sessions"][0]["id"];
+    page.send(json!({ "t": "log", "sessionId": session, "after": 0 })).await;
+    let log = page.wait(|message| message["t"] == "log").await.to_string();
+    assert!(log.contains("Go on where you were"), "{log}");
+    if !log.contains("resumed conversation, you said: Snowkite stopped") {
+        page.wait(|message| message["ev"]["text"].as_str().is_some_and(|text| text.starts_with("resumed conversation, you said: Snowkite stopped"))).await;
+    }
+    assert!(other.try_wait().unwrap().is_none(), "the user's own is left alone");
+    other.kill().unwrap();
+    other.wait().unwrap();
+}
+
 #[test]
 fn ends_with_0_on_every_stop_signal() {
     for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {

@@ -5,6 +5,7 @@ pub mod config;
 pub mod date;
 pub mod environment;
 pub mod json;
+pub mod launched;
 pub mod lines;
 pub mod net;
 pub mod once;

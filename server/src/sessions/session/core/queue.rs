@@ -28,10 +28,29 @@ impl Session {
     /// [`send`](Self::send) for a message the user typed. When no process can start for it (too many alive) it waits in
     /// the queue, shown, and the thread says why: told as failed, it would be put back in their box and could go twice.
     pub fn send_typed(&self, message: &str, images: Vec<ImageUpload>, files: Vec<String>) -> Result<(), String> {
+        self.let_queue_go();
         if self.queue(message, images, files, Author::User)? {
             self.send_queued_or_say();
         }
         Ok(())
+    }
+
+    /// A turn that failed, or that the user stopped, leaves the queue where it is: sent into an outage it would be lost, and
+    /// after a stop it is not what the user wants now. What is sent for them meanwhile leaves alone.
+    pub(crate) fn hold_queue(&self) {
+        for message in self.set().info.queued.iter_mut().flatten() {
+            message.held = true;
+        }
+    }
+
+    pub fn let_queue_go(&self) {
+        for message in self.set().info.queued.iter_mut().flatten() {
+            message.held = false;
+        }
+    }
+
+    pub(crate) fn has_leaving(&self) -> bool {
+        self.get().info.queued.iter().flatten().any(|message| !message.held)
     }
 
     /// Puts a message in the queue; true when the queue is to leave now.
@@ -53,16 +72,13 @@ impl Session {
             }
             let id = random_id();
             let queued = QueuedMessage {
-                id: id.clone(),
-                text: clean,
                 images: count(images.len()),
                 files: count(files.len()),
-                handoff: None,
-                relay: None,
-                kept_images: self.keep_images(&images),
-                kept_files: files.clone(),
                 quiet: author.quiet(),
                 sender: author.sender().cloned(),
+                kept_images: self.keep_images(&images),
+                kept_files: files.clone(),
+                ..QueuedMessage::new(id.clone(), clean)
             };
             if !images.is_empty() {
                 inner.queued_images.insert(id.clone(), images);
@@ -104,6 +120,7 @@ impl Session {
 
     /// Sends the queue now: the running turn is interrupted, and the queue leaves when it ends.
     pub fn send_now(&self) -> Result<(), String> {
+        self.let_queue_go();
         // its folder is being made or moved: the queue leaves once it is done
         if self.get().preparing {
             return Ok(());
@@ -116,6 +133,7 @@ impl Session {
             return self.send_queued();
         }
         self.interrupt();
+        self.set().sends_after_stop = true;
         // an interrupt with no turn to stop (the session looked busy, Claude Code was waiting) never ends one: the queue
         // then leaves anyway, Claude Code takes it as soon as it can
         self.after(self.deps.grace_ms(), |session| {
@@ -128,7 +146,7 @@ impl Session {
 
     /// Sends the oldest queued messages as one: the plain ones together, a slash command alone (it must come first).
     pub(crate) fn send_queued(&self) -> Result<(), String> {
-        let queued = self.get().info.queued.clone().unwrap_or_default();
+        let (held, queued): (Vec<_>, Vec<_>) = self.get().info.queued.clone().unwrap_or_default().into_iter().partition(|message| message.held);
         // asked to go, a process may still end its turn: what is queued waits for the next one, not written into this one
         if queued.is_empty() || self.paused() || self.get().stop_request.is_some() {
             return Ok(());
@@ -160,7 +178,8 @@ impl Session {
                 inner.queued_images.remove(&message.id);
                 inner.queued_files.remove(&message.id);
             }
-            inner.info.queued = (!rest.is_empty()).then(|| rest.to_vec());
+            let rest = [&held, rest].concat();
+            inner.info.queued = (!rest.is_empty()).then_some(rest);
         }
         self.publish();
         Ok(())

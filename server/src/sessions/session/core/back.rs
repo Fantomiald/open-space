@@ -188,19 +188,7 @@ impl Session {
             let mut inner = self.set();
             let queued = inner.info.queued.get_or_insert_default();
             if !queued.first().is_some_and(|message| message.text.starts_with("/clear")) {
-                let go_on = QueuedMessage {
-                    id: random_id(),
-                    text: st().limit.signed_in.to_owned(),
-                    images: None,
-                    files: None,
-                    handoff: None,
-                    relay: None,
-                    quiet: false,
-                    kept_images: Vec::new(),
-                    kept_files: Vec::new(),
-                    sender: None,
-                };
-                queued.insert(0, go_on);
+                queued.insert(0, QueuedMessage::new(random_id(), st().limit.signed_in.to_owned()));
             }
         }
         let after = Box::new(|session: std::rc::Rc<Session>| session.send_queued_or_say()) as crate::sessions::session::After;

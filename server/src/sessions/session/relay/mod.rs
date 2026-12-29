@@ -138,21 +138,7 @@ impl Session {
         let queued = inner.info.queued.get_or_insert_default();
         if !queued.first().is_some_and(|first| first.text.starts_with("/clear")) {
             let text = (st().limit.resume)(lost_crons);
-            queued.insert(
-                0,
-                QueuedMessage {
-                    id: id.to_owned(),
-                    text,
-                    images: None,
-                    files: None,
-                    handoff: None,
-                    relay: None,
-                    quiet: false,
-                    kept_images: Vec::new(),
-                    kept_files: Vec::new(),
-                    sender: None,
-                },
-            );
+            queued.insert(0, QueuedMessage::new(id.to_owned(), text));
         }
     }
 
@@ -306,18 +292,7 @@ impl Session {
             info.pending_handoff = (!thread.is_empty()).then_some(Handoff { from, since: relay.since });
         } else {
             info.pending_handoff = None;
-            let message = |text, handoff, relay| QueuedMessage {
-                id: random_id(),
-                text,
-                images: None,
-                files: None,
-                handoff,
-                relay,
-                quiet: false,
-                kept_images: Vec::new(),
-                kept_files: Vec::new(),
-                sender: None,
-            };
+            let message = |text, handoff, relay| QueuedMessage { handoff, relay, ..QueuedMessage::new(random_id(), text) };
             if !thread.is_empty() {
                 queued.insert(0, message(thread, Some(to), Some(relay)));
             } else if paused && !queued.first().is_some_and(|first| first.text.starts_with("/clear")) {
@@ -407,8 +382,6 @@ impl Session {
         let count = |number: usize| (number > 0).then_some(Num(number as f64));
         let (images, files) = (ask.images.clone(), ask.files.clone());
         let message = QueuedMessage {
-            id: random_id(),
-            text: ask.text.clone(),
             images: count(images.len()),
             files: count(files.len()),
             handoff: ask.handoff.clone(),
@@ -417,6 +390,7 @@ impl Session {
             kept_files: files.clone(),
             quiet: ask.author.quiet(),
             sender: ask.author.sender().cloned(),
+            ..QueuedMessage::new(random_id(), ask.text.clone())
         };
         if !images.is_empty() {
             inner.queued_images.insert(message.id.clone(), images);

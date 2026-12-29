@@ -384,3 +384,58 @@ async fn shows_another_sessions_words_alone() {
     })
     .await;
 }
+
+fn failed(text: &str) -> Value {
+    json!({ "type": "result", "subtype": "error_during_execution", "is_error": true, "result": text, "duration_ms": 900 })
+}
+
+/// after a failed turn the queue stays, a report still reaches Claude, and the user's next message takes the queue along
+#[tokio::test(start_paused = true)]
+async fn keeps_the_queue_after_a_failed_turn() {
+    local(async {
+        let context = Context::sent("one");
+        let process = context.process(0);
+        process.emit(init("s1"));
+        process.emit(text_message("working"));
+        context.send("two");
+        context.send("/three");
+        process.emit(failed("API Error: 529 overloaded"));
+        assert_eq!((process.sent(), context.queued()), (vec!["one".to_owned()], vec!["two".to_owned(), "/three".to_owned()]));
+        assert!(context.info().queued.unwrap().iter().all(|message| message.held));
+        assert_eq!(context.deps.attention.borrow().len(), 1);
+        context.session.send("a report", Vec::new(), Vec::new(), true).unwrap();
+        assert_eq!((process.last_sent().as_str(), context.queued().len()), ("a report", 2));
+        process.emit(text_message("read"));
+        process.emit(result("read"));
+        assert_eq!(context.queued().len(), 2, "a turn that ends well does not send them either");
+        context.session.send_typed("four", Vec::new(), Vec::new()).unwrap();
+        assert_eq!((process.last_sent().as_str(), context.queued()), ("two", vec!["/three".to_owned(), "four".to_owned()]));
+        process.emit(text_message("done"));
+        process.emit(result("done"));
+        assert_eq!(process.last_sent(), "/three");
+    })
+    .await;
+}
+
+/// a turn the user stops leaves the queue, which leaves when they send it; "send now" stops the turn to send it
+#[tokio::test(start_paused = true)]
+async fn keeps_the_queue_after_a_stop() {
+    local(async {
+        let context = Context::sent("one");
+        let process = context.process(0);
+        process.emit(init("s1"));
+        process.emit(text_message("working"));
+        context.send("two");
+        context.session.interrupt();
+        process.emit(failed(""));
+        assert_eq!((process.sent(), context.queued(), context.state().as_str()), (vec!["one".to_owned()], vec!["two".to_owned()], "wait"));
+        context.session.send_now().unwrap();
+        assert_eq!((process.last_sent().as_str(), context.queued().len()), ("two", 0));
+        process.emit(text_message("working"));
+        context.send("three");
+        context.session.send_now().unwrap();
+        process.emit(failed(""));
+        assert_eq!((process.last_sent().as_str(), context.queued().len()), ("three", 0));
+    })
+    .await;
+}

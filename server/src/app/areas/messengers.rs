@@ -242,7 +242,9 @@ impl BotsHost for Host {
     }
 
     fn send(&self, session_id: &str, text: &str, files: Vec<String>) -> Result<(), String> {
-        self.running()?.sessions.manager.send(session_id, text, Vec::new(), files, false)
+        let app = self.running()?;
+        app.sessions.manager.let_queue_go(session_id);
+        app.sessions.manager.send(session_id, text, Vec::new(), files, false)
     }
 
     fn interrupt(&self, session_id: &str) {

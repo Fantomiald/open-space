@@ -413,8 +413,7 @@ fn wait_from(mut wait: TeamWait, other: Option<&String>) -> TeamWait {
 }
 
 pub fn can_relaunch(member: &TeamRunMember) -> bool {
-    let has_run = member.session_id.as_ref().is_some_and(|id| !id.is_empty()) || member.script.is_some();
-    has_run && matches!(member.step, MemberStep::Interrupted | MemberStep::Failed)
+    matches!(member.step, MemberStep::Interrupted | MemberStep::Failed)
 }
 
 #[cfg(test)]
@@ -540,12 +539,11 @@ mod tests {
 
     /// can be run again without a session, once interrupted or failed
     #[test]
-    fn a_script_step_can_be_run_again() {
+    fn a_step_can_be_run_again() {
+        assert!(can_relaunch(&live("m1", MemberStep::Interrupted)) && can_relaunch(&live("m1", MemberStep::Failed)));
         let scripted = |step| TeamRunMember { script: Some(outcome()), ..live("m1", step) };
         assert!(can_relaunch(&scripted(MemberStep::Interrupted)) && can_relaunch(&scripted(MemberStep::Failed)));
         assert!(!can_relaunch(&scripted(MemberStep::Waiting)));
-        assert!(!can_relaunch(&live("m1", MemberStep::Interrupted)));
-        assert!(!can_relaunch(&TeamRunMember { session_id: Some(String::new()), ..live("m1", MemberStep::Failed) }));
     }
 
     /// tells a save that keeps every script from one that writes, moves or drops one in place

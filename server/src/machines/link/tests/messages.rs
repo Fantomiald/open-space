@@ -57,7 +57,7 @@ fn full() -> Value {
             "base": "main", "head": "x", "checks": "success", "review": "none", "headSha": "abc", "changesAt": "now", "conflicts": true, "watched": true, "checkedAt": 1 }],
         "repo": { "root": "/r", "main": "/r", "branch": "main" }, "firstMessage": "hi", "manual": { "tags": true, "section": true, "added": ["a"], "removed": ["b"] },
         "autoTag": "a", "resting": true,
-        "queued": [{ "id": "q1", "text": "next", "images": 1, "files": 1, "handoff": "claude", "relay": { "from": "codex", "since": null }, "quiet": true, "sender": { "id": "s2", "name": "Margot" } }],
+        "queued": [{ "id": "q1", "text": "next", "images": 1, "files": 1, "handoff": "claude", "relay": { "from": "codex", "since": null }, "quiet": true, "sender": { "id": "s2", "name": "Margot" }, "held": true }],
         "busySince": 2, "remoteSession": "r",
         "permissions": [{ "requestId": "r1", "who": "chef", "tool": "Bash", "detail": "ls", "canAlways": true, "always": ["ls"],
             "questions": [{ "question": "Which?", "header": "h", "options": [{ "label": "a", "description": "b" }], "multiSelect": false, "hint": "x" }],

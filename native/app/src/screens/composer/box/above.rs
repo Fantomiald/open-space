@@ -215,9 +215,11 @@ fn queue(app: &Snowkite, session: &Session) -> Option<El> {
     let words = &t().composer.composer;
     let (id, count) = (&session.id, queued.len() as f64);
     let (paused, busy) = (is_paused(session), send::busy(session));
-    let when = match (paused, busy) {
-        (true, _) => (words.leave_at_resume)(count),
-        (_, true) => (words.leave_at_turn_end)(count),
+    let held = queued.iter().any(|message| message.held);
+    let when = match (paused, held, busy) {
+        (true, ..) => (words.leave_at_resume)(count),
+        (_, true, _) => words.on_hold.to_owned(),
+        (_, _, true) => (words.leave_at_turn_end)(count),
         _ => String::new(),
     };
     let title = text(format!("{}{when}", (words.queued)(count))).font(sizes::SMALL).color(c.text_muted).wrap().shrink().min_w(0.0);

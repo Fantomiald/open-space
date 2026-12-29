@@ -403,6 +403,7 @@ const QUEUED: Shape = Object(&[
     ("relay", May, QUEUED_RELAY),
     ("quiet", May, Yes),
     ("sender", May, SENDER),
+    ("held", May, Yes),
 ]);
 const SUBAGENT: Shape = Object(&[("id", Must, Str), ("name", Must, Str), ("type", Must, Str), ("task", May, Str)]);
 const WORKER: Shape = Object(&[("id", Must, Str), ("name", Must, Str), ("worker", Must, CLI), ("kind", Must, Word(&["review", "task", "image"])), ("since", Must, Num)]);

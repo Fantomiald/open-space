@@ -3,12 +3,13 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use shared::types::{OfficeEvent, RunEnd, SessionState};
+use shared::types::{Handoff, OfficeEvent, RunEnd, SessionState};
 
+use crate::agents::specs::limit_question::random_id;
 use crate::claude::process::{ExitInfo, ProcessHandle};
 use crate::claude::stream::schedules::{Schedules, scheduled_until};
 use crate::i18n::st;
-use crate::sessions::session::{AccountSwitch, After, Caps, Hold, Session, StopReason, StopRequest, TurnEnd};
+use crate::sessions::session::{AccountSwitch, After, Author, Caps, Hold, Session, StopReason, StopRequest, TurnEnd};
 use crate::sessions::store::state::{ExitReason, MachineInput};
 
 /// How long a process is given to end once its stdin is closed.
@@ -256,35 +257,96 @@ impl Session {
         }
     }
 
-    /// The server is stopping: release the process. A waiting session stays waiting, a working one is marked closed (it can
+    /// The server is stopping: release the process. A waiting session stays waiting, a working one is in error (it can
     /// be resumed).
     pub async fn shutdown(&self) {
         self.clear_idle_timer();
         self.set().retry_timer = None;
         self.stop_shells().await;
-        let stopping = if self.get().context == SessionState::Wait {
-            self.stop_process(StopReason::Idle, st().sessions.stopped.released, None, Duration::from_millis(500))
+        let stopping = if self.cut_by_a_stop() {
+            self.stop_process(StopReason::Cut, st().sessions.stopped.server_stopped, None, Duration::ZERO)
         } else {
-            self.stop_process(StopReason::Closed, st().sessions.stopped.server_stopped, None, Duration::ZERO)
+            self.stop_process(StopReason::Idle, st().sessions.stopped.released, None, Duration::from_millis(500))
         };
         if let Some(stopping) = stopping {
             stopping.await;
         }
     }
 
-    /// Called at startup for sessions found in a running state: their process died with the previous server.
-    pub fn mark_interrupted(&self) {
+    /// Whether a stop of the server would cut a turn of its own.
+    pub fn cut_by_a_stop(&self) -> bool {
+        self.alive() && self.get().context != SessionState::Wait && self.get().auto_compaction.is_none()
+    }
+
+    /// The thread knows better than the saved list, a few seconds late, whether it was at work.
+    pub fn trust_log(&self, state: Option<&SessionState>) {
+        let busy = |state: &SessionState| matches!(state, SessionState::Starting | SessionState::Work | SessionState::Perm);
+        if let Some(state) = state.filter(|state| busy(state) != busy(&self.get().info.state)) {
+            let mut inner = self.set();
+            inner.info.state = state.clone();
+            inner.context = state.clone();
+            if *state == SessionState::Error && inner.info.error.is_none() {
+                inner.info.error = Some(st().sessions.stopped.server_stopped.to_owned());
+            }
+        }
+    }
+
+    /// Called at startup: one found in a running state lost its process with the previous server, and is in error. false:
+    /// it was not running. `began`: its turn had begun; else, with no message waiting, nothing of the user's was cut.
+    pub fn mark_interrupted(&self, began: bool) -> bool {
         let running = matches!(self.get().info.state, SessionState::Starting | SessionState::Work | SessionState::Perm);
         if !running {
-            return;
+            return false;
         }
+        if !began && self.get().info.queued.is_none() {
+            self.apply(MachineInput::Exit(ExitReason::Idle), None);
+            return true;
+        }
+        let why = st().sessions.stopped.server_stopped.to_owned();
         {
             let mut inner = self.set();
+            inner.info.error = Some(why.clone());
             if inner.info.trigger.is_some() {
                 inner.info.run_end = Some(RunEnd::Unfinished);
             }
         }
-        self.apply(MachineInput::Exit(ExitReason::Closed), Some(st().sessions.stopped.server_stopped.to_owned()));
+        self.apply(MachineInput::Exit(ExitReason::Failed), Some(why));
+        true
+    }
+
+    /// Cut by a stop, it is to go on by itself: it shows as starting until `resume_cut`, and what is sent waits. false:
+    /// there is no conversation to go on with, or the usage limit pauses it.
+    pub fn wait_to_resume(&self) -> bool {
+        {
+            let mut inner = self.set();
+            if inner.info.provider.is_none() && !inner.info.resumable || inner.info.paused_until.is_some() {
+                return false;
+            }
+            inner.preparing = true;
+            inner.info.error = None;
+            // not in the thread: stopped again before it resumes, it reads as cut, not as starting
+            inner.context = SessionState::Starting;
+            inner.info.state = SessionState::Starting;
+        }
+        true
+    }
+
+    /// Its agent is told to go on where it was, before what waits in the queue. false: it could not start, which the
+    /// thread says.
+    pub fn resume_cut(&self) -> bool {
+        self.set().preparing = false;
+        self.apply(MachineInput::Prepared, None);
+        self.start_cap_clock();
+        let words = &st().sessions;
+        let Err(error) = self.deliver(words.go_on_after_cut, Vec::new(), Vec::new(), Some(words.goes_on_after_cut.to_owned()), None, Author::User) else {
+            self.publish();
+            return true;
+        };
+        self.set().info.error = Some(error.clone());
+        self.record(OfficeEvent::Error { message: error.clone() });
+        self.apply(MachineInput::Exit(ExitReason::Failed), Some(error));
+        self.deps.on_turn_end(&self.snapshot(), TurnEnd::Exited);
+        false
     }
 
     pub(crate) fn on_exit(self: Rc<Self>, generation: u64, exit: ExitInfo) {
@@ -292,6 +354,7 @@ impl Session {
             return;
         }
         let was_busy = matches!(self.get().context, SessionState::Starting | SessionState::Work | SessionState::Perm);
+        let compacting = self.get().auto_compaction.is_some();
         let normalizer = {
             let mut inner = self.set();
             inner.idle_timer = None;
@@ -329,8 +392,12 @@ impl Session {
             let reason = match requested.reason {
                 StopReason::Closed => ExitReason::Closed,
                 StopReason::Idle => ExitReason::Idle,
+                StopReason::Cut => ExitReason::Failed,
             };
-            let closed = requested.reason == StopReason::Closed;
+            let closed = requested.reason != StopReason::Idle;
+            if requested.reason == StopReason::Cut {
+                self.set().info.error = Some(requested.note.clone());
+            }
             {
                 let mut inner = self.set();
                 if inner.info.trigger.is_some() && closed && (was_busy || inner.info.run_end.is_none()) {
@@ -345,6 +412,10 @@ impl Session {
                 after(self.clone());
             }
             self.retry_switch(true);
+            return;
+        }
+        if std::mem::take(&mut self.set().conversation_gone) {
+            self.start_anew(was_busy && !compacting);
             return;
         }
         if exit.code == Some(0) && exit.signal.is_none() {
@@ -370,6 +441,37 @@ impl Session {
         }
         self.retry_switch(true);
         self.deps.on_turn_end(&self.snapshot(), TurnEnd::Exited);
+    }
+
+    /// Its conversation is gone: it goes on in a new one, told the thread Snowkite kept with the message that was sent
+    /// (`busy`), or with the next one.
+    fn start_anew(&self, busy: bool) {
+        let ask = {
+            let mut inner = self.set();
+            let info = &mut inner.info;
+            info.conversation_id = Some(random_id());
+            info.resumable = false;
+            (info.fork_of, info.fork_at, info.context, info.cache) = (None, None, None, None);
+            if let Some(seen) = info.provider_seen.as_mut() {
+                seen.remove("claude");
+            }
+            info.pending_handoff = Some(Handoff { from: "claude".to_owned(), since: None });
+            inner.tally = None;
+            let after = inner.asked_after;
+            let ask = inner.last_ask.take().filter(|_| busy);
+            inner.again_after = ask.is_some().then_some(after);
+            ask
+        };
+        let words = &st().sessions;
+        self.note(if ask.is_some() || !busy { words.conversation_gone } else { words.conversation_gone_alone });
+        self.apply(MachineInput::Exit(ExitReason::Idle), None);
+        let Some(ask) = ask else { return };
+        if let Err(error) = self.deliver(&ask.text, ask.images, ask.files, None, None, ask.author) {
+            self.set().info.error = Some(error.clone());
+            self.record(OfficeEvent::Error { message: error.clone() });
+            self.apply(MachineInput::Exit(ExitReason::Failed), Some(error));
+            self.deps.on_turn_end(&self.snapshot(), TurnEnd::Exited);
+        }
     }
 
     /// The pause of the usage limit is over, resumed or not: a trigger's run takes up its time cap where it was.
@@ -416,6 +518,18 @@ impl Session {
         let mut inner = self.set();
         inner.cap_deadline = deadline;
         inner.cap_timer = Some(timer);
+    }
+
+    /// The caps of a run found again after a restart.
+    pub fn restore_caps(&self, caps: Caps, left: f64) {
+        {
+            let mut inner = self.set();
+            inner.caps = caps;
+            inner.cap_left = left;
+        }
+        if self.get().context == SessionState::Wait && !self.paused() {
+            self.start_cap_clock();
+        }
     }
 
     pub fn cap_time_left(&self) -> f64 {

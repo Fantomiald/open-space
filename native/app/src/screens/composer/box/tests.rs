@@ -570,6 +570,15 @@ mod sending {
     }
 
     #[test]
+    fn a_queue_kept_after_a_failed_turn_says_so() {
+        let mut desk = Desk::new(&[session("a", &json!({ "state": "wait", "turns": 1, "queued": [{ "id": "q1", "text": "first", "held": true }] }))]);
+        let words = &t().composer.composer;
+        assert!(desk.tree().contains(words.on_hold));
+        desk.click("queue-now-a");
+        assert_eq!(desk.sent(), [json!({ "t": "sendNow", "sessionId": "a" })]);
+    }
+
+    #[test]
     fn the_button_stops_the_turn_until_something_is_written() {
         let mut desk = Desk::new(&[session("a", &json!({ "state": "work" }))]);
         desk.click("send-a");

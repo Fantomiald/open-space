@@ -9,7 +9,6 @@ use tokio::task::spawn_local;
 use tokio::time::sleep;
 
 use crate::automation::teams::runs::orders::{sessions_of, working};
-use crate::automation::teams::runs::stored::run_key;
 use crate::automation::teams::runs::words::{member_mut, note};
 use crate::automation::teams::{Run, TeamPlan, Teams};
 use crate::base::text;
@@ -144,14 +143,13 @@ impl Teams {
     /// Every session of the run is gone or closed, and nothing of it is left to go on.
     fn gone(&self, run: &Run) -> bool {
         let ids = sessions_of(run);
-        let (lead, waiting, stuck, prefix) = {
+        let (lead, waiting, stuck, run_id) = {
             let held = run.borrow();
             let stuck = held.members.iter().any(|member| matches!(member.step, MemberStep::Interrupted | MemberStep::Blocked));
             let waiting = held.members.iter().any(|member| matches!(member.step, MemberStep::Waiting | MemberStep::Ready));
-            (held.lead_session_id.clone(), waiting, stuck, run_key(&held.id, ""))
+            (held.lead_session_id.clone(), waiting, stuck, held.id.clone())
         };
-        let busy = self.starting.borrow().iter().chain(self.running.borrow().keys()).any(|key| key.starts_with(&prefix));
-        if ids.is_empty() || busy || stuck {
+        if ids.is_empty() || self.has_step_running(&run_id) || stuck {
             return false;
         }
         let gone = ids.iter().all(|id| matches!(self.host.session_state(id), None | Some(SessionState::Closed)));
