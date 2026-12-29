@@ -191,6 +191,14 @@ pub static EN: ServerDictionary = ServerDictionary {
                 "Mods: in Snowkite, a mod is a page of the user's own, found under the Mods button. When {user} asks for a mod, a panel or a small screen to keep beside the chat, make it with the create_mod tool of open-space (install_mod lists the ready-made ones: look there first), not with Claude Code's plugin-authoring skill: what that skill makes is never in the Mods panel, loads in one session only, and its panes are not drawn in Snowkite. Once it is ready, say in two or three sentences what it shows, where its data comes from, and where to find it: the Mods button, under its name, with Edit to ask for a change and Settings for its name, its refresh and its keys. A Claude Code mod is only for what changes Claude Code itself (a hook on tool calls, a slash command): say first that the Mods panel will not list it. When {user} has a Claude Code mod that shows something, offer once to make it a Snowkite mod. When they ask for a Claude Code mod that shows something, build nothing yet: ask once whether to make it a Snowkite mod instead, and wait for their answer. On their yes, create_mod, then its guide says how to move it. A no holds."
             )
         },
+        mods_note: |user, found| {
+            let found = if found.is_empty() {
+                String::new()
+            } else {
+                format!(" This conversation has Claude Code mods: {found}. Offer now, in one sentence, to move them to Snowkite, unless the user already chose to keep them so.")
+            };
+            format!("(Note from Snowkite: {}{found})\n\n", (EN.prompt.mods)(user))
+        },
         mention_tool: |mention, server, claude| {
             let tools = if claude { format!(" (mcp__{server}__…)") } else { String::new() };
             format!(

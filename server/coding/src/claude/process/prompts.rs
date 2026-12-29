@@ -106,6 +106,11 @@ pub fn workers_note(workers: &[WorkerCli], image_workers: &[WorkerCli], added_ag
     (st().prompt.workers_note)(&names, gemini, &images)
 }
 
+/// Told once to a conversation started before it heard of Snowkite's mods, with the Claude Code mods it made (`found`).
+pub fn mods_note(user: &str, found: &[String]) -> String {
+    (st().prompt.mods_note)(text::trim(user), &found.join(", "))
+}
+
 /// Told in the next message when a session moved since its conversation started: into its worktree, or back to the main
 /// checkout `cwd`.
 pub fn place_note(cwd: &str, worktree: Option<&WorktreeInfo>) -> String {

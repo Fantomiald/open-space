@@ -644,6 +644,8 @@ pub struct SessionInfo {
     pub told_secrets: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub told_workers: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub told_mods: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trigger: Option<TriggerTag>,
     #[serde(skip_serializing_if = "Option::is_none")]

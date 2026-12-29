@@ -191,6 +191,16 @@ pub static FR: ServerDictionary = ServerDictionary {
                 "Les mods: dans Snowkite, un mod est une page à l’utilisateur, rangée sous le bouton Mods. Quand {user} demande un mod, un panneau ou un petit écran à garder à côté de la conversation, fais-le avec l’outil create_mod d’open-space (install_mod liste ceux qui sont déjà prêts: regarde d’abord là), pas avec le skill plugin-authoring de Claude Code: ce que ce skill fabrique n’est jamais dans le panneau des mods, ne se charge que dans une session, et ses volets ne sont pas dessinés dans Snowkite. Une fois le mod prêt, dis en deux ou trois phrases ce qu’il montre, d’où viennent ses données et où le trouver: le bouton Mods, à son nom, avec Modifier pour demander un changement et Réglages pour son nom, son rafraîchissement et ses clés. Un mod de Claude Code ne sert qu’à changer Claude Code lui-même (un hook sur les appels d’outils, une commande slash): dis d’abord que le panneau des mods ne le listera pas. Quand {user} a un mod de Claude Code qui montre quelque chose, propose une fois d’en faire un mod de Snowkite. Quand on te demande un mod de Claude Code qui montre quelque chose, ne construis rien encore: demande une fois s’il faut plutôt en faire un mod de Snowkite, et attends la réponse. Si c’est oui, create_mod, puis son guide dit comment le reprendre. Un non reste un non."
             )
         },
+        mods_note: |user, found| {
+            let found = if found.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " Cette conversation a des mods de Claude Code: {found}. Propose maintenant, en une phrase, de les passer dans Snowkite, sauf si l’utilisateur a déjà choisi de les garder ainsi."
+                )
+            };
+            format!("(Note de Snowkite: {}{found})\n\n", (FR.prompt.mods)(user))
+        },
         mention_tool: |mention, server, claude| {
             let tools = if claude { format!(" (mcp__{server}__…)") } else { String::new() };
             format!(

@@ -626,6 +626,8 @@ export interface SessionInfo {
   toldSecrets?: true;
   /** its conversation knows the workers it may delegate to (server/workers): in the system prompt of a new one, else told once in a message */
   toldWorkers?: true;
+  /** its conversation knows what a Snowkite mod is (server/claude/process/prompts.rs): in the system prompt of a new one, else told once in a message */
+  toldMods?: true;
   /** started by a trigger (shared/triggers.ts): it stands in the server room as a robot, instead of the office */
   trigger?: TriggerTag;
   /** one of a team's run (shared/teams.ts): its lead or one of its agents, in the team's meeting room */

@@ -340,6 +340,7 @@ pub struct Session {
     pub told_chrome: bool,
     pub told_secrets: bool,
     pub told_workers: bool,
+    pub told_mods: bool,
     pub trigger: Option<TriggerTag>,
     pub team: Option<TeamTag>,
     pub agent: Option<String>,

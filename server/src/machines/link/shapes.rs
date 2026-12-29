@@ -681,6 +681,7 @@ const SESSION_FIELDS: Shape = Object(&[
     ("toldChrome", May, Yes),
     ("toldSecrets", May, Yes),
     ("toldWorkers", May, Yes),
+    ("toldMods", May, Yes),
     ("agent", May, Str),
     ("runEnd", May, Word(&["succeeded", "errored", "limited", "capped", "unfinished"])),
     ("role", May, Str),

@@ -9,6 +9,7 @@ use shared::types::{AddedAgent, AttentionKind, ClaudeSettings, CodeRepo, ImageUp
 
 use tokio::task::spawn_local;
 
+use crate::base::environment::Environment;
 use crate::claude::asides::Titler;
 use crate::claude::process::{LaunchOptions, ProcessHandle, ProcessHandlers, Ways};
 use crate::claude::stream::normalizer::AgentLaunch;
@@ -23,6 +24,7 @@ use crate::sessions::manager::{ManagerDeps, SessionManager};
 use crate::sessions::session::{Session, SessionDeps, TurnEnd};
 use crate::sessions::store::conversations::{agent_launch, linked_memory};
 use crate::sessions::store::log::SessionLog;
+use crate::settings::accounts::main_config;
 
 struct Seat {
     manager: Weak<SessionManager>,
@@ -46,6 +48,19 @@ impl Seat {
         let info = manager.get(&self.id)?.snapshot();
         info.provider.is_none().then(|| manager.account_of(&self.id))
     }
+}
+
+/// The mods Claude Code's own skill wrote for a conversation, in the config folder its process sees.
+fn claude_mods_in(env: &Environment, home: &str, conversation: &str) -> Vec<String> {
+    let Ok(folders) = std::fs::read_dir(main_config(env, home).dir.join("dev-mods").join(conversation)) else { return Vec::new() };
+    let mut found: Vec<String> = folders
+        .filter_map(Result::ok)
+        .map(|folder| folder.path())
+        .filter(|folder| ["hooks/hooks.json", ".claude-plugin/plugin.json"].iter().any(|manifest| folder.join(manifest).is_file()))
+        .map(|folder| folder.to_string_lossy().into_owned())
+        .collect();
+    found.sort();
+    found
 }
 
 impl SessionDeps for Seat {
@@ -155,6 +170,18 @@ impl SessionDeps for Seat {
 
     fn titler(&self) -> Option<Titler> {
         self.deps.titler()
+    }
+
+    fn claude_mods(&self) -> Option<Vec<String>> {
+        let manager = self.manager()?;
+        let info = manager.get(&self.id)?.snapshot();
+        if info.provider.is_some() || self.deps.open_space_mcp(&self.id, manager.untrusted(&self.id)).is_none() {
+            return None;
+        }
+        // the environment its process is launched with
+        let env = self.deps.accounts().and_then(|accounts| accounts.env(&manager.account_of(&self.id)).ok()).unwrap_or_default();
+        let conversation = info.conversation_id.as_deref().unwrap_or(&info.id);
+        Some(claude_mods_in(&env, &self.deps.home().to_string_lossy(), conversation))
     }
 
     fn workers(&self) -> Vec<WorkerCli> {
@@ -444,5 +471,24 @@ impl SessionManager {
         } else if dollars > 0.0 {
             *self.state.borrow_mut().agent_spent.entry(id.to_owned()).or_default() += dollars;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// looks in the config folder of the session's account, and finds nothing in a folder that is not there
+    #[test]
+    fn looks_for_mods_in_the_account_it_runs_on() {
+        let dir = tempfile::TempDir::new().expect("a temporary folder");
+        let mine = dir.path().join("side/dev-mods/c-1/clock");
+        std::fs::create_dir_all(mine.join("hooks")).unwrap();
+        std::fs::write(mine.join("hooks/hooks.json"), "{}").unwrap();
+        let env = Environment::from([("CLAUDE_CONFIG_DIR".to_owned(), dir.path().join("side").to_string_lossy().into_owned())]);
+        let home = dir.path().to_string_lossy();
+        assert_eq!(claude_mods_in(&env, &home, "c-1"), [mine.to_string_lossy()]);
+        assert!(claude_mods_in(&env, &home, "c-2").is_empty());
+        assert!(claude_mods_in(&Environment::new(), &home, "c-1").is_empty());
     }
 }

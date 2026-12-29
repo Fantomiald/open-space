@@ -675,7 +675,7 @@ const fullSession: Full<SessionInfo> = {
     branch: 'os/alpha', base: 'main', root: `${cwd}/.claude/worktrees/alpha`, mainRoot: cwd, home: cwd, status: { ahead: 1, behind: 2, files: 3, dirty: 1, head: commit }, canPr: true,
     borrowed: true, merge: { step: 'failed', problem: { kind: 'overlap', count: 2 }, thenOff: true },
   },
-  checkout: cwd, toldPlace: cwd, toldSharedBrowser: true, toldChrome: true, toldSecrets: true, toldWorkers: true, trigger: { id: triggerId, name: 'Nightly', role: 'developer' },
+  checkout: cwd, toldPlace: cwd, toldSharedBrowser: true, toldChrome: true, toldSecrets: true, toldWorkers: true, toldMods: true, trigger: { id: triggerId, name: 'Nightly', role: 'developer' },
   team: { runId: teamId, teamId, name: 'Build', member: 'm2', agent: 'developer', copy: 2 }, agent: 'developer', runEnd: 'succeeded', role: 'developer', allowedTools: ['Edit'], restrict,
 };
 const bareSession: Bare<SessionInfo> = {

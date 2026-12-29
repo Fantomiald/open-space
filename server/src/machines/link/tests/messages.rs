@@ -82,7 +82,7 @@ fn full() -> Value {
         "pendingSwitch": { "to": "codex", "reason": "limit" }, "accountChosen": true,
         "worktree": { "branch": "b", "base": "main", "root": "/r/w", "mainRoot": "/r", "home": "/r", "status": { "ahead": 1, "behind": 0, "files": 1, "dirty": 0, "head": "abc" },
             "canPr": true, "borrowed": true, "merge": { "step": "failed", "problem": { "kind": "git", "text": "no" }, "thenOff": true } },
-        "checkout": "/r", "toldPlace": "/r", "toldSharedBrowser": true, "toldChrome": true, "toldSecrets": true, "toldWorkers": true, "agent": "x", "runEnd": "succeeded",
+        "checkout": "/r", "toldPlace": "/r", "toldSharedBrowser": true, "toldChrome": true, "toldSecrets": true, "toldWorkers": true, "toldMods": true, "agent": "x", "runEnd": "succeeded",
         "role": "dev", "allowedTools": ["Read"], "restrict": { "plugins": ["a@b"], "mcpServers": ["c"], "claudeMd": ["d"], "skills": ["e"], "autoMemoryOff": true }
     }"#;
     session("s1", js::parse(&text.replace("HASH", &hash())).unwrap())
@@ -97,7 +97,7 @@ fn the_full_session_has_every_field_a_machine_may_send() {
         machine: _, team: _, trigger: _, hidden: _, spawned_by: _,
         id: _, name: _, cwd: _, model: _, active_model: _, permission_mode: _, state: _, state_since: _, created_at: _, turns: _, permissions: _, subagents: _,
         command: _, last_message: _, resumable: _, last_seq: _, title_draft, named, spawned, from_run, strict_modes, rest_when_done, turn_failed, account_chosen,
-        told_shared_browser, told_chrome, told_secrets, told_workers, signed_out, unread, files_moved_on,
+        told_shared_browser, told_chrome, told_secrets, told_workers, told_mods, signed_out, unread, files_moved_on,
         fork_at, checkpoint_from, left_conversations, rewound, versions,
         r#ref, fork_of, claude_version, compacting, quiet_from, effort, ultracode, fast_mode, fast_mode_blocked, introduced_as, tags, suggested_tag, title, untrusted,
         pending, dismissed_pending, git, pull_requests, repo, first_message, manual, auto_tag, resting, queued, busy_since, remote_session, secrets, inherited_secrets,
@@ -115,7 +115,7 @@ fn the_full_session_has_every_field_a_machine_may_send() {
     given!(fork_at, checkpoint_from, left_conversations, rewound, versions);
     given!(commands, limit_origin, agent_limits, pending_handoff, pending_switch, worktree, checkout, told_place, agent, run_end, role, allowed_tools, restrict);
     assert!(title_draft && named && spawned && from_run && strict_modes && rest_when_done && turn_failed && account_chosen);
-    assert!(told_shared_browser && told_chrome && told_secrets && told_workers && signed_out && unread && files_moved_on);
+    assert!(told_shared_browser && told_chrome && told_secrets && told_workers && told_mods && signed_out && unread && files_moved_on);
 }
 
 /// carries a session whole, under an id of the machine

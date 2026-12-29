@@ -280,6 +280,7 @@ pub fn parse_stored_session(raw: &Value) -> Option<SessionInfo> {
         told_chrome: raw["toldChrome"] == true,
         told_secrets: raw["toldSecrets"] == true,
         told_workers: raw["toldWorkers"] == true,
+        told_mods: raw["toldMods"] == true,
         trigger: parse_trigger_tag(&raw["trigger"]),
         team: parse_team_tag(&raw["team"]),
         agent: None,

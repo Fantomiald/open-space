@@ -42,7 +42,7 @@ function extras(work: string, now: number): Json[] {
     { conversationId: S2, forkOf: S1, quietFrom: 0, seenSeq: 7, lastWords: 'Done.', result: { text: 'All fine.', turn: 3 } },
     { project: work, repo: { root: work, main: work, branch: 'main' }, firstMessage: 'x'.repeat(300), untrusted: true },
     { provider: 'codex', providerConversations: { codex: 'thread-1' }, providerSeen: { claude: 0, codex: 4 }, providerModels: { codex: 'gpt-made-up' }, agentOptions: [{ id: 'reasoning', value: 'high' }] },
-    { toldPlace: work, toldSharedBrowser: true, toldChrome: true, toldSecrets: true, toldWorkers: true, accountsBrowser: 'shared', account: 'side', accountChosen: true, suggestedTag: 'billing' },
+    { toldPlace: work, toldSharedBrowser: true, toldChrome: true, toldSecrets: true, toldWorkers: true, toldMods: true, accountsBrowser: 'shared', account: 'side', accountChosen: true, suggestedTag: 'billing' },
   ];
 }
 

@@ -7,6 +7,7 @@ use shared::types::OfficeEvent;
 
 use super::*;
 use crate::sessions::manager::SessionWorkers;
+use crate::sessions::store::conversations::project_folder;
 
 #[derive(Default)]
 struct Workers {
@@ -250,6 +251,117 @@ async fn where_a_session_stands_asks_nothing_of_its_keys() {
         server.deps.keys_asked.set(0);
         assert!(server.manager.place_of(&id).is_some());
         assert_eq!(server.deps.keys_asked.get(), 0);
+        server.manager.shutdown().await;
+    })
+    .await;
+}
+
+/// A made-up Claude Code mod of the conversation `conversation`, its manifest at `manifest`.
+fn claude_mod(world: &World, conversation: &str, name: &str, manifest: &str) -> String {
+    let folder = format!("home/.claude/dev-mods/{conversation}/{name}");
+    std::fs::create_dir_all(world.path(&format!("{folder}/{manifest}")).parent().unwrap()).unwrap();
+    world.write(&format!("{folder}/{manifest}"), "{}");
+    world.text(&folder)
+}
+
+fn resumed(world: &World) {
+    world.stored(json!([{ "id": "chef-1", "name": "Iris", "cwd": world.a(), "state": "wait", "model": "", "turns": 1, "resumable": true, "introducedAs": "Iris" }]));
+}
+
+/// The next message as its process received it, once answered.
+fn said(server: &Server, id: &str, text: &str) -> String {
+    server.send(id, text);
+    let sent = server.last_process().last_sent();
+    server.last_process().emit(result("ok"));
+    sent
+}
+
+/// a conversation resumed without having heard of the mods is told once, with those it made
+#[tokio::test(start_paused = true)]
+async fn a_resumed_conversation_is_told_of_its_mods_once() {
+    local(async {
+        let world = World::new();
+        resumed(&world);
+        let clock = claude_mod(&world, "chef-1", "clock", "hooks/hooks.json");
+        let app = claude_mod(&world, "chef-1", "app", ".claude-plugin/plugin.json");
+        claude_mod(&world, "chef-1", "draft", "notes.md");
+        claude_mod(&world, "other-1", "theirs", "hooks/hooks.json");
+        let server = world.server();
+        server.deps.open_space.set(true);
+        server.init().await;
+        let sent = said(&server, "chef-1", "go");
+        assert!(sent.starts_with('(') && sent.contains("create_mod") && sent.contains(&format!("{app}, {clock}")) && sent.ends_with("\n\ngo"), "{sent}");
+        assert!(!sent.contains("draft") && !sent.contains("theirs"), "{sent}");
+        assert_eq!(said(&server, "chef-1", "encore"), "encore");
+        let copy = server.manager.duplicate("chef-1", None, false).await.unwrap();
+        assert!(server.find(&copy.id).told_mods);
+        server.manager.shutdown().await;
+        let again = world.server();
+        again.deps.open_space.set(true);
+        again.init().await;
+        assert_eq!(said(&again, "chef-1", "back"), "back", "kept in sessions.json");
+        again.last_process().emit(init("chef-2"));
+        assert!(!again.find("chef-1").told_mods, "/clear: told again");
+        again.manager.shutdown().await;
+    })
+    .await;
+}
+
+/// a new conversation has it in its system prompt, and a rewind forgets what a message told
+#[tokio::test(start_paused = true)]
+async fn a_new_conversation_is_not_told_of_the_mods_in_a_message() {
+    local(async {
+        let world = World::new();
+        let server = world.server();
+        server.deps.open_space.set(true);
+        server.init().await;
+        let id = server.create(json!({ "cwd": world.a(), "text": "go" })).await.id;
+        assert_eq!(server.process(0).sent(), ["go"]);
+        assert!(server.find(&id).told_mods);
+        // what Claude Code keeps of the turn, without which there is nothing to go back to
+        let file = project_folder(&world.a(), &world.path("home")).join(format!("{id}.jsonl"));
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, format!("{}\n", json!({ "type": "user", "uuid": "ask-1", "message": { "role": "user", "content": "go" } }))).unwrap();
+        server.process(0).emit(init(&id));
+        server.process(0).emit(result("ok"));
+        let start = server.manager.read_log(&id, 0.0).await.events.iter().find(|logged| matches!(logged.ev, OfficeEvent::Start { .. })).unwrap().seq.0;
+        server.manager.rewind(&id, start, false).await.unwrap();
+        assert!(!server.find(&id).told_mods);
+        server.manager.shutdown().await;
+    })
+    .await;
+}
+
+/// a slash command stays first, and a conversation that made no mod only hears of Snowkite's
+#[tokio::test(start_paused = true)]
+async fn the_mods_note_waits_for_a_plain_message() {
+    local(async {
+        let world = World::new();
+        resumed(&world);
+        let server = world.server();
+        server.deps.open_space.set(true);
+        server.init().await;
+        assert_eq!(said(&server, "chef-1", "/compact"), "/compact");
+        let sent = said(&server, "chef-1", "go");
+        assert!(sent.contains("create_mod") && !sent.contains("dev-mods") && sent.ends_with("\n\ngo"), "{sent}");
+        server.manager.shutdown().await;
+    })
+    .await;
+}
+
+/// without the open-space tools nothing is said of mods, and it is said once they are there
+#[tokio::test(start_paused = true)]
+async fn without_the_tools_nothing_is_said_of_mods() {
+    local(async {
+        let world = World::new();
+        resumed(&world);
+        claude_mod(&world, "chef-1", "clock", "hooks/hooks.json");
+        let server = world.server();
+        server.init().await;
+        assert_eq!(said(&server, "chef-1", "go"), "go");
+        assert!(!server.find("chef-1").told_mods);
+        server.deps.open_space.set(true);
+        assert!(said(&server, "chef-1", "go").contains("clock"));
         server.manager.shutdown().await;
     })
     .await;

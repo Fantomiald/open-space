@@ -9,7 +9,7 @@ use shared::types::{Handoff, ImageUpload, Num, OfficeEvent, UploadedFile};
 
 use crate::agents::specs::handoff::{HandoffOptions, handoff_text};
 use crate::agents::specs::labels::agent_label;
-use crate::claude::process::{AcpLaunch, LaunchOptions, ProcessHandlers, chrome_note, place_note, rename_note, secrets_note, shared_browser_note, workers_note};
+use crate::claude::process::{AcpLaunch, LaunchOptions, ProcessHandlers, chrome_note, mods_note, place_note, rename_note, secrets_note, shared_browser_note, workers_note};
 use crate::claude::stream::normalizer::{Normalizer, Tally};
 use crate::i18n::st;
 use crate::sessions::session::{LastAsk, Session};
@@ -37,12 +37,14 @@ impl Session {
             if fresh {
                 let told_secrets = self.deps.secret_names().is_some();
                 let told_workers = !self.deps.workers().is_empty();
+                let told_mods = self.deps.claude_mods().is_some();
                 let (shared, chrome) = (self.deps.shared_browser(), self.deps.chrome());
                 let mut inner = self.set();
                 inner.info.introduced_as = Some(inner.info.name.clone());
                 inner.info.told_place = Some(inner.info.cwd.clone());
                 inner.info.told_secrets = told_secrets;
                 inner.info.told_workers = told_workers;
+                inner.info.told_mods = told_mods;
                 inner.info.told_shared_browser = shared;
                 inner.info.told_chrome = chrome;
             }
@@ -203,6 +205,12 @@ impl Session {
         if !self.get().info.told_workers && !workers.is_empty() {
             outgoing = workers_note(&workers, &self.deps.image_workers(), &self.deps.added_agents()) + &outgoing;
             self.set().info.told_workers = true;
+        }
+        if !self.get().info.told_mods
+            && let Some(found) = self.deps.claude_mods()
+        {
+            outgoing = mods_note(&user, &found) + &outgoing;
+            self.set().info.told_mods = true;
         }
         if std::mem::take(&mut self.set().info.files_moved_on) {
             outgoing = format!("{}{outgoing}", st().prompt.files_moved_on);

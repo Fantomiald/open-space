@@ -74,7 +74,7 @@ const FULL: &str = r#"{
         "agentOptions": [{ "id": "effort", "name": "Effort", "current": "high", "values": [{ "id": "high", "name": "High" }, { "id": "low", "name": "Low" }] }],
         "limitOrigin": { "agent": "claude", "backAt": 11 }, "agentLimits": { "codex": 12 },
         "pendingHandoff": { "from": "codex", "since": 3 }, "pendingSwitch": { "to": "claude", "reason": "limit" },
-        "accountChosen": true, "toldSecrets": true, "toldWorkers": true,
+        "accountChosen": true, "toldSecrets": true, "toldWorkers": true, "toldMods": true,
         "forkAt": "u-1", "unread": true, "signedOut": true, "checkpointFrom": 2, "filesMovedOn": true, "leftConversations": ["c-0"],
         "rewound": { "cut": 4, "place": { "conversationId": "c-0", "resumable": true }, "checkpoint": 2 },
         "versions": { "shown": 1, "list": [{ "from": 1, "to": 3, "model": "", "place": { "resumable": false, "forkOf": "c-0", "forkAt": "u-0" }, "cut": 5, "checkpoint": 1 },

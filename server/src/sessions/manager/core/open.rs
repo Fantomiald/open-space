@@ -395,6 +395,7 @@ impl SessionManager {
         info.context = source.context;
         (info.told_shared_browser, info.told_chrome, info.told_secrets, info.told_workers) =
             (source.told_shared_browser, source.told_chrome, source.told_secrets, source.told_workers);
+        info.told_mods = source.told_mods;
         (info.effort, info.ultracode, info.fast_mode) = (source.effort, source.ultracode, source.fast_mode);
         info.untrusted = untrusted.then_some(true);
         (info.project, info.spawned, info.from_run) = (source.project, source.spawned, source.from_run);
@@ -407,6 +408,7 @@ impl SessionManager {
             info.context = None;
             info.title = Some(self.next_title(&title));
             (info.told_shared_browser, info.told_chrome, info.told_secrets, info.told_workers) = (false, false, false, false);
+            info.told_mods = false;
         }
         let log = self.open_log(&new).await;
         // what only means something in the thread of its own session stays there: a cut names events by number

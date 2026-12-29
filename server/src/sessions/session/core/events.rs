@@ -170,6 +170,7 @@ impl Session {
                 info.told_chrome = false;
                 info.told_secrets = false;
                 info.told_workers = false;
+                info.told_mods = false;
                 info.tags = None;
                 info.auto_tag = None;
                 info.suggested_tag = None;
