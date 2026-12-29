@@ -18,7 +18,7 @@ import { Copyable } from './Copyable.tsx';
 import { Feed } from './Feed.tsx';
 import { FolderPicker } from './FolderPicker.tsx';
 import {
-  AgentIcon, ArrowsIcon, AutomatonIcon, BrandIcon, CheckIcon, ChevronLeftIcon, ClockIcon, CostIcon, FileCodeIcon, FolderIcon, GaugeIcon, GlobeIcon, InstructionsOffIcon, OnceIcon, RestoreIcon, UndoIcon, KeyIcon, LinkIcon, MemoryOffIcon, MessageIcon, PhoneIcon, SkillOffIcon, ItsMeIcon, PluginOffIcon, RefreshIcon, RemoveIcon, ServerOffIcon, SparklesIcon, TagIcon, TerminalIcon, PipelineIcon, PlusIcon, TimerIcon, TuneIcon, WebhookIcon, GuardIcon, TestIcon,
+  AgentIcon, ArrowsIcon, AutomatonIcon, BrandIcon, CheckIcon, ChevronLeftIcon, ClockIcon, CostIcon, FileCodeIcon, FolderIcon, GaugeIcon, GlobeIcon, InstructionsOffIcon, OnceIcon, RestoreIcon, UndoIcon, KeyIcon, LinkIcon, MemoryOffIcon, MessageIcon, PhoneIcon, SkillOffIcon, ToolOffIcon, ItsMeIcon, PluginOffIcon, RefreshIcon, RemoveIcon, ServerOffIcon, SparklesIcon, TagIcon, TerminalIcon, PipelineIcon, PlusIcon, TimerIcon, TuneIcon, WebhookIcon, GuardIcon, TestIcon,
 } from './Icons.tsx';
 import { TriggerKeys } from './SecretPrompt.tsx';
 import { EmptyState, NumberField, Row } from './PrefsRow.tsx';
@@ -152,7 +152,7 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
     if (focus === 'test') setTimeout(() => document.getElementById('setting-trigger-test-body')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
   }, [focus]);
   const team = pipelines.find((each) => each.id === draft.team);
-  const offCount = draft.restrict.plugins.length + draft.restrict.mcpServers.length + draft.restrict.claudeMd.length + draft.restrict.skills.length + (draft.restrict.autoMemoryOff ? 1 : 0);
+  const offCount = draft.restrict.plugins.length + draft.restrict.mcpServers.length + draft.restrict.claudeMd.length + draft.restrict.skills.length + (draft.restrict.tools?.length ?? 0) + (draft.restrict.autoMemoryOff ? 1 : 0);
   const bots = triggers.messengers.filter((bot) => draft.messengers.includes(bot.id)).map((bot) => bot.name);
   const editor = t.automata.board.editor, detail = t.automata.board.detail;
   const hints: Record<Section, string> = {
@@ -387,6 +387,9 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
           </Row>
           <Row id="trigger-skills-off" wide icon={<SkillOffIcon />} title={fields.skillsOff} hint={fields.skillsOffHint}>
             <LinesField value={draft.restrict.skills} label={fields.skillsOff} placeholder="deploy" onChange={(skills) => restrict({ skills })} />
+          </Row>
+          <Row id="trigger-tools-off" wide icon={<ToolOffIcon />} title={fields.toolsOff} hint={fields.toolsOffHint}>
+            <LinesField value={draft.restrict.tools ?? []} label={fields.toolsOff} placeholder="Workflow" onChange={(tools) => restrict({ tools })} />
           </Row>
           <Row id="trigger-memory-off" icon={<MemoryOffIcon />} title={fields.memoryOff} hint={fields.memoryOffHint}>
             <Switch checked={draft.restrict.autoMemoryOff} label={fields.memoryOff} onChange={(autoMemoryOff) => restrict({ autoMemoryOff })} />
