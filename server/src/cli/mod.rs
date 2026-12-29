@@ -1,5 +1,6 @@
 //! Commands of the program beside the server.
 
+mod keys;
 mod machine;
 mod words;
 
@@ -19,6 +20,11 @@ use crate::base::environment;
 pub async fn machine(args: &[String]) -> ExitCode {
     let home = std::env::home_dir().map(|home| home.to_string_lossy().into_owned()).unwrap_or_default();
     ExitCode::from(machine::run(args, &environment::current(), &home, &Console).await)
+}
+
+pub async fn os_secret(args: &[String]) -> ExitCode {
+    let code = keys::run(args, &environment::current()).await;
+    ExitCode::from(u8::try_from(code & 0xff).unwrap_or(1))
 }
 
 /// The terminal of this process. What cannot be written (a pipe closed) is dropped.

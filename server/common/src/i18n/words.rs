@@ -231,6 +231,8 @@ pub struct Sessions {
     pub no_browser: &'static str,
     pub no_secret: &'static str,
     pub secrets_outside_turn: &'static str,
+    pub command_outside_turn: &'static str,
+    pub leaves_the_sandbox: fn(&str, &str, &str) -> String,
     pub question_not_yes_no: &'static str,
     pub request_yes_no: &'static str,
     pub choose_answer: &'static str,
@@ -1243,6 +1245,11 @@ pub struct Console {
     pub claude_missing: &'static str,
     pub claude_missing_agents: fn(&str) -> String,
     pub stop_hint: &'static str,
+    pub secret_in_file: &'static str,
+    pub secret_apart: &'static str,
+    pub secret_refused: &'static str,
+    pub secret_closed: fn(&str) -> String,
+    pub secret_closed_beside_file: fn(&str) -> String,
 }
 
 pub struct Workers {

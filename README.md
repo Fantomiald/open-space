@@ -102,14 +102,14 @@ Every session gets the `open-space` MCP server, which hands it control of Snowki
 
 - **Agents that organize their own work.** A session starts other sessions, creates and fires automations, codes mods, lays out dashboards and files it all into a section.
 - **External access**, opt-in: an address to add with `claude mcp add`, to follow sessions from another tool, message them or answer their questions.
-- **Hard limits.** No tool reaches keys, allowed folders or security settings, and every call goes through the session's permissions.
+- **Hard limits.** None of these tools reaches keys, allowed folders or security settings, and every call goes through the session's permissions. A shell command you allow runs with your account's rights.
 
 ## Keys and `os-secret`
 
-The agent never sees a key's value, only its name. It uses keys through `os-secret`, a command placed on every session's `PATH`.
+The agent gets a key's name, never its value. It uses keys through `os-secret`, a command placed on every session's `PATH`. A command it runs with a key can read that key, so prefer keys with limited rights.
 
 - **Asked for when needed.** `os-secret ask STRIPE_KEY` opens a box in the thread. The pasted value applies to the session, the project or everywhere, and a whole `.env` block or `.p8` file pastes in one go.
-- **Used without being read.** `os-secret run` runs a command with the key as an environment variable and masks its value in the output. `os-secret env` writes it to a git-ignored `.env`, `os-secret type` types it into the browser's password field.
+- **Used without being handed over.** `os-secret run` has Snowkite run the command with the key as an environment variable, and masks its value in the output. `os-secret env` writes it to a git-ignored `.env`, `os-secret type` types it into the browser's password field.
 - **Stored encrypted** by the macOS Keychain or the Windows account. A saved key only goes to allowed projects, otherwise a card asks for approval.
 
 ## On a phone

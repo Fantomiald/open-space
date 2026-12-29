@@ -22,6 +22,7 @@ use crate::web::security::{Principal, check_upgrade, client_address, host_allowe
 const PAGE_MESSAGE: usize = 32_000_000;
 /// An owner's Playwright and its Chrome: CDP messages, a page's picture among them.
 const RELAY_MESSAGE: usize = 64_000_000;
+const COMMAND_MESSAGE: usize = 16_000_000;
 
 /// Whether a request asks for another protocol.
 pub(super) fn asked(headers: &HeaderMap) -> bool {
@@ -129,6 +130,9 @@ impl Server {
                     let _ = client.close(None).await;
                 }
             });
+        }
+        if let Some((secrets, session, _)) = self.secrets_door(call).filter(|(.., action)| action == "run" && self.policy(|policy| host_allowed(policy, &call.parts.headers))) {
+            return accept(call, COMMAND_MESSAGE, async move |client| secrets.run(session, client).await);
         }
         if let Some(answer) = self.simulator_live(call) {
             return answer;

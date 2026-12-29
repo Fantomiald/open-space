@@ -15,14 +15,20 @@ use std::time::Duration;
 
 use futures_util::future::LocalBoxFuture;
 use shared::accounts::secrets::{MAX_SECRETS, SECRET_TTL_MS, is_secret_name};
-use shared::types::{KeysCard, OfferScope, PasteScope, Record, Secret, SecretEntry, StoredOffer, VaultScope};
+use shared::types::{KeysCard, OfferScope, PasteScope, Secret, SecretEntry, StoredOffer, VaultScope};
 use url::{Url, form_urlencoded};
 
+use crate::base::environment::Environment;
 use crate::base::{config, json, text};
 use crate::files::guard::paths::{real_path, resolve_allowed_directory};
 
 use super::is_key;
 use super::vault::{Found, Vault};
+
+pub mod command;
+mod hiding;
+
+use hiding::SeenKeys;
 
 /// Where a session stands for the vault, read whenever a key is used (its folder changes with its worktree): its name,
 /// its project (git/worktrees), whether it is a trigger's run (never handed keys of the vault but its trigger's) and
@@ -89,6 +95,7 @@ struct Kept {
 pub struct SecretStore {
     kept: RefCell<HashMap<String, BTreeMap<String, Kept>>>,
     granted: RefCell<HashMap<String, BTreeMap<String, String>>>,
+    seen: RefCell<HashMap<String, SeenKeys>>,
     on_change: Box<dyn Fn(&str)>,
     now: Box<dyn Fn() -> i64>,
     options: StoreOptions,
@@ -100,7 +107,7 @@ fn alive(now: i64, at: i64) -> bool {
 
 impl SecretStore {
     pub fn new(on_change: Box<dyn Fn(&str)>, now: Box<dyn Fn() -> i64>, options: StoreOptions) -> Self {
-        Self { kept: RefCell::default(), granted: RefCell::default(), on_change, now, options }
+        Self { kept: RefCell::default(), granted: RefCell::default(), seen: RefCell::default(), on_change, now, options }
     }
 
     pub fn place_of(&self, session_id: &str) -> Option<KeyPlace> {
@@ -293,6 +300,27 @@ impl SecretStore {
         }
     }
 
+    pub fn let_go(&self, session_id: &str) {
+        self.drop_keys(session_id, None);
+        self.seen.borrow_mut().remove(session_id);
+    }
+
+    pub fn hide(&self, session_id: &str, texts: &[String]) -> Option<Vec<String>> {
+        let now = (self.now)();
+        let mut all = self.seen.borrow_mut();
+        let seen = all.entry(session_id.to_owned()).or_default();
+        for name in self.names(session_id) {
+            if let Some(value) = self.get(session_id, &name, false) {
+                seen.add(&name, &value, now);
+            }
+        }
+        if seen.is_empty() {
+            all.remove(session_id);
+            return None;
+        }
+        Some(texts.iter().map(|text| seen.hide(text)).collect())
+    }
+
     /// Every value held, the sessions' own and the vault's, for nothing but masking them in Settings > Logs.
     pub fn values(&self) -> Vec<Secret> {
         let mut values: Vec<Secret> = self.kept.borrow().values().flat_map(|keys| keys.values().map(|kept| kept.value.clone())).collect();
@@ -311,6 +339,10 @@ impl SecretStore {
                 changed.push(session_id.clone());
             }
             !keys.is_empty()
+        });
+        self.seen.borrow_mut().retain(|_, seen| {
+            seen.forget_before(now - SECRET_TTL_MS as i64);
+            !seen.is_empty()
         });
         for session_id in changed {
             (self.on_change)(&session_id);
@@ -470,6 +502,9 @@ pub trait SecretsDeps {
     fn unattended(&self, _session_id: &str) -> bool {
         false
     }
+    fn sandboxed(&self, _session_id: &str) -> bool;
+    fn allow_command<'a>(&'a self, session_id: &'a str, command: String, cwd: &'a str, names: &'a [String]) -> LocalBoxFuture<'a, Result<bool, String>>;
+    fn clean_environment(&self, session_id: &str) -> Environment;
     /// whether git ignores a file (None: not in a git repository)
     fn ignored(&self, file: PathBuf) -> LocalBoxFuture<'_, Option<bool>> {
         Box::pin(git_ignores(file))
@@ -482,7 +517,6 @@ pub trait SecretsDeps {
     fn type_value(&self, session_id: &str, input: TypeInput) -> LocalBoxFuture<'_, Result<String, String>>;
 }
 
-/// The answer to an `os-secret`: it may be a value, so `Debug` shows none of it.
 #[derive(Debug)]
 pub struct SecretsReply {
     pub status: u16,
@@ -529,8 +563,12 @@ impl Form {
     }
 }
 
+fn no_key(name: &str) -> String {
+    format!("No key named {name}: ask the user for it with `os-secret ask {name}`.")
+}
+
 fn missing(name: &str) -> SecretsReply {
-    reply(404, format!("No key named {name}: ask the user for it with `os-secret ask {name}`."))
+    reply(404, no_key(name))
 }
 
 /// The answers of /secrets/…: plain text, read by the agent (in English, like the script's own messages). `body`: the
@@ -551,12 +589,10 @@ pub async fn answer_secrets(store: &SecretStore, deps: &dyn SecretsDeps, session
             reply(200, if lines.is_empty() { "No key yet.".to_owned() } else { lines.join("\n") })
         }
         "ask" => ask(store, deps, session_id, &form).await,
-        "value" => used().map_or_else(|| missing(name), |value| reply(200, value.expose())),
-        // every key, for the filter around the session's Playwright server, which hides them in its answers
-        "values" => {
-            let values: Record<Option<Secret>> = store.names(session_id).into_iter().map(|each| (each.clone(), store.get(session_id, &each, false))).collect();
-            reply(200, json::stringify(&values))
-        }
+        "hide" => match serde_json::from_str::<Vec<String>>(body) {
+            Ok(texts) => reply(200, json::stringify(&store.hide(session_id, &texts))),
+            Err(_) => reply(400, "Give the texts as a JSON array of strings."),
+        },
         "env" => {
             let Some(value) = used() else { return missing(name) };
             let variable = Some(form.get("as")).filter(|given| !given.is_empty()).unwrap_or(name);
@@ -686,11 +722,12 @@ async fn ask(store: &SecretStore, deps: &dyn SecretsDeps, session_id: &str, form
 
 /// Writes the script under OFFICE_DIR/bin (put first in the sessions' PATH): rewritten at each start, so it follows
 /// Snowkite's version. Returns that folder.
-pub fn install_script(data_dir: &Path) -> io::Result<PathBuf> {
+pub fn install_script(data_dir: &Path, program: &Path) -> io::Result<PathBuf> {
     let folder = data_dir.join("bin");
     DirBuilder::new().recursive(true).create(&folder)?;
     let file = folder.join("os-secret");
-    fs::write(&file, SCRIPT)?;
+    let program = program.to_string_lossy().replace('\'', r"'\''");
+    fs::write(&file, SCRIPT.replacen("@PROGRAM@", &program, 1))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -702,25 +739,15 @@ pub fn install_script(data_dir: &Path) -> io::Result<PathBuf> {
 /// The `os-secret` command (bash: macOS, Linux, and Git Bash under Windows, which Claude Code's Bash tool runs). Written
 /// here rather than read from a file: the compiler turns a Windows checkout's line ends back into bash's.
 const SCRIPT: &str = r#"#!/usr/bin/env bash
-# os-secret: the keys the user gave this session in Snowkite, used without ever printing them.
+# os-secret: the keys the user gave this session in Snowkite, by their names.
 base=$OPEN_SPACE_SECRETS
+program='@PROGRAM@'
 if [ -z "$base" ]; then echo "os-secret only works in a Snowkite session." >&2; exit 2; fi
 wait=30
 # the body, then the status on a line of its own
 call() { local action=$1; shift; curl -sS --max-time "$wait" -w '\n%{http_code}' "$base/$action" --data-urlencode "cwd=$PWD" "$@"; }
 # prints the body, fails unless the status is 200
 reply() { local out; out=$(call "$@") || return 1; printf '%s\n' "$out" | sed '$d'; [ "$(printf '%s\n' "$out" | tail -n 1)" = 200 ]; }
-# hides, in what goes through, the values of the variables named in OS_SECRET_NAMES: a value of one line from 4
-# characters, and each line of a value of several (a .p8 or .pem key) from 8 characters, but its -----BEGIN/END----- lines
-mask() {
-  perl -pe 'BEGIN { for my $n (split " ", $ENV{OS_SECRET_NAMES}) { my $v = $ENV{$n}; next unless defined $v; if ($v =~ /\n/) { for my $l (split /\r?\n/, $v) { $l =~ s/^\s+|\s+$//g; push @v, $l if length($l) >= 8 && $l !~ /^-----(BEGIN|END) [^-]*-----$/ } } elsif (length($v) >= 4) { push @v, $v } } @v = sort { length($b) <=> length($a) } @v } for my $v (@v) { s/\Q$v\E/[secret]/g }'
-}
-# the value of a key, or its error on stderr
-value_of() {
-  local out; out=$(call value --data-urlencode "name=$1") || return 1
-  value=$(printf '%s\n' "$out" | sed '$d')
-  if [ "$(printf '%s\n' "$out" | tail -n 1)" != 200 ]; then printf '%s\n' "$value" >&2; return 1; fi
-}
 usage() {
   cat <<'EOF'
 os-secret ask NAME... [--why "what it is for"]   takes the keys the user saved, or asks for them (a box in Snowkite, waits up to 10 min)
@@ -734,7 +761,7 @@ os-secret auth NAME URL [--user USER]             signs your Snowkite browser in
 os-secret type NAME [URL] [--any-field]           types the key into the password field that has focus in your browser's tab (the one on the site of URL, needed with several tabs); --any-field: another field too
   cookie and type take --shared: your tabs of the shared browser instead of your own browser
 os-secret forget NAME                             forgets a key in this session (a saved one stays saved)
-keys are kept for this session, this project or every session, as the user chose: you only ever see their names
+keys are kept for this session, this project or every session, as the user chose: you get their names, never their values. A command run with a key can read it: never print it, copy it nor send it elsewhere
 EOF
 }
 command=$1
@@ -767,40 +794,11 @@ case "$command" in
     done
     reply "$command" --data-urlencode "name=$name" --data-urlencode "url=$url" --data-urlencode "as=$as" --data-urlencode "user=$user" --data-urlencode "shared=$shared" --data-urlencode "any=$any" ;;
   forget) reply forget --data-urlencode "name=$1" ;;
-  run)
-    # names are environment variable names (checked by Snowkite), so a plain list splits safely
-    names=""
-    while [ $# -gt 0 ] && [ "$1" != -- ]; do names="$names $1"; shift; done
-    if [ $# -eq 0 ] || [ -z "$names" ]; then usage >&2; exit 2; fi
-    shift
-    for name in $names; do
-      value_of "$name" || exit 1
-      export "$name=$value"
-    done
-    # whatever the command prints goes through a filter that hides the values (stderr joins stdout)
-    if command -v perl >/dev/null 2>&1; then
-      "$@" 2>&1 | OS_SECRET_NAMES="$names" mask
-      exit "$PIPESTATUS"
-    fi
-    exec "$@" ;;
-  file)
-    name=$1; [ $# -gt 0 ] && shift
-    if [ "$1" != -- ] || [ $# -lt 2 ] || [ -z "$name" ]; then usage >&2; exit 2; fi
-    shift
-    value_of "$name" || exit 1
-    file=$(mktemp -t os-secret.XXXXXX) || exit 1
-    # deleted however the command ends: an error, Ctrl-C, a stop
-    trap 'rm -f "$file"' EXIT
-    trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
-    chmod 600 "$file"
-    case "$value" in *"
-"*) printf '%s\n' "$value" > "$file" ;; *) printf '%s' "$value" > "$file" ;; esac
-    export "$name"_FILE="$file"
-    if command -v perl >/dev/null 2>&1; then
-      "$@" 2>&1 | OS_SECRET_NAMES=OS_SECRET_VALUE OS_SECRET_VALUE="$value" mask
-      exit "$PIPESTATUS"
-    fi
-    "$@" ;;
+  run|file)
+    if [ $# -lt 3 ] || [ "$1" = -- ]; then usage >&2; exit 2; fi
+    shell=$BASH
+    command -v cygpath >/dev/null 2>&1 && shell=$(cygpath -w "$BASH")
+    MSYS_NO_PATHCONV=1 exec "$program" os-secret "$command" "$shell" "$@" ;;
   *) usage; [ -z "$command" ] || [ "$command" = help ] || exit 2 ;;
 esac
 "#;

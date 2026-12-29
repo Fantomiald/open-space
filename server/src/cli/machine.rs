@@ -29,6 +29,7 @@ use crate::base::config::{Config, load_config};
 use crate::base::environment::Environment;
 use crate::base::text;
 use crate::web::security::SESSION_COOKIE;
+use crate::web::security::keeping::{SEALED_FILE, SECRET_FILE};
 
 const ANSWER: Duration = Duration::from_secs(10);
 /// the first `tailscale serve` can take a while (the server gives it 15 s)
@@ -89,7 +90,8 @@ struct Desk {
 impl Desk {
     async fn connect(config: &Config, words: &'static Words) -> Result<Self, String> {
         let not_running = || (words.not_running)(config.port, &config.data_dir.to_string_lossy());
-        let secret = std::fs::read_to_string(config.data_dir.join("secret")).map_err(|_| not_running())?;
+        let sealed = config.data_dir.join(SEALED_FILE).exists();
+        let secret = std::fs::read_to_string(config.data_dir.join(SECRET_FILE)).map_err(|_| if sealed { words.in_the_app.to_owned() } else { not_running() })?;
         let port = u16::try_from(config.port).map_err(|_| not_running())?;
         let mut request = format!("ws://127.0.0.1:{port}/ws").into_client_request().map_err(|_| not_running())?;
         let mut cookie = HeaderValue::from_str(&format!("{SESSION_COOKIE}={}", text::trim(&secret))).map_err(|_| (words.refused)(config.port))?;
@@ -103,6 +105,7 @@ impl Desk {
         };
         let socket = match timeout(ANSWER, opening).await {
             Err(_) => return Err(words.no_answer.to_owned()),
+            Ok(Err(tungstenite::Error::Http(_))) if sealed => return Err(words.in_the_app.to_owned()),
             Ok(Err(tungstenite::Error::Http(_))) => return Err((words.refused)(config.port)),
             Ok(Err(_)) => return Err(not_running()),
             Ok(Ok((socket, _))) => socket,

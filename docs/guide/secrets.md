@@ -2,7 +2,11 @@
 
 [Français](secrets.fr.md) · [Guide index](README.md)
 
-You can hand a session a key (a token, an API key, a password) without Claude ever reading its value. Claude only knows the key's name, and uses it through the `os-secret` command.
+You can hand a session a key (a token, an API key, a password) without giving Claude its value. Claude gets the key's name, and uses it through the `os-secret` command: Snowkite runs the command with the key, and hides the value in what it prints.
+
+This keeps a key out of the conversation, not out of reach: a command Claude runs with a key can read it, and so can whatever reads the `.env` it was written to. Prefer keys with limited rights.
+
+Such a command runs outside the sandbox of an agent that has one. For a session on Codex, Antigravity or an agent you added, and for Claude Code when its settings turn its sandbox on, each `run` or `file` therefore asks for your yes, with the whole command, its folder and the key's name. In a run nobody follows, it is refused. Snowkite reads Claude Code's settings files: a sandbox turned on another way (by your organization's server, for instance) is not seen.
 
 ## Giving a key
 
@@ -63,7 +67,7 @@ Snowkite puts `os-secret` first in each session's `PATH`. Claude runs it like an
 | `os-secret ask NAME --again --why "..."` | The key it was given no longer works: the card offers to replace it, at its current scope. |
 | `os-secret list` | The names of the keys given, never their values. |
 | `os-secret env NAME [FILE] [--as VAR]` | Writes the key into a `.env` file (`.env` in the current folder by default), replacing its line. The file must be inside a folder sessions may work in. In a git repository, it refuses a file git does not ignore. |
-| `os-secret run NAME... -- COMMAND...` | Runs a command with the keys as environment variables. Their values are masked in its output, a multi-line one too (each line of 8 characters or more, except `-----BEGIN/END-----` lines). |
+| `os-secret run NAME... -- COMMAND...` | Snowkite runs the command with the keys as environment variables, in the folder and with the environment `os-secret` was called with. Their values are masked in its output, a multi-line one too (each line of 8 characters or more, except `-----BEGIN/END-----` lines). |
 | `os-secret file NAME -- COMMAND...` | Writes the key in a temporary file (600), puts its path in `$NAME_FILE`, runs the command, then deletes the file, even if it fails or you press Ctrl-C. Output masked. |
 | `os-secret cookie NAME URL [--as COOKIE]` | Puts the key as a cookie for that URL in the session's Snowkite browser. |
 | `os-secret auth NAME URL [--user USER]` | Signs the session's browser in to that site with basic auth. The key is `user:password`, or the password alone with `--user`. |

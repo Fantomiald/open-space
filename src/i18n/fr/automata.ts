@@ -119,7 +119,7 @@ export const automata = {
       unlink: (name: string) => `Retirer ${name} de cet automate`,
       linkProblems: { gone: 'supprimée', unreadable: 'illisible', otherProject: 'd’un autre projet' },
       linkBroken: (names: readonly string[]) => `${names.join(', ')}: plus disponible. Un run qui en a besoin ne part pas: choisis une autre clé, ou enregistre-la à nouveau dans Réglages > Clés.`,
-      keysHint: 'Fournies à chaque run via os-secret, sans exposer leur valeur. Une fois enregistrées, elles ne se relisent plus, elles se remplacent: préfère des clés à droits limités.',
+      keysHint: 'Fournies à chaque run via os-secret: la session n’en reçoit que les noms. Une fois enregistrées, elles ne se relisent plus, elles se remplacent: préfère des clés à droits limités.',
       rulesHint: 'Ce qu’il fait sans demander, en plus de son mode: une règle par ligne au format de Claude Code, ou un raccourci. Le reste attend ton accord. Un test n’en utilise aucune.',
       mayStart: 'Peut lancer', mayStartHint: 'Les seuls déclencheurs que ses runs peuvent lancer. Un test n’en lance aucun.',
       launchChoices: 'Laisser les appels choisir', launchChoicesHint: 'Un appel peut choisir le modèle, l’effort et le compte des agents avec "members": [{"name": "Developer", "model": "sonnet"}] dans son JSON.',

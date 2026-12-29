@@ -114,6 +114,7 @@ pub trait Secrets {
     fn key(&self, session_id: &str) -> Secret;
     fn known(&self, session_id: &str) -> bool;
     fn answer(&self, session_id: String, action: String, form: String) -> LocalBoxFuture<'static, SecretsReply>;
+    fn run(&self, session_id: String, client: ClientSocket) -> LocalBoxFuture<'static, ()>;
 }
 
 #[derive(Debug)]
