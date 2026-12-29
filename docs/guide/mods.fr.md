@@ -12,7 +12,11 @@ Dans l'app, un mod est dessiné par la vue web de ton système. Sous Linux il fa
 2. Sous **Nouveau mod**, décris le mod que tu veux, puis **Créer**.
 3. Un agent l'écrit dans une session. Pendant qu'il travaille, la fenêtre affiche « En fabrication… » et **Voir la session** ouvre cette session. La fenêtre se remplit dès que l'agent a fini.
 
-Un agent peut aussi créer un mod par le [serveur MCP](mcp.fr.md) (`create_mod`).
+Tu peux aussi en demander un dans n'importe quelle session Claude Code, avec tes mots (« fais-moi un mod qui montre mes pull requests ouvertes »). L'agent le crée avec `create_mod`, par le [serveur MCP](mcp.fr.md) : il est dans le panneau des mods, et l'agent dit ce qu'il montre et où le trouver.
+
+## Reprendre un mod de Claude Code
+
+Claude Code a ses propres mods : des plugins qui dessinent un volet dans le terminal. Ils ne sont pas listés dans le panneau des mods, et Snowkite ne dessine pas leurs volets. Demande à une session d'en faire un mod de Snowkite : elle écrit un nouveau mod au même contenu, et garde l'ancien dossier tant que tu ne dis pas le contraire. Une page ne fait pas tout ce que fait un plugin : les hooks sur les appels d'outils ou les prompts, les thèmes, la ligne d'état et les notifications restent dans Claude Code.
 
 ## Gérer un mod
 

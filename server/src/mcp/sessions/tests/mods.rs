@@ -12,7 +12,9 @@ async fn makes_changes_and_deletes_mods() {
     assert_eq!(answer(&server, &EXTERNAL, "create_mod", json!({ "request": "my Claude costs" })).await["sessionId"], "s9");
     let own = answer(&server, &s1(), "create_mod", json!({ "request": "my list" })).await;
     assert_eq!((&own["folder"], &own["guide"], own.get("sessionId")), (&json!("/mods/couts"), &json!("# the rules"), None));
-    assert!(own["next"].as_str().unwrap().contains("draft: false"));
+    let next = own["next"].as_str().unwrap();
+    assert!(next.contains("draft: false"));
+    assert!(next.contains("two or three sentences") && next.contains("the Mods button"), "once ready, the user is told what it shows and where it is: {next}");
     assert_eq!(answer(&server, &s1(), "create_mod", json!({ "request": "my tasks", "build": "session" })).await["sessionId"], "s9");
     let listed = answer(&server, &s1(), "list_mods", json!({})).await;
     assert_eq!(listed, json!([{ "id": "couts", "name": "couts", "description": "", "icon": "puzzle", "folder": "/mods/couts", "draft": true }]));
