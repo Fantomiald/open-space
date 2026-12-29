@@ -1076,9 +1076,9 @@ export interface FileEntry { name: string; folder: boolean }
 export const MAX_SESSION_FILE = 2_000_000;
 /**
  * A file of a session's folder, opened in its explorer: `path` from the session's folder, with "/". `text` is null for a
- * file the editor cannot show (`unreadable`); `version` (a hash of the text) works as for a note.
+ * file the editor cannot show (`unreadable`); `notUtf8`: shown but never saved, which would break its characters; `version` (a hash of the text) works as for a note.
  */
-export interface SessionFile { path: string; text: string | null; unreadable?: 'binary' | 'tooBig' | 'missing'; version: string; /** bytes, for a file not shown as text */ size?: number }
+export interface SessionFile { path: string; text: string | null; unreadable?: 'binary' | 'tooBig' | 'missing'; notUtf8?: true; version: string; /** bytes, for a file not shown as text */ size?: number }
 /** The files the explorer previews instead of opening them as text, by extension, with their type (served under /files/, see http.ts). */
 export const PREVIEW_TYPES: Readonly<Record<string, string>> = {
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', ico: 'image/x-icon', bmp: 'image/bmp', svg: 'image/svg+xml',

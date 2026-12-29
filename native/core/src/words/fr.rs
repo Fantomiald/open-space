@@ -1551,6 +1551,8 @@ pub static FR: Dictionary = Dictionary {
             show_code: "Voir le code",
             show_preview: "Voir l’aperçu",
             missing: "Ce fichier n’est plus là.",
+            not_utf8: "Lecture seule",
+            not_utf8_title: "Ce fichier n’est pas en UTF-8: l’enregistrer ici abîmerait ses accents.",
             conflict: "La session a changé ce fichier depuis que tu l’as ouvert.",
             keep_mine: "Garder ma version",
             take_disk: "Prendre la version sur disque",

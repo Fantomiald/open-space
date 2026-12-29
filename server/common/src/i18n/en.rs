@@ -426,6 +426,7 @@ pub static EN: ServerDictionary = ServerDictionary {
         missing: |name| format!("{} is not there any more.", if name.is_empty() { "This folder" } else { name }),
         bad_name: |name| format!("“{name}” cannot be a file name."),
         taken: |name| format!("{name} already exists here."),
+        not_utf8: "This file is not in UTF-8: saving it here would break its accents. Nothing was changed.",
         too_big: "This file is too long for the editor (2 MB at most).",
         outside: "This session’s folder is no longer among the allowed folders.",
     },

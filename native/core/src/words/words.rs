@@ -3224,6 +3224,8 @@ pub struct SessionExplorer {
     pub show_code: &'static str,
     pub show_preview: &'static str,
     pub missing: &'static str,
+    pub not_utf8: &'static str,
+    pub not_utf8_title: &'static str,
     pub conflict: &'static str,
     pub keep_mine: &'static str,
     pub take_disk: &'static str,

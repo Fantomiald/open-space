@@ -21,7 +21,7 @@ fn strings(json: &Value) -> Vec<String> {
     json.as_array().expect("a list").iter().map(|item| string(item).to_owned()).collect()
 }
 
-pub static KEYS: [&str; 4948] = [
+pub static KEYS: [&str; 4950] = [
     "common.stack.resizeColumns",
     "common.stack.resizeRows",
     "common.stack.resizeTitle",
@@ -1315,6 +1315,8 @@ pub static KEYS: [&str; 4948] = [
     "session.explorer.showCode",
     "session.explorer.showPreview",
     "session.explorer.missing",
+    "session.explorer.notUtf8",
+    "session.explorer.notUtf8Title",
     "session.explorer.conflict",
     "session.explorer.keepMine",
     "session.explorer.takeDisk",
@@ -6299,6 +6301,8 @@ fn session(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "session.explorer.showCode" => json!(words.session.explorer.show_code),
         "session.explorer.showPreview" => json!(words.session.explorer.show_preview),
         "session.explorer.missing" => json!(words.session.explorer.missing),
+        "session.explorer.notUtf8" => json!(words.session.explorer.not_utf8),
+        "session.explorer.notUtf8Title" => json!(words.session.explorer.not_utf8_title),
         "session.explorer.conflict" => json!(words.session.explorer.conflict),
         "session.explorer.keepMine" => json!(words.session.explorer.keep_mine),
         "session.explorer.takeDisk" => json!(words.session.explorer.take_disk),

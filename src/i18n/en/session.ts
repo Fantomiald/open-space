@@ -718,6 +718,8 @@ export const session: Dictionary['session'] = {
     showCode: 'Show the code',
     showPreview: 'Show the preview',
     missing: 'This file is not there any more.',
+    notUtf8: 'Read only',
+    notUtf8Title: 'This file is not in UTF-8: saving it here would break its accents.',
     conflict: 'The session changed this file since you opened it.',
     keepMine: 'Keep mine',
     takeDisk: 'Take the version on disk',

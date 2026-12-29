@@ -1107,6 +1107,8 @@ pub struct SessionFile {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub size: Option<Num>,
 }
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub not_utf8: bool,
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]

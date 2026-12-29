@@ -186,6 +186,7 @@ pub fn file_after(open: OpenFile, file: &SessionFile, outcome: FileOutcome) -> O
                 path: file.path.clone(),
                 text: file.text.clone().or(open.disk.text),
                 unreadable: file.unreadable.clone().or(open.disk.unreadable),
+                not_utf8: file.not_utf8,
                 version: file.version.clone(),
                 size: file.size.or(open.disk.size),
             };

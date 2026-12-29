@@ -731,6 +731,8 @@ export const session = {
     showCode: 'Voir le code',
     showPreview: 'Voir l’aperçu',
     missing: 'Ce fichier n’est plus là.',
+    notUtf8: 'Lecture seule',
+    notUtf8Title: 'Ce fichier n’est pas en UTF-8: l’enregistrer ici abîmerait ses accents.',
     conflict: 'La session a changé ce fichier depuis que tu l’as ouvert.',
     keepMine: 'Garder ma version',
     takeDisk: 'Prendre la version sur disque',

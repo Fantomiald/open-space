@@ -403,6 +403,7 @@ pub struct Files {
     pub missing: fn(&str) -> String,
     pub bad_name: fn(&str) -> String,
     pub taken: fn(&str) -> String,
+    pub not_utf8: &'static str,
     pub too_big: &'static str,
     pub outside: &'static str,
 }

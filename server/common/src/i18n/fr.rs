@@ -434,6 +434,7 @@ pub static FR: ServerDictionary = ServerDictionary {
         missing: |name| format!("{} n’est plus là.", if name.is_empty() { "Ce dossier" } else { name }),
         bad_name: |name| format!("« {name} » ne peut pas être un nom de fichier."),
         taken: |name| format!("{name} existe déjà ici."),
+        not_utf8: "Ce fichier n’est pas en UTF-8: l’enregistrer ici abîmerait ses accents. Rien n’a été changé.",
         too_big: "Ce fichier est trop long pour l’éditeur (2 Mo au plus).",
         outside: "Le dossier de cette session n’est plus dans les dossiers autorisés.",
     },

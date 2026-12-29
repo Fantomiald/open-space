@@ -155,7 +155,7 @@ fn follow(app: &mut Snowkite, id: &str, tx: &mut Tx) {
                 None => {
                     // in the same place: it is not laid out again
                     let size = view.editor.as_ref().map(|editor| editor.size).unwrap_or_default();
-                    let mut editor = editor::Editor::new(id, path, file.loaded, text, !readable);
+                    let mut editor = editor::Editor::new(id, path, file.loaded, text, !readable || file.disk.not_utf8);
                     editor.size = size;
                     view.editor = Some(editor);
                 }
