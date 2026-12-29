@@ -265,6 +265,7 @@ function Working({ items, speaker, sessionId }: { items: readonly FeedItem[]; sp
   const now = useNow(1000);
   const words = t.session.feed;
   const compacting = useSessions((s) => s.sessions[sessionId]?.compacting);
+  const busySince = useSessions((s) => s.sessions[sessionId]?.busySince);
   if (compacting) {
     return (
       <li className="cp-feed__item" data-kind="typing">
@@ -273,7 +274,7 @@ function Working({ items, speaker, sessionId }: { items: readonly FeedItem[]; sp
       </li>
     );
   }
-  const turn = currentTurn(items);
+  const turn = currentTurn(items, busySince);
   const phase = turnPhase(items);
   const doing = phase === 'thinking' ? words.phases.thinking : phase.tool;
   return (
