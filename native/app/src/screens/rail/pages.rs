@@ -162,6 +162,7 @@ pub fn rail_pages(app: &Snowkite) -> Vec<Page> {
     let all = [
         (RailPage::Pipelines, words.teams_tab, true),
         (RailPage::Automata, words.automata_tab, true),
+        (RailPage::Work, t().work.title, can(store, "work", None)),
         (RailPage::Tools, words.tools, can(store, "addTool", None)),
         (RailPage::Mods, words.mods, !is_limited(store) || !store.mods().is_empty()),
         (RailPage::Dashboards, words.dashboards, dashboards_shown(store)),
@@ -215,6 +216,7 @@ fn open(app: &mut Snowkite, page: &RailPage, tx: &mut Tx) {
     app.act(tx, |desk| match page {
         RailPage::Pipelines => desk.open_teams(true, None),
         RailPage::Automata => desk.open_automata(true, None, None, false),
+        RailPage::Work => desk.open_addons(Some(AddonsPage::Work)),
         RailPage::Tools => desk.open_addons(Some(AddonsPage::Tools)),
         RailPage::Mods => desk.open_addons(Some(AddonsPage::Mods)),
         _ => desk.set_view(View::Dashboards),
@@ -227,6 +229,7 @@ fn is_open(app: &Snowkite, page: &RailPage) -> bool {
     match page {
         RailPage::Pipelines => ui.teams_open,
         RailPage::Automata => ui.automata_open,
+        RailPage::Work => ui.addons == Some(AddonsPage::Work),
         RailPage::Tools => ui.addons == Some(AddonsPage::Tools),
         RailPage::Mods => ui.addons == Some(AddonsPage::Mods),
         _ => ui.view == View::Dashboards,

@@ -141,6 +141,8 @@ pub enum AddonsPage {
     /// the MCP servers
     Tools,
     Mods,
+    /// the pull requests and issues of every repository
+    Work,
 }
 
 /// The parts of the settings, in the order of its menu.
