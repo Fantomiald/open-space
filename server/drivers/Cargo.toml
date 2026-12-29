@@ -28,6 +28,8 @@ http-body-util.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
 jiff.workspace = true
+# the picture of an element shown to the agent, cut from that of its page
+jpeg-encoder = "0.7"
 ring.workspace = true
 rustls.workspace = true
 serde.workspace = true
@@ -40,6 +42,7 @@ tokio-tungstenite.workspace = true
 unicode-normalization.workspace = true
 url.workspace = true
 webpki-roots.workspace = true
+zune-jpeg = "0.5"
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true

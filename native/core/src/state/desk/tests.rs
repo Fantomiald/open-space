@@ -775,7 +775,7 @@ fn what_could_not_be_done_beside_a_conversation_is_said() {
     let words = &crate::words::t().common.notices;
     let said = |state: &State| state.desk.ui().toasts.last().map(|toast| toast.text.clone()).unwrap_or_default();
     let mut state = State::default();
-    let (_, effects) = state.edit(|state, effects| state.workspace.tabs.open_tab("a", None, &state.store, effects));
+    let (_, effects) = state.edit(|state, effects| state.workspace.tabs.open_tab("a", None, None, &state.store, effects));
     assert!(effects.changes.contains(&Change::Desk(Desk::Toasts)), "{effects:?}");
     assert_eq!(said(&state), words.not_connected);
 }
@@ -1045,6 +1045,7 @@ fn page(state: &State) -> &'static str {
         (ui.view == View::Dashboards, "dashboards"),
         (ui.addons == Some(AddonsPage::Tools), "tools"),
         (ui.addons == Some(AddonsPage::Mods), "mods"),
+        (ui.addons == Some(AddonsPage::Work), "work"),
         (ui.automata_open, "automations"),
         (ui.teams_open, "pipelines"),
         (ui.recap_open, "recap"),
@@ -1061,6 +1062,7 @@ fn turn(desk: &mut super::Click, to: &str) {
         "dashboards" => desk.set_view(View::Dashboards),
         "tools" => desk.open_addons(Some(AddonsPage::Tools)),
         "mods" => desk.open_addons(Some(AddonsPage::Mods)),
+        "work" => desk.open_addons(Some(AddonsPage::Work)),
         "automations" => desk.open_automata(true, None, None, false),
         "pipelines" => desk.open_teams(true, None),
         "recap" => desk.open_recap(true),

@@ -3,10 +3,12 @@
 //! that does not fit is left out, a field it does not know is not written again.
 
 use shared::automation::triggers::is_account_id;
+use shared::lists::tickets::parse_ticket;
+use std::collections::HashMap;
 use std::io;
 use std::path::Path;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use shared::accounts::agents::{is_agent_id, stored_choices, stored_options};
 use shared::accounts::cache::parse_cache;
@@ -39,6 +41,23 @@ pub struct StoredState {
     pub quota: Option<Quota>,
     pub quotas: Record<Quota>,
     pub limit_questions: Value,
+    pub stopped: Vec<String>,
+    pub resumes: HashMap<String, u32>,
+    pub runs: Vec<SavedRun>,
+}
+
+/// What a trigger's run and all it launched share of its caps.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedRun {
+    pub id: String,
+    pub at: f64,
+    pub max_cost: f64,
+    pub max_minutes: f64,
+    pub spent: f64,
+    pub left_ms: f64,
+    pub over: bool,
+    pub sessions: Vec<String>,
 }
 
 /// The saved list, empty when there is none. A file that cannot be read or is no list is moved aside, not to be written
@@ -55,33 +74,41 @@ pub fn read_state(file: &Path, now: f64, log: impl FnOnce(&str)) -> StoredState 
             .filter_map(|(id, raw)| stored_quota(raw, now).map(|quota| (id.clone(), quota)))
             .collect(),
         limit_questions: parsed["limitQuestions"].clone(),
+        stopped: as_array(&parsed["stopped"]).iter().filter_map(word).collect(),
+        resumes: as_json(&parsed["resumes"]).iter().filter_map(|(id, tries)| Some((id.clone(), u32::try_from(tries.as_u64()?).ok()?))).collect(),
+        runs: as_array(&parsed["runs"]).iter().filter_map(|run| serde_json::from_value(run.clone()).ok()).collect(),
     }
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Saved<'a, Q: Serialize> {
+pub struct SavedState<'a, Q: Serialize> {
+    pub sessions: Vec<SessionInfo>,
+    pub commands: &'a [SlashCommand],
+    pub quota: Option<&'a Quota>,
+    pub quotas: &'a Record<Quota>,
+    pub limit_questions: &'a Q,
+    #[serde(skip_serializing_if = "<[String]>::is_empty")]
+    pub stopped: &'a [String],
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub resumes: &'a HashMap<String, u32>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<SavedRun>,
+}
+
+#[derive(Serialize)]
+struct Versioned<'a, Q: Serialize> {
     version: u8,
-    sessions: Vec<SessionInfo>,
-    commands: &'a [SlashCommand],
-    quota: Option<&'a Quota>,
-    quotas: &'a Record<Quota>,
-    limit_questions: &'a Q,
+    #[serde(flatten)]
+    state: SavedState<'a, Q>,
 }
 
 /// Writes the list whole or not at all. The workers of a session die with the server: they are not kept.
-pub fn write_state(
-    file: &Path,
-    mut sessions: Vec<SessionInfo>,
-    commands: &[SlashCommand],
-    quota: Option<&Quota>,
-    quotas: &Record<Quota>,
-    limit_questions: &impl Serialize,
-) -> io::Result<()> {
-    for session in &mut sessions {
+pub fn write_state(file: &Path, mut state: SavedState<'_, impl Serialize>) -> io::Result<()> {
+    for session in &mut state.sessions {
         session.workers = None;
     }
-    write_whole(file, &json::stringify(&Saved { version: 1, sessions, commands, quota, quotas, limit_questions }))
+    write_whole(file, &json::stringify(&Versioned { version: 1, state }))
 }
 
 /// `^[\w-]{1,max}$`
@@ -204,6 +231,7 @@ pub fn parse_stored_session(raw: &Value) -> Option<SessionInfo> {
         dismissed_pending: parse_dismissed(&raw["dismissedPending"]),
         git: None,
         pull_requests: parse_pull_request_links(&raw["pullRequests"]),
+        ticket: parse_ticket(raw.get("ticket").unwrap_or(&Value::Null)),
         repo: parse_code_repo(&raw["repo"]),
         first_message: Some(text::slice(as_string(&raw["firstMessage"], ""), 0, Some(MAX_FIRST_MESSAGE))).filter(|message| !message.is_empty()),
         manual: (manual["tags"] == true || manual["section"] == true).then(|| Manual {
@@ -471,7 +499,19 @@ fn parse_queue(raw: &Value) -> Option<Vec<QueuedMessage>> {
             let names =
                 |key: &str, is_right: fn(&str) -> bool| as_array(&item[key]).iter().filter_map(|name| name.as_str().filter(|name| is_right(name)).map(str::to_owned)).collect();
             let (kept_images, kept_files) = (names("keptImages", is_attachment_name), names("keptFiles", is_upload_id));
-            Some(QueuedMessage { id, text, images, files, handoff, relay, quiet: item["quiet"] == true, kept_images, kept_files, sender: parse_sender(&item["sender"]) })
+            Some(QueuedMessage {
+                id,
+                text,
+                images,
+                files,
+                handoff,
+                relay,
+                quiet: item["quiet"] == true,
+                kept_images,
+                kept_files,
+                sender: parse_sender(&item["sender"]),
+                held: item["held"] == true,
+            })
         })
         .collect();
     (!queued.is_empty()).then_some(queued)

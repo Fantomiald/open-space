@@ -43,6 +43,8 @@ fn label(action: ShortcutAction) -> &'static str {
     let words: &SettingsPrefsShortcuts = &t().settings.prefs.shortcuts;
     match action {
         ShortcutAction::Search => words.search,
+        ShortcutAction::OpenFile => words.open_file,
+        ShortcutAction::SearchFiles => words.search_files,
         ShortcutAction::Settings => words.settings,
         ShortcutAction::Usage => words.usage,
         ShortcutAction::Terminal => words.terminal,
@@ -170,7 +172,7 @@ pub fn shortcuts(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         use Row::{Kept, Own};
         use ShortcutAction::*;
         [
-            vec![Own(Search), Own(Settings), Own(Usage), Own(Terminal)],
+            vec![Own(Search), Own(OpenFile), Own(SearchFiles), Own(Settings), Own(Usage), Own(Terminal)],
             vec![
                 Own(NewSession),
                 Own(QuickSession),

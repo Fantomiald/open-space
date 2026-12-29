@@ -25,6 +25,8 @@ export const focus: Dictionary['focus'] = {
   gitOpen: (files, added, removed) => `Git: ${files} file${files > 1 ? 's' : ''}, +${added} −${removed}`,
   gitClose: 'Close Git',
   tools: 'Tools',
+  run: 'Project commands',
+  runs: 'running',
   steps: 'Agent’s steps',
   cardActs: 'at work',
   cardAsks: 'asks you',

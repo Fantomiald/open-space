@@ -245,6 +245,7 @@ impl<'a> Choice<'a> {
             agent: self.agent.map(|agent| agent.agent.id.clone()),
             text: (!text.is_empty()).then_some(text),
             resume_id: chosen.resume.clone(),
+            ticket: chosen.ticket.clone(),
             isolate,
             account: self.machine.is_none().then(|| self.account()),
             ..SessionExtras::default()

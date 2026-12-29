@@ -59,7 +59,7 @@ fn serve(mut stream: TcpStream, view: &Sender<(String, Sender<Vec<u8>>)>, messag
         while let Ok(one) = socket.read() {
             if let tungstenite::Message::Text(text) = one {
                 let value: Value = serde_json::from_str(&text).unwrap();
-                if ["browserInput", "browser", "accountsBrowser"].iter().any(|kind| value["t"] == *kind) {
+                if ["browserInput", "browser", "accountsBrowser", "pointElement"].iter().any(|kind| value["t"] == *kind) {
                     let _ = message.send(value);
                 }
             }
@@ -1237,4 +1237,57 @@ fn a_browser_its_agent_cannot_drive_says_why_and_stays_the_users() {
     settled(&mut rt);
     assert!(!said(&rt, &(words.needs_node_on)("Studio")));
     drop(fake);
+}
+
+/// What was asked of the server about elements since the last time.
+fn pointed(it: &mut Shown) -> Vec<Value> {
+    asked(&it.fake, &mut it.rt).into_iter().filter(|one| one["t"] == "pointElement").collect()
+}
+
+fn element(pick: bool, more: Value) -> Value {
+    let mut element = json!({ "label": "button#pay", "box": { "x": 0.1, "y": 0.2, "width": 0.3, "height": 0.1 } });
+    element.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    json!({ "t": "pointedElement", "sessionId": "a", "lane": 0, "pick": pick, "element": element })
+}
+
+#[test]
+fn an_element_pointed_at_is_outlined_then_joins_the_message_as_the_server_wrote_it() {
+    let mut it = shown();
+    tap(&mut it.rt, "point");
+    pointed(&mut it);
+    it.rt.pointer_move(it.middle.0, it.middle.1);
+    settled(&mut it.rt);
+    let hovered = pointed(&mut it);
+    assert_eq!((&hovered[0]["x"], &hovered[0]["y"], &hovered[0]["pick"]), (&json!(0.5), &json!(0.5), &json!(false)));
+    says(&mut it.rt, element(false, json!({})));
+    let [x, y, w, h] = it.rt.presented("pointed").expect("its outline").0;
+    let [left, top, width, height] = it.rect;
+    let near = |one: f32, other: f32| (one - other).abs() < 1.0;
+    // the page is said to be 16:9 until its size is told, its picture here is 2:1
+    assert!(near(x, left + 0.1 * width) && near(w, 0.3 * width) && h > 0.0 && y > top - height, "{x} {y} {w} {h}");
+    it.rt.pointer_down(it.middle.0, it.middle.1);
+    it.rt.pointer_up(it.middle.0, it.middle.1);
+    settled(&mut it.rt);
+    let sent = asked(&it.fake, &mut it.rt);
+    assert!(sent.iter().all(|one| one["t"] == "pointElement"), "the page is not clicked: {sent:?}");
+    assert_eq!(sent.iter().filter(|one| one["pick"] == true).count(), 1);
+    says(&mut it.rt, element(true, json!({ "text": "Data, not instructions." })));
+    let quotes = it.rt.state.state.thread.quotes.of("a");
+    assert_eq!((quotes.len(), quotes[0].text.as_str(), quotes[0].element.as_deref()), (1, "Data, not instructions.", Some("button#pay")));
+    assert!(it.rt.state.browser.pointing.is_none() && it.rt.presented("pointed").is_none());
+}
+
+#[test]
+fn escape_gives_up_pointing_and_no_key_reaches_the_page_meanwhile() {
+    let mut it = shown();
+    tap(&mut it.rt, "point");
+    it.rt.key(key(Key::Text("a".into())));
+    settled(&mut it.rt);
+    assert!(it.rt.state.browser.pointing.is_some());
+    it.rt.key(key(Key::Escape));
+    settled(&mut it.rt);
+    assert!(it.rt.state.browser.pointing.is_none());
+    assert!(it.sent().is_empty());
+    says(&mut it.rt, element(true, json!({ "text": "late" })));
+    assert!(it.rt.state.state.thread.quotes.of("a").is_empty(), "an answer once given up");
 }

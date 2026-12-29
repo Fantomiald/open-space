@@ -9,6 +9,7 @@ use futures_util::FutureExt;
 use futures_util::future::LocalBoxFuture;
 use serde_json::Value;
 use shared::accounts::browser::{browser_id, lane_of, session_of_browser};
+use shared::lists::redact::mask_known;
 use shared::types::{AccountsBrowser, ClientMessage, Hello, Num, OwnMessage, Secret};
 use tokio::task::spawn_local;
 
@@ -178,7 +179,7 @@ impl Area for Browser {
         spawn_local(async move { browsers.sweep_profiles(&known).await });
     }
 
-    async fn handle(&self, message: ClientMessage, _from: &Asker) -> Result<Option<ClientMessage>, String> {
+    async fn handle(&self, message: ClientMessage, from: &Asker) -> Result<Option<ClientMessage>, String> {
         match message {
             ClientMessage::Browser { session_id, lane, action } => {
                 if known(&self.hub, &session_id)
@@ -190,6 +191,17 @@ impl Area for Browser {
             // a click lost while a tab closes is not worth telling
             ClientMessage::BrowserInput { session_id, lane, input } => {
                 let _ = self.browsers.input(&browser_id(&session_id, lane.0 as u32), input).await;
+            }
+            // said to the one who pointed only; a page that goes away meanwhile has no element
+            ClientMessage::PointElement { session_id, lane, x, y, pick } => {
+                let intro = pick.then(|| st().prompt.page_element);
+                let mut element = self.browsers.point(&browser_id(&session_id, lane.0 as u32), x.0, y.0, intro).await.unwrap_or_default();
+                if let (Some(found), Some(app)) = (&mut element, self.hub.app()) {
+                    let hide = |text: &mut String| *text = mask_known(text, &app.known_secrets(), true);
+                    hide(&mut found.label);
+                    found.text.iter_mut().for_each(hide);
+                }
+                self.hub.send(&from.page, OwnMessage::PointedElement { session_id, lane, pick, element });
             }
             other => return Ok(Some(other)),
         }

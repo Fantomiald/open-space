@@ -132,6 +132,10 @@ pub enum Message {
         #[serde(default)]
         mid: String,
     },
+    Coming {
+        #[serde(default)]
+        bytes: f64,
+    },
     DeviceScope {
         #[serde(default)]
         scope: DeviceScope,
@@ -168,6 +172,14 @@ pub enum Message {
         cli: WorkerCli,
         update: ClaudeUpdate,
     },
+    WorkItems {
+        #[serde(default)]
+        items: Vec<WorkItem>,
+        #[serde(default)]
+        forges: Vec<Forge>,
+        #[serde(default)]
+        failed: Vec<WorkFailure>,
+    },
     Forges {
         #[serde(default)]
         forges: Vec<ForgeStatus>,
@@ -188,6 +200,24 @@ pub enum Message {
         request_id: String,
         terminal_id: Option<String>,
         error: Option<String>,
+        machine: Option<String>,
+    },
+    PointedElement {
+        session_id: String,
+        #[serde(default)]
+        lane: u64,
+        #[serde(default)]
+        pick: bool,
+        element: Option<PageElement>,
+    },
+    ProjectCommands {
+        session_id: String,
+        #[serde(default)]
+        commands: Vec<ProjectCommand>,
+    },
+    DevServers {
+        #[serde(default)]
+        servers: Vec<DevServer>,
         machine: Option<String>,
     },
     TerminalOutput {
@@ -402,6 +432,17 @@ pub enum Message {
         #[serde(default)]
         paths: Vec<PathEntry>,
         machine: Option<String>,
+    },
+    /// where the files of a session's folder hold the query
+    TextFound {
+        id: u64,
+        session_id: String,
+        #[serde(default)]
+        query: String,
+        #[serde(default)]
+        matches: Vec<TextPlace>,
+        #[serde(default)]
+        more: bool,
     },
     Costs {
         #[serde(default)]

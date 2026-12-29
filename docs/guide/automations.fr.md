@@ -87,7 +87,7 @@ Le déclencheur garde ses 100 derniers runs. Chacun a une source (`cron`, `webho
 
 ## Les clés
 
-Les clés d'un déclencheur sont données au `os-secret` de chaque run à son lancement. La session s'en sert sans voir leur valeur. Une fois enregistrées, elles ne peuvent plus être relues, seulement remplacées. Elles sont gardées dans le coffre avec la portée « ce déclencheur » (sans coffre, dans `trigger-keys.json`). Elles ne passent jamais par le serveur MCP.
+Les clés d'un déclencheur sont données au `os-secret` de chaque run à son lancement. La session reçoit leurs noms, pas leurs valeurs. Une fois enregistrées, elles ne peuvent plus être relues, seulement remplacées. Elles sont gardées dans le coffre avec la portée « ce déclencheur » (sans coffre, dans `trigger-keys.json`). Elles ne passent jamais par le serveur MCP.
 
 **Choisir une clé enregistrée** donne au déclencheur une ou plusieurs clés de **Réglages > Clés** : celles de partout, et celles de son projet (celui de son dossier, ou du dossier de sa condition s'il lance un pipeline). Le déclencheur garde un lien, pas une copie : remplace la clé dans les réglages, et le prochain run de chaque déclencheur lié prend la nouvelle. Un nom ne vaut que pour une clé : en choisir une remplace celle collée ici sous le même nom, et l'inverse aussi.
 
@@ -189,7 +189,7 @@ Le pipeline « Issues prêtes », dans le dossier du projet, est lancé par un d
 
 Rien à faire ne coûte rien : aucune session ne démarre. Des tests en échec retournent à Code avec leur sortie, puis repassent. Ce que Code change après un KO de Revue repasse par Tests, puis Revue le regarde. Seul Publier pousse, après ton go : les agents n'ont donc pas besoin du droit de pousser.
 
-Un déclencheur qui lance un pipeline n'attend pas la fin du run précédent : choisis un horaire qui lui en laisse le temps. Retirer le label évite que la vérification suivante reprenne la même issue.
+Un déclencheur à heures fixes saute un départ tant que le pipeline qu'il a lancé travaille encore : un agent, un script ou une étape qui attend ton go. Un pipeline resté ouvert sur un agent en échec ou un KO ne le retient pas. Retirer le label évite que la vérification suivante reprenne la même issue.
 
 `npm test` exécute des fichiers que les agents ont écrits : ne lui donne aucune clé. Publier est écrit dans Snowkite, hors du projet, mais `git push` exécute quand même les hooks du dépôt : lis le diff avant ton go.
 

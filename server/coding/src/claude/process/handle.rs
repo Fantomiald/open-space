@@ -56,6 +56,10 @@ pub enum ElicitationAnswer {
 /// What a session needs from a process: the real one below, the bridge of another agent, or a scripted one in tests.
 pub trait ProcessHandle {
     fn alive(&self) -> bool;
+    /// the program started, while it runs
+    fn pid(&self) -> Option<u32> {
+        None
+    }
     /// a user message: its text (may be empty when pictures go alone) and its pictures
     fn send(&self, text: &str, images: &[ImageUpload]) -> bool;
     fn answer_permission(&self, request_id: &str, answer: PermissionAnswer);
@@ -116,7 +120,7 @@ impl ClaudeProcess {
         let (program, args) = claude_command(&binary.path, build_claude_args(launch));
         let mut command = Command::new(&program);
         command.args(args).current_dir(&launch.cwd).env_clear().envs(env).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        let spawned = process_tree::spawn(command);
+        let spawned = process_tree::spawn_bound(command);
         let inner = |input, tree, stderr| {
             Rc::new(Inner { input: RefCell::new(input), tree, gone: watch::Sender::new(false), requests: Cell::new(0), replies: RefCell::default(), stderr: RefCell::new(stderr) })
         };
@@ -242,6 +246,10 @@ impl Inner {
 impl ProcessHandle for ClaudeProcess {
     fn alive(&self) -> bool {
         !*self.0.gone.borrow()
+    }
+
+    fn pid(&self) -> Option<u32> {
+        self.0.tree.as_ref().filter(|_| self.alive()).map(Tree::pid)
     }
 
     fn send(&self, text: &str, images: &[ImageUpload]) -> bool {

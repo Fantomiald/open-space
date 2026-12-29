@@ -246,6 +246,7 @@
 .cp-app .cp-background__panel { grid-template-columns: minmax(0, 1fr); max-height: min(18rem, 50vh); overflow-y: auto; overscroll-behavior: contain; }
 .cp-app .cp-background__task { min-width: 0; }
 .cp-app .cp-background__description { font-family: var(--font-mono); font-size: var(--text-xs); }
+.cp-app .cp-background__panel.cp-servers { width: min(22rem, calc(100vw - 1rem)); }
 .cp-app .cp-background__panel { position: fixed; inset: var(--menu-top, 0) var(--menu-right, 0) auto auto; width: min(32rem, calc(100vw - 1rem)); margin: 0; color: var(--color-text); background: var(--menu-solid, var(--glass-strong)); }
 .cp-app[data-mode='focus'] .cp-main .cp-list .cp-list__title > button:hover { background: none; color: var(--color-text); }
 .cp-app[data-mode='focus'] .cp-main .cp-list .cp-list__title > .cp-list__add:hover { background: var(--panel-selected); }

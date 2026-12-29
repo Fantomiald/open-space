@@ -1,4 +1,4 @@
-//! The forges, read through their own CLI (gh for GitHub, gt for Forgejo / Gitea).
+//! The forges, read through their own CLI (gh for GitHub, glab for GitLab, gt for Forgejo / Gitea).
 //! With Telegram, the only way the server reaches out: never the network itself, only these programs, and only for a forge
 //! the user turned on in the settings. Their versions are read whatever the settings (local); who they are signed in as
 //! only for a forge that is on, since that asks the forge.
@@ -14,37 +14,53 @@ use fancy_regex::Regex;
 use futures_util::future::LocalBoxFuture;
 use shared::types::{ChecksState, Forge, ForgeAccount, ForgeStatus, PullRequestState, ReviewState};
 
+use super::gitlab::gitlab_accounts;
 use super::run::{self, CliResult};
 use crate::base::json::{self, Value, as_array, as_json, as_number, as_string};
 use crate::base::text;
+use crate::git::remotes::{ASKED, Remotes};
 use crate::i18n::st;
 
 #[cfg(test)]
 #[path = "forges_tests.rs"]
 mod tests;
 
-pub const FORGES: [Forge; 2] = [Forge::Github, Forge::Gitea];
+pub const FORGES: [Forge; 3] = [Forge::Github, Forge::Gitlab, Forge::Gitea];
 const CLI_TIMEOUT: Duration = Duration::from_secs(20);
 const MOST_OUTPUT: u64 = 8 * 1024 * 1024;
 
 /// The CLI each forge is read through.
 pub fn cli_of(forge: &Forge) -> &'static str {
-    if *forge == Forge::Gitea { "gt" } else { "gh" }
+    match forge {
+        Forge::Gitea => "gt",
+        Forge::Gitlab => "glab",
+        _ => "gh",
+    }
 }
 
 /// Runs one of the programs, never with a prompt, an update notice nor colours: the answer is read, nobody is there to type.
 pub async fn run_cli(command: &str, args: &[String], cwd: Option<&Path>) -> CliResult {
-    let quiet = [("GH_PROMPT_DISABLED", "1"), ("GH_NO_UPDATE_NOTIFIER", "1"), ("GH_SPINNER_DISABLED", "1"), ("NO_COLOR", "1"), ("GIT_TERMINAL_PROMPT", "0")];
+    let quiet = [
+        ("GH_PROMPT_DISABLED", "1"),
+        ("GH_NO_UPDATE_NOTIFIER", "1"),
+        ("GH_SPINNER_DISABLED", "1"),
+        ("NO_COLOR", "1"),
+        ("GIT_TERMINAL_PROMPT", "0"),
+        ("GLAB_CHECK_UPDATE", "false"),
+        ("NO_PROMPT", "1"),
+    ];
     run::run(command, args, cwd, &quiet, CLI_TIMEOUT, MOST_OUTPUT).await
 }
 
 // ── what the addresses say ──
 
-/// A repository on a forge: `host` is hostname[:port] (an SSH remote's hostname alone), `repo` OWNER/REPO.
+/// A repository on a forge: `host` is hostname[:port] (an SSH remote's hostname alone), `repo` OWNER/REPO, `path` all
+/// of its path when it is longer, as a project of GitLab in a group's group.
 #[derive(Debug, PartialEq)]
 pub struct RepoRef {
     pub host: String,
     pub repo: String,
+    pub path: Option<String>,
 }
 
 #[derive(Debug)]
@@ -54,26 +70,29 @@ pub struct PullRequestRef {
     pub number: u32,
 }
 
+/// A project of GitLab under twenty groups, the most there is.
+const MOST_SEGMENTS: usize = 21;
+
 /// An owner's or a repository's name, never `.` or `..`.
 fn is_segment(name: &str) -> bool {
     !matches!(name, "" | "." | "..") && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_.-".contains(&byte))
 }
 
 pub fn is_repository(repo: &str) -> bool {
-    repo.split('/').count() == 2 && repo.split('/').all(is_segment)
+    (2..=MOST_SEGMENTS).contains(&repo.split('/').count()) && repo.split('/').all(is_segment)
 }
 
 fn segments(pathname: &str) -> Vec<&str> {
     pathname.split('/').filter(|segment| !segment.is_empty()).collect()
 }
 
-/// OWNER/REPO from the last two segments of a path, without ".git".
-fn repo_of(pathname: &str) -> Option<String> {
+/// OWNER/REPO from the last two segments of a path, without ".git", and the whole path when it has more.
+fn repo_of(pathname: &str) -> Option<(String, Option<String>)> {
     let trimmed = pathname.strip_suffix(".git/").or_else(|| pathname.strip_suffix(".git")).unwrap_or(pathname);
-    match segments(trimmed)[..] {
-        [.., owner, name] if is_segment(owner) && is_segment(name) => Some(format!("{owner}/{name}")),
-        _ => None,
-    }
+    let parts = segments(trimmed);
+    let [.., owner, name] = parts[..] else { return None };
+    let path = (parts.len() > 2).then(|| parts.join("/")).filter(|path| is_repository(path));
+    (is_segment(owner) && is_segment(name)).then(|| (format!("{owner}/{name}"), path))
 }
 
 /// hostname, and the port when it is not the scheme's own.
@@ -90,20 +109,26 @@ pub fn parse_remote(remote: &str) -> Option<RepoRef> {
     let remote = text::trim(remote);
     if SCHEME.is_match(remote).unwrap_or(false) {
         let url = url::Url::parse(remote).ok()?;
-        let repo = repo_of(url.path())?;
+        let (repo, path) = repo_of(url.path())?;
         // the port of an SSH URL is the SSH server's, not the forge's web one
         let host = if matches!(url.scheme(), "http" | "https") { host_of(&url)? } else { url.host_str().filter(|host| !host.is_empty())?.to_lowercase() };
-        return Some(RepoRef { host, repo });
+        return Some(RepoRef { host, repo, path });
     }
     let found = SCP.captures(remote).ok()??;
-    Some(RepoRef { host: found.get(1)?.as_str().to_lowercase(), repo: repo_of(found.get(2)?.as_str())? })
+    let (repo, path) = repo_of(found.get(2)?.as_str())?;
+    Some(RepoRef { host: found.get(1)?.as_str().to_lowercase(), repo, path })
 }
 
-/// A pull request's address: GitHub's …/OWNER/REPO/pull/N, Gitea's …/OWNER/REPO/pulls/N (under a sub-path too).
+/// A pull request's address: GitHub's …/OWNER/REPO/pull/N, Gitea's …/OWNER/REPO/pulls/N (under a sub-path too), GitLab's
+/// …/GROUP/PROJECT/-/merge_requests/N.
 pub fn parse_pull_request_url(address: &str) -> Option<PullRequestRef> {
     let url = url::Url::parse(text::trim(address)).ok().filter(|url| matches!(url.scheme(), "http" | "https"))?;
     let parts = segments(url.path());
     let digits = |at: usize| parts.get(at).filter(|part| part.len() <= 9 && part.bytes().all(|byte| byte.is_ascii_digit()));
+    if let Some(at) = parts.windows(2).position(|pair| pair == ["-", "merge_requests"]) {
+        let (repo, number) = (parts[..at].join("/"), digits(at + 2)?.parse::<u32>().ok()?);
+        return (is_repository(&repo) && number >= 1).then(|| PullRequestRef { host: host_of(&url).unwrap_or_default(), repo, number });
+    }
     let at = (2..parts.len()).find(|&at| matches!(parts[at], "pull" | "pulls") && digits(at + 1).is_some())?;
     let (owner, name) = (parts[at - 2], parts[at - 1]);
     let number: u32 = digits(at + 1)?.parse().ok()?;
@@ -117,14 +142,17 @@ pub struct ForgeTarget {
     pub host: String,
 }
 
-/// github.com is GitHub; another host is the forge one of whose accounts it is (GitHub Enterprise through gh, Gitea through gt).
+/// github.com is GitHub and gitlab.com GitLab; another host is the forge one of whose accounts it is (GitHub Enterprise through gh, Gitea through gt).
 pub fn forge_for(host: &str, statuses: &[ForgeStatus]) -> Option<ForgeTarget> {
     let wanted = host.to_lowercase();
     if wanted == "github.com" || wanted == "www.github.com" {
         return Some(ForgeTarget { forge: Forge::Github, host: "github.com".to_owned() });
     }
+    if wanted == "gitlab.com" || wanted == "www.gitlab.com" {
+        return Some(ForgeTarget { forge: Forge::Gitlab, host: "gitlab.com".to_owned() });
+    }
     let is_wanted = |forge: &Forge, account: &ForgeAccount| match forge {
-        Forge::Github => account.host.to_lowercase() == wanted,
+        Forge::Github | Forge::Gitlab => account.host.to_lowercase() == wanted,
         Forge::Gitea => {
             url::Url::parse(&account.host).is_ok_and(|url| host_of(&url).as_deref() == Some(&*wanted) || url.host_str().is_some_and(|name| name.eq_ignore_ascii_case(&wanted)))
         }
@@ -209,7 +237,7 @@ fn review_of(decision: &str, reviews: &[Review]) -> ReviewState {
 }
 
 /// `text.slice(0, max)`, None when empty.
-fn short(text: &str, max: i64) -> Option<String> {
+pub(super) fn short(text: &str, max: i64) -> Option<String> {
     (!text.is_empty()).then(|| text::slice(text, 0, Some(max)))
 }
 
@@ -360,7 +388,7 @@ pub trait ForgesDeps {
     }
 }
 
-/// The pull request asked for: by its address, or by its number in the folder's `origin`.
+/// The pull request asked for: by its address, or by its number in the project of the folder.
 pub enum Locate {
     Url(String),
     Number { number: f64, cwd: PathBuf },
@@ -396,8 +424,7 @@ impl Forges {
     /// Reads the CLIs again: their versions, and the accounts of the forges that are on.
     pub async fn detect(&self) -> Vec<ForgeStatus> {
         let _turn = self.detections.lock().await;
-        let [github, gitea] = FORGES;
-        let found: Vec<ForgeStatus> = futures_util::future::join_all([self.detect_one(github), self.detect_one(gitea)]).await;
+        let found: Vec<ForgeStatus> = futures_util::future::join_all(FORGES.map(|forge| self.detect_one(forge))).await;
         self.found.replace(found.clone());
         self.detected.set(true);
         found
@@ -415,10 +442,18 @@ impl Forges {
             return status;
         }
         let first = text::trim(version.stdout.split('\n').next().unwrap_or_default());
-        // without "gh version " before it
+        // without "gh version " or "glab " before it
+        let first = first.strip_prefix("glab ").unwrap_or(first);
         let bare = first.split_once(" version ").filter(|(name, _)| !name.contains(char::is_whitespace)).map_or(first, |(_, rest)| rest);
         status.version = Some(bare.to_owned());
         if !self.is_on(&forge) {
+            return status;
+        }
+        if forge == Forge::Gitlab {
+            // it ends badly as soon as one of its hosts does not work, the others said all the same
+            let auth = self.run(cli, &["auth", "status", "--all"], None).await;
+            status.accounts = gitlab_accounts(&format!("{}\n{}", auth.stdout, auth.stderr));
+            status.error = (status.accounts.is_empty() && auth.code != 0 && auth.stderr.contains("unknown flag")).then(|| why_failed(&auth));
             return status;
         }
         let asked: &[&str] = if forge == Forge::Github { &["auth", "status", "--json", "hosts"] } else { &["auth", "status", "--json", "active,host,user", "--no-input"] };
@@ -439,12 +474,15 @@ impl Forges {
                 (found.host, found.repo, f64::from(found.number))
             }
             Locate::Number { number, cwd } => {
-                let origin = self.run("git", &["remote", "get-url", "origin"], Some(&cwd)).await;
+                let config = self.run("git", &ASKED, Some(&cwd)).await;
+                let base = Remotes::read(if config.code == 0 { &config.stdout } else { "" }, "").base;
+                let origin = self.run("git", &["remote", "get-url", &base], Some(&cwd)).await;
                 if origin.code != 0 {
                     return Err(st().forges.no_origin.to_owned());
                 }
                 let remote = parse_remote(&origin.stdout).ok_or_else(|| (st().forges.unknown_remote)(text::trim(&origin.stdout)))?;
-                (remote.host, remote.repo, number)
+                let whole = forge_for(&remote.host, &self.found.borrow()).is_some_and(|target| target.forge == Forge::Gitlab);
+                (remote.host, remote.path.filter(|_| whole).unwrap_or(remote.repo), number)
             }
         };
         if self.detected.get() {
@@ -452,8 +490,8 @@ impl Forges {
         } else {
             self.detect().await;
         }
-        let target = forge_for(&host, &self.found.borrow())
-            .ok_or_else(|| if self.is_on(&Forge::Gitea) { (st().forges.unknown_host)(&host) } else { (st().forges.off)(if host == "github.com" { "github" } else { "gitea" }) })?;
+        let target =
+            forge_for(&host, &self.found.borrow()).ok_or_else(|| if self.is_on(&Forge::Gitea) { (st().forges.unknown_host)(&host) } else { (st().forges.off)("gitea") })?;
         self.usable(&target)?;
         Ok((target, repo, number))
     }
@@ -477,9 +515,40 @@ impl Forges {
         Ok(())
     }
 
+    /// Where a host is read; None for one that is on no forge known here.
+    pub fn target_of(&self, host: &str) -> Option<ForgeTarget> {
+        forge_for(host, &self.found.borrow())
+    }
+
+    /// Every account of the forges that are on.
+    pub(super) async fn signed_in(&self) -> Vec<(ForgeTarget, String)> {
+        if self.detected.get() {
+            drop(self.detections.lock().await);
+        } else {
+            self.detect().await;
+        }
+        let found = self.found.borrow();
+        let on = found.iter().filter(|status| self.is_on(&status.forge));
+        on.flat_map(|status| status.accounts.iter().map(|account| (ForgeTarget { forge: status.forge.clone(), host: account.host.clone() }, account.user.clone()))).collect()
+    }
+
+    /// What a forge's CLI answers, as JSON; why it could not.
+    pub(super) async fn ask(&self, target: &ForgeTarget, args: &[&str]) -> Result<Value, String> {
+        self.usable(target)?;
+        let cli = cli_of(&target.forge);
+        let result = self.run(cli, args, None).await;
+        if result.code != 0 {
+            return Err((st().forges.failed)(cli, &why_failed(&result)));
+        }
+        json::parse(&result.stdout).ok_or_else(|| (st().forges.unreadable)(cli))
+    }
+
     /// Reads a pull request from its forge; why it could not.
     pub async fn read(&self, target: &ForgeTarget, repo: &str, number: f64) -> Result<PullRequestRead, String> {
         self.usable(target)?;
+        if target.forge == Forge::Gitlab {
+            return self.read_gitlab(target, repo, number).await;
+        }
         let cli = cli_of(&target.forge);
         let number = text::number(number);
         let failed = |result: &CliResult| (st().forges.failed)(cli, &why_failed(result));

@@ -9,6 +9,7 @@ use hyper::{Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use shared::accounts::browser::browser_id;
 use shared::lists::js::is_id;
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
@@ -22,6 +23,7 @@ use crate::web::security::{Principal, check_upgrade, client_address, host_allowe
 const PAGE_MESSAGE: usize = 32_000_000;
 /// An owner's Playwright and its Chrome: CDP messages, a page's picture among them.
 const RELAY_MESSAGE: usize = 64_000_000;
+const COMMAND_MESSAGE: usize = 16_000_000;
 
 /// Whether a request asks for another protocol.
 pub(super) fn asked(headers: &HeaderMap) -> bool {
@@ -35,6 +37,14 @@ pub(super) fn refused(status: StatusCode) -> Response<Body> {
 
 /// The answer that opens the WebSocket, then `then` with it; or why the handshake is none.
 pub(super) fn accept(call: &Call, size: usize, then: impl AsyncFnOnce(WebSocketStream<TokioIo<Upgraded>>) + 'static) -> Response<Body> {
+    accept_over(call, size, |connection| connection, then)
+}
+
+/// `accept`, the WebSocket opened over what `over` makes of the connection.
+fn accept_over<S>(call: &Call, size: usize, over: impl FnOnce(TokioIo<Upgraded>) -> S + 'static, then: impl AsyncFnOnce(WebSocketStream<S>) + 'static) -> Response<Body>
+where
+    S: AsyncRead + AsyncWrite + Unpin + 'static,
+{
     if call.method() != "GET" {
         return refused(StatusCode::METHOD_NOT_ALLOWED);
     }
@@ -55,7 +65,7 @@ pub(super) fn accept(call: &Call, size: usize, then: impl AsyncFnOnce(WebSocketS
     tokio::task::spawn_local(async move {
         let Ok(upgraded) = upgrading.await else { return };
         let config = WebSocketConfig::default().max_message_size(Some(size)).max_frame_size(Some(size));
-        then(WebSocketStream::from_raw_socket(TokioIo::new(upgraded), Role::Server, Some(config)).await).await;
+        then(WebSocketStream::from_raw_socket(over(TokioIo::new(upgraded)), Role::Server, Some(config)).await).await;
     });
     let mut response = reply::headers(
         reply::empty(StatusCode::SWITCHING_PROTOCOLS),
@@ -130,6 +140,9 @@ impl Server {
                 }
             });
         }
+        if let Some((secrets, session, _)) = self.secrets_door(call).filter(|(.., action)| action == "run" && self.policy(|policy| host_allowed(policy, &call.parts.headers))) {
+            return accept(call, COMMAND_MESSAGE, async move |client| secrets.run(session, client).await);
+        }
         if let Some(answer) = self.simulator_live(call) {
             return answer;
         }
@@ -137,7 +150,7 @@ impl Server {
         let Some(caller) = caller else { return refused(StatusCode::FORBIDDEN) };
         let address = self.policy(|policy| client_address(policy, &call.parts.headers, Some(call.remote)));
         let server = self.clone();
-        accept(call, PAGE_MESSAGE, async move |page| {
+        accept_over(call, PAGE_MESSAGE, socket::Metered::new, async move |page| {
             let (client, incoming) = socket::open(page);
             (server.options.on_connection)(Connection { client, incoming, caller, address });
         })

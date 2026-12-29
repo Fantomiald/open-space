@@ -331,7 +331,7 @@ fn silent(why: Option<&str>) -> (Transport, tokio::io::DuplexStream) {
             None => std::future::pending().await,
         }
     });
-    (Transport { reader: Box::new(reader), writer: Box::new(writer), exited, kill: Rc::new(|| {}) }, agent)
+    (Transport { reader: Box::new(reader), writer: Box::new(writer), exited, kill: Rc::new(|| {}), pid: None }, agent)
 }
 
 /// a process that exits ends the run with what it said

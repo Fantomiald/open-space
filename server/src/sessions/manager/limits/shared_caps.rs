@@ -1,9 +1,14 @@
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
+use shared::types::SessionInfo;
+
 use crate::i18n::st;
 use crate::sessions::manager::SessionManager;
 use crate::sessions::session::{Caps, Session};
+use crate::sessions::store::saved::SavedRun;
+
+const KEPT_RUNS: usize = 200;
 
 #[derive(Default)]
 pub(crate) struct SharedCaps {
@@ -13,6 +18,7 @@ pub(crate) struct SharedCaps {
 
 struct RunCaps {
     caps: Caps,
+    at: f64,
     spent: f64,
     sessions: Vec<String>,
     first: Weak<Session>,
@@ -65,6 +71,7 @@ impl SessionManager {
             let known = runs.contains_key(run);
             let kept = runs.entry(run.to_owned()).or_insert_with(|| RunCaps {
                 caps: caps.unwrap_or_default(),
+                at: self.deps.now(),
                 spent: 0.0,
                 sessions: Vec::new(),
                 first: Rc::downgrade(session),
@@ -79,6 +86,52 @@ impl SessionManager {
             (None, Some(caps)) => session.limit(caps.cost, caps.minutes),
             (None, None) => {}
         }
+    }
+
+    /// What sessions.json keeps of the runs, the latest ones: their caps go on after a restart.
+    pub(crate) fn saved_runs(&self) -> Vec<SavedRun> {
+        let now = self.deps.now();
+        let state = self.state.borrow();
+        let mut runs: Vec<&String> = state.shared_caps.runs.keys().collect();
+        runs.sort_by(|a, b| state.shared_caps.runs[*b].at.total_cmp(&state.shared_caps.runs[*a].at));
+        runs.truncate(KEPT_RUNS);
+        let saved = |id: &String| {
+            let run = &state.shared_caps.runs[id];
+            let Caps { cost: max_cost, minutes: max_minutes } = run.caps;
+            SavedRun { id: id.clone(), at: run.at, max_cost, max_minutes, spent: run.spent, left_ms: run.time_left(now), over: run.over, sessions: run.sessions.clone() }
+        };
+        runs.into_iter().map(saved).collect()
+    }
+
+    /// Before the sessions are read back: each finds its run (`restore_run_of`).
+    pub(crate) fn restore_runs(&self, runs: Vec<SavedRun>, sessions: &[SessionInfo]) {
+        let now = self.deps.now();
+        let mut state = self.state.borrow_mut();
+        let shared = &mut state.shared_caps;
+        for mut run in runs {
+            run.sessions.retain(|id| sessions.iter().any(|session| session.id == *id));
+            shared.run_of.extend(run.sessions.iter().map(|id| (id.clone(), run.id.clone())));
+            let caps = Caps { cost: run.max_cost, minutes: run.max_minutes };
+            let kept = RunCaps { caps, at: run.at, spent: run.spent, sessions: run.sessions, first: Weak::new(), deadline: now + run.left_ms, over: run.over };
+            shared.runs.insert(run.id, kept);
+        }
+    }
+
+    pub(crate) fn restore_run_of(&self, session: &Rc<Session>) {
+        let now = self.deps.now();
+        let id = session.id();
+        let kept = {
+            let mut state = self.state.borrow_mut();
+            let shared = &mut state.shared_caps;
+            let Some(run) = shared.run_of.get(&id).cloned() else { return };
+            let Some(kept) = shared.runs.get_mut(&run).filter(|kept| !kept.over) else { return };
+            let left = kept.time_left(now);
+            if run == id {
+                kept.first = Rc::downgrade(session);
+            }
+            (kept.caps, left)
+        };
+        session.restore_caps(kept.0, kept.1);
     }
 
     pub(crate) fn count_copy(&self, source: &str, copy: &Rc<Session>) {

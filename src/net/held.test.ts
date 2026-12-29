@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 import type { ClientMessage } from '../../shared/protocol.ts';
 import type { Attachment } from '../state/waiting-files.ts';
-import { createHeld, RESEND_WITHIN_MS } from './held.ts';
+import { createHeld, patienceFor, RESEND_WITHIN_MS, SILENCE_MS } from './held.ts';
 
 const kept = new Map<string, string>();
 Object.assign(globalThis, { localStorage: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); } } });
@@ -59,5 +59,12 @@ describe('a message sent and not taken yet', () => {
     assert.deepEqual(page.reconnected('boot-1', 2000), { again: [], lost: [] });
     page.took(mid!);
     assert.equal(page.waitingSince(), null);
+  });
+});
+
+describe('a connection that says nothing', () => {
+  it('is left after a while, later when a long message is on its way', () => {
+    assert.equal(patienceFor(0), SILENCE_MS);
+    assert.equal(patienceFor(5_000_000), SILENCE_MS + 200_000);
   });
 });

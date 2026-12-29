@@ -154,6 +154,7 @@ static ROWS: &[Row] = rows! {
     permissions "permissions" Sessions Set("permissionMode"), hinted;
     agent_note "agentNote" Sessions Set("agentNote"), hinted;
     max_live "maxLive" Sessions Set("maxLive"), hinted;
+    resume_work "resumeWork" Sessions Set("resumeWork"), hinted;
     keep_checkpoints "keepCheckpoints" Sessions Set("keepCheckpoints"), hinted;
     pipeline_news "pipelineNews" Sessions Set("pipelineNews"), hinted;
     accounts_browser "accountsBrowser" Browser Set("accountsBrowser"), hinted;

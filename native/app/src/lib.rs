@@ -185,6 +185,8 @@ places! {
     board: screens::board::Board,
     // after the dialogs it can be opened over
     palette: screens::palette::Palette,
+    project_search: screens::project_search::ProjectFiles,
+    work: screens::work::WorkPage,
     onboarding: screens::onboarding::Onboarding,
     aquarium: screens::decoration::aquarium::Aquarium,
     banner: screens::decoration::banner::Banner,
@@ -394,8 +396,8 @@ fn pump(news: UnboundedReceiver<News>, queue: Sender<News>, waker: Waker) {
 fn poll(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
     let waiting: Vec<News> = app.inbox.try_iter().collect();
     // a server this app starts has a link once it listens: had before anything it says is heard
-    if app.link.is_none() {
-        app.link = app.server.link();
+    if let Some(link) = app.server.link() {
+        app.link = Some(link);
     }
     let changed = !waiting.is_empty();
     app.hear_all(waiting.into_iter(), tx);

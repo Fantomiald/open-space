@@ -10,7 +10,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use shared::lists::app_preferences::wants_news;
 use shared::lists::list_sections::section_tags;
+use shared::lists::session_names::display_name;
 use shared::lists::tags::is_saved_tag;
 use shared::types::{
     AccountsBrowser, AddedAgent, AgentTurn, AttentionKind, Background, ClaudeSettings, ClientMessage, Hello, LimitQuestion, Num, OwnMessage, Relay, ResultCheck, SavedTag,
@@ -25,6 +27,7 @@ use crate::app::hub::{Hub, Page};
 use crate::automation::triggers::run_first_message;
 use crate::base::config::Config;
 use crate::base::environment::{Environment, build_claude_environment};
+use crate::base::launched::Before;
 use crate::base::text;
 use crate::claude::asides::{AsideRunner, ResultWriter, Tagger, Titler};
 use crate::claude::process::{CatalogProbe, ProcessFactory, Ways};
@@ -35,6 +38,8 @@ use crate::files::guard::attachments::{SHOWN_EXTENSIONS, attachments_folder};
 use crate::files::guard::hidden::{hidden_paths, is_hidden_path};
 use crate::files::guard::paths::resolve_inside;
 use crate::files::guard::uploads::uploads_folder;
+use crate::git::changes::forges::FORGES;
+use crate::git::changes::work::placed;
 use crate::i18n::st;
 use crate::keys::secrets::{KeyConsent, SecretStore};
 use crate::scripts::shell::{Shell, ShellRunner};
@@ -211,6 +216,10 @@ impl Area for Sessions {
         Ok(())
     }
 
+    fn listening(&self) {
+        self.manager.resume_cut();
+    }
+
     async fn handle(&self, message: ClientMessage, from: &Asker) -> Result<Option<ClientMessage>, String> {
         use ClientMessage as M;
         let manager = &self.manager;
@@ -309,6 +318,18 @@ impl Area for Sessions {
             M::Directories { .. } => {
                 let directories = manager.directories().await;
                 reply(OwnMessage::Directories { directories });
+            }
+            M::Work => {
+                let Some(app) = self.hub.app() else { return Ok(None) };
+                let (hub, page) = (self.hub.clone(), from.page.clone());
+                // the forges take a while: what the page asks meanwhile does not wait for them
+                spawn_local(async move {
+                    let forges = app.accounts.forges();
+                    let (mut items, failed) = forges.work().await;
+                    placed(&mut items, &app.sessions.manager.directories().await);
+                    let on = FORGES.into_iter().filter(|forge| forges.is_on(forge)).collect();
+                    hub.send(&page, OwnMessage::WorkItems { items, forges: on, failed });
+                });
             }
             M::Search { id, query } => reply(OwnMessage::SearchResults { id, hits: manager.search(&query), query }),
             M::Changes { session_id } => {
@@ -456,6 +477,29 @@ impl ManagerDeps for Deps {
     fn on_run_capped(&self, run: &str) {
         if let Some(app) = self.app() {
             app.automation.end_launched_by(run);
+        }
+    }
+
+    fn resumes_work(&self, crashed: bool) -> bool {
+        let safe = match self.hub.before.get() {
+            Before::Crashed => true,
+            Before::Clean => !crashed,
+            Before::StillRunning => false,
+        };
+        safe && self.hub.settings.borrow().preferences.resume_work != Some(false)
+    }
+
+    fn on_cut(&self, sessions: &[SessionInfo]) {
+        if let [session] = sessions {
+            return self.hub.tell_attention(AttentionKind::Error, session);
+        }
+        let (asks, done, errors) = {
+            let preferences = &self.hub.settings.borrow().preferences;
+            (preferences.notify_asks, preferences.notify_done, preferences.notify_errors)
+        };
+        if wants_news(AttentionKind::Error, asks, done, errors) {
+            let names: Vec<String> = sessions.iter().map(|session| display_name(&session.name, session.title.as_deref()).to_owned()).collect();
+            self.hub.tell_user(st().sessions.cut_title, &(st().sessions.cut_many)(&names), "");
         }
     }
 

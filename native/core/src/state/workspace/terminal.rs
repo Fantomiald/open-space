@@ -1,6 +1,8 @@
 //! The terminal engine: `alacritty_terminal` behind what the window needs. The bytes of the server's shell go in,
 //! rows of coloured cells come out, and what the user does becomes the bytes the program expects.
 
+mod find;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Instant;
@@ -15,6 +17,8 @@ use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::term::{Config, Osc52, TermMode, viewport_to_point};
 use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor, Processor, Rgb};
 use serde::Deserialize;
+
+pub use find::Match;
 
 /// Lines kept above the screen, as the page's terminal.
 const HISTORY: usize = 5000;
@@ -31,6 +35,8 @@ pub struct Palette {
     pub background: u32,
     pub cursor: u32,
     pub selection: u32,
+    pub found: u32,
+    pub found_current: u32,
 }
 
 impl Palette {
@@ -41,6 +47,8 @@ impl Palette {
         background: 0x0a0c10,
         cursor: 0xe8e8ea,
         selection: 0x2f3135,
+        found: 0x2f3135,
+        found_current: 0xe8e8ea,
     };
     pub const LIGHT: Palette = Palette {
         ansi: [0x1d2333, 0xc4302b, 0x1f8a4c, 0x9a6700, 0x2563c9, 0xa3329b, 0x0e7c86, 0x6b7280, 0x4b5563, 0xd9443f, 0x22a05a, 0xb07a00, 0x3b7ae0, 0xbb44b2, 0x11929d, 0x374151],
@@ -48,6 +56,8 @@ impl Palette {
         background: 0xffffff,
         cursor: 0x1d2333,
         selection: 0xd6dbe6,
+        found: 0xd6dbe6,
+        found_current: 0x1d2333,
     };
 
     /// A colour of the 256: the ANSI ones, the 6×6×6 cube, the greys.
@@ -392,7 +402,7 @@ fn brightened(colour: Color) -> Color {
     }
 }
 
-fn cell(column: usize, from: &alacritty_terminal::term::cell::Cell, selected: bool, set: &Colors, palette: &Palette) -> Cell {
+fn cell(column: usize, from: &alacritty_terminal::term::cell::Cell, over: Option<u32>, set: &Colors, palette: &Palette) -> Cell {
     let flags = from.flags;
     let bold = flags.contains(Flags::BOLD);
     let mut foreground = resolve(if bold { brightened(from.fg) } else { from.fg }, set, palette);
@@ -400,8 +410,11 @@ fn cell(column: usize, from: &alacritty_terminal::term::cell::Cell, selected: bo
     if flags.contains(Flags::INVERSE) {
         std::mem::swap(&mut foreground, &mut background);
     }
-    if selected {
-        background = palette.selection;
+    if let Some(over) = over {
+        background = over;
+        if over == palette.found_current {
+            foreground = palette.background;
+        }
     }
     let dim = flags.contains(Flags::DIM);
     if dim {
@@ -555,8 +568,15 @@ impl Engine {
 
     /// The rows on screen.
     pub fn lines(&self, palette: &Palette) -> Vec<Line> {
+        self.lines_with(palette, "")
+    }
+
+    /// The same, with what is searched marked where it is on screen (`needle`, from `fold_query`).
+    pub fn lines_with(&self, palette: &Palette, needle: &str) -> Vec<Line> {
         let content = self.term.renderable_content();
         let grid = self.term.grid();
+        let found = self.found_on_screen(needle);
+        let selected = content.selection.map(|selection| Match { start: selection.start, end: selection.end });
         (0..self.size.rows)
             .map(|row| {
                 let line = viewport_to_point(content.display_offset, Point::new(row, Column(0))).line;
@@ -564,8 +584,13 @@ impl Engine {
                     .map(|column| (column, &grid[line][Column(column)]))
                     .filter(|(_, from)| !from.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER))
                     .map(|(column, from)| {
-                        let selected = content.selection.is_some_and(|selection| selection.contains(Point::new(line, Column(column))));
-                        cell(column, from, selected, content.colors, palette)
+                        let at = Point::new(line, Column(column));
+                        let over = match found.iter().find(|found| found.contains(at)) {
+                            Some(found) if Some(*found) == selected => Some(palette.found_current),
+                            _ if content.selection.is_some_and(|selection| selection.contains(at)) => Some(palette.selection),
+                            found => found.map(|_| palette.found),
+                        };
+                        cell(column, from, over, content.colors, palette)
                     })
                     .collect();
                 Line { cells, wraps: grid[line][Column(self.size.columns - 1)].flags.contains(Flags::WRAPLINE) }

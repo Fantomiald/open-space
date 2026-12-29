@@ -34,6 +34,9 @@ pub struct TerminalTab {
     pub exit_code: Option<Num>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shell: Option<ShellFamily>,
+    /// the project's command it runs, by its name
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
 }
 
 words! { enum Language { Fr = "fr", En = "en" } }
@@ -440,7 +443,7 @@ pub struct RailShortcut {
 
 words! {
     enum ShortcutAction {
-        Search = "search", Settings = "settings", Usage = "usage", Terminal = "terminal", ThreadSearch = "threadSearch", NewSession = "newSession",
+        Search = "search", OpenFile = "openFile", SearchFiles = "searchFiles", Settings = "settings", Usage = "usage", Terminal = "terminal", ThreadSearch = "threadSearch", NewSession = "newSession",
         QuickSession = "quickSession", TagSession = "tagSession", NextWaiting = "nextWaiting", LastTab = "lastTab", Dictate = "dictate", WindowLeft = "windowLeft", WindowRight = "windowRight", WindowZoom = "windowZoom",
     }
 }
@@ -457,7 +460,7 @@ pub struct KeyNames {
     pub mac: bool,
 }
 
-words! { enum RailPage { Pipelines = "pipelines", Automata = "automata", Tools = "tools", Mods = "mods", Dashboards = "dashboards" } }
+words! { enum RailPage { Pipelines = "pipelines", Automata = "automata", Work = "work", Tools = "tools", Mods = "mods", Dashboards = "dashboards" } }
 words! { enum GitStyle { Repo = "repo", Conventional = "conventional", Short = "short" } }
 words! { enum SessionLayout { Windows = "windows", Tabs = "tabs" } }
 
@@ -484,6 +487,24 @@ words! { enum GitModel { Haiku = "haiku", Sonnet = "sonnet", Opus = "opus" } }
 pub struct ProjectScripts {
     pub setup: String,
     pub archive: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commands: Option<String>,
+}
+
+/// A command a project offers to run in a terminal tab.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectCommand {
+    pub name: String,
+    pub command: String,
+}
+
+/// A server a session's own programs listen with.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DevServer {
+    pub session_id: String,
+    pub port: Num,
+    pub name: String,
 }
 
 /// A prompt or a terminal command ("!…") kept under a name.
@@ -641,6 +662,7 @@ preferences! {
         restore_tabs: bool,
         next_after_answer: bool,
         keep_checkpoints: bool,
+        resume_work: bool,
         mod_sort: ModSort,
         rail_hidden: Vec<RailPage>,
         hidden_servers: HiddenServers,

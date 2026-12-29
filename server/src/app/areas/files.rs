@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use shared::lists::paths::expand_home_path;
-use shared::types::{ClientMessage, EditorKind, FileAction, FileOutcome, OpenTarget, OwnMessage, PartialPreferences};
+use shared::types::{ClientMessage, EditorKind, FileAction, FileOutcome, OpenTarget, OpenedFile, OwnMessage, PartialPreferences};
 use tokio::sync::Mutex;
 
 use super::{Area, Asker};
@@ -17,15 +17,18 @@ use crate::files::guard::hidden::{closed_to_explorer, key_paths};
 use crate::files::guard::paths::{resolve_allowed_directory, suggest_roots};
 use crate::files::guard::system_folders::windows_known_folders;
 use crate::i18n::st;
-use crate::terminal::desktop::{open_folder, open_in_editor};
+use crate::terminal::desktop::{Shown, open_folder, open_in_editor};
 use crate::web::http::SessionFile;
+
+fn allowed(hub: &Hub) -> Vec<PathBuf> {
+    let config = hub.config();
+    config.roots.iter().chain(&config.own_roots).cloned().collect()
+}
 
 /// The real folder a session's explorer works in: its own, as long as it stays among the allowed ones.
 fn root(hub: &Hub, session_id: &str) -> Result<PathBuf, String> {
     let cwd = hub.app().and_then(|app| app.sessions.manager.folder_of(session_id)).ok_or_else(|| st().sessions.not_found.to_owned())?;
-    let config = hub.config();
-    let roots: Vec<PathBuf> = config.roots.iter().chain(&config.own_roots).cloned().collect();
-    resolve_allowed_directory(&cwd, &roots, &hub.home).ok_or_else(|| st().files.outside.to_owned())
+    resolve_allowed_directory(&cwd, &allowed(hub), &hub.home).ok_or_else(|| st().files.outside.to_owned())
 }
 
 fn closed(hub: &Hub, from_device: bool) -> impl Fn(&Path) -> bool + use<> {
@@ -50,6 +53,17 @@ impl Files {
 
     fn folder(&self, session_id: &str, from: &Asker) -> Result<(PathBuf, impl Fn(&Path) -> bool + use<>), String> {
         Ok((root(&self.hub, session_id)?, closed(&self.hub, from.from_device)))
+    }
+
+    /// The real folder and file an editor opens, both among the allowed folders, and the line.
+    fn opened(&self, session_id: &str, file: &OpenedFile, from: &Asker) -> Result<(String, String, Option<u32>), String> {
+        let (own, closed) = self.folder(session_id, from)?;
+        let root = match &file.root {
+            Some(root) => resolve_allowed_directory(root, &allowed(&self.hub), &self.hub.home).ok_or_else(|| st().files.outside.to_owned())?,
+            None => own,
+        };
+        let found = file_at(&root, &file.path, &closed).ok_or_else(|| st().files.outside.to_owned())?;
+        Ok((root.to_string_lossy().into_owned(), found.to_string_lossy().into_owned(), file.line.map(|line| line.0 as u32)))
     }
 
     fn journal(&self) -> (String, PathBuf) {
@@ -136,23 +150,34 @@ impl Area for Files {
                 let (root, closed) = self.folder(&session_id, from)?;
                 reveal_file(&root, &path, &closed)?;
             }
-            M::OpenIn { session_id, target } => {
+            M::OpenIn { session_id, target, file } => {
                 // the session's own folder, as the server knows it, never one from the page
                 let folder = self.hub.app().and_then(|app| app.sessions.manager.folder_of(&session_id)).ok_or_else(|| st().terminal.no_folder.to_owned())?;
+                let opened = file.map(|file| self.opened(&session_id, &file, from)).transpose()?;
+                let (folder, shown) = match &opened {
+                    Some((root, file, line)) => (root.as_str(), Some(Shown { file, line: *line })),
+                    None => (folder.as_str(), None),
+                };
                 match target {
-                    OpenTarget::Folder => open_folder(&folder),
-                    OpenTarget::Vscode => open_in_editor(&folder, &EditorKind::Vscode)?,
-                    OpenTarget::Cursor => open_in_editor(&folder, &EditorKind::Cursor)?,
-                    OpenTarget::Zed => open_in_editor(&folder, &EditorKind::Zed)?,
+                    OpenTarget::Folder => open_folder(folder),
+                    OpenTarget::Vscode => open_in_editor(folder, &EditorKind::Vscode, shown)?,
+                    OpenTarget::Cursor => open_in_editor(folder, &EditorKind::Cursor, shown)?,
+                    OpenTarget::Zed => open_in_editor(folder, &EditorKind::Zed, shown)?,
                     OpenTarget::Other(_) => unreachable!("the message parser refuses an unknown open target"),
                 }
             }
-            M::FindPaths { id, query, session_id, cwd, .. } => {
+            M::SearchText { id, query, session_id } => {
+                let (root, closed) = self.folder(&session_id, from)?;
+                let found = self.finder.search(&root, &query, &closed).await;
+                self.hub.send(&from.page, OwnMessage::TextFound { id, session_id, query, matches: found.matches, more: found.more });
+            }
+            M::FindPaths { id, query, session_id, cwd, files_only, .. } => {
                 let root = match session_id {
                     Some(session_id) => root(&self.hub, &session_id).ok(),
                     None => resolve_allowed_directory(&cwd.unwrap_or_default(), &self.hub.config().roots, &self.hub.home),
                 };
                 let paths = match root {
+                    Some(root) if files_only => self.finder.find_files(&root, &query, &closed(&self.hub, from.from_device)).await,
                     Some(root) => self.finder.find(&root, &query, &closed(&self.hub, from.from_device)).await,
                     None => Vec::new(),
                 };
@@ -269,7 +294,7 @@ mod tests {
                 let folder = tempfile::tempdir().unwrap();
                 let app = crate::app::tests::app(folder.path());
                 let (from, mut screen) = asker(&app).await;
-                let message = ClientMessage::FindPaths { id: 1.0.into(), query: "a".to_owned(), session_id: Some("gone".to_owned()), cwd: None, machine: None };
+                let message = ClientMessage::FindPaths { id: 1.0.into(), query: "a".to_owned(), session_id: Some("gone".to_owned()), cwd: None, machine: None, files_only: false };
                 app.files.handle(message, &from).await.expect("no error");
                 let answer = screen.next().await;
                 assert_eq!((&answer["t"], &answer["paths"]), (&json!("paths"), &json!([])));
@@ -285,7 +310,7 @@ mod tests {
                 let folder = tempfile::tempdir().unwrap();
                 let app = crate::app::tests::app(folder.path());
                 let (from, _screen) = asker(&app).await;
-                let message = ClientMessage::OpenIn { session_id: "gone".to_owned(), target: OpenTarget::Folder };
+                let message = ClientMessage::OpenIn { session_id: "gone".to_owned(), target: OpenTarget::Folder, file: None };
                 assert_eq!(app.files.handle(message, &from).await.err().as_deref(), Some(st().terminal.no_folder));
             })
             .await;

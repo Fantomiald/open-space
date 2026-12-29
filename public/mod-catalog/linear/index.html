@@ -487,7 +487,7 @@
     }
     function startSession() {
       const link = linkTo(ticket.url);
-      OpenSpace.draftSession([words.sessionStart(source.name, ticket.key), [ticket.title, link].filter(Boolean).join('\n'), ticket.text].filter(Boolean).join('\n\n'));
+      OpenSpace.draftSession([words.sessionStart(source.name, ticket.key), [ticket.title, link].filter(Boolean).join('\n'), ticket.text].filter(Boolean).join('\n\n'), link ? { ticket: { key: ticket.key, title: ticket.title, url: link } } : {});
     }
     let drawn = null;
     function drawDetail() {

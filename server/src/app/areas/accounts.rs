@@ -1742,7 +1742,7 @@ mod tests {
 
     async fn asker(app: &Rc<App>) -> (Asker, WebSocketStream<DuplexStream>) {
         let (near, far) = duplex(1 << 20);
-        let (client, _) = socket::open(WebSocketStream::from_raw_socket(near, Role::Server, None).await);
+        let (client, _) = socket::open(WebSocketStream::from_raw_socket(socket::Metered::new(near), Role::Server, None).await);
         let page = app.hub.join(client, &Principal::Master, false, "127.0.0.1".to_owned());
         (Asker { page, from_device: false }, WebSocketStream::from_raw_socket(far, Role::Client, None).await)
     }

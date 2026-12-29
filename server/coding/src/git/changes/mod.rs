@@ -8,12 +8,14 @@
 
 pub mod detail;
 pub mod forges;
+pub mod gitlab;
 pub mod pilot;
 pub mod pull_requests;
 pub mod run;
 pub mod shell_runs;
 #[cfg(test)]
 mod tests;
+pub mod work;
 
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};

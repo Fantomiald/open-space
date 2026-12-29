@@ -5,7 +5,7 @@ import { create } from 'zustand';
 import { machineOf } from '../../shared/machines.ts';
 import type { ServerMessage } from '../../shared/protocol.ts';
 import { actionOf, comboOf, resolveShortcuts } from '../../shared/shortcuts.ts';
-import { MAX_TERMINAL_INPUT, type TerminalTab } from '../../shared/terminal.ts';
+import { MAX_TERMINAL_INPUT, type ProjectCommand, type TerminalTab } from '../../shared/terminal.ts';
 import { t } from '../i18n/index.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { reachOf } from './machines.ts';
@@ -15,7 +15,7 @@ import { useSessions } from './sessions.ts';
 export interface Paste { text: string; run: boolean }
 
 /** A tab this page asked for (`terminalOpen`), until the server answers its request (`terminalOpened`). */
-export interface Opening { sessionId: string; /** what to paste into it once made */ paste?: Paste }
+export interface Opening { sessionId: string; /** what to paste into it once made */ paste?: Paste; run?: string }
 
 /** The tabs as the page knows them: the pure part of the store, kept up with the server by `afterTabs` and `afterOpened`. */
 export interface TerminalBook {
@@ -113,7 +113,9 @@ interface TerminalsState extends TerminalBook {
   /** opens or closes a session's panel; open, it has a tab (a first one is asked for) */
   show: (sessionId: string, shown: boolean) => void;
   /** a new tab in the session's folder, shown once the server made it, `paste` pasted into it */
-  openTab: (sessionId: string, paste?: Paste) => void;
+  openTab: (sessionId: string, paste?: Paste, run?: ProjectCommand) => void;
+  /** runs a command of the project in a tab of its own: the one it already runs in is shown, one it ended in is replaced */
+  runCommand: (sessionId: string, command: ProjectCommand) => void;
   pick: (sessionId: string, terminalId: string) => void;
   /** ends the tab's shell, and the tab */
   close: (terminalId: string) => void;
@@ -157,10 +159,23 @@ export const useTerminals = create<TerminalsState>((set, get) => ({
     if (shown && !tabsOf(s.tabs, sessionId).length && !openingFor(s, sessionId)) s.openTab(sessionId);
   },
 
-  openTab: (sessionId, paste) => {
+  openTab: (sessionId, paste, run) => {
     const requestId = `${Date.now().toString(36)}-${++requests}`;
-    if (!send({ t: 'terminalOpen', sessionId, requestId, ...lastSize })) return;
-    set({ opening: { ...get().opening, [requestId]: paste ? { sessionId, paste } : { sessionId } } });
+    if (!send({ t: 'terminalOpen', sessionId, requestId, ...lastSize, ...(run && { run }) })) return;
+    set({ opening: { ...get().opening, [requestId]: { sessionId, ...(paste && { paste }), ...(run && { run: run.name }) } } });
+  },
+
+  runCommand: (sessionId, command) => {
+    const s = get();
+    const mine = tabsOf(s.tabs, sessionId).filter((tab) => tab.run === command.name);
+    const running = mine.find((tab) => tab.exitCode === undefined);
+    const asked = Object.values(s.opening).some((opening) => opening.sessionId === sessionId && opening.run === command.name);
+    if (running) s.pick(sessionId, running.id);
+    else if (!asked) {
+      for (const ended of mine) s.close(ended.id);
+      s.openTab(sessionId, undefined, command);
+    }
+    if (running || asked || openingFor(get(), sessionId)) get().show(sessionId, true);
   },
 
   pick: (sessionId, terminalId) => set({ active: { ...get().active, [sessionId]: terminalId } }),
@@ -177,12 +192,13 @@ export const useTerminals = create<TerminalsState>((set, get) => ({
       return;
     }
     const s = get();
-    const mine = tabsOf(s.tabs, sessionId).filter((tab) => tab.exitCode === undefined);
+    // a tab that runs one command reads no other
+    const mine = tabsOf(s.tabs, sessionId).filter((tab) => tab.exitCode === undefined && !tab.run);
     const target = mine.find((tab) => tab.id === s.active[sessionId]) ?? mine[0];
     if (target) set({ active: { ...s.active, [sessionId]: target.id }, pastes: { ...s.pastes, [target.id]: paste } });
     else {
       const asked = openingFor(s, sessionId);
-      if (asked) set({ opening: { ...s.opening, [asked]: { sessionId, paste } } });
+      if (asked && !s.opening[asked].run) set({ opening: { ...s.opening, [asked]: { sessionId, paste } } });
       else get().openTab(sessionId, paste);
     }
     get().show(sessionId, true);
@@ -242,3 +258,6 @@ export const isTerminalShortcut = (event: KeyboardEvent) => {
 
 /** A key typed in a terminal goes to its shell, not to the page's shortcuts (but the terminal's own). */
 export const keyForShell = (event: KeyboardEvent) => event.target instanceof Element && event.target.closest('.cp-terminal') !== null && !isTerminalShortcut(event);
+
+export const isTerminalSearch = (event: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>, mac: boolean) =>
+  event.key.toLowerCase() === 'f' && !event.altKey && (mac ? event.metaKey && !event.ctrlKey && !event.shiftKey : event.ctrlKey && event.shiftKey && !event.metaKey);

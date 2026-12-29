@@ -60,6 +60,17 @@ pub fn choose_shell(platform: Platform, kind: Option<&TerminalKind>, choices: &[
     }
 }
 
+/// What the shell is given to run one command, as if typed in it, and end with it.
+pub fn running(shell: &ShellSpec, command: &str) -> Vec<String> {
+    let told: &[&str] = match shell.family {
+        ShellFamily::Cmd => &["/s", "/c"],
+        ShellFamily::Powershell => &["-Command"],
+        _ if shell.args.iter().any(|arg| arg == "-i") => &["-c"],
+        _ => &["-i", "-c"],
+    };
+    shell.args.iter().cloned().chain(told.iter().map(|&arg| arg.to_owned())).chain([command.to_owned()]).collect()
+}
+
 /// "PowerShell", then "PowerShell 2", "PowerShell 3"... the first number not taken by a tab of the session.
 pub fn tab_title(base: &str, taken: &[&str]) -> String {
     if !taken.contains(&base) {

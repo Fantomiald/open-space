@@ -215,13 +215,15 @@ fn queue(app: &Snowkite, session: &Session) -> Option<El> {
     let words = &t().composer.composer;
     let (id, count) = (&session.id, queued.len() as f64);
     let (paused, busy) = (is_paused(session), send::busy(session));
-    let when = match (paused, busy) {
-        (true, _) => (words.leave_at_resume)(count),
-        (_, true) => (words.leave_at_turn_end)(count),
+    let held = queued.iter().any(|message| message.held);
+    let when = match (paused, held, busy) {
+        (true, ..) => (words.leave_at_resume)(count),
+        (_, true, _) => words.on_hold.to_owned(),
+        (_, _, true) => (words.leave_at_turn_end)(count),
         _ => String::new(),
     };
-    let title = text(format!("{}{when}", (words.queued)(count))).font(sizes::SMALL).color(c.text_muted).wrap().shrink().min_w(0.0);
-    let mut head = row().w_full().min_h(sizes::HEIGHT_SMALL).items_center().gap(8.0).child(title).child(el().grow(1.0));
+    let title = text(format!("{}{when}", (words.queued)(count))).font(sizes::SMALL).color(c.text_muted).wrap().grow(1.0).flex_basis(0.0).min_w(0.0);
+    let mut head = row().w_full().min_h(sizes::HEIGHT_SMALL).items_center().gap(8.0).child(title);
     if !paused {
         let message = ClientMessage::SendNow { session_id: id.clone() };
         let now = Button::new(format!("queue-now-{id}"), if busy { words.send_now } else { words.send }).tone(Tone::Primary).small();

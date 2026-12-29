@@ -66,7 +66,7 @@ impl Screen {
 
 pub(crate) async fn page(app: &App, caller: Principal, computer: bool) -> (Rc<Page>, Screen) {
     let (near, far) = duplex(1 << 20);
-    let (client, _) = socket::open(WebSocketStream::from_raw_socket(near, Role::Server, None).await);
+    let (client, _) = socket::open(WebSocketStream::from_raw_socket(socket::Metered::new(near), Role::Server, None).await);
     let page = app.hub.join(client, &caller, computer, "127.0.0.1".to_owned());
     (page, Screen(WebSocketStream::from_raw_socket(far, Role::Client, None).await))
 }
@@ -206,7 +206,7 @@ async fn once_the_stop_began_a_message_is_refused_and_not_run() {
 async fn what_a_cut_page_had_already_sent_is_not_run() {
     on_an_app(|app| async move {
         let (near, _far) = duplex(1 << 20);
-        let (client, _) = socket::open(WebSocketStream::from_raw_socket(near, Role::Server, None).await);
+        let (client, _) = socket::open(WebSocketStream::from_raw_socket(socket::Metered::new(near), Role::Server, None).await);
         let (received, incoming) = tokio::sync::mpsc::unbounded_channel();
         let agent = json!({ "id": "own", "name": "Own", "role": "Reviewer", "prompt": "Review.", "model": "", "effort": "", "skills": [] });
         received.send(json!({ "t": "saveAgent", "agent": agent }).to_string()).unwrap();

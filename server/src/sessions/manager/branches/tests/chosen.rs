@@ -18,7 +18,7 @@ async fn garden_with(change: impl FnOnce(&Path, &mut WorktreeChoices)) -> Garden
 
 #[cfg(unix)]
 fn scripts(repo: &Path, setup: &str, archive: &str) -> shared::types::Record<ProjectScripts> {
-    let scripts = ProjectScripts { setup: setup.to_owned(), archive: archive.to_owned() };
+    let scripts = ProjectScripts { setup: setup.to_owned(), archive: archive.to_owned(), commands: None };
     [(repo.to_string_lossy().into_owned(), scripts)].into_iter().collect()
 }
 

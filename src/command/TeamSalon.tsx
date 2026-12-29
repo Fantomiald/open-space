@@ -240,7 +240,7 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
   const shownView = split && chosenView === 'thread' ? 'flow' : chosenView;
   const sideContent = shownView === 'changes' ? <GitPanel session={lead} />
     : shownView === 'files' ? <FilesView session={lead} />
-    : shownView === 'browser' ? <BrowserView session={lead} />
+    : shownView === 'browser' ? <BrowserView session={lead} {...(writes ? { message: { field: runDraft(run.id), attach: (file: File) => attachments.add([file]) } } : {})} />
     : shownView === 'simulator' ? <SimulatorView session={lead} onFiles={() => showPanel('files')} {...(writes ? { onCapture: (file: File) => attachments.add([file]), onAsk: (text: string) => fillDraft(runDraft(run.id), text) } : {})} />
     : shownView === 'pages' ? <PagesView session={lead} pages={pages} />
     : <RunFlowView sessionId={sessionId} upright={split} />;
@@ -710,7 +710,7 @@ function Requests({ run, people, sessions, from }: { run: TeamRun; people: Perso
     ...people.filter((person) => person.step === 'blocked').map((person) => ({ kind: 'blocked' as const, id: `blocked:${person.id}`, person, own: person.sessionId ? sessions[person.sessionId] : undefined })),
     ...people.filter((person) => person.holds?.length).map((person) => ({ kind: 'ko' as const, id: `ko:${person.id}`, person, own: person.sessionId ? sessions[person.sessionId] : undefined })),
     ...(run.halted ? [] : people.filter((person) => person.step === 'ready' && asksUser(run, { memberId: person.id, step: 'ready' })).map((person) => ({ kind: 'go' as const, id: `go:${person.id}`, person }))),
-    ...(relaunches && !run.halted ? people.filter((person) => person.step === 'interrupted' && (person.sessionId || person.script !== undefined)).map((person) => ({ kind: 'interrupted' as const, id: `stop:${person.id}`, person })) : []),
+    ...(relaunches && !run.halted ? people.filter((person) => person.step === 'interrupted').map((person) => ({ kind: 'interrupted' as const, id: `stop:${person.id}`, person })) : []),
   ];
   if (!items.length) return scriptDialog;
   const index = Math.max(0, items.findIndex((item) => item.id === chosen));

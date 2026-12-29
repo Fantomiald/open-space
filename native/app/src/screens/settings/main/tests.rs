@@ -48,7 +48,7 @@ fn preferences() -> Value {
         "claude": {}, "promptSuggestions": false, "idleCompact": 0,
         "roots": ["/Users/me/code", "/Users/me/work"], "defaultFolder": "/Users/me/code", "journalFolder": "/Users/me/Journal", "automataFolder": "",
         "automataPaused": false, "runPermissionMinutes": 0, "hooksAddress": "", "tailscaleTrust": false,
-        "sessionLayout": "tabs", "tabsBySection": false, "quietTabs": 0, "restoreTabs": false, "nextAfterAnswer": false, "keepCheckpoints": false,
+        "sessionLayout": "tabs", "tabsBySection": false, "quietTabs": 0, "restoreTabs": false, "nextAfterAnswer": false, "keepCheckpoints": false, "resumeWork": false,
         "gitSuggest": false, "gitStyle": "repo", "gitRule": "", "gitReview": false, "gitPullRule": "", "gitMerge": "",
         "sendKey": "enter", "notifyAsks": false, "notifyDone": false, "notifyErrors": false, "keepAwake": false, "lidAwake": false, "confirmQuit": false, "autoUpdate": false,
         "threadSize": "medium", "threadWidth": "full", "gitModel": "haiku", "gitDraft": false, "branchPrefix": "os/", "worktreesFolder": "", "cleanCaches": false, "cleanWorktreesDays": 0,
@@ -738,8 +738,9 @@ fn the_new_rows_show_their_setting_after_a_restart() {
     assert!(on(&desk, "switch", rows.tabs_by_section.title) && on(&desk, "switch", rows.restore_tabs.title));
     let desk = restarted(SettingsSection::General, &json!({ "nextAfterAnswer": true }));
     assert!(on(&desk, "switch", rows.next_after_answer.title));
-    let desk = restarted(SettingsSection::Sessions, &json!({ "keepCheckpoints": null }));
+    let desk = restarted(SettingsSection::Sessions, &json!({ "keepCheckpoints": null, "resumeWork": null }));
     assert!(on(&desk, "switch", rows.keep_checkpoints.title), "kept unless told not to");
+    assert!(on(&desk, "switch", rows.resume_work.title), "resumed unless told not to");
 }
 
 #[test]

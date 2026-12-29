@@ -119,7 +119,7 @@ export const automata: Dictionary['automata'] = {
       unlink: (name: string) => `Take ${name} back from this automaton`,
       linkProblems: { gone: 'deleted', unreadable: 'unreadable', otherProject: 'another project’s' },
       linkBroken: (names: readonly string[]) => `${names.join(', ')}: no longer available. A run that needs it does not start: choose another key, or save it again in Settings > Keys.`,
-      keysHint: 'Given to every run through os-secret, without exposing their value. Once saved they cannot be read again, only replaced: prefer keys with limited rights.',
+      keysHint: 'Given to every run through os-secret: the session only gets their names. Once saved they cannot be read again, only replaced: prefer keys with limited rights.',
       rulesHint: 'What it does without asking, on top of its mode: one rule per line in Claude Code’s format, or a shortcut. Anything else waits for your go. A test uses none.',
       mayStart: 'May start', mayStartHint: 'The only triggers its runs may start. A test starts none.',
       launchChoices: 'Let calls choose', launchChoicesHint: 'A call may pick the agents’ model, effort and account with "members": [{"name": "Developer", "model": "sonnet"}] in its JSON.',
@@ -293,17 +293,17 @@ export const automata: Dictionary['automata'] = {
 
   forges: {
     title: 'Forges',
-    intro: 'Snowkite follows your sessions’ pull requests, over the network, with gh or gt.',
+    intro: 'Snowkite follows your sessions’ pull requests, over the network, with gh, glab or gt.',
     refresh: 'Check again',
-    names: { github: 'GitHub', gitea: 'Forgejo / Gitea' },
+    names: { github: 'GitHub', gitlab: 'GitLab', gitea: 'Forgejo / Gitea' },
     toggle: (name) => `Follow pull requests on ${name}`,
     checking: 'Checking…',
     installed: (cli, version) => `${cli} ${version}`,
     account: (user, host) => `Signed in as ${user} (${host})`,
     error: (message) => `Unreadable: ${message}`,
-    notSignedIn: { github: 'Not signed in: run gh auth login', gitea: 'Not signed in: run gt auth login --host <url>' },
+    notSignedIn: { github: 'Not signed in: run gh auth login', gitlab: 'Not signed in: run glab auth login', gitea: 'Not signed in: run gt auth login --host <url>' },
     notInstalled: 'Not installed',
-    install: { github: 'Install gh: cli.github.com', gitea: 'Install gt, then run gt auth login --host <url>' },
+    install: { github: 'Install gh: cli.github.com', gitlab: 'Install glab: gitlab.com/gitlab-org/cli', gitea: 'Install gt, then run gt auth login --host <url>' },
   },
 
   runs: {

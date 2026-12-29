@@ -19,18 +19,20 @@ import { type AddedAgent, addedAgent, type BuiltInCli, BUILT_IN_CLIS, type Image
 import type { TeamInput, TeamsState, TeamTag } from './teams.ts';
 import type { KeysCard, KeysState, SecretEntry, VaultScope } from './secrets.ts';
 import type { MessengerInput } from './messengers.ts';
-import type { BrowserAction, BrowserInput, BrowserState } from './browser.ts';
+import type { BrowserAction, BrowserInput, BrowserState, PageElement } from './browser.ts';
 import type { AppLog, InstalledApp, SimulatorApp, SimulatorAppAction } from './simulator-app.ts';
 import type { SimulatorSettings, SimulatorSettingsAction } from './simulator-settings.ts';
 import type { ScreenElement, SimulatorAction, SimulatorDevice, SimulatorInput, SimulatorState, AndroidSupport, SimulatorSupport } from './simulator.ts';
-import type { PathEntry } from './file-mentions.ts';
+import type { PathEntry, TextPlace } from './file-mentions.ts';
+import type { Ticket } from './tickets.ts';
+import type { WorkFailure, WorkItem } from './work.ts';
 import type { ClaudeDefaults, ClaudeSettings } from './claude-settings.ts';
 import type { Language } from './i18n.ts';
 import type { ShortcutAction } from './shortcuts.ts';
 import type { ToolLogos } from './tool-logos.ts';
 import type { HiddenServers, ToolsState, ToolUses } from './tools.ts';
 import type { CatalogMod, ModAnswer, ModInfo, ModSort, ModSettings } from './mods.ts';
-import type { EditorChoice, OpenTarget, TerminalChoice, TerminalKind, TerminalMode, TerminalTab } from './terminal.ts';
+import type { DevServer, EditorChoice, OpenedFile, OpenTarget, ProjectCommand, TerminalChoice, TerminalKind, TerminalMode, TerminalTab } from './terminal.ts';
 import type { ComputerAnswer, ComputerApp, ComputerState, ComputerSupport } from './computer.ts';
 import type { CostReport } from './usage.ts';
 import type { MachineInfo, MachineKnown, MachineLinking, MachineSnapshot } from './machines.ts';
@@ -299,7 +301,7 @@ export interface LimitQuestion { id: string; account: string; direction: 'away' 
 
 export interface SessionSender { id: string; name: string }
 
-export interface QueuedMessage { id: string; text: string; /** how many pictures go with it */ images?: number; /** how many other files */ files?: number; /** the thread so far, for a provider taking over (server/coding/src/agents/specs/handoff.rs): sent alone, shown as one line */ handoff?: WorkerCli | 'claude'; /** with `handoff`: who handed over and from which event, told again with the next message if its turn fails */ relay?: { from: 'claude' | WorkerCli; since: number | null }; /** an external agent's report the thread already shows (an image's): sent alone, not shown */ quiet?: true; /** the pictures as kept in the attachments, the files by their upload ids: found again after a restart */ keptImages?: string[]; keptFiles?: string[]; sender?: SessionSender }
+export interface QueuedMessage { id: string; text: string; /** how many pictures go with it */ images?: number; /** how many other files */ files?: number; /** the thread so far, for a provider taking over (server/coding/src/agents/specs/handoff.rs): sent alone, shown as one line */ handoff?: WorkerCli | 'claude'; /** with `handoff`: who handed over and from which event, told again with the next message if its turn fails */ relay?: { from: 'claude' | WorkerCli; since: number | null }; /** an external agent's report the thread already shows (an image's): sent alone, not shown */ quiet?: true; /** the pictures as kept in the attachments, the files by their upload ids: found again after a restart */ keptImages?: string[]; keptFiles?: string[]; sender?: SessionSender; /** its turn failed or was stopped by the user: it stays until they send the queue or write again */ held?: true }
 
 /** A file of any kind the user sent with a message: `id` as uploaded (POST /upload, see server/common/src/files/guard/uploads.rs) */
 export interface UploadedFile { id: string; name: string; size: number }
@@ -490,6 +492,8 @@ export interface SessionInfo {
   dismissedPending?: string[];
   /** what git says its folder holds that is not committed or not pushed (server/coding/src/git/worktrees/pending_git.rs); absent: nothing, or not a repository */
   git?: GitPending;
+  /** what it was started for */
+  ticket?: Ticket;
   /** the pull requests its agent linked (link_pull_request, server/coding/src/git/changes/forges.rs), oldest first; absent: none */
   pullRequests?: PullRequestLink[];
   repo?: CodeRepo;
@@ -791,6 +795,8 @@ export interface SessionOptions {
   ref?: string;
   /** that agent's own options for this session, by id (effort, speed…) */
   providerOptions?: Record<string, string>;
+  /** what it is started for: named by its branch and its pull request */
+  ticket?: Ticket;
 }
 
 /** A Claude Code conversation found on disk for a folder, that a new session can go on with. updatedAt: ms. */
@@ -908,6 +914,8 @@ export interface Preferences extends WorkerPreferences, AppPreferences {
   accountsBrowser: AccountsBrowser;
   /** a checkpoint of the repository's files kept at the end of each turn (server/checkpoints.ts); absent: on */
   keepCheckpoints?: boolean;
+  /** at the next start, the sessions a stop or a crash cut while they worked go on by themselves; absent: on */
+  resumeWork?: boolean;
   /** the sites whose logins the shared browser keeps, with their subdomains, on top of Google's (shared/browser.ts keptSiteOf) */
   keptSites: string[];
   /** when an account is at its usage limit, new sessions and the sessions it stopped go on on another signed-in account */
@@ -966,8 +974,8 @@ export interface Preferences extends WorkerPreferences, AppPreferences {
   forges?: Partial<Record<Forge, boolean>>;
 }
 
-/** The source-control forges Snowkite follows pull requests on, each through its own CLI: gh for GitHub, gt for Forgejo / Gitea. */
-export const FORGES = ['github', 'gitea'] as const;
+/** The source-control forges Snowkite follows pull requests on, each through its own CLI: gh for GitHub, glab for GitLab, gt for Forgejo / Gitea. */
+export const FORGES = ['github', 'gitlab', 'gitea'] as const;
 export type Forge = (typeof FORGES)[number];
 
 /** What the server found of a forge's CLI: installed (its version), and the accounts it is signed in to. */
@@ -1157,6 +1165,8 @@ export type ClientMessage =
   | { t: 'suggestRoots' }
   /** reads the forges' CLIs again (answered with `forges`) */
   | { t: 'forges' }
+  /** the pull requests and issues of every repository that wait for the user (answered with `workItems`) */
+  | { t: 'work' }
   /** the Tools page is opened: reads the MCP servers and how each stands (server/tools.ts, answered with `tools`); `again`: even those just read; `list`: only which servers there are, for "@" to name them */
   | { t: 'tools'; again?: true; list?: true }
   /** signs in to a tool of the catalogue (shared/tools.ts), or to the user's own server by its address: a new connection each time (server/connections.ts); a `claudeOnly` tool is added to Claude Code instead, which signs `account` in */
@@ -1269,13 +1279,14 @@ export type ClientMessage =
   /** shows a file of the session's folder in the Finder (the Explorer on Windows) */
   | { t: 'revealFile'; sessionId: string; path: string }
   /** the session's folder in the file manager or an editor (server/common/src/terminal/desktop.rs), from a browser of this computer only */
-  | { t: 'openIn'; sessionId: string; target: OpenTarget }
+  | { t: 'openIn'; sessionId: string; target: OpenTarget; file?: OpenedFile }
   /**
    * the files and folders "@" offers in the message field for what follows it (shared/file-mentions.ts): in a session's
    * folder, or in a folder of the launcher before its session exists (answered with `paths` carrying the same `id`)
    */
-  | { t: 'findPaths'; id: number; query: string; sessionId: string }
-  | { t: 'findPaths'; id: number; query: string; cwd: string; machine?: string }
+  | { t: 'findPaths'; id: number; query: string; sessionId: string; filesOnly?: true }
+  | { t: 'findPaths'; id: number; query: string; cwd: string; machine?: string; filesOnly?: true }
+  | { t: 'searchText'; id: number; query: string; sessionId: string }
   /** turns Remote Control on or off for a session (its process starts if needed, and stays while it is on) */
   /** changes the model, the effort, ultracode, fast mode or the permission mode of a session, at once if its process runs, else from its next launch ('' : the default) */
   | ({ t: 'tune'; sessionId: string } & TuneChange)
@@ -1393,6 +1404,8 @@ export type ClientMessage =
   | { t: 'browser'; sessionId: string; lane: number; action: BrowserAction }
   /** a click, a scroll or a key of the user over the picture of the session's browser */
   | { t: 'browserInput'; sessionId: string; lane: number; input: BrowserInput }
+  /** what element of the page is at this point of its picture; `pick`: described and pictured, to be shown to the agent */
+  | { t: 'pointElement'; sessionId: string; lane: number; x: number; y: number; pick: boolean }
   /** the session's iOS simulator (shared/simulator.ts): a device started, stopped, its buttons, the devices to pick from */
   /** `sessionId`: a session, or one of the devices beside its own (simulatorId); `all`: every device of the session */
   | { t: 'simulator'; sessionId: string; action: SimulatorAction; all?: true }
@@ -1433,7 +1446,11 @@ export type ClientMessage =
   | { t: 'machineRemove'; id: string }
   | { t: 'machineRetry'; id: string }
   /** the integrated terminal (shared/terminal.ts): a new tab with a shell in the session's folder, answered by `terminalTabs` */
-  | { t: 'terminalOpen'; sessionId: string; cols: number; rows: number; /** echoed back to this page only, by terminalOpened */ requestId: string }
+  | { t: 'terminalOpen'; sessionId: string; cols: number; rows: number; /** echoed back to this page only, by terminalOpened */ requestId: string; /** runs this command of the project alone, as it was shown to the user who pressed it */ run?: ProjectCommand }
+  /** what the session's project offers to run, answered to this page only; nothing runs */
+  | { t: 'projectCommands'; sessionId: string }
+  /** stops a server of `devServers`, with what it was launched with */
+  | { t: 'stopServer'; sessionId: string; port: number }
   /** this page shows the tab: it gets its recent output once (`replay`), then what follows; `terminalDetach` stops that */
   | { t: 'terminalAttach'; terminalId: string }
   | { t: 'terminalDetach'; terminalId: string }
@@ -1463,6 +1480,8 @@ type OwnMessage =
   | { t: 'absence'; absence: Absence }
   /** to whoever sent a message with this `mid`: it is done with here (server/common/src/base/once.rs), not to be sent again */
   | { t: 'took'; mid: string }
+  /** the next message is that long: on a slow link, nothing is heard until the whole of it is there */
+  | { t: 'coming'; bytes: number }
   /** a linked device's scope changed (the desktop's Settings > Devices): to that device only */
   | { t: 'deviceScope'; scope: DeviceScope }
   /** whether the server holds this device's subscription now: to that device only */
@@ -1476,6 +1495,8 @@ type OwnMessage =
   | { t: 'agentUpdate'; cli: WorkerCli; update: ClaudeUpdate }
   /** what the forges' CLIs say (on connect and after `forges`) */
   | { t: 'forges'; forges: ForgeStatus[] }
+  /** the answer to 'work'; `forges`: those read, or that could not be (`failed`) */
+  | { t: 'workItems'; items: WorkItem[]; forges: Forge[]; failed: WorkFailure[] }
   /** the user's MCP servers, once the Tools page asked, then at every change */
   | { t: 'tools'; state: ToolsState }
   | { t: 'terminals'; choices: TerminalChoice[] }
@@ -1484,6 +1505,11 @@ type OwnMessage =
   /** to the page that sent terminalOpen only: its tab (`terminalId`), or why none was opened (`error`, a text for the user) */
   | { t: 'terminalOpened'; requestId: string; terminalId: string }
   | { t: 'terminalOpened'; requestId: string; error: string }
+  /** to the page that sent pointElement only */
+  | { t: 'pointedElement'; sessionId: string; lane: number; pick: boolean; element: PageElement | null }
+  | { t: 'projectCommands'; sessionId: string; commands: ProjectCommand[] }
+  /** the servers the sessions' own programs listen with, on connect and at every change */
+  | { t: 'devServers'; servers: DevServer[] }
   /** output of a tab, to the pages attached to it; `replay`: its recent output, sent once on attach (the page clears the tab first) */
   | { t: 'terminalOutput'; terminalId: string; data: string; replay?: boolean }
   | { t: 'crew'; crew: CrewMember[] }
@@ -1553,6 +1579,8 @@ type OwnMessage =
   | { t: 'searchResults'; id: number; query: string; hits: SearchHit[] }
   /** the answer to 'findPaths': the best paths for `query`, at most MAX_PATH_MATCHES */
   | { t: 'paths'; id: number; query: string; paths: PathEntry[] }
+  /** the answer to 'searchText'; `more`: there are other places than these */
+  | { t: 'textFound'; id: number; sessionId: string; query: string; matches: TextPlace[]; more: boolean }
   | { t: 'costs'; report: CostReport }
   /** what a mod's service answered its page (`modCall`) */
   | { t: 'modAnswer'; call: string; answer: ModAnswer }

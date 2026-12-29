@@ -80,7 +80,7 @@ pub fn connect() -> Result<Connected, String> {
         }
         How::Run(plan) => {
             let (watch, give) = Watch::start(*plan);
-            let (outbox, news) = link::start_when(move || give.recv().ok());
+            let (outbox, news) = link::start_when(give);
             let watch = RUNNING.get_or_init(|| watch).clone();
             Ok(Connected { server: Server { watch: Some(watch), ..Server::default() }, outbox, news, link: None })
         }
@@ -494,11 +494,15 @@ impl Watch {
         Ok(())
     }
 
-    /// A Snowkite started with `npm start`: the same data folder, so the same secret.
     fn join(&self, plan: &Plan, give: &Sender<Link>) -> Result<(), String> {
-        let secret =
-            std::fs::read_to_string(plan.data.join("secret")).map_err(|why| format!("port {} is taken, and the secret of a Snowkite there cannot be read: {why}", plan.port))?;
-        let link = Link::own(&format!("http://127.0.0.1:{}/pair?secret={}", plan.port, secret.trim()))?.checked()?;
+        let read = |name: &str| std::fs::read_to_string(plan.data.join(name)).map(|text| text.trim().to_owned());
+        let checked = |secret: &str| Link::own(&format!("http://127.0.0.1:{}/pair?secret={secret}", plan.port))?.checked();
+        let unreadable = |why: std::io::Error| format!("port {} is taken, and the secret of a Snowkite there cannot be read: {why}", plan.port);
+        let in_file = read("secret").map_err(unreadable).and_then(|secret| checked(&secret));
+        let link = in_file.or_else(|why| {
+            let sealed = read("secret.sealed").ok().and_then(|text| BASE64.decode(text).ok());
+            sealed.and_then(|bytes| (plan.cipher.open)(&bytes)).ok_or(why).and_then(|secret| checked(&secret))
+        })?;
         self.change(|said| said.link = Some(link.clone()));
         let _ = give.send(link);
         Ok(())
@@ -547,7 +551,6 @@ impl Watch {
                 let Ok(link) = Link::own(&words("link")) else { return };
                 ready.store(true, Ordering::SeqCst);
                 self.change(|said| (said.link, said.broken) = (Some(link.clone()), false));
-                // taken once: the window keeps it, a server started again has the same
                 let _ = give.send(link);
                 let update = self.said().update.clone();
                 if let Some(update) = update {
@@ -718,8 +721,12 @@ mod tests {
             std::fs::read_to_string(self.0.join("office/server.log")).unwrap_or_default()
         }
 
+        fn sealed(&self) -> Option<String> {
+            Some(std::fs::read_to_string(self.0.join("office/secret.sealed")).ok()?.trim().to_owned())
+        }
+
         fn secret(&self) -> String {
-            std::fs::read_to_string(self.0.join("office/secret")).unwrap().trim().to_owned()
+            (CIPHER.open)(&BASE64.decode(self.sealed().unwrap()).unwrap()).unwrap()
         }
     }
 
@@ -831,7 +838,7 @@ mod tests {
 
     impl Connection {
         fn to(give: Receiver<Link>) -> Self {
-            let (outbox, news) = snowkite_core::net::link::start_when(move || give.recv().ok());
+            let (outbox, news) = snowkite_core::net::link::start_when(give);
             let mut window = Self { outbox, news };
             window.hears("hello", |news| matches!(news, News::Message(message) if matches!(**message, Message::Hello { .. })));
             window
@@ -874,7 +881,8 @@ mod tests {
         assert!(!answers(port), "still there after the stop");
         let log = folder.log();
         assert!(log.contains("/pair?secret=…"), "the server's own lines are kept: {log}");
-        assert!(!log.contains(&folder.secret()), "{log}");
+        assert!(!log.contains(&folder.secret()) && !log.contains(&folder.sealed().unwrap()), "{log}");
+        assert!(!folder.0.join("office/secret").exists(), "sealed: no file holds it in clear");
         assert!(!log.contains("the server stopped"), "a stop that was asked is not a failure: {log}");
     }
 
@@ -941,6 +949,11 @@ mod tests {
     #[cfg(unix)]
     fn kill(pid: u32) {
         assert!(Command::new("kill").args(["-9", &pid.to_string()]).status().unwrap().success());
+    }
+
+    #[cfg(windows)]
+    fn kill(pid: u32) {
+        assert!(Command::new("taskkill").args(["/F", "/PID", &pid.to_string()]).status().unwrap().success());
     }
 
     #[cfg(unix)]
@@ -1167,6 +1180,49 @@ mod tests {
         assert!(!answers(port) && !watch.broken());
         drop(window);
         watch.stop();
+    }
+
+    #[test]
+    fn the_secret_of_before_is_kept_sealed_and_a_server_left_by_the_app_is_joined_with_it() {
+        let folder = Folder::new("sealed");
+        let before = "made-up-secret-of-before-that-is-long-enough-00";
+        std::fs::write(folder.0.join("office/secret"), format!("{before}\n")).unwrap();
+        let own = plan(&folder);
+        let port = own.port;
+        let (first, give) = Watch::start(own);
+        drop(Connection::to(give));
+        assert_eq!(folder.secret(), before);
+        assert!(!folder.0.join("office/secret").exists());
+        let (second, give) = Watch::start(Plan { port, closing: Duration::from_millis(300), ..plan(&folder) });
+        drop(Connection::to(give));
+        assert_eq!(second.pid(), None, "the one that runs is joined");
+        second.stop();
+        first.stop();
+    }
+
+    #[test]
+    fn a_keychain_that_refuses_at_a_start_loses_nothing_and_the_window_is_let_in() {
+        let folder = Folder::new("locked-keychain");
+        let (watch, give) = Watch::start(plan(&folder));
+        drop(Connection::to(give));
+        watch.stop();
+        let (secret, sealed) = (folder.secret(), folder.sealed());
+        let refusing = Cipher { seal: |_| None, open: |_| None, ..CIPHER };
+        let (watch, give) = Watch::start(Plan { cipher: refusing, steady: Duration::from_millis(100), ..plan(&folder) });
+        let mut window = Connection::to(give);
+        let pid = watch.pid().unwrap();
+        kill(pid);
+        window.hears("the loss", |news| matches!(news, News::Gone));
+        window.hears("hello again", |news| matches!(news, News::Message(message) if matches!(**message, Message::Hello { .. })));
+        drop(window);
+        watch.stop();
+        assert!(folder.sealed() == sealed && !folder.0.join("office/secret").exists());
+        let log = folder.log();
+        assert!(log.contains("secret.sealed") && !log.contains(&secret), "{log}");
+        let (watch, give) = Watch::start(plan(&folder));
+        drop(Connection::to(give));
+        watch.stop();
+        assert_eq!(folder.secret(), secret, "opened again: the same as before");
     }
 
     #[test]

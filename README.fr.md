@@ -102,14 +102,14 @@ Chaque session reçoit le serveur MCP `open-space`, qui lui donne la main sur Sn
 
 - **Des agents qui organisent leur propre travail.** Une session lance d'autres sessions, crée et déclenche des automates, code des mods, compose des dashboards et range le tout dans une section.
 - **Un accès externe**, sur option: une adresse à ajouter avec `claude mcp add` pour suivre les sessions depuis un autre outil, leur écrire ou répondre à leurs questions.
-- **Des limites fixes.** Aucun outil n'atteint les clés, les dossiers autorisés ni les réglages de sécurité, et chaque appel passe par les permissions de la session.
+- **Des limites fixes.** Aucun de ces outils n'atteint les clés, les dossiers autorisés ni les réglages de sécurité, et chaque appel passe par les permissions de la session. Une commande de terminal que tu autorises tourne avec les droits de ton compte.
 
 ## Clés et `os-secret`
 
-L'agent ne voit jamais la valeur d'une clé, seulement son nom. Il s'en sert par `os-secret`, une commande placée dans le `PATH` de chaque session.
+L'agent reçoit le nom d'une clé, jamais sa valeur. Il s'en sert par `os-secret`, une commande placée dans le `PATH` de chaque session. Une commande qu'il lance avec une clé peut lire cette clé: préfère des clés à droits limités.
 
 - **Demandée au bon moment.** `os-secret ask STRIPE_KEY` ouvre une boîte dans le fil. La valeur collée vaut pour la session, le projet ou partout, et un bloc `.env` ou un fichier `.p8` se collent d'un coup.
-- **Utilisée sans être lue.** `os-secret run` lance une commande avec la clé en variable d'environnement et masque sa valeur dans la sortie. `os-secret env` l'écrit dans un `.env` ignoré par git, `os-secret type` la tape dans le champ mot de passe du navigateur.
+- **Utilisée sans être donnée.** Avec `os-secret run`, Snowkite lance la commande avec la clé en variable d'environnement et masque sa valeur dans la sortie. `os-secret env` l'écrit dans un `.env` ignoré par git, `os-secret type` la tape dans le champ mot de passe du navigateur.
 - **Gardée chiffrée** par le Trousseau macOS ou le compte Windows. Une clé enregistrée ne va qu'aux projets autorisés, sinon une carte demande l'accord.
 
 ## Sur téléphone
@@ -186,7 +186,7 @@ Les paquets sont dans `release/native/`: un `.dmg` et un `.zip` sur macOS (sign�
 
 - Le serveur n'écoute que sur `127.0.0.1` et refuse tout navigateur sans son cookie. Un téléphone n'y accède qu'une fois lié.
 - Les sessions ne travaillent que dans les dossiers autorisés. Un dossier dont les réglages lancent du code (hooks, serveurs MCP) attend un accord avant de démarrer.
-- Les secrets du shell ne passent pas aux sessions, et le serveur n'appelle aucun service en ligne, sauf Telegram, Discord ou Slack, les notifications push et `gh` une fois activés. Il se connecte aussi à une machine que tu as liée, par Tailscale.
+- Les secrets du shell ne passent pas aux sessions, et le serveur n'appelle aucun service en ligne, sauf Telegram, Discord ou Slack, les notifications push et `gh`, `glab` ou `gt` une fois activés. Il se connecte aussi à une machine que tu as liée, par Tailscale.
 
 ## Bon à savoir
 

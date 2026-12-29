@@ -74,7 +74,7 @@ export function GitPanel({ session, center = false }: { session: SessionInfo; ce
           <span className="cp-git__repo" title={repo ? homeRelative(repo.root) : link?.repo}>{repoNameOf(place)}</span>
           <BranchIcon /><b title={repo?.branch ?? link?.head}>{repo ? repo.branch ?? words.detached : link?.head}</b>
           {base && !repo?.onBase && <span className="cp-git__into">{words.into(base)}</span>}
-          <span className="cp-git__end">{canAct && flow && !flow.over && !theirs && link?.state !== 'closed' && (link ? link.forge === 'github' : !!repo?.remote) && <AutopilotSwitch control={control} />}</span>
+          <span className="cp-git__end">{canAct && flow && !flow.over && !theirs && link?.state !== 'closed' && (link ? link.forge === 'github' : !!repo?.remote && !repo.remote.forge) && <AutopilotSwitch control={control} />}</span>
         </header>
       )}
       <AwayNote machine={session.machine} className="cp-git__away" />

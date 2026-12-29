@@ -4,14 +4,16 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use futures_util::future::{FutureExt, LocalBoxFuture};
+use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use shared::types::TriggerRunOutcome;
 use tokio::sync::oneshot;
+use tokio_tungstenite::tungstenite::Message;
 
 use super::*;
 use crate::keys::secrets::SecretsReply;
 use crate::web::http::agents::delivery_of;
-use crate::web::http::sides::{Caller, Computer, HookOutcome, Hooks, Mcp, McpReply, Pictures, Secrets};
+use crate::web::http::sides::{Caller, ClientSocket, Computer, HookOutcome, Hooks, Mcp, McpReply, Pictures, Secrets};
 use crate::web::security::{allow_phone, device_cookie};
 
 const HOOK_ID: &str = "abcdef1234";
@@ -100,6 +102,9 @@ impl Secrets for Failing {
             assert!(action != "value", "broken");
             SecretsReply { status: 201, text: Secret::from(format!("{action} {form}")) }
         })
+    }
+    fn run(&self, session_id: String, mut client: ClientSocket) -> LocalBoxFuture<'static, ()> {
+        Box::pin(async move { drop(client.send(Message::text(format!("command of {session_id}"))).await) })
     }
 }
 
@@ -570,4 +575,23 @@ fn reads_what_a_sender_calls_its_delivery() {
     assert_eq!(delivery_of(|name| recursive.iter().find(|(each, _)| *each == name).map(|(_, value)| (*value).to_owned())).as_deref(), Some("idempotency-key:f5e5f430"));
     assert_eq!(named(&[("x-gitlab-event-uuid", "13792a34")]), None);
     assert_eq!(named(&[("x-github-delivery", ""), ("content-type", "application/json")]), None);
+}
+
+#[tokio::test]
+async fn opens_a_session_s_command_with_its_key_and_never_to_a_page() {
+    local(async {
+        let agents = agents().await;
+        let site = &agents.site;
+        let key = "z".repeat(43);
+        let path = format!("/secrets/s1/{key}/run");
+        let mut client = open_socket(site.port, &path, &[]).await.unwrap();
+        assert_eq!(client.next().await.unwrap().unwrap(), Message::text("command of s1"));
+        for wrong in [format!("/secrets/s1/{key}x/run"), format!("/secrets/s2/{key}/run"), format!("/secrets/s1/{key}/value"), format!("{path}/more")] {
+            assert_eq!(open_socket(site.port, &wrong, &[]).await.err(), Some(403), "{wrong}");
+        }
+        assert_eq!(open_socket(site.port, &path, &[("Origin", &site.origin())]).await.err(), Some(403));
+        assert_eq!(open_socket(site.port, &path, &[("Host", "evil.example")]).await.err(), Some(403));
+        assert_eq!(site.get(&path).await.status, 404);
+    })
+    .await;
 }

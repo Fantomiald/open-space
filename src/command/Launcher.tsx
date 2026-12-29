@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { workSlug } from '../../shared/worktrees.ts';
 import { providerCan, type Effort, type PermissionMode, type TuneChange, agentClis, agentOn, type WorkerCli } from '../../shared/protocol.ts';
+import type { Ticket } from '../../shared/tickets.ts';
 import { newSessionProvider } from '../../shared/providers.ts';
 import { useDefaultAccount } from './Accounts.tsx';
 import { defaultFolder, folderName, formatAge, homeRelative } from '../lib/format.ts';
@@ -26,7 +27,7 @@ import { t } from '../i18n/index.ts';
 import { useAttachments } from './useAttachments.ts';
 import { useDraft } from './useDraft.ts';
 import { useShortcutText } from './useShortcut.ts';
-import { BrandMark, BranchIcon, CleanIcon, CloseIcon, KeepIcon, PlusIcon, SearchIcon, SendIcon, SendUpIcon, InboxIcon } from './Icons.tsx';
+import { BrandMark, BranchIcon, CleanIcon, CloseIcon, KeepIcon, PlusIcon, SearchIcon, SendIcon, SendUpIcon, InboxIcon, TicketIcon } from './Icons.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { sessionTagHues } from '../design/tag-colors.ts';
 import { FolderMenu } from './FolderMenu.tsx';
@@ -105,6 +106,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const { text, setText } = launcherDraft;
   const dictation = useDraftDictation(launcherDraft, LAUNCHER_DRAFT, LAUNCHER_FIELD);
   const [resumeId, setResumeId] = useState<string | null>(null);
+  const [ticket, setTicket] = useState<Ticket | null>(null);
   // words to find in the folder's conversations (their messages, not only their titles)
   const [query, setQuery] = useState('');
   const [allShown, setAllShown] = useState(false);
@@ -158,7 +160,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
     const path = draft.resumeIn || draft.folder;
     if ((path || draft.machine) && draft.machine !== machine) chooseMachine(draft.machine ?? '');
     if (path) setFolderPick({ machine: draft.machine, path });
-    if (draft.command) setText(draft.command);
+    if (draft.command) { setText(draft.command); setTicket(draft.ticket ?? null); }
     if (folded) setExpanded(true);
     field.current?.focus({ preventScroll: true });
     openNewSession(null);
@@ -193,7 +195,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
     if (chosen?.model) setModel(chosen.model);
     if (chosen?.effort) setEffort(chosen.effort);
   };
-  const done = () => { setText(''); useQuotes.getState().clear(LAUNCHER_DRAFT); attachments.clear(); setResumeId(null); setAsked(AUTO); setExpanded(false); };
+  const done = () => { setText(''); useQuotes.getState().clear(LAUNCHER_DRAFT); attachments.clear(); setResumeId(null); setTicket(null); setAsked(AUTO); setExpanded(false); };
   const start = () => {
     if (!ready) return;
     if (away) { useSessions.getState().toast('error', why); return; }
@@ -204,7 +206,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
     const isolate = isolated ? { isolate: startBase && startBase !== repo?.branch ? { base: startBase } : {} } : {};
     const name = agent ? { agent: agent.id } : {};
     // the text and the pictures stay when they could not leave (too long, not connected)
-    if (!createSession({ cwd, model, ...(effort && providerCan(provider, 'effort') ? { effort } : {}), ...(ultracode && providerCan(provider, 'ultracode') ? { ultracode } : {}), ...(fastMode && providerCan(provider, 'fastMode') ? { fastMode } : {}), permissionMode, ...name, ...(message ? { text: message } : {}), ...(images.length ? { images } : {}), ...(files.length ? { files } : {}), ...(resumeId ? { resumeId } : {}), ...isolate, ...(machine ? {} : { account: account ?? defaultAccount }), ...(!resuming ? { provider, ...(onAgent && agentModel ? { providerModel: agentModel } : {}), ...(provider !== 'claude' && agentChoices[provider] ? { providerOptions: agentChoices[provider] } : {}) } : {}) }, machine, machine ? clearSent() : undefined)) return;
+    if (!createSession({ cwd, model, ...(effort && providerCan(provider, 'effort') ? { effort } : {}), ...(ultracode && providerCan(provider, 'ultracode') ? { ultracode } : {}), ...(fastMode && providerCan(provider, 'fastMode') ? { fastMode } : {}), permissionMode, ...name, ...(message ? { text: message } : {}), ...(images.length ? { images } : {}), ...(files.length ? { files } : {}), ...(resumeId ? { resumeId } : {}), ...(ticket ? { ticket } : {}), ...isolate, ...(machine ? {} : { account: account ?? defaultAccount }), ...(!resuming ? { provider, ...(onAgent && agentModel ? { providerModel: agentModel } : {}), ...(provider !== 'claude' && agentChoices[provider] ? { providerOptions: agentChoices[provider] } : {}) } : {}) }, machine, machine ? clearSent() : undefined)) return;
     if (!machine) done();
   };
   /** For a machine, once the session shows there: takes away what left with it, and nothing written or attached since. */
@@ -214,7 +216,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
       if (readDraft(LAUNCHER_DRAFT) === text) setText('');
       useQuotes.getState().clear(LAUNCHER_DRAFT);
       attachments.drop(sent);
-      setResumeId(null); setAsked(AUTO); setExpanded(false);
+      setResumeId(null); setTicket(null); setAsked(AUTO); setExpanded(false);
     };
   };
 
@@ -273,6 +275,9 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
         onChange={setFolder} disabled={!!team || !!away} title={team ? words.pipelineFolder : why || undefined}
       />}
     </>
+  );
+  const ticketChip = ticket && (
+    <button type="button" className="cp-launcher__section cp-launcher__ticket" title={words.leaveTicket} aria-label={`${words.onTicket(ticket.key)}, ${words.leaveTicket}`} onClick={() => { setTicket(null); field.current?.focus(); }}><TicketIcon />{ticket.key}<CloseIcon /></button>
   );
   const sectionChip = section && (
     <button type="button" className="cp-launcher__section" title={words.leaveSection} aria-label={`${words.inSection(section.name)}, ${words.leaveSection}`} onClick={() => useSessions.setState({ newSessionSection: null })}>
@@ -363,11 +368,13 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
               {repo?.branch && <span className="cp-launcher__branch"><BranchIcon />{repo.branch}</span>}
               {sectionChip}
             </div>
+            {ticketChip}
             {shown && repo && canIsolate && (offer.shown || isolated) && isolateRow}
             {!machine && <p className="cp-launcher__hint"><kbd className="cp-kbd">{quickKeys}</kbd> {words.startNowShort}</p>}
           </div>
         )}
         {folded && shown && sectionChip}
+        {folded && shown && ticketChip}
         {folded && shown && repo && canIsolate && (offer.shown || isolated) && isolateRow}
         {shown && tidy && (
           <p className="cp-launcher__tidy">

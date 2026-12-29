@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 use fancy_regex::Regex;
 use shared::types::{GitCommit, GitFile, GitFileStatus, GitOperation, GitOutcome, GitRange, GitRemote, GitRepo, Num, RefusedStep};
 
-use super::changes::forges::parse_remote;
 use super::changes::{apart, cut_patch, parse_numstat, split_patch, units, untracked};
+use super::remotes::{ASKED, Remotes, repository_of};
 use super::words::words;
 use super::worktrees::exec::{Ran, exec, git};
 use crate::base::config::resolve;
@@ -75,9 +75,20 @@ pub async fn succeeds(root: &str, args: &[&str]) -> bool {
     run(Path::new(root), args, With::default()).await.code == 0
 }
 
-/// The address of `origin`, as git has it.
-pub async fn origin_of(root: &str) -> Option<String> {
-    read(Path::new(root), &["remote", "get-url", "origin"]).await.filter(|origin| !text::trim(origin).is_empty())
+/// The remotes a branch works with, as git's configuration says.
+pub async fn remotes_of(root: &str, branch: &str) -> Remotes {
+    Remotes::read(&read(Path::new(root), &ASKED).await.unwrap_or_default(), branch)
+}
+
+/// The repository on a forge a pull request of this branch goes to.
+pub async fn project_of(root: &str, remotes: &Remotes) -> Option<GitRemote> {
+    repository_of(read(Path::new(root), &["remote", "get-url", &remotes.base]).await.as_deref())
+}
+
+/// The repository on a forge this branch is pushed to.
+pub async fn pushed_to(root: &str, remotes: &Remotes) -> Option<GitRemote> {
+    let address = read(Path::new(root), &["remote", "get-url", &remotes.push]).await;
+    repository_of(Some(address.as_deref().unwrap_or(&remotes.push)))
 }
 
 fn lines(text: Option<&str>) -> Vec<&str> {
@@ -234,12 +245,16 @@ pub async fn base_of(root: &str, said: Option<&str>) -> Option<String> {
     }
     let work = async {
         let folder = Path::new(root);
-        if let Some(head) = read(folder, &["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"]).await.filter(|head| !text::trim(head).is_empty()) {
+        let remotes = remotes_of(root, "").await;
+        for remote in [remotes.base.as_str(), "origin"] {
+            let head = read(folder, &["symbolic-ref", "--short", "-q", &format!("refs/remotes/{remote}/HEAD")]).await.unwrap_or_default();
             let head = text::trim(&head);
-            return Some(head.strip_prefix("origin/").unwrap_or(head).to_owned());
+            if !head.is_empty() {
+                return Some(head.strip_prefix(&format!("{remote}/")).unwrap_or(head).to_owned());
+            }
         }
         for name in ["main", "master", "develop"] {
-            if base_ref(root, name).await.is_some() {
+            if base_ref(root, &remotes.base, name).await.is_some() {
                 return Some(name.to_owned());
             }
         }
@@ -249,8 +264,8 @@ pub async fn base_of(root: &str, said: Option<&str>) -> Option<String> {
 }
 
 /// The ref a base is compared by: the remote's when there is one, since that is where a pull request goes.
-async fn base_ref(root: &str, base: &str) -> Option<String> {
-    for reference in [format!("refs/remotes/origin/{base}"), format!("refs/heads/{base}")] {
+async fn base_ref(root: &str, remote: &str, base: &str) -> Option<String> {
+    for reference in [format!("refs/remotes/{remote}/{base}"), format!("refs/heads/{base}")] {
         if read(Path::new(root), &["rev-parse", "--verify", "--quiet", &reference]).await.is_some() {
             return Some(reference);
         }
@@ -287,15 +302,10 @@ pub struct Whose<'a> {
 /// All that the panel says of one repository.
 pub async fn read_repo(root: &str, whose: Whose<'_>, said_base: Option<&str>) -> GitRepo {
     let folder = Path::new(root);
-    let (status, branch, base, operation, origin, first) = tokio::join!(
-        status_of(root),
-        read(folder, &["symbolic-ref", "--short", "-q", "HEAD"]),
-        base_of(root, said_base),
-        operation_of(root),
-        origin_of(root),
-        read(folder, &["rev-parse", "--verify", "--quiet", "HEAD"]),
-    );
-    let branch = branch.map(|branch| text::trim(&branch).to_owned()).filter(|branch| !branch.is_empty());
+    let branch = Some(branch_of(root).await).filter(|branch| !branch.is_empty());
+    let remotes = remotes_of(root, branch.as_deref().unwrap_or_default()).await;
+    let (status, base, operation, remote, first) =
+        tokio::join!(status_of(root), base_of(root, said_base), operation_of(root), project_of(root, &remotes), read(folder, &["rev-parse", "--verify", "--quiet", "HEAD"]),);
     let has_commits = first.is_some_and(|first| !text::trim(&first).is_empty());
     let owns = |name: &str| whose.mine.is_none_or(|mine| mine.contains(&full(root, name)));
     let mut entries = parse_status(status.as_deref().unwrap_or_default());
@@ -329,10 +339,10 @@ pub async fn read_repo(root: &str, whose: Whose<'_>, said_base: Option<&str>) ->
         files.push(found);
     }
     let from = match &base {
-        Some(base) => base_ref(root, base).await,
+        Some(base) => base_ref(root, &remotes.base, base).await,
         None => None,
     };
-    let remote_branch = branch.as_ref().map(|branch| format!("refs/remotes/origin/{branch}"));
+    let remote_branch = branch.as_ref().map(|branch| format!("refs/remotes/{}/{branch}", remotes.push));
     let upstream = match &remote_branch {
         Some(reference) => read(folder, &["rev-parse", "--verify", "--quiet", reference]).await.map(|_| reference.clone()),
         None => None,
@@ -380,7 +390,7 @@ pub async fn read_repo(root: &str, whose: Whose<'_>, said_base: Option<&str>) ->
         behind: Num(count(behind.as_deref()) as f64),
         unpushed: Num(local.len() as f64),
         published: upstream.is_some(),
-        remote: origin.and_then(|origin| parse_remote(&origin)).map(|remote| GitRemote { host: remote.host, repo: remote.repo }),
+        remote,
         operation,
         files: capped(files),
         more: Num((all - entries.len()) as f64),
@@ -416,7 +426,7 @@ pub async fn range_files(root: &str, range: &GitRange, base: Option<&str>, mine:
         }
         GitRange::Branch => {
             let reference = match base_of(root, base).await {
-                Some(name) => base_ref(root, &name).await,
+                Some(name) => base_ref(root, &remotes_of(root, "").await.base, &name).await,
                 None => None,
             };
             let Some(reference) = reference else { return Vec::new() };
@@ -557,7 +567,7 @@ pub async fn commit_files(root: &str, message: &str, files: &[String], branch: O
     done()
 }
 
-/// Pushes the branch to origin under its own name, or `to`; never forced: a branch that moved on the remote is said, not
+/// Pushes the branch to its remote under its own name, or `to`; never forced: a branch that moved on the remote is said, not
 /// overwritten.
 pub async fn push_branch(root: &str, to: Option<&str>) -> GitOutcome {
     let branch = branch_of(root).await;
@@ -573,28 +583,46 @@ pub async fn push_branch(root: &str, to: Option<&str>) -> GitOutcome {
     if target == branch {
         args.push("--set-upstream");
     }
-    args.extend(["origin", &reference]);
+    let remotes = remotes_of(root, &branch).await;
+    if remotes.push.starts_with('-') {
+        return failed(words().failed);
+    }
+    args.extend([remotes.push.as_str(), &reference]);
     let pushed = run(Path::new(root), &args, With { limit: Some(HOOKS_TIMEOUT), writes: true, ..With::default() }).await;
     if pushed.code == 0 {
         return done();
     }
     let why = said(&pushed);
     let moved = ["[rejected]", "non-fast-forward", "fetch first"].iter().any(|mark| why.contains(mark));
+    let denied = !moved && ["Permission to", "denied", "error: 403", "not allowed to push"].iter().any(|mark| why.contains(mark));
+    let why = match remotes.other().filter(|_| denied) {
+        Some(other) => format!("{why}\n\n{}", (words().push_elsewhere)(&remotes.push, other)),
+        None => why,
+    };
     refused(RefusedStep::Push, if moved { (words().moved_on_remote)(target) } else { why })
 }
 
-/// The commits of a branch as origin has them now; whether it could.
-pub async fn fetch_branch(root: &str, branch: &str) -> bool {
-    let reference = format!("+refs/heads/{branch}:refs/remotes/origin/{branch}");
-    let args = ["fetch", "--quiet", "--no-tags", "origin", &reference];
+/// The commits of a branch as a remote has them now; whether it could.
+pub async fn fetch_branch(root: &str, remote: &str, branch: &str) -> bool {
+    let reference = format!("+refs/heads/{branch}:refs/remotes/{remote}/{branch}");
+    let args = ["fetch", "--quiet", "--no-tags", "--end-of-options", remote, &reference];
     run(Path::new(root), &args, With { limit: Some(NETWORK_TIMEOUT), writes: true, ..With::default() }).await.code == 0
 }
 
 /// Takes the base's new commits in, by a merge; on a conflict the merge is called off and the files are given.
 pub async fn update_branch(root: &str, base: &str) -> GitOutcome {
+    take_in(root, &remotes_of(root, "").await.base, base).await
+}
+
+/// Takes in what someone else pushed on the branch itself.
+pub async fn catch_up(root: &str, branch: &str) -> GitOutcome {
+    take_in(root, &remotes_of(root, branch).await.push, branch).await
+}
+
+async fn take_in(root: &str, remote: &str, base: &str) -> GitOutcome {
     let folder = Path::new(root);
-    fetch_branch(root, base).await;
-    let Some(from) = base_ref(root, base).await else { return failed((words().no_base)(base)) };
+    fetch_branch(root, remote, base).await;
+    let Some(from) = base_ref(root, remote, base).await else { return failed((words().no_base)(base)) };
     // one already under way is the user's: git refuses to merge then, and it is never called off here
     let under_way = operation_of(root).await.is_some();
     let merged = run(folder, &["merge", "--no-edit", "--quiet", &from], With { limit: Some(HOOKS_TIMEOUT), writes: true, ..With::default() }).await;

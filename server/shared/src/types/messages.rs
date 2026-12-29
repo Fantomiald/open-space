@@ -117,6 +117,8 @@ pub enum ClientMessage {
     },
     SuggestRoots,
     Forges,
+    /// the pull requests and issues of every repository that wait for the user
+    Work,
     CheckSetup,
     TestNotification,
     PullRequest {
@@ -274,6 +276,8 @@ pub enum ClientMessage {
     OpenIn {
         session_id: String,
         target: OpenTarget,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        file: Option<OpenedFile>,
     },
     /// in a session's folder (`session_id`), or in a folder of the launcher (`cwd`)
     FindPaths {
@@ -285,6 +289,14 @@ pub enum ClientMessage {
         cwd: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         machine: Option<String>,
+        /// without the folders
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        files_only: bool,
+    },
+    SearchText {
+        id: Num,
+        query: String,
+        session_id: String,
     },
     Tune {
         session_id: String,
@@ -532,6 +544,13 @@ pub enum ClientMessage {
         lane: Num,
         input: BrowserInput,
     },
+    PointElement {
+        session_id: String,
+        lane: Num,
+        x: Num,
+        y: Num,
+        pick: bool,
+    },
     Computer {
         session_id: String,
         action: ComputerCommand,
@@ -583,6 +602,15 @@ pub enum ClientMessage {
         cols: Num,
         rows: Num,
         request_id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        run: Option<ProjectCommand>,
+    },
+    ProjectCommands {
+        session_id: String,
+    },
+    StopServer {
+        session_id: String,
+        port: Num,
     },
     TerminalAttach {
         terminal_id: String,
@@ -891,6 +919,9 @@ pub enum OwnMessage {
     Took {
         mid: String,
     },
+    Coming {
+        bytes: Num,
+    },
     DeviceScope {
         scope: DeviceScope,
     },
@@ -922,6 +953,12 @@ pub enum OwnMessage {
     Forges {
         forges: Vec<ForgeStatus>,
     },
+    /// `forges`: those read, or that could not be
+    WorkItems {
+        items: Vec<WorkItem>,
+        forges: Vec<Forge>,
+        failed: Vec<WorkFailure>,
+    },
     Terminals {
         choices: Vec<TerminalChoice>,
     },
@@ -936,6 +973,19 @@ pub enum OwnMessage {
         terminal_id: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<String>,
+    },
+    PointedElement {
+        session_id: String,
+        lane: Num,
+        pick: bool,
+        element: Option<PageElement>,
+    },
+    ProjectCommands {
+        session_id: String,
+        commands: Vec<ProjectCommand>,
+    },
+    DevServers {
+        servers: Vec<DevServer>,
     },
     TerminalOutput {
         terminal_id: String,
@@ -1093,6 +1143,14 @@ pub enum OwnMessage {
         id: Num,
         query: String,
         paths: Vec<PathEntry>,
+    },
+    /// where the files of a session's folder hold the query
+    TextFound {
+        id: Num,
+        session_id: String,
+        query: String,
+        matches: Vec<TextPlace>,
+        more: bool,
     },
     Costs {
         report: CostReport,

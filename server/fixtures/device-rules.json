@@ -70,6 +70,7 @@
         "readFile",
         "inspect",
         "findPaths",
+        "searchText",
         "branch",
         "cleanBranches",
         "gitAct",
@@ -471,6 +472,9 @@
     "openTerminal": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
+    "pointElement": [
+      "1 000000000000000000000000ffffffffffffffffffffffff"
+    ],
     "pr": [
       "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
     ],
@@ -489,6 +493,9 @@
     ],
     "previewRewind": [
       "1 000fff000fff000fff000fffffffffffffffffffffffffff"
+    ],
+    "projectCommands": [
+      "1 000000000000000000000000ffffffffffffffffffffffff"
     ],
     "pullRequest": [
       "1 000000000000000000000000ffffffffffffffffffffffff"
@@ -598,6 +605,9 @@
     "searchNotes": [
       "0 1c71c71c71c71c71c71c71c7ffffffffffffffffffffffff"
     ],
+    "searchText": [
+      "1 03f03f03f03f03f03f03f03fffffffffffffffffffffffff"
+    ],
     "secrets": [
       "0 000000000000000000000000ffffffffffffffffffffffff",
       "1 000000000000000000000000ffffffffffffffffffffffff"
@@ -646,6 +656,9 @@
     ],
     "stopLogs": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "stopServer": [
+      "1 000000000000000000000000ffffffffffffffffffffffff"
     ],
     "stopShell": [
       "1 000000000000000000000000ffffffffffffffffffffffff"
@@ -740,6 +753,9 @@
     "wake": [
       "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
     ],
+    "work": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
     "writeFile": [
       "1 000000000000000000000000ffffffffffffffffffffffff"
     ],
@@ -801,6 +817,9 @@
     "claudeUpdate": [
       "--------="
     ],
+    "coming": [
+      "=-------="
+    ],
     "commands": [
       "========="
     ],
@@ -818,6 +837,9 @@
     ],
     "crew": [
       "-========"
+    ],
+    "devServers": [
+      "=-------="
     ],
     "deviceScope": [
       "-========"
@@ -937,6 +959,9 @@
     "places": [
       "--------="
     ],
+    "pointedElement": [
+      "=-------="
+    ],
     "pr": [
       "========="
     ],
@@ -946,6 +971,9 @@
     "preferences": [
       "=========",
       "~~~~~~~~="
+    ],
+    "projectCommands": [
+      "=-------="
     ],
     "push": [
       "-========"
@@ -1009,6 +1037,9 @@
     "terminals": [
       "--------="
     ],
+    "textFound": [
+      "=--=---=="
+    ],
     "toast": [
       "========="
     ],
@@ -1027,6 +1058,9 @@
     ],
     "trustNeeded": [
       "========="
+    ],
+    "workItems": [
+      "--------="
     ],
     "workerStatus": [
       "========="

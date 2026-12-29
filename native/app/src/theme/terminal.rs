@@ -24,11 +24,6 @@ pub(super) fn palette(colors: &Colors) -> Palette {
         // red, green, yellow, blue, magenta
         ansi[1..6].copy_from_slice(&[colors.error, colors.reply, colors.permission, colors.working, colors.peer].map(|tone| Rgb::of(tone).packed()));
     }
-    Palette {
-        ansi,
-        foreground: Rgb::of(colors.text).packed(),
-        background: ground.packed(),
-        cursor: accent.packed(),
-        selection: accent.over(f64::from(colors.accent_soft.a), ground).packed(),
-    }
+    let soft = accent.over(f64::from(colors.accent_soft.a), ground).packed();
+    Palette { ansi, foreground: Rgb::of(colors.text).packed(), background: ground.packed(), cursor: accent.packed(), selection: soft, found: soft, found_current: accent.packed() }
 }

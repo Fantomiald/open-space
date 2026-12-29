@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
 use tokio::task::{LocalSet, spawn_local};
 
@@ -36,20 +36,46 @@ fn run(test: impl Future<Output = ()>) {
     LocalSet::new().block_on(&runtime, test);
 }
 
-/// Answers each request with the session's keys, and keeps the head of each.
-async fn snowkite(asked: Rc<RefCell<Vec<String>>>) -> String {
+async fn asked_of(stream: &mut TcpStream) -> (String, String) {
+    let mut read = Vec::new();
+    loop {
+        let text = String::from_utf8_lossy(&read).into_owned();
+        if let Some((head, body)) = text.split_once("\r\n\r\n") {
+            let length = head.lines().find_map(|line| line.to_lowercase().strip_prefix("content-length: ")?.parse::<usize>().ok()).unwrap_or(0);
+            if body.len() >= length {
+                return (head.to_owned(), body.to_owned());
+            }
+        }
+        let mut chunk = [0; 2048];
+        let count = stream.read(&mut chunk).await.unwrap();
+        assert!(count > 0, "cut short");
+        read.extend_from_slice(&chunk[..count]);
+    }
+}
+
+fn hidden(text: &str) -> String {
+    let quoted = text.replace("say \\\"hi\\\"", "<secret>GREETING</secret>");
+    quoted.replace("say \"hi\"", "<secret>GREETING</secret>").replace("hunter2-staging", "<secret>STAGING_PASSWORD</secret>")
+}
+
+async fn snowkite_for(answers: usize, asked: Rc<RefCell<Vec<String>>>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("http://{}/secrets/s/key", listener.local_addr().unwrap());
     spawn_local(async move {
-        while let Ok((mut stream, _)) = listener.accept().await {
-            let mut head = [0; 2048];
-            let read = stream.read(&mut head).await.unwrap();
-            asked.borrow_mut().push(String::from_utf8_lossy(&head[..read]).into_owned());
-            let body = json!({ "STAGING_PASSWORD": "hunter2-staging", "GREETING": "say \"hi\"", "PIN": "abc", "N": 5 }).to_string();
+        for _ in 0..answers {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let (head, body) = asked_of(&mut stream).await;
+            asked.borrow_mut().push(head);
+            let texts: Vec<String> = serde_json::from_str(&body).unwrap();
+            let body = json!(texts.iter().map(|text| hidden(text)).collect::<Vec<_>>()).to_string();
             let _ = stream.write_all(format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n{body}", body.len()).as_bytes()).await;
         }
     });
     endpoint
+}
+
+async fn snowkite(asked: Rc<RefCell<Vec<String>>>) -> String {
+    snowkite_for(usize::MAX, asked).await
 }
 
 async fn through(folder: &Path, env: Environment, args: &[&str]) -> (i32, String) {
@@ -92,7 +118,7 @@ fn hides_the_keys_in_the_answers_and_files_and_keeps_the_exit_code() {
         assert_eq!(read(&files.join("shot.png")), "hunter2-staging", "an image is left as it is");
         assert_eq!(read(&files.join("deeper/console.LOG")), "<secret>STAGING_PASSWORD</secret> \u{fffd}");
         let asked = asked.borrow();
-        assert!(asked[0].starts_with("POST /secrets/s/key/values HTTP/1.1\r\n") && !asked[0].to_lowercase().contains("origin:"), "{}", asked[0]);
+        assert!(asked[0].starts_with("POST /secrets/s/key/hide HTTP/1.1\r\n") && !asked[0].to_lowercase().contains("origin:"), "{}", asked[0]);
     });
 }
 
@@ -189,5 +215,19 @@ answer 'see [a](../outside.yml) and [b](https://site.example/x.json) and [c](mis
         assert_eq!(std::fs::read(project.join("picture.png")).unwrap(), b"hunter2-staging\xff", "no text: left as it is");
         assert_eq!(read(&project.join("untouched.json")), "hunter2-staging", "nobody linked it");
         assert_eq!(read(&folder.path().join("outside.yml")), "hunter2-staging", "outside the project");
+    });
+}
+
+#[test]
+fn withholds_an_answer_it_cannot_hide_the_keys_of() {
+    run(async {
+        let folder = tempfile::tempdir().unwrap();
+        let env = Environment::from([("OPEN_SPACE_SECRETS".to_owned(), snowkite_for(1, Rc::default()).await)]);
+        let (code, stdout) = through(folder.path(), env, &[]).await;
+        assert_eq!(code, 3);
+        assert!(!stdout.contains("hunter2-staging") && !stdout.contains("say"), "{stdout}");
+        let answer: Value = serde_json::from_str(stdout.trim()).unwrap();
+        assert_eq!((&answer["id"], answer["result"].is_null()), (&json!(1), true));
+        assert!(answer["error"]["message"].as_str().unwrap().contains("withheld"), "{answer}");
     });
 }

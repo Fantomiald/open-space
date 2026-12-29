@@ -3,6 +3,7 @@
 use std::cell::Cell;
 use std::io;
 use std::pin::Pin;
+use std::rc::Rc;
 use std::task::{Context, Poll};
 
 use bytes::Bytes;
@@ -16,7 +17,7 @@ use shared::automation::triggers::MAX_HOOK_BODY;
 use shared::lists::js::is_id;
 use shared::types::Secret;
 
-use super::sides::{Caller, HookOutcome, Mcp, McpReply, Pictures};
+use super::sides::{Caller, HookOutcome, Mcp, McpReply, Pictures, Secrets};
 use super::{Body, Call, Handled, Server, closing, reply};
 use crate::base::json;
 use crate::browser::session::{BOUNDARY, TESTERS};
@@ -29,6 +30,7 @@ use crate::web::security::{HostKind, Principal, secrets_match};
 const MAX_MCP_BODY: usize = 256 * 1024;
 /// An os-secret request: a few names and a short text, or one key, url-encoded.
 const MAX_SECRETS_FORM: usize = 128 * 1024;
+const MAX_HIDDEN_TEXTS: usize = 64_000_000;
 /// The page a sign-in's browser ends on: words of ours alone, nothing it was given.
 const SIGNED_IN_CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const SIGNED_IN_HEAD: &str = concat!(
@@ -324,20 +326,21 @@ impl Server {
         Ok(reply::json(StatusCode::OK, &Value::Object(version)))
     }
 
+    pub(super) fn secrets_door(&self, call: &Call) -> Option<(Rc<dyn Secrets>, String, String)> {
+        let parts: Vec<&str> = call.url.as_ref()?.path().strip_prefix("/secrets/")?.split('/').collect();
+        let [session, key, action] = parts[..] else { return None };
+        let secrets = self.options.secrets.clone()?;
+        let opens = !call.has_origin() && is_id(session, 100) && secrets.known(session) && secrets_match(secrets.key(session).expose(), Some(key));
+        opens.then(|| (secrets, session.to_owned(), action.to_owned()))
+    }
+
     /// POST /secrets/<session>/<key>/<action>, a form: what the session's os-secret asks for. No cookie: the key, in the
     /// session's environment only, lets it in; never a page's request (no Origin).
     pub(super) async fn secrets(&self, call: &mut Call) -> Handled {
-        let mut segments = call.segments("/secrets/");
-        let mut next = || segments.next().unwrap_or_default().to_owned();
-        let (session, key, action) = (next(), next(), next());
-        let more = segments.next().is_some();
-        drop(segments);
-        let Some(secrets) = self.options.secrets.clone().filter(|secrets| {
-            call.method() == "POST" && !more && !call.has_origin() && is_id(&session, 100) && secrets.known(&session) && secrets_match(secrets.key(&session).expose(), Some(&key))
-        }) else {
+        let Some((secrets, session, action)) = self.secrets_door(call).filter(|_| call.method() == "POST") else {
             return not_found();
         };
-        let form = call.read_text(MAX_SECRETS_FORM).await?;
+        let form = call.read_text(if action == "hide" { MAX_HIDDEN_TEXTS } else { MAX_SECRETS_FORM }).await?;
         let answer = secrets.answer(session, action, form).await;
         let status = StatusCode::from_u16(answer.status).map_err(io::Error::other)?;
         let length = answer.text.expose().len().to_string();

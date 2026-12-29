@@ -183,7 +183,7 @@ impl MessengerAgent {
         let (file, args) = claude_command(&self.claude, args);
         let mut command = Command::new(file);
         command.args(args).current_dir(&self.folder).env_clear().envs(&self.environment).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
-        let (mut child, tree) = process_tree::spawn(command).map_err(|_| NoAnswer::Failed)?;
+        let (mut child, tree) = process_tree::spawn_bound(command).map_err(|_| NoAnswer::Failed)?;
         let tree = Rc::new(tree);
         self.running.borrow_mut().push(tree.clone());
         let (answered, answer) = oneshot::channel();

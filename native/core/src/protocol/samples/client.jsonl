@@ -73,8 +73,11 @@
 {"t":"fileAction","sessionId":"sess-1","action":{"kind":"delete","path":"src/c.ts"}}
 {"t":"revealFile","sessionId":"sess-1","path":"src/a.ts"}
 {"t":"openIn","sessionId":"sess-1","target":"zed"}
+{"t":"openIn","sessionId":"sess-1","target":"zed","file":{"root":"/tmp/snowkite/work/app","path":"src/a.ts","line":12}}
 {"t":"findPaths","id":1,"query":"a","sessionId":"sess-1"}
 {"t":"findPaths","id":2,"query":"a","cwd":"/tmp/snowkite/work/app"}
+{"t":"findPaths","id":3,"query":"a","sessionId":"sess-1","filesOnly":true}
+{"t":"searchText","id":1,"query":"total","sessionId":"sess-1"}
 {"t":"tune","sessionId":"sess-1","model":"opus","effort":"","ultracode":true,"fastMode":false,"permissionMode":"manual","options":{"speed":"fast"}}
 {"t":"tune","sessionId":"sess-1","effort":"max"}
 {"t":"remoteControl","sessionId":"sess-1","enabled":true}
@@ -176,6 +179,10 @@
 {"t":"machineRemove","id":"box12345"}
 {"t":"machineRetry","id":"box12345"}
 {"t":"terminalOpen","sessionId":"sess-1","cols":80,"rows":24,"requestId":"q1"}
+{"t":"terminalOpen","sessionId":"sess-1","cols":80,"rows":24,"requestId":"q1","run":{"name":"dev","command":"npm run dev"}}
+{"t":"pointElement","sessionId":"sess-1","lane":0,"x":0.5,"y":0.25,"pick":true}
+{"t":"projectCommands","sessionId":"sess-1"}
+{"t":"stopServer","sessionId":"sess-1","port":5173}
 {"t":"terminalAttach","terminalId":"term-1"}
 {"t":"terminalDetach","terminalId":"term-1"}
 {"t":"terminalInput","terminalId":"term-1","data":"ls\r"}
@@ -312,3 +319,4 @@
 {"t":"computerForget","bundleId":"com.example.app"}
 {"t":"preferences","preferences":{"gitSuggest":false,"gitStyle":"conventional","gitRule":"r","gitPullRule":"p","gitReview":false,"gitMerge":"","sessionLayout":"tabs","tabsBySection":false,"quietTabs":7,"restoreTabs":false,"nextAfterAnswer":true,"keepCheckpoints":false,"modSort":"name","railHidden":["mods"],"hiddenServers":{"":["linear"]},"toolUses":{"":{"linear":"off"},"agent:codex":{"linear":"0123456789abcdef"}},"toolLogos":{"mine":"data:image/png;base64,iVBORw0KGgo="}}}
 {"t":"preferences","preferences":{"gitMerge":"squash"}}
+{"t":"work"}

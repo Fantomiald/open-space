@@ -68,7 +68,7 @@ fn layout(section: SettingsSection) -> &'static [(&'static str, &'static [&'stat
             ("banner", &["aquarium", "bannerPlace"]),
             ("motion", &["reduceMotion"]),
         ],
-        S::Sessions => &[("defaults", &["model", "effort", "permissions", "agentNote"]), ("running", &["maxLive", "keepCheckpoints", "pipelineNews"])],
+        S::Sessions => &[("defaults", &["model", "effort", "permissions", "agentNote"]), ("running", &["maxLive", "resumeWork", "keepCheckpoints", "pipelineNews"])],
         S::Claude => &[
             ("reasoning", &["thinking", "outputStyle", "responseLanguage", "promptSuggestions"]),
             ("autonomy", &["autoCompact", "idleCompact", "autoContinue", "autoModeInPlan"]),

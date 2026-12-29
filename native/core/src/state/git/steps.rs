@@ -235,6 +235,7 @@ pub fn flow_of(state: &GitState, place: &Place, entry: Option<&PrEntry>) -> Flow
     let steps = match link {
         _ if !github => &STEPS[..2],
         Some(link) if link.forge != Forge::Github => &STEPS[..3],
+        None if repo.and_then(|repo| repo.remote.as_ref()).is_some_and(|remote| remote.forge.is_some()) => &STEPS[..3],
         _ => &STEPS[..],
     };
     // `hands`: the autopilot waits for the user

@@ -12,12 +12,12 @@ import { classHighlighter } from '@lezer/highlight';
 import { useEffect, useRef } from 'react';
 
 /** `text` is read once: the editor is keyed by the parent when the text under it is replaced. `readOnly`: shown, not edited. */
-export default function CodeEditor({ path, text, label, onChange, onSave, readOnly = false, goTo, onShown }: { path: string; text: string; label: string; /** the line to show, each time it is asked */ goTo?: { line: number; asked: number }; onShown?: () => void; onChange: (text: string) => void; onSave: () => void; readOnly?: boolean }) {
+export default function CodeEditor({ path, text, label, onChange, onSave, onLine, readOnly = false, goTo, onShown }: { /** the line the cursor goes to */ onLine?: (line: number) => void; path: string; text: string; label: string; /** the line to show, each time it is asked */ goTo?: { line: number; asked: number }; onShown?: () => void; onChange: (text: string) => void; onSave: () => void; readOnly?: boolean }) {
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorView | null>(null);
   // the latest callbacks, without making a new editor for each
-  const callbacks = useRef({ onChange, onSave, onShown });
-  callbacks.current = { onChange, onSave, onShown };
+  const callbacks = useRef({ onChange, onSave, onLine, onShown });
+  callbacks.current = { onChange, onSave, onLine, onShown };
   // biome-ignore lint/correctness/useExhaustiveDependencies: one editor per text, read once (the parent keys it)
   useEffect(() => {
     if (!host.current) return;
@@ -35,7 +35,7 @@ export default function CodeEditor({ path, text, label, onChange, onSave, readOn
             { key: 'Mod-s', preventDefault: true, run: () => { callbacks.current.onSave(); return true; } },
             ...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, indentWithTab,
           ]),
-          EditorView.updateListener.of((update) => { if (update.docChanged) callbacks.current.onChange(update.state.doc.toString()); }),
+          EditorView.updateListener.of((update) => { if (update.docChanged) callbacks.current.onChange(update.state.doc.toString()); if (update.selectionSet) callbacks.current.onLine?.(update.state.doc.lineAt(update.state.selection.main.head).number); }),
         ],
       }),
     });

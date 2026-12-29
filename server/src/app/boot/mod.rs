@@ -20,19 +20,22 @@ use crate::app::App;
 use crate::app::hub::Started;
 use crate::base::config::load_config;
 use crate::base::environment::{self, Environment};
+use crate::base::launched;
 use crate::claude::process::{find_claude, read_claude_defaults};
 use crate::files::guard::attachments::attachments_folder;
 use crate::files::guard::paths::real_path;
 use crate::files::guard::uploads::uploads_folder;
 use crate::i18n::{set_server_language, st};
-use crate::keys::app_port::{self, AppEvent, AppMessage, AppPort};
+use crate::keys::app_port::{self, AppEvent, AppMessage, AppPort, vault_place};
+use crate::keys::vault::Cipher;
 use crate::mods::mods_folder;
 use crate::settings::agents::Agents;
 use crate::settings::crew::Crew;
 use crate::settings::preferences::Settings;
 use crate::settings::sounds::{prepare_sounds, sounds_folder};
 use crate::web::http::{Door, Options, Server, mobile_updates::mobile_updates_folder};
-use crate::web::security::{loopback_policy, read_or_create_secret};
+use crate::web::security::keeping::{Keeper, Kept, SEALED_FILE, keep_secret};
+use crate::web::security::loopback_policy;
 
 const HOST: &str = "127.0.0.1";
 const DEV_PORT: u16 = 5174;
@@ -96,7 +99,8 @@ fn cannot_start(why: &str) -> ExitCode {
 async fn assemble(env: Environment, app_port: Option<Rc<AppPort>>, dev: bool) -> io::Result<Rc<App>> {
     let home = std::env::home_dir().map(|home| home.to_string_lossy().into_owned()).unwrap_or_default();
     let mut config = load_config(&env, &home, Path::exists);
-    let secret = read_or_create_secret(&config.data_dir.join("secret"))?;
+    let cipher = app_port.as_deref().filter(|_| vault_place(true, &env).is_some()).map(|port| port as &dyn Cipher);
+    let (secret, kept) = keep_secret(&config.data_dir, if app_port.is_some() { Keeper::App(cipher) } else { Keeper::Alone }).await?;
     let ports = [u16::try_from(config.port).unwrap_or(0), DEV_PORT];
     let policy = loopback_policy(if dev { &ports } else { &ports[..1] }, secret);
     let claude = find_claude(&env).await;
@@ -123,10 +127,25 @@ async fn assemble(env: Environment, app_port: Option<Rc<AppPort>>, dev: bool) ->
         .map_or_else(|| "dev".to_owned(), |since| format!("{:.0}", since.as_secs_f64() * 1000.0));
     let app = App::new(Started { env, home, build, dev, config, settings, crew, agents, claude_defaults, policy, app_port });
     app.hub.apply_settings();
+    say_where_the_secret_is(&app, kept);
     if let Some(claude) = claude {
         app.hub.set_claude(claude);
     }
     Ok(app)
+}
+
+fn say_where_the_secret_is(app: &App, kept: Kept) {
+    let console = &st().console;
+    let sealed = app.hub.config().data_dir.join(SEALED_FILE);
+    let sealed = sealed.to_string_lossy();
+    match kept {
+        Kept::Sealed => {}
+        Kept::File => app.hub.tell(console.secret_in_file),
+        Kept::Apart => app.hub.tell(console.secret_apart),
+        Kept::Refused => app.hub.log(console.secret_refused, None),
+        Kept::Closed => app.hub.log(&(console.secret_closed)(&sealed), None),
+        Kept::ClosedBesideFile => app.hub.log(&(console.secret_closed_beside_file)(&sealed), None),
+    }
 }
 
 /// The built page: the folder of OFFICE_DIST, else `dist` beside the program, else the repository's.
@@ -161,6 +180,8 @@ async fn start(app: Rc<App>) -> Result<String, ExitCode> {
         }
         _ => cannot_start(&error.to_string()),
     })?;
+    app.hub.before.set(launched::stop_leftovers(&config.data_dir).await);
+    launched::begin(&config.data_dir);
     app.start().await.map_err(|error| cannot_start(&error.to_string()))?;
 
     let server = web_server(&app);
@@ -317,4 +338,5 @@ async fn shutdown(app: &App) {
         std::process::exit(1);
     });
     app.shutdown().await;
+    launched::end();
 }

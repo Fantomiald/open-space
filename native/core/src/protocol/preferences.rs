@@ -54,6 +54,8 @@ pub struct SavedTag {
 pub struct ProjectScripts {
     pub setup: String,
     pub archive: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub commands: Option<String>,
 }
 
 /// A prompt or a terminal command ("!…") kept under a name.
@@ -263,6 +265,7 @@ partial!(Preferences {
     restore_tabs: bool,
     next_after_answer: bool,
     keep_checkpoints: bool,
+    resume_work: bool,
     mod_sort: ModSort,
     rail_hidden: Vec<RailPage>,
     /// the user's servers each account's sessions start without, by account id

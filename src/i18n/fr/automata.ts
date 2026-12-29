@@ -119,7 +119,7 @@ export const automata = {
       unlink: (name: string) => `Retirer ${name} de cet automate`,
       linkProblems: { gone: 'supprimée', unreadable: 'illisible', otherProject: 'd’un autre projet' },
       linkBroken: (names: readonly string[]) => `${names.join(', ')}: plus disponible. Un run qui en a besoin ne part pas: choisis une autre clé, ou enregistre-la à nouveau dans Réglages > Clés.`,
-      keysHint: 'Fournies à chaque run via os-secret, sans exposer leur valeur. Une fois enregistrées, elles ne se relisent plus, elles se remplacent: préfère des clés à droits limités.',
+      keysHint: 'Fournies à chaque run via os-secret: la session n’en reçoit que les noms. Une fois enregistrées, elles ne se relisent plus, elles se remplacent: préfère des clés à droits limités.',
       rulesHint: 'Ce qu’il fait sans demander, en plus de son mode: une règle par ligne au format de Claude Code, ou un raccourci. Le reste attend ton accord. Un test n’en utilise aucune.',
       mayStart: 'Peut lancer', mayStartHint: 'Les seuls déclencheurs que ses runs peuvent lancer. Un test n’en lance aucun.',
       launchChoices: 'Laisser les appels choisir', launchChoicesHint: 'Un appel peut choisir le modèle, l’effort et le compte des agents avec "members": [{"name": "Developer", "model": "sonnet"}] dans son JSON.',
@@ -293,17 +293,17 @@ export const automata = {
 
   forges: {
     title: 'Forges',
-    intro: 'Snowkite suit les pull requests de tes sessions, par le réseau, avec gh ou gt.',
+    intro: 'Snowkite suit les pull requests de tes sessions, par le réseau, avec gh, glab ou gt.',
     refresh: 'Vérifier à nouveau',
-    names: { github: 'GitHub', gitea: 'Forgejo / Gitea' },
+    names: { github: 'GitHub', gitlab: 'GitLab', gitea: 'Forgejo / Gitea' },
     toggle: (name: string) => `Suivre les pull requests sur ${name}`,
     checking: 'Vérification…',
     installed: (cli: string, version: string) => `${cli} ${version}`,
     account: (user: string, host: string) => `Connecté en tant que ${user} (${host})`,
     error: (message: string) => `Illisible: ${message}`,
-    notSignedIn: { github: 'Non connecté: lance gh auth login', gitea: 'Non connecté: lance gt auth login --host <url>' },
+    notSignedIn: { github: 'Non connecté: lance gh auth login', gitlab: 'Non connecté: lance glab auth login', gitea: 'Non connecté: lance gt auth login --host <url>' },
     notInstalled: 'Non installé',
-    install: { github: 'Installe gh: cli.github.com', gitea: 'Installe gt, puis lance gt auth login --host <url>' },
+    install: { github: 'Installe gh: cli.github.com', gitlab: 'Installe glab: gitlab.com/gitlab-org/cli', gitea: 'Installe gt, puis lance gt auth login --host <url>' },
   },
 
   runs: {

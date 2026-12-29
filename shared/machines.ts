@@ -22,7 +22,7 @@ export function namedMachine(message: ClientMessage): string | null {
 }
 
 /** What a page sends on its own: nothing is said when its machine is away. */
-export const QUIET: ReadonlySet<ClientMessage['t']> = new Set<ClientMessage['t']>(['seen', 'log', 'browserInput', 'terminalResize', 'terminalDetach']);
+export const QUIET: ReadonlySet<ClientMessage['t']> = new Set<ClientMessage['t']>(['seen', 'log', 'browserInput', 'pointElement', 'terminalResize', 'terminalDetach']);
 
 /** `older` / `newer`: its Snowkite does not speak what this one does; `revoked`: it no longer knows this computer. */
 export type MachineState = 'connecting' | 'online' | 'offline' | 'older' | 'newer' | 'revoked';

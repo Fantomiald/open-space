@@ -30,6 +30,8 @@ pub struct Transport {
     pub writer: Box<dyn AsyncWrite + Unpin>,
     pub exited: Exited,
     pub kill: Rc<dyn Fn()>,
+    /// none for one that runs no program here
+    pub pid: Option<u32>,
 }
 
 pub fn exited(why: impl Future<Output = String> + 'static) -> Exited {
@@ -87,7 +89,7 @@ impl Stderr {
 }
 
 fn gone(why: String) -> Transport {
-    Transport { reader: Box::new(tokio::io::empty()), writer: Box::new(tokio::io::sink()), exited: exited(std::future::ready(why)), kill: Rc::new(|| {}) }
+    Transport { reader: Box::new(tokio::io::empty()), writer: Box::new(tokio::io::sink()), exited: exited(std::future::ready(why)), kill: Rc::new(|| {}), pid: None }
 }
 
 /// `code ${code ?? signal}` of Node.
@@ -119,7 +121,7 @@ pub fn spawn_transport(file: &str, args: &[String], cwd: &Path, env: &Environmen
     let secrets = secrets.as_slice();
     let mut command = Command::new(file);
     command.args(args).current_dir(cwd).env_clear().envs(env).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let (mut child, tree) = match process_tree::spawn(command) {
+    let (mut child, tree) = match process_tree::spawn_bound(command) {
         Ok(spawned) => spawned,
         Err(error) => {
             let why = match error.kind() {
@@ -131,6 +133,7 @@ pub fn spawn_transport(file: &str, args: &[String], cwd: &Path, env: &Environmen
         }
     };
     let (Some(stdin), Some(stdout), Some(mut stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else { unreachable!("the three were asked as pipes") };
+    let pid = Some(tree.pid());
     let tree = Rc::new(tree);
     // the process ended and nothing holds its pipes any more: there is nothing left to stop
     let closed = Rc::new(Cell::new(false));
@@ -181,7 +184,7 @@ pub fn spawn_transport(file: &str, args: &[String], cwd: &Path, env: &Environmen
             killed.notify_one();
         }
     });
-    Transport { reader: Box::new(stdout), writer: Box::new(stdin), exited: exited(async { why.await.unwrap_or_default() }), kill }
+    Transport { reader: Box::new(stdout), writer: Box::new(stdin), exited: exited(async { why.await.unwrap_or_default() }), kill, pid }
 }
 
 async fn drain(stderr: &mut ChildStderr, said: &mut Stderr) {

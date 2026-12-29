@@ -31,7 +31,7 @@ pub use super::teams::NoticeKind as ToastKind;
 use super::workspace::{self, Notice};
 use super::{Effects, State};
 use super::{list, teams};
-use crate::protocol::{Absence, Background, FolderCode, InspectView, Inspection, LogLevel, NoteFile, NoteMatch, SearchHit, Secret, Session, SessionOptions, Trust};
+use crate::protocol::{Absence, Background, FolderCode, InspectView, Inspection, LogLevel, NoteFile, NoteMatch, SearchHit, Secret, Session, SessionOptions, Ticket, Trust};
 use crate::words::t;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -98,6 +98,13 @@ impl View {
     }
 }
 
+/// What the files of the open session are searched for: their name, or a text in them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProjectSearch {
+    Files,
+    Text,
+}
+
 /// What a session's window shows: its conversation, what it changed, its browser, or a view of Claude Code.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub enum PanelView {
@@ -134,6 +141,8 @@ pub enum AddonsPage {
     /// the MCP servers
     Tools,
     Mods,
+    /// the pull requests and issues of every repository
+    Work,
 }
 
 /// The parts of the settings, in the order of its menu.
@@ -201,6 +210,8 @@ pub struct NewSessionDraft {
     pub folder: Option<String>,
     pub section: Option<String>,
     pub machine: Option<String>,
+    /// what the session is for
+    pub ticket: Option<Ticket>,
 }
 
 /// The session asked of a machine and not there yet.
@@ -314,6 +325,8 @@ pub struct Ui {
     pub returned: BTreeMap<String, Secret>,
     /// the search palette, with what its field starts with
     pub palette: Option<String>,
+    /// the search in the files of the open session
+    pub project_search: Option<ProjectSearch>,
     pub usage_open: bool,
     pub whats_new_open: bool,
     pub settings_open: bool,

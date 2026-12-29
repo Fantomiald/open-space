@@ -780,6 +780,22 @@ async fn the_secret_of_another_data_folder_is_refused() {
     .await;
 }
 
+#[tokio::test]
+async fn a_secret_the_app_keeps_sends_to_the_app() {
+    local(async {
+        let here = snowkite(Options::default()).await;
+        let left = data_dir(create_secret().expose());
+        let none = tempfile::tempdir().unwrap();
+        for dir in [&left, &none] {
+            std::fs::write(dir.path().join("secret.sealed"), "made-up").unwrap();
+            let (code, said) = command(env(here.port, dir.path()), &["status"]).await;
+            assert_eq!(code, 1, "{said}");
+            assert!(said.contains("Settings > Devices") && said.trim().lines().count() == 1, "{said}");
+        }
+    })
+    .await;
+}
+
 /// without a command, or with an unknown one, it says how to use it
 #[tokio::test]
 async fn without_a_known_command_it_says_how_to_use_it() {

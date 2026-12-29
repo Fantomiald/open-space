@@ -189,26 +189,66 @@ pub fn installed_editors() -> &'static [EditorLaunch] {
     EDITORS.get_or_init(|| find_editors(&environment::current(), |file| file.exists(), Platform::CURRENT, &std::env::home_dir().unwrap_or_default()))
 }
 
-/// Opens a folder in one of the editors found, on its own: it stays open when Snowkite stops.
-pub fn open_in_editor(folder: &str, kind: &EditorKind) -> Result<(), String> {
+/// A file to show in an editor, by its full path.
+#[derive(Debug, Clone, Copy)]
+pub struct Shown<'a> {
+    pub file: &'a str,
+    pub line: Option<u32>,
+}
+
+/// Opens a folder in one of the editors found, on its own: it stays open when Snowkite stops. With `shown`, on that file.
+pub fn open_in_editor(folder: &str, kind: &EditorKind, shown: Option<Shown>) -> Result<(), String> {
     let Some(editor) = installed_editors().iter().find(|editor| &editor.id == kind) else {
         let name = EDITOR_PLACES.iter().find(|place| &place.id == kind).map_or(kind.as_str(), |place| place.name);
         return Err((st().editor.failed)(name));
     };
-    launch(editor, folder)
+    launch(editor, folder, shown)
 }
 
-fn editor_command(editor: &EditorLaunch, folder: &str) -> Command {
-    let mut command = Command::new(&editor.file);
-    command.args(&editor.args).arg(folder).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+/// The editor's own command inside its app: `open` cannot say a line to an app already open.
+fn command_in_bundle(editor: &EditorLaunch, exists: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    let bundle = Path::new(editor.args.get(1).filter(|_| editor.file == Path::new("/usr/bin/open"))?);
+    let inside = match editor.id {
+        EditorKind::Vscode => "Contents/Resources/app/bin/code",
+        EditorKind::Cursor => "Contents/Resources/app/bin/cursor",
+        EditorKind::Zed => "Contents/MacOS/cli",
+        EditorKind::Other(_) => return None,
+    };
+    Some(bundle.join(inside)).filter(|command| exists(command))
+}
+
+/// The program and what it is given: the folder, then the file at its line as each editor writes it.
+fn editor_arguments(editor: &EditorLaunch, folder: &str, shown: Option<Shown>, exists: impl Fn(&Path) -> bool) -> (PathBuf, Vec<String>) {
+    let Some(Shown { file, line }) = shown else { return (editor.file.clone(), [&editor.args[..], &[folder.to_owned()]].concat()) };
+    let command = command_in_bundle(editor, exists);
+    if command.is_none() && editor.args.first().is_some_and(|first| first == "-a") {
+        return (editor.file.clone(), [&editor.args[..], &[file.to_owned()]].concat());
+    }
+    let place = line.map_or_else(|| file.to_owned(), |line| format!("{file}:{line}"));
+    let mut arguments = editor.args.clone();
+    if command.is_some() {
+        arguments.clear();
+    }
+    arguments.push(folder.to_owned());
+    if editor.id != EditorKind::Zed {
+        arguments.push("--goto".to_owned());
+    }
+    arguments.push(place);
+    (command.unwrap_or_else(|| editor.file.clone()), arguments)
+}
+
+fn editor_command(editor: &EditorLaunch, folder: &str, shown: Option<Shown>) -> Command {
+    let (program, arguments) = editor_arguments(editor, folder, shown, |file| file.exists());
+    let mut command = Command::new(program);
+    command.args(arguments).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     // Snowkite's own Electron may have set it: the editor, an Electron app too, would then run as plain Node
     command.env_remove("ELECTRON_RUN_AS_NODE");
     command
 }
 
-fn launch(editor: &EditorLaunch, folder: &str) -> Result<(), String> {
+fn launch(editor: &EditorLaunch, folder: &str, shown: Option<Shown>) -> Result<(), String> {
     // a group of its own, as Node's `detached`; neither the child nor its group is stopped when dropped
-    process_tree::spawn(editor_command(editor, folder)).map(drop).map_err(|_| (st().editor.failed)(editor.name))
+    process_tree::spawn(editor_command(editor, folder, shown)).map(drop).map_err(|_| (st().editor.failed)(editor.name))
 }
 
 fn folder_opener(platform: Platform) -> &'static str {
@@ -370,8 +410,8 @@ mod tests {
         let said = folder.path().join("said");
         let script = format!("ps -o pgid= -p $$ > '{0}.part'; echo \"$1\" >> '{0}.part'; mv '{0}.part' '{0}'", said.display());
         let editor = EditorLaunch { id: EditorKind::Zed, name: "Zed", file: "/bin/sh".into(), args: vec!["-c".to_owned(), script, "editor".to_owned()] };
-        assert!(editor_command(&editor, "/work").as_std().get_envs().any(|(name, value)| name == "ELECTRON_RUN_AS_NODE" && value.is_none()));
-        assert_eq!(launch(&editor, "/work/it's here"), Ok(()));
+        assert!(editor_command(&editor, "/work", None).as_std().get_envs().any(|(name, value)| name == "ELECTRON_RUN_AS_NODE" && value.is_none()));
+        assert_eq!(launch(&editor, "/work/it's here", None), Ok(()));
         for _ in 0..200 {
             if said.exists() {
                 break;
@@ -388,7 +428,27 @@ mod tests {
     #[tokio::test]
     async fn says_when_an_editor_does_not_start() {
         let editor = EditorLaunch { id: EditorKind::Zed, name: "Zed", file: "/no/such/editor".into(), args: Vec::new() };
-        assert_eq!(launch(&editor, "/work"), Err((st().editor.failed)("Zed")));
+        assert_eq!(launch(&editor, "/work", None), Err((st().editor.failed)("Zed")));
+    }
+
+    #[test]
+    fn opens_a_file_at_its_line_as_each_editor_says_it() {
+        let shown = Some(Shown { file: "/work/src/a b.rs", line: Some(12) });
+        let editor = |id, file: &str, args: &[&str]| EditorLaunch { id, name: "", file: file.into(), args: args.iter().map(|&arg| arg.to_owned()).collect() };
+        let given = |editor: &EditorLaunch, shown, there: bool| {
+            let (program, arguments) = editor_arguments(editor, "/work", shown, |_| there);
+            format!("{} {}", program.to_string_lossy().replace('\\', "/"), arguments.join("|"))
+        };
+        let code = editor(EditorKind::Vscode, "/usr/bin/code", &[]);
+        assert_eq!(given(&code, shown, true), "/usr/bin/code /work|--goto|/work/src/a b.rs:12");
+        assert_eq!(given(&code, None, true), "/usr/bin/code /work");
+        let app = editor(EditorKind::Cursor, "/usr/bin/open", &["-a", "/Applications/Cursor.app"]);
+        assert_eq!(given(&app, shown, true), "/Applications/Cursor.app/Contents/Resources/app/bin/cursor /work|--goto|/work/src/a b.rs:12");
+        assert_eq!(given(&app, shown, false), "/usr/bin/open -a|/Applications/Cursor.app|/work/src/a b.rs");
+        assert_eq!(given(&app, None, true), "/usr/bin/open -a|/Applications/Cursor.app|/work");
+        let zed = editor(EditorKind::Zed, "/usr/bin/open", &["-a", "/Applications/Zed.app"]);
+        assert_eq!(given(&zed, shown, true), "/Applications/Zed.app/Contents/MacOS/cli /work|/work/src/a b.rs:12");
+        assert_eq!(given(&zed, Some(Shown { file: "/work/a", line: None }), true), "/Applications/Zed.app/Contents/MacOS/cli /work|/work/a");
     }
 
     #[test]

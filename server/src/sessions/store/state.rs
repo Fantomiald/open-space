@@ -3,6 +3,7 @@
 //! the session owns the pending requests and says how many remain.
 
 use shared::types::SessionState::{self, Closed, Done, Error, Perm, Starting, Wait, Work};
+use shared::types::{LoggedEvent, OfficeEvent};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum MachineInput {
@@ -36,6 +37,42 @@ pub enum ExitReason {
     Idle,
     Clean,
     Failed,
+}
+
+/// The last turn as a thread tells it, which is written at once where the list of sessions is a few seconds late.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct LastTurn {
+    pub state: Option<SessionState>,
+    /// something happened in it: a session whose folder was being made had not begun
+    pub began: bool,
+    /// told to go on, its agent knows what to do: not after a command that only touched the conversation
+    pub goes_on: bool,
+}
+
+pub fn last_turn(events: &[LoggedEvent]) -> LastTurn {
+    let mut turn = LastTurn::default();
+    let (mut housekeeping, mut worked) = (false, false);
+    for logged in events.iter().rev() {
+        match &logged.ev {
+            OfficeEvent::State { state, .. } => {
+                turn.state.get_or_insert_with(|| state.clone());
+                match state {
+                    Starting | Work | Perm => worked = true,
+                    _ if worked => break,
+                    _ => {}
+                }
+            }
+            OfficeEvent::Start { text, .. } => {
+                turn.began = true;
+                housekeeping = text.starts_with("/compact") || text.starts_with("/clear");
+                break;
+            }
+            OfficeEvent::Say { who, .. } | OfficeEvent::Act { who, .. } if who == "chef" => turn.began = true,
+            _ => {}
+        }
+    }
+    turn.goes_on = turn.began && !housekeeping;
+    turn
 }
 
 pub fn reduce(state: &SessionState, input: MachineInput) -> SessionState {

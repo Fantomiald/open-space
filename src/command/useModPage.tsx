@@ -1,3 +1,4 @@
+import { parseTicket } from '../../shared/tickets.ts';
 import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MAX_TEAM_TASK } from '../../shared/teams.ts';
@@ -169,8 +170,9 @@ export function useModPage(mod: ModInfo, paced: boolean) {
         }
         case 'draft-session': {
           // only written in the launcher's field: the user reads it, picks the folder and sends it, or not
-          const { text } = message as { text?: unknown };
-          if (canNow('create') && typeof text === 'string' && text.trim()) useSessions.getState().openNewSession({ command: text.trim().slice(0, MAX_SESSION_DRAFT) });
+          const { text, ticket: said } = message as { text?: unknown; ticket?: unknown };
+          const ticket = parseTicket(said);
+          if (canNow('create') && typeof text === 'string' && text.trim()) useSessions.getState().openNewSession({ command: text.trim().slice(0, MAX_SESSION_DRAFT), ...(ticket ? { ticket } : {}) });
           break;
         }
         case 'connect': if (mod.connection && canNow('connectMod')) useSessions.getState().openModConnect(mod.id); break;

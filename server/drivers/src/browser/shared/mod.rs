@@ -7,7 +7,7 @@ mod tabs;
 
 pub use chrome::SharedBrowser;
 pub use filter::{SharedCdpFilter, without_cookies};
-pub use key_filter::playwright_filter;
+pub use key_filter::{asked_to_stop, playwright_filter};
 pub use tabs::{KEPT_SITES, SITES_FILE, SharedTabs, cookies_to_clear, host_of, is_kept, read_sites, write_sites};
 
 #[cfg(all(test, unix))]

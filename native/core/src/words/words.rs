@@ -20,6 +20,7 @@ pub struct Dictionary {
     pub onboarding: Onboarding,
     pub recap: Recap,
     pub computer: Computer,
+    pub work: Work,
     pub link: Link,
     pub offline: Offline,
 }
@@ -1316,6 +1317,7 @@ pub struct Session {
     pub machine: SessionMachine,
     pub detail: SessionDetail,
     pub remote: SessionRemote,
+    pub servers: SessionServers,
     pub background: SessionBackground,
     pub message: SessionMessage,
     pub feed: SessionFeed,
@@ -1372,6 +1374,7 @@ pub struct SessionDetail {
     pub keys_held: fn(f64) -> String,
     pub terminal_here: &'static str,
     pub open_in: &'static str,
+    pub open_in_editor: fn(&str) -> String,
     pub file_in: &'static str,
     pub make_rule: &'static str,
     pub terminal: &'static str,
@@ -1445,6 +1448,17 @@ impl SessionRemoteStates {
     }
 }
 
+pub struct SessionServers {
+    pub title: &'static str,
+    pub list_label: &'static str,
+    pub label: fn(f64) -> String,
+    pub open: &'static str,
+    pub open_title: fn(f64) -> String,
+    pub outside: fn(f64) -> String,
+    pub stop: &'static str,
+    pub stop_title: fn(&str, f64) -> String,
+}
+
 pub struct SessionBackground {
     pub shells: fn(f64) -> String,
     pub monitors: fn(f64) -> String,
@@ -1475,6 +1489,7 @@ impl SessionBackgroundKinds {
 }
 
 pub struct SessionMessage {
+    pub element: &'static str,
     pub more: &'static str,
     pub copy: &'static str,
     pub copied: &'static str,
@@ -2127,6 +2142,8 @@ pub struct SessionTerminal {
     pub label: &'static str,
     pub tabs: &'static str,
     pub new_tab: &'static str,
+    pub search: &'static str,
+    pub search_title: fn(&str) -> String,
     pub close: fn(&str) -> String,
     pub hide: &'static str,
     pub resize: &'static str,
@@ -3076,6 +3093,9 @@ impl SessionSimulatorActs {
 }
 
 pub struct SessionBrowser {
+    pub point: &'static str,
+    pub pointed_nothing: &'static str,
+    pub element_picture: &'static str,
     pub label: &'static str,
     pub address: &'static str,
     pub address_placeholder: &'static str,
@@ -3445,6 +3465,7 @@ pub struct SessionPending {
 }
 
 pub struct SessionPullRequests {
+    pub ticket: fn(&str, &str) -> String,
     pub states: SessionPullRequestsStates,
     pub checks: SessionPullRequestsChecks,
     pub mark: fn(f64, &str, &str, f64) -> String,
@@ -3672,6 +3693,7 @@ pub struct ComposerComposer {
     pub queue_label: &'static str,
     pub queued: fn(f64) -> String,
     pub leave_at_turn_end: fn(f64) -> String,
+    pub on_hold: &'static str,
     pub leave_at_resume: fn(f64) -> String,
     pub try_again: &'static str,
     pub signed_out: fn(&str) -> String,
@@ -3861,6 +3883,8 @@ impl ComposerTuneModes {
 pub struct ComposerLauncher {
     pub in_section: fn(&str) -> String,
     pub leave_section: &'static str,
+    pub on_ticket: fn(&str) -> String,
+    pub leave_ticket: &'static str,
     pub label: &'static str,
     pub close: &'static str,
     pub replaces: fn(&str) -> String,
@@ -5093,6 +5117,7 @@ pub struct SettingsPrefsRows {
     pub computer_apps: SettingsPrefsRowsComputerApps,
     pub kept_sites: SettingsPrefsRowsKeptSites,
     pub auto_pip: SettingsPrefsRowsAutoPip,
+    pub resume_work: SettingsPrefsRowsResumeWork,
     pub keep_checkpoints: SettingsPrefsRowsKeepCheckpoints,
     pub agent_cursor: SettingsPrefsRowsAgentCursor,
     pub roots: SettingsPrefsRowsRoots,
@@ -5379,10 +5404,28 @@ pub struct SettingsPrefsRowsProjectScripts {
     pub none: &'static str,
     pub setup: &'static str,
     pub archive: &'static str,
-    pub setup_placeholder: &'static str,
-    pub archive_placeholder: &'static str,
+    pub commands: &'static str,
+    pub placeholders: SettingsPrefsRowsProjectScriptsPlaceholders,
     pub remove: fn(&str) -> String,
     pub invalid: &'static str,
+}
+
+pub struct SettingsPrefsRowsProjectScriptsPlaceholders {
+    pub setup: &'static str,
+    pub archive: &'static str,
+    pub commands: &'static str,
+}
+
+impl SettingsPrefsRowsProjectScriptsPlaceholders {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "setup" => Some(self.setup),
+            "archive" => Some(self.archive),
+            "commands" => Some(self.commands),
+            _ => None,
+        }
+    }
 }
 
 pub struct SettingsPrefsRowsSnippets {
@@ -6987,6 +7030,22 @@ impl SettingsPrefsRowsAutoPip {
     }
 }
 
+pub struct SettingsPrefsRowsResumeWork {
+    pub title: &'static str,
+    pub hint: &'static str,
+}
+
+impl SettingsPrefsRowsResumeWork {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "title" => Some(self.title),
+            "hint" => Some(self.hint),
+            _ => None,
+        }
+    }
+}
+
 pub struct SettingsPrefsRowsKeepCheckpoints {
     pub title: &'static str,
     pub hint: &'static str,
@@ -7246,6 +7305,8 @@ impl SettingsPrefsRowsStar {
 
 pub struct SettingsPrefsShortcuts {
     pub search: &'static str,
+    pub open_file: &'static str,
+    pub search_files: &'static str,
     pub settings: &'static str,
     pub usage: &'static str,
     pub terminal: &'static str,
@@ -9404,6 +9465,7 @@ pub struct AutomataForges {
 
 pub struct AutomataForgesNames {
     pub github: &'static str,
+    pub gitlab: &'static str,
     pub gitea: &'static str,
 }
 
@@ -9412,6 +9474,7 @@ impl AutomataForgesNames {
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
             "github" => Some(self.github),
+            "gitlab" => Some(self.gitlab),
             "gitea" => Some(self.gitea),
             _ => None,
         }
@@ -9420,6 +9483,7 @@ impl AutomataForgesNames {
 
 pub struct AutomataForgesNotSignedIn {
     pub github: &'static str,
+    pub gitlab: &'static str,
     pub gitea: &'static str,
 }
 
@@ -9428,6 +9492,7 @@ impl AutomataForgesNotSignedIn {
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
             "github" => Some(self.github),
+            "gitlab" => Some(self.gitlab),
             "gitea" => Some(self.gitea),
             _ => None,
         }
@@ -9436,6 +9501,7 @@ impl AutomataForgesNotSignedIn {
 
 pub struct AutomataForgesInstall {
     pub github: &'static str,
+    pub gitlab: &'static str,
     pub gitea: &'static str,
 }
 
@@ -9444,6 +9510,7 @@ impl AutomataForgesInstall {
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
             "github" => Some(self.github),
+            "gitlab" => Some(self.gitlab),
             "gitea" => Some(self.gitea),
             _ => None,
         }
@@ -9519,6 +9586,7 @@ pub struct Search {
     pub keys: SearchKeys,
     pub states: SearchStates,
     pub actions: SearchActions,
+    pub project: SearchProject,
     pub show_in_rail: fn(&str) -> String,
     pub show_in_rail_words: &'static str,
     pub action_words: SearchActionWords,
@@ -9622,6 +9690,8 @@ impl SearchStates {
 
 pub struct SearchActions {
     pub new_session: &'static str,
+    pub open_file: &'static str,
+    pub search_files: &'static str,
     pub tools: &'static str,
     pub mods: &'static str,
     pub pipelines: &'static str,
@@ -9648,6 +9718,8 @@ impl SearchActions {
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
             "newSession" => Some(self.new_session),
+            "openFile" => Some(self.open_file),
+            "searchFiles" => Some(self.search_files),
             "tools" => Some(self.tools),
             "mods" => Some(self.mods),
             "pipelines" => Some(self.pipelines),
@@ -9672,8 +9744,43 @@ impl SearchActions {
     }
 }
 
+pub struct SearchProject {
+    pub title: &'static str,
+    pub modes: SearchProjectModes,
+    pub open_file: &'static str,
+    pub search_files: &'static str,
+    pub files_placeholder: fn(&str) -> String,
+    pub text_placeholder: fn(&str) -> String,
+    pub searching: &'static str,
+    pub too_short: &'static str,
+    pub no_file: fn(&str) -> String,
+    pub no_text: fn(&str) -> String,
+    pub ignored: &'static str,
+    pub count: fn(f64, f64, bool) -> String,
+    pub line: fn(f64) -> String,
+    pub switch_mode: &'static str,
+}
+
+pub struct SearchProjectModes {
+    pub files: &'static str,
+    pub text: &'static str,
+}
+
+impl SearchProjectModes {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "files" => Some(self.files),
+            "text" => Some(self.text),
+            _ => None,
+        }
+    }
+}
+
 pub struct SearchActionWords {
     pub new_session: &'static str,
+    pub open_file: &'static str,
+    pub search_files: &'static str,
     pub tools: &'static str,
     pub mods: &'static str,
     pub pipelines: &'static str,
@@ -9700,6 +9807,8 @@ impl SearchActionWords {
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
             "newSession" => Some(self.new_session),
+            "openFile" => Some(self.open_file),
+            "searchFiles" => Some(self.search_files),
             "tools" => Some(self.tools),
             "mods" => Some(self.mods),
             "pipelines" => Some(self.pipelines),
@@ -11100,6 +11209,8 @@ pub struct Focus {
     pub git_open: fn(f64, f64, f64) -> String,
     pub git_close: &'static str,
     pub tools: &'static str,
+    pub run: &'static str,
+    pub runs: &'static str,
     pub steps: &'static str,
     pub card_acts: &'static str,
     pub card_asks: &'static str,
@@ -11545,21 +11656,26 @@ pub struct GitConnect {
     pub missing: &'static str,
     pub sign_in: &'static str,
     pub on: &'static str,
+    pub gitlab: GitConnectGitlab,
     pub recheck: &'static str,
     pub checking: &'static str,
 }
 
-impl GitConnect {
+pub struct GitConnectGitlab {
+    pub title: &'static str,
+    pub text: &'static str,
+    pub missing: &'static str,
+    pub on: &'static str,
+}
+
+impl GitConnectGitlab {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
             "title" => Some(self.title),
             "text" => Some(self.text),
             "missing" => Some(self.missing),
-            "signIn" => Some(self.sign_in),
             "on" => Some(self.on),
-            "recheck" => Some(self.recheck),
-            "checking" => Some(self.checking),
             _ => None,
         }
     }
@@ -11789,6 +11905,11 @@ pub struct GitCode {
     pub gone: &'static str,
     pub answer: fn(&str) -> String,
     pub settled: &'static str,
+    pub view: &'static str,
+    pub split: &'static str,
+    pub split_narrow: &'static str,
+    pub blanks: &'static str,
+    pub only_blanks: &'static str,
 }
 
 pub struct Onboarding {
@@ -12286,6 +12407,192 @@ impl ComputerGuideWhy {
             _ => None,
         }
     }
+}
+
+pub struct Work {
+    pub title: &'static str,
+    pub lists: WorkLists,
+    pub lists_label: &'static str,
+    pub search: &'static str,
+    pub all_repos: &'static str,
+    pub repos: &'static str,
+    pub refresh: &'static str,
+    pub reading: &'static str,
+    pub empty: WorkEmpty,
+    pub empty_text: WorkEmptyText,
+    pub no_match: &'static str,
+    pub no_match_text: &'static str,
+    pub off: &'static str,
+    pub off_text: &'static str,
+    pub open_settings: &'static str,
+    pub failed: fn(&str) -> String,
+    pub states: WorkStates,
+    pub checks: WorkChecks,
+    pub review: WorkReview,
+    pub conflicts: &'static str,
+    pub facts: WorkFacts,
+    pub files: fn(f64) -> String,
+    pub comments: fn(f64) -> String,
+    pub no_text: &'static str,
+    pub sessions: &'static str,
+    pub start: WorkStart,
+    pub not_here: &'static str,
+    pub see: fn(&str) -> String,
+    pub copy: &'static str,
+    pub back: &'static str,
+    pub ask: WorkAsk,
+}
+
+pub struct WorkLists {
+    pub review: &'static str,
+    pub mine: &'static str,
+    pub issues: &'static str,
+}
+
+impl WorkLists {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "review" => Some(self.review),
+            "mine" => Some(self.mine),
+            "issues" => Some(self.issues),
+            _ => None,
+        }
+    }
+}
+
+pub struct WorkEmpty {
+    pub review: &'static str,
+    pub mine: &'static str,
+    pub issues: &'static str,
+}
+
+impl WorkEmpty {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "review" => Some(self.review),
+            "mine" => Some(self.mine),
+            "issues" => Some(self.issues),
+            _ => None,
+        }
+    }
+}
+
+pub struct WorkEmptyText {
+    pub review: &'static str,
+    pub mine: &'static str,
+    pub issues: &'static str,
+}
+
+impl WorkEmptyText {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "review" => Some(self.review),
+            "mine" => Some(self.mine),
+            "issues" => Some(self.issues),
+            _ => None,
+        }
+    }
+}
+
+pub struct WorkStates {
+    pub open: &'static str,
+    pub draft: &'static str,
+}
+
+impl WorkStates {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "open" => Some(self.open),
+            "draft" => Some(self.draft),
+            _ => None,
+        }
+    }
+}
+
+pub struct WorkChecks {
+    pub success: &'static str,
+    pub failure: &'static str,
+    pub pending: &'static str,
+}
+
+impl WorkChecks {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "success" => Some(self.success),
+            "failure" => Some(self.failure),
+            "pending" => Some(self.pending),
+            _ => None,
+        }
+    }
+}
+
+pub struct WorkReview {
+    pub approved: &'static str,
+    pub changes_requested: &'static str,
+}
+
+impl WorkReview {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "approved" => Some(self.approved),
+            "changes_requested" => Some(self.changes_requested),
+            _ => None,
+        }
+    }
+}
+
+pub struct WorkFacts {
+    pub repo: &'static str,
+    pub branch: &'static str,
+    pub author: &'static str,
+    pub files: &'static str,
+    pub updated: &'static str,
+    pub labels: &'static str,
+}
+
+impl WorkFacts {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "repo" => Some(self.repo),
+            "branch" => Some(self.branch),
+            "author" => Some(self.author),
+            "files" => Some(self.files),
+            "updated" => Some(self.updated),
+            "labels" => Some(self.labels),
+            _ => None,
+        }
+    }
+}
+
+pub struct WorkStart {
+    pub review: &'static str,
+    pub mine: &'static str,
+    pub issues: &'static str,
+}
+
+impl WorkStart {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "review" => Some(self.review),
+            "mine" => Some(self.mine),
+            "issues" => Some(self.issues),
+            _ => None,
+        }
+    }
+}
+
+pub struct WorkAsk {
+    pub review: fn(f64, &str, &str) -> String,
+    pub mine: fn(f64, &str, &str) -> String,
+    pub issues: fn(f64, &str, &str) -> String,
 }
 
 pub struct Link {

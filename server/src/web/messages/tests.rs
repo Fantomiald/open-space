@@ -257,6 +257,20 @@ fn takes_a_search_of_paths() {
     refused(find(json!({ "id": 2.5, "query": "x", "sessionId": "s1" })));
     refused(find(json!({ "id": 1, "sessionId": "s1" })));
     refused(find(json!({ "id": 1, "query": "x".repeat(1025), "sessionId": "s1" })));
+    kept(json!({ "t": "findPaths", "id": 4, "query": "a", "sessionId": "s1", "filesOnly": true }));
+    kept(json!({ "t": "searchText", "id": 4, "query": "total(", "sessionId": "s1" }));
+    refused(json!({ "t": "searchText", "id": 4, "query": "x".repeat(201), "sessionId": "s1" }));
+    refused(json!({ "t": "searchText", "id": 4, "query": "x" }));
+}
+
+#[test]
+fn takes_a_file_to_open_in_an_editor() {
+    kept(json!({ "t": "openIn", "sessionId": "s1", "target": "zed" }));
+    kept(json!({ "t": "openIn", "sessionId": "s1", "target": "zed", "file": { "path": "src/a.ts" } }));
+    kept(json!({ "t": "openIn", "sessionId": "s1", "target": "vscode", "file": { "root": "/work/app", "path": "src/a.ts", "line": 12 } }));
+    for file in [json!({}), json!({ "path": "../a" }), json!({ "path": "a", "line": 0 }), json!({ "path": "a", "line": 1.5 }), json!("a")] {
+        refused(json!({ "t": "openIn", "sessionId": "s1", "target": "zed", "file": file }));
+    }
 }
 
 /// takes the worktree messages with a sane branch name, and drops the others
@@ -320,6 +334,21 @@ fn keeps_the_size_a_pty_takes() {
     gives(json!({ "t": "terminalResize", "terminalId": "t-1", "cols": 0, "rows": 9999 }), json!({ "t": "terminalResize", "terminalId": "t-1", "cols": 2, "rows": 300 }));
     refused(json!({ "t": "terminalResize", "terminalId": "t-1", "cols": "80", "rows": 24 }));
     refused(json!({ "t": "terminalResize", "terminalId": "t-1", "cols": null, "rows": 24 }));
+    let run = |run: Value| json!({ "t": "terminalOpen", "sessionId": "s1", "requestId": "r-1", "cols": 100, "rows": 30, "run": run });
+    kept(run(json!({ "name": "dev", "command": "npm run dev" })));
+    for odd in [json!("npm run dev"), json!({ "name": "dev" }), json!({ "name": "", "command": "x" }), json!({ "name": "dev", "command": "x".repeat(8001) })] {
+        refused(run(odd));
+    }
+    let point = |x: Value| json!({ "t": "pointElement", "sessionId": "s1", "lane": 0, "x": x, "y": 0.5, "pick": true });
+    kept(point(json!(0.25)));
+    for odd in [json!(-0.1), json!(1.5), json!("0.5"), Value::Null] {
+        refused(point(odd));
+    }
+    kept(json!({ "t": "projectCommands", "sessionId": "s1" }));
+    kept(json!({ "t": "stopServer", "sessionId": "s1", "port": 5173 }));
+    for port in [json!(0), json!(65_536), json!("5173"), json!(51.5), Value::Null] {
+        refused(json!({ "t": "stopServer", "sessionId": "s1", "port": port }));
+    }
     refused(json!({ "t": "terminalOpen", "cols": 80, "rows": 24, "requestId": "r-1" }));
     refused(json!({ "t": "terminalOpen", "sessionId": "s1", "cols": 80, "rows": 24 })); // the page waits for an answer it can match
     refused(json!({ "t": "terminalOpen", "sessionId": "s1", "requestId": "x".repeat(101), "cols": 80, "rows": 24 }));

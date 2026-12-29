@@ -52,6 +52,12 @@ pub struct GitCommit {
 pub struct GitRemote {
     pub host: String,
     pub repo: String,
+    /// the whole path, when it is longer than OWNER/REPO
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// on another forge than GitHub
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub forge: Option<Forge>,
 }
 
 /// What the autopilot may do, on or off.

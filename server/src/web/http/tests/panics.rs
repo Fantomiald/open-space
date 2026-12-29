@@ -10,7 +10,7 @@ use shared::types::Secret;
 
 use super::{local, site};
 use crate::keys::secrets::SecretsReply;
-use crate::web::http::sides::Secrets;
+use crate::web::http::sides::{ClientSocket, Secrets};
 
 const CARRIED: &str = "made-up-key-in-a-panic";
 
@@ -25,6 +25,9 @@ impl Secrets for Panics {
     }
     fn answer(&self, _: String, _: String, _: String) -> LocalBoxFuture<'static, SecretsReply> {
         Box::pin(async { panic!("could not read {CARRIED}") })
+    }
+    fn run(&self, _: String, _: ClientSocket) -> LocalBoxFuture<'static, ()> {
+        Box::pin(async {})
     }
 }
 

@@ -78,9 +78,12 @@ const MESSAGES: &[&str] = &[
     "writeFile",
     "fileAction",
     "findPaths",
+    "searchText",
     "shell",
     "stopShell",
     "terminalOpen",
+    "projectCommands",
+    "stopServer",
     "terminalAttach",
     "terminalDetach",
     "terminalInput",
@@ -88,6 +91,7 @@ const MESSAGES: &[&str] = &[
     "terminalClose",
     "browser",
     "browserInput",
+    "pointElement",
     "inspect",
     "unlinkMe",
 ];
@@ -139,9 +143,16 @@ fn computer_sees(message: &OwnMessage) -> Sees {
         | M::WorkerStatus { .. }
         | M::LimitQuestions { .. }
         | M::Toast { .. } => Sees::Send,
-        M::Changes { .. } | M::Branches { .. } | M::Folder { .. } | M::File { .. } | M::Paths { .. } | M::Inspection { .. } | M::Browser { .. } => Sees::Send,
+        M::Changes { .. } | M::Branches { .. } | M::Folder { .. } | M::File { .. } | M::TextFound { .. } | M::Paths { .. } | M::Inspection { .. } | M::Browser { .. } => Sees::Send,
         M::RewindPreview { .. } | M::Git { .. } | M::GitStale { .. } | M::GitFiles { .. } | M::GitDone { .. } | M::Pr { .. } | M::PrFiles { .. } => Sees::Send,
-        M::Took { .. } | M::TerminalTabs { .. } | M::TerminalOpened { .. } | M::TerminalOutput { .. } => Sees::Send,
+        M::Took { .. }
+        | M::Coming { .. }
+        | M::TerminalTabs { .. }
+        | M::TerminalOpened { .. }
+        | M::TerminalOutput { .. }
+        | M::PointedElement { .. }
+        | M::ProjectCommands { .. }
+        | M::DevServers { .. } => Sees::Send,
         M::Hello(_) | M::Claude { .. } | M::Preferences { .. } => Sees::Redact,
         // the apps of a Mac are turned on, agreed to and seen at that Mac
         M::Computer { .. } | M::ComputerApps { .. } => Sees::Deny,
@@ -173,6 +184,7 @@ fn computer_sees(message: &OwnMessage) -> Sees {
         | M::RootSuggestions { .. }
         | M::Setup { .. }
         | M::Forges { .. }
+        | M::WorkItems { .. }
         | M::Terminals { .. } => Sees::Deny,
         M::Absence { .. } | M::Crew { .. } | M::Agents { .. } | M::Machines { .. } | M::Machine(_) | M::MachineCut { .. } => Sees::Deny,
         // its places and what waits for one (titles of its runs): the limit is this computer's setting

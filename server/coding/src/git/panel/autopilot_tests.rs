@@ -184,7 +184,7 @@ impl Lab {
             behind: Num(0.0),
             unpushed: Num(0.0),
             published: false,
-            remote: Some(GitRemote { host: "github.com".to_owned(), repo: "acme/web".to_owned() }),
+            remote: Some(GitRemote { host: "github.com".to_owned(), repo: "acme/web".to_owned(), path: None, forge: None }),
             operation: None,
             files: vec![file("a.ts", true), file("b.ts", false)],
             more: Num(0.0),
