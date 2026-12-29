@@ -456,9 +456,8 @@ test('a pipeline: its lead and its agents start without the built-in tools they 
   const run = (await told(page, 'teams', 'its run', (state) => state.runs[0])).id;
   const started = await runWhere(page, run, 'both started', (each) => each.leadSessionId && memberOf(each, 'ada').sessionId);
   for (const sessionId of [started.leadSessionId!, memberOf(started, 'ada').sessionId!]) {
-    // a session is noted by the stand-in once its process runs, which a turn waits for
-    const from = page.send({ t: 'send', sessionId, text: 'ask permission' });
-    await page.wait('ev', { sessionId, ev: { k: 'ask' } }, from);
+    // its first answer comes from a process that noted its start; writing to it would race with the run closing Ada
+    await page.wait('ev', { sessionId, ev: { k: 'say' } });
     const lines = readFileSync(path.join(server.home, 'claude-args.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line) as string[]);
     const args = lines.findLast((each) => each.includes(sessionId) && each.includes('--mcp-config'))!;
     assert.ok(args[args.indexOf('--disallowedTools') + 1].split(',').includes('Workflow'), `no Workflow denied: ${args.join(' ')}`);
