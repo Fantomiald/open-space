@@ -1,0 +1,141 @@
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use shared::automation::triggers::default_trigger;
+use shared::types::{Num, PermissionMode, SessionInfo, SessionState, Trigger, TriggerInput, TriggerKind, TriggerRunSource};
+use tokio::task::LocalSet;
+use tokio::time::sleep;
+
+use super::Area;
+use super::automation::no_tune;
+use crate::app::App;
+use crate::app::tests::app_from;
+use crate::base::environment::Environment;
+use crate::claude::process::ClaudeBinary;
+use crate::mcp::server::Caller;
+
+async fn on_an_app<F: Future<Output = ()>>(max_live: &str, test: impl FnOnce(Rc<App>, PathBuf) -> F) {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    let (data, work) = (root.join("data"), root.join("work"));
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::create_dir_all(&work).unwrap();
+    let env = Environment::from([
+        ("OFFICE_DIR".to_owned(), data.to_string_lossy().into_owned()),
+        ("OFFICE_MAX_LIVE".to_owned(), max_live.to_owned()),
+        ("PATH".to_owned(), std::env::var("PATH").unwrap()),
+    ]);
+    let app = app_from(&data, env, None, Vec::new());
+    app.hub.settings.borrow_mut().preferences.roots = vec![work.to_string_lossy().into_owned()];
+    app.hub.apply_settings();
+    LocalSet::new()
+        .run_until(async {
+            let fake = concat!(env!("CARGO_MANIFEST_DIR"), "/../contract/fake-claude.ts").to_owned();
+            app.hub.set_claude(ClaudeBinary { path: fake, version: "2.1.337".to_owned() });
+            app.sessions.manager.init().await.unwrap();
+            app.automation.start().await.unwrap();
+            app.automation.loaded().await;
+            app.mcp.start().await.unwrap();
+            test(app.clone(), work).await;
+            app.sessions.manager.shutdown().await;
+        })
+        .await;
+}
+
+fn hook(work: &Path, name: &str, prompt: &str) -> TriggerInput {
+    let cwd = work.to_string_lossy().into_owned();
+    TriggerInput { name: name.to_owned(), cwd, prompt: prompt.to_owned(), kind: TriggerKind::Webhook, permission_mode: PermissionMode::Auto, ..default_trigger() }
+}
+
+fn saved(app: &App, input: TriggerInput) -> Trigger {
+    app.automation.triggers().save(None, input, None).unwrap().unwrap()
+}
+
+async fn call(app: &Rc<App>, session: &str, name: &str, args: Value) -> (bool, String) {
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } });
+    let reply = app.mcp.server.handle(&Caller::Session(session.to_owned()), &body.to_string()).await;
+    let result = reply.json.unwrap()["result"].clone();
+    (result["isError"] != true, result.to_string())
+}
+
+fn named(app: &App, name: &str) -> SessionInfo {
+    app.sessions.manager.list().into_iter().find(|each| each.name == name).unwrap_or_else(|| panic!("no session {name}"))
+}
+
+fn state(app: &App, id: &str) -> SessionState {
+    app.sessions.manager.state_of(id).expect("the session")
+}
+
+async fn until(what: &str, done: impl Fn() -> bool) {
+    for _ in 0..1000 {
+        if done() {
+            return;
+        }
+        sleep(Duration::from_millis(10)).await;
+    }
+    panic!("never came: {what}");
+}
+
+#[tokio::test]
+async fn a_child_of_a_run_is_held_like_the_run() {
+    on_an_app("12", |app, work| async move {
+        let cwd = work.to_string_lossy().into_owned();
+        let users = saved(&app, hook(&work, "The user's own", "Tidy."));
+        let trigger = saved(&app, hook(&work, "Mail", "keep writing"));
+        let run = app.automation.triggers().fire(&trigger.id, TriggerRunSource::Webhook, Some("a body".to_owned()), no_tune(), Vec::new()).await;
+        let run = run.session_id.expect("a run");
+        assert!(call(&app, &run, "create_session", json!({ "cwd": cwd, "prompt": "keep writing", "name": "Child" })).await.0);
+        let child = named(&app, "Child").id;
+        assert!(call(&app, &child, "create_session", json!({ "cwd": cwd, "prompt": "keep writing", "name": "Grandchild" })).await.0);
+        let grandchild = named(&app, "Grandchild").id;
+        let team = json!({ "name": "P", "cwd": cwd, "lead": { "name": "Nora" }, "members": [{ "name": "Ada", "prompt": "Go" }] });
+        let night = json!({ "name": "Every minute", "prompt": "Go", "kind": "cron", "cron": "* * * * *" });
+        let mut passed = Vec::new();
+        for (who, id) in [("run", &run), ("child", &child), ("grandchild", &grandchild)] {
+            for (tool, args) in [
+                ("create_trigger", night.clone()),
+                ("update_trigger", json!({ "id": users.id, "enabled": false })),
+                ("run_trigger", json!({ "id": users.id })),
+                ("create_pipeline", team.clone()),
+                ("update_settings", json!({ "settings": { "automataPaused": false } })),
+                ("delete_trigger", json!({ "id": users.id })),
+            ] {
+                if call(&app, id, tool, args).await.0 {
+                    passed.push(format!("{who} {tool}"));
+                }
+            }
+        }
+        assert!(passed.is_empty(), "let through: {passed:?}");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_pipeline_launched_by_a_run_counts_in_its_cap_and_stops_with_it() {
+    on_an_app("12", |app, work| async move {
+        let cwd = work.to_string_lossy().into_owned();
+        let team = json!({ "name": "Pair", "note": "", "cwd": cwd, "permissionMode": "auto", "lead": { "name": "Nora", "prompt": "", "model": "", "effort": "" },
+            "members": [{ "id": "m1", "name": "Ada", "job": "", "command": "", "prompt": "keep writing", "model": "", "effort": "", "after": [] }] });
+        let team = app.automation.teams().save(None, &team).await.expect("saved");
+        let mut input = hook(&work, "Mail", "keep writing");
+        input.max_cost = Num(5.0);
+        let trigger = saved(&app, input);
+        let run = app.automation.triggers().fire(&trigger.id, TriggerRunSource::Webhook, None, no_tune(), Vec::new()).await.session_id.expect("a run");
+        let (launched, said) = call(&app, &run, "launch_pipeline", json!({ "id": team.id, "task": "Go" })).await;
+        assert!(launched, "{said}");
+        let lead = named(&app, "Nora").id;
+        let manager = &app.sessions.manager;
+        assert_eq!(manager.run_of(&lead).as_deref(), Some(run.as_str()));
+        assert!(call(&app, &lead, "create_session", json!({ "cwd": cwd, "prompt": "keep writing", "name": "Helper" })).await.0);
+        let helper = named(&app, "Helper").id;
+        manager.session(&lead).unwrap().on_spend(3.0, "", false);
+        assert_ne!(state(&app, &run), SessionState::Closed);
+        manager.session(&helper).unwrap().on_spend(3.0, "", false);
+        until("all of it closed", || [&run, &lead, &helper].iter().all(|id| state(&app, id) == SessionState::Closed)).await;
+        assert!(app.automation.teams().all_runs().iter().all(|run| run.borrow().ended == Some(true)));
+        assert!(!call(&app, &run, "create_session", json!({ "cwd": cwd, "prompt": "more" })).await.0, "nothing more starts");
+    })
+    .await;
+}

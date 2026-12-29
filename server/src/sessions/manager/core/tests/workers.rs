@@ -254,3 +254,71 @@ async fn where_a_session_stands_asks_nothing_of_its_keys() {
     })
     .await;
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_run_and_what_it_starts_share_one_cap() {
+    super::local(async {
+        let world = super::World::new();
+        let server = world.server();
+        server.init().await;
+        let run = super::Started {
+            trigger: Some(serde_json::from_value(serde_json::json!({ "id": "abcdef1234", "name": "Nightly" })).unwrap()),
+            caps: Some(crate::sessions::session::Caps { cost: 10.0, minutes: 0.0 }),
+            ..super::Started::default()
+        };
+        let options = || serde_json::json!({ "cwd": world.a(), "text": "go" });
+        let answer = |id: &str| {
+            let content = serde_json::json!([{ "type": "text", "text": "..." }]);
+            serde_json::json!({ "type": "assistant", "message": { "id": id, "model": "claude-opus-5-5", "content": content, "usage": { "input_tokens": 100_000, "output_tokens": 200_000 } } })
+        };
+        let started_by = |parent: &str| super::Started { from_run: true, spawned: true, spawned_by: Some(parent.to_owned()), ..super::Started::default() };
+        let parent = server.create_as(options(), run).await.id;
+        let child = server.create_as(options(), started_by(&parent)).await.id;
+        let grandchild = server.create_as(options(), started_by(&child)).await.id;
+        let states = || [&parent, &child, &grandchild].map(|id| server.find(id).state.as_str().to_owned());
+        server.process(0).emit(answer("msg_1"));
+        let one = server.manager.spent(&parent);
+        assert!(one * 2.0 < 10.0 && one * 3.0 > 10.0, "an answer costs {one}");
+        server.process(1).emit(answer("msg_2"));
+        super::wait(100).await;
+        assert!(states().iter().all(|state| state != "closed"), "under the cap: {:?}", states());
+        server.process(2).emit(answer("msg_3"));
+        super::wait(100).await;
+        assert_eq!(states(), ["closed", "closed", "closed"], "past it together");
+        let refused = server.manager.create(serde_json::from_value(options()).unwrap(), started_by(&parent)).await;
+        assert!(refused.is_err(), "nothing more starts on a spent cap");
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_a_run_starts_has_the_time_left_to_the_run() {
+    super::local(async {
+        let world = super::World::new();
+        let server = world.server();
+        server.init().await;
+        let run = || super::Started {
+            trigger: Some(serde_json::from_value(serde_json::json!({ "id": "abcdef1234", "name": "Nightly" })).unwrap()),
+            caps: Some(crate::sessions::session::Caps { cost: 0.0, minutes: 10.0 }),
+            ..super::Started::default()
+        };
+        let options = || serde_json::json!({ "cwd": world.a(), "text": "go" });
+        let started_by = |parent: &str| super::Started { from_run: true, spawned: true, spawned_by: Some(parent.to_owned()), ..super::Started::default() };
+        let closed = |id: &str| server.find(id).state.as_str() == "closed";
+        let minutes = |at: f64| server.deps.clock.set(Some(1_000.0 + at * 60_000.0));
+        minutes(0.0);
+        let working = server.create_as(options(), run()).await.id;
+        let done = server.create_as(options(), run()).await.id;
+        super::wait(6 * 60_000).await;
+        minutes(6.0);
+        let child = server.create_as(options(), started_by(&working)).await.id;
+        let orphan = server.create_as(options(), started_by(&done)).await.id;
+        server.manager.close(&done).await.unwrap();
+        super::wait(3 * 60_000).await;
+        assert!(!closed(&working) && !closed(&child) && !closed(&orphan));
+        super::wait(2 * 60_000).await;
+        assert!(closed(&working) && closed(&child), "the run's time is over");
+        assert!(closed(&orphan), "also when the run ended before");
+    })
+    .await;
+}

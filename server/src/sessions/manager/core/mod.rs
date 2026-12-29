@@ -76,6 +76,7 @@ impl SessionManager {
             state_file: data_dir.join("sessions.json"),
             logs_dir: data_dir.join("logs"),
             state: RefCell::new(State {
+                shared_caps: Default::default(),
                 sessions: Default::default(),
                 logs: HashMap::new(),
                 git_reads: HashMap::new(),

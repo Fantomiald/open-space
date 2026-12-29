@@ -152,6 +152,7 @@ pub trait ManagerDeps {
     fn pipelines(&self) -> Vec<PipelineRun> {
         Vec::new()
     }
+    fn on_run_capped(&self, _run: &str) {}
     /// a session now waits for the user
     fn on_attention(&self, _kind: AttentionKind, _session: &SessionInfo) {}
     fn on_files(&self, _session_id: &str, _caption: &str, _files: &[SentFile], _result: Option<&ResultInfo>, _generated: Option<&GeneratedPicture>) {}
@@ -333,6 +334,7 @@ pub struct Started {
     /// Remote Control turned on whatever the settings say
     pub remote: bool,
     pub caps: Option<Caps>,
+    pub run: Option<String>,
     pub accounts_browser: Option<AccountsBrowser>,
     pub spawned: bool,
     pub spawned_by: Option<String>,
@@ -385,6 +387,7 @@ type Probe = Shared<LocalBoxFuture<'static, ()>>;
 
 /// Everything that changes in the list.
 struct State {
+    shared_caps: limits::SharedCaps,
     /// in the order they were opened
     sessions: Record<Rc<Session>>,
     logs: HashMap<String, SessionLog>,

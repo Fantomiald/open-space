@@ -981,7 +981,7 @@ pub static FR: ServerDictionary = ServerDictionary {
                 )
             },
             not_arun: "Seul un run d’automate se termine ainsi: une session ouverte à la main se ferme dans Snowkite.",
-            not_from_run: "Un run d’automate ne crée ni ne change de déclencheur, ne supprime que le sien (sauf en mode plan), et ne lance que ceux que le sien liste dans mayStart (réglé dans Snowkite).",
+            not_from_run: "Un run d’automate, ou une session qu’il a lancée, ne crée ni ne change de déclencheur, ne supprime que le sien (sauf en mode plan), et ne lance que ceux que le sien liste dans mayStart (réglé dans Snowkite).",
             widened_from_app: "Ce déclencheur a des droits que l’utilisateur lui a donnés pour sa tâche (règles allowedTools, son Chrome, mayStart, des clés, ses CLAUDE.md écartés, un autre agent): changer son message, son dossier, son pipeline ou son mode se fait dans Snowkite (panneau Automates), pas depuis une session.",
             mode_up_from_app: "Depuis une session, le mode de permission d’un déclencheur ne fait que baisser (plan, manual, acceptEdits, auto): le monter se fait dans Snowkite (panneau Automates).",
             no_name: "Donne un nom.",
@@ -1012,7 +1012,7 @@ pub static FR: ServerDictionary = ServerDictionary {
             bad_refresh: |seconds| format!("refresh est un nombre de secondes parmi {}.", seconds.iter().map(f64::to_string).collect::<Vec<_>>().join(", ")),
             bad_refresh_trigger: "refreshTrigger est l’identifiant d’un déclencheur (list_triggers), ou \"\" pour aucun.",
             rail_unknown: |ids, known| format!("Pas de mod {}. Les mods: {}.", ids.join(", "), known.join(", ")),
-            paused_from_run: "Un run d’automate ne met jamais les automates en pause ni ne les relance.",
+            paused_from_run: "Un run d’automate, ou une session qu’il a lancée, ne met jamais les automates en pause ni ne les relance.",
             no_tag: "Donne `tag`, un mot ou deux que ta session n’a pas encore.",
             too_many_tags: |max| format!("Ta session a déjà {max} tags, le maximum."),
             no_such_tag: |tags| if !tags.is_empty() { format!("Ta session n’a pas ce tag. Ses tags: {}.", tags.join(", ")) } else { "Ta session n’a aucun tag.".to_owned() },

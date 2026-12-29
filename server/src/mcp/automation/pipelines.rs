@@ -74,7 +74,7 @@ pub(super) async fn save(call: ToolCall<'_>) -> ToolResult {
     let (api, caller, args) = (call.api, call.caller, call.args);
     let said = &st().teams.mcp;
     let calling = calling(&call);
-    if is_run(calling.as_ref()) || in_team(calling.as_ref()) {
+    if is_run(api, calling.as_ref()) || in_team(api, calling.as_ref()) {
         return Err(said.not_from_team.to_owned());
     }
     let external = *caller == Caller::External;
@@ -139,12 +139,12 @@ fn choices_of(call: &ToolCall<'_>) -> Result<Vec<LaunchChoice>, String> {
 pub(super) async fn launch(call: ToolCall<'_>) -> ToolResult {
     let (api, args) = (call.api, call.args);
     let calling = calling(&call);
-    if in_team(calling.as_ref()) {
+    if in_team(api, calling.as_ref()) {
         return Err(st().teams.mcp.not_from_team.to_owned());
     }
     let id = string(args, "id");
-    let from_run = is_run(calling.as_ref());
-    if from_run && calling.as_ref().is_some_and(|run| run.permission_mode == PermissionMode::Plan) {
+    let by_run = calling.as_ref().filter(|_| is_run(api, calling.as_ref())).map(|run| run.id.as_str());
+    if by_run.is_some() && calling.as_ref().is_some_and(|run| run.permission_mode == PermissionMode::Plan) {
         return Err(st().triggers.mcp.pipeline_from_plan_run.to_owned());
     }
     let launched = api.teams().into_iter().find(|team| team.id == id);
@@ -156,7 +156,7 @@ pub(super) async fn launch(call: ToolCall<'_>) -> ToolResult {
     let choices = choices_of(&call)?;
     let asked = string(args, "task");
     let task = if asked.is_empty() { String::new() } else { relayed(&call, asked) };
-    let run = api.launch_team(id, &task, account.as_deref(), choices, from_run).await?;
+    let run = api.launch_team(id, &task, account.as_deref(), choices, by_run).await?;
     match run.error.filter(|error| !error.is_empty()) {
         Some(error) => Err(error),
         None => Ok(json_text(&json!({ "runId": run.id, "leadSessionId": run.lead_session_id }))),
@@ -166,7 +166,7 @@ pub(super) async fn launch(call: ToolCall<'_>) -> ToolResult {
 pub(super) async fn act_on_run(call: ToolCall<'_>) -> ToolResult {
     let (api, args) = (call.api, call.args);
     let said = &st().triggers.mcp;
-    if in_team(calling(&call).as_ref()) {
+    if in_team(api, calling(&call).as_ref()) {
         return Err(st().teams.mcp.not_from_team.to_owned());
     }
     let id = string(args, "runId");

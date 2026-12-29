@@ -121,8 +121,22 @@ impl SessionDeps for Seat {
         }
     }
 
+    fn past_cap(&self) -> Option<bool> {
+        self.manager()?.past_run_cost(&self.id)
+    }
+
+    fn on_capped(&self, note: &str) {
+        if let Some(manager) = self.manager() {
+            manager.on_capped(&self.id, note);
+        }
+    }
+
     fn settles(&self) -> bool {
         self.claude_account().zip(self.deps.accounts()).is_some_and(|(account, accounts)| accounts.settles(&account))
+    }
+
+    fn over_budget(&self) -> Option<String> {
+        self.claude_account().zip(self.deps.accounts()).and_then(|(account, accounts)| over_budget(&*accounts, &account))
     }
 
     fn costless(&self) -> bool {
@@ -135,10 +149,6 @@ impl SessionDeps for Seat {
 
     fn on_subagent_left(&self, kind: &str) {
         self.deps.on_subagent_left(&self.id, kind);
-    fn over_budget(&self) -> Option<String> {
-        self.claude_account().zip(self.deps.accounts()).and_then(|(account, accounts)| over_budget(&*accounts, &account))
-    }
-
     }
 
     fn on_files(&self, caption: &str, files: &[SentFile], result: Option<&ResultInfo>, generated: Option<&GeneratedPicture>) {
@@ -444,6 +454,7 @@ impl SessionManager {
 
     /// What an answer cost: on Claude its account's budget, on an agent the usage ledger's at the turn's end.
     fn spent_on(&self, id: &str, dollars: f64, uncounted: Option<&str>) {
+        self.spent_in_run(id, dollars);
         let Some(session) = self.get(id) else { return };
         if session.snapshot().provider.is_none() {
             if let Some(accounts) = self.deps.accounts() {

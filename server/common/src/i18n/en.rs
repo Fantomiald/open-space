@@ -945,7 +945,7 @@ pub static EN: ServerDictionary = ServerDictionary {
                 format!("No bot \"{name}\". {}", if !known.is_empty() { format!("Your bots: {}.", known.join(", ")) } else { "Add one in Snowkite, Connections page.".to_owned() })
             },
             not_arun: "Only an automaton's run ends this way: a session opened by hand is closed in Snowkite.",
-            not_from_run: "An automaton's run never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Snowkite).",
+            not_from_run: "An automaton's run, or a session it started, never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Snowkite).",
             widened_from_app: "This trigger has rights the user gave it for its task (allowedTools rules, their Chrome, mayStart, keys, their CLAUDE.md left out, another agent): changing its message, folder, pipeline or mode is done in Snowkite (Automatons panel), not from a session.",
             mode_up_from_app: "From a session, a trigger's permission mode only goes down (plan, manual, acceptEdits, auto): raising it is done in Snowkite (Automatons panel).",
             no_name: "Give a name.",
@@ -976,7 +976,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             bad_refresh: |seconds| format!("refresh is a number of seconds among {}.", seconds.iter().map(f64::to_string).collect::<Vec<_>>().join(", ")),
             bad_refresh_trigger: "refreshTrigger is the id of a trigger (list_triggers), or \"\" for none.",
             rail_unknown: |ids, known| format!("No mod {}. The mods: {}.", ids.join(", "), known.join(", ")),
-            paused_from_run: "An automaton's run never pauses nor resumes the automatons.",
+            paused_from_run: "An automaton's run, or a session it started, never pauses nor resumes the automatons.",
             no_tag: "Give `tag`, a word or two your session does not have yet.",
             too_many_tags: |max| format!("Your session already has {max} tags, the most it may have."),
             no_such_tag: |tags| if !tags.is_empty() { format!("Your session has no such tag. Its tags: {}.", tags.join(", ")) } else { "Your session has no tag.".to_owned() },

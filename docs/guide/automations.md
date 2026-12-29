@@ -25,8 +25,8 @@ A trigger starts a session on its own, at a set time (cron) or when another prog
 | Browser for your accounts | As in the settings, the shared browser, or "My Chrome" (your real Chrome through Claude in Chrome). Snowkite opens Chrome in the background when it is closed (macOS). Set in Snowkite only, never from a session. | as in the settings |
 | Tell | The Telegram bots that get what its runs wait for and the files they send. | none |
 | Tell when done | Also sends the last answer of each run to those bots. Off, a run you replied to or answered from Telegram still sends its next answer, unless Remote Control is on for it. | on |
-| Cost cap ($) | The run stops once it has spent this much, estimated at list prices. 1,000 at most. | no cap |
-| Time cap (min) | The run stops after this many minutes. 1,440 at most. | no cap |
+| Cost cap ($) | The run stops once it has spent this much, estimated at list prices, with the sessions and pipelines it started: all of them stop. 1,000 at most. | no cap |
+| Time cap (min) | The run stops after this many minutes, with what it started. 1,440 at most. | no cap |
 | On | Off, the trigger no longer starts on its own. | on |
 
 You can have 50 triggers at most.
@@ -193,4 +193,4 @@ A trigger that launches a pipeline does not wait for the previous run to end: pi
 
 ## From an agent
 
-Sessions, an external program and a Telegram bot can manage triggers through the MCP server: `list_triggers`, `create_trigger`, `update_trigger`, `run_trigger`. Only the external program can set a trigger's rules. A trigger's run never creates, changes or deletes a trigger, and only starts those its trigger lists in **May start**; a test starts none. See [MCP server](mcp.md).
+Sessions, an external program and a Telegram bot can manage triggers through the MCP server: `list_triggers`, `create_trigger`, `update_trigger`, `run_trigger`. Only the external program can set a trigger's rules. A trigger's run, or a session it started, never creates or changes a trigger, deletes none but the run's own, and only starts those its trigger lists in **May start**; a test starts none. See [MCP server](mcp.md).
