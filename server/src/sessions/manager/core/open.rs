@@ -9,7 +9,7 @@ use shared::automation::triggers::is_restricted;
 use shared::lists::session_names::is_numbered_name;
 use shared::types::{
     ConversationPlace, Effort, FolderCode, ImageUpload, LoggedEvent, MergeState, OfficeEvent, OwnMessage, PermissionMode, ProviderCapability, SessionInfo, SessionOptions,
-    SpawnedPolicy, Trust, WorkerCli,
+    SessionSender, SpawnedPolicy, Trust, WorkerCli,
 };
 use tokio::task::spawn_local;
 
@@ -443,6 +443,10 @@ impl SessionManager {
 
     pub fn send(&self, id: &str, message: &str, images: Vec<ImageUpload>, files: Vec<String>, quiet: bool) -> Result<(), String> {
         self.send_by(id, message, quiet, |session| session.send(message, images, files, quiet))
+    }
+
+    pub fn send_from(&self, id: &str, sender: SessionSender, message: &str) -> Result<(), String> {
+        self.send_by(id, message, false, |session| session.send_from(sender, message))
     }
 
     /// [`send`](Self::send) for what a page's user typed (`Session::send_typed`).

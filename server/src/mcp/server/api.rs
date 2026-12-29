@@ -8,7 +8,7 @@ use futures_util::future::LocalBoxFuture;
 use serde::Serialize;
 use shared::types::{
     AccountInfo, AccountsBrowser, Agent, AgentRole, AppLog, CatalogMod, Dashboard, Effort, FollowMode, LaunchChoice, LibraryAgent, ListSections, MachineKnown, ModAnswer, ModInfo,
-    ModSettings, PermissionDecision, Preferences, PullRequestLink, ResultCheck, RunTune, SessionInfo, SessionOptions, SimulatorApp, SimulatorDevice, SimulatorFold,
+    ModSettings, PermissionDecision, Preferences, PullRequestLink, ResultCheck, RunTune, SessionInfo, SessionOptions, SessionSender, SimulatorApp, SimulatorDevice, SimulatorFold,
     SimulatorSettings, SimulatorSettingsAction, SimulatorState, SpawnedPolicy, Team, TeamError, TeamRun, Trigger, TriggerAuthor, TriggerError, TriggerRun, TuneChange, WorkerCli,
     WorkerInfo,
 };
@@ -221,6 +221,7 @@ pub trait OpenSpaceApi {
     /// what the session said last, "" when nothing yet
     fn last_words(&self, session_id: &str) -> String;
     fn send(&self, session_id: &str, text: &str, caller: &Caller) -> Result<(), String>;
+    fn send_from(&self, session_id: &str, sender: SessionSender, text: &str) -> Result<(), String>;
     /// a bot's words as its relay passes them on
     fn relay(&self, _bot_id: &str, words: &str) -> String {
         words.to_owned()

@@ -169,7 +169,7 @@ export const Composer = memo(function Composer({ session, plan = NO_PLAN, attach
           <ol className="cp-queue__list">
             {queued.map((message) => (
               <li key={message.id} className="cp-queue__item">
-                <span className="cp-queue__text">{message.text}</span>
+                <span className="cp-queue__text">{message.sender ? `${message.sender.name}: ${message.text}` : message.text}</span>
                 {message.images ? <span className="cp-queue__images" title={words.images(message.images)}><ImageIcon />{message.images}</span> : null}
                 {message.files ? <span className="cp-queue__images" title={words.files(message.files)}><FileIcon />{message.files}</span> : null}
                 <Tooltip text={words.edit}>

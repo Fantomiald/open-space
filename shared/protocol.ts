@@ -53,7 +53,7 @@ export interface PlanItem { text: string; status: 'pending' | 'in_progress' | 'c
 export type OfficeEvent =
   /** a message was sent to the session */
   /** a message from the user; `images`: the pictures sent with it, by name under /attachments/; `files`: the other files */
-  | { k: 'start'; text: string; images?: string[]; files?: UploadedFile[]; /** the handoff to another provider, not the user's words */ handoff?: true; /** an external agent's report the thread shows otherwise (an image's): not the user's words either */ quiet?: true }
+  | { k: 'start'; text: string; images?: string[]; files?: UploadedFile[]; /** the handoff to another provider, not the user's words */ handoff?: true; /** an external agent's report the thread shows otherwise (an image's): not the user's words either */ quiet?: true; sender?: SessionSender }
   | { k: 'init'; model: string }
   | { k: 'think'; who: string }
   /** `provider`: said by an agent, in a session that runs on it (absent: Claude) */
@@ -297,7 +297,9 @@ export type LimitChoice = WorkerCli | 'claude' | 'wait' | 'stay' | `account:${st
  */
 export interface LimitQuestion { id: string; account: string; direction: 'away' | 'back'; resetsAt: number | null; sessions: string[]; answer?: LimitChoice; /** the agent that hit its limit, or that is back; absent: Claude */ agent?: WorkerCli }
 
-export interface QueuedMessage { id: string; text: string; /** how many pictures go with it */ images?: number; /** how many other files */ files?: number; /** the thread so far, for a provider taking over (server/coding/src/agents/specs/handoff.rs): sent alone, shown as one line */ handoff?: WorkerCli | 'claude'; /** with `handoff`: who handed over and from which event, told again with the next message if its turn fails */ relay?: { from: 'claude' | WorkerCli; since: number | null }; /** an external agent's report the thread already shows (an image's): sent alone, not shown */ quiet?: true; /** the pictures as kept in the attachments, the files by their upload ids: found again after a restart */ keptImages?: string[]; keptFiles?: string[] }
+export interface SessionSender { id: string; name: string }
+
+export interface QueuedMessage { id: string; text: string; /** how many pictures go with it */ images?: number; /** how many other files */ files?: number; /** the thread so far, for a provider taking over (server/coding/src/agents/specs/handoff.rs): sent alone, shown as one line */ handoff?: WorkerCli | 'claude'; /** with `handoff`: who handed over and from which event, told again with the next message if its turn fails */ relay?: { from: 'claude' | WorkerCli; since: number | null }; /** an external agent's report the thread already shows (an image's): sent alone, not shown */ quiet?: true; /** the pictures as kept in the attachments, the files by their upload ids: found again after a restart */ keptImages?: string[]; keptFiles?: string[]; sender?: SessionSender }
 
 /** A file of any kind the user sent with a message: `id` as uploaded (POST /upload, see server/common/src/files/guard/uploads.rs) */
 export interface UploadedFile { id: string; name: string; size: number }

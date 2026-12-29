@@ -136,6 +136,15 @@ async fn tells_who_sent_a_message() {
     assert_eq!(*api.senders.borrow(), [bot()]);
 }
 
+/// signs what a session writes to another with its name, apart from the words
+#[tokio::test]
+async fn signs_a_message_from_a_session() {
+    let (api, server) = made();
+    *api.sessions.borrow_mut() = vec![fake::session(resting("s1", None)), fake::session(resting("s5", None))];
+    ok(&server, &s1(), "send_message", json!({ "sessionId": "s5", "text": "ready?" })).await;
+    assert_eq!(done(&api), ["send s5 from s1 (s1) ready?"]);
+}
+
 /// passes a bot's words through its relay, and no one else's
 #[tokio::test]
 async fn relays_a_bots_words_only() {

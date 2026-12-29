@@ -5,8 +5,8 @@ use shared::types::{AnswerVersion, AnswerVersions, ConversationPlace, CutReason,
 
 use crate::agents::specs::limit_question::random_id;
 use crate::i18n::st;
-use crate::sessions::session::Session;
 use crate::sessions::session::relay::switchable;
+use crate::sessions::session::{Author, Session};
 
 /// The conversations a session left that are kept, so that they are not offered to be resumed.
 const MAX_LEFT: usize = 100;
@@ -94,7 +94,7 @@ impl Session {
     /// The message `ask` sent again from `place`, on `model`: what it got before is one version, the next answer another.
     /// Refused (too many sessions alive): everything stays as it was.
     pub fn ask_again(&self, ask: &LoggedEvent, place: ConversationPlace, images: Vec<ImageUpload>, restored: Option<u64>, model: &str) -> Result<(), String> {
-        let OfficeEvent::Start { text, files, .. } = &ask.ev else { return Err(st().rewind.gone.to_owned()) };
+        let OfficeEvent::Start { text, files, sender, .. } = &ask.ev else { return Err(st().rewind.gone.to_owned()) };
         let current_model = self.get().info.model.clone();
         let versions = self.get().info.versions.clone().unwrap_or_else(|| AnswerVersions {
             list: vec![AnswerVersion { from: ask.seq, to: Num(0.0), model: current_model, place: self.place(), cut: None, checkpoint: None }],
@@ -113,7 +113,8 @@ impl Session {
         self.go_to_place(place, restored.is_some());
         self.set().info.model = model.to_owned();
         let files = files.iter().flatten().map(|file| file.id.clone()).collect();
-        if let Err(error) = self.deliver(text, images, files, None, None, false) {
+        let author = sender.clone().map_or(Author::User, Author::Session);
+        if let Err(error) = self.deliver(text, images, files, None, None, author) {
             self.record(OfficeEvent::Uncut { of: Num(cut) });
             self.go_to_place(left.place, false);
             self.set().info.model = left.model;
@@ -197,6 +198,7 @@ impl Session {
                     quiet: false,
                     kept_images: Vec::new(),
                     kept_files: Vec::new(),
+                    sender: None,
                 };
                 queued.insert(0, go_on);
             }

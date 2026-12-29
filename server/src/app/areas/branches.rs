@@ -33,7 +33,7 @@ use crate::git::panel::autopilot::{Autopilot, AutopilotDeps, PullRequestPilots};
 use crate::git::panel::{GitPanel, PanelDeps, Writing};
 use crate::git::repo::{done, failed};
 use crate::i18n::st;
-use crate::sessions::session::TurnEnd;
+use crate::sessions::session::{Author, TurnEnd};
 
 /// What is known of a pull request is shown again without a read for this long.
 const PR_FRESH_MS: f64 = 20_000.0;
@@ -149,7 +149,7 @@ impl Server {
         if session.busy() || session.is_preparing() || session.get().stop_request.is_some() || waiting {
             return Err((st().worktree.wait_turn)(&info.name));
         }
-        session.deliver(prompt, Vec::new(), Vec::new(), Some(shown.to_owned()), None, false)?;
+        session.deliver(prompt, Vec::new(), Vec::new(), Some(shown.to_owned()), None, Author::User)?;
         session.publish();
         Ok(())
     }

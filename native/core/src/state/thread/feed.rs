@@ -247,9 +247,12 @@ impl Feed {
         }
         match ev {
             // the thread handed to another provider: its note says so, the text is not the user's
-            Event::Start { text, images, files, handoff, quiet } => {
-                let added = (!handoff && !quiet)
-                    .then(|| self.add(id, at, Kind::User { text: text.clone(), images: images.clone().unwrap_or_default(), files: files.clone().unwrap_or_default() }));
+            Event::Start { text, images, files, handoff, quiet, sender } => {
+                let kind = match sender {
+                    Some(sender) => Kind::Peer { from: sender.name.clone(), text: text.clone(), subagent: None },
+                    None => Kind::User { text: text.clone(), images: images.clone().unwrap_or_default(), files: files.clone().unwrap_or_default() },
+                };
+                let added = (!handoff && !quiet).then(|| self.add(id, at, kind));
                 self.turn_start = self.items.len();
                 added
             }

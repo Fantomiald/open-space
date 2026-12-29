@@ -18,8 +18,8 @@ use shared::lists::session_names::is_numbered_name;
 use shared::lists::tags::{parse_tags_by_hand, stored_tags};
 use shared::types::{
     AccountsBrowser, AnswerVersion, AnswerVersions, BranchStatus, CodeRepo, ContextFill, ConversationPlace, Effort, Handoff, LimitOrigin, Manual, MergeProblem, MergeState, Num,
-    PendingItem, PendingSwitch, PermissionMode, QueuedMessage, Quota, QuotaWindow, Record, Rewound, SessionInfo, SessionResult, SessionState, SlashCommand, SwitchReason, TeamTag,
-    TriggerTag, WorktreeInfo,
+    PendingItem, PendingSwitch, PermissionMode, QueuedMessage, Quota, QuotaWindow, Record, Rewound, SessionInfo, SessionResult, SessionSender, SessionState, SlashCommand,
+    SwitchReason, TeamTag, TriggerTag, WorktreeInfo,
 };
 
 use crate::base::json::{self, Value, as_array, as_json, as_number, as_string};
@@ -451,6 +451,10 @@ fn parse_limit_origin(raw: &Value) -> Option<LimitOrigin> {
     Some(LimitOrigin { agent: agent?, back_at: number_where(back_at, |at| at > 0.0) })
 }
 
+fn parse_sender(raw: &Value) -> Option<SessionSender> {
+    Some(SessionSender { id: said(&raw["id"])?, name: as_string(&raw["name"], "").to_owned() })
+}
+
 fn parse_queue(raw: &Value) -> Option<Vec<QueuedMessage>> {
     let queued: Vec<QueuedMessage> = as_array(raw)
         .iter()
@@ -467,7 +471,7 @@ fn parse_queue(raw: &Value) -> Option<Vec<QueuedMessage>> {
             let names =
                 |key: &str, is_right: fn(&str) -> bool| as_array(&item[key]).iter().filter_map(|name| name.as_str().filter(|name| is_right(name)).map(str::to_owned)).collect();
             let (kept_images, kept_files) = (names("keptImages", is_attachment_name), names("keptFiles", is_upload_id));
-            Some(QueuedMessage { id, text, images, files, handoff, relay, quiet: item["quiet"] == true, kept_images, kept_files })
+            Some(QueuedMessage { id, text, images, files, handoff, relay, quiet: item["quiet"] == true, kept_images, kept_files, sender: parse_sender(&item["sender"]) })
         })
         .collect();
     (!queued.is_empty()).then_some(queued)
