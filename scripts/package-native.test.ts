@@ -1,6 +1,6 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { buildEnv, infoPlist, layOut, isCode, signing, mergeUpdates, missingVariables, devLayout, identity, options, publish } from './package-native.ts';
@@ -233,14 +233,78 @@ test('the program that hears goes without the hardened runtime when signed ad ho
   for (const file of ['snowkite-server', 'libonnxruntime.dylib', 'Snowkite.app']) assert.ok(signing(file, '-').includes('runtime'), file);
 });
 
-test('the Rust steps of the Mac are in its own workflow, the others keep Linux and Windows', () => {
-  const read = (name: string) => readFileSync(path.join(repository, '.github', 'workflows', name), 'utf8');
-  const [mac, others] = [read('mac.yml'), read('ci.yml')];
+/** A workflow of .github/workflows, with the line ends of a Windows checkout made plain. */
+const workflow = (name: string) => readFileSync(path.join(repository, '.github', 'workflows', name), 'utf8').replaceAll('\r\n', '\n');
+/** The lines of one job: from its name to the next one. */
+const job = (text: string, name: string) => new RegExp(`\\n  ${name}:\\n((?:(?: {3}.*)?\\n)*)`).exec(text)?.[1] ?? '';
+
+test('the Rust steps of the Mac are in its own workflows, the others keep Linux and Windows', () => {
+  const [mac, others] = [workflow('mac.yml') + workflow('package-mac.yml'), workflow('ci.yml') + workflow('package.yml')];
   for (const step of ['node scripts/native.ts lint', 'node scripts/native.ts test', 'npm run app', 'SNOWKITE_NATIVE: skip', 'rustup toolchain install']) {
     assert.ok(mac.includes(step), step);
     assert.ok(others.includes(step), step);
   }
   assert.doesNotMatch(others, /macos/);
+});
+
+test('check and native jobs keep only the outside libraries, saved by main alone, with the speech libraries built again', () => {
+  for (const file of ['ci.yml', 'mac.yml']) {
+    for (const [name, workspaces] of [['check', 'workspaces: server\n'], ['native', 'workspaces: |\n            server\n            native\n']]) {
+      const steps = job(workflow(file), name);
+      const at = `${file} ${name}`;
+      assert.ok(steps.includes('uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3\n'), at);
+      assert.ok(steps.includes(workspaces), at);
+      assert.ok(steps.includes("save-if: ${{ github.ref == 'refs/heads/main' }}\n"), at);
+      assert.ok(steps.includes('cache-bin: false\n'), at);
+      // the restore leaves empty lib/ folders, which scripts/speech-engines.mjs would take as fetched
+      assert.match(steps, /cache-bin: false\n(?:\s*#.*\n)*\s*- run: rm -rf server\/target\/speech server\/target\/sherpa-onnx-prebuilt\n\s*shell: bash\n/, at);
+      // the save drops the libraries its build script copied beside the programs, and keeps the note that it has run
+      assert.match(steps, /shell: bash\n(?:\s*#.*\n)*\s*- run: cargo clean --manifest-path server\/Cargo\.toml -p sherpa-onnx-sys\n/, at);
+    }
+    assert.doesNotMatch(workflow(file), /actions\/cache|npm run app/, file);
+  }
+});
+
+const PACKAGING = ['package.yml', 'package-mac.yml'];
+
+test('installers are made on main, on release tags, by hand and for pull requests that touch packaging', () => {
+  const lists = PACKAGING.map((file) => {
+    const text = workflow(file);
+    assert.match(text, /\n {2}push:\n {4}branches: \[main\]\n {4}tags: \['v\*'\]\n {2}pull_request:\n {4}paths:\n/, file);
+    assert.match(text, /\n {2}workflow_dispatch:\n/, file);
+    assert.doesNotMatch(text, /actions\/cache|rust-cache/, file);
+    const listed = [...(/\n {4}paths:\n((?: {6}.*\n)+)/.exec(text)?.[1] ?? '').matchAll(/- '(.+)'/g)].map((found) => found[1]);
+    for (const pattern of listed) {
+      const found = globSync(pattern, { cwd: repository, exclude: ['**/target', '**/node_modules'] });
+      assert.notEqual(found.length, 0, `${file}: ${pattern} names no file`);
+    }
+    assert.ok(listed.includes(`.github/workflows/${file}`), `${file} does not list itself`);
+    return listed.filter((each) => !each.startsWith('.github/'));
+  });
+  assert.ok(lists[0].length > 0);
+  assert.deepEqual(lists[0], lists[1]);
+});
+
+test('the Mac makes no installer for a release commit, but does for its tag', () => {
+  assert.ok(job(workflow('package-mac.yml'), 'package').includes(
+    "if: ${{ startsWith(github.ref, 'refs/tags/') || !startsWith(github.event.head_commit.message, 'Snowkite ') }}\n"));
+});
+
+test('only the installers of a pull request are built with the faster release setting', () => {
+  for (const file of PACKAGING) {
+    assert.match(workflow(file), new RegExp([
+      "if: github\\.event_name == 'pull_request'",
+      'shell: bash',
+      'run: \\|',
+      'echo CARGO_PROFILE_RELEASE_LTO=off >> "\\$GITHUB_ENV"',
+      'echo CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 >> "\\$GITHUB_ENV"',
+      '- run: npm run app',
+    ].join('\\n\\s*')), file);
+    assert.equal(workflow(file).match(/CARGO_PROFILE/g)?.length, 2, file);
+  }
+  for (const file of ['release-programs.yml', 'server-release.yml']) assert.doesNotMatch(workflow(file), /CARGO_PROFILE/, file);
+  const shipped = readFileSync(path.join(repository, 'server', 'Cargo.toml'), 'utf8');
+  assert.match(shipped, /^lto = true\r?\ncodegen-units = 1$/m);
 });
 
 /** Runs `publish` with a stand-in `gh` that records what it is asked. */

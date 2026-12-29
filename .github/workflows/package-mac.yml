@@ -1,0 +1,77 @@
+name: Installateurs Mac
+
+# The app's dmg and zip, signed ad hoc: native/package/README.md. Apart from package.yml, as mac.yml is from ci.yml.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    paths:
+      - '.cargo/**'
+      - 'electron-builder.yml'
+      - 'LICENSE'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'vite.config.ts'
+      - 'native/package/**'
+      - 'native/**/Cargo.toml'
+      - 'native/Cargo.lock'
+      - 'native/.cargo/**'
+      - 'native/NOTICES.md'
+      - 'native/app/build.rs'
+      - 'native/app/src/desktop/**'
+      - 'server/**/Cargo.toml'
+      - 'server/Cargo.lock'
+      - 'server/dictation/**'
+      - 'scripts/package-native.ts'
+      - 'scripts/server.ts'
+      - 'scripts/native.ts'
+      - 'scripts/release-programs.ts'
+      - 'scripts/speech-engines.mjs'
+      - 'scripts/build-cache.ts'
+      - 'scripts/pwa.ts'
+      - 'scripts/bench/seed.ts'
+      - '.github/workflows/package-mac.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  package:
+    # a release commit is built once, from its tag
+    if: ${{ startsWith(github.ref, 'refs/tags/') || !startsWith(github.event.head_commit.message, 'Snowkite ') }}
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Rust
+        run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
+      # an installer made to try a pull request builds faster; a release keeps the setting of Cargo.toml. Not `env:` with an
+      # empty value: cargo would read the empty string
+      - name: A lighter release build for a pull request
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          echo CARGO_PROFILE_RELEASE_LTO=off >> "$GITHUB_ENV"
+          echo CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 >> "$GITHUB_ENV"
+      - run: npm run app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ runner.os }}
+          path: |
+            release/native/*/*.zip
+            release/native/*/*.dmg
+            release/native/*/*.blockmap
+            release/native/*/latest*.yml
