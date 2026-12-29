@@ -141,7 +141,7 @@ impl ShellRunner for Shell {
         shell.current_dir(cwd).env_clear().envs(&self.environment).envs(&options.env).stdin(stdin).stdout(Stdio::piped()).stderr(Stdio::piped());
         let file = shell.as_std().get_program().to_string_lossy().into_owned();
         // a process group of its own, so a timeout stops what the command started too
-        let task = match process_tree::spawn(shell) {
+        let task = match process_tree::spawn_bound(shell) {
             Ok((child, tree)) => spawn_local(follow(Started { child, tree, at: started, input: options.input, limit: options.timeout.unwrap_or(TIMEOUT), is_script }, stops)),
             Err(error) => {
                 let why = format!("Error: spawn {file}: {error}");

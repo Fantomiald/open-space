@@ -116,7 +116,7 @@ impl ClaudeProcess {
         let (program, args) = claude_command(&binary.path, build_claude_args(launch));
         let mut command = Command::new(&program);
         command.args(args).current_dir(&launch.cwd).env_clear().envs(env).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        let spawned = process_tree::spawn(command);
+        let spawned = process_tree::spawn_bound(command);
         let inner = |input, tree, stderr| {
             Rc::new(Inner { input: RefCell::new(input), tree, gone: watch::Sender::new(false), requests: Cell::new(0), replies: RefCell::default(), stderr: RefCell::new(stderr) })
         };
