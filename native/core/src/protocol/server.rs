@@ -202,6 +202,24 @@ pub enum Message {
         error: Option<String>,
         machine: Option<String>,
     },
+    PointedElement {
+        session_id: String,
+        #[serde(default)]
+        lane: u64,
+        #[serde(default)]
+        pick: bool,
+        element: Option<PageElement>,
+    },
+    ProjectCommands {
+        session_id: String,
+        #[serde(default)]
+        commands: Vec<ProjectCommand>,
+    },
+    DevServers {
+        #[serde(default)]
+        servers: Vec<DevServer>,
+        machine: Option<String>,
+    },
     TerminalOutput {
         terminal_id: String,
         #[serde(default)]

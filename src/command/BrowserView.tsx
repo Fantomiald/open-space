@@ -11,8 +11,10 @@ import { fileUrl, homeOf } from '../state/machines.ts';
 import { formatClock } from '../lib/format.ts';
 import { NodeText, RecheckButton } from './AgentCatalog.tsx';
 import { useCan } from './useCan.ts';
+import { pictureFile, usePointing } from '../state/pointing.ts';
+import { useQuotes } from '../state/quotes.ts';
 import { useSessions } from '../state/sessions.ts';
-import { MoreIcon, PhoneIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, CursorIcon, GlobeIcon, PipIcon, PowerIcon, RefreshIcon } from './Icons.tsx';
+import { MoreIcon, PhoneIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, CursorIcon, GlobeIcon, PipIcon, PointIcon, PowerIcon, RefreshIcon } from './Icons.tsx';
 import { AwayNote, useReach } from './MachineBadge.tsx';
 import { BrowserKeys, closePhoneKeyboard, type KeysHandle, typesInBrowser } from './BrowserKeys.tsx';
 import { MenuButton, PreviewBar } from './PreviewBar.tsx';
@@ -21,6 +23,8 @@ import { EmptyState } from './PrefsRow.tsx';
 const BUTTONS = ['left', 'middle', 'right'] as const;
 /** pointer moves sent at most this often: enough for hovers, without flooding the socket */
 const MOVE_EVERY_MS = 40;
+/** how long an answer about the element under the pointer is waited for before asking again */
+const ANSWER_MS = 1000;
 
 /** Who works in a browser and with which Playwright tool: its view outlines the page and shows its cursor. */
 export interface Driver { name: string; tool: string }
@@ -90,7 +94,7 @@ export function FormatSwitch({ session, lane, format }: { session: SessionInfo; 
  * The session's browsers in place of its thread: its own, and one per tester it launched (a sub-agent with a browser of
  * its own), picked above the page. Its own is shown unless the user picks another.
  */
-export function BrowserView({ session }: { session: SessionInfo }) {
+export function BrowserView({ session, message }: { session: SessionInfo; message?: MessageField }) {
   const lanes = useLanes(session);
   const chosen = useSessions((s) => s.browserLanes[session.id] ?? 0);
 
@@ -103,7 +107,7 @@ export function BrowserView({ session }: { session: SessionInfo }) {
     </>
   );
   if (lane === CHROME_LANE) return <ChromePane session={session}>{picker}</ChromePane>;
-  return <BrowserPane key={lane} session={session} lane={lane}>{picker}</BrowserPane>;
+  return <BrowserPane key={lane} session={session} lane={lane} message={message}>{picker}</BrowserPane>;
 }
 
 /**
@@ -169,7 +173,31 @@ function NodeNote({ session, lane }: { session: SessionInfo; lane: number }) {
 }
 
 /** One browser of the session with its address bar, its tabs and the page. */
-function BrowserPane({ session, lane, children }: { session: SessionInfo; lane: number; children: ReactNode }) {
+/** The message being written where the browser is shown, to which an element of its page is joined. */
+export interface MessageField { field: string; attach: (file: File) => number | undefined }
+
+function usePicked(session: SessionInfo, lane: number, message: MessageField | undefined) {
+  const id = browserId(session.id, lane);
+  const picked = usePointing((s) => (s.picked?.browser === id ? s.picked : null));
+  const written = useRef(message);
+  useEffect(() => { written.current = message; });
+  useEffect(() => () => { if (usePointing.getState().browser === id) usePointing.getState().stop(); }, [id]);
+  useEffect(() => {
+    if (!picked) return;
+    usePointing.getState().taken();
+    const { element } = picked;
+    const { toast, fillDraft } = useSessions.getState();
+    const to = written.current;
+    if (!to) return;
+    if (!element?.text) { toast('error', t.session.browser.pointedNothing); return; }
+    const file = pictureFile(element, t.session.browser.elementPicture);
+    const picture = file ? to.attach(file) : undefined;
+    useQuotes.getState().quote(to.field, { text: element.text, element: element.label, ...(picture !== undefined && { picture }) });
+    fillDraft(to.field, '');
+  }, [picked]);
+}
+
+function BrowserPane({ session, lane, message, children }: { session: SessionInfo; lane: number; message: MessageField | undefined; children: ReactNode }) {
   const send = useSessions((s) => s.send);
   const browser = useSessions((s) => s.browsers[browserId(session.id, lane)]);
   const available = useSessions((s) => homeOf(s, session).browserAvailable);
@@ -183,6 +211,10 @@ function BrowserPane({ session, lane, children }: { session: SessionInfo; lane: 
   // a linked phone watches the page, it does not drive the browser (server/src/devices/linked/device_scope.rs)
   const drives = useCan('browser', session);
   const pagesOpen = browser?.tabs ?? [];
+  const points = useCan('pointElement', session) && !!message;
+  const pointing = usePointing((s) => s.browser === browserId(session.id, lane));
+  const { start: startPointing, stop: stopPointing } = usePointing.getState();
+  usePicked(session, lane, message);
 
   return (
     <section className="cp-panel-view cp-browser" aria-label={words.label}>
@@ -206,6 +238,7 @@ function BrowserPane({ session, lane, children }: { session: SessionInfo; lane: 
           />
         </form>
         </>}
+        {points && <button type="button" className="cp-icon-button" data-size="small" aria-label={words.point} title={words.point} aria-pressed={pointing} disabled={!tab || tab.url === 'about:blank'} onClick={() => (pointing ? stopPointing() : startPointing(browserId(session.id, lane)))}><PointIcon /></button>}
         {pagesOpen.length > 1 && <MenuButton label={words.tabs} icon={<span className="cp-browser__count">{pagesOpen.length}</span>} items={[
           ...pagesOpen.map((each) => ({ label: tabTitle(each.title), icon: <GlobeIcon />, checked: each.id === browser?.active, run: () => act({ kind: 'tab', id: each.id }) })),
           ...(tab ? [{ label: words.closeTab(tabTitle(tab.title)), icon: <CloseIcon />, apart: true, run: () => act({ kind: 'closeTab', id: tab.id }) }] : []),
@@ -229,6 +262,7 @@ function BrowserPane({ session, lane, children }: { session: SessionInfo; lane: 
  */
 export function BrowserScreen({ session, lane }: { session: SessionInfo; lane: number }) {
   const driver = useDriver(session, lane);
+  const pointing = usePointing((s) => s.browser === browserId(session.id, lane));
   const cursorShown = useSessions((s) => s.preferences.agentCursor);
   const send = useSessions((s) => s.send);
   const browser = useSessions((s) => s.browsers[browserId(session.id, lane)]);
@@ -414,7 +448,8 @@ export function BrowserScreen({ session, lane }: { session: SessionInfo; lane: n
               onContextMenu={(event) => event.preventDefault()}
             >
               <img key={stream} ref={picture} className="cp-browser__picture" src={fileUrl(session.id, `/browser/${session.id}/view?lane=${lane}&v=${stream}`)} alt={tab?.title ?? ''} draggable={false} />
-              {driver && cursorShown && <DriverOverlay driver={driver} browser={browser} />}
+              {driver && cursorShown && !pointing && <DriverOverlay driver={driver} browser={browser} />}
+              {pointing && <PointingOverlay session={session} lane={lane} browser={browser} at={point} />}
             </div>
             {typingHere && !!navigator.clipboard?.readText && <button type="button" className="cp-button cp-browser__paste" onMouseDown={(event) => event.preventDefault()} onClick={paste}>{words.paste}</button>}
             {zoom.scale > 1 && <button type="button" className="cp-button cp-browser__unzoom" aria-label={words.resetZoom} title={words.resetZoom} onClick={() => setZoom(NO_ZOOM)}>{Math.round(zoom.scale * 100)} %</button>}
@@ -423,6 +458,45 @@ export function BrowserScreen({ session, lane }: { session: SessionInfo; lane: n
             {browser && (!tab || tab.url === 'about:blank') && <div className="cp-browser__blank"><EmptyState halo="calm" icon={<GlobeIcon />} title={words.blankTitle} text={words.blankText} /></div>}
           </>
       )}
+    </div>
+  );
+}
+
+/** Over the page while an element is pointed at: the one under the pointer is outlined, a click picks it, Escape gives up. */
+function PointingOverlay({ session, lane, browser, at }: { session: SessionInfo; lane: number; browser: BrowserState | undefined; at: (event: { clientX: number; clientY: number }) => { x: number; y: number } | null }) {
+  const over = usePointing((s) => s.over);
+  const size = browser?.size ?? FORMATS[browser?.format ?? 'desktop'];
+  const last = useRef(0);
+  useEffect(() => {
+    const leave = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      usePointing.getState().stop();
+    };
+    window.addEventListener('keydown', leave, true);
+    return () => window.removeEventListener('keydown', leave, true);
+  }, []);
+  const ask = (event: PointerEvent<HTMLDivElement>, pick: boolean) => {
+    event.stopPropagation();
+    const now = event.timeStamp;
+    if (!pick && (usePointing.getState().asking ? now - last.current < ANSWER_MS : now - last.current < MOVE_EVERY_MS)) return;
+    const point = at(event);
+    if (!point) return;
+    last.current = now;
+    usePointing.getState().asked();
+    useSessions.getState().send({ t: 'pointElement', sessionId: session.id, lane, ...point, pick });
+  };
+  const box = over?.box;
+  return (
+    <div className="cp-browser__pointing" onPointerDown={(event) => { event.preventDefault(); event.stopPropagation(); }} onPointerMove={(event) => ask(event, false)} onPointerUp={(event) => ask(event, true)}>
+      <div className="cp-browser__stage" style={{ '--ratio': size.width / size.height } as CSSProperties}>
+        {box && (
+          <div className="cp-browser__element" data-low={box.y < 0.05 || undefined} style={{ '--x': `${box.x * 100}%`, '--y': `${box.y * 100}%`, '--width': `${box.width * 100}%`, '--height': `${box.height * 100}%` } as CSSProperties}>
+            <span>{over.label}</span>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

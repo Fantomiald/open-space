@@ -3,6 +3,7 @@
 // read again when the window style changes. The panel's background is the one it really shows (a translucent token
 // laid over what is behind it); the ANSI colours are a set tuned for a dark background or one for a light background,
 // picked by its luminance. On a dark one, the tones of tokens.css take over red, green, yellow, blue and magenta.
+import type { ISearchDecorationOptions } from '@xterm/addon-search';
 import type { ITheme } from '@xterm/xterm';
 
 type Ansi = Required<Pick<ITheme, 'black' | 'red' | 'green' | 'yellow' | 'blue' | 'magenta' | 'cyan' | 'white' | 'brightBlack' | 'brightRed' | 'brightGreen' | 'brightYellow' | 'brightBlue' | 'brightMagenta' | 'brightCyan' | 'brightWhite'>>;
@@ -160,3 +161,14 @@ export function terminalTheme(panel: Element | null = null): ITheme {
 
 /** The code font of the page (--font-mono, as the code editor's). */
 export const terminalFont = () => getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim() || FALLBACK_FONT;
+
+export function searchLook(panel: Element | null): { theme: ITheme; decorations: ISearchDecorationOptions } {
+  const theme = terminalTheme(panel);
+  const ground = parseColor(theme.background ?? NIGHT) ?? (parseColor(NIGHT) as Rgba);
+  const accent = hexOf(parseColor(theme.cursor ?? '') ?? ground);
+  const soft = hexOf(over(parseColor(theme.selectionBackground ?? '') ?? ground, ground));
+  return {
+    theme: { ...theme, selectionBackground: accent, selectionInactiveBackground: accent, selectionForeground: hexOf(ground) },
+    decorations: { matchBackground: soft, matchOverviewRuler: soft, activeMatchBackground: accent, activeMatchColorOverviewRuler: accent },
+  };
+}

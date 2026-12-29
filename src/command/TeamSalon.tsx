@@ -240,7 +240,7 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
   const shownView = split && chosenView === 'thread' ? 'flow' : chosenView;
   const sideContent = shownView === 'changes' ? <GitPanel session={lead} />
     : shownView === 'files' ? <FilesView session={lead} />
-    : shownView === 'browser' ? <BrowserView session={lead} />
+    : shownView === 'browser' ? <BrowserView session={lead} {...(writes ? { message: { field: runDraft(run.id), attach: (file: File) => attachments.add([file])[0] } } : {})} />
     : shownView === 'simulator' ? <SimulatorView session={lead} onFiles={() => showPanel('files')} {...(writes ? { onCapture: (file: File) => attachments.add([file]), onAsk: (text: string) => fillDraft(runDraft(run.id), text) } : {})} />
     : shownView === 'pages' ? <PagesView session={lead} pages={pages} />
     : <RunFlowView sessionId={sessionId} upright={split} />;

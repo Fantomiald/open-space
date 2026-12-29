@@ -3,6 +3,8 @@
 
 use rune::{Color, Cursor, El, ScrollSpec, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
+use snowkite_core::protocol::Session;
+use snowkite_core::state::State;
 use snowkite_core::state::desk::PanelView;
 use snowkite_core::state::thread::feed::{Subagent, SubagentStatus};
 use snowkite_core::words::t;
@@ -14,7 +16,7 @@ use crate::icons::marks::MarkSize;
 use crate::kit::buttons::icon_button;
 use crate::kit::digits;
 use crate::kit::over::Popover;
-use crate::screens::shared::marks::session_face;
+use crate::screens::shared::marks::{can, session_face};
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
@@ -167,6 +169,12 @@ pub(super) fn git(app: &Snowkite, id: &str, looks: Looks) -> Option<El> {
     Some(headless::Button::new(body).label(said).expanded(on).on_press(press).build())
 }
 
+/// The project's commands may be run from here: the session's computer has a terminal, and lets this one ask.
+fn runs(app: &Snowkite, session: &Session) -> bool {
+    let (store, machine) = (&app.state.store, session.machine.as_deref());
+    (machine.is_some() || app.state.workspace.tabs.available()) && can(store, "projectCommands", machine)
+}
+
 /// The other tools, in a list, with a point on the button while one is at work or asks for something, or once a page came
 /// that was not seen.
 pub(super) fn list(app: &Snowkite, id: &str, layer: &mut Vec<El>) -> El {
@@ -191,6 +199,10 @@ pub(super) fn list(app: &Snowkite, id: &str, layer: &mut Vec<El>) -> El {
     let button = icon_button(format!("tools-{id}"), name, icon).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         if let Some(window) = app.session_window.window(&pressed) {
             window.fresh = false;
+        }
+        if !on && find(app, &pressed).is_some_and(|session| runs(app, session)) {
+            let (_, effects) = app.state.edit(|State { workspace, store, .. }, effects| workspace.tabs.ask_commands(&pressed, store, effects));
+            app.apply(effects, tx);
         }
         open(app, &pressed, (!on).then_some(Opened::Tools), tx);
     });
@@ -219,7 +231,24 @@ pub(super) fn list(app: &Snowkite, id: &str, layer: &mut Vec<El>) -> El {
                 tabs::open(app, &session, view.clone(), lane, tx);
             }))
         };
-        all.into_iter().filter_map(line).collect()
+        let mut lines: Vec<El> = all.into_iter().filter_map(line).collect();
+        let offered = if runs(app, session) { app.state.workspace.tabs.commands(id) } else { &[] };
+        if !offered.is_empty() {
+            lines.push(el().w_full().h(1.0).my(6.0).shrink_by(0.0).fill(c.tint_2));
+        }
+        lines.extend(offered.iter().map(|command| {
+            let runs = app.state.workspace.tabs.runs(id, &command.name);
+            let (detail, tone) = if runs { (words.runs.to_owned(), Some((c.working, c.text_muted))) } else { (command.command.clone(), None) };
+            let icon = icons::sized(icons::play(), sizes::ICON_SM).color(c.text_muted);
+            let line = Line { key: format!("tools-{id}-run-{}", command.name), icon, label: command.name.clone(), detail, tone };
+            let (session, command) = (id.to_owned(), command.clone());
+            line.build(theme, move |app, tx| {
+                open(app, &session, None, tx);
+                let (_, effects) = app.state.edit(|State { workspace, store, .. }, effects| workspace.tabs.run_command(&session, &command, store, effects));
+                app.apply(effects, tx);
+            })
+        }));
+        lines
     };
     with_list(app, id, Opened::Tools, words.tools, button, lines, layer)
 }

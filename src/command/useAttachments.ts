@@ -45,14 +45,20 @@ export function useAttachments(key?: string, machine = machineOf(key ?? '') ?? u
   counts.current = { images: items.filter((item) => item.kind === 'image').length, files: items.filter((item) => item.kind === 'file').length };
 
   const place = useCallback((item: Attachment) => setItems((list) => [...list, item].sort((a, b) => a.id - b.id)), []);
+  const remove = useCallback((id: number) => setItems((list) => list.filter((item) => {
+    if (item.id === id) release(item);
+    return item.id !== id;
+  })), []);
   useEffect(() => {
     if (!key) return;
     const late = filesOf(key);
     setItems((list) => withLate(list, late));
-    return showField(key, { place, underWay: setPreparing });
-  }, [key, place]);
+    return showField(key, { place, remove, underWay: setPreparing });
+  }, [key, place, remove]);
 
-  const add = useCallback((files: readonly File[]) => {
+  /** Gives the numbers of the pictures taken. */
+  const add = useCallback((files: readonly File[]): number[] => {
+    const taken: number[] = [];
     if (key) useSessions.getState().keepTab(key);
     const words = t.composer.attachments;
     // numbered now, so the files stay in the order they were added whichever is ready first
@@ -70,6 +76,7 @@ export function useAttachments(key?: string, machine = machineOf(key ?? '') ?? u
     if (pictures.length > pictureRoom) toast('error', words.tooMany(MAX_IMAGES));
     for (const file of pictures.slice(0, pictureRoom)) {
       const id = ++nextId;
+      taken.push(id);
       // a picture the browser can't decode (a camera RAW like .dng) still goes, as a file
       const asFile = () => fileOf(file, id, machine);
       settle(prepareImage(file).then((upload): Attachment => ({ id, kind: 'image', name: file.name || words.screenshotName, preview: URL.createObjectURL(file), upload }), asFile), file.name);
@@ -81,6 +88,7 @@ export function useAttachments(key?: string, machine = machineOf(key ?? '') ?? u
       const id = ++nextId;
       settle(fileOf(file, id, machine), file.name);
     }
+    return taken;
   }, [toast, machine, key, place]);
 
   // the computer picked changed: what another one has is sent to this one, and the message waits for it
@@ -101,11 +109,6 @@ export function useAttachments(key?: string, machine = machineOf(key ?? '') ?? u
         .finally(() => sending.current.delete(going));
     }
   }, [moving, machine, reachable, toast]);
-
-  const remove = useCallback((id: number) => setItems((list) => list.filter((item) => {
-    if (item.id === id) release(item);
-    return item.id !== id;
-  })), []);
 
   const clear = useCallback(() => setItems((list) => { for (const item of list) release(item); return []; }), []);
   /** Takes out what left with a message, even once the field that sent it is gone. */

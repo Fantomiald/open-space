@@ -73,6 +73,12 @@ const PHONE_WIDTH = 768;
 /** The format the shown page looks like: its agent may have resized it since the one picked. */
 export const shownFormat = (state: BrowserState): BrowserFormat => (state.size ? (state.size.width < PHONE_WIDTH ? 'mobile' : 'desktop') : state.format);
 
+/** Where an element is in the picture of its page, as fractions of it. */
+export interface ElementBox { x: number; y: number; width: number; height: number }
+
+/** An element of a page the user points at; once picked, `text` for the agent (the page's words as data) and its `picture` (JPEG, base64). */
+export interface PageElement { label: string; box: ElementBox; text?: string; picture?: string }
+
 export type BrowserAction =
   | { kind: 'open' }
   | { kind: 'navigate'; url: string }

@@ -28,4 +28,23 @@ pub struct TerminalTab {
     pub title: String,
     pub exit_code: Option<i64>,
     pub shell: Option<ShellFamily>,
+    /// the project's command it runs, by its name
+    pub run: Option<String>,
+}
+
+/// A command a project offers to run in a terminal tab.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProjectCommand {
+    pub name: String,
+    pub command: String,
+}
+
+/// A server a session's own programs listen with.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DevServer {
+    pub session_id: String,
+    pub port: u16,
+    pub name: String,
 }

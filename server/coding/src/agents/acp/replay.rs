@@ -146,6 +146,7 @@ pub fn play(recording: Vec<Value>) -> (Transport, Played) {
     let (kill, killed) = oneshot::channel::<()>();
     let kill = RefCell::new(Some(kill));
     let transport = Transport {
+        pid: None,
         reader: Box::new(reader),
         writer: Box::new(writer),
         exited: exited(async {
