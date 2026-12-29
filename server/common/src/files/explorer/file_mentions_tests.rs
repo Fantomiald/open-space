@@ -133,3 +133,43 @@ async fn keeps_what_git_said_before_it_stopped_answering() {
     );
     assert_eq!(git_files(tokio::process::Command::new(root.join("no-such-git")), &root, Duration::from_secs(1)).await, None);
 }
+
+#[tokio::test]
+async fn finds_files_without_their_folders() {
+    let trees = trees();
+    let finder = PathFinder::new(Duration::from_secs(5));
+    let found = finder.find_files(&trees.repo, "", &nothing_closed).await;
+    assert!(!found.is_empty() && found.iter().all(|entry| !entry.folder), "{found:?}");
+    assert_eq!(finder.find_files(&trees.repo, "util", &nothing_closed).await, [PathEntry { path: "src/lib/util.ts".into(), folder: false }]);
+}
+
+#[tokio::test]
+async fn finds_a_text_in_the_files_of_a_folder_with_or_without_git() {
+    let trees = trees();
+    for root in [&trees.repo, &trees.plain] {
+        put(root.join("src/app.ts"), "import x;\n\n\tconst Total = été;\n");
+        put(root.join("src/total.bin"), "total\0");
+        put(root.join("node_modules/pkg/index.js"), "total");
+        let finder = PathFinder::new(Duration::from_secs(5));
+        let found = finder.search(root, "total", &nothing_closed).await;
+        let listed: Vec<_> = found.matches.iter().map(|each| (each.path.as_str(), each.line.0, each.text.as_str(), each.start.0, each.length.0)).collect();
+        assert_eq!((listed, found.more), (vec![("src/app.ts", 3.0, "const Total = été;", 6.0, 5.0)], false));
+        assert_eq!(finder.search(root, "ETE;", &nothing_closed).await.matches.len(), 1);
+        assert!(finder.search(root, "t", &nothing_closed).await.matches.is_empty());
+        let closed = |real: &Path| real.ends_with("app.ts");
+        assert!(finder.search(root, "total", &closed).await.matches.is_empty());
+    }
+    // a link that leads out of the folder, a file .gitignore leaves out
+    put(trees.repo.join("debug.log"), "secret");
+    let finder = PathFinder::new(Duration::from_secs(5));
+    assert!(finder.search(&trees.repo, "secret", &nothing_closed).await.matches.is_empty());
+}
+
+#[tokio::test]
+async fn stops_at_enough_places_and_says_there_are_more() {
+    let trees = trees();
+    put(trees.repo.join("many.txt"), &"total\n".repeat(50));
+    let finder = PathFinder::new(Duration::from_secs(5));
+    let found = finder.search(&trees.repo, "total", &nothing_closed).await;
+    assert_eq!((found.matches.len(), found.more), (20, true));
+}

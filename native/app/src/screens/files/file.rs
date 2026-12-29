@@ -1,8 +1,10 @@
 //! The open file: where it is, what can be done with it, then its text, its preview or why there is none.
 
+use std::rc::Rc;
+
 use rune::{Cx, El, TextStyle, Tx, col, el, row, text};
 use snowkite_core::help::format::{Locale, size};
-use snowkite_core::protocol::Unreadable;
+use snowkite_core::protocol::{OpenedFile, Unreadable};
 use snowkite_core::state::workspace::files::{Keep, OpenFile, Preview as Kind, preview_of};
 use snowkite_core::words::t;
 
@@ -10,6 +12,7 @@ use super::tree::{dirty_dot, kind_icon, reveal_words, show};
 use super::{View, act, editor, explorer, may, reveal};
 use crate::kit::shown::{kbd, skeleton};
 use crate::kit::{Button, Tone, digits, icon_button};
+use crate::screens::menus::editor_button;
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
@@ -119,6 +122,14 @@ fn head(app: &Snowkite, id: &str, file: &OpenFile, svg: bool, as_code: bool, nar
     }
     if file.disk.not_utf8 {
         line = line.child(text(words.not_utf8).font(sizes::SMALL).color(c.text_muted).help(words.not_utf8_title));
+    }
+    if !file.loading && file.disk.unreadable != Some(Unreadable::Missing) {
+        let (of, path) = (id.to_owned(), path.clone());
+        let opened = move |app: &Snowkite| {
+            let editor = app.files.views.get(&of).and_then(|view| view.editor.as_ref()).filter(|editor| editor.path == path);
+            OpenedFile { root: None, path: path.clone(), line: editor.map(|editor| editor.line() as u64) }
+        };
+        line = line.children(editor_button(app, &format!("files-{id}-editor"), id, Rc::new(opened)));
     }
     if file.saving {
         return line.child(text(words.saving).font(sizes::SMALL).color(c.text_muted).role("status"));

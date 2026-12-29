@@ -835,3 +835,23 @@ fn folders_allowed_later_are_asked_for_again() {
     desk.rests();
     assert_eq!(desk.asked("directories"), [json!({ "t": "directories" })]);
 }
+
+#[test]
+fn a_request_for_a_ticket_starts_a_session_that_keeps_it_unless_it_is_taken_off() {
+    let ticket = || snowkite_core::protocol::Ticket { key: "PROJ-3".into(), title: "Round".into(), url: "https://a.b/PROJ-3".into() };
+    let ask = |desk: &mut Desk| {
+        let draft = NewSessionDraft { command: Some("Fix it".into()), ticket: Some(ticket()), ..Default::default() };
+        desk.act(|app, tx| app.act(tx, |desk| desk.open_new_session(Some(draft))));
+    };
+    let mut desk = Desk::new(hello(json!({})));
+    ask(&mut desk);
+    assert!(desk.shows("launcher-ticket"));
+    desk.key(Key::Enter);
+    assert_eq!(desk.asked("create").last().unwrap()["options"]["ticket"]["key"], "PROJ-3");
+    let mut desk = Desk::new(hello(json!({})));
+    ask(&mut desk);
+    desk.click("launcher-ticket");
+    assert!(!desk.shows("launcher-ticket"));
+    desk.key(Key::Enter);
+    assert!(desk.asked("create").last().unwrap()["options"].get("ticket").is_none());
+}

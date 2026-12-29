@@ -117,6 +117,8 @@ pub enum ClientMessage {
     },
     SuggestRoots,
     Forges,
+    /// the pull requests and issues of every repository that wait for the user
+    Work,
     CheckSetup,
     TestNotification,
     PullRequest {
@@ -274,6 +276,8 @@ pub enum ClientMessage {
     OpenIn {
         session_id: String,
         target: OpenTarget,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        file: Option<OpenedFile>,
     },
     /// in a session's folder (`session_id`), or in a folder of the launcher (`cwd`)
     FindPaths {
@@ -285,6 +289,14 @@ pub enum ClientMessage {
         cwd: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         machine: Option<String>,
+        /// without the folders
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        files_only: bool,
+    },
+    SearchText {
+        id: Num,
+        query: String,
+        session_id: String,
     },
     Tune {
         session_id: String,
@@ -927,6 +939,12 @@ pub enum OwnMessage {
     Forges {
         forges: Vec<ForgeStatus>,
     },
+    /// `forges`: those read, or that could not be
+    WorkItems {
+        items: Vec<WorkItem>,
+        forges: Vec<Forge>,
+        failed: Vec<WorkFailure>,
+    },
     Terminals {
         choices: Vec<TerminalChoice>,
     },
@@ -1098,6 +1116,14 @@ pub enum OwnMessage {
         id: Num,
         query: String,
         paths: Vec<PathEntry>,
+    },
+    /// where the files of a session's folder hold the query
+    TextFound {
+        id: Num,
+        session_id: String,
+        query: String,
+        matches: Vec<TextPlace>,
+        more: bool,
     },
     Costs {
         report: CostReport,

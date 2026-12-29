@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::{PullRequestState, is_false};
+use super::{Forge, PullRequestState, is_false};
 
 /// How a pull request merges; the empty word is what the repository says (`Preferences.gitMerge`).
 pub use shared::types::MergeMethod;
@@ -46,6 +46,9 @@ pub struct GitCommit {
 pub struct GitRemote {
     pub host: String,
     pub repo: String,
+    /// on another forge than GitHub
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub forge: Option<Forge>,
 }
 
 /// What the autopilot may do, on or off.

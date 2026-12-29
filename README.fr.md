@@ -186,7 +186,7 @@ Les paquets sont dans `release/native/`: un `.dmg` et un `.zip` sur macOS (sign�
 
 - Le serveur n'écoute que sur `127.0.0.1` et refuse tout navigateur sans son cookie. Un téléphone n'y accède qu'une fois lié.
 - Les sessions ne travaillent que dans les dossiers autorisés. Un dossier dont les réglages lancent du code (hooks, serveurs MCP) attend un accord avant de démarrer.
-- Les secrets du shell ne passent pas aux sessions, et le serveur n'appelle aucun service en ligne, sauf Telegram, Discord ou Slack, les notifications push et `gh` une fois activés. Il se connecte aussi à une machine que tu as liée, par Tailscale.
+- Les secrets du shell ne passent pas aux sessions, et le serveur n'appelle aucun service en ligne, sauf Telegram, Discord ou Slack, les notifications push et `gh`, `glab` ou `gt` une fois activés. Il se connecte aussi à une machine que tu as liée, par Tailscale.
 
 ## Bon à savoir
 

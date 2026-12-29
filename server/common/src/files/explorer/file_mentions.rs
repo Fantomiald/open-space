@@ -20,6 +20,7 @@ use tokio::sync::OnceCell;
 use tokio::time::Instant;
 
 use super::files::Closed;
+use super::text_search::{TextFound, search_text};
 use crate::files::guard::paths::resolve_inside;
 
 /// Never offered, even when .gitignore forgets them: version control, dependencies, caches.
@@ -151,11 +152,31 @@ impl PathFinder {
     pub async fn find(&self, root: &Path, query: &str, closed: &Closed) -> Vec<PathEntry> {
         let list = self.list_of(root);
         let entries = list.get_or_init(|| list_paths(root)).await;
-        rank_paths(entries, query, MAX_PATH_MATCHES * 2)
-            .into_iter()
-            .filter(|entry| resolve_inside(root, &entry.path).is_some_and(|real| !closed(&real)))
-            .take(MAX_PATH_MATCHES)
-            .cloned()
-            .collect()
+        best(root, entries, query, closed)
     }
+
+    /// The best files for the query, without the folders.
+    pub async fn find_files(&self, root: &Path, query: &str, closed: &Closed) -> Vec<PathEntry> {
+        let list = self.list_of(root);
+        let entries = list.get_or_init(|| list_paths(root)).await;
+        let files: Vec<PathEntry> = entries.iter().filter(|entry| !entry.folder).cloned().collect();
+        best(root, &files, query, closed)
+    }
+
+    /// Where the files of the folder hold a text.
+    pub async fn search(&self, root: &Path, query: &str, closed: &Closed) -> TextFound {
+        let list = self.list_of(root);
+        let entries = list.get_or_init(|| list_paths(root)).await;
+        let files = entries.iter().filter(|entry| !entry.folder).map(|entry| entry.path.clone()).collect();
+        search_text(root, files, query, closed).await
+    }
+}
+
+fn best(root: &Path, entries: &[PathEntry], query: &str, closed: &Closed) -> Vec<PathEntry> {
+    rank_paths(entries, query, MAX_PATH_MATCHES * 2)
+        .into_iter()
+        .filter(|entry| resolve_inside(root, &entry.path).is_some_and(|real| !closed(&real)))
+        .take(MAX_PATH_MATCHES)
+        .cloned()
+        .collect()
 }

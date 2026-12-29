@@ -2051,7 +2051,7 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 /* one height whatever it finds, in the middle of the screen: nothing moves while typing */
 .cp-modal[data-look='palette'] { width: min(var(--palette-width), calc(100vw - 2 * var(--gutter))); margin: auto; overflow: hidden; }
 .cp-modal[data-look='palette'] .cp-modal__body, .cp-modal[data-look='panel'] .cp-modal__body { padding: 0; gap: 0; }
-.cp-find { display: flex; flex-direction: column; height: min(34rem, calc(100dvh - 2 * var(--gutter))); }
+.cp-find { min-width: 0; display: flex; flex-direction: column; height: min(34rem, calc(100dvh - 2 * var(--gutter))); }
 .cp-find__field { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: var(--border-width) solid var(--color-border); color: var(--color-text-muted); }
 #palette-query { flex: 1; min-width: 0; padding: var(--space-2) 0; border: 0; background: none; font-size: var(--text-lg); color: var(--color-text); outline: none; }
 #palette-query::placeholder { color: var(--color-text-muted); }
@@ -2078,6 +2078,13 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-find__detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); color: var(--color-text-muted); }
 .cp-find__folder { font-family: var(--font-mono); }
 .cp-find__detail mark { padding: 0 1px; border-radius: 3px; background: var(--mark); color: var(--mark-text); }
+.cp-find__row:is([data-kind='file'], [data-kind='text']) { gap: var(--space-2); padding-block: var(--space-1); min-height: 1.75rem; }
+.cp-find__row[data-kind='file'] .cp-find__name { flex: none; max-width: 60%; }
+.cp-find__file { display: flex; align-items: center; gap: var(--space-2); }
+.cp-find__file span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-find__number { flex: none; width: 2.75rem; text-align: right; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+.cp-find__code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--color-text-secondary); }
+.cp-find__code mark { padding: 0 1px; border-radius: 3px; background: var(--mark); color: var(--mark-text); }
 .cp-find .cp-badge { flex: none; }
 .cp-find .cp-tag { flex: none; max-width: 10rem; overflow: hidden; text-overflow: ellipsis; }
 .cp-find__empty { min-height: 100%; padding: var(--space-6) var(--space-4); text-align: center; display: grid; align-content: center; gap: var(--space-1); font-size: var(--text-sm); }

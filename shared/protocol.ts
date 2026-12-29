@@ -23,14 +23,16 @@ import type { BrowserAction, BrowserInput, BrowserState } from './browser.ts';
 import type { AppLog, InstalledApp, SimulatorApp, SimulatorAppAction } from './simulator-app.ts';
 import type { SimulatorSettings, SimulatorSettingsAction } from './simulator-settings.ts';
 import type { ScreenElement, SimulatorAction, SimulatorDevice, SimulatorInput, SimulatorState, AndroidSupport, SimulatorSupport } from './simulator.ts';
-import type { PathEntry } from './file-mentions.ts';
+import type { PathEntry, TextPlace } from './file-mentions.ts';
+import type { Ticket } from './tickets.ts';
+import type { WorkFailure, WorkItem } from './work.ts';
 import type { ClaudeDefaults, ClaudeSettings } from './claude-settings.ts';
 import type { Language } from './i18n.ts';
 import type { ShortcutAction } from './shortcuts.ts';
 import type { ToolLogos } from './tool-logos.ts';
 import type { HiddenServers, ToolsState, ToolUses } from './tools.ts';
 import type { CatalogMod, ModAnswer, ModInfo, ModSort, ModSettings } from './mods.ts';
-import type { EditorChoice, OpenTarget, TerminalChoice, TerminalKind, TerminalMode, TerminalTab } from './terminal.ts';
+import type { EditorChoice, OpenedFile, OpenTarget, TerminalChoice, TerminalKind, TerminalMode, TerminalTab } from './terminal.ts';
 import type { ComputerAnswer, ComputerApp, ComputerState, ComputerSupport } from './computer.ts';
 import type { CostReport } from './usage.ts';
 import type { MachineInfo, MachineKnown, MachineLinking, MachineSnapshot } from './machines.ts';
@@ -490,6 +492,8 @@ export interface SessionInfo {
   dismissedPending?: string[];
   /** what git says its folder holds that is not committed or not pushed (server/coding/src/git/worktrees/pending_git.rs); absent: nothing, or not a repository */
   git?: GitPending;
+  /** what it was started for */
+  ticket?: Ticket;
   /** the pull requests its agent linked (link_pull_request, server/coding/src/git/changes/forges.rs), oldest first; absent: none */
   pullRequests?: PullRequestLink[];
   repo?: CodeRepo;
@@ -791,6 +795,8 @@ export interface SessionOptions {
   ref?: string;
   /** that agent's own options for this session, by id (effort, speed…) */
   providerOptions?: Record<string, string>;
+  /** what it is started for: named by its branch and its pull request */
+  ticket?: Ticket;
 }
 
 /** A Claude Code conversation found on disk for a folder, that a new session can go on with. updatedAt: ms. */
@@ -966,8 +972,8 @@ export interface Preferences extends WorkerPreferences, AppPreferences {
   forges?: Partial<Record<Forge, boolean>>;
 }
 
-/** The source-control forges Snowkite follows pull requests on, each through its own CLI: gh for GitHub, gt for Forgejo / Gitea. */
-export const FORGES = ['github', 'gitea'] as const;
+/** The source-control forges Snowkite follows pull requests on, each through its own CLI: gh for GitHub, glab for GitLab, gt for Forgejo / Gitea. */
+export const FORGES = ['github', 'gitlab', 'gitea'] as const;
 export type Forge = (typeof FORGES)[number];
 
 /** What the server found of a forge's CLI: installed (its version), and the accounts it is signed in to. */
@@ -1157,6 +1163,8 @@ export type ClientMessage =
   | { t: 'suggestRoots' }
   /** reads the forges' CLIs again (answered with `forges`) */
   | { t: 'forges' }
+  /** the pull requests and issues of every repository that wait for the user (answered with `workItems`) */
+  | { t: 'work' }
   /** the Tools page is opened: reads the MCP servers and how each stands (server/tools.ts, answered with `tools`); `again`: even those just read; `list`: only which servers there are, for "@" to name them */
   | { t: 'tools'; again?: true; list?: true }
   /** signs in to a tool of the catalogue (shared/tools.ts), or to the user's own server by its address: a new connection each time (server/connections.ts); a `claudeOnly` tool is added to Claude Code instead, which signs `account` in */
@@ -1269,13 +1277,14 @@ export type ClientMessage =
   /** shows a file of the session's folder in the Finder (the Explorer on Windows) */
   | { t: 'revealFile'; sessionId: string; path: string }
   /** the session's folder in the file manager or an editor (server/common/src/terminal/desktop.rs), from a browser of this computer only */
-  | { t: 'openIn'; sessionId: string; target: OpenTarget }
+  | { t: 'openIn'; sessionId: string; target: OpenTarget; file?: OpenedFile }
   /**
    * the files and folders "@" offers in the message field for what follows it (shared/file-mentions.ts): in a session's
    * folder, or in a folder of the launcher before its session exists (answered with `paths` carrying the same `id`)
    */
-  | { t: 'findPaths'; id: number; query: string; sessionId: string }
-  | { t: 'findPaths'; id: number; query: string; cwd: string; machine?: string }
+  | { t: 'findPaths'; id: number; query: string; sessionId: string; filesOnly?: true }
+  | { t: 'findPaths'; id: number; query: string; cwd: string; machine?: string; filesOnly?: true }
+  | { t: 'searchText'; id: number; query: string; sessionId: string }
   /** turns Remote Control on or off for a session (its process starts if needed, and stays while it is on) */
   /** changes the model, the effort, ultracode, fast mode or the permission mode of a session, at once if its process runs, else from its next launch ('' : the default) */
   | ({ t: 'tune'; sessionId: string } & TuneChange)
@@ -1478,6 +1487,8 @@ type OwnMessage =
   | { t: 'agentUpdate'; cli: WorkerCli; update: ClaudeUpdate }
   /** what the forges' CLIs say (on connect and after `forges`) */
   | { t: 'forges'; forges: ForgeStatus[] }
+  /** the answer to 'work'; `forges`: those read, or that could not be (`failed`) */
+  | { t: 'workItems'; items: WorkItem[]; forges: Forge[]; failed: WorkFailure[] }
   /** the user's MCP servers, once the Tools page asked, then at every change */
   | { t: 'tools'; state: ToolsState }
   | { t: 'terminals'; choices: TerminalChoice[] }
@@ -1555,6 +1566,8 @@ type OwnMessage =
   | { t: 'searchResults'; id: number; query: string; hits: SearchHit[] }
   /** the answer to 'findPaths': the best paths for `query`, at most MAX_PATH_MATCHES */
   | { t: 'paths'; id: number; query: string; paths: PathEntry[] }
+  /** the answer to 'searchText'; `more`: there are other places than these */
+  | { t: 'textFound'; id: number; sessionId: string; query: string; matches: TextPlace[]; more: boolean }
   | { t: 'costs'; report: CostReport }
   /** what a mod's service answered its page (`modCall`) */
   | { t: 'modAnswer'; call: string; answer: ModAnswer }

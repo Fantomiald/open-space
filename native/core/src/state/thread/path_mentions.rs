@@ -52,11 +52,14 @@ impl Paths {
         self.latest.as_ref()
     }
 
-    pub(crate) fn ask(&mut self, scope: &PathScope, query: &str, effects: &mut Effects) {
+    pub(crate) fn ask(&mut self, scope: &PathScope, query: &str, files_only: bool, effects: &mut Effects) {
         self.id += 1;
         self.scope = scope_key(scope);
         self.machine = machine_of_scope(scope).map(str::to_owned);
         let mut message = json!({ "t": "findPaths", "id": self.id, "query": query });
+        if files_only {
+            message["filesOnly"] = json!(true);
+        }
         match scope {
             PathScope::Session(id) => message["sessionId"] = json!(id),
             PathScope::Folder { cwd, machine } => {

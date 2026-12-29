@@ -14,6 +14,8 @@ use super::js::{self, SPACES};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShortcutAction {
     Search,
+    OpenFile,
+    SearchFiles,
     Settings,
     Usage,
     Terminal,
@@ -33,6 +35,8 @@ impl ShortcutAction {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Search => "search",
+            Self::OpenFile => "openFile",
+            Self::SearchFiles => "searchFiles",
             Self::Settings => "settings",
             Self::Usage => "usage",
             Self::Terminal => "terminal",
@@ -59,14 +63,33 @@ pub struct KeyNames {
     pub mac: bool,
 }
 
-pub const SHORTCUT_ACTIONS: [ShortcutAction; 14] = {
+pub const SHORTCUT_ACTIONS: [ShortcutAction; 16] = {
     use ShortcutAction::*;
-    [Search, Settings, Usage, Terminal, ThreadSearch, NewSession, QuickSession, TagSession, NextWaiting, LastTab, Dictate, WindowLeft, WindowRight, WindowZoom]
+    [
+        Search,
+        OpenFile,
+        SearchFiles,
+        Settings,
+        Usage,
+        Terminal,
+        ThreadSearch,
+        NewSession,
+        QuickSession,
+        TagSession,
+        NextWaiting,
+        LastTab,
+        Dictate,
+        WindowLeft,
+        WindowRight,
+        WindowZoom,
+    ]
 };
 
 /// The combo of each action of SHORTCUT_ACTIONS, in its order, until the user changes it.
-const DEFAULTS: [&str; 14] = [
+const DEFAULTS: [&str; 16] = [
     "Mod+k",
+    "Mod+p",
+    "Mod+Shift+f",
     "Mod+,",
     "Mod+Shift+u",
     "Mod+Alt+t",
@@ -272,7 +295,7 @@ pub fn parse_shortcuts(raw: &Value) -> BTreeMap<String, String> {
 }
 
 /// These came after the others: a combo the user had already given elsewhere stays there, and they have none.
-const LATECOMERS: [ShortcutAction; 3] = [ShortcutAction::NextWaiting, ShortcutAction::LastTab, ShortcutAction::Dictate];
+const LATECOMERS: [ShortcutAction; 5] = [ShortcutAction::NextWaiting, ShortcutAction::LastTab, ShortcutAction::Dictate, ShortcutAction::OpenFile, ShortcutAction::SearchFiles];
 
 /// Every action's combo: the user's own, the default for the others.
 pub fn resolve_shortcuts(overrides: &BTreeMap<String, String>) -> BTreeMap<String, String> {
@@ -500,7 +523,7 @@ mod tests {
     fn lets_an_action_take_its_own_combo() {
         let current = resolve_shortcuts(&BTreeMap::new());
         assert_eq!(shortcut_problem(&ShortcutAction::ThreadSearch, "Mod+f", &current), None);
-        assert_eq!(shortcut_problem(&ShortcutAction::Search, "Mod+p", &current), None);
+        assert_eq!(shortcut_problem(&ShortcutAction::Search, "Mod+o", &current), None);
     }
 
     /// stores only the combos that differ from the default

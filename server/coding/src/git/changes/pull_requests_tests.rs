@@ -244,11 +244,11 @@ async fn reads_every_version_but_the_accounts_only_of_the_forges_on() {
     let found = forges.detect().await;
     assert_eq!(found[0].version.as_deref(), Some("2.105.0 (2026-11-17)"), "without the name of the command");
     assert_eq!(found[0].accounts, []);
-    assert_eq!(found[1].version, None, "not installed");
+    assert_eq!((&found[2].forge, &found[2].version), (&Forge::Gitea, &None), "not installed");
     assert!(!runner.calls.borrow().iter().any(|call| call.contains("auth")), "a forge that is off is not asked who is signed in");
     runner.github.set(true);
     assert_eq!(forges.detect().await[0].accounts[0].user, "octo");
-    assert_eq!(forges.status().len(), 2);
+    assert_eq!(forges.status().len(), 3);
 }
 
 /// reads a Gitea pull request whose checks still run, though gt exits 8 then
@@ -460,7 +460,7 @@ fn keeps_the_valid_ones_and_drops_the_others() {
         other[key] = value;
         other
     };
-    let all = json!([valid, but("forge", json!("gitlab")), but("number", json!(-1)), but("url", json!("javascript:alert(1)")), but("state", json!("reopened")), "nope"]);
+    let all = json!([valid, but("forge", json!("bitbucket")), but("number", json!(-1)), but("url", json!("javascript:alert(1)")), but("state", json!("reopened")), "nope"]);
     assert_eq!(serde_json::to_value(parse_pull_request_links(&all)).unwrap(), json!([valid]));
     assert_eq!(parse_pull_request_links(&Value::Null), None);
     assert_eq!(parse_pull_request_links(&json!([but("repo", json!("../etc"))])), None);

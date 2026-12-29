@@ -1668,7 +1668,7 @@
    }
   ],
   "link_pull_request: refused": [
-   "This is not the address of a pull request (…/OWNER/REPO/pull/N on GitHub, …/pulls/N on Gitea)."
+   "This is not the address of a pull request (…/OWNER/REPO/pull/N on GitHub, …/-/merge_requests/N on GitLab, …/pulls/N on Gitea)."
   ],
   "unwatch_pull_request: good": [
    "Not watched any more."
@@ -1697,7 +1697,7 @@
    }
   ],
   "watch_pull_request: refused": [
-   "This is not the address of a pull request (…/OWNER/REPO/pull/N on GitHub, …/pulls/N on Gitea)."
+   "This is not the address of a pull request (…/OWNER/REPO/pull/N on GitHub, …/-/merge_requests/N on GitLab, …/pulls/N on Gitea)."
   ],
   "delegate: good": [
    {

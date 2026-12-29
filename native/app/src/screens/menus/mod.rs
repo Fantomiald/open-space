@@ -10,10 +10,12 @@ use crate::kit::over::over;
 use crate::theme::{Theme, sizes};
 use crate::{Place, Snowkite};
 
+mod editors;
 mod items;
 mod pickers;
 mod session;
 mod tune;
+pub use editors::{FileOf, editor_button, editor_items};
 pub use items::{Action, Entry, Item, MenuItems};
 pub use pickers::{
     AUTO, FolderCallback, FolderEdit, FolderMenuProps, FolderPickerProps, PersonPickerProps, SessionFolderCallback, SessionWhoCallback, Who, WhoCallback, folder_menu,

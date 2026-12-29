@@ -194,6 +194,7 @@ impl SessionManager {
         // the project of its keys (keys/vault.rs), read now from the folder the user chose and kept: never read again from
         // files its agent could write; its worktrees are of the same repository
         info.project = Some(project_of(Path::new(&cwd)).to_string_lossy().into_owned());
+        info.ticket.clone_from(&options.ticket);
         info.spawned = started.spawned;
         info.spawned_by = started.spawned_by;
         info.from_run = started.from_run;

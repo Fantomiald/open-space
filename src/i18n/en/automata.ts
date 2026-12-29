@@ -293,17 +293,17 @@ export const automata: Dictionary['automata'] = {
 
   forges: {
     title: 'Forges',
-    intro: 'Snowkite follows your sessions’ pull requests, over the network, with gh or gt.',
+    intro: 'Snowkite follows your sessions’ pull requests, over the network, with gh, glab or gt.',
     refresh: 'Check again',
-    names: { github: 'GitHub', gitea: 'Forgejo / Gitea' },
+    names: { github: 'GitHub', gitlab: 'GitLab', gitea: 'Forgejo / Gitea' },
     toggle: (name) => `Follow pull requests on ${name}`,
     checking: 'Checking…',
     installed: (cli, version) => `${cli} ${version}`,
     account: (user, host) => `Signed in as ${user} (${host})`,
     error: (message) => `Unreadable: ${message}`,
-    notSignedIn: { github: 'Not signed in: run gh auth login', gitea: 'Not signed in: run gt auth login --host <url>' },
+    notSignedIn: { github: 'Not signed in: run gh auth login', gitlab: 'Not signed in: run glab auth login', gitea: 'Not signed in: run gt auth login --host <url>' },
     notInstalled: 'Not installed',
-    install: { github: 'Install gh: cli.github.com', gitea: 'Install gt, then run gt auth login --host <url>' },
+    install: { github: 'Install gh: cli.github.com', gitlab: 'Install glab: gitlab.com/gitlab-org/cli', gitea: 'Install gt, then run gt auth login --host <url>' },
   },
 
   runs: {

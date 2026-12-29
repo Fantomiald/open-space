@@ -253,3 +253,19 @@ async fn no_commit_or_a_name_taken_is_a_clear_outcome() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn a_session_s_branch_starts_with_the_key_of_its_ticket() {
+    local(async {
+        let world = World::new();
+        let repo = world.repository("garden");
+        let server = world.server().await;
+        let ticket = json!({ "key": "PROJ-3", "title": "Apple Pay at checkout", "url": "https://acme.atlassian.net/browse/PROJ-3" });
+        let id = server.create(json!({ "cwd": repo, "name": "Lina", "text": "Go", "isolate": {}, "ticket": ticket })).await.id;
+        server.ready(&id, 1).await;
+        assert_eq!(server.find(&id).ticket.map(|ticket| ticket.key).as_deref(), Some("PROJ-3"));
+        assert_eq!(server.worktree(&id).branch, "os/PROJ-3-apple-pay-checkout");
+        server.stop().await;
+    })
+    .await;
+}

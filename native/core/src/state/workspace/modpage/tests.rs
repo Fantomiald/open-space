@@ -583,10 +583,10 @@ fn connect_and_draft_session_are_left_to_the_window() {
     let mut window = window_on(with_service(None));
     window.says(json!({ "kind": "connect", "id": "another" }));
     window.says(json!({ "kind": "draft-session", "text": "  look at PROJ-3 \n" }));
-    assert_eq!(window.wishes(), [Wish::Connect, Wish::Draft("look at PROJ-3".into())]);
+    assert_eq!(window.wishes(), [Wish::Connect, Wish::Draft("look at PROJ-3".into(), None)]);
     assert!(window.wishes().is_empty(), "once");
     window.says(json!({ "kind": "draft-session", "text": "x".repeat(5000) }));
-    assert_eq!(window.wishes(), [Wish::Draft("x".repeat(4000))]);
+    assert_eq!(window.wishes(), [Wish::Draft("x".repeat(4000), None)]);
     for text in [json!("   "), json!(3), Value::Null] {
         window.says(json!({ "kind": "draft-session", "text": text }));
     }

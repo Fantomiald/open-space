@@ -77,11 +77,13 @@ impl<'a> Fake<'a> {
         self
     }
 
+    #[cfg(unix)]
     pub(super) fn sandboxed(mut self, allows: bool) -> Self {
         self.allows = Some(allows);
         self
     }
 
+    #[cfg(unix)]
     pub(super) fn commands(&self) -> Vec<(String, String, Vec<String>)> {
         self.commands.borrow().clone()
     }
