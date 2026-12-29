@@ -1,6 +1,7 @@
 name: Vérification Mac
 
 # Apart from the others: GitHub gives up on a Mac job after 15 minutes when it has no machine free, and that says nothing of the code.
+# The installers are in package-mac.yml.
 on:
   push:
     branches: ['**']
@@ -30,51 +31,23 @@ jobs:
           cache: npm
       - name: Rust
         run: rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt && rustup default 1.100.1
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            server/target
-          key: rust-1.100.1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('server/Cargo.lock') }}
-          restore-keys: rust-1.100.1-${{ runner.os }}-${{ runner.arch }}-
       - run: npm ci --ignore-scripts
+      # only the libraries from outside, not our own crates; a pull request restores what main saved and saves nothing
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: server
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-bin: false
+      # the action empties these folders but keeps their directories, and an existing lib/ is taken as complete, by
+      # scripts/speech-engines.mjs and by sherpa-onnx's build script (the window's tests leave it its own download)
+      - run: rm -rf server/target/speech server/target/sherpa-onnx-prebuilt
+        shell: bash
+      # the save drops the libraries its build script copied beside the programs, and keeps the note that it has run
+      - run: cargo clean --manifest-path server/Cargo.toml -p sherpa-onnx-sys
       - run: npm run check
       - run: npm run lint
       - run: npm test
       - run: npm run build
-
-  # the app's dmg and zip, signed ad hoc: native/package/README.md
-  package:
-    if: ${{ !startsWith(github.event.head_commit.message, 'Snowkite ') }}
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci --ignore-scripts
-      - name: Rust
-        run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            native/target
-            server/target
-          key: package-1.100.1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/Cargo.lock', 'server/Cargo.lock') }}
-          restore-keys: package-1.100.1-${{ runner.os }}-${{ runner.arch }}-
-      - run: npm run app
-      - uses: actions/upload-artifact@v4
-        with:
-          name: native-${{ runner.os }}
-          path: |
-            release/native/*/*.zip
-            release/native/*/*.dmg
-            release/native/*/*.blockmap
-            release/native/*/latest*.yml
 
   # the window in native/, with the version of Rust of ci.yml
   native:
@@ -89,14 +62,19 @@ jobs:
       - run: npm ci --ignore-scripts
       - name: Rust
         run: rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt && rustup default 1.100.1
-      - uses: actions/cache@v4
+      # only the libraries from outside, not our own crates; a pull request restores what main saved and saves nothing
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            native/target
-            server/target
-          key: native-1.100.1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/Cargo.lock', 'server/Cargo.lock') }}
-          restore-keys: native-1.100.1-${{ runner.os }}-${{ runner.arch }}-
+          workspaces: |
+            server
+            native
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-bin: false
+      # the action empties these folders but keeps their directories, and an existing lib/ is taken as complete, by
+      # scripts/speech-engines.mjs and by sherpa-onnx's build script (the window's tests leave it its own download)
+      - run: rm -rf server/target/speech server/target/sherpa-onnx-prebuilt
+        shell: bash
+      # the save drops the libraries its build script copied beside the programs, and keeps the note that it has run
+      - run: cargo clean --manifest-path server/Cargo.toml -p sherpa-onnx-sys
       - run: node scripts/native.ts lint
       - run: node scripts/native.ts test
