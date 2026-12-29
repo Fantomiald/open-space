@@ -105,7 +105,7 @@ const fullPreferences: Full<Preferences> = {
   },
   cacheTimer: true, cacheTtl: '1h', cacheLead: 5, cacheCostLimit: 0.5, cacheCostStyle: 'times', forges: { github: true, gitlab: false, gitea: false },
   gitSuggest: true, gitStyle: 'conventional', gitRule: 'name the ticket', gitPullRule: 'say how to check it', gitReview: true, gitMerge: 'squash', sessionLayout: 'tabs',
-  tabsBySection: true, quietTabs: 1, restoreTabs: true, nextAfterAnswer: true, keepCheckpoints: true, modSort: 'name', railHidden: ['tools'], hiddenServers: { main: ['linear'] },
+  tabsBySection: true, quietTabs: 1, restoreTabs: true, nextAfterAnswer: true, keepCheckpoints: true, resumeWork: true, modSort: 'name', railHidden: ['tools'], hiddenServers: { main: ['linear'] },
   toolUses: { main: { linear: 'work' } }, toolLogos: { intranet: 'data:image/png;base64,iVBORw0KGgo=' }, relaysOff: ['account:work', 'gemini'], cachesFreed: 12_000_000_000,
   notifyAsks: true, notifyDone: false, notifyErrors: true, keepAwake: false, lidAwake: true, confirmQuit: false, autoUpdate: false, sendKey: 'mod', threadSize: 'large', threadWidth: 'narrow', banner: 'train', bannerPlace: 'top',
   gitModel: 'sonnet', gitDraft: true, branchPrefix: 'feat/', worktreesFolder: '/home/sam/worktrees', cleanWorktreesDays: 14, cleanCaches: true,

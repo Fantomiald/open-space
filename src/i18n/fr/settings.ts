@@ -382,6 +382,7 @@ export const settings = {
       computerApps: { title: 'Apps toujours autorisées', hint: 'L’agent s’en sert sans demander quand les apps du Mac sont actives.', none: 'Aucune', remove: 'Retirer', removeLabel: (name: string): string => `Retirer ${name}` },
       keptSites: { title: 'Sites gardés connectés', hint: 'Un site par ligne, sous-domaines compris. Google et YouTube le sont déjà.', placeholder: 'sso.example.org' },
       autoPip: { title: 'Mini-fenêtre automatique', hint: 'Le navigateur d’un testeur reste visible quand tu quittes sa vue.' },
+      resumeWork: { title: 'Reprendre le travail coupé', hint: 'Au lancement, une session coupée par un arrêt ou un plantage continue.' },
       keepCheckpoints: { title: 'Garder un point de retour par tour', hint: 'Les fichiers après chaque tour, pour « Revenir avant ce message ».' },
       agentCursor: { title: 'Curseur de l’agent', hint: 'Montre où l’agent agit dans un navigateur ou un simulateur.' },
       roots: { title: 'Dossiers autorisés', hint: 'Les sessions ne travaillent que dans ces dossiers.' },

@@ -540,6 +540,20 @@ fn relaunches_an_agent_that_waited_for_a_place_at_the_stop() {
     });
 }
 
+/// a restart still knows which automaton's run launched a pipeline, whose caps it shares
+#[test]
+fn keeps_which_run_launched_a_pipeline() {
+    local(async {
+        let made = setup();
+        let team = made.teams.save(None, &input(json!({}))).await.expect("saved");
+        let run = made.teams.launch_from(Some("run-1".to_owned()), &team.id, "Ship it", None, &[]).await.expect("launched");
+        let id = run.borrow().id.clone();
+        let again = setup_on(&made.file);
+        again.teams.load();
+        assert_eq!(again.teams.automaton_run_of(&id).as_deref(), Some("run-1"));
+    });
+}
+
 /// a run whose lead waited for a place when Snowkite stopped is over, and says why
 #[test]
 fn closes_a_run_whose_lead_never_started() {

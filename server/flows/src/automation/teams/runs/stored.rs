@@ -1,9 +1,10 @@
 //! teams.json (0600, written whole): the pipelines with their last runs, read field by field.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
+use serde::Serialize;
 use serde_json::{Value, json};
 use shared::automation::scripts::MAX_SCRIPT_OUTPUT;
 use shared::automation::teams::{KEPT_ENDED_POSTS, KEPT_POSTS, KEPT_TEAM_RUNS, LEAD, MAX_POST, MAX_TEAMS, MAX_VERDICT, MEMBER_STEPS, POST_KINDS, is_team_id, parse_team_input};
@@ -241,6 +242,16 @@ fn run_of(raw: &Value) -> Option<TeamRun> {
     })
 }
 
+/// teams.json: what the page gets, and which automaton's run launched each run, whose caps it shares.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Stored<'a> {
+    #[serde(flatten)]
+    state: TeamsState,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    launched_in: BTreeMap<&'a String, &'a String>,
+}
+
 fn parse_stored(raw: &Value) -> (Vec<Team>, Vec<TeamRun>) {
     let teams = list(&raw["teams"])
         .iter()
@@ -269,6 +280,7 @@ impl Teams {
         let Some(raw) = read_stored_json(&self.file, Value::is_object, |message| self.host.log(message, None)) else { return };
         let (teams, runs) = parse_stored(&raw);
         *self.teams.borrow_mut() = teams;
+        *self.launched_in.borrow_mut() = json::as_json(&raw["launchedIn"]).iter().filter_map(|(run, by)| Some((run.clone(), by.as_str()?.to_owned()))).collect();
         *self.runs.borrow_mut() = runs.into_iter().map(|run| Rc::new(RefCell::new(run))).collect();
         self.prune();
         let runs = self.all_runs();
@@ -345,7 +357,9 @@ impl Teams {
         self.prune();
         self.host.on_change();
         let state = TeamsState { teams: self.teams.borrow().clone(), runs: self.runs.borrow().iter().map(|run| run.borrow().clone()).collect() };
-        if let Err(error) = write_whole(&self.file, &json::stringify_pretty(&state)) {
+        let launched = self.launched_in.borrow();
+        let launched_in = launched.iter().filter(|(run, _)| state.runs.iter().any(|kept| kept.id == **run)).collect();
+        if let Err(error) = write_whole(&self.file, &json::stringify_pretty(&Stored { state, launched_in })) {
             self.host.log("cannot save the teams", Some(&error.to_string()));
         }
     }

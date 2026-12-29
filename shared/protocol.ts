@@ -301,7 +301,7 @@ export interface LimitQuestion { id: string; account: string; direction: 'away' 
 
 export interface SessionSender { id: string; name: string }
 
-export interface QueuedMessage { id: string; text: string; /** how many pictures go with it */ images?: number; /** how many other files */ files?: number; /** the thread so far, for a provider taking over (server/coding/src/agents/specs/handoff.rs): sent alone, shown as one line */ handoff?: WorkerCli | 'claude'; /** with `handoff`: who handed over and from which event, told again with the next message if its turn fails */ relay?: { from: 'claude' | WorkerCli; since: number | null }; /** an external agent's report the thread already shows (an image's): sent alone, not shown */ quiet?: true; /** the pictures as kept in the attachments, the files by their upload ids: found again after a restart */ keptImages?: string[]; keptFiles?: string[]; sender?: SessionSender }
+export interface QueuedMessage { id: string; text: string; /** how many pictures go with it */ images?: number; /** how many other files */ files?: number; /** the thread so far, for a provider taking over (server/coding/src/agents/specs/handoff.rs): sent alone, shown as one line */ handoff?: WorkerCli | 'claude'; /** with `handoff`: who handed over and from which event, told again with the next message if its turn fails */ relay?: { from: 'claude' | WorkerCli; since: number | null }; /** an external agent's report the thread already shows (an image's): sent alone, not shown */ quiet?: true; /** the pictures as kept in the attachments, the files by their upload ids: found again after a restart */ keptImages?: string[]; keptFiles?: string[]; sender?: SessionSender; /** its turn failed or was stopped by the user: it stays until they send the queue or write again */ held?: true }
 
 /** A file of any kind the user sent with a message: `id` as uploaded (POST /upload, see server/common/src/files/guard/uploads.rs) */
 export interface UploadedFile { id: string; name: string; size: number }
@@ -914,6 +914,8 @@ export interface Preferences extends WorkerPreferences, AppPreferences {
   accountsBrowser: AccountsBrowser;
   /** a checkpoint of the repository's files kept at the end of each turn (server/checkpoints.ts); absent: on */
   keepCheckpoints?: boolean;
+  /** at the next start, the sessions a stop or a crash cut while they worked go on by themselves; absent: on */
+  resumeWork?: boolean;
   /** the sites whose logins the shared browser keeps, with their subdomains, on top of Google's (shared/browser.ts keptSiteOf) */
   keptSites: string[];
   /** when an account is at its usage limit, new sessions and the sessions it stopped go on on another signed-in account */

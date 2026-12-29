@@ -10,7 +10,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use shared::lists::app_preferences::wants_news;
 use shared::lists::list_sections::section_tags;
+use shared::lists::session_names::display_name;
 use shared::lists::tags::is_saved_tag;
 use shared::types::{
     AccountsBrowser, AddedAgent, AgentTurn, AttentionKind, Background, ClaudeSettings, ClientMessage, Hello, LimitQuestion, Num, OwnMessage, Relay, ResultCheck, SavedTag,
@@ -25,6 +27,7 @@ use crate::app::hub::{Hub, Page};
 use crate::automation::triggers::run_first_message;
 use crate::base::config::Config;
 use crate::base::environment::{Environment, build_claude_environment};
+use crate::base::launched::Before;
 use crate::base::text;
 use crate::claude::asides::{AsideRunner, ResultWriter, Tagger, Titler};
 use crate::claude::process::{CatalogProbe, ProcessFactory, Ways};
@@ -211,6 +214,10 @@ impl Area for Sessions {
             }
         });
         Ok(())
+    }
+
+    fn listening(&self) {
+        self.manager.resume_cut();
     }
 
     async fn handle(&self, message: ClientMessage, from: &Asker) -> Result<Option<ClientMessage>, String> {
@@ -470,6 +477,29 @@ impl ManagerDeps for Deps {
     fn on_run_capped(&self, run: &str) {
         if let Some(app) = self.app() {
             app.automation.end_launched_by(run);
+        }
+    }
+
+    fn resumes_work(&self, crashed: bool) -> bool {
+        let safe = match self.hub.before.get() {
+            Before::Crashed => true,
+            Before::Clean => !crashed,
+            Before::StillRunning => false,
+        };
+        safe && self.hub.settings.borrow().preferences.resume_work != Some(false)
+    }
+
+    fn on_cut(&self, sessions: &[SessionInfo]) {
+        if let [session] = sessions {
+            return self.hub.tell_attention(AttentionKind::Error, session);
+        }
+        let (asks, done, errors) = {
+            let preferences = &self.hub.settings.borrow().preferences;
+            (preferences.notify_asks, preferences.notify_done, preferences.notify_errors)
+        };
+        if wants_news(AttentionKind::Error, asks, done, errors) {
+            let names: Vec<String> = sessions.iter().map(|session| display_name(&session.name, session.title.as_deref()).to_owned()).collect();
+            self.hub.tell_user(st().sessions.cut_title, &(st().sessions.cut_many)(&names), "");
         }
     }
 

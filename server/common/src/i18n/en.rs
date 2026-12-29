@@ -275,6 +275,12 @@ pub static EN: ServerDictionary = ServerDictionary {
                 "An attached file no longer exists: the message went without it. Attach it again.".to_owned()
             }
         },
+        go_on_after_cut: "Snowkite stopped while you were working: your conversation resumes now. Your commands, sub-agents and background tasks stopped with it, and your last action may or may not have happened. Check the actual state (files, git, services) before doing anything again, then go on where you were.",
+        goes_on_after_cut: "Go on where you were (Snowkite had stopped)",
+        conversation_gone: "Claude Code no longer has this conversation (it deletes the oldest ones): it starts again with the thread Snowkite kept.",
+        conversation_gone_alone: "Claude Code no longer has this conversation (it deletes the oldest ones): it starts again with the thread Snowkite kept, at your next message.",
+        cut_title: "Work cut short",
+        cut_many: |names| format!("{} sessions were cut short when Snowkite stopped: {}", names.len(), names.join(", ")),
         queued_attachments_lost: |count| {
             if count > 1.0 {
                 format!("{count} attachments of queued messages were lost when Snowkite restarted: attach them again.")

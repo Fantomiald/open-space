@@ -144,7 +144,10 @@ impl SessionDeps for Seat {
     }
 
     fn on_attention(&self, kind: AttentionKind, session: &SessionInfo) {
-        self.deps.on_attention(kind, session);
+        // read back or stopping, the list tells it itself, once for all of them (cut.rs)
+        if self.manager().is_some_and(|manager| !manager.state.borrow().loading && !manager.stopping()) {
+            self.deps.on_attention(kind, session);
+        }
     }
 
     fn on_subagent_left(&self, kind: &str) {

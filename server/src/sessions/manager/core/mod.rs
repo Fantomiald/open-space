@@ -1,6 +1,7 @@
 //! Open, save, close.
 
 mod close;
+pub(super) mod cut;
 pub(super) mod names;
 mod open;
 mod places;
@@ -37,7 +38,7 @@ use crate::mods::mods_folder;
 use crate::sessions::session::{Session, TurnEnd};
 use crate::sessions::store::conversations::{LastUse, last_use};
 use crate::sessions::store::log::{SessionLog, Since, switched_off_folder};
-use crate::sessions::store::saved::{read_state, write_state};
+use crate::sessions::store::saved::{SavedState, read_state, write_state};
 use crate::sessions::store::tags::ConversationTags;
 
 const SAVE_DELAY_MS: u64 = 5_000;
@@ -77,6 +78,7 @@ impl SessionManager {
             logs_dir: data_dir.join("logs"),
             state: RefCell::new(State {
                 shared_caps: Default::default(),
+                cut: Default::default(),
                 sessions: Default::default(),
                 logs: HashMap::new(),
                 git_reads: HashMap::new(),
@@ -140,7 +142,7 @@ impl SessionManager {
         for folder in [self.logs_dir.clone(), uploads_folder(&data_dir), mods_folder(&data_dir)] {
             make_private(&folder)?;
         }
-        let stored = {
+        let (stored, runs) = {
             let mut state = self.state.borrow_mut();
             state.trusted.load();
             state.conversation_tags.load();
@@ -149,9 +151,12 @@ impl SessionManager {
             state.quota = stored.quota;
             state.quotas = stored.quotas;
             state.limit_questions = LimitQuestions::from(&stored.limit_questions, Box::new(random_id));
+            state.cut.stopped = stored.stopped;
+            state.cut.resumes = stored.resumes;
             state.loading = true;
-            stored.sessions
+            (stored.sessions, stored.runs)
         };
+        self.restore_runs(runs, &stored);
         for mut info in stored {
             // saved before the vault: its project is read once, then kept (see create)
             if info.project.is_none() {
@@ -164,8 +169,9 @@ impl SessionManager {
                 return Ok(());
             }
             let session = self.create_session(info, log.clone());
-            session.mark_interrupted();
             session.restore_attachments();
+            self.restore_run_of(&session);
+            self.after_a_stop(&session, &log);
             if session.state() == SessionState::Closed {
                 log.release();
             }
@@ -180,7 +186,11 @@ impl SessionManager {
                 self.state.borrow_mut().refused_accounts.insert(account);
             }
         }
-        self.state.borrow_mut().loading = false;
+        {
+            let mut state = self.state.borrow_mut();
+            state.loading = false;
+            state.cut.stopped.clear();
+        }
         self.arm_release_timer();
         self.save();
         self.sweep();
@@ -322,9 +332,19 @@ impl SessionManager {
             return;
         }
         let sessions = self.list();
+        let runs = self.saved_runs();
         let state = self.state.borrow();
-        let questions = state.limit_questions.saved();
-        if let Err(error) = write_state(&self.state_file, sessions, &state.commands, state.quota.as_ref(), &state.quotas, &questions) {
+        let saved = SavedState {
+            sessions,
+            commands: &state.commands,
+            quota: state.quota.as_ref(),
+            quotas: &state.quotas,
+            limit_questions: &state.limit_questions.saved(),
+            stopped: &state.cut.stopped,
+            resumes: &state.cut.resumes,
+            runs,
+        };
+        if let Err(error) = write_state(&self.state_file, saved) {
             drop(state);
             self.deps.log(&format!("cannot save sessions.json: {error}"));
         }
@@ -405,6 +425,7 @@ impl SessionManager {
         for id in asides {
             self.close_aside(&id);
         }
+        self.note_cut();
         let sessions = self.all();
         join_all(sessions.iter().map(|session| session.shutdown())).await;
         // the stops above asked for a save: this one is it
@@ -519,6 +540,13 @@ impl SessionManager {
         Ok(())
     }
 
+    /// The user writes to the session: what a failed or stopped turn held back leaves with it.
+    pub fn let_queue_go(&self, id: &str) {
+        if let Some(session) = self.get(id) {
+            session.let_queue_go();
+        }
+    }
+
     pub fn send_now(&self, id: &str) -> Result<(), String> {
         self.session(id)?.send_now()
     }
@@ -601,6 +629,7 @@ impl SessionManager {
     pub(crate) fn turn_ended(&self, id: &str, how: TurnEnd) {
         self.deps.on_turn_end(id, how);
         if how == TurnEnd::Done {
+            self.state.borrow_mut().cut.resumes.remove(id);
             self.rest_when_done(id);
             self.state.borrow_mut().idle_compact_paused = false;
         }
