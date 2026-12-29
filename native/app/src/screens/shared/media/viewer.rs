@@ -710,6 +710,7 @@ fn sheet(app: &Snowkite, viewer: &Viewer, width: f32, height: f32) -> El {
         .radius(sizes::RADIUS_MD)
         .clip_rounded(sizes::RADIUS_MD)
         .fill(c.work)
+        .items_start()
         .scroll(ScrollSpec::default())
         .child(body)
 }

@@ -341,3 +341,19 @@ fn a_selection_of_a_text_is_copied_with_its_links() {
     }
     assert_eq!(clipboard.text().as_deref().map(|text| &**text), Some("see [the page](https://example.com/x) now"));
 }
+
+#[test]
+fn a_text_longer_than_its_sheet_scrolls_to_its_end() {
+    let long = "A line of a long file.\n\n".repeat(200);
+    let server = Server::start(&[("/attachments/a.md", long.as_bytes()), ("/attachments/a.py", long.as_bytes())]);
+    for (name, kind) in [("a.md", Kind::Markdown), ("a.py", Kind::Text)] {
+        let mut rt = show(Some(&server), viewed(name, kind));
+        until(&mut rt, name, |app| app.media.viewer.as_ref().is_some_and(|viewer| viewer.text.is_some()));
+        let (x, y) = rt.find("viewer-sheet").unwrap();
+        rt.wheel(x, y, -200.0);
+        draw(&mut rt);
+        assert!(rt.scroll_offset_f64("viewer-sheet").is_some_and(|(_, down)| down > 0.0), "{name}: the wheel");
+        press(&mut rt, Key::End);
+        assert_eq!(rt.scroll_at_bottom("viewer-sheet"), Some(true), "{name}: its end");
+    }
+}
