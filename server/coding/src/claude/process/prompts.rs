@@ -237,7 +237,7 @@ mod tests {
     #[test]
     fn tells_of_the_mods_only_with_the_open_space_server() {
         let told = |pending| identity_prompt(&Identity { name: "Iris", user: "Max", pending, ..Default::default() });
-        for (language, edit, unnamed) in [("en", "Edit", "the user"), ("fr", "Modifier", "l’utilisateur")] {
+        for (language, edit, unnamed) in [("en", "Edit with an agent", "the user"), ("fr", "Modifier avec un agent", "l’utilisateur")] {
             set_server_language(language);
             let mods = told(true);
             for said in ["create_mod", "install_mod", "plugin-authoring", edit, "Max"] {
