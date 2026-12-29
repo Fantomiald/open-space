@@ -56,7 +56,7 @@
 {"t":"branch","sessionId":"11111111-2222-4333-8444-555555555555","action":"merge"}
 {"t":"branches","cwd":"/home/sam/work/app","machine":"machine1"}
 {"t":"branches","cwd":"/home/sam/work/app"}
-{"t":"cleanBranches","cwd":"/home/sam/work/app","branches":[{"branch":"os/alpha","folder":"/home/sam/work/app/.claude/worktrees/alpha","head":"0123456789abcdef0123456789abcdef01234567","dirty":0},{"branch":"","folder":"/home/sam/work/app","head":"0123456789abcdef0123456789abcdef01234567","dirty":1}],"machine":"machine1"}
+{"t":"cleanBranches","cwd":"/home/sam/work/app","branches":[{"branch":"os/alpha","folder":"/home/sam/work/app/.claude/worktrees/alpha","head":"0123456789abcdef0123456789abcdef01234567","dirty":0,"localFiles":["local.sqlite"],"unread":true},{"branch":"","folder":"/home/sam/work/app","head":"0123456789abcdef0123456789abcdef01234567","dirty":1,"localFiles":["data/"],"unread":true}],"machine":"machine1"}
 {"t":"cleanBranches","cwd":"/home/sam/work/app","branches":[{"branch":"os/beta","folder":null,"head":"0123456789abcdef0123456789abcdef01234567","dirty":0}]}
 {"t":"log","sessionId":"11111111-2222-4333-8444-555555555555","after":0}
 {"t":"getLogs"}

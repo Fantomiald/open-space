@@ -4266,6 +4266,7 @@ pub static EN: Dictionary = Dictionary {
             dismiss: "Leave it",
             dismiss_title: "The branch stays as it is",
         },
+        local_files: |names| format!("These files are only in its folder: {names}."),
         switch_off: BranchesSwitchOff {
             title: |name| format!("Switch {name} off?"),
             branch: "Their branch",
@@ -4279,10 +4280,13 @@ pub static EN: Dictionary = Dictionary {
                 .collect::<Vec<_>>();
                 if !parts.is_empty() { format!(" has {}.", parts.join(" and ")) } else { " may have work not merged.".to_owned() }
             },
+            nothing: " has nothing to merge.",
             merge: "Merge, then switch off",
             merge_text: |base| format!("The session commits, merges into {base}, then switches off"),
             keep: "Keep the branch",
             keep_text: "The work stays on the branch, the folder is removed",
+            keep_folder: "Keep the branch and the folder",
+            keep_folder_text: "Nothing is removed, the folder keeps these files",
             discard: "Delete everything",
             discard_text: "Branch and folder removed",
             desktop: "This branch comes from Claude Desktop: merging it, keeping it or deleting everything removes its folder from Desktop too.",
@@ -4302,6 +4306,8 @@ pub static EN: Dictionary = Dictionary {
                 merged: "merged",
                 ahead: |count| super::plural(count, "commit not merged", "commits not merged"),
                 dirty: "uncommitted changes",
+                local: |count| super::plural(count, "local file", "local files"),
+                unread: "unreadable by git",
             },
             sessions: BranchesPanelSessions { working: "at work", ready: "ready", resting: "asleep", off: "switched off" },
             ahead: |count| format!("{} ahead", super::plural(count, "commit", "commits")),
@@ -4319,6 +4325,7 @@ pub static EN: Dictionary = Dictionary {
                 .collect::<Vec<_>>()
                 .join(", ")
             },
+            lost_unknown: "unknown content",
             failed: |names| format!("Not cleaned (a session or a terminal uses it, it changed since, or git refused): {names}"),
             check: |branch| format!("Clean {branch}"),
             locked: "A session is working on it: it can’t be cleaned.",

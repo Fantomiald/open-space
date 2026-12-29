@@ -65,6 +65,7 @@ export const branches: Dictionary['branches'] = {
     dismiss: 'Leave it',
     dismissTitle: 'The branch stays as it is',
   },
+  localFiles: (names) => `These files are only in its folder: ${names}.`,
   switchOff: {
     title: (name) => `Switch ${name} off?`,
     branch: 'Their branch',
@@ -72,10 +73,13 @@ export const branches: Dictionary['branches'] = {
       const parts = [commits ? plural(commits, 'commit not merged', 'commits not merged') : '', files ? plural(files, 'changed file not committed', 'changed files not committed') : ''].filter(Boolean);
       return parts.length ? ` has ${parts.join(' and ')}.` : ' may have work not merged.';
     },
+    nothing: ' has nothing to merge.',
     merge: 'Merge, then switch off',
     mergeText: (base) => `The session commits, merges into ${base}, then switches off`,
     keep: 'Keep the branch',
     keepText: 'The work stays on the branch, the folder is removed',
+    keepFolder: 'Keep the branch and the folder',
+    keepFolderText: 'Nothing is removed, the folder keeps these files',
     discard: 'Delete everything',
     discardText: 'Branch and folder removed',
     desktop: 'This branch comes from Claude Desktop: merging it, keeping it or deleting everything removes its folder from Desktop too.',
@@ -95,6 +99,8 @@ export const branches: Dictionary['branches'] = {
       merged: 'merged',
       ahead: (count) => plural(count, 'commit not merged', 'commits not merged'),
       dirty: 'uncommitted changes',
+      local: (count) => plural(count, 'local file', 'local files'),
+      unread: 'unreadable by git',
     },
     sessions: { working: 'at work', ready: 'ready', resting: 'asleep', off: 'switched off' },
     ahead: (count) => `${plural(count, 'commit', 'commits')} ahead`,
@@ -103,6 +109,7 @@ export const branches: Dictionary['branches'] = {
     folders: (count) => plural(count, 'folder', 'folders'),
     clean: (count) => `Clean ${plural(count, 'branch', 'branches')}`,
     lost: (commits, files) => [commits ? plural(commits, 'commit lost', 'commits lost') : '', files ? plural(files, 'file lost', 'files lost') : ''].filter(Boolean).join(', '),
+    lostUnknown: 'unknown content',
     failed: (names) => `Not cleaned (a session or a terminal uses it, it changed since, or git refused): ${names}`,
     check: (branch) => `Clean ${branch}`,
     locked: 'A session is working on it: it can’t be cleaned.',

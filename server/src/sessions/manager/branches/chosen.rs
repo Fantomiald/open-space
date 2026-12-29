@@ -94,7 +94,15 @@ impl SessionManager {
         for main_root in self.projects_with_worktrees().await {
             for row in list_branches(Path::new(&main_root)).await.unwrap_or_default() {
                 let Some(folder) = row.folder.clone() else { continue };
-                if row.claude || row.in_use || row.dirty.0 > 0.0 || row.base.is_empty() || row.at.0 > old || worktree_made_at(Path::new(&folder)) > old {
+                if row.claude
+                    || row.in_use
+                    || row.dirty.0 > 0.0
+                    || row.unread
+                    || !row.local_files.is_empty()
+                    || row.base.is_empty()
+                    || row.at.0 > old
+                    || worktree_made_at(Path::new(&folder)) > old
+                {
                     continue;
                 }
                 let session = self.session_on(&main_root, &row).map(|session| session.snapshot());
@@ -107,7 +115,7 @@ impl SessionManager {
                 if check_on_branch(Path::new(&folder), &row.branch).await.is_err() {
                     continue;
                 }
-                let chosen = CleanedBranch { branch: row.branch, folder: Some(folder), head: row.head, dirty: Num(0.0) };
+                let chosen = CleanedBranch { branch: row.branch, folder: Some(folder), head: row.head, dirty: Num(0.0), local_files: Vec::new(), unread: false };
                 if self.clean_branches(&main_root, std::slice::from_ref(&chosen)).await.is_ok_and(|failed| failed.is_empty()) {
                     removed += 1;
                 }

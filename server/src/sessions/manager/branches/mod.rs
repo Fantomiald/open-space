@@ -20,7 +20,8 @@ use tokio::task::spawn_local;
 use super::SessionManager;
 use crate::files::guard::trust::folder_code;
 use crate::git::worktrees::{
-    BranchNote, CopyResult, NewBranch, branch_status, can_open_pull_request, copy_included, create_worktree, delete_branch, move_conversation, recreate_worktree, remove_worktree,
+    BranchNote, CopyResult, NewBranch, branch_status, can_open_pull_request, copy_included, create_worktree, delete_branch, local_files, move_conversation, recreate_worktree,
+    remove_worktree,
 };
 use crate::i18n::st;
 use crate::sessions::session::{Session, TurnEnd};
@@ -110,13 +111,19 @@ impl SessionManager {
     }
 
     /// A kept branch resumed: its worktree again, and the conversation moved there.
-    pub(crate) async fn revive_worktree(&self, id: &str, repo: FolderRepo, branch: &str, base: Option<String>) {
+    pub(crate) async fn revive_worktree(&self, id: &str, repo: FolderRepo, folder: Option<PathBuf>, branch: &str, base: Option<String>) {
         let Some(session) = self.get(id) else { return };
         let home = session.snapshot().cwd;
         let revived = async {
             self.check_repo_allowed(&repo)?;
-            let root = recreate_worktree(Path::new(&repo.root), branch, &self.deps.worktree_choices().folder).await.map_err(|error| error.0)?;
-            session.announce(OfficeEvent::Note { text: (st().worktree.revived)(branch) });
+            let root = match folder {
+                Some(folder) => folder,
+                None => {
+                    let made = recreate_worktree(Path::new(&repo.root), branch, &self.deps.worktree_choices().folder).await.map_err(|error| error.0)?;
+                    session.announce(OfficeEvent::Note { text: (st().worktree.revived)(branch) });
+                    made
+                }
+            };
             let base = base.filter(|base| !base.is_empty()).unwrap_or_else(|| repo.branch.clone());
             let root = root.to_string_lossy().into_owned();
             let worktree =
@@ -172,6 +179,10 @@ impl SessionManager {
         self.allowed(&repo.root).map(drop).ok_or_else(|| (st().worktree.outside_roots)(&repo.root))
     }
 
+    pub(super) async fn has_local_files(&self, root: &Path) -> bool {
+        root.exists() && local_files(root).await.map_or(true, |files| !files.is_empty())
+    }
+
     /// The worktree of a session switched off while it was made: the folder goes, and the branch too when it holds nothing
     /// of its own. Another tool's is left as it is.
     async fn take_back(&self, worktree: &WorktreeInfo) {
@@ -179,6 +190,9 @@ impl SessionManager {
             return;
         }
         let (main_root, root) = (Path::new(&worktree.main_root), Path::new(&worktree.root));
+        if self.has_local_files(root).await {
+            return;
+        }
         if let Err(error) = remove_worktree(main_root, root, false).await {
             self.deps.log(&format!("cannot remove the worktree {}: {}", worktree.root, error.0));
         }

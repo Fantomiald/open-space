@@ -646,3 +646,76 @@ fn a_plain_copy_keeps_links_and_writes_over_nothing() {
     assert!(std::process::Command::new("mkfifo").arg(source.join("pipe")).status().unwrap().success());
     assert!(copy_tree(&source.join("pipe"), &scratch.path.join("pipe")).is_err());
 }
+
+fn ignoring(scratch: &testing::Scratch) -> PathBuf {
+    let root = repository(scratch);
+    commit(&root, ".gitignore", "node_modules/\n.env*\nPods/\n*.sqlite\n*.log\ndata/\n.next/\nbuilt/\n");
+    write(&root.join(".env"), "KEY=main\n");
+    root
+}
+
+async fn local_names(folder: &Path) -> Vec<String> {
+    let mut found = local_files(folder).await.unwrap();
+    found.sort();
+    found
+}
+
+/// the same file as the main folder's, an empty one and what a tool makes again are not the worktree's own
+#[tokio::test]
+async fn what_the_main_folder_has_too_is_not_local() {
+    let scratch = scratch();
+    let root = ignoring(&scratch);
+    write(&root.join("data").join("seed.txt"), "seed\n");
+    let made = make(&root, "Lina", "pay", "main", BranchNote::default()).await;
+    write(&made.root.join(".env"), "KEY=main\n");
+    write(&made.root.join("data").join("seed.txt"), "seed\n");
+    write(&made.root.join("empty.sqlite"), "");
+    write(&made.root.join("debug.log"), "noise\n");
+    write(&made.root.join("node_modules").join("a").join("index.js"), "a\n");
+    write(&made.root.join(".next").join("page.js"), "built\n");
+    write(&made.root.join("built").join("CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55\n");
+    write(&made.root.join("built").join("program"), "built\n");
+    assert!(local_names(&made.root).await.is_empty());
+    assert!(list_branches(&root).await.unwrap()[0].merged);
+}
+
+/// an ignored file changed in the worktree, or only there, is its own; a folder is named once
+#[tokio::test]
+async fn what_only_the_worktree_has_is_local() {
+    let scratch = scratch();
+    let root = ignoring(&scratch);
+    let made = make(&root, "Lina", "pay", "main", BranchNote::default()).await;
+    write(&made.root.join(".env"), "KEY=here\n");
+    write(&made.root.join("local.sqlite"), "rows\n");
+    write(&made.root.join("data").join("a.csv"), "1\n");
+    write(&made.root.join("data").join("b.csv"), "2\n");
+    assert_eq!(local_names(&made.root).await, [".env", "data/", "local.sqlite"]);
+    assert_eq!(branch_status(&made.root, "main").await.unwrap().local_files.len(), 3);
+    let row = &list_branches(&root).await.unwrap()[0];
+    assert_eq!((row.merged, row.unread, row.local_files.len()), (false, false, 3));
+}
+
+/// a git status that fails is not a clean worktree
+#[tokio::test]
+async fn a_worktree_git_cannot_read_is_not_merged() {
+    let scratch = scratch();
+    let root = repository(&scratch);
+    let made = make(&root, "Lina", "pay", "main", BranchNote::default()).await;
+    assert!(list_branches(&root).await.unwrap()[0].merged);
+    let index = sh(&made.root, &["rev-parse", "--git-path", "index"]);
+    fs::write(made.root.join(index.trim()), "not an index").unwrap();
+    let row = &list_branches(&root).await.unwrap()[0];
+    assert_eq!((row.merged, row.unread), (false, true));
+}
+
+/// a folder kept with its branch is found again by its conversation, until that is forgotten
+#[tokio::test]
+async fn a_kept_folder_is_found_by_its_conversation() {
+    let scratch = scratch();
+    let root = repository(&scratch);
+    let made = make(&root, "Lina", "pay", "main", BranchNote { conversation: Some("c1".to_owned()), ..BranchNote::default() }).await;
+    let (folder, branch, _) = kept_folder_of(&root, "c1").await.unwrap().unwrap();
+    assert_eq!((folder, &branch), (made.root, &made.branch));
+    forget_conversation(&root, &made.branch).await;
+    assert_eq!(kept_folder_of(&root, "c1").await, Ok(None));
+}

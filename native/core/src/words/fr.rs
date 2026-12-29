@@ -4327,7 +4327,7 @@ pub static FR: Dictionary = Dictionary {
                 )
             },
             merged: |base| format!("Fusionnée dans {base}"),
-            merged_text: |folder, base| format!("Le dossier de la branche est supprimé. La session continue dans {folder}, sur {base}."),
+            merged_text: |folder, base| format!("La session continue dans {folder}, sur {base}."),
             discarded: "Branche supprimée",
             discarded_text: |branch, folder| format!("{branch} et son dossier sont supprimés. La session continue dans {folder}."),
             kept: "Branche gardée",
@@ -4349,6 +4349,7 @@ pub static FR: Dictionary = Dictionary {
             dismiss: "Laisser",
             dismiss_title: "La branche reste comme elle est",
         },
+        local_files: |names| format!("Ces fichiers n’existent que dans son dossier: {names}."),
         switch_off: BranchesSwitchOff {
             title: |name| format!("Éteindre {name} ?"),
             branch: "Sa branche",
@@ -4362,10 +4363,13 @@ pub static FR: Dictionary = Dictionary {
                 .collect::<Vec<_>>();
                 if !parts.is_empty() { format!(" a {}.", parts.join(" et ")) } else { " a peut-être du travail non fusionné.".to_owned() }
             },
+            nothing: " n’a rien à fusionner.",
             merge: "Fusionner puis éteindre",
             merge_text: |base| format!("La session commit, fusionne dans {base}, puis s’éteint"),
             keep: "Garder la branche",
             keep_text: "Le travail reste sur la branche, le dossier est supprimé",
+            keep_folder: "Garder la branche et le dossier",
+            keep_folder_text: "Rien n’est supprimé, le dossier garde ces fichiers",
             discard: "Tout supprimer",
             discard_text: "Branche et dossier supprimés",
             desktop: "Cette branche vient de Claude Desktop: la fusionner, la garder ou tout supprimer retire aussi son dossier à Desktop.",
@@ -4385,6 +4389,8 @@ pub static FR: Dictionary = Dictionary {
                 merged: "fusionnée",
                 ahead: |count| super::plural(count, "commit non fusionné", "commits non fusionnés"),
                 dirty: "modifs non commitées",
+                local: |count| super::plural(count, "fichier local", "fichiers locaux"),
+                unread: "illisible par git",
             },
             sessions: BranchesPanelSessions { working: "au travail", ready: "prête", resting: "en veille", off: "éteinte" },
             ahead: |count| format!("{} d’avance", super::plural(count, "commit", "commits")),
@@ -4402,6 +4408,7 @@ pub static FR: Dictionary = Dictionary {
                 .collect::<Vec<_>>()
                 .join(", ")
             },
+            lost_unknown: "contenu inconnu",
             failed: |names| format!("Pas nettoyées (une session ou un terminal s’en sert, elles ont bougé depuis, ou git a refusé): {names}"),
             check: |branch| format!("Nettoyer {branch}"),
             locked: "Une session y travaille: impossible de la nettoyer.",
