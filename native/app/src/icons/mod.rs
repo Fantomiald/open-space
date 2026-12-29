@@ -157,6 +157,7 @@ icons! {
     lead "crown",
     play "play",
     server "radio",
+    point "square-dashed-mouse-pointer",
     stop "circle-stop",
     next "skip-forward",
     send "arrow-right",

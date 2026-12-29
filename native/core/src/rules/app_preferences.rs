@@ -129,7 +129,11 @@ fn text(value: &Value, max: usize) -> String {
 
 pub fn parse_project_scripts(raw: &Value) -> Option<BTreeMap<String, ProjectScripts>> {
     let kept = raw.as_object()?.iter().filter(|(root, scripts)| scripts.is_object() && is_full_path(root) && js::len(root) <= MAX_FOLDER);
-    let read = |scripts: &Value| ProjectScripts { setup: text(&scripts["setup"], MAX_SCRIPT), archive: text(&scripts["archive"], MAX_SCRIPT), commands: Some(text(&scripts["commands"], MAX_SCRIPT)).filter(|commands| !commands.is_empty()) };
+    let read = |scripts: &Value| ProjectScripts {
+        setup: text(&scripts["setup"], MAX_SCRIPT),
+        archive: text(&scripts["archive"], MAX_SCRIPT),
+        commands: Some(text(&scripts["commands"], MAX_SCRIPT)).filter(|commands| !commands.is_empty()),
+    };
     Some(kept.take(MAX_PROJECT_SCRIPTS).map(|(root, scripts)| (root.clone(), read(scripts))).collect())
 }
 

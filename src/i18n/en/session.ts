@@ -108,6 +108,7 @@ export const session: Dictionary['session'] = {
     stopTitle: (description: string) => `Stop “${description}”`,
   },
   message: {
+    element: 'Element of the page',
     more: 'Message actions',
     copy: 'Copy',
     copied: 'Copied',
@@ -634,6 +635,9 @@ export const session: Dictionary['session'] = {
     acts: { touch: 'Touches', swipe: 'Swipes', type: 'Types', home: 'Goes home', back: 'Goes back', rotate: 'Rotates the device', fold: 'Folds the device', screenshot: 'Looks at the screen', elements: 'Reads the screen', wait: 'Waits for the screen to be still' },
   },
   browser: {
+    point: 'Show an element to the agent',
+    pointedNothing: 'No element there, try somewhere else on the page.',
+    elementPicture: 'element',
     label: 'Browser',
     address: 'Address',
     addressPlaceholder: 'Address or search',

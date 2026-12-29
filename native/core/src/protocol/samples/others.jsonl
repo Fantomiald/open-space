@@ -66,3 +66,5 @@
 {"t":"projectCommands","sessionId":"sess-1","commands":[{"name":"dev","command":"npm run dev"}]}
 {"t":"devServers","servers":[{"sessionId":"sess-1","port":5173,"name":"dev"}]}
 {"t":"devServers","machine":"box12345","servers":[]}
+{"t":"pointedElement","sessionId":"sess-1","lane":0,"pick":true,"element":{"label":"button#pay","box":{"x":0.1,"y":0.2,"width":0.3,"height":0.05},"text":"An element","picture":"aGVsbG8="}}
+{"t":"pointedElement","sessionId":"sess-1","lane":0,"pick":false,"element":null}

@@ -1489,6 +1489,7 @@ impl SessionBackgroundKinds {
 }
 
 pub struct SessionMessage {
+    pub element: &'static str,
     pub more: &'static str,
     pub copy: &'static str,
     pub copied: &'static str,
@@ -3092,6 +3093,9 @@ impl SessionSimulatorActs {
 }
 
 pub struct SessionBrowser {
+    pub point: &'static str,
+    pub pointed_nothing: &'static str,
+    pub element_picture: &'static str,
     pub label: &'static str,
     pub address: &'static str,
     pub address_placeholder: &'static str,

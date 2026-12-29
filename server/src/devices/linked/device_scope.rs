@@ -295,7 +295,7 @@ fn phone_sees(message: &OwnMessage) -> Sees {
         M::AutomatonLog { .. } | M::TriggerError { .. } | M::ClaudeUpdate { .. } | M::AgentUpdate { .. } | M::TeamError { .. } | M::AgentRoles { .. } => Sees::Deny,
         // the Claude accounts name their emails, the server's log may name anything: the computer's only
         M::Accounts { .. } | M::Logs { .. } | M::LogEntry { .. } => Sees::Deny,
-        M::TerminalTabs { .. } | M::TerminalOpened { .. } | M::TerminalOutput { .. } | M::ProjectCommands { .. } | M::DevServers { .. } => Sees::Deny,
+        M::TerminalTabs { .. } | M::TerminalOpened { .. } | M::TerminalOutput { .. } | M::PointedElement { .. } | M::ProjectCommands { .. } | M::DevServers { .. } => Sees::Deny,
         // the forges' CLI and the accounts they are signed in to: Settings > Connections, the computer's only
         M::Forges { .. } | M::WorkItems { .. } | M::Setup { .. } => Sees::Deny,
         M::RewindPreview { .. } => Sees::With(DevicePermission::Branches),

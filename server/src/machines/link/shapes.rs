@@ -815,6 +815,8 @@ const BROWSER: Shape = Object(&[
 const TERMINAL_TAB: Shape =
     Object(&[("id", Must, Id), ("sessionId", Must, Id), ("title", Must, Str), ("exitCode", May, Num), ("shell", May, Word(&["cmd", "powershell", "posix"])), ("run", May, Str)]);
 const TEXT_PLACE: Shape = Object(&[("path", Must, Str), ("line", Must, Num), ("text", Must, Str), ("start", Must, Num), ("length", Must, Num)]);
+const ELEMENT_BOX: Shape = Object(&[("x", Must, Num), ("y", Must, Num), ("width", Must, Num), ("height", Must, Num)]);
+const PAGE_ELEMENT: Shape = Object(&[("label", Must, Str), ("box", Must, ELEMENT_BOX), ("text", May, Str), ("picture", May, Str)]);
 const DEV_SERVER: Shape = Object(&[("sessionId", Must, Id), ("port", Must, Num), ("name", Must, Str)]);
 const PROJECT_COMMAND: Shape = Object(&[("name", Must, Str), ("command", Must, Str)]);
 const PATH_ENTRY: Shape = Object(&[("path", Must, Str), ("folder", Must, Bool)]);
@@ -875,6 +877,7 @@ pub fn message(kind: &str) -> Option<(&'static Shape, bool)> {
         "inspection" => by_id(of!(BY_SESSION, ("inspection", Must, INSPECTION))),
         "browser" => by_id(of!(BY_SESSION, ("lane", Must, Custom(lane)), ("browser", Must, Nullable(&BROWSER)))),
         "terminalOutput" => by_id(of!(("terminalId", Must, Id), ("data", Must, Str), ("replay", May, Bool))),
+        "pointedElement" => by_id(of!(BY_SESSION, ("lane", Must, Custom(lane)), ("pick", Must, Bool), ("element", Must, Nullable(&PAGE_ELEMENT)))),
         "projectCommands" => by_id(of!(BY_SESSION, ("commands", Must, Each(&PROJECT_COMMAND)))),
         "devServers" => here(of!(("servers", Must, Each(&DEV_SERVER)))),
         "terminalTabs" => here(of!(("available", Must, Bool), ("tabs", Must, Each(&TERMINAL_TAB)))),

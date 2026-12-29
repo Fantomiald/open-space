@@ -256,7 +256,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   );
 
   let sideContent = panelView === 'flow' ? <RunFlowView sessionId={session.id} />
-    : panelView === 'browser' ? <BrowserView session={session} />
+    : panelView === 'browser' ? <BrowserView session={session} message={{ field: session.id, attach: (file) => attachments.add([file]) }} />
     : panelView === 'simulator' ? <SimulatorView session={session} onCapture={(file) => attachments.add([file])} onAsk={(text) => fillDraft(session.id, text)} onFiles={() => showPanel('files')} />
     : panelView === 'pages' ? <PagesView session={session} pages={pages} />
     : panelView === 'files' ? <FilesView session={session} />

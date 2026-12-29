@@ -590,6 +590,7 @@ const client = {
   machineRemove: [{ t: 'machineRemove', id: machineId }],
   machineRetry: [{ t: 'machineRetry', id: machineId }],
   terminalOpen: [{ t: 'terminalOpen', sessionId, cols: 80, rows: 24, requestId, run: { name: 'dev', command: 'npm run dev' } }, { t: 'terminalOpen', sessionId, cols: 80, rows: 24, requestId }],
+  pointElement: [{ t: 'pointElement', sessionId, lane: 0, x: 0.5, y: 0.25, pick: true }],
   projectCommands: [{ t: 'projectCommands', sessionId }],
   stopServer: [{ t: 'stopServer', sessionId, port: 5173 }],
   terminalAttach: [{ t: 'terminalAttach', terminalId }],
@@ -953,6 +954,10 @@ const server = {
   terminalTabs: [
     { t: 'terminalTabs', machine: machineId, available: true, tabs: [{ id: terminalId, sessionId, title: 'zsh', exitCode: 1, shell: 'posix', run: 'dev' }] },
     { t: 'terminalTabs', available: false, tabs: [{ id: terminalId, sessionId, title: 'zsh' }] },
+  ],
+  pointedElement: [
+    { t: 'pointedElement', machine: machineId, sessionId, lane: 0, pick: true, element: { label: 'button#pay', box: { x: 0.1, y: 0.2, width: 0.3, height: 0.05 }, text: 'An element', picture: 'aGVsbG8=' } },
+    { t: 'pointedElement', sessionId, lane: 0, pick: false, element: null },
   ],
   projectCommands: [{ t: 'projectCommands', machine: machineId, sessionId, commands: [{ name: 'dev', command: 'npm run dev' }] }, { t: 'projectCommands', sessionId, commands: [{ name: 'dev', command: 'npm run dev' }] }],
   devServers: [{ t: 'devServers', machine: machineId, servers: [{ sessionId, port: 5173, name: 'dev' }] }, { t: 'devServers', servers: [] }],

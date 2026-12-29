@@ -21,7 +21,7 @@ fn strings(json: &Value) -> Vec<String> {
     json.as_array().expect("a list").iter().map(|item| string(item).to_owned()).collect()
 }
 
-pub static KEYS: [&str; 5057] = [
+pub static KEYS: [&str; 5061] = [
     "common.stack.resizeColumns",
     "common.stack.resizeRows",
     "common.stack.resizeTitle",
@@ -517,6 +517,7 @@ pub static KEYS: [&str; 5057] = [
     "session.background.kinds.other",
     "session.background.stop",
     "session.background.stopTitle",
+    "session.message.element",
     "session.message.more",
     "session.message.copy",
     "session.message.copied",
@@ -1217,6 +1218,9 @@ pub static KEYS: [&str; 5057] = [
     "session.simulator.acts.screenshot",
     "session.simulator.acts.elements",
     "session.simulator.acts.wait",
+    "session.browser.point",
+    "session.browser.pointedNothing",
+    "session.browser.elementPicture",
     "session.browser.label",
     "session.browser.address",
     "session.browser.addressPlaceholder",
@@ -5611,6 +5615,7 @@ fn session(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "session.background.kinds.other" => json!(words.session.background.kinds.other),
         "session.background.stop" => json!(words.session.background.stop),
         "session.background.stopTitle" => Value::from((words.session.background.stop_title)(string(&args[0]))),
+        "session.message.element" => json!(words.session.message.element),
         "session.message.more" => json!(words.session.message.more),
         "session.message.copy" => json!(words.session.message.copy),
         "session.message.copied" => json!(words.session.message.copied),
@@ -6311,6 +6316,9 @@ fn session(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "session.simulator.acts.screenshot" => json!(words.session.simulator.acts.screenshot),
         "session.simulator.acts.elements" => json!(words.session.simulator.acts.elements),
         "session.simulator.acts.wait" => json!(words.session.simulator.acts.wait),
+        "session.browser.point" => json!(words.session.browser.point),
+        "session.browser.pointedNothing" => json!(words.session.browser.pointed_nothing),
+        "session.browser.elementPicture" => json!(words.session.browser.element_picture),
         "session.browser.label" => json!(words.session.browser.label),
         "session.browser.address" => json!(words.session.browser.address),
         "session.browser.addressPlaceholder" => json!(words.session.browser.address_placeholder),

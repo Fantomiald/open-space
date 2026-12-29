@@ -209,6 +209,7 @@
 {"t":"machineRetry","id":"machine1"}
 {"t":"terminalOpen","sessionId":"11111111-2222-4333-8444-555555555555","cols":80,"rows":24,"requestId":"request-1","run":{"name":"dev","command":"npm run dev"}}
 {"t":"terminalOpen","sessionId":"11111111-2222-4333-8444-555555555555","cols":80,"rows":24,"requestId":"request-1"}
+{"t":"pointElement","sessionId":"11111111-2222-4333-8444-555555555555","lane":0,"x":0.5,"y":0.25,"pick":true}
 {"t":"projectCommands","sessionId":"11111111-2222-4333-8444-555555555555"}
 {"t":"stopServer","sessionId":"11111111-2222-4333-8444-555555555555","port":5173}
 {"t":"terminalAttach","terminalId":"terminal-1"}

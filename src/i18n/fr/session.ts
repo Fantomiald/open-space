@@ -108,6 +108,7 @@ export const session = {
     stopTitle: (description: string) => `Arrêter « ${description} »`,
   },
   message: {
+    element: 'Élément de la page',
     more: 'Actions du message',
     copy: 'Copier',
     copied: 'Copié',
@@ -646,6 +647,9 @@ export const session = {
     acts: { touch: 'Touche', swipe: 'Fait glisser', type: 'Tape', home: 'Revient à l’accueil', back: 'Revient en arrière', rotate: 'Tourne l’appareil', fold: 'Plie l’appareil', screenshot: 'Regarde l’écran', elements: 'Lit l’écran', wait: 'Attend que l’écran soit stable' },
   },
   browser: {
+    point: 'Montrer un élément à l’agent',
+    pointedNothing: 'Aucun élément ici, essaie ailleurs dans la page.',
+    elementPicture: 'élément',
     label: 'Navigateur',
     address: 'Adresse',
     addressPlaceholder: 'Adresse ou recherche',

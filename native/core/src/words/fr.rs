@@ -578,6 +578,7 @@ pub static FR: Dictionary = Dictionary {
             stop_title: |description| format!("Arrêter « {description} »"),
         },
         message: SessionMessage {
+            element: "Élément de la page",
             more: "Actions du message",
             copy: "Copier",
             copied: "Copié",
@@ -1447,6 +1448,9 @@ pub static FR: Dictionary = Dictionary {
             },
         },
         browser: SessionBrowser {
+            point: "Montrer un élément à l’agent",
+            pointed_nothing: "Aucun élément ici, essaie ailleurs dans la page.",
+            element_picture: "élément",
             label: "Navigateur",
             address: "Adresse",
             address_placeholder: "Adresse ou recherche",

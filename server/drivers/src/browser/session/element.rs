@@ -62,7 +62,8 @@ pub fn read(answer: &str) -> Option<Pointed> {
     };
     let share = |from: f64, to: f64, all: f64| {
         let (from, to) = ((from / all).clamp(0.0, 1.0), (to / all).clamp(0.0, 1.0));
-        (Num(from), Num((to - from).max(0.0)))
+        let rounded = |share: f64| Num((share * 1e4).round() / 1e4);
+        (rounded(from), rounded((to - from).max(0.0)))
     };
     let (left, wide) = share(rect[0], rect[0] + rect[2], view[0]);
     let (top, high) = share(rect[1], rect[1] + rect[3], view[1]);
@@ -122,7 +123,7 @@ mod tests {
         let told = found.told("Data of a page.");
         let block = told.strip_prefix("Data of a page.\n\n```json\n").and_then(|rest| rest.strip_suffix("\n```")).unwrap();
         let data: Value = serde_json::from_str(block).unwrap();
-        assert_eq!((&data["selector"], &data["html"], &data["size"]["width"]), (&json!("#pay"), &json!("<button id=\"pay\">Pay</button>"), &json!(200.0)));
+        assert_eq!((&data["selector"], &data["html"], &data["size"]["width"]), (&json!("#pay"), &json!("<button id=\"pay\">Pay</button>"), &json!(200)));
         assert_eq!(read(&page(json!({ "attributes": { "class": "card" } }))).unwrap().label, "button.card");
         assert_eq!(read(&page(json!({ "attributes": {} }))).unwrap().label, "button");
     }

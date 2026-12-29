@@ -590,6 +590,13 @@ pub enum ClientMessage {
         lane: u64,
         input: BrowserInput,
     },
+    PointElement {
+        session_id: String,
+        lane: u64,
+        x: f64,
+        y: f64,
+        pick: bool,
+    },
     Computer {
         session_id: String,
         action: ComputerCommand,

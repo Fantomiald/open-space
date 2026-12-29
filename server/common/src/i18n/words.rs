@@ -151,6 +151,7 @@ pub struct Prompt {
     pub pull_request: fn(PullRequest<'_>) -> String,
     pub run_name: fn(&str) -> String,
     pub webhook_data: fn(&str) -> String,
+    pub page_element: &'static str,
     pub script_output: fn(&str) -> String,
     pub show_result: &'static str,
     pub mention_tool: fn(&str, &str, bool) -> String,

@@ -339,6 +339,11 @@ fn keeps_the_size_a_pty_takes() {
     for odd in [json!("npm run dev"), json!({ "name": "dev" }), json!({ "name": "", "command": "x" }), json!({ "name": "dev", "command": "x".repeat(8001) })] {
         refused(run(odd));
     }
+    let point = |x: Value| json!({ "t": "pointElement", "sessionId": "s1", "lane": 0, "x": x, "y": 0.5, "pick": true });
+    kept(point(json!(0.25)));
+    for odd in [json!(-0.1), json!(1.5), json!("0.5"), Value::Null] {
+        refused(point(odd));
+    }
     kept(json!({ "t": "projectCommands", "sessionId": "s1" }));
     kept(json!({ "t": "stopServer", "sessionId": "s1", "port": 5173 }));
     for port in [json!(0), json!(65_536), json!("5173"), json!(51.5), Value::Null] {

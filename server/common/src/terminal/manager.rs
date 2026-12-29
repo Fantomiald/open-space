@@ -184,7 +184,14 @@ impl TerminalManager {
             st().terminal.shell_failed.to_owned()
         })?;
         let taken: Vec<&str> = mine.iter().map(String::as_str).collect();
-        let info = TerminalTab { id, session_id: session_id.to_owned(), title: tab_title(run.map_or(&shell.title, |run| &run.name), &taken), exit_code: None, shell: Some(shell.family), run: run.map(|run| run.name.clone()) };
+        let info = TerminalTab {
+            id,
+            session_id: session_id.to_owned(),
+            title: tab_title(run.map_or(&shell.title, |run| &run.name), &taken),
+            exit_code: None,
+            shell: Some(shell.family),
+            run: run.map(|run| run.name.clone()),
+        };
         let tab = Tab { info: info.clone(), pty: Some(Rc::from(pty)), scrollback: VecDeque::new(), length: 0, pending: String::new(), batch: None, listeners: Vec::new() };
         self.0.tabs.borrow_mut().push(tab);
         self.changed();
@@ -663,7 +670,8 @@ mod tests {
             world.pty(0).exit(3);
             assert_eq!(got.borrow().last(), Some(&followed("bye")), "flushed before the exit is announced");
             assert_eq!(world.broadcasts.borrow().len(), before + 1);
-            let ended = TerminalTab { id: tab.id.clone(), session_id: "s1".to_owned(), title: "bash".to_owned(), exit_code: Some(Num(3.0)), shell: Some(ShellFamily::Posix), run: None };
+            let ended =
+                TerminalTab { id: tab.id.clone(), session_id: "s1".to_owned(), title: "bash".to_owned(), exit_code: Some(Num(3.0)), shell: Some(ShellFamily::Posix), run: None };
             assert_eq!(world.tabs(), [ended]);
             manager.input(&tab.id, "ignored");
             manager.resize(&tab.id, 1, 1);

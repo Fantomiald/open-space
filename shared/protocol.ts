@@ -19,7 +19,7 @@ import { type AddedAgent, addedAgent, type BuiltInCli, BUILT_IN_CLIS, type Image
 import type { TeamInput, TeamsState, TeamTag } from './teams.ts';
 import type { KeysCard, KeysState, SecretEntry, VaultScope } from './secrets.ts';
 import type { MessengerInput } from './messengers.ts';
-import type { BrowserAction, BrowserInput, BrowserState } from './browser.ts';
+import type { BrowserAction, BrowserInput, BrowserState, PageElement } from './browser.ts';
 import type { AppLog, InstalledApp, SimulatorApp, SimulatorAppAction } from './simulator-app.ts';
 import type { SimulatorSettings, SimulatorSettingsAction } from './simulator-settings.ts';
 import type { ScreenElement, SimulatorAction, SimulatorDevice, SimulatorInput, SimulatorState, AndroidSupport, SimulatorSupport } from './simulator.ts';
@@ -1404,6 +1404,8 @@ export type ClientMessage =
   | { t: 'browser'; sessionId: string; lane: number; action: BrowserAction }
   /** a click, a scroll or a key of the user over the picture of the session's browser */
   | { t: 'browserInput'; sessionId: string; lane: number; input: BrowserInput }
+  /** what element of the page is at this point of its picture; `pick`: described and pictured, to be shown to the agent */
+  | { t: 'pointElement'; sessionId: string; lane: number; x: number; y: number; pick: boolean }
   /** the session's iOS simulator (shared/simulator.ts): a device started, stopped, its buttons, the devices to pick from */
   /** `sessionId`: a session, or one of the devices beside its own (simulatorId); `all`: every device of the session */
   | { t: 'simulator'; sessionId: string; action: SimulatorAction; all?: true }
@@ -1503,6 +1505,8 @@ type OwnMessage =
   /** to the page that sent terminalOpen only: its tab (`terminalId`), or why none was opened (`error`, a text for the user) */
   | { t: 'terminalOpened'; requestId: string; terminalId: string }
   | { t: 'terminalOpened'; requestId: string; error: string }
+  /** to the page that sent pointElement only */
+  | { t: 'pointedElement'; sessionId: string; lane: number; pick: boolean; element: PageElement | null }
   | { t: 'projectCommands'; sessionId: string; commands: ProjectCommand[] }
   /** the servers the sessions' own programs listen with, on connect and at every change */
   | { t: 'devServers'; servers: DevServer[] }

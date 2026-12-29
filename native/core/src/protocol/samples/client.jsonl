@@ -180,6 +180,7 @@
 {"t":"machineRetry","id":"box12345"}
 {"t":"terminalOpen","sessionId":"sess-1","cols":80,"rows":24,"requestId":"q1"}
 {"t":"terminalOpen","sessionId":"sess-1","cols":80,"rows":24,"requestId":"q1","run":{"name":"dev","command":"npm run dev"}}
+{"t":"pointElement","sessionId":"sess-1","lane":0,"x":0.5,"y":0.25,"pick":true}
 {"t":"projectCommands","sessionId":"sess-1"}
 {"t":"stopServer","sessionId":"sess-1","port":5173}
 {"t":"terminalAttach","terminalId":"term-1"}

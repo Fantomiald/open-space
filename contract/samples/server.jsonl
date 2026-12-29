@@ -36,6 +36,8 @@
 {"t":"terminals","choices":[]}
 {"t":"terminalTabs","machine":"machine1","available":true,"tabs":[{"id":"terminal-1","sessionId":"11111111-2222-4333-8444-555555555555","title":"zsh","exitCode":1,"shell":"posix","run":"dev"}]}
 {"t":"terminalTabs","available":false,"tabs":[{"id":"terminal-1","sessionId":"11111111-2222-4333-8444-555555555555","title":"zsh"}]}
+{"t":"pointedElement","machine":"machine1","sessionId":"11111111-2222-4333-8444-555555555555","lane":0,"pick":true,"element":{"label":"button#pay","box":{"x":0.1,"y":0.2,"width":0.3,"height":0.05},"text":"An element","picture":"aGVsbG8="}}
+{"t":"pointedElement","sessionId":"11111111-2222-4333-8444-555555555555","lane":0,"pick":false,"element":null}
 {"t":"projectCommands","machine":"machine1","sessionId":"11111111-2222-4333-8444-555555555555","commands":[{"name":"dev","command":"npm run dev"}]}
 {"t":"projectCommands","sessionId":"11111111-2222-4333-8444-555555555555","commands":[{"name":"dev","command":"npm run dev"}]}
 {"t":"devServers","machine":"machine1","servers":[{"sessionId":"11111111-2222-4333-8444-555555555555","port":5173,"name":"dev"}]}

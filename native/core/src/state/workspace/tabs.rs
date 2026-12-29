@@ -269,7 +269,8 @@ impl Tabs {
     pub fn open_tab(&mut self, session: &str, paste: Option<Paste>, run: Option<&ProjectCommand>, store: &Store, effects: &mut Effects) {
         self.requests += 1;
         let request = format!("tab-{}", self.requests);
-        let message = ClientMessage::TerminalOpen { session_id: session.to_owned(), cols: self.size.0.into(), rows: self.size.1.into(), request_id: request.clone(), run: run.cloned() };
+        let message =
+            ClientMessage::TerminalOpen { session_id: session.to_owned(), cols: self.size.0.into(), rows: self.size.1.into(), request_id: request.clone(), run: run.cloned() };
         if send(&message, store, effects) {
             self.book.opening.insert(request, Opening { session_id: session.to_owned(), paste, run: run.map(|run| run.name.clone()) });
             effects.changed(Change::Terminals);

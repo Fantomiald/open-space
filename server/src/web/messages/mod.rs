@@ -431,6 +431,10 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
         "costs" => M::Costs { fresh: (raw["fresh"] == true).then_some(true) },
         "browser" => M::Browser { session_id: session()?, lane: lane(&raw["lane"]), action: browser_action(&raw["action"])? },
         "browserInput" => M::BrowserInput { session_id: session()?, lane: lane(&raw["lane"]), input: browser_input(&raw["input"])? },
+        "pointElement" => {
+            let [x, y] = ["x", "y"].map(|side| raw[side].as_f64().filter(|at| (0.0..=1.0).contains(at)).map(Num));
+            M::PointElement { session_id: session()?, lane: lane(&raw["lane"]), x: x?, y: y?, pick: raw["pick"].as_bool()? }
+        }
         "computer" => M::Computer {
             session_id: session()?,
             action: word::<ComputerCommand>(&raw["action"], &["on", "off", "install", "check", "askScreen", "askAccessibility", "openScreen", "openAccessibility"])?,

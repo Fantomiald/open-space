@@ -80,7 +80,12 @@ fn told(app: &mut Snowkite) {
     let mut saved = std::mem::take(&mut app.saved);
     if let Some(now) = settings::draft(app) {
         let prompts: Vec<_> = now.snippets.iter().flatten().map(|each| (each.id.as_str(), [each.name.as_str(), each.text.as_str(), ""])).collect();
-        let projects: Vec<_> = now.project_scripts.iter().flatten().map(|(root, scripts)| (root.as_str(), [scripts.setup.as_str(), scripts.archive.as_str(), scripts.commands.as_deref().unwrap_or_default()])).collect();
+        let projects: Vec<_> = now
+            .project_scripts
+            .iter()
+            .flatten()
+            .map(|(root, scripts)| (root.as_str(), [scripts.setup.as_str(), scripts.archive.as_str(), scripts.commands.as_deref().unwrap_or_default()]))
+            .collect();
         follow(&mut saved.prompts, &prompts);
         follow(&mut saved.projects, &projects);
     }
