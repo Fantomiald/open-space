@@ -154,6 +154,18 @@ impl Link {
         })
     }
 
+    /// Keeps a picture to show behind Snowkite; what comes back is the id the settings name it by.
+    pub fn send_wallpaper(&self, bytes: Vec<u8>) -> Answer<String> {
+        let link = self.clone();
+        later(move || {
+            let (agent, cookie) = link.web()?;
+            let request = agent.post(link.url("/wallpapers")).header("Cookie", cookie).header("Origin", link.url(""));
+            let body = read(request.send(&bytes))?;
+            let answer: serde_json::Value = serde_json::from_slice(&body).map_err(|_| Failure::Unreachable)?;
+            answer["id"].as_str().map(str::to_owned).ok_or(Failure::Unreachable)
+        })
+    }
+
     /// Sends every file of an app (a `.app` folder, an `.apk`), to be installed with
     /// [`SimulatorAppAction::Install`](crate::protocol::SimulatorAppAction).
     pub fn send_app(&self, app: PathBuf) -> AppSent {

@@ -92,7 +92,7 @@ pub fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
 
     // one stop of Tab, the list itself: above its first line the arrows go to the buttons of the head
     let mut nav = col().w_full().h_full().min_h(0.0).radius(sizes::RADIUS_LG).border(1.0, c.border).clip_rounded(sizes::RADIUS_LG);
-    nav = nav.linear_gradient(std::f32::consts::PI, theme.nav_fill());
+    nav = app.look.pane(nav, "list", theme.nav_fill());
     nav = nav.role("navigation").label(words.title).focus_group().focus_group_axis(FocusGroupAxis::Vertical).focus_group_wrap(false).focus_group_active("list");
     nav = nav.child(head(app)).child(new_button(app, wide)).child(lists);
     let nav = context_menu("list-nav", nav, list_menu);

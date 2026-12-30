@@ -52,7 +52,7 @@ fn preferences() -> Value {
         "gitSuggest": false, "gitStyle": "repo", "gitRule": "", "gitReview": false, "gitPullRule": "", "gitMerge": "",
         "sendKey": "enter", "notifyAsks": false, "notifyDone": false, "notifyErrors": false, "keepAwake": false, "lidAwake": false, "confirmQuit": false, "autoUpdate": false,
         "threadSize": "medium", "threadWidth": "full", "gitModel": "haiku", "gitDraft": false, "branchPrefix": "os/", "worktreesFolder": "", "cleanCaches": false, "cleanWorktreesDays": 0,
-        "projectScripts": {}
+        "projectScripts": {}, "wallpaper": "dots", "wallpapers": [], "wallpaperVersion": "auto", "panelOpacity": 80
     }"#;
     serde_json::from_str(all).expect("settings")
 }
@@ -287,6 +287,8 @@ fn do_on(desk: &mut Desk, row: &str) -> Option<Value> {
         ("cacheCostStyle", "times", json!("times")),
         ("autoTagFallback", "none", json!("none")),
         ("windowStyle", "nord", json!("nord")),
+        ("wallpaper", "halo", json!("halo")),
+        ("wallpaperVersion", "dark", json!("dark")),
         ("sessionLayout", "windows", json!("windows")),
         ("quietTabs", "7", json!(7)),
         ("gitStyle", "short", json!("short")),
@@ -350,6 +352,10 @@ fn do_on(desk: &mut Desk, row: &str) -> Option<Value> {
             desk.click("maxLive-field");
             desk.key(Key::Up, Mods::default());
             Some(json!(13))
+        }
+        "panelOpacity" => {
+            desk.click("panel-opacity");
+            Some(json!(50))
         }
         "roots" => {
             desk.click("folder-/Users/me/work");
@@ -613,6 +619,36 @@ fn claude_codes_own_value_is_not_written_and_can_be_gone_back_to() {
     assert_eq!(desk.changes(), [json!({ "claude": { "alwaysThinkingEnabled": false } })]);
     desk.click("thinking-inherit");
     assert_eq!(desk.changes(), [json!({ "claude": {} })]);
+}
+
+#[test]
+fn a_first_picture_makes_the_panels_see_through() {
+    let mut desk = Desk::at(SettingsSection::Office);
+    let mut told = preferences();
+    (told["wallpaper"], told["panelOpacity"]) = (json!(""), json!(100));
+    desk.hears(&json!({ "t": "preferences", "preferences": told, "roots": ["/Users/me/code"], "onboarded": true }));
+    assert!(!desk.shows("setting-wallpaperVersion"));
+    desk.click("wallpaper-haze");
+    assert_eq!(desk.changes(), [json!({ "wallpaper": "haze", "panelOpacity": 60 })]);
+    assert!(desk.shows("setting-wallpaperVersion"));
+    let look = desk.rt.state.look.choice();
+    assert_eq!((look.wallpaper.id.as_str(), look.wallpaper.opacity), ("haze", 0.6));
+    desk.click("wallpaper-none");
+    assert_eq!(desk.changes(), [json!({ "wallpaper": "" })]);
+    assert!(!desk.shows("setting-wallpaperVersion"));
+}
+
+#[test]
+fn a_picture_of_the_users_has_one_version_and_is_taken_away() {
+    let own = "0123456789abcdef.png";
+    let mut desk = Desk::at(SettingsSection::Office);
+    let mut told = preferences();
+    told["wallpaper"] = json!(own);
+    told["wallpapers"] = json!([{ "id": own, "name": "Sea" }]);
+    desk.hears(&json!({ "t": "preferences", "preferences": told, "roots": ["/Users/me/code"], "onboarded": true }));
+    assert!(!desk.shows("setting-wallpaperVersion"));
+    desk.click("wallpaper-remove");
+    assert_eq!(desk.changes(), [json!({ "wallpaper": "", "wallpapers": [] })]);
 }
 
 #[test]

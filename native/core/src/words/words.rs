@@ -4892,6 +4892,7 @@ pub struct SettingsPrefsGroups {
     pub motion: &'static str,
     pub banner: &'static str,
     pub theme: &'static str,
+    pub wallpaper: &'static str,
     pub news: &'static str,
     pub input: &'static str,
     pub locale: &'static str,
@@ -4941,6 +4942,7 @@ impl SettingsPrefsGroups {
             "motion" => Some(self.motion),
             "banner" => Some(self.banner),
             "theme" => Some(self.theme),
+            "wallpaper" => Some(self.wallpaper),
             "news" => Some(self.news),
             "input" => Some(self.input),
             "locale" => Some(self.locale),
@@ -5030,6 +5032,9 @@ pub struct SettingsPrefsRows {
     pub reduce_motion: SettingsPrefsRowsReduceMotion,
     pub thread_font: SettingsPrefsRowsThreadFont,
     pub window_style: SettingsPrefsRowsWindowStyle,
+    pub wallpaper: SettingsPrefsRowsWallpaper,
+    pub wallpaper_version: SettingsPrefsRowsWallpaperVersion,
+    pub panel_opacity: SettingsPrefsRowsPanelOpacity,
     pub terminal_thread: SettingsPrefsRowsTerminalThread,
     pub aquarium: SettingsPrefsRowsAquarium,
     pub banner_place: SettingsPrefsRowsBannerPlace,
@@ -5816,6 +5821,73 @@ impl SettingsPrefsRowsWindowStyleMoreColors {
             _ => None,
         }
     }
+}
+
+pub struct SettingsPrefsRowsWallpaper {
+    pub title: &'static str,
+    pub hint: &'static str,
+    pub none: &'static str,
+    pub yours: &'static str,
+    pub add: &'static str,
+    pub add_hint: &'static str,
+    pub sending: &'static str,
+    pub remove_short: &'static str,
+    pub remove: fn(&str) -> String,
+    pub unreadable: &'static str,
+    pub names: SettingsPrefsRowsWallpaperNames,
+}
+
+pub struct SettingsPrefsRowsWallpaperNames {
+    pub eclipse: &'static str,
+    pub ember: &'static str,
+    pub dots: &'static str,
+    pub halo: &'static str,
+    pub haze: &'static str,
+}
+
+impl SettingsPrefsRowsWallpaperNames {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "eclipse" => Some(self.eclipse),
+            "ember" => Some(self.ember),
+            "dots" => Some(self.dots),
+            "halo" => Some(self.halo),
+            "haze" => Some(self.haze),
+            _ => None,
+        }
+    }
+}
+
+pub struct SettingsPrefsRowsWallpaperVersion {
+    pub title: &'static str,
+    pub hint: &'static str,
+    pub options: SettingsPrefsRowsWallpaperVersionOptions,
+}
+
+pub struct SettingsPrefsRowsWallpaperVersionOptions {
+    pub auto: &'static str,
+    pub light: &'static str,
+    pub dark: &'static str,
+}
+
+impl SettingsPrefsRowsWallpaperVersionOptions {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "auto" => Some(self.auto),
+            "light" => Some(self.light),
+            "dark" => Some(self.dark),
+            _ => None,
+        }
+    }
+}
+
+pub struct SettingsPrefsRowsPanelOpacity {
+    pub title: &'static str,
+    pub hint: &'static str,
+    pub hint_over: &'static str,
+    pub percent: fn(f64) -> String,
 }
 
 pub struct SettingsPrefsRowsTerminalThread {

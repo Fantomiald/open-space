@@ -91,7 +91,7 @@ fn theme_of(name: &str, colors: Option<&CustomStyle>) -> Theme {
 }
 
 /// Changes the draft, and shows the style it now has.
-fn restyle(app: &mut Snowkite, tx: &mut Tx, edit: impl FnOnce(&mut Preferences)) {
+pub(super) fn restyle(app: &mut Snowkite, tx: &mut Tx, edit: impl FnOnce(&mut Preferences)) {
     change(app, tx, edit);
     if let Some(chosen) = super::draft(app).and_then(|now| serde_json::to_value(now).ok()) {
         app.look.choose(Choice::read(&chosen), tx);

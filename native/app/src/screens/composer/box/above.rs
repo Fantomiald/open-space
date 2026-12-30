@@ -73,7 +73,7 @@ pub(super) fn composer(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
         line = line.child(under(app, session, folded, cx));
     }
     let inside = col().w_full().child(top).child(line);
-    let ground = el().w_full().radius(sizes::RADIUS_LG).fill(c.field).border(sizes::BORDER, if focused { c.tint_4 } else { c.tint_3 });
+    let ground = el().w_full().radius(sizes::RADIUS_LG).fill(app.look.theme.typed_in()).border(sizes::BORDER, if focused { c.tint_4 } else { c.tint_3 });
     let ground = ground.child(inside.radius(sizes::RADIUS_LG - 1.0).clip_rounded(sizes::RADIUS_LG - 1.0));
     let of = id.to_owned();
     let ground = ground.on_focus_within_change(move |app: &mut Snowkite, within, tx: &mut Tx| app.message_box.draft(&of).fold.focused(within, tx));

@@ -15,6 +15,7 @@ mod rows;
 mod style;
 #[cfg(test)]
 mod tests;
+mod wallpaper;
 
 use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx};
 use rune_kit::headless::Hsv;
@@ -40,6 +41,7 @@ pub struct Settings {
     /// none until the settings were opened; kept after they close while it is not saved
     draft: Option<Draft>,
     pub(super) fields: Fields,
+    wallpaper: wallpaper::Adding,
     /// the section and the row shown, none while closed
     shown: Option<(SettingsSection, Option<String>)>,
     /// on a narrow window: a section, in place of the menu
@@ -377,8 +379,9 @@ impl Place for Settings {
     }
 
     fn poll(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
+        let added = wallpaper::poll(app, tx);
         let fields = &mut app.settings.fields;
-        let mut changed = fields.copied.poll(now) | fields.copied_ngrok.poll(now) | fields.copied_tunnel.poll(now);
+        let mut changed = added | fields.copied.poll(now) | fields.copied_ngrok.poll(now) | fields.copied_tunnel.poll(now);
         if app.settings.lit.as_ref().is_some_and(|(_, until)| tx.clock() >= *until) {
             app.settings.lit = None;
             changed = true;

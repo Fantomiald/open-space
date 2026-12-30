@@ -344,7 +344,8 @@ fn seated(app: &Snowkite, seat: &Seat, cx: &mut Cx<Snowkite>) -> El {
         let id = id.to_owned();
         bar = bar.on_double_press(move |app: &mut Snowkite, tx: &mut Tx| fold(app, &id, tx));
     }
-    let mut panel = col().key("panel").w_full().padding(1.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.nav).border(1.0, c.border).child(bar);
+    let mut panel = col().key("panel").w_full().padding(1.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).border(1.0, c.border);
+    panel = app.look.flat_pane(panel, &format!("mod-{id}"), c.nav).child(bar);
     if !seat.folded {
         // what is being built is as tall as what is said of it
         panel = if seat.of.draft { panel } else { panel.h_full() };

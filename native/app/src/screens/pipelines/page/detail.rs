@@ -66,7 +66,7 @@ pub(super) fn draw(app: &Snowkite, detail: &Detail, small: bool, cx: &mut Cx<Sno
         let around = graph::Around { prompt: manages.then(|| describer(app, detail)), apart: !small, ..graph::Around::default() };
         el().key("pipe-canvas").w_full().grow(1.0).min_h(0.0).fill(c.canvas).child(col().w_full().h_full().child(graph::editor_in(app, canvas, around, cx)))
     };
-    let sheet = frames::card(theme)
+    let sheet = frames::pane(app, "pipe-main")
         .grow(1.0)
         .min_w(0.0)
         .h_full()
@@ -81,7 +81,7 @@ pub(super) fn draw(app: &Snowkite, detail: &Detail, small: bool, cx: &mut Cx<Sno
         Some(opened) => opened,
         None => panel(app, detail, manages, cx, &mut layer),
     });
-    let panel = panel.map(|inside| frames::card(theme).w(SIDE).h_full().child(inside));
+    let panel = panel.map(|inside| frames::pane(app, "pipe-panel").w(SIDE).h_full().child(inside));
     over(row().key("pipe-detail").w_full().h_full().gap(sizes::GAP).child(sheet).children(panel), layer)
 }
 

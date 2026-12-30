@@ -31,9 +31,10 @@ const ROOMY: f32 = 1120.0;
 const MODELS: [&str; 4] = ["opus", "sonnet", "haiku", "fable"];
 
 /// A working card of the page.
-pub(super) fn card(board: &Board) -> El {
+pub(super) fn card(board: &Board, key: &str) -> El {
     let c = &board.theme.colors;
-    col().w_full().grow(1.0).min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.work).border(1.0, c.border)
+    let card = col().w_full().grow(1.0).min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).border(1.0, c.border);
+    board.app.look.flat_pane(card, key, c.work)
 }
 
 /// What chooses the rows, at the head of a card.
@@ -293,7 +294,8 @@ fn watch(board: &Board, narrow: bool) -> Option<El> {
         }
     });
     let frame = if narrow { col() } else { row() };
-    let frame = frame.key("auto-watch").w_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.work).border(1.0, c.border);
+    let frame = frame.key("auto-watch").w_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).border(1.0, c.border);
+    let frame = board.app.look.flat_pane(frame, "auto-watch", c.work);
     Some(frame.role("list").label(t().automata.board.watch.title).children(items.collect::<Vec<_>>()))
 }
 
@@ -391,7 +393,7 @@ fn automations(board: &Board, shown: Option<&str>, cx: &mut Cx<Snowkite>) -> El 
     let tones = last_tones(&state.runs, app.state.sessions());
     let fits = |filter, trigger: &Trigger| matches_filter(filter, trigger, tones.get(trigger.id.as_str()).copied());
     let manages = board.can("saveTrigger");
-    let mut list = card(board);
+    let mut list = card(board, "auto-list");
     if !state.triggers.is_empty() {
         let names = &words.board.filters;
         let names = [("all", names.all), ("cron", names.cron), ("webhook", names.webhook), ("paused", names.paused), ("check", names.check)];

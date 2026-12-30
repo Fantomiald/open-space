@@ -9,7 +9,7 @@ use super::{AccountsBrowser, AddedAgent, Dashboard, DevicePermissions, Effort, M
 
 pub use shared::types::{
     Banner, BannerPlace, CacheCostStyle, CacheTtlChoice, GitModel, GitStyle, InboundPolicy, Language, PushDetail, RuleActionKind, RulePrState, RulePrTarget, RuleRunState,
-    RuleTextField, SendKey, SessionLayout, TagFallback, ThreadFont, ThreadSize, ThreadWidth, TimeFormat, WindowStyle, WorkflowSize,
+    RuleTextField, SavedWallpaper, SendKey, SessionLayout, TagFallback, ThreadFont, ThreadSize, ThreadWidth, TimeFormat, WallpaperVersion, WindowStyle, WorkflowSize,
 };
 words!(Isolate { Busy = "busy", Always = "always", Never = "never" });
 words!(ShortcutKind { Pipeline = "pipeline", Trigger = "trigger", Command = "command", Session = "session" });
@@ -214,6 +214,10 @@ partial!(Preferences {
     custom_styles: Vec<SavedStyle>,
     custom_style_id: String,
     style_overrides: BTreeMap<String, CustomStyle>,
+    wallpaper: String,
+    wallpapers: Vec<SavedWallpaper>,
+    wallpaper_version: WallpaperVersion,
+    panel_opacity: u64,
     thread_font: ThreadFont,
     terminal_thread: bool,
     aquarium: bool,

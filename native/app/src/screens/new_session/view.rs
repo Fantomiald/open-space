@@ -79,7 +79,7 @@ pub fn launcher(app: &Snowkite, replacing: Option<&str>, cx: &mut Cx<Snowkite>) 
     }
     let body = col().key("launcher-scroll").w_full().h_full().items_center().scroll(ScrollSpec::default()).child(page);
     let mut card = el().key("launcher").role("complementary").label(words.label).w_full().h_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG);
-    card = card.on_key_preview(escape).linear_gradient(std::f32::consts::PI, theme.work_fill()).border(sizes::BORDER, c.border).child(body);
+    card = app.look.pane(card.on_key_preview(escape).border(sizes::BORDER, c.border), "launcher", theme.work_fill()).child(body);
     // in tabs, its tab has the cross
     if app.state.desk.ui().launcher_open && !stack::in_a_tab(app) {
         let close = icon_button("launcher-close", words.close, icons::close()).on_press(|app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.close_launcher()));

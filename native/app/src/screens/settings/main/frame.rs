@@ -61,6 +61,7 @@ fn layout(section: SettingsSection) -> &'static [(&'static str, &'static [&'stat
         ],
         S::Office => &[
             ("theme", &["windowStyle"]),
+            ("wallpaper", &["wallpaper", "wallpaperVersion", "panelOpacity"]),
             ("text", &["threadFont", "threadSize", "threadWidth", "terminalThread", "timestamps", "turnDuration", "detailedActions"]),
             ("openSessions", &["sessionLayout", "tabsBySection", "quietTabs", "restoreTabs"]),
             ("banner", &["aquarium", "bannerPlace"]),
@@ -267,7 +268,8 @@ fn side(page: &Page, searching: bool, width: f32) -> El {
     if phone {
         let leave = icon_button("settings-close", words.close, icons::close()).on_press(close).build(theme);
         let head = col().w_full().px(12.0).fill(c.floor).child(bar(leave, t().settings.dialog.title, None, theme));
-        let ground = col().w_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.work).border(1.0, c.border).child(head);
+        let ground = col().w_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).border(1.0, c.border);
+        let ground = app.look.flat_pane(ground, "settings-side", c.work).child(head);
         let field = col().w_full().px(16.0).pt(12.0).pb(12.0).child(search(page));
         if searching {
             return ground.child(field);
@@ -276,7 +278,7 @@ fn side(page: &Page, searching: bool, width: f32) -> El {
         return ground.grow(1.0).min_h(0.0).child(field).child(col().key("settings-side").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(list));
     }
     let ground = col().key("settings-side").w(width).h_full().min_h(0.0).px(12.0).py(16.0).gap(16.0);
-    let ground = ground.radius(sizes::RADIUS_LG).linear_gradient(std::f32::consts::PI, theme.nav_fill()).border(1.0, c.border);
+    let ground = app.look.pane(ground.radius(sizes::RADIUS_LG).border(1.0, c.border), "settings-side", theme.nav_fill());
     let menu = col().key("settings-menu-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(menu);
     ground.child(search(page)).child(menu).child(col().w_full().child(el().w_full().h(1.0).fill(c.tint_1)).child(foot))
 }
@@ -342,7 +344,8 @@ fn main(page: &mut Page, section: SettingsSection, found: Option<&[SettingEntry]
     let toc = if found.is_some() || is_wide(section) || narrow { None } else { contents(app, section, cx) };
 
     let scroller = col().key(SCROLLER).w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).on_scroll_offset_state(|app: &mut Snowkite, _, tx| follow(app, tx));
-    let ground = col().grow(1.0).min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.work).border(1.0, c.border);
+    let ground = col().grow(1.0).min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).border(1.0, c.border);
+    let ground = app.look.flat_pane(ground, "settings-main", c.work);
     if phone {
         let mut ground = ground.w_full();
         if found.is_none() {

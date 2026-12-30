@@ -132,6 +132,9 @@ static ROWS: &[Row] = rows! {
     terminal_mode "terminalMode" General Desktop, hinted;
     terminal "terminal" General Set("terminal"), hinted;
     window_style "windowStyle" Office Set("windowStyle"), hinted;
+    wallpaper "wallpaper" Office Set("wallpaper"), hinted;
+    wallpaper_version "wallpaperVersion" Office Set("wallpaperVersion"), hinted;
+    panel_opacity "panelOpacity" Office Set("panelOpacity"), hinted;
     thread_font "threadFont" Office Set("threadFont"), hinted;
     thread_size "threadSize" Office Set("threadSize"), hinted;
     thread_width "threadWidth" Office Set("threadWidth"), hinted;

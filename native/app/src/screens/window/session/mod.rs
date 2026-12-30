@@ -430,7 +430,7 @@ impl Panel for SessionWindow {
             .key(format!("s-{id}"))
             .w_full()
             .h_full()
-            .fill(c.work)
+            .fill(app.look.theme.sheet())
             .on_key_preview(crate::keys::over_field)
             // a press anywhere in the window is told to every column: only the one it fell in answers
             .on_any_press(move |app: &mut Snowkite, _: PointerButton, at: PointerEvent, tx: &mut Tx| {
@@ -536,7 +536,8 @@ fn body(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
     };
     // the file open is read over the conversation, which stays where it was
     let code = (split && app.state.git.opened(id).is_some())
-        .then(|| col().key("code").absolute(0.0, 0.0).w_full().h_full().fill(theme.colors.work).child(git::code::GitCode::of(app, id, cx)));
+        .then(|| col().key("code").absolute(0.0, 0.0).w_full().h_full())
+        .map(|over| app.look.flat_pane(over, &format!("code-{id}"), theme.colors.work).child(git::code::GitCode::of(app, id, cx)));
     let content = col().w_full().grow(1.0).min_h(0.0).child(content);
     let content = if code.is_some() { content.inert().a11y_hidden() } else { content };
     let mut talk = col()
