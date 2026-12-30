@@ -66,7 +66,7 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | Settings and its search | SettingsDialog.tsx | screens/settings/main/{frame,rows,mod,draft}.rs | same |
 | Settings rows | PrefsRow.tsx | screens/settings/main/rows.rs | same |
 | Apps of the Mac a session may use without asking | AgreedAppsRow.tsx | screens/settings/main/rows.rs | same |
-| About: the version, the programs and their updates, the checkup | src/command/Checkup.tsx | screens/settings/programs/ | same; on a lost server "Check again" is freed and asks again, and an update under way is forgotten when the server comes back, where the page says it for ever; without Node.js, the tile and its sentence as the page |
+| About: the version, the programs and their updates, the checkup | src/command/Checkup.tsx | screens/settings/programs/ | same; on a lost server "Check again" is freed and asks again, and an update under way is forgotten when the server comes back, where the page says it for ever; without Node.js, the line and its sentence as the page |
 | Scripts of each repository | src/command/ProjectScripts.tsx | screens/settings/saved/ | same |
 | Accounts and agents in the order they take over | src/command/Roster.tsx | screens/accounts/ | same |
 | Messengers (chat bots) | src/command/Messengers.tsx | screens/settings/links/bots.rs | same |

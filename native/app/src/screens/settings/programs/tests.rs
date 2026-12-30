@@ -270,12 +270,17 @@ fn an_update_is_asked_followed_and_tried_again_from_the_keyboard() {
 }
 
 #[test]
-fn a_line_that_is_not_full_keeps_the_columns_of_the_others() {
-    let desk = four();
-    let tile = |cli: &str| desk.rt.elements().into_iter().find(|one| one.key.as_deref() == Some(&format!("program-{cli}"))).expect("a tile").rect;
-    let [claude, gemini, kimi] = ["claude", "gemini", "kimi"].map(tile);
-    assert!(gemini[1] == claude[1] && kimi[1] > claude[1], "three on the first line, one on the second: {claude:?} {gemini:?} {kimi:?}");
-    assert!((kimi[2] - claude[2]).abs() < 0.5, "{claude:?} {kimi:?}");
+fn every_program_has_the_same_line_installed_or_not() {
+    let mut desk = four();
+    desk.hears(json!({ "t": "setup", "git": "2.54.0", "agents": {} }));
+    desk.hears(json!({ "t": "forges", "forges": [{ "forge": "github", "version": null, "accounts": [] }] }));
+    desk.frame();
+    let line = |id: &str| desk.rt.elements().into_iter().find(|one| one.key.as_deref() == Some(&format!("program-{id}"))).expect("a line").rect;
+    let [claude, kimi, git, gh] = ["claude", "kimi", "git", "gh"].map(line);
+    assert!(desk.shows("program-gh-copy") && !desk.shows("program-git-copy"));
+    for other in [kimi, git, gh] {
+        assert!((other[2] - claude[2]).abs() < 0.5 && (other[3] - claude[3]).abs() < 0.5, "{claude:?} {other:?}");
+    }
 }
 
 #[test]

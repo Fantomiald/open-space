@@ -24,17 +24,19 @@ export function AboutHero({ onNews, onIntro, onStar }: { onNews: () => void; onI
   const update = useSessions((s) => s.appUpdate);
   const words = t.settings.prefs.rows;
   return (
-    <div className="cp-about">
-      <span className="cp-about__mark" aria-hidden="true"><BrandMark /></span>
-      <div className="cp-about__text">
-        <strong>{words.version.title}<code>{__APP_VERSION__}</code></strong>
-        <p>{words.version.tagline}</p>
-      </div>
-      <div className="cp-about__actions">
-        <button type="button" className="cp-button" data-variant="quiet" onClick={onIntro}>{words.links.intro}</button>
-        <button type="button" className="cp-button" data-variant="quiet" onClick={onNews}>{words.links.title}</button>
-        <a className="cp-button" data-variant="quiet" href={REPOSITORY} target="_blank" rel="noreferrer" title={words.star.hint} onClick={onStar}><StarIcon />GitHub</a>
-        {!limited && update && <AppUpdateAction />}
+    <div className="cp-about-room">
+      <div className="cp-about">
+        <span className="cp-about__mark" aria-hidden="true"><BrandMark /></span>
+        <div className="cp-about__text">
+          <strong>{words.version.title}<code>{__APP_VERSION__}</code></strong>
+          <p>{words.version.tagline}</p>
+        </div>
+        <div className="cp-about__actions">
+          <button type="button" className="cp-button" data-variant="quiet" onClick={onIntro}>{words.links.intro}</button>
+          <button type="button" className="cp-button" data-variant="quiet" onClick={onNews}>{words.links.title}</button>
+          <a className="cp-button" data-variant="quiet" href={REPOSITORY} target="_blank" rel="noreferrer" title={words.star.hint} onClick={onStar}><StarIcon />GitHub</a>
+          {!limited && update && <AppUpdateAction />}
+        </div>
       </div>
     </div>
   );
