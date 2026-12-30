@@ -264,9 +264,10 @@ impl Look {
         self.theme = Theme::over(&self.choice.name, &self.choice.style, self.choice.wallpaper.opacity, light);
     }
 
-    /// The picture behind everything, if one was chosen.
-    pub fn floor(&self) -> Option<El> {
-        self.wallpaper.floor(self.theme.panes, self.theme.colors.floor)
+    /// The picture behind everything. Its place is there without one: what comes after it would start again, scrolled to
+    /// its top, each time a picture comes or goes.
+    pub fn floor(&self) -> El {
+        self.wallpaper.floor(self.theme.panes, self.theme.colors.floor).unwrap_or_else(|| rune::el().key("wallpaper").absolute(0.0, 0.0).size(0.0, 0.0))
     }
 
     /// Fills a panel of the window, whose `key` is its own there: call it before its first child.
@@ -275,7 +276,7 @@ impl Look {
         if theme.panes.see_through() {
             panel.child(self.wallpaper.ground(key, fill, theme.panes, theme.colors.floor, wallpaper::PANEL_RADIUS))
         } else {
-            panel.linear_gradient(std::f32::consts::PI, fill)
+            panel.child(wallpaper::no_ground()).linear_gradient(std::f32::consts::PI, fill)
         }
     }
 
@@ -293,7 +294,7 @@ impl Look {
 
     /// The same, of one colour.
     pub fn flat_pane(&self, panel: El, key: &str, fill: Color) -> El {
-        if self.theme.panes.see_through() { self.pane(panel, key, [(0.0, fill), (1.0, fill)]) } else { panel.fill(fill) }
+        if self.theme.panes.see_through() { self.pane(panel, key, [(0.0, fill), (1.0, fill)]) } else { panel.child(wallpaper::no_ground()).fill(fill) }
     }
 
     fn dress_chrome(&self) {

@@ -671,6 +671,47 @@ fn opened_on_a_row_it_is_in_sight_and_lit_for_a_moment() {
 }
 
 #[test]
+fn a_choice_leaves_the_page_where_it_was_scrolled() {
+    let mut desk = Desk::new((1440.0, 900.0), json!({}));
+    desk.open(SettingsSection::Office, None);
+    let top = |desk: &Desk| desk.rt.presented("styles").expect("the styles").0[1];
+    let start = top(&desk);
+    let mut moved = vec![];
+    let mut tried = |desk: &mut Desk, what: &str, act: &dyn Fn(&mut Desk)| {
+        desk.rt.update(|_, tx| tx.scroll_to_instant(super::frame::SCROLLER, 0.0, 180.0));
+        desk.frame();
+        let before = top(desk);
+        assert!(before < start - 100.0, "{what}: not scrolled");
+        act(desk);
+        desk.wait(0.8);
+        if (top(desk) - before).abs() > 1.0 {
+            moved.push(format!("{what}: {before} to {}", top(desk)));
+        }
+    };
+    let opacity = |of: u64| {
+        move |desk: &mut Desk| {
+            desk.rt.update(|app, tx| super::style::restyle(app, tx, |now| now.panel_opacity = Some(of)));
+            desk.frame();
+        }
+    };
+    tried(&mut desk, "a dark style", &|desk| desk.click("style-nord"));
+    tried(&mut desk, "a light style", &|desk| desk.click("style-latte"));
+    tried(&mut desk, "a wallpaper", &|desk| desk.click("wallpaper-halo"));
+    tried(&mut desk, "another style", &|desk| desk.click("style-dracula"));
+    tried(&mut desk, "less opaque", &opacity(80));
+    tried(&mut desk, "less still", &opacity(40));
+    tried(&mut desk, "opaque", &opacity(100));
+    tried(&mut desk, "see-through again", &opacity(60));
+    tried(&mut desk, "the picture is there", &|desk| {
+        desk.rt.update(|app, _| app.look.wear_a_test_wallpaper());
+        desk.frame();
+        assert!(desk.shows("wallpaper"));
+    });
+    tried(&mut desk, "no wallpaper", &|desk| desk.click("wallpaper-none"));
+    assert!(moved.is_empty(), "{moved:#?}");
+}
+
+#[test]
 fn on_this_page_leads_to_a_group_and_follows_the_scroll() {
     let mut desk = Desk::new((1440.0, 700.0), json!({}));
     desk.open(SettingsSection::Claude, None);
