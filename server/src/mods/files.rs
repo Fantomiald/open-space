@@ -29,10 +29,12 @@ const MAX_FILE: usize = 100 * 1024;
 /// What holds keys, or settings that make a program run something: no mod opens anything under such a name.
 const CLOSED_FOLDERS: [&str; 8] = [".ssh", ".gnupg", ".aws", ".git", ".claude", ".codex", "launchagents", "launchdaemons"];
 /// The same for a file's own name, the shell's start and end files and Snowkite's keys included. `.env.*` too.
-const CLOSED_FILES: [&str; 15] = [
+const CLOSED_FILES: [&str; 16] = [
     ".env",
     ".claude.json",
     ".mcp.json",
+    // its setup and archive scripts run by themselves in a trusted repository
+    "snowkite.json",
     ".gitconfig",
     ".zshrc",
     ".zshenv",

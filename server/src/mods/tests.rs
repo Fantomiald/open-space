@@ -977,6 +977,7 @@ async fn never_opens_snowkites_folder_keys_start_files_or_programs() {
                 "team/.env.local",
                 ".claude.json",
                 "team/.mcp.json",
+                "team/snowkite.json",
                 ".gitconfig",
                 ".zshrc",
                 ".zshenv",

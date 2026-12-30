@@ -246,7 +246,7 @@ Les règles :
 - Ne change que ce que le formulaire montre, garde tout le reste du fichier. Un contenu que la page ne comprend pas : ne l'écrase pas.
 - Jamais de clé ni de mot de passe dans un de ces fichiers.
 - L'accord se donne dans Snowkite, qui montre le vrai chemin de chaque fichier à la place de ta page, et se retire dans les réglages du mod. N'ajoute pas de bouton « Autoriser » à toi.
-- Toujours fermés, inutile de les demander : le dossier de Snowkite (les autres mods compris), `.ssh`, `.gnupg`, `.aws`, `.git`, `.claude`, `.codex`, `LaunchAgents`, `LaunchDaemons`, les fichiers `.env`, `.claude.json`, `.mcp.json`, `.gitconfig`, les fichiers de démarrage du shell (`.zshrc`, `.bash_profile`…), `git`, `systemd`, `autostart`, `fish`, `environment.d` et `powershell` sous `~/.config`, `~/.local/share/systemd`, les fichiers exécutables et les dossiers.
+- Toujours fermés, inutile de les demander : le dossier de Snowkite (les autres mods compris), `.ssh`, `.gnupg`, `.aws`, `.git`, `.claude`, `.codex`, `LaunchAgents`, `LaunchDaemons`, les fichiers `.env`, `.claude.json`, `.mcp.json`, `snowkite.json`, `.gitconfig`, les fichiers de démarrage du shell (`.zshrc`, `.bash_profile`…), `git`, `systemd`, `autostart`, `fish`, `environment.d` et `powershell` sous `~/.config`, `~/.local/share/systemd`, les fichiers exécutables et les dossiers.
 
 Un exemple entier : un réglage d'un fichier JSON, les autres clés gardées.
 

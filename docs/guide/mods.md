@@ -45,7 +45,7 @@ The first time, the mod's window shows, in place of the page, the real path of e
 
 To allow later or take your yes back, open the mod's **Settings**, under **Files**. You are asked again when a path changes, or when a link leads somewhere else. A file that changed since the page read it is not written over.
 
-A mod can never open Snowkite's own folder (other mods included), anything in `.ssh`, `.gnupg`, `.aws`, `.git`, `.claude`, `.codex`, `LaunchAgents` or `LaunchDaemons`, `.env` files, `.claude.json`, `.mcp.json`, `.gitconfig`, shell start files, `~/.config/git`, `systemd`, `autostart`, `fish`, `environment.d` and `powershell` under `~/.config`, `~/.local/share/systemd`, executable files or folders. No list can name every sensitive file: read the path before you allow it.
+A mod can never open Snowkite's own folder (other mods included), anything in `.ssh`, `.gnupg`, `.aws`, `.git`, `.claude`, `.codex`, `LaunchAgents` or `LaunchDaemons`, `.env` files, `.claude.json`, `.mcp.json`, `snowkite.json`, `.gitconfig`, shell start files, `~/.config/git`, `systemd`, `autostart`, `fish`, `environment.d` and `powershell` under `~/.config`, `~/.local/share/systemd`, executable files or folders. No list can name every sensitive file: read the path before you allow it.
 
 ## A mod that starts a trigger
 
