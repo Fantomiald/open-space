@@ -8,11 +8,10 @@ use snowkite_core::rules::js;
 use snowkite_core::rules::session_names::display_name;
 use snowkite_core::state::list::status::not_hidden;
 use snowkite_core::state::thread::commands::typed_name;
-use snowkite_core::state::thread::snippets::{first_line, usable_snippets};
 use snowkite_core::words::t;
 
 use super::keep;
-use super::shortcuts::{icon_of, placed, prompts};
+use super::shortcuts::{icon_of, placed};
 use crate::kit::Dialog;
 use crate::kit::shown::kbd;
 use crate::screens::automations::board::clock::Clock;
@@ -54,7 +53,6 @@ fn choices(app: &Snowkite, kind: &ShortcutKind) -> Vec<Choice> {
             .iter()
             .map(|command| choice(typed_name(command), format!("/{}", typed_name(command)), command.description.clone().unwrap_or_default()))
             .collect(),
-        ShortcutKind::Snippet => usable_snippets(prompts(app)).into_iter().map(|snippet| choice(&snippet.id, snippet.name.clone(), first_line(snippet))).collect(),
         _ => {
             let mut sessions: Vec<_> = app.state.sessions().iter().filter(|session| not_hidden(session)).collect();
             sessions.sort_by(|a, b| b.state_since.total_cmp(&a.state_since));
@@ -82,7 +80,6 @@ pub(super) fn kind_name(kind: &ShortcutKind) -> &'static str {
         ShortcutKind::Pipeline => words.pipeline,
         ShortcutKind::Trigger => words.trigger,
         ShortcutKind::Command => words.command,
-        ShortcutKind::Snippet => words.snippet,
         _ => words.session,
     }
 }
@@ -158,7 +155,6 @@ pub(super) fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         ShortcutKind::Pipeline => (words.pick.pipeline, words.none.pipeline),
         ShortcutKind::Trigger => (words.pick.trigger, words.none.trigger),
         ShortcutKind::Command => (words.pick.command, words.none.command),
-        ShortcutKind::Snippet => (words.pick.snippet, words.none.snippet),
         _ => (words.pick.session, words.none.session),
     };
     let (shown, all) = found(app, pick);

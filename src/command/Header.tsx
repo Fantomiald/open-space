@@ -60,7 +60,6 @@ export function Header() {
   const tabs: Record<RailPage, Omit<TabProps, 'label' | 'children'>> = {
     pipelines: { pressed: teamsOpen, onClick: () => openTeams(true) },
     automata: { pressed: automataOpen, count: counts.automata, signal: !automataOpen && counts.automata > 0 ? 'working' : null, onClick: () => openAutomata(true) },
-    work: { pressed: addons === 'work', onClick: () => openAddons('work') },
     tools: { pressed: addons === 'tools', onClick: () => openAddons('tools') },
     mods: { title: modsUnread ? t.mods.news : undefined, pressed: addons === 'mods', news: modsUnread, onClick: () => openAddons('mods') },
     dashboards: { title: dashboardsNews ? words.dashboardsNews : undefined, pressed: view === 'dashboards', news: dashboardsNews, onClick: () => setView('dashboards') },

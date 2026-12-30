@@ -6,6 +6,7 @@ pub mod commands;
 pub mod composer;
 pub mod dictation;
 pub mod diff;
+pub mod elements;
 pub mod feed;
 pub mod hints;
 pub mod path_mentions;
@@ -14,7 +15,6 @@ pub mod questions;
 pub mod quotes;
 pub mod results;
 pub mod search;
-pub mod snippets;
 
 use std::collections::HashMap;
 

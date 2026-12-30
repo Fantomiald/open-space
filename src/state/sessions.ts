@@ -100,7 +100,7 @@ export function withBoxOf(free: FreeLayout, previous: string, next: string): Fre
 export const maxColumnsHere = () => maxColumns(window.innerWidth, TILING);
 
 /** The parts of the settings dialog, in the order of its menu. */
-export const SETTINGS_SECTIONS = ['general', 'office', 'sessions', 'claude', 'browser', 'snippets', 'tags', 'folders', 'worktrees', 'git', 'accounts', 'connections', 'devices', 'keys', 'usage', 'shortcuts', 'logs', 'about'] as const;
+export const SETTINGS_SECTIONS = ['general', 'office', 'sessions', 'claude', 'browser', 'tags', 'folders', 'worktrees', 'git', 'accounts', 'connections', 'devices', 'keys', 'usage', 'shortcuts', 'logs', 'about'] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 export interface RuleDraft { repo?: string; branch?: string; tags: string[] }
 
@@ -112,7 +112,7 @@ export interface Toast { id: number; kind: 'info' | 'success' | 'error'; text: s
 /** What the palette or the "new session" dialog starts with. */
 /** What the launcher starts with: a command in its field, someone of the crew to take it (a click on a visitor). */
 /** `resumeIn`: the launcher opens on that folder's conversations (/resume); `folder`: the folder it starts in (a project's +) */
-export type AddonsPage = 'tools' | 'mods' | 'work';
+export type AddonsPage = 'tools' | 'mods';
 /** `machine`: the computer `folder` or `resumeIn` is on (none: this one) */
 export interface AttachedFile { name: string; url: string }
 /** A message of the user's that goes back in the field. */

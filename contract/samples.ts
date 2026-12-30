@@ -109,7 +109,7 @@ const fullPreferences: Full<Preferences> = {
   toolUses: { main: { linear: 'work' } }, toolLogos: { intranet: 'data:image/png;base64,iVBORw0KGgo=' }, relaysOff: ['account:work', 'gemini'], cachesFreed: 12_000_000_000,
   notifyAsks: true, notifyDone: false, notifyErrors: true, keepAwake: false, lidAwake: true, confirmQuit: false, autoUpdate: false, sendKey: 'mod', threadSize: 'large', threadWidth: 'narrow', banner: 'train', bannerPlace: 'top',
   gitModel: 'sonnet', gitDraft: true, branchPrefix: 'feat/', worktreesFolder: '/home/sam/worktrees', cleanWorktreesDays: 14, cleanCaches: true,
-  projectScripts: { [cwd]: { setup: 'npm ci', archive: 'rm -rf dist', commands: 'dev: npm run dev' } }, snippets: [{ id: 'abcd', name: 'qa', text: '!npm test' }],
+  projectScripts: { [cwd]: { setup: 'npm ci', archive: 'rm -rf dist', commands: 'dev: npm run dev' } },
 };
 
 const barePreferences: Bare<Preferences> = {
@@ -123,7 +123,7 @@ const barePreferences: Bare<Preferences> = {
   automataPaused: false, runPermissionMinutes: 0, providerFallback: false, providerFallbackOrder: [], imageAgent: 'off', imageRelay: false,
   cacheTimer: false, cacheTtl: 'auto', cacheLead: 0, cacheCostLimit: 0.5, cacheCostStyle: 'usd',
   notifyAsks: true, notifyDone: true, notifyErrors: true, keepAwake: true, lidAwake: false, confirmQuit: true, autoUpdate: true, sendKey: 'enter', threadSize: 'medium', threadWidth: 'full', banner: 'aquarium', bannerPlace: 'bottom',
-  gitModel: 'haiku', gitDraft: false, branchPrefix: 'os/', worktreesFolder: '', cleanWorktreesDays: 0, cleanCaches: false, projectScripts: {}, snippets: [],
+  gitModel: 'haiku', gitDraft: false, branchPrefix: 'os/', worktreesFolder: '', cleanWorktreesDays: 0, cleanCaches: false, projectScripts: {},
   gitSuggest: false, gitStyle: 'repo', gitRule: '', gitPullRule: '', gitReview: false, gitMerge: '', sessionLayout: 'windows', tabsBySection: false, quietTabs: 0, restoreTabs: false,
   nextAfterAnswer: false,
 };
@@ -437,7 +437,6 @@ const client = {
   onboard: [{ t: 'onboard', preferences: fullPreferences }, { t: 'onboard', preferences: barePreferences }],
   suggestRoots: [{ t: 'suggestRoots' }],
   forges: [{ t: 'forges' }],
-  work: [{ t: 'work' }],
   checkSetup: [{ t: 'checkSetup' }],
   testNotification: [{ t: 'testNotification' }],
   pullRequest: [
@@ -940,16 +939,6 @@ const server = {
     { t: 'forges', machine: machineId, forges: [{ forge: 'github', cli: 'gh', version: '2.105.0', accounts: [{ host: 'github.com', user: 'sam' }], error: 'signed out' }] },
     { t: 'forges', forges: [{ forge: 'gitea', cli: 'gt', accounts: [] }] },
   ],
-  workItems: [
-    {
-      t: 'workItems', machine: machineId, forges: ['github'], failed: [{ forge: 'gitlab', host: 'gitlab.com', why: 'signed out' }],
-      items: [{
-        forge: 'github', host: 'github.com', repo: 'acme/app', number: 12, kind: 'pull', lists: ['review'], title: 'Fix the button', url: 'https://github.com/acme/app/pull/12', author: 'lea', state: 'open', branch: 'fix', base: 'main',
-        added: 3, removed: 1, files: 1, checks: 'success', review: 'none', conflicts: false, comments: 0, labels: [{ name: 'bug', color: '#d73a4a' }], body: 'Why', updatedAt: at, folder: cwd,
-      }],
-    },
-    { t: 'workItems', forges: [], failed: [], items: [] },
-  ],
   terminals: [{ t: 'terminals', machine: machineId, choices: [{ id: 'git-bash', name: 'Git Bash', path: 'C:\\Git\\bin\\bash.exe' }] }, { t: 'terminals', choices: [] }],
   terminalTabs: [
     { t: 'terminalTabs', machine: machineId, available: true, tabs: [{ id: terminalId, sessionId, title: 'zsh', exitCode: 1, shell: 'posix', run: 'dev' }] },
@@ -960,7 +949,7 @@ const server = {
     { t: 'pointedElement', sessionId, lane: 0, pick: false, element: null },
   ],
   projectCommands: [{ t: 'projectCommands', machine: machineId, sessionId, commands: [{ name: 'dev', command: 'npm run dev' }] }, { t: 'projectCommands', sessionId, commands: [{ name: 'dev', command: 'npm run dev' }] }],
-  devServers: [{ t: 'devServers', machine: machineId, servers: [{ sessionId, port: 5173, name: 'dev' }] }, { t: 'devServers', servers: [] }],
+  devServers: [{ t: 'devServers', machine: machineId, servers: [{ sessionId, port: 5173, name: 'dev', taskId: 'b1' }] }, { t: 'devServers', servers: [{ sessionId, port: 8000, name: 'python3' }] }],
   terminalOpened: [
     { t: 'terminalOpened', machine: machineId, requestId, terminalId }, { t: 'terminalOpened', requestId, terminalId },
     { t: 'terminalOpened', machine: machineId, requestId, error: 'No terminal here.' }, { t: 'terminalOpened', requestId, error: 'No terminal here.' },

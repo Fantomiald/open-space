@@ -12,7 +12,7 @@ pub use shared::types::{
     RuleTextField, SendKey, SessionLayout, TagFallback, ThreadFont, ThreadSize, ThreadWidth, TimeFormat, WindowStyle, WorkflowSize,
 };
 words!(Isolate { Busy = "busy", Always = "always", Never = "never" });
-words!(ShortcutKind { Pipeline = "pipeline", Trigger = "trigger", Command = "command", Snippet = "snippet", Session = "session" });
+words!(ShortcutKind { Pipeline = "pipeline", Trigger = "trigger", Command = "command", Session = "session" });
 /// The pages of the rail that can be hidden.
 pub use shared::types::RailPage;
 
@@ -56,15 +56,6 @@ pub struct ProjectScripts {
     pub archive: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub commands: Option<String>,
-}
-
-/// A prompt or a terminal command ("!…") kept under a name.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Snippet {
-    pub id: String,
-    pub name: String,
-    pub text: String,
 }
 
 partial!(
@@ -298,5 +289,4 @@ partial!(Preferences {
     clean_worktrees_days: u64,
     clean_caches: bool,
     project_scripts: BTreeMap<String, ProjectScripts>,
-    snippets: Vec<Snippet>,
 });

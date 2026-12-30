@@ -117,8 +117,6 @@ pub enum ClientMessage {
     },
     SuggestRoots,
     Forges,
-    /// the pull requests and issues of every repository that wait for the user
-    Work,
     CheckSetup,
     TestNotification,
     PullRequest {
@@ -952,12 +950,6 @@ pub enum OwnMessage {
     },
     Forges {
         forges: Vec<ForgeStatus>,
-    },
-    /// `forges`: those read, or that could not be
-    WorkItems {
-        items: Vec<WorkItem>,
-        forges: Vec<Forge>,
-        failed: Vec<WorkFailure>,
     },
     Terminals {
         choices: Vec<TerminalChoice>,

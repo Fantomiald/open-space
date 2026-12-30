@@ -1,11 +1,12 @@
 //! One row of a conversation, of every kind: the words it shows, which are what a search reads, and how they are drawn.
 
 use rune::time::LocalTime;
-use rune::{Cursor, Cx, El, ScrollSpec, Shadow, TextHighlight, TextStyle, Tx, col, el, row, text};
+use rune::{Cursor, Cx, El, ScrollSpec, Shadow, SurfaceFit, TextHighlight, TextStyle, Tx, col, el, row, text};
 use snowkite_core::help::format;
 use snowkite_core::protocol::{ClientMessage, Compacting, TimeFormat};
 use snowkite_core::rules::machines::machine_of;
 use snowkite_core::state::list::labels::{self, permission_title};
+use snowkite_core::state::thread::elements::apart;
 use snowkite_core::state::thread::feed::{
     Call, Notice, Permission, PermissionStatus, Shell, Subagent, SubagentStatus, action_name, author_name, current_turn, last_turn_of, page_copy, turn_phase, turn_word,
 };
@@ -31,6 +32,8 @@ const RUN: usize = 4;
 /// What an agent's line and its folded message show before what is folded.
 const AGENT: usize = 4;
 const TOLD: usize = 2;
+/// The width of an element of a web page in a message.
+const ELEMENT: f32 = 280.0;
 
 /// A text of a row, in the order they are read. One that is not there keeps its place, empty.
 enum Piece {
@@ -200,7 +203,7 @@ fn item_pieces(app: &Snowkite, spot: &Spot, item: &Item, key: String) -> Vec<Pie
             let at = stamp(app, item.at);
             let you = if at.is_empty() { none() } else { words(feed.you) };
             let named = files.iter().map(|file| words(file.name.clone()));
-            [you, words(at)].into_iter().chain(named).chain([Piece::Prose(key, text.clone())]).collect()
+            [you, words(at)].into_iter().chain(named).chain([Piece::Prose(key, apart(text).1)]).collect()
         }
         Kind::Assistant { text, author, .. } => author_and_time(app, author.as_deref(), item.at).into_iter().chain([Piece::Prose(key, text.clone())]).collect(),
         Kind::Subagent(card) => {
@@ -696,7 +699,7 @@ fn answer(pen: &Pen, writing: bool) -> El {
 fn drawn_item(pen: &Pen, key: &str, item: &Item, cx: &mut Cx<Snowkite>) -> El {
     let (app, spot, c) = (pen.app, pen.spot, pen.colors());
     match &item.kind {
-        Kind::User { images, files, text, .. } => user(pen, key, item, images, files, !text.is_empty(), cx),
+        Kind::User { images, files, text, .. } => user(pen, key, item, images, files, text, cx),
         Kind::Assistant { author, .. } => article(author_name(author.as_deref()).map_or_else(|| speaker(app, &spot.session), str::to_owned)).child(answer(pen, false)),
         Kind::Subagent(card) => agent_line(pen, key, item.id, card),
         Kind::Permission(asked) => {
@@ -809,17 +812,28 @@ fn attached(pen: &Pen, inside: El) -> El {
 }
 
 /// The user's own message: its pictures, its files, its words in a bubble at the right.
-fn user(pen: &Pen, key: &str, item: &Item, images: &[String], given: &[snowkite_core::protocol::UploadedFile], says: bool, cx: &mut Cx<Snowkite>) -> El {
+fn user(pen: &Pen, key: &str, item: &Item, images: &[String], given: &[snowkite_core::protocol::UploadedFile], said: &str, cx: &mut Cx<Snowkite>) -> El {
     let (app, spot, c) = (pen.app, pen.spot, pen.colors());
     let terminal = is_terminal(app);
-    let pictures = (!images.is_empty()).then(|| media::user_pictures(app, &format!("{}-{key}-pictures", spot.list()), &spot.session, images));
+    let (elements, words) = apart(said);
+    let own = |at: usize| elements.iter().any(|element| element.picture == Some(at));
+    let others: Vec<String> = images.iter().enumerate().filter(|(at, _)| !own(*at)).map(|(_, image)| image.clone()).collect();
+    let pictures = (!others.is_empty()).then(|| media::user_pictures(app, &format!("{}-{key}-pictures", spot.list()), &spot.session, &others));
+    let shown = elements.iter().enumerate().map(|(at, element)| {
+        let key = format!("{}-{key}-element-{at}", spot.list());
+        let (width, height) = message::THUMBNAIL;
+        let picture = element.picture.and_then(|place| images.get(place)).filter(|name| !media::user_picture_lost(app, &spot.session, name));
+        let picture = picture.map(|name| media::user_picture(app, format!("{key}-picture"), &spot.session, name, SurfaceFit::Fit).size(width, height));
+        message::element_card(key, element.label.clone(), picture, &app.look.theme)
+    });
+    let shown = (!elements.is_empty()).then(|| col().role("list").label(t().session.message.element).w(ELEMENT).gap(4.0).children(shown));
     let cards = (!given.is_empty()).then(|| {
         let cards = given.iter().enumerate().map(|(n, file)| files::given(app, &format!("{key}-file-{n}"), &spot.session, file, pen.words(2 + n).unwrap_or_else(el)));
         let all = col().w_full().gap(sizes::SPACE_2);
         if terminal { all.items_start() } else { all.items_end() }.children(cards)
     });
     let radius = sizes::RADIUS_LG;
-    let bubble = says.then(|| {
+    let bubble = (!words.is_empty() || shown.is_some()).then(|| {
         let bubble = row()
             .key(format!("said-{}", number(key)))
             .min_w(0.0)
@@ -829,7 +843,8 @@ fn user(pen: &Pen, key: &str, item: &Item, images: &[String], given: &[snowkite_
             .corners([radius, radius, 4.0, radius])
             .fill(c.field)
             .border(1.0, c.tint_2);
-        let prose = pen.prose_with(2 + given.len(), |prose| prose.paths(true));
+        let prose = if words.is_empty() { el() } else { pen.prose_with(2 + given.len(), |prose| prose.paths(true)) };
+        let prose = if let Some(shown) = shown { col().min_w(0.0).gap(sizes::SPACE_2).child(shown).child(prose) } else { prose };
         if terminal {
             let mark = text("❯").font(app.look.choice().thread_text()).color(c.text_muted).a11y_hidden();
             bubble.w_full().pl(9.0).items_start().child(row().w(24.0).child(mark)).child(prose.grow(1.0))

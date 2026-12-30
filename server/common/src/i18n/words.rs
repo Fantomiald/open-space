@@ -163,6 +163,7 @@ pub struct Prompt {
     pub tool_not_connected: fn(&str) -> String,
     pub from_session: fn(&str, &str) -> String,
     pub files_moved_on: &'static str,
+    pub still_pending: fn(&str) -> String,
 }
 
 pub struct PromptTester {

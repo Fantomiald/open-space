@@ -20,7 +20,6 @@ pub struct Dictionary {
     pub onboarding: Onboarding,
     pub recap: Recap,
     pub computer: Computer,
-    pub work: Work,
     pub link: Link,
     pub offline: Offline,
 }
@@ -2045,21 +2044,14 @@ impl SessionContextAdvice {
 pub struct SessionCache {
     pub left: fn(&str) -> String,
     pub expired: &'static str,
-    pub read: fn(&str) -> String,
-    pub context: fn(&str) -> String,
-    pub next: fn(&str) -> String,
-    pub cold: fn(&str) -> String,
-    pub cold_times: fn(&str) -> String,
+    pub next: &'static str,
+    pub later: &'static str,
     pub assumed: &'static str,
     pub assumed_title: &'static str,
-    pub rewrite: fn(&str, &str) -> String,
     pub details: &'static str,
-    pub recent: &'static str,
-    pub columns: SessionCacheColumns,
+    pub facts: SessionCacheFacts,
+    pub tokens: fn(&str) -> String,
     pub causes: SessionCacheCauses,
-    pub session: fn(&str) -> String,
-    pub requests: fn(f64) -> String,
-    pub rebuilds: fn(f64, &str) -> String,
     pub dot_live: fn(&str) -> String,
     pub dot_expired: fn(&str) -> String,
     pub expiring: fn(&str, &str, &str) -> String,
@@ -2067,25 +2059,21 @@ pub struct SessionCache {
     pub rebuilt: fn(&str, &str, &str) -> String,
 }
 
-pub struct SessionCacheColumns {
-    pub at: &'static str,
-    pub read: &'static str,
-    pub write: &'static str,
-    pub uncached: &'static str,
+pub struct SessionCacheFacts {
     pub hit: &'static str,
-    pub rebuild: &'static str,
+    pub size: &'static str,
+    pub before: &'static str,
+    pub after: &'static str,
 }
 
-impl SessionCacheColumns {
+impl SessionCacheFacts {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
-            "at" => Some(self.at),
-            "read" => Some(self.read),
-            "write" => Some(self.write),
-            "uncached" => Some(self.uncached),
             "hit" => Some(self.hit),
-            "rebuild" => Some(self.rebuild),
+            "size" => Some(self.size),
+            "before" => Some(self.before),
+            "after" => Some(self.after),
             _ => None,
         }
     }
@@ -4806,7 +4794,6 @@ pub struct SettingsPrefsSections {
     pub tags: &'static str,
     pub worktrees: &'static str,
     pub browser: &'static str,
-    pub snippets: &'static str,
 }
 
 impl SettingsPrefsSections {
@@ -4830,7 +4817,6 @@ impl SettingsPrefsSections {
             "tags" => Some(self.tags),
             "worktrees" => Some(self.worktrees),
             "browser" => Some(self.browser),
-            "snippets" => Some(self.snippets),
             _ => None,
         }
     }
@@ -4851,7 +4837,6 @@ impl SettingsPrefsKeywords {
 }
 
 pub struct SettingsPrefsIntros {
-    pub snippets: &'static str,
     pub browser: &'static str,
     pub worktrees: &'static str,
     pub general: &'static str,
@@ -4875,7 +4860,6 @@ impl SettingsPrefsIntros {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
-            "snippets" => Some(self.snippets),
             "browser" => Some(self.browser),
             "worktrees" => Some(self.worktrees),
             "general" => Some(self.general),
@@ -4901,7 +4885,6 @@ impl SettingsPrefsIntros {
 pub struct SettingsPrefsGroups {
     pub app: &'static str,
     pub checkup: &'static str,
-    pub snippets: &'static str,
     pub cleanup: &'static str,
     pub scripts: &'static str,
     pub creation: &'static str,
@@ -4951,7 +4934,6 @@ impl SettingsPrefsGroups {
         match key {
             "app" => Some(self.app),
             "checkup" => Some(self.checkup),
-            "snippets" => Some(self.snippets),
             "cleanup" => Some(self.cleanup),
             "scripts" => Some(self.scripts),
             "creation" => Some(self.creation),
@@ -5035,7 +5017,6 @@ pub struct SettingsPrefsRows {
     pub clean_worktrees_days: SettingsPrefsRowsCleanWorktreesDays,
     pub clean_caches: SettingsPrefsRowsCleanCaches,
     pub project_scripts: SettingsPrefsRowsProjectScripts,
-    pub snippets: SettingsPrefsRowsSnippets,
     pub auto_update: SettingsPrefsRowsAutoUpdate,
     pub checkup: SettingsPrefsRowsCheckup,
     pub terminal_mode: SettingsPrefsRowsTerminalMode,
@@ -5426,18 +5407,6 @@ impl SettingsPrefsRowsProjectScriptsPlaceholders {
             _ => None,
         }
     }
-}
-
-pub struct SettingsPrefsRowsSnippets {
-    pub title: &'static str,
-    pub hint: &'static str,
-    pub add: &'static str,
-    pub name: &'static str,
-    pub text: &'static str,
-    pub name_placeholder: &'static str,
-    pub text_placeholder: &'static str,
-    pub remove: fn(&str) -> String,
-    pub full: &'static str,
 }
 
 pub struct SettingsPrefsRowsAutoUpdate {
@@ -7877,7 +7846,7 @@ pub struct ModsConnect {
     pub which: fn(&str) -> String,
     pub already: &'static str,
     pub beside: &'static str,
-    pub gh: &'static str,
+    pub command: fn(&str) -> String,
     pub allow: &'static str,
     pub with_key: &'static str,
     pub tick: ModsConnectTick,
@@ -7912,6 +7881,7 @@ pub struct ModsConnectServices {
     pub linear: &'static str,
     pub sentry: &'static str,
     pub github: &'static str,
+    pub gitlab: &'static str,
 }
 
 impl ModsConnectServices {
@@ -7922,6 +7892,7 @@ impl ModsConnectServices {
             "linear" => Some(self.linear),
             "sentry" => Some(self.sentry),
             "github" => Some(self.github),
+            "gitlab" => Some(self.gitlab),
             _ => None,
         }
     }
@@ -7932,6 +7903,7 @@ pub struct ModsConnectMay {
     pub linear: fn(&str) -> String,
     pub sentry: fn(&str) -> String,
     pub github: fn(&str) -> String,
+    pub gitlab: fn(&str) -> String,
 }
 
 pub struct ModsSettingsView {
@@ -8008,7 +7980,6 @@ pub struct ModsShortcutsKinds {
     pub pipeline: &'static str,
     pub trigger: &'static str,
     pub command: &'static str,
-    pub snippet: &'static str,
     pub session: &'static str,
 }
 
@@ -8019,7 +7990,6 @@ impl ModsShortcutsKinds {
             "pipeline" => Some(self.pipeline),
             "trigger" => Some(self.trigger),
             "command" => Some(self.command),
-            "snippet" => Some(self.snippet),
             "session" => Some(self.session),
             _ => None,
         }
@@ -8030,7 +8000,6 @@ pub struct ModsShortcutsPick {
     pub pipeline: &'static str,
     pub trigger: &'static str,
     pub command: &'static str,
-    pub snippet: &'static str,
     pub session: &'static str,
 }
 
@@ -8041,7 +8010,6 @@ impl ModsShortcutsPick {
             "pipeline" => Some(self.pipeline),
             "trigger" => Some(self.trigger),
             "command" => Some(self.command),
-            "snippet" => Some(self.snippet),
             "session" => Some(self.session),
             _ => None,
         }
@@ -8052,7 +8020,6 @@ pub struct ModsShortcutsNone {
     pub pipeline: &'static str,
     pub trigger: &'static str,
     pub command: &'static str,
-    pub snippet: &'static str,
     pub session: &'static str,
 }
 
@@ -8063,7 +8030,6 @@ impl ModsShortcutsNone {
             "pipeline" => Some(self.pipeline),
             "trigger" => Some(self.trigger),
             "command" => Some(self.command),
-            "snippet" => Some(self.snippet),
             "session" => Some(self.session),
             _ => None,
         }
@@ -8074,7 +8040,6 @@ pub struct ModsShortcutsLabels {
     pub pipeline: fn(&str) -> String,
     pub trigger: fn(&str) -> String,
     pub command: fn(&str) -> String,
-    pub snippet: fn(&str) -> String,
     pub session: fn(&str) -> String,
 }
 
@@ -10223,7 +10188,6 @@ pub struct ShowcaseWhatsNewReleases30Items {
     pub native: ShowcaseWhatsNewReleases30ItemsNative,
     pub dictation: ShowcaseWhatsNewReleases30ItemsDictation,
     pub list: ShowcaseWhatsNewReleases30ItemsList,
-    pub prompts: ShowcaseWhatsNewReleases30ItemsPrompts,
     pub settings: ShowcaseWhatsNewReleases30ItemsSettings,
 }
 
@@ -10265,22 +10229,6 @@ pub struct ShowcaseWhatsNewReleases30ItemsList {
 }
 
 impl ShowcaseWhatsNewReleases30ItemsList {
-    /// The text under the key the page reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "title" => Some(self.title),
-            "text" => Some(self.text),
-            _ => None,
-        }
-    }
-}
-
-pub struct ShowcaseWhatsNewReleases30ItemsPrompts {
-    pub title: &'static str,
-    pub text: &'static str,
-}
-
-impl ShowcaseWhatsNewReleases30ItemsPrompts {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
@@ -12409,192 +12357,6 @@ impl ComputerGuideWhy {
             _ => None,
         }
     }
-}
-
-pub struct Work {
-    pub title: &'static str,
-    pub lists: WorkLists,
-    pub lists_label: &'static str,
-    pub search: &'static str,
-    pub all_repos: &'static str,
-    pub repos: &'static str,
-    pub refresh: &'static str,
-    pub reading: &'static str,
-    pub empty: WorkEmpty,
-    pub empty_text: WorkEmptyText,
-    pub no_match: &'static str,
-    pub no_match_text: &'static str,
-    pub off: &'static str,
-    pub off_text: &'static str,
-    pub open_settings: &'static str,
-    pub failed: fn(&str) -> String,
-    pub states: WorkStates,
-    pub checks: WorkChecks,
-    pub review: WorkReview,
-    pub conflicts: &'static str,
-    pub facts: WorkFacts,
-    pub files: fn(f64) -> String,
-    pub comments: fn(f64) -> String,
-    pub no_text: &'static str,
-    pub sessions: &'static str,
-    pub start: WorkStart,
-    pub not_here: &'static str,
-    pub see: fn(&str) -> String,
-    pub copy: &'static str,
-    pub back: &'static str,
-    pub ask: WorkAsk,
-}
-
-pub struct WorkLists {
-    pub review: &'static str,
-    pub mine: &'static str,
-    pub issues: &'static str,
-}
-
-impl WorkLists {
-    /// The text under the key the page reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "review" => Some(self.review),
-            "mine" => Some(self.mine),
-            "issues" => Some(self.issues),
-            _ => None,
-        }
-    }
-}
-
-pub struct WorkEmpty {
-    pub review: &'static str,
-    pub mine: &'static str,
-    pub issues: &'static str,
-}
-
-impl WorkEmpty {
-    /// The text under the key the page reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "review" => Some(self.review),
-            "mine" => Some(self.mine),
-            "issues" => Some(self.issues),
-            _ => None,
-        }
-    }
-}
-
-pub struct WorkEmptyText {
-    pub review: &'static str,
-    pub mine: &'static str,
-    pub issues: &'static str,
-}
-
-impl WorkEmptyText {
-    /// The text under the key the page reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "review" => Some(self.review),
-            "mine" => Some(self.mine),
-            "issues" => Some(self.issues),
-            _ => None,
-        }
-    }
-}
-
-pub struct WorkStates {
-    pub open: &'static str,
-    pub draft: &'static str,
-}
-
-impl WorkStates {
-    /// The text under the key the page reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "open" => Some(self.open),
-            "draft" => Some(self.draft),
-            _ => None,
-        }
-    }
-}
-
-pub struct WorkChecks {
-    pub success: &'static str,
-    pub failure: &'static str,
-    pub pending: &'static str,
-}
-
-impl WorkChecks {
-    /// The text under the key the page reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "success" => Some(self.success),
-            "failure" => Some(self.failure),
-            "pending" => Some(self.pending),
-            _ => None,
-        }
-    }
-}
-
-pub struct WorkReview {
-    pub approved: &'static str,
-    pub changes_requested: &'static str,
-}
-
-impl WorkReview {
-    /// The text under the key the page reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "approved" => Some(self.approved),
-            "changes_requested" => Some(self.changes_requested),
-            _ => None,
-        }
-    }
-}
-
-pub struct WorkFacts {
-    pub repo: &'static str,
-    pub branch: &'static str,
-    pub author: &'static str,
-    pub files: &'static str,
-    pub updated: &'static str,
-    pub labels: &'static str,
-}
-
-impl WorkFacts {
-    /// The text under the key the page reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "repo" => Some(self.repo),
-            "branch" => Some(self.branch),
-            "author" => Some(self.author),
-            "files" => Some(self.files),
-            "updated" => Some(self.updated),
-            "labels" => Some(self.labels),
-            _ => None,
-        }
-    }
-}
-
-pub struct WorkStart {
-    pub review: &'static str,
-    pub mine: &'static str,
-    pub issues: &'static str,
-}
-
-impl WorkStart {
-    /// The text under the key the page reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "review" => Some(self.review),
-            "mine" => Some(self.mine),
-            "issues" => Some(self.issues),
-            _ => None,
-        }
-    }
-}
-
-pub struct WorkAsk {
-    pub review: fn(f64, &str, &str) -> String,
-    pub mine: fn(f64, &str, &str) -> String,
-    pub issues: fn(f64, &str, &str) -> String,
 }
 
 pub struct Link {

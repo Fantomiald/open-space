@@ -2173,7 +2173,7 @@
   },
   {
    "name": "list_mods",
-   "description": "Lists the Snowkite mods: small windows the user's agents make (a page in a folder), with their id, name and folder, and the service (Jira, Linear, Sentry, GitHub) some are connected to: read_mod and act_on_mod use it.",
+   "description": "Lists the Snowkite mods: small windows the user's agents make (a page in a folder), with their id, name and folder, and the service (Jira, Linear, Sentry, GitHub, GitLab) some are connected to: read_mod and act_on_mod use it.",
    "inputSchema": {
     "type": "object",
     "properties": {}
@@ -2213,7 +2213,7 @@
   },
   {
    "name": "install_mod",
-   "description": "Installs a mod of Snowkite's catalogue, as the Mods page does (kanban, costs, Jira, Linear, Sentry…): look there before making one with create_mod. entry left out: lists the catalogue. A mod that needs an account asks the user for it when they open it.",
+   "description": "Installs a mod of Snowkite's catalogue, as the Mods page does (kanban, costs, GitHub, GitLab, Jira, Linear, Sentry…): look there before making one with create_mod. entry left out: lists the catalogue. A mod that needs an account asks the user for it when they open it.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -2687,7 +2687,7 @@
   },
   {
    "name": "read_mod",
-   "description": "Reads through a mod, with the account the user connected it to: the tickets of a Jira or Linear mod, the errors of a Sentry one, and what any mod's page saved (a kanban's tasks). action left out: lists what this mod can read, and what act_on_mod can do with it.",
+   "description": "Reads through a mod, with the account the user connected it to: the tickets of a Jira or Linear mod, the errors of a Sentry one, the pull requests and issues of a GitHub or GitLab one, and what any mod's page saved (a kanban's tasks). action left out: lists what this mod can read, and what act_on_mod can do with it.",
    "inputSchema": {
     "type": "object",
     "properties": {

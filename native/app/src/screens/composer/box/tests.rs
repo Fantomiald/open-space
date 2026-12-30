@@ -17,7 +17,6 @@ use crate::testing::{Window, takes_uploads};
 mod around;
 mod back;
 mod named;
-mod saved;
 mod settings;
 
 struct Desk {

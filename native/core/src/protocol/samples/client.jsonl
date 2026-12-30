@@ -319,4 +319,3 @@
 {"t":"computerForget","bundleId":"com.example.app"}
 {"t":"preferences","preferences":{"gitSuggest":false,"gitStyle":"conventional","gitRule":"r","gitPullRule":"p","gitReview":false,"gitMerge":"","sessionLayout":"tabs","tabsBySection":false,"quietTabs":7,"restoreTabs":false,"nextAfterAnswer":true,"keepCheckpoints":false,"modSort":"name","railHidden":["mods"],"hiddenServers":{"":["linear"]},"toolUses":{"":{"linear":"off"},"agent:codex":{"linear":"0123456789abcdef"}},"toolLogos":{"mine":"data:image/png;base64,iVBORw0KGgo="}}}
 {"t":"preferences","preferences":{"gitMerge":"squash"}}
-{"t":"work"}

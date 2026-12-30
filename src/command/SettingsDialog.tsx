@@ -49,7 +49,6 @@ import { NO_RULES } from '../../shared/tag-rules.ts';
 import { markStarred } from './StarPrompt.tsx';
 import { IntroReplay } from './Intro.tsx';
 import { SavedTags } from './SavedTags.tsx';
-import { Snippets } from './Snippets.tsx';
 import { ProjectScripts } from './ProjectScripts.tsx';
 import { AboutHero, AboutPrograms, AgentsCheckup, CheckAgain, ToolsCheckup } from './Checkup.tsx';
 import { MERGE_METHODS } from '../../shared/git.ts';
@@ -64,7 +63,7 @@ const CACHE_ROWS: ReadonlySet<SettingRow> = new Set(['cacheTtl', 'cacheLead', 'c
 const WORKFLOW_ROWS: ReadonlySet<SettingRow> = new Set(['ultracodeKeyword', 'workflowSize']);
 
 const SECTION_ICONS: Record<SettingsSection, () => ReactNode> = {
-  worktrees: FolderOpenIcon, browser: GlobeIcon, snippets: NotesIcon,
+  worktrees: FolderOpenIcon, browser: GlobeIcon,
   general: SettingsIcon, sessions: TuneIcon, tags: LayersIcon, git: BranchIcon, claude: TerminalIcon, accounts: ItsMeIcon, folders: FolderIcon, office: PaletteIcon, connections: AutomatonIcon, devices: PhoneIcon, keys: KeyIcon, usage: ChartIcon, shortcuts: KeyboardIcon, logs: LogsIcon, about: InfoIcon,
 };
 
@@ -72,7 +71,7 @@ const WIDE_SECTIONS: ReadonlySet<SettingsSection> = new Set(['usage', 'keys', 'l
 
 const NAV: readonly (readonly [keyof typeof t.settings.prefs.navGroups | null, readonly SettingsSection[]])[] = [
   [null, ['general', 'office', 'shortcuts']],
-  ['agents', ['sessions', 'claude', 'browser', 'snippets', 'tags']],
+  ['agents', ['sessions', 'claude', 'browser', 'tags']],
   ['code', ['folders', 'worktrees', 'git']],
   ['access', ['accounts', 'keys', 'devices', 'connections']],
   ['follow', ['usage', 'logs', 'about']],
@@ -97,7 +96,6 @@ const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group
     ['cache', ['cacheTimer', 'cacheTtl', 'cacheLead', 'cacheCostLimit', 'cacheCostStyle']],
   ],
   browser: [['browser', ['accountsBrowser', 'keptSites', 'autoPip', 'agentCursor']], ...(IS_MAC ? [['computer', ['computerApps']] as const] : [])],
-  snippets: [['snippets', ['snippets']]],
   tags: [['rules', ['tagRules']], ['yourTags', ['savedTags']], ['autoTag', ['autoTag', 'autoTagFallback', 'autoTagRule', 'sectionsByTag']]],
   folders: [['places', ['roots', 'defaultFolder']], ['files', ['journalFolder']]],
   worktrees: [['creation', ['isolate', 'branchPrefix', 'worktreesFolder']], ['scripts', ['projectScripts']], ['cleanup', ['cleanCaches', 'cleanWorktreesDays']]],
@@ -447,11 +445,6 @@ function SettingsEditor() {
       case 'projectScripts': return (
         <Block key={id} id={id} flash={flash} hint={rows.projectScripts.hint}>
           <ProjectScripts value={draft.projectScripts} onChange={(projectScripts) => change({ projectScripts })} />
-        </Block>
-      );
-      case 'snippets': return (
-        <Block key={id} id={id} flash={flash} hint={rows.snippets.hint}>
-          <Snippets value={draft.snippets} onChange={(snippets) => change({ snippets })} />
         </Block>
       );
       case 'checkup': return <ToolsCheckup key={id} />;

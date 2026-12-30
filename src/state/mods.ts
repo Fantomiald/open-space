@@ -114,6 +114,7 @@ export function sessionsForMods(sessions: readonly SessionInfo[]) {
     id: session.id, name: displayName(session), state: session.state, resting: !!session.resting, folder: folderName(session.checkout ?? session.cwd), tags: session.tags ?? [],
     model: modelName(session.activeModel || session.model), turns: session.turns, createdAt: session.createdAt, stateSince: session.stateSince,
     busySince: session.busySince ?? null, subagents: session.subagents.length, context: session.context ?? null,
+    links: [...new Set([...(session.ticket ? [session.ticket.url] : []), ...(session.pullRequests ?? []).map((link) => link.url)])],
   }));
 }
 

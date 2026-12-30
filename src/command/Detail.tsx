@@ -32,6 +32,7 @@ import { Feed, type Subagent } from './Feed.tsx';
 import { FilesView } from './FilesView.tsx';
 import { ChipLine, PanelTabs, useWorkViews } from './SessionTabs.tsx';
 import { DevServers, useServers } from './DevServers.tsx';
+import { tasksBeside } from '../state/dev-servers.ts';
 import { AgentsButton, GitButton, ToolsButton } from './SessionHead.tsx';
 import { TeamBar } from './TeamBar.tsx';
 import { TerminalSlot } from './TerminalSlot.tsx';
@@ -234,6 +235,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   useReturnedFiles(sessionId, attachments);
   const servers = useServers(sessionId);
   if (!session) return null;
+  const tasks = tasksBeside(session.background ?? [], servers);
 
   const back = () => showPanel('thread');
   const [first, ...others] = session.permissions;
@@ -303,7 +305,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
       <button key="keys" type="button" className="cp-changes-chip" title={t.session.detail.keysTitle} onClick={() => openSecrets(session.id)}><KeyIcon /><span className="cp-detail__chip-label">{t.session.detail.keys}</span><span className="cp-detail__chip-count">{session.secrets.length}</span></button>
     ) : null,
     servers.length ? <DevServers key="servers" session={session} servers={servers} /> : null,
-    session.background?.length ? <BackgroundTasks key="background" sessionId={session.id} tasks={session.background} /> : null,
+    tasks.length ? <BackgroundTasks key="background" sessionId={session.id} tasks={tasks} /> : null,
   ];
   const status = (
     <div className="cp-detail__status">

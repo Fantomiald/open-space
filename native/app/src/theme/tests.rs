@@ -151,6 +151,10 @@ fn paint((rgb, alpha): Seen) -> Color {
     Color::srgb_u8(r, g, b).alpha(alpha as f32)
 }
 
+fn on_screen(color: Color) -> (u32, f32) {
+    (Rgb::of(color).packed(), color.a)
+}
+
 // ---- the tokens
 
 /// Tokens with no value of their own here, each with its reason.
@@ -208,7 +212,7 @@ fn every_token_of_the_page_has_its_value_in_every_style() {
             if let Some(found) = colours.get(token) {
                 // the chevron is a picture: the colour of its stroke
                 let wanted = value.split_once("stroke='%23").map_or(value.clone(), |(_, rest)| format!("#{}", &rest[..6]));
-                assert_eq!(*found, paint(colour(&wanted)), "{name} {token}: {value}");
+                assert_eq!(on_screen(*found), on_screen(paint(colour(&wanted))), "{name} {token}: {value}");
             } else if let Some(found) = lengths.get(token) {
                 assert_eq!(Some(*found), length(&value), "{name} {token}");
             } else if let Some(found) = shadowed.get(token) {

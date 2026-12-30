@@ -958,7 +958,7 @@ fn the_commands_of_the_project_are_offered_with_the_tools_and_run_when_pressed()
     assert_eq!(desk.sent("projectCommands"), [json!({ "t": "projectCommands", "sessionId": "a" })]);
     let dev = json!({ "name": "dev", "command": "npm run dev" });
     desk.hears(json!({ "t": "projectCommands", "sessionId": "a", "commands": [dev] }));
-    assert!(desk.says("npm run dev") && desk.sent("terminalOpen").is_empty());
+    assert!(desk.says("npm run dev") && desk.says(t().focus.run) && desk.sent("terminalOpen").is_empty());
     desk.press("tools-a-run-dev");
     assert_eq!(desk.sent("terminalOpen")[0]["run"], dev);
     desk.hears(json!({ "t": "terminalTabs", "available": true, "tabs": [{ "id": "t1", "sessionId": "a", "title": "dev", "run": "dev" }] }));

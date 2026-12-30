@@ -2289,6 +2289,18 @@
       "installed": []
      },
      {
+      "entry": "github",
+      "name": "GitHub",
+      "description": "The PRs to review, your own and your issues, across every repository",
+      "installed": []
+     },
+     {
+      "entry": "gitlab",
+      "name": "GitLab",
+      "description": "The MRs to review, your own and your issues, across every project",
+      "installed": []
+     },
+     {
       "entry": "jira",
       "name": "Jira",
       "description": "Your Jira issues by status: drag them, assign them, comment on them, create new ones",
@@ -2316,7 +2328,7 @@
    }
   ],
   "install_mod: refused": [
-   "No mod \"nope\" in the catalogue. The catalogue: costs, jira, kanban, linear, sentry."
+   "No mod \"nope\" in the catalogue. The catalogue: costs, github, gitlab, jira, kanban, linear, sentry."
   ],
   "read_mod: good": [
    {

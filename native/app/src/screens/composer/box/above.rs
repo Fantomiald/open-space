@@ -13,6 +13,7 @@ use snowkite_core::state::layout::out::parse_out;
 use snowkite_core::state::list::labels::{ContextLevel, Words, context_level, is_running};
 use snowkite_core::state::list::queue::is_paused;
 use snowkite_core::state::teams::agents::agent_name;
+use snowkite_core::state::thread::elements::brief;
 use snowkite_core::state::thread::hints;
 use snowkite_core::words::{locale, t};
 
@@ -125,7 +126,7 @@ fn above(app: &Snowkite, session: &Session, folded: bool, cx: &mut Cx<Snowkite>)
     if !noted && provider_can(provider, Capability::CacheTimer) {
         let (open, toggled) = (app.message_box.drafts.get(id).is_some_and(|draft| draft.cache_open), id.clone());
         let toggle = move |app: &mut Snowkite, open, _: &mut Tx| app.message_box.draft(&toggled).cache_open = open;
-        let band = cache_band(&format!("cache-{id}"), session, app.message_box.now, app.state.store.preferences(), open, &app.look.theme, clock(app), toggle);
+        let band = cache_band(&format!("cache-{id}"), session, app.message_box.now, app.state.store.preferences(), open, &app.look.theme, toggle);
         lines.extend(band);
     }
     lines.extend(over(app, id, cx));
@@ -236,7 +237,7 @@ fn queue(app: &Snowkite, session: &Session) -> Option<El> {
         );
     }
     let items = queued.into_iter().map(|message| {
-        let line = message.sender.as_ref().map_or_else(|| message.text.clone(), |sender| format!("{}: {}", sender.name, message.text));
+        let line = message.sender.as_ref().map_or_else(|| brief(&message.text), |sender| format!("{}: {}", sender.name, message.text));
         let count = |icon: El, count: Option<u64>, said: fn(f64) -> String| {
             let count = count.filter(|count| *count > 0)?;
             let words = said(count as f64);

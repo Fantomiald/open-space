@@ -20,7 +20,6 @@ use snowkite_core::state::{Change, desk, store};
 
 use crate::{MAIN, Place, Snowkite};
 
-pub use act::write_snippet;
 pub use keys::{GROUPS, cap, group_name, keys_of, shortcuts};
 pub use view::{NARROW, dialog};
 

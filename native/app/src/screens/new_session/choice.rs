@@ -143,7 +143,7 @@ impl<'a> Choice<'a> {
 
     /// What is typed then what it quotes, as it is sent: a session is named after its first words.
     pub fn message(&self) -> String {
-        with_quotes(self.own.edit.text.trim(), self.app.state.thread.quotes.of(LAUNCHER_DRAFT), true)
+        with_quotes(self.own.edit.text.trim(), self.app.state.thread.quotes.of(LAUNCHER_DRAFT), true, &self.app.message_box.pictures(LAUNCHER_DRAFT))
     }
 
     pub fn resuming(&self) -> bool {

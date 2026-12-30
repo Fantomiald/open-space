@@ -7,6 +7,7 @@ import { heldMessages } from '../net/held.ts';
 import { asideQuestion, nativeView, ownCommand, tuning } from '../state/commands.ts';
 import { contextLevel, isRunning, pauseTime } from '../state/labels.ts';
 import { displayName, isPaused } from '../state/queue.ts';
+import { brief } from '../state/elements.ts';
 import { closeCompact, compactClosed } from '../state/hints.ts';
 import { quotesOf, useQuotes, withQuotes } from '../state/quotes.ts';
 import { useSessions } from '../state/sessions.ts';
@@ -109,7 +110,7 @@ export const Composer = memo(function Composer({ session, plan = NO_PLAN, attach
     const tune = attachments.items.length ? null : tuning(text, session.provider);
     if (tune) { if (send({ t: 'tune', sessionId: session.id, ...tune })) setText(''); return; }
     // the text and the pictures stay when they could not leave (too long, not connected), so nothing is lost
-    if (sendText(session.id, withQuotes(text.trim(), quotes), attachments.uploads, attachments.files)) { heldMessages.attach(session.id, attachments.items); setText(''); useQuotes.getState().clear(session.id); attachments.clear(); }
+    if (sendText(session.id, withQuotes(text.trim(), quotes, attachments.pictures), attachments.uploads, attachments.files)) { heldMessages.attach(session.id, attachments.items); setText(''); useQuotes.getState().clear(session.id); attachments.clear(); }
   };
 
   const unqueue = (queueId: string) => send({ t: 'unqueue', sessionId: session.id, queueId });
@@ -169,7 +170,7 @@ export const Composer = memo(function Composer({ session, plan = NO_PLAN, attach
           <ol className="cp-queue__list">
             {queued.map((message) => (
               <li key={message.id} className="cp-queue__item">
-                <span className="cp-queue__text">{message.sender ? `${message.sender.name}: ${message.text}` : message.text}</span>
+                <span className="cp-queue__text">{message.sender ? `${message.sender.name}: ${message.text}` : brief(message.text)}</span>
                 {message.images ? <span className="cp-queue__images" title={words.images(message.images)}><ImageIcon />{message.images}</span> : null}
                 {message.files ? <span className="cp-queue__images" title={words.files(message.files)}><FileIcon />{message.files}</span> : null}
                 <Tooltip text={words.edit}>
@@ -192,8 +193,8 @@ export const Composer = memo(function Composer({ session, plan = NO_PLAN, attach
       {!dictation.note && providerCan(session.provider, 'compact') && <CompactHint session={session} />}
       {!dictation.note && providerCan(session.provider, 'cacheTimer') && <CacheBand session={session} />}
       <DictationNote dictation={dictation} />
-      <Quotes field={session.id} />
-      <AttachmentStrip attachments={attachments} />
+      <Quotes field={session.id} attachments={attachments} />
+      <AttachmentStrip attachments={attachments} apart={quotes} />
       {field}
       <div className="cp-composer__actions" data-dictating={dictation.phase !== 'idle' || undefined}>
         {tools}

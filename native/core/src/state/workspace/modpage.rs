@@ -68,7 +68,9 @@ pub enum Wish {
     /// the dialog that connects its mod: the user agrees to it there, never the page
     Connect,
     /// a new session with these words in its field, for the user to read, and to send or not
-    Draft(String, Option<Ticket>),
+    Draft { text: String, ticket: Option<Ticket>, folder: Option<String> },
+    /// one of the sessions it was told of
+    Show(String),
 }
 
 /// The refresh asked by the button.
@@ -252,10 +254,15 @@ impl Page {
                     self.wish(Wish::Connect, effects);
                 }
             }
-            Said::DraftSession(text, ticket) => {
+            Said::DraftSession { text, ticket, folder } => {
                 let text = js::slice(js::trim(&text), 0, MAX_SESSION_DRAFT);
                 if !text.is_empty() && scope::can(around.store.scope(), "create", None) {
-                    self.wish(Wish::Draft(text, ticket), effects);
+                    self.wish(Wish::Draft { text, ticket, folder }, effects);
+                }
+            }
+            Said::OpenSession(id) => {
+                if around.store.sessions().iter().any(|session| session.id == id) {
+                    self.wish(Wish::Show(id), effects);
                 }
             }
             Said::Call { call, operation, args } => {

@@ -5,6 +5,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use shared::lists::cuts::visible_events;
+use shared::lists::js;
 use shared::types::{Handoff, ImageUpload, Num, OfficeEvent, UploadedFile};
 
 use crate::agents::specs::handoff::{HandoffOptions, handoff_text};
@@ -15,6 +16,9 @@ use crate::i18n::st;
 use crate::sessions::session::{Author, LastAsk, Session};
 use crate::sessions::store::state::MachineInput;
 use crate::settings::names::draft_title;
+
+/// How much of a line left pending its agent is reminded of: enough to know it, with every message.
+const MAX_REMINDED: usize = 80;
 
 /// The name of the slash command a message starts with.
 fn command_of(message: &str) -> Option<String> {
@@ -220,6 +224,10 @@ impl Session {
         {
             outgoing = mods_note(&user, &found) + &outgoing;
             self.set().info.told_mods = true;
+        }
+        if let Some(open) = &self.get().info.pending {
+            let lines = open.iter().map(|item| js::head(&item.text, MAX_REMINDED)).collect::<Vec<_>>().join(" · ");
+            outgoing = (st().prompt.still_pending)(&lines) + &outgoing;
         }
         if std::mem::take(&mut self.set().info.files_moved_on) {
             outgoing = format!("{}{outgoing}", st().prompt.files_moved_on);

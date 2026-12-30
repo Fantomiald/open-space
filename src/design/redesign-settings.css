@@ -511,9 +511,7 @@
 
 :is(.cp-account__badge, .cp-program__logo)[data-provider='claude'] { --provider: #d97757; }
 
-.cp-snippets, .cp-scripts { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
-.cp-snippets__row { display: grid; grid-template-columns: 11rem minmax(0, 1fr) auto; align-items: start; gap: var(--space-2); padding-bottom: var(--space-3); border-bottom: var(--border-width) solid var(--tint-1); }
-.cp-snippets__row textarea[data-command] { font-family: var(--font-mono); }
+.cp-scripts { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
 .cp-scripts__project { display: grid; gap: var(--space-2); padding-bottom: var(--space-4); border-bottom: var(--border-width) solid var(--tint-1); }
 .cp-scripts__head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); }
 .cp-scripts__head strong { font-size: var(--text-sm); font-weight: var(--weight-medium); }
@@ -526,8 +524,6 @@
 .cp-scripts__add input { flex: 1; min-width: 12rem; }
 .cp-app[data-mode='focus'][data-view] .cp-settings .cp-prefs__row-control > input[type='number'] { width: 5rem; min-width: 0; }
 @media (max-width: 40rem) {
-  .cp-snippets__row { grid-template-columns: minmax(0, 1fr) auto; }
-  .cp-snippets__row textarea { grid-column: 1 / -1; grid-row: 2; }
   .cp-scripts__field { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
 

@@ -497,7 +497,7 @@ impl Forges {
     }
 
     /// Why the forge cannot be read: off in the settings, its CLI missing, or signed in nowhere.
-    fn usable(&self, target: &ForgeTarget) -> Result<(), String> {
+    pub(super) fn usable(&self, target: &ForgeTarget) -> Result<(), String> {
         if !self.is_on(&target.forge) {
             return Err((st().forges.off)(target.forge.as_str()));
         }

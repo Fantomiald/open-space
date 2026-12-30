@@ -203,11 +203,10 @@ export const settings: Dictionary['settings'] = {
     searchKeys: (keys: string) => `Search a setting (${keys})`,
     sections: {
       general: 'General', sessions: 'Sessions', claude: 'Claude Code', accounts: 'Accounts', folders: 'Folders and notes', office: 'Appearance', connections: 'Automatons and connections', devices: 'Devices', keys: 'Keys',
-      usage: 'Usage and costs', shortcuts: 'Shortcuts', logs: 'Logs', about: 'About', git: 'Commits and PRs', tags: 'Tags and sections', worktrees: 'Worktrees', browser: 'Browser and apps', snippets: 'Saved prompts',
+      usage: 'Usage and costs', shortcuts: 'Shortcuts', logs: 'Logs', about: 'About', git: 'Commits and PRs', tags: 'Tags and sections', worktrees: 'Worktrees', browser: 'Browser and apps',
     },
     keywords: { devices: 'phone mobile computer tailscale QR code iPhone Android pair link remote machine server VPS SSH drive' },
     intros: {
-      snippets: 'For every agent (Claude, Codex…). Unlike a skill, only you start them.',
       browser: 'What the agents use besides code.',
       worktrees: 'A folder and a branch per session, to work side by side on the same repository.',
       general: 'The language, how you write and what tells you.',
@@ -227,7 +226,7 @@ export const settings: Dictionary['settings'] = {
       about: 'The versions, and what Snowkite needs to run well.',
     },
     groups: {
-      app: 'The app', checkup: 'Tools', snippets: 'Your prompts', cleanup: 'Cleanup', scripts: 'Scripts per project', creation: 'Creation', running: 'While they run', motion: 'Animations', banner: 'Banner', theme: 'Theme', news: 'When to tell you', input: 'Writing', locale: 'Language and time', openSessions: 'Open sessions', appearance: 'Display', alerts: 'How to tell you', text: 'Thread', reasoning: 'Thinking and answers', autonomy: 'Autonomy', workflows: 'Workflows', together: 'Sharing',
+      app: 'The app', checkup: 'Tools', cleanup: 'Cleanup', scripts: 'Scripts per project', creation: 'Creation', running: 'While they run', motion: 'Animations', banner: 'Banner', theme: 'Theme', news: 'When to tell you', input: 'Writing', locale: 'Language and time', openSessions: 'Open sessions', appearance: 'Display', alerts: 'How to tell you', text: 'Thread', reasoning: 'Thinking and answers', autonomy: 'Autonomy', workflows: 'Workflows', together: 'Sharing',
       defaults: 'New sessions', agents: 'Agents', tags: 'Tags', rules: 'Rules', yourTags: 'Your tags', autoTag: 'Automatic', accounts: 'Your accounts', branches: 'Branches', checkpoints: 'Checkpoints', commits: 'Commits', pullRequests: 'Pull requests', browser: 'Browser', computer: 'Mac apps', places: 'Folders', system: 'Computer', automata: 'Automatons', phone: 'Phone', files: 'Notes', cache: 'Cache', workers: 'Other agents', custom: 'Custom agent', startOn: 'New sessions', limit: 'When an agent hits its limit',
     },
     inherit: (value: string) => `As in Claude Code (${value})`,
@@ -267,8 +266,7 @@ export const settings: Dictionary['settings'] = {
       worktreesFolder: { title: 'Location', hint: 'Empty: in each repository (.claude/worktrees). Otherwise, one subfolder per repository.', placeholder: IS_WINDOWS ? 'C:\\Users\\you\\worktrees' : '~/worktrees', invalid: `A full path (${FULL_PATH}), other than your home folder.` },
       cleanWorktreesDays: { title: 'Remove finished worktrees', hint: 'No activity for that long, and everything already merged.', never: 'Never', after: (days: number) => `${days} days` },
       cleanCaches: { title: 'Empty the caches of closed sessions', hint: 'Build files unused for 3 hours, node_modules for a day. Your code is not touched.', freed: (gigabytes: number) => `Last cleaning: about ${gigabytes} GB.` },
-      projectScripts: { title: 'Scripts', hint: 'Run in the worktree’s folder. The .env files and node_modules are already copied there.', add: 'Add a project', pick: 'Choose a project…', other: 'Path of another repository', none: 'No project', setup: 'When created', archive: 'Before it is removed', commands: 'Buttons to run', placeholders: { setup: 'npm ci', archive: 'docker compose down', commands: 'dev: pnpm dev' }, remove: (name: string) => `Remove ${name}`, invalid: `A full path (${FULL_PATH}).` },
-      snippets: { title: 'Saved prompts', hint: 'Type / then its name in a message. When it starts with !, it is a terminal command.', add: 'New prompt', name: 'Name', text: 'Text', namePlaceholder: 'review', textPlaceholder: 'Review my changes and tell me what could break.', remove: (name: string) => `Delete ${name}`, full: 'List full' },
+      projectScripts: { title: 'Scripts', hint: 'What runs by itself in a worktree, and your own commands added to the Tools menu.', add: 'Add a project', pick: 'Choose a project…', other: 'Path of another repository', none: 'No project', setup: 'Worktree created', archive: 'Before it is removed', commands: 'In the Tools menu', placeholders: { setup: 'npm ci', archive: 'docker compose down', commands: 'dev: pnpm dev' }, remove: (name: string) => `Remove ${name}`, invalid: `A full path (${FULL_PATH}).` },
       autoUpdate: { title: 'Automatic updates', hint: 'Off, Snowkite only looks for one when you ask.' },
       checkup: { update: 'Update', updating: 'Updating…', updateAll: 'Update all', title: 'Tools', hint: 'Git and GitHub CLI on this computer.', again: 'Check again', checking: 'Checking…', ready: 'Ready', missing: 'Not installed', signedOut: 'Not signed in', off: 'Off', git: 'Git', gh: 'GitHub CLI', turnOn: 'Turn on' },
       terminalMode: {

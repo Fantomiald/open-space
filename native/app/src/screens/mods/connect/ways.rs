@@ -3,10 +3,10 @@
 use rune::{Align, Cursor, Cx, El, ScrollSpec, TextEdit, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
 use snowkite_core::protocol::{Mod, ModService, ToolConnection, ToolStatus};
-use snowkite_core::rules::mods::{GH_AC102, tool_of_mod};
+use snowkite_core::rules::mods::{forge_of_tool, tool_of_mod};
 use snowkite_core::words::t;
 
-use super::{DIALOG, Pick, add, allow_github, cancel, close, connections, field_key, give, given, key_in, label, name_of, pick, place_of, sign_in, submit};
+use super::{DIALOG, Pick, add, allow_command, cancel, close, connections, field_key, give, given, key_in, label, name_of, pick, place_of, sign_in, submit};
 use crate::desktop::files::open_link;
 use crate::icons::tools::{Tile, mod_logo, tool_logo, tool_mark};
 use crate::kit::shown::copy_button;
@@ -54,6 +54,7 @@ fn may(service: &ModService, name: &str) -> String {
         ModService::Linear => (may.linear)(name),
         ModService::Sentry => (may.sentry)(name),
         ModService::Github => (may.github)(name),
+        ModService::Gitlab => (may.gitlab)(name),
         ModService::Other(_) => String::new(),
     }
 }
@@ -65,8 +66,7 @@ pub(super) fn dialog(app: &Snowkite, of: &Mod, service: &ModService, cx: &Cx<Sno
     let said = text(may(service, &of.name)).font(sizes::BODY).color(theme.colors.text_muted).wrap().grow(1.0).min_w(0.0);
     let head = row().w_full().gap(sizes::SPACE_3).items_center().child(logo).child(said);
     let ways = match tool_of_mod(service) {
-        Some(GH_AC102) => github(&at),
-        Some(tool) => picker(&at, tool),
+        Some(tool) => ways_to(&at, tool),
         None => vec![keys(&at, false)],
     };
     let dialog = Dialog::new("mod-connect", &(t().mods.connect.title)(name_of(service))).child(head);
@@ -74,19 +74,19 @@ pub(super) fn dialog(app: &Snowkite, of: &Mod, service: &ModService, cx: &Cx<Sno
 }
 
 /// In the place of the page of a mod not connected yet: its page would have nothing to show.
-pub fn choice(app: &Snowkite, of: &Mod, tool: &str) -> El {
+pub fn choice(app: &Snowkite, of: &Mod, tool: &'static str) -> El {
     let (theme, words) = (&app.look.theme, &t().mods.connect);
     let c = &theme.colors;
     let Some(service) = &of.connection else { return el() };
     let at = At { app, of, service, place: place_of(&of.id) };
     let several = connections(app, tool).len() > 1;
     let name = name_of(service);
-    let logo = tool_logo(Some(if tool == GH_AC102 { "github" } else { tool }), false, Tile::Large, theme);
+    let logo = tool_logo(Some(forge_of_tool(tool).unwrap_or(tool)), false, Tile::Large, theme);
     let title = if several { (words.which)(name) } else { (words.title)(name) };
     let title = text(title).font(sizes::HEADING).color(c.text).wrap().align(Align::Center).role("heading").w_full();
     let said = if several { words.already.to_owned() } else { may(service, &of.name) };
     let said = text(said).font(sizes::BODY.lh(sizes::TEXT_SM * 1.5)).color(c.text_muted).wrap().align(Align::Center).w_full();
-    let ways = if tool == GH_AC102 { github(&at) } else { picker(&at, tool) };
+    let ways = ways_to(&at, tool);
     let card = col().w_full().max_w(NARROW).gap(sizes::SPACE_2).items_center();
     let card = card.child(el().pb(4.0).child(logo)).child(title).child(el().w_full().pb(sizes::SPACE_2).child(said)).children(ways);
     let ground = col().key(place_of(&of.id)).w_full().grow(1.0).min_h(0.0).px(16.0).py(24.0).items_center().scroll(ScrollSpec::default());
@@ -94,14 +94,20 @@ pub fn choice(app: &Snowkite, of: &Mod, tool: &str) -> El {
     ground.child(el().grow(1.0)).child(card).child(el().grow(1.0))
 }
 
-fn github(at: &At) -> Vec<El> {
+fn ways_to(at: &At, tool: &'static str) -> Vec<El> {
+    forge_of_tool(tool).map_or_else(|| picker(at, tool), |forge| command(at, tool, forge))
+}
+
+fn command(at: &At, tool: &'static str, forge: &'static str) -> Vec<El> {
     let (theme, words) = (&at.app.look.theme, &t().mods.connect);
-    let allow = Button::new(at.key("allow"), words.allow).tone(Tone::Primary).on_press(at.does(allow_github)).build(theme);
+    let through = (words.command)(tool);
+    let allow =
+        Button::new(at.key("allow"), words.allow).tone(Tone::Primary).on_press(at.does(move |app, place, id, tx| allow_command(app, place, id, (tool, forge), tx))).build(theme);
     if at.in_dialog() {
-        let said = note(Some(icons::guard()), words.gh, theme).shrink();
+        let said = note(Some(icons::guard()), &through, theme).shrink();
         return vec![row().w_full().gap(sizes::SPACE_3).items_center().child(said).child(allow.shrink_by(0.0).autofocus())];
     }
-    let said = text(words.gh).font(sizes::SMALL.lh(sizes::TEXT_XS * 1.5)).color(theme.colors.text_muted).wrap().align(Align::Center).w_full();
+    let said = text(through).font(sizes::SMALL.lh(sizes::TEXT_XS * 1.5)).color(theme.colors.text_muted).wrap().align(Align::Center).w_full();
     vec![el().pt(sizes::SPACE_2).pb(6.0).child(allow), said]
 }
 

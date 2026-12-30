@@ -377,7 +377,7 @@ fn ready(app: &Snowkite, draft: &str) -> bool {
 /// Sends what is written to the group, with what it quotes and its files.
 pub fn say(app: &mut Snowkite, draft: &str, tx: &mut Tx) {
     let Some(run) = message_box::run_of(app, draft).filter(|_| ready(app, draft)).map(|run| run.id.clone()) else { return };
-    let words = with_quotes(js::trim(app.message_box.text(draft)), app.state.thread.quotes.of(draft), false);
+    let words = with_quotes(js::trim(app.message_box.text(draft)), app.state.thread.quotes.of(draft), false, &app.message_box.pictures(draft));
     if js::len(&words) > MAX_WORDS {
         let most = if locale() == snowkite_core::help::format::Locale::En { "20,000" } else { "20\u{202f}000" };
         app.act(tx, |desk| desk.toast(desk::ToastKind::Error, &(t().teams.salon.too_long)(most)));

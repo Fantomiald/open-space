@@ -1,13 +1,13 @@
-//! What the user keeps under a name (`src/command/Snippets.tsx`, `ProjectScripts.tsx`): prompts, and a setup and an
-//! archive script for each repository. Both are settings being changed (`settings::main`), which save themselves.
+//! What the user keeps under a name (`src/command/ProjectScripts.tsx`): a setup and an archive script for
+//! each repository. They are settings being changed (`settings::main`), which save themselves.
 
 #[cfg(test)]
 mod tests;
 
 use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx, col, el, row, text};
 use snowkite_core::help::format::{folder_name, home_relative, without_trailing_separator};
-use snowkite_core::protocol::{Preferences, ProjectScripts, Snippet};
-use snowkite_core::rules::app_preferences::{MAX_PROJECT_SCRIPTS, MAX_SCRIPT, MAX_SNIPPET_NAME, MAX_SNIPPET_TEXT, MAX_SNIPPETS};
+use snowkite_core::protocol::{Preferences, ProjectScripts};
+use snowkite_core::rules::app_preferences::{MAX_PROJECT_SCRIPTS, MAX_SCRIPT};
 use snowkite_core::rules::js;
 use snowkite_core::rules::paths::is_full_path;
 use snowkite_core::rules::tag_rules::seen_repos;
@@ -28,12 +28,11 @@ const OTHER: &str = "other";
 /// The first column: a name, or what a script is for.
 const NAMES: f32 = 176.0;
 
-/// What is typed of each prompt (its third field is never shown), or of each repository, by its id.
+/// What is typed of each repository, by its path.
 type Rows = Vec<(String, [TextEdit; 3])>;
 
 #[derive(Default)]
 pub struct Saved {
-    prompts: Rows,
     /// in the order they were added while the settings are open
     projects: Rows,
     other: TextEdit,
@@ -53,8 +52,6 @@ struct Side {
     most: usize,
 }
 
-const NAME: Side = Side { rows: |saved| &mut saved.prompts, at: 0, most: MAX_SNIPPET_NAME };
-const TEXT: Side = Side { rows: |saved| &mut saved.prompts, at: 1, most: MAX_SNIPPET_TEXT };
 const SETUP: Side = Side { rows: |saved| &mut saved.projects, at: 0, most: MAX_SCRIPT };
 const ARCHIVE: Side = Side { rows: |saved| &mut saved.projects, at: 1, most: MAX_SCRIPT };
 const COMMANDS: Side = Side { rows: |saved| &mut saved.projects, at: 2, most: MAX_SCRIPT };
@@ -79,14 +76,12 @@ fn follow(rows: &mut Rows, kept: &[(&str, [&str; 3])]) {
 fn told(app: &mut Snowkite) {
     let mut saved = std::mem::take(&mut app.saved);
     if let Some(now) = settings::draft(app) {
-        let prompts: Vec<_> = now.snippets.iter().flatten().map(|each| (each.id.as_str(), [each.name.as_str(), each.text.as_str(), ""])).collect();
         let projects: Vec<_> = now
             .project_scripts
             .iter()
             .flatten()
             .map(|(root, scripts)| (root.as_str(), [scripts.setup.as_str(), scripts.archive.as_str(), scripts.commands.as_deref().unwrap_or_default()]))
             .collect();
-        follow(&mut saved.prompts, &prompts);
         follow(&mut saved.projects, &projects);
     }
     app.saved = saved;
@@ -130,58 +125,6 @@ fn field(key: String, name: &str, id: &str, side: Side, typed: &[TextEdit; 3], s
         // what is over is taken off the field too
         change(app, tx, |now| set(now, &id, kept));
     })
-}
-
-fn snippet<'a>(now: &'a mut Preferences, id: &str) -> Option<&'a mut Snippet> {
-    now.snippets.iter_mut().flatten().find(|each| each.id == id)
-}
-
-fn prompt_row(app: &Snowkite, id: &str, typed: &[TextEdit; 3], phone: bool) -> El {
-    let theme = &app.look.theme;
-    let words = &t().settings.prefs.rows.snippets;
-    let named = field(format!("snippet-name-{id}"), words.name, id, NAME, typed, |now, id, name| {
-        if let Some(each) = snippet(now, id) {
-            each.name = name;
-        }
-    });
-    let written = field(format!("snippet-text-{id}"), words.text, id, TEXT, typed, |now, id, text| {
-        if let Some(each) = snippet(now, id) {
-            each.text = text;
-        }
-    });
-    let named = named.placeholder(words.name_placeholder).build(theme);
-    let written = written.placeholder(words.text_placeholder).rows(2, 10);
-    let written = if typed[1].text.starts_with('!') { written.code() } else { written }.build(theme);
-    let gone = id.to_owned();
-    let remove = icon_button(format!("snippet-remove-{id}"), (words.remove)(&typed[0].text), icons::close()).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
-        change(app, tx, |now| now.snippets.get_or_insert_default().retain(|each| each.id != gone));
-    });
-    let remove = remove.build(theme);
-    let wide = |inner: El| col().grow(1.0).min_w(0.0).child(inner);
-    let line = row().w_full().gap(8.0).items_start();
-    let body = if phone {
-        col().w_full().gap(8.0).child(line.child(wide(named)).child(remove)).child(written)
-    } else {
-        line.child(col().w(NAMES).child(named)).child(wide(written)).child(remove)
-    };
-    col().key(format!("snippet-{id}")).w_full().gap(12.0).child(body).child(el().w_full().h(1.0).fill(theme.colors.tint_1))
-}
-
-fn add_prompt(app: &mut Snowkite, tx: &mut Tx) {
-    let id = js::random_id(16);
-    tx.focus_when_shown(format!("snippet-name-{id}"), false);
-    change(app, tx, |now| now.snippets.get_or_insert_default().push(Snippet { id, name: String::new(), text: String::new() }));
-}
-
-/// The saved prompts and commands.
-pub fn prompts(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
-    let words = &t().settings.prefs.rows.snippets;
-    let phone = cx.window_width() <= PHONE;
-    let full = app.saved.prompts.len() >= MAX_SNIPPETS;
-    let add = Button::new("snippets-add", words.add).icon(icons::plus()).disabled(full).on_press(add_prompt);
-    let add = if full { add.help(words.full) } else { add };
-    let rows = app.saved.prompts.iter().map(|(id, typed)| prompt_row(app, id, typed, phone));
-    col().key("snippets").w_full().gap(12.0).children(rows).child(row().child(add.build(&app.look.theme)))
 }
 
 /// The repositories of the sessions that have no script yet.

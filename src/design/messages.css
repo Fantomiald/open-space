@@ -62,6 +62,13 @@
   border-radius: var(--radius-md); background: var(--tint-2); font-size: var(--text-xs); line-height: 1.45; animation: cp-line-in 180ms ease-out;
 }
 .cp-quotes__item > .cp-icon { width: 0.875rem; height: 0.875rem; color: var(--color-text-muted); }
+.cp-quotes__item[data-element] { padding: 0.375rem; }
+.cp-quotes__picture { display: grid; place-items: center; width: 3.5rem; height: 2.5rem; padding: 0; overflow: hidden; border: 0; border-radius: var(--radius-sm); background: var(--tint-2); color: var(--color-text-muted); }
+button.cp-quotes__picture { cursor: zoom-in; }
+.cp-quotes__picture img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.cp-quotes__picture .cp-icon { width: 0.875rem; height: 0.875rem; }
+.cp-feed__text > .cp-quotes { width: 17.5rem; max-width: 100%; margin: 0; padding: 0; }
+.cp-feed__text > .cp-quotes + * { margin-top: 0.5rem; }
 .cp-quotes__body, .cp-quotes__from, .cp-quotes__text { display: block; min-width: 0; }
 .cp-quotes__from { color: var(--color-text-muted); }
 .cp-quotes__text { overflow: hidden; color: var(--color-text); text-overflow: ellipsis; white-space: nowrap; }

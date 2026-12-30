@@ -73,7 +73,6 @@ fn told(release: &str) -> Option<Release> {
             Item { id: "native", icon: icons::columns(), title: items.native.title, text: items.native.text, action: None },
             Item { id: "dictation", icon: icons::mic(), title: items.dictation.title, text: items.dictation.text, action: Some(shortcuts) },
             Item { id: "list", icon: icons::message(), title: items.list.title, text: items.list.text, action: None },
-            Item { id: "prompts", icon: icons::slash_command(), title: items.prompts.title, text: items.prompts.text, action: None },
             Item { id: "settings", icon: icons::settings(), title: items.settings.title, text: items.settings.text, action: None },
         ],
     })

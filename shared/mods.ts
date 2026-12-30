@@ -41,12 +41,14 @@ export function modPageUrl(url: string, page: { protocol: string; hostname: stri
 /** what a mod's page puts in the launcher's field (the kit's OpenSpace.draftSession) */
 export const MAX_SESSION_DRAFT = 4000;
 /** The outside services a mod may work with once the user connected it (ModConnect.tsx), with keys given to the mod. */
-export const MOD_SERVICES = ['jira', 'linear', 'sentry', 'github'] as const;
+export const MOD_SERVICES = ['jira', 'linear', 'sentry', 'github', 'gitlab'] as const;
 export type ModService = (typeof MOD_SERVICES)[number];
-export const GH_TOOL = 'gh';
-export const GH_ACCOUNT = 'gh';
+/** The connection a mod reads a forge with: its command, not one of the Tools page. */
+export const FORGE_COMMANDS = { github: 'gh', gitlab: 'glab' } as const;
+type CommandForge = keyof typeof FORGE_COMMANDS;
+export const isCommandForge = (service: string): service is CommandForge => Object.hasOwn(FORGE_COMMANDS, service);
 /** The services a mod also reaches with a connection of the Tools page, no key to paste, and the name of that tool (shared/tools.ts). */
-const SERVICE_TOOLS: Record<ModService, string> = { jira: 'atlassian', linear: 'linear', sentry: 'sentry', github: GH_TOOL };
+const SERVICE_TOOLS: Record<ModService, string> = { jira: 'atlassian', linear: 'linear', sentry: 'sentry', ...FORGE_COMMANDS };
 export const toolOfMod = ({ connection }: { connection: ModService | null }) => (connection ? SERVICE_TOOLS[connection] : undefined);
 /** The largest call a mod's page may make through the server (the kit's OpenSpace.call), in bytes of JSON. */
 export const MAX_MOD_CALL = 128 * 1024;

@@ -76,7 +76,7 @@ pub struct ToolsState {
     pub working: Vec<String>,
 }
 
-words! { enum ModService { Jira = "jira", Linear = "linear", Sentry = "sentry", Github = "github" } }
+words! { enum ModService { Jira = "jira", Linear = "linear", Sentry = "sentry", Github = "github", Gitlab = "gitlab" } }
 words! { enum ModSort { Recent = "recent", Oldest = "oldest", Name = "name" } }
 
 /// A text in each language.

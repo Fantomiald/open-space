@@ -15,7 +15,7 @@ use snowkite_core::state::list::worktrees::shown_folder;
 use snowkite_core::state::thread::commands::typed_name;
 use snowkite_core::words::t;
 
-use super::find::{Findings, MOD_ACTION, RAIL_ACTION, SNIPPET_ACTION, searching, selected, with};
+use super::find::{Findings, MOD_ACTION, RAIL_ACTION, searching, selected, with};
 use super::keys::cap;
 use super::{act, choose_filter, close, from_the_top, key, typed};
 use crate::kit::shown::kbd;
@@ -223,7 +223,6 @@ impl Page<'_, '_> {
                 let picture = match action.id.strip_prefix(MOD_ACTION) {
                     Some(id) => self.app.state.mods().iter().find(|each| each.id == id).map_or_else(icons::cost, |found| mod_mark(found, sizes::ICON_MD, ink)),
                     None if action.id.starts_with(RAIL_ACTION) => icons::rail(),
-                    None if action.id.starts_with(SNIPPET_ACTION) => icons::notes(),
                     None => action_icon(&action.id),
                 };
                 Line { said: action.label.clone(), before: self.icon(picture, active), first: vec![self.name(&action.label)], second: None }

@@ -204,12 +204,11 @@ export const settings = {
     searchKeys: (keys: string) => `Chercher un réglage (${keys})`,
     sections: {
       general: 'Général', sessions: 'Sessions', claude: 'Claude Code', accounts: 'Comptes', folders: 'Dossiers et notes', office: 'Apparence', connections: 'Automates et connexions', devices: 'Appareils', keys: 'Clés',
-      usage: 'Usage et coûts', shortcuts: 'Raccourcis', logs: 'Journaux', about: 'À propos', git: 'Commits et PR', tags: 'Tags et sections', worktrees: 'Worktrees', browser: 'Navigateur et apps', snippets: 'Prompts enregistrés',
+      usage: 'Usage et coûts', shortcuts: 'Raccourcis', logs: 'Journaux', about: 'À propos', git: 'Commits et PR', tags: 'Tags et sections', worktrees: 'Worktrees', browser: 'Navigateur et apps',
     },
     /** more words the search finds a whole section by */
     keywords: { devices: 'téléphone mobile ordinateur tailscale QR code iPhone Android appairer lier machine distante serveur server VPS SSH piloter' },
     intros: {
-      snippets: 'Pour tous les agents (Claude, Codex…). Contrairement à un skill, toi seul les lances.',
       browser: 'Ce que les agents utilisent en dehors du code.',
       worktrees: 'Un dossier et une branche par session, pour travailler à plusieurs sur le même dépôt.',
       general: 'La langue, ta façon d’écrire et ce qui te prévient.',
@@ -229,7 +228,7 @@ export const settings = {
       about: 'Les versions, et ce qu’il faut pour que Snowkite tourne bien.',
     },
     groups: {
-      app: 'L’app', checkup: 'Outils', snippets: 'Tes prompts', cleanup: 'Nettoyage', scripts: 'Scripts par projet', creation: 'Création', running: 'En cours', motion: 'Animations', banner: 'Bannière', theme: 'Thème', news: 'Quand te prévenir', input: 'Saisie', locale: 'Langue et heure', openSessions: 'Sessions ouvertes', appearance: 'Affichage', alerts: 'Comment te prévenir', text: 'Fil', reasoning: 'Réflexion et réponses', autonomy: 'Autonomie', workflows: 'Workflows', together: 'Échanges', defaults: 'Nouvelles sessions', agents: 'Agents', tags: 'Tags', rules: 'Règles', yourTags: 'Tes tags', autoTag: 'Automatique', accounts: 'Tes comptes', branches: 'Branches', checkpoints: 'Points de retour', commits: 'Commits', pullRequests: 'Pull requests', browser: 'Navigateur', computer: 'Apps du Mac', places: 'Dossiers', system: 'Ordinateur', automata: 'Automates', phone: 'Téléphone', files: 'Notes', cache: 'Cache', workers: 'Autres agents', custom: 'Agent perso', startOn: 'Nouvelles sessions', limit: 'Quand un agent atteint sa limite',
+      app: 'L’app', checkup: 'Outils', cleanup: 'Nettoyage', scripts: 'Scripts par projet', creation: 'Création', running: 'En cours', motion: 'Animations', banner: 'Bannière', theme: 'Thème', news: 'Quand te prévenir', input: 'Saisie', locale: 'Langue et heure', openSessions: 'Sessions ouvertes', appearance: 'Affichage', alerts: 'Comment te prévenir', text: 'Fil', reasoning: 'Réflexion et réponses', autonomy: 'Autonomie', workflows: 'Workflows', together: 'Échanges', defaults: 'Nouvelles sessions', agents: 'Agents', tags: 'Tags', rules: 'Règles', yourTags: 'Tes tags', autoTag: 'Automatique', accounts: 'Tes comptes', branches: 'Branches', checkpoints: 'Points de retour', commits: 'Commits', pullRequests: 'Pull requests', browser: 'Navigateur', computer: 'Apps du Mac', places: 'Dossiers', system: 'Ordinateur', automata: 'Automates', phone: 'Téléphone', files: 'Notes', cache: 'Cache', workers: 'Autres agents', custom: 'Agent perso', startOn: 'Nouvelles sessions', limit: 'Quand un agent atteint sa limite',
     },
     inherit: (value: string) => `Comme Claude Code (${value})`,
     on: 'activé', off: 'désactivé',
@@ -268,8 +267,7 @@ export const settings = {
       worktreesFolder: { title: 'Emplacement', hint: 'Vide: dans chaque dépôt (.claude/worktrees). Sinon, un sous-dossier par dépôt.', placeholder: IS_WINDOWS ? 'C:\\Users\\toi\\worktrees' : '~/worktrees', invalid: `Un chemin complet (${FULL_PATH}), autre que ton dossier personnel.` },
       cleanWorktreesDays: { title: 'Retirer les worktrees finis', hint: 'Sans activité depuis ce délai, et tout est déjà fusionné.', never: 'Jamais', after: (days: number) => `${days} jours` },
       cleanCaches: { title: 'Vider les caches des sessions fermées', hint: 'Compilations inutilisées depuis 3 heures, node_modules depuis un jour. Ton code n’est pas touché.', freed: (gigabytes: number) => `Dernier ménage: environ ${gigabytes} Go.` },
-      projectScripts: { title: 'Scripts', hint: 'Lancés dans le dossier du worktree. Les .env et node_modules y sont déjà copiés.', add: 'Ajouter un projet', pick: 'Choisir un projet…', other: 'Chemin d’un autre dépôt', none: 'Aucun projet', setup: 'À la création', archive: 'Avant de le retirer', commands: 'Boutons à lancer', placeholders: { setup: 'npm ci', archive: 'docker compose down', commands: 'dev: pnpm dev' }, remove: (name: string) => `Retirer ${name}`, invalid: `Un chemin complet (${FULL_PATH}).` },
-      snippets: { title: 'Prompts enregistrés', hint: 'Tape / puis son nom dans un message. S’il commence par !, c’est une commande de terminal.', add: 'Nouveau prompt', name: 'Nom', text: 'Texte', namePlaceholder: 'relecture', textPlaceholder: 'Relis mes changements et dis-moi ce qui peut casser.', remove: (name: string) => `Supprimer ${name}`, full: 'Liste pleine' },
+      projectScripts: { title: 'Scripts', hint: 'Ce qui se lance seul dans un worktree, et tes commandes en plus dans le menu Outils.', add: 'Ajouter un projet', pick: 'Choisir un projet…', other: 'Chemin d’un autre dépôt', none: 'Aucun projet', setup: 'Worktree créé', archive: 'Avant de le retirer', commands: 'Dans le menu Outils', placeholders: { setup: 'npm ci', archive: 'docker compose down', commands: 'dev: pnpm dev' }, remove: (name: string) => `Retirer ${name}`, invalid: `Un chemin complet (${FULL_PATH}).` },
       autoUpdate: { title: 'Mises à jour automatiques', hint: 'Coupé, Snowkite n’en cherche que quand tu le demandes.' },
       checkup: { update: 'Mettre à jour', updating: 'Mise à jour…', updateAll: 'Tout mettre à jour', title: 'Outils', hint: 'Git et GitHub CLI sur cet ordinateur.', again: 'Vérifier à nouveau', checking: 'Vérification…', ready: 'Prêt', missing: 'Pas installé', signedOut: 'Pas connecté', off: 'Désactivé', git: 'Git', gh: 'GitHub CLI', turnOn: 'Activer' },
       terminalMode: {

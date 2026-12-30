@@ -184,7 +184,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   };
 
   const quotes = useQuotes(quotesOf(LAUNCHER_DRAFT));
-  const message = withQuotes(text.trim(), quotes, true);
+  const message = withQuotes(text.trim(), quotes, attachments.pictures, true);
   // asked of the machine and not there yet: what was typed stays, and is not asked twice
   const waiting = useSessions((s) => !!machine && s.machineStart?.machine === machine);
   const ready = !waiting && (team ? message !== '' : !attachments.preparing && (message !== '' || attachments.items.length > 0 || resuming));
@@ -332,8 +332,8 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
 
         <div className="cp-launcher__box" onFocus={() => { if (folded) setExpanded(true); }}>
           <DictationNote dictation={dictation} />
-          <Quotes field={LAUNCHER_DRAFT} />
-          <AttachmentStrip attachments={attachments} />
+          <Quotes field={LAUNCHER_DRAFT} attachments={attachments} />
+          <AttachmentStrip attachments={attachments} apart={quotes} />
           <CommandField
             provider={provider}
             ref={field} id={LAUNCHER_FIELD} label={words.fieldLabel} value={text} onChange={setText} onSubmit={() => { if (message || attachments.items.length || resuming) start(); }}

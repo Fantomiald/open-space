@@ -445,7 +445,6 @@ fn the_news_show_once() {
         "Atrium becomes Snowkite, and the app is rewritten: it takes two to three times less memory and no longer freezes. Your sessions, settings and keys come with you.",
         "Dictation on your computer",
         "Answer from the list",
-        "Your saved prompts",
         "Clearer settings",
     ] {
         assert!(desk.says(item), "{item}");

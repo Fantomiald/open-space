@@ -16,7 +16,6 @@ export const showcase = {
           native: { title: 'L’app réécrite en Rust', text: 'Atrium devient Snowkite, et l’app est réécrite: elle prend deux à trois fois moins de mémoire et ne se fige plus. Tes sessions, tes réglages et tes clés te suivent.' },
           dictation: { title: 'La dictée sur ton ordinateur', text: 'Parle dans un message, une nouvelle session ou une réponse: le texte s’écrit pendant que tu parles, et ta voix reste chez toi. ⌘D, ou Ctrl+D, la lance.' },
           list: { title: 'Réponds depuis la liste', text: 'Survole une session qui te pose une question ou demande une autorisation, et réponds sans l’ouvrir. Chaque ligne dit où elle en est.' },
-          prompts: { title: 'Tes prompts enregistrés', text: 'Tape / puis leur nom dans un message. Ils marchent avec tous les agents.' },
           settings: { title: 'Des réglages plus clairs', text: 'Chaque page est refaite, et À propos met à jour tous tes agents.' },
         },
       },

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { NO_TOKENS } from '../../shared/usage.ts';
+import type { SessionInfo } from '../../shared/protocol.ts';
 import type { Team, TeamRun } from '../../shared/teams.ts';
-import { costsForMods, isModData, MOD_HEAD, modBox, NOT_PLACED, openingSpots, pipelineForMods, resizeMod } from './mods.ts';
+import { costsForMods, isModData, MOD_HEAD, modBox, NOT_PLACED, openingSpots, pipelineForMods, resizeMod, sessionsForMods } from './mods.ts';
 
 const page = { width: 1440, height: 900 };
 
@@ -73,6 +74,15 @@ describe('mod windows', () => {
     assert.deepEqual(costs.projects, [{ name: 'office', usd: 20 }, { name: 'shop', usd: 0.5 }]);
     assert.equal(costs.models[0].usd, 20);
     assert.equal(costsForMods(null, now), null);
+  });
+});
+
+describe('the sessions a mod sees', () => {
+  it('names once each ticket and pull request they are on', () => {
+    const url = 'https://github.com/acme/shop/issues/3', pull = 'https://github.com/acme/shop/pull/4';
+    const session = { id: 'a', name: 'A', cwd: '/w/shop', model: 'claude-opus-5-5', subagents: [] };
+    const sessions = [{ ...session, ticket: { key: '#3', title: '', url }, pullRequests: [{ url: pull }, { url }] }, session] as unknown as SessionInfo[];
+    assert.deepEqual(sessionsForMods(sessions).map(({ links }) => links), [[url, pull], []]);
   });
 });
 

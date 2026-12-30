@@ -40,7 +40,7 @@ pub struct Terminal {
 }
 
 fn said(servers: Vec<Server>) -> OwnMessage {
-    let servers = servers.into_iter().map(|Server { session_id, port, name }| DevServer { session_id, port: Num(f64::from(port)), name });
+    let servers = servers.into_iter().map(|Server { session_id, port, name, task }| DevServer { session_id, port: Num(f64::from(port)), name, task_id: task });
     OwnMessage::DevServers { servers: servers.collect() }
 }
 
@@ -78,7 +78,10 @@ impl Terminal {
         let running = processes::processes().await;
         let pids = self.watch.borrow_mut().follow(&roots, &running);
         let listening = if pids.is_empty() { Vec::new() } else { processes::listening(&pids).await };
-        let now = self.watch.borrow_mut().listen(&listening, &running);
+        self.watch.borrow_mut().listen(&listening, &running);
+        let serving = self.watch.borrow().serving();
+        let outputs = if serving.is_empty() { Vec::new() } else { processes::outputs(&serving).await };
+        let now = self.watch.borrow_mut().write(&outputs);
         if now != before {
             self.hub.broadcast(said(now));
         }

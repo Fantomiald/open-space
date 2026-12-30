@@ -38,7 +38,7 @@ pub fn gitlab_accounts(said: &str) -> Vec<ForgeAccount> {
 }
 
 /// The checks of a merge request, from its pipeline.
-fn pipeline_state(status: &str) -> ChecksState {
+pub(super) fn pipeline_state(status: &str) -> ChecksState {
     match status {
         "" => ChecksState::None,
         "success" | "skipped" => ChecksState::Success,
