@@ -18,6 +18,7 @@ use crate::agents::tasks::run::{find_cli, find_node};
 use crate::base::environment::Environment;
 
 const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
+const USAGE_TIMEOUT: Duration = Duration::from_secs(30);
 const UPDATE_TIMEOUT: Duration = Duration::from_secs(300);
 
 const UPDATE_COMMANDS: [(&str, &[&str]); 9] = [
@@ -79,6 +80,16 @@ pub async fn agent_program(file: &Path, env: &Environment) -> AgentProgram {
     AgentProgram { version, updates: update_command(file).is_some() }
 }
 
+/// What `agy usage` prints of the plan, since the version that has the command: an older one would take it for a question.
+pub async fn antigravity_usage(file: &Path, env: &Environment) -> Option<String> {
+    let version = read_version(&run(file, &["--version"], env, VERSION_TIMEOUT).await.ok()?)?;
+    let numbers: Vec<u32> = version.split(['.', '-']).take(3).map_while(|part| part.parse().ok()).collect();
+    if numbers.as_slice() < [1, 5, 22].as_slice() {
+        return None;
+    }
+    run(file, &["usage", "--json"], env, USAGE_TIMEOUT).await.ok()
+}
+
 pub async fn update_agent(file: &Path, env: &Environment) -> Result<(), String> {
     match update_command(file) {
         Some(args) => run(file, args, env, UPDATE_TIMEOUT).await.map(drop),
@@ -123,6 +134,17 @@ mod tests {
         assert_eq!(agent_program(&file, &env()).await, AgentProgram { version: Some("1.2.3".into()), updates: true });
         update_agent(&file, &env()).await.unwrap();
         assert_eq!(fs::read_to_string(folder.path().join("ran")).unwrap().trim(), "upgrade -y");
+    }
+
+    #[tokio::test]
+    async fn asks_antigravity_for_its_usage_only_when_it_has_the_command() {
+        let folder = tempfile::tempdir().unwrap();
+        for (version, said) in [("1.5.21", None), ("1.5.22", Some("usage --json")), ("1.10.0", Some("usage --json")), ("2.0", Some("usage --json"))] {
+            let file = folder.path().join(format!("agy-{version}"));
+            fs::write(&file, format!("#!/bin/sh\nif [ \"$1\" = --version ]; then echo {version}; else echo \"$@\"; fi\n")).unwrap();
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+            assert_eq!(antigravity_usage(&file, &env()).await.as_deref(), said, "{version}");
+        }
     }
 
     #[tokio::test]

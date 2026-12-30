@@ -273,7 +273,7 @@ export type WorkerSignIn = 'ready' | 'signedOut';
 export interface WorkerModel { id: string; name: string }
 export interface WorkerLimit { percent: number; windowMinutes: number; resetsAt: number }
 /** `options`: what its sessions can be set to besides the model, as it last said (shared/agent-options.ts) */
-export interface WorkerDetails { models: WorkerModel[]; limits: WorkerLimit[]; plan?: string; options?: WorkerOption[] }
+export interface WorkerDetails { models: WorkerModel[]; limits: WorkerLimit[]; plan?: string; options?: WorkerOption[]; /** what signs in to another account of an agent, in a terminal */ signIn?: string }
 /** A helper another CLI runs for a session (server/coding/src/agents/tasks/registry.rs); `since`: when it started, in ms. */
 export interface WorkerInfo { id: string; name: string; worker: WorkerCli; kind: WorkerKind; since: number }
 /**

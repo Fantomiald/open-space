@@ -24,8 +24,8 @@ use super::pictures::pictures_of;
 use super::rpc::{AcpError, INVALID_PARAMS, Incoming, METHOD_NOT_FOUND, Reply, Rpc};
 use super::transport::{EXIT_WAIT, Exited, Transport};
 use super::types::WorkerEvent;
-use crate::agents::specs::agents::Images;
-use crate::agents::specs::quota::limits_of_quota;
+use crate::agents::specs::agents::{Images, UsageWay};
+use crate::agents::specs::quota::{limits_of_grok, limits_of_quota};
 use crate::base::json::{as_array, as_json};
 use crate::base::text;
 
@@ -85,6 +85,8 @@ pub struct AgentSetup {
     pub client: ClientInfo,
     /// how the pictures its calls made are read (its spec), for an agent that draws
     pub images: Option<Images>,
+    /// how it says its usage windows, when not by ACP's quota
+    pub usage: Option<UsageWay>,
     pub host: Rc<dyn AcpHost>,
 }
 
@@ -589,10 +591,29 @@ impl AcpAgent {
     /// Asks the agent for its usage windows now (only when it advertised them); told to the host, never fails.
     pub async fn read_quota(&self) {
         if !self.0.state.borrow().has_quota {
+            if self.0.setup.usage == Some(UsageWay::Grok) {
+                self.read_grok_usage().await;
+            }
             return;
         }
         if let Ok(answer) = self.0.ask("quota/status", json!({})).await {
             self.0.setup.host.quota(limits_of_quota(&answer));
+        }
+    }
+
+    async fn read_grok_usage(&self) {
+        for method in ["_x.ai/account/usage", "_x.ai/billing"] {
+            match self.0.ask(method, json!({})).await {
+                Ok(answer) => {
+                    let limits = limits_of_grok(&answer);
+                    if !limits.is_empty() {
+                        self.0.setup.host.quota(limits);
+                    }
+                    return;
+                }
+                Err(AcpError::Agent { code: METHOD_NOT_FOUND, .. }) => {}
+                Err(_) => return,
+            }
         }
     }
 
@@ -614,7 +635,15 @@ impl AcpAgent {
         if status && options.check_auth && self.0.ask("auth/status", json!({})).await?["state"] == "unauthenticated" {
             return Err(AcpError::SignedOut);
         }
-        let mcp_servers = serde_json::to_value(&options.mcp_servers).unwrap_or_default();
+        let mut mcp_servers = options.mcp_servers;
+        if self.0.state.borrow().refuses_http {
+            let (taken, withheld) = mcp_servers.into_iter().partition(|server| !matches!(server, McpServer::Http(_)));
+            mcp_servers = taken;
+            let withheld: Vec<McpServer> = withheld;
+            let names = withheld.iter().filter_map(|server| if let McpServer::Http(server) = server { Some(server.name.clone()) } else { None });
+            self.0.state.borrow_mut().withheld = names.collect();
+        }
+        let mcp_servers = serde_json::to_value(&mcp_servers).unwrap_or_default();
         let takes_system_prompt = {
             let mut state = self.0.state.borrow_mut();
             state.servers = as_array(&mcp_servers).iter().filter_map(|server| server["name"].as_str().map(str::to_owned)).collect();

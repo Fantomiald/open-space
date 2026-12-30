@@ -710,7 +710,7 @@ const quota = { fiveHour: 12, resetsAt: 1_800_000_000, windows: [{ name: 'five_h
 const bareQuota = { fiveHour: null, resetsAt: null, windows: [{ name: 'seven_day', utilization: 3, resetsAt: null }] };
 const model = { value: 'opus', label: 'Opus', description: 'The most capable', efforts: ['low' as const, 'high' as const], fast: true };
 const claudeDefaults = { current: fullPreferences.claude, outputStyles: ['default'] };
-const workerDetails = { codex: { models: [{ id: 'gpt-5', name: 'GPT-5' }], limits: [{ percent: 40, windowMinutes: 300, resetsAt: at }], plan: 'plus', options: fullSession.agentOptions } };
+const workerDetails = { codex: { models: [{ id: 'gpt-5', name: 'GPT-5' }], limits: [{ percent: 40, windowMinutes: 300, resetsAt: at }], plan: 'plus', options: fullSession.agentOptions, signIn: "CODEX_HOME='/tmp/codex' codex login" } };
 const limitQuestion = { id: 'limit-1', account: 'work', direction: 'away' as const, resetsAt: at, sessions: [sessionId], answer: 'codex' as const, agent: 'codex' as const };
 const browserState = {
   tabs: [{ id: 'tab-1', url: 'https://example.com/', title: 'Example' }], active: 'tab-1', format: 'desktop' as const, size: { width: 1280, height: 720 }, pointer: { x: 10, y: 20, clicks: 1 }, typing: true, password: false, typingChecks: 1,

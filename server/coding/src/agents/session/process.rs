@@ -195,7 +195,7 @@ pub fn start(deps: Rc<dyn AcpDeps>, mut launch: AgentSessionLaunch, handlers: Pr
         pid,
     });
     let host = Rc::new(Host(Rc::downgrade(&bridge)));
-    let _ = bridge.agent.set(AcpAgent::new(transport, AgentSetup { cwd, client, images: spec.images, host }));
+    let _ = bridge.agent.set(AcpAgent::new(transport, AgentSetup { cwd, client, images: spec.images, usage: spec.usage, host }));
     let watching = bridge.clone();
     spawn_local(async move {
         let why = exited.await;

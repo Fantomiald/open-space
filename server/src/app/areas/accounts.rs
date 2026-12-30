@@ -30,10 +30,11 @@ use crate::agents::specs::agent_accounts::{account_folder, remove_account_folder
 use crate::agents::specs::agents::{AgentLaunch, LaunchTools, spec_of};
 use crate::agents::specs::codex_info::{codex_home, read_codex_details};
 use crate::agents::specs::labels::set_added_agents;
+use crate::agents::specs::quota::limits_of_antigravity;
 use crate::agents::specs::worker_models::{ModelMemory, OptionMemory};
 use crate::agents::tasks::registry::{HostInfo, SavedImage, WorkerHost, Workers, WorkersDeps};
 use crate::agents::tasks::run::{AcpDriverOptions, codex_acp_script, create_acp_driver, find_agents, find_cli, find_node, find_node_at_least, sign_in_state};
-use crate::agents::tasks::updates::{agent_file, agent_program, update_agent as run_update_agent};
+use crate::agents::tasks::updates::{agent_file, agent_program, antigravity_usage, update_agent as run_update_agent};
 use crate::agents::tasks::worker_details::compose_worker_details;
 use crate::app::App;
 use crate::app::hub::{Hub, Page};
@@ -61,6 +62,8 @@ use tokio::time::{Instant, sleep};
 
 /// how often the installed Claude Code is read again, its updater working in the background, and Codex's usage
 const CLAUDE_CHECK: Duration = Duration::from_secs(10 * 60);
+/// how often Antigravity is asked for its usage, besides after each of its turns
+const ANTIGRAVITY_USAGE_EVERY: Duration = Duration::from_secs(10 * 60);
 const WORKER_DETAILS_EVERY: Duration = Duration::from_secs(60);
 /// how long after one a page connecting asks again
 const CONNECTION_CHECK: Duration = Duration::from_secs(30);
@@ -356,7 +359,15 @@ impl Center {
 
     fn composed_details(&self) -> Record<WorkerDetails> {
         let worker = self.worker.borrow();
-        compose_worker_details(&worker.codex, &worker.models, &worker.limits, &worker.options)
+        let mut details = compose_worker_details(&worker.codex, &worker.models, &worker.limits, &worker.options);
+        for agent in self.hub.settings.borrow().preferences.agents.iter().flatten() {
+            let folder = account_folder(&self.hub.config().data_dir, &agent.id);
+            let Some(line) = way_of(&agent.id).and_then(|way| way.login_line(&folder, cfg!(windows))) else { continue };
+            let mut own = details.remove(&agent.id).unwrap_or_else(|| WorkerDetails { models: Vec::new(), limits: Vec::new(), plan: None, options: None, sign_in: None });
+            own.sign_in = Some(line);
+            details.insert(agent.id.clone(), own);
+        }
+        details
     }
 
     fn tell_workers(&self) {
@@ -582,12 +593,71 @@ impl Center {
     }
 
     async fn read_worker_details(&self) {
-        if !self.worker.borrow().launches.get("codex").is_some() {
+        let homes: Vec<(String, PathBuf)> =
+            self.worker.borrow().launches.iter().filter(|(cli, _)| base_of(cli) == "codex").map(|(cli, launch)| (cli.to_owned(), codex_home(&launch.env))).collect();
+        let mut read = Record::default();
+        for (cli, home) in homes {
+            read.insert(cli, read_codex_details(home).await);
+        }
+        self.worker.borrow_mut().codex = read;
+        self.tell_worker_details();
+    }
+
+    /// Antigravity says its windows through its own command, for its sign-in alone: an account on a key has none.
+    async fn read_antigravity_usage(&self) {
+        if !self.agent_on("gemini") || self.worker.borrow().status.get("gemini") != Some(&WorkerSignIn::Ready) {
             return;
         }
-        let details = read_codex_details(codex_home(&self.worker_env())).await;
-        self.worker.borrow_mut().codex = [("codex".to_owned(), details)].into_iter().collect();
+        let Some(launch) = self.worker.borrow().launches.get("gemini").cloned() else { return };
+        let limits = antigravity_usage(Path::new(&launch.file), &launch.env).await.map(|printed| limits_of_antigravity(&printed)).unwrap_or_default();
+        if limits.is_empty() || self.worker.borrow().launches.get("gemini").is_none() {
+            return;
+        }
+        self.worker.borrow_mut().limits.insert("gemini".to_owned(), limits);
         self.tell_worker_details();
+    }
+
+    /// The usage of an agent moved: read again where it is not said over ACP.
+    async fn read_usage_of(&self, cli: &str) {
+        if base_of(cli) == "codex" {
+            self.read_worker_details().await;
+        } else if cli == "gemini" {
+            self.read_antigravity_usage().await;
+        }
+    }
+
+    /// The key of an account changed, or it was removed: how it is started is worked out again.
+    async fn account_again(self: &Rc<Self>, cli: &str) {
+        self.forget_agent(cli);
+        self.worker.borrow_mut().added_commands.remove(cli);
+        self.refresh_added_agents(false).await;
+    }
+
+    /// Another account of an agent: the agent's own program, on the folder or with the key of the account. Err: why there is
+    /// nothing to run yet (none: the agent itself is not here).
+    fn account_launch(&self, cli: &str, env: &Environment, node: Option<&str>) -> Result<AgentLaunch, Option<WorkerSignIn>> {
+        let (base, way) = account_base(cli).zip(way_of(cli)).ok_or(None)?;
+        let own = self.worker.borrow().launches.get(&base).map(Launch::agent_launch);
+        let command = || agent_catalog().iter().find(|agent| format!("acp-{}", agent.id) == base).map(|agent| agent.command.clone());
+        let mut launch = own.or_else(|| find_added_agent(&command()?, env, node)).ok_or(None)?;
+        let value = if account_kind(&base) == Some(AccountKind::Key) {
+            let key = self.account_key(cli);
+            // without it the agent would go on with the main account, under the name of this one
+            if key.expose().is_empty() {
+                return Err(Some(WorkerSignIn::SignedOut));
+            }
+            launch.masked.push(key.clone());
+            key.expose().to_owned()
+        } else {
+            let folder = account_folder(&self.hub.config().data_dir, cli);
+            if let Err(error) = way.prepare(&folder, &way.main_folder(&launch.env)) {
+                self.hub.log("cannot make the folder of an agent account ready", Some(&error.to_string()));
+                return Err(None);
+            }
+            folder.to_string_lossy().into_owned()
+        };
+        launch.env = way.env(&launch.env, &value);
+        Ok(launch)
     }
 
     fn found_clis(&self) -> Vec<WorkerCli> {
@@ -763,10 +833,9 @@ impl WorkersDeps for Center {
     }
 
     fn on_finished(&self, cli: &str) {
-        if cli == "codex"
-            && let Some(center) = self.self_rc()
-        {
-            spawn_local(async move { center.read_worker_details().await });
+        if let Some(center) = self.self_rc() {
+            let cli = cli.to_owned();
+            spawn_local(async move { center.read_usage_of(&cli).await });
         }
     }
 
@@ -1469,7 +1538,7 @@ impl Accounts {
         let ran = self.hub.app().and_then(|app| app.sessions.manager.list().into_iter().find(|session| session.id == session_id)?.provider);
         if let Some(cli) = ran {
             let center = self.center.clone();
-            spawn_local(async move { center.read_worker_details().await });
+            spawn_local(async move { center.read_usage_of(&cli).await });
         }
     }
 
@@ -1504,6 +1573,9 @@ impl Area for Accounts {
         self.center.load_memories();
         self.center.read_worker_details().await;
         self.center.attach_workers();
+        // its own program answers from the network: nothing waits for it
+        let center = self.center.clone();
+        spawn_local(async move { center.read_antigravity_usage().await });
     }
 
     fn listening(&self) {
@@ -1511,6 +1583,7 @@ impl Area for Accounts {
             app.accounts.check_claude_version().await;
         });
         every(&self.hub, WORKER_DETAILS_EVERY, async |app: Rc<App>| app.accounts.center.read_worker_details().await);
+        every(&self.hub, ANTIGRAVITY_USAGE_EVERY, async |app: Rc<App>| app.accounts.center.read_antigravity_usage().await);
         every(&self.hub, REFUSED_CHECK, async |app: Rc<App>| app.accounts.recheck_refused().await);
         // what was closed while the server was not there
         self.keep_sections();

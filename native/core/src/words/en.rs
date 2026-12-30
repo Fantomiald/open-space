@@ -184,6 +184,25 @@ pub static EN: Dictionary = Dictionary {
             models_optional: "Models and region",
             model_default: "Claude Code's own",
             agents: CommonAccountsAgents {
+                add_account: "Add an account",
+                account: CommonAccountsAgentsAccount {
+                    title: |agent| format!("Another {agent} account"),
+                    sign_in: |agent| format!("It has its own sign-in and its own limits. {agent}’s settings stay shared."),
+                    gemini: "Gemini has a single sign-in per computer. Another account goes through a Google AI Studio API key, paid per use.",
+                    copilot: "Copilot has a single sign-in per computer. Another account goes through a GitHub token with the “Copilot Requests” permission.",
+                    only_one: |agent| format!("Snowkite cannot keep {agent}’s accounts apart."),
+                    opencode: "OpenCode has one active account for the whole computer: change it in a terminal with opencode auth switch.",
+                    name: "Name",
+                    key: "Key",
+                    key_hint: "Kept with your other keys, never shown to an agent.",
+                    key_kept: "Empty: the current key stays",
+                    key_missing: "Its key is missing: add it in its settings",
+                    missing: |agent| format!("Install {agent} first: this account uses the same program"),
+                    run: "Sign in to this account in a terminal",
+                    remove: "Remove this account",
+                    remove_sure: "Remove this account?",
+                },
+                no_usage: |agent| format!("{agent} does not tell Snowkite what you have left."),
                 others: "Other agents",
                 search: "Search for an agent",
                 here: "Installed",
@@ -588,6 +607,7 @@ pub static EN: Dictionary = Dictionary {
                 after: "Go back to this answer…",
                 title_own: "Go back before this message",
                 title: "Go back to this answer",
+                retold: |agent| format!("{agent} starts a new conversation: Snowkite tells it the thread up to there, without the output of its commands."),
                 reading: "Reading what changed…",
                 what: |exchanges, own| {
                     format!(

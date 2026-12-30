@@ -144,7 +144,7 @@ fn agent(transport: Transport, cwd: &str, host: &Rc<Host>) -> AcpAgent {
 /// An agent that makes pictures.
 fn drawing(transport: Transport, cwd: &str, host: &Rc<Host>, images: Option<Images>) -> AcpAgent {
     let client = ClientInfo { name: CLIENT.0.to_owned(), version: CLIENT.1.to_owned() };
-    AcpAgent::new(transport, AgentSetup { cwd: PathBuf::from(cwd), client, images, host: host.clone() })
+    AcpAgent::new(transport, AgentSetup { cwd: PathBuf::from(cwd), client, images, usage: None, host: host.clone() })
 }
 
 async fn run<T>(test: impl Future<Output = T>) -> T {

@@ -353,6 +353,9 @@ impl CommonAccountsKeyWhere {
 }
 
 pub struct CommonAccountsAgents {
+    pub add_account: &'static str,
+    pub account: CommonAccountsAgentsAccount,
+    pub no_usage: fn(&str) -> String,
     pub others: &'static str,
     pub search: &'static str,
     pub here: &'static str,
