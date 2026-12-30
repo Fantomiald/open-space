@@ -291,6 +291,21 @@ fn a_change_is_saved_by_itself_and_one_refused_is_not_said_saved() {
 }
 
 #[test]
+fn the_tools_its_runs_start_without_are_saved_and_taken_back() {
+    let mut page = Page::editing(Some(NIGHTLY));
+    page.types("auto-tools-off", "Workflow\nCronCreate");
+    page.wait();
+    assert_eq!(page.said()[0]["trigger"]["restrict"]["tools"], json!(["Workflow", "CronCreate"]));
+    assert!(page.tree().contains(&(t().automata.board.editor.off)(2.0)), "counted: {}", page.tree());
+    page.click("auto-tools-off");
+    page.rt.key(KeyEvent { key: Key::Text("a".into()), mods: Mods { cmd: true, ..Mods::default() } });
+    page.key(Key::Backspace);
+    page.wait();
+    let saved = page.said();
+    assert_eq!((saved.len(), saved[0]["trigger"]["restrict"].get("tools")), (1, None));
+}
+
+#[test]
 fn a_change_that_cannot_be_saved_yet_is_kept() {
     let mut page = Page::editing(Some(NIGHTLY));
     page.cut();
