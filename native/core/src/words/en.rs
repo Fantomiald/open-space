@@ -303,9 +303,7 @@ pub static EN: Dictionary = Dictionary {
             not_connected: "Not connected to the server: try again in a moment.",
             message_back: "The connection dropped while sending: your message is back in its field. Check that it did not go already.",
             files_need_connection: "No connection: files and images can’t wait here. Your message is still in its field.",
-            leaves_on_return: |count| {
-                super::plural(count, "message will leave by itself once the connection is back.", "messages will leave by themselves once the connection is back.")
-            },
+            leaves_on_return: |count| super::plural(count, "message leaves once it’s back.", "messages leave once it’s back."),
             session_gone: "This session is gone: your message is kept in the field of a new session.",
             not_allowed_back: "Your message was not sent, this session can no longer be driven from here: it is back in its field.",
             not_confirmed: "The connection dropped: your last action may not have gone through.",
@@ -1803,7 +1801,7 @@ pub static EN: Dictionary = Dictionary {
             group_placeholder: "Write to the group, @ to reach one agent",
             group_ended: "The group has ended",
             queue_label: "Queued messages",
-            unsent: "Not sent yet: leaves by itself once the connection is back",
+            unsent: "Not sent yet: leaves once the connection is back",
             unconfirmed: "Sending, not confirmed yet",
             queued: |count| super::plural(count, "queued message", "queued messages"),
             leave_at_turn_end: |_| ", sent when the turn ends".to_owned(),
@@ -2512,7 +2510,12 @@ pub static EN: Dictionary = Dictionary {
                     remove: |name| format!("Remove {name}"),
                     invalid: if cfg!(windows) { "A full path (C:\\… or \\\\server\\share\\…)." } else { "A full path (/… or ~/…)." },
                 },
-                auto_update: SettingsPrefsRowsAutoUpdate { title: "Automatic updates", hint: "Off, Snowkite only looks for one when you ask." },
+                auto_update: SettingsPrefsRowsAutoUpdate {
+                    title: "Automatic updates",
+                    hint: "Off, Snowkite only looks for one when you ask.",
+                    by_hand: "This package does not update itself: download the new one from GitHub.",
+                    releases: "See the releases",
+                },
                 checkup: SettingsPrefsRowsCheckup {
                     update: "Update",
                     updating: "Updating…",

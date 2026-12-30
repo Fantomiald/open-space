@@ -5418,6 +5418,8 @@ impl SettingsPrefsRowsProjectScriptsPlaceholders {
 pub struct SettingsPrefsRowsAutoUpdate {
     pub title: &'static str,
     pub hint: &'static str,
+    pub by_hand: &'static str,
+    pub releases: &'static str,
 }
 
 impl SettingsPrefsRowsAutoUpdate {
@@ -5426,6 +5428,8 @@ impl SettingsPrefsRowsAutoUpdate {
         match key {
             "title" => Some(self.title),
             "hint" => Some(self.hint),
+            "byHand" => Some(self.by_hand),
+            "releases" => Some(self.releases),
             _ => None,
         }
     }

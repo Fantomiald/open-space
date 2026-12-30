@@ -267,7 +267,7 @@ export const settings: Dictionary['settings'] = {
       cleanWorktreesDays: { title: 'Remove finished worktrees', hint: 'No activity for that long, and everything already merged.', never: 'Never', after: (days: number) => `${days} days` },
       cleanCaches: { title: 'Empty the caches of closed sessions', hint: 'Build files unused for 3 hours, node_modules for a day. Your code is not touched.', freed: (gigabytes: number) => `Last cleaning: about ${gigabytes} GB.` },
       projectScripts: { title: 'Scripts', hint: 'What runs by itself in a worktree, and your own commands added to the Tools menu.', add: 'Add a project', pick: 'Choose a project…', other: 'Path of another repository', none: 'No project', setup: 'Worktree created', archive: 'Before it is removed', commands: 'In the Tools menu', placeholders: { setup: 'npm ci', archive: 'docker compose down', commands: 'dev: pnpm dev' }, remove: (name: string) => `Remove ${name}`, invalid: `A full path (${FULL_PATH}).` },
-      autoUpdate: { title: 'Automatic updates', hint: 'Off, Snowkite only looks for one when you ask.' },
+      autoUpdate: { title: 'Automatic updates', hint: 'Off, Snowkite only looks for one when you ask.', byHand: 'This package does not update itself: download the new one from GitHub.', releases: 'See the releases' },
       checkup: { update: 'Update', updating: 'Updating…', updateAll: 'Update all', title: 'Tools', hint: 'Git and GitHub CLI on this computer.', again: 'Check again', checking: 'Checking…', ready: 'Ready', missing: 'Not installed', signedOut: 'Not signed in', off: 'Off', git: 'Git', gh: 'GitHub CLI', turnOn: 'Turn on' },
       terminalMode: {
         title: 'Terminal',

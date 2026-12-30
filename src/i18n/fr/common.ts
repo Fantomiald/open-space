@@ -240,7 +240,7 @@ export const common = {
     notConnected: 'Pas connecté au serveur: réessaie dans un instant.',
     messageBack: 'La connexion a coupé pendant l’envoi: ton message est revenu dans son champ. Vérifie qu’il n’est pas déjà parti.',
     filesNeedConnection: 'Pas de connexion: les fichiers et images ne peuvent pas attendre ici. Ton message est resté dans son champ.',
-    leavesOnReturn: (count: number) => plural(count, 'message partira tout seul au retour de la connexion.', 'messages partiront tout seuls au retour de la connexion.'),
+    leavesOnReturn: (count: number) => plural(count, 'message partira au retour.', 'messages partiront au retour.'),
     sessionGone: 'Cette session n’existe plus: ton message est gardé dans le champ d’une nouvelle session.',
     notAllowedBack: 'Ton message n’est pas parti, cette session ne se pilote plus d’ici: il est revenu dans son champ.',
     notConfirmed: 'La connexion a coupé: ta dernière action n’est peut-être pas passée.',

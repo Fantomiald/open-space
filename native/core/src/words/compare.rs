@@ -21,7 +21,7 @@ fn strings(json: &Value) -> Vec<String> {
     json.as_array().expect("a list").iter().map(|item| string(item).to_owned()).collect()
 }
 
-pub static KEYS: [&str; 4994] = [
+pub static KEYS: [&str; 4996] = [
     "common.stack.resizeColumns",
     "common.stack.resizeRows",
     "common.stack.resizeTitle",
@@ -2186,6 +2186,8 @@ pub static KEYS: [&str; 4994] = [
     "settings.prefs.rows.projectScripts.invalid",
     "settings.prefs.rows.autoUpdate.title",
     "settings.prefs.rows.autoUpdate.hint",
+    "settings.prefs.rows.autoUpdate.byHand",
+    "settings.prefs.rows.autoUpdate.releases",
     "settings.prefs.rows.checkup.update",
     "settings.prefs.rows.checkup.updating",
     "settings.prefs.rows.checkup.updateAll",
@@ -7228,6 +7230,8 @@ fn settings(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "settings.prefs.rows.projectScripts.invalid" => json!(words.settings.prefs.rows.project_scripts.invalid),
         "settings.prefs.rows.autoUpdate.title" => json!(words.settings.prefs.rows.auto_update.title),
         "settings.prefs.rows.autoUpdate.hint" => json!(words.settings.prefs.rows.auto_update.hint),
+        "settings.prefs.rows.autoUpdate.byHand" => json!(words.settings.prefs.rows.auto_update.by_hand),
+        "settings.prefs.rows.autoUpdate.releases" => json!(words.settings.prefs.rows.auto_update.releases),
         "settings.prefs.rows.checkup.update" => json!(words.settings.prefs.rows.checkup.update),
         "settings.prefs.rows.checkup.updating" => json!(words.settings.prefs.rows.checkup.updating),
         "settings.prefs.rows.checkup.updateAll" => json!(words.settings.prefs.rows.checkup.update_all),

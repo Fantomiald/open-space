@@ -24,7 +24,7 @@ use crate::{Place, Snowkite};
 #[cfg(test)]
 mod tests;
 
-const RELEASES: &str = "https://github.com/Fantomiald/snowkite/releases";
+pub const RELEASES: &str = "https://github.com/Fantomiald/snowkite/releases";
 const CHECK_EVERY: Duration = Duration::from_secs(60 * 60);
 /// how often the clock is read: a computer that slept is not an hour late
 const TICK: Duration = Duration::from_secs(60);
@@ -131,6 +131,10 @@ fn ask(news: &Shared, send: impl FnOnce() -> bool) {
     if !send() {
         *news.lock().unwrap_or_else(PoisonError::into_inner) = Some(News::Failed(no_updates(packaged()).into()));
     }
+}
+
+pub fn by_hand(app: &Snowkite) -> bool {
+    app.updater.ask.is_none() && packaged()
 }
 
 fn packaged() -> bool {

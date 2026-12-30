@@ -239,7 +239,7 @@ export const common: Dictionary['common'] = {
     notConnected: 'Not connected to the server: try again in a moment.',
     messageBack: 'The connection dropped while sending: your message is back in its field. Check that it did not go already.',
     filesNeedConnection: 'No connection: files and images can’t wait here. Your message is still in its field.',
-    leavesOnReturn: (count) => plural(count, 'message will leave by itself once the connection is back.', 'messages will leave by themselves once the connection is back.'),
+    leavesOnReturn: (count) => plural(count, 'message leaves once it’s back.', 'messages leave once it’s back.'),
     sessionGone: 'This session is gone: your message is kept in the field of a new session.',
     notAllowedBack: 'Your message was not sent, this session can no longer be driven from here: it is back in its field.',
     notConfirmed: 'The connection dropped: your last action may not have gone through.',
