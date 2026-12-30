@@ -87,7 +87,7 @@ async fn laptop(options: MachineFilesOptions) -> Front {
     let cookie = session_cookie(&secret).expose().split(';').next().unwrap().to_owned();
     let policy = Rc::new(RefCell::new(loopback_policy(&[port], secret)));
     let base = folder.path().to_owned();
-    let mut served = Options::new(policy, base.clone(), base.clone(), base.clone(), base);
+    let mut served = Options::new(policy, base.clone(), base.clone(), base.clone(), base.clone(), base);
     served.machine_files = Some(machine_files(options));
     let server = spawn_local(Server::new(served).serve(listener, Door::Main)).abort_handle();
     Front { port, cookie, server, _folder: folder }

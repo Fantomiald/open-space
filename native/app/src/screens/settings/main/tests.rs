@@ -52,7 +52,7 @@ fn preferences() -> Value {
         "gitSuggest": false, "gitStyle": "repo", "gitRule": "", "gitReview": false, "gitPullRule": "", "gitMerge": "",
         "sendKey": "enter", "notifyAsks": false, "notifyDone": false, "notifyErrors": false, "keepAwake": false, "lidAwake": false, "confirmQuit": false, "autoUpdate": false,
         "threadSize": "medium", "threadWidth": "full", "gitModel": "haiku", "gitDraft": false, "branchPrefix": "os/", "worktreesFolder": "", "cleanCaches": false, "cleanWorktreesDays": 0,
-        "projectScripts": {}
+        "projectScripts": {}, "wallpaper": "dots", "wallpapers": [], "wallpaperVersion": "auto", "panelOpacity": 80
     }"#;
     serde_json::from_str(all).expect("settings")
 }
@@ -287,6 +287,8 @@ fn do_on(desk: &mut Desk, row: &str) -> Option<Value> {
         ("cacheCostStyle", "times", json!("times")),
         ("autoTagFallback", "none", json!("none")),
         ("windowStyle", "nord", json!("nord")),
+        ("wallpaper", "halo", json!("halo")),
+        ("wallpaperVersion", "dark", json!("dark")),
         ("sessionLayout", "windows", json!("windows")),
         ("quietTabs", "7", json!(7)),
         ("gitStyle", "short", json!("short")),
@@ -351,6 +353,10 @@ fn do_on(desk: &mut Desk, row: &str) -> Option<Value> {
             desk.key(Key::Up, Mods::default());
             Some(json!(13))
         }
+        "panelOpacity" => {
+            desk.click("panel-opacity");
+            Some(json!(50))
+        }
         "roots" => {
             desk.click("folder-/Users/me/work");
             Some(json!(["/Users/me/code"]))
@@ -410,6 +416,91 @@ fn a_scene_is_chosen_by_its_picture_three_to_a_line_and_its_place_goes_with_it()
     desk.click("aquarium-switch");
     assert_eq!(desk.changes(), [json!({ "aquarium": true })]);
     assert!(desk.shows("banner-kite") && desk.shows("setting-bannerPlace"));
+}
+
+#[test]
+fn a_mod_made_for_the_banner_is_offered_with_the_scenes() {
+    let of = |id: &str, more: Value| {
+        let mut of = json!({ "id": id, "name": id, "icon": "heart", "url": "http://demo.localhost:1/", "version": 1, "draft": false });
+        more.as_object().expect("fields").iter().for_each(|(key, value)| of[key] = value.clone());
+        of
+    };
+    let mods = json!([of("bows", json!({ "banner": true })), of("half", json!({ "banner": true, "draft": true })), of("costs", json!({}))]);
+    let mut desk = Desk::new(TALL, json!({ "mods": mods }));
+    desk.open(SettingsSection::Office, None);
+    desk.asked();
+    assert!(desk.shows("banner-mod-bows") && !desk.shows("banner-mod-half") && !desk.shows("banner-mod-costs"));
+    assert_eq!(desk.rt.native_views().len(), 1, "its page is its picture");
+    desk.rt.update(|app, tx| super::banner_pressed(app, "half", tx));
+    desk.frame();
+    assert!(desk.changes().is_empty(), "one not made yet is not shown");
+    desk.rt.update(|app, tx| super::banner_pressed(app, "bows", tx));
+    desk.frame();
+    assert_eq!(desk.changes(), [json!({ "bannerMod": "bows" })]);
+    desk.click("banner-train");
+    assert_eq!(desk.changes(), [json!({ "banner": "train", "bannerMod": "" })]);
+}
+
+#[test]
+fn a_banner_is_asked_for_followed_then_shown_from_the_settings() {
+    let of_mods = |desk: &Desk| -> Vec<Value> { desk.asked().into_iter().filter(|message| message["t"].as_str().is_some_and(|kind| kind.ends_with("Mod"))).collect() };
+    let mut desk = Desk::at(SettingsSection::Office);
+    desk.click("banner-new");
+    assert!(desk.shows("studio-dialog") && desk.shows("studio-request"));
+    desk.click("studio-request-idea");
+    desk.click("studio-request-send");
+    let idea = snowkite_core::words::t().settings.banner_studio.ideas[0];
+    assert_eq!(of_mods(&desk), [json!({ "t": "createMod", "text": idea, "background": true, "banner": true })]);
+    desk.hears(&json!({ "t": "modCreated", "id": "sea", "sessionId": "s" }));
+    let sea = |draft: bool| {
+        let at = super::studio::clock();
+        let mut of = json!({ "id": "sea", "name": "Sea", "icon": "image", "url": "http://sea.localhost:1/", "version": 1, "folder": "/mods/sea", "banner": true, "draft": draft });
+        if draft {
+            of["making"] = json!({ "request": idea, "at": at, "written": false });
+        }
+        json!({ "t": "mods", "mods": [of] })
+    };
+    desk.hears(&sea(true));
+    assert!(desk.shows("studio-stop") && desk.shows("studio-background"));
+    desk.click("studio-background");
+    assert!(!desk.shows("studio-dialog") && desk.shows("banner-making-sea"));
+    desk.click("banner-making-sea");
+    desk.hears(&sea(false));
+    assert!(desk.shows("studio-change") && !desk.shows("banner-making-sea"));
+    assert_eq!(desk.rt.native_views().len(), 1, "the banner is drawn over the dialog, not under it");
+    desk.click("studio-show");
+    assert!(!desk.shows("studio-dialog"));
+    assert_eq!(desk.changes(), [json!({ "bannerMod": "sea" })]);
+    desk.click("banner-edit");
+    desk.click("studio-remove");
+    assert!(of_mods(&desk).is_empty(), "asked once more first");
+    desk.click("studio-remove");
+    assert_eq!(of_mods(&desk), [json!({ "t": "deleteMod", "id": "sea" })]);
+}
+
+#[test]
+fn a_theme_of_vs_code_becomes_a_style_of_ones_own_and_another_file_is_refused() {
+    let folder = std::env::temp_dir().join(format!("snowkite-theme-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let written = |name: &str, text: &str| {
+        let path = folder.join(name);
+        std::fs::write(&path, text).expect("written");
+        path
+    };
+    let mut desk = Desk::at(SettingsSection::Office);
+    assert!(desk.shows("style-import"));
+    let wrong = written("package.json", r#"{"name":"x"}"#);
+    desk.rt.update(|app, tx| super::style::bring(app, &wrong, tx));
+    desk.frame();
+    assert!(desk.shows("style-trouble"));
+    let ink = written("Ink-color-theme.json", r##"{"colors":{"editor.background":"#1b1d2a","editor.foreground":"#d8dcec",}}"##);
+    desk.rt.update(|app, tx| super::style::bring(app, &ink, tx));
+    desk.frame();
+    assert!(!desk.shows("style-trouble"));
+    let changes = desk.changes();
+    assert_eq!((&changes[0]["windowStyle"], &changes[0]["customStyles"][0]["name"]), (&json!("custom"), &json!("Ink")));
+    assert_eq!(changes[0]["customStyles"][0]["colors"]["surface"], json!("#1b1d2a"));
+    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[test]
@@ -580,6 +671,47 @@ fn opened_on_a_row_it_is_in_sight_and_lit_for_a_moment() {
 }
 
 #[test]
+fn a_choice_leaves_the_page_where_it_was_scrolled() {
+    let mut desk = Desk::new((1440.0, 900.0), json!({}));
+    desk.open(SettingsSection::Office, None);
+    let top = |desk: &Desk| desk.rt.presented("styles").expect("the styles").0[1];
+    let start = top(&desk);
+    let mut moved = vec![];
+    let mut tried = |desk: &mut Desk, what: &str, act: &dyn Fn(&mut Desk)| {
+        desk.rt.update(|_, tx| tx.scroll_to_instant(super::frame::SCROLLER, 0.0, 180.0));
+        desk.frame();
+        let before = top(desk);
+        assert!(before < start - 100.0, "{what}: not scrolled");
+        act(desk);
+        desk.wait(0.8);
+        if (top(desk) - before).abs() > 1.0 {
+            moved.push(format!("{what}: {before} to {}", top(desk)));
+        }
+    };
+    let opacity = |of: u64| {
+        move |desk: &mut Desk| {
+            desk.rt.update(|app, tx| super::style::restyle(app, tx, |now| now.panel_opacity = Some(of)));
+            desk.frame();
+        }
+    };
+    tried(&mut desk, "a dark style", &|desk| desk.click("style-nord"));
+    tried(&mut desk, "a light style", &|desk| desk.click("style-latte"));
+    tried(&mut desk, "a wallpaper", &|desk| desk.click("wallpaper-halo"));
+    tried(&mut desk, "another style", &|desk| desk.click("style-dracula"));
+    tried(&mut desk, "less opaque", &opacity(80));
+    tried(&mut desk, "less still", &opacity(40));
+    tried(&mut desk, "opaque", &opacity(100));
+    tried(&mut desk, "see-through again", &opacity(60));
+    tried(&mut desk, "the picture is there", &|desk| {
+        desk.rt.update(|app, _| app.look.wear_a_test_wallpaper());
+        desk.frame();
+        assert!(desk.shows("wallpaper"));
+    });
+    tried(&mut desk, "no wallpaper", &|desk| desk.click("wallpaper-none"));
+    assert!(moved.is_empty(), "{moved:#?}");
+}
+
+#[test]
 fn on_this_page_leads_to_a_group_and_follows_the_scroll() {
     let mut desk = Desk::new((1440.0, 700.0), json!({}));
     desk.open(SettingsSection::Claude, None);
@@ -613,6 +745,36 @@ fn claude_codes_own_value_is_not_written_and_can_be_gone_back_to() {
     assert_eq!(desk.changes(), [json!({ "claude": { "alwaysThinkingEnabled": false } })]);
     desk.click("thinking-inherit");
     assert_eq!(desk.changes(), [json!({ "claude": {} })]);
+}
+
+#[test]
+fn a_first_picture_makes_the_panels_see_through() {
+    let mut desk = Desk::at(SettingsSection::Office);
+    let mut told = preferences();
+    (told["wallpaper"], told["panelOpacity"]) = (json!(""), json!(100));
+    desk.hears(&json!({ "t": "preferences", "preferences": told, "roots": ["/Users/me/code"], "onboarded": true }));
+    assert!(!desk.shows("setting-wallpaperVersion"));
+    desk.click("wallpaper-haze");
+    assert_eq!(desk.changes(), [json!({ "wallpaper": "haze", "panelOpacity": 60 })]);
+    assert!(desk.shows("setting-wallpaperVersion"));
+    let look = desk.rt.state.look.choice();
+    assert_eq!((look.wallpaper.id.as_str(), look.wallpaper.opacity), ("haze", 0.6));
+    desk.click("wallpaper-none");
+    assert_eq!(desk.changes(), [json!({ "wallpaper": "" })]);
+    assert!(!desk.shows("setting-wallpaperVersion"));
+}
+
+#[test]
+fn a_picture_of_the_users_has_one_version_and_is_taken_away() {
+    let own = "0123456789abcdef.png";
+    let mut desk = Desk::at(SettingsSection::Office);
+    let mut told = preferences();
+    told["wallpaper"] = json!(own);
+    told["wallpapers"] = json!([{ "id": own, "name": "Sea" }]);
+    desk.hears(&json!({ "t": "preferences", "preferences": told, "roots": ["/Users/me/code"], "onboarded": true }));
+    assert!(!desk.shows("setting-wallpaperVersion"));
+    desk.click("wallpaper-remove");
+    assert_eq!(desk.changes(), [json!({ "wallpaper": "", "wallpapers": [] })]);
 }
 
 #[test]

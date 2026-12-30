@@ -16,6 +16,7 @@ use crate::mcp::server::{Caller, ToolCall, ToolGroup, ToolResult, calling_sessio
 mod back;
 mod create;
 mod live;
+mod look;
 mod mods;
 mod rules;
 mod sections;
@@ -63,6 +64,10 @@ impl ToolGroup for SessionTools {
             KEEP_SIGNED_IN => settings::keep_signed_in(call).boxed_local(),
             "get_settings" => settings::get(call).boxed_local(),
             "update_settings" => settings::update(call).boxed_local(),
+            "save_style" => look::save_style(call).boxed_local(),
+            "delete_style" => look::delete_style(call).boxed_local(),
+            "add_wallpaper" => look::add_wallpaper(call).boxed_local(),
+            "delete_wallpaper" => look::delete_wallpaper(call).boxed_local(),
             "list_mods" => mods::list(call).boxed_local(),
             "create_mod" => mods::create(call).boxed_local(),
             "configure_mod" => mods::configure(call).boxed_local(),

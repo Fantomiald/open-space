@@ -102,6 +102,8 @@ export interface ModManifest {
   connection: ModService | null;
   /** the files outside its folder its page asks to read and change (the kit's OpenSpace.files), by name; the user allows them first */
   files: ModFile[];
+  /** made to be shown in the banner */
+  banner?: true;
 }
 
 /** A file a mod asks for: the name its page calls it by, its path (absolute or from the home, "~/…") and what the mod says it is. */
@@ -241,6 +243,7 @@ export function readManifest(raw: unknown, id: string): ModManifest {
     catalog: originOf(given.catalog),
     connection: MOD_SERVICES.find((service) => service === given.connection) ?? null,
     files: filesOf(given.files),
+    ...(given.banner === true ? { banner: true } : {}),
   };
 }
 
@@ -276,3 +279,7 @@ export function modIdFor(request: string, taken: ReadonlySet<string>): string {
 /** The files of a mod's folder that are its data: a change there is news for the user, a change elsewhere is its code. */
 export const MOD_DATA_FOLDER = 'data';
 export const hasNewData = (dataChangedAt: number | null, seenAt: number | undefined) => dataChangedAt !== null && dataChangedAt > (seenAt ?? 0);
+
+/** The mod shown in the banner: none while it is being written, nor once it is deleted. */
+export const bannerModOf = <Mod extends Pick<ModInfo, 'id' | 'draft'>>(mods: readonly Mod[] | null | undefined, id: string | undefined) =>
+  (id ? mods?.find((mod) => mod.id === id && !mod.draft) : undefined);

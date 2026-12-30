@@ -216,6 +216,9 @@ pub struct ModManifest {
     /// the files outside its folder its page asks to read and change, which the user allows first
     #[serde(default)]
     pub files: Vec<ModFile>,
+    /// made to be shown in the banner
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub banner: bool,
 }
 
 /// A file a mod asks for: the name its page calls it by, its path (absolute or from the home) and what the mod says it is.

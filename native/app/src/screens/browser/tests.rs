@@ -805,6 +805,7 @@ fn what_floated_at_the_last_start_floats_again_where_it_was() {
     until(&mut rt, "connected", |rt, _| rt.state.state.opened().is_some());
     settled(&mut rt);
     assert_eq!(pip_box(&rt), [300.0, 200.0, 480.0, 306.0]);
+    drop(rt);
     std::fs::remove_dir_all(&folder).unwrap();
 }
 

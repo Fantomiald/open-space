@@ -27,8 +27,10 @@ export function RewindDialog({ sessionId, before, message, onClose }: { sessionI
   const words = t.session.message.rewind;
   useEffect(() => { send({ t: 'previewRewind', sessionId, before }); }, [send, sessionId, before]);
   const go = (files: boolean) => { rewind(sessionId, before, files, message); onClose(); };
+  const title = own ? words.titleOwn : words.title;
+  if (preview?.exchanges === 0) return <Modal title={title} onClose={onClose}><p className="cp-rewind__what">{preview.why}</p></Modal>;
   return (
-    <Modal title={own ? words.titleOwn : words.title} onClose={onClose}>
+    <Modal title={title} onClose={onClose}>
       <p className="cp-rewind__what">{preview ? words.what(preview.exchanges, own) : words.reading}</p>
       {provider && <p className="cp-muted cp-rewind__retold">{words.retold(agentName(provider, preferences))}</p>}
       <div className="cp-choices">

@@ -108,6 +108,8 @@
 {"t":"searchNotes","query":"meadow"}
 {"t":"createMod","text":"A clock","background":true}
 {"t":"createMod","text":"A clock"}
+{"t":"createMod","text":"A sea","background":true,"banner":true}
+{"t":"changeMod","id":"demo","text":"Bigger"}
 {"t":"deleteMod","id":"demo"}
 {"t":"modSeen","id":"demo"}
 {"t":"configureMod","id":"demo","settings":{"name":"Demo","description":"","icon":"chart","refresh":60,"refreshTrigger":null,"env":[{"name":"DEMO_TOKEN","value":""}]}}

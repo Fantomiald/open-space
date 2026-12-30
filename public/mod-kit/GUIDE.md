@@ -316,6 +316,16 @@ Un exemple entier : un réglage d'un fichier JSON, les autres clés gardées.
 </script>
 ```
 
+## Une bannière
+
+Un mod peut vivre dans la bannière de Snowkite: une bande de 40 px de haut, large comme la fenêtre, en haut ou en bas. Mets `"banner": true` dans `mod.json`, écris la page pour cette bande, puis affiche-la avec `update_settings` et `{ "bannerMod": "<id du mod>" }`. `""` remet la bannière d'avant.
+
+- **38 px de haut, de 700 à 2 500 px de large**: `html, body { height: 100%; margin: 0; padding: 0; min-height: 0; overflow: hidden }`. Rien qui défile, rien sous 11 px. Les composants du kit sont faits pour une fenêtre: dans la bande, écris ton HTML à toi, avec les couleurs du kit.
+- **Remplis toute la largeur**: un décor se répète ou s'étire, des informations se rangent sur une ligne. Quand la place manque, enlève des éléments au lieu de les couper.
+- **Elle a sa miniature**: dans les Réglages, la même page est montrée à 250 px de large. On doit la reconnaître: le plus important d’abord, à gauche, toujours sur une ligne. Regarde-la aussi à cette taille.
+- **Elle est toujours là**: 24 images par seconde au plus, un seul `<canvas>` pour un décor animé, et aucune image quand `document.hidden` est vrai ou que `prefers-reduced-motion` est demandé.
+- **Un décor suit le thème**: redessine sur l'événement `os:theme`, et prévois un thème clair et un thème sombre.
+
 ## Exemple complet
 
 ```html

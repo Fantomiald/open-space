@@ -2,6 +2,7 @@
 .cp-app[data-mode='focus'][data-view][data-aquarium='bottom'] > .cp-header[data-rail] { grid-row: 1 / 3; }
 .cp-app[data-mode='focus'][data-view][data-aquarium='bottom'] > .cp-aquarium { grid-column: 1 / -1; grid-row: 3; }
 .cp-aquarium { position: relative; height: 2.5rem; margin: 0 var(--float-gap, 0.5rem) var(--float-gap, 0.5rem); overflow: hidden; contain: strict; background: #142c48; border: var(--border-width) solid var(--float-nav-edge, #27282b); border-radius: var(--float-radius, 12px); cursor: pointer; }
+.cp-aquarium[data-mod] { display: flex; background: var(--theme-nav); cursor: auto; }
 .cp-aquarium canvas { display: block; image-rendering: pixelated; }
 .cp-aquarium:focus-visible { outline: 0; border-color: var(--color-text-muted); }
 .cp-app[data-mode='focus'][data-view][data-aquarium='top'] { padding-top: calc(env(safe-area-inset-top, 0px) + 3rem); }

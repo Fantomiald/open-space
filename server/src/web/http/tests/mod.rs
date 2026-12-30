@@ -50,7 +50,7 @@ pub async fn site(prepare: impl FnOnce(&mut Options, &Path, [u16; 3])) -> Site {
     let [main, hooks, mods] = [listen().await, listen().await, listen().await];
     let ports = [main.1, hooks.1, mods.1];
     let policy = Rc::new(RefCell::new(loopback_policy(&[main.1], Secret::from(SECRET.to_owned()))));
-    let mut options = Options::new(policy, base.join("dist"), base.join("sounds"), base.join("attachments"), base.join("uploads"));
+    let mut options = Options::new(policy, base.join("dist"), base.join("sounds"), base.join("attachments"), base.join("uploads"), base.join("wallpapers"));
     put(base.join("dist/index.html"), "<!doctype html><title>shell</title>");
     prepare(&mut options, base, ports);
     let server = Server::new(options);

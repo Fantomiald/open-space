@@ -6,6 +6,7 @@ use shared::accounts::browser::{MAX_KEPT_SITES, kept_site_of};
 use shared::lists::rail::{parse_rail_hidden, parse_rail_shortcuts};
 use shared::types::{AccountsBrowser, RailPage};
 
+use super::look;
 use crate::automation::watch::session_agent::from_automation;
 use crate::base::json::{Json, as_array, as_json};
 use crate::base::text::trim;
@@ -26,6 +27,7 @@ fn picked<'a>(all: &Value, keys: impl Iterator<Item = &'a String>) -> Json {
 
 pub(super) async fn get(call: ToolCall<'_>) -> ToolResult {
     let mut shown = picked(&written(&call), mcp_settings().iter());
+    shown.extend(look::shown(&call.api.settings()));
     shown.insert("places".into(), json!(call.api.places()));
     Ok(json_text(&shown))
 }
@@ -65,7 +67,7 @@ fn update_refusal(call: &ToolCall<'_>, asked: &Json) -> Option<String> {
     if let Some(refusal) = asked.get("railMods").and_then(|mods| unknown_mods(call, mods)) {
         return Some(refusal);
     }
-    rail_refusal(asked)
+    rail_refusal(asked).or_else(|| look::refusal(call, asked))
 }
 
 /// A rail setting is taken whole or not at all: what would be left out is refused.
@@ -85,6 +87,7 @@ pub(super) async fn update(call: ToolCall<'_>) -> ToolResult {
     if let Some(refusal) = update_refusal(&call, asked) {
         return Ok(failure(refusal));
     }
+    let asked = &look::completed(&call.api.settings(), asked.clone());
     call.api.change_settings(asked.clone()).await?;
     let mut shown = picked(&written(&call), asked.keys());
     if asked.contains_key("maxLive") {

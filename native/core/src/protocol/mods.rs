@@ -117,6 +117,9 @@ pub struct Mod {
     pub files: Vec<ModFile>,
     /// where each leads now, and what the user answered
     pub file_states: Vec<ModFileState>,
+    /// made to be shown in the banner
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub banner: bool,
     pub making: Option<ModMaking>,
     pub made_in: Option<f64>,
 }

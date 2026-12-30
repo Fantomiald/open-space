@@ -293,6 +293,13 @@ impl OpenSpaceApi for FakeApi {
         }
         ready(Ok(()))
     }
+    fn change_look(&self, changes: Json) -> ApiFuture<'_, ()> {
+        self.change_settings(changes)
+    }
+    fn keep_wallpaper<'a>(&'a self, file: &'a str) -> ApiFuture<'a, Option<String>> {
+        self.did(format!("keep {file}"));
+        ready(Ok(file.ends_with(".png").then(|| "0123456789abcdef.png".to_owned())))
+    }
     fn caller_folder(&self, caller: &Caller) -> Option<String> {
         matches!(caller, Caller::Session(id) if id == "s1").then(|| "/work/app".into())
     }

@@ -439,6 +439,12 @@ pub enum ClientMessage {
         text: String,
         #[serde(default, skip_serializing_if = "is_false")]
         background: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        banner: bool,
+    },
+    ChangeMod {
+        id: String,
+        text: String,
     },
     DeleteMod {
         id: String,

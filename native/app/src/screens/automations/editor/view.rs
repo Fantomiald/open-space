@@ -177,8 +177,9 @@ fn tile(icon: El, theme: &Theme) -> El {
     row().size(28.0, 28.0).center().radius(sizes::RADIUS_MD).fill(c.node).box_shadow(edge).child(icons::sized(icon, sizes::ICON_SM).color(c.text_secondary))
 }
 
-fn card(fill: Color, theme: &Theme) -> El {
-    col().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(fill).border(1.0, theme.colors.border)
+fn card(app: &Snowkite, key: &str, fill: Color) -> El {
+    let card = col().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).border(1.0, app.look.theme.colors.border);
+    app.look.flat_pane(card, key, fill)
 }
 
 pub fn heading(words: &str, theme: &Theme) -> El {
@@ -241,7 +242,7 @@ pub fn editor(app: &Snowkite, draft: &Draft, cx: &mut Cx<Snowkite>) -> El {
     let width = cx.window_width();
     let body = form.body(&parts, cx);
     let steps = form.steps(&parts, width <= NARROW, width > ROOMY);
-    let editing = card(theme.colors.work, theme).grow(1.0).min_w(0.0).min_h(0.0).child(form.head()).child(body);
+    let editing = card(app, "editor-main", theme.colors.work).grow(1.0).min_w(0.0).min_h(0.0).child(form.head()).child(body);
     let page = if width <= NARROW { col().child(steps).child(editing.w_full()) } else { row().child(steps).child(editing.h_full()) };
     let page = page.w_full().h_full().min_h(0.0).gap(sizes::GAP).children((width > ROOMY).then(|| form.preview()));
     over(page, form.layer)
@@ -370,7 +371,7 @@ impl Form<'_> {
         });
         let list = if narrow { row().w_full().padding(4.0).scroll_x() } else { col().w_full().h_full().padding(8.0).scroll(ScrollSpec::default()) };
         let list = list.key("auto-steps").gap(2.0).role("navigation").label(t().automata.board.detail.tabs.settings).children(steps.collect::<Vec<_>>());
-        let ground = card(c.nav, self.theme).child(list);
+        let ground = card(self.app, "editor-steps", c.nav).child(list);
         if narrow { ground.w_full() } else { ground.w(if roomy { 224.0 } else { 192.0 }).h_full() }
     }
 
@@ -980,7 +981,7 @@ impl Form<'_> {
         if input.kind == TriggerKind::Webhook {
             body = body.child(text(t().automata.triggers.by_hook).font(sizes::SMALL).color(c.text_faint).wrap().w_full());
         }
-        card(c.canvas, self.theme).w(304.0).h_full().child(body)
+        card(self.app, "editor-preview", c.canvas).w(304.0).h_full().child(body)
     }
 }
 

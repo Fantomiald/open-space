@@ -29,7 +29,7 @@ pub(super) fn draw(board: &Board, trigger: &Trigger, narrow: bool) -> El {
     let page = &board.app.automations;
     let body = if page.all_runs { all_runs(board, trigger) } else { overview(board, trigger) };
     // the same body for two automations would keep the place where the first was read
-    card(board)
+    card(board, "auto-inspector")
         .key("auto-side")
         .h_full()
         .role("complementary")

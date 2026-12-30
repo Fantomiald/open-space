@@ -4,23 +4,26 @@
 //! user chose comes from their settings: `Choice::read`, then `choose`, and every window is drawn again.
 
 mod colors;
+pub mod files;
 pub mod sizes;
 pub mod style;
 pub mod tags;
 pub mod terminal;
 #[cfg(test)]
 mod tests;
+pub mod wallpaper;
 
 use std::sync::{Arc, OnceLock};
 
 use rune::tok::{Family, TextStyle};
-use rune::{App, AppHandle, Color, ColorScheme, Cx, Shadow, Tx};
+use rune::{App, AppHandle, Color, ColorScheme, Cx, El, Shadow, Tx};
 use serde_json::Value;
 use snowkite_core::state::workspace::terminal::Palette;
 use snowkite_core::state::{Change, store};
 
 pub use colors::Colors;
 use style::{Rgb, Style, built_in};
+use wallpaper::{Light, Panes, Wallpaper, Wanted};
 
 use crate::{Place, Snowkite};
 
@@ -38,6 +41,8 @@ pub struct Theme {
     pub glass: Vec<Shadow>,
     pub menu: Vec<Shadow>,
     pub terminal: Palette,
+    pub panes: Panes,
+    solid_node: Color,
     /// the colour the style gives the second usage series
     second_series: Color,
 }
@@ -55,7 +60,16 @@ fn shadow(y: f32, blur: f32, color: Color) -> Shadow {
 impl Theme {
     /// The theme of a style, named as the settings name it.
     pub fn of(name: &str, style: &Style) -> Self {
-        let (light, colors) = (style.is_light(), Colors::of(style));
+        Self::over(name, style, 1.0, None)
+    }
+
+    /// The same with panels of this opacity over a picture.
+    fn over(name: &str, style: &Style, opacity: f32, picture: Option<&Light>) -> Self {
+        let light = style.is_light();
+        let plain = Colors::of(style, &[]);
+        let [floor, nav, work, text] = [plain.floor, plain.nav, plain.work, plain.text].map(Rgb::of);
+        let (panes, behind) = Panes::over(picture, opacity, floor, [nav, work], text);
+        let colors = if behind.is_empty() { plain } else { Colors::of(style, &behind) };
         let dim = |alpha: f32| Color::srgb(0x18181b).alpha(alpha);
         let black = |alpha: f32| Color::BLACK.alpha(alpha);
         let (raised, overlay, glass) = if light {
@@ -75,9 +89,27 @@ impl Theme {
             menu: vec![shadow(16.0, 40.0, colors.shade_3), shadow(2.0, 6.0, colors.shade_2)],
             terminal: terminal::palette(&colors),
             // its accent and its "at work" are two blues: two models would look the same
+            panes,
+            solid_node: colors.node,
             second_series: if name == "github" { Color::srgb(0xdb6d28) } else { colors.series_1 },
-            colors,
+            colors: colors.on(panes),
         }
+    }
+
+    /// The colour of a card laid over a panel, which lets as much through.
+    pub fn sheet(&self) -> Color {
+        if self.panes.see_through() { Color::TRANSPARENT } else { self.colors.work }
+    }
+
+    /// The card of a step of a pipeline: always there, the links go under it.
+    pub fn step(&self) -> Color {
+        self.solid_node
+    }
+
+    /// A field that text is typed in over a panel: always there, however see-through the panel.
+    pub fn typed_in(&self) -> Color {
+        let field = self.colors.field;
+        if self.panes.see_through() { field.alpha(0.45 + 0.55 * self.panes.opacity) } else { field }
     }
 
     /// The models of the usage charts, in the order of what they cost.
@@ -117,6 +149,7 @@ pub struct Choice {
     /// conversations as lines of a terminal, closer together than bubbles
     pub terminal_thread: bool,
     pub reduce_motion: bool,
+    pub wallpaper: Wanted,
 }
 
 impl Default for Choice {
@@ -172,11 +205,16 @@ impl Choice {
             },
             terminal_thread: is("terminalThread"),
             reduce_motion: is("reduceMotion"),
+            wallpaper: Wanted {
+                id: text("wallpaper").to_owned(),
+                version: text("wallpaperVersion").to_owned(),
+                opacity: preferences.get("panelOpacity").and_then(Value::as_f64).map_or(1.0, |percent| (percent / 100.0).clamp(0.0, 1.0) as f32),
+            },
         }
     }
 
     pub fn theme(&self) -> Theme {
-        Theme::of(&self.name, &self.style)
+        Theme::over(&self.name, &self.style, self.wallpaper.opacity, None)
     }
 
     /// What a conversation is written in.
@@ -194,6 +232,7 @@ const SYSTEM_FONT: &str = "System Font, Segoe UI, Adwaita Sans, Cantarell, Ubunt
 pub struct Look {
     pub theme: Theme,
     choice: Choice,
+    wallpaper: Wallpaper,
     /// steps from the natural size
     zoom: i32,
     /// the app once it exists: its menus, title bars and system panels go light or dark with the style
@@ -212,9 +251,50 @@ impl Look {
         }
         // one style after the other, not a fade between the two
         tx.instant();
-        self.theme = choice.theme();
+        let restyled = (&self.choice.name, &self.choice.style) != (&choice.name, &choice.style);
         self.choice = choice;
-        self.dress_chrome();
+        self.paint();
+        if restyled {
+            self.dress_chrome();
+        }
+    }
+
+    fn paint(&mut self) {
+        let light = self.wallpaper.shown.as_ref().map(|shown| &shown.light);
+        self.theme = Theme::over(&self.choice.name, &self.choice.style, self.choice.wallpaper.opacity, light);
+    }
+
+    /// The picture behind everything. Its place is there without one: what comes after it would start again, scrolled to
+    /// its top, each time a picture comes or goes.
+    pub fn floor(&self) -> El {
+        self.wallpaper.floor(self.theme.panes, self.theme.colors.floor).unwrap_or_else(|| rune::el().key("wallpaper").absolute(0.0, 0.0).size(0.0, 0.0))
+    }
+
+    /// Fills a panel of the window, whose `key` is its own there: call it before its first child.
+    pub fn pane(&self, panel: El, key: &str, fill: [(f32, Color); 2]) -> El {
+        let theme = &self.theme;
+        if theme.panes.see_through() {
+            panel.child(self.wallpaper.ground(key, fill, theme.panes, theme.colors.floor, wallpaper::PANEL_RADIUS))
+        } else {
+            panel.child(wallpaper::no_ground()).linear_gradient(std::f32::consts::PI, fill)
+        }
+    }
+
+    #[cfg(test)]
+    pub fn wear_a_test_wallpaper(&mut self) {
+        self.choice.wallpaper.opacity = 0.6;
+        self.wallpaper.wear_for_a_test();
+        self.paint();
+    }
+
+    #[cfg(test)]
+    pub fn wallpaper_seen_from(&self, key: &str) -> [f32; 4] {
+        self.wallpaper.seen_by(key)
+    }
+
+    /// The same, of one colour.
+    pub fn flat_pane(&self, panel: El, key: &str, fill: Color) -> El {
+        if self.theme.panes.see_through() { self.pane(panel, key, [(0.0, fill), (1.0, fill)]) } else { panel.child(wallpaper::no_ground()).fill(fill) }
     }
 
     fn dress_chrome(&self) {
@@ -239,10 +319,21 @@ impl Look {
 }
 
 impl Place for Look {
+    fn poll(app: &mut Snowkite, _: f64, tx: &mut Tx) -> bool {
+        let look = &mut app.look;
+        let changed = look.wallpaper.follow(&look.choice.wallpaper, look.theme.light, app.link.as_ref(), tx);
+        if changed {
+            tx.instant();
+            look.paint();
+        }
+        changed
+    }
+
     fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         if *change != Change::Store(store::Change::Preferences) {
             return;
         }
+        app.look.wallpaper.retry();
         // this computer's, as the state keeps them: from the first words of the server, never a machine's
         if let Some(settings) = app.state.store.preferences().and_then(|settings| serde_json::to_value(settings).ok()) {
             app.look.choose(Choice::read(&settings), tx);
@@ -266,6 +357,7 @@ pub fn dressed(snowkite: Snowkite, make: impl FnOnce(Snowkite) -> App<Snowkite>)
 pub fn dress(app: &Snowkite, cx: &mut Cx<Snowkite>) {
     crate::kit::dress(&app.look.theme, cx);
     cx.zoom(app.look.zoom() * cx.system_text_scale());
+    app.look.wallpaper.draws(cx.window_key().unwrap_or(crate::MAIN), [cx.window_width(), cx.window_height()]);
     // off, the system still decides
     if app.look.choice.reduce_motion {
         cx.reduced_motion(true);

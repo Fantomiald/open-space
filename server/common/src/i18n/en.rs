@@ -490,6 +490,11 @@ pub static EN: ServerDictionary = ServerDictionary {
     },
     mods: Mods {
         request: |text| format!("Build this mod, following the CLAUDE.md of the parent folder: {text}"),
+        banner: |text| {
+            format!(
+                "Build this mod, following the CLAUDE.md of the parent folder. It is a banner: follow its section about banners, write a short name and a one-sentence description in mod.json from the start, and keep \"banner\": true. Look at it in light and in dark before you finish. Do not show it yourself nor change the settings: I will show it if I like it. The request: {text}"
+            )
+        },
         change: |text| format!("Change this mod, following the CLAUDE.md of the parent folder: {text}"),
         files_changed: "This mod's files changed since you were asked. Look at them again.",
         file_not_allowed: "You have not allowed this mod to open this file.",
@@ -1080,6 +1085,14 @@ pub static EN: ServerDictionary = ServerDictionary {
             no_start: "Give cwd (an absolute path on that computer) and prompt.",
             bad_shortcuts: "railShortcuts is a list of 6 shortcuts at most, none twice: {kind, id}, kind among pipeline, trigger, command, session.",
             bad_rail_hidden: |pages| format!("railHidden is a list of pages, none twice, among {}.", pages.join(", ")),
+            bad_look: |key| format!("Value refused for {key}, nothing changed."),
+            unknown_style: |ids| format!("Unknown style. The styles: {}.", ids.join(", ")),
+            bad_colors: "The six colours bg, surface, border, text, muted and accent are needed, as #rrggbb.",
+            too_many_styles: |max| format!("There are already {max} styles, the most there can be: delete one with delete_style."),
+            unknown_wallpaper: |ids| format!("Unknown wallpaper. The wallpapers: {}.", ids.join(", ")),
+            bad_picture: "Give the full path of a PNG, JPG or WebP picture of this computer, 30 MB at most.",
+            too_many_wallpapers: |max| format!("There are already {max} pictures, the most there can be: delete one with delete_wallpaper."),
+            look_removed: "Deleted.",
             mac_not_confirmed: "Not turned on: the yes only counts when given in Snowkite, at the Mac (not from a phone, a chat app or the Claude app). Tell the user.",
             mac_already_on: "Your session already has the Mac's apps.",
             mac_turning_on: |missing| {

@@ -55,6 +55,10 @@ The key is kept in `mcp-key` under `OFFICE_DIR`.
 | `delete_dashboard` | All | Deletes a dashboard. Its mods stay. |
 | `get_settings` | All | Reads the settings listed below, and the [places](#places) of the live sessions. |
 | `update_settings` | All | Changes some of those settings. Any other key refuses the whole request. |
+| `save_style` | All | Makes a theme of your own, or changes one: six colours, the rest follows. Put on at once, unless `show: false`. |
+| `delete_style` | All | Deletes one of your themes, or gives a built-in one its colours back. |
+| `add_wallpaper` | All | Copies a picture of this computer among your wallpapers and shows it. |
+| `delete_wallpaper` | All | Deletes one of your wallpapers. |
 | `list_sessions` | All | Lists the sessions: state and what kind of answer they wait for, and in whole ones what exactly they wait for and what they said last. A session does not see the hidden ones that ask nothing. Optional: `ids`, `name`, `cwd`, `state`. See [Short answers](#short-answers). |
 | `send_message` | All | Sends a message to a session. It waits for the end of a turn under way. From outside or a bot, as if typed in Snowkite. From a session, it says who writes and that it is not you; refused to a session in a freer permission mode, unless it started it. A run or a pipeline's agent only writes to the sessions it started. |
 | `stop_session` | External, bot | Interrupts what a session is doing, like Interrupt in Snowkite. The session stays open and keeps its place. |
@@ -167,4 +171,4 @@ Scripts you wrote still run: `run_trigger` and `launch_pipeline` start them like
 
 ## Settings reachable over MCP
 
-`language`, `theme`, `pet`, `festivals`, `officeLife`, `notifications`, `autoTag`, `autoTagRule`, `remoteByDefault`, `model`, `effort`, `idleCompact`, `timeFormat`, `timestamps`, `turnDuration`, `detailedActions`, `reduceMotion`, `windowStyle`, `sessionLayout`, `tabsBySection`, `quietTabs`, `restoreTabs`, `tagColors`, `copyOnSelect`, `promptSuggestions`, `isolate`, `autoPip`, `railShortcuts`, `railHidden` (the pages taken off the rail), `modSort`, `railMods` (6 mods at most), `automataPaused` (never from an automaton's run) and `tagRules` (the rules, as a whole: the tools above are simpler).
+`language`, `theme`, `pet`, `festivals`, `officeLife`, `notifications`, `autoTag`, `autoTagRule`, `remoteByDefault`, `model`, `effort`, `idleCompact`, `timeFormat`, `timestamps`, `turnDuration`, `detailedActions`, `reduceMotion`, `windowStyle`, `customStyleId`, `wallpaper`, `wallpaperVersion`, `panelOpacity`, `aquarium` (the banner), `banner`, `bannerPlace`, `bannerMod` (a mod in the banner), `sessionLayout`, `tabsBySection`, `quietTabs`, `restoreTabs`, `tagColors`, `copyOnSelect`, `promptSuggestions`, `isolate`, `autoPip`, `railShortcuts`, `railHidden` (the pages taken off the rail), `modSort`, `railMods` (6 mods at most), `automataPaused` (never from an automaton's run) and `tagRules` (the rules, as a whole: the tools above are simpler).

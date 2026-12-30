@@ -564,7 +564,7 @@ pub enum Message {
         call: String,
         answer: ModAnswer,
     },
-    /// what going back before a message would take out; `files` none: they cannot come back, `why` says it
+    /// what going back before a message would take out; `files` none: they cannot come back, `why` says it; no `exchanges`: there is no going back
     RewindPreview {
         session_id: String,
         before: u64,

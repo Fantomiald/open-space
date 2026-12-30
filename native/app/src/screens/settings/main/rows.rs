@@ -8,6 +8,7 @@ use snowkite_core::protocol::{ClaudeSettings, ClientMessage, ComputerApp, Prefer
 use snowkite_core::rules::app_preferences::{AppPreferences, CLEAN_WORKTREES_DAYS, MAX_BRANCH_PREFIX};
 use snowkite_core::rules::js;
 use snowkite_core::rules::places::{DEFAULT_MAX_LIVE, MAX_MAX_LIVE, MIN_MAX_LIVE, SESSION_MEMORY_MB, heavy_for};
+use snowkite_core::rules::wallpapers::{WALLPAPER_VERSIONS, is_built_in_wallpaper};
 use snowkite_core::rules::worktrees::worktree_names;
 use snowkite_core::state::accounts::star::{ended, parse_prompt};
 use snowkite_core::state::desk::SettingsSection;
@@ -18,7 +19,7 @@ use snowkite_core::words::{language, t};
 
 use super::look;
 use super::look::{CONTROL, HINT, NARROW, PHONE, PHONE_SIDE, Row, heavier, quiet, words};
-use super::{Fields, Page, banner, change, close, folders, frame, go_to, style};
+use super::{Fields, Page, banner, change, close, folders, frame, go_to, style, wallpaper};
 use crate::desktop::files::open_link;
 use crate::desktop::update;
 use crate::kit::shown::{Copied, copy_button, copyable};
@@ -289,6 +290,31 @@ pub fn one(page: &mut Page, id: &str, cx: &mut Cx<Snowkite>) -> Option<El> {
             let picker = style::view(page, cx);
             let draw = draw!("windowStyle", rows.window_style.title);
             draw.end(draw.row(rows.window_style.hint).wide().control(picker))
+        }
+        "wallpaper" => {
+            let room = cx.layout_size("styles").map_or(page.room, |[width, _]| width);
+            let picker = wallpaper::view(page, room);
+            let draw = draw!("wallpaper", rows.wallpaper.title);
+            draw.end(draw.row(rows.wallpaper.hint).wide().control(picker))
+        }
+        "wallpaperVersion" if !is_built_in_wallpaper(wallpaper::chosen(now)) => return None,
+        "wallpaperVersion" => {
+            let version = now.wallpaper_version.as_ref().map_or("auto", |version| version.as_str()).to_owned();
+            let options = WALLPAPER_VERSIONS.map(|key| (key.to_owned(), rows.wallpaper_version.options.get(key).unwrap_or(key).to_owned()));
+            let choices = options.iter().map(|(key, name)| Choice::new(key, name.clone())).collect();
+            let at = options.iter().position(|(key, _)| *key == version);
+            let choice = segmented("wallpaperVersion", rows.wallpaper_version.title, choices, at).on_choose(|app: &mut Snowkite, at, tx| {
+                style::restyle(app, tx, |now| now.wallpaper_version = Some(WALLPAPER_VERSIONS[at].into()));
+            });
+            let draw = draw!("wallpaperVersion", rows.wallpaper_version.title);
+            draw.end(draw.row(rows.wallpaper_version.hint).control(choice.build(draw.theme())))
+        }
+        "panelOpacity" => {
+            let words = &rows.panel_opacity;
+            let hint = if wallpaper::chosen(now).is_empty() { words.hint } else { words.hint_over };
+            let slider = wallpaper::opacity(page);
+            let draw = draw!("panelOpacity", words.title);
+            draw.end(draw.row(hint).control(slider))
         }
         "threadFont" => {
             let mut draw = draw!("threadFont", rows.thread_font.title);

@@ -26,4 +26,5 @@ pub mod simulator;
 pub mod tag_rules;
 pub mod tags;
 pub mod tickets;
+pub mod wallpapers;
 pub mod worktrees;

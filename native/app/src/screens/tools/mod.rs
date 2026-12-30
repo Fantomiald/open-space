@@ -26,7 +26,7 @@ use snowkite_core::state::store::{Connection, scope};
 use snowkite_core::words::t;
 
 use crate::kit::{Copied, frames};
-use crate::theme::{Theme, sizes};
+use crate::theme::sizes;
 use crate::{MAIN, Place, Snowkite, keys};
 
 #[derive(Default)]
@@ -216,10 +216,10 @@ impl Room {
     }
 }
 
-fn frame(theme: &Theme) -> El {
-    let c = &theme.colors;
+fn frame(app: &Snowkite, key: &str) -> El {
+    let c = &app.look.theme.colors;
     let light = Shadow { x: 0.0, y: 1.0, blur: 0.0, spread: 0.0, color: c.tint_1, inset: true };
-    frames::card(theme).h_full().min_w(0.0).min_h(0.0).box_shadow(light)
+    frames::pane(app, key).h_full().min_w(0.0).min_h(0.0).box_shadow(light)
 }
 
 /// The frame of the page of the tools and of that of the mods: the title and the button at its right, the content that
@@ -233,9 +233,9 @@ pub fn shell(app: &Snowkite, title: &str, action: Option<El>, panel: Option<El>,
     let side = if room.narrow() { (16.0, 32.0) } else { (32.0, 48.0) };
     let content = col().w_full().max_w(1080.0).px(side.0).pb(side.1).child(content);
     let content = col().key("addons-scroll").w_full().grow(1.0).min_h(0.0).items_center().scroll(ScrollSpec::default()).child(content);
-    let main = (!room.alone || panel.is_none()).then(|| frame(theme).key("addons-main").grow(1.0).w(0.0).child(head).child(frames::line(theme)).child(content));
+    let main = (!room.alone || panel.is_none()).then(|| frame(app, "addons-main").key("addons-main").grow(1.0).w(0.0).child(head).child(frames::line(theme)).child(content));
     let panel = panel.map(|panel| {
-        let card = frame(theme).key("addons-panel").child(panel);
+        let card = frame(app, "addons-panel").key("addons-panel").child(panel);
         let comes = Transition::asymmetric(Transition::offset(16.0, 0.0).combined(Transition::opacity()), Transition::identity());
         let card = if cx.is_reduced_motion() { card.transition(Transition::identity()) } else { card.transition(comes).transition_motion(sizes::ease(0.26), sizes::ease(0.26)) };
         if room.alone { card } else { card.w(room.panel).shrink_by(0.0) }

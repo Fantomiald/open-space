@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use super::super::layout::docking::mod_slot;
 use super::super::layout::out::{OutTarget, out_key, parse_out};
 use super::super::layout::stack::{self, FOCUS_TILING as TILING};
-use super::{AddonsPage, Beside, Change, Click, NewSessionDraft, PanelView, PipTarget, ProjectSearch, RuleDraft, SettingsSection, UnderRecap, View};
+use super::{AddonsPage, BannerChange, Beside, Change, Click, ModKind, NewSessionDraft, PanelView, PipTarget, ProjectSearch, RuleDraft, SettingsSection, Studio, UnderRecap, View};
 use crate::protocol::{ClientMessage, ModEnvValue, Preferences, Session, SessionExtras, SessionOptions};
 use crate::rules::simulator::SIMULATOR_LANE;
 use crate::state::store::scope;
@@ -212,6 +212,9 @@ impl Click<'_> {
         let ui = &mut self.desk.ui;
         ui.settings_section = section.unwrap_or(if open && !ui.settings_open { SettingsSection::General } else { ui.settings_section });
         ui.settings_open = open;
+        if !open {
+            ui.studio = None;
+        }
         ui.settings_row = row.map(str::to_owned);
         self.changed(Change::Dialogs);
     }
@@ -445,7 +448,7 @@ impl Click<'_> {
     /// Asks for a new mod: a session starts writing it, opened here. `here`: the mod is placed where it was asked
     /// for, and its session stays in the background.
     pub fn create_mod(&mut self, text: &str, here: bool) -> bool {
-        if !self.send(&ClientMessage::CreateMod { text: text.to_owned(), background: here }) {
+        if !self.send(&ClientMessage::CreateMod { text: text.to_owned(), background: here, banner: false }) {
             return false;
         }
         self.desk.awaited_on = None;
@@ -458,10 +461,37 @@ impl Click<'_> {
     }
 
     /// Asks for a new mod from the page of the mods, where it shows as it is made.
-    pub fn describe_mod(&mut self, request: &str) -> bool {
-        let sent = self.send(&ClientMessage::CreateMod { text: request.to_owned(), background: true });
+    pub fn describe_mod(&mut self, request: &str, kind: ModKind) -> bool {
+        let banner = kind == ModKind::Banner;
+        let sent = self.send(&ClientMessage::CreateMod { text: request.to_owned(), background: true, banner });
         if sent {
+            if banner {
+                self.desk.ui.studio = Some(Studio::Sent);
+            }
             self.desk.ui.mods_asked += 1;
+            self.changed(Change::Mods);
+        }
+        sent
+    }
+
+    pub fn open_studio(&mut self, studio: Option<Studio>) {
+        let ui = &mut self.desk.ui;
+        if matches!(&studio, Some(Studio::On(id)) if ui.banner_ready.as_ref() == Some(id)) {
+            ui.banner_ready = None;
+        }
+        ui.studio = studio;
+        self.changed(Change::Mods);
+    }
+
+    pub fn put_off_banner(&mut self) {
+        self.desk.ui.banner_ready = None;
+        self.changed(Change::Mods);
+    }
+
+    pub fn change_banner(&mut self, id: &str, text: &str, at: f64) -> bool {
+        let sent = self.send(&ClientMessage::ChangeMod { id: id.to_owned(), text: text.to_owned() });
+        if sent {
+            self.desk.ui.banner_change = Some(BannerChange { id: id.to_owned(), text: text.to_owned(), at });
             self.changed(Change::Mods);
         }
         sent

@@ -4181,6 +4181,7 @@ pub struct Settings {
     pub keys: SettingsKeys,
     pub devices: SettingsDevices,
     pub machines: SettingsMachines,
+    pub banner_studio: SettingsBannerStudio,
     pub prefs: SettingsPrefs,
     pub rules: SettingsRules,
     pub folders: SettingsFolders,
@@ -4785,6 +4786,32 @@ impl SettingsMachinesStates {
     }
 }
 
+pub struct SettingsBannerStudio {
+    pub create: &'static str,
+    pub title: &'static str,
+    pub hello: &'static str,
+    pub intro: &'static str,
+    pub ideas: &'static [&'static str],
+    pub use_idea: &'static str,
+    pub describe: &'static str,
+    pub send: &'static str,
+    pub making: &'static str,
+    pub waiting: &'static str,
+    pub doing: &'static [&'static str],
+    pub background: &'static str,
+    pub stop: &'static str,
+    pub confirm_stop: &'static str,
+    pub change: &'static str,
+    pub changing: &'static str,
+    pub edit: fn(&str) -> String,
+    pub edit_short: &'static str,
+    pub remove: &'static str,
+    pub confirm_remove: &'static str,
+    pub show: &'static str,
+    pub done: &'static str,
+    pub ready: &'static str,
+}
+
 pub struct SettingsPrefs {
     pub open: &'static str,
     pub search: &'static str,
@@ -4943,6 +4970,7 @@ pub struct SettingsPrefsGroups {
     pub motion: &'static str,
     pub banner: &'static str,
     pub theme: &'static str,
+    pub wallpaper: &'static str,
     pub news: &'static str,
     pub input: &'static str,
     pub locale: &'static str,
@@ -4992,6 +5020,7 @@ impl SettingsPrefsGroups {
             "motion" => Some(self.motion),
             "banner" => Some(self.banner),
             "theme" => Some(self.theme),
+            "wallpaper" => Some(self.wallpaper),
             "news" => Some(self.news),
             "input" => Some(self.input),
             "locale" => Some(self.locale),
@@ -5081,6 +5110,9 @@ pub struct SettingsPrefsRows {
     pub reduce_motion: SettingsPrefsRowsReduceMotion,
     pub thread_font: SettingsPrefsRowsThreadFont,
     pub window_style: SettingsPrefsRowsWindowStyle,
+    pub wallpaper: SettingsPrefsRowsWallpaper,
+    pub wallpaper_version: SettingsPrefsRowsWallpaperVersion,
+    pub panel_opacity: SettingsPrefsRowsPanelOpacity,
     pub terminal_thread: SettingsPrefsRowsTerminalThread,
     pub aquarium: SettingsPrefsRowsAquarium,
     pub banner_place: SettingsPrefsRowsBannerPlace,
@@ -5733,6 +5765,9 @@ impl SettingsPrefsRowsThreadFontOptions {
 
 pub struct SettingsPrefsRowsWindowStyle {
     pub title: &'static str,
+    pub import: &'static str,
+    pub import_hint: &'static str,
+    pub unreadable: &'static str,
     pub hint: &'static str,
     pub options: SettingsPrefsRowsWindowStyleOptions,
     pub colors: SettingsPrefsRowsWindowStyleColors,
@@ -5756,6 +5791,10 @@ pub struct SettingsPrefsRowsWindowStyle {
 pub struct SettingsPrefsRowsWindowStyleOptions {
     pub classic: &'static str,
     pub light: &'static str,
+    pub githublight: &'static str,
+    pub latte: &'static str,
+    pub dawn: &'static str,
+    pub gruvboxlight: &'static str,
     pub terminal: &'static str,
     pub catppuccin: &'static str,
     pub dracula: &'static str,
@@ -5777,6 +5816,10 @@ impl SettingsPrefsRowsWindowStyleOptions {
         match key {
             "classic" => Some(self.classic),
             "light" => Some(self.light),
+            "githublight" => Some(self.githublight),
+            "latte" => Some(self.latte),
+            "dawn" => Some(self.dawn),
+            "gruvboxlight" => Some(self.gruvboxlight),
             "terminal" => Some(self.terminal),
             "catppuccin" => Some(self.catppuccin),
             "dracula" => Some(self.dracula),
@@ -5881,6 +5924,73 @@ impl SettingsPrefsRowsWindowStyleMoreColors {
             _ => None,
         }
     }
+}
+
+pub struct SettingsPrefsRowsWallpaper {
+    pub title: &'static str,
+    pub hint: &'static str,
+    pub none: &'static str,
+    pub yours: &'static str,
+    pub add: &'static str,
+    pub add_hint: &'static str,
+    pub sending: &'static str,
+    pub remove_short: &'static str,
+    pub remove: fn(&str) -> String,
+    pub unreadable: &'static str,
+    pub names: SettingsPrefsRowsWallpaperNames,
+}
+
+pub struct SettingsPrefsRowsWallpaperNames {
+    pub eclipse: &'static str,
+    pub ember: &'static str,
+    pub dots: &'static str,
+    pub halo: &'static str,
+    pub haze: &'static str,
+}
+
+impl SettingsPrefsRowsWallpaperNames {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "eclipse" => Some(self.eclipse),
+            "ember" => Some(self.ember),
+            "dots" => Some(self.dots),
+            "halo" => Some(self.halo),
+            "haze" => Some(self.haze),
+            _ => None,
+        }
+    }
+}
+
+pub struct SettingsPrefsRowsWallpaperVersion {
+    pub title: &'static str,
+    pub hint: &'static str,
+    pub options: SettingsPrefsRowsWallpaperVersionOptions,
+}
+
+pub struct SettingsPrefsRowsWallpaperVersionOptions {
+    pub auto: &'static str,
+    pub light: &'static str,
+    pub dark: &'static str,
+}
+
+impl SettingsPrefsRowsWallpaperVersionOptions {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "auto" => Some(self.auto),
+            "light" => Some(self.light),
+            "dark" => Some(self.dark),
+            _ => None,
+        }
+    }
+}
+
+pub struct SettingsPrefsRowsPanelOpacity {
+    pub title: &'static str,
+    pub hint: &'static str,
+    pub hint_over: &'static str,
+    pub percent: fn(f64) -> String,
 }
 
 pub struct SettingsPrefsRowsTerminalThread {

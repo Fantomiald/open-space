@@ -43,7 +43,8 @@ words! { enum Language { Fr = "fr", En = "en" } }
 words! { enum TimeFormat { Auto = "auto", H24 = "24h", H12 = "12h" } }
 words! {
     enum WindowStyle {
-        Classic = "classic", Light = "light", Terminal = "terminal", Catppuccin = "catppuccin", Dracula = "dracula", Tokyonight = "tokyonight", Nord = "nord",
+        Classic = "classic", Light = "light", Githublight = "githublight", Latte = "latte", Dawn = "dawn", Gruvboxlight = "gruvboxlight",
+        Terminal = "terminal", Catppuccin = "catppuccin", Dracula = "dracula", Tokyonight = "tokyonight", Nord = "nord",
         Gruvbox = "gruvbox", Rosepine = "rosepine", Nightowl = "nightowl", Onedark = "onedark", Github = "github", Monokai = "monokai", Hacker = "hacker", Custom = "custom",
     }
 }
@@ -250,6 +251,17 @@ pub struct SavedStyle {
     pub id: String,
     pub name: String,
     pub colors: CustomStyle,
+}
+
+// ── What is behind Snowkite (shared/wallpapers.ts) ──────────────────────────
+
+words! { enum WallpaperVersion { Auto = "auto", Light = "light", Dark = "dark" } }
+
+/// A picture of the user's.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SavedWallpaper {
+    pub id: String,
+    pub name: String,
 }
 
 // ── Dashboards (shared/dashboards.ts, dashboard-grid.ts) ────────────────────
@@ -643,6 +655,14 @@ preferences! {
         custom_style_id: String,
         // by [`WindowStyle`]
         style_overrides: Record<CustomStyle>,
+        // one of those Snowkite comes with, one of the user's, or ''
+        wallpaper: String,
+        wallpapers: Vec<SavedWallpaper>,
+        wallpaper_version: WallpaperVersion,
+        // in percent; absent: 100
+        panel_opacity: Num,
+        // the mod shown in the banner, or '' for the one of `banner`
+        banner_mod: String,
         dashboards: Vec<Dashboard>,
         list_sections: ListSections,
         tag_rules: TagRules,

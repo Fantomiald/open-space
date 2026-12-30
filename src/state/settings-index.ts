@@ -25,7 +25,7 @@ export function typedNumber(text: string, { min, max, fallback, before, current 
 export const ROWS: Readonly<Record<SettingRow, SettingsSection>> = {
   language: 'general', timeFormat: 'general', sendKey: 'general', copyOnSelect: 'general', nextAfterAnswer: 'general', notifyAsks: 'general', notifyDone: 'general', notifyErrors: 'general',
   notifications: 'general', sound: 'general', pushPhone: 'general', absenceRecap: 'general', keepAwake: 'general', lidAwake: 'general', confirmQuit: 'general', terminalMode: 'general', terminal: 'general',
-  windowStyle: 'office', threadFont: 'office', threadSize: 'office', threadWidth: 'office', terminalThread: 'office', timestamps: 'office', turnDuration: 'office', detailedActions: 'office',
+  windowStyle: 'office', wallpaper: 'office', wallpaperVersion: 'office', panelOpacity: 'office', threadFont: 'office', threadSize: 'office', threadWidth: 'office', terminalThread: 'office', timestamps: 'office', turnDuration: 'office', detailedActions: 'office',
   sessionLayout: 'office', tabsBySection: 'office', quietTabs: 'office', restoreTabs: 'office', reduceMotion: 'office', aquarium: 'office', bannerPlace: 'office',
   model: 'sessions', effort: 'sessions', permissions: 'sessions', agentNote: 'sessions', maxLive: 'sessions', resumeWork: 'sessions', keepCheckpoints: 'sessions', pipelineNews: 'sessions',
   accountsBrowser: 'browser', keptSites: 'browser', autoPip: 'browser', agentCursor: 'browser', computerApps: 'browser',
@@ -60,7 +60,7 @@ const PHONE = 'phone';
 type RowNeed = { set: keyof Preferences } | { send: ClientMessage['t'] } | typeof DESKTOP | typeof PHONE | null;
 const CLAUDE = { set: 'claude' } as const;
 const ROW_NEEDS: Readonly<Record<SettingRow, RowNeed>> = {
-  language: { set: 'language' }, timeFormat: { set: 'timeFormat' }, reduceMotion: { set: 'reduceMotion' }, windowStyle: { set: 'windowStyle' }, threadFont: { set: 'threadFont' }, terminalThread: { set: 'terminalThread' },
+  language: { set: 'language' }, timeFormat: { set: 'timeFormat' }, reduceMotion: { set: 'reduceMotion' }, windowStyle: { set: 'windowStyle' }, wallpaper: { set: 'wallpaper' }, wallpaperVersion: { set: 'wallpaperVersion' }, panelOpacity: { set: 'panelOpacity' }, threadFont: { set: 'threadFont' }, terminalThread: { set: 'terminalThread' },
   aquarium: { set: 'aquarium' }, bannerPlace: { set: 'bannerPlace' }, sound: null, notifications: { set: 'notifications' }, pushPhone: PHONE, terminal: { set: 'terminal' }, timestamps: { set: 'timestamps' },
   turnDuration: { set: 'turnDuration' }, detailedActions: { set: 'detailedActions' }, copyOnSelect: { set: 'copyOnSelect' },
   sessionLayout: { set: 'sessionLayout' }, tabsBySection: { set: 'tabsBySection' }, quietTabs: { set: 'quietTabs' }, restoreTabs: { set: 'restoreTabs' }, nextAfterAnswer: { set: 'nextAfterAnswer' },

@@ -58,6 +58,7 @@ pub mod teams;
 pub mod tools;
 pub mod triggers;
 pub mod usage;
+pub mod wallpapers;
 pub mod worktrees;
 
 /// A name usable as an environment variable: `^[A-Za-z_][A-Za-z0-9_]{0,99}$` (`isSecretName`, shared/secrets.ts).

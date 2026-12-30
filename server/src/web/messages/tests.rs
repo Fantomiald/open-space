@@ -200,6 +200,10 @@ fn takes_a_background_session() {
 #[test]
 fn takes_a_background_mod() {
     kept(json!({ "t": "createMod", "text": "x", "background": true }));
+    kept(json!({ "t": "createMod", "text": "x", "banner": true }));
+    kept(json!({ "t": "changeMod", "id": "sales", "text": "bigger" }));
+    refused(json!({ "t": "changeMod", "id": "../sales", "text": "bigger" }));
+    refused(json!({ "t": "changeMod", "id": "sales", "text": " " }));
     gives(json!({ "t": "createMod", "text": "x", "background": "yes" }), json!({ "t": "createMod", "text": "x" }));
 }
 

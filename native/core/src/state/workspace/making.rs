@@ -54,7 +54,7 @@ pub struct Made<'a> {
 pub fn making_of<'a>(one: &Mod, sessions: &'a [Session], now: f64) -> Option<Made<'a>> {
     let making = one.making.as_ref().filter(|_| one.draft)?;
     let step = if making.written { 2 } else { usize::from(!one.description.is_empty()) };
-    let Some(session) = sessions.iter().filter(|each| each.machine.is_none() && each.cwd == one.folder).max_by(|a, b| a.created_at.total_cmp(&b.created_at)) else {
+    let Some(session) = writer_of(one, sessions) else {
         return (now - making.at < STARTING_MS).then_some(Made { step, state: Progress::Working, session: None });
     };
     let state = match session.state {
@@ -63,6 +63,20 @@ pub fn making_of<'a>(one: &Mod, sessions: &'a [Session], now: f64) -> Option<Mad
         _ => Progress::Stopped,
     };
     (state != Progress::Stopped || now - making.at < SHOWN_AFTER_STOP_MS).then_some(Made { step, state, session: Some(session) })
+}
+
+/// The agent of a mod: the last one opened in its folder, on this computer.
+pub fn writer_of<'a>(one: &Mod, sessions: &'a [Session]) -> Option<&'a Session> {
+    sessions.iter().filter(|each| each.machine.is_none() && each.cwd == one.folder).max_by(|a, b| a.created_at.total_cmp(&b.created_at))
+}
+
+/// Whether a change `asked` of a mod at this instant is still being made (`src/state/banner-studio.ts`).
+pub fn is_changing(asked: Option<f64>, writer: Option<&Session>, now: f64) -> bool {
+    if writer.is_some_and(is_running) {
+        return true;
+    }
+    let Some(asked) = asked.filter(|asked| writer.is_none_or(|writer| writer.state_since < *asked)) else { return false };
+    now - asked < STARTING_MS
 }
 
 /// How long the mods made before took, in milliseconds: the one in the middle.

@@ -289,7 +289,15 @@ fn changes_how_the_threads_look_once_allowed() {
 /// never changes the settings a phone does not show
 #[test]
 fn never_changes_what_a_phone_does_not_show() {
-    for preferences in [json!({ "copyOnSelect": true }), json!({ "aquarium": false }), json!({ "reduceMotion": true }), json!({ "autoPip": false })] {
+    for preferences in [
+        json!({ "copyOnSelect": true }),
+        json!({ "aquarium": false }),
+        json!({ "reduceMotion": true }),
+        json!({ "autoPip": false }),
+        json!({ "wallpaper": "halo" }),
+        json!({ "wallpapers": [] }),
+        json!({ "panelOpacity": 0 }),
+    ] {
         assert!(!may(&preferences_message(preferences.clone()), &ALL), "{preferences}");
     }
 }

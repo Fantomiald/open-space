@@ -946,6 +946,251 @@
   "update_settings: refused": [
    "The setting \"roots\" cannot be changed from here."
   ],
+  "save_style: good": [
+   {
+    "indented": {
+     "id": "<style>",
+     "shown": true
+    }
+   }
+  ],
+  "save_style: refused": [
+   "The six colours bg, surface, border, text, muted and accent are needed, as #rrggbb."
+  ],
+  "add_wallpaper: good": [
+   {
+    "indented": {
+     "id": "c414cd0e204de974.png",
+     "shown": true
+    }
+   }
+  ],
+  "add_wallpaper: refused": [
+   "Give the full path of a PNG, JPG or WebP picture of this computer, 30 MB at most."
+  ],
+  "update_settings: refused, a value of the look": [
+   "Value refused for panelOpacity, nothing changed."
+  ],
+  "get_settings: good, with a look of the user’s own": [
+   {
+    "indented": {
+     "language": "en",
+     "notifications": false,
+     "autoTag": false,
+     "autoTagRule": "",
+     "gitSuggest": true,
+     "gitStyle": "repo",
+     "gitRule": "",
+     "gitPullRule": "",
+     "gitReview": true,
+     "gitMerge": "",
+     "savedTags": [
+      {
+       "name": "plan",
+       "hint": ""
+      },
+      {
+       "name": "To MEP",
+       "hint": ""
+      },
+      {
+       "name": "To staging",
+       "hint": ""
+      },
+      {
+       "name": "Done",
+       "hint": ""
+      },
+      {
+       "name": "In progress",
+       "hint": ""
+      }
+     ],
+     "autoTagFallback": "suggest",
+     "sectionsByTag": true,
+     "sessionLayout": "windows",
+     "tabsBySection": true,
+     "quietTabs": 0,
+     "restoreTabs": true,
+     "pipelineNews": true,
+     "absenceRecap": true,
+     "remoteByDefault": false,
+     "model": "",
+     "effort": "",
+     "idleCompact": 0,
+     "timeFormat": "auto",
+     "timestamps": true,
+     "turnDuration": true,
+     "detailedActions": false,
+     "reduceMotion": false,
+     "windowStyle": "custom",
+     "threadFont": "ui",
+     "terminalThread": false,
+     "aquarium": true,
+     "copyOnSelect": false,
+     "promptSuggestions": true,
+     "isolate": "busy",
+     "autoPip": true,
+     "agentCursor": true,
+     "defaultAccount": "",
+     "accountFallback": true,
+     "automataAccount": "",
+     "automataPaused": false,
+     "tagRules": {
+      "rules": [],
+      "status": {
+       "on": true,
+       "repos": [],
+       "rows": [
+        {
+         "id": "<status 0>",
+         "on": true,
+         "when": [
+          {
+           "kind": "pr",
+           "state": "open",
+           "target": "main"
+          }
+         ],
+         "actions": [
+          {
+           "kind": "add",
+           "value": "To MEP"
+          },
+          {
+           "kind": "section",
+           "value": "To MEP"
+          }
+         ]
+        },
+        {
+         "id": "<status 1>",
+         "on": true,
+         "when": [
+          {
+           "kind": "pr",
+           "state": "open",
+           "target": "staging"
+          }
+         ],
+         "actions": [
+          {
+           "kind": "add",
+           "value": "To staging"
+          },
+          {
+           "kind": "section",
+           "value": "To staging"
+          }
+         ]
+        },
+        {
+         "id": "<status 2>",
+         "on": true,
+         "when": [
+          {
+           "kind": "pr",
+           "state": "merged",
+           "target": "any"
+          }
+         ],
+         "actions": [
+          {
+           "kind": "add",
+           "value": "Done"
+          },
+          {
+           "kind": "section",
+           "value": "Done"
+          }
+         ]
+        },
+        {
+         "id": "<status 3>",
+         "on": true,
+         "when": [
+          {
+           "kind": "pr",
+           "state": "none",
+           "target": "any"
+          }
+         ],
+         "actions": [
+          {
+           "kind": "add",
+           "value": "In progress"
+          },
+          {
+           "kind": "section",
+           "value": "In progress"
+          }
+         ]
+        }
+       ]
+      }
+     },
+     "maxLive": 12,
+     "notifyAsks": true,
+     "notifyDone": true,
+     "notifyErrors": true,
+     "keepAwake": true,
+     "sendKey": "enter",
+     "threadSize": "medium",
+     "threadWidth": "full",
+     "banner": "aquarium",
+     "bannerPlace": "bottom",
+     "customStyleId": "<style>",
+     "wallpaper": "c414cd0e204de974.png",
+     "panelOpacity": 60,
+     "gitModel": "haiku",
+     "gitDraft": false,
+     "branchPrefix": "os/",
+     "cleanWorktreesDays": 7,
+     "cleanCaches": true,
+     "customStyles": [
+      {
+       "id": "<style>",
+       "name": "Pink",
+       "colors": {
+        "bg": "#ffd9e8",
+        "surface": "#fff5f9",
+        "border": "#ffc2d9",
+        "text": "#5a2338",
+        "muted": "#a05a78",
+        "accent": "#e8437f"
+       }
+      }
+     ],
+     "wallpapers": [
+      {
+       "id": "c414cd0e204de974.png",
+       "name": "bows"
+      }
+     ],
+     "places": {
+      "max": 12,
+      "forRuns": 10,
+      "live": 0,
+      "setBy": "settings"
+     }
+    }
+   }
+  ],
+  "delete_wallpaper: good": [
+   "Deleted."
+  ],
+  "delete_wallpaper: refused": [
+   "Unknown wallpaper. The wallpapers: ."
+  ],
+  "delete_style: good": [
+   "Deleted."
+  ],
+  "delete_style: refused": [
+   "Unknown style. The styles: ."
+  ],
+  "save_style: refused, a bot": [
+   "Unknown tool: save_style"
+  ],
   "create_mod: good": [
    {
     "indented": {

@@ -6,11 +6,12 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use shared::accounts::mods::tool_of_mod;
-use shared::types::{ClientMessage, Forge, Hello, Language, ModInfo, OwnMessage, Record, Secret, SessionOptions, SpawnedPolicy, VaultScope, WorkFailure, WorkItem};
+use shared::types::{ClientMessage, Forge, Hello, Language, ModInfo, OwnMessage, Record, Secret, SessionOptions, SessionState, SpawnedPolicy, VaultScope, WorkFailure, WorkItem};
 use tokio::task::spawn_local;
 
 use super::{Area, Asker};
 use crate::app::hub::{Hub, Page};
+use crate::automation::watch::session_agent::from_automation;
 use crate::base::json;
 use crate::base::json::{Json, Value};
 use crate::files::explorer::trash::move_to_trash;
@@ -20,7 +21,7 @@ use crate::git::changes::work::placed;
 use crate::i18n::st;
 use crate::keys::vault::ShelfKind;
 use crate::mods::services::{Connected, Deps, Gh, Kept, ServiceError, call_service};
-use crate::mods::{ModsOptions, mods_folder};
+use crate::mods::{ModKind, ModsOptions, mods_folder};
 use crate::sessions::manager::{Refused, SessionManager, Started};
 use crate::tools::http::Web;
 use crate::web::http::sides;
@@ -229,19 +230,49 @@ impl Mods {
     }
 
     /// A mod and the session that writes it, for the page and the MCP tools.
-    pub async fn make_mod(&self, request: &str, background: bool, by_run: Option<&str>) -> Result<(ModInfo, String), String> {
+    pub async fn make_mod(&self, request: &str, kind: ModKind, background: bool, by_run: Option<&str>) -> Result<(ModInfo, String), String> {
         let app = self.hub.app().ok_or_else(|| "the app is stopping".to_owned())?;
-        let made = self.mods()?.create(request).map_err(|error| error.to_string())?;
+        let made = self.mods()?.create(request, kind).map_err(|error| error.to_string())?;
         let started = Started {
             afterwards: background.then_some(SpawnedPolicy::Hide),
             from_run: by_run.is_some(),
             run: by_run.and_then(|session| app.sessions.manager.run_of(session)),
             ..Started::default()
         };
-        match app.sessions.start_session(options(made.folder.clone(), (st().mods.request)(request)), started).await {
+        let words = &st().mods;
+        let asked = match kind {
+            ModKind::Window => (words.request)(request),
+            ModKind::Banner => (words.banner)(request),
+        };
+        match app.sessions.start_session(options(made.folder.clone(), asked), started).await {
             Ok((session, _)) => Ok((made, session.id)),
             Err(Refused::Said(why)) => Err(why),
             Err(Refused::TrustNeeded { cwd, code }) => Err((st().trust.entry)(&cwd, &format!("{code:?}"))),
+        }
+    }
+
+    /// The change asked of a mod: to its open session, else to a new one in its folder.
+    pub async fn change_mod(&self, id: &str, request: &str, background: bool, by_run: Option<&str>) -> Result<Option<String>, String> {
+        let app = self.hub.app().ok_or_else(|| "the app is stopping".to_owned())?;
+        let Some(found) = self.mods()?.list().into_iter().find(|each| each.id == id) else { return Ok(None) };
+        let manager = &app.sessions.manager;
+        let words = (st().mods.change)(request);
+        // what a run asks never goes into a session of the user's: it would act there as the user
+        let open =
+            manager.list().into_iter().find(|session| session.cwd == found.folder && session.state != SessionState::Closed && (by_run.is_none() || from_automation(Some(session))));
+        if let Some(open) = open {
+            return manager.send(&open.id, &words, Vec::new(), Vec::new(), false).map(|()| Some(open.id));
+        }
+        let started = Started {
+            afterwards: background.then_some(SpawnedPolicy::Hide),
+            from_run: by_run.is_some(),
+            run: by_run.and_then(|session| manager.run_of(session)),
+            ..Started::default()
+        };
+        match manager.create(options(found.folder, words), started).await {
+            Ok(session) => Ok(Some(session.id)),
+            Err(Refused::TrustNeeded { cwd, .. }) => Err((st().triggers.trust_needed)(&cwd)),
+            Err(Refused::Said(why)) => Err(why),
         }
     }
 }
@@ -314,10 +345,12 @@ impl Area for Mods {
     async fn handle(&self, message: ClientMessage, from: &Asker) -> Result<Option<ClientMessage>, String> {
         use ClientMessage as M;
         match message {
-            M::CreateMod { text, background } => {
-                let (made, session_id) = self.make_mod(&text, background, None).await?;
+            M::CreateMod { text, background, banner } => {
+                let kind = if banner { ModKind::Banner } else { ModKind::Window };
+                let (made, session_id) = self.make_mod(&text, kind, background, None).await?;
                 self.hub.send(&from.page, OwnMessage::ModCreated { id: made.id, session_id });
             }
+            M::ChangeMod { id, text } => drop(self.change_mod(&id, &text, true, None).await?),
             M::InstallMod { entry, another } => drop(self.install_mod(&entry, another)?),
             M::UpdateMod { id } => drop(self.mods()?.update(&id, &self.language()).map_err(|error| error.to_string())?),
             M::DeleteMod { id } => {

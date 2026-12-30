@@ -317,6 +317,7 @@ pub fn read_manifest(raw: &Value, folder: &str) -> ModManifest {
         catalog: origin(given("catalog")),
         connection,
         files: files(given("files")),
+        banner: given("banner") == Some(&Value::Bool(true)),
     }
 }
 
@@ -404,6 +405,7 @@ mod tests {
         assert_eq!(read.width.0, MOD_WIDTH.max);
         assert_eq!(read.height.0, MOD_HEIGHT.min);
         assert!(read.draft);
+        assert!(read_manifest(&json!({ "banner": true }), "x").banner && !read_manifest(&json!({ "banner": 1 }), "x").banner);
         assert_eq!(read_manifest(&json!({ "icon": "chart", "width": "300" }), "x").width.0, MOD_WIDTH.initial, "a size as text is not a size");
     }
 

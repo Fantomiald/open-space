@@ -12,7 +12,7 @@ import { notHidden } from '../state/teams.ts';
 import { RestartButton } from './AppUpdateAction.tsx';
 import { SignInButton } from './AccountAction.tsx';
 import { accountName } from './Accounts.tsx';
-import { AlertIcon, DownloadIcon, PhoneIcon } from './Icons.tsx';
+import { AlertIcon, DownloadIcon, PhoneIcon, SparklesIcon } from './Icons.tsx';
 import { LimitQuestionCard } from './LimitQuestion.tsx';
 import { NoticeCard } from './NoticeCard.tsx';
 import { readStar, saveStar, StarCard } from './StarPrompt.tsx';
@@ -29,6 +29,7 @@ export function NoticeCards() {
   const devices = useSessions((s) => s.devices.devices.length);
   const limitQuestions = useSessions((s) => s.limitQuestions);
   const accounts = useSessions((s) => s.accounts);
+  const banner = useSessions((s) => s.mods?.find((mod) => mod.id === s.bannerReady) ?? null);
   const phone = usePhone();
   const [star, setStar] = useState(() => saveStar(withDay(readStar(), Date.now())));
   const [updateDismissed, setUpdateDismissed] = useState(() => readPreference(UPDATE_KEY, ''));
@@ -81,6 +82,17 @@ export function NoticeCards() {
     );
   }
   if (shown === 'limit' && limit) return <LimitQuestionCard key={limit.question.id} line={limit} />;
+  if (banner) {
+    const words = t.settings.bannerStudio;
+    const { openBannerStudio, openSettings, setPreferences } = useSessions.getState();
+    const later = () => useSessions.setState({ bannerReady: null });
+    return (
+      <NoticeCard key={banner.id} icon={<SparklesIcon />} title={words.ready} text={banner.name} close={t.settings.close} onClose={later}>
+        <button type="button" className="cp-button" data-variant="primary" onClick={() => { setPreferences({ aquarium: true, bannerMod: banner.id }); later(); }}>{words.show}</button>
+        <button type="button" className="cp-button" onClick={() => { openSettings(true, 'office', 'aquarium'); openBannerStudio(banner.id); }}>{words.editShort}</button>
+      </NoticeCard>
+    );
+  }
   if (shown === 'update' && ready) {
     const words = t.common.appCard;
     return (
