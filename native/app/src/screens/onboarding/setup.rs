@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use snowkite_core::help::format::without_trailing_separator;
 use snowkite_core::protocol::{ClientMessage, Isolate, Language, Message, PermissionMode, Preferences, parse};
 use snowkite_core::rules::app_preferences::AppPreferences;
-use snowkite_core::rules::paths::is_full_path;
+use snowkite_core::rules::paths::{expand_home_path, is_full_path};
 use snowkite_core::rules::providers::{AskMode, agent_clis, ask_modes, is_built_in, provider_order};
 use snowkite_core::state::accounts::agents::agent_name;
 use snowkite_core::state::accounts::catalog::{AgentOffer, OfferState, agent_offers, catalog_agent, with_agent};
@@ -189,6 +189,8 @@ pub struct Setup {
     pub catalog: bool,
     pub typing: bool,
     pub failed: bool,
+    /// what was typed is no folder of this computer
+    pub missing: bool,
     pub path: TextEdit,
     pub allowed: bool,
     /// the last button was pressed, then its settings sent
@@ -703,15 +705,21 @@ pub fn unpicked(app: &mut Snowkite, tx: &mut Tx) {
 
 pub fn add_typed(app: &mut Snowkite, tx: &mut Tx) {
     let typed = app.onboarding.setup.path.text.trim().to_owned();
+    if typed.is_empty() {
+        return;
+    }
     let folder = without_trailing_separator(&typed);
-    if is_full_path(folder) {
+    let home = std::env::home_dir().unwrap_or_default();
+    if is_full_path(folder) && Path::new(&expand_home_path(folder, &home.to_string_lossy())).is_dir() {
         add_folder(app, folder, tx);
         stop_typing(app, tx);
+    } else {
+        app.onboarding.setup.missing = true;
     }
 }
 
 pub fn stop_typing(app: &mut Snowkite, tx: &mut Tx) {
-    app.onboarding.setup.typing = false;
+    (app.onboarding.setup.typing, app.onboarding.setup.missing) = (false, false);
     app.onboarding.setup.path.clear();
     tx.focus(STAGE, false);
 }

@@ -379,9 +379,45 @@ fn a_folder_is_picked_or_typed_when_the_picker_does_not_open() {
     for _ in 0..4 {
         desk.key(Key::Backspace);
     }
-    desk.types("/srv/work/");
+    let typed = Folder::new("typed");
+    desk.types(&format!("{}/", typed.0.display()));
     desk.key(Key::Enter);
-    assert!(!desk.shows("setup-path") && desk.says("/srv/work") && desk.says(TITLES[1]));
+    assert!(!desk.shows("setup-path") && desk.says(&typed.0.display().to_string()) && desk.says(TITLES[1]));
+}
+
+#[test]
+fn a_typed_path_that_is_no_folder_stays_in_the_field_and_is_said() {
+    let line = "There is no folder at this path.";
+    let mut desk = Desk::ready(None);
+    desk.key(Key::Enter);
+    let folder = Folder::new("missing");
+    let file = folder.0.join("file");
+    std::fs::write(&file, "").expect("a file");
+    desk.rt.update(super::setup::unpicked);
+    desk.frame();
+    for wrong in [folder.0.join("nowhere"), file] {
+        let wrong = wrong.display().to_string();
+        desk.rt.update(|app, _| app.onboarding.setup.path.clear());
+        desk.click("setup-path");
+        desk.types(&wrong);
+        desk.key(Key::Enter);
+        assert!(desk.shows("setup-path") && desk.says(line), "{wrong}");
+        let mut kept = None;
+        desk.rt.update(|app, _| kept = Some((app.onboarding.setup.path.text.clone(), app.onboarding.setup.draft.clone().expect("a draft").added)));
+        assert_eq!(kept, Some((wrong, vec![])));
+    }
+    desk.key(Key::Escape);
+    assert!(!desk.shows("setup-path") && !desk.says(line), "left with the field");
+    desk.rt.update(super::setup::unpicked);
+    desk.frame();
+    desk.click("setup-path");
+    desk.types("/nowhere/at/all");
+    desk.key(Key::Enter);
+    assert!(desk.says(line));
+    desk.rt.update(|app, _| app.onboarding.setup.path.clear());
+    desk.types(&folder.0.display().to_string());
+    desk.key(Key::Enter);
+    assert!(!desk.shows("setup-path") && !desk.says(line));
 }
 
 #[test]

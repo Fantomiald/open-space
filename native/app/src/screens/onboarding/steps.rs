@@ -653,6 +653,10 @@ impl Draw<'_> {
         if setup.failed {
             card = card.child(note(words.browse_failed).role("alert"));
         }
+        if setup.missing {
+            let french = snowkite_core::words::language() == "fr";
+            card = card.child(note(if french { "Il n’y a pas de dossier à ce chemin." } else { "There is no folder at this path." }).role("alert"));
+        }
         let why = self.facts.roots.is_empty().then(|| said(words.need_one, HINT, c.text_muted).wrap().align(Align::Center).pt(14.0).role("status"));
         col().child(head).child(card).children(why)
     }
