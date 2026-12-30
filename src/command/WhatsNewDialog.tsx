@@ -4,7 +4,7 @@ import { readPreference, writePreference } from '../lib/preferences.ts';
 import { dashboardsShown } from '../state/dashboards-shown.ts';
 import { useSessions } from '../state/sessions.ts';
 import { captureOf, type MinorNotes, parseChangelog, releaseToShow, type Release } from '../state/whats-new.ts';
-import { BackIcon, ChevronRightIcon, CloseIcon, ColumnsIcon, ExternalLinkIcon, MessageIcon, MicIcon, SettingsIcon, SlashCommandIcon } from './Icons.tsx';
+import { BackIcon, ChevronRightIcon, CloseIcon, ExternalLinkIcon, PlayIcon, PointIcon, PullRequestIcon, SearchIcon, TerminalIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { REPOSITORY } from './SettingsDialog.tsx';
 
@@ -16,13 +16,13 @@ type Action = 'automata' | 'tools' | 'mods' | 'settings' | 'dashboards' | 'keys'
 interface Item { id: string; icon: ComponentType; action?: Action }
 
 const LOOKS: Record<Release, { items: readonly Item[] }> = {
-  '3.0': {
+  '3.1': {
     items: [
-      { id: 'native', icon: ColumnsIcon },
-      { id: 'dictation', icon: MicIcon, action: 'shortcuts' },
-      { id: 'list', icon: MessageIcon },
-      { id: 'prompts', icon: SlashCommandIcon },
-      { id: 'settings', icon: SettingsIcon },
+      { id: 'element', icon: PointIcon },
+      { id: 'resume', icon: PlayIcon },
+      { id: 'forges', icon: PullRequestIcon, action: 'mods' },
+      { id: 'servers', icon: TerminalIcon },
+      { id: 'files', icon: SearchIcon },
     ],
   },
 };

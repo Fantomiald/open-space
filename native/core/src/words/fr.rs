@@ -4450,24 +4450,28 @@ pub static FR: Dictionary = Dictionary {
             close: "Fermer",
             reopen: "Voir les nouveautés",
             releases: ShowcaseWhatsNewReleases {
-                _3_0: ShowcaseWhatsNewReleases30 {
-                    title: "Snowkite, refait en Rust",
-                    items: ShowcaseWhatsNewReleases30Items {
-                        native: ShowcaseWhatsNewReleases30ItemsNative {
-                            title: "L’app réécrite en Rust",
-                            text: "Atrium devient Snowkite, et l’app est réécrite: elle prend deux à trois fois moins de mémoire et ne se fige plus. Tes sessions, tes réglages et tes clés te suivent.",
+                _3_1: ShowcaseWhatsNewReleases31 {
+                    title: "Montre à l’agent ce que tu veux changer",
+                    items: ShowcaseWhatsNewReleases31Items {
+                        element: ShowcaseWhatsNewReleases31ItemsElement {
+                            title: "Un élément de la page dans ton message",
+                            text: "Dans le navigateur d’une session, clique sur un élément de ta page: l’agent reçoit sa capture et sa description, et tu lui dis quoi changer.",
                         },
-                        dictation: ShowcaseWhatsNewReleases30ItemsDictation {
-                            title: "La dictée sur ton ordinateur",
-                            text: "Parle dans un message, une nouvelle session ou une réponse: le texte s’écrit pendant que tu parles, et ta voix reste chez toi. ⌘D, ou Ctrl+D, la lance.",
+                        resume: ShowcaseWhatsNewReleases31ItemsResume {
+                            title: "Le travail coupé reprend",
+                            text: "Snowkite s’est arrêté en plein travail? Au lancement suivant, tes sessions et tes pipelines continuent.",
                         },
-                        list: ShowcaseWhatsNewReleases30ItemsList {
-                            title: "Réponds depuis la liste",
-                            text: "Survole une session qui te pose une question ou demande une autorisation, et réponds sans l’ouvrir. Chaque ligne dit où elle en est.",
+                        forges: ShowcaseWhatsNewReleases31ItemsForges {
+                            title: "GitHub et GitLab en mods",
+                            text: "Ce qui t’attend dans tous tes dépôts: pull requests à relire, les tiennes et tes issues. Une session s’ouvre dans le bon dossier.",
                         },
-                        settings: ShowcaseWhatsNewReleases30ItemsSettings {
-                            title: "Des réglages plus clairs",
-                            text: "Chaque page est refaite, et À propos met à jour tous tes agents.",
+                        servers: ShowcaseWhatsNewReleases31ItemsServers {
+                            title: "Tes serveurs sous les yeux",
+                            text: "Chaque serveur lancé par une session montre son port, et se coupe d’un clic. Lance les commandes du projet depuis Outils.",
+                        },
+                        files: ShowcaseWhatsNewReleases31ItemsFiles {
+                            title: "Trouve et compare plus vite",
+                            text: "Ouvre un fichier par son nom, cherche dans tout le projet ou le terminal, et compare en deux colonnes.",
                         },
                     },
                 },

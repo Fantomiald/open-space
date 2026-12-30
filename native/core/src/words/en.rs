@@ -4368,22 +4368,29 @@ pub static EN: Dictionary = Dictionary {
             close: "Close",
             reopen: "See what’s new",
             releases: ShowcaseWhatsNewReleases {
-                _3_0: ShowcaseWhatsNewReleases30 {
-                    title: "Snowkite, rebuilt in Rust",
-                    items: ShowcaseWhatsNewReleases30Items {
-                        native: ShowcaseWhatsNewReleases30ItemsNative {
-                            title: "The app rewritten in Rust",
-                            text: "Atrium becomes Snowkite, and the app is rewritten: it takes two to three times less memory and no longer freezes. Your sessions, settings and keys come with you.",
+                _3_1: ShowcaseWhatsNewReleases31 {
+                    title: "Show the agent what you want changed",
+                    items: ShowcaseWhatsNewReleases31Items {
+                        element: ShowcaseWhatsNewReleases31ItemsElement {
+                            title: "An element of the page in your message",
+                            text: "In a session’s browser, click an element of your page: the agent gets its picture and its description, and you say what to change.",
                         },
-                        dictation: ShowcaseWhatsNewReleases30ItemsDictation {
-                            title: "Dictation on your computer",
-                            text: "Speak in a message, a new session or an answer: the text is written as you talk, and your voice stays with you. ⌘D, or Ctrl+D, starts it.",
+                        resume: ShowcaseWhatsNewReleases31ItemsResume {
+                            title: "Work that was cut goes on",
+                            text: "Snowkite stopped in the middle of something? At the next start, your sessions and pipelines go on.",
                         },
-                        list: ShowcaseWhatsNewReleases30ItemsList {
-                            title: "Answer from the list",
-                            text: "Hover a session that has a question or needs your permission, and answer without opening it. Each row says where it is at.",
+                        forges: ShowcaseWhatsNewReleases31ItemsForges {
+                            title: "GitHub and GitLab as mods",
+                            text: "What waits for you in every repository: pull requests to review, your own, and your issues. A session opens in the right folder.",
                         },
-                        settings: ShowcaseWhatsNewReleases30ItemsSettings { title: "Clearer settings", text: "Every page is redone, and About updates all your agents." },
+                        servers: ShowcaseWhatsNewReleases31ItemsServers {
+                            title: "Your servers in sight",
+                            text: "Each server a session started shows its port, and stops in one click. Run the project’s commands from Tools.",
+                        },
+                        files: ShowcaseWhatsNewReleases31ItemsFiles {
+                            title: "Find and compare faster",
+                            text: "Open a file by its name, search the whole project or the terminal, and compare in two columns.",
+                        },
                     },
                 },
             },
