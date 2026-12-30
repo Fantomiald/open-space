@@ -139,7 +139,7 @@ pub(super) fn page(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         };
     }
     let side = if cx.window_width() > ROOMY { 416.0 } else { 352.0 };
-    body.child(main(cx)).children(inspected.map(|trigger| inspector::draw(&board, trigger, false).w(side).grow(0.0)))
+    body.child(main(cx)).children(inspected.map(|trigger| inspector::draw(&board, trigger, false).w(side).min_w(side).grow(0.0)))
 }
 
 fn head(board: &Board) -> El {
