@@ -172,7 +172,9 @@ export interface ToolConnection {
 export interface ConnectedTool { name: string; tool: string | null; logo?: string; connections: ToolConnection[] }
 
 /** `working`: the names Claude Code is adding or removing right now. */
-export interface ToolsState { servers: ToolServer[]; connected: ConnectedTool[]; working: string[] }
+export interface ToolsState { servers: ToolServer[]; connected: ConnectedTool[]; working: string[]; found?: FoundServer[] }
+/** A server an agent of this computer has in its own settings, that every agent could have. */
+export interface FoundServer { from: 'claude' | WorkerCli; name: string; kind: 'remote' | 'local'; tool: string | null; logo?: string }
 
 /** Who uses the tools: a Claude account, by its id, or another agent (agentRunner). */
 export type ToolRunner = string;

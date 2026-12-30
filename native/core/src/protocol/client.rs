@@ -697,6 +697,21 @@ pub enum ClientMessage {
     AddServer {
         name: String,
         url: Secret,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        key: Option<Secret>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        header: Option<String>,
+    },
+    AddCommand {
+        name: String,
+        command: Secret,
+    },
+    ShareProject {
+        root: String,
+    },
+    ImportServer {
+        from: String,
+        name: String,
     },
     Connection {
         id: String,

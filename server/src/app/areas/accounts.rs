@@ -541,7 +541,20 @@ impl Center {
             if self.worker.borrow().added_commands.get(&agent.id) != Some(&command) {
                 continue;
             }
-            if let Some(launch) = find_added_agent(&command, &env, node.as_deref()) {
+            if account_base(&agent.id).is_some() {
+                match self.account_launch(&agent.id, &env, node.as_deref()) {
+                    Ok(launch) => {
+                        self.put_launch(&agent.id, launch);
+                        found.push(agent.id);
+                    }
+                    Err(status) => {
+                        self.forget_agent(&agent.id);
+                        if let Some(status) = status {
+                            self.worker.borrow_mut().status.insert(agent.id, status);
+                        }
+                    }
+                }
+            } else if let Some(launch) = find_added_agent(&command, &env, node.as_deref()) {
                 self.put_launch(&agent.id, launch);
                 found.push(agent.id);
             } else {

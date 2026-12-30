@@ -28,6 +28,28 @@ export const isBuiltIn = (value: unknown): value is BuiltInCli => BUILT_IN_CLIS.
 export const isAddedCli = (value: unknown): value is AddedCli => value === 'custom' || (typeof value === 'string' && /^acp-[a-z0-9][a-z0-9-]{0,59}$/.test(value));
 export const isWorkerCli = (value: unknown): value is WorkerCli => isBuiltIn(value) || isAddedCli(value);
 
+/** How the accounts of an agent are added: signed in apart, or each with a key. */
+export type AccountKind = 'signIn' | 'key';
+/** None for an agent whose accounts cannot be told apart: OpenCode has one active account for the whole computer, and nothing is known of the others. */
+const ACCOUNT_KINDS: Partial<Record<string, AccountKind>> = { codex: 'signIn', kimi: 'signIn', 'acp-grok-build': 'signIn', gemini: 'key', 'acp-github-copilot-cli': 'key' };
+export const accountKind = (cli: string): AccountKind | null => ACCOUNT_KINDS[cli] ?? null;
+/** The agent another account of it runs (`acp-<agent>--<account>`); null for an agent that is not such an account. */
+export function accountBase(cli: string): WorkerCli | null {
+  const found = isAddedCli(cli) && /^acp-(.+?)--(.+)$/.exec(cli);
+  if (!found) return null;
+  const base: WorkerCli = isBuiltIn(found[1]) ? found[1] : `acp-${found[1]}`;
+  return accountKind(base) ? base : null;
+}
+/** The agent whose program, modes and colours `cli` has: itself, unless it is another account of one. */
+export const baseOf = (cli: WorkerCli): WorkerCli => accountBase(cli) ?? cli;
+/** An id for one more account of `base`, free in the list. */
+export function newAccountId(base: WorkerCli, agents: readonly AddedAgent[]): AddedCli {
+  let number = 2;
+  const id = (): AddedCli => `acp-${base.replace(/^acp-/, '')}--${number}`;
+  while (agents.some((agent) => agent.id === id())) number++;
+  return id();
+}
+
 export interface AddedAgent {
   id: AddedCli;
   name: string;

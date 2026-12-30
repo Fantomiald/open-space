@@ -1560,6 +1560,11 @@ pub static EN: ServerDictionary = ServerDictionary {
         taken: |name| format!("A server is already called {name}. Pick another name."),
         failed: "Claude Code could not make this change.",
         too_many: "Too many connections: remove one first.",
+        no_program: |program| format!("{program} was not found on this computer: install it, or give its full path."),
+        no_hello: |why| if why.is_empty() { "This server started but did not answer.".to_owned() } else { format!("This server did not start: {why}") },
+        bad_command: "This command cannot be run: a program and its arguments, with no pipe nor redirection.",
+        import_gone: |name| format!("{name} is no longer in this agent’s settings."),
+        no_variable: |name| format!("Its key is in the variable {name}, which Snowkite does not see: add this server by hand, with its key."),
         signed_out: |name| format!("Snowkite is no longer signed in to {name}. Tell the user to sign in again on the Tools page."),
         unreachable: |name| format!("{name} does not answer Snowkite. Try again in a moment."),
         back: ToolsBack {

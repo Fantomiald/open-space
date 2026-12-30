@@ -319,3 +319,8 @@
 {"t":"computerForget","bundleId":"com.example.app"}
 {"t":"preferences","preferences":{"gitSuggest":false,"gitStyle":"conventional","gitRule":"r","gitPullRule":"p","gitReview":false,"gitMerge":"","sessionLayout":"tabs","tabsBySection":false,"quietTabs":7,"restoreTabs":false,"nextAfterAnswer":true,"keepCheckpoints":false,"modSort":"name","railHidden":["mods"],"hiddenServers":{"":["linear"]},"toolUses":{"":{"linear":"off"},"agent:codex":{"linear":"0123456789abcdef"}},"toolLogos":{"mine":"data:image/png;base64,iVBORw0KGgo="}}}
 {"t":"preferences","preferences":{"gitMerge":"squash"}}
+{"t":"agentAccountKey","cli":"acp-gemini--2","key":"made-up"}
+{"t":"removeAgentAccount","cli":"acp-codex--2"}
+{"t":"addCommand","name":"notes","command":"npx -y notes"}
+{"t":"shareProject","root":"/home/sam/work/app"}
+{"t":"importServer","from":"codex","name":"notes"}

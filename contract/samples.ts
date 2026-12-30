@@ -601,7 +601,10 @@ const client = {
   terminalClose: [{ t: 'terminalClose', terminalId }],
   tools: [{ t: 'tools', again: true, list: true }, { t: 'tools' }],
   addTool: [{ t: 'addTool', tool: 'linear', account: 'work' }, { t: 'addTool', tool: 'linear' }],
-  addServer: [{ t: 'addServer', name: 'intranet', url: 'https://mcp.example.com/mcp' }],
+  addServer: [{ t: 'addServer', name: 'intranet', url: 'https://mcp.example.com/mcp', key: 'made-up', header: 'X-Api-Key' }, { t: 'addServer', name: 'intranet', url: 'https://mcp.example.com/mcp' }],
+  addCommand: [{ t: 'addCommand', name: 'notes', command: 'npx -y notes' }],
+  shareProject: [{ t: 'shareProject', root: cwd }],
+  importServer: [{ t: 'importServer', from: 'codex', name: 'notes' }],
   connection: [{ t: 'connection', id: connectionId, do: 'login' }, { t: 'connection', id: connectionId, do: 'cancel' }, { t: 'connection', id: connectionId, do: 'remove' }],
   nameConnection: [{ t: 'nameConnection', id: connectionId, label: 'Acme' }],
   removeServer: [{ t: 'removeServer', name: 'intranet' }],
@@ -785,8 +788,8 @@ const leanPrPilot: PrPilot = { ...barePrPilot, fix: { status: 'working', items: 
 
 const toolsState: Full<ToolsState> = {
   servers: [{ name: 'linear', kind: 'remote', tool: 'linear', logo: 'linear', keyed: true, accounts: { '': { status: null, busy: 'login', problem: 'noSignIn' } } }],
-  connected: [{ name: 'linear', tool: 'linear', logo: 'linear', connections: [{ id: connectionId, label: 'Acme', status: 'signedOut', problem: 'keyNeeded', place: 'example.com', waiting: { link: null } }] }],
-  working: ['intranet'],
+  connected: [{ name: 'linear', tool: 'linear', logo: 'linear', connections: [{ id: connectionId, label: 'Acme', status: 'signedOut', problem: 'keyNeeded', place: 'example.com', way: 'key', waiting: { link: null } }] }],
+  working: ['intranet'], found: [{ from: 'codex', name: 'notes', kind: 'local', tool: null, logo: 'notion' }],
 };
 const bareToolsState: Bare<ToolsState> = {
   servers: [{ name: 'intranet', kind: 'local', tool: null, accounts: { work: { status: 'connected' } } }],

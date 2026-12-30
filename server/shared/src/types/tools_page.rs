@@ -73,11 +73,24 @@ pub struct ConnectedTool {
     pub connections: Vec<ToolConnection>,
 }
 
+/// A server an agent of this computer has in its own settings, that every agent could have; `from`: "claude" or an agent.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FoundServer {
+    pub from: String,
+    pub name: String,
+    pub kind: ToolServerKind,
+    pub tool: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub logo: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ToolsState {
     pub servers: Vec<ToolServer>,
     pub connected: Vec<ConnectedTool>,
     pub working: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub found: Vec<FoundServer>,
 }
 
 words! { enum ModService { Jira = "jira", Linear = "linear", Sentry = "sentry", Github = "github", Gitlab = "gitlab" } }

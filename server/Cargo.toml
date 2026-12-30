@@ -112,6 +112,7 @@ agent-client-protocol-schema.workspace = true
 notify = "9"
 trash.workspace = true
 tar = "0.4"
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
 tempfile.workspace = true
 
 [target.'cfg(unix)'.dependencies]

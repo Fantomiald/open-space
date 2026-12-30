@@ -9,7 +9,7 @@ use super::{LoginStep, Secret};
 
 /// What `claude mcp get` says of a server on one account.
 pub use shared::types::ToolStatus;
-pub use shared::types::{ConnectionDo, ConnectionProblem, ToolProblem};
+pub use shared::types::{ConnectionDo, ConnectionProblem, ConnectionWay, FoundServer, ToolProblem, ToolServerKind};
 words!(ToolKind { Remote = "remote", Local = "local" });
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -75,4 +75,6 @@ pub struct ToolsState {
     pub connected: Vec<ConnectedTool>,
     /// the names Claude Code is adding or removing right now
     pub working: Vec<String>,
+    /// what the agents of this computer have in their own settings, that every agent could have
+    pub found: Vec<FoundServer>,
 }

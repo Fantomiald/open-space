@@ -153,7 +153,17 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
         "addTool" => {
             M::AddTool { tool: matching(&raw["tool"], |tool| ADDABLE_TOOLS.contains(&tool))?, account: optional(raw, "account", |account| matching(account, is_account_id))? }
         }
-        "addServer" => M::AddServer { name: server()?, url: server_url(&raw["url"])?.into() },
+        "addServer" => {
+            let key = optional(raw, "key", |key| trimmed(key, MAX_KEY))?.map(Into::into);
+            let header = optional(raw, "header", |header| matching(header, is_header_name))?;
+            M::AddServer { name: server()?, url: server_url(&raw["url"])?.into(), key, header }
+        }
+        "addCommand" => {
+            let command = trimmed(&raw["command"], MAX_CUSTOM_COMMAND).filter(|line| parse_custom_command(line).ok)?;
+            M::AddCommand { name: server()?, command: command.into() }
+        }
+        "shareProject" => M::ShareProject { root: filled(&raw["root"], 4096)? },
+        "importServer" => M::ImportServer { from: matching(&raw["from"], |from| from == "claude" || is_worker_cli(from))?, name: server()? },
         "connection" => M::Connection { id: connection()?, r#do: word::<ConnectionDo>(&raw["do"], &["login", "cancel", "remove"])? },
         "nameConnection" => M::NameConnection { id: connection()?, label: clean_label(raw["label"].as_str()?) },
         "removeServer" => M::RemoveServer { name: server()? },

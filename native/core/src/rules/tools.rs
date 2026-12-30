@@ -703,6 +703,7 @@ mod tests {
             servers: vec![server("my-jira", Some("atlassian")), server("figma", Some("figma"))],
             connected: vec![jira(vec![connection("acme"), connection("nova")])],
             working: vec![],
+            found: vec![],
         };
         let names = |runner: &str, claude: bool, given: ToolUses| servers_of(&state, runner, claude, Some(&given), None).into_iter().map(|one| one.name).collect::<Vec<_>>();
         assert_eq!(names("", true, ToolUses::new()), ["atlassian", "figma"]);

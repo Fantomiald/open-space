@@ -405,6 +405,9 @@
     "haltTeamRun": [
       "0 ffffffffffffffffffffffffffffffffffffffffffffffff"
     ],
+    "importServer": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
     "inspect": [
       "1 03f03f03f03f03f03f03f03fffffffffffffffffffffffff"
     ],

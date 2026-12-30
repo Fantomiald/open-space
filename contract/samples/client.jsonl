@@ -224,6 +224,9 @@
 {"t":"addTool","tool":"linear"}
 {"t":"addServer","name":"intranet","url":"https://mcp.example.com/mcp","key":"made-up","header":"X-Api-Key"}
 {"t":"addServer","name":"intranet","url":"https://mcp.example.com/mcp"}
+{"t":"addCommand","name":"notes","command":"npx -y notes"}
+{"t":"shareProject","root":"/home/sam/work/app"}
+{"t":"importServer","from":"codex","name":"notes"}
 {"t":"connection","id":"0123456789abcdef","do":"login"}
 {"t":"connection","id":"0123456789abcdef","do":"cancel"}
 {"t":"connection","id":"0123456789abcdef","do":"remove"}

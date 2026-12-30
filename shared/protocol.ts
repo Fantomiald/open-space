@@ -1173,7 +1173,13 @@ export type ClientMessage =
   | { t: 'tools'; again?: true; list?: true }
   /** signs in to a tool of the catalogue (shared/tools.ts), or to the user's own server by its address: a new connection each time (server/connections.ts); a `claudeOnly` tool is added to Claude Code instead, which signs `account` in */
   | { t: 'addTool'; tool: string; account?: string }
-  | { t: 'addServer'; name: string; url: string }
+  /** `key`: of a server that signs nobody in, in `header` (Authorization unless said) */
+  | { t: 'addServer'; name: string; url: string; key?: string; header?: string }
+  /** a program and its arguments, NAME=value words before it */
+  | { t: 'addCommand'; name: string; command: string }
+  /** writes the user's settings of a project in its snowkite.json */
+  | { t: 'shareProject'; root: string }
+  | { t: 'importServer'; from: 'claude' | WorkerCli; name: string }
   /** opens the browser again for a connection, stops waiting for it, or signs it out and forgets it */
   | { t: 'connection'; id: string; do: 'login' | 'cancel' | 'remove' }
   | { t: 'nameConnection'; id: string; label: string }
