@@ -20,7 +20,7 @@ use snowkite_core::state::teams::triggers::{RunStatus, run_status};
 use snowkite_core::words::t;
 
 use super::dialog;
-use crate::kit::{Button, Field, Tone, digits, frames, icon_button, ring};
+use crate::kit::{Button, Field, Tone, digits, equal_cells, frames, icon_button, ring};
 use crate::screens::decoration::ground::empty_in_halo;
 use crate::screens::shared::marks::{can, pull_request_mark, status_pin};
 use crate::theme::{Theme, sizes};
@@ -521,9 +521,7 @@ impl Page<'_> {
         let mut lines = col().w_full().pt(12.0).gap(8.0);
         let mut options = options.into_iter().peekable();
         while options.peek().is_some() {
-            let line: Vec<El> = options.by_ref().take(across).collect();
-            let missing = across - line.len();
-            lines = lines.child(row().w_full().gap(8.0).children(line).children((0..missing).map(|_| el().flex_basis(0.0).grow(1.0))));
+            lines = lines.child(row().w_full().gap(8.0).children(equal_cells(options.by_ref(), across)));
         }
         let hint = question.hint.as_ref().filter(|hint| !hint.is_empty()).map(|hint| self.hint(hint));
         let other = self.reply(id, key, words.other_answer, words.other_answer, None, give);
@@ -542,7 +540,7 @@ impl Page<'_> {
             spans.push(Span::new(from, said.len()).size(sizes::TEXT_2XS).weight(sizes::REGULAR).color(c.text_muted));
         }
         let name = rich(said, spans).font(MEDIUM).color(c.text).wrap_anywhere().w_full().a11y_hidden();
-        let body = col().key(key.to_owned()).flex_basis(0.0).grow(1.0).min_w(0.0).px(12.0).py(10.0).gap(2.0).radius(sizes::RADIUS_MD).fill(c.node).border(1.0, c.tint_3);
+        let body = col().key(key.to_owned()).min_w(0.0).px(12.0).py(10.0).gap(2.0).radius(sizes::RADIUS_MD).fill(c.node).border(1.0, c.tint_3);
         let body = body.child(name).children((!about.is_empty()).then(|| self.said(about, sizes::SMALL.lh(sizes::TEXT_XS * 1.4), c.text_muted).a11y_hidden()));
         let body = if held { body } else { body.cursor(Cursor::Pointer).hover_fill(c.tint_2) };
         headless::Button::new(ring(body, self.theme)).label(label.to_owned()).description(about.to_owned()).disabled(held).on_press(press).build()

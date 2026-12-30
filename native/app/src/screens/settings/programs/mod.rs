@@ -20,7 +20,7 @@ use snowkite_core::words::t;
 use crate::desktop::{files::open_link, update as updater};
 use crate::icons::marks::{agent_logo, snowkite};
 use crate::kit::shown::{Copied, copy_button, copyable};
-use crate::kit::{Button, Tone};
+use crate::kit::{Button, Tone, equal_cells};
 use crate::screens::accounts::agents::node_text;
 use crate::screens::settings::main::{
     self as settings,
@@ -173,9 +173,7 @@ fn group(id: &str, action: Option<El>, tiles: Vec<El>, cx: &Cx<Snowkite>, theme:
     let mut tiles = tiles.into_iter().peekable();
     let mut rows = vec![];
     while tiles.peek().is_some() {
-        let mut cells: Vec<El> = tiles.by_ref().take(across).collect();
-        cells.resize_with(across, el);
-        rows.push(row().w_full().gap(GAP).items_stretch().children(cells.into_iter().map(|cell| cell.grow(1.0).flex_basis(0.0).min_w(0.0))));
+        rows.push(row().w_full().gap(GAP).items_stretch().children(equal_cells(tiles.by_ref(), across)));
     }
     let list = col().key(key).w_full().gap(GAP).role("list").label(name).children(rows);
     col().key(format!("groups-{id}")).w_full().px(side(cx)).gap(12.0).role("group").label(name).child(title).child(list)

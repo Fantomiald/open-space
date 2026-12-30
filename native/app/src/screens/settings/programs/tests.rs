@@ -270,6 +270,15 @@ fn an_update_is_asked_followed_and_tried_again_from_the_keyboard() {
 }
 
 #[test]
+fn a_line_that_is_not_full_keeps_the_columns_of_the_others() {
+    let desk = four();
+    let tile = |cli: &str| desk.rt.elements().into_iter().find(|one| one.key.as_deref() == Some(&format!("program-{cli}"))).expect("a tile").rect;
+    let [claude, gemini, kimi] = ["claude", "gemini", "kimi"].map(tile);
+    assert!(gemini[1] == claude[1] && kimi[1] > claude[1], "three on the first line, one on the second: {claude:?} {gemini:?} {kimi:?}");
+    assert!((kimi[2] - claude[2]).abs() < 0.5, "{claude:?} {kimi:?}");
+}
+
+#[test]
 fn all_are_updated_at_once_only_when_two_or_more_wait() {
     let mut desk = four();
     desk.click("programs-update-all");

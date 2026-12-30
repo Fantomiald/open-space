@@ -11,7 +11,7 @@ use snowkite_core::words::{language, t};
 
 use super::{Making, ask, asked, looks_elsewhere, making};
 use crate::icons::tools::mod_logo;
-use crate::kit::{Button, Opt, Tone, digits, frames, icon_button, select};
+use crate::kit::{Button, Opt, Tone, digits, equal_cells, frames, icon_button, select};
 use crate::screens::menus::context_menu;
 use crate::screens::mods::connect::account_name;
 use crate::screens::rail::mod_items;
@@ -48,10 +48,7 @@ fn lines(cards: Vec<El>, columns: usize) -> Vec<El> {
     let mut lines = vec![];
     let mut cards = cards.into_iter().peekable();
     while cards.peek().is_some() {
-        let mut line: Vec<El> = cards.by_ref().take(columns).map(|card| card.grow(1.0).flex_basis(0.0).min_w(0.0)).collect();
-        // the last line keeps the width of the others
-        line.resize_with(columns, || el().grow(1.0).flex_basis(0.0));
-        lines.push(row().w_full().gap(GAP).items_stretch().children(line));
+        lines.push(row().w_full().gap(GAP).items_stretch().children(equal_cells(cards.by_ref(), columns)));
     }
     lines
 }
