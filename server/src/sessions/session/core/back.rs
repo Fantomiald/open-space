@@ -1,7 +1,7 @@
 //! Going back in the thread: the checkpoints kept, a rewind and its undo, the answers asked again, the unread mark, and a
 //! refused sign-in that works again.
 
-use shared::types::{AnswerVersion, AnswerVersions, ConversationPlace, CutReason, ImageUpload, LoggedEvent, Num, OfficeEvent, QueuedMessage, Rewound};
+use shared::types::{AgentsPlace, AnswerVersion, AnswerVersions, ConversationPlace, CutReason, ImageUpload, LoggedEvent, Num, OfficeEvent, QueuedMessage, Rewound};
 
 use crate::agents::specs::limit_question::random_id;
 use crate::i18n::st;
@@ -37,7 +37,9 @@ impl Session {
     pub fn place(&self) -> ConversationPlace {
         let inner = self.get();
         let info = &inner.info;
-        ConversationPlace { conversation_id: info.conversation_id.clone(), fork_of: info.fork_of.clone(), fork_at: info.fork_at.clone(), resumable: info.resumable }
+        let on_agents = info.provider.is_some() || info.provider_conversations.is_some() || info.pending_handoff.is_some();
+        let agents = on_agents.then(|| AgentsPlace { conversations: info.provider_conversations.clone(), seen: info.provider_seen.clone(), handoff: info.pending_handoff.clone() });
+        ConversationPlace { conversation_id: info.conversation_id.clone(), fork_of: info.fork_of.clone(), fork_at: info.fork_at.clone(), resumable: info.resumable, agents }
     }
 
     /// Goes on from another place in its conversations. `files_follow`: its files are as they were there.
@@ -53,6 +55,9 @@ impl Session {
         }
         let info = &mut inner.info;
         (info.conversation_id, info.fork_of, info.fork_at, info.resumable) = (place.conversation_id, place.fork_of, place.fork_at, place.resumable);
+        let agents = place.agents.unwrap_or_default();
+        (info.provider_conversations, info.provider_seen, info.pending_handoff) = (agents.conversations, agents.seen, agents.handoff);
+        info.provider_fork = None;
         info.files_moved_on = !files_follow;
         info.context = None;
         info.cache = None;
@@ -61,6 +66,29 @@ impl Session {
         info.told_mods = false;
         inner.shell_notes.clear();
         inner.suggestion = None;
+    }
+
+    /// The model chosen for what it runs on: Claude's, or its agent's own.
+    fn chosen_model(&self) -> String {
+        let inner = self.get();
+        match &inner.info.provider {
+            None => inner.info.model.clone(),
+            Some(provider) => inner.info.provider_models.as_ref().and_then(|models| models.get(provider)).cloned().unwrap_or_default(),
+        }
+    }
+
+    fn choose_model(&self, model: String) {
+        let mut inner = self.set();
+        let Some(provider) = inner.info.provider.clone() else {
+            inner.info.model = model;
+            return;
+        };
+        let models = inner.info.provider_models.get_or_insert_default();
+        if model.is_empty() {
+            models.remove(&provider);
+        } else {
+            models.insert(provider, model);
+        }
     }
 
     /// Takes the events from `from` to `to` (None: the last one) out of the thread; returns the number of the cut.
@@ -96,7 +124,7 @@ impl Session {
     /// Refused (too many sessions alive): everything stays as it was.
     pub fn ask_again(&self, ask: &LoggedEvent, place: ConversationPlace, images: Vec<ImageUpload>, restored: Option<u64>, model: &str) -> Result<(), String> {
         let OfficeEvent::Start { text, files, sender, .. } = &ask.ev else { return Err(st().rewind.gone.to_owned()) };
-        let current_model = self.get().info.model.clone();
+        let current_model = self.chosen_model();
         let versions = self.get().info.versions.clone().unwrap_or_else(|| AnswerVersions {
             list: vec![AnswerVersion { from: ask.seq, to: Num(0.0), model: current_model, place: self.place(), cut: None, checkpoint: None }],
             shown: Num(0.0),
@@ -112,13 +140,13 @@ impl Session {
         left.cut = Some(Num(cut));
         let next = AnswerVersion { from: Num(cut + 1.0), to: Num(0.0), model: model.to_owned(), place: place.clone(), cut: None, checkpoint: None };
         self.go_to_place(place, restored.is_some());
-        self.set().info.model = model.to_owned();
+        self.choose_model(model.to_owned());
         let files = files.iter().flatten().map(|file| file.id.clone()).collect();
         let author = sender.clone().map_or(Author::User, Author::Session);
         if let Err(error) = self.deliver(text, images, files, None, None, author) {
             self.record(OfficeEvent::Uncut { of: Num(cut) });
             self.go_to_place(left.place, false);
-            self.set().info.model = left.model;
+            self.choose_model(left.model);
             self.publish();
             return Err(error);
         }
@@ -139,7 +167,7 @@ impl Session {
         if left.to.0 == 0.0 {
             left.to = Num(self.deps.log().last_seq());
         }
-        left.model = self.get().info.model.clone();
+        left.model = self.chosen_model();
         left.place = self.place();
         left.checkpoint = restored.map(|number| Num(number as f64)).or(left.checkpoint);
         left.cut = Some(Num(self.hide(CutReason::Version, left.from.0, Some(left.to.0), None, None)));
@@ -150,11 +178,8 @@ impl Session {
         let mut list = versions.list.clone();
         list[at].cut = None;
         list[shown] = left;
-        {
-            let mut inner = self.set();
-            inner.info.model = target.model.clone();
-            inner.info.versions = Some(AnswerVersions { shown: Num(at as f64), list });
-        }
+        self.choose_model(target.model.clone());
+        self.set().info.versions = Some(AnswerVersions { shown: Num(at as f64), list });
         self.publish();
     }
 

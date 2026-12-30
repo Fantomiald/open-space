@@ -611,7 +611,7 @@ describe('slash commands', () => {
     assert.deepEqual(tuning('/model gpt-6', 'codex'), { model: 'gpt-6' });
     assert.equal(tuning('/effort high', 'codex'), null);
     const names = withOwnCommands([{ name: 'compact' }], true, '⌘K', 'codex').map((c) => c.name);
-    assert.ok(names.includes('tag') && !names.includes('btw') && !names.includes('fork') && !names.includes('compact'));
+    assert.ok(names.includes('tag') && names.includes('fork') && !names.includes('btw') && !names.includes('compact'));
     assert.ok(!names.includes('cost') && ['copy', 'export', 'diff', 'plan', 'rename'].every((name) => names.includes(name)));
     assert.equal(ownCommand('/cost', 'codex'), null);
     assert.deepEqual(ownCommand('/cost'), { name: 'cost', argument: '' });

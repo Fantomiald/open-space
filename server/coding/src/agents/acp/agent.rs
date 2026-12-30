@@ -95,13 +95,15 @@ pub struct OpenOptions {
     pub system_prompt: Option<String>,
     /// the agent's conversation to go on with (session/load); a new one when it cannot be loaded
     pub load: Option<String>,
+    /// goes on in a copy of `load` (session/fork), never in it: a new one when the agent makes no copy
+    pub fork: bool,
     /// asks auth/status first (a run); a session learns it from session/new instead
     pub check_auth: bool,
 }
 
 impl Default for OpenOptions {
     fn default() -> Self {
-        Self { mcp_servers: Vec::new(), system_prompt: None, load: None, check_auth: true }
+        Self { mcp_servers: Vec::new(), system_prompt: None, load: None, fork: false, check_auth: true }
     }
 }
 
@@ -146,11 +148,16 @@ struct State {
     message: (Option<String>, Rc<String>),
     sign_in: Option<SignIn>,
     can_load: bool,
+    can_fork: bool,
     takes_system_prompt: bool,
     /// the MCP servers the session was given, by name: how its MCP calls are recognized (mcp_tool_name)
     servers: Vec<String>,
     takes_images: bool,
     has_quota: bool,
+    /// it said what MCP servers it takes, and http is not among them
+    refuses_http: bool,
+    /// the servers it was not given for that
+    withheld: Vec<String>,
     turn_usage: Option<Value>,
     turn_open: bool,
 }
@@ -481,8 +488,11 @@ impl Inner {
         let capabilities = &init["agentCapabilities"];
         let mut state = self.state.borrow_mut();
         state.can_load = capabilities["loadSession"] == true;
+        state.can_fork = truthy(&capabilities["sessionCapabilities"]["fork"]);
         state.takes_system_prompt = truthy(&capabilities["sessionCapabilities"]["systemPrompt"]);
         state.takes_images = capabilities["promptCapabilities"]["image"] == true;
+        let mcp = &capabilities["mcpCapabilities"];
+        state.refuses_http = mcp.is_object() && mcp["http"] != true;
         state.has_quota = !capabilities["quota"].is_null();
         Ok((as_array(&init["authMethods"]).len(), truthy(&capabilities["auth"]["status"])))
     }
@@ -514,9 +524,33 @@ impl Inner {
         }
     }
 
-    async fn new_or_loaded(self: &Rc<Self>, load: Option<String>, params: Value) -> Result<AcpSession, AcpError> {
-        let can_load = self.state.borrow().can_load;
-        if let Some(load) = load.filter(|load| can_load && !load.is_empty())
+    /// A conversation that starts as a copy of `session_id`; none when the agent refuses.
+    async fn fork_session(self: &Rc<Self>, session_id: &str, mut params: Value) -> Result<Option<AcpSession>, AcpError> {
+        params["sessionId"] = session_id.into();
+        let inner = self.clone();
+        let answer = self.rpc().request("session/fork", params, move |result| {
+            if let Ok(answer) = &result {
+                inner.state.borrow_mut().session_id = answer["sessionId"].as_str().map(str::to_owned);
+            }
+            result
+        });
+        match self.answer(answer).await {
+            Ok(answer) => Ok(answer["sessionId"].is_string().then(|| self.session(&answer, true))),
+            Err(AcpError::Agent { code, .. }) if code != AUTH_REQUIRED => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    async fn new_or_loaded(self: &Rc<Self>, load: Option<String>, fork: bool, params: Value) -> Result<AcpSession, AcpError> {
+        let (can_load, can_fork) = (self.state.borrow().can_load, self.state.borrow().can_fork);
+        let load = load.filter(|load| !load.is_empty());
+        if fork {
+            if let Some(load) = load.filter(|_| can_fork)
+                && let Some(session) = self.fork_session(&load, params.clone()).await?
+            {
+                return Ok(session);
+            }
+        } else if let Some(load) = load.filter(|_| can_load)
             && let Some(session) = self.load_session(&load, params.clone()).await?
         {
             return Ok(session);
@@ -591,7 +625,7 @@ impl AcpAgent {
         if let Some(system_prompt) = &system_prompt {
             params["systemPrompt"] = json!({ "mode": "append", "content": [{ "type": "text", "text": system_prompt }] });
         }
-        match self.0.new_or_loaded(options.load, params).await {
+        match self.0.new_or_loaded(options.load, options.fork, params).await {
             Ok(session) => Ok(AcpSession { system_prompt_taken: system_prompt.is_some(), ..session }),
             Err(AcpError::Agent { code: AUTH_REQUIRED, .. }) => Err(AcpError::SignedOut),
             Err(error) => Err(error),
@@ -732,6 +766,11 @@ impl AcpAgent {
     /// It takes pictures in a prompt (promptCapabilities.image).
     pub fn takes_images(&self) -> bool {
         self.0.state.borrow().takes_images
+    }
+
+    /// The servers it was not given, as it takes none over HTTP.
+    pub fn withheld(&self) -> Vec<String> {
+        self.0.state.borrow().withheld.clone()
     }
 
     /// What the last turn's answer said it used.

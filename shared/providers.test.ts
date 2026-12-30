@@ -83,7 +83,22 @@ describe('providerCan', () => {
     assert.equal(providerCan('codex', 'roles'), false);
   });
 
-  it('gives no agent of the registry any of them', () => {
-    for (const cli of Object.keys(PROVIDERS)) for (const capability of ALL) assert.equal(providerCan(cli, capability), false, `${cli} ${capability}`);
+  it('gives the agents of the registry going back and copies, and nothing else', () => {
+    for (const cli of Object.keys(PROVIDERS)) for (const capability of ALL) assert.equal(providerCan(cli, capability), capability === 'duplicate', `${cli} ${capability}`);
+  });
+});
+
+describe('accountBase', () => {
+  it('tells another account of an agent by its id, and nothing else', () => {
+    assert.equal(accountBase('acp-codex--2'), 'codex');
+    assert.equal(accountBase('acp-grok-build--work'), 'acp-grok-build');
+    for (const other of ['codex', 'acp-goose', 'acp-own-1', 'acp-codex--', 'acp-opencode--2', 'acp-goose--2', 'claude', 'custom', 'acp-codex--../x']) assert.equal(accountBase(other), null, other);
+    assert.equal(baseOf('acp-kimi--2'), 'kimi');
+    assert.deepEqual(askModes('acp-codex--2'), askModes('codex'));
+  });
+
+  it('gives a new account a free id', () => {
+    assert.equal(newAccountId('codex', [{ ...goose, id: 'acp-codex--2' }]), 'acp-codex--3');
+    assert.equal(newAccountId('acp-grok-build', []), 'acp-grok-build--2');
   });
 });

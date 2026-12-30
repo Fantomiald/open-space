@@ -259,7 +259,6 @@ async fn refuses_what_only_claude_code_does() {
         let id = server.create(json!({ "cwd": world.a(), "text": "go", "provider": "codex" })).await.id;
         let manager = &server.manager;
         let refused = [
-            manager.duplicate(&id, None, false).await.map(|_| ()),
             manager.aside(&id, "why?", false),
             manager.remote_control(&id, true).await,
             manager.inspect(&id, InspectView::Context).await.map(|_| ()),
@@ -284,7 +283,6 @@ async fn an_agent_has_none_of_claudes_own_actions() {
         let id = server.create(json!({ "cwd": world.a(), "provider": "codex" })).await.id;
         let manager = &server.manager;
         let refusals = [
-            manager.duplicate(&id, None, false).await.map(drop),
             manager.aside(&id, "why?", false),
             manager.remote_control(&id, true).await,
             manager.inspect(&id, InspectView::Context).await.map(drop),

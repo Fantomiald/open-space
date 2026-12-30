@@ -273,17 +273,21 @@ impl Bridge {
     }
 
     async fn open_session(&self) -> Result<(), String> {
-        let (mcp_servers, system_prompt, load) = {
+        let (mcp_servers, system_prompt, load, fork) = {
             let launch = self.launch.borrow();
             let url = launch.open_space_url.as_deref().filter(|url| !url.is_empty());
             let mut servers: Vec<McpServer> = url.map(|url| McpServer::Http(McpServerHttp::new(MCP_SERVER_NAME, url))).into_iter().collect();
             servers.extend(acp_mcp_servers(launch.session.mcp_config.as_deref(), &self.server_env));
             servers.extend(acp_mcp_servers(launch.session.tools_mcp.as_deref(), &Environment::new()));
-            (servers, launch.system_prompt.clone(), launch.acp.conversation.clone().filter(|conversation| !conversation.is_empty()))
+            (servers, launch.system_prompt.clone(), launch.acp.conversation.clone().filter(|conversation| !conversation.is_empty()), launch.acp.fork)
         };
         let lost = load.is_some();
-        let options = OpenOptions { mcp_servers, system_prompt: Some(system_prompt), load, check_auth: false };
+        let options = OpenOptions { mcp_servers, system_prompt: Some(system_prompt), load, fork, check_auth: false };
         let session = self.agent().open(options).await.map_err(|error| error.to_string())?;
+        let withheld = self.agent().withheld();
+        if !withheld.is_empty() {
+            self.emit(json!({ "type": "system", "subtype": "agent_note", "text": (st().sessions.agent_no_http)(&agent_label(&self.provider), &withheld) }));
+        }
         let lost = lost && !session.loaded;
         let (prompt, history, keep) = {
             let launch = self.launch.borrow();

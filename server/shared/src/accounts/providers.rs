@@ -302,7 +302,7 @@ mod tests {
     fn gives_no_agent_any_capability() {
         for cli in BUILT_IN_CLIS {
             for word in ALL {
-                assert!(!provider_can(Some(cli), &ProviderCapability::from(word)), "{cli} {word}");
+                assert_eq!(provider_can(Some(cli), &ProviderCapability::from(word)), word == "duplicate", "{cli} {word}");
             }
         }
     }

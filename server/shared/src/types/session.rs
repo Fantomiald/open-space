@@ -473,6 +473,20 @@ pub struct ConversationPlace {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fork_at: Option<String>,
     pub resumable: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agents: Option<AgentsPlace>,
+}
+
+/// Where a session is with the agents it ran on besides Claude Code: their conversations, what each provider has seen of
+/// the thread, and what is still to be told to the next one.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct AgentsPlace {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conversations: Option<Record<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seen: Option<Record<Num>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub handoff: Option<Handoff>,
 }
 
 /// A rewind that can still be undone.
@@ -648,6 +662,9 @@ pub struct SessionInfo {
     pub provider_conversations: Option<Record<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provider_seen: Option<Record<Num>>,
+    /// the agent whose conversation above is another session's, to be copied before anything is said in it
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider_fork: Option<WorkerCli>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provider_models: Option<Record<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]

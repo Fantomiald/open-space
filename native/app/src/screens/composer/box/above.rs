@@ -354,7 +354,7 @@ fn pause(app: &Snowkite, session: &Session, until: f64) -> El {
 
 fn logo(app: &Snowkite, provider: &str) -> El {
     let c = &app.look.theme.colors;
-    let color = match provider {
+    let color = match snowkite_core::rules::providers::base_of(provider).as_str() {
         "claude" => c.text_secondary,
         "codex" => c.codex,
         "gemini" => c.gemini,

@@ -431,7 +431,8 @@ export const ISOLATE_MODES = ['busy', 'always', 'never'] as const;
 export type IsolateMode = (typeof ISOLATE_MODES)[number];
 
 /** Where a session is in its Claude Code conversations: `resumable` once that one exists on disk. */
-export interface ConversationPlace { conversationId?: string; forkOf?: string; forkAt?: string; resumable: boolean }
+export interface ConversationPlace { conversationId?: string; forkOf?: string; forkAt?: string; resumable: boolean; /** the same for the agents it ran on besides Claude Code */ agents?: AgentsPlace }
+export interface AgentsPlace { conversations?: Partial<Record<WorkerCli, string>>; seen?: Partial<Record<'claude' | WorkerCli, number>>; handoff?: { from: 'claude' | WorkerCli; since: number | null } }
 /** A rewind that can still be undone: its cut in the thread, where the session was, and the checkpoint of its files then. */
 export interface Rewound { cut: number; place: ConversationPlace; checkpoint?: number }
 export interface AnswerVersion { from: number; to: number; model: string; place: ConversationPlace; /** its cut, while another one is shown */ cut?: number; checkpoint?: number }
@@ -592,6 +593,8 @@ export interface SessionInfo {
   providerConversations?: Partial<Record<WorkerCli, string>>;
   /** the last event of the thread each one has seen, moved only once it got the thread and answered, so a handoff tells it only what happened without it */
   providerSeen?: Partial<Record<'claude' | WorkerCli, number>>;
+  /** the agent whose conversation above is another session's, to be copied before anything is said in it */
+  providerFork?: WorkerCli;
   /** the model chosen in this session for each agent */
   providerModels?: Partial<Record<WorkerCli, string>>;
   /** what was chosen in this session for each agent's own options (effort, speed…), by option id */

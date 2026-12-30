@@ -284,7 +284,8 @@ impl Session {
             });
             let (session, spoken) = (self.this.clone(), provider.clone());
             let history = Rc::new(move || session.upgrade().map(|session| session.lost_history(spoken.as_str())).unwrap_or_default());
-            AcpLaunch { provider, conversation, on_conversation, history: Some(history) }
+            let fork = info.provider_fork.as_ref() == Some(&provider);
+            AcpLaunch { provider, conversation, fork, on_conversation, history: Some(history) }
         });
         let (user, note) = self.deps.identity();
         let launch = LaunchOptions {

@@ -139,11 +139,11 @@ export const askModes = (cli: Provider): readonly AskMode[] => (cli === 'claude'
 export type ProviderCapability = 'effort' | 'fastMode' | 'ultracode' | 'account' | 'remote' | 'duplicate' | 'aside' | 'views' | 'suggestions' | 'cacheTimer' | 'compact' | 'chrome' | 'testers' | 'resumeList' | 'roles' | 'restrict' | 'slashCommands';
 
 /** `roles` is the role file applied natively (tools, model, skills); an agent still gets the role's text (server/common/src/settings/agent_roles.rs), so the role field is shown for every agent. */
-/** For each capability, the providers that have it: none of the agents has any of them today (the bridge speaks ACP, not Claude Code's own protocol). */
-const CAPABILITIES: Record<ProviderCapability, readonly string[]> = {
-  effort: ['claude'], fastMode: ['claude'], ultracode: ['claude'], account: ['claude'], remote: ['claude'], duplicate: ['claude'], aside: ['claude'], views: ['claude'],
+/** For each capability, the providers that have it. Going back and copies are every provider's: Snowkite keeps the thread. */
+const CAPABILITIES: Record<Exclude<ProviderCapability, 'duplicate'>, readonly string[]> = {
+  effort: ['claude'], fastMode: ['claude'], ultracode: ['claude'], account: ['claude'], remote: ['claude'], aside: ['claude'], views: ['claude'],
   suggestions: ['claude'], cacheTimer: ['claude'], compact: ['claude'], chrome: ['claude'], testers: ['claude'], resumeList: ['claude'], roles: ['claude'], restrict: ['claude'], slashCommands: ['claude'],
 };
 
 /** Whether the session's provider (none: Claude) offers `capability`. */
-export const providerCan = (provider: string | undefined, capability: ProviderCapability): boolean => CAPABILITIES[capability].includes(provider ?? 'claude');
+export const providerCan = (provider: string | undefined, capability: ProviderCapability): boolean => capability === 'duplicate' || CAPABILITIES[capability].includes(provider ?? 'claude');

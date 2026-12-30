@@ -191,6 +191,7 @@ impl Session {
                 info.dismissed_pending = None;
                 info.provider_seen = None;
                 info.provider_conversations = None;
+                info.provider_fork = None;
                 info.pending_handoff = None;
                 info.result = None;
             }

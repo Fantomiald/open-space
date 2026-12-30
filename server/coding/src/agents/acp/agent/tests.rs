@@ -594,7 +594,7 @@ async fn play_whole(fixture: &str) {
         let mcp_servers: Vec<McpServer> = serde_json::from_value(opening["mcpServers"].clone()).unwrap();
         let load = first("session/load").map(|params| params["sessionId"].as_str().unwrap().to_owned());
         let system_prompt = opening["systemPrompt"]["content"][0]["text"].as_str().map(str::to_owned);
-        session = agent.open(OpenOptions { mcp_servers, load, check_auth: checks_auth, system_prompt }).await.unwrap_or_else(|error| panic!("{fixture}: {error}"));
+        session = agent.open(OpenOptions { mcp_servers, load, fork: false, check_auth: checks_auth, system_prompt }).await.unwrap_or_else(|error| panic!("{fixture}: {error}"));
     }
     let mut opened = false;
     for (at, message) in out.iter().enumerate() {

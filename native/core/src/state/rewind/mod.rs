@@ -51,10 +51,11 @@ impl OwnMessage {
     }
 }
 
-/// Whether a session can go back, be forked or be asked again: one of Claude's, alone, whose conversation is kept
+/// Whether a session can go back, be forked or be asked again: one alone, whose conversation is kept
 /// (`goesBack`, `src/state/message-points.ts`).
 pub fn goes_back(session: &Session) -> bool {
-    session.team.is_none() && provider_can(session.provider.as_deref(), Capability::Duplicate) && (session.resumable || session.fork_of.is_some())
+    let kept = if session.provider.is_some() { session.turns > 0 || session.pending_handoff.is_some() } else { session.resumable || session.fork_of.is_some() };
+    session.team.is_none() && provider_can(session.provider.as_deref(), Capability::Duplicate) && (kept || session.provider_fork.is_some())
 }
 
 /// A message to put in a field once the session it is for is there.

@@ -208,6 +208,16 @@ pub struct ConversationPlace {
     pub fork_of: Option<String>,
     pub fork_at: Option<String>,
     pub resumable: bool,
+    pub agents: Option<AgentsPlace>,
+}
+
+/// Where a session is with the agents it ran on besides Claude Code.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentsPlace {
+    pub conversations: Option<BTreeMap<String, String>>,
+    pub seen: Option<BTreeMap<String, u64>>,
+    pub handoff: Option<Relayed>,
 }
 
 /// A rewind that can still be undone.
@@ -326,6 +336,7 @@ pub struct Session {
     pub provider: Option<WorkerCli>,
     pub provider_conversations: Option<BTreeMap<String, String>>,
     pub provider_seen: Option<BTreeMap<String, u64>>,
+    pub provider_fork: Option<WorkerCli>,
     pub provider_models: Option<BTreeMap<String, String>>,
     pub provider_options: Option<BTreeMap<String, BTreeMap<String, String>>>,
     pub agent_options: Option<Vec<WorkerOption>>,
