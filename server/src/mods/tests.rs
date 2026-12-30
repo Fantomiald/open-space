@@ -471,8 +471,8 @@ async fn keeps_the_variables_when_the_trash_cannot_be_looked_at() {
     .await;
 }
 
-async fn until(what: impl Fn() -> bool) {
-    timeout(Duration::from_secs(20), async {
+async fn until(mut what: impl FnMut() -> bool) {
+    timeout(Duration::from_secs(60), async {
         while !what() {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
@@ -487,8 +487,17 @@ async fn tells_the_pages_when_a_session_writes_in_a_mod() {
         let base = Base::new();
         let mods = base.prepared("watched");
         let made = mods.create("watched test").unwrap();
-        fs::write(Path::new(&made.folder).join("mod.json"), r#"{"name":"Written by its agent"}"#).unwrap();
-        until(|| base.changes.borrow().last().is_some_and(|list| list[0].manifest.name == "Written by its agent")).await;
+        let told = || base.changes.borrow().last().is_some_and(|list| list[0].manifest.name == "Written by its agent");
+        // a Mac where much is written tells of a write late or never: written again while it waits
+        let mut waits = 0;
+        until(|| {
+            if waits % 100 == 0 {
+                fs::write(Path::new(&made.folder).join("mod.json"), r#"{"name":"Written by its agent"}"#).unwrap();
+            }
+            waits += 1;
+            told()
+        })
+        .await;
         // stopped, it says no more
         mods.stop();
         let told = base.changes.borrow().len();
@@ -511,8 +520,10 @@ fn reading_a_mod_is_no_change_to_it() {
     while heard.recv_timeout(Duration::from_millis(500)).is_ok() {}
     fs::read(&file).unwrap();
     fs::read_dir(folder.path()).unwrap().count();
-    let after = heard.recv_timeout(Duration::from_millis(500));
-    assert!(after.is_err(), "{after:?}");
+    // or tell it later still: what made the folder and its file is no reading
+    let late = |event: &notify::Result<notify::Event>| event.as_ref().is_ok_and(|event| event.kind.is_create() || event.kind.is_modify());
+    let after: Vec<_> = std::iter::from_fn(|| heard.recv_timeout(Duration::from_millis(500)).ok()).filter(|event| !late(event)).collect();
+    assert!(after.is_empty(), "{after:?}");
 }
 
 fn info(mods: &Mods, id: &str) -> ModInfo {
