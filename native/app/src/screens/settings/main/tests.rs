@@ -419,6 +419,24 @@ fn a_scene_is_chosen_by_its_picture_three_to_a_line_and_its_place_goes_with_it()
 }
 
 #[test]
+fn a_mod_made_for_the_banner_is_offered_with_the_scenes() {
+    let of = |id: &str, more: Value| {
+        let mut of = json!({ "id": id, "name": id, "icon": "heart", "url": "http://demo.localhost:1/", "version": 1, "draft": false });
+        more.as_object().expect("fields").iter().for_each(|(key, value)| of[key] = value.clone());
+        of
+    };
+    let mods = json!([of("bows", json!({ "banner": true })), of("half", json!({ "banner": true, "draft": true })), of("costs", json!({}))]);
+    let mut desk = Desk::new(TALL, json!({ "mods": mods }));
+    desk.open(SettingsSection::Office, None);
+    desk.asked();
+    assert!(desk.shows("banner-mod-bows") && !desk.shows("banner-mod-half") && !desk.shows("banner-mod-costs"));
+    desk.click("banner-mod-bows");
+    assert_eq!(desk.changes(), [json!({ "bannerMod": "bows" })]);
+    desk.click("banner-train");
+    assert_eq!(desk.changes(), [json!({ "banner": "train", "bannerMod": "" })]);
+}
+
+#[test]
 fn a_change_is_saved_a_moment_after_the_last_one() {
     let mut desk = Desk::at(SettingsSection::Office);
     desk.click("timestamps-switch");

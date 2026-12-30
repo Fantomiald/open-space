@@ -29,8 +29,9 @@ use crate::base::json::Json;
 use crate::claude::stream::result_card::ResultRequest;
 use crate::files::guard::attachments::attachments_folder;
 use crate::files::guard::hidden::{hidden_paths, is_hidden_path};
-use crate::files::guard::paths::{resolve_allowed_directory, resolve_inside};
+use crate::files::guard::paths::{real_path, resolve_allowed_directory, resolve_inside};
 use crate::files::guard::uploads::uploads_folder;
+use crate::files::guard::wallpapers::{MAX_WALLPAPER_BYTES, save_wallpaper, wallpapers_folder};
 use crate::git::changes::pull_requests::Asked;
 use crate::i18n::{TriggerAuthor as Author, st};
 use crate::mcp::server::{
@@ -215,6 +216,17 @@ impl Api {
         hidden.extend(self.app().mcp.hidden_files());
         (!is_hidden_path(&found, &hidden) && found.is_file()).then_some(found)
     }
+
+    /// A file that may be a picture to show behind Snowkite: none of those hidden from the sessions. Only its copy is
+    /// kept, and only once its content is a picture's, so it may come from outside the folders, as from a temporary one.
+    fn picture(&self, file: &str) -> Option<std::path::PathBuf> {
+        let path = Path::new(file);
+        let found = path.is_absolute().then(|| real_path(path).ok())??;
+        let mut hidden = hidden_paths(&self.hub.config().data_dir);
+        hidden.extend(self.app().mcp.hidden_files());
+        let size = std::fs::metadata(&found).ok().filter(std::fs::Metadata::is_file)?.len();
+        (!is_hidden_path(&found, &hidden) && size <= MAX_WALLPAPER_BYTES as u64).then_some(found)
+    }
 }
 
 impl OpenSpaceApi for Api {
@@ -318,6 +330,17 @@ impl OpenSpaceApi for Api {
     fn change_settings(&self, changes: Json) -> ApiFuture<'_, ()> {
         let allowed: Json = changes.into_iter().filter(|(key, _)| mcp_settings().contains(key)).collect();
         self.apply(parse_preferences(&Value::Object(allowed), &self.hub.home))
+    }
+
+    fn change_look(&self, changes: Json) -> ApiFuture<'_, ()> {
+        self.apply(parse_preferences(&Value::Object(changes), &self.hub.home))
+    }
+
+    fn keep_wallpaper<'a>(&'a self, file: &'a str) -> ApiFuture<'a, Option<String>> {
+        let Some(found) = self.picture(file) else { return done(Ok(None)) };
+        let folder = wallpapers_folder(&self.hub.config().data_dir);
+        let kept = tokio::task::spawn_blocking(move || std::fs::read(found).and_then(|bytes| save_wallpaper(&folder, &bytes)));
+        async move { kept.await.map_err(|error| error.to_string())?.map_err(|error| error.to_string()) }.boxed_local()
     }
 
     fn caller_folder(&self, caller: &Caller) -> Option<String> {

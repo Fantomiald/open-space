@@ -14,7 +14,7 @@ use shared::accounts::app::{MAX_MAX_LIVE, MIN_MAX_LIVE};
 use shared::accounts::browser::kept_sites_of;
 use shared::accounts::cache::cache_preferences;
 use shared::accounts::claude_settings::parse_claude_settings;
-use shared::accounts::mods::parse_rail_mods;
+use shared::accounts::mods::{is_mod_id, parse_rail_mods};
 use shared::accounts::providers::{BUILT_IN_CLIS, IMAGE_AGENTS, is_added_cli, is_worker_cli, provider_order};
 use shared::accounts::tools::{NO_CONNECTION, is_connection_id, is_logo_picture, is_server_name};
 use shared::automation::automata::is_automata_folder;
@@ -158,6 +158,7 @@ pub fn default_preferences(home: &str) -> Preferences {
         wallpapers: None,
         wallpaper_version: None,
         panel_opacity: None,
+        banner_mod: None,
         dashboards: None,
         list_sections: None,
         tag_rules: None,
@@ -327,6 +328,7 @@ pub fn parse_preferences(raw: &Value, home: &str) -> PartialPreferences {
     found.custom_styles = parse_saved_styles(&raw["customStyles"]);
     found.custom_style_id = string("customStyleId").filter(|id| is_style_id(id)).map(str::to_owned);
     found.wallpaper = string("wallpaper").filter(|id| is_wallpaper(id)).map(str::to_owned);
+    found.banner_mod = string("bannerMod").filter(|id| id.is_empty() || is_mod_id(id)).map(str::to_owned);
     found.wallpapers = parse_wallpapers(&raw["wallpapers"]);
     found.wallpaper_version = word(&raw["wallpaperVersion"], &[WallpaperVersion::Auto, WallpaperVersion::Light, WallpaperVersion::Dark]);
     found.panel_opacity = raw["panelOpacity"].as_f64().filter(|percent| percent.fract() == 0.0 && (0.0..=100.0).contains(percent)).map(Num);
@@ -435,7 +437,7 @@ fn tool_uses(runners: &Json) -> ToolUses {
     kept.collect()
 }
 
-fn window_styles() -> [WindowStyle; 19] {
+pub fn window_styles() -> [WindowStyle; 19] {
     use WindowStyle::*;
     [Classic, Light, Githublight, Latte, Dawn, Gruvboxlight, Terminal, Catppuccin, Dracula, Tokyonight, Nord, Gruvbox, Rosepine, Nightowl, Onedark, Github, Monokai, Hacker, Custom]
 }
@@ -945,7 +947,7 @@ mod tests {
         let found = defaults();
         let new = ["gitSuggest", "gitStyle", "gitRule", "gitPullRule", "gitReview", "gitMerge", "sessionLayout", "tabsBySection", "quietTabs", "restoreTabs", "nextAfterAnswer"];
         assert_eq!(Value::Array(new.iter().map(|key| found[*key].clone()).collect()), json!([true, "repo", "", "", true, "", "windows", true, 0, true, false]));
-        for left_out in ["modSort", "railHidden", "hiddenServers", "toolUses", "toolLogos", "wallpaper", "wallpapers", "wallpaperVersion", "panelOpacity"] {
+        for left_out in ["modSort", "railHidden", "hiddenServers", "toolUses", "toolLogos", "wallpaper", "wallpapers", "wallpaperVersion", "panelOpacity", "bannerMod"] {
             assert_eq!(found[left_out], Value::Null, "{left_out}");
         }
     }
@@ -968,6 +970,8 @@ mod tests {
         assert_eq!(parsed(json!({ "wallpaper": "" })), json!({ "wallpaper": "" }));
         assert_eq!(parsed(json!({ "wallpaper": "/etc/passwd", "wallpapers": "all", "wallpaperVersion": "night", "panelOpacity": 100.5 })), json!({}));
         assert_eq!(parsed(json!({ "wallpaper": 4, "panelOpacity": -1 })), json!({}));
+        assert_eq!(parsed(json!({ "bannerMod": "my-prs" })), json!({ "bannerMod": "my-prs" }));
+        assert_eq!(parsed(json!({ "bannerMod": "../secret" })), json!({}));
     }
 
     /// hides only the pages that can be, once each, and keeps the order of the mods

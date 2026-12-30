@@ -218,6 +218,7 @@ partial!(Preferences {
     wallpapers: Vec<SavedWallpaper>,
     wallpaper_version: WallpaperVersion,
     panel_opacity: u64,
+    banner_mod: String,
     thread_font: ThreadFont,
     terminal_thread: bool,
     aquarium: bool,

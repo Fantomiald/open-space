@@ -649,6 +649,8 @@ preferences! {
         wallpaper_version: WallpaperVersion,
         // in percent; absent: 100
         panel_opacity: Num,
+        // the mod shown in the banner, or '' for the one of `banner`
+        banner_mod: String,
         dashboards: Vec<Dashboard>,
         list_sections: ListSections,
         tag_rules: TagRules,

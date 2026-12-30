@@ -213,6 +213,9 @@ pub struct ModManifest {
     pub catalog: Option<ModOrigin>,
     /// the service its page works with, which the user connects it to
     pub connection: Option<ModService>,
+    /// made to be shown in the banner
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub banner: bool,
 }
 
 /// The mod of the catalogue a mod was installed from.

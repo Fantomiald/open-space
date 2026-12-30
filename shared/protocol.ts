@@ -909,6 +909,8 @@ export interface Preferences extends WorkerPreferences, AppPreferences {
   wallpapers?: SavedWallpaper[];
   wallpaperVersion?: WallpaperVersion;
   panelOpacity?: number;
+  /** the mod shown in the banner; '' or none: the banner of `banner` */
+  bannerMod?: string;
   threadFont: ThreadFont;
   terminalThread: boolean;
   aquarium: boolean;

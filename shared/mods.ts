@@ -94,6 +94,8 @@ export interface ModManifest {
   catalog: ModOrigin | null;
   /** the service its page works with, which the user connects it to; null for none */
   connection: ModService | null;
+  /** made to be shown in the banner */
+  banner?: true;
 }
 
 export interface ModOrigin { id: string; version: number }
@@ -213,6 +215,7 @@ export function readManifest(raw: unknown, id: string): ModManifest {
     refreshTrigger: triggerId(given.refreshTrigger),
     catalog: originOf(given.catalog),
     connection: MOD_SERVICES.find((service) => service === given.connection) ?? null,
+    ...(given.banner === true ? { banner: true } : {}),
   };
 }
 
@@ -248,3 +251,7 @@ export function modIdFor(request: string, taken: ReadonlySet<string>): string {
 /** The files of a mod's folder that are its data: a change there is news for the user, a change elsewhere is its code. */
 export const MOD_DATA_FOLDER = 'data';
 export const hasNewData = (dataChangedAt: number | null, seenAt: number | undefined) => dataChangedAt !== null && dataChangedAt > (seenAt ?? 0);
+
+/** The mod shown in the banner: none while it is being written, nor once it is deleted. */
+export const bannerModOf = <Mod extends Pick<ModInfo, 'id' | 'draft'>>(mods: readonly Mod[] | null | undefined, id: string | undefined) =>
+  (id ? mods?.find((mod) => mod.id === id && !mod.draft) : undefined);

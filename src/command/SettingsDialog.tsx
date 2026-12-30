@@ -481,7 +481,7 @@ function SettingsEditor() {
         </Row>
       );
       case 'aquarium': return (
-        <Row key={id} id={id} flash={flash} icon={<SparklesIcon />} title={rows.aquarium.title} hint={rows.aquarium.hint} below={draft.aquarium && <BannerPicker chosen={draft.banner} onChange={(banner) => change({ banner })} />}>
+        <Row key={id} id={id} flash={flash} icon={<SparklesIcon />} title={rows.aquarium.title} hint={rows.aquarium.hint} below={draft.aquarium && <BannerPicker chosen={draft.banner} mod={draft.bannerMod} onChange={change} />}>
           <Switch checked={draft.aquarium} onChange={(aquarium) => change({ aquarium })} label={rows.aquarium.title} />
         </Row>
       );

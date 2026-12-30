@@ -1,6 +1,9 @@
 import { useEffect, useRef } from 'react';
+import { bannerModOf } from '../../shared/mods.ts';
 import { BANNERS, type Banner } from '../../shared/app-preferences.ts';
 import { t } from '../i18n/index.ts';
+import { useSessions } from '../state/sessions.ts';
+import { ModLogo } from './ModLogo.tsx';
 import { createAquarium } from './aquarium.ts';
 import { daylight } from './daylight.ts';
 import { createScene, fit, show } from './scenes/paint.ts';
@@ -29,14 +32,22 @@ function Thumbnail({ banner }: { banner: Banner }) {
   return <span className="cp-banner-thumb"><canvas ref={canvas} /></span>;
 }
 
-export function BannerPicker({ chosen, onChange }: { chosen: Banner; onChange: (banner: Banner) => void }) {
+export function BannerPicker({ chosen, mod, onChange }: { chosen: Banner; mod?: string; onChange: (change: { banner?: Banner; bannerMod?: string }) => void }) {
   const { groups, rows } = t.settings.prefs;
+  const mods = useSessions((s) => s.mods);
+  const shown = bannerModOf(mods, mod);
   return (
     <div className="cp-banner-picker" role="radiogroup" aria-label={groups.banner}>
       {BANNERS.map((banner) => (
-        <button key={banner} type="button" role="radio" aria-checked={banner === chosen} className="cp-banner-option" onClick={() => onChange(banner)}>
+        <button key={banner} type="button" role="radio" aria-checked={!shown && banner === chosen} className="cp-banner-option" onClick={() => onChange({ banner, ...(mod ? { bannerMod: '' } : {}) })}>
           <Thumbnail banner={banner} />
           <span className="cp-banner-option__name">{rows.aquarium.options[banner]}</span>
+        </button>
+      ))}
+      {mods?.filter((each) => each === shown || (each.banner && !each.draft)).map((each) => (
+        <button key={`mod-${each.id}`} type="button" role="radio" aria-checked={each === shown} className="cp-banner-option" onClick={() => onChange({ bannerMod: each.id })}>
+          <span className="cp-banner-thumb"><ModLogo official={each.catalog?.id ?? null} icon={each.icon} chosen={each.logo} /></span>
+          <span className="cp-banner-option__name">{each.name}</span>
         </button>
       ))}
     </div>

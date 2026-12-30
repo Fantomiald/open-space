@@ -25,6 +25,7 @@ import { hasUnsavedFiles, useFiles } from './state/files.ts';
 import { activeProject, projectsOf } from './state/projects.ts';
 import { SessionList } from './command/SessionList.tsx';
 import { Banner } from './command/Banner.tsx';
+import { bannerModOf } from '../shared/mods.ts';
 import { usePageStyle } from './command/usePageStyle.ts';
 import { usePresence } from './command/usePresence.ts';
 import { useCacheAlerts } from './command/useCacheAlerts.ts';
@@ -73,6 +74,7 @@ export function App() {
   const attention = useSessions(selectAttentionCount);
   const selectedId = useSessions((s) => s.selectedId);
   const banner = useSessions((s) => (s.preferences.aquarium ? s.preferences.banner : null));
+  const bannerMod = useSessions((s) => bannerModOf(s.mods, s.preferences.bannerMod));
   const bannerPlace = useSessions((s) => s.preferences.bannerPlace);
   const openIds = useSessions((s) => s.openIds);
   const docked = useSessions((s) => s.columns.length > 0);
@@ -294,7 +296,7 @@ export function App() {
         {/* docked mods keep their place in the grid, the launcher beside them; the dashboards are the mods alone */}
         {openIds.length || docked ? <Activity mode={covered ? 'hidden' : 'visible'}><Stack /></Activity> : covered ? null : <><Launcher /><ClosedTabs /></>}
       </main>
-      {banner && <Banner kind={banner} />}
+      {banner && <Banner kind={banner} mod={bannerMod} />}
       {view !== 'dashboards' && <ModWindows />}
       <BrowserPip />
       <SearchPalette />

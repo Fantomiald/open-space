@@ -55,6 +55,10 @@ La clé est gardée dans `mcp-key` sous `OFFICE_DIR`.
 | `delete_dashboard` | Tous | Supprime un dashboard. Ses mods restent. |
 | `get_settings` | Tous | Lit les réglages listés plus bas, et les [places](#les-places) des sessions en vie. |
 | `update_settings` | Tous | Change certains de ces réglages. Toute autre clé fait refuser toute la demande. |
+| `save_style` | Tous | Crée un thème à toi, ou en change un: six couleurs, le reste en découle. Mis tout de suite, sauf `show: false`. |
+| `delete_style` | Tous | Supprime un de tes thèmes, ou rend ses couleurs à un thème fourni. |
+| `add_wallpaper` | Tous | Copie une image de cet ordinateur parmi tes fonds d'écran et l'affiche. |
+| `delete_wallpaper` | Tous | Supprime une de tes images de fond. |
 | `list_sessions` | Tous | Liste les sessions : leur état et le genre de réponse qu'elles attendent, et en entier ce qu'elles attendent exactement et ce qu'elles ont dit en dernier. Une session ne voit pas les masquées qui ne demandent rien. Facultatifs : `ids`, `name`, `cwd`, `state`. Voir [Réponses courtes](#réponses-courtes). |
 | `send_message` | Tous | Envoie un message à une session. Il attend la fin d'un tour en cours. De l'extérieur ou d'un bot, comme tapé dans Snowkite. Depuis une session, il dit qui écrit et que ce n'est pas toi; refusé vers une session au mode de permission plus libre, sauf si elle l'a lancée. Un run ou un agent de pipeline n'écrit qu'aux sessions qu'il a lancées. |
 | `stop_session` | Externe, bot | Interrompt ce que fait une session, comme Interrompre dans Snowkite. La session reste ouverte et garde sa place. |
@@ -167,4 +171,4 @@ Les scripts que tu as écrits tournent toujours : `run_trigger` et `launch_pipel
 
 ## Les réglages accessibles par MCP
 
-`language`, `theme`, `pet`, `festivals`, `officeLife`, `notifications`, `autoTag`, `autoTagRule`, `remoteByDefault`, `model`, `effort`, `idleCompact`, `timeFormat`, `timestamps`, `turnDuration`, `detailedActions`, `reduceMotion`, `windowStyle`, `sessionLayout`, `tabsBySection`, `quietTabs`, `restoreTabs`, `tagColors`, `copyOnSelect`, `promptSuggestions`, `isolate`, `autoPip`, `railShortcuts`, `railHidden` (les pages masquées du rail), `modSort`, `railMods` (6 mods au plus), `automataPaused` (jamais depuis un run d'automate) et `tagRules` (les règles d'un bloc: les outils plus haut sont plus simples).
+`language`, `theme`, `pet`, `festivals`, `officeLife`, `notifications`, `autoTag`, `autoTagRule`, `remoteByDefault`, `model`, `effort`, `idleCompact`, `timeFormat`, `timestamps`, `turnDuration`, `detailedActions`, `reduceMotion`, `windowStyle`, `customStyleId`, `wallpaper`, `wallpaperVersion`, `panelOpacity`, `aquarium` (la bannière), `banner`, `bannerPlace`, `bannerMod` (un mod dans la bannière), `sessionLayout`, `tabsBySection`, `quietTabs`, `restoreTabs`, `tagColors`, `copyOnSelect`, `promptSuggestions`, `isolate`, `autoPip`, `railShortcuts`, `railHidden` (les pages masquées du rail), `modSort`, `railMods` (6 mods au plus), `automataPaused` (jamais depuis un run d'automate) et `tagRules` (les règles d'un bloc: les outils plus haut sont plus simples).
