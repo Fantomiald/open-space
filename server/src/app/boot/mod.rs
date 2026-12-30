@@ -21,6 +21,7 @@ use crate::app::hub::Started;
 use crate::base::config::load_config;
 use crate::base::environment::{self, Environment};
 use crate::base::launched;
+use crate::base::peer;
 use crate::claude::process::{find_claude, read_claude_defaults};
 use crate::files::guard::attachments::attachments_folder;
 use crate::files::guard::paths::real_path;
@@ -238,6 +239,11 @@ fn web_server(app: &Rc<App>) -> Rc<Server> {
     options.computer = app.computer.web();
     options.simulators = app.simulator.web();
     options.browser = app.browser.web();
+    if peer::can_tell() {
+        options.of_this_user = Box::new(peer::of_this_user);
+    } else {
+        hub.log("the account behind a connection cannot be told on this computer: only the keys protect Snowkite from its other accounts", None);
+    }
     let stopping = hub.clone();
     options.stopping = Box::new(move || stopping.stopping());
     Server::new(options)

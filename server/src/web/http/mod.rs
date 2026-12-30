@@ -34,12 +34,13 @@ use std::time::Duration;
 use bytes::Bytes;
 use http_body_util::BodyExt;
 use hyper::body::{Body as _, Incoming};
-use hyper::header::{CONNECTION, CONTENT_LENGTH};
+use hyper::header::{CONNECTION, CONTENT_LENGTH, HOST};
 use hyper::http::request::Parts;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Request, Response, StatusCode};
 use hyper_util::rt::{TokioIo, TokioTimer};
+use shared::accounts::mods::PHONE_MODS_PORT;
 use shared::accounts::proof::PROOF_PATH;
 use shared::types::DevicePermissions;
 use tokio::net::{TcpListener, TcpStream};
@@ -49,7 +50,7 @@ use url::Url;
 use crate::devices::linked::answers::Held;
 use crate::dictation::Dictates;
 use crate::messengers::telegram::voice::Transcriber;
-use crate::web::security::{AccessPolicy, HostKind, Principal, host_allowed, host_kind, origin_allowed, parse_request_url, principal_of};
+use crate::web::security::{AccessPolicy, HostKind, Principal, host_allowed, host_kind, origin_allowed, parse_request_url, phone_mods_host, principal_of};
 use sides::{Browsers, Computer, Devices, Hooks, MachineCaller, MachineFiles, Mcp, Mods, Secrets, Simulators, Tools};
 
 pub(crate) use crate::base::net::decode_uri_component;
@@ -110,6 +111,7 @@ pub struct Options {
     pub computer: Option<Rc<dyn Computer>>,
     pub simulators: Option<Rc<dyn Simulators>>,
     pub browser: Option<Rc<dyn Browsers>>,
+    pub of_this_user: Box<dyn Fn(SocketAddr, SocketAddr) -> bool>,
     /// whether the server has begun to stop: asked for `/`, which the desktop app probes, it then says so
     pub stopping: Box<dyn Fn() -> bool>,
 }
@@ -143,6 +145,7 @@ impl Options {
             computer: None,
             simulators: None,
             browser: None,
+            of_this_user: Box::new(|_, _| true),
             stopping: Box::new(|| false),
         }
     }
@@ -163,6 +166,7 @@ pub enum Door {
 struct Ends {
     client: SocketAddr,
     server: SocketAddr,
+    stranger: bool,
 }
 
 /// One request.
@@ -295,7 +299,7 @@ impl Server {
             match listener.accept().await {
                 Ok((stream, client)) => {
                     let Ok(server) = stream.local_addr() else { continue };
-                    drop(spawn_local(self.clone().connection(stream, Ends { client, server }, door)));
+                    drop(spawn_local(self.clone().connection(stream, Ends { client, server, stranger: !(self.options.of_this_user)(client, server) }, door)));
                 }
                 // out of file descriptors: the next one may work once some are closed
                 Err(error) => {
@@ -350,7 +354,23 @@ impl Server {
         reply::empty(StatusCode::INTERNAL_SERVER_ERROR)
     }
 
+    fn refuses(&self, door: Door, call: &Call) -> bool {
+        let hook = call.url.as_ref().is_some_and(|url| url.path().starts_with("/hooks/"));
+        call.ends.stranger
+            && match door {
+                Door::Hooks => false,
+                Door::Main => !hook && self.host_kind(call) == Some(HostKind::Local),
+                Door::Mods => {
+                    let host = call.header(HOST).unwrap_or_default().to_ascii_lowercase();
+                    self.policy(|policy| phone_mods_host(policy, &host, PHONE_MODS_PORT).is_none())
+                }
+            }
+    }
+
     async fn route(self: &Rc<Self>, door: Door, call: &mut Call) -> Handled {
+        if self.refuses(door, call) {
+            return Ok(reply::empty(StatusCode::FORBIDDEN));
+        }
         match door {
             Door::Mods => self.serve_mod(call).await,
             Door::Hooks if call.url.as_ref().is_some_and(|url| url.path().starts_with("/hooks/")) => self.hook(call).await,

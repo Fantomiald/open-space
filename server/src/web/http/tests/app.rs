@@ -17,7 +17,7 @@ use super::*;
 use crate::files::guard::paths::resolve_inside;
 use crate::messengers::telegram::voice::VoiceError;
 use crate::web::http::sides::Mods;
-use crate::web::security::proof;
+use crate::web::security::{allow_phone, proof};
 
 /// SHA-256 of "var bundle;"
 const BUNDLE_HASH: &str = "0226424c7e848f689cae38e05ecdffe0a8d8333a62533ee54698a0b3fdc952ce";
@@ -724,6 +724,38 @@ async fn proves_it_knows_the_secret_to_whoever_asks_and_never_says_it() {
             assert_eq!(site.get(target).await.status, 400, "{target}");
         }
         assert_eq!(site.post(&format!("/proof?nonce={nonce}"), &[], "").await.status, 400);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn another_account_of_the_computer_is_refused_whatever_it_knows() {
+    local(async {
+        const PHONE: &str = "box.example.ts.net";
+        let site = site(|options, base, ports| {
+            filled(options, base, ports);
+            allow_phone(&mut options.policy.borrow_mut(), PHONE);
+            options.of_this_user = Box::new(|_, _| false);
+        })
+        .await;
+        for target in
+            ["/".to_owned(), "/pair".to_owned(), format!("/pair?secret={SECRET}"), "/proof?nonce=x".to_owned(), "/mcp/external/x".to_owned(), "/sounds/error.wav".to_owned()]
+        {
+            let answer = site.get_with(&target, &[COOKIE]).await;
+            assert_eq!((answer.status, answer.header("set-cookie")), (403, ""), "{target}");
+        }
+        let socket = [
+            COOKIE,
+            ("Origin", &site.origin()),
+            ("Upgrade", "websocket"),
+            ("Connection", "Upgrade"),
+            ("Sec-WebSocket-Version", "13"),
+            ("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ=="),
+        ];
+        assert_eq!(site.get_with("/ws", &socket).await.status, 403);
+        assert_eq!(send(site.mods_port, "GET", "/mod-kit/kit.js", &[("Host", &format!("x.localhost:{}", site.mods_port))], b"").await.status, 403);
+        assert_eq!(site.get_with("/pair", &[("Host", PHONE)]).await.status, 401, "a phone comes through tailscaled, of another account");
+        assert_eq!(site.post("/hooks/abcdefgh/wrong", &[("Host", "tunnel.example")], "").await.status, 404, "a webhook comes through the user's tunnel");
     })
     .await;
 }
