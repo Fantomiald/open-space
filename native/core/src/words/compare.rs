@@ -21,7 +21,7 @@ fn strings(json: &Value) -> Vec<String> {
     json.as_array().expect("a list").iter().map(|item| string(item).to_owned()).collect()
 }
 
-pub static KEYS: [&str; 4988] = [
+pub static KEYS: [&str; 4990] = [
     "common.stack.resizeColumns",
     "common.stack.resizeRows",
     "common.stack.resizeTitle",
