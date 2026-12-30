@@ -145,10 +145,7 @@ pub(super) fn dialog(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         text((words.retold)(&name)).font(sizes::SMALL.lh(sizes::TEXT_XS * 1.4)).color(theme.colors.text_muted).wrap().w_full()
     });
     let dialog = Dialog::new("rewind", if own { words.title_own } else { words.title });
-    let dialog = if refused {
-        dialog.child(what)
-    } else {
-        dialog.child(col().w_full().gap(8.0).child(what).children(retold)).child(col().mx(-8.0).gap(2.0).child(both).child(talk))
-    };
+    let dialog =
+        if refused { dialog.child(what) } else { dialog.child(col().w_full().gap(8.0).child(what).children(retold)).child(col().mx(-8.0).gap(2.0).child(both).child(talk)) };
     Some(dialog.on_close(|app: &mut Snowkite, _: &mut Tx| app.messages.rewinding = None).build(theme, cx.window_size()))
 }
