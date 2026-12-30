@@ -1,6 +1,7 @@
 //! The page and its files.
 
 use crate::dictation::{Dictates, HearError};
+use shared::accounts::proof::{proof_of_answer, proof_request};
 use shared::types::DictationModel;
 use std::cell::RefCell;
 use std::fs;
@@ -16,6 +17,7 @@ use super::*;
 use crate::files::guard::paths::resolve_inside;
 use crate::messengers::telegram::voice::VoiceError;
 use crate::web::http::sides::Mods;
+use crate::web::security::proof;
 
 /// SHA-256 of "var bundle;"
 const BUNDLE_HASH: &str = "0226424c7e848f689cae38e05ecdffe0a8d8333a62533ee54698a0b3fdc952ce";
@@ -694,6 +696,34 @@ async fn tells_whether_the_browser_is_authorised() {
         let site = site(filled).await;
         assert_eq!(site.get("/pair").await.status, 401);
         assert_eq!(site.get_with("/pair", &[COOKIE]).await.status, 204);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn proves_it_knows_the_secret_to_whoever_asks_and_never_says_it() {
+    local(async {
+        let site = site(filled).await;
+        let nonce = "made-up-nonce-of-43-characters-for-a-test__";
+        let mut stream = TcpStream::connect(("127.0.0.1", site.port)).await.unwrap();
+        let (client, server) = (stream.local_addr().unwrap(), stream.peer_addr().unwrap());
+        stream.write_all(proof_request(nonce, site.port).as_bytes()).await.unwrap();
+        let mut answer = Vec::new();
+        while !answer.ends_with(b"\r\n\r\n") {
+            assert!(stream.read_buf(&mut answer).await.unwrap() > 0);
+        }
+        let answer = String::from_utf8(answer).unwrap();
+        assert_eq!(proof_of_answer(&answer), Some(proof(&Secret::from(SECRET.to_owned()), nonce, client, server).as_str()));
+        assert!(!answer.contains(SECRET) && !answer.contains("set-cookie"), "{answer}");
+        stream.write_all(format!("GET /pair?secret={SECRET} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\r\n", site.port).as_bytes()).await.unwrap();
+        let mut paired = String::new();
+        stream.read_to_string(&mut paired).await.unwrap();
+        assert!(paired.starts_with("HTTP/1.1 303"), "{paired}");
+
+        for target in ["/proof", "/proof?nonce=short"] {
+            assert_eq!(site.get(target).await.status, 400, "{target}");
+        }
+        assert_eq!(site.post(&format!("/proof?nonce={nonce}"), &[], "").await.status, 400);
     })
     .await;
 }

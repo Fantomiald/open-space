@@ -25,7 +25,7 @@ mod upgrade;
 use std::cell::RefCell;
 use std::convert::Infallible;
 use std::io::{self, Write as _};
-use std::net::IpAddr;
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::rc::Rc;
@@ -40,6 +40,7 @@ use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Request, Response, StatusCode};
 use hyper_util::rt::{TokioIo, TokioTimer};
+use shared::accounts::proof::PROOF_PATH;
 use shared::types::DevicePermissions;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::spawn_local;
@@ -158,6 +159,12 @@ pub enum Door {
     Mods,
 }
 
+#[derive(Clone, Copy)]
+struct Ends {
+    client: SocketAddr,
+    server: SocketAddr,
+}
+
 /// One request.
 struct Call {
     parts: Parts,
@@ -165,7 +172,7 @@ struct Call {
     target: String,
     /// None when it is no plain address
     url: Option<Url>,
-    remote: IpAddr,
+    ends: Ends,
     body: Option<Incoming>,
 }
 
@@ -286,7 +293,10 @@ impl Server {
     pub async fn serve(self: Rc<Self>, listener: TcpListener, door: Door) {
         loop {
             match listener.accept().await {
-                Ok((stream, from)) => drop(spawn_local(self.clone().connection(stream, from.ip(), door))),
+                Ok((stream, client)) => {
+                    let Ok(server) = stream.local_addr() else { continue };
+                    drop(spawn_local(self.clone().connection(stream, Ends { client, server }, door)));
+                }
                 // out of file descriptors: the next one may work once some are closed
                 Err(error) => {
                     self.log("cannot accept a connection", Some(&error.to_string()));
@@ -296,11 +306,11 @@ impl Server {
         }
     }
 
-    async fn connection(self: Rc<Self>, stream: TcpStream, remote: IpAddr, door: Door) {
+    async fn connection(self: Rc<Self>, stream: TcpStream, ends: Ends, door: Door) {
         let _ = stream.set_nodelay(true);
         let service = service_fn(move |request| {
             let server = self.clone();
-            async move { Ok::<_, Infallible>(server.answer(door, remote, request).await) }
+            async move { Ok::<_, Infallible>(server.answer(door, ends, request).await) }
         });
         let mut http = http1::Builder::new();
         http.timer(TokioTimer::new()).header_read_timeout(HEAD_TIMEOUT).max_buf_size(MAX_HEAD);
@@ -309,7 +319,7 @@ impl Server {
     }
 
     /// The answer to one request. It runs in a task of its own: a client that leaves does not cut short what it asked for.
-    async fn answer(self: Rc<Self>, door: Door, remote: IpAddr, request: Request<Incoming>) -> Response<Body> {
+    async fn answer(self: Rc<Self>, door: Door, ends: Ends, request: Request<Incoming>) -> Response<Body> {
         let (parts, body) = request.into_parts();
         let target = parts.uri.to_string();
         let failed = match door {
@@ -318,7 +328,7 @@ impl Server {
             Door::Mods => format!("mod request failed: {}", logged_path(&target)),
         };
         let url = parse_request_url(Some(&target));
-        let mut call = Call { parts, target, url, remote, body: Some(body) };
+        let mut call = Call { parts, target, url, ends, body: Some(body) };
         let server = self.clone();
         let closes = call.header(CONNECTION).is_some_and(|value| value.split(',').any(|token| token.trim().eq_ignore_ascii_case("close")));
         let handled = spawn_local(async move {
@@ -388,6 +398,7 @@ impl Server {
             "/relay/callback" => Ok(self.signed_in(call)),
             _ if under("/relay/") => self.tool(call).await,
             "/pair" => Ok(self.pair(call)),
+            PROOF_PATH => Ok(self.proof(call)),
             _ if under("/mobile-updates/") => self.mobile_update(call).await,
             "/link" | "/link/computer" | "/link/claim" | "/link/tailscale" => self.link(call).await,
             _ if under("/device/") => self.link(call).await,

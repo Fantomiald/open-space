@@ -148,7 +148,7 @@ impl Server {
         }
         let caller = call.url.as_ref().filter(|url| url.path() == "/ws").and_then(|_| self.upgrading(call));
         let Some(caller) = caller else { return refused(StatusCode::FORBIDDEN) };
-        let address = self.policy(|policy| client_address(policy, &call.parts.headers, Some(call.remote)));
+        let address = self.policy(|policy| client_address(policy, &call.parts.headers, Some(call.ends.client.ip())));
         let server = self.clone();
         accept_over(call, PAGE_MESSAGE, socket::Metered::new, async move |page| {
             let (client, incoming) = socket::open(page);
