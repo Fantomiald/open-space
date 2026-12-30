@@ -33,8 +33,10 @@ export function PermissionPrompt({ sessionId, prompt, more, session, inCard = fa
             autoFocus value={why} maxLength={MAX_REASON} aria-label={words.why} placeholder={words.why} onChange={(e) => setWhy(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setWhy(null); } }}
           />
-          <button type="submit" className="cp-button" data-variant="primary" disabled={buttons.disabled}>{words.no}</button>
-          <button type="button" className="cp-button" onClick={() => setWhy(null)}>{words.whyCancel}</button>
+          <div>
+            <button type="submit" className="cp-button" data-variant="primary" disabled={buttons.disabled}>{words.no}</button>
+            <button type="button" className="cp-button" onClick={() => setWhy(null)}>{words.whyCancel}</button>
+          </div>
         </form>
       )}
       <div className="cp-permission__actions" hidden={why !== null}>

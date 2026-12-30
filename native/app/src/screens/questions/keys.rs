@@ -268,7 +268,7 @@ fn line(place: &str, rows: &KeyRows, at: usize, submit: Option<&Submit>, first: 
         let name = text(written.to_owned()).key("name").font(MONO).color(c.text_secondary).truncate().shrink();
         let name =
             row().h(TALL).px(sizes::SPACE_3).items_center().radius(sizes::RADIUS_SM).fill(c.tint_1).child(name).help_when_descendant_truncated("name", written.to_owned(), None);
-        if narrow { name.w_full().max_w(256.0) } else { name.shrink().max_w(288.0) }
+        if narrow { name.w_full() } else { name.shrink().max_w(288.0) }
     } else {
         let name = boxed(input("name", false).label(said.name).placeholder(said.name_placeholder, c.text_faint), wrong, first && written.is_empty());
         if narrow { name } else { col().flex_basis(0.0).grow(2.0).min_w(112.0).child(name) }
@@ -353,7 +353,7 @@ pub fn peek(key: String, name: &str, edit: &TextEdit, lens: impl for<'a> Fn(&'a 
     let eye = icon_button(key, (said.peek_at)(name), if shown { icons::unwatch() } else { icons::preview() })
         .small()
         .help(said.peek)
-        .pressed(shown)
+        .held(shown)
         .build(theme)
         .preserve_focus_on_press(true)
         .on_pressing_change(move |app: &mut Snowkite, on, _: &mut Tx| press(app, on))
@@ -551,7 +551,7 @@ pub(super) fn prompt(app: &Snowkite, id: &str, prompt: &PermissionPrompt, cx: &m
         .label(said.ask_label)
         .w_full()
         .gap(14.0)
-        .px(18.0)
+        .px(14.0)
         .pt(sizes::SPACE_4)
         .pb(14.0)
         .child(head)

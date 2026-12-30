@@ -323,7 +323,7 @@ impl Banner {
         let (ground, edge) = self.tone.map_or((c.tint_1, c.tint_2), |tone| (tone.alpha(0.07), tone.alpha(0.18)));
         let says = row().grow(1.0).flex_basis(if self.long { 192.0 } else { 0.0 }).min_w(0.0).items_center().gap(8.0).role(self.role).label(self.words);
         let says = says.child(icons::sized(self.icon, sizes::ICON_SM)).child(words.shrink().min_w(0.0));
-        let line = row().w_full().min_h(34.0).pl(12.0).pr(4.0).items_center().gap(8.0).fill(ground);
+        let line = row().w_full().min_h(34.0).pl(12.0).pr(if self.long { 8.0 } else { 4.0 }).items_center().gap(8.0).fill(ground);
         let line = if self.long { line.flex_wrap().py(6.0) } else { line };
         col().key(self.key).w_full().child(line.child(says).children(actions)).child(el().w_full().h(sizes::BORDER).fill(edge))
     }

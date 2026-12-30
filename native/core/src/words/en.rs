@@ -1794,7 +1794,7 @@ pub static EN: Dictionary = Dictionary {
             placeholder_stopped: "Write a message to resume this session…",
             placeholder_permission: "A request above is waiting for your answer",
             placeholder_busy: "Write to the agent without stopping it, or stop it",
-            placeholder_queue: |agent| format!("{agent} reads nothing mid-turn: your message goes when it ends"),
+            placeholder_queue: |agent| format!("Your message goes when {agent} is done"),
             placeholder: "Message, @ file, / command",
             placeholder_short: "Message, @ file, / command",
             group_placeholder: "Write to the group, @ to reach one agent",
@@ -1833,7 +1833,7 @@ pub static EN: Dictionary = Dictionary {
             cut_and_send: |keys| format!("Stop the current turn {keys}"),
             send_along: "Send without stopping",
             send_along_title: "The agent reads it at its next step",
-            queue_title: |agent| format!("{agent} reads nothing mid-turn: the message goes when it ends"),
+            queue_title: |agent| format!("The message goes when {agent} is done"),
             send: "Send",
             images: |count| super::plural(count, "attached image", "attached images"),
             files: |count| super::plural(count, "attached file", "attached files"),
@@ -1908,16 +1908,12 @@ pub static EN: Dictionary = Dictionary {
             start_now: |folder| format!("start a session right away in {folder}"),
             command_key: "at the start of a message for a command",
             searching: |folder| format!("Looking for conversations in {folder}…"),
-            resume_on_agent: |agent| {
-                format!(
-                    "Resuming picks up a Claude Code or Codex conversation: the new session starts on {agent}, which cannot resume one. Choose a Claude account or Codex to see them."
-                )
-            },
+            resume_on_agent: |agent| format!("{agent} cannot resume a conversation. Choose Claude or Codex to see yours."),
             no_conversation: |folder| format!("No conversations in {folder} (or they’re already open here)."),
             resume_where: "Where to look",
             resume_folder: "This folder",
             resume_everywhere: "Everywhere",
-            all_folders: "all your folders",
+            all_folders: "your folders",
             archived: "archived",
             archived_title: "Archived in Claude Desktop",
             search_conversations: "Search the conversations (a ticket, something said…)",

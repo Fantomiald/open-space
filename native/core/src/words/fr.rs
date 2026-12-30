@@ -1821,7 +1821,7 @@ pub static FR: Dictionary = Dictionary {
             placeholder_stopped: "Écris un message pour reprendre cette session…",
             placeholder_permission: "Une demande attend ta réponse ci-dessus",
             placeholder_busy: "Écris à l’agent sans le couper, ou coupe-le",
-            placeholder_queue: |agent| format!("{agent} ne lit rien en plein tour: ton message partira à la fin"),
+            placeholder_queue: |agent| format!("Ton message partira quand {agent} aura fini"),
             placeholder: "Message, @ fichier, / commande",
             placeholder_short: "Message, @ fichier, / commande",
             group_placeholder: "Écris au groupe, @ pour viser un agent",
@@ -1860,7 +1860,7 @@ pub static FR: Dictionary = Dictionary {
             cut_and_send: |keys| format!("Arrêter le tour en cours {keys}"),
             send_along: "Envoyer sans couper",
             send_along_title: "L’agent le lit à sa prochaine étape",
-            queue_title: |agent| format!("{agent} ne lit rien en plein tour: le message part à la fin"),
+            queue_title: |agent| format!("Le message partira quand {agent} aura fini"),
             send: "Envoyer",
             images: |count| super::plural(count, "image jointe", "images jointes"),
             files: |count| super::plural(count, "fichier joint", "fichiers joints"),
@@ -1935,16 +1935,12 @@ pub static FR: Dictionary = Dictionary {
             start_now: |folder| format!("lancer tout de suite une session dans {folder}"),
             command_key: "en début de message pour une commande",
             searching: |folder| format!("Recherche des conversations de {folder}…"),
-            resume_on_agent: |agent| {
-                format!(
-                    "Reprendre rouvre une conversation Claude Code ou Codex: la nouvelle session démarre sur {agent}, qui ne sait pas en reprendre. Choisis un compte Claude ou Codex pour les voir."
-                )
-            },
+            resume_on_agent: |agent| format!("{agent} ne sait pas reprendre une conversation. Choisis Claude ou Codex pour voir les tiennes."),
             no_conversation: |folder| format!("Aucune conversation dans {folder} (ou elles sont déjà ouvertes ici)."),
             resume_where: "Où chercher",
             resume_folder: "Ce dossier",
             resume_everywhere: "Partout",
-            all_folders: "tous tes dossiers",
+            all_folders: "tes dossiers",
             archived: "archivée",
             archived_title: "Archivée dans Claude Desktop",
             search_conversations: "Chercher dans les conversations (un ticket, une phrase…)",

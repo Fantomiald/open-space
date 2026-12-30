@@ -1,4 +1,4 @@
-use rune::{Cx, El, TextStyle, Tx, col, row, text};
+use rune::{Cx, El, TextStyle, Tx, col, el, row, text};
 use snowkite_core::protocol::ClientMessage;
 use snowkite_core::words::t;
 
@@ -47,16 +47,13 @@ pub(super) fn dialog(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> Op
         let off = icon_button(format!("allowed-off-{at}"), (words.ask_again)(&rule), icons::remove()).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             app.act(tx, |desk| desk.send(&message));
         });
-        let chip =
-            row().max_w_full().py(2.0).pl(sizes::SPACE_2).pr(sizes::SPACE_1).gap(sizes::SPACE_1).items_center().radius(sizes::RADIUS_SM).fill(c.canvas).border(1.0, c.border);
-        chip.role("listitem").child(text(rule.replace('\n', " ")).font(mono).color(c.text).truncate().shrink().min_w(0.0).help(rule.clone())).child(off.build(theme))
+        let line = row().w_full().min_h(36.0).py(6.0).gap(sizes::SPACE_3).items_center();
+        let line = line.child(text(rule).font(mono).color(c.text).wrap().grow(1.0).min_w(0.0)).child(off.build(theme));
+        let edge = (at > 0).then(|| el().w_full().h(sizes::BORDER).fill(c.tint_2));
+        col().w_full().role("listitem").children(edge).child(line)
     });
     let said = |said: &str| text(said.to_owned()).font(sizes::SMALL).color(c.text_muted).wrap().w_full();
-    let list = if rules.is_empty() {
-        said(words.allowed_none)
-    } else {
-        row().w_full().flex_wrap().gap(sizes::SPACE_2).role("list").label(words.allowed).children(chips.collect::<Vec<_>>())
-    };
+    let list = if rules.is_empty() { said(words.allowed_none) } else { col().w_full().role("list").label(words.allowed).children(chips.collect::<Vec<_>>()) };
     let body = col().w_full().gap(sizes::SPACE_3).child(list).child(said(words.allowed_note));
     Some(Dialog::new("allowed", words.allowed).on_close(|app: &mut Snowkite, _: &mut Tx| app.session_window.allowed = None).child(body).build(theme, cx.window_size()))
 }

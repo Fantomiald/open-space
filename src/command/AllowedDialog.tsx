@@ -14,7 +14,7 @@ export function AllowedDialog({ session, onClose }: { session: SessionInfo; onCl
     <Modal title={words.allowed} onClose={onClose}>
       <div className="cp-secrets">
         {rules.length ? (
-          <ul className="cp-secrets__held" aria-label={words.allowed}>
+          <ul className="cp-allowed" aria-label={words.allowed}>
             {rules.map((rule) => (
               <li key={rule}>
                 <code>{asWritten(rule)}</code>

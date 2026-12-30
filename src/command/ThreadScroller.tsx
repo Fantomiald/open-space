@@ -4,7 +4,7 @@ import { reducedMotion } from '../lib/motion.ts';
 import { entryAt, type Place, places } from '../state/thread-place.ts';
 import { useSessions } from '../state/sessions.ts';
 import { FeedSearch } from './FeedSearch.tsx';
-import { ChevronDownIcon } from './Icons.tsx';
+import { ChevronDownIcon, StartingIcon } from './Icons.tsx';
 import { MessageLayer, type ThreadMessages } from './MessageLayer.tsx';
 import { PROSE_ACTIONS } from './proseActions.ts';
 import { Viewer, type Viewed } from './Viewer.tsx';
@@ -177,7 +177,7 @@ interface Props<Entry> {
   children: ReactNode;
 }
 
-function EarlierButton({ earlier: { loading, load }, scroller }: { earlier: EarlierEntries; scroller: RefObject<HTMLDivElement | null> }) {
+function EarlierButton({ earlier: { loading, load }, first, scroller }: { earlier: EarlierEntries; first: number | undefined; scroller: RefObject<HTMLDivElement | null> }) {
   const button = useRef<HTMLButtonElement>(null);
   const fromEnd = useRef<number | null>(null);
   const words = t.session.feed;
@@ -202,8 +202,8 @@ function EarlierButton({ earlier: { loading, load }, scroller }: { earlier: Earl
     const seen = new IntersectionObserver(([entry]) => { if (entry?.isIntersecting && root.scrollHeight > root.clientHeight) ask.current(); }, { root, rootMargin: '400px 0px 0px' });
     seen.observe(target);
     return () => seen.disconnect();
-  }, [scroller, loading]);
-  return <button ref={button} type="button" className="cp-button cp-feed__earlier" data-variant="quiet" aria-busy={loading || undefined} onClick={() => ask.current()}>{loading ? words.earlierLoading : words.earlier}</button>;
+  }, [scroller, loading, first]);
+  return <button ref={button} type="button" className="cp-button cp-feed__earlier" data-variant="quiet" aria-busy={loading || undefined} onClick={() => ask.current()}>{loading && <StartingIcon />}{loading ? words.earlierLoading : words.earlier}</button>;
 }
 
 export function ThreadScroller<Entry extends { id: number }>({ earlier, entries, dropped = 0, isNews, isMine, thread = null, memory, tail, searching, label, className, listClassName, empty, viewing, onView, messages, children }: Props<Entry>) {
@@ -214,7 +214,7 @@ export function ThreadScroller<Entry extends { id: number }>({ earlier, entries,
     <div className="cp-thread">
       {searching && <FeedSearch key={searchSeed} thread={scroller} version={entries} />}
       <div className={className ? `cp-feed ${className}` : 'cp-feed'} ref={scroller} {...PROSE_ACTIONS} {...handlers} tabIndex={0} role="region" aria-label={label}>
-        {empty || <MessageLayer thread={messages} scroller={scroller}>{earlier && <EarlierButton earlier={earlier} scroller={scroller} />}<ul className={listClassName} ref={list}>{children}</ul></MessageLayer>}
+        {empty || <MessageLayer thread={messages} scroller={scroller}>{earlier && <EarlierButton earlier={earlier} first={entries[0]?.id} scroller={scroller} />}<ul className={listClassName} ref={list}>{children}</ul></MessageLayer>}
       </div>
       {viewing && <Viewer viewed={viewing} onClose={() => onView(null)} />}
       {unread > 0 ? (

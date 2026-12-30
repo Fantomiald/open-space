@@ -579,7 +579,7 @@ fn conversation_row(app: &Snowkite, now: &Choice, conversation: &Conversation, f
     }
     if let Some(cwd) = conversation.cwd.as_deref().filter(|_| now.everywhere()) {
         said.push(home_relative(cwd));
-        end = end.child(text(folder_name(cwd).to_owned()).font(sizes::SMALL).color(c.text_muted).truncate().max_w(160.0).help(home_relative(cwd)));
+        end = end.child(text(folder_name(cwd).to_owned()).font(sizes::SMALL).color(c.text_muted).truncate().max_w(112.0).help(home_relative(cwd)));
     }
     if let Some(tags) = conversation.tags.as_ref().filter(|tags| !tags.is_empty()) {
         said.push(tags.join(", "));

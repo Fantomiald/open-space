@@ -410,9 +410,9 @@ fn an_agent_is_asked_with_its_own_model_and_options() {
     desk.hears(old());
     desk.click("launcher-resume-c1");
     desk.act(|app, _| tune(app, Tuned::Provider("kimi".into())));
-    assert!(desk.says("which cannot resume one"), "the list gives way to why");
+    assert!(desk.says("cannot resume a conversation"), "the list gives way to why");
     desk.act(|app, _| tune(app, Tuned::Provider("codex".into())));
-    assert!(!desk.says("which cannot resume one"), "Codex has its own");
+    assert!(!desk.says("cannot resume a conversation"), "Codex has its own");
     desk.act(|app, _| {
         let change = TuneChange { model: Some("gpt".into()), effort: Some("low".into()), options: Some([("speed".into(), "fast".into())].into()), ..Default::default() };
         tune(app, Tuned::Change(change));

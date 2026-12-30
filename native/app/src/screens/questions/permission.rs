@@ -140,7 +140,8 @@ fn because(id: &str, request: &str, why: &TextEdit, off: bool, theme: &Theme) ->
     });
     let deny = Button::new(format!("{base}-why-deny"), said.no).tone(Tone::Primary).disabled(off).on_press(on(id, request, refuse));
     let cancel = Button::new(format!("{base}-why-cancel"), said.why_cancel).on_press(close);
-    actions([field, deny.build(theme), cancel.build(theme)])
+    let choices = row().gap(8.0).items_center().child(deny.build(theme)).child(cancel.build(theme));
+    actions([field, choices])
 }
 
 /// Counts the lines of a command that are still to be scrolled to.
