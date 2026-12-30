@@ -15,12 +15,13 @@ export function Notices() {
   const said = useSaid();
   const stack = useRef<HTMLDivElement>(null);
   const selectedId = useSessions((s) => s.selectedId);
+  const settingsOpen = useSessions((s) => s.settingsOpen);
   // biome-ignore lint/correctness/useExhaustiveDependencies: measured again when what stands above the toasts changes
   useLayoutEffect(() => {
     const floats = stack.current?.querySelector(':scope > .cp-notice')?.getClientRects().length;
     const bottom = floats ? undefined : bandBottom();
     stack.current?.style.setProperty('top', bottom === undefined ? '' : `calc(${bottom}px + var(--space-2))`);
-  }, [toasts, said?.text, selectedId]);
+  }, [toasts, said?.text, selectedId, settingsOpen]);
   return (
     <div className="cp-notices">
       <div className="cp-notices__stack" ref={stack}>
@@ -36,8 +37,8 @@ export function Notices() {
 interface Said { tone: 'work' | 'error'; text: string }
 
 const bandBottom = () => {
-  const shown = [...document.querySelectorAll<HTMLElement>('.cp-notice-band[data-open]')].find((band) => band.getClientRects().length);
-  return shown && shown.getBoundingClientRect().top + shown.firstElementChild!.scrollHeight;
+  const shown = [...document.querySelectorAll<HTMLElement>('.cp-notice-band[data-open]')].findLast((band) => band.getClientRects().length);
+  return shown && Math.max(0, shown.getBoundingClientRect().top + shown.firstElementChild!.scrollHeight);
 };
 
 export function NoticeBand() {

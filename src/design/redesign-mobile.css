@@ -163,7 +163,10 @@
   .cp-notice-band[data-open] { grid-template-rows: 1fr; opacity: 1; }
   .cp-notice-band > div { min-width: 0; min-height: 0; overflow: hidden; }
   .cp-app[data-mode='focus'][data-view] .cp-notice-band .cp-notice { display: flex; margin: var(--float-gap) var(--float-gap) 0; box-shadow: none; animation: none; }
-  .cp-app:has(.cp-notice-band):not(:has(> .cp-settings, .cp-launcher[data-redesign][data-expanded='true'])) > .cp-notices .cp-notices__stack > .cp-notice { display: none; }
+  .cp-app[data-mode='focus'][data-view] :is(.cp-settings__phone-bar, .cp-launcher) .cp-notice-band .cp-notice { margin: 0 0 var(--float-gap); }
+  .cp-app .cp-settings__phone-bar:has(> .cp-notice-band) { grid-template-rows: 3.5rem auto; }
+  .cp-settings__phone-bar > .cp-notice-band { grid-column: 1 / -1; grid-row: 2; }
+  .cp-app:has(.cp-notice-band) > .cp-notices .cp-notices__stack > .cp-notice { display: none; }
   .cp-app:has(.cp-main[data-detail='true']) > .cp-notice-band { display: none; }
   .cp-app.cp-app[data-mode='focus'][data-view]:has(> .cp-notice-band):has(.cp-main[data-detail='false']) { grid-template-rows: auto auto auto minmax(0, 1fr); }
   .cp-app.cp-app[data-mode='focus'][data-view]:has(> .cp-notice-band):has(.cp-main[data-detail='false']) > .cp-notice-band { grid-row: 2; }
