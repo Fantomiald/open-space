@@ -12,7 +12,7 @@ use snowkite_core::state::accounts::agents::agent_name;
 use snowkite_core::state::desk::NewSessionDraft;
 use snowkite_core::state::list::labels::Words;
 use snowkite_core::state::list::machines::on_computer;
-use snowkite_core::state::list::starts::StartFrom;
+use snowkite_core::state::list::starts::{StartFrom, start_id};
 use snowkite_core::words::t;
 
 use super::choice::{self, Choice};
@@ -459,7 +459,7 @@ fn open_starts(app: &mut Snowkite, tx: &mut Tx) {
     let (cwd, machine) = (now.cwd.clone(), now.machine.map(str::to_owned));
     let props = |app: &Snowkite| {
         let now = Choice::of(app);
-        StartMenuProps { repo: now.repo.cloned().unwrap_or_default(), points: app.state.store.start_points(&now.place()).cloned() }
+        StartMenuProps { repo: now.repo.cloned().unwrap_or_default(), points: app.state.store.start_points(&now.place()).cloned(), chosen: start_id(now.from(), now.base()) }
     };
     open_start_menu(app, "launcher-base", props, start_from, tx);
     app.act(tx, |desk| desk.send(&ClientMessage::StartPoints { cwd, machine }));

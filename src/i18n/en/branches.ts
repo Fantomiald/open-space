@@ -10,7 +10,7 @@ export const branches: Dictionary['branches'] = {
     change: 'Change',
     changeTitle: 'Start from another branch, a worktree, a PR or an issue',
     base: 'Start from',
-    search: 'Branch, worktree, PR, issue, or a PR’s address',
+    search: 'Branch, worktree, issue, PR or its link',
     groups: { worktrees: 'Existing worktrees', branches: 'Branches', pulls: 'Pull requests', issues: 'Issues' },
     remote: 'remote',
     reading: 'Reading the remote…',
@@ -29,6 +29,7 @@ export const branches: Dictionary['branches'] = {
     isolatedTitle: 'In a dedicated worktree',
   },
   pill: (branch, base) => `Branch ${branch}, from ${base}`,
+  settingUp: (branch) => `Branch ${branch}: the setup script is still running`,
   icon: (branch) => `On the branch ${branch}`,
   card: {
     ready: (base) => `Ready to merge into ${base}`,

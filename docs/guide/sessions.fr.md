@@ -25,7 +25,7 @@ Dans le lanceur, **Isoler sur une branche** donne à la session sa propre branch
 - une **pull request**, par son titre, son numéro ou son adresse. La session travaille sur sa branche, et ses push y retournent. Si elle vient d'un fork, ses hooks et serveurs MCP ne tournent pas, et tes `.env`, les dépendances et le script de création n'y sont pas mis ;
 - une **issue**, qui donne à la session son premier message et nomme sa branche.
 
-Le script de création du projet (**Réglages > Worktrees**) tourne pendant que la session travaille déjà. Le fil dit quand il a fini.
+Le script de création du projet (**Réglages > Worktrees**) tourne pendant que la session travaille déjà. Une icône tourne sur sa branche, en haut de la session, jusqu'à la fin, et le fil dit comment il a fini.
 
 ## Interrompre, Repos, Éteindre
 

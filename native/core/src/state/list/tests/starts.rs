@@ -3,7 +3,7 @@
 use serde_json::json;
 
 use crate::protocol::{FolderRepo, Isolation, StartPoints};
-use crate::state::list::starts::{StartFrom, StartKind, isolation_of, issue_ticket, pull_number, start_groups};
+use crate::state::list::starts::{StartFrom, StartKind, isolation_of, issue_ticket, pull_number, start_groups, start_id};
 
 fn repo() -> FolderRepo {
     FolderRepo { root: "/work/web".into(), branch: "main".into(), branches: vec!["main".into(), "next".into()], ..FolderRepo::default() }
@@ -23,9 +23,9 @@ fn ids(points: Option<&StartPoints>, query: &str) -> Vec<String> {
 }
 
 #[test]
-fn lists_the_worktrees_the_branches_the_pull_requests_and_the_issues() {
+fn lists_the_branches_the_worktrees_the_pull_requests_and_the_issues() {
     let points = points();
-    assert_eq!(ids(Some(&points), ""), ["worktree-/work/trees/pay", "branch-main", "branch-next", "branch-release", "pull-12", "issue-7"]);
+    assert_eq!(ids(Some(&points), ""), ["branch-main", "branch-next", "branch-release", "worktree-/work/trees/pay", "pull-12", "issue-7"]);
     let groups = start_groups(&repo(), Some(&points), "");
     let branches = groups.iter().find(|(kind, _)| *kind == StartKind::Branches).unwrap();
     assert_eq!(branches.1.iter().map(|row| row.remote).collect::<Vec<_>>(), [false, false, true]);
@@ -46,6 +46,14 @@ fn finds_by_name_title_author_number_or_address() {
     assert!(ids(Some(&StartPoints { repo: None, ..points.clone() }), "99").is_empty());
     assert_eq!(pull_number("https://gitlab.com/a/b/c/-/merge_requests/4", "a/b/c"), Some(4));
     assert_eq!(pull_number("#0", "a/b"), None);
+}
+
+#[test]
+fn knows_the_row_of_what_was_chosen_the_base_when_nothing_was() {
+    for row in start_groups(&repo(), Some(&points()), "").into_iter().flat_map(|(_, rows)| rows) {
+        assert_eq!(start_id(Some(&row.from), "main"), row.id);
+    }
+    assert_eq!(start_id(None, "next"), "branch-next");
 }
 
 #[test]

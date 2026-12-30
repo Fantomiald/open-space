@@ -297,8 +297,8 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
     session.ticket ? <TicketPill key="ticket" session={session} /> : null,
     session.pullRequests?.length ? <PullRequestPill key="pr" session={session} /> : null,
     session.worktree ? (
-      <button key="branch" type="button" className="cp-branch-pill" title={t.branches.pill(session.worktree.branch, session.worktree.base)} onClick={() => openBranches(session.worktree?.home ?? session.cwd, session.machine)}>
-        <BranchIcon /><span className="cp-branch-pill__name">{session.worktree.branch}</span>
+      <button key="branch" type="button" className="cp-branch-pill" title={session.worktree.settingUp ? t.branches.settingUp(session.worktree.branch) : t.branches.pill(session.worktree.branch, session.worktree.base)} aria-busy={session.worktree.settingUp} onClick={() => openBranches(session.worktree?.home ?? session.cwd, session.machine)}>
+        {session.worktree.settingUp ? <span className="cp-git-spin" aria-hidden="true" /> : <BranchIcon />}<span className="cp-branch-pill__name">{session.worktree.branch}</span>
       </button>
     ) : null,
     keys && session.secrets ? (

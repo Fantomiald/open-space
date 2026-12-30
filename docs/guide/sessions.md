@@ -25,7 +25,7 @@ In the launcher, **Isolate on a branch** gives a session its own branch, in a wo
 - a **pull request**, by its title, number or address. The session works on its branch and its pushes go back to it. When it comes from a fork, its hooks and MCP servers do not run, and your `.env` files, the dependencies and the setup script are left out;
 - an **issue**, which gives the session its first message and names its branch.
 
-The project's setup script (**Settings > Worktrees**) runs while the session already works. The thread says when it is done.
+The project's setup script (**Settings > Worktrees**) runs while the session already works. An icon turns on its branch, at the top of the session, until the end, and the thread says how it went.
 
 ## Interrupt, Rest, Switch off
 

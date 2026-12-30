@@ -69,12 +69,13 @@ impl Forges {
     pub async fn start_items(&self, cwd: &Path) -> Result<StartItems, String> {
         let (target, repo, _) = self.locate(Locate::Number { number: 0.0, cwd: cwd.to_owned() }).await?;
         let read = |answer: &Value| items_of(&target.forge, answer);
+        let failed = st().forges.list_failed;
         match target.forge {
             Forge::Github => {
                 let repo = github_repo(&target, &repo);
                 let list = |kind| [kind, "list", "-R", &repo, "--state", "open", "--limit", MOST, "--json", "number,title,url,author"];
                 let (pulls, issues) = (list("pr"), list("issue"));
-                let (pulls, issues) = join(self.ask(&target, &pulls), self.ask(&target, &issues)).await;
+                let (pulls, issues) = join(self.ask_or(&target, &pulls, failed), self.ask_or(&target, &issues, failed)).await;
                 // refused in a repository without issues: its pull requests are worth showing
                 Ok((read(&pulls?), read(&issues.unwrap_or_default())))
             }
@@ -82,7 +83,7 @@ impl Forges {
                 let path = |kind| format!("{}/{kind}?state=opened&order_by=updated_at&per_page={MOST}", project_path(&repo));
                 let (pulls, issues) = (path("merge_requests"), path("issues"));
                 let (pulls, issues) = (["api", "--hostname", &target.host, &pulls], ["api", "--hostname", &target.host, &issues]);
-                let (pulls, issues) = try_join(self.ask(&target, &pulls), self.ask(&target, &issues)).await?;
+                let (pulls, issues) = try_join(self.ask_or(&target, &pulls, failed), self.ask_or(&target, &issues, failed)).await?;
                 Ok((read(&pulls), read(&issues)))
             }
             _ => Ok((Vec::new(), Vec::new())),

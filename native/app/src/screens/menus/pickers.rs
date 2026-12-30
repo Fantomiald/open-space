@@ -80,6 +80,8 @@ pub struct PersonPickerProps {
 pub struct StartMenuProps {
     pub repo: FolderRepo,
     pub points: Option<StartPoints>,
+    /// the row of what is chosen now
+    pub chosen: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -113,6 +115,8 @@ struct Looks {
     title: bool,
     /// the hint right after the name, and no more
     close: bool,
+    /// a name that may be long: it takes the room there is, the hint a part of it at most
+    long: bool,
 }
 
 impl Looks {
@@ -125,6 +129,10 @@ impl Looks {
         };
         let hint = if self.code { hint.mono() } else { hint };
         let name = text(self.name).font(name).color(ink).truncate();
+        if self.long {
+            let hint = (!self.hint.is_empty()).then(|| text(self.hint).font(hint).color(c.text_muted).truncate().max_w(160.0));
+            return row().w_full().min_w(0.0).gap(8.0).items_center().child(name.grow(1.0).shrink().min_w(0.0)).children(hint);
+        }
         let hint = text(self.hint).font(hint).color(c.text_muted).truncate().shrink().min_w(0.0);
         let between = if self.close { el() } else { el().grow(1.0) };
         row().min_w(0.0).gap(8.0).items_center().child(name.max_w(240.0)).child(between).child(hint)
@@ -151,9 +159,26 @@ struct Search {
     label: String,
 }
 
+/// What is said under the rows, whatever they are scrolled to.
+enum Note {
+    Loading(String),
+    Problem(String),
+}
+
+impl Note {
+    fn draw(self, c: &Colors) -> El {
+        let (icon, said) = match self {
+            Self::Loading(said) => (small(icons::starting()).color(c.text_muted), said),
+            Self::Problem(said) => (small(icons::alert()).color(c.permission), said),
+        };
+        row().w_full().px(16.0).py(8.0).gap(8.0).items_start().child(icon).child(text(said).font(sizes::SMALL).color(c.text_muted).wrap().grow(1.0).shrink().min_w(0.0))
+    }
+}
+
 struct View {
     model: Model,
     search: Option<Search>,
+    note: Option<Note>,
     label: String,
     empty: String,
     anchor: String,
@@ -239,6 +264,7 @@ impl Content {
                 View {
                     model,
                     search: Some(Search { edit: state.query.clone(), placeholder: t().composer.folder_menu.search.into(), label: t().composer.folder_menu.search.into() }),
+                    note: None,
                     label: t().composer.folder_picker.list.into(),
                     empty: t().composer.folder_menu.none.into(),
                     anchor: format!("{key}-trigger"),
@@ -258,6 +284,7 @@ impl Content {
                 View {
                     model,
                     search: None,
+                    note: None,
                     label: t().composer.folder_picker.list.into(),
                     empty: t().composer.folder_menu.none.into(),
                     anchor: key.into(),
@@ -275,6 +302,7 @@ impl Content {
                 View {
                     model,
                     search: Some(Search { edit: state.query.clone(), placeholder: t().composer.person_picker.search.into(), label: t().composer.person_picker.search.into() }),
+                    note: None,
                     label: t().composer.person_picker.label.into(),
                     empty: t().composer.person_picker.none.into(),
                     anchor: format!("{key}-trigger"),
@@ -287,11 +315,13 @@ impl Content {
             }
             Self::Start { props, .. } => {
                 let words = &t().branches.launcher;
-                let model = start_model(&props(app), &state.query.text);
+                let props = props(app);
+                let model = start_model(&props, &state.query.text);
                 let active = shown_active(&model, state.active, false);
                 View {
                     model,
                     search: Some(Search { edit: state.query.clone(), placeholder: words.search.into(), label: words.search.into() }),
+                    note: start_note(props.points.as_ref()),
                     label: words.base.into(),
                     empty: words.none.into(),
                     anchor: format!("{key}-trigger"),
@@ -491,20 +521,24 @@ fn start_model(props: &StartMenuProps, query: &str) -> Model {
             } else {
                 start.hint
             };
+            let selected = start.id == props.chosen;
+            let item = PopupItem::new(start.id.clone(), both(&start.name, &hint)).leading(small(icon()));
             rows.push(Row {
-                item: PopupItem::new(start.id.clone(), both(&start.name, &hint)).leading(small(icon())),
-                looks: Looks { name: start.name, hint, code: is_folder, ..Looks::default() },
+                item: marked(item, selected),
+                looks: Looks { name: start.name, hint, code: is_folder, long: true, ..Looks::default() },
                 choice: Some(Choice { id: start.id, emission: Emission::Start(start.from) }),
-                selected: false,
+                selected,
             });
         }
     }
-    let said = match &props.points {
-        None => Some(words.reading),
-        Some(points) => points.why.as_deref(),
-    };
-    rows.extend(said.map(|said| header("start-said", said, "")));
     Model { rows }
+}
+
+fn start_note(points: Option<&StartPoints>) -> Option<Note> {
+    match points {
+        None => Some(Note::Loading(t().branches.launcher.reading.into())),
+        Some(points) => points.why.clone().map(Note::Problem),
+    }
 }
 
 fn first_active(model: &Model) -> Option<usize> {
@@ -773,12 +807,24 @@ fn search_header(key: &str, search: Search, content: Content, theme: &Theme) -> 
     el().w_full().px(8.0).pt(8.0).child(field.build(theme))
 }
 
+/// The height of a list whose rows still arrive: what there is under its button when that is enough, so that it does not
+/// go over the button once they are there.
+fn room_under(cx: &Cx<Snowkite>, anchor: &str, most: f32, has_note: bool) -> f32 {
+    const LEAST: f32 = 240.0;
+    const AROUND: f32 = 76.0;
+    const NOTE: f32 = 56.0;
+    let bottom = cx.window_layout(anchor).map_or(0.0, |[_, y, _, height]| y + height);
+    let room = cx.window_height() - bottom - 14.0;
+    if room < LEAST { most } else { most.min(room - AROUND - if has_note { NOTE } else { 0.0 }) }
+}
+
 fn build(key: &str, content: &Content, view: View, theme: &Theme, cx: &Cx<Snowkite>, layer: &mut Vec<El>) {
-    let View { model, search, label, empty, anchor, side, width, max_height, active, .. } = view;
+    let View { model, search, note, label, empty, anchor, side, width, max_height, active, .. } = view;
     let c = &theme.colors;
     let rows = model.rows.into_iter().map(|row| row.item.label_with(row.looks.draw(c))).collect::<Vec<_>>();
     // under a field of a form, as wide as it
     let width = if width > 0.0 { width } else { cx.layout_size(&anchor).map_or(320.0, |[width, _]| width) }.min(cx.window_width() - 16.0);
+    let max_height = if content.kind() == Kind::Start { room_under(cx, &anchor, max_height, note.is_some()) } else { max_height };
     let mut kit = super::kit(theme);
     kit.c.icon_base = c.text_secondary;
     let active_key = key.to_owned();
@@ -802,6 +848,9 @@ fn build(key: &str, content: &Content, view: View, theme: &Theme, cx: &Cx<Snowki
         .on_close(move |app: &mut Snowkite| close(app, &close_key));
     if let Some(search) = search {
         list = list.header(search_header(key, search, content.clone(), theme));
+    }
+    if let Some(note) = note {
+        list = list.footer(note.draw(c));
     }
     list.build(&kit, layer);
 }
@@ -1107,6 +1156,18 @@ mod tests {
         rt.frame(0.0);
         rt.settle_all();
         rt
+    }
+
+    #[test]
+    fn the_start_menu_marks_what_is_chosen_and_says_what_is_missing_under_its_rows() {
+        let repo = FolderRepo { branch: "main".into(), branches: vec!["main".into(), "next".into()], ..FolderRepo::default() };
+        let props = StartMenuProps { repo, points: None, chosen: "branch-next".into() };
+        let model = start_model(&props, "");
+        assert_eq!(ids(&model), ["branch-main", "branch-next"]);
+        assert_eq!(model.rows.iter().filter(|row| row.selected).count(), 1);
+        assert!(matches!(start_note(None), Some(Note::Loading(_))));
+        assert!(matches!(start_note(Some(&StartPoints { why: Some("no".into()), ..StartPoints::default() })), Some(Note::Problem(why)) if why == "no"));
+        assert!(start_note(Some(&StartPoints::default())).is_none());
     }
 
     #[test]

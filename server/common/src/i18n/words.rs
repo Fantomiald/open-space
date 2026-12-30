@@ -1115,6 +1115,7 @@ pub struct Forges {
     pub no_origin: &'static str,
     pub unknown_remote: fn(&str) -> String,
     pub failed: fn(&str, &str) -> String,
+    pub list_failed: fn(&str, &str) -> String,
     pub unreadable: fn(&str) -> String,
     pub no_target: &'static str,
     pub not_linked: &'static str,

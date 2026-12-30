@@ -14,7 +14,7 @@ import { can, isLimited } from '../state/scope.ts';
 import { LAUNCHER_DRAFT, readDraft } from '../state/drafts.ts';
 import { awaySince, homeOf, onComputer, placeOf, projectFolder, startState, type Machine } from '../state/machines.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
-import { isolateOf, issueTicket, type StartFrom } from '../state/starts.ts';
+import { isolateOf, issueTicket, startId, type StartFrom } from '../state/starts.ts';
 import { isolationOffer, occupants } from '../state/worktrees.ts';
 import { BranchName } from './BranchCard.tsx';
 import { Switch } from './Switch.tsx';
@@ -307,7 +307,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
                 )}
                 {!startFrom && (taken.length ? branchWords.busy(taken[0].name, taken.length - 1, folderName(repo.root)) : branchWords.alone)}
               </p>
-              {isolated && <StartMenu repo={repo} points={points} onOpen={() => send({ t: 'startPoints', cwd, machine })} onChoose={chooseStart} />}
+              {isolated && <StartMenu repo={repo} points={points} chosen={startId(startFrom, startBase)} onOpen={() => send({ t: 'startPoints', cwd, machine })} onChoose={chooseStart} />}
               {isolated && repo.dirty > 0 && startFrom?.kind !== 'worktree' && <p className="cp-isolate__dirty">{branchWords.dirty(repo.dirty, folderName(repo.root))}</p>}
             </div>
             <Switch checked={isolated} onChange={chooseIsolated} label={branchWords.title} />

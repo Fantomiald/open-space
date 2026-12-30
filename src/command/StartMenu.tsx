@@ -1,15 +1,17 @@
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FolderRepo, StartPoints } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
-import { homeRelative } from '../lib/format.ts';
+import { folderName, homeRelative } from '../lib/format.ts';
 import { type StartFrom, type StartKind, startGroups } from '../state/starts.ts';
 import { useMenuUnder } from './FolderMenu.tsx';
-import { BranchIcon, FolderIcon, PullRequestIcon, SearchIcon, TicketIcon } from './Icons.tsx';
+import { AlertIcon, BranchIcon, CheckIcon, FolderIcon, PullRequestIcon, SearchIcon, TicketIcon } from './Icons.tsx';
 import { useDismiss } from './useDismiss.ts';
 
 const ICONS: Record<StartKind, ReactNode> = { worktrees: <FolderIcon />, branches: <BranchIcon />, pulls: <PullRequestIcon />, issues: <TicketIcon /> };
 
-export function StartMenu({ repo, points, onOpen, onChoose }: { repo: FolderRepo; points: StartPoints | undefined; onOpen: () => void; onChoose: (from: StartFrom) => void }) {
+const LEAST_ROOM = 240;
+
+export function StartMenu({ repo, points, chosen, onOpen, onChoose }: { repo: FolderRepo; points: StartPoints | undefined; chosen: string; onOpen: () => void; onChoose: (from: StartFrom) => void }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
@@ -17,7 +19,7 @@ export function StartMenu({ repo, points, onOpen, onChoose }: { repo: FolderRepo
   const menu = useRef<HTMLDivElement>(null);
   const close = useCallback(() => { setOpen(false); setQuery(''); setActive(0); }, []);
   useDismiss(open, box, close);
-  useMenuUnder(open, box, menu);
+  useMenuUnder(open, box, menu, LEAST_ROOM);
   const words = t.branches.launcher;
   const groups = useMemo(() => startGroups(repo, points, query), [repo, points, query]);
   const flat = groups.flatMap((group) => group.rows);
@@ -63,20 +65,22 @@ export function StartMenu({ repo, points, onOpen, onChoose }: { repo: FolderRepo
                   const mine = index;
                   return (
                     <div
-                      key={row.id} id={`start-menu-${mine}`} role="option" aria-selected={mine === active} data-active={mine === active || undefined} className="cp-pick__option" data-titled={group.kind === 'pulls' || group.kind === 'issues' || undefined}
+                      key={row.id} id={`start-menu-${mine}`} role="option" aria-selected={row.id === chosen} data-active={mine === active || undefined} className="cp-pick__option" data-titled
+                      title={group.kind === 'worktrees' ? `${row.name}\n${homeRelative(row.hint)}` : row.name}
                       onPointerDown={(e) => e.preventDefault()} onClick={() => pick(mine)} onPointerEnter={() => setActive(mine)}
                     >
                       {ICONS[group.kind]}
                       <span className="cp-pick__name">{row.name}</span>
-                      <span className="cp-pick__hint" data-mono={group.kind === 'worktrees' || undefined}>{row.remote ? words.remote : group.kind === 'worktrees' ? homeRelative(row.hint) : row.hint}</span>
+                      {(row.remote || row.hint) && <span className="cp-pick__hint" data-mono={group.kind === 'worktrees' || undefined}>{row.remote ? words.remote : group.kind === 'worktrees' ? folderName(row.hint) : row.hint}</span>}
+                      {row.id === chosen && <CheckIcon />}
                     </div>
                   );
                 })}
               </div>
             ))}
             {!flat.length && points && <p className="cp-pick__empty">{words.none}</p>}
-            {said && <p className="cp-pick__empty" role="status">{said}</p>}
           </div>
+          {said && <div className="cp-pick__note" role="status">{points ? <AlertIcon /> : <span className="cp-git-spin" aria-hidden="true" />}<span>{said}</span></div>}
         </div>
       )}
     </span>

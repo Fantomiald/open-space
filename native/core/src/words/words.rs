@@ -10040,6 +10040,7 @@ pub struct Branches {
     pub launcher: BranchesLauncher,
     pub tune: BranchesTune,
     pub pill: fn(&str, &str) -> String,
+    pub setting_up: fn(&str) -> String,
     pub icon: fn(&str) -> String,
     pub card: BranchesCard,
     pub local_files: fn(&str) -> String,

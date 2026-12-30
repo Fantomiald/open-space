@@ -4310,7 +4310,7 @@ pub static FR: Dictionary = Dictionary {
             change: "Changer",
             change_title: "Partir d’une autre branche, d’un worktree, d’une PR ou d’une issue",
             base: "Partir de",
-            search: "Branche, worktree, PR, issue, ou l’adresse d’une PR",
+            search: "Branche, worktree, issue, PR ou son lien",
             groups: BranchesLauncherGroups { worktrees: "Worktrees existants", branches: "Branches", pulls: "Pull requests", issues: "Issues" },
             remote: "dépôt distant",
             reading: "Lecture du dépôt distant…",
@@ -4335,6 +4335,7 @@ pub static FR: Dictionary = Dictionary {
             isolated_title: "Dans un worktree dédié",
         },
         pill: |branch, base| format!("Branche {branch}, depuis {base}"),
+        setting_up: |branch| format!("Branche {branch}: le script de création tourne encore"),
         icon: |branch| format!("Sur la branche {branch}"),
         card: BranchesCard {
             ready: |base| format!("Prête à fusionner dans {base}"),

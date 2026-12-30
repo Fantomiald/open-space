@@ -9,11 +9,11 @@ export type StartFrom =
   | { kind: 'pull'; number: number; title: string }
   | { kind: 'issue'; number: number; title: string; url: string };
 
-export type StartKind = 'worktrees' | 'branches' | 'pulls' | 'issues';
+export type StartKind = 'branches' | 'worktrees' | 'pulls' | 'issues';
 export interface StartRow { id: string; name: string; hint: string; remote?: true; from: StartFrom }
 export interface StartGroup { kind: StartKind; rows: StartRow[] }
 
-const SHOWN: Record<StartKind, number> = { worktrees: 4, branches: 6, pulls: 5, issues: 5 };
+const SHOWN: Record<StartKind, number> = { branches: 6, worktrees: 4, pulls: 5, issues: 5 };
 const FOUND = 20;
 
 /** The number of a pull request typed or pasted: "#12", "12", or its address in this repository. */
@@ -34,11 +34,11 @@ export function startGroups(repo: FolderRepo, points: StartPoints | undefined, q
   const isListed = [...(points?.pulls ?? []), ...(points?.issues ?? [])].some((each) => each.number === number);
   if (number && !isListed) pulls.unshift({ id: `pull-${number}`, name: `#${number}`, hint: '', from: { kind: 'pull', number, title: '' } });
   const all: Record<StartKind, StartRow[]> = {
-    worktrees: (points?.worktrees ?? []).map(({ folder, branch }) => ({ id: `worktree-${folder}`, name: branch, hint: folder, from: { kind: 'worktree', folder, branch } })),
     branches: [
       ...repo.branches.map((branch): StartRow => ({ id: `branch-${branch}`, name: branch, hint: '', from: { kind: 'branch', branch } })),
       ...(points?.remote ?? []).map((branch): StartRow => ({ id: `branch-${branch}`, name: branch, hint: '', remote: true, from: { kind: 'branch', branch } })),
     ],
+    worktrees: (points?.worktrees ?? []).map(({ folder, branch }) => ({ id: `worktree-${folder}`, name: branch, hint: folder, from: { kind: 'worktree', folder, branch } })),
     pulls,
     issues: (points?.issues ?? []).map(item('issue')),
   };
@@ -46,6 +46,13 @@ export function startGroups(repo: FolderRepo, points: StartPoints | undefined, q
   return (Object.keys(all) as StartKind[])
     .map((kind) => ({ kind, rows: all[kind].filter(fits).slice(0, wanted ? FOUND : SHOWN[kind]) }))
     .filter((group) => group.rows.length > 0);
+}
+
+/** The row of what was chosen; `base`: the branch a session starts from when nothing was. */
+export function startId(from: StartFrom | null, base: string): string {
+  if (from?.kind === 'worktree') return `worktree-${from.folder}`;
+  if (from?.kind === 'pull' || from?.kind === 'issue') return `${from.kind}-${from.number}`;
+  return `branch-${from?.branch ?? base}`;
 }
 
 export const issueTicket = (issue: { number: number; title: string; url: string }): Ticket => ({ key: `#${issue.number}`, title: issue.title, url: issue.url });

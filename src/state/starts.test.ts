@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { FolderRepo, StartPoints } from '../../shared/protocol.ts';
-import { isolateOf, issueTicket, pullNumber, startGroups } from './starts.ts';
+import { isolateOf, issueTicket, pullNumber, startGroups, startId } from './starts.ts';
 
 const repo: FolderRepo = { root: '/work/web', sub: '', branch: 'main', branches: ['main', 'next'], dirty: 0, merged: 0 };
 const points: StartPoints = {
@@ -12,8 +12,8 @@ const points: StartPoints = {
 const ids = (query: string, from: StartPoints | null = points) => startGroups(repo, from ?? undefined, query).flatMap((group) => group.rows.map((row) => row.id));
 
 describe('what a session can start from', () => {
-  it('lists the worktrees, the branches of here then of the remote, the pull requests and the issues', () => {
-    assert.deepEqual(ids(''), ['worktree-/work/trees/pay', 'branch-main', 'branch-next', 'branch-release', 'pull-12', 'issue-7']);
+  it('lists the branches of here then of the remote, the worktrees, the pull requests and the issues', () => {
+    assert.deepEqual(ids(''), ['branch-main', 'branch-next', 'branch-release', 'worktree-/work/trees/pay', 'pull-12', 'issue-7']);
     assert.deepEqual(startGroups(repo, points, '').find((group) => group.kind === 'branches')?.rows.map((row) => !!row.remote), [false, false, true]);
     assert.deepEqual(ids('', null), ['branch-main', 'branch-next'], 'before the server answered');
   });
@@ -33,6 +33,12 @@ describe('what a session can start from', () => {
     assert.deepEqual(ids('99', { ...points, repo: undefined }), [], 'a repository on no forge');
     assert.equal(pullNumber('https://gitlab.com/a/b/c/-/merge_requests/4', 'a/b/c'), 4);
     assert.equal(pullNumber('#0', 'a/b'), null);
+  });
+
+  it('knows the row of what was chosen, the base when nothing was', () => {
+    const rows = startGroups(repo, points, '').flatMap((group) => group.rows);
+    assert.deepEqual(rows.map((row) => startId(row.from, 'main')), rows.map((row) => row.id));
+    assert.equal(startId(null, 'next'), 'branch-next');
   });
 
   it('asks the server for one start only', () => {

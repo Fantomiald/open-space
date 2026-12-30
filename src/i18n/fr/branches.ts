@@ -14,7 +14,7 @@ export const branches = {
     changeTitle: 'Partir d’une autre branche, d’un worktree, d’une PR ou d’une issue',
     base: 'Partir de',
     /** the menu of what a session can start from */
-    search: 'Branche, worktree, PR, issue, ou l’adresse d’une PR',
+    search: 'Branche, worktree, issue, PR ou son lien',
     groups: { worktrees: 'Worktrees existants', branches: 'Branches', pulls: 'Pull requests', issues: 'Issues' },
     remote: 'dépôt distant',
     reading: 'Lecture du dépôt distant…',
@@ -33,6 +33,7 @@ export const branches = {
     isolatedTitle: 'Dans un worktree dédié',
   },
   pill: (branch: string, base: string) => `Branche ${branch}, depuis ${base}`,
+  settingUp: (branch: string) => `Branche ${branch}: le script de création tourne encore`,
   /** the room's name tag and the lists: the icon after the name */
   icon: (branch: string) => `Sur la branche ${branch}`,
   card: {

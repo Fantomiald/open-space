@@ -15,8 +15,8 @@ pub enum StartFrom {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StartKind {
-    Worktrees,
     Branches,
+    Worktrees,
     Pulls,
     Issues,
 }
@@ -102,12 +102,23 @@ pub fn start_groups(repo: &FolderRepo, points: Option<&StartPoints>, query: &str
         let same_number = |kind: &str| number.is_some_and(|number| row.id == format!("{kind}-{number}"));
         wanted.is_empty() || format!("{} {}", row.name, row.hint).to_lowercase().contains(&wanted) || same_number("pull") || same_number("issue")
     };
-    let kinds = [(StartKind::Worktrees, 4), (StartKind::Branches, 6), (StartKind::Pulls, 5), (StartKind::Issues, 5)];
+    let kinds = [(StartKind::Branches, 6), (StartKind::Worktrees, 4), (StartKind::Pulls, 5), (StartKind::Issues, 5)];
     let groups = kinds.map(|(kind, shown)| {
         let most = if wanted.is_empty() { shown } else { FOUND };
         (kind, rows_of(kind, repo, points, number).into_iter().filter(fits).take(most).collect::<Vec<_>>())
     });
     groups.into_iter().filter(|(_, rows)| !rows.is_empty()).collect()
+}
+
+/// The row of what was chosen; `base`: the branch a session starts from when nothing was.
+pub fn start_id(from: Option<&StartFrom>, base: &str) -> String {
+    match from {
+        Some(StartFrom::Worktree { folder, .. }) => format!("worktree-{folder}"),
+        Some(StartFrom::Pull { number, .. }) => format!("pull-{number}"),
+        Some(StartFrom::Issue { number, .. }) => format!("issue-{number}"),
+        Some(StartFrom::Branch(branch)) => format!("branch-{branch}"),
+        None => format!("branch-{base}"),
+    }
 }
 
 pub fn issue_ticket(number: u64, title: &str, url: &str) -> Ticket {

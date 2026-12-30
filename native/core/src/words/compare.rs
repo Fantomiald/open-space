@@ -21,7 +21,7 @@ fn strings(json: &Value) -> Vec<String> {
     json.as_array().expect("a list").iter().map(|item| string(item).to_owned()).collect()
 }
 
-pub static KEYS: [&str; 5005] = [
+pub static KEYS: [&str; 5006] = [
     "common.stack.resizeColumns",
     "common.stack.resizeRows",
     "common.stack.resizeTitle",
@@ -3831,6 +3831,7 @@ pub static KEYS: [&str; 5005] = [
     "branches.tune.sharedTitle",
     "branches.tune.isolatedTitle",
     "branches.pill",
+    "branches.settingUp",
     "branches.icon",
     "branches.card.ready",
     "branches.card.commits",
@@ -8926,6 +8927,7 @@ fn branches(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "branches.tune.sharedTitle" => json!(words.branches.tune.shared_title),
         "branches.tune.isolatedTitle" => json!(words.branches.tune.isolated_title),
         "branches.pill" => Value::from((words.branches.pill)(string(&args[0]), string(&args[1]))),
+        "branches.settingUp" => Value::from((words.branches.setting_up)(string(&args[0]))),
         "branches.icon" => Value::from((words.branches.icon)(string(&args[0]))),
         "branches.card.ready" => Value::from((words.branches.card.ready)(string(&args[0]))),
         "branches.card.commits" => Value::from((words.branches.card.commits)(number(&args[0]))),
