@@ -10,14 +10,15 @@ export const showcase = {
     /** the button in the settings' About that opens it again */
     reopen: 'Voir les nouveautés',
     releases: {
-      '3.1': {
-        title: 'Montre à l’agent ce que tu veux changer',
+      '3.2': {
+        title: 'Snowkite à ton goût',
         items: {
-          element: { title: 'Un élément de la page dans ton message', text: 'Dans le navigateur d’une session, clique sur un élément de ta page: l’agent reçoit sa capture et sa description, et tu lui dis quoi changer.' },
-          resume: { title: 'Le travail coupé reprend', text: 'Snowkite s’est arrêté en plein travail? Au lancement suivant, tes sessions et tes pipelines continuent.' },
-          forges: { title: 'GitHub et GitLab en mods', text: 'Ce qui t’attend dans tous tes dépôts: pull requests à relire, les tiennes et tes issues. Une session s’ouvre dans le bon dossier.' },
-          servers: { title: 'Tes serveurs sous les yeux', text: 'Chaque serveur lancé par une session montre son port, et se coupe d’un clic. Lance les commandes du projet depuis Outils.' },
-          files: { title: 'Trouve et compare plus vite', text: 'Ouvre un fichier par son nom, cherche dans tout le projet ou le terminal, et compare en deux colonnes.' },
+          look: { title: 'Un fond d’écran derrière l’app', text: 'Mets une image derrière tes sessions: une des cinq fournies, ou la tienne. Le texte reste lisible, et un thème VS Code s’importe en un clic.' },
+          banner: { title: 'Ta propre bannière', text: 'Dis ce que tu veux y voir, un agent la fabrique. Elle se change ensuite d’une phrase.' },
+          place: { title: 'Sur tes fichiers, ou à part', text: 'Un bouton dit où travaille la session. Une copie à part part d’une branche, d’une pull request ou d’une issue.' },
+          steer: { title: 'Parle à Claude sans l’arrêter', text: 'Il lit ton message à sa prochaine étape et continue. Quand tu refuses une demande, dis-lui pourquoi.' },
+          resume: { title: 'Reprends ce que tu as lancé ailleurs', text: 'Les conversations de Claude Code et de Codex commencées dans un terminal s’ouvrent ici, depuis tous tes dossiers.' },
+          accounts: { title: 'Plusieurs comptes par agent', text: 'Codex, Kimi, Grok, Gemini et Copilot en ont plusieurs, comme Claude.' },
         },
       },
     },

@@ -4539,28 +4539,32 @@ pub static EN: Dictionary = Dictionary {
             close: "Close",
             reopen: "See what’s new",
             releases: ShowcaseWhatsNewReleases {
-                _3_1: ShowcaseWhatsNewReleases31 {
-                    title: "Show the agent what you want changed",
-                    items: ShowcaseWhatsNewReleases31Items {
-                        element: ShowcaseWhatsNewReleases31ItemsElement {
-                            title: "An element of the page in your message",
-                            text: "In a session’s browser, click an element of your page: the agent gets its picture and its description, and you say what to change.",
+                _3_2: ShowcaseWhatsNewReleases32 {
+                    title: "Snowkite, your way",
+                    items: ShowcaseWhatsNewReleases32Items {
+                        look: ShowcaseWhatsNewReleases32ItemsLook {
+                            title: "A wallpaper behind the app",
+                            text: "Put a picture behind your sessions: one of the five that come with it, or your own. The text stays easy to read, and a VS Code theme is imported in one click.",
                         },
-                        resume: ShowcaseWhatsNewReleases31ItemsResume {
-                            title: "Work that was cut goes on",
-                            text: "Snowkite stopped in the middle of something? At the next start, your sessions and pipelines go on.",
+                        banner: ShowcaseWhatsNewReleases32ItemsBanner {
+                            title: "A banner of your own",
+                            text: "Say what you want to see in it, and an agent makes it. Then change it with a sentence.",
                         },
-                        forges: ShowcaseWhatsNewReleases31ItemsForges {
-                            title: "GitHub and GitLab as mods",
-                            text: "What waits for you in every repository: pull requests to review, your own, and your issues. A session opens in the right folder.",
+                        place: ShowcaseWhatsNewReleases32ItemsPlace {
+                            title: "On your files, or apart",
+                            text: "One button says where the session works. A separate copy starts from a branch, a pull request or an issue.",
                         },
-                        servers: ShowcaseWhatsNewReleases31ItemsServers {
-                            title: "Your servers in sight",
-                            text: "Each server a session started shows its port, and stops in one click. Run the project’s commands from Tools.",
+                        steer: ShowcaseWhatsNewReleases32ItemsSteer {
+                            title: "Talk to Claude without stopping it",
+                            text: "It reads your message at its next step and goes on. When you deny a request, tell it why.",
                         },
-                        files: ShowcaseWhatsNewReleases31ItemsFiles {
-                            title: "Find and compare faster",
-                            text: "Open a file by its name, search the whole project or the terminal, and compare in two columns.",
+                        resume: ShowcaseWhatsNewReleases32ItemsResume {
+                            title: "Go on with what you started elsewhere",
+                            text: "Claude Code and Codex conversations started in a terminal open here, from all your folders.",
+                        },
+                        accounts: ShowcaseWhatsNewReleases32ItemsAccounts {
+                            title: "Several accounts for each agent",
+                            text: "Codex, Kimi, Grok, Gemini and Copilot can have several, like Claude.",
                         },
                     },
                 },

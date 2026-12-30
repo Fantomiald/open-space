@@ -8,7 +8,7 @@ use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
 use snowkite_core::net::link::{News, Outbox};
 use snowkite_core::protocol;
-use snowkite_core::state::desk::AddonsPage;
+use snowkite_core::state::desk::SettingsSection;
 use snowkite_core::words::{self, t};
 
 use super::{replay, version};
@@ -440,14 +440,15 @@ fn the_news_show_once() {
         desk
     };
     let mut desk = started(&folder.0);
-    assert!(desk.shows("news-dialog") && desk.says("Show the agent what you want changed") && desk.says("New"));
+    assert!(desk.shows("news-dialog") && desk.says("Snowkite, your way") && desk.says("New"));
     // the first is told under the title, its own title naming the picture
     for item in [
-        "In a session’s browser, click an element of your page: the agent gets its picture and its description, and you say what to change.",
-        "Work that was cut goes on",
-        "GitHub and GitLab as mods",
-        "Your servers in sight",
-        "Find and compare faster",
+        "Put a picture behind your sessions: one of the five that come with it, or your own. The text stays easy to read, and a VS Code theme is imported in one click.",
+        "A banner of your own",
+        "On your files, or apart",
+        "Talk to Claude without stopping it",
+        "Go on with what you started elsewhere",
+        "Several accounts for each agent",
     ] {
         assert!(desk.says(item), "{item}");
     }
@@ -474,8 +475,9 @@ fn the_news_show_once() {
         })
     });
     desk.frame();
-    desk.click("news-action-forges");
-    assert!(!desk.shows("news-dialog") && desk.rt.state.state.desk.ui().addons == Some(AddonsPage::Mods));
+    desk.click("news-action-accounts");
+    let ui = desk.rt.state.state.desk.ui();
+    assert!(!desk.shows("news-dialog") && ui.settings_open && ui.settings_section == SettingsSection::Accounts);
 }
 
 /// What the page's own code sends at the end of the first start, for the choices of this one.
