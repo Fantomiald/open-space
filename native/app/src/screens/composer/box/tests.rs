@@ -1165,7 +1165,7 @@ mod room {
         assert!(most > one + 60.0, "{one} {most}");
         assert_eq!(lines(&"x".repeat(600)), most);
         let mut desk = Desk::two();
-        desk.window.rt.paste(&"x".repeat(600));
+        desk.window.rt.paste("x".repeat(600));
         desk.window.frame();
         desk.window.frame();
         // the field has scrolled to its end, where the caret is: the last line is in what shows
