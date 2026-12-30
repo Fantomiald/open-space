@@ -42,8 +42,6 @@ use parts::{Choice, MainAction};
 const READ_EVERY: f64 = 30.0;
 /// Seconds the changes rest before a message is proposed for them.
 const SUGGEST_AFTER: f64 = 1.2;
-/// Seconds a first press waits for the second.
-const SURE_FOR: f64 = 4.0;
 
 type Then = Box<dyn FnOnce(&mut Snowkite, GitOutcome, &mut Tx)>;
 
@@ -62,7 +60,6 @@ pub struct GitPanel {
     steps: BTreeMap<String, Opened>,
     /// what the user opened or closed, by its key
     unfolded: BTreeMap<String, bool>,
-    sure: Option<Sure>,
     /// the file the pointer is on, and the one the keyboard is in: they show what undoes them
     pointed: Option<String>,
     within: Option<String>,
@@ -109,12 +106,6 @@ struct Stamp {
     turns: u64,
     stale: u64,
     at: f64,
-}
-
-struct Sure {
-    key: String,
-    /// none until the clock is known
-    until: Option<f64>,
 }
 
 /// The step the user opened, or none, while the work was `at` a step of a place.
@@ -366,15 +357,8 @@ impl Place for GitPanel {
     }
 
     fn poll(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
-        let sure = app.git_panel.sure.as_mut().map(|sure| *sure.until.get_or_insert(now + SURE_FOR));
-        let forgotten = sure.is_some_and(|until| now >= until);
-        match sure {
-            Some(_) if forgotten => app.git_panel.sure = None,
-            Some(until) => tx.wake_at(until),
-            None => {}
-        }
         ask_wanted(app, now, tx);
-        forgotten
+        false
     }
 }
 

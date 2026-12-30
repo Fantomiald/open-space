@@ -1,6 +1,6 @@
 use super::{Bench, Desk, WINDOW, page};
 use crate::kit::{Button, Dialog, Field, Opt, Popover, dress, over, select};
-use rune::{Cx, El, Key, KeyEvent, Mods, PhysicalInput, PhysicalKeyCode, col, el, row, text};
+use rune::{Cx, El, Key, KeyEvent, Mods, PhysicalInput, PhysicalKeyCode, Tx, col, el, row, text};
 
 fn shift_tab(bench: &mut Bench) {
     bench.with(Key::Tab, Mods { shift: true, ..Mods::default() });
@@ -310,4 +310,26 @@ fn a_tooltip_shows_for_the_keyboard_and_goes_with_escape() {
     bench.key(Key::Escape);
     bench.wait(0.4);
     assert!(bench.rt.help_tooltip().is_none());
+}
+
+fn two_dialogs(desk: &Desk, cx: &mut Cx<Desk>) -> El {
+    let window = cx.window_size();
+    let first = Dialog::new("first", "First").on_close(|desk: &mut Desk, _: &mut Tx| desk.pressed.push("first closed"));
+    let ask = Button::new("ask", "Ask").on_press(|desk: &mut Desk, _: &mut Tx| desk.open = true).build(&desk.theme);
+    let first = first.child(ask).build(&desk.theme, window);
+    let page = col().w_full().h_full().child(over(first, []).absolute(0.0, 0.0).w_full().h_full());
+    let yes = Button::new("yes", "Yes").on_press(|desk: &mut Desk, _: &mut Tx| desk.pressed.push("yes")).build(&desk.theme).autofocus();
+    let second = desk.open.then(|| Dialog::new("second", "Second?").question().actions([yes]).on_close(|desk: &mut Desk, _: &mut Tx| desk.open = false).build(&desk.theme, window));
+    page.children(second)
+}
+
+#[test]
+fn a_question_over_a_dialog_has_the_keyboard_and_closes_alone() {
+    let mut bench = Bench::of(Desk::default(), two_dialogs);
+    bench.click("ask");
+    bench.key(Key::Enter);
+    assert_eq!(bench.rt.state.pressed, ["yes"]);
+    bench.key(Key::Escape);
+    assert!(!bench.rt.state.open);
+    assert_eq!(bench.rt.state.pressed, ["yes"]);
 }

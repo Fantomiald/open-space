@@ -16,12 +16,15 @@ use snowkite_core::words::{language, t};
 use super::look::{NARROW, PHONE, heavier};
 use super::{Page, change};
 use crate::kit::shown::badge;
-use crate::kit::{Button, Field, Popover, Tone, icon_button, ring};
+use crate::kit::tiles;
+use crate::kit::{Button, Field, Popover, Tile, Tone, icon_button, ring};
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::style::{Style, built_in, built_ins};
 use crate::theme::{Choice, Colors, Theme, files, sizes};
 use crate::{Snowkite, icons};
 
 const CLASSIC: &str = "classic";
+const HIGH: f32 = 60.0;
 const CUSTOM: &str = "custom";
 /// Before the id of a style of the user's own: it may bear the name of one Snowkite comes with.
 const OWN: &str = "own-";
@@ -187,14 +190,12 @@ fn rename(app: &mut Snowkite, tx: &mut Tx) {
 }
 
 /// A window in small, in the colours of a style.
-fn preview(shown: &Colors, on: bool, theme: &Theme) -> El {
-    let c = &theme.colors;
+fn preview(shown: &Colors) -> El {
     let line = |width: f32, color| el().w_frac(width).h(4.0).radius(2.0).fill(color);
     let pill = row().w_full().justify_end().child(el().w_frac(0.38).h(10.0).radius(5.0).fill(shown.accent));
     let body = col().grow(1.0).min_w(0.0).h_full().gap(5.0).px(2.0).py(4.0).child(line(0.8, shown.text)).child(line(0.55, shown.text_muted)).child(el().grow(1.0)).child(pill);
     let side = el().w_frac(0.26).h_full().radius(sizes::RADIUS_SM).fill(shown.work);
-    let frame = row().w_full().h(60.0).padding(5.0).gap(4.0).radius(sizes::RADIUS_MD).fill(shown.floor).child(side).child(body);
-    if on { frame.border(2.0, c.accent) } else { frame.border(1.0, shown.border).hover_border(c.line) }
+    row().w_full().h_full().padding(5.0).gap(4.0).fill(shown.floor).child(side).child(body)
 }
 
 struct Offered<'a> {
@@ -205,17 +206,13 @@ struct Offered<'a> {
     picture: El,
 }
 
-/// One of the styles, as a choice among them, `width` points wide.
-fn offered(one: Offered, width: f32, theme: &Theme) -> headless::RadioItem {
-    let c = &theme.colors;
+/// One of the styles, as a choice among them.
+fn offered(one: Offered, size: (f32, f32), theme: &Theme) -> headless::RadioItem {
     let words = &t().settings.prefs.rows.window_style;
-    let dot = one.edited.then(|| el().size(6.0, 6.0).radius(3.0).fill(c.accent));
-    let name = text(one.name.to_owned()).font(sizes::LABEL).color(if one.on { c.text } else { c.text_muted }).group_color(c.text).truncate().shrink().a11y_hidden();
-    let body = col().key(format!("style-{}", one.id)).w(width).gap(6.0).radius(sizes::RADIUS_MD).hover_group().cursor(Cursor::Pointer).child(one.picture);
-    let body = body.child(row().w_full().gap(4.0).items_center().child(name).children(dot));
+    let dot = one.edited.then(|| el().size(6.0, 6.0).radius(3.0).fill(theme.colors.accent));
     let said = if one.edited { format!("{} · {}", one.name, words.edited) } else { one.name.to_owned() };
-    let body = if one.edited { body.help(said.clone()) } else { body };
-    headless::RadioItem::new(one.id, said).visual(ring(body, theme))
+    let tile = Tile::new(format!("style-{}", one.id), one.name, size).on(one.on).after(dot).help(one.edited.then(|| said.clone())).picture([one.picture]);
+    tile.choice(one.id, said, theme)
 }
 
 /// One colour: its button opens the picker.
@@ -291,21 +288,20 @@ pub fn view(page: &mut Page, cx: &Cx<Snowkite>) -> El {
 fn choices(page: &Page, room: f32) -> El {
     let (theme, now) = (page.theme, page.now);
     let words = &t().settings.prefs.rows.window_style;
-    let columns = ((room + 8.0) / 112.0).floor().max(2.0);
-    let width = ((room + 8.0) / columns - 8.0).floor();
+    let size = (tiles::width(room, tiles::LEAST), HIGH);
     let own = now.custom_styles.as_deref().unwrap_or_default();
     let chosen = saved(now).map(|style| style.id.as_str());
     let mut items = vec![];
     for name in built_ins() {
         let changed = changed_colors(now, name);
         let (on, shown) = (shipped(now) == Some(name), theme_of(name, changed));
-        let one = Offered { id: name.to_owned(), name: words.options.get(name).unwrap_or(name), on, edited: changed.is_some(), picture: preview(&shown.colors, on, theme) };
-        items.push((on, offered(one, width, theme)));
+        let one = Offered { id: name.to_owned(), name: words.options.get(name).unwrap_or(name), on, edited: changed.is_some(), picture: preview(&shown.colors) };
+        items.push((on, offered(one, size, theme)));
     }
     for style in own {
         let on = chosen == Some(style.id.as_str());
-        let picture = preview(&theme_of(CUSTOM, Some(&style.colors)).colors, on, theme);
-        items.push((on, offered(Offered { id: format!("{OWN}{}", style.id), name: &style.name, on, edited: false, picture }, width, theme)));
+        let picture = preview(&theme_of(CUSTOM, Some(&style.colors)).colors);
+        items.push((on, offered(Offered { id: format!("{OWN}{}", style.id), name: &style.name, on, edited: false, picture }, size, theme)));
     }
     let on = items.iter().position(|(on, _)| *on);
     let choose = |app: &mut Snowkite, _: usize, id: &str, tx: &mut Tx| {
@@ -319,24 +315,17 @@ fn choices(page: &Page, room: f32) -> El {
         });
     };
     let group = headless::RadioGroup::new("style-choices").label(words.title).no_focus_follows().selected_opt(on).items(items.into_iter().map(|(_, item)| item));
-    let group = group.on_select_tx(choose).container(row().w_full().flex_wrap().gaps(12.0, 8.0)).build();
+    let group = group.on_select_tx(choose).container(tiles::container()).build();
 
     let c = &theme.colors;
     let full = own.len() >= MAX_SAVED_STYLES;
-    let plus = icons::sized(icons::plus(), sizes::ICON_MD).color(c.text_muted);
-    let picture = row().w_full().h(60.0).items_center().justify_center().radius(sizes::RADIUS_MD).border(1.0, c.line).child(plus);
-    let body = col().key("style-new").w(width).gap(6.0).radius(sizes::RADIUS_MD).hover_group().child(picture);
-    let body = body.child(text(words.new).font(sizes::LABEL).color(c.text_muted).group_color(c.text).truncate().a11y_hidden()).help(if full { words.full } else { words.new_hint });
-    let body = if full { body.opacity(0.5) } else { body.cursor(Cursor::Pointer) };
-    let new = headless::Button::new(ring(body, theme)).label(words.new).disabled(full);
+    let adds = |key: &str, name: &str, icon: El, hint: &str| {
+        let help = if full { words.full } else { hint };
+        Tile::new(key, name, size).faint(full).help(Some(help)).icon(icon, theme).button(theme)
+    };
+    let new = adds("style-new", words.new, icons::plus(), words.new_hint);
     let new = new.on_press(|app: &mut Snowkite, tx: &mut Tx| create(app, tx, t().settings.prefs.rows.window_style.new_name, None)).build();
-    let down = icons::sized(icons::download(), sizes::ICON_MD).color(c.text_muted);
-    let picture = row().w_full().h(60.0).items_center().justify_center().radius(sizes::RADIUS_MD).border(1.0, c.line).child(down);
-    let body = col().key("style-import").w(width).gap(6.0).radius(sizes::RADIUS_MD).hover_group().child(picture);
-    let body =
-        body.child(text(words.import).font(sizes::LABEL).color(c.text_muted).group_color(c.text).truncate().a11y_hidden()).help(if full { words.full } else { words.import_hint });
-    let body = if full { body.opacity(0.5) } else { body.cursor(Cursor::Pointer) };
-    let import = headless::Button::new(ring(body, theme)).label(words.import_hint).disabled(full).on_press(|_: &mut Snowkite, tx: &mut Tx| {
+    let import = adds("style-import", words.import, icons::download(), words.import_hint).label(words.import_hint).on_press(|_: &mut Snowkite, tx: &mut Tx| {
         tx.open_file(FileDialogOptions::default(), |app: &mut Snowkite, chosen, tx| match chosen {
             Ok(Some(path)) => bring(app, &path, tx),
             Ok(None) => {}
@@ -384,7 +373,8 @@ fn editor(page: &mut Page) -> El {
     }
     head = head.child(duplicate.build(theme));
     if own.is_some() {
-        head = head.child(icon_button("style-remove", words.remove, icons::remove()).on_press(remove).build(theme));
+        head =
+            head.child(sure::bin("style-remove", words.remove, Ask::new((t().common.sure.delete)(&name), t().common.sure.delete_yes).said(t().common.sure.style), remove, theme));
     }
 
     let six = [&colors.bg, &colors.surface, &colors.border, &colors.text, &colors.muted, &colors.accent];

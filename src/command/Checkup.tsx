@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import type { ClaudeUpdate } from '../../shared/protocol.ts';
+import type { AppUpdate, ClaudeUpdate } from '../../shared/protocol.ts';
 import { CLAUDE_INSTALL, isWorkerCli, type Provider } from '../../shared/providers.ts';
 import { t } from '../i18n/index.ts';
 import { IS_WINDOWS } from '../lib/platform.ts';
@@ -19,26 +19,48 @@ import { useCan } from './useCan.ts';
 type Health = 'ready' | 'signedOut' | 'missing' | 'off' | 'checking';
 const HEALTH_ORDER: readonly Health[] = ['ready', 'signedOut', 'missing'];
 
-export function AboutHero({ onNews, onIntro, onStar }: { onNews: () => void; onIntro: () => void; onStar: () => void }) {
+/** Where Snowkite is with its updates, in words; what it is, before anything is known. */
+function updateLine(update: AppUpdate | null) {
+  const words = t.settings.prefs.update;
+  switch (update?.state) {
+    case 'checking': return words.looking;
+    case 'downloading': return words.appDownloading(update.version);
+    case 'ready': return words.readyLine(update.version);
+    case 'failed': return words.unchecked;
+    case 'upToDate': return words.upToDate;
+    default: return t.settings.prefs.rows.version.tagline;
+  }
+}
+
+export function AboutHero() {
   const limited = useSessions((s) => isLimited(s.scope));
   const update = useSessions((s) => s.appUpdate);
-  const words = t.settings.prefs.rows;
+  const known = limited ? null : update;
   return (
     <div className="cp-about-room">
       <div className="cp-about">
         <span className="cp-about__mark" aria-hidden="true"><BrandMark /></span>
         <div className="cp-about__text">
-          <strong>{words.version.title}<code>{__APP_VERSION__}</code></strong>
-          <p>{words.version.tagline}</p>
+          <strong>{t.settings.prefs.rows.version.title}<code>{__APP_VERSION__}</code></strong>
+          <p role="status" data-state={known?.state} title={known?.state === 'failed' ? t.settings.prefs.update.failed(known.text) : undefined}>{updateLine(known)}</p>
         </div>
-        <div className="cp-about__actions">
-          <button type="button" className="cp-button" data-variant="quiet" onClick={onIntro}>{words.links.intro}</button>
-          <button type="button" className="cp-button" data-variant="quiet" onClick={onNews}>{words.links.title}</button>
-          <a className="cp-button" data-variant="quiet" href={REPOSITORY} target="_blank" rel="noreferrer" title={words.star.hint} onClick={onStar}><StarIcon />GitHub</a>
-          {!limited && update && <AppUpdateAction />}
-        </div>
+        {known && <div className="cp-about__actions"><AppUpdateAction /></div>}
       </div>
     </div>
+  );
+}
+
+export function AboutMore({ onNews, onIntro, onStar }: { onNews: () => void; onIntro: () => void; onStar: () => void }) {
+  const { rows, groups } = t.settings.prefs;
+  return (
+    <section className="cp-prefs__group cp-devices" aria-label={groups.more}>
+      <h4 className="cp-devices__step">{groups.more}</h4>
+      <div className="cp-about__more">
+        <button type="button" className="cp-button" onClick={onNews}>{rows.links.title}</button>
+        <button type="button" className="cp-button" onClick={onIntro}>{rows.links.intro}</button>
+        <a className="cp-button" href={REPOSITORY} target="_blank" rel="noreferrer" title={rows.star.hint} onClick={onStar}><StarIcon />GitHub</a>
+      </div>
+    </section>
   );
 }
 
@@ -89,7 +111,7 @@ function useAgentPrograms() {
 function UpdateAll() {
   const waiting = useAgentPrograms().filter(({ run, update }) => run && (!update || update.state === 'failed'));
   if (waiting.length < 2) return null;
-  return <span className="cp-devices__tools"><button type="button" className="cp-button" onClick={() => { for (const { run } of waiting) run?.(); }}><DownloadIcon />{t.settings.prefs.rows.checkup.updateAll}</button></span>;
+  return <span className="cp-devices__tools"><button type="button" className="cp-button" data-size="small" onClick={() => { for (const { run } of waiting) run?.(); }}><DownloadIcon />{t.settings.prefs.rows.checkup.updateAll}</button></span>;
 }
 
 export function AboutPrograms() {
@@ -103,7 +125,7 @@ export function AboutPrograms() {
       </section>
       {!limited && (
         <section className="cp-prefs__group cp-devices" aria-label={groups.checkup}>
-          <h4 className="cp-devices__step">{groups.checkup}</h4>
+          <h4 className="cp-devices__step">{groups.checkup}<span className="cp-devices__tools"><CheckAgain /></span></h4>
           <ToolsCheckup />
         </section>
       )}
@@ -127,14 +149,14 @@ export function AgentsCheckup() {
   );
 }
 
-export function CheckAgain() {
+function CheckAgain() {
   const words = t.settings.prefs.rows.checkup;
   const send = useSessions((s) => s.send);
   const checks = useSessions((s) => s.setupChecks);
   const [before, setBefore] = useState<number | null>(checks);
   useEffect(() => { send({ t: 'checkSetup' }); }, [send]);
   const busy = checks === before;
-  return <button type="button" className="cp-button" disabled={busy} aria-busy={busy || undefined} onClick={() => { setBefore(checks); send({ t: 'checkSetup' }); }}><RefreshIcon />{busy ? words.checking : words.again}</button>;
+  return <button type="button" className="cp-button" data-size="small" disabled={busy} aria-busy={busy || undefined} onClick={() => { setBefore(checks); send({ t: 'checkSetup' }); }}><RefreshIcon />{busy ? words.checking : words.again}</button>;
 }
 
 export function ToolsCheckup() {

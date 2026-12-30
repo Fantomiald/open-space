@@ -21,7 +21,6 @@ export const mods = {
   unread: 'du nouveau',
   remove: 'Supprimer',
   removeTitle: (name: string) => `Mettre ${name} à la corbeille`,
-  confirmRemove: 'Confirmer',
   newHeading: 'Nouveau mod',
   create: 'Créer',
   /** the mods Snowkite ships (ModsTab.tsx) */

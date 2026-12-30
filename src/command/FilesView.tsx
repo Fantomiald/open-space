@@ -215,11 +215,11 @@ function FileTree({ session, rows, listed, expanded, openPath, dirty, onOpened }
         })}
       </ul>
       {removing && (
-        <Modal title={words.removeQuestion(removing.name)} onClose={() => setRemoving(null)}>
+        <Modal look="question" title={words.removeQuestion(removing.name)} onClose={() => setRemoving(null)}>
           <p className="cp-muted">{removing.folder ? words.removeFolderText : words.removeText}</p>
           <div className="cp-form__actions">
             <button type="button" className="cp-button" onClick={() => setRemoving(null)}>{words.cancel}</button>
-            <button type="button" className="cp-button" data-variant="danger" data-autofocus onClick={() => { act(session.id, { kind: 'delete', path: removing.path }); setRemoving(null); }}>{words.removeConfirm}</button>
+            <button type="button" className="cp-button" data-variant="destroy" data-autofocus onClick={() => { act(session.id, { kind: 'delete', path: removing.path }); setRemoving(null); }}>{words.removeConfirm}</button>
           </div>
         </Modal>
       )}

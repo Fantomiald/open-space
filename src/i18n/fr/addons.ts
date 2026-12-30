@@ -33,7 +33,6 @@ export const addons = {
     logo: { change: 'Changer le logo', reset: 'Retirer', unreadable: 'Cette image ne s’ouvre pas. Essaie un PNG ou un SVG.' },
     site: (name: string) => `Ouvrir le site de ${name}`,
     remove: 'Désinstaller',
-    removeSure: 'Désinstaller ?',
     private: (name: string) => `La connexion s’ouvre chez ${name}. Snowkite ne voit jamais ton mot de passe.`,
     waiting: 'En attente dans ton navigateur',
     cancel: 'Annuler',
@@ -94,7 +93,6 @@ export const addons = {
       signIn: 'gh n’est connecté à aucun compte. Dans un terminal:',
       as: (user: string) => `Branché, ${user}`,
       turnOff: 'Débrancher',
-      turnOffSure: 'Débrancher ?',
     },
   },
   server: {
@@ -144,7 +142,6 @@ export const addons = {
       follow: 'Suivre l’agent',
       reply: 'Répondre',
       cancel: 'Annuler ce mod',
-      confirmCancel: 'Annuler ?',
     },
     fresh: 'Nouveau',
     sort: 'Trier tes mods',

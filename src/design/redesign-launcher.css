@@ -582,7 +582,7 @@
 .cp-app[data-mode='focus'][data-view] .cp-launcher[data-redesign] .cp-launcher__intro h2 { margin: 0; padding: 0; font-size: 1.75rem; font-weight: var(--weight-semibold); line-height: 1.2; letter-spacing: -0.025em; color: var(--color-text); text-wrap: balance; }
 
 .cp-app[data-mode='focus'][data-view] .cp-launcher[data-redesign] .cp-launcher__box.cp-launcher__box { border: 0; border-radius: var(--radius-xl); background: var(--float-field); box-shadow: inset 0 0 0 1px var(--tint-3), 0 1px 0 var(--tint-1), 0 16px 40px -16px var(--shade-3); transition: box-shadow 160ms var(--easing); }
-.cp-app[data-mode='focus'][data-view] .cp-launcher[data-redesign] .cp-launcher__box.cp-launcher__box:focus-within { box-shadow: inset 0 0 0 1px var(--tint-4), 0 0 0 4px var(--tint-1), 0 16px 40px -16px var(--shade-3); }
+.cp-app[data-mode='focus'][data-view] .cp-launcher[data-redesign] .cp-launcher__box.cp-launcher__box:focus-within { box-shadow: inset 0 0 0 1px var(--tint-4), 0 16px 40px -16px var(--shade-3); }
 .cp-app[data-mode='focus'][data-view] .cp-launcher[data-redesign] .cp-launcher__box textarea { min-height: 5.5rem; padding: 1rem 1.125rem 0.25rem; font-size: var(--text-md); line-height: 1.5rem; }
 .cp-app[data-mode='focus'][data-view] .cp-launcher[data-redesign] .cp-launcher__options { gap: 0.25rem; padding: 0.5rem 0.625rem 0.625rem; }
 .cp-app[data-mode='focus'][data-view] .cp-launcher[data-redesign] .cp-launcher__options .cp-launcher__send { width: 2rem; height: 2rem; border-radius: var(--radius-md); }

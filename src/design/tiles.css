@@ -1,0 +1,25 @@
+/* What is chosen by its picture (a style, a wallpaper, a banner): one look for all, the tile that adds one included. */
+:root { --tile-across: 0.75rem; --tile-down: 1rem; }
+.cp-app .cp-settings :is(.cp-style-preview, .cp-banner-thumb) { border-color: var(--tint-3); }
+.cp-app .cp-settings :is(.cp-style-option, .cp-banner-option):hover > :is(.cp-style-preview, .cp-banner-thumb) { border-color: var(--tint-4); }
+.cp-app .cp-settings :is(.cp-style-option, .cp-banner-option)[aria-checked='true'] > :is(.cp-style-preview, .cp-banner-thumb) { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.cp-app .cp-settings :is(.cp-style-option, .cp-banner-option)[data-new] > :is(.cp-style-preview, .cp-banner-thumb), .cp-app .cp-settings .cp-wall-add > .cp-style-preview { background: var(--tint-1); color: var(--color-text-muted); }
+.cp-app .cp-settings :is(.cp-style-option, .cp-banner-option):hover > :is(.cp-style-preview, .cp-banner-thumb) > .cp-icon { color: var(--color-text); }
+.cp-app .cp-settings :is(.cp-style-option__name, .cp-banner-option__name) { height: 1.25rem; font-size: var(--text-xs); font-weight: var(--weight-medium); line-height: 1.25rem; }
+.cp-app .cp-settings [data-own] :is(.cp-style-option__name, .cp-banner-option__name) { margin-right: 1.75rem; }
+.cp-app .cp-settings .cp-tile__action { position: absolute; right: 0; bottom: -0.125rem; height: 1.5rem; }
+
+/* A bin has no ground and no colour until it is pointed at. */
+:is(.cp-app, dialog.cp-modal) .cp-icon-button[data-variant='danger'][data-variant] { border-color: transparent; background: none; box-shadow: none; color: var(--color-text-secondary); }
+:is(.cp-app, dialog.cp-modal) .cp-icon-button[data-variant='danger'][data-variant]:hover { background: color-mix(in srgb, var(--tone-error) 12%, transparent); color: var(--tone-error); }
+.cp-sure { flex: none; }
+
+/* The window that asks before something goes for good. */
+:root { --destroy: #cf3a41; }
+:root dialog.cp-modal[data-look='question'] { width: min(24rem, calc(100vw - 2 * var(--gutter))); max-height: min(36rem, 80dvh); }
+:root dialog.cp-modal[data-look='question'] .cp-modal__body { display: grid; gap: 0.375rem; padding: 1.25rem; }
+:root dialog.cp-modal[data-look='question'] .cp-modal__title { position: static; width: auto; height: auto; margin: 0; padding: 0; overflow: visible; clip: auto; white-space: normal; font-size: var(--text-md); font-weight: var(--weight-semibold); line-height: 1.4; }
+:root dialog.cp-modal[data-look='question'] :is(p, .cp-linking__words) { margin: 0; font-size: var(--text-sm); line-height: 1.5; color: var(--color-text-muted); }
+:root dialog.cp-modal[data-look='question'] .cp-form__actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.875rem; }
+:root[data-mode] dialog.cp-modal .cp-button[data-variant='destroy'] { background: var(--destroy); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16); color: #fff; }
+:root[data-mode] dialog.cp-modal .cp-button[data-variant='destroy']:hover { background: color-mix(in srgb, var(--destroy), #fff 10%); }

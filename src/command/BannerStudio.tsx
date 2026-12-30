@@ -7,10 +7,11 @@ import { isChanging, writerOf } from '../state/banner-studio.ts';
 import { askedBy, makingOf, type Making } from '../state/mod-making.ts';
 import { STUDIO_ASK, STUDIO_SENT, useSessions } from '../state/sessions.ts';
 import { DescribeField, type DescribeWords } from './DescribeField.tsx';
-import { CheckIcon, CloseIcon, RemoveIcon } from './Icons.tsx';
+import { CheckIcon, CloseIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { PictureField } from './PictureField.tsx';
 import { useModPage } from './useModPage.tsx';
+import { SureButton } from './Sure.tsx';
 
 const IDEA_MS = 3500;
 const SEED = 11;
@@ -47,7 +48,6 @@ function Strip({ mod }: { mod: ModInfo }) {
 
 function MakingBanner({ mod, making }: { mod: ModInfo | null; making: Making }) {
   const now = useNow(1000);
-  const [sure, setSure] = useState(false);
   const words = t.settings.bannerStudio, steps = t.addons.mods.making;
   const { step, state, session } = making;
   const { deleteMod, openSettings, send, setView, show } = useSessions.getState();
@@ -72,9 +72,9 @@ function MakingBanner({ mod, making }: { mod: ModInfo | null; making: Making }) 
         </div>
         {mod?.making && <p className="cp-studio__request" title={mod.making.request}><span>{mod.making.request}</span></p>}
       </div>
-      <footer className="cp-studio__foot" onPointerLeave={() => setSure(false)}>
+      <footer className="cp-studio__foot">
         <span role="status">{said}{state === 'working' && mod?.making && <time>{formatElapsed(Math.max(0, now - mod.making.at))}</time>}</span>
-        {mod && <button type="button" className="cp-button" data-variant={sure ? 'danger' : 'quiet'} onClick={() => (sure ? stop() : setSure(true))}>{state === 'stopped' ? (sure ? words.confirmRemove : words.remove) : sure ? words.confirmStop : words.stop}</button>}
+        {mod && <SureButton tone="quiet" label={state === 'stopped' ? words.remove : words.stop} icon={state === 'stopped' ? undefined : null} ask={state === 'stopped' ? { title: t.mods.dashboards.removeModQuestion(mod.name), said: t.mods.dashboards.removeModText, yes: t.mods.dashboards.removeMod, act: stop } : { title: t.common.sure.making, said: t.common.sure.makingText, yes: t.common.sure.makingYes, act: stop }} />}
         {session && <button type="button" className="cp-button" data-variant={state === 'asking' ? 'primary' : undefined} onClick={follow}>{state === 'asking' ? steps.reply : state === 'stopped' ? t.addons.mods.describe.see : steps.follow}</button>}
         {state === 'working' && <button type="button" className="cp-button" data-variant="primary" onClick={close}>{words.background}</button>}
       </footer>
@@ -88,7 +88,6 @@ function ReadyBanner({ mod, shown, onShow }: { mod: ModInfo; shown: boolean; onS
   const session = useSessions((s) => writerOf(mod, Object.values(s.sessions)));
   const change = useSessions((s) => (s.bannerChange?.id === mod.id ? s.bannerChange : null));
   const [request, setRequest] = useState('');
-  const [sure, setSure] = useState(false);
   const changing = isChanging(change, session, now);
   const { changeBanner, deleteMod } = useSessions.getState();
   const send = () => { if (request.trim() && changeBanner(mod.id, request.trim())) setRequest(''); };
@@ -101,8 +100,8 @@ function ReadyBanner({ mod, shown, onShow }: { mod: ModInfo; shown: boolean; onS
           <DescribeField value={request} writer={changing ? { sessionId: session?.id ?? null, request: change?.text ?? words.changing, step: 'writing' } : null} words={describeWords(words.change, words.change)} maxLength={MAX_MOD_REQUEST} onChange={setRequest} onSend={send} />
         </div>
       </div>
-      <footer className="cp-studio__foot" onPointerLeave={() => setSure(false)}>
-        <button type="button" className="cp-button" data-variant={sure ? 'danger' : 'quiet'} onClick={() => (sure ? deleteMod(mod.id) : setSure(true))}><RemoveIcon />{sure ? words.confirmRemove : words.remove}</button>
+      <footer className="cp-studio__foot">
+        <SureButton tone="quiet" label={words.remove} ask={{ title: t.mods.dashboards.removeModQuestion(mod.name), said: t.mods.dashboards.removeModText, yes: t.mods.dashboards.removeMod, act: () => deleteMod(mod.id) }} />
         <span />
         <button type="button" className="cp-button" data-variant="primary" onClick={() => { if (!shown) onShow(mod.id); close(); }}>{shown ? words.done : words.show}</button>
       </footer>

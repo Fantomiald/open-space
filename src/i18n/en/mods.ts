@@ -21,7 +21,6 @@ export const mods: Dictionary['mods'] = {
   unread: 'new',
   remove: 'Delete',
   removeTitle: (name) => `Move ${name} to the Trash`,
-  confirmRemove: 'Confirm',
   newHeading: 'New mod',
   create: 'Create',
   catalog: {

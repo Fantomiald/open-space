@@ -1180,8 +1180,8 @@ fn a_key_is_replaced_and_deleted() {
     desk.pastes(VALUE);
     desk.key(Key::Enter);
     desk.click("key-k1-remove");
-    assert!(desk.reads(&(t().settings.keys.remove_ask)("SHOP_KEY")));
-    desk.click("key-k1-yes");
+    assert!(desk.reads(t().settings.keys.remove_ask));
+    desk.click("sure-yes");
     assert_eq!(desk.said(), [json!({ "t": "replaceKey", "id": "k1", "value": VALUE }), json!({ "t": "deleteKey", "id": "k1" })]);
 }
 

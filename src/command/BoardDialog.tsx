@@ -8,12 +8,13 @@ import { useNow } from '../lib/useNow.ts';
 import { useCan, useCanSet } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { copyWithLinks } from './copyLinks.ts';
-import { CheckIcon, CloseIcon, CopyIcon, InfoIcon, NotesIcon, PencilIcon, PlusIcon, RemoveIcon, SearchIcon, StarIcon } from './Icons.tsx';
+import { CheckIcon, CloseIcon, CopyIcon, InfoIcon, NotesIcon, PencilIcon, PlusIcon, SearchIcon, StarIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { Prose } from './Prose.tsx';
 import { SaveNote } from './SaveNote.tsx';
 import { useAutosave } from './useAutosave.ts';
 import { useSearchMarks } from './useSearchMarks.ts';
+import { SureButton } from './Sure.tsx';
 
 /** The folder is listed again this often while the board is open: sessions write to the notes too. */
 const POLL_MS = 4000;
@@ -68,7 +69,6 @@ function Board() {
   const [naming, setNaming] = useState<string | null>(null);
   /** the new name of the open note being typed, null when none */
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [query, setQuery] = useState('');
   /** what the board is and how sessions write to it, shown under the "i" */
   const [helping, setHelping] = useState(false);
@@ -104,7 +104,6 @@ function Board() {
     setEditing(false);
     setCopied(false);
     setRenaming(null);
-    setConfirmingDelete(false);
     setSelected(name);
     send({ t: 'readNote', name });
   };
@@ -121,7 +120,6 @@ function Board() {
     loaded.current = null;
     setEditing(false);
     setRenaming(null);
-    setConfirmingDelete(false);
     changing.current = { from: selected, to, at: Date.now() };
     send(to ? { t: 'renameNote', name: selected, newName: to } : { t: 'deleteNote', name: selected });
   };
@@ -369,19 +367,12 @@ function Board() {
                   {editing ? <CheckIcon /> : <PencilIcon />}{editing ? words.view : words.edit}
                   <kbd className="cp-kbd">{shortcut('E')}</kbd>
                 </button>
-                <button type="button" className="cp-icon-button" aria-label={words.delete} title={words.delete} aria-expanded={confirmingDelete} onClick={() => setConfirmingDelete(!confirmingDelete)}><RemoveIcon /></button>
+                {selected && <SureButton bare label={words.delete} ask={{ title: words.deleteAsk(noteTitle(selected)), yes: words.deleteConfirm, act: () => change(null) }} />}
               </div>
             )}
             <button type="button" className="cp-icon-button cp-own-close" aria-label={t.settings.close} title={t.settings.close} onClick={() => openBoard(false)}><CloseIcon /></button>
           </header>
 
-          {confirmingDelete && selected && (
-            <div className="cp-board__confirm" role="alertdialog" aria-label={words.delete}>
-              <p>{words.deleteAsk(noteTitle(selected))}</p>
-              <button type="button" className="cp-button" data-variant="quiet" onClick={() => setConfirmingDelete(false)}>{words.cancel}</button>
-              <button type="button" className="cp-button" data-variant="danger" onClick={() => change(null)} autoFocus><RemoveIcon />{words.deleteConfirm}</button>
-            </div>
-          )}
           {helping && (
             <div id="board-help" className="cp-board__help">
               <p>{words.helpWhat(folder)}</p>

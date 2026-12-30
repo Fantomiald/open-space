@@ -20,7 +20,7 @@ import { agentName } from '../state/agent-name.ts';
 import { limitWindowName, limitWindowShort, liveLimits, shortestLimit } from '../state/agent-usage.ts';
 import { isLimited } from '../state/scope.ts';
 import { agentDefault } from '../state/agent-accounts.ts';
-import { AutomatonIcon, ChartIcon, CheckIcon, ChevronDownIcon, ClaudeIcon, ClockIcon, ItsMeIcon, KeyIcon, MoreIcon, PencilIcon, PROVIDER_ICONS, RefreshIcon, RemoveIcon, SettingsIcon, StarIcon, LoginIcon } from './Icons.tsx';
+import { AutomatonIcon, ChartIcon, CheckIcon, ChevronDownIcon, ClaudeIcon, ClockIcon, ItsMeIcon, KeyIcon, MoreIcon, PencilIcon, PROVIDER_ICONS, RefreshIcon, SettingsIcon, StarIcon, LoginIcon, RemoveIcon } from './Icons.tsx';
 import { Row } from './PrefsRow.tsx';
 import { RelayMoves, RosterHead, RosterRow, RosterUsage } from './Roster.tsx';
 import { type RelayPlace, useRelayOrder } from './useRelayOrder.ts';
@@ -28,6 +28,7 @@ import { Ring } from './QuotaMeter.tsx';
 import { Switch } from './Switch.tsx';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
+import { askSure } from '../state/sure.ts';
 
 export const accountName = (account: Pick<AccountInfo, 'name'>) => account.name || t.common.accounts.main;
 
@@ -434,12 +435,11 @@ export function AccountsPanel() {
 function AccountRow({ account, isDefault, count, place, onEdit }: { account: AccountInfo; isDefault: boolean; count: number; place: RelayPlace | null; onEdit: () => void }) {
   const now = useNow(60_000);
   const [open, setOpen] = useState(false);
-  const [removing, setRemoving] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [warned, setWarned] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  const close = useCallback(() => { setOpen(false); setRemoving(false); }, []);
+  const close = useCallback(() => setOpen(false), []);
   useDismiss(open, box, close);
   useMenuBelow(open, box, menu);
   const words = t.common.accounts;
@@ -500,9 +500,7 @@ function AccountRow({ account, isDefault, count, place, onEdit }: { account: Acc
             {!main && !account.api && (
               <button type="button" role="menuitem" onClick={pick(() => store().accountLogin(account.id))}><LoginIcon />{account.loggedIn ? words.signInAgain : words.login}</button>
             )}
-            {!main && (removing
-              ? <button type="button" role="menuitem" data-variant="danger" onClick={pick(() => store().removeAccount(account.id))}><RemoveIcon />{words.confirmRemove}</button>
-              : <button type="button" role="menuitem" data-variant="danger" disabled={!!account.busy} onClick={() => setRemoving(true)}><RemoveIcon />{words.remove}</button>)}
+            {!main && <button type="button" role="menuitem" data-variant="danger" disabled={!!account.busy} onClick={pick(() => askSure({ title: t.common.sure.remove(account.name || words.main), said: t.common.sure.account, yes: t.common.sure.removeYes, act: () => store().removeAccount(account.id) }))}><RemoveIcon />{words.remove}</button>}
           </div>
         )}
       </div>

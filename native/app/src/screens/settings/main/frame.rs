@@ -96,7 +96,7 @@ fn drawn_elsewhere(section: SettingsSection) -> [&'static [&'static str]; 2] {
         S::Devices => [&["yours", "access", "push", "permissions"], &[]],
         S::Connections => [&["bots"], &["programs"]],
         S::Git => [&[], &["forges"]],
-        S::About => [&["agents", "checkup"], &[]],
+        S::About => [&["agents", "checkup"], &["more"]],
         S::Shortcuts => [&palette::GROUPS, &[]],
         _ => [&[], &[]],
     }
@@ -326,7 +326,7 @@ fn main(page: &mut Page, section: SettingsSection, found: Option<&[SettingEntry]
     let phone = page.width <= PHONE;
     let narrow = page.width <= NO_CONTENTS;
     let title = if found.is_some() { words.search } else { name_of(section) };
-    let action = if found.is_some() { None } else { head_action(app, section, cx) };
+    let action = if found.is_some() { None } else { head_action(app, section) };
 
     let mut body = vec![];
     if found.is_none() {
@@ -382,13 +382,12 @@ fn saving(app: &Snowkite) -> Option<El> {
     Some(save_note("settings-saved", draft.save.status(), draft.save.just_saved(), &app.look.theme))
 }
 
-fn head_action(app: &Snowkite, section: SettingsSection, cx: &mut Cx<Snowkite>) -> Option<El> {
+fn head_action(app: &Snowkite, section: SettingsSection) -> Option<El> {
     match section {
         SettingsSection::Accounts if !is_limited(app.state.store.scope()) => {
             let add = Button::new("settings-add-account", t().common.accounts.add).tone(Tone::Primary).icon(icons::plus());
             Some(add.on_press(|app: &mut Snowkite, _: &mut Tx| app.settings.adding = true).build(&app.look.theme))
         }
-        SettingsSection::About if !is_limited(app.state.store.scope()) => Some(programs::check_again(app, cx)),
         SettingsSection::Logs => Some(logs::tools(app)),
         _ => None,
     }
@@ -460,8 +459,12 @@ fn section_body(page: &mut Page, section: SettingsSection, cx: &mut Cx<Snowkite>
     match section {
         S::Connections if whole => body.push(links::section(app, "bots", cx)),
         S::About => {
-            body.extend([programs::hero(app, cx), programs::agents(app, cx)]);
-            body.extend(whole.then(|| programs::tools(app, cx)));
+            body.push(programs::hero(app, cx));
+            body.extend(row_shown(scope, "autoUpdate").then(|| rows::one(page, "autoUpdate", cx)).flatten());
+            body.push(programs::agents(page.app, cx));
+            body.extend(whole.then(|| programs::tools(page.app, cx)));
+            body.push(programs::more(page.app, cx));
+            return body;
         }
         _ => {}
     }
@@ -538,10 +541,10 @@ fn contents(app: &Snowkite, section: SettingsSection, cx: &Cx<Snowkite>) -> Opti
     Some(list)
 }
 
-/// The groups of a section that have a row here.
+/// The groups of a section that have a title here: the row of About is under its top.
 fn own_groups(app: &Snowkite, section: SettingsSection) -> impl Iterator<Item = &'static str> {
     let scope = app.state.store.scope();
-    layout(section).iter().filter(move |(_, ids)| ids.iter().any(|id| row_shown(scope, id))).map(|(id, _)| *id)
+    layout(section).iter().filter(move |_| section != SettingsSection::About).filter(move |(_, ids)| ids.iter().any(|id| row_shown(scope, id))).map(|(id, _)| *id)
 }
 
 /// The section scrolled: the last group whose title is above a line near its top is the one read.

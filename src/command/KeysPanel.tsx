@@ -8,9 +8,10 @@ import { t } from '../i18n/index.ts';
 import { folderName, formatAgo, homeRelative } from '../lib/format.ts';
 import { isStale, projectChoices, sortKeys } from '../state/keys.ts';
 import { useSessions } from '../state/sessions.ts';
-import { AlertIcon, CloseIcon, KeyIcon, LockIcon, PencilIcon, PlusIcon } from './Icons.tsx';
+import { AlertIcon, KeyIcon, LockIcon, PencilIcon, PlusIcon } from './Icons.tsx';
 import { EmptyCard } from './PrefsRow.tsx';
 import { SecretRows } from './SecretPrompt.tsx';
+import { SureButton } from './Sure.tsx';
 
 const MAX_PROJECTS_NAMED = 3;
 const ALL = '*';
@@ -89,7 +90,6 @@ function KeyRow({ stored, replace }: { stored: StoredKey; replace: () => void })
   const deleteKey = useSessions((s) => s.deleteKey);
   const ownerName = useOwnerName();
   const inTrash = useSessions((s) => stored.scope === 'mod' && !s.mods?.some((mod) => mod.id === stored.owner) && !!s.keys.trashedMods?.[stored.owner ?? '']);
-  const [removing, setRemoving] = useState(false);
   const triggers = useSessions((s) => s.triggers.triggers);
   const words = t.settings.keys;
   const automata = triggers.filter((each) => stored.triggers?.includes(each.id)).map((each) => each.name);
@@ -101,19 +101,6 @@ function KeyRow({ stored, replace }: { stored: StoredKey; replace: () => void })
       automata.length > MAX_PROJECTS_NAMED ? words.automata(automata.length) : automata.map(words.trigger).join(', '),
     ].filter(Boolean).join(', ') || words.unused;
   const now = Date.now();
-  if (removing) {
-    return (
-      <tr>
-        <td className="cp-keys__confirm" colSpan={5}>
-          <span>{automata.length ? words.removeLinked(stored.name, automata.length) : words.removeAsk(stored.name)}</span>
-          <span className="cp-keys__confirm-buttons">
-            <button type="button" className="cp-button" data-size="small" data-variant="danger" onClick={() => deleteKey(stored.id)}>{words.remove}</button>
-            <button type="button" className="cp-button" data-size="small" onClick={() => setRemoving(false)}>{words.cancel}</button>
-          </span>
-        </td>
-      </tr>
-    );
-  }
   return (
     <tr>
       <KeyName name={stored.name} />
@@ -122,7 +109,7 @@ function KeyRow({ stored, replace }: { stored: StoredKey; replace: () => void })
       <td className="cp-keys__when" data-stale={isStale(stored, now)} title={stored.lastUsed?.by}>{stored.lastUsed ? formatAgo(now - stored.lastUsed.at) : words.never}</td>
       <td className="cp-keys__actions">
         <Tooltip text={words.replace}><button type="button" className="cp-icon-button" data-size="small" aria-label={words.replace} onClick={replace}><PencilIcon /></button></Tooltip>
-        <Tooltip text={words.remove}><button type="button" className="cp-icon-button" data-size="small" aria-label={words.remove} onClick={() => setRemoving(true)}><CloseIcon /></button></Tooltip>
+        <SureButton bare small label={words.remove} ask={{ title: t.common.sure.delete(stored.name), said: automata.length ? words.removeLinked(automata.length) : words.removeAsk, yes: t.common.sure.deleteYes, act: () => deleteKey(stored.id) }} />
       </td>
     </tr>
   );

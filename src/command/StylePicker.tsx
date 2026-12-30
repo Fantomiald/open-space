@@ -5,7 +5,8 @@ import { applyCustomStyle, builtInColors, showStyle } from '../design/custom-sty
 import { shownColors, themeOf } from '../design/themes.ts';
 import { t } from '../i18n/index.ts';
 import { MAX_THEME_BYTES, readTheme } from '../state/theme-file.ts';
-import { ChevronDownIcon, DownloadIcon, DuplicateIcon, PlusIcon, RemoveIcon, ResetIcon } from './Icons.tsx';
+import { ChevronDownIcon, DownloadIcon, DuplicateIcon, PlusIcon, ResetIcon } from './Icons.tsx';
+import { SureButton } from './Sure.tsx';
 
 const BUILT_IN = WINDOW_STYLES.filter((style) => style !== 'custom');
 
@@ -153,7 +154,7 @@ export function StylePicker({ windowStyle, customStyles, customStyleId, styleOve
             <button type="button" className="cp-button" data-size="small" onClick={() => reset(builtIn)}><ResetIcon />{words.reset}</button>
           )}
           <button type="button" className="cp-icon-button" aria-label={words.duplicate} title={words.duplicate} disabled={full} onClick={() => create(colors, words.copyOf(label))}><DuplicateIcon /></button>
-          {saved && <button type="button" className="cp-icon-button" aria-label={words.remove} title={words.remove} onClick={() => remove(saved)}><RemoveIcon /></button>}
+          {saved && <SureButton bare label={words.remove} ask={{ title: t.common.sure.delete(saved.name), said: t.common.sure.style, yes: t.common.sure.deleteYes, act: () => remove(saved) }} />}
         </div>
         <div className="cp-style-editor__colors">
           {CUSTOM_STYLE_KEYS.map((key) => <Swatch key={key} label={words.colors[key]} value={colors[key]} onChange={(value) => recolor(key, value)} />)}

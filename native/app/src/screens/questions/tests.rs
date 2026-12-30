@@ -534,6 +534,7 @@ fn the_window_of_keys_lists_forgets_and_gives() {
     assert!(bench.off("Add") && !bench.has("button", "Manage in Settings › Keys"), "nothing is kept past the app: nothing to manage");
     bench.press("button", "Forget ONE");
     bench.press("button", "Forget all");
+    bench.press("button", snowkite_core::words::t().common.sure.keys_yes);
     assert_eq!(bench.answered(), [json!({ "t": "forgetSecrets", "sessionId": "a", "names": ["ONE"] }), json!({ "t": "forgetSecrets", "sessionId": "a" })]);
 
     bench.click("session-keys-0-value");

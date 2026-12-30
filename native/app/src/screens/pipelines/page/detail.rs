@@ -237,9 +237,9 @@ pub(super) fn question(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         app.act(tx, |desk| desk.send(&ClientMessage::DeleteTeam { id: id.clone() }));
     };
     let no = Button::new("pipe-remove-no", words.cancel).on_press(close).build(theme);
-    let yes = Button::new("pipe-remove-yes", words.confirm_remove).icon(icons::remove()).tone(Tone::Danger).on_press(remove).build(theme).autofocus();
+    let yes = Button::new("pipe-remove-yes", words.confirm_remove).tone(Tone::Destroy).on_press(remove).build(theme).autofocus();
     let said = text(said).font(sizes::BODY.lh(sizes::TEXT_SM * sizes::LEADING)).color(theme.colors.text_muted).wrap().w_full();
-    Some(Dialog::new("pipe-remove", &(words.remove_question)(&title(detail))).child(said).actions([no, yes]).on_close(close).build(theme, cx.window_size()))
+    Some(Dialog::new("pipe-remove", &(words.remove_question)(&title(detail))).question().child(said).actions([no, yes]).on_close(close).build(theme, cx.window_size()))
 }
 
 /// Asks Claude to set the pipeline up, and follows it: the field of the Mods page.

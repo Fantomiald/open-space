@@ -86,7 +86,6 @@ pub struct Automations {
     /// the runs whose script's output is open
     outputs: HashSet<String>,
     /// its deletion waits for a second press
-    removing: bool,
     copied: Copied,
     /// the runs shown, all of them or those of the one inspected
     lines: Vec<Line>,
@@ -244,7 +243,6 @@ fn pick(app: &mut Snowkite, id: &str, all_runs: bool, tx: &mut Tx) {
     page.chosen = Some(id.to_owned());
     page.editing = None;
     page.all_runs = all_runs;
-    page.removing = false;
     page.copied = Copied::default();
     if page.view == View::Outside {
         page.view = View::List;
@@ -380,7 +378,7 @@ fn told(app: &mut Snowkite) {
         page.editing = None;
     }
     if gone(&page.chosen) {
-        (page.chosen, page.all_runs, page.removing) = (None, false, false);
+        (page.chosen, page.all_runs) = (None, false);
     }
     relist(app);
 }

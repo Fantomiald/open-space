@@ -131,7 +131,7 @@ impl Describe<'_> {
         };
         let mut body =
             row().key(format!("{key}-box")).w_full().h(44.0).pl(14.0).pr(7.0).gap(sizes::SPACE_2).items_center().radius(sizes::RADIUS_LG).fill(c.field).border(1.0, c.line);
-        body = body.focus_within_ring(1.0, -1.0, c.accent.alpha(0.6)).busy(busy);
+        body = crate::kit::field_focus(body, c.accent).busy(busy);
         body = body.child(icons::sized(icons::sparkles(), sizes::ICON_SM).color(c.text_muted)).child(input);
         if busy {
             body = body.child(el().size(0.0, 0.0).role("status").label(words.busy));
@@ -156,6 +156,6 @@ impl Describe<'_> {
             let tab = row().key(format!("{key}-idea")).pr(6.0).cursor(Cursor::Pointer).child(kbd("Tab", false, theme)).help(name);
             body = body.child(headless::Button::new(tab).label(name).on_press(take).build());
         }
-        el().w_full().radius(sizes::RADIUS_LG).focus_within_ring(3.0, 0.0, c.accent.alpha(0.14)).child(body)
+        body
     }
 }

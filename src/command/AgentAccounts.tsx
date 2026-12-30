@@ -11,7 +11,7 @@ import { capitalized, resetLabel } from '../lib/format.ts';
 import { useSessions } from '../state/sessions.ts';
 import { Meter } from './AccountMeter.tsx';
 import { Copyable } from './Copyable.tsx';
-import { CheckIcon, ChevronDownIcon, ImageIcon, MoreIcon, OffIcon, RefreshIcon, KeyIcon, PauseIcon, PlusIcon, PowerIcon, RemoveIcon, SettingsIcon, SparklesIcon, StarIcon, TerminalIcon, TypeIcon } from './Icons.tsx';
+import { CheckIcon, ChevronDownIcon, ImageIcon, MoreIcon, OffIcon, RefreshIcon, KeyIcon, PauseIcon, PlusIcon, PowerIcon, SettingsIcon, SparklesIcon, StarIcon, TerminalIcon, TypeIcon, RemoveIcon } from './Icons.tsx';
 import { AgentBadge } from './AgentBadge.tsx';
 import { commandError, NodeText, RecheckButton } from './AgentCatalog.tsx';
 import { lacksNode, withoutAgent } from '../state/agent-catalog.ts';
@@ -24,6 +24,8 @@ import { useNow } from '../lib/useNow.ts';
 import { Switch } from './Switch.tsx';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
+import { SureButton } from './Sure.tsx';
+import { askSure } from '../state/sure.ts';
 import { agentName } from '../state/agent-name.ts';
 
 function useAgentStatus(cli: WorkerCli) {
@@ -82,7 +84,7 @@ export function AgentRow({ cli, isDefault, place }: { cli: WorkerCli; isDefault:
               ? <button type="button" role="menuitem" onClick={pick(() => setAdding(true))}><PlusIcon />{words.agents.addAccount}</button>
               : <button type="button" role="menuitem" disabled title={onlyOne(cli, name)}><PlusIcon />{words.agents.addAccount}</button>)}
             <RelayMoves place={place} close={close} />
-            {!isBuiltIn(cli) && !accountBase(cli) && <button type="button" role="menuitem" data-variant="danger" onClick={pick(() => store().setPreferences(withoutAgent(store().preferences, cli)))}><RemoveIcon />{words.agents.removeCustom}</button>}
+            {!isBuiltIn(cli) && !accountBase(cli) && <button type="button" role="menuitem" data-variant="danger" onClick={pick(() => askSure({ title: t.common.sure.remove(name), said: t.common.sure.agent, yes: t.common.sure.removeYes, act: () => store().setPreferences(withoutAgent(store().preferences, cli)) }))}><RemoveIcon />{words.agents.removeCustom}</button>}
           </div>
         )}
       </div>
@@ -182,7 +184,6 @@ function AgentSheet({ cli, isDefault, onClose }: { cli: WorkerCli; isDefault: bo
   const store = useSessions.getState;
   const added = addedAgent(preferences, cli);
   const base = accountBase(cli);
-  const [sure, setSure] = useState(false);
   const chosen = agentModel(cli, preferences);
   const models = details?.models ?? [];
   const limits = status === 'ready' ? details?.limits ?? [] : [];
@@ -215,8 +216,8 @@ function AgentSheet({ cli, isDefault, onClose }: { cli: WorkerCli; isDefault: bo
         </div>
         {!base && <p className="cp-muted">{words.claudeOnly}</p>}
         <div className="cp-form__actions">
-          {added?.command !== undefined && <button type="button" className="cp-button" data-variant="danger" onClick={() => { store().setPreferences(withoutAgent(preferences, cli)); onClose(); }}><RemoveIcon />{words.removeCustom}</button>}
-          {base && <button type="button" className="cp-button" data-variant="danger" onClick={() => { if (!sure) { setSure(true); return; } if (store().send({ t: 'removeAgentAccount', cli })) onClose(); }}><RemoveIcon />{sure ? words.account.removeSure : words.account.remove}</button>}
+          {added?.command !== undefined && <SureButton label={words.removeCustom} ask={{ title: t.common.sure.remove(name), said: t.common.sure.agent, yes: t.common.sure.removeYes, act: () => { store().setPreferences(withoutAgent(preferences, cli)); onClose(); } }} />}
+          {base && <SureButton label={words.account.remove} ask={{ title: t.common.sure.remove(name), said: t.common.sure.account, yes: t.common.sure.removeYes, act: () => { if (store().send({ t: 'removeAgentAccount', cli })) onClose(); } }} />}
           {status === 'ready' && !isDefault && <button type="button" className="cp-button" onClick={() => store().setPreferences({ defaultProvider: cli })}><StarIcon />{t.common.accounts.makeDefault}</button>}
           {(needsNode || (base && status !== 'ready')) && <RecheckButton />}
           <button type="button" className="cp-button" data-variant="primary" data-autofocus onClick={onClose}>{words.done}</button>

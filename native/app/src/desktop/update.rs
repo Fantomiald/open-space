@@ -7,7 +7,7 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
@@ -37,9 +37,16 @@ static READY: Mutex<Option<Staged>> = Mutex::new(None);
 /// The user asked to restart, not only to quit.
 static RESTART: AtomicBool = AtomicBool::new(false);
 
+/// When the last look found nothing newer, in milliseconds since 1970.
+pub fn looked(app: &Snowkite) -> Option<f64> {
+    Some(app.updater.looked.load(Ordering::Relaxed)).filter(|at| *at > 0).map(|at| at as f64)
+}
+
 #[derive(Default)]
 pub struct Updater {
     news: Shared,
+    /// 0 before a look
+    looked: Arc<AtomicU64>,
     drawn: Option<News>,
     started: bool,
     /// asks the thread that looks for a look now; none in a build that is not installed
@@ -78,6 +85,7 @@ impl Place for Updater {
             app.updater.started = true;
             if let Some(mut config) = Config::installed() {
                 config.settings = app.server.settings_file();
+                config.looked = app.updater.looked.clone();
                 let (ask, asked) = channel();
                 let news = app.updater.news.clone();
                 std::thread::spawn(move || watch(&config, &asked, &news, &waker));
@@ -199,6 +207,8 @@ struct Config {
     settings: Option<PathBuf>,
     /// this system's version, as it prints it; "" when it cannot be had
     system: String,
+    /// tells when it last found nothing newer
+    looked: Arc<AtomicU64>,
 }
 
 impl Config {
@@ -225,7 +235,7 @@ impl Config {
             return None;
         };
         let feed = feed(std::env::var("SNOWKITE_UPDATE_FEED").ok().as_deref());
-        Some(Self { version, feed, cache: cache.join("snowkite-updater"), app, on, stall: STALL, settings: None, system: system_version() })
+        Some(Self { version, feed, cache: cache.join("snowkite-updater"), app, on, stall: STALL, settings: None, system: system_version(), looked: Arc::default() })
     }
 }
 
@@ -285,6 +295,8 @@ fn look(config: &Config, asked: bool, news: &Shared, wake: &dyn Fn()) -> Option<
         Ok(release) if newer(&release.version, &config.version) && runs_on(&release, &config.system) => release,
         Ok(_) => {
             clear(&config.cache, "");
+            let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
+            config.looked.store(now.as_millis() as u64, Ordering::Relaxed);
             if asked {
                 say(News::UpToDate);
             }

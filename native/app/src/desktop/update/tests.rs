@@ -107,7 +107,17 @@ fn scratch(name: &str) -> PathBuf {
 
 /// A Windows install of version 1.0.0.
 fn config(releases: &Releases, name: &str) -> Config {
-    Config { version: "1.0.0".into(), feed: releases.url.clone(), cache: scratch(name), app: None, on: System::Windows, stall: 1, settings: None, system: "10.0.19045".into() }
+    Config {
+        version: "1.0.0".into(),
+        feed: releases.url.clone(),
+        cache: scratch(name),
+        app: None,
+        on: System::Windows,
+        stall: 1,
+        settings: None,
+        system: "10.0.19045".into(),
+        looked: Arc::default(),
+    }
 }
 
 /// One round, and every state it went through.
@@ -203,6 +213,7 @@ fn the_same_version_is_said_only_when_asked_and_nothing_is_fetched() {
     std::fs::write(config.cache.join("Snowkite-Setup-1.0.0-x64.exe"), b"installed since").unwrap();
     assert_eq!(round(&config, false), (None, vec![]));
     assert_eq!(round(&config, true), (None, vec![Some(News::UpToDate)]));
+    assert!(config.looked.load(Ordering::Relaxed) > 0, "the settings say when");
     assert_eq!(*releases.asked.lock().unwrap(), ["/latest/download/latest.yml"; 2]);
     assert_eq!(files(&config.cache), [""; 0]);
 }
@@ -571,6 +582,7 @@ mod mac {
                 stall: 5,
                 settings: None,
                 system: "23.1.0".into(),
+                looked: Arc::default(),
             },
             app,
         )

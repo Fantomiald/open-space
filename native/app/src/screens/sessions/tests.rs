@@ -334,6 +334,10 @@ fn a_section_is_made_named_and_removed() {
 
     served.pick(&[words.remove_section]);
     served.asked();
+    assert_eq!(served.preferences["listSections"]["sections"][0]["name"], "Billing", "asked once more first");
+    served.press(Key::Enter);
+    served.settle();
+    served.asked();
     assert_eq!(served.preferences["listSections"]["sections"], json!([]));
     assert_eq!(served.rows(), ["a"]);
 }

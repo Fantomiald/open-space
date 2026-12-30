@@ -205,6 +205,7 @@ impl Mods {
         let asked = given.iter().filter(|each| !each.value.expose().is_empty() && mod_.manifest.env.iter().any(|need| need.name == each.name));
         let asked: Vec<SecretEntry> = asked.map(|each| SecretEntry { name: each.name.clone(), value: each.value.clone(), scope: None }).collect();
         self.options.keys.set(id, &asked)?;
+        self.forget_last(id);
         self.announce();
         Ok(())
     }
@@ -215,6 +216,7 @@ impl Mods {
         for need in mod_.manifest.env.iter().filter(|need| mod_.env_set.contains(&need.name)) {
             self.options.keys.drop_keys(id, Some(&need.name))?;
         }
+        self.forget_last(id);
         self.announce();
         Ok(())
     }

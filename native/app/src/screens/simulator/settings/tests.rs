@@ -176,12 +176,11 @@ fn a_device_is_erased_only_once_it_is_confirmed_and_when_it_was_started_here() {
     let words = &t().session.simulator.settings;
     let mut desk = open(json!({}));
     desk.tap("simulator-erase");
-    // the way out has the keyboard
+    desk.key(Key::Escape);
+    assert!(desk.said().is_empty() && desk.there("simulator-erase") && !desk.there("sure-yes"));
     desk.key(Key::Enter);
-    assert!(desk.said().is_empty() && desk.there("simulator-erase") && !desk.there("simulator-erase-yes"));
-    desk.key(Key::Enter);
-    assert!(desk.there("simulator-erase-yes"), "the keyboard is back on it");
-    desk.tap("simulator-erase-yes");
+    assert!(desk.there("sure-yes"), "the keyboard is back on it");
+    desk.tap("sure-yes");
     assert_eq!(desk.said(), [json!({ "kind": "erase" })]);
     desk.device(json!({ "owned": false }));
     assert!(off(&desk, "simulator-erase") && desk.reads(words.erase_elsewhere));

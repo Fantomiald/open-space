@@ -31,6 +31,7 @@
       dispatchEvent(new Event('os:theme'));
     }
     if (message.openSpace === 'data') {
+      if (message.name === 'connection') account = `${message.value?.through} ${String(message.value?.at ?? '').replace(/^\d+ /, '')}`;
       latest.set(message.name, message.value);
       for (const heard of watchers.get(message.name) ?? []) heard(message.value);
     }
@@ -163,6 +164,23 @@
       known.add(heard);
       void store.get(name).then((value) => { if (known.has(heard)) heard(value); });
       return () => { known.delete(heard); };
+    },
+  };
+  const LAST = 'last-data';
+  const MOST_KEPT = 256 * 1024;
+  let account = '';
+  const last = {
+    /** What the page last showed for the account it is connected to: { value, at }, null when nothing. */
+    async get() {
+      const kept = await store.get(LAST);
+      return kept?.account === account ? { value: kept.value, at: kept.at } : null;
+    },
+    /** Keeps `value` for the next opening. False when it is too big: nothing is kept then. */
+    set(value) {
+      const kept = { account, at: new Date().toISOString(), value };
+      const fits = JSON.stringify(kept).length <= MOST_KEPT;
+      store.set(LAST, fits ? kept : null);
+      return fits;
     },
   };
   /** A JSON file of the mod's own folder ("data/sales.json"), read fresh. */
@@ -897,7 +915,7 @@
     return dismiss;
   }
 
-  window.OpenSpace = { ready, watch, data, env, onRefresh, toast, runTrigger, launchPipeline, draftSession, openSession, connect, call, files, store, json, format, h, icon, get language() { return language; } };
+  window.OpenSpace = { ready, watch, data, env, onRefresh, toast, runTrigger, launchPipeline, draftSession, openSession, connect, call, files, store, last, json, format, h, icon, get language() { return language; } };
   const contentHeight = () => {
     const body = document.body;
     // what the content covers, nested parts included (a wrapper in display: contents has no box of its own)

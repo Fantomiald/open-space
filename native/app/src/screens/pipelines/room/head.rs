@@ -572,7 +572,7 @@ pub(super) fn switch_off(app: &Snowkite, run: &TeamRun, from: &str, cx: &Cx<Snow
     let text = text(words.switch_off_text).font(sizes::BODY).color(theme.colors.text_muted).wrap().w_full();
     let cancel = crate::kit::Button::new(format!("switch-off-cancel-{id}"), detail.cancel).on_press(|app: &mut Snowkite, _: &mut Tx| app.room.asked = None);
     let (run_id, from) = (id.clone(), from.to_owned());
-    let off = crate::kit::Button::new(format!("switch-off-{id}"), detail.switch_off).tone(Tone::Danger).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
+    let off = crate::kit::Button::new(format!("switch-off-{id}"), detail.switch_off).tone(Tone::Destroy).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         // not sent, and said: it is still asked
         if app.act(tx, |desk| desk.send(&ClientMessage::ForgetTeamRun { run_id: run_id.clone() })) {
             app.room.asked = None;
@@ -580,6 +580,7 @@ pub(super) fn switch_off(app: &Snowkite, run: &TeamRun, from: &str, cx: &Cx<Snow
         }
     });
     Dialog::new(&format!("switch-off-ask-{id}"), &(words.switch_off_question)(&name_of(run)))
+        .question()
         .on_close(|app: &mut Snowkite, _| app.room.asked = None)
         .child(text)
         .actions([cancel.build(theme), off.build(theme).autofocus()])
