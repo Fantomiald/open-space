@@ -30,6 +30,7 @@ const MODELS = ['opus', 'sonnet', 'haiku'];
 const REVEAL_MS = 420;
 const SETTLE_MS = 80;
 const LEAVE_MS = 520;
+const ANSWER_MS = 3000;
 
 const ALSO_HERE = 4;
 
@@ -117,7 +118,11 @@ export function Onboarding() {
       ...DEFAULT_APP_PREFERENCES,
       language, roots: chosen,
     };
-    window.setTimeout(() => send({ t: 'onboard', preferences }), LEAVE_MS);
+    window.setTimeout(() => {
+      send({ t: 'onboard', preferences });
+      // accepted, this screen is gone by then; refused, it comes back for another try
+      window.setTimeout(() => setLeaving(false), ANSWER_MS);
+    }, LEAVE_MS);
   };
 
   const ready = step === 0 ? checked && !blocked : step !== 1 || chosen.length > 0;
