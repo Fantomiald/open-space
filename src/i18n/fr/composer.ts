@@ -254,6 +254,8 @@ export const composer = {
     valuePlaceholder: 'Colle la valeur ici',
     keptPlaceholder: 'Déjà enregistrée',
     valueOf: (name: string) => `Valeur de ${name}`,
+    peek: 'Maintenir pour voir',
+    peekAt: (name: string) => `Voir la valeur de ${name}`,
     addRow: 'Ajouter une clé',
     removeRow: 'Retirer cette ligne',
     never: 'L’agent reçoit le nom, jamais la valeur, mais une commande qu’il lance avec la clé peut la lire. Donnée ici, elle ne vaut que pour cette session: 12 h au plus, effacée quand tu l’éteins.',

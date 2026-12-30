@@ -73,11 +73,31 @@ pub(super) fn composer(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
         line = line.child(under(app, session, folded, cx));
     }
     let inside = col().w_full().child(top).child(line);
-    let ground = el().w_full().radius(sizes::RADIUS_LG).fill(c.field).border(sizes::BORDER, if focused { c.tint_4 } else { c.tint_3 });
-    let ground = ground.child(inside.radius(sizes::RADIUS_LG - 1.0).clip_rounded(sizes::RADIUS_LG - 1.0));
-    let of = id.to_owned();
-    let ground = ground.on_focus_within_change(move |app: &mut Snowkite, within, tx: &mut Tx| app.message_box.draft(&of).fold.focused(within, tx));
-    with_escape(id, col().key("composer").w_full().px(MARGIN).pb(MARGIN).child(files::taking(app, ground, id, Over::Box)))
+    let inside = inside.on_focus_within_change(move |app: &mut Snowkite, within, tx: &mut Tx| app.message_box.draft(&of).fold.focused(within, tx));
+    with_escape(id, col().key("composer").w_full().child(files::taking(app, inside, id, Over::Box)))
+}
+
+pub fn dock(app: &Snowkite, id: &str, asks: bool, attached: impl IntoIterator<Item = (&'static str, El)>, composer: Option<El>) -> El {
+    let c = &app.look.theme.colors;
+    let light = asks.then(|| {
+        let tint = [(0.0, c.permission.alpha(0.045)), (1.0, c.permission.alpha(0.0))];
+        el().key("dock-light").absolute(0.0, 0.0).w_full().h(64.0).linear_gradient(std::f32::consts::PI, tint).inert().a11y_hidden()
+    });
+    let mut attached = attached.into_iter().peekable();
+    let mut parts = vec![];
+    while let Some((key, part)) = attached.next() {
+        let edge = (attached.peek().is_some() || composer.is_some()).then(|| el().w_full().h(sizes::BORDER).shrink_by(0.0).fill(c.tint_2));
+        parts.push(col().key(key).w_full().min_h(0.0).child(part).children(edge));
+    }
+    let focused = app.message_box.drafts.get(id).is_some_and(|draft| draft.edit.focused);
+    let edge = match (focused, asks) {
+        (true, _) => c.tint_4,
+        (false, true) => c.line,
+        (false, false) => c.tint_3,
+    };
+    let inside = col().w_full().min_h(0.0).radius(sizes::RADIUS_LG - 1.0).clip_rounded(sizes::RADIUS_LG - 1.0).children(light).children(parts).children(composer);
+    let card = col().w_full().min_h(0.0).max_w(app.look.choice().thread_width).radius(sizes::RADIUS_LG).fill(c.field).border(sizes::BORDER, edge).child(inside);
+    col().w_full().min_h(0.0).px(MARGIN).pb(MARGIN).items_center().child(card)
 }
 
 fn with_escape(id: &str, composer: El) -> El {

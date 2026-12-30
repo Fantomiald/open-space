@@ -16,6 +16,7 @@ use super::kept;
 use super::script::is_key;
 use super::view::Form;
 use crate::kit::{Button, Tone, icon_button, ring};
+use crate::screens::questions::peek;
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
@@ -117,6 +118,8 @@ fn edit_of(app: &mut Snowkite, at: usize, value: bool) -> Option<&mut TextEdit> 
 /// One of the two fields of a row, `value` or the name.
 fn field(at: usize, value: bool, edit: &TextEdit, label: &str, hint: &str, wrong: bool, theme: &Theme) -> El {
     let c = &theme.colors;
+    let value = value_of.is_some();
+    let eye = value_of.and_then(|name| peek(format!("auto-key-peek-{at}"), name, edit, move |app| edit_of(app, at, true), theme));
     let key = format!("auto-key-{}-{at}", if value { "value" } else { "name" });
     let paste = InputPasteHandler::new(move |app: &mut Snowkite, content: &ClipboardContent, _: &mut Tx| pasted(&mut kept(app).keys, at, value, content.text()));
     let style = if value { sizes::BODY } else { sizes::SMALL.mono() };
@@ -125,6 +128,7 @@ fn field(at: usize, value: bool, edit: &TextEdit, label: &str, hint: &str, wrong
     let lit = if wrong { c.error } else { c.accent };
     let body = row().role("textbox").w_full().min_h(sizes::HEIGHT).px(10.0).items_center().radius(sizes::RADIUS_MD).fill(c.field);
     let body = body.border(1.0, if wrong { c.error } else { c.line }).focus_within_ring(1.0, -1.0, lit.alpha(0.6)).child(input.grow(1.0).min_w(0.0));
+    let body = if eye.is_some() { body.pr(6.0).children(eye) } else { body };
     col().key(format!("{key}-box")).min_w(0.0).flex_basis(0.0).radius(sizes::RADIUS_MD).focus_within_ring(3.0, 0.0, lit.alpha(0.14)).child(body)
 }
 

@@ -22,7 +22,7 @@ mod permission;
 #[cfg(test)]
 pub(crate) mod tests;
 
-pub use keys::{KeyRows, secret_rows};
+pub use keys::{KeyRows, peek, secret_rows};
 pub use limit::{first_limit, hear_limits, limit_card};
 
 /// A request that just appeared answers nothing for this long: a double click must not answer what was not read.

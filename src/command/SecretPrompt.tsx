@@ -9,6 +9,7 @@ import { isLinked, linkableKeys } from '../state/keys.ts';
 import { useSessions } from '../state/sessions.ts';
 import { AlertIcon, CheckIcon, CloseIcon, KeyIcon, LinkIcon, PlusIcon, RemoveIcon, UndoIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
+import { SecretValue } from './SecretValue.tsx';
 import { useAnswerButtons } from './useAnswerButtons.ts';
 import { displayName } from '../state/queue.ts';
 
@@ -69,9 +70,9 @@ export function SecretRows({ rows, setRows, fixed, kept, hints, scopes, addLabel
                 <button type="button" className="cp-icon-button" data-size="small" aria-label={words.clearValue} title={words.clearValue} onClick={() => change(index, { value: '' })}><CloseIcon /></button>
               </span>
             ) : (
-              <input
-                className="cp-secrets__value" type="password" value={row.value} aria-label={words.valueOf(row.name || words.name)} placeholder={held ? words.keptPlaceholder : scopes ? words.pastePlaceholder : words.valuePlaceholder}
-                autoComplete="new-password" spellCheck={false} data-autofocus={focused && index === 0 && row.name ? true : undefined} onChange={(e) => change(index, { value: e.target.value })} onPaste={paste(index, true)}
+              <SecretValue
+                name={row.name || words.name} value={row.value} aria-label={words.valueOf(row.name || words.name)} placeholder={held ? words.keptPlaceholder : scopes ? words.pastePlaceholder : words.valuePlaceholder}
+                data-autofocus={focused && index === 0 && row.name ? true : undefined} onChange={(e) => change(index, { value: e.target.value })} onPaste={paste(index, true)}
               />
             )}
             {scopes && (

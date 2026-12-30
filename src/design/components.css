@@ -2581,6 +2581,10 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-secrets__row .cp-secrets__name { font-family: var(--font-mono); font-size: var(--text-xs); }
 .cp-secrets__row .cp-secrets__name[readonly] { background: var(--color-surface-sunken); color: var(--color-text-muted); }
 .cp-secrets__row .cp-secrets__name[aria-invalid='true'] { border-color: var(--tone-error); }
+.cp-secrets__value { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.cp-secrets__value > input { width: 100%; }
+.cp-secrets__value > input:not(:placeholder-shown) { padding-inline-end: 2.25rem; }
+.cp-secrets__value > .cp-icon-button { position: absolute; right: 0.375rem; top: 50%; translate: 0 -50%; touch-action: manipulation; user-select: none; -webkit-touch-callout: none; }
 .cp-secrets__add { justify-self: start; }
 .cp-secrets__save { justify-self: end; }
 .cp-secrets__pick { justify-self: start; }

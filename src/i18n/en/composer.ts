@@ -252,6 +252,8 @@ export const composer: Dictionary['composer'] = {
     valuePlaceholder: 'Paste the value here',
     keptPlaceholder: 'Already saved',
     valueOf: (name: string) => `Value of ${name}`,
+    peek: 'Hold to show',
+    peekAt: (name: string) => `Show the value of ${name}`,
     addRow: 'Add a key',
     removeRow: 'Remove this row',
     never: 'The agent gets the name, never the value, but a command it runs with the key can read it. Given here, it only lasts for this session: 12 h at most, gone when you switch it off.',

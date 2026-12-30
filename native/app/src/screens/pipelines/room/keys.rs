@@ -11,6 +11,7 @@ use snowkite_core::words::t;
 
 use super::find_run;
 use crate::kit::{Button, Dialog, Tone, icon_button};
+use crate::screens::questions::peek;
 use crate::theme::sizes;
 use crate::{Snowkite, icons};
 
@@ -244,7 +245,9 @@ fn input(app: &Snowkite, at: usize, value: bool, label: String, placeholder: &st
         .no_focus_ring();
     let lit = if wrong { c.error } else { c.accent };
     let ground = row().w_full().h(sizes::HEIGHT).px(10.0).items_center().radius(sizes::RADIUS_MD).fill(c.field).border(1.0, if wrong { c.error } else { c.line });
-    ground.child(field.grow(1.0).min_w(0.0)).focus_within_ring(1.0, -1.0, lit.alpha(0.6))
+    let eye = value.then(|| peek(format!("secret-peek-{at}"), js::trim(&one.name.text), edit, move |app| Some(&mut form(app)?.rows.get_mut(at)?.value), &app.look.theme)).flatten();
+    let ground = if eye.is_some() { ground.pr(6.0) } else { ground };
+    ground.child(field.grow(1.0).min_w(0.0)).children(eye).focus_within_ring(1.0, -1.0, lit.alpha(0.6))
 }
 
 /// The text of a field of a row.
