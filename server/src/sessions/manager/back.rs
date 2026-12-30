@@ -21,7 +21,8 @@ use crate::sessions::store::conversations::message_before;
 
 const TRACKED_MEGABYTES: f64 = (TRACKED_TOTAL_LIMIT / 1024 / 1024) as f64;
 
-/// What a rewind would take back: how many messages, and the files it would change (None, and why: they stay).
+/// What a rewind would take back: how many messages (0, and why: it cannot be done), and the files it would change
+/// (None, and why: they stay).
 #[derive(Debug, Clone, PartialEq)]
 pub struct RewindPreview {
     pub exchanges: usize,
@@ -258,13 +259,16 @@ impl SessionManager {
     }
 
     pub async fn preview_rewind(&self, id: &str, before: f64) -> Result<RewindPreview, String> {
-        let point = self.point_before(id, before).await?;
+        let cwd = self.session(id)?.snapshot().cwd;
+        let point = match self.point_before(id, before).await {
+            Ok(point) => point,
+            Err(why) => return Ok(RewindPreview { exchanges: 0, files: None, why: Some(why) }),
+        };
         let kept = |why: String| RewindPreview { exchanges: point.exchanges, files: None, why: Some(why) };
         let Some(checkpoint) = point.checkpoint else { return Ok(kept(st().rewind.no_files.to_owned())) };
         if let Err(why) = self.files_from(id, checkpoint).await {
             return Ok(kept(why));
         }
-        let cwd = self.session(id)?.snapshot().cwd;
         let guard = self.checkpoint_guard();
         match self.checkpoints.run(id, preview_checkpoint(Path::new(&cwd), id, checkpoint, &guard)).await {
             Ok(files) => Ok(RewindPreview { exchanges: point.exchanges, files: Some(files), why: None }),

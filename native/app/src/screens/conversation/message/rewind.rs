@@ -122,7 +122,12 @@ pub(super) fn dialog(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let own = asked.message.is_some();
     let preview = app.state.rewind.preview().filter(|preview| preview.session == asked.session && preview.before == asked.before);
     let may = can_now(&app.state.store, "rewind", machine_of(&asked.session));
-    let what = preview.map_or_else(|| words.reading.to_owned(), |preview| (words.what)(preview.exchanges as f64, own));
+    let refused = preview.is_some_and(|preview| preview.exchanges == 0);
+    let what = match preview {
+        None => words.reading.to_owned(),
+        Some(preview) if refused => preview.why.clone().unwrap_or_default(),
+        Some(preview) => (words.what)(preview.exchanges as f64, own),
+    };
     let about = match preview {
         None => words.reading.to_owned(),
         Some(Preview { files: Some(files), .. }) => files_line(files),
@@ -139,8 +144,11 @@ pub(super) fn dialog(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         let name = agent_name(&provider, app.state.store.preferences());
         text((words.retold)(&name)).font(sizes::SMALL.lh(sizes::TEXT_XS * 1.4)).color(theme.colors.text_muted).wrap().w_full()
     });
-    let dialog = Dialog::new("rewind", if own { words.title_own } else { words.title })
-        .child(col().w_full().gap(8.0).child(what).children(retold))
-        .child(col().mx(-8.0).gap(2.0).child(both).child(talk));
+    let dialog = Dialog::new("rewind", if own { words.title_own } else { words.title });
+    let dialog = if refused {
+        dialog.child(what)
+    } else {
+        dialog.child(col().w_full().gap(8.0).child(what).children(retold)).child(col().mx(-8.0).gap(2.0).child(both).child(talk))
+    };
     Some(dialog.on_close(|app: &mut Snowkite, _: &mut Tx| app.messages.rewinding = None).build(theme, cx.window_size()))
 }

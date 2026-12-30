@@ -1642,7 +1642,7 @@ type OwnMessage =
   | { t: 'modEnv'; id: string; env: Record<string, string> }
   /** a value a mod's page saved (null: none) */
   | { t: 'modStore'; id: string; name: string; value: unknown }
-  /** `files`: those that would change (null: they cannot come back, `why` says it) */
+  /** `files`: those that would change (null: they cannot come back, `why` says it); no `exchanges`: there is no going back at all */
   | { t: 'rewindPreview'; sessionId: string; before: number; exchanges: number; files: string[] | null; why?: string }
   /** `ref`: an error that refuses the request for a session of that id (SessionOptions.ref) */
   | { t: 'toast'; kind: 'info' | 'error'; text: string; ref?: string; /** what was typed for a session of a machine and did not reach it: back in its field */ back?: TypedText[] }
