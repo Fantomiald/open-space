@@ -69,12 +69,11 @@ fn accounts_are_default_first_and_found_by_their_address() {
 
 #[test]
 fn a_change_is_sent_as_the_page_sends_it() {
-    let sent = |tuned: Tuned| tuned.message("s").map(|message| serde_json::to_value(message).unwrap());
-    assert_eq!(sent(Tuned::Change(TuneChange { model: Some(String::new()), ..Default::default() })), Some(json!({"t":"tune","sessionId":"s","model":""})));
-    assert_eq!(sent(Tuned::Change(TuneChange { effort: Some(Effort::from("")), ..Default::default() })), Some(json!({"t":"tune","sessionId":"s","effort":""})));
-    assert_eq!(sent(Tuned::Account("a".into())), Some(json!({"t":"sessionAccount","sessionId":"s","account":"a"})));
-    assert_eq!(sent(Tuned::Provider("codex".into())), Some(json!({"t":"switchProvider","sessionId":"s","to":"codex"})));
-    assert_eq!(sent(Tuned::Isolated(true)), None);
+    let sent = |tuned: Tuned| serde_json::to_value(tuned.message("s")).unwrap();
+    assert_eq!(sent(Tuned::Change(TuneChange { model: Some(String::new()), ..Default::default() })), json!({"t":"tune","sessionId":"s","model":""}));
+    assert_eq!(sent(Tuned::Change(TuneChange { effort: Some(Effort::from("")), ..Default::default() })), json!({"t":"tune","sessionId":"s","effort":""}));
+    assert_eq!(sent(Tuned::Account("a".into())), json!({"t":"sessionAccount","sessionId":"s","account":"a"}));
+    assert_eq!(sent(Tuned::Provider("codex".into())), json!({"t":"switchProvider","sessionId":"s","to":"codex"}));
 }
 
 fn body(app: &Snowkite, _: &mut Cx<Snowkite>) -> El {
@@ -193,7 +192,7 @@ fn the_panel_opens_above_its_button_with_the_settings_of_claude() {
     for key in ["tune-model", "tune-effort-auto", "tune-effort-max", "tune-permissions-auto", "tune-permissions-plan", "tune-fast", "tune-ultracode"] {
         assert!(desk.shows(key), "no {key}");
     }
-    for never in ["tune-permissions-bypassPermissions", "tune-permissions-dontAsk", "tune-account", "tune-runs-on", "tune-isolate"] {
+    for never in ["tune-permissions-bypassPermissions", "tune-permissions-dontAsk", "tune-account", "tune-runs-on"] {
         assert!(!desk.shows(never), "{never}");
     }
 }
@@ -434,7 +433,7 @@ thread_local! {
 fn new_session(app: &Snowkite, _: &mut Cx<Snowkite>) -> El {
     let tuning = |_: &Snowkite| {
         let provider = Some(ProviderChoice { value: "claude".into(), ..Default::default() });
-        Some(Tuning { isolated: Some(false), account: Some(AccountChoice::default()), provider, permission_mode: PermissionMode::Auto, ..Default::default() })
+        Some(Tuning { account: Some(AccountChoice::default()), provider, permission_mode: PermissionMode::Auto, ..Default::default() })
     };
     let told = |_: &mut Snowkite, tuned: Tuned, _: &mut Tx| TOLD.with_borrow_mut(|told| told.push(tuned));
     col().w_full().h_full().child(el().grow(1.0)).child(row().padding(20.0).children(tune_menu(app, "tune", tuning, told)))
@@ -445,9 +444,8 @@ fn a_new_session_is_tuned_by_its_screen() {
     let mut desk = Desk::sized(|app, cx| crate::frame(new_session, app, cx), (1200.0, 800.0));
     desk.session(json!({}), json!({}));
     desk.click("tune-trigger");
-    desk.click("tune-isolate");
     desk.click("tune-permissions-manual");
     assert_eq!(desk.asked(), Vec::<Value>::new());
     let mode = Tuned::Change(TuneChange { permission_mode: Some(PermissionMode::Manual), ..Default::default() });
-    assert_eq!(TOLD.take(), [Tuned::Isolated(true), mode]);
+    assert_eq!(TOLD.take(), [mode]);
 }

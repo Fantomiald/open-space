@@ -241,13 +241,12 @@ fn start_from(app: &mut Snowkite, from: StartFrom, tx: &mut Tx) {
 
 fn tune(app: &mut Snowkite, tuned: Tuned) {
     let now = Choice::of(app);
-    let (provider, place) = (now.provider.clone(), now.place());
+    let provider = now.provider.clone();
     let on_agent = now.on_agent();
     let can = |capability| provider_can(Some(&provider), capability);
     let chosen = &mut app.new_session.chosen;
     match tuned {
         Tuned::Account(account) => chosen.account = Some(account),
-        Tuned::Isolated(isolated) => chosen.isolated = Some((place, isolated)),
         Tuned::Provider(next) => {
             if next != "claude" {
                 chosen.resume = None;

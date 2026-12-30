@@ -1891,6 +1891,7 @@ pub static EN: Dictionary = Dictionary {
             leave_ticket: "Take the ticket off",
             label: "New session",
             close: "Close (Esc)",
+            folder_on: |folder, branch| format!("{folder}, on {branch}"),
             replaces: |name| format!("Six windows open: the new session will take the place of {name}."),
             conversation: "Conversation",
             new_conversation: "New conversation",
@@ -4220,7 +4221,6 @@ pub static EN: Dictionary = Dictionary {
     },
     branches: Branches {
         launcher: BranchesLauncher {
-            title: "Isolate on a branch",
             busy: |first, others, folder| {
                 if others != 0.0 {
                     format!("{first} and {} already work in {folder}.", super::plural(others, "other", "others"))
@@ -4228,19 +4228,22 @@ pub static EN: Dictionary = Dictionary {
                     format!("{first} already works in {folder}.")
                 }
             },
-            alone: "The session gets its own copy of the folder, apart from the others.",
-            from: "from",
-            change: "Change",
-            change_title: "Start from another branch, a worktree, a PR or an issue",
+            place: "Where the session works",
+            here: "On your files",
+            here_hint: "Edited directly, on",
+            copy: "In a separate copy",
+            copied: "Separate copy",
+            copy_hint: "Your files don’t change",
+            leads: BranchesLauncherLeads { branch: "from", copy: "in", pull: "on PR" },
+            other_start: "Another branch, a PR, an issue",
+            already: "A copy that is already there",
             base: "Start from",
             search: "Branch, worktree, issue, PR or its link",
             groups: BranchesLauncherGroups { worktrees: "Existing worktrees", branches: "Branches", pulls: "Pull requests", issues: "Issues" },
             remote: "remote",
             reading: "Reading the remote…",
             none: "Nothing found",
-            in_worktree: "in the worktree",
-            on_pull: "on PR",
-            dirty: |count| if count == 1.0 { "without your uncommitted file".to_owned() } else { format!("without your {count} uncommitted files") },
+            dirty: |count| if count == 1.0 { "Without your uncommitted file".to_owned() } else { format!("Without your {count} uncommitted files") },
             tidy: |count, repo| format!("{count} merged branches to clean in {repo}."),
             tidy_action: "Clean up",
         },

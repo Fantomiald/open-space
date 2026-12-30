@@ -2464,25 +2464,6 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-link { display: inline; padding: 0; border: 0; background: none; color: var(--color-accent); font: inherit; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, var(--color-accent) 45%, transparent); cursor: pointer; }
 .cp-link:hover { text-decoration-color: currentColor; }
 
-/* the launcher's line: isolate the new session on a branch of its own */
-.cp-isolate {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: var(--space-3); margin-bottom: var(--space-2); padding: var(--space-3);
-  border-radius: var(--radius-lg); border: var(--border-width) solid var(--color-border-strong); background: var(--color-surface);
-  transition: border-color var(--duration) var(--easing), background var(--duration) var(--easing);
-}
-.cp-isolate[data-on='true'] { border-color: var(--bubble-mine-edge); background: color-mix(in srgb, var(--color-accent) 10%, transparent); }
-.cp-isolate__icon { display: grid; place-items: center; width: var(--control-height); height: var(--control-height); border-radius: 50%; background: var(--color-accent-soft); color: var(--color-accent); }
-.cp-isolate__text { display: grid; gap: var(--space-1); min-width: 0; font-size: var(--text-sm); color: var(--color-text-muted); }
-.cp-isolate__text p { margin: 0; }
-.cp-isolate__title { color: var(--color-text); font-weight: var(--weight-medium); line-height: var(--control-height); }
-.cp-isolate__start { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); min-width: 0; }
-.cp-isolate__from { display: inline-flex; align-items: baseline; gap: var(--space-1); min-width: 0; max-width: 100%; white-space: nowrap; }
-.cp-isolate__from .cp-branch-name { min-width: 0; max-width: 12rem; overflow: hidden; text-overflow: ellipsis; }
-.cp-isolate__why { text-wrap: balance; }
-.cp-isolate__dirty { color: var(--tone-permission); }
-.cp-isolate > .cp-switch { margin-top: calc((var(--control-height) - 1.5rem) / 2); }
-.cp-isolate .cp-chip select { height: var(--badge-height); padding-left: var(--space-2); font: var(--weight-medium) var(--text-xs) / 1 var(--font-mono); color: var(--color-accent); }
-.cp-isolate .cp-chip[data-select]::after { right: var(--space-2); }
 .cp-launcher__tidy { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin: 0 0 var(--space-2); font-size: var(--text-xs); color: var(--color-text-muted); }
 .cp-launcher__tidy .cp-icon { width: 0.75rem; height: 0.75rem; }
 /* the session panel's Folder row: Shared or Isolated, the width of the fields above */

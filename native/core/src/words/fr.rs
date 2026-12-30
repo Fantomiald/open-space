@@ -1918,6 +1918,7 @@ pub static FR: Dictionary = Dictionary {
             leave_ticket: "Retirer le ticket",
             label: "Nouvelle session",
             close: "Fermer (Échap)",
+            folder_on: |folder, branch| format!("{folder}, sur {branch}"),
             replaces: |name| format!("Six fenêtres ouvertes: la nouvelle session prendra la place de {name}."),
             conversation: "Conversation",
             new_conversation: "Nouvelle conversation",
@@ -4296,7 +4297,6 @@ pub static FR: Dictionary = Dictionary {
     },
     branches: Branches {
         launcher: BranchesLauncher {
-            title: "Isoler sur une branche",
             busy: |first, others, folder| {
                 if others != 0.0 {
                     format!("{first} et {} travaillent déjà dans {folder}.", super::plural(others, "autre", "autres"))
@@ -4304,19 +4304,22 @@ pub static FR: Dictionary = Dictionary {
                     format!("{first} travaille déjà dans {folder}.")
                 }
             },
-            alone: "La session a sa propre copie du dossier, à part des autres.",
-            from: "depuis",
-            change: "Changer",
-            change_title: "Partir d’une autre branche, d’un worktree, d’une PR ou d’une issue",
+            place: "Où travaille la session",
+            here: "Sur tes fichiers",
+            here_hint: "Modifiés directement, sur",
+            copy: "Dans une copie à part",
+            copied: "Copie à part",
+            copy_hint: "Tes fichiers ne bougent pas",
+            leads: BranchesLauncherLeads { branch: "depuis", copy: "dans", pull: "sur la PR" },
+            other_start: "Une autre branche, une PR, une issue",
+            already: "Une copie qui existe déjà",
             base: "Partir de",
             search: "Branche, worktree, issue, PR ou son lien",
             groups: BranchesLauncherGroups { worktrees: "Worktrees existants", branches: "Branches", pulls: "Pull requests", issues: "Issues" },
             remote: "dépôt distant",
             reading: "Lecture du dépôt distant…",
             none: "Rien trouvé",
-            in_worktree: "dans le worktree",
-            on_pull: "sur la PR",
-            dirty: |count| if count == 1.0 { "sans ton fichier non commité".to_owned() } else { format!("sans tes {count} fichiers non commités") },
+            dirty: |count| if count == 1.0 { "Sans ton fichier non commité".to_owned() } else { format!("Sans tes {count} fichiers non commités") },
             tidy: |count, repo| format!("{count} branches fusionnées à nettoyer dans {repo}."),
             tidy_action: "Nettoyer",
         },

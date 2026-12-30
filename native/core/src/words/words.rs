@@ -3875,6 +3875,7 @@ pub struct ComposerLauncher {
     pub leave_ticket: &'static str,
     pub label: &'static str,
     pub close: &'static str,
+    pub folder_on: fn(&str, &str) -> String,
     pub replaces: fn(&str) -> String,
     pub conversation: &'static str,
     pub new_conversation: &'static str,
@@ -10049,23 +10050,43 @@ pub struct Branches {
 }
 
 pub struct BranchesLauncher {
-    pub title: &'static str,
     pub busy: fn(&str, f64, &str) -> String,
-    pub alone: &'static str,
-    pub from: &'static str,
-    pub change: &'static str,
-    pub change_title: &'static str,
+    pub place: &'static str,
+    pub here: &'static str,
+    pub here_hint: &'static str,
+    pub copy: &'static str,
+    pub copied: &'static str,
+    pub copy_hint: &'static str,
+    pub leads: BranchesLauncherLeads,
+    pub other_start: &'static str,
+    pub already: &'static str,
     pub base: &'static str,
     pub search: &'static str,
     pub groups: BranchesLauncherGroups,
     pub remote: &'static str,
     pub reading: &'static str,
     pub none: &'static str,
-    pub in_worktree: &'static str,
-    pub on_pull: &'static str,
     pub dirty: fn(f64) -> String,
     pub tidy: fn(f64, &str) -> String,
     pub tidy_action: &'static str,
+}
+
+pub struct BranchesLauncherLeads {
+    pub branch: &'static str,
+    pub copy: &'static str,
+    pub pull: &'static str,
+}
+
+impl BranchesLauncherLeads {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "branch" => Some(self.branch),
+            "copy" => Some(self.copy),
+            "pull" => Some(self.pull),
+            _ => None,
+        }
+    }
 }
 
 pub struct BranchesLauncherGroups {

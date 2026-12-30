@@ -18,7 +18,7 @@ Chaque session est un processus de son agent (`claude -p` pour Claude Code, une 
 
 ## D'où part une session
 
-Dans le lanceur, **Isoler sur une branche** donne à la session sa propre branche, dans un worktree. **Changer** dit d'où elle part :
+Dans le lanceur, le bouton à côté du dossier dit où la session travaille. **Sur tes fichiers** : elle les modifie directement. **Dans une copie à part** : elle a sa propre branche, dans un worktree, et tes fichiers ne bougent pas. La dernière ligne du menu (**Depuis main**) dit d'où part la copie :
 
 - une **branche**, de cet ordinateur ou du dépôt distant. Avec GitHub ou GitLab activé dans les réglages, elle est d'abord relue : la session part de ses derniers commits ;
 - un **worktree existant** qu'aucune session n'utilise. Si tu l'as fait toi-même, il reste tel quel une fois la session éteinte ;

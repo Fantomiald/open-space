@@ -11,7 +11,7 @@ use snowkite_core::state::accounts::agents::agent_name;
 use snowkite_core::state::desk::NewSessionDraft;
 use snowkite_core::state::list::labels::Words;
 use snowkite_core::state::list::machines::on_computer;
-use snowkite_core::state::list::starts::{StartFrom, start_id};
+use snowkite_core::state::list::starts::start_id;
 use snowkite_core::words::t;
 
 use super::choice::{self, Choice};
@@ -21,11 +21,13 @@ use super::{FIELD, choose_machine, choose_who, dictated, insert, keep, pick_conv
 use crate::icons::fibre::fibre;
 use crate::icons::marks::snowkite;
 use crate::kit::shown::{kbd, skeleton_rows};
-use crate::kit::{Button, Tone, digits, icon_button, ring, switch};
+use crate::kit::{Button, Tone, digits, icon_button, ring};
 use crate::screens::composer::r#box::{self as message_box, drop_overlay};
 use crate::screens::composer::dictation;
 use crate::screens::conversation::message::quotes;
-use crate::screens::menus::{FolderMenuProps, Item, MenuItems, PersonPickerProps, StartMenuProps, Tuning, folder_menu, menu_under, open_start_menu, tune_menu, who_picker};
+use crate::screens::menus::{
+    FolderMenuProps, Item, MenuItems, PersonPickerProps, PlaceProps, StartMenuProps, Tuning, folder_menu, menu_under, open_start_menu, place_menu, tune_menu, who_picker,
+};
 use crate::screens::rail::saved_tags;
 use crate::screens::shared::marks::{snippet, tag_chips};
 use crate::screens::window::stack;
@@ -40,7 +42,6 @@ const WIDTH: f32 = 736.0;
 const COMPACT: f32 = 544.0;
 /// Under this the choice of the model says nothing of the permissions.
 const SHORT: f32 = 576.0;
-const MONO: TextStyle = TextStyle::new(sizes::TEXT_XS, sizes::MEDIUM).lh(sizes::TEXT_XS * sizes::LEADING).mono();
 
 /// A new session, in the place of the sessions or in a slot beside them. `replacing`: the name of the session whose
 /// place it will take, when there is no room for one more.
@@ -303,6 +304,7 @@ fn folder(app: &Snowkite, now: &Choice, bare: bool) -> Option<El> {
                 recent.push(session.cwd.clone());
             }
         }
+        let on_branch = now.repo.filter(|repo| !repo.branch.is_empty()).map(|repo| (words.folder_on)(&home_relative(&now.cwd), &repo.branch));
         FolderMenuProps {
             directories: app.state.store.home(now.machine).directories.clone(),
             recent,
@@ -310,7 +312,13 @@ fn folder(app: &Snowkite, now: &Choice, bare: bool) -> Option<El> {
             start_folder: if now.team.is_some() { now.cwd.clone() } else { now.start_folder.clone() },
             quick_keys: if now.machine.is_some() { String::new() } else { quick_keys(app) },
             disabled: now.team.is_some() || now.away.is_some(),
-            title: if now.team.is_some() { Some(words.pipeline_folder.to_owned()) } else { now.away.is_some().then(|| now.why_away()) },
+            title: if now.team.is_some() {
+                Some(words.pipeline_folder.to_owned())
+            } else if now.away.is_some() {
+                Some(now.why_away())
+            } else {
+                on_branch
+            },
             bare,
         }
     };
@@ -326,37 +334,27 @@ fn under(app: &Snowkite, now: &Choice, frame: Frame) -> Option<El> {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().composer.launcher;
-    let isolate = now.repo.filter(|_| now.can_isolate && (now.offer.shown || now.isolated)).map(|repo| isolate(now, repo, frame, theme));
+    let framed = |inside: El| row().h(sizes::HEIGHT).shrink().min_w(0.0).items_center().radius(sizes::RADIUS_SM).border(sizes::BORDER, c.tint_3).child(inside);
+    let isolates = place(app, now).map(framed);
     if frame.compact {
-        let ticket = ticket(app, theme).map(|chip| row().w_full().px(4.0).child(chip));
-        return (isolate.is_some() || ticket.is_some()).then(|| col().w_full().gap(8.0).children(ticket).children(isolate));
+        let ticket = ticket(app, theme);
+        return (isolates.is_some() || ticket.is_some()).then(|| row().w_full().px(4.0).gap(8.0).items_center().children(isolates).children(ticket));
     }
     let bar = || el().w(1.0).h_full().fill(c.tint_3);
-    let mut place = row().key("launcher-where").h(sizes::HEIGHT).shrink().min_w(0.0).items_center().radius(sizes::RADIUS_SM).border(sizes::BORDER, c.tint_3);
+    let mut folder_place = row().key("launcher-where").h(sizes::HEIGHT).shrink().min_w(0.0).items_center().radius(sizes::RADIUS_SM).border(sizes::BORDER, c.tint_3);
     let machine = machine_menu(app, now);
     let two = machine.is_some();
-    place = place.children(machine);
+    folder_place = folder_place.children(machine);
     if let Some(folder) = folder(app, now, false) {
-        place = place.children(two.then(bar)).child(folder);
+        folder_place = folder_place.children(two.then(bar)).child(folder);
     }
-    if let Some(repo) = now.repo.filter(|repo| !repo.branch.is_empty()) {
-        let name = text(repo.branch.clone()).key("launcher-branch").font(sizes::SMALL).color(c.text_secondary).truncate().shrink().min_w(0.0).help(repo.branch.clone());
-        let branch = row().px(8.0).gap(4.0).max_w(192.0).items_center().child(icons::sized(icons::branch(), sizes::ICON_XS).color(c.text_muted)).child(name);
-        place = place.child(bar()).child(branch);
-    }
-    let mut line = row().w_full().min_h(sizes::HEIGHT).px(4.0).gap(12.0).items_center().child(place).children(section(app, theme)).children(ticket(app, theme));
-    // on, it says much: a line of its own
-    let below = if now.isolated {
-        isolate
-    } else {
-        line = line.children(isolate);
-        None
-    };
+    let mut line =
+        row().w_full().min_h(sizes::HEIGHT).px(4.0).gap(8.0).items_center().child(folder_place).children(isolates).children(section(app, theme)).children(ticket(app, theme));
     if now.machine.is_none() {
         let hint = row().gap(4.0).items_center().child(kbd(&quick_keys(app), false, theme)).child(text(words.start_now_short).font(sizes::SMALL).color(c.text_faint));
         line = line.child(el().grow(1.0)).child(hint);
     }
-    Some(col().key("launcher-under").w_full().gap(8.0).child(line).children(below.map(|pill| el().w_full().px(4.0).child(pill))))
+    Some(line.key("launcher-under"))
 }
 
 /// What it is for: a press takes it off.
@@ -386,50 +384,25 @@ fn section(app: &Snowkite, theme: &Theme) -> Option<El> {
     Some(chip.max_w(224.0).label(format!("{}, {}", (words.in_section)(&section.name), words.leave_section)))
 }
 
-fn branch_name(name: &str, theme: &Theme) -> El {
-    let c = &theme.colors;
-    el().px(4.0).radius(sizes::RADIUS_XS).fill(c.tint_1).min_w(0.0).shrink().child(text(name.to_owned()).font(MONO).color(c.text_secondary).truncate().max_w(192.0))
-}
-
 fn link(key: &str, words: &str, theme: &Theme) -> El {
     let c = &theme.colors;
     let body = text(words.to_owned()).font(sizes::SMALL).color(c.text_secondary).text_decoration(TextDecoration::underline(0..words.len())).a11y_hidden();
     ring(el().radius(sizes::RADIUS_XS).cursor(Cursor::Pointer).child(body), theme).key(key.to_owned())
 }
 
-/// A branch of its own: its switch, what for, and where it starts from.
-fn isolate(now: &Choice, repo: &FolderRepo, frame: Frame, theme: &Theme) -> El {
-    let c = &theme.colors;
-    let words = &t().branches.launcher;
-    let small = |words: String| text(words).font(sizes::SMALL).color(c.text_muted);
-    let toggle = switch("launcher-isolate", words.title, now.isolated).on_change(|app: &mut Snowkite, on, _| tune(app, crate::screens::menus::Tuned::Isolated(on))).build(theme);
-    let pill = col().key("launcher-isolation").role("region").label(words.title).px(8.0).py(5.0).gap(4.0).radius(sizes::RADIUS_MD).border(sizes::BORDER, c.tint_3);
-    let pill = if now.isolated || frame.compact { pill.w_full() } else { pill.w_fit() };
-    let why = match now.taken.split_first() {
-        Some((first, others)) => format!("{} {}", (words.busy)(&first.name, others.len() as f64, folder_name(&repo.root)), words.alone),
-        None => words.alone.to_owned(),
+/// Where it works: on the user's files or in a copy apart.
+fn place(app: &Snowkite, now: &Choice) -> Option<El> {
+    let props = |app: &Snowkite| {
+        let now = Choice::of(app);
+        let repo = now.repo.filter(|_| now.can_isolate)?;
+        let busy = now.taken.split_first().map(|(first, others)| (t().branches.launcher.busy)(&first.name, others.len() as f64, folder_name(&repo.root)));
+        Some(PlaceProps { isolated: now.isolated, branch: repo.branch.clone(), from: now.from().cloned(), base: now.base().to_owned(), dirty: repo.dirty, busy })
     };
-    let title = text(words.title).font(sizes::LABEL).color(c.text_secondary).a11y_hidden().help(why.clone());
-    let head = row().gap(8.0).items_center().child(toggle.description(why.clone()).help(why)).child(title);
-    let explained = frame.compact.then(|| small(words.alone.to_owned()).wrap().w_full());
-    if !now.isolated {
-        return pill.child(head).children(explained);
-    }
-    let (lead, name, whole) = match now.from() {
-        Some(StartFrom::Worktree { branch, .. }) => (words.in_worktree, branch.clone(), branch.clone()),
-        Some(StartFrom::Pull { number, title, .. }) => (words.on_pull, format!("#{number}"), title.clone()),
-        _ => (words.from, now.base().to_owned(), now.base().to_owned()),
+    let isolates = |app: &mut Snowkite, isolated, _: &mut Tx| {
+        let place = Choice::of(app).place();
+        app.new_session.chosen.isolated = Some((place, isolated));
     };
-    let from = row().max_w_full().min_w(0.0).gap(4.0).items_center().child(small(lead.to_owned()).nowrap()).child(branch_name(&name, theme)).help(whole);
-    let change = link("launcher-base-trigger", words.change, theme).help(words.change_title);
-    let change = headless::Button::new(change).label(words.change).on_press(open_starts).build();
-    let is_there = matches!(now.from(), Some(StartFrom::Worktree { .. }));
-    let dirty = (repo.dirty > 0 && !is_there).then(|| small((words.dirty)(repo.dirty as f64)).color(c.permission).nowrap());
-    let start = row().max_w_full().min_w(0.0).flex_wrap().gap(8.0).items_center().child(from).child(change).children(dirty);
-    if frame.compact {
-        return pill.child(head).children(explained).child(start.w_full());
-    }
-    pill.child(row().w_full().flex_wrap().gap(12.0).items_center().child(head).child(start))
+    now.can_isolate.then(|| place_menu(app, "launcher-place", props, isolates, open_starts)).flatten()
 }
 
 fn open_starts(app: &mut Snowkite, tx: &mut Tx) {
@@ -439,7 +412,7 @@ fn open_starts(app: &mut Snowkite, tx: &mut Tx) {
         let now = Choice::of(app);
         StartMenuProps { repo: now.repo.cloned().unwrap_or_default(), points: app.state.store.start_points(&now.place()).cloned(), chosen: start_id(now.from(), now.base()) }
     };
-    open_start_menu(app, "launcher-base", props, start_from, tx);
+    open_start_menu(app, "launcher-place", props, start_from, tx);
     app.act(tx, |desk| desk.send(&ClientMessage::StartPoints { cwd, machine }));
 }
 

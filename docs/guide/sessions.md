@@ -18,7 +18,7 @@ Each session is one process of its agent (`claude -p` for Claude Code, an ACP co
 
 ## Where a session starts
 
-In the launcher, **Isolate on a branch** gives a session its own branch, in a worktree. **Change** says what it starts from:
+In the launcher, the button beside the folder says where the session works. **On your files**: it edits them directly. **In a separate copy**: it gets its own branch, in a worktree, and your files don't change. The last line of the menu (**From main**) says what the copy starts from:
 
 - a **branch**, of this computer or of the remote. With GitHub or GitLab on in the settings, it is fetched first, so the session starts from its latest commits;
 - an **existing worktree** that no session uses. If you made it yourself, it stays as it is once the session is off;

@@ -11,7 +11,7 @@ use snowkite_core::state::list::machines::{on_computer, project_folder, reach_of
 use snowkite_core::state::list::projects::{active_project, projects_of};
 use snowkite_core::state::list::queue::agent_on;
 use snowkite_core::state::list::starts::{StartFrom, isolation_of};
-use snowkite_core::state::list::worktrees::{Isolation as Offer, isolation_offer, occupants};
+use snowkite_core::state::list::worktrees::{occupants, starts_isolated};
 use snowkite_core::state::store::drafts::LAUNCHER_DRAFT;
 use snowkite_core::state::store::machines::{Home, Machine, place_of};
 use snowkite_core::state::thread::quotes::with_quotes;
@@ -44,7 +44,6 @@ pub(super) struct Choice<'a> {
     pub repo: Option<&'a FolderRepo>,
     /// the sessions that work in its main checkout
     pub taken: Vec<&'a Session>,
-    pub offer: Offer,
     pub can_isolate: bool,
     pub isolated: bool,
 }
@@ -82,10 +81,10 @@ impl<'a> Choice<'a> {
         let repo = store.folder_repo(&place).flatten();
         let taken = repo.map_or_else(Vec::new, |repo| occupants(on_computer(store.sessions(), machine), &repo.root, None));
         let isolate = preferences.and_then(|preferences| preferences.isolate.clone()).unwrap_or_default();
-        let offer = isolation_offer(&isolate, repo, taken.len());
         let can_isolate = chosen.resume.is_none() && team.is_none() && repo.is_some_and(|repo| !repo.branch.is_empty());
-        let isolated = can_isolate && chosen.isolated.as_ref().filter(|(of, _)| *of == place).map_or(offer.checked, |(_, isolated)| *isolated);
-        Self { app, own, machine, away, team, agent, start_folder, cwd, query: own.find.text.trim(), provider, repo, taken, offer, can_isolate, isolated }
+        let isolated =
+            can_isolate && chosen.isolated.as_ref().filter(|(of, _)| *of == place).map_or_else(|| starts_isolated(&isolate, repo, taken.len()), |(_, isolated)| *isolated);
+        Self { app, own, machine, away, team, agent, start_folder, cwd, query: own.find.text.trim(), provider, repo, taken, can_isolate, isolated }
     }
 
     fn home(&self) -> &'a Home {
@@ -219,7 +218,6 @@ impl<'a> Choice<'a> {
             permission_mode: chosen.settings.mode.clone(),
             cwd: self.cwd.clone(),
             machine: self.machine.map(str::to_owned),
-            isolated: (self.can_isolate && !self.offer.shown && !self.isolated).then_some(false),
             account: self.machine.is_none().then(|| AccountChoice { id: self.account(), started: false }),
             provider: (!self.resuming() && !is_limited(&self.app.state.store)).then(|| ProviderChoice { value: self.provider.clone(), ..ProviderChoice::default() }),
             ..Tuning::default()

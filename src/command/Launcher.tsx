@@ -13,10 +13,8 @@ import { can, isLimited } from '../state/scope.ts';
 import { LAUNCHER_DRAFT, readDraft } from '../state/drafts.ts';
 import { awaySince, homeOf, onComputer, placeOf, projectFolder, startState, type Machine } from '../state/machines.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
-import { isolateOf, issueTicket, startId, type StartFrom } from '../state/starts.ts';
-import { isolationOffer, occupants } from '../state/worktrees.ts';
-import { BranchName } from './BranchCard.tsx';
-import { Switch } from './Switch.tsx';
+import { isolateOf, issueTicket, type StartFrom } from '../state/starts.ts';
+import { occupants, startsIsolated } from '../state/worktrees.ts';
 import { AddMenu, AttachmentStrip, DropOverlay } from './Attachments.tsx';
 import { CommandField, useMentionable } from './CommandField.tsx';
 import { useDraftDictation } from './ComposerTools.tsx';
@@ -27,11 +25,11 @@ import { t } from '../i18n/index.ts';
 import { useAttachments } from './useAttachments.ts';
 import { useDraft } from './useDraft.ts';
 import { useShortcutText } from './useShortcut.ts';
-import { BrandMark, BranchIcon, CleanIcon, CloseIcon, KeepIcon, PlusIcon, SearchIcon, SendIcon, SendUpIcon, InboxIcon, TicketIcon } from './Icons.tsx';
+import { BrandMark, CleanIcon, CloseIcon, KeepIcon, PlusIcon, SearchIcon, SendIcon, SendUpIcon, InboxIcon, TicketIcon } from './Icons.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { sessionTagHues } from '../design/tag-colors.ts';
 import { FolderMenu } from './FolderMenu.tsx';
-import { StartMenu } from './StartMenu.tsx';
+import { PlaceMenu } from './PlaceMenu.tsx';
 import { Snippet } from './Snippet.tsx';
 import { AUTO, type Who, WhoPicker } from './PersonPicker.tsx';
 import { TuneMachine, TuneMenu } from './TuneMenu.tsx';
@@ -136,13 +134,12 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
     return () => window.clearTimeout(timer);
   }, [cwd, machine, reachable, live, send]);
   const taken = useMemo(() => (repo ? occupants(onComputer(Object.values(sessions), machine), repo) : []), [repo, sessions, machine]);
-  const offer = isolationOffer(preferences.isolate, repo, taken.length);
   const [isolateChoice, setIsolateChoice] = useState<{ cwd: string; isolated: boolean } | null>(null);
   const [startPick, setStartPick] = useState<{ cwd: string; from: StartFrom } | null>(null);
   const points = useSessions((s) => s.startPoints[place]);
   const resuming = resumeId !== null;
   const canIsolate = !resuming && !team && !!repo?.branch;
-  const isolated = canIsolate && (isolateChoice?.cwd === place ? isolateChoice.isolated : offer.checked);
+  const isolated = canIsolate && (isolateChoice?.cwd === place ? isolateChoice.isolated : startsIsolated(preferences.isolate, repo, taken.length));
   const startFrom = startPick?.cwd === place ? startPick.from : null;
   const startBase = startFrom?.kind === 'branch' ? startFrom.branch : repo?.branch ?? '';
   const chooseStart = (from: StartFrom) => {
@@ -279,7 +276,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
       {/* none to show for a machine not heard from */}
       {(!machine || cwd) && <FolderMenu
         key={machine ?? ''} directories={directories} recent={recent} value={team ? team.cwd : folder} startFolder={team ? team.cwd : startFolder} quickKeys={machine ? '' : quickKeys}
-        onChange={setFolder} disabled={!!team || !!away} title={team ? words.pipelineFolder : why || undefined}
+        onChange={setFolder} disabled={!!team || !!away} title={team ? words.pipelineFolder : why || (repo?.branch ? words.folderOn(homeRelative(cwd), repo.branch) : undefined)}
       />}
     </>
   );
@@ -291,27 +288,13 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
       <InboxIcon /><span>{section.name}</span><CloseIcon />
     </button>
   );
-  const isolateWhy = repo && taken.length ? `${branchWords.busy(taken[0].name, taken.length - 1, folderName(repo.root))} ${branchWords.alone}` : branchWords.alone;
-  const isolateRow = repo && (
-          <section className="cp-isolate" data-on={isolated} aria-label={branchWords.title}>
-            <span className="cp-isolate__icon" aria-hidden="true"><BranchIcon /></span>
-            <div className="cp-isolate__text">
-              <Tooltip text={isolateWhy}><strong className="cp-isolate__title">{branchWords.title}</strong></Tooltip>
-              <p className="cp-isolate__why">{branchWords.alone}</p>
-              {isolated && (
-                <div className="cp-isolate__start">
-                  <span className="cp-isolate__from" title={startFrom?.kind === 'pull' ? startFrom.title : startFrom?.kind === 'worktree' ? startFrom.branch : startBase}>
-                    {startFrom?.kind === 'worktree' ? <>{branchWords.inWorktree} <BranchName name={startFrom.branch} /></>
-                      : startFrom?.kind === 'pull' ? <>{branchWords.onPull} <BranchName name={`#${startFrom.number}`} /></>
-                        : <>{branchWords.from} <BranchName name={startBase} /></>}
-                  </span>
-                  <StartMenu repo={repo} points={points} chosen={startId(startFrom, startBase)} onOpen={() => send({ t: 'startPoints', cwd, machine })} onChoose={chooseStart} />
-                  {repo.dirty > 0 && startFrom?.kind !== 'worktree' && <span className="cp-isolate__dirty">{branchWords.dirty(repo.dirty)}</span>}
-                </div>
-              )}
-            </div>
-            <Tooltip text={isolateWhy}><Switch checked={isolated} onChange={chooseIsolated} label={branchWords.title} /></Tooltip>
-          </section>
+  const placeMenu = shown && repo && canIsolate && (
+    <div className="cp-launcher__where cp-launcher__place">
+      <PlaceMenu
+        key={place} repo={repo} points={points} isolated={isolated} from={startFrom} base={startBase} busy={taken.length ? branchWords.busy(taken[0].name, taken.length - 1, folderName(repo.root)) : ''}
+        onIsolate={chooseIsolated} onStarts={() => send({ t: 'startPoints', cwd, machine })} onStart={chooseStart}
+      />
+    </div>
   );
 
   return (
@@ -353,7 +336,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
               {!team && (
                 <TuneMachine value={machine}><TuneMenu
                   tuning={onAgent ? { model: agentModel, permissionMode, chosen: agentChoices[provider] } : { model, effort, ultracode, fastMode, permissionMode }} cwd={cwd} onChange={tune}
-                  isolation={canIsolate && !(repo && (offer.shown || isolated)) ? { isolated, onChange: chooseIsolated } : undefined} account={machine ? undefined : { id: account ?? defaultAccount, onChange: setAccount }}
+                  account={machine ? undefined : { id: account ?? defaultAccount, onChange: setAccount }}
                   provider={resuming || limited ? undefined : { value: provider, onChange: chooseProvider }}
                 /></TuneMachine>
               )}
@@ -369,17 +352,16 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
           <div className="cp-launcher__under">
             <div className="cp-launcher__where">
               {folderMenu}
-              {repo?.branch && <span className="cp-launcher__branch"><BranchIcon />{repo.branch}</span>}
               {sectionChip}
             </div>
+            {placeMenu}
             {ticketChip}
-            {shown && repo && canIsolate && (offer.shown || isolated) && isolateRow}
             {!machine && <p className="cp-launcher__hint"><kbd className="cp-kbd">{quickKeys}</kbd> {words.startNowShort}</p>}
           </div>
         )}
         {folded && shown && sectionChip}
+        {folded && placeMenu}
         {folded && shown && ticketChip}
-        {folded && shown && repo && canIsolate && (offer.shown || isolated) && isolateRow}
         {shown && tidy && (
           <p className="cp-launcher__tidy">
             <CleanIcon />{branchWords.tidy(repo.merged, folderName(repo.root))} <button type="button" className="cp-link" onClick={() => openBranches(cwd, machine)}>{branchWords.tidyAction}</button>

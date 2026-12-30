@@ -137,6 +137,7 @@ export const composer: Dictionary['composer'] = {
     leaveTicket: 'Take the ticket off',
     label: 'New session',
     close: 'Close (Esc)',
+    folderOn: (folder, branch) => `${folder}, on ${branch}`,
     replaces: (name) => `Six windows open: the new session will take the place of ${name}.`,
     conversation: 'Conversation',
     newConversation: 'New conversation',
