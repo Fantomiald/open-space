@@ -20,6 +20,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx, col};
 use snowkite_core::protocol::{ImageUpload, SendKey, Session, TeamRun};
 use snowkite_core::state::store::drafts::{LAUNCHER_DRAFT, run_draft};
+use snowkite_core::state::thread::recall::{Recall, recall, sent_messages};
 use snowkite_core::state::{Change, desk, rewind, store, teams};
 
 use crate::screens::composer::dictation;
@@ -214,6 +215,38 @@ fn enter_breaks(app: &Snowkite) -> bool {
 pub fn sends(app: &Snowkite, id: &str, event: &KeyEvent) -> bool {
     let mods = event.mods;
     event.key == Key::Enter && !mods.shift && (mods.cmd || mods.ctrl) && !edit_of(app, id).is_some_and(TextEdit::is_composing)
+}
+
+pub(super) fn cuts(app: &Snowkite, id: &str, event: &KeyEvent) -> bool {
+    let mods = event.mods;
+    let asked = event.key == Key::Enter && mods.shift && (mods.cmd || mods.ctrl) && !edit_of(app, id).is_some_and(TextEdit::is_composing);
+    asked && session(app, id).is_some_and(|session| send::chooses(app, session))
+}
+
+fn go_through(app: &mut Snowkite, id: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
+    let mods = event.mods;
+    let back = match event.key {
+        Key::Up => true,
+        Key::Down => false,
+        _ => return false,
+    };
+    if mods.shift || mods.alt || mods.cmd || mods.ctrl || session(app, id).is_none() {
+        return false;
+    }
+    let Some(draft) = app.message_box.drafts.get(id).filter(|draft| !draft.edit.is_composing() && draft.edit.anchor == draft.edit.focus) else { return false };
+    let found = recall(&sent_messages(app.state.items(id)), draft.recalled, &draft.edit.text, draft.edit.focus, back);
+    let (at, text) = match found {
+        Some(Recall::Message(at, text)) => (Some(at), text),
+        Some(Recall::Empty) => (None, String::new()),
+        None => return false,
+    };
+    let caret = if back && text.contains('\n') { 0 } else { text.len() };
+    write(app, id, &text, tx);
+    offers::dismiss(app, id);
+    let draft = app.message_box.draft(id);
+    draft.recalled = at;
+    draft.edit.set_caret(caret);
+    true
 }
 
 /// A field that is not a box's own, given the lists and the paste of one; `id` is the draft its files go in. Its own

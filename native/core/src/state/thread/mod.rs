@@ -13,6 +13,7 @@ pub mod path_mentions;
 pub mod points;
 pub mod questions;
 pub mod quotes;
+pub mod recall;
 pub mod results;
 pub mod search;
 

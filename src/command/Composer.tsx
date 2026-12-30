@@ -9,6 +9,8 @@ import { contextLevel, isRunning, pauseTime } from '../state/labels.ts';
 import { displayName, isPaused } from '../state/queue.ts';
 import { brief } from '../state/elements.ts';
 import { closeCompact, compactClosed } from '../state/hints.ts';
+import type { FeedItem } from '../state/feed.ts';
+import { sentMessages } from '../state/recall.ts';
 import { quotesOf, useQuotes, withQuotes } from '../state/quotes.ts';
 import { useSessions } from '../state/sessions.ts';
 import { Quotes } from './Quotes.tsx';
@@ -137,7 +139,7 @@ export const Composer = memo(function Composer({ session, plan = NO_PLAN, items 
   const sendLabel = shellCommand !== null ? words.run : aside ? words.askAside : stopped ? words.resumeAndSend : waits ? words.queue : words.send;
   const field = (
     <CommandField
-      id={fieldId} label={words.fieldLabel(displayName(session))} value={text} onChange={setText} onSubmit={submit} placeholder={placeholder}
+      id={fieldId} label={words.fieldLabel(displayName(session))} value={text} onChange={setText} onSubmit={submit} onCut={chooses ? cut : undefined} sent={() => sentMessages(items)} placeholder={placeholder}
       onPaste={attachments.onPaste} shell={shells} cwd={session.cwd} agentCommands={session.provider ? session.commands ?? NO_COMMANDS : undefined} own provider={session.provider ?? 'claude'} people={people} tools={namedTools} paths={{ sessionId: session.id }}
       suggestion={suggesting && !busy && !stopped && !note && !attachments.items.length ? session.suggestion : undefined}
     />

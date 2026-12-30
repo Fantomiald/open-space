@@ -11,6 +11,7 @@ import { toolTint } from '../lib/tool-mark.ts';
 import { usePhone } from '../lib/phone.ts';
 import { commandAt, commandSuggestions, sessionCommands, typedName, withOwnCommands } from '../state/commands.ts';
 import { machineOfScope, type PathScope } from '../state/path-mentions.ts';
+import { recall } from '../state/recall.ts';
 import { commandsIn, useSessions } from '../state/sessions.ts';
 import { agentName } from '../state/agent-name.ts';
 import { FileIcon, FolderIcon } from './Icons.tsx';
@@ -242,6 +243,20 @@ export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function Comm
     requestAnimationFrame(() => area.current?.setSelectionRange(at, at));
   };
   const track = (e: React.SyntheticEvent<HTMLTextAreaElement>) => setCaret(e.currentTarget.selectionStart + (shellMode ? 1 : 0));
+
+  const [recalled, setRecalled] = useState<number | null>(null);
+  const goThrough = (field: HTMLTextAreaElement, back: boolean): boolean => {
+    if (!sent || field.selectionStart !== field.selectionEnd) return false;
+    const found = recall(sent(), recalled, { text: value, caret: field.selectionStart + (shellMode ? value.length - shown.length : 0) }, back);
+    if (!found) return false;
+    const text = found === 'empty' ? '' : found.text;
+    const at = back && text.includes('\n') ? 0 : text.length;
+    setRecalled(found === 'empty' ? null : found.at);
+    edit(text, at);
+    setDismissed(true);
+    requestAnimationFrame(() => area.current?.setSelectionRange(at, at));
+    return true;
+  };
 
   const phone = usePhone();
   const sendKey = useSessions((s) => s.preferences.sendKey);
