@@ -124,6 +124,10 @@ impl Thread {
     /// The first entry the new events added or changed (none when they are not of the thread), and whether the plan
     /// changed.
     fn take(&mut self, events: &[Logged], detailed: bool) -> (Option<usize>, bool) {
+        if self.read != 0 && events.first().is_some_and(|first| first.seq < self.oldest) {
+            self.read = events.last().map_or(self.read, |last| last.seq);
+            return self.again(events, detailed);
+        }
         let new = &events[events.partition_point(|logged| logged.seq <= self.read)..];
         let (Some(first), Some(last)) = (events.first(), new.last()) else { return (None, false) };
         if self.read == 0 {

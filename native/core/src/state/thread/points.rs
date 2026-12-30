@@ -14,7 +14,7 @@ pub struct MessagePoint {
 
 /// Before a message of the user's; after an answer, before the next message.
 pub fn point_of(items: &[Item], id: u64) -> MessagePoint {
-    let mine = |item: &&Item| matches!(item.kind, Kind::User { .. });
+    let mine = |item: &&Item| matches!(item.kind, Kind::User { steered: false, .. });
     let from = items.iter().position(|item| item.id == id).unwrap_or_default();
     let rest = items.get(from..).unwrap_or_default();
     let before = rest.iter().find(mine).map(|item| item.id);

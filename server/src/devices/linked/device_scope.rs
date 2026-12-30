@@ -36,6 +36,7 @@ const ALWAYS: &[&str] = &[
     "send",
     "interrupt",
     "unqueue",
+    "forgetAllowed",
     "sendNow",
     "resumeNow",
     "limitAnswer",

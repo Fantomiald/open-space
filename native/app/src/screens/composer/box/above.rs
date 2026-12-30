@@ -50,7 +50,6 @@ pub(super) fn folded(app: &Snowkite, id: &str, cx: &Cx<Snowkite>) -> bool {
 pub(super) fn composer(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
     let c = &app.look.theme.colors;
     let draft = app.message_box.drafts.get(id);
-    let focused = draft.is_some_and(|draft| draft.edit.focused);
     // always there: what comes and goes in it does not move the field, which is known by its place
     let mut top = col().key("box-top").w_full();
     if let Some(note) = draft.and_then(|draft| draft.note) {
@@ -72,6 +71,7 @@ pub(super) fn composer(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
     if let Some(session) = session {
         line = line.child(under(app, session, folded, cx));
     }
+    let of = id.to_owned();
     let inside = col().w_full().child(top).child(line);
     let inside = inside.on_focus_within_change(move |app: &mut Snowkite, within, tx: &mut Tx| app.message_box.draft(&of).fold.focused(within, tx));
     with_escape(id, col().key("composer").w_full().child(files::taking(app, inside, id, Over::Box)))
@@ -237,9 +237,11 @@ fn queue(app: &Snowkite, session: &Session) -> Option<El> {
     let (id, count) = (&session.id, queued.len() as f64);
     let (paused, busy) = (is_paused(session), send::busy(session));
     let held = queued.iter().any(|message| message.held);
+    let read_next = queued.iter().all(|message| message.steering);
     let when = match (paused, held, busy) {
         (true, ..) => (words.leave_at_resume)(count),
         (_, true, _) => words.on_hold.to_owned(),
+        _ if read_next => (words.read_next)(count),
         (_, _, true) => (words.leave_at_turn_end)(count),
         _ => String::new(),
     };
@@ -437,7 +439,7 @@ fn compact_hint(app: &Snowkite, session: &Session) -> Option<El> {
     let context = session.context.as_ref()?;
     let percent = js::round(context.used as f64 / context.max as f64 * 100.0).min(100.0);
     let banner = Banner { key: "box-compact", icon: icons::alert().color(tone), words: (words.level)(&(t().common.percent)(percent)), tone: Some(tone), long: false, role: "note" };
-    let asked = ClientMessage::Send { session_id: session.id.clone(), text: words.compact_command.to_owned(), images: None, files: None };
+    let asked = ClientMessage::Send { session_id: session.id.clone(), text: words.compact_command.to_owned(), images: None, files: None, when: None };
     let compact = action(app, format!("compact-{}", session.id), None, words.compact, None, tone, asked);
     let hide = icon_button(format!("compact-hide-{}", session.id), words.hide, icons::close()).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         let mut closed = closed_hints(app);
@@ -464,8 +466,34 @@ fn under(app: &Snowkite, session: &Session, folded: bool, cx: &mut Cx<Snowkite>)
     let metered = can(&app.state.store, "inspect", session.machine.as_deref()) && session.context.as_ref().is_some_and(|context| context.max > 0);
     let meter = metered.then(|| claude_views::meter(app, id, cx));
     let line = line.child(tools(app, id, tune.into_iter().chain(meter).collect(), cx));
+    if send::chooses(app, session) && !dictation::busy(app, id) {
+        return line.flex_wrap().child(send_choices(app, session));
+    }
     // the wave takes the room of the others
     if dictation::busy(app, id) { line } else { line.child(send_button(app, session)) }
+}
+
+pub(super) fn agent_of(app: &Snowkite, session: &Session) -> String {
+    agent_name(here(session), home_preferences(app, session))
+}
+
+fn send_choices(app: &Snowkite, session: &Session) -> El {
+    let theme = &app.look.theme;
+    let words = &t().composer.composer;
+    let (id, cut) = (session.id.clone(), session.id.clone());
+    let steers = send::steers(app, session);
+    let keys = if cfg!(target_os = "macos") { "⌘⇧enter" } else { "Ctrl+⇧+enter" };
+    let cut = Button::new(format!("cut-{id}"), words.send_now).help((words.cut_and_send)(keys)).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
+        send::cut_in(app, &cut, tx);
+        super::focus(app, &cut, tx);
+    });
+    let help = if steers { words.send_along_title.to_owned() } else { (words.queue_title)(&agent_of(app, session)) };
+    let send =
+        Button::new(format!("send-{id}"), if steers { words.send_along } else { words.queue }).tone(Tone::Primary).help(help).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
+            send::submit(app, &id, tx);
+            super::focus(app, &id, tx);
+        });
+    row().key("box-choices").gap(6.0).items_center().child(cut.build(theme)).child(send.build(theme))
 }
 
 /// The tools under the field of `id`, a session's or a pipeline's (`src/command/ComposerTools.tsx`): "+", the

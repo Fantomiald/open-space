@@ -1,6 +1,6 @@
 import { memo, use, useEffect, useRef, useState } from 'react';
 import type { Provider } from '../../shared/providers.ts';
-import { MAIN_ACCOUNT, needsSignIn, providerCan, type SessionInfo, type SlashCommand, type WorkerCli } from '../../shared/protocol.ts';
+import { MAIN_ACCOUNT, needsSignIn, providerCan, type SendWhen, type SessionInfo, type SlashCommand, type WorkerCli } from '../../shared/protocol.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { heldMessages } from '../net/held.ts';
@@ -47,7 +47,7 @@ const NO_PLAN: readonly PlanItem[] = [];
  * the field: it leaves when the turn ends, or at once with "Envoyer maintenant", which interrupts the turn. Pictures
  * go with the message (`attachments`, kept by Detail so they can be dropped anywhere on the panel).
  */
-export const Composer = memo(function Composer({ session, plan = NO_PLAN, attachments }: { session: SessionInfo; plan?: readonly PlanItem[]; attachments: Attachments }) {
+export const Composer = memo(function Composer({ session, plan = NO_PLAN, items = NO_ITEMS, attachments }: { session: SessionInfo; plan?: readonly PlanItem[]; items?: readonly FeedItem[]; attachments: Attachments }) {
   // kept per session while it is not sent (App keys the composer by session)
   const fieldId = `composer-field-${session.id}`;
   const draft = useDraft(session.id, fieldId);
@@ -67,6 +67,8 @@ export const Composer = memo(function Composer({ session, plan = NO_PLAN, attach
   // a small window (several open, this one not zoomed): icons beside a one-line field
   const stacked = use(WindowCompactContext);
   const phone = usePhone();
+  const agents = useSessions((s) => homeOf(s, session).preferences?.agents);
+  const agent = agentName(session.provider ?? 'claude', { agents });
   const people = useMentionable(session.id);
   const namedTools = useNamedTools(session.account ?? MAIN_ACCOUNT, session.provider ?? null, session.machine);
   const suggesting = useSessions((s) => s.preferences.promptSuggestions) && providerCan(session.provider, 'suggestions');
@@ -88,7 +90,7 @@ export const Composer = memo(function Composer({ session, plan = NO_PLAN, attach
   const inspects = useCan('inspect', session);
   const shellCommand = shells && text.startsWith('!') ? text.slice(1).trim() : null;
   const ready = shellCommand !== null ? shellCommand !== '' : (text.trim() !== '' || quotes.length > 0 || attachments.items.length > 0) && !attachments.preparing;
-  const submit = () => {
+  const deliver = (when?: SendWhen) => {
     if (!ready) return;
     if (shellCommand !== null) {
       if (send({ t: 'shell', sessionId: session.id, command: shellCommand })) setText('');
@@ -110,8 +112,11 @@ export const Composer = memo(function Composer({ session, plan = NO_PLAN, attach
     const tune = attachments.items.length ? null : tuning(text, session.provider);
     if (tune) { if (send({ t: 'tune', sessionId: session.id, ...tune })) setText(''); return; }
     // the text and the pictures stay when they could not leave (too long, not connected), so nothing is lost
-    if (sendText(session.id, withQuotes(text.trim(), quotes, attachments.pictures), attachments.uploads, attachments.files)) { heldMessages.attach(session.id, attachments.items); setText(''); useQuotes.getState().clear(session.id); attachments.clear(); }
+    if (sendText(session.id, withQuotes(text.trim(), quotes, attachments.pictures), attachments.uploads, attachments.files, when)) { heldMessages.attach(session.id, attachments.items); setText(''); useQuotes.getState().clear(session.id); attachments.clear(); }
   };
+
+  const submit = () => deliver(waits ? 'steer' : undefined);
+  const cut = () => deliver('cut');
 
   const unqueue = (queueId: string) => send({ t: 'unqueue', sessionId: session.id, queueId });
   /** Back in the field, before what is being typed there. */
@@ -123,10 +128,13 @@ export const Composer = memo(function Composer({ session, plan = NO_PLAN, attach
   const words = t.composer.composer;
   const placeholder = note ?? (shellCommand !== null ? words.placeholderShell : stopped ? words.placeholderStopped
     : session.state === 'perm' ? words.placeholderPermission
-      : busy ? words.placeholderBusy
+      : busy ? (session.steers ? words.placeholderBusy : words.placeholderQueue(agent))
         : stacked || phone ? words.placeholderShort : words.placeholder);
 
-  const sendLabel = shellCommand !== null ? words.run : providerCan(session.provider, 'aside') && asideQuestion(text) !== null ? words.askAside : stopped ? words.resumeAndSend : waits ? words.queue : words.send;
+  const aside = providerCan(session.provider, 'aside') && asideQuestion(text) !== null;
+  const chooses = interruptible && session.state !== 'starting' && ready && waits && shellCommand === null && !aside;
+  const steers = !!session.steers && !text.trimStart().startsWith('/');
+  const sendLabel = shellCommand !== null ? words.run : aside ? words.askAside : stopped ? words.resumeAndSend : waits ? words.queue : words.send;
   const field = (
     <CommandField
       id={fieldId} label={words.fieldLabel(displayName(session))} value={text} onChange={setText} onSubmit={submit} placeholder={placeholder}
@@ -157,7 +165,7 @@ export const Composer = memo(function Composer({ session, plan = NO_PLAN, attach
       {queued.length > 0 && (
         <section className="cp-queue" aria-label={words.queueLabel}>
           <div className="cp-queue__head">
-            <span>{words.queued(queued.length)}{paused ? words.leaveAtResume(queued.length) : queued.some((message) => message.held) ? words.onHold : busy ? words.leaveAtTurnEnd(queued.length) : ''}</span>
+            <span>{words.queued(queued.length)}{paused ? words.leaveAtResume(queued.length) : queued.some((message) => message.held) ? words.onHold : queued.every((message) => message.steering) ? words.readNext(queued.length) : busy ? words.leaveAtTurnEnd(queued.length) : ''}</span>
             {!paused && (
               <button
                 type="button" className="cp-button" data-variant="primary" onClick={() => send({ t: 'sendNow', sessionId: session.id })}
@@ -206,6 +214,15 @@ export const Composer = memo(function Composer({ session, plan = NO_PLAN, attach
               disabled={session.state === 'starting'} onClick={() => send({ t: 'interrupt', sessionId: session.id })}
             ><SquareStopIcon /></button>
           </Tooltip>
+        ) : chooses ? (
+          <div className="cp-composer__choices">
+            <Tooltip text={words.cutAndSend(CUT_KEYS)}>
+              <button type="button" className="cp-button" onClick={cut}>{words.sendNow}</button>
+            </Tooltip>
+            <Tooltip text={steers ? words.sendAlongTitle : words.queueTitle(agent)}>
+              <button type="submit" className="cp-button" data-variant="primary">{steers ? words.sendAlong : words.queue}</button>
+            </Tooltip>
+          </div>
         ) : (
           <Tooltip text={sendLabel}>
             <button type="submit" className="cp-composer__send" aria-label={sendLabel} disabled={!ready}><SendUpIcon /></button>

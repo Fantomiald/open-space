@@ -253,6 +253,7 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
   const stateTone = asking || (status === 'asking' && !run.ended) ? 'permission' : status === 'failed' || status === 'halted' ? 'error' : shownState === 'finished' ? 'reply' : status === 'working' ? 'work' : 'idle';
   const setTags = (next: string[]) => send({ t: 'tagTeamRun', runId: run.id, tags: next });
   const thread = <CodeRunContext value={leadId}><Thread run={run} people={people} names={names} sessions={sessions} from={sessionId} searching={searching} /></CodeRunContext>;
+  const groupComposer = <GroupComposer run={run} lead={lead} people={people} sessions={sessions} attachments={attachments} />;
   const bottom = (
     <CodeRunContext value={leadId}>
       {run.ended ? groupComposer : (

@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use rune::{ClipboardContent, Cx, El, InputPasteHandler, TextDecoration, TextEdit, TextStyle, Tx, col, row, text};
+use rune::{ClipboardContent, Cx, Drag, El, InputPasteHandler, TextDecoration, TextEdit, TextStyle, Tx, col, row, text};
 use rune_kit::headless::text_field::TextField;
 use snowkite_core::help::format::folder_name;
 use snowkite_core::protocol::{ClientMessage, KeysStorage, OfferScope, PasteScope, PermissionDecision, PermissionPrompt, Secret, SecretEntry, StoredOffer};

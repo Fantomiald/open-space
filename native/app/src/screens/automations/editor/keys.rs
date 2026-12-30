@@ -116,7 +116,7 @@ fn edit_of(app: &mut Snowkite, at: usize, value: bool) -> Option<&mut TextEdit> 
 }
 
 /// One of the two fields of a row, `value` or the name.
-fn field(at: usize, value: bool, edit: &TextEdit, label: &str, hint: &str, wrong: bool, theme: &Theme) -> El {
+fn field(at: usize, value_of: Option<&str>, edit: &TextEdit, label: &str, hint: &str, wrong: bool, theme: &Theme) -> El {
     let c = &theme.colors;
     let value = value_of.is_some();
     let eye = value_of.and_then(|name| peek(format!("auto-key-peek-{at}"), name, edit, move |app| edit_of(app, at, true), theme));
@@ -275,7 +275,7 @@ pub fn panel(form: &Form, id: &str) -> El {
                 let whole = row().h(sizes::HEIGHT).pl(12.0).pr(2.0).items_center().radius(sizes::RADIUS_SM).fill(c.canvas).border(1.0, c.border);
                 whole.min_w(0.0).flex_basis(0.0).role("group").label(of).child(said).child(clear.build(theme))
             }
-            None => field(at, true, &one.value, &of, if known { words.kept_placeholder } else { words.value_placeholder }, false, theme),
+            None => field(at, Some(name), &one.value, &of, if known { words.kept_placeholder } else { words.value_placeholder }, false, theme),
         };
         let remove = icon_button(format!("auto-key-remove-{at}"), words.remove_row, icons::remove()).small().on_press(move |app: &mut Snowkite, _: &mut Tx| {
             let rows = &mut kept(app).keys;
@@ -291,7 +291,7 @@ pub fn panel(form: &Form, id: &str) -> El {
             .w_full()
             .gap(8.0)
             .items_center()
-            .child(field(at, false, &one.name, words.name, words.name_placeholder, !name.is_empty() && !is_key(name), theme).grow(2.0))
+            .child(field(at, None, &one.name, words.name, words.name_placeholder, !name.is_empty() && !is_key(name), theme).grow(2.0))
             .child(value.grow(3.0))
             .children((rows.len() > 1 || known).then(|| remove.build(theme)))
     })));

@@ -24,6 +24,7 @@ use crate::base::environment::Environment;
 use crate::base::json::{self, Json, Value};
 use crate::base::lines::{Lines, Utf8Pieces};
 use crate::base::process_tree::{self, Signal, Tree};
+use crate::base::secrets::random_id;
 use crate::base::{now_ms, text};
 use crate::i18n::st;
 
@@ -62,6 +63,10 @@ pub trait ProcessHandle {
     }
     /// a user message: its text (may be empty when pictures go alone) and its pictures
     fn send(&self, text: &str, images: &[ImageUpload]) -> bool;
+    fn steer(&self, _id: &str, _text: &str, _images: &[ImageUpload]) -> bool {
+        false
+    }
+    fn unsteer(&self, _id: &str) {}
     fn answer_permission(&self, request_id: &str, answer: PermissionAnswer);
     fn answer_elicitation(&self, request_id: &str, answer: ElicitationAnswer);
     fn refuse_control(&self, request_id: &str);
@@ -253,10 +258,19 @@ impl ProcessHandle for ClaudeProcess {
     }
 
     fn send(&self, text: &str, images: &[ImageUpload]) -> bool {
+        self.steer(&random_id(), text, images)
+    }
+
+    fn steer(&self, id: &str, text: &str, images: &[ImageUpload]) -> bool {
         let text = (!text.is_empty()).then(|| json!({ "type": "text", "text": text }));
         let pictures = images.iter().map(|image| json!({ "type": "image", "source": { "type": "base64", "media_type": image.media_type, "data": image.data } }));
         let content: Vec<Value> = text.into_iter().chain(pictures).collect();
-        self.write(&json!({ "type": "user", "message": { "role": "user", "content": content } }))
+        self.write(&json!({ "type": "user", "uuid": id, "message": { "role": "user", "content": content } }))
+    }
+
+    fn unsteer(&self, id: &str) {
+        let request = json!({ "subtype": "cancel_async_message", "message_uuid": id });
+        self.write(&json!({ "type": "control_request", "request_id": format!("unsteer-{id}"), "request": request }));
     }
 
     fn answer_permission(&self, request_id: &str, answer: PermissionAnswer) {
@@ -534,7 +548,15 @@ mod tests {
                 handle.stop(Duration::from_secs(10)).await;
                 assert_eq!(running.exit().await, ExitInfo { code: Some(0), signal: None, stderr: String::new() });
                 let got = running.file("got");
-                let lines: Vec<&str> = got.lines().collect();
+                let unnamed = |line: &str| {
+                    let mut line = line.to_owned();
+                    if let Some(at) = line.find(r#""uuid":""#) {
+                        line.replace_range(at..at + r#""uuid":"","#.len() + 36, "");
+                    }
+                    line
+                };
+                assert_eq!(got.matches(r#"{"type":"user","uuid":""#).count(), 2, "each message has its name");
+                let lines: Vec<String> = got.lines().map(unnamed).collect();
                 let source = r#"{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AA=="}}"#;
                 let said = |content: &str| format!(r#"{{"type":"user","message":{{"role":"user","content":[{content}]}}}}"#);
                 let answered = |id: &str, response: &str| format!(r#"{{"type":"control_response","response":{{"subtype":"success","request_id":"{id}","response":{response}}}}}"#);
@@ -551,7 +573,7 @@ mod tests {
                         r#"{"type":"control_response","response":{"subtype":"error","request_id":"r1","error":"Not supported by Snowkite"}}"#.to_owned(),
                     ]
                 );
-                let interrupt: Value = serde_json::from_str(lines[8]).unwrap();
+                let interrupt: Value = serde_json::from_str(&lines[8]).unwrap();
                 assert!(interrupt["request_id"].as_str().unwrap().starts_with("interrupt-"));
                 assert_eq!((&interrupt["type"], &interrupt["request"]), (&json!("control_request"), &json!({ "subtype": "interrupt" })));
                 assert_eq!(lines.len(), 9);

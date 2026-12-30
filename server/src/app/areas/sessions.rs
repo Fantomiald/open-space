@@ -16,7 +16,7 @@ use shared::lists::session_names::display_name;
 use shared::lists::tags::is_saved_tag;
 use shared::types::{
     AccountsBrowser, AddedAgent, AgentTurn, AttentionKind, Background, ClaudeSettings, ClientMessage, Hello, LimitQuestion, Num, OwnMessage, Relay, ResultCheck, SavedTag,
-    SentFile, ServerMessage, SessionInfo, SessionOptions, SpawnedPolicy, ToastKind, WorkerCli,
+    SendWhen, SentFile, ServerMessage, SessionInfo, SessionOptions, SpawnedPolicy, ToastKind, WorkerCli,
 };
 use tokio::task::spawn_local;
 use tokio::time::sleep;
@@ -224,9 +224,14 @@ impl Area for Sessions {
         let reply = |message| self.hub.send(&from.page, message);
         match message {
             M::Create { options, .. } => self.create(*options, from).await?,
-            M::Send { session_id, text, images, files, .. } => {
+            M::Send { session_id, text, images, files, when } => {
                 manager.take_over(&session_id);
-                manager.send_typed(&session_id, &text, images.unwrap_or_default(), files.unwrap_or_default())?;
+                let (images, files) = (images.unwrap_or_default(), files.unwrap_or_default());
+                match when {
+                    Some(SendWhen::Steer) => manager.steer(&session_id, &text, images, files)?,
+                    Some(SendWhen::Cut) => manager.cut_in(&session_id, &text, images, files)?,
+                    _ => manager.send_typed(&session_id, &text, images, files)?,
+                }
             }
             M::Answer { session_id, request_id, decision } => {
                 // the yes to the Mac's apps counts only when clicked at this computer
@@ -311,7 +316,7 @@ impl Area for Sessions {
             }
             M::Log { session_id, after } => {
                 let since = manager.read_log(&session_id, after.0).await;
-                reply(OwnMessage::Log { session_id, events: since.events, truncated: since.truncated });
+                reply(OwnMessage::Log { session_id, events: since.events, truncated: since.truncated, before: None });
             }
             M::Directories { .. } => {
                 let directories = manager.directories().await;

@@ -80,10 +80,14 @@ impl SessionManager {
     /// conversation of its own that no run or pipeline starts.
     fn start_provider(&self, options: &SessionOptions, started: &Started, restricted: bool) -> Option<WorkerCli> {
         let provider = options.provider.as_deref().filter(|provider| *provider != "claude")?;
-        if restricted || options.resume_id.is_some() || started.trigger.is_some() || started.team.is_some() || self.deps.spawn_acp_process().is_none() {
+        if restricted || (options.resume_id.is_some() && provider != "codex") || started.trigger.is_some() || started.team.is_some() || self.deps.spawn_acp_process().is_none() {
             return None;
         }
         self.deps.agents_ready().into_iter().find(|ready| ready == provider)
+    }
+
+    fn holds_agent_conversation(&self, provider: &str, id: &str) -> bool {
+        self.all().iter().any(|session| session.get().info.provider_conversations.as_ref().is_some_and(|kept| kept.get(provider).is_some_and(|held| held == id)))
     }
 
     fn names(&self) -> HashSet<String> {
@@ -129,7 +133,19 @@ impl SessionManager {
         if self.deps.spawn_process().is_none() && provider.is_none() && started.provider.is_none() {
             return Err(Refused::Said(st().sessions.claude_missing.to_owned()));
         }
-        let resume = options.resume_id.clone();
+        let on_codex = options.resume_id.clone().filter(|_| options.provider.as_deref() == Some("codex"));
+        if on_codex.is_some() && provider.is_none() {
+            let label = agent_label("codex");
+            return Err(Refused::Said(if restricted {
+                (st().sessions.agent_untrusted)(&label)
+            } else {
+                self.agent_refused("codex").unwrap_or_else(|| (st().sessions.provider_missing)(&label))
+            }));
+        }
+        if on_codex.as_ref().is_some_and(|id| self.holds_agent_conversation("codex", id)) {
+            return Err(Refused::Said(st().sessions.already_open.to_owned()));
+        }
+        let resume = options.resume_id.clone().filter(|_| on_codex.is_none());
         if resume.as_deref().is_some_and(|id| self.get(id).is_some()) {
             return Err(Refused::Said(st().sessions.already_open.to_owned()));
         }
@@ -219,7 +235,7 @@ impl SessionManager {
         if let Some(run) = run.or_else(|| started.caps.map(|_| id.clone())) {
             self.count_in_run(&session, &run, started.caps);
         }
-        if resume.is_none() {
+        if resume.is_none() && on_codex.is_none() {
             self.state.borrow_mut().awaiting_tag.insert(id.clone());
         }
         self.publish_new(&session);
@@ -455,6 +471,14 @@ impl SessionManager {
     /// [`send`](Self::send) for what a page's user typed (`Session::send_typed`).
     pub fn send_typed(&self, id: &str, message: &str, images: Vec<ImageUpload>, files: Vec<String>) -> Result<(), String> {
         self.send_by(id, message, false, |session| session.send_typed(message, images, files))
+    }
+
+    pub fn steer(&self, id: &str, message: &str, images: Vec<ImageUpload>, files: Vec<String>) -> Result<(), String> {
+        self.send_by(id, message, false, |session| session.steer(message, images, files))
+    }
+
+    pub fn cut_in(&self, id: &str, message: &str, images: Vec<ImageUpload>, files: Vec<String>) -> Result<(), String> {
+        self.send_by(id, message, false, |session| session.cut_in(message, images, files))
     }
 
     fn send_by(&self, id: &str, message: &str, quiet: bool, send: impl FnOnce(&Session) -> Result<(), String>) -> Result<(), String> {

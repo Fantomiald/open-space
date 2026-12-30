@@ -76,6 +76,8 @@ pub enum ClientMessage {
         images: Option<Vec<ImageUpload>>,
         #[serde(skip_serializing_if = "Option::is_none")]
         files: Option<Vec<String>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        when: Option<SendWhen>,
     },
     Answer {
         session_id: String,
@@ -222,6 +224,8 @@ pub enum ClientMessage {
     Log {
         session_id: String,
         after: u64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        before: Option<u64>,
     },
     GetLogs,
     StopLogs,

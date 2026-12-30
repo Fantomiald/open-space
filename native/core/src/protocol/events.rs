@@ -46,6 +46,8 @@ pub enum Event {
         #[serde(default)]
         quiet: bool,
         sender: Option<SessionSender>,
+        #[serde(default)]
+        steered: bool,
     },
     Init {
         #[serde(default)]

@@ -97,6 +97,8 @@ interface Props {
   onChange: (value: string) => void;
   /** Enter (without Shift) once no suggestion is waiting to be completed */
   onSubmit: () => void;
+  onCut?: () => void;
+  sent?: () => readonly string[];
   placeholder: string;
   rows?: number;
   /** pasting into the field (a screenshot is attached, see useAttachments) */
@@ -132,7 +134,7 @@ const NO_TOOLS: readonly MentionableTool[] = [];
  * value keeps it: "!ls"), and Backspace at the very start takes it away, back to a message. Like Claude Code's prompt
  * suggestions, an empty field shows `suggestion` in grey, and Tab writes it, ready to send or to change.
  */
-export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function CommandField({ id, label, value, onChange, onSubmit, placeholder, rows = 3, onPaste, shell = false, cwd, agentCommands, own = false, provider, people, tools: offeredTools = NO_TOOLS, paths, suggestion }, ref) {
+export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function CommandField({ id, label, value, onChange, onSubmit, onCut, sent, placeholder, rows = 3, onPaste, shell = false, cwd, agentCommands, own = false, provider, people, tools: offeredTools = NO_TOOLS, paths, suggestion }, ref) {
   const shellMode = shell && value.startsWith('!');
   // the space after the "!" is the prompt's, not the command's
   const shown = shellMode ? value.slice(1).replace(/^ +/, '') : value;
@@ -258,6 +260,9 @@ export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function Comm
       // Enter on a name already typed in full sends it; otherwise Tab and Enter complete the name
       if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey && typing?.typed !== current.whole)) { e.preventDefault(); complete(current); return; }
     }
+    const plain = !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey;
+    if (plain && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && goThrough(e.currentTarget, e.key === 'ArrowUp')) { e.preventDefault(); return; }
+    if (onCut && e.key === 'Enter' && e.shiftKey && (e.metaKey || e.ctrlKey)) { e.preventDefault(); onCut(); return; }
     if (shellMode && e.key === 'Backspace' && e.currentTarget.selectionStart === 0 && e.currentTarget.selectionEnd === 0) { e.preventDefault(); edit(shown); return; }
     // on a phone the return key adds a line, like in Messages: the send button sends
     if (e.key === 'Enter' && !e.shiftKey && !phone && (sendKey === 'enter' || e.metaKey || e.ctrlKey)) { e.preventDefault(); onSubmit(); }

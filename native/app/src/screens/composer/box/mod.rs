@@ -77,6 +77,7 @@ struct Draft {
     /// the steps of the plan are shown
     plan_open: bool,
     fold: Fold,
+    recalled: Option<usize>,
 }
 
 /// Under a panel, a field without the keyboard is one line. It opens at once, and folds a moment after it lost the
@@ -314,7 +315,7 @@ pub(super) fn is_run(app: &Snowkite, id: &str) -> bool {
 }
 
 /// Gives the keyboard to the field of `id`, in this window.
-pub(super) fn focus(app: &Snowkite, id: &str, tx: &mut Tx) {
+pub fn focus(app: &Snowkite, id: &str, tx: &mut Tx) {
     if id == LAUNCHER_DRAFT {
         return tx.focus(new_session::FIELD, false);
     }

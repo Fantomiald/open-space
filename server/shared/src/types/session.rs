@@ -8,6 +8,7 @@ words! { enum PermissionMode { Auto = "auto", AcceptEdits = "acceptEdits", Manua
 
 words! { enum Effort { Low = "low", Medium = "medium", High = "high", Xhigh = "xhigh", Max = "max" } }
 
+words! { enum SendWhen { Steer = "steer", Cut = "cut" } }
 words! { enum PermissionDecision { Allow = "allow", Deny = "deny", Always = "always" } }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -265,11 +266,26 @@ pub struct QueuedMessage {
     pub sender: Option<SessionSender>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub held: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub steering: bool,
 }
 
 impl QueuedMessage {
     pub fn new(id: String, text: String) -> Self {
-        Self { id, text, images: None, files: None, handoff: None, relay: None, quiet: false, kept_images: Vec::new(), kept_files: Vec::new(), sender: None, held: false }
+        Self {
+            id,
+            text,
+            images: None,
+            files: None,
+            handoff: None,
+            relay: None,
+            quiet: false,
+            kept_images: Vec::new(),
+            kept_files: Vec::new(),
+            sender: None,
+            held: false,
+            steering: false,
+        }
     }
 }
 
@@ -1003,6 +1019,10 @@ pub struct Conversation {
     pub archived: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub r#match: Option<TextMatch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<WorkerCli>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

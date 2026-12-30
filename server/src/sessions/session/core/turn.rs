@@ -4,7 +4,6 @@ use shared::types::{AttentionKind, Num, OfficeEvent, RunEnd, SessionState};
 
 use crate::base::text;
 use crate::claude::stream::normalizer::TurnResult;
-use crate::i18n::st;
 use crate::sessions::session::{Session, TurnEnd};
 use crate::sessions::store::state::MachineInput;
 
@@ -115,6 +114,17 @@ impl Session {
         }
         if self.get().context != SessionState::Wait {
             return;
+        }
+        if self.has_steered() {
+            let goes_on = how == TurnEnd::Done && !retry && !self.paused() && {
+                let inner = self.get();
+                !inner.info.signed_out && !inner.finishing && inner.release_after_turn.is_none() && inner.info.pending_switch.is_none()
+            };
+            if goes_on {
+                self.apply(MachineInput::Send, None);
+                return;
+            }
+            self.recall_steered();
         }
         let handed = self.get().last_ask.as_ref().is_some_and(|ask| ask.handoff.is_some());
         if retry && self.get().info.pending_switch.is_some() && !handed {

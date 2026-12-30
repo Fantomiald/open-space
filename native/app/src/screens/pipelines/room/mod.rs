@@ -518,20 +518,9 @@ fn foot(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
     let asked = requests::draw(app, shown, cx);
     let waits = asked.is_some();
     let most = cx.layout_size(&format!("s-{}", run_draft(id))).map_or(f32::INFINITY, |[_, height]| height * REQUESTS);
-    let lit = [(0.0, c.permission.alpha(0.045)), (1.0, c.permission.alpha(0.0))];
-    let asked = asked.map(|asked| {
-        let light = el().absolute(0.0, 0.0).w_full().h(64.0).linear_gradient(std::f32::consts::PI, lit).inert().a11y_hidden();
-        col().key("asked").w_full().min_h(0.0).max_h(most).child(light).child(asked)
-    });
-    let writes = writes(app, shown.run);
-    let mut card =
-        col().w_full().min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.field).border(1.0, if waits { c.line } else { c.tint_3 }).children(asked);
-    if writes {
-        if waits {
-            card = card.child(el().key("edge").w_full().h(1.0).fill(c.tint_2));
-        }
-        card = card.child(composer(app, id, cx));
-    } else if !waits {
+    let asked = asked.map(|asked| ("asked", col().w_full().min_h(0.0).max_h(most).child(asked)));
+    let composer = writes(app, shown.run).then(|| composer(app, id, cx));
+    if composer.is_none() && !waits {
         return el();
     }
     message_box::dock(app, &run_draft(id), waits, asked, composer).key("foot")

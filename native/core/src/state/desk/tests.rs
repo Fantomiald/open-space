@@ -483,7 +483,7 @@ fn the_windows_of_a_machine_wait_for_it() {
 
 #[test]
 fn a_message_is_refused_out_loud_and_nothing_leaves() {
-    let send = |session_id: &str, text: &str| ClientMessage::Send { session_id: session_id.into(), text: text.into(), images: None, files: None };
+    let send = |session_id: &str, text: &str| ClientMessage::Send { session_id: session_id.into(), text: text.into(), images: None, files: None, when: None };
     let toast = |state: &State| state.desk.ui().toasts.last().map(|toast| toast.text.clone()).unwrap_or_default();
     let words = &crate::words::t().common.notices;
 

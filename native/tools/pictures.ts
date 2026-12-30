@@ -75,6 +75,22 @@ const ASKING = {
   3: { state: 'error', lastMessage: 'The usage limit is reached.' },
   4: { title: 'A very long title that no list is wide enough for, however far its edge goes', tags: ['one', 'two', 'three', 'four', 'five'] },
 };
+const KEY = question({ tool: 'os-secret', detail: 'The password of the staging account, to try the new page', canAlways: false, secrets: ['STAGING_PASSWORD'], keys: { stored: [], canSave: true, project: '/work/app' } });
+const QUEUED = { queued: [{ id: 'q1', text: 'Then update the changelog too.' }, { id: 'q2', text: 'And check the French texts.', held: true }] };
+const LIMIT = { state: 'wait', pausedUntil: Date.now() + 3 * 3_600_000 };
+const FULL = { context: { used: 182_000, max: 200_000 } };
+const PENDING = { pending: [{ id: 'p1', text: 'Add the key of the store' }] };
+const DOCKED: Record<string, object> = {
+  key: KEY,
+  permission: ASKING[2],
+  question: ASKING[1],
+  queue: { state: 'work', ...QUEUED },
+  limit: LIMIT,
+  context: FULL,
+  pending: PENDING,
+  several: { ...LIMIT, ...QUEUED, ...FULL, ...PENDING },
+  'key-and-more': { ...KEY, ...QUEUED, ...FULL },
+};
 const tool = (name: string, row: number) => ({ page: ['.cp-panel-button', `.cp-session-card__row:nth-of-type(${row})`], script: [tap(`tools-${session(0)}-trigger`), tap(`tools-${session(0)}-row-${name}`, 1.5)] });
 
 for (const [name, says] of Object.entries(DOCKED)) PLACES[`dock-${name}`] = { says: { 0: says }, page: [] };

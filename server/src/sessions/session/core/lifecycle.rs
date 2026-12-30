@@ -376,6 +376,7 @@ impl Session {
             inner.normalizer.take()
         };
         self.cancel_requests();
+        self.recall_steered();
         // sub-agents that will not report
         let present = normalizer.map(|normalizer| normalizer.borrow().present().to_vec()).unwrap_or_default();
         for who in present {

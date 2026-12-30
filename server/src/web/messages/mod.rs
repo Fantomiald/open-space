@@ -20,7 +20,7 @@ use shared::lists::js::head;
 use shared::lists::tags::{MAX_TAG, stored_tags};
 use shared::types::{
     AccountColor, AccountsBrowser, BranchAction, ClientMessage, ComputerAnswer, ComputerCommand, ConnectionDo, DeviceKind, DeviceVia, ForgetBranch, InspectView, McpAction, Num,
-    OpenTarget, OrEmpty, OwnMessage, PermissionDecision, ProjectCommand, PushKeys, PushSubscription, ServerMessage, ToastKind, TuneChange, TypedText,
+    OpenTarget, OrEmpty, OwnMessage, PermissionDecision, ProjectCommand, PushKeys, PushSubscription, SendWhen, ServerMessage, ToastKind, TuneChange, TypedText,
 };
 
 use crate::agents::specs::limit_question::is_limit_choice;
@@ -105,10 +105,20 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
     let simulator = || simulator_at(&raw["sessionId"]);
     Some(match t {
         "create" => M::Create { options: Box::new(session_options(&raw["options"])?), machine: machine()? },
-        "send" => M::Send { session_id: session()?, text: bounded(&raw["text"], MAX_TEXT)?, images: images(raw.get("images"))?, files: files(raw.get("files"))? },
-        "answer" => {
-            M::Answer { session_id: session()?, request_id: identifier(&raw["requestId"])?, decision: word::<PermissionDecision>(&raw["decision"], &["allow", "deny", "always"])? }
-        }
+        "send" => M::Send {
+            session_id: session()?,
+            text: bounded(&raw["text"], MAX_TEXT)?,
+            images: images(raw.get("images"))?,
+            files: files(raw.get("files"))?,
+            when: optional(raw, "when", |when| word::<SendWhen>(when, &["steer", "cut"]))?,
+        },
+        "answer" => M::Answer {
+            session_id: session()?,
+            request_id: identifier(&raw["requestId"])?,
+            decision: word::<PermissionDecision>(&raw["decision"], &["allow", "deny", "always"])?,
+            reason: optional(raw, "reason", |reason| trimmed(reason, MAX_REASON))?,
+        },
+        "forgetAllowed" => M::ForgetAllowed { session_id: session()?, rule: filled(&raw["rule"], MAX_ALWAYS_RULE)? },
         "reply" => M::Reply { session_id: session()?, request_id: identifier(&raw["requestId"])?, answers: answers(&raw["answers"], MAX_ANSWERS)? },
         "secrets" => {
             let session_id = session()?;

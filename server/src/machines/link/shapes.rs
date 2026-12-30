@@ -286,8 +286,15 @@ macro_rules! event {
 }
 
 fn event(reading: &mut Reading, raw: &Value) -> Option<Value> {
-    const START: Shape =
-        event!(("text", Must, Str), ("images", May, Each(&STORED)), ("files", May, Each(&UPLOADED)), ("handoff", May, Yes), ("quiet", May, Yes), ("sender", May, SENDER));
+    const START: Shape = event!(
+        ("text", Must, Str),
+        ("images", May, Each(&STORED)),
+        ("files", May, Each(&UPLOADED)),
+        ("handoff", May, Yes),
+        ("quiet", May, Yes),
+        ("sender", May, SENDER),
+        ("steered", May, Yes)
+    );
     const INIT: Shape = event!(("model", Must, Str));
     const THINK: Shape = event!(("who", Must, Str));
     const SAY: Shape = event!(("who", Must, Str), ("text", Must, Str), ("provider", May, CLI), ("renamed", May, Str), ("relay", May, RELAY));
@@ -404,6 +411,7 @@ const QUEUED: Shape = Object(&[
     ("quiet", May, Yes),
     ("sender", May, SENDER),
     ("held", May, Yes),
+    ("steering", May, Yes),
 ]);
 const SUBAGENT: Shape = Object(&[("id", Must, Str), ("name", Must, Str), ("type", Must, Str), ("task", May, Str)]);
 const WORKER: Shape = Object(&[("id", Must, Str), ("name", Must, Str), ("worker", Must, CLI), ("kind", Must, Word(&["review", "task", "image"])), ("since", Must, Num)]);
@@ -768,6 +776,8 @@ const CONVERSATION: Shape = Object(&[
     ("tags", May, STRS),
     ("archived", May, Bool),
     ("match", May, TEXT_MATCH),
+    ("cwd", May, Str),
+    ("provider", May, CLI),
 ]);
 const CHANGE: Shape = Object(&[
     ("path", Must, Str),

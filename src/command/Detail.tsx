@@ -40,7 +40,7 @@ import { OpenTabs, useTabbed } from './OpenTabs.tsx';
 import { RunFlowView, TeamSalon } from './TeamSalon.tsx';
 import { useSessionDiff } from './useSessionDiff.ts';
 import { useRoomy, useSplitShare } from './useRoomy.ts';
-import { BackIcon, BranchIcon, ChevronLeftIcon, CloseIcon, MaximizeIcon, MinimizeIcon, MoreIcon, KeyIcon, PopOutIcon, PutBackIcon, SearchIcon, ShieldOffIcon, FailedIcon } from './Icons.tsx';
+import { BackIcon, BranchIcon, ChevronLeftIcon, CloseIcon, MaximizeIcon, MinimizeIcon, MoreIcon, KeyIcon, PopOutIcon, PutBackIcon, SearchIcon, ReadyIcon, ShieldOffIcon, FailedIcon } from './Icons.tsx';
 import { putBack } from '../net/out.ts';
 import { PullRequestPill, TicketPill } from './PullRequestBadge.tsx';
 
@@ -71,7 +71,7 @@ const isSideView = (view: PanelView, team: boolean) => view === 'changes' || vie
  * What a session's head keeps out of sight, so it has room for its name: zoom (also a double click on the head), taking
  * it out, search, Remote Control, rest, switch off. `zoom` and `popOut` are absent where they do not apply.
  */
-function SessionHeadItems({ close, session, searchOpen, onSearch, onKeys, onLeave, onRename, zoom, popOut, detached = false }: { close: () => void; session: SessionInfo; searchOpen: boolean; onSearch: () => void; onKeys: () => void; onLeave: (leaving: Leaving) => void; onRename: () => void; zoom?: { zoomed: boolean; toggle: () => void }; popOut?: () => void; detached?: boolean }) {
+function SessionHeadItems({ close, session, searchOpen, onSearch, onKeys, onAllowed, onLeave, onRename, zoom, popOut, detached = false }: { close: () => void; session: SessionInfo; searchOpen: boolean; onSearch: () => void; onKeys: () => void; onAllowed: () => void; onLeave: (leaving: Leaving) => void; onRename: () => void; zoom?: { zoomed: boolean; toggle: () => void }; popOut?: () => void; detached?: boolean }) {
   const words = t.session.detail;
   const searchKeys = useShortcutText('threadSearch');
   const pick = (action: () => void) => () => { action(); close(); };
@@ -223,7 +223,17 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   }, [sessionId, live, reach, turns, helpers, isolated, branches, gitMoved, send]);
   const openBranches = useSessions((s) => s.openBranches);
   const [editing, setEditing] = useState<'name' | null>(null);
+  const [allowedOpen, setAllowedOpen] = useState(false);
   const { leave, dialog } = useLeaving(hide);
+  useEffect(() => {
+    if (!session) return;
+    const isMine = (event: Event) => (event as CustomEvent<string>).detail === session.id;
+    const onRename = (event: Event) => { if (isMine(event)) setEditing('name'); };
+    const onRest = (event: Event) => { if (isMine(event)) leave(session, 'rest'); };
+    window.addEventListener(RENAME_EVENT, onRename);
+    window.addEventListener(REST_EVENT, onRest);
+    return () => { window.removeEventListener(RENAME_EVENT, onRename); window.removeEventListener(REST_EVENT, onRest); };
+  });
   const secretsOpen = useSessions((s) => (s.secretsOpen?.sessionId === session.id ? s.secretsOpen : null));
   const openSecrets = useSessions((s) => s.openSecrets);
   const fillDraft = useSessions((s) => s.fillDraft);
@@ -273,8 +283,8 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
         : <PermissionPrompt key={first.requestId} sessionId={session.id} prompt={first} more={others.length} session={session} />)}
       {/* the Mac apps view holds the card itself */}
       {computerCard && panelView !== 'computer' && <ComputerCard key={computerCard.id} session={session} card={computerCard} />}
-      <Composer key={session.id} session={session} plan={feed.plan} attachments={attachments} />
-    </>
+      <Composer key={session.id} session={session} plan={feed.plan} items={feed.items} attachments={attachments} />
+    </div>
   );
   const canZoom = several && !phone;
   const panelTabs = (
@@ -286,7 +296,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   const agentBack = agent && <button type="button" className="cp-button cp-detail__agent-back" data-variant="quiet" onClick={() => setAgent(null)}><BackIcon />{t.focus.panelChat}</button>;
   const working = (isWorking(session) && !isPaused(session)) || undefined;
   const headItems = (close: () => void) => (
-            <SessionHeadItems close={close} session={session} searchOpen={searchOpen} onSearch={() => openSearch(!searchOpen)} onKeys={() => openSecrets(session.id)} onLeave={(leaving) => leave(session, leaving)} onRename={() => setEditing('name')}
+            <SessionHeadItems close={close} session={session} searchOpen={searchOpen} onSearch={() => openSearch(!searchOpen)} onKeys={() => openSecrets(session.id)} onAllowed={() => setAllowedOpen(true)} onLeave={(leaving) => leave(session, leaving)} onRename={() => setEditing('name')}
               zoom={several ? { zoomed, toggle: toggleZoom } : undefined} popOut={detached || phone ? undefined : () => popOut({ kind: 'session', sessionId: session.id })} detached={detached}
             />
   );

@@ -773,7 +773,6 @@
 .cp-app[data-mode='focus'][data-view] .cp-composer > .cp-queue .cp-queue__item { min-width: 0; }
 .cp-app[data-mode='focus'][data-view] .cp-composer > .cp-queue .cp-queue__text { flex: 0 1 auto; }
 .cp-app[data-mode='focus'][data-view] .cp-composer > .cp-queue .cp-queue__item > :nth-last-child(2) { margin-left: auto; }
-.cp-app[data-mode='focus'][data-view] .cp-main .cp-composer.cp-composer > :is(.cp-queue, .cp-pending) + .cp-compact-hint { margin-top: -0.25rem; border-radius: 0; }
 .cp-app[data-mode='focus'][data-view] .cp-settings .cp-settings__page :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color']), select, textarea) { min-height: 1.75rem; border: 0; border-radius: var(--radius-md); background-color: var(--float-field); box-shadow: inset 0 0 0 1px var(--float-line); color: var(--color-text); font-size: var(--text-xs); }
 .cp-app[data-mode='focus'][data-view] .cp-settings .cp-settings__page :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color']), select) { height: 1.75rem; padding-block: 0; }
 .cp-app[data-mode='focus'][data-view] .cp-settings .cp-settings__page textarea { padding: 0.5rem 0.75rem; line-height: 1.5; }

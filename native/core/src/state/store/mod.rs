@@ -404,9 +404,15 @@ impl Store {
                     ask(session_id, after, effects);
                 }
             }
-            Message::Log { session_id, events, .. } => {
+            Message::Log { session_id, events, before, .. } => {
                 if let Some(log) = self.logs.get_mut(session_id) {
-                    log.merge(events);
+                    match before {
+                        Some(_) => {
+                            log.put_before(events);
+                            effects.changed(Change::Session(session_id.clone()));
+                        }
+                        None => log.merge(events),
+                    }
                 }
             }
             Message::Partial { session_id, who, text } => {

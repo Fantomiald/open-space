@@ -44,7 +44,7 @@ import type { EditorChoice, TerminalChoice } from '../../shared/terminal.ts';
 import { DEFAULT_APP_PREFERENCES, wantsNews } from '../../shared/app-preferences.ts';
 import { DEFAULT_LAYOUT_PREFERENCES, DEFAULT_WORKER_PREFERENCES, MAX_SERVER_LOG } from '../../shared/protocol.ts';
 import { providerCan } from '../../shared/providers.ts';
-import type { AgentProgram, TypedText, AccountInfo, AppUpdate, Aside, BranchRow, LimitQuestion, WorkerCli, WorkerDetails, WorkerSignIn, FolderRepo, LogEntry, ClaudeAccount, ClaudeInfo, ClaudeUpdate, ClientMessage, ForgeStatus, Note, NoteFile, NoteMatch, Preferences, RootSuggestion, Conversation, CrewMember, FolderCode, ImageUpload, ContextUsage, InspectView, LoggedEvent, McpServer, UsageReport, PermissionDecision, SearchHit, Quota, ServerMessage, SessionChanges, SessionInfo, SessionOptions, SlashCommand, ModelChoice } from '../../shared/protocol.ts';
+import type { AgentProgram, TypedText, AccountInfo, AppUpdate, Aside, BranchRow, LimitQuestion, WorkerCli, WorkerDetails, WorkerSignIn, FolderRepo, LogEntry, ClaudeAccount, ClaudeInfo, ClaudeUpdate, ClientMessage, ForgeStatus, Note, NoteFile, NoteMatch, Preferences, RootSuggestion, Conversation, CrewMember, FolderCode, ImageUpload, ContextUsage, InspectView, LoggedEvent, McpServer, UsageReport, PermissionDecision, SendWhen, SearchHit, Quota, ServerMessage, SessionChanges, SessionInfo, SessionOptions, SlashCommand, ModelChoice } from '../../shared/protocol.ts';
 import type { CostReport } from '../../shared/usage.ts';
 import { chime, errorChime, sampleChime } from '../lib/chime.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
@@ -614,8 +614,9 @@ export interface CommandPostState {
   /** the user's answer to `trustRequest`: trust the folder, run without its settings, or give up (null) */
   answerTrust: (choice: 'folder' | 'restricted' | null) => void;
   /** a message to a session, with the pictures attached to it */
-  sendText: (sessionId: string, text: string, images?: ImageUpload[], files?: string[]) => boolean;
-  answerPermission: (sessionId: string, requestId: string, decision: PermissionDecision) => boolean;
+  sendText: (sessionId: string, text: string, images?: ImageUpload[], files?: string[], when?: SendWhen) => boolean;
+  answerPermission: (sessionId: string, requestId: string, decision: PermissionDecision, reason?: string) => boolean;
+  loadEarlier: (sessionId: string) => void;
   answerQuestions: (sessionId: string, requestId: string, answers: Record<string, string>) => boolean;
   /** keys for a session (`requestId`: the os-secret ask they answer), and keys of the vault handed over (`stored`, `always` for its project); values go to the server only */
   giveSecrets: (sessionId: string, requestId: string | undefined, entries: SecretEntry[], consent?: { stored: string[]; always: boolean }) => boolean;
@@ -1382,10 +1383,11 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       case 'log':
         if (!s.logs[message.sessionId]) break;
         set({
-          logs: { ...s.logs, [message.sessionId]: mergeLog(s.logs[message.sessionId], message.events) },
+          logs: { ...s.logs, [message.sessionId]: mergeLog(current, message.events, known?.count) },
           logLoaded: { ...s.logLoaded, [message.sessionId]: true },
         });
         break;
+      }
       case 'commands': set({ commands: message.commands }); break;
       case 'folderCommands': set({ folderCommands: { ...s.folderCommands, [message.cwd]: message.commands } }); break;
       case 'models': set({ models: message.models }); break;

@@ -264,6 +264,8 @@ function PeerMessage({ item, speaker, mark }: { item: FeedItem & { kind: 'peer' 
   );
 }
 
+const SHOWN_AT_ONCE = 300;
+
 /** What the pill counts as new while the user reads higher up: what was said or asked, not the tool calls. */
 const UNREAD_KINDS: ReadonlySet<ThreadEntry['kind']> = new Set(['assistant', 'peer', 'permission', 'subagent', 'pictures', 'notice', 'files', 'artifact', 'branch']);
 const isNews = (entry: ThreadEntry) => UNREAD_KINDS.has(entry.kind);
@@ -343,8 +345,7 @@ export function Feed({ feed, sessionId, loading, speaker, working, drafts, agent
       {shownAgent && (shownAgent.prompt || shownAgent.task).trim() && (
         <li className="cp-feed__item" data-kind="brief"><span className="cp-feed__who">{t.session.feed.mission}</span><p>{shownAgent.prompt || shownAgent.task}</p></li>
       )}
-      {/* the last 300 entries, all of them while searching so nothing escapes the search */}
-      {(searching ? entries : entries.slice(-300)).map((item) => <Item key={item.id} item={item} sessionId={sessionId} speaker={speaker} last={item.id === lastTurn} openAgent={setAgent} onView={setViewing} />)}
+      {(searching ? entries : entries.slice(-limit)).map((item) => <Item key={item.id} item={item} sessionId={sessionId} speaker={speaker} last={item.id === lastTurn} openAgent={setAgent} onView={setViewing} />)}
       {draft ? (
         <li className="cp-feed__item" data-kind="assistant" data-draft="true">
           <span className="cp-feed__who">{shownAgent ? shownAgent.name : speaker}</span>

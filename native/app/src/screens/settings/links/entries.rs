@@ -125,7 +125,7 @@ pub fn rows(entries: &Entries, fixed: bool, of: Of, submit: fn(&mut Snowkite, &m
             let wrong = !entry.name().is_empty() && !is_name(entry.name());
             let field = TextField::input(&entry.name, sizes::SMALL.mono()).key(format!("entry-{id}-name")).label(words.name).placeholder(words.name_placeholder, c.text_faint);
             let field = field.on_edit_opt(move |app: &mut Snowkite| Some(&mut of(app)?.row(id)?.name)).invalid(wrong);
-            boxed(field.on_submit(submit), wrong, taking(of, id, false), look)
+            boxed(field.on_submit(submit), None, wrong, taking(of, id, false), look)
         };
         let value = if let Some(whole) = &entry.whole {
             let said = (words.lines)(whole.split('\n').count() as f64);

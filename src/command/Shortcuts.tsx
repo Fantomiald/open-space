@@ -59,9 +59,10 @@ export function Shortcuts() {
     [words.groups.sessions, [
       { action: 'newSession' }, { action: 'quickSession' }, { action: 'tagSession' }, { action: 'nextWaiting' }, { action: 'lastTab' }, { action: 'dictate' }, { label: words.projectSession, keys: [OPTION, '1…9'] }, { label: words.command, keys: ['/'] },
       { action: 'threadSearch' }, { label: words.interrupt, keys: ['esc'] }, { label: words.openAlone, keys: [SHIFT, words.click] }, { label: words.openBeside, keys: [MODIFIER, words.click] },
+      { action: 'renameSession' }, { action: 'pinSession' }, { action: 'restSession' }, { action: 'closeSession' },
       { label: words.closeTab, keys: IS_MAC ? ['fn', '⌫'] : [words.deleteKey] },
     ]],
-    [words.groups.windows, [{ action: 'windowLeft' }, { action: 'windowRight' }, { action: 'windowZoom' }, { label: words.move, keys: [OPTION, words.drag] }, { label: words.magnets, keys: [MODIFIER] }]],
+    [words.groups.windows, [{ action: 'changes' }, { action: 'files' }, { action: 'browser' }, { action: 'windowLeft' }, { action: 'windowRight' }, { action: 'windowZoom' }, { label: words.move, keys: [OPTION, words.drag] }, { label: words.magnets, keys: [MODIFIER] }]],
   ];
 
   const kbds = (keys: readonly string[]) => keys.map((key) => <kbd key={key} className="cp-kbd">{key}</kbd>);

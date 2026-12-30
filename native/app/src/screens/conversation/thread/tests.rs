@@ -5,6 +5,7 @@ use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
 use snowkite_core::net::link::{self, Link, News};
 use snowkite_core::protocol;
+use snowkite_core::words::t;
 
 type Window = Runtime<Snowkite>;
 

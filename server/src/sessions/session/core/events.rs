@@ -97,6 +97,9 @@ impl Session {
             self.set().conversation_gone = true;
             return;
         }
+        if self.hear_lifecycle(&message) {
+            return;
+        }
         let message = Value::Object(message);
         // nothing is called back while the line is read, so what it says may use the reader again
         let handled = normalizer.borrow_mut().handle(&Reader(self), &message);

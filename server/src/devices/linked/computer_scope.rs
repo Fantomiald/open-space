@@ -37,6 +37,7 @@ const MESSAGES: &[&str] = &[
     "secrets",
     "interrupt",
     "unqueue",
+    "forgetAllowed",
     "sendNow",
     "resumeNow",
     "limitAnswer",

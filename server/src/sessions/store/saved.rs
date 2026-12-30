@@ -512,6 +512,7 @@ fn parse_queue(raw: &Value) -> Option<Vec<QueuedMessage>> {
                 kept_files,
                 sender: parse_sender(&item["sender"]),
                 held: item["held"] == true,
+                steering: false,
             })
         })
         .collect();

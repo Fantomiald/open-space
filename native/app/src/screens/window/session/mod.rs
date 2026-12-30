@@ -38,7 +38,7 @@ mod tabs;
 mod tools;
 
 pub use chips::chips;
-pub use head::{last_there, machine_words, search_keys};
+pub use head::{last_there, machine_words, search_keys, write_name};
 pub use leave::leave;
 
 #[cfg(test)]
@@ -510,12 +510,6 @@ pub fn room_tabs(app: &Snowkite, lead: &Session, split: bool, several: bool, wid
     tabs::bar(app, &shown, width)
 }
 
-/// What is under the conversation is no wider than its lines, and in the middle as they are.
-fn under_thread(app: &Snowkite, content: El) -> El {
-    let most = app.look.choice().thread_width + 2.0 * sizes::SPACE_4;
-    col().w_full().items_center().child(col().w_full().max_w(most).child(content))
-}
-
 /// The conversation, or the panel in its place, and the panel beside it. The elements around the conversation are the
 /// same whatever is beside: a list that moved in the tree would be a new one, back at its end.
 fn body(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
@@ -545,14 +539,9 @@ fn body(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
         .then(|| col().key("code").absolute(0.0, 0.0).w_full().h_full().fill(theme.colors.work).child(git::code::GitCode::of(app, id, cx)));
     let content = col().w_full().grow(1.0).min_h(0.0).child(content);
     let content = if code.is_some() { content.inert().a11y_hidden() } else { content };
-    let mut talk = col()
-        .h_full()
-        .min_w(0.0)
-        .child(col().w_full().children(back))
-        .child(col().w_full().grow(1.0).min_h(0.0).child(content).children(code))
-        .child(blocks::aside(app, id, cx))
-        .child(col().w_full().children(machine_away_line(&format!("away-{id}"), shown.session, &app.state.store, theme).map(|line| row().w_full().px(sizes::SPACE_4).child(line))))
-        .child(under_thread(app, questions::Questions::of(app, id, cx)));
+    let mut talk =
+        col().h_full().min_w(0.0).child(col().w_full().children(back)).child(col().w_full().grow(1.0).min_h(0.0).child(content).children(code)).child(blocks::aside(app, id, cx));
+    let asked = (!shown.session.permissions.is_empty()).then(|| questions::Questions::of(app, id, cx));
     // the view of the Mac's apps holds the card itself
     let computer = shown.view != PanelView::Computer && app.state.workspace.computers.all().get(id).is_some_and(|computer| computer.card.is_some());
     let computer = computer.then(|| computer::card(app, id, cx));

@@ -10,7 +10,7 @@ use tokio::sync::oneshot;
 
 use crate::agents::specs::labels::agent_label;
 use crate::agents::specs::limit_question::random_id;
-use crate::base::json::{Json, Value, as_json};
+use crate::base::json::{Json, Value, as_array, as_json};
 use crate::base::text;
 use crate::claude::process::{ElicitationAnswer, PermissionAnswer};
 use crate::claude::stream::diffs::{WholeRequest, whole_change};
@@ -348,6 +348,7 @@ impl Session {
     pub fn interrupt(&self) {
         let working = matches!(self.get().context, shared::types::SessionState::Work | shared::types::SessionState::Perm);
         let Some(process) = self.live().filter(|_| working) else { return };
+        self.recall_steered();
         self.set().interrupted = true;
         process.interrupt();
     }
