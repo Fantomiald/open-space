@@ -83,6 +83,12 @@ pub enum ClientMessage {
         session_id: String,
         request_id: String,
         decision: PermissionDecision,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+    },
+    ForgetAllowed {
+        session_id: String,
+        rule: String,
     },
     /// question text -> chosen labels or the user's own words
     Reply {

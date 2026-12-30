@@ -354,7 +354,7 @@ impl Inner {
     }
 
     fn answer(&self, device_id: &str, session_id: &str, request_id: &str, address: &str, decision: PermissionDecision) -> bool {
-        let message = ClientMessage::Answer { session_id: session_id.to_owned(), request_id: request_id.to_owned(), decision: decision.clone() };
+        let message = ClientMessage::Answer { session_id: session_id.to_owned(), request_id: request_id.to_owned(), decision: decision.clone(), reason: None };
         let permissions = self.hub.settings.borrow().preferences.device_permissions.clone();
         let pairing = self.linked.pairing().map(|pairing| pairing.kind);
         if !device_may(&message, &permissions, pairing.as_ref()) {

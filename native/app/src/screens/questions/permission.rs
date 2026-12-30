@@ -1,13 +1,14 @@
 //! A tool call waiting for yes, no or always, with the exact command, path or change it is about.
 
-use rune::{Color, El, ScrollPos, ScrollSpec, Shadow, Span, TextStyle, Tx, col, el, rich, row, text};
+use rune::{Color, El, Key, ScrollPos, ScrollSpec, Shadow, Span, TextEdit, TextStyle, Tx, col, el, rich, row, text};
+use rune_kit::headless::text_field::TextField;
 use rune_kit::syntax::{Highlighter, Paint, Syntax, lang_for_path};
 use snowkite_core::protocol::{FileDiff, PermissionDecision, PermissionPrompt, Session};
 use snowkite_core::state::list::labels::permission_title;
 use snowkite_core::state::thread::diff::{DiffHunk, EditRow, Kind, edit_rows};
 use snowkite_core::words::t;
 
-use super::{asked, asked_mut, decide, held, key, on, words};
+use super::{asked, asked_mut, decide, held, key, lens_of, on, refuse, words};
 use crate::Snowkite;
 use crate::kit::{Button, Tone};
 use crate::screens::shared::marks::session_pin;
@@ -80,6 +81,13 @@ pub(super) fn prompt(app: &Snowkite, session: &Session, prompt: &PermissionPromp
     let scope = prompt.always.as_ref().filter(|rules| prompt.can_always && !rules.is_empty()).map(|rules| (said.always_scope)(rules));
     let always = prompt.can_always.then(|| button("always", said.always, PermissionDecision::Always).tone(Tone::Quiet).help(scope.clone().unwrap_or(said.always_title.to_owned())));
     let buttons = [button("allow", said.yes, PermissionDecision::Allow).tone(Tone::Primary), button("deny", said.no, PermissionDecision::Deny)];
+    let opens = format!("{base}-why");
+    let why = Button::new(format!("{base}-because"), said.no_because).tone(Tone::Quiet).disabled(off).on_press(on(id, request, move |app, id, request, tx| {
+        if let Some(asked) = asked_mut(app, id, request) {
+            asked.why = Some(TextEdit::default());
+            tx.focus_when_shown(opens.clone(), false);
+        }
+    }));
     padded(col().key(base.clone()).w_full(), in_card)
         .role("group")
         .label((said.label)(title))
@@ -90,8 +98,49 @@ pub(super) fn prompt(app: &Snowkite, session: &Session, prompt: &PermissionPromp
         .children(
             asked(app, id, request).filter(|asked| in_card && asked.below > 0).map(|asked| words((said.lines_below)(asked.below as f64), sizes::CAPTION, c.text_muted).mt(6.0)),
         )
-        .child(actions(buttons.into_iter().chain(always).map(|button| button.build(theme))).mt(10.0))
+        .child(match asked(app, id, request).and_then(|asked| asked.why.as_ref()) {
+            Some(why) => because(id, request, why, off, theme).mt(10.0),
+            None => actions(buttons.into_iter().chain(always).chain([why]).map(|button| button.build(theme))).mt(10.0),
+        })
         .children(scope.map(|scope| words(scope, sizes::CAPTION, c.text_muted).mt(6.0)))
+}
+
+fn because(id: &str, request: &str, why: &TextEdit, off: bool, theme: &Theme) -> El {
+    let c = &theme.colors;
+    let said = &t().composer.permission;
+    let base = key(id);
+    let (of, about) = (id.to_owned(), request.to_owned());
+    let close = on(id, request, |app, id, request, _| {
+        if let Some(asked) = asked_mut(app, id, request) {
+            asked.why = None;
+        }
+    });
+    let escapes = on(id, request, |app, id, request, _| {
+        if let Some(asked) = asked_mut(app, id, request) {
+            asked.why = None;
+        }
+    });
+    let input = TextField::input(why, sizes::BODY)
+        .key(format!("{base}-why"))
+        .label(said.why)
+        .placeholder(said.why, c.text_faint)
+        .on_edit_opt(lens_of(move |app| asked_mut(app, &of, &about)?.why.as_mut()))
+        .on_submit(on(id, request, refuse))
+        .build()
+        .color(c.text)
+        .no_focus_ring();
+    let field = row().h(sizes::HEIGHT).flex_basis(192.0).grow(1.0).min_w(0.0).px(10.0).items_center().radius(sizes::RADIUS_SM).fill(c.shade_1).border(1.0, c.tint_3);
+    let field = field.focus_within_ring(1.0, -1.0, c.accent.alpha(0.6)).child(input.grow(1.0).min_w(0.0));
+    let field = field.on_key_preview(move |app: &mut Snowkite, event, tx| {
+        let leaves = event.key == Key::Escape;
+        if leaves {
+            escapes(app, tx);
+        }
+        leaves
+    });
+    let deny = Button::new(format!("{base}-why-deny"), said.no).tone(Tone::Primary).disabled(off).on_press(on(id, request, refuse));
+    let cancel = Button::new(format!("{base}-why-cancel"), said.why_cancel).on_press(close);
+    actions([field, deny.build(theme), cancel.build(theme)])
 }
 
 /// Counts the lines of a command that are still to be scrolled to.

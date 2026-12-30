@@ -114,6 +114,8 @@ pub enum OfficeEvent {
         allow: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         cancelled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
     },
     End {
         ok: bool,

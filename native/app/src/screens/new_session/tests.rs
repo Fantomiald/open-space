@@ -409,6 +409,8 @@ fn an_agent_is_asked_with_its_own_model_and_options() {
     let mut desk = Desk::new(hello(json!({ "workerStatus": signed })));
     desk.hears(old());
     desk.click("launcher-resume-c1");
+    desk.act(|app, _| tune(app, Tuned::Provider("kimi".into())));
+    assert!(desk.says("which cannot resume one"), "the list gives way to why");
     desk.act(|app, _| tune(app, Tuned::Provider("codex".into())));
     assert!(desk.says("which cannot resume one"), "the list gives way to why");
     desk.act(|app, _| {

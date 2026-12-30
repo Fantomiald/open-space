@@ -224,7 +224,8 @@ impl ProcessHandle for Fake {
     fn answer_permission(&self, request_id: &str, answer: PermissionAnswer) {
         let answer = match answer {
             PermissionAnswer::Allow { input, updates } => json!({ "allow": true, "input": input, "updates": updates }),
-            PermissionAnswer::Deny => json!({ "allow": false }),
+            PermissionAnswer::Deny { reason: None } => json!({ "allow": false }),
+            PermissionAnswer::Deny { reason: Some(reason) } => json!({ "allow": false, "reason": reason }),
         };
         self.0.answers.borrow_mut().push(json!({ "requestId": request_id, "answer": answer }));
     }

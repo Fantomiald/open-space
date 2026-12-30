@@ -123,13 +123,17 @@ impl Session {
             // the command that asked may be gone
             let _ = given.send(None);
         } else {
-            process.answer_permission(request_id, PermissionAnswer::Deny);
+            process.answer_permission(request_id, PermissionAnswer::Deny { reason: None });
         }
         self.settle(request_id, false, false);
     }
 
-    /// Removes one request (answered or withdrawn) and records how it ended.
     pub(crate) fn settle(&self, request_id: &str, allow: bool, cancelled: bool) {
+        self.settle_because(request_id, allow, cancelled, None);
+    }
+
+    /// Removes one request (answered or withdrawn) and records how it ended.
+    fn settle_because(&self, request_id: &str, allow: bool, cancelled: bool, reason: Option<String>) {
         let (gone, remaining): (Vec<_>, usize) = {
             let mut inner = self.set();
             inner.request_timers.remove(request_id);
@@ -144,7 +148,7 @@ impl Session {
                 let _ = given.send(None);
             }
         }
-        self.record(OfficeEvent::AskDone { request_id: request_id.to_owned(), allow, cancelled: cancelled.then_some(true) });
+        self.record(OfficeEvent::AskDone { request_id: request_id.to_owned(), allow, cancelled: cancelled.then_some(true), reason });
         self.apply(MachineInput::PermissionResolved { remaining }, None);
     }
 
@@ -156,7 +160,7 @@ impl Session {
             std::mem::take(&mut inner.requests)
         };
         for (request_id, request) in requests {
-            self.record(OfficeEvent::AskDone { request_id, allow: false, cancelled: Some(true) });
+            self.record(OfficeEvent::AskDone { request_id, allow: false, cancelled: Some(true), reason: None });
             if let Some(given) = request.given {
                 let _ = given.send(None);
             }
@@ -258,10 +262,16 @@ impl Session {
     }
 
     pub fn answer(&self, request_id: &str, decision: &PermissionDecision) -> Result<(), String> {
+        self.answer_because(request_id, decision, None)
+    }
+
+    pub fn answer_because(&self, request_id: &str, decision: &PermissionDecision, reason: Option<String>) -> Result<(), String> {
         let gone = || st().sessions.request_gone.to_owned();
         let process = self.live().ok_or_else(gone)?;
         // anything but a yes is a no
         let allow = matches!(decision, PermissionDecision::Allow | PermissionDecision::Always);
+        let reason = reason.filter(|_| !allow);
+        let mut told = false;
         let (questions, elicitation, keys, command) = {
             let inner = self.get();
             let (_, request) = inner.requests.iter().find(|(id, _)| id == request_id).ok_or_else(gone)?;
@@ -283,7 +293,8 @@ impl Session {
                 let _ = given.send(allow.then(Vec::new));
             }
         } else if !allow {
-            process.answer_permission(request_id, PermissionAnswer::Deny);
+            told = self.get().info.provider.is_none();
+            process.answer_permission(request_id, PermissionAnswer::Deny { reason: reason.clone() });
         } else {
             let (input, updates) = {
                 let inner = self.get();

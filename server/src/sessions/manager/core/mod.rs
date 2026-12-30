@@ -529,6 +529,15 @@ impl SessionManager {
         self.session(id)?.answer(request_id, decision)
     }
 
+    pub fn answer_because(&self, id: &str, request_id: &str, decision: &PermissionDecision, reason: Option<String>) -> Result<(), String> {
+        self.session(id)?.answer_because(request_id, decision, reason)
+    }
+
+    pub fn forget_allowed(&self, id: &str, rule: &str) -> Result<(), String> {
+        self.session(id)?.forget_allowed(rule);
+        Ok(())
+    }
+
     pub fn whole_request(&self, id: &str, request_id: &str) -> Option<WholeRequest> {
         self.get(id)?.whole_request(request_id)
     }

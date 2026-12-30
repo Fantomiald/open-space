@@ -75,7 +75,7 @@ export type OfficeEvent =
   | { k: 'leave'; who: string; ok: boolean; tokens: number; tools: number; ms: number; failure?: ImageFailure }
   /** questions = an AskUserQuestion call, answered with a reply instead of yes/no */
   | { k: 'ask'; who: string; requestId: string; tool: string; detail: string; canAlways: boolean; callId?: string; always?: string[]; questions?: Question[]; secrets?: string[]; keys?: KeysCard; declinable?: boolean; diff?: FileDiff; reason?: string; cause?: string }
-  | { k: 'ask_done'; requestId: string; allow: boolean; cancelled?: boolean }
+  | { k: 'ask_done'; requestId: string; allow: boolean; cancelled?: boolean; reason?: string }
   /** a turn ended */
   | { k: 'end'; ok: boolean; text: string; ms: number; stopped?: boolean }
   | { k: 'error'; message: string }

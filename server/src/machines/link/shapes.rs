@@ -307,7 +307,7 @@ fn event(reading: &mut Reading, raw: &Value) -> Option<Value> {
     const REPORT: Shape = event!(("who", Must, Str), ("text", Must, Str), ("provider", May, CLI));
     const LEAVE: Shape = event!(("who", Must, Str), ("ok", Must, Bool), ("tokens", Must, Num), ("tools", Must, Num), ("ms", Must, Num), ("failure", May, FAILURE));
     const ASK: Shape = ask!(("k", Must, Str), ("callId", May, Str));
-    const ASK_DONE: Shape = event!(("requestId", Must, Str), ("allow", Must, Bool), ("cancelled", May, Bool));
+    const ASK_DONE: Shape = event!(("requestId", Must, Str), ("allow", Must, Bool), ("cancelled", May, Bool), ("reason", May, Str));
     const END: Shape = event!(("ok", Must, Bool), ("text", Must, Str), ("ms", Must, Num), ("stopped", May, Bool));
     const ERROR: Shape = event!(("message", Must, Str));
     const PEER: Shape = event!(("from", Must, Str), ("text", Must, Str), ("subagent", May, Str));

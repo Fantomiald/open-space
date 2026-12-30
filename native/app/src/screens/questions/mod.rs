@@ -62,6 +62,7 @@ struct Asked {
     below: usize,
     /// the saved keys left out
     skipped: BTreeSet<String>,
+    why: Option<TextEdit>,
 }
 
 impl Place for Questions {
@@ -210,6 +211,11 @@ fn give(app: &mut Snowkite, id: &str, request: &str, tx: &mut Tx, send: impl FnO
 
 fn decide(app: &mut Snowkite, id: &str, request: &str, decision: PermissionDecision, tx: &mut Tx) {
     give(app, id, request, tx, |desk| desk.answer_permission(id, request, decision, now()));
+}
+
+fn refuse(app: &mut Snowkite, id: &str, request: &str, tx: &mut Tx) {
+    let why = asked(app, id, request).and_then(|asked| asked.why.as_ref()).map(|why| js::head(js::trim(&why.text), MAX_REASON)).filter(|why| !why.is_empty());
+    give(app, id, request, tx, |desk| desk.answer_because(id, request, PermissionDecision::Deny, why, now()));
 }
 
 /// What a button does with the request it was drawn for.

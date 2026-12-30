@@ -233,7 +233,7 @@ impl Area for Sessions {
                     _ => manager.send_typed(&session_id, &text, images, files)?,
                 }
             }
-            M::Answer { session_id, request_id, decision } => {
+            M::Answer { session_id, request_id, decision, reason } => {
                 // the yes to the Mac's apps counts only when clicked at this computer
                 let at_the_mac = from.page.is_master() && decision == PermissionDecision::Allow;
                 let asks_mac_apps = at_the_mac
@@ -244,7 +244,7 @@ impl Area for Sessions {
                 if asks_mac_apps && let Some(app) = self.hub.app() {
                     app.computer.agreed_here(&session_id);
                 }
-                manager.answer(&session_id, &request_id, &decision)?;
+                manager.answer_because(&session_id, &request_id, &decision, reason)?;
             }
             M::Reply { session_id, request_id, answers } => {
                 let answers = serde_json::to_value(&answers).ok().and_then(|value| value.as_object().cloned()).unwrap_or_default();

@@ -172,6 +172,7 @@ const Item = memo(function Item({ item, sessionId, speaker, last, openAgent, onV
             {item.detail && <code className="cp-act__target">{item.detail}</code>}
             <span className="cp-act__result cp-feed__flag">{(item.question ? t.session.feed.questionStatus : t.session.feed.permissionStatus)[item.status]}</span>
           </div>
+          {item.reason && <p className="cp-feed__reason">{item.reason}</p>}
         </li>
       );
     case 'peer':

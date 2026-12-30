@@ -163,6 +163,7 @@ pub struct Permission {
     /// an AskUserQuestion call: allowed means answered
     pub question: bool,
     pub status: PermissionStatus,
+    pub reason: Option<String>,
 }
 
 /// A command the user ran with "!": `code` is none while it runs, or when it was stopped.
@@ -354,6 +355,7 @@ impl Feed {
                     agent: agent(who),
                     question: questions.is_some(),
                     status: PermissionStatus::Pending,
+                    reason: None,
                 };
                 let mut waiting = None;
                 if let Some(call_id) = call_id.as_ref().filter(|_| questions.is_none()) {
@@ -367,10 +369,11 @@ impl Feed {
                 self.permissions.insert(request_id.clone(), added);
                 Some(waiting.map_or(added, |waiting| waiting.min(added)))
             }
-            Event::AskDone { request_id, allow, cancelled } => {
+            Event::AskDone { request_id, allow, cancelled, reason } => {
                 let &at = self.permissions.get(request_id)?;
                 let Kind::Permission(permission) = &mut self.items[at].kind else { return None };
                 let cancelled = cancelled.unwrap_or(false);
+                permission.reason.clone_from(reason);
                 permission.status = if cancelled {
                     PermissionStatus::Cancelled
                 } else if *allow {

@@ -45,7 +45,7 @@ pub struct ProcessHandlers {
 
 pub enum PermissionAnswer {
     Allow { input: Json, updates: Vec<Value> },
-    Deny,
+    Deny { reason: Option<String> },
 }
 
 /// The user's answer to an MCP server's elicitation, as the server receives it.
@@ -277,7 +277,8 @@ impl ProcessHandle for ClaudeProcess {
         let response = match answer {
             PermissionAnswer::Allow { input, updates } if updates.is_empty() => json!({ "behavior": "allow", "updatedInput": input }),
             PermissionAnswer::Allow { input, updates } => json!({ "behavior": "allow", "updatedInput": input, "updatedPermissions": updates }),
-            PermissionAnswer::Deny => json!({ "behavior": "deny", "message": "The user denied this action. Do something else, or ask them." }),
+            PermissionAnswer::Deny { reason: None } => json!({ "behavior": "deny", "message": "The user denied this action. Do something else, or ask them." }),
+            PermissionAnswer::Deny { reason: Some(reason) } => json!({ "behavior": "deny", "message": format!("The user denied this action and says why: {reason}") }),
         };
         self.respond(json!({ "subtype": "success", "request_id": request_id, "response": response }));
     }
@@ -540,7 +541,7 @@ mod tests {
                 assert!(handle.send("", std::slice::from_ref(&image)));
                 handle.answer_permission("p1", PermissionAnswer::Allow { input: object(json!({ "command": "ls" })), updates: vec![json!({ "type": "addRules" })] });
                 handle.answer_permission("p2", PermissionAnswer::Allow { input: Json::new(), updates: Vec::new() });
-                handle.answer_permission("p3", PermissionAnswer::Deny);
+                handle.answer_permission("p3", PermissionAnswer::Deny { reason: None });
                 handle.answer_elicitation("e1", ElicitationAnswer::Accept { content: object(json!({ "name": "Ada" })) });
                 handle.answer_elicitation("e2", ElicitationAnswer::Decline);
                 handle.refuse_control("r1");

@@ -160,6 +160,7 @@ pub enum Event {
         #[serde(default)]
         allow: bool,
         cancelled: Option<bool>,
+        reason: Option<String>,
     },
     End {
         #[serde(default)]

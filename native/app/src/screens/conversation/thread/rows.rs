@@ -221,7 +221,7 @@ fn item_pieces(app: &Snowkite, spot: &Spot, item: &Item, key: String) -> Vec<Pie
         Kind::Permission(asked) => {
             let title = if asked.question { feed.question } else { permission_title(&asked.tool) };
             let title = author_name(asked.author.as_deref()).map_or_else(|| title.to_owned(), |author| format!("{author} · {title}"));
-            vec![words(title), words(asked.detail.replace('\n', " ")), words(answered(asked))]
+            vec![words(title), words(asked.detail.replace('\n', " ")), words(answered(asked)), words(asked.reason.clone().unwrap_or_default())]
         }
         Kind::Peer { text, subagent: Some((_, name)), .. } => {
             let first = if is_open(app, spot, item.id) { none() } else { words(text.lines().next().unwrap_or_default()) };
@@ -719,7 +719,9 @@ fn drawn_item(pen: &Pen, key: &str, item: &Item, cx: &mut Cx<Snowkite>) -> El {
             } else {
                 line
             };
-            article((0..3).map(|at| pen.said(at)).filter(|said| !said.is_empty()).collect::<Vec<_>>().join(" ")).child(line)
+            let why = pen.words(3).map(|why| why.font(sizes::BODY).color(c.text_secondary).selectable(true).wrap_anywhere().w_full());
+            let why = why.map(|why| col().w_full().pl(24.0).pt(sizes::SPACE_1).child(why));
+            article((0..4).map(|at| pen.said(at)).filter(|said| !said.is_empty()).collect::<Vec<_>>().join(" ")).child(line).children(why)
         }
         Kind::Peer { subagent, .. } => {
             let radius = sizes::RADIUS_LG;

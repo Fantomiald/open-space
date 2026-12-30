@@ -130,6 +130,7 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
       case 'ask_done': {
         const item = permissions.get(ev.requestId);
         if (item) item.status = ev.cancelled ? 'cancelled' : ev.allow ? 'allowed' : 'denied';
+        if (item && ev.reason) item.reason = ev.reason;
         if (item?.callId && ev.allow && !ev.cancelled) {
           asking.delete(item.callId);
           const call = tools.get(item.callId);

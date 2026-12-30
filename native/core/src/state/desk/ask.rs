@@ -137,7 +137,11 @@ impl Click<'_> {
     }
 
     pub fn answer_permission(&mut self, session: &str, request: &str, decision: PermissionDecision, now: f64) -> bool {
-        let sent = self.may_answer(now) && self.send(&ClientMessage::Answer { session_id: session.to_owned(), request_id: request.to_owned(), decision });
+        self.answer_because(session, request, decision, None, now)
+    }
+
+    pub fn answer_because(&mut self, session: &str, request: &str, decision: PermissionDecision, reason: Option<String>, now: f64) -> bool {
+        let sent = self.may_answer(now) && self.send(&ClientMessage::Answer { session_id: session.to_owned(), request_id: request.to_owned(), decision, reason });
         self.answered(session, sent, now)
     }
 
