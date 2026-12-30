@@ -373,6 +373,22 @@ fn items(app: &Snowkite, id: &str) -> MenuItems {
     menu
 }
 
+#[cfg(test)]
+thread_local!(pub(super) static MAC: std::cell::Cell<bool> = const { std::cell::Cell::new(cfg!(target_os = "macos")) });
+
+fn on_mac() -> bool {
+    #[cfg(test)]
+    return MAC.get();
+    #[cfg(not(test))]
+    cfg!(target_os = "macos")
+}
+
+/// How much of a tile's corner shows while the tile is not pointed at. Outside macOS the page's view is a window of
+/// its own that keeps the pointer, so the tile is never told: the corner is always there.
+fn corner_rest(mac: bool) -> f32 {
+    if mac { 0.0 } else { 1.0 }
+}
+
 fn tile(app: &Snowkite, scene: &Scene, of: &Mod, at: &TileBox, cx: &mut Cx<Snowkite>) -> El {
     let (theme, words) = (&app.look.theme, &t().mods);
     let c = &theme.colors;
@@ -398,7 +414,8 @@ fn tile(app: &Snowkite, scene: &Scene, of: &Mod, at: &TileBox, cx: &mut Cx<Snowk
         let grip = icons::sized(icons::grip(), sizes::ICON_MD).color(c.text_muted).rotate(-std::f32::consts::FRAC_PI_4);
         let held = id.to_owned();
         let corner = row().key(format!("tile-{id}-corner")).pin(None, None, Some(3.0), Some(3.0)).size(20.0, 20.0).center().radius(sizes::RADIUS_SM).fill(c.work);
-        let corner = corner.group_opacity(if carried { 1.0 } else { 0.0 }, 1.0).cursor(Cursor::ResizeNwse).help(words.dashboards.resize).a11y_hidden().child(grip);
+        let corner =
+            corner.group_opacity(if carried { 1.0 } else { corner_rest(on_mac()) }, 1.0).cursor(Cursor::ResizeNwse).help(words.dashboards.resize).a11y_hidden().child(grip);
         tile = tile.child(corner.on_drag(move |app: &mut Snowkite, drag: &mut Drag, tx| hold(app, &held, true, drag, tx)));
     }
     if of.draft {
