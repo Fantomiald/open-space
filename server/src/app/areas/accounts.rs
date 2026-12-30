@@ -1081,6 +1081,13 @@ impl Accounts {
         }
     }
 
+    /// A root that was not saved before has to be a folder here. One saved already stays: a disk can be unplugged.
+    fn roots_are_folders(&self, roots: Option<&[String]>) -> Result<(), String> {
+        let settings = self.hub.settings.borrow();
+        let wrong = roots.into_iter().flatten().find(|root| !settings.preferences.roots.contains(root) && !Path::new(root).is_dir());
+        wrong.map_or(Ok(()), |root| Err((st().files.not_folder)(root)))
+    }
+
     /// Changes settings already checked, and tells every page.
     pub async fn apply_preferences(&self, mut changes: PartialPreferences) -> Result<(), String> {
         let default_before = self.default_account();
@@ -1094,6 +1101,7 @@ impl Accounts {
         if self.hub.config().roots_locked {
             changes.roots = None;
         }
+        self.roots_are_folders(changes.roots.as_deref())?;
         if changes.default_account.as_ref().is_some_and(|id| !self.center.store.borrow().has(id)) {
             changes.default_account = None;
         }
@@ -1652,6 +1660,7 @@ impl Area for Accounts {
                 if self.hub.config().roots_locked {
                     changes.roots = None;
                 }
+                self.roots_are_folders(changes.roots.as_deref())?;
                 self.hub.settings.borrow_mut().update(changes, Some(true)).map_err(|error| error.to_string())?;
                 let crew = self.hub.crew.borrow().list();
                 self.hub.broadcast(OwnMessage::Crew { crew });
@@ -2397,6 +2406,42 @@ mod tests {
                 assert_eq!(roots.last(), Some(&crate::files::guard::paths::real_path(&chosen).unwrap()));
                 app.accounts.apply_preferences(change(String::new())).await.unwrap();
                 assert_eq!(app.hub.config().own_roots.len(), own);
+            })
+            .await;
+    }
+
+    /// a folder chosen has to be there, one saved before may have been unplugged since
+    #[tokio::test]
+    async fn a_folder_that_is_not_there_is_not_taken_for_a_root() {
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let app = crate::app::tests::app(folder.path());
+                let (from, _screen) = asker(&app).await;
+                let path = |name: &str| folder.path().join(name).to_string_lossy().into_owned();
+                let onboard = |roots: Vec<String>| {
+                    let mut preferences = app.hub.settings.borrow().preferences.clone();
+                    preferences.roots = roots;
+                    ClientMessage::Onboard { preferences: Box::new(preferences) }
+                };
+                let saved = || std::fs::read_to_string(app.hub.config().data_dir.join("settings.json")).ok();
+                std::fs::write(path("file"), "").unwrap();
+                let before = (saved(), app.hub.settings.borrow().preferences.roots.clone());
+                for wrong in [path("missing"), path("file")] {
+                    let why = app.accounts.handle(onboard(vec![wrong.clone()]), &from).await.expect_err("refused");
+                    assert!(why.contains(&wrong), "{why}");
+                    let why = app.accounts.handle(changes(serde_json::json!({ "roots": [wrong.clone()] })), &from).await.expect_err("refused");
+                    assert!(why.contains(&wrong), "{why}");
+                }
+                assert_eq!((saved(), app.hub.settings.borrow().preferences.roots.clone()), before);
+                assert!(!app.hub.settings.borrow().onboarded);
+                // saved while it was there, then gone
+                std::fs::create_dir(path("unplugged")).unwrap();
+                std::fs::create_dir(path("new")).unwrap();
+                app.accounts.handle(onboard(vec![path("unplugged")]), &from).await.unwrap();
+                std::fs::remove_dir(path("unplugged")).unwrap();
+                app.accounts.handle(changes(serde_json::json!({ "roots": [path("unplugged"), path("new")] })), &from).await.unwrap();
+                assert_eq!(app.hub.settings.borrow().preferences.roots, [path("unplugged"), path("new")]);
             })
             .await;
     }

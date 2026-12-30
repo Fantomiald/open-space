@@ -493,6 +493,7 @@ pub static FR: ServerDictionary = ServerDictionary {
         not_utf8: "Ce fichier n’est pas en UTF-8: l’enregistrer ici abîmerait ses accents. Rien n’a été changé.",
         too_big: "Ce fichier est trop long pour l’éditeur (2 Mo au plus).",
         outside: "Le dossier de cette session n’est plus dans les dossiers autorisés.",
+        not_folder: |path| format!("{path} n’est pas un dossier de cet ordinateur. Rien n’a été enregistré."),
     },
     journal: Journal {
         missing: |name| format!("La note {name} n’est plus dans le dossier du tableau."),
