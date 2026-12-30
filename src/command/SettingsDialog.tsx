@@ -11,6 +11,7 @@ import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
 import { INBOUND_POLICIES, WORKFLOW_SIZES, type ClaudeSettings, type ClaudeSwitch } from '../../shared/claude-settings.ts';
 import { BannerPicker } from './BannerPicker.tsx';
 import { StylePicker } from './StylePicker.tsx';
+import { PanelOpacityRow, useWallpaperPreview, WallpaperRow, WallpaperVersionRow } from './Wallpaper.tsx';
 import { BANNER_PLACES, CLEAN_WORKTREES_DAYS, GIT_MODELS, isBranchPrefix, isWorktreesFolder, MAX_BRANCH_PREFIX, SEND_KEYS, THREAD_SIZES, THREAD_WIDTHS } from '../../shared/app-preferences.ts';
 import { worktreeNames } from '../../shared/worktrees.ts';
 import { ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, EFFORTS, SESSION_LAYOUTS, QUIET_TABS_DAYS, THREAD_FONTS, IDLE_COMPACT_MINUTES, ISOLATE_MODES, PERMISSION_MODES, RUN_PERMISSION_MINUTES, TIME_FORMATS, GIT_STYLES, workerKey, workerModelKey, type Preferences } from '../../shared/protocol.ts';
@@ -86,7 +87,7 @@ const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group
     ['system', ['keepAwake', 'lidAwake', 'confirmQuit', 'terminalMode', ...(IS_WINDOWS ? ['terminal'] as const : [])]],
   ],
   office: [
-    ['theme', ['windowStyle']], ['text', ['threadFont', 'threadSize', 'threadWidth', 'terminalThread', 'timestamps', 'turnDuration', 'detailedActions']],
+    ['theme', ['windowStyle']], ['wallpaper', ['wallpaper', 'wallpaperVersion', 'panelOpacity']], ['text', ['threadFont', 'threadSize', 'threadWidth', 'terminalThread', 'timestamps', 'turnDuration', 'detailedActions']],
     ['openSessions', ['sessionLayout', 'tabsBySection', 'quietTabs', 'restoreTabs']], ['banner', ['aquarium', 'bannerPlace']], ['motion', ['reduceMotion']],
   ],
   sessions: [['defaults', ['model', 'effort', 'permissions', 'agentNote']], ['running', ['maxLive', 'resumeWork', 'keepCheckpoints', 'pipelineNews']]],
@@ -247,6 +248,7 @@ function SettingsEditor() {
   const sent = useRef(draft);
   const terminal = draft.terminal ?? 'cmd';
   const change = (changes: Partial<Preferences>) => setDraft((current) => ({ ...current, ...changes }));
+  useWallpaperPreview(draft);
 
   // the folders offered are the computer's business
   useEffect(() => { if (!limited) store().send({ t: 'suggestRoots' }); }, [store, limited]);
@@ -470,6 +472,9 @@ function SettingsEditor() {
           <StylePicker windowStyle={draft.windowStyle} customStyles={draft.customStyles ?? []} customStyleId={draft.customStyleId} styleOverrides={draft.styleOverrides ?? {}} onChange={change} />
         </Row>
       );
+      case 'wallpaper': return <WallpaperRow key={id} draft={draft} change={change} flash={flash} />;
+      case 'wallpaperVersion': return <WallpaperVersionRow key={id} draft={draft} change={change} flash={flash} />;
+      case 'panelOpacity': return <PanelOpacityRow key={id} draft={draft} change={change} flash={flash} />;
       case 'terminalThread': return (
         <Row key={id} id={id} flash={flash} icon={<TerminalIcon />} title={rows.terminalThread.title} hint={rows.terminalThread.hint}>
           <Switch checked={draft.terminalThread} onChange={(terminalThread) => change({ terminalThread })} label={rows.terminalThread.title} />

@@ -103,7 +103,7 @@ export interface ThemeColors {
   providers: Record<ProviderHue, string>; accounts: Record<AccountColor, string>;
 }
 
-export function themeColors(style: CustomStyle): ThemeColors {
+export function themeColors(style: CustomStyle, behind: string[] = []): ThemeColors {
   const more = style.more ?? {};
   const light = isLight(style);
   const work = more.work ?? style.surface;
@@ -113,7 +113,7 @@ export function themeColors(style: CustomStyle): ThemeColors {
   const field = more.field ?? (light ? work : mix(work, style.text, 0.04));
   const canvas = more.canvas ?? mix(work, floor, light ? 0.4 : 0.3);
   const node = more.node ?? (light ? mix(work, floor, 0.3) : mix(work, style.text, 0.025));
-  const surfaces = [floor, nav, work, head, field, canvas, node];
+  const surfaces = [floor, nav, work, head, field, canvas, node, ...behind];
   const text = readable(style.text, (tried) => [...surfaces, ...tintedOf(surfaces, tried)], RATIOS.text, light ? BLACK : WHITE);
   const secondary = readable(more.secondary ?? mix(text, style.muted, 0.45), surfaces, RATIOS.secondary, text);
   const tinted = tintedOf(surfaces, text);
@@ -125,13 +125,13 @@ export function themeColors(style: CustomStyle): ThemeColors {
   const tones = Object.fromEntries(TONE_KEYS.map((key) => {
     const wanted = more[key] ?? base[key];
     const softOf = (tone: string) => mix(work, tone, light ? 0.1 : 0.16);
-    const tone = readable(wanted, (tried) => [work, nav, field, softOf(tried), ...badgesOf([work, nav, field, node], tried)], RATIOS.tone, text);
+    const tone = readable(wanted, (tried) => [work, nav, field, ...behind, softOf(tried), ...badgesOf([work, nav, field, node, ...behind], tried)], RATIOS.tone, text);
     return [key, { tone, soft: softOf(tone) }];
   })) as ThemeColors['tones'];
   const hues = light ? LIGHT_PROVIDERS : DARK_PROVIDERS;
-  const providers = Object.fromEntries(PROVIDER_HUES.map((cli) => [cli, readable(hues[cli], (tried) => [work, nav, field, node, ...badgesOf([work, nav, node], tried)], RATIOS.tone, text)])) as ThemeColors['providers'];
+  const providers = Object.fromEntries(PROVIDER_HUES.map((cli) => [cli, readable(hues[cli], (tried) => [work, nav, field, node, ...behind, ...badgesOf([work, nav, node, ...behind], tried)], RATIOS.tone, text)])) as ThemeColors['providers'];
   const accountHues = light ? LIGHT_ACCOUNTS : DARK_ACCOUNTS;
-  const accounts = Object.fromEntries(ACCOUNT_COLORS.map((color) => [color, readable(accountHues[color], [work, nav, field, node], RATIOS.tone, text)])) as ThemeColors['accounts'];
+  const accounts = Object.fromEntries(ACCOUNT_COLORS.map((color) => [color, readable(accountHues[color], [work, nav, field, node, ...behind], RATIOS.tone, text)])) as ThemeColors['accounts'];
   return { accounts, light, floor, nav, work, head, field, canvas, node, border: style.border, line: mix(style.border, text, light ? 0.06 : 0.1), text, secondary, muted, faint, accent: style.accent, accentText, focus: more.focus ?? style.accent, tones, providers };
 }
 
@@ -146,8 +146,8 @@ export function shownColors(style: CustomStyle): Record<MoreStyleKey, string> {
   };
 }
 
-export function themeVariables(style: CustomStyle): Record<string, string> {
-  const c = themeColors(style);
+export function themeVariables(style: CustomStyle, behind: string[] = []): Record<string, string> {
+  const c = themeColors(style, behind);
   const t = c.tones;
   const shade = c.light ? '24 24 27' : '0 0 0';
   return {

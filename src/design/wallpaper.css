@@ -1,0 +1,59 @@
+.cp-walls { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); gap: 0.75rem 0.5rem; width: 100%; border-radius: var(--radius-md); }
+.cp-walls[data-over] { outline: 2px solid var(--color-accent); outline-offset: 6px; }
+.cp-walls .cp-style-option { width: 100%; }
+.cp-wall { background: var(--tint-1) center / cover; }
+.cp-wall[data-none] { background: linear-gradient(to top right, transparent calc(50% - 0.5px), var(--color-text-muted) calc(50% - 0.5px) calc(50% + 0.5px), transparent calc(50% + 0.5px)); }
+.cp-wall-option { position: relative; min-width: 0; }
+.cp-wall-option .cp-style-option__name > span { overflow: hidden; text-overflow: ellipsis; }
+.cp-wall-option__remove { position: absolute; top: 0.25rem; right: 0.25rem; display: grid; place-items: center; width: 1.25rem; height: 1.25rem; padding: 0; border: 0; border-radius: var(--radius-sm); background: var(--menu-solid); box-shadow: inset 0 0 0 1px var(--tint-3); color: var(--color-text); opacity: 0; cursor: pointer; }
+.cp-wall-option__remove .cp-icon { width: 0.75rem; height: 0.75rem; }
+.cp-wall-option:hover .cp-wall-option__remove, .cp-wall-option__remove:focus-visible { opacity: 1; }
+.cp-wall-add { position: relative; }
+.cp-wall-add[aria-busy] { opacity: 0.6; }
+.cp-app .cp-settings .cp-wall-add > input[type='file'] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.cp-wall-add:has(:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+
+.cp-opacity { display: flex; align-items: center; gap: 0.75rem; width: 15rem; }
+.cp-app .cp-settings .cp-opacity > input[type='range'] { flex: 1; min-width: 0; }
+.cp-app .cp-settings .cp-opacity > input[type='range']::-webkit-slider-runnable-track { background: linear-gradient(to right, var(--color-text-secondary) calc(var(--at) * 100%), var(--track) 0); }
+.cp-opacity > output { width: 2.75rem; text-align: right; font-size: var(--text-xs); font-variant-numeric: tabular-nums; color: var(--color-text-secondary); }
+
+:root[data-glass] .cp-app[data-mode='focus'][data-view] { --under: linear-gradient(transparent, transparent); --held: fixed; }
+:root[data-wallpaper] .cp-app[data-mode='focus'][data-view] {
+  --veiled: linear-gradient(color-mix(in srgb, var(--theme-floor) var(--veil), transparent) 0 0);
+  background: var(--veiled), var(--float-floor) var(--wallpaper) center / cover fixed;
+}
+:root[data-wallpaper][data-glass] .cp-app[data-mode='focus'][data-view] { --under: var(--veiled), var(--wallpaper-soft) center / cover var(--held); }
+@supports (background-image: -webkit-cross-fade(linear-gradient(red, red), linear-gradient(red, red), 50%)) {
+  :root[data-wallpaper][data-glass] .cp-app[data-mode='focus'][data-view] { --under: var(--veiled), -webkit-cross-fade(var(--wallpaper), var(--wallpaper-soft), var(--glass-soft)) center / cover var(--held); }
+}
+:root[data-glass] .cp-app[data-mode='focus'][data-view] {
+  --float-nav: color-mix(in srgb, var(--theme-nav) var(--glass-share), transparent);
+  --float-work: color-mix(in srgb, var(--theme-work) var(--glass-share), transparent);
+  --float-canvas: color-mix(in srgb, var(--theme-canvas) var(--glass-share), transparent);
+  --float-head: color-mix(in srgb, var(--tint-1) var(--glass-share), transparent);
+  --float-node: var(--tint-1);
+  --float-edge: color-mix(in srgb, var(--theme-edge) min(100%, calc(var(--glass-share) * 2)), transparent);
+  --float-nav-edge: var(--float-edge);
+  --nav-glass: linear-gradient(var(--float-nav) 0 0), var(--under);
+  --work-glass: linear-gradient(var(--float-work) 0 0), var(--under);
+  --float-nav-fill: var(--nav-glass);
+  --float-work-fill: var(--work-glass);
+}
+:root[data-glass] .cp-app[data-mode='focus'][data-view] > .cp-settings > .cp-settings__side { background: var(--nav-glass); }
+:root[data-glass] .cp-app[data-mode='focus'][data-view] > .cp-settings > .cp-settings__main { background: var(--work-glass); box-shadow: none; }
+:root[data-glass] .cp-app[data-mode='focus'][data-view] .cp-settings .cp-settings__main :is(.cp-prefs__card, .cp-prefs__group) { background: none; }
+:root[data-glass] .cp-app[data-mode='focus'][data-view] .cp-settings .cp-settings__head.cp-settings__head { background: linear-gradient(var(--float-work) 0 0), var(--under), var(--theme-floor); }
+:root[data-glass] .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail.cp-detail { box-shadow: none; }
+:root[data-glass] .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail .cp-composer.cp-composer { background: color-mix(in srgb, var(--theme-field) calc(45% + var(--glass-share) * 0.55), transparent); }
+:root[data-glass] .cp-app[data-mode='focus'][data-view] .cp-main .cp-feed__item[data-kind='user'] .cp-feed__text { background: color-mix(in srgb, var(--theme-field) calc(45% + var(--glass-share) * 0.55), transparent); }
+:root[data-glass] .cp-app[data-mode='focus'][data-view] :is(dialog, [popover], .cp-notice-card) { --float-nav: var(--theme-nav); --float-work: var(--theme-work); --float-canvas: var(--theme-canvas); --float-head: var(--theme-head); --float-node: var(--theme-node); --float-edge: var(--theme-edge); }
+:root[data-glass] .cp-app[data-mode='focus'][data-view] .cp-flow { --float-node: var(--theme-node); }
+:root[data-glass] .cp-app .cp-settings .cp-style-preview:is([data-empty], [data-none]) { border-color: var(--tint-4); }
+:root[data-glass] .cp-app[data-mode='focus'][data-view] .cp-stack__slot[data-floating] { --float-edge: var(--theme-line); }
+:root[data-glass] .cp-stack[data-placed='true'] > .cp-stack__slot:not([data-carried]) { translate: none; left: var(--x); top: var(--y); }
+@media (hover: none), (max-width: 640px) {
+  :root[data-wallpaper] .cp-app[data-mode='focus'][data-view] { --held: scroll; background-attachment: scroll; }
+  .cp-wall-option__remove { opacity: 1; }
+  .cp-opacity { width: 100%; }
+}

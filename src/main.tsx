@@ -25,6 +25,7 @@ import './design/messages.css';
 import './design/open-tabs.css';
 import './design/work-panel.css';
 import './design/session-list.css';
+import './design/wallpaper.css';
 import { App } from './App.tsx';
 import { ErrorBoundary } from './command/ErrorBoundary.tsx';
 import { OutApp } from './command/OutApp.tsx';
