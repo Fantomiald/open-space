@@ -648,3 +648,16 @@ fn what_is_pressed_shows_a_hand() {
     }
     assert!(bare.is_empty(), "{}", bare.join("\n"));
 }
+
+#[test]
+fn what_opens_over_a_page_is_over_the_strip_at_the_bottom() {
+    let mut bench = Bench::new(1440.0);
+    bench.rt.set_viewport((1440.0, 900.0), 1.0);
+    bench.hears(&hello(json!({ "preferences": { "aquarium": true, "bannerPlace": "bottom" } })));
+    bench.act(|desk| desk.open_settings(true, Some(SettingsSection::Office), None));
+    bench.click("color-bg");
+    let (picker, strip) = (bench.rect("color-bg-picker-content"), bench.rect("aquarium"));
+    assert!(picker[1] + picker[3] > strip[1], "the picker does not reach the strip");
+    let drawn = |bench: &Bench, rect: [f32; 4]| bench.rt.instances().iter().rposition(|one| one.rect == rect).expect("drawn");
+    assert!(drawn(&bench, picker) > drawn(&bench, strip), "the strip is drawn over the picker");
+}

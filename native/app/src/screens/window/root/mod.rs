@@ -191,7 +191,8 @@ fn frame(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let strip = banner::shown(app).filter(|_| !is_small(width)).map(|(_, place)| (place, el().w_full().px(sizes::GAP).child(Banner::view(app, cx))));
     match strip {
         Some((BannerPlace::Top, strip)) => whole.child(strip.pt(sizes::GAP)).child(body),
-        Some((_, strip)) => whole.child(body).child(strip.pb(sizes::GAP)),
+        // what opens in a page goes over the strip
+        Some((_, strip)) => whole.child(body.paint_order(1)).child(strip.pb(sizes::GAP)),
         None => whole.child(body),
     }
 }
