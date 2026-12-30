@@ -83,7 +83,9 @@ pub(super) fn head(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
         let (beside, quick) = if shown.several { (None, Some(status)) } else { (Some(status), None) };
         // the tab shown says its name to who sees it
         let heading = el().absolute(0.0, 0.0).size(1.0, 1.0).role("heading").label(display_name(&session.name, session.title.as_deref()));
-        rows = col().w_full().pl(8.0).pr(4.0).child(heading).child(bar.children(beside).child(controls(app, shown)));
+        // the tags too: in the bar while there is no line under it
+        let tags = (!said).then(|| rail::session_tags(app, id, cx));
+        rows = col().w_full().pl(8.0).pr(4.0).child(heading).child(bar.children(tags).children(beside).child(controls(app, shown)));
         under = said;
         if said {
             let first = first.mt(4.0).pl(4.0).pr(6.0).children(line.map(|line| line.shrink())).children(quick);
