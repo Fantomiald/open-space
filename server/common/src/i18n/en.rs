@@ -216,6 +216,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             )
         },
         files_moved_on: "(Note from Snowkite: the user went back in this conversation, but the files may have changed since you saw them. Read a file again before editing it.)\n\n",
+        still_pending: |lines| format!("(Note from Snowkite, still in \"To finish\": {lines}. Once settled, update set_pending.)\n\n"),
     },
     limit: Limit {
         resume: |crons| {

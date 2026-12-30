@@ -218,6 +218,7 @@ pub static FR: ServerDictionary = ServerDictionary {
             )
         },
         files_moved_on: "(Note de Snowkite: l’utilisateur est revenu en arrière dans cette conversation, mais les fichiers ont pu changer depuis ce que tu en as vu. Relis un fichier avant de le modifier.)\n\n",
+        still_pending: |lines| format!("(Note de Snowkite, encore dans « À finir »: {lines}. Si c’est réglé, mets set_pending à jour.)\n\n"),
     },
     limit: Limit {
         resume: |crons| {

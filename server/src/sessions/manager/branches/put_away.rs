@@ -58,6 +58,7 @@ impl SessionManager {
         }
         self.move_transcripts(&info, &info.cwd, home).await;
         session.relocate(home, None)?;
+        self.refresh_git(&info.id);
         session.announce(OfficeEvent::Branch { what, branch: branch.clone(), base: base.clone(), behind: None });
         if let Some(text) = kept {
             session.announce(OfficeEvent::Note { text });
