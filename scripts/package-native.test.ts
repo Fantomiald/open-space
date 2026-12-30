@@ -304,7 +304,7 @@ test('only the installers of a pull request are built with the faster release se
   }
   for (const file of ['release-programs.yml', 'server-release.yml']) assert.doesNotMatch(workflow(file), /CARGO_PROFILE/, file);
   const shipped = readFileSync(path.join(repository, 'server', 'Cargo.toml'), 'utf8');
-  assert.match(shipped, /^lto = true\r?\ncodegen-units = 1$/m);
+  assert.match(shipped, /^lto = "thin"\r?\ncodegen-units = 16$/m);
 });
 
 /** Runs `publish` with a stand-in `gh` that records what it is asked. */
