@@ -12,7 +12,7 @@ use crate::devices::linked::computer_scope::{Caller, To, computer_may, computer_
 
 /// Every message a page may send, decided for a linked computer.
 fn sends() -> Vec<(&'static str, bool)> {
-    let allowed = "log presence seen create directories folderInfo conversations send answer reply secrets interrupt unqueue sendNow resumeNow limitAnswer \
+    let allowed = "log presence seen create directories folderInfo startPoints conversations send answer reply secrets interrupt unqueue sendNow resumeNow limitAnswer \
         switchProvider aside asideClose stopTask stopWorker dismissPending dismissSuggestedTag pullRequest forgetSecrets rename tags tune rest wake close forget duplicate changes branch branches \
         cleanBranches listFolder readFile writeFile fileAction findPaths searchText shell stopShell projectCommands stopServer terminalOpen terminalAttach terminalDetach terminalInput \
         terminalResize terminalClose browser browserInput pointElement inspect unlinkMe unread fork previewRewind rewind undoRewind retry showVersion git gitFiles gitAct pr prFiles prAct";
@@ -110,7 +110,7 @@ fn answers_the_limit_never_with_an_account() {
 
 /// Every message the server sends, decided for a linked computer: as is, without what it may not have, or never.
 fn sees() -> Vec<(&'static str, &'static str)> {
-    let send = "session forgotten ev aside partial log commands folderCommands models directories folderInfo trustNeeded quota branches changes paths \
+    let send = "session forgotten ev aside partial log commands folderCommands models directories folderInfo startPoints trustNeeded quota branches changes paths \
         conversations workerStatus limitQuestions toast browser folder file textFound inspection took coming pointedElement projectCommands devServers terminalTabs terminalOpened terminalOutput rewindPreview git gitStale gitFiles gitDone pr prFiles";
     let redact = "hello claude preferences";
     let deny = "absence deviceScope push rootSuggestions setup forges terminals crew agents claudeUpdate agentUpdate claudeAccount accounts appUpdate notes note \

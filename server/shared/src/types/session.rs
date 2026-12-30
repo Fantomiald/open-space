@@ -364,6 +364,10 @@ pub struct WorktreeInfo {
     pub can_pr: Option<bool>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub borrowed: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub setting_up: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub merge: Option<MergeState>,
 }
@@ -416,6 +420,37 @@ pub struct FolderRepo {
     pub branches: Vec<String>,
     pub dirty: Num,
     pub merged: Num,
+}
+
+/// A worktree a new session can take over.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StartWorktree {
+    pub folder: String,
+    pub branch: String,
+}
+
+/// An open pull request or issue of the repository.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StartItem {
+    pub number: Num,
+    pub title: String,
+    pub url: String,
+    pub author: String,
+}
+
+/// What a new session can start from, besides the branches here.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StartPoints {
+    pub worktrees: Vec<StartWorktree>,
+    pub remote: Vec<String>,
+    pub pulls: Vec<StartItem>,
+    pub issues: Vec<StartItem>,
+    /// the repository on its forge: "acme/web"
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
 }
 
 words! { enum IsolateMode { Busy = "busy", Always = "always", Never = "never" } }
@@ -931,6 +966,10 @@ words! { enum Background { Pipeline = "pipeline" } }
 pub struct Isolate {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pull: Option<Num>,
 }
 
 /// What a session is asked for.

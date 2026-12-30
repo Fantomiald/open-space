@@ -35,6 +35,7 @@
         "create",
         "directories",
         "folderInfo",
+        "startPoints",
         "conversations",
         "changes",
         "git",
@@ -136,6 +137,7 @@
         "create",
         "directories",
         "folderInfo",
+        "startPoints",
         "conversations",
         "changes",
         "git",
@@ -654,6 +656,10 @@
     "simulatorSettings": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
+    "startPoints": [
+      "0 ffffffffffffffffffffffffffffffffffffffffffffffff",
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
     "stopLogs": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
@@ -1014,6 +1020,9 @@
     ],
     "simulatorSupport": [
       "-========"
+    ],
+    "startPoints": [
+      "========="
     ],
     "teamError": [
       "--------="

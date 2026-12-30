@@ -3460,6 +3460,15 @@ pub static EN: Dictionary = Dictionary {
             options: AutomataSpawnedOptions { close: "Close when done", hide: "Hide", keep: "Keep" },
             hide_hint: "Hidden, they only show in the list when they wait for an answer.",
         },
+        run_in: AutomataRunIn {
+            title: "Session of each run",
+            options: AutomataRunInOptions { new: "New", worktree: "Worktree", same: "Same" },
+            hints: AutomataRunInHints {
+                new: "A new session, in the folder.",
+                worktree: "A new session on a branch of its own. When done, the worktree is removed if it holds nothing.",
+                same: "The session of the last run, with its conversation, one run at a time. Changing its folder or rights opens a new one.",
+            },
+        },
         tabs: AutomataTabs { triggers: "Triggers", runs: "External runs", connections: "Connections", access: "External access" },
         board: AutomataBoard {
             views: AutomataBoardViews { list: "Automatons", history: "History" },
@@ -4223,8 +4232,15 @@ pub static EN: Dictionary = Dictionary {
             starts_on: |name| format!("{} starts on", name.unwrap_or("The session")),
             from: ", from",
             change: "Change",
-            change_title: "Start from another branch",
+            change_title: "Start from another branch, a worktree, a PR or an issue",
             base: "Start from",
+            search: "Branch, worktree, PR, issue, or a PR’s address",
+            groups: BranchesLauncherGroups { worktrees: "Existing worktrees", branches: "Branches", pulls: "Pull requests", issues: "Issues" },
+            remote: "remote",
+            reading: "Reading the remote…",
+            none: "Nothing found",
+            in_worktree: "The session takes over the worktree",
+            on_pull: "The session works on the pull request",
             dirty: |count, folder| {
                 if count == 1.0 { format!("The uncommitted file of {folder} stays in {folder}.") } else { format!("The {count} uncommitted files of {folder} stay in {folder}.") }
             },

@@ -210,6 +210,14 @@ fn another_folder_is_chosen_and_its_conversations_asked_once_the_choice_rests() 
     assert_eq!(desk.created()["options"], plain(json!({ "cwd": "/code/site", "text": "go" })));
 }
 
+/// Looks for it in the open menu of starts, and takes the first found.
+fn choose(desk: &mut Desk, typed: &str) {
+    for letter in typed.chars() {
+        desk.key(Key::Text(letter.to_string()));
+    }
+    desk.key(Key::Enter);
+}
+
 #[test]
 fn a_branch_of_its_own_is_offered_where_others_work_and_starts_from_the_one_chosen() {
     let working = session("Ada", json!({ "state": "work" }));
@@ -228,9 +236,33 @@ fn a_branch_of_its_own_is_offered_where_others_work_and_starts_from_the_one_chos
     desk.hears(json!({ "t": "toast", "kind": "error", "text": "no room" }));
     assert_eq!(desk.typed(), "Add Apple Pay to checkout");
     desk.click("launcher-base-trigger");
-    desk.click("launcher-base-next");
+    assert_eq!(desk.asked("startPoints"), [json!({ "t": "startPoints", "cwd": "/code/app" })]);
+    assert!(desk.says("Reading the remote…"));
+    desk.hears(json!({ "t": "startPoints", "cwd": "/code/app", "points": {
+        "worktrees": [{ "folder": "/code/pay", "branch": "pay" }], "remote": ["release"], "repo": "acme/app",
+        "pulls": [{ "number": 12, "title": "Round the total", "url": "https://github.com/acme/app/pull/12", "author": "lea" }],
+        "issues": [{ "number": 7, "title": "Export is slow", "url": "https://github.com/acme/app/issues/7", "author": "sam" }],
+    } }));
+    for words in ["Existing worktrees", "release", "#12 Round the total", "#7 Export is slow"] {
+        assert!(desk.says(words), "{words}");
+    }
+    choose(&mut desk, "next");
     desk.click("launcher-send");
     assert_eq!(desk.created()["options"]["isolate"], json!({ "base": "next" }));
+    for (typed, isolate) in [("pay", json!({ "worktree": "/code/pay" })), ("#12", json!({ "pull": 12 })), ("https://github.com/acme/app/pull/40", json!({ "pull": 40 }))] {
+        desk.hears(json!({ "t": "toast", "kind": "error", "text": "no room" }));
+        desk.click("launcher-base-trigger");
+        choose(&mut desk, typed);
+        let said = if typed == "pay" { "The session takes over the worktree" } else { "The session works on the pull request" };
+        assert!(desk.says(said), "{typed}");
+        desk.click("launcher-send");
+        assert_eq!(desk.created()["options"]["isolate"], isolate, "{typed}");
+    }
+    desk.hears(json!({ "t": "toast", "kind": "error", "text": "no room" }));
+    desk.click("launcher-base-trigger");
+    choose(&mut desk, "#7");
+    desk.click("launcher-send");
+    assert_eq!(desk.created()["options"]["ticket"], json!({ "key": "#7", "title": "Export is slow", "url": "https://github.com/acme/app/issues/7" }));
     desk.hears(json!({ "t": "toast", "kind": "error", "text": "no room" }));
     desk.click("launcher-isolate");
     desk.click("launcher-send");

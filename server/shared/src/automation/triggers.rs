@@ -11,7 +11,7 @@ use crate::accounts::providers::is_worker_cli;
 use crate::lists::js;
 use crate::lists::js::once;
 use crate::types::{
-    AccountsBrowser, Effort, Num, OrEmpty, PermissionMode, RunEnd, RunTune, SpawnedPolicy, TriggerAuthor, TriggerError, TriggerInput, TriggerKind, TriggerRestrict,
+    AccountsBrowser, Effort, Num, OrEmpty, PermissionMode, RunEnd, RunPlace, RunTune, SpawnedPolicy, TriggerAuthor, TriggerError, TriggerInput, TriggerKind, TriggerRestrict,
     TriggerRunOutcome, TriggerRunSource, TriggerScript, WorkerCli,
 };
 
@@ -56,7 +56,7 @@ pub const KEPT_VERSIONS: usize = 10;
 pub const KEPT_DELETED: usize = 10;
 
 /// The fields compared between two versions, in the order they are listed; `enabled` is not one.
-const COMPARED: [&str; 27] = [
+const COMPARED: [&str; 28] = [
     "name",
     "cwd",
     "prompt",
@@ -84,6 +84,7 @@ const COMPARED: [&str; 27] = [
     "provider",
     "script",
     "atOnce",
+    "runIn",
 ];
 
 fn object_of(input: &TriggerInput) -> Map<String, Value> {
@@ -254,6 +255,7 @@ pub fn default_trigger() -> TriggerInput {
         launch_choices: false,
         team: String::new(),
         at_once: None,
+        run_in: None,
         messengers: Vec::new(),
         notify_done: true,
         max_cost: Num(0.0),
@@ -379,6 +381,7 @@ pub fn parse_trigger_input(raw: &Value, base: &TriggerInput) -> Result<TriggerIn
         provider: provider.filter(|provider| !provider.is_empty()),
         script,
         at_once: at_once_of(raw.get("atOnce"), base.at_once),
+        run_in: run_in_of(raw.get("runIn"), base.run_in.as_ref()),
     };
     let model_fits = if input.provider.is_some() { is_agent_model_name } else { is_model_name };
     // a script run alone starts no agent: it needs no first message, and a pipeline would be one
@@ -422,6 +425,16 @@ fn parse_trigger_ids(raw: &Value) -> Option<Vec<String>> {
 /// `^[a-z0-9]{8,32}$`, as the ids of the pipelines.
 pub fn is_trigger_id(id: &str) -> bool {
     is_team_id(id)
+}
+
+/// Where each run works from outside, `new` being the plain one; else `kept`.
+fn run_in_of(raw: Option<&Value>, kept: Option<&RunPlace>) -> Option<RunPlace> {
+    match raw.and_then(Value::as_str) {
+        Some("worktree") => Some(RunPlace::Worktree),
+        Some("same") => Some(RunPlace::Same),
+        Some("new") => None,
+        _ => kept.cloned(),
+    }
 }
 
 /// A webhook trigger's runs at once from outside, a number or text holding one, kept within bounds; else `kept`.
@@ -575,6 +588,17 @@ mod tests {
         assert!(!json_of(&parse_trigger_input(&json_of(&hook()), &default_trigger()).expect("a trigger")).as_object().expect("an object").contains_key("atOnce"));
     }
 
+    /// where each run works: a known word, the plain one being no word, else what the trigger had
+    #[test]
+    fn a_run_works_where_the_trigger_says() {
+        let read = |value: Value, base: &TriggerInput| parse_trigger_input(&hook_with(json!({ "runIn": value })), base).expect("a trigger").run_in;
+        let same = TriggerInput { run_in: Some(RunPlace::Same), ..hook() };
+        assert_eq!((read(json!("worktree"), &hook()), read(json!("same"), &hook())), (Some(RunPlace::Worktree), Some(RunPlace::Same)));
+        assert_eq!((read(json!("new"), &same), read(json!("elsewhere"), &same)), (None, Some(RunPlace::Same)));
+        assert!(!json_of(&hook()).as_object().expect("an object").contains_key("runIn"));
+        assert_eq!(changed_fields(&hook(), &same), ["runIn"]);
+    }
+
     /// is a change like the others, kept in the history
     #[test]
     fn a_change_of_at_once_is_kept_in_the_history() {
@@ -591,7 +615,7 @@ mod tests {
     #[test]
     fn compares_every_field_of_a_trigger_but_enabled() {
         let script = parse_trigger_script(&json!({ "command": "x" }));
-        let full = TriggerInput { provider: Some("codex".into()), at_once: Some(Num(2.0)), script, ..hook() };
+        let full = TriggerInput { provider: Some("codex".into()), at_once: Some(Num(2.0)), run_in: Some(RunPlace::Same), script, ..hook() };
         let mut fields: Vec<String> = object_of(&full).keys().filter(|key| *key != "enabled").cloned().collect();
         let mut compared = COMPARED.map(str::to_owned).to_vec();
         fields.sort();

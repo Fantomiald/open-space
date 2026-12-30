@@ -447,6 +447,10 @@ impl Area for Branches {
                 let repo = manager.folder_info(&cwd).await;
                 reply(OwnMessage::FolderInfo { cwd, repo });
             }
+            M::StartPoints { cwd, .. } => {
+                let points = manager.start_points(&cwd).await;
+                reply(OwnMessage::StartPoints { cwd, points });
+            }
             M::Branch { session_id, action } => match action {
                 BranchAction::Merge => manager.merge_branch(&session_id, false).await?,
                 BranchAction::Pr => manager.pull_request(&session_id)?,

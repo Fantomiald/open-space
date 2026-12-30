@@ -14,6 +14,7 @@ import { can, isLimited } from '../state/scope.ts';
 import { LAUNCHER_DRAFT, readDraft } from '../state/drafts.ts';
 import { awaySince, homeOf, onComputer, placeOf, projectFolder, startState, type Machine } from '../state/machines.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
+import { isolateOf, issueTicket, type StartFrom } from '../state/starts.ts';
 import { isolationOffer, occupants } from '../state/worktrees.ts';
 import { BranchName } from './BranchCard.tsx';
 import { Switch } from './Switch.tsx';
@@ -31,6 +32,7 @@ import { BrandMark, BranchIcon, CleanIcon, CloseIcon, KeepIcon, PlusIcon, Search
 import { Tooltip } from '../design/Tooltip.tsx';
 import { sessionTagHues } from '../design/tag-colors.ts';
 import { FolderMenu } from './FolderMenu.tsx';
+import { StartMenu } from './StartMenu.tsx';
 import { Snippet } from './Snippet.tsx';
 import { AUTO, type Who, WhoPicker } from './PersonPicker.tsx';
 import { TuneMachine, TuneMenu } from './TuneMenu.tsx';
@@ -137,12 +139,20 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const taken = useMemo(() => (repo ? occupants(onComputer(Object.values(sessions), machine), repo) : []), [repo, sessions, machine]);
   const offer = isolationOffer(preferences.isolate, repo, taken.length);
   const [isolateChoice, setIsolateChoice] = useState<{ cwd: string; isolated: boolean } | null>(null);
-  const [base, setBase] = useState<{ cwd: string; branch: string } | null>(null);
-  const [choosingBase, setChoosingBase] = useState(false);
+  const [startPick, setStartPick] = useState<{ cwd: string; from: StartFrom } | null>(null);
+  const points = useSessions((s) => s.startPoints[place]);
   const resuming = resumeId !== null;
   const canIsolate = !resuming && !team && !!repo?.branch;
   const isolated = canIsolate && (isolateChoice?.cwd === place ? isolateChoice.isolated : offer.checked);
-  const startBase = base?.cwd === place && repo?.branches.includes(base.branch) ? base.branch : repo?.branch ?? '';
+  const startFrom = startPick?.cwd === place ? startPick.from : null;
+  const startBase = startFrom?.kind === 'branch' ? startFrom.branch : repo?.branch ?? '';
+  const chooseStart = (from: StartFrom) => {
+    if (from.kind !== 'issue') { setStartPick({ cwd: place, from }); return; }
+    setStartPick(null);
+    setTicket(issueTicket(from));
+    if (!text.trim()) setText(`${from.title}\n${from.url}`);
+    field.current?.focus({ preventScroll: true });
+  };
   const chooseIsolated = (next: boolean) => setIsolateChoice({ cwd: place, isolated: next });
 
   // `roots` is new at each word of a machine back from away, which forgot the folders it had listed
@@ -203,7 +213,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
     if (team) { if (!live) return; if (launchTeam(team.id, message)) done(); return; }
     const images = attachments.uploads;
     const files = attachments.files;
-    const isolate = isolated ? { isolate: startBase && startBase !== repo?.branch ? { base: startBase } : {} } : {};
+    const isolate = isolated ? { isolate: isolateOf(startFrom, repo?.branch ?? '') } : {};
     const name = agent ? { agent: agent.id } : {};
     // the text and the pictures stay when they could not leave (too long, not connected)
     if (!createSession({ cwd, model, ...(effort && providerCan(provider, 'effort') ? { effort } : {}), ...(ultracode && providerCan(provider, 'ultracode') ? { ultracode } : {}), ...(fastMode && providerCan(provider, 'fastMode') ? { fastMode } : {}), permissionMode, ...name, ...(message ? { text: message } : {}), ...(images.length ? { images } : {}), ...(files.length ? { files } : {}), ...(resumeId ? { resumeId } : {}), ...(ticket ? { ticket } : {}), ...isolate, ...(machine ? {} : { account: account ?? defaultAccount }), ...(!resuming ? { provider, ...(onAgent && agentModel ? { providerModel: agentModel } : {}), ...(provider !== 'claude' && agentChoices[provider] ? { providerOptions: agentChoices[provider] } : {}) } : {}) }, machine, machine ? clearSent() : undefined)) return;
@@ -290,21 +300,15 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
             <div className="cp-isolate__text">
               <strong className="cp-isolate__title">{branchWords.title}</strong>
               <p>
-                {taken.length ? branchWords.busy(taken[0].name, taken.length - 1, folderName(repo.root)) : branchWords.alone}
                 {isolated && (
-                  <> {branchWords.startsOn(null)} <BranchName name={preview} />{branchWords.from}{' '}
-                    {choosingBase ? (
-                      <span className="cp-chip" data-select>
-                        <select aria-label={branchWords.base} value={startBase} autoFocus onChange={(e) => { setBase({ cwd: place, branch: e.target.value }); setChoosingBase(false); }} onBlur={() => setChoosingBase(false)}>
-                          {repo.branches.map((branch) => <option key={branch} value={branch}>{branch}</option>)}
-                        </select>
-                      </span>
-                    ) : <BranchName name={startBase} />}
-                    .{repo.branches.length > 1 && !choosingBase && <> <button type="button" className="cp-link" title={branchWords.changeTitle} onClick={() => setChoosingBase(true)}>{branchWords.change}</button></>}
-                  </>
+                  <>{startFrom?.kind === 'worktree' ? <>{branchWords.inWorktree} <BranchName name={startFrom.branch} /></>
+                    : startFrom?.kind === 'pull' ? <>{branchWords.onPull} <BranchName name={`#${startFrom.number}`} /> {startFrom.title}</>
+                      : <>{branchWords.startsOn(null)} <BranchName name={preview} />{branchWords.from} <BranchName name={startBase} /></>}. </>
                 )}
+                {!startFrom && (taken.length ? branchWords.busy(taken[0].name, taken.length - 1, folderName(repo.root)) : branchWords.alone)}
               </p>
-              {isolated && repo.dirty > 0 && <p className="cp-isolate__dirty">{branchWords.dirty(repo.dirty, folderName(repo.root))}</p>}
+              {isolated && <StartMenu repo={repo} points={points} onOpen={() => send({ t: 'startPoints', cwd, machine })} onChoose={chooseStart} />}
+              {isolated && repo.dirty > 0 && startFrom?.kind !== 'worktree' && <p className="cp-isolate__dirty">{branchWords.dirty(repo.dirty, folderName(repo.root))}</p>}
             </div>
             <Switch checked={isolated} onChange={chooseIsolated} label={branchWords.title} />
           </section>

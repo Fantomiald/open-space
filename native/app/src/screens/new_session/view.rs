@@ -5,19 +5,20 @@ use rune_kit::headless;
 use rune_kit::headless::text_field::TextField;
 use snowkite_core::help::format::{age, folder_name, home_relative};
 use snowkite_core::help::platform::{modifier, option};
-use snowkite_core::protocol::{Conversation, FolderRepo, MachineState};
+use snowkite_core::protocol::{ClientMessage, Conversation, FolderRepo, MachineState};
 use snowkite_core::rules::shortcuts::{KeyNames, ShortcutAction, combo_keys, resolve_shortcuts};
 use snowkite_core::rules::worktrees::{BRANCH_PREFIX, work_slug};
 use snowkite_core::state::accounts::agents::agent_name;
 use snowkite_core::state::desk::NewSessionDraft;
 use snowkite_core::state::list::labels::Words;
 use snowkite_core::state::list::machines::on_computer;
+use snowkite_core::state::list::starts::StartFrom;
 use snowkite_core::words::t;
 
 use super::choice::{self, Choice};
 use snowkite_core::state::store::drafts::LAUNCHER_DRAFT;
 
-use super::{FIELD, choose_machine, choose_who, dictated, insert, keep, pick_conversation, start, tune};
+use super::{FIELD, choose_machine, choose_who, dictated, insert, keep, pick_conversation, start, start_from, tune};
 use crate::icons::fibre::fibre;
 use crate::icons::marks::snowkite;
 use crate::kit::shown::{kbd, skeleton_rows};
@@ -25,7 +26,7 @@ use crate::kit::{Button, Tone, digits, icon_button, ring, switch};
 use crate::screens::composer::r#box::{self as message_box, drop_overlay};
 use crate::screens::composer::dictation;
 use crate::screens::conversation::message::quotes;
-use crate::screens::menus::{FolderMenuProps, Item, MenuItems, PersonPickerProps, Tuning, folder_menu, menu_under, tune_menu, who_picker};
+use crate::screens::menus::{FolderMenuProps, Item, MenuItems, PersonPickerProps, StartMenuProps, Tuning, folder_menu, menu_under, open_start_menu, tune_menu, who_picker};
 use crate::screens::rail::saved_tags;
 use crate::screens::shared::marks::{snippet, tag_chips};
 use crate::screens::window::stack;
@@ -424,33 +425,44 @@ fn isolate(now: &Choice, repo: &FolderRepo, frame: Frame, theme: &Theme) -> El {
     let slug = work_slug(now.text());
     let prefix = now.preferences().and_then(|preferences| preferences.branch_prefix.as_deref()).unwrap_or(BRANCH_PREFIX);
     let preview = if slug.is_empty() { format!("{prefix}…") } else { format!("{prefix}…-{slug}") };
-    let base = now.base().to_owned();
     let mut starts = row().gap(4.0).items_center();
-    starts = starts
-        .children(frame.compact.then(|| small((words.starts_on)(None))))
-        .child(branch_name(&preview, theme))
-        .child(small(words.from.trim_start_matches([',', ' ']).to_owned()))
-        .child(branch_name(&base, theme));
-    if repo.branches.len() > 1 {
-        let change = headless::Button::new(link("launcher-base-trigger", words.change, theme).help(words.change_title)).label(words.change).build();
-        starts = starts.child(menu_under("launcher-base", change, |app| {
-            let now = Choice::of(app);
-            let (base, place) = (now.base(), now.place());
-            now.repo.map_or(&[][..], |repo| &repo.branches).iter().fold(MenuItems::new(t().branches.launcher.base), |menu, branch| {
-                let (picked, place) = (branch.clone(), place.clone());
-                let item = Item::new(branch.clone()).key(format!("launcher-base-{branch}")).radio(branch == base);
-                menu.item(item.on_select(move |app: &mut Snowkite, _| app.new_session.chosen.base = Some((place.clone(), picked.clone()))))
-            })
-        }));
-    }
-    let dirty = (repo.dirty > 0).then(|| (words.dirty)(repo.dirty as f64, folder));
+    let lead = match now.from() {
+        Some(StartFrom::Worktree { branch, .. }) => {
+            starts = starts.child(branch_name(branch, theme));
+            words.in_worktree.to_owned()
+        }
+        Some(StartFrom::Pull { number, .. }) => {
+            starts = starts.child(branch_name(&format!("#{number}"), theme));
+            words.on_pull.to_owned()
+        }
+        _ => {
+            starts = starts.child(branch_name(&preview, theme)).child(small(words.from.trim_start_matches([',', ' ']).to_owned())).child(branch_name(now.base(), theme));
+            (words.starts_on)(None)
+        }
+    };
+    let said = if now.from().is_some() { lead } else { format!("{why} {lead}") };
+    let change = link("launcher-base-trigger", words.change, theme).help(words.change_title);
+    starts = starts.child(headless::Button::new(change).label(words.change).on_press(open_starts).build());
+    let is_there = matches!(now.from(), Some(StartFrom::Worktree { .. }));
+    let dirty = (repo.dirty > 0 && !is_there).then(|| (words.dirty)(repo.dirty as f64, folder));
     if frame.compact {
         let dirty = dirty.map(|dirty| small(dirty).color(c.permission).wrap().w_full());
-        return pill.child(head).child(small(why).wrap().w_full()).child(starts.w_full().flex_wrap()).children(dirty);
+        return pill.child(head).child(small(said.clone()).wrap().w_full()).child(starts.w_full().flex_wrap()).children(dirty);
     }
     // one line, as on the page; what is cut is whole when pointed at, and the way to another branch is never cut
     let cut = |words: String| small(words.clone()).truncate().shrink().min_w(0.0).help(words);
-    pill.child(head.child(cut(format!("{why} {}", (words.starts_on)(None)))).child(starts).children(dirty.map(|dirty| cut(dirty).color(c.permission))))
+    pill.child(head.child(cut(said)).child(starts).children(dirty.map(|dirty| cut(dirty).color(c.permission))))
+}
+
+fn open_starts(app: &mut Snowkite, tx: &mut Tx) {
+    let now = Choice::of(app);
+    let (cwd, machine) = (now.cwd.clone(), now.machine.map(str::to_owned));
+    let props = |app: &Snowkite| {
+        let now = Choice::of(app);
+        StartMenuProps { repo: now.repo.cloned().unwrap_or_default(), points: app.state.store.start_points(&now.place()).cloned() }
+    };
+    open_start_menu(app, "launcher-base", props, start_from, tx);
+    app.act(tx, |desk| desk.send(&ClientMessage::StartPoints { cwd, machine }));
 }
 
 fn tidy(now: &Choice, repo: &FolderRepo, theme: &Theme) -> El {

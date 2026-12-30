@@ -30,6 +30,7 @@ const MESSAGES: &[&str] = &[
     "create",
     "directories",
     "folderInfo",
+    "startPoints",
     "conversations",
     "send",
     "answer",
@@ -137,6 +138,7 @@ fn computer_sees(message: &OwnMessage) -> Sees {
         M::Models { .. }
         | M::Directories { .. }
         | M::FolderInfo { .. }
+        | M::StartPoints { .. }
         | M::TrustNeeded { .. }
         | M::Quota { .. }
         | M::Conversations { .. }

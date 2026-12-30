@@ -5,8 +5,9 @@ use std::rc::Rc;
 use rune::{Align, Cx, El, Key, KeyEvent, Side, TextEdit, TextStyle, Tx, el, row, text};
 use rune_kit::{PopupItem, PopupList, TextInput};
 use snowkite_core::help::format::{folder_name, home_relative, is_absolute_folder, split_path, without_trailing_separator};
-use snowkite_core::protocol::{LibraryAgent, Team};
+use snowkite_core::protocol::{FolderRepo, LibraryAgent, StartPoints, Team};
 use snowkite_core::state::list::folders::match_folders;
+use snowkite_core::state::list::starts::{StartFrom, StartKind, start_groups};
 use snowkite_core::words::t;
 
 use super::Open;
@@ -74,10 +75,18 @@ pub struct PersonPickerProps {
     pub bare: bool,
 }
 
+/// What a StartMenu reads when it is drawn: `points` none until the server answered.
+#[derive(Clone, Debug, Default)]
+pub struct StartMenuProps {
+    pub repo: FolderRepo,
+    pub points: Option<StartPoints>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 enum Emission {
     Folder(String),
     Who(Who),
+    Start(StartFrom),
 }
 
 #[derive(Clone)]
@@ -160,11 +169,14 @@ enum Kind {
     FolderMenu,
     FolderPicker,
     Person,
+    Start,
 }
 
 type MenuProps = Rc<dyn Fn(&Snowkite) -> FolderMenuProps>;
 type PickerProps = Rc<dyn Fn(&Snowkite) -> FolderPickerProps>;
 type PeopleProps = Rc<dyn Fn(&Snowkite) -> PersonPickerProps>;
+type StartProps = Rc<dyn Fn(&Snowkite) -> StartMenuProps>;
+type StartCallback = Rc<dyn Fn(&mut Snowkite, StartFrom, &mut Tx)>;
 
 /// The content is a getter, not a captured set of rows: an open picker follows its screen's draft.
 #[derive(Clone)]
@@ -172,6 +184,7 @@ pub(crate) enum Content {
     FolderMenu { props: MenuProps, on_change: FolderCallback },
     FolderPicker { props: PickerProps, edit: FolderEdit, on_change: FolderCallback },
     Person { props: PeopleProps, on_choose: WhoCallback },
+    Start { props: StartProps, on_choose: StartCallback },
 }
 
 #[derive(Clone, Default)]
@@ -213,6 +226,7 @@ impl Content {
             Self::FolderMenu { .. } => Kind::FolderMenu,
             Self::FolderPicker { .. } => Kind::FolderPicker,
             Self::Person { .. } => Kind::Person,
+            Self::Start { .. } => Kind::Start,
         }
     }
 
@@ -271,6 +285,23 @@ impl Content {
                     visible: state.open,
                 }
             }
+            Self::Start { props, .. } => {
+                let words = &t().branches.launcher;
+                let model = start_model(&props(app), &state.query.text);
+                let active = shown_active(&model, state.active, false);
+                View {
+                    model,
+                    search: Some(Search { edit: state.query.clone(), placeholder: words.search.into(), label: words.search.into() }),
+                    label: words.base.into(),
+                    empty: words.none.into(),
+                    anchor: format!("{key}-trigger"),
+                    side: Side::Bottom,
+                    width: 448.0,
+                    max_height: 480.0,
+                    active,
+                    visible: state.open,
+                }
+            }
         }
     }
 
@@ -290,6 +321,11 @@ impl Content {
             Self::Person { on_choose, .. } => {
                 if let Emission::Who(who) = choice.emission {
                     on_choose(app, who, tx);
+                }
+            }
+            Self::Start { on_choose, .. } => {
+                if let Emission::Start(from) = choice.emission {
+                    on_choose(app, from, tx);
                 }
             }
         }
@@ -432,6 +468,42 @@ fn person_model(props: &PersonPickerProps, query: &str) -> Model {
             rows.push(Row { item: marked(item, selected), looks, choice: Some(Choice { id: format!("agent-{}", agent.agent.id), emission: Emission::Who(who) }), selected });
         }
     }
+    Model { rows }
+}
+
+fn start_model(props: &StartMenuProps, query: &str) -> Model {
+    let words = &t().branches.launcher;
+    let mut rows = Vec::new();
+    for (kind, found) in start_groups(&props.repo, props.points.as_ref(), query) {
+        let (title, icon): (_, fn() -> El) = match kind {
+            StartKind::Worktrees => (words.groups.worktrees, icons::folder),
+            StartKind::Branches => (words.groups.branches, icons::branch),
+            StartKind::Pulls => (words.groups.pulls, icons::pull_request),
+            StartKind::Issues => (words.groups.issues, icons::ticket),
+        };
+        rows.push(header(title, title, ""));
+        for start in found {
+            let is_folder = kind == StartKind::Worktrees;
+            let hint = if start.remote {
+                words.remote.to_owned()
+            } else if is_folder {
+                folder_name(&start.hint).to_owned()
+            } else {
+                start.hint
+            };
+            rows.push(Row {
+                item: PopupItem::new(start.id.clone(), both(&start.name, &hint)).leading(small(icon())),
+                looks: Looks { name: start.name, hint, code: is_folder, ..Looks::default() },
+                choice: Some(Choice { id: start.id, emission: Emission::Start(start.from) }),
+                selected: false,
+            });
+        }
+    }
+    let said = match &props.points {
+        None => Some(words.reading),
+        Some(points) => points.why.as_deref(),
+    };
+    rows.extend(said.map(|said| header("start-said", said, "")));
     Model { rows }
 }
 
@@ -869,6 +941,17 @@ pub fn person_picker(
         .on_press(move |app: &mut Snowkite, tx: &mut Tx| show(app, tx, toggle.clone(), open.clone(), true))
         .build(&app.look.theme)
         .label((words.trigger_label)(&named))
+}
+
+/// Opens the menu of what a session can start from, under the element keyed `{key}-trigger`.
+pub fn open_start_menu(
+    app: &mut Snowkite,
+    key: &str,
+    props: impl Fn(&Snowkite) -> StartMenuProps + 'static,
+    on_choose: impl Fn(&mut Snowkite, StartFrom, &mut Tx) + 'static,
+    tx: &mut Tx,
+) {
+    show(app, tx, key.to_owned(), Content::Start { props: Rc::new(props), on_choose: Rc::new(on_choose) }, true);
 }
 
 /// The web component is named WhoPicker; this alias makes that name available to native screens too.

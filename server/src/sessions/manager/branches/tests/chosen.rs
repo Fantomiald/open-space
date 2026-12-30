@@ -35,6 +35,7 @@ async fn runs_the_projects_scripts_in_the_worktree() {
         })
         .await;
         let worktree = server.worktree(&id);
+        until("the setup script", || server.noted(&id, crate::i18n::st().worktree.setup_done)).await;
         assert_eq!(read(&file), format!("{}\n", worktree.branch));
         server.turn(0, &id);
         server.manager.discard_branch(&id).await.expect("thrown away");
@@ -54,7 +55,7 @@ async fn goes_on_when_a_setup_script_fails() {
         assert_eq!(server.processes(), 1);
         // what it printed, not only its exit code
         let failed = (crate::i18n::st().worktree.setup_failed)("no such package");
-        assert!(server.noted(&id, &failed));
+        until("the failure", || server.noted(&id, &failed)).await;
         server.stop().await;
     })
     .await;

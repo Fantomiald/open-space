@@ -456,6 +456,8 @@ const WORKTREE: Shape = Object(&[
     ("home", Must, Str),
     ("canPr", May, Bool),
     ("borrowed", May, Yes),
+    ("own", May, Yes),
+    ("settingUp", May, Yes),
     ("status", May, BRANCH_STATUS),
     ("merge", May, MERGE),
 ]);
@@ -742,6 +744,16 @@ const INSPECTION: Shape = Any(&[
 ]);
 
 const FOLDER_REPO: Shape = Object(&[("root", Must, Str), ("sub", Must, Str), ("branch", Must, Str), ("branches", Must, STRS), ("dirty", Must, Num), ("merged", Must, Num)]);
+const START_WORKTREE: Shape = Object(&[("folder", Must, Str), ("branch", Must, Str)]);
+const START_ITEM: Shape = Object(&[("number", Must, Num), ("title", Must, Str), ("url", Must, URL), ("author", Must, Str)]);
+const START_POINTS: Shape = Object(&[
+    ("worktrees", Must, Each(&START_WORKTREE)),
+    ("remote", Must, STRS),
+    ("pulls", Must, Each(&START_ITEM)),
+    ("issues", Must, Each(&START_ITEM)),
+    ("repo", May, Str),
+    ("why", May, Str),
+]);
 const BRANCH_ROW: Shape = Object(&[
     ("branch", Must, Str),
     ("folder", Must, Nullable(&Str)),
@@ -890,6 +902,7 @@ pub fn message(kind: &str) -> Option<(&'static Shape, bool)> {
         "models" => here(of!(("models", Must, Each(&MODEL)))),
         "directories" => here(of!(("directories", Must, STRS))),
         "folderInfo" => here(of!(("cwd", Must, Str), ("repo", Must, Nullable(&FOLDER_REPO)))),
+        "startPoints" => here(of!(("cwd", Must, Str), ("points", Must, START_POINTS))),
         "trustNeeded" => here(of!(("cwd", Must, Str), ("code", Must, CODE))),
         "conversations" => here(of!(("cwd", Must, Str), ("query", May, Str), ("conversations", Must, Each(&CONVERSATION)))),
         "branches" => here(of!(("cwd", Must, Str), ("root", Must, Str), ("branches", Must, Each(&BRANCH_ROW)), ("failed", May, STRS))),

@@ -1,6 +1,6 @@
 //! Sessions.
 
-use shared::types::{GeneratedPicture, PostPage, ResultInfo};
+use shared::types::{GeneratedPicture, GitRemote, PostPage, ResultInfo};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io;
@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use futures_util::future::LocalBoxFuture;
 use shared::lists::app_preferences::wants_news;
 use shared::lists::list_sections::section_tags;
 use shared::lists::session_names::display_name;
@@ -38,6 +39,9 @@ use crate::files::guard::attachments::{SHOWN_EXTENSIONS, attachments_folder};
 use crate::files::guard::hidden::{hidden_paths, is_hidden_path};
 use crate::files::guard::paths::resolve_inside;
 use crate::files::guard::uploads::uploads_folder;
+use crate::git::changes::pull_requests::Asked;
+use crate::git::changes::starts::StartItems;
+use crate::git::worktrees::starts::PullStart;
 use crate::i18n::st;
 use crate::keys::secrets::{KeyConsent, SecretStore};
 use crate::scripts::shell::{Shell, ShellRunner};
@@ -520,6 +524,37 @@ impl ManagerDeps for Deps {
         if let Some(app) = self.app() {
             app.browser.rested(session_id);
         }
+    }
+
+    fn may_fetch(&self, remote: Option<&GitRemote>) -> bool {
+        let Some((app, remote)) = self.app().zip(remote) else { return false };
+        let forges = app.accounts.forges();
+        forges.target_of(&remote.host).is_some_and(|target| forges.is_on(&target.forge))
+    }
+
+    fn start_items(&self, main_root: PathBuf) -> LocalBoxFuture<'static, Result<StartItems, String>> {
+        let forges = self.app().map(|app| app.accounts.forges());
+        Box::pin(async move {
+            match forges {
+                Some(forges) => forges.start_items(&main_root).await,
+                None => Ok(Default::default()),
+            }
+        })
+    }
+
+    fn pull_start(&self, main_root: PathBuf, number: f64) -> LocalBoxFuture<'static, Result<PullStart, String>> {
+        let forges = self.app().map(|app| app.accounts.forges());
+        Box::pin(async move { forges.ok_or_else(|| st().sessions.stopping_no_create.to_owned())?.pull_start(&main_root, number).await })
+    }
+
+    fn link_pull(&self, session_id: &str, url: &str) {
+        let Some(pull_requests) = self.app().and_then(|app| app.mcp.pull_requests()) else { return };
+        let (hub, session_id, url) = (self.hub.clone(), session_id.to_owned(), url.to_owned());
+        spawn_local(async move {
+            if let Err(why) = pull_requests.link(&session_id, Asked::Url(url), false).await {
+                hub.log(&format!("cannot link the pull request {session_id} works on: {why}"), None);
+            }
+        });
     }
 
     fn before_worktree_removal(&self, session_id: &str) {

@@ -218,6 +218,7 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
         "close" => M::Close { session_id: session()? },
         "forget" => M::Forget { session_id: session()?, branch: optional(raw, "branch", |value| word::<ForgetBranch>(value, &["merge", "keep", "discard"]))? },
         "folderInfo" => M::FolderInfo { cwd: filled(&raw["cwd"], 4096)?, machine: machine()? },
+        "startPoints" => M::StartPoints { cwd: filled(&raw["cwd"], 4096)?, machine: machine()? },
         "branch" => M::Branch { session_id: session()?, action: word::<BranchAction>(&raw["action"], &["merge", "pr", "discard", "refresh", "dismiss"])? },
         "branches" => M::Branches { cwd: filled(&raw["cwd"], 4096)?, machine: machine()? },
         "cleanBranches" => M::CleanBranches { cwd: filled(&raw["cwd"], 4096)?, branches: list_of(&raw["branches"], MAX_CLEANED, cleaned_branch)?, machine: machine()? },

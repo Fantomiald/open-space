@@ -69,9 +69,13 @@ pub fn branch_card<'a>(session: &'a Session, snoozed: Option<&str>) -> Option<Br
 }
 
 /// Switching off an isolated session asks what becomes of its branch when it has work on it (or when that is not known
-/// yet).
+/// yet); a folder that was there before it stays.
 pub fn asks_before_switching_off(session: &Session) -> bool {
-    session.worktree.as_ref().is_some_and(|worktree| worktree.status.as_ref().is_none_or(|status| has_news(status) || !status.local_files.is_empty()))
+    session
+        .worktree
+        .as_ref()
+        .filter(|worktree| worktree.own != Some(true))
+        .is_some_and(|worktree| worktree.status.as_ref().is_none_or(|status| has_news(status) || !status.local_files.is_empty()))
 }
 
 pub fn shown_files(files: &[String]) -> String {

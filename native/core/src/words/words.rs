@@ -8368,6 +8368,7 @@ pub struct Automata {
     pub title: &'static str,
     pub tabs: AutomataTabs,
     pub spawned: AutomataSpawned,
+    pub run_in: AutomataRunIn,
     pub board: AutomataBoard,
     pub room: AutomataRoom,
     pub triggers: AutomataTriggers,
@@ -8417,6 +8418,48 @@ impl AutomataSpawnedOptions {
             "close" => Some(self.close),
             "hide" => Some(self.hide),
             "keep" => Some(self.keep),
+            _ => None,
+        }
+    }
+}
+
+pub struct AutomataRunIn {
+    pub title: &'static str,
+    pub options: AutomataRunInOptions,
+    pub hints: AutomataRunInHints,
+}
+
+pub struct AutomataRunInOptions {
+    pub new: &'static str,
+    pub worktree: &'static str,
+    pub same: &'static str,
+}
+
+impl AutomataRunInOptions {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "new" => Some(self.new),
+            "worktree" => Some(self.worktree),
+            "same" => Some(self.same),
+            _ => None,
+        }
+    }
+}
+
+pub struct AutomataRunInHints {
+    pub new: &'static str,
+    pub worktree: &'static str,
+    pub same: &'static str,
+}
+
+impl AutomataRunInHints {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "new" => Some(self.new),
+            "worktree" => Some(self.worktree),
+            "same" => Some(self.same),
             _ => None,
         }
     }
@@ -10013,9 +10056,36 @@ pub struct BranchesLauncher {
     pub change: &'static str,
     pub change_title: &'static str,
     pub base: &'static str,
+    pub search: &'static str,
+    pub groups: BranchesLauncherGroups,
+    pub remote: &'static str,
+    pub reading: &'static str,
+    pub none: &'static str,
+    pub in_worktree: &'static str,
+    pub on_pull: &'static str,
     pub dirty: fn(f64, &str) -> String,
     pub tidy: fn(f64, &str) -> String,
     pub tidy_action: &'static str,
+}
+
+pub struct BranchesLauncherGroups {
+    pub worktrees: &'static str,
+    pub branches: &'static str,
+    pub pulls: &'static str,
+    pub issues: &'static str,
+}
+
+impl BranchesLauncherGroups {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "worktrees" => Some(self.worktrees),
+            "branches" => Some(self.branches),
+            "pulls" => Some(self.pulls),
+            "issues" => Some(self.issues),
+            _ => None,
+        }
+    }
 }
 
 pub struct BranchesTune {

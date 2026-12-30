@@ -10,6 +10,7 @@ use serde_json::json;
 use snowkite_core::protocol::{ClientMessage, Effort, PermissionMode, Ticket};
 use snowkite_core::rules::providers::{Capability, provider_can};
 use snowkite_core::state::desk::{self, NewSessionDraft, ToastKind};
+use snowkite_core::state::list::starts::{StartFrom, issue_ticket};
 use snowkite_core::state::store::{Connection, drafts::LAUNCHER_DRAFT};
 use snowkite_core::state::{Change, State};
 use snowkite_core::words::t;
@@ -63,7 +64,7 @@ struct Chosen {
     agent_options: BTreeMap<String, BTreeMap<String, String>>,
     resume: Option<String>,
     isolated: For<bool>,
-    base: For<String>,
+    from: For<StartFrom>,
     all_shown: bool,
     /// what the session is for
     ticket: Option<Ticket>,
@@ -221,6 +222,21 @@ fn choose_who(app: &mut Snowkite, who: Who) {
     }
     app.new_session.chosen.who = who;
     app.new_session.followed = false;
+}
+
+/// Where a session of its own starts; an issue is what it is for, written in the empty field.
+fn start_from(app: &mut Snowkite, from: StartFrom, tx: &mut Tx) {
+    if let StartFrom::Issue { number, title, url } = &from {
+        app.new_session.chosen.from = None;
+        app.new_session.chosen.ticket = Some(issue_ticket(*number, title, url));
+        if app.new_session.edit.text.trim().is_empty() {
+            write(app, &format!("{title}\n{url}"), tx);
+        }
+        tx.focus(FIELD, false);
+        return;
+    }
+    let place = Choice::of(app).place();
+    app.new_session.chosen.from = Some((place, from));
 }
 
 fn tune(app: &mut Snowkite, tuned: Tuned) {

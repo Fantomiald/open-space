@@ -17,7 +17,7 @@ fn note(name: Option<&str>) -> BranchNote {
 }
 
 async fn make(root: &Path, name: &str, about: &str, base: &str, note: BranchNote) -> NewWorktree {
-    create_worktree(NewBranch { main_root: root, name, about, base, note, prefix: BRANCH_PREFIX, folder: "" }).await.unwrap()
+    create_worktree(NewBranch { main_root: root, name, about, base, start: base, note, prefix: BRANCH_PREFIX, folder: "" }).await.unwrap()
 }
 
 /// a chosen prefix and folder: the worktree goes there, its branch is listed, hidden from the bases and may be deleted
@@ -26,7 +26,8 @@ async fn a_chosen_prefix_and_folder() {
     let scratch = scratch();
     let root = repository(&scratch);
     let folder = scratch.path.join("elsewhere");
-    let new = NewBranch { main_root: &root, name: "Lina", about: "apple pay", base: "main", note: note(Some("Lina")), prefix: "feat/", folder: folder.to_str().unwrap() };
+    let new =
+        NewBranch { main_root: &root, name: "Lina", about: "apple pay", base: "main", start: "main", note: note(Some("Lina")), prefix: "feat/", folder: folder.to_str().unwrap() };
     let made = create_worktree(new).await.unwrap();
     assert_eq!(made.branch, "feat/apple-pay");
     assert_eq!(made.root, folder.join(root.file_name().unwrap()).join("os-apple-pay"));
@@ -52,6 +53,35 @@ async fn a_squashed_branch_is_absorbed() {
     commit(&root, "later.ts", "3\n");
     assert!(is_absorbed(&root, "main", &made.branch).await);
     assert!(!is_absorbed(&root, "gone", &made.branch).await);
+}
+
+/// sessions started in the same breath each get a branch, of the same name or not, and nothing is left behind
+#[tokio::test]
+async fn made_at_the_same_instant_none_fails() {
+    let scratch = scratch();
+    let root = repository(&scratch);
+    let names = ["Lina", "Omar", "Iris", "Hugo", "Lina", "Lina", "Lina", "Lina"];
+    let new = |name| NewBranch { main_root: &root, name, about: "", base: "main", start: "main", note: note(Some(name)), prefix: BRANCH_PREFIX, folder: "" };
+    let made = join_all(names.map(|name| create_worktree(new(name)))).await;
+    let mut branches: Vec<String> = made.into_iter().map(|made| made.unwrap().branch).collect();
+    branches.sort();
+    assert_eq!(branches, ["os/hugo", "os/iris", "os/lina", "os/lina-2", "os/lina-3", "os/lina-4", "os/lina-5", "os/omar"]);
+    let rows = list_branches(&root).await.unwrap();
+    assert!(rows.len() == names.len() && rows.iter().all(|row| row.base == "main" && row.name.is_some()), "{rows:?}");
+}
+
+/// another git writing the config at that moment is waited for
+#[tokio::test]
+async fn a_config_taken_for_a_moment_is_waited_for() {
+    let scratch = scratch();
+    let root = repository(&scratch);
+    let lock = root.join(".git").join("config.lock");
+    write(&lock, "");
+    let (made, ()) = tokio::join!(make(&root, "Lina", "pay", "main", note(Some("Lina"))), async {
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        fs::remove_file(&lock).unwrap();
+    });
+    assert_eq!(branch_notes(&root).await[0].0, made.branch);
 }
 
 async fn land(root: &Path, made: &NewWorktree, base: &str) -> Result<(), MergeProblem> {

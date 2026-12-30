@@ -2,7 +2,7 @@
 
 use crate::base::{random, random_hex};
 use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::io;
 use std::path::PathBuf;
@@ -21,8 +21,8 @@ use shared::automation::scripts::condition_of;
 use shared::automation::triggers::{DEFAULT_HOOK_RUNS, KEPT_DELETED, KEPT_RUNS, KEPT_VERSIONS, MAX_HOOK_BODY, MAX_QUEUED, MAX_TRIGGERS, changed_fields, is_bad_end, tuned_trigger};
 use shared::lists::js;
 use shared::types::{
-    DeletedTrigger, LaunchChoice, Num, PermissionMode, Record, RunEnd, RunTune, ScriptCondition, ScriptOutcome, Secret, SessionState, Trigger, TriggerAuthor, TriggerError,
-    TriggerInput, TriggerKind, TriggerRun, TriggerRunOutcome, TriggerRunSource, TriggerScript, TriggerVersion, TriggerWithoutToken,
+    DeletedTrigger, LaunchChoice, Num, PermissionMode, Record, RunEnd, RunPlace, RunTune, ScriptCondition, ScriptOutcome, Secret, SessionState, Trigger, TriggerAuthor,
+    TriggerError, TriggerInput, TriggerKind, TriggerRun, TriggerRunOutcome, TriggerRunSource, TriggerScript, TriggerVersion, TriggerWithoutToken,
 };
 use tokio::sync::{Notify, watch};
 use tokio::task::{JoinHandle, spawn_local};
@@ -199,6 +199,7 @@ pub fn run_refusal(current: Option<&Trigger>, fired: &Trigger, tune: &RunTune, p
         && now.restrict == then.restrict
         && now.provider == then.provider
         && now.script == then.script
+        && (test || now.run_in == then.run_in)
         && (test || (now.permission_mode == then.permission_mode && now.allowed_tools == then.allowed_tools));
     (!same).then(|| st().triggers.changed_while_waiting.to_owned())
 }
@@ -291,7 +292,7 @@ impl State {
 /// The triggers, kept in OFFICE_DIR/triggers.json (0600, written atomically), fired by the clock (cron, checked every
 /// 20 s, once per minute that matches), by a webhook, by the page or by an agent. A firing starts an ordinary session
 /// through `TriggerHost::start`. A webhook trigger runs up to its `atOnce` sessions at once (3 when it says none), one per
-/// call; the calls beyond wait in a queue, kept in memory, and start as runs end or the number is raised (starting, at
+/// call; a trigger whose runs go on in the same session has one at a time; the calls beyond wait in a queue, kept in memory, and start as runs end or the number is raised (starting, at
 /// work, or waiting for a permission counts as working); a lower number stops nobody. A cron trigger runs one at a time:
 /// a clock or agent firing while a run of it works is skipped, the next minute will come; the user's own (`manual`)
 /// always starts, beside the run still at work, which then holds the clock until both are done. A pipeline's run works
@@ -676,7 +677,7 @@ impl Triggers {
         if trigger.input.kind != TriggerKind::Webhook {
             // the user's own run of a cron trigger is never turned away: it starts beside the one still at work, and counts
             // like it in room(), so the clock waits for both
-            if source == TriggerRunSource::Manual {
+            if source == TriggerRunSource::Manual && trigger.input.run_in != Some(RunPlace::Same) {
                 return self.launch(trigger, call);
             }
             if !trigger.input.team.is_empty() && source != TriggerRunSource::Agent && !self.held_already(id) {
@@ -759,7 +760,12 @@ impl Triggers {
         let Some(ends) = self.host.session_ends() else { return };
         let mut changed = self.cap_pipeline_runs();
         let runs = self.state.borrow().runs.clone();
+        let mut seen = HashSet::new();
         for run in runs {
+            // a session several runs went on in ends for the last of them
+            if run.borrow().session_id.as_ref().is_some_and(|id| !seen.insert(id.clone())) {
+                continue;
+            }
             let now = {
                 let mut run = run.borrow_mut();
                 let session = run.session_id.as_ref().filter(|_| run.outcome == TriggerRunOutcome::Started).and_then(|id| ends.get(id));
@@ -831,7 +837,7 @@ impl Triggers {
 
     /// How many more runs of this trigger may start now.
     fn room(&self, trigger: &Trigger) -> i64 {
-        let (sessions, firing) = {
+        let (mut sessions, firing) = {
             let state = self.state.borrow();
             let started = |run: &Run| {
                 let run = run.borrow();
@@ -839,9 +845,15 @@ impl Triggers {
             };
             (state.runs.iter().filter_map(started).collect::<Vec<_>>(), state.firing.get(&trigger.id).copied().unwrap_or(0))
         };
+        let one_session = trigger.input.run_in == Some(RunPlace::Same) && trigger.input.team.is_empty();
+        sessions.sort_unstable();
+        sessions.dedup();
         let busy: Vec<&String> = sessions.iter().filter(|session| self.working(trigger, session)).collect();
         // a run that only waits for the user's answer lets the next one start (it may work again beside it once answered);
         // one such run at a time, so unanswered questions never pile up runs
+        if one_session {
+            return 1 - (busy.len() + firing) as i64;
+        }
         let answering = busy.iter().filter(|session| self.host.waits_on_answer(session)).count();
         let working = busy.len() - answering.min(ANSWER_WAITS);
         let limit = match trigger.input.kind {
@@ -861,6 +873,7 @@ impl Triggers {
         if test {
             trigger.input.permission_mode = PermissionMode::Plan;
             trigger.input.allowed_tools.clear();
+            trigger.input.run_in = None;
         }
         *self.state.borrow_mut().firing.entry(trigger.id.clone()).or_default() += 1;
         // a test runs no script: a condition is left out, and a script run alone has nothing else to try
@@ -1111,7 +1124,13 @@ impl Triggers {
     }
 
     fn kept_runs(&self, runs: Vec<Run>) -> Vec<Run> {
-        runs.into_iter().enumerate().filter(|(index, run)| *index < KEPT_RUNS || self.under_way(&run.borrow())).map(|(_, run)| run).collect()
+        let mut seen = HashSet::new();
+        let latest = |run: &Run, seen: &mut HashSet<String>| run.borrow().session_id.as_ref().is_none_or(|id| seen.insert(id.clone()));
+        let kept = runs.into_iter().enumerate().filter(|(index, run)| {
+            let latest = latest(run, &mut seen);
+            *index < KEPT_RUNS || (latest && self.under_way(&run.borrow()))
+        });
+        kept.map(|(_, run)| run).collect()
     }
 
     /// A run waiting for its turn or a place, whose script runs, or whose session is still open and its end not told yet.

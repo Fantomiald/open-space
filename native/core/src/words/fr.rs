@@ -3544,6 +3544,15 @@ pub static FR: Dictionary = Dictionary {
             options: AutomataSpawnedOptions { close: "Fermer à la fin", hide: "Masquer", keep: "Garder" },
             hide_hint: "Masquées, elles n’apparaissent dans la liste que si elles attendent une réponse.",
         },
+        run_in: AutomataRunIn {
+            title: "Session de chaque run",
+            options: AutomataRunInOptions { new: "Nouvelle", worktree: "Worktree", same: "La même" },
+            hints: AutomataRunInHints {
+                new: "Une nouvelle session, dans le dossier.",
+                worktree: "Une nouvelle session sur sa propre branche. À la fin, le worktree est supprimé s’il ne contient rien.",
+                same: "La session du dernier run, avec sa conversation, un run à la fois. Changer son dossier ou ses droits en ouvre une nouvelle.",
+            },
+        },
         board: AutomataBoard {
             views: AutomataBoardViews { list: "Automates", history: "Historique" },
             summary: AutomataBoardSummary {
@@ -4299,8 +4308,15 @@ pub static FR: Dictionary = Dictionary {
             starts_on: |name| format!("{} part sur", name.unwrap_or("La session")),
             from: ", depuis",
             change: "Changer",
-            change_title: "Partir d’une autre branche",
+            change_title: "Partir d’une autre branche, d’un worktree, d’une PR ou d’une issue",
             base: "Partir de",
+            search: "Branche, worktree, PR, issue, ou l’adresse d’une PR",
+            groups: BranchesLauncherGroups { worktrees: "Worktrees existants", branches: "Branches", pulls: "Pull requests", issues: "Issues" },
+            remote: "dépôt distant",
+            reading: "Lecture du dépôt distant…",
+            none: "Rien trouvé",
+            in_worktree: "La session reprend le worktree",
+            on_pull: "La session travaille sur la pull request",
             dirty: |count, folder| {
                 if count == 1.0 {
                     format!("Le fichier non commité de {folder} reste dans {folder}.")

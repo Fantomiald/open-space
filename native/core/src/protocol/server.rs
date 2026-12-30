@@ -241,6 +241,13 @@ pub enum Message {
         repo: Option<FolderRepo>,
         machine: Option<String>,
     },
+    StartPoints {
+        #[serde(default)]
+        cwd: String,
+        #[serde(default)]
+        points: StartPoints,
+        machine: Option<String>,
+    },
     Branches {
         #[serde(default)]
         cwd: String,

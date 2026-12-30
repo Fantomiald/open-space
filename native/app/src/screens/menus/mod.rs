@@ -18,8 +18,8 @@ mod tune;
 pub use editors::{FileOf, editor_button, editor_items};
 pub use items::{Action, Entry, Item, MenuItems};
 pub use pickers::{
-    AUTO, FolderCallback, FolderEdit, FolderMenuProps, FolderPickerProps, PersonPickerProps, SessionFolderCallback, SessionWhoCallback, Who, WhoCallback, folder_menu,
-    folder_picker, person_picker, who_picker,
+    AUTO, FolderCallback, FolderEdit, FolderMenuProps, FolderPickerProps, PersonPickerProps, SessionFolderCallback, SessionWhoCallback, StartMenuProps, Who, WhoCallback,
+    folder_menu, folder_picker, open_start_menu, person_picker, who_picker,
 };
 pub use session::{
     LeaveCallback, Leaving, SessionActions, SessionCallback, SessionRows, list_menu_items, menu_items as session_menu_items, send_leaving, session_context_menu, session_menu_under,

@@ -18,7 +18,7 @@ use crate::agents::specs::labels::agent_label;
 use crate::agents::specs::limit_question::random_id;
 use crate::base::text;
 use crate::files::guard::trust::{folder_code, runs_code, trusted_in_claude_code};
-use crate::git::worktrees::{borrowed_place, folder_repo, kept_branch_of, kept_folder_of, project_of};
+use crate::git::worktrees::{borrowed_place, folder_repo, is_made, kept_branch_of, kept_folder_of, project_of};
 use crate::i18n::st;
 use crate::sessions::manager::{Refused, SessionManager, Started};
 use crate::sessions::session::{Session, new_session_info};
@@ -300,7 +300,8 @@ impl SessionManager {
         if let (Some((folder, branch, note)), Some(repo)) = (kept, repo.clone()) {
             let manager = self.rc();
             spawn_local(async move {
-                manager.revive_worktree(&id, repo, folder, &branch, note.base).await;
+                let own = folder.is_some() && !is_made(&branch, &note);
+                manager.revive_worktree(&id, repo, folder, &branch, note.base, own).await;
                 remote(session);
             });
         } else if let (Some(borrowed), Some(repo)) = (borrowed, repo.clone()) {
@@ -308,14 +309,14 @@ impl SessionManager {
             spawn_local(async move {
                 match borrowed.root {
                     Some(root) => manager.borrow_worktree(&id, repo, root, &borrowed.branch, desktop_base).await,
-                    None => manager.revive_worktree(&id, repo, None, &borrowed.branch, desktop_base).await,
+                    None => manager.revive_worktree(&id, repo, None, &borrowed.branch, desktop_base, false).await,
                 }
                 remote(session);
             });
         } else if let Some(isolate) = options.isolate {
             let (manager, about) = (self.rc(), options.text.unwrap_or_default());
             spawn_local(async move {
-                manager.prepare_worktree(&id, &cwd, repo, isolate.base, &about).await;
+                manager.prepare_worktree(&id, &cwd, repo, isolate, &about).await;
                 remote(session);
             });
         } else {

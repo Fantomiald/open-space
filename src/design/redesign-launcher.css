@@ -125,8 +125,8 @@
   background: var(--glass-strong); border: var(--border-width) solid var(--glass-edge); border-radius: var(--radius-lg); box-shadow: var(--glass-shadow); color: var(--color-text);
 }
 .cp-pick__menu--who { width: 24rem; }
-.cp-pick__list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 2px; }
-.cp-pick__group { display: grid; gap: 2px; }
+.cp-pick__list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.cp-pick__group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .cp-pick__heading { display: flex; justify-content: space-between; gap: var(--space-2); margin: var(--space-2) 0 var(--space-1); padding: 0 var(--space-2); font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--color-text-muted); }
 .cp-pick__heading span { font-weight: var(--weight-regular); }
 .cp-pick__separator { margin: var(--space-1) 0; border: 0; border-top: var(--border-width) solid var(--color-border); }
@@ -140,6 +140,7 @@
 .cp-pick__option > .cp-icon:last-child:not(:first-child) { flex: none; width: 0.875rem; height: 0.875rem; color: var(--color-accent); }
 .cp-pick__name { display: inline-flex; align-items: center; gap: var(--space-3); flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text); }
 .cp-pick__hint { flex: 1; min-width: 0; display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--space-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-xs); color: var(--color-text-muted); }
+.cp-pick__option[data-titled] .cp-pick__name { display: block; flex: 0 1 auto; max-width: 80%; }
 .cp-pick__hint[data-mono] { font-family: var(--font-mono); }
 
 .cp-main .cp-launcher[data-redesign], .cp-main[data-view='focus'] .cp-launcher[data-redesign] { overflow-y: auto; justify-content: flex-start; }
@@ -311,6 +312,8 @@
 .cp-app .cp-launcher__under .cp-isolate > .cp-switch, .cp-app .cp-launcher__under .cp-isolate > :last-child { order: -1; flex: none; }
 .cp-launcher__under .cp-isolate__icon { display: none; }
 .cp-launcher__under .cp-isolate__text { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
+.cp-isolate__text > .cp-pick { justify-self: start; }
+.cp-launcher__under .cp-isolate__text > .cp-pick { font-size: var(--text-xs); }
 .cp-launcher__under .cp-isolate__title { flex: none; font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--color-text-secondary); }
 .cp-launcher__under .cp-isolate__text p { margin: 0; font-size: var(--text-xs); color: var(--color-text-muted); }
 

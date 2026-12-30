@@ -3,13 +3,14 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rune::time::LocalTime;
-use snowkite_core::protocol::{Conversation, FolderRepo, Isolation, LibraryAgent, MachineState, Preferences, Session, SessionExtras, SessionOptions, Team, WorkerSignIn};
+use snowkite_core::protocol::{Conversation, FolderRepo, LibraryAgent, MachineState, Preferences, Session, SessionExtras, SessionOptions, Team, WorkerSignIn};
 use snowkite_core::rules::folders::default_folder;
 use snowkite_core::rules::providers::{Capability, agent_clis, new_session_provider, provider_can};
 use snowkite_core::state::list::labels;
 use snowkite_core::state::list::machines::{on_computer, project_folder, reach_of, start_state};
 use snowkite_core::state::list::projects::{active_project, projects_of};
 use snowkite_core::state::list::queue::agent_on;
+use snowkite_core::state::list::starts::{StartFrom, isolation_of};
 use snowkite_core::state::list::worktrees::{Isolation as Offer, isolation_offer, occupants};
 use snowkite_core::state::store::drafts::LAUNCHER_DRAFT;
 use snowkite_core::state::store::machines::{Home, Machine, place_of};
@@ -189,11 +190,17 @@ impl<'a> Choice<'a> {
         }
     }
 
+    /// What a session of its own starts from, when something was picked for this folder.
+    pub fn from(&self) -> Option<&'a StartFrom> {
+        self.own.chosen.from.as_ref().filter(|(of, _)| *of == self.place()).map(|(_, from)| from)
+    }
+
     /// The branch a session of its own starts from.
     pub fn base(&self) -> &'a str {
-        let Some(repo) = self.repo else { return "" };
-        let picked = self.own.chosen.base.as_ref().filter(|(of, branch)| *of == self.place() && repo.branches.contains(branch));
-        picked.map_or(repo.branch.as_str(), |(_, branch)| branch.as_str())
+        match self.from() {
+            Some(StartFrom::Branch(branch)) => branch,
+            _ => self.repo.map_or("", |repo| repo.branch.as_str()),
+        }
     }
 
     pub fn account(&self) -> String {
@@ -233,9 +240,8 @@ impl<'a> Choice<'a> {
     pub fn options(&self) -> SessionOptions {
         let chosen = &self.own.chosen;
         let text = self.message();
-        let base = self.base();
         let branch = self.repo.map_or("", |repo| repo.branch.as_str());
-        let isolate = self.isolated.then(|| Isolation { base: (!base.is_empty() && base != branch).then(|| base.to_owned()) });
+        let isolate = self.isolated.then(|| isolation_of(self.from(), branch));
         let mut extras = SessionExtras {
             model: Some(chosen.settings.model.clone()),
             effort: chosen.settings.effort.clone().filter(|_| self.can(Capability::Effort)),

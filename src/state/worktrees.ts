@@ -48,8 +48,8 @@ export function branchCard(session: SessionInfo, snoozed: string | undefined): B
   return { kind: 'ready', status };
 }
 
-/** Switching off an isolated session asks what becomes of its branch when it has work on it (or when that is not known yet). */
-export const asksBeforeSwitchingOff = (session: SessionInfo) => !!session.worktree && (!session.worktree.status || hasNews(session.worktree.status) || !!session.worktree.status.localFiles?.length);
+/** Switching off an isolated session asks what becomes of its branch when it has work on it (or when that is not known yet); a folder that was there before it stays. */
+export const asksBeforeSwitchingOff = (session: SessionInfo) => !!session.worktree && !session.worktree.own && (!session.worktree.status || hasNews(session.worktree.status) || !!session.worktree.status.localFiles?.length);
 
 export const shownFiles = (files: readonly string[]) => `${files.slice(0, 5).join(', ')}${files.length > 5 ? '…' : ''}`;
 
