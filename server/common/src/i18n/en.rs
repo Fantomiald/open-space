@@ -216,6 +216,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             )
         },
         files_moved_on: "(Note from Snowkite: the user went back in this conversation, but the files may have changed since you saw them. Read a file again before editing it.)\n\n",
+        still_pending: |lines| format!("(Note from Snowkite, still in \"To finish\": {lines}. Once settled, update set_pending.)\n\n"),
     },
     limit: Limit {
         resume: |crons| {
@@ -356,6 +357,11 @@ pub static EN: ServerDictionary = ServerDictionary {
         already_open: "This conversation is already open here.",
         empty_name: "The name can’t be empty.",
         trust_needed: "This folder runs code of its own: confirm first.",
+        account_waits: |name, what| format!("The switch to {name} waits for {what} to end: until then, messages go to the account the session was on."),
+        held_by_subagents: "the sub-agents at work",
+        held_by_background: "the work running in the background",
+        held_by_wakeup: "the planned wake-up",
+        work_stopped: "The sub-agents, background tasks and planned wake-ups still under way were stopped.",
     },
     worktree: Worktree {
         preparing: "Getting the branch ready…",

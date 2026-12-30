@@ -25,7 +25,6 @@ import type { SimulatorSettings, SimulatorSettingsAction } from './simulator-set
 import type { ScreenElement, SimulatorAction, SimulatorDevice, SimulatorInput, SimulatorState, AndroidSupport, SimulatorSupport } from './simulator.ts';
 import type { PathEntry, TextPlace } from './file-mentions.ts';
 import type { Ticket } from './tickets.ts';
-import type { WorkFailure, WorkItem } from './work.ts';
 import type { ClaudeDefaults, ClaudeSettings } from './claude-settings.ts';
 import type { Language } from './i18n.ts';
 import type { ShortcutAction } from './shortcuts.ts';
@@ -1167,8 +1166,6 @@ export type ClientMessage =
   | { t: 'suggestRoots' }
   /** reads the forges' CLIs again (answered with `forges`) */
   | { t: 'forges' }
-  /** the pull requests and issues of every repository that wait for the user (answered with `workItems`) */
-  | { t: 'work' }
   /** the Tools page is opened: reads the MCP servers and how each stands (server/tools.ts, answered with `tools`); `again`: even those just read; `list`: only which servers there are, for "@" to name them */
   | { t: 'tools'; again?: true; list?: true }
   /** signs in to a tool of the catalogue (shared/tools.ts), or to the user's own server by its address: a new connection each time (server/connections.ts); a `claudeOnly` tool is added to Claude Code instead, which signs `account` in */
@@ -1499,8 +1496,6 @@ type OwnMessage =
   | { t: 'agentUpdate'; cli: WorkerCli; update: ClaudeUpdate }
   /** what the forges' CLIs say (on connect and after `forges`) */
   | { t: 'forges'; forges: ForgeStatus[] }
-  /** the answer to 'work'; `forges`: those read, or that could not be (`failed`) */
-  | { t: 'workItems'; items: WorkItem[]; forges: Forge[]; failed: WorkFailure[] }
   /** the user's MCP servers, once the Tools page asked, then at every change */
   | { t: 'tools'; state: ToolsState }
   | { t: 'terminals'; choices: TerminalChoice[] }

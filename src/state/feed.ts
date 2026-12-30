@@ -191,10 +191,10 @@ export function runningShells(events: readonly LoggedEvent[]): string[] {
 
 export const runningDrawings = (session: Pick<SessionInfo, 'workers'> | undefined): string[] => (session?.workers ?? []).filter((worker) => worker.kind === 'image').map((worker) => worker.id);
 
-export function currentTurn(items: readonly FeedItem[]): { startId: number; at: number } | null {
+export function currentTurn(items: readonly FeedItem[], busySince?: number): { startId: number; at: number } | null {
   const lastEnd = items.findLastIndex((item) => item.kind === 'turn');
   const first = items.slice(lastEnd + 1).find((item) => item.kind !== 'shell');
-  return first ? { startId: first.id, at: first.at } : null;
+  return first ? { startId: first.id, at: Math.max(first.at, busySince ?? 0) } : null;
 }
 
 /** What the session's own agent is doing in the turn under way: a tool still running (its name), else thinking. */

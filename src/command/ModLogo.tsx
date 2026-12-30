@@ -4,7 +4,7 @@ import { toolMarkLook } from '../lib/tool-mark.ts';
 import { MOD_ICONS } from './Icons.tsx';
 import { ToolMark } from './ToolLogo.tsx';
 
-const LOGOS: Record<string, string> = { jira: 'atlassian', linear: 'linear', sentry: 'sentry' };
+const LOGOS: Record<string, string> = { jira: 'atlassian', linear: 'linear', sentry: 'sentry', github: 'github', gitlab: 'gitlab' };
 const logoOf = (official: string | null | undefined) => (official && Object.hasOwn(LOGOS, official) ? LOGOS[official] : null);
 
 export const hasLogo = (mod: Pick<ModInfo, 'catalog'>) => logoOf(mod.catalog?.id) !== null;

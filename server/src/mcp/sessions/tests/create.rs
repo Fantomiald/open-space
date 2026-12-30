@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::mcp::server::SessionAgent;
+use crate::sessions::session::Hold;
 
 fn agent(cli: &str, name: &str, refusal: Option<&str>, models: &[(&str, &str)], model: &str) -> SessionAgent {
     SessionAgent {
@@ -280,6 +281,18 @@ async fn moves_a_session_to_another_account() {
     refused(&server, &bot(), "switch_account", json!({ "sessionId": "nope", "account": "Perso" })).await;
     ok(&server, &session_of("s5"), "switch_account", json!({ "account": "main" })).await;
     assert_eq!(done(&api), ["account s5 perso", "account s5 "]);
+}
+
+/// says what a switch waits for
+#[tokio::test]
+async fn says_what_a_switch_waits_for() {
+    let (api, server) = made();
+    let args = json!({ "sessionId": "s5", "account": "Perso" });
+    let text = ok(&server, &bot(), "switch_account", args.clone()).await;
+    assert!(text.ends_with("the next message starts on it"), "{text}");
+    *api.account_waits.borrow_mut() = Some(Hold::Background);
+    let text = ok(&server, &bot(), "switch_account", args).await;
+    assert!(text.contains("waits for its background work"), "{text}");
 }
 
 /// lets a session switch only itself or a session it started

@@ -580,19 +580,31 @@ fn a_linked_phone_that_may_not_call_is_told_so_and_nothing_is_said() {
 
 #[test]
 fn connect_and_draft_session_are_left_to_the_window() {
+    let draft = |text: String, folder: Option<String>| Wish::Draft { text, ticket: None, folder };
     let mut window = window_on(with_service(None));
     window.says(json!({ "kind": "connect", "id": "another" }));
     window.says(json!({ "kind": "draft-session", "text": "  look at PROJ-3 \n" }));
-    assert_eq!(window.wishes(), [Wish::Connect, Wish::Draft("look at PROJ-3".into(), None)]);
+    assert_eq!(window.wishes(), [Wish::Connect, draft("look at PROJ-3".into(), None)]);
     assert!(window.wishes().is_empty(), "once");
     window.says(json!({ "kind": "draft-session", "text": "x".repeat(5000) }));
-    assert_eq!(window.wishes(), [Wish::Draft("x".repeat(4000), None)]);
+    assert_eq!(window.wishes(), [draft("x".repeat(4000), None)]);
     for text in [json!("   "), json!(3), Value::Null] {
         window.says(json!({ "kind": "draft-session", "text": text }));
     }
+    window.says(json!({ "kind": "draft-session", "text": "go", "folder": "/w/shop" }));
+    assert_eq!(window.wishes(), [draft("go".into(), Some("/w/shop".into()))]);
     let mut alone = self::window();
     alone.says(json!({ "kind": "connect" }));
     assert!(window.wishes().is_empty() && alone.wishes().is_empty(), "a mod that works with no service has nothing to connect");
+}
+
+#[test]
+fn a_page_shows_a_session_that_is_there_and_no_other() {
+    let mut window = window_on(with_service(None));
+    window.server(json!({ "t": "session", "session": { "id": "a", "name": "A", "state": "wait", "cwd": "/w" } }));
+    window.says(json!({ "kind": "open-session", "id": "gone" }));
+    window.says(json!({ "kind": "open-session", "id": "a" }));
+    assert_eq!(window.wishes(), [Wish::Show("a".into())]);
 }
 
 #[test]
@@ -638,7 +650,7 @@ fn every_message_of_the_kit_of_main_is_known() {
     let kinds: std::collections::BTreeSet<&str> = kit.split("say({ kind: '").skip(1).filter_map(|rest| rest.split('\'').next()).collect();
     assert!(kinds.contains("call") && kinds.contains("draft-session") && kinds.len() > 12, "{kinds:?}");
     for kind in kinds {
-        let message = json!({ "openSpace": kind, "name": "sessions", "value": 1, "height": 2, "task": "t", "text": "t", "call": "1", "operation": "o" });
+        let message = json!({ "openSpace": kind, "name": "sessions", "value": 1, "height": 2, "task": "t", "text": "t", "call": "1", "operation": "o", "id": "a" });
         assert!(modview::heard(&message.to_string()).is_some(), "{kind}");
     }
 }

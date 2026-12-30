@@ -13,6 +13,7 @@ mod moves;
 pub mod sentry;
 #[cfg(test)]
 mod tests;
+mod work;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -20,8 +21,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
-use shared::accounts::mods::GH_ACCOUNT;
-use shared::types::{ModAnswer, ModInfo, ModRefusal, ModService};
+use shared::accounts::mods::{GH_ACCOUNT, GLAB_ACCOUNT};
+use shared::types::{Forge, ModAnswer, ModInfo, ModRefusal, ModService, WorkFailure, WorkItem};
 use tokio::time::timeout;
 
 use self::fields::TicketField;
@@ -169,6 +170,8 @@ pub(crate) trait Deps {
     fn tool(&self, connection: &str) -> Self::Tool;
     fn web(&self) -> Self::Web;
     fn gh(&self) -> Self::Cli;
+    /// what waits for the user on a forge; None when it is off in the settings
+    async fn work(&self, forge: &Forge) -> Option<Result<(Vec<WorkItem>, Vec<WorkFailure>), String>>;
     fn kept(&self) -> Rc<Kept>;
 }
 
@@ -177,6 +180,9 @@ async fn run(mod_: Option<&ModInfo>, operation: &str, args: &Json, deps: &impl D
     let connection = mod_.manifest.connection.as_ref();
     if let Some(uses) = &mod_.uses {
         match connection {
+            Some(ModService::Github) if uses == GH_ACCOUNT && operation == work::WORK => return work::read(&Forge::Github, deps).await,
+            Some(ModService::Gitlab) if uses == GLAB_ACCOUNT && operation == work::WORK => return work::read(&Forge::Gitlab, deps).await,
+            Some(ModService::Gitlab) if uses == GLAB_ACCOUNT => return Err(ServiceError::unknown(operation)),
             Some(ModService::Github) if uses == GH_ACCOUNT => return github::Github::new(deps.gh()).run(operation, args).await,
             Some(ModService::Sentry) => return sentry::Sentry::new(deps.tool(uses)).run(operation, args).await,
             Some(ModService::Jira) => return jira_account::JiraAccount::new(uses, deps.tool(uses), deps.kept()).run(operation, args).await,

@@ -129,8 +129,10 @@
       throw Object.assign(new Error(message), { reason: 'changed', text: answer.text });
     },
   };
-  /** Opens Snowkite's new session with `text` written in its field: the user picks the folder and sends it, or not. `ticket`: { key, title, url }, what it is for. */
-  const draftSession = (text, { ticket } = {}) => say({ kind: 'draft-session', text: String(text), ...(ticket ? { ticket: { key: String(ticket.key ?? ''), title: String(ticket.title ?? ''), url: String(ticket.url ?? '') } } : {}) });
+  /** Opens Snowkite's new session with `text` written in its field: the user picks the folder and sends it, or not. `ticket`: { key, title, url }, what it is for; `folder`: the one picked to begin with. */
+  const draftSession = (text, { ticket, folder } = {}) => say({ kind: 'draft-session', text: String(text), ...(folder ? { folder: String(folder) } : {}), ...(ticket ? { ticket: { key: String(ticket.key ?? ''), title: String(ticket.title ?? ''), url: String(ticket.url ?? '') } } : {}) });
+  /** Shows a session of `watch('sessions')`, by its `id`. */
+  const openSession = (id) => say({ kind: 'open-session', id: String(id) });
   // what the page saves, kept by Snowkite in the mod's folder (in memory alone outside Snowkite)
   const storeAsked = new Map(); // name -> resolve functions
   const storeWatchers = new Map(); // name -> Set of functions
@@ -254,6 +256,8 @@
     "git-branch": ["M15 6a9 9 0 0 0-9 9V3", ["circle", {"cx": "18", "cy": "6", "r": "3"}], ["circle", {"cx": "6", "cy": "18", "r": "3"}]],
     "git-merge": [["circle", {"cx": "18", "cy": "18", "r": "3"}], ["circle", {"cx": "6", "cy": "6", "r": "3"}], "M6 21V9a9 9 0 0 0 9 9"],
     "git-pull-request": [["circle", {"cx": "18", "cy": "18", "r": "3"}], ["circle", {"cx": "6", "cy": "6", "r": "3"}], "M13 6h3a2 2 0 0 1 2 2v7", ["line", {"x1": "6", "x2": "6", "y1": "9", "y2": "21"}]],
+    "git-pull-request-draft": [["circle", {"cx": "18", "cy": "18", "r": "3"}], ["circle", {"cx": "6", "cy": "6", "r": "3"}], "M18 6V5", "M18 11v-1", ["line", {"x1": "6", "x2": "6", "y1": "9", "y2": "21"}]],
+    "circle-dot": [["circle", {"cx": "12", "cy": "12", "r": "1"}], ["circle", {"cx": "12", "cy": "12", "r": "10"}]],
     "rocket": ["M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5", "M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09", "M9 12a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.4 22.4 0 0 1-4 2z", "M9 12H4s.55-3.03 2-4c1.62-1.08 5 .05 5 .05"],
     "package": ["M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z", "M12 22V12", ["polyline", {"points": "3.29 7 12 12 20.71 7"}], "m7.5 4.27 9 5.15"],
     "workflow": [["rect", {"width": "8", "height": "8", "x": "3", "y": "3", "rx": "2"}], "M7 11v4a2 2 0 0 0 2 2h4", ["rect", {"width": "8", "height": "8", "x": "13", "y": "13", "rx": "2"}]],
@@ -630,7 +634,7 @@
   notice('os-error');
   // <os-connect>: what to do before the mod's service answers, with the button that opens Snowkite's dialog; hidden
   // once connected. `refused`: the service no longer takes the key, set by the page when a call says so
-  const SERVICES = { jira: 'Jira', linear: 'Linear', sentry: 'Sentry', github: 'GitHub' };
+  const SERVICES = { jira: 'Jira', linear: 'Linear', sentry: 'Sentry', github: 'GitHub', gitlab: 'GitLab' };
   const CONNECT_WORDS = {
     fr: { title: (service) => `Connecte ${service}`, connect: 'Quelques secondes, et tout s\'affiche ici.', refused: (service) => `${service} refuse la connexion: elle a expiré ou n'a pas les droits.`, computer: 'Ce mod se consulte depuis l\'ordinateur.', action: 'Connecter', again: 'Reconnecter' },
     en: { title: (service) => `Connect ${service}`, connect: 'A few seconds, and everything shows up here.', refused: (service) => `${service} refuses the connection: it has expired or lacks the rights.`, computer: 'This mod is read from the computer.', action: 'Connect', again: 'Reconnect' },
@@ -893,7 +897,7 @@
     return dismiss;
   }
 
-  window.OpenSpace = { ready, watch, data, env, onRefresh, toast, runTrigger, launchPipeline, draftSession, connect, call, files, store, json, format, h, icon, get language() { return language; } };
+  window.OpenSpace = { ready, watch, data, env, onRefresh, toast, runTrigger, launchPipeline, draftSession, openSession, connect, call, files, store, json, format, h, icon, get language() { return language; } };
   const contentHeight = () => {
     const body = document.body;
     // what the content covers, nested parts included (a wrapper in display: contents has no box of its own)

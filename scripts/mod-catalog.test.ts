@@ -46,4 +46,11 @@ describe('the catalogue of mods', () => {
     assert.equal(read('jira', 'index.html'), read('linear', 'index.html'));
     assert.notEqual(read('jira', 'source.js'), read('linear', 'source.js'));
   });
+
+  it('shows GitHub and GitLab on the same page: only the words of each forge differ', () => {
+    assert.equal(read('github', 'index.html'), read('gitlab', 'index.html'));
+    const wordsOf = (id: string) => (constantOf(read(id, 'source.js'), 'source') as { words: { fr: object; en: object } }).words;
+    for (const id of ['github', 'gitlab']) assert.deepEqual(shapeOf(wordsOf(id).fr), shapeOf(wordsOf(id).en), id);
+    assert.deepEqual(shapeOf(wordsOf('github')), shapeOf(wordsOf('gitlab')));
+  });
 });

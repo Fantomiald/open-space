@@ -21,7 +21,7 @@ use crate::i18n::st;
 use crate::mods::mods_folder;
 use crate::scripts::shell::ShellRunner;
 use crate::sessions::manager::{ClaudeAccounts, ManagerDeps, SessionManager};
-use crate::sessions::session::{Session, SessionDeps, TurnEnd};
+use crate::sessions::session::{AccountSwitch, Session, SessionDeps, TurnEnd};
 use crate::sessions::store::conversations::{agent_launch, linked_memory};
 use crate::sessions::store::log::SessionLog;
 use crate::settings::accounts::main_config;
@@ -46,7 +46,7 @@ impl Seat {
     fn claude_account(&self) -> Option<String> {
         let manager = self.manager()?;
         let info = manager.get(&self.id)?.snapshot();
-        info.provider.is_none().then(|| manager.account_of(&self.id))
+        info.provider.is_none().then(|| manager.running_account(&self.id))
     }
 }
 
@@ -97,7 +97,7 @@ impl SessionDeps for Seat {
 
     fn on_quota(&self, quota: Quota) {
         if let Some(manager) = self.manager() {
-            manager.set_quota(quota, &manager.account_of(&self.id));
+            manager.set_quota(quota, &manager.running_account(&self.id));
         }
     }
 
@@ -128,6 +128,17 @@ impl SessionDeps for Seat {
     fn agent_launch(&self, cwd: &str, conversation: &str, agent: &str) -> Option<AgentLaunch> {
         let launch = agent_launch(cwd, conversation, agent, &self.deps.home())?;
         Some(AgentLaunch { call: launch.call, r#type: launch.r#type, description: launch.description })
+    }
+
+    fn account_switch(&self) -> Option<AccountSwitch> {
+        let manager = self.manager()?;
+        if !manager.account_changed(&self.id) {
+            return None;
+        }
+        let accounts = self.deps.accounts()?;
+        let old = manager.running_account(&self.id);
+        let old_at_limit = manager.full_at(&old, 1.0) || accounts.over_budget(&old);
+        Some(AccountSwitch { name: accounts.name_of(&manager.account_of(&self.id)), old_at_limit })
     }
 
     fn on_spend(&self, dollars: f64, uncounted: Option<&str>) {
@@ -326,7 +337,7 @@ impl SessionDeps for Seat {
 
     fn on_sign_in(&self, works: bool) {
         let Some(manager) = self.manager() else { return };
-        let account = manager.account_of(&self.id);
+        let account = manager.running_account(&self.id);
         if works {
             manager.account_signed_in(&account);
         } else {
@@ -335,7 +346,7 @@ impl SessionDeps for Seat {
     }
 
     fn on_key(&self) -> bool {
-        self.manager().zip(self.deps.accounts()).is_some_and(|(manager, accounts)| accounts.on_key(&manager.account_of(&self.id)))
+        self.manager().zip(self.deps.accounts()).is_some_and(|(manager, accounts)| accounts.on_key(&manager.running_account(&self.id)))
     }
 
     fn on_auto_compact_failed(&self) {
@@ -352,7 +363,7 @@ impl SessionDeps for Seat {
 
     fn known_reset(&self) -> Option<f64> {
         let manager = self.manager()?;
-        manager.known_reset(&manager.account_of(&self.id))
+        manager.known_reset(&manager.running_account(&self.id))
     }
 
     fn on_pause_changed(&self) {
@@ -422,13 +433,7 @@ impl SessionManager {
         let factory = self.deps.spawn_process().ok_or_else(|| st().sessions.claude_missing.to_owned())?;
         let account = self.account_of(id);
         if let Some(accounts) = self.deps.accounts() {
-            if let Some(refused) = over_budget(&*accounts, &account) {
-                return Err(refused);
-            }
-            if let Some((was, now)) = accounts.moved(&account) {
-                return Err((st().sessions.account_moved)(&accounts.name_of(&account), &was, &now));
-            }
-            launch.env = accounts.env(&account)?;
+            launch.env = account_env(&*accounts, &account)?;
             launch.memory = launch.env.get("CLAUDE_CONFIG_DIR").and_then(|config| linked_memory(Path::new(config), Path::new(&launch.cwd)));
         }
         launch.env.extend(self.deps.secret_env(id));
@@ -472,6 +477,15 @@ impl SessionManager {
         account.filter(|account| self.deps.accounts().is_some_and(|accounts| accounts.has(account))).unwrap_or_default()
     }
 
+    /// The account its live Claude process was started on, which what it reports belongs to; else [`account_of`].
+    ///
+    /// [`account_of`]: Self::account_of
+    pub(crate) fn running_account(&self, id: &str) -> String {
+        let live = self.get(id).is_some_and(|session| session.alive() && session.get().info.provider.is_none());
+        let launched = live.then(|| self.state.borrow().launched_accounts.get(id).cloned()).flatten();
+        launched.unwrap_or_else(|| self.account_of(id))
+    }
+
     /// The workers a session may delegate to: none without the open-space tools (an untrusted folder, no MCP server).
     pub(crate) fn workers_of(&self, id: &str) -> Vec<WorkerCli> {
         let untrusted = self.untrusted(id);
@@ -494,12 +508,23 @@ impl SessionManager {
         let Some(session) = self.get(id) else { return };
         if session.snapshot().provider.is_none() {
             if let Some(accounts) = self.deps.accounts() {
-                accounts.spend(&self.account_of(id), dollars, uncounted);
+                accounts.spend(&self.running_account(id), dollars, uncounted);
             }
         } else if dollars > 0.0 {
             *self.state.borrow_mut().agent_spent.entry(id.to_owned()).or_default() += dollars;
         }
     }
+}
+
+/// The environment of a process on an account, or why none can start on it.
+pub(crate) fn account_env(accounts: &dyn ClaudeAccounts, account: &str) -> Result<Environment, String> {
+    if let Some(refused) = over_budget(accounts, account) {
+        return Err(refused);
+    }
+    if let Some((was, now)) = accounts.moved(account) {
+        return Err((st().sessions.account_moved)(&accounts.name_of(account), &was, &now));
+    }
+    accounts.env(account)
 }
 
 fn over_budget(accounts: &dyn ClaudeAccounts, account: &str) -> Option<String> {

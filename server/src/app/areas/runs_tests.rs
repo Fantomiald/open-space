@@ -236,3 +236,49 @@ async fn a_pipeline_the_user_reopens_past_its_runs_cap_goes_on() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn an_agent_of_an_ended_run_rests_again_after_the_news_woke_it() {
+    on_an_app("12", |app, work| async move {
+        let (_, pipeline) = launched_pipeline(&app, &work).await;
+        let manager = &app.sessions.manager;
+        let ada = named(&app, "Ada").id;
+        // released before its run closed: it waits, and its pull request is still followed
+        until("at work", || state(&app, &ada) == SessionState::Work).await;
+        manager.interrupt(&ada).unwrap();
+        until("the turn cut", || state(&app, &ada) == SessionState::Wait).await;
+        manager.release(&ada);
+        until("its process gone", || manager.sleeps(&ada)).await;
+        app.automation.rest_team_sessions(std::slice::from_ref(&ada)).await;
+        app.automation.wake(&ada, "while the run is open").unwrap();
+        until("woken", || named(&app, "Ada").resting.is_none()).await;
+        assert!(!named(&app, "Ada").rest_when_done, "its run goes on: left to it");
+        until("its turn done", || state(&app, &ada) == SessionState::Wait).await;
+        manager.release(&ada);
+        until("its process gone again", || manager.sleeps(&ada)).await;
+        app.automation.teams().end(&pipeline);
+        app.automation.rest_team_sessions(std::slice::from_ref(&ada)).await;
+        let link = json!({ "forge": "github", "host": "github.com", "repo": "acme/app", "number": 7, "url": "https://github.com/acme/app/pull/7",
+            "title": "Add a button", "state": "open", "checks": "failed", "review": "pending", "watched": true, "checkedAt": 1 });
+        manager.set_pull_requests(&ada, vec![serde_json::from_value(link).expect("a pull request")]);
+        let rests_again = async |news: &str| {
+            app.automation.wake(&ada, news).unwrap();
+            until("woken", || named(&app, "Ada").resting.is_none()).await;
+            until("at rest again", || named(&app, "Ada").resting == Some(true) && manager.sleeps(&ada)).await;
+            assert_eq!(state(&app, &ada), SessionState::Wait, "not closed: its pull request is still read");
+        };
+        rests_again("checks failed").await;
+        rests_again("changes asked").await;
+        // a run the app no longer knows
+        app.automation.teams().forget(&pipeline);
+        rests_again("checks failed again").await;
+        // the user writes to it from the page: it stays
+        app.automation.wake(&ada, "checks failed once more").unwrap();
+        until("woken", || named(&app, "Ada").resting.is_none()).await;
+        manager.take_over(&ada);
+        until("its turn done", || state(&app, &ada) == SessionState::Wait).await;
+        sleep(Duration::from_secs(6)).await;
+        assert_eq!(named(&app, "Ada").resting, None, "the user follows it now");
+    })
+    .await;
+}

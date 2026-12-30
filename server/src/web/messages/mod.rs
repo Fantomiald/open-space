@@ -7,7 +7,7 @@ use shared::accounts::agents::{choice_changes, is_agent_id, parse_agent};
 use shared::accounts::api::{MAX_KEY, api_key_for, is_account_color, parse_account_api};
 use shared::accounts::machines::is_machine_id;
 use shared::accounts::messengers::{is_messenger_id, parse_messenger_input};
-use shared::accounts::mods::{GH_ACCOUNT, MAX_MOD_CALL, MAX_MOD_FILES, MAX_MOD_REQUEST, MAX_MOD_STORE, is_mod_call_name, is_mod_id, is_mod_store_name};
+use shared::accounts::mods::{MAX_MOD_CALL, MAX_MOD_FILES, MAX_MOD_REQUEST, MAX_MOD_STORE, is_command_account, is_mod_call_name, is_mod_id, is_mod_store_name};
 use shared::accounts::providers::is_worker_cli;
 use shared::accounts::secrets::{MAX_SECRETS, is_secret_name};
 use shared::accounts::tools::{ADDABLE_TOOLS, clean_label, is_connection_id, is_server_name, server_url};
@@ -165,7 +165,7 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
         "connectMod" => {
             // with a connection of the Tools page, else with the variables it asked for
             let (env, connection) = match raw.get("connection") {
-                Some(connection) => (None, Some(matching(connection, |found| found == GH_ACCOUNT || is_connection_id(found))?)),
+                Some(connection) => (None, Some(matching(connection, |found| is_command_account(found) || is_connection_id(found))?)),
                 None => (Some(mod_variables(&raw["env"])?), None),
             };
             M::ConnectMod { id: mod_id()?, env, connection }
@@ -213,7 +213,6 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
         "preferences" => M::Preferences { preferences: Box::new(preferences()) },
         "suggestRoots" => M::SuggestRoots,
         "forges" => M::Forges,
-        "work" => M::Work,
         "checkSetup" => M::CheckSetup,
         "testNotification" => M::TestNotification,
         "onboard" => M::Onboard { preferences: Box::new(over_the_defaults(home, &preferences())?) },

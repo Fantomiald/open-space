@@ -163,6 +163,7 @@ pub struct Prompt {
     pub tool_not_connected: fn(&str) -> String,
     pub from_session: fn(&str, &str) -> String,
     pub files_moved_on: &'static str,
+    pub still_pending: fn(&str) -> String,
 }
 
 pub struct PromptTester {
@@ -283,6 +284,11 @@ pub struct Sessions {
     pub already_open: &'static str,
     pub empty_name: &'static str,
     pub trust_needed: &'static str,
+    pub account_waits: fn(&str, &str) -> String,
+    pub held_by_subagents: &'static str,
+    pub held_by_background: &'static str,
+    pub held_by_wakeup: &'static str,
+    pub work_stopped: &'static str,
 }
 
 pub struct SessionsCapped {

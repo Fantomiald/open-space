@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { t } from '../i18n/index.ts';
 import { can } from '../state/scope.ts';
-import { WorkPage } from './WorkPage.tsx';
 import { useSessions, type AddonsPage as Page } from '../state/sessions.ts';
 import { PlusIcon } from './Icons.tsx';
 import { ModSettingsView } from './ModSettings.tsx';
@@ -10,7 +9,7 @@ import { ServerDialog } from './ServerDialog.tsx';
 import { ToolPanel } from './ToolPanel.tsx';
 import { ToolsTab } from './ToolsTab.tsx';
 
-export const AddonsPage = ({ page }: { page: Page }) => (page === 'tools' ? <ToolsPage /> : page === 'work' ? <WorkPage /> : <ModsPage />);
+export const AddonsPage = ({ page }: { page: Page }) => (page === 'tools' ? <ToolsPage /> : <ModsPage />);
 
 function ToolsPage() {
   const live = useSessions((s) => s.connection === 'live');

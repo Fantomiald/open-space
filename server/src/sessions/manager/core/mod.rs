@@ -6,6 +6,7 @@ pub(super) mod names;
 mod open;
 mod places;
 mod seat;
+pub(crate) use seat::account_env;
 #[cfg(test)]
 mod tests;
 
@@ -600,6 +601,13 @@ impl SessionManager {
     pub fn take_over(&self, id: &str) {
         if let Some(session) = self.get(id) {
             session.take_over();
+        }
+    }
+
+    /// News calls it back from rest with nobody left to put it there again: it rests once it has answered.
+    pub fn rest_again(&self, id: &str) {
+        if let Some(session) = self.get(id) {
+            session.rest_again();
         }
     }
 

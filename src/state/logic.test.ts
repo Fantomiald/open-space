@@ -372,6 +372,15 @@ describe('buildFeed', () => {
     assert.equal(turnWord(5, words).doing, 'b');
   });
 
+  it('counts a turn from when the session got to work, not from a compaction done while it was idle', () => {
+    const items = buildFeed([
+      logged(1, { k: 'start', text: 'one' }), logged(2, { k: 'end', ok: true, text: '', ms: 1 }),
+      logged(3, { k: 'compact', auto: true, before: 90_000, after: 9_000, idle: true }), logged(9000, { k: 'start', text: 'two' }),
+    ]).items;
+    assert.deepEqual(currentTurn(items, 9_000_000), { startId: 3, at: 9_000_000 });
+    assert.deepEqual(currentTurn(items, 1000), { startId: 3, at: 3000 }, 'a turn that follows another without a pause keeps its own start');
+  });
+
   it('lists the pages published on claude.ai once each, the latest first, with the title of their last publish', () => {
     const events: OfficeEvent[] = [
       { k: 'artifact', who: 'chef', title: 'Plan', url: 'https://claude.ai/artifact/a', stored: null },

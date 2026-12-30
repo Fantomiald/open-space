@@ -69,7 +69,7 @@ The key is kept in `mcp-key` under `OFFICE_DIR`.
 | `rename_tag` | Session, external | Renames a tag everywhere: sessions, pipeline runs, your saved tags and the sections filed by tag. |
 | `tune_session` | Session, external | Changes a session's `model`, `effort` or `permissionMode`. From a session, only one it started with `create_session`, and the permission mode only goes down. |
 | `duplicate_session` | Session, external | Copies a session's conversation into a new session. From a session, only one it started with `create_session`. |
-| `switch_account` | All | Moves a session to another Claude account, from its next message. From a session, itself or one it started. |
+| `switch_account` | All | Moves a session to another Claude account, from its next message. Sub-agents, background work or a planned wake-up delay it until they end, unless the old account is at its limit. From a session, itself or one it started. |
 | `launch_pipeline` | All | Launches a pipeline on a task now. |
 | `delete_trigger` | All but a bot | Deletes a trigger. You are told and can restore it. |
 | `move_to_section` | All but a bot | Files a session or a pipeline run in one of your sections. |

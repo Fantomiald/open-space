@@ -965,7 +965,8 @@ fn working(app: &Snowkite, spot: &Spot) -> El {
         return line.child(row().gap(sizes::SPACE_2).items_center().child(small_icon(icons::compact()).color(c.compact)).child(words));
     }
     let items = app.state.items(&spot.session);
-    let said = current_turn(items).map(|turn| {
+    let busy_since = session(app, &spot.session).and_then(|session| session.busy_since);
+    let said = current_turn(items, busy_since).map(|turn| {
         let word = turn_word(turn.start_id, feed.turn_words).map_or("", |word| word.doing);
         let doing = turn_phase(items).unwrap_or(feed.phases.thinking);
         (feed.working)(word, &lasted(app.thread.now - turn.at), doing)

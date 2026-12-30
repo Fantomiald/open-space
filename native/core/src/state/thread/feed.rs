@@ -668,9 +668,9 @@ pub struct Turn {
 }
 
 /// None when the thread ends on a finished turn.
-pub fn current_turn(items: &[Item]) -> Option<Turn> {
+pub fn current_turn(items: &[Item], busy_since: Option<f64>) -> Option<Turn> {
     let after = items.iter().rposition(|item| matches!(item.kind, Kind::Turn { .. })).map_or(0, |end| end + 1);
-    items[after..].iter().find(|item| !matches!(item.kind, Kind::Shell(_))).map(|first| Turn { start_id: first.id, at: first.at })
+    items[after..].iter().find(|item| !matches!(item.kind, Kind::Shell(_))).map(|first| Turn { start_id: first.id, at: busy_since.map_or(first.at, |since| since.max(first.at)) })
 }
 
 /// The end of the last turn, while nothing was asked since (`lastTurnOf`, `src/state/message-points.ts`).

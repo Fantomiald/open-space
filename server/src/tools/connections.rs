@@ -14,7 +14,7 @@ use futures_util::FutureExt;
 use futures_util::future::{LocalBoxFuture, Shared, join_all};
 use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::{Value, json};
-use shared::accounts::mods::{GH_ACCOUNT, GH_TOOL, is_mod_id};
+use shared::accounts::mods::{is_command_account, is_mod_id};
 use shared::accounts::tools::{clean_label, is_connection_id, is_server_name, server_url};
 use shared::types::{ConnectedTool, ConnectionProblem, ConnectionWaiting, Record, Secret, SecretEntry, ToolConnection, ToolStatus};
 use tokio::sync::{Notify, oneshot};
@@ -213,7 +213,7 @@ impl Connections {
         let mods = as_json(&raw["mods"])
             .iter()
             .filter_map(|(mod_, id)| Some((mod_, id.as_str()?)))
-            .filter(|(mod_, id)| is_mod_id(mod_) && (*id == GH_ACCOUNT || list.iter().any(|each| each.id == *id)))
+            .filter(|(mod_, id)| is_mod_id(mod_) && (is_command_account(id) || list.iter().any(|each| each.id == *id)))
             .map(|(mod_, id)| (mod_.clone(), id.to_owned()))
             .collect();
         let state = State { list, mods, ..State::default() };
@@ -266,7 +266,7 @@ impl Connections {
 
     /// The user gives a mod a connection to `tool`; nothing changes when it is one to something else.
     pub fn give_mod(&self, mod_: &str, tool: &str, id: &str) {
-        let of = if id == GH_ACCOUNT { Some(GH_TOOL.to_owned()) } else { self.name_of(id) };
+        let of = if is_command_account(id) { Some(id.to_owned()) } else { self.name_of(id) };
         if of.as_deref() != Some(tool) {
             return;
         }

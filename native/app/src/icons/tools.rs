@@ -525,6 +525,8 @@ fn official_logo(id: &str) -> Option<&'static str> {
         "jira" => Some("atlassian"),
         "linear" => Some("linear"),
         "sentry" => Some("sentry"),
+        "github" => Some("github"),
+        "gitlab" => Some("gitlab"),
         _ => None,
     }
 }

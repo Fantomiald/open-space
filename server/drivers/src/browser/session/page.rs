@@ -81,6 +81,33 @@ pub fn key_event(kind: &KeyEvent, key: &str, code: &str, held: u32) -> Value {
     event
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Zoom {
+    In,
+    Out,
+    Reset,
+}
+
+/// The zoom a key asks for, as in a browser: with Ctrl or Command, never with Alt (Ctrl and Alt are AltGr on Windows).
+pub fn zoom_key(key: &str, code: &str, held: u32) -> Option<Zoom> {
+    // CDP's bits: modifiers has no name for these two
+    const ALT: u32 = 1;
+    const SHIFT: u32 = 8;
+    if held & (modifiers::CTRL | modifiers::META) == 0 || held & ALT != 0 {
+        return None;
+    }
+    match (key, code) {
+        ("+" | "=", _) => Some(Zoom::In),
+        ("-" | "_", _) => Some(Zoom::Out),
+        ("0", _) | (_, "Numpad0") => Some(Zoom::Reset),
+        (_, "NumpadAdd") => Some(Zoom::In),
+        (_, "NumpadSubtract") => Some(Zoom::Out),
+        // a French keyboard gives another character there
+        (_, "Digit0") if held & SHIFT == 0 => Some(Zoom::Reset),
+        _ => None,
+    }
+}
+
 /// What `os-secret auth` answers a password prompt met on the way to a site.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuthAnswer {

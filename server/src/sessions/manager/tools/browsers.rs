@@ -47,17 +47,11 @@ impl SessionManager {
         self.launched(id).is_some_and(|launched| computer(launched) != computer(self.browser_launch(id)))
     }
 
-    /// Whether its process was started on another account than the one it is on now.
-    fn launched_on_other_account(&self, id: &str) -> bool {
-        let launched = self.state.borrow().launched_accounts.get(id).cloned();
-        launched.is_some_and(|launched| launched != self.account_of(id))
-    }
-
     /// A session's process runs with other browsers than it now gets (or on another account): released while it waits, so
     /// that its next message starts with them (--resume, the conversation goes on); at work, or keeping its process
     /// (Remote Control, background work), once a turn of it is over.
     pub(crate) fn switch_browsers(&self, id: &str) {
-        let account = self.launched_on_other_account(id);
+        let account = self.account_changed(id);
         let asked = self.state.borrow().relaunch_requests.get(id).cloned();
         let always = asked.as_ref().is_some_and(|asked| asked.always);
         let session = self.get(id).filter(|session| session.alive() && (account || always || self.browsers_changed(id)));

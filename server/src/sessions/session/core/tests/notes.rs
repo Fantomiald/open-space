@@ -1,6 +1,7 @@
 //! What a session is launched with and what it is told once, with a message.
 
 use super::*;
+use crate::i18n::st;
 
 fn turn(context: &Context) {
     context.process(context.processes() - 1).feed("simple-turn");
@@ -129,6 +130,27 @@ async fn drops_a_late_suggestion() {
         context.send("plus court");
         context.process(0).feed_part("prompt-suggestion", 2, None);
         assert!(context.info().suggestion.is_none());
+    })
+    .await;
+}
+
+/// what it left pending comes back in a few words with each plain message, until it says it is settled
+#[tokio::test(start_paused = true)]
+async fn is_reminded_of_what_it_left_pending() {
+    local(async {
+        let context = Context::sent("bonjour");
+        turn(&context);
+        context.session.set_pending(&json!(["Ton go pour commiter", "x".repeat(200)]));
+        context.send("go");
+        let told = context.process(0).last_sent();
+        assert_eq!(told, format!("{}go", (st().prompt.still_pending)(&format!("Ton go pour commiter · {}", "x".repeat(80)))));
+        turn(&context);
+        context.send("/compact");
+        assert_eq!(context.process(0).last_sent(), "/compact");
+        turn(&context);
+        context.session.set_pending(&json!([]));
+        context.send("merci");
+        assert_eq!(context.process(0).last_sent(), "merci");
     })
     .await;
 }
