@@ -99,7 +99,7 @@ async fn a_base_that_moves_is_caught_up_once() {
         commit(&repo, "other.ts", "other\n");
         server.turn(0, &id);
         until("the catch up", || server.merge_card(&id)["retried"] == true).await;
-        assert_eq!(server.process(0).last_sent(), (st().prompt.catch_up)("main"));
+        assert_eq!(server.process(0).last_sent(), (st().prompt.catch_up)("main", "main"));
         commit(&repo, "third.ts", "third\n");
         server.turn(0, &id);
         assert_eq!(server.failed(&id).await, json!({ "step": "failed", "problem": { "kind": "behind" } }));

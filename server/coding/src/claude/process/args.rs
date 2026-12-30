@@ -20,6 +20,8 @@ use super::{Identity, Ways, identity_prompt, user_plugins};
 pub struct AcpLaunch {
     pub provider: WorkerCli,
     pub conversation: Option<String>,
+    /// that conversation is another session's: it goes on in a copy of it
+    pub fork: bool,
     pub on_conversation: Rc<dyn Fn(String)>,
     pub history: Option<Rc<dyn Fn() -> String>>,
 }
@@ -74,6 +76,7 @@ pub struct LaunchOptions {
     pub run_of: Option<String>,
     /// permission rules it uses without asking (a trigger's), --allowedTools
     pub allowed_tools: Vec<String>,
+    pub always_allowed: Vec<String>,
     /// what it starts without (a trigger's), merged into --settings
     pub restrict: Option<TriggerRestrict>,
     /// the user's home, whose settings say which plugins a restriction's ALL_PLUGINS turns off; None is theirs
@@ -128,6 +131,7 @@ impl Default for LaunchOptions {
             run: false,
             run_of: None,
             allowed_tools: Vec::new(),
+            always_allowed: Vec::new(),
             restrict: None,
             home: None,
             hidden: Vec::new(),
@@ -332,8 +336,15 @@ fn settings_argument(options: &LaunchOptions, mcp_configs: &[&str]) -> Json {
     // switch_browser and keep_signed_in always wait for the user's yes, whatever the mode or the rules that allow it: an ask
     // rule wins over both (checked with 2.1.325, in auto mode and with the tool in --allowedTools), and the yes can come from
     // Telegram or Remote Control, since it is a permission of Claude Code's
+    let mut permissions = Json::new();
     if given(&options.open_space_mcp).is_some() || options.hold_pushes {
-        settings.insert("permissions".to_owned(), json!({ "ask": asked_tools(options.hold_pushes) }));
+        permissions.insert("ask".to_owned(), json!(asked_tools(options.hold_pushes)));
+    }
+    if !options.always_allowed.is_empty() {
+        permissions.insert("allow".to_owned(), json!(options.always_allowed));
+    }
+    if !permissions.is_empty() {
+        settings.insert("permissions".to_owned(), Value::Object(permissions));
     }
     if let Some(memory) = &options.memory {
         settings.insert("autoMemoryDirectory".to_owned(), json!(memory));
@@ -397,6 +408,16 @@ mod tests {
         let args = build_claude_args(&LaunchOptions { memory: Some(memory.into()), ..base() });
         assert_eq!(settings_of(&args), json!({ "autoMemoryDirectory": memory }));
         assert!(!has(&build_claude_args(&base()), "--settings"));
+    }
+
+    #[test]
+    fn gives_what_was_always_allowed_beside_what_always_asks() {
+        let rules = words(&["Bash(npm test *)"]);
+        let alone = build_claude_args(&LaunchOptions { always_allowed: rules.clone(), ..base() });
+        assert_eq!(settings_of(&alone), json!({ "permissions": { "allow": rules } }));
+        let both = settings_of(&build_claude_args(&LaunchOptions { always_allowed: rules.clone(), hold_pushes: true, open_space_mcp: Some("{}".to_owned()), ..base() }));
+        assert_eq!(both["permissions"]["allow"], json!(rules));
+        assert!(both["permissions"]["ask"].as_array().is_some_and(|ask| !ask.is_empty()));
     }
 
     /// the servers its account does not see join those of the trigger, and never the session's own

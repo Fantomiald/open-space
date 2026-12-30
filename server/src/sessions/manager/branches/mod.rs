@@ -6,6 +6,8 @@ mod chosen;
 mod leftovers;
 mod merge;
 mod put_away;
+mod setup;
+mod starts;
 mod tidy;
 
 #[cfg(test)]
@@ -14,15 +16,17 @@ mod tests;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+pub(in crate::sessions::manager) use setup::Setup;
+
 use shared::lists::tickets::branch_start;
-use shared::types::{FolderCode, FolderRepo, MergeProblem, MergeState, OfficeEvent, SessionInfo, SessionState, WorktreeInfo};
+use shared::types::{FolderCode, FolderRepo, Isolate, MergeProblem, MergeState, OfficeEvent, RunEnd, SessionInfo, SessionState, WorktreeInfo};
 use tokio::task::spawn_local;
 
 use super::SessionManager;
 use crate::files::guard::trust::folder_code;
 use crate::git::worktrees::{
-    BranchNote, CopyResult, NewBranch, branch_status, can_open_pull_request, copy_included, create_worktree, delete_branch, local_files, move_conversation, recreate_worktree,
-    remove_worktree,
+    BranchNote, CopyResult, NewBranch, branch_status, can_open_pull_request, copy_included, create_worktree, drop_branch, is_from_fork, local_files, move_conversation,
+    recreate_worktree, remove_worktree,
 };
 use crate::i18n::st;
 use crate::sessions::session::{Session, TurnEnd};
@@ -58,6 +62,19 @@ fn check_free(session: &Session) -> Result<(), String> {
     Ok(())
 }
 
+/// How the folder a session moves into came to be.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Folder {
+    Made,
+    /// it was there, with all it needs
+    Found,
+}
+
+/// A trigger's run that said it is done, in a worktree of Snowkite's.
+fn is_done_run(info: &SessionInfo) -> bool {
+    info.trigger.is_some() && info.run_end == Some(RunEnd::Succeeded) && info.worktree.as_ref().is_some_and(|worktree| !worktree.own && !worktree.borrowed)
+}
+
 impl SessionManager {
     fn isolated(&self, id: &str) -> Result<(Rc<Session>, WorktreeInfo), String> {
         let session = self.session(id)?;
@@ -80,25 +97,31 @@ impl SessionManager {
     }
 
     // ── making one ──
-    /// Makes the worktree of a new isolated session, then lets its first message go; on failure it stays in the main
-    /// checkout, its message queued.
-    pub(crate) async fn prepare_worktree(&self, id: &str, cwd: &str, repo: Option<FolderRepo>, base: Option<String>, about: &str) {
+    /// Makes the worktree of a new isolated session, or takes over the one asked for, then lets its first message go; on
+    /// failure it stays in the main checkout, its message queued.
+    pub(crate) async fn prepare_worktree(&self, id: &str, cwd: &str, repo: Option<FolderRepo>, isolate: Isolate, about: &str) {
         let Some(session) = self.get(id) else { return };
-        if let Err(error) = self.new_branch(&session, repo, base, about).await {
+        let prepared = async {
+            let repo = repo.ok_or_else(|| st().worktree.not_repo.to_owned())?;
+            self.check_repo_allowed(&repo)?;
+            match isolate {
+                Isolate { worktree: Some(folder), .. } => self.take_worktree(&session, repo, &folder).await,
+                Isolate { pull: Some(number), .. } => self.open_pull_request(&session, repo, number.0).await,
+                Isolate { base, .. } => self.new_branch(&session, repo, base, about).await,
+            }
+        };
+        if let Err(error) = prepared.await {
             self.not_made(&session, &error, cwd);
+            session.fail_run(&error);
         }
     }
 
-    async fn new_branch(&self, session: &Rc<Session>, repo: Option<FolderRepo>, asked: Option<String>, about: &str) -> Result<(), String> {
-        let repo = repo.ok_or_else(|| st().worktree.not_repo.to_owned())?;
-        self.check_repo_allowed(&repo)?;
+    async fn new_branch(&self, session: &Rc<Session>, repo: FolderRepo, asked: Option<String>, about: &str) -> Result<(), String> {
         let base = asked.filter(|base| !base.is_empty()).unwrap_or_else(|| repo.branch.clone());
         if base.is_empty() {
             return Err(if repo.branches.is_empty() { st().worktree.no_commit } else { st().worktree.no_base }.to_owned());
         }
-        if !repo.branches.contains(&base) {
-            return Err((st().worktree.unknown_base)(&base));
-        }
+        let start = self.start_of(session, &repo, &base).await?;
         let info = session.snapshot();
         let tag = info.tags.as_ref().and_then(|tags| tags.first()).filter(|tag| !tag.is_empty());
         let note = BranchNote { name: Some(info.name.clone()), sub: Some(repo.sub.clone()), conversation: Some(info.id.clone()), ..BranchNote::default() };
@@ -106,15 +129,28 @@ impl SessionManager {
         let about = tag.map_or(about, String::as_str);
         let about = info.ticket.as_ref().map(|ticket| ticket.title.as_str()).filter(|title| !title.is_empty()).unwrap_or(about);
         let prefix = format!("{}{}", chosen.prefix, info.ticket.as_ref().map(branch_start).unwrap_or_default());
-        let new = NewBranch { main_root: Path::new(&repo.root), name: &info.name, about, base: &base, note, prefix: &prefix, folder: &chosen.folder };
+        let new = NewBranch { main_root: Path::new(&repo.root), name: &info.name, about, base: &base, start: &start, note, prefix: &prefix, folder: &chosen.folder };
         let made = create_worktree(new).await.map_err(|error| error.0)?;
         let root = made.root.to_string_lossy().into_owned();
-        let worktree = WorktreeInfo { branch: made.branch, base, root, main_root: repo.root, home: info.cwd, status: None, can_pr: None, borrowed: false, merge: None };
-        self.settle_worktree(session, worktree, &repo.sub).await
+        let worktree = WorktreeInfo {
+            branch: made.branch,
+            base,
+            root,
+            main_root: repo.root,
+            home: info.cwd,
+            status: None,
+            can_pr: None,
+            borrowed: false,
+            own: false,
+            setting_up: false,
+            merge: None,
+        };
+        self.settle_worktree(session, worktree, &repo.sub, Folder::Made).await
     }
 
-    /// A kept branch resumed: its worktree again, and the conversation moved there.
-    pub(crate) async fn revive_worktree(&self, id: &str, repo: FolderRepo, folder: Option<PathBuf>, branch: &str, base: Option<String>) {
+    /// A kept branch resumed: its worktree again, and the conversation moved there. `own`: the folder was the user's
+    /// before a session worked in it.
+    pub(crate) async fn revive_worktree(&self, id: &str, repo: FolderRepo, folder: Option<PathBuf>, branch: &str, base: Option<String>, own: bool) {
         let Some(session) = self.get(id) else { return };
         let home = session.snapshot().cwd;
         let revived = async {
@@ -129,9 +165,20 @@ impl SessionManager {
             };
             let base = base.filter(|base| !base.is_empty()).unwrap_or_else(|| repo.branch.clone());
             let root = root.to_string_lossy().into_owned();
-            let worktree =
-                WorktreeInfo { branch: branch.to_owned(), base, root, main_root: repo.root.clone(), home: home.clone(), status: None, can_pr: None, borrowed: false, merge: None };
-            self.settle_worktree(&session, worktree, &repo.sub).await
+            let worktree = WorktreeInfo {
+                branch: branch.to_owned(),
+                base,
+                root,
+                main_root: repo.root.clone(),
+                home: home.clone(),
+                status: None,
+                can_pr: None,
+                borrowed: false,
+                own,
+                setting_up: false,
+                merge: None,
+            };
+            self.settle_worktree(&session, worktree, &repo.sub, if own { Folder::Found } else { Folder::Made }).await
         };
         if let Err(error) = revived.await {
             self.not_made(&session, &error, &home);
@@ -157,9 +204,11 @@ impl SessionManager {
                 status: None,
                 can_pr: None,
                 borrowed: true,
+                own: false,
+                setting_up: false,
                 merge: None,
             };
-            self.settle_worktree(&session, worktree, &repo.sub).await
+            self.settle_worktree(&session, worktree, &repo.sub, Folder::Found).await
         };
         if let Err(error) = borrowed.await {
             // it goes on in the main folder, where --resume needs its transcripts
@@ -187,9 +236,9 @@ impl SessionManager {
     }
 
     /// The worktree of a session switched off while it was made: the folder goes, and the branch too when it holds nothing
-    /// of its own. Another tool's is left as it is.
-    async fn take_back(&self, worktree: &WorktreeInfo) {
-        if worktree.borrowed {
+    /// of its own. One that was there before is left as it is.
+    async fn take_back(&self, worktree: &WorktreeInfo, folder: Folder) {
+        if folder == Folder::Found {
             return;
         }
         let (main_root, root) = (Path::new(&worktree.main_root), Path::new(&worktree.root));
@@ -199,50 +248,66 @@ impl SessionManager {
         if let Err(error) = remove_worktree(main_root, root, false).await {
             self.deps.log(&format!("cannot remove the worktree {}: {}", worktree.root, error.0));
         }
-        if let Err(error) = delete_branch(main_root, &worktree.branch, Some(&worktree.base)).await {
+        if let Err(error) = drop_branch(main_root, &worktree.branch, None, Some(&worktree.base)).await {
             self.deps.log(&format!("cannot delete the branch {}: {}", worktree.branch, error.0));
         }
     }
 
     /// The worktree is there: what git does not carry is copied, the session moves in (`sub`: to the folder it was in),
-    /// and its queue leaves. A borrowed one has what it needs and keeps its conversation where it is.
-    async fn settle_worktree(&self, session: &Rc<Session>, mut worktree: WorktreeInfo, sub: &str) -> Result<(), String> {
+    /// and its queue leaves while the project's setup script runs. A borrowed one keeps its conversation where it is.
+    async fn settle_worktree(&self, session: &Rc<Session>, mut worktree: WorktreeInfo, sub: &str, folder: Folder) -> Result<(), String> {
         let root = PathBuf::from(&worktree.root);
-        let copied = if worktree.borrowed {
+        // what runs in it was written by someone else: neither the user's keys nor their script go there
+        let is_fork = is_from_fork(Path::new(&worktree.main_root), &worktree.branch).await;
+        let copied = if folder == Folder::Found || is_fork {
             CopyResult { copied: 0, failed: 0 }
         } else {
             copy_included(Path::new(&worktree.main_root), &root).await.unwrap_or(CopyResult { copied: 0, failed: 1 })
         };
         worktree.can_pr = can_pr(&worktree.main_root).await;
         if !self.holds(session) {
-            self.take_back(&worktree).await;
+            self.take_back(&worktree, folder).await;
             return Ok(());
         }
         if copied.failed > 0 {
             session.announce(OfficeEvent::Note { text: st().worktree.not_copied.to_owned() });
         }
-        if !worktree.borrowed && !self.set_up(session, &worktree).await {
-            self.take_back(&worktree).await;
-            return Ok(());
-        }
         let inside = if sub.is_empty() { root.clone() } else { root.join(sub) };
-        let cwd = if inside.exists() { inside } else { root }.to_string_lossy().into_owned();
+        let cwd = if inside.exists() { &inside } else { &root }.to_string_lossy().into_owned();
         // the user agreed to what the main folder runs (trust.rs), not to hooks, MCP servers or settings only the branch has
         let info = session.snapshot();
-        if info.untrusted != Some(true) && !self.folder_trusted(&cwd) && code_of(&cwd) != code_of(&worktree.home) {
+        // a fork's is never: it may bring its own later, or change the script a hook of the main folder names
+        let runs_other_code = is_fork || (!self.folder_trusted(&cwd) && code_of(&cwd) != code_of(&worktree.home));
+        if info.untrusted != Some(true) && runs_other_code {
             session.restrict();
-            session.announce(OfficeEvent::Note { text: st().worktree.restricted.to_owned() });
+            if !is_fork {
+                session.announce(OfficeEvent::Note { text: st().worktree.restricted.to_owned() });
+            }
         }
         // a conversation that goes on (resumed) is looked for by its folder: its transcripts follow it
         if info.resumable && !worktree.borrowed {
             self.move_transcripts(&info, &info.cwd, &cwd).await;
             if !self.holds(session) {
                 self.move_transcripts(&info, &cwd, &info.cwd).await;
-                self.take_back(&worktree).await;
+                self.take_back(&worktree, folder).await;
                 return Ok(());
             }
         }
-        session.relocate(&cwd, Some(worktree))?;
+        // another session may have moved in while this one was made ready
+        if folder == Folder::Found
+            && let Some(name) = self.worker_of(&root, session)
+        {
+            return Err((st().worktree.folder_taken)(&name));
+        }
+        if is_fork {
+            session.announce(OfficeEvent::Note { text: st().worktree.fork_not_set_up.to_owned() });
+        }
+        let command = if folder == Folder::Made && !is_fork { self.setup_command(session, &worktree) } else { String::new() };
+        worktree.setting_up = !command.is_empty();
+        session.relocate(&cwd, Some(worktree.clone()))?;
+        if worktree.setting_up {
+            self.set_up(session, worktree, command);
+        }
         session.finish_preparing(true);
         let info = session.snapshot();
         if self.state.borrow().folder_commands.get(&info.cwd).is_none() {
@@ -315,6 +380,10 @@ impl SessionManager {
             // stopped by the user: no merge, the card comes back; ended on an error or gone: the card says so, with Try again
             let merge = (how != TurnEnd::Interrupted).then_some(MergeState::Failed { problem: MergeProblem::Stopped, then_off });
             session.set_worktree(Some(WorktreeInfo { merge, ..worktree }));
+        }
+        if is_done_run(&session.snapshot()) {
+            self.tidy_run(session);
+            return;
         }
         self.look_again(id);
     }

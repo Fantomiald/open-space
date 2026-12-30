@@ -14,6 +14,8 @@ Such a command runs outside the sandbox of an agent that has one. For a session 
 - Or open **Keys** in the session's menu.
 - Or let the session ask: it runs `os-secret ask NAME`, and a box opens in Snowkite. You give the value or refuse.
 
+The value stays hidden while you type it. Hold the eye to see it; on a touch screen, tap it to show it, and again to hide it.
+
 In the Keys window you can paste a block copied from a `.env` file (`NAME=value` lines, `export NAME=value` too). Each line becomes a key. Quotes around a value are taken off, comments and blank lines skipped.
 
 You can paste a whole `.p8` file too: it is kept whole and shown as "N lines pasted".

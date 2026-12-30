@@ -7,6 +7,7 @@ use std::rc::Rc;
 use rune::{Cx, El, GrowthSpec, Key, KeyEvent, PointerEvent, ScrollSpec, SelectedText, SelectionChange, TextSelection, Tx, col, el, row, text};
 use rune_kit::{Kit, scroll_bar};
 use snowkite_core::state::Row;
+use snowkite_core::state::store::log::{EarlierState, Log};
 use snowkite_core::words::t;
 
 use super::{Copied, Spot, back, card, entries, find, rows, session, speaker, working};
@@ -47,6 +48,7 @@ pub(super) enum End {
 pub(super) enum At {
     /// what an agent was asked
     Brief,
+    Earlier(EarlierState),
     /// one of `View::lines`
     Line(usize),
     End(End),
@@ -56,13 +58,14 @@ pub(super) enum At {
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Plan {
     brief: bool,
+    earlier: Option<EarlierState>,
     lines: usize,
     ends: Vec<End>,
 }
 
 impl Plan {
     pub fn brief(&self) -> usize {
-        usize::from(self.brief)
+        usize::from(self.brief || self.earlier.is_some())
     }
 
     pub fn count(&self) -> usize {
@@ -70,7 +73,7 @@ impl Plan {
     }
 
     pub fn at(&self, index: usize) -> Option<At> {
-        let Some(index) = index.checked_sub(self.brief()) else { return Some(At::Brief) };
+        let Some(index) = index.checked_sub(self.brief()) else { return Some(self.earlier.map_or(At::Brief, At::Earlier)) };
         if index < self.lines { Some(At::Line(index)) } else { self.ends.get(index - self.lines).map(|&end| At::End(end)) }
     }
 
@@ -86,6 +89,7 @@ impl Plan {
             Some(At::Line(at)) => view.and_then(|view| view.lines.get(at)).map(|line| line.name),
             Some(At::End(End::Draft)) => view.and_then(|view| view.draft),
             Some(At::Brief) => return give("brief"),
+            Some(At::Earlier(_)) => return give("earlier"),
             Some(At::End(End::Working)) => return give("working"),
             Some(At::End(End::Branch)) => return give("branch"),
             Some(At::End(End::Report)) => return give("report"),
@@ -120,7 +124,8 @@ pub(super) fn plan(app: &Snowkite, spot: &Spot) -> Plan {
             ends.push(End::Branch);
         }
     }
-    Plan { brief, lines, ends }
+    let earlier = app.state.store.log(&spot.session).filter(|_| spot.agent.is_none()).and_then(Log::earlier);
+    Plan { brief, earlier, lines, ends }
 }
 
 /// The places of the messages as they are written, by the key of their row: what the links copied from them are read in.
@@ -237,6 +242,20 @@ pub(super) fn back(app: &Snowkite, session: &str) -> El {
     let back = Button::new("thread-back", t().focus.panel_chat).tone(Tone::Quiet).icon(icons::back());
     let back = back.on_press(move |app: &mut Snowkite, _: &mut Tx| super::show_agent(app, &of, None));
     row().px(sizes::SPACE_3).pt(sizes::SPACE_2).child(back.build(&app.look.theme))
+}
+
+pub(super) fn earlier(app: &Snowkite, spot: &Spot, state: EarlierState) -> El {
+    let words = &t().session.feed;
+    let loading = state == EarlierState::Loading;
+    let load = |session: &str| {
+        let session = session.to_owned();
+        move |app: &mut Snowkite, tx: &mut Tx| {
+            let effects = app.state.load_earlier(&session);
+            app.apply(effects, tx);
+        }
+    };
+    let button = Button::new(format!("earlier-{}", spot.session), if loading { words.earlier_loading } else { words.earlier }).tone(Tone::Quiet).small().busy(loading);
+    row().w_full().justify_center().on_mount(load(&spot.session)).child(button.on_press(load(&spot.session)).build(&app.look.theme))
 }
 
 /// The keys that scroll the conversation when it has the keyboard, as a page does.
@@ -376,7 +395,7 @@ pub(super) fn feed(app: &Snowkite, spot: &Spot, cx: &mut Cx<Snowkite>) -> El {
                 rows::draw(app, spot, plan, index, &mut window.borrow_mut())
             },
         )
-        .virtual_rows_version((version, draft, plan.brief, plan.lines, plan.ends.iter().map(|&end| end as u8).collect::<Vec<_>>()));
+        .virtual_rows_version((version, draft, plan.brief, plan.earlier, plan.lines, plan.ends.iter().map(|&end| end as u8).collect::<Vec<_>>()));
     let (bottom, below, sized, keys) = (spot.clone(), spot.clone(), spot.clone(), list.clone());
     let here = cx.window_key().map(str::to_owned);
     let there = here.clone();

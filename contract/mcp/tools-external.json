@@ -207,6 +207,15 @@
       "type": "string",
       "description": "The agent it works on: \"\" or \"claude\" for Claude Code (default), else another agent (codex, gemini, kimi, opencode, or acp-<name> for one the user added in Settings > Accounts), installed and signed in or the start fails. There the role is read as text; effort, restrict, remote and the user's Chrome do not apply. Only the external program sets it, never a session; left out, it is kept"
      },
+     "runIn": {
+      "type": "string",
+      "enum": [
+       "new",
+       "worktree",
+       "same"
+      ],
+      "description": "Where each run works: new (default), a new session in the folder; worktree, a new session on a branch of its own, in a worktree of the folder's repository; same, the session of its last run, which goes on with its conversation, one run at a time"
+     },
      "atOnce": {
       "type": "integer",
       "minimum": 1,
@@ -403,6 +412,15 @@
      "provider": {
       "type": "string",
       "description": "The agent it works on: \"\" or \"claude\" for Claude Code (default), else another agent (codex, gemini, kimi, opencode, or acp-<name> for one the user added in Settings > Accounts), installed and signed in or the start fails. There the role is read as text; effort, restrict, remote and the user's Chrome do not apply. Only the external program sets it, never a session; left out, it is kept"
+     },
+     "runIn": {
+      "type": "string",
+      "enum": [
+       "new",
+       "worktree",
+       "same"
+      ],
+      "description": "Where each run works: new (default), a new session in the folder; worktree, a new session on a branch of its own, in a worktree of the folder's repository; same, the session of its last run, which goes on with its conversation, one run at a time"
      },
      "atOnce": {
       "type": "integer",

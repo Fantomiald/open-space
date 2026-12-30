@@ -55,7 +55,7 @@ export interface PlanItem { text: string; status: 'pending' | 'in_progress' | 'c
 export type OfficeEvent =
   /** a message was sent to the session */
   /** a message from the user; `images`: the pictures sent with it, by name under /attachments/; `files`: the other files */
-  | { k: 'start'; text: string; images?: string[]; files?: UploadedFile[]; /** the handoff to another provider, not the user's words */ handoff?: true; /** an external agent's report the thread shows otherwise (an image's): not the user's words either */ quiet?: true; sender?: SessionSender }
+  | { k: 'start'; text: string; images?: string[]; files?: UploadedFile[]; /** the handoff to another provider, not the user's words */ handoff?: true; /** an external agent's report the thread shows otherwise (an image's): not the user's words either */ quiet?: true; sender?: SessionSender; steered?: true }
   | { k: 'init'; model: string }
   | { k: 'think'; who: string }
   /** `provider`: said by an agent, in a session that runs on it (absent: Claude) */
@@ -76,7 +76,7 @@ export type OfficeEvent =
   | { k: 'leave'; who: string; ok: boolean; tokens: number; tools: number; ms: number; failure?: ImageFailure }
   /** questions = an AskUserQuestion call, answered with a reply instead of yes/no */
   | { k: 'ask'; who: string; requestId: string; tool: string; detail: string; canAlways: boolean; callId?: string; always?: string[]; questions?: Question[]; secrets?: string[]; keys?: KeysCard; declinable?: boolean; diff?: FileDiff; reason?: string; cause?: string }
-  | { k: 'ask_done'; requestId: string; allow: boolean; cancelled?: boolean }
+  | { k: 'ask_done'; requestId: string; allow: boolean; cancelled?: boolean; reason?: string }
   /** a turn ended */
   | { k: 'end'; ok: boolean; text: string; ms: number; stopped?: boolean }
   | { k: 'error'; message: string }
@@ -274,7 +274,7 @@ export type WorkerSignIn = 'ready' | 'signedOut';
 export interface WorkerModel { id: string; name: string }
 export interface WorkerLimit { percent: number; windowMinutes: number; resetsAt: number }
 /** `options`: what its sessions can be set to besides the model, as it last said (shared/agent-options.ts) */
-export interface WorkerDetails { models: WorkerModel[]; limits: WorkerLimit[]; plan?: string; options?: WorkerOption[] }
+export interface WorkerDetails { models: WorkerModel[]; limits: WorkerLimit[]; plan?: string; options?: WorkerOption[]; /** what signs in to another account of an agent, in a terminal */ signIn?: string }
 /** A helper another CLI runs for a session (server/coding/src/agents/tasks/registry.rs); `since`: when it started, in ms. */
 export interface WorkerInfo { id: string; name: string; worker: WorkerCli; kind: WorkerKind; since: number }
 /**
@@ -301,7 +301,7 @@ export interface LimitQuestion { id: string; account: string; direction: 'away' 
 
 export interface SessionSender { id: string; name: string }
 
-export interface QueuedMessage { id: string; text: string; /** how many pictures go with it */ images?: number; /** how many other files */ files?: number; /** the thread so far, for a provider taking over (server/coding/src/agents/specs/handoff.rs): sent alone, shown as one line */ handoff?: WorkerCli | 'claude'; /** with `handoff`: who handed over and from which event, told again with the next message if its turn fails */ relay?: { from: 'claude' | WorkerCli; since: number | null }; /** an external agent's report the thread already shows (an image's): sent alone, not shown */ quiet?: true; /** the pictures as kept in the attachments, the files by their upload ids: found again after a restart */ keptImages?: string[]; keptFiles?: string[]; sender?: SessionSender; /** its turn failed or was stopped by the user: it stays until they send the queue or write again */ held?: true }
+export interface QueuedMessage { id: string; text: string; /** how many pictures go with it */ images?: number; /** how many other files */ files?: number; /** the thread so far, for a provider taking over (server/coding/src/agents/specs/handoff.rs): sent alone, shown as one line */ handoff?: WorkerCli | 'claude'; /** with `handoff`: who handed over and from which event, told again with the next message if its turn fails */ relay?: { from: 'claude' | WorkerCli; since: number | null }; /** an external agent's report the thread already shows (an image's): sent alone, not shown */ quiet?: true; /** the pictures as kept in the attachments, the files by their upload ids: found again after a restart */ keptImages?: string[]; keptFiles?: string[]; sender?: SessionSender; /** its turn failed or was stopped by the user: it stays until they send the queue or write again */ held?: true; steering?: true }
 
 /** A file of any kind the user sent with a message: `id` as uploaded (POST /upload, see server/common/src/files/guard/uploads.rs) */
 export interface UploadedFile { id: string; name: string; size: number }
@@ -374,6 +374,10 @@ export interface WorktreeInfo {
   canPr?: boolean;
   /** the folder and branch are a Claude Desktop session's: removing them here takes them from Desktop too, which the page says first */
   borrowed?: true;
+  /** the folder was the user's before the session worked in it: switching the session off, or merging, leaves it */
+  own?: true;
+  /** the project's setup script still runs in it */
+  settingUp?: true;
   /**
    * a merge under way: asked of the session (it squashes, catches up, settles the conflicts), then checked and done by
    * Snowkite at the end of its turn (`retried`: asked again once because the base moved meanwhile), or failed;
@@ -415,7 +419,10 @@ export interface BranchRow {
 export interface CleanedBranch { branch: string; folder: string | null; head: string; dirty: number; localFiles?: string[]; unread?: true }
 
 /** What the launcher knows of a folder in a git repository (see server/coding/src/git/worktrees/ folderRepo). */
+/** What the new sessions of a project start on: the user's settings of it, then those its repository shares (snowkite.json). */
+export interface ProjectDefaults { provider?: 'claude' | WorkerCli; model?: string; permissionMode?: PermissionMode; isolate?: boolean }
 export interface FolderRepo {
+  project?: ProjectDefaults;
   /** the main checkout's root, the folder's path in it, its branch and its local branches */
   root: string;
   sub: string;
@@ -427,12 +434,30 @@ export interface FolderRepo {
   merged: number;
 }
 
+/** An open pull request or issue of a repository, on its forge. */
+export interface StartItem { number: number; title: string; url: string; author: string }
+
+/** What a new session can start from besides the branches here, read when the user looks (the forge is asked). */
+export interface StartPoints {
+  /** the worktrees already there that no session nor program uses */
+  worktrees: { folder: string; branch: string }[];
+  /** the branches only the remote has */
+  remote: string[];
+  pulls: StartItem[];
+  issues: StartItem[];
+  /** the repository on its forge, "acme/web"; absent on none */
+  repo?: string;
+  /** why the forge could not be read */
+  why?: string;
+}
+
 /** When the launcher offers to isolate a session: when another session works in the folder already, always, or never. */
 export const ISOLATE_MODES = ['busy', 'always', 'never'] as const;
 export type IsolateMode = (typeof ISOLATE_MODES)[number];
 
 /** Where a session is in its Claude Code conversations: `resumable` once that one exists on disk. */
-export interface ConversationPlace { conversationId?: string; forkOf?: string; forkAt?: string; resumable: boolean }
+export interface ConversationPlace { conversationId?: string; forkOf?: string; forkAt?: string; resumable: boolean; /** the same for the agents it ran on besides Claude Code */ agents?: AgentsPlace }
+export interface AgentsPlace { conversations?: Partial<Record<WorkerCli, string>>; seen?: Partial<Record<'claude' | WorkerCli, number>>; handoff?: { from: 'claude' | WorkerCli; since: number | null } }
 /** A rewind that can still be undone: its cut in the thread, where the session was, and the checkpoint of its files then. */
 export interface Rewound { cut: number; place: ConversationPlace; checkpoint?: number }
 export interface AnswerVersion { from: number; to: number; model: string; place: ConversationPlace; /** its cut, while another one is shown */ cut?: number; checkpoint?: number }
@@ -593,6 +618,8 @@ export interface SessionInfo {
   providerConversations?: Partial<Record<WorkerCli, string>>;
   /** the last event of the thread each one has seen, moved only once it got the thread and answered, so a handoff tells it only what happened without it */
   providerSeen?: Partial<Record<'claude' | WorkerCli, number>>;
+  /** the agent whose conversation above is another session's, to be copied before anything is said in it */
+  providerFork?: WorkerCli;
   /** the model chosen in this session for each agent */
   providerModels?: Partial<Record<WorkerCli, string>>;
   /** what was chosen in this session for each agent's own options (effort, speed…), by option id */
@@ -649,6 +676,8 @@ export interface SessionInfo {
   role?: string;
   /** what it does without asking, on top of its mode (its trigger's rules), given with --allowedTools at every launch */
   allowedTools?: string[];
+  alwaysAllowed?: string[];
+  steers?: true;
   /** what it starts without (its trigger's restrictions), merged into --settings at every launch; absent when nothing is */
   restrict?: TriggerRestrict;
 }
@@ -758,6 +787,7 @@ export interface TuneChange { model?: string; effort?: Effort | ''; ultracode?: 
 /** A model Claude Code offers: `fast` when it takes fast mode. */
 export interface ModelChoice { value: string; label: string; description?: string; efforts: Effort[]; fast?: boolean }
 
+export type SendWhen = 'steer' | 'cut';
 export type PermissionDecision = 'allow' | 'deny' | 'always';
 
 /** An event as stored in the session log. */
@@ -783,8 +813,11 @@ export interface SessionOptions {
   trust?: 'folder' | 'restricted';
   /** a Claude Code conversation already on disk to go on with (see Conversation), instead of a new one */
   resumeId?: string;
-  /** on a branch of its own, from `base` (the main checkout's branch when left out), in a worktree of the folder's repository */
-  isolate?: { base?: string };
+  /**
+   * on a branch of its own, in a worktree of the folder's repository: from `base` (a branch here or of the remote; the
+   * main checkout's when left out), in a `worktree` already there, or on the branch of a pull request (`pull`, its number)
+   */
+  isolate?: { base?: string; worktree?: string; pull?: number };
   /** the Claude account it runs on; absent: Preferences.defaultAccount */
   account?: string;
   agent?: string;
@@ -803,7 +836,7 @@ export interface SessionOptions {
 
 /** A Claude Code conversation found on disk for a folder, that a new session can go on with. updatedAt: ms. */
 /** `name`: what Snowkite called its session, when it ran there (its custom title); `match`: for a search, its latest message with the words, where they are in it; `archived`: its Claude Desktop session is archived */
-export interface Conversation { id: string; title: string; preview: string; updatedAt: number; name?: string; tags?: string[]; archived?: boolean; match?: { text: string; start: number; length: number } }
+export interface Conversation { id: string; title: string; preview: string; updatedAt: number; name?: string; tags?: string[]; archived?: boolean; match?: { text: string; start: number; length: number }; cwd?: string; provider?: WorkerCli }
 
 export interface CrewMember { name: string; self?: boolean }
 
@@ -1128,9 +1161,10 @@ export type ComputerCommand = 'on' | 'off' | 'install' | 'check' | 'askScreen' |
 export type ClientMessage =
   | { t: 'create'; options: SessionOptions; /** a machine this computer drives (shared/machines.ts), instead of it */ machine?: string }
   /** the Claude Code conversations of a folder, to resume one; with `query`, those whose messages contain its words */
-  | { t: 'conversations'; cwd: string; query?: string; machine?: string }
-  | { t: 'send'; sessionId: string; text: string; images?: ImageUpload[]; files?: string[] }
-  | { t: 'answer'; sessionId: string; requestId: string; decision: PermissionDecision }
+  | { t: 'conversations'; cwd: string; query?: string; machine?: string; everywhere?: true }
+  | { t: 'send'; sessionId: string; text: string; images?: ImageUpload[]; files?: string[]; when?: SendWhen }
+  | { t: 'answer'; sessionId: string; requestId: string; decision: PermissionDecision; reason?: string }
+  | { t: 'forgetAllowed'; sessionId: string; rule: string }
   /** answers to an AskUserQuestion call: question text -> chosen label(s) or the user's own text */
   | { t: 'reply'; sessionId: string; requestId: string; answers: Record<string, string> }
   /** keys given to a session (`requestId`: the `os-secret ask` they answer), or forgotten (`forget`: their names, none = all) */
@@ -1177,7 +1211,13 @@ export type ClientMessage =
   | { t: 'tools'; again?: true; list?: true }
   /** signs in to a tool of the catalogue (shared/tools.ts), or to the user's own server by its address: a new connection each time (server/connections.ts); a `claudeOnly` tool is added to Claude Code instead, which signs `account` in */
   | { t: 'addTool'; tool: string; account?: string }
-  | { t: 'addServer'; name: string; url: string }
+  /** `key`: of a server that signs nobody in, in `header` (Authorization unless said) */
+  | { t: 'addServer'; name: string; url: string; key?: string; header?: string }
+  /** a program and its arguments, NAME=value words before it */
+  | { t: 'addCommand'; name: string; command: string }
+  /** writes the user's settings of a project in its snowkite.json */
+  | { t: 'shareProject'; root: string }
+  | { t: 'importServer'; from: 'claude' | WorkerCli; name: string }
   /** opens the browser again for a connection, stops waiting for it, or signs it out and forgets it */
   | { t: 'connection'; id: string; do: 'login' | 'cancel' | 'remove' }
   | { t: 'nameConnection'; id: string; label: string }
@@ -1212,6 +1252,8 @@ export type ClientMessage =
   | { t: 'forget'; sessionId: string; branch?: 'merge' | 'keep' | 'discard' }
   /** what a folder is in git, for the launcher (answered with `folderInfo`) */
   | { t: 'folderInfo'; cwd: string; machine?: string }
+  /** what else a session can start from in that folder's repository (answered with `startPoints`) */
+  | { t: 'startPoints'; cwd: string; machine?: string }
   /**
    * an isolated session's branch: merge it into its base (asked of the session, then checked), open a pull request
    * (asked of the session), throw it away, look at it again, or put a failed merge aside
@@ -1222,7 +1264,7 @@ export type ClientMessage =
   /** removes these branches of a folder's repository and their worktrees; a session left on one goes back to the main checkout */
   | { t: 'cleanBranches'; cwd: string; branches: CleanedBranch[]; machine?: string }
   /** events of a session after a sequence number (0 = from the start) */
-  | { t: 'log'; sessionId: string; after: number }
+  | { t: 'log'; sessionId: string; after: number; before?: number }
   /** the server's lines of Settings > Logs (answered with `logs`), or none of them any more */
   | { t: 'getLogs' }
   | { t: 'stopLogs' }
@@ -1258,6 +1300,8 @@ export type ClientMessage =
   | { t: 'updateApiAccount'; id: string; api: AccountApi; key?: string }
   /** signs an added account out and forgets it; its sessions go back to the main one */
   | { t: 'removeAccount'; id: string }
+  | { t: 'agentAccountKey'; cli: WorkerCli; key: string }
+  | { t: 'removeAgentAccount'; cli: WorkerCli }
   /** the session goes on on another account: its process restarts with it, the conversation goes on */
   | { t: 'sessionAccount'; sessionId: string; account: string }
   | { t: 'claudeLogout' }
@@ -1518,9 +1562,10 @@ type OwnMessage =
   | { t: 'terminalOutput'; terminalId: string; data: string; replay?: boolean }
   | { t: 'crew'; crew: CrewMember[] }
   | { t: 'agents'; agents: LibraryAgent[] }
-  | { t: 'conversations'; cwd: string; query?: string; conversations: Conversation[] }
+  | { t: 'conversations'; cwd: string; query?: string; everywhere?: true; conversations: Conversation[] }
   /** `repo` null: not in a git repository */
   | { t: 'folderInfo'; cwd: string; repo: FolderRepo | null }
+  | { t: 'startPoints'; cwd: string; points: StartPoints }
   /** the branches of a repository (`root`, its main checkout), for the folder asked; `failed`: what went wrong while cleaning */
   | { t: 'branches'; cwd: string; root: string; branches: BranchRow[]; failed?: string[] }
   | { t: 'session'; session: SessionInfo }
@@ -1530,7 +1575,7 @@ type OwnMessage =
   | { t: 'aside'; sessionId: string; aside: Aside | null }
   /** the text of a message still being written by `who`, so far: not logged, the whole message follows as a `say` event */
   | { t: 'partial'; sessionId: string; who: string; text: string }
-  | { t: 'log'; sessionId: string; events: LoggedEvent[]; truncated: boolean }
+  | { t: 'log'; sessionId: string; events: LoggedEvent[]; truncated: boolean; before?: number }
   /** the commands of no folder in particular (the user's own, the plugins', Claude Code's) */
   | { t: 'commands'; commands: SlashCommand[] }
   /** the commands of a session folder: the ones above and the folder's own */

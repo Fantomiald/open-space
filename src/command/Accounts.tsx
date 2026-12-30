@@ -5,7 +5,7 @@ import { agentClis, agentOn, type WorkerCli } from '../../shared/protocol.ts';
 import { ACCOUNT_COLORS } from '../../shared/account-colors.ts';
 import { isFreeApi, MODEL_ALIASES, type ApiModels } from '../../shared/api-accounts.ts';
 import { accountMoved, MAIN_ACCOUNT, needsSignIn, type AccountInfo, type Quota, type QuotaWindow, type WorkerDetails, type WorkerLimit } from '../../shared/protocol.ts';
-import { accountRelay, isWorkerCli } from '../../shared/providers.ts';
+import { accountRelay, isWorkerCli, tellsUsage } from '../../shared/providers.ts';
 import { t } from '../i18n/index.ts';
 import { capitalized, formatAgo, formatDollars, liveQuota, quotaWindowName, resetLabel, usageLevel } from '../lib/format.ts';
 import { useMedia } from '../lib/media.ts';
@@ -123,7 +123,7 @@ export function agentRow(cli: WorkerCli, name: string, ready: boolean, details: 
   const longer = limits.filter((limit) => limit !== five).reduce<WorkerLimit | null>((most, limit) => (!most || limit.percent > most.percent ? limit : most), null);
   return {
     key: cli, name, disabled: false, meta: words.agents.ready(details?.plan && capitalized(details.plan)), five: five ? shown(five) : null, longer: longer && shown(longer), windows: limits.map(shown),
-    note: limits.length ? undefined : words.noUsageShort,
+    note: limits.length ? undefined : tellsUsage(cli) ? words.noUsageShort : words.silentUsage,
   };
 }
 

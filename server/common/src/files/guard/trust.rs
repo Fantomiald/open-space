@@ -23,6 +23,7 @@ use super::{read_regular, read_regular_bytes};
 use crate::base::json::{self, Json, as_array, as_json, as_string};
 use crate::base::{stored_file, text};
 use crate::i18n::st;
+use crate::scripts::shared_project::PROJECT_FILE;
 
 /// Settings keys that run nothing and allow nothing (hooks are listed on their own). Claude Code already ignores the
 /// permissions.allow of a folder never trusted, but not its defaultMode.
@@ -96,6 +97,18 @@ fn read_json(file: &Path) -> Option<Result<Json, ()>> {
         Some(value) => Some(Ok(as_json(&value).clone())),
         // IgnoredAny checks the syntax alone, without a limit of depth
         None => serde_json::from_str::<serde::de::IgnoredAny>(&text).is_ok().then_some(Err(())),
+    }
+}
+
+/// The scripts a repository shares in its snowkite.json, which run by themselves in its worktrees.
+fn shared_scripts(cwd: &Path) -> Vec<String> {
+    match read_json(&cwd.join(PROJECT_FILE)) {
+        None => Vec::new(),
+        Some(Err(())) => vec![entry(PROJECT_FILE, &unreadable(""))],
+        Some(Ok(read)) => {
+            let said = |name: &str| Some((name.to_owned(), read.get(name)?.as_str().map(text::trim).filter(|command| !command.is_empty())?.to_owned()));
+            ["setup", "archive"].into_iter().filter_map(said).map(|(name, command)| entry(&format!("{PROJECT_FILE} {name}"), &cut(&command, 160))).collect()
+        }
     }
 }
 
@@ -267,6 +280,7 @@ pub fn folder_code(cwd: &Path) -> FolderCode {
     let (worker_servers, worker_settings) = worker_code(cwd);
     mcp_servers.extend(worker_servers);
     settings.extend(worker_settings);
+    settings.extend(shared_scripts(cwd));
     FolderCode { hooks, mcp_servers, settings, instructions }
 }
 

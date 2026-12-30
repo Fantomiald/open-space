@@ -65,7 +65,7 @@ pub fn unshimmed(launch: AgentLaunch, windows: bool) -> AgentLaunch {
 }
 
 /// An agent written for Node runs on the recent one found for the others, not on whatever version the PATH holds.
-pub(crate) fn on_node(launch: AgentLaunch, node: Option<&str>) -> AgentLaunch {
+pub fn on_node(launch: AgentLaunch, node: Option<&str>) -> AgentLaunch {
     static NODE_SCRIPT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^#!\S*(?:/env )?\s*(?:\S*/)?node\s*\n").expect("a fixed pattern"));
     let Some(node) = node.filter(|_| !cfg!(windows)) else { return launch };
     let mut start = Vec::new();

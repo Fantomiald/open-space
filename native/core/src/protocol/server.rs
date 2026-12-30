@@ -231,6 +231,8 @@ pub enum Message {
         cwd: String,
         query: Option<String>,
         #[serde(default)]
+        everywhere: bool,
+        #[serde(default)]
         conversations: Vec<Conversation>,
         machine: Option<String>,
     },
@@ -239,6 +241,13 @@ pub enum Message {
         cwd: String,
         /// none: not in a git repository
         repo: Option<FolderRepo>,
+        machine: Option<String>,
+    },
+    StartPoints {
+        #[serde(default)]
+        cwd: String,
+        #[serde(default)]
+        points: StartPoints,
         machine: Option<String>,
     },
     Branches {
@@ -281,6 +290,7 @@ pub enum Message {
         events: Vec<Logged>,
         #[serde(default)]
         truncated: bool,
+        before: Option<u64>,
     },
     Commands {
         #[serde(default)]

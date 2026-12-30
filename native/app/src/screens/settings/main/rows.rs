@@ -21,6 +21,7 @@ use super::look;
 use super::look::{CONTROL, HINT, NARROW, PHONE, PHONE_SIDE, Row, heavier, quiet, words};
 use super::{Fields, Page, banner, change, close, folders, frame, go_to, style, wallpaper};
 use crate::desktop::files::open_link;
+use crate::desktop::update;
 use crate::kit::shown::{Copied, copy_button, copyable};
 use crate::kit::{Button, Choice, Field, NumberField, Opt, Tone, segmented, select, switch};
 use crate::screens::computer::{IconSize, app_icon};
@@ -348,6 +349,13 @@ pub fn one(page: &mut Page, id: &str, cx: &mut Cx<Snowkite>) -> Option<El> {
         "keepAwake" => app_toggle!("keepAwake" keep_awake),
         "lidAwake" if cfg!(target_os = "macos") => lid_awake(&draw!("lidAwake", rows.lid_awake.title), of_app.keep_awake),
         "confirmQuit" => app_toggle!("confirmQuit" confirm_quit),
+        "autoUpdate" if update::by_hand(app) => {
+            let draw = draw!("autoUpdate", rows.auto_update.title);
+            let releases = Button::new("update-releases", rows.auto_update.releases).on_press(|_: &mut Snowkite, tx: &mut Tx| {
+                open_link(update::RELEASES, tx);
+            });
+            draw.end(draw.row(rows.auto_update.by_hand).control(releases.build(draw.theme())))
+        }
         "autoUpdate" => app_toggle!("autoUpdate" auto_update),
         "threadSize" => app_choice!("threadSize" thread_size: "small", "medium", "large", "larger"),
         "threadWidth" => app_choice!("threadWidth" thread_width: "narrow", "medium", "full"),

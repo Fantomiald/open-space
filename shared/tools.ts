@@ -3,6 +3,7 @@
 // Only official remote servers are offered: each address was read in the service's own docs, and each but the `claudeOnly`
 // ones registered an app it did not know (checked 23/12/2026).
 import type { Language } from './i18n.ts';
+import type { WorkerCli } from './providers.ts';
 
 export const TOOL_CATEGORIES = ['code', 'project', 'knowledge', 'product'] as const;
 export type ToolCategory = (typeof TOOL_CATEGORIES)[number];
@@ -148,6 +149,8 @@ export interface ToolServer {
 }
 
 export const MAX_LABEL = 40;
+/** The name of a header a key may go in. */
+export const isHeaderName = (value: string) => /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$/.test(value);
 export const isConnectionId = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{16}$/.test(value);
 export const cleanLabel = (value: string) => value.replace(/\s+/g, ' ').trim().slice(0, MAX_LABEL);
 /** `elsewhere`: it signs its users in on another site, `place`, which the user has to agree to; `unknownApp`: the service only takes the apps it knows; `keyNeeded`: it wants a key and has no sign-in */
@@ -160,6 +163,8 @@ export interface ToolConnection {
   status: ToolStatus;
   problem?: ConnectionProblem;
   place?: string;
+  /** left out: signed in to in the browser */
+  way?: 'key' | 'command';
   /** the browser is open on the sign-in; `link` is its address, once known */
   waiting?: { link: string | null };
 }
@@ -167,7 +172,9 @@ export interface ToolConnection {
 export interface ConnectedTool { name: string; tool: string | null; logo?: string; connections: ToolConnection[] }
 
 /** `working`: the names Claude Code is adding or removing right now. */
-export interface ToolsState { servers: ToolServer[]; connected: ConnectedTool[]; working: string[] }
+export interface ToolsState { servers: ToolServer[]; connected: ConnectedTool[]; working: string[]; found?: FoundServer[] }
+/** A server an agent of this computer has in its own settings, that every agent could have. */
+export interface FoundServer { from: 'claude' | WorkerCli; name: string; kind: 'remote' | 'local'; tool: string | null; logo?: string }
 
 /** Who uses the tools: a Claude account, by its id, or another agent (agentRunner). */
 export type ToolRunner = string;

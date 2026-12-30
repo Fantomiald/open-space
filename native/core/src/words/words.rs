@@ -143,6 +143,7 @@ pub struct CommonAccounts {
     pub usage: fn(Option<f64>, Option<f64>) -> String,
     pub no_usage: &'static str,
     pub no_usage_short: &'static str,
+    pub silent_usage: &'static str,
     pub to_confirm: &'static str,
     pub sign_in_hint: &'static str,
     pub of_budget: fn(&str) -> String,
@@ -353,6 +354,9 @@ impl CommonAccountsKeyWhere {
 }
 
 pub struct CommonAccountsAgents {
+    pub add_account: &'static str,
+    pub account: CommonAccountsAgentsAccount,
+    pub no_usage: fn(&str) -> String,
     pub others: &'static str,
     pub search: &'static str,
     pub here: &'static str,
@@ -406,6 +410,24 @@ pub struct CommonAccountsAgents {
     pub relay_drag: &'static str,
     pub relay_use: fn(&str) -> String,
     pub images: CommonAccountsAgentsImages,
+}
+
+pub struct CommonAccountsAgentsAccount {
+    pub title: fn(&str) -> String,
+    pub sign_in: fn(&str) -> String,
+    pub gemini: &'static str,
+    pub copilot: &'static str,
+    pub only_one: fn(&str) -> String,
+    pub opencode: &'static str,
+    pub name: &'static str,
+    pub key: &'static str,
+    pub key_hint: &'static str,
+    pub key_kept: &'static str,
+    pub key_missing: &'static str,
+    pub missing: fn(&str) -> String,
+    pub run: &'static str,
+    pub remove: &'static str,
+    pub remove_sure: &'static str,
 }
 
 pub struct CommonAccountsAgentsInvalid {
@@ -502,6 +524,10 @@ pub struct CommonNotices {
     pub claude_missing_agents: fn(&str) -> String,
     pub not_connected: &'static str,
     pub message_back: &'static str,
+    pub files_need_connection: &'static str,
+    pub leaves_on_return: fn(f64) -> String,
+    pub session_gone: &'static str,
+    pub not_allowed_back: &'static str,
     pub not_confirmed: &'static str,
     pub not_from_phone: &'static str,
     pub not_on_machine: fn(&str) -> String,
@@ -1518,6 +1544,7 @@ pub struct SessionMessageRewind {
     pub after: &'static str,
     pub title_own: &'static str,
     pub title: &'static str,
+    pub retold: fn(&str) -> String,
     pub reading: &'static str,
     pub what: fn(f64, bool) -> String,
     pub both: &'static str,
@@ -1552,6 +1579,8 @@ pub struct SessionFeed {
     pub turn_words: &'static [SessionFeedTurnWords],
     pub working: fn(&str, &str, &str) -> String,
     pub unread: fn(f64) -> String,
+    pub earlier: &'static str,
+    pub earlier_loading: &'static str,
     pub to_bottom: &'static str,
     pub shell: SessionFeedShell,
     pub image: SessionFeedImage,
@@ -3674,13 +3703,17 @@ pub struct ComposerComposer {
     pub placeholder_stopped: &'static str,
     pub placeholder_permission: &'static str,
     pub placeholder_busy: &'static str,
+    pub placeholder_queue: fn(&str) -> String,
     pub placeholder: &'static str,
     pub placeholder_short: &'static str,
     pub group_placeholder: &'static str,
     pub group_ended: &'static str,
     pub queue_label: &'static str,
+    pub unsent: &'static str,
+    pub unconfirmed: &'static str,
     pub queued: fn(f64) -> String,
     pub leave_at_turn_end: fn(f64) -> String,
+    pub read_next: fn(f64) -> String,
     pub on_hold: &'static str,
     pub leave_at_resume: fn(f64) -> String,
     pub try_again: &'static str,
@@ -3703,6 +3736,10 @@ pub struct ComposerComposer {
     pub try_again_title: &'static str,
     pub send_now_title: &'static str,
     pub send_now: &'static str,
+    pub cut_and_send: fn(&str) -> String,
+    pub send_along: &'static str,
+    pub send_along_title: &'static str,
+    pub queue_title: fn(&str) -> String,
     pub send: &'static str,
     pub images: fn(f64) -> String,
     pub files: fn(f64) -> String,
@@ -3875,6 +3912,7 @@ pub struct ComposerLauncher {
     pub leave_ticket: &'static str,
     pub label: &'static str,
     pub close: &'static str,
+    pub folder_on: fn(&str, &str) -> String,
     pub replaces: fn(&str) -> String,
     pub conversation: &'static str,
     pub new_conversation: &'static str,
@@ -3886,6 +3924,10 @@ pub struct ComposerLauncher {
     pub searching: fn(&str) -> String,
     pub resume_on_agent: fn(&str) -> String,
     pub no_conversation: fn(&str) -> String,
+    pub resume_where: &'static str,
+    pub resume_folder: &'static str,
+    pub resume_everywhere: &'static str,
+    pub all_folders: &'static str,
     pub archived: &'static str,
     pub archived_title: &'static str,
     pub search_conversations: &'static str,
@@ -4015,6 +4057,13 @@ pub struct ComposerPermission {
     pub lines_below: fn(f64) -> String,
     pub yes: &'static str,
     pub no: &'static str,
+    pub no_because: &'static str,
+    pub why: &'static str,
+    pub why_cancel: &'static str,
+    pub allowed: &'static str,
+    pub allowed_none: &'static str,
+    pub allowed_note: &'static str,
+    pub ask_again: fn(&str) -> String,
     pub always_title: &'static str,
     pub always: &'static str,
     pub always_scope: fn(&[String]) -> String,
@@ -4027,6 +4076,8 @@ pub struct ComposerSecrets {
     pub value_placeholder: &'static str,
     pub kept_placeholder: &'static str,
     pub value_of: fn(&str) -> String,
+    pub peek: &'static str,
+    pub peek_at: fn(&str) -> String,
     pub add_row: &'static str,
     pub remove_row: &'static str,
     pub never: &'static str,
@@ -5384,6 +5435,16 @@ pub struct SettingsPrefsRowsCleanCaches {
 pub struct SettingsPrefsRowsProjectScripts {
     pub title: &'static str,
     pub hint: &'static str,
+    pub agent: &'static str,
+    pub model: &'static str,
+    pub permissions: &'static str,
+    pub isolate: &'static str,
+    pub usual: &'static str,
+    pub isolate_on: &'static str,
+    pub isolate_off: &'static str,
+    pub share: &'static str,
+    pub share_hint: &'static str,
+    pub shared: &'static str,
     pub add: &'static str,
     pub pick: &'static str,
     pub other: &'static str,
@@ -5417,6 +5478,8 @@ impl SettingsPrefsRowsProjectScriptsPlaceholders {
 pub struct SettingsPrefsRowsAutoUpdate {
     pub title: &'static str,
     pub hint: &'static str,
+    pub by_hand: &'static str,
+    pub releases: &'static str,
 }
 
 impl SettingsPrefsRowsAutoUpdate {
@@ -5425,6 +5488,8 @@ impl SettingsPrefsRowsAutoUpdate {
         match key {
             "title" => Some(self.title),
             "hint" => Some(self.hint),
+            "byHand" => Some(self.by_hand),
+            "releases" => Some(self.releases),
             _ => None,
         }
     }
@@ -7369,6 +7434,18 @@ pub struct SettingsPrefsShortcuts {
     pub window_left: &'static str,
     pub window_right: &'static str,
     pub window_zoom: &'static str,
+    pub next_session: &'static str,
+    pub previous_session: &'static str,
+    pub previous_ask: &'static str,
+    pub next_ask: &'static str,
+    pub focus_message: &'static str,
+    pub rename_session: &'static str,
+    pub pin_session: &'static str,
+    pub rest_session: &'static str,
+    pub close_session: &'static str,
+    pub changes: &'static str,
+    pub files: &'static str,
+    pub browser: &'static str,
     pub project_session: &'static str,
     pub command: &'static str,
     pub interrupt: &'static str,
@@ -8183,6 +8260,10 @@ pub struct AddonsTools {
     pub search: &'static str,
     pub installed: &'static str,
     pub categories: AddonsToolsCategories,
+    pub found: &'static str,
+    pub found_in: fn(&str) -> String,
+    pub give: &'static str,
+    pub give_named: fn(&str) -> String,
     pub own: &'static str,
     pub own_remote: &'static str,
     pub own_local: &'static str,
@@ -8269,6 +8350,10 @@ pub struct AddonsPanel {
     pub signs_elsewhere: fn(&str, &str) -> String,
     pub go_there: fn(&str) -> String,
     pub connection_problems: AddonsPanelConnectionProblems,
+    pub own_key: &'static str,
+    pub bad_key: fn(&str) -> String,
+    pub own_command: &'static str,
+    pub start_again: &'static str,
     pub keyed: &'static str,
     pub local: &'static str,
     pub github: AddonsPanelGithub,
@@ -8338,6 +8423,16 @@ pub struct AddonsServer {
     pub name_example: &'static str,
     pub url: &'static str,
     pub url_example: &'static str,
+    pub ways: &'static str,
+    pub way: AddonsServerWay,
+    pub key: &'static str,
+    pub key_hint: &'static str,
+    pub header: &'static str,
+    pub header_hint: &'static str,
+    pub bad_header: &'static str,
+    pub command: &'static str,
+    pub command_example: &'static str,
+    pub command_hint: &'static str,
     pub bad_name: &'static str,
     pub reserved: &'static str,
     pub taken: &'static str,
@@ -8346,22 +8441,17 @@ pub struct AddonsServer {
     pub cancel: &'static str,
 }
 
-impl AddonsServer {
+pub struct AddonsServerWay {
+    pub address: &'static str,
+    pub command: &'static str,
+}
+
+impl AddonsServerWay {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
-            "title" => Some(self.title),
-            "intro" => Some(self.intro),
-            "name" => Some(self.name),
-            "nameExample" => Some(self.name_example),
-            "url" => Some(self.url),
-            "urlExample" => Some(self.url_example),
-            "badName" => Some(self.bad_name),
-            "reserved" => Some(self.reserved),
-            "taken" => Some(self.taken),
-            "badUrl" => Some(self.bad_url),
-            "add" => Some(self.add),
-            "cancel" => Some(self.cancel),
+            "address" => Some(self.address),
+            "command" => Some(self.command),
             _ => None,
         }
     }
@@ -8448,6 +8538,7 @@ pub struct Automata {
     pub title: &'static str,
     pub tabs: AutomataTabs,
     pub spawned: AutomataSpawned,
+    pub run_in: AutomataRunIn,
     pub board: AutomataBoard,
     pub room: AutomataRoom,
     pub triggers: AutomataTriggers,
@@ -8497,6 +8588,48 @@ impl AutomataSpawnedOptions {
             "close" => Some(self.close),
             "hide" => Some(self.hide),
             "keep" => Some(self.keep),
+            _ => None,
+        }
+    }
+}
+
+pub struct AutomataRunIn {
+    pub title: &'static str,
+    pub options: AutomataRunInOptions,
+    pub hints: AutomataRunInHints,
+}
+
+pub struct AutomataRunInOptions {
+    pub new: &'static str,
+    pub worktree: &'static str,
+    pub same: &'static str,
+}
+
+impl AutomataRunInOptions {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "new" => Some(self.new),
+            "worktree" => Some(self.worktree),
+            "same" => Some(self.same),
+            _ => None,
+        }
+    }
+}
+
+pub struct AutomataRunInHints {
+    pub new: &'static str,
+    pub worktree: &'static str,
+    pub same: &'static str,
+}
+
+impl AutomataRunInHints {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "new" => Some(self.new),
+            "worktree" => Some(self.worktree),
+            "same" => Some(self.same),
             _ => None,
         }
     }
@@ -10077,6 +10210,7 @@ pub struct Branches {
     pub launcher: BranchesLauncher,
     pub tune: BranchesTune,
     pub pill: fn(&str, &str) -> String,
+    pub setting_up: fn(&str) -> String,
     pub icon: fn(&str) -> String,
     pub card: BranchesCard,
     pub local_files: fn(&str) -> String,
@@ -10085,17 +10219,63 @@ pub struct Branches {
 }
 
 pub struct BranchesLauncher {
-    pub title: &'static str,
     pub busy: fn(&str, f64, &str) -> String,
-    pub alone: &'static str,
-    pub starts_on: fn(Option<&str>) -> String,
-    pub from: &'static str,
-    pub change: &'static str,
-    pub change_title: &'static str,
+    pub place: &'static str,
+    pub here: &'static str,
+    pub here_hint: &'static str,
+    pub copy: &'static str,
+    pub copied: &'static str,
+    pub copy_hint: &'static str,
+    pub leads: BranchesLauncherLeads,
+    pub other_start: &'static str,
+    pub already: &'static str,
     pub base: &'static str,
-    pub dirty: fn(f64, &str) -> String,
+    pub search: &'static str,
+    pub groups: BranchesLauncherGroups,
+    pub remote: &'static str,
+    pub reading: &'static str,
+    pub none: &'static str,
+    pub dirty: fn(f64) -> String,
     pub tidy: fn(f64, &str) -> String,
     pub tidy_action: &'static str,
+}
+
+pub struct BranchesLauncherLeads {
+    pub branch: &'static str,
+    pub copy: &'static str,
+    pub pull: &'static str,
+}
+
+impl BranchesLauncherLeads {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "branch" => Some(self.branch),
+            "copy" => Some(self.copy),
+            "pull" => Some(self.pull),
+            _ => None,
+        }
+    }
+}
+
+pub struct BranchesLauncherGroups {
+    pub worktrees: &'static str,
+    pub branches: &'static str,
+    pub pulls: &'static str,
+    pub issues: &'static str,
+}
+
+impl BranchesLauncherGroups {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "worktrees" => Some(self.worktrees),
+            "branches" => Some(self.branches),
+            "pulls" => Some(self.pulls),
+            "issues" => Some(self.issues),
+            _ => None,
+        }
+    }
 }
 
 pub struct BranchesTune {

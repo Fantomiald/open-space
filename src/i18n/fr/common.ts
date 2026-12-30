@@ -1,3 +1,5 @@
+import { plural } from '../index.ts';
+
 export const common = {
   stack: {
     resizeColumns: 'Largeur des colonnes',
@@ -55,6 +57,7 @@ export const common = {
     usage: (fiveHour: number | null, week: number | null) => [fiveHour !== null && `5 h ${fiveHour} %`, week !== null && `semaine ${week} %`].filter(Boolean).join(' · '),
     noUsage: 'Pas encore d’usage reçu',
     noUsageShort: 'Pas d’usage reçu',
+    silentUsage: 'Usage inconnu',
     toConfirm: 'À confirmer',
     signInHint: 'À connecter depuis Gérer les comptes.',
     ofBudget: (budget: string) => `sur ${budget}`,
@@ -128,6 +131,25 @@ export const common = {
     modelsOptional: 'Modèles et région',
     modelDefault: 'Celui de Claude Code',
     agents: {
+      addAccount: 'Ajouter un compte',
+      account: {
+        title: (agent: string) => `Un autre compte ${agent}`,
+        signIn: (agent: string) => `Il a sa propre connexion et ses propres limites. Les réglages de ${agent} restent communs.`,
+        gemini: 'Gemini n’a qu’une connexion par ordinateur. Un autre compte passe par une clé API de Google AI Studio, payée à l’usage.',
+        copilot: 'Copilot n’a qu’une connexion par ordinateur. Un autre compte passe par un token GitHub qui a le droit « Copilot Requests ».',
+        onlyOne: (agent: string) => `Snowkite ne sait pas séparer les comptes de ${agent}.`,
+        opencode: 'OpenCode n’a qu’un compte actif pour tout l’ordinateur: change-le dans un terminal avec opencode auth switch.',
+        name: 'Nom',
+        key: 'Clé',
+        keyHint: 'Rangée avec tes autres clés, jamais montrée à un agent.',
+        keyKept: 'Vide: la clé actuelle reste',
+        keyMissing: 'Sa clé manque',
+        missing: (agent: string) => `Installe ${agent} d’abord: ce compte se sert du même programme`,
+        run: 'Lance cette commande dans un terminal pour te connecter',
+        remove: 'Retirer ce compte',
+        removeSure: 'Retirer ce compte ?',
+      },
+      noUsage: (agent: string) => `${agent} ne dit pas à Snowkite ce qu’il te reste.`,
       others: 'Autres agents',
       search: 'Rechercher un agent',
       here: 'Installé',
@@ -237,6 +259,10 @@ export const common = {
     claudeMissingAgents: (names: string) => `Claude Code est introuvable sur cet ordinateur: les sessions tournent sur ${names}. Ce qui demande Claude Code (ses comptes, l’usage et les tags) reste coupé.`,
     notConnected: 'Pas connecté au serveur: réessaie dans un instant.',
     messageBack: 'La connexion a coupé pendant l’envoi: ton message est revenu dans son champ. Vérifie qu’il n’est pas déjà parti.',
+    filesNeedConnection: 'Pas de connexion: les fichiers et images ne peuvent pas attendre ici. Ton message est resté dans son champ.',
+    leavesOnReturn: (count: number) => plural(count, 'message partira au retour.', 'messages partiront au retour.'),
+    sessionGone: 'Cette session n’existe plus: ton message est gardé dans le champ d’une nouvelle session.',
+    notAllowedBack: 'Ton message n’est pas parti, cette session ne se pilote plus d’ici: il est revenu dans son champ.',
     notConfirmed: 'La connexion a coupé: ta dernière action n’est peut-être pas passée.',
     notFromPhone: 'Pas autorisé depuis un téléphone.',
     notOnMachine: (name: string) => `Impossible d’ici sur ${name}: fais-le là-bas.`,

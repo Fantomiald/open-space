@@ -3,6 +3,7 @@ import { t } from '../i18n/index.ts';
 import { useCan } from './useCan.ts';
 import { machineOf } from '../state/machines.ts';
 import { type OwnMessage, useSessions } from '../state/sessions.ts';
+import { agentName } from '../state/agent-name.ts';
 import { ForkIcon, MessageIcon, UndoIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 
@@ -20,6 +21,8 @@ export function RewindDialog({ sessionId, before, message, onClose }: { sessionI
   const rewind = useSessions((s) => s.rewind);
   const preview = useSessions((s) => (s.rewindPreview?.sessionId === sessionId && s.rewindPreview.before === before ? s.rewindPreview : null));
   const allowed = useCan('rewind');
+  const provider = useSessions((s) => s.sessions[sessionId]?.provider);
+  const preferences = useSessions((s) => s.preferences);
   const own = message !== null;
   const words = t.session.message.rewind;
   useEffect(() => { send({ t: 'previewRewind', sessionId, before }); }, [send, sessionId, before]);
@@ -27,6 +30,7 @@ export function RewindDialog({ sessionId, before, message, onClose }: { sessionI
   return (
     <Modal title={own ? words.titleOwn : words.title} onClose={onClose}>
       <p className="cp-rewind__what">{preview ? words.what(preview.exchanges, own) : words.reading}</p>
+      {provider && <p className="cp-muted cp-rewind__retold">{words.retold(agentName(provider, preferences))}</p>}
       <div className="cp-choices">
         <button type="button" className="cp-choice" data-autofocus={preview?.files ? '' : undefined} disabled={!allowed || !preview?.files} onClick={() => go(true)}>
           <span><UndoIcon /></span>

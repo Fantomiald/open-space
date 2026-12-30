@@ -7,7 +7,7 @@ import { t } from '../i18n/index.ts';
 import { isDevice } from '../state/scope.ts';
 import { useSessions } from '../state/sessions.ts';
 import { AccessStatus } from './AccessStatus.tsx';
-import { ComputerGhost, LinkedDeviceTile, MachineTile, PhoneGhost, RemoveDialog, ThisComputerTile } from './DeviceTiles.tsx';
+import { ComputerGhost, LinkedDeviceTile, MachineTile, PhoneGhost, RemoveDialog, ThisComputerTile, TileList } from './DeviceTiles.tsx';
 import { AutomatonIcon, BellIcon, BranchIcon, FolderIcon, GlobeIcon, KeyIcon, NotesIcon, PaletteIcon, PhoneIcon, PlusIcon } from './Icons.tsx';
 import { LinkDialog, type LinkGoal } from './LinkDialog.tsx';
 import { Choice, Row } from './PrefsRow.tsx';
@@ -38,13 +38,13 @@ export function DevicesPanel({ wanted, change }: { wanted: Wanted; change: (chan
           <button type="button" className="cp-button" data-variant="primary" onClick={() => link(null)}><PlusIcon />{words.link}</button>
         </span>
       </h4>
-      <ul className="cp-devices__grid">
+      <TileList>
         <ThisComputerTile access={tailscale} />
         {machines.map((machine) => <MachineTile key={machine.id} machine={machine} />)}
         {devices.map((device) => <LinkedDeviceTile key={device.id} device={device} />)}
         {!phones.length && <PhoneGhost onLink={() => link('phone')} />}
         {!onDevice && !machines.length && <ComputerGhost onLink={() => link('drive')} />}
-      </ul>
+      </TileList>
       {devices.length > 0 && <p className="cp-devices__foot">{words.expiry}</p>}
 
       <RemoteAccess state={tailscale} on={wanted.phoneAccess} onToggle={(phoneAccess) => change({ phoneAccess })}>

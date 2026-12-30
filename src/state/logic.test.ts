@@ -214,6 +214,14 @@ describe('a handoff to another provider in the thread', () => {
   });
 });
 
+describe('a request refused with a reason', () => {
+  it('keeps the reason beside the refusal', () => {
+    const { items } = buildFeed([{ k: 'ask', requestId: 'r', who: 'chef', tool: 'Bash', detail: 'npm test' }, { k: 'ask_done', requestId: 'r', allow: false, reason: 'Use the script.' }].map((ev, index) => logged(index + 1, ev as OfficeEvent)));
+    const asked = items.find((item) => item.kind === 'permission');
+    assert.deepEqual(asked?.kind === 'permission' && [asked.status, asked.reason], ['denied', 'Use the script.']);
+  });
+});
+
 describe('result cards in the thread', () => {
   const card = (title: string): OfficeEvent => ({ k: 'files', who: 'chef', caption: title, files: [{ title: 'a.png', stored: 'a.png', image: true, size: 1 }], result: { title, labels: ['After'], checks: [] } });
   const feedOf = (...events: OfficeEvent[]) => buildFeed(events.map((ev, index) => ({ seq: index + 1, at: index, ev })));
@@ -611,7 +619,7 @@ describe('slash commands', () => {
     assert.deepEqual(tuning('/model gpt-6', 'codex'), { model: 'gpt-6' });
     assert.equal(tuning('/effort high', 'codex'), null);
     const names = withOwnCommands([{ name: 'compact' }], true, '⌘K', 'codex').map((c) => c.name);
-    assert.ok(names.includes('tag') && !names.includes('btw') && !names.includes('fork') && !names.includes('compact'));
+    assert.ok(names.includes('tag') && names.includes('fork') && !names.includes('btw') && !names.includes('compact'));
     assert.ok(!names.includes('cost') && ['copy', 'export', 'diff', 'plan', 'rename'].every((name) => names.includes(name)));
     assert.equal(ownCommand('/cost', 'codex'), null);
     assert.deepEqual(ownCommand('/cost'), { name: 'cost', argument: '' });

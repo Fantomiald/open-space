@@ -153,7 +153,7 @@ pub(super) fn send_all(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let Some(cwd) = find(app, id).map(|session| session.cwd.clone()).filter(|_| !comments.is_empty()) else { return };
     let words = &t().session.changes.comments;
     let text = compose_review(&comments, &cwd, &ReviewWords { intro: |count| (t().session.changes.comments.intro)(count as f64), removed_line: words.removed_line });
-    let message = ClientMessage::Send { session_id: id.to_owned(), text: text.clone(), images: None, files: None };
+    let message = ClientMessage::Send { session_id: id.to_owned(), text: text.clone(), images: None, files: None, when: None };
     if app.act(tx, |desk| desk.send(&message)) {
         app.git_code.sent = Some(Sent { session: id.to_owned(), text, comments, back: false });
         clear(app, id, tx);

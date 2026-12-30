@@ -456,6 +456,31 @@ impl Place for Thread {
     }
 }
 
+pub fn go_to_ask(session: &str, down: bool, tx: &mut Tx) {
+    let spot = Spot::new(session, None);
+    let list = spot.list();
+    tx.read_anchors(format!("{list}/rows"), 1, move |app: &mut Snowkite, anchors, tx| {
+        let top = anchors.first().and_then(|anchor| Some((anchor.key.strip_prefix("row-")?.parse::<u32>().ok()?, anchor.local_offset)));
+        let Some(view) = app.thread.view(&spot) else { return };
+        let items = app.state.items(&spot.session);
+        let asks = |line: &&Line| items.binary_search_by_key(&line.item, |item| item.id).is_ok_and(|at| matches!(items[at].kind, Kind::User { .. }));
+        let at = top.and_then(|(name, _)| view.lines.iter().position(|line| line.name == name)).unwrap_or(if down { view.lines.len() } else { 0 });
+        let into = top.is_some_and(|(_, offset)| offset > NEAR);
+        let found = if down {
+            view.lines.get(at + 1..).unwrap_or_default().iter().find(asks)
+        } else {
+            view.lines[..(at + usize::from(into)).min(view.lines.len())].iter().rev().find(asks)
+        };
+        match found {
+            Some(line) => tx.scroll_key_to(format!("{list}/rows/row-{}", line.name), 0.0),
+            None if down => tx.scroll_to_bottom(list.clone()),
+            None => tx.scroll_to_instant(list.clone(), 0.0, 0.0),
+        }
+    });
+}
+
+const NEAR: f64 = 8.0;
+
 impl Panel for Thread {
     fn of(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
         let spot = spot_of(app, id);

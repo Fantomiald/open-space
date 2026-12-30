@@ -28,10 +28,34 @@ export const isBuiltIn = (value: unknown): value is BuiltInCli => BUILT_IN_CLIS.
 export const isAddedCli = (value: unknown): value is AddedCli => value === 'custom' || (typeof value === 'string' && /^acp-[a-z0-9][a-z0-9-]{0,59}$/.test(value));
 export const isWorkerCli = (value: unknown): value is WorkerCli => isBuiltIn(value) || isAddedCli(value);
 
+/** How the accounts of an agent are added: signed in apart, or each with a key. */
+export type AccountKind = 'signIn' | 'key';
+/** None for an agent whose accounts cannot be told apart: OpenCode has one active account for the whole computer, and nothing is known of the others. */
+const ACCOUNT_KINDS: Partial<Record<string, AccountKind>> = { codex: 'signIn', kimi: 'signIn', 'acp-grok-build': 'signIn', gemini: 'key', 'acp-github-copilot-cli': 'key' };
+export const accountKind = (cli: string): AccountKind | null => ACCOUNT_KINDS[cli] ?? null;
+/** The agents that say what is left of their limits (server/coding/src/agents/specs/agents.rs, `usage`; Codex by its own files). */
+export const tellsUsage = (cli: WorkerCli): boolean => ['codex', 'gemini', 'acp-grok-build'].includes(baseOf(cli));
+/** The agent another account of it runs (`acp-<agent>--<account>`); null for an agent that is not such an account. */
+export function accountBase(cli: string): WorkerCli | null {
+  const found = isAddedCli(cli) && /^acp-(.+?)--(.+)$/.exec(cli);
+  if (!found) return null;
+  const base: WorkerCli = isBuiltIn(found[1]) ? found[1] : `acp-${found[1]}`;
+  return accountKind(base) ? base : null;
+}
+/** The agent whose program, modes and colours `cli` has: itself, unless it is another account of one. */
+export const baseOf = (cli: WorkerCli): WorkerCli => accountBase(cli) ?? cli;
+/** An id for one more account of `base`, free in the list. */
+export function newAccountId(base: WorkerCli, agents: readonly AddedAgent[]): AddedCli {
+  let number = 2;
+  const id = (): AddedCli => `acp-${base.replace(/^acp-/, '')}--${number}`;
+  while (agents.some((agent) => agent.id === id())) number++;
+  return id();
+}
+
 export interface AddedAgent {
   id: AddedCli;
   name: string;
-  /** its launch line (shared/custom-command.ts); absent on a linked device, which never sees it */
+  /** its launch line (shared/custom-command.ts); absent on a linked device, which never sees it, and for another account of an agent */
   command?: string;
   on: boolean;
   /** what it runs on when the session names none ('' for its own) */
@@ -133,17 +157,20 @@ export const ASK_MODES: Record<BuiltInCli | 'claude', readonly AskMode[]> = {
   kimi: ['manual'],
   opencode: ['manual', 'acceptEdits'],
 };
-export const askModes = (cli: Provider): readonly AskMode[] => (cli === 'claude' || isBuiltIn(cli) ? ASK_MODES[cli] : ALL_MODES);
+export function askModes(cli: Provider): readonly AskMode[] {
+  const base = cli === 'claude' ? cli : baseOf(cli);
+  return base === 'claude' || isBuiltIn(base) ? ASK_MODES[base] : ALL_MODES;
+}
 
-/** What only Claude Code does: the page hides these controls for any other provider and the server refuses them. */
+/** What not every provider does: the page hides these controls for any other provider and the server refuses them. */
 export type ProviderCapability = 'effort' | 'fastMode' | 'ultracode' | 'account' | 'remote' | 'duplicate' | 'aside' | 'views' | 'suggestions' | 'cacheTimer' | 'compact' | 'chrome' | 'testers' | 'resumeList' | 'roles' | 'restrict' | 'slashCommands';
 
 /** `roles` is the role file applied natively (tools, model, skills); an agent still gets the role's text (server/common/src/settings/agent_roles.rs), so the role field is shown for every agent. */
-/** For each capability, the providers that have it: none of the agents has any of them today (the bridge speaks ACP, not Claude Code's own protocol). */
-const CAPABILITIES: Record<ProviderCapability, readonly string[]> = {
-  effort: ['claude'], fastMode: ['claude'], ultracode: ['claude'], account: ['claude'], remote: ['claude'], duplicate: ['claude'], aside: ['claude'], views: ['claude'],
-  suggestions: ['claude'], cacheTimer: ['claude'], compact: ['claude'], chrome: ['claude'], testers: ['claude'], resumeList: ['claude'], roles: ['claude'], restrict: ['claude'], slashCommands: ['claude'],
+/** For each capability, the providers that have it. Going back and copies are every provider's: Snowkite keeps the thread. */
+const CAPABILITIES: Record<Exclude<ProviderCapability, 'duplicate'>, readonly string[]> = {
+  effort: ['claude'], fastMode: ['claude'], ultracode: ['claude'], account: ['claude'], remote: ['claude'], aside: ['claude'], views: ['claude'],
+  suggestions: ['claude'], cacheTimer: ['claude'], compact: ['claude'], chrome: ['claude'], testers: ['claude'], resumeList: ['claude', 'codex'], roles: ['claude'], restrict: ['claude'], slashCommands: ['claude'],
 };
 
 /** Whether the session's provider (none: Claude) offers `capability`. */
-export const providerCan = (provider: string | undefined, capability: ProviderCapability): boolean => CAPABILITIES[capability].includes(provider ?? 'claude');
+export const providerCan = (provider: string | undefined, capability: ProviderCapability): boolean => capability === 'duplicate' || CAPABILITIES[capability].includes(provider ?? 'claude');

@@ -18,6 +18,7 @@ use super::changes::{apart, cut_patch, parse_numstat, split_patch, units, untrac
 use super::remotes::{ASKED, Remotes, repository_of};
 use super::words::words;
 use super::worktrees::exec::{Ran, exec, git};
+use super::worktrees::starts::push_target;
 use crate::base::config::resolve;
 use crate::base::secrets::random_id;
 use crate::base::{order, text};
@@ -574,7 +575,8 @@ pub async fn push_branch(root: &str, to: Option<&str>) -> GitOutcome {
     if branch.is_empty() {
         return failed(words().detached);
     }
-    let target = to.unwrap_or(&branch);
+    let elsewhere = push_target(Path::new(root), &branch).await;
+    let target = to.or(elsewhere.as_deref()).unwrap_or(&branch);
     if !valid_branch(root, target).await {
         return failed((words().bad_branch)(target));
     }

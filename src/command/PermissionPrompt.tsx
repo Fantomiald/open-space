@@ -7,12 +7,15 @@ import { EditDiff } from './DiffBlock.tsx';
 import { SessionPin } from './SessionFace.tsx';
 import { useAnswerButtons } from './useAnswerButtons.ts';
 
+const MAX_REASON = 2000;
+
 /** A tool call waiting for yes / no / always, with the exact command or path it is about. Mount with `key={prompt.requestId}`. */
 export function PermissionPrompt({ sessionId, prompt, more, session, inCard = false }: { sessionId: string; prompt: Prompt; more?: number; session?: SessionInfo; inCard?: boolean }) {
   const answerPermission = useSessions((s) => s.answerPermission);
   const buttons = useAnswerButtons();
   const words = t.composer.permission;
-  const answer = (decision: PermissionDecision) => buttons.sent(answerPermission(sessionId, prompt.requestId, decision));
+  const [why, setWhy] = useState<string | null>(null);
+  const answer = (decision: PermissionDecision, reason?: string) => buttons.sent(answerPermission(sessionId, prompt.requestId, decision, reason));
   const scope = prompt.canAlways && prompt.always?.length ? words.alwaysScope(prompt.always) : null;
   return (
     <div className="cp-permission" role="group" aria-label={words.label(permissionTitle(prompt.tool))}>
@@ -24,7 +27,19 @@ export function PermissionPrompt({ sessionId, prompt, more, session, inCard = fa
       {prompt.reason && <p className="cp-permission__reason">{prompt.reason}</p>}
       {prompt.cause && <p className="cp-permission__cause">{prompt.cause}</p>}
       {prompt.diff ? <div className="cp-permission__diff"><EditDiff diff={prompt.diff} /></div> : <Detail text={prompt.detail} counted={inCard} />}
-      <div className="cp-permission__actions">
+      {why !== null && (
+        <form className="cp-permission__why" onSubmit={(e) => { e.preventDefault(); if (!buttons.disabled) answer('deny', why.trim() || undefined); }}>
+          <input
+            autoFocus value={why} maxLength={MAX_REASON} aria-label={words.why} placeholder={words.why} onChange={(e) => setWhy(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setWhy(null); } }}
+          />
+          <div>
+            <button type="submit" className="cp-button" data-variant="primary" disabled={buttons.disabled}>{words.no}</button>
+            <button type="button" className="cp-button" onClick={() => setWhy(null)}>{words.whyCancel}</button>
+          </div>
+        </form>
+      )}
+      <div className="cp-permission__actions" hidden={why !== null}>
         <button type="button" className="cp-button" data-variant="primary" disabled={buttons.disabled} onClick={() => answer('allow')}>{words.yes}</button>
         <button type="button" className="cp-button" disabled={buttons.disabled} onClick={() => answer('deny')}>{words.no}</button>
         {prompt.canAlways && (
@@ -32,6 +47,7 @@ export function PermissionPrompt({ sessionId, prompt, more, session, inCard = fa
             {words.always}
           </button>
         )}
+        <button type="button" className="cp-button" data-variant="quiet" disabled={buttons.disabled} onClick={() => setWhy('')}>{words.noBecause}</button>
       </div>
       {scope && <p className="cp-permission__always">{scope}</p>}
     </div>

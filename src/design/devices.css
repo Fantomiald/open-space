@@ -2,10 +2,10 @@
 .cp-devices__tools { display: flex; gap: var(--space-2); margin-left: auto; letter-spacing: 0; }
 .cp-devices__foot.cp-devices__foot { margin: 0.75rem 0 0; font-size: var(--text-xs); line-height: 1.5; color: var(--color-text-muted); }
 
-.cp-devices__grid.cp-devices__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: 0.75rem; margin: 0.75rem 0 0; padding: 0; list-style: none; }
+.cp-devices__grid.cp-devices__grid { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: 0.75rem; margin: 0.75rem 0 0; padding: 0; list-style: none; }
 .cp-device { position: relative; display: grid; grid-template-rows: auto 1fr; min-width: 0; overflow: hidden; border: 1px solid var(--tint-3); border-radius: var(--radius-lg); background: var(--float-node); }
-.cp-device__stage { position: relative; display: grid; place-items: end center; height: 9rem; overflow: hidden; border-bottom: 1px solid var(--tint-2); background: radial-gradient(60% 85% at 50% 45%, var(--tint-4), transparent 100%), var(--float-field); }
-.cp-device__text { display: grid; align-content: start; justify-items: start; gap: 0.25rem; min-width: 0; padding: 0.75rem 0.875rem 0.875rem; }
+.cp-device__stage { container: stage / inline-size; position: relative; display: grid; place-items: end center; height: 9rem; overflow: hidden; border-bottom: 1px solid var(--tint-2); background: radial-gradient(60% 85% at 50% 45%, var(--tint-4), transparent 100%), var(--float-field); }
+.cp-device__text { display: flex; flex-direction: column; align-items: flex-start; gap: 0.25rem; min-width: 0; padding: 0.75rem 0.875rem 0.875rem; }
 .cp-device__text > * { min-width: 0; max-width: 100%; }
 .cp-device__text > strong { padding-right: 1.75rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-sm); font-weight: var(--weight-semibold); color: var(--color-text); }
 .cp-device[data-ghost] .cp-device__text > strong { padding-right: 0; }
@@ -15,13 +15,15 @@
 .cp-device[data-tone='wait'] .cp-device__state::before { background: var(--tone-permission); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone-permission) 16%, transparent); }
 .cp-device__meta { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-xs); line-height: 1.4; font-variant-numeric: tabular-nums; color: var(--color-text-muted); }
 .cp-device__note { margin: 0; font-size: var(--text-xs); line-height: 1.5; text-wrap: pretty; color: var(--color-text-muted); }
-.cp-device__text > .cp-button { margin-top: 0.5rem; }
+.cp-device__text::after { content: ''; order: 1; flex: 1; }
+.cp-device__text > .cp-button { order: 2; margin-top: 0.25rem; }
 .cp-device > .cp-detail__more { position: absolute; top: 9.5rem; right: 0.5rem; }
 
 .cp-device__art { position: relative; display: grid; justify-items: center; }
 .cp-device__screen { box-sizing: border-box; display: grid; overflow: hidden; border: 3px solid var(--device-frame); background: var(--float-work); box-shadow: 0 0 0 1px var(--tint-4), 0 10px 20px var(--shade-2); --device-frame: var(--float-floor, #08080a); --device-line: rgb(var(--ink) / 0.26); --device-line-soft: rgb(var(--ink) / 0.14); }
 .cp-device__art[data-shape='laptop'] .cp-device__screen { grid-template-columns: 2.625rem minmax(0, 1fr); width: 10.25rem; height: 6.5rem; border-radius: 0.5rem 0.5rem 0 0; }
 .cp-device__art[data-shape='laptop'] .cp-device__base { width: 12.25rem; height: 0.4375rem; margin-bottom: 1rem; border-radius: 0 0 0.5rem 0.5rem; background: linear-gradient(rgb(var(--ink) / 0.42), rgb(var(--ink) / 0.18)), var(--float-field); box-shadow: 0 10px 18px var(--shade-2); }
+@container stage (max-width: 13.75rem) { .cp-device__art[data-shape='laptop'] .cp-device__base { width: 11.25rem; } }
 .cp-device__art[data-shape='display'] .cp-device__screen { grid-template-columns: 2.625rem minmax(0, 1fr); width: 10.5rem; height: 6.25rem; border-radius: 0.5rem; }
 .cp-device__art[data-shape='display'] .cp-device__base { width: 3.5rem; height: 1.125rem; margin-bottom: 0.75rem; background: linear-gradient(rgb(var(--ink) / 0.36), rgb(var(--ink) / 0.36)) bottom / 100% 0.1875rem no-repeat, linear-gradient(90deg, transparent 1.125rem, rgb(var(--ink) / 0.2) 1.125rem 2.375rem, transparent 2.375rem); }
 .cp-device__art[data-shape='phone'] .cp-device__screen { width: 4.75rem; height: 8rem; margin-bottom: -1px; border-bottom: 0; border-radius: 0.875rem 0.875rem 0 0; }

@@ -64,7 +64,7 @@ pub(super) fn run(app: &mut Snowkite, name: OwnName, argument: &str, id: Option<
 
 fn in_session(app: &mut Snowkite, name: OwnName, argument: &str, session: &snowkite_core::protocol::Session, tx: &mut Tx) -> bool {
     let session_id = session.id.clone();
-    let words = |text: String| ClientMessage::Send { session_id: session.id.clone(), text, images: None, files: None };
+    let words = |text: String| ClientMessage::Send { session_id: session.id.clone(), text, images: None, files: None, when: None };
     match name {
         OwnName::Tag => tell(app, &ClientMessage::Tags { session_id, tags: parse_tags(argument) }, tx),
         OwnName::SessionTag => tell(app, &words(t().common.session_tag_prompt.to_owned()), tx),

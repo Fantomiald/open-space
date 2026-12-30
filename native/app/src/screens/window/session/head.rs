@@ -17,7 +17,7 @@ use snowkite_core::state::list::labels::{locale, state_label};
 use snowkite_core::state::list::queue::{attention_kind, is_paused, is_working};
 use snowkite_core::words::t;
 
-use super::{NAME_MAX, Shown, chips, leave, name_of, tools};
+use super::{NAME_MAX, Shown, allowed, chips, leave, name_of, tools};
 use crate::icons::fibre::fibre_line;
 use crate::kit::buttons::icon_button;
 use crate::kit::fields::Field;
@@ -239,7 +239,7 @@ fn name_field(id: &str, edit: &TextEdit) -> Field {
 }
 
 /// Its name in a field, to be written over.
-fn write_name(app: &mut Snowkite, id: &str, tx: &mut Tx) {
+pub fn write_name(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let Some(name) = super::find(app, id).map(name_of) else { return };
     if let Some(window) = app.session_window.window(id) {
         window.rename = Some(TextEdit::new(name));
@@ -297,7 +297,7 @@ fn actions(shown: &Shown) -> SessionActions {
         on_rename: Some(Rc::new(write_name)),
         on_leave: Some(Rc::new(leave::leave)),
         find: Some(Rc::new(|app, id| vec![search(app, id)])),
-        keys: Some(Rc::new(|app, id| keys(app, id).into_iter().collect())),
+        keys: Some(Rc::new(|app, id| keys(app, id).into_iter().chain(allowed::item(app, id)).collect())),
         view: Some(Rc::new(move |app, id| view_rows(app, id, several, detached))),
         phone: false,
     }

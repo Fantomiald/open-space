@@ -103,6 +103,11 @@ describe('the action a combo does', () => {
     assert.equal(actionOf('Mod+Shift+k', resolveShortcuts({ terminal: 'Mod+Shift+k' })), 'terminal', 'given to another action, it goes there');
   });
 
+  it('no two actions start with the same combo, nor with the search held with Shift', () => {
+    const combos = [...Object.values(DEFAULT_SHORTCUTS), 'Mod+Shift+k'];
+    assert.deepEqual(combos.filter((combo, index) => combos.indexOf(combo) !== index), []);
+  });
+
   it('a combo given to another action before the next session had it stays there', () => {
     assert.deepEqual(parseShortcuts({ search: 'Mod+j' }), { search: 'Mod+j' });
     assert.equal(actionOf('Mod+j', resolveShortcuts({ search: 'Mod+j' })), 'search');

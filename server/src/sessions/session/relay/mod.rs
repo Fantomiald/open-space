@@ -329,7 +329,11 @@ impl Session {
     }
 
     pub(crate) fn on_provider_conversation(&self, provider: &WorkerCli, id: String) {
-        self.set().info.provider_conversations.get_or_insert_default().insert(provider.clone(), id);
+        {
+            let mut inner = self.set();
+            inner.info.provider_fork.take_if(|fork| fork == provider);
+            inner.info.provider_conversations.get_or_insert_default().insert(provider.clone(), id);
+        }
         self.publish();
     }
 
@@ -477,7 +481,7 @@ impl Session {
         // one that went meanwhile needs nothing: the next launch is in that mode already
         let same = self.alive() && self.get().generation == launched;
         if refused && same && !self.release(st().sessions.stopped.agent_mode, None) {
-            self.set().release_after_turn = true;
+            self.set().release_after_turn = Some(st().sessions.stopped.agent_mode);
         }
         Ok(())
     }

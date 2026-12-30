@@ -504,6 +504,9 @@ fn agents_drawn(app: &Snowkite, line: &Line, session: &Session) -> El {
 fn run_row(app: &Snowkite, line: &Line, run: &str, front: &Session, pinned: bool, fitted: Option<&Fitted>) -> (bool, El) {
     let theme = &app.look.theme;
     let (c, key) = (&theme.colors, line.key.as_str());
+    if app.sessions.naming.of.as_ref().is_some_and(|of| matches!(of, Named::Run(id) if id == run)) {
+        return (false, col().px(8.0).child(naming::session_field(app)));
+    }
     let face = face_of_run(app, run, front);
     let on = face.own.iter().any(|session| active(app, &session.id));
     let name = fitted.and_then(|fitted| fitted.title.clone()).unwrap_or_else(|| plain(format!("{key}-title"), &face.name, NAME, c.text_secondary));

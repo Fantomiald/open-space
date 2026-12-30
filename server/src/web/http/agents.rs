@@ -217,7 +217,7 @@ impl Server {
         let body = call.read(MAX_RELAYED_BODY).await?;
         let headers = call.parts.headers.iter().filter_map(|(name, value)| Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned()))).collect();
         let request = RelayedRequest { method: call.method().to_owned(), headers, body };
-        Ok(tools.relay(connection, request).await)
+        Ok(tools.relay(session, connection, request).await)
     }
 
     /// GET /relay/callback: the browser back from a tool's sign-in, from another site, so without our cookie: the state

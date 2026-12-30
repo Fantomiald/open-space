@@ -259,7 +259,6 @@ async fn refuses_what_only_claude_code_does() {
         let id = server.create(json!({ "cwd": world.a(), "text": "go", "provider": "codex" })).await.id;
         let manager = &server.manager;
         let refused = [
-            manager.duplicate(&id, None, false).await.map(|_| ()),
             manager.aside(&id, "why?", false),
             manager.remote_control(&id, true).await,
             manager.inspect(&id, InspectView::Context).await.map(|_| ()),
@@ -273,7 +272,7 @@ async fn refuses_what_only_claude_code_does() {
     .await;
 }
 
-/// refuses a copy, an aside, Remote Control, the inspected views and the MCP actions, and leaves its account alone
+/// refuses an aside, Remote Control, the inspected views and the MCP actions, and leaves its account alone
 #[tokio::test(start_paused = true)]
 async fn an_agent_has_none_of_claudes_own_actions() {
     local(async {
@@ -284,7 +283,6 @@ async fn an_agent_has_none_of_claudes_own_actions() {
         let id = server.create(json!({ "cwd": world.a(), "provider": "codex" })).await.id;
         let manager = &server.manager;
         let refusals = [
-            manager.duplicate(&id, None, false).await.map(drop),
             manager.aside(&id, "why?", false),
             manager.remote_control(&id, true).await,
             manager.inspect(&id, InspectView::Context).await.map(drop),

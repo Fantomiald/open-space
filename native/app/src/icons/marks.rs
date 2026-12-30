@@ -67,13 +67,14 @@ pub(super) const ROBOT: &str = "bot";
 /// The mark of an agent's maker, the robot for one that has none. `cli` is its id as the server says it: `claude`,
 /// `codex`, `acp-goose`...
 pub(super) fn logo(cli: &str) -> &'static Icon {
-    match cli {
+    let base = snowkite_core::rules::providers::base_of(cli);
+    match base.as_str() {
         "claude" => shape!("brand-claude"),
         "codex" => shape!("brand-openai"),
         "gemini" => shape!("brand-gemini"),
         "kimi" => shape!("brand-kimi"),
         "opencode" => shape!("brand-opencode"),
-        _ => cli.strip_prefix("acp-").and_then(catalog_logo).unwrap_or(shape!("bot")),
+        _ => base.strip_prefix("acp-").and_then(catalog_logo).unwrap_or(shape!("bot")),
     }
 }
 

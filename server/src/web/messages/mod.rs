@@ -3,14 +3,14 @@
 
 use crate::devices::rules::device_name;
 use serde_json::Value;
-use shared::accounts::agents::{choice_changes, is_agent_id, parse_agent};
+use shared::accounts::agents::{MAX_CUSTOM_COMMAND, choice_changes, is_agent_id, parse_agent, parse_custom_command};
 use shared::accounts::api::{MAX_KEY, api_key_for, is_account_color, parse_account_api};
 use shared::accounts::machines::is_machine_id;
 use shared::accounts::messengers::{is_messenger_id, parse_messenger_input};
 use shared::accounts::mods::{MAX_MOD_CALL, MAX_MOD_REQUEST, MAX_MOD_STORE, is_command_account, is_mod_call_name, is_mod_id, is_mod_store_name};
-use shared::accounts::providers::is_worker_cli;
+use shared::accounts::providers::{account_base, is_worker_cli};
 use shared::accounts::secrets::{MAX_SECRETS, is_secret_name};
-use shared::accounts::tools::{ADDABLE_TOOLS, clean_label, is_connection_id, is_server_name, server_url};
+use shared::accounts::tools::{ADDABLE_TOOLS, clean_label, is_connection_id, is_header_name, is_server_name, server_url};
 use shared::automation::automata::is_run_id;
 use shared::automation::scripts::MAX_SCRIPT_COMMAND;
 use shared::automation::teams::{MAX_TEAM_TASK, is_member_id, is_team_id, parse_team_input};
@@ -20,7 +20,7 @@ use shared::lists::js::head;
 use shared::lists::tags::{MAX_TAG, stored_tags};
 use shared::types::{
     AccountColor, AccountsBrowser, BranchAction, ClientMessage, ComputerAnswer, ComputerCommand, ConnectionDo, DeviceKind, DeviceVia, ForgetBranch, InspectView, McpAction, Num,
-    OpenTarget, OrEmpty, OwnMessage, PermissionDecision, ProjectCommand, PushKeys, PushSubscription, ServerMessage, ToastKind, TuneChange, TypedText,
+    OpenTarget, OrEmpty, OwnMessage, PermissionDecision, ProjectCommand, PushKeys, PushSubscription, SendWhen, ServerMessage, ToastKind, TuneChange, TypedText,
 };
 
 use crate::agents::specs::limit_question::is_limit_choice;
@@ -56,6 +56,8 @@ const MAX_PATH_QUERY: usize = 1024;
 const MAX_TEXT_QUERY: usize = 200;
 /// How many branches the cleaning panel may remove at once.
 const MAX_CLEANED: usize = 200;
+const MAX_REASON: usize = 2000;
+const MAX_ALWAYS_RULE: usize = 10_000;
 /// AskUserQuestion takes at most 4 questions.
 const MAX_ANSWERS: usize = 4;
 /// shared/terminal.ts: what one message types in a terminal, a paste included.
@@ -105,10 +107,20 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
     let simulator = || simulator_at(&raw["sessionId"]);
     Some(match t {
         "create" => M::Create { options: Box::new(session_options(&raw["options"])?), machine: machine()? },
-        "send" => M::Send { session_id: session()?, text: bounded(&raw["text"], MAX_TEXT)?, images: images(raw.get("images"))?, files: files(raw.get("files"))? },
-        "answer" => {
-            M::Answer { session_id: session()?, request_id: identifier(&raw["requestId"])?, decision: word::<PermissionDecision>(&raw["decision"], &["allow", "deny", "always"])? }
-        }
+        "send" => M::Send {
+            session_id: session()?,
+            text: bounded(&raw["text"], MAX_TEXT)?,
+            images: images(raw.get("images"))?,
+            files: files(raw.get("files"))?,
+            when: optional(raw, "when", |when| word::<SendWhen>(when, &["steer", "cut"]))?,
+        },
+        "answer" => M::Answer {
+            session_id: session()?,
+            request_id: identifier(&raw["requestId"])?,
+            decision: word::<PermissionDecision>(&raw["decision"], &["allow", "deny", "always"])?,
+            reason: optional(raw, "reason", |reason| trimmed(reason, MAX_REASON))?,
+        },
+        "forgetAllowed" => M::ForgetAllowed { session_id: session()?, rule: filled(&raw["rule"], MAX_ALWAYS_RULE)? },
         "reply" => M::Reply { session_id: session()?, request_id: identifier(&raw["requestId"])?, answers: answers(&raw["answers"], MAX_ANSWERS)? },
         "secrets" => {
             let session_id = session()?;
@@ -153,7 +165,17 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
         "addTool" => {
             M::AddTool { tool: matching(&raw["tool"], |tool| ADDABLE_TOOLS.contains(&tool))?, account: optional(raw, "account", |account| matching(account, is_account_id))? }
         }
-        "addServer" => M::AddServer { name: server()?, url: server_url(&raw["url"])?.into() },
+        "addServer" => {
+            let key = optional(raw, "key", |key| trimmed(key, MAX_KEY))?.map(Into::into);
+            let header = optional(raw, "header", |header| matching(header, is_header_name))?;
+            M::AddServer { name: server()?, url: server_url(&raw["url"])?.into(), key, header }
+        }
+        "addCommand" => {
+            let command = trimmed(&raw["command"], MAX_CUSTOM_COMMAND).filter(|line| parse_custom_command(line).ok)?;
+            M::AddCommand { name: server()?, command: command.into() }
+        }
+        "shareProject" => M::ShareProject { root: filled(&raw["root"], 4096)? },
+        "importServer" => M::ImportServer { from: matching(&raw["from"], |from| from == "claude" || is_worker_cli(from))?, name: server()? },
         "connection" => M::Connection { id: connection()?, r#do: word::<ConnectionDo>(&raw["do"], &["login", "cancel", "remove"])? },
         "nameConnection" => M::NameConnection { id: connection()?, label: clean_label(raw["label"].as_str()?) },
         "removeServer" => M::RemoveServer { name: server()? },
@@ -218,6 +240,7 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
         "close" => M::Close { session_id: session()? },
         "forget" => M::Forget { session_id: session()?, branch: optional(raw, "branch", |value| word::<ForgetBranch>(value, &["merge", "keep", "discard"]))? },
         "folderInfo" => M::FolderInfo { cwd: filled(&raw["cwd"], 4096)?, machine: machine()? },
+        "startPoints" => M::StartPoints { cwd: filled(&raw["cwd"], 4096)?, machine: machine()? },
         "branch" => M::Branch { session_id: session()?, action: word::<BranchAction>(&raw["action"], &["merge", "pr", "discard", "refresh", "dismiss"])? },
         "branches" => M::Branches { cwd: filled(&raw["cwd"], 4096)?, machine: machine()? },
         "cleanBranches" => M::CleanBranches { cwd: filled(&raw["cwd"], 4096)?, branches: list_of(&raw["branches"], MAX_CLEANED, cleaned_branch)?, machine: machine()? },
@@ -235,7 +258,7 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
         "dismissSuggestedTag" => M::DismissSuggestedTag { session_id: session()? },
         "dismissPending" => M::DismissPending { session_id: session()?, id: filled(&raw["id"], 40)? },
         "accountsBrowser" => M::AccountsBrowser { session_id: session()?, browser: word::<AccountsBrowser>(&raw["browser"], &["shared", "chrome"])? },
-        "log" => M::Log { session_id: session()?, after: Num(json::as_number(&raw["after"], 0.0).floor().max(0.0)) },
+        "log" => M::Log { session_id: session()?, after: Num(json::as_number(&raw["after"], 0.0).floor().max(0.0)), before: optional(raw, "before", seq)? },
         "directories" => M::Directories { machine: machine()? },
         "getLogs" => M::GetLogs,
         "stopLogs" => M::StopLogs,
@@ -274,6 +297,11 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
         }
         "accountLogin" => M::AccountLogin { id: account().filter(|id| !id.is_empty())? },
         "removeAccount" => M::RemoveAccount { id: account().filter(|id| !id.is_empty())? },
+        "agentAccountKey" => {
+            let key = trimmed(&raw["key"], MAX_KEY)?;
+            M::AgentAccountKey { cli: matching(&raw["cli"], |cli| account_base(cli).is_some())?, key: key.into() }
+        }
+        "removeAgentAccount" => M::RemoveAgentAccount { cli: matching(&raw["cli"], |cli| account_base(cli).is_some())? },
         "confirmAccount" => M::ConfirmAccount { id: account()? },
         "sessionAccount" => M::SessionAccount { session_id: session()?, account: matching(&raw["account"], is_account_id)? },
         "duplicate" => M::Duplicate { session_id: session()? },
@@ -336,7 +364,7 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
             server: filled(&raw["server"], 200)?,
             action: word::<McpAction>(&raw["action"], &["reconnect", "enable", "disable", "authenticate"])?,
         },
-        "conversations" => M::Conversations { cwd: filled(&raw["cwd"], 4096)?, query: filled(&raw["query"], 200), machine: machine()? },
+        "conversations" => M::Conversations { cwd: filled(&raw["cwd"], 4096)?, query: filled(&raw["query"], 200), machine: machine()?, everywhere: raw["everywhere"] == true },
         "saveAgent" => M::SaveAgent { agent: parse_agent(&raw["agent"])? },
         "removeAgent" => M::RemoveAgent { id: matching(&raw["id"], is_agent_id)? },
         "resetAgent" => M::ResetAgent { id: matching(&raw["id"], is_agent_id)? },

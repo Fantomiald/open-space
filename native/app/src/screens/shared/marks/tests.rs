@@ -587,9 +587,9 @@ fn meters(desk: &Desk, cx: &mut Cx<Desk>) -> El {
             .h_full()
             .gap(8.0)
             .items_start()
-            .child(account_meter("account-none", "Five hours", None, None, false, theme))
-            .child(account_meter("account-mid", "Five hours", Some(70.0), None, true, theme))
-            .child(account_meter("account-high", "Week", Some(90.0), Some("limit reached"), true, theme))
+            .child(account_meter("account-none", "Five hours", None, None, theme))
+            .child(account_meter("account-mid", "Five hours", Some(70.0), None, theme))
+            .child(account_meter("account-high", "Week", Some(90.0), Some("limit reached"), theme))
             .child(quota_ring("ring", "five_hour", 0.937, None, theme))
             .children(quota),
         layer,

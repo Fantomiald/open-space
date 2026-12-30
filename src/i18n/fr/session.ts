@@ -135,6 +135,7 @@ export const session = {
       after: 'Revenir à cette réponse…',
       titleOwn: 'Revenir avant ce message',
       title: 'Revenir à cette réponse',
+      retold: (agent: string) => `${agent} repart d’une nouvelle conversation: Snowkite lui redonne le fil jusque-là, sans le détail de ses commandes.`,
       reading: 'Lecture de ce qui a changé…',
       what: (exchanges: number, own: boolean) => `${exchanges > 1 ? `Les ${exchanges} derniers échanges sont retirés` : 'Le dernier échange est retiré'}.${own ? ' Ton message revient dans le champ, prêt à modifier.' : ''}`,
       both: 'Conversation et fichiers',
@@ -188,6 +189,8 @@ export const session = {
     ],
     working: (word: string, elapsed: string, doing: string) => `${word}… ${elapsed} · ${doing}`,
     unread: (count: number) => (count === 1 ? '1 nouveau message' : `${count} nouveaux messages`),
+    earlier: 'Messages plus anciens',
+    earlierLoading: 'Chargement des messages plus anciens…',
     toBottom: 'Descendre en bas de la conversation',
     /** a command run with "!" in the session's folder (like Claude Code's bash mode) */
     shell: {

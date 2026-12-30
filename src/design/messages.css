@@ -72,9 +72,14 @@ button.cp-quotes__picture { cursor: zoom-in; }
 .cp-quotes__body, .cp-quotes__from, .cp-quotes__text { display: block; min-width: 0; }
 .cp-quotes__from { color: var(--color-text-muted); }
 .cp-quotes__text { overflow: hidden; color: var(--color-text); text-overflow: ellipsis; white-space: nowrap; }
+.cp-rewind__retold { margin: calc(-1 * var(--space-2)) 0 0; font-size: var(--text-xs); line-height: 1.5; }
 .cp-rewind__what { margin: 0; color: var(--color-text-secondary); font-size: var(--text-sm); line-height: 1.5; }
 
 @media (prefers-reduced-motion: reduce) {
   .cp-thread-line, .cp-selection, .cp-quotes__item { animation: none; }
   .cp-feed__item, .cp-message-actions { transition: none; }
 }
+
+.cp-feed__earlier.cp-button { display: flex; align-items: center; width: fit-content; margin: 0 auto 0.75rem; color: var(--color-text-muted); }
+.cp-feed__item[data-kind='permission'] { flex-wrap: wrap; row-gap: 0; }
+.cp-feed__reason { flex: 1 0 100%; margin: 0; padding-left: 1.5rem; font-size: var(--text-sm); color: var(--color-text-secondary); overflow-wrap: anywhere; }

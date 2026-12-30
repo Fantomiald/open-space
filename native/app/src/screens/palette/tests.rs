@@ -735,6 +735,7 @@ const SEARCH: &str = "shortcut-search";
 impl Bench {
     fn shortcuts() -> Self {
         let mut bench = Self::new();
+        bench.rt.set_viewport((1200.0, 2400.0), 1.0);
         bench.act(|desk| desk.open_settings(true, Some(SettingsSection::Shortcuts), None));
         bench.said();
         bench

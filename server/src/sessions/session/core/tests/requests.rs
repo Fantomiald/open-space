@@ -550,3 +550,89 @@ async fn a_key_box_goes_on_with_the_names_given() {
     })
     .await;
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_no_says_why() {
+    local(async {
+        let (context, id) = to_permission();
+        context.session.answer_because(&id, &PermissionDecision::Deny, Some("Use the script".to_owned())).unwrap();
+        assert_eq!(context.process(0).answers.borrow()[0]["answer"], json!({ "allow": false, "reason": "Use the script" }));
+        assert!(context.events().iter().any(|ev| matches!(ev, OfficeEvent::AskDone { allow: false, reason: Some(reason), .. } if reason == "Use the script")));
+        assert_eq!((context.process(0).sent(), context.queued()), (vec!["touch a file".to_owned()], Vec::new()), "nothing more is sent");
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_yes_drops_the_reason() {
+    local(async {
+        let (context, id) = to_permission();
+        context.session.answer_because(&id, &PermissionDecision::Allow, Some("Use the script".to_owned())).unwrap();
+        assert!(context.events().iter().any(|ev| matches!(ev, OfficeEvent::AskDone { allow: true, reason: None, .. })));
+        assert!(context.queued().is_empty());
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn another_agent_gets_the_reason_as_a_message() {
+    local(async {
+        let (context, id) = to_permission();
+        context.session.set().info.provider = Some("codex".to_owned());
+        context.session.answer_because(&id, &PermissionDecision::Deny, Some("Use the script".to_owned())).unwrap();
+        assert_eq!(context.queued(), ["Use the script"]);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn always_outlives_the_process() {
+    local(async {
+        let (context, id) = to_permission();
+        let rule = "Bash(touch created-by-bureau.txt)";
+        context.session.answer(&id, &PermissionDecision::Always).unwrap();
+        assert_eq!(context.info().always_allowed, Some(vec![rule.to_owned()]));
+        context.process(0).emit(result("done"));
+        context.process(0).exit(Some(0), None, "");
+        context.send("again");
+        assert_eq!(context.process(1).launch.always_allowed, [rule]);
+        context.process(1).emit(result("done"));
+        context.session.forget_allowed("Bash(another)");
+        assert!(context.process(1).alive.get(), "a rule it does not have changes nothing");
+        context.session.forget_allowed(rule);
+        assert_eq!(context.info().always_allowed, None);
+        wait(100).await;
+        assert!(!context.process(1).alive.get(), "a process keeps its rules: it has to go");
+        context.send("once more");
+        assert!(context.process(2).launch.always_allowed.is_empty());
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn forgetting_a_rule_waits_for_the_turn() {
+    local(async {
+        let (context, id) = to_permission();
+        context.session.answer(&id, &PermissionDecision::Always).unwrap();
+        context.session.forget_allowed("Bash(touch created-by-bureau.txt)");
+        assert!(context.process(0).alive.get());
+        context.process(0).emit(result("done"));
+        wait(100).await;
+        assert!(!context.process(0).alive.get());
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_rule_escapes_its_parentheses() {
+    local(async {
+        let context = Context::sent("print");
+        let mut asked = can_use_tool("r1", "Bash", json!({ "command": "echo (1)" }));
+        asked["request"]["permission_suggestions"] =
+            json!([{ "type": "addRules", "rules": [{ "toolName": "Bash", "ruleContent": "echo (1)" }], "behavior": "allow", "destination": "localSettings" }]);
+        context.process(0).emit(asked);
+        context.session.answer("r1", &PermissionDecision::Always).unwrap();
+        assert_eq!(context.info().always_allowed, Some(vec!["Bash(echo \\(1\\))".to_owned()]));
+    })
+    .await;
+}

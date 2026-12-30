@@ -51,15 +51,15 @@ fn percent(utilization: f64) -> u8 {
 
 /// One usage bar of an account's row: its label, its percent (none: a dash), or the text shown in its place. `second`: in
 /// the colour of the bars after the first one of a row.
-pub fn account_meter(key: &str, label: &str, value: Option<f64>, shown: Option<&str>, second: bool, theme: &Theme) -> El {
+pub fn account_meter(key: &str, label: &str, value: Option<f64>, shown: Option<&str>, theme: &Theme) -> El {
     let shown = shown.map(str::to_owned).unwrap_or_else(|| value.map_or_else(|| "-".into(), |value| format!("{value} %")));
     let said = format!("{label} {shown}");
     let c = &theme.colors;
     let used = value.filter(|value| value.is_finite()).map_or(0.0, |value| value.clamp(0.0, 100.0));
     let color = if value.is_some_and(|value| value >= 90.0) {
         c.error
-    } else if second {
-        c.heat_4
+    } else if value.is_some_and(|value| value >= 70.0) {
+        c.permission
     } else {
         c.accent
     };

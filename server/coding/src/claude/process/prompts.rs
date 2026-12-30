@@ -141,7 +141,7 @@ pub fn secrets_note(user: &str) -> String {
 }
 
 fn place(worktree: &WorktreeInfo) -> Place<'_> {
-    Place { branch: &worktree.branch, base: &worktree.base, root: &worktree.root, main_root: &worktree.main_root }
+    Place { branch: &worktree.branch, base: &worktree.base, root: &worktree.root, main_root: &worktree.main_root, setting_up: worktree.setting_up }
 }
 
 /// What the text about the workers is made of: their names, whether Gemini is one, and the names of those that draw.

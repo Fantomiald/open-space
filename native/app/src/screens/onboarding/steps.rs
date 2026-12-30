@@ -421,7 +421,7 @@ impl Draw<'_> {
         } else {
             self.state_words(agent)
         };
-        let ink = match agent.cli.as_str() {
+        let ink = match snowkite_core::rules::providers::base_of(&agent.cli).as_str() {
             _ if !ready => c.text_muted,
             "claude" => c.account_orange,
             "codex" => c.codex,

@@ -12,7 +12,7 @@ import { Switch } from './Switch.tsx';
 import { OwnToolLogo } from './OwnToolLogo.tsx';
 import { ToolLogo } from './ToolLogo.tsx';
 import { ToolConnections } from './ToolConnections.tsx';
-import { installTool, signIn, type Runner, ToolState, useTools } from './ToolsTab.tsx';
+import { installTool, isLocal, signIn, type Runner, ToolState, useTools } from './ToolsTab.tsx';
 
 const GITHUB_CLI = 'https://cli.github.com';
 const GITHUB_INSTALL = IS_WINDOWS ? 'winget install --id GitHub.cli' : 'brew install gh';
@@ -48,7 +48,7 @@ export function ToolPanel({ opened, onClose }: { opened: string; onClose: () => 
         <header className="cp-tool-panel__who">
           {recognised
             ? <ToolLogo logo={logo} size="large" />
-            : <OwnToolLogo key={opened} name={own?.name ?? ''} logo={logo} local={server?.kind === 'local'} />}
+            : <OwnToolLogo key={opened} name={own?.name ?? ''} logo={logo} local={isLocal(shown)} />}
           <div>
             <h3>{name}</h3>
             {isIn && !(isForge && github.account) ? <ToolState summary={summary(shown)} /> : <span className="cp-tool__state" data-tone={github.account && isForge ? 'on' : undefined}>{isForge && github.account ? words.github.as(github.account) : tool?.line[language]}</span>}

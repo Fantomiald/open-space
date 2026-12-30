@@ -9,7 +9,7 @@ import { SMALL_SCREEN, useMedia } from '../lib/media.ts';
 import { modeLabel, models } from '../state/labels.ts';
 import { commandsIn, useSessions } from '../state/sessions.ts';
 import { homeOf } from '../state/machines.ts';
-import { BackIcon, BranchIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, FastIcon, PlusIcon, SearchIcon, TuneIcon, UltracodeIcon } from './Icons.tsx';
+import { BackIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, FastIcon, PlusIcon, SearchIcon, TuneIcon, UltracodeIcon } from './Icons.tsx';
 import { useDismiss } from './useDismiss.ts';
 import { amountText, uncountedMark } from '../state/account-spend.ts';
 import { AccountBadge, accountName, keyModels, useDefaultAccount, usageOf } from './Accounts.tsx';
@@ -30,7 +30,6 @@ export interface Tuning {
 }
 
 /** The launcher's choice of a branch of its own for the new session (a folder in a git repository only). */
-export interface Isolation { isolated: boolean; onChange: (isolated: boolean) => void }
 
 /** The Claude account the session runs on (or the new one will), when there are two or more. */
 export interface AccountChoice { id: string; onChange: (id: string) => void; started?: boolean }
@@ -52,7 +51,7 @@ const NO_OPTIONS: readonly WorkerOption[] = [];
 const INLINE_VALUES = 6;
 const INLINE_NAME = 9;
 type Side = 'account' | 'model' | `option:${string}`;
-export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, account, provider, title }: { tuning: Tuning; cwd: string; onChange: (change: TuneChange) => void; compact?: boolean; isolation?: Isolation; account?: AccountChoice; provider?: ProviderChoice; title?: string }) {
+export function TuneMenu({ tuning, cwd, onChange, compact = false, account, provider, title }: { tuning: Tuning; cwd: string; onChange: (change: TuneChange) => void; compact?: boolean; account?: AccountChoice; provider?: ProviderChoice; title?: string }) {
   const machine = use(TuneMachine);
   const workerStatus = useSessions((s) => homeOf(s, { machine }).workerStatus);
   const preferences = useSessions((s) => homeOf(s, { machine }).preferences ?? s.preferences);
@@ -159,7 +158,7 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
             const hint = modelHint(choice);
             return (
               <button
-                key={choice.value} type="button" role="radio" aria-checked={choice.value === chosen} className="cp-tune__model" data-hint={hint ? true : undefined}
+                key={choice.value} type="button" role="radio" aria-checked={choice.value === chosen} className="cp-tune__model" data-hint={hintSize(hint)}
                 onClick={() => { onChange({ model: choice.value === 'default' ? '' : choice.value }); setSide(null); }}
               >
                 <span className="cp-tune__model-name">{shortModelName(choice)}</span>
@@ -176,7 +175,7 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
         <div className="cp-tune__account-list">
           {sideOption.values.map((value) => (
             <button
-              key={value.id} type="button" role="radio" aria-checked={value.id === currentOf(sideOption)} className="cp-tune__model" data-hint={value.description ? true : undefined}
+              key={value.id} type="button" role="radio" aria-checked={value.id === currentOf(sideOption)} className="cp-tune__model" data-hint={hintSize(value.description)}
               onClick={() => { choose(sideOption, value.id); setSide(null); }}
             >
               <span className="cp-tune__model-name">{value.name}</span>
@@ -271,12 +270,6 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
         </div>
       </section>
       <div className="cp-tune__switches">
-        {isolation && (
-          <label className="cp-tune__switch cp-tune__isolate" data-on={isolation.isolated || undefined}>
-            <span><BranchIcon /><strong>{t.branches.launcher.title}</strong></span>
-            <input type="checkbox" role="switch" checked={isolation.isolated} aria-checked={isolation.isolated} onChange={(e) => isolation.onChange(e.target.checked)} />
-          </label>
-        )}
         {agentSwitches.map(({ option, on, off }) => (
           <label key={option.id} className={isSpeedOption(option) ? 'cp-tune__switch cp-fast' : 'cp-tune__switch'} data-on={currentOf(option) === on || undefined}>
             <span>{isSpeedOption(option) && <FastIcon />}<strong>{isSpeedOption(option) ? capitalized(words.fast) : option.name}</strong></span>
@@ -451,6 +444,10 @@ const shortUsage = (account: AccountInfo) => {
   if (!usage) return '';
   return usage.fiveHour !== null ? `5 h · ${t.common.percent(usage.fiveHour)}` : t.common.percent(usage.week ?? 0);
 };
+
+const SHORT_HINT = 24;
+
+const hintSize = (hint: string | undefined) => (!hint ? undefined : hint.length > SHORT_HINT ? 'long' : 'short');
 
 const modelHint = (choice: { value: string; label: string; description?: string }) => {
   const hints = t.composer.tune.modelHints;

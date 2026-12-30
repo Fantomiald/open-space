@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use rune::{ClipboardContent, Cx, El, InputPasteHandler, TextDecoration, TextEdit, TextStyle, Tx, col, row, text};
+use rune::{ClipboardContent, Cx, Drag, El, InputPasteHandler, TextDecoration, TextEdit, TextStyle, Tx, col, row, text};
 use rune_kit::headless::text_field::TextField;
 use snowkite_core::help::format::folder_name;
 use snowkite_core::protocol::{ClientMessage, KeysStorage, OfferScope, PasteScope, PermissionDecision, PermissionPrompt, Secret, SecretEntry, StoredOffer};
@@ -60,6 +60,13 @@ struct Row {
     lines: Option<Secret>,
 }
 
+#[cfg(test)]
+impl KeyRows {
+    pub(super) fn reveals(&self, at: usize) -> bool {
+        self.rows[at].value.is_revealed()
+    }
+}
+
 impl Row {
     fn new(name: &str) -> Self {
         Self { name: TextEdit::new(name), value: TextEdit::default().secure(), lines: None }
@@ -73,6 +80,7 @@ impl Row {
 
     fn put(&mut self, value: &str) {
         self.value.replace_text("");
+        self.value.set_revealed(false);
         self.lines = None;
         if value.contains('\n') {
             self.lines = Some(Secret::from(value.to_owned()));
@@ -250,12 +258,17 @@ fn line(place: &str, rows: &KeyRows, at: usize, submit: Option<&Submit>, first: 
         let body = row().role("textbox").w_full().h(TALL).px(sizes::SPACE_3).items_center().radius(sizes::RADIUS_MD).fill(c.field).border(1.0, edge);
         body.focus_within_ring(1.0, -1.0, lit.alpha(0.6)).child(input.grow(1.0).min_w(0.0))
     };
+    let eye = {
+        let place = place.to_owned();
+        let lens = lens_of(move |app| app.questions.rows.get_mut(&place)?.rows.get_mut(at).map(|row| &mut row.value));
+        peek(format!("{base}-peek"), written, &each.value, lens, theme)
+    };
 
     let name = if fixed {
         let name = text(written.to_owned()).key("name").font(MONO).color(c.text_secondary).truncate().shrink();
         let name =
             row().h(TALL).px(sizes::SPACE_3).items_center().radius(sizes::RADIUS_SM).fill(c.tint_1).child(name).help_when_descendant_truncated("name", written.to_owned(), None);
-        if narrow { name.w_full().max_w(256.0) } else { name.shrink().max_w(288.0) }
+        if narrow { name.w_full() } else { name.shrink().max_w(288.0) }
     } else {
         let name = boxed(input("name", false).label(said.name).placeholder(said.name_placeholder, c.text_faint), wrong, first && written.is_empty());
         if narrow { name } else { col().flex_basis(0.0).grow(2.0).min_w(112.0).child(name) }
@@ -297,7 +310,8 @@ fn line(place: &str, rows: &KeyRows, at: usize, submit: Option<&Submit>, first: 
             } else {
                 said.value_placeholder
             };
-            boxed(input("value", true).label(value_name).placeholder(placeholder, c.text_faint), false, first && !written.is_empty())
+            let value = boxed(input("value", true).label(value_name).placeholder(placeholder, c.text_faint), false, first && !written.is_empty());
+            if eye.is_some() { value.pr(6.0).children(eye) } else { value }
         }
     };
     let remove = (!fixed && (rows.rows.len() > 1 || kept)).then(|| {
@@ -323,6 +337,50 @@ fn line(place: &str, rows: &KeyRows, at: usize, submit: Option<&Submit>, first: 
     };
     let hint = rows.hints.get(each.name()).map(|hint| words(hint.clone(), sizes::SMALL, c.text_muted));
     col().key(base).w_full().gap(sizes::SPACE_1).child(whole).children(hint)
+}
+
+pub fn peek(key: String, name: &str, edit: &TextEdit, lens: impl for<'a> Fn(&'a mut Snowkite) -> Option<&'a mut TextEdit> + 'static, theme: &Theme) -> Option<El> {
+    let said = &t().composer.secrets;
+    let name = if name.is_empty() { said.name } else { name };
+    let shown = edit.is_revealed();
+    let lens = Rc::new(lens);
+    let show = move |app: &mut Snowkite, on: bool| {
+        if let Some(edit) = lens(app) {
+            edit.set_revealed(on);
+        }
+    };
+    let (press, leave, blur, away, turn) = (show.clone(), show.clone(), show.clone(), show.clone(), show);
+    let eye = icon_button(key, (said.peek_at)(name), if shown { icons::unwatch() } else { icons::preview() })
+        .small()
+        .help(said.peek)
+        .held(shown)
+        .build(theme)
+        .preserve_focus_on_press(true)
+        .on_pressing_change(move |app: &mut Snowkite, on, _: &mut Tx| press(app, on))
+        .on_drag(move |app: &mut Snowkite, press: &mut Drag, _: &mut Tx| {
+            let inside = (0.0..=press.w).contains(&press.x) && (0.0..=press.h).contains(&press.y);
+            if !inside {
+                leave(app, false);
+            }
+        })
+        .on_focus_change(move |app: &mut Snowkite, on, _: &mut Tx| {
+            if !on {
+                blur(app, false);
+            }
+        })
+        .on_window_focus(move |app: &mut Snowkite, on, _: &mut Tx| {
+            if !on {
+                away(app, false);
+            }
+        })
+        .on_key(move |app: &mut Snowkite, event, _: &mut Tx| {
+            let enter = event.key == rune::Key::Enter;
+            if enter {
+                turn(app, !shown);
+            }
+            enter
+        });
+    (!edit.text.is_empty()).then_some(eye)
 }
 
 fn scope_words(scope: &PasteScope) -> &'static str {
@@ -493,7 +551,7 @@ pub(super) fn prompt(app: &Snowkite, id: &str, prompt: &PermissionPrompt, cx: &m
         .label(said.ask_label)
         .w_full()
         .gap(14.0)
-        .px(18.0)
+        .px(14.0)
         .pt(sizes::SPACE_4)
         .pb(14.0)
         .child(head)

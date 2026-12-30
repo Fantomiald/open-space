@@ -485,7 +485,13 @@ impl Run {
         }
         let (driver, kind) = (&*self.driver, &self.options.kind);
         let transport = transport_of(&driver.launch, driver.transport.as_ref(), &self.options.cwd, mode_env_of(&driver.spec, kind));
-        let setup = AgentSetup { cwd: self.options.cwd.clone(), client: driver.client.clone(), images: driver.spec.images, host: Rc::new(Host(Rc::downgrade(self))) };
+        let setup = AgentSetup {
+            cwd: self.options.cwd.clone(),
+            client: driver.client.clone(),
+            images: driver.spec.images,
+            usage: driver.spec.usage,
+            host: Rc::new(Host(Rc::downgrade(self))),
+        };
         let agent = Rc::new(AcpAgent::new(transport, setup));
         *self.agent.borrow_mut() = Some(agent.clone());
         let session = agent.open(OpenOptions::default()).await?;
@@ -592,7 +598,7 @@ impl AcpHost for Refused {
 pub async fn sign_in_state(launch: &AgentLaunch, client: &ClientInfo, transport: Option<TransportOf>) -> Option<SignIn> {
     let cwd = std::env::home_dir().unwrap_or_default();
     let transport = transport_of(launch, transport.as_ref(), &cwd, Environment::new());
-    let agent = AcpAgent::new(transport, AgentSetup { cwd, client: client.clone(), images: None, host: Rc::new(Refused) });
+    let agent = AcpAgent::new(transport, AgentSetup { cwd, client: client.clone(), images: None, usage: None, host: Rc::new(Refused) });
     // dropping the agent closes it
     tokio::time::timeout(SIGN_IN_TIMEOUT, agent.signed_in()).await.ok()?.ok()
 }

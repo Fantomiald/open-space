@@ -125,7 +125,7 @@ impl Bench {
 
     /// What was sent since the last time, but what the launcher asks by itself.
     fn said(&self) -> Vec<Value> {
-        self.sent.try_iter().map(|one| serde_json::from_str::<Value>(&one).expect("a message")).filter(|one| one["t"] != "folderInfo").collect()
+        self.sent.try_iter().map(|one| serde_json::from_str::<Value>(&one).expect("a message")).filter(|one| one["t"] != "folderInfo" && one["t"] != "conversations").collect()
     }
 
     /// The changes of settings asked since the last time.
@@ -174,13 +174,13 @@ fn another_agent_becomes_the_default_from_its_menu() {
     assert_eq!(bench.asked(), [json!({ "defaultProvider": "codex" })]);
     // signed out, it cannot be
     bench.click("agent-gemini-trigger");
-    assert!(!bench.there("default") && bench.there("settings"));
+    assert!(!bench.there("default") && bench.there("agent-settings"));
 }
 
 #[test]
 fn an_agent_is_turned_off_and_its_model_picked_in_its_sheet() {
     let mut bench = Bench::accounts(&json!({}));
-    bench.menu("codex", "settings");
+    bench.menu("codex", "agent-settings");
     assert!(bench.reads("40 %") && bench.reads("93 %"), "every window");
     bench.click("agent-use");
     assert_eq!(bench.asked(), [json!({ "codexWorker": false })]);
@@ -197,7 +197,7 @@ fn an_agent_is_turned_off_and_its_model_picked_in_its_sheet() {
 fn an_added_agent_is_renamed_given_a_command_and_removed() {
     let mut bench = Bench::accounts(&json!({ "agents": [goose("goose acp")], "defaultProvider": "acp-goose" }));
     assert!(bench.reads(t().common.accounts.agents.not_found), "a command that does not exist says so");
-    bench.menu("acp-goose", "settings");
+    bench.menu("acp-goose", "agent-settings");
     bench.click("agent-name");
     bench.types("y");
     assert_eq!(bench.asked(), Vec::<Value>::new(), "not at each key");
@@ -217,7 +217,7 @@ fn an_added_agent_is_renamed_given_a_command_and_removed() {
 #[test]
 fn what_was_typed_in_a_sheet_is_kept_when_the_server_is_not_there() {
     let mut bench = Bench::accounts(&json!({ "agents": [goose("goose acp")] }));
-    bench.menu("acp-goose", "settings");
+    bench.menu("acp-goose", "agent-settings");
     bench.click("agent-command");
     bench.types(" --fast");
     bench.cut();
@@ -227,7 +227,7 @@ fn what_was_typed_in_a_sheet_is_kept_when_the_server_is_not_there() {
     bench.up.store(true, Ordering::SeqCst);
     bench.hello(&json!({ "agents": [goose("goose acp")] }));
     assert_eq!(bench.asked(), Vec::<Value>::new(), "nothing goes by itself");
-    bench.menu("acp-goose", "settings");
+    bench.menu("acp-goose", "agent-settings");
     bench.click("agent-command");
     bench.key(Key::Enter);
     assert_eq!(bench.asked()[0]["agents"][0]["command"], "goose acp --fast");
@@ -236,7 +236,7 @@ fn what_was_typed_in_a_sheet_is_kept_when_the_server_is_not_there() {
 #[test]
 fn a_name_changed_elsewhere_is_not_written_back() {
     let mut bench = Bench::accounts(&json!({ "agents": [goose("goose acp")] }));
-    bench.menu("acp-goose", "settings");
+    bench.menu("acp-goose", "agent-settings");
     let mut other = goose("goose acp");
     other["name"] = "Gander".into();
     bench.hears(&json!({ "t": "preferences", "preferences": { "agents": [other] } }));
@@ -560,4 +560,50 @@ fn without_node_and_an_empty_list_nothing_is_said() {
     let mut bench = Bench::accounts(&json!({}));
     bench.hears(&json!({ "t": "workerStatus", "workers": { "gemini": "signedOut" }, "needsNode": [] }));
     assert!(!bench.there("setting-agent-codex") && !bench.reads(&(t().common.accounts.agents.needs_node)("Codex")));
+}
+
+#[test]
+fn another_account_of_an_agent_is_added_signed_in_to_and_removed() {
+    let mut bench = Bench::accounts(&json!({}));
+    bench.menu("codex", "another");
+    bench.click("another-name");
+    bench.types("Work");
+    bench.click("another-add");
+    let account = json!({ "id": "acp-codex--2", "name": "Work", "on": true, "model": "" });
+    assert_eq!(bench.asked(), [json!({ "agents": [account] })]);
+    bench.hears(&json!({ "t": "preferences", "preferences": { "agents": [account] } }));
+    let run = "CODEX_HOME='/w/acp-codex--2' codex login";
+    bench.hears(
+        &json!({ "t": "workerStatus", "workers": { "codex": "ready", "acp-codex--2": "signedOut" }, "details": { "acp-codex--2": { "models": [], "limits": [], "signIn": run } } }),
+    );
+    assert!(bench.reads("codex login"));
+    bench.click("another-done");
+    bench.menu("acp-codex--2", "agent-settings");
+    assert!(bench.reads("codex login"));
+    bench.said();
+    // the button is under the fold: the keyboard goes back to it from "Done"
+    for _ in ["agent-recheck", "agent-remove-account"] {
+        bench.rt.key(KeyEvent { key: Key::Tab, mods: Mods { shift: true, ..Mods::default() } });
+        bench.draw();
+    }
+    bench.key(Key::Enter);
+    assert!(bench.said().is_empty() && bench.reads(t().common.accounts.agents.account.remove_sure), "asked once more");
+    bench.key(Key::Enter);
+    assert_eq!(bench.said(), [json!({ "t": "removeAgentAccount", "cli": "acp-codex--2" })]);
+}
+
+#[test]
+fn an_agent_with_one_sign_in_per_computer_asks_for_a_key() {
+    let mut bench = Bench::accounts(&json!({}));
+    bench.menu("gemini", "another");
+    assert!(bench.reads(t().common.accounts.agents.account.gemini));
+    bench.click("another-add");
+    assert!(bench.said().is_empty(), "no key yet");
+    bench.click("another-key");
+    bench.types("made-up");
+    bench.click("another-add");
+    let said = bench.said();
+    assert_eq!(said[0]["preferences"]["agents"][0]["id"], "acp-gemini--2");
+    assert_eq!(said[1], json!({ "t": "agentAccountKey", "cli": "acp-gemini--2", "key": "made-up" }));
+    assert!(!bench.there("another-key"));
 }

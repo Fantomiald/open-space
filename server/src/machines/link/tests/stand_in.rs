@@ -203,7 +203,7 @@ fn welcome(devices: Rc<Devices>, held: Rc<Held>, connection: Connection) {
                         let _ = devices.revoke(&device_id);
                         client.terminate();
                     }
-                    ClientMessage::Log { session_id, after } => {
+                    ClientMessage::Log { session_id, after, .. } => {
                         let events = held.sessions.borrow().iter().find(|(info, _)| info["id"] == session_id.as_str()).map(|(_, events)| events.clone());
                         if let Some(events) = events {
                             let events: Vec<Value> = events.into_iter().filter(|event| event["seq"].as_f64() > Some(after.0)).collect();

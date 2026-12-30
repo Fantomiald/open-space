@@ -1,5 +1,6 @@
 import { type FocusEvent, type ReactNode, use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type LoggedEvent, MAIN_ACCOUNT, type SessionInfo, type SlashCommand } from '../../shared/protocol.ts';
+import { foldQuery } from '../../shared/search.ts';
 import type { LibraryAgent } from '../../shared/agents.ts';
 import { asksUser, canRelaunch, canSendBack, heldByKo, koTakers, LEAD, MAX_TEAM_TASK, type MemberStep, type Team, type TeamPost, type TeamRun } from '../../shared/teams.ts';
 import { agentOf } from '../state/agents.ts';
@@ -25,6 +26,7 @@ import { useClaudePageLinks } from './useClaudePageLinks.ts';
 import { useDraft } from './useDraft.ts';
 import { useNamedTools } from './useNamedTools.ts';
 import { GitPanel } from './GitPanel.tsx';
+import { NoticeBand } from './Notices.tsx';
 import { PagesView } from './PagesView.tsx';
 import { GitButton, ToolsButton } from './SessionHead.tsx';
 import { ChipLine, PanelTabs, useWorkViews } from './SessionTabs.tsx';
@@ -39,7 +41,7 @@ import { addressedParts, failedMember, handedIn, koTakenBy, postOutcome, type Ru
 import { AgentMark } from './AgentMark.tsx';
 import { AttachmentStrip, DropOverlay } from './Attachments.tsx';
 import { CommandField, type Mentionable } from './CommandField.tsx';
-import { BranchIcon, CheckIcon, TurnLeftIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, KeyIcon, LockOpenIcon, MaximizeIcon, MessageIcon, MinimizeIcon, MoreIcon, PencilIcon, PlayIcon, PopOutIcon, PowerIcon, ResetIcon, RestIcon, SearchIcon, SendUpIcon, PersonIcon, PipelineIcon } from './Icons.tsx';
+import { BranchIcon, CheckIcon, TurnLeftIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, KeyIcon, LockOpenIcon, MaximizeIcon, MessageIcon, MinimizeIcon, MoreIcon, PencilIcon, PlayIcon, PopOutIcon, ResetIcon, SearchIcon, SendUpIcon, PersonIcon, PipelineIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { Modal } from './Modal.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
@@ -52,6 +54,7 @@ import { QuestionPrompt } from './QuestionPrompt.tsx';
 import { SecretPrompt, SecretsDialog } from './SecretPrompt.tsx';
 import { INTERACTIVE, WindowDragContext } from './useWindowDrag.ts';
 import { SessionPin, useTeamFace } from './SessionFace.tsx';
+import { RunClosingItems, useSwitchOffRun } from './RunMenu.tsx';
 import { HaltButton } from './TeamBar.tsx';
 import { TagEditor } from './TagEditor.tsx';
 import { PullRequestPill } from './PullRequestBadge.tsx';
@@ -92,7 +95,7 @@ export interface Person {
 export function peopleOf(run: TeamRun, team: Team | undefined, agents: readonly LibraryAgent[] = []): Person[] {
   const plan = run.crew ?? team;
   return [
-    { id: LEAD, name: plan?.lead.name || run.leadName || t.teams.list.lead, job: t.teams.list.lead, step: 'lead', sessionId: run.leadSessionId, part: '' },
+    { id: LEAD, name: plan?.lead.name || run.leadName || t.teams.list.lead, job: t.teams.list.lead, step: 'lead' as const, sessionId: run.leadSessionId, part: '' },
     ...run.members.map((member) => {
       const known = plan?.members.find((each) => each.id === member.memberId);
       const frozen = known?.agent ? run.crew?.agents[known.agent] : undefined;
@@ -103,7 +106,7 @@ export function peopleOf(run: TeamRun, team: Team | undefined, agents: readonly 
         ...(member.step === 'done' && member.verdict === 'ko' ? { ko: member.reason ?? '', taken: !!plan && koTakers(plan, run.members, member.memberId).length > 0, holds: plan && !koTakers(plan, run.members, member.memberId).length ? run.members.filter((other) => heldByKo(plan, run.members, other.memberId).includes(member.memberId)).map((other) => plan.members.find((each) => each.id === other.memberId)?.name ?? other.memberId) : [] } : {}),
       };
     }),
-  ];
+  ].map((person) => (foldQuery(person.job) === foldQuery(person.name) ? { ...person, job: '' } : person));
 }
 
 /** Where a run stands, as the session list says it. */
@@ -253,10 +256,15 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
   const stateTone = asking || (status === 'asking' && !run.ended) ? 'permission' : status === 'failed' || status === 'halted' ? 'error' : shownState === 'finished' ? 'reply' : status === 'working' ? 'work' : 'idle';
   const setTags = (next: string[]) => send({ t: 'tagTeamRun', runId: run.id, tags: next });
   const thread = <CodeRunContext value={leadId}><Thread run={run} people={people} names={names} sessions={sessions} from={sessionId} searching={searching} /></CodeRunContext>;
+  const groupComposer = <GroupComposer run={run} lead={lead} people={people} sessions={sessions} attachments={attachments} />;
   const bottom = (
     <CodeRunContext value={leadId}>
-      <Requests run={run} people={people} sessions={sessions} from={sessionId} />
-      <GroupComposer run={run} lead={lead} people={people} sessions={sessions} attachments={attachments} />
+      {run.ended ? groupComposer : (
+        <div className="cp-dock">
+          <Requests run={run} people={people} sessions={sessions} from={sessionId} />
+          {groupComposer}
+        </div>
+      )}
     </CodeRunContext>
   );
   const nameField = (
@@ -277,7 +285,7 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
       <ToolsButton sessionId={leadId} view={shownView} views={views} />
       {runState(run, sessions, seen) !== 'resting' && <HaltButton run={run} iconOnly />}
       <GroupMenu
-        run={run} team={team} name={name} session={session} onOff={hide} onRename={() => setRenaming(true)} searching={searching} onSearch={() => openSearch(!searching)}
+        run={run} name={name} session={session} onOff={hide} onRename={() => setRenaming(true)} searching={searching} onSearch={() => openSearch(!searching)}
         zoom={several ? { zoomed, toggle: toggleZoom } : undefined} popOut={detached || phone ? undefined : () => popOut({ kind: 'session', sessionId })}
       />
       {(!inTabs || several) && (
@@ -316,6 +324,7 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
           {!inTabs && controls}
         </div>
       </header>
+      <NoticeBand />
       {split ? (
         <div ref={splitter.box} className="cp-detail__split" style={splitter.style}>
           <div className="cp-detail__thread">
@@ -417,7 +426,7 @@ function Crew({ run, people, sessions, seen, from, done }: { run: TeamRun; peopl
             return (
               <button key={person.id} type="button" role="menuitem" disabled={!own && person.script === undefined} onClick={() => { close(); openAgent(person, own); }}>
                 <AgentMark name={person.name} about={[person.job]} size="sm" script={person.script !== undefined} />
-                <span className="cp-salon__member-name">{person.name}<small>{person.job}</small></span>
+                <span className="cp-salon__member-name">{person.name}{person.job && <small>{person.job}</small>}</span>
                 <span className="cp-salon__member-state" data-step={person.step} data-state={crewState(run, person, own, seen)}>{stepText(person, own, seen)}</span>
               </button>
             );
@@ -431,17 +440,15 @@ function Crew({ run, people, sessions, seen, from, done }: { run: TeamRun; peopl
 
 type Zoom = { zoomed: boolean; toggle: () => void };
 
-function GroupMenu({ run, team, name, session, onOff, onRename, searching, onSearch, zoom, popOut }: {
-  run: TeamRun; team: Team | undefined; name: string; session: SessionInfo; onOff: () => void; onRename: () => void; searching: boolean; onSearch: () => void; zoom?: Zoom; popOut?: () => void;
+function GroupMenu({ run, name, session, onOff, onRename, searching, onSearch, zoom, popOut }: {
+  run: TeamRun; name: string; session: SessionInfo; onOff: () => void; onRename: () => void; searching: boolean; onSearch: () => void; zoom?: Zoom; popOut?: () => void;
 }) {
   const { open, setOpen, box, menu, close } = useMenu();
-  const [asking, setAsking] = useState(false);
+  const { switchOff, dialog } = useSwitchOffRun(onOff);
   const [keysOpen, setKeysOpen] = useState(false);
-  const { openTeams, stopTeamRun, send } = useSessions.getState();
   const sessions = useSessions((s) => s.sessions);
   const keys = useCan('teamSecrets');
   const searchKeys = useShortcutText('threadSearch');
-  const words = t.teams.salon;
   const detail = t.session.detail;
   const more = detail.more;
   const lead = (run.leadSessionId && sessions[run.leadSessionId]) || session;
@@ -459,21 +466,11 @@ function GroupMenu({ run, team, name, session, onOff, onRename, searching, onSea
           {popOut && <button type="button" role="menuitem" onClick={pick(popOut)}><PopOutIcon />{t.common.out.popOut}</button>}
           <button type="button" role="menuitem" onClick={pick(onSearch)}><SearchIcon />{searching ? detail.searchClose : detail.search}<kbd className="cp-kbd">{searchKeys}</kbd></button>
           {keys && !run.ended && <button type="button" role="menuitem" onClick={pick(() => setKeysOpen(true))}><KeyIcon />{detail.keys}</button>}
-          {team && <button type="button" role="menuitem" onClick={pick(() => openTeams(true, team.id))}><PipelineIcon />{words.editFlow}</button>}
-          {!run.ended && <button type="button" role="menuitem" title={words.restTitle} onClick={pick(() => { stopTeamRun(run.id); onOff(); })}><RestIcon />{detail.rest}</button>}
-          <button type="button" role="menuitem" data-variant="danger" onClick={pick(() => setAsking(true))}><PowerIcon />{detail.switchOff}</button>
+          <RunClosingItems run={run} close={close} onOff={onOff} onSwitchOff={switchOff} />
         </div>
       )}
       {keysOpen && <SecretsDialog session={lead} group={{ runId: run.id, name, sessionIds }} onClose={() => setKeysOpen(false)} />}
-      {asking && (
-        <Modal title={words.switchOffQuestion(name)} onClose={() => setAsking(false)}>
-          <p className="cp-muted">{words.switchOffText}</p>
-          <div className="cp-form__actions">
-            <button type="button" className="cp-button" onClick={() => setAsking(false)}>{detail.cancel}</button>
-            <button type="button" className="cp-button" data-variant="danger" data-autofocus onClick={() => { send({ t: 'forgetTeamRun', runId: run.id }); setAsking(false); onOff(); }}>{detail.switchOff}</button>
-          </div>
-        </Modal>
-      )}
+      {dialog}
     </div>
   );
 }
@@ -841,10 +838,11 @@ function GroupComposer({ run, lead, people, sessions, attachments }: { run: Team
   const field = useRef<HTMLTextAreaElement>(null);
   const words = t.teams.salon;
   const composer = t.composer.composer;
+  const seen = useSessions((s) => s.seen);
   const mentionable = useMemo<Mentionable[]>(() => people.flatMap((person) => {
     const own = person.sessionId ? sessions[person.sessionId] : undefined;
-    return own ? [{ name: person.name, session: { ...own, name: person.name, title: person.name, tags: [] }, detail: person.job }] : [];
-  }), [people, sessions]);
+    return own ? [{ name: person.name, session: { ...own, name: person.name, title: person.name, tags: [] }, detail: [person.job, stepText(person, own, seen)].filter(Boolean).join(' · '), agent: { name: person.name, job: person.job } }] : [];
+  }), [people, sessions, seen]);
   const quotes = useQuotes(quotesOf(draftKey));
   const ready = (text.trim() !== '' || quotes.length > 0 || attachments.items.length > 0) && !attachments.preparing;
   const submit = () => {

@@ -50,7 +50,6 @@ pub(super) fn folded(app: &Snowkite, id: &str, cx: &Cx<Snowkite>) -> bool {
 pub(super) fn composer(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
     let c = &app.look.theme.colors;
     let draft = app.message_box.drafts.get(id);
-    let focused = draft.is_some_and(|draft| draft.edit.focused);
     // always there: what comes and goes in it does not move the field, which is known by its place
     let mut top = col().key("box-top").w_full();
     if let Some(note) = draft.and_then(|draft| draft.note) {
@@ -72,12 +71,33 @@ pub(super) fn composer(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
     if let Some(session) = session {
         line = line.child(under(app, session, folded, cx));
     }
-    let inside = col().w_full().child(top).child(line);
-    let ground = el().w_full().radius(sizes::RADIUS_LG).fill(app.look.theme.typed_in()).border(sizes::BORDER, if focused { c.tint_4 } else { c.tint_3 });
-    let ground = ground.child(inside.radius(sizes::RADIUS_LG - 1.0).clip_rounded(sizes::RADIUS_LG - 1.0));
     let of = id.to_owned();
-    let ground = ground.on_focus_within_change(move |app: &mut Snowkite, within, tx: &mut Tx| app.message_box.draft(&of).fold.focused(within, tx));
-    with_escape(id, col().key("composer").w_full().px(MARGIN).pb(MARGIN).child(files::taking(app, ground, id, Over::Box)))
+    let inside = col().w_full().child(top).child(line);
+    let inside = inside.on_focus_within_change(move |app: &mut Snowkite, within, tx: &mut Tx| app.message_box.draft(&of).fold.focused(within, tx));
+    with_escape(id, col().key("composer").w_full().child(files::taking(app, inside, id, Over::Box)))
+}
+
+pub fn dock(app: &Snowkite, id: &str, asks: bool, attached: impl IntoIterator<Item = (&'static str, El)>, composer: Option<El>) -> El {
+    let c = &app.look.theme.colors;
+    let light = asks.then(|| {
+        let tint = [(0.0, c.permission.alpha(0.045)), (1.0, c.permission.alpha(0.0))];
+        el().key("dock-light").absolute(0.0, 0.0).w_full().h(64.0).linear_gradient(std::f32::consts::PI, tint).inert().a11y_hidden()
+    });
+    let mut attached = attached.into_iter().peekable();
+    let mut parts = vec![];
+    while let Some((key, part)) = attached.next() {
+        let edge = (attached.peek().is_some() || composer.is_some()).then(|| el().w_full().h(sizes::BORDER).shrink_by(0.0).fill(c.tint_2));
+        parts.push(col().key(key).w_full().min_h(0.0).child(part).children(edge));
+    }
+    let focused = app.message_box.drafts.get(id).is_some_and(|draft| draft.edit.focused);
+    let edge = match (focused, asks) {
+        (true, _) => c.tint_4,
+        (false, true) => c.line,
+        (false, false) => c.tint_3,
+    };
+    let inside = col().w_full().min_h(0.0).radius(sizes::RADIUS_LG - 1.0).clip_rounded(sizes::RADIUS_LG - 1.0).children(light).children(parts).children(composer);
+    let card = col().w_full().min_h(0.0).max_w(app.look.choice().thread_width).radius(sizes::RADIUS_LG).fill(app.look.theme.typed_in()).border(sizes::BORDER, edge).child(inside);
+    col().w_full().min_h(0.0).px(MARGIN).pb(MARGIN).items_center().child(card)
 }
 
 fn with_escape(id: &str, composer: El) -> El {
@@ -217,9 +237,11 @@ fn queue(app: &Snowkite, session: &Session) -> Option<El> {
     let (id, count) = (&session.id, queued.len() as f64);
     let (paused, busy) = (is_paused(session), send::busy(session));
     let held = queued.iter().any(|message| message.held);
+    let read_next = queued.iter().all(|message| message.steering);
     let when = match (paused, held, busy) {
         (true, ..) => (words.leave_at_resume)(count),
         (_, true, _) => words.on_hold.to_owned(),
+        _ if read_next => (words.read_next)(count),
         (_, _, true) => (words.leave_at_turn_end)(count),
         _ => String::new(),
     };
@@ -301,7 +323,7 @@ impl Banner {
         let (ground, edge) = self.tone.map_or((c.tint_1, c.tint_2), |tone| (tone.alpha(0.07), tone.alpha(0.18)));
         let says = row().grow(1.0).flex_basis(if self.long { 192.0 } else { 0.0 }).min_w(0.0).items_center().gap(8.0).role(self.role).label(self.words);
         let says = says.child(icons::sized(self.icon, sizes::ICON_SM)).child(words.shrink().min_w(0.0));
-        let line = row().w_full().min_h(34.0).pl(12.0).pr(4.0).items_center().gap(8.0).fill(ground);
+        let line = row().w_full().min_h(34.0).pl(12.0).pr(if self.long { 8.0 } else { 4.0 }).items_center().gap(8.0).fill(ground);
         let line = if self.long { line.flex_wrap().py(6.0) } else { line };
         col().key(self.key).w_full().child(line.child(says).children(actions)).child(el().w_full().h(sizes::BORDER).fill(edge))
     }
@@ -354,7 +376,7 @@ fn pause(app: &Snowkite, session: &Session, until: f64) -> El {
 
 fn logo(app: &Snowkite, provider: &str) -> El {
     let c = &app.look.theme.colors;
-    let color = match provider {
+    let color = match snowkite_core::rules::providers::base_of(provider).as_str() {
         "claude" => c.text_secondary,
         "codex" => c.codex,
         "gemini" => c.gemini,
@@ -417,7 +439,7 @@ fn compact_hint(app: &Snowkite, session: &Session) -> Option<El> {
     let context = session.context.as_ref()?;
     let percent = js::round(context.used as f64 / context.max as f64 * 100.0).min(100.0);
     let banner = Banner { key: "box-compact", icon: icons::alert().color(tone), words: (words.level)(&(t().common.percent)(percent)), tone: Some(tone), long: false, role: "note" };
-    let asked = ClientMessage::Send { session_id: session.id.clone(), text: words.compact_command.to_owned(), images: None, files: None };
+    let asked = ClientMessage::Send { session_id: session.id.clone(), text: words.compact_command.to_owned(), images: None, files: None, when: None };
     let compact = action(app, format!("compact-{}", session.id), None, words.compact, None, tone, asked);
     let hide = icon_button(format!("compact-hide-{}", session.id), words.hide, icons::close()).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         let mut closed = closed_hints(app);
@@ -444,8 +466,34 @@ fn under(app: &Snowkite, session: &Session, folded: bool, cx: &mut Cx<Snowkite>)
     let metered = can(&app.state.store, "inspect", session.machine.as_deref()) && session.context.as_ref().is_some_and(|context| context.max > 0);
     let meter = metered.then(|| claude_views::meter(app, id, cx));
     let line = line.child(tools(app, id, tune.into_iter().chain(meter).collect(), cx));
+    if send::chooses(app, session) && !dictation::busy(app, id) {
+        return line.flex_wrap().child(send_choices(app, session));
+    }
     // the wave takes the room of the others
     if dictation::busy(app, id) { line } else { line.child(send_button(app, session)) }
+}
+
+pub(super) fn agent_of(app: &Snowkite, session: &Session) -> String {
+    agent_name(here(session), home_preferences(app, session))
+}
+
+fn send_choices(app: &Snowkite, session: &Session) -> El {
+    let theme = &app.look.theme;
+    let words = &t().composer.composer;
+    let (id, cut) = (session.id.clone(), session.id.clone());
+    let steers = send::steers(app, session);
+    let keys = if cfg!(target_os = "macos") { "⌘⇧enter" } else { "Ctrl+⇧+enter" };
+    let cut = Button::new(format!("cut-{id}"), words.send_now).help((words.cut_and_send)(keys)).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
+        send::cut_in(app, &cut, tx);
+        super::focus(app, &cut, tx);
+    });
+    let help = if steers { words.send_along_title.to_owned() } else { (words.queue_title)(&agent_of(app, session)) };
+    let send =
+        Button::new(format!("send-{id}"), if steers { words.send_along } else { words.queue }).tone(Tone::Primary).help(help).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
+            send::submit(app, &id, tx);
+            super::focus(app, &id, tx);
+        });
+    row().key("box-choices").gap(6.0).items_center().child(cut.build(theme)).child(send.build(theme))
 }
 
 /// The tools under the field of `id`, a session's or a pipeline's (`src/command/ComposerTools.tsx`): "+", the

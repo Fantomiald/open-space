@@ -34,7 +34,7 @@ The key is kept in `mcp-key` under `OFFICE_DIR`.
 | Tool | Callers | What it does |
 |---|---|---|
 | `list_triggers` | All | Lists the triggers, without their tokens: a short row each, or whole ones with their prompt, settings and latest runs. Optional: `ids`, `name`, `cwd`, `enabled`. See [Short answers](#short-answers). |
-| `create_trigger` | All | Creates a cron or webhook trigger. `name`, `prompt` and `kind` are required. `atOnce` (webhook triggers only) is how many of its runs work at once, 1 to 20, default 3. The folder defaults to the caller's. Answers the id, the name and what differs from the default. |
+| `create_trigger` | All | Creates a cron or webhook trigger. `name`, `prompt` and `kind` are required. `atOnce` (webhook triggers only) is how many of its runs work at once, 1 to 20, default 3. `runIn` is where each run works: `new` (default), `worktree` (a branch of its own) or `same` (the last run's session). The folder defaults to the caller's. Answers the id, the name and what differs from the default. |
 | `update_trigger` | All | Changes a trigger. Only the fields given change, `atOnce` included (1 to 20). Answers the id, the name and what changed. |
 | `run_trigger` | All | Starts a trigger now. A webhook trigger with `atOnce` runs at work queues it. A cron trigger whose previous run still works skips it (a run that only waits for the answer to its question does not count); only **Run now** and `/run` on Telegram start beside it. From a trigger's run, only a trigger listed in its trigger's `mayStart` (never in plan mode). |
 | `list_pipelines` | All | Lists the pipelines: a short row each, or whole ones with their lead, agents and last run. Optional: `ids`, `name`, `cwd`. See [Short answers](#short-answers). |

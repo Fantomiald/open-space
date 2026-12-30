@@ -163,7 +163,7 @@ fn head(board: &Board) -> El {
             line = line.child(resume.build(board.theme));
         }
     } else if state.triggers.is_empty() {
-        line = line.child(text(words.intro).font(sizes::SMALL).color(c.text_muted).truncate().shrink());
+        line = line.child(text(words.intro).font(sizes::SMALL).color(c.text_muted).wrap().shrink());
     } else {
         let active = state.triggers.iter().filter(|trigger| trigger.input.enabled).count();
         let live = state.triggers.iter().filter(|trigger| !board.working(&trigger.id).is_empty() || board.script(&trigger.id).is_some()).count();

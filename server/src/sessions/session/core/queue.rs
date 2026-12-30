@@ -6,7 +6,7 @@ use crate::agents::specs::labels::agent_label;
 use crate::agents::specs::limit_question::random_id;
 use crate::base::text;
 use crate::i18n::st;
-use crate::sessions::session::{Author, MAX_FIRST_MESSAGE, Session};
+use crate::sessions::session::{Author, Inner, MAX_FIRST_MESSAGE, Session};
 use crate::sessions::store::state::MachineInput;
 
 fn count(number: usize) -> Option<Num> {
@@ -50,7 +50,7 @@ impl Session {
     }
 
     pub(crate) fn has_leaving(&self) -> bool {
-        self.get().info.queued.iter().flatten().any(|message| !message.held)
+        self.get().info.queued.iter().flatten().any(|message| !message.held && !message.steering)
     }
 
     /// Puts a message in the queue; true when the queue is to leave now.
@@ -70,23 +70,8 @@ impl Session {
             if !author.quiet() && inner.info.first_message.is_none() && !clean.is_empty() && !clean.starts_with('/') {
                 inner.info.first_message = Some(text::slice(&clean, 0, Some(MAX_FIRST_MESSAGE as i64)));
             }
-            let id = random_id();
-            let queued = QueuedMessage {
-                images: count(images.len()),
-                files: count(files.len()),
-                quiet: author.quiet(),
-                sender: author.sender().cloned(),
-                kept_images: self.keep_images(&images),
-                kept_files: files.clone(),
-                ..QueuedMessage::new(id.clone(), clean)
-            };
-            if !images.is_empty() {
-                inner.queued_images.insert(id.clone(), images);
-            }
-            if !files.is_empty() {
-                inner.queued_files.insert(id, files);
-            }
-            inner.info.queued.get_or_insert_default().push(queued);
+            let queued = QueuedMessage { quiet: author.quiet(), sender: author.sender().cloned(), ..QueuedMessage::new(random_id(), clean) };
+            self.put(&mut inner, queued, images, files);
         }
         if self.busy() || self.get().preparing || self.paused() {
             self.publish();
@@ -106,16 +91,51 @@ impl Session {
         Ok(true)
     }
 
+    fn put(&self, inner: &mut Inner, message: QueuedMessage, images: Vec<ImageUpload>, files: Vec<String>) {
+        let message = QueuedMessage { images: count(images.len()), files: count(files.len()), kept_images: self.keep_images(&images), kept_files: files.clone(), ..message };
+        if !images.is_empty() {
+            inner.queued_images.insert(message.id.clone(), images);
+        }
+        if !files.is_empty() {
+            inner.queued_files.insert(message.id.clone(), files);
+        }
+        inner.info.queued.get_or_insert_default().push(message);
+    }
+
+    pub(crate) fn queue_steered(&self, id: &str, clean: &str, images: &[ImageUpload], files: &[String]) -> bool {
+        if clean.is_empty() && images.is_empty() && files.is_empty() {
+            return false;
+        }
+        for file in files {
+            self.deps.renew_upload(file);
+        }
+        let message = QueuedMessage { steering: true, ..QueuedMessage::new(id.to_owned(), clean.to_owned()) };
+        self.put(&mut self.set(), message, images.to_vec(), files.to_vec());
+        true
+    }
+
+    pub(crate) fn drop_queued(&self, queue_id: &str) -> (Vec<ImageUpload>, Vec<String>) {
+        let mut inner = self.set();
+        let kept = (inner.queued_images.remove(queue_id).unwrap_or_default(), inner.queued_files.remove(queue_id).unwrap_or_default());
+        inner.info.queued =
+            inner.info.queued.take().map(|queued| queued.into_iter().filter(|message| message.id != queue_id).collect::<Vec<_>>()).filter(|queued| !queued.is_empty());
+        kept
+    }
+
     /// Takes a message back from the queue.
     pub fn unqueue(&self, queue_id: &str) {
-        {
-            let mut inner = self.set();
-            inner.queued_images.remove(queue_id);
-            inner.queued_files.remove(queue_id);
-            inner.info.queued =
-                inner.info.queued.take().map(|queued| queued.into_iter().filter(|message| message.id != queue_id).collect::<Vec<_>>()).filter(|queued| !queued.is_empty());
+        let steering = self.get().info.queued.iter().flatten().any(|message| message.id == queue_id && message.steering);
+        if steering && self.alive() {
+            return self.withdraw(queue_id);
         }
+        self.drop_queued(queue_id);
         self.publish();
+    }
+
+    pub fn cut_in(&self, message: &str, images: Vec<ImageUpload>, files: Vec<String>) -> Result<(), String> {
+        let working = self.busy();
+        self.send_typed(message, images, files)?;
+        if working && self.busy() { self.send_now() } else { Ok(()) }
     }
 
     /// Sends the queue now: the running turn is interrupted, and the queue leaves when it ends.
@@ -146,7 +166,7 @@ impl Session {
 
     /// Sends the oldest queued messages as one: the plain ones together, a slash command alone (it must come first).
     pub(crate) fn send_queued(&self) -> Result<(), String> {
-        let (held, queued): (Vec<_>, Vec<_>) = self.get().info.queued.clone().unwrap_or_default().into_iter().partition(|message| message.held);
+        let (held, queued): (Vec<_>, Vec<_>) = self.get().info.queued.clone().unwrap_or_default().into_iter().partition(|message| message.held || message.steering);
         // asked to go, a process may still end its turn: what is queued waits for the next one, not written into this one
         if queued.is_empty() || self.paused() || self.get().stop_request.is_some() {
             return Ok(());

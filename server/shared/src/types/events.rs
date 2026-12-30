@@ -35,6 +35,8 @@ pub enum OfficeEvent {
         quiet: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sender: Option<SessionSender>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        steered: bool,
     },
     Init {
         model: String,
@@ -112,6 +114,8 @@ pub enum OfficeEvent {
         allow: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         cancelled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
     },
     End {
         ok: bool,

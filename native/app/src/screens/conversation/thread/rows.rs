@@ -6,6 +6,7 @@ use snowkite_core::help::format;
 use snowkite_core::protocol::{ClientMessage, Compacting, TimeFormat};
 use snowkite_core::rules::machines::machine_of;
 use snowkite_core::state::list::labels::{self, permission_title};
+use snowkite_core::state::store::log::EarlierState;
 use snowkite_core::state::thread::elements::apart;
 use snowkite_core::state::thread::feed::{
     Call, Notice, Permission, PermissionStatus, Shell, Subagent, SubagentStatus, action_name, author_name, current_turn, last_turn_of, page_copy, turn_phase, turn_word,
@@ -53,6 +54,7 @@ fn none() -> Piece {
 /// What the row at `index` is made of.
 enum What<'a> {
     Brief(&'a Subagent),
+    Earlier(EarlierState),
     Tools(u64, Vec<&'a Call>),
     /// a call with its output, by its place among the items of the session
     Action(usize, &'a Call),
@@ -75,6 +77,7 @@ fn what<'a>(app: &'a Snowkite, spot: &Spot, plan: &Plan, index: usize) -> Option
     let agent = || card(app, &spot.session, spot.agent.as_deref()?);
     let line = match plan.at(index)? {
         At::Brief => return agent().map(What::Brief),
+        At::Earlier(state) => return Some(What::Earlier(state)),
         At::End(End::Draft) => return app.state.store.writing_by(&spot.session, spot.who()).map(What::Draft),
         At::End(End::Working) => return Some(What::Working),
         At::End(End::Branch) => return Some(What::Branch),
@@ -221,7 +224,7 @@ fn item_pieces(app: &Snowkite, spot: &Spot, item: &Item, key: String) -> Vec<Pie
         Kind::Permission(asked) => {
             let title = if asked.question { feed.question } else { permission_title(&asked.tool) };
             let title = author_name(asked.author.as_deref()).map_or_else(|| title.to_owned(), |author| format!("{author} · {title}"));
-            vec![words(title), words(asked.detail.replace('\n', " ")), words(answered(asked))]
+            vec![words(title), words(asked.detail.replace('\n', " ")), words(answered(asked)), words(asked.reason.clone().unwrap_or_default())]
         }
         Kind::Peer { text, subagent: Some((_, name)), .. } => {
             let first = if is_open(app, spot, item.id) { none() } else { words(text.lines().next().unwrap_or_default()) };
@@ -311,7 +314,7 @@ fn pieces(app: &Snowkite, spot: &Spot, plan: &Plan, index: usize, what: &What) -
         }
         What::Action(_, call) => call_pieces(call).into(),
         What::Item(item) => item_pieces(app, spot, item, key),
-        What::Pictures(_) | What::Working | What::Branch => vec![],
+        What::Earlier(_) | What::Pictures(_) | What::Working | What::Branch => vec![],
     }
 }
 
@@ -675,6 +678,7 @@ fn drawn(app: &Snowkite, spot: &Spot, plan: &Plan, index: usize, what: &What, cx
             article(writer(app, spot))
                 .child(media::gallery(app, cx, &format!("{}-{key}", spot.list()), &spot.session, runs, move |app, agent, _| super::show_agent(app, &of, Some(agent))))
         }
+        What::Earlier(state) => list::earlier(app, spot, *state),
         What::Working => working(app, spot),
         What::Branch => Branches::of(app, &spot.session, cx),
         What::Item(item) => drawn_item(&pen, &key, item, cx),
@@ -719,7 +723,9 @@ fn drawn_item(pen: &Pen, key: &str, item: &Item, cx: &mut Cx<Snowkite>) -> El {
             } else {
                 line
             };
-            article((0..3).map(|at| pen.said(at)).filter(|said| !said.is_empty()).collect::<Vec<_>>().join(" ")).child(line)
+            let why = pen.words(3).map(|why| why.font(sizes::BODY).color(c.text_secondary).selectable(true).wrap_anywhere().w_full());
+            let why = why.map(|why| col().w_full().pl(24.0).pt(sizes::SPACE_1).child(why));
+            article((0..4).map(|at| pen.said(at)).filter(|said| !said.is_empty()).collect::<Vec<_>>().join(" ")).child(line).children(why)
         }
         Kind::Peer { subagent, .. } => {
             let radius = sizes::RADIUS_LG;

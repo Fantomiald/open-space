@@ -205,7 +205,7 @@ fn is_held(app: &Snowkite, key: &str) -> bool {
 }
 
 fn send_text(app: &mut Snowkite, session: &str, text: &str, tx: &mut Tx) -> bool {
-    let message = ClientMessage::Send { session_id: session.to_owned(), text: text.to_owned(), images: None, files: None };
+    let message = ClientMessage::Send { session_id: session.to_owned(), text: text.to_owned(), images: None, files: None, when: None };
     app.act(tx, |desk| desk.send(&message))
 }
 

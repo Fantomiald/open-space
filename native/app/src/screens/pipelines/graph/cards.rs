@@ -923,7 +923,7 @@ fn badge(label: &str, tone: Option<(Color, f32)>, small: bool, c: &Colors) -> El
 fn provider_badge(app: &Snowkite, provider: &str, model: &str) -> El {
     let c = &app.look.theme.colors;
     let name = agent_name(provider, app.state.store.preferences());
-    let color = match provider {
+    let color = match snowkite_core::rules::providers::base_of(provider).as_str() {
         "codex" => c.codex,
         "gemini" => c.gemini,
         "kimi" => c.kimi,
