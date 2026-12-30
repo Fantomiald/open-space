@@ -33,7 +33,7 @@ import { parseBackHash, parseOut } from './state/out.ts';
 import { Stack } from './command/Stack.tsx';
 import { ClosedTabs, useTabbed } from './command/OpenTabs.tsx';
 import { shiftSlot } from './state/docking.ts';
-import { can } from './state/scope.ts';
+import { can, canSet } from './state/scope.ts';
 import { TrustDialog } from './command/TrustDialog.tsx';
 import { WhatsNew } from './command/WhatsNewDialog.tsx';
 import { NoticeCards } from './command/NoticeCards.tsx';
@@ -53,6 +53,8 @@ import { usePhone } from './lib/phone.ts';
 import { usePhoneBack } from './command/usePhoneBack.ts';
 import { actionOf, comboOf, resolveShortcuts, type ShortcutAction } from '../shared/shortcuts.ts';
 import { TAG_PICKER_EVENT } from './command/TagEditor.tsx';
+import { goToAsk, RENAME_EVENT, REST_EVENT, sessionBeside } from './command/shortcut-moves.ts';
+import { isPinned, NO_SECTIONS, pinSession } from '../shared/list-sections.ts';
 
 /** What tells that the user is at this computer's page, reported every 30 s at most (presence `input`). */
 const RECAP_WAIT_MS = 1500;
@@ -221,6 +223,53 @@ export function App() {
             if (!state.selectedId || selectSessionsCovered(state) || dialogOpen()) return false;
             e.preventDefault();
             state.zoom(state.zoomedId ? null : state.selectedId);
+            return true;
+          case 'nextSession': case 'previousSession': {
+            if (dialogOpen()) return false;
+            const id = sessionBeside(what === 'nextSession' ? 1 : -1);
+            if (!id) return false;
+            e.preventDefault();
+            state.select(id);
+            focusSession(id);
+            return true;
+          }
+          case 'previousAsk': case 'nextAsk':
+            if (!state.selectedId || dialogOpen() || (target instanceof HTMLTextAreaElement && target.value !== '')) return false;
+            e.preventDefault();
+            goToAsk(what === 'nextAsk');
+            return true;
+          case 'focusMessage':
+            if (!state.selectedId || dialogOpen()) return false;
+            e.preventDefault();
+            document.getElementById(`composer-field-${state.selectedId}`)?.focus();
+            return true;
+          case 'renameSession':
+            if (!state.selectedId || !can(state.scope, 'rename')) return false;
+            e.preventDefault();
+            window.dispatchEvent(new CustomEvent(RENAME_EVENT, { detail: state.selectedId }));
+            return true;
+          case 'pinSession': {
+            const session = state.selectedId ? state.sessions[state.selectedId] : undefined;
+            if (!session || session.trigger || dialogOpen() || !canSet(state.scope, 'listSections')) return false;
+            e.preventDefault();
+            const sections = state.preferences.listSections ?? NO_SECTIONS;
+            state.setPreferences({ listSections: pinSession(sections, session, !isPinned(sections, session)) });
+            return true;
+          }
+          case 'restSession':
+            if (!state.selectedId || dialogOpen() || !can(state.scope, 'rest')) return false;
+            e.preventDefault();
+            window.dispatchEvent(new CustomEvent(REST_EVENT, { detail: state.selectedId }));
+            return true;
+          case 'closeSession':
+            if (!state.selectedId || dialogOpen()) return false;
+            e.preventDefault();
+            state.closeOpen(state.selectedId);
+            return true;
+          case 'changes': case 'files': case 'browser':
+            if (!state.selectedId || dialogOpen()) return false;
+            e.preventDefault();
+            state.showPanel(state.panelView === what ? 'thread' : what);
             return true;
           case 'newSession': case 'quickSession': {
             e.preventDefault();

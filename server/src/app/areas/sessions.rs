@@ -17,7 +17,7 @@ use shared::lists::session_names::display_name;
 use shared::lists::tags::is_saved_tag;
 use shared::types::{
     AccountsBrowser, AddedAgent, AgentTurn, AttentionKind, Background, ClaudeSettings, ClientMessage, Hello, LimitQuestion, Num, OwnMessage, Relay, ResultCheck, SavedTag,
-    SentFile, ServerMessage, SessionInfo, SessionOptions, SpawnedPolicy, ToastKind, WorkerCli,
+    SendWhen, SentFile, ServerMessage, SessionInfo, SessionOptions, SpawnedPolicy, ToastKind, WorkerCli,
 };
 use tokio::task::spawn_local;
 use tokio::time::sleep;
@@ -184,18 +184,18 @@ impl Sessions {
     }
 
     /// The past conversations of a folder. A page asking again, or leaving, calls off the search under way.
-    async fn conversations(&self, cwd: String, query: Option<String>, page: &Page) {
+    async fn conversations(&self, cwd: String, query: Option<String>, everywhere: bool, page: &Page) {
         let called_off = Arc::new(AtomicBool::new(false));
         if let Some(before) = self.searches.borrow_mut().insert(page.id, called_off.clone()) {
             before.store(true, Ordering::Relaxed);
         }
-        let found = self.manager.conversations(&cwd, query.as_deref(), called_off.clone()).await;
+        let found = self.manager.conversations(&cwd, query.as_deref(), everywhere, called_off.clone()).await;
         if called_off.load(Ordering::Relaxed) {
             return;
         }
         self.searches.borrow_mut().remove(&page.id);
         let answer = match found {
-            Ok(conversations) => OwnMessage::Conversations { cwd, query: query.filter(|query| !query.is_empty()), conversations },
+            Ok(conversations) => OwnMessage::Conversations { cwd, query: query.filter(|query| !query.is_empty()), everywhere, conversations },
             Err(text) => OwnMessage::Toast { kind: ToastKind::Error, text, r#ref: None, back: None },
         };
         self.hub.send(page, answer);
@@ -228,11 +228,16 @@ impl Area for Sessions {
         let reply = |message| self.hub.send(&from.page, message);
         match message {
             M::Create { options, .. } => self.create(*options, from).await?,
-            M::Send { session_id, text, images, files, .. } => {
+            M::Send { session_id, text, images, files, when } => {
                 manager.take_over(&session_id);
-                manager.send_typed(&session_id, &text, images.unwrap_or_default(), files.unwrap_or_default())?;
+                let (images, files) = (images.unwrap_or_default(), files.unwrap_or_default());
+                match when {
+                    Some(SendWhen::Steer) => manager.steer(&session_id, &text, images, files)?,
+                    Some(SendWhen::Cut) => manager.cut_in(&session_id, &text, images, files)?,
+                    _ => manager.send_typed(&session_id, &text, images, files)?,
+                }
             }
-            M::Answer { session_id, request_id, decision } => {
+            M::Answer { session_id, request_id, decision, reason } => {
                 // the yes to the Mac's apps counts only when clicked at this computer
                 let at_the_mac = from.page.is_master() && decision == PermissionDecision::Allow;
                 let asks_mac_apps = at_the_mac
@@ -243,7 +248,7 @@ impl Area for Sessions {
                 if asks_mac_apps && let Some(app) = self.hub.app() {
                     app.computer.agreed_here(&session_id);
                 }
-                manager.answer(&session_id, &request_id, &decision)?;
+                manager.answer_because(&session_id, &request_id, &decision, reason)?;
             }
             M::Reply { session_id, request_id, answers } => {
                 let answers = serde_json::to_value(&answers).ok().and_then(|value| value.as_object().cloned()).unwrap_or_default();
@@ -255,6 +260,7 @@ impl Area for Sessions {
             }
             M::ForgetSecrets { session_id, names } => manager.forget_secrets(&session_id, names.as_deref())?,
             M::Interrupt { session_id } => manager.interrupt(&session_id)?,
+            M::ForgetAllowed { session_id, rule } => manager.forget_allowed(&session_id, &rule)?,
             M::Unqueue { session_id, queue_id } => manager.unqueue(&session_id, &queue_id)?,
             M::SendNow { session_id } => manager.send_now(&session_id)?,
             M::ResumeNow { session_id } => manager.resume_now(&session_id)?,
@@ -273,7 +279,7 @@ impl Area for Sessions {
             }
             M::Aside { session_id, question, follow } => manager.aside(&session_id, &question, follow == Some(true))?,
             M::AsideClose { session_id } => manager.close_aside(&session_id),
-            M::Conversations { cwd, query, .. } => self.conversations(cwd, query, &from.page).await,
+            M::Conversations { cwd, query, everywhere, .. } => self.conversations(cwd, query, everywhere, &from.page).await,
             M::Close { session_id } => manager.close(&session_id).await?,
             M::Rest { session_id } => {
                 manager.rest(&session_id).await?;
@@ -313,9 +319,13 @@ impl Area for Sessions {
             M::Duplicate { session_id } => {
                 manager.duplicate(&session_id, None, from.from_device).await?;
             }
-            M::Log { session_id, after } => {
+            M::Log { session_id, before: Some(before), .. } => {
+                let since = manager.read_earlier(&session_id, before.0).await;
+                reply(OwnMessage::Log { session_id, events: since.events, truncated: since.truncated, before: Some(before) });
+            }
+            M::Log { session_id, after, before: None } => {
                 let since = manager.read_log(&session_id, after.0).await;
-                reply(OwnMessage::Log { session_id, events: since.events, truncated: since.truncated });
+                reply(OwnMessage::Log { session_id, events: since.events, truncated: since.truncated, before: None });
             }
             M::Directories { .. } => {
                 let directories = manager.directories().await;

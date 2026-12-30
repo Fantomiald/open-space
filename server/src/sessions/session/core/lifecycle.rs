@@ -368,7 +368,7 @@ impl Session {
             inner.partial_timer = None;
             inner.partials.clear();
             inner.process = None;
-            inner.release_after_turn = false;
+            inner.release_after_turn = None;
             inner.remote = None;
             inner.info.claude_version = None;
             inner.info.compacting = None;
@@ -376,6 +376,7 @@ impl Session {
             inner.normalizer.take()
         };
         self.cancel_requests();
+        self.recall_steered();
         // sub-agents that will not report
         let present = normalizer.map(|normalizer| normalizer.borrow().present().to_vec()).unwrap_or_default();
         for who in present {

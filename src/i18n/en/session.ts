@@ -187,6 +187,8 @@ export const session: Dictionary['session'] = {
     ],
     working: (word: string, elapsed: string, doing: string) => `${word}… ${elapsed} · ${doing}`,
     unread: (count: number) => (count === 1 ? '1 new message' : `${count} new messages`),
+    earlier: 'Earlier messages',
+    earlierLoading: 'Loading earlier messages…',
     toBottom: 'Go down to the end of the conversation',
     shell: {
       running: 'running…',

@@ -453,12 +453,14 @@ fn nothing_leaves_and_nothing_is_lost_while_the_server_is_not_there() {
 
 #[test]
 fn an_agent_is_asked_with_its_own_model_and_options() {
-    let signed = json!({ "codex": "ready", "gemini": "signedOut" });
+    let signed = json!({ "codex": "ready", "gemini": "signedOut", "kimi": "ready" });
     let mut desk = Desk::new(hello(json!({ "workerStatus": signed })));
     desk.hears(old());
     desk.click("launcher-resume-c1");
+    desk.act(|app, _| tune(app, Tuned::Provider("kimi".into())));
+    assert!(desk.says("cannot resume a conversation"), "the list gives way to why");
     desk.act(|app, _| tune(app, Tuned::Provider("codex".into())));
-    assert!(desk.says("which cannot resume one"), "the list gives way to why");
+    assert!(!desk.says("cannot resume a conversation"), "Codex has its own");
     desk.act(|app, _| {
         let change = TuneChange { model: Some("gpt".into()), effort: Some("low".into()), options: Some([("speed".into(), "fast".into())].into()), ..Default::default() };
         tune(app, Tuned::Change(change));
@@ -914,4 +916,21 @@ fn a_request_for_a_ticket_starts_a_session_that_keeps_it_unless_it_is_taken_off(
     assert!(!desk.shows("launcher-ticket"));
     desk.key(Key::Enter);
     assert!(desk.asked("create").last().unwrap()["options"].get("ticket").is_none());
+}
+
+#[test]
+fn a_conversation_of_another_folder_is_taken_up_in_its_own() {
+    let mut desk = Desk::new(hello(json!({})));
+    desk.hears(old());
+    desk.rests();
+    desk.asked("");
+    desk.click("launcher-resume-where-all");
+    desk.rests();
+    assert_eq!(desk.asked("conversations"), [json!({ "t": "conversations", "cwd": "/code/app", "everywhere": true })]);
+    let there = json!({ "id": "far", "title": "Talk far", "updatedAt": 1000, "cwd": "/code/site" });
+    desk.hears(json!({ "t": "conversations", "cwd": "/code/app", "everywhere": true, "conversations": [there] }));
+    desk.click("launcher-resume-far");
+    desk.key(Key::Enter);
+    let options = desk.created()["options"].clone();
+    assert_eq!((&options["cwd"], &options["resumeId"]), (&json!("/code/site"), &json!("far")));
 }

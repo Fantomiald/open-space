@@ -165,7 +165,7 @@ async fn goes_on_from_there_and_can_go_back_again() {
         let launch = talk.server.last_process().launch.clone();
         assert_eq!((launch.fork_of.as_deref(), launch.fork_at.as_deref(), launch.resume), (Some(id), Some("uuid-A1"), false));
         assert_eq!(talk.server.find(id).left_conversations, Some(vec![id.to_owned()]));
-        let listed = manager.conversations(&talk.world.a(), None, Default::default()).await.unwrap();
+        let listed = manager.conversations(&talk.world.a(), None, false, Default::default()).await.unwrap();
         assert_eq!(listed, [], "what it left is not one more conversation to resume");
         assert_ne!(launch.session_id, id);
         assert_eq!(talk.server.find(id).rewound, None, "a message sent: nothing to undo any more");

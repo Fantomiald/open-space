@@ -286,8 +286,15 @@ macro_rules! event {
 }
 
 fn event(reading: &mut Reading, raw: &Value) -> Option<Value> {
-    const START: Shape =
-        event!(("text", Must, Str), ("images", May, Each(&STORED)), ("files", May, Each(&UPLOADED)), ("handoff", May, Yes), ("quiet", May, Yes), ("sender", May, SENDER));
+    const START: Shape = event!(
+        ("text", Must, Str),
+        ("images", May, Each(&STORED)),
+        ("files", May, Each(&UPLOADED)),
+        ("handoff", May, Yes),
+        ("quiet", May, Yes),
+        ("sender", May, SENDER),
+        ("steered", May, Yes)
+    );
     const INIT: Shape = event!(("model", Must, Str));
     const THINK: Shape = event!(("who", Must, Str));
     const SAY: Shape = event!(("who", Must, Str), ("text", Must, Str), ("provider", May, CLI), ("renamed", May, Str), ("relay", May, RELAY));
@@ -300,7 +307,7 @@ fn event(reading: &mut Reading, raw: &Value) -> Option<Value> {
     const REPORT: Shape = event!(("who", Must, Str), ("text", Must, Str), ("provider", May, CLI));
     const LEAVE: Shape = event!(("who", Must, Str), ("ok", Must, Bool), ("tokens", Must, Num), ("tools", Must, Num), ("ms", Must, Num), ("failure", May, FAILURE));
     const ASK: Shape = ask!(("k", Must, Str), ("callId", May, Str));
-    const ASK_DONE: Shape = event!(("requestId", Must, Str), ("allow", Must, Bool), ("cancelled", May, Bool));
+    const ASK_DONE: Shape = event!(("requestId", Must, Str), ("allow", Must, Bool), ("cancelled", May, Bool), ("reason", May, Str));
     const END: Shape = event!(("ok", Must, Bool), ("text", Must, Str), ("ms", Must, Num), ("stopped", May, Bool));
     const ERROR: Shape = event!(("message", Must, Str));
     const PEER: Shape = event!(("from", Must, Str), ("text", Must, Str), ("subagent", May, Str));
@@ -404,6 +411,7 @@ const QUEUED: Shape = Object(&[
     ("quiet", May, Yes),
     ("sender", May, SENDER),
     ("held", May, Yes),
+    ("steering", May, Yes),
 ]);
 const SUBAGENT: Shape = Object(&[("id", Must, Str), ("name", Must, Str), ("type", Must, Str), ("task", May, Str)]);
 const WORKER: Shape = Object(&[("id", Must, Str), ("name", Must, Str), ("worker", Must, CLI), ("kind", Must, Word(&["review", "task", "image"])), ("since", Must, Num)]);
@@ -701,6 +709,8 @@ const SESSION_FIELDS: Shape = Object(&[
     ("runEnd", May, Word(&["succeeded", "errored", "limited", "capped", "unfinished"])),
     ("role", May, Str),
     ("allowedTools", May, STRS),
+    ("alwaysAllowed", May, STRS),
+    ("steers", May, Yes),
     ("restrict", May, RESTRICT),
 ]);
 
@@ -780,6 +790,8 @@ const CONVERSATION: Shape = Object(&[
     ("tags", May, STRS),
     ("archived", May, Bool),
     ("match", May, TEXT_MATCH),
+    ("cwd", May, Str),
+    ("provider", May, CLI),
 ]);
 const CHANGE: Shape = Object(&[
     ("path", Must, Str),
@@ -874,7 +886,7 @@ pub fn message(kind: &str) -> Option<(&'static Shape, bool)> {
         "ev" => by_id(of!(BY_SESSION, ("seq", Must, Num), ("at", Must, Num), ("ev", Must, EVENT))),
         "aside" => by_id(of!(BY_SESSION, ("aside", Must, Nullable(&ASIDE)))),
         "partial" => by_id(of!(BY_SESSION, ("who", Must, Str), ("text", Must, Str))),
-        "log" => by_id(of!(BY_SESSION, ("events", Must, Each(&LOGGED)), ("truncated", Must, Bool))),
+        "log" => by_id(of!(BY_SESSION, ("events", Must, Each(&LOGGED)), ("truncated", Must, Bool), ("before", May, Num))),
         "changes" => by_id(of!(BY_SESSION, ("changes", Must, CHANGES))),
         "rewindPreview" => by_id(of!(BY_SESSION, ("before", Must, Num), ("exchanges", Must, Num), ("files", Must, Nullable(&STRS)), ("why", May, Str))),
         "git" => by_id(of!(BY_SESSION, ("state", Must, GIT_STATE))),
@@ -904,7 +916,7 @@ pub fn message(kind: &str) -> Option<(&'static Shape, bool)> {
         "folderInfo" => here(of!(("cwd", Must, Str), ("repo", Must, Nullable(&FOLDER_REPO)))),
         "startPoints" => here(of!(("cwd", Must, Str), ("points", Must, START_POINTS))),
         "trustNeeded" => here(of!(("cwd", Must, Str), ("code", Must, CODE))),
-        "conversations" => here(of!(("cwd", Must, Str), ("query", May, Str), ("conversations", Must, Each(&CONVERSATION)))),
+        "conversations" => here(of!(("cwd", Must, Str), ("query", May, Str), ("everywhere", May, Yes), ("conversations", Must, Each(&CONVERSATION)))),
         "branches" => here(of!(("cwd", Must, Str), ("root", Must, Str), ("branches", Must, Each(&BRANCH_ROW)), ("failed", May, STRS))),
         "paths" => here(of!(("id", Must, Num), ("query", Must, Str), ("paths", Must, Each(&PATH_ENTRY)))),
         "quota" => here(of!(("quota", Must, QUOTA))),

@@ -12,6 +12,7 @@ import { displayName, attentionKind, isPaused, isWorking } from '../state/queue.
 import { type PanelView, useSessions } from '../state/sessions.ts';
 import { windowAsks } from '../state/machines.ts';
 import { DropOverlay } from './Attachments.tsx';
+import { AllowedDialog } from './AllowedDialog.tsx';
 import { AsidePanel } from './AsidePanel.tsx';
 import { BrowserView } from './BrowserView.tsx';
 import { SimulatorView } from './SimulatorView.tsx';
@@ -40,7 +41,7 @@ import { OpenTabs, useTabbed } from './OpenTabs.tsx';
 import { RunFlowView, TeamSalon } from './TeamSalon.tsx';
 import { useSessionDiff } from './useSessionDiff.ts';
 import { useRoomy, useSplitShare } from './useRoomy.ts';
-import { BackIcon, BranchIcon, ChevronLeftIcon, CloseIcon, MaximizeIcon, MinimizeIcon, MoreIcon, KeyIcon, PopOutIcon, PutBackIcon, SearchIcon, ShieldOffIcon, FailedIcon } from './Icons.tsx';
+import { BackIcon, BranchIcon, ChevronLeftIcon, CloseIcon, MaximizeIcon, MinimizeIcon, MoreIcon, KeyIcon, PopOutIcon, PutBackIcon, SearchIcon, ReadyIcon, ShieldOffIcon, FailedIcon } from './Icons.tsx';
 import { putBack } from '../net/out.ts';
 import { PullRequestPill, TicketPill } from './PullRequestBadge.tsx';
 
@@ -48,6 +49,7 @@ import { PermissionPrompt } from './PermissionPrompt.tsx';
 import { NoticeBand } from './Notices.tsx';
 import { PagesView } from './PagesView.tsx';
 import { QuestionPrompt } from './QuestionPrompt.tsx';
+import { RENAME_EVENT, REST_EVENT } from './shortcut-moves.ts';
 import { useShortcutText } from './useShortcut.ts';
 import { SecretPrompt, SecretsDialog } from './SecretPrompt.tsx';
 import { SessionMenuItems, useLeaving, type Leaving } from './SessionMenu.tsx';
@@ -72,16 +74,23 @@ const isSideView = (view: PanelView, team: boolean) => view === 'changes' || vie
  * What a session's head keeps out of sight, so it has room for its name: zoom (also a double click on the head), taking
  * it out, search, Remote Control, rest, switch off. `zoom` and `popOut` are absent where they do not apply.
  */
-function SessionHeadItems({ close, session, searchOpen, onSearch, onKeys, onLeave, onRename, zoom, popOut, detached = false }: { close: () => void; session: SessionInfo; searchOpen: boolean; onSearch: () => void; onKeys: () => void; onLeave: (leaving: Leaving) => void; onRename: () => void; zoom?: { zoomed: boolean; toggle: () => void }; popOut?: () => void; detached?: boolean }) {
+function SessionHeadItems({ close, session, searchOpen, onSearch, onKeys, onAllowed, onLeave, onRename, zoom, popOut, detached = false }: { close: () => void; session: SessionInfo; searchOpen: boolean; onSearch: () => void; onKeys: () => void; onAllowed: () => void; onLeave: (leaving: Leaving) => void; onRename: () => void; zoom?: { zoomed: boolean; toggle: () => void }; popOut?: () => void; detached?: boolean }) {
   const words = t.session.detail;
   const searchKeys = useShortcutText('threadSearch');
   const pick = (action: () => void) => () => { action(); close(); };
   const keys = useCan('secrets');
+  const forgets = useCan('forgetAllowed', session);
+  const allowed = forgets ? session.alwaysAllowed?.length ?? 0 : 0;
   return (
           <SessionMenuItems
             session={session} close={close} onRename={onRename} onLeave={onLeave}
             find={<button type="button" role="menuitem" onClick={pick(onSearch)}><SearchIcon />{searchOpen ? words.searchClose : words.search}<kbd className="cp-kbd">{searchKeys}</kbd></button>}
-            keys={keys && <button type="button" role="menuitem" title={words.keysTitle} onClick={pick(onKeys)}><KeyIcon />{words.keys}{session.secrets?.length ? <span className="cp-detail__menu-count">{session.secrets.length}</span> : null}</button>}
+            keys={(keys || allowed > 0) && (
+              <>
+                {keys && <button type="button" role="menuitem" title={words.keysTitle} onClick={pick(onKeys)}><KeyIcon />{words.keys}{session.secrets?.length ? <span className="cp-detail__menu-count">{session.secrets.length}</span> : null}</button>}
+                {allowed > 0 && <button type="button" role="menuitem" onClick={pick(onAllowed)}><ReadyIcon />{t.composer.permission.allowed}<span className="cp-detail__menu-count">{allowed}</span></button>}
+              </>
+            )}
             view={(
               <>
                 {zoom && <button type="button" role="menuitem" title={zoom.zoomed ? words.unzoomTitle : undefined} onClick={pick(zoom.toggle)}>{zoom.zoomed ? <MinimizeIcon /> : <MaximizeIcon />}{zoom.zoomed ? words.unzoom : words.zoom}</button>}
@@ -224,7 +233,17 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   }, [sessionId, live, reach, turns, helpers, isolated, branches, gitMoved, send]);
   const openBranches = useSessions((s) => s.openBranches);
   const [editing, setEditing] = useState<'name' | null>(null);
+  const [allowedOpen, setAllowedOpen] = useState(false);
   const { leave, dialog } = useLeaving(hide);
+  useEffect(() => {
+    if (!session) return;
+    const isMine = (event: Event) => (event as CustomEvent<string>).detail === session.id;
+    const onRename = (event: Event) => { if (isMine(event)) setEditing('name'); };
+    const onRest = (event: Event) => { if (isMine(event)) leave(session, 'rest'); };
+    window.addEventListener(RENAME_EVENT, onRename);
+    window.addEventListener(REST_EVENT, onRest);
+    return () => { window.removeEventListener(RENAME_EVENT, onRename); window.removeEventListener(REST_EVENT, onRest); };
+  });
   const secretsOpen = useSessions((s) => (s.secretsOpen?.sessionId === session.id ? s.secretsOpen : null));
   const openSecrets = useSessions((s) => s.openSecrets);
   const fillDraft = useSessions((s) => s.fillDraft);
@@ -267,15 +286,15 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   if (panelView === 'computer') sideContent = <ComputerView session={session} />;
   const asidePanel = <CodeRunContext value={session.id}><AsidePanel session={session} /></CodeRunContext>;
   const bottom = (
-    <>
+    <div className="cp-dock">
       <MachineAwayLine session={session} />
       {first && (first.secrets ? <SecretPrompt key={first.requestId} sessionId={session.id} prompt={first} />
         : first.questions ? <QuestionPrompt key={first.requestId} sessionId={session.id} prompt={first} session={session} />
         : <PermissionPrompt key={first.requestId} sessionId={session.id} prompt={first} more={others.length} session={session} />)}
       {/* the Mac apps view holds the card itself */}
       {computerCard && panelView !== 'computer' && <ComputerCard key={computerCard.id} session={session} card={computerCard} />}
-      <Composer key={session.id} session={session} plan={feed.plan} attachments={attachments} />
-    </>
+      <Composer key={session.id} session={session} plan={feed.plan} items={feed.items} attachments={attachments} />
+    </div>
   );
   const canZoom = several && !phone;
   const panelTabs = (
@@ -287,7 +306,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   const agentBack = agent && <button type="button" className="cp-button cp-detail__agent-back" data-variant="quiet" onClick={() => setAgent(null)}><BackIcon />{t.focus.panelChat}</button>;
   const working = (isWorking(session) && !isPaused(session)) || undefined;
   const headItems = (close: () => void) => (
-            <SessionHeadItems close={close} session={session} searchOpen={searchOpen} onSearch={() => openSearch(!searchOpen)} onKeys={() => openSecrets(session.id)} onLeave={(leaving) => leave(session, leaving)} onRename={() => setEditing('name')}
+            <SessionHeadItems close={close} session={session} searchOpen={searchOpen} onSearch={() => openSearch(!searchOpen)} onKeys={() => openSecrets(session.id)} onAllowed={() => setAllowedOpen(true)} onLeave={(leaving) => leave(session, leaving)} onRename={() => setEditing('name')}
               zoom={several ? { zoomed, toggle: toggleZoom } : undefined} popOut={detached || phone ? undefined : () => popOut({ kind: 'session', sessionId: session.id })} detached={detached}
             />
   );
@@ -368,6 +387,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
         {headMenu.menu && <ContextMenu key={headMenu.menu.id} menu={headMenu.menu} label={displayName(session)} onClose={headMenu.close}>{headItems(headMenu.close)}</ContextMenu>}
         {dialog}
         {secretsOpen && <SecretsDialog session={session} name={secretsOpen.name} onClose={() => openSecrets(null)} />}
+        {allowedOpen && <AllowedDialog session={session} onClose={() => setAllowedOpen(false)} />}
         {session.error && <p className="cp-detail__error" role="alert"><FailedIcon /><span>{session.error}</span></p>}
         {working && <FibreLine />}
       </header>

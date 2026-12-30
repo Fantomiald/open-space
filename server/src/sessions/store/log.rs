@@ -17,6 +17,7 @@ use crate::base::lines::Lines;
 
 /// Events kept in memory per session; older ones stay on disk only.
 pub const MEMORY_LIMIT: usize = 5000;
+pub const EARLIER_PAGE: usize = 1500;
 
 /// Where the thread of a switched off session waits, under its conversation's id, to come back if it is resumed.
 pub fn switched_off_folder(logs: &Path) -> PathBuf {
@@ -107,7 +108,7 @@ impl SessionLog {
 
     /// Reads the file written by an earlier run. Lines cut by a crash are skipped.
     pub async fn load(&self) {
-        let (events, seq, _) = self.read_file().await;
+        let (events, seq, _) = self.read_file(f64::INFINITY, MEMORY_LIMIT).await;
         let mut state = self.0.state.borrow_mut();
         state.dropped = events.front().map_or(seq + 1.0, |first| first.seq.0) - 1.0;
         state.events = events;
@@ -116,7 +117,7 @@ impl SessionLog {
     }
 
     /// The last events of the file, its highest seq, and whether it could be read to the end.
-    async fn read_file(&self) -> (VecDeque<LoggedEvent>, f64, bool) {
+    async fn read_file(&self, before: f64, most: usize) -> (VecDeque<LoggedEvent>, f64, bool) {
         let mut events = VecDeque::new();
         let mut seq: f64 = 0.0;
         let read = async {
@@ -127,12 +128,15 @@ impl SessionLog {
                     continue;
                 }
                 let at = as_number(&parsed["seq"], seq + 1.0);
+                if at >= before {
+                    break;
+                }
                 let time = as_number(&parsed["at"], 0.0);
                 // an object always reads: one of an unknown kind or shape is kept whole
                 let Ok(ev) = serde_json::from_value(parsed["ev"].take()) else { continue };
                 events.push_back(LoggedEvent { seq: Num(at), at: Num(time), ev });
                 seq = seq.max(at);
-                if events.len() > MEMORY_LIMIT {
+                if events.len() > most {
                     events.pop_front();
                 }
             }
@@ -168,11 +172,17 @@ impl SessionLog {
         self.since(after)
     }
 
+    pub async fn earlier(&self, before: f64) -> Since {
+        let (events, ..) = self.read_file(before, EARLIER_PAGE).await;
+        let truncated = events.front().is_some_and(|first| first.seq.0 > 1.0);
+        Since { events: events.into(), truncated }
+    }
+
     async fn restore(&self) {
         let _turn = self.0.restoring.lock().await;
         // another read may have brought it back while this one waited
         let Some(until) = self.0.state.borrow().released_at else { return };
-        let (mut events, _, failed) = self.read_file().await;
+        let (mut events, _, failed) = self.read_file(f64::INFINITY, MEMORY_LIMIT).await;
         if failed {
             return;
         }

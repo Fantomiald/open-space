@@ -566,6 +566,10 @@ pub(super) fn list_key(id: &str) -> String {
     format!("offers-{id}")
 }
 
+pub(super) fn dismiss(app: &mut Snowkite, id: &str) {
+    app.message_box.draft(id).offers.dismissed = true;
+}
+
 /// Which line has the choice, while there is a list.
 pub fn chosen(app: &Snowkite, id: &str) -> Option<String> {
     let offer = offer(app, id)?;

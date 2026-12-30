@@ -231,6 +231,8 @@ pub enum Message {
         cwd: String,
         query: Option<String>,
         #[serde(default)]
+        everywhere: bool,
+        #[serde(default)]
         conversations: Vec<Conversation>,
         machine: Option<String>,
     },
@@ -288,6 +290,7 @@ pub enum Message {
         events: Vec<Logged>,
         #[serde(default)]
         truncated: bool,
+        before: Option<u64>,
     },
     Commands {
         #[serde(default)]

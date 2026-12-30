@@ -54,7 +54,7 @@ export interface PlanItem { text: string; status: 'pending' | 'in_progress' | 'c
 export type OfficeEvent =
   /** a message was sent to the session */
   /** a message from the user; `images`: the pictures sent with it, by name under /attachments/; `files`: the other files */
-  | { k: 'start'; text: string; images?: string[]; files?: UploadedFile[]; /** the handoff to another provider, not the user's words */ handoff?: true; /** an external agent's report the thread shows otherwise (an image's): not the user's words either */ quiet?: true; sender?: SessionSender }
+  | { k: 'start'; text: string; images?: string[]; files?: UploadedFile[]; /** the handoff to another provider, not the user's words */ handoff?: true; /** an external agent's report the thread shows otherwise (an image's): not the user's words either */ quiet?: true; sender?: SessionSender; steered?: true }
   | { k: 'init'; model: string }
   | { k: 'think'; who: string }
   /** `provider`: said by an agent, in a session that runs on it (absent: Claude) */
@@ -75,7 +75,7 @@ export type OfficeEvent =
   | { k: 'leave'; who: string; ok: boolean; tokens: number; tools: number; ms: number; failure?: ImageFailure }
   /** questions = an AskUserQuestion call, answered with a reply instead of yes/no */
   | { k: 'ask'; who: string; requestId: string; tool: string; detail: string; canAlways: boolean; callId?: string; always?: string[]; questions?: Question[]; secrets?: string[]; keys?: KeysCard; declinable?: boolean; diff?: FileDiff; reason?: string; cause?: string }
-  | { k: 'ask_done'; requestId: string; allow: boolean; cancelled?: boolean }
+  | { k: 'ask_done'; requestId: string; allow: boolean; cancelled?: boolean; reason?: string }
   /** a turn ended */
   | { k: 'end'; ok: boolean; text: string; ms: number; stopped?: boolean }
   | { k: 'error'; message: string }
@@ -300,7 +300,7 @@ export interface LimitQuestion { id: string; account: string; direction: 'away' 
 
 export interface SessionSender { id: string; name: string }
 
-export interface QueuedMessage { id: string; text: string; /** how many pictures go with it */ images?: number; /** how many other files */ files?: number; /** the thread so far, for a provider taking over (server/coding/src/agents/specs/handoff.rs): sent alone, shown as one line */ handoff?: WorkerCli | 'claude'; /** with `handoff`: who handed over and from which event, told again with the next message if its turn fails */ relay?: { from: 'claude' | WorkerCli; since: number | null }; /** an external agent's report the thread already shows (an image's): sent alone, not shown */ quiet?: true; /** the pictures as kept in the attachments, the files by their upload ids: found again after a restart */ keptImages?: string[]; keptFiles?: string[]; sender?: SessionSender; /** its turn failed or was stopped by the user: it stays until they send the queue or write again */ held?: true }
+export interface QueuedMessage { id: string; text: string; /** how many pictures go with it */ images?: number; /** how many other files */ files?: number; /** the thread so far, for a provider taking over (server/coding/src/agents/specs/handoff.rs): sent alone, shown as one line */ handoff?: WorkerCli | 'claude'; /** with `handoff`: who handed over and from which event, told again with the next message if its turn fails */ relay?: { from: 'claude' | WorkerCli; since: number | null }; /** an external agent's report the thread already shows (an image's): sent alone, not shown */ quiet?: true; /** the pictures as kept in the attachments, the files by their upload ids: found again after a restart */ keptImages?: string[]; keptFiles?: string[]; sender?: SessionSender; /** its turn failed or was stopped by the user: it stays until they send the queue or write again */ held?: true; steering?: true }
 
 /** A file of any kind the user sent with a message: `id` as uploaded (POST /upload, see server/common/src/files/guard/uploads.rs) */
 export interface UploadedFile { id: string; name: string; size: number }
@@ -669,6 +669,8 @@ export interface SessionInfo {
   role?: string;
   /** what it does without asking, on top of its mode (its trigger's rules), given with --allowedTools at every launch */
   allowedTools?: string[];
+  alwaysAllowed?: string[];
+  steers?: true;
   /** what it starts without (its trigger's restrictions), merged into --settings at every launch; absent when nothing is */
   restrict?: TriggerRestrict;
 }
@@ -778,6 +780,7 @@ export interface TuneChange { model?: string; effort?: Effort | ''; ultracode?: 
 /** A model Claude Code offers: `fast` when it takes fast mode. */
 export interface ModelChoice { value: string; label: string; description?: string; efforts: Effort[]; fast?: boolean }
 
+export type SendWhen = 'steer' | 'cut';
 export type PermissionDecision = 'allow' | 'deny' | 'always';
 
 /** An event as stored in the session log. */
@@ -826,7 +829,7 @@ export interface SessionOptions {
 
 /** A Claude Code conversation found on disk for a folder, that a new session can go on with. updatedAt: ms. */
 /** `name`: what Snowkite called its session, when it ran there (its custom title); `match`: for a search, its latest message with the words, where they are in it; `archived`: its Claude Desktop session is archived */
-export interface Conversation { id: string; title: string; preview: string; updatedAt: number; name?: string; tags?: string[]; archived?: boolean; match?: { text: string; start: number; length: number } }
+export interface Conversation { id: string; title: string; preview: string; updatedAt: number; name?: string; tags?: string[]; archived?: boolean; match?: { text: string; start: number; length: number }; cwd?: string; provider?: WorkerCli }
 
 export interface CrewMember { name: string; self?: boolean }
 
@@ -1145,9 +1148,10 @@ export type ComputerCommand = 'on' | 'off' | 'install' | 'check' | 'askScreen' |
 export type ClientMessage =
   | { t: 'create'; options: SessionOptions; /** a machine this computer drives (shared/machines.ts), instead of it */ machine?: string }
   /** the Claude Code conversations of a folder, to resume one; with `query`, those whose messages contain its words */
-  | { t: 'conversations'; cwd: string; query?: string; machine?: string }
-  | { t: 'send'; sessionId: string; text: string; images?: ImageUpload[]; files?: string[] }
-  | { t: 'answer'; sessionId: string; requestId: string; decision: PermissionDecision }
+  | { t: 'conversations'; cwd: string; query?: string; machine?: string; everywhere?: true }
+  | { t: 'send'; sessionId: string; text: string; images?: ImageUpload[]; files?: string[]; when?: SendWhen }
+  | { t: 'answer'; sessionId: string; requestId: string; decision: PermissionDecision; reason?: string }
+  | { t: 'forgetAllowed'; sessionId: string; rule: string }
   /** answers to an AskUserQuestion call: question text -> chosen label(s) or the user's own text */
   | { t: 'reply'; sessionId: string; requestId: string; answers: Record<string, string> }
   /** keys given to a session (`requestId`: the `os-secret ask` they answer), or forgotten (`forget`: their names, none = all) */
@@ -1241,7 +1245,7 @@ export type ClientMessage =
   /** removes these branches of a folder's repository and their worktrees; a session left on one goes back to the main checkout */
   | { t: 'cleanBranches'; cwd: string; branches: CleanedBranch[]; machine?: string }
   /** events of a session after a sequence number (0 = from the start) */
-  | { t: 'log'; sessionId: string; after: number }
+  | { t: 'log'; sessionId: string; after: number; before?: number }
   /** the server's lines of Settings > Logs (answered with `logs`), or none of them any more */
   | { t: 'getLogs' }
   | { t: 'stopLogs' }
@@ -1537,7 +1541,7 @@ type OwnMessage =
   | { t: 'terminalOutput'; terminalId: string; data: string; replay?: boolean }
   | { t: 'crew'; crew: CrewMember[] }
   | { t: 'agents'; agents: LibraryAgent[] }
-  | { t: 'conversations'; cwd: string; query?: string; conversations: Conversation[] }
+  | { t: 'conversations'; cwd: string; query?: string; everywhere?: true; conversations: Conversation[] }
   /** `repo` null: not in a git repository */
   | { t: 'folderInfo'; cwd: string; repo: FolderRepo | null }
   | { t: 'startPoints'; cwd: string; points: StartPoints }
@@ -1550,7 +1554,7 @@ type OwnMessage =
   | { t: 'aside'; sessionId: string; aside: Aside | null }
   /** the text of a message still being written by `who`, so far: not logged, the whole message follows as a `say` event */
   | { t: 'partial'; sessionId: string; who: string; text: string }
-  | { t: 'log'; sessionId: string; events: LoggedEvent[]; truncated: boolean }
+  | { t: 'log'; sessionId: string; events: LoggedEvent[]; truncated: boolean; before?: number }
   /** the commands of no folder in particular (the user's own, the plugins', Claude Code's) */
   | { t: 'commands'; commands: SlashCommand[] }
   /** the commands of a session folder: the ones above and the folder's own */

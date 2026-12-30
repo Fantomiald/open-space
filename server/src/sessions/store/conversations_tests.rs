@@ -42,12 +42,12 @@ impl Home {
     }
 
     async fn list(&self, cwd: &str, exclude: &[&str]) -> Vec<Conversation> {
-        list_conversations(cwd.to_owned(), ids(exclude), self.path().to_owned()).await
+        list_conversations(Reach::folder(cwd), ids(exclude), self.path().to_owned()).await
     }
 
     async fn search_with(&self, cwd: &str, query: &str, exclude: &[&str], tags: &[(&str, &[&str])], limits: SearchLimits) -> Result<Vec<Conversation>, CalledOff> {
         let tags: HashMap<String, Vec<String>> = tags.iter().map(|(id, tags)| ((*id).to_owned(), tags.iter().map(|tag| (*tag).to_owned()).collect())).collect();
-        search_conversations(cwd.to_owned(), query.to_owned(), ids(exclude), self.path().to_owned(), tags, limits).await
+        search_conversations(Reach::folder(cwd), query.to_owned(), ids(exclude), self.path().to_owned(), tags, limits).await
     }
 
     async fn search(&self, cwd: &str, query: &str) -> Vec<Conversation> {
@@ -353,4 +353,51 @@ fn finds_the_real_folder_of_a_linked_memory() {
     assert_eq!(linked_memory(&account, &root.join("loose")), None, "no memory there");
     fs::write(account.join("settings.json"), r#"{ "autoMemoryDirectory": "~/notes" }"#).unwrap();
     assert_eq!(linked_memory(&account, &repo), None, "the user chose its folder");
+}
+
+const C: &str = "019a1b2c-3d4e-7f60-8a9b-0c1d2e3f4a5b";
+
+fn rollout(home: &Home, id: &str, cwd: &str, originator: &str, source: &Value) {
+    let day = home.path().join(".codex/sessions/2026/12/30");
+    fs::create_dir_all(&day).unwrap();
+    let records = [
+        json!({ "type": "session_meta", "payload": { "id": id, "cwd": cwd, "originator": originator, "source": source } }),
+        json!({ "type": "event_msg", "payload": { "type": "user_message", "message": "Port the cart" } }),
+        json!({ "type": "event_msg", "payload": { "type": "agent_message", "message": "Ported." } }),
+    ];
+    fs::write(day.join(format!("rollout-2026-12-30T10-00-00-{id}.jsonl")), records.map(|record| record.to_string()).join("\n")).unwrap();
+}
+
+async fn reached(home: &Home, reach: Reach) -> Vec<Conversation> {
+    list_conversations(reach, HashSet::new(), home.path().to_owned()).await
+}
+
+#[tokio::test]
+async fn lists_the_conversations_of_every_folder_allowed() {
+    let home = Home::new();
+    let placed = |cwd: &str, text: &str| json!({ "type": "user", "cwd": cwd, "message": { "role": "user", "content": text } });
+    let (site, outside) = ("/Users/me/code/site", "/Users/me/codex/other");
+    home.write(CWD, A, &[placed(CWD, "Fix the cart")]);
+    home.write(site, B, &[placed(site, "Write the page")]);
+    home.write(outside, C, &[placed(outside, "Not to be seen")]);
+    let everywhere = Reach { cwd: CWD.to_owned(), everywhere: Some(vec![PathBuf::from("/Users/me/code")]), codex: false };
+    let mut found: Vec<_> = reached(&home, everywhere).await.into_iter().map(|c| (c.title, c.cwd)).collect();
+    found.sort();
+    assert_eq!(found, [("Fix the cart".to_owned(), Some(CWD.to_owned())), ("Write the page".to_owned(), Some(site.to_owned()))]);
+}
+
+#[tokio::test]
+async fn lists_the_conversations_of_codex() {
+    let home = Home::new();
+    let (own, helper) = ("019a1b2c-3d4e-7f60-8a9b-0c1d2e3f4a5c", "019a1b2c-3d4e-7f60-8a9b-0c1d2e3f4a5d");
+    rollout(&home, C, CWD, "codex_cli_rs", &json!("cli"));
+    rollout(&home, own, CWD, "Snowkite", &json!("vscode"));
+    rollout(&home, helper, CWD, "codex_cli_rs", &json!({ "subagent": "review" }));
+    let found = reached(&home, Reach { codex: true, ..Reach::folder(CWD) }).await;
+    assert_eq!(found.iter().map(|c| (c.id.as_str(), c.title.as_str(), c.provider.as_deref())).collect::<Vec<_>>(), [(C, "Port the cart", Some("codex"))]);
+    assert!(reached(&home, Reach::folder(CWD)).await.is_empty());
+    assert!(reached(&home, Reach { codex: true, ..Reach::folder("/elsewhere") }).await.is_empty());
+    let (cwd, title, exchanges) = codex_conversation(C.to_owned(), home.path().to_owned(), 10).await.unwrap();
+    assert_eq!((cwd.as_str(), title.as_str(), exchanges.len()), (CWD, "Port the cart", 2));
+    assert!(codex_conversation(A.to_owned(), home.path().to_owned(), 10).await.is_none());
 }

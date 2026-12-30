@@ -46,7 +46,7 @@ impl Session {
             if process.control(request(settings)).await.is_err()
                 && let Some(session) = session.upgrade()
             {
-                session.set().release_after_turn = true;
+                session.set().release_after_turn = Some(st().sessions.stopped.agent_mode);
             }
         });
     }

@@ -39,6 +39,24 @@ If the session started background work (sub-agents, background tasks, scheduled 
 
 Interrupt also keeps your queued messages: they stay above the field, and leave when you click **Send** or write again. The same goes after a turn that failed (an API outage, for example).
 
+## Writing while the agent works
+
+- **Send without stopping** (Enter): Claude reads your message at its next step and goes on. It stays above the field until then, and you can take it back.
+- **Stop and send** (⌘⇧Enter, Ctrl+Shift+Enter elsewhere): the turn stops and your message leaves at once.
+
+An agent that cannot read a message on the way (Codex, Gemini…) shows **Queue** instead: the message leaves at the end of the turn.
+
+In an empty field, the up arrow brings back your last messages, and the down arrow returns.
+
+## Answering a request
+
+- **Deny and say why** sends your reason to the agent with the refusal.
+- **Always this session** also holds after a rest or a restart. The list is in the ⋯ menu of the session, **Always allowed**: the bin takes a rule back.
+
+## Resuming a conversation
+
+Under the field of a new session, **Resume** lists the conversations of the folder, or of all your folders with **Everywhere**. Those of Claude Code and Codex started in a terminal are there too.
+
 ## When Snowkite stops
 
 A session cut while it worked, by a stop, an update or a crash, goes on by itself at the next launch. Its agent is told, and checks where it was before doing anything again. An automation run keeps what is left of its cap.

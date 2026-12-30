@@ -155,7 +155,7 @@ export function MessageLayer({ thread, scroller, children }: { thread: ThreadMes
       if (!inField || event.repeat || document.querySelector('dialog[open], .cp-context-menu')) return;
       if (event.defaultPrevented || event.timeStamp - lastEscape.current > DOUBLE_PRESS_MS) { lastEscape.current = event.timeStamp; return; }
       lastEscape.current = 0;
-      const mine = items.findLast((item) => item.kind === 'user');
+      const mine = items.findLast((item) => item.kind === 'user' && !item.steered);
       if (mine?.kind !== 'user' || readDraft(session.id).trim()) return;
       event.preventDefault();
       setRewinding({ before: mine.id, message: ownMessage(mine, session.id) });

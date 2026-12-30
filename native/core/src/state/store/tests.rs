@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use crate::protocol::{Message, parse};
 use crate::state::store::Connection;
 use crate::state::store::drafts::Drafts;
-use crate::state::store::log::CLIENT_LOG_LIMIT;
+use crate::state::store::log::{CLIENT_LOG_LIMIT, EarlierState};
 use crate::state::{Change, Effects, State, desk, store};
 use serde_json::{Value, json};
 
@@ -723,3 +723,27 @@ fn a_burst_of_distinct_sessions_costs_no_more_together_than_one_by_one() {
 }
 
 // The cases of sessions.test.ts about windows, pages and clicks are carried by state/desk; this one is the list's:
+
+#[test]
+fn what_came_before_goes_first_and_stays_past_the_limit() {
+    let mut state = open(vec![]);
+    let events = |seqs: std::ops::Range<u64>| -> Vec<Value> { seqs.map(|seq| json!({ "seq": seq, "at": 0, "ev": say("x") })).collect() };
+    let full = CLIENT_LOG_LIMIT as u64;
+    log_of(&mut state, "a", 101..=100 + full);
+    let asked = state.load_earlier("a");
+    assert_eq!(asked.send, [json!({ "t": "log", "sessionId": "a", "after": 0, "before": 101 })]);
+    assert!(state.load_earlier("a").send.is_empty(), "asked once");
+    said(&mut state, json!({ "t": "log", "sessionId": "a", "events": events(1..101), "truncated": false, "before": 101 }));
+    live(&mut state, 101 + full, say("new"));
+    let log = state.store.log("a").expect("a log");
+    assert_eq!((log.events().len(), log.events()[0].seq, log.earlier()), (CLIENT_LOG_LIMIT + 100, 2, Some(EarlierState::Idle)));
+}
+
+#[test]
+fn an_older_server_that_knows_nothing_of_it_ends_the_wait() {
+    let mut state = open(vec![]);
+    log_of(&mut state, "a", 50..=60);
+    state.load_earlier("a");
+    log_of(&mut state, "a", 50..=60);
+    assert_eq!(state.store.log("a").expect("a log").earlier(), None);
+}

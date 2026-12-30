@@ -22,7 +22,7 @@ use crate::git::worktrees::{borrowed_place, folder_repo, is_made, kept_branch_of
 use crate::i18n::st;
 use crate::sessions::manager::{Refused, SessionManager, Started};
 use crate::sessions::session::{Session, new_session_info};
-use crate::sessions::store::conversations::{Who, import_conversation, last_exchanges, last_name, last_use, list_conversations, worktree_transcript};
+use crate::sessions::store::conversations::{Reach, Who, codex_conversation, import_conversation, last_exchanges, last_name, last_use, list_conversations, worktree_transcript};
 use crate::sessions::store::log::switched_off_folder;
 use crate::settings::names::{draft_title, pick_session_name};
 
@@ -80,10 +80,14 @@ impl SessionManager {
     /// conversation of its own that no run or pipeline starts.
     fn start_provider(&self, options: &SessionOptions, started: &Started, restricted: bool) -> Option<WorkerCli> {
         let provider = options.provider.as_deref().filter(|provider| *provider != "claude")?;
-        if restricted || options.resume_id.is_some() || started.trigger.is_some() || started.team.is_some() || self.deps.spawn_acp_process().is_none() {
+        if restricted || (options.resume_id.is_some() && provider != "codex") || started.trigger.is_some() || started.team.is_some() || self.deps.spawn_acp_process().is_none() {
             return None;
         }
         self.deps.agents_ready().into_iter().find(|ready| ready == provider)
+    }
+
+    fn holds_agent_conversation(&self, provider: &str, id: &str) -> bool {
+        self.all().iter().any(|session| session.get().info.provider_conversations.as_ref().is_some_and(|kept| kept.get(provider).is_some_and(|held| held == id)))
     }
 
     fn names(&self) -> HashSet<String> {
@@ -129,7 +133,19 @@ impl SessionManager {
         if self.deps.spawn_process().is_none() && provider.is_none() && started.provider.is_none() {
             return Err(Refused::Said(st().sessions.claude_missing.to_owned()));
         }
-        let resume = options.resume_id.clone();
+        let on_codex = options.resume_id.clone().filter(|_| options.provider.as_deref() == Some("codex"));
+        if on_codex.is_some() && provider.is_none() {
+            let label = agent_label("codex");
+            return Err(Refused::Said(if restricted {
+                (st().sessions.agent_untrusted)(&label)
+            } else {
+                self.agent_refused("codex").unwrap_or_else(|| (st().sessions.provider_missing)(&label))
+            }));
+        }
+        if on_codex.as_ref().is_some_and(|id| self.holds_agent_conversation("codex", id)) {
+            return Err(Refused::Said(st().sessions.already_open.to_owned()));
+        }
+        let resume = options.resume_id.clone().filter(|_| on_codex.is_none());
         if resume.as_deref().is_some_and(|id| self.get(id).is_some()) {
             return Err(Refused::Said(st().sessions.already_open.to_owned()));
         }
@@ -160,7 +176,7 @@ impl SessionManager {
                 (state.conversation_tags.get(resume).cloned(), state.conversation_tags.title(resume).map(str::to_owned))
             };
             info.tags = tags;
-            found = list_conversations(cwd.clone(), HashSet::new(), home.clone()).await.into_iter().find(|conversation| conversation.id == *resume);
+            found = list_conversations(Reach::folder(&cwd), HashSet::new(), home.clone()).await.into_iter().find(|conversation| conversation.id == *resume);
             info.title = title.or_else(|| {
                 let found = found.as_ref().filter(|_| !info.named)?;
                 let title = if found.preview.starts_with(&found.title) { draft_title(&found.title) } else { found.title.clone() };
@@ -191,6 +207,19 @@ impl SessionManager {
             info.provider_models = options.provider_model.clone().map(|model| one(&provider, model));
             info.provider_options = options.provider_options.clone().map(|chosen| one(&provider, chosen));
         }
+        let codex_talk = match &on_codex {
+            Some(id) => Some(
+                codex_conversation(id.clone(), home.clone(), HISTORY)
+                    .await
+                    .filter(|(folder, ..)| self.allowed(folder).as_deref() == Some(cwd.as_str()))
+                    .ok_or_else(|| Refused::Said(st().sessions.codex_conversation_gone.to_owned()))?,
+            ),
+            None => None,
+        };
+        if let (Some(id), Some((_, title, _))) = (&on_codex, &codex_talk) {
+            info.provider_conversations = Some(one("codex", id.clone()));
+            info.title = Some(draft_title(title)).filter(|title| !title.is_empty() && !info.named);
+        }
         // the project of its keys (keys/vault.rs), read now from the folder the user chose and kept: never read again from
         // files its agent could write; its worktrees are of the same repository
         info.project = Some(project_of(Path::new(&cwd)).to_string_lossy().into_owned());
@@ -219,7 +248,7 @@ impl SessionManager {
         if let Some(run) = run.or_else(|| started.caps.map(|_| id.clone())) {
             self.count_in_run(&session, &run, started.caps);
         }
-        if resume.is_none() {
+        if resume.is_none() && on_codex.is_none() {
             self.state.borrow_mut().awaiting_tag.insert(id.clone());
         }
         self.publish_new(&session);
@@ -233,6 +262,10 @@ impl SessionManager {
             && let Some(asked) = options.provider.as_deref().filter(|asked| is_worker_cli(asked))
         {
             session.announce(OfficeEvent::Note { text: (st().sessions.agent_untrusted_start)(&agent_label(asked)) });
+        }
+        if let Some((_, title, exchanges)) = codex_talk {
+            let exchanges: Vec<(bool, String)> = exchanges.into_iter().map(|exchange| (matches!(exchange.who, Who::User), exchange.text)).collect();
+            session.show_history(if title.is_empty() { st().sessions.untitled_conversation } else { &title }, &exchanges);
         }
         if let Some(resume) = &resume {
             let title = info.title.clone().or_else(|| found.as_ref().map(|found| found.title.clone()));
@@ -456,6 +489,14 @@ impl SessionManager {
     /// [`send`](Self::send) for what a page's user typed (`Session::send_typed`).
     pub fn send_typed(&self, id: &str, message: &str, images: Vec<ImageUpload>, files: Vec<String>) -> Result<(), String> {
         self.send_by(id, message, false, |session| session.send_typed(message, images, files))
+    }
+
+    pub fn steer(&self, id: &str, message: &str, images: Vec<ImageUpload>, files: Vec<String>) -> Result<(), String> {
+        self.send_by(id, message, false, |session| session.steer(message, images, files))
+    }
+
+    pub fn cut_in(&self, id: &str, message: &str, images: Vec<ImageUpload>, files: Vec<String>) -> Result<(), String> {
+        self.send_by(id, message, false, |session| session.cut_in(message, images, files))
     }
 
     fn send_by(&self, id: &str, message: &str, quiet: bool, send: impl FnOnce(&Session) -> Result<(), String>) -> Result<(), String> {

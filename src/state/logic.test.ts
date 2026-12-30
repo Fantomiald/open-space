@@ -214,6 +214,14 @@ describe('a handoff to another provider in the thread', () => {
   });
 });
 
+describe('a request refused with a reason', () => {
+  it('keeps the reason beside the refusal', () => {
+    const { items } = buildFeed([{ k: 'ask', requestId: 'r', who: 'chef', tool: 'Bash', detail: 'npm test' }, { k: 'ask_done', requestId: 'r', allow: false, reason: 'Use the script.' }].map((ev, index) => logged(index + 1, ev as OfficeEvent)));
+    const asked = items.find((item) => item.kind === 'permission');
+    assert.deepEqual(asked?.kind === 'permission' && [asked.status, asked.reason], ['denied', 'Use the script.']);
+  });
+});
+
 describe('result cards in the thread', () => {
   const card = (title: string): OfficeEvent => ({ k: 'files', who: 'chef', caption: title, files: [{ title: 'a.png', stored: 'a.png', image: true, size: 1 }], result: { title, labels: ['After'], checks: [] } });
   const feedOf = (...events: OfficeEvent[]) => buildFeed(events.map((ev, index) => ({ seq: index + 1, at: index, ev })));

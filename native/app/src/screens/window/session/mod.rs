@@ -31,6 +31,7 @@ use crate::screens::{browser, claude_views, computer, files, git, pages, questio
 use crate::theme::sizes;
 use crate::{Panel, Place, Snowkite, icons};
 
+mod allowed;
 mod chips;
 mod head;
 mod leave;
@@ -38,7 +39,7 @@ mod tabs;
 mod tools;
 
 pub use chips::chips;
-pub use head::{last_there, machine_words, search_keys};
+pub use head::{last_there, machine_words, search_keys, write_name};
 pub use leave::leave;
 
 #[cfg(test)]
@@ -62,6 +63,7 @@ pub struct SessionWindow {
     open: Option<Open>,
     /// resting or switching off, asked about
     leaving: Option<leave::Asked>,
+    allowed: Option<allowed::Shown>,
     /// the text of a name field that is closing: Rune asks for it once more
     blank: TextEdit,
 }
@@ -254,6 +256,9 @@ impl Place for SessionWindow {
         if let Some(asked) = app.session_window.leaving.as_ref().filter(|asked| asked.window == here) {
             return leave::dialog(app, asked, cx);
         }
+        if let Some(shown) = app.session_window.allowed.as_ref().filter(|shown| shown.window == here) {
+            return allowed::dialog(app, shown, cx);
+        }
         let open = app.session_window.open.as_ref().filter(|open| open.window == here)?;
         // the head draws its controls, and what they open is drawn here, over the whole window
         let mut layer = vec![];
@@ -278,9 +283,14 @@ impl Place for SessionWindow {
             Change::Store(_) => ask(app, tx),
             _ => {}
         }
-        let gone = |id: &str| find(app, id).is_none();
-        if app.session_window.leaving.as_ref().is_some_and(|asked| gone(&asked.session)) {
+        let left = |id: Option<&String>| id.is_some_and(|id| find(app, id).is_none());
+        let window = &app.session_window;
+        let (leaving, allowed) = (left(window.leaving.as_ref().map(|asked| &asked.session)), left(window.allowed.as_ref().map(|shown| &shown.session)));
+        if leaving {
             app.session_window.leaving = None;
+        }
+        if allowed {
+            app.session_window.allowed = None;
         }
         if let Change::Store(_) = change {
             let sessions = app.state.sessions();
@@ -465,7 +475,13 @@ impl Panel for SessionWindow {
         }
         let Some(shown) = shown else {
             // no session yet: what is typed meanwhile is for the first one
-            return window.child(col().w_full().grow(1.0).min_h(0.0).child(conversation::Thread::of(app, id, cx))).child(under_thread(app, MessageBox::of(app, id, cx)));
+            return window.child(col().w_full().grow(1.0).min_h(0.0).child(conversation::Thread::of(app, id, cx))).child(message_box::dock(
+                app,
+                id,
+                false,
+                [],
+                Some(MessageBox::of(app, id, cx)),
+            ));
         };
         if let Some(run) = shown.run.filter(|run| app.state.desk.ui().team_view(&run.id) == TeamView::Salon) {
             return takes_tabs(app, &shown, window.child(col().key(format!("room-{id}")).w_full().grow(1.0).min_h(0.0).child(room::Room::of(app, &run.id, cx))));
@@ -504,12 +520,6 @@ pub fn room_tabs(app: &Snowkite, lead: &Session, split: bool, several: bool, wid
     tabs::bar(app, &shown, width)
 }
 
-/// What is under the conversation is no wider than its lines, and in the middle as they are.
-fn under_thread(app: &Snowkite, content: El) -> El {
-    let most = app.look.choice().thread_width + 2.0 * sizes::SPACE_4;
-    col().w_full().items_center().child(col().w_full().max_w(most).child(content))
-}
-
 /// The conversation, or the panel in its place, and the panel beside it. The elements around the conversation are the
 /// same whatever is beside: a list that moved in the tree would be a new one, back at its end.
 fn body(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
@@ -539,19 +549,17 @@ fn body(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
         .then(|| col().key("code").absolute(0.0, 0.0).w_full().h_full().fill(theme.colors.work).child(git::code::GitCode::of(app, id, cx)));
     let content = col().w_full().grow(1.0).min_h(0.0).child(content);
     let content = if code.is_some() { content.inert().a11y_hidden() } else { content };
-    let mut talk = col()
-        .h_full()
-        .min_w(0.0)
-        .child(col().w_full().children(back))
-        .child(col().w_full().grow(1.0).min_h(0.0).child(content).children(code))
-        .child(blocks::aside(app, id, cx))
-        .child(col().w_full().children(machine_away_line(&format!("away-{id}"), shown.session, &app.state.store, theme).map(|line| row().w_full().px(sizes::SPACE_4).child(line))))
-        .child(under_thread(app, questions::Questions::of(app, id, cx)));
+    let mut talk =
+        col().h_full().min_w(0.0).child(col().w_full().children(back)).child(col().w_full().grow(1.0).min_h(0.0).child(content).children(code)).child(blocks::aside(app, id, cx));
+    let asked = (!shown.session.permissions.is_empty()).then(|| questions::Questions::of(app, id, cx));
     // the view of the Mac's apps holds the card itself
-    if shown.view != PanelView::Computer && app.state.workspace.computers.all().get(id).is_some_and(|computer| computer.card.is_some()) {
-        talk = talk.child(computer::card(app, id, cx));
-    }
-    talk = talk.child(under_thread(app, MessageBox::of(app, id, cx)));
+    let computer = shown.view != PanelView::Computer && app.state.workspace.computers.all().get(id).is_some_and(|computer| computer.card.is_some());
+    let computer = computer.then(|| computer::card(app, id, cx));
+    let asks = asked.is_some() || computer.is_some();
+    let away = machine_away_line(&format!("away-{id}"), shown.session, &app.state.store, theme).map(|line| ("dock-away", line));
+    let attached = away.into_iter().chain(asked.map(|asked| ("dock-asked", asked))).chain(computer.map(|card| ("dock-computer", card)));
+    let composer = MessageBox::of(app, id, cx);
+    talk = talk.child(message_box::dock(app, id, asks, attached, Some(composer)));
     let whole = row().w_full().grow(1.0).min_h(0.0);
     if !split {
         return whole.child(talk.grow(1.0));

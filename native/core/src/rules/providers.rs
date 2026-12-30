@@ -236,11 +236,14 @@ pub fn ask_modes(cli: &str) -> &'static [AskMode] {
     }
 }
 
-/// Whether the session's provider (none: Claude) offers `capability`. Only Claude Code has any of them today: the bridge
-/// speaks ACP, not Claude Code's own protocol. `roles` is the role file applied natively (tools, model, skills); an agent
+/// `roles` is the role file applied natively (tools, model, skills); an agent
 /// still gets the role's text, so the role field is shown for every agent.
-pub fn provider_can(provider: Option<&str>, _capability: Capability) -> bool {
-    provider.unwrap_or("claude") == "claude"
+pub fn provider_can(provider: Option<&str>, capability: Capability) -> bool {
+    match provider.unwrap_or("claude") {
+        "claude" => true,
+        "codex" => capability == Capability::ResumeList,
+        _ => false,
+    }
 }
 
 #[cfg(test)]
@@ -328,12 +331,11 @@ mod tests {
         assert!(!provider_can(Some("codex"), Capability::Roles));
     }
 
-    /// gives no agent of the registry any of them
     #[test]
-    fn gives_no_agent_any_capability() {
+    fn gives_agents_no_capability_but_codex_its_past_conversations() {
         for cli in BUILT_IN_CLIS {
             for capability in ALL {
-                assert!(!provider_can(Some(cli), capability), "{cli} {capability:?}");
+                assert_eq!(provider_can(Some(cli), capability), cli == "codex" && capability == Capability::ResumeList, "{cli} {capability:?}");
             }
         }
     }

@@ -1,11 +1,13 @@
 {"t":"create","options":{"cwd":"/home/sam/work/app","model":"opus","effort":"high","ultracode":true,"fastMode":false,"permissionMode":"plan","name":"Alpha","text":"hello","images":[{"mediaType":"image/png","data":"iVBORw0KGgo="}],"files":["0123456789abcdef/notes.txt"],"trust":"folder","resumeId":"66666666-7777-4888-9999-000000000000","isolate":{"base":"main","worktree":"/home/sam/work/app-pay","pull":12},"account":"work","agent":"developer","background":"pipeline","provider":"codex","providerModel":"gpt-5","ref":"ref-1","providerOptions":{"effort":"high"},"ticket":{"key":"PROJ-3","title":"Round the total","url":"https://acme.atlassian.net/browse/PROJ-3"}},"machine":"machine1"}
 {"t":"create","options":{"cwd":"/home/sam/work/app"}}
 {"t":"create","options":{"cwd":"/home/sam/work/app","isolate":{}}}
-{"t":"conversations","cwd":"/home/sam/work/app","query":"checkout","machine":"machine1"}
+{"t":"conversations","cwd":"/home/sam/work/app","query":"checkout","machine":"machine1","everywhere":true}
 {"t":"conversations","cwd":"/home/sam/work/app"}
-{"t":"send","sessionId":"11111111-2222-4333-8444-555555555555","text":"hello","images":[{"mediaType":"image/png","data":"iVBORw0KGgo="}],"files":["0123456789abcdef/notes.txt"]}
+{"t":"send","sessionId":"11111111-2222-4333-8444-555555555555","text":"hello","images":[{"mediaType":"image/png","data":"iVBORw0KGgo="}],"files":["0123456789abcdef/notes.txt"],"when":"steer"}
 {"t":"send","sessionId":"11111111-2222-4333-8444-555555555555","text":"hello"}
+{"t":"answer","sessionId":"11111111-2222-4333-8444-555555555555","requestId":"request-1","decision":"deny","reason":"Use the script."}
 {"t":"answer","sessionId":"11111111-2222-4333-8444-555555555555","requestId":"request-1","decision":"always"}
+{"t":"forgetAllowed","sessionId":"11111111-2222-4333-8444-555555555555","rule":"Bash(npm test *)"}
 {"t":"reply","sessionId":"11111111-2222-4333-8444-555555555555","requestId":"request-1","answers":{"Which color?":"Blue"}}
 {"t":"secrets","sessionId":"11111111-2222-4333-8444-555555555555","requestId":"request-1","entries":[{"name":"API_KEY","value":"made-up","scope":"project"}],"stored":["OTHER_KEY"],"always":true}
 {"t":"secrets","sessionId":"11111111-2222-4333-8444-555555555555","entries":[{"name":"API_KEY","value":"made-up"}]}
@@ -60,6 +62,7 @@
 {"t":"branches","cwd":"/home/sam/work/app"}
 {"t":"cleanBranches","cwd":"/home/sam/work/app","branches":[{"branch":"os/alpha","folder":"/home/sam/work/app/.claude/worktrees/alpha","head":"0123456789abcdef0123456789abcdef01234567","dirty":0,"localFiles":["local.sqlite"],"unread":true},{"branch":"","folder":"/home/sam/work/app","head":"0123456789abcdef0123456789abcdef01234567","dirty":1,"localFiles":["data/"],"unread":true}],"machine":"machine1"}
 {"t":"cleanBranches","cwd":"/home/sam/work/app","branches":[{"branch":"os/beta","folder":null,"head":"0123456789abcdef0123456789abcdef01234567","dirty":0}]}
+{"t":"log","sessionId":"11111111-2222-4333-8444-555555555555","after":0,"before":900}
 {"t":"log","sessionId":"11111111-2222-4333-8444-555555555555","after":0}
 {"t":"getLogs"}
 {"t":"stopLogs"}

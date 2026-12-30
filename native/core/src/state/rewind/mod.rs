@@ -44,7 +44,7 @@ pub struct OwnMessage {
 impl OwnMessage {
     /// None for what someone else said.
     pub fn of(item: &Item) -> Option<Self> {
-        let Kind::User { text, images, files } = &item.kind else { return None };
+        let Kind::User { text, images, files, .. } = &item.kind else { return None };
         let pictures = images.iter().cloned().map(Attached::Picture);
         let files = files.iter().map(|file| Attached::File { id: file.id.clone(), name: file.name.clone() });
         Some(Self { text: text.clone(), attached: pictures.chain(files).collect() })

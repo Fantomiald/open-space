@@ -164,6 +164,14 @@ fn new_section(app: &mut Snowkite, tx: &mut Tx, session_id: &str) {
     });
 }
 
+pub fn turn_pin(app: &mut Snowkite, session_id: &str, tx: &mut Tx) -> bool {
+    let may = scope::can_set(app.state.store.scope(), "listSections") && find_session(app, session_id).is_some_and(|session| session.trigger.is_none());
+    if may {
+        toggle_pin(app, tx, session_id);
+    }
+    may
+}
+
 fn toggle_pin(app: &mut Snowkite, tx: &mut Tx, session_id: &str) {
     let Some(session) = find_session(app, session_id).cloned() else { return };
     let current = sections(app);

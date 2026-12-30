@@ -2569,6 +2569,10 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-secrets__row .cp-secrets__name { font-family: var(--font-mono); font-size: var(--text-xs); }
 .cp-secrets__row .cp-secrets__name[readonly] { background: var(--color-surface-sunken); color: var(--color-text-muted); }
 .cp-secrets__row .cp-secrets__name[aria-invalid='true'] { border-color: var(--tone-error); }
+.cp-secrets__value { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.cp-secrets__value > input { width: 100%; }
+.cp-secrets__value > input:not(:placeholder-shown) { padding-inline-end: 2.25rem; }
+.cp-secrets__value > .cp-icon-button { position: absolute; right: 0.375rem; top: 50%; translate: 0 -50%; touch-action: manipulation; user-select: none; -webkit-touch-callout: none; }
 .cp-secrets__add { justify-self: start; }
 .cp-secrets__save { justify-self: end; }
 .cp-secrets__pick { justify-self: start; }
@@ -2578,6 +2582,11 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-secrets__held { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 .cp-secrets__held li { display: flex; align-items: center; gap: var(--space-1); padding: 2px var(--space-1) 2px var(--space-2); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface-sunken); }
 .cp-secrets__held code { font: var(--text-xs) / 1.4 var(--font-mono); }
+.cp-allowed { display: grid; margin: 0; padding: 0; list-style: none; }
+.cp-allowed li { display: flex; align-items: center; gap: var(--space-3); min-height: 2.25rem; padding-block: 0.375rem; border-top: var(--border-width) solid var(--tint-2); }
+.cp-allowed li:first-child { border-top: 0; }
+.cp-allowed code { flex: 1; min-width: 0; font: var(--text-xs) / 1.5 var(--font-mono); overflow-wrap: anywhere; }
+.cp-allowed .cp-icon-button { flex: none; color: var(--color-text-muted); }
 .cp-secrets__held small { font-size: var(--text-xs); color: var(--color-text-muted); }
 .cp-secrets__held li[data-problem] > :is(.cp-icon, small) { color: var(--tone-permission); }
 /* an os-secret box: the keys of the vault offered (ticked, each can be left out), then a row per key to paste with where to keep it */
@@ -2592,11 +2601,14 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-secrets__stored li[data-off='true'] :is(code, small) { text-decoration: line-through; color: var(--color-text-muted); }
 /* a key's name takes its own width (up to a point, its tooltip says the rest); a narrow box puts it above its value */
 .cp-secrets:has(.cp-secrets__row[data-scoped='true']) { container-type: inline-size; }
-.cp-secrets__row[data-scoped='true'] { grid-template-columns: auto minmax(7rem, 1fr) auto auto; }
+.cp-secrets__row[data-scoped='true'] { grid-template-columns: auto minmax(7rem, 1fr) auto; }
+.cp-secrets__row[data-scoped='true'] > .cp-icon-button { grid-column: 4; }
 .cp-secrets__row[data-scoped='true'] .cp-secrets__name[readonly] { field-sizing: content; min-width: 6rem; max-width: 18rem; }
 @container (max-width: 34rem) {
-  .cp-secrets__row[data-scoped='true'] { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .cp-secrets__row[data-scoped='true'] { grid-template-columns: minmax(0, 1fr) auto; }
+  .cp-secrets__row[data-scoped='true'] > .cp-icon-button { grid-column: 3; }
   .cp-secrets__row[data-scoped='true'] :is(.cp-secrets__name, .cp-secrets__name[readonly]) { grid-column: 1 / -1; max-width: none; field-sizing: fixed; width: 100%; }
+  .cp-secrets__row[data-scoped='true']:has(> .cp-icon-button) > .cp-secrets__name.cp-secrets__name { grid-column: 1 / 4; }
 }
 /* the scope's select drawn by hand, as a chip's: its chevron on the middle of the text */
 .cp-secrets__scope { position: relative; display: flex; min-width: 0; }

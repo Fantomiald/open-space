@@ -169,7 +169,7 @@ impl Run {
     }
 
     fn deny(&self, request: &Value) {
-        self.handle.answer_permission(request["request_id"].as_str().unwrap(), PermissionAnswer::Deny);
+        self.handle.answer_permission(request["request_id"].as_str().unwrap(), PermissionAnswer::Deny { reason: None });
     }
 
     /// Refuses every request as it comes, until the turn ends.

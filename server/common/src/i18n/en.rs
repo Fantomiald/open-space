@@ -277,6 +277,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             released: "Process released when the server stopped.",
             updated: "Process released: the next message starts the new version of Claude Code.",
             agent_mode: "Process released: the next message starts the agent again in its new mode.",
+            rules: "Process released: the next message starts again without that permission.",
             browser: "Process released: the next message starts with the other browser for your accounts.",
             relaunched: "Browser switched: the session goes on with the other browser for your accounts.",
             computer: "Process released: the next message starts with the Mac apps turned on or off.",
@@ -361,6 +362,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             )
         },
         not_found: "This session doesn’t exist.",
+        codex_conversation_gone: "This Codex conversation is not in this folder any more.",
         already_open: "This conversation is already open here.",
         empty_name: "The name can’t be empty.",
         trust_needed: "This folder runs code of its own: confirm first.",

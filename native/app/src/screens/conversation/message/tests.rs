@@ -460,7 +460,7 @@ fn of(more: Value) -> Option<Message> {
 /// what the user wrote is theirs, work they sent back too, which names who takes it
 #[test]
 fn what_the_user_wrote_is_theirs() {
-    let mine = Item { id: 1, at: 1.0, kind: Kind::User { text: "Go".into(), images: vec![], files: vec![] } };
+    let mine = Item { id: 1, at: 1.0, kind: Kind::User { text: "Go".into(), images: vec![], files: vec![], steered: false } };
     assert!(Message::of_item(&mine, "Atlas").unwrap().mine);
     let own = |text: &str| Some(Message { id: 4, author: "Julien".into(), mine: true, text: text.to_owned() });
     assert_eq!(of(json!({ "kind": "user", "text": "Go" })), own("Go"));

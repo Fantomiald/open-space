@@ -125,7 +125,7 @@ impl Bench {
 
     /// What was sent since the last time, but what the launcher asks by itself.
     fn said(&self) -> Vec<Value> {
-        self.sent.try_iter().map(|one| serde_json::from_str::<Value>(&one).expect("a message")).filter(|one| one["t"] != "folderInfo").collect()
+        self.sent.try_iter().map(|one| serde_json::from_str::<Value>(&one).expect("a message")).filter(|one| one["t"] != "folderInfo" && one["t"] != "conversations").collect()
     }
 
     /// The changes of settings asked since the last time.

@@ -20,7 +20,7 @@ use shared::lists::js::head;
 use shared::lists::tags::{MAX_TAG, stored_tags};
 use shared::types::{
     AccountColor, AccountsBrowser, BranchAction, ClientMessage, ComputerAnswer, ComputerCommand, ConnectionDo, DeviceKind, DeviceVia, ForgetBranch, InspectView, McpAction, Num,
-    OpenTarget, OrEmpty, OwnMessage, PermissionDecision, ProjectCommand, PushKeys, PushSubscription, ServerMessage, ToastKind, TuneChange, TypedText,
+    OpenTarget, OrEmpty, OwnMessage, PermissionDecision, ProjectCommand, PushKeys, PushSubscription, SendWhen, ServerMessage, ToastKind, TuneChange, TypedText,
 };
 
 use crate::agents::specs::limit_question::is_limit_choice;
@@ -56,6 +56,8 @@ const MAX_PATH_QUERY: usize = 1024;
 const MAX_TEXT_QUERY: usize = 200;
 /// How many branches the cleaning panel may remove at once.
 const MAX_CLEANED: usize = 200;
+const MAX_REASON: usize = 2000;
+const MAX_ALWAYS_RULE: usize = 10_000;
 /// AskUserQuestion takes at most 4 questions.
 const MAX_ANSWERS: usize = 4;
 /// shared/terminal.ts: what one message types in a terminal, a paste included.
@@ -105,10 +107,20 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
     let simulator = || simulator_at(&raw["sessionId"]);
     Some(match t {
         "create" => M::Create { options: Box::new(session_options(&raw["options"])?), machine: machine()? },
-        "send" => M::Send { session_id: session()?, text: bounded(&raw["text"], MAX_TEXT)?, images: images(raw.get("images"))?, files: files(raw.get("files"))? },
-        "answer" => {
-            M::Answer { session_id: session()?, request_id: identifier(&raw["requestId"])?, decision: word::<PermissionDecision>(&raw["decision"], &["allow", "deny", "always"])? }
-        }
+        "send" => M::Send {
+            session_id: session()?,
+            text: bounded(&raw["text"], MAX_TEXT)?,
+            images: images(raw.get("images"))?,
+            files: files(raw.get("files"))?,
+            when: optional(raw, "when", |when| word::<SendWhen>(when, &["steer", "cut"]))?,
+        },
+        "answer" => M::Answer {
+            session_id: session()?,
+            request_id: identifier(&raw["requestId"])?,
+            decision: word::<PermissionDecision>(&raw["decision"], &["allow", "deny", "always"])?,
+            reason: optional(raw, "reason", |reason| trimmed(reason, MAX_REASON))?,
+        },
+        "forgetAllowed" => M::ForgetAllowed { session_id: session()?, rule: filled(&raw["rule"], MAX_ALWAYS_RULE)? },
         "reply" => M::Reply { session_id: session()?, request_id: identifier(&raw["requestId"])?, answers: answers(&raw["answers"], MAX_ANSWERS)? },
         "secrets" => {
             let session_id = session()?;
@@ -236,7 +248,7 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
         "dismissSuggestedTag" => M::DismissSuggestedTag { session_id: session()? },
         "dismissPending" => M::DismissPending { session_id: session()?, id: filled(&raw["id"], 40)? },
         "accountsBrowser" => M::AccountsBrowser { session_id: session()?, browser: word::<AccountsBrowser>(&raw["browser"], &["shared", "chrome"])? },
-        "log" => M::Log { session_id: session()?, after: Num(json::as_number(&raw["after"], 0.0).floor().max(0.0)) },
+        "log" => M::Log { session_id: session()?, after: Num(json::as_number(&raw["after"], 0.0).floor().max(0.0)), before: optional(raw, "before", seq)? },
         "directories" => M::Directories { machine: machine()? },
         "getLogs" => M::GetLogs,
         "stopLogs" => M::StopLogs,
@@ -337,7 +349,7 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
             server: filled(&raw["server"], 200)?,
             action: word::<McpAction>(&raw["action"], &["reconnect", "enable", "disable", "authenticate"])?,
         },
-        "conversations" => M::Conversations { cwd: filled(&raw["cwd"], 4096)?, query: filled(&raw["query"], 200), machine: machine()? },
+        "conversations" => M::Conversations { cwd: filled(&raw["cwd"], 4096)?, query: filled(&raw["query"], 200), machine: machine()?, everywhere: raw["everywhere"] == true },
         "saveAgent" => M::SaveAgent { agent: parse_agent(&raw["agent"])? },
         "removeAgent" => M::RemoveAgent { id: matching(&raw["id"], is_agent_id)? },
         "resetAgent" => M::ResetAgent { id: matching(&raw["id"], is_agent_id)? },

@@ -72,7 +72,7 @@ pub(super) fn escaped(app: &mut Snowkite, tx: &mut Tx) -> bool {
         return false;
     }
     app.messages.escaped = None;
-    let mine = app.state.items(&id).iter().rev().find(|item| matches!(item.kind, Kind::User { .. }));
+    let mine = app.state.items(&id).iter().rev().find(|item| matches!(item.kind, Kind::User { steered: false, .. }));
     let Some((before, message)) = mine.map(|item| (item.id, OwnMessage::of(item))) else { return false };
     if !app.message_box.text(&id).trim().is_empty() {
         return false;

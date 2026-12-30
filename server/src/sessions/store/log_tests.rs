@@ -6,7 +6,7 @@ use std::rc::Rc;
 use serde_json::json;
 use shared::types::{LoggedEvent, Num, OfficeEvent, SessionState};
 
-use super::log::{MEMORY_LIMIT, SessionLog};
+use super::log::{EARLIER_PAGE, MEMORY_LIMIT, SessionLog};
 
 /// A log in a folder of its own, and what it reports.
 struct Kept {
@@ -242,4 +242,21 @@ async fn keeps_the_cuts_in_memory_once_released() {
     log.append(3.0, event(json!({ "k": "uncut", "of": 1 })));
     log.release();
     assert_eq!(seqs(&log.in_memory()), [1.0, 3.0]);
+}
+
+#[tokio::test]
+async fn reads_what_came_before() {
+    let kept = Kept::new();
+    let log = kept.log();
+    let count = EARLIER_PAGE * 2;
+    for seq in 1..=count {
+        log.append(seq as f64, state("work"));
+    }
+    let page = log.earlier(count as f64).await;
+    assert_eq!((page.events.len(), page.truncated), (EARLIER_PAGE, true));
+    assert_eq!(page.events.last().unwrap().seq.0, (count - 1) as f64);
+    let first = page.events[0].seq.0;
+    let page = log.earlier(first).await;
+    assert_eq!((seqs(&page.events)[0], page.events.last().unwrap().seq.0, page.truncated), (1.0, first - 1.0, false));
+    assert!(log.earlier(1.0).await.events.is_empty());
 }
