@@ -25,6 +25,7 @@ import { useClaudePageLinks } from './useClaudePageLinks.ts';
 import { useDraft } from './useDraft.ts';
 import { useNamedTools } from './useNamedTools.ts';
 import { GitPanel } from './GitPanel.tsx';
+import { NoticeBand } from './Notices.tsx';
 import { PagesView } from './PagesView.tsx';
 import { GitButton, ToolsButton } from './SessionHead.tsx';
 import { ChipLine, PanelTabs, useWorkViews } from './SessionTabs.tsx';
@@ -316,6 +317,7 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
           {!inTabs && controls}
         </div>
       </header>
+      <NoticeBand />
       {split ? (
         <div ref={splitter.box} className="cp-detail__split" style={splitter.style}>
           <div className="cp-detail__thread">

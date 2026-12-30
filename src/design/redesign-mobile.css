@@ -158,3 +158,16 @@
 @media (max-width: 40rem) {
   .cp-app[data-mode='focus'][data-view] .cp-notice-card { left: var(--float-gap); right: var(--float-gap); bottom: calc(var(--float-gap) + env(safe-area-inset-bottom)); width: auto; }
 }
+@media (max-width: 40rem) {
+  .cp-notice-band { display: grid; flex: none; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 180ms var(--easing), opacity 180ms var(--easing); }
+  .cp-notice-band[data-open] { grid-template-rows: 1fr; opacity: 1; }
+  .cp-notice-band > div { min-width: 0; min-height: 0; overflow: hidden; }
+  .cp-app[data-mode='focus'][data-view] .cp-notice-band .cp-notice { display: flex; margin: var(--float-gap) var(--float-gap) 0; box-shadow: none; animation: none; }
+  .cp-app:has(.cp-notice-band):not(:has(> .cp-settings, .cp-launcher[data-redesign][data-expanded='true'])) > .cp-notices .cp-notices__stack > .cp-notice { display: none; }
+  .cp-app:has(.cp-main[data-detail='true']) > .cp-notice-band { display: none; }
+  .cp-app.cp-app[data-mode='focus'][data-view]:has(> .cp-notice-band):has(.cp-main[data-detail='false']) { grid-template-rows: auto auto auto minmax(0, 1fr); }
+  .cp-app.cp-app[data-mode='focus'][data-view]:has(> .cp-notice-band):has(.cp-main[data-detail='false']) > .cp-notice-band { grid-row: 2; }
+  .cp-app.cp-app[data-mode='focus'][data-view]:has(> .cp-notice-band):has(.cp-main[data-detail='false']) > .cp-computer-bar { grid-row: 3; }
+  .cp-app.cp-app[data-mode='focus'][data-view]:has(> .cp-notice-band):has(.cp-main[data-detail='false']) > :is(.cp-main, .cp-settings) { grid-row: 4; }
+}
+@media (max-width: 40rem) and (prefers-reduced-motion: reduce) { .cp-notice-band { transition: none; } }

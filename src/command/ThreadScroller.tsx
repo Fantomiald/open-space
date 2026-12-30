@@ -122,7 +122,19 @@ function useThreadScroll<Entry extends { id: number }>({ memory, searching, entr
       }
       measureBelow(el);
     };
-    const box = new ResizeObserver(follow);
+    let { top, height } = el.getBoundingClientRect();
+    let rounded = 0;
+    const box = new ResizeObserver(() => {
+      const now = el.getBoundingClientRect();
+      const pushed = now.top - top;
+      if (!stuck.current && Math.abs(pushed + now.height - height) < 1) {
+        const wanted = el.scrollTop + pushed + rounded;
+        el.scrollTop = wanted;
+        rounded = Math.abs(wanted - el.scrollTop) < 1 ? wanted - el.scrollTop : 0;
+      }
+      ({ top, height } = now);
+      follow();
+    });
     box.observe(el);
     const content = new ResizeObserver(() => { if (Date.now() - gesture.current > GESTURE_MS) follow(); });
     if (list.current) content.observe(list.current);

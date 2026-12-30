@@ -327,6 +327,7 @@ input[type='range']:focus-visible { outline-offset: 4px; border-radius: 999px; }
 button.cp-notice { font: inherit; font-size: var(--text-sm); cursor: pointer; }
 @keyframes cp-notice-in { from { opacity: 0; transform: translateY(-0.4rem); } }
 @media (prefers-reduced-motion: reduce) { .cp-notice { animation: none; } }
+.cp-notice-band { display: none; }
 
 /* ── Empty states ── */
 .cp-empty { align-content: center; color: var(--color-text-muted); padding: var(--space-4); border: var(--border-width) solid var(--color-border-strong); border-radius: var(--radius-md); }
