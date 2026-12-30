@@ -22,6 +22,7 @@ use crate::kit::{Button, Choice, Tone, digits, frames, icon_button, segmented, s
 use crate::screens::automations::editor::Editor;
 use crate::screens::decoration::ground::empty_in_halo;
 use crate::screens::menus::{Item, MenuItems, context_menu, menu_under};
+use crate::screens::shared::filed;
 use crate::screens::shared::marks::{can_set, session_face};
 use crate::theme::{Colors, sizes};
 use crate::{Place, Snowkite, icons};
@@ -230,6 +231,13 @@ fn page_menu(board: &Board, manages: bool) -> Option<El> {
                 let all = Item::new(words.pause_all).key("auto-pause-all").icon(icons::pause()).checked(paused);
                 menu = menu.item(all.on_select(move |app: &mut Snowkite, tx| pause_all(app, !paused, tx)));
             }
+            if app.automations.view == View::List
+                && app.automations.editing.is_none()
+                && !app.state.teams.automations().triggers.is_empty()
+                && let Some(item) = filed::new_item(app)
+            {
+                menu = menu.item(item);
+            }
             if manages {
                 let settings =
                     |section: SettingsSection, row: Option<&'static str>| move |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.open_settings(true, Some(section), row));
@@ -409,12 +417,14 @@ fn automations(board: &Board, shown: Option<&str>, cx: &mut Cx<Snowkite>) -> El 
         let sort = sort.on_press(|app: &mut Snowkite, _: &mut Tx| app.automations.by_name = !app.automations.by_name);
         list = list.child(filters(board).child(choice.build(board.theme)).child(el().grow(1.0)).child(sort.build(board.theme)));
     }
-    let rows: Vec<El> =
-        board.sorted().into_iter().filter(|trigger| fits(filter(app), trigger)).map(|trigger| line(board, trigger, shown == Some(&trigger.id), roomy, manages)).collect();
+    let sorted: Vec<&Trigger> = board.sorted().into_iter().filter(|trigger| fits(filter(app), trigger)).collect();
+    let ids: Vec<&str> = sorted.iter().map(|trigger| trigger.id.as_str()).collect();
     let empty = &t().common.empty;
-    let mut body = col().w_full().px(6.0).py(6.0).gap(2.0).role("list").label(words.title);
-    body = match (rows.is_empty(), state.triggers.is_empty()) {
-        (false, _) => body.children(rows),
+    let mut body = col().w_full().px(6.0).py(6.0).gap(2.0);
+    body = match (sorted.is_empty(), state.triggers.is_empty()) {
+        (false, _) => body.children(filed::draw(app, &ids, words.title, "list", |id| {
+            sorted.iter().find(|trigger| trigger.id == id).map_or_else(el, |trigger| line(board, trigger, shown == Some(id), roomy, manages))
+        })),
         (_, false) => body.child(frames::empty(icons::search(), empty.automata_filtered.title, Some(empty.automata_filtered.text), board.theme)),
         _ => {
             let first = manages.then(|| Button::new("auto-first", words.room.add).icon(icons::plus()).tone(Tone::Primary).on_press(create).build(board.theme));
@@ -422,7 +432,8 @@ fn automations(board: &Board, shown: Option<&str>, cx: &mut Cx<Snowkite>) -> El 
             body.child(blank)
         }
     };
-    list.child(scrolled("auto-rows", body.children(deleted(board))))
+    let rows = scrolled("auto-rows", body.children(deleted(board)));
+    list.child(if sorted.is_empty() { rows } else { filed::area(app, "auto-rows", rows, words.title) })
 }
 
 /// What an automation starts: its model, its script or its pipeline.
@@ -573,6 +584,9 @@ fn actions(app: &Snowkite, id: &str) -> MenuItems {
     if trigger.input.kind == TriggerKind::Webhook {
         let id = of();
         menu = menu.item(Item::new(detail.copy_hook).key("auto-hook").icon(icons::copy()).on_select(move |app: &mut Snowkite, tx| copy_hook(app, &id, tx)));
+    }
+    if let Some(item) = filed::menu_item(app, id) {
+        menu = menu.item(item);
     }
     if manages {
         let id = of();

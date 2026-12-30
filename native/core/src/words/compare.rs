@@ -21,7 +21,7 @@ fn strings(json: &Value) -> Vec<String> {
     json.as_array().expect("a list").iter().map(|item| string(item).to_owned()).collect()
 }
 
-pub static KEYS: [&str; 5156] = [
+pub static KEYS: [&str; 5158] = [
     "common.stack.resizeColumns",
     "common.stack.resizeRows",
     "common.stack.resizeTitle",
@@ -3250,6 +3250,8 @@ pub static KEYS: [&str; 5156] = [
     "automata.runIn.hints.new",
     "automata.runIn.hints.worktree",
     "automata.runIn.hints.same",
+    "automata.sections.unsorted",
+    "automata.sections.removeTitle",
     "automata.board.views.list",
     "automata.board.views.history",
     "automata.board.summary.active",
@@ -8478,6 +8480,8 @@ fn automata(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "automata.runIn.hints.new" => json!(words.automata.run_in.hints.new),
         "automata.runIn.hints.worktree" => json!(words.automata.run_in.hints.worktree),
         "automata.runIn.hints.same" => json!(words.automata.run_in.hints.same),
+        "automata.sections.unsorted" => json!(words.automata.sections.unsorted),
+        "automata.sections.removeTitle" => json!(words.automata.sections.remove_title),
         "automata.board.views.list" => json!(words.automata.board.views.list),
         "automata.board.views.history" => json!(words.automata.board.views.history),
         "automata.board.summary.active" => Value::from((words.automata.board.summary.active)(number(&args[0]))),

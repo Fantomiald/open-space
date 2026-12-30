@@ -155,6 +155,12 @@ pub fn placement_of<'a>(current: &'a ListSections, session: Listed, by_tag: bool
     of_run.or_else(|| current.placed.get(session.id)).map(String::as_str)
 }
 
+/// The section something was put in by hand, one deleted since being none.
+pub fn section_holding<'a>(current: &'a ListSections, id: &str) -> Option<&'a ListSection> {
+    let placed = current.placed.get(id)?;
+    current.sections.iter().find(|section| section.id == *placed)
+}
+
 pub fn place_run(current: &ListSections, run_id: &str, member_ids: &[String], section: Option<&str>) -> ListSections {
     let run = run_key(run_id);
     let members: HashSet<&str> = member_ids.iter().map(String::as_str).collect();

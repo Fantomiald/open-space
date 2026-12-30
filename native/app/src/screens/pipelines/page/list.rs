@@ -13,6 +13,7 @@ use crate::icons::marks::MarkSize;
 use crate::kit::{Button, Tone, frames, shown};
 use crate::screens::accounts::agents;
 use crate::screens::menus::{Item, MenuItems, context_menu};
+use crate::screens::shared::filed;
 use crate::screens::shared::marks::{session_face, team_face};
 use crate::theme::{Colors, Theme, sizes};
 use crate::{Snowkite, icons};
@@ -85,6 +86,7 @@ fn side(app: &Snowkite, small: bool, cx: &mut Cx<Snowkite>) -> El {
     let rows = if page.agents { agent_rows(app) } else { rows(app, cx) };
     let name = if page.agents { words.agents.title } else { words.title };
     let list = col().key("pipe-list").w_full().grow(1.0).min_h(0.0).px(8.0).pb(8.0).gap(2.0).scroll(ScrollSpec::default()).role("navigation").label(name).children(rows);
+    let list = if page.agents { list } else { filed::area(app, "pipe-list", list, name) };
     let frame = col().key("pipe-side-list").h_full().min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG);
     let frame = app.look.pane(frame, "pipe-side", theme.nav_fill());
     let frame = if small { frame.grow(1.0).min_w(0.0) } else { frame.w(SIDE) };
@@ -147,13 +149,12 @@ fn line(key: String, on: bool, c: &Colors) -> El {
 fn rows(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Vec<El> {
     let runs = &app.state.teams.pipelines().runs;
     let shown = current(app);
-    pipelines(app)
-        .iter()
-        .map(|team| {
-            let last = runs.iter().filter(|run| run.team_id == team.id).max_by(|a, b| a.at.total_cmp(&b.at));
-            pipeline_row(app, team, last, shown.as_deref() == Some(&team.id), cx)
-        })
-        .collect()
+    let ids: Vec<&str> = pipelines(app).iter().map(|team| team.id.as_str()).collect();
+    filed::draw(app, &ids, t().teams.title, "group", |id| {
+        let Some(team) = pipelines(app).iter().find(|team| team.id == id) else { return el() };
+        let last = runs.iter().filter(|run| run.team_id == team.id).max_by(|a, b| a.at.total_cmp(&b.at));
+        pipeline_row(app, team, last, shown.as_deref() == Some(id), cx)
+    })
 }
 
 fn pipeline_row(app: &Snowkite, team: &Team, last: Option<&TeamRun>, on: bool, cx: &Cx<Snowkite>) -> El {
@@ -219,11 +220,20 @@ fn actions(app: &Snowkite, id: &str) -> MenuItems {
     }
     if allowed(app, "saveTeam") {
         let (id, input) = (id.to_owned(), team.input.clone());
-        menu = menu
-            .item(Item::new(words.pipes.duplicate).key("duplicate").icon(icons::duplicate()).on_select(move |app: &mut Snowkite, tx| duplicate(app, &input, tx)))
-            .item(Item::new(words.remove).key("remove").icon(icons::remove()).danger(true).on_select(move |app: &mut Snowkite, tx| ask(app, &id, Asked::Remove, tx)));
+        menu = menu.item(Item::new(words.pipes.duplicate).key("duplicate").icon(icons::duplicate()).on_select(move |app: &mut Snowkite, tx| duplicate(app, &input, tx)));
+        menu = with_filing(menu, app, &id);
+        menu = menu.item(Item::new(words.remove).key("remove").icon(icons::remove()).danger(true).on_select(move |app: &mut Snowkite, tx| ask(app, &id, Asked::Remove, tx)));
+    } else {
+        menu = with_filing(menu, app, id);
     }
     menu
+}
+
+fn with_filing(menu: MenuItems, app: &Snowkite, id: &str) -> MenuItems {
+    match filed::menu_item(app, id) {
+        Some(item) => menu.item(item),
+        None => menu,
+    }
 }
 
 /// The agents of the library: those provided, then the user's own.

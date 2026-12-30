@@ -134,3 +134,55 @@ async fn lists_an_ended_run_in_a_section() {
     assert_eq!(placed(&api), json!({}));
     assert_eq!(answer(&server, &EXTERNAL, "list_section", json!({ "section": "" })).await["entries"], json!([]), "an ended run in To sort is gone");
 }
+
+/// files a pipeline and a trigger in the sections of their pages, never in those of the sessions
+#[tokio::test]
+async fn files_a_pipeline_and_a_trigger_in_their_own_sections() {
+    let (api, server) = made();
+    api.teams.borrow_mut().push(fake::team(json!({ "id": "team00000001" })));
+    api.triggers.borrow_mut().push(fake::trigger(json!({ "id": "abcdef1234" })));
+    ok(&server, &s1(), "move_to_section", json!({ "section": "Work", "create": true, "sessionId": "s5" })).await;
+    let before = sections(&api);
+    refused(&server, &s1(), "move_to_section", json!({ "section": "Work", "pipelineId": "team00000001" })).await;
+    assert!(api.preferences.borrow().automation_sections.is_none(), "the sections of the sessions are not theirs");
+    let made = answer(&server, &s1(), "move_to_section", json!({ "section": "Home", "create": true, "pipelineId": "team00000001" })).await;
+    assert_eq!(made, json!({ "movedTo": "Home", "sections": ["Home"] }));
+    ok(&server, &EXTERNAL, "move_to_section", json!({ "section": "home", "triggerId": "abcdef1234" })).await;
+    let own = || api.preferences.borrow().automation_sections.clone().expect("sections");
+    let home = own().sections[0].id.clone();
+    assert_eq!(json!(own().placed), json!({ "team00000001": home, "abcdef1234": home }));
+    ok(&server, &s1(), "move_to_section", json!({ "section": "", "pipelineId": "team00000001" })).await;
+    assert_eq!(json!(own().placed), json!({ "abcdef1234": home }));
+    refused(&server, &s1(), "move_to_section", json!({ "section": "Home", "pipelineId": "abcdef1234" })).await;
+    refused(&server, &s1(), "move_to_section", json!({ "section": "Home", "triggerId": "team00000001" })).await;
+    assert_eq!(sections(&api), before);
+}
+
+/// reads, renames, moves and deletes the sections of the pipelines and the triggers, whatever the sessions call theirs
+#[tokio::test]
+async fn manages_the_sections_of_the_pipelines() {
+    let (api, server) = made();
+    api.teams.borrow_mut().push(fake::team(json!({ "id": "team00000001", "name": "Release" })));
+    api.triggers.borrow_mut().push(fake::trigger(json!({ "id": "abcdef1234", "name": "Night" })));
+    ok(&server, &s1(), "move_to_section", json!({ "section": "Work", "create": true, "sessionId": "s5" })).await;
+    ok(&server, &s1(), "move_to_section", json!({ "section": "Work", "create": true, "pipelineId": "team00000001" })).await;
+    ok(&server, &s1(), "move_to_section", json!({ "section": "Home", "create": true, "triggerId": "abcdef1234" })).await;
+    let before = sections(&api);
+    let held = answer(&server, &s1(), "list_section", json!({ "section": "home", "of": "pipelines" })).await;
+    assert_eq!(held, json!({ "section": "Home", "entries": [{ "id": "abcdef1234", "kind": "trigger", "name": "Night" }], "sections": ["Work", "Home"] }));
+    let moved = answer(&server, &s1(), "manage_section", json!({ "section": "Home", "of": "pipelines", "rename": "Perso", "move": "up" })).await;
+    assert_eq!(moved, json!({ "sections": ["Perso", "Work"] }));
+    let left = answer(&server, &s1(), "manage_section", json!({ "section": "work", "of": "pipelines", "delete": true })).await;
+    assert_eq!(left, json!({ "sections": ["Perso"], "deleted": "Work" }));
+    let loose = answer(&server, &s1(), "list_section", json!({ "section": "", "of": "pipelines" })).await;
+    assert_eq!(loose["entries"], json!([{ "id": "team00000001", "kind": "pipeline", "name": "Release" }]));
+    let made = answer(&server, &s1(), "manage_section", json!({ "section": "Later", "of": "pipelines", "create": true })).await;
+    assert_eq!(made, json!({ "sections": ["Perso", "Later"] }));
+    let again = answer(&server, &s1(), "manage_section", json!({ "section": "later", "of": "pipelines", "create": true })).await;
+    assert_eq!(again, made, "one of a name");
+    assert_eq!(refused(&server, &s1(), "manage_section", json!({ "section": " ", "of": "pipelines", "create": true })).await, said().no_section);
+    for tool in ["manage_section", "list_section"] {
+        assert_eq!(refused(&server, &s1(), tool, json!({ "section": "Work", "of": "mods", "delete": true })).await, said().bad_sections);
+    }
+    assert_eq!(sections(&api), before, "those of the sessions stay as they are");
+}
