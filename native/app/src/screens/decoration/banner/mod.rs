@@ -8,13 +8,14 @@ use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
 use rune::time::LocalTime;
-use rune::{Cursor, Cx, Drag, El, ImageFilter, Key, KeyEvent, Phase, Pixels, PointerEvent, Tx, el};
-use snowkite_core::protocol::{Banner as Kind, BannerPlace};
+use rune::{Cursor, Cx, Drag, El, ImageFilter, Key, KeyEvent, Phase, Pixels, PointerEvent, Tx, el, row};
+use snowkite_core::protocol::{Banner as Kind, BannerPlace, Mod};
 use snowkite_core::rules::app_preferences::AppPreferences;
 use snowkite_core::words::t;
 
 use super::aquarium::Aquarium;
 use super::ground::daylight::hour_of;
+use crate::screens::mods::windows::page;
 use crate::theme::sizes;
 use crate::{MAIN, Place, Snowkite};
 use grid::Grid;
@@ -135,6 +136,18 @@ pub fn shown(app: &Snowkite) -> Option<(Kind, BannerPlace)> {
     preferences.aquarium.unwrap_or(false).then_some((banner, banner_place))
 }
 
+/// The mod shown in the banner: none while it is being written, nor once it is deleted.
+pub fn mod_shown(app: &Snowkite) -> Option<&Mod> {
+    let id = app.state.store.preferences()?.banner_mod.as_deref()?;
+    app.state.mods().iter().find(|each| each.id == id && !each.draft)
+}
+
+fn mod_strip(app: &Snowkite, of: &Mod, cx: &mut Cx<Snowkite>) -> El {
+    let c = &app.look.theme.colors;
+    let inside = row().w_full().h(HEIGHT - 2.0 * sizes::BORDER).clip_rounded(sizes::RADIUS_LG - sizes::BORDER).child(page(app, KEY, &of.id, true, cx));
+    el().key(KEY).w_full().h(HEIGHT).radius(sizes::RADIUS_LG).fill(c.nav).border(sizes::BORDER, c.border).role("group").label(of.name.clone()).child(inside)
+}
+
 impl Banner {
     pub fn thumb(&self, kind: &Kind) -> El {
         let mut thumbs = self.thumbs.borrow_mut();
@@ -180,6 +193,9 @@ impl Banner {
 impl Place for Banner {
     fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         let Some((kind, _)) = shown(app) else { return el() };
+        if let Some(of) = mod_shown(app) {
+            return mod_strip(app, of, cx);
+        }
         let (colors, light) = (&app.look.theme.colors, app.look.theme.light);
         let Some(strip) = app.banner.strip_of(&kind, best_of(app), light, cx.unix_ms()) else { return Aquarium::view(app, cx) };
         let room = cx.window_width() - 2.0 * (sizes::GAP + sizes::BORDER);

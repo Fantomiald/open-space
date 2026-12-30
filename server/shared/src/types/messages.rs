@@ -390,6 +390,12 @@ pub enum ClientMessage {
         text: String,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         background: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        banner: bool,
+    },
+    ChangeMod {
+        id: String,
+        text: String,
     },
     DeleteMod {
         id: String,

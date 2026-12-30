@@ -6,6 +6,7 @@ pub mod paths;
 pub mod system_folders;
 pub mod trust;
 pub mod uploads;
+pub mod wallpapers;
 
 use crate::base::random_hex;
 use crate::base::stored_file::make_private;

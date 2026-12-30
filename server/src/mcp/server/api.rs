@@ -216,6 +216,10 @@ pub trait OpenSpaceApi {
     /// whether a run may start one more session now (it may let an idle one go to make it room)
     fn place_for_run(&self) -> bool;
     fn change_settings(&self, changes: Json) -> ApiFuture<'_, ()>;
+    /// The settings of the look, the user's own styles and pictures among them.
+    fn change_look(&self, changes: Json) -> ApiFuture<'_, ()>;
+    /// Copies a picture of this computer among those shown behind Snowkite: its id, or None when it is not one.
+    fn keep_wallpaper<'a>(&'a self, file: &'a str) -> ApiFuture<'a, Option<String>>;
     /// the folder of the calling session, for what is created without one
     fn caller_folder(&self, caller: &Caller) -> Option<String>;
     fn sessions(&self) -> Vec<SessionInfo>;

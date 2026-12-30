@@ -35,7 +35,7 @@ pub(super) fn card(app: &Snowkite, of: &Mod, made: Made, usual: Option<f64>, now
     let words = &t().addons.mods.making;
     let key = format!("making-{}", of.id);
     let (request, at, written) = of.making.as_ref().map_or((of.name.as_str(), now, false), |making| (making.request.as_str(), making.at, making.written));
-    let (asking, working) = (made.state == Progress::Asking, made.state == Progress::Working);
+    let asking = made.state == Progress::Asking;
 
     let said = made.session.and_then(|session| session.last_message.split('\n').find(|line| !js::trim(line).is_empty()));
     let question = made.session.filter(|_| asking).and_then(asked_by);
@@ -70,29 +70,7 @@ pub(super) fn card(app: &Snowkite, of: &Mod, made: Made, usual: Option<f64>, now
         });
     }
 
-    let mut steps = row().w_full().gap(6.0).role("list");
-    for (at, name) in words.steps.iter().enumerate() {
-        let (done, now) = (at < made.step, at == made.step);
-        let mut bar = el().w_full().h(3.0).radius(1.5).clip_rounded(1.5).fill(match made.state {
-            _ if done => c.text_secondary,
-            Progress::Asking if now => c.permission,
-            _ => c.tint_2,
-        });
-        if now && working && !cx.is_reduced_motion() {
-            let light = [(0.0, c.text.alpha(0.0)), (1.0, c.text)];
-            let run = LoopSpec::slide(1.8, [-0.6, 0.0], [2.0, 0.0]);
-            bar = bar.child(el().absolute(0.0, 0.0).w_frac(0.45).h_full().radius(1.5).linear_gradient(std::f32::consts::FRAC_PI_2, light).looping(run));
-        }
-        let ink = match made.state {
-            _ if !now => c.text_muted,
-            Progress::Asking => c.permission,
-            _ => c.text,
-        };
-        let check = done.then(|| icons::sized(icons::check(), sizes::ICON_XS).color(ink));
-        let named = row().gap(4.0).items_center().children(check).child(text((*name).to_owned()).font(sizes::SMALL).color(ink).truncate().a11y_hidden());
-        let step = col().grow(1.0).flex_basis(0.0).min_w(0.0).gap(8.0).role("listitem").label(*name).child(bar).child(named);
-        steps = steps.child(if now { step.current(Current::Step) } else { step });
-    }
+    let steps = steps(app, made.step, made.state, cx);
 
     let time = digits(text(time).font(sizes::SMALL)).color(c.text_muted).truncate().grow(1.0).min_w(0.0);
     let button = made.session.map(|session| {
@@ -107,7 +85,7 @@ pub(super) fn card(app: &Snowkite, of: &Mod, made: Made, usual: Option<f64>, now
     let foot = row().w_full().min_h(28.0).gap(12.0).items_center().child(time).children(button);
     let body = col().min_w(0.0).px(16.0).py(14.0).gap(16.0).justify_between().child(who).child(steps).child(foot);
 
-    let shot = if written { windows::preview(app, &of.id, of.width as f32, cx) } else { ghost(app, working && !cx.is_reduced_motion()) };
+    let shot = if written { windows::preview(app, &of.id, of.width as f32, cx) } else { ghost(app, made.state == Progress::Working && !cx.is_reduced_motion()) };
     let shot = el().fill(c.tint_1).clip_rounded(0.0).child(shot);
     let edge = el().fill(c.tint_2);
     let card = if narrow {
@@ -117,6 +95,35 @@ pub(super) fn card(app: &Snowkite, of: &Mod, made: Made, usual: Option<f64>, now
     };
     let card = card.key(key).w_full().padding(1.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).border(1.0, c.tint_3).fill(c.node).role("listitem");
     looks_elsewhere(card, &of.id)
+}
+
+/// How far it is: a bar for each step, and its name.
+pub fn steps(app: &Snowkite, at_step: usize, state: Progress, cx: &Cx<Snowkite>) -> El {
+    let c = &app.look.theme.colors;
+    let mut steps = row().w_full().gap(6.0).role("list");
+    for (at, name) in t().addons.mods.making.steps.iter().enumerate() {
+        let (done, now) = (at < at_step, at == at_step);
+        let mut bar = el().w_full().h(3.0).radius(1.5).clip_rounded(1.5).fill(match state {
+            _ if done => c.text_secondary,
+            Progress::Asking if now => c.permission,
+            _ => c.tint_2,
+        });
+        if now && state == Progress::Working && !cx.is_reduced_motion() {
+            let light = [(0.0, c.text.alpha(0.0)), (1.0, c.text)];
+            let run = LoopSpec::slide(1.8, [-0.6, 0.0], [2.0, 0.0]);
+            bar = bar.child(el().absolute(0.0, 0.0).w_frac(0.45).h_full().radius(1.5).linear_gradient(std::f32::consts::FRAC_PI_2, light).looping(run));
+        }
+        let ink = match state {
+            _ if !now => c.text_muted,
+            Progress::Asking => c.permission,
+            _ => c.text,
+        };
+        let check = done.then(|| icons::sized(icons::check(), sizes::ICON_XS).color(ink));
+        let named = row().gap(4.0).items_center().children(check).child(text((*name).to_owned()).font(sizes::SMALL).color(ink).truncate().a11y_hidden());
+        let step = col().grow(1.0).flex_basis(0.0).min_w(0.0).gap(8.0).role("listitem").label(*name).child(bar).child(named);
+        steps = steps.child(if now { step.current(Current::Step) } else { step });
+    }
+    steps
 }
 
 /// What stands for a page not written yet: `moves` while its agent is at it.

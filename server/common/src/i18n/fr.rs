@@ -502,6 +502,11 @@ pub static FR: ServerDictionary = ServerDictionary {
     },
     mods: Mods {
         request: |text| format!("Fabrique ce mod, en suivant le CLAUDE.md du dossier parent: {text}"),
+        banner: |text| {
+            format!(
+                "Fabrique ce mod, en suivant le CLAUDE.md du dossier parent. C’est une bannière: suis sa section « Une bannière », écris un nom court et une description d’une phrase dans mod.json dès le début, et garde \"banner\": true. Regarde-la en clair et en sombre avant de finir. Ne l’affiche pas toi-même et ne touche pas aux réglages: je l’afficherai si elle me plaît. La demande: {text}"
+            )
+        },
         change: |text| format!("Change ce mod, en suivant le CLAUDE.md du dossier parent: {text}"),
         mcp: ModsMcp {
             no_request: "Dis ce que le mod doit montrer ou changer.",
@@ -1115,6 +1120,14 @@ pub static FR: ServerDictionary = ServerDictionary {
             no_start: "Donne cwd (un chemin absolu sur cet ordinateur) et prompt.",
             bad_shortcuts: "railShortcuts est une liste de 6 raccourcis au plus, sans doublon: {kind, id}, kind parmi pipeline, trigger, command, session.",
             bad_rail_hidden: |pages| format!("railHidden est une liste de pages, sans doublon, parmi {}.", pages.join(", ")),
+            bad_look: |key| format!("Valeur refusée pour {key}, rien n’a changé."),
+            unknown_style: |ids| format!("Style inconnu. Les styles: {}.", ids.join(", ")),
+            bad_colors: "Il faut les six couleurs bg, surface, border, text, muted et accent, en #rrggbb.",
+            too_many_styles: |max| format!("Il y a déjà {max} styles, le maximum: supprimes-en un avec delete_style."),
+            unknown_wallpaper: |ids| format!("Fond d’écran inconnu. Les fonds: {}.", ids.join(", ")),
+            bad_picture: "Donne le chemin entier d’une image PNG, JPG ou WebP de cet ordinateur, 30 Mo au plus.",
+            too_many_wallpapers: |max| format!("Il y a déjà {max} images, le maximum: supprimes-en une avec delete_wallpaper."),
+            look_removed: "Supprimé.",
             mac_not_confirmed: "Pas activées: l’accord ne compte que donné dans Snowkite, sur le Mac (ni téléphone, ni messagerie, ni l’app Claude). Dis-le à l’utilisateur.",
             mac_already_on: "Ta session a déjà les apps du Mac.",
             mac_turning_on: |missing| {

@@ -16,8 +16,9 @@ async fn reads_and_changes_harmless_settings_only() {
     let shown = answer(&server, &s1(), "get_settings", json!({})).await;
     let keys: Vec<&str> = shown.as_object().unwrap().keys().map(String::as_str).collect();
     // the language, the rail's mods, shortcuts and hidden pages, the mods' order, the tag rules and the number of places
-    // are left out until chosen
-    let until_chosen = ["language", "railMods", "railShortcuts", "railHidden", "modSort", "tagRules", "maxLive"];
+    // and what the look adds are left out until chosen
+    let until_chosen =
+        ["language", "railMods", "railShortcuts", "railHidden", "modSort", "tagRules", "maxLive", "customStyleId", "wallpaper", "wallpaperVersion", "panelOpacity", "bannerMod"];
     let mut wanted: Vec<&str> = mcp_settings().iter().map(String::as_str).filter(|key| !until_chosen.contains(key)).collect();
     wanted.push("places");
     assert_eq!(keys, wanted);
@@ -147,4 +148,94 @@ async fn switches_its_own_browser() {
     // a call made before the schema was loaded comes without arguments: the user's Chrome
     ok(&server, &s1(), "switch_browser", json!({})).await;
     assert_eq!(done(&api), ["browser s1 chrome", "browser s1 shared", "browser s1 chrome"]);
+}
+
+fn pink() -> Value {
+    json!({ "bg": "#ffd9e8", "surface": "#FFF5F9", "border": "#ffc2d9", "text": "#5a2338", "muted": "#a05a78", "accent": "#e8437f" })
+}
+
+/// makes a theme of the user's own, changes it and takes it off again
+#[tokio::test]
+async fn makes_changes_and_deletes_a_style() {
+    let (api, server) = made();
+    let id = answer(&server, &s1(), "save_style", json!({ "name": "Kitty", "colors": pink() })).await["id"].as_str().unwrap().to_owned();
+    let now = || json!(*api.preferences.borrow());
+    assert_eq!((&now()["windowStyle"], &now()["customStyleId"], &now()["customStyles"][0]["colors"]["surface"]), (&json!("custom"), &json!(id), &json!("#fff5f9")));
+
+    ok(&server, &s1(), "save_style", json!({ "id": id, "colors": { "accent": "#ff0066", "more": { "reply": "#117733" } } })).await;
+    let style = now()["customStyles"][0].clone();
+    assert_eq!(
+        (&style["name"], &style["colors"]["accent"], &style["colors"]["bg"], &style["colors"]["more"]["reply"]),
+        (&json!("Kitty"), &json!("#ff0066"), &json!("#ffd9e8"), &json!("#117733"))
+    );
+
+    let kept = now();
+    for wrong in [
+        json!({ "colors": pink() }),
+        json!({ "name": "Half", "colors": { "bg": "#ffffff" } }),
+        json!({ "id": id, "colors": { "accent": "pink" } }),
+        json!({ "id": id, "colors": { "more": { "glow": "#ffffff" } } }),
+        json!({ "id": "none", "colors": pink() }),
+    ] {
+        refused(&server, &s1(), "save_style", wrong).await;
+    }
+    assert_eq!(now(), kept, "nothing changes when one is refused");
+
+    let quiet = answer(&server, &EXTERNAL, "save_style", json!({ "name": "Later", "colors": pink(), "show": false })).await["id"].clone();
+    assert_eq!((&now()["customStyleId"], now()["customStyles"].as_array().unwrap().len()), (&json!(id), 2));
+    ok(&server, &s1(), "update_settings", json!({ "settings": { "customStyleId": quiet } })).await;
+    assert_eq!((&now()["windowStyle"], &now()["customStyleId"]), (&json!("custom"), &quiet));
+    ok(&server, &s1(), "delete_style", json!({ "id": quiet })).await;
+    assert_eq!((&now()["windowStyle"], now()["customStyles"].as_array().unwrap().len()), (&json!("classic"), 1));
+    refused(&server, &s1(), "delete_style", json!({ "id": quiet })).await;
+    refused(&server, &s1(), "update_settings", json!({ "settings": { "customStyleId": quiet } })).await;
+    assert_eq!(answer(&server, &s1(), "get_settings", json!({})).await["customStyles"][0]["name"], "Kitty");
+
+    ok(&server, &s1(), "save_style", json!({ "id": "nord", "colors": pink() })).await;
+    assert_eq!((&now()["windowStyle"], &now()["styleOverrides"]["nord"]["accent"]), (&json!("nord"), &json!("#e8437f")));
+    ok(&server, &s1(), "delete_style", json!({ "id": "nord" })).await;
+    assert_eq!((&now()["windowStyle"], &now()["styleOverrides"]), (&json!("nord"), &json!({})));
+}
+
+/// puts a picture behind the panels, which let it be seen, and takes it off when it is deleted
+#[tokio::test]
+async fn adds_and_deletes_a_wallpaper() {
+    let (api, server) = made();
+    let now = || json!(*api.preferences.borrow());
+    refused(&server, &s1(), "add_wallpaper", json!({ "path": "/work/app/notes.txt" })).await;
+    let id = answer(&server, &s1(), "add_wallpaper", json!({ "path": "/tmp/bows and hearts.png" })).await["id"].clone();
+    assert_eq!((&now()["wallpaper"], &now()["panelOpacity"], &now()["wallpapers"]), (&id, &json!(60), &json!([{ "id": id, "name": "bows and hearts" }])));
+    ok(&server, &s1(), "update_settings", json!({ "settings": { "panelOpacity": 35, "wallpaper": "halo" } })).await;
+    ok(&server, &s1(), "update_settings", json!({ "settings": { "wallpaper": id } })).await;
+    assert_eq!((&now()["wallpaper"], &now()["panelOpacity"]), (&id, &json!(35)), "how much they let through is the user's");
+    ok(&server, &s1(), "delete_wallpaper", json!({ "id": id })).await;
+    assert_eq!((&now()["wallpaper"], &now()["wallpapers"]), (&json!(""), &json!([])));
+    refused(&server, &s1(), "delete_wallpaper", json!({ "id": id })).await;
+    refused(&server, &s1(), "delete_wallpaper", json!({ "id": "halo" })).await;
+}
+
+/// refuses a value of the look it does not know rather than leaving it aside, and shows a banner as soon as it is chosen
+#[tokio::test]
+async fn changes_the_banner_and_refuses_what_it_does_not_know() {
+    let (api, server) = made();
+    let now = || json!(*api.preferences.borrow());
+    let change = async |settings: Value| ok(&server, &s1(), "update_settings", json!({ "settings": settings })).await;
+    change(json!({ "aquarium": false })).await;
+    ok(&server, &EXTERNAL, "create_mod", json!({ "request": "costs" })).await;
+    change(json!({ "bannerMod": "couts", "bannerPlace": "top" })).await;
+    assert_eq!((&now()["aquarium"], &now()["bannerMod"], &now()["bannerPlace"]), (&json!(true), &json!("couts"), &json!("top")));
+    change(json!({ "banner": "train" })).await;
+    assert_eq!((&now()["banner"], &now()["bannerMod"]), (&json!("train"), &json!("")));
+    let kept = now();
+    for wrong in [
+        json!({ "windowStyle": "hello-kitty" }),
+        json!({ "windowStyle": "custom" }),
+        json!({ "banner": "chat" }),
+        json!({ "bannerMod": "ghost" }),
+        json!({ "wallpaper": "0123456789abcdef.png" }),
+        json!({ "panelOpacity": 140, "reduceMotion": true }),
+    ] {
+        refused(&server, &s1(), "update_settings", json!({ "settings": wrong })).await;
+    }
+    assert_eq!(now(), kept);
 }

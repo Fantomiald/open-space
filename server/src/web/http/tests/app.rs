@@ -400,6 +400,35 @@ async fn shows_a_text_file_as_text() {
     .await;
 }
 
+/// keeps a picture to show behind Snowkite, named by the server, and nothing else
+#[tokio::test]
+async fn keeps_a_wallpaper_sent_from_the_page() {
+    local(async {
+        let site = site(filled).await;
+        let origin = site.origin();
+        let own = [COOKIE, ("Origin", origin.as_str())];
+        let picture = [b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".as_slice(), &2560_u32.to_be_bytes(), &1600_u32.to_be_bytes(), b"\x08\x06\0\0\0"].concat();
+        assert_eq!(site.post("/wallpapers", &[COOKIE, ("Origin", "https://evil.example")], &picture).await.status, 403);
+        assert_eq!(site.post("/wallpapers", &[("Origin", &origin)], &picture).await.status, 403, "no cookie");
+        assert_eq!(site.post("/wallpapers?name=..%2Fa.png", &own, "<svg/>").await.status, 415);
+        let too_big = (crate::files::guard::wallpapers::MAX_WALLPAPER_BYTES + 1).to_string();
+        assert_eq!(site.post("/wallpapers", &[COOKIE, ("Origin", &origin), ("Content-Length", &too_big)], "").await.status, 413);
+        assert_eq!(site.get_with("/wallpapers", &own).await.status, 405);
+        assert!(!site.base().join("wallpapers").exists());
+
+        let id = site.post("/wallpapers?name=..%2Fa.png", &own, &picture).await.json()["id"].as_str().unwrap().to_owned();
+        assert!(id.len() == 20 && id.ends_with(".png"), "{id}");
+        let shown = site.get_with(&format!("/wallpapers/{id}"), &[COOKIE]).await;
+        assert_eq!((shown.status, shown.header("content-type"), &shown.body), (200, "image/png", &picture));
+        assert_eq!(site.get(&format!("/wallpapers/{id}")).await.status, 401);
+        for asked in ["..%2Fsecret.txt", "%2e%2e/secret.txt", "", "eclipse"] {
+            assert_ne!(site.get_with(&format!("/wallpapers/{asked}"), &[COOKIE]).await.text(), "top secret", "{asked}");
+        }
+        assert_eq!(site.get_with("/wallpapers/0000000000000000.png", &[COOKIE]).await.status, 404);
+    })
+    .await;
+}
+
 /// keeps a file sent from Snowkite’s own page with the cookie, under its name, and refuses it from anywhere else
 #[tokio::test]
 async fn keeps_a_file_sent_from_the_page() {

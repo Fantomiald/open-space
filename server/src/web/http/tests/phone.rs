@@ -573,3 +573,23 @@ async fn lets_a_linked_computer_read_the_files() {
     })
     .await;
 }
+
+/// takes a wallpaper from a phone with full access only, and shows none to a linked computer
+#[tokio::test]
+async fn takes_a_wallpaper_from_a_phone_with_full_access_only() {
+    local(async {
+        for (kind, sent, shown) in [(DeviceKind::Mobile, [403, 415], 200), (DeviceKind::Computer, [403, 403], 404)] {
+            let phone = phone().await;
+            let id = "0123456789abcdef.png";
+            put(phone.site.base().join("wallpapers").join(id), "png");
+            let cookie = phone.link(kind).await;
+            for (full, status) in [false, true].into_iter().zip(sent) {
+                phone.permissions.borrow_mut().full = full;
+                let answer = phone.request("POST", "/wallpapers", &[("Cookie", &cookie), ("Origin", ORIGIN_OF_PHONE)], "no picture").await;
+                assert_eq!(answer.status, status, "full: {full}");
+            }
+            assert_eq!(phone.request("GET", &format!("/wallpapers/{id}"), &[("Cookie", &cookie)], "").await.status, shown);
+        }
+    })
+    .await;
+}

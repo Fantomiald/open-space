@@ -20,7 +20,7 @@ mod tests;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use rune::{Cx, DragHandler, El, Key, KeyEvent, LineCap, PointerButton, Shape, Tx, canvas, col, el, row, text};
+use rune::{Color, Cx, DragHandler, El, Key, KeyEvent, LineCap, PointerButton, Shape, Tx, canvas, col, el, row, text};
 use rune_kit::headless::node_graph::{GridStyle, NodeGraph, NodeGraphLook, PortStyle, eval_cubic};
 use snowkite_core::protocol::TeamInput;
 use snowkite_core::state::teams::Change as Teams;
@@ -471,7 +471,10 @@ pub fn editor_in(app: &Snowkite, team: &str, around: Around, cx: &mut Cx<Snowkit
     let opened = board.filter(|_| !around.apart && manages(app)).and_then(|board| panel::panel(app, board, around.agent, &mut layer, cx));
     // what the page shows beside has its own tabs there
     let beside = if narrow { opened } else { opened.or(around.side) };
-    let framed = |body: El| col().key("flow-beside").h_full().radius(sizes::RADIUS_LG).border(1.0, c.border).fill(c.work).clip_rounded(sizes::RADIUS_LG).child(body);
+    let framed = |body: El| {
+        let frame = col().key("flow-beside").h_full().radius(sizes::RADIUS_LG).border(1.0, c.border).clip_rounded(sizes::RADIUS_LG);
+        app.look.flat_pane(frame, "flow-beside", c.work).child(body)
+    };
     let mut beside = beside.map(framed);
     if narrow && let Some(sheet) = beside.take() {
         let height = board.and_then(Board::size).map_or(0.0, |[_, height]| height * SHEET);
@@ -607,7 +610,7 @@ fn flow(app: &Snowkite, id: &str, board: Option<&Board>, how: Option<&Run>, foot
     let theme = &app.look.theme;
     let c = &theme.colors;
     let (key, run) = (id.to_owned(), how.map(|how| how.upright));
-    let pane = col().key(format!("pane-{id}")).w_full().grow(1.0).min_h(0.0).fill(c.canvas).clip_soft(0.0);
+    let pane = col().key(format!("pane-{id}")).w_full().grow(1.0).min_h(0.0).fill(if theme.panes.see_through() { Color::TRANSPARENT } else { c.canvas }).clip_soft(0.0);
     let pane = pane.on_layout_tx(move |app: &mut Snowkite, rect, tx| {
         let window = tx.window_key().map(str::to_owned);
         mounted(app, &key, Pane { run, rect, window }, tx);
@@ -623,7 +626,7 @@ fn flow(app: &Snowkite, id: &str, board: Option<&Board>, how: Option<&Run>, foot
     let scene = Scene { app, board, team: &team, shape: &shape, run: live.zip(how), sideways, manages };
 
     let mut look = if theme.light { NodeGraphLook::light() } else { NodeGraphLook::dark() };
-    look.pane_fill = c.canvas;
+    look.pane_fill = if theme.panes.see_through() { Color::TRANSPARENT } else { c.canvas };
     look.grid = c.tint_2;
     look.edge = c.text_faint;
     look.edge_hover = c.accent;

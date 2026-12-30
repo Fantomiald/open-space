@@ -113,7 +113,7 @@ async fn writes_the_settings_and_keeps_the_variables_apart() {
     local(async {
         let base = Base::new();
         let mods = base.prepared("settings");
-        let made = mods.create("settings test").unwrap();
+        let made = mods.create("settings test", ModKind::Window).unwrap();
         let manifest = Path::new(&made.folder).join("mod.json");
         fs::write(&manifest, r#"{"name":"Old","width":500,"env":[{"name":"TOKEN","label":"Ton token"}]}"#).unwrap();
         let mut given = settings("Tickets", &[("TOKEN", "abc"), ("EMAIL", "me@x.y")]);
@@ -151,7 +151,7 @@ async fn keeps_the_variables_of_a_mod_put_back() {
     local(async {
         let base = Base::new();
         let mods = base.prepared("restore");
-        let made = mods.create("restore test").unwrap();
+        let made = mods.create("restore test", ModKind::Window).unwrap();
         mods.configure(&made.id, &settings("Back", &[("TOKEN", "abc")])).unwrap();
         mods.remove(&made.id).await.unwrap();
         fs::rename(base.path("Trash").join(&made.id), &made.folder).unwrap();
@@ -174,7 +174,7 @@ async fn writes_the_rules_and_makes_a_draft() {
         let mods = base.prepared("new");
         assert_eq!(fs::read_to_string(base.path("new/mods/CLAUDE.md")).unwrap(), "# the rules\n");
         assert_eq!(mods.guide(), "# the rules\n");
-        let made = mods.create("Mes ventes du jour").unwrap();
+        let made = mods.create("Mes ventes du jour", ModKind::Window).unwrap();
         assert_eq!(made.id, "mes-ventes-jour");
         assert!(made.manifest.draft);
         let key = mod_key(&Secret::from("secret".to_owned()), &made.id);
@@ -186,7 +186,7 @@ async fn writes_the_rules_and_makes_a_draft() {
             fs::read_to_string(own.join("mod.json")).unwrap(),
             "{\n  \"name\": \"mes-ventes-jour\",\n  \"description\": \"\",\n  \"icon\": \"puzzle\",\n  \"width\": 380,\n  \"height\": 320,\n  \"draft\": true\n}\n"
         );
-        assert_eq!(mods.create("Mes ventes du jour").unwrap().id, "mes-ventes-jour-2");
+        assert_eq!(mods.create("Mes ventes du jour", ModKind::Window).unwrap().id, "mes-ventes-jour-2");
         assert_eq!(base.changes.borrow().last().map(Vec::len), Some(2), "the pages are told");
     })
     .await;
@@ -218,8 +218,8 @@ async fn serves_the_shown_files_only() {
     local(async {
         let base = Base::new();
         let mods = base.prepared("files");
-        let made = mods.create("files test").unwrap();
-        mods.create("files test").unwrap();
+        let made = mods.create("files test", ModKind::Window).unwrap();
+        mods.create("files test", ModKind::Window).unwrap();
         let own = Path::new(&made.folder);
         fs::write(own.join(".env"), "KEY=1").unwrap();
         fs::create_dir(own.join("data")).unwrap();
@@ -254,7 +254,7 @@ async fn has_news_until_the_user_has_it_open() {
     local(async {
         let base = Base::new();
         let mods = base.prepared("seen");
-        let made = mods.create("seen test").unwrap();
+        let made = mods.create("seen test", ModKind::Window).unwrap();
         assert!(!mods.list()[0].unread, "no data yet");
         let data = Path::new(&made.folder).join("data");
         fs::create_dir(&data).unwrap();
@@ -278,7 +278,7 @@ async fn keeps_what_a_page_saves() {
     local(async {
         let base = Base::new();
         let mods = base.prepared("store");
-        let made = mods.create("store test").unwrap();
+        let made = mods.create("store test", ModKind::Window).unwrap();
         let version = mods.list()[0].version;
         let items = json!([{ "text": "pain", "done": true }]);
         assert_eq!(mods.stored(&made.id, "items"), Value::Null);
@@ -300,7 +300,7 @@ async fn writes_a_burst_of_saves_once_a_moment_later() {
     local(async {
         let base = Base::new();
         let mods = base.prepared("burst");
-        let made = mods.create("burst test").unwrap();
+        let made = mods.create("burst test", ModKind::Window).unwrap();
         let file = Path::new(&made.folder).join(".store/n.json");
         mods.store(&made.id, "n", json!(1.0));
         tokio::task::yield_now().await;
@@ -325,7 +325,7 @@ async fn takes_no_more_than_a_hundred_names_nor_one_that_leaves_the_store() {
     local(async {
         let base = Base::new();
         let mods = base.prepared("names");
-        let made = mods.create("names test").unwrap();
+        let made = mods.create("names test", ModKind::Window).unwrap();
         assert!(!mods.store(&made.id, "../mod", json!(1)));
         assert_eq!(mods.stored(&made.id, "../mod"), Value::Null);
         for n in 0..50 {
@@ -347,7 +347,7 @@ async fn says_when_what_a_page_saved_cannot_be_written() {
     local(async {
         let base = Base::new();
         let mods = base.prepared("unsaved");
-        let made = mods.create("unsaved test").unwrap();
+        let made = mods.create("unsaved test", ModKind::Window).unwrap();
         fs::write(Path::new(&made.folder).join(".store"), "in the way").unwrap();
         assert!(mods.store(&made.id, "items", json!("kept")));
         mods.flush_store();
@@ -361,7 +361,7 @@ async fn takes_what_a_page_just_saved_to_the_trash_with_the_mod() {
     local(async {
         let base = Base::new();
         let mods = base.prepared("last");
-        let made = mods.create("last test").unwrap();
+        let made = mods.create("last test", ModKind::Window).unwrap();
         mods.store(&made.id, "items", json!("just typed"));
         mods.remove(&made.id).await.unwrap();
         assert_eq!(read(base.path("Trash").join(&made.id).join(".store/items.json")), json!("just typed"));
@@ -374,7 +374,7 @@ async fn finishes_a_removal_nobody_waits_for_any_more() {
     local(async {
         let base = Base::new();
         let mods = base.prepared("cut");
-        let made = mods.create("cut test").unwrap();
+        let made = mods.create("cut test", ModKind::Window).unwrap();
         mods.configure(&made.id, &settings("Cut", &[("TOKEN", "abc")])).unwrap();
         base.slow.set(Duration::from_secs(5));
         assert!(timeout(Duration::from_secs(1), mods.remove(&made.id)).await.is_err());
@@ -392,7 +392,7 @@ async fn keeps_a_mod_the_trash_refuses_and_what_it_holds() {
     local(async {
         let base = Base::new();
         let mods = base.prepared("refused");
-        let made = mods.create("refused test").unwrap();
+        let made = mods.create("refused test", ModKind::Window).unwrap();
         mods.configure(&made.id, &settings("Stays", &[("TOKEN", "abc")])).unwrap();
         base.refusals.borrow_mut().push_back(io::ErrorKind::PermissionDenied);
         assert_eq!(mods.remove(&made.id).await.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
@@ -424,7 +424,7 @@ async fn forgets_the_variables_at_once_when_the_mod_is_deleted() {
             uses: Box::new(|_| None),
         });
         mods.prepare().unwrap();
-        let made = mods.create("deleted test").unwrap();
+        let made = mods.create("deleted test", ModKind::Window).unwrap();
         mods.configure(&made.id, &settings("Gone", &[("TOKEN", "abc")])).unwrap();
         mods.remove(&made.id).await.unwrap();
         assert!(keys.all().is_empty());
@@ -438,7 +438,7 @@ async fn looks_at_the_trash_every_minute_until_stopped() {
     local(async {
         let base = Base::new();
         let mods = base.prepared("minute");
-        let made = mods.create("minute test").unwrap();
+        let made = mods.create("minute test", ModKind::Window).unwrap();
         mods.configure(&made.id, &settings("Minute", &[("TOKEN", "abc")])).unwrap();
         mods.remove(&made.id).await.unwrap();
         tokio::task::yield_now().await;
@@ -459,7 +459,7 @@ async fn keeps_the_variables_when_the_trash_cannot_be_looked_at() {
     local(async {
         let base = Base::new();
         let mods = base.prepared("hidden");
-        let made = mods.create("hidden test").unwrap();
+        let made = mods.create("hidden test", ModKind::Window).unwrap();
         mods.configure(&made.id, &settings("Hidden", &[("TOKEN", "abc")])).unwrap();
         mods.remove(&made.id).await.unwrap();
         fs::set_permissions(base.path("Trash"), fs::Permissions::from_mode(0o000)).unwrap();
@@ -486,7 +486,7 @@ async fn tells_the_pages_when_a_session_writes_in_a_mod() {
     local(async {
         let base = Base::new();
         let mods = base.prepared("watched");
-        let made = mods.create("watched test").unwrap();
+        let made = mods.create("watched test", ModKind::Window).unwrap();
         let told = || base.changes.borrow().last().is_some_and(|list| list[0].manifest.name == "Written by its agent");
         // a Mac where much is written tells of a write late or never: written again while it waits
         let mut waits = 0;
@@ -578,7 +578,7 @@ async fn installs_a_mod_of_the_catalogue_and_updates_its_page_alone() {
         assert_eq!(fs::read_to_string(own.join("index.html")).unwrap(), "<!doctype html>two");
         assert_eq!(mods.stored(&made.id, "tasks"), json!([1]));
 
-        let own = mods.create("Mes ventes").unwrap();
+        let own = mods.create("Mes ventes", ModKind::Window).unwrap();
         assert!(!mods.update(&own.id, "en").unwrap(), "not from the catalogue");
         fs::create_dir_all(base.path("taken/mods/kanban")).unwrap();
         assert_eq!(base.prepared("taken").install("kanban", "fr", None).unwrap().unwrap().id, "kanban-2", "a folder of that name is left alone");
@@ -629,7 +629,7 @@ async fn wears_the_logo_chosen_in_its_settings() {
     local(async {
         let base = Base::new();
         let mods = base.prepared("logos");
-        let made = mods.create("logo test").unwrap();
+        let made = mods.create("logo test", ModKind::Window).unwrap();
         let manifest = Path::new(&made.folder).join("mod.json");
         let picture = "data:image/png;base64,YSBwbmc=";
         let configure = |logo: Option<Option<String>>| {
@@ -662,7 +662,7 @@ async fn a_logo_out_of_the_mods_folder_is_not_read() {
     local(async {
         let base = Base::new();
         let mods = base.prepared("outside");
-        let made = mods.create("outside").unwrap();
+        let made = mods.create("outside", ModKind::Window).unwrap();
         fs::write(base.path("secret.png"), "secret").unwrap();
         std::os::unix::fs::symlink(base.path("secret.png"), Path::new(&made.folder).join("logo.png")).unwrap();
         fs::write(Path::new(&made.folder).join("mod.json"), r#"{"logo":"logo.png"}"#).unwrap();
@@ -672,11 +672,23 @@ async fn a_logo_out_of_the_mods_folder_is_not_read() {
 }
 
 #[tokio::test]
+async fn a_banner_is_one_from_the_start() {
+    local(async {
+        let base = Base::new();
+        let mods = base.prepared("banner");
+        let banner = mods.create("un phare", ModKind::Banner).unwrap().manifest;
+        assert!(banner.banner && banner.draft);
+        assert!(!mods.create("mes ventes", ModKind::Window).unwrap().manifest.banner);
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn tells_what_a_mod_being_made_was_asked_and_how_long_it_took() {
     local(async {
         let base = Base::new();
         let mods = base.prepared("making");
-        let made = mods.create("Mes ventes du jour").unwrap();
+        let made = mods.create("Mes ventes du jour", ModKind::Window).unwrap();
         let making = made.making.clone().unwrap();
         assert_eq!((making.request.as_str(), making.written), ("Mes ventes du jour", false));
         assert!(made.added_at.0 > 0.0 && !made.opened);
@@ -743,7 +755,7 @@ async fn names_what_a_page_saved_written_or_waiting() {
     local(async {
         let base = Base::new();
         let mods = base.prepared("names");
-        let made = mods.create("names").unwrap();
+        let made = mods.create("names", ModKind::Window).unwrap();
         assert_eq!(mods.stored_names(&made.id), Vec::<String>::new());
         mods.store(&made.id, "b", json!(1));
         mods.flush_store();

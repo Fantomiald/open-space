@@ -361,16 +361,21 @@ impl Stack {
         let several = scene.count() > 1;
         let active = several && id != LAUNCHER && app.state.opened() == Some(id);
         let inside = if id == LAUNCHER { NewSession::view(app, cx) } else { SessionWindow::of(app, id, cx) };
-        let mut window = col()
-            .key("window")
-            .w_full()
-            .h_full()
-            .radius(sizes::RADIUS_LG)
-            .clip_rounded(sizes::RADIUS_LG)
-            .linear_gradient(std::f32::consts::PI, theme.work_fill())
-            .border(sizes::BORDER, if active { c.tint_4 } else { c.border })
-            .box_shadow(Shadow { x: 0.0, y: 1.0, blur: 0.0, spread: 0.0, color: c.tint_1, inset: true })
-            .child(inside);
+        // over others, its edge shows even when no panel does
+        let edge = match (active, floating && theme.panes.see_through()) {
+            (true, _) => c.tint_4,
+            (_, true) => c.line,
+            _ => c.border,
+        };
+        let mut window = col().key("window").w_full().h_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).border(sizes::BORDER, edge).box_shadow(Shadow {
+            x: 0.0,
+            y: 1.0,
+            blur: 0.0,
+            spread: 0.0,
+            color: c.tint_1,
+            inset: true,
+        });
+        window = app.look.pane(window, &format!("slot-{id}"), theme.work_fill()).child(inside);
         let slot = if alone { el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)) } else { placed(el(), rect) };
         let mut slot = slot.key(format!("slot-{id}")).paint_order(order).frame_motion(Anim::INSTANT);
         if let Some(carry) = carried {

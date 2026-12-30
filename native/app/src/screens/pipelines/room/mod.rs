@@ -486,7 +486,7 @@ impl Panel for Room {
         let window = cx.window_key().map(str::to_owned);
         let sized = id.to_owned();
         // as the window of a session, by the key of its field: what is quoted there is given the keyboard
-        let whole = col().key(format!("s-{}", run_draft(id))).w_full().h_full().min_h(0.0).fill(app.look.theme.colors.work).on_layout_tx(
+        let whole = col().key(format!("s-{}", run_draft(id))).w_full().h_full().min_h(0.0).fill(app.look.theme.sheet()).on_layout_tx(
             move |app: &mut Snowkite, [_, _, width, _]: [f32; 4], _: &mut Tx| {
                 // a width of 0 is a window out of sight, not a narrow one: its panel stays beside
                 if width > 0.0 {

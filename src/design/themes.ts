@@ -7,6 +7,10 @@ export type BuiltInStyle = Exclude<WindowStyle, 'custom'>;
 export const THEMES: Record<BuiltInStyle, CustomStyle> = {
   classic: { bg: '#07080b', surface: '#13151a', border: '#1f222a', text: '#eceef2', muted: '#8d93a0', accent: '#e8e9ee' },
   light: { bg: '#eeeef0', surface: '#ffffff', border: '#e4e4e7', text: '#18181b', muted: '#6e6e77', accent: '#18181b', more: { node: '#f7f7f8', canvas: '#f9f9fa', nav: '#f7f7f8' } },
+  githublight: { bg: '#eff2f5', surface: '#ffffff', border: '#d1d9e0', text: '#1f2328', muted: '#59636e', accent: '#0969da', more: { nav: '#f6f8fa', canvas: '#f6f8fa', node: '#f6f8fa', permission: '#865900', reply: '#177131', working: '#085fc4', error: '#ba202a', idle: '#59636e', peer: '#a93279', compact: '#743ddc' } },
+  latte: { bg: '#dce0e8', surface: '#eff1f5', border: '#ccd0da', text: '#3b3e56', muted: '#6c6f85', accent: '#8839ef', more: { nav: '#e6e9ef', secondary: '#4b4e66', permission: '#7e5010', reply: '#29661b', working: '#094cd1', error: '#ae0c2f', idle: '#7c7f93', peer: '#a0197c', compact: '#6f13e6' } },
+  dawn: { bg: '#f2e9e1', surface: '#fffaf3', border: '#dfdad9', text: '#3f3b58', muted: '#797593', accent: '#907aa9', more: { nav: '#faf4ed', permission: '#89550e', reply: '#3c686f', working: '#286881', error: '#ab3451', idle: '#797593', peer: '#93447b', compact: '#6e5888', secondary: '#524e6d' } },
+  gruvboxlight: { bg: '#ebdbb2', surface: '#f9f5d7', border: '#d5c4a1', text: '#3c3836', muted: '#7c6f64', accent: '#b57614', more: { nav: '#fbf1c7', secondary: '#504945', permission: '#9b3303', reply: '#5e5a0b', working: '#075f70', error: '#9d0006', idle: '#7c6f64', peer: '#883c6b', compact: '#346045' } },
   terminal: { bg: '#0b0c0e', surface: '#18191c', border: '#2a2c31', text: '#e6e6e6', muted: '#9a9ca3', accent: '#e58f78' },
   catppuccin: { bg: '#11111b', surface: '#1e1e2e', border: '#313244', text: '#cdd6f4', muted: '#9399b2', accent: '#cba6f7', more: { nav: '#181825', secondary: '#bac2de', permission: '#f9e2af', reply: '#a6e3a1', working: '#89b4fa', error: '#f38ba8', idle: '#9399b2', peer: '#f5c2e7', compact: '#b4befe' } },
   dracula: { bg: '#191a21', surface: '#282a36', border: '#3c3f52', text: '#f8f8f2', muted: '#8f9bc8', accent: '#bd93f9', more: { nav: '#21222c', permission: '#f1fa8c', reply: '#50fa7b', working: '#8be9fd', error: '#ff6e6e', idle: '#a4acc4', peer: '#ff79c6', compact: '#bd93f9' } },
@@ -103,7 +107,7 @@ export interface ThemeColors {
   providers: Record<ProviderHue, string>; accounts: Record<AccountColor, string>;
 }
 
-export function themeColors(style: CustomStyle): ThemeColors {
+export function themeColors(style: CustomStyle, behind: string[] = []): ThemeColors {
   const more = style.more ?? {};
   const light = isLight(style);
   const work = more.work ?? style.surface;
@@ -113,7 +117,7 @@ export function themeColors(style: CustomStyle): ThemeColors {
   const field = more.field ?? (light ? work : mix(work, style.text, 0.04));
   const canvas = more.canvas ?? mix(work, floor, light ? 0.4 : 0.3);
   const node = more.node ?? (light ? mix(work, floor, 0.3) : mix(work, style.text, 0.025));
-  const surfaces = [floor, nav, work, head, field, canvas, node];
+  const surfaces = [floor, nav, work, head, field, canvas, node, ...behind];
   const text = readable(style.text, (tried) => [...surfaces, ...tintedOf(surfaces, tried)], RATIOS.text, light ? BLACK : WHITE);
   const secondary = readable(more.secondary ?? mix(text, style.muted, 0.45), surfaces, RATIOS.secondary, text);
   const tinted = tintedOf(surfaces, text);
@@ -125,13 +129,13 @@ export function themeColors(style: CustomStyle): ThemeColors {
   const tones = Object.fromEntries(TONE_KEYS.map((key) => {
     const wanted = more[key] ?? base[key];
     const softOf = (tone: string) => mix(work, tone, light ? 0.1 : 0.16);
-    const tone = readable(wanted, (tried) => [work, nav, field, softOf(tried), ...badgesOf([work, nav, field, node], tried)], RATIOS.tone, text);
+    const tone = readable(wanted, (tried) => [work, nav, field, ...behind, softOf(tried), ...badgesOf([work, nav, field, node, ...behind], tried)], RATIOS.tone, text);
     return [key, { tone, soft: softOf(tone) }];
   })) as ThemeColors['tones'];
   const hues = light ? LIGHT_PROVIDERS : DARK_PROVIDERS;
-  const providers = Object.fromEntries(PROVIDER_HUES.map((cli) => [cli, readable(hues[cli], (tried) => [work, nav, field, node, ...badgesOf([work, nav, node], tried)], RATIOS.tone, text)])) as ThemeColors['providers'];
+  const providers = Object.fromEntries(PROVIDER_HUES.map((cli) => [cli, readable(hues[cli], (tried) => [work, nav, field, node, ...behind, ...badgesOf([work, nav, node, ...behind], tried)], RATIOS.tone, text)])) as ThemeColors['providers'];
   const accountHues = light ? LIGHT_ACCOUNTS : DARK_ACCOUNTS;
-  const accounts = Object.fromEntries(ACCOUNT_COLORS.map((color) => [color, readable(accountHues[color], [work, nav, field, node], RATIOS.tone, text)])) as ThemeColors['accounts'];
+  const accounts = Object.fromEntries(ACCOUNT_COLORS.map((color) => [color, readable(accountHues[color], [work, nav, field, node, ...behind], RATIOS.tone, text)])) as ThemeColors['accounts'];
   return { accounts, light, floor, nav, work, head, field, canvas, node, border: style.border, line: mix(style.border, text, light ? 0.06 : 0.1), text, secondary, muted, faint, accent: style.accent, accentText, focus: more.focus ?? style.accent, tones, providers };
 }
 
@@ -146,8 +150,8 @@ export function shownColors(style: CustomStyle): Record<MoreStyleKey, string> {
   };
 }
 
-export function themeVariables(style: CustomStyle): Record<string, string> {
-  const c = themeColors(style);
+export function themeVariables(style: CustomStyle, behind: string[] = []): Record<string, string> {
+  const c = themeColors(style, behind);
   const t = c.tones;
   const shade = c.light ? '24 24 27' : '0 0 0';
   return {

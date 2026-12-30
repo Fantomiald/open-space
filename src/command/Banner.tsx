@@ -1,5 +1,6 @@
 import { type KeyboardEvent, type PointerEvent, useEffect, useRef } from 'react';
 import type { Banner as Kind } from '../../shared/app-preferences.ts';
+import type { ModInfo } from '../../shared/mods.ts';
 import { t } from '../i18n/index.ts';
 import { type Stillness, watchStillness } from '../lib/motion.ts';
 import { writePreference } from '../lib/preferences.ts';
@@ -8,6 +9,7 @@ import { Aquarium } from './Aquarium.tsx';
 import { hourOf } from './daylight.ts';
 import type { BannerScene } from './scenes/grid.ts';
 import { KiteScene } from './scenes/kite.ts';
+import { useModPage } from './useModPage.tsx';
 import { createScene, fit, KITE_BEST, type PaintedBanner, show } from './scenes/paint.ts';
 
 const SLOW_MS = 1000 / 24;
@@ -99,6 +101,12 @@ function Painted({ kind }: { kind: PaintedBanner }) {
   );
 }
 
-export function Banner({ kind }: { kind: Kind }) {
+function ModStrip({ mod }: { mod: ModInfo }) {
+  const { page, question } = useModPage(mod, true);
+  return <div className="cp-aquarium" data-mod role="group" aria-label={mod.name}>{page}{question}</div>;
+}
+
+export function Banner({ kind, mod }: { kind: Kind; mod?: ModInfo }) {
+  if (mod) return <ModStrip key={mod.id} mod={mod} />;
   return kind === 'aquarium' ? <Aquarium /> : <Painted key={kind} kind={kind} />;
 }

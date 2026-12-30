@@ -333,7 +333,7 @@ fn empty(app: &Snowkite) -> El {
     let icon = row().size(40.0, 40.0).center().radius(sizes::RADIUS_MD).fill(c.node).box_shadow(edge(c.line)).child(icon);
     let said = text(said).font(sizes::SMALL).color(c.text_muted).wrap().max_w(384.0).align(Align::Center);
     let card = col().w_full().px(25.0).py(57.0).gap(sizes::SPACE_2).items_center().radius(sizes::RADIUS_LG).border(1.0, c.border).box_shadow(shine(theme));
-    let card = card.linear_gradient(std::f32::consts::PI, theme.work_fill());
+    let card = app.look.pane(card, "dash-empty", theme.work_fill());
     let card = card
         .child(el().pb(sizes::SPACE_1).child(icon))
         .child(text(if current(app).is_some() { words.dashboards.empty } else { words.dashboards.none }).font(sizes::STRONG).color(c.text).role("heading"))
@@ -380,7 +380,8 @@ fn tile(app: &Snowkite, scene: &Scene, of: &Mod, at: &TileBox, cx: &mut Cx<Snowk
     let carried = scene.carried.as_ref().is_some_and(|(each, _)| each == id);
     let moves = !scene.narrow && edits(app);
     let inside = if of.draft { building(app, of) } else { windows::page(app, TILE, id, scene.shows(app, id), cx) };
-    let mut panel = col().w_full().h_full().padding(1.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.work).box_shadow(shine(theme));
+    let mut panel = col().w_full().h_full().padding(1.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).box_shadow(shine(theme));
+    panel = app.look.flat_pane(panel, &format!("tile-{id}"), c.work);
     panel = panel.border(1.0, c.border).child(title(app, of, moves, carried)).child(inside);
 
     let mut tile = placed(at).key(format!("tile-{id}")).role("region").label((words.dashboards.tile_label)(&of.name)).hover_group();

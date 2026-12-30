@@ -10,6 +10,7 @@ import type { AccountColor } from './account-colors.ts';
 import type { CustomStyle, SavedStyle } from './custom-style.ts';
 import type { AccountApi } from './api-accounts.ts';
 import type { Dashboard } from './dashboards.ts';
+import type { SavedWallpaper, WallpaperVersion } from './wallpapers.ts';
 import type { ListSections } from './list-sections.ts';
 import type { CodeRepo, TagRules } from './tag-rules.ts';
 import type { AgentRole, AutomataState } from './automata.ts';
@@ -937,6 +938,12 @@ export interface Preferences extends WorkerPreferences, AppPreferences {
   customStyles?: SavedStyle[];
   customStyleId?: string;
   styleOverrides?: Partial<Record<WindowStyle, CustomStyle>>;
+  wallpaper?: string;
+  wallpapers?: SavedWallpaper[];
+  wallpaperVersion?: WallpaperVersion;
+  panelOpacity?: number;
+  /** the mod shown in the banner; '' or none: the banner of `banner` */
+  bannerMod?: string;
   threadFont: ThreadFont;
   terminalThread: boolean;
   aquarium: boolean;
@@ -1097,7 +1104,7 @@ export const QUIET_TABS_DAYS = [0, 1, 7] as const;
 export const DEFAULT_LAYOUT_PREFERENCES: Pick<Preferences, 'sessionLayout' | 'tabsBySection' | 'quietTabs' | 'restoreTabs' | 'nextAfterAnswer'> = { sessionLayout: 'windows', tabsBySection: true, quietTabs: 0, restoreTabs: true, nextAfterAnswer: false };
 
 /** How the windows and the thread are dressed, whatever the room's theme: only a skin, every control stays (tokens.css, components.css). */
-export const WINDOW_STYLES = ['classic', 'light', 'terminal', 'catppuccin', 'dracula', 'tokyonight', 'nord', 'gruvbox', 'rosepine', 'nightowl', 'onedark', 'github', 'monokai', 'hacker', 'custom'] as const;
+export const WINDOW_STYLES = ['classic', 'light', 'githublight', 'latte', 'dawn', 'gruvboxlight', 'terminal', 'catppuccin', 'dracula', 'tokyonight', 'nord', 'gruvbox', 'rosepine', 'nightowl', 'onedark', 'github', 'monokai', 'hacker', 'custom'] as const;
 export type WindowStyle = (typeof WINDOW_STYLES)[number];
 export const THREAD_FONTS = ['ui', 'system', 'inter', 'jakarta', 'mono'] as const;
 export type ThreadFont = (typeof THREAD_FONTS)[number];
@@ -1363,7 +1370,8 @@ export type ClientMessage =
   /** the notes whose name or text holds `query`, case and accents aside */
   | { t: 'searchNotes'; query: string }
   /** a new mod (shared/mods.ts): its folder is made, and a session starts there with what the user asks it to be */
-  | { t: 'createMod'; text: string; background?: true }
+  | { t: 'createMod'; text: string; background?: true; banner?: true }
+  | { t: 'changeMod'; id: string; text: string }
   /** installs a mod of the catalogue (shared/mods.ts CatalogMod): a copy in the user's mods; `another`: one more, for another account */
   | { t: 'installMod'; entry: string; another?: true }
   /** brings a mod installed from the catalogue to the catalogue's version: its page is replaced, its data and settings stay */
@@ -1634,7 +1642,7 @@ type OwnMessage =
   | { t: 'modEnv'; id: string; env: Record<string, string> }
   /** a value a mod's page saved (null: none) */
   | { t: 'modStore'; id: string; name: string; value: unknown }
-  /** `files`: those that would change (null: they cannot come back, `why` says it) */
+  /** `files`: those that would change (null: they cannot come back, `why` says it); no `exchanges`: there is no going back at all */
   | { t: 'rewindPreview'; sessionId: string; before: number; exchanges: number; files: string[] | null; why?: string }
   /** `ref`: an error that refuses the request for a session of that id (SessionOptions.ref) */
   | { t: 'toast'; kind: 'info' | 'error'; text: string; ref?: string; /** what was typed for a session of a machine and did not reach it: back in its field */ back?: TypedText[] }

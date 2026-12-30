@@ -5,14 +5,20 @@ use std::ops::RangeInclusive;
 use rune::{Cursor, Drag, El, IntoPressHandler, Key, LiveRegion, Mods, Phase, ScrollSpec, Tx, TxHandler, col, el, row, text};
 
 use super::{Button, Tone, digits, icon_button};
-use crate::icons;
 use crate::theme::{Theme, sizes};
+use crate::{Snowkite, icons};
 use snowkite_core::words::t;
 
 /// A card on the ground of a page. Never a card in a card: inside, a `line` or a title sets things apart.
 pub fn card(theme: &Theme) -> El {
     let c = &theme.colors;
     col().w_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).linear_gradient(std::f32::consts::PI, theme.work_fill()).border(1.0, c.border)
+}
+
+/// The same, of a panel of the window: `key` is its own there.
+pub fn pane(app: &Snowkite, key: &str) -> El {
+    let theme = &app.look.theme;
+    app.look.pane(col().w_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).border(1.0, theme.colors.border), key, theme.work_fill())
 }
 
 /// A hairline from side to side.

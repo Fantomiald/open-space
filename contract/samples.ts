@@ -85,6 +85,7 @@ const fullPreferences: Full<Preferences> = {
   },
   timeFormat: '24h', timestamps: true, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'custom',
   customStyles: [{ id: 'mine', name: 'Mine', colors: { ...colors, more } }], customStyleId: 'mine', styleOverrides: { nord: { ...colors, more } },
+  wallpaper: 'halo', wallpapers: [{ id: '0123456789abcdef.png', name: 'Sea' }], wallpaperVersion: 'dark', panelOpacity: 60, bannerMod: 'sales',
   threadFont: 'inter', terminalThread: false, aquarium: true, idleCompact: 30, isolate: 'always', accountsBrowser: 'shared', keptSites: ['example.com'],
   accountFallback: true, automataAccount: 'main', defaultAccount: 'work',
   dashboards: [{ id: 'board-1', name: 'Numbers', tiles: [{ mod: 'sales', x: 0, y: 0, w: 2, h: 3 }] }],
@@ -525,7 +526,8 @@ const client = {
   renameNote: [{ t: 'renameNote', name: 'ideas.md', newName: 'plans.md' }],
   deleteNote: [{ t: 'deleteNote', name: 'plans.md' }],
   searchNotes: [{ t: 'searchNotes', query: 'plan' }],
-  createMod: [{ t: 'createMod', text: 'Show the sales.', background: true }, { t: 'createMod', text: 'Show the sales.' }],
+  createMod: [{ t: 'createMod', text: 'Show the sales.', background: true, banner: true }, { t: 'createMod', text: 'Show the sales.' }],
+  changeMod: [{ t: 'changeMod', id: 'sales', text: 'Bigger.' }],
   deleteMod: [{ t: 'deleteMod', id: 'sales' }],
   modSeen: [{ t: 'modSeen', id: 'sales' }],
   configureMod: [
@@ -724,7 +726,7 @@ const browserState = {
 const mod = {
   name: 'Sales', description: 'Today', icon: 'chart' as const, width: 380, height: 320, draft: false, refresh: 300, env: [{ name: 'API_KEY', label: 'The key', url: 'https://example.com/keys', example: 'sk-123', plain: true as const }], trigger: triggerId,
   pipeline: teamId, refreshTrigger: triggerId, id: 'sales', folder: '/home/sam/.open-space/mods/sales', url: 'http://sales.localhost:4849/', version: 3, unread: true, dataAt: at, envSet: ['API_KEY'],
-  logo: 'github', catalog: { id: 'sales', version: 2 }, connection: 'jira' as const, addedAt: at, opened: true, uses: 'gh', connected: true,
+  logo: 'github', catalog: { id: 'sales', version: 2 }, connection: 'jira' as const, banner: true as const, addedAt: at, opened: true, uses: 'gh', connected: true,
   making: { request: 'Today’s sales', at, written: false }, madeIn: 40_000,
 };
 /** a mod Snowkite ships, told once at the start */

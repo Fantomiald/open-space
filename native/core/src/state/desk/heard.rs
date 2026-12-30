@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use super::super::layout::docking::{mod_of_slot, mod_slot};
 use super::super::layout::stack::{self, FOCUS_TILING as TILING};
 use super::tabs::standing_in;
-use super::{Change, Click, Desk, PanelView, SearchResults, ToastKind, TrustRequest, saved_layout};
+use super::{Change, Click, Desk, PanelView, SearchResults, Studio, ToastKind, TrustRequest, saved_layout};
 use crate::protocol::{ClientMessage, LogLevel, Message, Mod, Preferences, Session, SessionState, TypedText};
 use crate::rules::app_preferences::{AppPreferences, News, wants_news};
 use crate::rules::list_sections::place_session;
@@ -148,6 +148,9 @@ impl Click<'_> {
                     self.changed(Change::Mods);
                 } else if self.desk.ui.mods_asked > 0 {
                     self.desk.ui.mods_asked -= 1;
+                    if self.desk.ui.studio == Some(Studio::Sent) {
+                        self.desk.ui.studio = Some(Studio::On(id.clone()));
+                    }
                     self.desk.ui.mods_in_making.push(id.clone());
                     self.changed(Change::Mods);
                 } else {
@@ -159,7 +162,16 @@ impl Click<'_> {
                 for id in making {
                     match mods.iter().find(|found| found.id == id) {
                         Some(found) if found.draft => self.desk.ui.mods_in_making.push(id),
-                        Some(found) => self.toast(ToastKind::Success, &(t().mods.ready)(&found.name)),
+                        Some(found) => {
+                            let ui = &mut self.desk.ui;
+                            let watched = ui.studio == Some(Studio::On(id));
+                            if found.banner && !watched {
+                                ui.banner_ready = Some(found.id.clone());
+                            }
+                            if !found.banner || (ui.settings_open && !watched) {
+                                self.toast(ToastKind::Success, &(t().mods.ready)(&found.name));
+                            }
+                        }
                         None => {}
                     }
                 }
@@ -523,6 +535,9 @@ impl Click<'_> {
         if kind == ToastKind::Error {
             self.desk.ui.awaiting_new = false;
             self.desk.beside_of = None;
+            if self.desk.ui.studio == Some(Studio::Sent) {
+                self.desk.ui.studio = Some(Studio::Ask);
+            }
             // what was asked of the mods did not happen
             if !std::mem::take(&mut self.desk.ui.mods_installing).is_empty() | (std::mem::take(&mut self.desk.ui.mods_asked) > 0) {
                 self.changed(Change::Mods);

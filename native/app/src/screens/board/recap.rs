@@ -308,15 +308,16 @@ pub fn page(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
 }
 
 impl Page<'_> {
-    fn surface(&self) -> El {
+    fn surface(&self, key: &str) -> El {
         let c = &self.theme.colors;
-        col().w_full().min_w(0.0).min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.work).border(1.0, c.border)
+        let card = col().w_full().min_w(0.0).min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).border(1.0, c.border);
+        self.app.look.flat_pane(card, key, c.work)
     }
 
     fn nothing(&self, quiet: usize, cx: &mut Cx<Snowkite>) -> El {
         let words = &t().recap;
         let said = if quiet > 0 { format!("{} {}.", words.empty_text, (words.quiet)(quiet as f64)) } else { words.empty_text.to_owned() };
-        self.surface().grow(1.0).center().padding(24.0).child(empty_in_halo(self.app, "recap-none", icons::check(), words.empty, Some(&said), false, cx))
+        self.surface("recap-none").grow(1.0).center().padding(24.0).child(empty_in_halo(self.app, "recap-none", icons::check(), words.empty, Some(&said), false, cx))
     }
 
     fn cards(&self, recap: &recap::Recap, narrow: bool) -> El {
@@ -392,7 +393,7 @@ impl Page<'_> {
             let line = row().w_full().min_h(44.0).px(16.0).py(8.0).gap(10.0).items_center().border_sides([1.0, 0.0, 0.0, 0.0], c.tint_2);
             line.child(icons::sized(icons::automaton(), sizes::ICON_SM).color(c.text_muted)).child(text(foot).font(sizes::SMALL).color(c.text_muted).wrap().shrink())
         });
-        self.surface().key(format!("recap-{kind}")).child(head.child(said).children(action)).child(list).children(foot)
+        self.surface(&format!("recap-{kind}")).key(format!("recap-{kind}")).child(head.child(said).children(action)).child(list).children(foot)
     }
 
     fn time(&self, words: String) -> El {

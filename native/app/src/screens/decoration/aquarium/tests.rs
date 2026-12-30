@@ -251,3 +251,19 @@ fn it_says_nothing_and_takes_no_focus() {
     tell(&mut with, &json!({ "aquarium": false }));
     assert_eq!(said, names(&with));
 }
+
+#[test]
+fn a_mod_takes_its_place_once_it_is_written() {
+    let mut window = window();
+    let groups = |window: &Window| window.names("group");
+    let mods = |draft: bool| json!({ "t": "mods", "mods": [{ "id": "bows", "name": "Bows", "icon": "heart", "url": "http://demo.localhost:1/", "version": 1, "draft": draft }] });
+    window.hears(&mods(true));
+    tell(&mut window, &json!({ "aquarium": true, "bannerMod": "bows" }));
+    assert!(!groups(&window).contains(&"Bows".to_owned()) && window.rt.presented("aquarium").is_some());
+    window.hears(&mods(false));
+    run(&mut window.rt, 0.5);
+    assert!(groups(&window).contains(&"Bows".to_owned()) && window.rt.presented("aquarium").is_none());
+    window.hears(&json!({ "t": "mods", "mods": [] }));
+    run(&mut window.rt, 0.5);
+    assert!(window.rt.presented("aquarium").is_some(), "the scene is back once the mod is deleted");
+}

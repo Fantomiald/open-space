@@ -455,6 +455,7 @@ fn drawn(view: fn(&Snowkite, &mut Cx<Snowkite>) -> El, app: &Snowkite, cx: &mut 
         .on_paste(pasted)
         .on_drop_hover_within(files_over)
         .on_window_focus(screens::browser::window_focus)
+        .child(app.look.floor())
         .child(body);
     for place in PLACES {
         if let Some(over) = (place.overlay)(app, cx) {

@@ -243,6 +243,18 @@ fn files_that_cannot_come_back_say_why_and_the_conversation_still_goes_back() {
     assert_eq!(sent(&messages, "rewind"), [json!({ "t": "rewind", "sessionId": "a", "before": 4, "files": false })]);
 }
 
+#[test]
+fn a_message_there_is_no_going_back_to_says_why_and_offers_nothing() {
+    let (mut rt, _messages) = window();
+    right_click(&mut rt, "row-3");
+    tap(&mut rt, BACK);
+    assert!(drawn(&rt, "rewind-talk"));
+    preview(&mut rt, json!({ "exchanges": 0, "files": null, "why": "The conversation was summarised after this message." }));
+    let said = tree(&mut rt);
+    assert!(said.contains("The conversation was summarised after this message.") && !said.contains("Reading what changed…"), "{said}");
+    assert!(!drawn(&rt, "rewind-both") && !drawn(&rt, "rewind-talk"));
+}
+
 /// Escape twice, close enough to be one gesture.
 fn press_quickly(rt: &mut Window) {
     for _ in 0..2 {

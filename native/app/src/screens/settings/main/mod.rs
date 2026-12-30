@@ -12,9 +12,11 @@ mod frame;
 mod logs;
 pub mod look;
 mod rows;
+mod studio;
 mod style;
 #[cfg(test)]
 mod tests;
+mod wallpaper;
 
 use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx};
 use rune_kit::headless::Hsv;
@@ -30,6 +32,7 @@ use crate::kit::{Copied, Typed};
 use crate::theme::Theme;
 use crate::{Place, Snowkite};
 
+pub use banner::pressed as banner_pressed;
 use draft::Draft;
 
 /// How long a row stays lit before it fades, in seconds.
@@ -40,6 +43,10 @@ pub struct Settings {
     /// none until the settings were opened; kept after they close while it is not saved
     draft: Option<Draft>,
     pub(super) fields: Fields,
+    wallpaper: wallpaper::Adding,
+    studio: studio::Typing,
+    /// the theme last chosen could not be read
+    unread_theme: bool,
     /// the section and the row shown, none while closed
     shown: Option<(SettingsSection, Option<String>)>,
     /// on a narrow window: a section, in place of the menu
@@ -309,6 +316,10 @@ pub(super) fn close(app: &mut Snowkite, tx: &mut Tx) {
     app.act(tx, |desk| desk.open_settings(false, None, None));
 }
 
+pub fn open_studio(app: &mut Snowkite, id: &str, tx: &mut Tx) {
+    studio::open(app, Some(desk::Studio::On(id.to_owned())), tx);
+}
+
 /// Shows a section from its top, out of the search.
 pub(super) fn go_to(app: &mut Snowkite, section: SettingsSection, tx: &mut Tx) {
     app.settings.fields.query.clear();
@@ -342,12 +353,17 @@ fn covered(app: &Snowkite) -> bool {
         || ui.trust.is_some()
         || ui.branches_for.is_some()
         || ui.board_open
+        || ui.studio.is_some()
 }
 
 impl Place for Settings {
     /// In place of the sessions, below the header.
     fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         frame::view(app, cx)
+    }
+
+    fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
+        studio::view(app, cx)
     }
 
     fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
@@ -377,8 +393,9 @@ impl Place for Settings {
     }
 
     fn poll(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
+        let added = wallpaper::poll(app, tx) | (tx.window_key().is_none_or(|key| key == crate::MAIN) && studio::poll(app, tx));
         let fields = &mut app.settings.fields;
-        let mut changed = fields.copied.poll(now) | fields.copied_ngrok.poll(now) | fields.copied_tunnel.poll(now);
+        let mut changed = added | fields.copied.poll(now) | fields.copied_ngrok.poll(now) | fields.copied_tunnel.poll(now);
         if app.settings.lit.as_ref().is_some_and(|(_, until)| tx.clock() >= *until) {
             app.settings.lit = None;
             changed = true;

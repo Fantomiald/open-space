@@ -321,17 +321,17 @@ fn signal(app: &Snowkite) -> Option<El> {
     Some(row().py(3.0).child(dot.role("img").label(words).help(words)))
 }
 
-fn card(key: &str, theme: &Theme) -> El {
-    let ground = theme.nav_fill();
-    col().key(key.to_owned()).w_full().padding(5.0).gap(2.0).items_center().radius(sizes::RADIUS_LG).linear_gradient(std::f32::consts::PI, ground).border(1.0, theme.colors.border)
+fn card(key: &str, app: &Snowkite) -> El {
+    let theme = &app.look.theme;
+    let card = col().key(key.to_owned()).w_full().padding(5.0).gap(2.0).items_center().radius(sizes::RADIUS_LG).border(1.0, theme.colors.border);
+    app.look.pane(card, key, theme.nav_fill())
 }
 
 /// The rail, 56 points wide and as tall as the window. `tools` (the search, the usage, the settings) are at its foot,
 /// always in sight: what is above scrolls when the window is too low.
 pub fn rail(app: &Snowkite, tools: Option<El>, cx: &mut Cx<Snowkite>) -> El {
     app.rail.width.set(f64::from(cx.window_width()));
-    let theme = &app.look.theme;
-    let top = card("rail-top", theme)
+    let top = card("rail-top", app)
         .min_h(0.0)
         .shrink()
         .scroll(ScrollSpec::default())
@@ -341,6 +341,6 @@ pub fn rail(app: &Snowkite, tools: Option<El>, cx: &mut Cx<Snowkite>) -> El {
         .children(mods::buttons(app))
         .children(shortcuts::buttons(app));
     let mut rail = col().w(WIDTH).h_full().pl(sizes::GAP).py(sizes::GAP).gap(sizes::GAP).child(top).child(el().grow(1.0));
-    rail = rail.children(tools.map(|tools| card("rail-foot", theme).child(tools)));
+    rail = rail.children(tools.map(|tools| card("rail-foot", app).child(tools)));
     if shortcuts::menu(app).entries.is_empty() { rail.key("rail-void") } else { context_menu_beside("rail-void", rail, Beside::FromKeys, shortcuts::menu) }
 }

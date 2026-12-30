@@ -189,6 +189,29 @@ impl SettingsSection {
     ];
 }
 
+/// Where a banner of the user's own is made (`src/command/BannerStudio.tsx`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Studio {
+    Ask,
+    /// asked for, its folder is not made yet
+    Sent,
+    On(String),
+}
+
+/// What was last asked of a banner already made.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BannerChange {
+    pub id: String,
+    pub text: String,
+    pub at: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModKind {
+    Window,
+    Banner,
+}
+
 /// A tagging rule being written from a session.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct RuleDraft {
@@ -310,6 +333,9 @@ pub struct Ui {
     /// a mod just made where the user asked for it, to be placed there
     pub made_here: Option<String>,
     pub mods_in_making: Vec<String>,
+    pub studio: Option<Studio>,
+    pub banner_ready: Option<String>,
+    pub banner_change: Option<BannerChange>,
     pub pip: Option<PipTarget>,
     /// the keys of the windows taken out: shown in their own window, not here
     pub out: Vec<String>,

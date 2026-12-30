@@ -454,6 +454,7 @@ pub struct Journal {
 
 pub struct Mods {
     pub request: fn(&str) -> String,
+    pub banner: fn(&str) -> String,
     pub change: fn(&str) -> String,
     pub mcp: ModsMcp,
     pub services: ModsServices,
@@ -870,6 +871,14 @@ pub struct TriggersMcp {
     pub no_start: &'static str,
     pub bad_shortcuts: &'static str,
     pub bad_rail_hidden: fn(&[String]) -> String,
+    pub bad_look: fn(&str) -> String,
+    pub unknown_style: fn(&[String]) -> String,
+    pub bad_colors: &'static str,
+    pub too_many_styles: fn(f64) -> String,
+    pub unknown_wallpaper: fn(&[String]) -> String,
+    pub bad_picture: &'static str,
+    pub too_many_wallpapers: fn(f64) -> String,
+    pub look_removed: &'static str,
     pub mac_not_confirmed: &'static str,
     pub mac_already_on: &'static str,
     pub mac_turning_on: fn(&[String]) -> String,

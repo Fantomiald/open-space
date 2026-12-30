@@ -281,6 +281,20 @@ async fn goes_back_in_the_conversation_alone_without_a_checkpoint() {
     .await;
 }
 
+/// a message there is no going back to is answered with the reason, not left without an answer
+#[tokio::test(flavor = "current_thread")]
+async fn says_why_there_is_no_going_back_to_a_message() {
+    crate::sessions::session::core::tests::local(async {
+        let talk = Talk::new(false).await;
+        let (manager, id) = (&talk.server.manager, talk.id.as_str());
+        talk.said(id, "one", "A1", "x\n").await;
+        let preview = manager.preview_rewind(id, 9999.0).await.unwrap();
+        assert_eq!((preview.exchanges, preview.files, preview.why), (0, None, Some(st().rewind.gone.to_owned())));
+        manager.shutdown().await;
+    })
+    .await;
+}
+
 /// asks again with another model, and goes from one answer to the other with their files
 #[tokio::test(flavor = "current_thread")]
 async fn asks_again_and_goes_from_one_answer_to_the_other() {

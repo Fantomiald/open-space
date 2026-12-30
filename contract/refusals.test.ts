@@ -21,6 +21,7 @@ const OUTSIDE = 'what lies outside the folder';
 const PICTURE = `${sha256(KEPT_IN)}.png`;
 const LINKED_OUT = `${sha256('a link')}.png`;
 const UPLOADED = `${sha256(KEPT_IN).slice(0, 16)}/kept.txt`;
+const WALLPAPER = `${sha256(KEPT_IN).slice(0, 16)}.png`;
 const BUNDLE = JSON.stringify({
   page: `${sha256(KEPT_IN)}.html`,
   files: { 'kept.png': PICTURE, 'out.png': LINKED_OUT, 'named.png': '../secret', 'mcp.png': '../mcp-key' },
@@ -34,12 +35,13 @@ async function full(t: TestContext) {
     prepare: ({ office, work }) => {
       const outside = path.join(office, 'outside.png');
       writeFileSync(outside, OUTSIDE);
-      for (const sub of ['attachments', `uploads/${sha256(KEPT_IN).slice(0, 16)}`, 'sounds', 'mods/hello', 'mods/other', 'mobile-updates/assets']) mkdirSync(path.join(office, sub), { recursive: true });
+      for (const sub of ['attachments', 'wallpapers', `uploads/${sha256(KEPT_IN).slice(0, 16)}`, 'sounds', 'mods/hello', 'mods/other', 'mobile-updates/assets']) mkdirSync(path.join(office, sub), { recursive: true });
       writeFileSync(path.join(office, 'attachments', PICTURE), KEPT_IN);
       writeFileSync(path.join(office, 'attachments', `${sha256(KEPT_IN)}.html`), KEPT_IN);
       writeFileSync(path.join(office, 'attachments', `${sha256(BUNDLE)}.bundle`), BUNDLE);
       symlinkSync(outside, path.join(office, 'attachments', LINKED_OUT));
       writeFileSync(path.join(office, 'uploads', UPLOADED), KEPT_IN);
+      writeFileSync(path.join(office, 'wallpapers', WALLPAPER), KEPT_IN);
       writeFileSync(path.join(office, 'sounds', 'error.wav'), KEPT_IN);
       symlinkSync(outside, path.join(office, 'sounds', 'out.wav'));
       for (const mod of ['hello', 'other']) {
@@ -66,7 +68,7 @@ function silent(server: Server, answer: Answer, what: string) {
 }
 
 /** What a browser holding the cookie is given, and nobody else. */
-const behindCookie = (id: string) => [`/attachments/${PICTURE}`, `/uploads/${UPLOADED}`, `/files/${id}/kept.png`, '/sw.js', '/manifest.webmanifest'];
+const behindCookie = (id: string) => [`/attachments/${PICTURE}`, `/uploads/${UPLOADED}`, `/files/${id}/kept.png`, `/wallpapers/${WALLPAPER}`, '/sw.js', '/manifest.webmanifest'];
 
 test('a request under another name than this computer is refused, whatever it holds', LIMIT, async (t) => {
   const { server, id } = await full(t);
@@ -233,7 +235,7 @@ test('a path never leaves its folder', LIMIT, async (t) => {
     assert.equal((await get(target)).text, KEPT_IN, target);
   }
   const up = ['..%2f', '..%2F..%2F', '..%2F..%2F..%2F', '%2e%2e%2f', '..%5c', '%252e%252e%252f'];
-  const starts = ['/attachments/', '/uploads/', `/uploads/${sha256(KEPT_IN).slice(0, 16)}/`, `/files/${id}/`, `${PAGE}/`, '/sounds/', '/mobile-updates/assets/'];
+  const starts = ['/attachments/', '/uploads/', '/wallpapers/', `/uploads/${sha256(KEPT_IN).slice(0, 16)}/`, `/files/${id}/`, `${PAGE}/`, '/sounds/', '/mobile-updates/assets/'];
   for (const folder of starts) {
     for (const way of up) {
       for (const file of ['secret', 'outside.png', 'mcp-key']) {

@@ -64,6 +64,12 @@ pub type Trash = Box<dyn Fn(PathBuf) -> LocalBoxFuture<'static, io::Result<Optio
 /// The connection a mod uses, by its id.
 pub type Uses = Box<dyn Fn(&str) -> Option<String>>;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModKind {
+    Window,
+    Banner,
+}
+
 /// What hears that the list changed.
 pub type OnChange = Box<dyn Fn(&[ModInfo])>;
 
@@ -455,7 +461,7 @@ impl Mods {
     }
 
     /// The folder of a new mod asked for with `request`, with a manifest and the starter page: its session fills it.
-    pub fn create(&self, request: &str) -> io::Result<ModInfo> {
+    pub fn create(&self, request: &str, kind: ModKind) -> io::Result<ModInfo> {
         let ModsOptions { folder, kit_dir, .. } = &self.options;
         // read first: without it no half made mod is left behind
         let starter = fs::read(kit_dir.join(STARTER))?;
@@ -463,7 +469,10 @@ impl Mods {
         let id = mod_id_for(request, &taken);
         let own = folder.join(&id);
         make_private(&own, false)?;
-        let manifest = serde_json::json!({ "name": id, "description": "", "icon": "puzzle", "width": 380, "height": 320, "draft": true });
+        let mut manifest = serde_json::json!({ "name": id, "description": "", "icon": "puzzle", "width": 380, "height": 320, "draft": true });
+        if kind == ModKind::Banner {
+            manifest["banner"] = Value::Bool(true);
+        }
         fs::write(own.join("mod.json"), format!("{}\n", json::stringify_pretty(&manifest)))?;
         fs::write(own.join("index.html"), starter)?;
         let asked = serde_json::json!({ "request": request, "at": Num(millis(Ok(SystemTime::now())).floor()) });
