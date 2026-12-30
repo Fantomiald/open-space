@@ -81,7 +81,7 @@ fn launch_of(provider: &str, mode: PermissionMode) -> AgentSessionLaunch {
             name: "Ada".to_owned(),
             ..LaunchOptions::default()
         },
-        acp: AcpLaunch { provider: provider.to_owned(), conversation: None, on_conversation: Rc::new(|_| {}), history: None },
+        acp: AcpLaunch { provider: provider.to_owned(), conversation: None, fork: false, on_conversation: Rc::new(|_| {}), history: None },
         system_prompt: "You are Ada.".to_owned(),
         open_space_url: None,
         options: Default::default(),
@@ -169,7 +169,7 @@ impl Run {
     }
 
     fn deny(&self, request: &Value) {
-        self.handle.answer_permission(request["request_id"].as_str().unwrap(), PermissionAnswer::Deny);
+        self.handle.answer_permission(request["request_id"].as_str().unwrap(), PermissionAnswer::Deny { reason: None });
     }
 
     /// Refuses every request as it comes, until the turn ends.

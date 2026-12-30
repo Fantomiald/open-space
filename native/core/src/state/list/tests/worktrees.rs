@@ -45,19 +45,15 @@ fn counts_the_sessions_of_the_main_checkout() {
 
 /// offers it when the folder is taken (checked), always when asked, and checked off when told never
 #[test]
-fn offers_isolation_when_the_folder_is_taken() {
-    let offer = |mode, branch: Option<&str>, taken| {
-        let repo = branch.map(repo);
-        let offer = isolation_offer(&mode, repo.as_ref(), taken);
-        (offer.shown, offer.checked)
-    };
-    assert_eq!(offer(Isolate::Busy, Some("main"), 0), (false, false));
-    assert_eq!(offer(Isolate::Busy, Some("main"), 1), (true, true));
-    assert_eq!(offer(Isolate::Always, Some("main"), 0), (true, true));
-    assert_eq!(offer(Isolate::Never, Some("main"), 2), (true, false));
-    assert_eq!(offer(Isolate::from("ask"), Some("main"), 2), (true, false), "a word this window does not know ticks nothing");
-    assert_eq!(offer(Isolate::Busy, None, 2), (false, false));
-    assert_eq!(offer(Isolate::Always, Some(""), 2), (false, false), "a detached checkout has no base");
+fn starts_apart_when_the_folder_is_taken() {
+    let starts = |mode, branch: Option<&str>, taken| starts_isolated(&mode, branch.map(repo).as_ref(), taken);
+    assert!(!starts(Isolate::Busy, Some("main"), 0));
+    assert!(starts(Isolate::Busy, Some("main"), 1));
+    assert!(starts(Isolate::Always, Some("main"), 0));
+    assert!(!starts(Isolate::Never, Some("main"), 2));
+    assert!(!starts(Isolate::from("ask"), Some("main"), 2), "a word this window does not know isolates nothing");
+    assert!(!starts(Isolate::Busy, None, 2));
+    assert!(!starts(Isolate::Always, Some(""), 2), "a detached checkout has no base");
 }
 
 fn isolated(state: &str, more: Value) -> Session {

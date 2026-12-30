@@ -5,8 +5,9 @@ export interface MessagePoint { fork: number | null; rewind: number | null }
 
 export function pointOf(items: readonly FeedItem[], id: number): MessagePoint {
   const at = items.findIndex((item) => item.id === id);
-  if (items[at]?.kind === 'user') return { fork: id, rewind: id };
-  const next = items.slice(at + 1).find((item) => item.kind === 'user')?.id ?? null;
+  const own = (item: FeedItem | undefined) => item?.kind === 'user' && !item.steered;
+  if (own(items[at])) return { fork: id, rewind: id };
+  const next = items.slice(at + 1).find(own)?.id ?? null;
   return { fork: next, rewind: next };
 }
 
@@ -17,8 +18,8 @@ export function answerOf(items: readonly FeedItem[], turnId: number): (FeedItem 
 }
 
 export function lastTurnOf(items: readonly FeedItem[]): number | null {
-  const last = items.findLast((item) => item.kind === 'user' || item.kind === 'turn');
+  const last = items.findLast((item) => (item.kind === 'user' && !item.steered) || item.kind === 'turn');
   return last?.kind === 'turn' ? last.id : null;
 }
 
-export const goesBack = (session: SessionInfo | undefined) => !!session && !session.team && providerCan(session.provider, 'duplicate') && (session.resumable || !!session.forkOf);
+export const goesBack = (session: SessionInfo | undefined) => !!session && !session.team && providerCan(session.provider, 'duplicate') && (session.provider ? session.turns > 0 || !!session.pendingHandoff || !!session.providerFork : session.resumable || !!session.forkOf);

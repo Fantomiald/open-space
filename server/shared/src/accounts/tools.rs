@@ -310,6 +310,11 @@ pub fn server_url(value: &Value) -> Option<String> {
     (web && bare).then(|| url.into())
 }
 
+/// The name of a header a key may go in (RFC 9110's token).
+pub fn is_header_name(name: &str) -> bool {
+    (1..=100).contains(&name.len()) && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte))
+}
+
 /// `^[a-f0-9]{16}$`
 pub fn is_connection_id(id: &str) -> bool {
     id.len() == 16 && id.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))

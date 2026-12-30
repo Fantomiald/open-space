@@ -15,7 +15,7 @@ use shared::accounts::browser::kept_sites_of;
 use shared::accounts::cache::cache_preferences;
 use shared::accounts::claude_settings::parse_claude_settings;
 use shared::accounts::mods::parse_rail_mods;
-use shared::accounts::providers::{BUILT_IN_CLIS, IMAGE_AGENTS, is_added_cli, is_worker_cli, provider_order};
+use shared::accounts::providers::{BUILT_IN_CLIS, IMAGE_AGENTS, account_base, is_added_cli, is_worker_cli, provider_order};
 use shared::accounts::tools::{NO_CONNECTION, is_connection_id, is_logo_picture, is_server_name};
 use shared::automation::automata::is_automata_folder;
 use shared::automation::triggers::hooks_address_of;
@@ -219,7 +219,12 @@ fn parse_agents(raw: &[Value]) -> Vec<AddedAgent> {
     let mut agents: Vec<AddedAgent> = Vec::new();
     for each in raw {
         let Some(id) = each["id"].as_str().filter(|id| is_added_cli(id)) else { continue };
-        let Some(command) = each["command"].as_str().filter(|command| !text::trim(command).is_empty() && text::len(command) <= MAX_CUSTOM_COMMAND) else { continue };
+        let command = each["command"].as_str().filter(|command| !text::trim(command).is_empty() && text::len(command) <= MAX_CUSTOM_COMMAND);
+        // another account of an agent runs that agent's program: a command beside it would run anything under its name
+        let account = account_base(id).is_some();
+        if command.is_none() && !account {
+            continue;
+        }
         if agents.iter().any(|agent| agent.id == id) {
             continue;
         }
@@ -227,7 +232,7 @@ fn parse_agents(raw: &[Value]) -> Vec<AddedAgent> {
         agents.push(AddedAgent {
             id: id.to_owned(),
             name: short(&name, MAX_CUSTOM_NAME),
-            command: Some(Secret::from(text::trim(command).to_owned())),
+            command: command.filter(|_| !account).map(|command| Secret::from(text::trim(command).to_owned())),
             on: each["on"] != Value::Bool(false),
             model: short(each["model"].as_str().unwrap_or_default(), MAX_WORKER_MODEL),
         });

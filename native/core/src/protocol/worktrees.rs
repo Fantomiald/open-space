@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-pub use shared::types::{BranchAction, ChecksState, Forge, PullRequestState, ReviewState, Ticket};
+pub use shared::types::{BranchAction, ChecksState, Forge, PullRequestState, ReviewState, StartPoints, Ticket};
 words!(SwitchOff { Merge = "merge", Keep = "keep", Discard = "discard" });
 words!(MergeStep { Asked = "asked", Failed = "failed" });
 
@@ -63,6 +63,8 @@ pub struct WorktreeInfo {
     pub status: Option<BranchStatus>,
     pub can_pr: Option<bool>,
     pub borrowed: Option<bool>,
+    pub own: Option<bool>,
+    pub setting_up: Option<bool>,
     pub merge: Option<Merge>,
 }
 
@@ -109,6 +111,21 @@ pub struct FolderRepo {
     pub branches: Vec<String>,
     pub dirty: u64,
     pub merged: u64,
+    pub project: Option<ProjectDefaults>,
+}
+
+/// What the new sessions of a project start on: the user's settings of it, then those its repository shares.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ProjectDefaults {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub permission_mode: Option<super::PermissionMode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub isolate: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

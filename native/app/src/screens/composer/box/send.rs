@@ -10,12 +10,13 @@ use std::time::{Duration, Instant};
 use rune::Tx;
 use serde_json::{Value, json};
 use snowkite_core::help::images::MAX_IMAGES;
-use snowkite_core::protocol::{ClientMessage, Secret, Session, SessionState};
+use snowkite_core::protocol::{ClientMessage, Secret, SendWhen, Session, SessionState};
 use snowkite_core::rules::js;
 use snowkite_core::rules::machines::machine_of;
 use snowkite_core::rules::providers::{Capability, provider_can};
 use snowkite_core::state::Kind;
 use snowkite_core::state::desk::{PanelView, ToastKind};
+use snowkite_core::state::list::labels::is_running;
 use snowkite_core::state::thread::commands::{OwnCommand, Tuning, aside_question, native_view, own_command, tuning};
 use snowkite_core::state::thread::quotes::with_quotes;
 use snowkite_core::words::t;
@@ -96,7 +97,25 @@ pub(super) fn tell(app: &mut Snowkite, message: &ClientMessage, tx: &mut Tx) -> 
     app.act(tx, |desk| desk.send(message))
 }
 
+pub(super) fn chooses(app: &Snowkite, session: &Session) -> bool {
+    let working = matches!(session.state, SessionState::Work | SessionState::Perm) && is_running(session);
+    working && ready(app, session) && own(app, session).is_none() && ask(app, session, app.message_box.text(&session.id)) == Ask::Message
+}
+
+pub(super) fn steers(app: &Snowkite, session: &Session) -> bool {
+    session.steers && !app.message_box.text(&session.id).trim_start().starts_with('/')
+}
+
 pub(super) fn submit(app: &mut Snowkite, id: &str, tx: &mut Tx) {
+    let when = session(app, id).filter(|session| busy(session)).map(|_| SendWhen::Steer);
+    deliver(app, id, when, tx);
+}
+
+pub(super) fn cut_in(app: &mut Snowkite, id: &str, tx: &mut Tx) {
+    deliver(app, id, Some(SendWhen::Cut), tx);
+}
+
+fn deliver(app: &mut Snowkite, id: &str, when: Option<SendWhen>, tx: &mut Tx) {
     let Some(session) = session(app, id).filter(|session| ready(app, session)).cloned() else { return };
     let text = app.message_box.text(id).to_owned();
     let provider = session.provider.as_deref();
@@ -124,7 +143,7 @@ pub(super) fn submit(app: &mut Snowkite, id: &str, tx: &mut Tx) {
                 tell(app, &tune(session_id, tuned), tx)
             } else {
                 let text = with_quotes(js::trim(&text), app.state.thread.quotes.of(id), false, &app.message_box.pictures(id));
-                send(app, &session, &text, tx);
+                send(app, &session, &text, when, tx);
                 return;
             }
         }
@@ -148,7 +167,7 @@ fn tune(session_id: String, tuned: Tuning) -> ClientMessage {
 }
 
 /// A message, with the files of the box. They stay when it could not leave.
-fn send(app: &mut Snowkite, session: &Session, text: &str, tx: &mut Tx) {
+fn send(app: &mut Snowkite, session: &Session, text: &str, when: Option<SendWhen>, tx: &mut Tx) {
     let id = &session.id;
     let (images, files) = app.message_box.draft(id).files.sent();
     // files that came back may be more than a message takes: the server would drop it without a word
@@ -161,8 +180,13 @@ fn send(app: &mut Snowkite, session: &Session, text: &str, tx: &mut Tx) {
         return;
     }
     let some = |empty: bool| (!empty).then_some(());
-    let message =
-        ClientMessage::Send { session_id: id.clone(), text: text.to_owned(), images: some(images.is_empty()).map(|()| images), files: some(files.is_empty()).map(|()| files) };
+    let message = ClientMessage::Send {
+        session_id: id.clone(),
+        text: text.to_owned(),
+        images: some(images.is_empty()).map(|()| images),
+        files: some(files.is_empty()).map(|()| files),
+        when,
+    };
     let alike = alike(app, id, text);
     if !tell(app, &message, tx) {
         return;
@@ -180,7 +204,7 @@ fn send(app: &mut Snowkite, session: &Session, text: &str, tx: &mut Tx) {
 /// when they could not leave, and the reason is said.
 pub fn reply(app: &mut Snowkite, id: &str, words: &str, tx: &mut Tx) -> bool {
     let alike = alike(app, id, words);
-    let message = ClientMessage::Send { session_id: id.to_owned(), text: words.to_owned(), images: None, files: None };
+    let message = ClientMessage::Send { session_id: id.to_owned(), text: words.to_owned(), images: None, files: None, when: None };
     let sent = tell(app, &message, tx);
     if sent {
         hold(app, id, words.to_owned(), vec![], alike, tx);

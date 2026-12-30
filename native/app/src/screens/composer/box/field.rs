@@ -1,5 +1,7 @@
 //! The field itself: its text, its colours, its hint.
 
+use std::borrow::Cow;
+
 use rune::{Color, Cursor, Cx, El, Family, KeyEvent, Span, TextEdit, TextHighlight, TextStyle, Tx, auto_grow, col, el, row, text, text_input};
 use snowkite_core::protocol::SessionState;
 use snowkite_core::rules::js;
@@ -37,25 +39,26 @@ pub(super) fn expected<'a>(app: &'a Snowkite, id: &str) -> Option<&'a str> {
     session.suggestion.as_deref().filter(|words| on && empty && idle && !words.is_empty() && provider_can(session.provider.as_deref(), Capability::Suggestions))
 }
 
-fn hint<'a>(app: &'a Snowkite, id: &str, shell: bool, cx: &Cx<Snowkite>) -> &'a str {
+fn hint<'a>(app: &'a Snowkite, id: &str, shell: bool, cx: &Cx<Snowkite>) -> Cow<'a, str> {
     let words = &t().composer.composer;
     if let Some((said, _)) = app.message_box.drafts.get(id).and_then(|draft| draft.said) {
-        return said;
+        return said.into();
     }
     let Some(session) = session(app, id) else {
-        return if is_run(app, id) { words.group_placeholder } else { words.placeholder };
+        return if is_run(app, id) { words.group_placeholder } else { words.placeholder }.into();
     };
     if let Some(expected) = expected(app, id) {
-        return expected;
+        return expected.into();
     }
-    match session.state {
+    let hint = match session.state {
         _ if shell => words.placeholder_shell,
         SessionState::Closed | SessionState::Done | SessionState::Error => words.placeholder_stopped,
         SessionState::Perm => words.placeholder_permission,
-        _ if send::busy(session) => words.placeholder_busy,
+        _ if send::busy(session) => return if session.steers { words.placeholder_busy.into() } else { (words.placeholder_queue)(&above::agent_of(app, session)).into() },
         _ if above::compact(app, id, cx) => words.placeholder_short,
         _ => words.placeholder,
-    }
+    };
+    hint.into()
 }
 
 /// A field for a message with this id's draft, that does `submit` on Enter: the box of a conversation, and where a
@@ -131,7 +134,11 @@ pub fn field(app: &Snowkite, id: &str, submit: fn(&mut Snowkite, &str, &mut Tx),
             submit(app, &keyed, tx);
             return true;
         }
-        offers::key(app, &keyed, event, tx)
+        if super::cuts(app, &keyed, event) {
+            send::cut_in(app, &keyed, tx);
+            return true;
+        }
+        offers::key(app, &keyed, event, tx) || super::go_through(app, &keyed, event, tx)
     };
     col().w_full().on_key_preview(keys).child(over(id)).child(row().w_full().children(prompt).child(body))
 }

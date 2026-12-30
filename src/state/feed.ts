@@ -12,14 +12,14 @@ export interface ImageRun { by: WorkerCli; drawing: boolean; failures: ImageFail
 /** `agent`: the sub-agent that said or did it (its id), null for the session's own agent; `author` is its name. */
 export type FeedItem =
   /** images: the pictures sent with the message, by name under /attachments/ */
-  | { id: number; kind: 'user'; at: number; text: string; images: string[]; files: UploadedFile[] }
+  | { id: number; kind: 'user'; at: number; text: string; images: string[]; files: UploadedFile[]; steered?: true }
   | { id: number; kind: 'assistant'; at: number; text: string; author: string | null; agent: string | null; /** said by Codex or Gemini, in a session that runs on it */ provider?: WorkerCli }
   /** `diff`: what an Edit, MultiEdit or Write call changed in its file; `output`: what another call gave back */
   | { id: number; kind: 'tool'; at: number; tool: string; detail: string; author: string | null; agent: string | null; ok: boolean | null; callId: string; diff?: FileDiff; output?: ToolOutput; quiet?: true; asked?: true }
   /** `image`: an external agent drawing a picture (the generate_image tool), shown in its place until the picture comes */
   | { id: number; kind: 'subagent'; at: number; agentId: string; name: string; task: string; prompt: string; status: 'working' | 'done' | 'failed'; report: string; image?: ImageRun }
   /** question: an AskUserQuestion call (allowed = answered) */
-  | { id: number; kind: 'permission'; at: number; requestId: string; callId?: string; tool: string; detail: string; author: string | null; agent: string | null; question: boolean; status: 'pending' | 'allowed' | 'denied' | 'cancelled' }
+  | { id: number; kind: 'permission'; at: number; requestId: string; callId?: string; tool: string; detail: string; author: string | null; agent: string | null; question: boolean; status: 'pending' | 'allowed' | 'denied' | 'cancelled'; reason?: string }
   /** a message from another Claude Code session (`from`: its name) */
   | { id: number; kind: 'peer'; at: number; from: string; text: string; subagent: { agentId: string; name: string } | null }
   /** `startId`: the first item of the turn, which picks its word (see turnWord) */
@@ -59,7 +59,7 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
     if (!turnFirst && ev.k !== 'state' && ev.k !== 'init' && ev.k !== 'shell' && ev.k !== 'shell_done') turnFirst = seq;
     switch (ev.k) {
       // the thread handed to another provider (server/coding/src/agents/specs/handoff.rs): its note says so, the text is not the user's
-      case 'start': if (ev.sender) items.push({ id: seq, kind: 'peer', at, from: ev.sender.name, text: ev.text, subagent: null }); else if (!ev.handoff && !ev.quiet) items.push({ id: seq, kind: 'user', at, text: ev.text, images: ev.images ?? [], files: ev.files ?? [] }); turnStart = items.length; break;
+      case 'start': if (ev.sender) items.push({ id: seq, kind: 'peer', at, from: ev.sender.name, text: ev.text, subagent: null }); else if (!ev.handoff && !ev.quiet) items.push({ id: seq, kind: 'user', at, text: ev.text, images: ev.images ?? [], files: ev.files ?? [], ...(ev.steered ? { steered: true as const } : {}) }); turnStart = items.length; break;
       // older logs hold the sub-agents' hand-backs as messages from another session: their report is in their tab
       case 'peer': {
         if (isSubagentHandback(ev.text)) break;
@@ -130,6 +130,7 @@ export function buildFeed(events: readonly LoggedEvent[]): Feed {
       case 'ask_done': {
         const item = permissions.get(ev.requestId);
         if (item) item.status = ev.cancelled ? 'cancelled' : ev.allow ? 'allowed' : 'denied';
+        if (item && ev.reason) item.reason = ev.reason;
         if (item?.callId && ev.allow && !ev.cancelled) {
           asking.delete(item.callId);
           const call = tools.get(item.callId);

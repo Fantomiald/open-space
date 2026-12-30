@@ -76,9 +76,9 @@ pub async fn read_codex_details(home: PathBuf) -> WorkerDetails {
         let session = newest(&home.join("sessions"), 3);
         let usage = session.and_then(|session| parse_codex_limits(&tail(&session).unwrap_or_default()));
         let (limits, plan) = usage.map_or_else(Default::default, |usage| (usage.limits, usage.plan));
-        WorkerDetails { models, limits, plan: plan.filter(|plan| !plan.is_empty()), options: None }
+        WorkerDetails { models, limits, plan: plan.filter(|plan| !plan.is_empty()), options: None, sign_in: None }
     });
-    read.await.unwrap_or_else(|_| WorkerDetails { models: Vec::new(), limits: Vec::new(), plan: None, options: None })
+    read.await.unwrap_or_else(|_| WorkerDetails { models: Vec::new(), limits: Vec::new(), plan: None, options: None, sign_in: None })
 }
 
 #[cfg(test)]
@@ -147,7 +147,7 @@ mod tests {
         assert_eq!(details.limits, [limit(3.0, 43200.0, 1000.0)]);
         assert_eq!(details.plan.as_deref(), Some("plus"));
         let missing = read_codex_details(home.path().join("missing")).await;
-        assert_eq!(missing, WorkerDetails { models: Vec::new(), limits: Vec::new(), plan: None, options: None });
+        assert_eq!(missing, WorkerDetails { models: Vec::new(), limits: Vec::new(), plan: None, options: None, sign_in: None });
     }
 
     #[tokio::test]

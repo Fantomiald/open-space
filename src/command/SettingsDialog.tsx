@@ -29,6 +29,7 @@ import { AccountsPanel } from './Accounts.tsx';
 import { AppUpdateAction } from './AppUpdateAction.tsx';
 import { BUILT_IN_CLIS } from '../../shared/providers.ts';
 import { AccountDialog } from './AccountDialog.tsx';
+import { NoticeBand } from './Notices.tsx';
 import { FoldersPicker, LANGUAGE_NAMES } from './PreferenceFields.tsx';
 import { SaveNote } from './SaveNote.tsx';
 import { Shortcuts } from './Shortcuts.tsx';
@@ -881,6 +882,7 @@ function SettingsEditor() {
         <div className="cp-settings__phone-bar">
           <button type="button" className="cp-icon-button" aria-label={words.close} title={words.close} onClick={close}><CloseIcon /></button>
           <h2>{t.settings.dialog.title}</h2>
+          <NoticeBand />
         </div>
         <label className="cp-settings__search">
           <SearchIcon />
@@ -920,6 +922,7 @@ function SettingsEditor() {
           <button type="button" className="cp-icon-button" aria-label={words.back} title={words.back} onClick={() => { setQuery(''); setStep('menu'); }}><ChevronLeftIcon /></button>
           <h2>{searching ? words.search : words.sections[section]}</h2>
           {!searching && section === 'accounts' && !limited && <button type="button" className="cp-icon-button cp-settings__add" aria-label={t.common.accounts.add} title={t.common.accounts.add} onClick={() => setAdding(true)}><PlusIcon /></button>}
+          <NoticeBand />
         </div>
         <div className="cp-settings__page">
           <header className="cp-settings__head">

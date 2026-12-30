@@ -144,7 +144,7 @@ fn agent(transport: Transport, cwd: &str, host: &Rc<Host>) -> AcpAgent {
 /// An agent that makes pictures.
 fn drawing(transport: Transport, cwd: &str, host: &Rc<Host>, images: Option<Images>) -> AcpAgent {
     let client = ClientInfo { name: CLIENT.0.to_owned(), version: CLIENT.1.to_owned() };
-    AcpAgent::new(transport, AgentSetup { cwd: PathBuf::from(cwd), client, images, host: host.clone() })
+    AcpAgent::new(transport, AgentSetup { cwd: PathBuf::from(cwd), client, images, usage: None, host: host.clone() })
 }
 
 async fn run<T>(test: impl Future<Output = T>) -> T {
@@ -594,7 +594,7 @@ async fn play_whole(fixture: &str) {
         let mcp_servers: Vec<McpServer> = serde_json::from_value(opening["mcpServers"].clone()).unwrap();
         let load = first("session/load").map(|params| params["sessionId"].as_str().unwrap().to_owned());
         let system_prompt = opening["systemPrompt"]["content"][0]["text"].as_str().map(str::to_owned);
-        session = agent.open(OpenOptions { mcp_servers, load, check_auth: checks_auth, system_prompt }).await.unwrap_or_else(|error| panic!("{fixture}: {error}"));
+        session = agent.open(OpenOptions { mcp_servers, load, fork: false, check_auth: checks_auth, system_prompt }).await.unwrap_or_else(|error| panic!("{fixture}: {error}"));
     }
     let mut opened = false;
     for (at, message) in out.iter().enumerate() {
@@ -912,3 +912,94 @@ async fn a_real_agent_says_whether_it_takes_pictures_and_writes_nothing_in_plan_
 
 // not carried: a task writes inside its folder only, and runs nothing that asks
 // because: what a run allows is the run driver's
+
+/// An agent that answers each request as `answers` says, and what it was asked.
+fn scripted(answers: impl Fn(&str) -> Value + 'static) -> (Transport, Rc<RefCell<Vec<Value>>>) {
+    let (ours, theirs) = tokio::io::duplex(1 << 16);
+    let (reader, writer) = tokio::io::split(ours);
+    let (heard, mut speaks) = tokio::io::split(theirs);
+    let asked = Rc::new(RefCell::new(Vec::new()));
+    let kept = asked.clone();
+    tokio::task::spawn_local(async move {
+        let mut lines = tokio::io::AsyncBufReadExt::lines(tokio::io::BufReader::new(heard));
+        while let Ok(Some(line)) = lines.next_line().await {
+            let message: Value = serde_json::from_str(&line).unwrap();
+            let mut answer = answers(message["method"].as_str().unwrap_or_default());
+            answer["jsonrpc"] = json!("2.0");
+            answer["id"] = message["id"].clone();
+            kept.borrow_mut().push(message);
+            let _ = tokio::io::AsyncWriteExt::write_all(&mut speaks, format!("{answer}\n").as_bytes()).await;
+        }
+    });
+    let gone = crate::agents::acp::transport::exited(std::future::pending());
+    (Transport { reader: Box::new(reader), writer: Box::new(writer), exited: gone, kill: Rc::new(|| {}), pid: None }, asked)
+}
+
+#[tokio::test]
+async fn goes_on_in_a_copy_of_a_conversation_and_never_in_it() {
+    run(async {
+        for (forks, refuses, methods, id) in [
+            (json!({}), false, vec!["initialize", "session/fork"], "copy"),
+            (json!({}), true, vec!["initialize", "session/fork", "session/new"], "new"),
+            (Value::Null, false, vec!["initialize", "session/new"], "new"),
+        ] {
+            let (transport, asked) = scripted(move |method| match method {
+                "initialize" => json!({ "result": { "agentCapabilities": { "loadSession": true, "sessionCapabilities": { "fork": forks } } } }),
+                "session/fork" if refuses => json!({ "error": { "code": -32603, "message": "no" } }),
+                "session/fork" => json!({ "result": { "sessionId": "copy" } }),
+                _ => json!({ "result": { "sessionId": "new" } }),
+            });
+            let session = agent(transport, "/w", &Rc::default()).open(OpenOptions { load: Some("theirs".into()), fork: true, ..OpenOptions::default() }).await.unwrap();
+            assert_eq!((session.session_id.as_str(), session.loaded), (id, id == "copy"));
+            let sent: Vec<String> = asked.borrow().iter().map(|message| message["method"].as_str().unwrap().to_owned()).collect();
+            assert_eq!(sent, methods, "never session/load");
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn gives_no_http_server_to_an_agent_that_says_it_takes_none() {
+    run(async {
+        let servers: Vec<McpServer> = serde_json::from_value(
+            json!([{ "type": "http", "name": "web", "url": "http://127.0.0.1:1/mcp", "headers": [] }, { "name": "run", "command": "x", "args": [], "env": [] }]),
+        )
+        .unwrap();
+        for (mcp, given, withheld) in [(json!({ "sse": true }), 1, vec!["web"]), (json!({ "http": true }), 2, vec![]), (Value::Null, 2, vec![])] {
+            let (transport, asked) = scripted(move |method| match method {
+                "initialize" => json!({ "result": { "agentCapabilities": { "mcpCapabilities": mcp } } }),
+                _ => json!({ "result": { "sessionId": "new" } }),
+            });
+            let agent = agent(transport, "/w", &Rc::default());
+            agent.open(OpenOptions { mcp_servers: servers.clone(), ..OpenOptions::default() }).await.unwrap();
+            assert_eq!(asked.borrow().last().unwrap()["params"]["mcpServers"].as_array().unwrap().len(), given);
+            assert_eq!(agent.withheld(), withheld);
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn asks_grok_for_its_usage_and_its_older_versions_by_their_own_name() {
+    run(async {
+        for (newer, asked_for) in [(true, 1), (false, 2)] {
+            let (transport, asked) = scripted(move |method| match method {
+                "initialize" => json!({ "result": {} }),
+                "_x.ai/account/usage" if newer => json!({ "result": { "period": "weekly", "usedPercent": 40, "resetsAtMs": 1000 } }),
+                "_x.ai/billing" => {
+                    json!({ "result": { "config": { "creditUsagePercent": 40, "currentPeriod": { "type": "BILLING_PERIOD_TYPE_WEEKLY", "end": "1970-01-01T00:00:01Z" } } } })
+                }
+                "session/new" => json!({ "result": { "sessionId": "new" } }),
+                _ => json!({ "error": { "code": -32601, "message": "Method not found" } }),
+            });
+            let host = Rc::new(Host::default());
+            let client = ClientInfo { name: CLIENT.0.to_owned(), version: CLIENT.1.to_owned() };
+            let agent = AcpAgent::new(transport, AgentSetup { cwd: PathBuf::from("/w"), client, images: None, usage: Some(UsageWay::Grok), host: host.clone() });
+            agent.open(OpenOptions::default()).await.unwrap();
+            agent.read_quota().await;
+            assert_eq!(host.quotas.borrow().concat(), [WorkerLimit { percent: Num(40.0), window_minutes: Num(10_080.0), resets_at: Num(1000.0) }]);
+            assert_eq!(asked.borrow().iter().filter(|message| message["method"].as_str().unwrap().starts_with("_x.ai")).count(), asked_for);
+        }
+    })
+    .await;
+}

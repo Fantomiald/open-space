@@ -136,13 +136,13 @@ fn read_object(file: &Path) -> Option<Json> {
 
 /// Makes `link` lead to `target`.
 #[cfg(unix)]
-fn link_to(target: &Path, link: &Path) -> io::Result<()> {
+pub fn link_to(target: &Path, link: &Path) -> io::Result<()> {
     std::os::unix::fs::symlink(target, link)
 }
 
 /// A junction for a folder, which needs no right, unlike a link. A link for a file.
 #[cfg(windows)]
-fn link_to(target: &Path, link: &Path) -> io::Result<()> {
+pub fn link_to(target: &Path, link: &Path) -> io::Result<()> {
     use std::os::windows::process::CommandExt;
 
     if !target.is_dir() {
@@ -159,7 +159,7 @@ fn link_to(target: &Path, link: &Path) -> io::Result<()> {
 }
 
 /// Removes a link, never what it points to.
-fn unlink(link: &Path) -> io::Result<()> {
+pub fn unlink(link: &Path) -> io::Result<()> {
     let removed = fs::remove_file(link);
     // a junction is a folder to Windows: remove_dir takes the junction alone
     #[cfg(windows)]

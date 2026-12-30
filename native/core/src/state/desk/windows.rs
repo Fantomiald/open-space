@@ -163,6 +163,7 @@ impl Click<'_> {
 
     /// A pipeline was launched: its lead opens, in a tab of its own that stays.
     pub fn open_launched(&mut self, lead: &str) {
+        self.close_launcher();
         if self.desk.tabbed() {
             self.open_tab(lead, true);
         } else {

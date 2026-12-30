@@ -17,14 +17,15 @@ use shared::lists::app_preferences::DEFAULT_BRANCH_PREFIX;
 use shared::types::{GeneratedPicture, PostPage, ProjectScripts, ResultInfo};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::future::ready;
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 
 use crate::tools::catalog::NamedTool;
 use futures_util::future::{LocalBoxFuture, Shared};
 use shared::types::{
-    AccountsBrowser, AddedAgent, AgentTurn, Aside, AttentionKind, ClaudeSettings, FolderCode, GitPending, LimitQuestion, ModelChoice, Quota, Record, Relay, SavedTag, SentFile,
-    ServerMessage, SessionInfo, SlashCommand, SpawnedPolicy, TeamTag, TriggerRestrict, TriggerTag, WorkerCli,
+    AccountsBrowser, AddedAgent, AgentTurn, Aside, AttentionKind, ClaudeSettings, FolderCode, GitPending, GitRemote, LimitQuestion, ModelChoice, Quota, Record, Relay, SavedTag,
+    SentFile, ServerMessage, SessionInfo, SlashCommand, SpawnedPolicy, TeamTag, TriggerRestrict, TriggerTag, WorkerCli,
 };
 use tokio::task::AbortHandle;
 
@@ -36,6 +37,9 @@ use crate::base::now_ms;
 use crate::claude::asides::{AsideRunner, AsideStop, ResultWriter, Tagger, Titler};
 use crate::claude::process::{CatalogProbe, ProcessFactory, ProcessHandle, ProcessHandlers, Ways};
 use crate::files::guard::trust::TrustedFolders;
+use crate::git::changes::starts::StartItems;
+use crate::git::worktrees::starts::PullStart;
+use crate::i18n::st;
 use crate::keys::secrets::SecretStore;
 use crate::scripts::shell::ShellRunner;
 use crate::sessions::checkpoints::Turns;
@@ -163,11 +167,28 @@ pub trait ManagerDeps {
     fn on_attention(&self, _kind: AttentionKind, _session: &SessionInfo) {}
     fn on_files(&self, _session_id: &str, _caption: &str, _files: &[SentFile], _result: Option<&ResultInfo>, _generated: Option<&GeneratedPicture>) {}
     fn on_page(&self, _session_id: &str, _page: PostPage) {}
+    /// whether a repository's remote may be asked what it has: its forge is on in the settings
+    fn may_fetch(&self, _remote: Option<&GitRemote>) -> bool {
+        false
+    }
+    /// the open pull requests and issues of a repository, on its forge
+    fn start_items(&self, _main_root: PathBuf) -> LocalBoxFuture<'static, Result<StartItems, String>> {
+        Box::pin(ready(Ok(Default::default())))
+    }
+    fn pull_start(&self, _main_root: PathBuf, _number: f64) -> LocalBoxFuture<'static, Result<PullStart, String>> {
+        Box::pin(ready(Err(st().forges.no_origin.to_owned())))
+    }
+    /// links the pull request a session was started on
+    fn link_pull(&self, _session_id: &str, _url: &str) {}
     fn on_subagent_left(&self, _session_id: &str, _kind: &str) {}
     /// a turn ended (before the list's own work on it)
     fn on_turn_end(&self, _session_id: &str, _how: TurnEnd) {}
     fn worktree_choices(&self) -> WorktreeChoices {
         WorktreeChoices::default()
+    }
+    /// The permission mode the user's sessions start in.
+    fn usual_mode(&self) -> shared::types::PermissionMode {
+        shared::types::PermissionMode::Manual
     }
     /// where Claude Code gives each conversation a folder of its own for its working files
     fn agents_folder(&self) -> Option<PathBuf> {
@@ -447,6 +468,8 @@ struct State {
     workers: Option<Rc<dyn SessionWorkers>>,
     trusted: TrustedFolders,
     conversation_tags: ConversationTags,
+    /// the setup scripts under way, by the root of their worktree
+    setups: HashMap<String, branches::Setup>,
 }
 
 /// A session's process to replace once it waits; `always`: even with the browsers it has, for what else it gets at

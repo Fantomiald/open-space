@@ -10,6 +10,7 @@ use snowkite_core::words::t;
 
 use super::{lines, send_sections, session};
 use crate::Snowkite;
+use crate::screens::pipelines::room;
 use crate::theme::sizes;
 
 const LONGEST: usize = 40;
@@ -18,7 +19,14 @@ const FIELD: &str = "list-name";
 #[derive(Debug, Clone, PartialEq)]
 pub enum Named {
     Session(String),
+    Run(String),
     Section(String),
+}
+
+impl Named {
+    fn longest(&self) -> usize {
+        if matches!(self, Self::Run(_)) { room::NAME_MAX } else { LONGEST }
+    }
 }
 
 /// What is typed is here and nowhere else: what the server says meanwhile does not touch it.
@@ -31,10 +39,11 @@ pub struct Naming {
 pub fn start(app: &mut Snowkite, of: Named, tx: &mut Tx) {
     let name = match &of {
         Named::Session(id) => session(app, id).map(|session| display_name(&session.name, session.title.as_deref()).to_owned()),
+        Named::Run(id) => room::run_name(app, id),
         Named::Section(id) => lines::sections(app).sections.into_iter().find(|section| &section.id == id).map(|section| section.name),
     };
     let Some(name) = name else { return };
-    app.sessions.naming = Naming { of: Some(of), edit: TextEdit::new(js::head(&name, LONGEST)) };
+    app.sessions.naming = Naming { edit: TextEdit::new(js::head(&name, of.longest())), of: Some(of) };
     tx.focus_when_shown(FIELD, true);
 }
 
@@ -55,6 +64,10 @@ fn save(app: &mut Snowkite, tx: &mut Tx) -> bool {
             }
             _ => true,
         },
+        Some(Named::Run(id)) => {
+            let same = typed.is_empty() || room::run_name(app, &id).is_none_or(|name| name == typed);
+            same || app.act(tx, |desk| desk.send(&ClientMessage::RenameTeamRun { run_id: id, name: typed }))
+        }
         Some(Named::Section(id)) => {
             let current = lines::sections(app);
             send_sections(app, &current, rename_section(&current, &id, &typed), tx)
@@ -68,6 +81,7 @@ fn save(app: &mut Snowkite, tx: &mut Tx) -> bool {
 
 pub fn field(app: &Snowkite, label: &str) -> El {
     let c = &app.look.theme.colors;
+    let longest = app.sessions.naming.of.as_ref().map_or(LONGEST, Named::longest);
     let field = TextField::input(&app.sessions.naming.edit, sizes::SMALL)
         .key(FIELD)
         .label(label)
@@ -88,7 +102,7 @@ pub fn field(app: &Snowkite, label: &str) -> El {
             tx.focus("list", true);
             true
         });
-    let input = field.build().color(c.text).no_focus_ring().select_all_on_focus(true).input_budget(InputBudget::utf16_user(LONGEST)).spellcheck(false);
+    let input = field.build().color(c.text).no_focus_ring().select_all_on_focus(true).input_budget(InputBudget::utf16_user(longest)).spellcheck(false);
     row().w_full().h(sizes::HEIGHT).px(12.0).items_center().radius(sizes::RADIUS_SM).fill(c.field).border(1.0, c.line).child(input.grow(1.0).min_w(0.0))
 }
 

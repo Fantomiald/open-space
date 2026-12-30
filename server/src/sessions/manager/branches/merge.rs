@@ -1,12 +1,13 @@
 //! A session's branch brought into its base, and the two other things asked from its card between turns.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use shared::types::{BranchNews, MergeProblem, MergeState, Num, OfficeEvent, WorktreeInfo};
 use tokio::task::spawn_local;
 
 use super::check_free;
+use crate::git::worktrees::starts::BaseRefs;
 use crate::git::worktrees::{Landing, branch_status, land_branch};
 use crate::i18n::{Merge, PullRequest, st};
 use crate::sessions::manager::SessionManager;
@@ -24,6 +25,7 @@ impl SessionManager {
         let (session, worktree) = self.isolated(id)?;
         check_free(&session)?;
         let status = branch_status(&PathBuf::from(&worktree.root), &worktree.base).await.map_err(|error| error.0)?;
+        let (tip, bases) = BaseRefs::of(Path::new(&worktree.root), &worktree.base).await.named();
         // read again: another click (another tab) may have asked meanwhile
         check_free(&session)?;
         let now = session.snapshot().worktree.filter(|now| now.root == worktree.root).ok_or_else(|| st().worktree.not_isolated.to_owned())?;
@@ -37,7 +39,7 @@ impl SessionManager {
         }
         let behind = status.behind;
         session.set_worktree(Some(WorktreeInfo { status: Some(status.clone()), merge: Some(MergeState::Asked { retried: false, then_off }), ..now.clone() }));
-        let prompt = (st().prompt.merge)(Merge { branch: &worktree.branch, base: &worktree.base, root: &worktree.root, main_root: &worktree.main_root });
+        let prompt = (st().prompt.merge)(Merge { branch: &worktree.branch, base: &worktree.base, tip: &tip, bases: &bases, root: &worktree.root, main_root: &worktree.main_root });
         if let Err(error) = session.instruct(&prompt, &(st().worktree.merge_bubble)(&worktree.base)) {
             session.set_worktree(Some(WorktreeInfo { status: Some(status), ..now }));
             return Err(error);
@@ -62,15 +64,18 @@ impl SessionManager {
     }
 
     async fn land(&self, session: Rc<Session>, worktree: WorktreeInfo, retried: bool, then_off: bool) {
+        self.stop_setup(&worktree.root).await;
+        let worktree = WorktreeInfo { setting_up: false, ..worktree };
         let landing =
             Landing { main_root: PathBuf::from(&worktree.main_root), worktree_root: PathBuf::from(&worktree.root), branch: worktree.branch.clone(), base: worktree.base.clone() };
         if let Err(problem) = land_branch(landing).await {
             session.finish_preparing(true);
             if problem == MergeProblem::Behind && !retried {
                 let status = branch_status(&PathBuf::from(&worktree.root), &worktree.base).await.ok();
+                let (tip, _) = BaseRefs::of(Path::new(&worktree.root), &worktree.base).await.named();
                 session.announce(moved(&worktree, status.map(|status| status.behind)));
                 session.set_worktree(Some(WorktreeInfo { merge: Some(MergeState::Asked { retried: true, then_off }), ..worktree.clone() }));
-                if session.instruct(&(st().prompt.catch_up)(&worktree.base), &(st().worktree.catch_up_bubble)(&worktree.base)).is_err() {
+                if session.instruct(&(st().prompt.catch_up)(&worktree.base, &tip), &(st().worktree.catch_up_bubble)(&worktree.base)).is_err() {
                     self.merge_failed(&session, worktree, problem, then_off);
                 }
                 return;

@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use rune::{Cursor, Cx, El, Shadow, TextEdit, TextStyle, Tx, col, el, row, text};
+use rune::{Cursor, Cx, El, Shadow, TextEdit, TextStyle, Tx, col, row, text};
 use rune_kit::headless;
 use snowkite_core::protocol::{ClientMessage, WorkerSignIn};
 use snowkite_core::rules::custom_command::{MAX_CUSTOM_COMMAND, parse_custom_command};
@@ -24,7 +24,7 @@ use crate::icons::marks::agent_logo;
 #[cfg(test)]
 use crate::kit::Dialog;
 use crate::kit::shown::{copy_button, copyable};
-use crate::kit::{Button, Field, Tone, ring};
+use crate::kit::{Button, Field, Tone, equal_cells, ring};
 use crate::screens::menus::Action;
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
@@ -142,10 +142,8 @@ pub fn grid(app: &Snowkite) -> El {
     let every = agent_offers(known, status, found, &offers.query.text);
     let count = every.len();
     let shown = if whole { every } else { few_offers(known, status, found) };
-    let lines = shown.chunks(2).enumerate().map(|(at, two)| {
-        let empty = (two.len() < 2).then(|| el().grow(1.0).flex_basis(0.0));
-        row().key(format!("offers-{at}")).w_full().gap(8.0).children(two.iter().map(|offer| tile(offer, theme))).children(empty)
-    });
+    let lines =
+        shown.chunks(2).enumerate().map(|(at, two)| row().key(format!("offers-{at}")).w_full().gap(8.0).children(equal_cells(two.iter().map(|offer| tile(offer, theme)), 2)));
     let all = (!whole).then(|| {
         let press = |app: &mut Snowkite, _: &mut Tx| app.agents.offers.all = true;
         Button::new("offer-all", (words.see_all)(count as f64)).tone(Tone::Quiet).on_press(press).build(theme)
@@ -168,7 +166,7 @@ fn tile(offer: &AgentOffer, theme: &Theme) -> El {
         OfferState::Here => (Some(tag(words.here, c.accent, c.accent_soft)), Some(words.here)),
         OfferState::Missing => (None, None),
     };
-    let body = row().key(format!("offer-{}", offer.cli)).grow(1.0).flex_basis(0.0).min_w(0.0).h(40.0).pl(8.0).pr(12.0).gap(8.0).items_center();
+    let body = row().key(format!("offer-{}", offer.cli)).min_w(0.0).h(40.0).pl(8.0).pr(12.0).gap(8.0).items_center();
     let body = body.radius(sizes::RADIUS_MD).fill(c.node).box_shadow(edge).hover_fill(c.tint_2).focus_fill(c.tint_2).cursor(Cursor::Pointer).child(logo);
     let body = body.child(text(offer.name.clone()).key("name").font(sizes::BODY).color(c.text).truncate().grow(1.0).min_w(0.0)).children(state);
     let body = match said {
@@ -188,10 +186,10 @@ fn tile(offer: &AgentOffer, theme: &Theme) -> El {
 }
 
 /// A line to copy, under what it does. `slot`: which of the two says it was copied.
-fn copied(app: &Snowkite, slot: usize, title: &str, line: &str) -> El {
+pub(super) fn copied(app: &Snowkite, slot: usize, title: &str, line: &str) -> El {
     let theme = &app.look.theme;
     let button = copy_button(&format!("offer-copy-{slot}"), line, &app.agents.copied[slot], move |app: &mut Snowkite| &mut app.agents.copied[slot]);
-    stack(8.0).child(muted(title, NOTE, theme)).child(copyable(line, false, button, theme))
+    stack(8.0).children((!title.is_empty()).then(|| muted(title, NOTE, theme))).child(copyable(line, false, button, theme))
 }
 
 /// One agent of the grid: how to install it, the button that adds it, or how it stands once it is in the list.

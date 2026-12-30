@@ -4,7 +4,7 @@
  * Control elsewhere; the key is one printable character in lower case (`+` included) or a name of NAMED_KEYS.
  */
 
-export const SHORTCUT_ACTIONS = ['search', 'openFile', 'searchFiles', 'settings', 'usage', 'terminal', 'threadSearch', 'newSession', 'quickSession', 'tagSession', 'nextWaiting', 'lastTab', 'dictate', 'windowLeft', 'windowRight', 'windowZoom'] as const;
+export const SHORTCUT_ACTIONS = ['search', 'openFile', 'searchFiles', 'settings', 'usage', 'terminal', 'threadSearch', 'newSession', 'quickSession', 'tagSession', 'nextWaiting', 'lastTab', 'dictate', 'windowLeft', 'windowRight', 'windowZoom', 'nextSession', 'previousSession', 'previousAsk', 'nextAsk', 'focusMessage', 'renameSession', 'pinSession', 'restSession', 'closeSession', 'changes', 'files', 'browser'] as const;
 export type ShortcutAction = (typeof SHORTCUT_ACTIONS)[number];
 export type Shortcuts = Record<ShortcutAction, string>;
 
@@ -25,6 +25,18 @@ export const DEFAULT_SHORTCUTS: Shortcuts = {
   windowLeft: 'Mod+Alt+ArrowLeft',
   windowRight: 'Mod+Alt+ArrowRight',
   windowZoom: 'Mod+Alt+ArrowUp',
+  nextSession: 'Mod+Shift+j',
+  previousSession: 'Mod+Shift+l',
+  previousAsk: 'Mod+Shift+ArrowUp',
+  nextAsk: 'Mod+Shift+ArrowDown',
+  focusMessage: 'Mod+i',
+  renameSession: 'F2',
+  pinSession: 'Mod+Shift+p',
+  restSession: 'Mod+Shift+y',
+  closeSession: 'Mod+Alt+w',
+  changes: 'Mod+Shift+g',
+  files: 'Mod+Shift+e',
+  browser: 'Mod+Shift+b',
 };
 
 /** The keys known by name, with how they are shown (Escape is known only to be refused: it belongs to the dialogs and the interrupt). */
@@ -116,7 +128,7 @@ export function parseShortcuts(raw: unknown): Partial<Shortcuts> {
 }
 
 /** These came after the others: a combo the user had already given elsewhere stays there, and they have none. */
-const LATECOMERS = ['nextWaiting', 'lastTab', 'dictate', 'openFile', 'searchFiles'] as const;
+const LATECOMERS = ['nextWaiting', 'lastTab', 'dictate', 'openFile', 'searchFiles', 'nextSession', 'previousSession', 'previousAsk', 'nextAsk', 'focusMessage', 'renameSession', 'pinSession', 'restSession', 'closeSession', 'changes', 'files', 'browser'] as const;
 
 /** Every action's combo: the user's own, the default for the others. */
 export function resolveShortcuts(overrides: Partial<Shortcuts> | undefined): Shortcuts {

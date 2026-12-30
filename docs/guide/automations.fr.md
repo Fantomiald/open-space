@@ -46,6 +46,14 @@ Tout ce que le mode et les règles ne couvrent pas attend ton accord, dans Snowk
 
 Si les réglages du dossier font tourner du code (hooks, serveurs MCP), le dossier doit avoir été approuvé une fois. Personne n'est là pour répondre à cette question quand un déclencheur part : le run échoue tant que tu n'as pas ouvert une session dans ce dossier depuis Snowkite pour l'approuver.
 
+## Où travaille chaque run
+
+**Session de chaque run**, sur le déclencheur, dit où travaillent ses runs :
+
+- **Nouvelle** (par défaut) : une session à elle, dans le dossier.
+- **Worktree** : une session sur sa propre branche. Quand le run dit avoir fini, le worktree est supprimé s'il ne contient rien ; sinon sa branche t'attend comme les autres. Le dossier doit être dans un dépôt git.
+- **La même** : la session du dernier run continue, avec sa conversation, un run à la fois. Ses plafonds repartent de zéro à chaque run. Si tu l'as éteinte, ou si tu as changé le dossier, l'agent, le rôle ou les droits du déclencheur, le run suivant en ouvre une nouvelle.
+
 ## Déclencheurs à heure fixe
 
 Snowkite regarde les horaires toutes les 20 secondes et lance chaque déclencheur qui correspond une fois par minute. Un run à la fois : tant que le précédent travaille ou attend ton accord, le lancement suivant est ignoré. Un run que tu lances toi-même (**Lancer maintenant**, `/run` sur Telegram) part toujours, à côté de celui qui travaille encore ; l'horaire attend alors que les deux aient fini. Un run qui attend seulement ta réponse à sa question ne bloque pas le déclencheur : le suivant part, et ta réponse arrive quand même au run qui l'a posée (un seul run de ce genre à la fois).

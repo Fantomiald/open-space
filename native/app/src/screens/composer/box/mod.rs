@@ -20,6 +20,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx, col};
 use snowkite_core::protocol::{ImageUpload, SendKey, Session, TeamRun};
 use snowkite_core::state::store::drafts::{LAUNCHER_DRAFT, run_draft};
+use snowkite_core::state::thread::recall::{Recall, recall, sent_messages};
 use snowkite_core::state::{Change, desk, rewind, store, teams};
 
 use crate::screens::composer::dictation;
@@ -28,7 +29,7 @@ use crate::{Panel, Place, Snowkite};
 use files::Files;
 use offers::People;
 
-pub use above::{add_menu, over, tools};
+pub use above::{add_menu, dock, over, tools};
 pub use field::{field, grown};
 pub use files::{attach, attach_numbered, choose as choose_files, drop_overlay, follow_computer, strip, thumbnail};
 pub use offers::{chosen as suggesting, typed};
@@ -77,6 +78,7 @@ struct Draft {
     /// the steps of the plan are shown
     plan_open: bool,
     fold: Fold,
+    recalled: Option<usize>,
 }
 
 /// Under a panel, a field without the keyboard is one line. It opens at once, and folds a moment after it lost the
@@ -215,6 +217,38 @@ pub fn sends(app: &Snowkite, id: &str, event: &KeyEvent) -> bool {
     event.key == Key::Enter && !mods.shift && (mods.cmd || mods.ctrl) && !edit_of(app, id).is_some_and(TextEdit::is_composing)
 }
 
+pub(super) fn cuts(app: &Snowkite, id: &str, event: &KeyEvent) -> bool {
+    let mods = event.mods;
+    let asked = event.key == Key::Enter && mods.shift && (mods.cmd || mods.ctrl) && !edit_of(app, id).is_some_and(TextEdit::is_composing);
+    asked && session(app, id).is_some_and(|session| send::chooses(app, session))
+}
+
+fn go_through(app: &mut Snowkite, id: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
+    let mods = event.mods;
+    let back = match event.key {
+        Key::Up => true,
+        Key::Down => false,
+        _ => return false,
+    };
+    if mods.shift || mods.alt || mods.cmd || mods.ctrl || session(app, id).is_none() {
+        return false;
+    }
+    let Some(draft) = app.message_box.drafts.get(id).filter(|draft| !draft.edit.is_composing() && draft.edit.anchor == draft.edit.focus) else { return false };
+    let found = recall(&sent_messages(app.state.items(id)), draft.recalled, &draft.edit.text, draft.edit.focus, back);
+    let (at, text) = match found {
+        Some(Recall::Message(at, text)) => (Some(at), text),
+        Some(Recall::Empty) => (None, String::new()),
+        None => return false,
+    };
+    let caret = if back && text.contains('\n') { 0 } else { text.len() };
+    write(app, id, &text, tx);
+    offers::dismiss(app, id);
+    let draft = app.message_box.draft(id);
+    draft.recalled = at;
+    draft.edit.set_caret(caret);
+    true
+}
+
 /// A field that is not a box's own, given the lists and the paste of one; `id` is the draft its files go in. Its own
 /// `on_input_change` calls [`typed`], and [`grown`] draws what it names.
 pub fn assisted(app: &Snowkite, id: &str, input: El) -> El {
@@ -314,7 +348,7 @@ pub(super) fn is_run(app: &Snowkite, id: &str) -> bool {
 }
 
 /// Gives the keyboard to the field of `id`, in this window.
-pub(super) fn focus(app: &Snowkite, id: &str, tx: &mut Tx) {
+pub fn focus(app: &Snowkite, id: &str, tx: &mut Tx) {
     if id == LAUNCHER_DRAFT {
         return tx.focus(new_session::FIELD, false);
     }

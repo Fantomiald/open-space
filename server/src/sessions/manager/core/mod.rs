@@ -114,6 +114,7 @@ impl SessionManager {
                 workers: None,
                 trusted: TrustedFolders::new(data_dir.join("trusted-folders.json")),
                 conversation_tags: ConversationTags::new(data_dir.join("conversation-tags.json")),
+                setups: HashMap::new(),
             }),
             deps,
             this: this.clone(),
@@ -427,6 +428,7 @@ impl SessionManager {
             self.close_aside(&id);
         }
         self.note_cut();
+        self.stop_setups().await;
         let sessions = self.all();
         join_all(sessions.iter().map(|session| session.shutdown())).await;
         // the stops above asked for a save: this one is it
@@ -473,6 +475,14 @@ impl SessionManager {
         let log = self.state.borrow().logs.get(id).cloned();
         match log {
             Some(log) => log.read(after, self.deps.now()).await,
+            None => Since { events: Vec::new(), truncated: false },
+        }
+    }
+
+    pub async fn read_earlier(&self, id: &str, before: f64) -> Since {
+        let log = self.state.borrow().logs.get(id).cloned();
+        match log {
+            Some(log) => log.earlier(before).await,
             None => Since { events: Vec::new(), truncated: false },
         }
     }
@@ -527,6 +537,15 @@ impl SessionManager {
     // ── what is asked of one session ──
     pub fn answer(&self, id: &str, request_id: &str, decision: &PermissionDecision) -> Result<(), String> {
         self.session(id)?.answer(request_id, decision)
+    }
+
+    pub fn answer_because(&self, id: &str, request_id: &str, decision: &PermissionDecision, reason: Option<String>) -> Result<(), String> {
+        self.session(id)?.answer_because(request_id, decision, reason)
+    }
+
+    pub fn forget_allowed(&self, id: &str, rule: &str) -> Result<(), String> {
+        self.session(id)?.forget_allowed(rule);
+        Ok(())
     }
 
     pub fn whole_request(&self, id: &str, request_id: &str) -> Option<WholeRequest> {

@@ -154,9 +154,9 @@ What is open (windows, project, view, mods, floating browser), what was seen and
 
 ## Updates
 
-`app/src/desktop/update.rs` reads the releases the Electron app read (`latest-mac.yml`, `latest.yml`): it looks at launch and every hour, downloads, and replaces the app only when the user restarts from it or quits. It uses the system's own `curl`, `ditto` and `codesign`: the new app must meet the running one's designated requirement (identifier and signing team), so an ad hoc build is never updated. On Windows the installer is started with `--updated /S`, and `--force-run` to restart.
+`app/src/desktop/update.rs` reads the releases the Electron app read (`latest-mac.yml`, `latest.yml`), and `latest-linux.yml`: it looks at launch and every hour, downloads, and replaces the app only when the user restarts from it or quits. It uses the system's own `curl`, `ditto` and `codesign`: the new app must meet the running one's designated requirement (identifier and signing team), so an ad hoc build is never updated. On Windows the installer is started with `--updated /S`, and `--force-run` to restart.
 
-Only an installed app looks: a `.app` bundle on macOS; on Windows the folder of the NSIS install, in a build made with `SNOWKITE_VERSION=<the version>` set. There is no update on Linux. To try one, serve `latest/download/latest-mac.yml` and `download/v<version>/<zip>` from this computer and start the installed app with `SNOWKITE_UPDATE_FEED=http://127.0.0.1:<port>` (only a server of this computer is accepted).
+Only an installed app looks: a `.app` bundle on macOS; on Windows the folder of the NSIS install, in a build made with `SNOWKITE_VERSION=<the version>` set. On Linux, only the AppImage looks: the new file is copied beside it, its checksum read again at quit, and one move puts it at the same path, so the file keeps the name it was downloaded under. As on Windows, what vouches for it is the checksum of the release, over https. A deb belongs to root and to the system's package manager: it is not updated, and says so when asked. Tried by its tests, never on a real Linux desktop. To try one, serve `latest/download/latest-mac.yml` and `download/v<version>/<zip>` from this computer and start the installed app with `SNOWKITE_UPDATE_FEED=http://127.0.0.1:<port>` (only a server of this computer is accepted).
 
 ## Traps of Rune, already met
 

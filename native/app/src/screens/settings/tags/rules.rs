@@ -11,7 +11,7 @@ use super::editor::{self, At, Editing, blank};
 use super::sentence::{section, sentence, tag};
 use super::{Kept, Subject, Template, change, kept, leave, relative, seen, subjects};
 use crate::kit::frames::line;
-use crate::kit::{Button, Opt, Tone, digits, icon_button, over, ring, select, switch};
+use crate::kit::{Button, Opt, Tone, digits, equal_cells, icon_button, over, ring, select, switch};
 use crate::screens::rail::saved_tags;
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
@@ -357,13 +357,10 @@ fn columns(page: &Page, group: &StatusGroup, in_row: &[Vec<&Subject>]) -> El {
             lines.push(vec![]);
         }
         if let Some(line) = lines.last_mut() {
-            line.push(card.grow(1.0).flex_basis(0.0));
+            line.push(card);
         }
     }
-    let lines = lines.into_iter().map(|mut cards| {
-        cards.resize_with(across, || el().grow(1.0).flex_basis(0.0));
-        row().w_full().gap(8.0).items_stretch().children(cards)
-    });
+    let lines = lines.into_iter().map(|cards| row().w_full().gap(8.0).items_stretch().children(equal_cells(cards.into_iter(), across)));
     col().key("rules-columns").w_full().pt(8.0).pb(12.0).gap(8.0).children(lines.collect::<Vec<_>>())
 }
 

@@ -27,6 +27,8 @@ After `--`: `--mac`, `--win`, `--linux`, `--x64`, `--arm64` (not for `app:publis
 
 A variable that is missing is named before anything is built. A publication that stops half way is run again: it completes the draft, the `latest*.yml` going up last. A release already published is never written over.
 
+Linux is not in `app:publish`: once the release is published, its tag starts [`package.yml`](../../.github/workflows/package.yml), whose `attach` job adds the AppImage, the deb, then `latest-linux.yml` to it, as `server-release.yml` does for the archives of the server. It takes some 45 minutes, during which an installed AppImage finds nothing new. Only x64 is built there.
+
 ## What is inside
 
 Beside the program (`Contents/Resources` on macOS, `resources` elsewhere): the server (`snowkite-server`, built from `server/` for the package's system and chip) with what it looks for beside itself, laid as in the archive of the server alone ([`layBeside`](../../scripts/server.ts)): the page for phones (`dist/`), the adapter of Codex, the program that hears what is dictated (`snowkite-dictation`, built from [`server/dictation`](../../server/dictation)) with the two libraries it loads (`onnxruntime` and `sherpa-onnx-c-api`), on a Mac with Apple Silicon the simulators' host with `serve-sim` and `ws`, and the licences. Everything native is a plain file, none is in an archive, and on macOS each is signed; before the app opens a saved key for the server, it checks that what runs is the signed one. The dictation's model is never in a package: the user installs it from the app. The app needs macOS 13.5: `latest-mac.yml` says so, and an older Mac keeps the app it has.

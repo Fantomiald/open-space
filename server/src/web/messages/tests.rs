@@ -491,6 +491,20 @@ fn checks_the_accounts_the_page_sends() {
     gives(json!({ "t": "addAccount", "name": " Taf " }), json!({ "t": "addAccount", "name": "Taf" }));
     refused(json!({ "t": "addAccount", "name": "" }));
     kept(json!({ "t": "removeAccount", "id": "taf" }));
+    kept(json!({ "t": "addServer", "name": "mine", "url": "https://mcp.example.com/mcp", "key": "made-up", "header": "X-Api-Key" }));
+    refused(json!({ "t": "addServer", "name": "mine", "url": "https://mcp.example.com/mcp", "key": "made-up", "header": "X: y" }));
+    kept(json!({ "t": "addCommand", "name": "mine", "command": "KEY=made-up npx -y notes" }));
+    for line in ["", "npx a | sh", "KEY=x", "npx \"a"] {
+        refused(json!({ "t": "addCommand", "name": "mine", "command": line }));
+    }
+    kept(json!({ "t": "importServer", "from": "codex", "name": "notes" }));
+    refused(json!({ "t": "importServer", "from": "/etc", "name": "notes" }));
+    kept(json!({ "t": "removeAgentAccount", "cli": "acp-codex--2" }));
+    for other in ["codex", "acp-goose", "acp-codex--../x", "acp-opencode--2", ""] {
+        refused(json!({ "t": "removeAgentAccount", "cli": other }));
+        refused(json!({ "t": "agentAccountKey", "cli": other, "key": "made-up" }));
+    }
+    refused(json!({ "t": "agentAccountKey", "cli": "acp-gemini--2", "key": " " }));
     refused(json!({ "t": "removeAccount", "id": "../x" }));
     refused(json!({ "t": "accountLogin", "id": "" }));
     gives(json!({ "t": "renameAccount", "id": "", "name": " Perso " }), json!({ "t": "renameAccount", "id": "", "name": "Perso" }));

@@ -6,7 +6,7 @@ use shared::types::{BranchNews, OfficeEvent, OwnMessage, ToastKind, WorktreeInfo
 
 use super::check_free;
 use crate::git::worktrees::{
-    BranchNote, branch_status, check_on_branch, commit_work, delete_branch, drop_branch, forget_conversation, local_files, remove_worktree, set_branch_note,
+    BranchNote, branch_status, check_on_branch, commit_work, delete_branch, delete_made_branch, drop_branch, forget_conversation, local_files, remove_worktree, set_branch_note,
 };
 use crate::i18n::st;
 use crate::sessions::manager::SessionManager;
@@ -42,15 +42,31 @@ impl SessionManager {
         let main_root = Path::new(main_root);
         let merged = what == BranchNews::Merged;
         session.stop_for_move(st().sessions.stopped.moved).await;
-        if !worktree.borrowed {
+        self.stop_setup(root).await;
+        let stays = worktree.own && merged;
+        if !worktree.borrowed && !stays {
             self.archive_worktree(main_root, Path::new(root), branch).await;
         }
-        let kept = if merged { self.kept_for_local_files(Path::new(root)).await } else { None };
-        if kept.is_some() {
+        let mut kept = if merged && !stays { self.kept_for_local_files(Path::new(root)).await } else { None };
+        if kept.is_none()
+            && !stays
+            && let Err(error) = remove_worktree(main_root, Path::new(root), !merged).await
+        {
+            if !merged {
+                return Err(error.0);
+            }
+            // its work is in the base already: git may keep the folder (a submodule in it), the merge is done
+            kept = Some((st().worktree.folder_not_removed)(root, &error.0));
+        }
+        if kept.is_some() || stays {
             forget_conversation(main_root, branch).await;
         } else {
-            remove_worktree(main_root, Path::new(root), !merged).await.map_err(|error| error.0)?;
-            match delete_branch(main_root, branch, merged.then_some(base)).await {
+            let deleted = if what == BranchNews::Discarded || worktree.borrowed {
+                delete_branch(main_root, branch, merged.then_some(base)).await
+            } else {
+                delete_made_branch(main_root, branch, merged.then_some(base)).await
+            };
+            match deleted {
                 Ok(true) => {}
                 Ok(false) => self.deps.log(&format!("kept the branch {branch}: it has commits that are not in {base}")),
                 Err(error) => self.deps.log(&format!("cannot delete the branch {branch}: {}", error.0)),
@@ -83,8 +99,12 @@ impl SessionManager {
         let (main_root, root) = (Path::new(main_root), Path::new(root));
         let conversation = info.conversation_id.clone().unwrap_or_else(|| info.id.clone());
         let note = BranchNote { name: Some(info.name.clone()), conversation: Some(conversation), base: Some(base.clone()), ..BranchNote::default() };
+        self.stop_setup(&worktree.root).await;
         let put_away = async {
-            if discard {
+            if worktree.own && !discard {
+                // the folder was there before the session: it stays as the session leaves it, and is found again if resumed
+                set_branch_note(main_root, branch, &BranchNote { made: Some("no".to_owned()), ..note }).await
+            } else if discard {
                 self.deps.before_worktree_removal(&info.id);
                 if !worktree.borrowed {
                     self.archive_worktree(main_root, root, branch).await;

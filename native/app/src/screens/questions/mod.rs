@@ -9,10 +9,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rune::{Cx, El, ScrollSpec, TextEdit, TextStyle, Tx, col, el, text};
 use snowkite_core::protocol::{PermissionDecision, PermissionPrompt, Session};
+use snowkite_core::rules::js;
 use snowkite_core::state::{Change, desk, store};
 
 use crate::screens::composer::dictation::Field;
-use crate::theme::sizes;
 use crate::{Panel, Place, Snowkite};
 
 mod choices;
@@ -22,13 +22,14 @@ mod permission;
 #[cfg(test)]
 pub(crate) mod tests;
 
-pub use keys::{KeyRows, secret_rows};
+pub use keys::{KeyRows, peek, secret_rows};
 pub use limit::{first_limit, hear_limits, limit_card};
 
 /// A request that just appeared answers nothing for this long: a double click must not answer what was not read.
 const GUARD: Duration = Duration::from_millis(400);
 /// When an answer got no update back (refused by the server), the buttons come back after this long.
 const RETRY: Duration = Duration::from_secs(3);
+const MAX_REASON: usize = 2000;
 
 #[derive(Debug, Default)]
 pub struct Questions {
@@ -61,6 +62,7 @@ struct Asked {
     below: usize,
     /// the saved keys left out
     skipped: BTreeSet<String>,
+    why: Option<TextEdit>,
 }
 
 impl Place for Questions {
@@ -109,7 +111,7 @@ impl Panel for Questions {
         } else {
             permission::prompt(app, session, prompt, false)
         };
-        framed(app, id, &prompt.request_id, card, cx)
+        framed(id, &prompt.request_id, card, cx)
     }
 }
 
@@ -211,6 +213,11 @@ fn decide(app: &mut Snowkite, id: &str, request: &str, decision: PermissionDecis
     give(app, id, request, tx, |desk| desk.answer_permission(id, request, decision, now()));
 }
 
+fn refuse(app: &mut Snowkite, id: &str, request: &str, tx: &mut Tx) {
+    let why = asked(app, id, request).and_then(|asked| asked.why.as_ref()).map(|why| js::head(js::trim(&why.text), MAX_REASON)).filter(|why| !why.is_empty());
+    give(app, id, request, tx, |desk| desk.answer_because(id, request, PermissionDecision::Deny, why, now()));
+}
+
 /// What a button does with the request it was drawn for.
 fn on(id: &str, request: &str, act: impl Fn(&mut Snowkite, &str, &str, &mut Tx) + 'static) -> impl Fn(&mut Snowkite, &mut Tx) + 'static {
     let (id, request) = (id.to_owned(), request.to_owned());
@@ -230,15 +237,9 @@ fn forget_answered(app: &mut Snowkite) {
     app.questions.asked = asked;
 }
 
-/// The card of a request, on top of the message box it is attached to: it scrolls past half the window.
-fn framed(app: &Snowkite, id: &str, request: &str, card: El, cx: &mut Cx<Snowkite>) -> El {
-    let c = &app.look.theme.colors;
-    let radii = [sizes::RADIUS_LG, sizes::RADIUS_LG, 0.0, 0.0];
-    let light = el().absolute(0.0, 0.0).w_full().h(64.0).linear_gradient(std::f32::consts::PI, [(0.0, c.permission.alpha(0.045)), (1.0, c.permission.alpha(0.0))]);
+fn framed(id: &str, request: &str, card: El, cx: &mut Cx<Snowkite>) -> El {
     let body = col().key("body").w_full().max_h(cx.window_height() * 0.55).scroll(ScrollSpec::default()).child(card);
-    let ground = col().key(format!("request-{request}")).w_full().corners(radii).clip_corners(radii).fill(c.field).border_sides([1.0, 1.0, 0.0, 1.0], c.line);
-    let ground = ground.on_mount(on(id, request, appeared)).child(light).child(body);
-    col().w_full().px(sizes::SPACE_4).child(ground)
+    col().key(format!("request-{request}")).w_full().min_h(0.0).on_mount(on(id, request, appeared)).child(body)
 }
 
 /// Words that wrap, even inside one.

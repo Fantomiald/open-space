@@ -26,7 +26,7 @@ use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
 /// The most letters of a name.
-const NAME_MAX: usize = 60;
+pub(super) const NAME_MAX: usize = 60;
 const NAME: TextStyle = TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD).lh(21.0);
 /// In a head narrower than each, in turn: the crew has a line of its own; with several groups only the pull requests are
 /// said beside it; the first group alone has names; none has.
@@ -488,7 +488,6 @@ struct MenuOf {
 
 fn menu(app: &Snowkite, of: &MenuOf) -> MenuItems {
     let words = &t().session.detail;
-    let salon = &t().teams.salon;
     let mut menu = MenuItems::new(words.more);
     let Some(run) = find_run(app, &of.run) else { return menu };
     let own = || (of.run.clone(), of.from.clone());
@@ -517,14 +516,20 @@ fn menu(app: &Snowkite, of: &MenuOf) -> MenuItems {
             tx.focus_when_shown("secret-name-0", false);
         }));
     }
+    closing_rows(app, menu, run, &of.from)
+}
+
+fn closing_rows(app: &Snowkite, mut menu: MenuItems, run: &TeamRun, from: &str) -> MenuItems {
+    let words = &t().session.detail;
+    let salon = &t().teams.salon;
     let team = run.team_id.clone();
     if app.state.teams.pipelines().teams.iter().any(|each| each.id == team) {
         menu = menu.item(
             Item::new(salon.edit_flow).key("edit-flow").icon(icons::pipeline()).on_select(move |app: &mut Snowkite, tx| app.act(tx, |desk| desk.open_teams(true, Some(&team)))),
         );
     }
-    if !ended {
-        let (run_id, from) = own();
+    if run.ended != Some(true) && allowed(app, "stopTeamRun") {
+        let (run_id, from) = (run.id.clone(), from.to_owned());
         menu = menu.item(Item::new(words.rest).key("rest").icon(icons::rest()).help(salon.rest_title).on_select(move |app: &mut Snowkite, tx| {
             // not sent, and said: the group stays in sight
             if app.act(tx, |desk| desk.send(&ClientMessage::StopTeamRun { run_id: run_id.clone() })) {
@@ -532,10 +537,30 @@ fn menu(app: &Snowkite, of: &MenuOf) -> MenuItems {
             }
         }));
     }
-    let (id, _) = own();
+    if !allowed(app, "forgetTeamRun") {
+        return menu;
+    }
+    let id = run.id.clone();
     menu.item(
         Item::new(words.switch_off).key("off").icon(icons::power()).danger(true).apart(false).on_select(move |app: &mut Snowkite, tx| super::ask(app, &id, Asked::SwitchOff, tx)),
     )
+}
+
+pub(super) fn list_rows(app: &Snowkite, menu: MenuItems, run: &TeamRun, on_rename: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> MenuItems {
+    let words = &t().session.detail;
+    let mut menu = menu.separator();
+    if allowed(app, "renameTeamRun") {
+        menu = menu.item(Item::new(words.rename).key("rename").icon(icons::pencil()).on_select(on_rename));
+    }
+    let resting = run_state(Some(run), app.state.sessions(), app.state.store.seen()) == RunState::Resting;
+    if !resting && run.ended != Some(true) && allowed(app, "haltTeamRun") {
+        let halted = run.halted == Some(true);
+        let own = &t().teams.run;
+        let item = if halted { Item::new(own.r#continue).icon(icons::play()) } else { Item::new(own.stop).icon(icons::stop()).help(own.stop_hint) };
+        menu = menu.item(item.key("halt").on_select(hold(&run.id, halted)));
+    }
+    let from = super::seat(app, run, None).unwrap_or_default();
+    closing_rows(app, menu, run, from)
 }
 
 /// Asks before a run is switched off for good.

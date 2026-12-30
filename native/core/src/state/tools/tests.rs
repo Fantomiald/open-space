@@ -67,6 +67,7 @@ fn a_tool_signed_in_to_takes_the_place_of_claude_codes_own() {
         servers: vec![server("my-linear", Some("linear")), server("mine", None)],
         connected: vec![connected("linear", Some("linear")), connected("mine", None)],
         working: vec![],
+        found: vec![],
     };
     let (installed, _) = shown_tools(Some(&state), &OFF);
     let told: Vec<_> = installed.iter().map(|one| (one.key.as_str(), one.server.is_some(), one.connected.map(|tool| tool.name.as_str()))).collect();

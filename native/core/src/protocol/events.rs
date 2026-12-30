@@ -46,6 +46,8 @@ pub enum Event {
         #[serde(default)]
         quiet: bool,
         sender: Option<SessionSender>,
+        #[serde(default)]
+        steered: bool,
     },
     Init {
         #[serde(default)]
@@ -158,6 +160,7 @@ pub enum Event {
         #[serde(default)]
         allow: bool,
         cancelled: Option<bool>,
+        reason: Option<String>,
     },
     End {
         #[serde(default)]

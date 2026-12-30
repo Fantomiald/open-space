@@ -677,6 +677,30 @@ fn a_run_is_one_line_opened_on_its_lead_and_given_its_go() {
 }
 
 #[test]
+fn the_menu_of_a_run_renames_it_stops_it_and_switches_it_off() {
+    let lead = session("l", 100, json!({ "state": "work", "team": { "runId": "r", "teamId": "t", "name": "Release", "member": "lead" } }));
+    let run = json!({ "id": "r", "teamId": "t", "teamName": "Release", "at": 1, "task": "Ship", "leadSessionId": "l", "members": [] });
+    let mut served = Served::new(vec![lead], json!({}));
+    served.told(&json!({ "t": "teams", "state": { "teams": [], "runs": [run] } }));
+    let words = &t().session.detail;
+    let of_kind = |served: &mut Served, kind: &str| -> Vec<Value> { served.asked().into_iter().filter(|message| message["t"] == kind).collect() };
+
+    served.press(Key::Down);
+    served.pick(&[words.rename]);
+    served.write("Ship it");
+    served.press(Key::Enter);
+    assert_eq!(of_kind(&mut served, "renameTeamRun"), [json!({ "t": "renameTeamRun", "runId": "r", "name": "Ship it" })]);
+
+    served.pick(&[t().teams.run.stop]);
+    assert_eq!(of_kind(&mut served, "haltTeamRun"), [json!({ "t": "haltTeamRun", "runId": "r" })]);
+
+    served.pick(&[words.switch_off]);
+    assert!(of_kind(&mut served, "forgetTeamRun").is_empty(), "asked first");
+    served.window.rt.click("switch-off-r");
+    assert_eq!(of_kind(&mut served, "forgetTeamRun"), [json!({ "t": "forgetTeamRun", "runId": "r" })]);
+}
+
+#[test]
 fn a_run_says_what_the_agent_that_asks_wants_and_its_name() {
     let team = |member: &str| json!({ "runId": "r", "teamId": "t", "name": "Release", "member": member });
     let mut builder = asks("m", &json!({ "detail": "npm publish" }));

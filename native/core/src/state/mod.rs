@@ -139,6 +139,13 @@ impl State {
         effects
     }
 
+    pub fn load_earlier(&mut self, session: &str) -> Effects {
+        let mut effects = Effects::default();
+        self.store.load_earlier(session, &mut effects);
+        self.settle(&mut effects);
+        effects
+    }
+
     /// The user is looking at this session (`here`: they are at the computer).
     pub fn mark_seen(&mut self, id: &str, here: bool) -> Effects {
         let mut effects = Effects::default();

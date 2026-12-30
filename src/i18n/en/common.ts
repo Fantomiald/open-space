@@ -1,4 +1,4 @@
-import type { Dictionary } from '../index.ts';
+import { type Dictionary, plural } from '../index.ts';
 
 export const common: Dictionary['common'] = {
   stack: {
@@ -59,6 +59,7 @@ export const common: Dictionary['common'] = {
     usage: (fiveHour, week) => [fiveHour !== null && `5 h ${fiveHour} %`, week !== null && `week ${week} %`].filter(Boolean).join(' · '),
     noUsage: 'No usage received yet',
     noUsageShort: 'No usage yet',
+    silentUsage: 'Usage unknown',
     toConfirm: 'To confirm',
     signInHint: 'Sign in from Manage accounts.',
     ofBudget: (budget) => `of ${budget}`,
@@ -130,6 +131,25 @@ export const common: Dictionary['common'] = {
     modelsOptional: 'Models and region',
     modelDefault: 'Claude Code\'s own',
     agents: {
+      addAccount: 'Add an account',
+      account: {
+        title: (agent: string) => `Another ${agent} account`,
+        signIn: (agent: string) => `It has its own sign-in and its own limits. ${agent}’s settings stay shared.`,
+        gemini: 'Gemini has a single sign-in per computer. Another account goes through a Google AI Studio API key, paid per use.',
+        copilot: 'Copilot has a single sign-in per computer. Another account goes through a GitHub token with the “Copilot Requests” permission.',
+        onlyOne: (agent: string) => `Snowkite cannot keep ${agent}’s accounts apart.`,
+        opencode: 'OpenCode has one active account for the whole computer: change it in a terminal with opencode auth switch.',
+        name: 'Name',
+        key: 'Key',
+        keyHint: 'Kept with your other keys, never shown to an agent.',
+        keyKept: 'Empty: the current key stays',
+        keyMissing: 'Its key is missing',
+        missing: (agent: string) => `Install ${agent} first: this account uses the same program`,
+        run: 'Run this command in a terminal to sign in',
+        remove: 'Remove this account',
+        removeSure: 'Remove this account?',
+      },
+      noUsage: (agent: string) => `${agent} does not tell Snowkite what you have left.`,
       others: 'Other agents',
       search: 'Search for an agent',
       here: 'Installed',
@@ -238,6 +258,10 @@ export const common: Dictionary['common'] = {
     claudeMissingAgents: (names: string) => `Claude Code can’t be found on this computer: sessions run on ${names}. What needs Claude Code (its accounts, usage and tags) stays off.`,
     notConnected: 'Not connected to the server: try again in a moment.',
     messageBack: 'The connection dropped while sending: your message is back in its field. Check that it did not go already.',
+    filesNeedConnection: 'No connection: files and images can’t wait here. Your message is still in its field.',
+    leavesOnReturn: (count) => plural(count, 'message leaves once it’s back.', 'messages leave once it’s back.'),
+    sessionGone: 'This session is gone: your message is kept in the field of a new session.',
+    notAllowedBack: 'Your message was not sent, this session can no longer be driven from here: it is back in its field.',
     notConfirmed: 'The connection dropped: your last action may not have gone through.',
     notFromPhone: 'Not allowed from a phone.',
     notOnMachine: (name: string) => `Not from here on ${name}: do it there.`,

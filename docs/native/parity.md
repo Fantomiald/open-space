@@ -44,12 +44,14 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | Copy on select | src/command/CopyOnSelect.tsx | screens/conversation/thread/list.rs | same |
 | Search snippets, copy buttons | src/command/Snippet.tsx, Copyable.tsx | kit, screens/shared | same |
 | Message box, queue, banners, stop/send | src/command/Composer.tsx | screens/composer/box/ | same |
+| Messages written with no connection, sent once it is back | UnsentStrip.tsx | none | page only: a phone loses its network, the window is on the server's own computer and keeps the text in its field |
 | Plan strip, tools of the box | PlanStrip.tsx, ComposerTools.tsx | screens/composer/box/ | same |
 | Suggestions "/", "@", paths, prompt suggestion | src/command/CommandField.tsx | screens/composer/box/offers.rs | same |
 | Attachments | src/command/Attachments.tsx | screens/composer/box/files.rs | same |
 | Cache band | src/command/CacheBand.tsx | screens/shared/marks | same |
 | Dictation | src/command/Dictation.tsx | screens/composer/dictation/ | same |
 | Questions, permissions, keys asked, usage limit | src/command/QuestionPrompt.tsx, PermissionPrompt.tsx, SecretPrompt.tsx, LimitQuestion.tsx | screens/questions/ | same |
+| What is always allowed | src/command/AllowedDialog.tsx | screens/window/session/allowed.rs | same |
 | Trust of a folder | src/command/TrustDialog.tsx | screens/notices/mod.rs | same |
 | New session | src/command/Launcher.tsx | screens/new_session/ | same, except that starting a pipeline from it keeps the files already added, where the page drops them |
 | Folder, person, model menus and the folder field | src/command/FolderMenu.tsx, FolderPicker.tsx, PersonPicker.tsx, TuneMenu.tsx | screens/menus/pickers.rs, tune.rs | same |
@@ -65,7 +67,7 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | Settings and its search | SettingsDialog.tsx | screens/settings/main/{frame,rows,mod,draft}.rs | same |
 | Settings rows | PrefsRow.tsx | screens/settings/main/rows.rs | same |
 | Apps of the Mac a session may use without asking | AgreedAppsRow.tsx | screens/settings/main/rows.rs | same |
-| About: the version, the programs and their updates, the checkup | src/command/Checkup.tsx | screens/settings/programs/ | same; on a lost server "Check again" is freed and asks again, and an update under way is forgotten when the server comes back, where the page says it for ever; without Node.js, the tile and its sentence as the page |
+| About: the version, the programs and their updates, the checkup | src/command/Checkup.tsx | screens/settings/programs/ | same; on a lost server "Check again" is freed and asks again, and an update under way is forgotten when the server comes back, where the page says it for ever; without Node.js, the line and its sentence as the page |
 | Scripts of each repository | src/command/ProjectScripts.tsx | screens/settings/saved/ | same |
 | Accounts and agents in the order they take over | src/command/Roster.tsx | screens/accounts/ | same |
 | Messengers (chat bots) | src/command/Messengers.tsx | screens/settings/links/bots.rs | same |

@@ -123,7 +123,6 @@ pub(super) fn foot(body: El, theme: &Theme) -> El {
     body.w_full().padding(14.0).gap(sizes::SPACE_3).border_sides([sizes::BORDER, 0.0, 0.0, 0.0], c.tint_2).linear_gradient(std::f32::consts::PI, tint)
 }
 
-/// `joined`: on top of the message box, which goes on from it; else at the foot of the view of the Mac apps.
 pub(super) fn card(app: &Snowkite, session: &Session, joined: bool) -> Option<El> {
     let card = state_of(app, &session.id)?.card.as_ref()?;
     let (theme, words) = (&app.look.theme, &t().computer.card);
@@ -156,13 +155,5 @@ pub(super) fn card(app: &Snowkite, session: &Session, joined: bool) -> Option<El
         .child(head)
         .children(card.asked.as_ref().filter(|_| card.once).and_then(|asked| sent(asked, theme)))
         .child(act);
-    Some(if joined {
-        let top = [sizes::RADIUS_LG, sizes::RADIUS_LG, 0.0, 0.0];
-        let tint = [(0.0, c.permission.alpha(0.045)), (1.0, c.permission.alpha(0.0))];
-        let body = body.w_full().padding(sizes::SPACE_3).gap(sizes::SPACE_3).corners(top).linear_gradient(std::f32::consts::PI, tint);
-        let body = body.border_sides([sizes::BORDER, sizes::BORDER, 0.0, sizes::BORDER], c.line);
-        col().w_full().px(sizes::SPACE_4).child(col().w_full().corners(top).fill(c.field).child(body))
-    } else {
-        foot(body, theme)
-    })
+    Some(if joined { body.w_full().padding(sizes::SPACE_3).gap(sizes::SPACE_3) } else { foot(body, theme) })
 }

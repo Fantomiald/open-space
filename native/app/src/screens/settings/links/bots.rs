@@ -364,11 +364,7 @@ pub fn panel(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let add = (!bots.is_empty() && bots.len() < MAX_BOTS).then(|| Button::new("bots-add", words.add).icon(icons::plus()).on_press(add).build(look.theme));
     let mine = match bots {
         [] => invitation(room, look),
-        [one] if !look.phone => {
-            let tile = tile(one, look.theme).laid(Some(room), look.theme);
-            col().w_full().pt(12.0).px(look.side()).role("list").label(words.title).child(tile)
-        }
-        _ => list("bots-list", words.title, bots.iter().map(|bot| tile(bot, look.theme).build(look.theme)).collect(), room, look),
+        _ => list("bots-list", words.title, bots.iter().map(|bot| tile(bot, look.theme)).collect(), room, look),
     };
     let body = col().key("links-bots").w_full().role("group").label(words.title).child(look.title(words.title, true, add).key("group-bots"));
     body.child(mine)
@@ -453,6 +449,7 @@ fn tile(bot: &Messenger, theme: &Theme) -> Tile {
         note: bot.problem.as_ref().map(|problem| problem_words(&bot.kind, problem)),
         more: Some(menu(&key, bot, works, theme)),
         below,
+        ghost: false,
         key,
     }
 }

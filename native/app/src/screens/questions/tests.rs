@@ -785,3 +785,57 @@ fn the_scope_shown_is_the_scope_sent_whatever_is_around_the_name() {
     bench.press("button", "Give");
     assert_eq!(bench.answered()[0]["entries"][1], json!({ "name": "EXTRA", "value": "v2", "scope": "all" }));
 }
+
+fn revealed(bench: &Bench) -> bool {
+    KeyRows::get(&bench.rt.state, "ask-a-keys").expect("rows").reveals(0)
+}
+
+#[test]
+fn a_key_shows_only_while_its_eye_is_held() {
+    let mut bench = Bench::asked_by(&[session("a", &[keys(&["TOKEN"], json!({ "stored": [] }))])]);
+    let eye = "ask-a-keys-0-peek";
+    assert!(bench.rt.find(eye).is_none(), "nothing to show");
+    bench.click("ask-a-keys-0-value");
+    bench.types("hunter2");
+    assert!(!revealed(&bench), "hidden by default");
+    let (x, y) = bench.rt.find(eye).expect("an eye");
+    bench.rt.pointer_move(x, y);
+    bench.rt.pointer_down(x, y);
+    bench.draw();
+    assert!(revealed(&bench));
+    bench.rt.pointer_up(x, y);
+    bench.draw();
+    assert!(!revealed(&bench), "let go");
+    bench.rt.pointer_down(x, y);
+    bench.draw();
+    bench.rt.pointer_move(x, y + 200.0);
+    bench.draw();
+    assert!(!revealed(&bench), "the pointer left it");
+    bench.rt.pointer_up(x, y + 200.0);
+    bench.rt.pointer_move(x, y);
+    bench.rt.pointer_down(x, y);
+    bench.draw();
+    bench.rt.window_focus(false);
+    bench.draw();
+    assert!(!revealed(&bench), "the window lost the keyboard");
+    assert!(bench.answered().is_empty(), "the eye gives nothing");
+}
+
+#[test]
+fn a_no_can_say_why() {
+    let mut bench = Bench::asked_by(&[session("a", &[command("r1", "npm test", json!({}))])]);
+    bench.press("button", "Deny and say why");
+    bench.types("Use the script");
+    bench.key(Key::Enter);
+    assert_eq!(bench.answered(), [json!({ "t": "answer", "sessionId": "a", "requestId": "r1", "decision": "deny", "reason": "Use the script" })]);
+}
+
+#[test]
+fn a_reason_given_up_brings_the_buttons_back() {
+    let mut bench = Bench::asked_by(&[session("a", &[command("r1", "npm test", json!({}))])]);
+    bench.press("button", "Deny and say why");
+    assert!(!bench.has("button", "Allow"));
+    bench.types("Use");
+    bench.key(Key::Escape);
+    assert!(bench.has("button", "Allow") && bench.answered().is_empty());
+}

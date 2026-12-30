@@ -73,6 +73,7 @@ pub fn told_by(message: &Message) -> Option<&str> {
         | Message::DevServers { machine, .. }
         | Message::Conversations { machine, .. }
         | Message::FolderInfo { machine, .. }
+        | Message::StartPoints { machine, .. }
         | Message::Branches { machine, .. }
         | Message::Commands { machine, .. }
         | Message::FolderCommands { machine, .. }

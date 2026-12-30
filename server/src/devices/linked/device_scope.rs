@@ -36,6 +36,7 @@ const ALWAYS: &[&str] = &[
     "send",
     "interrupt",
     "unqueue",
+    "forgetAllowed",
     "sendNow",
     "resumeNow",
     "limitAnswer",
@@ -65,6 +66,7 @@ const ALWAYS: &[&str] = &[
     "create",
     "directories",
     "folderInfo",
+    "startPoints",
     "conversations",
     // what a session changed, a folder's branches, what Claude Code spent: read only
     "changes",
@@ -249,6 +251,7 @@ fn phone_sees(message: &OwnMessage) -> Sees {
             Sees::Send
         }
         M::Paths { .. }
+        | M::StartPoints { .. }
         | M::Changes { .. }
         | M::Git { .. }
         | M::GitStale { .. }

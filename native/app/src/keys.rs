@@ -16,11 +16,13 @@ use snowkite_core::state::store::scope;
 use snowkite_core::state::thread::feed::{running_drawings, running_shells};
 use snowkite_core::words::t;
 
+use crate::screens::composer::r#box as message_box;
 use crate::screens::composer::dictation;
-use crate::screens::conversation::thread::Thread;
-use crate::screens::sessions::card;
+use crate::screens::conversation::thread::{self, Thread};
+use crate::screens::menus::{self, Leaving};
+use crate::screens::sessions::{self, card};
 use crate::screens::shared::marks::can;
-use crate::screens::window::{out, tabs};
+use crate::screens::window::{out, session, tabs};
 use crate::{MAIN, Place, Snowkite};
 
 #[derive(Default)]
@@ -259,6 +261,51 @@ fn run(app: &mut Snowkite, action: ShortcutAction, tx: &mut Tx) -> bool {
             app.act(tx, |desk| {
                 desk.dock_window(&id, to);
             });
+        }
+        ShortcutAction::NextSession | ShortcutAction::PreviousSession => {
+            if dialog(app) {
+                return false;
+            }
+            let Some(id) = sessions::beside(app, action == ShortcutAction::NextSession) else { return false };
+            app.show(&id, tx);
+            focus_opened(app, tx);
+        }
+        ShortcutAction::PreviousAsk | ShortcutAction::NextAsk => {
+            let Some(id) = selected(app, tx).filter(|_| !dialog(app)) else { return false };
+            if tx.text_focused() && !app.message_box.text(&id).is_empty() {
+                return false;
+            }
+            thread::go_to_ask(&id, action == ShortcutAction::NextAsk, tx);
+        }
+        ShortcutAction::FocusMessage => {
+            let Some(id) = selected(app, tx).filter(|_| !dialog(app)) else { return false };
+            message_box::focus(app, &id, tx);
+        }
+        ShortcutAction::RenameSession => {
+            let Some(id) = selected(app, tx).filter(|_| !dialog(app) && can(&app.state.store, "rename", None)) else { return false };
+            session::write_name(app, &id, tx);
+        }
+        ShortcutAction::PinSession => {
+            let Some(id) = selected(app, tx).filter(|_| !dialog(app)) else { return false };
+            return menus::turn_pin(app, &id, tx);
+        }
+        ShortcutAction::RestSession => {
+            let Some(id) = selected(app, tx).filter(|_| !dialog(app) && can(&app.state.store, "rest", None)) else { return false };
+            session::leave(app, &id, Leaving::Rest, tx);
+        }
+        ShortcutAction::CloseSession => {
+            let Some(id) = selected(app, tx).filter(|_| !dialog(app)) else { return false };
+            app.close(&id, tx);
+        }
+        ShortcutAction::Changes | ShortcutAction::Files | ShortcutAction::Browser => {
+            let Some(id) = selected(app, tx).filter(|_| !dialog(app)) else { return false };
+            let view = match action {
+                ShortcutAction::Changes => PanelView::Changes,
+                ShortcutAction::Files => PanelView::Files,
+                _ => PanelView::Browser,
+            };
+            let view = if app.state.desk.ui().panel(&id) == view { PanelView::Thread } else { view };
+            app.act(tx, |desk| desk.set_panel(&id, view));
         }
         ShortcutAction::WindowZoom => {
             let Some(id) = selected(app, tx) else { return false };

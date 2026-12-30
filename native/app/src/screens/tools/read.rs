@@ -3,7 +3,7 @@
 use std::sync::LazyLock;
 
 use rune::{El, el};
-use snowkite_core::protocol::{AccountColor, AccountInfo, ApiProvider, Preferences, ToolsState, WorkerSignIn};
+use snowkite_core::protocol::{AccountColor, AccountInfo, ApiProvider, ConnectionWay, Preferences, ToolKind, ToolsState, WorkerSignIn};
 use snowkite_core::rules::providers::agent_clis;
 use snowkite_core::rules::tools::{CatalogTool, TOOLS, ToolSummary, agent_runner, connected_summary, summary_of};
 use snowkite_core::state::accounts::agents::agent_name;
@@ -57,7 +57,7 @@ pub fn account_badge(account: &AccountInfo, size: f32, radius: f32, theme: &Them
 
 fn agent_badge(cli: &str, size: f32, radius: f32, theme: &Theme) -> El {
     let c = &theme.colors;
-    let color = match cli {
+    let color = match snowkite_core::rules::providers::base_of(cli).as_str() {
         "codex" => c.codex,
         "gemini" => c.gemini,
         "kimi" => c.kimi,
@@ -119,6 +119,12 @@ pub struct Page<'a> {
     pub offered: Vec<&'static CatalogTool>,
     /// Claude Code is on this computer, or nobody knows yet
     pub claude: bool,
+}
+
+/// Whether a server runs on this computer, by a command.
+pub fn is_local(one: &ShownTool) -> bool {
+    let by_command = one.connected.is_some_and(|tool| tool.connections.iter().any(|each| each.way == Some(ConnectionWay::Command)));
+    by_command || one.server.is_some_and(|server| server.kind == ToolKind::Local)
 }
 
 impl<'a> Page<'a> {
@@ -202,7 +208,6 @@ impl<'a> Page<'a> {
     }
 
     pub fn logo(&self, one: &ShownTool, size: Tile) -> El {
-        let local = one.server.is_some_and(|server| server.kind == snowkite_core::protocol::ToolKind::Local);
-        tool_logo(self.mark(one), local, size, self.theme)
+        tool_logo(self.mark(one), is_local(one), size, self.theme)
     }
 }

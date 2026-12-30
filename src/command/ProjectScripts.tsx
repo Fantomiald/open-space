@@ -1,11 +1,14 @@
 import { useMemo, useState } from 'react';
 import { MAX_PROJECT_SCRIPTS, MAX_SCRIPT, type ProjectScripts as Scripts } from '../../shared/app-preferences.ts';
 import { isFullPath } from '../../shared/paths.ts';
+import { agentClis, PERMISSION_MODES, type WorkerCli } from '../../shared/protocol.ts';
 import { seenRepos } from '../../shared/tag-rules.ts';
 import { t } from '../i18n/index.ts';
+import { agentName } from '../state/agent-name.ts';
+import { modeLabel } from '../state/labels.ts';
 import { folderName, homeRelative } from '../lib/format.ts';
 import { useSessions } from '../state/sessions.ts';
-import { CloseIcon, PlusIcon } from './Icons.tsx';
+import { CloseIcon, PlusIcon, ForwardIcon } from './Icons.tsx';
 
 const OTHER = 'other';
 type Projects = Record<string, Scripts>;
@@ -16,6 +19,11 @@ export function ProjectScripts({ value, onChange }: { value: Projects; onChange:
   const [typing, setTyping] = useState(false);
   const [other, setOther] = useState('');
   const seen = useMemo(() => seenRepos(Object.values(sessions)).flatMap((folder) => folder.repos.map((repo) => repo.main)), [sessions]);
+  const preferences = useSessions((s) => s.preferences);
+  const details = useSessions((s) => s.workerDetails);
+  const status = useSessions((s) => s.workerStatus);
+  const claudeModels = useSessions((s) => s.models);
+  const modelsOf = (provider: WorkerCli | 'claude' | undefined) => (provider && provider !== 'claude' ? (details[provider]?.models ?? []).map(({ id, name }) => [id, name] as const) : claudeModels.map(({ value: id, label }) => [id, label] as const));
   const roots = Object.keys(value);
   const free = seen.filter((root) => !roots.includes(root));
   const add = (root: string) => { onChange({ ...value, [root]: { setup: '', archive: '' } }); setTyping(false); setOther(''); };
@@ -23,18 +31,24 @@ export function ProjectScripts({ value, onChange }: { value: Projects; onChange:
   const valid = isFullPath(typed) && !roots.includes(typed);
   return (
     <div className="cp-scripts">
+      <p className="cp-prefs__row-hint">{words.shared}</p>
       {roots.map((root) => (
         <section key={root} className="cp-scripts__project" aria-label={folderName(root)}>
           <header className="cp-scripts__head">
             <strong>{folderName(root)}</strong><span title={root}>{homeRelative(root)}</span>
             <button type="button" className="cp-icon-button" data-size="small" aria-label={words.remove(folderName(root))} title={words.remove(folderName(root))} onClick={() => { const { [root]: _, ...rest } = value; onChange(rest); }}><CloseIcon /></button>
           </header>
+          <ProjectStart scripts={value[root]!} agents={agentClis(preferences).filter((cli) => status[cli] || cli === value[root]!.provider)} name={(cli) => agentName(cli, preferences)} models={modelsOf(value[root]!.provider)} onChange={(change) => onChange({ ...value, [root]: { ...value[root]!, ...change } })} />
           {(['setup', 'archive', 'commands'] as const).map((which) => (
             <label key={which} className="cp-scripts__field">
               <span>{words[which]}</span>
               <textarea rows={1} maxLength={MAX_SCRIPT} value={value[root]![which] ?? ''} placeholder={words.placeholders[which]} spellCheck={false} autoCapitalize="none" onChange={(e) => onChange({ ...value, [root]: { ...value[root]!, [which]: e.target.value } })} />
             </label>
           ))}
+          <div className="cp-scripts__share">
+            <span className="cp-prefs__row-hint">{words.shareHint}</span>
+            <button type="button" className="cp-button" data-size="small" onClick={() => useSessions.getState().send({ t: 'shareProject', root })}><ForwardIcon />{words.share}</button>
+          </div>
         </section>
       ))}
       {roots.length < MAX_PROJECT_SCRIPTS && (
@@ -55,5 +69,48 @@ export function ProjectScripts({ value, onChange }: { value: Projects; onChange:
         </div>
       )}
     </div>
+  );
+}
+
+/** What the new sessions of a project start on: '' leaves each as any other session's. */
+function ProjectStart({ scripts, agents, name, models, onChange }: {
+  scripts: Scripts; agents: readonly WorkerCli[]; name: (cli: WorkerCli | 'claude') => string; models: readonly (readonly [string, string])[]; onChange: (change: Partial<Scripts>) => void;
+}) {
+  const words = t.settings.prefs.rows.projectScripts;
+  const { provider, model, permissionMode, isolate } = scripts;
+  const known = !model || models.some(([id]) => id === model);
+  return (
+    <>
+      <label className="cp-scripts__field">
+        <span>{words.agent}</span>
+        <select value={provider ?? ''} onChange={(event) => onChange({ provider: (event.target.value || undefined) as Scripts['provider'], model: undefined })}>
+          <option value="">{words.usual}</option>
+          {(['claude', ...agents] as const).map((cli) => <option key={cli} value={cli}>{name(cli)}</option>)}
+        </select>
+      </label>
+      <label className="cp-scripts__field">
+        <span>{words.model}</span>
+        <select value={model ?? ''} onChange={(event) => onChange({ model: event.target.value || undefined })}>
+          <option value="">{words.usual}</option>
+          {models.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          {!known && <option value={model}>{model}</option>}
+        </select>
+      </label>
+      <label className="cp-scripts__field">
+        <span>{words.permissions}</span>
+        <select value={permissionMode ?? ''} onChange={(event) => onChange({ permissionMode: (event.target.value || undefined) as Scripts['permissionMode'] })}>
+          <option value="">{words.usual}</option>
+          {PERMISSION_MODES.map((mode) => <option key={mode} value={mode}>{modeLabel(mode, 'short')}</option>)}
+        </select>
+      </label>
+      <label className="cp-scripts__field">
+        <span>{words.isolate}</span>
+        <select value={isolate === undefined ? '' : isolate ? 'on' : 'off'} onChange={(event) => onChange({ isolate: event.target.value ? event.target.value === 'on' : undefined })}>
+          <option value="">{words.usual}</option>
+          <option value="on">{words.isolateOn}</option>
+          <option value="off">{words.isolateOff}</option>
+        </select>
+      </label>
+    </>
   );
 }

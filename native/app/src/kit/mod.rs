@@ -24,13 +24,18 @@ pub use fields::{Field, NumberField, Typed, Typing, cut, typed_number};
 pub use over::{Dialog, Opt, Popover, dress, over, select};
 pub use shown::Copied;
 
-use rune::El;
+use rune::{El, col};
 
 use crate::theme::Theme;
 
 /// The ring of what has the keyboard: 2 points, 2 outside.
 pub(crate) fn ring(el: El, theme: &Theme) -> El {
     el.focus_ring(2.0, 2.0, theme.colors.focus)
+}
+
+pub(crate) fn equal_cells(mut cells: impl Iterator<Item = El>, across: usize) -> Vec<El> {
+    let cell = |inside: Option<El>| col().grow(1.0).flex_basis(0.0).min_w(0.0).children(inside.map(|inside| inside.w_full().grow(1.0)));
+    (0..across).map(|_| cell(cells.next())).collect()
 }
 
 /// Figures that keep their width while they change.

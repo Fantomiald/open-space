@@ -90,11 +90,10 @@ fn the_box_and_what_is_asked_are_as_wide_as_the_thread() {
     let whole = desk.rect("s-a");
     let boxes = |desk: &Desk| [desk.rect("composer"), desk.rect("request-r")];
     let full = boxes(&desk);
-    assert!(full[0][2] > whole[2] - 4.0, "{full:?} in {whole:?}");
-    // 16 at each side of the box, around the 44 rem of the page
+    assert!(full[0][0] == full[1][0] && full[0][2] == full[1][2] && full[0][2] > whole[2] - 40.0, "{full:?} in {whole:?}");
     desk.prefers(&json!({ "threadWidth": "narrow" }));
     let [composer, asked] = boxes(&desk);
-    assert_eq!((composer[2], asked[2]), (704.0 + 32.0, 704.0));
+    assert_eq!((composer[2], asked[2]), (704.0, 704.0));
     let middle = |rect: [f32; 4]| rect[0] + rect[2] / 2.0;
     for rect in [composer, asked] {
         assert!((middle(rect) - middle(whole)).abs() < 1.0, "{rect:?} in {whole:?}");

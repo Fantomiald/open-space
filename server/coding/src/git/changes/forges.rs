@@ -534,11 +534,16 @@ impl Forges {
 
     /// What a forge's CLI answers, as JSON; why it could not.
     pub(super) async fn ask(&self, target: &ForgeTarget, args: &[&str]) -> Result<Value, String> {
+        self.ask_or(target, args, st().forges.failed).await
+    }
+
+    /// `ask`, and how to say that its CLI failed.
+    pub(super) async fn ask_or(&self, target: &ForgeTarget, args: &[&str], failed: fn(&str, &str) -> String) -> Result<Value, String> {
         self.usable(target)?;
         let cli = cli_of(&target.forge);
         let result = self.run(cli, args, None).await;
         if result.code != 0 {
-            return Err((st().forges.failed)(cli, &why_failed(&result)));
+            return Err(failed(cli, &why_failed(&result)));
         }
         json::parse(&result.stdout).ok_or_else(|| (st().forges.unreadable)(cli))
     }

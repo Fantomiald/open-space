@@ -883,6 +883,20 @@ fn a_picture_pasted_in_the_group_box_is_attached_and_its_plus_does_what_a_sessio
 }
 
 #[test]
+fn a_job_that_only_repeats_the_name_is_not_said_twice() {
+    let mut named = run(&at_work(), &[], json!({}));
+    named["crew"]["lead"]["name"] = json!("Lead");
+    named["crew"]["members"][1]["job"] = json!("builder");
+    let mut desk = Desk::new(WIDE, named);
+    desk.press("message");
+    desk.types("@");
+    let offered = desk.offered();
+    let line = |name: &str| offered.iter().find(|line| line.starts_with(name)).unwrap_or_else(|| panic!("{name}: {offered:?}")).to_lowercase();
+    assert!(line("@Scout").starts_with("@scout writes the plan · "), "{offered:?}");
+    assert!(!line("@Builder").contains("builder builder") && !line("@Lead").contains("lead lead"), "{offered:?}");
+}
+
+#[test]
 fn the_group_box_offers_its_agents_after_an_at_and_commands_after_a_slash() {
     let mut desk = Desk::new(WIDE, run(&at_work(), &[], json!({})));
     desk.hears(json!({ "t": "commands", "commands": [{ "name": "review" }] }));

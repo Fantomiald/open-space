@@ -501,7 +501,7 @@ impl crate::web::http::sides::Tools for ToolsFake {
     fn known(&self, session_id: &str, _: &str) -> bool {
         session_id == "s1"
     }
-    fn relay(&self, connection: String, request: crate::tools::relay::RelayedRequest) -> LocalBoxFuture<'static, hyper::Response<crate::web::http::Body>> {
+    fn relay(&self, _session_id: String, connection: String, request: crate::tools::relay::RelayedRequest) -> LocalBoxFuture<'static, hyper::Response<crate::web::http::Body>> {
         let said = format!("{} {connection} {}", request.method, String::from_utf8_lossy(&request.body));
         Box::pin(async move { crate::web::http::reply::text(hyper::StatusCode::OK, said) })
     }
