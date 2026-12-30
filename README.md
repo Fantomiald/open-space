@@ -10,7 +10,7 @@
 <a href="https://github.com/Fantomiald/snowkite/releases/latest"><img src="https://img.shields.io/github/v/release/Fantomiald/snowkite" alt="Latest release"></a>
 <img src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%7C%20Intel-lightgrey" alt="macOS">
 <img src="https://img.shields.io/badge/Windows-x64-blue" alt="Windows">
-<img src="https://img.shields.io/badge/Linux-build%20it-lightgrey" alt="Linux, built from source">
+<img src="https://img.shields.io/badge/Linux-x64-lightgrey" alt="Linux">
 <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-blue" alt="MIT licence"></a>
 </p>
 
@@ -130,7 +130,7 @@ Requires **at least one coding agent, installed and signed in**: [Claude Code](h
 
 **Windows**: the `Setup-<version>-x64.exe` installer from the [latest release](https://github.com/Fantomiald/snowkite/releases/latest). It isn't signed yet: if SmartScreen shows a warning, **More info** then **Run anyway**.
 
-**Linux**: no package is published yet, so you [build it](#build-the-app): it makes a `.deb` and an AppImage. It does not update itself.
+**Linux** (x64, Debian 12, Ubuntu 22.04 or later): from the version after 3.1.0, the AppImage or the `.deb` of the [latest release](https://github.com/Fantomiald/snowkite/releases/latest). The AppImage (`chmod +x`, then open it) updates itself when `curl` is installed and its folder can be written; the `.deb` does not, install the next one over it. On another chip, or for an earlier version, [build it](#build-the-app).
 
 **Server alone** (Linux, or a Mac without the app; no Node to install): the `snowkite-server-<version>-<linux|macos>-<x64|arm64>.tar.gz` of the [latest release](https://github.com/Fantomiald/snowkite/releases/latest). Unpack it, run `./snowkite-server`, and open the link it prints. [The server alone](docs/guide/server.md) covers the service, updates, going back, and moving an install made with npm. Codex, a session's browser and your own scripts that call `node` [run on your own Node](docs/guide/server.md#what-still-needs-nodejs). The Mac archive isn't signed: downloaded with a browser, allow it once in System Settings > Privacy & Security.
 
@@ -142,7 +142,7 @@ The app carries its own server, and no Node.js: what needs it, Codex, a session'
 
 | | macOS | Windows | Linux |
 |---|---|---|---|
-| Updates itself | yes | yes | no |
+| Updates itself | yes | yes | the AppImage, not the `.deb` |
 | claude.ai pages (published artifacts, sign-in) | inside the app | inside the app, sign-in popups in your browser | in your browser |
 | [Mods](docs/guide/mods.md) | yes | built, not yet tried on a real PC | with WebKitGTK 4.1, on X11 or XWayland |
 | [Saved keys](docs/guide/secrets.md) | Keychain | your Windows account | your keyring; without one, memory only |

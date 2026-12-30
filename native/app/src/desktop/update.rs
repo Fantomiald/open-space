@@ -129,8 +129,20 @@ fn ask(news: &Shared, send: impl FnOnce() -> bool) {
         *news = Some(News::Checking);
     }
     if !send() {
-        *news.lock().unwrap_or_else(PoisonError::into_inner) = Some(News::Failed("dev build".into()));
+        *news.lock().unwrap_or_else(PoisonError::into_inner) = Some(News::Failed(no_updates(packaged()).into()));
     }
+}
+
+fn packaged() -> bool {
+    cfg!(target_os = "linux") && std::env::current_exe().is_ok_and(|exe| with_its_server(&exe))
+}
+
+fn no_updates(packaged: bool) -> &'static str {
+    if packaged { "this package does not update itself: install the new one from github.com/Fantomiald/snowkite/releases" } else { "dev build" }
+}
+
+fn with_its_server(exe: &Path) -> bool {
+    exe.with_file_name("resources").join("snowkite-server").is_file()
 }
 
 /// Restarts into the new version.
@@ -176,8 +188,8 @@ struct Config {
     version: String,
     feed: String,
     cache: PathBuf,
-    /// the macOS bundle to replace; none where an installer does it
     app: Option<PathBuf>,
+    on: System,
     stall: u64,
     /// the user's settings, where an app that has a server writes them
     settings: Option<PathBuf>,
@@ -195,17 +207,29 @@ impl Config {
     fn installed() -> Option<Self> {
         let exe = std::env::current_exe().ok()?;
         let home = |variable: &str| std::env::var_os(variable).map(PathBuf::from);
-        let (version, cache, app) = if cfg!(target_os = "macos") {
+        let built = option_env!("SNOWKITE_VERSION");
+        let (version, cache, app, on) = if cfg!(target_os = "macos") {
             let app = exe.ancestors().nth(3).filter(|app| app.extension().is_some_and(|end| end == "app"))?;
-            (bundle_version(app)?, home("HOME")?.join("Library/Caches"), Some(app.to_path_buf()))
+            (bundle_version(app)?, home("HOME")?.join("Library/Caches"), Some(app.to_path_buf()), System::Mac)
         } else if cfg!(windows) && exe.with_file_name("Uninstall Snowkite.exe").exists() {
-            (option_env!("SNOWKITE_VERSION")?.to_owned(), home("LOCALAPPDATA")?, None)
+            (built?.to_owned(), home("LOCALAPPDATA")?, None, System::Windows)
+        } else if cfg!(target_os = "linux") {
+            let app = appimage(&exe, &home)?;
+            let cache = home("XDG_CACHE_HOME").filter(|cache| cache.is_absolute()).or_else(|| Some(home("HOME")?.join(".cache")))?;
+            (built?.to_owned(), cache, Some(app), System::Linux)
         } else {
             return None;
         };
         let feed = feed(std::env::var("SNOWKITE_UPDATE_FEED").ok().as_deref());
-        Some(Self { version, feed, cache: cache.join("snowkite-updater"), app, stall: STALL, settings: None, system: system_version() })
+        Some(Self { version, feed, cache: cache.join("snowkite-updater"), app, on, stall: STALL, settings: None, system: system_version() })
     }
+}
+
+fn appimage(exe: &Path, var: &dyn Fn(&str) -> Option<PathBuf>) -> Option<PathBuf> {
+    let mounted = var("APPDIR").filter(|folder| folder.is_absolute())?;
+    let inside = exe.starts_with(&mounted) || exe.starts_with(mounted.canonicalize().ok()?);
+    let file = var("APPIMAGE").filter(|file| file.is_absolute())?.canonicalize().ok()?;
+    (inside && with_its_server(exe) && file.is_file()).then_some(file)
 }
 
 /// GitHub, unless a server of this computer stands in for it to try an update.
@@ -222,7 +246,8 @@ fn feed(given: Option<&str>) -> String {
 fn watch(config: &Config, asked: &Receiver<()>, news: &Shared, wake: &Waker) {
     // what an earlier run left: the app it replaced, an unpacking cut short
     if let Some(app) = &config.app {
-        let _ = std::fs::remove_dir_all(staging(app));
+        let left = staging(app);
+        let _ = if left.is_dir() { std::fs::remove_dir_all(left) } else { std::fs::remove_file(left) };
     }
     let mut looked: Option<SystemTime> = None;
     let mut manual = false;
@@ -280,6 +305,7 @@ fn look(config: &Config, asked: bool, news: &Shared, wake: &dyn Fn()) -> Option<
         }
     })
     .and_then(|file| match &config.app {
+        Some(app) if config.on == System::Linux => beside(app, &file, &release.sha512),
         Some(app) => unpack(app, &file, &release.version),
         None => Ok(Staged::Windows { installer: file, sha512: release.sha512.clone() }),
     });
@@ -296,10 +322,11 @@ fn look(config: &Config, asked: bool, news: &Shared, wake: &dyn Fn()) -> Option<
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 enum System {
     Mac,
     Windows,
+    Linux,
 }
 
 #[derive(Debug, PartialEq)]
@@ -330,6 +357,8 @@ fn runs_on(release: &Release, system: &str) -> bool {
 fn system_version() -> String {
     let said = if cfg!(target_os = "macos") {
         said("/usr/sbin/sysctl", &["-n", "kern.osrelease"])
+    } else if cfg!(target_os = "linux") {
+        return String::new();
     } else {
         let root = std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
         let mut command = Command::new(root.join("System32/cmd.exe"));
@@ -340,13 +369,18 @@ fn system_version() -> String {
 }
 
 fn latest(config: &Config) -> Result<Release, String> {
-    let (system, name) = if config.app.is_some() { (System::Mac, "latest-mac.yml") } else { (System::Windows, "latest.yml") };
+    let name = match config.on {
+        System::Mac => "latest-mac.yml",
+        System::Windows => "latest.yml",
+        System::Linux if arm() => "latest-linux-arm64.yml",
+        System::Linux => "latest-linux.yml",
+    };
     let mut text = Vec::new();
     fetch(&format!("{}/latest/download/{name}", config.feed), config.stall, MAX_RELEASE_FILE, |part| {
         text.extend_from_slice(part);
         Ok(())
     })?;
-    release(&String::from_utf8_lossy(&text), system, arm())
+    release(&String::from_utf8_lossy(&text), config.on, arm())
 }
 
 /// An Apple chip, a build for Intel running on one included.
@@ -383,9 +417,11 @@ fn release(yml: &str, system: System, arm: bool) -> Result<Release, String> {
     let end = match system {
         System::Mac => ".zip",
         System::Windows => ".exe",
+        System::Linux => ".AppImage",
     };
+    let runs_intel = !arm || system != System::Linux;
     let of = |chip: bool| files.iter().find(|file| file.0.ends_with(end) && file.0.contains("arm64") == chip);
-    let &(name, sha512, size) = arm.then(|| of(true)).flatten().or_else(|| of(false)).ok_or("the release has no file for this computer")?;
+    let &(name, sha512, size) = arm.then(|| of(true)).flatten().or_else(|| runs_intel.then(|| of(false)).flatten()).ok_or("the release has no file for this computer")?;
     let plain = name.starts_with(|first: char| first.is_ascii_alphanumeric()) && name.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));
     if numbers(version).is_none() || !plain || sha512.is_empty() || size == 0 {
         return Err("the release file cannot be read".into());
@@ -419,7 +455,12 @@ fn fetch(url: &str, stall: u64, limit: u64, mut into: impl FnMut(&[u8]) -> std::
     command.args(["--connect-timeout", "30", "--speed-limit", "1", "--speed-time", &stall.to_string(), "--url", url]);
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     no_console(&mut command);
-    let mut child = command.spawn().map_err(|why| format!("curl could not start: {why}"))?;
+    if cfg!(target_os = "linux") {
+        command.env_remove("LD_LIBRARY_PATH");
+    }
+    let mut child = command.spawn().map_err(|why| {
+        if why.kind() == std::io::ErrorKind::NotFound { "curl is needed to update Snowkite: install it".to_owned() } else { format!("curl could not start: {why}") }
+    })?;
     let mut answer = child.stdout.take().ok_or("curl gave no answer")?;
     let mut buffer = vec![0; 64 * 1024];
     let mut got = 0;
@@ -511,6 +552,23 @@ enum Staged {
         installer: PathBuf,
         sha512: String,
     },
+    AppImage {
+        app: PathBuf,
+        new: PathBuf,
+        sha512: String,
+        old: Stamp,
+    },
+}
+
+#[derive(Debug, PartialEq)]
+struct Stamp {
+    length: u64,
+    changed: Option<SystemTime>,
+}
+
+fn stamp(file: &Path) -> std::io::Result<Stamp> {
+    let found = std::fs::metadata(file)?;
+    Ok(Stamp { length: found.len(), changed: found.modified().ok() })
 }
 
 /// Beside the app, so on its disk: the two can change places in one move.
@@ -547,6 +605,22 @@ fn unpack(app: &Path, zip: &Path, version: &str) -> Result<Staged, String> {
             Err(why)
         }
     }
+}
+
+fn beside(app: &Path, file: &Path, sha512: &str) -> Result<Staged, String> {
+    let new = staging(app);
+    let copied = (|| {
+        let old = stamp(app)?;
+        let _ = std::fs::remove_file(&new);
+        std::fs::copy(file, &new)?;
+        std::fs::set_permissions(&new, std::fs::metadata(app)?.permissions())?;
+        Ok(old)
+    })();
+    let old = copied.map_err(|why: std::io::Error| {
+        let _ = std::fs::remove_file(&new);
+        format!("Snowkite cannot be replaced where it is ({why}): this account must be able to write in its folder")
+    })?;
+    Ok(Staged::AppImage { app: app.to_path_buf(), new, sha512: sha512.to_owned(), old })
 }
 
 /// The new app is whole and meets what macOS holds this one to: its identifier and its signing team.
@@ -599,6 +673,15 @@ fn apply(staged: &Staged, restart: bool) -> Result<(), String> {
             command.args(installer_args(restart));
             detached(&mut command);
             command.spawn().map(drop).map_err(|why| format!("the installer could not start: {why}"))
+        }
+        Staged::AppImage { app, new, sha512, old } => {
+            if !stamp(app).is_ok_and(|now| &now == old) {
+                return Err("the installed app is not the one that was running any more".into());
+            }
+            if !sum(new).is_ok_and(|sum| &sum == sha512) {
+                return Err("the update's checksum is not the release's any more".into());
+            }
+            std::fs::rename(new, app).map_err(|why| format!("the app cannot be replaced: {why}"))
         }
     }
 }
