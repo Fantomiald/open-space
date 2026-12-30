@@ -10,6 +10,8 @@ pub mod connections;
 #[cfg(test)]
 mod fake;
 pub mod http;
+pub mod imports;
+pub mod local;
 pub mod names;
 pub mod relay;
 pub mod sign_in;

@@ -24,8 +24,8 @@ use super::pictures::pictures_of;
 use super::rpc::{AcpError, INVALID_PARAMS, Incoming, METHOD_NOT_FOUND, Reply, Rpc};
 use super::transport::{EXIT_WAIT, Exited, Transport};
 use super::types::WorkerEvent;
-use crate::agents::specs::agents::Images;
-use crate::agents::specs::quota::limits_of_quota;
+use crate::agents::specs::agents::{Images, UsageWay};
+use crate::agents::specs::quota::{limits_of_grok, limits_of_quota};
 use crate::base::json::{as_array, as_json};
 use crate::base::text;
 
@@ -85,6 +85,8 @@ pub struct AgentSetup {
     pub client: ClientInfo,
     /// how the pictures its calls made are read (its spec), for an agent that draws
     pub images: Option<Images>,
+    /// how it says its usage windows, when not by ACP's quota
+    pub usage: Option<UsageWay>,
     pub host: Rc<dyn AcpHost>,
 }
 
@@ -95,13 +97,15 @@ pub struct OpenOptions {
     pub system_prompt: Option<String>,
     /// the agent's conversation to go on with (session/load); a new one when it cannot be loaded
     pub load: Option<String>,
+    /// goes on in a copy of `load` (session/fork), never in it: a new one when the agent makes no copy
+    pub fork: bool,
     /// asks auth/status first (a run); a session learns it from session/new instead
     pub check_auth: bool,
 }
 
 impl Default for OpenOptions {
     fn default() -> Self {
-        Self { mcp_servers: Vec::new(), system_prompt: None, load: None, check_auth: true }
+        Self { mcp_servers: Vec::new(), system_prompt: None, load: None, fork: false, check_auth: true }
     }
 }
 
@@ -146,11 +150,16 @@ struct State {
     message: (Option<String>, Rc<String>),
     sign_in: Option<SignIn>,
     can_load: bool,
+    can_fork: bool,
     takes_system_prompt: bool,
     /// the MCP servers the session was given, by name: how its MCP calls are recognized (mcp_tool_name)
     servers: Vec<String>,
     takes_images: bool,
     has_quota: bool,
+    /// it said what MCP servers it takes, and http is not among them
+    refuses_http: bool,
+    /// the servers it was not given for that
+    withheld: Vec<String>,
     turn_usage: Option<Value>,
     turn_open: bool,
 }
@@ -481,8 +490,11 @@ impl Inner {
         let capabilities = &init["agentCapabilities"];
         let mut state = self.state.borrow_mut();
         state.can_load = capabilities["loadSession"] == true;
+        state.can_fork = truthy(&capabilities["sessionCapabilities"]["fork"]);
         state.takes_system_prompt = truthy(&capabilities["sessionCapabilities"]["systemPrompt"]);
         state.takes_images = capabilities["promptCapabilities"]["image"] == true;
+        let mcp = &capabilities["mcpCapabilities"];
+        state.refuses_http = mcp.is_object() && mcp["http"] != true;
         state.has_quota = !capabilities["quota"].is_null();
         Ok((as_array(&init["authMethods"]).len(), truthy(&capabilities["auth"]["status"])))
     }
@@ -514,9 +526,33 @@ impl Inner {
         }
     }
 
-    async fn new_or_loaded(self: &Rc<Self>, load: Option<String>, params: Value) -> Result<AcpSession, AcpError> {
-        let can_load = self.state.borrow().can_load;
-        if let Some(load) = load.filter(|load| can_load && !load.is_empty())
+    /// A conversation that starts as a copy of `session_id`; none when the agent refuses.
+    async fn fork_session(self: &Rc<Self>, session_id: &str, mut params: Value) -> Result<Option<AcpSession>, AcpError> {
+        params["sessionId"] = session_id.into();
+        let inner = self.clone();
+        let answer = self.rpc().request("session/fork", params, move |result| {
+            if let Ok(answer) = &result {
+                inner.state.borrow_mut().session_id = answer["sessionId"].as_str().map(str::to_owned);
+            }
+            result
+        });
+        match self.answer(answer).await {
+            Ok(answer) => Ok(answer["sessionId"].is_string().then(|| self.session(&answer, true))),
+            Err(AcpError::Agent { code, .. }) if code != AUTH_REQUIRED => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    async fn new_or_loaded(self: &Rc<Self>, load: Option<String>, fork: bool, params: Value) -> Result<AcpSession, AcpError> {
+        let (can_load, can_fork) = (self.state.borrow().can_load, self.state.borrow().can_fork);
+        let load = load.filter(|load| !load.is_empty());
+        if fork {
+            if let Some(load) = load.filter(|_| can_fork)
+                && let Some(session) = self.fork_session(&load, params.clone()).await?
+            {
+                return Ok(session);
+            }
+        } else if let Some(load) = load.filter(|_| can_load)
             && let Some(session) = self.load_session(&load, params.clone()).await?
         {
             return Ok(session);
@@ -555,10 +591,29 @@ impl AcpAgent {
     /// Asks the agent for its usage windows now (only when it advertised them); told to the host, never fails.
     pub async fn read_quota(&self) {
         if !self.0.state.borrow().has_quota {
+            if self.0.setup.usage == Some(UsageWay::Grok) {
+                self.read_grok_usage().await;
+            }
             return;
         }
         if let Ok(answer) = self.0.ask("quota/status", json!({})).await {
             self.0.setup.host.quota(limits_of_quota(&answer));
+        }
+    }
+
+    async fn read_grok_usage(&self) {
+        for method in ["_x.ai/account/usage", "_x.ai/billing"] {
+            match self.0.ask(method, json!({})).await {
+                Ok(answer) => {
+                    let limits = limits_of_grok(&answer);
+                    if !limits.is_empty() {
+                        self.0.setup.host.quota(limits);
+                    }
+                    return;
+                }
+                Err(AcpError::Agent { code: METHOD_NOT_FOUND, .. }) => {}
+                Err(_) => return,
+            }
         }
     }
 
@@ -580,7 +635,15 @@ impl AcpAgent {
         if status && options.check_auth && self.0.ask("auth/status", json!({})).await?["state"] == "unauthenticated" {
             return Err(AcpError::SignedOut);
         }
-        let mcp_servers = serde_json::to_value(&options.mcp_servers).unwrap_or_default();
+        let mut mcp_servers = options.mcp_servers;
+        if self.0.state.borrow().refuses_http {
+            let (taken, withheld) = mcp_servers.into_iter().partition(|server| !matches!(server, McpServer::Http(_)));
+            mcp_servers = taken;
+            let withheld: Vec<McpServer> = withheld;
+            let names = withheld.iter().filter_map(|server| if let McpServer::Http(server) = server { Some(server.name.clone()) } else { None });
+            self.0.state.borrow_mut().withheld = names.collect();
+        }
+        let mcp_servers = serde_json::to_value(&mcp_servers).unwrap_or_default();
         let takes_system_prompt = {
             let mut state = self.0.state.borrow_mut();
             state.servers = as_array(&mcp_servers).iter().filter_map(|server| server["name"].as_str().map(str::to_owned)).collect();
@@ -591,7 +654,7 @@ impl AcpAgent {
         if let Some(system_prompt) = &system_prompt {
             params["systemPrompt"] = json!({ "mode": "append", "content": [{ "type": "text", "text": system_prompt }] });
         }
-        match self.0.new_or_loaded(options.load, params).await {
+        match self.0.new_or_loaded(options.load, options.fork, params).await {
             Ok(session) => Ok(AcpSession { system_prompt_taken: system_prompt.is_some(), ..session }),
             Err(AcpError::Agent { code: AUTH_REQUIRED, .. }) => Err(AcpError::SignedOut),
             Err(error) => Err(error),
@@ -732,6 +795,11 @@ impl AcpAgent {
     /// It takes pictures in a prompt (promptCapabilities.image).
     pub fn takes_images(&self) -> bool {
         self.0.state.borrow().takes_images
+    }
+
+    /// The servers it was not given, as it takes none over HTTP.
+    pub fn withheld(&self) -> Vec<String> {
+        self.0.state.borrow().withheld.clone()
     }
 
     /// What the last turn's answer said it used.

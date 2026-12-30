@@ -26,7 +26,7 @@ Sur un ordinateur, Snowkite est une app native, écrite en Rust. Un téléphone 
 
 - **Les sessions en attente d'abord.** La liste montre d'abord celles qui t'attendent, dans tes propres sections, avec des épingles et des tags.
 - **Aucun terminal à ouvrir.** Autorisations et questions arrivent en cartes dans le fil: Autoriser, Refuser, Toujours dans cette session, ou une option à choisir.
-- **Un message en plein travail** attend dans une file que tu peux modifier et part à la fin du tour, ou tout de suite avec « Envoyer maintenant », qui interrompt le tour. Une capture se colle, un fichier se glisse, la dictée marche, et `/` ouvre les commandes et les skills.
+- **Un message en plein travail** est lu par Claude Code à sa prochaine étape, ou tout de suite avec « Couper et envoyer », qui interrompt le tour. Un autre agent le reçoit à la fin du tour. Une capture se colle, un fichier se glisse, la dictée marche, et `/` ouvre les commandes et les skills.
 - **Chaque changement visible**: `+X −Y` dans l'en-tête, le diff de chaque fichier, la jauge de contexte, les sous-agents et leurs comptes rendus. Des lignes du diff se commentent, et toutes les remarques partent à la session en un seul message.
 - **Une branche par session.** Quand une autre session occupe déjà le dossier, la nouvelle démarre dans son propre worktree git. À la fin, Fusionner ou Ouvrir une PR.
 - **Un navigateur par session**, piloté par Playwright et affiché en direct. Un clic dedans débloque l'agent coincé sur une connexion.

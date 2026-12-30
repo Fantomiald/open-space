@@ -371,6 +371,7 @@ pub async fn folder_repo(folder: &Path) -> Result<Option<FolderRepo>, GitError> 
         branches,
         dirty: Num(dirty as f64),
         merged: Num(0.0),
+        project: None,
     }))
 }
 

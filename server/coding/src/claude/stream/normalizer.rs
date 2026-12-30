@@ -586,6 +586,7 @@ impl Normalizer {
                     .collect();
                 line.out.push(Output::Background(tasks));
             }
+            "agent_note" => line.emit(OfficeEvent::Note { text: string(&message["text"]) }),
             "agent_touched" => line.out.extend(as_array(&message["paths"]).iter().map(|path| Output::File(string(path)))),
             "options_changed" => line.out.push(Output::Options(stored_options(&message["options"]))),
             "commands_changed" => {

@@ -259,7 +259,7 @@ fn logo(mark: El, color: Option<Color>, theme: &Theme) -> El {
 fn agent_line(app: &Snowkite, program: &Program, beside: bool) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
-    let color = match program.cli.as_str() {
+    let color = match snowkite_core::rules::providers::base_of(&program.cli).as_str() {
         _ if program.health == Health::Missing => None,
         "claude" => Some(c.account_orange),
         "codex" => Some(c.codex),

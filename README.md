@@ -26,7 +26,7 @@ On a computer, Snowkite is a native app, written in Rust. A phone or a plain bro
 
 - **Waiting sessions first.** The list shows the ones that need you first, in your own sections, with pins and tags.
 - **No terminal needed.** Permissions and questions arrive as cards in the thread: Allow, Deny, Always this session, or one of the options.
-- **Messages mid-turn.** A message sent while the agent works waits in a queue you can edit and leaves when the turn ends, or right away with Send now, which interrupts the turn. Screenshots paste, files drop in, dictation works, and `/` opens commands and skills.
+- **Messages mid-turn.** A message sent while the agent works is read by Claude Code at its next step, or right away with Stop and send, which interrupts the turn. Another agent gets it when the turn ends. Screenshots paste, files drop in, dictation works, and `/` opens commands and skills.
 - **Every change in view**: `+X −Y` in the header, a diff per file, the context gauge, sub-agents and their reports. Comment on lines of the diff and send all the comments to the session in one message.
 - **A branch per session.** When another session already works in the folder, the new one starts in its own git worktree. When done, Merge or Open a PR.
 - **A browser per session**, driven by Playwright and shown live. One click inside it unblocks an agent stuck on a login.
@@ -52,7 +52,7 @@ A chef and a crew of agents on one task, for example a dev, a reviewer and a QA 
 
 No agent is required over another: one that is ready is enough, and Settings > Accounts sets the default. Claude Code runs through its own CLI, with your skills, plugins and `CLAUDE.md`. The others run over the [Agent Client Protocol](https://agentclientprotocol.com) (ACP). You pick the agent in the launcher, in a session's settings menu, on a trigger or on a pipeline step, and can change it mid-session: the next one receives what was said before.
 
-Thoughts, plans, diffs, commands and permissions show the same way for all of them. What only Claude Code has (effort, Remote Control, several accounts, `/btw`...) is hidden for the others.
+Thoughts, plans, diffs, commands and permissions show the same way for all of them. Any of them can go back to an earlier message or be copied, and Codex, Gemini, Kimi, Grok and Copilot can have several accounts. What only Claude Code has (effort, Remote Control, `/btw`...) is hidden for the others.
 
 **Who takes over at a limit**: put your Claude accounts, your agents and your API keys in one order, for example Claude, then Codex, then your second Claude. When one hits its limit, Snowkite asks before moving its sessions, or does it on its own if you choose so, and they can go back once the limit resets. An API key, paid per use, only takes over if you turn it on.
 

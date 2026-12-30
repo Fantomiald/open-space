@@ -17,6 +17,7 @@ pub fn compose_worker_details(
             limits: live.get(cli).filter(|said| !said.is_empty()).or(files.map(|files| &files.limits)).cloned().unwrap_or_default(),
             plan: files.and_then(|files| files.plan.clone()),
             options: options.get(cli).filter(|offered| !offered.is_empty()).cloned().or_else(|| files.and_then(|files| files.options.clone())),
+            sign_in: None,
         };
         (cli.to_owned(), detail)
     });
@@ -38,7 +39,7 @@ mod tests {
     }
 
     fn files(plan: Option<&str>) -> Record<WorkerDetails> {
-        codex(WorkerDetails { models: Vec::new(), limits: vec![window(10.0, 1.0)], plan: plan.map(str::to_owned), options: None })
+        codex(WorkerDetails { models: Vec::new(), limits: vec![window(10.0, 1.0)], plan: plan.map(str::to_owned), options: None, sign_in: None })
     }
 
     /// takes the windows an agent said live over the ones read from its files, and keeps the plan and the models
@@ -46,14 +47,14 @@ mod tests {
     fn takes_the_live_windows_and_keeps_the_plan_and_models() {
         let model = WorkerModel { id: "m".into(), name: "M".into() };
         let details = compose_worker_details(&files(Some("Plus")), &codex(vec![model.clone()]), &codex(vec![window(40.0, 2.0)]), &Record::default());
-        assert_eq!(details.get("codex"), Some(&WorkerDetails { models: vec![model], limits: vec![window(40.0, 2.0)], plan: Some("Plus".into()), options: None }));
+        assert_eq!(details.get("codex"), Some(&WorkerDetails { models: vec![model], limits: vec![window(40.0, 2.0)], plan: Some("Plus".into()), options: None, sign_in: None }));
     }
 
     /// shows the live windows of an agent whose files say nothing
     #[test]
     fn shows_the_live_windows_of_an_agent_without_files() {
         let details = compose_worker_details(&Record::default(), &Record::default(), &codex(vec![window(40.0, 2.0)]), &Record::default());
-        assert_eq!(details.get("codex"), Some(&WorkerDetails { models: Vec::new(), limits: vec![window(40.0, 2.0)], plan: None, options: None }));
+        assert_eq!(details.get("codex"), Some(&WorkerDetails { models: Vec::new(), limits: vec![window(40.0, 2.0)], plan: None, options: None, sign_in: None }));
     }
 
     /// falls back on the files while no live window came

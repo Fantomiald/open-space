@@ -11,6 +11,7 @@ use shared::types::{Num, OwnMessage, ProviderCapability, Quota, QuotaWindow, Swi
 
 use super::core::account_env;
 use super::{ClaudeAccounts, SessionManager};
+use crate::agents::specs::labels::agent_label;
 use crate::i18n::st;
 use crate::sessions::session::relay::Switched;
 
@@ -152,6 +153,20 @@ impl SessionManager {
             self.leave_limit_question(id);
         }
         Ok(moved)
+    }
+
+    /// Another account of an agent is removed: its sessions go on on `to`, its process stopped first. Refused while one works.
+    pub async fn agent_account_removed(&self, cli: &str, to: &str) -> Result<(), String> {
+        let on_it: Vec<_> = self.all().into_iter().filter(|session| session.get().info.provider.as_deref() == Some(cli)).collect();
+        if let Some(busy) = on_it.iter().find(|session| session.busy()) {
+            return Err((st().checkpoints.working)(&busy.snapshot().name));
+        }
+        for session in on_it {
+            session.stop_for_move((st().sessions.provider_takes)(&agent_label(to)).as_str()).await;
+            session.switch_provider(to, SwitchReason::User, true);
+        }
+        self.save();
+        Ok(())
     }
 
     // ── accounts ──

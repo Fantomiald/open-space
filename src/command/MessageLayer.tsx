@@ -1,5 +1,5 @@
 import { createContext, type MouseEvent, type ReactNode, type RefObject, use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { SessionInfo } from '../../shared/protocol.ts';
+import type { ModelChoice, SessionInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { isRunning } from '../state/labels.ts';
 import { displayName } from '../state/queue.ts';
@@ -81,10 +81,12 @@ function Destinations({ text, thread, close }: { text: string; thread: ThreadMes
 }
 
 function RetryItems({ session, close }: { session: SessionInfo; close: () => void }) {
-  const models = useSessions((s) => s.models);
+  const claudeModels = useSessions((s) => s.models);
+  const agentModels = useSessions((s) => (session.provider ? s.workerDetails[session.provider]?.models : undefined));
+  const models = session.provider ? (agentModels ?? []).map((model): ModelChoice => ({ value: model.id, label: model.name, efforts: [] })) : claudeModels;
   const send = useSessions((s) => s.send);
   const words = t.session.message;
-  const current = session.model || 'default';
+  const current = (session.provider ? session.providerModels?.[session.provider] : session.model) || 'default';
   const retry = (model?: string) => () => { close(); send({ t: 'retry', sessionId: session.id, ...(model === undefined ? {} : { model }) }); };
   const now = models.find((model) => model.value === current);
   const others = retryModels(models, current);

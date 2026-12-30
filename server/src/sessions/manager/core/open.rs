@@ -8,8 +8,8 @@ use shared::accounts::providers::{is_worker_cli, provider_can, sign_in_command};
 use shared::automation::triggers::is_restricted;
 use shared::lists::session_names::is_numbered_name;
 use shared::types::{
-    ConversationPlace, Effort, FolderCode, ImageUpload, LoggedEvent, MergeState, OfficeEvent, OwnMessage, PermissionMode, ProviderCapability, SessionInfo, SessionOptions,
-    SessionSender, SpawnedPolicy, Trust, WorkerCli,
+    ConversationPlace, Effort, FolderCode, ImageUpload, LoggedEvent, MergeState, Num, OfficeEvent, OwnMessage, PermissionMode, ProviderCapability, Record, SessionInfo,
+    SessionOptions, SessionSender, SpawnedPolicy, Trust, WorkerCli,
 };
 use tokio::task::spawn_local;
 
@@ -403,7 +403,9 @@ impl SessionManager {
     /// under another name. It waits for a message. `recheck` (a linked device's copy): its folder must still be in the
     /// roots, as for `create`, and a folder no longer trusted runs without its settings.
     pub async fn duplicate(&self, id: &str, name: Option<&str>, recheck: bool) -> Result<SessionInfo, String> {
-        self.copy_of(id, name, recheck, None).await
+        let source = self.session(id)?.snapshot();
+        let from = if source.provider.is_some() || source.pending_handoff.is_some() { Some(self.whole_thread(&source).await) } else { None };
+        self.copy_of(id, name, recheck, from).await
     }
 
     /// A title no session shows yet: "Fix 2", "Fix 3".
@@ -446,6 +448,8 @@ impl SessionManager {
         (info.project, info.spawned, info.from_run) = (source.project, source.spawned, source.from_run);
         (info.tags, info.role, info.allowed_tools, info.restrict) = (source.tags, source.role, source.allowed_tools, source.restrict);
         let title = source.title.as_ref().filter(|title| !title.is_empty()).unwrap_or(&source.name).clone();
+        (info.provider, info.provider_models, info.provider_options, info.agent_options) = (source.provider, source.provider_models, source.provider_options, source.agent_options);
+        info.strict_modes = source.strict_modes;
         if let Some((place, _)) = &from {
             info.fork_of.clone_from(&place.fork_of);
             info.fork_at.clone_from(&place.fork_at);
@@ -461,6 +465,13 @@ impl SessionManager {
             if !matches!(ev, OfficeEvent::State { .. } | OfficeEvent::Checkpoint { .. } | OfficeEvent::Cut { .. } | OfficeEvent::Uncut { .. }) {
                 log.append(at.0, ev.clone());
             }
+        }
+        if let Some(agents) = from.as_ref().and_then(|(place, _)| place.agents.clone()) {
+            // the numbers of its own thread: an agent whose conversation is copied has seen all of it
+            let seen: Record<Num> = agents.conversations.iter().flat_map(Record::iter).map(|(cli, _)| (cli.to_owned(), Num(log.last_seq()))).collect();
+            info.provider_fork = info.provider.clone().filter(|cli| seen.get(cli).is_some());
+            info.provider_seen = (!seen.is_empty()).then_some(seen);
+            (info.provider_conversations, info.pending_handoff) = (agents.conversations, agents.handoff);
         }
         let session = self.insert(info, log);
         if source.from_run {

@@ -135,6 +135,7 @@ export const session: Dictionary['session'] = {
       after: 'Go back to this answer…',
       titleOwn: 'Go back before this message',
       title: 'Go back to this answer',
+      retold: (agent: string) => `${agent} starts a new conversation: Snowkite tells it the thread up to there, without the output of its commands.`,
       reading: 'Reading what changed…',
       what: (exchanges, own) => `${exchanges > 1 ? `The last ${exchanges} exchanges are taken out` : 'The last exchange is taken out'}.${own ? ' Your message comes back in the field, ready to edit.' : ''}`,
       both: 'Conversation and files',

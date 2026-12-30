@@ -6,6 +6,7 @@ import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
 import { usePhone } from '../lib/phone.ts';
 import { backgroundWork } from '../state/labels.ts';
 import { canMarkUnread, displayName } from '../state/queue.ts';
+import { goesBack } from '../state/message-points.ts';
 import { useSessions } from '../state/sessions.ts';
 import { openTerminal } from '../state/terminals.ts';
 import { asksBeforeSwitchingOff } from '../state/worktrees.ts';
@@ -90,9 +91,9 @@ export function SessionMenuItems({ session, close, onRename, onLeave, inList = f
       )}
       {onRename && (asleep || (files && !session.trigger)) && line}
       {onRename && <button type="button" role="menuitem" onClick={pick(onRename)}><PencilIcon />{words.rename}</button>}
-      {onRename && session.resumable && (providerCan(session.provider, 'duplicate')
-        ? <button type="button" role="menuitem" title={words.duplicateTitle} onClick={pick(() => useSessions.getState().duplicateSession(session.id))}><DuplicateIcon />{words.duplicate}</button>
-        : <BlockedItem icon={<DuplicateIcon />} label={words.duplicate} />)}
+      {onRename && (session.resumable || goesBack(session)) && (
+        <button type="button" role="menuitem" title={words.duplicateTitle} onClick={pick(() => useSessions.getState().duplicateSession(session.id))}><DuplicateIcon />{words.duplicate}</button>
+      )}
       {find}
       {view}
       {onRename && (remotes || keys || opens || terminal) && line}

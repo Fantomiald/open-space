@@ -4,14 +4,16 @@
 use std::path::Path;
 use std::time::Duration;
 
-use shared::types::{CleanedBranch, Num, ProjectCommand, ProjectScripts, WorktreeInfo};
+use shared::types::{CleanedBranch, Num, OfficeEvent, ProjectCommand, ProjectDefaults, ProjectScripts, WorktreeInfo};
 use tokio::sync::watch;
 
 use crate::git::worktrees::{check_on_branch, is_absorbed, is_from_fork, list_branches, project_of, worktree_made_at};
 use crate::i18n::st;
 use crate::scripts::project::commands_of;
+use crate::scripts::shared_project::{merged, read_shared, write_shared};
 use crate::scripts::shell::ShellOptions;
 use crate::sessions::manager::SessionManager;
+use crate::sessions::session::Session;
 
 /// One of the project's two commands.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -32,24 +34,49 @@ impl SessionManager {
         let project = project_of(Path::new(main_root.as_deref().unwrap_or(&folder)));
         let chosen = self.deps.worktree_choices();
         let own = chosen.scripts.iter().filter(|(root, _)| project.starts_with(project_of(Path::new(root)))).max_by_key(|(root, _)| root.len());
-        commands_of(Path::new(&folder), own.and_then(|(_, scripts)| scripts.commands.as_deref()).unwrap_or_default())
+        let settings = merged(own.map(|(_, scripts)| scripts), read_shared(&project), &self.deps.usual_mode());
+        commands_of(Path::new(&folder), settings.commands.as_deref().unwrap_or_default())
     }
 
-    /// The user's command for this repository, '' when there is none.
-    fn project_script(&self, which: Script, main_root: &Path) -> String {
+    /// The user's own settings of a repository, then those it shares.
+    fn project_settings(&self, main_root: &Path) -> (Option<ProjectScripts>, ProjectScripts) {
         let chosen = self.deps.worktree_choices();
         let project = project_of(main_root);
-        let found = chosen.scripts.iter().find(|(root, _)| project_of(Path::new(root)) == project);
+        let own = chosen.scripts.iter().find(|(root, _)| project_of(Path::new(root)) == project).map(|(_, scripts)| scripts.clone());
+        let settings = merged(own.as_ref(), read_shared(&project), &self.deps.usual_mode());
+        (own, settings)
+    }
+
+    /// What the new sessions of a repository start on, when anything says so.
+    pub(super) fn project_defaults(&self, main_root: &Path) -> Option<ProjectDefaults> {
+        let ProjectScripts { provider, model, permission_mode, isolate, .. } = self.project_settings(main_root).1;
+        let defaults = ProjectDefaults { provider, model, permission_mode, isolate };
+        (defaults != ProjectDefaults::default()).then_some(defaults)
+    }
+
+    /// Writes the user's settings of a repository in its snowkite.json, for whoever works on it.
+    pub fn share_project(&self, root: &str) -> Result<(), String> {
+        let root = self.allowed(root).ok_or_else(|| st().sessions.outside_roots.to_owned())?;
+        let own = self.project_settings(Path::new(&root)).0.unwrap_or_default();
+        write_shared(&project_of(Path::new(&root)), &own).map_err(|error| error.to_string())
+    }
+
+    /// The command for this repository, '' when there is none, and whether it may run: one the repository shares only does
+    /// where the user trusts the folder.
+    fn project_script(&self, which: Script, main_root: &Path) -> (String, bool) {
+        let (own, settings) = self.project_settings(main_root);
         let command = |scripts: &ProjectScripts| if which == Script::Setup { scripts.setup.trim().to_owned() } else { scripts.archive.trim().to_owned() };
-        found.map(|(_, scripts)| command(scripts)).unwrap_or_default()
+        let (mine, said) = (own.as_ref().map(command).unwrap_or_default(), command(&settings));
+        let may = said == mine || self.folder_trusted(&project_of(main_root).to_string_lossy());
+        (said, may)
     }
 
     /// Runs the user's own command for this repository in one of its worktrees; what went wrong, or None.
     pub(super) async fn run_project_script(&self, which: Script, main_root: &Path, root: &Path, branch: &str, stop: Option<watch::Receiver<bool>>) -> Option<String> {
-        let command = self.project_script(which, main_root);
+        let (command, may) = self.project_script(which, main_root);
         let runner = self.deps.run_shell()?;
         // in a fork's folder, the user's own command would run what someone else wrote
-        if command.is_empty() || !root.exists() || is_from_fork(main_root, branch).await {
+        if command.is_empty() || !may || !root.exists() || is_from_fork(main_root, branch).await {
             return None;
         }
         let said = |path: &Path| path.to_string_lossy().into_owned();
@@ -70,8 +97,19 @@ impl SessionManager {
         Some(if why.is_empty() { format!("exit {}", result.code.unwrap_or(-1)) } else { why })
     }
 
-    pub(super) fn setup_command(&self, worktree: &WorktreeInfo) -> String {
-        if self.deps.run_shell().is_none() { String::new() } else { self.project_script(Script::Setup, Path::new(&worktree.main_root)) }
+    /// The project's setup script for a worktree just made, '' when none runs: one the repository shares is told in the
+    /// thread instead, where the folder is not trusted.
+    pub(super) fn setup_command(&self, session: &Session, worktree: &WorktreeInfo) -> String {
+        if self.deps.run_shell().is_none() {
+            return String::new();
+        }
+        let (command, may) = self.project_script(Script::Setup, Path::new(&worktree.main_root));
+        if may || command.is_empty() {
+            return command;
+        }
+        let first: String = command.lines().next().unwrap_or_default().chars().take(80).collect();
+        session.announce(OfficeEvent::Note { text: (st().worktree.setup_untrusted)(&first) });
+        String::new()
     }
 
     /// The project's archive script, before a worktree's folder goes. A failure is logged: it holds nothing back.

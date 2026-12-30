@@ -10,6 +10,7 @@ use snowkite_core::rules::providers::{Capability, provider_can};
 use snowkite_core::rules::session_names::display_name;
 use snowkite_core::state::desk::ToastKind;
 use snowkite_core::state::list::queue::can_mark_unread;
+use snowkite_core::state::rewind::goes_back;
 use snowkite_core::state::store::scope;
 use snowkite_core::words::t;
 
@@ -258,19 +259,15 @@ fn rows(app: &Snowkite, session_id: &str, actions: &SessionActions, in_list: boo
     }
     if let Some(callback) = actions.on_rename.clone() {
         menu = menu.item(callback_row(words.rename, "rename", icons::pencil(), &session.id, callback));
-        if session.resumable {
-            if provider_can(session.provider.as_deref(), Capability::Duplicate) {
-                let id = session.id.clone();
-                menu = menu.item(
-                    Item::new(words.duplicate)
-                        .key("duplicate")
-                        .icon(icons::duplicate())
-                        .help(words.duplicate_title)
-                        .on_select(move |app: &mut Snowkite, tx| app.act(tx, |desk| desk.duplicate(&id))),
-                );
-            } else {
-                menu = menu.item(blocked_row(words.duplicate, "duplicate", icons::duplicate()));
-            }
+        if session.resumable || goes_back(session) {
+            let id = session.id.clone();
+            menu = menu.item(
+                Item::new(words.duplicate)
+                    .key("duplicate")
+                    .icon(icons::duplicate())
+                    .help(words.duplicate_title)
+                    .on_select(move |app: &mut Snowkite, tx| app.act(tx, |desk| desk.duplicate(&id))),
+            );
         }
     }
     menu = with_rows(menu, actions.find.as_ref(), app, session_id);
@@ -487,16 +484,11 @@ mod tests {
     }
 
     #[test]
-    fn a_provider_blocked_duplicate_keeps_its_explanation() {
-        let (mut rt, _) = window(context_view);
+    fn a_session_on_an_agent_is_copied_as_any_other() {
+        let (mut rt, sent) = window(context_view);
         hears(&mut rt, hello(session(json!({ "provider": "codex" }))));
-        rt.update(|app, _| {
-            let menu = menu_items(app, "a", &actions());
-            let duplicate = find_item(&menu.entries, "duplicate").expect("the duplicate row");
-            assert!(duplicate.aria_disabled);
-            assert_eq!(duplicate.description.as_deref(), Some(t().composer.composer.claude_only));
-            assert!(duplicate.action.is_none());
-        });
+        pick(&mut rt, &actions(), "duplicate");
+        assert!(messages(&sent).iter().any(|message| message["t"] == "duplicate" && message["sessionId"] == "a"));
     }
 
     #[test]

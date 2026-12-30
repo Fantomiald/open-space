@@ -27,4 +27,10 @@ describe('the settings of the app', () => {
     const wanted = { notifyAsks: true, notifyDone: false, notifyErrors: true };
     assert.deepEqual((['permission', 'question', 'finished', 'error'] as const).map((kind) => wantsNews(kind, wanted)), [true, true, false, true]);
   });
+
+  it('keeps what the sessions of a project start on, and nothing it does not know', () => {
+    const start = { provider: 'codex', model: 'gpt-6', permissionMode: 'manual', isolate: false };
+    assert.deepEqual(parseAppPreferences({ projectScripts: { '/code/a': { ...start, setup: '' } } }).projectScripts, { '/code/a': { setup: '', archive: '', ...start } });
+    assert.deepEqual(parseAppPreferences({ projectScripts: { '/code/a': { provider: '--help', model: 3, permissionMode: 'bypassPermissions', isolate: 'yes' } } }).projectScripts, { '/code/a': { setup: '', archive: '' } });
+  });
 });

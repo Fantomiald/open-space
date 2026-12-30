@@ -143,6 +143,7 @@ pub struct CommonAccounts {
     pub usage: fn(Option<f64>, Option<f64>) -> String,
     pub no_usage: &'static str,
     pub no_usage_short: &'static str,
+    pub silent_usage: &'static str,
     pub to_confirm: &'static str,
     pub sign_in_hint: &'static str,
     pub of_budget: fn(&str) -> String,
@@ -353,6 +354,9 @@ impl CommonAccountsKeyWhere {
 }
 
 pub struct CommonAccountsAgents {
+    pub add_account: &'static str,
+    pub account: CommonAccountsAgentsAccount,
+    pub no_usage: fn(&str) -> String,
     pub others: &'static str,
     pub search: &'static str,
     pub here: &'static str,
@@ -406,6 +410,24 @@ pub struct CommonAccountsAgents {
     pub relay_drag: &'static str,
     pub relay_use: fn(&str) -> String,
     pub images: CommonAccountsAgentsImages,
+}
+
+pub struct CommonAccountsAgentsAccount {
+    pub title: fn(&str) -> String,
+    pub sign_in: fn(&str) -> String,
+    pub gemini: &'static str,
+    pub copilot: &'static str,
+    pub only_one: fn(&str) -> String,
+    pub opencode: &'static str,
+    pub name: &'static str,
+    pub key: &'static str,
+    pub key_hint: &'static str,
+    pub key_kept: &'static str,
+    pub key_missing: &'static str,
+    pub missing: fn(&str) -> String,
+    pub run: &'static str,
+    pub remove: &'static str,
+    pub remove_sure: &'static str,
 }
 
 pub struct CommonAccountsAgentsInvalid {
@@ -1522,6 +1544,7 @@ pub struct SessionMessageRewind {
     pub after: &'static str,
     pub title_own: &'static str,
     pub title: &'static str,
+    pub retold: fn(&str) -> String,
     pub reading: &'static str,
     pub what: fn(f64, bool) -> String,
     pub both: &'static str,
@@ -5407,6 +5430,16 @@ pub struct SettingsPrefsRowsCleanCaches {
 pub struct SettingsPrefsRowsProjectScripts {
     pub title: &'static str,
     pub hint: &'static str,
+    pub agent: &'static str,
+    pub model: &'static str,
+    pub permissions: &'static str,
+    pub isolate: &'static str,
+    pub usual: &'static str,
+    pub isolate_on: &'static str,
+    pub isolate_off: &'static str,
+    pub share: &'static str,
+    pub share_hint: &'static str,
+    pub shared: &'static str,
     pub add: &'static str,
     pub pick: &'static str,
     pub other: &'static str,
@@ -8147,6 +8180,10 @@ pub struct AddonsTools {
     pub search: &'static str,
     pub installed: &'static str,
     pub categories: AddonsToolsCategories,
+    pub found: &'static str,
+    pub found_in: fn(&str) -> String,
+    pub give: &'static str,
+    pub give_named: fn(&str) -> String,
     pub own: &'static str,
     pub own_remote: &'static str,
     pub own_local: &'static str,
@@ -8233,6 +8270,10 @@ pub struct AddonsPanel {
     pub signs_elsewhere: fn(&str, &str) -> String,
     pub go_there: fn(&str) -> String,
     pub connection_problems: AddonsPanelConnectionProblems,
+    pub own_key: &'static str,
+    pub bad_key: fn(&str) -> String,
+    pub own_command: &'static str,
+    pub start_again: &'static str,
     pub keyed: &'static str,
     pub local: &'static str,
     pub github: AddonsPanelGithub,
@@ -8302,6 +8343,16 @@ pub struct AddonsServer {
     pub name_example: &'static str,
     pub url: &'static str,
     pub url_example: &'static str,
+    pub ways: &'static str,
+    pub way: AddonsServerWay,
+    pub key: &'static str,
+    pub key_hint: &'static str,
+    pub header: &'static str,
+    pub header_hint: &'static str,
+    pub bad_header: &'static str,
+    pub command: &'static str,
+    pub command_example: &'static str,
+    pub command_hint: &'static str,
     pub bad_name: &'static str,
     pub reserved: &'static str,
     pub taken: &'static str,
@@ -8310,22 +8361,17 @@ pub struct AddonsServer {
     pub cancel: &'static str,
 }
 
-impl AddonsServer {
+pub struct AddonsServerWay {
+    pub address: &'static str,
+    pub command: &'static str,
+}
+
+impl AddonsServerWay {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
-            "title" => Some(self.title),
-            "intro" => Some(self.intro),
-            "name" => Some(self.name),
-            "nameExample" => Some(self.name_example),
-            "url" => Some(self.url),
-            "urlExample" => Some(self.url_example),
-            "badName" => Some(self.bad_name),
-            "reserved" => Some(self.reserved),
-            "taken" => Some(self.taken),
-            "badUrl" => Some(self.bad_url),
-            "add" => Some(self.add),
-            "cancel" => Some(self.cancel),
+            "address" => Some(self.address),
+            "command" => Some(self.command),
             _ => None,
         }
     }

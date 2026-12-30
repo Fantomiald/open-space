@@ -329,7 +329,11 @@ impl Session {
     }
 
     pub(crate) fn on_provider_conversation(&self, provider: &WorkerCli, id: String) {
-        self.set().info.provider_conversations.get_or_insert_default().insert(provider.clone(), id);
+        {
+            let mut inner = self.set();
+            inner.info.provider_fork.take_if(|fork| fork == provider);
+            inner.info.provider_conversations.get_or_insert_default().insert(provider.clone(), id);
+        }
         self.publish();
     }
 

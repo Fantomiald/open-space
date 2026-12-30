@@ -255,6 +255,13 @@ pub enum ClientMessage {
     RemoveAccount {
         id: String,
     },
+    AgentAccountKey {
+        cli: WorkerCli,
+        key: Secret,
+    },
+    RemoveAgentAccount {
+        cli: WorkerCli,
+    },
     SessionAccount {
         session_id: String,
         account: String,
@@ -660,6 +667,23 @@ pub enum ClientMessage {
         name: String,
         /// an address of the user's, which may carry a key
         url: Secret,
+        /// the key of a server that signs nobody in, and the header it goes in: Authorization unless said
+        #[serde(skip_serializing_if = "Option::is_none")]
+        key: Option<Secret>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        header: Option<String>,
+    },
+    AddCommand {
+        name: String,
+        /// a program and its arguments, NAME=value words before it
+        command: Secret,
+    },
+    ShareProject {
+        root: String,
+    },
+    ImportServer {
+        from: String,
+        name: String,
     },
     Connection {
         id: String,

@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { AGENT_CATALOG } from './agent-catalog-data.ts';
 import { parseCustomCommand } from './custom-command.ts';
-import { type AddedAgent, isWorkerCli, newSessionProvider, PROVIDERS, providerCan, type ProviderCapability, providerName, providerOrder, relayList } from './providers.ts';
+import { accountBase, type AddedAgent, askModes, baseOf, isWorkerCli, newAccountId, newSessionProvider, PROVIDERS, providerCan, type ProviderCapability, providerName, providerOrder, relayList } from './providers.ts';
 
 const goose: AddedAgent = { id: 'acp-goose', name: 'Goose', command: 'goose acp', on: true, model: '' };
 
@@ -83,7 +83,22 @@ describe('providerCan', () => {
     assert.equal(providerCan('codex', 'roles'), false);
   });
 
-  it('gives agents none of them, but Codex its past conversations', () => {
-    for (const cli of Object.keys(PROVIDERS)) for (const capability of ALL) assert.equal(providerCan(cli, capability), cli === 'codex' && capability === 'resumeList', `${cli} ${capability}`);
+  it('gives the agents of the registry going back and copies, Codex its past conversations too, and nothing else', () => {
+    for (const cli of Object.keys(PROVIDERS)) for (const capability of ALL) assert.equal(providerCan(cli, capability), capability === 'duplicate' || (cli === 'codex' && capability === 'resumeList'), `${cli} ${capability}`);
+  });
+});
+
+describe('accountBase', () => {
+  it('tells another account of an agent by its id, and nothing else', () => {
+    assert.equal(accountBase('acp-codex--2'), 'codex');
+    assert.equal(accountBase('acp-grok-build--work'), 'acp-grok-build');
+    for (const other of ['codex', 'acp-goose', 'acp-own-1', 'acp-codex--', 'acp-opencode--2', 'acp-goose--2', 'claude', 'custom', 'acp-codex--../x']) assert.equal(accountBase(other), null, other);
+    assert.equal(baseOf('acp-kimi--2'), 'kimi');
+    assert.deepEqual(askModes('acp-codex--2'), askModes('codex'));
+  });
+
+  it('gives a new account a free id', () => {
+    assert.equal(newAccountId('codex', [{ ...goose, id: 'acp-codex--2' }]), 'acp-codex--3');
+    assert.equal(newAccountId('acp-grok-build', []), 'acp-grok-build--2');
   });
 });

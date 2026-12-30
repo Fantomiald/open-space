@@ -302,7 +302,7 @@ impl SessionManager {
         if is_fork {
             session.announce(OfficeEvent::Note { text: st().worktree.fork_not_set_up.to_owned() });
         }
-        let command = if folder == Folder::Made && !is_fork { self.setup_command(&worktree) } else { String::new() };
+        let command = if folder == Folder::Made && !is_fork { self.setup_command(session, &worktree) } else { String::new() };
         worktree.setting_up = !command.is_empty();
         session.relocate(&cwd, Some(worktree.clone()))?;
         if worktree.setting_up {

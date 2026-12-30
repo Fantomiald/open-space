@@ -273,7 +273,7 @@ export type WorkerSignIn = 'ready' | 'signedOut';
 export interface WorkerModel { id: string; name: string }
 export interface WorkerLimit { percent: number; windowMinutes: number; resetsAt: number }
 /** `options`: what its sessions can be set to besides the model, as it last said (shared/agent-options.ts) */
-export interface WorkerDetails { models: WorkerModel[]; limits: WorkerLimit[]; plan?: string; options?: WorkerOption[] }
+export interface WorkerDetails { models: WorkerModel[]; limits: WorkerLimit[]; plan?: string; options?: WorkerOption[]; /** what signs in to another account of an agent, in a terminal */ signIn?: string }
 /** A helper another CLI runs for a session (server/coding/src/agents/tasks/registry.rs); `since`: when it started, in ms. */
 export interface WorkerInfo { id: string; name: string; worker: WorkerCli; kind: WorkerKind; since: number }
 /**
@@ -418,7 +418,10 @@ export interface BranchRow {
 export interface CleanedBranch { branch: string; folder: string | null; head: string; dirty: number; localFiles?: string[]; unread?: true }
 
 /** What the launcher knows of a folder in a git repository (see server/coding/src/git/worktrees/ folderRepo). */
+/** What the new sessions of a project start on: the user's settings of it, then those its repository shares (snowkite.json). */
+export interface ProjectDefaults { provider?: 'claude' | WorkerCli; model?: string; permissionMode?: PermissionMode; isolate?: boolean }
 export interface FolderRepo {
+  project?: ProjectDefaults;
   /** the main checkout's root, the folder's path in it, its branch and its local branches */
   root: string;
   sub: string;
@@ -452,7 +455,8 @@ export const ISOLATE_MODES = ['busy', 'always', 'never'] as const;
 export type IsolateMode = (typeof ISOLATE_MODES)[number];
 
 /** Where a session is in its Claude Code conversations: `resumable` once that one exists on disk. */
-export interface ConversationPlace { conversationId?: string; forkOf?: string; forkAt?: string; resumable: boolean }
+export interface ConversationPlace { conversationId?: string; forkOf?: string; forkAt?: string; resumable: boolean; /** the same for the agents it ran on besides Claude Code */ agents?: AgentsPlace }
+export interface AgentsPlace { conversations?: Partial<Record<WorkerCli, string>>; seen?: Partial<Record<'claude' | WorkerCli, number>>; handoff?: { from: 'claude' | WorkerCli; since: number | null } }
 /** A rewind that can still be undone: its cut in the thread, where the session was, and the checkpoint of its files then. */
 export interface Rewound { cut: number; place: ConversationPlace; checkpoint?: number }
 export interface AnswerVersion { from: number; to: number; model: string; place: ConversationPlace; /** its cut, while another one is shown */ cut?: number; checkpoint?: number }
@@ -613,6 +617,8 @@ export interface SessionInfo {
   providerConversations?: Partial<Record<WorkerCli, string>>;
   /** the last event of the thread each one has seen, moved only once it got the thread and answered, so a handoff tells it only what happened without it */
   providerSeen?: Partial<Record<'claude' | WorkerCli, number>>;
+  /** the agent whose conversation above is another session's, to be copied before anything is said in it */
+  providerFork?: WorkerCli;
   /** the model chosen in this session for each agent */
   providerModels?: Partial<Record<WorkerCli, string>>;
   /** what was chosen in this session for each agent's own options (effort, speed…), by option id */
@@ -1198,7 +1204,13 @@ export type ClientMessage =
   | { t: 'tools'; again?: true; list?: true }
   /** signs in to a tool of the catalogue (shared/tools.ts), or to the user's own server by its address: a new connection each time (server/connections.ts); a `claudeOnly` tool is added to Claude Code instead, which signs `account` in */
   | { t: 'addTool'; tool: string; account?: string }
-  | { t: 'addServer'; name: string; url: string }
+  /** `key`: of a server that signs nobody in, in `header` (Authorization unless said) */
+  | { t: 'addServer'; name: string; url: string; key?: string; header?: string }
+  /** a program and its arguments, NAME=value words before it */
+  | { t: 'addCommand'; name: string; command: string }
+  /** writes the user's settings of a project in its snowkite.json */
+  | { t: 'shareProject'; root: string }
+  | { t: 'importServer'; from: 'claude' | WorkerCli; name: string }
   /** opens the browser again for a connection, stops waiting for it, or signs it out and forgets it */
   | { t: 'connection'; id: string; do: 'login' | 'cancel' | 'remove' }
   | { t: 'nameConnection'; id: string; label: string }
@@ -1281,6 +1293,8 @@ export type ClientMessage =
   | { t: 'updateApiAccount'; id: string; api: AccountApi; key?: string }
   /** signs an added account out and forgets it; its sessions go back to the main one */
   | { t: 'removeAccount'; id: string }
+  | { t: 'agentAccountKey'; cli: WorkerCli; key: string }
+  | { t: 'removeAgentAccount'; cli: WorkerCli }
   /** the session goes on on another account: its process restarts with it, the conversation goes on */
   | { t: 'sessionAccount'; sessionId: string; account: string }
   | { t: 'claudeLogout' }

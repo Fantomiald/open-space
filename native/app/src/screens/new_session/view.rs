@@ -22,7 +22,7 @@ use crate::icons::fibre::fibre;
 use crate::icons::marks::{agent_logo, snowkite};
 use crate::kit::choices::segmented;
 use crate::kit::shown::{kbd, skeleton_rows};
-use crate::kit::{self, Button, Tone, digits, icon_button, ring, switch};
+use crate::kit::{self, Button, Tone, digits, icon_button, ring};
 use crate::screens::composer::r#box::{self as message_box, drop_overlay};
 use crate::screens::composer::dictation;
 use crate::screens::conversation::message::quotes;

@@ -23,7 +23,8 @@ impl SessionManager {
         self.allowed(&repo.root)?;
         let rows = list_branches(Path::new(&repo.root)).await.unwrap_or_default();
         let merged = rows.iter().filter(|row| row.merged && !row.in_use && self.session_on(&repo.root, row).is_none()).count();
-        Some(FolderRepo { merged: Num(merged as f64), ..repo })
+        let project = self.project_defaults(Path::new(&repo.root));
+        Some(FolderRepo { merged: Num(merged as f64), project, ..repo })
     }
 
     /// A run done with nothing left in its worktree gives it back at once: a trigger that fires often would pile them up.

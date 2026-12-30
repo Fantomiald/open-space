@@ -172,7 +172,7 @@ fn what_only_claude_code_has_is_kept_out_of_other_agents() {
     assert_eq!(tuning("/effort high", Some("codex")), None);
     let names = offered(&commands(json!([{ "name": "compact" }])), true, Some("codex"));
     let has = |name: &str| names.iter().any(|each| each == name);
-    assert!(has("tag") && !has("btw") && !has("fork") && !has("compact"));
+    assert!(has("tag") && has("fork") && !has("btw") && !has("compact"));
     assert!(!has("cost") && ["copy", "export", "diff", "plan", "rename"].iter().all(|name| has(name)));
     assert_eq!(own("/cost", Some("codex")), None);
     assert_eq!(own("/cost", None), taken(OwnName::Cost, ""));

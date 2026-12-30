@@ -22,4 +22,4 @@ export function lastTurnOf(items: readonly FeedItem[]): number | null {
   return last?.kind === 'turn' ? last.id : null;
 }
 
-export const goesBack = (session: SessionInfo | undefined) => !!session && !session.team && providerCan(session.provider, 'duplicate') && (session.resumable || !!session.forkOf);
+export const goesBack = (session: SessionInfo | undefined) => !!session && !session.team && providerCan(session.provider, 'duplicate') && (session.provider ? session.turns > 0 || !!session.pendingHandoff || !!session.providerFork : session.resumable || !!session.forkOf);

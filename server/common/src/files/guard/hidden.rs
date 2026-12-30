@@ -35,10 +35,12 @@ const KEY_FILES: [&str; 16] = [
     "tool-keys.json",
     "connections.json",
 ];
-const ACCOUNT_KEY_FILES: [&str; 3] = ["accounts/*/.credentials.json*", "accounts/*/.claude.json*", "accounts/*/backups/.claude.json*"];
+const ACCOUNT_KEY_FILES: [&str; 5] =
+    ["accounts/*/.credentials.json*", "accounts/*/.claude.json*", "accounts/*/backups/.claude.json*", "agent-accounts/*/auth.json*", "agent-accounts/*/credentials/*"];
 /// With the key files, what Snowkite writes in OFFICE_DIR at any time, hidden before it exists: a session started earlier
 /// must not reach it either. A `*` stands for any part of one name.
-const WRITTEN: [&str; 12] = [
+const WRITTEN: [&str; 13] = [
+    "agent-accounts/",
     "processes/",
     "browsers/",
     "logs/",

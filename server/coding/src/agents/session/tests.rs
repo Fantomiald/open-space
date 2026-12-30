@@ -81,7 +81,7 @@ fn launch_of(provider: &str, mode: PermissionMode) -> AgentSessionLaunch {
             name: "Ada".to_owned(),
             ..LaunchOptions::default()
         },
-        acp: AcpLaunch { provider: provider.to_owned(), conversation: None, on_conversation: Rc::new(|_| {}), history: None },
+        acp: AcpLaunch { provider: provider.to_owned(), conversation: None, fork: false, on_conversation: Rc::new(|_| {}), history: None },
         system_prompt: "You are Ada.".to_owned(),
         open_space_url: None,
         options: Default::default(),

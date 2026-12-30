@@ -109,7 +109,7 @@ const fullPreferences: Full<Preferences> = {
   toolUses: { main: { linear: 'work' } }, toolLogos: { intranet: 'data:image/png;base64,iVBORw0KGgo=' }, relaysOff: ['account:work', 'gemini'], cachesFreed: 12_000_000_000,
   notifyAsks: true, notifyDone: false, notifyErrors: true, keepAwake: false, lidAwake: true, confirmQuit: false, autoUpdate: false, sendKey: 'mod', threadSize: 'large', threadWidth: 'narrow', banner: 'train', bannerPlace: 'top',
   gitModel: 'sonnet', gitDraft: true, branchPrefix: 'feat/', worktreesFolder: '/home/sam/worktrees', cleanWorktreesDays: 14, cleanCaches: true,
-  projectScripts: { [cwd]: { setup: 'npm ci', archive: 'rm -rf dist', commands: 'dev: npm run dev' } },
+  projectScripts: { [cwd]: { setup: 'npm ci', archive: 'rm -rf dist', commands: 'dev: npm run dev', provider: 'codex', model: 'gpt-6', permissionMode: 'manual', isolate: true } },
 };
 
 const barePreferences: Bare<Preferences> = {
@@ -483,6 +483,8 @@ const client = {
     { t: 'updateApiAccount', id: 'api', api: { provider: 'custom', url: 'https://llm.example.com', region: '', models: { opus: 'big', sonnet: 'medium', haiku: 'small' }, budget: 0 } },
   ],
   removeAccount: [{ t: 'removeAccount', id: 'work' }],
+  agentAccountKey: [{ t: 'agentAccountKey', cli: 'acp-gemini--2', key: 'made-up' }],
+  removeAgentAccount: [{ t: 'removeAgentAccount', cli: 'acp-codex--2' }],
   sessionAccount: [{ t: 'sessionAccount', sessionId, account: 'work' }],
   claudeLogout: [{ t: 'claudeLogout' }],
   restartOutdated: [{ t: 'restartOutdated' }],
@@ -601,7 +603,10 @@ const client = {
   terminalClose: [{ t: 'terminalClose', terminalId }],
   tools: [{ t: 'tools', again: true, list: true }, { t: 'tools' }],
   addTool: [{ t: 'addTool', tool: 'linear', account: 'work' }, { t: 'addTool', tool: 'linear' }],
-  addServer: [{ t: 'addServer', name: 'intranet', url: 'https://mcp.example.com/mcp' }],
+  addServer: [{ t: 'addServer', name: 'intranet', url: 'https://mcp.example.com/mcp', key: 'made-up', header: 'X-Api-Key' }, { t: 'addServer', name: 'intranet', url: 'https://mcp.example.com/mcp' }],
+  addCommand: [{ t: 'addCommand', name: 'notes', command: 'npx -y notes' }],
+  shareProject: [{ t: 'shareProject', root: cwd }],
+  importServer: [{ t: 'importServer', from: 'codex', name: 'notes' }],
   connection: [{ t: 'connection', id: connectionId, do: 'login' }, { t: 'connection', id: connectionId, do: 'cancel' }, { t: 'connection', id: connectionId, do: 'remove' }],
   nameConnection: [{ t: 'nameConnection', id: connectionId, label: 'Acme' }],
   removeServer: [{ t: 'removeServer', name: 'intranet' }],
@@ -651,8 +656,8 @@ const client = {
 const fullSession: Full<SessionInfo> = {
   machine: machineId, ref: 'ref-1', id: sessionId, name: 'Alpha', cwd, model: 'opus', activeModel: 'claude-opus-5', forkOf: otherId, forkAt: 'message-1', claudeVersion: '2.1.337', compacting: 'auto',
   signedOut: true, unread: true, checkpointFrom: 2, leftConversations: [otherId], filesMovedOn: true,
-  rewound: { cut: 7, place: { conversationId: otherId, forkOf: otherId, forkAt: 'message-1', resumable: true }, checkpoint: 2 },
-  versions: { shown: 1, list: [{ from: 1, to: 4, model: 'opus', place: { conversationId: otherId, forkOf: otherId, forkAt: 'message-1', resumable: false }, cut: 9, checkpoint: 1 }] },
+  rewound: { cut: 7, place: { conversationId: otherId, forkOf: otherId, forkAt: 'message-1', resumable: true, agents: { conversations: { codex: 'conversation-1' }, seen: { claude: 3, codex: 5 }, handoff: { from: 'codex', since: null } } }, checkpoint: 2 },
+  versions: { shown: 1, list: [{ from: 1, to: 4, model: 'opus', place: { conversationId: otherId, forkOf: otherId, forkAt: 'message-1', resumable: false, agents: { conversations: { codex: 'conversation-1' }, seen: { claude: 3, codex: 5 }, handoff: { from: 'codex', since: null } } }, cut: 9, checkpoint: 1 }] },
   quietFrom: 3, effort: 'high', ultracode: true, fastMode: true, fastModeBlocked: 'cooldown', permissionMode: 'auto', introducedAs: 'Alpha', tags: ['Pro'], suggestedTag: 'Shop',
   title: 'The checkout button', titleDraft: true, named: true, untrusted: true, pending: [{ id: 'pending-1', text: 'A key to give', since: at }], dismissedPending: ['An old line'],
   git: { dirty: 1, unpushed: 2, noUpstream: true, branch: 'os/alpha' },
@@ -674,7 +679,7 @@ const fullSession: Full<SessionInfo> = {
   },
   remote: { url: 'https://claude.ai/code/session_abc', state: 'connected' },
   chrome: { url: 'https://example.com/', title: 'Example', at, picture: { name: 'abc.png', url: 'https://example.com/', at } },
-  suggestion: 'Run the tests.', accountsBrowser: 'chrome', account: 'work', provider: 'codex', providerConversations: { codex: 'conversation-1' }, providerSeen: { claude: 3, codex: 5 },
+  suggestion: 'Run the tests.', accountsBrowser: 'chrome', account: 'work', provider: 'codex', providerConversations: { codex: 'conversation-1' }, providerSeen: { claude: 3, codex: 5 }, providerFork: 'codex',
   providerModels: { codex: 'gpt-5' }, providerOptions: { codex: { effort: 'high' } }, ticket: { key: 'PROJ-3', title: 'Round the total', url: 'https://acme.atlassian.net/browse/PROJ-3' },
   agentOptions: [{ id: 'effort', name: 'Effort', category: 'thought_level', current: 'high', values: [{ id: 'high', name: 'High', description: 'thinks more' }] }],
   commands: [{ name: 'review', description: 'Review the changes', argumentHint: '[branch]', aliases: ['r'] }], limitOrigin: { agent: 'claude', backAt: at }, agentLimits: { codex: at },
@@ -711,7 +716,7 @@ const quota = { fiveHour: 12, resetsAt: 1_800_000_000, windows: [{ name: 'five_h
 const bareQuota = { fiveHour: null, resetsAt: null, windows: [{ name: 'seven_day', utilization: 3, resetsAt: null }] };
 const model = { value: 'opus', label: 'Opus', description: 'The most capable', efforts: ['low' as const, 'high' as const], fast: true };
 const claudeDefaults = { current: fullPreferences.claude, outputStyles: ['default'] };
-const workerDetails = { codex: { models: [{ id: 'gpt-5', name: 'GPT-5' }], limits: [{ percent: 40, windowMinutes: 300, resetsAt: at }], plan: 'plus', options: fullSession.agentOptions } };
+const workerDetails = { codex: { models: [{ id: 'gpt-5', name: 'GPT-5' }], limits: [{ percent: 40, windowMinutes: 300, resetsAt: at }], plan: 'plus', options: fullSession.agentOptions, signIn: "CODEX_HOME='/tmp/codex' codex login" } };
 const limitQuestion = { id: 'limit-1', account: 'work', direction: 'away' as const, resetsAt: at, sessions: [sessionId], answer: 'codex' as const, agent: 'codex' as const };
 const browserState = {
   tabs: [{ id: 'tab-1', url: 'https://example.com/', title: 'Example' }], active: 'tab-1', format: 'desktop' as const, size: { width: 1280, height: 720 }, pointer: { x: 10, y: 20, clicks: 1 }, typing: true, password: false, typingChecks: 1,
@@ -786,8 +791,8 @@ const leanPrPilot: PrPilot = { ...barePrPilot, fix: { status: 'working', items: 
 
 const toolsState: Full<ToolsState> = {
   servers: [{ name: 'linear', kind: 'remote', tool: 'linear', logo: 'linear', keyed: true, accounts: { '': { status: null, busy: 'login', problem: 'noSignIn' } } }],
-  connected: [{ name: 'linear', tool: 'linear', logo: 'linear', connections: [{ id: connectionId, label: 'Acme', status: 'signedOut', problem: 'keyNeeded', place: 'example.com', waiting: { link: null } }] }],
-  working: ['intranet'],
+  connected: [{ name: 'linear', tool: 'linear', logo: 'linear', connections: [{ id: connectionId, label: 'Acme', status: 'signedOut', problem: 'keyNeeded', place: 'example.com', way: 'key', waiting: { link: null } }] }],
+  working: ['intranet'], found: [{ from: 'codex', name: 'notes', kind: 'local', tool: null, logo: 'notion' }],
 };
 const bareToolsState: Bare<ToolsState> = {
   servers: [{ name: 'intranet', kind: 'local', tool: null, accounts: { work: { status: 'connected' } } }],
@@ -978,7 +983,7 @@ const server = {
     { t: 'startPoints', cwd, points: { worktrees: [], remote: [], pulls: [], issues: [] } },
   ],
   folderInfo: [
-    { t: 'folderInfo', machine: machineId, cwd, repo: { root: cwd, sub: '', branch: 'main', branches: ['main', 'os/alpha'], dirty: 1, merged: 3 } },
+    { t: 'folderInfo', machine: machineId, cwd, repo: { root: cwd, sub: '', branch: 'main', branches: ['main', 'os/alpha'], dirty: 1, merged: 3, project: { provider: 'codex', model: 'gpt-6', permissionMode: 'manual', isolate: true } } },
     { t: 'folderInfo', cwd, repo: null },
   ],
   branches: [

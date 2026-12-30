@@ -6,7 +6,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use shared::lists::cuts::{is_ask, visible_events};
-use shared::types::{ConversationPlace, LoggedEvent, Num, OfficeEvent, ProviderCapability, SessionInfo};
+use shared::types::{AgentsPlace, ConversationPlace, Handoff, LoggedEvent, Num, OfficeEvent, ProviderCapability, Record, SessionInfo};
 use tokio::task::spawn_local;
 
 use super::SessionManager;
@@ -55,6 +55,20 @@ fn why_not(failure: Failure) -> String {
         Failure::Off => words.off.to_owned(),
         Failure::Said(why) => (words.failed)(&why),
     }
+}
+
+/// Whether a session goes back by telling the thread kept again rather than in its own conversation: no agent goes back
+/// in its own, and Claude Code's holds nothing of what an agent did.
+fn told_again(info: &SessionInfo, visible: &[LoggedEvent]) -> bool {
+    let by_agent = |logged: &LoggedEvent| matches!(&logged.ev, OfficeEvent::Say { provider: Some(_), .. } | OfficeEvent::Report { provider: Some(_), .. });
+    info.provider.is_some() || info.pending_handoff.is_some() || visible.iter().any(by_agent)
+}
+
+/// A new conversation for every provider of the session, the next message carrying the thread when there is one.
+fn place_told_again(info: &SessionInfo, thread: bool) -> ConversationPlace {
+    let from = info.provider.clone().unwrap_or_else(|| "claude".to_owned());
+    let handoff = thread.then_some(Handoff { from, since: None });
+    ConversationPlace { conversation_id: Some(random_id()), fork_of: None, fork_at: None, resumable: false, agents: Some(AgentsPlace { handoff, ..AgentsPlace::default() }) }
 }
 
 impl SessionManager {
@@ -181,16 +195,7 @@ impl SessionManager {
         let info = self.session(id)?.snapshot();
         let visible = visible_events(&self.read_log(id, 0.0).await.events);
         let at = visible.iter().position(|logged| logged.seq.0 == before && is_ask(logged)).ok_or_else(|| st().rewind.gone.to_owned())?;
-        let restarts = |logged: &LoggedEvent| matches!(logged.ev, OfficeEvent::Cleared | OfficeEvent::Compact { .. });
-        if visible[at..].iter().any(restarts) {
-            return Err(st().rewind.compacted.to_owned());
-        }
-        let since = visible[..at].iter().rposition(restarts).map_or(0, |restart| restart + 1);
-        let asks: Vec<&LoggedEvent> = visible[since..].iter().filter(|logged| is_ask(logged)).collect();
-        let index = asks.iter().position(|logged| logged.seq.0 == before).unwrap_or(0);
-        let texts = asks.iter().map(|logged| if let OfficeEvent::Start { text, .. } = &logged.ev { text.clone() } else { String::new() }).collect();
-        let source = info.fork_of.clone().or_else(|| info.conversation_id.clone()).unwrap_or_else(|| info.id.clone());
-        let message = message_before(info.cwd, source.clone(), texts, index, info.fork_at, self.deps.home()).await.ok_or_else(|| st().rewind.not_found.to_owned())?;
+        let place = if told_again(&info, &visible) { place_told_again(&info, at > 0) } else { self.place_before(&info, &visible, at).await? };
         let earlier = &visible[..at];
         let last_end = earlier.iter().rposition(|logged| matches!(logged.ev, OfficeEvent::End { .. }));
         // no turn of its own came before: the state of the files when it started
@@ -200,14 +205,23 @@ impl SessionManager {
             _ => None,
         };
         let checkpoint = if first { visible.iter().find_map(number) } else { earlier[last_end.unwrap_or(0)..].iter().find_map(number) };
-        let fork_of = message.is_some().then_some(source);
-        Ok(Point {
-            place: ConversationPlace { conversation_id: Some(random_id()), fork_of, fork_at: message, resumable: false },
-            ask: visible[at].clone(),
-            exchanges: visible[at..].iter().filter(|logged| is_ask(logged)).count(),
-            checkpoint,
-            earlier: visible[..at].to_vec(),
-        })
+        Ok(Point { place, ask: visible[at].clone(), exchanges: visible[at..].iter().filter(|logged| is_ask(logged)).count(), checkpoint, earlier: visible[..at].to_vec() })
+    }
+
+    /// Where Claude Code's own conversation goes on from to be before the message at `at` of the thread.
+    async fn place_before(&self, info: &SessionInfo, visible: &[LoggedEvent], at: usize) -> Result<ConversationPlace, String> {
+        let restarts = |logged: &LoggedEvent| matches!(logged.ev, OfficeEvent::Cleared | OfficeEvent::Compact { .. });
+        if visible[at..].iter().any(restarts) {
+            return Err(st().rewind.compacted.to_owned());
+        }
+        let since = visible[..at].iter().rposition(restarts).map_or(0, |restart| restart + 1);
+        let asks: Vec<&LoggedEvent> = visible[since..].iter().filter(|logged| is_ask(logged)).collect();
+        let index = asks.iter().position(|logged| logged.seq == visible[at].seq).unwrap_or(0);
+        let texts = asks.iter().map(|logged| if let OfficeEvent::Start { text, .. } = &logged.ev { text.clone() } else { String::new() }).collect();
+        let source = info.fork_of.clone().or_else(|| info.conversation_id.clone()).unwrap_or_else(|| info.id.clone());
+        let found = message_before(info.cwd.clone(), source.clone(), texts, index, info.fork_at.clone(), self.deps.home()).await;
+        let fork_at = found.ok_or_else(|| st().rewind.not_found.to_owned())?;
+        Ok(ConversationPlace { conversation_id: Some(random_id()), fork_of: fork_at.is_some().then_some(source), fork_at, resumable: false, agents: None })
     }
 
     /// The session, held while its place in its conversations changes: what is sent meanwhile waits in the queue.
@@ -360,13 +374,29 @@ impl SessionManager {
                 let point = self.point_before(id, before).await?;
                 (point.place, point.earlier)
             }
-            None => {
-                let fork_of = info.fork_of.clone().or_else(|| info.conversation_id.clone()).unwrap_or_else(|| info.id.clone());
-                let place = ConversationPlace { conversation_id: None, fork_of: Some(fork_of), fork_at: info.fork_at.clone(), resumable: false };
-                (place, visible_events(&self.read_log(id, 0.0).await.events))
-            }
+            None => self.whole_thread(&info).await,
         };
         self.copy_of(id, None, recheck, Some((place, events))).await
+    }
+
+    /// Where a copy of a session goes on from now, and its thread: from a copy of its own conversation, when what it runs
+    /// on holds the whole thread there.
+    pub(crate) async fn whole_thread(&self, info: &SessionInfo) -> (ConversationPlace, Vec<LoggedEvent>) {
+        let events = visible_events(&self.read_log(&info.id, 0.0).await.events);
+        let own = info.provider.as_ref().and_then(|provider| Some((provider, info.provider_conversations.as_ref()?.get(provider).filter(|id| !id.is_empty())?)));
+        let place = match (own, &info.provider, &info.pending_handoff) {
+            (Some((provider, conversation)), _, None) => {
+                let conversations: Record<String> = [(provider.clone(), conversation.clone())].into_iter().collect();
+                let agents = AgentsPlace { conversations: Some(conversations), ..AgentsPlace::default() };
+                ConversationPlace { conversation_id: None, fork_of: None, fork_at: None, resumable: false, agents: Some(agents) }
+            }
+            (None, None, None) => {
+                let fork_of = info.fork_of.clone().or_else(|| info.conversation_id.clone()).unwrap_or_else(|| info.id.clone());
+                ConversationPlace { conversation_id: None, fork_of: Some(fork_of), fork_at: info.fork_at.clone(), resumable: false, agents: None }
+            }
+            _ => place_told_again(info, !events.is_empty()),
+        };
+        (place, events)
     }
 
     /// What the user asked in the conversation as it stands, each with the `seq` a fork or a rewind names it by.

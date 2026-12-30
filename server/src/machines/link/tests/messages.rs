@@ -74,7 +74,7 @@ fn full() -> Value {
         "remote": { "url": "", "state": "connecting" },
         "chrome": { "url": "https://example.com", "title": "t", "at": 1, "picture": { "name": "HASH", "url": "https://example.com", "at": 1 } },
         "suggestion": "go", "accountsBrowser": "shared", "account": "work", "provider": "codex", "providerConversations": { "codex": "c" },
-        "providerSeen": { "claude": 1, "codex": 2 }, "providerModels": { "codex": "m" }, "providerOptions": { "codex": { "effort": "high" } },
+        "providerSeen": { "claude": 1, "codex": 2 }, "providerFork": "codex", "providerModels": { "codex": "m" }, "providerOptions": { "codex": { "effort": "high" } },
         "agentOptions": [{ "id": "effort", "name": "Effort", "category": "thought_level", "current": "high",
             "values": [{ "id": "low", "name": "Low", "description": "d" }, { "id": "high", "name": "High" }] }],
         "commands": [{ "name": "x", "description": "d", "argumentHint": "a", "aliases": ["y"] }],
@@ -102,7 +102,7 @@ fn the_full_session_has_every_field_a_machine_may_send() {
         r#ref, fork_of, claude_version, compacting, quiet_from, effort, ultracode, fast_mode, fast_mode_blocked, introduced_as, tags, suggested_tag, title, untrusted,
         pending, dismissed_pending, git, pull_requests, ticket, repo, first_message, manual, auto_tag, resting, queued, busy_since, remote_session, secrets, inherited_secrets,
         project, workers, background, scheduled, paused_until, paused_crons, last_words, result, error, seen_seq, conversation_id, context, agent_cost_usd, cache,
-        remote, chrome, suggestion, accounts_browser, account, provider, provider_conversations, provider_seen, provider_models, provider_options, agent_options,
+        remote, chrome, suggestion, accounts_browser, account, provider, provider_conversations, provider_seen, provider_fork, provider_models, provider_options, agent_options,
         commands, limit_origin, agent_limits, pending_handoff, pending_switch, worktree, checkout, told_place, agent, run_end, role, allowed_tools, always_allowed, restrict,
     } = serde_json::from_value(full()).unwrap();
     macro_rules! given {
@@ -111,7 +111,7 @@ fn the_full_session_has_every_field_a_machine_may_send() {
     given!(r#ref, fork_of, claude_version, compacting, quiet_from, effort, ultracode, fast_mode, fast_mode_blocked, introduced_as, tags, suggested_tag, title, untrusted);
     given!(pending, dismissed_pending, git, pull_requests, ticket, repo, first_message, manual, auto_tag, resting, queued, busy_since, remote_session, secrets, inherited_secrets);
     given!(project, workers, background, scheduled, paused_until, paused_crons, last_words, result, error, seen_seq, conversation_id, context, agent_cost_usd, cache);
-    given!(remote, chrome, suggestion, accounts_browser, account, provider, provider_conversations, provider_seen, provider_models, provider_options, agent_options);
+    given!(remote, chrome, suggestion, accounts_browser, account, provider, provider_conversations, provider_seen, provider_fork, provider_models, provider_options, agent_options);
     given!(fork_at, checkpoint_from, left_conversations, rewound, versions);
     given!(commands, limit_origin, agent_limits, pending_handoff, pending_switch, worktree, checkout, told_place, agent, run_end, role, allowed_tools, always_allowed, restrict);
     assert!(title_draft && named && spawned && from_run && strict_modes && rest_when_done && turn_failed && account_chosen);

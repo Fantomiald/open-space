@@ -92,17 +92,26 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const claudeFound = useSessions((s) => homeOf(s, { machine }).claude?.found !== false);
   const limited = useSessions((s) => isLimited(s.scope));
   const readyAgents = limited ? [] : agentClis(preferences).filter((cli) => workerStatus[cli] === 'ready' && agentOn(cli, preferences));
-  const startsOn = newSessionProvider(preferences, readyAgents, claudeFound);
+  // a project picked in the header is where a new session goes, while it is one the sessions may work in
+  const { project: header } = useProjects();
+  const startFolder = defaultFolder(roots, projectFolder(header, machine) || preferences.defaultFolder);
+  const cwd = team ? team.cwd : folder.trim() || startFolder;
+  /** the folder as the page keys it: the same path on two computers is two folders */
+  const place = placeOf(machine, cwd);
+  const project = useSessions((s) => (team ? undefined : s.folderRepos[place]?.project));
+  const wished = project?.provider;
+  const startsOn = wished && (wished === 'claude' ? claudeFound : readyAgents.includes(wished)) ? wished : newSessionProvider(preferences, readyAgents, claudeFound);
   const [chosenProvider, setChosenProvider] = useState<WorkerCli | 'claude' | null>(null);
   const provider = chosenProvider === 'claude' || (chosenProvider && readyAgents.includes(chosenProvider)) ? chosenProvider : startsOn;
   const [agentPick, setAgentPick] = useState<{ provider: WorkerCli | 'claude'; model: string } | null>(null);
-  const agentModel = agentPick?.provider === provider ? agentPick.model : '';
+  const agentModel = agentPick?.provider === provider ? agentPick.model : (wished === provider && project?.model) || '';
   const setAgentModel = (model: string) => setAgentPick({ provider, model });
   const onAgent = provider !== 'claude';
   const namedTools = useNamedTools(account ?? defaultAccount, provider === 'claude' ? null : provider, machine);
   const chooseProvider = (next: WorkerCli | 'claude') => { setChosenProvider(next); setAgentPick(null); if (next !== 'claude') setResumed(null); };
   // the settings arrive with the server's hello, maybe after the launcher showed
-  useEffect(() => { setModel(preferences.model); setEffort(preferences.effort || undefined); setPermissionMode(preferences.permissionMode); }, [machine, preferences.model, preferences.effort, preferences.permissionMode]);
+  const usualModel = ((wished ?? 'claude') === 'claude' && project?.model) || preferences.model, usualMode = project?.permissionMode ?? preferences.permissionMode;
+  useEffect(() => { setModel(usualModel); setEffort(preferences.effort || undefined); setPermissionMode(usualMode); }, [machine, usualModel, preferences.effort, usualMode]);
   // kept while a session is open in its place: going back finds it again
   const launcherDraft = useDraft(LAUNCHER_DRAFT);
   const { text, setText } = launcherDraft;
@@ -119,12 +128,6 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const field = useRef<HTMLTextAreaElement>(null);
   const resumeBox = useResumeHeight();
   const attachments = useAttachments('launcher', machine);
-  // a project picked in the header is where a new session goes, while it is one the sessions may work in
-  const { project } = useProjects();
-  const startFolder = defaultFolder(roots, projectFolder(project, machine) || preferences.defaultFolder);
-  const cwd = team ? team.cwd : folder.trim() || startFolder;
-  /** the folder as the page keys it: the same path on two computers is two folders */
-  const place = placeOf(machine, cwd);
   const conversations = found && found.cwd === place && found.query === wanted && found.everywhere === everywhere ? found.list : null;
   const wide = useMedia(WIDE_LAYOUT);
   const split = useMedia(SPLIT_HOME);
@@ -140,12 +143,13 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
     return () => window.clearTimeout(timer);
   }, [cwd, machine, reachable, live, send]);
   const taken = useMemo(() => (repo ? occupants(onComputer(Object.values(sessions), machine), repo) : []), [repo, sessions, machine]);
+  const isolate = project?.isolate === undefined ? preferences.isolate : project.isolate ? 'always' : 'never';
   const [isolateChoice, setIsolateChoice] = useState<{ cwd: string; isolated: boolean } | null>(null);
   const [startPick, setStartPick] = useState<{ cwd: string; from: StartFrom } | null>(null);
   const points = useSessions((s) => s.startPoints[place]);
   const resuming = resumeId !== null;
   const canIsolate = !resuming && !team && !!repo?.branch;
-  const isolated = canIsolate && (isolateChoice?.cwd === place ? isolateChoice.isolated : startsIsolated(preferences.isolate, repo, taken.length));
+  const isolated = canIsolate && (isolateChoice?.cwd === place ? isolateChoice.isolated : startsIsolated(isolate, repo, taken.length));
   const startFrom = startPick?.cwd === place ? startPick.from : null;
   const startBase = startFrom?.kind === 'branch' ? startFrom.branch : repo?.branch ?? '';
   const chooseStart = (from: StartFrom) => {

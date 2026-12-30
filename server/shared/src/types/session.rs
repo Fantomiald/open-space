@@ -151,6 +151,10 @@ pub struct SubagentInfo {
 }
 
 words! { enum WorkerKind { Review = "review", Task = "task", Image = "image" } }
+words! {
+    /// How the accounts of an agent are added: signed in apart, or each with a key.
+    enum AccountKind { SignIn = "signIn", Key = "key" }
+}
 words! { enum WorkerSignIn { Ready = "ready", SignedOut = "signedOut" } }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -175,6 +179,9 @@ pub struct WorkerDetails {
     pub plan: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub options: Option<Vec<WorkerOption>>,
+    /// what signs in to another account of an agent, in a terminal
+    #[serde(rename = "signIn", skip_serializing_if = "Option::is_none")]
+    pub sign_in: Option<String>,
 }
 
 /// A helper another CLI runs for a session.
@@ -436,6 +443,22 @@ pub struct FolderRepo {
     pub branches: Vec<String>,
     pub dirty: Num,
     pub merged: Num,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<ProjectDefaults>,
+}
+
+/// What the new sessions of a project start on: the user's settings of it, then those its repository shares.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectDefaults {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<Provider>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub permission_mode: Option<PermissionMode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub isolate: Option<bool>,
 }
 
 /// A worktree a new session can take over.
@@ -524,6 +547,20 @@ pub struct ConversationPlace {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fork_at: Option<String>,
     pub resumable: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agents: Option<AgentsPlace>,
+}
+
+/// Where a session is with the agents it ran on besides Claude Code: their conversations, what each provider has seen of
+/// the thread, and what is still to be told to the next one.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct AgentsPlace {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conversations: Option<Record<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seen: Option<Record<Num>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub handoff: Option<Handoff>,
 }
 
 /// A rewind that can still be undone.
@@ -699,6 +736,9 @@ pub struct SessionInfo {
     pub provider_conversations: Option<Record<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provider_seen: Option<Record<Num>>,
+    /// the agent whose conversation above is another session's, to be copied before anything is said in it
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider_fork: Option<WorkerCli>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provider_models: Option<Record<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]

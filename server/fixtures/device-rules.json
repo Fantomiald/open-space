@@ -189,10 +189,16 @@
     "addApiAccount": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
+    "addCommand": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
     "addServer": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
     "addTool": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "agentAccountKey": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
     "agentRoles": [
@@ -406,6 +412,9 @@
     "haltTeamRun": [
       "0 ffffffffffffffffffffffffffffffffffffffffffffffff"
     ],
+    "importServer": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
     "inspect": [
       "1 03f03f03f03f03f03f03f03fffffffffffffffffffffffff"
     ],
@@ -534,6 +543,9 @@
     "removeAgent": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
+    "removeAgentAccount": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
     "removeServer": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
@@ -641,6 +653,9 @@
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
     "sessionAccount": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "shareProject": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
     "shell": [

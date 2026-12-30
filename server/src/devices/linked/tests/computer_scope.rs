@@ -19,14 +19,14 @@ fn sends() -> Vec<(&'static str, bool)> {
     // the machine's own screen, its devices and apps, its Tools page, keys, accounts, settings, automations, mods, notes, logs, updates, search and costs
     let refused = "pushSubscribe pushUnsubscribe apnsRegister apnsUnregister apnsActivity preferences onboard suggestRoots forges checkSetup \
         testNotification renameTag accountsBrowser getLogs stopLogs clearLogs updateClaude updateAgent claudeLogin addAccount \
-        renameAccount accountLogin confirmAccount accountColor addApiAccount updateApiAccount removeAccount sessionAccount claudeLogout restartOutdated \
+        renameAccount accountLogin confirmAccount accountColor addApiAccount updateApiAccount removeAccount agentAccountKey removeAgentAccount sessionAccount claudeLogout restartOutdated \
         restartApp checkApp revealFile openIn remoteControl openTerminal mcpAction saveAgent removeAgent resetAgent notes readNote writeNote renameNote \
         deleteNote searchNotes createMod deleteMod modSeen configureMod modEnv modStoreGet modStoreSet automatonLog saveTrigger deleteTrigger \
         restoreTrigger triggerKeys forgetTriggerKey runTrigger cancelTriggerRun saveTeam deleteTeam launchTeam approveTeamMember sendBackTeamMember \
         stopTeamRun haltTeamRun continueTeamRun teamAccount forgetTeamRun renameTeamRun tagTeamRun teamSecrets reopenTeamRun relaunchTeamMember teamSay \
         saveKey replaceKey deleteKey saveMessenger deleteMessenger testMessenger relinkMessenger agentRoles externalMcp search costs deviceOffer \
         accessRetry deviceOfferCancel deviceDecide deviceRename deviceRevoke deviceRevokeAll machineLink machineLinkCancel machineRename machineRemove \
-        machineRetry computer computerAnswer computerStop computerForget tools addTool addServer removeServer connection nameConnection serverLogin serverLoginCancel serverLogout installMod \
+        machineRetry computer computerAnswer computerStop computerForget tools addTool addServer addCommand importServer shareProject removeServer connection nameConnection serverLogin serverLoginCancel serverLogout installMod \
         updateMod connectMod disconnectMod modCall linkTriggerKeys simulator simulatorInput simulatorApp simulatorSettings";
     let decided = |list: &'static str, may: bool| list.split_whitespace().map(move |kind| (kind, may));
     decided(allowed, true).chain(decided(refused, false)).collect()

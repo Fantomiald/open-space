@@ -239,7 +239,8 @@ const CLI: Shape = Check(is_worker_cli);
 const AGENT: Shape = Any(&[Word(&["claude"]), CLI]);
 const RAW_ID: Shape = Check(is_raw_id);
 /// where a session is in its conversations, and what going back or asking again left there
-const PLACE: Shape = Object(&[("conversationId", May, RAW_ID), ("forkOf", May, RAW_ID), ("forkAt", May, RAW_ID), ("resumable", Must, Bool)]);
+const AGENTS_PLACE: Shape = Object(&[("conversations", May, Entries(&Str, &Str)), ("seen", May, Entries(&Str, &Num)), ("handoff", May, QUEUED_RELAY)]);
+const PLACE: Shape = Object(&[("conversationId", May, RAW_ID), ("forkOf", May, RAW_ID), ("forkAt", May, RAW_ID), ("resumable", Must, Bool), ("agents", May, AGENTS_PLACE)]);
 const REWOUND: Shape = Object(&[("cut", Must, Num), ("place", Must, PLACE), ("checkpoint", May, Num)]);
 const VERSION: Shape = Object(&[("from", Must, Num), ("to", Must, Num), ("model", Must, Str), ("place", Must, PLACE), ("cut", May, Num), ("checkpoint", May, Num)]);
 const VERSIONS: Shape = Object(&[("shown", Must, Num), ("list", Must, Each(&VERSION))]);
@@ -688,6 +689,7 @@ const SESSION_FIELDS: Shape = Object(&[
     ("provider", May, CLI),
     ("providerConversations", May, Entries(&Str, &Str)),
     ("providerSeen", May, Entries(&Str, &Num)),
+    ("providerFork", May, CLI),
     ("providerModels", May, Entries(&Str, &Str)),
     ("providerOptions", May, Entries(&Str, &Entries(&OPTION_ID, &OPTION_ID))),
     ("agentOptions", May, AGENT_OPTIONS),
@@ -753,7 +755,6 @@ const INSPECTION: Shape = Any(&[
     Object(&[("view", Must, Word(&["usage"])), ("report", Must, REPORT)]),
 ]);
 
-const FOLDER_REPO: Shape = Object(&[("root", Must, Str), ("sub", Must, Str), ("branch", Must, Str), ("branches", Must, STRS), ("dirty", Must, Num), ("merged", Must, Num)]);
 const START_WORKTREE: Shape = Object(&[("folder", Must, Str), ("branch", Must, Str)]);
 const START_ITEM: Shape = Object(&[("number", Must, Num), ("title", Must, Str), ("url", Must, URL), ("author", Must, Str)]);
 const START_POINTS: Shape = Object(&[
@@ -763,6 +764,17 @@ const START_POINTS: Shape = Object(&[
     ("issues", Must, Each(&START_ITEM)),
     ("repo", May, Str),
     ("why", May, Str),
+]);
+const PROJECT_DEFAULTS: Shape =
+    Object(&[("provider", May, AGENT), ("model", May, Str), ("permissionMode", May, Word(&["manual", "acceptEdits", "auto", "plan"])), ("isolate", May, Bool)]);
+const FOLDER_REPO: Shape = Object(&[
+    ("root", Must, Str),
+    ("sub", Must, Str),
+    ("branch", Must, Str),
+    ("branches", Must, STRS),
+    ("dirty", Must, Num),
+    ("merged", Must, Num),
+    ("project", May, PROJECT_DEFAULTS),
 ]);
 const BRANCH_ROW: Shape = Object(&[
     ("branch", Must, Str),

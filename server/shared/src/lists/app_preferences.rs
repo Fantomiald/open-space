@@ -4,7 +4,8 @@ use serde_json::Value;
 
 use super::js;
 use super::paths::is_full_path;
-use crate::types::{AttentionKind, Banner, BannerPlace, GitModel, Num, PartialPreferences, ProjectScripts, Record, SendKey, ThreadSize, ThreadWidth};
+use crate::accounts::providers::is_worker_cli;
+use crate::types::{AttentionKind, Banner, BannerPlace, GitModel, Num, PartialPreferences, PermissionMode, ProjectScripts, Record, SendKey, ThreadSize, ThreadWidth};
 
 pub const DEFAULT_BRANCH_PREFIX: &str = "os/";
 /// Days without activity after which a finished worktree goes (0: never).
@@ -13,6 +14,7 @@ const MAX_BRANCH_PREFIX: usize = 40;
 const MAX_FOLDER: usize = 1000;
 const MAX_SCRIPT: usize = 2000;
 const MAX_PROJECT_SCRIPTS: usize = 50;
+const MAX_MODEL: usize = 100;
 
 /// A prefix git takes in a branch name: words joined by "/", "-", "_" or ".", never "..", ".lock" nor a leading "-".
 pub fn is_branch_prefix(prefix: &str) -> bool {
@@ -44,22 +46,24 @@ fn text(value: &Value, max: usize) -> String {
     js::head(&value.as_str().unwrap_or_default().replace('\0', ""), max)
 }
 
+/// The settings of one project, what is valid of them.
+pub fn project_settings(raw: &Value) -> ProjectScripts {
+    let provider = raw["provider"].as_str().filter(|provider| *provider == "claude" || is_worker_cli(provider));
+    let model = raw["model"].as_str().map(js::trim).filter(|model| (1..=MAX_MODEL).contains(&js::len(model)) && !model.contains(char::is_control));
+    ProjectScripts {
+        setup: text(&raw["setup"], MAX_SCRIPT),
+        archive: text(&raw["archive"], MAX_SCRIPT),
+        commands: Some(text(&raw["commands"], MAX_SCRIPT)).filter(|commands| !commands.is_empty()),
+        provider: provider.map(str::to_owned),
+        model: model.map(str::to_owned),
+        permission_mode: raw["permissionMode"].as_str().map(PermissionMode::from).filter(|mode| !matches!(mode, PermissionMode::Other(_))),
+        isolate: raw["isolate"].as_bool(),
+    }
+}
+
 fn project_scripts(raw: &Value) -> Option<Record<ProjectScripts>> {
     let kept = raw.as_object()?.iter().filter(|(root, scripts)| scripts.is_object() && is_full_path(root) && js::len(root) <= MAX_FOLDER);
-    Some(
-        kept.take(MAX_PROJECT_SCRIPTS)
-            .map(|(root, scripts)| {
-                (
-                    root.clone(),
-                    ProjectScripts {
-                        setup: text(&scripts["setup"], MAX_SCRIPT),
-                        archive: text(&scripts["archive"], MAX_SCRIPT),
-                        commands: Some(text(&scripts["commands"], MAX_SCRIPT)).filter(|commands| !commands.is_empty()),
-                    },
-                )
-            })
-            .collect(),
-    )
+    Some(kept.take(MAX_PROJECT_SCRIPTS).map(|(root, scripts)| (root.clone(), project_settings(scripts))).collect())
 }
 
 fn word<W: for<'a> From<&'a str> + PartialEq>(raw: &Value, known: &[W]) -> Option<W> {

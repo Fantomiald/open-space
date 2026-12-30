@@ -1422,6 +1422,9 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-modal__title { font-size: var(--text-lg); }
 .cp-form { display: grid; gap: var(--space-3); }
 .cp-form label { display: grid; gap: var(--space-1); font-size: var(--text-sm); font-weight: var(--weight-medium); }
+:root dialog.cp-modal .cp-button:disabled { opacity: 0.4; }
+:root[data-mode='focus'] dialog.cp-modal .cp-form input[aria-invalid='true'] { border-color: var(--tone-error); }
+.cp-form label > small.cp-muted { font-size: var(--text-xs); font-weight: var(--weight-regular); }
 .cp-form label.cp-check { display: flex; align-items: flex-start; gap: var(--space-2); font-weight: var(--weight-regular); }
 .cp-form__actions { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-2); }
 /* an editor saved by itself says where it stands, left of its buttons */
@@ -1574,6 +1577,9 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 [data-provider='kimi'] { --provider: var(--provider-kimi); }
 [data-provider='opencode'] { --provider: var(--provider-opencode); }
 :is([data-provider='custom'], [data-provider^='acp-']) { --provider: var(--provider-custom); }
+[data-provider^='acp-codex--'] { --provider: var(--provider-codex); }
+[data-provider^='acp-gemini--'] { --provider: var(--provider-gemini); }
+[data-provider^='acp-kimi--'] { --provider: var(--provider-kimi); }
 .cp-agent-logo { display: inline-block; width: 1rem; height: 1rem; background: currentcolor; mask: var(--mark) center / contain no-repeat; }
 /* the agent a session runs on instead of Claude: a tag (hairline --tint-2, secondary text) whose dot is its agent's colour;
    it gives way before the session's title (which shrinks at 100), its name cut with an ellipsis down to its dot and two letters */

@@ -80,6 +80,46 @@ pub fn is_worker_cli(cli: &str) -> bool {
     is_built_in(cli) || is_added_cli(cli)
 }
 
+/// How the accounts of an agent are added: signed in apart, or each with a key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccountKind {
+    SignIn,
+    Key,
+}
+
+/// The agent another account of it runs (`acp-<agent>--<account>`); none for an agent that is not such an account.
+pub fn account_base(cli: &str) -> Option<String> {
+    let (base, name) = cli.strip_prefix("acp-").filter(|_| is_added_cli(cli))?.split_once("--")?;
+    let base = if is_built_in(base) { base.to_owned() } else { format!("acp-{base}") };
+    (!name.is_empty() && account_kind(&base).is_some()).then_some(base)
+}
+
+/// The agent whose program, modes and colours `cli` has: itself, unless it is another account of one.
+pub fn base_of(cli: &str) -> String {
+    account_base(cli).unwrap_or_else(|| cli.to_owned())
+}
+
+/// None for an agent whose accounts cannot be told apart: OpenCode has one active account for the whole computer, and
+/// nothing is known of the others.
+pub fn account_kind(cli: &str) -> Option<AccountKind> {
+    match cli {
+        "codex" | "kimi" | "acp-grok-build" => Some(AccountKind::SignIn),
+        "gemini" | "acp-github-copilot-cli" => Some(AccountKind::Key),
+        _ => None,
+    }
+}
+
+/// The agents that say what is left of their limits.
+pub fn tells_usage(cli: &str) -> bool {
+    matches!(base_of(cli).as_str(), "codex" | "gemini" | "acp-grok-build")
+}
+
+/// An id for one more account of `base`, free in the list.
+pub fn new_account_id(base: &str, agents: &[AddedAgent]) -> String {
+    let base = base.strip_prefix("acp-").unwrap_or(base);
+    (2..).map(|number| format!("acp-{base}--{number}")).find(|id| added_agent(agents, id).is_none()).unwrap_or_default()
+}
+
 /// Every agent a session may run on besides Claude: the built-in ones, then those the user added.
 pub fn agent_clis(agents: &[AddedAgent]) -> Vec<WorkerCli> {
     BUILT_IN_CLIS.iter().map(|&cli| cli.to_owned()).chain(agents.iter().map(|agent| agent.id.clone())).collect()
@@ -228,7 +268,7 @@ const ALL_MODES: &[AskMode] = &[AskMode::Manual, AskMode::AcceptEdits, AskMode::
 
 /// The permission modes an agent can ask in; every one for Claude and for an added agent.
 pub fn ask_modes(cli: &str) -> &'static [AskMode] {
-    match cli {
+    match base_of(cli).as_str() {
         "codex" => &[AskMode::Manual, AskMode::Auto],
         "kimi" => &[AskMode::Manual],
         "opencode" => &[AskMode::Manual, AskMode::AcceptEdits],
@@ -236,13 +276,14 @@ pub fn ask_modes(cli: &str) -> &'static [AskMode] {
     }
 }
 
-/// `roles` is the role file applied natively (tools, model, skills); an agent
+/// Whether the session's provider (none: Claude) offers `capability`. Every provider can be gone back in and copied, as
+/// Snowkite keeps the thread; the rest is Claude Code's, whose own protocol the bridge does not speak. `roles` is the role file applied natively (tools, model, skills); an agent
 /// still gets the role's text, so the role field is shown for every agent.
 pub fn provider_can(provider: Option<&str>, capability: Capability) -> bool {
     match provider.unwrap_or("claude") {
         "claude" => true,
-        "codex" => capability == Capability::ResumeList,
-        _ => false,
+        "codex" => matches!(capability, Capability::Duplicate | Capability::ResumeList),
+        _ => capability == Capability::Duplicate,
     }
 }
 
@@ -331,11 +372,13 @@ mod tests {
         assert!(!provider_can(Some("codex"), Capability::Roles));
     }
 
+    /// gives the agents of the registry going back and copies, Codex its past conversations too, and nothing else
     #[test]
-    fn gives_agents_no_capability_but_codex_its_past_conversations() {
+    fn gives_an_agent_going_back_and_codex_its_past_conversations() {
         for cli in BUILT_IN_CLIS {
             for capability in ALL {
-                assert_eq!(provider_can(Some(cli), capability), cli == "codex" && capability == Capability::ResumeList, "{cli} {capability:?}");
+                let expected = capability == Capability::Duplicate || (cli == "codex" && capability == Capability::ResumeList);
+                assert_eq!(provider_can(Some(cli), capability), expected, "{cli} {capability:?}");
             }
         }
     }
@@ -384,6 +427,25 @@ mod tests {
             assert!(!is_added_cli(bad), "{bad}");
         }
         assert!(!is_added_cli(&format!("acp-{}", "a".repeat(61))));
+    }
+
+    /// tells another account of an agent by its id, and nothing else
+    #[test]
+    fn tells_another_account_of_an_agent() {
+        assert_eq!(account_base("acp-codex--2").as_deref(), Some("codex"));
+        assert_eq!(account_base("acp-grok-build--work").as_deref(), Some("acp-grok-build"));
+        for other in ["codex", "acp-goose", "acp-own-1", "acp-codex--", "acp-opencode--2", "acp-goose--2", "claude", "custom", "acp-codex--../x"] {
+            assert_eq!(account_base(other), None, "{other}");
+            assert_eq!(base_of(other), other);
+        }
+        assert_eq!(ask_modes("acp-codex--2"), ask_modes("codex"));
+    }
+
+    #[test]
+    fn gives_a_new_account_a_free_id() {
+        let taken = AddedAgent { id: "acp-codex--2".into(), ..AddedAgent::default() };
+        assert_eq!(new_account_id("codex", &[taken]), "acp-codex--3");
+        assert_eq!(new_account_id("acp-grok-build", &[]), "acp-grok-build--2");
     }
 
     #[test]

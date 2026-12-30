@@ -301,6 +301,11 @@ pub fn server_url(raw: &str) -> Option<String> {
 
 pub const MAX_LABEL: usize = 40;
 
+/// The name of a header a key may go in.
+pub fn is_header_name(name: &str) -> bool {
+    shared::accounts::tools::is_header_name(name)
+}
+
 shape!(pub fn is_connection_id = r"^[a-f0-9]{16}$");
 
 /// Who uses the tools: a Claude account, by its id, or another agent ([`agent_runner`]).
@@ -698,6 +703,7 @@ mod tests {
             servers: vec![server("my-jira", Some("atlassian")), server("figma", Some("figma"))],
             connected: vec![jira(vec![connection("acme"), connection("nova")])],
             working: vec![],
+            found: vec![],
         };
         let names = |runner: &str, claude: bool, given: ToolUses| servers_of(&state, runner, claude, Some(&given), None).into_iter().map(|one| one.name).collect::<Vec<_>>();
         assert_eq!(names("", true, ToolUses::new()), ["atlassian", "figma"]);

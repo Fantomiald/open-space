@@ -313,6 +313,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             }
         },
         outside_roots: "This folder is not in the allowed roots (OFFICE_ROOTS).",
+        project_shared: |project| format!("snowkite.json is written in {project}: commit it to share it"),
         remote_failed: |reason| format!("Remote Control didn’t start: {reason}"),
         request_gone: "This request no longer exists.",
         no_browser: "Chrome was not found: Snowkite has no browser for this session.",
@@ -341,6 +342,7 @@ pub static EN: ServerDictionary = ServerDictionary {
         provider_off: |provider| format!("{provider} is turned off in Settings > Accounts: turn “Use {provider}” back on to start a session on it."),
         provider_takes: |provider| format!("{provider} takes over."),
         agent_only: "These options belong to another agent: this session runs on Claude Code.",
+        agent_no_http: |agent, names| format!("{agent} takes no MCP server over HTTP: this session does not have {}.", names.join(", ")),
         claude_only: |provider| format!("{provider} cannot do this: only Claude Code can."),
         provider_mode: |mode| format!("The agent has no “{mode}” mode: nothing was run."),
         provider_signed_out: |provider, sign_in| format!("{provider} is signed in to no account: run `{sign_in}` in a terminal, then try again."),
@@ -394,6 +396,7 @@ pub static EN: ServerDictionary = ServerDictionary {
         pull_in_main: |branch| format!("the branch “{branch}” of this pull request is open in the main folder"),
         folder_not_removed: |folder, reason| format!("The branch is merged, but git keeps the folder {folder} ({reason}). It can be removed from the project’s branches."),
         script_timed_out: "stopped, it took too long",
+        setup_untrusted: |command| format!("Not run: {command}. It comes from the repository’s snowkite.json, and you did not trust this folder."),
         revived: |branch| format!("Found the branch “{branch}”: its folder is made again."),
         borrowed: |branch| {
             format!(
@@ -1578,6 +1581,11 @@ pub static EN: ServerDictionary = ServerDictionary {
         taken: |name| format!("A server is already called {name}. Pick another name."),
         failed: "Claude Code could not make this change.",
         too_many: "Too many connections: remove one first.",
+        no_program: |program| format!("{program} was not found on this computer: install it, or give its full path."),
+        no_hello: |why| if why.is_empty() { "This server started but did not answer.".to_owned() } else { format!("This server did not start: {why}") },
+        bad_command: "This command cannot be run: a program and its arguments, with no pipe nor redirection.",
+        import_gone: |name| format!("{name} is no longer in this agent’s settings."),
+        no_variable: |name| format!("Its key is in the variable {name}, which Snowkite does not see: add this server by hand, with its key."),
         signed_out: |name| format!("Snowkite is no longer signed in to {name}. Tell the user to sign in again on the Tools page."),
         unreachable: |name| format!("{name} does not answer Snowkite. Try again in a moment."),
         back: ToolsBack {

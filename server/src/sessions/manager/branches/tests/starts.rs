@@ -161,7 +161,7 @@ async fn a_pull_request_is_worked_on_in_its_own_branch() {
         let server = world.server().await;
         #[cfg(unix)]
         {
-            let scripts = ProjectScripts { setup: "touch set-up".to_owned(), archive: format!("touch {}", world.base.join("archived").display()), commands: None };
+            let scripts = ProjectScripts { setup: "touch set-up".to_owned(), archive: format!("touch {}", world.base.join("archived").display()), ..ProjectScripts::default() };
             server.deps.choices.borrow_mut().scripts = [(repo.to_string_lossy().into_owned(), scripts)].into_iter().collect();
         }
         let pull = PullStart {
@@ -209,7 +209,7 @@ async fn a_long_setup_script_holds_nothing_back() {
         let world = World::new();
         let repo = world.repository("garden");
         let server = world.server().await;
-        let scripts = ProjectScripts { setup: "sleep 60; touch late".to_owned(), archive: String::new(), commands: None };
+        let scripts = ProjectScripts { setup: "sleep 60; touch late".to_owned(), archive: String::new(), ..ProjectScripts::default() };
         server.deps.choices.borrow_mut().scripts = [(repo.to_string_lossy().into_owned(), scripts)].into_iter().collect();
         let begun = std::time::Instant::now();
         let id = server.isolated_in(&repo, TASK).await;
