@@ -655,6 +655,10 @@ fn what_opens_over_a_page_is_over_the_strip_at_the_bottom() {
     bench.rt.set_viewport((1440.0, 900.0), 1.0);
     bench.hears(&hello(json!({ "preferences": { "aquarium": true, "bannerPlace": "bottom" } })));
     bench.act(|desk| desk.open_settings(true, Some(SettingsSection::Office), None));
+    // just enough room for the picker to open under its button, down over the strip
+    let button = bench.rect("color-bg");
+    bench.rt.set_viewport((1440.0, (button[1] + button[3] + 270.0).round()), 1.0);
+    bench.draw();
     bench.click("color-bg");
     let (picker, strip) = (bench.rect("color-bg-picker-content"), bench.rect("aquarium"));
     assert!(picker[1] + picker[3] > strip[1], "the picker does not reach the strip");
