@@ -16,6 +16,7 @@ use snowkite_core::state::store::scope;
 use snowkite_core::state::thread::feed::{running_drawings, running_shells};
 use snowkite_core::words::t;
 
+use crate::screens::accounts::claude::several;
 use crate::screens::composer::r#box as message_box;
 use crate::screens::composer::dictation;
 use crate::screens::conversation::thread::{self, Thread};
@@ -91,7 +92,7 @@ pub fn dialog(app: &Snowkite) -> bool {
     app.shortcuts.modals.borrow().contains(MAIN)
         || ui.palette.is_some()
         || ui.project_search.is_some()
-        || ui.usage_open
+        || (ui.usage_open && several(app))
         || ui.whats_new_open
         || ui.settings_open
         || ui.secrets.is_some()
@@ -188,6 +189,10 @@ fn run(app: &mut Snowkite, action: ShortcutAction, tx: &mut Tx) -> bool {
             app.act(tx, |desk| desk.open_settings(open, None, None));
         }
         ShortcutAction::Usage => {
+            // nothing would be drawn
+            if !several(app) {
+                return true;
+            }
             let open = !app.state.desk.ui().usage_open;
             app.act(tx, |desk| desk.open_usage(open));
         }
@@ -587,13 +592,41 @@ mod tests {
         assert!(!window.rt.state.state.desk.ui().settings_open);
     }
 
+    fn accounts(window: &mut Window, ids: &[&str]) {
+        let accounts: Vec<Value> = ids.iter().map(|id| json!({ "id": id, "name": id, "loggedIn": true })).collect();
+        hears(window, json!({ "t": "accounts", "accounts": accounts }));
+    }
+
     #[test]
     fn usage_toggles_its_panel() {
-        let mut window = window();
+        let mut window = window_with(vec![session("a", "wait")], json!({}));
+        accounts(&mut window, &["home", "work"]);
         press(&mut window, Key::Command('u'), Mods::CMD | Mods::SHIFT);
         assert!(window.rt.state.state.desk.ui().usage_open);
+        press(&mut window, Key::Text("n".into()), Mods::NONE);
+        assert!(!window.rt.state.state.desk.ui().launcher_open, "behind the panel");
         press(&mut window, Key::Command('u'), Mods::CMD | Mods::SHIFT);
         assert!(!window.rt.state.state.desk.ui().usage_open);
+    }
+
+    #[test]
+    fn usage_does_nothing_with_a_single_account() {
+        let mut window = window_with(vec![session("a", "wait")], json!({}));
+        accounts(&mut window, &["home"]);
+        press(&mut window, Key::Command('u'), Mods::CMD | Mods::SHIFT);
+        assert!(!window.rt.state.state.desk.ui().usage_open);
+        press(&mut window, Key::Text("n".into()), Mods::NONE);
+        assert!(window.rt.state.state.desk.ui().launcher_open);
+    }
+
+    #[test]
+    fn plain_keys_come_back_when_the_other_account_goes_under_the_open_usage() {
+        let mut window = window_with(vec![session("a", "wait")], json!({}));
+        accounts(&mut window, &["home", "work"]);
+        press(&mut window, Key::Command('u'), Mods::CMD | Mods::SHIFT);
+        accounts(&mut window, &["home"]);
+        press(&mut window, Key::Text("n".into()), Mods::NONE);
+        assert!(window.rt.state.state.desk.ui().launcher_open);
     }
 
     #[test]
