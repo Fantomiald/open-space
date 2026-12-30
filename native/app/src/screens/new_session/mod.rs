@@ -18,6 +18,7 @@ use snowkite_core::words::t;
 use crate::screens::composer::r#box::{self as message_box, Attached};
 use crate::screens::composer::dictation;
 use crate::screens::menus::{AUTO, TuneChange, Tuned, Who};
+use crate::screens::window::tabs;
 use crate::{MAIN, Place, Snowkite};
 
 mod choice;
@@ -388,6 +389,14 @@ fn give_back(app: &mut Snowkite, tx: &mut Tx) {
     }
 }
 
+/// The session just asked for has opened in the launcher's place: the keyboard goes to it, and not back to the session it
+/// came from, which would be selected again. Someone who went on elsewhere meanwhile keeps it.
+fn hand_over(app: &Snowkite, tx: &mut Tx) {
+    if let Some(id) = app.state.opened().filter(|_| tx.focus_within("launcher") && !shown(&app.state)) {
+        tabs::focus_session(app, id, tx);
+    }
+}
+
 /// A request for a new session (its shortcut, the palette, the list) lands here.
 fn take_request(app: &mut Snowkite, draft: NewSessionDraft, tx: &mut Tx) {
     let path = [draft.resume_in, draft.folder].into_iter().flatten().find(|path| !path.is_empty());
@@ -485,7 +494,12 @@ impl Place for NewSession {
 
     fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         app.new_session.followed = false;
+        let opened = |sent: &Sent| app.state.opened().is_some_and(|id| !sent.known.contains(id));
+        if *change == Change::Desk(desk::Change::Dialogs) && app.new_session.sent.as_ref().is_some_and(opened) {
+            hand_over(app, tx);
+        }
         if *change == Change::Desk(desk::Change::Started) {
+            hand_over(app, tx);
             // what left with it, and nothing written since
             if let Some((asked, files)) = app.new_session.asked.take() {
                 app.message_box.remove_files(LAUNCHER_DRAFT, &files);

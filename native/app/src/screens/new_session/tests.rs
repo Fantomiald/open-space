@@ -934,3 +934,95 @@ fn a_conversation_of_another_folder_is_taken_up_in_its_own() {
     let options = desk.created()["options"].clone();
     assert_eq!((&options["cwd"], &options["resumeId"]), (&json!("/code/site"), &json!("far")));
 }
+
+/// These sessions side by side in the whole window, the first on the left, and the keyboard in the thread of `a`.
+fn beside(ids: &[&str]) -> Desk {
+    words::follow(Some("en"));
+    let (outbox, up, sent) = Outbox::kept();
+    let (_, news) = unbounded();
+    let mut rt = crate::app(Snowkite::new(outbox, news, None, None)).headless_runtime((1720.0, 900.0), Env { system_dark: true, scale: 1.0 });
+    rt.frame(0.0);
+    rt.window_focus(true);
+    let mut desk = Desk { rt, sent, up };
+    desk.hears(hello(json!({ "sessions": ids.iter().map(|id| session(id, json!({}))).collect::<Vec<_>>() })));
+    for id in ids.iter().rev() {
+        desk.act(|app, tx| app.show_beside(id, tx));
+    }
+    desk.rests();
+    desk.click("s-a/feed");
+    assert_eq!(desk.rt.state.state.opened(), Some("a"));
+    desk
+}
+
+/// N, then these words and Enter: the server is asked, and has not answered yet.
+fn asked_by_keys(desk: &mut Desk) {
+    desk.key(Key::Text("n".into()));
+    desk.rests();
+    assert!(desk.shows("launcher"));
+    for letter in "go".chars() {
+        desk.key(Key::Text(letter.to_string()));
+    }
+    desk.key(Key::Enter);
+    desk.created();
+}
+
+#[test]
+fn a_session_started_from_the_keyboard_has_it_once_it_opens() {
+    for ids in [&["a"][..], &["a", "b"]] {
+        let mut desk = beside(ids);
+        asked_by_keys(&mut desk);
+        desk.hears(json!({ "t": "session", "session": session("new", json!({ "lastSeq": 3 })) }));
+        desk.rests();
+        assert!(!desk.shows("launcher") && desk.shows("s-new"), "{ids:?}");
+        assert_eq!(desk.rt.state.state.opened(), Some("new"), "{ids:?}");
+        assert!(desk.asked("seen").iter().any(|seen| seen["sessionId"] == "new"), "{ids:?}: it is seen");
+        // out of the field, a shortcut is about it
+        desk.act(|_, tx| tx.blur());
+        desk.key(Key::Text("t".into()));
+        assert_eq!(desk.rt.state.shortcuts.tag.as_deref(), Some("new"), "{ids:?}");
+    }
+}
+
+#[test]
+fn escape_in_the_launcher_gives_the_keyboard_back() {
+    let mut desk = beside(&["a", "b"]);
+    desk.key(Key::Text("n".into()));
+    desk.rests();
+    assert!(desk.shows("launcher"));
+    desk.key(Key::Escape);
+    desk.rests();
+    assert!(!desk.shows("launcher"));
+    assert_eq!(desk.rt.state.state.opened(), Some("a"));
+}
+
+#[test]
+fn a_session_that_opens_late_leaves_the_keyboard_where_the_user_went() {
+    let mut desk = beside(&["a"]);
+    asked_by_keys(&mut desk);
+    desk.click("s-a/composer/scroll/message");
+    desk.hears(json!({ "t": "session", "session": session("new", json!({})) }));
+    desk.key(Key::Text("x".into()));
+    assert_eq!(desk.rt.state.message_box.text("a"), "x");
+    assert_eq!(desk.rt.state.message_box.text("new"), "");
+}
+
+#[test]
+fn a_session_started_on_a_machine_from_the_keyboard_has_it_once_it_opens() {
+    let mut desk = beside(&["a"]);
+    desk.hears(json!({ "t": "machines", "machines": studio("online") }));
+    desk.hears(json!({ "t": "machine", "id": M, "sessions": [], "hello": { "roots": ["/srv/app"], "claude": { "found": true } } }));
+    desk.act(|app, tx| super::choose_machine(app, M, tx));
+    desk.click("s-a/feed");
+    desk.key(Key::Text("n".into()));
+    desk.rests();
+    for letter in "go".chars() {
+        desk.key(Key::Text(letter.to_string()));
+    }
+    desk.key(Key::Enter);
+    let reference = desk.created()["options"]["ref"].clone();
+    let id = format!("{M}_new");
+    desk.hears(json!({ "t": "session", "session": session(&id, json!({ "machine": M, "ref": reference })) }));
+    desk.rests();
+    assert!(!desk.shows("launcher"));
+    assert_eq!(desk.rt.state.state.opened(), Some(id.as_str()));
+}
