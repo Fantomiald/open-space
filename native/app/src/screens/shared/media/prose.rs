@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use rune::{Color, Cursor, Direction, El, InlineAlign, InlineBox, LiveRegion, Shadow, Span, TextHighlight, TextSelection, TextStyle, Tx, col, el, row, text};
+use rune::{Align, Color, Cursor, Direction, El, InlineAlign, InlineBox, LiveRegion, Shadow, Span, TextHighlight, TextSelection, TextStyle, Tx, col, el, row, text};
 use rune_kit::markdown::{Block, Dialect, Highlight, Inline, InlineTextCtx, MissingImage, Rendered, Style, parse_cached_with};
 use rune_kit::syntax::Syntax;
 use rune_kit::{InlineBoxItem, InlineDecorations, Kit, Markdown, MarkdownStyle};
@@ -771,17 +771,30 @@ impl Draw<'_> {
 
 /// Rune turns each block to the side its words are read from, and has no setting against it: the page has them all start
 /// at the left. The words of a line keep their own order.
-fn left_to_right(mut drawn: El) -> El {
+fn left_to_right(drawn: El) -> El {
     fn turned(drawn: &El) -> bool {
         drawn.flags.dir() == Some(Direction::Rtl) || drawn.all_children().any(turned)
     }
-    // the others stay as Rune keeps them from one frame to the next
-    if !turned(&drawn) {
-        return drawn;
+    fn straight(mut drawn: El, around: Option<Direction>, in_cell: bool) -> El {
+        // the others stay as Rune keeps them from one frame to the next
+        if around != Some(Direction::Rtl) && !turned(&drawn) {
+            return drawn;
+        }
+        let own = drawn.flags.dir();
+        // a cell read from the other side than its table was given the other alignment, to stay on the side of its column
+        if in_cell && own.is_some() && own != around {
+            drawn = match drawn.text.as_ref().map(|text| text.align) {
+                Some(Align::Start) => drawn.align(Align::End),
+                Some(Align::End) => drawn.align(Align::Start),
+                _ => drawn,
+            };
+        }
+        drawn.expand_memo();
+        let in_cell = in_cell || matches!(drawn.role_name(), "cell" | "columnheader");
+        drawn.children = std::mem::take(&mut drawn.children).into_iter().map(|child| straight(child, own.or(around), in_cell)).collect();
+        drawn.dir(Direction::Ltr)
     }
-    drawn.expand_memo();
-    drawn.children = std::mem::take(&mut drawn.children).into_iter().map(left_to_right).collect();
-    drawn.dir(Direction::Ltr)
+    straight(drawn, None, false)
 }
 
 /// `.cp-prose` (`src/design/components.css`), as a conversation shows it.

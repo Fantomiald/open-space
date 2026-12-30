@@ -484,6 +484,23 @@ fn every_paragraph_starts_at_the_left_whatever_its_first_word() {
 }
 
 #[test]
+fn a_column_keeps_its_side_whatever_the_words_of_its_cells() {
+    let arabic = "\u{645}\u{631}\u{62d}\u{628}\u{627} \u{628}\u{627}\u{644}\u{639}\u{627}\u{644}\u{645}";
+    let table = |rule: &str, cells: [&str; 6]| {
+        let [a, b, c, d, e, f] = cells;
+        shown(&format!("| {a} | {b} |\n| - | {rule} |\n| {c} | {d} |\n| {e} | {f} |"))
+    };
+    let mostly_arabic = [arabic, "Bo", arabic, arabic, arabic, arabic];
+    let mostly_latin = ["One", "The second column", "Two", arabic, "Three", "Four"];
+    for (cells, words) in [(mostly_arabic, "Bo"), (mostly_latin, arabic)] {
+        let left = indent(&mut table("-", cells), words);
+        assert!(left.abs() < 2.0, "{words} is {left} from the left of its column");
+        let right = indent(&mut table("-:", cells), words);
+        assert!(right > 10.0, "{words} is {right} from the left of a column on the right");
+    }
+}
+
+#[test]
 fn the_mark_of_a_list_stays_at_its_left_whatever_its_first_word() {
     let words = "\u{645}\u{631}\u{62d}\u{628}\u{627}";
     let rt = shown(&format!("1. {words}"));
