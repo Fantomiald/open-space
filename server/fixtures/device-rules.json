@@ -10,6 +10,7 @@
         "send",
         "interrupt",
         "unqueue",
+        "forgetAllowed",
         "sendNow",
         "resumeNow",
         "limitAnswer",
@@ -111,6 +112,7 @@
         "send",
         "interrupt",
         "unqueue",
+        "forgetAllowed",
         "sendNow",
         "resumeNow",
         "limitAnswer",
@@ -370,6 +372,9 @@
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
     "forget": [
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "forgetAllowed": [
       "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
     ],
     "forgetSecrets": [

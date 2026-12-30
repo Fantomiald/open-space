@@ -338,6 +338,31 @@ fn fold(app: &mut Snowkite, group: &str, tx: &mut Tx) {
     keep(app, "listFolded", json!(folded), tx);
 }
 
+pub fn beside(app: &Snowkite, next: bool) -> Option<String> {
+    let mut ids: Vec<&str> = app
+        .sessions
+        .lines
+        .iter()
+        .filter_map(|line| match &line.kind {
+            Kind::Row { session, .. } => Some(session.as_str()),
+            _ => None,
+        })
+        .collect();
+    if rest_shown(app) {
+        ids.extend(app.sessions.resting.iter().map(String::as_str));
+    }
+    let run_of = |id: &str| session(app, id).and_then(|session| session.team.as_ref()).map(|team| team.run_id.as_str());
+    let opened = app.state.opened();
+    let at = opened.and_then(|opened| ids.iter().position(|id| *id == opened || run_of(id).is_some_and(|run| run_of(opened) == Some(run))));
+    let found = match (at, next) {
+        (Some(at), true) => ids.get(at + 1),
+        (Some(at), false) => at.checked_sub(1).and_then(|at| ids.get(at)),
+        (None, true) => ids.first(),
+        (None, false) => ids.last(),
+    };
+    found.map(|id| (*id).to_owned())
+}
+
 fn toggle_rest(app: &mut Snowkite, tx: &mut Tx) {
     let shown = !rest_shown(app);
     keep(app, "listRestShown", json!(shown), tx);

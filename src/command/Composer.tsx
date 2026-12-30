@@ -31,6 +31,7 @@ import { runOwnCommand } from './ownCommands.ts';
 import { TuneMachine, TuneMenu } from './TuneMenu.tsx';
 import type { Attachments } from './useAttachments.ts';
 import { useDraft } from './useDraft.ts';
+import { shortcutKeys, shortcutText } from './useShortcut.ts';
 import { WindowCompactContext } from './useWindowDrag.ts';
 import { usePhone } from '../lib/phone.ts';
 import { agentName } from '../state/agent-name.ts';
@@ -43,6 +44,8 @@ import { accountName } from './Accounts.tsx';
 const NO_COMMANDS: readonly SlashCommand[] = [];
 
 const NO_PLAN: readonly PlanItem[] = [];
+const NO_ITEMS: readonly FeedItem[] = [];
+const CUT_KEYS = shortcutText(shortcutKeys('Mod+Shift+Enter'));
 
 /**
  * The message field of a session. During a turn, what the user sends waits in a queue (kept by the server) shown above

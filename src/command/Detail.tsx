@@ -48,6 +48,7 @@ import { PullRequestPill, TicketPill } from './PullRequestBadge.tsx';
 import { PermissionPrompt } from './PermissionPrompt.tsx';
 import { PagesView } from './PagesView.tsx';
 import { QuestionPrompt } from './QuestionPrompt.tsx';
+import { RENAME_EVENT, REST_EVENT } from './shortcut-moves.ts';
 import { useShortcutText } from './useShortcut.ts';
 import { SecretPrompt, SecretsDialog } from './SecretPrompt.tsx';
 import { SessionMenuItems, useLeaving, type Leaving } from './SessionMenu.tsx';

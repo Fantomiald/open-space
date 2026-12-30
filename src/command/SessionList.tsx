@@ -219,7 +219,7 @@ export function SessionList() {
     const cardFor = answersInRow ? undefined : asking?.id;
     const answers = answersInRow && <RowAnswers session={asking ?? session} layout={layout} onOpen={open} />;
     const entry = {
-      className: 'cp-list__entry', onDoubleClick: () => keep(session.id), draggable: carries, 'data-need': needOf(session, seen, statuses) ?? 'none', 'data-carried': carried?.id === session.id || undefined,
+      className: 'cp-list__entry', 'data-list-session': session.id, onDoubleClick: () => keep(session.id), draggable: carries, 'data-need': needOf(session, seen, statuses) ?? 'none', 'data-carried': carried?.id === session.id || undefined,
       onDragStart: carries ? carry('session', session.id) : undefined, onDragEnd: carries ? endCarry : undefined, ...triggers({ kind: 'session', id: session.id }), ...card.over(cardFor), 'data-card': cardFor && card.card?.id === cardFor ? '' : undefined, 'data-answers': (answersInRow && !!asking) || undefined,
     };
     if (session.team) return <li key={session.id} {...entry}><TeamEntry front={session} answersInRow={answersInRow} elapsed={elapsed} selectedId={selectedId} openIds={openIds} onOpen={open} pin={pin} />{answers}</li>;
@@ -331,7 +331,7 @@ export function SessionList() {
               {resting.map((session) => (renaming === session.id
                 ? <li key={session.id} className="cp-list__entry"><NameField name={displayName(session)} label={t.session.detail.newName} onDone={saveName(session)} onCancel={() => setRenaming(null)} /></li>
                 : (
-                  <li key={session.id} className="cp-list__entry" {...triggers({ kind: 'session', id: session.id })}>
+                  <li key={session.id} className="cp-list__entry" data-list-session={session.id} {...triggers({ kind: 'session', id: session.id })}>
                     <button type="button" className="cp-list__item" data-status="idle" data-resting="true" data-active={session.id === selectedId} data-away={away(session)} aria-current={openIds.includes(session.id)} onClick={(event) => open(session.id, event.shiftKey)}>
                       <SessionTitle session={session} className="cp-list__name" />
                       <MachineBadge session={session} since={false} />

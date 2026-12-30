@@ -445,6 +445,8 @@ words! {
     enum ShortcutAction {
         Search = "search", OpenFile = "openFile", SearchFiles = "searchFiles", Settings = "settings", Usage = "usage", Terminal = "terminal", ThreadSearch = "threadSearch", NewSession = "newSession",
         QuickSession = "quickSession", TagSession = "tagSession", NextWaiting = "nextWaiting", LastTab = "lastTab", Dictate = "dictate", WindowLeft = "windowLeft", WindowRight = "windowRight", WindowZoom = "windowZoom",
+        NextSession = "nextSession", PreviousSession = "previousSession", PreviousAsk = "previousAsk", NextAsk = "nextAsk", FocusMessage = "focusMessage", RenameSession = "renameSession",
+        PinSession = "pinSession", RestSession = "restSession", CloseSession = "closeSession", Changes = "changes", Files = "files", Browser = "browser",
     }
 }
 

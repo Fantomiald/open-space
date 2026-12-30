@@ -1,9 +1,14 @@
 {"t":"create","options":{"cwd":"/tmp/snowkite/work/app","model":"sonnet","effort":"high","ultracode":false,"fastMode":false,"permissionMode":"plan","name":"Ada","text":"Hello","images":[{"mediaType":"image/png","data":"aGVsbG8="}],"files":["0123456789abcdef/notes.txt"],"trust":"folder","resumeId":"0f8fad5b-d9cb-469f-a165-70867728950e","isolate":{"base":"main"},"account":"work","agent":"reviewer","background":"pipeline","provider":"codex","providerModel":"gpt-5","ref":"r1","providerOptions":{"speed":"fast"}}}
 {"t":"create","options":{"cwd":"/tmp/snowkite/work/app"},"machine":"box12345"}
 {"t":"conversations","cwd":"/tmp/snowkite/work/app","query":"total"}
+{"t":"conversations","cwd":"/tmp/snowkite/work/app","everywhere":true}
 {"t":"send","sessionId":"sess-1","text":"Hello","images":[{"mediaType":"image/png","data":"aGVsbG8="}],"files":["0123456789abcdef/notes.txt"]}
 {"t":"send","sessionId":"sess-1","text":"Hello"}
+{"t":"send","sessionId":"sess-1","text":"Hello","when":"steer"}
+{"t":"send","sessionId":"sess-1","text":"Hello","when":"cut"}
 {"t":"answer","sessionId":"sess-1","requestId":"req-1","decision":"always"}
+{"t":"answer","sessionId":"sess-1","requestId":"req-1","decision":"deny","reason":"Use the script."}
+{"t":"forgetAllowed","sessionId":"sess-1","rule":"Bash(npm test *)"}
 {"t":"reply","sessionId":"sess-1","requestId":"req-1","answers":{"Which one?":"The first"}}
 {"t":"secrets","sessionId":"sess-1","requestId":"req-1","entries":[{"name":"DEMO_TOKEN","value":"made-up","scope":"project"}],"stored":["OTHER_KEY"],"always":true}
 {"t":"forgetSecrets","sessionId":"sess-1","names":["DEMO_TOKEN"]}
@@ -41,6 +46,7 @@
 {"t":"branches","cwd":"/tmp/snowkite/work/app","machine":"box12345"}
 {"t":"cleanBranches","cwd":"/tmp/snowkite/work/app","branches":[{"branch":"os/a","folder":null,"head":"0000000000000000000000000000000000000000","dirty":0},{"branch":"os/b","folder":"/tmp/snowkite/work/app/.claude/worktrees/os-b","head":"0000000000000000000000000000000000000000","dirty":2}]}
 {"t":"log","sessionId":"sess-1","after":0}
+{"t":"log","sessionId":"sess-1","after":0,"before":900}
 {"t":"getLogs"}
 {"t":"stopLogs"}
 {"t":"clearLogs"}

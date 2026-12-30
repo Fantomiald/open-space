@@ -211,7 +211,7 @@ const leanPrompt: PermissionPrompt = {
 
 const events = {
   start: [
-    { k: 'start', text: 'hello', images: ['abc.png'], files: [{ id: upload, name: 'notes.txt', size: 12 }], handoff: true, quiet: true, sender: { id: otherId, name: 'Tom' } },
+    { k: 'start', text: 'hello', images: ['abc.png'], files: [{ id: upload, name: 'notes.txt', size: 12 }], handoff: true, quiet: true, sender: { id: otherId, name: 'Tom' }, steered: true },
     { k: 'start', text: 'hello' },
   ],
   init: [{ k: 'init', model: 'claude-opus-5' }],
@@ -238,7 +238,7 @@ const events = {
     { k: 'leave', who: 'task-1', ok: true, tokens: 100, tools: 2, ms: 500 },
   ],
   ask: [{ k: 'ask', ...prompt, callId: 'call-1' }, { k: 'ask', ...barePrompt }, { k: 'ask', ...leanPrompt }],
-  ask_done: [{ k: 'ask_done', requestId, allow: false, cancelled: true }, { k: 'ask_done', requestId, allow: true }],
+  ask_done: [{ k: 'ask_done', requestId, allow: false, cancelled: true, reason: 'Use the script.' }, { k: 'ask_done', requestId, allow: true }],
   end: [{ k: 'end', ok: false, text: '', ms: 900, stopped: true }, { k: 'end', ok: true, text: 'Done.', ms: 900 }],
   error: [{ k: 'error', message: 'The process died.' }],
   peer: [{ k: 'peer', from: 'Beta', text: 'ping', subagent: 'task-1' }, { k: 'peer', from: 'Beta', text: 'ping' }],
@@ -404,9 +404,10 @@ type ClientLines = {
 
 const client = {
   create: [{ t: 'create', options: fullOptions, machine: machineId }, { t: 'create', options: { cwd } }, { t: 'create', options: { cwd, isolate: {} } }],
-  conversations: [{ t: 'conversations', cwd, query: 'checkout', machine: machineId }, { t: 'conversations', cwd }],
-  send: [{ t: 'send', sessionId, text: 'hello', images: [image], files: [upload] }, { t: 'send', sessionId, text: 'hello' }],
-  answer: [{ t: 'answer', sessionId, requestId, decision: 'always' }],
+  conversations: [{ t: 'conversations', cwd, query: 'checkout', machine: machineId, everywhere: true }, { t: 'conversations', cwd }],
+  send: [{ t: 'send', sessionId, text: 'hello', images: [image], files: [upload], when: 'steer' }, { t: 'send', sessionId, text: 'hello' }],
+  answer: [{ t: 'answer', sessionId, requestId, decision: 'deny', reason: 'Use the script.' }, { t: 'answer', sessionId, requestId, decision: 'always' }],
+  forgetAllowed: [{ t: 'forgetAllowed', sessionId, rule: 'Bash(npm test *)' }],
   reply: [{ t: 'reply', sessionId, requestId, answers: { 'Which color?': 'Blue' } }],
   secrets: [
     { t: 'secrets', sessionId, requestId, entries: [{ name: 'API_KEY', value: 'made-up', scope: 'project' }], stored: ['OTHER_KEY'], always: true },
@@ -461,7 +462,7 @@ const client = {
     { t: 'cleanBranches', cwd, branches: [{ branch: 'os/alpha', folder: `${cwd}/.claude/worktrees/alpha`, head: commit, dirty: 0, localFiles: ['local.sqlite'], unread: true }, { branch: '', folder: cwd, head: commit, dirty: 1, localFiles: ['data/'], unread: true }], machine: machineId },
     { t: 'cleanBranches', cwd, branches: [{ branch: 'os/beta', folder: null, head: commit, dirty: 0 }] },
   ],
-  log: [{ t: 'log', sessionId, after: 0 }],
+  log: [{ t: 'log', sessionId, after: 0, before: 900 }, { t: 'log', sessionId, after: 0 }],
   getLogs: [{ t: 'getLogs' }],
   stopLogs: [{ t: 'stopLogs' }],
   clearLogs: [{ t: 'clearLogs' }],
@@ -659,7 +660,8 @@ const fullSession: Full<SessionInfo> = {
     checks: 'failure', review: 'changes_requested', conflicts: true, headSha: commit, changesAt: '2027-01-15T10:00:00Z', watched: true, checkedAt: at,
   }],
   repo: { root: cwd, main: cwd, branch: 'main' }, firstMessage: 'Fix the button.', manual: { tags: true, section: true, added: ['Pro'], removed: ['Old'] }, autoTag: 'Shop', resting: true,
-  queued: [{ id: 'queued-1', text: 'And the tests.', images: 1, files: 2, handoff: 'claude', relay: { from: 'codex', since: 4 }, quiet: true, keptImages: [`${'a'.repeat(64)}.png`], keptFiles: [`${'d'.repeat(16)}/prices.csv`], sender: { id: otherId, name: 'Tom' }, held: true }],
+  queued: [{ id: 'queued-1', text: 'And the tests.', images: 1, files: 2, handoff: 'claude', relay: { from: 'codex', since: 4 }, quiet: true, keptImages: [`${'a'.repeat(64)}.png`], keptFiles: [`${'d'.repeat(16)}/prices.csv`], sender: { id: otherId, name: 'Tom' }, held: true, steering: true }],
+  alwaysAllowed: ['Bash(npm test *)'], steers: true,
   state: 'perm', stateSince: at, busySince: at, remoteSession: 'remote-1', createdAt: at, turns: 3, permissions: [prompt], secrets: ['API_KEY'], inheritedSecrets: ['API_KEY'], project: cwd,
   spawned: true, spawnedBy: otherId, fromRun: true, strictModes: true, restWhenDone: true, hidden: true, subagents: [{ id: 'task-1', name: 'Scout', type: 'general-purpose', task: 'Look around' }],
   workers: [{ id: 'worker-1', name: 'Codex', worker: 'codex', kind: 'review', since: at }], background: [{ id: 'task-2', description: 'npm test', kind: 'shell' }], scheduled: 1,
@@ -891,7 +893,7 @@ const account = {
   loggedIn: true, email: 'sam@example.com', org: 'Acme', orgId: 'org-1', plan: 'max', via: 'claude.ai', signedInUntil: '2027-01-01', busy: 'login' as const, failed: 'No network.',
 };
 const api = { provider: 'bedrock' as const, url: '', region: 'us-east-1', models: { opus: 'big', sonnet: 'medium', haiku: 'small' }, budget: 20 };
-const conversation = { id: otherId, title: 'The button', preview: 'Fix the button.', updatedAt: at, name: 'Alpha', tags: ['Pro'], archived: true, match: { text: 'the button', start: 4, length: 6 } };
+const conversation = { id: otherId, title: 'The button', preview: 'Fix the button.', updatedAt: at, name: 'Alpha', tags: ['Pro'], archived: true, match: { text: 'the button', start: 4, length: 6 }, cwd, provider: 'codex' as const };
 const branchRow = { branch: 'os/alpha', folder: cwd, base: 'main', name: 'Alpha', conversation: sessionId, at, head: commit, ahead: 1, dirty: 0, localFiles: ['local.sqlite'], unread: true as const, merged: false, claude: false, inUse: true as const };
 const run = { id: runId, sessionId: otherId, cwd, status: 'running' as const, pid: null, startedAt: at, endedAt: null, role: 'developer', task: 'Build' };
 
@@ -961,7 +963,7 @@ const server = {
     { t: 'agents', agents: [] },
   ],
   conversations: [
-    { t: 'conversations', machine: machineId, cwd, query: 'button', conversations: [conversation] },
+    { t: 'conversations', machine: machineId, cwd, query: 'button', everywhere: true, conversations: [conversation] },
     { t: 'conversations', cwd, conversations: [{ id: otherId, title: 'The button', preview: '', updatedAt: at }] },
   ],
   folderInfo: [
@@ -984,7 +986,7 @@ const server = {
     { t: 'aside', sessionId, aside: { question: 'Why?', answer: '', state: 'asking' } },
   ],
   partial: [{ t: 'partial', machine: machineId, sessionId, who: 'chef', text: 'Still writing' }, { t: 'partial', sessionId, who: 'chef', text: 'Still writing' }],
-  log: [{ t: 'log', machine: machineId, sessionId, events: logged, truncated: true }, { t: 'log', sessionId, events: [], truncated: false }],
+  log: [{ t: 'log', machine: machineId, sessionId, events: logged, truncated: true, before: 900 }, { t: 'log', sessionId, events: [], truncated: false }],
   commands: [{ t: 'commands', machine: machineId, commands: [slash] }, { t: 'commands', commands: [{ name: 'clear' }] }],
   folderCommands: [{ t: 'folderCommands', machine: machineId, cwd, commands: [slash] }, { t: 'folderCommands', cwd, commands: [] }],
   models: [{ t: 'models', machine: machineId, models: [model] }, { t: 'models', models: [{ value: 'default', label: 'Default', efforts: [] }] }],
