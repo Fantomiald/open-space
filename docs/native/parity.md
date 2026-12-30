@@ -8,7 +8,7 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | --- | --- |
 | A screen that panics is replaced by a card with why and a button to load it again, as the page's `ErrorBoundary`; a window taken out shows the toolkit's own card, in English | the toolkit gives only the main window a card of the app's own |
 | Notifications of the system come from the app, not from a browser subscription | the page keeps its own for phones |
-| Zoom, menus and the title bar are the system's | a native window, not a web page |
+| Menus and the title bar are the system's; the zoom has the browser's keys: Cmd with `=`, `-` or `0` on macOS, from the View menu, Ctrl with `=` or `+`, `-` or `0` elsewhere, but not Ctrl and the wheel | a native window, not a web page: a list under the pointer takes the wheel first |
 
 ## Every day
 

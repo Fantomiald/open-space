@@ -660,9 +660,13 @@ pub(super) fn typed(app: &mut Snowkite, words: &str, tx: &mut Tx) -> bool {
     true
 }
 
-/// A zoom shortcut the app's menu took (`=`, `-` or `0`), handed to the page that has the keyboard: false when none has
+/// What a zoom shortcut is typed with: Command on a Mac, Control elsewhere.
+pub(super) fn zoom_modifiers(mac: bool) -> u8 {
+    modifiers_of(false, !mac, mac, false)
+}
+
+/// A zoom shortcut the app took (`=`, `-` or `0`), handed to the page that has the keyboard: false when none has
 /// it, and the shortcut stays the app's.
-#[cfg(any(target_os = "macos", test))]
 pub(crate) fn zoom_page(app: &mut Snowkite, key: &str, tx: &mut Tx) -> bool {
     let code = match key {
         "=" => "Equal",
@@ -674,10 +678,9 @@ pub(crate) fn zoom_page(app: &mut Snowkite, key: &str, tx: &mut Tx) -> bool {
     let held = |view: &View| view.focused && !away.contains(&view.window) && view.said != Status::Ended && view.live.is_some();
     let Some((spot, view)) = app.browser.views.iter_mut().find(|(_, view)| held(view)) else { return false };
     let spot = spot.clone();
-    // the Command key, as the shortcut was typed
-    let command = modifiers_of(false, false, true, false);
-    let down = view.hands.key_down(key, code, command);
-    let up = view.hands.key_up(key, code, command);
+    let typed_with = zoom_modifiers(cfg!(target_os = "macos"));
+    let down = view.hands.key_down(key, code, typed_with);
+    let up = view.hands.key_up(key, code, typed_with);
     send(app, &spot, [Some(down), up].into_iter().flatten(), tx);
     true
 }

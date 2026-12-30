@@ -16,6 +16,7 @@ use snowkite_core::state::store::scope;
 use snowkite_core::state::thread::feed::{running_drawings, running_shells};
 use snowkite_core::words::t;
 
+use crate::desktop::background::{zoom_in, zoom_out, zoom_reset};
 use crate::screens::accounts::claude::several;
 use crate::screens::composer::r#box as message_box;
 use crate::screens::composer::dictation;
@@ -440,9 +441,27 @@ pub fn over_field(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
     resolved(app, event, tx).is_some_and(|(action, plain)| !plain && run(app, action, tx))
 }
 
-/// The one shortcut of a session in its own window: its dictation.
+/// The one shortcut of a session in its own window: its dictation. The keys of the zoom work there too, for every window.
 pub fn dictates(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
-    resolved(app, event, tx).is_some_and(|(action, _)| action == ShortcutAction::Dictate && run(app, action, tx))
+    match resolved(app, event, tx) {
+        Some((action, _)) => action == ShortcutAction::Dictate && run(app, action, tx),
+        None => zooms(app, event, tx, cfg!(target_os = "macos")),
+    }
+}
+
+/// The keys of the zoom where the system has no View menu to take them, everywhere but on a Mac.
+fn zooms(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx, mac: bool) -> bool {
+    let mods = event.mods;
+    if mac || !mods.cmd || mods.alt || mods.logo {
+        return false;
+    }
+    match event.key {
+        Key::Command('=' | '+') => zoom_in(app, tx),
+        Key::Command('-') => zoom_out(app, tx),
+        Key::Command('0') => zoom_reset(app, tx),
+        _ => return false,
+    }
+    true
 }
 
 fn project_digit(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
@@ -466,27 +485,34 @@ impl Place for Shortcuts {
     }
 
     fn key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
-        if cfg!(target_os = "macos") && event.mods.cmd && matches!(event.key, Key::Command('q' | 'w' | 'h' | 'm')) {
+        key_on(app, event, tx, cfg!(target_os = "macos"))
+    }
+}
+
+/// [`Shortcuts::key`] on a Mac or elsewhere.
+fn key_on(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx, mac: bool) -> bool {
+    if mac && event.mods.cmd && matches!(event.key, Key::Command('q' | 'w' | 'h' | 'm')) {
+        return false;
+    }
+    if event.key == Key::Escape {
+        return escape(app, tx);
+    }
+    if let Some((action, plain)) = resolved(app, event, tx) {
+        if (plain || matches!(action, ShortcutAction::NewSession | ShortcutAction::QuickSession)) && (tx.text_focused() || dialog(app)) {
             return false;
         }
-        if event.key == Key::Escape {
-            return escape(app, tx);
-        }
-        if let Some((action, plain)) = resolved(app, event, tx) {
-            if (plain || matches!(action, ShortcutAction::NewSession | ShortcutAction::QuickSession)) && (tx.text_focused() || dialog(app)) {
-                return false;
-            }
-            if run(app, action, tx) {
-                return true;
-            }
-        }
-        let own = app.state.store.preferences().and_then(|preferences| preferences.shortcuts.clone()).unwrap_or_default();
-        let thread_changed = resolve_shortcuts(&own).get("threadSearch").is_some_and(|combo| combo != "Mod+f");
-        if thread_changed && event.mods.cmd && matches!(event.key, Key::Command('f')) {
+        if run(app, action, tx) {
             return true;
         }
-        project_digit(app, event, tx)
+    } else if zooms(app, event, tx, mac) {
+        return true;
     }
+    let own = app.state.store.preferences().and_then(|preferences| preferences.shortcuts.clone()).unwrap_or_default();
+    let thread_changed = resolve_shortcuts(&own).get("threadSearch").is_some_and(|combo| combo != "Mod+f");
+    if thread_changed && event.mods.cmd && matches!(event.key, Key::Command('f')) {
+        return true;
+    }
+    project_digit(app, event, tx)
 }
 
 #[cfg(test)]
@@ -627,6 +653,75 @@ mod tests {
         accounts(&mut window, &["home"]);
         press(&mut window, Key::Text("n".into()), Mods::NONE);
         assert!(window.rt.state.state.desk.ui().launcher_open);
+    }
+
+    /// Control as a system other than macOS says it.
+    const CONTROL: Mods = Mods { cmd: true, ctrl: true, ..Mods::NONE };
+
+    /// A key no element took, as the window hears it on a Mac or elsewhere: whether it was taken, and the zoom after it.
+    fn heard(window: &mut Window, key: Key, mods: Mods, mac: bool) -> (bool, f32) {
+        let mut taken = false;
+        window.rt.update(|app, tx| taken = super::key_on(app, &KeyEvent { key, mods }, tx, mac));
+        window.frame();
+        (taken, window.rt.state.look.zoom())
+    }
+
+    #[test]
+    fn control_zooms_the_window_where_no_menu_does() {
+        let mut window = window();
+        let shifted = CONTROL | Mods::SHIFT;
+        for (key, mods, larger) in [('=', CONTROL, true), ('+', CONTROL, true), ('+', shifted, true), ('=', shifted, true), ('-', CONTROL, false)] {
+            let (taken, zoom) = heard(&mut window, Key::Command(key), mods, false);
+            assert!(taken && if larger { zoom > 1.0 } else { zoom < 1.0 }, "{key} {mods:?}: {zoom}");
+            assert_eq!(heard(&mut window, Key::Command('0'), CONTROL, false), (true, 1.0), "back from {key}");
+        }
+    }
+
+    #[test]
+    fn the_zoom_keys_of_a_mac_stay_with_its_menu() {
+        let mut window = window();
+        window.rt.update(|app, _| app.look.zoom_by(1));
+        let zoom = window.rt.state.look.zoom();
+        for key in ['=', '+', '-', '0'] {
+            for mods in [Mods::CMD, CONTROL] {
+                assert_eq!(heard(&mut window, Key::Command(key), mods, true), (false, zoom), "{key} {mods:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn other_modifiers_do_not_zoom() {
+        let mut window = window();
+        for mods in [CONTROL | Mods::ALT, CONTROL | Mods::LOGO] {
+            assert_eq!(heard(&mut window, Key::Command('='), mods, false), (false, 1.0), "{mods:?}");
+        }
+        assert_eq!(heard(&mut window, Key::Text("-".into()), Mods::NONE, false), (false, 1.0));
+    }
+
+    #[test]
+    fn a_shortcut_of_the_user_wins_over_the_zoom() {
+        let mut window = window_with(vec![], json!({ "shortcuts": { "search": "Mod+-" } }));
+        assert_eq!(heard(&mut window, Key::Command('-'), CONTROL, false), (true, 1.0));
+        assert!(window.rt.state.state.desk.ui().palette.is_some());
+    }
+
+    #[test]
+    fn a_minus_alone_is_typed_in_a_field() {
+        let mut window = window_with(vec![session("a", "wait")], json!({}));
+        focus_message(&mut window, "a");
+        press(&mut window, Key::Text("-".into()), Mods::NONE);
+        assert_eq!(window.rt.state.message_box.text("a"), "-");
+        assert_eq!(window.rt.state.look.zoom(), 1.0);
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn control_zooms_while_a_field_has_the_keyboard() {
+        let mut window = window_with(vec![session("a", "wait")], json!({}));
+        focus_message(&mut window, "a");
+        press(&mut window, Key::Command('='), CONTROL);
+        assert!(window.rt.state.look.zoom() > 1.0);
+        assert_eq!(window.rt.state.message_box.text("a"), "");
     }
 
     #[test]

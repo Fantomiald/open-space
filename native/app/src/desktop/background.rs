@@ -12,7 +12,6 @@ use snowkite_core::words;
 use crate::desktop::server;
 use crate::kit::buttons::{Button, Tone};
 use crate::kit::over::Dialog;
-#[cfg(any(target_os = "macos", test))]
 use crate::screens::browser::zoom_page;
 use crate::screens::files::unsaved_files;
 use crate::theme::sizes;
@@ -311,22 +310,19 @@ fn accelerated(title: &str, id: &str, action: fn(&mut Snowkite, &mut Tx), keys: 
     MenuItem::new(title, action).id(id).menu("View").key_equivalent(keys.parse().expect("a valid menu shortcut"))
 }
 
-#[cfg(any(target_os = "macos", test))]
-fn zoom_reset(app: &mut Snowkite, tx: &mut Tx) {
+pub(crate) fn zoom_reset(app: &mut Snowkite, tx: &mut Tx) {
     if !zoom_page(app, "0", tx) {
         app.look.zoom_reset();
     }
 }
 
-#[cfg(any(target_os = "macos", test))]
-fn zoom_in(app: &mut Snowkite, tx: &mut Tx) {
+pub(crate) fn zoom_in(app: &mut Snowkite, tx: &mut Tx) {
     if !zoom_page(app, "=", tx) {
         app.look.zoom_by(1);
     }
 }
 
-#[cfg(any(target_os = "macos", test))]
-fn zoom_out(app: &mut Snowkite, tx: &mut Tx) {
+pub(crate) fn zoom_out(app: &mut Snowkite, tx: &mut Tx) {
     if !zoom_page(app, "-", tx) {
         app.look.zoom_by(-1);
     }
