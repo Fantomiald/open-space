@@ -17,7 +17,7 @@ use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 use super::agents::tester;
 use super::sides::ClientSocket;
 use super::{Body, Call, Connection, Server, closing, reply, socket};
-use crate::web::security::{Principal, check_upgrade, client_address, host_allowed, secrets_match};
+use crate::web::security::{HostKind, Principal, check_upgrade, client_address, host_allowed, secrets_match};
 
 /// Room for a message with its pictures, shrunk by the page before they are sent.
 const PAGE_MESSAGE: usize = 32_000_000;
@@ -98,7 +98,7 @@ impl Server {
     fn relay(&self, call: &Call) -> Option<Relay> {
         let browser = self.options.browser.clone()?;
         let path = call.url.as_ref()?.path();
-        if call.has_origin() || !self.policy(|policy| host_allowed(policy, &call.parts.headers)) {
+        if call.has_origin() || self.host_kind(call) != Some(HostKind::Local) {
             return None;
         }
         if let (Some(shared), Some((session, key, lane))) = (browser.shared(), relay_address(path, "shared"))
@@ -148,7 +148,7 @@ impl Server {
         }
         let caller = call.url.as_ref().filter(|url| url.path() == "/ws").and_then(|_| self.upgrading(call));
         let Some(caller) = caller else { return refused(StatusCode::FORBIDDEN) };
-        let address = self.policy(|policy| client_address(policy, &call.parts.headers, Some(call.remote)));
+        let address = self.policy(|policy| client_address(policy, &call.parts.headers, Some(call.ends.client.ip())));
         let server = self.clone();
         accept_over(call, PAGE_MESSAGE, socket::Metered::new, async move |page| {
             let (client, incoming) = socket::open(page);

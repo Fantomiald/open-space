@@ -18,7 +18,7 @@ import { Copyable } from './Copyable.tsx';
 import { Feed } from './Feed.tsx';
 import { FolderPicker } from './FolderPicker.tsx';
 import {
-  AgentIcon, ArrowsIcon, AutomatonIcon, BrandIcon, CheckIcon, ChevronLeftIcon, ClockIcon, CostIcon, FileCodeIcon, FolderIcon, GaugeIcon, GlobeIcon, InstructionsOffIcon, OnceIcon, RestoreIcon, UndoIcon, KeyIcon, LinkIcon, MemoryOffIcon, MessageIcon, PhoneIcon, SkillOffIcon, ToolOffIcon, ItsMeIcon, PluginOffIcon, RefreshIcon, RemoveIcon, ServerOffIcon, SparklesIcon, TagIcon, TerminalIcon, PipelineIcon, PlusIcon, TimerIcon, TuneIcon, WebhookIcon, GuardIcon, TestIcon,
+  AgentIcon, ArrowsIcon, AutomatonIcon, BrandIcon, CheckIcon, ChevronLeftIcon, ClockIcon, CostIcon, FileCodeIcon, FolderIcon, GaugeIcon, GlobeIcon, InstructionsOffIcon, OnceIcon, RestoreIcon, UndoIcon, KeyIcon, LinkIcon, MemoryOffIcon, MessageIcon, PhoneIcon, SkillOffIcon, ToolOffIcon, ItsMeIcon, PluginOffIcon, RefreshIcon, ServerOffIcon, SparklesIcon, TagIcon, TerminalIcon, PipelineIcon, PlusIcon, TimerIcon, TuneIcon, WebhookIcon, GuardIcon, TestIcon,
 } from './Icons.tsx';
 import { TriggerKeys } from './SecretPrompt.tsx';
 import { EmptyState, NumberField, Row } from './PrefsRow.tsx';
@@ -35,6 +35,7 @@ import { useAutosave } from './useAutosave.ts';
 import { agentName } from '../state/agent-name.ts';
 import { ModMark } from './ModLogo.tsx';
 import { AgentMark } from './AgentMark.tsx';
+import { SureButton } from './Sure.tsx';
 
 const MODEL_FAMILIES = ['opus', 'sonnet', 'haiku', 'fable'];
 
@@ -76,7 +77,6 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
   const { saveTrigger, deleteTrigger, runTrigger, askAgentRoles, openAutomata, openSettings, send: sendMessage } = useSessions.getState();
   const [draft, setDraft] = useState<TriggerInput>(() => trigger ? inputOf(trigger) : { ...DEFAULT_TRIGGER, cwd: defaults.defaultFolder || roots[0] || '', model: defaults.model, permissionMode: defaults.permissionMode });
   const [problem, setProblem] = useState<string | null>(null);
-  const [confirmRemove, setConfirmRemove] = useState(false);
   const [testBody, setTestBody] = useState(t.automata.triggers.testBodyDefault);
   const [rulesText, setRulesText] = useState(draft.allowedTools.join('\n'));
   const [current, setCurrent] = useState<Section>('what');
@@ -429,9 +429,7 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
       {trigger ? (
         <div className="cp-autos__danger">
           <p>{words.removeText}</p>
-          {confirmRemove
-            ? <button type="button" className="cp-button" data-variant="danger" onClick={() => deleteTrigger(trigger.id)} onBlur={() => setConfirmRemove(false)}><RemoveIcon />{words.confirmRemove}</button>
-            : <button type="button" className="cp-button" data-variant="danger" onClick={() => setConfirmRemove(true)}><RemoveIcon />{words.remove}</button>}
+          <SureButton label={words.remove} ask={{ title: t.common.sure.delete(trigger.name), said: t.common.sure.automation, yes: t.common.sure.deleteYes, act: () => deleteTrigger(trigger.id) }} />
         </div>
       ) : (
         <footer className="cp-autos__create">

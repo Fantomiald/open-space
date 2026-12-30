@@ -741,6 +741,15 @@ async fn connects_a_mod_with_the_keys_it_asks_for_and_forgets_them() {
         assert_eq!(env(&mods, "tickets"), json!({ "SITE": "acme" }), "only what it asks for");
         mods.connect("tickets", &given(&[("TOKEN", "abc")])).unwrap();
         assert!(connected("tickets"));
+        for change in [&(|| mods.connect("tickets", &given(&[("TOKEN", "def")]))) as &dyn Fn() -> std::io::Result<()>, &|| mods.disconnect("tickets"), &|| {
+            mods.connect("tickets", &given(&[("SITE", "acme"), ("TOKEN", "abc")]))
+        }] {
+            mods.store("tickets", "last-data", json!({ "value": 1 }));
+            mods.store("tickets", "view", json!("list"));
+            change().unwrap();
+            assert!(mods.stored("tickets", "last-data").is_null(), "another account may come next");
+            assert_eq!(mods.stored("tickets", "view"), json!("list"));
+        }
         mods.connect("plain", &[]).unwrap();
         assert!(!connected("plain"), "nothing to connect without a service");
         mods.disconnect("tickets").unwrap();

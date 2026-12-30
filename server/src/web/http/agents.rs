@@ -312,7 +312,7 @@ impl Server {
             None if kind == "cdp" => browser.key(&session),
             None => return not_found(),
         };
-        if call.has_origin() || !secrets_match(expected.expose(), Some(&key)) {
+        if call.has_origin() || self.host_kind(call) != Some(HostKind::Local) || !secrets_match(expected.expose(), Some(&key)) {
             return not_found();
         }
         let version = match shared {
@@ -330,7 +330,11 @@ impl Server {
         let parts: Vec<&str> = call.url.as_ref()?.path().strip_prefix("/secrets/")?.split('/').collect();
         let [session, key, action] = parts[..] else { return None };
         let secrets = self.options.secrets.clone()?;
-        let opens = !call.has_origin() && is_id(session, 100) && secrets.known(session) && secrets_match(secrets.key(session).expose(), Some(key));
+        let opens = !call.has_origin()
+            && self.host_kind(call) == Some(HostKind::Local)
+            && is_id(session, 100)
+            && secrets.known(session)
+            && secrets_match(secrets.key(session).expose(), Some(key));
         opens.then(|| (secrets, session.to_owned(), action.to_owned()))
     }
 

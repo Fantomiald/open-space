@@ -404,6 +404,8 @@ fn the_value_of_a_key_is_gone_once_saved() {
     assert!(page.there("auto-key-held-GITHUB_TOKEN"));
     assert!(page.rt.state.editor.ui.keys.len() == 1 && !page.there("auto-key-remove-0"), "one empty row is left");
     page.click("auto-key-forget-GITHUB_TOKEN");
+    assert!(page.said().is_empty(), "it asks first");
+    page.click("sure-yes");
     assert_eq!(page.said(), [json!({ "t": "forgetTriggerKey", "id": NIGHTLY, "name": "GITHUB_TOKEN" })]);
 
     page.cut();
@@ -569,7 +571,7 @@ fn a_version_is_put_back_and_a_deletion_asked_twice() {
 
     page.click("auto-remove");
     assert!(page.said().is_empty());
-    page.click("auto-remove");
+    page.click("sure-yes");
     assert_eq!(page.said(), [json!({ "t": "deleteTrigger", "id": NIGHTLY })]);
     page.triggers(&three()[1..], json!({}));
     assert!(page.toasts().is_empty() && !page.there("auto-form"));

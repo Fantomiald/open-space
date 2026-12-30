@@ -72,7 +72,6 @@ pub struct Notes {
     pub name: TextEdit,
     pub renaming: bool,
     pub new_name: TextEdit,
-    pub confirming: bool,
     /// what the board is for is shown
     pub helping: bool,
     pub query: TextEdit,
@@ -334,7 +333,6 @@ pub fn choose(app: &mut Snowkite, name: &str, tx: &mut Tx) {
     notes.editing = false;
     notes.copied = Copied::default();
     notes.renaming = false;
-    notes.confirming = false;
     notes.selected = Some(name.to_owned());
     tx.scroll_to_instant("board-content", 0.0, 0.0);
     read(app, name);
@@ -405,7 +403,7 @@ pub fn create(app: &mut Snowkite, tx: &mut Tx) {
     leave(app, tx);
     let notes = &mut app.board.notes;
     (notes.shown, notes.loaded, notes.save) = (None, None, None);
-    (notes.renaming, notes.confirming, notes.editing) = (false, false, false);
+    (notes.renaming, notes.editing) = (false, false);
     notes.creating = Some((name.clone(), tx.clock()));
     notes.selected = Some(name);
 }
@@ -446,7 +444,7 @@ pub fn change(app: &mut Snowkite, to: Option<String>, tx: &mut Tx) {
     }
     let notes = &mut app.board.notes;
     (notes.loaded, notes.save, notes.conflict) = (None, None, None);
-    (notes.editing, notes.renaming, notes.confirming) = (false, false, false);
+    (notes.editing, notes.renaming) = (false, false);
     notes.changing = Some(Pending { from, to, at: tx.clock() });
 }
 

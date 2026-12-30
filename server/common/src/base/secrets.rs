@@ -1,9 +1,12 @@
 //! Random ids and secrets, how one is compared, and the keys derived from the server's secret.
 
+use std::net::SocketAddr;
+
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64URL;
 use ring::hmac::{self, HMAC_SHA256};
 use ring::rand::{SecureRandom, SystemRandom};
+use shared::accounts::proof::proof_message;
 use shared::types::Secret;
 
 /// `crypto.randomUUID()`.
@@ -75,6 +78,11 @@ pub fn secrets_key(secret: &Secret, session_id: &str) -> Secret {
     short_key(secret, "secrets", session_id)
 }
 
+pub fn proof(secret: &Secret, nonce: &str, client: SocketAddr, server: SocketAddr) -> String {
+    let key = hmac::Key::new(HMAC_SHA256, secret.expose().as_bytes());
+    BASE64URL.encode(hmac::sign(&key, proof_message(nonce, client, server).as_bytes()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -107,6 +115,13 @@ mod tests {
         assert!(!secrets_match("secret-value", None));
         // an empty secret matches nothing, not even the empty text
         assert!(!secrets_match("", Some("")));
+    }
+
+    #[test]
+    fn the_proof_is_the_one_the_window_expects() {
+        let secret = Secret::from("made-up-secret-of-43-characters-for-a-test_".to_owned());
+        let nonce = "made-up-nonce-of-43-characters-for-a-test__";
+        assert_eq!(proof(&secret, nonce, "127.0.0.1:5001".parse().unwrap(), "127.0.0.1:4848".parse().unwrap()), "XWVVNduponocHC86a2-EZKDlR_j1rmWNWuuo_0LgOis");
     }
 
     /// The keys node derives from this made-up secret.

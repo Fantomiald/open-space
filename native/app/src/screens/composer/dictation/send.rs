@@ -102,7 +102,7 @@ fn call(link: &Link, method: &str, path: &str, sound: Option<(&str, &[u8])>, ans
         .http_status_as_error(false)
         .timeout_connect(Some(Duration::from_secs(5)))
         .timeout_global(Some(answered));
-    let agent = config.build().new_agent();
+    let agent = link.agent(config.build());
     let request = ureq::http::Request::builder().method(method).uri(link.url(path)).header("Cookie", cookie).header("Origin", link.url(""));
     let mut response = match sound {
         Some((kind, sound)) => agent.run(request.header("Content-Type", kind).body(sound).ok()?),

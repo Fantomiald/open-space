@@ -471,10 +471,10 @@ fn a_banner_is_asked_for_followed_then_shown_from_the_settings() {
     desk.click("studio-show");
     assert!(!desk.shows("studio-dialog"));
     assert_eq!(desk.changes(), [json!({ "bannerMod": "sea" })]);
-    desk.click("banner-edit");
+    desk.click("banner-edit-sea");
     desk.click("studio-remove");
     assert!(of_mods(&desk).is_empty(), "asked once more first");
-    desk.click("studio-remove");
+    desk.click("sure-yes");
     assert_eq!(of_mods(&desk), [json!({ "t": "deleteMod", "id": "sea" })]);
 }
 
@@ -773,7 +773,9 @@ fn a_picture_of_the_users_has_one_version_and_is_taken_away() {
     told["wallpapers"] = json!([{ "id": own, "name": "Sea" }]);
     desk.hears(&json!({ "t": "preferences", "preferences": told, "roots": ["/Users/me/code"], "onboarded": true }));
     assert!(!desk.shows("setting-wallpaperVersion"));
-    desk.click("wallpaper-remove");
+    desk.click(&format!("wallpaper-remove-{own}"));
+    assert_eq!(desk.changes(), Vec::<Value>::new(), "asked once more first");
+    desk.click("sure-yes");
     assert_eq!(desk.changes(), [json!({ "wallpaper": "", "wallpapers": [] })]);
 }
 
@@ -801,6 +803,8 @@ fn a_style_is_shown_at_once_and_its_colours_changed() {
     desk.key(Key::Escape, Mods::default());
     assert!(!desk.shows("color-accent-picker-content") && desk.rt.state.state.desk.ui().settings_open, "Escape closes the colour alone");
     desk.click("style-remove");
+    assert_eq!(desk.changes(), Vec::<Value>::new(), "asked once more first");
+    desk.click("sure-yes");
     let sent = desk.changes();
     assert_eq!((&sent[0]["customStyles"], &sent[0]["windowStyle"]), (&json!([]), &json!("classic")));
 }
@@ -817,6 +821,8 @@ fn the_logs_are_asked_while_they_are_shown() {
     desk.hears(&json!({ "t": "logs", "entries": [{ "at": 1_797_984_000_000_u64, "level": "error", "source": "server", "text": "It broke" }] }));
     assert!(desk.heard().contains("It broke") && desk.shows("logs-copy"));
     desk.click("logs-clear");
+    assert_eq!(kinds(&desk), Vec::<String>::new(), "asked once more first");
+    desk.click("sure-yes");
     assert_eq!(kinds(&desk), ["clearLogs"]);
     assert!(!desk.heard().contains("It broke"));
     // another connection knows nothing of it

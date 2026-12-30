@@ -26,6 +26,7 @@ use crate::screens::automations::board;
 use crate::screens::automations::board::clock::Clock;
 use crate::screens::menus::{FolderPickerProps, Item, MenuItems, folder_picker, menu_under};
 use crate::screens::shared::marks::{agent_choices, agent_models, agent_select, offers_agents};
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
@@ -902,21 +903,17 @@ impl Form<'_> {
         rows
     }
 
-    /// Its deletion, on a second press.
+    /// Its deletion.
     fn danger(&self, id: &str) -> El {
         let c = &self.theme.colors;
         let words = &t().automata.triggers;
-        let sure = self.ui.removing;
         let id = id.to_owned();
-        let press = move |app: &mut Snowkite, tx: &mut Tx| {
-            if sure {
-                send(app, &ClientMessage::DeleteTrigger { id: id.clone() }, tx);
-            } else {
-                kept(app).removing = true;
-            }
+        let button = Button::new("auto-remove", words.remove).icon(icons::remove()).tone(Tone::Danger);
+        let act = move |app: &mut Snowkite, tx: &mut Tx| {
+            kept(app).removing = true;
+            send(app, &ClientMessage::DeleteTrigger { id: id.clone() }, tx);
         };
-        let button = Button::new("auto-remove", if sure { words.confirm_remove } else { words.remove }).icon(icons::remove()).tone(Tone::Danger).on_press(press);
-        let button = button.build(self.theme).on_focus_lost(|app: &mut Snowkite, _: &mut Tx| kept(app).removing = false);
+        let button = sure::button(button, Ask::new((t().common.sure.delete)(&self.input.name), t().common.sure.delete_yes).said(t().common.sure.automation), act, self.theme);
         let said = text(words.remove_text).font(sizes::SMALL).color(c.text_muted).wrap().grow(1.0).min_w(0.0);
         row().key("auto-danger").w_full().mt(12.0).pt(12.0).gap(12.0).items_center().border_sides([1.0, 0.0, 0.0, 0.0], c.tint_2).child(said).child(button)
     }

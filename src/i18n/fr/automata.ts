@@ -186,7 +186,6 @@ export const automata = {
     paused: 'En pause: aucun départ automatique.',
     stop: 'Arrêter', stopHint: (name: string) => `Arrêter ${name}`,
     remove: 'Supprimer',
-    confirmRemove: 'Confirmer la suppression',
     history: {
       title: 'Historique',
       hint: 'Les versions remplacées depuis une session, un bot ou le programme externe. Restaurer remet cette version, l’actuelle passe dans l’historique.',

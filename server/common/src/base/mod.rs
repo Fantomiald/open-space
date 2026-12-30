@@ -10,6 +10,7 @@ pub mod lines;
 pub mod net;
 pub mod once;
 pub mod order;
+pub mod peer;
 pub mod process_tree;
 pub mod secrets;
 pub mod server_log;

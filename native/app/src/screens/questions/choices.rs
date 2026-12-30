@@ -372,7 +372,7 @@ fn own(id: &str, request: &str, question: &Question, state: Option<&Asked>, them
         .radius(sizes::RADIUS_SM)
         .fill(c.shade_1)
         .border(1.0, c.tint_2);
-    let field = field.focus_within_ring(1.0, -1.0, c.accent.alpha(0.6)).child(input.grow(1.0).min_w(0.0));
+    let field = crate::kit::field_focus(field, c.accent).child(input.grow(1.0).min_w(0.0));
     choice_row(question.options.len() + 1, filled, theme).flex_wrap().py(2.0).child(field)
 }
 

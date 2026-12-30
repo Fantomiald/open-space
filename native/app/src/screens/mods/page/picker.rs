@@ -140,17 +140,8 @@ pub fn picker(app: &Snowkite, picker: &Picker, kept: Kept, cx: &mut Cx<Snowkite>
         empties
     });
     let search = search.on_submit(|_: &mut Snowkite, _: &mut Tx| {}).build().role("searchbox").color(c.text).no_focus_ring().spellcheck(false).grow(1.0).min_w(0.0);
-    let search = row()
-        .grow(1.0)
-        .min_w(0.0)
-        .h(sizes::HEIGHT_LARGE)
-        .px(10.0)
-        .items_center()
-        .radius(sizes::RADIUS_MD)
-        .fill(c.field)
-        .border(1.0, c.line)
-        .focus_within_ring(1.0, -1.0, c.accent.alpha(0.6))
-        .child(search);
+    let search = row().grow(1.0).min_w(0.0).h(sizes::HEIGHT_LARGE).px(10.0).items_center().radius(sizes::RADIUS_MD).fill(c.field).border(1.0, c.line).child(search);
+    let search = crate::kit::field_focus(search, c.accent);
     let import = Button::new("mod-icon-import", words.icon_import).on_press(move |_: &mut Snowkite, tx: &mut Tx| import(kept, tx)).build(theme);
     let find = row().w_full().gap(sizes::SPACE_2).items_center().child(search).child(import.h(sizes::HEIGHT_LARGE).shrink_by(0.0));
 

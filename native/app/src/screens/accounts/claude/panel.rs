@@ -92,7 +92,7 @@ pub fn entry(app: &Snowkite, account: &AccountInfo, cx: &mut Cx<Snowkite>) -> En
 
     let trigger = format!("{key}-more");
     let open = menu::is_open(app, &trigger, cx.window_key());
-    let kind = Kind::Actions { id: account.id.clone(), removing: false };
+    let kind = Kind::Actions { id: account.id.clone() };
     let more = icon_button(trigger.clone(), (words.more)(name), icons::more()).on_press(move |app: &mut Snowkite, tx: &mut Tx| menu::toggle(app, &trigger, kind.clone(), tx));
     Entry {
         badge: read::account_badge(account, 36.0, theme),

@@ -224,7 +224,7 @@ impl Link {
     fn web(&self) -> Result<(Agent, String), Failure> {
         let cookie = self.cookie().map_err(|trouble| match trouble {
             Trouble::Refused(_) => Failure::Refused,
-            Trouble::Unreachable => Failure::Unreachable,
+            Trouble::Stranger | Trouble::Unreachable => Failure::Unreachable,
         })?;
         let silence = Some(SILENCE);
         // never through a proxy of the environment, nor to where a redirect says: the cookie goes to the server only
@@ -237,7 +237,7 @@ impl Link {
             .timeout_per_write(silence)
             .timeout_per_read(silence)
             .timeout_recv_response(silence);
-        Ok((config.build().new_agent(), cookie))
+        Ok((self.agent(config.build()), cookie))
     }
 }
 

@@ -798,7 +798,7 @@ fn switch_off_dialog(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     )
 }
 
-fn told_update(app: &Snowkite) -> Option<AppUpdate> {
+pub fn told_update(app: &Snowkite) -> Option<AppUpdate> {
     updater::told(app).and_then(|told| serde_json::from_value(told).ok()).or_else(|| app.state.store.app_update().cloned())
 }
 
@@ -889,7 +889,6 @@ pub fn update_action(app: &Snowkite, _: &mut Cx<Snowkite>) -> El {
         update => {
             let (name, icon, busy, failure) = match update {
                 Some(AppUpdate::Checking) => (words.check, icons::starting(), true, None),
-                Some(AppUpdate::UpToDate) => (words.up_to_date, icons::check(), false, None),
                 Some(AppUpdate::Failed { text }) => (words.retry, icons::refresh(), false, Some(text)),
                 _ => (words.check, icons::refresh(), false, None),
             };

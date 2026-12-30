@@ -26,6 +26,7 @@ import { useCan, useCanSet } from './useCan.ts';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
 import { Fibre } from './Fibre.tsx';
+import { askSure } from '../state/sure.ts';
 
 type View = 'list' | 'history' | 'external';
 type Tab = 'overview' | 'runs';
@@ -279,7 +280,7 @@ function TriggerRow({ trigger, now, current, onPick, onToggle, onEdit }: { trigg
             ...(runs ? [{ label: words.triggers.runNow, icon: <PlayIcon />, run: () => runTrigger(trigger.id), disabled: !!busy || !!script }] : []),
             ...(onToggle ? [{ label: words.board.detail.edit, icon: <PencilIcon />, run: onEdit }, { label: trigger.enabled ? words.triggers.pause : words.triggers.resume, icon: trigger.enabled ? <PauseIcon /> : <PlayIcon />, run: onToggle }] : []),
             ...(trigger.kind === 'webhook' ? [{ label: words.board.detail.copyHook, icon: <CopyIcon />, run: () => void navigator.clipboard.writeText(hookUrl(hookBase, trigger)) }] : []),
-            ...(onToggle ? [{ label: words.triggers.remove, icon: <RemoveIcon />, run: () => deleteTrigger(trigger.id), danger: true }] : []),
+            ...(onToggle ? [{ label: words.triggers.remove, icon: <RemoveIcon />, run: () => askSure({ title: t.common.sure.delete(trigger.name), said: t.common.sure.automation, yes: t.common.sure.deleteYes, act: () => deleteTrigger(trigger.id) }), danger: true }] : []),
           ]} />
         </ContextMenu>
       )}
@@ -455,7 +456,6 @@ function Inspector({ trigger, tab, onTab, narrow, onBack, onEdit }: { trigger: T
   const { saveTrigger, runTrigger, deleteTrigger, send } = useSessions.getState();
   const manages = useCan('saveTrigger'), starts = useCan('runTrigger');
   const now = useNow(30_000);
-  const [confirmRemove, setConfirmRemove] = useState(false);
   const [copied, setCopied] = useState(false);
   const { open, setOpen, box, button, menu } = useMenu();
   const words = t.automata.triggers, board = t.automata.board, detail = board.detail, fields = words.fields;
@@ -542,14 +542,12 @@ function Inspector({ trigger, tab, onTab, narrow, onBack, onEdit }: { trigger: T
           {manages && <button type="button" className="cp-icon-button" data-variant="outlined" aria-label={detail.edit} title={detail.edit} onClick={() => onEdit()}><PencilIcon /></button>}
           {manages && (
             <div className="cp-autos__menu" ref={box}>
-              <button ref={button} type="button" className="cp-icon-button" data-variant="outlined" aria-label={board.more} title={board.more} aria-expanded={open} aria-haspopup="menu" onClick={() => { setOpen(!open); setConfirmRemove(false); }}><MoreIcon /></button>
+              <button ref={button} type="button" className="cp-icon-button" data-variant="outlined" aria-label={board.more} title={board.more} aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen(!open)}><MoreIcon /></button>
               {open && (
                 <div ref={menu} className="cp-detail__menu" popover="manual" role="menu" aria-label={board.more}>
                   {hook && <button type="button" role="menuitem" onClick={copyHook}><CopyIcon />{copied ? detail.hookCopied : detail.copyHook}</button>}
                   {hook && <hr className="cp-detail__separator" />}
-                  {confirmRemove
-                    ? <button type="button" role="menuitem" data-tone="danger" onClick={pickMenu(() => deleteTrigger(trigger.id))}><RemoveIcon />{words.confirmRemove}</button>
-                    : <button type="button" role="menuitem" data-tone="danger" onClick={() => setConfirmRemove(true)}><RemoveIcon />{words.remove}</button>}
+                  <button type="button" role="menuitem" data-tone="danger" onClick={pickMenu(() => askSure({ title: t.common.sure.delete(trigger.name), said: t.common.sure.automation, yes: t.common.sure.deleteYes, act: () => deleteTrigger(trigger.id) }))}><RemoveIcon />{words.remove}</button>
                 </div>
               )}
             </div>

@@ -130,7 +130,7 @@ fn because(id: &str, request: &str, why: &TextEdit, off: bool, theme: &Theme) ->
         .color(c.text)
         .no_focus_ring();
     let field = row().h(sizes::HEIGHT).flex_basis(192.0).grow(1.0).min_w(0.0).px(10.0).items_center().radius(sizes::RADIUS_SM).fill(c.shade_1).border(1.0, c.tint_3);
-    let field = field.focus_within_ring(1.0, -1.0, c.accent.alpha(0.6)).child(input.grow(1.0).min_w(0.0));
+    let field = crate::kit::field_focus(field, c.accent).child(input.grow(1.0).min_w(0.0));
     let field = field.on_key_preview(move |app: &mut Snowkite, event, tx| {
         let leaves = event.key == Key::Escape;
         if leaves {

@@ -287,7 +287,7 @@ fn one_that_waits_for_an_answer_says_its_question() {
 }
 
 #[test]
-fn one_whose_agent_failed_says_so_and_is_cancelled_in_two_presses() {
+fn one_whose_agent_failed_says_so_and_is_cancelled_once_confirmed() {
     let mut desk = Desk::new(&json!({}));
     desk.hears(&json!({ "t": "session", "session": agent("sales", "error", &json!({ "lastMessage": "It broke" })) }));
     desk.mods(&[made("sales", "My sales", 5.0 * MINUTE, &json!({})), a_mod("clock", &json!({}))]);
@@ -296,12 +296,12 @@ fn one_whose_agent_failed_says_so_and_is_cancelled_in_two_presses() {
     assert!(desk.named("button").iter().any(|name| name == words.describe.see));
     desk.asked();
     desk.click("making-sales-cancel");
-    assert!(desk.asked().is_empty() && desk.there("making-sales-sure"), "asked first");
-    desk.point("mod-own-clock");
-    assert!(!desk.there("making-sales-sure"), "the pointer goes elsewhere: no longer asked");
+    assert!(desk.asked().is_empty() && desk.says(t().common.sure.making), "asked first");
+    desk.click("sure-no");
+    assert!(!desk.says(t().common.sure.making) && desk.asked().is_empty());
     desk.focus("making-sales-cancel");
     desk.key(Key::Enter);
-    assert_eq!(desk.focused(), "making-sales-sure", "the keyboard stays on what is asked");
+    assert_eq!(desk.focused(), "sure-yes", "Enter does it");
     desk.key(Key::Enter);
     assert_eq!(desk.asked(), [json!({ "t": "close", "sessionId": "s-sales" }), json!({ "t": "deleteMod", "id": "sales" })]);
 }
@@ -313,7 +313,7 @@ fn a_mod_that_cannot_be_cancelled_goes_on() {
     desk.gone();
     desk.asked();
     desk.click("making-sales-cancel");
-    desk.click("making-sales-sure");
+    desk.click("sure-yes");
     assert!(desk.asked().is_empty() && desk.there("making-sales") && desk.says(t().common.notices.not_connected));
 }
 
@@ -357,7 +357,7 @@ fn mods_are_sorted_as_asked_with_the_new_ones_first() {
 }
 
 #[test]
-fn a_mod_of_yours_is_opened_set_and_deleted_in_two_presses() {
+fn a_mod_of_yours_is_opened_set_and_deleted_once_confirmed() {
     let mods = json!([a_mod("clock", &json!({ "unread": true })), a_mod("rain", &json!({}))]);
     let mut desk = Desk::new(&json!({ "mods": mods }));
     assert!(!desk.there("mod-own-clock-remove"), "its controls come with the pointer");
@@ -366,11 +366,7 @@ fn a_mod_of_yours_is_opened_set_and_deleted_in_two_presses() {
     desk.point("mod-own-clock");
     desk.click("mod-own-clock-remove");
     assert!(desk.asked().is_empty(), "asked first");
-    desk.point("mod-own-rain");
-    desk.point("mod-own-clock");
-    assert!(desk.there("mod-own-clock-remove") && !desk.there("mod-own-clock-sure"));
-    desk.click("mod-own-clock-remove");
-    desk.click("mod-own-clock-sure");
+    desk.click("sure-yes");
     assert_eq!(desk.asked(), [json!({ "t": "deleteMod", "id": "clock" })]);
     desk.click("mod-own-rain");
     assert_eq!(desk.rt.state.state.desk.ui().mod_page.as_deref(), Some("rain"), "as a page until chosen otherwise");
@@ -385,7 +381,7 @@ fn the_keyboard_reaches_what_the_pointer_shows() {
     desk.key(Key::Tab);
     assert_eq!(desk.focused(), "mod-own-clock-remove");
     desk.key(Key::Enter);
-    assert_eq!(desk.focused(), "mod-own-clock-sure");
+    assert_eq!(desk.focused(), "sure-yes");
     desk.audited();
 }
 
@@ -572,7 +568,7 @@ fn described(app: &Snowkite, _: &mut rune::Cx<Snowkite>) -> rune::El {
         app.state.teams.writer(""),
         &app.mods_page.request,
         |app| &mut app.mods_page.request,
-        |app, _| app.mods_page.sure = Some("sent".to_owned()),
+        |app, _| app.mods_page.focused = Some("sent".to_owned()),
     )
 }
 
@@ -586,7 +582,7 @@ fn the_field_follows_who_writes_and_says_when_it_waits_or_gave_up() {
     rt.key(KeyEvent { key: Key::Text("A release".into()), mods: Mods::default() });
     testing::draw(&mut rt);
     testing::click(&mut rt, "field-send");
-    assert_eq!(rt.state.mods_page.sure.as_deref(), Some("sent"));
+    assert_eq!(rt.state.mods_page.focused.as_deref(), Some("sent"));
 
     rt.state.mods_page.request = rune::TextEdit::default();
     let hears = |rt: &mut Runtime<Snowkite>, message: Value| {

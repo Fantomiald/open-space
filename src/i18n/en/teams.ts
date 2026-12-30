@@ -333,7 +333,6 @@ export const teams: Dictionary['teams'] = {
     color: 'Colour',
     duplicate: 'Duplicate',
     remove: 'Delete',
-    confirmRemove: 'Yes, delete',
     usedIn: (missions: string) => `It is in ${missions}: these pipelines will lose it.`,
     reset: 'Reset',
     resetHint: 'Restore the original role and instructions',

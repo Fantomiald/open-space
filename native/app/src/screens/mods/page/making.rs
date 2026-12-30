@@ -9,11 +9,12 @@ use snowkite_core::state::workspace::making::{Made, Pace, Progress, asked_by, pa
 use snowkite_core::words::t;
 
 use super::describe::follow;
-use super::{ask, asked, looks_elsewhere};
+use super::looks_elsewhere;
 use crate::icons::tools::mod_logo;
 use crate::kit::{Button, Tone, digits, icon_button};
 use crate::screens::mods::windows;
 use crate::screens::shared::marks::can;
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::sizes;
 use crate::{Snowkite, icons};
 
@@ -61,13 +62,10 @@ pub(super) fn card(app: &Snowkite, of: &Mod, made: Made, usual: Option<f64>, now
     let mut who = row().w_full().gap(12.0).items_center().child(mod_logo(None, of.icon.as_str(), of.logo.as_deref(), theme)).child(both);
     if can(&app.state.store, "deleteMod", None) {
         let (id, session) = (of.id.clone(), made.session.map(|session| session.id.clone()));
-        who = who.child(if asked(app, &of.id) {
-            let sure = Button::new(format!("{key}-sure"), words.confirm_cancel).tone(Tone::Danger);
-            sure.on_press(move |app: &mut Snowkite, tx: &mut Tx| cancel(app, &id, session.as_deref(), tx)).build(theme).shrink_by(0.0)
-        } else {
-            let sure = format!("{key}-sure");
-            icon_button(format!("{key}-cancel"), words.cancel, icons::close()).on_press(move |app: &mut Snowkite, tx: &mut Tx| ask(app, &id, &sure, tx)).build(theme)
-        });
+        let asks = &t().common.sure;
+        let ask = Ask::new(asks.making, asks.making_yes).said(asks.making_text);
+        let button = icon_button(format!("{key}-cancel"), words.cancel, icons::close());
+        who = who.child(sure::button(button, ask, move |app, tx| cancel(app, &id, session.as_deref(), tx), theme));
     }
 
     let steps = steps(app, made.step, made.state, cx);

@@ -10,7 +10,7 @@ import { type Dropped, filesOf, isAppType, type LogFilter, mayHoldApp, roundLeft
 import { useFiles } from '../state/files.ts';
 import { useSessions } from '../state/sessions.ts';
 import { FibreLine } from './Fibre.tsx';
-import { AlertIcon, BackIcon, CheckIcon, ChevronDownIcon, CleanIcon, CloseIcon, DownloadIcon, LogsIcon, PauseIcon, PlayIcon, PlusIcon, RefreshIcon, RemoveIcon, SearchIcon, SendUpIcon, SquareStopIcon, StartingIcon, TidyIcon } from './Icons.tsx';
+import { AlertIcon, BackIcon, CheckIcon, ChevronDownIcon, CleanIcon, CloseIcon, DownloadIcon, LogsIcon, PauseIcon, PlayIcon, PlusIcon, RefreshIcon, SearchIcon, SendUpIcon, SquareStopIcon, StartingIcon, TidyIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { Segmented } from './Segmented.tsx';
 import { ListSkeleton } from './Skeleton.tsx';
@@ -18,6 +18,7 @@ import { Switch } from './Switch.tsx';
 import { useCan } from './useCan.ts';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
+import { SureButton } from './Sure.tsx';
 
 const NO_LOGS: readonly AppLog[] = [];
 const FILTERS = ['all', 'warn', 'error'] as const;
@@ -339,26 +340,14 @@ export function InstalledApps({ session, onBack }: { session: SessionInfo; onBac
 
 function Installed({ app, act }: { app: InstalledApp; act: (action: SimulatorAppAction) => void }) {
   const words = t.session.simulator.app;
-  const [asking, setAsking] = useState(false);
-  const row = useRef<HTMLLIElement>(null);
-  useKeptFocus(row, String(asking));
   const { bundleId, name } = app;
   return (
-    <li ref={row}>
+    <li>
       <span className="cp-sim__entry"><strong>{name}{app.running && <small>{words.opened}</small>}</strong><code title={bundleId}>{bundleId}{app.version && ` · ${app.version}`}</code></span>
-      {asking ? (
-        <>
-          <button type="button" className="cp-button" data-size="small" autoFocus onClick={() => setAsking(false)}>{words.keep}</button>
-          <button type="button" className="cp-button" data-size="small" data-variant="danger" aria-label={words.uninstall(name)} onClick={() => { setAsking(false); act({ kind: 'uninstall', bundleId }); }}>{words.confirmUninstall}</button>
-        </>
-      ) : (
-        <>
           {app.running
             ? <button type="button" className="cp-button" data-size="small" aria-label={words.closeNamed(name)} onClick={() => act({ kind: 'close', bundleId })}>{words.close}</button>
             : <button type="button" className="cp-button" data-size="small" aria-label={words.openNamed(name)} onClick={() => act({ kind: 'open', bundleId })}>{words.open}</button>}
-          {app.own && <Tool label={words.uninstall(name)} icon={<RemoveIcon />} danger onClick={() => setAsking(true)} />}
-        </>
-      )}
+          {app.own && <SureButton bare small label={words.uninstall(name)} ask={{ title: t.common.sure.uninstall(name), yes: t.common.sure.uninstallYes, act: () => act({ kind: 'uninstall', bundleId }) }} />}
     </li>
   );
 }

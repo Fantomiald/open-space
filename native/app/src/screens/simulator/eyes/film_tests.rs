@@ -93,6 +93,8 @@ fn a_film_is_played_in_the_place_of_the_picture_and_thrown_away() {
     desk.tap("simulator-player-close");
     assert!(!desk.there("simulator-player-a"));
     desk.tap("simulator-film-drop");
+    assert!(desk.said().is_empty(), "it asks first");
+    desk.tap("sure-yes");
     assert_eq!(desk.said(), [json!({ "kind": "dropVideo" })]);
     desk.device(json!({}));
     assert!(!desk.reads(words.title));

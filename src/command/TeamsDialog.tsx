@@ -381,11 +381,11 @@ function TeamDetail({ asked, team, page = false, close, onAgent }: { asked?: Ask
         </div>
       )}
       {team && confirmRemove && (
-        <Modal title={words.removeQuestion(draft.name.trim() || words.newTeam)} onClose={() => setConfirmRemove(false)}>
+        <Modal look="question" title={words.removeQuestion(draft.name.trim() || words.newTeam)} onClose={() => setConfirmRemove(false)}>
           <p className="cp-muted">{launchers > 0 ? words.removePauses(launchers) : words.removeText}</p>
           <div className="cp-form__actions">
             <button type="button" className="cp-button" onClick={() => setConfirmRemove(false)}>{words.cancel}</button>
-            <button type="button" className="cp-button" data-variant="danger" data-autofocus onClick={() => deleteTeam(team.id)}><RemoveIcon />{words.confirmRemove}</button>
+            <button type="button" className="cp-button" data-variant="destroy" data-autofocus onClick={() => deleteTeam(team.id)}>{words.confirmRemove}</button>
           </div>
         </Modal>
       )}

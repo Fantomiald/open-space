@@ -10,6 +10,7 @@ pub mod js;
 pub mod machines;
 pub mod messengers;
 pub mod mods;
+pub mod proof;
 pub mod providers;
 pub mod secrets;
 pub mod tools;

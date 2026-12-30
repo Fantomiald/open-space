@@ -147,11 +147,11 @@ export function Dashboards() {
       )}
 
       {removing && shown && (
-        <Modal title={words.removeQuestion(shown.name)} onClose={() => setRemoving(false)}>
+        <Modal look="question" title={words.removeQuestion(shown.name)} onClose={() => setRemoving(false)}>
           <p className="cp-muted">{words.removeText}</p>
           <div className="cp-form__actions">
             <button type="button" className="cp-button" onClick={() => setRemoving(false)}>{words.cancel}</button>
-            <button type="button" className="cp-button" data-variant="danger" data-autofocus onClick={remove}>{words.remove}</button>
+            <button type="button" className="cp-button" data-variant="destroy" data-autofocus onClick={remove}>{words.remove}</button>
           </div>
         </Modal>
       )}
@@ -184,11 +184,11 @@ function useModMenu(mod: ModInfo, placed: boolean, onPlace?: (here: boolean) => 
     ...(removes ? [{ label: words.dashboards.removeMod, icon: <RemoveIcon />, run: () => setRemoving(true), danger: true }] : []),
   ];
   const confirm = removing && (
-    <Modal title={words.dashboards.removeModQuestion(mod.name)} onClose={() => setRemoving(false)}>
+    <Modal look="question" title={words.dashboards.removeModQuestion(mod.name)} onClose={() => setRemoving(false)}>
       <p className="cp-muted">{words.dashboards.removeModText}</p>
       <div className="cp-form__actions">
         <button type="button" className="cp-button" onClick={() => setRemoving(false)}>{words.cancel}</button>
-        <button type="button" className="cp-button" data-variant="danger" data-autofocus onClick={() => { setRemoving(false); deleteMod(mod.id); }}>{words.dashboards.removeMod}</button>
+        <button type="button" className="cp-button" data-variant="destroy" data-autofocus onClick={() => { setRemoving(false); deleteMod(mod.id); }}>{words.dashboards.removeMod}</button>
       </div>
     </Modal>
   );

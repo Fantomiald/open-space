@@ -19,11 +19,11 @@ export function useSwitchOffRun(onOff: (run: TeamRun) => void) {
   return {
     switchOff: setAsked,
     dialog: asked && (
-      <Modal title={words.switchOffQuestion(asked.teamName || t.teams.list.lead)} onClose={close}>
+      <Modal look="question" title={words.switchOffQuestion(asked.teamName || t.teams.list.lead)} onClose={close}>
         <p className="cp-muted">{words.switchOffText}</p>
         <div className="cp-form__actions">
           <button type="button" className="cp-button" onClick={close}>{detail.cancel}</button>
-          <button type="button" className="cp-button" data-variant="danger" data-autofocus onClick={() => confirm(asked)}>{detail.switchOff}</button>
+          <button type="button" className="cp-button" data-variant="destroy" data-autofocus onClick={() => confirm(asked)}>{detail.switchOff}</button>
         </div>
       </Modal>
     ),
