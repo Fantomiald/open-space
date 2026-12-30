@@ -149,13 +149,6 @@ impl<'a> Look<'a> {
         col().key(key.to_owned()).w_full().role("table").label(name.to_owned()).child(titles).children(rows)
     }
 
-    /// The question asked in place of a line, and its answers on the right.
-    pub fn question(self, id: &str, said: &str, yes: Button, no: Button) -> El {
-        let asked = self.body(said).shrink();
-        let answers = row().gap(8.0).child(yes.build(self.theme)).child(no.build(self.theme));
-        row().key(id.to_owned()).w_full().flex_wrap().gap(12.0).px(if self.narrow { 12.0 } else { 24.0 }).py(8.0).items_center().justify_end().child(asked).child(answers)
-    }
-
     /// Words with one that opens a page.
     pub fn linked(self, before: &str, link: &str, after: &str, url: String) -> El {
         let c = &self.theme.colors;

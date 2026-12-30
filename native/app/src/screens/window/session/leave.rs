@@ -51,7 +51,7 @@ pub(super) fn dialog(app: &Snowkite, asked: &Asked, cx: &mut Cx<Snowkite>) -> Op
     let work = background_work(session);
     let off = asked.leaving == Leaving::Off;
     let title = (if off { words.switch_off_question } else { words.rest_question })(name);
-    let mut dialog = Dialog::new("leave", &title).on_close(|app: &mut Snowkite, _: &mut Tx| app.session_window.leaving = None);
+    let mut dialog = Dialog::new("leave", &title).question().on_close(|app: &mut Snowkite, _: &mut Tx| app.session_window.leaving = None);
     let says = |said: String| text(said).font(sizes::BODY).color(theme.colors.text_muted).wrap().w_full();
     if off {
         let agent = |provider: &str| agent_name(provider, app.state.store.home(session.machine.as_deref()).preferences.as_deref().or(app.state.store.preferences()));
@@ -70,7 +70,7 @@ pub(super) fn dialog(app: &Snowkite, asked: &Asked, cx: &mut Cx<Snowkite>) -> Op
     let id = &asked.session;
     let cancel = Button::new("leave-cancel", words.cancel).on_press(|app: &mut Snowkite, _: &mut Tx| app.session_window.leaving = None).build(theme);
     let (left, message) = (id.clone(), asked.leaving.message(id));
-    let confirm = Button::new("leave-confirm", if off { words.switch_off } else { words.rest }).tone(Tone::Danger);
+    let confirm = Button::new("leave-confirm", if off { words.switch_off } else { words.rest }).tone(Tone::Destroy);
     let confirm = confirm.on_press(move |app: &mut Snowkite, tx: &mut Tx| send(app, &left, &message, tx)).build(theme).autofocus();
     Some(dialog.actions([cancel, confirm]).build(theme, cx.window_size()))
 }

@@ -270,11 +270,11 @@ fn a_note_is_deleted_after_a_question_and_the_first_one_opens() {
     let mut bench = board();
     bench.click("board-delete");
     assert!(bench.says(&(t().board.delete_ask)("atlas")));
-    assert_eq!(bench.focused().as_deref(), Some("board-delete-go"));
-    bench.click("board-delete-stay");
-    assert!(!bench.there("board-delete-go"));
+    assert_eq!(bench.focused().as_deref(), Some("sure-yes"));
+    bench.click("sure-no");
+    assert!(!bench.there("sure-yes"));
     bench.click("board-delete");
-    bench.click("board-delete-go");
+    bench.click("sure-yes");
     assert_eq!(bench.sent(), [json!({ "t": "deleteNote", "name": "atlas.md" })]);
     bench.lists(&[("meadow.md", 10), ("river.md", 20)]);
     assert_eq!(bench.sent(), [json!({ "t": "readNote", "name": "river.md" })]);
@@ -284,7 +284,7 @@ fn a_note_is_deleted_after_a_question_and_the_first_one_opens() {
 fn a_change_the_folder_never_shows_gives_the_note_back() {
     let mut bench = board();
     bench.click("board-delete");
-    bench.click("board-delete-go");
+    bench.click("sure-yes");
     bench.sent();
     bench.lists(&FILES);
     assert_eq!(bench.sent(), Vec::<Value>::new(), "it may still come");

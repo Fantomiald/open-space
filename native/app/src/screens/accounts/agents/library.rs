@@ -15,6 +15,7 @@ use crate::kit::autosave::{Autosave, Saving};
 use crate::kit::{Button, Field, Opt, Tone, frames, icon_button, over, ring, select, shown};
 use crate::screens::pipelines::page::show_agent;
 use crate::screens::shared::marks::session_face;
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
@@ -33,7 +34,6 @@ pub(super) struct Role {
     prompt: TextEdit,
     skill: TextEdit,
     models: bool,
-    removing: bool,
 }
 
 impl Role {
@@ -46,7 +46,6 @@ impl Role {
             prompt: TextEdit::default(),
             skill: TextEdit::default(),
             models: false,
-            removing: false,
         };
         role.write();
         role
@@ -126,10 +125,6 @@ fn reset(app: &mut Snowkite, id: &str, tx: &mut Tx) {
 }
 
 fn remove(app: &mut Snowkite, id: &str, tx: &mut Tx) {
-    if !role(app, id).removing {
-        role(app, id).removing = true;
-        return;
-    }
     if app.act(tx, |desk| desk.send(&ClientMessage::RemoveAgent { id: id.to_owned() })) {
         app.agents.roles.remove(id);
         let next = app.state.teams.agents().iter().map(|each| &each.agent.id).find(|each| *each != id).cloned();
@@ -187,10 +182,10 @@ pub fn library(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
         row().w_full().gap(sizes::GAP).items_start().child(work.grow(1.0).flex_basis(0.0).min_w(0.0)).child(side.w(304.0))
     };
     let body = col().key("role-body").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(sheet);
-    over(col().key("role").w_full().h_full().min_h(0.0).gap(sizes::GAP).child(head(id, stored, role, small, theme)).child(body), layer)
+    over(col().key("role").w_full().h_full().min_h(0.0).gap(sizes::GAP).child(head(app, id, stored, role, small, theme)).child(body), layer)
 }
 
-fn head(id: &str, stored: &LibraryAgent, role: &Role, small: bool, theme: &Theme) -> El {
+fn head(app: &Snowkite, id: &str, stored: &LibraryAgent, role: &Role, small: bool, theme: &Theme) -> El {
     let c = &theme.colors;
     let words = &t().teams.agents;
     let name = js::trim(&role.draft.name);
@@ -211,14 +206,19 @@ fn head(id: &str, stored: &LibraryAgent, role: &Role, small: bool, theme: &Theme
         buttons.push(Button::new("role-reset", words.reset).icon(icons::reset()).tone(Tone::Quiet).help(words.reset_hint).on_press(press(reset)).build(theme));
     }
     if !stored.preset {
-        // one key for both: the keyboard stays on it
-        let button = if role.removing { Button::new("role-remove", words.confirm_remove).icon(icons::remove()) } else { icon_button("role-remove", words.remove, icons::remove()) };
+        let used: Vec<&str> = app
+            .state
+            .teams
+            .pipelines()
+            .teams
+            .iter()
+            .filter(|team| team.input.members.iter().any(|each| each.agent.as_deref() == Some(id)))
+            .map(|team| team.input.name.as_str())
+            .collect();
+        let said = if used.is_empty() { t().common.sure.role.to_owned() } else { (words.used_in)(&used.join(", ")) };
+        let ask = Ask::new((t().common.sure.delete)(name), t().common.sure.delete_yes).said(said);
         let id = id.to_owned();
-        buttons.push(button.tone(Tone::Danger).on_press(press(remove)).build(theme).on_focus_change(move |app: &mut Snowkite, on, _: &mut Tx| {
-            if let Some(role) = app.agents.roles.get_mut(&id).filter(|_| !on) {
-                role.removing = false;
-            }
-        }));
+        buttons.push(sure::bin("role-remove", words.remove, ask, move |app, tx| remove(app, &id, tx), theme));
     }
     let back = small.then(|| icon_button("role-back", t().settings.close, icons::chevron_left()).on_press(|app: &mut Snowkite, _: &mut Tx| show_agent(app, None)).build(theme));
     let head = row().key("role-head").w_full().min_h(48.0).pl(16.0).pr(12.0).py(6.0).gap(12.0).items_center().radius(sizes::RADIUS_LG).fill(c.head).border(1.0, c.border);
@@ -304,13 +304,5 @@ fn side(id: &str, role: &Role, missions: &[&Team], theme: &Theme, layer: &mut Ve
             row().w_full().role("listitem").child(if note.is_empty() { button } else { button.description(note.clone()) }.build())
         }))
     };
-    let warning = (role.removing && !missions.is_empty()).then(|| {
-        let names = missions.iter().map(|team| team.input.name.as_str()).collect::<Vec<_>>().join(", ");
-        text((words.used_in)(&names)).font(sizes::SMALL).color(c.error).wrap().w_full().role("alert")
-    });
-    stack(sizes::GAP)
-        .child(boxed(words.model).child(model))
-        .child(boxed(words.skills).children(chips).child(skill.build(theme)))
-        .child(boxed(words.missions).child(inside))
-        .children(warning)
+    stack(sizes::GAP).child(boxed(words.model).child(model)).child(boxed(words.skills).children(chips).child(skill.build(theme))).child(boxed(words.missions).child(inside))
 }

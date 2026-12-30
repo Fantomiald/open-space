@@ -12,8 +12,9 @@ use snowkite_core::words::t;
 
 use super::entries::{self, Entries, Entry, MAX_VALUE, is_name};
 use super::look::{BODY, Column, Look, slot};
-use super::{Mode, mode, put, send};
+use super::send;
 use crate::kit::{Button, Opt, Tone, icon_button, over, select};
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::sizes;
 use crate::{Snowkite, icons};
 
@@ -154,23 +155,6 @@ fn list(app: &Snowkite, state: &KeysState, keys: &[StoredKey], look: Look) -> El
     let now = app.links.now;
     let rows = keys.iter().map(|key| {
         let line = format!("key-{}", key.id);
-        let to = |mode: Mode| {
-            let line = line.clone();
-            move |app: &mut Snowkite, tx: &mut Tx| put(app, &line, mode, "", tx)
-        };
-        if mode(app, &line) == Mode::Ask {
-            let removed = key.id.clone();
-            let remove = move |app: &mut Snowkite, tx: &mut Tx| {
-                send(app, &ClientMessage::DeleteKey { id: removed.clone() }, tx);
-            };
-            let yes = Button::new(format!("{line}-yes"), words.remove).small().tone(Tone::Danger).on_press(remove);
-            let no = Button::new(format!("{line}-no"), words.cancel).small().on_press(to(Mode::Show));
-            let ask = match automations(app, key).count() {
-                0 => (words.remove_ask)(&key.name),
-                count => (words.remove_linked)(&key.name, count as f64),
-            };
-            return (line.clone(), vec![look.question(&line, &ask, yes, no)]);
-        }
         let owner = owner(app, state, key);
         let name = text(key.name.clone()).font(BODY.mono()).color(c.text).truncate().max_w(224.0).shrink().help_when_truncated(key.name.clone());
         let everywhere = key.scope == KeyScope::All;
@@ -188,7 +172,18 @@ fn list(app: &Snowkite, state: &KeysState, keys: &[StoredKey], look: Look) -> El
         let replaced = key.clone();
         let replace = move |app: &mut Snowkite, tx: &mut Tx| edit(app, Some(replaced.clone()), tx);
         let replace = icon_button(format!("{line}-replace"), words.replace, icons::pencil()).on_press(replace).build(look.theme).description(key.name.clone());
-        let remove = icon_button(format!("{line}-remove"), words.remove, icons::close()).on_press(to(Mode::Ask)).build(look.theme).description(key.name.clone());
+        let remove = {
+            let said = match automations(app, key).count() {
+                0 => words.remove_ask.to_owned(),
+                count => (words.remove_linked)(count as f64),
+            };
+            let ask = Ask::new((t().common.sure.delete)(&key.name), t().common.sure.delete_yes).said(said);
+            let id = key.id.clone();
+            let gone = move |app: &mut Snowkite, tx: &mut Tx| {
+                send(app, &ClientMessage::DeleteKey { id: id.clone() }, tx);
+            };
+            sure::bin(format!("{line}-remove"), words.remove, ask, gone, look.theme).description(key.name.clone())
+        };
         let actions = row().gap(4.0).child(replace).child(remove);
         if look.narrow {
             let ends = |first: El, last: El| row().w_full().gap(8.0).items_center().child(row().grow(1.0).min_w(0.0).child(first)).child(last);
@@ -308,16 +303,16 @@ mod tests {
         let said = &t().settings.keys;
         assert!(reads(&rt, "shop, automaton Nightly, automaton Checks"));
         click(&mut rt, "key-k1-remove");
-        assert!(reads(&rt, &(said.remove_linked)("SHOP_KEY", 2.0)));
+        assert!(reads(&rt, &(said.remove_linked)(2.0)));
 
         let mut rt = used(&["A", "B", "C", "D"], &[]);
         assert!(reads(&rt, &(said.automata)(4.0)) && !reads(&rt, "automaton A"));
         click(&mut rt, "key-k1-remove");
-        assert!(reads(&rt, &(said.remove_linked)("SHOP_KEY", 4.0)));
+        assert!(reads(&rt, &(said.remove_linked)(4.0)));
 
         let mut rt = used(&[], &[]);
         assert!(reads(&rt, said.unused));
         click(&mut rt, "key-k1-remove");
-        assert!(reads(&rt, &(said.remove_ask)("SHOP_KEY")));
+        assert!(reads(&rt, said.remove_ask));
     }
 }

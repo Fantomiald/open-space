@@ -5,12 +5,13 @@ import { t } from '../i18n/index.ts';
 import { agentOf, copyOfAgent, ownAgent } from '../state/agents.ts';
 import { useSessions } from '../state/sessions.ts';
 import { AgentMark } from './AgentMark.tsx';
-import { CloseIcon, DuplicateIcon, RemoveIcon, ResetIcon, PipelineIcon } from './Icons.tsx';
+import { CloseIcon, DuplicateIcon, ResetIcon, PipelineIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { PageHead } from './PageHead.tsx';
 import { SaveNote } from './SaveNote.tsx';
 import { ModelBadge, ModelSelect } from './TeamFlow.tsx';
 import { useAutosave } from './useAutosave.ts';
+import { SureButton } from './Sure.tsx';
 
 export function AgentRow({ agent, current, onPick }: { agent: LibraryAgent; current: boolean; onPick: (id: string) => void }) {
   return (
@@ -47,7 +48,6 @@ export function AgentPage({ id, fresh, onPick, onMission, close, back }: { id: s
   const stored = agentOf(agents, id);
   const [draft, setDraft] = useState<Agent>(() => (stored ? ownAgent(stored) : fresh!));
   const [skill, setSkill] = useState('');
-  const [confirmRemove, setConfirmRemove] = useState(false);
 
   const save = (current: Agent): string | null => {
     const name = current.name.trim();
@@ -86,9 +86,7 @@ export function AgentPage({ id, fresh, onPick, onMission, close, back }: { id: s
         {stored?.preset && stored.modified && (
           <button type="button" className="cp-button" data-size="small" data-variant="quiet" title={words.resetHint} onClick={() => resetAgent(id)}><ResetIcon />{words.reset}</button>
         )}
-        {stored && !stored.preset && (confirmRemove
-          ? <button type="button" className="cp-button" data-size="small" data-variant="danger" onClick={() => { removeAgent(id); onPick(null); }} onBlur={() => setConfirmRemove(false)}><RemoveIcon />{words.confirmRemove}</button>
-          : <button type="button" className="cp-button cp-agents__remove" data-size="small" data-variant="danger" aria-label={words.remove} title={words.remove} onClick={() => setConfirmRemove(true)}><RemoveIcon /></button>)}
+        {stored && !stored.preset && <SureButton bare label={words.remove} ask={{ title: t.common.sure.delete(stored.name), said: missions.length ? words.usedIn(missions.map((team) => team.name).join(', ')) : t.common.sure.role, yes: t.common.sure.deleteYes, act: () => { removeAgent(id); onPick(null); } }} />}
       </PageHead>
       <div className="cp-prefs__content cp-agents__content">
         <div className="cp-agents__page">
@@ -118,7 +116,6 @@ export function AgentPage({ id, fresh, onPick, onMission, close, back }: { id: s
                 </ul>
               ) : <EmptyState icon={<PipelineIcon />} title={t.common.empty.missions.title} text={t.common.empty.missions.text} />}
             </section>
-            {confirmRemove && missions.length > 0 && <p className="cp-trigger__error cp-teams__wide" role="alert">{words.usedIn(missions.map((team) => team.name).join(', '))}</p>}
           </div>
         </div>
       </div>

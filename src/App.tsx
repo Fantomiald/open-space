@@ -21,6 +21,7 @@ import { SettingsDialog } from './command/SettingsDialog.tsx';
 import { Header } from './command/Header.tsx';
 import { Launcher } from './command/Launcher.tsx';
 import { AttentionAnnouncer, NoticeBand, Notices } from './command/Notices.tsx';
+import { SureDialog } from './command/Sure.tsx';
 import { hasUnsavedFiles, useFiles } from './state/files.ts';
 import { activeProject, projectsOf } from './state/projects.ts';
 import { SessionList } from './command/SessionList.tsx';
@@ -336,6 +337,7 @@ export function App() {
       <Header />
       <NoticeBand />
       <Notices />
+      <SureDialog />
       {computerBar && <ComputerBar sessionId={computerBar} />}
       {/* the dashboards show no session: one still selected must not take their place on a narrow screen */}
       <main className="cp-main" data-detail={view !== 'dashboards' && !page && selectedId !== null} data-view={view} data-page={page ? 'automata' : undefined}>

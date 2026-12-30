@@ -8,6 +8,7 @@ import { logLines } from '../state/logs.ts';
 import { useSessions } from '../state/sessions.ts';
 import { CleanIcon, CopyIcon, RefreshIcon, LogsIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
+import { SureButton } from './Sure.tsx';
 
 const COPIED_MS = 1500;
 
@@ -68,7 +69,7 @@ export function LogsTools() {
       {lines.length > 0 && (
         <>
           <button type="button" className="cp-button" data-size="small" onClick={copy}><CopyIcon />{copied ? words.copied : words.copy}</button>
-          <button type="button" className="cp-button" data-size="small" data-variant="danger" onClick={clear}><CleanIcon />{words.clear}</button>
+          <SureButton small tone="plain" icon={<CleanIcon />} label={words.clear} ask={{ title: t.common.sure.logs, yes: t.common.sure.logsYes, act: clear }} />
         </>
       )}
     </div>

@@ -500,7 +500,7 @@ pub fn dialog(app: &Snowkite, cx: &Cx<Snowkite>) -> Option<El> {
             return Some(
                 Dialog::new("device-renaming", words.rename)
                     .child(body)
-                    .actions([Button::new("device-cancel", words.cancel).tone(Tone::Quiet).on_press(close).build(theme), yes])
+                    .actions([Button::new("device-cancel", words.cancel).on_press(close).build(theme), yes])
                     .on_close(close)
                     .build(theme, cx.window_size()),
             );
@@ -521,8 +521,8 @@ pub fn dialog(app: &Snowkite, cx: &Cx<Snowkite>) -> Option<El> {
 /// The question asked before what cannot be undone (`RemoveDialog`): the keyboard is put on "device-ask-no".
 pub fn removal(title: &str, action: &str, said: &[String], remove: fn(&mut Snowkite, &mut Tx), close: fn(&mut Snowkite, &mut Tx), theme: &Theme, cx: &Cx<Snowkite>) -> El {
     let said = said.iter().map(|said| text(said.clone()).font(sizes::BODY.lh(sizes::TEXT_SM * 1.5)).color(theme.colors.text_muted).wrap().w_full());
-    let no = Button::new("device-ask-no", t().settings.devices.cancel).tone(Tone::Quiet).on_press(close).build(theme);
-    let yes = Button::new("device-ask-yes", action).tone(Tone::Danger).on_press(remove).build(theme);
+    let no = Button::new("device-ask-no", t().settings.devices.cancel).on_press(close).build(theme);
+    let yes = Button::new("device-ask-yes", action).tone(Tone::Destroy).on_press(remove).build(theme);
     let body = col().w_full().gap(8.0).children(said);
-    Dialog::new("device-ask", title).child(body).actions([no, yes]).on_close(close).build(theme, cx.window_size())
+    Dialog::new("device-ask", title).question().child(body).actions([no, yes]).on_close(close).build(theme, cx.window_size())
 }

@@ -453,12 +453,11 @@ fn the_apps_installed_are_opened_closed_removed_and_one_is_picked() {
     assert_eq!(desk.said(), [json!({ "kind": "close", "bundleId": "com.example.hikes" })]);
     // removed once confirmed only
     desk.enter("simulator-app-remove-com.example.hikes");
-    assert!(desk.reads(words.keep) && desk.said().is_empty());
-    assert!(desk.held().is_some_and(|held| held.ends_with("simulator-app-first-com.example.hikes")), "on what keeps it");
-    desk.window.key(Key::Enter, false);
-    assert!(!desk.reads(words.keep) && desk.said().is_empty());
+    assert!(desk.there("sure-yes") && desk.said().is_empty());
+    desk.window.key(Key::Escape, false);
+    assert!(!desk.there("sure-yes") && desk.said().is_empty());
     desk.tap("simulator-app-remove-com.example.hikes");
-    desk.tap("simulator-app-remove-com.example.hikes");
+    desk.tap("sure-yes");
     assert_eq!(desk.said(), [json!({ "kind": "uninstall", "bundleId": "com.example.hikes" })]);
     desk.tap("simulator-app-install-a");
     assert_eq!(desk.said(), [json!({ "kind": "pick" })]);

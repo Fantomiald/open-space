@@ -16,6 +16,7 @@ use crate::desktop::files::open_link;
 use crate::icons::tools::Tile;
 use crate::kit::shown::copyable;
 use crate::kit::{Button, Tone, frames, icon_button, ring, switch};
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
@@ -78,7 +79,7 @@ fn goes(address: &'static str) -> impl Fn(&mut Snowkite, &mut Tx) + 'static {
     }
 }
 
-/// Uninstalls at the second press; looking elsewhere is a no.
+/// Uninstalls, once confirmed.
 fn remove(page: &Page, github: bool, name: &str) -> El {
     let c = &page.theme.colors;
     let said = &words().panel;
@@ -87,24 +88,17 @@ fn remove(page: &Page, github: bool, name: &str) -> El {
         let mark = icons::sized(icons::starting(), sizes::ICON_SM).color(c.text_muted);
         return el().size(sizes::HEIGHT, sizes::HEIGHT).center().role("status").label(label).child(mark);
     }
-    if !page.app.tools_page.sure {
-        let ask = |app: &mut Snowkite, _: &mut Tx| app.tools_page.sure = true;
-        let body = row().key("panel-remove").size(sizes::HEIGHT, sizes::HEIGHT).center().radius(sizes::RADIUS_MD).hover_fill(c.tint_2).cursor(Cursor::Pointer).hover_group();
-        let body = body.help(label).child(icons::sized(icons::remove(), sizes::ICON_SM).color(c.text_secondary).group_color(c.error));
-        return headless::Button::new(ring(body, page.theme)).label(label).on_press(ask).build();
-    }
     let name = name.to_owned();
-    let sure = move |app: &mut Snowkite, tx: &mut Tx| {
-        app.tools_page.sure = false;
+    let asks = &snowkite_core::words::t().common.sure;
+    let ask = if github { Ask::new(asks.unplug, asks.unplug_yes) } else { Ask::new((asks.uninstall)(&name), asks.uninstall_yes) };
+    let act = move |app: &mut Snowkite, tx: &mut Tx| {
         if github {
             turn_github(app, false, tx);
         } else {
             tell(app, &ClientMessage::RemoveServer { name: name.clone() }, tx);
         }
     };
-    let elsewhere = |app: &mut Snowkite, on: bool, _: &mut Tx| app.tools_page.sure &= on;
-    let button = Button::new("panel-remove", if github { said.github.turn_off_sure } else { said.remove_sure }).tone(Tone::Danger).on_press(sure);
-    button.build(page.theme).on_focus_change(elsewhere).on_hover_change(elsewhere)
+    sure::bin("panel-remove", label, ask.said(asks.uninstall_text), act, page.theme)
 }
 
 fn body(page: &Page, one: &ShownTool, name: &str, is_in: bool, layer: &mut Vec<El>) -> Vec<El> {

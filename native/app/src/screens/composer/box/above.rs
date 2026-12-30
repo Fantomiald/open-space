@@ -34,6 +34,8 @@ use crate::{Panel, Snowkite, icons};
 
 /// The room around the box in its window.
 const MARGIN: f32 = 16.0;
+/// Under this width the two ways to send have a line of their own under the tools.
+const BESIDE: f32 = 600.0;
 
 /// Whether the window of this session is a small one: the conversation keeps its height.
 pub(super) fn compact(app: &Snowkite, id: &str, cx: &Cx<Snowkite>) -> bool {
@@ -467,7 +469,9 @@ fn closed_hints(app: &Snowkite) -> Vec<String> {
 
 fn under(app: &Snowkite, session: &Session, folded: bool, cx: &mut Cx<Snowkite>) -> El {
     let id = &session.id;
-    let line = row().key("box-under").items_center();
+    let under = format!("box-under-{id}");
+    let room = cx.layout_size(&under).map_or(BESIDE, |[width, _]| width);
+    let line = row().key(under).items_center();
     if folded {
         return line.child(send_button(app, session));
     }
@@ -477,10 +481,16 @@ fn under(app: &Snowkite, session: &Session, folded: bool, cx: &mut Cx<Snowkite>)
     let tune = session_tune_menu(app, &format!("tune-{id}"), id, false, small.then(|| format!("s-{id}")).as_deref());
     let metered = can(&app.state.store, "inspect", session.machine.as_deref()) && session.context.as_ref().is_some_and(|context| context.max > 0);
     let meter = metered.then(|| claude_views::meter(app, id, cx));
-    let line = line.child(tools(app, id, tune.into_iter().chain(meter).collect(), cx));
+    let tools = tools(app, id, tune.into_iter().chain(meter).collect(), cx);
     if send::chooses(app, session) && !dictation::busy(app, id) {
-        return line.flex_wrap().child(send_choices(app, session));
+        let choices = send_choices(app, session);
+        if room < BESIDE {
+            let tools = row().w_full().items_center().child(tools);
+            return line.child(col().grow(1.0).min_w(0.0).gap(8.0).child(tools).child(row().w_full().justify_end().child(choices.shrink())));
+        }
+        return line.child(tools).child(choices.shrink_by(0.0));
     }
+    let line = line.child(tools);
     // the wave takes the room of the others
     if dictation::busy(app, id) { line } else { line.child(send_button(app, session)) }
 }

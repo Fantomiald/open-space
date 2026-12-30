@@ -339,13 +339,13 @@ fn on_the_base_the_menu_offers_a_branch_named_after_the_message() {
 }
 
 #[test]
-fn a_file_is_undone_at_the_second_press_and_can_come_back() {
+fn a_file_is_undone_once_confirmed_and_can_come_back() {
     let mut bench = Bench::on(vec![two_and_one()]);
     bench.point_at("git-open-src/a.ts");
     bench.click("git-undo-src/a.ts");
     assert!(bench.acted().is_empty());
-    assert!(bench.names("button").contains(&t().git.work.discard_again.to_owned()));
-    bench.click("git-undo-src/a.ts");
+    assert!(bench.names("button").contains(&t().common.sure.restore_yes.to_owned()));
+    bench.click("sure-yes");
     let act = bench.act();
     assert_eq!(act["action"], json!({ "kind": "discard", "root": "/w/web", "path": "src/a.ts" }));
     bench.done(&act, json!({ "ok": true, "undo": "u1" }));
@@ -355,14 +355,12 @@ fn a_file_is_undone_at_the_second_press_and_can_come_back() {
 }
 
 #[test]
-fn a_press_on_undo_is_forgotten_after_a_while() {
+fn an_undo_called_off_touches_nothing() {
     let mut bench = Bench::on(vec![two_and_one()]);
     bench.point_at("git-open-src/a.ts");
     bench.click("git-undo-src/a.ts");
-    bench.now += 4.1;
-    bench.draw();
-    bench.click("git-undo-src/a.ts");
-    assert!(bench.acted().is_empty());
+    bench.click("sure-no");
+    assert!(bench.acted().is_empty() && !bench.names("button").contains(&t().common.sure.restore_yes.to_owned()));
 }
 
 #[test]

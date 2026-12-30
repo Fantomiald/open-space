@@ -121,7 +121,7 @@
   };
 
   async function start() {
-    const { h, format, store, watch } = OpenSpace;
+    const { h, format, store, last, watch } = OpenSpace;
     await OpenSpace.ready;
     const language = OpenSpace.language ?? (document.documentElement.lang || navigator.language || 'en');
     const words = language.startsWith('fr') ? WORDS.fr : WORDS.en;
@@ -263,7 +263,16 @@
       settings = { threshold: share > 0 && share <= 1 ? share : 0.8, budget: amount > 0 ? amount : 0 };
       draw();
     });
-    watch('costs', (value) => { costs = value ?? costs; draw(); });
+    last.get().then((kept) => {
+      if (!kept || costs || new Date(kept.at).toDateString() !== new Date().toDateString()) return;
+      costs = { ...kept.value, scanning: true };
+      draw();
+    });
+    watch('costs', (value) => {
+      costs = value ?? costs;
+      if (value && !value.scanning) last.set(value);
+      draw();
+    });
     watch('quota', (value) => { quota = value; draw(); });
     watch('sessions', (value) => { sessions = value; draw(); });
     draw();

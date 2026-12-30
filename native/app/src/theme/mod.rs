@@ -13,6 +13,8 @@ pub mod terminal;
 mod tests;
 pub mod wallpaper;
 
+use std::sync::LazyLock;
+
 use std::sync::{Arc, OnceLock};
 
 use rune::tok::{Family, TextStyle};
@@ -28,6 +30,9 @@ use wallpaper::{Light, Panes, Wallpaper, Wanted};
 use crate::{Place, Snowkite};
 
 const CLASSIC: &str = "classic";
+
+/// `--destroy`: under white words, the same in every style.
+pub static DESTROY: LazyLock<Color> = LazyLock::new(|| Color::srgb(0xcf3a41));
 
 /// All that a window style gives.
 #[derive(Debug, PartialEq)]

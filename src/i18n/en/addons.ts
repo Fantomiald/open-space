@@ -35,7 +35,6 @@ export const addons: Dictionary['addons'] = {
     logo: { change: 'Change logo', reset: 'Remove', unreadable: 'This picture does not open. Try a PNG or an SVG.' },
     site: (name) => `Open ${name}’s website`,
     remove: 'Uninstall',
-    removeSure: 'Uninstall?',
     private: (name) => `The sign-in opens at ${name}. Snowkite never sees your password.`,
     waiting: 'Waiting for your browser',
     cancel: 'Cancel',
@@ -96,7 +95,6 @@ export const addons: Dictionary['addons'] = {
       signIn: 'gh is not signed in to any account. In a terminal:',
       as: (user) => `Plugged in, ${user}`,
       turnOff: 'Unplug',
-      turnOffSure: 'Unplug?',
     },
   },
   server: {
@@ -146,7 +144,6 @@ export const addons: Dictionary['addons'] = {
       follow: 'Follow the agent',
       reply: 'Answer',
       cancel: 'Cancel this mod',
-      confirmCancel: 'Cancel it?',
     },
     fresh: 'New',
     sort: 'Sort your mods',

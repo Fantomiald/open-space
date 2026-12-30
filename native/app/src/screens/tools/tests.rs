@@ -441,16 +441,16 @@ fn a_search_finds_a_tool_and_offers_to_add_the_one_it_does_not() {
 }
 
 #[test]
-fn a_tool_is_uninstalled_at_the_second_press() {
+fn a_tool_is_uninstalled_once_confirmed() {
     let mut desk = Desk::new();
     desk.jira(&[connection("c1", "", "connected")]);
     desk.click("tool-atlassian");
     desk.asked();
     desk.focus("panel-remove");
     desk.key(Key::Enter);
-    assert!(desk.says(t().addons.panel.remove_sure) && desk.asked().is_empty());
-    desk.focus("panel-close");
-    assert!(!desk.says(t().addons.panel.remove_sure), "looking elsewhere is a no");
+    assert!(desk.says(t().common.sure.uninstall_yes) && desk.asked().is_empty());
+    desk.click("sure-no");
+    assert!(!desk.says(t().common.sure.uninstall_yes));
     desk.focus("panel-remove");
     desk.key(Key::Enter);
     desk.key(Key::Enter);
@@ -492,7 +492,7 @@ fn github_goes_through_gh_one_step_after_the_other() {
     desk.hears(&gh(json!({ "version": "2", "accounts": [{ "host": "github.com", "user": "lea" }] })));
     assert!(desk.says(&(words.r#as)("lea")));
     desk.click("panel-remove");
-    desk.click("panel-remove");
+    desk.click("sure-yes");
     assert_eq!(desk.asked(), [json!({ "t": "preferences", "preferences": { "forges": { "github": false, "gitea": true } } })], "the other forge stays as it was");
 }
 

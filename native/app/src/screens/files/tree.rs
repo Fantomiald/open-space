@@ -503,7 +503,7 @@ pub(super) fn removal(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let said = text(if row.folder { words.remove_folder_text } else { words.remove_text }).font(sizes::BODY).color(theme.colors.text_muted).wrap().w_full();
     let actions = [
         Button::new("files-remove-cancel", words.cancel).on_press(close).build(theme),
-        Button::new("files-remove-go", words.remove_confirm).tone(Tone::Danger).on_press(go).build(theme).autofocus(),
+        Button::new("files-remove-go", words.remove_confirm).tone(Tone::Destroy).on_press(go).build(theme).autofocus(),
     ];
-    Some(Dialog::new("files-remove", &(words.remove_question)(&row.name)).child(said).actions(actions).on_close(close).build(theme, cx.window_size()))
+    Some(Dialog::new("files-remove", &(words.remove_question)(&row.name)).question().child(said).actions(actions).on_close(close).build(theme, cx.window_size()))
 }

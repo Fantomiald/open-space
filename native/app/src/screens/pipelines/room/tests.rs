@@ -607,6 +607,8 @@ fn keys_are_given_to_the_whole_group_and_forgotten() {
     desk.press(&own("keys-give"));
     assert_eq!(desk.said(), [json!({ "t": "teamSecrets", "runId": RUN, "entries": [{ "name": "A_KEY", "value": "made up" }, { "name": "B_KEY", "value": "two" }] })]);
     desk.press("secret-forget-OLD_KEY");
+    assert!(desk.said().is_empty(), "it asks first");
+    desk.press("sure-yes");
     let said = desk.said();
     assert_eq!(said.len(), 3, "each session of the run: {said:?}");
     assert!(said.iter().all(|one| one["t"] == "forgetSecrets" && one["names"] == json!(["OLD_KEY"])));

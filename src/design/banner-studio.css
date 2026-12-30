@@ -6,18 +6,10 @@
 .cp-banner-thumb > .cp-picture__field { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: auto; }
 .cp-banner-option time { margin-left: 0.25rem; color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
 .cp-banner-option[data-making] { color: var(--color-text); }
-.cp-banner-option[data-new] .cp-banner-thumb { color: var(--color-text-secondary); }
-.cp-banner-option[data-new] .cp-banner-thumb > .cp-icon { position: relative; width: 1rem; height: 1rem; }
-.cp-banner-option[data-new] .cp-banner-thumb > .cp-picture__field { opacity: 0.55; -webkit-mask: radial-gradient(circle at center, transparent 0.75rem, #000 2.25rem); mask: radial-gradient(circle at center, transparent 0.75rem, #000 2.25rem); transition: opacity 200ms var(--easing); }
-.cp-banner-option[data-new]:hover .cp-banner-thumb { color: var(--color-text); }
-.cp-banner-option[data-new]:hover .cp-banner-thumb > .cp-picture__field { opacity: 1; }
 .cp-banner-thumb[data-live] { background: var(--theme-nav); pointer-events: none; }
 .cp-banner-thumb[data-live] > .cp-mod__page { display: block; flex: none; width: 100%; height: 100%; }
 .cp-own-banner { position: relative; min-width: 0; }
 .cp-own-banner > .cp-banner-option { width: 100%; }
-.cp-own-banner__edit { position: absolute; top: 0.375rem; right: 0.375rem; display: grid; place-items: center; width: 1.75rem; height: 1.75rem; padding: 0; border: 0; border-radius: var(--radius-sm); background: var(--menu-solid); box-shadow: inset 0 0 0 1px var(--tint-3), 0 2px 8px var(--shade-2); color: var(--color-text); cursor: pointer; transition: opacity 140ms var(--easing); }
-.cp-own-banner__edit .cp-icon { width: 0.875rem; height: 0.875rem; }
-@media (hover: hover) { .cp-own-banner:not(:hover) > .cp-own-banner__edit:not(:focus-visible) { opacity: 0; } }
 
 @keyframes cp-studio-in { from { opacity: 0; translate: 0 6px; } }
 .cp-studio { position: relative; flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
@@ -47,7 +39,6 @@
 .cp-studio__stage[data-state='asking'] .cp-making__steps > li[data-step='now'] > i { background: var(--tone-permission); }
 :root .cp-app :is(.cp-banner-option[data-making], .cp-studio .cp-teams__describe[data-busy]) .cp-fibre { display: block; --fibre-pace: 3.2s; --fibre-stops: transparent 0 72%, rgb(190 205 255 / 0.15) 80%, rgb(235 240 255 / 0.9) 88%, transparent 92%; }
 :root[data-scheme='light'] .cp-app :is(.cp-banner-option[data-making], .cp-studio .cp-teams__describe[data-busy]) .cp-fibre { --fibre-stops: transparent 0 72%, color-mix(in srgb, var(--tone-work) 20%, transparent) 80%, var(--tone-work) 88%, transparent 92%; }
-:root[data-glass] .cp-app .cp-settings .cp-banner-option[data-new] .cp-banner-thumb { border-color: var(--tint-4); }
 
 :root[data-motion='reduced'] :is(.cp-studio__hello, .cp-studio .cp-making__steps > li > i::after) { animation: none; }
 @media (prefers-reduced-motion: reduce) { :is(.cp-studio__hello, .cp-studio .cp-making__steps > li > i::after) { animation: none; } }

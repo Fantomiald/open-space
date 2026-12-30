@@ -62,8 +62,7 @@ fn search(page: &Page) -> El {
         .on_edit(|app: &mut Snowkite| &mut app.tools_page.query);
     let input = input.build().role("searchbox").color(c.text).no_focus_ring().spellcheck(false).grow(1.0).min_w(0.0);
     let ground = row().key("tools-search-box").w_full().h(sizes::HEIGHT_LARGE).px(12.0).gap(8.0).items_center().radius(sizes::RADIUS_MD).fill(c.field).border(1.0, c.line);
-    let ground = ground.focus_within_ring(1.0, -1.0, c.accent.alpha(0.6)).child(icons::sized(icons::search(), icons::SIZE).color(c.text_muted)).child(input);
-    col().w_full().radius(sizes::RADIUS_MD).focus_within_ring(3.0, 0.0, c.accent.alpha(0.14)).child(ground)
+    crate::kit::field_focus(ground, c.accent).child(icons::sized(icons::search(), icons::SIZE).color(c.text_muted)).child(input)
 }
 
 fn category(category: ToolCategory) -> &'static str {

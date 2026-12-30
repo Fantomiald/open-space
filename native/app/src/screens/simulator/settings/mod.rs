@@ -32,7 +32,6 @@ struct Open {
     read: Option<Option<String>>,
     /// the permissions of the app are in the place of the rest
     permissions: bool,
-    erasing: bool,
     place: Option<rows::Written>,
     link: Option<rows::Written>,
     size: rows::Size,
@@ -186,8 +185,7 @@ fn inside(app: &Snowkite, id: &str, device: &SimulatorState, open: &Open) -> [El
             tx.focus_when_shown(PERMISSIONS_BACK, tx.by_keys());
         }
     });
-    let data =
-        vec![rows::setting(c, Some(icons::permission()), &(words.permissions)(name), Some(hint), Some(set.build(theme)), None), rows::erase(app, id, device.owned, open.erasing)];
+    let data = vec![rows::setting(c, Some(icons::permission()), &(words.permissions)(name), Some(hint), Some(set.build(theme)), None), rows::erase(app, id, device.owned)];
     [head(), body(vec![group(app, words.display, display), group(app, words.simulate, simulate), group(app, words.data, data)])]
 }
 

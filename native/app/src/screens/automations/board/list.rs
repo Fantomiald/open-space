@@ -23,6 +23,7 @@ use crate::screens::automations::editor::Editor;
 use crate::screens::decoration::ground::empty_in_halo;
 use crate::screens::menus::{Item, MenuItems, context_menu, menu_under};
 use crate::screens::shared::marks::{can_set, session_face};
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::{Colors, sizes};
 use crate::{Place, Snowkite, icons};
 
@@ -418,7 +419,9 @@ fn automations(board: &Board, shown: Option<&str>, cx: &mut Cx<Snowkite>) -> El 
         (_, false) => body.child(frames::empty(icons::search(), empty.automata_filtered.title, Some(empty.automata_filtered.text), board.theme)),
         _ => {
             let first = manages.then(|| Button::new("auto-first", words.room.add).icon(icons::plus()).tone(Tone::Primary).on_press(create).build(board.theme));
-            let blank = empty_in_halo(app, "auto-empty", icons::automaton(), empty.automata.title, Some(empty.automata.text), false, cx).children(first);
+            let blank = empty_in_halo(app, "auto-empty", icons::automaton(), empty.automata.title, Some(empty.automata.text), false, cx)
+                .py(28.0)
+                .children(first.map(|first| row().pt(8.0).child(first)));
             body.child(blank)
         }
     };
@@ -576,7 +579,12 @@ fn actions(app: &Snowkite, id: &str) -> MenuItems {
     }
     if manages {
         let id = of();
-        menu = menu.item(Item::new(words.remove).key("auto-remove").icon(icons::remove()).danger(true).on_select(move |app: &mut Snowkite, tx| remove(app, &id, tx)));
+        menu = menu.item(sure::row(
+            "auto-remove",
+            words.remove,
+            Ask::new((t().common.sure.delete)(&trigger.input.name), t().common.sure.delete_yes).said(t().common.sure.automation),
+            move |app, tx| remove(app, &id, tx),
+        ));
     }
     menu
 }

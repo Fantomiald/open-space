@@ -4,12 +4,24 @@
 //! page. A dialog is an element of its own, over the whole window, for `Place::overlay`. One that is open is not in the
 //! window's tree twice: draw it only while it is.
 
+use std::cell::Cell;
+
 use rune::{Cursor, Cx, El, HelpLook, ScrollSpec, Shadow, Side, TextStyle, Transition, Tx, TxHandler, col, el, row, text};
 use rune_kit::headless;
 
 use super::buttons::icon_button;
 use crate::icons;
 use crate::theme::{Theme, sizes};
+
+thread_local! {
+    static COVERED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// While the frame is drawn: a question is open over the dialogs, which leave it the keyboard. Rune tells the one on top by
+/// the slots of its tree, and a question that takes the slot of a menu just closed would come out under them.
+pub(crate) fn cover_dialogs(on: bool) {
+    COVERED.set(on);
+}
 
 /// What every window sets for the controls before it draws: how a tooltip looks, the ring of the keyboard.
 pub fn dress<S>(theme: &Theme, cx: &mut Cx<S>) {
@@ -251,6 +263,8 @@ impl Select {
 enum Shape {
     #[default]
     Titled,
+    /// asked in a few words, without a cross: Cancel leaves
+    Question,
     /// its content draws its own head: this wide, and at least this tall when it says so
     Bare(f32, Option<f32>),
 }
@@ -283,6 +297,12 @@ impl Dialog {
     /// Nothing but its edge: the title is only read out, and the content draws its own head and its own cross.
     pub fn bare(mut self, width: f32, height: Option<f32>) -> Self {
         self.shape = Shape::Bare(width, height);
+        self
+    }
+
+    /// A short question, smaller than the others.
+    pub fn question(mut self) -> Self {
+        (self.shape, self.width) = (Shape::Question, 384.0);
         self
     }
 
@@ -324,6 +344,13 @@ impl Dialog {
                     None => panel.max_h(room.1),
                 }
             }
+            Shape::Question => {
+                let title = text(self.title.clone()).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD).lh(sizes::TEXT_MD * 1.4)).color(c.text).wrap().w_full();
+                let title = col().w_full().role("heading").label(self.title.clone()).child(title.a11y_hidden());
+                let body = col().key("body").w_full().min_h(0.0).shrink().gap(6.0).px(20.0).pt(20.0).scroll(ScrollSpec::default()).child(title).children(self.body);
+                let foot = row().w_full().padding(20.0).gap(8.0).justify_end().children(self.actions);
+                panel.w(self.width.min(room.0)).max_h(room.1.min(576.0)).child(body).child(foot)
+            }
             Shape::Titled => {
                 let line = || el().w_full().h(1.0).fill(c.tint_2);
                 // the cross comes last: Tab goes through the content first, and what opens the dialog does not land on it
@@ -344,7 +371,11 @@ impl Dialog {
         };
         let mut layer = vec![];
         let scrim = el().fill(c.shade_3).backdrop_blur(2.0);
-        let mut dialog = headless::Dialog::new(self.key).open(true).label(self.title).content(panel).scrim(scrim).close_disabled(self.locked);
+        let covered = COVERED.get() && self.shape != Shape::Question;
+        if covered {
+            layer.push(scrim.clone().key(format!("{}-scrim", self.key)).absolute(0.0, 0.0).w_full().h_full().a11y_hidden());
+        }
+        let mut dialog = headless::Dialog::new(self.key).open(true).modal(!covered).label(self.title).content(panel).scrim(scrim).close_disabled(self.locked);
         if let Some(close) = self.close {
             dialog = dialog.on_close_handler(close);
         }

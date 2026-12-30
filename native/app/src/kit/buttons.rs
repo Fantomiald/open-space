@@ -5,7 +5,7 @@ use rune_kit::headless;
 
 use super::ring;
 use crate::icons;
-use crate::theme::{Theme, sizes};
+use crate::theme::{DESTROY, Theme, sizes};
 
 /// What a button is for. The accent is for the one main action of a place.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -16,6 +16,8 @@ pub enum Tone {
     /// no ground until pointed at
     Quiet,
     Danger,
+    /// what does it, in the window that asks first
+    Destroy,
 }
 
 /// The ground of a control, what it turns to when pointed at, the colour of its words, and what they turn to.
@@ -41,6 +43,13 @@ impl Tone {
                 edge: Some(Shadow { y: 1.0, spread: 0.0, ..edge(c.tint_4) }),
             },
             Self::Quiet => Paint { fill: Color::TRANSPARENT, hover: c.tint_2, ink: c.text_secondary, ink_hover: c.text, edge: None },
+            Self::Destroy => Paint {
+                fill: *DESTROY,
+                hover: DESTROY.mix(Color::WHITE, 0.1),
+                ink: Color::WHITE,
+                ink_hover: Color::WHITE,
+                edge: Some(Shadow { y: 1.0, spread: 0.0, ..edge(Color::WHITE.alpha(0.16)) }),
+            },
             Self::Danger => Paint { fill: c.error.alpha(0.12), hover: c.error.alpha(0.18), ink: c.error, ink_hover: c.error, edge: None },
         }
     }
@@ -165,6 +174,9 @@ impl Button {
         if self.pressed == Some(true) && !self.held && self.tone != Tone::Primary {
             let edge = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: c.accent.alpha(0.5), inset: true };
             paint = Paint { ink: c.accent, ink_hover: c.accent, edge: Some(edge), ..paint };
+        }
+        if self.icon_only && self.tone == Tone::Danger {
+            paint = Paint { fill: Color::TRANSPARENT, hover: c.error.alpha(0.12), ink: c.text_secondary, ..paint };
         }
         let idle = !self.disabled && !self.busy && self.refused.is_none();
         let (height, padding, radius) = if self.small { (sizes::HEIGHT_SMALL, 8.0, sizes::RADIUS_SM) } else { (sizes::HEIGHT, 10.0, sizes::RADIUS_MD) };

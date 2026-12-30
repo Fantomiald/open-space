@@ -54,7 +54,6 @@ pub struct PullRequest {
     failures: BTreeMap<(String, String), GitOutcome>,
     /// the checks asked to run again, by address and name, until they are no longer red
     again: BTreeSet<(String, String)>,
-    sure: Option<merge::Sure>,
     /// what the command lines of the forges say, none until the server has told
     forges: Option<Vec<ForgeStatus>>,
     copied: Copied,
@@ -85,9 +84,8 @@ impl Place for PullRequest {
         }
     }
 
-    fn poll(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
-        let copied = app.pull_request.copied.poll(now);
-        merge::forget(app, now, tx) || copied
+    fn poll(app: &mut Snowkite, now: f64, _: &mut Tx) -> bool {
+        app.pull_request.copied.poll(now)
     }
 }
 

@@ -5,16 +5,18 @@ import { t } from '../i18n/index.ts';
 import { IS_WINDOWS } from '../lib/platform.ts';
 import { checksCount, firstWords, prKey, repliesOf, replyKey, useGit, type GitPlace, type PrEntry } from '../state/git.ts';
 import { useSessions } from '../state/sessions.ts';
+import { askSure } from '../state/sure.ts';
 import { Copyable } from './Copyable.tsx';
 import { useSourceFiles } from './GitCode.tsx';
 import { FileList } from './GitPanel.tsx';
-import { ConfirmButton, Face, FilePath, Fold, MainAction, Notice, Section, StateRow, Tick, toastFailure, type Choice } from './GitParts.tsx';
+import { Face, FilePath, Fold, MainAction, Notice, Section, StateRow, Tick, toastFailure, type Choice } from './GitParts.tsx';
 import { Foot } from './GitSteps.tsx';
 import { AgentIcon, AlertIcon, CheckIcon, CommitIcon, ExternalLinkIcon, FailedIcon, PendingIcon, PlusIcon, QuestionIcon, RefreshIcon, StartingIcon, SparklesIcon } from './Icons.tsx';
 import { useReach } from './MachineBadge.tsx';
 import { Prose } from './Prose.tsx';
 import { Switch } from './Switch.tsx';
 import { useCan } from './useCan.ts';
+import { SureButton } from './Sure.tsx';
 
 const READ_EVERY_MS = 30_000;
 
@@ -183,7 +185,7 @@ function Footer({ session, detail, pilot, stage, ticked, points, run, busy, draf
       <Foot>
         <MainAction
           label={code ? replies.length ? fixWords.push : fixWords.pushOnly : fixWords.replyOnly} note={fixWords.summary(pilot.fix.commits?.length ?? 0, replies.length, detail.viewer)} busy={busy === 'push' || pilot.fix.status === 'pushing'} disabled={working || busy !== null}
-          end={<ConfirmButton label={fixWords.undo} confirm={fixWords.undoAgain} disabled={busy !== null || working} onConfirm={() => { void run({ kind: 'cancelFix' }); }} />}
+          end={<SureButton small tone="quiet" icon={null} label={fixWords.undo} disabled={busy !== null || working} ask={{ title: t.common.sure.fix, said: t.common.sure.fixText, yes: t.common.sure.fixYes, act: () => { void run({ kind: 'cancelFix' }); } }} />}
           onClick={() => { void run({ kind: 'push', replies: Object.fromEntries(replies.map(({ thread, text }) => [thread.id, text.trim()])) }).then((done) => { if (done) for (const { thread } of replies) useGit.getState().draft(replyKey(detail.url, thread.id), null); }); }}
         />
       </Foot>
@@ -220,13 +222,7 @@ export function Merge({ session, detail, pilot, places }: { session: SessionInfo
   const { busy, run } = useActions(session, detail);
   const prs = useGit((s) => s.prs), drafts = useGit((s) => s.drafts), { draft } = useGit.getState();
   const preferred = useSessions((s) => s.preferences.gitMerge);
-  const [sure, setSure] = useState(false);
   const canAct = useCan('prAct', session);
-  useEffect(() => {
-    if (!sure) return;
-    const later = setTimeout(() => setSure(false), 5000);
-    return () => clearTimeout(later);
-  }, [sure]);
   if (detail.state === 'merged') return null;
   const method = [pilot.method, preferred].find((each): each is MergeMethod => !!each && detail.methods.includes(each)) ?? detail.methods[0];
   if (!detail.canWrite || !method) return <p className="cp-git__quiet">{words.cannotMerge}</p>;
@@ -234,9 +230,8 @@ export function Merge({ session, detail, pilot, places }: { session: SessionInfo
   const title = drafts[`${key} title`] ?? firstTitle, body = drafts[`${key} body`] ?? firstBody;
   const others = places.flatMap(({ link }) => { const entry = link && link.url !== detail.url ? prs[prKey(session.id, link.url)] : undefined; return link && link.url !== detail.url && link.state === 'open' && (!entry?.detail || entry.detail.mine) ? [`${link.repo.split('/')[1]} #${link.number}`] : []; });
   const choices = detail.methods.map((each): Choice => ({ key: each, label: words.methods[each], text: words.methodTexts[each], checked: each === method, run: () => { void run({ kind: 'method', method: each }); } }));
+  const note = others.length ? words.also(others) : words.mergeNote(words.methods[method], detail.base);
   const merge = () => {
-    if (!sure) { setSure(true); return; }
-    setSure(false);
     void run({ kind: 'merge', method, headSha: detail.headSha, ...(method === 'rebase' ? {} : { title: title.trim(), body }) }).then((done) => { if (done) { draft(`${key} title`, null); draft(`${key} body`, null); } });
   };
   return (
@@ -247,7 +242,7 @@ export function Merge({ session, detail, pilot, places }: { session: SessionInfo
           <textarea className="cp-git__input" rows={3} value={body} aria-label={words.message} placeholder={words.message} onChange={(event) => draft(`${key} body`, event.target.value)} />
         </>
       )}
-      {canAct && <Foot><MainAction label={sure ? words.mergeAgain : words.merge} note={others.length ? words.also(others) : words.mergeNote(words.methods[method], detail.base)} busy={busy === 'merge'} disabled={method !== 'rebase' && !title.trim()} choices={choices.length > 1 ? choices : undefined} onClick={merge} /></Foot>}
+      {canAct && <Foot><MainAction label={words.merge} note={note} busy={busy === 'merge'} disabled={method !== 'rebase' && !title.trim()} choices={choices.length > 1 ? choices : undefined} onClick={() => askSure({ title: words.mergeQuestion(detail.number), said: note, yes: words.merge, harmless: true, act: merge })} /></Foot>}
     </>
   );
 }

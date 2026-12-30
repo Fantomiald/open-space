@@ -152,7 +152,6 @@
 .cp-git-file > .cp-git-file__undo.cp-git-file__undo { flex: none; width: 1.5rem; height: 1.5rem; min-height: 0; padding: 0; opacity: 0; }
 .cp-git-file:not(:hover, :focus-within) > .cp-git-file__undo.cp-git-file__undo { width: 0; margin-left: calc(-1 * var(--space-2)); }
 .cp-git-file:is(:hover, :focus-within) > .cp-git-file__undo.cp-git-file__undo { opacity: 1; }
-.cp-git__sure { flex: none; }
 .cp-git-file--undone { justify-content: space-between; color: var(--color-text-muted); }
 .cp-git__commits :is(button, li > span) { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 2rem; padding: 0; border: 0; background: none; color: var(--color-text-secondary); font: inherit; text-align: left; }
 .cp-git__commits button { cursor: pointer; }

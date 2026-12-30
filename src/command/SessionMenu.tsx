@@ -157,13 +157,13 @@ export function useLeaving(onLeft: (sessionId: string) => void) {
   return {
     leave,
     dialog: (
-      <Modal title={(off ? words.switchOffQuestion : words.restQuestion)(displayName(session))} onClose={close}>
+      <Modal look="question" title={(off ? words.switchOffQuestion : words.restQuestion)(displayName(session))} onClose={close}>
         {off && <p className="cp-muted">{!session.provider ? words.switchOffText : session.resumable ? words.switchOffAgent(agentName(session.provider, preferences)) : words.switchOffAgentOnly(agentName(session.provider, preferences))}</p>}
         {work.length > 0 && <p className="cp-muted">{words.stopsWith(work.join(', '))}</p>}
         {off && session.worktree?.borrowed && <p className="cp-muted">{t.branches.switchOff.desktop}</p>}
         <div className="cp-form__actions">
           <button type="button" className="cp-button" onClick={close}>{words.cancel}</button>
-          <button type="button" className="cp-button" data-variant="danger" data-autofocus onClick={confirm}>{off ? words.switchOff : words.rest}</button>
+          <button type="button" className="cp-button" data-variant="destroy" data-autofocus onClick={confirm}>{off ? words.switchOff : words.rest}</button>
         </div>
       </Modal>
     ),

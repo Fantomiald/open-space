@@ -188,7 +188,6 @@ fn boxed(field: TextField, eye: Option<El>, wrong: bool, paste: impl Fn(&mut Sno
     let lit = if wrong { c.error } else { c.accent };
     let input = field.build().on_input_paste(paste).color(c.text).no_focus_ring().grow(1.0).min_w(0.0);
     let body = row().w_full().h(sizes::HEIGHT).px(10.0).items_center().radius(sizes::RADIUS_MD).fill(c.field).border(1.0, if wrong { c.error } else { c.line }).child(input);
-    let body = body.focus_within_ring(1.0, -1.0, lit.alpha(0.6));
-    let body = if eye.is_some() { body.pr(6.0).children(eye) } else { body };
-    row().w_full().radius(sizes::RADIUS_MD).focus_within_ring(3.0, 0.0, lit.alpha(0.14)).child(body)
+    let body = crate::kit::field_focus(body, lit);
+    if eye.is_some() { body.pr(6.0).children(eye) } else { body }
 }

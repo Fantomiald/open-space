@@ -49,6 +49,7 @@ export const branches: Dictionary['branches'] = {
     discardQuestion: (branch) => `Delete ${branch}?`,
     discardText: (folder) => `Its commits and changes will be lost. The session goes on in ${folder}.`,
     discardConfirm: 'Delete',
+    discarding: 'Deleting…',
     desktop: 'This folder and branch are a Claude Desktop session’s: merging or deleting the branch removes them from Desktop too.',
     cancel: 'Cancel',
     moved: (base) => `${base} moved on since`,

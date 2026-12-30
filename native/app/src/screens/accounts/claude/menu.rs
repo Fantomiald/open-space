@@ -20,6 +20,7 @@ use crate::kit::over::over;
 use crate::screens::accounts::roster;
 use crate::screens::menus::{Action, cli_badge};
 use crate::screens::shared::marks::{live_quota, quota_ring};
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::{Theme, sizes};
 use crate::{MAIN, Snowkite, icons};
 
@@ -32,10 +33,9 @@ pub type Pick = Rc<dyn Fn(&mut Snowkite, &str, &mut Tx)>;
 pub enum Kind {
     Usage,
     Field(Rc<(AccountField, Pick)>),
-    /// what is done to an account; `removing`: a second press removes it
+    /// what is done to an account
     Actions {
         id: String,
-        removing: bool,
     },
 }
 
@@ -114,7 +114,7 @@ fn sheet(app: &Snowkite, window: Option<&str>) -> Option<(String, Sheet)> {
         let sheet = match &open.kind {
             Kind::Usage => return None,
             Kind::Field(field) => choices(app, &field.0, &field.1),
-            Kind::Actions { id, removing } => actions(app, read::find(app, id)?, *removing),
+            Kind::Actions { id } => actions(app, read::find(app, id)?),
         };
         return Some((open.trigger.clone(), sheet));
     }
@@ -388,7 +388,7 @@ pub fn signed_in_mark(badge: El, signed_out: bool, theme: &Theme) -> El {
 
 pub const COLORS: [AccountColor; 6] = [AccountColor::Orange, AccountColor::Green, AccountColor::Violet, AccountColor::Pink, AccountColor::Teal, AccountColor::Sand];
 
-fn actions(app: &Snowkite, account: &AccountInfo, removing: bool) -> Sheet {
+fn actions(app: &Snowkite, account: &AccountInfo) -> Sheet {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().common.accounts;
@@ -497,22 +497,21 @@ fn actions(app: &Snowkite, account: &AccountInfo, removing: bool) -> Sheet {
             let said = if account.claude.logged_in { words.sign_in_again } else { words.login };
             rows.push(item("login", icons::login(), said, false, false, sends(ClientMessage::AccountLogin { id: id.clone() })));
         }
-        let remove = if removing {
-            item("remove", icons::remove(), words.confirm_remove, true, false, sends(ClientMessage::RemoveAccount { id: id.clone() }))
-        } else {
-            item(
-                "remove",
-                icons::remove(),
-                words.remove,
-                true,
-                busy,
-                Rc::new(|app, _| {
-                    if let Some(Open { kind: Kind::Actions { removing, .. }, .. }) = &mut app.claude.menu {
-                        *removing = true;
-                    }
-                }),
-            )
-        };
+        let ask = Ask::new((t().common.sure.remove)(read::name(account)), t().common.sure.remove_yes).said(t().common.sure.account);
+        let gone = id.clone();
+        let press: Action = Rc::new(move |app, tx| {
+            leave(app, false, tx);
+            let id = gone.clone();
+            sure::ask(
+                app,
+                ask.clone(),
+                move |app, tx| {
+                    app.act(tx, |desk| desk.send(&ClientMessage::RemoveAccount { id: id.clone() }));
+                },
+                tx,
+            );
+        });
+        let remove = item("remove", icons::remove(), words.remove, true, busy, press);
         rows.push(remove);
     }
     if account.api.is_none() {
