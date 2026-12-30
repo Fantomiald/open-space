@@ -308,7 +308,9 @@ fn settings(board: &Board, trigger: &Trigger, command: Option<&str>) -> El {
     let (icon, starts) = if only {
         (icons::terminal(), detail.a_script.to_owned())
     } else if input.team.is_empty() {
-        (icons::agent(), (detail.session)(&family_of(&input.model)))
+        // no model leaves a gap in the sentence: closed up, as a browser does
+        let said = (detail.session)(&family_of(&input.model));
+        (icons::agent(), said.split_whitespace().collect::<Vec<_>>().join(" "))
     } else {
         (icons::pipeline(), team_name(board, trigger).to_owned())
     };
