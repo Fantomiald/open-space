@@ -23,11 +23,14 @@ use super::World;
 use crate::base::json as js;
 use crate::devices::push::Pipe;
 use crate::i18n::st;
-use crate::machines::link::tests::{StandIn, local, until};
+use crate::machines::link::tests::{LONG, StandIn, local, until};
 use crate::machines::link::{Dial, Machines};
 use crate::machines::relays::{Linked, MachineFilesOptions, machine_files};
 use crate::web::http::{Body, Door, Options, Server, reply};
 use crate::web::security::{loopback_policy, session_cookie};
+
+/// How long a machine may stay silent where that is what is tried.
+const SOON: Duration = Duration::from_secs(2);
 
 const ID: &str = "abcd1234";
 const SCRIPT: &str = "<script>fetch(\"/pair\")</script>";
@@ -234,7 +237,7 @@ async fn answer_one(rogue: Rc<Rogue>, mut stream: TcpStream) {
         Answer::View => {
             write(&mut stream, "HTTP/1.1 200 Said\r\ncontent-type: text/html\r\nconnection: close\r\n\r\n--frame 1".to_owned()).await;
             // later than the time given to answer: a still page sends nothing for long
-            tokio::time::sleep(Duration::from_millis(250)).await;
+            tokio::time::sleep(SOON + Duration::from_millis(500)).await;
             write(&mut stream, "--frame 2".to_owned()).await;
         }
         Answer::HeadOnly => {
@@ -300,7 +303,12 @@ impl World2 {
 }
 
 async fn rogue<F: Future<Output = ()>>(test: impl FnOnce(World2) -> F) {
-    local(async { test(World2::new(Duration::from_millis(100)).await).await }).await;
+    local(async { test(World2::new(LONG).await).await }).await;
+}
+
+/// [`rogue`], given up on after [`SOON`] of silence.
+async fn hushed<F: Future<Output = ()>>(test: impl FnOnce(World2) -> F) {
+    local(async { test(World2::new(SOON).await).await }).await;
 }
 
 /// writes its own headers for a picture, whatever the machine calls it: no script, no cookie
@@ -503,7 +511,7 @@ async fn has_no_path_but_these() {
 /// says at once that an offline machine is, and gives up on one that does not answer
 #[tokio::test]
 async fn says_at_once_that_an_offline_machine_is() {
-    rogue(async |world| {
+    hushed(async |world| {
         let target = at(&format!("attachments/{}", picture()));
         world.online.set(false);
         let offline = world.front.get(&target).await;
@@ -533,7 +541,7 @@ async fn breaks_off_a_file_the_machine_does_not_send_whole() {
 /// passes a browser view on as it comes, to a picture only, and ends it when the page leaves
 #[tokio::test]
 async fn passes_a_browser_view_on_as_it_comes() {
-    rogue(async |world| {
+    hushed(async |world| {
         world.says(Answer::View);
         let target = at(&format!("browser/{ID}_s1/view?lane=2&v=7"));
         let view = world.front.open("GET", &target, &[("sec-fetch-dest", "image")], reply::whole(Bytes::new())).await;
@@ -544,7 +552,7 @@ async fn passes_a_browser_view_on_as_it_comes() {
         let mut body = view.response.into_body();
         let mut seen = String::new();
         while !seen.contains("frame 2") {
-            let frame = tokio::time::timeout(Duration::from_secs(5), body.frame()).await.expect("the second frame").unwrap().unwrap();
+            let frame = tokio::time::timeout(LONG, body.frame()).await.expect("the second frame").unwrap().unwrap();
             seen.push_str(&String::from_utf8_lossy(frame.data_ref().unwrap()));
         }
         assert_eq!(world.last_url(), "/browser/s1/view?lane=2");
@@ -616,7 +624,7 @@ async fn takes_a_file_from_its_own_page_only() {
 async fn an_upload_left_in_the_middle_is_cut() {
     // a minute to answer: what lets the machine go below is the page's leaving, not its silence
     local(async {
-        let world = World2::new(Duration::from_secs(60)).await;
+        let world = World2::new(LONG).await;
         world.says(Answer::Silent);
         let port = world.front.port;
         let mut page = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
@@ -637,9 +645,9 @@ async fn an_upload_left_in_the_middle_is_cut() {
 /// a machine that begins to answer an upload and stops is given up on: the page is told, nothing waits for good
 #[tokio::test]
 async fn a_machine_that_half_answers_an_upload_is_given_up_on() {
-    rogue(async |world| {
+    hushed(async |world| {
         world.says(Answer::HeadOnly);
-        let said = tokio::time::timeout(Duration::from_secs(5), world.front.post(&at("upload?name=x"), "hello")).await.expect("an answer");
+        let said = tokio::time::timeout(LONG, world.front.post(&at("upload?name=x"), "hello")).await.expect("an answer");
         assert_eq!(said.status, 502);
         until("the machine let go", || world.rogue.let_go.get() == 1).await;
     })
@@ -651,7 +659,7 @@ async fn a_machine_that_half_answers_an_upload_is_given_up_on() {
 async fn the_rest_of_a_file_refused_is_read_and_dropped() {
     rogue(async |world| {
         world.says(Answer::Early);
-        let said = tokio::time::timeout(Duration::from_secs(10), world.front.post(&at("upload?name=x"), vec![0; 8 * 1024 * 1024])).await.expect("an answer");
+        let said = tokio::time::timeout(LONG, world.front.post(&at("upload?name=x"), vec![0; 8 * 1024 * 1024])).await.expect("an answer");
         assert_eq!(said.status, 502);
     })
     .await;

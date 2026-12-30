@@ -11,20 +11,11 @@ use futures_util::future::LocalBoxFuture;
 use serde_json::{Value, json};
 use shared::types::{ClientMessage, MachineState, ServerMessage};
 
-use super::{Plain, StandIn, local, session, until};
+use super::{Plain, SILENT, StandIn, TIMING, found_dead, local, session, until};
 use crate::base::json as js;
 use crate::devices::push::Pipe;
 use crate::i18n::st;
 use crate::machines::link::{Dial, LinkOptions, MAX_SESSIONS, MachineLink, Machines, PairOptions, Timing};
-
-/// a silent link is dead after 120 ms here, 20 s for real
-const TIMING: Timing = Timing {
-    ping: Duration::from_millis(30),
-    dead: Duration::from_millis(120),
-    min_retry: Duration::from_millis(5),
-    max_retry: Duration::from_millis(40),
-    stale: Duration::from_secs(300),
-};
 
 struct World {
     machine: StandIn,
@@ -193,12 +184,13 @@ async fn cut_while_events_are_written_gives_each_once() {
 async fn a_message_a_silent_link_swallowed_arrives_once_in_order() {
     local(async {
         let world = world().await;
-        let link = world.connect().await;
+        let link = world.link_with(Rc::new(world.machine.dial()), SILENT);
+        until("online", || link.state() == MachineState::Online).await;
         let before = world.connections();
         world.machine.swallow(true, true);
         assert!(world.send(&link, "first"));
         assert!(world.send(&link, "second"));
-        until("found dead", || link.state() == MachineState::Offline).await;
+        found_dead(|| link.state() == MachineState::Offline).await;
         world.machine.swallow(false, false);
         world.back(&link, before).await;
         assert!(world.send(&link, "third"));
@@ -214,12 +206,13 @@ async fn a_message_a_silent_link_swallowed_arrives_once_in_order() {
 async fn a_message_got_but_never_said_so_is_not_applied_twice() {
     local(async {
         let world = world().await;
-        let link = world.connect().await;
+        let link = world.link_with(Rc::new(world.machine.dial()), SILENT);
+        until("online", || link.state() == MachineState::Online).await;
         let before = world.connections();
         world.machine.swallow(false, true);
         world.send(&link, "once");
         until("applied", || world.applied().len() == 1).await;
-        until("found dead", || link.state() == MachineState::Offline).await;
+        found_dead(|| link.state() == MachineState::Offline).await;
         world.machine.swallow(false, false);
         world.back(&link, before).await;
         until("sent again", || world.arrived("send") == 2).await;
@@ -239,7 +232,8 @@ async fn once_taken_a_message_is_not_sent_again() {
         let link = world.connect().await;
         world.send(&link, "taken");
         until("applied", || world.applied().len() == 1).await;
-        tokio::time::sleep(Duration::from_millis(20)).await;
+        world.machine.emit("s1", "after it was taken");
+        until("an event", || !world.of("ev").is_empty()).await;
         let before = world.connections();
         world.machine.cut();
         world.back(&link, before).await;
@@ -335,12 +329,12 @@ async fn a_session_asked_for_and_lost_is_named() {
 async fn back_too_long_after_does_not_act_on_what_was_asked_before() {
     local(async {
         let world = world().await;
-        let link = world.link_with(Rc::new(world.machine.dial()), Timing { stale: Duration::from_millis(1), ..TIMING });
+        let link = world.link_with(Rc::new(world.machine.dial()), Timing { stale: Duration::from_millis(1), ..SILENT });
         until("online", || link.state() == MachineState::Online).await;
         let before = world.connections();
         world.machine.swallow(true, true);
         assert!(world.send(&link, "of last night"));
-        until("found dead", || link.state() == MachineState::Offline).await;
+        found_dead(|| link.state() == MachineState::Offline).await;
         world.machine.swallow(false, false);
         world.back(&link, before).await;
         until("said", || !world.of("toast").is_empty()).await;
@@ -358,9 +352,7 @@ async fn back_too_long_after_does_not_act_on_what_was_asked_before() {
 async fn hears_of_a_bounded_number_of_sessions() {
     local(async {
         let world = world().await;
-        let patient = Timing { ping: Duration::from_secs(1), dead: Duration::from_secs(30), ..TIMING };
-        let link = world.link_with(Rc::new(world.machine.dial()), patient);
-        until("online", || link.state() == MachineState::Online).await;
+        let _link = world.connect().await;
         let last_title = || world.got.borrow().iter().rev().find(|message| message["t"] == "session").map(|message| message["session"]["title"].clone());
         for from in (0..MAX_SESSIONS + 50).step_by(150) {
             for index in from..from + 150 {
@@ -532,10 +524,11 @@ async fn backs_off_tries_at_once_and_stops_once_closed() {
 async fn a_long_message_on_a_slow_link_is_no_silence() {
     local(async {
         let world = world().await;
-        let _link = world.connect().await;
+        let link = world.link_with(Rc::new(world.machine.dial()), SILENT);
+        until("online", || link.state() == MachineState::Online).await;
         let before = world.connections();
-        // 30 pieces, 20 ms apart: much longer than the link may stay silent
-        world.machine.trickle(1000, 20);
+        // 30 pieces, 100 ms apart: longer than the link may stay silent
+        world.machine.trickle(1000, 100);
         world.machine.raw(&json!({ "t": "toast", "kind": "info", "text": "x".repeat(30_000) }).to_string());
         until("the long one", || !world.of("toast").is_empty()).await;
         assert_eq!(world.connections(), before);
@@ -562,7 +555,7 @@ async fn a_socket_that_never_opens_is_given_up_and_tried_again() {
     local(async {
         let world = world().await;
         let dialled = Rc::new(Cell::new(0));
-        let link = world.link_with(Rc::new(Stuck { then: world.machine.dial(), dialled: dialled.clone() }), TIMING);
+        let link = world.link_with(Rc::new(Stuck { then: world.machine.dial(), dialled: dialled.clone() }), SILENT);
         until("tried again", || dialled.get() >= 4).await;
         assert_eq!(link.state(), MachineState::Offline);
         link.close();
@@ -578,9 +571,7 @@ async fn a_socket_that_never_opens_is_given_up_and_tried_again() {
 async fn takes_no_more_than_the_machine_takes() {
     local(async {
         let world = world().await;
-        let patient = Timing { dead: Duration::from_secs(5), ..TIMING };
-        let link = world.link_with(Rc::new(world.machine.dial()), patient);
-        until("online", || link.state() == MachineState::Online).await;
+        let link = world.connect().await;
         world.machine.swallow(true, false);
         for index in 0..500 {
             assert!(world.send(&link, &index.to_string()), "{index}");
