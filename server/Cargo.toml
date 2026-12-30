@@ -139,8 +139,8 @@ debug = "line-tables-only"
 debug = false
 
 [profile.release]
-lto = true
-codegen-units = 1
+lto = "thin"
+codegen-units = 16
 strip = true
 
 # what `npm start` and `npm run machine` build: optimised enough to use, and quick to build again after an edit
