@@ -545,10 +545,17 @@ pub async fn commit_files(root: &str, message: &str, files: &[String], branch: O
             return failed(said(&made));
         }
     }
-    if !files.is_empty() {
-        let input: String = files.iter().map(|file| format!("{file}\0")).collect();
-        let listed = ["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"];
-        let added = run(folder, &listed, With { input: Some(&input), writes: true, ..With::default() }).await;
+    // `git add` stops on a deletion an earlier try already staged; `update-index` takes it again. Files still there stay
+    // with `git add`, which refuses an ignored one. Neither is run on an empty list: `add -A` would then take everything.
+    let (there, gone): (Vec<&String>, Vec<&String>) = files.iter().partition(|file| folder.join(file).symlink_metadata().is_ok());
+    let add: &[&str] = &["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"];
+    let remove: &[&str] = &["update-index", "--remove", "-z", "--stdin"];
+    for (listed, command) in [(there, add), (gone, remove)] {
+        if listed.is_empty() {
+            continue;
+        }
+        let input: String = listed.iter().map(|file| format!("{file}\0")).collect();
+        let added = run(folder, command, With { input: Some(&input), writes: true, ..With::default() }).await;
         if added.code != 0 {
             return failed(said(&added));
         }
