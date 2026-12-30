@@ -7,6 +7,7 @@ use snowkite_core::rules::machines::machine_of;
 use snowkite_core::state::Kind;
 use snowkite_core::state::list::labels::is_running;
 use snowkite_core::state::rewind::{OwnMessage, Preview};
+use snowkite_core::state::teams::agents::agent_name;
 use snowkite_core::words::t;
 
 use super::that_goes_back;
@@ -72,7 +73,7 @@ pub(super) fn escaped(app: &mut Snowkite, tx: &mut Tx) -> bool {
         return false;
     }
     app.messages.escaped = None;
-    let mine = app.state.items(&id).iter().rev().find(|item| matches!(item.kind, Kind::User { .. }));
+    let mine = app.state.items(&id).iter().rev().find(|item| matches!(item.kind, Kind::User { steered: false, .. }));
     let Some((before, message)) = mine.map(|item| (item.id, OwnMessage::of(item))) else { return false };
     if !app.message_box.text(&id).trim().is_empty() {
         return false;
@@ -133,6 +134,13 @@ pub(super) fn dialog(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let both = if files.is_some() { both.autofocus() } else { both };
     let talk = choice(app, icons::message(), words.talk_only, words.files_stay, None, false, !may || preview.is_none());
     let what = text(what).font(TextStyle::new(sizes::TEXT_SM, sizes::REGULAR).lh(sizes::TEXT_SM * 1.5)).color(theme.colors.text_secondary).wrap().w_full();
-    let dialog = Dialog::new("rewind", if own { words.title_own } else { words.title }).child(what).child(col().mx(-8.0).gap(2.0).child(both).child(talk));
+    let provider = app.state.sessions().iter().find(|session| session.id == asked.session).and_then(|session| session.provider.clone());
+    let retold = provider.map(|provider| {
+        let name = agent_name(&provider, app.state.store.preferences());
+        text((words.retold)(&name)).font(sizes::SMALL.lh(sizes::TEXT_XS * 1.4)).color(theme.colors.text_muted).wrap().w_full()
+    });
+    let dialog = Dialog::new("rewind", if own { words.title_own } else { words.title })
+        .child(col().w_full().gap(8.0).child(what).children(retold))
+        .child(col().mx(-8.0).gap(2.0).child(both).child(talk));
     Some(dialog.on_close(|app: &mut Snowkite, _: &mut Tx| app.messages.rewinding = None).build(theme, cx.window_size()))
 }

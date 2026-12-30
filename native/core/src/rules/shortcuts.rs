@@ -29,6 +29,18 @@ pub enum ShortcutAction {
     WindowLeft,
     WindowRight,
     WindowZoom,
+    NextSession,
+    PreviousSession,
+    PreviousAsk,
+    NextAsk,
+    FocusMessage,
+    RenameSession,
+    PinSession,
+    RestSession,
+    CloseSession,
+    Changes,
+    Files,
+    Browser,
 }
 
 impl ShortcutAction {
@@ -50,6 +62,18 @@ impl ShortcutAction {
             Self::WindowLeft => "windowLeft",
             Self::WindowRight => "windowRight",
             Self::WindowZoom => "windowZoom",
+            Self::NextSession => "nextSession",
+            Self::PreviousSession => "previousSession",
+            Self::PreviousAsk => "previousAsk",
+            Self::NextAsk => "nextAsk",
+            Self::FocusMessage => "focusMessage",
+            Self::RenameSession => "renameSession",
+            Self::PinSession => "pinSession",
+            Self::RestSession => "restSession",
+            Self::CloseSession => "closeSession",
+            Self::Changes => "changes",
+            Self::Files => "files",
+            Self::Browser => "browser",
         }
     }
 }
@@ -63,7 +87,7 @@ pub struct KeyNames {
     pub mac: bool,
 }
 
-pub const SHORTCUT_ACTIONS: [ShortcutAction; 16] = {
+pub const SHORTCUT_ACTIONS: [ShortcutAction; 28] = {
     use ShortcutAction::*;
     [
         Search,
@@ -82,11 +106,23 @@ pub const SHORTCUT_ACTIONS: [ShortcutAction; 16] = {
         WindowLeft,
         WindowRight,
         WindowZoom,
+        NextSession,
+        PreviousSession,
+        PreviousAsk,
+        NextAsk,
+        FocusMessage,
+        RenameSession,
+        PinSession,
+        RestSession,
+        CloseSession,
+        Changes,
+        Files,
+        Browser,
     ]
 };
 
 /// The combo of each action of SHORTCUT_ACTIONS, in its order, until the user changes it.
-const DEFAULTS: [&str; 16] = [
+const DEFAULTS: [&str; 28] = [
     "Mod+k",
     "Mod+p",
     "Mod+Shift+f",
@@ -103,6 +139,18 @@ const DEFAULTS: [&str; 16] = [
     "Mod+Alt+ArrowLeft",
     "Mod+Alt+ArrowRight",
     "Mod+Alt+ArrowUp",
+    "Mod+Shift+j",
+    "Mod+Shift+l",
+    "Mod+Shift+ArrowUp",
+    "Mod+Shift+ArrowDown",
+    "Mod+i",
+    "F2",
+    "Mod+Shift+p",
+    "Mod+Shift+y",
+    "Mod+Alt+w",
+    "Mod+Shift+g",
+    "Mod+Shift+e",
+    "Mod+Shift+b",
 ];
 
 pub fn default_shortcuts() -> BTreeMap<String, String> {
@@ -295,7 +343,25 @@ pub fn parse_shortcuts(raw: &Value) -> BTreeMap<String, String> {
 }
 
 /// These came after the others: a combo the user had already given elsewhere stays there, and they have none.
-const LATECOMERS: [ShortcutAction; 5] = [ShortcutAction::NextWaiting, ShortcutAction::LastTab, ShortcutAction::Dictate, ShortcutAction::OpenFile, ShortcutAction::SearchFiles];
+const LATECOMERS: [ShortcutAction; 17] = [
+    ShortcutAction::NextWaiting,
+    ShortcutAction::LastTab,
+    ShortcutAction::Dictate,
+    ShortcutAction::OpenFile,
+    ShortcutAction::SearchFiles,
+    ShortcutAction::NextSession,
+    ShortcutAction::PreviousSession,
+    ShortcutAction::PreviousAsk,
+    ShortcutAction::NextAsk,
+    ShortcutAction::FocusMessage,
+    ShortcutAction::RenameSession,
+    ShortcutAction::PinSession,
+    ShortcutAction::RestSession,
+    ShortcutAction::CloseSession,
+    ShortcutAction::Changes,
+    ShortcutAction::Files,
+    ShortcutAction::Browser,
+];
 
 /// Every action's combo: the user's own, the default for the others.
 pub fn resolve_shortcuts(overrides: &BTreeMap<String, String>) -> BTreeMap<String, String> {

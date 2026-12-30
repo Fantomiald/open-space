@@ -350,6 +350,7 @@ words! {
 // ── Triggers ────────────────────────────────────────────────────────────────
 
 words! { enum TriggerKind { Cron = "cron", Webhook = "webhook" } }
+words! { enum RunPlace { New = "new", Worktree = "worktree", Same = "same" } }
 words! { enum SpawnedPolicy { Close = "close", Hide = "hide", Keep = "keep" } }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -374,6 +375,8 @@ pub struct TriggerInput {
     pub team: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub at_once: Option<Num>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub run_in: Option<RunPlace>,
     pub messengers: Vec<String>,
     pub notify_done: bool,
     pub max_cost: Num,

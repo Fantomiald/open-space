@@ -445,6 +445,8 @@ words! {
     enum ShortcutAction {
         Search = "search", OpenFile = "openFile", SearchFiles = "searchFiles", Settings = "settings", Usage = "usage", Terminal = "terminal", ThreadSearch = "threadSearch", NewSession = "newSession",
         QuickSession = "quickSession", TagSession = "tagSession", NextWaiting = "nextWaiting", LastTab = "lastTab", Dictate = "dictate", WindowLeft = "windowLeft", WindowRight = "windowRight", WindowZoom = "windowZoom",
+        NextSession = "nextSession", PreviousSession = "previousSession", PreviousAsk = "previousAsk", NextAsk = "nextAsk", FocusMessage = "focusMessage", RenameSession = "renameSession",
+        PinSession = "pinSession", RestSession = "restSession", CloseSession = "closeSession", Changes = "changes", Files = "files", Browser = "browser",
     }
 }
 
@@ -482,13 +484,23 @@ words! { enum Banner { Aquarium = "aquarium", Train = "train", Kite = "kite" } }
 words! { enum BannerPlace { Bottom = "bottom", Top = "top" } }
 words! { enum GitModel { Haiku = "haiku", Sonnet = "sonnet", Opus = "opus" } }
 
-/// The user's commands for a repository: one as its worktree is made, one before it goes.
+/// The settings of a repository: its commands (one as its worktree is made, one before it goes), and what its sessions start on.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ProjectScripts {
     pub setup: String,
     pub archive: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commands: Option<String>,
+    /// what its new sessions start on, and how; left out: as any other
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<Provider>,
+    /// a model of `provider`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(rename = "permissionMode", default, skip_serializing_if = "Option::is_none")]
+    pub permission_mode: Option<PermissionMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub isolate: Option<bool>,
 }
 
 /// A command a project offers to run in a terminal tab.

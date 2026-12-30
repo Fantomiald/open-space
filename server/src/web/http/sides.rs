@@ -153,7 +153,7 @@ pub trait Tools {
     fn key(&self, session_id: &str, connection: &str) -> Secret;
     /// whether the session may reach the connection now: its tool not turned off since for its account or agent
     fn known(&self, session_id: &str, connection: &str) -> bool;
-    fn relay(&self, connection: String, request: RelayedRequest) -> LocalBoxFuture<'static, hyper::Response<Body>>;
+    fn relay(&self, session_id: String, connection: String, request: RelayedRequest) -> LocalBoxFuture<'static, hyper::Response<Body>>;
     /// the browser came back from a sign-in
     fn answer(&self, state: &str, code: Option<&str>, issuer: Option<&str>) -> SignInAnswer;
 }

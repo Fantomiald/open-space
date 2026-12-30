@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 
 use fancy_regex::Regex;
 use serde_json::json;
-use shared::accounts::providers::{is_built_in, provider_info};
+use shared::accounts::providers::{account_base, base_of, is_built_in, provider_info};
 use shared::types::{CustomCommand, PermissionMode, Secret, WorkerCli, WorkerKind};
 
 use super::codex_info::{codex_home, home_dir};
@@ -110,6 +110,18 @@ pub struct AgentSpec {
     /// It sends every MCP tool's schema to its model and reads tools/list again on list_changed: its sessions get a short
     /// open-space list, and find_tools adds the others.
     pub short_tool_list: bool,
+    pub usage: Option<UsageWay>,
+}
+
+const COPILOT_AGENT: &str = "https://agentclientprotocol.com/protocol/session-modes#agent";
+const COPILOT_PLAN: &str = "https://agentclientprotocol.com/protocol/session-modes#plan";
+const COPILOT_AUTOPILOT: &str = "https://agentclientprotocol.com/protocol/session-modes#autopilot";
+
+/// How an agent that has no ACP quota says its usage windows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UsageWay {
+    /// a method of its own over ACP, another one before Grok 2.0
+    Grok,
 }
 
 /// The spec of a built-in agent; any other one is an agent the user added.
@@ -119,7 +131,12 @@ pub struct AgentSpec {
 /// kimi 2.10.1 (default: manual approvals; plan: no tool runs; auto: unattended, sensitive operations included; yolo:
 /// routine operations approved). Kimi has no folder sandbox: its default, whose requests Snowkite puts to the user, serves
 /// every mode but plan.
+///
+/// Copilot's modes are addresses (seen with 1.0.129); its autopilot goes on without asking.
 pub fn spec_of(cli: &str) -> AgentSpec {
+    if let Some(base) = account_base(cli) {
+        return AgentSpec { cli: cli.to_owned(), ..spec_of(&base) };
+    }
     let base = |login: String, name, windows, home_folders| AgentSpec {
         cli: cli.to_owned(),
         login,
@@ -133,6 +150,7 @@ pub fn spec_of(cli: &str) -> AgentSpec {
         lenient_modes: false,
         images: None,
         short_tool_list: false,
+        usage: None,
     };
     let sign_in = provider_info(cli).map(|info| info.sign_in).unwrap_or_default();
     match cli {
@@ -167,21 +185,41 @@ pub fn spec_of(cli: &str) -> AgentSpec {
             short_tool_list: true,
             ..base(sign_in, "opencode", &["opencode.exe", "opencode.cmd"], &[".opencode/bin", ".local/bin"])
         },
-        _ => AgentSpec {
+        "acp-github-copilot-cli" => AgentSpec {
             start: Start::Added,
-            review_modes: &["plan", "read-only"],
-            task_modes: &["accept-edits", "acceptEdits", "auto-edit", "workspace-write"],
-            modes_by_permission: SessionModes {
-                auto: &["auto", "workspace-write", "default"],
-                accept_edits: &["accept-edits", "acceptEdits", "auto-edit", "workspace-write"],
-                manual: &["default", "ask", "read-only"],
-                plan: &["plan", "read-only"],
-            },
-            never: &["yolo", "bypass", "bypassPermissions", "full-access", "agent-full-access"],
+            review_modes: &[COPILOT_PLAN],
+            task_modes: &[COPILOT_AGENT],
+            modes_by_permission: SessionModes { auto: &[COPILOT_AGENT], accept_edits: &[COPILOT_AGENT], manual: &[COPILOT_AGENT], plan: &[COPILOT_PLAN] },
+            never: &[COPILOT_AUTOPILOT],
             sandbox: true,
             lenient_modes: true,
             ..base(String::new(), "", &[], &[])
         },
+        "acp-grok-build" => AgentSpec { usage: Some(UsageWay::Grok), ..added(cli) },
+        _ => added(cli),
+    }
+}
+
+fn added(cli: &str) -> AgentSpec {
+    AgentSpec {
+        cli: cli.to_owned(),
+        login: String::new(),
+        binary: Binary { name: "", windows: &[], home_folders: &[] },
+        start: Start::Added,
+        review_modes: &["plan", "read-only"],
+        task_modes: &["accept-edits", "acceptEdits", "auto-edit", "workspace-write"],
+        modes_by_permission: SessionModes {
+            auto: &["auto", "workspace-write", "default"],
+            accept_edits: &["accept-edits", "acceptEdits", "auto-edit", "workspace-write"],
+            manual: &["default", "ask", "read-only"],
+            plan: &["plan", "read-only"],
+        },
+        never: &["yolo", "bypass", "bypassPermissions", "full-access", "agent-full-access"],
+        sandbox: true,
+        lenient_modes: true,
+        images: None,
+        short_tool_list: false,
+        usage: None,
     }
 }
 
@@ -305,10 +343,11 @@ pub fn forbidden_mode(spec: &AgentSpec, id: &str, name: &str, description: &str)
 /// the agent does more in it than Claude Code would. Codex accepts edits in `workspace-write`, which also runs commands
 /// without asking; an added agent's own modes say nothing sure of what they let through, so it only gets those that ask.
 pub fn mode_from_session(cli: &str, mode: PermissionMode) -> PermissionMode {
-    if cli == "codex" && mode == PermissionMode::AcceptEdits {
+    let base = base_of(cli);
+    if base == "codex" && mode == PermissionMode::AcceptEdits {
         return PermissionMode::Manual;
     }
-    if !is_built_in(cli) && mode != PermissionMode::Plan { PermissionMode::Manual } else { mode }
+    if !is_built_in(&base) && mode != PermissionMode::Plan { PermissionMode::Manual } else { mode }
 }
 
 /// The shortest value of a custom command's variables that is masked in its errors: shorter ones (DEBUG=1) are no keys.

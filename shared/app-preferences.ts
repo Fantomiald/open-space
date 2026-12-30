@@ -1,4 +1,5 @@
 import { isFullPath } from './paths.ts';
+import { isWorkerCli, type Provider } from './providers.ts';
 
 export const SEND_KEYS = ['enter', 'mod'] as const;
 export type SendKey = (typeof SEND_KEYS)[number];
@@ -15,7 +16,8 @@ export type GitModel = (typeof GIT_MODELS)[number];
 /** Days without activity after which a finished worktree goes (0: never). */
 export const CLEAN_WORKTREES_DAYS = [0, 7, 14, 30] as const;
 
-export interface ProjectScripts { setup: string; archive: string; commands?: string }
+/** The settings of a repository: its commands, and what its new sessions start on (left out: as any other). */
+export interface ProjectScripts { setup: string; archive: string; commands?: string; provider?: Provider; model?: string; permissionMode?: (typeof PROJECT_MODES)[number]; isolate?: boolean }
 
 export interface AppPreferences {
   /** what the user is told of, by a sound, a notification of the computer or of a phone */
@@ -74,6 +76,8 @@ export const isWorktreesFolder = (folder: string): boolean => {
 
 export const MAX_SCRIPT = 2000;
 export const MAX_PROJECT_SCRIPTS = 50;
+const MAX_MODEL = 100;
+export const PROJECT_MODES = ['plan', 'manual', 'acceptEdits', 'auto'] as const;
 
 const text = (value: unknown, max: number) => (typeof value === 'string' ? value.replaceAll('\0', '').slice(0, max) : '');
 const record = (value: unknown): Record<string, unknown> | null => (value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null);
@@ -84,8 +88,13 @@ export function parseProjectScripts(raw: unknown): Record<string, ProjectScripts
   return Object.fromEntries(Object.entries(projects).flatMap(([root, value]) => {
     const scripts = record(value);
     if (!scripts || !isFullPath(root) || root.length > MAX_FOLDER) return [];
-    const commands = text(scripts.commands, MAX_SCRIPT);
-    return [[root, { setup: text(scripts.setup, MAX_SCRIPT), archive: text(scripts.archive, MAX_SCRIPT), ...(commands && { commands }) }]];
+    const commands = text(scripts.commands, MAX_SCRIPT), model = text(scripts.model, MAX_MODEL).trim();
+    const provider = scripts.provider === 'claude' || isWorkerCli(scripts.provider) ? scripts.provider : undefined;
+    const permissionMode = PROJECT_MODES.find((mode) => mode === scripts.permissionMode);
+    return [[root, {
+      setup: text(scripts.setup, MAX_SCRIPT), archive: text(scripts.archive, MAX_SCRIPT), ...(commands && { commands }),
+      ...(provider && { provider }), ...(model && { model }), ...(permissionMode && { permissionMode }), ...(typeof scripts.isolate === 'boolean' && { isolate: scripts.isolate }),
+    }]];
   }).slice(0, MAX_PROJECT_SCRIPTS));
 }
 

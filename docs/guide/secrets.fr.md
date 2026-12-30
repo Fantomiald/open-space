@@ -14,6 +14,8 @@ Une telle commande tourne hors du bac à sable d'un agent qui en a un. Pour une 
 - Ou ouvre **Clés** dans le menu de la session.
 - Ou laisse la session demander : elle lance `os-secret ask NOM`, et une fenêtre s'ouvre dans Snowkite. Tu donnes la valeur ou tu refuses.
 
+La valeur reste cachée pendant que tu la tapes. Garde l'œil appuyé pour la voir; sur un écran tactile, touche-le pour l'afficher, puis encore pour la cacher.
+
 Dans la fenêtre des clés, tu peux coller un bloc copié d'un fichier `.env` (des lignes `NOM=valeur`, `export NOM=valeur` aussi). Chaque ligne devient une clé. Les guillemets autour d'une valeur sont retirés, les commentaires et les lignes vides ignorés.
 
 Tu peux aussi coller un fichier `.p8` entier : il est gardé entier et affiché « N lignes collées ».

@@ -5,22 +5,26 @@ import type { LoggedEvent } from '../../shared/protocol.ts';
 export const CLIENT_LOG_LIMIT = 3000;
 export const KEPT_CLOSED_LOGS = 3;
 
+export interface Earlier { from: number; count: number; loading: boolean; none: boolean }
+
 /** Adds events the log does not have yet (those after its last sequence number), in order. */
-export function mergeLog(current: readonly LoggedEvent[], incoming: readonly LoggedEvent[]): LoggedEvent[] {
+export function mergeLog(current: readonly LoggedEvent[], incoming: readonly LoggedEvent[], earlier = 0): LoggedEvent[] {
   const lastSeq = current.at(-1)?.seq ?? 0;
   const fresh = incoming.filter((event) => event.seq > lastSeq).sort((a, b) => a.seq - b.seq);
   const merged = fresh.length ? [...current, ...fresh] : [...current];
-  return merged.length > CLIENT_LOG_LIMIT ? merged.slice(merged.length - CLIENT_LOG_LIMIT) : merged;
+  const limit = CLIENT_LOG_LIMIT + earlier;
+  return merged.length > limit ? merged.slice(merged.length - limit) : merged;
 }
 
 export type LiveResult = { kind: 'appended'; log: LoggedEvent[] } | { kind: 'duplicate' } | { kind: 'gap'; after: number };
 
 /** A live event: appended if it is the next one, ignored if already seen, reported as a gap if some were missed. */
-export function appendLive(current: readonly LoggedEvent[], event: LoggedEvent): LiveResult {
+export function appendLive(current: readonly LoggedEvent[], event: LoggedEvent, earlier = 0): LiveResult {
   const lastSeq = current.at(-1)?.seq ?? 0;
   if (event.seq <= lastSeq) return { kind: 'duplicate' };
   if (event.seq !== lastSeq + 1) return { kind: 'gap', after: lastSeq };
-  const kept = current.length >= CLIENT_LOG_LIMIT ? current.slice(current.length - CLIENT_LOG_LIMIT + 1) : current.slice();
+  const limit = CLIENT_LOG_LIMIT + earlier;
+  const kept = current.length >= limit ? current.slice(current.length - limit + 1) : current.slice();
   kept.push(event);
   return { kind: 'appended', log: kept };
 }

@@ -5,7 +5,7 @@ import { slackAppAddress } from '../../shared/slack-app.ts';
 import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
 import { Copyable } from './Copyable.tsx';
-import { RemoveDialog, Tile } from './DeviceTiles.tsx';
+import { RemoveDialog, Tile, TileList } from './DeviceTiles.tsx';
 import { AgentIcon, AlertIcon, BrandIcon, CheckIcon, CrewIcon, ExternalLinkIcon, MessageIcon, PhoneIcon, PlusIcon, RemoveIcon, SettingsIcon, TagIcon } from './Icons.tsx';
 import { Step, stepState, Waiting } from './LinkDialog.tsx';
 import type { MenuItem } from './MenuItems.tsx';
@@ -44,7 +44,7 @@ export function MessengersGroup() {
         {bots.length > 0 && bots.length < MAX_MESSENGERS && <span className="cp-devices__tools"><button type="button" className="cp-button" onClick={() => setAsked({ what: 'add' })}><PlusIcon />{words.add}</button></span>}
       </h4>
       {bots.length ? (
-        <ul className="cp-devices__grid" data-alone={bots.length === 1 || undefined}>{bots.map((each) => <BotTile key={each.id} bot={each} ask={(what) => setAsked({ what, id: each.id })} />)}</ul>
+        <TileList>{bots.map((each) => <BotTile key={each.id} bot={each} ask={(what) => setAsked({ what, id: each.id })} />)}</TileList>
       ) : (
         <div className="cp-invite">
           <div className="cp-invite__text">

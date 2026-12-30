@@ -88,6 +88,18 @@ impl SessionManager {
         }
     }
 
+    /// A new run in the session of the last one: its caps start afresh.
+    pub fn renew_run(&self, id: &str, caps: Caps) -> Result<(), String> {
+        let session = self.session(id)?;
+        let before = self.state.borrow_mut().shared_caps.runs.remove(id);
+        session.lift_caps();
+        self.count_in_run(&session, id, Some(caps));
+        if let Some(run) = self.state.borrow_mut().shared_caps.runs.get_mut(id) {
+            run.sessions.extend(before.into_iter().flat_map(|before| before.sessions).filter(|other| other != id));
+        }
+        Ok(())
+    }
+
     /// What sessions.json keeps of the runs, the latest ones: their caps go on after a restart.
     pub(crate) fn saved_runs(&self) -> Vec<SavedRun> {
         let now = self.deps.now();

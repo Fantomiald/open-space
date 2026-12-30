@@ -25,7 +25,7 @@ published app.
 | GPUI, Windows | 8 | 7 | 8 | 2 | 0 |
 | GPUI, Linux | 7 | 7 | 8 | 3 | 0 |
 
-No Linux package is released: the Linux column is what was read before an AppImage and a deb were built (in CI and from the sources).
+The Linux column is what was read before an AppImage and a deb were built (in CI and from the sources).
 
 ## Feature by feature
 

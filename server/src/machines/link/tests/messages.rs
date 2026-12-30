@@ -74,7 +74,7 @@ fn full() -> Value {
         "remote": { "url": "", "state": "connecting" },
         "chrome": { "url": "https://example.com", "title": "t", "at": 1, "picture": { "name": "HASH", "url": "https://example.com", "at": 1 } },
         "suggestion": "go", "accountsBrowser": "shared", "account": "work", "provider": "codex", "providerConversations": { "codex": "c" },
-        "providerSeen": { "claude": 1, "codex": 2 }, "providerModels": { "codex": "m" }, "providerOptions": { "codex": { "effort": "high" } },
+        "providerSeen": { "claude": 1, "codex": 2 }, "providerFork": "codex", "providerModels": { "codex": "m" }, "providerOptions": { "codex": { "effort": "high" } },
         "agentOptions": [{ "id": "effort", "name": "Effort", "category": "thought_level", "current": "high",
             "values": [{ "id": "low", "name": "Low", "description": "d" }, { "id": "high", "name": "High" }] }],
         "commands": [{ "name": "x", "description": "d", "argumentHint": "a", "aliases": ["y"] }],
@@ -83,7 +83,7 @@ fn full() -> Value {
         "worktree": { "branch": "b", "base": "main", "root": "/r/w", "mainRoot": "/r", "home": "/r", "status": { "ahead": 1, "behind": 0, "files": 1, "dirty": 0, "head": "abc" },
             "canPr": true, "borrowed": true, "merge": { "step": "failed", "problem": { "kind": "git", "text": "no" }, "thenOff": true } },
         "checkout": "/r", "toldPlace": "/r", "toldSharedBrowser": true, "toldChrome": true, "toldSecrets": true, "toldWorkers": true, "toldMods": true, "agent": "x", "runEnd": "succeeded",
-        "role": "dev", "allowedTools": ["Read"], "restrict": { "plugins": ["a@b"], "mcpServers": ["c"], "claudeMd": ["d"], "skills": ["e"], "autoMemoryOff": true, "tools": ["Workflow"] }
+        "role": "dev", "allowedTools": ["Read"], "alwaysAllowed": ["Bash(ls)"], "steers": true, "restrict": { "plugins": ["a@b"], "mcpServers": ["c"], "claudeMd": ["d"], "skills": ["e"], "autoMemoryOff": true, "tools": ["Workflow"] }
     }"#;
     session("s1", js::parse(&text.replace("HASH", &hash())).unwrap())
 }
@@ -97,13 +97,13 @@ fn the_full_session_has_every_field_a_machine_may_send() {
         machine: _, team: _, trigger: _, hidden: _, spawned_by: _,
         id: _, name: _, cwd: _, model: _, active_model: _, permission_mode: _, state: _, state_since: _, created_at: _, turns: _, permissions: _, subagents: _,
         command: _, last_message: _, resumable: _, last_seq: _, title_draft, named, spawned, from_run, strict_modes, rest_when_done, turn_failed, account_chosen,
-        told_shared_browser, told_chrome, told_secrets, told_workers, told_mods, signed_out, unread, files_moved_on,
+        told_shared_browser, told_chrome, told_secrets, told_workers, told_mods, signed_out, unread, files_moved_on, steers,
         fork_at, checkpoint_from, left_conversations, rewound, versions,
         r#ref, fork_of, claude_version, compacting, quiet_from, effort, ultracode, fast_mode, fast_mode_blocked, introduced_as, tags, suggested_tag, title, untrusted,
         pending, dismissed_pending, git, pull_requests, ticket, repo, first_message, manual, auto_tag, resting, queued, busy_since, remote_session, secrets, inherited_secrets,
         project, workers, background, scheduled, paused_until, paused_crons, last_words, result, error, seen_seq, conversation_id, context, agent_cost_usd, cache,
-        remote, chrome, suggestion, accounts_browser, account, provider, provider_conversations, provider_seen, provider_models, provider_options, agent_options,
-        commands, limit_origin, agent_limits, pending_handoff, pending_switch, worktree, checkout, told_place, agent, run_end, role, allowed_tools, restrict,
+        remote, chrome, suggestion, accounts_browser, account, provider, provider_conversations, provider_seen, provider_fork, provider_models, provider_options, agent_options,
+        commands, limit_origin, agent_limits, pending_handoff, pending_switch, worktree, checkout, told_place, agent, run_end, role, allowed_tools, always_allowed, restrict,
     } = serde_json::from_value(full()).unwrap();
     macro_rules! given {
         ($($field:ident),*) => { $(assert!($field.is_some(), stringify!($field));)* };
@@ -111,11 +111,11 @@ fn the_full_session_has_every_field_a_machine_may_send() {
     given!(r#ref, fork_of, claude_version, compacting, quiet_from, effort, ultracode, fast_mode, fast_mode_blocked, introduced_as, tags, suggested_tag, title, untrusted);
     given!(pending, dismissed_pending, git, pull_requests, ticket, repo, first_message, manual, auto_tag, resting, queued, busy_since, remote_session, secrets, inherited_secrets);
     given!(project, workers, background, scheduled, paused_until, paused_crons, last_words, result, error, seen_seq, conversation_id, context, agent_cost_usd, cache);
-    given!(remote, chrome, suggestion, accounts_browser, account, provider, provider_conversations, provider_seen, provider_models, provider_options, agent_options);
+    given!(remote, chrome, suggestion, accounts_browser, account, provider, provider_conversations, provider_seen, provider_fork, provider_models, provider_options, agent_options);
     given!(fork_at, checkpoint_from, left_conversations, rewound, versions);
-    given!(commands, limit_origin, agent_limits, pending_handoff, pending_switch, worktree, checkout, told_place, agent, run_end, role, allowed_tools, restrict);
+    given!(commands, limit_origin, agent_limits, pending_handoff, pending_switch, worktree, checkout, told_place, agent, run_end, role, allowed_tools, always_allowed, restrict);
     assert!(title_draft && named && spawned && from_run && strict_modes && rest_when_done && turn_failed && account_chosen);
-    assert!(told_shared_browser && told_chrome && told_secrets && told_workers && told_mods && signed_out && unread && files_moved_on);
+    assert!(told_shared_browser && told_chrome && told_secrets && told_workers && told_mods && signed_out && unread && files_moved_on && steers);
 }
 
 /// carries a session whole, under an id of the machine

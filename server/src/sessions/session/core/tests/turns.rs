@@ -375,7 +375,10 @@ async fn shows_another_sessions_words_alone() {
         assert_eq!(context.process(0).sent(), [format!("{signed}/compact")]);
         assert!(context.info().compacting.is_none(), "another session runs no command here");
         let start = context.events().into_iter().find(|ev| matches!(ev, OfficeEvent::Start { .. }));
-        assert_eq!(start, Some(OfficeEvent::Start { text: "/compact".to_owned(), images: None, files: None, handoff: false, quiet: false, sender: Some(sender.clone()) }));
+        assert_eq!(
+            start,
+            Some(OfficeEvent::Start { text: "/compact".to_owned(), images: None, files: None, handoff: false, quiet: false, sender: Some(sender.clone()), steered: false })
+        );
         context.send("mine");
         context.session.send_from(sender, "ready?").unwrap();
         context.process(0).feed("simple-turn");

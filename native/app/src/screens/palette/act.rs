@@ -107,7 +107,7 @@ pub fn run_command(app: &mut Snowkite, text: &str, tx: &mut Tx) {
                 app.act(tx, |desk| desk.show_panel(PanelView::Inspect(view)));
                 true
             }
-            None => app.act(tx, |desk| desk.send(&ClientMessage::Send { session_id: id, text: text.to_owned(), images: None, files: None })),
+            None => app.act(tx, |desk| desk.send(&ClientMessage::Send { session_id: id, text: text.to_owned(), images: None, files: None, when: None })),
         },
     };
     if sent {

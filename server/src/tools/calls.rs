@@ -183,10 +183,10 @@ impl Calls {
         let web = self.connections.web();
         let send = |token: Option<Secret>| {
             let (web, url, body, protocol, id) = (web.clone(), url.clone(), body.clone(), protocol.clone(), id.clone());
+            let opening = self.connections.headers_of(connection, token.as_ref());
             async move {
-                let bearer = token.map(|token| format!("Bearer {}", token.expose()));
                 let mut headers = vec![("content-type", "application/json"), ("accept", "application/json, text/event-stream")];
-                headers.extend(bearer.as_deref().map(|bearer| ("authorization", bearer)));
+                headers.extend(opening.iter().map(|(name, value)| (name.as_str(), value.as_str())));
                 headers.extend(protocol.as_deref().map(|protocol| ("mcp-protocol-version", protocol)));
                 headers.extend(id.as_deref().map(|id| ("mcp-session-id", id)));
                 timeout(TIMEOUT, web.send("POST", &url, &headers, body)).await.unwrap_or(Err(Unreachable))

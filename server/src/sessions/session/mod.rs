@@ -376,12 +376,13 @@ pub struct Inner {
     pub interrupted: bool,
     /// it was stopped for the queue to leave
     pub sends_after_stop: bool,
+    pub withdrawing: Vec<String>,
     /// Claude Code no longer has the conversation it was asked to go on with
     pub conversation_gone: bool,
     /// the message sent again to a new conversation was already shown, after this event
     pub again_after: Option<f64>,
     /// a mode its agent takes only when it starts was chosen during a turn
-    pub release_after_turn: bool,
+    pub release_after_turn: Option<&'static str>,
     /// a push from its shell asks the user first
     pub pushes_held: bool,
     /// what its commands gave, for its result cards
@@ -480,9 +481,10 @@ impl Session {
                 retry_timer: None,
                 interrupted: false,
                 sends_after_stop: false,
+                withdrawing: Vec::new(),
                 conversation_gone: false,
                 again_after: None,
-                release_after_turn: false,
+                release_after_turn: None,
                 pushes_held: false,
                 command_log: CommandLog::default(),
                 shown_result: None,

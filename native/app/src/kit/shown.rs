@@ -130,12 +130,23 @@ pub fn copy_button<S: 'static>(key: &str, words: &str, copied: &Copied, kept: im
 
 /// A value to copy whole (an address, a configuration), set apart in the font of code.
 pub fn copyable(words: &str, block: bool, button: Button, theme: &Theme) -> El {
+    let line = row().w_full().gap(8.0).child(value(words, block, theme).grow(1.0)).child(button.build(theme));
+    if block { line.items_start() } else { line.items_center() }
+}
+
+/// The same for a line of a list: whole under it, or `beside` it and no wider than its words.
+pub fn copyable_line(words: &str, beside: bool, button: Button, theme: &Theme) -> El {
+    let value = value(words, !beside, theme);
+    let line = row().gap(8.0).items_center();
+    let line = if beside { line.shrink().min_w(0.0).child(value.shrink()) } else { line.w_full().child(value.grow(1.0).flex_basis(0.0)) };
+    line.child(button.build(theme))
+}
+
+fn value(words: &str, block: bool, theme: &Theme) -> El {
     let c = &theme.colors;
     let value = text(words.to_owned()).font(sizes::SMALL.mono()).color(c.text);
     let value = if block { value.wrap_anywhere() } else { value.truncate() };
-    let ground = col().grow(1.0).min_w(0.0).px(12.0).py(7.0).radius(sizes::RADIUS_MD).border(1.0, c.border).fill(c.canvas).child(value.selectable(true));
-    let line = row().w_full().gap(8.0).child(ground).child(button.build(theme));
-    if block { line.items_start() } else { line.items_center() }
+    col().min_w(0.0).px(12.0).py(7.0).radius(sizes::RADIUS_MD).border(1.0, c.border).fill(c.canvas).child(value.selectable(true))
 }
 
 /// There and back, with a rest at the end, over one run.

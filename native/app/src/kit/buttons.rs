@@ -61,6 +61,7 @@ pub struct Button {
     busy: bool,
     refused: Option<String>,
     pressed: Option<bool>,
+    held: bool,
     help: Option<String>,
     press: Option<TxHandler>,
 }
@@ -85,6 +86,7 @@ impl Button {
             busy: false,
             refused: None,
             pressed: None,
+            held: false,
             help: None,
             press: None,
         }
@@ -138,6 +140,11 @@ impl Button {
         self
     }
 
+    pub fn held(mut self, held: bool) -> Self {
+        self.held = true;
+        self.pressed(held)
+    }
+
     /// Shown when it is pointed at, for what its name does not say.
     pub fn help(mut self, help: impl Into<String>) -> Self {
         self.help = Some(help.into());
@@ -155,7 +162,7 @@ impl Button {
         if self.disabled && self.tone == Tone::Primary {
             paint = Paint { ink: c.text_muted, ink_hover: c.text_muted, edge: None, ..Tone::Secondary.paint(theme) };
         }
-        if self.pressed == Some(true) && self.tone != Tone::Primary {
+        if self.pressed == Some(true) && !self.held && self.tone != Tone::Primary {
             let edge = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: c.accent.alpha(0.5), inset: true };
             paint = Paint { ink: c.accent, ink_hover: c.accent, edge: Some(edge), ..paint };
         }

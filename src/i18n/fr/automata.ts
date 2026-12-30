@@ -9,6 +9,16 @@ export const automata = {
     options: { close: 'Fermer à la fin', hide: 'Masquer', keep: 'Garder' },
     hideHint: 'Masquées, elles n’apparaissent dans la liste que si elles attendent une réponse.',
   },
+  /** where each run of a trigger works */
+  runIn: {
+    title: 'Session de chaque run',
+    options: { new: 'Nouvelle', worktree: 'Worktree', same: 'La même' },
+    hints: {
+      new: 'Une nouvelle session, dans le dossier.',
+      worktree: 'Une nouvelle session sur sa propre branche. À la fin, le worktree est supprimé s’il ne contient rien.',
+      same: 'La session du dernier run, avec sa conversation, un run à la fois. Changer son dossier ou ses droits en ouvre une nouvelle.',
+    },
+  },
 
   board: {
     views: { list: 'Automates', history: 'Historique' },

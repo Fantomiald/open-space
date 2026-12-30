@@ -26,3 +26,16 @@ describe('how many runs of a webhook trigger work at once', () => {
     assert.deepEqual(changedFields(hook, { ...hook, atOnce: 5 }), ['atOnce']);
   });
 });
+
+describe('where each run of a trigger works', () => {
+  const runIn = (value: unknown, base: TriggerInput = hook) => {
+    const parsed = parseTriggerInput({ ...hook, runIn: value }, base);
+    assert.ok('input' in parsed);
+    return parsed.input.runIn;
+  };
+  it('is a known place, absent for a new session in the folder, else what the trigger had', () => {
+    const same: TriggerInput = { ...hook, runIn: 'same' };
+    assert.deepEqual([runIn('worktree'), runIn('same'), runIn('new', same), runIn('elsewhere', same), runIn(undefined)], ['worktree', 'same', undefined, 'same', undefined]);
+    assert.deepEqual(changedFields(hook, same), ['runIn']);
+  });
+});

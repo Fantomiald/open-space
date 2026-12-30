@@ -389,10 +389,9 @@ pub enum Greeting {
     Failed,
 }
 
-pub async fn greet(web: &std::rc::Rc<Web>, url: &str, token: Option<&Secret>) -> Result<Greeting, SignInError> {
-    let bearer = token.map(|token| format!("Bearer {}", token.expose()));
+pub async fn greet(web: &std::rc::Rc<Web>, url: &str, opening: &[(String, String)]) -> Result<Greeting, SignInError> {
     let mut headers = vec![("content-type", "application/json"), ("accept", "application/json, text/event-stream")];
-    headers.extend(bearer.as_deref().map(|bearer| ("authorization", bearer)));
+    headers.extend(opening.iter().map(|(name, value)| (name.as_str(), value.as_str())));
     let hello = json!({
         "jsonrpc": "2.0", "id": 1, "method": "initialize",
         "params": { "protocolVersion": PROTOCOL, "capabilities": {}, "clientInfo": { "name": CLIENT_NAME, "version": "1" } },
@@ -417,10 +416,10 @@ pub async fn greet(web: &std::rc::Rc<Web>, url: &str, token: Option<&Secret>) ->
     let session = answer.header("mcp-session-id").to_owned();
     if !session.is_empty() {
         let (web, url) = (web.clone(), url.to_owned());
-        let bearer = bearer.clone();
+        let opening = opening.to_vec();
         spawn_local(async move {
             let mut headers = vec![("accept", "application/json, text/event-stream"), ("mcp-session-id", session.as_str())];
-            headers.extend(bearer.as_deref().map(|bearer| ("authorization", bearer)));
+            headers.extend(opening.iter().map(|(name, value)| (name.as_str(), value.as_str())));
             let _ = timeout(TIMEOUT, web.send("DELETE", &url, &headers, Vec::new())).await;
         });
     }

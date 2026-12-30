@@ -1,5 +1,5 @@
-//! What the window shows of the sessions on a branch of their own (src/state/worktrees.ts): when the launcher offers to
-//! isolate a new one, the card at the end of an isolated session's thread, what switching it off asks, and the cleaning
+//! What the window shows of the sessions on a branch of their own (src/state/worktrees.ts): when the launcher
+//! isolates a new one, the card at the end of an isolated session's thread, what switching it off asks, and the cleaning
 //! panel's rows.
 
 use std::collections::HashSet;
@@ -17,25 +17,11 @@ pub fn occupants<'a>(sessions: impl IntoIterator<Item = &'a Session>, root: &str
     there
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Isolation {
-    pub shown: bool,
-    pub checked: bool,
-}
-
-/// Whether the launcher shows the "isolate on a branch" line for a folder, and whether it starts checked: only in a git
-/// repository on a branch; when `taken` sessions work in its main checkout (checked, unless the setting says never),
-/// or always when the setting says so.
-pub fn isolation_offer(mode: &Isolate, repo: Option<&FolderRepo>, taken: usize) -> Isolation {
-    if repo.is_none_or(|repo| repo.branch.is_empty()) {
-        return Isolation::default();
-    }
+/// Whether a new session starts on a branch of its own: only in a git repository on a branch, when `taken` sessions work
+/// in its main checkout or always, as the setting says.
+pub fn starts_isolated(mode: &Isolate, repo: Option<&FolderRepo>, taken: usize) -> bool {
     // the server says `busy` when the setting was never written
-    match mode {
-        Isolate::Always => Isolation { shown: true, checked: true },
-        Isolate::Busy => Isolation { shown: taken > 0, checked: taken > 0 },
-        _ => Isolation { shown: taken > 0, checked: false },
-    }
+    repo.is_some_and(|repo| !repo.branch.is_empty()) && (*mode == Isolate::Always || *mode == Isolate::Busy && taken > 0)
 }
 
 /// What an isolated session's branch has to show: commits or changes.
@@ -69,9 +55,13 @@ pub fn branch_card<'a>(session: &'a Session, snoozed: Option<&str>) -> Option<Br
 }
 
 /// Switching off an isolated session asks what becomes of its branch when it has work on it (or when that is not known
-/// yet).
+/// yet); a folder that was there before it stays.
 pub fn asks_before_switching_off(session: &Session) -> bool {
-    session.worktree.as_ref().is_some_and(|worktree| worktree.status.as_ref().is_none_or(|status| has_news(status) || !status.local_files.is_empty()))
+    session
+        .worktree
+        .as_ref()
+        .filter(|worktree| worktree.own != Some(true))
+        .is_some_and(|worktree| worktree.status.as_ref().is_none_or(|status| has_news(status) || !status.local_files.is_empty()))
 }
 
 pub fn shown_files(files: &[String]) -> String {

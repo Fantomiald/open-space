@@ -6,6 +6,7 @@ mod events;
 mod lifecycle;
 mod queue;
 mod requests;
+mod steer;
 #[cfg(test)]
 pub(crate) mod tests;
 mod turn;
@@ -168,7 +169,7 @@ impl Session {
         self.note(if exchanges.is_empty() { (words.resumed)(title) } else { (words.resumed_with_history)(title) });
         for (by_user, text) in exchanges {
             self.record(if *by_user {
-                OfficeEvent::Start { text: text.clone(), images: None, files: None, handoff: false, quiet: false, sender: None }
+                OfficeEvent::Start { text: text.clone(), images: None, files: None, handoff: false, quiet: false, sender: None, steered: false }
             } else {
                 OfficeEvent::Say { who: "chef".to_owned(), text: text.clone(), provider: None, renamed: None, relay: None }
             });

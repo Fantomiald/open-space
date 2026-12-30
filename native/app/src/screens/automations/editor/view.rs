@@ -3,7 +3,9 @@
 use rune::{Color, Cursor, Cx, El, ScrollPos, ScrollSpec, Shadow, TextEdit, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
 use snowkite_core::help::format::{capitalized, folder_name, home_relative};
-use snowkite_core::protocol::{AccountInfo, AccountsBrowser, ClientMessage, Effort, PermissionMode, Preferences, SpawnedPolicy, Trigger, TriggerInput, TriggerKind, TriggerScript};
+use snowkite_core::protocol::{
+    AccountInfo, AccountsBrowser, ClientMessage, Effort, PermissionMode, Preferences, RunPlace, SpawnedPolicy, Trigger, TriggerInput, TriggerKind, TriggerScript,
+};
 use snowkite_core::rules::places::{DEFAULT_MAX_LIVE, shared_places};
 use snowkite_core::rules::providers::{Capability, provider_can};
 use snowkite_core::rules::triggers::{ALL_PLUGINS, MAX_HOOK_RUNS, no_restrict};
@@ -41,6 +43,7 @@ const CONTROL: f32 = 208.0;
 const MEDIUM: TextStyle = TextStyle { weight: sizes::MEDIUM, ..sizes::BODY };
 
 const MODES: [PermissionMode; 4] = [PermissionMode::Auto, PermissionMode::AcceptEdits, PermissionMode::Manual, PermissionMode::Plan];
+const PLACES: [&str; 3] = ["new", "worktree", "same"];
 const SPAWNED: [SpawnedPolicy; 3] = [SpawnedPolicy::Close, SpawnedPolicy::Hide, SpawnedPolicy::Keep];
 const FAMILIES: [&str; 4] = ["opus", "sonnet", "haiku", "fable"];
 /// What a run may do without asking, by the names of the shortcuts (`ALLOW_PRESETS` of `shared/triggers.ts`).
@@ -530,7 +533,7 @@ impl Form<'_> {
 
     fn at_once(&self) -> Option<El> {
         let input = self.input;
-        if input.kind != TriggerKind::Webhook {
+        if input.kind != TriggerKind::Webhook || (agentic(input) && input.run_in == Some(RunPlace::Same)) {
             return None;
         }
         let fields = &t().automata.triggers.fields;
@@ -584,6 +587,7 @@ impl Form<'_> {
         let once = self.switch("auto-once", fields.once, input.once, |input, on| input.once = on);
         rows.push(Row::new("once", fields.once, fields.once_hint).build(once, theme));
         if agentic(input) {
+            rows.push(self.run_in());
             rows.push(self.spawned());
         } else {
             // a pipeline or a script has no time cap: the number stands with what starts it
@@ -593,6 +597,17 @@ impl Form<'_> {
             rows.extend(self.hook());
         }
         rows
+    }
+
+    /// Where each run works.
+    fn run_in(&self) -> El {
+        let words = &t().automata.run_in;
+        let chosen = self.input.run_in.as_ref().map_or("new", RunPlace::as_str);
+        let choices = PLACES.iter().map(|place| Choice::new(*place, words.options.get(place).unwrap_or_default())).collect();
+        let control = segmented("auto-run-in", words.title, choices, PLACES.iter().position(|place| *place == chosen)).on_choose(|app: &mut Snowkite, at, tx| {
+            edited(app, |input| input.run_in = PLACES.get(at).filter(|place| **place != "new").map(|place| RunPlace::from(*place)), tx);
+        });
+        Row::new("run-in", words.title, words.hints.get(chosen).unwrap_or_default()).build(control.build(self.theme), self.theme)
     }
 
     /// What becomes of the sessions its runs start themselves.

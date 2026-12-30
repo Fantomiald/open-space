@@ -8,6 +8,7 @@ words! { enum PermissionMode { Auto = "auto", AcceptEdits = "acceptEdits", Manua
 
 words! { enum Effort { Low = "low", Medium = "medium", High = "high", Xhigh = "xhigh", Max = "max" } }
 
+words! { enum SendWhen { Steer = "steer", Cut = "cut" } }
 words! { enum PermissionDecision { Allow = "allow", Deny = "deny", Always = "always" } }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -150,6 +151,10 @@ pub struct SubagentInfo {
 }
 
 words! { enum WorkerKind { Review = "review", Task = "task", Image = "image" } }
+words! {
+    /// How the accounts of an agent are added: signed in apart, or each with a key.
+    enum AccountKind { SignIn = "signIn", Key = "key" }
+}
 words! { enum WorkerSignIn { Ready = "ready", SignedOut = "signedOut" } }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -174,6 +179,9 @@ pub struct WorkerDetails {
     pub plan: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub options: Option<Vec<WorkerOption>>,
+    /// what signs in to another account of an agent, in a terminal
+    #[serde(rename = "signIn", skip_serializing_if = "Option::is_none")]
+    pub sign_in: Option<String>,
 }
 
 /// A helper another CLI runs for a session.
@@ -265,11 +273,26 @@ pub struct QueuedMessage {
     pub sender: Option<SessionSender>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub held: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub steering: bool,
 }
 
 impl QueuedMessage {
     pub fn new(id: String, text: String) -> Self {
-        Self { id, text, images: None, files: None, handoff: None, relay: None, quiet: false, kept_images: Vec::new(), kept_files: Vec::new(), sender: None, held: false }
+        Self {
+            id,
+            text,
+            images: None,
+            files: None,
+            handoff: None,
+            relay: None,
+            quiet: false,
+            kept_images: Vec::new(),
+            kept_files: Vec::new(),
+            sender: None,
+            held: false,
+            steering: false,
+        }
     }
 }
 
@@ -364,6 +387,10 @@ pub struct WorktreeInfo {
     pub can_pr: Option<bool>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub borrowed: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub setting_up: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub merge: Option<MergeState>,
 }
@@ -416,6 +443,53 @@ pub struct FolderRepo {
     pub branches: Vec<String>,
     pub dirty: Num,
     pub merged: Num,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<ProjectDefaults>,
+}
+
+/// What the new sessions of a project start on: the user's settings of it, then those its repository shares.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectDefaults {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<Provider>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub permission_mode: Option<PermissionMode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub isolate: Option<bool>,
+}
+
+/// A worktree a new session can take over.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StartWorktree {
+    pub folder: String,
+    pub branch: String,
+}
+
+/// An open pull request or issue of the repository.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StartItem {
+    pub number: Num,
+    pub title: String,
+    pub url: String,
+    pub author: String,
+}
+
+/// What a new session can start from, besides the branches here.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StartPoints {
+    pub worktrees: Vec<StartWorktree>,
+    pub remote: Vec<String>,
+    pub pulls: Vec<StartItem>,
+    pub issues: Vec<StartItem>,
+    /// the repository on its forge: "acme/web"
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
 }
 
 words! { enum IsolateMode { Busy = "busy", Always = "always", Never = "never" } }
@@ -473,6 +547,20 @@ pub struct ConversationPlace {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fork_at: Option<String>,
     pub resumable: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agents: Option<AgentsPlace>,
+}
+
+/// Where a session is with the agents it ran on besides Claude Code: their conversations, what each provider has seen of
+/// the thread, and what is still to be told to the next one.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct AgentsPlace {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conversations: Option<Record<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seen: Option<Record<Num>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub handoff: Option<Handoff>,
 }
 
 /// A rewind that can still be undone.
@@ -648,6 +736,9 @@ pub struct SessionInfo {
     pub provider_conversations: Option<Record<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provider_seen: Option<Record<Num>>,
+    /// the agent whose conversation above is another session's, to be copied before anything is said in it
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider_fork: Option<WorkerCli>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provider_models: Option<Record<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -694,6 +785,10 @@ pub struct SessionInfo {
     pub role: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub allowed_tools: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub always_allowed: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub steers: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub restrict: Option<TriggerRestrict>,
     /// Claude refused its account's sign-in: it goes on once the account is signed in again
@@ -931,6 +1026,10 @@ words! { enum Background { Pipeline = "pipeline" } }
 pub struct Isolate {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pull: Option<Num>,
 }
 
 /// What a session is asked for.
@@ -1003,6 +1102,10 @@ pub struct Conversation {
     pub archived: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub r#match: Option<TextMatch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<WorkerCli>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

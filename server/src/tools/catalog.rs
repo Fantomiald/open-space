@@ -296,7 +296,7 @@ mod tests {
 
     fn connected(name: &str, ids: &[&str]) -> ConnectedTool {
         let connections =
-            ids.iter().map(|id| ToolConnection { id: (*id).to_owned(), label: String::new(), status: ToolStatus::Connected, problem: None, place: None, waiting: None });
+            ids.iter().map(|id| ToolConnection { id: (*id).to_owned(), label: String::new(), status: ToolStatus::Connected, problem: None, place: None, way: None, waiting: None });
         ConnectedTool { name: name.to_owned(), tool: Some(name.to_owned()), logo: None, connections: connections.collect() }
     }
 

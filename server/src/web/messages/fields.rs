@@ -210,12 +210,12 @@ pub(super) fn permission_mode(value: &Value) -> Option<PermissionMode> {
 }
 
 fn isolate(raw: &Value) -> Option<Isolate> {
-    let base = raw.as_object()?.get("base");
+    raw.as_object()?;
+    let number = |value: &Value| value.as_f64().filter(|number| number.fract() == 0.0 && (1.0..1e9).contains(number)).map(Num);
     Some(Isolate {
-        base: match base {
-            Some(base) => Some(matching(base, is_branch_name)?),
-            None => None,
-        },
+        base: optional(raw, "base", |base| matching(base, is_branch_name))?,
+        worktree: optional(raw, "worktree", |folder| filled(folder, 4096))?,
+        pull: optional(raw, "pull", number)?,
     })
 }
 

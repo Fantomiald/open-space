@@ -19,6 +19,7 @@ use crate::theme::{Colors, Theme, sizes};
 use crate::{MAIN, Place, Snowkite};
 
 mod accounts;
+mod another;
 mod catalog;
 mod library;
 #[cfg(test)]
@@ -39,6 +40,8 @@ pub struct Agents {
     /// the menu of who draws the images
     images: bool,
     offers: catalog::Offers,
+    /// another account of an agent being added
+    another: Option<another::Another>,
     /// the agents of the catalogue whose program is on this computer: none until the server said so
     found: Option<Vec<String>>,
     copied: [Copied; 2],
@@ -73,7 +76,7 @@ fn tell(app: &Snowkite, message: &ClientMessage) -> bool {
     serde_json::to_value(message).is_ok_and(|message| app.outbox.send(&message))
 }
 
-fn command_error(error: CustomCommandError) -> &'static str {
+pub fn command_error(error: CustomCommandError) -> &'static str {
     let words = &t().common.accounts.agents.invalid;
     match error {
         CustomCommandError::Empty => words.empty,
@@ -100,7 +103,7 @@ pub fn node_text(words: &str, font: TextStyle, theme: &Theme) -> El {
 
 /// An agent's logo in a round badge: `icons::marks::agent_badge` keeps its logo small in one this large.
 fn badge(cli: &str, missing: bool, size: f32, c: &Colors) -> El {
-    let ink = match cli {
+    let ink = match snowkite_core::rules::providers::base_of(cli).as_str() {
         _ if missing => c.text_muted,
         "codex" => c.codex,
         "gemini" => c.gemini,
@@ -150,7 +153,7 @@ impl Place for Agents {
         if let Some(dialog) = catalog::dialog(app, cx) {
             return Some(dialog);
         }
-        accounts::sheet(app, cx)
+        another::dialog(app, cx).or_else(|| accounts::sheet(app, cx))
     }
 
     fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {

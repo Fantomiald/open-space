@@ -162,7 +162,7 @@ fn shortened(prompt: &str) -> String {
 }
 
 fn say(app: &mut Snowkite, session: &str, text: String, tx: &mut Tx) {
-    let message = ClientMessage::Send { session_id: session.to_owned(), text, images: None, files: None };
+    let message = ClientMessage::Send { session_id: session.to_owned(), text, images: None, files: None, when: None };
     // refused when the server is away, and said
     app.act(tx, |desk| desk.send(&message));
 }

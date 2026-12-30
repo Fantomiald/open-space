@@ -1,6 +1,7 @@
 // What runs on its own, as a page sees it: triggers (by hand, by webhook, by clock), their scripts, pipelines and the
 // places all of them share.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
@@ -346,6 +347,43 @@ test('a pipeline cut by a crash goes on by itself', LIMIT, async (t) => {
   const second = await server.connect();
   const ready = await at(second, runId, 'rita', 'ready');
   assert.deepEqual([memberOf(ready, 'ada').sessionId, ...stepsOf(ready)], [ada, 'ada done', 'rita ready']);
+});
+
+// ── where runs work ──
+
+test('runs that go on in the same session keep its conversation, those on a worktree give it back empty', LIMIT, async (t) => {
+  const { server, page } = await office(t);
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Dev', '-c', 'user.email=dev@example.com', ...args], { cwd: server.work, encoding: 'utf8' }).trim();
+  git('init', '-q', '-b', 'main');
+  git('commit', '-q', '--allow-empty', '-m', 'first');
+
+  const same = await saveTrigger(page, server, { name: 'Diary', kind: 'cron', cron: '0 0 1 1 *', runIn: 'same' });
+  const fire = async (id: string) => {
+    const before = await told(page, 'triggers', 'the runs', (state) => state.runs.filter((run) => run.triggerId === id).map((run) => run.id));
+    page.send({ t: 'runTrigger', id });
+    return runsOf(page, id, 'a new run', (run) => !before.includes(run.id) && run.outcome === 'started');
+  };
+  const first = await fire(same.id);
+  await page.wait('ev', { sessionId: first.sessionId, ev: { k: 'end', ok: true } });
+  const from = page.messages.length;
+  const second = await fire(same.id);
+  assert.equal(second.sessionId, first.sessionId);
+  await page.wait('ev', { sessionId: first.sessionId, ev: { k: 'end', ok: true } }, from);
+  assert.equal((await textsOf(page, first.sessionId!, 'start')).length, 2);
+  page.send({ t: 'triggerKeys', id: same.id, entries: [{ name: 'API_KEY', value: KEY }] });
+  await told(page, 'triggers', 'the key', (state) => state.keys[same.id]?.includes('API_KEY'));
+  const keyed = await fire(same.id);
+  await page.wait('session', { session: { id: keyed.sessionId, secrets: ['API_KEY'] } });
+  const later = page.send({ t: 'forgetTriggerKey', id: same.id, name: 'API_KEY' });
+  await until('the run to end', 30, () => page.messages.slice(from).filter((message) => message.t === 'ev' && message.sessionId === first.sessionId && message.ev.k === 'end').length >= 2);
+  assert.equal((await fire(same.id)).sessionId, first.sessionId);
+  await page.wait('session', { session: { id: keyed.sessionId, secrets: undefined } }, later);
+
+  const apart = await saveTrigger(page, server, { name: 'Apart', kind: 'cron', cron: '0 0 1 1 *', runIn: 'worktree' });
+  const run = await fire(apart.id);
+  const { session } = await page.wait('session', { session: { id: run.sessionId, worktree: { base: 'main' } } });
+  assert.notEqual(session.cwd, server.work);
+  assert.equal(git('rev-parse', '--abbrev-ref', 'HEAD'), 'main');
 });
 
 // ── places ──

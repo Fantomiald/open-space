@@ -23,6 +23,7 @@ import {
 import { TriggerKeys } from './SecretPrompt.tsx';
 import { EmptyState, NumberField, Row } from './PrefsRow.tsx';
 import { DEFAULT_MAX_LIVE, sharedPlaces } from '../../shared/places.ts';
+import { RunInRow } from './RunInRow.tsx';
 import { SpawnedRow } from './SpawnedRow.tsx';
 import { SaveNote } from './SaveNote.tsx';
 import { ScheduleField } from './ScheduleField.tsx';
@@ -172,7 +173,7 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
   const jump = (section: Section) => { setCurrent(section); document.getElementById(`trigger-section-${section}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   const reached = sections.indexOf(current);
   const titleOf = (section: Section) => (section === 'rules' && keysAlone ? fields.keys : words.groups[section]);
-  const atOnceRow = draft.kind === 'webhook' && (
+  const atOnceRow = draft.kind === 'webhook' && !(agentic && draft.runIn === 'same') && (
     <Row id="trigger-at-once" icon={<ArrowsIcon />} title={fields.atOnce} hint={fields.atOnceHint} extra={(draft.atOnce ?? DEFAULT_HOOK_RUNS) > shared && <span className="cp-prefs__row-hint">{fields.atOnceAbove(shared)}</span>}>
       <NumberField label={fields.atOnce} value={draft.atOnce} min={1} max={MAX_HOOK_RUNS} fallback={DEFAULT_HOOK_RUNS} onChange={(atOnce) => change({ atOnce })} />
     </Row>
@@ -261,6 +262,7 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
         <Row id="trigger-once" icon={<OnceIcon />} title={fields.once} hint={fields.onceHint}>
           <Switch checked={draft.once} label={fields.once} onChange={(once) => change({ once })} />
         </Row>
+        {agentic && <RunInRow value={draft.runIn ?? 'new'} onChange={(place) => change({ runIn: place === 'new' ? undefined : place })} />}
         {agentic && <SpawnedRow value={draft.spawned} onChange={(spawned) => change({ spawned })} />}
         {/* a pipeline's or a script's trigger has no time cap: the number stands with what starts it */}
         {!agentic && atOnceRow}

@@ -2,11 +2,12 @@
 
 use std::rc::Rc;
 
-use rune::{Align, Cx, El, Key, KeyEvent, Side, TextEdit, TextStyle, Tx, el, row, text};
+use rune::{Align, Cx, El, Key, KeyEvent, Side, TextEdit, TextStyle, Tx, col, el, row, text};
 use rune_kit::{PopupItem, PopupList, TextInput};
 use snowkite_core::help::format::{folder_name, home_relative, is_absolute_folder, split_path, without_trailing_separator};
-use snowkite_core::protocol::{LibraryAgent, Team};
+use snowkite_core::protocol::{FolderRepo, LibraryAgent, StartPoints, Team};
 use snowkite_core::state::list::folders::match_folders;
+use snowkite_core::state::list::starts::{StartFrom, StartKind, start_groups};
 use snowkite_core::words::t;
 
 use super::Open;
@@ -74,10 +75,20 @@ pub struct PersonPickerProps {
     pub bare: bool,
 }
 
+/// What a StartMenu reads when it is drawn: `points` none until the server answered.
+#[derive(Clone, Debug, Default)]
+pub struct StartMenuProps {
+    pub repo: FolderRepo,
+    pub points: Option<StartPoints>,
+    /// the row of what is chosen now
+    pub chosen: String,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 enum Emission {
     Folder(String),
     Who(Who),
+    Start(StartFrom),
 }
 
 #[derive(Clone)]
@@ -104,6 +115,8 @@ struct Looks {
     title: bool,
     /// the hint right after the name, and no more
     close: bool,
+    /// a name that may be long: it takes the room there is, the hint a part of it at most
+    long: bool,
 }
 
 impl Looks {
@@ -116,6 +129,10 @@ impl Looks {
         };
         let hint = if self.code { hint.mono() } else { hint };
         let name = text(self.name).font(name).color(ink).truncate();
+        if self.long {
+            let hint = (!self.hint.is_empty()).then(|| text(self.hint).font(hint).color(c.text_muted).truncate().max_w(160.0));
+            return row().w_full().min_w(0.0).gap(8.0).items_center().child(name.grow(1.0).shrink().min_w(0.0)).children(hint);
+        }
         let hint = text(self.hint).font(hint).color(c.text_muted).truncate().shrink().min_w(0.0);
         let between = if self.close { el() } else { el().grow(1.0) };
         row().min_w(0.0).gap(8.0).items_center().child(name.max_w(240.0)).child(between).child(hint)
@@ -142,9 +159,26 @@ struct Search {
     label: String,
 }
 
+/// What is said under the rows, whatever they are scrolled to.
+enum Note {
+    Loading(String),
+    Problem(String),
+}
+
+impl Note {
+    fn draw(self, c: &Colors) -> El {
+        let (icon, said) = match self {
+            Self::Loading(said) => (small(icons::starting()).color(c.text_muted), said),
+            Self::Problem(said) => (small(icons::alert()).color(c.permission), said),
+        };
+        row().w_full().px(16.0).py(8.0).gap(8.0).items_start().child(icon).child(text(said).font(sizes::SMALL).color(c.text_muted).wrap().grow(1.0).shrink().min_w(0.0))
+    }
+}
+
 struct View {
     model: Model,
     search: Option<Search>,
+    note: Option<Note>,
     label: String,
     empty: String,
     anchor: String,
@@ -160,11 +194,14 @@ enum Kind {
     FolderMenu,
     FolderPicker,
     Person,
+    Start,
 }
 
 type MenuProps = Rc<dyn Fn(&Snowkite) -> FolderMenuProps>;
 type PickerProps = Rc<dyn Fn(&Snowkite) -> FolderPickerProps>;
 type PeopleProps = Rc<dyn Fn(&Snowkite) -> PersonPickerProps>;
+type StartProps = Rc<dyn Fn(&Snowkite) -> StartMenuProps>;
+type StartCallback = Rc<dyn Fn(&mut Snowkite, StartFrom, &mut Tx)>;
 
 /// The content is a getter, not a captured set of rows: an open picker follows its screen's draft.
 #[derive(Clone)]
@@ -172,6 +209,7 @@ pub(crate) enum Content {
     FolderMenu { props: MenuProps, on_change: FolderCallback },
     FolderPicker { props: PickerProps, edit: FolderEdit, on_change: FolderCallback },
     Person { props: PeopleProps, on_choose: WhoCallback },
+    Start { props: StartProps, on_choose: StartCallback },
 }
 
 #[derive(Clone, Default)]
@@ -205,6 +243,8 @@ pub(crate) struct OpenPicker {
     pub(crate) return_to: String,
     pub(crate) content: Content,
     pub(crate) state: PickerState,
+    /// the menu it was opened from, which a way back reopens
+    pub(super) from: Option<Box<super::place::OpenPlace>>,
 }
 
 impl Content {
@@ -213,6 +253,7 @@ impl Content {
             Self::FolderMenu { .. } => Kind::FolderMenu,
             Self::FolderPicker { .. } => Kind::FolderPicker,
             Self::Person { .. } => Kind::Person,
+            Self::Start { .. } => Kind::Start,
         }
     }
 
@@ -225,6 +266,7 @@ impl Content {
                 View {
                     model,
                     search: Some(Search { edit: state.query.clone(), placeholder: t().composer.folder_menu.search.into(), label: t().composer.folder_menu.search.into() }),
+                    note: None,
                     label: t().composer.folder_picker.list.into(),
                     empty: t().composer.folder_menu.none.into(),
                     anchor: format!("{key}-trigger"),
@@ -244,6 +286,7 @@ impl Content {
                 View {
                     model,
                     search: None,
+                    note: None,
                     label: t().composer.folder_picker.list.into(),
                     empty: t().composer.folder_menu.none.into(),
                     anchor: key.into(),
@@ -261,11 +304,31 @@ impl Content {
                 View {
                     model,
                     search: Some(Search { edit: state.query.clone(), placeholder: t().composer.person_picker.search.into(), label: t().composer.person_picker.search.into() }),
+                    note: None,
                     label: t().composer.person_picker.label.into(),
                     empty: t().composer.person_picker.none.into(),
                     anchor: format!("{key}-trigger"),
                     side: Side::Bottom,
                     width: 384.0,
+                    max_height: 480.0,
+                    active,
+                    visible: state.open,
+                }
+            }
+            Self::Start { props, .. } => {
+                let words = &t().branches.launcher;
+                let props = props(app);
+                let model = start_model(&props, &state.query.text);
+                let active = shown_active(&model, state.active, false);
+                View {
+                    model,
+                    search: Some(Search { edit: state.query.clone(), placeholder: words.search.into(), label: words.search.into() }),
+                    note: start_note(props.points.as_ref()),
+                    label: words.base.into(),
+                    empty: words.none.into(),
+                    anchor: format!("{key}-trigger"),
+                    side: Side::Bottom,
+                    width: 448.0,
                     max_height: 480.0,
                     active,
                     visible: state.open,
@@ -290,6 +353,11 @@ impl Content {
             Self::Person { on_choose, .. } => {
                 if let Emission::Who(who) = choice.emission {
                     on_choose(app, who, tx);
+                }
+            }
+            Self::Start { on_choose, .. } => {
+                if let Emission::Start(from) = choice.emission {
+                    on_choose(app, from, tx);
                 }
             }
         }
@@ -435,6 +503,46 @@ fn person_model(props: &PersonPickerProps, query: &str) -> Model {
     Model { rows }
 }
 
+fn start_model(props: &StartMenuProps, query: &str) -> Model {
+    let words = &t().branches.launcher;
+    let mut rows = Vec::new();
+    for (kind, found) in start_groups(&props.repo, props.points.as_ref(), query) {
+        let (title, icon): (_, fn() -> El) = match kind {
+            StartKind::Worktrees => (words.groups.worktrees, icons::folder),
+            StartKind::Branches => (words.groups.branches, icons::branch),
+            StartKind::Pulls => (words.groups.pulls, icons::pull_request),
+            StartKind::Issues => (words.groups.issues, icons::ticket),
+        };
+        rows.push(header(title, title, ""));
+        for start in found {
+            let is_folder = kind == StartKind::Worktrees;
+            let hint = if start.remote {
+                words.remote.to_owned()
+            } else if is_folder {
+                folder_name(&start.hint).to_owned()
+            } else {
+                start.hint
+            };
+            let selected = start.id == props.chosen;
+            let item = PopupItem::new(start.id.clone(), both(&start.name, &hint)).leading(small(icon()));
+            rows.push(Row {
+                item: marked(item, selected),
+                looks: Looks { name: start.name, hint, code: is_folder, long: true, ..Looks::default() },
+                choice: Some(Choice { id: start.id, emission: Emission::Start(start.from) }),
+                selected,
+            });
+        }
+    }
+    Model { rows }
+}
+
+fn start_note(points: Option<&StartPoints>) -> Option<Note> {
+    match points {
+        None => Some(Note::Loading(t().branches.launcher.reading.into())),
+        Some(points) => points.why.clone().map(Note::Problem),
+    }
+}
+
 fn first_active(model: &Model) -> Option<usize> {
     model.rows.iter().position(|row| row.item.is_selectable())
 }
@@ -496,7 +604,8 @@ fn show(app: &mut Snowkite, tx: &mut Tx, key: String, content: Content, toggle: 
     }
     let mut state = PickerState { open: true, ..PickerState::default() };
     state.active = first_active(&content.view(app, &state, &key).model);
-    app.menus.open = Some(Open::Picker(Box::new(OpenPicker { return_to: format!("{key}-trigger"), key: key.clone(), window: tx.window_key().map(str::to_owned), content, state })));
+    app.menus.open =
+        Some(Open::Picker(Box::new(OpenPicker { return_to: format!("{key}-trigger"), key: key.clone(), window: tx.window_key().map(str::to_owned), content, state, from: None })));
     tx.focus_when_shown(format!("{key}-search"), false);
 }
 
@@ -521,7 +630,7 @@ fn focus_external(app: &mut Snowkite, tx: &mut Tx, key: String, content: Content
         }
     } else {
         let state = PickerState { query: TextEdit::new(&props.value), open: true, focused: true, select_all: true, ..PickerState::default() };
-        app.menus.open = Some(Open::Picker(Box::new(OpenPicker { key: key.clone(), window, return_to: key, content, state })));
+        app.menus.open = Some(Open::Picker(Box::new(OpenPicker { key: key.clone(), window, return_to: key, content, state, from: None })));
     }
 }
 
@@ -555,7 +664,7 @@ fn ensure_external(app: &mut Snowkite, tx: &mut Tx, key: &str, content: Content)
     let Content::FolderPicker { props, .. } = &content else { return };
     let props = props(app);
     let state = PickerState { query: TextEdit::new(&props.value), open: true, focused: true, ..PickerState::default() };
-    app.menus.open = Some(Open::Picker(Box::new(OpenPicker { key: key.into(), window: tx.window_key().map(str::to_owned), return_to: key.into(), content, state })));
+    app.menus.open = Some(Open::Picker(Box::new(OpenPicker { key: key.into(), window: tx.window_key().map(str::to_owned), return_to: key.into(), content, state, from: None })));
 }
 
 fn change_external(app: &mut Snowkite, tx: &mut Tx, key: &str, content: Content) {
@@ -571,8 +680,14 @@ fn change_external(app: &mut Snowkite, tx: &mut Tx, key: &str, content: Content)
         }
     } else {
         let state = PickerState { query: TextEdit::new(&raw), open: true, typed: true, focused: true, ..PickerState::default() };
-        app.menus.open =
-            Some(Open::Picker(Box::new(OpenPicker { key: key.into(), window: tx.window_key().map(str::to_owned), return_to: key.into(), content: content.clone(), state })));
+        app.menus.open = Some(Open::Picker(Box::new(OpenPicker {
+            key: key.into(),
+            window: tx.window_key().map(str::to_owned),
+            return_to: key.into(),
+            content: content.clone(),
+            state,
+            from: None,
+        })));
     }
     on_change(app, &raw, tx);
 }
@@ -671,6 +786,9 @@ fn handle_key(app: &mut Snowkite, tx: &mut Tx, key: &str, event: &KeyEvent, cont
             }
         }
         Key::Escape => {
+            if super::place::back(app, tx) {
+                return true;
+            }
             let return_to = match &app.menus.open {
                 Some(Open::Picker(open)) if open.key == key => Some(open.return_to.clone()),
                 _ => None,
@@ -687,7 +805,7 @@ fn handle_key(app: &mut Snowkite, tx: &mut Tx, key: &str, event: &KeyEvent, cont
     }
 }
 
-fn search_header(key: &str, search: Search, content: Content, theme: &Theme) -> El {
+fn search_header(key: &str, search: Search, content: Content, can_go_back: bool, theme: &Theme) -> El {
     let edited = key.to_owned();
     let changed = key.to_owned();
     let keys = key.to_owned();
@@ -698,15 +816,34 @@ fn search_header(key: &str, search: Search, content: Content, theme: &Theme) -> 
         .on_edit(move |app: &mut Snowkite| search_edit(app, &edited))
         .on_change(move |app: &mut Snowkite, _| search_changed(app, &changed))
         .on_key(move |app: &mut Snowkite, event, tx| handle_key(app, tx, &keys, event, content.clone()));
-    el().w_full().px(8.0).pt(8.0).child(field.build(theme))
+    let back = can_go_back.then(|| {
+        let back = Button::new(format!("{key}-back"), t().composer.tune.back).icon(icons::back()).tone(Tone::Quiet);
+        back.on_press(|app: &mut Snowkite, tx: &mut Tx| {
+            super::place::back(app, tx);
+        })
+        .build(theme)
+    });
+    col().w_full().px(8.0).pt(8.0).gap(8.0).items_start().children(back).child(el().w_full().child(field.build(theme)))
 }
 
-fn build(key: &str, content: &Content, view: View, theme: &Theme, cx: &Cx<Snowkite>, layer: &mut Vec<El>) {
-    let View { model, search, label, empty, anchor, side, width, max_height, active, .. } = view;
+/// The height of a list whose rows still arrive: what there is under its button when that is enough, so that it does not
+/// go over the button once they are there.
+fn room_under(cx: &Cx<Snowkite>, anchor: &str, most: f32, has_note: bool) -> f32 {
+    const LEAST: f32 = 240.0;
+    const AROUND: f32 = 112.0;
+    const NOTE: f32 = 56.0;
+    let bottom = cx.window_layout(anchor).map_or(0.0, |[_, y, _, height]| y + height);
+    let room = cx.window_height() - bottom - 14.0;
+    if room < LEAST { most } else { most.min(room - AROUND - if has_note { NOTE } else { 0.0 }) }
+}
+
+fn build(key: &str, content: &Content, can_go_back: bool, view: View, theme: &Theme, cx: &Cx<Snowkite>, layer: &mut Vec<El>) {
+    let View { model, search, note, label, empty, anchor, side, width, max_height, active, .. } = view;
     let c = &theme.colors;
     let rows = model.rows.into_iter().map(|row| row.item.label_with(row.looks.draw(c))).collect::<Vec<_>>();
     // under a field of a form, as wide as it
     let width = if width > 0.0 { width } else { cx.layout_size(&anchor).map_or(320.0, |[width, _]| width) }.min(cx.window_width() - 16.0);
+    let max_height = if content.kind() == Kind::Start { room_under(cx, &anchor, max_height, note.is_some()) } else { max_height };
     let mut kit = super::kit(theme);
     kit.c.icon_base = c.text_secondary;
     let active_key = key.to_owned();
@@ -729,7 +866,10 @@ fn build(key: &str, content: &Content, view: View, theme: &Theme, cx: &Cx<Snowki
         .on_choose(move |app: &mut Snowkite, id, tx| choose(app, tx, &choose_key, id))
         .on_close(move |app: &mut Snowkite| close(app, &close_key));
     if let Some(search) = search {
-        list = list.header(search_header(key, search, content.clone(), theme));
+        list = list.header(search_header(key, search, content.clone(), can_go_back, theme));
+    }
+    if let Some(note) = note {
+        list = list.footer(note.draw(c));
     }
     list.build(&kit, layer);
 }
@@ -743,7 +883,7 @@ pub(crate) fn overlay(app: &Snowkite, open: &OpenPicker, cx: &mut Cx<Snowkite>) 
         return None;
     }
     let mut layer = Vec::new();
-    build(&open.key, &open.content, view, &app.look.theme, cx, &mut layer);
+    build(&open.key, &open.content, open.from.is_some(), view, &app.look.theme, cx, &mut layer);
     Some(over(el(), layer).absolute(0.0, 0.0).w_full().h_full())
 }
 
@@ -869,6 +1009,17 @@ pub fn person_picker(
         .on_press(move |app: &mut Snowkite, tx: &mut Tx| show(app, tx, toggle.clone(), open.clone(), true))
         .build(&app.look.theme)
         .label((words.trigger_label)(&named))
+}
+
+/// Opens the menu of what a session can start from, under the element keyed `{key}-trigger`.
+pub fn open_start_menu(
+    app: &mut Snowkite,
+    key: &str,
+    props: impl Fn(&Snowkite) -> StartMenuProps + 'static,
+    on_choose: impl Fn(&mut Snowkite, StartFrom, &mut Tx) + 'static,
+    tx: &mut Tx,
+) {
+    show(app, tx, key.to_owned(), Content::Start { props: Rc::new(props), on_choose: Rc::new(on_choose) }, true);
 }
 
 /// The web component is named WhoPicker; this alias makes that name available to native screens too.
@@ -1018,12 +1169,25 @@ mod tests {
             return_to: "external".into(),
             content: external_content(),
             state: PickerState { query: TextEdit::new("/Users/me/code/alpha"), ..PickerState::default() },
+            from: None,
         })));
         let mut rt = Runtime::new(app, external_view, (500.0, 400.0), Env::new(true, 1.0));
         rt.update(|app, tx| app.act(tx, |desk| desk.set_project("/Users/me/code/alpha")));
         rt.frame(0.0);
         rt.settle_all();
         rt
+    }
+
+    #[test]
+    fn the_start_menu_marks_what_is_chosen_and_says_what_is_missing_under_its_rows() {
+        let repo = FolderRepo { branch: "main".into(), branches: vec!["main".into(), "next".into()], ..FolderRepo::default() };
+        let props = StartMenuProps { repo, points: None, chosen: "branch-next".into() };
+        let model = start_model(&props, "");
+        assert_eq!(ids(&model), ["branch-main", "branch-next"]);
+        assert_eq!(model.rows.iter().filter(|row| row.selected).count(), 1);
+        assert!(matches!(start_note(None), Some(Note::Loading(_))));
+        assert!(matches!(start_note(Some(&StartPoints { why: Some("no".into()), ..StartPoints::default() })), Some(Note::Problem(why)) if why == "no"));
+        assert!(start_note(Some(&StartPoints::default())).is_none());
     }
 
     #[test]

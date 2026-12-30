@@ -28,14 +28,16 @@ use snowkite_core::state::tools::in_language;
 use snowkite_core::words::t;
 
 use super::{edit_of, field, keep, run_of, send, session};
+use crate::icons::marks::MarkSize;
 use crate::icons::tools;
 use crate::screens::new_session;
 use crate::screens::pipelines::room;
-use crate::screens::shared::marks::{can, session_pin};
+use crate::screens::shared::marks::{can, session_face, session_pin};
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
 const MOST: usize = 8;
+const TILE: f32 = 32.0;
 /// How many sessions, then tools, an "@" alone shows before the others.
 const AT_FIRST: (usize, usize) = (3, 3);
 /// How long the field waits after a key before it asks for paths: one question for a word typed quickly.
@@ -60,6 +62,8 @@ struct Person {
     detail: String,
     /// the session whose state it shows
     session: String,
+    /// the job of an agent of the pipeline, drawn by its own mark
+    job: Option<String>,
 }
 
 /// A tool "@" can name.
@@ -160,6 +164,7 @@ fn person(name: &str, title: Option<&str>, tags: &[String], detail: String, sess
         folded: (title.map(fold_query), fold_query(name), tags.iter().map(|tag| fold_query(tag)).collect()),
         detail,
         session: session.to_owned(),
+        job: None,
     }
 }
 
@@ -214,7 +219,11 @@ fn people(app: &Snowkite, id: &str) -> Rc<People> {
     let tools = |people: &[Person]| if machine.is_none() { tools_of(app, &runner, people) } else { vec![] };
     if let Some(run) = run_of(app, id) {
         let members = room::mentionable(app, &run.id).into_iter();
-        let people = Rc::new(People::new(members.map(|(name, job, session)| person(&name, Some(&name), &[], job, &session)).collect(), tools));
+        let members = members.map(|one| {
+            let detail = [one.job.as_str(), &one.standing].into_iter().filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" · ");
+            Person { job: Some(one.job), ..person(&one.name, Some(&one.name), &[], detail, &one.session) }
+        });
+        let people = Rc::new(People::new(members.collect(), tools));
         app.message_box.people.borrow_mut().insert(key, people.clone());
         return people;
     }
@@ -285,6 +294,7 @@ struct Line {
 enum Picture {
     None,
     Session(String),
+    Agent { name: String, job: String },
     Tool(String),
     File,
     Folder,
@@ -358,7 +368,10 @@ fn named(people: &People, typed: &str) -> Vec<Line> {
         caret: js::len(&written) + 2,
         insert: format!("@{written} "),
         whole: format!("@{written}"),
-        picture: Picture::Session(person.session.clone()),
+        picture: match &person.job {
+            Some(job) => Picture::Agent { name: person.name.clone(), job: job.clone() },
+            None => Picture::Session(person.session.clone()),
+        },
     };
     let (mut starting, mut holding) = (vec![], vec![]);
     for person in &people.all {
@@ -407,7 +420,7 @@ fn paths(app: &Snowkite, field: &Field, typed: &str, room: usize) -> Vec<Line> {
                 label: if entry.folder { format!("{name}/") } else { name.to_owned() },
                 aside: None,
                 hint: None,
-                description: Some(if folder.is_empty() { folder_name(&field.cwd) } else { folder }.to_owned()),
+                description: Some(if folder.is_empty() { folder_name(&field.cwd) } else { folder }.to_owned()).filter(|folder| !folder.is_empty()),
                 insert: mention.insert,
                 caret: mention.caret,
                 whole: mention.whole,
@@ -553,6 +566,10 @@ pub(super) fn list_key(id: &str) -> String {
     format!("offers-{id}")
 }
 
+pub(super) fn dismiss(app: &mut Snowkite, id: &str) {
+    app.message_box.draft(id).offers.dismissed = true;
+}
+
 /// Which line has the choice, while there is a list.
 pub fn chosen(app: &Snowkite, id: &str) -> Option<String> {
     let offer = offer(app, id)?;
@@ -574,7 +591,7 @@ fn tool_tile(logo: &str, theme: &Theme) -> El {
     let c = &theme.colors;
     let ground = [(0.0, c.node.mix(c.text, 0.04)), (1.0, c.node)];
     let edge = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: c.tint_2, inset: true };
-    let tile = el().size(32.0, 32.0).center().radius(sizes::RADIUS_MD).linear_gradient(std::f32::consts::PI, ground).box_shadow(edge);
+    let tile = el().size(TILE, TILE).center().radius(sizes::RADIUS_MD).linear_gradient(std::f32::consts::PI, ground).box_shadow(edge);
     tile.child(tools::tool_mark(logo, 16.0, true, c.text))
 }
 
@@ -589,6 +606,11 @@ pub(super) fn list(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let active = app.message_box.drafts.get(id).map_or(0, |draft| draft.offers.active).min(offer.lines.len() - 1);
+    let tiled = offer.lines.iter().any(|line| matches!(line.picture, Picture::Session(_) | Picture::Agent { .. } | Picture::Tool(_)));
+    let beside = |icon: El| {
+        let icon = icons::sized(icon, sizes::ICON_SM).color(c.text_muted);
+        if tiled { el().size(TILE, TILE).center().child(icon) } else { icon }
+    };
     let lines = offer.lines.iter().enumerate().map(|(at, line)| {
         let (chosen, chooser) = (at == active, id.to_owned());
         let name = TextStyle::new(sizes::TEXT_XS, sizes::SEMIBOLD).lh(sizes::TEXT_XS * sizes::LEADING);
@@ -602,18 +624,19 @@ pub(super) fn list(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         let picture = match &line.picture {
             Picture::None => None,
             Picture::Session(id) => {
-                session(app, id).map(|session| session_pin(&format!("offer-pin-{at}"), session, app.state.store.seen(), session.resting, None, true, theme).size(32.0, 32.0))
+                session(app, id).map(|session| session_pin(&format!("offer-pin-{at}"), session, app.state.store.seen(), session.resting, None, true, theme).size(TILE, TILE))
             }
+            Picture::Agent { name, job } => Some(session_face(&format!("offer-face-{at}"), name, &[job], MarkSize::Md, false, None, theme).size(TILE, TILE)),
             Picture::Tool(logo) => Some(tool_tile(logo, theme)),
-            Picture::File => Some(icons::sized(icons::file(), sizes::ICON_SM).color(c.text_muted)),
-            Picture::Folder => Some(icons::sized(icons::folder(), sizes::ICON_SM).color(c.text_muted)),
+            Picture::File => Some(beside(icons::file())),
+            Picture::Folder => Some(beside(icons::folder())),
         };
-        let gap = if matches!(line.picture, Picture::Session(_) | Picture::Tool(_)) { 12.0 } else { 8.0 };
+        let gap = if tiled { 12.0 } else { 8.0 };
         let mut said = vec![line.label.as_str()];
         said.extend([&line.aside, &line.hint, &line.description].into_iter().flatten().map(String::as_str));
         let mut shown = row().w_full().min_h(sizes::HEIGHT).items_center().gap(gap).px(8.0).py(6.0).radius(sizes::RADIUS_SM).cursor(Cursor::Pointer);
         if chosen {
-            shown = shown.fill(c.tint_2).box_shadow(Shadow { x: 2.0, y: 0.0, blur: 0.0, spread: 0.0, color: c.accent, inset: true });
+            shown = shown.fill(c.tint_2);
         }
         let shown = shown.children(picture.map(El::a11y_hidden)).child(words.a11y_hidden());
         shown

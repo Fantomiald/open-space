@@ -5,9 +5,14 @@ use super::words::*;
 const REVIEW_ANSWER: &str =
     "Answer with a list of findings, most serious first, each with its file and line, what is wrong and how to fix it. If there is nothing to report, say so in one line.";
 
-fn worktree_note(Place { branch, base, root, main_root }: Place<'_>) -> String {
+fn worktree_note(Place { branch, base, root, main_root, setting_up }: Place<'_>) -> String {
+    let setup = if setting_up {
+        " The project's setup script still runs in your folder: if a dependency or a file is missing, wait a little and look again before installing it yourself."
+    } else {
+        ""
+    };
     format!(
-        "You work on a branch of your own, \"{branch}\", started from \"{base}\", in a folder of your own: {root} (a git worktree). The project's main folder, {main_root}, belongs to the other sessions: never write in it, and run no git command there. Commit on your branch when it helps; Snowkite merges into \"{base}\" when the user asks. A dev server started from the main folder may already hold its port: check before starting one (lsof -i :<port>), take another port if needed, and never start a second Metro."
+        "You work on a branch of your own, \"{branch}\", started from \"{base}\", in a folder of your own: {root} (a git worktree). The project's main folder, {main_root}, belongs to the other sessions: never write in it, and run no git command there. Commit on your branch when it helps; Snowkite merges into \"{base}\" when the user asks. A dev server started from the main folder may already hold its port: check before starting one (lsof -i :<port>), take another port if needed, and never start a second Metro.{setup}"
     )
 }
 
@@ -156,14 +161,14 @@ pub static EN: ServerDictionary = ServerDictionary {
         worktree: |worktree| worktree_note(worktree),
         into_worktree: |worktree| format!("(Note from Snowkite: you moved to another folder. {})\n\n", worktree_note(worktree)),
         back_home: |folder| format!("(Note from Snowkite: your branch and its folder are gone. You now work in the project's main folder, {folder}, with the other sessions.)\n\n"),
-        merge: |Merge { branch, base, root, main_root }| {
+        merge: |Merge { branch, base, tip, bases, root, main_root }| {
             format!(
-                "Snowkite asks you to merge your branch \"{branch}\" into \"{base}\". Work in your own folder only ({root}):\n1. Squash all your work into one commit on your branch, with a clear message saying what it brings (git add -A, git reset --soft $(git merge-base {base} HEAD), then a single git commit).\n2. Bring your branch up to date: git rebase {base}. If there are conflicts, settle them keeping the work of both sides, then git rebase --continue.\n3. Run the project's quick checks if it has any (types, lint, short tests) and fix what breaks.\n4. Do not merge or push, and do not touch the main folder ({main_root}): Snowkite moves \"{base}\" itself at the end of your turn.\nEnd with your folder clean (everything committed), and say in one sentence what the commit holds."
+                "Snowkite asks you to merge your branch \"{branch}\" into \"{base}\". Work in your own folder only ({root}):\n1. Squash all your work into one commit on your branch, with a clear message saying what it brings (git add -A, git reset --soft $(git merge-base HEAD {bases}), then a single git commit).\n2. Bring your branch up to date: git rebase {tip}. If there are conflicts, settle them keeping the work of both sides, then git rebase --continue.\n3. Run the project's quick checks if it has any (types, lint, short tests) and fix what breaks.\n4. Do not merge or push, and do not touch the main folder ({main_root}): Snowkite moves \"{base}\" itself at the end of your turn.\nEnd with your folder clean (everything committed), and say in one sentence what the commit holds."
             )
         },
-        catch_up: |base| {
+        catch_up: |base, tip| {
             format!(
-                "\"{base}\" moved again during your merge. Do steps 2 and 3 again (git rebase {base}, the conflicts, the checks), keep a single commit and end with your folder clean."
+                "\"{base}\" moved again during your merge. Do steps 2 and 3 again (git rebase {tip}, the conflicts, the checks), keep a single commit and end with your folder clean."
             )
         },
         pull_request: |PullRequest { branch, base, main_root }| {
@@ -272,6 +277,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             released: "Process released when the server stopped.",
             updated: "Process released: the next message starts the new version of Claude Code.",
             agent_mode: "Process released: the next message starts the agent again in its new mode.",
+            rules: "Process released: the next message starts again without that permission.",
             browser: "Process released: the next message starts with the other browser for your accounts.",
             relaunched: "Browser switched: the session goes on with the other browser for your accounts.",
             computer: "Process released: the next message starts with the Mac apps turned on or off.",
@@ -307,6 +313,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             }
         },
         outside_roots: "This folder is not in the allowed roots (OFFICE_ROOTS).",
+        project_shared: |project| format!("snowkite.json is written in {project}: commit it to share it"),
         remote_failed: |reason| format!("Remote Control didn’t start: {reason}"),
         request_gone: "This request no longer exists.",
         no_browser: "Chrome was not found: Snowkite has no browser for this session.",
@@ -335,6 +342,7 @@ pub static EN: ServerDictionary = ServerDictionary {
         provider_off: |provider| format!("{provider} is turned off in Settings > Accounts: turn “Use {provider}” back on to start a session on it."),
         provider_takes: |provider| format!("{provider} takes over."),
         agent_only: "These options belong to another agent: this session runs on Claude Code.",
+        agent_no_http: |agent, names| format!("{agent} takes no MCP server over HTTP: this session does not have {}.", names.join(", ")),
         claude_only: |provider| format!("{provider} cannot do this: only Claude Code can."),
         provider_mode: |mode| format!("The agent has no “{mode}” mode: nothing was run."),
         provider_signed_out: |provider, sign_in| format!("{provider} is signed in to no account: run `{sign_in}` in a terminal, then try again."),
@@ -356,6 +364,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             )
         },
         not_found: "This session doesn’t exist.",
+        codex_conversation_gone: "This Codex conversation is not in this folder any more.",
         already_open: "This conversation is already open here.",
         empty_name: "The name can’t be empty.",
         trust_needed: "This folder runs code of its own: confirm first.",
@@ -374,9 +383,20 @@ pub static EN: ServerDictionary = ServerDictionary {
         no_commit: "the repository has no commit yet",
         unknown_base: |base| format!("there is no branch “{base}”"),
         not_copied: "The dependencies and .env files of the main folder couldn’t be copied: the session will install what is needed.",
-        setting_up: |command| format!("Running the setup script: {command}"),
+        setting_up: |command| format!("Setup script started: {command}"),
         setup_failed: |reason| format!("The setup script failed, the session goes on anyway:\n{reason}"),
+        setup_done: "The setup script is done.",
+        fork_not_set_up: "The code of this branch comes from a fork: your .env files, the dependencies and the setup script are left out. Read it before running it.",
+        base_unchecked: |base| format!("The remote did not answer: the branch starts from “{base}” as last fetched."),
+        base_apart: |base| format!("“{base}” has commits here that the remote lacks, and the other way round: the branch starts from yours."),
+        no_worktree: "this worktree is gone, or another program uses it",
+        folder_taken: |name| format!("{name} already works in this worktree"),
+        taken_over: |branch| format!("The session works in the worktree of “{branch}”."),
+        on_pull: |number, title, branch| format!("Pull request #{number}, “{title}”: the session works on its branch, “{branch}”."),
+        pull_in_main: |branch| format!("the branch “{branch}” of this pull request is open in the main folder"),
+        folder_not_removed: |folder, reason| format!("The branch is merged, but git keeps the folder {folder} ({reason}). It can be removed from the project’s branches."),
         script_timed_out: "stopped, it took too long",
+        setup_untrusted: |command| format!("Not run: {command}. It comes from the repository’s snowkite.json, and you did not trust this folder."),
         revived: |branch| format!("Found the branch “{branch}”: its folder is made again."),
         borrowed: |branch| {
             format!(
@@ -1337,10 +1357,12 @@ pub static EN: ServerDictionary = ServerDictionary {
         missing: |cli| format!("{cli} is not installed on this computer."),
         signed_out: |cli, host| format!("{cli} is signed in to no account on {host}: run {cli} auth login."),
         unknown_host: |host| format!("{host} is not GitHub, and neither glab nor gt has an account there (glab auth login, gt auth login)."),
+        pull_unsupported: "Snowkite can only start on a GitHub or GitLab pull request.",
         not_apull_request: "This is not the address of a pull request (…/OWNER/REPO/pull/N on GitHub, …/-/merge_requests/N on GitLab, …/pulls/N on Gitea).",
         no_origin: "Your session’s folder has no origin remote: give the PR’s address.",
         unknown_remote: |remote| format!("The origin remote ({remote}) is not a GitHub, GitLab or Gitea repository: give the PR’s address."),
         failed: |cli, why| format!("{cli} could not read the PR: {why}"),
+        list_failed: |cli, why| format!("{cli} could not read the PRs and issues: {why}"),
         unreadable: |cli| format!("{cli} answered something unreadable."),
         no_target: "Give `url`, the PR’s address, or `number`, its number in your folder’s origin repository.",
         not_linked: "This PR is not linked to your session.",
@@ -1559,6 +1581,11 @@ pub static EN: ServerDictionary = ServerDictionary {
         taken: |name| format!("A server is already called {name}. Pick another name."),
         failed: "Claude Code could not make this change.",
         too_many: "Too many connections: remove one first.",
+        no_program: |program| format!("{program} was not found on this computer: install it, or give its full path."),
+        no_hello: |why| if why.is_empty() { "This server started but did not answer.".to_owned() } else { format!("This server did not start: {why}") },
+        bad_command: "This command cannot be run: a program and its arguments, with no pipe nor redirection.",
+        import_gone: |name| format!("{name} is no longer in this agent’s settings."),
+        no_variable: |name| format!("Its key is in the variable {name}, which Snowkite does not see: add this server by hand, with its key."),
         signed_out: |name| format!("Snowkite is no longer signed in to {name}. Tell the user to sign in again on the Tools page."),
         unreachable: |name| format!("{name} does not answer Snowkite. Try again in a moment."),
         back: ToolsBack {

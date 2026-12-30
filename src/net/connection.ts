@@ -9,6 +9,7 @@ import { t } from '../i18n/index.ts';
 import { useDevServers } from '../state/dev-servers.ts';
 import { useFiles } from '../state/files.ts';
 import { offlineName, unheard } from '../state/machines.ts';
+import { LAUNCHER_DRAFT } from '../state/drafts.ts';
 import { can } from '../state/scope.ts';
 import { usePointing } from '../state/pointing.ts';
 import { batched } from '../state/batch.ts';
@@ -19,7 +20,8 @@ import { keepOffline } from '../lib/offline.ts';
 import { followNotificationClicks, syncPush } from '../lib/push.ts';
 import { useTerminals } from '../state/terminals.ts';
 import { fileArrived } from '../state/waiting-files.ts';
-import { type Held, heldMessages, patienceFor } from './held.ts';
+import { showUnsent } from '../state/unsent.ts';
+import { type Held, HELD_STORAGE, heldMessages, isTextOnly, patienceFor } from './held.ts';
 
 /** Short on purpose: `npm start` only opens a new tab when no open one came back within ~3 s. */
 const MAX_RETRY_MS = 2000;
@@ -29,6 +31,7 @@ let attempts = 0;
 let build = '';
 let followingClicks = false;
 let boot: string | undefined;
+let greeted = false;
 let movedAt = 0;
 let patience = patienceFor(0);
 let unsent = 0;
@@ -49,7 +52,17 @@ function send(message: ClientMessage): boolean {
     useSessions.getState().toast('error', t.common.notices.notFromPhone);
     return false;
   }
-  if (socket?.readyState === WebSocket.OPEN) {
+  const connected = socket?.readyState === WebSocket.OPEN;
+  if (message.t === 'send' && !(connected && greeted)) {
+    if (!isTextOnly(message)) {
+      useSessions.getState().toast('error', t.common.notices.filesNeedConnection);
+      return false;
+    }
+    heldMessages.keepForLater(message, Date.now());
+    showUnsent();
+    return true;
+  }
+  if (socket && connected) {
     // a machine that is away takes nothing: said here, by its name, and the text stays in the field
     const away = offlineName(useSessions.getState().machines, message);
     if (away !== null) {
@@ -85,30 +98,56 @@ function watch() {
     if (socket.bufferedAmount < unsent) movedAt = now;
     unsent = socket.bufferedAmount;
     if (now - Math.max(since, movedAt) > patience) cut?.();
+    showUnsent();
   }, WATCH_MS);
 }
 
 let cut: (() => void) | undefined;
 
-function giveBack({ message, attachments = [] }: Held) {
+function giveBack({ boot, message, attachments = [] }: Held) {
   const state = useSessions.getState();
   if (message.t !== 'send') { state.toast('error', t.common.notices.notConfirmed); return; }
   const { sessionId, text } = message;
+  if (!state.sessions[sessionId]) {
+    state.fillDraft(LAUNCHER_DRAFT, text);
+    state.toast('error', t.common.notices.sessionGone);
+    return;
+  }
   useSessions.setState(({ returned }) => ({ returned: { ...returned, [sessionId]: [returned[sessionId], text].filter(Boolean).join('\n') } }));
   for (const item of attachments) {
     const preview = item.kind === 'image' ? `data:${item.upload.mediaType};base64,${item.upload.data}` : item.preview && URL.createObjectURL(item.file);
     fileArrived(sessionId, { ...item, preview } as typeof item);
   }
-  state.toast('error', t.common.notices.messageBack);
+  state.toast('error', boot === null ? t.common.notices.notAllowedBack : t.common.notices.messageBack);
+}
+
+function sendWaiting() {
+  if (!boot || !greeted || socket?.readyState !== WebSocket.OPEN) return;
+  const { sessions, machines, scope } = useSessions.getState();
+  for (const waiting of heldMessages.waiting()) {
+    const { mid, message } = waiting;
+    if (offlineName(machines, message) !== null) continue;
+    const machine = machines[namedMachine(message) ?? ''];
+    if (!sessions[message.sessionId] || !can(scope, message.t, machine?.scope)) {
+      if (heldMessages.withdraw(mid)) giveBack(waiting);
+      continue;
+    }
+    heldMessages.leaves(mid, boot, Date.now());
+    socket.send(JSON.stringify({ ...message, mid }));
+    watch();
+  }
+  showUnsent();
 }
 
 function settleHeld(now: string | undefined) {
   boot = now;
   if (!boot) return;
+  greeted = true;
   const { again, lost } = heldMessages.reconnected(boot, Date.now());
   for (const { mid, message } of again) socket?.send(JSON.stringify({ ...message, mid }));
   if (again.length) watch();
   lost.forEach(giveBack);
+  sendWaiting();
 }
 
 /** Why the WebSocket closed: the bridge is down, this browser has no valid cookie, or neither (a passing failure). */
@@ -131,11 +170,14 @@ const relink = (reason?: 'key') => location.replace(reason ? `/link?reason=${rea
 
 export function connect() {
   useSessions.setState({ send });
+  showUnsent();
+  window.addEventListener('storage', ({ key }) => { if (key === HELD_STORAGE) showUnsent(); });
   const retry = async () => {
     attempts++;
     const connection = await diagnose();
     if (connection === 'unpaired' && onPhoneAddress()) { relink(); return; }
     useSessions.setState({ connection });
+    showUnsent();
     setTimeout(() => { void open(); }, Math.min(MAX_RETRY_MS, 300 * attempts));
   };
   const open = async () => {
@@ -149,6 +191,7 @@ export function connect() {
     }
     const ws = new WebSocket(`${device ? 'wss' : 'ws'}://${location.host}/ws${query}`);
     socket = ws;
+    greeted = false;
     [movedAt, unsent, patience] = [Date.now(), 0, patienceFor(0)];
     cut = () => {
       ws.onmessage = ws.onclose = null;
@@ -196,7 +239,7 @@ function flush() {
 }
 
 function receive(message: ServerMessage) {
-  if (message.t === 'took') { heldMessages.took(message.mid); return; }
+  if (message.t === 'took') { heldMessages.took(message.mid); showUnsent(); return; }
   if (message.t === 'hello' && message.build !== 'dev') {
     // the UI was rebuilt since this tab was opened: reload to get the matching code
     if (build && build !== message.build) { location.reload(); return; }
@@ -211,6 +254,7 @@ function receive(message: ServerMessage) {
   else if (message.t === 'devServers' || message.t === 'projectCommands') useDevServers.getState().receive(message);
   else useSessions.getState().receive(message);
   if (message.t === 'hello') settleHeld(message.boot);
+  if (message.t === 'machine' || message.t === 'machines') sendWaiting();
   // its notifications (lib/push.ts): the subscription its browser holds and the server's kept in step, a tap on one followed
   if (message.t === 'hello' && message.device?.push) {
     if (!followingClicks) { followingClicks = true; followNotificationClicks(); }

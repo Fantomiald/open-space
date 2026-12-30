@@ -39,7 +39,7 @@ mod tests {
     }
 
     fn ask(text: &str) -> Event {
-        Event::Start { text: text.into(), images: None, files: None, handoff: false, quiet: false, sender: None }
+        Event::Start { text: text.into(), images: None, files: None, handoff: false, quiet: false, sender: None, steered: false }
     }
 
     fn say(text: &str) -> Event {

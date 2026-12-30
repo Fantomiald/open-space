@@ -5,8 +5,10 @@ use std::rc::Rc;
 
 use shared::types::{BranchNews, BranchRow, CleanedBranch, FolderRepo, Num};
 
-use super::is_busy;
-use crate::git::worktrees::{drop_branch, folder_repo, list_branches};
+use tokio::task::spawn_local;
+
+use super::{check_free, is_busy};
+use crate::git::worktrees::{branch_status, check_on_branch, drop_branch, folder_repo, list_branches};
 use crate::i18n::st;
 use crate::sessions::manager::SessionManager;
 use crate::sessions::session::Session;
@@ -21,7 +23,28 @@ impl SessionManager {
         self.allowed(&repo.root)?;
         let rows = list_branches(Path::new(&repo.root)).await.unwrap_or_default();
         let merged = rows.iter().filter(|row| row.merged && !row.in_use && self.session_on(&repo.root, row).is_none()).count();
-        Some(FolderRepo { merged: Num(merged as f64), ..repo })
+        let project = self.project_defaults(Path::new(&repo.root));
+        Some(FolderRepo { merged: Num(merged as f64), project, ..repo })
+    }
+
+    /// A run done with nothing left in its worktree gives it back at once: a trigger that fires often would pile them up.
+    pub(super) fn tidy_run(&self, session: Rc<Session>) {
+        let Some(worktree) = session.snapshot().worktree.filter(|_| check_free(&session).is_ok()) else { return };
+        session.hold();
+        let manager = self.rc();
+        spawn_local(async move {
+            manager.stop_setup(&worktree.root).await;
+            let root = Path::new(&worktree.root);
+            // what HEAD holds is only what the branch does while it is on it
+            let on_branch = check_on_branch(root, &worktree.branch).await.is_ok();
+            let status = branch_status(root, &worktree.base).await;
+            let is_empty = on_branch && status.is_ok_and(|status| status.ahead.0 == 0.0 && status.dirty.0 == 0.0 && status.local_files.is_empty());
+            if is_empty && let Err(error) = manager.move_out(&session, BranchNews::Cleaned).await {
+                manager.deps.log(&format!("cannot tidy the worktree {}: {error}", worktree.root));
+            }
+            session.finish_preparing(true);
+            manager.refresh_branch(&session.id()).await;
+        });
     }
 
     /// The session working on a branch of the cleaning panel, if one does.

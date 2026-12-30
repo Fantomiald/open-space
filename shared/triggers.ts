@@ -21,6 +21,8 @@ export const SPAWNED_POLICIES = ['close', 'hide', 'keep'] as const;
 export type SpawnedPolicy = (typeof SPAWNED_POLICIES)[number];
 export const DEFAULT_SPAWNED: SpawnedPolicy = 'close';
 export const UNSET_SPAWNED: SpawnedPolicy = 'keep';
+export const RUN_PLACES = ['new', 'worktree', 'same'] as const;
+export type RunPlace = (typeof RUN_PLACES)[number];
 export const spawnedPolicyOf = (value: unknown): SpawnedPolicy | null => SPAWNED_POLICIES.find((known) => known === value) ?? null;
 
 /** What the user (or an agent, through the MCP server) says of a trigger. */
@@ -71,6 +73,8 @@ export interface TriggerInput {
   team: string;
   /** a webhook trigger's runs that work at once, 1 to MAX_HOOK_RUNS; absent: DEFAULT_HOOK_RUNS. A cron trigger has one. */
   atOnce?: number;
+  /** where each run works: a session of its own in the folder (absent), one in a worktree of its own, or always the same session */
+  runIn?: Exclude<RunPlace, 'new'>;
   /** the bots (shared/messengers.ts) told what its runs wait for, the files they send, and with `notifyDone` when they finish */
   messengers: string[];
   notifyDone: boolean;
@@ -177,7 +181,7 @@ export const KEPT_VERSIONS = 10;
 export const KEPT_DELETED = 10;
 
 /** The fields a trigger may leave out (absent: the default), compared like the others. */
-const OPTIONAL_FIELDS: (keyof TriggerInput)[] = ['provider', 'script', 'atOnce'];
+const OPTIONAL_FIELDS: (keyof TriggerInput)[] = ['provider', 'script', 'atOnce', 'runIn'];
 
 /** The fields of two versions that differ, `enabled` aside (turning a trigger on or off is no new version). */
 export function changedFields(before: TriggerInput, after: TriggerInput): (keyof TriggerInput)[] {
@@ -364,6 +368,7 @@ export function parseTriggerInput(raw: unknown, base: TriggerInput = DEFAULT_TRI
   const script = scriptOf(raw.script, base.script);
   if (script === null) return { error: 'script' };
   const atOnce = atOnceOf(raw.atOnce, base.atOnce);
+  const place = RUN_PLACES.find((known) => known === raw.runIn) ?? base.runIn ?? 'new';
   const input: TriggerInput = {
     name: text('name', base.name, MAX_TRIGGER_NAME),
     cwd: text('cwd', base.cwd, 1000),
@@ -393,6 +398,7 @@ export function parseTriggerInput(raw: unknown, base: TriggerInput = DEFAULT_TRI
     ...(provider ? { provider } : {}),
     ...(script ? { script } : {}),
     ...(atOnce ? { atOnce } : {}),
+    ...(place !== 'new' ? { runIn: place } : {}),
   };
   if (!input.name) return { error: 'name' };
   if (!input.cwd && !input.team) return { error: 'folder' };
