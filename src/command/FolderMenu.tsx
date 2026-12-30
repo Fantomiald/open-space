@@ -6,7 +6,7 @@ import { CheckIcon, ChevronDownIcon, FolderIcon, SearchIcon } from './Icons.tsx'
 import { followInTopLayer } from './top-layer.ts';
 import { useDismiss } from './useDismiss.ts';
 
-export function useMenuUnder(open: boolean, button: RefObject<HTMLElement | null>, menu: RefObject<HTMLElement | null>) {
+export function useMenuUnder(open: boolean, button: RefObject<HTMLElement | null>, menu: RefObject<HTMLElement | null>, leastUnder = Infinity) {
   useLayoutEffect(() => {
     const element = menu.current, anchor = button.current;
     if (!open || !element || !anchor) return;
@@ -15,13 +15,13 @@ export function useMenuUnder(open: boolean, button: RefObject<HTMLElement | null
       const box = anchor.getBoundingClientRect();
       const below = screen.clientHeight - box.bottom - 2 * gap, above = box.top - 2 * gap;
       element.style.removeProperty('--menu-max');
-      const under = element.scrollHeight <= below || below >= above;
+      const under = element.scrollHeight <= below || below >= Math.min(above, leastUnder);
       element.style.setProperty('--menu-max', `${Math.max(0, Math.floor(under ? below : above))}px`);
       element.style.setProperty('--menu-top', under ? `${Math.round(box.bottom + gap)}px` : 'auto');
       element.style.setProperty('--menu-bottom', under ? 'auto' : `${Math.round(screen.clientHeight - box.top + gap)}px`);
       element.style.setProperty('--menu-left', `${Math.round(Math.max(gap, Math.min(box.left, screen.clientWidth - element.offsetWidth - gap)))}px`);
     });
-  }, [open, button, menu]);
+  }, [open, button, menu, leastUnder]);
 }
 
 interface Option { key: string; path: string; label: string; hint: string; icon: 'folder' | 'default' }

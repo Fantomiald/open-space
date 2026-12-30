@@ -3,17 +3,25 @@ import { plural } from '../index.ts';
 /** Sessions on a branch of their own: the launcher's line, the pill, the cards of the thread, switching off, the cleaning panel. */
 export const branches = {
   launcher: {
-    title: 'Isoler sur une branche',
     /** who already works in the main checkout: the latest, and how many others */
     busy: (first: string, others: number, folder: string) => (others ? `${first} et ${plural(others, 'autre', 'autres')} travaillent déjà dans ${folder}.` : `${first} travaille déjà dans ${folder}.`),
-    alone: 'Un worktree dédié: sa propre branche, sans toucher aux fichiers des autres sessions.',
-    /** who starts on which branch from which base, in pieces around the names in monospace */
-    startsOn: (name: string | null) => `${name ?? 'La session'} part sur`,
-    from: ', depuis',
-    change: 'Changer',
-    changeTitle: 'Partir d’une autre branche',
+    place: 'Où travaille la session',
+    here: 'Sur tes fichiers',
+    hereHint: 'Modifiés directement, sur',
+    copy: 'Dans une copie à part',
+    copied: 'Copie à part',
+    copyHint: 'Tes fichiers ne bougent pas',
+    leads: { branch: 'depuis', copy: 'dans', pull: 'sur la PR' },
+    otherStart: 'Une autre branche, une PR, une issue',
+    already: 'Une copie qui existe déjà',
     base: 'Partir de',
-    dirty: (count: number, folder: string) => (count === 1 ? `Le fichier non commité de ${folder} reste dans ${folder}.` : `Les ${count} fichiers non commités de ${folder} restent dans ${folder}.`),
+    /** the menu of what a session can start from */
+    search: 'Branche, worktree, issue, PR ou son lien',
+    groups: { worktrees: 'Worktrees existants', branches: 'Branches', pulls: 'Pull requests', issues: 'Issues' },
+    remote: 'dépôt distant',
+    reading: 'Lecture du dépôt distant…',
+    none: 'Rien trouvé',
+    dirty: (count: number) => (count === 1 ? 'Sans ton fichier non commité' : `Sans tes ${count} fichiers non commités`),
     tidy: (count: number, repo: string) => `${count} branches fusionnées à nettoyer dans ${repo}.`,
     tidyAction: 'Nettoyer',
   },
@@ -25,6 +33,7 @@ export const branches = {
     isolatedTitle: 'Dans un worktree dédié',
   },
   pill: (branch: string, base: string) => `Branche ${branch}, depuis ${base}`,
+  settingUp: (branch: string) => `Branche ${branch}: le script de création tourne encore`,
   /** the room's name tag and the lists: the icon after the name */
   icon: (branch: string) => `Sur la branche ${branch}`,
   card: {

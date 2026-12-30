@@ -62,8 +62,6 @@ pub struct Tuning {
     pub active_model: String,
     pub cwd: String,
     pub machine: Option<String>,
-    /// a branch of its own, for a new session in a repository; none where it is not offered
-    pub isolated: Option<bool>,
     pub account: Option<AccountChoice>,
     pub provider: Option<ProviderChoice>,
     /// its button is an icon
@@ -124,21 +122,19 @@ pub enum Tuned {
     Change(TuneChange),
     Account(String),
     Provider(String),
-    Isolated(bool),
 }
 
 impl Tuned {
-    /// What the server is asked for a session of the list; a branch of its own is only for a new one.
-    pub fn message(self, session_id: &str) -> Option<ClientMessage> {
+    /// What the server is asked for a session of the list.
+    pub fn message(self, session_id: &str) -> ClientMessage {
         let session_id = session_id.to_owned();
-        Some(match self {
+        match self {
             Self::Change(TuneChange { model, effort, ultracode, fast_mode, permission_mode, options }) => {
                 ClientMessage::Tune { session_id, model, effort, ultracode, fast_mode, permission_mode, options }
             }
             Self::Account(account) => ClientMessage::SessionAccount { session_id, account },
             Self::Provider(to) => ClientMessage::SwitchProvider { session_id, to },
-            Self::Isolated(_) => return None,
-        })
+        }
     }
 }
 
@@ -179,9 +175,7 @@ pub fn session_tune_menu(app: &Snowkite, key: &str, session_id: &str, compact: b
     };
     let id = session_id.to_owned();
     tune_menu(app, key, tuning, move |app, tuned, tx| {
-        if let Some(message) = tuned.message(&id) {
-            app.act(tx, |desk| desk.send(&message));
-        }
+        app.act(tx, |desk| desk.send(&tuned.message(&id)));
     })
 }
 
@@ -410,6 +404,9 @@ fn chip(tuning: &Tuning, read: &Read, open: bool, theme: &Theme) -> El {
 const MARK: TextStyle = TextStyle::new(sizes::TEXT_2XS, sizes::MEDIUM).lh(sizes::TEXT_2XS * sizes::LEADING);
 const WIDTH: f32 = 336.0;
 const LIST_WIDTH: f32 = 304.0;
+
+/// Longer than this, what a choice is for goes under its name, in full.
+const SHORT_HINT: usize = 24;
 /// from a row to the edge of the panel
 const INSET: f32 = 4.0;
 
@@ -440,7 +437,7 @@ pub(super) fn overlay(app: &Snowkite, open: &OpenTune, cx: &mut Cx<Snowkite>) ->
     }
     // what does not fit scrolls
     let main = col().w_full().min_h(0.0).shrink().padding(4.0).scroll(ScrollSpec::default()).children(settings(open, &tuning, &read, app));
-    panel = panel.child(main).children(tuning.ultracode.then(|| turning(theme, sizes::RADIUS_LG))).child(outside(&open.key));
+    panel = panel.child(main).children(tuning.ultracode.then(|| turning(theme, sizes::RADIUS_LG))).child(outside(&open.key, leave));
     let mut layer = vec![place(panel, "panel", words.title)];
     if let Some((title, rows)) = beside(open, &tuning, &read, app) {
         let from = row_key(&open.key, open.list.as_ref()?);
@@ -451,7 +448,7 @@ pub(super) fn overlay(app: &Snowkite, open: &OpenTune, cx: &mut Cx<Snowkite>) ->
 }
 
 /// Closes the panel at a press anywhere else, which goes to what it was made on.
-fn outside(key: &str) -> El {
+pub(super) fn outside(key: &str, leave: fn(&mut Snowkite, &mut Tx)) -> El {
     let inside = ["trigger", "panel", "list"].map(|name| format!("{key}-{name}"));
     el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden().on_any_press(move |_: &mut Snowkite, _, point, tx: &mut Tx| {
         let inside = inside.clone();
@@ -463,7 +460,7 @@ fn outside(key: &str) -> El {
     })
 }
 
-fn surface(theme: &Theme) -> El {
+pub(super) fn surface(theme: &Theme) -> El {
     let c = &theme.colors;
     theme.menu.iter().fold(col().radius(sizes::RADIUS_LG).fill(c.field).border(1.0, c.line), |ground, shadow| ground.box_shadow(*shadow))
 }
@@ -712,10 +709,6 @@ fn switches(key: &str, tuning: &Tuning, read: &Read, theme: &Theme) -> Vec<El> {
     let c = &theme.colors;
     let words = &t().composer.tune;
     let mut rows = vec![];
-    if let Some(isolated) = tuning.isolated {
-        let icon = Some((icons::branch(), c.accent));
-        rows.push(switch_row(format!("{key}-isolate"), t().branches.launcher.title, icon, isolated, theme, |app, on, tx| tell(app, tx, Tuned::Isolated(on))));
-    }
     for toggle in &read.toggles {
         let option = read.options[toggle.at].clone();
         let current = read.current(tuning, &option);
@@ -752,8 +745,13 @@ fn beside(open: &OpenTune, tuning: &Tuning, read: &Read, app: &Snowkite) -> Opti
     let scrolled = |rows: Vec<El>| col().w_full().min_h(0.0).shrink().gap(2.0).scroll(ScrollSpec::default()).children(rows);
     let pick = |id: String, name: &str, hint: &str, on: bool, tuned: Option<Tuned>| {
         let mark = on.then(|| icons::sized(icons::check(), sizes::ICON_SM).color(c.accent));
-        let hint = text(hint.to_owned()).font(sizes::SMALL).color(c.text_muted).truncate().shrink().min_w(0.0).a11y_hidden();
-        let body = line(id, on, c).child(text(name.to_owned()).font(sizes::SMALL).color(c.text).truncate().shrink().a11y_hidden()).child(el().grow(1.0)).child(hint).children(mark);
+        let said = text(hint.to_owned()).font(sizes::SMALL).color(c.text_muted).a11y_hidden();
+        let called = text(name.to_owned()).font(sizes::SMALL).color(c.text).truncate().shrink().a11y_hidden();
+        let body = if hint.chars().count() > SHORT_HINT {
+            line(id, on, c).child(col().grow(1.0).shrink().min_w(0.0).child(called).child(said.wrap().w_full())).children(mark)
+        } else {
+            line(id, on, c).child(called).child(el().grow(1.0)).child(said.nowrap()).children(mark)
+        };
         pressed(body, name, false, move |app, tx| choose(app, tx, tuned.clone())).role("radio").checked(on)
     };
     match open.list.as_ref()? {

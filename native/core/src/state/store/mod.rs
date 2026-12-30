@@ -10,7 +10,7 @@ use serde_json::json;
 use super::Effects;
 use crate::protocol::{
     AppUpdate, Aside, BranchRow, ClaudeDefaults, Conversation, CrewMember, DeviceScope, EditorChoice, FolderRepo, Logged, MachineLinking, Message, Mod, OwnDevice, Preferences,
-    RootSuggestion, Session, SlashCommand,
+    RootSuggestion, Session, SlashCommand, StartPoints,
 };
 use crate::rules::machines::machine_of;
 
@@ -114,6 +114,7 @@ pub struct Store {
     editors: Vec<EditorChoice>,
     root_suggestions: Option<Vec<RootSuggestion>>,
     folder_repos: BTreeMap<String, Option<FolderRepo>>,
+    start_points: BTreeMap<String, StartPoints>,
     conversations: Option<Conversations>,
     branches: BTreeMap<String, Branches>,
     device: Option<Box<OwnDevice>>,
@@ -240,6 +241,11 @@ impl Store {
     /// What a folder asked about is in git, by [`place_of`]: the inner none for one in no repository.
     pub fn folder_repo(&self, place: &str) -> Option<Option<&FolderRepo>> {
         self.folder_repos.get(place).map(Option::as_ref)
+    }
+
+    /// What else a session can start from in a folder's repository, by [`place_of`].
+    pub fn start_points(&self, place: &str) -> Option<&StartPoints> {
+        self.start_points.get(place)
     }
 
     pub fn conversations(&self) -> Option<&Conversations> {
@@ -524,6 +530,9 @@ impl Store {
             }
             Message::FolderInfo { cwd, repo, .. } => {
                 self.folder_repos.insert(place_of(machine, cwd), repo.clone());
+            }
+            Message::StartPoints { cwd, points, .. } => {
+                self.start_points.insert(place_of(machine, cwd), points.clone());
             }
             Message::Branches { cwd, root, branches, failed, .. } => {
                 let found = Branches { root: root.clone(), rows: branches.clone(), failed: failed.clone().unwrap_or_default() };

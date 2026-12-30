@@ -373,6 +373,10 @@ export interface WorktreeInfo {
   canPr?: boolean;
   /** the folder and branch are a Claude Desktop session's: removing them here takes them from Desktop too, which the page says first */
   borrowed?: true;
+  /** the folder was the user's before the session worked in it: switching the session off, or merging, leaves it */
+  own?: true;
+  /** the project's setup script still runs in it */
+  settingUp?: true;
   /**
    * a merge under way: asked of the session (it squashes, catches up, settles the conflicts), then checked and done by
    * Snowkite at the end of its turn (`retried`: asked again once because the base moved meanwhile), or failed;
@@ -424,6 +428,23 @@ export interface FolderRepo {
   dirty: number;
   /** branches with nothing left to merge, still lying around: the launcher reminds to tidy them from 3 on */
   merged: number;
+}
+
+/** An open pull request or issue of a repository, on its forge. */
+export interface StartItem { number: number; title: string; url: string; author: string }
+
+/** What a new session can start from besides the branches here, read when the user looks (the forge is asked). */
+export interface StartPoints {
+  /** the worktrees already there that no session nor program uses */
+  worktrees: { folder: string; branch: string }[];
+  /** the branches only the remote has */
+  remote: string[];
+  pulls: StartItem[];
+  issues: StartItem[];
+  /** the repository on its forge, "acme/web"; absent on none */
+  repo?: string;
+  /** why the forge could not be read */
+  why?: string;
 }
 
 /** When the launcher offers to isolate a session: when another session works in the folder already, always, or never. */
@@ -782,8 +803,11 @@ export interface SessionOptions {
   trust?: 'folder' | 'restricted';
   /** a Claude Code conversation already on disk to go on with (see Conversation), instead of a new one */
   resumeId?: string;
-  /** on a branch of its own, from `base` (the main checkout's branch when left out), in a worktree of the folder's repository */
-  isolate?: { base?: string };
+  /**
+   * on a branch of its own, in a worktree of the folder's repository: from `base` (a branch here or of the remote; the
+   * main checkout's when left out), in a `worktree` already there, or on the branch of a pull request (`pull`, its number)
+   */
+  isolate?: { base?: string; worktree?: string; pull?: number };
   /** the Claude account it runs on; absent: Preferences.defaultAccount */
   account?: string;
   agent?: string;
@@ -1205,6 +1229,8 @@ export type ClientMessage =
   | { t: 'forget'; sessionId: string; branch?: 'merge' | 'keep' | 'discard' }
   /** what a folder is in git, for the launcher (answered with `folderInfo`) */
   | { t: 'folderInfo'; cwd: string; machine?: string }
+  /** what else a session can start from in that folder's repository (answered with `startPoints`) */
+  | { t: 'startPoints'; cwd: string; machine?: string }
   /**
    * an isolated session's branch: merge it into its base (asked of the session, then checked), open a pull request
    * (asked of the session), throw it away, look at it again, or put a failed merge aside
@@ -1514,6 +1540,7 @@ type OwnMessage =
   | { t: 'conversations'; cwd: string; query?: string; conversations: Conversation[] }
   /** `repo` null: not in a git repository */
   | { t: 'folderInfo'; cwd: string; repo: FolderRepo | null }
+  | { t: 'startPoints'; cwd: string; points: StartPoints }
   /** the branches of a repository (`root`, its main checkout), for the folder asked; `failed`: what went wrong while cleaning */
   | { t: 'branches'; cwd: string; root: string; branches: BranchRow[]; failed?: string[] }
   | { t: 'session'; session: SessionInfo }

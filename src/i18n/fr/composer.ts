@@ -141,6 +141,7 @@ export const composer = {
     leaveTicket: 'Retirer le ticket',
     label: 'Nouvelle session',
     close: 'Fermer (Échap)',
+    folderOn: (folder: string, branch: string) => `${folder}, sur ${branch}`,
     replaces: (name: string) => `Six fenêtres ouvertes: la nouvelle session prendra la place de ${name}.`,
     conversation: 'Conversation',
     newConversation: 'Nouvelle conversation',

@@ -3,14 +3,15 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rune::time::LocalTime;
-use snowkite_core::protocol::{Conversation, FolderRepo, Isolation, LibraryAgent, MachineState, Preferences, Session, SessionExtras, SessionOptions, Team, WorkerSignIn};
+use snowkite_core::protocol::{Conversation, FolderRepo, LibraryAgent, MachineState, Preferences, Session, SessionExtras, SessionOptions, Team, WorkerSignIn};
 use snowkite_core::rules::folders::default_folder;
 use snowkite_core::rules::providers::{Capability, agent_clis, new_session_provider, provider_can};
 use snowkite_core::state::list::labels;
 use snowkite_core::state::list::machines::{on_computer, project_folder, reach_of, start_state};
 use snowkite_core::state::list::projects::{active_project, projects_of};
 use snowkite_core::state::list::queue::agent_on;
-use snowkite_core::state::list::worktrees::{Isolation as Offer, isolation_offer, occupants};
+use snowkite_core::state::list::starts::{StartFrom, isolation_of};
+use snowkite_core::state::list::worktrees::{occupants, starts_isolated};
 use snowkite_core::state::store::drafts::LAUNCHER_DRAFT;
 use snowkite_core::state::store::machines::{Home, Machine, place_of};
 use snowkite_core::state::thread::quotes::with_quotes;
@@ -43,7 +44,6 @@ pub(super) struct Choice<'a> {
     pub repo: Option<&'a FolderRepo>,
     /// the sessions that work in its main checkout
     pub taken: Vec<&'a Session>,
-    pub offer: Offer,
     pub can_isolate: bool,
     pub isolated: bool,
 }
@@ -81,10 +81,10 @@ impl<'a> Choice<'a> {
         let repo = store.folder_repo(&place).flatten();
         let taken = repo.map_or_else(Vec::new, |repo| occupants(on_computer(store.sessions(), machine), &repo.root, None));
         let isolate = preferences.and_then(|preferences| preferences.isolate.clone()).unwrap_or_default();
-        let offer = isolation_offer(&isolate, repo, taken.len());
         let can_isolate = chosen.resume.is_none() && team.is_none() && repo.is_some_and(|repo| !repo.branch.is_empty());
-        let isolated = can_isolate && chosen.isolated.as_ref().filter(|(of, _)| *of == place).map_or(offer.checked, |(_, isolated)| *isolated);
-        Self { app, own, machine, away, team, agent, start_folder, cwd, query: own.find.text.trim(), provider, repo, taken, offer, can_isolate, isolated }
+        let isolated =
+            can_isolate && chosen.isolated.as_ref().filter(|(of, _)| *of == place).map_or_else(|| starts_isolated(&isolate, repo, taken.len()), |(_, isolated)| *isolated);
+        Self { app, own, machine, away, team, agent, start_folder, cwd, query: own.find.text.trim(), provider, repo, taken, can_isolate, isolated }
     }
 
     fn home(&self) -> &'a Home {
@@ -136,11 +136,6 @@ impl<'a> Choice<'a> {
         (found.cwd == self.place() && found.query == self.query).then_some(found.list.as_slice())
     }
 
-    /// What is typed, for the name of its branch.
-    pub fn text(&self) -> &'a str {
-        &self.own.edit.text
-    }
-
     /// What is typed then what it quotes, as it is sent: a session is named after its first words.
     pub fn message(&self) -> String {
         with_quotes(self.own.edit.text.trim(), self.app.state.thread.quotes.of(LAUNCHER_DRAFT), true, &self.app.message_box.pictures(LAUNCHER_DRAFT))
@@ -189,11 +184,17 @@ impl<'a> Choice<'a> {
         }
     }
 
+    /// What a session of its own starts from, when something was picked for this folder.
+    pub fn from(&self) -> Option<&'a StartFrom> {
+        self.own.chosen.from.as_ref().filter(|(of, _)| *of == self.place()).map(|(_, from)| from)
+    }
+
     /// The branch a session of its own starts from.
     pub fn base(&self) -> &'a str {
-        let Some(repo) = self.repo else { return "" };
-        let picked = self.own.chosen.base.as_ref().filter(|(of, branch)| *of == self.place() && repo.branches.contains(branch));
-        picked.map_or(repo.branch.as_str(), |(_, branch)| branch.as_str())
+        match self.from() {
+            Some(StartFrom::Branch(branch)) => branch,
+            _ => self.repo.map_or("", |repo| repo.branch.as_str()),
+        }
     }
 
     pub fn account(&self) -> String {
@@ -217,7 +218,6 @@ impl<'a> Choice<'a> {
             permission_mode: chosen.settings.mode.clone(),
             cwd: self.cwd.clone(),
             machine: self.machine.map(str::to_owned),
-            isolated: (self.can_isolate && !self.offer.shown && !self.isolated).then_some(false),
             account: self.machine.is_none().then(|| AccountChoice { id: self.account(), started: false }),
             provider: (!self.resuming() && !is_limited(&self.app.state.store)).then(|| ProviderChoice { value: self.provider.clone(), ..ProviderChoice::default() }),
             ..Tuning::default()
@@ -233,9 +233,8 @@ impl<'a> Choice<'a> {
     pub fn options(&self) -> SessionOptions {
         let chosen = &self.own.chosen;
         let text = self.message();
-        let base = self.base();
         let branch = self.repo.map_or("", |repo| repo.branch.as_str());
-        let isolate = self.isolated.then(|| Isolation { base: (!base.is_empty() && base != branch).then(|| base.to_owned()) });
+        let isolate = self.isolated.then(|| isolation_of(self.from(), branch));
         let mut extras = SessionExtras {
             model: Some(chosen.settings.model.clone()),
             effort: chosen.settings.effort.clone().filter(|_| self.can(Capability::Effort)),

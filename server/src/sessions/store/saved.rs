@@ -453,7 +453,19 @@ fn parse_worktree(raw: &Value) -> Option<WorktreeInfo> {
         };
         MergeState::Failed { problem, then_off: merge["thenOff"] == true }
     });
-    Some(WorktreeInfo { branch, base, root, main_root, home, status, can_pr: set(&raw["canPr"]), borrowed: raw["borrowed"] == true, merge })
+    Some(WorktreeInfo {
+        branch,
+        base,
+        root,
+        main_root,
+        home,
+        status,
+        can_pr: set(&raw["canPr"]),
+        borrowed: raw["borrowed"] == true,
+        own: raw["own"] == true,
+        setting_up: false,
+        merge,
+    })
 }
 
 /// Who handed a thread over and from which event.

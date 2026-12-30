@@ -3881,6 +3881,7 @@ pub struct ComposerLauncher {
     pub leave_ticket: &'static str,
     pub label: &'static str,
     pub close: &'static str,
+    pub folder_on: fn(&str, &str) -> String,
     pub replaces: fn(&str) -> String,
     pub conversation: &'static str,
     pub new_conversation: &'static str,
@@ -8378,6 +8379,7 @@ pub struct Automata {
     pub title: &'static str,
     pub tabs: AutomataTabs,
     pub spawned: AutomataSpawned,
+    pub run_in: AutomataRunIn,
     pub board: AutomataBoard,
     pub room: AutomataRoom,
     pub triggers: AutomataTriggers,
@@ -8427,6 +8429,48 @@ impl AutomataSpawnedOptions {
             "close" => Some(self.close),
             "hide" => Some(self.hide),
             "keep" => Some(self.keep),
+            _ => None,
+        }
+    }
+}
+
+pub struct AutomataRunIn {
+    pub title: &'static str,
+    pub options: AutomataRunInOptions,
+    pub hints: AutomataRunInHints,
+}
+
+pub struct AutomataRunInOptions {
+    pub new: &'static str,
+    pub worktree: &'static str,
+    pub same: &'static str,
+}
+
+impl AutomataRunInOptions {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "new" => Some(self.new),
+            "worktree" => Some(self.worktree),
+            "same" => Some(self.same),
+            _ => None,
+        }
+    }
+}
+
+pub struct AutomataRunInHints {
+    pub new: &'static str,
+    pub worktree: &'static str,
+    pub same: &'static str,
+}
+
+impl AutomataRunInHints {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "new" => Some(self.new),
+            "worktree" => Some(self.worktree),
+            "same" => Some(self.same),
             _ => None,
         }
     }
@@ -10007,6 +10051,7 @@ pub struct Branches {
     pub launcher: BranchesLauncher,
     pub tune: BranchesTune,
     pub pill: fn(&str, &str) -> String,
+    pub setting_up: fn(&str) -> String,
     pub icon: fn(&str) -> String,
     pub card: BranchesCard,
     pub local_files: fn(&str) -> String,
@@ -10015,17 +10060,63 @@ pub struct Branches {
 }
 
 pub struct BranchesLauncher {
-    pub title: &'static str,
     pub busy: fn(&str, f64, &str) -> String,
-    pub alone: &'static str,
-    pub starts_on: fn(Option<&str>) -> String,
-    pub from: &'static str,
-    pub change: &'static str,
-    pub change_title: &'static str,
+    pub place: &'static str,
+    pub here: &'static str,
+    pub here_hint: &'static str,
+    pub copy: &'static str,
+    pub copied: &'static str,
+    pub copy_hint: &'static str,
+    pub leads: BranchesLauncherLeads,
+    pub other_start: &'static str,
+    pub already: &'static str,
     pub base: &'static str,
-    pub dirty: fn(f64, &str) -> String,
+    pub search: &'static str,
+    pub groups: BranchesLauncherGroups,
+    pub remote: &'static str,
+    pub reading: &'static str,
+    pub none: &'static str,
+    pub dirty: fn(f64) -> String,
     pub tidy: fn(f64, &str) -> String,
     pub tidy_action: &'static str,
+}
+
+pub struct BranchesLauncherLeads {
+    pub branch: &'static str,
+    pub copy: &'static str,
+    pub pull: &'static str,
+}
+
+impl BranchesLauncherLeads {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "branch" => Some(self.branch),
+            "copy" => Some(self.copy),
+            "pull" => Some(self.pull),
+            _ => None,
+        }
+    }
+}
+
+pub struct BranchesLauncherGroups {
+    pub worktrees: &'static str,
+    pub branches: &'static str,
+    pub pulls: &'static str,
+    pub issues: &'static str,
+}
+
+impl BranchesLauncherGroups {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "worktrees" => Some(self.worktrees),
+            "branches" => Some(self.branches),
+            "pulls" => Some(self.pulls),
+            "issues" => Some(self.issues),
+            _ => None,
+        }
+    }
 }
 
 pub struct BranchesTune {

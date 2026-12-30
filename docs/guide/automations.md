@@ -46,6 +46,14 @@ Anything not covered by the mode or the rules waits for your go, in Snowkite, on
 
 The folder must have been approved once if its settings run code (hooks, MCP servers). Nobody is there to answer that question when a trigger fires, so the run fails until you open a session in that folder from Snowkite and approve it.
 
+## Where each run works
+
+**Session of each run**, on the trigger, says where its runs work:
+
+- **New** (the default): a session of its own, in the folder.
+- **Worktree**: a session on a branch of its own. When the run says it is done, the worktree is removed if it holds nothing; else its branch waits for you like any other. The folder must be in a git repository.
+- **Same**: the session of the last run goes on, with its conversation, one run at a time. Its caps start afresh at each run. If you switched it off, or changed the trigger's folder, agent, role or rights, the next run opens a new one.
+
 ## Cron triggers
 
 Snowkite checks the schedules every 20 seconds and starts each matching trigger once per minute. One run at a time: while the previous run works or waits for your go, the next start is skipped. A run you start yourself (**Run now**, `/run` on Telegram) always starts, beside the one still at work; the schedule then waits until both are done. A run that only waits for your answer to its question does not hold the trigger: the next one starts, and your answer still reaches the run that asked (one such run at a time).

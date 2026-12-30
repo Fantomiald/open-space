@@ -130,6 +130,10 @@
 .cp-app[data-mode][data-view] .cp-autos .cp-autos__group .cp-prefs__row-control :is(input:not([type='checkbox']), select) { width: 100%; height: 2rem; min-width: 0; }
 .cp-app[data-mode][data-view] .cp-autos .cp-autos__group .cp-prefs__row-control textarea { width: 100%; min-width: 0; }
 .cp-app[data-mode][data-view] .cp-autos .cp-autos__group .cp-prefs__row-control .cp-segmented { max-width: none; }
+@media (max-width: 40rem) {
+  .cp-app[data-mode][data-view] .cp-autos .cp-autos__group .cp-prefs__row:has(> .cp-prefs__row-control > .cp-segmented) { grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
+  .cp-app[data-mode][data-view] .cp-autos .cp-autos__group .cp-prefs__row-control:has(> .cp-segmented) { max-width: none; }
+}
 .cp-autos__versions ul, .cp-autos__deleted ul { margin: 0; padding: 0; list-style: none; display: grid; }
 .cp-autos__versions li { display: flex; align-items: flex-start; gap: 1rem; padding: 0.75rem 0; box-shadow: inset 0 -1px 0 var(--tint-1); }
 .cp-autos__versions li:last-child { box-shadow: none; }

@@ -114,6 +114,7 @@ impl SessionManager {
                 workers: None,
                 trusted: TrustedFolders::new(data_dir.join("trusted-folders.json")),
                 conversation_tags: ConversationTags::new(data_dir.join("conversation-tags.json")),
+                setups: HashMap::new(),
             }),
             deps,
             this: this.clone(),
@@ -427,6 +428,7 @@ impl SessionManager {
             self.close_aside(&id);
         }
         self.note_cut();
+        self.stop_setups().await;
         let sessions = self.all();
         join_all(sessions.iter().map(|session| session.shutdown())).await;
         // the stops above asked for a save: this one is it

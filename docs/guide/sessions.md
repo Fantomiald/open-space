@@ -16,6 +16,17 @@ Each session is one process of its agent (`claude -p` for Claude Code, an ACP co
 | `closed` | You closed it. It can be resumed. |
 | `error` | The process died abnormally, or could not start. |
 
+## Where a session starts
+
+In the launcher, the button beside the folder says where the session works. **On your files**: it edits them directly. **In a separate copy**: it gets its own branch, in a worktree, and your files don't change. The last line of the menu (**From main**) says what the copy starts from:
+
+- a **branch**, of this computer or of the remote. With GitHub or GitLab on in the settings, it is fetched first, so the session starts from its latest commits;
+- an **existing worktree** that no session uses. If you made it yourself, it stays as it is once the session is off;
+- a **pull request**, by its title, number or address. The session works on its branch and its pushes go back to it. When it comes from a fork, its hooks and MCP servers do not run, and your `.env` files, the dependencies and the setup script are left out;
+- an **issue**, which gives the session its first message and names its branch.
+
+The project's setup script (**Settings > Worktrees**) runs while the session already works. An icon turns on its branch, at the top of the session, until the end, and the thread says how it went.
+
 ## Interrupt, Rest, Switch off
 
 The session menu offers three ways to stop.

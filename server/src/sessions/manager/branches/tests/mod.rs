@@ -8,20 +8,23 @@ mod leftovers;
 mod local_files;
 mod safety;
 mod session;
+mod starts;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
 use std::time::Duration;
 
+use futures_util::future::LocalBoxFuture;
 use serde_json::{Value, json};
-use shared::types::{OfficeEvent, OwnMessage, ServerMessage, SessionInfo, WorktreeInfo};
+use shared::types::{GitRemote, OfficeEvent, OwnMessage, ServerMessage, SessionInfo, WorktreeInfo};
 use tempfile::TempDir;
 
 use crate::base::config::{Config, load_config};
 use crate::base::environment::Environment;
 use crate::claude::process::{ProcessFactory, ProcessHandle, ProcessHandlers};
+use crate::git::worktrees::starts::PullStart;
 use crate::scripts::shell::{Shell, ShellRunner};
 use crate::sessions::manager::{ManagerDeps, SessionManager, Started, WorktreeChoices};
 pub(super) use crate::sessions::session::core::tests::local;
@@ -41,6 +44,10 @@ pub(super) struct Deps {
     pub before_removal: RefCell<Option<Removal>>,
     pub choices: RefCell<WorktreeChoices>,
     pub agents: RefCell<Option<PathBuf>>,
+    /// the forge of the remotes is on
+    pub fetches: Cell<bool>,
+    pub pull: RefCell<Option<PullStart>>,
+    pub linked: RefCell<Vec<String>>,
 }
 
 impl ManagerDeps for Deps {
@@ -69,6 +76,16 @@ impl ManagerDeps for Deps {
     }
     fn agents_folder(&self) -> Option<PathBuf> {
         self.agents.borrow().clone()
+    }
+    fn may_fetch(&self, _remote: Option<&GitRemote>) -> bool {
+        self.fetches.get()
+    }
+    fn pull_start(&self, _main_root: PathBuf, _number: f64) -> LocalBoxFuture<'static, Result<PullStart, String>> {
+        let pull = self.pull.borrow().clone();
+        Box::pin(async move { pull.ok_or_else(|| "no such pull request".to_owned()) })
+    }
+    fn link_pull(&self, _session_id: &str, url: &str) {
+        self.linked.borrow_mut().push(url.to_owned());
     }
     fn run_shell(&self) -> Option<Rc<dyn ShellRunner>> {
         let env = [("PATH", "/usr/bin:/bin"), ("SHELL", "/bin/sh")].map(|(name, value)| (name.to_owned(), value.to_owned()));
@@ -167,6 +184,9 @@ impl World {
             before_removal: RefCell::default(),
             choices: RefCell::default(),
             agents: RefCell::default(),
+            fetches: Cell::default(),
+            pull: RefCell::default(),
+            linked: RefCell::default(),
         });
         let manager = SessionManager::new(deps.clone());
         manager.init().await.expect("the list is read");

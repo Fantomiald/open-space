@@ -172,6 +172,11 @@ pub enum ClientMessage {
         #[serde(skip_serializing_if = "Option::is_none")]
         machine: Option<String>,
     },
+    StartPoints {
+        cwd: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        machine: Option<String>,
+    },
     Branch {
         session_id: String,
         action: BranchAction,
@@ -1000,6 +1005,10 @@ pub enum OwnMessage {
     FolderInfo {
         cwd: String,
         repo: Option<FolderRepo>,
+    },
+    StartPoints {
+        cwd: String,
+        points: StartPoints,
     },
     Branches {
         cwd: String,

@@ -526,6 +526,13 @@ impl Session {
         inner.cap_timer = Some(timer);
     }
 
+    /// The caps of the run before are over, reached or not.
+    pub fn lift_caps(&self) {
+        let mut inner = self.set();
+        inner.cap_timer = None;
+        inner.capped = false;
+    }
+
     /// The caps of a run found again after a restart.
     pub fn restore_caps(&self, caps: Caps, left: f64) {
         {
@@ -550,6 +557,19 @@ impl Session {
             return;
         }
         inner.cap_left = (inner.cap_deadline - now).max(0.0);
+    }
+
+    /// A run that cannot start its work: nobody is there to see it wait.
+    pub(crate) fn fail_run(&self, why: &str) {
+        if self.get().info.trigger.is_none() {
+            return;
+        }
+        {
+            let mut inner = self.set();
+            inner.info.error = Some(why.to_owned());
+            inner.info.run_end = Some(RunEnd::Errored);
+        }
+        self.publish();
     }
 
     /// Past a cap: closed, with its workers, and the thread says which.

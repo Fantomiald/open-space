@@ -8,6 +8,7 @@ mod queue;
 mod recap;
 mod search;
 mod settings_index;
+mod starts;
 mod status;
 mod worktrees;
 

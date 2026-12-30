@@ -2,17 +2,16 @@
 //! removed once old enough.
 
 use std::path::Path;
-use std::rc::Rc;
 use std::time::Duration;
 
-use shared::types::{CleanedBranch, Num, OfficeEvent, ProjectCommand, ProjectScripts, WorktreeInfo};
+use shared::types::{CleanedBranch, Num, ProjectCommand, ProjectScripts, WorktreeInfo};
+use tokio::sync::watch;
 
-use crate::git::worktrees::{check_on_branch, is_absorbed, list_branches, project_of, worktree_made_at};
+use crate::git::worktrees::{check_on_branch, is_absorbed, is_from_fork, list_branches, project_of, worktree_made_at};
 use crate::i18n::st;
 use crate::scripts::project::commands_of;
 use crate::scripts::shell::ShellOptions;
 use crate::sessions::manager::SessionManager;
-use crate::sessions::session::Session;
 
 /// One of the project's two commands.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -21,8 +20,8 @@ pub(super) enum Script {
     Archive,
 }
 
-/// Installing a project's dependencies may take a while; putting one away should not.
-const SETUP_LIMIT: Duration = Duration::from_secs(15 * 60);
+/// Installing a project's dependencies may take a while, and holds nothing back; putting one away should not.
+const SETUP_LIMIT: Duration = Duration::from_secs(2 * 60 * 60);
 const ARCHIVE_LIMIT: Duration = Duration::from_secs(2 * 60);
 
 impl SessionManager {
@@ -46,17 +45,18 @@ impl SessionManager {
     }
 
     /// Runs the user's own command for this repository in one of its worktrees; what went wrong, or None.
-    async fn run_project_script(&self, which: Script, main_root: &Path, root: &Path, branch: &str) -> Option<String> {
+    pub(super) async fn run_project_script(&self, which: Script, main_root: &Path, root: &Path, branch: &str, stop: Option<watch::Receiver<bool>>) -> Option<String> {
         let command = self.project_script(which, main_root);
         let runner = self.deps.run_shell()?;
-        if command.is_empty() || !root.exists() {
+        // in a fork's folder, the user's own command would run what someone else wrote
+        if command.is_empty() || !root.exists() || is_from_fork(main_root, branch).await {
             return None;
         }
         let said = |path: &Path| path.to_string_lossy().into_owned();
         let env = [("SNOWKITE_MAIN_ROOT", said(main_root)), ("SNOWKITE_WORKTREE", said(root)), ("SNOWKITE_BRANCH", branch.to_owned())];
         let timeout = Some(if which == Script::Setup { SETUP_LIMIT } else { ARCHIVE_LIMIT });
         let options = ShellOptions { input: None, timeout, env: env.into_iter().map(|(name, value)| (name.to_owned(), value)).collect() };
-        let result = runner.run(&command, root, Vec::new(), Some(options)).await;
+        let result = runner.run(&command, root, stop.into_iter().collect(), Some(options)).await;
         if result.code == Some(0) {
             return None;
         }
@@ -70,25 +70,13 @@ impl SessionManager {
         Some(if why.is_empty() { format!("exit {}", result.code.unwrap_or(-1)) } else { why })
     }
 
-    /// The project's setup script in a worktree just made, told in the thread; false when the session was switched off
-    /// meanwhile.
-    pub(super) async fn set_up(&self, session: &Rc<Session>, worktree: &WorktreeInfo) -> bool {
-        let main_root = Path::new(&worktree.main_root);
-        let command = self.project_script(Script::Setup, main_root);
-        if command.is_empty() {
-            return true;
-        }
-        let first: String = command.lines().next().unwrap_or_default().chars().take(80).collect();
-        session.announce(OfficeEvent::Note { text: (st().worktree.setting_up)(&first) });
-        if let Some(failure) = self.run_project_script(Script::Setup, main_root, Path::new(&worktree.root), &worktree.branch).await {
-            session.announce(OfficeEvent::Note { text: (st().worktree.setup_failed)(&failure) });
-        }
-        self.holds(session)
+    pub(super) fn setup_command(&self, worktree: &WorktreeInfo) -> String {
+        if self.deps.run_shell().is_none() { String::new() } else { self.project_script(Script::Setup, Path::new(&worktree.main_root)) }
     }
 
     /// The project's archive script, before a worktree's folder goes. A failure is logged: it holds nothing back.
     pub(super) async fn archive_worktree(&self, main_root: &Path, root: &Path, branch: &str) {
-        if let Some(failure) = self.run_project_script(Script::Archive, main_root, root, branch).await {
+        if let Some(failure) = self.run_project_script(Script::Archive, main_root, root, branch, None).await {
             self.deps.log(&format!("the archive script failed in {}: {failure}", root.display()));
         }
     }
@@ -117,7 +105,7 @@ impl SessionManager {
                     continue;
                 }
                 let session = self.session_on(&main_root, &row).map(|session| session.snapshot());
-                if session.is_some_and(|info| info.state_since.0 > old || info.worktree.is_some_and(|worktree| worktree.borrowed)) {
+                if session.is_some_and(|info| info.state_since.0 > old || info.worktree.is_some_and(|worktree| worktree.borrowed || worktree.own)) {
                     continue;
                 }
                 if !row.merged && !is_absorbed(Path::new(&main_root), &row.base, &row.head).await {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { BranchRow, BranchStatus, FolderRepo, SessionInfo, SessionState, WorktreeInfo } from '../../shared/protocol.ts';
-import { asksBeforeSwitchingOff, branchCard, branchLines, branchPreview, branchSignature, checkedByDefault, isolationOffer, keyOf, loss, occupants, shownFolder } from './worktrees.ts';
+import { asksBeforeSwitchingOff, branchCard, branchLines, branchPreview, branchSignature, checkedByDefault, keyOf, loss, occupants, shownFolder, startsIsolated } from './worktrees.ts';
 
 const session = (id: string, state: SessionState, extra: Partial<SessionInfo> = {}): SessionInfo => ({
   id, name: id, cwd: '/work/garden', model: '', activeModel: '', permissionMode: 'auto', state, stateSince: 1000, createdAt: 0, turns: 1, permissions: [],
@@ -24,13 +24,13 @@ describe('isolating a new session', () => {
     assert.deepEqual(occupants(list, repo, 'Zoe').map((one) => one.name), ['Hugo']);
   });
 
-  it('offers it when the folder is taken (checked), always when asked, and checked off when told never', () => {
-    assert.deepEqual(isolationOffer('busy', repo, 0), { shown: false, checked: false });
-    assert.deepEqual(isolationOffer('busy', repo, 1), { shown: true, checked: true });
-    assert.deepEqual(isolationOffer('always', repo, 0), { shown: true, checked: true });
-    assert.deepEqual(isolationOffer('never', repo, 2), { shown: true, checked: false });
-    assert.deepEqual(isolationOffer('busy', null, 2), { shown: false, checked: false });
-    assert.deepEqual(isolationOffer('always', { ...repo, branch: '' }, 2), { shown: false, checked: false }, 'a detached checkout has no base');
+  it('starts it apart when the folder is taken, always when asked, and never when told so', () => {
+    assert.equal(startsIsolated('busy', repo, 0), false);
+    assert.equal(startsIsolated('busy', repo, 1), true);
+    assert.equal(startsIsolated('always', repo, 0), true);
+    assert.equal(startsIsolated('never', repo, 2), false);
+    assert.equal(startsIsolated('busy', null, 2), false);
+    assert.equal(startsIsolated('always', { ...repo, branch: '' }, 2), false, 'a detached checkout has no base');
   });
 
   it('shows the branch the server will name', () => {

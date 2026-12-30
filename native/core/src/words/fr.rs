@@ -1924,6 +1924,7 @@ pub static FR: Dictionary = Dictionary {
             leave_ticket: "Retirer le ticket",
             label: "Nouvelle session",
             close: "Fermer (Échap)",
+            folder_on: |folder, branch| format!("{folder}, sur {branch}"),
             replaces: |name| format!("Six fenêtres ouvertes: la nouvelle session prendra la place de {name}."),
             conversation: "Conversation",
             new_conversation: "Nouvelle conversation",
@@ -3555,6 +3556,15 @@ pub static FR: Dictionary = Dictionary {
             options: AutomataSpawnedOptions { close: "Fermer à la fin", hide: "Masquer", keep: "Garder" },
             hide_hint: "Masquées, elles n’apparaissent dans la liste que si elles attendent une réponse.",
         },
+        run_in: AutomataRunIn {
+            title: "Session de chaque run",
+            options: AutomataRunInOptions { new: "Nouvelle", worktree: "Worktree", same: "La même" },
+            hints: AutomataRunInHints {
+                new: "Une nouvelle session, dans le dossier.",
+                worktree: "Une nouvelle session sur sa propre branche. À la fin, le worktree est supprimé s’il ne contient rien.",
+                same: "La session du dernier run, avec sa conversation, un run à la fois. Changer son dossier ou ses droits en ouvre une nouvelle.",
+            },
+        },
         board: AutomataBoard {
             views: AutomataBoardViews { list: "Automates", history: "Historique" },
             summary: AutomataBoardSummary {
@@ -4298,7 +4308,6 @@ pub static FR: Dictionary = Dictionary {
     },
     branches: Branches {
         launcher: BranchesLauncher {
-            title: "Isoler sur une branche",
             busy: |first, others, folder| {
                 if others != 0.0 {
                     format!("{first} et {} travaillent déjà dans {folder}.", super::plural(others, "autre", "autres"))
@@ -4306,19 +4315,22 @@ pub static FR: Dictionary = Dictionary {
                     format!("{first} travaille déjà dans {folder}.")
                 }
             },
-            alone: "Un worktree dédié: sa propre branche, sans toucher aux fichiers des autres sessions.",
-            starts_on: |name| format!("{} part sur", name.unwrap_or("La session")),
-            from: ", depuis",
-            change: "Changer",
-            change_title: "Partir d’une autre branche",
+            place: "Où travaille la session",
+            here: "Sur tes fichiers",
+            here_hint: "Modifiés directement, sur",
+            copy: "Dans une copie à part",
+            copied: "Copie à part",
+            copy_hint: "Tes fichiers ne bougent pas",
+            leads: BranchesLauncherLeads { branch: "depuis", copy: "dans", pull: "sur la PR" },
+            other_start: "Une autre branche, une PR, une issue",
+            already: "Une copie qui existe déjà",
             base: "Partir de",
-            dirty: |count, folder| {
-                if count == 1.0 {
-                    format!("Le fichier non commité de {folder} reste dans {folder}.")
-                } else {
-                    format!("Les {count} fichiers non commités de {folder} restent dans {folder}.")
-                }
-            },
+            search: "Branche, worktree, issue, PR ou son lien",
+            groups: BranchesLauncherGroups { worktrees: "Worktrees existants", branches: "Branches", pulls: "Pull requests", issues: "Issues" },
+            remote: "dépôt distant",
+            reading: "Lecture du dépôt distant…",
+            none: "Rien trouvé",
+            dirty: |count| if count == 1.0 { "Sans ton fichier non commité".to_owned() } else { format!("Sans tes {count} fichiers non commités") },
             tidy: |count, repo| format!("{count} branches fusionnées à nettoyer dans {repo}."),
             tidy_action: "Nettoyer",
         },
@@ -4330,6 +4342,7 @@ pub static FR: Dictionary = Dictionary {
             isolated_title: "Dans un worktree dédié",
         },
         pill: |branch, base| format!("Branche {branch}, depuis {base}"),
+        setting_up: |branch| format!("Branche {branch}: le script de création tourne encore"),
         icon: |branch| format!("Sur la branche {branch}"),
         card: BranchesCard {
             ready: |base| format!("Prête à fusionner dans {base}"),

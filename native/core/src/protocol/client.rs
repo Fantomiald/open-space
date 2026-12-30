@@ -14,6 +14,10 @@ pub use shared::types::{Background, Trust};
 pub struct Isolation {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pull: Option<u64>,
 }
 
 partial!(
@@ -200,6 +204,11 @@ pub enum ClientMessage {
         branch: Option<SwitchOff>,
     },
     FolderInfo {
+        cwd: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        machine: Option<String>,
+    },
+    StartPoints {
         cwd: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         machine: Option<String>,

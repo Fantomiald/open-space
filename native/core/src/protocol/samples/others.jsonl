@@ -67,3 +67,4 @@
 {"t":"devServers","machine":"box12345","servers":[]}
 {"t":"pointedElement","sessionId":"sess-1","lane":0,"pick":true,"element":{"label":"button#pay","box":{"x":0.1,"y":0.2,"width":0.3,"height":0.05},"text":"An element","picture":"aGVsbG8="}}
 {"t":"pointedElement","sessionId":"sess-1","lane":0,"pick":false,"element":null}
+{"t":"startPoints","cwd":"/tmp/snowkite/work/app","points":{"worktrees":[{"folder":"/tmp/snowkite/work/pay","branch":"pay"}],"remote":["next"],"pulls":[{"number":12,"title":"Round the total","url":"https://github.com/acme/app/pull/12","author":"lea"}],"issues":[{"number":7,"title":"Export is slow","url":"https://github.com/acme/app/issues/7","author":"sam"}],"repo":"acme/app","why":"gh said no"}}

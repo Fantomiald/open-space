@@ -15,6 +15,7 @@ pub mod recap;
 pub mod search;
 pub mod session_line;
 pub mod settings_index;
+pub mod starts;
 pub mod status;
 pub mod worktrees;
 

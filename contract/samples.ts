@@ -58,7 +58,7 @@ const image: Full<NonNullable<SessionOptions['images']>[number]> = { mediaType: 
 
 const fullOptions: Full<SessionOptions> = {
   cwd, model: 'opus', effort: 'high', ultracode: true, fastMode: false, permissionMode: 'plan', name: 'Alpha', text: 'hello', images: [image], files: [upload],
-  trust: 'folder', resumeId: otherId, isolate: { base: 'main' }, account: 'work', agent: 'developer', background: 'pipeline', provider: 'codex', providerModel: 'gpt-5', ref: 'ref-1',
+  trust: 'folder', resumeId: otherId, isolate: { base: 'main', worktree: `${cwd}-pay`, pull: 12 }, account: 'work', agent: 'developer', background: 'pipeline', provider: 'codex', providerModel: 'gpt-5', ref: 'ref-1',
   providerOptions: { effort: 'high' },
   ticket: { key: 'PROJ-3', title: 'Round the total', url: 'https://acme.atlassian.net/browse/PROJ-3' },
 };
@@ -139,7 +139,7 @@ const restrict = { plugins: ['helper@market'], mcpServers: ['tracker'], claudeMd
 
 const fullTrigger: Full<TriggerInput> = {
   name: 'Nightly', cwd, prompt: 'Run the checks.', kind: 'webhook', cron: '', enabled: true, role: 'developer', model: 'gpt-5', effort: 'low', permissionMode: 'auto', remote: true,
-  browser: 'shared', account: 'work', allowedTools: ['Bash(npm test *)'], mayStart: ['trigger02'], launchChoices: true, team: '', atOnce: 2, messengers: [botId],
+  browser: 'shared', account: 'work', allowedTools: ['Bash(npm test *)'], mayStart: ['trigger02'], launchChoices: true, team: '', atOnce: 2, runIn: 'worktree', messengers: [botId],
   notifyDone: true, maxCost: 2.5, maxMinutes: 30, catchUp: true, once: true, spawned: 'hide', restrict, provider: 'codex',
   script: { command: './check.sh', minutes: 5, keys: ['API_KEY'], cwd, only: true, give: true },
 };
@@ -455,6 +455,7 @@ const client = {
   wake: [{ t: 'wake', sessionId }],
   forget: [{ t: 'forget', sessionId, branch: 'keep' }, { t: 'forget', sessionId }],
   folderInfo: [{ t: 'folderInfo', cwd, machine: machineId }, { t: 'folderInfo', cwd }],
+  startPoints: [{ t: 'startPoints', cwd, machine: machineId }, { t: 'startPoints', cwd }],
   branch: [{ t: 'branch', sessionId, action: 'merge' }],
   branches: [{ t: 'branches', cwd, machine: machineId }, { t: 'branches', cwd }],
   cleanBranches: [
@@ -678,7 +679,7 @@ const fullSession: Full<SessionInfo> = {
   pendingHandoff: { from: 'claude', since: 4 }, pendingSwitch: { to: 'codex', reason: 'limit' }, accountChosen: true,
   worktree: {
     branch: 'os/alpha', base: 'main', root: `${cwd}/.claude/worktrees/alpha`, mainRoot: cwd, home: cwd, status: { ahead: 1, behind: 2, files: 3, dirty: 1, head: commit, localFiles: ['local.sqlite', 'data/'] }, canPr: true,
-    borrowed: true, merge: { step: 'failed', problem: { kind: 'overlap', count: 2 }, thenOff: true },
+    borrowed: true, own: true, settingUp: true, merge: { step: 'failed', problem: { kind: 'overlap', count: 2 }, thenOff: true },
   },
   checkout: cwd, toldPlace: cwd, toldSharedBrowser: true, toldChrome: true, toldSecrets: true, toldWorkers: true, toldMods: true, trigger: { id: triggerId, name: 'Nightly', role: 'developer' },
   team: { runId: teamId, teamId, name: 'Build', member: 'm2', agent: 'developer', copy: 2 }, agent: 'developer', runEnd: 'succeeded', role: 'developer', allowedTools: ['Edit'], restrict,
@@ -963,6 +964,16 @@ const server = {
   conversations: [
     { t: 'conversations', machine: machineId, cwd, query: 'button', conversations: [conversation] },
     { t: 'conversations', cwd, conversations: [{ id: otherId, title: 'The button', preview: '', updatedAt: at }] },
+  ],
+  startPoints: [
+    {
+      t: 'startPoints', machine: machineId, cwd, points: {
+        worktrees: [{ folder: `${cwd}-pay`, branch: 'pay' }], remote: ['next'], repo: 'acme/web', why: 'gh said no',
+        pulls: [{ number: 12, title: 'Round the total', url: 'https://github.com/acme/web/pull/12', author: 'lea' }],
+        issues: [{ number: 7, title: 'Export is slow', url: 'https://github.com/acme/web/issues/7', author: 'sam' }],
+      },
+    },
+    { t: 'startPoints', cwd, points: { worktrees: [], remote: [], pulls: [], issues: [] } },
   ],
   folderInfo: [
     { t: 'folderInfo', machine: machineId, cwd, repo: { root: cwd, sub: '', branch: 'main', branches: ['main', 'os/alpha'], dirty: 1, merged: 3 } },

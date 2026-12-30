@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-pub use shared::types::{BranchAction, ChecksState, Forge, PullRequestState, ReviewState, Ticket};
+pub use shared::types::{BranchAction, ChecksState, Forge, PullRequestState, ReviewState, StartPoints, Ticket};
 words!(SwitchOff { Merge = "merge", Keep = "keep", Discard = "discard" });
 words!(MergeStep { Asked = "asked", Failed = "failed" });
 
@@ -63,6 +63,8 @@ pub struct WorktreeInfo {
     pub status: Option<BranchStatus>,
     pub can_pr: Option<bool>,
     pub borrowed: Option<bool>,
+    pub own: Option<bool>,
+    pub setting_up: Option<bool>,
     pub merge: Option<Merge>,
 }
 

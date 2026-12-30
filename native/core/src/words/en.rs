@@ -1897,6 +1897,7 @@ pub static EN: Dictionary = Dictionary {
             leave_ticket: "Take the ticket off",
             label: "New session",
             close: "Close (Esc)",
+            folder_on: |folder, branch| format!("{folder}, on {branch}"),
             replaces: |name| format!("Six windows open: the new session will take the place of {name}."),
             conversation: "Conversation",
             new_conversation: "New conversation",
@@ -3471,6 +3472,15 @@ pub static EN: Dictionary = Dictionary {
             options: AutomataSpawnedOptions { close: "Close when done", hide: "Hide", keep: "Keep" },
             hide_hint: "Hidden, they only show in the list when they wait for an answer.",
         },
+        run_in: AutomataRunIn {
+            title: "Session of each run",
+            options: AutomataRunInOptions { new: "New", worktree: "Worktree", same: "Same" },
+            hints: AutomataRunInHints {
+                new: "A new session, in the folder.",
+                worktree: "A new session on a branch of its own. When done, the worktree is removed if it holds nothing.",
+                same: "The session of the last run, with its conversation, one run at a time. Changing its folder or rights opens a new one.",
+            },
+        },
         tabs: AutomataTabs { triggers: "Triggers", runs: "External runs", connections: "Connections", access: "External access" },
         board: AutomataBoard {
             views: AutomataBoardViews { list: "Automatons", history: "History" },
@@ -4222,7 +4232,6 @@ pub static EN: Dictionary = Dictionary {
     },
     branches: Branches {
         launcher: BranchesLauncher {
-            title: "Isolate on a branch",
             busy: |first, others, folder| {
                 if others != 0.0 {
                     format!("{first} and {} already work in {folder}.", super::plural(others, "other", "others"))
@@ -4230,15 +4239,22 @@ pub static EN: Dictionary = Dictionary {
                     format!("{first} already works in {folder}.")
                 }
             },
-            alone: "A dedicated worktree: its own branch, away from the other sessions’ files.",
-            starts_on: |name| format!("{} starts on", name.unwrap_or("The session")),
-            from: ", from",
-            change: "Change",
-            change_title: "Start from another branch",
+            place: "Where the session works",
+            here: "On your files",
+            here_hint: "Edited directly, on",
+            copy: "In a separate copy",
+            copied: "Separate copy",
+            copy_hint: "Your files don’t change",
+            leads: BranchesLauncherLeads { branch: "from", copy: "in", pull: "on PR" },
+            other_start: "Another branch, a PR, an issue",
+            already: "A copy that is already there",
             base: "Start from",
-            dirty: |count, folder| {
-                if count == 1.0 { format!("The uncommitted file of {folder} stays in {folder}.") } else { format!("The {count} uncommitted files of {folder} stay in {folder}.") }
-            },
+            search: "Branch, worktree, issue, PR or its link",
+            groups: BranchesLauncherGroups { worktrees: "Existing worktrees", branches: "Branches", pulls: "Pull requests", issues: "Issues" },
+            remote: "remote",
+            reading: "Reading the remote…",
+            none: "Nothing found",
+            dirty: |count| if count == 1.0 { "Without your uncommitted file".to_owned() } else { format!("Without your {count} uncommitted files") },
             tidy: |count, repo| format!("{count} merged branches to clean in {repo}."),
             tidy_action: "Clean up",
         },
@@ -4250,6 +4266,7 @@ pub static EN: Dictionary = Dictionary {
             isolated_title: "In a dedicated worktree",
         },
         pill: |branch, base| format!("Branch {branch}, from {base}"),
+        setting_up: |branch| format!("Branch {branch}: the setup script is still running"),
         icon: |branch| format!("On the branch {branch}"),
         card: BranchesCard {
             ready: |base| format!("Ready to merge into {base}"),

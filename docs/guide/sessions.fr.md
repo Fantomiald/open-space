@@ -16,6 +16,17 @@ Chaque session est un processus de son agent (`claude -p` pour Claude Code, une 
 | `closed` | Tu l'as fermée. Elle peut être reprise. |
 | `error` | Le processus est mort anormalement, ou n'a pas pu démarrer. |
 
+## D'où part une session
+
+Dans le lanceur, le bouton à côté du dossier dit où la session travaille. **Sur tes fichiers** : elle les modifie directement. **Dans une copie à part** : elle a sa propre branche, dans un worktree, et tes fichiers ne bougent pas. La dernière ligne du menu (**Depuis main**) dit d'où part la copie :
+
+- une **branche**, de cet ordinateur ou du dépôt distant. Avec GitHub ou GitLab activé dans les réglages, elle est d'abord relue : la session part de ses derniers commits ;
+- un **worktree existant** qu'aucune session n'utilise. Si tu l'as fait toi-même, il reste tel quel une fois la session éteinte ;
+- une **pull request**, par son titre, son numéro ou son adresse. La session travaille sur sa branche, et ses push y retournent. Si elle vient d'un fork, ses hooks et serveurs MCP ne tournent pas, et tes `.env`, les dépendances et le script de création n'y sont pas mis ;
+- une **issue**, qui donne à la session son premier message et nomme sa branche.
+
+Le script de création du projet (**Réglages > Worktrees**) tourne pendant que la session travaille déjà. Une icône tourne sur sa branche, en haut de la session, jusqu'à la fin, et le fil dit comment il a fini.
+
 ## Interrompre, Repos, Éteindre
 
 Le menu de la session propose trois façons d'arrêter.

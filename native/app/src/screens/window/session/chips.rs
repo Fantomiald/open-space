@@ -147,10 +147,12 @@ impl Chip {
             }
             Self::Branch => {
                 let Some(worktree) = &session.worktree else { return el() };
-                let help = (t().branches.pill)(&worktree.branch, &worktree.base);
+                let is_setting_up = worktree.setting_up == Some(true);
+                let help = if is_setting_up { (t().branches.setting_up)(&worktree.branch) } else { (t().branches.pill)(&worktree.branch, &worktree.base) };
+                let icon = if is_setting_up { icons::starting() } else { icons::branch() };
                 let name = text(worktree.branch.clone()).key("branch").font(CODE).color(c.text_secondary).truncate().shrink().min_w(0.0).max_w(126.0);
                 let (home, machine) = (if worktree.home.is_empty() { session.cwd.clone() } else { worktree.home.clone() }, session.machine.clone());
-                let chip = face("branch", worktree.branch.clone(), help).build(vec![lead(icons::branch()), name], theme, move |app, tx| {
+                let chip = face("branch", worktree.branch.clone(), help).build(vec![lead(icon), name], theme, move |app, tx| {
                     open(app, &owned, None, tx);
                     app.act(tx, |desk| desk.open_branches(Some(&home), machine.as_deref()));
                 });

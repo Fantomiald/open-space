@@ -210,29 +210,77 @@ fn another_folder_is_chosen_and_its_conversations_asked_once_the_choice_rests() 
     assert_eq!(desk.created()["options"], plain(json!({ "cwd": "/code/site", "text": "go" })));
 }
 
+fn starts(desk: &mut Desk) {
+    desk.click("launcher-place-trigger");
+    desk.click("launcher-place-start");
+}
+
+/// Looks for it in the open menu of starts, and takes the first found.
+fn choose(desk: &mut Desk, typed: &str) {
+    for letter in typed.chars() {
+        desk.key(Key::Text(letter.to_string()));
+    }
+    desk.key(Key::Enter);
+}
+
 #[test]
 fn a_branch_of_its_own_is_offered_where_others_work_and_starts_from_the_one_chosen() {
     let working = session("Ada", json!({ "state": "work" }));
     let mut desk = Desk::new(hello(json!({ "sessions": [working] })));
     desk.act(|app, tx| app.act(tx, |desk| desk.open_new_session(Some(NewSessionDraft::default()))));
-    assert!(!desk.shows("launcher-isolation"));
+    assert!(!desk.shows("launcher-place-trigger"));
     desk.hears(repo(json!({ "dirty": 2 })));
-    assert!(desk.shows("launcher-isolation") && desk.shows("launcher-close"));
+    assert!(desk.shows("launcher-place-trigger") && desk.shows("launcher-close"));
     desk.types("Add Apple Pay to checkout");
-    for words in ["Ada already works in app.", "os/…-apple-pay-checkout", "The 2 uncommitted files of app stay in app."] {
+    desk.click("launcher-place-trigger");
+    for words in ["Separate copy", "from main", "On your files", "Your files don’t change", "From main", "Without your 2 uncommitted files"] {
         assert!(desk.says(words), "{words}");
     }
-    desk.key(Key::Enter);
+    desk.key(Key::Escape);
+    desk.click("launcher-send");
     assert_eq!(desk.created()["options"]["isolate"], json!({}));
     // refused: the same again, from another branch
     desk.hears(json!({ "t": "toast", "kind": "error", "text": "no room" }));
     assert_eq!(desk.typed(), "Add Apple Pay to checkout");
-    desk.click("launcher-base-trigger");
-    desk.click("launcher-base-next");
+    starts(&mut desk);
+    assert_eq!(desk.asked("startPoints"), [json!({ "t": "startPoints", "cwd": "/code/app" })]);
+    assert!(desk.says("Reading the remote…"));
+    desk.hears(json!({ "t": "startPoints", "cwd": "/code/app", "points": {
+        "worktrees": [{ "folder": "/code/pay", "branch": "pay" }], "remote": ["release"], "repo": "acme/app",
+        "pulls": [{ "number": 12, "title": "Round the total", "url": "https://github.com/acme/app/pull/12", "author": "lea" }],
+        "issues": [{ "number": 7, "title": "Export is slow", "url": "https://github.com/acme/app/issues/7", "author": "sam" }],
+    } }));
+    for words in ["Existing worktrees", "release", "#12 Round the total", "#7 Export is slow"] {
+        assert!(desk.says(words), "{words}");
+    }
+    choose(&mut desk, "next");
     desk.click("launcher-send");
     assert_eq!(desk.created()["options"]["isolate"], json!({ "base": "next" }));
+    for (typed, isolate) in [("pay", json!({ "worktree": "/code/pay" })), ("#12", json!({ "pull": 12 })), ("https://github.com/acme/app/pull/40", json!({ "pull": 40 }))] {
+        desk.hears(json!({ "t": "toast", "kind": "error", "text": "no room" }));
+        starts(&mut desk);
+        choose(&mut desk, typed);
+        let said = if typed == "pay" {
+            "in pay"
+        } else if typed == "#12" {
+            "on PR #12"
+        } else {
+            "on PR #40"
+        };
+        assert!(desk.says(said), "{typed}");
+        desk.click("launcher-send");
+        assert_eq!(desk.created()["options"]["isolate"], isolate, "{typed}");
+    }
     desk.hears(json!({ "t": "toast", "kind": "error", "text": "no room" }));
-    desk.click("launcher-isolate");
+    starts(&mut desk);
+    choose(&mut desk, "#7");
+    desk.click("launcher-send");
+    assert_eq!(desk.created()["options"]["ticket"], json!({ "key": "#7", "title": "Export is slow", "url": "https://github.com/acme/app/issues/7" }));
+    desk.hears(json!({ "t": "toast", "kind": "error", "text": "no room" }));
+    desk.click("launcher-place-trigger");
+    desk.click("launcher-place-here");
+    assert!(!desk.shows("launcher-place-start"));
+    desk.key(Key::Escape);
     desk.click("launcher-send");
     assert_eq!(desk.created()["options"].get("isolate"), None);
 }
@@ -776,15 +824,27 @@ fn the_list_never_covers_what_is_typed() {
 }
 
 #[test]
-fn the_branch_shown_starts_with_the_prefix_of_the_settings() {
-    let mut greeting = hello(json!({ "sessions": [session("Ada", json!({ "state": "work" }))] }));
-    for (prefix, shown) in [("team/", "team/…-apple-pay-checkout"), ("", "…-apple-pay-checkout")] {
-        greeting["preferences"]["branchPrefix"] = json!(prefix);
-        let mut desk = Desk::new(greeting.clone());
-        desk.act(|app, tx| app.act(tx, |desk| desk.open_new_session(Some(NewSessionDraft::default()))));
-        desk.hears(repo(json!({})));
-        desk.types("Add Apple Pay to checkout");
-        assert!(desk.says(shown) && !desk.says("os/"), "{prefix}");
+fn where_it_works_is_chosen_from_the_keyboard() {
+    for width in [1000.0, 560.0] {
+        let mut desk = Desk::sized(hello(json!({})), (width, 900.0));
+        desk.hears(repo(json!({ "branch": "feature/checkout-with-saved-cards-and-addresses-for-returning-customers", "dirty": 3 })));
+        desk.click("launcher-place-trigger");
+        let at = |desk: &Desk| desk.rt.presented_focus_key().map(str::to_owned);
+        assert_eq!(at(&desk).as_deref(), Some("launcher-place-here"));
+        assert!(!desk.shows("launcher-place-start"));
+        desk.key(Key::Down);
+        desk.key(Key::Enter);
+        desk.key(Key::Down);
+        assert_eq!(at(&desk).as_deref(), Some("launcher-place-start"), "{width}");
+        desk.key(Key::Right);
+        assert_eq!(desk.asked("startPoints").len(), 1);
+        desk.key(Key::Escape);
+        assert_eq!(at(&desk).as_deref(), Some("launcher-place-start"));
+        desk.key(Key::Escape);
+        assert_eq!(at(&desk).as_deref(), Some("launcher-place-trigger"));
+        assert!(!desk.shows("launcher-place-panel"));
+        let [x, _, wide, _] = desk.rt.presented("launcher-place-trigger").expect("the button").0;
+        assert!(x + wide <= width, "{width}");
     }
 }
 

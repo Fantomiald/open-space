@@ -44,7 +44,7 @@ import type { EditorChoice, TerminalChoice } from '../../shared/terminal.ts';
 import { DEFAULT_APP_PREFERENCES, wantsNews } from '../../shared/app-preferences.ts';
 import { DEFAULT_LAYOUT_PREFERENCES, DEFAULT_WORKER_PREFERENCES, MAX_SERVER_LOG } from '../../shared/protocol.ts';
 import { providerCan } from '../../shared/providers.ts';
-import type { AgentProgram, TypedText, AccountInfo, AppUpdate, Aside, BranchRow, LimitQuestion, WorkerCli, WorkerDetails, WorkerSignIn, FolderRepo, LogEntry, ClaudeAccount, ClaudeInfo, ClaudeUpdate, ClientMessage, ForgeStatus, Note, NoteFile, NoteMatch, Preferences, RootSuggestion, Conversation, CrewMember, FolderCode, ImageUpload, ContextUsage, InspectView, LoggedEvent, McpServer, UsageReport, PermissionDecision, SearchHit, Quota, ServerMessage, SessionChanges, SessionInfo, SessionOptions, SlashCommand, ModelChoice } from '../../shared/protocol.ts';
+import type { AgentProgram, TypedText, AccountInfo, AppUpdate, Aside, BranchRow, LimitQuestion, WorkerCli, WorkerDetails, WorkerSignIn, FolderRepo, StartPoints, LogEntry, ClaudeAccount, ClaudeInfo, ClaudeUpdate, ClientMessage, ForgeStatus, Note, NoteFile, NoteMatch, Preferences, RootSuggestion, Conversation, CrewMember, FolderCode, ImageUpload, ContextUsage, InspectView, LoggedEvent, McpServer, UsageReport, PermissionDecision, SearchHit, Quota, ServerMessage, SessionChanges, SessionInfo, SessionOptions, SlashCommand, ModelChoice } from '../../shared/protocol.ts';
 import type { CostReport } from '../../shared/usage.ts';
 import { chime, errorChime, sampleChime } from '../lib/chime.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
@@ -278,6 +278,7 @@ export interface CommandPostState {
   conversations: { cwd: string; query: string; list: Conversation[] } | null;
   /** what each folder asked for by the launcher is in git (null: not in a repository), by placeOf(machine, folder) */
   folderRepos: Record<string, FolderRepo | null>;
+  startPoints: Record<string, StartPoints>;
   /** the branches panel: the folder whose repository it shows (null: closed), and the branches of each folder asked for */
   branchesFor: { cwd: string; machine?: string } | null;
   branchLists: Record<string, { root: string; rows: BranchRow[]; failed?: string[] }>;
@@ -975,6 +976,7 @@ function heardFrom(machine: string, message: ServerMessage) {
     return;
   }
   switch (message.t) {
+    case 'startPoints': useSessions.setState({ startPoints: { ...state.startPoints, [placeOf(machine, message.cwd)]: message.points } }); break;
     case 'folderInfo': useSessions.setState({ folderRepos: { ...state.folderRepos, [placeOf(machine, message.cwd)]: message.repo } }); break;
     case 'branches': useSessions.setState({ branchLists: { ...state.branchLists, [placeOf(machine, message.cwd)]: branchList(message) } }); break;
     case 'conversations': useSessions.setState({ conversations: { cwd: placeOf(machine, message.cwd), query: message.query ?? '', list: message.conversations } }); break;
@@ -1118,6 +1120,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   keptViews: {},
   conversations: null,
   folderRepos: {},
+  startPoints: {},
   branchesFor: null,
   branchLists: {},
   branchSnoozes: readPreference<Record<string, string>>('branchSnoozes', {}),
@@ -1455,6 +1458,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         break;
       }
       case 'conversations': set({ conversations: { cwd: message.cwd, query: message.query ?? '', list: message.conversations } }); break;
+      case 'startPoints': set({ startPoints: { ...s.startPoints, [message.cwd]: message.points } }); break;
       case 'folderInfo': set({ folderRepos: { ...s.folderRepos, [message.cwd]: message.repo } }); break;
       case 'branches': set({ branchLists: { ...s.branchLists, [message.cwd]: branchList(message) } }); break;
       case 'crew': set({ crew: message.crew }); break;

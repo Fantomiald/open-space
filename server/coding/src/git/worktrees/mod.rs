@@ -12,6 +12,7 @@ pub mod code_repo;
 pub(crate) mod exec;
 mod local_files;
 pub mod pending_git;
+pub mod starts;
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -35,12 +36,14 @@ use tokio::task::spawn_local;
 
 use self::exec::{Ran, exec, git as git_command};
 pub use self::local_files::local_files;
+use self::starts::BaseRefs;
 use crate::base::claude_folders::project_folder;
 use crate::base::config::resolve;
 use crate::base::environment::DELIMITER;
 use crate::base::text;
 use crate::claude::transcripts::last_branch;
 use crate::files::guard::paths::{is_within, real_path};
+use crate::git::repo::in_turn;
 use crate::i18n::st;
 
 /// Git said no; the text is its last words.
@@ -65,8 +68,17 @@ pub struct BranchNote {
     pub base: Option<String>,
     pub sub: Option<String>,
     pub conversation: Option<String>,
-    /// Snowkite made the branch itself, whatever its name, and may delete it
+    /// Snowkite made the branch itself, whatever its name, and may delete it; "no": it was the user's before a session
+    /// worked in it
     pub made: Option<String>,
+    /// its commits come from a fork: what they would run on their own never runs
+    pub fork: Option<String>,
+}
+
+impl BranchNote {
+    fn is_made(&self) -> bool {
+        self.made.as_deref().is_some_and(|made| made != "no")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -80,6 +92,8 @@ pub struct NewBranch<'a> {
     pub name: &'a str,
     pub about: &'a str,
     pub base: &'a str,
+    /// the commit or the ref it starts at
+    pub start: &'a str,
     pub note: BranchNote,
     /// what the branch starts with (Preferences.branchPrefix)
     pub prefix: &'a str,
@@ -109,6 +123,11 @@ pub struct Borrowed {
 }
 
 const GIT_TIMEOUT: Duration = Duration::from_secs(60);
+/// Filling or emptying the folder of a large repository, its hooks included.
+const FOLDER_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+const NO_COMMIT: &str = "0000000000000000000000000000000000000000";
+const NO_HOOKS: &str = if cfg!(windows) { "core.hooksPath=NUL" } else { "core.hooksPath=/dev/null" };
+const CONFIG_TRIES: u32 = 20;
 const MAX_OUTPUT: usize = 32 * 1024 * 1024;
 /// A clone or a copy of one dependency folder.
 const COPY_TIMEOUT: Duration = Duration::from_secs(120);
@@ -136,7 +155,11 @@ async fn run(cwd: &Path, args: &[impl AsRef<OsStr>], input: Option<&str>) -> Ran
 
 /// Runs git and gives what it wrote; fails with git's last words.
 async fn git(cwd: &Path, args: &[impl AsRef<OsStr>]) -> Result<String, GitError> {
-    let ran = run(cwd, args, None).await;
+    git_within(cwd, args, GIT_TIMEOUT).await
+}
+
+async fn git_within(cwd: &Path, args: &[impl AsRef<OsStr>], limit: Duration) -> Result<String, GitError> {
+    let ran = exec(git_command(cwd, args), None, limit, MAX_OUTPUT).await;
     if ran.code == 0 {
         return Ok(ran.stdout);
     }
@@ -332,7 +355,7 @@ pub async fn folder_repo(folder: &Path) -> Result<Option<FolderRepo>, GitError> 
     let checkout = real(Path::new(text::trim(&top.stdout)));
     let Some(main) = worktree_list(&checkout).await.unwrap_or_default().into_iter().next() else { return Ok(None) };
     let notes = branch_notes(&main.path).await;
-    let ours = |name: &str| name.starts_with(BRANCH_PREFIX) || notes.iter().any(|(branch, note)| branch == name && note.made.is_some());
+    let ours = |name: &str| name.starts_with(BRANCH_PREFIX) || notes.iter().any(|(branch, note)| branch == name && note.is_made());
     let refs = git(&main.path, &["for-each-ref", "--format=%(refname:short)", "refs/heads"]).await?;
     let branches = lines(&refs).filter(|name| !ours(name)).map(str::to_owned).collect();
     // a folder inside a worktree goes back to the same place in the main checkout
@@ -379,13 +402,32 @@ async fn is_ancestor(main_root: &Path, commit: &str, of: &str) -> bool {
 }
 
 pub async fn set_branch_note(main_root: &Path, branch: &str, note: &BranchNote) -> Result<(), GitError> {
-    let fields = [("name", &note.name), ("base", &note.base), ("sub", &note.sub), ("conversation", &note.conversation), ("made", &note.made)];
+    let fields = [("name", &note.name), ("base", &note.base), ("sub", &note.sub), ("conversation", &note.conversation), ("made", &note.made), ("fork", &note.fork)];
     for (key, value) in fields {
         if let Some(value) = value.as_deref().filter(|value| !value.is_empty()) {
-            git(main_root, &["config", &format!("branch.{branch}.{NOTE}-{key}"), value]).await?;
+            set_config(main_root, &format!("branch.{branch}.{NOTE}-{key}"), value).await?;
         }
     }
     Ok(())
+}
+
+/// Another git may be writing the config at this very moment: it is tried again for a while.
+async fn set_config(main_root: &Path, key: &str, value: &str) -> Result<(), GitError> {
+    let mut tries = 0;
+    loop {
+        match git(main_root, &["config", key, value]).await {
+            Err(error) if tries < CONFIG_TRIES && error.0.contains("could not lock config file") => {
+                tries += 1;
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            written => return written.map(drop),
+        }
+    }
+}
+
+/// One worktree at a time in a repository: two made together would take the same name, or git's own locks.
+async fn worktree_turn<T>(main_root: &Path, work: impl Future<Output = T>) -> T {
+    in_turn(&format!("{}\0worktrees", shown(&real(main_root))), work).await
 }
 
 /// The notes of the branches, in the order of the config.
@@ -404,6 +446,7 @@ pub async fn branch_notes(main_root: &Path) -> Vec<(String, BranchNote)> {
             "sub" => &mut note.sub,
             "conversation" => &mut note.conversation,
             "made" => &mut note.made,
+            "fork" => &mut note.fork,
             _ => continue,
         };
         *slot = Some(value.to_owned());
@@ -416,7 +459,12 @@ pub async fn branch_notes(main_root: &Path) -> Vec<(String, BranchNote)> {
 }
 
 pub async fn create_worktree(new: NewBranch<'_>) -> Result<NewWorktree, GitError> {
-    let NewBranch { main_root, name, about, base, note, prefix, folder } = new;
+    let main_root = new.main_root;
+    worktree_turn(main_root, make_worktree(new)).await
+}
+
+async fn make_worktree(new: NewBranch<'_>) -> Result<NewWorktree, GitError> {
+    let NewBranch { main_root, name, about, base, start, note, prefix, folder } = new;
     let holder = holder_of(main_root, folder);
     let mut names = worktree_names(name, about, 1, prefix);
     let mut suffix = 2;
@@ -424,19 +472,43 @@ pub async fn create_worktree(new: NewBranch<'_>) -> Result<NewWorktree, GitError
         names = worktree_names(name, about, suffix, prefix);
         suffix += 1;
     }
-    exclude_worktrees(main_root, &holder).await?;
     let root = holder.join(&names.folder);
-    fs::create_dir_all(&holder)?;
-    git(main_root, &[OsStr::new("worktree"), "add".as_ref(), "-b".as_ref(), names.branch.as_ref(), root.as_ref(), base.as_ref()]).await?;
-    set_branch_note(main_root, &names.branch, &BranchNote { base: Some(base.to_owned()), made: Some("yes".to_owned()), ..note }).await?;
+    let note = BranchNote { base: Some(base.to_owned()), made: Some("yes".to_owned()), ..note };
+    add_branch(main_root, &holder, &root, &names.branch, start, &note, &[]).await?;
     Ok(NewWorktree { root: real(&root), branch: names.branch })
+}
+
+/// A new branch in a folder of its own, with its note and what git is told of it; nothing is left of them when those
+/// cannot be written.
+async fn add_branch(main_root: &Path, holder: &Path, root: &Path, branch: &str, start: &str, note: &BranchNote, config: &[(String, String)]) -> Result<(), GitError> {
+    exclude_worktrees(main_root, holder).await?;
+    fs::create_dir_all(holder)?;
+    let args: [&OsStr; 7] = ["worktree".as_ref(), "add".as_ref(), "--no-track".as_ref(), "-b".as_ref(), branch.as_ref(), root.as_ref(), start.as_ref()];
+    git_within(main_root, &args, FOLDER_TIMEOUT).await?;
+    let described = async {
+        set_branch_note(main_root, branch, note).await?;
+        for (key, value) in config {
+            set_config(main_root, key, value).await?;
+        }
+        Ok(())
+    };
+    if let Err(error) = described.await {
+        remove_worktree(main_root, root, true).await?;
+        delete_branch(main_root, branch, None).await?;
+        return Err(error);
+    }
+    Ok(())
 }
 
 /// A worktree again for a branch kept without one (a session switched off with "Keep the branch", then resumed);
 /// `chosen`: the folder the user keeps the worktrees in, '' for the repository's own.
 pub async fn recreate_worktree(main_root: &Path, branch: &str, chosen: &str) -> Result<PathBuf, GitError> {
+    worktree_turn(main_root, folder_for(main_root, branch, chosen)).await
+}
+
+/// A folder no other branch has in `holder`, named after this one.
+fn free_folder(holder: &Path, branch: &str) -> PathBuf {
     static NOT_IN_A_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new("[^A-Za-z0-9_-]+").expect("the pattern compiles"));
-    let holder = holder_of(main_root, chosen);
     let stem = branch.strip_prefix(BRANCH_PREFIX).map_or_else(|| NOT_IN_A_NAME.replace_all(branch, "-"), Cow::Borrowed);
     let mut folder = format!("os-{stem}");
     let mut suffix = 2;
@@ -444,10 +516,16 @@ pub async fn recreate_worktree(main_root: &Path, branch: &str, chosen: &str) -> 
         folder = format!("os-{stem}-{suffix}");
         suffix += 1;
     }
+    holder.join(folder)
+}
+
+/// A folder for a branch that is there already.
+async fn folder_for(main_root: &Path, branch: &str, chosen: &str) -> Result<PathBuf, GitError> {
+    let holder = holder_of(main_root, chosen);
     exclude_worktrees(main_root, &holder).await?;
-    let root = holder.join(folder);
+    let root = free_folder(&holder, branch);
     fs::create_dir_all(&holder)?;
-    git(main_root, &[OsStr::new("worktree"), "add".as_ref(), root.as_ref(), branch.as_ref()]).await?;
+    git_within(main_root, &[OsStr::new("worktree"), "add".as_ref(), root.as_ref(), branch.as_ref()], FOLDER_TIMEOUT).await?;
     Ok(real(&root))
 }
 
@@ -603,22 +681,28 @@ async fn commit_of(cwd: &Path, rev: &[&str]) -> Result<String, GitError> {
     git(cwd, &args).await.map(|out| text::trim(&out).to_owned())
 }
 
-async fn commits_in(cwd: &Path, range: &str) -> Result<f64, GitError> {
-    git(cwd, &["rev-list", "--count", range]).await.map(|out| text::trim(&out).parse().unwrap_or(0.0))
+async fn count_commits(cwd: &Path, args: &[&str]) -> Result<f64, GitError> {
+    let args: Vec<&str> = ["rev-list", "--count"].into_iter().chain(args.iter().copied()).collect();
+    git(cwd, &args).await.map(|out| text::trim(&out).parse().unwrap_or(0.0))
 }
 
-/// What a session's branch holds against its base (see `BranchStatus`).
+/// What a session's branch holds against its base (see `BranchStatus`): its own commits, those of the base as last
+/// fetched left out.
 pub async fn branch_status(worktree_root: &Path, base: &str) -> Result<BranchStatus, GitError> {
-    let base = local(base);
-    let (ahead_of, behind_of) = (format!("{base}..HEAD"), format!("HEAD..{base}"));
+    let refs = BaseRefs::of(worktree_root, base).await;
+    let (tip, all) = (refs.tip(), refs.all());
+    let own: Vec<&str> = ["HEAD", "--not"].into_iter().chain(all.iter().copied()).collect();
+    let behind_of = [format!("HEAD..{tip}")];
+    let behind_of = [behind_of[0].as_str()];
     let (head, ahead, behind, dirty, local_files) = tokio::try_join!(
         commit_of(worktree_root, &["HEAD"]),
-        commits_in(worktree_root, &ahead_of),
-        commits_in(worktree_root, &behind_of),
+        count_commits(worktree_root, &own),
+        count_commits(worktree_root, &behind_of),
         uncommitted(worktree_root),
         local_files(worktree_root)
     )?;
-    let start = git(worktree_root, &["merge-base", &base, "HEAD"]).await?;
+    let from: Vec<&str> = ["merge-base", "HEAD"].into_iter().chain(all).collect();
+    let start = git(worktree_root, &from).await?;
     let committed = git(worktree_root, &["diff", "--name-only", "--no-renames", text::trim(&start), "HEAD", "--"]).await?;
     let files: HashSet<&str> = lines(&committed).chain(dirty.iter().map(String::as_str)).collect();
     Ok(BranchStatus { head, ahead: Num(ahead), behind: Num(behind), dirty: Num(dirty.len() as f64), files: Num(files.len() as f64), local_files })
@@ -683,7 +767,8 @@ async fn land(landing: &Landing) -> Result<Result<(), MergeProblem>, GitError> {
     check_on_branch(worktree_root, branch).await?;
     // read once, then checked and moved from these very commits: another merge into the same base in between makes
     // update-ref refuse, rather than drop its commit
-    let before = commit_of(main_root, &["--verify", &local(base)]).await?;
+    let refs = BaseRefs::of(main_root, base).await;
+    let before = commit_of(main_root, &["--verify", refs.local().unwrap_or(refs.tip())]).await?;
     let after = commit_of(main_root, &["--verify", &local(branch)]).await?;
     if !is_ancestor(main_root, &before, &after).await {
         return Ok(Err(MergeProblem::Behind));
@@ -701,7 +786,9 @@ async fn land(landing: &Landing) -> Result<Result<(), MergeProblem>, GitError> {
             git(main_root, &["merge", "--ff-only", "--quiet", &after]).await?;
         }
         None => {
-            git(main_root, &["update-ref", &local(base), &after, &before]).await?;
+            // a base only the remote had gets its branch here
+            let known = if refs.local().is_some() { before.as_str() } else { NO_COMMIT };
+            git(main_root, &["update-ref", &local(base), &after, known]).await?;
         }
     }
     Ok(Ok(()))
@@ -716,7 +803,8 @@ pub async fn commit_work(worktree_root: &Path, name: &str) -> Result<bool, GitEr
     git(worktree_root, &["add", "-A"]).await?;
     // a safety commit: the repository's hooks (lint, tests) must not keep the work from being saved
     let wip = format!("wip: {name}");
-    let message = ["commit", "--no-verify", "--quiet", "-m", &wip];
+    // --no-verify leaves some of them, and a relative core.hooksPath names those of the branch itself
+    let message = ["-c", NO_HOOKS, "commit", "--no-verify", "--quiet", "-m", &wip];
     if run(worktree_root, &message, None).await.code == 0 {
         return Ok(true);
     }
@@ -737,7 +825,7 @@ pub async fn remove_worktree(main_root: &Path, worktree_root: &Path, force: bool
     let forced: &[&str] = if force { &["--force", "--force"] } else { &[] };
     let mut args: Vec<&OsStr> = ["worktree", "remove"].iter().chain(forced).map(OsStr::new).collect();
     args.push(worktree_root.as_os_str());
-    let result = run(main_root, &args, None).await;
+    let result = exec(git_command(main_root, &args), None, FOLDER_TIMEOUT, MAX_OUTPUT).await;
     // Windows refuses to delete a folder another process still stands in (a git status of the branch card ending), and
     // git has already forgotten the worktree by then: finish the deletion, retried while the folder is busy
     if result.code != 0 && folder_is_busy(&result.stderr) && worktree_root.exists() {
@@ -781,6 +869,22 @@ fn is_session_branch(branch: &str) -> bool {
     branch.starts_with(BRANCH_PREFIX) || branch.starts_with("worktree-")
 }
 
+/// Snowkite made this branch, and its folder: before `made` was noted, all of its own were os/*.
+pub fn is_made(branch: &str, note: &BranchNote) -> bool {
+    note.is_made() || (note.made.is_none() && branch.starts_with(BRANCH_PREFIX) && *note != BranchNote::default())
+}
+
+pub async fn is_from_fork(main_root: &Path, branch: &str) -> bool {
+    branch_notes(main_root).await.iter().any(|(noted, note)| noted == branch && note.fork.is_some())
+}
+
+/// Deletes a branch unless it was the user's before a session worked on it.
+pub async fn delete_made_branch(main_root: &Path, branch: &str, merged_into: Option<&str>) -> Result<bool, GitError> {
+    let notes = branch_notes(main_root).await;
+    let made = notes.iter().any(|(noted, note)| noted == branch && is_made(branch, note));
+    if made || is_session_branch(branch) { delete_branch(main_root, branch, merged_into).await } else { Ok(true) }
+}
+
 /// The branch a kept conversation worked on, when it has no worktree any more: it gets one again when resumed.
 pub async fn kept_branch_of(main_root: &Path, conversation: &str) -> Result<Option<(String, BranchNote)>, GitError> {
     let notes = branch_notes(main_root).await;
@@ -821,7 +925,7 @@ pub async fn list_branches(main_root: &Path) -> Result<Vec<BranchRow>, GitError>
     let main_branch = list.first().and_then(|entry| entry.branch.clone()).unwrap_or_default();
     let notes = branch_notes(main_root).await;
     let holder = worktrees_folder(&real(main_root));
-    let made = |branch: &str| notes.iter().any(|(noted, note)| noted == branch && note.made.is_some());
+    let made = |branch: &str| notes.iter().any(|(noted, note)| noted == branch && note.is_made());
     let mut rows: Vec<Found> = list
         .iter()
         .skip(1)
@@ -833,7 +937,7 @@ pub async fn list_branches(main_root: &Path) -> Result<Vec<BranchRow>, GitError>
     let refs = git(main_root, &["for-each-ref", "--format=%(refname:short)%09%(objectname)", "refs/heads"]).await?;
     for line in lines(&refs) {
         let Some((branch, head)) = line.split_once('\t') else { continue };
-        let ours = made(branch) || (branch.starts_with(BRANCH_PREFIX) && notes.iter().any(|(noted, _)| noted == branch));
+        let ours = notes.iter().any(|(noted, note)| noted == branch && is_made(branch, note));
         if !checked_out.contains(&branch.to_owned()) && ours {
             rows.push(Found { branch: branch.to_owned(), folder: None, head: head.to_owned(), in_use: false });
         }
@@ -850,13 +954,15 @@ async fn ahead_of(main_root: &Path, base: &str, reference: &str) -> Option<f64> 
     if base.is_empty() {
         return None;
     }
-    let range = format!("{}..{reference}", local(base));
-    let result = run(main_root, &["rev-list", "--count", &range], None).await;
+    let refs = BaseRefs::of(main_root, base).await;
+    let args: Vec<&str> = ["rev-list", "--count", reference, "--not"].into_iter().chain(refs.all()).collect();
+    let result = run(main_root, &args, None).await;
     (result.code == 0).then(|| text::trim(&result.stdout).parse().unwrap_or(0.0))
 }
 
 async fn counted_row(main_root: &Path, main_branch: &str, note: BranchNote, row: Found) -> BranchRow {
     let filled = |value: Option<String>| value.filter(|value| !value.is_empty());
+    let is_made = note.is_made();
     let noted = filled(note.base).unwrap_or_else(|| main_branch.to_owned());
     // a base deleted since: counted against the main checkout's branch; and when even that cannot be told, all of it
     let mut base = noted.clone();
@@ -878,7 +984,7 @@ async fn counted_row(main_root: &Path, main_branch: &str, note: BranchNote, row:
     };
     let unread = held.is_none();
     let (dirty, local_files) = held.unwrap_or_default();
-    let claude = note.made.is_none() && row.folder.as_ref().is_some_and(|folder| !folder.file_name().is_some_and(|name| name.to_string_lossy().starts_with("os-")));
+    let claude = !is_made && row.folder.as_ref().is_some_and(|folder| !folder.file_name().is_some_and(|name| name.to_string_lossy().starts_with("os-")));
     BranchRow {
         branch: row.branch,
         folder: row.folder.as_deref().map(shown),
@@ -900,7 +1006,7 @@ async fn counted_row(main_root: &Path, main_branch: &str, note: BranchNote, row:
 /// Removes a worktree and its branch (what the cleaning panel was told to; `merged_into`: the branch only when it is all
 /// in that one). A branch that is not a session's (the user's own, checked out in .claude/worktrees) is left.
 pub async fn drop_branch(main_root: &Path, branch: &str, folder: Option<&Path>, merged_into: Option<&str>) -> Result<(), GitError> {
-    let made = branch_notes(main_root).await.iter().any(|(noted, note)| noted == branch && note.made.is_some());
+    let made = branch_notes(main_root).await.iter().any(|(noted, note)| noted == branch && note.is_made());
     if let Some(folder) = folder {
         remove_worktree(main_root, folder, true).await?;
     }
