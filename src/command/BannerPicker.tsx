@@ -40,7 +40,7 @@ function Thumbnail({ banner }: { banner: Banner }) {
 }
 
 function ModThumbnail({ mod }: { mod: ModInfo }) {
-  const { page } = useModPage(mod, false);
+  const { page } = useModPage(mod, false, true);
   return <span className="cp-banner-thumb" data-live inert>{page}</span>;
 }
 

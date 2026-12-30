@@ -59,7 +59,7 @@ function currentTheme() {
  * refresh (the button, and the pace of its settings while `paced`), and the trigger it asks to start. The button runs
  * the mod's refresh trigger when its settings name one: it turns while the run works, then the page loads again.
  */
-export function useModPage(mod: ModInfo, paced: boolean) {
+export function useModPage(mod: ModInfo, paced: boolean, inBanner = false) {
   const words = t.mods;
   // on a linked phone, what a mod's page asks of the server that a phone may not have (its variables, its store) stays unanswered, without a word
   const send = useSessions((s) => s.send);
@@ -69,7 +69,8 @@ export function useModPage(mod: ModInfo, paced: boolean) {
   // the height its page, or the question shown in its place, says its content needs
   const [fit, setFit] = useState<number | null>(null);
   // its files: what the user is asked in place of the page, which loads again once what it may open changes
-  const answers = useCan('allowModFiles');
+  // never asked in the banner nor its previews, too small to read the paths one agrees to: the mod's settings offer it there
+  const answers = useCan('allowModFiles') && !inBanner;
   const asksFiles = answers && !mod.draft && filesToAsk(mod).length > 0;
   const access = JSON.stringify(mod.fileStates);
   // the trigger or the pipeline its page asked to start, until the user says yes or no
