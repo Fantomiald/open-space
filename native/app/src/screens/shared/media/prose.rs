@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use rune::{Color, Cursor, El, InlineAlign, InlineBox, LiveRegion, Shadow, Span, TextHighlight, TextSelection, TextStyle, Tx, col, el, row, text};
+use rune::{Color, Cursor, Direction, El, InlineAlign, InlineBox, LiveRegion, Shadow, Span, TextHighlight, TextSelection, TextStyle, Tx, col, el, row, text};
 use rune_kit::markdown::{Block, Dialect, Highlight, Inline, InlineTextCtx, MissingImage, Rendered, Style, parse_cached_with};
 use rune_kit::syntax::Syntax;
 use rune_kit::{InlineBoxItem, InlineDecorations, Kit, Markdown, MarkdownStyle};
@@ -754,7 +754,7 @@ impl Draw<'_> {
             .render(&style)
             // each message would be a selection of its own: without that it is part of the conversation's
             .selection_group(false);
-        let body = col().key(block.clone()).w_full().min_w(0.0).child(view);
+        let body = col().key(block.clone()).w_full().min_w(0.0).child(left_to_right(view));
         if !table {
             return body;
         }
@@ -767,6 +767,21 @@ impl Draw<'_> {
             }
         })
     }
+}
+
+/// Rune turns each block to the side its words are read from, and has no setting against it: the page has them all start
+/// at the left. The words of a line keep their own order.
+fn left_to_right(mut drawn: El) -> El {
+    fn turned(drawn: &El) -> bool {
+        drawn.flags.dir() == Some(Direction::Rtl) || drawn.all_children().any(turned)
+    }
+    // the others stay as Rune keeps them from one frame to the next
+    if !turned(&drawn) {
+        return drawn;
+    }
+    drawn.expand_memo();
+    drawn.children = std::mem::take(&mut drawn.children).into_iter().map(left_to_right).collect();
+    drawn.dir(Direction::Ltr)
 }
 
 /// `.cp-prose` (`src/design/components.css`), as a conversation shows it.

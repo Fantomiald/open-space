@@ -17,9 +17,11 @@ use crate::theme::style::Rgb;
 std::thread_local! {
     static SOURCE: RefCell<String> = const { RefCell::new(String::new()) };
     static MARKS: RefCell<Vec<Mark>> = const { RefCell::new(vec![]) };
+    static SELECTED: RefCell<Vec<[f32; 4]>> = const { RefCell::new(vec![]) };
 }
 
-fn view(app: &Snowkite, _: &mut Cx<Snowkite>) -> El {
+fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
+    SELECTED.set(cx.selection_rects());
     let source = SOURCE.with_borrow(Clone::clone);
     let names = ["Alpha".to_owned()];
     col().w_full().selection_group(true).child(Prose::new("m", &source).mentions(&names).run_in("s1").marks(MARKS.with_borrow(Clone::clone)).build(app))
@@ -447,4 +449,44 @@ fn a_table_fits_the_room_it_has_inside_something_else() {
         let (_, right, height) = place(&rt, "So that nothing");
         assert!(right <= 500.0 && height > 40.0, "{right} {height}: {source}");
     }
+}
+
+/// Where the first line of the text that holds `words` starts, from the left edge of its element.
+fn indent(rt: &mut Runtime<Snowkite>, words: &str) -> f32 {
+    let [x, y, width, height] = rt.elements().into_iter().rfind(|element| element.text.as_deref().is_some_and(|text| text.contains(words))).expect(words).rect;
+    for _ in 0..3 {
+        rt.pointer_down(x + width / 2.0, y + height / 2.0);
+        rt.pointer_up(x + width / 2.0, y + height / 2.0);
+    }
+    draw(rt);
+    SELECTED.with_borrow(|lines| lines.first().unwrap_or_else(|| panic!("{words} is not selected"))[0]) - x
+}
+
+#[test]
+fn every_paragraph_starts_at_the_left_whatever_its_first_word() {
+    let mixed = "\u{645}\u{631}\u{62d}\u{628}\u{627} then a few words";
+    let arabic = "\u{645}\u{631}\u{62d}\u{628}\u{627} \u{628}\u{627}\u{644}\u{639}\u{627}\u{644}\u{645}";
+    for words in [mixed, arabic] {
+        for source in [
+            words.to_owned(),
+            format!("# {words}"),
+            format!("- {words}"),
+            format!("1. first\n   - {words}"),
+            format!("> {words}"),
+            format!("> [!NOTE]\n> {words}"),
+            format!("| {words} | B |\n| - | - |\n| 1 | 2 |"),
+        ] {
+            let mut rt = shown(&source);
+            let at = indent(&mut rt, words);
+            assert!(at.abs() < 2.0, "{source:?} starts {at} from the left");
+        }
+    }
+}
+
+#[test]
+fn the_mark_of_a_list_stays_at_its_left_whatever_its_first_word() {
+    let words = "\u{645}\u{631}\u{62d}\u{628}\u{627}";
+    let rt = shown(&format!("1. {words}"));
+    let left = |text: &str| rt.elements().into_iter().rfind(|element| element.text.as_deref().is_some_and(|all| all.starts_with(text))).expect(text).rect[0];
+    assert!(left("1.") < left(words), "{} {}", left("1."), left(words));
 }
