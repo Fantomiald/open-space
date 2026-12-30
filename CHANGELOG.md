@@ -1,5 +1,26 @@
 # Versions
 
+## 3.1.0
+
+- Navigateur: montre un élément de la page à l'agent. Sa capture et sa description arrivent dans ton message, sur une seule carte. ⌘ + et ⌘ - changent la taille de la page.
+- Le travail coupé par un arrêt ou un plantage reprend au lancement suivant, pipelines compris. Ça se coupe dans Réglages > Sessions. Les fichiers et images d'un message en attente sont gardés.
+- Mods GitHub et GitLab: ce qui t'attend dans tous tes dépôts, pull requests et issues, avec les sessions déjà liées. Une nouvelle session s'ouvre dans le bon dossier.
+- GitLab marche dans le panneau Git, avec `glab`, à côté de GitHub et de Gitea. Une session garde son ticket, et sa branche et sa pull request en prennent le nom.
+- Serveurs: chaque serveur lancé par une session montre son port, s'ouvre et se coupe d'un clic. Les commandes du projet se lancent depuis Outils, dans leur propre onglet de terminal.
+- Fichiers: ouvre-en un par son nom, cherche un texte dans tout le projet, ou ouvre-le dans ton éditeur à la bonne ligne. Le diff s'affiche aussi en deux colonnes, et sans les changements d'espaces.
+- Recherche dans le terminal intégré.
+- Bots Discord et Slack, à côté de Telegram.
+- Le cache dit combien de temps il reste et ce que coûtera le prochain message.
+- Un mod demandé dans une session est fabriqué comme un mod de Snowkite.
+- Sur téléphone, réponds à une session depuis la liste. Sur ordinateur, sa fiche ne s'ouvre au survol que si elle te demande quelque chose.
+- Prompts enregistrés: retirés. Un skill fait la même chose, en mieux.
+- Sécurité: le secret de Snowkite est protégé par le système, et la valeur d'une clé n'est plus jamais donnée à une session.
+- Une session sur une clé API s'arrête au budget du mois. Un webhook reçu deux fois ne lance qu'un run.
+- Un worktree qui contient des fichiers uniques est toujours gardé, et Snowkite te demande avant de quitter avec un fichier non enregistré.
+- Corrections: un changement de compte vaut dès le message suivant, un message envoyé pendant une coupure repart ou t'est rendu, et la bannière du haut ne touche plus les boutons de la fenêtre.
+
+Merci à JbPons pour ses corrections et pour le code, plus léger.
+
 ## 3.0.3
 
 - Correction: le bouton qui ajoute un fichier à un message ouvre de nouveau la fenêtre du système. Choisir un dossier et « enregistrer sous » aussi.

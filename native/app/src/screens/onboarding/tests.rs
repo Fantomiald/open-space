@@ -8,6 +8,7 @@ use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
 use snowkite_core::net::link::{News, Outbox};
 use snowkite_core::protocol;
+use snowkite_core::state::desk::AddonsPage;
 use snowkite_core::words::{self, t};
 
 use super::{replay, version};
@@ -439,13 +440,14 @@ fn the_news_show_once() {
         desk
     };
     let mut desk = started(&folder.0);
-    assert!(desk.shows("news-dialog") && desk.says("Snowkite, rebuilt in Rust") && desk.says("New"));
+    assert!(desk.shows("news-dialog") && desk.says("Show the agent what you want changed") && desk.says("New"));
     // the first is told under the title, its own title naming the picture
     for item in [
-        "Atrium becomes Snowkite, and the app is rewritten: it takes two to three times less memory and no longer freezes. Your sessions, settings and keys come with you.",
-        "Dictation on your computer",
-        "Answer from the list",
-        "Clearer settings",
+        "In a session’s browser, click an element of your page: the agent gets its picture and its description, and you say what to change.",
+        "Work that was cut goes on",
+        "GitHub and GitLab as mods",
+        "Your servers in sight",
+        "Find and compare faster",
     ] {
         assert!(desk.says(item), "{item}");
     }
@@ -472,8 +474,8 @@ fn the_news_show_once() {
         })
     });
     desk.frame();
-    desk.click("news-action-dictation");
-    assert!(!desk.shows("news-dialog") && desk.rt.state.state.desk.ui().settings_open);
+    desk.click("news-action-forges");
+    assert!(!desk.shows("news-dialog") && desk.rt.state.state.desk.ui().addons == Some(AddonsPage::Mods));
 }
 
 /// What the page's own code sends at the end of the first start, for the choices of this one.
