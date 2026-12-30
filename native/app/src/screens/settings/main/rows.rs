@@ -360,7 +360,6 @@ pub fn one(page: &mut Page, id: &str, cx: &mut Cx<Snowkite>) -> Option<El> {
             draw.choice(draw.row(words.hint), options, &chosen, &[], false, |now, id| now.clean_worktrees_days = id.parse().ok())
         }
         "projectScripts" => block(page, "projectScripts", rows.project_scripts.title, rows.project_scripts.hint, saved::scripts(app, cx)),
-        "snippets" => block(page, "snippets", rows.snippets.title, rows.snippets.hint, saved::prompts(app, cx)),
         "tagRules" => block(page, "tagRules", rows.tag_rules.title, t().settings.rules.intro, tags::rules(app, cx)),
         "savedTags" => block(page, "savedTags", rows.saved_tags.title, rows.saved_tags.hint, tags::saved(app, cx)),
         "terminalMode" => {

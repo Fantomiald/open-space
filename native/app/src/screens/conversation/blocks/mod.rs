@@ -74,6 +74,11 @@ pub fn tasks(app: &Snowkite, id: &str, _: &mut Cx<Snowkite>) -> El {
     tasks::view(app, id).unwrap_or_else(el)
 }
 
+/// Whether a session has commands left running, those its servers already show aside.
+pub fn has_tasks(app: &Snowkite, id: &str) -> bool {
+    tasks::running(app, id).is_some()
+}
+
 /// The servers a session's own programs listen with, as a button of its head that lists them.
 pub fn servers(app: &Snowkite, id: &str) -> El {
     servers::view(app, id).unwrap_or_else(el)

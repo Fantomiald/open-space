@@ -845,6 +845,24 @@ fn copy_works_after_the_focus_was_elsewhere_and_on_an_error() {
     assert_eq!(copy(&mut rt, "row-1", "row-1"), "the answer");
 }
 
+#[test]
+fn an_element_of_a_page_is_a_card_in_the_message_without_the_words_for_the_agent() {
+    let intro = snowkite_core::state::thread::elements::PAGE_ELEMENT_FR;
+    let told = format!("{intro}\n\n```json\n{{\"picture\":2,\"tag\":\"button\",\"attributes\":{{\"id\":\"pay\"}}}}\n```");
+    let pictures = ["a", "b"].map(|name| format!("{}.png", name.repeat(64)));
+    let mut rt = window(vec![json!({ "k": "start", "text": format!("{told}\n\nMake it blue"), "images": pictures }), json!({ "k": "start", "text": told })]);
+    draw(&mut rt);
+    let tree = tree(&mut rt);
+    assert!(tree.contains("button#pay") && tree.contains("Make it blue"), "{tree}");
+    assert!(!tree.contains("instructions") && !tree.contains("attributes"), "{tree}");
+    let [left, _, right, bottom] = bounds(&rt, "said-0");
+    rt.pointer_down(left + 13.0, bottom - 18.0);
+    rt.pointer_move(right - 13.0, bottom - 14.0);
+    rt.pointer_up(right - 13.0, bottom - 14.0);
+    draw(&mut rt);
+    assert_eq!(copied(&mut rt), "Make it blue", "under the card");
+}
+
 fn act(id: &str, tool: &str, detail: &str) -> Value {
     json!({ "k": "act", "who": "chef", "id": id, "tool": tool, "detail": detail })
 }

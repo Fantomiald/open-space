@@ -93,7 +93,7 @@ fn present(app: &Snowkite, shown: &Shown) -> Vec<Chip> {
         (Chip::Branch, session.worktree.is_some()),
         (Chip::Keys, session.secrets.is_some() && can(&app.state.store, "secrets", None)),
         (Chip::Servers, servers_of(app.state.workspace.tabs.servers(), shown.id).next().is_some()),
-        (Chip::Background, session.background.as_ref().is_some_and(|tasks| !tasks.is_empty())),
+        (Chip::Background, blocks::has_tasks(app, shown.id)),
     ]
     .into_iter()
     .filter_map(|(chip, there)| there.then_some(chip))

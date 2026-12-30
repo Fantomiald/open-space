@@ -145,7 +145,6 @@ pub fn default_preferences(home: &str) -> Preferences {
         clean_worktrees_days: Num(7.0),
         clean_caches: true,
         project_scripts: Record::default(),
-        snippets: Vec::new(),
         relays_off: None,
         terminal: None,
         terminal_mode: None,

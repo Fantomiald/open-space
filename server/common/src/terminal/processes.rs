@@ -16,7 +16,13 @@ pub struct Listening {
     pub port: u16,
 }
 
-pub use system::{end, listening, processes};
+#[derive(Debug, Clone, PartialEq)]
+pub struct Output {
+    pub pid: u32,
+    pub file: String,
+}
+
+pub use system::{end, listening, outputs, processes};
 
 #[cfg(not(target_os = "linux"))]
 async fn said(program: &str, args: &[&str]) -> String {
@@ -57,6 +63,20 @@ fn listening_in(listed: &str) -> Vec<Listening> {
             && pid != 0
         {
             found.push(Listening { pid, port });
+        }
+    }
+    found
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn outputs_in(listed: &str) -> Vec<Output> {
+    let mut pid = 0;
+    let mut found = Vec::new();
+    for line in listed.lines() {
+        if let Some(number) = line.strip_prefix('p') {
+            pid = number.parse().unwrap_or_default();
+        } else if let Some(file) = line.strip_prefix('n').filter(|file| pid != 0 && file.starts_with('/')) {
+            found.push(Output { pid, file: file.to_owned() });
         }
     }
     found
@@ -105,7 +125,7 @@ fn signal(pids: &[u32], signal: i32) {
 mod system {
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    use super::{Listening, Process, listening_in, processes_in, said, signal};
+    use super::{Listening, Output, Process, listening_in, outputs_in, processes_in, said, signal};
 
     pub async fn processes() -> Vec<Process> {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs());
@@ -115,6 +135,11 @@ mod system {
     pub async fn listening(pids: &[u32]) -> Vec<Listening> {
         let pids = pids.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
         listening_in(&said("/usr/sbin/lsof", &["-nP", "-w", "-a", "-p", &pids, "-iTCP", "-sTCP:LISTEN", "-Fpn"]).await)
+    }
+
+    pub async fn outputs(pids: &[u32]) -> Vec<Output> {
+        let pids = pids.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
+        outputs_in(&said("/usr/sbin/lsof", &["-nP", "-w", "-a", "-p", &pids, "-d", "1", "-Fpn"]).await)
     }
 
     pub fn end(pids: &[u32], at_once: bool) {
@@ -127,7 +152,7 @@ mod system {
     use std::collections::HashMap;
     use std::fs;
 
-    use super::{Listening, Process, signal, sockets_in, stat_of};
+    use super::{Listening, Output, Process, signal, sockets_in, stat_of};
 
     pub async fn processes() -> Vec<Process> {
         let read = |entry: fs::DirEntry| {
@@ -157,6 +182,11 @@ mod system {
         found
     }
 
+    pub async fn outputs(pids: &[u32]) -> Vec<Output> {
+        let read = |&pid: &u32| Some(Output { pid, file: fs::read_link(format!("/proc/{pid}/fd/1")).ok()?.to_str()?.to_owned() });
+        pids.iter().filter_map(read).filter(|output| output.file.starts_with('/')).collect()
+    }
+
     pub fn end(pids: &[u32], at_once: bool) {
         signal(pids, if at_once { libc::SIGKILL } else { libc::SIGTERM });
     }
@@ -170,7 +200,7 @@ mod system {
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS};
     use windows_sys::Win32::System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
 
-    use super::{Listening, Process, listening_in_netstat, said};
+    use super::{Listening, Output, Process, listening_in_netstat, said};
     use crate::terminal::pty::end_tree;
 
     fn started(pid: u32) -> Option<u64> {
@@ -225,6 +255,10 @@ mod system {
         found
     }
 
+    pub async fn outputs(_pids: &[u32]) -> Vec<Output> {
+        Vec::new()
+    }
+
     pub fn end(pids: &[u32], _at_once: bool) {
         pids.iter().for_each(|pid| end_tree(*pid));
     }
@@ -247,6 +281,24 @@ mod tests {
     fn the_ports_lsof_lists_are_read() {
         let listed = "p12\nf22\nn*:5173\nf23\nn[::1]:5174\np40\nf5\nn127.0.0.1:8000\nnodd\n";
         assert_eq!(listening_in(listed), [Listening { pid: 12, port: 5173 }, Listening { pid: 12, port: 5174 }, Listening { pid: 40, port: 8000 }]);
+    }
+
+    #[test]
+    fn the_files_lsof_lists_are_read() {
+        let listed = "p12\nf1\nn/tmp/a b/tasks/b1.output\np40\nf1\nn->0x43815422c6245d6c\n";
+        assert_eq!(outputs_in(listed), [Output { pid: 12, file: "/tmp/a b/tasks/b1.output".to_owned() }]);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_file_a_program_writes_to_is_seen() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().canonicalize().unwrap().join("b1.output");
+        let mut child = std::process::Command::new("sleep").arg("30").stdout(std::fs::File::create(&file).unwrap()).spawn().unwrap();
+        let found = outputs(&[child.id()]).await;
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(found, [Output { pid: child.id(), file: file.to_string_lossy().into_owned() }]);
     }
 
     #[test]

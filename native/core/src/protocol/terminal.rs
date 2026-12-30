@@ -47,4 +47,6 @@ pub struct DevServer {
     pub session_id: String,
     pub port: u16,
     pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<String>,
 }

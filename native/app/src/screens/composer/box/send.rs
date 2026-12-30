@@ -123,7 +123,7 @@ pub(super) fn submit(app: &mut Snowkite, id: &str, tx: &mut Tx) {
             } else if let Some(tuned) = tuning(&text, provider).filter(|_| bare) {
                 tell(app, &tune(session_id, tuned), tx)
             } else {
-                let text = with_quotes(js::trim(&text), app.state.thread.quotes.of(id), false);
+                let text = with_quotes(js::trim(&text), app.state.thread.quotes.of(id), false, &app.message_box.pictures(id));
                 send(app, &session, &text, tx);
                 return;
             }

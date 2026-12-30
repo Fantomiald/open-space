@@ -57,9 +57,8 @@ pub struct CacheView<'a> {
     pub phase: CachePhase,
     /// the tokens the next message sends before its own words
     pub context: u64,
-    /// the share read from the cache, 0 to 1: by the last request, by all the session's
+    /// the share the last request read from the cache, 0 to 1
     pub hit: f64,
-    pub total_hit: f64,
     /// what the next message costs in dollars, while the cache lasts and once it expired
     pub warm: f64,
     pub cold: f64,
@@ -104,7 +103,6 @@ pub fn cache_view<'a>(cache: Option<&'a SessionCache>, now: f64, prefs: &CachePr
         CachePhase::Live
     };
     let next = next_cost(last, &ttl);
-    let totals = &cache.totals;
     Some(CacheView {
         last,
         assumed: prefs.ttl == CacheTtlChoice::Auto && last.ttl.is_none(),
@@ -114,7 +112,6 @@ pub fn cache_view<'a>(cache: Option<&'a SessionCache>, now: f64, prefs: &CachePr
         phase,
         context: context_of(last),
         hit: hit_rate(last.read, last.write, last.uncached),
-        total_hit: hit_rate(totals.read, totals.write, totals.uncached),
         warm: next.warm,
         cold: next.cold,
         times: if next.warm > 0.0 { js::round(next.cold / next.warm) } else { 0.0 },

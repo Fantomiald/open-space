@@ -29,7 +29,7 @@ export interface TerminalTab { id: string; sessionId: string; title: string; exi
 export interface ProjectCommand { name: string; command: string }
 
 /** A server a session's own programs listen with. */
-export interface DevServer { sessionId: string; port: number; name: string }
+export interface DevServer { sessionId: string; port: number; name: string; /** the background task that runs it, when it is one */ taskId?: string }
 
 /** At most this much text per `terminalInput` (a paste bigger than this is cut by the page). */
 export const MAX_TERMINAL_INPUT = 65_536;

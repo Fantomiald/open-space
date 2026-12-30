@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use super::{Change, Notice, send};
-use crate::protocol::{ClientMessage, DevServer, Message, ProjectCommand, TerminalMode, TerminalTab};
+use crate::protocol::{BackgroundTask, ClientMessage, DevServer, Message, ProjectCommand, TerminalMode, TerminalTab};
 use crate::rules::machines::machine_of;
 use crate::rules::shortcuts::{KeyPress, ShortcutAction, action_of, combo_of, resolve_shortcuts};
 use crate::state::Effects;
@@ -124,6 +124,10 @@ pub fn local_address(port: u16) -> String {
 
 pub fn servers_of<'a>(servers: &'a [DevServer], session: &'a str) -> impl Iterator<Item = &'a DevServer> {
     servers.iter().filter(move |server| server.session_id == session)
+}
+
+pub fn tasks_beside<'a>(tasks: &'a [BackgroundTask], servers: &[DevServer], session: &str) -> Vec<&'a BackgroundTask> {
+    tasks.iter().filter(|task| !servers_of(servers, session).any(|server| server.task_id.as_ref() == Some(&task.id))).collect()
 }
 
 impl Default for Tabs {

@@ -285,6 +285,21 @@ fn a_task_is_stopped_from_the_list() {
 }
 
 #[test]
+fn a_task_that_serves_is_shown_as_its_server_only() {
+    let mut desk = Desk::new(working());
+    let words = &t().session.background;
+    let listening = |servers: Value| json!({ "t": "devServers", "servers": servers });
+    desk.hears(listening(json!([{ "sessionId": "a", "port": 5173, "name": "node", "taskId": "one" }])));
+    assert_eq!(desk.node(&(words.tasks)(1.0))["role"], "button");
+    desk.click("tasks-a");
+    assert!(desk.there("tasks-a-stop-two") && !desk.there("tasks-a-stop-one"));
+    desk.hears(json!({ "t": "session", "session": session(json!({ "state": "work", "background": [{ "id": "one", "description": "npm run dev", "kind": "shell" }] })) }));
+    assert!(desk.there("servers-a") && !desk.there("tasks-a"));
+    desk.hears(listening(json!([])));
+    assert!(!desk.there("servers-a") && desk.there("tasks-a"), "it still runs, and serves no more");
+}
+
+#[test]
 fn the_list_of_tasks_closes_with_escape_and_outside() {
     let mut desk = Desk::new(working());
     desk.click("tasks-a");

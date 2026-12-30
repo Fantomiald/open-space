@@ -11,6 +11,7 @@ mod tests;
 use rune::{Cx, El, Key, KeyEvent, Tx};
 use snowkite_core::protocol::{PostKind, TeamPost};
 use snowkite_core::state::rewind::goes_back;
+use snowkite_core::state::thread::elements::{apart, brief};
 use snowkite_core::state::thread::feed::{Item, author_name};
 use snowkite_core::state::{Change, Kind, store};
 use snowkite_core::words::t;
@@ -20,7 +21,7 @@ use crate::{Place, Snowkite};
 
 pub use bubble::{into as into_bubble, pick, unpick};
 pub use menu::{buttons, layer, leaving, turn_buttons};
-pub use quotes::quotes;
+pub use quotes::{THUMBNAIL, element_card, quotes};
 
 /// The menu, the bubble or the dialog that is open.
 #[derive(Default)]
@@ -79,7 +80,7 @@ impl Message {
     pub fn of_item(item: &Item, speaker: &str) -> Option<Self> {
         let name = |author: &Option<String>| author_name(author.as_deref()).unwrap_or(speaker).to_owned();
         let (author, mine, text) = match &item.kind {
-            Kind::User { text, .. } => (t().session.feed.you.to_owned(), true, text.clone()),
+            Kind::User { text, .. } => (t().session.feed.you.to_owned(), true, apart(text).1),
             Kind::Assistant { author, text, .. } => (name(author), false, text.clone()),
             Kind::Peer { from, text, subagent } => (subagent.as_ref().map_or(from, |(_, name)| name).clone(), false, text.clone()),
             Kind::Files { author, caption, .. } => (name(author), false, caption.clone()),
@@ -100,7 +101,7 @@ impl Message {
         let to = post.members.iter().flatten().next().filter(|_| sent_back).map(|id| format!("@{} ", name_of(id))).unwrap_or_default();
         let page = || post.page.as_ref().map(|page| link(&page.title, &page.url)).unwrap_or_default();
         let author = if mine { me.to_owned() } else { name_of(post.from.as_deref().unwrap_or_default()) };
-        Some(Self { id: post.id, author, mine, text: text.map_or_else(page, |text| format!("{to}{text}")) })
+        Some(Self { id: post.id, author, mine, text: text.map_or_else(page, |text| format!("{to}{}", if mine { brief(text) } else { text.to_owned() })) })
     }
 }
 

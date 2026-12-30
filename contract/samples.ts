@@ -109,7 +109,7 @@ const fullPreferences: Full<Preferences> = {
   toolUses: { main: { linear: 'work' } }, toolLogos: { intranet: 'data:image/png;base64,iVBORw0KGgo=' }, relaysOff: ['account:work', 'gemini'], cachesFreed: 12_000_000_000,
   notifyAsks: true, notifyDone: false, notifyErrors: true, keepAwake: false, lidAwake: true, confirmQuit: false, autoUpdate: false, sendKey: 'mod', threadSize: 'large', threadWidth: 'narrow', banner: 'train', bannerPlace: 'top',
   gitModel: 'sonnet', gitDraft: true, branchPrefix: 'feat/', worktreesFolder: '/home/sam/worktrees', cleanWorktreesDays: 14, cleanCaches: true,
-  projectScripts: { [cwd]: { setup: 'npm ci', archive: 'rm -rf dist', commands: 'dev: npm run dev' } }, snippets: [{ id: 'abcd', name: 'qa', text: '!npm test' }],
+  projectScripts: { [cwd]: { setup: 'npm ci', archive: 'rm -rf dist', commands: 'dev: npm run dev' } },
 };
 
 const barePreferences: Bare<Preferences> = {
@@ -123,7 +123,7 @@ const barePreferences: Bare<Preferences> = {
   automataPaused: false, runPermissionMinutes: 0, providerFallback: false, providerFallbackOrder: [], imageAgent: 'off', imageRelay: false,
   cacheTimer: false, cacheTtl: 'auto', cacheLead: 0, cacheCostLimit: 0.5, cacheCostStyle: 'usd',
   notifyAsks: true, notifyDone: true, notifyErrors: true, keepAwake: true, lidAwake: false, confirmQuit: true, autoUpdate: true, sendKey: 'enter', threadSize: 'medium', threadWidth: 'full', banner: 'aquarium', bannerPlace: 'bottom',
-  gitModel: 'haiku', gitDraft: false, branchPrefix: 'os/', worktreesFolder: '', cleanWorktreesDays: 0, cleanCaches: false, projectScripts: {}, snippets: [],
+  gitModel: 'haiku', gitDraft: false, branchPrefix: 'os/', worktreesFolder: '', cleanWorktreesDays: 0, cleanCaches: false, projectScripts: {},
   gitSuggest: false, gitStyle: 'repo', gitRule: '', gitPullRule: '', gitReview: false, gitMerge: '', sessionLayout: 'windows', tabsBySection: false, quietTabs: 0, restoreTabs: false,
   nextAfterAnswer: false,
 };
@@ -949,7 +949,7 @@ const server = {
     { t: 'pointedElement', sessionId, lane: 0, pick: false, element: null },
   ],
   projectCommands: [{ t: 'projectCommands', machine: machineId, sessionId, commands: [{ name: 'dev', command: 'npm run dev' }] }, { t: 'projectCommands', sessionId, commands: [{ name: 'dev', command: 'npm run dev' }] }],
-  devServers: [{ t: 'devServers', machine: machineId, servers: [{ sessionId, port: 5173, name: 'dev' }] }, { t: 'devServers', servers: [] }],
+  devServers: [{ t: 'devServers', machine: machineId, servers: [{ sessionId, port: 5173, name: 'dev', taskId: 'b1' }] }, { t: 'devServers', servers: [{ sessionId, port: 8000, name: 'python3' }] }],
   terminalOpened: [
     { t: 'terminalOpened', machine: machineId, requestId, terminalId }, { t: 'terminalOpened', requestId, terminalId },
     { t: 'terminalOpened', machine: machineId, requestId, error: 'No terminal here.' }, { t: 'terminalOpened', requestId, error: 'No terminal here.' },

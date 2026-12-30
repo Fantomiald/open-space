@@ -164,6 +164,10 @@ impl Files {
         restored.collect()
     }
 
+    pub fn pictures(&self) -> Vec<u64> {
+        self.items.iter().filter(|item| matches!(item.what, What::Picture { .. })).map(|item| item.id).collect()
+    }
+
     pub fn numbers(&self) -> Vec<u64> {
         self.items.iter().map(|item| item.id).collect()
     }
@@ -538,14 +542,16 @@ const SIDE: f32 = 56.0;
 /// The files waiting to go: the pictures as thumbnails, opened large, the others by name, each with its cross.
 pub fn strip(app: &Snowkite, id: &str) -> Option<El> {
     let files = &app.message_box.drafts.get(id)?.files;
-    if files.items.is_empty() && files.coming.is_empty() {
+    let shown_apart: Vec<u64> = app.state.thread.quotes.of(id).iter().filter_map(|quote| quote.picture).collect();
+    let mut items = files.items.iter().filter(|item| !shown_apart.contains(&item.id)).peekable();
+    if items.peek().is_none() && files.coming.is_empty() {
         return None;
     }
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().composer.attachments;
     let tile = || el().w_fit().h(SIDE).radius(sizes::RADIUS_MD).clip_rounded(sizes::RADIUS_MD).fill(c.node).border(1.0, c.tint_2);
-    let items = files.items.iter().map(|item| {
+    let items = items.map(|item| {
         let key = format!("file-{}", item.id);
         let shown = match &item.what {
             What::Picture { image, .. } => el().size(SIDE, SIDE).pixels_fit(image.pixels(), SurfaceFit::Fill),
@@ -570,6 +576,14 @@ pub fn strip(app: &Snowkite, id: &str) -> Option<El> {
         if app.look.choice().reduce_motion { tile } else { tile.looping(LoopSpec::opacity(2.0, 0.0, 0.4, 1.0)) }
     });
     Some(row().key("box-files").w_full().pt(12.0).px(12.0).gap(8.0).scroll_x().role("list").label(words.label).children(items).children(coming))
+}
+
+/// A picture waiting to go, whole in a box of this size and opened large; none while it is not ready.
+pub fn thumbnail(app: &Snowkite, id: &str, number: u64, (width, height): (f32, f32)) -> Option<El> {
+    let item = app.message_box.drafts.get(id)?.files.items.iter().find(|item| item.id == number)?;
+    let What::Picture { image, .. } = &item.what else { return None };
+    let shown = el().size(width, height).pixels_fit(image.pixels(), SurfaceFit::Fit);
+    Some(opened(id, shown, format!("file-{number}"), item, &app.look.theme))
 }
 
 fn named(item: &File, theme: &Theme) -> El {

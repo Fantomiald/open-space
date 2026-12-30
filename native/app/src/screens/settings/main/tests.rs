@@ -52,7 +52,7 @@ fn preferences() -> Value {
         "gitSuggest": false, "gitStyle": "repo", "gitRule": "", "gitReview": false, "gitPullRule": "", "gitMerge": "",
         "sendKey": "enter", "notifyAsks": false, "notifyDone": false, "notifyErrors": false, "keepAwake": false, "lidAwake": false, "confirmQuit": false, "autoUpdate": false,
         "threadSize": "medium", "threadWidth": "full", "gitModel": "haiku", "gitDraft": false, "branchPrefix": "os/", "worktreesFolder": "", "cleanCaches": false, "cleanWorktreesDays": 0,
-        "projectScripts": {}, "snippets": []
+        "projectScripts": {}
     }"#;
     serde_json::from_str(all).expect("settings")
 }
@@ -369,7 +369,7 @@ fn each_row_sends_the_setting_the_page_sends_and_nothing_else() {
         let section = sections[&row].trim_matches('\'').to_owned();
         let Some(set) = need.strip_prefix("{ set: '").and_then(|set| set.strip_suffix("' }")).or((need == "CLAUDE").then_some("claude")) else { continue };
         // drawn by another screen, which changes it; the lid goes on its own, below
-        if not_here(&row).is_some() || section == "accounts" || ["tagRules", "savedTags", "snippets", "projectScripts", "lidAwake"].contains(&row.as_str()) {
+        if not_here(&row).is_some() || section == "accounts" || ["tagRules", "savedTags", "projectScripts", "lidAwake"].contains(&row.as_str()) {
             continue;
         }
         let at = super::Listed::ALL.into_iter().find(|one| one.key() == section).expect("a section");

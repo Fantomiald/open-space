@@ -14,6 +14,7 @@ mod devices;
 mod events;
 mod git;
 mod messages;
+pub mod page_element;
 mod session;
 mod settings;
 mod simulator;

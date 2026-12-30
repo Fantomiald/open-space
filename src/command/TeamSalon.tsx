@@ -848,7 +848,7 @@ function GroupComposer({ run, lead, people, sessions, attachments }: { run: Team
   const quotes = useQuotes(quotesOf(draftKey));
   const ready = (text.trim() !== '' || quotes.length > 0 || attachments.items.length > 0) && !attachments.preparing;
   const submit = () => {
-    const body = withQuotes(text.trim(), quotes);
+    const body = withQuotes(text.trim(), quotes, attachments.pictures);
     if (!ready) return;
     if (body.length > MAX_TEAM_TASK) { useSessions.getState().toast('error', words.tooLong(MAX_TEAM_TASK.toLocaleString(locale()))); return; }
     const sent = send({ t: 'teamSay', runId: run.id, text: body, ...(attachments.uploads.length ? { images: attachments.uploads } : {}), ...(attachments.files.length ? { files: attachments.files } : {}) });
@@ -873,8 +873,8 @@ function GroupComposer({ run, lead, people, sessions, attachments }: { run: Team
   return (
     <form className="cp-composer cp-salon__composer" onSubmit={(e) => { e.preventDefault(); submit(); }}>
       <DictationNote dictation={dictation} />
-      <Quotes field={draftKey} />
-      <AttachmentStrip attachments={attachments} />
+      <Quotes field={draftKey} attachments={attachments} />
+      <AttachmentStrip attachments={attachments} apart={quotes} />
       <CommandField
         ref={field} id={fieldId} label={words.send} value={text} onChange={setText} onSubmit={submit} onPaste={attachments.onPaste}
         placeholder={composer.groupPlaceholder} cwd={run.crew?.cwd} provider={lead.provider ?? 'claude'} agentCommands={lead.provider ? lead.commands ?? NO_COMMANDS : undefined} people={mentionable} tools={namedTools} {...(run.leadSessionId ? { paths: { sessionId: run.leadSessionId } } : {})}
