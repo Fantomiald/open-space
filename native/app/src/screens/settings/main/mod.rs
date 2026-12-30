@@ -32,6 +32,7 @@ use crate::kit::{Copied, Typed};
 use crate::theme::Theme;
 use crate::{Place, Snowkite};
 
+pub use banner::pressed as banner_pressed;
 use draft::Draft;
 
 /// How long a row stays lit before it fades, in seconds.

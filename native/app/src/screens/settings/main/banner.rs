@@ -10,9 +10,9 @@ use snowkite_core::words::t;
 
 use super::{Page, change, studio};
 use crate::icons::fibre::fibre;
-use crate::icons::tools::mod_mark;
 use crate::kit::{Button, ring};
 use crate::screens::decoration::ground::picture_field;
+use crate::screens::mods::windows::preview;
 use crate::screens::shared::marks::can;
 use crate::theme::sizes;
 use crate::{Snowkite, icons};
@@ -24,6 +24,14 @@ const MOD: &str = "mod:";
 
 /// The light that runs round the tile of a banner being made, as in the page (`fibre.css`).
 const LIGHT: [(f32, f32); 5] = [(0.0, 0.0), (0.72, 0.0), (0.80, 0.15), (0.88, 0.9), (0.92, 0.0)];
+
+/// The page of a banner was clicked in its tile, which hears nothing under it.
+pub fn pressed(app: &mut Snowkite, id: &str, tx: &mut Tx) {
+    let ui = app.state.desk.ui();
+    if ui.settings_open && ui.studio.is_none() && app.state.mods().iter().any(|of| of.id == id && of.banner && !of.draft) {
+        change(app, tx, |now| now.banner_mod = Some(id.to_owned()));
+    }
+}
 
 pub fn view(page: &Page, cx: &mut Cx<Snowkite>) -> El {
     let (theme, now) = (page.theme, page.now);
@@ -48,8 +56,8 @@ pub fn view(page: &Page, cx: &mut Cx<Snowkite>) -> El {
         option(format!("banner-{id}"), id.to_owned(), name, own.is_none() && id == chosen.as_str(), page.app.banner.thumb(&Banner::from(id)))
     });
     let made = mods.iter().map(|of| {
-        let mark = mod_mark(of.catalog.as_ref().map(|origin| origin.id.as_str()), of.icon.as_str(), of.logo.as_deref(), sizes::ICON_MD, c.accent);
-        option(format!("banner-mod-{}", of.id), format!("{MOD}{}", of.id), of.name.clone(), own == Some(&of.id), mark)
+        let shown = el().w_full().h_full().padding(2.0).fill(c.nav).child(preview(page.app, &of.id, width, cx));
+        option(format!("banner-mod-{}", of.id), format!("{MOD}{}", of.id), of.name.clone(), own == Some(&of.id), shown)
     });
     let items: Vec<_> = drawn.into_iter().chain(made).collect();
     let at = match own {

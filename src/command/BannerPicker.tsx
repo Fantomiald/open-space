@@ -8,9 +8,9 @@ import { type Making, makingOf } from '../state/mod-making.ts';
 import { STUDIO_ASK, useSessions } from '../state/sessions.ts';
 import { Fibre } from './Fibre.tsx';
 import { PencilIcon, PlusIcon } from './Icons.tsx';
-import { ModLogo } from './ModLogo.tsx';
 import { PictureField } from './PictureField.tsx';
 import { useCan } from './useCan.ts';
+import { useModPage } from './useModPage.tsx';
 import { createAquarium } from './aquarium.ts';
 import { daylight } from './daylight.ts';
 import { createScene, fit, show } from './scenes/paint.ts';
@@ -37,6 +37,11 @@ function Thumbnail({ banner }: { banner: Banner }) {
     show(shown, scene);
   }, [banner]);
   return <span className="cp-banner-thumb"><canvas ref={canvas} /></span>;
+}
+
+function ModThumbnail({ mod }: { mod: ModInfo }) {
+  const { page } = useModPage(mod, false);
+  return <span className="cp-banner-thumb" data-live inert>{page}</span>;
 }
 
 const studio = (at: string) => useSessions.getState().openBannerStudio(at);
@@ -72,7 +77,7 @@ export function BannerPicker({ chosen, mod, onChange }: { chosen: Banner; mod?: 
       {mods?.filter((each) => each === shown || (each.banner && !each.draft)).map((each) => (
         <div key={`mod-${each.id}`} className="cp-own-banner">
           <button type="button" role="radio" aria-checked={each === shown} className="cp-banner-option" onClick={() => onChange({ bannerMod: each.id })}>
-            <span className="cp-banner-thumb"><ModLogo official={each.catalog?.id ?? null} icon={each.icon} chosen={each.logo} /></span>
+            <ModThumbnail mod={each} />
             <span className="cp-banner-option__name">{each.name}</span>
           </button>
           {changes && <button type="button" className="cp-own-banner__edit" aria-label={words.edit(each.name)} title={words.editShort} onClick={() => studio(each.id)}><PencilIcon /></button>}

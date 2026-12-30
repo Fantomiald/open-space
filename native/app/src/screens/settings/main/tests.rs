@@ -430,7 +430,12 @@ fn a_mod_made_for_the_banner_is_offered_with_the_scenes() {
     desk.open(SettingsSection::Office, None);
     desk.asked();
     assert!(desk.shows("banner-mod-bows") && !desk.shows("banner-mod-half") && !desk.shows("banner-mod-costs"));
-    desk.click("banner-mod-bows");
+    assert_eq!(desk.rt.native_views().len(), 1, "its page is its picture");
+    desk.rt.update(|app, tx| super::banner_pressed(app, "half", tx));
+    desk.frame();
+    assert!(desk.changes().is_empty(), "one not made yet is not shown");
+    desk.rt.update(|app, tx| super::banner_pressed(app, "bows", tx));
+    desk.frame();
     assert_eq!(desk.changes(), [json!({ "bannerMod": "bows" })]);
     desk.click("banner-train");
     assert_eq!(desk.changes(), [json!({ "banner": "train", "bannerMod": "" })]);
