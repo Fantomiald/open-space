@@ -18,7 +18,7 @@ async fn garden_with(change: impl FnOnce(&Path, &mut WorktreeChoices)) -> Garden
 
 #[cfg(unix)]
 fn scripts(repo: &Path, setup: &str, archive: &str) -> shared::types::Record<ProjectScripts> {
-    let scripts = ProjectScripts { setup: setup.to_owned(), archive: archive.to_owned(), commands: None };
+    let scripts = ProjectScripts { setup: setup.to_owned(), archive: archive.to_owned(), ..ProjectScripts::default() };
     [(repo.to_string_lossy().into_owned(), scripts)].into_iter().collect()
 }
 
@@ -40,6 +40,31 @@ async fn runs_the_projects_scripts_in_the_worktree() {
         server.manager.discard_branch(&id).await.expect("thrown away");
         assert_eq!(read(&file), format!("{}\n{}\n", worktree.branch, worktree.root));
         assert!(!exists(&worktree.root));
+        server.stop().await;
+    })
+    .await;
+}
+
+/// a script the repository shares runs only once the user trusts the folder, and is named when it does not
+#[cfg(unix)]
+#[tokio::test]
+async fn runs_a_shared_script_only_in_a_trusted_folder() {
+    local(async {
+        let told = tempfile::tempdir().expect("a folder");
+        let file = told.path().join("told");
+        let command = format!("echo shared > {}", file.display());
+        let Garden { world: _world, repo, server, id } = garden_with(|_, _| {}).await;
+        write(repo.join("snowkite.json"), &serde_json::json!({ "setup": command, "agent": "codex", "worktree": true }).to_string());
+        let (session, worktree) = (server.manager.get(&id).expect("the session"), server.worktree(&id));
+        assert!(server.manager.set_up(&session, &worktree).await);
+        assert!(!file.exists());
+        let first: String = command.chars().take(80).collect();
+        assert!(server.noted(&id, &(crate::i18n::st().worktree.setup_untrusted)(&first)));
+        let defaults = server.manager.folder_info(&repo.to_string_lossy()).await.and_then(|found| found.project).expect("its settings");
+        assert_eq!((defaults.provider.as_deref(), defaults.isolate), (Some("codex"), Some(true)));
+        server.manager.state.borrow_mut().trusted.add(&repo.to_string_lossy()).expect("kept");
+        assert!(server.manager.set_up(&session, &worktree).await);
+        assert_eq!(read(&file), "shared\n");
         server.stop().await;
     })
     .await;

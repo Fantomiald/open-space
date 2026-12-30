@@ -390,6 +390,7 @@ pub static FR: ServerDictionary = ServerDictionary {
         setting_up: |command| format!("Script de création en cours: {command}"),
         setup_failed: |reason| format!("Le script de création a échoué, la session continue quand même:\n{reason}"),
         script_timed_out: "arrêté, il durait trop longtemps",
+        setup_untrusted: |command| format!("Pas lancé: {command}. Il vient du snowkite.json du dépôt, et tu n’as pas approuvé ce dossier."),
         revived: |branch| format!("Branche « {branch} » retrouvée: son dossier est recréé."),
         borrowed: |branch| {
             format!(
@@ -1632,6 +1633,11 @@ pub static FR: ServerDictionary = ServerDictionary {
         taken: |name| format!("Un serveur s’appelle déjà {name}. Choisis un autre nom."),
         failed: "Claude Code n’a pas pu faire ce changement.",
         too_many: "Trop de connexions: retires-en une d’abord.",
+        no_program: |program| format!("{program} est introuvable sur cet ordinateur: installe-le, ou donne son chemin complet."),
+        no_hello: |why| if why.is_empty() { "Ce serveur a démarré mais n’a pas répondu.".to_owned() } else { format!("Ce serveur n’a pas démarré: {why}") },
+        bad_command: "Cette commande ne peut pas être lancée: un programme et ses arguments, sans pipe ni redirection.",
+        import_gone: |name| format!("{name} n’est plus dans les réglages de cet agent."),
+        no_variable: |name| format!("Sa clé est dans la variable {name}, que Snowkite ne voit pas: ajoute ce serveur à la main, avec sa clé."),
         signed_out: |name| format!("Snowkite n’est plus connecté à {name}. Dis à l’utilisateur de s’y reconnecter dans la page Outils."),
         unreachable: |name| format!("{name} ne répond pas à Snowkite. Réessaie dans un moment."),
         back: ToolsBack {

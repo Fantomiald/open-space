@@ -743,7 +743,17 @@ const INSPECTION: Shape = Any(&[
     Object(&[("view", Must, Word(&["usage"])), ("report", Must, REPORT)]),
 ]);
 
-const FOLDER_REPO: Shape = Object(&[("root", Must, Str), ("sub", Must, Str), ("branch", Must, Str), ("branches", Must, STRS), ("dirty", Must, Num), ("merged", Must, Num)]);
+const PROJECT_DEFAULTS: Shape =
+    Object(&[("provider", May, AGENT), ("model", May, Str), ("permissionMode", May, Word(&["manual", "acceptEdits", "auto", "plan"])), ("isolate", May, Bool)]);
+const FOLDER_REPO: Shape = Object(&[
+    ("root", Must, Str),
+    ("sub", Must, Str),
+    ("branch", Must, Str),
+    ("branches", Must, STRS),
+    ("dirty", Must, Num),
+    ("merged", Must, Num),
+    ("project", May, PROJECT_DEFAULTS),
+]);
 const BRANCH_ROW: Shape = Object(&[
     ("branch", Must, Str),
     ("folder", Must, Nullable(&Str)),

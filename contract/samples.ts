@@ -109,7 +109,7 @@ const fullPreferences: Full<Preferences> = {
   toolUses: { main: { linear: 'work' } }, toolLogos: { intranet: 'data:image/png;base64,iVBORw0KGgo=' }, relaysOff: ['account:work', 'gemini'], cachesFreed: 12_000_000_000,
   notifyAsks: true, notifyDone: false, notifyErrors: true, keepAwake: false, lidAwake: true, confirmQuit: false, autoUpdate: false, sendKey: 'mod', threadSize: 'large', threadWidth: 'narrow', banner: 'train', bannerPlace: 'top',
   gitModel: 'sonnet', gitDraft: true, branchPrefix: 'feat/', worktreesFolder: '/home/sam/worktrees', cleanWorktreesDays: 14, cleanCaches: true,
-  projectScripts: { [cwd]: { setup: 'npm ci', archive: 'rm -rf dist', commands: 'dev: npm run dev' } },
+  projectScripts: { [cwd]: { setup: 'npm ci', archive: 'rm -rf dist', commands: 'dev: npm run dev', provider: 'codex', model: 'gpt-6', permissionMode: 'manual', isolate: true } },
 };
 
 const barePreferences: Bare<Preferences> = {
@@ -970,7 +970,7 @@ const server = {
     { t: 'conversations', cwd, conversations: [{ id: otherId, title: 'The button', preview: '', updatedAt: at }] },
   ],
   folderInfo: [
-    { t: 'folderInfo', machine: machineId, cwd, repo: { root: cwd, sub: '', branch: 'main', branches: ['main', 'os/alpha'], dirty: 1, merged: 3 } },
+    { t: 'folderInfo', machine: machineId, cwd, repo: { root: cwd, sub: '', branch: 'main', branches: ['main', 'os/alpha'], dirty: 1, merged: 3, project: { provider: 'codex', model: 'gpt-6', permissionMode: 'manual', isolate: true } } },
     { t: 'folderInfo', cwd, repo: null },
   ],
   branches: [

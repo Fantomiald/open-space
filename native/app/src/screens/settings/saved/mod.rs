@@ -6,12 +6,14 @@ mod tests;
 
 use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx, col, el, row, text};
 use snowkite_core::help::format::{folder_name, home_relative, without_trailing_separator};
-use snowkite_core::protocol::{Preferences, ProjectScripts};
+use snowkite_core::protocol::{ClientMessage, PermissionMode, Preferences, ProjectScripts};
 use snowkite_core::rules::app_preferences::{MAX_PROJECT_SCRIPTS, MAX_SCRIPT};
 use snowkite_core::rules::js;
 use snowkite_core::rules::paths::is_full_path;
+use snowkite_core::rules::providers::agent_clis;
 use snowkite_core::rules::tag_rules::seen_repos;
 use snowkite_core::rules::tags::fold_tag;
+use snowkite_core::state::teams::agents::agent_name;
 use snowkite_core::state::{Change, desk, store};
 use snowkite_core::words::t;
 
@@ -40,6 +42,8 @@ pub struct Saved {
     typing: bool,
     /// the list is open
     open: bool,
+    /// the menu open among what the sessions of a project start on
+    choosing: Option<String>,
     /// what a field writes in during the frame that closes it
     spare: TextEdit,
 }
@@ -158,7 +162,72 @@ fn add_typed(app: &mut Snowkite, tx: &mut Tx) {
     }
 }
 
-fn project(app: &Snowkite, root: &str, typed: &[TextEdit; 3], phone: bool) -> El {
+/// One choice of what the sessions of a project start on: "" leaves them as any other.
+fn start(
+    app: &Snowkite,
+    root: &str,
+    (which, name): (&str, &'static str),
+    options: Vec<Opt>,
+    chosen: &str,
+    set: fn(&mut ProjectScripts, Option<String>),
+    layer: &mut Vec<El>,
+) -> El {
+    let key = format!("scripts-{which}-{root}");
+    let (opens, id) = (key.clone(), root.to_owned());
+    let menu = select(&key, name, options, Some(chosen), app.saved.choosing.as_ref() == Some(&key)).list_width(320.0);
+    let menu = menu.on_open(move |app: &mut Snowkite, open, _| app.saved.choosing = open.then(|| opens.clone()));
+    let menu = menu.on_choose(move |app: &mut Snowkite, picked: &str, tx| {
+        let picked = Some(picked.to_owned()).filter(|picked| !picked.is_empty());
+        change(app, tx, |now| {
+            if let Some(scripts) = now.project_scripts.as_mut().and_then(|all| all.get_mut(&id)) {
+                set(scripts, picked);
+            }
+        });
+    });
+    row().w(320.0).max_w_full().child(menu.build(&app.look.theme, layer))
+}
+
+/// The agent, the model, the permissions and the branch its new sessions start with.
+fn starts(app: &Snowkite, root: &str, layer: &mut Vec<El>) -> Vec<(&'static str, El)> {
+    let words = &t().settings.prefs.rows.project_scripts;
+    let none = ProjectScripts::default();
+    let draft = settings::draft(app);
+    let scripts = draft.and_then(|now| now.project_scripts.as_ref()?.get(root)).unwrap_or(&none);
+    let home = app.state.store.home(None);
+    let known = app.state.store.preferences();
+    let added = known.and_then(|known| known.agents.as_deref()).unwrap_or_default();
+    let usual = || vec![Opt::new("", words.usual)];
+    let mut agents = usual();
+    agents.push(Opt::new("claude", "Claude"));
+    let here = agent_clis(added).into_iter().filter(|cli| home.worker_status.contains_key(cli) || scripts.provider.as_ref() == Some(cli));
+    agents.extend(here.map(|cli| Opt::new(&cli, agent_name(&cli, known))));
+    let provider = scripts.provider.as_deref().unwrap_or_default();
+    let mut models = vec![Opt::new("", words.model_placeholder)];
+    if provider.is_empty() || provider == "claude" {
+        models.extend(home.models.iter().map(|model| Opt::new(&model.value, &model.label)));
+    } else if let Some(details) = home.worker_details.get(provider) {
+        models.extend(details.models.iter().map(|model| Opt::new(&model.id, &model.name)));
+    }
+    let model = scripts.model.as_deref().unwrap_or_default();
+    let offered = home.models.iter().any(|each| each.value == model) || home.worker_details.get(provider).is_some_and(|details| details.models.iter().any(|each| each.id == model));
+    if !model.is_empty() && !offered {
+        models.push(Opt::new(model, model));
+    }
+    let short = &t().session.modes.short;
+    let modes = [("auto", short.auto), ("acceptEdits", short.accept_edits), ("manual", short.manual), ("plan", short.plan)];
+    let modes = usual().into_iter().chain(modes.map(|(mode, name)| Opt::new(mode, name))).collect();
+    let branch = usual().into_iter().chain([Opt::new("on", words.isolate_on), Opt::new("off", words.isolate_off)]).collect();
+    let mode = scripts.permission_mode.as_ref().map_or("", |mode| mode.as_str());
+    let own = scripts.isolate.map_or("", |own| if own { "on" } else { "off" });
+    let agent = start(app, root, ("agent", words.agent), agents, provider, |scripts, picked| (scripts.provider, scripts.model) = (picked, None), layer);
+    let model = start(app, root, ("model", words.model), models, model, |scripts, picked| scripts.model = picked, layer);
+    let mode =
+        start(app, root, ("mode", words.permissions), modes, mode, |scripts, picked| scripts.permission_mode = picked.map(|mode| PermissionMode::from(mode.as_str())), layer);
+    let branch = start(app, root, ("branch", words.isolate), branch, own, |scripts, picked| scripts.isolate = picked.map(|own| own == "on"), layer);
+    vec![(words.agent, agent), (words.model, model), (words.permissions, mode), (words.isolate, branch)]
+}
+
+fn project(app: &Snowkite, root: &str, typed: &[TextEdit; 3], phone: bool, layer: &mut Vec<El>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().settings.prefs.rows.project_scripts;
@@ -193,7 +262,29 @@ fn project(app: &Snowkite, root: &str, typed: &[TextEdit; 3], phone: bool) -> El
             scripts.commands = Some(said).filter(|said| !said.is_empty());
         }
     });
-    let body = col().key(format!("scripts-{root}")).w_full().gap(8.0).role("region").label(name.to_owned()).child(head).child(setup).child(archive).child(commands);
+    let line = |(name, control): (&'static str, El)| {
+        let said = text(name).font(HINT.lh(28.0)).color(c.text_secondary).a11y_hidden();
+        if phone { col().w_full().child(said).child(control) } else { row().w_full().gap(8.0).items_center().child(said.w(NAMES)).child(control) }
+    };
+    let starts: Vec<El> = starts(app, root, layer).into_iter().map(line).collect();
+    let shared = root.to_owned();
+    let share = Button::new(format!("scripts-share-{root}"), words.share).icon(icons::forward()).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
+        app.act(tx, |desk| desk.send(&ClientMessage::ShareProject { root: shared.clone() }));
+    });
+    let hint = text(words.share_hint).font(HINT).color(c.text_muted).wrap().grow(1.0).min_w(0.0);
+    let share = row().w_full().gap(12.0).items_center().child(hint).child(share.build(theme).shrink_by(0.0));
+    let body = col()
+        .key(format!("scripts-{root}"))
+        .w_full()
+        .gap(8.0)
+        .role("region")
+        .label(name.to_owned())
+        .child(head)
+        .children(starts)
+        .child(setup)
+        .child(archive)
+        .child(commands)
+        .child(share);
     body.child(el().w_full().pt(8.0).child(el().w_full().h(1.0).fill(c.tint_1)))
 }
 
@@ -230,13 +321,15 @@ pub fn scripts(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let phone = cx.window_width() <= PHONE;
     let mut layer = vec![];
-    let mut body = col().key("scripts").w_full().gap(12.0).children(app.saved.projects.iter().map(|(root, typed)| project(app, root, typed, phone)));
+    let projects: Vec<El> = app.saved.projects.iter().map(|(root, typed)| project(app, root, typed, phone, &mut layer)).collect();
+    let about = text(t().settings.prefs.rows.project_scripts.shared).font(HINT).color(theme.colors.text_muted).wrap().w_full();
+    let mut body = col().key("scripts").w_full().gap(12.0).child(about).children(projects);
     if app.saved.projects.len() < MAX_PROJECT_SCRIPTS {
         body = body.child(adding(app, theme, &mut layer));
     }
     // left, a path half typed is not found again, as on the page
     let body = body.on_unmount(|app: &mut Snowkite, _: &mut Tx| {
-        (app.saved.typing, app.saved.open) = (false, false);
+        (app.saved.typing, app.saved.open, app.saved.choosing) = (false, false, None);
         app.saved.other.clear();
     });
     over(body, layer)

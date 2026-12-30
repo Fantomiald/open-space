@@ -135,6 +135,7 @@ async fn a_folder_of_a_repository_gives_its_root_branch_and_changes() {
         branches: vec!["develop".into(), "main".into()],
         dirty: Num(2.0),
         merged: Num(0.0),
+        project: None,
     };
     assert_eq!(found, expected);
 }

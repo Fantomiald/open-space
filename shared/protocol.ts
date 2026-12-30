@@ -414,7 +414,10 @@ export interface BranchRow {
 export interface CleanedBranch { branch: string; folder: string | null; head: string; dirty: number; localFiles?: string[]; unread?: true }
 
 /** What the launcher knows of a folder in a git repository (see server/coding/src/git/worktrees/ folderRepo). */
+/** What the new sessions of a project start on: the user's settings of it, then those its repository shares (snowkite.json). */
+export interface ProjectDefaults { provider?: 'claude' | WorkerCli; model?: string; permissionMode?: PermissionMode; isolate?: boolean }
 export interface FolderRepo {
+  project?: ProjectDefaults;
   /** the main checkout's root, the folder's path in it, its branch and its local branches */
   root: string;
   sub: string;

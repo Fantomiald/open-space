@@ -102,3 +102,18 @@ fn the_fiftieth_repository_is_the_last() {
     let desk = scripts(json!(all), &[API]);
     assert!(!desk.shows("scripts-add-trigger") && !desk.shows("scripts-other"));
 }
+
+#[test]
+fn a_project_says_what_its_sessions_start_on_and_shares_it() {
+    let mut desk = scripts(json!({ API: { "setup": "", "archive": "" } }), &[API]);
+    desk.click(&format!("scripts-mode-{API}-trigger"));
+    desk.click(&format!("scripts-mode-{API}-option-plan"));
+    assert_eq!(desk.saved(), json!({ "projectScripts": { API: { "setup": "", "archive": "", "permissionMode": "plan" } } }));
+    desk.click(&format!("scripts-branch-{API}-trigger"));
+    desk.click(&format!("scripts-branch-{API}-option-on"));
+    assert_eq!(desk.saved(), json!({ "projectScripts": { API: { "setup": "", "archive": "", "permissionMode": "plan", "isolate": true } } }));
+    desk.click(&format!("scripts-mode-{API}-trigger"));
+    desk.click(&format!("scripts-mode-{API}-option-"));
+    assert_eq!(desk.saved(), json!({ "projectScripts": { API: { "setup": "", "archive": "", "isolate": true } } }));
+    desk.click(&format!("scripts-share-{API}"));
+}

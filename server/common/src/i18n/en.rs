@@ -378,6 +378,7 @@ pub static EN: ServerDictionary = ServerDictionary {
         setting_up: |command| format!("Running the setup script: {command}"),
         setup_failed: |reason| format!("The setup script failed, the session goes on anyway:\n{reason}"),
         script_timed_out: "stopped, it took too long",
+        setup_untrusted: |command| format!("Not run: {command}. It comes from the repository’s snowkite.json, and you did not trust this folder."),
         revived: |branch| format!("Found the branch “{branch}”: its folder is made again."),
         borrowed: |branch| {
             format!(

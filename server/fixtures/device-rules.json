@@ -648,6 +648,9 @@
     "sessionAccount": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
+    "shareProject": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
     "shell": [
       "1 000000000000000000000000ffffffffffffffffffffffff"
     ],
