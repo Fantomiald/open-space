@@ -288,7 +288,7 @@ fn a_picture_that_cannot_be_read_does_not_stop_the_arrows() {
     let mut rt = show_among(&server, vec![named("gone.png", Kind::Picture), named("p.png", Kind::Picture)], 0);
     until(&mut rt, "the refusal", |app| app.media.viewer.as_ref().is_some_and(super::Viewer::failed));
     press(&mut rt, Key::Right);
-    until(&mut rt, "the picture", |app| app.media.viewer.as_ref().is_some_and(|viewer| viewer.image.is_some()));
+    until(&mut rt, "the picture", |app| app.media.viewer.as_ref().is_some_and(|viewer| viewer.image.as_ref().is_some_and(|picture| picture.image.is_ready())));
     assert!(rt.find("viewer-picture").is_some() && rt.find("viewer-overlay").is_none());
 }
 
