@@ -109,6 +109,11 @@ pub fn account_kind(cli: &str) -> Option<AccountKind> {
     }
 }
 
+/// The agents that say what is left of their limits.
+pub fn tells_usage(cli: &str) -> bool {
+    matches!(base_of(cli).as_str(), "codex" | "gemini" | "acp-grok-build")
+}
+
 /// An id for one more account of `base`, free in the list.
 pub fn new_account_id(base: &str, agents: &[AddedAgent]) -> String {
     let base = base.strip_prefix("acp-").unwrap_or(base);

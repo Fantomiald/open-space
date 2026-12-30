@@ -315,6 +315,7 @@ pub static FR: ServerDictionary = ServerDictionary {
             }
         },
         outside_roots: "Ce dossier n’est pas dans les racines autorisées (OFFICE_ROOTS).",
+        project_shared: |project| format!("snowkite.json est écrit dans {project}: commite-le pour le partager"),
         remote_failed: |reason| format!("Remote Control n’a pas démarré: {reason}"),
         request_gone: "Cette demande n’existe plus.",
         no_browser: "Chrome est introuvable: Snowkite n’a pas de navigateur pour cette session.",

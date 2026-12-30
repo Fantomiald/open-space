@@ -33,6 +33,8 @@ export type AccountKind = 'signIn' | 'key';
 /** None for an agent whose accounts cannot be told apart: OpenCode has one active account for the whole computer, and nothing is known of the others. */
 const ACCOUNT_KINDS: Partial<Record<string, AccountKind>> = { codex: 'signIn', kimi: 'signIn', 'acp-grok-build': 'signIn', gemini: 'key', 'acp-github-copilot-cli': 'key' };
 export const accountKind = (cli: string): AccountKind | null => ACCOUNT_KINDS[cli] ?? null;
+/** The agents that say what is left of their limits (server/coding/src/agents/specs/agents.rs, `usage`; Codex by its own files). */
+export const tellsUsage = (cli: WorkerCli): boolean => ['codex', 'gemini', 'acp-grok-build'].includes(baseOf(cli));
 /** The agent another account of it runs (`acp-<agent>--<account>`); null for an agent that is not such an account. */
 export function accountBase(cli: string): WorkerCli | null {
   const found = isAddedCli(cli) && /^acp-(.+?)--(.+)$/.exec(cli);

@@ -91,7 +91,7 @@ function ProjectStart({ scripts, agents, name, models, onChange }: {
       <label className="cp-scripts__field">
         <span>{words.model}</span>
         <select value={model ?? ''} onChange={(event) => onChange({ model: event.target.value || undefined })}>
-          <option value="">{words.modelPlaceholder}</option>
+          <option value="">{words.usual}</option>
           {models.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
           {!known && <option value={model}>{model}</option>}
         </select>

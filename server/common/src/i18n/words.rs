@@ -236,6 +236,7 @@ pub struct Sessions {
     pub cut_many: fn(&[String]) -> String,
     pub queued_attachments_lost: fn(f64) -> String,
     pub outside_roots: &'static str,
+    pub project_shared: fn(&str) -> String,
     pub remote_failed: fn(&str) -> String,
     pub request_gone: &'static str,
     pub no_browser: &'static str,

@@ -134,7 +134,7 @@ pub fn dialog(app: &Snowkite, adding: &Adding, cx: &Cx<Snowkite>) -> El {
         let command = Field::new("server-command", said.command, &adding.command).tall().code().placeholder(said.command_example).error(why(wrong));
         let command = command.on_edit(|app: &mut Snowkite| &mut app.tools_page.adding.get_or_insert_default().command);
         let command = command.on_change(held(|adding| &mut adding.command, MAX_CUSTOM_COMMAND)).on_submit(submit).build(theme);
-        vec![under(label(said.command, command), said.command_hint)]
+        vec![if why(wrong).is_some() { label(said.command, command) } else { under(label(said.command, command), said.command_hint) }]
     } else {
         let key = Field::new("server-key", said.key, &adding.key).tall().secret().on_edit(|app: &mut Snowkite| &mut app.tools_page.adding.get_or_insert_default().key);
         let key = key.on_change(held(|adding| &mut adding.key, MAX_KEY)).on_submit(submit).build(theme);
@@ -143,7 +143,8 @@ pub fn dialog(app: &Snowkite, adding: &Adding, cx: &Cx<Snowkite>) -> El {
         let header = Field::new("server-header", said.header, &adding.header).tall().placeholder("Authorization").error(why(wrong));
         let header = header.on_edit(|app: &mut Snowkite| &mut app.tools_page.adding.get_or_insert_default().header);
         let header = header.on_change(held(|adding| &mut adding.header, MAX_HEADER)).on_submit(submit).build(theme);
-        let header = (!js::trim(&adding.key.text).is_empty()).then(|| under(label(said.header, header), said.header_hint));
+        let header =
+            (!js::trim(&adding.key.text).is_empty()).then(|| if why(wrong).is_some() { label(said.header, header) } else { under(label(said.header, header), said.header_hint) });
         [label(said.url, url), under(label(said.key, key), said.key_hint)].into_iter().chain(header).collect()
     };
     let cancel = Button::new("server-cancel", said.cancel).tone(Tone::Quiet).on_press(close).build(theme);

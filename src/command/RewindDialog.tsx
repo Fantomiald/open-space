@@ -30,7 +30,7 @@ export function RewindDialog({ sessionId, before, message, onClose }: { sessionI
   return (
     <Modal title={own ? words.titleOwn : words.title} onClose={onClose}>
       <p className="cp-rewind__what">{preview ? words.what(preview.exchanges, own) : words.reading}</p>
-      {provider && <p className="cp-muted">{words.retold(agentName(provider, preferences))}</p>}
+      {provider && <p className="cp-muted cp-rewind__retold">{words.retold(agentName(provider, preferences))}</p>}
       <div className="cp-choices">
         <button type="button" className="cp-choice" data-autofocus={preview?.files ? '' : undefined} disabled={!allowed || !preview?.files} onClick={() => go(true)}>
           <span><UndoIcon /></span>

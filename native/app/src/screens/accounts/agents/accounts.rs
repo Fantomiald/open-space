@@ -7,7 +7,7 @@ use snowkite_core::help::format::{TimeWords, capitalized};
 use snowkite_core::protocol::{ClientMessage, Preferences, WorkerDetails, WorkerLimit, WorkerSignIn};
 use snowkite_core::rules::custom_command::{MAX_CUSTOM_COMMAND, parse_custom_command};
 use snowkite_core::rules::js;
-use snowkite_core::rules::providers::{AccountKind, IMAGE_AGENTS, account_base, account_kind, added_agent, agent_clis, base_of, image_order, is_built_in};
+use snowkite_core::rules::providers::{AccountKind, IMAGE_AGENTS, account_base, account_kind, added_agent, agent_clis, image_order, is_built_in, tells_usage};
 use snowkite_core::state::accounts::agents::{agent_default, agent_name, worker_limit};
 use snowkite_core::state::accounts::catalog::without_agent;
 use snowkite_core::state::accounts::windows::live_limits;
@@ -269,7 +269,7 @@ fn hint(app: &Snowkite, cli: &str) -> String {
         return match status(app).get(cli) {
             Some(WorkerSignIn::Ready) => (words.ready)(details(app, cli).and_then(|details| details.plan.as_deref()).map(capitalized).as_deref()),
             Some(_) if account_kind(&base) == Some(AccountKind::Key) => said.key_missing.to_owned(),
-            Some(_) => said.run.to_owned(),
+            Some(_) => t().common.accounts.signed_out.to_owned(),
             None => (said.missing)(&agent_name(&base, known)),
         };
     }
@@ -336,7 +336,7 @@ fn reset_label(at: f64, now: f64, zone: fn(i64) -> LocalTime) -> String {
 fn usage(key: &str, limit: &WorkerLimit, theme: &Theme) -> El {
     let window = (t().settings.prefs.rows.codex_worker.window)(limit.window_minutes);
     let label = format!("{window} · {}", reset_label(limit.resets_at, now(), LocalTime::at));
-    account_meter(key, &label, Some(js::round(limit.percent)), None, false, theme)
+    account_meter(key, &label, Some(js::round(limit.percent)), None, theme)
 }
 
 /// An agent found or added, as a row of the list; none for one not installed, which is only in the catalogue.
@@ -353,6 +353,7 @@ pub fn entry(app: &Snowkite, cli: &str) -> Option<Entry> {
     let limit = if ready(app, cli) { worker_limit(details(app, cli), now()) } else { None };
     let default = agent_default(known, status(app)).as_deref() == Some(cli);
     let tags = [default.then(|| tag(words.is_default, false, theme)), limit.filter(|limit| limit.percent >= 90.0).map(|_| tag(words.near_limit, true, theme))];
+    let used = usage_row(app, cli, false, now());
     let id = cli.to_owned();
     let more = icon_button("more", (words.more)(&name), icons::more()).build(theme);
     Some(Entry {
@@ -361,8 +362,8 @@ pub fn entry(app: &Snowkite, cli: &str) -> Option<Entry> {
         title: roster::title(&name, tags.into_iter().flatten().collect(), theme),
         // the sentence about Node is read whole, with its link; the others keep to one line
         meta: vec![if needs_node { node_text(&hint(app, cli), sizes::SMALL.lh(17.0), theme) } else { roster::meta(&hint(app, cli), theme) }],
-        used: usage_row(app, cli, false, now()),
-        note: None,
+        note: used.note.clone().filter(|_| ready(app, cli)).map(|note| text(note).font(sizes::SMALL).color(theme.colors.text_faint).wrap()),
+        used,
         menu: menu_under(format!("agent-{cli}"), more, move |app| row_menu(app, &id)),
         under: None,
         name,
@@ -378,7 +379,7 @@ fn row_menu(app: &Snowkite, cli: &str) -> MenuItems {
         menu = menu.item(Item::new(words.make_default).key("default").icon(icons::star()).on_select(move |app, tx| make_default(app, &cli, tx)));
     }
     let id = cli.to_owned();
-    menu = menu.item(Item::new(words.agents.settings).key("settings").icon(icons::settings()).on_select(move |app, _| open(app, &id)));
+    menu = menu.item(Item::new(words.agents.settings).key("agent-settings").icon(icons::settings()).on_select(move |app, _| open(app, &id)));
     if account_base(cli).is_none() && status(app).contains_key(cli) {
         let base = cli.to_owned();
         let add = Item::new(words.agents.add_account).key("another").icon(icons::plus());
@@ -419,17 +420,20 @@ pub(super) fn sheet(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let usage = (!limits.is_empty()).then(|| stack(8.0).children(limits.iter().enumerate().map(|(at, limit)| usage(&format!("agent-window-{at}"), limit, theme))));
 
     let base = account_base(cli);
-    let silent = (ready(app, cli) && limits.is_empty() && base_of(cli) != "codex").then(|| muted(&(words.no_usage)(&name), sizes::SMALL, theme));
+    let silent = (ready(app, cli) && limits.is_empty()).then(|| {
+        let said = if tells_usage(cli) { t().common.accounts.no_usage.to_owned() } else { (words.no_usage)(&name) };
+        muted(&said, sizes::SMALL, theme)
+    });
     let mut card = col().w_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(theme.colors.node).border(1.0, theme.colors.border);
     let field = |key: &str, part: Part, line: &Line, name: &str, placeholder: &str| line_field(cli, key, part, line, name, placeholder);
     if let Some(base) = &base {
         let own = field("agent-name", Part::Name, &sheet.name, words.name, words.name_placeholder).build(theme);
         card = card.child(sheet_row(icons::r#type(), words.name, words.name_hint, col().w(CONTROL).child(own), false, theme)).child(line(theme));
         if account_kind(base) == Some(AccountKind::Key) {
-            let key = field("agent-key", Part::Key, &sheet.key, words.account.key, words.account.key_kept).secret().build(theme);
+            let key = field("agent-key", Part::Key, &sheet.key, words.account.key, if ready(app, cli) { words.account.key_kept } else { "" }).secret().build(theme);
             card = card.child(sheet_row(icons::key(), words.account.key, words.account.key_hint, col().w(CONTROL).child(key), false, theme)).child(line(theme));
-        } else if let Some(run) = details(app, cli).and_then(|details| details.sign_in.as_deref()) {
-            let run = copied(app, 1, words.account.run, run);
+        } else if let Some(run) = details(app, cli).and_then(|details| details.sign_in.as_deref()).filter(|_| !ready(app, cli)) {
+            let run = copied(app, 1, "", run);
             card = card.child(sheet_row(icons::terminal(), words.sign_in, words.account.run, run, true, theme)).child(line(theme));
         }
     }
@@ -502,7 +506,7 @@ pub(super) fn sheet(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let dialog = Dialog::new("agent-sheet", &name)
         .child(node_text(&hint(app, cli), sizes::READING, theme))
         .on_close(close)
-        .child(stack(16.0).children(usage).children(silent).child(card).child(muted(words.claude_only, sizes::READING, theme)).child(actions(buttons)));
+        .child(stack(16.0).children(usage).children(silent).child(card).children(base.is_none().then(|| muted(words.claude_only, sizes::READING, theme))).child(actions(buttons)));
     Some(over(dialog.build(theme, cx.window_size()), layer).absolute(0.0, 0.0).w_full().h_full())
 }
 

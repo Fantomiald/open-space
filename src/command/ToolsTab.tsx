@@ -112,7 +112,7 @@ export function ToolsTab({ query, onQuery, open, onOpen, onAdd }: { query: strin
           {found.map((each) => (
             <li key={each.name} className="cp-tool">
               <ToolLogo logo={each.tool ?? each.logo ?? null} local={each.kind === 'local'} />
-              <span className="cp-tool__text"><strong>{each.name}</strong><small>{words.foundIn(holder(each.from))}</small></span>
+              <span className="cp-tool__text"><strong title={each.name}>{each.name}</strong><small>{words.foundIn(holder(each.from))}</small></span>
               <button type="button" className="cp-button" aria-label={words.giveNamed(each.name)} onClick={() => useSessions.getState().send({ t: 'importServer', from: each.from, name: each.name })}>{words.give}</button>
             </li>
           ))}

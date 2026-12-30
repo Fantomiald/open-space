@@ -443,7 +443,11 @@ impl Area for Branches {
         let manager = &app.sessions.manager;
         let reply = |message| self.hub.send(&from.page, message);
         match message {
-            M::ShareProject { root } => manager.share_project(&root)?,
+            M::ShareProject { root } => {
+                manager.share_project(&root)?;
+                let text = (st().sessions.project_shared)(&Path::new(&root).file_name().map_or_else(|| root.clone(), |name| name.to_string_lossy().into_owned()));
+                reply(OwnMessage::Toast { kind: ToastKind::Info, text, r#ref: None, back: None });
+            }
             M::FolderInfo { cwd, .. } => {
                 let repo = manager.folder_info(&cwd).await;
                 reply(OwnMessage::FolderInfo { cwd, repo });

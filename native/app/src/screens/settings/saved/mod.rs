@@ -184,7 +184,7 @@ fn start(
             }
         });
     });
-    row().w(320.0).max_w_full().child(menu.build(&app.look.theme, layer))
+    row().grow(1.0).flex_basis(0.0).min_w(0.0).child(menu.build(&app.look.theme, layer))
 }
 
 /// The agent, the model, the permissions and the branch its new sessions start with.
@@ -202,7 +202,7 @@ fn starts(app: &Snowkite, root: &str, layer: &mut Vec<El>) -> Vec<(&'static str,
     let here = agent_clis(added).into_iter().filter(|cli| home.worker_status.contains_key(cli) || scripts.provider.as_ref() == Some(cli));
     agents.extend(here.map(|cli| Opt::new(&cli, agent_name(&cli, known))));
     let provider = scripts.provider.as_deref().unwrap_or_default();
-    let mut models = vec![Opt::new("", words.model_placeholder)];
+    let mut models = vec![Opt::new("", words.usual)];
     if provider.is_empty() || provider == "claude" {
         models.extend(home.models.iter().map(|model| Opt::new(&model.value, &model.label)));
     } else if let Some(details) = home.worker_details.get(provider) {

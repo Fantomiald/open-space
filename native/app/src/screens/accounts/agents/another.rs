@@ -69,10 +69,10 @@ pub(super) fn dialog(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     if let Some(id) = &asked.added {
         let ready = status(app).get(id) == Some(&WorkerSignIn::Ready);
         let run = app.state.store.home(None).worker_details.get(id).and_then(|details| details.sign_in.as_deref()).filter(|_| !ready);
-        let run = run.map(|run| copied(app, 0, said.run, run));
+        let run = run.map(|run| copied(app, 0, "", run));
         let check = (!ready).then(|| recheck(app, "another-recheck").tone(Tone::Primary).build(theme));
-        let done = Button::new("another-done", words.done).on_press(close).build(theme);
-        let body = stack(16.0).child(muted(&if ready { words.ready_text.to_owned() } else { (said.sign_in)(&agent) }, sizes::READING, theme)).children(run);
+        let done = Button::new("another-done", words.done).tone(if ready { Tone::Primary } else { Tone::Secondary }).on_press(close).build(theme);
+        let body = stack(16.0).child(muted(if ready { words.ready_text } else { said.run }, sizes::SMALL, theme)).children(run);
         return Some(dialog.child(body.child(actions(check.into_iter().chain([done]).collect()))).build(theme, cx.window_size()));
     }
     let keyed = account_kind(&asked.base) == Some(AccountKind::Key);
@@ -85,7 +85,7 @@ pub(super) fn dialog(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let name = Field::new("another-name", said.name, &asked.name).tall().placeholder(format!("{agent} 2"));
     let name = name.on_edit(|app: &mut Snowkite| &mut app.agents.another.get_or_insert_default().name).on_submit(add);
     let name = name.on_change(|app: &mut Snowkite, _| hold(&mut app.agents.another.get_or_insert_default().name, MAX_NAME));
-    let mut body = stack(16.0).child(muted(&about, sizes::READING, theme)).child(stack(4.0).child(label(said.name)).child(name.build(theme)));
+    let mut body = stack(16.0).child(muted(&about, sizes::SMALL, theme)).child(stack(4.0).child(label(said.name)).child(name.build(theme)));
     if keyed {
         let key = Field::new("another-key", said.key, &asked.key).tall().secret();
         let key = key.on_edit(|app: &mut Snowkite| &mut app.agents.another.get_or_insert_default().key).on_submit(add);

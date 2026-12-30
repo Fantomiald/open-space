@@ -5,6 +5,7 @@ use rune::{Align, Color, El, OwnedIcon, Side, TextStyle, col, el, icon, row, tex
 use snowkite_core::help::format::{self, Locale, capitalized, usage_level};
 use snowkite_core::protocol::{AccountInfo, QuotaWindow, WorkerCli, WorkerLimit};
 use snowkite_core::rules::js;
+use snowkite_core::rules::providers::tells_usage;
 use snowkite_core::state::accounts::agents::agent_name;
 use snowkite_core::state::accounts::spend::{amount_text, spent_text, uncounted_mark};
 use snowkite_core::state::accounts::windows::{limit_window_name, limit_window_short, live_limits, quota_window_name};
@@ -57,7 +58,7 @@ pub struct UsageRow {
     five: Option<usize>,
     longer: Option<usize>,
     windows: Vec<Window>,
-    note: Option<String>,
+    pub note: Option<String>,
     hint: Option<&'static str>,
     seen: Option<String>,
     spent: Option<Spent>,
@@ -193,7 +194,7 @@ pub fn agent_row(app: &Snowkite, cli: &str, checked: bool, now: f64) -> UsageRow
     let plan = details.and_then(|details| details.plan.as_deref()).map(capitalized);
     let note = match (ready, windows.is_empty()) {
         (false, _) => Some(words.signed_out.to_owned()),
-        (true, true) => Some(words.no_usage_short.to_owned()),
+        (true, true) => Some(if tells_usage(cli) { words.no_usage_short } else { words.silent_usage }.to_owned()),
         _ => None,
     };
     UsageRow {
