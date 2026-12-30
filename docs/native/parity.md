@@ -44,6 +44,7 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | Copy on select | src/command/CopyOnSelect.tsx | screens/conversation/thread/list.rs | same |
 | Search snippets, copy buttons | src/command/Snippet.tsx, Copyable.tsx | kit, screens/shared | same |
 | Message box, queue, banners, stop/send | src/command/Composer.tsx | screens/composer/box/ | same |
+| Messages written with no connection, sent once it is back | UnsentStrip.tsx | none | page only: a phone loses its network, the window is on the server's own computer and keeps the text in its field |
 | Plan strip, tools of the box | PlanStrip.tsx, ComposerTools.tsx | screens/composer/box/ | same |
 | Suggestions "/", "@", paths, prompt suggestion | src/command/CommandField.tsx | screens/composer/box/offers.rs | same |
 | Attachments | src/command/Attachments.tsx | screens/composer/box/files.rs | same |

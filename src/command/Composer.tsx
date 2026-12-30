@@ -24,6 +24,7 @@ import { AlertIcon, CloseIcon, FileIcon, ImageIcon, PauseIcon, PencilIcon, SendU
 import type { PlanItem } from '../../shared/protocol.ts';
 import { PlanStrip } from './PlanStrip.tsx';
 import { PendingStrip } from './PendingStrip.tsx';
+import { UnsentStrip } from './UnsentStrip.tsx';
 import { useCan } from './useCan.ts';
 import { runOwnCommand } from './ownCommands.ts';
 import { TuneMachine, TuneMenu } from './TuneMenu.tsx';
@@ -115,10 +116,8 @@ export const Composer = memo(function Composer({ session, plan = NO_PLAN, attach
 
   const unqueue = (queueId: string) => send({ t: 'unqueue', sessionId: session.id, queueId });
   /** Back in the field, before what is being typed there. */
-  const edit = (queueId: string, message: string) => {
-    if (!unqueue(queueId)) return;
-    setText((current) => (current.trim() ? `${message}\n${current}` : message));
-  };
+  const beforeTyped = (message: string) => setText((current) => (current.trim() ? `${message}\n${current}` : message));
+  const edit = (queueId: string, message: string) => { if (unqueue(queueId)) beforeTyped(message); };
 
   const words = t.composer.composer;
   const placeholder = note ?? (shellCommand !== null ? words.placeholderShell : stopped ? words.placeholderStopped
@@ -184,6 +183,7 @@ export const Composer = memo(function Composer({ session, plan = NO_PLAN, attach
           </ol>
         </section>
       )}
+      <UnsentStrip sessionId={session.id} onEdit={beforeTyped} />
       <PendingStrip session={session} />
       {(busy || !session.pending?.length) && <PlanStrip plan={plan} />}
       {paused && <PauseBanner session={session} until={session.pausedUntil!} />}

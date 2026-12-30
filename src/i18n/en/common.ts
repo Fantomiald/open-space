@@ -1,4 +1,4 @@
-import type { Dictionary } from '../index.ts';
+import { type Dictionary, plural } from '../index.ts';
 
 export const common: Dictionary['common'] = {
   stack: {
@@ -238,6 +238,10 @@ export const common: Dictionary['common'] = {
     claudeMissingAgents: (names: string) => `Claude Code can’t be found on this computer: sessions run on ${names}. What needs Claude Code (its accounts, usage and tags) stays off.`,
     notConnected: 'Not connected to the server: try again in a moment.',
     messageBack: 'The connection dropped while sending: your message is back in its field. Check that it did not go already.',
+    filesNeedConnection: 'No connection: files and images can’t wait here. Your message is still in its field.',
+    leavesOnReturn: (count) => plural(count, 'message will leave by itself once the connection is back.', 'messages will leave by themselves once the connection is back.'),
+    sessionGone: 'This session is gone: your message is kept in the field of a new session.',
+    notAllowedBack: 'Your message was not sent, this session can no longer be driven from here: it is back in its field.',
     notConfirmed: 'The connection dropped: your last action may not have gone through.',
     notFromPhone: 'Not allowed from a phone.',
     notOnMachine: (name: string) => `Not from here on ${name}: do it there.`,

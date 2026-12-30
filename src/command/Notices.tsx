@@ -4,6 +4,7 @@ import { t } from '../i18n/index.ts';
 import { displayName, attentionQueue } from '../state/queue.ts';
 import { onPhoneAddress } from '../net/connection.ts';
 import { useSessions } from '../state/sessions.ts';
+import { useUnsent } from '../state/unsent.ts';
 import { notHidden } from '../state/teams.ts';
 import { agentDefault } from '../state/agent-accounts.ts';
 import { agentName } from '../state/agent-name.ts';
@@ -25,6 +26,7 @@ export function Notices() {
 
 function ConnectionNotice() {
   const connection = useSessions((s) => s.connection);
+  const waiting = useUnsent((s) => s.messages.filter((message) => message.state === 'waiting').length);
   const claude = useSessions((s) => s.claude);
   const workerStatus = useSessions((s) => s.workerStatus);
   const preferences = useSessions((s) => s.preferences);
@@ -38,7 +40,7 @@ function ConnectionNotice() {
   // a server out of reach may as well be a computer asleep or a Tailscale signed out as a Snowkite stopped
   const phone = onPhoneAddress();
   const notice = phone && connection === 'unpaired' ? 'unpairedPhone' : phone && connection === 'stopped' ? 'unreachablePhone' : connection;
-  return <Notice tone={connection === 'connecting' ? 'work' : 'error'} text={t.common.notices[notice]}/>;
+  return <Notice tone={connection === 'connecting' ? 'work' : 'error'} text={waiting ? `${t.common.notices[notice]} ${t.common.notices.leavesOnReturn(waiting)}` : t.common.notices[notice]}/>;
 }
 
 function Notice({ tone, text }: { tone: 'work' | 'error'; text: string }) {

@@ -44,6 +44,8 @@ export const composer: Dictionary['composer'] = {
     groupPlaceholder: 'Write to the group, @ to reach one agent',
     groupEnded: 'The group has ended',
     queueLabel: 'Queued messages',
+    unsent: 'Not sent yet: leaves by itself once the connection is back',
+    unconfirmed: 'Sending, not confirmed yet',
     queued: (count: number) => plural(count, 'queued message', 'queued messages'),
     leaveAtTurnEnd: () => ', sent when the turn ends',
     onHold: ', on hold (last turn failed or stopped)',
