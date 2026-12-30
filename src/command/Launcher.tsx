@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { workSlug } from '../../shared/worktrees.ts';
-import { providerCan, type Effort, type PermissionMode, type TuneChange, agentClis, agentOn, type WorkerCli } from '../../shared/protocol.ts';
+import { providerCan, type Effort, type PermissionMode, type TuneChange, agentClis, agentOn, type Conversation, type WorkerCli } from '../../shared/protocol.ts';
 import type { Ticket } from '../../shared/tickets.ts';
 import { newSessionProvider } from '../../shared/providers.ts';
 import { useDefaultAccount } from './Accounts.tsx';
@@ -31,6 +31,8 @@ import { BrandMark, BranchIcon, CleanIcon, CloseIcon, KeepIcon, PlusIcon, Search
 import { Tooltip } from '../design/Tooltip.tsx';
 import { sessionTagHues } from '../design/tag-colors.ts';
 import { FolderMenu } from './FolderMenu.tsx';
+import { ProviderLogo } from './AgentBadge.tsx';
+import { Segmented } from './Segmented.tsx';
 import { Snippet } from './Snippet.tsx';
 import { AUTO, type Who, WhoPicker } from './PersonPicker.tsx';
 import { TuneMachine, TuneMenu } from './TuneMenu.tsx';
@@ -98,14 +100,17 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const setAgentModel = (model: string) => setAgentPick({ provider, model });
   const onAgent = provider !== 'claude';
   const namedTools = useNamedTools(account ?? defaultAccount, provider === 'claude' ? null : provider, machine);
-  const chooseProvider = (next: WorkerCli | 'claude') => { setChosenProvider(next); setAgentPick(null); if (next !== 'claude') setResumeId(null); };
+  const chooseProvider = (next: WorkerCli | 'claude') => { setChosenProvider(next); setAgentPick(null); if (next !== 'claude') setResumed(null); };
   // the settings arrive with the server's hello, maybe after the launcher showed
   useEffect(() => { setModel(preferences.model); setEffort(preferences.effort || undefined); setPermissionMode(preferences.permissionMode); }, [machine, preferences.model, preferences.effort, preferences.permissionMode]);
   // kept while a session is open in its place: going back finds it again
   const launcherDraft = useDraft(LAUNCHER_DRAFT);
   const { text, setText } = launcherDraft;
   const dictation = useDraftDictation(launcherDraft, LAUNCHER_DRAFT, LAUNCHER_FIELD);
-  const [resumeId, setResumeId] = useState<string | null>(null);
+  const [resumed, setResumed] = useState<Conversation | null>(null);
+  const [everywhere, setEverywhere] = useState(false);
+  const resumeId = resumed?.id ?? null;
+  const resumes = providerCan(provider, 'resumeList');
   const [ticket, setTicket] = useState<Ticket | null>(null);
   // words to find in the folder's conversations (their messages, not only their titles)
   const [query, setQuery] = useState('');
@@ -120,7 +125,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const cwd = team ? team.cwd : folder.trim() || startFolder;
   /** the folder as the page keys it: the same path on two computers is two folders */
   const place = placeOf(machine, cwd);
-  const conversations = found && found.cwd === place && found.query === wanted ? found.list : null;
+  const conversations = found && found.cwd === place && found.query === wanted && found.everywhere === everywhere ? found.list : null;
   const wide = useMedia(WIDE_LAYOUT);
   const split = useMedia(SPLIT_HOME);
   const folded = !wide && !onClose && !split;
@@ -151,7 +156,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const chooseMachine = useCallback((id: string) => {
     writePreference('launch-machine', id);
     setPicked(id);
-    setResumeId(null); setAsked(AUTO); setChosenProvider(null); setAgentPick(null); setAgentChoices({}); setQuery(''); setAllShown(false);
+    setResumed(null); setAsked(AUTO); setChosenProvider(null); setAgentPick(null); setAgentChoices({}); setQuery(''); setAllShown(false);
   }, []);
 
   // a request for a new session (N, the palette, the room) lands here: the field takes the focus and the command asked for
@@ -168,11 +173,11 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
 
   // the folder's conversations, asked for once the user stops typing it or the words to find
   useEffect(() => {
-    if (!cwd || !live || !reachable || team || !providerCan(provider, 'resumeList')) return;
-    setResumeId(null);
-    const timer = window.setTimeout(() => send({ t: 'conversations', cwd, machine, ...(wanted ? { query: wanted } : {}) }), 250);
+    if (!cwd || !live || !reachable || team || !resumes) return;
+    setResumed(null);
+    const timer = window.setTimeout(() => send({ t: 'conversations', cwd, machine, ...(wanted ? { query: wanted } : {}), ...(everywhere ? { everywhere: true as const } : {}) }), 250);
     return () => window.clearTimeout(timer);
-  }, [cwd, machine, reachable, wanted, live, send, team, provider]);
+  }, [cwd, machine, reachable, wanted, live, send, team, resumes, everywhere]);
 
   const tune = (change: TuneChange) => {
     if (change.model !== undefined) (onAgent ? setAgentModel : setModel)(change.model);
@@ -195,7 +200,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
     if (chosen?.model) setModel(chosen.model);
     if (chosen?.effort) setEffort(chosen.effort);
   };
-  const done = () => { setText(''); useQuotes.getState().clear(LAUNCHER_DRAFT); attachments.clear(); setResumeId(null); setTicket(null); setAsked(AUTO); setExpanded(false); };
+  const done = () => { setText(''); useQuotes.getState().clear(LAUNCHER_DRAFT); attachments.clear(); setResumed(null); setTicket(null); setAsked(AUTO); setExpanded(false); };
   const start = () => {
     if (!ready) return;
     if (away) { useSessions.getState().toast('error', why); return; }
@@ -206,7 +211,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
     const isolate = isolated ? { isolate: startBase && startBase !== repo?.branch ? { base: startBase } : {} } : {};
     const name = agent ? { agent: agent.id } : {};
     // the text and the pictures stay when they could not leave (too long, not connected)
-    if (!createSession({ cwd, model, ...(effort && providerCan(provider, 'effort') ? { effort } : {}), ...(ultracode && providerCan(provider, 'ultracode') ? { ultracode } : {}), ...(fastMode && providerCan(provider, 'fastMode') ? { fastMode } : {}), permissionMode, ...name, ...(message ? { text: message } : {}), ...(images.length ? { images } : {}), ...(files.length ? { files } : {}), ...(resumeId ? { resumeId } : {}), ...(ticket ? { ticket } : {}), ...isolate, ...(machine ? {} : { account: account ?? defaultAccount }), ...(!resuming ? { provider, ...(onAgent && agentModel ? { providerModel: agentModel } : {}), ...(provider !== 'claude' && agentChoices[provider] ? { providerOptions: agentChoices[provider] } : {}) } : {}) }, machine, machine ? clearSent() : undefined)) return;
+    if (!createSession({ cwd: resumed?.cwd ?? cwd, model, ...(effort && providerCan(provider, 'effort') ? { effort } : {}), ...(ultracode && providerCan(provider, 'ultracode') ? { ultracode } : {}), ...(fastMode && providerCan(provider, 'fastMode') ? { fastMode } : {}), permissionMode, ...name, ...(message ? { text: message } : {}), ...(images.length ? { images } : {}), ...(files.length ? { files } : {}), ...(resumeId ? { resumeId } : {}), ...(ticket ? { ticket } : {}), ...isolate, ...(machine ? {} : { account: account ?? defaultAccount }), ...(!resuming || resumed?.provider ? { provider, ...(onAgent && agentModel ? { providerModel: agentModel } : {}), ...(provider !== 'claude' && agentChoices[provider] ? { providerOptions: agentChoices[provider] } : {}) } : {}) }, machine, machine ? clearSent() : undefined)) return;
     if (!machine) done();
   };
   /** For a machine, once the session shows there: takes away what left with it, and nothing written or attached since. */
@@ -216,11 +221,12 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
       if (readDraft(LAUNCHER_DRAFT) === text) setText('');
       useQuotes.getState().clear(LAUNCHER_DRAFT);
       attachments.drop(sent);
-      setResumeId(null); setTicket(null); setAsked(AUTO); setExpanded(false);
+      setResumed(null); setTicket(null); setAsked(AUTO); setExpanded(false);
     };
   };
 
   const words = t.composer.launcher;
+  const searched = everywhere ? words.allFolders : homeRelative(cwd);
   const quickKeys = useShortcutText('quickSession');
   const branchWords = t.branches.launcher;
   // the branch it will get: with someone asked for, the name the server will give; else the work's part only
@@ -228,9 +234,10 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const preview = `${preferences.branchPrefix}…${slug ? `-${slug}` : ''}`;
   const tidy = !resuming && !team && repo && repo.merged >= 3;
   const startLabel = team ? words.startPipeline : resuming ? words.resume : words.start;
-  const pickConversation = (id: string) => {
-    if (resumeId === id) { setResumeId(null); return; }
-    setResumeId(id);
+  const pickConversation = (conversation: Conversation) => {
+    if (resumeId === conversation.id) { setResumed(null); return; }
+    setResumed(conversation);
+    if ((conversation.provider ?? 'claude') !== provider) { setChosenProvider(conversation.provider ?? 'claude'); setAgentPick(null); }
     field.current?.focus({ preventScroll: true });
   };
   const shown = !folded || expanded;
@@ -383,27 +390,30 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
         )}
 
         {shown && !team && !away && providerCan(provider, 'resumeList') && (
-          <section ref={resumeBox.list} className="cp-resume" aria-label={words.conversationsOf(homeRelative(cwd))}>
+          <section ref={resumeBox.list} className="cp-resume" aria-label={words.conversationsOf(searched)}>
             <div className="cp-resume__head">
               <h3>{words.resume}</h3>
+              <Segmented label={words.resumeWhere} value={everywhere ? 'all' : 'folder'} onChange={(where) => { setEverywhere(where === 'all'); setAllShown(false); }} items={[{ key: 'folder', label: words.resumeFolder }, { key: 'all', label: words.resumeEverywhere }]} />
               <label className="cp-resume__find">
                 <SearchIcon />
                 <input type="search" value={query} placeholder={words.searchMessages} aria-label={words.searchConversations} autoComplete="off" spellCheck={false} onChange={(e) => setQuery(e.target.value)} />
               </label>
             </div>
             {!conversations ? (
-              <ResumeSkeleton label={wanted ? words.searchingWords(homeRelative(cwd)) : words.searching(homeRelative(cwd))} />
+              <ResumeSkeleton label={wanted ? words.searchingWords(searched) : words.searching(searched)} />
             ) : conversations.length === 0 ? (
-              <p className="cp-resume__status cp-muted">{wanted ? words.noMatch(wanted, homeRelative(cwd)) : words.noConversation(homeRelative(cwd))}</p>
+              <p className="cp-resume__status cp-muted">{wanted ? words.noMatch(wanted, searched) : words.noConversation(searched)}</p>
             ) : (
               <ul className="cp-resume__list">
                 {(allShown || wanted ? conversations : conversations.slice(0, RESUME_SHOWN)).map((conversation) => {
                   const heading = resumeHeading(conversation);
                   return (
                   <li key={conversation.id}>
-                    <button type="button" className="cp-resume__item" aria-pressed={resumeId === conversation.id} onClick={() => pickConversation(conversation.id)}>
+                    <button type="button" className="cp-resume__item" aria-pressed={resumeId === conversation.id} onClick={() => pickConversation(conversation)}>
                       <span className="cp-resume__title">{heading}</span>
                       <span className="cp-resume__when">
+                        {conversation.provider && <span className="cp-resume__agent" role="img" aria-label={agentName(conversation.provider, preferences)} title={agentName(conversation.provider, preferences)}><ProviderLogo provider={conversation.provider} /></span>}
+                        {everywhere && conversation.cwd && <span className="cp-resume__folder" title={homeRelative(conversation.cwd)}>{folderName(conversation.cwd)}</span>}
                         {conversation.tags && <ResumeTags tags={conversation.tags} />}
                         {conversation.archived && <span className="cp-tag cp-resume__archived" title={words.archivedTitle}><KeepIcon />{words.archived}</span>}
                         {formatAge(Date.now() - conversation.updatedAt)}

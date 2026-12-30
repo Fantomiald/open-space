@@ -1124,9 +1124,10 @@ export type ComputerCommand = 'on' | 'off' | 'install' | 'check' | 'askScreen' |
 export type ClientMessage =
   | { t: 'create'; options: SessionOptions; /** a machine this computer drives (shared/machines.ts), instead of it */ machine?: string }
   /** the Claude Code conversations of a folder, to resume one; with `query`, those whose messages contain its words */
-  | { t: 'conversations'; cwd: string; query?: string; machine?: string }
-  | { t: 'send'; sessionId: string; text: string; images?: ImageUpload[]; files?: string[] }
-  | { t: 'answer'; sessionId: string; requestId: string; decision: PermissionDecision }
+  | { t: 'conversations'; cwd: string; query?: string; machine?: string; everywhere?: true }
+  | { t: 'send'; sessionId: string; text: string; images?: ImageUpload[]; files?: string[]; when?: SendWhen }
+  | { t: 'answer'; sessionId: string; requestId: string; decision: PermissionDecision; reason?: string }
+  | { t: 'forgetAllowed'; sessionId: string; rule: string }
   /** answers to an AskUserQuestion call: question text -> chosen label(s) or the user's own text */
   | { t: 'reply'; sessionId: string; requestId: string; answers: Record<string, string> }
   /** keys given to a session (`requestId`: the `os-secret ask` they answer), or forgotten (`forget`: their names, none = all) */
@@ -1514,7 +1515,7 @@ type OwnMessage =
   | { t: 'terminalOutput'; terminalId: string; data: string; replay?: boolean }
   | { t: 'crew'; crew: CrewMember[] }
   | { t: 'agents'; agents: LibraryAgent[] }
-  | { t: 'conversations'; cwd: string; query?: string; conversations: Conversation[] }
+  | { t: 'conversations'; cwd: string; query?: string; everywhere?: true; conversations: Conversation[] }
   /** `repo` null: not in a git repository */
   | { t: 'folderInfo'; cwd: string; repo: FolderRepo | null }
   /** the branches of a repository (`root`, its main checkout), for the folder asked; `failed`: what went wrong while cleaning */

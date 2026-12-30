@@ -357,6 +357,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             )
         },
         not_found: "This session doesn’t exist.",
+        codex_conversation_gone: "This Codex conversation is not in this folder any more.",
         already_open: "This conversation is already open here.",
         empty_name: "The name can’t be empty.",
         trust_needed: "This folder runs code of its own: confirm first.",

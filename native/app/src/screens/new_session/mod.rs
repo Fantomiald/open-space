@@ -65,6 +65,7 @@ struct Chosen {
     isolated: For<bool>,
     base: For<String>,
     all_shown: bool,
+    everywhere: bool,
     /// what the session is for
     ticket: Option<Ticket>,
 }
@@ -96,7 +97,7 @@ impl<K: PartialEq> Asking<K> {
 }
 
 /// What a folder's conversations depend on: the folder, the words looked for, what the session runs on.
-type Looked = (String, String, String, bool);
+type Looked = (String, String, bool, bool, bool);
 
 /// What left with a session of this computer, until it shows: a start refused gives it back.
 struct Sent {
@@ -264,7 +265,10 @@ fn tune(app: &mut Snowkite, tuned: Tuned) {
     app.new_session.followed = false;
 }
 
-fn pick_conversation(app: &mut Snowkite, id: &str, tx: &mut Tx) {
+fn pick_conversation(app: &mut Snowkite, id: &str, provider: &str, tx: &mut Tx) {
+    if Choice::of(app).provider != provider {
+        (app.new_session.chosen.provider, app.new_session.chosen.agent_model) = (Some(provider.to_owned()), None);
+    }
     let resume = &mut app.new_session.chosen.resume;
     if resume.as_deref() == Some(id) {
         *resume = None;
@@ -429,7 +433,7 @@ fn follow(app: &mut Snowkite, tx: &mut Tx) {
     let machine = now.machine.map(str::to_owned);
     // the page asks again as the folders a session may work in change
     let roots = app.state.store.home(now.machine).roots.clone();
-    let about = (place.clone(), now.query.to_owned(), now.provider.clone(), team);
+    let about = (place.clone(), now.query.to_owned(), lists, now.everywhere(), team);
     let new_session = &mut app.new_session;
     new_session.repo.about((place, reach), may, tx);
     let before = new_session.conversations.about.as_ref().map(|(about, _)| about.clone());
@@ -448,13 +452,13 @@ fn ask(app: &mut Snowkite, tx: &mut Tx) {
         return;
     }
     let now = Choice::of(app);
-    let (cwd, machine, query) = (now.cwd.to_owned(), now.machine.map(str::to_owned), now.query.to_owned());
+    let (cwd, machine, query, everywhere) = (now.cwd.to_owned(), now.machine.map(str::to_owned), now.query.to_owned(), now.everywhere());
     app.act(tx, |desk| {
         if repo {
             desk.send(&ClientMessage::FolderInfo { cwd: cwd.clone(), machine: machine.clone() });
         }
         if conversations {
-            desk.send(&ClientMessage::Conversations { cwd, query: Some(query).filter(|query| !query.is_empty()), machine });
+            desk.send(&ClientMessage::Conversations { cwd, query: Some(query).filter(|query| !query.is_empty()), machine, everywhere });
         }
     });
 }

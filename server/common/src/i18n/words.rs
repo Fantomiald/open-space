@@ -281,6 +281,7 @@ pub struct Sessions {
     pub agent_forbidden_mode: fn(&str) -> String,
     pub agent_unknown_modes: fn(&str) -> String,
     pub not_found: &'static str,
+    pub codex_conversation_gone: &'static str,
     pub already_open: &'static str,
     pub empty_name: &'static str,
     pub trust_needed: &'static str,

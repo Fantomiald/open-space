@@ -180,18 +180,18 @@ impl Sessions {
     }
 
     /// The past conversations of a folder. A page asking again, or leaving, calls off the search under way.
-    async fn conversations(&self, cwd: String, query: Option<String>, page: &Page) {
+    async fn conversations(&self, cwd: String, query: Option<String>, everywhere: bool, page: &Page) {
         let called_off = Arc::new(AtomicBool::new(false));
         if let Some(before) = self.searches.borrow_mut().insert(page.id, called_off.clone()) {
             before.store(true, Ordering::Relaxed);
         }
-        let found = self.manager.conversations(&cwd, query.as_deref(), called_off.clone()).await;
+        let found = self.manager.conversations(&cwd, query.as_deref(), everywhere, called_off.clone()).await;
         if called_off.load(Ordering::Relaxed) {
             return;
         }
         self.searches.borrow_mut().remove(&page.id);
         let answer = match found {
-            Ok(conversations) => OwnMessage::Conversations { cwd, query: query.filter(|query| !query.is_empty()), conversations },
+            Ok(conversations) => OwnMessage::Conversations { cwd, query: query.filter(|query| !query.is_empty()), everywhere, conversations },
             Err(text) => OwnMessage::Toast { kind: ToastKind::Error, text, r#ref: None, back: None },
         };
         self.hub.send(page, answer);
@@ -275,7 +275,7 @@ impl Area for Sessions {
             }
             M::Aside { session_id, question, follow } => manager.aside(&session_id, &question, follow == Some(true))?,
             M::AsideClose { session_id } => manager.close_aside(&session_id),
-            M::Conversations { cwd, query, .. } => self.conversations(cwd, query, &from.page).await,
+            M::Conversations { cwd, query, everywhere, .. } => self.conversations(cwd, query, everywhere, &from.page).await,
             M::Close { session_id } => manager.close(&session_id).await?,
             M::Rest { session_id } => {
                 manager.rest(&session_id).await?;

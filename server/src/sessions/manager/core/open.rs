@@ -22,7 +22,7 @@ use crate::git::worktrees::{borrowed_place, folder_repo, kept_branch_of, kept_fo
 use crate::i18n::st;
 use crate::sessions::manager::{Refused, SessionManager, Started};
 use crate::sessions::session::{Session, new_session_info};
-use crate::sessions::store::conversations::{Who, import_conversation, last_exchanges, last_name, last_use, list_conversations, worktree_transcript};
+use crate::sessions::store::conversations::{Reach, Who, codex_conversation, import_conversation, last_exchanges, last_name, last_use, list_conversations, worktree_transcript};
 use crate::sessions::store::log::switched_off_folder;
 use crate::settings::names::{draft_title, pick_session_name};
 
@@ -176,7 +176,7 @@ impl SessionManager {
                 (state.conversation_tags.get(resume).cloned(), state.conversation_tags.title(resume).map(str::to_owned))
             };
             info.tags = tags;
-            found = list_conversations(cwd.clone(), HashSet::new(), home.clone()).await.into_iter().find(|conversation| conversation.id == *resume);
+            found = list_conversations(Reach::folder(&cwd), HashSet::new(), home.clone()).await.into_iter().find(|conversation| conversation.id == *resume);
             info.title = title.or_else(|| {
                 let found = found.as_ref().filter(|_| !info.named)?;
                 let title = if found.preview.starts_with(&found.title) { draft_title(&found.title) } else { found.title.clone() };
@@ -206,6 +206,19 @@ impl SessionManager {
             info.ultracode = None;
             info.provider_models = options.provider_model.clone().map(|model| one(&provider, model));
             info.provider_options = options.provider_options.clone().map(|chosen| one(&provider, chosen));
+        }
+        let codex_talk = match &on_codex {
+            Some(id) => Some(
+                codex_conversation(id.clone(), home.clone(), HISTORY)
+                    .await
+                    .filter(|(folder, ..)| self.allowed(folder).as_deref() == Some(cwd.as_str()))
+                    .ok_or_else(|| Refused::Said(st().sessions.codex_conversation_gone.to_owned()))?,
+            ),
+            None => None,
+        };
+        if let (Some(id), Some((_, title, _))) = (&on_codex, &codex_talk) {
+            info.provider_conversations = Some(one("codex", id.clone()));
+            info.title = Some(draft_title(title)).filter(|title| !title.is_empty() && !info.named);
         }
         // the project of its keys (keys/vault.rs), read now from the folder the user chose and kept: never read again from
         // files its agent could write; its worktrees are of the same repository
@@ -249,6 +262,10 @@ impl SessionManager {
             && let Some(asked) = options.provider.as_deref().filter(|asked| is_worker_cli(asked))
         {
             session.announce(OfficeEvent::Note { text: (st().sessions.agent_untrusted_start)(&agent_label(asked)) });
+        }
+        if let Some((_, title, exchanges)) = codex_talk {
+            let exchanges: Vec<(bool, String)> = exchanges.into_iter().map(|exchange| (matches!(exchange.who, Who::User), exchange.text)).collect();
+            session.show_history(if title.is_empty() { st().sessions.untitled_conversation } else { &title }, &exchanges);
         }
         if let Some(resume) = &resume {
             let title = info.title.clone().or_else(|| found.as_ref().map(|found| found.title.clone()));

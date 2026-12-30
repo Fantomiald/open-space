@@ -113,7 +113,7 @@ fn conversation(world: &World, id: &str, lines: &[Value]) {
 }
 
 async fn listed(server: &Server, folder: &str, query: Option<&str>) -> Vec<shared::types::Conversation> {
-    server.manager.conversations(folder, query, Arc::new(AtomicBool::new(false))).await.expect("the folder is allowed")
+    server.manager.conversations(folder, query, false, Arc::new(AtomicBool::new(false))).await.expect("the folder is allowed")
 }
 
 /// goes on with it under its own id, shows its last exchanges, and lists only the conversations not open yet
@@ -140,7 +140,7 @@ async fn goes_on_with_a_conversation_under_its_own_id() {
         assert!(listed(&server, &world.a(), None).await.is_empty());
         let again = server.try_create(json!({ "cwd": world.a(), "resumeId": id }), Started::default()).await.unwrap_err();
         assert!(again.contains("déjà ouverte"), "{again}");
-        assert!(server.manager.conversations(&world.text("home"), None, Arc::default()).await.is_err(), "outside the roots");
+        assert!(server.manager.conversations(&world.text("home"), None, false, Arc::default()).await.is_err(), "outside the roots");
         server.manager.shutdown().await;
     })
     .await;
@@ -197,7 +197,7 @@ async fn marks_what_claude_desktop_archived() {
         assert_eq!((archived(id), archived(other)), (Some(true), None));
         assert_eq!(server.manager.desktop_source_branch(id).await, "develop");
         assert_eq!(server.manager.desktop_source_branch("another").await, "");
-        assert!(server.manager.conversations(&world.a(), Some("zebra"), Arc::new(AtomicBool::new(true))).await.is_err());
+        assert!(server.manager.conversations(&world.a(), Some("zebra"), false, Arc::new(AtomicBool::new(true))).await.is_err());
         server.manager.shutdown().await;
     })
     .await;

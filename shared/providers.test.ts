@@ -83,7 +83,7 @@ describe('providerCan', () => {
     assert.equal(providerCan('codex', 'roles'), false);
   });
 
-  it('gives no agent of the registry any of them', () => {
-    for (const cli of Object.keys(PROVIDERS)) for (const capability of ALL) assert.equal(providerCan(cli, capability), false, `${cli} ${capability}`);
+  it('gives agents none of them, but Codex its past conversations', () => {
+    for (const cli of Object.keys(PROVIDERS)) for (const capability of ALL) assert.equal(providerCan(cli, capability), cli === 'codex' && capability === 'resumeList', `${cli} ${capability}`);
   });
 });

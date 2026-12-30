@@ -348,7 +348,7 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
             server: filled(&raw["server"], 200)?,
             action: word::<McpAction>(&raw["action"], &["reconnect", "enable", "disable", "authenticate"])?,
         },
-        "conversations" => M::Conversations { cwd: filled(&raw["cwd"], 4096)?, query: filled(&raw["query"], 200), machine: machine()? },
+        "conversations" => M::Conversations { cwd: filled(&raw["cwd"], 4096)?, query: filled(&raw["query"], 200), machine: machine()?, everywhere: raw["everywhere"] == true },
         "saveAgent" => M::SaveAgent { agent: parse_agent(&raw["agent"])? },
         "removeAgent" => M::RemoveAgent { id: matching(&raw["id"], is_agent_id)? },
         "resetAgent" => M::ResetAgent { id: matching(&raw["id"], is_agent_id)? },

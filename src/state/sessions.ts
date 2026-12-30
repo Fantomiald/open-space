@@ -275,7 +275,7 @@ export interface CommandPostState {
   /** the tab each other open window was left on when it lost the focus: its files or its browser stay shown */
   keptViews: Record<string, KeptView>;
   /** the Claude Code conversations found for a folder, to resume one (the last folder and search asked for) */
-  conversations: { cwd: string; query: string; list: Conversation[] } | null;
+  conversations: { cwd: string; query: string; everywhere: boolean; list: Conversation[] } | null;
   /** what each folder asked for by the launcher is in git (null: not in a repository), by placeOf(machine, folder) */
   folderRepos: Record<string, FolderRepo | null>;
   /** the branches panel: the folder whose repository it shows (null: closed), and the branches of each folder asked for */
@@ -979,7 +979,7 @@ function heardFrom(machine: string, message: ServerMessage) {
   switch (message.t) {
     case 'folderInfo': useSessions.setState({ folderRepos: { ...state.folderRepos, [placeOf(machine, message.cwd)]: message.repo } }); break;
     case 'branches': useSessions.setState({ branchLists: { ...state.branchLists, [placeOf(machine, message.cwd)]: branchList(message) } }); break;
-    case 'conversations': useSessions.setState({ conversations: { cwd: placeOf(machine, message.cwd), query: message.query ?? '', list: message.conversations } }); break;
+    case 'conversations': useSessions.setState({ conversations: { cwd: placeOf(machine, message.cwd), query: message.query ?? '', everywhere: message.everywhere ?? false, list: message.conversations } }); break;
     case 'paths': heardPaths(message.id, message.query, message.paths, machine); break;
     // only for what was just asked of it: the answer then goes back there, never to this computer
     case 'trustNeeded':
@@ -1470,7 +1470,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         set({ inspections: { ...s.inspections, [message.sessionId]: { ...s.inspections[message.sessionId], ...answer } } });
         break;
       }
-      case 'conversations': set({ conversations: { cwd: message.cwd, query: message.query ?? '', list: message.conversations } }); break;
+      case 'conversations': set({ conversations: { cwd: message.cwd, query: message.query ?? '', everywhere: message.everywhere ?? false, list: message.conversations } }); break;
       case 'folderInfo': set({ folderRepos: { ...s.folderRepos, [message.cwd]: message.repo } }); break;
       case 'branches': set({ branchLists: { ...s.branchLists, [message.cwd]: branchList(message) } }); break;
       case 'crew': set({ crew: message.crew }); break;

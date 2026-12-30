@@ -5,7 +5,7 @@ use rune_kit::headless;
 use rune_kit::headless::text_field::TextField;
 use snowkite_core::help::format::{age, folder_name, home_relative};
 use snowkite_core::help::platform::{modifier, option};
-use snowkite_core::protocol::{Conversation, FolderRepo, MachineState};
+use snowkite_core::protocol::{Conversation, FolderRepo, MachineState, Preferences};
 use snowkite_core::rules::shortcuts::{KeyNames, ShortcutAction, combo_keys, resolve_shortcuts};
 use snowkite_core::rules::worktrees::{BRANCH_PREFIX, work_slug};
 use snowkite_core::state::accounts::agents::agent_name;
@@ -19,9 +19,10 @@ use snowkite_core::state::store::drafts::LAUNCHER_DRAFT;
 
 use super::{FIELD, choose_machine, choose_who, dictated, insert, keep, pick_conversation, start, tune};
 use crate::icons::fibre::fibre;
-use crate::icons::marks::snowkite;
+use crate::icons::marks::{agent_logo, snowkite};
+use crate::kit::choices::segmented;
 use crate::kit::shown::{kbd, skeleton_rows};
-use crate::kit::{Button, Tone, digits, icon_button, ring, switch};
+use crate::kit::{self, Button, Tone, digits, icon_button, ring, switch};
 use crate::screens::composer::r#box::{self as message_box, drop_overlay};
 use crate::screens::composer::dictation;
 use crate::screens::conversation::message::quotes;
@@ -490,7 +491,12 @@ fn resume(app: &Snowkite, now: &Choice, frame: Frame, cx: &Cx<Snowkite>) -> El {
         // as tall as the list it takes the place of: the launcher, centred, does not jump under the settings
         return section.min_h(cx.layout_size("launcher-resume").map_or(0.0, |[_, height]| height));
     }
-    let folder = home_relative(&now.cwd);
+    let folder = if now.everywhere() { words.all_folders.to_owned() } else { home_relative(&now.cwd) };
+    let places = [kit::choices::Choice::new("folder", words.resume_folder), kit::choices::Choice::new("all", words.resume_everywhere)];
+    let place = segmented("launcher-resume-where", words.resume_where, places.into(), Some(usize::from(now.everywhere()))).on_choose(|app: &mut Snowkite, at, _| {
+        (app.new_session.chosen.everywhere, app.new_session.chosen.all_shown, app.new_session.followed) = (at == 1, false, false);
+    });
+    let title = row().gap(12.0).items_center().child(title).child(place.build(theme));
     let section = section.label((words.conversations_of)(&folder)).child(head.child(title).child(find(app, frame)));
     let looked = !now.query.is_empty();
     let Some(found) = now.conversations() else {
@@ -502,7 +508,7 @@ fn resume(app: &Snowkite, now: &Choice, frame: Frame, cx: &Cx<Snowkite>) -> El {
     }
     let whole = app.new_session.chosen.all_shown || looked;
     let shown = if whole { found.len() } else { found.len().min(RESUME_SHOWN) };
-    let rows = found[..shown].iter().map(|conversation| conversation_row(app, conversation, frame));
+    let rows = found[..shown].iter().map(|conversation| conversation_row(app, now, conversation, frame));
     let section = section.child(col().key("launcher-resume-list").role("list").mx(-8.0).gap(1.0).children(rows));
     if shown == found.len() {
         return section;
@@ -555,7 +561,7 @@ pub(super) fn heading(conversation: &Conversation) -> &str {
     name.and_then(|name| conversation.title.strip_prefix(name)).and_then(|rest| rest.strip_prefix(" · ")).unwrap_or(&conversation.title)
 }
 
-fn conversation_row(app: &Snowkite, conversation: &Conversation, frame: Frame) -> El {
+fn conversation_row(app: &Snowkite, now: &Choice, conversation: &Conversation, frame: Frame) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().composer.launcher;
@@ -566,6 +572,15 @@ fn conversation_row(app: &Snowkite, conversation: &Conversation, frame: Frame) -
     let name = text(title.clone()).font(sizes::BODY).color(ink).group_color(c.text).truncate().grow(1.0).min_w(0.0).help(title.clone());
     let mut said = vec![title];
     let mut end = row().gap(8.0).items_center();
+    if let Some(provider) = conversation.provider.as_deref() {
+        let name = agent_name(provider, now.preferences().unwrap_or(&Preferences::default()));
+        said.push(name.clone());
+        end = end.child(row().help(name).child(agent_logo(provider, sizes::ICON_SM).color(c.text_muted)));
+    }
+    if let Some(cwd) = conversation.cwd.as_deref().filter(|_| now.everywhere()) {
+        said.push(home_relative(cwd));
+        end = end.child(text(folder_name(cwd).to_owned()).font(sizes::SMALL).color(c.text_muted).truncate().max_w(160.0).help(home_relative(cwd)));
+    }
     if let Some(tags) = conversation.tags.as_ref().filter(|tags| !tags.is_empty()) {
         said.push(tags.join(", "));
         if !frame.compact {
@@ -585,7 +600,7 @@ fn conversation_row(app: &Snowkite, conversation: &Conversation, frame: Frame) -
         body = body.child(snippet(&format!("launcher-match-{id}"), &found.text, found.start as usize, found.length as usize, sizes::SMALL, c.text_muted, theme).a11y_hidden());
     }
     body = if on { body.fill(c.tint_2).box_shadow(Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: c.tint_3, inset: true }) } else { body.hover_fill(c.tint_1) };
-    let press = id.clone();
+    let (press, provider) = (id.clone(), conversation.provider.clone().unwrap_or_else(|| "claude".into()));
     let button = headless::Button::new(ring(body, theme).key(format!("launcher-resume-{id}"))).label(said.join(", ")).pressed(on);
-    el().role("listitem").w_full().child(button.on_press(move |app: &mut Snowkite, tx: &mut Tx| pick_conversation(app, &press, tx)).build())
+    el().role("listitem").w_full().child(button.on_press(move |app: &mut Snowkite, tx: &mut Tx| pick_conversation(app, &press, &provider, tx)).build())
 }

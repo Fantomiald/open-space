@@ -903,7 +903,7 @@ pub fn message(kind: &str) -> Option<(&'static Shape, bool)> {
         "directories" => here(of!(("directories", Must, STRS))),
         "folderInfo" => here(of!(("cwd", Must, Str), ("repo", Must, Nullable(&FOLDER_REPO)))),
         "trustNeeded" => here(of!(("cwd", Must, Str), ("code", Must, CODE))),
-        "conversations" => here(of!(("cwd", Must, Str), ("query", May, Str), ("conversations", Must, Each(&CONVERSATION)))),
+        "conversations" => here(of!(("cwd", Must, Str), ("query", May, Str), ("everywhere", May, Yes), ("conversations", Must, Each(&CONVERSATION)))),
         "branches" => here(of!(("cwd", Must, Str), ("root", Must, Str), ("branches", Must, Each(&BRANCH_ROW)), ("failed", May, STRS))),
         "paths" => here(of!(("id", Must, Num), ("query", Must, Str), ("paths", Must, Each(&PATH_ENTRY)))),
         "quota" => here(of!(("quota", Must, QUOTA))),

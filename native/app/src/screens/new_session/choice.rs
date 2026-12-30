@@ -133,7 +133,16 @@ impl<'a> Choice<'a> {
     /// The folder's conversations, none until the server gave those asked for.
     pub fn conversations(&self) -> Option<&'a [Conversation]> {
         let found = self.app.state.store.conversations()?;
-        (found.cwd == self.place() && found.query == self.query).then_some(found.list.as_slice())
+        (found.cwd == self.place() && found.query == self.query && found.everywhere == self.everywhere()).then_some(found.list.as_slice())
+    }
+
+    pub fn everywhere(&self) -> bool {
+        self.own.chosen.everywhere
+    }
+
+    fn resumed(&self) -> Option<&'a Conversation> {
+        let id = self.own.chosen.resume.as_ref()?;
+        self.app.state.store.conversations()?.list.iter().find(|conversation| conversation.id == *id)
     }
 
     /// What is typed, for the name of its branch.
@@ -250,12 +259,13 @@ impl<'a> Choice<'a> {
             account: self.machine.is_none().then(|| self.account()),
             ..SessionExtras::default()
         };
-        if !self.resuming() {
+        if !self.resuming() || self.on_agent() {
             extras.provider = Some(self.provider.clone());
             extras.provider_model = Some(self.agent_model().to_owned()).filter(|model| self.on_agent() && !model.is_empty());
             extras.provider_options = chosen.agent_options.get(&self.provider).cloned();
         }
-        SessionOptions { cwd: self.cwd.clone(), extras }
+        let cwd = self.resumed().and_then(|conversation| conversation.cwd.clone()).unwrap_or_else(|| self.cwd.clone());
+        SessionOptions { cwd, extras }
     }
 }
 

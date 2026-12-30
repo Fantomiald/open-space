@@ -143,6 +143,9 @@ fn text_parts(content: &Value) -> String {
 
 /// What the user typed in a record, None for anything else (tool results, commands, notes Claude Code adds).
 fn user_text(record: &Value, max: Option<i64>) -> Option<String> {
+    if let Some(said) = codex_text(record, "user_message") {
+        return Some(cut(said, max));
+    }
     if record["type"] != "user" || record["isMeta"] == true || !record["message"].is_object() {
         return None;
     }
@@ -153,12 +156,20 @@ fn user_text(record: &Value, max: Option<i64>) -> Option<String> {
 }
 
 fn assistant_text(record: &Value, max: Option<i64>) -> Option<String> {
+    if let Some(said) = codex_text(record, "agent_message") {
+        return Some(cut(said, max));
+    }
     if record["type"] != "assistant" || !record["message"].is_object() {
         return None;
     }
     let said = text_parts(&record["message"]["content"]);
     let clean = text::trim(&said);
     (!clean.is_empty()).then(|| cut(clean, max))
+}
+
+fn codex_text<'a>(record: &'a Value, kind: &str) -> Option<&'a str> {
+    let payload = Some(&record["payload"]).filter(|payload| record["type"] == "event_msg" && payload["type"] == kind)?;
+    Some(text::trim(as_string(&payload["message"], ""))).filter(|said| !said.is_empty())
 }
 
 fn cut(said: &str, max: Option<i64>) -> String {
@@ -171,6 +182,124 @@ struct Found {
     /// one of a worktree of the folder
     worktree: bool,
     updated_at: f64,
+    cwd: Option<String>,
+    codex: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Reach {
+    pub cwd: String,
+    pub everywhere: Option<Vec<PathBuf>>,
+    pub codex: bool,
+}
+
+impl Reach {
+    pub fn folder(cwd: &str) -> Self {
+        Self { cwd: cwd.to_owned(), ..Self::default() }
+    }
+
+    fn takes(&self, cwd: &str) -> bool {
+        self.everywhere.as_ref().map_or(cwd == self.cwd, |roots| roots.iter().any(|root| Path::new(cwd).starts_with(root)))
+    }
+
+    fn files(&self, exclude: &HashSet<String>, home: &Path) -> Vec<Found> {
+        let mut found = if self.everywhere.is_some() { self.project_files(exclude, home) } else { conversation_files(&self.cwd, exclude, home) };
+        if self.codex {
+            found.extend(self.codex_files(exclude, home));
+            found.sort_by(|a, b| b.updated_at.total_cmp(&a.updated_at));
+        }
+        found
+    }
+
+    fn project_files(&self, exclude: &HashSet<String>, home: &Path) -> Vec<Found> {
+        let mut files = Vec::new();
+        for project in entries(&home.join(".claude").join("projects")) {
+            for entry in entries(&project.path()) {
+                let name = entry.file_name();
+                let Some(id) = name.to_str().and_then(|name| name.strip_suffix(".jsonl")) else { continue };
+                if !is_conversation_id(id) || exclude.contains(id) {
+                    continue;
+                }
+                let Some(updated_at) = modified_at(&entry.path()) else { continue };
+                files.push(Found { id: id.to_owned(), file: entry.path(), worktree: false, updated_at, cwd: None, codex: false });
+            }
+        }
+        files.sort_by(|a, b| b.updated_at.total_cmp(&a.updated_at));
+        let mut seen = HashSet::new();
+        let placed = files.into_iter().take(FILES_LOOKED_AT).filter_map(|mut found| {
+            let started = started_in(&found.file)?;
+            let (cwd, worktree) = started.split_once(WORKTREES).map_or((started.as_str(), false), |(folder, _)| (folder, true));
+            let key = found.file.parent()?.to_owned();
+            let findable = if worktree { worktree_folders(cwd, home).contains(&key) } else { project_folder(cwd, home) == key };
+            if !findable || !self.takes(cwd) || !seen.insert(found.id.clone()) {
+                return None;
+            }
+            (found.cwd, found.worktree) = (Some(cwd.to_owned()), worktree);
+            Some(found)
+        });
+        placed.take(LIST_LIMIT * 4).collect()
+    }
+
+    fn codex_files(&self, exclude: &HashSet<String>, home: &Path) -> Vec<Found> {
+        let placed = codex_rollouts(home).into_iter().take(FILES_LOOKED_AT).filter_map(|file| {
+            let id = rollout_id(&file).filter(|id| !exclude.contains(id))?;
+            let meta = codex_meta(&file)?;
+            let cwd = meta["cwd"].as_str().filter(|cwd| self.takes(cwd))?;
+            let own = meta["originator"].as_str().is_some_and(|by| OWN_ORIGINATORS.contains(&by));
+            let by_user = meta["source"].is_string();
+            (by_user && !own).then(|| Some(Found { id, updated_at: modified_at(&file)?, worktree: false, cwd: Some(cwd.to_owned()), codex: true, file })).flatten()
+        });
+        placed.take(LIST_LIMIT * 4).collect()
+    }
+}
+
+const FILES_LOOKED_AT: usize = 1000;
+const WORKTREES: &str = "/.claude/worktrees/";
+const OWN_ORIGINATORS: [&str; 4] = ["Snowkite", "Atrium", "Open Space", "open-space"];
+
+fn modified_at(file: &Path) -> Option<f64> {
+    let modified = fs::metadata(file).and_then(|meta| meta.modified()).ok()?;
+    Some(modified.duration_since(UNIX_EPOCH).map_or(0.0, |since| since.as_secs() as f64 * 1000.0 + f64::from(since.subsec_nanos()) / 1e6))
+}
+
+fn started_in(file: &Path) -> Option<String> {
+    let start = read_slice(file, false, HEAD_BYTES).ok()?;
+    records(&start).find_map(|record| record["cwd"].as_str().map(str::to_owned))
+}
+
+fn codex_rollouts(home: &Path) -> Vec<PathBuf> {
+    let mut folders = vec![home.join(".codex").join("sessions")];
+    for _ in ["year", "month", "day"] {
+        folders = folders.iter().flat_map(|folder| entries(folder).into_iter().rev().map(|entry| entry.path())).filter(|path| path.is_dir()).collect();
+    }
+    folders.iter().flat_map(|folder| entries(folder).into_iter().rev().map(|entry| entry.path())).collect()
+}
+
+fn rollout_id(file: &Path) -> Option<String> {
+    let name = file.file_name()?.to_str()?.strip_prefix("rollout-")?.strip_suffix(".jsonl")?;
+    let id = name.get(name.len().checked_sub(36)?..)?;
+    is_conversation_id(id).then(|| id.to_owned())
+}
+
+fn codex_meta(file: &Path) -> Option<Value> {
+    let start = read_slice(file, false, HEAD_BYTES).ok()?;
+    let mut meta = records(&start).find(|record| record["type"] == "session_meta")?;
+    Some(meta["payload"].take())
+}
+
+fn codex_file(id: &str, home: &Path) -> Option<PathBuf> {
+    codex_rollouts(home).into_iter().find(|file| rollout_id(file).as_deref() == Some(id))
+}
+
+pub async fn codex_conversation(id: String, home: PathBuf, max: usize) -> Option<(String, String, Vec<Exchange>)> {
+    apart(move || {
+        let file = codex_file(&id, &home)?;
+        let cwd = codex_meta(&file)?["cwd"].as_str()?.to_owned();
+        let found = Found { id, updated_at: 0.0, worktree: false, cwd: Some(cwd.clone()), codex: true, file };
+        let title = describe(&found).map(|conversation| conversation.title).unwrap_or_default();
+        Some((cwd, title, exchanges_of(&found.file, max)))
+    })
+    .await
 }
 
 /// The folder's conversation files, and those of its worktrees, most recent first, without those already open here
@@ -186,10 +315,9 @@ fn conversation_files(cwd: &str, exclude: &HashSet<String>, home: &Path) -> Vec<
             if !is_conversation_id(id) || seen.contains(id) {
                 continue;
             }
-            let Ok(modified) = fs::metadata(entry.path()).and_then(|meta| meta.modified()) else { continue };
+            let Some(updated_at) = modified_at(&entry.path()) else { continue };
             seen.insert(id.to_owned());
-            let updated_at = modified.duration_since(UNIX_EPOCH).map_or(0.0, |since| since.as_secs() as f64 * 1000.0 + f64::from(since.subsec_nanos()) / 1e6);
-            found.push(Found { id: id.to_owned(), file: entry.path(), worktree: folder != own, updated_at });
+            found.push(Found { id: id.to_owned(), file: entry.path(), worktree: folder != own, updated_at, cwd: None, codex: false });
         }
     }
     found.sort_by(|a, b| b.updated_at.total_cmp(&a.updated_at));
@@ -234,12 +362,14 @@ fn describe(found: &Found) -> Option<Conversation> {
         tags: None,
         archived: None,
         r#match: None,
+        cwd: found.cwd.clone(),
+        provider: found.codex.then(|| "codex".to_owned()),
     })
 }
 
 /// The folder's conversations, most recent first, without those already open here (`exclude`) and without empty ones.
-pub async fn list_conversations(cwd: String, exclude: HashSet<String>, home: PathBuf) -> Vec<Conversation> {
-    apart(move || conversation_files(&cwd, &exclude, &home).iter().take(LIST_LIMIT).filter_map(describe).collect()).await
+pub async fn list_conversations(reach: Reach, exclude: HashSet<String>, home: PathBuf) -> Vec<Conversation> {
+    apart(move || reach.files(&exclude, &home).iter().take(LIST_LIMIT).filter_map(describe).collect()).await
 }
 
 const ACCENTED: [(char, &str); 7] = [('a', "àâäáãå"), ('c', "ç"), ('e', "éèêë"), ('i', "îïíì"), ('n', "ñ"), ('o', "ôöóòõ"), ('u', "ùûüú")];
@@ -330,7 +460,7 @@ fn last_matching_message(file: &Path, patterns: &[Regex], query: &str, limits: &
 /// The folder's conversations with a message (the user's or Claude's) that holds every word of `query`, most recent
 /// first, each with its latest such message; before them, those whose `tags` (kept when their session left) hold them all.
 pub async fn search_conversations(
-    cwd: String,
+    reach: Reach,
     query: String,
     exclude: HashSet<String>,
     home: PathBuf,
@@ -343,7 +473,7 @@ pub async fn search_conversations(
             return Ok(Vec::new());
         }
         let (mut tagged, mut conversations) = (Vec::new(), Vec::new());
-        for found in conversation_files(&cwd, &exclude, &home) {
+        for found in reach.files(&exclude, &home) {
             if limits.called_off.load(Ordering::Relaxed) || tagged.len() + conversations.len() >= LIST_LIMIT {
                 break;
             }
@@ -387,7 +517,11 @@ pub fn last_exchanges(cwd: &str, id: &str, max: usize, home: &Path) -> Vec<Excha
     if !is_conversation_id(id) {
         return Vec::new();
     }
-    let slice = read_slice(&transcript_of(cwd, id, home), true, TAIL_BYTES).unwrap_or_default();
+    exchanges_of(&transcript_of(cwd, id, home), max)
+}
+
+fn exchanges_of(file: &Path, max: usize) -> Vec<Exchange> {
+    let slice = read_slice(file, true, TAIL_BYTES).unwrap_or_default();
     let mut exchanges: Vec<Exchange> = records(&slice)
         .filter_map(|record| {
             if let Some(text) = user_text(&record, Some(TEXT_MAX)) {

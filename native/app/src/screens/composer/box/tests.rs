@@ -197,6 +197,8 @@ mod typing {
         assert!(desk.tree().contains(t().composer.composer.placeholder));
         let desk = Desk::new(&[session("a", &json!({ "state": "work", "steers": true }))]);
         assert!(desk.tree().contains(t().composer.composer.placeholder_busy));
+        let desk = Desk::new(&[session("a", &json!({ "state": "work", "provider": "codex" }))]);
+        assert!(desk.tree().contains(&(t().composer.composer.placeholder_queue)("Codex")));
     }
 
     #[test]

@@ -231,6 +231,8 @@ pub enum Message {
         cwd: String,
         query: Option<String>,
         #[serde(default)]
+        everywhere: bool,
+        #[serde(default)]
         conversations: Vec<Conversation>,
         machine: Option<String>,
     },

@@ -24,6 +24,8 @@ pub enum ClientMessage {
         query: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         machine: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        everywhere: bool,
     },
     Send {
         session_id: String,
@@ -1006,6 +1008,8 @@ pub enum OwnMessage {
         #[serde(skip_serializing_if = "Option::is_none")]
         query: Option<String>,
         conversations: Vec<Conversation>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        everywhere: bool,
     },
     FolderInfo {
         cwd: String,

@@ -82,6 +82,7 @@ pub struct Conversations {
     /// by [`place_of`]
     pub cwd: String,
     pub query: String,
+    pub everywhere: bool,
     pub list: Vec<Conversation>,
 }
 
@@ -531,8 +532,9 @@ impl Store {
     /// What was asked about a folder, of this computer or of a machine.
     fn folders(&mut self, message: &Message, machine: Option<&str>, effects: &mut Effects) {
         match message {
-            Message::Conversations { cwd, query, conversations, .. } => {
-                self.conversations = Some(Conversations { cwd: place_of(machine, cwd), query: query.clone().unwrap_or_default(), list: conversations.clone() });
+            Message::Conversations { cwd, query, conversations, everywhere, .. } => {
+                self.conversations =
+                    Some(Conversations { cwd: place_of(machine, cwd), query: query.clone().unwrap_or_default(), everywhere: *everywhere, list: conversations.clone() });
             }
             Message::FolderInfo { cwd, repo, .. } => {
                 self.folder_repos.insert(place_of(machine, cwd), repo.clone());

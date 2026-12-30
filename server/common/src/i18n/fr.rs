@@ -369,6 +369,7 @@ pub static FR: ServerDictionary = ServerDictionary {
             )
         },
         not_found: "Cette session n’existe pas.",
+        codex_conversation_gone: "Cette conversation Codex est introuvable dans ce dossier.",
         already_open: "Cette conversation est déjà ouverte ici.",
         empty_name: "Le nom ne peut pas être vide.",
         trust_needed: "Ce dossier fait tourner du code à lui: confirme d’abord.",
