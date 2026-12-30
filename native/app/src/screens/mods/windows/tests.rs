@@ -707,6 +707,17 @@ fn a_page_opens_the_dialog_and_writes_a_session_the_user_sends() {
 }
 
 #[test]
+fn a_mod_shows_one_of_the_sessions() {
+    let mut bench = Bench::sized((1500.0, 900.0), json!([with_jira(json!({}))]));
+    bench.hears(&json!({ "t": "session", "session": { "id": "w", "name": "Writer", "title": null, "state": "wait", "cwd": "/w/shop" } }));
+    bench.act(|desk| desk.set_view(View::Dashboards));
+    bench.float("clock");
+    bench.kit("clock", &json!({ "openSpace": "open-session", "id": "w" }));
+    let state = &bench.rt.state.state;
+    assert!(state.desk.ui().view == View::Focus && state.opened() == Some("w"));
+}
+
+#[test]
 fn the_page_of_a_mod_being_made_opens_nothing() {
     let making = json!({ "draft": true, "connection": "jira", "making": { "request": "A draft", "at": 1.0, "written": true }, "addedAt": 1.0 });
     let mut bench = Bench::sized((1500.0, 900.0), json!([a_mod("draft", making)]));

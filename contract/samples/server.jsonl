@@ -30,8 +30,6 @@
 {"t":"setup","git":null}
 {"t":"forges","machine":"machine1","forges":[{"forge":"github","cli":"gh","version":"2.105.0","accounts":[{"host":"github.com","user":"sam"}],"error":"signed out"}]}
 {"t":"forges","forges":[{"forge":"gitea","cli":"gt","accounts":[]}]}
-{"t":"workItems","machine":"machine1","forges":["github"],"failed":[{"forge":"gitlab","host":"gitlab.com","why":"signed out"}],"items":[{"forge":"github","host":"github.com","repo":"acme/app","number":12,"kind":"pull","lists":["review"],"title":"Fix the button","url":"https://github.com/acme/app/pull/12","author":"lea","state":"open","branch":"fix","base":"main","added":3,"removed":1,"files":1,"checks":"success","review":"none","conflicts":false,"comments":0,"labels":[{"name":"bug","color":"#d73a4a"}],"body":"Why","updatedAt":1800000000000,"folder":"/home/sam/work/app"}]}
-{"t":"workItems","forges":[],"failed":[],"items":[]}
 {"t":"terminals","machine":"machine1","choices":[{"id":"git-bash","name":"Git Bash","path":"C:\\Git\\bin\\bash.exe"}]}
 {"t":"terminals","choices":[]}
 {"t":"terminalTabs","machine":"machine1","available":true,"tabs":[{"id":"terminal-1","sessionId":"11111111-2222-4333-8444-555555555555","title":"zsh","exitCode":1,"shell":"posix","run":"dev"}]}

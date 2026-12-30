@@ -1,0 +1,347 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Work</title>
+<link rel="stylesheet" href="/mod-kit/kit.css">
+<script src="/mod-kit/kit.js"></script>
+<script src="source.js"></script>
+<style>
+  :is(os-split, os-loading, os-board, os-empty, .groups, .trouble)[hidden] { display: none; }
+  .bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); min-width: 0; }
+  .tools { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+  .tools > .os-input { flex: 1 1 10rem; width: auto; min-width: 0; }
+  .tools > .os-select { flex: 1 1 8rem; width: auto; min-width: 0; max-width: 12rem; }
+  .side { display: flex; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--text-xs); color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+  .side > .os-icon { flex: none; width: 0.875rem; height: 0.875rem; }
+  .cut { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .keep { flex: none; }
+  os-card > header { gap: var(--space-1); }
+  os-card > header > os-avatar { margin-right: var(--space-1); }
+  .groups { display: flex; flex-direction: column; gap: var(--space-4); }
+  .group { display: flex; flex-direction: column; gap: var(--space-1); }
+  .group > .side { color: var(--color-text); font-size: var(--text-sm); font-weight: var(--weight-medium); }
+  .group > .side > :last-child { color: var(--color-text-muted); font-weight: var(--weight-regular); }
+  .rows { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; margin-inline: calc(var(--space-2) * -1); }
+  .row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-1) var(--space-3); width: 100%; padding: var(--space-2); border: 0; border-radius: var(--radius-md); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background-color var(--duration); }
+  .row:hover { background: var(--tint-1); }
+  .row[aria-current="true"] { background: var(--tint-2); }
+  .row:focus-visible { outline-offset: -2px; }
+  .text { min-width: 0; }
+  .title, .sub { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .title { font-weight: var(--weight-medium); }
+  .sub { font-size: var(--text-xs); color: var(--color-text-muted); }
+  .value { display: flex; align-items: center; gap: var(--space-3); font-size: var(--text-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .added { color: var(--tone-good); }
+  .removed { color: var(--tone-bad); }
+  .labels { display: flex; flex-wrap: wrap; gap: var(--space-1); min-width: 0; }
+  .labels .os-dot { width: 6px; height: 6px; border-radius: 50%; }
+  .written { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+  .silent { display: flex; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--text-xs); color: var(--color-text-muted); }
+  .silent .os-icon { flex: none; width: 0.875rem; height: 0.875rem; color: var(--tone-warn); }
+  .linked { color: var(--tone-info); }
+  .linked .os-icon { flex: none; width: 0.875rem; height: 0.875rem; }
+  .trouble { display: grid; justify-items: center; gap: var(--space-3); }
+  @container (max-width: 40rem) { .wide, os-board:not([narrow]) .lines { display: none; } }
+  @container (max-width: 36rem) { os-board:not([narrow]) .when { display: none; } }
+  @container (max-width: 24rem) { .row > .value { display: none; } }
+</style>
+
+<os-connect id="gate"></os-connect>
+<os-split id="split" hidden>
+  <div>
+    <div class="bar"><os-tabs id="lists"></os-tabs><os-updated id="updated"></os-updated></div>
+    <div class="tools">
+      <input id="searching" class="os-input" type="search" maxlength="200" autocomplete="off" spellcheck="false">
+      <select id="repos" class="os-select"></select>
+      <os-tabs id="views"></os-tabs>
+    </div>
+    <div id="silent" role="status" hidden></div>
+    <div id="trouble" class="trouble" role="alert" hidden></div>
+    <os-loading id="waiting" columns="3" rows="3"></os-loading>
+    <os-board id="board" hidden></os-board>
+    <div id="groups" class="groups" hidden></div>
+    <os-empty id="nothing" hidden></os-empty>
+    <p id="rest" class="os-note" hidden></p>
+  </div>
+  <os-detail id="detail"></os-detail>
+</os-split>
+<script>
+  const WORDS = {
+    fr: {
+      review: 'À relire', issues: 'Issues', board: 'Tableau', list: 'Liste',
+      columns: { todo: 'À relire', author: 'Attend l\'auteur', approved: 'Déjà approuvées', fix: 'À corriger', wait: 'En attente', ready: 'À merger', assigned: 'Assignées à toi', opened: 'Ouvertes par toi' },
+      columnEmpty: 'Rien ici', noReview: 'Rien à relire', noIssues: 'Aucune issue ouverte', noIssuesText: 'Celles qui te sont assignées ou que tu as ouvertes arrivent ici.',
+      noMatch: 'Rien ne correspond', noMatchText: 'Essaie un autre mot ou enlève le filtre.', more: (count) => `Les ${count} dernières à avoir bougé.`,
+      states: { conflict: 'En conflit', threads: (count) => count === 1 ? '1 retour' : `${count} retours`, changes: 'À modifier', draft: 'Brouillon', approved: 'Approuvée', review: 'À relire', mine: 'Attend une review' },
+      start: { review: 'Relire dans une session', mine: 'Reprendre dans une session', issues: 'Traiter dans une session' },
+      open: (service) => `Ouvrir sur ${service}`, copy: 'Copier le lien', copied: 'Lien copié',
+      description: 'Description', noDescription: 'Pas de description.', state: 'Où ça en est', details: 'Détails',
+      reviewLabel: 'Review', reviews: { approved: 'Approuvée', changes_requested: 'Changements demandés', none: 'En attente' }, threads: 'Retours à traiter', conflicts: 'Conflits', yes: 'Oui', none: 'Aucun',
+      author: 'Auteur', branch: 'Branche', into: 'Vers', changes: 'Changements', files: (count) => count === 1 ? '1 fichier' : `${count} fichiers`, comments: 'Commentaires', opened: 'Ouverte', updated: 'Mise à jour', labels: 'Labels',
+      sessions: 'Sessions liées', working: 'Au travail', notHere: 'Ce dépôt n\'est pas dans tes dossiers: choisis où le mettre avant de lancer.',
+      noDetail: 'Rien de choisi', noDetailText: 'Le détail s\'affiche ici.', silent: (host) => `${host} n'a pas répondu:`,
+      cannotRead: (service) => `Impossible de lire ${service}`, failed: (service) => `${service} n'a pas répondu. Réessaie dans un instant.`, retry: 'Réessayer',
+    },
+    en: {
+      review: 'To review', issues: 'Issues', board: 'Board', list: 'List',
+      columns: { todo: 'To review', author: 'Waiting on author', approved: 'Already approved', fix: 'To fix', wait: 'Waiting', ready: 'Ready to merge', assigned: 'Assigned to you', opened: 'Opened by you' },
+      columnEmpty: 'Nothing here', noReview: 'Nothing to review', noIssues: 'No open issue', noIssuesText: 'Those assigned to you or opened by you land here.',
+      noMatch: 'Nothing matches', noMatchText: 'Try another word or clear the filter.', more: (count) => `The last ${count} that moved.`,
+      states: { conflict: 'In conflict', threads: (count) => count === 1 ? '1 open thread' : `${count} open threads`, changes: 'Changes requested', draft: 'Draft', approved: 'Approved', review: 'To review', mine: 'Waiting for a review' },
+      start: { review: 'Review in a session', mine: 'Go on in a session', issues: 'Work on it in a session' },
+      open: (service) => `Open on ${service}`, copy: 'Copy the link', copied: 'Link copied',
+      description: 'Description', noDescription: 'No description.', state: 'Where it stands', details: 'Details',
+      reviewLabel: 'Review', reviews: { approved: 'Approved', changes_requested: 'Changes requested', none: 'Waiting' }, threads: 'Open threads', conflicts: 'Conflicts', yes: 'Yes', none: 'None',
+      author: 'Author', branch: 'Branch', into: 'Into', changes: 'Changes', files: (count) => count === 1 ? '1 file' : `${count} files`, comments: 'Comments', opened: 'Opened', updated: 'Updated', labels: 'Labels',
+      sessions: 'Linked sessions', working: 'At work', notHere: 'This repository is not in your folders: pick where to put it before you start.',
+      noDetail: 'Nothing selected', noDetailText: 'The details show up here.', silent: (host) => `${host} did not answer:`,
+      cannotRead: (service) => `${service} cannot be read`, failed: (service) => `${service} did not answer. Try again in a moment.`, retry: 'Try again',
+    },
+  };
+  const LISTS = ['review', 'mine', 'issues'];
+  const COLUMNS = {
+    review: [['todo', 'warn', 0.5], ['author', null, 0], ['approved', 'good', 1]],
+    mine: [['fix', 'bad', 0.25], ['wait', 'warn', 0.5], ['ready', 'good', 1]],
+    issues: [['assigned', 'warn', 0.5], ['opened', null, 0]],
+  };
+  const CHECKS = { success: ['circle-check', 'good'], failure: ['circle-x', 'bad'], pending: ['clock', 'info'], none: [null, null] };
+  const REVIEWS = { approved: ['circle-check', 'good'], changes_requested: ['message-circle', 'warn'], none: ['eye', null] };
+  const MOST = 50;
+
+  async function start() {
+    const { h, icon, format, store } = OpenSpace;
+    await OpenSpace.ready;
+    const language = (OpenSpace.language ?? 'en').startsWith('fr') ? 'fr' : 'en';
+    const words = { ...WORDS[language], ...source.words[language] };
+
+    let sessions = [], items = null, connected = false, reading = 0, problem = null;
+    let picked = null, chosen = null, view = await store.get('view') === 'list' ? 'list' : 'board', drawn = null;
+
+    const listOf = (name) => (items ?? []).filter((item) => item.lists.includes(name));
+    const current = () => picked ?? LISTS.find((name) => listOf(name).length) ?? 'review';
+    const shortRepo = ({ repo }) => repo.split('/').at(-1);
+    const numberOf = ({ kind, number }) => `${kind === 'issue' ? '#' : source.sign}${number}`;
+    const placeOf = (item) => `${item.repo} ${numberOf(item)}`;
+    const linkTo = (address) => /^https?:\/\//.test(address) ? address : null;
+    const onClick = (element, act) => { element.addEventListener('click', act); return element; };
+    const person = (item, size) => h('os-avatar', { name: item.author || source.name, src: item.avatar, size, title: item.author || null });
+    const plain = (text) => text.replace(/\r\n?/g, '\n').replace(/<!--[\s\S]*?-->/g, '').replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/<\/?[a-z][^>\n]*>/gi, '')
+      .replace(/^#{1,6}\s+/gm, '').replace(/^```.*$/gm, '').replace(/^\s*\|[\s|:-]*\|\s*$\n?/gm, '').replace(/^\s*\|(.+)\|\s*$/gm, (_, cells) => cells.split('|').map((cell) => cell.trim()).filter(Boolean).join(' · ')).replace(/(\*\*|__)(.+?)\1/g, '$2').replace(/`([^`\n]+)`/g, '$1').replace(/^(\s*)[-*]\s+\[ \]\s+/gm, '$1☐ ').replace(/^(\s*)[-*]\s+\[x\]\s+/gim, '$1☑ ').replace(/^(\s*)[-*]\s+/gm, '$1• ').replace(/\n{3,}/g, '\n\n').trim();
+    const folded = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+    function stateOf(item) {
+      const said = words.states;
+      if (item.conflicts) return { label: said.conflict, icon: 'triangle-alert', color: 'bad', blocks: true };
+      if (item.checks === 'failure') return { label: words.checks.failure, icon: 'circle-x', color: 'bad', blocks: true };
+      if (item.review === 'changes_requested') return { label: said.changes, icon: 'message-circle', color: 'warn', blocks: true };
+      if (item.threads) return { label: said.threads(item.threads), icon: 'message-circle', color: 'warn', blocks: true };
+      if (item.state === 'draft') return { label: said.draft, icon: 'git-pull-request-draft', color: null };
+      if (item.checks === 'pending') return { label: words.checks.pending, icon: 'clock', color: 'info' };
+      if (item.review === 'approved') return { label: said.approved, icon: 'circle-check', color: 'good', ready: true };
+      if (current() === 'review' && item.checks === 'success') return { label: words.checks.success, icon: 'circle-check', color: 'good' };
+      return { label: said[current()], icon: 'eye', color: null };
+    }
+    function columnOf(item, list) {
+      if (list === 'issues') return item.assigned ? 'assigned' : 'opened';
+      const { blocks, ready } = stateOf(item);
+      if (list === 'mine') return blocks ? 'fix' : ready ? 'ready' : 'wait';
+      if (blocks || item.state === 'draft') return 'author';
+      return item.review === 'approved' ? 'approved' : 'todo';
+    }
+
+    const sessionsOn = ({ url }) => sessions.filter(({ links }) => links.includes(url));
+    const isAtWork = ({ state }) => ['starting', 'work', 'perm'].includes(state);
+    const linkedOf = (item) => {
+      const names = sessionsOn(item).map(({ name }) => name).join(', ');
+      return names ? h('span', { class: 'side keep linked', title: `${words.sessions}: ${names}`, 'aria-label': `${words.sessions}: ${names}`, role: 'img' }, icon('terminal')) : null;
+    };
+
+    const labelTag = ({ name, color }) => h('os-tag', { title: name }, /^#[0-9a-f]{3,8}$/i.test(color) && h('span', { class: 'os-dot', style: `--dot: ${color}` }), h('span', { class: 'cut' }, name));
+    const tagOf = (item) => {
+      if (item.kind === 'issue') return item.labels.length ? h('span', { class: 'labels' }, ...item.labels.slice(0, 2).map(labelTag)) : null;
+      const { label, icon: name, color } = stateOf(item);
+      return h('os-tag', { icon: name, color }, label);
+    };
+    const linesOf = (item) => item.added + item.removed > 0 ? h('span', { class: 'keep lines' }, h('span', { class: 'added' }, `+${format.number(item.added)}`), ' ', h('span', { class: 'removed' }, `-${format.number(item.removed)}`)) : null;
+    const commentsOf = (item) => item.comments ? h('span', { class: 'side keep', title: words.comments }, icon('message-circle'), String(item.comments)) : null;
+
+    function choose(item) {
+      chosen = item.url;
+      split.setAttribute('open', '');
+      draw();
+    }
+    function card(item) {
+      const element = h('os-card', { action: true, selected: item.url === chosen },
+        h('header', {}, person(item, 18), h('span', { class: 'cut', title: placeOf(item) }, shortRepo(item)), h('span', { class: 'keep' }, numberOf(item)), linkedOf(item), h('span', { class: 'keep when' }, format.ago(item.updatedAt))),
+        h('h3', {}, item.title),
+        h('footer', {}, tagOf(item), item.kind === 'issue' ? commentsOf(item) : linesOf(item)));
+      element.addEventListener('open', () => choose(item));
+      return element;
+    }
+    function row(item) {
+      const state = item.kind === 'issue' ? { icon: 'circle-dot', color: 'good' } : stateOf(item);
+      const sub = [placeOf(item), item.author, format.ago(item.updatedAt)].filter(Boolean).join(' · ');
+      return onClick(h('button', { class: 'row', type: 'button', 'aria-current': String(item.url === chosen) },
+        h('os-tile', { icon: state.icon, color: state.color, size: 28 }),
+        h('span', { class: 'text' }, h('span', { class: 'title', title: item.title }, item.title), h('span', { class: 'sub', title: sub }, sub)),
+        h('span', { class: 'value' }, linkedOf(item), item.kind === 'pull' && h('span', { class: 'wide' }, linesOf(item)), tagOf(item))), () => choose(item));
+    }
+    const group = ({ title, tone, progress, held }) => h('div', { class: 'group' },
+      h('div', { class: 'side' }, h('os-state', { progress, tone }), h('span', { class: 'cut' }, title), h('span', {}, String(held.length))),
+      h('div', { class: 'rows' }, ...held.map(row)));
+
+    async function copyLink(address) {
+      try { await navigator.clipboard.writeText(address); } catch {
+        const field = h('textarea', {}, address);
+        document.body.append(field);
+        field.select();
+        document.execCommand('copy');
+        field.remove();
+      }
+      OpenSpace.toast(words.copied, { tone: 'good' });
+    }
+    function startSession(item) {
+      const ticket = item.kind === 'issue' ? { ticket: { key: `#${item.number}`, title: item.title, url: item.url } } : {};
+      OpenSpace.draftSession(words.ask[current()](item.number, item.title, item.url), { ...ticket, folder: item.folder });
+    }
+    const sessionRow = (session) => onClick(h('button', { class: 'row', type: 'button' },
+      h('os-tile', { icon: 'terminal', color: isAtWork(session) ? 'info' : null, size: 28 }),
+      h('span', { class: 'text' }, h('span', { class: 'title', title: session.name }, session.name), h('span', { class: 'sub' }, [session.folder, isAtWork(session) && words.working].filter(Boolean).join(' · '))),
+      icon('chevron-right')), () => OpenSpace.openSession(session.id));
+    const factsOf = (data) => Object.assign(h('os-facts'), { data: data.filter(Boolean) });
+    const fact = (label, value, [name, tone] = []) => ({ label, value, icon: name, tone });
+
+    function drawDetail(item) {
+      const place = drawn === item?.url ? detail.scrollTop : 0;
+      const unfolded = !!place || (drawn === item?.url && !!detail.querySelector('os-clamp[open]'));
+      drawn = item?.url ?? null;
+      if (!item) {
+        detail.show(items || problem ? h('os-empty', { title: words.noDetail, text: words.noDetailText }) : h('os-loading', { shape: 'detail', rows: 6 }));
+        return;
+      }
+      const pull = item.kind === 'pull', link = linkTo(item.url), text = plain(item.body);
+      const lines = linesOf(item), linked = sessionsOn(item);
+      const open = link && h('a', { class: 'os-button', 'data-icon': true, 'data-variant': 'quiet', href: link, target: '_blank', rel: 'noopener noreferrer', title: words.open(source.name), 'aria-label': words.open(source.name) }, icon('external-link'));
+      const copy = onClick(h('button', { class: 'os-button os-push', type: 'button', 'data-icon': true, title: words.copy, 'aria-label': words.copy }, icon('copy')), () => copyLink(item.url));
+      detail.show(...[
+        h('div', { class: 'os-heading' }, h('div', { class: 'side' }, person(item, 20), h('span', { class: 'cut', title: placeOf(item) }, placeOf(item))), open, h('h2', {}, item.title), pull && tagOf(item)),
+        h('div', { class: 'os-actions' }, onClick(h('button', { class: 'os-button', type: 'button', 'data-variant': linked.length ? null : 'primary' }, icon('play'), words.start[current()]), () => startSession(item)), copy),
+        !item.folder && h('p', { class: 'os-note' }, words.notHere),
+        linked.length > 0 && h('os-section', { title: words.sessions }, h('div', { class: 'rows' }, ...linked.map(sessionRow))),
+        h('os-section', { title: words.description }, text ? h('os-clamp', { lines: 8, open: unfolded }, h('p', { class: 'written' }, text)) : h('p', { class: 'os-note' }, words.noDescription)),
+        pull && h('os-section', { title: words.state }, factsOf([
+          fact(words.checksLabel, words.checksShort[item.checks] ?? words.none, CHECKS[item.checks]),
+          fact(words.reviewLabel, words.reviews[item.review] ?? words.reviews.none, REVIEWS[item.review] ?? REVIEWS.none),
+          fact(words.threads, item.threads ? String(item.threads) : words.none, item.threads ? ['message-circle', 'warn'] : []),
+          fact(words.conflicts, item.conflicts ? words.yes : words.none, item.conflicts ? ['triangle-alert', 'bad'] : []),
+        ])),
+        h('os-section', { title: words.details }, factsOf([
+          fact(words.repo, item.repo),
+          item.branch && fact(words.branch, item.branch),
+          item.base && fact(words.into, item.base),
+          fact(words.author, item.author || '-'),
+          item.files > 0 && fact(words.changes, h('span', {}, words.files(item.files), ' ', lines)),
+          item.comments > 0 && fact(words.comments, String(item.comments)),
+          item.createdAt > 0 && fact(words.opened, format.ago(item.createdAt)),
+          fact(words.updated, format.ago(item.updatedAt)),
+        ])),
+        item.labels.length > 0 && h('os-section', { title: words.labels }, h('div', { class: 'labels' }, ...item.labels.map(labelTag))),
+      ].filter(Boolean));
+      requestAnimationFrame(() => { detail.scrollTop = place; });
+    }
+
+    const tabOf = (name) => items ? `${words[name]} ${listOf(name).length}` : words[name];
+    function draw() {
+      const list = current(), listed = listOf(list);
+      lists.options = LISTS.map(tabOf);
+      lists.setAttribute('value', tabOf(list));
+      const names = [...new Set(listed.map((item) => item.repo))].sort((a, b) => a.localeCompare(b));
+      const repo = names.includes(repos.value) ? repos.value : '';
+      repos.replaceChildren(h('option', { value: '' }, words.repos), ...names.map((name) => h('option', { value: name }, name)));
+      repos.value = repo;
+      repos.hidden = names.length < 2;
+      const asked = folded(searching.value).split(/\s+/).filter(Boolean);
+      const fits = (item) => { const said = folded([item.title, item.repo, item.author, item.branch, numberOf(item)].join(' ')); return asked.every((word) => said.includes(word)); };
+      const shown = listed.filter((item) => (!repo || item.repo === repo) && fits(item));
+      const columns = COLUMNS[list].map(([id, tone, progress]) => ({ title: words.columns[id], tone, progress, held: shown.filter((item) => columnOf(item, list) === id) }));
+      const ordered = columns.flatMap(({ held }) => held);
+      if (!ordered.some((item) => item.url === chosen)) chosen = ordered[0]?.url ?? null;
+
+      const ready = items !== null;
+      waiting.hidden = ready || !!problem;
+      waiting.setAttribute('shape', view);
+      waiting.setAttribute('rows', view === 'list' ? 8 : 3);
+      trouble.hidden = ready || !problem;
+      if (!trouble.hidden) trouble.replaceChildren(h('os-error', { title: words.cannotRead(source.name), text: problem }), onClick(h('button', { class: 'os-button', type: 'button' }, icon('refresh-cw'), words.retry), load));
+      nothing.hidden = !ready || shown.length > 0;
+      const [title, text] = listed.length ? [words.noMatch, words.noMatchText] : { review: [words.noReview, words.noReviewText], mine: [words.noMine, words.noMineText], issues: [words.noIssues, words.noIssuesText] }[list];
+      nothing.setAttribute('title', title);
+      nothing.setAttribute('text', text);
+      board.hidden = view !== 'board' || !shown.length;
+      groups.hidden = view !== 'list' || !shown.length;
+      if (!board.hidden) board.replaceChildren(...columns.map(({ title: name, tone, progress, held }) => h('os-column', { title: name, tone, progress, empty: words.columnEmpty }, ...held.map(card))));
+      if (!groups.hidden) groups.replaceChildren(...columns.filter(({ held }) => held.length).map(group));
+      rest.hidden = list === 'issues' || listed.length < MOST;
+      rest.textContent = words.more(MOST);
+      drawDetail(ordered.find((item) => item.url === chosen));
+    }
+
+    async function load() {
+      const run = ++reading;
+      if (!items) { problem = null; draw(); }
+      try {
+        const answer = await OpenSpace.call('work');
+        if (run !== reading) return;
+        ({ items } = answer);
+        problem = null;
+        silent.hidden = !answer.failed.length;
+        silent.replaceChildren(...answer.failed.map(({ host, why }) => h('p', { class: 'silent' }, icon('triangle-alert'), h('span', { class: 'cut', title: why }, `${words.silent(host)} ${why}`))));
+        updated.setAttribute('at', new Date().toISOString());
+      } catch (error) {
+        if (run !== reading) return;
+        if (error.reason === 'disconnected') {
+          connected = false;
+          split.hidden = true;
+          gate.setAttribute('refused', '');
+          return;
+        }
+        problem = error.message || words.failed(source.name);
+        if (items) OpenSpace.toast(problem, { tone: 'bad' });
+      }
+      draw();
+    }
+
+    split.setAttribute('back', words.back);
+    updated.setAttribute('label', source.name);
+    searching.placeholder = words.search;
+    searching.setAttribute('aria-label', words.search);
+    repos.setAttribute('aria-label', words.repo);
+    views.options = [words.board, words.list];
+    views.setAttribute('value', words[view]);
+    lists.addEventListener('change', (event) => { picked = LISTS.find((name) => tabOf(name) === event.detail) ?? null; chosen = null; repos.value = ''; draw(); });
+    views.addEventListener('change', (event) => { view = event.detail === words.list ? 'list' : 'board'; store.set('view', view); draw(); });
+    searching.addEventListener('input', draw);
+    repos.addEventListener('change', draw);
+
+    let told = null;
+    OpenSpace.watch('sessions', (all) => {
+      const linked = all.filter(({ links }) => links?.length);
+      const said = JSON.stringify(linked.map((session) => [session.id, session.name, session.folder, isAtWork(session), session.links]));
+      if (said === told) return;
+      told = said;
+      sessions = linked;
+      if (items) draw();
+    });
+    let heard = null;
+    OpenSpace.watch('connection', (connection) => {
+      const said = `${connection.connected} ${connection.at}`;
+      if (said === heard) return;
+      heard = said;
+      connected = connection.connected;
+      gate.removeAttribute('refused');
+      split.hidden = !connected;
+      if (connected) load();
+    });
+    OpenSpace.onRefresh(() => (connected ? load() : undefined));
+  }
+  start();
+</script>

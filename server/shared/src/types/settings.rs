@@ -460,7 +460,7 @@ pub struct KeyNames {
     pub mac: bool,
 }
 
-words! { enum RailPage { Pipelines = "pipelines", Automata = "automata", Work = "work", Tools = "tools", Mods = "mods", Dashboards = "dashboards" } }
+words! { enum RailPage { Pipelines = "pipelines", Automata = "automata", Tools = "tools", Mods = "mods", Dashboards = "dashboards" } }
 words! { enum GitStyle { Repo = "repo", Conventional = "conventional", Short = "short" } }
 words! { enum SessionLayout { Windows = "windows", Tabs = "tabs" } }
 

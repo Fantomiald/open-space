@@ -14,7 +14,6 @@ import { usePointing } from '../state/pointing.ts';
 import { batched } from '../state/batch.ts';
 import { useSessions } from '../state/sessions.ts';
 import { heardText } from '../state/text-search.ts';
-import { heardWork } from '../state/work.ts';
 import { deviceProof } from '../lib/device-key.ts';
 import { keepOffline } from '../lib/offline.ts';
 import { followNotificationClicks, syncPush } from '../lib/push.ts';
@@ -205,7 +204,6 @@ function receive(message: ServerMessage) {
   }
   // a linked device's page: it may be installed on the phone's home screen and open while the computer is out of reach
   if (message.t === 'hello' && message.device) keepOffline();
-  if (message.t === 'workItems') heardWork(message);
   if (message.t === 'textFound') heardText(message);
   if (message.t === 'folder' || message.t === 'file') useFiles.getState().receive(message);
   else if (message.t === 'terminalTabs' || message.t === 'terminalOutput' || message.t === 'terminalOpened') useTerminals.getState().receive(message);

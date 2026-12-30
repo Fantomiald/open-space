@@ -61,8 +61,13 @@ pub enum Said {
         operation: Option<String>,
         args: Value,
     },
-    /// a new session with these words in its field, for this ticket
-    DraftSession(String, Option<Ticket>),
+    /// a new session with these words in its field, for this ticket, in this folder
+    DraftSession {
+        text: String,
+        ticket: Option<Ticket>,
+        folder: Option<String>,
+    },
+    OpenSession(String),
     Env,
     StoreGet(String),
     StoreSet(String, Value),
@@ -99,7 +104,11 @@ pub fn heard(message: &str) -> Option<Said> {
             let args = Some(&message["args"]).filter(|args| args.is_object()).cloned();
             Said::Call { call: name("call")?, operation: name("operation"), args: args.unwrap_or_else(|| json!({})) }
         }
-        "draft-session" => Said::DraftSession(message["text"].as_str()?.to_owned(), parse_ticket(&message["ticket"])),
+        "draft-session" => {
+            let folder = message["folder"].as_str().filter(|folder| !folder.is_empty()).map(str::to_owned);
+            Said::DraftSession { text: message["text"].as_str()?.to_owned(), ticket: parse_ticket(&message["ticket"]), folder }
+        }
+        "open-session" => Said::OpenSession(message["id"].as_str()?.to_owned()),
         "env" => Said::Env,
         "store-get" => Said::StoreGet(store_name(&message["name"])?),
         "store-set" => Said::StoreSet(store_name(&message["name"])?, message.get("value")?.clone()),
@@ -231,6 +240,12 @@ pub fn sessions_for_mods(sessions: &[Session]) -> Value {
         .map(|session| {
             let text = |text: &Option<String>| text.as_deref().filter(|text| !text.is_empty()).map(str::to_owned);
             let folder = text(&session.checkout).unwrap_or_else(|| session.cwd.clone());
+            let mut links: Vec<&str> = session.ticket.iter().map(|ticket| ticket.url.as_str()).collect();
+            for link in session.pull_requests.iter().flatten() {
+                if !links.contains(&link.url.as_str()) {
+                    links.push(&link.url);
+                }
+            }
             let model = if session.active_model.is_empty() { &session.model } else { &session.active_model };
             json!({
                 "id": session.id,
@@ -247,6 +262,7 @@ pub fn sessions_for_mods(sessions: &[Session]) -> Value {
                 "busySince": session.busy_since.map(|at| at as u64),
                 "subagents": session.subagents.len(),
                 "context": session.context,
+                "links": links,
             })
         })
         .collect()
@@ -328,6 +344,7 @@ mod tests {
                 "env",
                 "escape",
                 "launch-pipeline",
+                "open-session",
                 "ready",
                 "refreshable",
                 "refreshed",
@@ -340,8 +357,7 @@ mod tests {
             ]
         );
         for kind in kinds {
-            let message =
-                json!({ "openSpace": kind, "kind": kind, "name": "sessions", "height": 1, "task": "t", "value": 1, "on": true, "text": "t", "call": "1", "operation": "o" });
+            let message = json!({ "openSpace": kind, "kind": kind, "name": "sessions", "height": 1, "task": "t", "value": 1, "on": true, "text": "t", "call": "1", "operation": "o", "id": "a" });
             assert!(heard(&message.to_string()).is_some(), "{kind}");
         }
     }
@@ -394,6 +410,8 @@ mod tests {
             "id": "a", "name": "Session 1", "title": "Fix the total", "state": "work", "resting": true, "cwd": "/w/app", "checkout": "/w/shop/",
             "tags": ["ui"], "model": "claude-opus-4-1", "activeModel": "claude-sonnet-5-6", "turns": 3, "createdAt": 10, "stateSince": 20,
             "busySince": 15, "subagents": [{}, {}], "context": { "used": 5, "max": 9 }, "secretThing": "not for mods",
+            "ticket": { "key": "#3", "title": "Total", "url": "https://github.com/acme/shop/issues/3" },
+            "pullRequests": [{ "forge": "github", "host": "github.com", "repo": "acme/shop", "number": 4, "url": "https://github.com/acme/shop/pull/4", "title": "", "state": "open", "checks": "none", "review": "none", "watched": true }],
         }));
         let bare = session(
             json!({ "id": "b", "name": "Session 2", "title": "", "state": "wait", "cwd": "C:\\w\\api", "model": "claude-fable-5", "turns": 0, "createdAt": 1, "stateSince": 2 }),
@@ -402,9 +420,9 @@ mod tests {
             sessions_for_mods(&[full, bare]),
             json!([
                 { "id": "a", "name": "Fix the total", "state": "work", "resting": true, "folder": "shop", "tags": ["ui"], "model": "Sonnet 5.6", "turns": 3,
-                  "createdAt": 10, "stateSince": 20, "busySince": 15, "subagents": 2, "context": { "used": 5, "max": 9 } },
+                  "createdAt": 10, "stateSince": 20, "busySince": 15, "subagents": 2, "context": { "used": 5, "max": 9 }, "links": ["https://github.com/acme/shop/issues/3", "https://github.com/acme/shop/pull/4"] },
                 { "id": "b", "name": "Session 2", "state": "wait", "resting": false, "folder": "api", "tags": [], "model": "Fable 5", "turns": 0,
-                  "createdAt": 1, "stateSince": 2, "busySince": null, "subagents": 0, "context": null },
+                  "createdAt": 1, "stateSince": 2, "busySince": null, "subagents": 0, "context": null, "links": [] },
             ])
         );
     }

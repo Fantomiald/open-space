@@ -3,7 +3,7 @@
 //! describes its operations: nothing else is written for it.
 
 use serde_json::{Value, json};
-use shared::accounts::mods::GH_ACCOUNT;
+use shared::accounts::mods::{is_command_account, tool_of_mod};
 use shared::types::{ModInfo, ModService};
 
 pub struct ModAction {
@@ -103,7 +103,8 @@ const SENTRY: [ModAction; 8] = [
 const STATE: (&str, &str) = ("state", "open (default) or closed");
 const REPOS: (&str, &str) = ("repos", "a list of owner/repo (optional)");
 const OWNERS: (&str, &str) = ("owners", "a list of owners (optional)");
-const GITHUB: [ModAction; 3] = [
+const GITHUB: [ModAction; 4] = [
+    reads("work", "What waits for the user, whatever the repository: the pull requests to review, their own, and the issues given to them or theirs.", &[]),
     reads("me", "Who the account is.", &[]),
     reads(
         "pulls",
@@ -113,6 +114,9 @@ const GITHUB: [ModAction; 3] = [
     reads("issues", "Lists issues.", &[("role", "author (default), assigned, involved, or all (with repos or owners)"), STATE, REPOS, OWNERS]),
 ];
 
+const GITLAB: [ModAction; 1] =
+    [reads("work", "What waits for the user, whatever the project: the merge requests to review, their own, and the issues given to them or theirs.", &[])];
+
 /// The operations of a service, as told to an agent.
 pub fn service_actions(service: &ModService) -> Vec<&'static ModAction> {
     match service {
@@ -120,6 +124,7 @@ pub fn service_actions(service: &ModService) -> Vec<&'static ModAction> {
         ModService::Linear => TICKETS.iter().filter(|action| !LINEAR_LACKS.contains(&action.name)).collect(),
         ModService::Sentry => SENTRY.iter().collect(),
         ModService::Github => GITHUB.iter().collect(),
+        ModService::Gitlab => GITLAB.iter().collect(),
         ModService::Other(_) => Vec::new(),
     }
 }
@@ -136,11 +141,13 @@ const KEPT: [ModAction; 2] = [
     ),
 ];
 
-/// Whether its service is reached from here: Jira by any connection, the others by an account of the Tools page or gh, a
-/// key being used by the mod's page alone.
+/// Whether its service is reached from here: Jira by any connection, the others by an account of the Tools page or by the
+/// command of their forge, a key being used by the mod's page alone.
 pub fn is_reached(mod_: &ModInfo) -> bool {
     let Some(service) = &mod_.manifest.connection else { return false };
-    mod_.connected && (*service == ModService::Jira || mod_.uses.is_some()) && (*service == ModService::Github) == (mod_.uses.as_deref() == Some(GH_ACCOUNT))
+    let command = tool_of_mod(Some(service)).filter(|tool| is_command_account(tool));
+    let given = mod_.uses.as_deref().filter(|uses| is_command_account(uses));
+    mod_.connected && (*service == ModService::Jira || mod_.uses.is_some()) && command == given
 }
 
 pub fn actions_of(mod_: &ModInfo) -> Vec<&'static ModAction> {

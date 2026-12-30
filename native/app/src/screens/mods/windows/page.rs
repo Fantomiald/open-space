@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rune::{Cx, El, NativeView, PresentedOutcome, Tx, col, el, row, text};
-use snowkite_core::state::desk::NewSessionDraft;
+use snowkite_core::state::desk::{NewSessionDraft, View};
 use snowkite_core::state::workspace::modpage::{self, Around, Question, TimeZone, Wish};
 use snowkite_core::state::workspace::modview::{ModData, answer};
 use snowkite_core::state::{Change, Effects, State, accounts, desk, store, teams};
@@ -416,7 +416,13 @@ pub(super) fn poll(app: &mut Snowkite, tx: &mut Tx) -> bool {
     for (of, id, wish) in wishes {
         match wish {
             Wish::Connect => connect::open(app, &id, Some(&of), tx),
-            Wish::Draft(text, ticket) => app.act(tx, |desk| desk.open_new_session(Some(NewSessionDraft { command: Some(text), ticket, ..NewSessionDraft::default() }))),
+            Wish::Draft { text, ticket, folder } => {
+                app.act(tx, |desk| desk.open_new_session(Some(NewSessionDraft { command: Some(text), ticket, folder, ..NewSessionDraft::default() })))
+            }
+            Wish::Show(id) => {
+                app.act(tx, |desk| desk.set_view(View::Focus));
+                app.show(&id, tx);
+            }
         }
     }
     changed

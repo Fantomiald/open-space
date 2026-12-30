@@ -40,7 +40,6 @@ use crate::screens::terminal::Terminal;
 use crate::screens::tools::ToolsPage;
 use crate::screens::window::stack::Stack;
 use crate::screens::window::tabs;
-use crate::screens::work::WorkPage;
 use crate::theme::sizes;
 use crate::{
     MAIN, Panel, Place, Snowkite,
@@ -253,7 +252,6 @@ fn page(app: &Snowkite, width: f32, cx: &mut Cx<Snowkite>) -> El {
         ui.addons.map(|page| match page {
             AddonsPage::Tools => ("tools", padded(ToolsPage::view(app, cx))),
             AddonsPage::Mods => ("mods", padded(ModsPage::view(app, cx))),
-            AddonsPage::Work => ("work", padded(WorkPage::view(app, cx))),
         })
     };
     let covered = shown.is_some();

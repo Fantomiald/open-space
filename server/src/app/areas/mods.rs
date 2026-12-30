@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use shared::accounts::mods::tool_of_mod;
-use shared::types::{ClientMessage, Forge, Hello, Language, ModInfo, OwnMessage, Record, Secret, SessionOptions, SpawnedPolicy, VaultScope};
+use shared::types::{ClientMessage, Forge, Hello, Language, ModInfo, OwnMessage, Record, Secret, SessionOptions, SpawnedPolicy, VaultScope, WorkFailure, WorkItem};
 use tokio::task::spawn_local;
 
 use super::{Area, Asker};
@@ -16,6 +16,7 @@ use crate::base::json::{Json, Value};
 use crate::files::explorer::trash::move_to_trash;
 use crate::git::changes::forges::run_cli;
 use crate::git::changes::run::CliResult;
+use crate::git::changes::work::placed;
 use crate::i18n::st;
 use crate::keys::vault::ShelfKind;
 use crate::mods::services::{Connected, Deps, Gh, Kept, ServiceError, call_service};
@@ -129,6 +130,18 @@ impl Deps for Reached {
 
     fn gh(&self) -> GhCli {
         GhCli(self.hub.app().is_some_and(|app| app.accounts.forges().is_on(&Forge::Github)))
+    }
+
+    async fn work(&self, forge: &Forge) -> Option<Result<(Vec<WorkItem>, Vec<WorkFailure>), String>> {
+        let app = self.hub.app()?;
+        let forges = app.accounts.forges();
+        if !forges.is_on(forge) {
+            return None;
+        }
+        let read = forges.work_of(forge).await;
+        let Ok((mut items, failed)) = read else { return Some(read) };
+        placed(&mut items, &app.sessions.manager.directories().await);
+        Some(Ok((items, failed)))
     }
 
     fn kept(&self) -> Rc<Kept> {

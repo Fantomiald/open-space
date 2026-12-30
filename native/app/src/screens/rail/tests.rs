@@ -572,7 +572,7 @@ fn a_shortcut_that_cannot_be_kept_leaves_the_choice_open() {
 
 // its pages
 
-const PAGES: [&str; 7] = ["rail-sessions", "rail-pipelines", "rail-automations", "rail-work", "rail-tools", "rail-mods", "rail-dashboards"];
+const PAGES: [&str; 6] = ["rail-sessions", "rail-pipelines", "rail-automations", "rail-tools", "rail-mods", "rail-dashboards"];
 
 /// The buttons of the pages, from top to bottom.
 fn pages(bench: &Bench) -> Vec<&'static str> {
@@ -595,7 +595,7 @@ fn the_pages_are_in_the_order_of_main_and_the_dashboards_need_a_mod_or_a_dashboa
     assert_eq!(bench.rt.state.state.desk.ui().addons, Some(AddonsPage::Mods));
     assert_eq!(bench.lit(), [t().common.header.mods]);
     bench.hears(&json!({ "t": "mods", "mods": [] }));
-    assert_eq!(pages(&bench), PAGES[..6]);
+    assert_eq!(pages(&bench), PAGES[..5]);
     told(&mut bench, &json!({ "dashboards": [{ "id": "d", "name": "D", "tiles": [] }] }));
     assert_eq!(pages(&bench), PAGES);
 }
@@ -622,7 +622,7 @@ fn a_page_is_hidden_by_its_menu_and_shown_again_by_the_one_of_the_rail() {
 
     bench.menu_at(28.0, 850.0);
     bench.click("rail-pages");
-    assert_eq!(bench.names("menu-item-check-box").len(), 6, "{:?}", bench.tree());
+    assert_eq!(bench.names("menu-item-check-box").len(), 5, "{:?}", bench.tree());
     bench.click("rail-page-tools");
     assert_eq!(json!(bench.said()), hidden(&[]));
     assert!(bench.there("rail-page-mods"), "several may be ticked");

@@ -170,9 +170,17 @@ export function useModPage(mod: ModInfo, paced: boolean) {
         }
         case 'draft-session': {
           // only written in the launcher's field: the user reads it, picks the folder and sends it, or not
-          const { text, ticket: said } = message as { text?: unknown; ticket?: unknown };
+          const { text, ticket: said, folder } = message as { text?: unknown; ticket?: unknown; folder?: unknown };
           const ticket = parseTicket(said);
-          if (canNow('create') && typeof text === 'string' && text.trim()) useSessions.getState().openNewSession({ command: text.trim().slice(0, MAX_SESSION_DRAFT), ...(ticket ? { ticket } : {}) });
+          if (canNow('create') && typeof text === 'string' && text.trim()) useSessions.getState().openNewSession({ command: text.trim().slice(0, MAX_SESSION_DRAFT), ...(ticket ? { ticket } : {}), ...(typeof folder === 'string' && folder ? { folder } : {}) });
+          break;
+        }
+        case 'open-session': {
+          const { id } = message as { id?: unknown };
+          const { sessions, view, setView, show } = useSessions.getState();
+          if (typeof id !== 'string' || !Object.hasOwn(sessions, id)) break;
+          if (view !== 'focus') setView('focus');
+          show(id);
           break;
         }
         case 'connect': if (mod.connection && canNow('connectMod')) useSessions.getState().openModConnect(mod.id); break;

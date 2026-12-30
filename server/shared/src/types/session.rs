@@ -1063,9 +1063,13 @@ pub struct WorkItem {
     pub number: Num,
     pub kind: WorkKind,
     pub lists: Vec<WorkList>,
+    /// the issue is given to the user, not only opened by them
+    pub assigned: bool,
     pub title: String,
     pub url: String,
     pub author: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<String>,
     pub state: PullRequestState,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
@@ -1077,9 +1081,12 @@ pub struct WorkItem {
     pub checks: ChecksState,
     pub review: ReviewState,
     pub conflicts: bool,
+    /// the review comments not resolved yet
+    pub threads: Num,
     pub comments: Num,
     pub labels: Vec<WorkLabel>,
     pub body: String,
+    pub created_at: Num,
     pub updated_at: Num,
     /// where the repository is on this computer
     #[serde(skip_serializing_if = "Option::is_none")]
