@@ -1069,7 +1069,7 @@ export const QUIET_TABS_DAYS = [0, 1, 7] as const;
 export const DEFAULT_LAYOUT_PREFERENCES: Pick<Preferences, 'sessionLayout' | 'tabsBySection' | 'quietTabs' | 'restoreTabs' | 'nextAfterAnswer'> = { sessionLayout: 'windows', tabsBySection: true, quietTabs: 0, restoreTabs: true, nextAfterAnswer: false };
 
 /** How the windows and the thread are dressed, whatever the room's theme: only a skin, every control stays (tokens.css, components.css). */
-export const WINDOW_STYLES = ['classic', 'light', 'terminal', 'catppuccin', 'dracula', 'tokyonight', 'nord', 'gruvbox', 'rosepine', 'nightowl', 'onedark', 'github', 'monokai', 'hacker', 'custom'] as const;
+export const WINDOW_STYLES = ['classic', 'light', 'githublight', 'latte', 'dawn', 'gruvboxlight', 'terminal', 'catppuccin', 'dracula', 'tokyonight', 'nord', 'gruvbox', 'rosepine', 'nightowl', 'onedark', 'github', 'monokai', 'hacker', 'custom'] as const;
 export type WindowStyle = (typeof WINDOW_STYLES)[number];
 export const THREAD_FONTS = ['ui', 'system', 'inter', 'jakarta', 'mono'] as const;
 export type ThreadFont = (typeof THREAD_FONTS)[number];

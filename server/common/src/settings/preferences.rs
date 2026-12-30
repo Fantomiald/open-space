@@ -435,9 +435,9 @@ fn tool_uses(runners: &Json) -> ToolUses {
     kept.collect()
 }
 
-fn window_styles() -> [WindowStyle; 15] {
+fn window_styles() -> [WindowStyle; 19] {
     use WindowStyle::*;
-    [Classic, Light, Terminal, Catppuccin, Dracula, Tokyonight, Nord, Gruvbox, Rosepine, Nightowl, Onedark, Github, Monokai, Hacker, Custom]
+    [Classic, Light, Githublight, Latte, Dawn, Gruvboxlight, Terminal, Catppuccin, Dracula, Tokyonight, Nord, Gruvbox, Rosepine, Nightowl, Onedark, Github, Monokai, Hacker, Custom]
 }
 
 fn object(value: &impl serde::Serialize) -> Json {

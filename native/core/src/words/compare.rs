@@ -21,7 +21,7 @@ fn strings(json: &Value) -> Vec<String> {
     json.as_array().expect("a list").iter().map(|item| string(item).to_owned()).collect()
 }
 
-pub static KEYS: [&str; 5013] = [
+pub static KEYS: [&str; 5017] = [
     "common.stack.resizeColumns",
     "common.stack.resizeRows",
     "common.stack.resizeTitle",
@@ -2236,6 +2236,10 @@ pub static KEYS: [&str; 5013] = [
     "settings.prefs.rows.windowStyle.hint",
     "settings.prefs.rows.windowStyle.options.classic",
     "settings.prefs.rows.windowStyle.options.light",
+    "settings.prefs.rows.windowStyle.options.githublight",
+    "settings.prefs.rows.windowStyle.options.latte",
+    "settings.prefs.rows.windowStyle.options.dawn",
+    "settings.prefs.rows.windowStyle.options.gruvboxlight",
     "settings.prefs.rows.windowStyle.options.terminal",
     "settings.prefs.rows.windowStyle.options.catppuccin",
     "settings.prefs.rows.windowStyle.options.dracula",
@@ -7297,6 +7301,10 @@ fn settings(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "settings.prefs.rows.windowStyle.hint" => json!(words.settings.prefs.rows.window_style.hint),
         "settings.prefs.rows.windowStyle.options.classic" => json!(words.settings.prefs.rows.window_style.options.classic),
         "settings.prefs.rows.windowStyle.options.light" => json!(words.settings.prefs.rows.window_style.options.light),
+        "settings.prefs.rows.windowStyle.options.githublight" => json!(words.settings.prefs.rows.window_style.options.githublight),
+        "settings.prefs.rows.windowStyle.options.latte" => json!(words.settings.prefs.rows.window_style.options.latte),
+        "settings.prefs.rows.windowStyle.options.dawn" => json!(words.settings.prefs.rows.window_style.options.dawn),
+        "settings.prefs.rows.windowStyle.options.gruvboxlight" => json!(words.settings.prefs.rows.window_style.options.gruvboxlight),
         "settings.prefs.rows.windowStyle.options.terminal" => json!(words.settings.prefs.rows.window_style.options.terminal),
         "settings.prefs.rows.windowStyle.options.catppuccin" => json!(words.settings.prefs.rows.window_style.options.catppuccin),
         "settings.prefs.rows.windowStyle.options.dracula" => json!(words.settings.prefs.rows.window_style.options.dracula),

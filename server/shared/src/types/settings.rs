@@ -43,7 +43,8 @@ words! { enum Language { Fr = "fr", En = "en" } }
 words! { enum TimeFormat { Auto = "auto", H24 = "24h", H12 = "12h" } }
 words! {
     enum WindowStyle {
-        Classic = "classic", Light = "light", Terminal = "terminal", Catppuccin = "catppuccin", Dracula = "dracula", Tokyonight = "tokyonight", Nord = "nord",
+        Classic = "classic", Light = "light", Githublight = "githublight", Latte = "latte", Dawn = "dawn", Gruvboxlight = "gruvboxlight",
+        Terminal = "terminal", Catppuccin = "catppuccin", Dracula = "dracula", Tokyonight = "tokyonight", Nord = "nord",
         Gruvbox = "gruvbox", Rosepine = "rosepine", Nightowl = "nightowl", Onedark = "onedark", Github = "github", Monokai = "monokai", Hacker = "hacker", Custom = "custom",
     }
 }

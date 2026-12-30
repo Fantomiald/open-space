@@ -2572,6 +2572,10 @@ pub static EN: Dictionary = Dictionary {
                     options: SettingsPrefsRowsWindowStyleOptions {
                         classic: "Snowkite",
                         light: "Light",
+                        githublight: "GitHub Light",
+                        latte: "Catppuccin Latte",
+                        dawn: "Rosé Pine Dawn",
+                        gruvboxlight: "Gruvbox Light",
                         terminal: "Pumpkin",
                         catppuccin: "Catppuccin",
                         dracula: "Dracula",

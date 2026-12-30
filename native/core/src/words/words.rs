@@ -5696,6 +5696,10 @@ pub struct SettingsPrefsRowsWindowStyle {
 pub struct SettingsPrefsRowsWindowStyleOptions {
     pub classic: &'static str,
     pub light: &'static str,
+    pub githublight: &'static str,
+    pub latte: &'static str,
+    pub dawn: &'static str,
+    pub gruvboxlight: &'static str,
     pub terminal: &'static str,
     pub catppuccin: &'static str,
     pub dracula: &'static str,
@@ -5717,6 +5721,10 @@ impl SettingsPrefsRowsWindowStyleOptions {
         match key {
             "classic" => Some(self.classic),
             "light" => Some(self.light),
+            "githublight" => Some(self.githublight),
+            "latte" => Some(self.latte),
+            "dawn" => Some(self.dawn),
+            "gruvboxlight" => Some(self.gruvboxlight),
             "terminal" => Some(self.terminal),
             "catppuccin" => Some(self.catppuccin),
             "dracula" => Some(self.dracula),
