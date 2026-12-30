@@ -26,7 +26,7 @@ On a computer, Snowkite is a native app, written in Rust. A phone or a plain bro
 
 - **Waiting sessions first.** The list shows the ones that need you first, in your own sections, with pins and tags.
 - **No terminal needed.** Permissions and questions arrive as cards in the thread: Allow, Deny, Always this session, or one of the options.
-- **Messages mid-turn.** A message sent while the agent works joins the running turn. Screenshots paste, files drop in, dictation works, and `/` opens commands and skills.
+- **Messages mid-turn.** A message sent while the agent works waits in a queue you can edit and leaves when the turn ends, or right away with Send now, which interrupts the turn. Screenshots paste, files drop in, dictation works, and `/` opens commands and skills.
 - **Every change in view**: `+X −Y` in the header, a diff per file, the context gauge, sub-agents and their reports. Comment on lines of the diff and send all the comments to the session in one message.
 - **A branch per session.** When another session already works in the folder, the new one starts in its own git worktree. When done, Merge or Open a PR.
 - **A browser per session**, driven by Playwright and shown live. One click inside it unblocks an agent stuck on a login.
