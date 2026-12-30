@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
-use super::ToastKind;
 use super::{AddonsPage, Change as Desk, PanelView, TeamView, View};
+use super::{NewSessionDraft, ToastKind};
 use crate::protocol::{ClientMessage, InspectView, LogSource, ModEnvValue, PermissionDecision, SessionExtras, SessionOptions, parse};
 use crate::rules::simulator::SIMULATOR_LANE;
 use crate::state::layout::Rect;
@@ -623,10 +623,12 @@ fn a_pipeline_launched_shows_its_lead_and_one_refused_reopens_its_page() {
     hear(&mut state, json!({ "t": "teamError", "error": "no lead" }));
     assert_eq!((state.desk.ui().teams_open, state.desk.ui().team_id.as_deref(), state.teams.team_error()), (true, Some("t"), Some("no lead")));
 
+    state.act(|desk| desk.open_new_session(Some(NewSessionDraft::default())));
     state.launch_team("t", "do it", None);
+    assert!(state.desk.ui().launcher_open, "until its run is there");
     let launched = json!({ "id": "new", "teamId": "t", "teamName": "Team", "leadSessionId": "lead", "members": [] });
     hear(&mut state, json!({ "t": "teams", "state": { "teams": [], "runs": [launched] } }));
-    assert_eq!(state.opened(), Some("lead"));
+    assert_eq!((state.opened(), state.desk.ui().launcher_open), (Some("lead"), false));
 }
 
 #[test]

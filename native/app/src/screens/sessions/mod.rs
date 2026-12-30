@@ -467,6 +467,7 @@ fn make(app: &mut Snowkite, tx: &mut Tx) {
 fn drop_naming(app: &mut Snowkite, tx: &mut Tx) {
     let gone = match &app.sessions.naming.of {
         Some(Named::Session(id)) => session(app, id).is_none(),
+        Some(Named::Run(id)) => crate::screens::pipelines::room::run_name(app, id).is_none(),
         Some(Named::Section(id)) => !sections(app).sections.iter().any(|section| &section.id == id),
         // asked of a server that left before it answered
         None => app.state.gone() && app.state.desk.ui().naming_section.is_some(),

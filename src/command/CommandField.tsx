@@ -13,6 +13,7 @@ import { commandAt, commandSuggestions, sessionCommands, typedName, withOwnComma
 import { machineOfScope, type PathScope } from '../state/path-mentions.ts';
 import { commandsIn, useSessions } from '../state/sessions.ts';
 import { agentName } from '../state/agent-name.ts';
+import { AgentMark } from './AgentMark.tsx';
 import { FileIcon, FolderIcon } from './Icons.tsx';
 import { SessionPin } from './SessionFace.tsx';
 import { ToolMark } from './ToolLogo.tsx';
@@ -25,7 +26,7 @@ const MAX_SUGGESTIONS = 8;
 const AT_FIRST = { sessions: 3, tools: 3 };
 
 /** A session the field can name with "@", and a word on it (its folder, at rest). */
-export interface Mentionable { name: string; detail: string; session: SessionInfo; run?: string }
+export interface Mentionable { name: string; detail: string; session: SessionInfo; run?: string; agent?: { name: string; job: string } }
 
 /** The sessions to name with "@" (the server introduces them to Claude, see Sessions.introduceMentioned), but `exceptId`. */
 export function useMentionable(exceptId?: string, machine = machineOf(exceptId ?? '') ?? undefined): Mentionable[] {
@@ -49,7 +50,7 @@ export function useMentionable(exceptId?: string, machine = machineOf(exceptId ?
  * A line of the suggestions: a command, a session (`aside`: its tags, after its name), a tool (`logo`) or a path (`icon`). `insert`
  * replaces what is typed, the caret going `caret` characters into it (by default after it); typed as `whole`, Enter sends.
  */
-interface Suggestion { key: string; label: string; aside?: string; hint?: string; description?: string; insert: string; caret?: number; whole: string; face?: SessionInfo; icon?: 'file' | 'folder'; logo?: string }
+interface Suggestion { key: string; label: string; aside?: string; hint?: string; description?: string; insert: string; caret?: number; whole: string; face?: SessionInfo; agent?: Mentionable['agent']; icon?: 'file' | 'folder'; logo?: string }
 
 /**
  * The sessions whose name or one of its tags starts with what follows the "@", then those whose name or tag holds it,
@@ -66,7 +67,7 @@ function mentionSuggestions(people: readonly Mentionable[], tools: readonly Ment
     const { name, session: { title, tags = [] } } = person;
     const written = (title && test(foldQuery(title)) ? title : null) ?? (test(foldQuery(name)) ? name : null) ?? tags.find((tag) => test(foldQuery(tag))) ?? null;
     if (!written) return null;
-    return { key: person.run ? `run:${person.run}` : `session:${person.session.id}`, label: `@${title || name}`, aside: tags.join(', ') || undefined, description: person.detail, insert: `@${written} `, whole: `@${written}`, face: person.session };
+    return { key: person.run ? `run:${person.run}` : `session:${person.session.id}`, label: `@${title || name}`, aside: tags.join(', ') || undefined, description: person.detail, insert: `@${written} `, whole: `@${written}`, face: person.session, agent: person.agent };
   };
   const starting = people.map((person) => line(person, (folded) => folded.startsWith(word)));
   const holding = people.map((person, index) => (starting[index] ? null : line(person, (folded) => folded.includes(word))));
@@ -267,13 +268,14 @@ export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function Comm
     <>
       <label className="cp-sr-only" htmlFor={id}>{label}</label>
       {current && (
-        <ul id={listId} ref={list} role="listbox" className="cp-composer__commands cp-popup" popover="manual" aria-label={t.common.commandField.commands}>
+        <ul id={listId} ref={list} role="listbox" className="cp-composer__commands cp-popup" data-tiled={suggestions.some((suggestion) => suggestion.face || suggestion.logo) || undefined} popover="manual" aria-label={t.common.commandField.commands}>
           {suggestions.map((suggestion, index) => (
             <li
               key={suggestion.key} id={`${listId}-${index}`} role="option" aria-selected={suggestion === current} data-active={suggestion === current} data-face={!!suggestion.face} data-path={!!suggestion.icon} data-tool={!!suggestion.logo}
               onMouseDown={(e) => e.preventDefault()} onClick={() => complete(suggestion)}
             >
-              {suggestion.face && <SessionPin session={suggestion.face} resting={suggestion.face.resting} tile />}
+              {suggestion.agent && <AgentMark name={suggestion.agent.name} about={[suggestion.agent.job]} />}
+              {suggestion.face && !suggestion.agent && <SessionPin session={suggestion.face} resting={suggestion.face.resting} tile />}
               {suggestion.logo && <span className="cp-tool-logo" aria-hidden="true"><ToolMark id={suggestion.logo} small /></span>}
               {suggestion.icon === 'folder' && <FolderIcon />}
               {suggestion.icon === 'file' && <FileIcon />}

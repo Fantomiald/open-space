@@ -1475,7 +1475,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         set({ teams: message.state, ...(changed.length ? { teamRevisions, teamWriters: markChanged(s.teamWriters, changed) } : {}) });
         const launching = get().launching;
         const launched = launching ? message.state.runs.find((run) => run.teamId === launching && !before.has(run.id)) : undefined;
-        if (launched) { set({ launching: null }); if (launched.leadSessionId && !launched.ended) { if (tabbed(get())) get().openTab(launched.leadSessionId, true); else get().select(launched.leadSessionId); } }
+        if (launched) { set({ launching: null }); if (launched.leadSessionId && !launched.ended) { set({ launcherOpen: false }); if (tabbed(get())) get().openTab(launched.leadSessionId, true); else get().select(launched.leadSessionId); } }
         break;
       }
       case 'teamError': {

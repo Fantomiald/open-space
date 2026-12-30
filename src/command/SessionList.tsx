@@ -1,7 +1,7 @@
 // Focus mode's list of every session: those in no section, then the user's sections (src/state/list-groups.ts), and at the
 // bottom those that rest. Each with its state as a tile, how long it has been so and its tags. A click opens it beside
 // the open ones; a right click (a long press on a touch screen) has everything else.
-import { asksUser } from '../../shared/teams.ts';
+import { asksUser, type TeamRun } from '../../shared/teams.ts';
 import { fromSentence } from '../../shared/activity.ts';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { t } from '../i18n/index.ts';
@@ -22,6 +22,7 @@ import { useShortcutText } from './useShortcut.ts';
 import { BranchMark } from './BranchCard.tsx';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
 import { fileSession, newSectionId, SessionMenuItems, useLeaving } from './SessionMenu.tsx';
+import { RunMenuItems, useSwitchOffRun } from './RunMenu.tsx';
 import { useBelow } from './useBelow.ts';
 import { PullRequestMark } from './PullRequestBadge.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
@@ -122,6 +123,8 @@ export function SessionList() {
   const { menu, close: closeMenu, triggers } = useContextMenu<MenuTarget>();
   const { leave, dialog } = useLeaving(putAway);
   const runs = useSessions((s) => s.teams.runs);
+  const putRunAway = (run: TeamRun) => { for (const session of Object.values(sessions)) if (session.team?.runId === run.id) putAway(session.id); };
+  const { switchOff, dialog: runDialog } = useSwitchOffRun(putRunAway);
   const machines = useSessions((s) => s.machines);
   const away = (session: SessionInfo) => (session.machine && machines[session.machine]?.state === 'offline') || undefined;
   const statuses = useMemo(() => runStatuses(runs, sessions, seen), [runs, sessions, seen]);
@@ -194,9 +197,14 @@ export function SessionList() {
   const below = useBelow(scroller);
   const target = menu?.target;
   const menuSession = target?.kind === 'session' ? sessions[target.id] : undefined;
+  const menuRun = menuSession?.team && runs.find((run) => run.id === menuSession.team?.runId);
   const menuGroup = target?.kind === 'section' ? groups.find((group) => group.section === target.id) : undefined;
   const saveName = (session: SessionInfo) => (name: string) => {
     if (name.trim() && name.trim() !== displayName(session)) useSessions.getState().send({ t: 'rename', sessionId: session.id, name: name.trim() });
+    setRenaming(null);
+  };
+  const saveRunName = (run: TeamRun) => (name: string) => {
+    if (name.trim() && name.trim() !== run.teamName) useSessions.getState().send({ t: 'renameTeamRun', runId: run.id, name: name.trim() });
     setRenaming(null);
   };
   const draggable = edits && !touch;
@@ -222,6 +230,8 @@ export function SessionList() {
       className: 'cp-list__entry', onDoubleClick: () => keep(session.id), draggable: carries, 'data-need': needOf(session, seen, statuses) ?? 'none', 'data-carried': carried?.id === session.id || undefined,
       onDragStart: carries ? carry('session', session.id) : undefined, onDragEnd: carries ? endCarry : undefined, ...triggers({ kind: 'session', id: session.id }), ...card.over(cardFor), 'data-card': cardFor && card.card?.id === cardFor ? '' : undefined, 'data-answers': (answersInRow && !!asking) || undefined,
     };
+    const named = session.team && renaming === session.team.runId ? runs.find((run) => run.id === renaming) : undefined;
+    if (named) return <li key={session.id} className="cp-list__entry"><NameField name={named.teamName} longest={60} label={t.session.detail.newName} onDone={saveRunName(named)} onCancel={() => setRenaming(null)} /></li>;
     if (session.team) return <li key={session.id} {...entry}><TeamEntry front={session} answersInRow={answersInRow} elapsed={elapsed} selectedId={selectedId} openIds={openIds} onOpen={open} pin={pin} />{answers}</li>;
     if (renaming === session.id) return <li key={session.id} className="cp-list__entry"><NameField name={displayName(session)} label={t.session.detail.newName} onDone={saveName(session)} onCancel={() => setRenaming(null)} /></li>;
     return (
@@ -351,6 +361,7 @@ export function SessionList() {
               onLeave={menuSession.team ? undefined : (leaving) => leave(menuSession, leaving)}
             />
           )}
+          {menuRun && <RunMenuItems run={menuRun} close={closeMenu} onRename={() => setRenaming(menuRun.id)} onOff={putRunAway} onSwitchOff={switchOff} />}
           {menuGroup && (
             <>
               <button type="button" role="menuitem" onClick={() => { closeMenu(); newSessionIn(menuGroup); }}><PlusIcon />{words.newHere}</button>
@@ -371,6 +382,7 @@ export function SessionList() {
         </ContextMenu>
       )}
       {dialog}
+      {runDialog}
       {card.card && <RowCard key={card.card.id} card={card.card} hold={card.hold} leave={card.leave} keep={card.keep} drop={card.drop} />}
     </nav>
   );
@@ -390,12 +402,12 @@ function FoldButton({ group, title, closed, controls, onFold, onRename }: { grou
   );
 }
 
-function NameField({ name, label, onDone, onCancel }: { name: string; label: string; onDone: (name: string) => void; onCancel: () => void }) {
+function NameField({ name, label, longest = 40, onDone, onCancel }: { name: string; label: string; longest?: number; onDone: (name: string) => void; onCancel: () => void }) {
   const left = useRef(false);
   const end = (action: () => void) => { if (!left.current) { left.current = true; action(); } };
   return (
     <input
-      className="cp-list__rename" defaultValue={name.slice(0, 40)} maxLength={40} aria-label={label} autoFocus onFocus={(event) => { event.currentTarget.select(); event.currentTarget.scrollIntoView({ block: 'nearest' }); }}
+      className="cp-list__rename" defaultValue={name.slice(0, longest)} maxLength={longest} aria-label={label} autoFocus onFocus={(event) => { event.currentTarget.select(); event.currentTarget.scrollIntoView({ block: 'nearest' }); }}
       onKeyDown={(event) => {
         event.stopPropagation();
         const { value } = event.currentTarget;
