@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildEnv, infoPlist, layOut, isCode, signing, mergeUpdates, missingVariables, devLayout, identity, options, publish } from './package-native.ts';
+import { buildEnv, infoPlist, layOut, isCode, signing, mergeUpdates, missingVariables, devLayout, identity, options, publish, windowsSources } from './package-native.ts';
 
 const repository = path.join(import.meta.dirname, '..');
 
@@ -304,7 +304,7 @@ test('only the installers of a pull request are built with the faster release se
   }
   for (const file of ['release-programs.yml', 'server-release.yml']) assert.doesNotMatch(workflow(file), /CARGO_PROFILE/, file);
   const shipped = readFileSync(path.join(repository, 'server', 'Cargo.toml'), 'utf8');
-  assert.match(shipped, /^lto = true\r?\ncodegen-units = 1$/m);
+  assert.match(shipped, /^lto = "thin"\r?\ncodegen-units = 16$/m);
 });
 
 /** Runs `publish` with a stand-in `gh` that records what it is asked. */
@@ -385,4 +385,23 @@ test('the program run from the sources is laid out in a folder of its own, as de
 
 test('nothing run from the sources or packed for this computer asks the keychain for a certificate', () => {
   for (const mode of ['app', 'dev', 'window'] as const) assert.equal(identity(mode), '-', mode);
+});
+
+test('GitHub builds Windows alone, or every program, as asked', () => {
+  const from = (...args: string[]) => options(args, 'darwin', 'arm64').fromGithub;
+  assert.equal(from('publish'), undefined);
+  assert.equal(from('publish', '--windows-from-github'), 'windows');
+  assert.equal(from('publish', '--from-github'), 'all');
+  assert.equal(from('release', '--win', '--from-github'), 'windows');
+  assert.throws(() => from('publish', '--from-github', '--windows-from-github'), /choose one/);
+  assert.throws(() => from('publish', '--mac', '--windows-from-github'), /needs Windows/);
+  assert.throws(() => from('app', '--windows-from-github'), /not known here/);
+});
+
+test('Windows is built here when GitHub gives nothing', async () => {
+  const asked = options(['publish', '--windows-from-github'], 'darwin', 'arm64');
+  assert.equal((await windowsSources(asked, async () => {})).fromGithub, 'windows');
+  const without = await windowsSources(asked, async () => { throw new Error('no free machine'); });
+  assert.equal(without.fromGithub, undefined);
+  assert.deepEqual(without.builds, asked.builds);
 });
