@@ -245,7 +245,7 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
         "dismissSuggestedTag" => M::DismissSuggestedTag { session_id: session()? },
         "dismissPending" => M::DismissPending { session_id: session()?, id: filled(&raw["id"], 40)? },
         "accountsBrowser" => M::AccountsBrowser { session_id: session()?, browser: word::<AccountsBrowser>(&raw["browser"], &["shared", "chrome"])? },
-        "log" => M::Log { session_id: session()?, after: Num(json::as_number(&raw["after"], 0.0).floor().max(0.0)) },
+        "log" => M::Log { session_id: session()?, after: Num(json::as_number(&raw["after"], 0.0).floor().max(0.0)), before: optional(raw, "before", seq)? },
         "directories" => M::Directories { machine: machine()? },
         "getLogs" => M::GetLogs,
         "stopLogs" => M::StopLogs,

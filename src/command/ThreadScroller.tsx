@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { t } from '../i18n/index.ts';
 import { reducedMotion } from '../lib/motion.ts';
 import { entryAt, type Place, places } from '../state/thread-place.ts';
@@ -154,7 +154,10 @@ function useThreadScroll<Entry extends { id: number }>({ memory, searching, entr
   return { scroller, list, handlers, toBottom, below, unread };
 }
 
+export interface EarlierEntries { loading: boolean; load: () => void }
+
 interface Props<Entry> {
+  earlier?: EarlierEntries;
   entries: readonly Entry[];
   dropped?: number;
   isNews: (entry: Entry) => boolean;
@@ -174,7 +177,36 @@ interface Props<Entry> {
   children: ReactNode;
 }
 
-export function ThreadScroller<Entry extends { id: number }>({ entries, dropped = 0, isNews, isMine, thread = null, memory, tail, searching, label, className, listClassName, empty, viewing, onView, messages, children }: Props<Entry>) {
+function EarlierButton({ earlier: { loading, load }, scroller }: { earlier: EarlierEntries; scroller: RefObject<HTMLDivElement | null> }) {
+  const button = useRef<HTMLButtonElement>(null);
+  const fromEnd = useRef<number | null>(null);
+  const words = t.session.feed;
+  const ask = useRef(() => {});
+  ask.current = () => {
+    const el = scroller.current;
+    if (!el || loading) return;
+    fromEnd.current = el.scrollHeight - el.scrollTop;
+    load();
+  };
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el || fromEnd.current === null || loading) return;
+    const top = el.scrollHeight - fromEnd.current;
+    if (top <= el.scrollTop && el.scrollTop > 0) return;
+    el.scrollTop = top;
+    fromEnd.current = null;
+  });
+  useEffect(() => {
+    const [target, root] = [button.current, scroller.current];
+    if (!target || !root) return;
+    const seen = new IntersectionObserver(([entry]) => { if (entry?.isIntersecting && root.scrollHeight > root.clientHeight) ask.current(); }, { root, rootMargin: '400px 0px 0px' });
+    seen.observe(target);
+    return () => seen.disconnect();
+  }, [scroller, loading]);
+  return <button ref={button} type="button" className="cp-button cp-feed__earlier" data-variant="quiet" aria-busy={loading || undefined} onClick={() => ask.current()}>{loading ? words.earlierLoading : words.earlier}</button>;
+}
+
+export function ThreadScroller<Entry extends { id: number }>({ earlier, entries, dropped = 0, isNews, isMine, thread = null, memory, tail, searching, label, className, listClassName, empty, viewing, onView, messages, children }: Props<Entry>) {
   const searchSeed = useSessions((s) => s.searchSeed);
   const { scroller, list, handlers, toBottom, below, unread } = useThreadScroll({ memory, searching, entries, dropped, isNews, isMine, thread, tail, listShown: !empty });
   const words = t.session.feed;
@@ -182,7 +214,7 @@ export function ThreadScroller<Entry extends { id: number }>({ entries, dropped 
     <div className="cp-thread">
       {searching && <FeedSearch key={searchSeed} thread={scroller} version={entries} />}
       <div className={className ? `cp-feed ${className}` : 'cp-feed'} ref={scroller} {...PROSE_ACTIONS} {...handlers} tabIndex={0} role="region" aria-label={label}>
-        {empty || <MessageLayer thread={messages} scroller={scroller}><ul className={listClassName} ref={list}>{children}</ul></MessageLayer>}
+        {empty || <MessageLayer thread={messages} scroller={scroller}>{earlier && <EarlierButton earlier={earlier} scroller={scroller} />}<ul className={listClassName} ref={list}>{children}</ul></MessageLayer>}
       </div>
       {viewing && <Viewer viewed={viewing} onClose={() => onView(null)} />}
       {unread > 0 ? (

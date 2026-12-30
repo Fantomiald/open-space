@@ -872,7 +872,7 @@ pub fn message(kind: &str) -> Option<(&'static Shape, bool)> {
         "ev" => by_id(of!(BY_SESSION, ("seq", Must, Num), ("at", Must, Num), ("ev", Must, EVENT))),
         "aside" => by_id(of!(BY_SESSION, ("aside", Must, Nullable(&ASIDE)))),
         "partial" => by_id(of!(BY_SESSION, ("who", Must, Str), ("text", Must, Str))),
-        "log" => by_id(of!(BY_SESSION, ("events", Must, Each(&LOGGED)), ("truncated", Must, Bool))),
+        "log" => by_id(of!(BY_SESSION, ("events", Must, Each(&LOGGED)), ("truncated", Must, Bool), ("before", May, Num))),
         "changes" => by_id(of!(BY_SESSION, ("changes", Must, CHANGES))),
         "rewindPreview" => by_id(of!(BY_SESSION, ("before", Must, Num), ("exchanges", Must, Num), ("files", Must, Nullable(&STRS)), ("why", May, Str))),
         "git" => by_id(of!(BY_SESSION, ("state", Must, GIT_STATE))),

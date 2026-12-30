@@ -78,3 +78,7 @@ button.cp-quotes__picture { cursor: zoom-in; }
   .cp-thread-line, .cp-selection, .cp-quotes__item { animation: none; }
   .cp-feed__item, .cp-message-actions { transition: none; }
 }
+
+.cp-feed__earlier.cp-button { display: flex; width: fit-content; margin: 0 auto 0.75rem; color: var(--color-text-muted); }
+.cp-feed__item[data-kind='permission'] { flex-wrap: wrap; }
+.cp-feed__reason { flex: 1 0 100%; margin: 0.25rem 0 0; padding-left: 1.5rem; font-size: var(--text-sm); color: var(--color-text-secondary); overflow-wrap: anywhere; }

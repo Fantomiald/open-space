@@ -1216,7 +1216,7 @@ export type ClientMessage =
   /** removes these branches of a folder's repository and their worktrees; a session left on one goes back to the main checkout */
   | { t: 'cleanBranches'; cwd: string; branches: CleanedBranch[]; machine?: string }
   /** events of a session after a sequence number (0 = from the start) */
-  | { t: 'log'; sessionId: string; after: number }
+  | { t: 'log'; sessionId: string; after: number; before?: number }
   /** the server's lines of Settings > Logs (answered with `logs`), or none of them any more */
   | { t: 'getLogs' }
   | { t: 'stopLogs' }
@@ -1524,7 +1524,7 @@ type OwnMessage =
   | { t: 'aside'; sessionId: string; aside: Aside | null }
   /** the text of a message still being written by `who`, so far: not logged, the whole message follows as a `say` event */
   | { t: 'partial'; sessionId: string; who: string; text: string }
-  | { t: 'log'; sessionId: string; events: LoggedEvent[]; truncated: boolean }
+  | { t: 'log'; sessionId: string; events: LoggedEvent[]; truncated: boolean; before?: number }
   /** the commands of no folder in particular (the user's own, the plugins', Claude Code's) */
   | { t: 'commands'; commands: SlashCommand[] }
   /** the commands of a session folder: the ones above and the folder's own */

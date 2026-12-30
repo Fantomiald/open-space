@@ -52,7 +52,7 @@ import { draftedKeys, keepDrafts, keepRunDrafts, readDraft, runDraft, writeDraft
 import { forgetAnswers, keepLeftOff, keepRunsLeftOff } from './left-off.ts';
 import { useLineComments } from './line-comments.ts';
 import { language as initialLanguage, setLanguage, t } from '../i18n/index.ts';
-import { appendLive, mergeLog, releaseLogs } from './log.ts';
+import { appendLive, type Earlier, mergeLog, releaseLogs } from './log.ts';
 import { addTo, fitColumns, FOCUS_TILING, maxColumns, moveIn, nextFocus, removeFrom, replaceIn, type Columns, type DropSlot } from './stack.ts';
 import { apart, fixed, gathered, groupOf, inTabOf, keepTabs, leftNow, movedTab, neighbour, NO_TABS, oneTabPerRun, parseTabs, quietTabs, recentTabs, reopened, setAside, settled, shownIn, tabFor, tabSections, withoutTabs, standIns, visitedNow, withTab, type TabsState } from './tabs.ts';
 import { canArrange } from '../lib/drag.ts';
@@ -293,6 +293,7 @@ export interface CommandPostState {
   logs: Record<string, LoggedEvent[]>;
   /** sessions whose log answer has arrived (before that the log is empty because unknown, not because empty) */
   logLoaded: Record<string, boolean>;
+  earlier: Record<string, Earlier>;
   closedLogIds: string[];
   /** the messages still being written, in every session */
   partials: Partials;
@@ -796,7 +797,7 @@ function languageState(preferences: Preferences): { language: Language } {
  */
 function keptAcrossReconnection(state: CommandPostState, keeps: (id: string) => boolean) {
   return {
-    logs: only(state.logs, keeps), logLoaded: only(state.logLoaded, keeps), closedLogIds: state.closedLogIds.filter(keeps),
+    logs: only(state.logs, keeps), logLoaded: only(state.logLoaded, keeps), earlier: only(state.earlier, keeps), closedLogIds: state.closedLogIds.filter(keeps),
     changes: only(state.changes, keeps), inspections: only(state.inspections, keeps), asides: only(state.asides, keeps),
     teamWriters: Object.fromEntries(Object.entries(state.teamWriters).filter(([, writer]) => writer.sessionId === null || keeps(writer.sessionId))),
   };
@@ -1127,6 +1128,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   machineLinking: null,
   logs: {},
   logLoaded: {},
+  earlier: {},
   closedLogIds: [],
   partials: {},
   asides: {},
@@ -1375,13 +1377,25 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         if (partials !== s.partials) set({ partials });
         const current = s.logs[message.sessionId];
         if (!current) break;
-        const result = appendLive(current, { seq: message.seq, at: message.at, ev: message.ev });
+        const result = appendLive(current, { seq: message.seq, at: message.at, ev: message.ev }, s.earlier[message.sessionId]?.count);
         if (result.kind === 'appended') set({ logs: { ...s.logs, [message.sessionId]: result.log } });
         else if (result.kind === 'gap' && s.logLoaded[message.sessionId]) s.send({ t: 'log', sessionId: message.sessionId, after: result.after });
         break;
       }
-      case 'log':
-        if (!s.logs[message.sessionId]) break;
+      case 'log': {
+        const current = s.logs[message.sessionId];
+        if (!current) break;
+        const known = s.earlier[message.sessionId];
+        if (message.before !== undefined) {
+          if (!known) break;
+          const older = message.events.filter((event) => event.seq < (current[0]?.seq ?? 1));
+          set({
+            logs: { ...s.logs, [message.sessionId]: [...older, ...current] },
+            earlier: { ...s.earlier, [message.sessionId]: { ...known, count: known.count + older.length, loading: false, none: older.length === 0 } },
+          });
+          break;
+        }
+        if (known?.loading) set({ earlier: { ...s.earlier, [message.sessionId]: { ...known, loading: false, none: true } } });
         set({
           logs: { ...s.logs, [message.sessionId]: mergeLog(current, message.events, known?.count) },
           logLoaded: { ...s.logLoaded, [message.sessionId]: true },
@@ -1727,7 +1741,8 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   follow: (sessionId) => {
     const s = get();
     if (s.logs[sessionId]) return;
-    set({ logs: { ...s.logs, [sessionId]: [] }, logLoaded: { ...s.logLoaded, [sessionId]: false } });
+    const { [sessionId]: _, ...earlier } = s.earlier;
+    set({ logs: { ...s.logs, [sessionId]: [] }, logLoaded: { ...s.logLoaded, [sessionId]: false }, earlier });
     s.send({ t: 'log', sessionId, after: 0 });
   },
 
@@ -2238,9 +2253,17 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     const agent = request.options.provider !== undefined && request.options.provider !== 'claude';
     get().createSession({ ...request.options, ...(agent && choice === 'restricted' ? { provider: 'claude' as const, providerModel: undefined } : {}), trust: choice }, request.machine, onStarted);
   },
-  sendText: (sessionId, text, images, files) => get().send({ t: 'send', sessionId, text, ...(images?.length ? { images } : {}), ...(files?.length ? { files } : {}) }),
-  answerPermission: (sessionId, requestId, decision) => {
-    const sent = answerAllowed() && get().send({ t: 'answer', sessionId, requestId, decision });
+  sendText: (sessionId, text, images, files, when) => get().send({ t: 'send', sessionId, text, ...(images?.length ? { images } : {}), ...(files?.length ? { files } : {}), ...(when ? { when } : {}) }),
+  loadEarlier: (sessionId) => {
+    const s = get();
+    const before = s.logs[sessionId]?.[0]?.seq ?? 1;
+    const known = s.earlier[sessionId];
+    if (before <= 1 || !s.logLoaded[sessionId] || known?.loading || known?.none) return;
+    if (!s.send({ t: 'log', sessionId, after: 0, before })) return;
+    set({ earlier: { ...s.earlier, [sessionId]: { from: known?.from ?? before, count: known?.count ?? 0, loading: true, none: false } } });
+  },
+  answerPermission: (sessionId, requestId, decision, reason) => {
+    const sent = answerAllowed() && get().send({ t: 'answer', sessionId, requestId, decision, ...(reason ? { reason } : {}) });
     if (sent) { forgetAnswers(sessionId, requestId); get().keepTab(sessionId); goOnAfter(sessionId); }
     return sent;
   },

@@ -330,6 +330,16 @@ export function Feed({ feed, sessionId, loading, speaker, working, drafts, agent
   const detailed = useSessions((s) => s.preferences.detailedActions);
   const entries = useMemo(() => threadOf(feed.items, shownAgent ? shownAgent.agentId : null, detailed), [feed.items, shownAgent, detailed]);
   const searching = useSessions((s) => s.searchOpen && s.selectedId === sessionId);
+  const [limit, setLimit] = useState(SHOWN_AT_ONCE);
+  const log = useSessions((s) => s.earlier[sessionId]);
+  const firstSeq = useSessions((s) => s.logs[sessionId]?.[0]?.seq ?? 1);
+  const loadEarlier = useSessions((s) => s.loadEarlier);
+  const hidesSome = !searching && entries.length > limit;
+  const earlier = !loading && (hidesSome || (firstSeq > 1 && !log?.none)) ? {
+    loading: log?.loading ?? false,
+    load: () => { setLimit((shown) => Math.max(shown, Math.min(shown, entries.length) + SHOWN_AT_ONCE)); if (!hidesSome) loadEarlier(sessionId); },
+  } : undefined;
+  const added = log ? entries.findIndex((entry) => entry.id >= log.from) : 0;
   const draft = drafts[shownAgent ? shownAgent.agentId : 'chef'];
   const session = useSessions((s) => s.sessions[sessionId]);
   const messages = useMemo<ThreadMessages>(() => {
@@ -342,7 +352,7 @@ export function Feed({ feed, sessionId, loading, speaker, working, drafts, agent
   const lastTurn = shownAgent ? null : lastTurnOf(feed.items);
   const empty = loading ? <FeedSkeleton label={t.session.feed.loading} /> : entries.length === 0 && !shownAgent && <p className="cp-muted">{t.session.feed.empty}</p>;
   return (
-    <ThreadScroller entries={entries} isNews={isNews} isMine={isMine} memory={inTabs ? sessionId : undefined} thread={agent} tail={working} searching={searching} label={t.session.feed.region} empty={empty} viewing={viewing} onView={setViewing} messages={messages}>
+    <ThreadScroller earlier={earlier} entries={entries} dropped={-Math.max(0, added)} isNews={isNews} isMine={isMine} memory={inTabs ? sessionId : undefined} thread={agent} tail={working} searching={searching} label={t.session.feed.region} empty={empty} viewing={viewing} onView={setViewing} messages={messages}>
       {shownAgent && (shownAgent.prompt || shownAgent.task).trim() && (
         <li className="cp-feed__item" data-kind="brief"><span className="cp-feed__who">{t.session.feed.mission}</span><p>{shownAgent.prompt || shownAgent.task}</p></li>
       )}

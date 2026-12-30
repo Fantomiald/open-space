@@ -329,6 +329,12 @@ impl Store {
         }
     }
 
+    pub(super) fn load_earlier(&mut self, session: &str, effects: &mut Effects) {
+        if let Some(before) = self.logs.get_mut(session).and_then(Log::ask_earlier) {
+            effects.send.push(json!({ "t": "log", "sessionId": session, "after": 0, "before": before }));
+        }
+    }
+
     pub(super) fn lost(&mut self, connection: Connection, effects: &mut Effects) {
         if std::mem::replace(&mut self.connection, connection) != connection {
             effects.changed(Change::Server);

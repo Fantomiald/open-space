@@ -1534,3 +1534,37 @@ fn the_line_read_stays_where_it_was_when_the_size_or_the_width_changes() {
     prefer(&mut rt, json!({ "threadSize": "larger", "threadWidth": "narrow" }));
     assert!(at_end(&rt), "who reads the end still does");
 }
+
+#[test]
+fn what_came_before_joins_the_top_without_a_jump() {
+    let (outbox, _, sent) = link::Outbox::kept();
+    let mut rt = window_on(outbox, vec![]);
+    let numbered = |from: usize, count: usize| -> Vec<Value> { (from..from + count).map(|seq| json!({ "seq": seq, "at": 1, "ev": say(&format!("Line {seq}")) })).collect() };
+    server(&mut rt, json!({ "t": "log", "sessionId": "a", "events": numbered(101, 100), "truncated": true }));
+    for _ in 0..20 {
+        wheel(&mut rt, 2000.0);
+    }
+    let words = &t().session.feed;
+    assert!(tree(&mut rt).contains(words.earlier_loading), "asked once it shows");
+    let asked: Vec<Value> = sent.try_iter().map(|text| serde_json::from_str(&text).unwrap()).filter(|value: &Value| value["t"] == "log" && value["before"].is_number()).collect();
+    assert_eq!(asked, [json!({ "t": "log", "sessionId": "a", "after": 0, "before": 101 })]);
+    let place = |rt: &Window| bounds(rt, "row-5");
+    let was = place(&rt);
+    server(&mut rt, json!({ "t": "log", "sessionId": "a", "events": numbered(1, 100), "truncated": false, "before": 101 }));
+    assert_eq!(place(&rt), was);
+    for _ in 0..20 {
+        wheel(&mut rt, 2000.0);
+    }
+    let tree = tree(&mut rt);
+    assert!(tree.contains("Line 1\"") && !tree.contains(words.earlier) && !tree.contains(words.earlier_loading));
+}
+
+#[test]
+fn a_refusal_shows_its_reason() {
+    let mut rt = window(vec![
+        json!({ "k": "ask", "requestId": "r", "who": "chef", "tool": "Bash", "detail": "npm test" }),
+        json!({ "k": "ask_done", "requestId": "r", "allow": false, "reason": "Use the script" }),
+    ]);
+    draw(&mut rt);
+    assert!(tree(&mut rt).contains("Use the script"));
+}

@@ -477,6 +477,14 @@ impl SessionManager {
         }
     }
 
+    pub async fn read_earlier(&self, id: &str, before: f64) -> Since {
+        let log = self.state.borrow().logs.get(id).cloned();
+        match log {
+            Some(log) => log.earlier(before).await,
+            None => Since { events: Vec::new(), truncated: false },
+        }
+    }
+
     pub fn last_said(&self, id: &str) -> String {
         let log = self.state.borrow().logs.get(id).cloned();
         let events = log.map(|log| log.in_memory()).unwrap_or_default();

@@ -314,7 +314,11 @@ impl Area for Sessions {
             M::Duplicate { session_id } => {
                 manager.duplicate(&session_id, None, from.from_device).await?;
             }
-            M::Log { session_id, after } => {
+            M::Log { session_id, before: Some(before), .. } => {
+                let since = manager.read_earlier(&session_id, before.0).await;
+                reply(OwnMessage::Log { session_id, events: since.events, truncated: since.truncated, before: Some(before) });
+            }
+            M::Log { session_id, after, before: None } => {
                 let since = manager.read_log(&session_id, after.0).await;
                 reply(OwnMessage::Log { session_id, events: since.events, truncated: since.truncated, before: None });
             }
