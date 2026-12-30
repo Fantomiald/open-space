@@ -1181,4 +1181,43 @@ mod room {
         let lines = |words: &str| Desk::two().height_of(words);
         assert_eq!(lines(&[word.as_str(); 4].join(" ")), lines(&[word.as_str(); 4].join("\n")));
     }
+
+    /// A plan to approve, with why it is asked and what "always" would allow: the tallest of the cards.
+    fn long_card() -> Value {
+        let plan = (1..15).map(|step| format!("- step {step} of the plan, with a few words")).collect::<Vec<_>>().join("\n");
+        let ask = json!({ "requestId": "r1", "who": "chef", "tool": "ExitPlanMode", "detail": format!("# Plan\n\n{plan}"), "canAlways": true,
+            "reason": "It needs your yes before it starts.", "cause": "A rule of the folder asks before a plan starts, and this line is long enough to wrap once.",
+            "always": ["Bash(npm test:*)", "Bash(npm run build:*)"] });
+        session("a", &json!({ "state": "perm", "permissions": [ask] }))
+    }
+
+    #[test]
+    fn a_tall_card_over_a_short_pane_leaves_the_field_and_the_button_and_scrolls() {
+        let mut desk = Desk::sized((900.0, 321.0), &[long_card()]);
+        pass(0.5);
+        desk.window.frame();
+        let pane = desk.shown("s-a");
+        assert!(pane[3] <= 285.0, "{pane:?}");
+        for key in ["composer", "send-a"] {
+            let rect = desk.shown(key);
+            assert!(inside(rect, pane), "{key} {rect:?} in {pane:?}");
+        }
+        // the wheel stays at one place on the card, as a hand does
+        let [x, y, ..] = desk.shown("dock-asked");
+        for _ in 0..3 {
+            desk.window.rt.wheel_xy(x + 6.0, y + 20.0, 0.0, -2000.0);
+            desk.window.frame();
+            desk.window.frame();
+        }
+        let [allow, field] = ["ask-a-allow", "composer"].map(|key| desk.shown(key));
+        assert!(inside(allow, pane) && allow[1] + allow[3] <= field[1], "{allow:?} over {field:?}");
+        desk.click("ask-a-allow");
+        assert_eq!(desk.sent().iter().map(|sent| sent["decision"].clone()).collect::<Vec<_>>(), ["allow"]);
+    }
+
+    #[test]
+    fn a_tall_pane_shows_the_whole_card_without_scrolling() {
+        let desk = Desk::sized((900.0, 1400.0), &[long_card()]);
+        assert!(inside(desk.shown("ask-a-allow"), desk.shown("request-r1")));
+    }
 }

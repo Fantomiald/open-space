@@ -238,8 +238,8 @@ fn forget_answered(app: &mut Snowkite) {
 }
 
 fn framed(id: &str, request: &str, card: El, cx: &mut Cx<Snowkite>) -> El {
-    let body = col().key("body").w_full().max_h(cx.window_height() * 0.55).scroll(ScrollSpec::default()).child(card);
-    col().key(format!("request-{request}")).w_full().min_h(0.0).on_mount(on(id, request, appeared)).child(body)
+    let body = col().key("body").w_full().min_h(0.0).shrink().max_h(cx.window_height() * 0.55).scroll(ScrollSpec::default()).child(card);
+    col().key(format!("request-{request}")).w_full().min_h(0.0).shrink().on_mount(on(id, request, appeared)).child(body)
 }
 
 /// Words that wrap, even inside one.
