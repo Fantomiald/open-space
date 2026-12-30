@@ -4,7 +4,7 @@ import { readPreference, writePreference } from '../lib/preferences.ts';
 import { dashboardsShown } from '../state/dashboards-shown.ts';
 import { useSessions } from '../state/sessions.ts';
 import { captureOf, type MinorNotes, parseChangelog, releaseToShow, type Release } from '../state/whats-new.ts';
-import { BackIcon, ChevronRightIcon, CloseIcon, ExternalLinkIcon, PlayIcon, PointIcon, PullRequestIcon, SearchIcon, TerminalIcon } from './Icons.tsx';
+import { AgentIcon, BackIcon, BranchIcon, ChevronRightIcon, CloseIcon, ExternalLinkIcon, HistoryIcon, ImageIcon, MessageIcon, PaletteIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { REPOSITORY } from './SettingsDialog.tsx';
 
@@ -16,13 +16,14 @@ type Action = 'automata' | 'tools' | 'mods' | 'settings' | 'dashboards' | 'keys'
 interface Item { id: string; icon: ComponentType; action?: Action }
 
 const LOOKS: Record<Release, { items: readonly Item[] }> = {
-  '3.1': {
+  '3.2': {
     items: [
-      { id: 'element', icon: PointIcon },
-      { id: 'resume', icon: PlayIcon },
-      { id: 'forges', icon: PullRequestIcon, action: 'mods' },
-      { id: 'servers', icon: TerminalIcon },
-      { id: 'files', icon: SearchIcon },
+      { id: 'look', icon: PaletteIcon, action: 'look' },
+      { id: 'banner', icon: ImageIcon },
+      { id: 'place', icon: BranchIcon },
+      { id: 'steer', icon: MessageIcon },
+      { id: 'resume', icon: HistoryIcon },
+      { id: 'accounts', icon: AgentIcon, action: 'accounts' },
     ],
   },
 };

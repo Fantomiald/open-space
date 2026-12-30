@@ -8,7 +8,7 @@ use rune::{Cursor, Cx, El, ScrollSpec, Shadow, SurfaceFit, TextStyle, Tx, col, e
 use rune_kit::headless;
 use serde_json::json;
 use snowkite_core::state::accounts::whats_new::{MinorNotes, RELEASES, capture_of, parse_changelog, release_to_show};
-use snowkite_core::state::desk::{AddonsPage, Click};
+use snowkite_core::state::desk::{Click, SettingsSection};
 use snowkite_core::state::{Change, store};
 use snowkite_core::words::t;
 
@@ -63,17 +63,19 @@ struct Release {
 /// A release of `RELEASES`: the last one only.
 fn told(release: &str) -> Option<Release> {
     let words = &t().showcase.whats_new;
-    let news = &words.releases._3_1;
+    let news = &words.releases._3_2;
     let items = &news.items;
-    let mods = Action { name: words.actions.mods, opens: |desk| desk.open_addons(Some(AddonsPage::Mods)) };
-    (release == "3.1").then(|| Release {
+    let look = Action { name: words.actions.look, opens: |desk| desk.open_settings(true, Some(SettingsSection::Office), Some("windowStyle")) };
+    let accounts = Action { name: words.actions.accounts, opens: |desk| desk.open_settings(true, Some(SettingsSection::Accounts), None) };
+    (release == "3.2").then(|| Release {
         title: news.title,
         items: vec![
-            Item { id: "element", icon: icons::point(), title: items.element.title, text: items.element.text, action: None },
-            Item { id: "resume", icon: icons::play(), title: items.resume.title, text: items.resume.text, action: None },
-            Item { id: "forges", icon: icons::pull_request(), title: items.forges.title, text: items.forges.text, action: Some(mods) },
-            Item { id: "servers", icon: icons::terminal(), title: items.servers.title, text: items.servers.text, action: None },
-            Item { id: "files", icon: icons::search(), title: items.files.title, text: items.files.text, action: None },
+            Item { id: "look", icon: icons::palette(), title: items.look.title, text: items.look.text, action: Some(look) },
+            Item { id: "banner", icon: icons::image(), title: items.banner.title, text: items.banner.text, action: None },
+            Item { id: "place", icon: icons::branch(), title: items.place.title, text: items.place.text, action: None },
+            Item { id: "steer", icon: icons::message(), title: items.steer.title, text: items.steer.text, action: None },
+            Item { id: "resume", icon: icons::history(), title: items.resume.title, text: items.resume.text, action: None },
+            Item { id: "accounts", icon: icons::agent(), title: items.accounts.title, text: items.accounts.text, action: Some(accounts) },
         ],
     })
 }

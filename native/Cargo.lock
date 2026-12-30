@@ -3290,11 +3290,15 @@ name = "snowkite-core"
 version = "0.0.0"
 dependencies = [
  "alacritty_terminal",
+ "base64 0.22.1",
  "fancy-regex",
  "futures",
+ "getrandom 0.4.4",
+ "hmac",
  "jiff",
  "serde",
  "serde_json",
+ "sha2",
  "shared",
  "tungstenite",
  "unicode-normalization",

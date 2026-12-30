@@ -8,6 +8,7 @@ pub(super) struct Words {
     pub usage: &'static str,
     pub not_running: fn(u32, &str) -> String,
     pub refused: fn(u32) -> String,
+    pub stranger: fn(u32) -> String,
     pub in_the_app: &'static str,
     pub lost: &'static str,
     pub no_answer: &'static str,
@@ -58,6 +59,11 @@ const EN: Words = Words {
     usage: "Usage: snowkite-server machine on|off|link|list|revoke <name>|status",
     not_running: |port, dir| format!("Snowkite is not running on port {port} (data folder: {dir}). Start it with: snowkite-server"),
     refused: |port| format!("Snowkite on port {port} refused this command: run it with the same OFFICE_DIR as the server."),
+    stranger: |port| {
+        format!(
+            "The program on port {port} did not prove it is your Snowkite, so nothing secret was sent to it. Update and restart Snowkite, and use the same OFFICE_DIR as the server."
+        )
+    },
     in_the_app: "The Snowkite app keeps its secret in the system’s keychain: do this in the app, in Settings > Devices.",
     lost: "Snowkite stopped answering.",
     no_answer: "Snowkite did not answer in time.",
@@ -94,6 +100,11 @@ const FR: Words = Words {
     usage: "Usage : snowkite-server machine on|off|link|list|revoke <nom>|status",
     not_running: |port, dir| format!("Snowkite ne tourne pas sur le port {port} (dossier de données : {dir}). Lance-le avec : snowkite-server"),
     refused: |port| format!("Snowkite sur le port {port} a refusé la commande : lance-la avec le même OFFICE_DIR que le serveur."),
+    stranger: |port| {
+        format!(
+            "Le programme du port {port} n’a pas prouvé qu’il est ton Snowkite : rien de secret ne lui a été envoyé. Mets Snowkite à jour et relance-le, avec le même OFFICE_DIR que le serveur."
+        )
+    },
     in_the_app: "L’app Snowkite garde son secret dans le trousseau du système : fais-le dans l’app, dans Réglages > Appareils.",
     lost: "Snowkite ne répond plus.",
     no_answer: "Snowkite n’a pas répondu à temps.",
