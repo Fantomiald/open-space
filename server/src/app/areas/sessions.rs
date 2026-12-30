@@ -194,11 +194,12 @@ impl Sessions {
             return;
         }
         self.searches.borrow_mut().remove(&page.id);
-        let answer = match found {
-            Ok(conversations) => OwnMessage::Conversations { cwd, query: query.filter(|query| !query.is_empty()), everywhere, conversations },
-            Err(text) => OwnMessage::Toast { kind: ToastKind::Error, text, r#ref: None, back: None },
-        };
-        self.hub.send(page, answer);
+        // the list comes even when it cannot be read: who asked waits for it
+        let conversations = found.unwrap_or_else(|text| {
+            self.hub.send(page, OwnMessage::Toast { kind: ToastKind::Error, text, r#ref: None, back: None });
+            Vec::new()
+        });
+        self.hub.send(page, OwnMessage::Conversations { cwd, query: query.filter(|query| !query.is_empty()), everywhere, conversations });
     }
 }
 
@@ -798,6 +799,7 @@ mod tests {
     use super::NotShown;
     use crate::app::areas::terminal::tests::on_a_session;
     use crate::claude::stream::result_card::{ResultRefusal, read_result};
+    use crate::web::security::Principal;
 
     fn ran(app: &crate::app::App, id: &str, command: &str) {
         let session = app.sessions.manager.session("kept").unwrap();
@@ -829,6 +831,19 @@ mod tests {
             // a new turn takes a new subject
             app.sessions.manager.session("kept").unwrap().on_event(serde_json::from_value(json!({ "k": "start", "who": "chef", "text": "go" })).unwrap());
             assert_eq!(show(&app, card("Screen", "npm test")).await, Ok(vec![CheckStatus::Passed]));
+        })
+        .await;
+    }
+
+    /// the page and the window wait for the list, so an error alone would leave them waiting
+    #[tokio::test]
+    async fn conversations_that_cannot_be_read_still_answer_with_a_list() {
+        on_a_session(|app, _| async move {
+            let (page, mut screen) = crate::app::tests::page(&app, Principal::Master, false).await;
+            app.sessions.conversations("/not/there".to_owned(), None, false, &page).await;
+            assert_eq!(screen.next().await["t"], "toast");
+            let list = screen.next().await;
+            assert_eq!((&list["t"], &list["cwd"], &list["conversations"]), (&json!("conversations"), &json!("/not/there"), &json!([])));
         })
         .await;
     }
