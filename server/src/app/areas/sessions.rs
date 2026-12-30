@@ -256,6 +256,7 @@ impl Area for Sessions {
             }
             M::ForgetSecrets { session_id, names } => manager.forget_secrets(&session_id, names.as_deref())?,
             M::Interrupt { session_id } => manager.interrupt(&session_id)?,
+            M::ForgetAllowed { session_id, rule } => manager.forget_allowed(&session_id, &rule)?,
             M::Unqueue { session_id, queue_id } => manager.unqueue(&session_id, &queue_id)?,
             M::SendNow { session_id } => manager.send_now(&session_id)?,
             M::ResumeNow { session_id } => manager.resume_now(&session_id)?,

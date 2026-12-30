@@ -280,6 +280,7 @@ pub static FR: ServerDictionary = ServerDictionary {
             released: "Processus relâché à l’arrêt du serveur.",
             updated: "Processus relâché: le prochain message part avec la nouvelle version de Claude Code.",
             agent_mode: "Processus relâché: le prochain message relance l’agent dans son nouveau mode.",
+            rules: "Processus relâché: le prochain message repart sans cette autorisation.",
             browser: "Processus relâché: le prochain message part avec l’autre navigateur pour tes comptes.",
             relaunched: "Navigateur changé: la session repart avec l’autre navigateur pour tes comptes.",
             computer: "Processus relâché: le prochain message part avec les apps du Mac activées ou coupées.",

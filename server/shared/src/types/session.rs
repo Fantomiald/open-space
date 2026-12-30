@@ -711,6 +711,10 @@ pub struct SessionInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub allowed_tools: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub always_allowed: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub steers: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub restrict: Option<TriggerRestrict>,
     /// Claude refused its account's sign-in: it goes on once the account is signed in again
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

@@ -56,6 +56,8 @@ const MAX_PATH_QUERY: usize = 1024;
 const MAX_TEXT_QUERY: usize = 200;
 /// How many branches the cleaning panel may remove at once.
 const MAX_CLEANED: usize = 200;
+const MAX_REASON: usize = 2000;
+const MAX_ALWAYS_RULE: usize = 10_000;
 /// AskUserQuestion takes at most 4 questions.
 const MAX_ANSWERS: usize = 4;
 /// shared/terminal.ts: what one message types in a terminal, a paste included.

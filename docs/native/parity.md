@@ -50,6 +50,7 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | Cache band | src/command/CacheBand.tsx | screens/shared/marks | same |
 | Dictation | src/command/Dictation.tsx | screens/composer/dictation/ | same |
 | Questions, permissions, keys asked, usage limit | src/command/QuestionPrompt.tsx, PermissionPrompt.tsx, SecretPrompt.tsx, LimitQuestion.tsx | screens/questions/ | same |
+| What is always allowed | src/command/AllowedDialog.tsx | screens/window/session/allowed.rs | same |
 | Trust of a folder | src/command/TrustDialog.tsx | screens/notices/mod.rs | same |
 | New session | src/command/Launcher.tsx | screens/new_session/ | same, except that starting a pipeline from it keeps the files already added, where the page drops them |
 | Folder, person, model menus and the folder field | src/command/FolderMenu.tsx, FolderPicker.tsx, PersonPicker.tsx, TuneMenu.tsx | screens/menus/pickers.rs, tune.rs | same |

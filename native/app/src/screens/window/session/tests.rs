@@ -965,3 +965,51 @@ fn the_commands_of_the_project_are_offered_with_the_tools_and_run_when_pressed()
     desk.press("tools-a");
     assert!(desk.says(&format!("dev, {}", t().focus.runs)));
 }
+
+#[test]
+fn what_always_allows_is_listed_and_taken_back() {
+    let rule = "Bash(echo \\(1\\))";
+    let mut desk = Desk::with(NARROW, &[session("a", json!({ "alwaysAllowed": [rule] }))]);
+    desk.press("more-a-trigger");
+    desk.press("allowed");
+    assert!(desk.says("Bash(echo (1))"), "without what escapes it");
+    desk.press("allowed-off-0");
+    assert_eq!(desk.sent("forgetAllowed"), [json!({ "t": "forgetAllowed", "sessionId": "a", "rule": rule })]);
+}
+
+#[test]
+fn nothing_always_allowed_has_no_line_in_the_menu() {
+    let mut desk = Desk::with(NARROW, &[session("a", json!({}))]);
+    desk.press("more-a-trigger");
+    assert!(!desk.there("allowed"));
+}
+
+#[test]
+fn the_card_over_the_box_is_one_with_it() {
+    let ask = json!({ "requestId": "r", "who": "chef", "tool": "Bash", "detail": "npm test", "canAlways": false });
+    let queued = json!([{ "id": "q", "text": "And the tests." }]);
+    let desk = Desk::with(NARROW, &[session("a", json!({ "state": "perm", "permissions": [ask], "queued": queued }))]);
+    let (asked, field) = (desk.rect("dock-asked"), desk.rect("message"));
+    assert!(asked[1] + asked[3] <= field[1]);
+    assert!(asked[0] <= field[0] && asked[0] + asked[2] >= field[0] + field[2], "as wide as the box: no corner of its own");
+}
+
+#[test]
+fn the_shortcuts_go_from_a_session_to_the_next_and_to_its_panels() {
+    let mut desk = Desk::with(WIDE, &[session("a", json!({})), session("b", json!({}))]);
+    let keys = |desk: &mut Desk, letter: char| {
+        desk.rt.key(KeyEvent { key: Key::Command(letter), mods: Mods { shift: true, ..Mods::CMD } });
+        desk.draw();
+    };
+    let first = desk.rt.state.state.opened().map(str::to_owned);
+    keys(&mut desk, 'j');
+    let after = desk.rt.state.state.opened().map(str::to_owned);
+    keys(&mut desk, 'l');
+    let back = desk.rt.state.state.opened().map(str::to_owned);
+    assert!(after != first && back == first, "{first:?} {after:?} {back:?}");
+    let id = back.expect("a session");
+    keys(&mut desk, 'g');
+    assert_eq!(desk.view(&id), PanelView::Changes);
+    keys(&mut desk, 'g');
+    assert_eq!(desk.view(&id), PanelView::Thread);
+}

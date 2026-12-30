@@ -297,7 +297,7 @@ fn actions(shown: &Shown) -> SessionActions {
         on_rename: Some(Rc::new(write_name)),
         on_leave: Some(Rc::new(leave::leave)),
         find: Some(Rc::new(|app, id| vec![search(app, id)])),
-        keys: Some(Rc::new(|app, id| keys(app, id).into_iter().collect())),
+        keys: Some(Rc::new(|app, id| keys(app, id).into_iter().chain(allowed::item(app, id)).collect())),
         view: Some(Rc::new(move |app, id| view_rows(app, id, several, detached))),
         phone: false,
     }

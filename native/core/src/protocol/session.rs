@@ -347,6 +347,8 @@ pub struct Session {
     pub rewound: Option<Rewound>,
     /// the versions of its last answer, once it was asked again
     pub versions: Option<AnswerVersions>,
+    pub always_allowed: Option<Vec<String>>,
+    pub steers: bool,
     pub checkout: Option<String>,
     pub told_place: Option<String>,
     /// it went back without its files, or was forked: its next message says the files moved on

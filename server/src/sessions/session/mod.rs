@@ -382,7 +382,7 @@ pub struct Inner {
     /// the message sent again to a new conversation was already shown, after this event
     pub again_after: Option<f64>,
     /// a mode its agent takes only when it starts was chosen during a turn
-    pub release_after_turn: bool,
+    pub release_after_turn: Option<&'static str>,
     /// a push from its shell asks the user first
     pub pushes_held: bool,
     /// what its commands gave, for its result cards
@@ -484,7 +484,7 @@ impl Session {
                 withdrawing: Vec::new(),
                 conversation_gone: false,
                 again_after: None,
-                release_after_turn: false,
+                release_after_turn: None,
                 pushes_held: false,
                 command_log: CommandLog::default(),
                 shown_result: None,

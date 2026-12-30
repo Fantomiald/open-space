@@ -707,6 +707,8 @@ const SESSION_FIELDS: Shape = Object(&[
     ("runEnd", May, Word(&["succeeded", "errored", "limited", "capped", "unfinished"])),
     ("role", May, Str),
     ("allowedTools", May, STRS),
+    ("alwaysAllowed", May, STRS),
+    ("steers", May, Yes),
     ("restrict", May, RESTRICT),
 ]);
 

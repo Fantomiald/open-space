@@ -28,6 +28,24 @@ Si la session a lancé du travail en fond (sous-agents, tâches en arrière-plan
 
 Interrompre garde aussi tes messages en attente : ils restent au-dessus du champ, et partent quand tu cliques **Envoyer** ou que tu écris de nouveau. Pareil après un tour raté (une panne d'API, par exemple).
 
+## Écrire pendant que l'agent travaille
+
+- **Envoyer sans couper** (Entrée): Claude lit ton message à sa prochaine étape et continue. Il reste au-dessus du champ jusque-là, et tu peux le retirer.
+- **Couper et envoyer** (⌘⇧Entrée, Ctrl+Maj+Entrée ailleurs): le tour s'arrête et ton message part tout de suite.
+
+Un agent qui ne sait pas lire un message en route (Codex, Gemini…) affiche **Mettre en file** à la place: le message part à la fin du tour.
+
+Dans un champ vide, la flèche haut reprend tes derniers messages, et la flèche bas revient.
+
+## Répondre à une demande
+
+- **Refuser et dire pourquoi** envoie ta raison à l'agent avec le refus.
+- **Toujours dans cette session** tient aussi après un repos ou un redémarrage. La liste est dans le menu ⋯ de la session, **Toujours autorisé**: la corbeille retire une règle.
+
+## Reprendre une conversation
+
+Sous le champ d'une nouvelle session, **Reprendre** liste les conversations du dossier, ou de tous tes dossiers avec **Partout**. Celles de Claude Code et de Codex lancées dans un terminal y sont aussi.
+
 ## Quand Snowkite s'arrête
 
 Une session coupée en plein travail, par un arrêt, une mise à jour ou un plantage, reprend toute seule au lancement suivant. Son agent est prévenu et vérifie où il en était avant de refaire une action. Un run d'automate garde ce qu'il lui reste de son plafond.

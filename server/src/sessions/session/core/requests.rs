@@ -23,6 +23,14 @@ const REASON_LENGTH: usize = 600;
 /// The tools whose request is a change of files: its whole text is the change.
 const FILE_TOOLS: [&str; 4] = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
 
+const MAX_ALWAYS_ALLOWED: usize = 200;
+
+fn rule_text(rule: &Value) -> Option<String> {
+    let tool = rule["toolName"].as_str().filter(|tool| !tool.is_empty())?;
+    let content = rule["ruleContent"].as_str().filter(|content| !content.is_empty());
+    Some(content.map_or_else(|| tool.to_owned(), |content| format!("{tool}({})", content.replace('\\', "\\\\").replace('(', "\\(").replace(')', "\\)"))))
+}
+
 struct Withdrawn {
     session: Weak<Session>,
     request_id: String,
@@ -318,10 +326,48 @@ impl Session {
                 };
                 (request.input.clone(), updates)
             };
+            self.keep_allowed(&updates);
             process.answer_permission(request_id, PermissionAnswer::Allow { input, updates });
         }
-        self.settle(request_id, allow, false);
-        Ok(())
+        self.settle_because(request_id, allow, false, reason.clone());
+        match reason.filter(|_| !told) {
+            Some(reason) => self.send_typed(&reason, Vec::new(), Vec::new()),
+            None => Ok(()),
+        }
+    }
+
+    fn keep_allowed(&self, updates: &[Value]) {
+        let rules: Vec<String> = updates.iter().flat_map(|update| as_array(&update["rules"])).filter_map(rule_text).collect();
+        if rules.is_empty() {
+            return;
+        }
+        let mut inner = self.set();
+        let kept = inner.info.always_allowed.get_or_insert_default();
+        for rule in rules {
+            if !kept.contains(&rule) {
+                kept.push(rule);
+            }
+        }
+        kept.drain(..kept.len().saturating_sub(MAX_ALWAYS_ALLOWED));
+    }
+
+    pub fn forget_allowed(&self, rule: &str) {
+        {
+            let mut inner = self.set();
+            let Some(kept) = inner.info.always_allowed.as_mut() else { return };
+            let before = kept.len();
+            kept.retain(|each| each != rule);
+            if kept.len() == before {
+                return;
+            }
+            if kept.is_empty() {
+                inner.info.always_allowed = None;
+            }
+        }
+        if self.alive() && !self.release(st().sessions.stopped.rules, None) {
+            self.set().release_after_turn = Some(st().sessions.stopped.rules);
+        }
+        self.publish();
     }
 
     /// Answers an AskUserQuestion call: the original input plus `answers` (question text -> chosen labels or own text).

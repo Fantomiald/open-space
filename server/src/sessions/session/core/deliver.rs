@@ -314,6 +314,7 @@ impl Session {
             run: info.trigger.is_some(),
             run_of: info.trigger.map(|trigger| trigger.name),
             allowed_tools: info.allowed_tools.unwrap_or_default(),
+            always_allowed: info.always_allowed.unwrap_or_default(),
             restrict: info.restrict,
             hidden: self.deps.hidden(),
             hold_pushes: self.get().pushes_held,

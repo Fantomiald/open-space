@@ -19,7 +19,7 @@ export type FeedItem =
   /** `image`: an external agent drawing a picture (the generate_image tool), shown in its place until the picture comes */
   | { id: number; kind: 'subagent'; at: number; agentId: string; name: string; task: string; prompt: string; status: 'working' | 'done' | 'failed'; report: string; image?: ImageRun }
   /** question: an AskUserQuestion call (allowed = answered) */
-  | { id: number; kind: 'permission'; at: number; requestId: string; callId?: string; tool: string; detail: string; author: string | null; agent: string | null; question: boolean; status: 'pending' | 'allowed' | 'denied' | 'cancelled' }
+  | { id: number; kind: 'permission'; at: number; requestId: string; callId?: string; tool: string; detail: string; author: string | null; agent: string | null; question: boolean; status: 'pending' | 'allowed' | 'denied' | 'cancelled'; reason?: string }
   /** a message from another Claude Code session (`from`: its name) */
   | { id: number; kind: 'peer'; at: number; from: string; text: string; subagent: { agentId: string; name: string } | null }
   /** `startId`: the first item of the turn, which picks its word (see turnWord) */

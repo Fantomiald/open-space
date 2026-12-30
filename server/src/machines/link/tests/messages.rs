@@ -83,7 +83,7 @@ fn full() -> Value {
         "worktree": { "branch": "b", "base": "main", "root": "/r/w", "mainRoot": "/r", "home": "/r", "status": { "ahead": 1, "behind": 0, "files": 1, "dirty": 0, "head": "abc" },
             "canPr": true, "borrowed": true, "merge": { "step": "failed", "problem": { "kind": "git", "text": "no" }, "thenOff": true } },
         "checkout": "/r", "toldPlace": "/r", "toldSharedBrowser": true, "toldChrome": true, "toldSecrets": true, "toldWorkers": true, "toldMods": true, "agent": "x", "runEnd": "succeeded",
-        "role": "dev", "allowedTools": ["Read"], "restrict": { "plugins": ["a@b"], "mcpServers": ["c"], "claudeMd": ["d"], "skills": ["e"], "autoMemoryOff": true }
+        "role": "dev", "allowedTools": ["Read"], "alwaysAllowed": ["Bash(ls)"], "steers": true, "restrict": { "plugins": ["a@b"], "mcpServers": ["c"], "claudeMd": ["d"], "skills": ["e"], "autoMemoryOff": true }
     }"#;
     session("s1", js::parse(&text.replace("HASH", &hash())).unwrap())
 }
@@ -103,7 +103,7 @@ fn the_full_session_has_every_field_a_machine_may_send() {
         pending, dismissed_pending, git, pull_requests, ticket, repo, first_message, manual, auto_tag, resting, queued, busy_since, remote_session, secrets, inherited_secrets,
         project, workers, background, scheduled, paused_until, paused_crons, last_words, result, error, seen_seq, conversation_id, context, agent_cost_usd, cache,
         remote, chrome, suggestion, accounts_browser, account, provider, provider_conversations, provider_seen, provider_models, provider_options, agent_options,
-        commands, limit_origin, agent_limits, pending_handoff, pending_switch, worktree, checkout, told_place, agent, run_end, role, allowed_tools, restrict,
+        commands, limit_origin, agent_limits, pending_handoff, pending_switch, worktree, checkout, told_place, agent, run_end, role, allowed_tools, always_allowed, restrict,
     } = serde_json::from_value(full()).unwrap();
     macro_rules! given {
         ($($field:ident),*) => { $(assert!($field.is_some(), stringify!($field));)* };
@@ -113,7 +113,7 @@ fn the_full_session_has_every_field_a_machine_may_send() {
     given!(project, workers, background, scheduled, paused_until, paused_crons, last_words, result, error, seen_seq, conversation_id, context, agent_cost_usd, cache);
     given!(remote, chrome, suggestion, accounts_browser, account, provider, provider_conversations, provider_seen, provider_models, provider_options, agent_options);
     given!(fork_at, checkpoint_from, left_conversations, rewound, versions);
-    given!(commands, limit_origin, agent_limits, pending_handoff, pending_switch, worktree, checkout, told_place, agent, run_end, role, allowed_tools, restrict);
+    given!(commands, limit_origin, agent_limits, pending_handoff, pending_switch, worktree, checkout, told_place, agent, run_end, role, allowed_tools, always_allowed, restrict);
     assert!(title_draft && named && spawned && from_run && strict_modes && rest_when_done && turn_failed && account_chosen);
     assert!(told_shared_browser && told_chrome && told_secrets && told_workers && told_mods && signed_out && unread && files_moved_on && steers);
 }

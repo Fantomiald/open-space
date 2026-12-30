@@ -304,6 +304,7 @@ pub struct SessionsStopped {
     pub released: &'static str,
     pub updated: &'static str,
     pub agent_mode: &'static str,
+    pub rules: &'static str,
     pub browser: &'static str,
     pub relaunched: &'static str,
     pub computer: &'static str,

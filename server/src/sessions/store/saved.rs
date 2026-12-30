@@ -317,6 +317,9 @@ pub fn parse_stored_session(raw: &Value) -> Option<SessionInfo> {
         run_end: RUN_ENDS.iter().find(|end| raw["runEnd"] == end.as_str()).cloned(),
         role: raw["role"].as_str().filter(|role| is_role_name(role)).map(str::to_owned),
         allowed_tools: parse_allow_rules(&raw["allowedTools"]).filter(|rules| !rules.is_empty()),
+        always_allowed: Some(as_array(&raw["alwaysAllowed"]).iter().filter_map(Value::as_str).filter(|rule| !rule.is_empty()).map(str::to_owned).collect::<Vec<_>>())
+            .filter(|rules| !rules.is_empty()),
+        steers: false,
         restrict: parse_restrict(&raw["restrict"], &no_restrict()).ok().filter(is_restricted),
         id,
         name,

@@ -31,6 +31,7 @@ use crate::screens::{browser, claude_views, computer, files, git, pages, questio
 use crate::theme::sizes;
 use crate::{Panel, Place, Snowkite, icons};
 
+mod allowed;
 mod chips;
 mod head;
 mod leave;
@@ -62,6 +63,7 @@ pub struct SessionWindow {
     open: Option<Open>,
     /// resting or switching off, asked about
     leaving: Option<leave::Asked>,
+    allowed: Option<allowed::Shown>,
     /// the text of a name field that is closing: Rune asks for it once more
     blank: TextEdit,
 }
@@ -254,6 +256,9 @@ impl Place for SessionWindow {
         if let Some(asked) = app.session_window.leaving.as_ref().filter(|asked| asked.window == here) {
             return leave::dialog(app, asked, cx);
         }
+        if let Some(shown) = app.session_window.allowed.as_ref().filter(|shown| shown.window == here) {
+            return allowed::dialog(app, shown, cx);
+        }
         let open = app.session_window.open.as_ref().filter(|open| open.window == here)?;
         // the head draws its controls, and what they open is drawn here, over the whole window
         let mut layer = vec![];
@@ -278,9 +283,14 @@ impl Place for SessionWindow {
             Change::Store(_) => ask(app, tx),
             _ => {}
         }
-        let gone = |id: &str| find(app, id).is_none();
-        if app.session_window.leaving.as_ref().is_some_and(|asked| gone(&asked.session)) {
+        let left = |id: Option<&String>| id.is_some_and(|id| find(app, id).is_none());
+        let window = &app.session_window;
+        let (leaving, allowed) = (left(window.leaving.as_ref().map(|asked| &asked.session)), left(window.allowed.as_ref().map(|shown| &shown.session)));
+        if leaving {
             app.session_window.leaving = None;
+        }
+        if allowed {
+            app.session_window.allowed = None;
         }
         if let Change::Store(_) = change {
             let sessions = app.state.sessions();

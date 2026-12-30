@@ -71,6 +71,7 @@ impl SessionManager {
         let state = self.state.borrow();
         Ok(found
             .into_iter()
+            .filter(|conversation| conversation.cwd.as_deref().is_none_or(|cwd| self.allowed(cwd).is_some()))
             .map(|mut conversation| {
                 if let Some(title) = state.conversation_tags.title(&conversation.id) {
                     (conversation.title, conversation.name) = (title.to_owned(), None);

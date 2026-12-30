@@ -368,7 +368,7 @@ impl Session {
             inner.partial_timer = None;
             inner.partials.clear();
             inner.process = None;
-            inner.release_after_turn = false;
+            inner.release_after_turn = None;
             inner.remote = None;
             inner.info.claude_version = None;
             inner.info.compacting = None;

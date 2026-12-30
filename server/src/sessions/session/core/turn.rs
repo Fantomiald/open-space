@@ -155,10 +155,11 @@ impl Session {
         }
         let queued = self.has_leaving() && !self.paused() && !self.get().info.signed_out;
         // a mode the agent takes only at start, asked during the turn: released first, so the queue leaves in that mode
-        if self.get().release_after_turn {
+        let releases = self.get().release_after_turn;
+        if let Some(note) = releases {
             let after = queued.then(|| Box::new(|session: std::rc::Rc<Session>| session.send_queued_or_say()) as crate::sessions::session::After);
-            if self.release(st().sessions.stopped.agent_mode, after) {
-                self.set().release_after_turn = false;
+            if self.release(note, after) {
+                self.set().release_after_turn = None;
                 if queued {
                     return;
                 }

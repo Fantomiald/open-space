@@ -12,6 +12,7 @@ import { displayName, attentionKind, isPaused, isWorking } from '../state/queue.
 import { type PanelView, useSessions } from '../state/sessions.ts';
 import { windowAsks } from '../state/machines.ts';
 import { DropOverlay } from './Attachments.tsx';
+import { AllowedDialog } from './AllowedDialog.tsx';
 import { AsidePanel } from './AsidePanel.tsx';
 import { BrowserView } from './BrowserView.tsx';
 import { SimulatorView } from './SimulatorView.tsx';
@@ -76,11 +77,18 @@ function SessionHeadItems({ close, session, searchOpen, onSearch, onKeys, onAllo
   const searchKeys = useShortcutText('threadSearch');
   const pick = (action: () => void) => () => { action(); close(); };
   const keys = useCan('secrets');
+  const forgets = useCan('forgetAllowed', session);
+  const allowed = forgets ? session.alwaysAllowed?.length ?? 0 : 0;
   return (
           <SessionMenuItems
             session={session} close={close} onRename={onRename} onLeave={onLeave}
             find={<button type="button" role="menuitem" onClick={pick(onSearch)}><SearchIcon />{searchOpen ? words.searchClose : words.search}<kbd className="cp-kbd">{searchKeys}</kbd></button>}
-            keys={keys && <button type="button" role="menuitem" title={words.keysTitle} onClick={pick(onKeys)}><KeyIcon />{words.keys}{session.secrets?.length ? <span className="cp-detail__menu-count">{session.secrets.length}</span> : null}</button>}
+            keys={(keys || allowed > 0) && (
+              <>
+                {keys && <button type="button" role="menuitem" title={words.keysTitle} onClick={pick(onKeys)}><KeyIcon />{words.keys}{session.secrets?.length ? <span className="cp-detail__menu-count">{session.secrets.length}</span> : null}</button>}
+                {allowed > 0 && <button type="button" role="menuitem" onClick={pick(onAllowed)}><ReadyIcon />{t.composer.permission.allowed}<span className="cp-detail__menu-count">{allowed}</span></button>}
+              </>
+            )}
             view={(
               <>
                 {zoom && <button type="button" role="menuitem" title={zoom.zoomed ? words.unzoomTitle : undefined} onClick={pick(zoom.toggle)}>{zoom.zoomed ? <MinimizeIcon /> : <MaximizeIcon />}{zoom.zoomed ? words.unzoom : words.zoom}</button>}
@@ -377,6 +385,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
         {headMenu.menu && <ContextMenu key={headMenu.menu.id} menu={headMenu.menu} label={displayName(session)} onClose={headMenu.close}>{headItems(headMenu.close)}</ContextMenu>}
         {dialog}
         {secretsOpen && <SecretsDialog session={session} name={secretsOpen.name} onClose={() => openSecrets(null)} />}
+        {allowedOpen && <AllowedDialog session={session} onClose={() => setAllowedOpen(false)} />}
         {session.error && <p className="cp-detail__error" role="alert"><FailedIcon /><span>{session.error}</span></p>}
         {working && <FibreLine />}
       </header>
