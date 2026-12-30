@@ -45,6 +45,8 @@ export const composer = {
     groupPlaceholder: 'Écris au groupe, @ pour viser un agent',
     groupEnded: 'Le groupe est terminé',
     queueLabel: 'Messages en attente',
+    unsent: 'Pas encore envoyé: part au retour de la connexion',
+    unconfirmed: 'Envoi en cours, pas encore confirmé',
     queued: (count: number) => plural(count, 'message en attente', 'messages en attente'),
     leaveAtTurnEnd: (count: number): string => (count > 1 ? ', partent à la fin du tour' : ', part à la fin du tour'),
     onHold: ', en pause (dernier tour raté ou arrêté)',

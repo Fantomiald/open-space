@@ -268,7 +268,7 @@ export const settings = {
       cleanWorktreesDays: { title: 'Retirer les worktrees finis', hint: 'Sans activité depuis ce délai, et tout est déjà fusionné.', never: 'Jamais', after: (days: number) => `${days} jours` },
       cleanCaches: { title: 'Vider les caches des sessions fermées', hint: 'Compilations inutilisées depuis 3 heures, node_modules depuis un jour. Ton code n’est pas touché.', freed: (gigabytes: number) => `Dernier ménage: environ ${gigabytes} Go.` },
       projectScripts: { title: 'Scripts', hint: 'Ce qui se lance seul dans un worktree, et tes commandes en plus dans le menu Outils.', add: 'Ajouter un projet', pick: 'Choisir un projet…', other: 'Chemin d’un autre dépôt', none: 'Aucun projet', setup: 'Worktree créé', archive: 'Avant de le retirer', commands: 'Dans le menu Outils', placeholders: { setup: 'npm ci', archive: 'docker compose down', commands: 'dev: pnpm dev' }, remove: (name: string) => `Retirer ${name}`, invalid: `Un chemin complet (${FULL_PATH}).` },
-      autoUpdate: { title: 'Mises à jour automatiques', hint: 'Coupé, Snowkite n’en cherche que quand tu le demandes.' },
+      autoUpdate: { title: 'Mises à jour automatiques', hint: 'Coupé, Snowkite n’en cherche que quand tu le demandes.', byHand: 'Ce paquet ne se met pas à jour tout seul: télécharge le nouveau sur GitHub.', releases: 'Voir les versions' },
       checkup: { update: 'Mettre à jour', updating: 'Mise à jour…', updateAll: 'Tout mettre à jour', title: 'Outils', hint: 'Git et GitHub CLI sur cet ordinateur.', again: 'Vérifier à nouveau', checking: 'Vérification…', ready: 'Prêt', missing: 'Pas installé', signedOut: 'Pas connecté', off: 'Désactivé', git: 'Git', gh: 'GitHub CLI', turnOn: 'Activer' },
       terminalMode: {
         title: 'Terminal',

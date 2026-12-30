@@ -45,6 +45,7 @@ import { putBack } from '../net/out.ts';
 import { PullRequestPill, TicketPill } from './PullRequestBadge.tsx';
 
 import { PermissionPrompt } from './PermissionPrompt.tsx';
+import { NoticeBand } from './Notices.tsx';
 import { PagesView } from './PagesView.tsx';
 import { QuestionPrompt } from './QuestionPrompt.tsx';
 import { useShortcutText } from './useShortcut.ts';
@@ -370,6 +371,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
         {session.error && <p className="cp-detail__error" role="alert"><FailedIcon /><span>{session.error}</span></p>}
         {working && <FibreLine />}
       </header>
+      <NoticeBand />
       {session.team && <TeamBar session={session} />}
       {split ? (
         <div ref={splitter.box} className="cp-detail__split" style={splitter.style}>

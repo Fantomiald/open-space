@@ -20,7 +20,7 @@ import { Onboarding } from './command/Onboarding.tsx';
 import { SettingsDialog } from './command/SettingsDialog.tsx';
 import { Header } from './command/Header.tsx';
 import { Launcher } from './command/Launcher.tsx';
-import { AttentionAnnouncer, Notices } from './command/Notices.tsx';
+import { AttentionAnnouncer, NoticeBand, Notices } from './command/Notices.tsx';
 import { hasUnsavedFiles, useFiles } from './state/files.ts';
 import { activeProject, projectsOf } from './state/projects.ts';
 import { SessionList } from './command/SessionList.tsx';
@@ -283,6 +283,7 @@ export function App() {
   return (
     <div className="cp-app" data-view={view} data-mode="focus" data-aquarium={banner ? bannerPlace : undefined} data-tabs={inTabs || undefined} data-computer={computerBar ? true : undefined}>
       <Header />
+      <NoticeBand />
       <Notices />
       {computerBar && <ComputerBar sessionId={computerBar} />}
       {/* the dashboards show no session: one still selected must not take their place on a narrow screen */}

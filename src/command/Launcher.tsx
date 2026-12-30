@@ -32,6 +32,7 @@ import { Tooltip } from '../design/Tooltip.tsx';
 import { sessionTagHues } from '../design/tag-colors.ts';
 import { FolderMenu } from './FolderMenu.tsx';
 import { Snippet } from './Snippet.tsx';
+import { NoticeBand } from './Notices.tsx';
 import { AUTO, type Who, WhoPicker } from './PersonPicker.tsx';
 import { TuneMachine, TuneMenu } from './TuneMenu.tsx';
 import { ResumeSkeleton } from './Skeleton.tsx';
@@ -319,6 +320,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
           <h2>{words.label}</h2>
         </div>
       )}
+      {folded && expanded && <NoticeBand />}
       {onClose && !folded && <button type="button" className="cp-icon-button cp-launcher__close" aria-label={words.close} title={words.close} onClick={onClose}><CloseIcon /></button>}
 
       <form className="cp-launcher__page" onSubmit={(e) => { e.preventDefault(); start(); }}>

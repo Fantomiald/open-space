@@ -502,6 +502,10 @@ pub struct CommonNotices {
     pub claude_missing_agents: fn(&str) -> String,
     pub not_connected: &'static str,
     pub message_back: &'static str,
+    pub files_need_connection: &'static str,
+    pub leaves_on_return: fn(f64) -> String,
+    pub session_gone: &'static str,
+    pub not_allowed_back: &'static str,
     pub not_confirmed: &'static str,
     pub not_from_phone: &'static str,
     pub not_on_machine: fn(&str) -> String,
@@ -3679,6 +3683,8 @@ pub struct ComposerComposer {
     pub group_placeholder: &'static str,
     pub group_ended: &'static str,
     pub queue_label: &'static str,
+    pub unsent: &'static str,
+    pub unconfirmed: &'static str,
     pub queued: fn(f64) -> String,
     pub leave_at_turn_end: fn(f64) -> String,
     pub on_hold: &'static str,
@@ -5412,6 +5418,8 @@ impl SettingsPrefsRowsProjectScriptsPlaceholders {
 pub struct SettingsPrefsRowsAutoUpdate {
     pub title: &'static str,
     pub hint: &'static str,
+    pub by_hand: &'static str,
+    pub releases: &'static str,
 }
 
 impl SettingsPrefsRowsAutoUpdate {
@@ -5420,6 +5428,8 @@ impl SettingsPrefsRowsAutoUpdate {
         match key {
             "title" => Some(self.title),
             "hint" => Some(self.hint),
+            "byHand" => Some(self.by_hand),
+            "releases" => Some(self.releases),
             _ => None,
         }
     }

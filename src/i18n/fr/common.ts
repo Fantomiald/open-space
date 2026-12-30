@@ -1,3 +1,5 @@
+import { plural } from '../index.ts';
+
 export const common = {
   stack: {
     resizeColumns: 'Largeur des colonnes',
@@ -237,6 +239,10 @@ export const common = {
     claudeMissingAgents: (names: string) => `Claude Code est introuvable sur cet ordinateur: les sessions tournent sur ${names}. Ce qui demande Claude Code (ses comptes, l’usage et les tags) reste coupé.`,
     notConnected: 'Pas connecté au serveur: réessaie dans un instant.',
     messageBack: 'La connexion a coupé pendant l’envoi: ton message est revenu dans son champ. Vérifie qu’il n’est pas déjà parti.',
+    filesNeedConnection: 'Pas de connexion: les fichiers et images ne peuvent pas attendre ici. Ton message est resté dans son champ.',
+    leavesOnReturn: (count: number) => plural(count, 'message partira au retour.', 'messages partiront au retour.'),
+    sessionGone: 'Cette session n’existe plus: ton message est gardé dans le champ d’une nouvelle session.',
+    notAllowedBack: 'Ton message n’est pas parti, cette session ne se pilote plus d’ici: il est revenu dans son champ.',
     notConfirmed: 'La connexion a coupé: ta dernière action n’est peut-être pas passée.',
     notFromPhone: 'Pas autorisé depuis un téléphone.',
     notOnMachine: (name: string) => `Impossible d’ici sur ${name}: fais-le là-bas.`,
