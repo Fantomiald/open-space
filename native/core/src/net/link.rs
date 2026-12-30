@@ -22,12 +22,14 @@ pub struct Link {
     pub(crate) host: &'static str,
     pub(crate) port: u16,
     pub(crate) path: String,
+    proven: bool,
 }
 
 #[derive(Debug, PartialEq)]
 pub enum Trouble {
     /// the server answered, and said no
     Refused(String),
+    Stranger,
     Unreachable,
 }
 
@@ -128,7 +130,7 @@ impl Link {
         let Some(link) = link.map(str::trim).filter(|link| !link.is_empty()) else {
             return Err(format!("no pair link: set {VARIABLE} to the link the server prints"));
         };
-        let link = Self::own(link)?;
+        let link = Self { proven: false, ..Self::own(link)? };
         if link.port == EVERYDAY_PORT {
             return Err(format!("port {EVERYDAY_PORT} is the everyday Snowkite: this window only runs against a test server"));
         }
@@ -149,7 +151,11 @@ impl Link {
         if secret.is_empty() || !secret.bytes().all(|byte| byte.is_ascii_graphic()) {
             return Err(wrong());
         }
-        Ok(Self { host, port, path: format!("/{path}") })
+        Ok(Self { host, port, path: format!("/{path}"), proven: true })
+    }
+
+    fn secret(&self) -> &str {
+        self.path.split_once('=').map_or("", |(_, secret)| secret)
     }
 }
 
@@ -166,6 +172,7 @@ mod socket {
     use tungstenite::protocol::WebSocketConfig;
     use tungstenite::{Error, WebSocket};
 
+    use super::super::proof::proves;
     use super::{Link, News, Outbox, QUIET, Times, Trouble, delay, news as heard_as};
 
     const TIMEOUT: Duration = Duration::from_secs(5);
@@ -178,7 +185,15 @@ mod socket {
 
     impl Link {
         /// The server listens on 127.0.0.1 only, whatever "localhost" resolves to.
-        pub(crate) fn dial(&self) -> std::io::Result<TcpStream> {
+        pub(crate) fn dial(&self) -> Result<TcpStream, Trouble> {
+            let mut stream = self.open().map_err(|_| Trouble::Unreachable)?;
+            if self.proven && !proves(&mut stream, self.secret(), TIMEOUT).map_err(|_| Trouble::Unreachable)? {
+                return Err(Trouble::Stranger);
+            }
+            Ok(stream)
+        }
+
+        fn open(&self) -> std::io::Result<TcpStream> {
             let stream = TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, self.port)), TIMEOUT)?;
             stream.set_read_timeout(Some(TIMEOUT))?;
             stream.set_write_timeout(Some(TIMEOUT))?;
@@ -200,7 +215,7 @@ mod socket {
 
         /// The cookie the pair link gives. Its redirect is not followed.
         pub fn cookie(&self) -> Result<String, Trouble> {
-            let head = self.head().map_err(|_| Trouble::Unreachable)?;
+            let head = self.head(self.dial()?).map_err(|_| Trouble::Unreachable)?;
             // no answer, or a server that is failing: it is not a no
             let status: u16 = head.split_whitespace().nth(1).and_then(|status| status.parse().ok()).filter(|status| *status < 500).ok_or(Trouble::Unreachable)?;
             let cookie = head.lines().find_map(|line| {
@@ -217,8 +232,7 @@ mod socket {
         }
 
         /// The head of the answer to the pair link.
-        fn head(&self) -> std::io::Result<String> {
-            let mut stream = self.dial()?;
+        fn head(&self, mut stream: TcpStream) -> std::io::Result<String> {
             // in one write: a `write!` to the stream would send it in pieces
             stream.write_all(format!("GET {} HTTP/1.1\r\nHost: {}:{}\r\nConnection: close\r\n\r\n", self.path, self.host, self.port).as_bytes())?;
             let mut answer = Vec::new();

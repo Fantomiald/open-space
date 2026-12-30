@@ -22,7 +22,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use futures::channel::mpsc::UnboundedReceiver;
 use rune::{Cx, El, Tx, Waker, col, text};
 use serde_json::{Value, json};
-use snowkite_core::net::link::{self, Link, News, Outbox};
+use snowkite_core::net::link::{self, Link, News, Outbox, Trouble};
 use snowkite_core::words;
 
 use crate::desktop::{awake, keys, notify, signature, update};
@@ -128,7 +128,17 @@ impl Place for Server {
         let colors = &theme.colors;
         if app.server.broken {
             let (title, details) = if french { ("Snowkite n’a pas pu démarrer", "Le détail est dans") } else { ("Snowkite could not start", "The details are in") };
-            let details = format!("{details} {}", watch.log.display());
+            let details = match watch.said().stranger {
+                Some(port) if french => format!(
+                    "Un autre programme occupe le port {port} et n’a pas prouvé qu’il est ton Snowkite : rien de secret ne lui a été envoyé. Si un ancien Snowkite tourne encore, quitte-le, puis rouvre l’app. Sinon, redémarre l’ordinateur. Le détail est dans {}",
+                    watch.log.display()
+                ),
+                Some(port) => format!(
+                    "Another program is using port {port} and did not prove it is your Snowkite, so nothing secret was sent to it. If an older Snowkite is still running, quit it, then open the app again. Otherwise, restart the computer. The details are in {}",
+                    watch.log.display()
+                ),
+                None => format!("{details} {}", watch.log.display()),
+            };
             crate::keys::modal_drawn();
             return Some(
                 col()
@@ -393,6 +403,7 @@ struct Said {
     link: Option<Link>,
     /// it cannot start, or takes so long that it is said
     broken: bool,
+    stranger: Option<u16>,
     asks: Vec<Ask>,
     /// the refusal of the keys was said to the user
     refused_told: bool,
@@ -443,12 +454,12 @@ impl Watch {
 
     fn run(self: &Arc<Self>, plan: &Plan, give: &Sender<Link>) -> Result<(), String> {
         if answers(plan.port) {
-            self.join(plan, give)?;
+            let joined = self.join(plan, give).inspect_err(|_| self.change(|said| said.stranger = Some(plan.port)))?;
             // not ours to stop; but one that was closing leaves the port, and the window then has nobody
-            if !self.left(plan.port, plan.closing) {
+            if joined && !self.left(plan.port, plan.closing) {
                 return Ok(());
             }
-            self.note("the server that was joined has gone: one is started");
+            self.note("the server that was on the port has gone: one is started");
         }
         let path = if plan.login_path { login_path() } else { None };
         // held on this thread, which lasts as long as the servers it watches
@@ -494,18 +505,40 @@ impl Watch {
         Ok(())
     }
 
-    fn join(&self, plan: &Plan, give: &Sender<Link>) -> Result<(), String> {
+    fn join(&self, plan: &Plan, give: &Sender<Link>) -> Result<bool, String> {
         let read = |name: &str| std::fs::read_to_string(plan.data.join(name)).map(|text| text.trim().to_owned());
-        let checked = |secret: &str| Link::own(&format!("http://127.0.0.1:{}/pair?secret={secret}", plan.port))?.checked();
+        let own = |secret: &str| Link::own(&format!("http://127.0.0.1:{}/pair?secret={secret}", plan.port));
         let unreadable = |why: std::io::Error| format!("port {} is taken, and the secret of a Snowkite there cannot be read: {why}", plan.port);
-        let in_file = read("secret").map_err(unreadable).and_then(|secret| checked(&secret));
-        let link = in_file.or_else(|why| {
-            let sealed = read("secret.sealed").ok().and_then(|text| BASE64.decode(text).ok());
-            sealed.and_then(|bytes| (plan.cipher.open)(&bytes)).ok_or(why).and_then(|secret| checked(&secret))
-        })?;
-        self.change(|said| said.link = Some(link.clone()));
-        let _ = give.send(link);
-        Ok(())
+        let sealed = || read("secret.sealed").ok().and_then(|text| BASE64.decode(text).ok()).and_then(|bytes| (plan.cipher.open)(&bytes));
+        let in_file = read("secret").map_err(unreadable).and_then(|secret| own(&secret));
+        let links = match (in_file, sealed().and_then(|secret| own(&secret).ok())) {
+            (Err(why), None) => return Err(why),
+            (in_file, sealed) => in_file.ok().into_iter().chain(sealed).collect::<Vec<_>>(),
+        };
+        let until = Instant::now() + plan.closing;
+        loop {
+            let mut stranger = true;
+            for link in &links {
+                match link.cookie() {
+                    Ok(_) => {
+                        self.change(|said| said.link = Some(link.clone()));
+                        let _ = give.send(link.clone());
+                        return Ok(true);
+                    }
+                    Err(Trouble::Refused(why)) => return Err(why),
+                    Err(Trouble::Stranger) => {}
+                    Err(Trouble::Unreachable) => stranger = false,
+                }
+            }
+            if self.stopping.load(Ordering::SeqCst) || !answers(plan.port) {
+                return Ok(false);
+            }
+            if Instant::now() > until {
+                let what = if stranger { "did not prove it is this user's Snowkite" } else { "does not answer" };
+                return Err(format!("the program on port {} {what}: the secret was not sent to it", plan.port));
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
     }
 
     /// Watches the port for `long`: true once nothing answers there, unless a stop was asked.
@@ -1242,6 +1275,82 @@ mod tests {
         assert!(give.recv().is_err());
     }
 
+    fn stranger(listener: TcpListener, answer: &'static [u8]) -> Arc<Mutex<String>> {
+        let heard = Arc::new(Mutex::new(String::new()));
+        let kept = heard.clone();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let mut bytes = [0; 2048];
+                let read = stream.read(&mut bytes).unwrap_or(0);
+                kept.lock().unwrap().push_str(&String::from_utf8_lossy(&bytes[..read]));
+                let _ = stream.write_all(answer);
+            }
+        });
+        heard
+    }
+
+    const MADE_UP_SECRET: &str = "made-up-secret-that-is-long-enough-000000000";
+    const PAIRS_ANYONE: &[u8] = b"HTTP/1.1 303 See Other\r\nSet-Cookie: poste_session=x\r\nContent-Length: 0\r\n\r\n";
+
+    #[test]
+    fn a_stranger_on_the_port_is_never_given_the_secret() {
+        let folder = Folder::new("stranger");
+        std::fs::write(folder.0.join("office/secret"), MADE_UP_SECRET).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let heard = stranger(listener, PAIRS_ANYONE);
+        let (watch, _give) = Watch::start(Plan { port, closing: Duration::from_millis(300), ..plan(&folder) });
+        until("a word of the window", || (!heard.lock().unwrap().is_empty()).then_some(()));
+        std::thread::sleep(Duration::from_secs(1));
+        let heard = heard.lock().unwrap().clone();
+        assert!(!heard.contains(MADE_UP_SECRET), "the stranger was given the secret: {heard}");
+        until("the word", || watch.broken().then_some(()));
+        assert_eq!(watch.said().stranger, Some(port));
+        assert!(folder.log().contains("did not prove") && !folder.log().contains(MADE_UP_SECRET), "{}", folder.log());
+        watch.stop();
+    }
+
+    #[test]
+    fn a_program_that_leaves_the_port_while_it_is_asked_is_replaced_by_the_server() {
+        let folder = Folder::new("left-the-port");
+        std::fs::write(folder.0.join("office/secret"), MADE_UP_SECRET).unwrap();
+        let plan = plan(&folder);
+        let listener = TcpListener::bind(("127.0.0.1", plan.port)).unwrap();
+        let older = std::thread::spawn(move || {
+            let mut stream = listener.accept().unwrap().0;
+            drop(stream.set_read_timeout(Some(Duration::from_millis(200))));
+            let _ = stream.read(&mut [0; 2048]);
+            let mut asked = listener.accept().unwrap().0;
+            let _ = asked.read(&mut [0; 2048]);
+            let _ = asked.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
+        });
+        let (watch, give) = Watch::start(plan);
+        drop(Connection::to(give));
+        older.join().unwrap();
+        assert!(watch.pid().is_some() && !watch.broken());
+        watch.stop();
+    }
+
+    #[test]
+    fn a_stranger_that_takes_the_port_of_a_server_that_went_is_never_given_the_secret() {
+        let folder = Folder::new("taken-over");
+        let plan = Plan { closing: Duration::from_millis(300), ..plan(&folder) };
+        let port = plan.port;
+        let mut theirs = Owned(Command::new(&plan.program).env_clear().envs(plan.env.clone()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
+        until("the server", || answers(port).then_some(()));
+        let secret = std::fs::read_to_string(folder.0.join("office/secret")).unwrap().trim().to_owned();
+        let (watch, give) = Watch::start(plan);
+        let _window = Connection::to(give);
+        std::thread::sleep(Duration::from_millis(600));
+        theirs.0.kill().unwrap();
+        theirs.0.wait().unwrap();
+        let heard = stranger(until("the port", || TcpListener::bind(("127.0.0.1", port)).ok()), PAIRS_ANYONE);
+        until("a word of the window", || (!heard.lock().unwrap().is_empty()).then_some(()));
+        std::thread::sleep(Duration::from_secs(1));
+        assert!(!heard.lock().unwrap().contains(&secret), "the stranger was given the secret");
+        watch.stop();
+    }
+
     /// An app that was killed says nothing more: its end of the channel closes, and the server goes.
     #[test]
     fn once_the_app_is_gone_no_server_is_left() {
@@ -1355,6 +1464,11 @@ mod tests {
         let names = window.names("alert-dialog");
         assert_eq!(names.len(), 1);
         assert!(names[0].contains("/made-up/server.log"), "{names:?}");
+        assert!(!names[0].contains("5001"));
+        watch.change(|said| said.stranger = Some(5001));
+        window.frame();
+        let names = window.names("alert-dialog");
+        assert!(names[0].contains("5001") && names[0].contains("/made-up/server.log"), "{names:?}");
         watch.change(|said| said.broken = false);
         window.frame();
         assert!(window.names("alert-dialog").is_empty());

@@ -25,7 +25,7 @@ mod upgrade;
 use std::cell::RefCell;
 use std::convert::Infallible;
 use std::io::{self, Write as _};
-use std::net::IpAddr;
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::rc::Rc;
@@ -34,12 +34,14 @@ use std::time::Duration;
 use bytes::Bytes;
 use http_body_util::BodyExt;
 use hyper::body::{Body as _, Incoming};
-use hyper::header::{CONNECTION, CONTENT_LENGTH};
+use hyper::header::{CONNECTION, CONTENT_LENGTH, HOST};
 use hyper::http::request::Parts;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Request, Response, StatusCode};
 use hyper_util::rt::{TokioIo, TokioTimer};
+use shared::accounts::mods::PHONE_MODS_PORT;
+use shared::accounts::proof::PROOF_PATH;
 use shared::types::DevicePermissions;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::spawn_local;
@@ -48,7 +50,7 @@ use url::Url;
 use crate::devices::linked::answers::Held;
 use crate::dictation::Dictates;
 use crate::messengers::telegram::voice::Transcriber;
-use crate::web::security::{AccessPolicy, HostKind, Principal, host_allowed, host_kind, origin_allowed, parse_request_url, principal_of};
+use crate::web::security::{AccessPolicy, HostKind, Principal, host_allowed, host_kind, origin_allowed, parse_request_url, phone_mods_host, principal_of};
 use sides::{Browsers, Computer, Devices, Hooks, MachineCaller, MachineFiles, Mcp, Mods, Secrets, Simulators, Tools};
 
 pub(crate) use crate::base::net::decode_uri_component;
@@ -109,6 +111,7 @@ pub struct Options {
     pub computer: Option<Rc<dyn Computer>>,
     pub simulators: Option<Rc<dyn Simulators>>,
     pub browser: Option<Rc<dyn Browsers>>,
+    pub of_this_user: Box<dyn Fn(SocketAddr, SocketAddr) -> bool>,
     /// whether the server has begun to stop: asked for `/`, which the desktop app probes, it then says so
     pub stopping: Box<dyn Fn() -> bool>,
 }
@@ -142,6 +145,7 @@ impl Options {
             computer: None,
             simulators: None,
             browser: None,
+            of_this_user: Box::new(|_, _| true),
             stopping: Box::new(|| false),
         }
     }
@@ -158,6 +162,13 @@ pub enum Door {
     Mods,
 }
 
+#[derive(Clone, Copy)]
+struct Ends {
+    client: SocketAddr,
+    server: SocketAddr,
+    stranger: bool,
+}
+
 /// One request.
 struct Call {
     parts: Parts,
@@ -165,7 +176,7 @@ struct Call {
     target: String,
     /// None when it is no plain address
     url: Option<Url>,
-    remote: IpAddr,
+    ends: Ends,
     body: Option<Incoming>,
 }
 
@@ -286,7 +297,10 @@ impl Server {
     pub async fn serve(self: Rc<Self>, listener: TcpListener, door: Door) {
         loop {
             match listener.accept().await {
-                Ok((stream, from)) => drop(spawn_local(self.clone().connection(stream, from.ip(), door))),
+                Ok((stream, client)) => {
+                    let Ok(server) = stream.local_addr() else { continue };
+                    drop(spawn_local(self.clone().connection(stream, Ends { client, server, stranger: !(self.options.of_this_user)(client, server) }, door)));
+                }
                 // out of file descriptors: the next one may work once some are closed
                 Err(error) => {
                     self.log("cannot accept a connection", Some(&error.to_string()));
@@ -296,11 +310,11 @@ impl Server {
         }
     }
 
-    async fn connection(self: Rc<Self>, stream: TcpStream, remote: IpAddr, door: Door) {
+    async fn connection(self: Rc<Self>, stream: TcpStream, ends: Ends, door: Door) {
         let _ = stream.set_nodelay(true);
         let service = service_fn(move |request| {
             let server = self.clone();
-            async move { Ok::<_, Infallible>(server.answer(door, remote, request).await) }
+            async move { Ok::<_, Infallible>(server.answer(door, ends, request).await) }
         });
         let mut http = http1::Builder::new();
         http.timer(TokioTimer::new()).header_read_timeout(HEAD_TIMEOUT).max_buf_size(MAX_HEAD);
@@ -309,7 +323,7 @@ impl Server {
     }
 
     /// The answer to one request. It runs in a task of its own: a client that leaves does not cut short what it asked for.
-    async fn answer(self: Rc<Self>, door: Door, remote: IpAddr, request: Request<Incoming>) -> Response<Body> {
+    async fn answer(self: Rc<Self>, door: Door, ends: Ends, request: Request<Incoming>) -> Response<Body> {
         let (parts, body) = request.into_parts();
         let target = parts.uri.to_string();
         let failed = match door {
@@ -318,7 +332,7 @@ impl Server {
             Door::Mods => format!("mod request failed: {}", logged_path(&target)),
         };
         let url = parse_request_url(Some(&target));
-        let mut call = Call { parts, target, url, remote, body: Some(body) };
+        let mut call = Call { parts, target, url, ends, body: Some(body) };
         let server = self.clone();
         let closes = call.header(CONNECTION).is_some_and(|value| value.split(',').any(|token| token.trim().eq_ignore_ascii_case("close")));
         let handled = spawn_local(async move {
@@ -340,7 +354,23 @@ impl Server {
         reply::empty(StatusCode::INTERNAL_SERVER_ERROR)
     }
 
+    fn refuses(&self, door: Door, call: &Call) -> bool {
+        let hook = call.url.as_ref().is_some_and(|url| url.path().starts_with("/hooks/"));
+        call.ends.stranger
+            && match door {
+                Door::Hooks => false,
+                Door::Main => !hook && self.host_kind(call) == Some(HostKind::Local),
+                Door::Mods => {
+                    let host = call.header(HOST).unwrap_or_default().to_ascii_lowercase();
+                    self.policy(|policy| phone_mods_host(policy, &host, PHONE_MODS_PORT).is_none())
+                }
+            }
+    }
+
     async fn route(self: &Rc<Self>, door: Door, call: &mut Call) -> Handled {
+        if self.refuses(door, call) {
+            return Ok(reply::empty(StatusCode::FORBIDDEN));
+        }
         match door {
             Door::Mods => self.serve_mod(call).await,
             Door::Hooks if call.url.as_ref().is_some_and(|url| url.path().starts_with("/hooks/")) => self.hook(call).await,
@@ -388,6 +418,7 @@ impl Server {
             "/relay/callback" => Ok(self.signed_in(call)),
             _ if under("/relay/") => self.tool(call).await,
             "/pair" => Ok(self.pair(call)),
+            PROOF_PATH => Ok(self.proof(call)),
             _ if under("/mobile-updates/") => self.mobile_update(call).await,
             "/link" | "/link/computer" | "/link/claim" | "/link/tailscale" => self.link(call).await,
             _ if under("/device/") => self.link(call).await,

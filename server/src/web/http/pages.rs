@@ -9,6 +9,7 @@ use hyper::{Response, StatusCode};
 use serde_json::json;
 use shared::accounts::browser::{MANIFEST, SERVICE_WORKER};
 use shared::accounts::mods::PHONE_MODS_PORT;
+use shared::accounts::proof::{PROOF_HEADER, is_nonce};
 use shared::lists::dictation::speech_rate;
 
 use super::mobile_updates::{latest_update, manifest_answer, open_asset};
@@ -20,7 +21,7 @@ use crate::files::guard::paths::resolve_inside;
 use crate::files::guard::uploads::{MAX_UPLOAD_BYTES, save_upload, upload_path};
 use crate::files::guard::wallpapers::{MAX_WALLPAPER_BYTES, save_wallpaper, wallpaper_path};
 use crate::messengers::telegram::voice::VoiceError;
-use crate::web::security::{CLEARED_SESSION_COOKIE, HostKind, Principal, has_session_cookie, secrets_match, session_cookie, via_of};
+use crate::web::security::{CLEARED_SESSION_COOKIE, HostKind, Principal, has_session_cookie, proof, secrets_match, session_cookie, via_of};
 
 const MAX_RECORDING_BYTES: usize = 25 * 1024 * 1024;
 
@@ -57,6 +58,15 @@ impl Server {
         reply::set(&mut response, CACHE_CONTROL, "no-store");
         reply::set(&mut response, REFERRER_POLICY, "no-referrer");
         response
+    }
+
+    pub(super) fn proof(&self, call: &Call) -> Response<Body> {
+        if self.host_kind(call) != Some(HostKind::Local) {
+            return reply::empty(StatusCode::NOT_FOUND);
+        }
+        let Some(nonce) = call.query("nonce").filter(|nonce| call.method() == "GET" && is_nonce(nonce)) else { return reply::empty(StatusCode::BAD_REQUEST) };
+        let proof = self.policy(|policy| proof(&policy.secret, &nonce, call.ends.client, call.ends.server));
+        reply::headers(reply::empty(StatusCode::NO_CONTENT), &[(HeaderName::from_static(PROOF_HEADER), &proof), (CACHE_CONTROL, "no-store")])
     }
 
     /// A file the user sends with a message (POST, the file as the body, its name in ?name=): kept in uploads/, answered

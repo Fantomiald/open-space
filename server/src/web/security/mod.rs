@@ -23,7 +23,7 @@ use crate::base::text;
 
 pub mod keeping;
 
-pub use crate::base::secrets::{browser_key, computer_key, create_secret, messenger_mcp_key, mod_key, relay_key, secrets_key, secrets_match, session_mcp_key};
+pub use crate::base::secrets::{browser_key, computer_key, create_secret, messenger_mcp_key, mod_key, proof, relay_key, secrets_key, secrets_match, session_mcp_key};
 
 /// The value of the `Host` and `Origin` headers this server answers to, and its secret.
 #[derive(Debug, Clone)]
