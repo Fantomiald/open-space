@@ -2475,6 +2475,10 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 .cp-isolate__text { display: grid; gap: var(--space-1); min-width: 0; font-size: var(--text-sm); color: var(--color-text-muted); }
 .cp-isolate__text p { margin: 0; }
 .cp-isolate__title { color: var(--color-text); font-weight: var(--weight-medium); line-height: var(--control-height); }
+.cp-isolate__start { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); min-width: 0; }
+.cp-isolate__from { display: inline-flex; align-items: baseline; gap: var(--space-1); min-width: 0; max-width: 100%; white-space: nowrap; }
+.cp-isolate__from .cp-branch-name { min-width: 0; max-width: 12rem; overflow: hidden; text-overflow: ellipsis; }
+.cp-isolate__why { text-wrap: balance; }
 .cp-isolate__dirty { color: var(--tone-permission); }
 .cp-isolate > .cp-switch { margin-top: calc((var(--control-height) - 1.5rem) / 2); }
 .cp-isolate .cp-chip select { height: var(--badge-height); padding-left: var(--space-2); font: var(--weight-medium) var(--text-xs) / 1 var(--font-mono); color: var(--color-accent); }

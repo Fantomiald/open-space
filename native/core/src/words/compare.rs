@@ -21,7 +21,7 @@ fn strings(json: &Value) -> Vec<String> {
     json.as_array().expect("a list").iter().map(|item| string(item).to_owned()).collect()
 }
 
-pub static KEYS: [&str; 5006] = [
+pub static KEYS: [&str; 5005] = [
     "common.stack.resizeColumns",
     "common.stack.resizeRows",
     "common.stack.resizeTitle",
@@ -3807,7 +3807,6 @@ pub static KEYS: [&str; 5006] = [
     "branches.launcher.title",
     "branches.launcher.busy",
     "branches.launcher.alone",
-    "branches.launcher.startsOn",
     "branches.launcher.from",
     "branches.launcher.change",
     "branches.launcher.changeTitle",
@@ -8903,7 +8902,6 @@ fn branches(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "branches.launcher.title" => json!(words.branches.launcher.title),
         "branches.launcher.busy" => Value::from((words.branches.launcher.busy)(string(&args[0]), number(&args[1]), string(&args[2]))),
         "branches.launcher.alone" => json!(words.branches.launcher.alone),
-        "branches.launcher.startsOn" => Value::from((words.branches.launcher.starts_on)((!args[0].is_null()).then(|| string(&args[0])))),
         "branches.launcher.from" => json!(words.branches.launcher.from),
         "branches.launcher.change" => json!(words.branches.launcher.change),
         "branches.launcher.changeTitle" => json!(words.branches.launcher.change_title),
@@ -8918,7 +8916,7 @@ fn branches(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "branches.launcher.none" => json!(words.branches.launcher.none),
         "branches.launcher.inWorktree" => json!(words.branches.launcher.in_worktree),
         "branches.launcher.onPull" => json!(words.branches.launcher.on_pull),
-        "branches.launcher.dirty" => Value::from((words.branches.launcher.dirty)(number(&args[0]), string(&args[1]))),
+        "branches.launcher.dirty" => Value::from((words.branches.launcher.dirty)(number(&args[0]))),
         "branches.launcher.tidy" => Value::from((words.branches.launcher.tidy)(number(&args[0]), string(&args[1]))),
         "branches.launcher.tidyAction" => json!(words.branches.launcher.tidy_action),
         "branches.tune.folder" => json!(words.branches.tune.folder),

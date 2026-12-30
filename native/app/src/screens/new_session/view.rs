@@ -7,7 +7,6 @@ use snowkite_core::help::format::{age, folder_name, home_relative};
 use snowkite_core::help::platform::{modifier, option};
 use snowkite_core::protocol::{ClientMessage, Conversation, FolderRepo, MachineState};
 use snowkite_core::rules::shortcuts::{KeyNames, ShortcutAction, combo_keys, resolve_shortcuts};
-use snowkite_core::rules::worktrees::{BRANCH_PREFIX, work_slug};
 use snowkite_core::state::accounts::agents::agent_name;
 use snowkite_core::state::desk::NewSessionDraft;
 use snowkite_core::state::list::labels::Words;
@@ -389,12 +388,7 @@ fn section(app: &Snowkite, theme: &Theme) -> Option<El> {
 
 fn branch_name(name: &str, theme: &Theme) -> El {
     let c = &theme.colors;
-    el().px(4.0)
-        .radius(sizes::RADIUS_XS)
-        .fill(c.tint_1)
-        .min_w(0.0)
-        .shrink()
-        .child(text(name.to_owned()).font(MONO).color(c.text_secondary).truncate().max_w(200.0).help(name.to_owned()))
+    el().px(4.0).radius(sizes::RADIUS_XS).fill(c.tint_1).min_w(0.0).shrink().child(text(name.to_owned()).font(MONO).color(c.text_secondary).truncate().max_w(192.0))
 }
 
 fn link(key: &str, words: &str, theme: &Theme) -> El {
@@ -407,51 +401,35 @@ fn link(key: &str, words: &str, theme: &Theme) -> El {
 fn isolate(now: &Choice, repo: &FolderRepo, frame: Frame, theme: &Theme) -> El {
     let c = &theme.colors;
     let words = &t().branches.launcher;
-    let folder = folder_name(&repo.root);
     let small = |words: String| text(words).font(sizes::SMALL).color(c.text_muted);
     let toggle = switch("launcher-isolate", words.title, now.isolated).on_change(|app: &mut Snowkite, on, _| tune(app, crate::screens::menus::Tuned::Isolated(on))).build(theme);
-    let title = text(words.title).font(sizes::LABEL).color(c.text_secondary).a11y_hidden();
     let pill = col().key("launcher-isolation").role("region").label(words.title).px(8.0).py(5.0).gap(4.0).radius(sizes::RADIUS_MD).border(sizes::BORDER, c.tint_3);
     let pill = if now.isolated || frame.compact { pill.w_full() } else { pill.w_fit() };
     let why = match now.taken.split_first() {
-        Some((first, others)) => (words.busy)(&first.name, others.len() as f64, folder),
+        Some((first, others)) => format!("{} {}", (words.busy)(&first.name, others.len() as f64, folder_name(&repo.root)), words.alone),
         None => words.alone.to_owned(),
     };
-    let head = row().w_full().gap(8.0).items_center().child(toggle).child(title);
+    let title = text(words.title).font(sizes::LABEL).color(c.text_secondary).a11y_hidden().help(why.clone());
+    let head = row().gap(8.0).items_center().child(toggle.description(why.clone()).help(why)).child(title);
+    let explained = frame.compact.then(|| small(words.alone.to_owned()).wrap().w_full());
     if !now.isolated {
-        return pill.child(head.help(why));
+        return pill.child(head).children(explained);
     }
-    // the name it will get is the server's: here, only what the work is about
-    let slug = work_slug(now.text());
-    let prefix = now.preferences().and_then(|preferences| preferences.branch_prefix.as_deref()).unwrap_or(BRANCH_PREFIX);
-    let preview = if slug.is_empty() { format!("{prefix}…") } else { format!("{prefix}…-{slug}") };
-    let mut starts = row().gap(4.0).items_center();
-    let lead = match now.from() {
-        Some(StartFrom::Worktree { branch, .. }) => {
-            starts = starts.child(branch_name(branch, theme));
-            words.in_worktree.to_owned()
-        }
-        Some(StartFrom::Pull { number, .. }) => {
-            starts = starts.child(branch_name(&format!("#{number}"), theme));
-            words.on_pull.to_owned()
-        }
-        _ => {
-            starts = starts.child(branch_name(&preview, theme)).child(small(words.from.trim_start_matches([',', ' ']).to_owned())).child(branch_name(now.base(), theme));
-            (words.starts_on)(None)
-        }
+    let (lead, name, whole) = match now.from() {
+        Some(StartFrom::Worktree { branch, .. }) => (words.in_worktree, branch.clone(), branch.clone()),
+        Some(StartFrom::Pull { number, title, .. }) => (words.on_pull, format!("#{number}"), title.clone()),
+        _ => (words.from, now.base().to_owned(), now.base().to_owned()),
     };
-    let said = if now.from().is_some() { lead } else { format!("{why} {lead}") };
+    let from = row().max_w_full().min_w(0.0).gap(4.0).items_center().child(small(lead.to_owned()).nowrap()).child(branch_name(&name, theme)).help(whole);
     let change = link("launcher-base-trigger", words.change, theme).help(words.change_title);
-    starts = starts.child(headless::Button::new(change).label(words.change).on_press(open_starts).build());
+    let change = headless::Button::new(change).label(words.change).on_press(open_starts).build();
     let is_there = matches!(now.from(), Some(StartFrom::Worktree { .. }));
-    let dirty = (repo.dirty > 0 && !is_there).then(|| (words.dirty)(repo.dirty as f64, folder));
+    let dirty = (repo.dirty > 0 && !is_there).then(|| small((words.dirty)(repo.dirty as f64)).color(c.permission).nowrap());
+    let start = row().max_w_full().min_w(0.0).flex_wrap().gap(8.0).items_center().child(from).child(change).children(dirty);
     if frame.compact {
-        let dirty = dirty.map(|dirty| small(dirty).color(c.permission).wrap().w_full());
-        return pill.child(head).child(small(said.clone()).wrap().w_full()).child(starts.w_full().flex_wrap()).children(dirty);
+        return pill.child(head).children(explained).child(start.w_full());
     }
-    // one line, as on the page; what is cut is whole when pointed at, and the way to another branch is never cut
-    let cut = |words: String| small(words.clone()).truncate().shrink().min_w(0.0).help(words);
-    pill.child(head.child(cut(said)).child(starts).children(dirty.map(|dirty| cut(dirty).color(c.permission))))
+    pill.child(row().w_full().flex_wrap().gap(12.0).items_center().child(head).child(start))
 }
 
 fn open_starts(app: &mut Snowkite, tx: &mut Tx) {

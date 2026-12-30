@@ -159,7 +159,7 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
             const hint = modelHint(choice);
             return (
               <button
-                key={choice.value} type="button" role="radio" aria-checked={choice.value === chosen} className="cp-tune__model" data-hint={hint ? true : undefined}
+                key={choice.value} type="button" role="radio" aria-checked={choice.value === chosen} className="cp-tune__model" data-hint={hintSize(hint)}
                 onClick={() => { onChange({ model: choice.value === 'default' ? '' : choice.value }); setSide(null); }}
               >
                 <span className="cp-tune__model-name">{shortModelName(choice)}</span>
@@ -176,7 +176,7 @@ export function TuneMenu({ tuning, cwd, onChange, compact = false, isolation, ac
         <div className="cp-tune__account-list">
           {sideOption.values.map((value) => (
             <button
-              key={value.id} type="button" role="radio" aria-checked={value.id === currentOf(sideOption)} className="cp-tune__model" data-hint={value.description ? true : undefined}
+              key={value.id} type="button" role="radio" aria-checked={value.id === currentOf(sideOption)} className="cp-tune__model" data-hint={hintSize(value.description)}
               onClick={() => { choose(sideOption, value.id); setSide(null); }}
             >
               <span className="cp-tune__model-name">{value.name}</span>
@@ -451,6 +451,10 @@ const shortUsage = (account: AccountInfo) => {
   if (!usage) return '';
   return usage.fiveHour !== null ? `5 h · ${t.common.percent(usage.fiveHour)}` : t.common.percent(usage.week ?? 0);
 };
+
+const SHORT_HINT = 24;
+
+const hintSize = (hint: string | undefined) => (!hint ? undefined : hint.length > SHORT_HINT ? 'long' : 'short');
 
 const modelHint = (choice: { value: string; label: string; description?: string }) => {
   const hints = t.composer.tune.modelHints;

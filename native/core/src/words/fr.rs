@@ -4304,9 +4304,8 @@ pub static FR: Dictionary = Dictionary {
                     format!("{first} travaille déjà dans {folder}.")
                 }
             },
-            alone: "Un worktree dédié: sa propre branche, sans toucher aux fichiers des autres sessions.",
-            starts_on: |name| format!("{} part sur", name.unwrap_or("La session")),
-            from: ", depuis",
+            alone: "La session a sa propre copie du dossier, à part des autres.",
+            from: "depuis",
             change: "Changer",
             change_title: "Partir d’une autre branche, d’un worktree, d’une PR ou d’une issue",
             base: "Partir de",
@@ -4315,15 +4314,9 @@ pub static FR: Dictionary = Dictionary {
             remote: "dépôt distant",
             reading: "Lecture du dépôt distant…",
             none: "Rien trouvé",
-            in_worktree: "La session reprend le worktree",
-            on_pull: "La session travaille sur la pull request",
-            dirty: |count, folder| {
-                if count == 1.0 {
-                    format!("Le fichier non commité de {folder} reste dans {folder}.")
-                } else {
-                    format!("Les {count} fichiers non commités de {folder} restent dans {folder}.")
-                }
-            },
+            in_worktree: "dans le worktree",
+            on_pull: "sur la PR",
+            dirty: |count| if count == 1.0 { "sans ton fichier non commité".to_owned() } else { format!("sans tes {count} fichiers non commités") },
             tidy: |count, repo| format!("{count} branches fusionnées à nettoyer dans {repo}."),
             tidy_action: "Nettoyer",
         },

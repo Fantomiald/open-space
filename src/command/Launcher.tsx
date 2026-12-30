@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { workSlug } from '../../shared/worktrees.ts';
 import { providerCan, type Effort, type PermissionMode, type TuneChange, agentClis, agentOn, type WorkerCli } from '../../shared/protocol.ts';
 import type { Ticket } from '../../shared/tickets.ts';
 import { newSessionProvider } from '../../shared/providers.ts';
@@ -234,8 +233,6 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const quickKeys = useShortcutText('quickSession');
   const branchWords = t.branches.launcher;
   // the branch it will get: with someone asked for, the name the server will give; else the work's part only
-  const slug = workSlug(text);
-  const preview = `${preferences.branchPrefix}…${slug ? `-${slug}` : ''}`;
   const tidy = !resuming && !team && repo && repo.merged >= 3;
   const startLabel = team ? words.startPipeline : resuming ? words.resume : words.start;
   const pickConversation = (id: string) => {
@@ -294,23 +291,26 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
       <InboxIcon /><span>{section.name}</span><CloseIcon />
     </button>
   );
+  const isolateWhy = repo && taken.length ? `${branchWords.busy(taken[0].name, taken.length - 1, folderName(repo.root))} ${branchWords.alone}` : branchWords.alone;
   const isolateRow = repo && (
           <section className="cp-isolate" data-on={isolated} aria-label={branchWords.title}>
             <span className="cp-isolate__icon" aria-hidden="true"><BranchIcon /></span>
             <div className="cp-isolate__text">
-              <strong className="cp-isolate__title">{branchWords.title}</strong>
-              <p>
-                {isolated && (
-                  <>{startFrom?.kind === 'worktree' ? <>{branchWords.inWorktree} <BranchName name={startFrom.branch} /></>
-                    : startFrom?.kind === 'pull' ? <>{branchWords.onPull} <BranchName name={`#${startFrom.number}`} /> {startFrom.title}</>
-                      : <>{branchWords.startsOn(null)} <BranchName name={preview} />{branchWords.from} <BranchName name={startBase} /></>}. </>
-                )}
-                {!startFrom && (taken.length ? branchWords.busy(taken[0].name, taken.length - 1, folderName(repo.root)) : branchWords.alone)}
-              </p>
-              {isolated && <StartMenu repo={repo} points={points} chosen={startId(startFrom, startBase)} onOpen={() => send({ t: 'startPoints', cwd, machine })} onChoose={chooseStart} />}
-              {isolated && repo.dirty > 0 && startFrom?.kind !== 'worktree' && <p className="cp-isolate__dirty">{branchWords.dirty(repo.dirty, folderName(repo.root))}</p>}
+              <Tooltip text={isolateWhy}><strong className="cp-isolate__title">{branchWords.title}</strong></Tooltip>
+              <p className="cp-isolate__why">{branchWords.alone}</p>
+              {isolated && (
+                <div className="cp-isolate__start">
+                  <span className="cp-isolate__from" title={startFrom?.kind === 'pull' ? startFrom.title : startFrom?.kind === 'worktree' ? startFrom.branch : startBase}>
+                    {startFrom?.kind === 'worktree' ? <>{branchWords.inWorktree} <BranchName name={startFrom.branch} /></>
+                      : startFrom?.kind === 'pull' ? <>{branchWords.onPull} <BranchName name={`#${startFrom.number}`} /></>
+                        : <>{branchWords.from} <BranchName name={startBase} /></>}
+                  </span>
+                  <StartMenu repo={repo} points={points} chosen={startId(startFrom, startBase)} onOpen={() => send({ t: 'startPoints', cwd, machine })} onChoose={chooseStart} />
+                  {repo.dirty > 0 && startFrom?.kind !== 'worktree' && <span className="cp-isolate__dirty">{branchWords.dirty(repo.dirty)}</span>}
+                </div>
+              )}
             </div>
-            <Switch checked={isolated} onChange={chooseIsolated} label={branchWords.title} />
+            <Tooltip text={isolateWhy}><Switch checked={isolated} onChange={chooseIsolated} label={branchWords.title} /></Tooltip>
           </section>
   );
 

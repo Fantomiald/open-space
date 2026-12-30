@@ -410,6 +410,9 @@ fn chip(tuning: &Tuning, read: &Read, open: bool, theme: &Theme) -> El {
 const MARK: TextStyle = TextStyle::new(sizes::TEXT_2XS, sizes::MEDIUM).lh(sizes::TEXT_2XS * sizes::LEADING);
 const WIDTH: f32 = 336.0;
 const LIST_WIDTH: f32 = 304.0;
+
+/// Longer than this, what a choice is for goes under its name, in full.
+const SHORT_HINT: usize = 24;
 /// from a row to the edge of the panel
 const INSET: f32 = 4.0;
 
@@ -752,8 +755,13 @@ fn beside(open: &OpenTune, tuning: &Tuning, read: &Read, app: &Snowkite) -> Opti
     let scrolled = |rows: Vec<El>| col().w_full().min_h(0.0).shrink().gap(2.0).scroll(ScrollSpec::default()).children(rows);
     let pick = |id: String, name: &str, hint: &str, on: bool, tuned: Option<Tuned>| {
         let mark = on.then(|| icons::sized(icons::check(), sizes::ICON_SM).color(c.accent));
-        let hint = text(hint.to_owned()).font(sizes::SMALL).color(c.text_muted).truncate().shrink().min_w(0.0).a11y_hidden();
-        let body = line(id, on, c).child(text(name.to_owned()).font(sizes::SMALL).color(c.text).truncate().shrink().a11y_hidden()).child(el().grow(1.0)).child(hint).children(mark);
+        let said = text(hint.to_owned()).font(sizes::SMALL).color(c.text_muted).a11y_hidden();
+        let called = text(name.to_owned()).font(sizes::SMALL).color(c.text).truncate().shrink().a11y_hidden();
+        let body = if hint.chars().count() > SHORT_HINT {
+            line(id, on, c).child(col().grow(1.0).shrink().min_w(0.0).child(called).child(said.wrap().w_full())).children(mark)
+        } else {
+            line(id, on, c).child(called).child(el().grow(1.0)).child(said.nowrap()).children(mark)
+        };
         pressed(body, name, false, move |app, tx| choose(app, tx, tuned.clone())).role("radio").checked(on)
     };
     match open.list.as_ref()? {

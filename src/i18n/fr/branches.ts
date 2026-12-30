@@ -6,10 +6,9 @@ export const branches = {
     title: 'Isoler sur une branche',
     /** who already works in the main checkout: the latest, and how many others */
     busy: (first: string, others: number, folder: string) => (others ? `${first} et ${plural(others, 'autre', 'autres')} travaillent déjà dans ${folder}.` : `${first} travaille déjà dans ${folder}.`),
-    alone: 'Un worktree dédié: sa propre branche, sans toucher aux fichiers des autres sessions.',
-    /** who starts on which branch from which base, in pieces around the names in monospace */
-    startsOn: (name: string | null) => `${name ?? 'La session'} part sur`,
-    from: ', depuis',
+    alone: 'La session a sa propre copie du dossier, à part des autres.',
+    /** what it starts from, before the name in monospace */
+    from: 'depuis',
     change: 'Changer',
     changeTitle: 'Partir d’une autre branche, d’un worktree, d’une PR ou d’une issue',
     base: 'Partir de',
@@ -19,9 +18,9 @@ export const branches = {
     remote: 'dépôt distant',
     reading: 'Lecture du dépôt distant…',
     none: 'Rien trouvé',
-    inWorktree: 'La session reprend le worktree',
-    onPull: 'La session travaille sur la pull request',
-    dirty: (count: number, folder: string) => (count === 1 ? `Le fichier non commité de ${folder} reste dans ${folder}.` : `Les ${count} fichiers non commités de ${folder} restent dans ${folder}.`),
+    inWorktree: 'dans le worktree',
+    onPull: 'sur la PR',
+    dirty: (count: number) => (count === 1 ? 'sans ton fichier non commité' : `sans tes ${count} fichiers non commités`),
     tidy: (count: number, repo: string) => `${count} branches fusionnées à nettoyer dans ${repo}.`,
     tidyAction: 'Nettoyer',
   },

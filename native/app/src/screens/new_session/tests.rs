@@ -227,7 +227,7 @@ fn a_branch_of_its_own_is_offered_where_others_work_and_starts_from_the_one_chos
     desk.hears(repo(json!({ "dirty": 2 })));
     assert!(desk.shows("launcher-isolation") && desk.shows("launcher-close"));
     desk.types("Add Apple Pay to checkout");
-    for words in ["Ada already works in app.", "os/…-apple-pay-checkout", "The 2 uncommitted files of app stay in app."] {
+    for words in ["from", "main", "without your 2 uncommitted files"] {
         assert!(desk.says(words), "{words}");
     }
     desk.key(Key::Enter);
@@ -253,7 +253,7 @@ fn a_branch_of_its_own_is_offered_where_others_work_and_starts_from_the_one_chos
         desk.hears(json!({ "t": "toast", "kind": "error", "text": "no room" }));
         desk.click("launcher-base-trigger");
         choose(&mut desk, typed);
-        let said = if typed == "pay" { "The session takes over the worktree" } else { "The session works on the pull request" };
+        let said = if typed == "pay" { "in the worktree" } else { "on PR" };
         assert!(desk.says(said), "{typed}");
         desk.click("launcher-send");
         assert_eq!(desk.created()["options"]["isolate"], isolate, "{typed}");
@@ -808,15 +808,23 @@ fn the_list_never_covers_what_is_typed() {
 }
 
 #[test]
-fn the_branch_shown_starts_with_the_prefix_of_the_settings() {
-    let mut greeting = hello(json!({ "sessions": [session("Ada", json!({ "state": "work" }))] }));
-    for (prefix, shown) in [("team/", "team/…-apple-pay-checkout"), ("", "…-apple-pay-checkout")] {
-        greeting["preferences"]["branchPrefix"] = json!(prefix);
-        let mut desk = Desk::new(greeting.clone());
+fn what_a_branch_of_its_own_is_for_is_told_whole_to_the_keyboard() {
+    let working = session("Ada", json!({ "state": "work" }));
+    let why = "Ada already works in app. The session gets its own copy of the folder, apart from the others.";
+    for width in [1000.0, 560.0] {
+        let mut desk = Desk::sized(hello(json!({ "sessions": [working] })), (width, 900.0));
         desk.act(|app, tx| app.act(tx, |desk| desk.open_new_session(Some(NewSessionDraft::default()))));
-        desk.hears(repo(json!({})));
-        desk.types("Add Apple Pay to checkout");
-        assert!(desk.says(shown) && !desk.says("os/"), "{prefix}");
+        desk.hears(repo(json!({ "branch": "feature/checkout-with-saved-cards-and-addresses-for-returning-customers", "dirty": 3 })));
+        for _ in 0..40 {
+            if desk.rt.presented_focus_key() == Some("launcher-isolate") {
+                break;
+            }
+            desk.key(Key::Tab);
+        }
+        assert_eq!(desk.rt.help_tooltip().map(|(words, _)| words), Some(why), "{width}");
+        let [x, _, wide, _] = desk.rt.presented("launcher-isolation").expect("the line").0;
+        let [left, _, link, _] = desk.rt.presented("launcher-base-trigger").expect("the way to another start").0;
+        assert!(left + link <= x + wide, "{width}");
     }
 }
 

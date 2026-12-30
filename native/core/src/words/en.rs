@@ -4228,9 +4228,8 @@ pub static EN: Dictionary = Dictionary {
                     format!("{first} already works in {folder}.")
                 }
             },
-            alone: "A dedicated worktree: its own branch, away from the other sessions’ files.",
-            starts_on: |name| format!("{} starts on", name.unwrap_or("The session")),
-            from: ", from",
+            alone: "The session gets its own copy of the folder, apart from the others.",
+            from: "from",
             change: "Change",
             change_title: "Start from another branch, a worktree, a PR or an issue",
             base: "Start from",
@@ -4239,11 +4238,9 @@ pub static EN: Dictionary = Dictionary {
             remote: "remote",
             reading: "Reading the remote…",
             none: "Nothing found",
-            in_worktree: "The session takes over the worktree",
-            on_pull: "The session works on the pull request",
-            dirty: |count, folder| {
-                if count == 1.0 { format!("The uncommitted file of {folder} stays in {folder}.") } else { format!("The {count} uncommitted files of {folder} stay in {folder}.") }
-            },
+            in_worktree: "in the worktree",
+            on_pull: "on PR",
+            dirty: |count| if count == 1.0 { "without your uncommitted file".to_owned() } else { format!("without your {count} uncommitted files") },
             tidy: |count, repo| format!("{count} merged branches to clean in {repo}."),
             tidy_action: "Clean up",
         },

@@ -10052,7 +10052,6 @@ pub struct BranchesLauncher {
     pub title: &'static str,
     pub busy: fn(&str, f64, &str) -> String,
     pub alone: &'static str,
-    pub starts_on: fn(Option<&str>) -> String,
     pub from: &'static str,
     pub change: &'static str,
     pub change_title: &'static str,
@@ -10064,7 +10063,7 @@ pub struct BranchesLauncher {
     pub none: &'static str,
     pub in_worktree: &'static str,
     pub on_pull: &'static str,
-    pub dirty: fn(f64, &str) -> String,
+    pub dirty: fn(f64) -> String,
     pub tidy: fn(f64, &str) -> String,
     pub tidy_action: &'static str,
 }
