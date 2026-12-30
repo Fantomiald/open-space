@@ -534,7 +534,7 @@ fn foot(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
     } else if !waits {
         return el();
     }
-    col().key("foot").w_full().min_h(0.0).px(16.0).pb(16.0).items_center().child(card.max_w(app.look.choice().thread_width))
+    message_box::dock(app, &run_draft(id), waits, asked, composer).key("foot")
 }
 
 fn composer(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {

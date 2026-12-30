@@ -9,10 +9,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rune::{Cx, El, ScrollSpec, TextEdit, TextStyle, Tx, col, el, text};
 use snowkite_core::protocol::{PermissionDecision, PermissionPrompt, Session};
+use snowkite_core::rules::js;
 use snowkite_core::state::{Change, desk, store};
 
 use crate::screens::composer::dictation::Field;
-use crate::theme::sizes;
 use crate::{Panel, Place, Snowkite};
 
 mod choices;
@@ -29,6 +29,7 @@ pub use limit::{first_limit, hear_limits, limit_card};
 const GUARD: Duration = Duration::from_millis(400);
 /// When an answer got no update back (refused by the server), the buttons come back after this long.
 const RETRY: Duration = Duration::from_secs(3);
+const MAX_REASON: usize = 2000;
 
 #[derive(Debug, Default)]
 pub struct Questions {
@@ -109,7 +110,7 @@ impl Panel for Questions {
         } else {
             permission::prompt(app, session, prompt, false)
         };
-        framed(app, id, &prompt.request_id, card, cx)
+        framed(id, &prompt.request_id, card, cx)
     }
 }
 
@@ -230,15 +231,9 @@ fn forget_answered(app: &mut Snowkite) {
     app.questions.asked = asked;
 }
 
-/// The card of a request, on top of the message box it is attached to: it scrolls past half the window.
-fn framed(app: &Snowkite, id: &str, request: &str, card: El, cx: &mut Cx<Snowkite>) -> El {
-    let c = &app.look.theme.colors;
-    let radii = [sizes::RADIUS_LG, sizes::RADIUS_LG, 0.0, 0.0];
-    let light = el().absolute(0.0, 0.0).w_full().h(64.0).linear_gradient(std::f32::consts::PI, [(0.0, c.permission.alpha(0.045)), (1.0, c.permission.alpha(0.0))]);
+fn framed(id: &str, request: &str, card: El, cx: &mut Cx<Snowkite>) -> El {
     let body = col().key("body").w_full().max_h(cx.window_height() * 0.55).scroll(ScrollSpec::default()).child(card);
-    let ground = col().key(format!("request-{request}")).w_full().corners(radii).clip_corners(radii).fill(c.field).border_sides([1.0, 1.0, 0.0, 1.0], c.line);
-    let ground = ground.on_mount(on(id, request, appeared)).child(light).child(body);
-    col().w_full().px(sizes::SPACE_4).child(ground)
+    col().key(format!("request-{request}")).w_full().min_h(0.0).on_mount(on(id, request, appeared)).child(body)
 }
 
 /// Words that wrap, even inside one.

@@ -28,7 +28,7 @@ use crate::{Panel, Place, Snowkite};
 use files::Files;
 use offers::People;
 
-pub use above::{add_menu, over, tools};
+pub use above::{add_menu, dock, over, tools};
 pub use field::{field, grown};
 pub use files::{attach, attach_numbered, choose as choose_files, drop_overlay, follow_computer, strip, thumbnail};
 pub use offers::{chosen as suggesting, typed};

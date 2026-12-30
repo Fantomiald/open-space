@@ -465,7 +465,13 @@ impl Panel for SessionWindow {
         }
         let Some(shown) = shown else {
             // no session yet: what is typed meanwhile is for the first one
-            return window.child(col().w_full().grow(1.0).min_h(0.0).child(conversation::Thread::of(app, id, cx))).child(under_thread(app, MessageBox::of(app, id, cx)));
+            return window.child(col().w_full().grow(1.0).min_h(0.0).child(conversation::Thread::of(app, id, cx))).child(message_box::dock(
+                app,
+                id,
+                false,
+                [],
+                Some(MessageBox::of(app, id, cx)),
+            ));
         };
         if let Some(run) = shown.run.filter(|run| app.state.desk.ui().team_view(&run.id) == TeamView::Salon) {
             return takes_tabs(app, &shown, window.child(col().key(format!("room-{id}")).w_full().grow(1.0).min_h(0.0).child(room::Room::of(app, &run.id, cx))));
@@ -548,10 +554,13 @@ fn body(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
         .child(col().w_full().children(machine_away_line(&format!("away-{id}"), shown.session, &app.state.store, theme).map(|line| row().w_full().px(sizes::SPACE_4).child(line))))
         .child(under_thread(app, questions::Questions::of(app, id, cx)));
     // the view of the Mac's apps holds the card itself
-    if shown.view != PanelView::Computer && app.state.workspace.computers.all().get(id).is_some_and(|computer| computer.card.is_some()) {
-        talk = talk.child(computer::card(app, id, cx));
-    }
-    talk = talk.child(under_thread(app, MessageBox::of(app, id, cx)));
+    let computer = shown.view != PanelView::Computer && app.state.workspace.computers.all().get(id).is_some_and(|computer| computer.card.is_some());
+    let computer = computer.then(|| computer::card(app, id, cx));
+    let asks = asked.is_some() || computer.is_some();
+    let away = machine_away_line(&format!("away-{id}"), shown.session, &app.state.store, theme).map(|line| ("dock-away", line));
+    let attached = away.into_iter().chain(asked.map(|asked| ("dock-asked", asked))).chain(computer.map(|card| ("dock-computer", card)));
+    let composer = MessageBox::of(app, id, cx);
+    talk = talk.child(message_box::dock(app, id, asks, attached, Some(composer)));
     let whole = row().w_full().grow(1.0).min_h(0.0);
     if !split {
         return whole.child(talk.grow(1.0));

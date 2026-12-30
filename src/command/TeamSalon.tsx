@@ -255,8 +255,12 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
   const thread = <CodeRunContext value={leadId}><Thread run={run} people={people} names={names} sessions={sessions} from={sessionId} searching={searching} /></CodeRunContext>;
   const bottom = (
     <CodeRunContext value={leadId}>
-      <Requests run={run} people={people} sessions={sessions} from={sessionId} />
-      <GroupComposer run={run} lead={lead} people={people} sessions={sessions} attachments={attachments} />
+      {run.ended ? groupComposer : (
+        <div className="cp-dock">
+          <Requests run={run} people={people} sessions={sessions} from={sessionId} />
+          {groupComposer}
+        </div>
+      )}
     </CodeRunContext>
   );
   const nameField = (

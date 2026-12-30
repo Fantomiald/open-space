@@ -266,7 +266,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   if (panelView === 'computer') sideContent = <ComputerView session={session} />;
   const asidePanel = <CodeRunContext value={session.id}><AsidePanel session={session} /></CodeRunContext>;
   const bottom = (
-    <>
+    <div className="cp-dock">
       <MachineAwayLine session={session} />
       {first && (first.secrets ? <SecretPrompt key={first.requestId} sessionId={session.id} prompt={first} />
         : first.questions ? <QuestionPrompt key={first.requestId} sessionId={session.id} prompt={first} session={session} />

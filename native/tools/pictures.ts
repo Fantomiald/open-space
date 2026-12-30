@@ -77,6 +77,7 @@ const ASKING = {
 };
 const tool = (name: string, row: number) => ({ page: ['.cp-panel-button', `.cp-session-card__row:nth-of-type(${row})`], script: [tap(`tools-${session(0)}-trigger`), tap(`tools-${session(0)}-row-${name}`, 1.5)] });
 
+for (const [name, says] of Object.entries(DOCKED)) PLACES[`dock-${name}`] = { says: { 0: says }, page: [] };
 Object.assign(PLACES, {
   tabs: { page: [], preferences: { sessionLayout: 'tabs' } },
   git: { page: ['.cp-head-button[aria-expanded]'], script: [tap(`head-git-${session(0)}`)] },
@@ -104,9 +105,9 @@ const LANGUAGES = ['fr', 'en'];
 const HEIGHT = 900;
 /** the fewest serve.ts takes: the list shows no more */
 const SESSIONS = 130;
-const USAGE = 'usage: node native/tools/pictures.ts --place <place> --out <folder>';
+const USAGE = 'usage: node native/tools/pictures.ts --place <place>[,<place>] --out <folder> [--width 1440] [--language fr]';
 
-export const namesOf = (place: string) => WIDTHS.flatMap((width) => LANGUAGES.map((language) => `${place}-${width}-${language}.png`));
+export const namesOf = (place: string, widths = WIDTHS, languages = LANGUAGES) => widths.flatMap((width) => languages.map((language) => `${place}-${width}-${language}.png`));
 
 /** What a picture never lets through to the server: it would list or start a phone of this computer. */
 export const drivesAPhone = (type: string) => /^(?:simulator|android)/.test(type);
@@ -296,13 +297,13 @@ async function windowPicture(here: Throwaway, project: string, server: Server, p
   if (!place.part && !readFileSync(tree, 'utf8').includes(server.title)) throw new Error('the window does not show the data of the server');
 }
 
-async function take(here: Throwaway, name: string, out: string) {
-  const place = PLACES[name];
+async function take(here: Throwaway, { places: names, out, widths, languages }: ReturnType<typeof options>) {
+  let place = PLACES[names[0]];
   const project = path.join(import.meta.dirname, '..', '..');
   for (const folder of ['home', 'tmp']) mkdirSync(path.join(here.root, folder));
   mkdirSync(out, { recursive: true });
   // a picture of an earlier run must not pass for one of this run
-  for (const file of namesOf(name)) rmSync(path.join(out, file), { force: true });
+  for (const file of names.flatMap((name) => namesOf(name, widths, languages))) rmSync(path.join(out, file), { force: true });
 
   await build(here, project);
   console.error('starting the server and Chrome');
@@ -311,24 +312,32 @@ async function take(here: Throwaway, name: string, out: string) {
   const server = { ...served, port, pair: served.pair.replace(`:${served.port}/`, `:${port}/`) };
   const page = await openPage(here, server);
   const [left, right] = ['page.png', 'window.png'].map((each) => path.join(here.root, each));
-  for (const language of LANGUAGES) {
-    page.speak(language, place.preferences);
-    for (const width of WIDTHS) {
-      const file = `${name}-${width}-${language}.png`;
-      console.error(file);
-      await page.picture(place, width, language, left);
-      await windowPicture(here, project, server, place, width, right);
-      await page.sideBySide(left, right, width, path.join(out, file));
+  for (const name of names) {
+    place = PLACES[name];
+    for (const language of languages) {
+      page.speak(language, place.preferences);
+      for (const width of widths) {
+        const file = `${name}-${width}-${language}.png`;
+        console.error(file);
+        await page.picture(place, width, language, left);
+        await windowPicture(here, project, server, place, width, right);
+        await page.sideBySide(left, right, width, path.join(out, file));
+      }
     }
   }
 }
 
 function options() {
-  const { values } = parseArgs({ options: { place: { type: 'string' }, out: { type: 'string' } } });
+  const { values } = parseArgs({ options: { place: { type: 'string' }, out: { type: 'string' }, width: { type: 'string' }, language: { type: 'string' } } });
   if (!values.place || !values.out) throw new Error('--place and --out are both needed');
-  if (!Object.hasOwn(PLACES, values.place)) throw new Error(`no place "${values.place}": ${Object.keys(PLACES).join(', ')}`);
+  const places = values.place.split(',');
+  const unknown = places.find((place) => !Object.hasOwn(PLACES, place));
+  if (unknown !== undefined) throw new Error(`no place "${unknown}": ${Object.keys(PLACES).join(', ')}`);
   if (process.platform !== 'darwin') throw new Error('the pictures are taken on macOS: headless.sh draws there without the screen');
-  return { place: values.place, out: path.resolve(values.out) };
+  const widths = values.width ? values.width.split(',').map(Number) : WIDTHS;
+  const languages = values.language ? values.language.split(',') : LANGUAGES;
+  if (!widths.every((width) => width >= 320) || !languages.every((language) => LANGUAGES.includes(language))) throw new Error('--width takes pixels, --language fr or en');
+  return { places, out: path.resolve(values.out), widths, languages };
 }
 
 async function main() {
@@ -341,8 +350,8 @@ async function main() {
   }
   const here = throwaway();
   try {
-    await take(here, asked.place, asked.out);
-    console.log(namesOf(asked.place).map((file) => path.join(asked.out, file)).join('\n'));
+    await take(here, asked);
+    console.log(asked.places.flatMap((place) => namesOf(place, asked.widths, asked.languages)).map((file) => path.join(asked.out, file)).join('\n'));
   } catch (error) {
     // after Ctrl+C everything fails at once: that is no news
     if (!here.interrupted()) console.error((error as Error).message);
