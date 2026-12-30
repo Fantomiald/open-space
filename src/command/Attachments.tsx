@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import type { Attachments } from './useAttachments.ts';
+import type { Quote } from '../state/quotes.ts';
 import { previewOf } from '../state/files.ts';
 import { AtIcon, CloseIcon, FileIcon, FileTextIcon, PaperclipIcon, PlayIcon, PlusIcon, SlashCommandIcon } from './Icons.tsx';
 import { useDismiss } from './useDismiss.ts';
@@ -9,13 +10,14 @@ import { useMenuBelow } from './useMenuBelow.ts';
 import { Viewer, type Viewed } from './Viewer.tsx';
 
 /** The files waiting to go with the message, pictures as thumbnails (a click shows them in large) and others by name, each with a button to take it off. */
-export function AttachmentStrip({ attachments }: { attachments: Attachments }) {
+export function AttachmentStrip({ attachments, apart }: { attachments: Attachments; /** what the message quotes, which shows its own pictures */ apart: readonly Quote[] }) {
   const [viewing, setViewing] = useState<Viewed | null>(null);
-  if (!attachments.items.length && !attachments.preparing) return null;
+  const items = attachments.items.filter((item) => !apart.some(({ picture }) => picture === item.id));
+  if (!items.length && !attachments.preparing) return null;
   return (
     <>
       <ul className="cp-attachments" aria-label={t.composer.attachments.label}>
-        {attachments.items.map((item) => (
+        {items.map((item) => (
           <li key={item.id} className="cp-attachments__item" data-kind={item.kind === 'file' && previewOf(item.name) === 'video' && item.preview ? 'video' : item.kind}>
             {item.kind === 'image'
               ? <button type="button" className="cp-attachments__open" title={t.session.feed.imageTitle} onClick={() => setViewing({ src: item.preview, alt: item.name, caption: item.name, kind: 'image' })}><img src={item.preview} alt={item.name} /></button>

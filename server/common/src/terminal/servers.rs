@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use super::processes::{Listening, Process};
+use super::processes::{Listening, Output, Process};
 
 const HIGHEST_PORT: u16 = 32_767;
 const AGENT_SETTLES: u64 = 60;
@@ -29,6 +29,7 @@ pub struct Server {
     pub session_id: String,
     pub port: u16,
     pub name: String,
+    pub task: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -49,6 +50,11 @@ fn is_shell(name: &str) -> bool {
     let name = name.rsplit(['/', '\\']).next().unwrap_or(name).trim_start_matches('-');
     let name = name.strip_suffix(".exe").unwrap_or(name);
     SHELLS.iter().any(|shell| shell.eq_ignore_ascii_case(name))
+}
+
+fn task_of(file: &str) -> Option<&str> {
+    let (folder, name) = file.rsplit_once('/')?;
+    name.strip_suffix(".output").filter(|_| folder.ends_with("/tasks"))
 }
 
 impl Watch {
@@ -91,7 +97,7 @@ impl Watch {
             let Some(owned) = self.owned.get(pid).filter(|_| *port <= HIGHEST_PORT) else { continue };
             let program = processes.iter().find(|process| process.pid == *pid).map(|process| process.name.rsplit(['/', '\\']).next().unwrap_or_default());
             let name = owned.named.clone().or_else(|| program.map(str::to_owned)).unwrap_or_default();
-            let server = Server { session_id: owned.session_id.clone(), port: *port, name };
+            let server = Server { session_id: owned.session_id.clone(), port: *port, name, task: None };
             found.entry((owned.session_id.clone(), *port)).or_insert((server, *pid));
         }
         self.servers = found.into_values().collect();
@@ -100,6 +106,21 @@ impl Watch {
 
     pub fn servers(&self) -> Vec<Server> {
         self.servers.iter().map(|(server, _)| server.clone()).collect()
+    }
+
+    pub fn serving(&self) -> Vec<u32> {
+        let launches: HashSet<u32> = self.servers.iter().filter_map(|(_, pid)| Some(self.owned.get(pid)?.launch)).collect();
+        let mut pids: Vec<u32> = self.owned.iter().filter(|(_, owned)| launches.contains(&owned.launch)).map(|(pid, _)| *pid).collect();
+        pids.sort_unstable();
+        pids
+    }
+
+    pub fn write(&mut self, outputs: &[Output]) -> Vec<Server> {
+        let tasks: HashMap<u32, &str> = outputs.iter().filter_map(|output| Some((self.owned.get(&output.pid)?.launch, task_of(&output.file)?))).collect();
+        for (server, pid) in &mut self.servers {
+            server.task = self.owned.get(pid).and_then(|owned| tasks.get(&owned.launch)).map(|task| (*task).to_owned());
+        }
+        self.servers()
     }
 
     pub fn launch_of(&self, session_id: &str, port: u16) -> Vec<u32> {
@@ -124,7 +145,7 @@ mod tests {
     }
 
     fn server(session: &str, port: u16, name: &str) -> Server {
-        Server { session_id: session.to_owned(), port, name: name.to_owned() }
+        Server { session_id: session.to_owned(), port, name: name.to_owned(), task: None }
     }
 
     fn look(watch: &mut Watch, roots: &[Root], processes: &[Process], listening: &[(u32, u16)]) -> Vec<Server> {
@@ -166,6 +187,25 @@ mod tests {
         let mut watch = Watch::default();
         let processes = [process(20, 1, "codex", 100), process(21, 20, "node", 103), process(22, 20, "node", 400), process(23, 21, "sh", 104), process(24, 23, "node", 104)];
         assert_eq!(look(&mut watch, &[root("b", 20, Launcher::Agent)], &processes, &[(21, 4001), (24, 4002), (22, 3000)]), [server("b", 3000, "node")]);
+    }
+
+    #[test]
+    fn a_server_is_tied_to_the_task_its_launch_writes_for() {
+        let mut watch = Watch::default();
+        let processes = [
+            process(20, 1, "claude", 100),
+            process(21, 20, "zsh", 200),
+            process(22, 21, "node", 201),
+            process(23, 20, "zsh", 200),
+            process(24, 23, "node", 201),
+            process(25, 20, "zsh", 200),
+        ];
+        look(&mut watch, &[root("b", 20, Launcher::Agent)], &processes, &[(22, 3000), (22, 3001), (24, 4000)]);
+        assert_eq!(watch.serving(), [21, 22, 23, 24], "a command that serves nothing is not looked at");
+        let output = |pid, file: &str| Output { pid, file: file.to_owned() };
+        let found = watch.write(&[output(21, "/tmp/tasks/b1.output"), output(22, "/dev/null"), output(23, "/tmp/logs/b2.output")]);
+        let tasks: Vec<_> = found.iter().map(|server| (server.port, server.task.as_deref())).collect();
+        assert_eq!(tasks, [(3000, Some("b1")), (3001, Some("b1")), (4000, None)]);
     }
 
     #[test]

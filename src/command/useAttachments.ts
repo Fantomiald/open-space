@@ -152,6 +152,7 @@ export function useAttachments(key?: string, machine = machineOf(key ?? '') ?? u
 
   return useMemo(() => ({
     items,
+    pictures: items.flatMap((item) => (item.kind === 'image' ? [item.id] : [])),
     uploads: items.flatMap((item) => (item.kind === 'image' ? [item.upload] : [])),
     files: items.flatMap((item) => (item.kind === 'file' && item.on === machine ? [item.uploadId] : [])),
     preparing: preparing > 0 || elsewhere.length > 0, dragging, add, remove, clear, drop, onPaste, dropTarget,

@@ -20,7 +20,7 @@ const MAX_ADDRESS: usize = 300;
 
 /// The settings that are typed. While something is being typed, the server's writing of them (a slash less, a space less)
 /// waits: the text must not move under the cursor.
-const TYPED: [&str; 14] = [
+const TYPED: [&str; 13] = [
     "agentNote",
     "autoTagRule",
     "gitRule",
@@ -34,7 +34,6 @@ const TYPED: [&str; 14] = [
     "branchPrefix",
     "worktreesFolder",
     "projectScripts",
-    "snippets",
 ];
 
 /// One for all the sections: they are saved together, and only what changed is sent.

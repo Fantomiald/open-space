@@ -16,7 +16,6 @@ export type GitModel = (typeof GIT_MODELS)[number];
 export const CLEAN_WORKTREES_DAYS = [0, 7, 14, 30] as const;
 
 export interface ProjectScripts { setup: string; archive: string; commands?: string }
-export interface Snippet { id: string; name: string; text: string }
 
 export interface AppPreferences {
   /** what the user is told of, by a sound, a notification of the computer or of a phone */
@@ -48,15 +47,13 @@ export interface AppPreferences {
   cleanCaches: boolean;
   /** the user's commands for each repository, by the path of its main checkout; never a device's nor a session's to change */
   projectScripts: Record<string, ProjectScripts>;
-  /** prompts and terminal commands ("!…") kept under a name */
-  snippets: Snippet[];
 }
 
 export const DEFAULT_BRANCH_PREFIX = 'os/';
 export const DEFAULT_APP_PREFERENCES: AppPreferences = {
   notifyAsks: true, notifyDone: true, notifyErrors: true, keepAwake: true, lidAwake: false, confirmQuit: true, autoUpdate: true,
   sendKey: 'enter', threadSize: 'medium', threadWidth: 'full', banner: 'aquarium', bannerPlace: 'bottom',
-  gitModel: 'haiku', gitDraft: false, branchPrefix: DEFAULT_BRANCH_PREFIX, worktreesFolder: '', cleanWorktreesDays: 7, cleanCaches: true, projectScripts: {}, snippets: [],
+  gitModel: 'haiku', gitDraft: false, branchPrefix: DEFAULT_BRANCH_PREFIX, worktreesFolder: '', cleanWorktreesDays: 7, cleanCaches: true, projectScripts: {},
 };
 
 const SWITCHES = ['notifyAsks', 'notifyDone', 'notifyErrors', 'keepAwake', 'lidAwake', 'confirmQuit', 'autoUpdate', 'gitDraft', 'cleanCaches'] as const;
@@ -77,10 +74,6 @@ export const isWorktreesFolder = (folder: string): boolean => {
 
 export const MAX_SCRIPT = 2000;
 export const MAX_PROJECT_SCRIPTS = 50;
-export const MAX_SNIPPETS = 50;
-export const MAX_SNIPPET_NAME = 40;
-export const MAX_SNIPPET_TEXT = 8000;
-const SNIPPET_ID = /^[a-z0-9]{4,24}$/;
 
 const text = (value: unknown, max: number) => (typeof value === 'string' ? value.replaceAll('\0', '').slice(0, max) : '');
 const record = (value: unknown): Record<string, unknown> | null => (value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null);
@@ -94,17 +87,6 @@ export function parseProjectScripts(raw: unknown): Record<string, ProjectScripts
     const commands = text(scripts.commands, MAX_SCRIPT);
     return [[root, { setup: text(scripts.setup, MAX_SCRIPT), archive: text(scripts.archive, MAX_SCRIPT), ...(commands && { commands }) }]];
   }).slice(0, MAX_PROJECT_SCRIPTS));
-}
-
-export function parseSnippets(raw: unknown): Snippet[] | undefined {
-  if (!Array.isArray(raw)) return undefined;
-  const ids = new Set<string>();
-  return raw.flatMap((value): Snippet[] => {
-    const each = record(value);
-    if (!each || typeof each.id !== 'string' || !SNIPPET_ID.test(each.id) || ids.has(each.id)) return [];
-    ids.add(each.id);
-    return [{ id: each.id, name: text(each.name, MAX_SNIPPET_NAME), text: text(each.text, MAX_SNIPPET_TEXT) }];
-  }).slice(0, MAX_SNIPPETS);
 }
 
 /** What is valid in untrusted JSON, the rest left out. */
@@ -124,9 +106,8 @@ export function parseAppPreferences(raw: Record<string, unknown>): Partial<AppPr
   if (days !== undefined) found.cleanWorktreesDays = days;
   if (typeof raw.branchPrefix === 'string' && isBranchPrefix(raw.branchPrefix)) found.branchPrefix = raw.branchPrefix;
   if (typeof raw.worktreesFolder === 'string' && isWorktreesFolder(raw.worktreesFolder)) found.worktreesFolder = raw.worktreesFolder.trim();
-  const projectScripts = parseProjectScripts(raw.projectScripts), snippets = parseSnippets(raw.snippets);
+  const projectScripts = parseProjectScripts(raw.projectScripts);
   if (projectScripts) found.projectScripts = projectScripts;
-  if (snippets) found.snippets = snippets;
   return found;
 }
 

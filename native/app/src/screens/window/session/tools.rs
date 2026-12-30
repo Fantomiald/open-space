@@ -235,6 +235,7 @@ pub(super) fn list(app: &Snowkite, id: &str, layer: &mut Vec<El>) -> El {
         let offered = if runs(app, session) { app.state.workspace.tabs.commands(id) } else { &[] };
         if !offered.is_empty() {
             lines.push(el().w_full().h(1.0).my(6.0).shrink_by(0.0).fill(c.tint_2));
+            lines.push(text(words.run).font(TextStyle::new(sizes::TEXT_2XS, sizes::MEDIUM)).color(c.text_muted).px(sizes::SPACE_2).py(4.0).shrink_by(0.0));
         }
         lines.extend(offered.iter().map(|command| {
             let runs = app.state.workspace.tabs.runs(id, &command.name);

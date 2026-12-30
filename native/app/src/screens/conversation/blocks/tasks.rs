@@ -7,6 +7,7 @@ use rune::{Color, Cursor, Cx, El, Tx, col, el, row, text};
 use rune_kit::headless;
 use snowkite_core::protocol::{BackgroundTask, ClientMessage};
 use snowkite_core::state::list::labels::background_label;
+use snowkite_core::state::workspace::tabs::tasks_beside;
 use snowkite_core::words::t;
 
 use super::session;
@@ -25,8 +26,9 @@ pub(super) struct Open {
     pub stopping: HashSet<String>,
 }
 
-fn running<'a>(app: &'a Snowkite, id: &str) -> Option<&'a [BackgroundTask]> {
-    session(app, id)?.background.as_deref().filter(|tasks| !tasks.is_empty())
+pub(super) fn running(app: &Snowkite, id: &str) -> Option<Vec<BackgroundTask>> {
+    let tasks = tasks_beside(session(app, id)?.background.as_deref()?, app.state.workspace.tabs.servers(), id);
+    (!tasks.is_empty()).then(|| tasks.into_iter().cloned().collect())
 }
 
 /// The list closes with the last of its tasks, or with the window of its session.
@@ -53,7 +55,7 @@ fn stop(app: &mut Snowkite, id: &str, task: &str, tx: &mut Tx) {
 
 /// The button and, over the window, the list: the first is drawn with the session, the second by the overlay.
 fn popover(app: &Snowkite, id: &str, button: El, open: Option<&Open>, layer: &mut Vec<El>) -> El {
-    let content = || open.zip(running(app, id)).map_or_else(el, |(open, tasks)| list(app, id, tasks, open));
+    let content = || open.zip(running(app, id)).map_or_else(el, |(open, tasks)| list(app, id, &tasks, open));
     Popover::new(&format!("tasks-{id}"), t().session.background.list_label, button, open.is_some()).on_close(close).content(content).build(&app.look.theme, layer)
 }
 
@@ -84,7 +86,7 @@ pub(super) fn view(app: &Snowkite, id: &str) -> Option<El> {
             app.blocks.tasks = Some(Open { window: tx.window_key().map(str::to_owned), session: session.clone(), stopping: HashSet::new() });
         }
     };
-    let button = headless::Button::new(visual).label(background_label(tasks)).on_press(press).build();
+    let button = headless::Button::new(visual).label(background_label(&tasks)).on_press(press).build();
     Some(popover(app, id, button, open, &mut vec![]))
 }
 

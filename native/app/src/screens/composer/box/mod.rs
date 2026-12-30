@@ -30,7 +30,7 @@ use offers::People;
 
 pub use above::{add_menu, over, tools};
 pub use field::{field, grown};
-pub use files::{attach, attach_numbered, choose as choose_files, drop_overlay, follow_computer, strip};
+pub use files::{attach, attach_numbered, choose as choose_files, drop_overlay, follow_computer, strip, thumbnail};
 pub use offers::{chosen as suggesting, typed};
 pub use send::reply;
 
@@ -158,6 +158,10 @@ impl MessageBox {
     /// The numbers of the files ready in the box of `id`, to take away just those later.
     pub fn numbers(&self, id: &str) -> Vec<u64> {
         self.drafts.get(id).map(|draft| draft.files.numbers()).unwrap_or_default()
+    }
+
+    pub fn pictures(&self, id: &str) -> Vec<u64> {
+        self.drafts.get(id).map(|draft| draft.files.pictures()).unwrap_or_default()
     }
 
     pub fn remove_files(&mut self, id: &str, numbers: &[u64]) {

@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use super::js;
 use super::paths::is_full_path;
-use crate::types::{AttentionKind, Banner, BannerPlace, GitModel, Num, PartialPreferences, ProjectScripts, Record, SendKey, Snippet, ThreadSize, ThreadWidth};
+use crate::types::{AttentionKind, Banner, BannerPlace, GitModel, Num, PartialPreferences, ProjectScripts, Record, SendKey, ThreadSize, ThreadWidth};
 
 pub const DEFAULT_BRANCH_PREFIX: &str = "os/";
 /// Days without activity after which a finished worktree goes (0: never).
@@ -13,9 +13,6 @@ const MAX_BRANCH_PREFIX: usize = 40;
 const MAX_FOLDER: usize = 1000;
 const MAX_SCRIPT: usize = 2000;
 const MAX_PROJECT_SCRIPTS: usize = 50;
-const MAX_SNIPPETS: usize = 50;
-const MAX_SNIPPET_NAME: usize = 40;
-const MAX_SNIPPET_TEXT: usize = 8000;
 
 /// A prefix git takes in a branch name: words joined by "/", "-", "_" or ".", never "..", ".lock" nor a leading "-".
 pub fn is_branch_prefix(prefix: &str) -> bool {
@@ -65,17 +62,6 @@ fn project_scripts(raw: &Value) -> Option<Record<ProjectScripts>> {
     )
 }
 
-fn snippets(raw: &Value) -> Option<Vec<Snippet>> {
-    let mut kept: Vec<Snippet> = Vec::new();
-    for each in raw.as_array()? {
-        let id = each["id"].as_str().filter(|id| (4..=24).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit()));
-        let Some(id) = id.filter(|id| !kept.iter().any(|other| other.id == *id)) else { continue };
-        kept.push(Snippet { id: id.to_owned(), name: text(&each["name"], MAX_SNIPPET_NAME), text: text(&each["text"], MAX_SNIPPET_TEXT) });
-    }
-    kept.truncate(MAX_SNIPPETS);
-    Some(kept)
-}
-
 fn word<W: for<'a> From<&'a str> + PartialEq>(raw: &Value, known: &[W]) -> Option<W> {
     Some(W::from(raw.as_str()?)).filter(|word| known.contains(word))
 }
@@ -103,7 +89,6 @@ pub fn parse_app_preferences(raw: &Value, found: &mut PartialPreferences) {
     found.branch_prefix = raw["branchPrefix"].as_str().filter(|prefix| is_branch_prefix(prefix)).map(str::to_owned);
     found.worktrees_folder = raw["worktreesFolder"].as_str().filter(|folder| is_worktrees_folder(folder)).map(|folder| js::trim(folder).to_owned());
     found.project_scripts = project_scripts(&raw["projectScripts"]);
-    found.snippets = snippets(&raw["snippets"]);
 }
 
 /// Whether the user wants to hear of an event of a session.
@@ -155,12 +140,9 @@ mod tests {
     }
 
     #[test]
-    fn keeps_scripts_by_full_path_and_prompts_by_id_once_each() {
+    fn keeps_scripts_by_full_path() {
         let scripts = json!({ "projectScripts": { "/code/a": { "setup": "npm ci" }, "relative": { "setup": "x" }, "/code/b": "x" } });
         assert_eq!(parsed(scripts), json!({ "projectScripts": { "/code/a": { "setup": "npm ci", "archive": "" } } }));
-        let snippets =
-            json!({ "snippets": [{ "id": "abcd", "name": "qa", "text": "!npm test" }, { "id": "abcd", "name": "again", "text": "" }, { "id": "../x", "name": "x", "text": "x" }] });
-        assert_eq!(parsed(snippets), json!({ "snippets": [{ "id": "abcd", "name": "qa", "text": "!npm test" }] }));
     }
 
     #[test]

@@ -62,33 +62,42 @@ fn lost(app: &Snowkite) -> El {
 /// server keeps them under.
 pub fn user_pictures(app: &Snowkite, key: &str, session: &str, images: &[String]) -> El {
     let c = &app.look.theme.colors;
-    let words = &t().session.feed;
     row().key(key.to_owned()).w_full().flex_wrap().justify_end().gap(sizes::SPACE_1).children(images.iter().enumerate().map(|(index, name)| {
-        let path = attachment(session, name);
-        let key = format!("{key}-{index}");
-        let viewed = Viewed {
-            source: Source::Server(path.clone()),
-            name: words.image_alt.to_owned(),
-            kind: Kind::Picture,
-            caption: String::new(),
-            original: Original::Itself,
-            back: key.clone(),
-        };
-        el().key(key)
-            .role("button")
-            .label(words.image_title)
-            .help(words.image_title)
-            .focusable(true)
-            .cursor(Cursor::ZoomIn)
+        user_picture(app, format!("{key}-{index}"), session, name, SurfaceFit::Fill)
             .size(122.0, 82.0)
             .clip_rounded(sizes::RADIUS_SM)
             .radius(sizes::RADIUS_SM)
             .border(1.0, c.line)
             .hover_border(c.accent)
             .focus_ring(2.0, 1.0, c.focus)
-            .on_press(move |app: &mut Snowkite, tx: &mut Tx| open(app, viewed.clone(), tx))
-            .children(picture(app, &path, words.image_alt, SurfaceFit::Fill))
     }))
+}
+
+/// One of them could not be had.
+pub fn user_picture_lost(app: &Snowkite, session: &str, name: &str) -> bool {
+    matches!(app.media.pictures.borrow_mut().get(app, &attachment(session, name)), Shown::Failed)
+}
+
+/// One of them, in the size its caller gives.
+pub fn user_picture(app: &Snowkite, key: String, session: &str, name: &str, fit: SurfaceFit) -> El {
+    let words = &t().session.feed;
+    let path = attachment(session, name);
+    let viewed = Viewed {
+        source: Source::Server(path.clone()),
+        name: words.image_alt.to_owned(),
+        kind: Kind::Picture,
+        caption: String::new(),
+        original: Original::Itself,
+        back: key.clone(),
+    };
+    el().key(key)
+        .role("button")
+        .label(words.image_title)
+        .help(words.image_title)
+        .focusable(true)
+        .cursor(Cursor::ZoomIn)
+        .on_press(move |app: &mut Snowkite, tx: &mut Tx| open(app, viewed.clone(), tx))
+        .children(picture(app, &path, words.image_alt, fit))
 }
 
 /// Pictures an agent made, sent by a session.

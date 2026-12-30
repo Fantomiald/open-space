@@ -25,7 +25,6 @@ export interface CacheView {
   context: number;
   /** the share read from the cache, 0 to 1: by the last request, by all the session's */
   hit: number;
-  totalHit: number;
   /** what the next message costs in dollars, while the cache lasts and once it expired */
   warm: number;
   cold: number;
@@ -55,7 +54,7 @@ export function cacheView(cache: SessionCache | undefined, now: number, prefs: C
   const { warm, cold } = nextCost(last, ttl);
   return {
     last, ttl, assumed: prefs.cacheTtl === 'auto' && !last.ttl, expiresAt: ends, remainingMs, left, phase,
-    context: contextOf(last), hit: hitRate(last), totalHit: hitRate(cache.totals),
+    context: contextOf(last), hit: hitRate(last),
     warm, cold, times: warm > 0 ? Math.round(cold / warm) : 0, costly: cold > 0 && cold >= prefs.cacheCostLimit,
     leadMs: leadOf(prefs.cacheLead, ttl),
   };

@@ -6,6 +6,9 @@ import { useNow } from '../lib/useNow.ts';
 import { AgentIcon, ChevronDownIcon, CompactIcon, FailedIcon, FileTextIcon, GlobeIcon, McpIcon, NewFileIcon, PauseIcon, PeerIcon, PencilIcon, PlanIcon, QuestionIcon, ReadyIcon, RevealIcon, SearchIcon, SendIcon, StartingIcon, TerminalIcon, ToolIcon } from './Icons.tsx';
 import type { Viewed } from './Viewer.tsx';
 import { Prose } from './Prose.tsx';
+import { ElementCard } from './ElementCard.tsx';
+import { apart } from '../state/elements.ts';
+import { fileUrl } from '../state/machines.ts';
 import { MessageButtons, type ThreadMessages, TurnButtons } from './MessageLayer.tsx';
 import { lastTurnOf } from '../state/message-points.ts';
 import { ForkedLine, RewoundLine } from './RewindDialog.tsx';
@@ -121,15 +124,30 @@ const Item = memo(function Item({ item, sessionId, speaker, last, openAgent, onV
       return item.call.diff ? <DiffBlock diff={item.call.diff} /> : null;
     case 'action':
       return <ActionBlock call={item.call} sessionId={sessionId} onView={onView} />;
-    case 'user':
+    case 'user': {
+      const { elements, words } = apart(item.text);
+      const others = item.images.filter((_, at) => !elements.some(({ picture }) => picture === at));
       return (
         <li className="cp-feed__item" data-kind="user" {...mark}>
           <span className="cp-feed__who">{t.session.feed.you}<Stamp at={item.at} /></span>
-          <UserFiles images={item.images} files={item.files} sessionId={sessionId} onView={onView} />
+          <UserFiles images={others} files={item.files} sessionId={sessionId} onView={onView} />
           <MessageButtons id={item.id} />
-          {item.text && <Prose className="cp-feed__text" text={item.text} paths />}
+          {elements.length > 0
+            ? (
+              <div className="cp-feed__text">
+                <ul className="cp-quotes" aria-label={t.session.message.element}>
+                  {elements.map(({ label, picture }) => {
+                    const name = picture === undefined ? undefined : item.images[picture];
+                    return <ElementCard key={`${label} ${name}`} label={label} src={name && fileUrl(sessionId, `/attachments/${name}`)} onView={onView} />;
+                  })}
+                </ul>
+                {words && <Prose className="" text={words} paths />}
+              </div>
+            )
+            : words && <Prose className="cp-feed__text" text={words} paths />}
         </li>
       );
+    }
     case 'assistant':
       return (
         <li className="cp-feed__item" data-kind="assistant" data-named={item.author ? 'true' : undefined} {...mark}>

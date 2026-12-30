@@ -128,7 +128,7 @@ fn quitting_and_updating_are_found_on_the_computer_alone() {
 }
 
 /// Rows a search leads to, each in its section.
-const NEW: [(&str, SettingsSection); 34] = [
+const NEW: [(&str, SettingsSection); 33] = [
     ("sessionLayout", Office),
     ("tabsBySection", Office),
     ("quietTabs", Office),
@@ -159,7 +159,6 @@ const NEW: [(&str, SettingsSection); 34] = [
     ("cleanCaches", SettingsSection::Worktrees),
     ("cleanWorktreesDays", SettingsSection::Worktrees),
     ("projectScripts", SettingsSection::Worktrees),
-    ("snippets", SettingsSection::Snippets),
     ("autoUpdate", About),
     ("checkup", About),
     ("tailscaleTrust", Devices),
@@ -230,7 +229,6 @@ fn the_new_rows_are_found_by_their_words_in_both_languages() {
                 "caches",
                 "finished worktrees",
                 "scripts",
-                "saved prompts",
                 "automatic updates",
                 "tools",
                 "tailscale",
@@ -269,7 +267,6 @@ fn the_new_rows_are_found_by_their_words_in_both_languages() {
                 "caches",
                 "worktrees finis",
                 "scripts",
-                "prompts enregistrés",
                 "mises à jour automatiques",
                 "outils",
                 "tailscale",

@@ -433,7 +433,7 @@ pub struct SeenFolder {
 
 // ── The bar and the keyboard ────────────────────────────────────────────────
 
-words! { enum RailShortcutKind { Pipeline = "pipeline", Trigger = "trigger", Command = "command", Snippet = "snippet", Session = "session" } }
+words! { enum RailShortcutKind { Pipeline = "pipeline", Trigger = "trigger", Command = "command", Session = "session" } }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RailShortcut {
@@ -505,14 +505,8 @@ pub struct DevServer {
     pub session_id: String,
     pub port: Num,
     pub name: String,
-}
-
-/// A prompt or a terminal command ("!…") kept under a name.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Snippet {
-    pub id: String,
-    pub name: String,
-    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<String>,
 }
 
 /// `AppPreferences` is part of [`Preferences`].
@@ -627,7 +621,6 @@ preferences! {
         clean_caches: bool,
         // by the path of each repository's main checkout
         project_scripts: Record<ProjectScripts>,
-        snippets: Vec<Snippet>,
     }
     optional {
         terminal: TerminalKind,

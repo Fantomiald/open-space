@@ -19,9 +19,8 @@ describe('the settings of the app', () => {
     for (const folder of ['/', '~', '/Users', 'worktrees', '~/a/../..', '/a/./b']) assert.ok(!isWorktreesFolder(folder), folder);
   });
 
-  it('keeps scripts by full path and prompts by id, once each', () => {
+  it('keeps scripts by full path', () => {
     assert.deepEqual(parseAppPreferences({ projectScripts: { '/code/a': { setup: 'npm ci' }, relative: { setup: 'x' }, '/code/b': 'x' } }).projectScripts, { '/code/a': { setup: 'npm ci', archive: '' } });
-    assert.deepEqual(parseAppPreferences({ snippets: [{ id: 'abcd', name: 'qa', text: '!npm test' }, { id: 'abcd', name: 'again', text: '' }, { id: '../x', name: 'x', text: 'x' }] }).snippets, [{ id: 'abcd', name: 'qa', text: '!npm test' }]);
   });
 
   it('tells only the news the user wants', () => {

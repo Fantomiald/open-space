@@ -105,6 +105,7 @@
 .cp-head-button > b[data-part='added'] { color: var(--tone-reply); }
 .cp-head-button > b[data-part='removed'] { color: var(--tone-error); }
 .cp-head-menu { flex: none; display: flex; }
+.cp-head-menu__title { margin: 0; padding: var(--space-1) var(--space-2); font-size: var(--text-2xs); font-weight: var(--weight-medium); color: var(--color-text-muted); }
 .cp-detail__status { flex: none; order: 1; display: flex; align-items: center; gap: 0.125rem; margin-left: auto; }
 .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail .cp-detail__title > .cp-detail__status + .cp-detail__controls.cp-detail__controls.cp-detail__controls { margin-left: 0; }
 .cp-plan-strip__steps { display: grid; gap: 0.5rem; margin: 0; padding: 0.25rem 0 0.375rem; max-height: 9rem; overflow-y: auto; color: var(--color-text); font-size: var(--text-xs); line-height: 1.4; list-style: none; }

@@ -31,12 +31,10 @@ pub const SCROLLER: &str = "settings-page";
 
 /// The menu, by group.
 const MENU: [(Option<&str>, &[SettingsSection]); 5] = {
-    use SettingsSection::{
-        About, Accounts, Browser, Claude, Connections, Devices, Folders, General, Git, Keys, Logs, Office, Sessions, Shortcuts, Snippets, Tags, Usage, Worktrees,
-    };
+    use SettingsSection::{About, Accounts, Browser, Claude, Connections, Devices, Folders, General, Git, Keys, Logs, Office, Sessions, Shortcuts, Tags, Usage, Worktrees};
     [
         (None, &[General, Office, Shortcuts]),
-        (Some("agents"), &[Sessions, Claude, Browser, Snippets, Tags]),
+        (Some("agents"), &[Sessions, Claude, Browser, Tags]),
         (Some("code"), &[Folders, Worktrees, Git]),
         (Some("access"), &[Accounts, Keys, Devices, Connections]),
         (Some("follow"), &[Usage, Logs, About]),
@@ -77,7 +75,6 @@ fn layout(section: SettingsSection) -> &'static [(&'static str, &'static [&'stat
             ("cache", &["cacheTimer", "cacheTtl", "cacheLead", "cacheCostLimit", "cacheCostStyle"]),
         ],
         S::Browser => &[("browser", &["accountsBrowser", "keptSites", "autoPip", "agentCursor"]), ("computer", COMPUTER)],
-        S::Snippets => &[("snippets", &["snippets"])],
         S::Tags => &[("rules", &["tagRules"]), ("yourTags", &["savedTags"]), ("autoTag", &["autoTag", "autoTagFallback", "autoTagRule", "sectionsByTag"])],
         S::Folders => &[("places", &["roots", "defaultFolder"]), ("files", &["journalFolder"])],
         S::Worktrees => &[("creation", &["isolate", "branchPrefix", "worktreesFolder"]), ("scripts", &["projectScripts"]), ("cleanup", &["cleanCaches", "cleanWorktreesDays"])],
@@ -144,7 +141,6 @@ fn icon_of(section: SettingsSection) -> El {
         S::Logs => icons::logs(),
         S::About => icons::info(),
         S::Browser => icons::globe(),
-        S::Snippets => icons::notes(),
         S::Worktrees => icons::folder_open(),
     }
 }

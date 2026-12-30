@@ -10,7 +10,7 @@ use std::time::Duration;
 use rune::{Align, Cursor, Cx, El, ScrollSpec, Shadow, Side, TextStyle, Tx, col, el, row, text};
 use snowkite_core::help::format::folder_name;
 use snowkite_core::help::platform::{modifier, option};
-use snowkite_core::protocol::{ClientMessage, SlashCommand, Snippet, ToolKind, ToolStatus};
+use snowkite_core::protocol::{ClientMessage, SlashCommand, ToolKind, ToolStatus};
 use snowkite_core::rules::file_mentions::{find_path_mentions, folder_of_path, path_mention, rank_paths};
 use snowkite_core::rules::js;
 use snowkite_core::rules::mentions::{Named, Names, mention_at, mention_names};
@@ -24,7 +24,6 @@ use snowkite_core::state::store::drafts::LAUNCHER_DRAFT;
 use snowkite_core::state::teams::agents::agent_name;
 use snowkite_core::state::thread::commands::{command_at, command_suggestions, session_commands, typed_name, with_own_commands};
 use snowkite_core::state::thread::path_mentions::{PathScope, scope_key};
-use snowkite_core::state::thread::snippets::{first_line, snippets_for};
 use snowkite_core::state::tools::in_language;
 use snowkite_core::words::t;
 
@@ -289,8 +288,6 @@ enum Picture {
     Tool(String),
     File,
     Folder,
-    /// a saved prompt
-    Saved,
 }
 
 /// What is being typed, in UTF-16 units, and what it may become.
@@ -339,9 +336,7 @@ fn offer(app: &Snowkite, id: &str) -> Option<Offer> {
         }
         lines
     } else {
-        let mut lines = saved(app, id, start, &typed);
-        lines.extend(commands(app, &field, &typed, MOST - lines.len()));
-        lines
+        commands(app, &field, &typed, MOST)
     };
     (!lines.is_empty()).then_some(Offer { start, end, typed, lines })
 }
@@ -429,23 +424,6 @@ fn search_keys(app: &Snowkite) -> String {
     resolve_shortcuts(&own).get("search").map(|combo| combo_keys(combo, &names).join(if mac { "" } else { "+" })).unwrap_or_default()
 }
 
-/// The saved prompts, a terminal command only in the box of a session that runs one.
-fn saved(app: &Snowkite, id: &str, start: usize, typed: &str) -> Vec<Line> {
-    let kept = app.state.store.preferences().and_then(|preferences| preferences.snippets.as_deref()).unwrap_or_default();
-    let shell = session(app, id).is_some_and(|session| can(&app.state.store, "shell", session.machine.as_deref()));
-    let line = |snippet: &Snippet| Line {
-        label: snippet.name.clone(),
-        aside: None,
-        hint: None,
-        description: Some(first_line(snippet)).filter(|line| !line.is_empty()),
-        insert: snippet.text.clone(),
-        caret: js::len(&snippet.text),
-        whole: String::new(),
-        picture: Picture::Saved,
-    };
-    snippets_for(kept, typed, start == 0, shell).into_iter().map(line).collect()
-}
-
 fn commands(app: &Snowkite, field: &Field, typed: &str, room: usize) -> Vec<Line> {
     let (machine, provider) = (field.machine.as_deref(), field.provider.as_deref());
     let theirs: &[SlashCommand] = &field.theirs;
@@ -495,8 +473,8 @@ fn complete(app: &mut Snowkite, id: &str, at: usize, tx: &mut Tx) {
         _ => &mut app.message_box.draft(id).edit,
     };
     let (from, mut to) = (js::byte_at(&edit.text, start), js::byte_at(&edit.text, end));
-    // the space it brings, or a prompt, takes the place of the one already there
-    if (line.insert.ends_with(' ') || matches!(line.picture, Picture::Saved)) && edit.text[to..].starts_with(' ') {
+    // the space it brings takes the place of the one already there
+    if line.insert.ends_with(' ') && edit.text[to..].starts_with(' ') {
         to += 1;
     }
     edit.set_selection(from, to);
@@ -629,7 +607,6 @@ pub(super) fn list(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
             Picture::Tool(logo) => Some(tool_tile(logo, theme)),
             Picture::File => Some(icons::sized(icons::file(), sizes::ICON_SM).color(c.text_muted)),
             Picture::Folder => Some(icons::sized(icons::folder(), sizes::ICON_SM).color(c.text_muted)),
-            Picture::Saved => Some(icons::sized(icons::notes(), sizes::ICON_SM).color(c.text_muted)),
         };
         let gap = if matches!(line.picture, Picture::Session(_) | Picture::Tool(_)) { 12.0 } else { 8.0 };
         let mut said = vec![line.label.as_str()];
