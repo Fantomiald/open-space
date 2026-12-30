@@ -160,9 +160,7 @@ impl Field {
             body = body.opacity(0.4);
         }
         let lit = if self.error.is_some() { c.error } else { c.accent };
-        // its edge lights up, with a halo round it
-        let body = body.focus_within_ring(1.0, -1.0, lit.alpha(0.6));
-        let body = col().key(format!("{}-box", self.key)).w_full().shrink().radius(sizes::RADIUS_MD).focus_within_ring(3.0, 0.0, lit.alpha(0.14)).child(body);
+        let body = super::field_focus(body, lit).key(format!("{}-box", self.key)).shrink();
         match self.error {
             None => body,
             Some(why) => {

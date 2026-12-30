@@ -53,7 +53,7 @@ import { markStarred } from './StarPrompt.tsx';
 import { IntroReplay } from './Intro.tsx';
 import { SavedTags } from './SavedTags.tsx';
 import { ProjectScripts } from './ProjectScripts.tsx';
-import { AboutHero, AboutPrograms, AgentsCheckup, CheckAgain, ToolsCheckup } from './Checkup.tsx';
+import { AboutHero, AboutMore, AboutPrograms, AgentsCheckup, ToolsCheckup } from './Checkup.tsx';
 import { MERGE_METHODS } from '../../shared/git.ts';
 import { TAG_FALLBACKS } from '../../shared/tags.ts';
 
@@ -870,14 +870,14 @@ function SettingsEditor() {
         <div className="cp-prefs__card">{rows.map(row)}</div>
       </section>
     ));
-    if (shown === 'about') return <><AboutHero onNews={showNews} onIntro={() => setReplaying(true)} onStar={markStarred} />{replaying && <IntroReplay onDone={() => setReplaying(false)} />}<AboutPrograms />{groups}</>;
+    if (shown === 'about') return <><AboutHero />{replaying && <IntroReplay onDone={() => setReplaying(false)} />}<AboutPrograms />{groups}<AboutMore onNews={showNews} onIntro={() => setReplaying(true)} onStar={markStarred} /></>;
     if (shown === 'accounts') return <><AccountsPanel />{groups}</>;
     if (limited) return groups;
     if (shown === 'connections') return <><MessengersGroup />{groups}<AccessGroup /></>;
     return shown === 'git' ? <>{groups}<ForgesGroup /></> : groups;
   };
 
-  const head = (shown: SettingsSection) => (shown === 'accounts' && !limited ? <button type="button" className="cp-button" data-variant="primary" onClick={() => setAdding(true)}><PlusIcon />{t.common.accounts.add}</button> : shown === 'about' && !limited ? <CheckAgain /> : shown === 'logs' ? <LogsTools /> : null);
+  const head = (shown: SettingsSection) => (shown === 'accounts' && !limited ? <button type="button" className="cp-button" data-variant="primary" onClick={() => setAdding(true)}><PlusIcon />{t.common.accounts.add}</button> : shown === 'logs' ? <LogsTools /> : null);
   const navigate = (next: SettingsSection) => { goTo(next); setStep('section'); };
   const searching = !!matches;
   const rows = words.rows;

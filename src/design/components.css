@@ -2618,7 +2618,7 @@ a.cp-artifact__title:hover { text-decoration: underline; }
 }
 /* the scope's select drawn by hand, as a chip's: its chevron on the middle of the text */
 .cp-secrets__scope { position: relative; display: flex; min-width: 0; }
-.cp-secrets__scope select { appearance: none; width: 100%; padding-right: calc(var(--space-3) + 0.875rem); border-radius: 999px; font-size: var(--text-sm); cursor: pointer; }
+.cp-secrets__scope select { appearance: none; width: 100%; padding-right: calc(var(--space-3) + 0.875rem); border-radius: var(--radius-md); font-size: var(--text-sm); cursor: pointer; }
 .cp-secrets__scope::after {
   content: ''; position: absolute; right: var(--space-3); top: 50%; width: 0.4rem; height: 0.4rem; pointer-events: none;
   border-right: 1.5px solid var(--color-text-muted); border-bottom: 1.5px solid var(--color-text-muted); transform: translateY(-70%) rotate(45deg);

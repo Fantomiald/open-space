@@ -62,7 +62,6 @@ pub struct Tags {
     editing: Option<Editing>,
     template: Option<Template>,
     /// what is asked before it is deleted: a rule by its id, or the status
-    asking: Option<String>,
     /// the list that is open, by its key
     open: Option<String>,
     /// how many sessions each rule touches, by its id: counted again once a rule or a session changed

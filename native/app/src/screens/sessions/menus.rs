@@ -12,6 +12,7 @@ use super::{actions, agents_shown, keep, new_section, new_session, new_session_i
 use crate::screens::menus::{Item, MenuItems, list_menu_items};
 use crate::screens::pipelines::room;
 use crate::screens::shared::marks::can_set;
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::sizes;
 use crate::{Snowkite, icons};
 
@@ -55,11 +56,16 @@ pub fn section_menu(app: &Snowkite, id: &str) -> MenuItems {
     let rest = act(words.rest_all, "rest", icons::rest(), |app, id, tx| rest_all(app, &format!("section:{id}"), tx));
     menu = menu.item(rest.help(words.rest_all_title).disabled(count == 0));
     if edits {
-        let remove = act(words.remove_section, "remove", icons::remove(), |app, id, tx| {
-            let current = sections(app);
-            send_sections(app, &current, remove_section(&current, id), tx);
-        });
-        menu = menu.item(remove.help(words.remove_section_title).danger(true));
+        let gone = id.to_owned();
+        let remove = {
+            let asks = &t().common.sure;
+            let ask = Ask::new((asks.delete)(&current.sections[at].name), asks.delete_yes).said(words.remove_section_title);
+            sure::row("section-remove", words.remove_section, ask, move |app, tx| {
+                let current = sections(app);
+                send_sections(app, &current, remove_section(&current, &gone), tx);
+            })
+        };
+        menu = menu.item(remove);
     }
     menu
 }

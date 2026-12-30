@@ -515,14 +515,14 @@ fn a_fix_is_read_then_leaves_with_two_answers_and_one_left_out() {
 }
 
 #[test]
-fn a_fix_is_undone_at_the_second_press_and_stopped_while_it_is_written() {
+fn a_fix_is_undone_once_confirmed_and_stopped_while_it_is_written() {
     let threads = || json!({ "threads": [thread("T1", json!({}))] });
     let mut bench = Bench::on(threads(), fix("ready", json!({ "commits": [], "replies": {} })));
     bench.shows(t().git.fix.reply_only);
     bench.click("pr-undo-fix");
     assert!(bench.acted().is_empty());
-    bench.shows(t().git.fix.undo_again);
-    bench.click("pr-undo-fix");
+    bench.shows(t().common.sure.fix_text);
+    bench.click("sure-yes");
     let act = bench.act();
     assert_eq!(act["action"], json!({ "kind": "cancelFix" }));
     bench.done(&act, json!({ "ok": true }));
@@ -610,12 +610,12 @@ fn the_merge_asks_before_it_acts_and_says_when_it_was_refused() {
     bench.write("pr-merge-title", "Export (#7)");
     bench.click("git-main");
     assert!(bench.acted().is_empty());
-    bench.shows(words.merge_again);
-    bench.now += 5.1;
-    bench.draw();
-    bench.hides(words.merge_again);
+    bench.shows(&(words.merge_question)(7.0));
+    bench.press(Key::Escape, Mods::default());
+    bench.hides(&(words.merge_question)(7.0));
+    assert!(bench.acted().is_empty());
     bench.click("git-main");
-    bench.press(Key::Enter, Mods { cmd: true, ..Mods::default() });
+    bench.click("sure-yes");
     let act = bench.act();
     assert_eq!(act["action"], json!({ "kind": "merge", "method": "squash", "headSha": "h1", "title": "Export (#7)", "body": "As CSV." }));
     bench.click("git-main");
@@ -629,16 +629,14 @@ fn the_merge_asks_before_it_acts_and_says_when_it_was_refused() {
 }
 
 #[test]
-fn a_new_commit_or_another_way_asks_again_before_it_merges() {
+fn what_is_merged_is_what_was_asked_about_whatever_came_since() {
     let mut bench = Bench::on(json!({}), json!({}));
     bench.click("git-main");
-    bench.shows(t().git.pr.merge_again);
-    bench.reads_pr(json!({ "headSha": "h2" }), json!({}));
-    bench.click("git-main");
-    assert!(bench.acted().is_empty(), "it is not what was confirmed");
+    bench.shows(&(t().git.pr.merge_question)(7.0));
     bench.reads_pr(json!({ "headSha": "h2" }), json!({ "method": "rebase" }));
-    bench.click("git-main");
-    assert!(bench.acted().is_empty());
+    bench.click("sure-yes");
+    let act = bench.act();
+    assert_eq!((&act["action"]["headSha"], &act["action"]["method"]), (&json!("h1"), &json!("squash")), "the forge refuses the commit that is not the last");
 }
 
 #[test]
@@ -655,7 +653,7 @@ fn the_way_it_merges_is_chosen_among_those_allowed() {
     bench.reads_pr(json!({}), json!({ "method": "rebase" }));
     bench.shows(words.keeps_messages);
     bench.click("git-main");
-    bench.click("git-main");
+    bench.click("sure-yes");
     assert_eq!(bench.act()["action"], json!({ "kind": "merge", "method": "rebase", "headSha": "h1" }));
     // the one of the settings when the repository allows it, else its own
     bench.reads_pr(json!({ "methods": ["merge", "squash"] }), json!({}));

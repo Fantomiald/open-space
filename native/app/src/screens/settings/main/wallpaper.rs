@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
-use rune::{Cursor, El, FileDialogOptions, LineCap, Shape, SurfaceFit, Tx, canvas_with, col, el, row, text};
+use rune::{El, FileDialogOptions, LineCap, Shape, SurfaceFit, Tx, canvas_with, col, el, row, text};
 use rune_kit::headless;
 use snowkite_core::protocol::{Preferences, SavedWallpaper};
 use snowkite_core::rules::wallpapers::{FIRST_OPACITY, MAX_WALLPAPER_BYTES, MAX_WALLPAPERS, WALLPAPERS, is_built_in_wallpaper, wallpaper_name, wallpaper_path};
@@ -11,8 +11,10 @@ use snowkite_core::words::t;
 
 use super::Page;
 use super::style::restyle;
-use crate::kit::{Slider, digits, ring};
+use crate::kit::tiles::{self, Beside};
+use crate::kit::{Slider, Tile, Tone, digits, icon_button};
 use crate::screens::shared::media::picture;
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::{sizes, wallpaper::is_picture};
 use crate::{Snowkite, icons};
 
@@ -97,29 +99,16 @@ pub fn poll(app: &mut Snowkite, tx: &mut Tx) -> bool {
     true
 }
 
-fn named(name: &str, on: bool, page: &Page) -> El {
-    let c = &page.theme.colors;
-    text(name.to_owned()).font(sizes::LABEL).color(if on { c.text } else { c.text_muted }).group_color(c.text).truncate().w_full().a11y_hidden()
-}
-
-fn framed(inside: Option<El>, on: bool, page: &Page) -> El {
-    let c = &page.theme.colors;
-    let radius = sizes::RADIUS_MD;
-    let frame = el().w_full().h(HIGH).radius(radius).clip_rounded(radius).fill(c.tint_1).children(inside);
-    if on { frame.border(2.0, c.accent) } else { frame.border(1.0, c.tint_4).hover_border(c.line) }
-}
-
 pub fn view(page: &Page, room: f32) -> El {
     let (app, theme, now) = (page.app, page.theme, page.now);
     let c = &theme.colors;
     let words = &t().settings.prefs.rows.wallpaper;
-    let columns = ((room + 8.0) / 112.0).floor().max(2.0);
-    let width = ((room + 8.0) / columns - 8.0).floor();
+    let size = (tiles::width(room, tiles::LEAST), HIGH);
     let own = now.wallpapers.as_deref().unwrap_or_default();
     let version = now.wallpaper_version.as_ref().map(|version| version.as_str()).unwrap_or_default();
     let on = chosen(now);
 
-    let ink = c.text_muted;
+    let ink = c.tint_4;
     let slash = canvas_with(move |[wide, high], _| Shape::new().stroke_with([[0.0, 0.0], [wide, high]], false, 1.0, LineCap::Butt, ink)).w_full().h_full();
     let mut offered: Vec<(String, String, El)> = vec![(String::new(), words.none.to_owned(), slash)];
     let shipped = WALLPAPERS.iter().map(|id| ((*id).to_owned(), words.names.get(id).unwrap_or(id).to_owned()));
@@ -130,24 +119,21 @@ pub fn view(page: &Page, room: f32) -> El {
     }
     let at = offered.iter().position(|(id, ..)| id == on);
     let items = offered.into_iter().enumerate().map(|(place, (id, name, shown))| {
-        let body = col().key(format!("wallpaper-{}", if id.is_empty() { "none" } else { &id })).w(width).gap(6.0).radius(sizes::RADIUS_MD).hover_group().cursor(Cursor::Pointer);
-        let body = body.child(framed(Some(shown), at == Some(place), page)).child(named(&name, at == Some(place), page));
-        headless::RadioItem::new(id, name).visual(ring(body, theme))
+        let key = format!("wallpaper-{}", if id.is_empty() { "none" } else { &id });
+        let beside = if own.iter().any(|each| each.id == id) { Beside::Icon } else { Beside::Nothing };
+        Tile::new(key, name.clone(), size).on(at == Some(place)).beside(beside).picture([shown]).choice(id, name, theme)
     });
     let pick = |app: &mut Snowkite, _: usize, id: &str, tx: &mut Tx| {
         let id = id.to_owned();
         restyle(app, tx, |now| choose(now, id));
     };
     let group = headless::RadioGroup::new("wallpaper-choices").label(words.title).no_focus_follows().selected_opt(at).items(items);
-    let mut group = group.on_select_tx(pick).container(row().w_full().flex_wrap().gaps(12.0, 8.0)).build();
+    let mut group = group.on_select_tx(pick).container(tiles::container()).build();
 
     let state = &app.settings.wallpaper;
     if own.len() < MAX_WALLPAPERS {
         let busy = state.coming.is_some();
-        let plus = row().w_full().h_full().center().child(icons::sized(icons::plus(), sizes::ICON_MD).color(c.text_muted));
-        let body = col().key("wallpaper-add").w(width).gap(6.0).radius(sizes::RADIUS_MD).hover_group().help(words.add_hint).child(framed(Some(plus), false, page));
-        let body = body.child(named(if busy { words.sending } else { words.add }, false, page));
-        let body = if busy { body.opacity(0.6) } else { body.cursor(Cursor::Pointer) };
+        let tile = Tile::new("wallpaper-add", if busy { words.sending } else { words.add }, size).faint(busy).help(Some(words.add_hint)).icon(icons::plus(), theme);
         let open = |_: &mut Snowkite, tx: &mut Tx| {
             tx.open_file(FileDialogOptions::default(), |app: &mut Snowkite, chosen, tx| match chosen {
                 Ok(Some(path)) => add(app, path),
@@ -155,7 +141,7 @@ pub fn view(page: &Page, room: f32) -> El {
                 Err(error) => app.warn(&error.to_string(), tx),
             });
         };
-        group = group.child(headless::Button::new(ring(body, theme)).label(words.add_hint).disabled(busy).on_press(open).build());
+        group = group.child(tile.button(theme).label(words.add_hint).on_press(open).build());
     }
     let group = if state.over { group.box_shadow(rune::Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 6.0, color: c.accent_soft, inset: false }) } else { group };
     let group = group.radius(sizes::RADIUS_MD).on_drop_hover(|app: &mut Snowkite, over, _: &mut Tx| app.settings.wallpaper.over = over).on_drop_files(
@@ -166,13 +152,16 @@ pub fn view(page: &Page, room: f32) -> El {
             }
         },
     );
-    let taken = own.iter().find(|each| each.id == on).filter(|each| !is_built_in_wallpaper(&each.id)).map(|each| {
+    let bins = own.iter().enumerate().filter(|(_, each)| !is_built_in_wallpaper(&each.id)).map(|(rank, each)| {
         let (id, name) = (each.id.clone(), if each.name.is_empty() { words.yours } else { &each.name });
-        let press = move |app: &mut Snowkite, tx: &mut Tx| remove(app, &id, tx);
-        crate::kit::Button::new("wallpaper-remove", (words.remove)(name)).small().icon(icons::remove()).on_press(press).build(theme)
+        let bin = icon_button(format!("wallpaper-remove-{id}"), (words.remove)(name), icons::remove()).small().tone(Tone::Danger);
+        let asks = &t().common.sure;
+        let bin = sure::button(bin, Ask::new((asks.remove)(name), asks.remove_yes).said(asks.picture), move |app, tx| remove(app, &id, tx), theme);
+        tiles::action(1 + WALLPAPERS.len() + rank, room, size, bin)
     });
+    let group = col().w_full().child(group).children(bins.collect::<Vec<_>>());
     let failed = state.failed.then(|| text(words.unreadable).key("wallpaper-trouble").role("alert").font(sizes::SMALL).color(c.error).wrap().w_full());
-    col().w_full().gap(12.0).child(group).children(taken.map(|taken| row().child(taken))).children(failed)
+    col().w_full().gap(12.0).child(group).children(failed)
 }
 
 pub fn opacity(page: &Page) -> El {

@@ -4,8 +4,9 @@ import { FIRST_OPACITY, isBuiltInWallpaper, MAX_WALLPAPERS, WALLPAPERS, WALLPAPE
 import { t } from '../i18n/index.ts';
 import { isLight, themeOf } from '../design/themes.ts';
 import { lookOf, sendWallpaper, useWallpaper } from '../state/wallpaper.ts';
-import { CloseIcon, PlusIcon } from './Icons.tsx';
+import { PlusIcon } from './Icons.tsx';
 import { Choice, Row } from './PrefsRow.tsx';
+import { SureButton } from './Sure.tsx';
 
 interface Props { draft: Preferences; change: (changes: Partial<Preferences>) => void; flash?: boolean }
 
@@ -41,12 +42,12 @@ export function WallpaperRow({ draft, change, flash }: Props) {
           <span className="cp-style-option__name">{words.none}</span>
         </button>
         {offered.map(({ id, name }) => (
-          <div key={id} className="cp-wall-option">
+          <div key={id} className="cp-wall-option" data-own={isBuiltInWallpaper(id) ? undefined : true}>
             <button type="button" role="radio" aria-checked={chosen === id} className="cp-style-option" onClick={() => change(choose(id))}>
               <span className="cp-style-preview cp-wall" style={{ backgroundImage: `url("${wallpaperPath(id, version, dark, true)}")` }} />
               <span className="cp-style-option__name"><span>{name || words.yours}</span></span>
             </button>
-            {!isBuiltInWallpaper(id) && <button type="button" className="cp-wall-option__remove" aria-label={words.remove(name || words.yours)} title={words.removeShort} onClick={() => remove(id)}><CloseIcon /></button>}
+            {!isBuiltInWallpaper(id) && <SureButton bare small className="cp-tile__action" label={words.remove(name || words.yours)} ask={{ title: t.common.sure.remove(name || words.yours), said: t.common.sure.picture, yes: t.common.sure.removeYes, act: () => remove(id) }} />}
           </div>
         ))}
         {own.length < MAX_WALLPAPERS && (

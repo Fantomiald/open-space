@@ -115,7 +115,7 @@ impl Editing {
 /// Opens a rule, in place of whatever was being written.
 pub fn open(app: &mut Snowkite, editing: Editing, tx: &mut Tx) {
     app.tags.editing = Some(editing);
-    (app.tags.open, app.tags.asking, app.tags.template) = (None, None, None);
+    (app.tags.open, app.tags.template) = (None, None);
     // Escape and Tab are the editor's from the start
     tx.focus_when_shown("rule-when-0-trigger", false);
 }
@@ -276,7 +276,7 @@ fn repos(page: &Page, at: usize, condition: &Condition, chosen: &[String]) -> El
     let add = Button::new(format!("rule-repo-{at}-add"), words.add).disabled(js::trim(&condition.other.text).is_empty()).on_press(add).build(theme);
     let other = row().w_full().px(8.0).pt(6.0).pb(8.0).gap(6.0).items_center().child(row().grow(1.0).min_w(0.0).child(other)).child(add);
     let list = col().key(format!("rule-repo-{at}-list")).w_full().max_h(200.0).padding(4.0).scroll(ScrollSpec::default()).children(list);
-    let body = col().w_full().radius(sizes::RADIUS_MD).fill(c.work).border(1.0, c.line).focus_within_ring(1.0, -1.0, c.accent.alpha(0.6));
+    let body = crate::kit::field_focus(col().w_full().radius(sizes::RADIUS_MD).fill(c.work).border(1.0, c.line), c.accent);
     body.child(search).child(line(theme)).child(list).child(line(theme)).child(other)
 }
 

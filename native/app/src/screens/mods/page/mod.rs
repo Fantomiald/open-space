@@ -46,8 +46,6 @@ pub struct ModsPage {
     /// the mod the pointer is on, and the one that has the keyboard: their controls show
     pointed: Option<String>,
     focused: Option<String>,
-    /// the mod whose end waits for a second press
-    sure: Option<String>,
     /// the tools were asked for, to name the account of each mod
     asked: bool,
     /// the second last drawn
@@ -80,17 +78,7 @@ fn request(app: &mut Snowkite, tx: &mut Tx) {
     }
 }
 
-/// Asks before the mod `id` goes: the button pressed gives its place, and the keyboard, to the one keyed `sure`.
-fn ask(app: &mut Snowkite, id: &str, sure: &str, tx: &mut Tx) {
-    app.mods_page.sure = Some(id.to_owned());
-    tx.focus_when_shown(sure.to_owned(), tx.focus_visible());
-}
-
-fn asked(app: &Snowkite, id: &str) -> bool {
-    app.mods_page.sure.as_deref() == Some(id)
-}
-
-/// The card of a mod: its controls come with the pointer, and what was asked is not any more once it goes elsewhere.
+/// The card of a mod: its controls come with the pointer.
 fn looks_elsewhere(card: El, id: &str) -> El {
     let id = id.to_owned();
     card.on_hover_change(move |app: &mut Snowkite, over, _: &mut Tx| {
@@ -99,10 +87,8 @@ fn looks_elsewhere(card: El, id: &str) -> El {
             page.pointed = Some(id.clone());
             return;
         }
-        for kept in [&mut page.pointed, &mut page.sure] {
-            if kept.as_ref() == Some(&id) {
-                *kept = None;
-            }
+        if page.pointed.as_ref() == Some(&id) {
+            page.pointed = None;
         }
     })
 }

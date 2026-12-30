@@ -13,7 +13,7 @@ use snowkite_core::state::git::places::Tone;
 use snowkite_core::words::{locale, t};
 
 use crate::kit::shown::kbd;
-use crate::kit::{Button, Tone as Kind, digits, icon_button};
+use crate::kit::{Button, Tone as Kind, digits};
 use crate::screens::menus::{Action, Item, MenuItems, menu_under};
 use crate::theme::{Colors, Theme, sizes};
 use crate::{Snowkite, icons};
@@ -353,31 +353,6 @@ impl MainAction {
 /// shows only while the step is open and nobody drives.
 pub fn foot(app: &Snowkite, children: impl IntoIterator<Item = El>) {
     app.git_panel.foot.borrow_mut().extend(children);
-}
-
-/// Done at its second press only, within four seconds and as long as it has the keyboard. `icon`: shown until the first,
-/// in the place of its name.
-pub fn confirm_button(app: &Snowkite, key: String, label: &str, confirm: &str, icon: Option<El>, act: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> El {
-    let theme = &app.look.theme;
-    let asked = app.git_panel.sure.as_ref().is_some_and(|sure| sure.key == key);
-    let button = match icon {
-        _ if asked => Button::new(key.clone(), confirm).tone(Kind::Danger).small(),
-        Some(icon) => icon_button(key.clone(), label, icon).small(),
-        None => Button::new(key.clone(), label).tone(Kind::Quiet).small(),
-    };
-    let left = key.clone();
-    let press = move |app: &mut Snowkite, tx: &mut Tx| {
-        if app.git_panel.sure.take().is_some_and(|sure| sure.key == key) {
-            act(app, tx);
-        } else {
-            app.git_panel.sure = Some(super::Sure { key: key.clone(), until: None });
-        }
-    };
-    button.on_press(press).build(theme).on_focus_change(move |app: &mut Snowkite, on: bool, _: &mut Tx| {
-        if !on && app.git_panel.sure.as_ref().is_some_and(|sure| sure.key == left) {
-            app.git_panel.sure = None;
-        }
-    })
 }
 
 /// Something went wrong, or needs a look: a title, words, the lines a command wrote, and what can be done.

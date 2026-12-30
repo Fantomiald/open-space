@@ -37,7 +37,6 @@ pub struct ToolsPage {
     /// it was there: the panel closes when it is not any more
     seen: bool,
     /// uninstalling was pressed once
-    sure: bool,
     /// the connection whose name is typed
     renaming: Option<(String, TextEdit)>,
     /// whose connection is being chosen
@@ -160,7 +159,7 @@ fn open_panel(app: &mut Snowkite, key: &str) {
 
 fn close_panel(app: &mut Snowkite) {
     let page = &mut app.tools_page;
-    (page.opened, page.seen, page.sure, page.renaming, page.choosing) = (None, false, false, None, None);
+    (page.opened, page.seen, page.renaming, page.choosing) = (None, false, None, None);
     page.logo.forget_trouble();
 }
 

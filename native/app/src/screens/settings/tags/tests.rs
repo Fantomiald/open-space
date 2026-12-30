@@ -290,7 +290,7 @@ fn a_rule_is_moved_turned_off_changed_and_removed() {
     assert_eq!((ids(&saved), &saved["tagRules"]["rules"][1]["when"][0]["text"]), (vec!["two", "one"], &json!("ABC-")));
     desk.click("rule-one-remove");
     assert!(desk.asked().is_empty(), "it is asked first");
-    desk.click("rule-one-remove");
+    desk.click("sure-yes");
     assert_eq!(ids(&desk.saved()), ["two"]);
 }
 
@@ -401,7 +401,7 @@ fn the_status_of_the_pull_requests_is_added_limited_changed_and_removed() {
     desk.click("rule-save");
     assert_eq!(desk.saved()["tagRules"]["status"]["rows"][2]["when"], json!([{ "kind": "pr", "state": "closed", "target": "any" }]));
     desk.click("rules-status-remove");
-    desk.click("rules-status-remove");
+    desk.click("sure-yes");
     assert_eq!(desk.saved(), json!({ "tagRules": { "rules": [] } }));
 }
 

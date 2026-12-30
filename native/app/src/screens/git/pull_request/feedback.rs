@@ -16,8 +16,9 @@ use snowkite_core::words::t;
 use super::points::{check_link, choose, inline, point, rerun, title_of};
 use super::{ANSWER, On, any_busy, busy_note, end, field, is_busy, is_set, list, read, run, runs, see, sent, set, start, written};
 use crate::kit::{Button, Tone as Kind};
-use crate::screens::git::panel::parts::{MainAction, StateRow, confirm_button, fold, foot, notice, quiet, say_failure, toast_failure, tone_color};
+use crate::screens::git::panel::parts::{MainAction, StateRow, fold, foot, notice, quiet, say_failure, toast_failure, tone_color};
 use crate::screens::git::panel::{Want, act, act_pr, file_list, following, panel};
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::sizes;
 use crate::{Snowkite, icons};
 
@@ -175,7 +176,11 @@ fn footer(app: &Snowkite, on: &On, stage: PrStage, points: &[&PrPoint], chosen: 
         let undo = if waits {
             Button::new("pr-undo-fix", words.undo).tone(Kind::Quiet).small().disabled(true).build(theme)
         } else {
-            confirm_button(app, "pr-undo-fix".to_owned(), words.undo, words.undo_again, None, runs(id, url, PrAction::CancelFix))
+            {
+                let asks = &t().common.sure;
+                let ask = Ask::new(asks.fix, asks.fix_yes).said(asks.fix_text);
+                sure::button(Button::new("pr-undo-fix", words.undo).tone(Kind::Quiet).small(), ask, runs(id, url, PrAction::CancelFix), theme)
+            }
         };
         let (whose, of) = (id.clone(), url.clone());
         let main =

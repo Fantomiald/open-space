@@ -166,6 +166,21 @@
       return true;
     }
 
+    const firstOf = (listed) => (listed.find((each) => each.status.category === 'doing') ?? listed[0])?.id ?? null;
+    function keepLast() {
+      if (!mine || query || !connected) return;
+      if (!OpenSpace.last.set({ tickets, more, ticket })) OpenSpace.last.set({ tickets, more, ticket: null });
+    }
+    async function showLast() {
+      const saved = await OpenSpace.last.get();
+      if (!Array.isArray(saved?.value.tickets) || tickets || !connected || !mine || query) return;
+      ({ tickets, more, ticket } = saved.value);
+      chosen = ticket?.id ?? firstOf(tickets);
+      listProblem = null;
+      updated.setAttribute('at', saved.at);
+      drawList();
+      drawDetail();
+    }
     async function load() {
       const run = ++listing;
       try {
@@ -186,8 +201,9 @@
         listProblem = reason;
       }
       if (chosen !== kept && !tickets?.some((each) => each.id === chosen)) chosen = null;
-      if (!chosen && tickets?.length) chosen = (tickets.find((each) => each.status.category === 'doing') ?? tickets[0]).id;
+      if (!chosen && tickets) chosen = firstOf(tickets);
       drawList();
+      if (!listProblem) keepLast();
       if (chosen !== ticket?.id) await read();
     }
     function settle(fresh) {
@@ -209,6 +225,7 @@
         if (run !== reading) return;
         ticket = answer;
         settle(answer);
+        if (tickets) keepLast();
       } catch (error) {
         if (run !== reading || refuse(error)) return;
         if (!ticket) readProblem = reasonOf(error);
@@ -643,6 +660,7 @@
       if (!connected) return;
       drawList();
       drawDetail();
+      showLast();
       await source.connect(connection);
       await load();
       if (chosen && chosen === ticket?.id) await read({ quiet: true });

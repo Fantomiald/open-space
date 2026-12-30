@@ -12,6 +12,7 @@ use snowkite_core::words::t;
 use super::find_run;
 use crate::kit::{Button, Dialog, Tone, icon_button};
 use crate::screens::questions::peek;
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::sizes;
 use crate::{Snowkite, icons};
 
@@ -135,9 +136,11 @@ pub(super) fn dialog(app: &Snowkite, run: &TeamRun, lead: &Session, form: &Form,
     let given: Vec<String> = lead.secrets.iter().flatten().filter(|name| !inherited.contains(name)).cloned().collect();
     let held = |names: &[String], label: &str| {
         let line = |name: &String| {
-            let remove = icon_button(format!("secret-forget-{name}"), (words.forget)(name), icons::remove()).small().on_press(forget(id, Some(vec![name.clone()])));
+            let remove = icon_button(format!("secret-forget-{name}"), (words.forget)(name), icons::remove()).small();
+            let remove =
+                sure::button(remove, Ask::new((t().common.sure.key)(name), t().common.sure.key_yes).said(t().common.sure.key_text), forget(id, Some(vec![name.clone()])), theme);
             let name = text(name.clone()).font(sizes::SMALL.mono()).color(c.text).truncate().grow(1.0).min_w(0.0);
-            row().role("listitem").w_full().h(sizes::HEIGHT).gap(8.0).items_center().child(name).child(remove.build(theme))
+            row().role("listitem").w_full().h(sizes::HEIGHT).gap(8.0).items_center().child(name).child(remove)
         };
         let list = col().role("list").label(label.to_owned()).w_full().children(names.iter().map(line));
         col().w_full().gap(4.0).child(text(label.to_owned()).font(sizes::LABEL).color(c.text_muted)).child(list)
@@ -168,7 +171,12 @@ pub(super) fn dialog(app: &Snowkite, run: &TeamRun, lead: &Session, form: &Form,
 
     let mut actions = vec![];
     if given.len() + inherited.len() > 1 {
-        actions.push(Button::new(format!("keys-forget-{id}"), words.forget_all).tone(Tone::Danger).on_press(forget(id, None)).build(theme));
+        actions.push(sure::button(
+            Button::new(format!("keys-forget-{id}"), words.forget_all),
+            Ask::new(t().common.sure.keys, t().common.sure.keys_yes).said(t().common.sure.keys_text),
+            forget(id, None),
+            theme,
+        ));
     }
     actions.push(Button::new(format!("keys-close-{id}"), words.close).on_press(|app: &mut Snowkite, _: &mut Tx| app.room.asked = None).build(theme));
     let gives = id.clone();
@@ -247,7 +255,7 @@ fn input(app: &Snowkite, at: usize, value: bool, label: String, placeholder: &st
     let ground = row().w_full().h(sizes::HEIGHT).px(10.0).items_center().radius(sizes::RADIUS_MD).fill(c.field).border(1.0, if wrong { c.error } else { c.line });
     let eye = value.then(|| peek(format!("secret-peek-{at}"), js::trim(&one.name.text), edit, move |app| Some(&mut form(app)?.rows.get_mut(at)?.value), &app.look.theme)).flatten();
     let ground = if eye.is_some() { ground.pr(6.0) } else { ground };
-    ground.child(field.grow(1.0).min_w(0.0)).children(eye).focus_within_ring(1.0, -1.0, lit.alpha(0.6))
+    crate::kit::field_focus(ground, lit).child(field.grow(1.0).min_w(0.0)).children(eye)
 }
 
 /// The text of a field of a row.

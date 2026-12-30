@@ -7,6 +7,7 @@ import { formatSize } from '../lib/format.ts';
 import { useNow } from '../lib/useNow.ts';
 import { useSessions } from '../state/sessions.ts';
 import { filmTime } from '../state/simulator.ts';
+import { askSure } from '../state/sure.ts';
 import { AlertIcon, CloseIcon, DownloadIcon, ElementsIcon, PaperclipIcon, PlayIcon, RemoveIcon, SendUpIcon, SquareStopIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { focusOn, Tool } from './SimulatorApp.tsx';
@@ -138,7 +139,7 @@ export function FilmCard({ session, video, onPlay, onAttach }: { session: Sessio
       <p>{words.title}<small>{filmTime(video.ms)} · {formatSize(video.size)}</small></p>
       {onAttach && <button type="button" className="cp-button" data-variant="primary" disabled={attaching} onClick={() => { void attach(); }}><PaperclipIcon />{words.attach}</button>}
       <a className="cp-button" href={address(session.id, video)} download={`${words.name}.mp4`}><DownloadIcon />{words.save}</a>
-      <Tool label={words.drop} icon={<RemoveIcon />} danger onClick={() => { act({ kind: 'dropVideo' }); focusOn(filmButton(session.id)); }} />
+      <Tool label={words.drop} icon={<RemoveIcon />} danger onClick={() => askSure({ title: t.common.sure.film, said: t.common.sure.filmText, yes: t.common.sure.filmYes, act: () => { act({ kind: 'dropVideo' }); focusOn(filmButton(session.id)); } })} />
     </section>
   );
 }

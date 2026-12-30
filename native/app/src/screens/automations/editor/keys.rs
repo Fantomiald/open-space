@@ -17,6 +17,7 @@ use super::script::is_key;
 use super::view::Form;
 use crate::kit::{Button, Tone, icon_button, ring};
 use crate::screens::questions::peek;
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
@@ -127,9 +128,9 @@ fn field(at: usize, value_of: Option<&str>, edit: &TextEdit, label: &str, hint: 
     let input = input.on_edit_opt(move |app: &mut Snowkite| edit_of(app, at, value)).on_paste_handler(paste).build().color(c.text).no_focus_ring().spellcheck(false);
     let lit = if wrong { c.error } else { c.accent };
     let body = row().role("textbox").w_full().min_h(sizes::HEIGHT).px(10.0).items_center().radius(sizes::RADIUS_MD).fill(c.field);
-    let body = body.border(1.0, if wrong { c.error } else { c.line }).focus_within_ring(1.0, -1.0, lit.alpha(0.6)).child(input.grow(1.0).min_w(0.0));
+    let body = crate::kit::field_focus(body.border(1.0, if wrong { c.error } else { c.line }), lit).child(input.grow(1.0).min_w(0.0));
     let body = if eye.is_some() { body.pr(6.0).children(eye) } else { body };
-    col().key(format!("{key}-box")).min_w(0.0).flex_basis(0.0).radius(sizes::RADIUS_MD).focus_within_ring(3.0, 0.0, lit.alpha(0.14)).child(body)
+    col().key(format!("{key}-box")).min_w(0.0).flex_basis(0.0).child(body)
 }
 
 /// What is wrong with the keys of an automation, on one line or more.
@@ -170,7 +171,12 @@ fn held_key(id: &str, name: &str, link: Option<&KeyLink>, theme: &Theme) -> El {
     let c = &theme.colors;
     let label = if link.is_some() { (t().automata.triggers.fields.unlink)(name) } else { (t().composer.secrets.forget)(name) };
     let (of, gone) = (id.to_owned(), name.to_owned());
-    let button = icon_button(format!("auto-key-forget-{name}"), label, icons::remove()).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| forget(app, &of, &gone, tx));
+    let button = icon_button(format!("auto-key-forget-{name}"), label, icons::remove()).small();
+    let act = move |app: &mut Snowkite, tx: &mut Tx| forget(app, &of, &gone, tx);
+    let button = match link {
+        Some(_) => button.on_press(act).build(theme),
+        None => sure::button(button, Ask::new((t().common.sure.key)(name), t().common.sure.key_yes).said(t().common.sure.key_text), act, theme),
+    };
     let said = text(name.to_owned()).font(sizes::SMALL.mono()).color(c.text).truncate().shrink();
     let key = format!("auto-key-{}-{name}", if link.is_some() { "link" } else { "held" });
     let body = row().key(key).role("listitem").max_w_full().pl(10.0).pr(2.0).py(2.0).gap(4.0).items_center().radius(sizes::RADIUS_MD).fill(c.canvas).border(1.0, c.border);
@@ -185,7 +191,7 @@ fn held_key(id: &str, name: &str, link: Option<&KeyLink>, theme: &Theme) -> El {
         }
         None => body.child(said),
     };
-    body.child(button.build(theme))
+    body.child(button)
 }
 
 /// The saved keys it may have: a press links one to it, another takes it back.

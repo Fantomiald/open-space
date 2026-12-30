@@ -44,7 +44,7 @@
 .cp-recap__command b { margin-right: 0.625rem; font-family: var(--font-ui); font-weight: var(--weight-medium); color: var(--color-text-muted); }
 .cp-app[data-mode='focus'][data-view] .cp-recap input.cp-recap__reply { flex: 1; min-width: 0; height: 1.75rem; padding: 0 0.625rem; border: 0; border-radius: var(--radius-md); background: var(--float-field); box-shadow: inset 0 0 0 1px var(--float-line); color: var(--color-text); font-family: inherit; font-size: var(--text-xs); outline: 0; }
 .cp-app[data-mode='focus'][data-view] .cp-recap input.cp-recap__reply::placeholder { color: var(--color-text-muted); }
-.cp-app[data-mode='focus'][data-view] .cp-recap input.cp-recap__reply:focus { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 60%, transparent), 0 0 0 3px color-mix(in srgb, var(--color-accent) 14%, transparent); }
+.cp-app[data-mode='focus'][data-view] .cp-recap input.cp-recap__reply:focus { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 60%, transparent); }
 
 .cp-recap__failure { position: relative; display: grid; grid-template-columns: 2.25rem minmax(0, 1fr) auto auto; align-items: center; column-gap: 0.875rem; padding: 0.75rem 0.625rem 0.75rem 1rem; }
 .cp-recap__failure > .cp-icon-button { grid-column: 4; margin-left: -0.5rem; color: var(--color-text-faint); }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useId, useRef, useState, type ReactNode } from 'react';
 import type { GitFile, GitOutcome } from '../../shared/git.ts';
 import { t } from '../i18n/index.ts';
 import { splitPath } from '../lib/format.ts';
@@ -98,20 +98,6 @@ export function MainAction({ label, onClick, disabled, busy, choices, note, end 
 
 export function MainPair({ left, onLeft, ...main }: { left: string; onLeft: () => void } & Parameters<typeof MainAction>[0]) {
   return <div className="cp-git-pair"><button type="button" className="cp-button" data-variant="quiet" disabled={main.busy} onClick={onLeft}>{left}</button><div><MainAction {...main} /></div></div>;
-}
-
-export function ConfirmButton({ label, confirm, onConfirm, className = 'cp-button', children, disabled }: { label: string; confirm: string; onConfirm: () => void; className?: string; children?: ReactNode; disabled?: boolean }) {
-  const [asked, setAsked] = useState(false);
-  useEffect(() => {
-    if (!asked) return;
-    const later = setTimeout(() => setAsked(false), 4000);
-    return () => clearTimeout(later);
-  }, [asked]);
-  return (
-    <button type="button" className={asked ? 'cp-button cp-git__sure' : className} data-size="small" data-variant={asked ? 'danger' : 'quiet'} disabled={disabled} aria-label={asked ? undefined : label} title={asked ? undefined : label} onBlur={() => setAsked(false)} onClick={() => { if (asked) { setAsked(false); onConfirm(); } else setAsked(true); }}>
-      {asked ? confirm : children ?? label}
-    </button>
-  );
 }
 
 export function Notice({ tone, title, children, log, end }: { tone: 'bad' | 'warn'; title: string; children?: ReactNode; log?: string; end?: ReactNode }) {

@@ -399,12 +399,12 @@ fn an_account_is_removed_only_once_confirmed() {
     let mut bench = Bench::new(&[main_account(), work()], &json!({}));
     bench.click("account-work-more");
     bench.click("account-work-remove");
-    assert!(bench.said().is_empty() && bench.reads("Yes, remove"));
+    assert!(bench.said().is_empty() && bench.reads(t().common.sure.account));
     bench.key(Key::Escape);
+    assert!(!bench.reads(t().common.sure.account));
     bench.click("account-work-more");
-    assert!(!bench.reads("Yes, remove"), "asked again");
     bench.click("account-work-remove");
-    bench.click("account-work-remove");
+    bench.click("sure-yes");
     assert_eq!(bench.said(), [json!({ "t": "removeAccount", "id": "work" })]);
     bench.click("account-main-more");
     assert!(!bench.there("account-main-remove"), "the main one stays");

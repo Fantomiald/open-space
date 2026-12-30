@@ -17,6 +17,7 @@ use crate::kit::shown::{kbd, save_note};
 use crate::kit::{Button, Dialog, Field, Tone, digits, icon_button, ring};
 use crate::screens::shared::marks::can_set;
 use crate::screens::shared::media::{Mark, Prose, texts};
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::{Colors, Theme, sizes};
 
 /// Up to this width the notes are above the one open.
@@ -291,7 +292,7 @@ impl Sheet<'_> {
     fn main(&self) -> El {
         let main = col().key("board-main").grow(1.0).min_w(0.0).min_h(0.0).child(self.head());
         let main = if self.narrow { main.w_full() } else { main.h_full() };
-        main.children(self.confirm()).children(self.helped()).children(self.conflict()).child(self.content())
+        main.children(self.helped()).children(self.conflict()).child(self.content())
     }
 
     /// Whether the note selected is the one there is a text of.
@@ -354,15 +355,11 @@ impl Sheet<'_> {
         if !self.narrow {
             edit = edit.after(kbd(&shortcut(cfg!(target_os = "macos"), "E"), editing, self.theme));
         }
-        let asks = notes.confirming;
-        let delete = icon_button("board-delete", words.delete, icons::remove()).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
-            app.board.notes.confirming = !asks;
-            if !asks {
-                tx.focus_when_shown("board-delete-go", false);
-            }
-        });
+        let title = notes.selected.as_deref().map(note_title).unwrap_or_default();
+        let ask = Ask::new((words.delete_ask)(title), words.delete_confirm);
+        let delete = sure::bin("board-delete", words.delete, ask, |app, tx| notes::change(app, None, tx), self.theme);
         let all = row().gap(4.0).items_center().child(copy.build(self.theme)).child(edit.on_press(notes::toggle_editing).build(self.theme));
-        Some(all.child(delete.build(self.theme).expanded(asks)))
+        Some(all.child(delete))
     }
 
     fn head(&self) -> El {
@@ -380,18 +377,6 @@ impl Sheet<'_> {
         let side = if self.narrow { 16.0 } else { 24.0 };
         let body = body.key(key.to_owned()).w_full().px(12.0).py(8.0).radius(sizes::RADIUS_MD).fill(self.c.field).border(1.0, edge);
         col().w_full().px(side).pt(12.0).child(body)
-    }
-
-    fn confirm(&self) -> Option<El> {
-        let name = self.notes.selected.as_deref().filter(|_| self.notes.confirming)?;
-        let words = &t().board;
-        let ask = (words.delete_ask)(note_title(name));
-        let said = text(ask.clone()).font(sizes::BODY).color(self.c.text).wrap().grow(1.0).min_w(192.0);
-        let stay = Button::new("board-delete-stay", words.cancel).tone(Tone::Quiet).on_press(|app: &mut Snowkite, _: &mut Tx| app.board.notes.confirming = false);
-        let go = Button::new("board-delete-go", words.delete_confirm).tone(Tone::Danger).icon(icons::remove());
-        let go = go.on_press(|app: &mut Snowkite, tx: &mut Tx| notes::change(app, None, tx));
-        let line = row().flex_wrap().gap(8.0).items_center().child(said).child(stay.build(self.theme)).child(go.build(self.theme));
-        Some(self.band("board-confirm", self.c.error.alpha(0.45), line.role("alertdialog").label(ask)))
     }
 
     /// `said`, then a line to copy as code.
@@ -455,7 +440,7 @@ impl Sheet<'_> {
             let scroll = col().key("board-writing").w_full().h_full().scroll(ScrollSpec::default()).child(field);
             let page = el().key("board-page").w_full().grow(1.0).min_h(0.0).mt(if notes.helping || notes.conflict.is_some() { 12.0 } else { 0.0 });
             let page = page.radius(sizes::RADIUS_MD).clip_rounded(sizes::RADIUS_MD).fill(c.field).border(1.0, c.line);
-            return page.focus_within_ring(1.0, -1.0, c.accent.alpha(0.6)).child(scroll);
+            return crate::kit::field_focus(page, c.accent).child(scroll);
         }
         let source = without_title(&notes.text.text);
         if js::trim(&notes.text.text).is_empty() {

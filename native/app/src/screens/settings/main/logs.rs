@@ -9,7 +9,8 @@ use snowkite_core::state::list::labels::locale;
 use snowkite_core::words::t;
 
 use crate::kit::frames::empty;
-use crate::kit::{Button, Tone, digits};
+use crate::kit::{Button, digits};
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::sizes;
 use crate::{Snowkite, icons};
 
@@ -105,7 +106,8 @@ pub fn tools(app: &Snowkite) -> El {
     if !app.state.accounts.log_lines().is_empty() {
         let said = if app.settings.fields.copied.is_copied() { words.copied } else { words.copy };
         tools = tools.child(Button::new("logs-copy", said).small().icon(icons::copy()).on_press(copy).build(theme));
-        tools = tools.child(Button::new("logs-clear", words.clear).small().tone(Tone::Danger).icon(icons::clean()).on_press(clear).build(theme));
+        tools =
+            tools.child(sure::button(Button::new("logs-clear", words.clear).small().icon(icons::clean()), Ask::new(t().common.sure.logs, t().common.sure.logs_yes), clear, theme));
     }
     tools
 }

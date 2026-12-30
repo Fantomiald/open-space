@@ -5,14 +5,17 @@
 pub(super) mod tests;
 
 use std::sync::LazyLock;
+use std::time::SystemTime;
 
 use rune::{Color, Cx, El, LiveRegion, Shadow, TextStyle, Tx, col, el, row, text};
-use snowkite_core::protocol::{self, ClaudeUpdate, ClientMessage, Forge, Message, Preferences};
+use snowkite_core::help::format::ago;
+use snowkite_core::protocol::{self, AppUpdate, ClaudeUpdate, ClientMessage, Forge, Message, Preferences};
 use snowkite_core::rules::providers::CLAUDE_INSTALL;
 use snowkite_core::state::accounts::agents::agent_name;
 use snowkite_core::state::accounts::setup::{SetupState, setup_agents};
 use snowkite_core::state::accounts::star::{ended, parse_prompt};
 use snowkite_core::state::desk::{self, SettingsSection};
+use snowkite_core::state::list::labels::Words;
 use snowkite_core::state::store::scope::{can, is_limited};
 use snowkite_core::state::{Change, store};
 use snowkite_core::words::t;
@@ -76,6 +79,10 @@ impl Place for Programs {
     fn poll(app: &mut Snowkite, now: f64, _: &mut Tx) -> bool {
         app.programs.copied.as_mut().is_some_and(|(_, copied)| copied.poll(now))
     }
+}
+
+fn clock() -> f64 {
+    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0.0, |since| since.as_millis() as f64)
 }
 
 /// How a program is.
@@ -337,33 +344,59 @@ fn open_repository(app: &mut Snowkite, tx: &mut Tx) {
     open_link(REPOSITORY, tx);
 }
 
-/// The top of About: the version, what is new, the introduction and GitHub (`AboutHero`).
+/// Where Snowkite is with its updates, in words after a dot of its tone; what it is, before anything is known.
+fn update_line(app: &Snowkite, theme: &Theme) -> El {
+    let c = &theme.colors;
+    let (words, rows) = (&t().settings.prefs.update, &t().settings.prefs.rows);
+    let checked = || updater::looked(app).map(|at| (words.checked)(&ago(&Words, (clock() - at) as i64)));
+    let (tone, said, why) = match notices::told_update(app).filter(|_| !is_limited(app.state.store.scope())) {
+        Some(AppUpdate::Checking) => (Some(c.working), words.looking.to_owned(), None),
+        Some(AppUpdate::Downloading { version, .. }) => (Some(c.working), (words.app_downloading)(&version), None),
+        Some(AppUpdate::Ready { version }) => (Some(c.permission), (words.ready_line)(&version), None),
+        Some(AppUpdate::Failed { text }) => (Some(c.error), words.unchecked.to_owned(), Some((words.failed)(&text))),
+        Some(AppUpdate::UpToDate) => (Some(c.reply), checked().unwrap_or_else(|| words.up_to_date.to_owned()), None),
+        None | Some(AppUpdate::Other) => match checked().filter(|_| !is_limited(app.state.store.scope())) {
+            Some(said) => (Some(c.reply), said, None),
+            None => (None, rows.version.tagline.to_owned(), None),
+        },
+    };
+    let dot = tone.map(|tone| row().h(18.0).items_center().child(el().size(6.0, 6.0).radius(3.0).fill(tone)));
+    let line = row().key("about-update").gap(8.0).items_start().role("status").live_region(LiveRegion::Polite);
+    let line = line.children(dot).child(text(said).font(HINT).color(c.text_muted).wrap().shrink().min_w(0.0));
+    if let Some(why) = why { line.help(why) } else { line }
+}
+
+/// The top of About: the version, where its update is, and the button that looks for one (`AboutHero`).
 pub fn hero(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
-    let rows = &t().settings.prefs.rows;
     let phone = cx.window_width() <= PHONE;
     let stacked = phone || cx.layout_size("about").is_some_and(|[width, _]| width < HERO);
     let ring = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: c.tint_4, inset: true };
     let mark = el().size(64.0, 64.0).center().radius(16.0).fill(c.floor).box_shadow(ring);
     let mark = mark.box_shadow(Shadow { y: 10.0, blur: 24.0, spread: 0.0, color: c.shade_2, inset: false, ..ring }).child(snowkite(32.0).color(c.text)).a11y_hidden();
-    let name = text(rows.version.title).font(sizes::TITLE.tracking(-0.4)).color(c.text);
+    let name = text(t().settings.prefs.rows.version.title).font(sizes::TITLE.tracking(-0.4)).color(c.text);
     let number = text(version()).key("about-version").font(HINT.mono()).color(c.text_muted);
-    let said = text(rows.version.tagline).font(HINT).color(c.text_muted).wrap();
-    let said = col().grow(1.0).min_w(0.0).gap(4.0).child(row().gap(10.0).items_baseline().child(name).child(number)).child(said);
+    let said = col().grow(1.0).min_w(0.0).gap(4.0).child(row().gap(10.0).items_baseline().child(name).child(number)).child(update_line(app, theme));
 
-    let quiet = |key: &str, words: &str| Button::new(key, words).tone(Tone::Quiet);
-    let intro = quiet("about-intro", rows.links.intro).on_press(|app: &mut Snowkite, tx: &mut Tx| onboarding::replay(app, tx));
-    let source = quiet("about-github", "GitHub").icon(icons::star()).help(rows.star.hint).on_press(open_repository);
-    let update = !is_limited(app.state.store.scope()) && (updater::told(app).is_some() || app.state.store.app_update().is_some());
-    let actions = row().gap(4.0).flex_wrap().items_center().child(intro.build(theme)).child(quiet("about-news", rows.links.title).on_press(open_news).build(theme));
-    let actions = actions.child(source.build(theme).role("link")).children(update.then(|| notices::update_action(app, cx)));
-
+    // a package that does not update itself has the page of the releases under it
+    let update = (!is_limited(app.state.store.scope()) && !updater::by_hand(app)).then(|| notices::update_action(app, cx).shrink_by(0.0));
     let body = col().key("about").w_full().padding(20.0).gap(16.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.node).border(1.0, c.tint_3);
     let body = body.radial_gradient([0.08, 0.5], [288.0, 144.0], [(0.0, c.tint_3), (1.0, c.tint_3.alpha(0.0))]);
     let line = row().w_full().gap(20.0).items_center().child(mark).child(said);
-    let body = if stacked { body.child(line).child(actions.ml(-10.0)) } else { body.child(line.child(actions.justify_end())) };
+    let body = if stacked { body.child(line).children(update.map(|update| row().child(update))) } else { body.child(line.children(update)) };
     col().w_full().px(side(cx)).pt(if phone { 16.0 } else { 24.0 }).child(body)
+}
+
+/// What is new, the introduction and GitHub, at the end of About.
+pub fn more(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
+    let theme = &app.look.theme;
+    let rows = &t().settings.prefs.rows;
+    let news = Button::new("about-news", rows.links.title).on_press(open_news).build(theme);
+    let intro = Button::new("about-intro", rows.links.intro).on_press(|app: &mut Snowkite, tx: &mut Tx| onboarding::replay(app, tx)).build(theme);
+    let source = Button::new("about-github", "GitHub").icon(icons::star()).help(rows.star.hint).on_press(open_repository).build(theme).role("link");
+    let links = row().py(12.0).gap(8.0).flex_wrap().child(news).child(intro).child(source);
+    group("more", None, vec![links], cx, theme)
 }
 
 /// Each agent's program: its version and state, its update alone or all of them, a failure with its reason.
@@ -373,7 +406,7 @@ pub fn agents(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let free = |program: &&Program| matches!(program.update, None | Some(ClaudeUpdate::Failed { .. }));
     let waiting: Vec<ClientMessage> = programs.iter().filter(free).filter_map(|program| program.run.clone()).collect();
     let all = (waiting.len() > 1).then(|| {
-        let all = Button::new("programs-update-all", t().settings.prefs.rows.checkup.update_all).icon(icons::download());
+        let all = Button::new("programs-update-all", t().settings.prefs.rows.checkup.update_all).small().icon(icons::download());
         let all = all.on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             // the first that cannot leave says why, for all
             app.act(tx, |desk| waiting.iter().all(|message| desk.send(message)));
@@ -449,16 +482,13 @@ pub fn tools(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     if is_limited(app.state.store.scope()) {
         return el();
     }
-    group("checkup", None, lines.map(|line| line.build(app)).into(), cx, theme)
+    group("checkup", Some(check_again(app)), lines.map(|line| line.build(app)).into(), cx, theme)
 }
 
-/// The button that asks the computer again.
-pub fn check_again(app: &Snowkite, _: &mut Cx<Snowkite>) -> El {
-    if is_limited(app.state.store.scope()) {
-        return el();
-    }
+/// Asks the computer again.
+fn check_again(app: &Snowkite) -> El {
     let words = &t().settings.prefs.rows.checkup;
-    let button = Button::new("programs-check", if app.programs.asking { words.checking } else { words.again }).icon(icons::refresh()).busy(app.programs.asking);
+    let button = Button::new("programs-check", if app.programs.asking { words.checking } else { words.again }).small().icon(icons::refresh()).busy(app.programs.asking);
     let ask = |app: &mut Snowkite, tx: &mut Tx| app.programs.asking = app.act(tx, |desk| desk.send(&ClientMessage::CheckSetup));
     button.on_press(ask).build(&app.look.theme)
 }

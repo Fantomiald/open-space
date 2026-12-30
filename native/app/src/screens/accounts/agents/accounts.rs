@@ -26,6 +26,7 @@ use crate::screens::accounts::roster::{self, Entry};
 use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::screens::settings::main::look;
 use crate::screens::shared::marks::account_meter;
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
@@ -73,8 +74,6 @@ pub(super) struct Sheet {
     /// of another account of an agent, never told back: an empty line keeps the one it has
     key: Line,
     models: bool,
-    /// its account is about to be removed: the button asks once more
-    sure: bool,
 }
 
 impl Sheet {
@@ -86,7 +85,6 @@ impl Sheet {
             model: Line::of(&agent_model(cli, preferences)),
             key: Line::default(),
             models: false,
-            sure: false,
         }
     }
 
@@ -217,12 +215,13 @@ fn remove(app: &mut Snowkite, cli: &str, tx: &mut Tx) {
     }
 }
 
-/// Asks once more, then forgets another account of an agent, its sign-in with it.
+/// Before an agent or an account of one leaves the list.
+fn gone(name: &str, said: &str) -> Ask {
+    Ask::new((t().common.sure.remove)(name), t().common.sure.remove_yes).said(said)
+}
+
+/// Forgets another account of an agent, its sign-in with it.
 fn remove_account(app: &mut Snowkite, cli: &str, tx: &mut Tx) {
-    let Some(sheet) = app.agents.sheets.get_mut(cli) else { return };
-    if !std::mem::replace(&mut sheet.sure, true) {
-        return;
-    }
     if app.act(tx, |desk| desk.send(&ClientMessage::RemoveAgentAccount { cli: cli.to_owned() })) {
         app.agents.sheets.remove(cli);
         app.agents.sheet = None;
@@ -402,7 +401,7 @@ fn row_menu(app: &Snowkite, cli: &str) -> MenuItems {
         return menu;
     }
     let id = cli.to_owned();
-    menu.item(Item::new(words.agents.remove_custom).key("remove").icon(icons::remove()).danger(true).apart(false).on_select(move |app, tx| remove(app, &id, tx)))
+    menu.item(sure::row("remove", words.agents.remove_custom, gone(&agent_name(cli, preferences(app)), t().common.sure.agent), move |app, tx| remove(app, &id, tx)).apart(false))
 }
 
 /// The sheet of an agent: its usage, its switch, its model, and the name and the command of one the user added.
@@ -479,19 +478,13 @@ pub(super) fn sheet(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let mut buttons = vec![];
     if command {
         let id = cli.to_owned();
-        let press = move |app: &mut Snowkite, tx: &mut Tx| remove(app, &id, tx);
-        buttons.push(Button::new("agent-remove", words.remove_custom).icon(icons::remove()).tone(Tone::Danger).on_press(press).build(theme));
+        let button = Button::new("agent-remove", words.remove_custom).icon(icons::remove()).tone(Tone::Danger);
+        buttons.push(sure::button(button, gone(&name, t().common.sure.agent), move |app, tx| remove(app, &id, tx), theme));
     }
     if base.is_some() {
         let id = cli.to_owned();
-        let name = if sheet.sure { words.account.remove_sure } else { words.account.remove };
-        buttons.push(
-            Button::new("agent-remove-account", name)
-                .icon(icons::remove())
-                .tone(Tone::Danger)
-                .on_press(move |app: &mut Snowkite, tx: &mut Tx| remove_account(app, &id, tx))
-                .build(theme),
-        );
+        let button = Button::new("agent-remove-account", words.account.remove).icon(icons::remove()).tone(Tone::Danger);
+        buttons.push(sure::button(button, gone(&name, t().common.sure.account), move |app, tx| remove_account(app, &id, tx), theme));
     }
     if ready(app, cli) && agent_default(known, status(app)).as_deref() != Some(cli) {
         let id = cli.to_owned();

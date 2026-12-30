@@ -13,8 +13,9 @@ use snowkite_core::words::t;
 
 use super::{Open, act};
 use crate::kit::choices::Slider;
-use crate::kit::{Button, Field, Tone};
+use crate::kit::{Button, Field};
 use crate::screens::menus::{Item, MenuItems, menu_under};
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::{Colors, sizes};
 use crate::{Snowkite, icons};
 
@@ -359,31 +360,14 @@ pub(super) fn take_added(app: &mut Snowkite, tx: &mut Tx) -> bool {
     changed
 }
 
-const ERASE: &str = "simulator-erase";
-const KEEP: &str = "simulator-erase-keep";
-
-fn asks_to_erase(app: &mut Snowkite, id: &str, asks: bool, tx: &mut Tx) {
-    if let Some(open) = app.simulator_settings.panels.get_mut(id) {
-        open.erasing = asks;
-        // the button that was pressed goes
-        tx.focus_when_shown(if asks { KEEP } else { ERASE }, tx.by_keys());
-    }
-}
-
-pub(super) fn erase(app: &Snowkite, id: &str, owned: bool, erasing: bool) -> El {
+pub(super) fn erase(app: &Snowkite, id: &str, owned: bool) -> El {
     let (theme, words) = (&app.look.theme, &t().session.simulator.settings);
-    let (asked, kept, erased) = (id.to_owned(), id.to_owned(), id.to_owned());
-    let choice = if erasing {
-        let keep = Button::new(KEEP, words.keep).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| asks_to_erase(app, &kept, false, tx));
-        let yes = Button::new("simulator-erase-yes", words.confirm_erase).small().tone(Tone::Danger).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
-            asks_to_erase(app, &erased, false, tx);
-            act(app, &erased, SimulatorSettingsAction::Erase, tx);
-        });
-        row().gap(6.0).child(keep.build(theme)).child(yes.build(theme))
-    } else {
-        let erase = Button::new(ERASE, words.erase_button).small().disabled(!owned);
-        row().child(erase.on_press(move |app: &mut Snowkite, tx: &mut Tx| asks_to_erase(app, &asked, true, tx)).build(theme))
+    let erased = id.to_owned();
+    let ask = Ask::new(words.erase_question, words.confirm_erase).said(words.erase_hint);
+    let act = move |app: &mut Snowkite, tx: &mut Tx| {
+        self::act(app, &erased, SimulatorSettingsAction::Erase, tx);
     };
+    let choice = sure::button(Button::new("simulator-erase", words.erase_button).small().disabled(!owned), ask, act, theme);
     let hint = if owned { words.erase_hint } else { words.erase_elsewhere };
     setting(&theme.colors, Some(icons::remove()), words.erase, Some(hint.to_owned()), Some(choice), None)
 }

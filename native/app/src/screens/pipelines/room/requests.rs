@@ -263,7 +263,7 @@ fn go_card(app: &Snowkite, shown: &Shown, person: &Person) -> El {
         .no_focus_ring();
     let edge = |color: Color| Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color, inset: true };
     let field = row().w_full().h(32.0).px(10.0).items_center().radius(sizes::RADIUS_SM).fill(c.shade_1).box_shadow(edge(c.tint_2)).child(field.grow(1.0).min_w(0.0));
-    card.child(field.focus_within_ring(1.0, -1.0, c.accent.alpha(0.6))).child(actions)
+    card.child(crate::kit::field_focus(field, c.accent)).child(actions)
 }
 
 /// What was written beside the go of this step.

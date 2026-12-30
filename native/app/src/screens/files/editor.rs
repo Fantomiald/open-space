@@ -709,7 +709,7 @@ fn field(id: &str, key: &str, name: &str, edit: &TextEdit, theme: &Theme, of: fn
         .color(c.text)
         .no_focus_ring();
     let body = row().w(164.0).h(25.6).px(sizes::SPACE_2).items_center().radius(sizes::RADIUS_SM).fill(c.canvas).border(1.0, c.border);
-    body.focus_within_ring(1.0, -1.0, c.accent).child(input.grow(1.0).min_w(0.0))
+    crate::kit::field_focus(body, c.accent).child(input.grow(1.0).min_w(0.0))
 }
 
 fn press(id: &str, key: &str, words: &str, theme: &Theme, act: impl Fn(&mut Snowkite, &str, &mut Tx) + 'static) -> El {

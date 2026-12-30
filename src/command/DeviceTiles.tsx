@@ -212,11 +212,11 @@ function RenameDialog({ name, label, onSave, onClose }: { name: string; label: s
 
 export function RemoveDialog({ title, action, onRemove, onClose, children }: { title: string; action: string; onRemove: () => boolean; onClose: () => void; children: ReactNode }) {
   return createPortal(
-    <Modal title={title} onClose={onClose}>
+    <Modal look="question" title={title} onClose={onClose}>
       <div className="cp-linking__words">{children}</div>
       <div className="cp-form__actions">
-        <button type="button" className="cp-button" data-variant="quiet" onClick={onClose}>{t.settings.devices.cancel}</button>
-        <button type="button" className="cp-button" data-variant="danger" onClick={() => { if (onRemove()) onClose(); }}>{action}</button>
+        <button type="button" className="cp-button" onClick={onClose}>{t.settings.devices.cancel}</button>
+        <button type="button" className="cp-button" data-variant="destroy" onClick={() => { if (onRemove()) onClose(); }}>{action}</button>
       </div>
     </Modal>,
     document.body,

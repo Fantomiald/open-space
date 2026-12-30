@@ -53,6 +53,7 @@ export const branches = {
     discardQuestion: (branch: string) => `Supprimer ${branch} ?`,
     discardText: (folder: string) => `Ses commits et ses modifs seront perdus. La session continue dans ${folder}.`,
     discardConfirm: 'Supprimer',
+    discarding: 'Suppression…',
     /** a branch of a Claude Desktop session (WorktreeInfo.borrowed) */
     desktop: 'Ce dossier et cette branche sont ceux d’une session Claude Desktop: fusionner ou supprimer la branche les retire aussi à Desktop.',
     cancel: 'Annuler',
