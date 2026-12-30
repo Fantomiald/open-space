@@ -272,7 +272,7 @@ async fn refuses_what_only_claude_code_does() {
     .await;
 }
 
-/// refuses a copy, an aside, Remote Control, the inspected views and the MCP actions, and leaves its account alone
+/// refuses an aside, Remote Control, the inspected views and the MCP actions, and leaves its account alone
 #[tokio::test(start_paused = true)]
 async fn an_agent_has_none_of_claudes_own_actions() {
     local(async {

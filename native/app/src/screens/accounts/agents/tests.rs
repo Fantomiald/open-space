@@ -561,3 +561,49 @@ fn without_node_and_an_empty_list_nothing_is_said() {
     bench.hears(&json!({ "t": "workerStatus", "workers": { "gemini": "signedOut" }, "needsNode": [] }));
     assert!(!bench.there("setting-agent-codex") && !bench.reads(&(t().common.accounts.agents.needs_node)("Codex")));
 }
+
+#[test]
+fn another_account_of_an_agent_is_added_signed_in_to_and_removed() {
+    let mut bench = Bench::accounts(&json!({}));
+    bench.menu("codex", "another");
+    bench.click("another-name");
+    bench.types("Work");
+    bench.click("another-add");
+    let account = json!({ "id": "acp-codex--2", "name": "Work", "on": true, "model": "" });
+    assert_eq!(bench.asked(), [json!({ "agents": [account] })]);
+    bench.hears(&json!({ "t": "preferences", "preferences": { "agents": [account] } }));
+    let run = "CODEX_HOME='/w/acp-codex--2' codex login";
+    bench.hears(
+        &json!({ "t": "workerStatus", "workers": { "codex": "ready", "acp-codex--2": "signedOut" }, "details": { "acp-codex--2": { "models": [], "limits": [], "signIn": run } } }),
+    );
+    assert!(bench.reads("codex login"));
+    bench.click("another-done");
+    bench.menu("acp-codex--2", "settings");
+    assert!(bench.reads("codex login"));
+    bench.said();
+    // the button is under the fold: the keyboard goes back to it from "Done"
+    for _ in ["agent-recheck", "agent-remove-account"] {
+        bench.rt.key(KeyEvent { key: Key::Tab, mods: Mods { shift: true, ..Mods::default() } });
+        bench.draw();
+    }
+    bench.key(Key::Enter);
+    assert!(bench.said().is_empty() && bench.reads(t().common.accounts.agents.account.remove_sure), "asked once more");
+    bench.key(Key::Enter);
+    assert_eq!(bench.said(), [json!({ "t": "removeAgentAccount", "cli": "acp-codex--2" })]);
+}
+
+#[test]
+fn an_agent_with_one_sign_in_per_computer_asks_for_a_key() {
+    let mut bench = Bench::accounts(&json!({}));
+    bench.menu("gemini", "another");
+    assert!(bench.reads(t().common.accounts.agents.account.gemini));
+    bench.click("another-add");
+    assert!(bench.said().is_empty(), "no key yet");
+    bench.click("another-key");
+    bench.types("made-up");
+    bench.click("another-add");
+    let said = bench.said();
+    assert_eq!(said[0]["preferences"]["agents"][0]["id"], "acp-gemini--2");
+    assert_eq!(said[1], json!({ "t": "agentAccountKey", "cli": "acp-gemini--2", "key": "made-up" }));
+    assert!(!bench.there("another-key"));
+}

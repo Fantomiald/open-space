@@ -335,6 +335,7 @@ pub static EN: ServerDictionary = ServerDictionary {
         provider_off: |provider| format!("{provider} is turned off in Settings > Accounts: turn “Use {provider}” back on to start a session on it."),
         provider_takes: |provider| format!("{provider} takes over."),
         agent_only: "These options belong to another agent: this session runs on Claude Code.",
+        agent_no_http: |agent, names| format!("{agent} takes no MCP server over HTTP: this session does not have {}.", names.join(", ")),
         claude_only: |provider| format!("{provider} cannot do this: only Claude Code can."),
         provider_mode: |mode| format!("The agent has no “{mode}” mode: nothing was run."),
         provider_signed_out: |provider, sign_in| format!("{provider} is signed in to no account: run `{sign_in}` in a terminal, then try again."),

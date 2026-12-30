@@ -1254,6 +1254,8 @@ export type ClientMessage =
   | { t: 'updateApiAccount'; id: string; api: AccountApi; key?: string }
   /** signs an added account out and forgets it; its sessions go back to the main one */
   | { t: 'removeAccount'; id: string }
+  | { t: 'agentAccountKey'; cli: WorkerCli; key: string }
+  | { t: 'removeAgentAccount'; cli: WorkerCli }
   /** the session goes on on another account: its process restarts with it, the conversation goes on */
   | { t: 'sessionAccount'; sessionId: string; account: string }
   | { t: 'claudeLogout' }

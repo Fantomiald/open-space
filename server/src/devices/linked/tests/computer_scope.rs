@@ -19,7 +19,7 @@ fn sends() -> Vec<(&'static str, bool)> {
     // the machine's own screen, its devices and apps, its Tools page, keys, accounts, settings, automations, mods, notes, logs, updates, search and costs
     let refused = "pushSubscribe pushUnsubscribe apnsRegister apnsUnregister apnsActivity preferences onboard suggestRoots forges checkSetup \
         testNotification renameTag accountsBrowser getLogs stopLogs clearLogs updateClaude updateAgent claudeLogin addAccount \
-        renameAccount accountLogin confirmAccount accountColor addApiAccount updateApiAccount removeAccount sessionAccount claudeLogout restartOutdated \
+        renameAccount accountLogin confirmAccount accountColor addApiAccount updateApiAccount removeAccount agentAccountKey removeAgentAccount sessionAccount claudeLogout restartOutdated \
         restartApp checkApp revealFile openIn remoteControl openTerminal mcpAction saveAgent removeAgent resetAgent notes readNote writeNote renameNote \
         deleteNote searchNotes createMod deleteMod modSeen configureMod modEnv modStoreGet modStoreSet automatonLog saveTrigger deleteTrigger \
         restoreTrigger triggerKeys forgetTriggerKey runTrigger cancelTriggerRun saveTeam deleteTeam launchTeam approveTeamMember sendBackTeamMember \

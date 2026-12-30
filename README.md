@@ -52,7 +52,7 @@ A chef and a crew of agents on one task, for example a dev, a reviewer and a QA 
 
 No agent is required over another: one that is ready is enough, and Settings > Accounts sets the default. Claude Code runs through its own CLI, with your skills, plugins and `CLAUDE.md`. The others run over the [Agent Client Protocol](https://agentclientprotocol.com) (ACP). You pick the agent in the launcher, in a session's settings menu, on a trigger or on a pipeline step, and can change it mid-session: the next one receives what was said before.
 
-Thoughts, plans, diffs, commands and permissions show the same way for all of them. What only Claude Code has (effort, Remote Control, several accounts, `/btw`...) is hidden for the others.
+Thoughts, plans, diffs, commands and permissions show the same way for all of them. Any of them can go back to an earlier message or be copied, and Codex, Gemini, Kimi, Grok and Copilot can have several accounts. What only Claude Code has (effort, Remote Control, `/btw`...) is hidden for the others.
 
 **Who takes over at a limit**: put your Claude accounts, your agents and your API keys in one order, for example Claude, then Codex, then your second Claude. When one hits its limit, Snowkite asks before moving its sessions, or does it on its own if you choose so, and they can go back once the limit resets. An API key, paid per use, only takes over if you turn it on.
 

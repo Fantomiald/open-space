@@ -3,6 +3,7 @@
 // Only official remote servers are offered: each address was read in the service's own docs, and each but the `claudeOnly`
 // ones registered an app it did not know (checked 23/12/2026).
 import type { Language } from './i18n.ts';
+import type { WorkerCli } from './providers.ts';
 
 export const TOOL_CATEGORIES = ['code', 'project', 'knowledge', 'product'] as const;
 export type ToolCategory = (typeof TOOL_CATEGORIES)[number];

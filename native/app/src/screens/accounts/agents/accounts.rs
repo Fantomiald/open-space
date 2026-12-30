@@ -4,10 +4,10 @@ use rune::time::LocalTime;
 use rune::{Cursor, Cx, El, Key, TextEdit, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
 use snowkite_core::help::format::{TimeWords, capitalized};
-use snowkite_core::protocol::{Preferences, WorkerDetails, WorkerLimit, WorkerSignIn};
+use snowkite_core::protocol::{ClientMessage, Preferences, WorkerDetails, WorkerLimit, WorkerSignIn};
 use snowkite_core::rules::custom_command::{MAX_CUSTOM_COMMAND, parse_custom_command};
 use snowkite_core::rules::js;
-use snowkite_core::rules::providers::{IMAGE_AGENTS, added_agent, agent_clis, image_order, is_built_in};
+use snowkite_core::rules::providers::{AccountKind, IMAGE_AGENTS, account_base, account_kind, added_agent, agent_clis, base_of, image_order, is_built_in};
 use snowkite_core::state::accounts::agents::{agent_default, agent_name, worker_limit};
 use snowkite_core::state::accounts::catalog::without_agent;
 use snowkite_core::state::accounts::windows::live_limits;
@@ -15,7 +15,8 @@ use snowkite_core::state::list::labels::Words;
 use snowkite_core::state::list::queue::agent_on;
 use snowkite_core::words::{language, t};
 
-use super::{actions, badge, command_error, hold, make_default, muted, node_text, now, preferences, recheck, set, stack, status};
+use super::catalog::copied;
+use super::{actions, another, badge, command_error, hold, make_default, muted, node_text, now, preferences, recheck, set, stack, status};
 use crate::kit::frames::line;
 use crate::kit::{Button, Dialog, Field, Opt, Popover, Tone, icon_button, over, select, switch};
 use crate::screens::accounts::claude::panel::{automations, tag};
@@ -30,6 +31,7 @@ use crate::{Snowkite, icons};
 
 const MAX_NAME: usize = 30;
 const MAX_MODEL: usize = 100;
+pub(super) const MAX_KEY: usize = 500;
 /// A field, a menu of a row.
 const CONTROL: f32 = 256.0;
 const TITLE: TextStyle = TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(sizes::TEXT_SM * sizes::LEADING);
@@ -68,7 +70,11 @@ pub(super) struct Sheet {
     name: Line,
     command: Line,
     model: Line,
+    /// of another account of an agent, never told back: an empty line keeps the one it has
+    key: Line,
     models: bool,
+    /// its account is about to be removed: the button asks once more
+    sure: bool,
 }
 
 impl Sheet {
@@ -78,12 +84,14 @@ impl Sheet {
             name: Line::of(added.map_or("", |agent| &agent.name)),
             command: Line::of(added.and_then(|agent| agent.command.as_ref()).map_or("", |command| command.as_str())),
             model: Line::of(&agent_model(cli, preferences)),
+            key: Line::default(),
             models: false,
+            sure: false,
         }
     }
 
     fn typed(&self) -> bool {
-        self.name.typed() || self.command.typed() || self.model.typed()
+        self.name.typed() || self.command.typed() || self.model.typed() || self.key.typed()
     }
 }
 
@@ -92,6 +100,7 @@ enum Part {
     Name,
     Command,
     Model,
+    Key,
 }
 
 impl Part {
@@ -100,6 +109,7 @@ impl Part {
             Self::Name => &mut sheet.name,
             Self::Command => &mut sheet.command,
             Self::Model => &mut sheet.model,
+            Self::Key => &mut sheet.key,
         }
     }
 
@@ -108,6 +118,7 @@ impl Part {
             Self::Name => MAX_NAME,
             Self::Command => MAX_CUSTOM_COMMAND,
             Self::Model => MAX_MODEL,
+            Self::Key => MAX_KEY,
         }
     }
 }
@@ -151,8 +162,17 @@ fn save(app: &mut Snowkite, cli: &str, part: Part, tx: &mut Tx) -> bool {
         return true;
     }
     let typed = line.edit.text.clone();
+    if part == Part::Key {
+        let key = js::trim(&typed).to_owned();
+        let sent = key.is_empty() || app.act(tx, |desk| desk.send(&ClientMessage::AgentAccountKey { cli: cli.to_owned(), key: key.into() }));
+        if let Some(sheet) = app.agents.sheets.get_mut(cli).filter(|_| sent) {
+            sheet.key = Line::default();
+        }
+        return sent;
+    }
     let known = preferences(app);
     let change = match part {
+        Part::Key => return true,
         Part::Model => agent_change(cli, known, None, Some(typed.clone())),
         // an agent keeps its command: an empty line is not one
         Part::Command if js::trim(&typed).is_empty() => return true,
@@ -183,7 +203,7 @@ fn open(app: &mut Snowkite, cli: &str) {
 /// Closes the sheet: what is typed is saved, or kept for the next time when it cannot be.
 pub(super) fn close(app: &mut Snowkite, tx: &mut Tx) {
     let Some(cli) = app.agents.sheet.take() else { return };
-    if [Part::Name, Part::Command, Part::Model].into_iter().all(|part| save(app, &cli, part, tx)) {
+    if [Part::Name, Part::Command, Part::Model, Part::Key].into_iter().all(|part| save(app, &cli, part, tx)) {
         app.agents.sheets.remove(&cli);
     }
 }
@@ -194,6 +214,18 @@ fn remove(app: &mut Snowkite, cli: &str, tx: &mut Tx) {
         if app.agents.sheet.as_deref() == Some(cli) {
             app.agents.sheet = None;
         }
+    }
+}
+
+/// Asks once more, then forgets another account of an agent, its sign-in with it.
+fn remove_account(app: &mut Snowkite, cli: &str, tx: &mut Tx) {
+    let Some(sheet) = app.agents.sheets.get_mut(cli) else { return };
+    if !std::mem::replace(&mut sheet.sure, true) {
+        return;
+    }
+    if app.act(tx, |desk| desk.send(&ClientMessage::RemoveAgentAccount { cli: cli.to_owned() })) {
+        app.agents.sheets.remove(cli);
+        app.agents.sheet = None;
     }
 }
 
@@ -231,6 +263,15 @@ fn hint(app: &Snowkite, cli: &str) -> String {
     }
     if lacks_node(app, cli) {
         return (words.needs_node)(&agent_name(cli, known));
+    }
+    if let Some(base) = account_base(cli) {
+        let said = &words.account;
+        return match status(app).get(cli) {
+            Some(WorkerSignIn::Ready) => (words.ready)(details(app, cli).and_then(|details| details.plan.as_deref()).map(capitalized).as_deref()),
+            Some(_) if account_kind(&base) == Some(AccountKind::Key) => said.key_missing.to_owned(),
+            Some(_) => said.run.to_owned(),
+            None => (said.missing)(&agent_name(&base, known)),
+        };
     }
     let (signed_out, missing) = match cli {
         "codex" => (rows.codex_worker.signed_out, Some(rows.codex_worker.missing)),
@@ -338,6 +379,16 @@ fn row_menu(app: &Snowkite, cli: &str) -> MenuItems {
     }
     let id = cli.to_owned();
     menu = menu.item(Item::new(words.agents.settings).key("settings").icon(icons::settings()).on_select(move |app, _| open(app, &id)));
+    if account_base(cli).is_none() && status(app).contains_key(cli) {
+        let base = cli.to_owned();
+        let add = Item::new(words.agents.add_account).key("another").icon(icons::plus());
+        menu = menu.item(if account_kind(cli).is_some() {
+            add.on_select(move |app: &mut Snowkite, tx| another::open(app, &base, tx))
+        } else {
+            let said = &words.agents.account;
+            add.disabled(true).help(if cli == "opencode" { said.opencode.to_owned() } else { (said.only_one)(&agent_name(cli, known)) })
+        });
+    }
     if let Some(standing) = roster::standing(app, cli).filter(|standing| standing.up || standing.down) {
         let step = |by: isize| {
             let id = cli.to_owned();
@@ -346,7 +397,7 @@ fn row_menu(app: &Snowkite, cli: &str) -> MenuItems {
         menu = menu.item(Item::new(words.agents.move_up).key("up").icon(icons::chevron_up()).disabled(!standing.up).on_select(step(-1)));
         menu = menu.item(Item::new(words.agents.move_down).key("down").icon(icons::chevron_down()).disabled(!standing.down).on_select(step(1)));
     }
-    if is_built_in(cli) {
+    if is_built_in(cli) || account_base(cli).is_some() {
         return menu;
     }
     let id = cli.to_owned();
@@ -367,8 +418,21 @@ pub(super) fn sheet(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let limits = if ready(app, cli) { details(app, cli).map(|details| live_limits(&details.limits, now())).unwrap_or_default() } else { vec![] };
     let usage = (!limits.is_empty()).then(|| stack(8.0).children(limits.iter().enumerate().map(|(at, limit)| usage(&format!("agent-window-{at}"), limit, theme))));
 
+    let base = account_base(cli);
+    let silent = (ready(app, cli) && limits.is_empty() && base_of(cli) != "codex").then(|| muted(&(words.no_usage)(&name), sizes::SMALL, theme));
     let mut card = col().w_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(theme.colors.node).border(1.0, theme.colors.border);
     let field = |key: &str, part: Part, line: &Line, name: &str, placeholder: &str| line_field(cli, key, part, line, name, placeholder);
+    if let Some(base) = &base {
+        let own = field("agent-name", Part::Name, &sheet.name, words.name, words.name_placeholder).build(theme);
+        card = card.child(sheet_row(icons::r#type(), words.name, words.name_hint, col().w(CONTROL).child(own), false, theme)).child(line(theme));
+        if account_kind(base) == Some(AccountKind::Key) {
+            let key = field("agent-key", Part::Key, &sheet.key, words.account.key, words.account.key_kept).secret().build(theme);
+            card = card.child(sheet_row(icons::key(), words.account.key, words.account.key_hint, col().w(CONTROL).child(key), false, theme)).child(line(theme));
+        } else if let Some(run) = details(app, cli).and_then(|details| details.sign_in.as_deref()) {
+            let run = copied(app, 1, words.account.run, run);
+            card = card.child(sheet_row(icons::terminal(), words.sign_in, words.account.run, run, true, theme)).child(line(theme));
+        }
+    }
     if command {
         let own = field("agent-name", Part::Name, &sheet.name, words.name, words.name_placeholder).build(theme);
         card = card.child(sheet_row(icons::r#type(), words.name, words.name_hint, col().w(CONTROL).child(own), false, theme)).child(line(theme));
@@ -414,12 +478,23 @@ pub(super) fn sheet(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         let press = move |app: &mut Snowkite, tx: &mut Tx| remove(app, &id, tx);
         buttons.push(Button::new("agent-remove", words.remove_custom).icon(icons::remove()).tone(Tone::Danger).on_press(press).build(theme));
     }
+    if base.is_some() {
+        let id = cli.to_owned();
+        let name = if sheet.sure { words.account.remove_sure } else { words.account.remove };
+        buttons.push(
+            Button::new("agent-remove-account", name)
+                .icon(icons::remove())
+                .tone(Tone::Danger)
+                .on_press(move |app: &mut Snowkite, tx: &mut Tx| remove_account(app, &id, tx))
+                .build(theme),
+        );
+    }
     if ready(app, cli) && agent_default(known, status(app)).as_deref() != Some(cli) {
         let id = cli.to_owned();
         let press = move |app: &mut Snowkite, tx: &mut Tx| make_default(app, &id, tx);
         buttons.push(Button::new("agent-default", t().common.accounts.make_default).icon(icons::star()).on_press(press).build(theme));
     }
-    if lacks_node(app, cli) {
+    if lacks_node(app, cli) || base.is_some() && !ready(app, cli) {
         buttons.push(recheck(app, "agent-recheck").build(theme));
     }
     buttons.push(Button::new("agent-done", words.done).tone(Tone::Primary).on_press(close).build(theme).autofocus());
@@ -427,7 +502,7 @@ pub(super) fn sheet(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let dialog = Dialog::new("agent-sheet", &name)
         .child(node_text(&hint(app, cli), sizes::READING, theme))
         .on_close(close)
-        .child(stack(16.0).children(usage).child(card).child(muted(words.claude_only, sizes::READING, theme)).child(actions(buttons)));
+        .child(stack(16.0).children(usage).children(silent).child(card).child(muted(words.claude_only, sizes::READING, theme)).child(actions(buttons)));
     Some(over(dialog.build(theme, cx.window_size()), layer).absolute(0.0, 0.0).w_full().h_full())
 }
 

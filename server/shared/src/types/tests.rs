@@ -64,6 +64,8 @@ const TABLES: &[&str] = &[
     "providerOptions",
     "providerSeen",
     "browsers",
+    "conversations",
+    "seen",
     "computers",
     "roles",
     "scopes",

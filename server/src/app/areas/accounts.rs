@@ -12,13 +12,13 @@ use base64::engine::general_purpose::STANDARD;
 use shared::accounts::api::{counts_at_end, is_free_api, runs_claude};
 use shared::accounts::claude_settings::changed_settings;
 use shared::accounts::machines::machine_of;
-use shared::accounts::providers::{account_relay, added_agent, is_built_in};
+use shared::accounts::providers::{account_base, account_kind, account_relay, added_agent, base_of, is_built_in};
 use shared::lists::list_sections::{keep_open_sessions, rename_tag_sections};
 use shared::lists::tag_rules::renamed_rules;
 use shared::lists::tags::{fold_tag, renamed_saved_tags};
 use shared::types::{
-    AccountInfo, AgentProgram, ClaudeAccount, ClaudeUpdate, ClientMessage, LoginStep, MachineKnown, MachineState, Num, OfficeEvent, OwnMessage, PartialPreferences, Record, Secret,
-    SecretEntry, ToastKind, WorkerCli, WorkerDetails, WorkerLimit, WorkerModel, WorkerOption, WorkerSignIn,
+    AccountInfo, AccountKind, AgentProgram, ClaudeAccount, ClaudeUpdate, ClientMessage, LoginStep, MachineKnown, MachineState, Num, OfficeEvent, OwnMessage, PartialPreferences,
+    Record, Secret, SecretEntry, ToastKind, WorkerCli, WorkerDetails, WorkerLimit, WorkerModel, WorkerOption, WorkerSignIn,
 };
 
 use super::{Area, Asker};
@@ -26,6 +26,7 @@ use crate::agents::acp::agent::{ClientInfo, SignIn};
 use crate::agents::acp::types::WorkerDriver;
 use crate::agents::session::added::{find_added_agent, find_catalog, find_program};
 use crate::agents::session::{AcpDeps, start as start_acp};
+use crate::agents::specs::agent_accounts::{account_folder, remove_account_folder, way_of};
 use crate::agents::specs::agents::{AgentLaunch, LaunchTools, spec_of};
 use crate::agents::specs::codex_info::{codex_home, read_codex_details};
 use crate::agents::specs::labels::set_added_agents;
@@ -53,7 +54,7 @@ use crate::sessions::manager::{AcpFactory, ClaudeAccounts, SessionManager, Sessi
 use crate::settings::accounts::Accounts as AccountStore;
 use crate::settings::agent_roles::roles_for;
 use crate::tools::catalog::{forget_hidden, forget_uses};
-use shared::accounts::agents::parse_custom_command;
+use shared::accounts::agents::{agent_catalog, parse_custom_command};
 use tokio::sync::oneshot;
 use tokio::task::spawn_local;
 use tokio::time::{Instant, sleep};
@@ -457,7 +458,7 @@ impl Center {
 
     /// Whether this agent cannot run for want of Node.
     fn lacks_node(&self, provider: &str) -> bool {
-        (provider == "codex" && self.codex_lacks_node.get()) || self.added_lacking_node().iter().any(|id| id == provider)
+        (base_of(provider) == "codex" && self.codex_lacks_node.get()) || self.added_lacking_node().iter().any(|id| id == provider)
     }
 
     /// Who cannot run here for want of Node: agents by id, and 'browser'.
@@ -483,7 +484,12 @@ impl Center {
             .map(|(cli, launch)| (cli.to_owned(), launch.clone()))
             .collect();
         for (cli, launch) in launches {
-            let state = sign_in_state(&launch.agent_launch(), &self.client(), None).await;
+            let kept = way_of(&cli).and_then(|way| way.signed_in(&account_folder(&self.hub.config().data_dir, &cli)));
+            let state = match kept {
+                Some(true) => Some(SignIn::Ready),
+                Some(false) => Some(SignIn::SignedOut),
+                None => sign_in_state(&launch.agent_launch(), &self.client(), None).await,
+            };
             if let Some(state) = state {
                 let status = match state {
                     SignIn::Ready => WorkerSignIn::Ready,
@@ -1301,6 +1307,30 @@ impl Accounts {
         self.apply_preferences(PartialPreferences { hidden_servers: hidden, tool_uses: uses, ..PartialPreferences::default() }).await
     }
 
+    /// Forgets another account of an agent, its key and its folder with it; its sessions go on on the agent's main account.
+    async fn remove_agent_account(&self, cli: &str) -> Result<(), String> {
+        let Some(base) = account_base(cli) else { return Ok(()) };
+        if let Some(app) = self.hub.app() {
+            let to = if self.center.ready_clis().contains(&base) { base.as_str() } else { "claude" };
+            app.sessions.manager.agent_account_removed(cli, to).await?;
+        }
+        let changes = {
+            let settings = self.hub.settings.borrow();
+            let preferences = &settings.preferences;
+            PartialPreferences {
+                agents: preferences.agents.as_ref().map(|agents| agents.iter().filter(|agent| agent.id != cli).cloned().collect()),
+                default_provider: (preferences.default_provider.as_deref() == Some(cli)).then(|| "claude".to_owned()),
+                ..PartialPreferences::default()
+            }
+        };
+        self.apply_preferences(changes).await?;
+        self.center.account_keys.borrow().drop_keys(cli, None).map_err(|error| error.to_string())?;
+        self.center.account_again(cli).await;
+        let (data_dir, cli) = (self.hub.config().data_dir.clone(), cli.to_owned());
+        let removed = tokio::task::spawn_blocking(move || remove_account_folder(&data_dir, &cli)).await;
+        removed.map_err(|error| error.to_string())?.map_err(|error| error.to_string())
+    }
+
     async fn migrate(&self, kind: ShelfKind, file: &str) {
         let Some(vault) = self.center.vault.borrow().clone() else { return };
         let current = self.center.key_shelf(kind);
@@ -1436,9 +1466,8 @@ impl Accounts {
 
     /// A turn of this session ended: the usage of its agent moved.
     pub fn turn_ended(&self, session_id: &str) {
-        let codex =
-            self.hub.app().is_some_and(|app| app.sessions.manager.list().into_iter().any(|session| session.id == session_id && session.provider.as_deref() == Some("codex")));
-        if codex {
+        let ran = self.hub.app().and_then(|app| app.sessions.manager.list().into_iter().find(|session| session.id == session_id)?.provider);
+        if let Some(cli) = ran {
             let center = self.center.clone();
             spawn_local(async move { center.read_worker_details().await });
         }
@@ -1608,6 +1637,12 @@ impl Area for Accounts {
                     self.broadcast();
                 }
             }
+            M::AgentAccountKey { cli, key } => {
+                let entry = SecretEntry { name: ACCOUNT_KEY.to_owned(), value: key, scope: None };
+                self.center.account_keys.borrow().set(&cli, &[entry]).map_err(|error| error.to_string())?;
+                self.center.account_again(&cli).await;
+            }
+            M::RemoveAgentAccount { cli } => self.remove_agent_account(&cli).await?,
             M::Forges => self.detect_forges().await,
             M::CheckSetup => {
                 futures_util::join!(
@@ -2028,6 +2063,59 @@ mod tests {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, script).unwrap();
         std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// another account of Codex runs its program on a folder of its own, says how to sign in, and leaves nothing once removed
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn another_account_of_an_agent_has_a_folder_of_its_own_and_goes_with_it() {
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let (bin, main) = (folder.path().join("bin"), folder.path().join("codex-main"));
+                program(&bin.join("codex"), "#!/bin/sh\necho 1.0.0\n");
+                program(&bin.join("agy"), "#!/bin/sh\necho 1.0.0\n");
+                std::fs::create_dir_all(&main).unwrap();
+                std::fs::write(main.join("config.toml"), "kept").unwrap();
+                let said = |path: &std::path::Path| path.to_string_lossy().into_owned();
+                let set = [
+                    ("OFFICE_DIR", said(folder.path())),
+                    ("PATH", format!("{}:/usr/bin:/bin", said(&bin))),
+                    ("CODEX_HOME", said(&main)),
+                    ("OFFICE_ENV_PASSTHROUGH", "CODEX_HOME".to_owned()),
+                    ("OFFICE_CHROME", "/usr/bin/false".to_owned()),
+                ];
+                let app = crate::app::tests::app_from(folder.path(), set.into_iter().map(|(name, value)| (name.to_owned(), value)).collect(), None, Vec::new());
+                let center = app.accounts.center.clone();
+                let added = serde_json::json!([
+                    { "id": "acp-codex--2", "name": "Work", "on": true, "model": "" }, { "id": "acp-gemini--2", "name": "Paid", "on": true, "model": "" }
+                ]);
+                app.hub.settings.borrow_mut().preferences.agents = serde_json::from_value(added).unwrap();
+                let codex = spec_of("codex").launch(&said(&bin.join("codex")), LaunchTools { node: Some("/bin/node"), codex_script: Some("/codex-acp.mjs") }, &center.worker_env());
+                center.put_launch("codex", codex.unwrap());
+                let gemini = spec_of("gemini").launch(&said(&bin.join("agy")), LaunchTools::default(), &center.worker_env());
+                center.put_launch("gemini", gemini.unwrap());
+                center.refresh_added_agents(false).await;
+                let own = folder.path().join("agent-accounts/acp-codex--2");
+                let launch = |cli: &str| AcpDeps::launch(&*center, cli);
+                let work = launch("acp-codex--2").expect("it can be started");
+                assert_eq!((work.env.get("CODEX_HOME"), work.args.as_slice()), (Some(&said(&own)), &["/codex-acp.mjs".to_owned()][..]));
+                assert_eq!(launch("codex").unwrap().env.get("CODEX_HOME"), Some(&said(&main)), "the main account stays on its own");
+                assert!(center.composed_details().get("acp-codex--2").and_then(|details| details.sign_in.clone()).is_some_and(|line| line.ends_with("' codex login")));
+                assert!(launch("acp-gemini--2").is_none(), "never the main account under its name");
+                let (from, _screen) = asker(&app).await;
+                app.accounts.handle(ClientMessage::AgentAccountKey { cli: "acp-gemini--2".into(), key: Secret::from("made-up".to_owned()) }, &from).await.unwrap();
+                assert_eq!(launch("acp-gemini--2").unwrap().env.get("GEMINI_API_KEY").map(String::as_str), Some("made-up"));
+                std::fs::write(own.join("auth.json"), "made-up").unwrap();
+                for cli in ["acp-codex--2", "acp-gemini--2"] {
+                    app.accounts.handle(ClientMessage::RemoveAgentAccount { cli: cli.into() }, &from).await.unwrap();
+                    assert!(launch(cli).is_none());
+                }
+                assert!(!own.exists() && app.hub.settings.borrow().preferences.agents.as_ref().is_some_and(Vec::is_empty));
+                assert!(center.account_key("acp-gemini--2").expose().is_empty());
+                assert_eq!(std::fs::read_to_string(main.join("config.toml")).unwrap(), "kept");
+            })
+            .await;
     }
 
     /// Codex installed and no Node: it is named, as is an added agent run by a Node that is not there, and the browser

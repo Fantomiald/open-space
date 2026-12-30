@@ -1,20 +1,23 @@
 //! The Tools page in the server: what its messages do, what a session is handed of it, and the relay's two addresses.
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::io;
 use std::rc::{Rc, Weak};
+use std::time::Duration;
 
 use futures_util::FutureExt;
 use futures_util::future::{LocalBoxFuture, ready};
 use hyper::{Response, StatusCode};
 use serde_json::{Map, Value, json};
+use shared::accounts::agents::parse_custom_command;
 use shared::types::{ClientMessage, ConnectionDo, OwnMessage, PartialPreferences, Secret, ToastKind, ToolsState};
 use tokio::task::spawn_local;
 
 use super::calls::ToolCalls;
 use super::catalog::{self, NamedTool, SessionTool, agent_runner, catalog_tool, connection_for, forget_hidden, forget_uses, leave_connection};
 use super::claude::{self, run_claude};
-use super::connections::{Ask, Connections, ConnectionsDeps, Gone, SignInAnswer};
+use super::connections::{Ask, Connections, ConnectionsDeps, Given, Gone, SignInAnswer};
 use super::http::Web;
 use super::names::name_of_account;
 use super::relay::{RelayedRequest, relay};

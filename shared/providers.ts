@@ -31,7 +31,7 @@ export const isWorkerCli = (value: unknown): value is WorkerCli => isBuiltIn(val
 export interface AddedAgent {
   id: AddedCli;
   name: string;
-  /** its launch line (shared/custom-command.ts); absent on a linked device, which never sees it */
+  /** its launch line (shared/custom-command.ts); absent on a linked device, which never sees it, and for another account of an agent */
   command?: string;
   on: boolean;
   /** what it runs on when the session names none ('' for its own) */
@@ -133,9 +133,12 @@ export const ASK_MODES: Record<BuiltInCli | 'claude', readonly AskMode[]> = {
   kimi: ['manual'],
   opencode: ['manual', 'acceptEdits'],
 };
-export const askModes = (cli: Provider): readonly AskMode[] => (cli === 'claude' || isBuiltIn(cli) ? ASK_MODES[cli] : ALL_MODES);
+export function askModes(cli: Provider): readonly AskMode[] {
+  const base = cli === 'claude' ? cli : baseOf(cli);
+  return base === 'claude' || isBuiltIn(base) ? ASK_MODES[base] : ALL_MODES;
+}
 
-/** What only Claude Code does: the page hides these controls for any other provider and the server refuses them. */
+/** What not every provider does: the page hides these controls for any other provider and the server refuses them. */
 export type ProviderCapability = 'effort' | 'fastMode' | 'ultracode' | 'account' | 'remote' | 'duplicate' | 'aside' | 'views' | 'suggestions' | 'cacheTimer' | 'compact' | 'chrome' | 'testers' | 'resumeList' | 'roles' | 'restrict' | 'slashCommands';
 
 /** `roles` is the role file applied natively (tools, model, skills); an agent still gets the role's text (server/common/src/settings/agent_roles.rs), so the role field is shown for every agent. */

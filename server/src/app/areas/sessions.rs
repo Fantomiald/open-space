@@ -597,6 +597,10 @@ impl ManagerDeps for Deps {
         self.hub.settings.borrow().preferences.remote_by_default
     }
 
+    fn usual_mode(&self) -> shared::types::PermissionMode {
+        self.hub.settings.borrow().preferences.permission_mode.clone()
+    }
+
     fn worktree_choices(&self) -> WorktreeChoices {
         let preferences = &self.hub.settings.borrow().preferences;
         WorktreeChoices {

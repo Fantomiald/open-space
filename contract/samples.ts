@@ -481,6 +481,8 @@ const client = {
     { t: 'updateApiAccount', id: 'api', api: { provider: 'custom', url: 'https://llm.example.com', region: '', models: { opus: 'big', sonnet: 'medium', haiku: 'small' }, budget: 0 } },
   ],
   removeAccount: [{ t: 'removeAccount', id: 'work' }],
+  agentAccountKey: [{ t: 'agentAccountKey', cli: 'acp-gemini--2', key: 'made-up' }],
+  removeAgentAccount: [{ t: 'removeAgentAccount', cli: 'acp-codex--2' }],
   sessionAccount: [{ t: 'sessionAccount', sessionId, account: 'work' }],
   claudeLogout: [{ t: 'claudeLogout' }],
   restartOutdated: [{ t: 'restartOutdated' }],

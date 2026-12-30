@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { AGENT_CATALOG } from './agent-catalog-data.ts';
 import { parseCustomCommand } from './custom-command.ts';
-import { type AddedAgent, isWorkerCli, newSessionProvider, PROVIDERS, providerCan, type ProviderCapability, providerName, providerOrder, relayList } from './providers.ts';
+import { accountBase, type AddedAgent, askModes, baseOf, isWorkerCli, newAccountId, newSessionProvider, PROVIDERS, providerCan, type ProviderCapability, providerName, providerOrder, relayList } from './providers.ts';
 
 const goose: AddedAgent = { id: 'acp-goose', name: 'Goose', command: 'goose acp', on: true, model: '' };
 

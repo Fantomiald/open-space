@@ -482,7 +482,7 @@ words! { enum Banner { Aquarium = "aquarium", Train = "train", Kite = "kite" } }
 words! { enum BannerPlace { Bottom = "bottom", Top = "top" } }
 words! { enum GitModel { Haiku = "haiku", Sonnet = "sonnet", Opus = "opus" } }
 
-/// The user's commands for a repository: one as its worktree is made, one before it goes.
+/// The settings of a repository: its commands (one as its worktree is made, one before it goes), and what its sessions start on.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ProjectScripts {
     pub setup: String,

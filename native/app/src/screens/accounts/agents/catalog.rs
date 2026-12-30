@@ -186,7 +186,7 @@ fn tile(offer: &AgentOffer, theme: &Theme) -> El {
 }
 
 /// A line to copy, under what it does. `slot`: which of the two says it was copied.
-fn copied(app: &Snowkite, slot: usize, title: &str, line: &str) -> El {
+pub(super) fn copied(app: &Snowkite, slot: usize, title: &str, line: &str) -> El {
     let theme = &app.look.theme;
     let button = copy_button(&format!("offer-copy-{slot}"), line, &app.agents.copied[slot], move |app: &mut Snowkite| &mut app.agents.copied[slot]);
     stack(8.0).child(muted(title, NOTE, theme)).child(copyable(line, false, button, theme))

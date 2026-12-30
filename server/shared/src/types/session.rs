@@ -150,6 +150,10 @@ pub struct SubagentInfo {
 }
 
 words! { enum WorkerKind { Review = "review", Task = "task", Image = "image" } }
+words! {
+    /// How the accounts of an agent are added: signed in apart, or each with a key.
+    enum AccountKind { SignIn = "signIn", Key = "key" }
+}
 words! { enum WorkerSignIn { Ready = "ready", SignedOut = "signedOut" } }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -174,6 +178,9 @@ pub struct WorkerDetails {
     pub plan: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub options: Option<Vec<WorkerOption>>,
+    /// what signs in to another account of an agent, in a terminal
+    #[serde(rename = "signIn", skip_serializing_if = "Option::is_none")]
+    pub sign_in: Option<String>,
 }
 
 /// A helper another CLI runs for a session.

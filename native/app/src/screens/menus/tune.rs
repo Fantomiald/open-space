@@ -352,7 +352,7 @@ fn account_badge(account: &AccountInfo, size: f32, c: &Colors) -> El {
 }
 
 pub fn cli_badge(cli: &str, missing: bool, size: f32, c: &Colors) -> El {
-    let look = match cli {
+    let look = match snowkite_core::rules::providers::base_of(cli).as_str() {
         _ if missing => Badge::Missing { edge: c.line, text: c.text_muted },
         "codex" => Badge::Here(c.codex),
         "gemini" => Badge::Here(c.gemini),

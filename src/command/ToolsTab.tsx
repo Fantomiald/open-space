@@ -1,8 +1,10 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { addedAgent } from '../../shared/providers.ts';
 import type { AccountInfo, WorkerCli } from '../../shared/protocol.ts';
 import { agentRunner, type CatalogTool, connectedSummary, summaryOf, TOOL_CATEGORIES, type ToolRunner, type ToolSummary } from '../../shared/tools.ts';
 import { language, t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
+import { catalogAgent } from '../state/agent-catalog.ts';
 import { agentName } from '../state/agent-name.ts';
 import { accountsWith, githubState, isGithub, matchesTool, opensFor, shownLogo, type ShownTool, shownTools, toolName } from '../state/tools.ts';
 import { AccountBadge, accountName, useReadyAgents } from './Accounts.tsx';

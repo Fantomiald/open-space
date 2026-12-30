@@ -77,6 +77,8 @@
 {"t":"updateApiAccount","id":"api","key":"made-up","api":{"provider":"custom","url":"https://llm.example.com","region":"","models":{"opus":"big","sonnet":"medium","haiku":"small"},"budget":0}}
 {"t":"updateApiAccount","id":"api","api":{"provider":"custom","url":"https://llm.example.com","region":"","models":{"opus":"big","sonnet":"medium","haiku":"small"},"budget":0}}
 {"t":"removeAccount","id":"work"}
+{"t":"agentAccountKey","cli":"acp-gemini--2","key":"made-up"}
+{"t":"removeAgentAccount","cli":"acp-codex--2"}
 {"t":"sessionAccount","sessionId":"11111111-2222-4333-8444-555555555555","account":"work"}
 {"t":"claudeLogout"}
 {"t":"restartOutdated"}

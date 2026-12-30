@@ -169,6 +169,10 @@ pub trait ManagerDeps {
     fn worktree_choices(&self) -> WorktreeChoices {
         WorktreeChoices::default()
     }
+    /// The permission mode the user's sessions start in.
+    fn usual_mode(&self) -> shared::types::PermissionMode {
+        shared::types::PermissionMode::Manual
+    }
     /// where Claude Code gives each conversation a folder of its own for its working files
     fn agents_folder(&self) -> Option<PathBuf> {
         None

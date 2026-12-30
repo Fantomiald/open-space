@@ -238,6 +238,13 @@ pub enum ClientMessage {
     RemoveAccount {
         id: String,
     },
+    AgentAccountKey {
+        cli: WorkerCli,
+        key: Secret,
+    },
+    RemoveAgentAccount {
+        cli: WorkerCli,
+    },
     SessionAccount {
         session_id: String,
         account: String,

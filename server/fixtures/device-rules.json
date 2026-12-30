@@ -191,6 +191,9 @@
     "addTool": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
+    "agentAccountKey": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
     "agentRoles": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
@@ -525,6 +528,9 @@
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
     "removeAgent": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "removeAgentAccount": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
     "removeServer": [

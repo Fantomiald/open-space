@@ -408,6 +408,24 @@ pub struct CommonAccountsAgents {
     pub images: CommonAccountsAgentsImages,
 }
 
+pub struct CommonAccountsAgentsAccount {
+    pub title: fn(&str) -> String,
+    pub sign_in: fn(&str) -> String,
+    pub gemini: &'static str,
+    pub copilot: &'static str,
+    pub only_one: fn(&str) -> String,
+    pub opencode: &'static str,
+    pub name: &'static str,
+    pub key: &'static str,
+    pub key_hint: &'static str,
+    pub key_kept: &'static str,
+    pub key_missing: &'static str,
+    pub missing: fn(&str) -> String,
+    pub run: &'static str,
+    pub remove: &'static str,
+    pub remove_sure: &'static str,
+}
+
 pub struct CommonAccountsAgentsInvalid {
     pub empty: &'static str,
     pub operator: &'static str,
@@ -1518,6 +1536,7 @@ pub struct SessionMessageRewind {
     pub after: &'static str,
     pub title_own: &'static str,
     pub title: &'static str,
+    pub retold: fn(&str) -> String,
     pub reading: &'static str,
     pub what: fn(f64, bool) -> String,
     pub both: &'static str,

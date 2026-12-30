@@ -20,6 +20,8 @@ use super::{Identity, Ways, identity_prompt, user_plugins};
 pub struct AcpLaunch {
     pub provider: WorkerCli,
     pub conversation: Option<String>,
+    /// that conversation is another session's: it goes on in a copy of it
+    pub fork: bool,
     pub on_conversation: Rc<dyn Fn(String)>,
     pub history: Option<Rc<dyn Fn() -> String>>,
 }

@@ -3,12 +3,12 @@
 
 use crate::devices::rules::device_name;
 use serde_json::Value;
-use shared::accounts::agents::{choice_changes, is_agent_id, parse_agent};
+use shared::accounts::agents::{MAX_CUSTOM_COMMAND, choice_changes, is_agent_id, parse_agent, parse_custom_command};
 use shared::accounts::api::{MAX_KEY, api_key_for, is_account_color, parse_account_api};
 use shared::accounts::machines::is_machine_id;
 use shared::accounts::messengers::{is_messenger_id, parse_messenger_input};
 use shared::accounts::mods::{MAX_MOD_CALL, MAX_MOD_REQUEST, MAX_MOD_STORE, is_command_account, is_mod_call_name, is_mod_id, is_mod_store_name};
-use shared::accounts::providers::is_worker_cli;
+use shared::accounts::providers::{account_base, is_worker_cli};
 use shared::accounts::secrets::{MAX_SECRETS, is_secret_name};
 use shared::accounts::tools::{ADDABLE_TOOLS, clean_label, is_connection_id, is_server_name, server_url};
 use shared::automation::automata::is_run_id;
@@ -274,6 +274,11 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
         }
         "accountLogin" => M::AccountLogin { id: account().filter(|id| !id.is_empty())? },
         "removeAccount" => M::RemoveAccount { id: account().filter(|id| !id.is_empty())? },
+        "agentAccountKey" => {
+            let key = trimmed(&raw["key"], MAX_KEY)?;
+            M::AgentAccountKey { cli: matching(&raw["cli"], |cli| account_base(cli).is_some())?, key: key.into() }
+        }
+        "removeAgentAccount" => M::RemoveAgentAccount { cli: matching(&raw["cli"], |cli| account_base(cli).is_some())? },
         "confirmAccount" => M::ConfirmAccount { id: account()? },
         "sessionAccount" => M::SessionAccount { session_id: session()?, account: matching(&raw["account"], is_account_id)? },
         "duplicate" => M::Duplicate { session_id: session()? },
