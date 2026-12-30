@@ -1118,3 +1118,67 @@ fn text_selected_in_the_box_with_the_pointer_is_copied_when_the_setting_says_so(
     drag(&mut desk);
     assert_eq!(clipboard.text().map(|text| text.to_string()).as_deref(), Some("copy these words"));
 }
+
+mod room {
+    use futures::channel::mpsc::unbounded;
+    use rune::Env;
+
+    use super::*;
+    use crate::screens::questions::tests::pass;
+    use crate::{Snowkite, app};
+
+    impl Desk {
+        /// `Desk::new` in a window of this size.
+        fn sized(size: (f32, f32), sessions: &[Value]) -> Self {
+            let (outbox, up, sent) = Outbox::kept();
+            let (_, news) = unbounded();
+            let mut rt = app(Snowkite::new(outbox, news, None, None)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
+            rt.frame(0.0);
+            let mut desk = Self { window: Window { rt }, up, sent };
+            desk.window.rt.window_focus(true);
+            desk.hears(&json!({ "t": "hello", "sessions": sessions }));
+            desk.at("a");
+            desk
+        }
+
+        fn shown(&self, key: &str) -> [f32; 4] {
+            self.window.rt.presented(key).unwrap_or_else(|| panic!("{key} is not drawn")).0
+        }
+
+        fn height_of(mut self, words: &str) -> f32 {
+            self.window.rt.paste(words);
+            self.window.frame();
+            self.window.frame();
+            self.shown("composer")[3]
+        }
+    }
+
+    fn inside([x, y, w, h]: [f32; 4], [left, top, width, height]: [f32; 4]) -> bool {
+        x >= left - 0.5 && y >= top - 0.5 && x + w <= left + width + 0.5 && y + h <= top + height + 0.5
+    }
+
+    #[test]
+    fn a_word_longer_than_the_line_wraps_and_the_field_grows_to_its_most() {
+        let lines = |words: &str| Desk::two().height_of(words);
+        let one = lines("x");
+        let most = lines(&"x\n".repeat(12));
+        assert!(most > one + 60.0, "{one} {most}");
+        assert_eq!(lines(&"x".repeat(600)), most);
+        let mut desk = Desk::two();
+        desk.window.rt.paste(&"x".repeat(600));
+        desk.window.frame();
+        desk.window.frame();
+        // the field has scrolled to its end, where the caret is: the last line is in what shows
+        let [words, shown] = ["message", "scroll"].map(|key| desk.shown(key));
+        assert!(words[3] > shown[3], "{words:?} in {shown:?}");
+        assert!((words[1] + words[3] - shown[1] - shown[3]).abs() < 1.0, "{words:?} in {shown:?}");
+    }
+
+    #[test]
+    fn ordinary_words_still_break_at_spaces() {
+        // each word takes more than half a line, so that no two share one: broken anywhere they would take fewer
+        let word = "m".repeat(50);
+        let lines = |words: &str| Desk::two().height_of(words);
+        assert_eq!(lines(&[word.as_str(); 4].join(" ")), lines(&[word.as_str(); 4].join("\n")));
+    }
+}

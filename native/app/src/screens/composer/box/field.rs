@@ -96,6 +96,7 @@ pub fn field(app: &Snowkite, id: &str, submit: fn(&mut Snowkite, &str, &mut Tx),
         // the system's checker, in the system's language; the field's menu offers its words
         .spellcheck(!shell)
         .no_focus_ring()
+        .wrap_anywhere()
         .w_full()
         .return_inserts_newline(super::enter_breaks(app))
         .expanded(list.is_some())
