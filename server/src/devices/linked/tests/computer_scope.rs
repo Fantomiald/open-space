@@ -21,7 +21,7 @@ fn sends() -> Vec<(&'static str, bool)> {
         testNotification renameTag accountsBrowser getLogs stopLogs clearLogs updateClaude updateAgent claudeLogin addAccount \
         renameAccount accountLogin confirmAccount accountColor addApiAccount updateApiAccount removeAccount agentAccountKey removeAgentAccount sessionAccount claudeLogout restartOutdated \
         restartApp checkApp revealFile openIn remoteControl openTerminal mcpAction saveAgent removeAgent resetAgent notes readNote writeNote renameNote \
-        deleteNote searchNotes createMod deleteMod modSeen configureMod modEnv modStoreGet modStoreSet automatonLog saveTrigger deleteTrigger \
+        deleteNote searchNotes createMod changeMod deleteMod modSeen configureMod modEnv modStoreGet modStoreSet automatonLog saveTrigger deleteTrigger \
         restoreTrigger triggerKeys forgetTriggerKey runTrigger cancelTriggerRun saveTeam deleteTeam launchTeam approveTeamMember sendBackTeamMember \
         stopTeamRun haltTeamRun continueTeamRun teamAccount forgetTeamRun renameTeamRun tagTeamRun teamSecrets reopenTeamRun relaunchTeamMember teamSay \
         saveKey replaceKey deleteKey saveMessenger deleteMessenger testMessenger relinkMessenger agentRoles externalMcp search costs deviceOffer \

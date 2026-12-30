@@ -454,6 +454,7 @@ pub struct Journal {
 
 pub struct Mods {
     pub request: fn(&str) -> String,
+    pub banner: fn(&str) -> String,
     pub change: fn(&str) -> String,
     pub mcp: ModsMcp,
     pub services: ModsServices,

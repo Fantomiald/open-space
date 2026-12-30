@@ -126,8 +126,9 @@
 {"t":"renameNote","name":"ideas.md","newName":"plans.md"}
 {"t":"deleteNote","name":"plans.md"}
 {"t":"searchNotes","query":"plan"}
-{"t":"createMod","text":"Show the sales.","background":true}
+{"t":"createMod","text":"Show the sales.","background":true,"banner":true}
 {"t":"createMod","text":"Show the sales."}
+{"t":"changeMod","id":"sales","text":"Bigger."}
 {"t":"deleteMod","id":"sales"}
 {"t":"modSeen","id":"sales"}
 {"t":"configureMod","id":"sales","settings":{"name":"Sales","description":"Today","icon":"chart","logo":"linear","refresh":300,"refreshTrigger":"trigger01","env":[{"name":"API_KEY","value":"made-up"}]}}

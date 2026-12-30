@@ -35,6 +35,7 @@ import type { AppLog, InstalledApp, SimulatorApp } from '../../shared/simulator-
 import type { SimulatorSettings } from '../../shared/simulator-settings.ts';
 import { mergeLogs } from './simulator-app.ts';
 import { type ScreenElement, SIMULATOR_LANE, type SimulatorDevice, type SimulatorState, type AndroidSupport, type SimulatorSupport } from '../../shared/simulator.ts';
+import type { BannerChange } from './banner-studio.ts';
 import { isRunning } from './labels.ts';
 import { wentToPage } from './pip.ts';
 import type { ClaudeDefaults } from '../../shared/claude-settings.ts';
@@ -107,6 +108,8 @@ export interface RuleDraft { repo?: string; branch?: string; tags: string[] }
 /** The latest search sent over every session's thread: only its answer is kept. */
 let searchId = 0;
 
+export const STUDIO_ASK = '?', STUDIO_SENT = '…';
+
 export interface Toast { id: number; kind: 'info' | 'success' | 'error'; text: string }
 
 /** What the palette or the "new session" dialog starts with. */
@@ -177,7 +180,12 @@ export interface CommandPostState {
   openAddons: (page: AddonsPage | null) => void;
   tools: ToolsState | null;
   modsAsked: number;
-  describeMod: (request: string) => boolean;
+  describeMod: (request: string, banner?: true) => boolean;
+  bannerStudio: string | null;
+  bannerReady: string | null;
+  bannerChange: BannerChange | null;
+  openBannerStudio: (at: string | null) => void;
+  changeBanner: (id: string, text: string) => boolean;
   /** the user's automatons, as the server last told them (shared/automata.ts) */
   automata: AutomataState;
   /** the automatons' panel is open, on a run (null: the first at work, or the last ended) */
@@ -1105,9 +1113,18 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   },
   tools: null,
   modsAsked: 0,
-  describeMod: (request) => {
-    if (!get().send({ t: 'createMod', text: request, background: true })) return false;
-    set((s) => ({ modsAsked: s.modsAsked + 1 }));
+  describeMod: (request, banner) => {
+    if (!get().send({ t: 'createMod', text: request, background: true, banner })) return false;
+    set((s) => ({ modsAsked: s.modsAsked + 1, ...(banner ? { bannerStudio: STUDIO_SENT } : {}) }));
+    return true;
+  },
+  bannerStudio: null,
+  bannerReady: null,
+  bannerChange: null,
+  openBannerStudio: (at) => set((s) => ({ bannerStudio: at, bannerReady: at === s.bannerReady ? null : s.bannerReady })),
+  changeBanner: (id, text) => {
+    if (!get().send({ t: 'changeMod', id, text })) return false;
+    set({ bannerChange: { id, text, at: Date.now() } });
     return true;
   },
   modSettings: null,
@@ -1535,18 +1552,21 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
           if (!get().columns.flat().includes(modSlot(id))) { closeMod(id); openMod(id); }
           openMod(beside.id);
         }
-        for (const mod of ready) s.toast('success', t.mods.ready(mod.name));
+        const made = ready.find((mod) => mod.banner);
+        if (made && s.bannerStudio !== made.id) set({ bannerReady: made.id });
+        for (const mod of ready) if (!mod.banner || (s.settingsOpen && s.bannerStudio !== mod.id)) s.toast('success', t.mods.ready(mod.name));
         break;
       }
       case 'modCreated':
         if (s.modHere) set({ modHere: false, madeHere: message.id, modsInMaking: [...s.modsInMaking, message.id] });
-        else if (s.modsAsked) set({ modsAsked: s.modsAsked - 1, modsInMaking: [...s.modsInMaking, message.id] });
+        else if (s.modsAsked) set({ modsAsked: s.modsAsked - 1, modsInMaking: [...s.modsInMaking, message.id], ...(s.bannerStudio === STUDIO_SENT ? { bannerStudio: message.id } : {}) });
         else get().openMod(message.id);
         break;
       case 'modEnv': heardModEnv(message.id, message.env); break;
       case 'modAnswer': heardModAnswer(message.call, message.answer); break;
       case 'modStore': heardModStore(message.id, message.name, message.value); break;
       case 'toast':
+        if (message.kind === 'error' && s.bannerStudio === STUDIO_SENT) set({ bannerStudio: STUDIO_ASK, modsAsked: 0 });
         s.toast(message.kind, message.text, true);
         if (message.kind === 'error') set({ awaitingNew: false, returning: null, modsInstalling: [], modsAsked: 0, besideOf: null, teamWriters: withoutPending(s.teamWriters) });
         if (message.ref && message.ref === s.machineStart?.ref) set({ machineStart: null });
@@ -2100,7 +2120,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   checkApp: () => { get().send({ t: 'checkApp' }); },
   // opened without a section: from the top (General), not where they were last left
   makeRule: (session) => set({ settingsOpen: true, settingsSection: 'tags', settingsRow: 'tagRules', ruleDraft: { repo: session.repo?.main, branch: session.repo?.branch || session.pullRequests?.at(-1)?.head || session.worktree?.branch, tags: session.tags ?? [] } }),
-  openSettings: (open, section, row) => set((state) => ({ settingsOpen: open, settingsRow: row ?? null, settingsSection: section ?? (open && !state.settingsOpen ? 'general' : state.settingsSection) })),
+  openSettings: (open, section, row) => set((state) => ({ ...(open ? {} : { bannerStudio: null }), settingsOpen: open, settingsRow: row ?? null, settingsSection: section ?? (open && !state.settingsOpen ? 'general' : state.settingsSection) })),
   openBoard: (open) => set({ boardOpen: open, ...(open ? {} : { lastNote: null }) }),
   openAutomata: (open, runId = null, agent = null, fresh = false) => {
     if (open && get().modPage) get().openModPage(null);

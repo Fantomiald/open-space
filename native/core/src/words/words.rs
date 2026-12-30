@@ -4181,6 +4181,7 @@ pub struct Settings {
     pub keys: SettingsKeys,
     pub devices: SettingsDevices,
     pub machines: SettingsMachines,
+    pub banner_studio: SettingsBannerStudio,
     pub prefs: SettingsPrefs,
     pub rules: SettingsRules,
     pub folders: SettingsFolders,
@@ -4783,6 +4784,32 @@ impl SettingsMachinesStates {
             _ => None,
         }
     }
+}
+
+pub struct SettingsBannerStudio {
+    pub create: &'static str,
+    pub title: &'static str,
+    pub hello: &'static str,
+    pub intro: &'static str,
+    pub ideas: &'static [&'static str],
+    pub use_idea: &'static str,
+    pub describe: &'static str,
+    pub send: &'static str,
+    pub making: &'static str,
+    pub waiting: &'static str,
+    pub doing: &'static [&'static str],
+    pub background: &'static str,
+    pub stop: &'static str,
+    pub confirm_stop: &'static str,
+    pub change: &'static str,
+    pub changing: &'static str,
+    pub edit: fn(&str) -> String,
+    pub edit_short: &'static str,
+    pub remove: &'static str,
+    pub confirm_remove: &'static str,
+    pub show: &'static str,
+    pub done: &'static str,
+    pub ready: &'static str,
 }
 
 pub struct SettingsPrefs {
@@ -5738,6 +5765,9 @@ impl SettingsPrefsRowsThreadFontOptions {
 
 pub struct SettingsPrefsRowsWindowStyle {
     pub title: &'static str,
+    pub import: &'static str,
+    pub import_hint: &'static str,
+    pub unreadable: &'static str,
     pub hint: &'static str,
     pub options: SettingsPrefsRowsWindowStyleOptions,
     pub colors: SettingsPrefsRowsWindowStyleColors,

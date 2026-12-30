@@ -10,6 +10,7 @@ import { useTerminals } from '../state/terminals.ts';
 import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
 import { INBOUND_POLICIES, WORKFLOW_SIZES, type ClaudeSettings, type ClaudeSwitch } from '../../shared/claude-settings.ts';
 import { BannerPicker } from './BannerPicker.tsx';
+import { BannerStudio } from './BannerStudio.tsx';
 import { StylePicker } from './StylePicker.tsx';
 import { PanelOpacityRow, useWallpaperPreview, WallpaperRow, WallpaperVersionRow } from './Wallpaper.tsx';
 import { BANNER_PLACES, CLEAN_WORKTREES_DAYS, GIT_MODELS, isBranchPrefix, isWorktreesFolder, MAX_BRANCH_PREFIX, SEND_KEYS, THREAD_SIZES, THREAD_WIDTHS } from '../../shared/app-preferences.ts';
@@ -963,6 +964,7 @@ function SettingsEditor() {
           {!searching && !WIDE_SECTIONS.has(section) && <SettingsToc scroller={content} section={section} />}
         </div>
       </div>
+      <BannerStudio shownMod={draft.aquarium ? draft.bannerMod || null : null} onShow={(bannerMod) => change({ aquarium: true, bannerMod })} />
       {adding && <AccountDialog onClose={() => setAdding(false)} />}
     </div>
   );

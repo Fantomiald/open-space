@@ -767,3 +767,36 @@ fn the_font_chosen_is_the_one_drawn() {
         assert_ne!(drawn("system"), "Geist");
     }
 }
+
+#[test]
+fn a_theme_of_vs_code_gives_the_colours_the_page_gives_it() {
+    let given = json!([
+        [
+            "ink.json",
+            "{\"name\":\"Encre du soir\",\"colors\":{\"editor.background\":\"#1b1d2a\",\"editor.foreground\":\"#d8dcec\",\"sideBar.background\":\"#12141d\",\"button.background\":\"#e0a458\"}}"
+        ],
+        [
+            "My Paper-color-theme.json",
+            "\u{feff}// by hand\n{ \"$schema\": \"vscode://x\", /* two\nlines */ \"colors\": { \"editor.background\": \"#fff\", \"editor.foreground\": \"#222\", // ink, }\n },\n}"
+        ],
+        ["glass.jsonc", "{\"colors\":{\"editor.background\":\"#1b1d2a\",\"focusBorder\":\"#ffffff80\",\"button.background\":\"#1b1d2b\",\"descriptionForeground\":\"#d8dcec10\"}}"],
+        ["quotes.json", "{\"name\":\"A \\\"b\\\" // c, }\",\"colors\":{\"editor.background\":\"#000\"}}"],
+        ["long.json", "{\"name\":\"  a   very very very very very very very long name\",\"colors\":{\"editor.background\":\"#fdf6e3\",\"foreground\":\"#657b83\"}}"],
+        ["package.json", "{\"name\":\"x\"}"],
+        ["red.json", "{\"colors\":{\"editor.background\":\"red\"}}"],
+        ["list.json", "[]"],
+        ["empty.json", ""]
+    ]);
+    let script = "const { readTheme } = await import('./src/state/theme-file.ts');
+        console.log(JSON.stringify(JSON.parse(process.argv[1]).map(([file, text]) => readTheme(text, file))));";
+    let own: Vec<Value> = given
+        .as_array()
+        .expect("files")
+        .iter()
+        .map(|each| {
+            super::files::read(each[1].as_str().expect("text"), each[0].as_str().expect("a name")).map_or(Value::Null, |(name, colors)| json!({ "name": name, "colors": colors }))
+        })
+        .collect();
+    assert_eq!(json!(own), page(script, &given));
+    assert_eq!(own.iter().filter(|each| each.is_null()).count(), 4);
+}

@@ -1,9 +1,16 @@
 import { useEffect, useRef } from 'react';
-import { bannerModOf } from '../../shared/mods.ts';
+import { bannerModOf, type ModInfo } from '../../shared/mods.ts';
 import { BANNERS, type Banner } from '../../shared/app-preferences.ts';
 import { t } from '../i18n/index.ts';
-import { useSessions } from '../state/sessions.ts';
+import { formatElapsed } from '../lib/format.ts';
+import { useNow } from '../lib/useNow.ts';
+import { type Making, makingOf } from '../state/mod-making.ts';
+import { STUDIO_ASK, useSessions } from '../state/sessions.ts';
+import { Fibre } from './Fibre.tsx';
+import { PencilIcon, PlusIcon } from './Icons.tsx';
 import { ModLogo } from './ModLogo.tsx';
+import { PictureField } from './PictureField.tsx';
+import { useCan } from './useCan.ts';
 import { createAquarium } from './aquarium.ts';
 import { daylight } from './daylight.ts';
 import { createScene, fit, show } from './scenes/paint.ts';
@@ -32,10 +39,28 @@ function Thumbnail({ banner }: { banner: Banner }) {
   return <span className="cp-banner-thumb"><canvas ref={canvas} /></span>;
 }
 
+const studio = (at: string) => useSessions.getState().openBannerStudio(at);
+
+function MakingTile({ mod, making }: { mod: ModInfo; making: Making }) {
+  const now = useNow(1000);
+  const words = t.settings.bannerStudio;
+  const working = making.state === 'working';
+  return (
+    <button type="button" className="cp-banner-option" data-making title={mod.making?.request} onClick={() => studio(mod.id)}>
+      <span className="cp-banner-thumb"><PictureField seed={5} drawing={working} />{working && <Fibre />}</span>
+      <span className="cp-banner-option__name">{working ? <>{words.making} <time>{formatElapsed(Math.max(0, now - (mod.making?.at ?? now)))}</time></> : making.state === 'asking' ? words.waiting : t.addons.mods.unfinished}</span>
+    </button>
+  );
+}
+
 export function BannerPicker({ chosen, mod, onChange }: { chosen: Banner; mod?: string; onChange: (change: { banner?: Banner; bannerMod?: string }) => void }) {
   const { groups, rows } = t.settings.prefs;
   const mods = useSessions((s) => s.mods);
+  const sessions = useSessions((s) => s.sessions);
+  const creates = useCan('createMod'), changes = useCan('changeMod');
+  const words = t.settings.bannerStudio;
   const shown = bannerModOf(mods, mod);
+  const making = (mods ?? []).flatMap((each) => { const found = each.banner ? makingOf(each, Object.values(sessions), Date.now()) : null; return found ? [{ mod: each, making: found }] : []; });
   return (
     <div className="cp-banner-picker" role="radiogroup" aria-label={groups.banner}>
       {BANNERS.map((banner) => (
@@ -45,11 +70,21 @@ export function BannerPicker({ chosen, mod, onChange }: { chosen: Banner; mod?: 
         </button>
       ))}
       {mods?.filter((each) => each === shown || (each.banner && !each.draft)).map((each) => (
-        <button key={`mod-${each.id}`} type="button" role="radio" aria-checked={each === shown} className="cp-banner-option" onClick={() => onChange({ bannerMod: each.id })}>
-          <span className="cp-banner-thumb"><ModLogo official={each.catalog?.id ?? null} icon={each.icon} chosen={each.logo} /></span>
-          <span className="cp-banner-option__name">{each.name}</span>
-        </button>
+        <div key={`mod-${each.id}`} className="cp-own-banner">
+          <button type="button" role="radio" aria-checked={each === shown} className="cp-banner-option" onClick={() => onChange({ bannerMod: each.id })}>
+            <span className="cp-banner-thumb"><ModLogo official={each.catalog?.id ?? null} icon={each.icon} chosen={each.logo} /></span>
+            <span className="cp-banner-option__name">{each.name}</span>
+          </button>
+          {changes && <button type="button" className="cp-own-banner__edit" aria-label={words.edit(each.name)} title={words.editShort} onClick={() => studio(each.id)}><PencilIcon /></button>}
+        </div>
       ))}
+      {making.map((each) => <MakingTile key={`making-${each.mod.id}`} {...each} />)}
+      {creates && (
+        <button type="button" className="cp-banner-option" data-new onClick={() => studio(STUDIO_ASK)}>
+          <span className="cp-banner-thumb"><PictureField seed={3} drawing={false} /><PlusIcon /></span>
+          <span className="cp-banner-option__name">{words.create}</span>
+        </button>
+      )}
     </div>
   );
 }

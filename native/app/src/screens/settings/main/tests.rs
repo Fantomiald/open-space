@@ -437,6 +437,68 @@ fn a_mod_made_for_the_banner_is_offered_with_the_scenes() {
 }
 
 #[test]
+fn a_banner_is_asked_for_followed_then_shown_from_the_settings() {
+    let of_mods = |desk: &Desk| -> Vec<Value> { desk.asked().into_iter().filter(|message| message["t"].as_str().is_some_and(|kind| kind.ends_with("Mod"))).collect() };
+    let mut desk = Desk::at(SettingsSection::Office);
+    desk.click("banner-new");
+    assert!(desk.shows("studio-dialog") && desk.shows("studio-request"));
+    desk.click("studio-request-idea");
+    desk.click("studio-request-send");
+    let idea = snowkite_core::words::t().settings.banner_studio.ideas[0];
+    assert_eq!(of_mods(&desk), [json!({ "t": "createMod", "text": idea, "background": true, "banner": true })]);
+    desk.hears(&json!({ "t": "modCreated", "id": "sea", "sessionId": "s" }));
+    let sea = |draft: bool| {
+        let at = super::studio::clock();
+        let mut of = json!({ "id": "sea", "name": "Sea", "icon": "image", "url": "http://sea.localhost:1/", "version": 1, "folder": "/mods/sea", "banner": true, "draft": draft });
+        if draft {
+            of["making"] = json!({ "request": idea, "at": at, "written": false });
+        }
+        json!({ "t": "mods", "mods": [of] })
+    };
+    desk.hears(&sea(true));
+    assert!(desk.shows("studio-stop") && desk.shows("studio-background"));
+    desk.click("studio-background");
+    assert!(!desk.shows("studio-dialog") && desk.shows("banner-making-sea"));
+    desk.click("banner-making-sea");
+    desk.hears(&sea(false));
+    assert!(desk.shows("studio-change") && !desk.shows("banner-making-sea"));
+    assert_eq!(desk.rt.native_views().len(), 1, "the banner is drawn over the dialog, not under it");
+    desk.click("studio-show");
+    assert!(!desk.shows("studio-dialog"));
+    assert_eq!(desk.changes(), [json!({ "bannerMod": "sea" })]);
+    desk.click("banner-edit");
+    desk.click("studio-remove");
+    assert!(of_mods(&desk).is_empty(), "asked once more first");
+    desk.click("studio-remove");
+    assert_eq!(of_mods(&desk), [json!({ "t": "deleteMod", "id": "sea" })]);
+}
+
+#[test]
+fn a_theme_of_vs_code_becomes_a_style_of_ones_own_and_another_file_is_refused() {
+    let folder = std::env::temp_dir().join(format!("snowkite-theme-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let written = |name: &str, text: &str| {
+        let path = folder.join(name);
+        std::fs::write(&path, text).expect("written");
+        path
+    };
+    let mut desk = Desk::at(SettingsSection::Office);
+    assert!(desk.shows("style-import"));
+    let wrong = written("package.json", r#"{"name":"x"}"#);
+    desk.rt.update(|app, tx| super::style::bring(app, &wrong, tx));
+    desk.frame();
+    assert!(desk.shows("style-trouble"));
+    let ink = written("Ink-color-theme.json", r##"{"colors":{"editor.background":"#1b1d2a","editor.foreground":"#d8dcec",}}"##);
+    desk.rt.update(|app, tx| super::style::bring(app, &ink, tx));
+    desk.frame();
+    assert!(!desk.shows("style-trouble"));
+    let changes = desk.changes();
+    assert_eq!((&changes[0]["windowStyle"], &changes[0]["customStyles"][0]["name"]), (&json!("custom"), &json!("Ink")));
+    assert_eq!(changes[0]["customStyles"][0]["colors"]["surface"], json!("#1b1d2a"));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
 fn a_change_is_saved_a_moment_after_the_last_one() {
     let mut desk = Desk::at(SettingsSection::Office);
     desk.click("timestamps-switch");

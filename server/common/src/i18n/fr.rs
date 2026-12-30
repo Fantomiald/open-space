@@ -502,6 +502,11 @@ pub static FR: ServerDictionary = ServerDictionary {
     },
     mods: Mods {
         request: |text| format!("Fabrique ce mod, en suivant le CLAUDE.md du dossier parent: {text}"),
+        banner: |text| {
+            format!(
+                "Fabrique ce mod, en suivant le CLAUDE.md du dossier parent. C’est une bannière: suis sa section « Une bannière », écris un nom court et une description d’une phrase dans mod.json dès le début, et garde \"banner\": true. Regarde-la en clair et en sombre avant de finir. Ne l’affiche pas toi-même et ne touche pas aux réglages: je l’afficherai si elle me plaît. La demande: {text}"
+            )
+        },
         change: |text| format!("Change ce mod, en suivant le CLAUDE.md du dossier parent: {text}"),
         mcp: ModsMcp {
             no_request: "Dis ce que le mod doit montrer ou changer.",

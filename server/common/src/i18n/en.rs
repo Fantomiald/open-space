@@ -490,6 +490,11 @@ pub static EN: ServerDictionary = ServerDictionary {
     },
     mods: Mods {
         request: |text| format!("Build this mod, following the CLAUDE.md of the parent folder: {text}"),
+        banner: |text| {
+            format!(
+                "Build this mod, following the CLAUDE.md of the parent folder. It is a banner: follow its section about banners, write a short name and a one-sentence description in mod.json from the start, and keep \"banner\": true. Look at it in light and in dark before you finish. Do not show it yourself nor change the settings: I will show it if I like it. The request: {text}"
+            )
+        },
         change: |text| format!("Change this mod, following the CLAUDE.md of the parent folder: {text}"),
         mcp: ModsMcp {
             no_request: "Say what the mod should show or change.",

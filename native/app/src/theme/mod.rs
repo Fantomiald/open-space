@@ -4,6 +4,7 @@
 //! user chose comes from their settings: `Choice::read`, then `choose`, and every window is drawn again.
 
 mod colors;
+pub mod files;
 pub mod sizes;
 pub mod style;
 pub mod tags;

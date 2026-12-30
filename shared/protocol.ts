@@ -1370,7 +1370,8 @@ export type ClientMessage =
   /** the notes whose name or text holds `query`, case and accents aside */
   | { t: 'searchNotes'; query: string }
   /** a new mod (shared/mods.ts): its folder is made, and a session starts there with what the user asks it to be */
-  | { t: 'createMod'; text: string; background?: true }
+  | { t: 'createMod'; text: string; background?: true; banner?: true }
+  | { t: 'changeMod'; id: string; text: string }
   /** installs a mod of the catalogue (shared/mods.ts CatalogMod): a copy in the user's mods; `another`: one more, for another account */
   | { t: 'installMod'; entry: string; another?: true }
   /** brings a mod installed from the catalogue to the catalogue's version: its page is replaced, its data and settings stay */

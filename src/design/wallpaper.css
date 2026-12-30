@@ -45,7 +45,7 @@
 :root[data-glass] .cp-app[data-mode='focus'][data-view] .cp-settings .cp-settings__main :is(.cp-prefs__card, .cp-prefs__group) { background: none; }
 :root[data-glass] .cp-app[data-mode='focus'][data-view] .cp-settings .cp-settings__head.cp-settings__head { background: linear-gradient(var(--float-work) 0 0), var(--under), var(--theme-floor); }
 :root[data-glass] .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail.cp-detail { box-shadow: none; }
-:root[data-glass] .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail .cp-composer.cp-composer { background: color-mix(in srgb, var(--theme-field) calc(45% + var(--glass-share) * 0.55), transparent); }
+:root[data-glass] .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail .cp-dock { background-color: color-mix(in srgb, var(--theme-field) calc(45% + var(--glass-share) * 0.55), transparent); }
 :root[data-glass] .cp-app[data-mode='focus'][data-view] .cp-main .cp-feed__item[data-kind='user'] .cp-feed__text { background: color-mix(in srgb, var(--theme-field) calc(45% + var(--glass-share) * 0.55), transparent); }
 :root[data-glass] .cp-app[data-mode='focus'][data-view] :is(dialog, [popover], .cp-notice-card) { --float-nav: var(--theme-nav); --float-work: var(--theme-work); --float-canvas: var(--theme-canvas); --float-head: var(--theme-head); --float-node: var(--theme-node); --float-edge: var(--theme-edge); }
 :root[data-glass] .cp-app[data-mode='focus'][data-view] .cp-flow { --float-node: var(--theme-node); }

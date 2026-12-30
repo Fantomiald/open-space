@@ -2,9 +2,10 @@
 //! user's own. What is chosen shows at once, before it is saved.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use rune::theme::srgb_encode;
-use rune::{Color, Cursor, Cx, El, Key, Tx, col, el, row, text};
+use rune::{Color, Cursor, Cx, El, FileDialogOptions, Key, Tx, col, el, row, text};
 use rune_kit::headless::{ColorPickerLabel, Hsv};
 use rune_kit::{ColorPicker, Kit, headless};
 use snowkite_core::protocol::{CustomStyle, Preferences, SavedStyle, WindowStyle};
@@ -17,7 +18,7 @@ use super::{Page, change};
 use crate::kit::shown::badge;
 use crate::kit::{Button, Field, Popover, Tone, icon_button, ring};
 use crate::theme::style::{Style, built_in, built_ins};
-use crate::theme::{Choice, Colors, Theme, sizes};
+use crate::theme::{Choice, Colors, Theme, files, sizes};
 use crate::{Snowkite, icons};
 
 const CLASSIC: &str = "classic";
@@ -102,11 +103,11 @@ pub(super) fn restyle(app: &mut Snowkite, tx: &mut Tx, edit: impl FnOnce(&mut Pr
     }
 }
 
-/// A new style of the user's, from the colours shown.
-fn create(app: &mut Snowkite, tx: &mut Tx, base: &str) {
+/// A new style of the user's, from the colours given, else from those shown.
+fn create(app: &mut Snowkite, tx: &mut Tx, base: &str, from: Option<CustomStyle>) {
     let id = format!("style-{}", js::random_id(12));
     restyle(app, tx, |now| {
-        let colors = colors_of(now);
+        let colors = from.unwrap_or_else(|| colors_of(now));
         let own = now.custom_styles.get_or_insert_default();
         if own.len() >= MAX_SAVED_STYLES {
             return;
@@ -116,6 +117,17 @@ fn create(app: &mut Snowkite, tx: &mut Tx, base: &str) {
         own.push(SavedStyle { id: id.clone(), name, colors });
         (now.custom_style_id, now.window_style) = (Some(id), Some(WindowStyle::Custom));
     });
+}
+
+/// A new style from the theme of a file.
+pub(super) fn bring(app: &mut Snowkite, path: &Path, tx: &mut Tx) {
+    let small = std::fs::metadata(path).is_ok_and(|about| about.is_file() && about.len() <= files::MAX_BYTES);
+    let text = small.then(|| std::fs::read_to_string(path).ok()).flatten();
+    let theme = text.and_then(|text| files::read(&text, &path.file_name().unwrap_or_default().to_string_lossy()));
+    app.settings.unread_theme = theme.is_none();
+    if let Some((name, colors)) = theme {
+        create(app, tx, &name, Some(colors));
+    }
 }
 
 fn remove(app: &mut Snowkite, tx: &mut Tx) {
@@ -317,7 +329,22 @@ fn choices(page: &Page, room: f32) -> El {
     let body = body.child(text(words.new).font(sizes::LABEL).color(c.text_muted).group_color(c.text).truncate().a11y_hidden()).help(if full { words.full } else { words.new_hint });
     let body = if full { body.opacity(0.5) } else { body.cursor(Cursor::Pointer) };
     let new = headless::Button::new(ring(body, theme)).label(words.new).disabled(full);
-    group.child(new.on_press(|app: &mut Snowkite, tx: &mut Tx| create(app, tx, t().settings.prefs.rows.window_style.new_name)).build())
+    let new = new.on_press(|app: &mut Snowkite, tx: &mut Tx| create(app, tx, t().settings.prefs.rows.window_style.new_name, None)).build();
+    let down = icons::sized(icons::download(), sizes::ICON_MD).color(c.text_muted);
+    let picture = row().w_full().h(60.0).items_center().justify_center().radius(sizes::RADIUS_MD).border(1.0, c.line).child(down);
+    let body = col().key("style-import").w(width).gap(6.0).radius(sizes::RADIUS_MD).hover_group().child(picture);
+    let body =
+        body.child(text(words.import).font(sizes::LABEL).color(c.text_muted).group_color(c.text).truncate().a11y_hidden()).help(if full { words.full } else { words.import_hint });
+    let body = if full { body.opacity(0.5) } else { body.cursor(Cursor::Pointer) };
+    let import = headless::Button::new(ring(body, theme)).label(words.import_hint).disabled(full).on_press(|_: &mut Snowkite, tx: &mut Tx| {
+        tx.open_file(FileDialogOptions::default(), |app: &mut Snowkite, chosen, tx| match chosen {
+            Ok(Some(path)) => bring(app, &path, tx),
+            Ok(None) => {}
+            Err(error) => app.warn(&error.to_string(), tx),
+        });
+    });
+    let trouble = page.app.settings.unread_theme.then(|| text(words.unreadable).key("style-trouble").role("alert").font(sizes::SMALL).color(c.error).wrap().w_full());
+    col().w_full().gap(12.0).child(group.child(new).child(import.build())).children(trouble)
 }
 
 fn editor(page: &mut Page) -> El {
@@ -349,7 +376,8 @@ fn editor(page: &mut Page) -> El {
     };
     let full = now.custom_styles.as_ref().is_some_and(|own| own.len() >= MAX_SAVED_STYLES);
     let copy = (words.copy_of)(&name);
-    let duplicate = icon_button("style-duplicate", words.duplicate, icons::duplicate()).disabled(full).on_press(move |app: &mut Snowkite, tx: &mut Tx| create(app, tx, &copy));
+    let duplicate =
+        icon_button("style-duplicate", words.duplicate, icons::duplicate()).disabled(full).on_press(move |app: &mut Snowkite, tx: &mut Tx| create(app, tx, &copy, None));
     let mut head = row().w_full().min_h(28.0).gap(4.0).items_center().child(title);
     if changed {
         head = head.child(Button::new("style-reset", words.reset).small().icon(icons::reset()).on_press(reset).build(theme));

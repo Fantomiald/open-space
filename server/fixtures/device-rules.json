@@ -244,6 +244,9 @@
     "cancelTriggerRun": [
       "0 000000ffffff000000ffffffffffffffffffffffffffffff"
     ],
+    "changeMod": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
     "changes": [
       "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
     ],

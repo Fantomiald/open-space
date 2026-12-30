@@ -526,7 +526,8 @@ const client = {
   renameNote: [{ t: 'renameNote', name: 'ideas.md', newName: 'plans.md' }],
   deleteNote: [{ t: 'deleteNote', name: 'plans.md' }],
   searchNotes: [{ t: 'searchNotes', query: 'plan' }],
-  createMod: [{ t: 'createMod', text: 'Show the sales.', background: true }, { t: 'createMod', text: 'Show the sales.' }],
+  createMod: [{ t: 'createMod', text: 'Show the sales.', background: true, banner: true }, { t: 'createMod', text: 'Show the sales.' }],
+  changeMod: [{ t: 'changeMod', id: 'sales', text: 'Bigger.' }],
   deleteMod: [{ t: 'deleteMod', id: 'sales' }],
   modSeen: [{ t: 'modSeen', id: 'sales' }],
   configureMod: [
