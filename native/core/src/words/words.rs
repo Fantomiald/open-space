@@ -8211,6 +8211,10 @@ pub struct AddonsPanel {
     pub signs_elsewhere: fn(&str, &str) -> String,
     pub go_there: fn(&str) -> String,
     pub connection_problems: AddonsPanelConnectionProblems,
+    pub own_key: &'static str,
+    pub bad_key: fn(&str) -> String,
+    pub own_command: &'static str,
+    pub start_again: &'static str,
     pub keyed: &'static str,
     pub local: &'static str,
     pub github: AddonsPanelGithub,
@@ -8280,6 +8284,16 @@ pub struct AddonsServer {
     pub name_example: &'static str,
     pub url: &'static str,
     pub url_example: &'static str,
+    pub ways: &'static str,
+    pub way: AddonsServerWay,
+    pub key: &'static str,
+    pub key_hint: &'static str,
+    pub header: &'static str,
+    pub header_hint: &'static str,
+    pub bad_header: &'static str,
+    pub command: &'static str,
+    pub command_example: &'static str,
+    pub command_hint: &'static str,
     pub bad_name: &'static str,
     pub reserved: &'static str,
     pub taken: &'static str,
@@ -8288,22 +8302,17 @@ pub struct AddonsServer {
     pub cancel: &'static str,
 }
 
-impl AddonsServer {
+pub struct AddonsServerWay {
+    pub address: &'static str,
+    pub command: &'static str,
+}
+
+impl AddonsServerWay {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
-            "title" => Some(self.title),
-            "intro" => Some(self.intro),
-            "name" => Some(self.name),
-            "nameExample" => Some(self.name_example),
-            "url" => Some(self.url),
-            "urlExample" => Some(self.url_example),
-            "badName" => Some(self.bad_name),
-            "reserved" => Some(self.reserved),
-            "taken" => Some(self.taken),
-            "badUrl" => Some(self.bad_url),
-            "add" => Some(self.add),
-            "cancel" => Some(self.cancel),
+            "address" => Some(self.address),
+            "command" => Some(self.command),
             _ => None,
         }
     }

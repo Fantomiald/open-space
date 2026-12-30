@@ -301,6 +301,11 @@ pub fn server_url(raw: &str) -> Option<String> {
 
 pub const MAX_LABEL: usize = 40;
 
+/// The name of a header a key may go in.
+pub fn is_header_name(name: &str) -> bool {
+    shared::accounts::tools::is_header_name(name)
+}
+
 shape!(pub fn is_connection_id = r"^[a-f0-9]{16}$");
 
 /// Who uses the tools: a Claude account, by its id, or another agent ([`agent_runner`]).

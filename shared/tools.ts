@@ -149,6 +149,8 @@ export interface ToolServer {
 }
 
 export const MAX_LABEL = 40;
+/** The name of a header a key may go in. */
+export const isHeaderName = (value: string) => /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$/.test(value);
 export const isConnectionId = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{16}$/.test(value);
 export const cleanLabel = (value: string) => value.replace(/\s+/g, ' ').trim().slice(0, MAX_LABEL);
 /** `elsewhere`: it signs its users in on another site, `place`, which the user has to agree to; `unknownApp`: the service only takes the apps it knows; `keyNeeded`: it wants a key and has no sign-in */
@@ -161,6 +163,8 @@ export interface ToolConnection {
   status: ToolStatus;
   problem?: ConnectionProblem;
   place?: string;
+  /** left out: signed in to in the browser */
+  way?: 'key' | 'command';
   /** the browser is open on the sign-in; `link` is its address, once known */
   waiting?: { link: string | null };
 }

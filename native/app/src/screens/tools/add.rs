@@ -2,22 +2,31 @@
 
 use rune::{Cx, El, TextEdit, TextStyle, Tx, col, text};
 use snowkite_core::protocol::{ClientMessage, Secret};
+use snowkite_core::rules::custom_command::{MAX_CUSTOM_COMMAND, parse_custom_command};
 use snowkite_core::rules::js;
-use snowkite_core::rules::tools::{is_server_name, server_url};
+use snowkite_core::rules::tools::{is_header_name, is_server_name, server_url};
 use snowkite_core::rules::triggers::is_own_server;
 
 use super::connections::note;
 use super::{open_panel, tell, words};
 use crate::Snowkite;
-use crate::kit::{Button, Dialog, Field, Tone};
+use crate::kit::{Button, Choice, Dialog, Field, Tone, segmented};
+use crate::screens::accounts::agents::command_error;
 use crate::theme::sizes;
 
 const MAX_NAME: usize = 64;
+const MAX_KEY: usize = 500;
+const MAX_HEADER: usize = 100;
 
 #[derive(Default)]
 pub struct Adding {
     pub(super) name: TextEdit,
     pub(super) url: TextEdit,
+    key: TextEdit,
+    pub(super) header: TextEdit,
+    /// run by a command of this computer, in place of an address
+    by_command: bool,
+    command: TextEdit,
     /// it was asked for once: what is wrong is said from then on
     tried: bool,
 }
@@ -61,10 +70,20 @@ fn bad_name(app: &Snowkite, name: &str) -> Option<&'static str> {
 fn submit(app: &mut Snowkite, tx: &mut Tx) {
     let Some(adding) = &mut app.tools_page.adding else { return };
     adding.tried = true;
-    let (name, url) = (js::trim(&adding.name.text).to_owned(), server_url(&adding.url.text));
-    let Some(url) = url.filter(|_| bad_name(app, &name).is_none()) else { return };
+    let said = |edit: &TextEdit| Some(js::trim(&edit.text).to_owned()).filter(|said| !said.is_empty());
+    let name = js::trim(&adding.name.text).to_owned();
+    let message = if adding.by_command {
+        let command = said(&adding.command).filter(|line| parse_custom_command(line).is_ok());
+        command.map(|command| ClientMessage::AddCommand { name: name.clone(), command: Secret(command) })
+    } else {
+        let key = said(&adding.key);
+        let header = said(&adding.header).filter(|_| key.is_some());
+        let url = server_url(&adding.url.text).filter(|_| header.as_deref().is_none_or(is_header_name));
+        url.map(|url| ClientMessage::AddServer { name: name.clone(), url: Secret(url), key: key.map(Secret), header })
+    };
+    let Some(message) = message.filter(|_| bad_name(app, &name).is_none()) else { return };
     // it could not leave, which was said: what was typed stays
-    if !tell(app, &ClientMessage::AddServer { name: name.clone(), url: Secret(url) }, tx) {
+    if !tell(app, &message, tx) {
         return;
     }
     let page = &mut app.tools_page;
@@ -96,9 +115,42 @@ pub fn dialog(app: &Snowkite, adding: &Adding, cx: &Cx<Snowkite>) -> El {
     let name = name.on_edit(|app: &mut Snowkite| &mut app.tools_page.adding.get_or_insert_default().name).on_change(named).on_submit(submit).build(theme);
     let url = Field::new("server-url", said.url, &adding.url).tall().placeholder(said.url_example).error(why(server_url(&adding.url.text).is_none().then_some(said.bad_url)));
     let url = url.on_edit(|app: &mut Snowkite| &mut app.tools_page.adding.get_or_insert_default().url).on_submit(submit).build(theme);
+    let held = |edit: fn(&mut Adding) -> &mut TextEdit, most: usize| {
+        move |app: &mut Snowkite, _: &mut Tx| {
+            let edit = edit(app.tools_page.adding.get_or_insert_default());
+            if js::len(&edit.text) > most {
+                edit.replace_text(js::head(&edit.text, most));
+            }
+        }
+    };
+    let ways = segmented("server-way", said.ways, vec![Choice::new("address", said.way.address), Choice::new("command", said.way.command)], Some(usize::from(adding.by_command)));
+    let ways = ways.on_choose(|app: &mut Snowkite, at, _| {
+        let adding = app.tools_page.adding.get_or_insert_default();
+        (adding.by_command, adding.tried) = (at == 1, false);
+    });
+    let under = |field: El, hint: &str| col().w_full().gap(6.0).child(field).child(note(None, hint, theme));
+    let fields = if adding.by_command {
+        let wrong = parse_custom_command(&adding.command.text).err().map(command_error);
+        let command = Field::new("server-command", said.command, &adding.command).tall().code().placeholder(said.command_example).error(why(wrong));
+        let command = command.on_edit(|app: &mut Snowkite| &mut app.tools_page.adding.get_or_insert_default().command);
+        let command = command.on_change(held(|adding| &mut adding.command, MAX_CUSTOM_COMMAND)).on_submit(submit).build(theme);
+        vec![under(label(said.command, command), said.command_hint)]
+    } else {
+        let key = Field::new("server-key", said.key, &adding.key).tall().secret().on_edit(|app: &mut Snowkite| &mut app.tools_page.adding.get_or_insert_default().key);
+        let key = key.on_change(held(|adding| &mut adding.key, MAX_KEY)).on_submit(submit).build(theme);
+        let typed = js::trim(&adding.header.text);
+        let wrong = (!typed.is_empty() && !is_header_name(typed)).then_some(said.bad_header);
+        let header = Field::new("server-header", said.header, &adding.header).tall().placeholder("Authorization").error(why(wrong));
+        let header = header.on_edit(|app: &mut Snowkite| &mut app.tools_page.adding.get_or_insert_default().header);
+        let header = header.on_change(held(|adding| &mut adding.header, MAX_HEADER)).on_submit(submit).build(theme);
+        let header = (!js::trim(&adding.key.text).is_empty()).then(|| under(label(said.header, header), said.header_hint));
+        [label(said.url, url), under(label(said.key, key), said.key_hint)].into_iter().chain(header).collect()
+    };
     let cancel = Button::new("server-cancel", said.cancel).tone(Tone::Quiet).on_press(close).build(theme);
     let add = Button::new("server-add", said.add).tone(Tone::Primary).on_press(submit).build(theme);
-    let dialog = Dialog::new("server", said.title).child(note(None, said.intro, theme)).child(label(said.name, name)).child(label(said.url, url));
+    let dialog = Dialog::new("server", said.title);
+    let dialog = if adding.by_command { dialog } else { dialog.child(note(None, said.intro, theme)) };
+    let dialog = dialog.child(label(said.name, name)).child(ways.build(theme)).child(col().w_full().gap(16.0).children(fields));
     dialog.actions([cancel, add]).on_close(close).build(theme, cx.window_size())
 }
 

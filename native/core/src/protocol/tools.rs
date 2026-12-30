@@ -53,6 +53,8 @@ pub struct ToolConnection {
     pub status: ToolStatus,
     pub problem: Option<ConnectionProblem>,
     pub place: Option<String>,
+    /// none: signed in to in the browser
+    pub way: Option<ConnectionWay>,
     pub waiting: Option<ToolWaiting>,
 }
 

@@ -1,7 +1,7 @@
 //! The sign-ins to a tool, and who uses which (`src/command/ToolConnections.tsx`).
 
 use rune::{El, Key, KeyEvent, TextEdit, Tx, col, el, row, text};
-use snowkite_core::protocol::{ClientMessage, ConnectedTool, ConnectionDo, ConnectionProblem, Preferences, ToolConnection, ToolStatus};
+use snowkite_core::protocol::{ClientMessage, ConnectedTool, ConnectionDo, ConnectionProblem, ConnectionWay, Preferences, ToolConnection, ToolStatus};
 use snowkite_core::rules::js;
 use snowkite_core::rules::tools::{MAX_LABEL, NO_CONNECTION, choose_connection, connection_for};
 
@@ -70,6 +70,9 @@ pub fn connections(page: &Page, tool: &ConnectedTool, name: &str, layer: &mut Ve
             let list = col().key("list").w_full().gap(2.0).role("list").label(said.connections).children(rows);
             all.push(section("panel-connections", said.connections, [list].into_iter().chain(another.take()), page.theme));
         }
+    }
+    if let Some(way) = only.and_then(|only| only.way.as_ref()) {
+        all.push(note(Some(icons::guard()), if *way == ConnectionWay::Key { said.own_key } else { said.own_command }, page.theme));
     }
     if only.is_none_or(|only| only.status == ToolStatus::Connected) {
         let title = if only.is_some() { said.used_by } else { said.who_opens };
@@ -142,6 +145,11 @@ fn sign_in(page: &Page, connection: &ToolConnection, name: &str) -> Vec<El> {
         return [full(wait, page.theme), full(cancel, page.theme)].into_iter().chain(link(page, connection, false)).collect();
     }
     match connection.status {
+        ToolStatus::SignedOut if connection.way == Some(ConnectionWay::Key) => vec![trouble(&(said.bad_key)(name), page.theme)],
+        ToolStatus::SignedOut | ToolStatus::Failed if connection.way == Some(ConnectionWay::Command) => {
+            let start = Button::new("panel-start", said.start_again).icon(icons::refresh()).on_press(does(ConnectionDo::Login));
+            vec![full(start, page.theme)]
+        }
         ToolStatus::SignedOut => {
             let words = match &connection.problem {
                 Some(ConnectionProblem::Elsewhere) => (said.go_there)(connection.place.as_deref().unwrap_or_default()),

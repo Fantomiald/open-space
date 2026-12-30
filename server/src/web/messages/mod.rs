@@ -10,7 +10,7 @@ use shared::accounts::messengers::{is_messenger_id, parse_messenger_input};
 use shared::accounts::mods::{MAX_MOD_CALL, MAX_MOD_REQUEST, MAX_MOD_STORE, is_command_account, is_mod_call_name, is_mod_id, is_mod_store_name};
 use shared::accounts::providers::{account_base, is_worker_cli};
 use shared::accounts::secrets::{MAX_SECRETS, is_secret_name};
-use shared::accounts::tools::{ADDABLE_TOOLS, clean_label, is_connection_id, is_server_name, server_url};
+use shared::accounts::tools::{ADDABLE_TOOLS, clean_label, is_connection_id, is_header_name, is_server_name, server_url};
 use shared::automation::automata::is_run_id;
 use shared::automation::scripts::MAX_SCRIPT_COMMAND;
 use shared::automation::teams::{MAX_TEAM_TASK, is_member_id, is_team_id, parse_team_input};

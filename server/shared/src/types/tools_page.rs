@@ -16,6 +16,7 @@ words! {
         Unreachable = "unreachable",
     }
 }
+words! { enum ConnectionWay { Key = "key", Command = "command" } }
 words! { enum ConnectionDo { Login = "login", Cancel = "cancel", Remove = "remove" } }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -56,6 +57,9 @@ pub struct ToolConnection {
     pub problem: Option<ConnectionProblem>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub place: Option<String>,
+    /// none: signed in to in the browser
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub way: Option<ConnectionWay>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waiting: Option<ConnectionWaiting>,
 }

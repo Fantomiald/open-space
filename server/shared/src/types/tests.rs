@@ -394,6 +394,8 @@ fn a_key_is_never_shown() {
                 "replaceKey",
                 "addApiAccount",
                 "updateApiAccount",
+                "agentAccountKey",
+                "addCommand",
                 "teamSecrets",
                 "triggerKeys",
                 "saveMessenger",

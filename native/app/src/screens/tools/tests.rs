@@ -351,6 +351,8 @@ fn a_server_of_the_users_own_is_added_by_its_address() {
     desk.focus("server-name");
     desk.types("my tool");
     desk.key(Key::Tab);
+    assert_eq!(desk.focused(), "server-way-address");
+    desk.key(Key::Tab);
     assert_eq!(desk.focused(), "server-url");
     for wrong in ["mcp.example.com", "https://me:key@mcp.example.com/mcp"] {
         desk.rt.update(|app, _| app.tools_page.adding.as_mut().unwrap().url.replace_text(wrong));

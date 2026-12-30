@@ -145,6 +145,30 @@ impl Tools {
         self.connections_of(&runner).iter().any(|(used, _)| *used == name)
     }
 
+    /// What runs the server of a connection, in the folder of the session that uses it; None when no program does.
+    fn command_launch(&self, connection: &str, session_id: Option<&str>) -> Option<LocalLaunch> {
+        let (program, args, variables) = self.connections()?.command_of(connection)?;
+        let app = self.hub.app()?;
+        let session = session_id.and_then(|id| app.sessions.manager.list().into_iter().find(|session| session.id == id));
+        let base = without_claude_only(&build_claude_environment(&self.hub.env, &self.hub.config().passthrough));
+        let node = app.accounts.browser_node_found().flatten().map(|node| node.to_string_lossy().into_owned());
+        let cwd = session.map_or_else(|| self.hub.home.clone(), |session| session.cwd).into();
+        Some(LocalLaunch { program, args, variables, base, node, cwd })
+    }
+
+    fn sweep_often(&self) {
+        let hub = Rc::downgrade(&self.hub);
+        spawn_local(async move {
+            loop {
+                tokio::time::sleep(SWEEP_EVERY).await;
+                let Some(app) = hub.upgrade().filter(|hub| !hub.stopping()).and_then(|hub| hub.app()) else { return };
+                if let Some(parts) = app.tools.parts() {
+                    parts.locals.sweep(|session, connection| app.tools.reaches(session, connection));
+                }
+            }
+        });
+    }
+
     fn gone(&self, gone: &Gone) {
         let uses = self.hub.settings.borrow().preferences.tool_uses.clone().unwrap_or_default();
         let uses = if gone.last {
@@ -274,7 +298,7 @@ impl Area for Tools {
                     });
                 }
             }
-            M::AddServer { name, url } => {
+            M::AddServer { name, url, key: None, .. } => {
                 self.ready()?.connections.add(Ask::Server { name: &name, url: url.expose() })?;
             }
             M::Connection { id, r#do } => {
@@ -309,8 +333,9 @@ impl Area for Tools {
     }
 
     async fn shutdown(&self) {
-        let Some(Parts { connections, claude, .. }) = self.parts() else { return };
+        let Some(Parts { connections, claude, locals, .. }) = self.parts() else { return };
         connections.stop();
+        locals.stop();
         claude.stop();
         // what was waiting is let go, and ends the program it ran
         tokio::task::yield_now().await;
@@ -332,12 +357,15 @@ impl sides::Tools for WebTools {
         self.hub.upgrade().and_then(|hub| hub.app()).is_some_and(|app| app.tools.reaches(session_id, connection))
     }
 
-    fn relay(&self, connection: String, request: RelayedRequest) -> LocalBoxFuture<'static, Response<Body>> {
-        let connections = self.hub.upgrade().and_then(|hub| hub.app()).and_then(|app| app.tools.connections());
+    fn relay(&self, session_id: String, connection: String, request: RelayedRequest) -> LocalBoxFuture<'static, Response<Body>> {
+        let app = self.hub.upgrade().and_then(|hub| hub.app());
+        let parts = app.as_ref().and_then(|app| app.tools.parts());
+        let launch = app.and_then(|app| app.tools.command_launch(&connection, Some(&session_id)));
         async move {
-            match connections {
-                Some(connections) => relay(&connections, &connection, request).await,
-                None => reply::empty(StatusCode::NOT_FOUND),
+            let Some(Parts { connections, locals, .. }) = parts else { return reply::empty(StatusCode::NOT_FOUND) };
+            match launch {
+                Some(launch) => locals.relay(&session_id, &connection, &connections.name_of(&connection).unwrap_or_default(), &launch, request).await,
+                None => relay(&connections, &connection, request).await,
             }
         }
         .boxed_local()

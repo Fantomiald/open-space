@@ -185,6 +185,9 @@
     "addApiAccount": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
+    "addCommand": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
     "addServer": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
