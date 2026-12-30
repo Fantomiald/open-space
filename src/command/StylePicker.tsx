@@ -4,7 +4,9 @@ import { WINDOW_STYLES, type Preferences, type WindowStyle } from '../../shared/
 import { applyCustomStyle, builtInColors, showStyle } from '../design/custom-style.ts';
 import { shownColors, themeOf } from '../design/themes.ts';
 import { t } from '../i18n/index.ts';
-import { ChevronDownIcon, DuplicateIcon, PlusIcon, RemoveIcon, ResetIcon } from './Icons.tsx';
+import { MAX_THEME_BYTES, readTheme } from '../state/theme-file.ts';
+import { ChevronDownIcon, DownloadIcon, DuplicateIcon, PlusIcon, ResetIcon } from './Icons.tsx';
+import { SureButton } from './Sure.tsx';
 
 const BUILT_IN = WINDOW_STYLES.filter((style) => style !== 'custom');
 
@@ -59,6 +61,7 @@ export function StylePicker({ windowStyle, customStyles, customStyleId, styleOve
   const [name, setName] = useState(saved?.name ?? '');
   const [named, setNamed] = useState(saved?.id);
   const [more, setMore] = useState(false);
+  const [unread, setUnread] = useState(false);
   if (named !== saved?.id) {
     setNamed(saved?.id);
     setName(saved?.name ?? '');
@@ -73,6 +76,12 @@ export function StylePicker({ windowStyle, customStyles, customStyleId, styleOve
     for (let number = 2; taken.has(label); number += 1) label = styleName(`${base} ${number}`);
     showStyle('custom', from);
     onChange({ customStyles: [...customStyles, { id, name: label, colors: from }], customStyleId: id, windowStyle: 'custom' });
+  };
+
+  const bring = async (file: File) => {
+    const theme = file.size > MAX_THEME_BYTES ? null : readTheme(await file.text(), file.name);
+    setUnread(!theme);
+    if (theme) create(theme.colors, theme.name);
   };
 
   const remove = (style: SavedStyle) => {
@@ -120,7 +129,13 @@ export function StylePicker({ windowStyle, customStyles, customStyleId, styleOve
           <span className="cp-style-preview" data-empty="true"><PlusIcon /></span>
           <span className="cp-style-option__name">{words.new}</span>
         </button>
+        <label className="cp-style-option" data-new="true" data-disabled={full || undefined} title={full ? words.full : words.importHint}>
+          <span className="cp-style-preview" data-empty="true"><DownloadIcon /></span>
+          <span className="cp-style-option__name">{words.import}</span>
+          <input type="file" className="cp-sr-only" accept=".json,.jsonc" disabled={full} aria-label={words.importHint} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void bring(file); }} />
+        </label>
       </div>
+      {unread && <p className="cp-trigger__error" role="alert">{words.unreadable}</p>}
       <div className="cp-style-editor">
         <div className="cp-style-editor__head">
           {saved ? (
@@ -139,7 +154,7 @@ export function StylePicker({ windowStyle, customStyles, customStyleId, styleOve
             <button type="button" className="cp-button" data-size="small" onClick={() => reset(builtIn)}><ResetIcon />{words.reset}</button>
           )}
           <button type="button" className="cp-icon-button" aria-label={words.duplicate} title={words.duplicate} disabled={full} onClick={() => create(colors, words.copyOf(label))}><DuplicateIcon /></button>
-          {saved && <button type="button" className="cp-icon-button" aria-label={words.remove} title={words.remove} onClick={() => remove(saved)}><RemoveIcon /></button>}
+          {saved && <SureButton bare label={words.remove} ask={{ title: t.common.sure.delete(saved.name), said: t.common.sure.style, yes: t.common.sure.deleteYes, act: () => remove(saved) }} />}
         </div>
         <div className="cp-style-editor__colors">
           {CUSTOM_STYLE_KEYS.map((key) => <Swatch key={key} label={words.colors[key]} value={colors[key]} onChange={(value) => recolor(key, value)} />)}

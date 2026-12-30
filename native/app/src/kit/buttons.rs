@@ -5,7 +5,7 @@ use rune_kit::headless;
 
 use super::ring;
 use crate::icons;
-use crate::theme::{Theme, sizes};
+use crate::theme::{DESTROY, Theme, sizes};
 
 /// What a button is for. The accent is for the one main action of a place.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -16,6 +16,8 @@ pub enum Tone {
     /// no ground until pointed at
     Quiet,
     Danger,
+    /// what does it, in the window that asks first
+    Destroy,
 }
 
 /// The ground of a control, what it turns to when pointed at, the colour of its words, and what they turn to.
@@ -41,6 +43,13 @@ impl Tone {
                 edge: Some(Shadow { y: 1.0, spread: 0.0, ..edge(c.tint_4) }),
             },
             Self::Quiet => Paint { fill: Color::TRANSPARENT, hover: c.tint_2, ink: c.text_secondary, ink_hover: c.text, edge: None },
+            Self::Destroy => Paint {
+                fill: *DESTROY,
+                hover: DESTROY.mix(Color::WHITE, 0.1),
+                ink: Color::WHITE,
+                ink_hover: Color::WHITE,
+                edge: Some(Shadow { y: 1.0, spread: 0.0, ..edge(Color::WHITE.alpha(0.16)) }),
+            },
             Self::Danger => Paint { fill: c.error.alpha(0.12), hover: c.error.alpha(0.18), ink: c.error, ink_hover: c.error, edge: None },
         }
     }
@@ -53,6 +62,7 @@ pub struct Button {
     icon: Option<El>,
     /// after the words: a key, a count, a chevron
     after: Option<El>,
+    after_icon: Option<El>,
     icon_only: bool,
     tone: Tone,
     small: bool,
@@ -60,6 +70,7 @@ pub struct Button {
     busy: bool,
     refused: Option<String>,
     pressed: Option<bool>,
+    held: bool,
     help: Option<String>,
     press: Option<TxHandler>,
 }
@@ -76,6 +87,7 @@ impl Button {
             name: name.into(),
             icon: None,
             after: None,
+            after_icon: None,
             icon_only: false,
             tone: Tone::default(),
             small: false,
@@ -83,6 +95,7 @@ impl Button {
             busy: false,
             refused: None,
             pressed: None,
+            held: false,
             help: None,
             press: None,
         }
@@ -95,6 +108,11 @@ impl Button {
 
     pub fn after(mut self, after: El) -> Self {
         self.after = Some(after);
+        self
+    }
+
+    pub fn after_icon(mut self, icon: El) -> Self {
+        self.after_icon = Some(icon);
         self
     }
 
@@ -131,6 +149,11 @@ impl Button {
         self
     }
 
+    pub fn held(mut self, held: bool) -> Self {
+        self.held = true;
+        self.pressed(held)
+    }
+
     /// Shown when it is pointed at, for what its name does not say.
     pub fn help(mut self, help: impl Into<String>) -> Self {
         self.help = Some(help.into());
@@ -148,9 +171,12 @@ impl Button {
         if self.disabled && self.tone == Tone::Primary {
             paint = Paint { ink: c.text_muted, ink_hover: c.text_muted, edge: None, ..Tone::Secondary.paint(theme) };
         }
-        if self.pressed == Some(true) && self.tone != Tone::Primary {
+        if self.pressed == Some(true) && !self.held && self.tone != Tone::Primary {
             let edge = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: c.accent.alpha(0.5), inset: true };
             paint = Paint { ink: c.accent, ink_hover: c.accent, edge: Some(edge), ..paint };
+        }
+        if self.icon_only && self.tone == Tone::Danger {
+            paint = Paint { fill: Color::TRANSPARENT, hover: c.error.alpha(0.12), ink: c.text_secondary, ..paint };
         }
         let idle = !self.disabled && !self.busy && self.refused.is_none();
         let (height, padding, radius) = if self.small { (sizes::HEIGHT_SMALL, 8.0, sizes::RADIUS_SM) } else { (sizes::HEIGHT, 10.0, sizes::RADIUS_MD) };
@@ -162,7 +188,8 @@ impl Button {
         if idle {
             body = body.hover_fill(paint.hover).press_offset(0.0, 1.0).cursor(Cursor::Pointer);
         }
-        let tinted = |icon: El| icons::sized(icon, sizes::ICON_SM).color(paint.ink).group_color(if idle { paint.ink_hover } else { paint.ink });
+        let inked = |icon: El| icon.color(paint.ink).group_color(if idle { paint.ink_hover } else { paint.ink });
+        let tinted = |icon: El| inked(icons::sized(icon, sizes::ICON_SM));
         let icon = if self.busy { Some(tinted(icons::starting())) } else { self.icon.map(tinted) };
         body = body.children(icon);
         if !self.icon_only {
@@ -170,6 +197,7 @@ impl Button {
             body = body.child(words.truncate().shrink().a11y_hidden());
         }
         body = body.children(self.after.map(|after| after.a11y_hidden()));
+        body = body.children(self.after_icon.map(|icon| inked(icon).a11y_hidden()));
         body = match (self.help.clone().or(self.refused.clone()), self.icon_only) {
             (Some(help), _) => body.help(help),
             (None, true) => body.help(self.name.clone()),

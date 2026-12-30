@@ -331,7 +331,6 @@ export const teams = {
     color: 'Couleur',
     duplicate: 'Dupliquer',
     remove: 'Supprimer',
-    confirmRemove: 'Oui, supprimer',
     usedIn: (missions: string) => `Il est dans ${missions}: ces pipelines le perdront.`,
     reset: 'Réinitialiser',
     resetHint: 'Rétablir le rôle et les consignes d’origine',

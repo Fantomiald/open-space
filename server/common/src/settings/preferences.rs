@@ -14,8 +14,8 @@ use shared::accounts::app::{MAX_MAX_LIVE, MIN_MAX_LIVE};
 use shared::accounts::browser::kept_sites_of;
 use shared::accounts::cache::cache_preferences;
 use shared::accounts::claude_settings::parse_claude_settings;
-use shared::accounts::mods::parse_rail_mods;
-use shared::accounts::providers::{BUILT_IN_CLIS, IMAGE_AGENTS, is_added_cli, is_worker_cli, provider_order};
+use shared::accounts::mods::{is_mod_id, parse_rail_mods};
+use shared::accounts::providers::{BUILT_IN_CLIS, IMAGE_AGENTS, account_base, is_added_cli, is_worker_cli, provider_order};
 use shared::accounts::tools::{NO_CONNECTION, is_connection_id, is_logo_picture, is_server_name};
 use shared::automation::automata::is_automata_folder;
 use shared::automation::triggers::hooks_address_of;
@@ -30,6 +30,7 @@ use shared::lists::rail::{parse_rail_hidden, parse_rail_shortcuts};
 use shared::lists::shortcuts::parse_shortcuts;
 use shared::lists::tag_rules::parse_tag_rules;
 use shared::lists::tags::{TAG_FALLBACKS, parse_saved_tags};
+use shared::lists::wallpapers::{is_wallpaper, parse_wallpapers};
 use shared::lists::worktrees::is_inside;
 
 use crate::base::config::resolve;
@@ -39,7 +40,7 @@ use crate::base::text;
 use shared::types::{
     AccountsBrowser, AddedAgent, CacheCostStyle, CacheTtlChoice, Effort, GitStyle, HiddenServers, ImageAgentChoice, IsolateMode, Language, MergeMethod, ModSort, Num, OrEmpty,
     PartialPreferences, PermissionMode, Preferences, PushDetail, Record, Secret, SessionLayout, TagFallback, TerminalKind, TerminalMode, ThreadFont, TimeFormat, ToolUses,
-    WindowStyle,
+    WallpaperVersion, WindowStyle,
 };
 use shared::types::{Banner, BannerPlace, GitModel, SendKey, ThreadSize, ThreadWidth};
 
@@ -145,7 +146,6 @@ pub fn default_preferences(home: &str) -> Preferences {
         clean_worktrees_days: Num(7.0),
         clean_caches: true,
         project_scripts: Record::default(),
-        snippets: Vec::new(),
         relays_off: None,
         terminal: None,
         terminal_mode: None,
@@ -154,6 +154,11 @@ pub fn default_preferences(home: &str) -> Preferences {
         custom_styles: None,
         custom_style_id: None,
         style_overrides: None,
+        wallpaper: None,
+        wallpapers: None,
+        wallpaper_version: None,
+        panel_opacity: None,
+        banner_mod: None,
         dashboards: None,
         list_sections: None,
         tag_rules: None,
@@ -220,7 +225,12 @@ fn parse_agents(raw: &[Value]) -> Vec<AddedAgent> {
     let mut agents: Vec<AddedAgent> = Vec::new();
     for each in raw {
         let Some(id) = each["id"].as_str().filter(|id| is_added_cli(id)) else { continue };
-        let Some(command) = each["command"].as_str().filter(|command| !text::trim(command).is_empty() && text::len(command) <= MAX_CUSTOM_COMMAND) else { continue };
+        let command = each["command"].as_str().filter(|command| !text::trim(command).is_empty() && text::len(command) <= MAX_CUSTOM_COMMAND);
+        // another account of an agent runs that agent's program: a command beside it would run anything under its name
+        let account = account_base(id).is_some();
+        if command.is_none() && !account {
+            continue;
+        }
         if agents.iter().any(|agent| agent.id == id) {
             continue;
         }
@@ -228,7 +238,7 @@ fn parse_agents(raw: &[Value]) -> Vec<AddedAgent> {
         agents.push(AddedAgent {
             id: id.to_owned(),
             name: short(&name, MAX_CUSTOM_NAME),
-            command: Some(Secret::from(text::trim(command).to_owned())),
+            command: command.filter(|_| !account).map(|command| Secret::from(text::trim(command).to_owned())),
             on: each["on"] != Value::Bool(false),
             model: short(each["model"].as_str().unwrap_or_default(), MAX_WORKER_MODEL),
         });
@@ -322,6 +332,11 @@ pub fn parse_preferences(raw: &Value, home: &str) -> PartialPreferences {
     found.rail_shortcuts = parse_rail_shortcuts(&raw["railShortcuts"]);
     found.custom_styles = parse_saved_styles(&raw["customStyles"]);
     found.custom_style_id = string("customStyleId").filter(|id| is_style_id(id)).map(str::to_owned);
+    found.wallpaper = string("wallpaper").filter(|id| is_wallpaper(id)).map(str::to_owned);
+    found.banner_mod = string("bannerMod").filter(|id| id.is_empty() || is_mod_id(id)).map(str::to_owned);
+    found.wallpapers = parse_wallpapers(&raw["wallpapers"]);
+    found.wallpaper_version = word(&raw["wallpaperVersion"], &[WallpaperVersion::Auto, WallpaperVersion::Light, WallpaperVersion::Dark]);
+    found.panel_opacity = raw["panelOpacity"].as_f64().filter(|percent| percent.fract() == 0.0 && (0.0..=100.0).contains(percent)).map(Num);
     found.rail_hidden = parse_rail_hidden(&raw["railHidden"]);
     found.mod_sort = word(&raw["modSort"], &[ModSort::Recent, ModSort::Oldest, ModSort::Name]);
     found.hidden_servers = raw["hiddenServers"].as_object().map(hidden_servers);
@@ -427,9 +442,9 @@ fn tool_uses(runners: &Json) -> ToolUses {
     kept.collect()
 }
 
-fn window_styles() -> [WindowStyle; 15] {
+pub fn window_styles() -> [WindowStyle; 19] {
     use WindowStyle::*;
-    [Classic, Light, Terminal, Catppuccin, Dracula, Tokyonight, Nord, Gruvbox, Rosepine, Nightowl, Onedark, Github, Monokai, Hacker, Custom]
+    [Classic, Light, Githublight, Latte, Dawn, Gruvboxlight, Terminal, Catppuccin, Dracula, Tokyonight, Nord, Gruvbox, Rosepine, Nightowl, Onedark, Github, Monokai, Hacker, Custom]
 }
 
 fn object(value: &impl serde::Serialize) -> Json {
@@ -937,7 +952,7 @@ mod tests {
         let found = defaults();
         let new = ["gitSuggest", "gitStyle", "gitRule", "gitPullRule", "gitReview", "gitMerge", "sessionLayout", "tabsBySection", "quietTabs", "restoreTabs", "nextAfterAnswer"];
         assert_eq!(Value::Array(new.iter().map(|key| found[*key].clone()).collect()), json!([true, "repo", "", "", true, "", "windows", true, 0, true, false]));
-        for left_out in ["modSort", "railHidden", "hiddenServers", "toolUses", "toolLogos"] {
+        for left_out in ["modSort", "railHidden", "hiddenServers", "toolUses", "toolLogos", "wallpaper", "wallpapers", "wallpaperVersion", "panelOpacity", "bannerMod"] {
             assert_eq!(found[left_out], Value::Null, "{left_out}");
         }
     }
@@ -951,6 +966,17 @@ mod tests {
         assert_eq!(parsed(json!({ "gitStyle": "long", "gitMerge": "force", "gitRule": 1 })), json!({}));
         let found = parsed(json!({ "gitRule": format!(" {} ", "a".repeat(400)), "gitPullRule": " p " }));
         assert_eq!((found["gitRule"].as_str().unwrap().len(), &found["gitPullRule"]), (300, &json!("p")));
+    }
+
+    #[test]
+    fn keeps_what_is_behind_the_window() {
+        let chosen = json!({ "wallpaper": "halo", "wallpapers": [{ "id": "0123456789abcdef.jpg", "name": "Sea" }], "wallpaperVersion": "dark", "panelOpacity": 0 });
+        assert_eq!(parsed(chosen.clone()), chosen);
+        assert_eq!(parsed(json!({ "wallpaper": "" })), json!({ "wallpaper": "" }));
+        assert_eq!(parsed(json!({ "wallpaper": "/etc/passwd", "wallpapers": "all", "wallpaperVersion": "night", "panelOpacity": 100.5 })), json!({}));
+        assert_eq!(parsed(json!({ "wallpaper": 4, "panelOpacity": -1 })), json!({}));
+        assert_eq!(parsed(json!({ "bannerMod": "my-prs" })), json!({ "bannerMod": "my-prs" }));
+        assert_eq!(parsed(json!({ "bannerMod": "../secret" })), json!({}));
     }
 
     /// hides only the pages that can be, once each, and keeps the order of the mods

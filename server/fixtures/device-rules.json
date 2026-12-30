@@ -10,6 +10,7 @@
         "send",
         "interrupt",
         "unqueue",
+        "forgetAllowed",
         "sendNow",
         "resumeNow",
         "limitAnswer",
@@ -35,6 +36,7 @@
         "create",
         "directories",
         "folderInfo",
+        "startPoints",
         "conversations",
         "changes",
         "git",
@@ -111,6 +113,7 @@
         "send",
         "interrupt",
         "unqueue",
+        "forgetAllowed",
         "sendNow",
         "resumeNow",
         "limitAnswer",
@@ -136,6 +139,7 @@
         "create",
         "directories",
         "folderInfo",
+        "startPoints",
         "conversations",
         "changes",
         "git",
@@ -185,10 +189,16 @@
     "addApiAccount": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
+    "addCommand": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
     "addServer": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
     "addTool": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "agentAccountKey": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
     "agentRoles": [
@@ -233,6 +243,9 @@
     ],
     "cancelTriggerRun": [
       "0 000000ffffff000000ffffffffffffffffffffffffffffff"
+    ],
+    "changeMod": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
     "changes": [
       "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
@@ -372,6 +385,9 @@
     "forget": [
       "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
     ],
+    "forgetAllowed": [
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
     "forgetSecrets": [
       "1 000000000000000000000000ffffffffffffffffffffffff"
     ],
@@ -398,6 +414,9 @@
     ],
     "haltTeamRun": [
       "0 ffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "importServer": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
     "inspect": [
       "1 03f03f03f03f03f03f03f03fffffffffffffffffffffffff"
@@ -527,6 +546,9 @@
     "removeAgent": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
+    "removeAgentAccount": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
     "removeServer": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
@@ -636,6 +658,9 @@
     "sessionAccount": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
+    "shareProject": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
     "shell": [
       "1 000000000000000000000000ffffffffffffffffffffffff"
     ],
@@ -653,6 +678,10 @@
     ],
     "simulatorSettings": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "startPoints": [
+      "0 ffffffffffffffffffffffffffffffffffffffffffffffff",
+      "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
     ],
     "stopLogs": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
@@ -752,9 +781,6 @@
     ],
     "wake": [
       "1 ffffffffffffffffffffffffffffffffffffffffffffffff"
-    ],
-    "work": [
-      "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
     "writeFile": [
       "1 000000000000000000000000ffffffffffffffffffffffff"
@@ -1018,6 +1044,9 @@
     "simulatorSupport": [
       "-========"
     ],
+    "startPoints": [
+      "========="
+    ],
     "teamError": [
       "--------="
     ],
@@ -1058,9 +1087,6 @@
     ],
     "trustNeeded": [
       "========="
-    ],
-    "workItems": [
-      "--------="
     ],
     "workerStatus": [
       "========="

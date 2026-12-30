@@ -166,7 +166,7 @@ pub fn settings(more: Value) -> Value {
 }
 
 fn about(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
-    let page = |app: &Snowkite, cx: &mut Cx<Snowkite>| page(app, || vec![super::check_again(app, cx), super::hero(app, cx), super::agents(app, cx), super::tools(app, cx)]);
+    let page = |app: &Snowkite, cx: &mut Cx<Snowkite>| page(app, || vec![super::hero(app, cx), super::agents(app, cx), super::tools(app, cx), super::more(app, cx)]);
     crate::frame(page, app, cx)
 }
 
@@ -270,6 +270,20 @@ fn an_update_is_asked_followed_and_tried_again_from_the_keyboard() {
 }
 
 #[test]
+fn every_program_has_the_same_line_installed_or_not() {
+    let mut desk = four();
+    desk.hears(json!({ "t": "setup", "git": "2.54.0", "agents": {} }));
+    desk.hears(json!({ "t": "forges", "forges": [{ "forge": "github", "version": null, "accounts": [] }] }));
+    desk.frame();
+    let line = |id: &str| desk.rt.elements().into_iter().find(|one| one.key.as_deref() == Some(&format!("program-{id}"))).expect("a line").rect;
+    let [claude, kimi, git, gh] = ["claude", "kimi", "git", "gh"].map(line);
+    assert!(desk.shows("program-gh-copy") && !desk.shows("program-git-copy"));
+    for other in [kimi, git, gh] {
+        assert!((other[2] - claude[2]).abs() < 0.5 && (other[3] - claude[3]).abs() < 0.5, "{claude:?} {other:?}");
+    }
+}
+
+#[test]
 fn all_are_updated_at_once_only_when_two_or_more_wait() {
     let mut desk = four();
     desk.click("programs-update-all");
@@ -365,7 +379,7 @@ fn the_top_of_about_says_the_version_and_leads_to_what_is_new() {
     let package: Value = serde_json::from_str(include_str!("../../../../../../package.json")).expect("the package");
     assert!(desk.says(package["version"].as_str().expect("a version")) && desk.says(t().settings.prefs.rows.version.tagline));
     assert!(desk.shows("about-intro") && desk.names("link").contains(&"GitHub".to_owned()));
-    assert!(!desk.shows("update-check"), "no update is known");
+    assert!(desk.shows("update-check"), "always there, whatever is known");
     desk.tabs_to(t().settings.prefs.rows.links.title);
     desk.key(Key::Enter);
     let ui = desk.rt.state.state.desk.ui();
@@ -373,10 +387,19 @@ fn the_top_of_about_says_the_version_and_leads_to_what_is_new() {
 }
 
 #[test]
-fn an_update_of_snowkite_shows_its_button_at_the_top() {
+fn the_top_of_about_says_where_the_update_is() {
     let mut desk = four();
-    desk.hears(json!({ "t": "appUpdate", "update": { "state": "upToDate" } }));
-    assert!(desk.shows("update-check"));
+    let words = &t().settings.prefs.update;
+    for (update, said, button) in [
+        (json!({ "state": "checking" }), words.looking.to_owned(), "update-check"),
+        (json!({ "state": "downloading", "version": "9.1.0", "percent": 64 }), (words.app_downloading)("9.1.0"), "update-progress"),
+        (json!({ "state": "ready", "version": "9.1.0" }), (words.ready_line)("9.1.0"), "update-restart"),
+        (json!({ "state": "failed", "text": "network down" }), words.unchecked.to_owned(), "update-check"),
+        (json!({ "state": "upToDate" }), words.up_to_date.to_owned(), "update-check"),
+    ] {
+        desk.hears(json!({ "t": "appUpdate", "update": update }));
+        assert!(desk.says(&said) && desk.shows(button), "{said}");
+    }
 }
 
 #[test]

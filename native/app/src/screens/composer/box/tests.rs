@@ -17,8 +17,8 @@ use crate::testing::{Window, takes_uploads};
 mod around;
 mod back;
 mod named;
-mod saved;
 mod settings;
+mod working;
 
 struct Desk {
     window: Window,
@@ -195,8 +195,10 @@ mod typing {
         let desk = Desk::new(&[session("a", &json!({ "title": "Export" }))]);
         assert_eq!(desk.window.names("multiline-text-input"), [(t().composer.composer.field_label)("Export")]);
         assert!(desk.tree().contains(t().composer.composer.placeholder));
-        let desk = Desk::new(&[session("a", &json!({ "state": "work" }))]);
+        let desk = Desk::new(&[session("a", &json!({ "state": "work", "steers": true }))]);
         assert!(desk.tree().contains(t().composer.composer.placeholder_busy));
+        let desk = Desk::new(&[session("a", &json!({ "state": "work", "provider": "codex" }))]);
+        assert!(desk.tree().contains(&(t().composer.composer.placeholder_queue)("Codex")));
     }
 
     #[test]
@@ -587,7 +589,7 @@ mod sending {
         desk.types("next");
         assert!(desk.window.names("button").iter().any(|name| name == t().composer.composer.queue));
         desk.click("send-a");
-        assert_eq!(desk.sent(), message("a", "next"));
+        assert_eq!(desk.sent(), [json!({ "t": "send", "sessionId": "a", "text": "next", "when": "steer" })]);
     }
 }
 

@@ -107,7 +107,17 @@ fn scratch(name: &str) -> PathBuf {
 
 /// A Windows install of version 1.0.0.
 fn config(releases: &Releases, name: &str) -> Config {
-    Config { version: "1.0.0".into(), feed: releases.url.clone(), cache: scratch(name), app: None, stall: 1, settings: None, system: "10.0.19045".into() }
+    Config {
+        version: "1.0.0".into(),
+        feed: releases.url.clone(),
+        cache: scratch(name),
+        app: None,
+        on: System::Windows,
+        stall: 1,
+        settings: None,
+        system: "10.0.19045".into(),
+        looked: Arc::default(),
+    }
 }
 
 /// One round, and every state it went through.
@@ -203,6 +213,7 @@ fn the_same_version_is_said_only_when_asked_and_nothing_is_fetched() {
     std::fs::write(config.cache.join("Snowkite-Setup-1.0.0-x64.exe"), b"installed since").unwrap();
     assert_eq!(round(&config, false), (None, vec![]));
     assert_eq!(round(&config, true), (None, vec![Some(News::UpToDate)]));
+    assert!(config.looked.load(Ordering::Relaxed) > 0, "the settings say when");
     assert_eq!(*releases.asked.lock().unwrap(), ["/latest/download/latest.yml"; 2]);
     assert_eq!(files(&config.cache), [""; 0]);
 }
@@ -425,6 +436,97 @@ fn the_window_and_the_server_are_told_what_the_page_reads() {
     assert_eq!(told_of(News::UpToDate), (None, serde_json::json!({ "state": "upToDate" })));
 }
 
+#[cfg(unix)]
+mod appimage {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    const PUBLISHED: &str = "version: 3.1.0\nfiles:\n  - url: Snowkite-3.1.0-x86_64.AppImage\n    sha512: aaaa==\n    size: 75754935\n    blockMapSize: 78779\n  - url: Snowkite-3.1.0-amd64.deb\n    sha512: bbbb==\n    size: 63020948\npath: Snowkite-3.1.0-x86_64.AppImage\nsha512: aaaa==\nreleaseDate: '2026-12-30T03:39:05.685Z'\n";
+
+    fn installed(name: &str) -> (Releases, Config, PathBuf) {
+        let releases = Releases::start();
+        let folder = scratch(name);
+        let app = folder.join("Snowkite-1.0.0-x86_64.AppImage");
+        std::fs::write(&app, b"the old one").unwrap();
+        std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let (list, file) = if arm() { ("latest-linux-arm64.yml", "Snowkite-9.0.0-arm64.AppImage") } else { ("latest-linux.yml", "Snowkite-9.0.0-x86_64.AppImage") };
+        releases.put(&format!("/latest/download/{list}"), Reply::Body(yml("9.0.0", &[(file, BODY)]).into_bytes()));
+        releases.put(&format!("/download/v9.0.0/{file}"), Reply::Body(BODY.to_vec()));
+        let config = Config { app: Some(app.clone()), on: System::Linux, system: String::new(), cache: folder.join("cache"), ..config(&releases, &format!("{name}-cache")) };
+        (releases, config, app)
+    }
+
+    #[test]
+    fn the_file_published_for_linux_is_read_and_never_an_intel_one_for_an_arm_chip() {
+        let found = release(PUBLISHED, System::Linux, false).unwrap();
+        assert_eq!((found.name.as_str(), found.sha512.as_str(), found.size), ("Snowkite-3.1.0-x86_64.AppImage", "aaaa==", 75_754_935));
+        assert!(release(PUBLISHED, System::Linux, true).is_err());
+    }
+
+    #[test]
+    fn a_newer_one_takes_the_place_of_the_file_only_when_applied_and_can_be_run() {
+        let (_releases, config, app) = installed("appimage");
+        let (staged, seen) = round(&config, false);
+        assert_eq!(seen.last(), Some(&Some(News::Ready { version: "9.0.0".into() })), "{seen:?}");
+        assert_eq!(std::fs::read(&app).unwrap(), b"the old one");
+        apply(&staged.unwrap(), true).unwrap();
+        assert_eq!(std::fs::read(&app).unwrap(), BODY);
+        assert_eq!(std::fs::metadata(&app).unwrap().permissions().mode() & 0o777, 0o755);
+        assert!(!staging(&app).exists());
+    }
+
+    #[test]
+    fn one_changed_since_its_download_is_not_put_in_place() {
+        let (_releases, config, app) = installed("appimage-changed");
+        let staged = round(&config, false).0.unwrap();
+        std::fs::write(staging(&app), b"something else").unwrap();
+        assert!(apply(&staged, false).unwrap_err().contains("checksum"));
+        assert_eq!(std::fs::read(&app).unwrap(), b"the old one");
+    }
+
+    #[test]
+    fn one_put_there_by_hand_meanwhile_is_kept() {
+        let (_releases, config, app) = installed("appimage-meanwhile");
+        let staged = round(&config, false).0.unwrap();
+        std::fs::write(&app, b"installed by hand").unwrap();
+        assert!(apply(&staged, false).is_err());
+        assert_eq!(std::fs::read(&app).unwrap(), b"installed by hand");
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_written_is_told_before_the_quit() {
+        let (_releases, config, app) = installed("appimage-locked");
+        std::fs::create_dir_all(&config.cache).unwrap();
+        let folder = app.parent().unwrap();
+        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let (staged, seen) = round(&config, false);
+        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(staged, None);
+        assert!(failure(&seen).contains("write in its folder"), "{seen:?}");
+    }
+
+    #[test]
+    fn only_the_file_this_program_came_from_is_replaced() {
+        let folder = scratch("appimage-own").canonicalize().unwrap();
+        let (mounted, deb, file) = (folder.join("mount"), folder.join("opt"), folder.join("Snowkite.AppImage"));
+        for place in [&mounted, &deb] {
+            std::fs::create_dir_all(place.join("resources")).unwrap();
+            std::fs::write(place.join("resources/snowkite-server"), b"").unwrap();
+        }
+        std::fs::write(&file, b"").unwrap();
+        let var = |name: &str| match name {
+            "APPDIR" => Some(mounted.clone()),
+            "APPIMAGE" => Some(file.clone()),
+            _ => None,
+        };
+        assert_eq!(super::super::appimage(&mounted.join("snowkite"), &var), Some(file.clone()));
+        assert_eq!(super::super::appimage(&deb.join("snowkite"), &var), None, "a deb started from another AppImage");
+        assert_eq!(super::super::appimage(&mounted.join("snowkite"), &|_| None), None);
+        assert!(no_updates(true).contains("releases"));
+    }
+}
+
 /// The macOS side: a real bundle, a real zip and the system's own `codesign`.
 #[cfg(target_os = "macos")]
 mod mac {
@@ -471,7 +573,17 @@ mod mac {
         let app = bundle(&folder.join("Applications"), "1.0.0", ID);
         releases.mac("9.0.0", &zip(&update(&folder.join("published"))));
         (
-            Config { version: "1.0.0".into(), feed: releases.url.clone(), cache: folder.join("cache"), app: Some(app.clone()), stall: 5, settings: None, system: "23.1.0".into() },
+            Config {
+                version: "1.0.0".into(),
+                feed: releases.url.clone(),
+                cache: folder.join("cache"),
+                app: Some(app.clone()),
+                on: System::Mac,
+                stall: 5,
+                settings: None,
+                system: "23.1.0".into(),
+                looked: Arc::default(),
+            },
             app,
         )
     }

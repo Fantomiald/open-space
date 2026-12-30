@@ -7,7 +7,7 @@ use rune::time::LocalTime;
 use rune::{Color, Cx, El, LiveRegion, Shadow, Span, Transition, Tx, TxHandler, col, el, rich, row, text};
 use rune_kit::headless::{self, Toast};
 use snowkite_core::help::format::{self, home_relative};
-use snowkite_core::protocol::{AccountInfo, AppUpdate, CacheRebuild, ClientMessage, Session, SessionState, SwitchOff, Trust, WorkerSignIn};
+use snowkite_core::protocol::{AccountInfo, AppUpdate, CacheRebuild, ClientMessage, Mod, Preferences, Session, SessionState, SwitchOff, Trust, WorkerSignIn};
 use snowkite_core::rules::providers::agent_clis;
 use snowkite_core::state::Change;
 use snowkite_core::state::accounts;
@@ -30,6 +30,7 @@ use crate::kit::{Button, Dialog, Tone, icon_button};
 use crate::screens::accounts::claude::sign_in_button;
 use crate::screens::files::unsaved_files;
 use crate::screens::questions::{first_limit, limit_card};
+use crate::screens::settings::main::open_studio;
 use crate::theme::{Theme, sizes};
 use crate::{MAIN, Place, Snowkite, icons};
 
@@ -500,13 +501,44 @@ fn cards_with_ready(app: &Snowkite, ready: Option<String>, cx: &mut Cx<Snowkite>
         looked: looked(app),
         star_due: app.state.store.device().is_none() && star_due(&prompt, wall_now()),
     };
-    match notice_shown(&facts)? {
+    let shown = notice_shown(&facts);
+    let made = ui.banner_ready.as_ref().and_then(|id| app.state.mods().iter().find(|of| of.id == *id));
+    if let Some(of) = made.filter(|_| !matches!(shown, Some(Notice::SignedOut | Notice::Limit))) {
+        return Some(banner_card(app, of, cx));
+    }
+    match shown? {
         Notice::SignedOut => expired.map(|account| signed_out_card(app, account, cx)),
         Notice::Update => ready.as_ref().map(|version| update_card(app, version, cx)),
         Notice::Star => Some(star_card(app, cx)),
         Notice::Limit => limit.map(|id| limit_card(app, &id, cx)),
         Notice::Phone => Some(phone_card(app, cx)),
     }
+}
+
+/// A banner an agent has just finished, away from the settings.
+fn banner_card(app: &Snowkite, of: &Mod, cx: &mut Cx<Snowkite>) -> El {
+    let theme = &app.look.theme;
+    let words = &t().settings.banner_studio;
+    let later = TxHandler::new(|app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.put_off_banner()));
+    let (shown, edited) = (of.id.clone(), of.id.clone());
+    let show = move |app: &mut Snowkite, tx: &mut Tx| {
+        let changes = Preferences { aquarium: Some(true), banner_mod: Some(shown.clone()), ..Preferences::default() };
+        app.act(tx, |desk| {
+            if desk.send(&ClientMessage::Preferences { preferences: Box::new(changes.clone()) }) {
+                desk.put_off_banner();
+            }
+        });
+    };
+    let edit = move |app: &mut Snowkite, tx: &mut Tx| {
+        app.act(tx, |desk| desk.open_settings(true, Some(SettingsSection::Office), Some("aquarium")));
+        open_studio(app, &edited, tx);
+    };
+    let icon = icons::sized(icons::sparkles(), sizes::ICON_SM).color(theme.colors.permission);
+    let actions = vec![
+        Button::new("banner-card-show", words.show).tone(Tone::Primary).on_press(show).build(theme),
+        Button::new("banner-card-edit", words.edit_short).on_press(edit).build(theme),
+    ];
+    notice_card(app, "banner-card", icon, words.ready, of.name.clone(), Some((t().settings.close, later)), actions, None, cx)
 }
 
 /// An account Claude refuses: how many sessions it stopped, and its sign-in.
@@ -766,7 +798,7 @@ fn switch_off_dialog(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     )
 }
 
-fn told_update(app: &Snowkite) -> Option<AppUpdate> {
+pub fn told_update(app: &Snowkite) -> Option<AppUpdate> {
     updater::told(app).and_then(|told| serde_json::from_value(told).ok()).or_else(|| app.state.store.app_update().cloned())
 }
 
@@ -857,7 +889,6 @@ pub fn update_action(app: &Snowkite, _: &mut Cx<Snowkite>) -> El {
         update => {
             let (name, icon, busy, failure) = match update {
                 Some(AppUpdate::Checking) => (words.check, icons::starting(), true, None),
-                Some(AppUpdate::UpToDate) => (words.up_to_date, icons::check(), false, None),
                 Some(AppUpdate::Failed { text }) => (words.retry, icons::refresh(), false, Some(text)),
                 _ => (words.check, icons::refresh(), false, None),
             };

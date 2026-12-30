@@ -17,6 +17,7 @@ use super::Caller;
 use crate::base::json::{Json, Value};
 use crate::claude::stream::result_card::{ResultRefusal, ResultRequest};
 use crate::sessions::manager::RewindPreview;
+use crate::sessions::session::Hold;
 use crate::simulators::Error as SimulatorError;
 use crate::simulators::manager::Picture;
 
@@ -204,6 +205,8 @@ pub trait OpenSpaceApi {
     fn claude_models(&self) -> Vec<String>;
     /// the session goes on on another account (its next message starts on it); false when it cannot
     fn set_account(&self, session_id: &str, account: &str) -> Result<bool, String>;
+    /// what that switch waits for before a message starts on the new account
+    fn account_waits(&self, session_id: &str) -> Option<Hold>;
     fn agents(&self) -> Vec<LibraryAgent>;
     /// `fields.id` is empty: the library gives one; None when it is full
     fn create_agent(&self, fields: Agent) -> ApiFuture<'_, Option<LibraryAgent>>;
@@ -213,6 +216,10 @@ pub trait OpenSpaceApi {
     /// whether a run may start one more session now (it may let an idle one go to make it room)
     fn place_for_run(&self) -> bool;
     fn change_settings(&self, changes: Json) -> ApiFuture<'_, ()>;
+    /// The settings of the look, the user's own styles and pictures among them.
+    fn change_look(&self, changes: Json) -> ApiFuture<'_, ()>;
+    /// Copies a picture of this computer among those shown behind Snowkite: its id, or None when it is not one.
+    fn keep_wallpaper<'a>(&'a self, file: &'a str) -> ApiFuture<'a, Option<String>>;
     /// the folder of the calling session, for what is created without one
     fn caller_folder(&self, caller: &Caller) -> Option<String>;
     fn sessions(&self) -> Vec<SessionInfo>;

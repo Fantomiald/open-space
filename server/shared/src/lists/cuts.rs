@@ -30,7 +30,7 @@ pub fn visible_events(events: &[LoggedEvent]) -> Vec<LoggedEvent> {
 
 /// A message the user wrote: what a fork or a rewind can go back before.
 pub fn is_ask(logged: &LoggedEvent) -> bool {
-    matches!(logged.ev, OfficeEvent::Start { handoff: false, quiet: false, .. })
+    matches!(logged.ev, OfficeEvent::Start { handoff: false, quiet: false, steered: false, .. })
 }
 
 #[cfg(test)]

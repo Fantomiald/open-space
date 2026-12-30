@@ -144,8 +144,21 @@ impl Desk {
 
     /// The same without what the other places ask for.
     fn asked(&self) -> Vec<Value> {
-        const OURS: [&str; 11] =
-            ["tools", "forges", "addTool", "addServer", "removeServer", "connection", "nameConnection", "serverLogin", "serverLoginCancel", "serverLogout", "preferences"];
+        const OURS: [&str; 13] = [
+            "tools",
+            "forges",
+            "addTool",
+            "addServer",
+            "addCommand",
+            "importServer",
+            "removeServer",
+            "connection",
+            "nameConnection",
+            "serverLogin",
+            "serverLoginCancel",
+            "serverLogout",
+            "preferences",
+        ];
         self.said().into_iter().filter(|one| OURS.iter().any(|ours| one["t"] == *ours)).collect()
     }
 
@@ -351,6 +364,8 @@ fn a_server_of_the_users_own_is_added_by_its_address() {
     desk.focus("server-name");
     desk.types("my tool");
     desk.key(Key::Tab);
+    assert_eq!(desk.focused(), "server-way-address");
+    desk.key(Key::Tab);
     assert_eq!(desk.focused(), "server-url");
     for wrong in ["mcp.example.com", "https://me:key@mcp.example.com/mcp"] {
         desk.rt.update(|app, _| app.tools_page.adding.as_mut().unwrap().url.replace_text(wrong));
@@ -426,16 +441,16 @@ fn a_search_finds_a_tool_and_offers_to_add_the_one_it_does_not() {
 }
 
 #[test]
-fn a_tool_is_uninstalled_at_the_second_press() {
+fn a_tool_is_uninstalled_once_confirmed() {
     let mut desk = Desk::new();
     desk.jira(&[connection("c1", "", "connected")]);
     desk.click("tool-atlassian");
     desk.asked();
     desk.focus("panel-remove");
     desk.key(Key::Enter);
-    assert!(desk.says(t().addons.panel.remove_sure) && desk.asked().is_empty());
-    desk.focus("panel-close");
-    assert!(!desk.says(t().addons.panel.remove_sure), "looking elsewhere is a no");
+    assert!(desk.says(t().common.sure.uninstall_yes) && desk.asked().is_empty());
+    desk.click("sure-no");
+    assert!(!desk.says(t().common.sure.uninstall_yes));
     desk.focus("panel-remove");
     desk.key(Key::Enter);
     desk.key(Key::Enter);
@@ -477,7 +492,7 @@ fn github_goes_through_gh_one_step_after_the_other() {
     desk.hears(&gh(json!({ "version": "2", "accounts": [{ "host": "github.com", "user": "lea" }] })));
     assert!(desk.says(&(words.r#as)("lea")));
     desk.click("panel-remove");
-    desk.click("panel-remove");
+    desk.click("sure-yes");
     assert_eq!(desk.asked(), [json!({ "t": "preferences", "preferences": { "forges": { "github": false, "gitea": true } } })], "the other forge stays as it was");
 }
 
@@ -746,4 +761,48 @@ fn the_page_speaks_french() {
     let ran = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", "screens::tools::tests::alone_in_french", "--ignored"]).output().unwrap();
     let said = String::from_utf8_lossy(&ran.stdout);
     assert!(ran.status.success() && said.contains("1 passed"), "{said}");
+}
+
+#[test]
+fn a_server_is_added_with_its_key_or_by_its_command() {
+    let mut desk = Desk::new();
+    let words = &t().addons.server;
+    let typed = |desk: &mut Desk, field: &str, words: &str| {
+        desk.focus(field);
+        desk.types(words);
+    };
+    desk.click("tools-add");
+    typed(&mut desk, "server-name", "mine");
+    typed(&mut desk, "server-url", "https://mcp.example.com/mcp");
+    typed(&mut desk, "server-key", "made-up");
+    typed(&mut desk, "server-header", "X: y");
+    desk.said();
+    desk.click("server-add");
+    assert!(desk.says(words.bad_header) && desk.said().iter().all(|one| one["t"] != "addServer"));
+    desk.rt.update(|app, _| app.tools_page.adding.as_mut().unwrap().header.replace_text("X-Api-Key"));
+    desk.click("server-add");
+    let sent = |desk: &Desk, kind: &str| desk.said().into_iter().find(|one| one["t"] == kind).expect("it was asked");
+    assert_eq!(sent(&desk, "addServer"), json!({ "t": "addServer", "name": "mine", "url": "https://mcp.example.com/mcp", "key": "made-up", "header": "X-Api-Key" }));
+    desk.click("tools-add");
+    typed(&mut desk, "server-name", "notes");
+    desk.click("server-way-command");
+    typed(&mut desk, "server-command", "KEY=made-up npx -y notes");
+    desk.click("server-add");
+    assert_eq!(sent(&desk, "addCommand"), json!({ "t": "addCommand", "name": "notes", "command": "KEY=made-up npx -y notes" }));
+}
+
+#[test]
+fn a_server_one_agent_alone_has_is_given_to_all() {
+    let mut desk = Desk::new();
+    let command = json!({ "id": "a".repeat(16), "label": "", "status": "failed", "way": "command" });
+    desk.tools(&json!({ "servers": [], "connected": [{ "name": "mine", "tool": null, "connections": [command] }], "working": [], "found": [{ "from": "codex", "name": "notes", "kind": "local", "tool": null }, { "from": "acp-cursor", "name": "docs", "kind": "remote", "tool": null }] }));
+    assert!(desk.says(&(t().addons.tools.found_in)("Codex")) && desk.says(&(t().addons.tools.found_in)("Cursor")));
+    desk.said();
+    desk.click("found-notes-give");
+    assert!(desk.said().contains(&json!({ "t": "importServer", "from": "codex", "name": "notes" })));
+    desk.rt.update(|app, _| super::open_panel(app, "server:mine"));
+    desk.frame();
+    assert!(desk.says(t().addons.panel.own_command));
+    desk.click("panel-start");
+    assert!(desk.said().contains(&json!({ "t": "connection", "id": "a".repeat(16), "do": "login" })));
 }

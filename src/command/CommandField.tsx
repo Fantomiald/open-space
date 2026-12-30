@@ -11,10 +11,11 @@ import { toolTint } from '../lib/tool-mark.ts';
 import { usePhone } from '../lib/phone.ts';
 import { commandAt, commandSuggestions, sessionCommands, typedName, withOwnCommands } from '../state/commands.ts';
 import { machineOfScope, type PathScope } from '../state/path-mentions.ts';
+import { recall } from '../state/recall.ts';
 import { commandsIn, useSessions } from '../state/sessions.ts';
 import { agentName } from '../state/agent-name.ts';
-import { FileIcon, FolderIcon, NotesIcon } from './Icons.tsx';
-import { snippetsFor } from '../state/snippets.ts';
+import { AgentMark } from './AgentMark.tsx';
+import { FileIcon, FolderIcon } from './Icons.tsx';
 import { SessionPin } from './SessionFace.tsx';
 import { ToolMark } from './ToolLogo.tsx';
 import { usePanelAbove } from './usePanelAbove.ts';
@@ -26,7 +27,7 @@ const MAX_SUGGESTIONS = 8;
 const AT_FIRST = { sessions: 3, tools: 3 };
 
 /** A session the field can name with "@", and a word on it (its folder, at rest). */
-export interface Mentionable { name: string; detail: string; session: SessionInfo; run?: string }
+export interface Mentionable { name: string; detail: string; session: SessionInfo; run?: string; agent?: { name: string; job: string } }
 
 /** The sessions to name with "@" (the server introduces them to Claude, see Sessions.introduceMentioned), but `exceptId`. */
 export function useMentionable(exceptId?: string, machine = machineOf(exceptId ?? '') ?? undefined): Mentionable[] {
@@ -50,7 +51,7 @@ export function useMentionable(exceptId?: string, machine = machineOf(exceptId ?
  * A line of the suggestions: a command, a session (`aside`: its tags, after its name), a tool (`logo`) or a path (`icon`). `insert`
  * replaces what is typed, the caret going `caret` characters into it (by default after it); typed as `whole`, Enter sends.
  */
-interface Suggestion { key: string; label: string; aside?: string; hint?: string; description?: string; insert: string; caret?: number; whole: string; face?: SessionInfo; icon?: 'file' | 'folder'; logo?: string; saved?: true }
+interface Suggestion { key: string; label: string; aside?: string; hint?: string; description?: string; insert: string; caret?: number; whole: string; face?: SessionInfo; agent?: Mentionable['agent']; icon?: 'file' | 'folder'; logo?: string }
 
 /**
  * The sessions whose name or one of its tags starts with what follows the "@", then those whose name or tag holds it,
@@ -67,7 +68,7 @@ function mentionSuggestions(people: readonly Mentionable[], tools: readonly Ment
     const { name, session: { title, tags = [] } } = person;
     const written = (title && test(foldQuery(title)) ? title : null) ?? (test(foldQuery(name)) ? name : null) ?? tags.find((tag) => test(foldQuery(tag))) ?? null;
     if (!written) return null;
-    return { key: person.run ? `run:${person.run}` : `session:${person.session.id}`, label: `@${title || name}`, aside: tags.join(', ') || undefined, description: person.detail, insert: `@${written} `, whole: `@${written}`, face: person.session };
+    return { key: person.run ? `run:${person.run}` : `session:${person.session.id}`, label: `@${title || name}`, aside: tags.join(', ') || undefined, description: person.detail, insert: `@${written} `, whole: `@${written}`, face: person.session, agent: person.agent };
   };
   const starting = people.map((person) => line(person, (folded) => folded.startsWith(word)));
   const holding = people.map((person, index) => (starting[index] ? null : line(person, (folded) => folded.includes(word))));
@@ -98,6 +99,8 @@ interface Props {
   onChange: (value: string) => void;
   /** Enter (without Shift) once no suggestion is waiting to be completed */
   onSubmit: () => void;
+  onCut?: () => void;
+  sent?: () => readonly string[];
   placeholder: string;
   rows?: number;
   /** pasting into the field (a screenshot is attached, see useAttachments) */
@@ -133,7 +136,7 @@ const NO_TOOLS: readonly MentionableTool[] = [];
  * value keeps it: "!ls"), and Backspace at the very start takes it away, back to a message. Like Claude Code's prompt
  * suggestions, an empty field shows `suggestion` in grey, and Tab writes it, ready to send or to change.
  */
-export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function CommandField({ id, label, value, onChange, onSubmit, placeholder, rows = 3, onPaste, shell = false, cwd, agentCommands, own = false, provider, people, tools: offeredTools = NO_TOOLS, paths, suggestion }, ref) {
+export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function CommandField({ id, label, value, onChange, onSubmit, onCut, sent, placeholder, rows = 3, onPaste, shell = false, cwd, agentCommands, own = false, provider, people, tools: offeredTools = NO_TOOLS, paths, suggestion }, ref) {
   const shellMode = shell && value.startsWith('!');
   // the space after the "!" is the prompt's, not the command's
   const shown = shellMode ? value.slice(1).replace(/^ +/, '') : value;
@@ -165,8 +168,6 @@ export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function Comm
   const typing: { start: number; typed: string; end?: number } | null = mentioning ? { start: mentioning.start, end: mentioning.end, typed: `@${mentioning.typed}` }
     : shellMode ? null : commandAt(value, Math.min(caret, value.length));
   const typed = typing?.typed;
-  const start = typing?.start;
-  const snippets = useSessions((s) => s.preferences.snippets);
   const offering = !dismissed && focused && typed !== undefined;
   // what follows the "@", a quoted path without its quote
   const found = usePathMentions(paths, offering && (typed.startsWith('@"') || /^@\S*$/.test(typed)) ? typed.slice(1).replace(/^"/, '') : null);
@@ -178,13 +179,12 @@ export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function Comm
       const named = typed.startsWith('@"') ? [] : mentionSuggestions(people ?? [], tools, typed.slice(1));
       return [...named, ...pathSuggestions(found, root)].slice(0, MAX_SUGGESTIONS);
     }
-    const saved = snippetsFor(snippets, typed, start === 0, shell).map((snippet): Suggestion => ({ key: `saved ${snippet.id}`, label: snippet.name, description: snippet.text.split('\n')[0]!.slice(0, 160), insert: snippet.text, whole: '', saved: true }));
-    return [...saved, ...commandSuggestions(commands, typed).slice(0, MAX_SUGGESTIONS - saved.length).map((command): Suggestion => {
+    return commandSuggestions(commands, typed).slice(0, MAX_SUGGESTIONS).map((command): Suggestion => {
       const whole = `/${typedName(command)}`;
       const aside = agentLabel && agentCommands?.some((each) => each.name === command.name) ? agentCommandMark(command.name, agentLabel) : undefined;
       return { key: whole, label: whole, aside, hint: command.argumentHint, description: command.description, insert: `${whole} `, whole };
-    })];
-  }, [commands, people, tools, typed, offering, found, root, agentLabel, agentCommands, snippets, start, shell]);
+    });
+  }, [commands, people, tools, typed, offering, found, root, agentLabel, agentCommands]);
   const current = suggestions[Math.min(active, suggestions.length - 1)];
   const readsPaths = !!paths;
   const marks = useMemo((): Mark[] => {
@@ -240,10 +240,24 @@ export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function Comm
     const end = typing.end ?? typing.start + typing.typed.length;
     const at = typing.start + (suggestion.caret ?? inserted.length);
     const rest = value.slice(end);
-    edit(value.slice(0, typing.start) + inserted + (inserted.endsWith(' ') || suggestion.saved ? rest.replace(/^ /, '') : rest), at);
+    edit(value.slice(0, typing.start) + inserted + (inserted.endsWith(' ') ? rest.replace(/^ /, '') : rest), at);
     requestAnimationFrame(() => area.current?.setSelectionRange(at, at));
   };
   const track = (e: React.SyntheticEvent<HTMLTextAreaElement>) => setCaret(e.currentTarget.selectionStart + (shellMode ? 1 : 0));
+
+  const [recalled, setRecalled] = useState<number | null>(null);
+  const goThrough = (field: HTMLTextAreaElement, back: boolean): boolean => {
+    if (!sent || field.selectionStart !== field.selectionEnd) return false;
+    const found = recall(sent(), recalled, { text: value, caret: field.selectionStart + (shellMode ? value.length - shown.length : 0) }, back);
+    if (!found) return false;
+    const text = found === 'empty' ? '' : found.text;
+    const at = back && text.includes('\n') ? 0 : text.length;
+    setRecalled(found === 'empty' ? null : found.at);
+    edit(text, at);
+    setDismissed(true);
+    requestAnimationFrame(() => area.current?.setSelectionRange(at, at));
+    return true;
+  };
 
   const phone = usePhone();
   const sendKey = useSessions((s) => s.preferences.sendKey);
@@ -262,6 +276,9 @@ export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function Comm
       // Enter on a name already typed in full sends it; otherwise Tab and Enter complete the name
       if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey && typing?.typed !== current.whole)) { e.preventDefault(); complete(current); return; }
     }
+    const plain = !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey;
+    if (plain && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && goThrough(e.currentTarget, e.key === 'ArrowUp')) { e.preventDefault(); return; }
+    if (onCut && e.key === 'Enter' && e.shiftKey && (e.metaKey || e.ctrlKey)) { e.preventDefault(); onCut(); return; }
     if (shellMode && e.key === 'Backspace' && e.currentTarget.selectionStart === 0 && e.currentTarget.selectionEnd === 0) { e.preventDefault(); edit(shown); return; }
     // on a phone the return key adds a line, like in Messages: the send button sends
     if (e.key === 'Enter' && !e.shiftKey && !phone && (sendKey === 'enter' || e.metaKey || e.ctrlKey)) { e.preventDefault(); onSubmit(); }
@@ -271,15 +288,15 @@ export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function Comm
     <>
       <label className="cp-sr-only" htmlFor={id}>{label}</label>
       {current && (
-        <ul id={listId} ref={list} role="listbox" className="cp-composer__commands cp-popup" popover="manual" aria-label={t.common.commandField.commands}>
+        <ul id={listId} ref={list} role="listbox" className="cp-composer__commands cp-popup" data-tiled={suggestions.some((suggestion) => suggestion.face || suggestion.logo) || undefined} popover="manual" aria-label={t.common.commandField.commands}>
           {suggestions.map((suggestion, index) => (
             <li
-              key={suggestion.key} id={`${listId}-${index}`} role="option" aria-selected={suggestion === current} data-active={suggestion === current} data-face={!!suggestion.face} data-path={!!suggestion.icon || !!suggestion.saved} data-tool={!!suggestion.logo}
+              key={suggestion.key} id={`${listId}-${index}`} role="option" aria-selected={suggestion === current} data-active={suggestion === current} data-face={!!suggestion.face} data-path={!!suggestion.icon} data-tool={!!suggestion.logo}
               onMouseDown={(e) => e.preventDefault()} onClick={() => complete(suggestion)}
             >
-              {suggestion.face && <SessionPin session={suggestion.face} resting={suggestion.face.resting} tile />}
+              {suggestion.agent && <AgentMark name={suggestion.agent.name} about={[suggestion.agent.job]} />}
+              {suggestion.face && !suggestion.agent && <SessionPin session={suggestion.face} resting={suggestion.face.resting} tile />}
               {suggestion.logo && <span className="cp-tool-logo" aria-hidden="true"><ToolMark id={suggestion.logo} small /></span>}
-              {suggestion.saved && <NotesIcon />}
               {suggestion.icon === 'folder' && <FolderIcon />}
               {suggestion.icon === 'file' && <FileIcon />}
               <strong>{suggestion.label.startsWith('@') ? <><span className="cp-at">@</span>{suggestion.label.slice(1)}</> : suggestion.label}{suggestion.aside && <span className="cp-composer__aside"> - {suggestion.aside}</span>}</strong>

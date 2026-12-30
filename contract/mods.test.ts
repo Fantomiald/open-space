@@ -45,6 +45,17 @@ test('a mod is made in a folder of its own, with a session there that writes it'
   assert.match(mod.url, new RegExp(`^http://${id}\\.localhost:${server.modsPort}/mods/[0-9a-f]{32}/${id}/$`));
 });
 
+test('a banner is one from the start, and a change goes to the session that wrote it', LIMIT, async (t) => {
+  const { page } = await made(t);
+  let from = page.send({ t: 'createMod', text: 'a lighthouse', background: true, banner: true });
+  const { id, sessionId } = await page.wait('modCreated', {}, from);
+  const banner = page.messages.flatMap((message) => (message.t === 'mods' ? message.mods : [])).findLast((each) => each.id === id);
+  assert.deepEqual([banner?.banner, banner?.draft], [true, true]);
+  from = page.send({ t: 'changeMod', id, text: 'more sailboats' });
+  const { ev } = await page.wait('ev', { sessionId, ev: { k: 'start' } }, from);
+  assert.match(JSON.stringify(ev), /more sailboats/);
+});
+
 test('the new data of a mod is unread until the user has seen it, across a restart', LIMIT, async (t) => {
   const { server, page, id, file } = await made(t);
   let from = page.messages.length;

@@ -214,6 +214,14 @@ describe('a handoff to another provider in the thread', () => {
   });
 });
 
+describe('a request refused with a reason', () => {
+  it('keeps the reason beside the refusal', () => {
+    const { items } = buildFeed([{ k: 'ask', requestId: 'r', who: 'chef', tool: 'Bash', detail: 'npm test' }, { k: 'ask_done', requestId: 'r', allow: false, reason: 'Use the script.' }].map((ev, index) => logged(index + 1, ev as OfficeEvent)));
+    const asked = items.find((item) => item.kind === 'permission');
+    assert.deepEqual(asked?.kind === 'permission' && [asked.status, asked.reason], ['denied', 'Use the script.']);
+  });
+});
+
 describe('result cards in the thread', () => {
   const card = (title: string): OfficeEvent => ({ k: 'files', who: 'chef', caption: title, files: [{ title: 'a.png', stored: 'a.png', image: true, size: 1 }], result: { title, labels: ['After'], checks: [] } });
   const feedOf = (...events: OfficeEvent[]) => buildFeed(events.map((ev, index) => ({ seq: index + 1, at: index, ev })));
@@ -370,6 +378,15 @@ describe('buildFeed', () => {
     const words = [{ doing: 'a', done: 'A' }, { doing: 'b', done: 'B' }];
     assert.equal(turnWord(5, words).done, turnWord(5, words).done);
     assert.equal(turnWord(5, words).doing, 'b');
+  });
+
+  it('counts a turn from when the session got to work, not from a compaction done while it was idle', () => {
+    const items = buildFeed([
+      logged(1, { k: 'start', text: 'one' }), logged(2, { k: 'end', ok: true, text: '', ms: 1 }),
+      logged(3, { k: 'compact', auto: true, before: 90_000, after: 9_000, idle: true }), logged(9000, { k: 'start', text: 'two' }),
+    ]).items;
+    assert.deepEqual(currentTurn(items, 9_000_000), { startId: 3, at: 9_000_000 });
+    assert.deepEqual(currentTurn(items, 1000), { startId: 3, at: 3000 }, 'a turn that follows another without a pause keeps its own start');
   });
 
   it('lists the pages published on claude.ai once each, the latest first, with the title of their last publish', () => {
@@ -602,7 +619,7 @@ describe('slash commands', () => {
     assert.deepEqual(tuning('/model gpt-6', 'codex'), { model: 'gpt-6' });
     assert.equal(tuning('/effort high', 'codex'), null);
     const names = withOwnCommands([{ name: 'compact' }], true, '⌘K', 'codex').map((c) => c.name);
-    assert.ok(names.includes('tag') && !names.includes('btw') && !names.includes('fork') && !names.includes('compact'));
+    assert.ok(names.includes('tag') && names.includes('fork') && !names.includes('btw') && !names.includes('compact'));
     assert.ok(!names.includes('cost') && ['copy', 'export', 'diff', 'plan', 'rename'].every((name) => names.includes(name)));
     assert.equal(ownCommand('/cost', 'codex'), null);
     assert.deepEqual(ownCommand('/cost'), { name: 'cost', argument: '' });

@@ -27,9 +27,28 @@ Un mod est une petite page que Snowkite affiche en carte dans un dashboard, ou d
    Un contenu d'un autre site (une vidéo YouTube, une playlist Spotify, une carte) : son lecteur intégré, dans une `<iframe>` en `https` (l'adresse « embed » que le site donne pour l'intégrer ailleurs). Un site qui refuse d'être intégré (`X-Frame-Options`, `frame-ancestors`) reste vide dans une iframe, et sa connexion aussi : propose plutôt un lien qui l'ouvre dans le navigateur.
 4. Teste : ouvre la page dans ton navigateur à **quatre largeurs**, 260, 420, 900 et 1300 px (`browser_resize`), vérifie qu'aucun texte ne déborde, qu'aucune barre de défilement horizontale n'apparaît, que les états chargement, vide et erreur s'affichent. L'adresse de la page est dans le fichier `.address` du dossier (sans cookie : elle marche dans ton navigateur). Hors de Snowkite, la page prend le style sombre par défaut et ne reçoit pas les données d'`OpenSpace.watch` : teste la mise en page avec des données d'exemple, puis retire-les.
 5. Passe `draft` à `false`. Le mod apparaît dans la fenêtre de l'utilisateur.
-6. Dis en une ou deux phrases ce que fait le mod, et d'où viennent ses données.
+6. Dis à l'utilisateur en deux ou trois phrases ce que le mod montre, d'où viennent ses données et où le trouver : le bouton Mods, à son nom. Ses « Réglages » ont « Modifier avec un agent » pour demander un changement, ainsi que son nom, son rafraîchissement et ses clés.
 
 Pour modifier un mod plus tard, la même règle : l'utilisateur te le demande dans la session ouverte sur ce dossier.
+
+## Reprendre un mod de Claude Code
+
+Un mod de Claude Code est un plugin qui dessine un volet dans le terminal. Son panneau n'est pas dans la fenêtre Mods de Snowkite : quand l'utilisateur veut le garder ici, réécris-le en mod de Snowkite.
+
+Lis d'abord son `hooks/register.tsx` et son `.claude-plugin/plugin.json`. Puis :
+
+| Dans le mod de Claude Code | Dans le mod de Snowkite |
+|---|---|
+| Le dessin du volet | `index.html`, avec le kit |
+| `Button`, `Input` | `.os-button`, `.os-input` |
+| `$.state`, `$.store` | `OpenSpace.store` |
+| `$.clock` | `refresh` dans `mod.json` et `OpenSpace.onRefresh` |
+| `$.process`, `$.fs` | Pas d'équivalent dans une page : un script écrit `data/`, un déclencheur le lance |
+| Sa commande slash | Le bouton Mods |
+
+Les hooks sur les appels d'outils ou les prompts, les thèmes, la ligne d'état et les notifications ne se reprennent pas : dis lesquels, et laisse-les où ils sont.
+
+Ne modifie et ne supprime jamais l'ancien dossier tant que l'utilisateur n'a pas vu le nouveau mod et ne l'a pas demandé.
 
 ## Les règles qui ne se discutent pas
 
@@ -43,7 +62,7 @@ Pour modifier un mod plus tard, la même règle : l'utilisateur te le demande da
 - **De vraies images** : une liste d'apps, de personnes ou d'entreprises se lit par ses icônes. Mets les images dans le dossier du mod (`icons/`, 96 px) et montre-les avec `os-avatar` ; sans image, il dessine l'initiale.
 - **Les textes longs** : un nom de branche ou un montant peut être très long. Les composants du kit coupent avec « … » et montrent tout au survol. Dans ta propre mise en page : `min-width: 0` sur l'enfant d'un flex, `minmax(0, 1fr)` dans une grille, puis `overflow: hidden; white-space: nowrap; text-overflow: ellipsis`.
 - **Les trois états** : chargement (`<os-loading>`), vide (`<os-empty>`), erreur (`<os-error>`). Jamais une page blanche ni un « undefined ».
-- **Le squelette fait partie du mod** : écris-le en même temps que la page, à la forme exacte de ce qui va s'afficher (les mêmes colonnes, les mêmes cartes, le détail à droite), pour que rien ne bouge quand les données arrivent. Jamais quelques barres grises sur toute la largeur. `<os-loading shape="…">` donne les formes courantes ; mets-en un de chaque côté d'un `os-split`. Il s'affiche dès l'ouverture, seulement tant qu'il n'y a rien : un rafraîchissement garde ce qui est à l'écran.
+- **Le squelette fait partie du mod** : écris-le en même temps que la page, à la forme exacte de ce qui va s'afficher (les mêmes colonnes, les mêmes cartes, le détail à droite), pour que rien ne bouge quand les données arrivent. Jamais quelques barres grises sur toute la largeur. `<os-loading shape="…">` donne les formes courantes ; mets-en un de chaque côté d'un `os-split`. Il s'affiche dès l'ouverture, seulement tant qu'il n'y a rien : un rafraîchissement garde ce qui est à l'écran, et une réouverture reprend `OpenSpace.last`.
 - **Une liste d'objets à suivre** (tickets, pull requests, erreurs, commandes) prend la forme des mods livrés avec Snowkite : `os-split`, à gauche un `os-board` par état ou une liste, à droite le détail de l'élément choisi et son action. Pas une grille de petites listes ni un `os-head` qui répète les nombres des colonnes.
 - **Pas de bibliothèque externe** quand le kit suffit. Si une vraie raison l'impose, une seule, depuis un CDN en `https`, version figée.
 - **Pas de secret dans le dossier** : les clés passent par `env` et `OpenSpace.env()`. Pas d'appel à Snowkite autre que ceux du kit : la page est servie à part, sans cookie ni accès au serveur de Snowkite, c'est voulu.
@@ -158,7 +177,7 @@ Les composants sont des balises `os-*`. Les données passent en attribut JSON (`
 
 - `OpenSpace.json('data/sales.json')` : lit un fichier du mod, à jour.
 - `OpenSpace.watch(nom, (valeur) => …)` : ce que Snowkite sait, maintenant puis à chaque changement. Renvoie de quoi arrêter.
-  - `sessions` : `[{ id, name, state ('starting' | 'work' | 'perm' | 'wait' | 'done' | 'closed' | 'error'), resting, folder, tags, model, turns, createdAt, stateSince, busySince, subagents, context: { used, max } | null }]`.
+  - `sessions` : `[{ id, name, state ('starting' | 'work' | 'perm' | 'wait' | 'done' | 'closed' | 'error'), resting, folder, tags, model, turns, createdAt, stateSince, busySince, subagents, context: { used, max } | null, links }]`. `links` : les adresses du ticket et des pull requests de la session, pour la retrouver depuis un ticket ou une PR.
   - `quota` : `{ fiveHour (0 à 1), resetsAt, windows: [{ name, utilization, resetsAt }] }` ou `null`. `fiveHour` et `resetsAt` sont `null` sur un plan sans fenêtre de 5 heures (Max Ultra : seulement la semaine, dans `windows`).
   - `pipeline` : le pipeline nommé dans `mod.json`, ou `null` : `{ id, name, steps: [{ name, job }], runs: [{ id, task, at, ended, halted, steps: [{ name, state ('next' | 'now' | 'done' | 'failed'), blocked, startedAt }] }] }`, le run le plus récent d'abord. `task` est le texte donné au lancement : retrouve par lui le run d'un ticket.
   - `costs` : `{ scanning, today, total, days: [{ day, usd, turns }] (30 jours), models: [{ name, usd }], projects: [{ name, usd }] }` en dollars au prix de l'API, ou `null` au premier chargement.
@@ -166,11 +185,13 @@ Les composants sont des balises `os-*`. Les données passent en attribut JSON (`
 - `OpenSpace.env()` : les variables que l'utilisateur a remplies dans les réglages du mod, `{ NOM: valeur }` (une promesse, relue à chaque appel ; `{}` hors de Snowkite). Une variable vide n'y est pas.
 - `OpenSpace.runTrigger()` : lance le déclencheur nommé dans `trigger` de `mod.json`. Snowkite demande d'abord à l'utilisateur de confirmer ; sans `trigger`, il ne se passe rien. Ne l'appelle que sur un clic.
 - `OpenSpace.launchPipeline('PROJ-1371')` : lance le pipeline nommé dans `pipeline` de `mod.json` sur cette tâche. Snowkite montre la tâche à l'utilisateur et lui demande de confirmer. Le run arrive ensuite dans `watch('pipeline')`. Ne l'appelle que sur un clic.
-- `OpenSpace.draftSession('Corrige le bug du panier…')` : ouvre une nouvelle session de Snowkite avec ce texte déjà écrit dans son champ. Rien ne part : l'utilisateur choisit le dossier et envoie lui-même. 4 000 caractères au plus. Ne l'appelle que sur un clic. Pour un ticket, ajoute `{ ticket: { key: 'PROJ-3', title: 'Panier vide', url: 'https://…' } }` : la session le garde, sa branche commence par la clé et sa pull request le nomme.
+- `OpenSpace.draftSession('Corrige le bug du panier…')` : ouvre une nouvelle session de Snowkite avec ce texte déjà écrit dans son champ. Rien ne part : l'utilisateur choisit le dossier et envoie lui-même. 4 000 caractères au plus. Ne l'appelle que sur un clic. Pour un ticket, ajoute `{ ticket: { key: 'PROJ-3', title: 'Panier vide', url: 'https://…' } }` : la session le garde, sa branche commence par la clé et sa pull request le nomme. `{ folder: '/chemin/du/projet' }` choisit le dossier d'avance ; l'utilisateur peut en changer.
+- `OpenSpace.openSession(id)` : montre une session reçue par `watch('sessions')`. Ne l'appelle que sur un clic.
 - `OpenSpace.watch('connection', …)`, `OpenSpace.connect()`, `OpenSpace.call(opération, arguments)` : un mod branché sur un service (voir « Un service à connecter »).
 - `OpenSpace.toast('Ticket créé', { tone: 'good' })` : le même message bref que ceux de Snowkite, en haut du mod. `tone` : `good`, `bad`, `warn` ou `info` ; `action: { label: 'Réessayer', run: () => … }` ajoute un bouton. C'est là que se dit une action refusée ou ratée, pas dans une ligne rouge au milieu de la page. Ce qui empêche toute la page de s'afficher reste un `<os-error>`, et un champ à remplir se montre à sa place.
 - `OpenSpace.onRefresh(() => …)` : appelé quand la fenêtre rafraîchit le mod (son bouton ↻, ou le rythme `refresh`). Sans lui, la fenêtre recharge la page entière. Recharge tes données dedans, sans effacer ce qui est affiché avant d'avoir la réponse. Renvoie une promesse (une fonction `async`) : le bouton ↻ tourne jusqu'à ce qu'elle se termine. `onRefresh` renvoie de quoi arrêter.
 - `OpenSpace.store` : ce que le mod enregistre (une liste cochée, des réglages), gardé par Snowkite dans son dossier (`.store/`, à ne pas écrire toi-même) et retrouvé à la réouverture. `await OpenSpace.store.get('nom')` (null si rien), `OpenSpace.store.set('nom', valeur)` (JSON, 256 Ko au plus, nom en lettres, chiffres, `-` et `_`), `OpenSpace.store.watch('nom', (valeur) => …)` pour suivre les autres fenêtres du même mod (renvoie de quoi arrêter). Préfère-le à `localStorage` : celui-ci reste dans un seul navigateur et repart à zéro si l'adresse du mod change.
+- `OpenSpace.last` : ce que la page affichait la dernière fois, pour qu'elle s'ouvre pleine et sans squelette. Dès que les données arrivent, `OpenSpace.last.set(données)` (256 Ko au plus, renvoie `false` si c'est trop gros : garde alors une version allégée). À l'ouverture, lance la lecture fraîche tout de suite et, sans l'attendre, `OpenSpace.last.get()` : `{ value, at }` ou `null`. Affiche `value` seulement si les données fraîches ne sont pas déjà là, avec `at` dans `<os-updated>` pour qu'on voie leur âge. Fais-le pour tout mod qui lit une API ou un service ; inutile pour un fichier de `data/`. Ne garde que la vue par défaut, pas le résultat d'un filtre. Snowkite l'oublie quand le compte change.
 - `OpenSpace.format` : `number`, `compact` (1,3 k), `money(v, 'USD')`, `percent(0.62)`, `ago(date)`, `duration(minutes)`, `date(date)`.
 - `OpenSpace.language` : la langue de Snowkite (`fr`, `en`), connue une fois `OpenSpace.ready` tenue. Pour un mod que d'autres installeront : ses textes dans les deux langues, choisis avec elle.
 - `OpenSpace.h(tag, attributs, ...enfants)` : crée un élément.
@@ -179,11 +200,12 @@ Les composants sont des balises `os-*`. Les données passent en attribut JSON (`
 
 ## Un service à connecter
 
-Pour un mod qui travaille avec GitHub, Jira, Linear ou Sentry, **ne demande jamais de jeton** : mets `"connection": "github"` (ou `jira`, `linear`, `sentry`) dans `mod.json`, sans `env`. L'utilisateur choisit un de ses comptes déjà connectés dans Outils (GitHub passe par sa commande `gh`), Snowkite affiche ce choix à la place de ta page tant qu'il n'est pas fait, et le compte se change en haut du mod.
+Pour un mod qui travaille avec GitHub, GitLab, Jira, Linear ou Sentry, **ne demande jamais de jeton** : mets `"connection": "github"` (ou `gitlab`, `jira`, `linear`, `sentry`) dans `mod.json`, sans `env`. L'utilisateur choisit un de ses comptes déjà connectés dans Outils (GitHub passe par sa commande `gh`, GitLab par `glab`), Snowkite affiche ce choix à la place de ta page tant qu'il n'est pas fait, et le compte se change en haut du mod.
 
 Tout passe alors par `await OpenSpace.call(opération, arguments)` :
 
 - **GitHub** (lecture seule) : `me` ; `pulls` et `issues`, avec `{ role, state, repos, owners }`. `role` : `author` (par défaut), `review` (à relire, `pulls` seulement), `assigned`, `involved`, `all` (il faut alors `repos` ou `owners`). `state` : `open` (par défaut), `closed`, `merged`. `repos` : `['acme/site']` ; `owners` : `['acme']`. Une pull request : `{ number, title, url, repo, state, author, avatar, createdAt, updatedAt, labels, comments, draft, branch, base, added, removed, files, conflicts, checks, review, threads }`, `checks` valant `passed`, `failed`, `running` ou `null`, `review` valant `approved`, `changes`, `waiting` ou `null`, `threads` le nombre de commentaires de review pas encore résolus.
+- **GitHub et GitLab** : `work`, sans argument, ce qui attend l'utilisateur sur tous ses dépôts : `{ items, failed }`. Un élément : `{ kind ('pull' | 'issue'), lists (parmi 'review', 'mine', 'issues'), number, title, url, host, repo, author, avatar, state ('open' | 'draft'), branch, base, added, removed, files, checks ('success' | 'failure' | 'pending' | 'none'), review ('approved' | 'changes_requested' | 'none'), conflicts, threads, comments, labels, body, createdAt, updatedAt }`. `failed` : les comptes qui n'ont pas répondu, `{ host, why }`. C'est la seule opération de GitLab.
 - **Jira et Linear** : `tickets` avec `{ mine, query }`, puis avec `{ key }` : `ticket`, `moves`, `move` (`move`), `assign` (`person`), `prioritize` (`priority`), `label` (`label`, `on`), `estimate` (`points`), `comment` (`text`), `set` (`field`, `value`). `projects`, `kinds` (`project`), `needs` (`project`, `kind`, Jira seulement: les champs obligatoires) et `create` (`project`, `kind`, `title`, `text`, `set`) pour en créer. `ticket` donne `fields`, les champs propres au ticket: `{ id, name, kind, value, required, options }`. `move` et `create` prennent `set`, `{ 'nom du champ': valeur }`, à remplir d'abord.
 - **Sentry** : `setup`, puis avec `{ organization }` : `issues`, `issue`, `notes`, `members`, `change`, `note`.
 
@@ -193,6 +215,16 @@ Tout passe alors par `await OpenSpace.call(opération, arguments)` :
 - Une erreur d'`OpenSpace.call` porte `reason` : `disconnected` ou `failed`, et un `message` déjà écrit pour l'utilisateur. Quand un ticket est refusé faute d'un champ, `fields` donne les champs à remplir.
 - Un agent peut agir à travers le mod (`act_on_mod`): ta page est alors rappelée par `OpenSpace.onRefresh`, et ce qu'il enregistre arrive dans `OpenSpace.store.watch`.
 - Les mods livrés avec Snowkite acceptent aussi une clé collée, déclarée dans `env` : `watch('connection')` donne alors `through` à `keys` au lieu de `account`. N'en ajoute pas dans un nouveau mod.
+
+## Une bannière
+
+Un mod peut vivre dans la bannière de Snowkite: une bande de 40 px de haut, large comme la fenêtre, en haut ou en bas. Mets `"banner": true` dans `mod.json`, écris la page pour cette bande, puis affiche-la avec `update_settings` et `{ "bannerMod": "<id du mod>" }`. `""` remet la bannière d'avant.
+
+- **38 px de haut, de 700 à 2 500 px de large**: `html, body { height: 100%; margin: 0; padding: 0; min-height: 0; overflow: hidden }`. Rien qui défile, rien sous 11 px. Les composants du kit sont faits pour une fenêtre: dans la bande, écris ton HTML à toi, avec les couleurs du kit.
+- **Remplis toute la largeur**: un décor se répète ou s'étire, des informations se rangent sur une ligne. Quand la place manque, enlève des éléments au lieu de les couper.
+- **Elle a sa miniature**: dans les Réglages, la même page est montrée à 250 px de large. On doit la reconnaître: le plus important d’abord, à gauche, toujours sur une ligne. Regarde-la aussi à cette taille.
+- **Elle est toujours là**: 24 images par seconde au plus, un seul `<canvas>` pour un décor animé, et aucune image quand `document.hidden` est vrai ou que `prefers-reduced-motion` est demandé.
+- **Un décor suit le thème**: redessine sur l'événement `os:theme`, et prévois un thème clair et un thème sombre.
 
 ## Exemple complet
 

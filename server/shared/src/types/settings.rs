@@ -43,7 +43,8 @@ words! { enum Language { Fr = "fr", En = "en" } }
 words! { enum TimeFormat { Auto = "auto", H24 = "24h", H12 = "12h" } }
 words! {
     enum WindowStyle {
-        Classic = "classic", Light = "light", Terminal = "terminal", Catppuccin = "catppuccin", Dracula = "dracula", Tokyonight = "tokyonight", Nord = "nord",
+        Classic = "classic", Light = "light", Githublight = "githublight", Latte = "latte", Dawn = "dawn", Gruvboxlight = "gruvboxlight",
+        Terminal = "terminal", Catppuccin = "catppuccin", Dracula = "dracula", Tokyonight = "tokyonight", Nord = "nord",
         Gruvbox = "gruvbox", Rosepine = "rosepine", Nightowl = "nightowl", Onedark = "onedark", Github = "github", Monokai = "monokai", Hacker = "hacker", Custom = "custom",
     }
 }
@@ -252,6 +253,17 @@ pub struct SavedStyle {
     pub colors: CustomStyle,
 }
 
+// ── What is behind Snowkite (shared/wallpapers.ts) ──────────────────────────
+
+words! { enum WallpaperVersion { Auto = "auto", Light = "light", Dark = "dark" } }
+
+/// A picture of the user's.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SavedWallpaper {
+    pub id: String,
+    pub name: String,
+}
+
 // ── Dashboards (shared/dashboards.ts, dashboard-grid.ts) ────────────────────
 
 /// One mod on a dashboard, in grid cells.
@@ -433,7 +445,7 @@ pub struct SeenFolder {
 
 // ── The bar and the keyboard ────────────────────────────────────────────────
 
-words! { enum RailShortcutKind { Pipeline = "pipeline", Trigger = "trigger", Command = "command", Snippet = "snippet", Session = "session" } }
+words! { enum RailShortcutKind { Pipeline = "pipeline", Trigger = "trigger", Command = "command", Session = "session" } }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RailShortcut {
@@ -445,6 +457,8 @@ words! {
     enum ShortcutAction {
         Search = "search", OpenFile = "openFile", SearchFiles = "searchFiles", Settings = "settings", Usage = "usage", Terminal = "terminal", ThreadSearch = "threadSearch", NewSession = "newSession",
         QuickSession = "quickSession", TagSession = "tagSession", NextWaiting = "nextWaiting", LastTab = "lastTab", Dictate = "dictate", WindowLeft = "windowLeft", WindowRight = "windowRight", WindowZoom = "windowZoom",
+        NextSession = "nextSession", PreviousSession = "previousSession", PreviousAsk = "previousAsk", NextAsk = "nextAsk", FocusMessage = "focusMessage", RenameSession = "renameSession",
+        PinSession = "pinSession", RestSession = "restSession", CloseSession = "closeSession", Changes = "changes", Files = "files", Browser = "browser",
     }
 }
 
@@ -460,7 +474,7 @@ pub struct KeyNames {
     pub mac: bool,
 }
 
-words! { enum RailPage { Pipelines = "pipelines", Automata = "automata", Work = "work", Tools = "tools", Mods = "mods", Dashboards = "dashboards" } }
+words! { enum RailPage { Pipelines = "pipelines", Automata = "automata", Tools = "tools", Mods = "mods", Dashboards = "dashboards" } }
 words! { enum GitStyle { Repo = "repo", Conventional = "conventional", Short = "short" } }
 words! { enum SessionLayout { Windows = "windows", Tabs = "tabs" } }
 
@@ -482,13 +496,23 @@ words! { enum Banner { Aquarium = "aquarium", Train = "train", Kite = "kite" } }
 words! { enum BannerPlace { Bottom = "bottom", Top = "top" } }
 words! { enum GitModel { Haiku = "haiku", Sonnet = "sonnet", Opus = "opus" } }
 
-/// The user's commands for a repository: one as its worktree is made, one before it goes.
+/// The settings of a repository: its commands (one as its worktree is made, one before it goes), and what its sessions start on.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ProjectScripts {
     pub setup: String,
     pub archive: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commands: Option<String>,
+    /// what its new sessions start on, and how; left out: as any other
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<Provider>,
+    /// a model of `provider`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(rename = "permissionMode", default, skip_serializing_if = "Option::is_none")]
+    pub permission_mode: Option<PermissionMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub isolate: Option<bool>,
 }
 
 /// A command a project offers to run in a terminal tab.
@@ -505,14 +529,8 @@ pub struct DevServer {
     pub session_id: String,
     pub port: Num,
     pub name: String,
-}
-
-/// A prompt or a terminal command ("!…") kept under a name.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Snippet {
-    pub id: String,
-    pub name: String,
-    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<String>,
 }
 
 /// `AppPreferences` is part of [`Preferences`].
@@ -627,7 +645,6 @@ preferences! {
         clean_caches: bool,
         // by the path of each repository's main checkout
         project_scripts: Record<ProjectScripts>,
-        snippets: Vec<Snippet>,
     }
     optional {
         terminal: TerminalKind,
@@ -638,6 +655,14 @@ preferences! {
         custom_style_id: String,
         // by [`WindowStyle`]
         style_overrides: Record<CustomStyle>,
+        // one of those Snowkite comes with, one of the user's, or ''
+        wallpaper: String,
+        wallpapers: Vec<SavedWallpaper>,
+        wallpaper_version: WallpaperVersion,
+        // in percent; absent: 100
+        panel_opacity: Num,
+        // the mod shown in the banner, or '' for the one of `banner`
+        banner_mod: String,
         dashboards: Vec<Dashboard>,
         list_sections: ListSections,
         tag_rules: TagRules,

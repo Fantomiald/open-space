@@ -14,13 +14,14 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rune::{Cx, El, Key, KeyEvent, TextEdit, TextStyle, Tx, col, el, text};
 use snowkite_core::protocol::{ClientMessage, Mod};
 use snowkite_core::rules::js;
-use snowkite_core::state::desk::{AddonsPage, View};
+use snowkite_core::state::desk::{AddonsPage, ModKind, View};
 use snowkite_core::state::store::Connection;
 use snowkite_core::state::workspace::making::{Made, making_of};
 use snowkite_core::state::{Change, desk};
 use snowkite_core::words::t;
 
-pub use self::describe::{DescribeWords, describe};
+pub use self::describe::{Asked, Describe, DescribeWords, describe, follow};
+pub use self::making::steps;
 pub use self::picker::{Picker, picker};
 use crate::kit::{frames, over};
 use crate::screens::mods::windows;
@@ -30,7 +31,7 @@ use crate::theme::sizes;
 use crate::{MAIN, Place, Snowkite, icons, keys};
 
 /// `MAX_MOD_REQUEST`, shared/mods.ts.
-const MAX_REQUEST: usize = 2000;
+pub const MAX_REQUEST: usize = 2000;
 /// How often how long a mod has been in the making is written again.
 const TICK: Duration = Duration::from_secs(1);
 
@@ -45,8 +46,6 @@ pub struct ModsPage {
     /// the mod the pointer is on, and the one that has the keyboard: their controls show
     pointed: Option<String>,
     focused: Option<String>,
-    /// the mod whose end waits for a second press
-    sure: Option<String>,
     /// the tools were asked for, to name the account of each mod
     asked: bool,
     /// the second last drawn
@@ -74,22 +73,12 @@ fn being_made(app: &Snowkite, now: f64) -> Vec<Making<'_>> {
 fn request(app: &mut Snowkite, tx: &mut Tx) {
     let words = js::trim(&app.mods_page.request.text).to_owned();
     // not sent, the reason is said and the words stay
-    if !words.is_empty() && app.act(tx, |desk| desk.describe_mod(&words)) {
+    if !words.is_empty() && app.act(tx, |desk| desk.describe_mod(&words, ModKind::Window)) {
         app.mods_page.request = TextEdit::default();
     }
 }
 
-/// Asks before the mod `id` goes: the button pressed gives its place, and the keyboard, to the one keyed `sure`.
-fn ask(app: &mut Snowkite, id: &str, sure: &str, tx: &mut Tx) {
-    app.mods_page.sure = Some(id.to_owned());
-    tx.focus_when_shown(sure.to_owned(), tx.focus_visible());
-}
-
-fn asked(app: &Snowkite, id: &str) -> bool {
-    app.mods_page.sure.as_deref() == Some(id)
-}
-
-/// The card of a mod: its controls come with the pointer, and what was asked is not any more once it goes elsewhere.
+/// The card of a mod: its controls come with the pointer.
 fn looks_elsewhere(card: El, id: &str) -> El {
     let id = id.to_owned();
     card.on_hover_change(move |app: &mut Snowkite, over, _: &mut Tx| {
@@ -98,10 +87,8 @@ fn looks_elsewhere(card: El, id: &str) -> El {
             page.pointed = Some(id.clone());
             return;
         }
-        for kept in [&mut page.pointed, &mut page.sure] {
-            if kept.as_ref() == Some(&id) {
-                *kept = None;
-            }
+        if page.pointed.as_ref() == Some(&id) {
+            page.pointed = None;
         }
     })
 }
@@ -143,6 +130,7 @@ impl Place for ModsPage {
                 send: request,
                 named: true,
                 most: MAX_REQUEST,
+                idea: None,
             };
             content = content.child(field.build(app).max_w(640.0).mt(20.0));
         }

@@ -97,6 +97,9 @@ impl Session {
             self.set().conversation_gone = true;
             return;
         }
+        if self.hear_lifecycle(&message) {
+            return;
+        }
         let message = Value::Object(message);
         // nothing is called back while the line is read, so what it says may use the reader again
         let handled = normalizer.borrow_mut().handle(&Reader(self), &message);
@@ -183,6 +186,7 @@ impl Session {
                 info.told_chrome = false;
                 info.told_secrets = false;
                 info.told_workers = false;
+                info.told_mods = false;
                 info.tags = None;
                 info.auto_tag = None;
                 info.suggested_tag = None;
@@ -190,6 +194,7 @@ impl Session {
                 info.dismissed_pending = None;
                 info.provider_seen = None;
                 info.provider_conversations = None;
+                info.provider_fork = None;
                 info.pending_handoff = None;
                 info.result = None;
             }

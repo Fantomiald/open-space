@@ -5,27 +5,30 @@ use rune_kit::headless;
 use rune_kit::headless::text_field::TextField;
 use snowkite_core::help::format::{age, folder_name, home_relative};
 use snowkite_core::help::platform::{modifier, option};
-use snowkite_core::protocol::{Conversation, FolderRepo, MachineState};
+use snowkite_core::protocol::{ClientMessage, Conversation, FolderRepo, MachineState, Preferences};
 use snowkite_core::rules::shortcuts::{KeyNames, ShortcutAction, combo_keys, resolve_shortcuts};
-use snowkite_core::rules::worktrees::{BRANCH_PREFIX, work_slug};
 use snowkite_core::state::accounts::agents::agent_name;
 use snowkite_core::state::desk::NewSessionDraft;
 use snowkite_core::state::list::labels::Words;
 use snowkite_core::state::list::machines::on_computer;
+use snowkite_core::state::list::starts::start_id;
 use snowkite_core::words::t;
 
 use super::choice::{self, Choice};
 use snowkite_core::state::store::drafts::LAUNCHER_DRAFT;
 
-use super::{FIELD, choose_machine, choose_who, dictated, insert, keep, pick_conversation, start, tune};
+use super::{FIELD, choose_machine, choose_who, dictated, insert, keep, pick_conversation, start, start_from, tune};
 use crate::icons::fibre::fibre;
-use crate::icons::marks::snowkite;
+use crate::icons::marks::{agent_logo, snowkite};
+use crate::kit::choices::segmented;
 use crate::kit::shown::{kbd, skeleton_rows};
-use crate::kit::{Button, Tone, digits, icon_button, ring, switch};
+use crate::kit::{self, Button, Tone, digits, icon_button, ring};
 use crate::screens::composer::r#box::{self as message_box, drop_overlay};
 use crate::screens::composer::dictation;
 use crate::screens::conversation::message::quotes;
-use crate::screens::menus::{FolderMenuProps, Item, MenuItems, PersonPickerProps, Tuning, folder_menu, menu_under, tune_menu, who_picker};
+use crate::screens::menus::{
+    FolderMenuProps, Item, MenuItems, PersonPickerProps, PlaceProps, StartMenuProps, Tuning, folder_menu, menu_under, open_start_menu, place_menu, tune_menu, who_picker,
+};
 use crate::screens::rail::saved_tags;
 use crate::screens::shared::marks::{snippet, tag_chips};
 use crate::screens::window::stack;
@@ -40,7 +43,6 @@ const WIDTH: f32 = 736.0;
 const COMPACT: f32 = 544.0;
 /// Under this the choice of the model says nothing of the permissions.
 const SHORT: f32 = 576.0;
-const MONO: TextStyle = TextStyle::new(sizes::TEXT_XS, sizes::MEDIUM).lh(sizes::TEXT_XS * sizes::LEADING).mono();
 
 /// A new session, in the place of the sessions or in a slot beside them. `replacing`: the name of the session whose
 /// place it will take, when there is no room for one more.
@@ -79,7 +81,7 @@ pub fn launcher(app: &Snowkite, replacing: Option<&str>, cx: &mut Cx<Snowkite>) 
     }
     let body = col().key("launcher-scroll").w_full().h_full().items_center().scroll(ScrollSpec::default()).child(page);
     let mut card = el().key("launcher").role("complementary").label(words.label).w_full().h_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG);
-    card = card.on_key_preview(escape).linear_gradient(std::f32::consts::PI, theme.work_fill()).border(sizes::BORDER, c.border).child(body);
+    card = app.look.pane(card.on_key_preview(escape).border(sizes::BORDER, c.border), "launcher", theme.work_fill()).child(body);
     // in tabs, its tab has the cross
     if app.state.desk.ui().launcher_open && !stack::in_a_tab(app) {
         let close = icon_button("launcher-close", words.close, icons::close()).on_press(|app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.close_launcher()));
@@ -211,7 +213,7 @@ fn field_box(app: &Snowkite, now: &Choice, frame: Frame, cx: &mut Cx<Snowkite>) 
         .fill(c.field)
         .box_shadow(shade)
         .box_shadow(line(1.0, c.tint_3, true))
-        .focus_within_ring(4.0, 0.0, c.tint_1)
+        .focus_within_ring(1.0, -1.0, c.tint_4)
         .child(dictation::note(app, &dictated()))
         .children(quotes(app, LAUNCHER_DRAFT, cx))
         .children(message_box::strip(app, LAUNCHER_DRAFT))
@@ -239,7 +241,7 @@ fn send(now: &Choice, theme: &Theme) -> El {
     let words = &t().composer.launcher;
     let (ready, team) = (now.ready(), now.team.is_some());
     let button = if team || now.resuming() {
-        let button = Button::new("launcher-send", if team { words.start_pipeline } else { words.resume }).after(icons::sized(icons::send_up(), sizes::ICON_MD));
+        let button = Button::new("launcher-send", if team { words.start_pipeline } else { words.resume }).after_icon(icons::sized(icons::send_up(), sizes::ICON_MD));
         // what it lacks
         if team && !ready { button.help(words.pipeline_task) } else { button }
     } else {
@@ -303,6 +305,7 @@ fn folder(app: &Snowkite, now: &Choice, bare: bool) -> Option<El> {
                 recent.push(session.cwd.clone());
             }
         }
+        let on_branch = now.repo.filter(|repo| !repo.branch.is_empty()).map(|repo| (words.folder_on)(&home_relative(&now.cwd), &repo.branch));
         FolderMenuProps {
             directories: app.state.store.home(now.machine).directories.clone(),
             recent,
@@ -310,7 +313,13 @@ fn folder(app: &Snowkite, now: &Choice, bare: bool) -> Option<El> {
             start_folder: if now.team.is_some() { now.cwd.clone() } else { now.start_folder.clone() },
             quick_keys: if now.machine.is_some() { String::new() } else { quick_keys(app) },
             disabled: now.team.is_some() || now.away.is_some(),
-            title: if now.team.is_some() { Some(words.pipeline_folder.to_owned()) } else { now.away.is_some().then(|| now.why_away()) },
+            title: if now.team.is_some() {
+                Some(words.pipeline_folder.to_owned())
+            } else if now.away.is_some() {
+                Some(now.why_away())
+            } else {
+                on_branch
+            },
             bare,
         }
     };
@@ -326,37 +335,27 @@ fn under(app: &Snowkite, now: &Choice, frame: Frame) -> Option<El> {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().composer.launcher;
-    let isolate = now.repo.filter(|_| now.can_isolate && (now.offer.shown || now.isolated)).map(|repo| isolate(now, repo, frame, theme));
+    let framed = |inside: El| row().h(sizes::HEIGHT).shrink().min_w(0.0).items_center().radius(sizes::RADIUS_SM).border(sizes::BORDER, c.tint_3).child(inside);
+    let isolates = place(app, now).map(framed);
     if frame.compact {
-        let ticket = ticket(app, theme).map(|chip| row().w_full().px(4.0).child(chip));
-        return (isolate.is_some() || ticket.is_some()).then(|| col().w_full().gap(8.0).children(ticket).children(isolate));
+        let ticket = ticket(app, theme);
+        return (isolates.is_some() || ticket.is_some()).then(|| row().w_full().px(4.0).gap(8.0).items_center().children(isolates).children(ticket));
     }
     let bar = || el().w(1.0).h_full().fill(c.tint_3);
-    let mut place = row().key("launcher-where").h(sizes::HEIGHT).shrink().min_w(0.0).items_center().radius(sizes::RADIUS_SM).border(sizes::BORDER, c.tint_3);
+    let mut folder_place = row().key("launcher-where").h(sizes::HEIGHT).shrink().min_w(0.0).items_center().radius(sizes::RADIUS_SM).border(sizes::BORDER, c.tint_3);
     let machine = machine_menu(app, now);
     let two = machine.is_some();
-    place = place.children(machine);
+    folder_place = folder_place.children(machine);
     if let Some(folder) = folder(app, now, false) {
-        place = place.children(two.then(bar)).child(folder);
+        folder_place = folder_place.children(two.then(bar)).child(folder);
     }
-    if let Some(repo) = now.repo.filter(|repo| !repo.branch.is_empty()) {
-        let name = text(repo.branch.clone()).key("launcher-branch").font(sizes::SMALL).color(c.text_secondary).truncate().shrink().min_w(0.0).help(repo.branch.clone());
-        let branch = row().px(8.0).gap(4.0).max_w(192.0).items_center().child(icons::sized(icons::branch(), sizes::ICON_XS).color(c.text_muted)).child(name);
-        place = place.child(bar()).child(branch);
-    }
-    let mut line = row().w_full().min_h(sizes::HEIGHT).px(4.0).gap(12.0).items_center().child(place).children(section(app, theme)).children(ticket(app, theme));
-    // on, it says much: a line of its own
-    let below = if now.isolated {
-        isolate
-    } else {
-        line = line.children(isolate);
-        None
-    };
+    let mut line =
+        row().w_full().min_h(sizes::HEIGHT).px(4.0).gap(8.0).items_center().child(folder_place).children(isolates).children(section(app, theme)).children(ticket(app, theme));
     if now.machine.is_none() {
         let hint = row().gap(4.0).items_center().child(kbd(&quick_keys(app), false, theme)).child(text(words.start_now_short).font(sizes::SMALL).color(c.text_faint));
         line = line.child(el().grow(1.0)).child(hint);
     }
-    Some(col().key("launcher-under").w_full().gap(8.0).child(line).children(below.map(|pill| el().w_full().px(4.0).child(pill))))
+    Some(line.key("launcher-under"))
 }
 
 /// What it is for: a press takes it off.
@@ -386,71 +385,36 @@ fn section(app: &Snowkite, theme: &Theme) -> Option<El> {
     Some(chip.max_w(224.0).label(format!("{}, {}", (words.in_section)(&section.name), words.leave_section)))
 }
 
-fn branch_name(name: &str, theme: &Theme) -> El {
-    let c = &theme.colors;
-    el().px(4.0)
-        .radius(sizes::RADIUS_XS)
-        .fill(c.tint_1)
-        .min_w(0.0)
-        .shrink()
-        .child(text(name.to_owned()).font(MONO).color(c.text_secondary).truncate().max_w(200.0).help(name.to_owned()))
-}
-
 fn link(key: &str, words: &str, theme: &Theme) -> El {
     let c = &theme.colors;
     let body = text(words.to_owned()).font(sizes::SMALL).color(c.text_secondary).text_decoration(TextDecoration::underline(0..words.len())).a11y_hidden();
     ring(el().radius(sizes::RADIUS_XS).cursor(Cursor::Pointer).child(body), theme).key(key.to_owned())
 }
 
-/// A branch of its own: its switch, what for, and where it starts from.
-fn isolate(now: &Choice, repo: &FolderRepo, frame: Frame, theme: &Theme) -> El {
-    let c = &theme.colors;
-    let words = &t().branches.launcher;
-    let folder = folder_name(&repo.root);
-    let small = |words: String| text(words).font(sizes::SMALL).color(c.text_muted);
-    let toggle = switch("launcher-isolate", words.title, now.isolated).on_change(|app: &mut Snowkite, on, _| tune(app, crate::screens::menus::Tuned::Isolated(on))).build(theme);
-    let title = text(words.title).font(sizes::LABEL).color(c.text_secondary).a11y_hidden();
-    let pill = col().key("launcher-isolation").role("region").label(words.title).px(8.0).py(5.0).gap(4.0).radius(sizes::RADIUS_MD).border(sizes::BORDER, c.tint_3);
-    let pill = if now.isolated || frame.compact { pill.w_full() } else { pill.w_fit() };
-    let why = match now.taken.split_first() {
-        Some((first, others)) => (words.busy)(&first.name, others.len() as f64, folder),
-        None => words.alone.to_owned(),
+/// Where it works: on the user's files or in a copy apart.
+fn place(app: &Snowkite, now: &Choice) -> Option<El> {
+    let props = |app: &Snowkite| {
+        let now = Choice::of(app);
+        let repo = now.repo.filter(|_| now.can_isolate)?;
+        let busy = now.taken.split_first().map(|(first, others)| (t().branches.launcher.busy)(&first.name, others.len() as f64, folder_name(&repo.root)));
+        Some(PlaceProps { isolated: now.isolated, branch: repo.branch.clone(), from: now.from().cloned(), base: now.base().to_owned(), dirty: repo.dirty, busy })
     };
-    let head = row().w_full().gap(8.0).items_center().child(toggle).child(title);
-    if !now.isolated {
-        return pill.child(head.help(why));
-    }
-    // the name it will get is the server's: here, only what the work is about
-    let slug = work_slug(now.text());
-    let prefix = now.preferences().and_then(|preferences| preferences.branch_prefix.as_deref()).unwrap_or(BRANCH_PREFIX);
-    let preview = if slug.is_empty() { format!("{prefix}…") } else { format!("{prefix}…-{slug}") };
-    let base = now.base().to_owned();
-    let mut starts = row().gap(4.0).items_center();
-    starts = starts
-        .children(frame.compact.then(|| small((words.starts_on)(None))))
-        .child(branch_name(&preview, theme))
-        .child(small(words.from.trim_start_matches([',', ' ']).to_owned()))
-        .child(branch_name(&base, theme));
-    if repo.branches.len() > 1 {
-        let change = headless::Button::new(link("launcher-base-trigger", words.change, theme).help(words.change_title)).label(words.change).build();
-        starts = starts.child(menu_under("launcher-base", change, |app| {
-            let now = Choice::of(app);
-            let (base, place) = (now.base(), now.place());
-            now.repo.map_or(&[][..], |repo| &repo.branches).iter().fold(MenuItems::new(t().branches.launcher.base), |menu, branch| {
-                let (picked, place) = (branch.clone(), place.clone());
-                let item = Item::new(branch.clone()).key(format!("launcher-base-{branch}")).radio(branch == base);
-                menu.item(item.on_select(move |app: &mut Snowkite, _| app.new_session.chosen.base = Some((place.clone(), picked.clone()))))
-            })
-        }));
-    }
-    let dirty = (repo.dirty > 0).then(|| (words.dirty)(repo.dirty as f64, folder));
-    if frame.compact {
-        let dirty = dirty.map(|dirty| small(dirty).color(c.permission).wrap().w_full());
-        return pill.child(head).child(small(why).wrap().w_full()).child(starts.w_full().flex_wrap()).children(dirty);
-    }
-    // one line, as on the page; what is cut is whole when pointed at, and the way to another branch is never cut
-    let cut = |words: String| small(words.clone()).truncate().shrink().min_w(0.0).help(words);
-    pill.child(head.child(cut(format!("{why} {}", (words.starts_on)(None)))).child(starts).children(dirty.map(|dirty| cut(dirty).color(c.permission))))
+    let isolates = |app: &mut Snowkite, isolated, _: &mut Tx| {
+        let place = Choice::of(app).place();
+        app.new_session.chosen.isolated = Some((place, isolated));
+    };
+    now.can_isolate.then(|| place_menu(app, "launcher-place", props, isolates, open_starts)).flatten()
+}
+
+fn open_starts(app: &mut Snowkite, tx: &mut Tx) {
+    let now = Choice::of(app);
+    let (cwd, machine) = (now.cwd.clone(), now.machine.map(str::to_owned));
+    let props = |app: &Snowkite| {
+        let now = Choice::of(app);
+        StartMenuProps { repo: now.repo.cloned().unwrap_or_default(), points: app.state.store.start_points(&now.place()).cloned(), chosen: start_id(now.from(), now.base()) }
+    };
+    open_start_menu(app, "launcher-place", props, start_from, tx);
+    app.act(tx, |desk| desk.send(&ClientMessage::StartPoints { cwd, machine }));
 }
 
 fn tidy(now: &Choice, repo: &FolderRepo, theme: &Theme) -> El {
@@ -490,7 +454,12 @@ fn resume(app: &Snowkite, now: &Choice, frame: Frame, cx: &Cx<Snowkite>) -> El {
         // as tall as the list it takes the place of: the launcher, centred, does not jump under the settings
         return section.min_h(cx.layout_size("launcher-resume").map_or(0.0, |[_, height]| height));
     }
-    let folder = home_relative(&now.cwd);
+    let folder = if now.everywhere() { words.all_folders.to_owned() } else { home_relative(&now.cwd) };
+    let places = [kit::choices::Choice::new("folder", words.resume_folder), kit::choices::Choice::new("all", words.resume_everywhere)];
+    let place = segmented("launcher-resume-where", words.resume_where, places.into(), Some(usize::from(now.everywhere()))).on_choose(|app: &mut Snowkite, at, _| {
+        (app.new_session.chosen.everywhere, app.new_session.chosen.all_shown, app.new_session.followed) = (at == 1, false, false);
+    });
+    let title = row().gap(12.0).items_center().child(title).child(place.build(theme));
     let section = section.label((words.conversations_of)(&folder)).child(head.child(title).child(find(app, frame)));
     let looked = !now.query.is_empty();
     let Some(found) = now.conversations() else {
@@ -502,7 +471,7 @@ fn resume(app: &Snowkite, now: &Choice, frame: Frame, cx: &Cx<Snowkite>) -> El {
     }
     let whole = app.new_session.chosen.all_shown || looked;
     let shown = if whole { found.len() } else { found.len().min(RESUME_SHOWN) };
-    let rows = found[..shown].iter().map(|conversation| conversation_row(app, conversation, frame));
+    let rows = found[..shown].iter().map(|conversation| conversation_row(app, now, conversation, frame));
     let section = section.child(col().key("launcher-resume-list").role("list").mx(-8.0).gap(1.0).children(rows));
     if shown == found.len() {
         return section;
@@ -555,7 +524,7 @@ pub(super) fn heading(conversation: &Conversation) -> &str {
     name.and_then(|name| conversation.title.strip_prefix(name)).and_then(|rest| rest.strip_prefix(" · ")).unwrap_or(&conversation.title)
 }
 
-fn conversation_row(app: &Snowkite, conversation: &Conversation, frame: Frame) -> El {
+fn conversation_row(app: &Snowkite, now: &Choice, conversation: &Conversation, frame: Frame) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().composer.launcher;
@@ -566,6 +535,15 @@ fn conversation_row(app: &Snowkite, conversation: &Conversation, frame: Frame) -
     let name = text(title.clone()).font(sizes::BODY).color(ink).group_color(c.text).truncate().grow(1.0).min_w(0.0).help(title.clone());
     let mut said = vec![title];
     let mut end = row().gap(8.0).items_center();
+    if let Some(provider) = conversation.provider.as_deref() {
+        let name = agent_name(provider, now.preferences().unwrap_or(&Preferences::default()));
+        said.push(name.clone());
+        end = end.child(row().help(name).child(agent_logo(provider, sizes::ICON_SM).color(c.text_muted)));
+    }
+    if let Some(cwd) = conversation.cwd.as_deref().filter(|_| now.everywhere()) {
+        said.push(home_relative(cwd));
+        end = end.child(text(folder_name(cwd).to_owned()).font(sizes::SMALL).color(c.text_muted).truncate().max_w(112.0).help(home_relative(cwd)));
+    }
     if let Some(tags) = conversation.tags.as_ref().filter(|tags| !tags.is_empty()) {
         said.push(tags.join(", "));
         if !frame.compact {
@@ -585,7 +563,7 @@ fn conversation_row(app: &Snowkite, conversation: &Conversation, frame: Frame) -
         body = body.child(snippet(&format!("launcher-match-{id}"), &found.text, found.start as usize, found.length as usize, sizes::SMALL, c.text_muted, theme).a11y_hidden());
     }
     body = if on { body.fill(c.tint_2).box_shadow(Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: c.tint_3, inset: true }) } else { body.hover_fill(c.tint_1) };
-    let press = id.clone();
+    let (press, provider) = (id.clone(), conversation.provider.clone().unwrap_or_else(|| "claude".into()));
     let button = headless::Button::new(ring(body, theme).key(format!("launcher-resume-{id}"))).label(said.join(", ")).pressed(on);
-    el().role("listitem").w_full().child(button.on_press(move |app: &mut Snowkite, tx: &mut Tx| pick_conversation(app, &press, tx)).build())
+    el().role("listitem").w_full().child(button.on_press(move |app: &mut Snowkite, tx: &mut Tx| pick_conversation(app, &press, &provider, tx)).build())
 }

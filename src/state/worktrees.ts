@@ -1,4 +1,4 @@
-// What the page shows of the sessions on a branch of their own (worktrees): when the launcher offers to isolate a new
+// What the page shows of the sessions on a branch of their own (worktrees): when the launcher isolates a new
 // one, the card at the end of an isolated session's thread, what switching it off asks, and the cleaning panel's rows.
 // Pure functions, tested without a DOM (src/state/worktrees.test.ts).
 import type { BranchRow, BranchStatus, FolderRepo, IsolateMode, SessionInfo } from '../../shared/protocol.ts';
@@ -12,16 +12,8 @@ export function occupants(sessions: readonly SessionInfo[], repo: Pick<FolderRep
     .sort((a, b) => b.stateSince - a.stateSince);
 }
 
-/**
- * Whether the launcher shows the "isolate on a branch" line for a folder, and whether it starts checked: only in a git
- * repository on a branch; when another session works in its main checkout (checked, unless the setting says never),
- * or always when the setting says so.
- */
-export function isolationOffer(mode: IsolateMode, repo: FolderRepo | null | undefined, taken: number): { shown: boolean; checked: boolean } {
-  if (!repo?.branch) return { shown: false, checked: false };
-  if (mode === 'always') return { shown: true, checked: true };
-  return { shown: taken > 0, checked: taken > 0 && mode === 'busy' };
-}
+export const startsIsolated = (mode: IsolateMode, repo: FolderRepo | null | undefined, taken: number) =>
+  !!repo?.branch && (mode === 'always' || (mode === 'busy' && taken > 0));
 
 /** The branch a new session would get, as the server will name it (before a suffix if it is taken). */
 export const branchPreview = (name: string, about: string) => worktreeNames(name, about).branch;
@@ -48,8 +40,8 @@ export function branchCard(session: SessionInfo, snoozed: string | undefined): B
   return { kind: 'ready', status };
 }
 
-/** Switching off an isolated session asks what becomes of its branch when it has work on it (or when that is not known yet). */
-export const asksBeforeSwitchingOff = (session: SessionInfo) => !!session.worktree && (!session.worktree.status || hasNews(session.worktree.status) || !!session.worktree.status.localFiles?.length);
+/** Switching off an isolated session asks what becomes of its branch when it has work on it (or when that is not known yet); a folder that was there before it stays. */
+export const asksBeforeSwitchingOff = (session: SessionInfo) => !!session.worktree && !session.worktree.own && (!session.worktree.status || hasNews(session.worktree.status) || !!session.worktree.status.localFiles?.length);
 
 export const shownFiles = (files: readonly string[]) => `${files.slice(0, 5).join(', ')}${files.length > 5 ? '…' : ''}`;
 

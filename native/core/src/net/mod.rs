@@ -2,4 +2,5 @@
 
 pub mod files;
 pub mod link;
+mod proof;
 pub mod video;

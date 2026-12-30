@@ -29,6 +29,7 @@ export function ToolConnections({ tool, name, runners }: { tool: ConnectedTool; 
             {another}
           </section>
         )}
+      {only?.way && <p className="cp-addons__note"><GuardIcon />{only.way === 'key' ? words.ownKey : words.ownCommand}</p>}
       {(!only || only.status === 'connected') && (
         <section className="cp-tool-panel__section">
           <h4>{only ? words.usedBy : words.whoOpens}</h4>
@@ -72,7 +73,9 @@ export function Waiting({ connection, elsewhere }: { connection: ToolConnection;
 
 function SignIn({ connection, name }: { connection: ToolConnection; name: string }) {
   const words = t.addons.panel;
-  const { id, status, waiting, problem } = connection;
+  const { id, status, waiting, problem, way } = connection;
+  if (way === 'key' && status === 'signedOut') return <p className="cp-tool-panel__problem" role="alert"><AlertIcon /><span>{words.badKey(name)}</span></p>;
+  if (way === 'command' && status !== 'connected') return <button type="button" className="cp-button" onClick={() => connect(id, 'login')}><RefreshIcon />{words.startAgain}</button>;
   if (waiting) return (
     <>
       <button type="button" className="cp-button" data-variant="primary" disabled><StartingIcon />{words.waiting}</button>

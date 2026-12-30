@@ -77,6 +77,7 @@ function Commands({ sessionId, close }: { sessionId: string; close: () => void }
   const running = (name: string) => tabsOf(tabs, sessionId).some((tab) => tab.run === name && tab.exitCode === undefined);
   return (
     <section aria-label={t.focus.run}>
+      <h4 className="cp-head-menu__title">{t.focus.run}</h4>
       {commands.map((command) => (
         <Row
           key={command.name} icon={<PlayIcon />} label={command.name} detail={running(command.name) ? t.focus.runs : command.command} state={running(command.name) ? 'acts' : undefined}

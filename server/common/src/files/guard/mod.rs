@@ -6,6 +6,7 @@ pub mod paths;
 pub mod system_folders;
 pub mod trust;
 pub mod uploads;
+pub mod wallpapers;
 
 use crate::base::random_hex;
 use crate::base::stored_file::make_private;
@@ -29,7 +30,7 @@ fn read_regular_bytes(file: &Path) -> Option<Vec<u8>> {
 }
 
 /// The same as text, as `readFileSync(file, 'utf8')`.
-fn read_regular(file: &Path) -> Option<String> {
+pub(crate) fn read_regular(file: &Path) -> Option<String> {
     read_regular_bytes(file).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 

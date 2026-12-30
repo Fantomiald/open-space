@@ -23,6 +23,7 @@ use crate::screens::automations::editor::Editor;
 use crate::screens::decoration::ground::empty_in_halo;
 use crate::screens::menus::{Item, MenuItems, context_menu, menu_under};
 use crate::screens::shared::marks::{can_set, session_face};
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::{Colors, sizes};
 use crate::{Place, Snowkite, icons};
 
@@ -31,9 +32,10 @@ const ROOMY: f32 = 1120.0;
 const MODELS: [&str; 4] = ["opus", "sonnet", "haiku", "fable"];
 
 /// A working card of the page.
-pub(super) fn card(board: &Board) -> El {
+pub(super) fn card(board: &Board, key: &str) -> El {
     let c = &board.theme.colors;
-    col().w_full().grow(1.0).min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.work).border(1.0, c.border)
+    let card = col().w_full().grow(1.0).min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).border(1.0, c.border);
+    board.app.look.flat_pane(card, key, c.work)
 }
 
 /// What chooses the rows, at the head of a card.
@@ -162,7 +164,7 @@ fn head(board: &Board) -> El {
             line = line.child(resume.build(board.theme));
         }
     } else if state.triggers.is_empty() {
-        line = line.child(text(words.intro).font(sizes::SMALL).color(c.text_muted).truncate().shrink());
+        line = line.child(text(words.intro).font(sizes::SMALL).color(c.text_muted).wrap().shrink());
     } else {
         let active = state.triggers.iter().filter(|trigger| trigger.input.enabled).count();
         let live = state.triggers.iter().filter(|trigger| !board.working(&trigger.id).is_empty() || board.script(&trigger.id).is_some()).count();
@@ -293,7 +295,8 @@ fn watch(board: &Board, narrow: bool) -> Option<El> {
         }
     });
     let frame = if narrow { col() } else { row() };
-    let frame = frame.key("auto-watch").w_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.work).border(1.0, c.border);
+    let frame = frame.key("auto-watch").w_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).border(1.0, c.border);
+    let frame = board.app.look.flat_pane(frame, "auto-watch", c.work);
     Some(frame.role("list").label(t().automata.board.watch.title).children(items.collect::<Vec<_>>()))
 }
 
@@ -391,7 +394,7 @@ fn automations(board: &Board, shown: Option<&str>, cx: &mut Cx<Snowkite>) -> El 
     let tones = last_tones(&state.runs, app.state.sessions());
     let fits = |filter, trigger: &Trigger| matches_filter(filter, trigger, tones.get(trigger.id.as_str()).copied());
     let manages = board.can("saveTrigger");
-    let mut list = card(board);
+    let mut list = card(board, "auto-list");
     if !state.triggers.is_empty() {
         let names = &words.board.filters;
         let names = [("all", names.all), ("cron", names.cron), ("webhook", names.webhook), ("paused", names.paused), ("check", names.check)];
@@ -416,7 +419,9 @@ fn automations(board: &Board, shown: Option<&str>, cx: &mut Cx<Snowkite>) -> El 
         (_, false) => body.child(frames::empty(icons::search(), empty.automata_filtered.title, Some(empty.automata_filtered.text), board.theme)),
         _ => {
             let first = manages.then(|| Button::new("auto-first", words.room.add).icon(icons::plus()).tone(Tone::Primary).on_press(create).build(board.theme));
-            let blank = empty_in_halo(app, "auto-empty", icons::automaton(), empty.automata.title, Some(empty.automata.text), false, cx).children(first);
+            let blank = empty_in_halo(app, "auto-empty", icons::automaton(), empty.automata.title, Some(empty.automata.text), false, cx)
+                .py(28.0)
+                .children(first.map(|first| row().pt(8.0).child(first)));
             body.child(blank)
         }
     };
@@ -574,7 +579,12 @@ fn actions(app: &Snowkite, id: &str) -> MenuItems {
     }
     if manages {
         let id = of();
-        menu = menu.item(Item::new(words.remove).key("auto-remove").icon(icons::remove()).danger(true).on_select(move |app: &mut Snowkite, tx| remove(app, &id, tx)));
+        menu = menu.item(sure::row(
+            "auto-remove",
+            words.remove,
+            Ask::new((t().common.sure.delete)(&trigger.input.name), t().common.sure.delete_yes).said(t().common.sure.automation),
+            move |app, tx| remove(app, &id, tx),
+        ));
     }
     menu
 }

@@ -44,12 +44,14 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | Copy on select | src/command/CopyOnSelect.tsx | screens/conversation/thread/list.rs | same |
 | Search snippets, copy buttons | src/command/Snippet.tsx, Copyable.tsx | kit, screens/shared | same |
 | Message box, queue, banners, stop/send | src/command/Composer.tsx | screens/composer/box/ | same |
+| Messages written with no connection, sent once it is back | UnsentStrip.tsx | none | page only: a phone loses its network, the window is on the server's own computer and keeps the text in its field |
 | Plan strip, tools of the box | PlanStrip.tsx, ComposerTools.tsx | screens/composer/box/ | same |
 | Suggestions "/", "@", paths, prompt suggestion | src/command/CommandField.tsx | screens/composer/box/offers.rs | same |
 | Attachments | src/command/Attachments.tsx | screens/composer/box/files.rs | same |
 | Cache band | src/command/CacheBand.tsx | screens/shared/marks | same |
 | Dictation | src/command/Dictation.tsx | screens/composer/dictation/ | same |
 | Questions, permissions, keys asked, usage limit | src/command/QuestionPrompt.tsx, PermissionPrompt.tsx, SecretPrompt.tsx, LimitQuestion.tsx | screens/questions/ | same |
+| What is always allowed | src/command/AllowedDialog.tsx | screens/window/session/allowed.rs | same |
 | Trust of a folder | src/command/TrustDialog.tsx | screens/notices/mod.rs | same |
 | New session | src/command/Launcher.tsx | screens/new_session/ | same, except that starting a pipeline from it keeps the files already added, where the page drops them |
 | Folder, person, model menus and the folder field | src/command/FolderMenu.tsx, FolderPicker.tsx, PersonPicker.tsx, TuneMenu.tsx | screens/menus/pickers.rs, tune.rs | same |
@@ -65,14 +67,15 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | Settings and its search | SettingsDialog.tsx | screens/settings/main/{frame,rows,mod,draft}.rs | same |
 | Settings rows | PrefsRow.tsx | screens/settings/main/rows.rs | same |
 | Apps of the Mac a session may use without asking | AgreedAppsRow.tsx | screens/settings/main/rows.rs | same |
-| About: the version, the programs and their updates, the checkup | src/command/Checkup.tsx | screens/settings/programs/ | same; on a lost server "Check again" is freed and asks again, and an update under way is forgotten when the server comes back, where the page says it for ever; without Node.js, the tile and its sentence as the page |
-| Saved prompts, scripts of each repository | src/command/Snippets.tsx, ProjectScripts.tsx | screens/settings/saved/ | same |
+| About: the version, the programs and their updates, the checkup | src/command/Checkup.tsx | screens/settings/programs/ | same; on a lost server "Check again" is freed and asks again, and an update under way is forgotten when the server comes back, where the page says it for ever; without Node.js, the line and its sentence as the page |
+| Scripts of each repository | src/command/ProjectScripts.tsx | screens/settings/saved/ | same |
 | Accounts and agents in the order they take over | src/command/Roster.tsx | screens/accounts/ | same |
 | Messengers (chat bots) | src/command/Messengers.tsx | screens/settings/links/bots.rs | same |
 | Sessions alive at once | LiveSessions.tsx | screens/settings/main/rows.rs | same |
 | What becomes of the sessions started | SpawnedRow.tsx | screens/automations/editor/view.rs, screens/pipelines/page/detail.rs | same |
 | Folders, language, habits fields | PreferenceFields.tsx | screens/settings/main/folders.rs, rows.rs, screens/onboarding/setup.rs | same (HabitsFields is used by nothing in the page) |
 | Window styles | StylePicker.tsx | screens/settings/main/style.rs | same |
+| Wallpaper | Wallpaper.tsx | screens/settings/main/wallpaper.rs, theme/wallpaper.rs | same, but a picture of one's own is taken away by a button under the tiles |
 | Devices, phones and computers | DevicesPanel.tsx, DeviceTiles.tsx, AccessStatus.tsx | screens/settings/links/{devices,tiles}.rs | same |
 | Link a phone or a computer | LinkDialog.tsx | screens/settings/links/link.rs | same; a code whose server went is said to be over |
 | A phone's own notifications | PushPhoneRow.tsx | none | page only: shown on a linked phone |
@@ -146,7 +149,6 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | Published pages | PagesView.tsx | screens/pages/ | same |
 | Search palette | SearchPalette.tsx | screens/palette/ | same |
 | Search in the files | ProjectSearch.tsx | screens/project_search/ | same |
-| Pull requests and issues of every repository | WorkPage.tsx, src/state/work.ts | screens/work/, core/src/state/workspace/work.rs | same |
 | Shortcuts help and global keys | Shortcuts.tsx, App.tsx | screens/palette/keys.rs, keys.rs | same |
 | Find in a conversation | FeedSearch.tsx | screens/conversation/thread/find.rs, pipelines/room/thread.rs | same |
 
@@ -205,7 +207,7 @@ Merged up to 8d9a29d7. The words, messages, settings and shared rules of these c
 | One line per session, answers from the list, tag dots, a tag's colour (5b1d7f2c) | src/state/session-line.ts, src/command/SessionList.tsx, src/command/AskCard.tsx, src/command/SavedTags.tsx, src/design/tag-colors.ts | app/src/screens/sessions, settings/tags, theme | carried over: core/src/state/list/session_line.rs (7 tests), app/src/screens/sessions/tests.rs, marks/tests.rs, settings/tags (the colour chosen for a saved tag, in the rules, the editor, the list and the header), app/src/screens/sessions/tests/card.rs. The answers are in the card, not in the row. src/command/TagChips.tsx: carried over, FitTags removed as on main; src/command/ProviderChip.tsx and src/design/provider-tag.test.ts: removed with the page's |
 | The card of a session in the list (701a5eb6) | src/command/RowCard.tsx, src/state/last-said.ts, src/state/ask-card.ts | app/src/screens/sessions/card | carried over: app/src/screens/sessions/tests/card.rs, app/src/screens/questions (the card's sizes), core state for what was last said and asked |
 | 203 tool logos and the pencil (741f4c88) | public/tools, shared/tool-logos.ts, src/command/OwnToolLogo.tsx, src/command/ToolPanel.tsx, src/lib/mod-icon-search.ts | app/src/icons, assets, screens/tools | carried over: app/src/icons/tools_tests.rs, app/src/screens/tools/tests.rs. Four logos write their colours with `#`, which the window's toolkit reads |
-| Settings page by page, updates, saved prompts, scripts, who takes over, awake (88e50307) | src/command/SettingsDialog.tsx, Checkup.tsx, Snippets.tsx, ProjectScripts.tsx, Roster.tsx, Accounts.tsx, Messengers.tsx, DevicesPanel.tsx, desktop/main.ts | app/src/screens/settings, accounts, composer, rail, palette, desktop | the first start saves main's defaults (app/src/screens/onboarding/tests.rs); carried over: app/src/screens/settings (main, programs, saved, links), accounts/claude, composer/box, palette, screens/rail, app/src/desktop, each with its tests |
+| Settings page by page, updates, scripts, who takes over, awake (88e50307) | src/command/SettingsDialog.tsx, Checkup.tsx, ProjectScripts.tsx, Roster.tsx, Accounts.tsx, Messengers.tsx, DevicesPanel.tsx, desktop/main.ts | app/src/screens/settings, accounts, composer, rail, palette, desktop | the first start saves main's defaults (app/src/screens/onboarding/tests.rs); carried over: app/src/screens/settings (main, programs, saved, links), accounts/claude, composer/box, palette, screens/rail, app/src/desktop, each with its tests |
 | Dictation on a local model (1080011b) | src/command/Dictation.tsx, useDictation.ts, src/state/dictation.ts, src/lib/microphone.ts, shared/dictation.ts, speech-engines, desktop/main.ts | app/src/screens/composer/dictation, package | carried over: app/src/screens/composer/dictation/tests.rs (the composer, a new session, a question, a row's card, a pipeline's room, a window taken out), desktop and package (scripts/package-native.ts); heard with no Node by snowkite-dictation (server/dictation, the sherpa-onnx crate) |
 | Escape cancels a dictation before it closes a card (8d9a29d7) | src/command/RowCard.tsx, src/i18n | app/src/screens/sessions/card | carried over: app/src/screens/sessions/tests/card.rs |
 

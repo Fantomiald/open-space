@@ -17,9 +17,10 @@ use serde_json::{Value, json};
 use shared::types::{OfficeEvent, OwnMessage, ServerMessage, SessionInfo, SessionOptions};
 use tempfile::TempDir;
 
+use crate::agents::session::AgentSessionLaunch;
 use crate::base::config::{Config, load_config};
 use crate::base::environment::Environment;
-use crate::claude::process::{ProcessFactory, ProcessHandle, ProcessHandlers};
+use crate::claude::process::{LaunchOptions, ProcessFactory, ProcessHandle, ProcessHandlers};
 use crate::files::guard::paths::real_path;
 use crate::keys::secrets::SecretStore;
 use crate::sessions::manager::{AcpFactory, ManagerDeps, PipelineRun, SessionManager, Started};
@@ -45,6 +46,8 @@ pub(super) struct Deps {
     pub agents: RefCell<Option<Vec<String>>>,
     /// the agents that cannot run for want of Node
     pub no_node: RefCell<Vec<String>>,
+    /// the sessions on an agent start one, scripted like Claude Code's
+    pub starts_agents: Cell<bool>,
     /// how often the key store was asked for
     pub keys_asked: Cell<u32>,
     /// the tools of the Tools page a session has: their names, and the runners asked about
@@ -120,6 +123,14 @@ impl ManagerDeps for Deps {
         self.cut.borrow_mut().extend(sessions.iter().map(|session| session.id.clone()));
     }
     fn spawn_acp_process(&self) -> Option<AcpFactory> {
+        if self.starts_agents.get() {
+            let processes = self.processes.clone();
+            return Some(Rc::new(move |asked: AgentSessionLaunch, handlers: ProcessHandlers| {
+                let process = FakeProcess::new(LaunchOptions { acp: Some(asked.acp), ..asked.session }, handlers);
+                processes.borrow_mut().push(process.clone());
+                Ok(Rc::new(Fake(process)) as Rc<dyn ProcessHandle>)
+            }));
+        }
         self.agents.borrow().is_some().then(|| Rc::new(|_, _| Err("no agent is started by these tests".to_owned())) as AcpFactory)
     }
     fn lacks_node(&self, provider: &str) -> bool {
@@ -201,6 +212,7 @@ impl World {
             rested: RefCell::default(),
             agents: RefCell::default(),
             no_node: RefCell::default(),
+            starts_agents: Cell::new(false),
             keys_asked: Cell::new(0),
             tools: RefCell::default(),
             runners: RefCell::default(),

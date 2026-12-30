@@ -13,6 +13,7 @@ use super::{Board, Editing, asks, cancel, copy_hook, edit, follow, interrupt, re
 use crate::kit::{Button, Tone, digits, frames, icon_button, switch};
 use crate::screens::automations::editor::broken_links;
 use crate::screens::menus::{Item, MenuItems, menu_under};
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::sizes;
 use crate::{Snowkite, icons};
 
@@ -29,7 +30,7 @@ pub(super) fn draw(board: &Board, trigger: &Trigger, narrow: bool) -> El {
     let page = &board.app.automations;
     let body = if page.all_runs { all_runs(board, trigger) } else { overview(board, trigger) };
     // the same body for two automations would keep the place where the first was read
-    card(board)
+    card(board, "auto-inspector")
         .key("auto-side")
         .h_full()
         .role("complementary")
@@ -113,10 +114,10 @@ fn some(words: &str, there: bool) -> Option<&str> {
     there.then_some(words)
 }
 
-/// What it can also be asked, its deletion by two presses.
+/// What it can also be asked, its deletion among them.
 fn menu(board: &Board, id: &str) -> El {
     let own = id.to_owned();
-    let button = menu_under("auto-more", more_button(board, t().automata.board.more), move |app: &Snowkite| {
+    menu_under("auto-more", more_button(board, t().automata.board.more), move |app: &Snowkite| {
         let words = &t().automata.triggers;
         let detail = &t().automata.board.detail;
         let mut menu = MenuItems::new(t().automata.board.more);
@@ -128,17 +129,13 @@ fn menu(board: &Board, id: &str) -> El {
             menu = menu.item(copy.on_select(move |app: &mut Snowkite, tx| copy_hook(app, &id, tx)));
         }
         let id = own.clone();
-        let sure = app.automations.removing;
-        let gone = Item::new(if sure { words.confirm_remove } else { words.remove }).key("auto-delete").icon(icons::remove()).danger(true).close_on_select(sure);
-        menu.item(gone.on_select(move |app: &mut Snowkite, tx| {
-            if sure {
-                remove(app, &id, tx);
-            }
-            app.automations.removing = !sure;
-        }))
-    });
-    // opened again, it asks again
-    button.chain_on_press(|app: &mut Snowkite, _: &mut Tx| app.automations.removing = false)
+        menu.item(sure::row(
+            "auto-delete",
+            words.remove,
+            Ask::new((t().common.sure.delete)(&trigger.input.name), t().common.sure.delete_yes).said(t().common.sure.automation),
+            move |app, tx| remove(app, &id, tx),
+        ))
+    })
 }
 
 fn said(board: &Board, words: String) -> El {

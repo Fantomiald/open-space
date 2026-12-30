@@ -14,8 +14,8 @@ use shared::automation::teams::{keeps_scripts, parse_team_input};
 use shared::automation::triggers::{changed_fields, default_trigger, is_role_name, parse_trigger_input};
 use shared::types::{
     AccountsBrowser, Agent, AgentRole, Dashboard, FollowMode, LaunchChoice, LibraryAgent, ListSections, ModInfo, ModSettings, OwnMessage, PartialPreferences, PermissionDecision,
-    PermissionMode, Preferences, PullRequestLink, RunTune, SessionInfo, SessionOptions, SessionSender, SessionState, Team, TeamError, TeamRun, Trigger, TriggerAuthor,
-    TriggerError, TriggerRun, TriggerRunSource, TuneChange, WorkerCli, WorkerInfo,
+    PermissionMode, Preferences, PullRequestLink, RunTune, SessionInfo, SessionOptions, SessionSender, Team, TeamError, TeamRun, Trigger, TriggerAuthor, TriggerError, TriggerRun,
+    TriggerRunSource, TuneChange, WorkerCli, WorkerInfo,
 };
 use shared::types::{CatalogMod, MachineKnown, ModAnswer, ResultCheck};
 
@@ -24,21 +24,23 @@ use crate::app::App;
 use crate::app::areas::sessions::NotShown;
 use crate::app::hub::Hub;
 use crate::automation::teams::{SendBackError, VerdictError};
-use crate::automation::watch::session_agent::from_automation;
 use crate::base::json::Json;
 use crate::claude::stream::result_card::ResultRequest;
 use crate::files::guard::attachments::attachments_folder;
 use crate::files::guard::hidden::{hidden_paths, is_hidden_path};
-use crate::files::guard::paths::{resolve_allowed_directory, resolve_inside};
+use crate::files::guard::paths::{real_path, resolve_allowed_directory, resolve_inside};
 use crate::files::guard::uploads::uploads_folder;
+use crate::files::guard::wallpapers::{MAX_WALLPAPER_BYTES, save_wallpaper, wallpapers_folder};
 use crate::git::changes::pull_requests::Asked;
 use crate::i18n::{TriggerAuthor as Author, st};
 use crate::mcp::server::{
     Accounts, ApiFuture, Bot, BrowserSwitch, Caller, CardRefused, CreatedMod, DelegateRequest, Delegated, LostTags, MacApps, OpenSpaceApi, Places, PullRequestAsked,
     SendBackRefusal, SessionAgent, SimulatorApi, StartOptions, TeamGone, TeamSaid, VerdictRefusal, mcp_settings,
 };
+use crate::mods::ModKind;
 use crate::sessions::manager::RewindPreview;
 use crate::sessions::manager::{Refused, SessionManager, Started};
+use crate::sessions::session::Hold;
 use crate::settings::agent_roles::roles_for;
 use crate::settings::preferences::parse_preferences;
 use crate::tools::catalog::TOOLS;
@@ -172,35 +174,6 @@ impl Api {
         .boxed_local()
     }
 
-    /// The change asked of a mod: to its open session, else to a new one in its folder.
-    fn change_mod(&self, id: &str, request: &str, by_run: Option<&str>) -> ApiFuture<'static, Option<String>> {
-        let app = self.app();
-        let found = match app.mods.mods() {
-            Ok(mods) => mods.list().into_iter().find(|each| each.id == id),
-            Err(error) => return done(Err(error)),
-        };
-        let Some(found) = found else { return done(Ok(None)) };
-        let manager = app.sessions.manager.clone();
-        let words = (st().mods.change)(request);
-        // what a run asks never goes into a session of the user's: it would act there as the user
-        let open =
-            manager.list().into_iter().find(|session| session.cwd == found.folder && session.state != SessionState::Closed && (by_run.is_none() || from_automation(Some(session))));
-        if let Some(open) = open {
-            return done(manager.send(&open.id, &words, Vec::new(), Vec::new(), false).map(|()| Some(open.id)));
-        }
-        let mut options: SessionOptions = serde_json::from_value(serde_json::json!({ "cwd": found.folder })).expect("a session's options");
-        options.text = Some(words);
-        let started = Started { from_run: by_run.is_some(), run: by_run.and_then(|session| manager.run_of(session)), ..Started::default() };
-        async move {
-            match manager.create(options, started).await {
-                Ok(session) => Ok(Some(session.id)),
-                Err(Refused::TrustNeeded { cwd, .. }) => Err((st().triggers.trust_needed)(&cwd)),
-                Err(Refused::Said(why)) => Err(why),
-            }
-        }
-        .boxed_local()
-    }
-
     /// A file a session may send: of an allowed folder, or one the user sent, never one Snowkite keeps to itself.
     fn sendable(&self, file: &str) -> Option<std::path::PathBuf> {
         let config = self.hub.config();
@@ -213,6 +186,17 @@ impl Api {
         let mut hidden = hidden_paths(&config.data_dir);
         hidden.extend(self.app().mcp.hidden_files());
         (!is_hidden_path(&found, &hidden) && found.is_file()).then_some(found)
+    }
+
+    /// A file that may be a picture to show behind Snowkite: none of those hidden from the sessions. Only its copy is
+    /// kept, and only once its content is a picture's, so it may come from outside the folders, as from a temporary one.
+    fn picture(&self, file: &str) -> Option<std::path::PathBuf> {
+        let path = Path::new(file);
+        let found = path.is_absolute().then(|| real_path(path).ok())??;
+        let mut hidden = hidden_paths(&self.hub.config().data_dir);
+        hidden.extend(self.app().mcp.hidden_files());
+        let size = std::fs::metadata(&found).ok().filter(std::fs::Metadata::is_file)?.len();
+        (!is_hidden_path(&found, &hidden) && size <= MAX_WALLPAPER_BYTES as u64).then_some(found)
     }
 }
 
@@ -277,6 +261,10 @@ impl OpenSpaceApi for Api {
         self.manager().set_account(session_id, account, false)
     }
 
+    fn account_waits(&self, session_id: &str) -> Option<Hold> {
+        self.manager().session(session_id).ok()?.account_waits()
+    }
+
     fn agents(&self) -> Vec<LibraryAgent> {
         self.hub.agents.borrow().list()
     }
@@ -313,6 +301,17 @@ impl OpenSpaceApi for Api {
     fn change_settings(&self, changes: Json) -> ApiFuture<'_, ()> {
         let allowed: Json = changes.into_iter().filter(|(key, _)| mcp_settings().contains(key)).collect();
         self.apply(parse_preferences(&Value::Object(allowed), &self.hub.home))
+    }
+
+    fn change_look(&self, changes: Json) -> ApiFuture<'_, ()> {
+        self.apply(parse_preferences(&Value::Object(changes), &self.hub.home))
+    }
+
+    fn keep_wallpaper<'a>(&'a self, file: &'a str) -> ApiFuture<'a, Option<String>> {
+        let Some(found) = self.picture(file) else { return done(Ok(None)) };
+        let folder = wallpapers_folder(&self.hub.config().data_dir);
+        let kept = tokio::task::spawn_blocking(move || std::fs::read(found).and_then(|bytes| save_wallpaper(&folder, &bytes)));
+        async move { kept.await.map_err(|error| error.to_string())?.map_err(|error| error.to_string()) }.boxed_local()
     }
 
     fn caller_folder(&self, caller: &Caller) -> Option<String> {
@@ -440,10 +439,10 @@ impl OpenSpaceApi for Api {
         let app = self.app();
         async move {
             if by_session {
-                let (r#mod, session_id) = app.mods.make_mod(request, false, by_run).await?;
+                let (r#mod, session_id) = app.mods.make_mod(request, ModKind::Window, false, by_run).await?;
                 return Ok(CreatedMod { r#mod, session_id: Some(session_id) });
             }
-            let r#mod = app.mods.mods()?.create(request).map_err(|error| error.to_string())?;
+            let r#mod = app.mods.mods()?.create(request, ModKind::Window).map_err(|error| error.to_string())?;
             Ok(CreatedMod { r#mod, session_id: None })
         }
         .boxed_local()
@@ -454,7 +453,8 @@ impl OpenSpaceApi for Api {
     }
 
     fn edit_mod<'a>(&'a self, id: &'a str, request: &'a str, by_run: Option<&'a str>) -> ApiFuture<'a, Option<String>> {
-        self.change_mod(id, request, by_run)
+        let app = self.app();
+        async move { app.mods.change_mod(id, request, false, by_run).await }.boxed_local()
     }
 
     fn save_dashboards(&self, dashboards: Vec<Dashboard>) -> ApiFuture<'_, ()> {

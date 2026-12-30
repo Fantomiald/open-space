@@ -36,6 +36,7 @@ const ALWAYS: &[&str] = &[
     "send",
     "interrupt",
     "unqueue",
+    "forgetAllowed",
     "sendNow",
     "resumeNow",
     "limitAnswer",
@@ -65,6 +66,7 @@ const ALWAYS: &[&str] = &[
     "create",
     "directories",
     "folderInfo",
+    "startPoints",
     "conversations",
     // what a session changed, a folder's branches, what Claude Code spent: read only
     "changes",
@@ -249,6 +251,7 @@ fn phone_sees(message: &OwnMessage) -> Sees {
             Sees::Send
         }
         M::Paths { .. }
+        | M::StartPoints { .. }
         | M::Changes { .. }
         | M::Git { .. }
         | M::GitStale { .. }
@@ -297,7 +300,7 @@ fn phone_sees(message: &OwnMessage) -> Sees {
         M::Accounts { .. } | M::Logs { .. } | M::LogEntry { .. } => Sees::Deny,
         M::TerminalTabs { .. } | M::TerminalOpened { .. } | M::TerminalOutput { .. } | M::PointedElement { .. } | M::ProjectCommands { .. } | M::DevServers { .. } => Sees::Deny,
         // the forges' CLI and the accounts they are signed in to: Settings > Connections, the computer's only
-        M::Forges { .. } | M::WorkItems { .. } | M::Setup { .. } => Sees::Deny,
+        M::Forges { .. } | M::Setup { .. } => Sees::Deny,
         M::RewindPreview { .. } => Sees::With(DevicePermission::Branches),
         // the user's MCP servers and the accounts signed in to them, what a mod was answered, the apps of the Mac agreed
         // to for good: the computer's

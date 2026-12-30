@@ -9,6 +9,7 @@ mod kept;
 mod over;
 mod qr;
 mod shown;
+mod tiles;
 
 use rune::runtime::ElementInfo;
 use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit, col};

@@ -8,13 +8,14 @@ import { isModShown, openModAsUsual } from '../state/mod-opening.ts';
 import { useSessions } from '../state/sessions.ts';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
 import { DescribeField } from './DescribeField.tsx';
-import { DownloadIcon, ModsIcon, OfficialIcon, PlusIcon, RemoveIcon, SettingsIcon, StartingIcon } from './Icons.tsx';
+import { DownloadIcon, ModsIcon, OfficialIcon, PlusIcon, SettingsIcon, StartingIcon } from './Icons.tsx';
 import { MakingMod } from './MakingMod.tsx';
 import { useModAccount } from './ModConnect.tsx';
 import { ModLogo } from './ModLogo.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { ModMenu } from './RailMods.tsx';
 import { useCan, useCanSet } from './useCan.ts';
+import { SureButton } from './Sure.tsx';
 
 const NO_MODS: readonly ModInfo[] = [];
 
@@ -86,7 +87,6 @@ function OwnMod({ mod, twin, entry }: { mod: ModInfo; twin: boolean; entry?: Cat
   const shown = useSessions((s) => isModShown(s, mod.id));
   const lit = useSessions((s) => s.modSettings === mod.id);
   const { deleteMod, openModSettings, updateMod } = useSessions.getState();
-  const [removing, setRemoving] = useState(false);
   const configures = useCan('configureMod');
   const removes = useCan('deleteMod');
   const updates = useCan('updateMod') && !!entry && entry.version > (mod.catalog?.version ?? 0);
@@ -97,19 +97,17 @@ function OwnMod({ mod, twin, entry }: { mod: ModInfo; twin: boolean; entry?: Cat
   const fresh = !mod.draft && !mod.opened && isNewMod(mod, Date.now());
   const line = !mod.draft ? [twin && account && !mod.name.includes(account) && account, mod.description].filter(Boolean).join(' · ') : making ? t.addons.mods.building : t.addons.mods.unfinished;
   return (
-    <li className="cp-own-mod" data-open={lit || undefined} onPointerLeave={() => setRemoving(false)} {...triggers(mod.id)}>
+    <li className="cp-own-mod" data-open={lit || undefined} {...triggers(mod.id)}>
       <button type="button" className="cp-tool__open" aria-label={`${t.addons.mods.open} ${mod.name}`} onClick={open} />
       <ModLogo official={mod.catalog?.id ?? null} icon={mod.icon} chosen={mod.logo} />
       <span className="cp-tool__text">
         <strong><span>{mod.making?.request ?? mod.name}</span>{mod.catalog && <em title={words.catalog.officialTitle}><OfficialIcon /></em>}{(fresh || mod.unread) && !shown && <i title={fresh ? t.addons.mods.fresh : words.unread} />}</strong>
         <small title={mod.description}>{line}</small>
       </span>
-      <span className="cp-own-mod__actions" data-asking={removing || undefined}>
+      <span className="cp-own-mod__actions">
         {updates && <button type="button" className="cp-icon-button" aria-label={`${words.catalog.update} ${mod.name}`} title={words.catalog.updateTitle} onClick={() => updateMod(mod.id)}><DownloadIcon /></button>}
         {configures && <button type="button" className="cp-icon-button" aria-label={words.settingsTitle(mod.name)} title={words.settings} onClick={() => openModSettings(mod.id)}><SettingsIcon /></button>}
-        {!removes ? null : removing
-          ? <button type="button" className="cp-button" data-variant="danger" onClick={() => deleteMod(mod.id)}>{words.confirmRemove}</button>
-          : <button type="button" className="cp-icon-button" aria-label={words.removeTitle(mod.name)} title={words.removeTitle(mod.name)} onClick={() => setRemoving(true)}><RemoveIcon /></button>}
+        {removes && <SureButton bare label={words.removeTitle(mod.name)} ask={{ title: t.mods.dashboards.removeModQuestion(mod.name), said: t.mods.dashboards.removeModText, yes: t.mods.dashboards.removeMod, act: () => deleteMod(mod.id) }} />}
       </span>
       {making && <span className="cp-tool__state"><StartingIcon /></span>}
       {menu && <ContextMenu key={menu.id} menu={menu} label={words.menu(mod.name)} onClose={close}><ModMenu mod={mod} close={close} /></ContextMenu>}

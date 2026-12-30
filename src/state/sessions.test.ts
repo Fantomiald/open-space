@@ -324,3 +324,35 @@ describe('the search in the threads', () => {
     assert.deepEqual(results?.hits, []);
   });
 });
+
+describe('the start of a long thread', () => {
+  const store = () => useSessions.getState();
+  const events = (from: number, count: number) => Array.from({ length: count }, (_, index) => ({ seq: from + index, at: 0, ev: { k: 'note' as const, text: `${from + index}` } }));
+  const seqs = () => store().logs.ines.map((event) => event.seq);
+
+  it('is asked for a page at a time, put first, and kept when the thread goes on', () => {
+    const sent: ClientMessage[] = [];
+    store().receive(hello([session('ines')]));
+    useSessions.setState({ send: (message) => { sent.push(message); return true; }, logs: { ines: [] }, logLoaded: { ines: false }, earlier: {} });
+    store().receive({ t: 'log', sessionId: 'ines', events: events(11, 3), truncated: true });
+    store().loadEarlier('ines');
+    store().loadEarlier('ines');
+    assert.deepEqual(sent, [{ t: 'log', sessionId: 'ines', after: 0, before: 11 }]);
+    store().receive({ t: 'log', sessionId: 'ines', events: events(6, 5), truncated: true, before: 11 });
+    store().receive({ t: 'ev', sessionId: 'ines', seq: 14, at: 0, ev: { k: 'note', text: '14' } });
+    assert.deepEqual(seqs(), [6, 7, 8, 9, 10, 11, 12, 13, 14]);
+    store().loadEarlier('ines');
+    store().receive({ t: 'log', sessionId: 'ines', events: events(1, 5), truncated: false, before: 6 });
+    sent.length = 0;
+    store().loadEarlier('ines');
+    assert.deepEqual([seqs()[0], sent], [1, []]);
+  });
+
+  it('stops waiting when an older server answers with the thread again', () => {
+    useSessions.setState({ send: () => true, logs: { ines: [] }, logLoaded: { ines: false }, earlier: {} });
+    store().receive({ t: 'log', sessionId: 'ines', events: events(11, 3), truncated: true });
+    store().loadEarlier('ines');
+    store().receive({ t: 'log', sessionId: 'ines', events: events(11, 3), truncated: true });
+    assert.deepEqual([store().earlier.ines.loading, store().earlier.ines.none], [false, true]);
+  });
+});

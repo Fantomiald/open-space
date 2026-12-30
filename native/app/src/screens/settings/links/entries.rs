@@ -9,6 +9,7 @@ use snowkite_core::words::t;
 
 use super::look::Look;
 use crate::kit::{Button, Tone, icon_button};
+use crate::screens::questions::peek;
 use crate::theme::sizes;
 use crate::{Snowkite, icons};
 
@@ -124,7 +125,7 @@ pub fn rows(entries: &Entries, fixed: bool, of: Of, submit: fn(&mut Snowkite, &m
             let wrong = !entry.name().is_empty() && !is_name(entry.name());
             let field = TextField::input(&entry.name, sizes::SMALL.mono()).key(format!("entry-{id}-name")).label(words.name).placeholder(words.name_placeholder, c.text_faint);
             let field = field.on_edit_opt(move |app: &mut Snowkite| Some(&mut of(app)?.row(id)?.name)).invalid(wrong);
-            boxed(field.on_submit(submit), wrong, taking(of, id, false), look)
+            boxed(field.on_submit(submit), None, wrong, taking(of, id, false), look)
         };
         let value = if let Some(whole) = &entry.whole {
             let said = (words.lines)(whole.split('\n').count() as f64);
@@ -140,7 +141,8 @@ pub fn rows(entries: &Entries, fixed: bool, of: Of, submit: fn(&mut Snowkite, &m
         } else {
             let field = TextField::input(&entry.value, sizes::BODY).key(format!("entry-{id}-value")).label(value_name).placeholder(words.value_placeholder, c.text_faint);
             let field = field.secure(true).on_edit_opt(move |app: &mut Snowkite| Some(&mut of(app)?.row(id)?.value));
-            boxed(field.on_submit(submit), false, taking(of, id, true), look)
+            let eye = peek(format!("entry-{id}-peek"), entry.name(), &entry.value, move |app| Some(&mut of(app)?.row(id)?.value), look.theme);
+            boxed(field.on_submit(submit), eye, false, taking(of, id, true), look)
         };
         let remove = (!fixed && several).then(|| {
             let drop = move |app: &mut Snowkite, _: &mut Tx| {
@@ -181,11 +183,11 @@ fn taking(of: Of, id: u64, in_value: bool) -> impl Fn(&mut Snowkite, &ClipboardC
 }
 
 /// A field as the kit draws them: its own do not say what is pasted.
-fn boxed(field: TextField, wrong: bool, paste: impl Fn(&mut Snowkite, &ClipboardContent, &mut Tx) -> bool + 'static, look: Look) -> El {
+fn boxed(field: TextField, eye: Option<El>, wrong: bool, paste: impl Fn(&mut Snowkite, &ClipboardContent, &mut Tx) -> bool + 'static, look: Look) -> El {
     let c = &look.theme.colors;
     let lit = if wrong { c.error } else { c.accent };
     let input = field.build().on_input_paste(paste).color(c.text).no_focus_ring().grow(1.0).min_w(0.0);
     let body = row().w_full().h(sizes::HEIGHT).px(10.0).items_center().radius(sizes::RADIUS_MD).fill(c.field).border(1.0, if wrong { c.error } else { c.line }).child(input);
-    let body = body.focus_within_ring(1.0, -1.0, lit.alpha(0.6));
-    row().w_full().radius(sizes::RADIUS_MD).focus_within_ring(3.0, 0.0, lit.alpha(0.14)).child(body)
+    let body = crate::kit::field_focus(body, lit);
+    if eye.is_some() { body.pr(6.0).children(eye) } else { body }
 }

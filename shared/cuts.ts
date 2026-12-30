@@ -20,4 +20,4 @@ export function visibleEvents(events: readonly LoggedEvent[]): readonly LoggedEv
   return events.filter(({ seq, ev }) => ev.k !== 'uncut' && (ev.k !== 'cut' || active.has(seq)) && !cuts.some((cut) => seq >= cut.from && seq <= cut.to));
 }
 
-export const isAsk = ({ ev }: LoggedEvent) => ev.k === 'start' && !ev.handoff && !ev.quiet;
+export const isAsk = ({ ev }: LoggedEvent) => ev.k === 'start' && !ev.handoff && !ev.quiet && !ev.steered;

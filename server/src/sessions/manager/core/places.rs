@@ -11,7 +11,7 @@ use tokio::time::sleep;
 use crate::automation::watch::spawned::may_rest_when_done;
 use crate::i18n::st;
 use crate::sessions::manager::SessionManager;
-use crate::sessions::session::{Session, StopReason};
+use crate::sessions::session::{After, Session, StopReason};
 
 /// How long a session an automaton or a pipeline launched waits after a turn done before resting (the bots look every
 /// 2 s).
@@ -92,7 +92,12 @@ impl SessionManager {
             if manager.stopping() || info.turns != turns || !may_rest_when_done(&info) {
                 return;
             }
-            session.rest().await;
+            // closed, a pipeline's agent would no longer hear of the pull request it watches: only its process goes
+            let watches = info.team.is_some() && info.pull_requests.iter().flatten().any(|link| link.watched);
+            let rest: After = Box::new(|session| drop(spawn_local(session.rest())));
+            if !(watches && session.release(st().sessions.stopped.idle, Some(rest))) {
+                session.rest().await;
+            }
             manager.deps.on_rested_alone(&id);
         });
     }

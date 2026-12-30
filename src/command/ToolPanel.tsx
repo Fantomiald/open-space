@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { MAIN_ACCOUNT, type AccountInfo } from '../../shared/protocol.ts';
 import { agentRunner, hiddenOn, hideServer, TOOLS, type ToolServer } from '../../shared/tools.ts';
 import { language, t } from '../i18n/index.ts';
@@ -7,12 +7,13 @@ import { useSessions } from '../state/sessions.ts';
 import { type GithubState, isGithub, shownLogo, type ShownTool, toolName } from '../state/tools.ts';
 import { AccountBadge, accountName, useDefaultAccount } from './Accounts.tsx';
 import { Copyable } from './Copyable.tsx';
-import { AlertIcon, CloseIcon, ExternalLinkIcon, GuardIcon, LogoutIcon, PlayIcon, RefreshIcon, RemoveIcon, SendIcon, StartingIcon } from './Icons.tsx';
+import { AlertIcon, CloseIcon, ExternalLinkIcon, GuardIcon, LogoutIcon, PlayIcon, RefreshIcon, SendIcon, StartingIcon } from './Icons.tsx';
 import { Switch } from './Switch.tsx';
 import { OwnToolLogo } from './OwnToolLogo.tsx';
 import { ToolLogo } from './ToolLogo.tsx';
 import { ToolConnections } from './ToolConnections.tsx';
-import { installTool, signIn, type Runner, ToolState, useTools } from './ToolsTab.tsx';
+import { installTool, isLocal, signIn, type Runner, ToolState, useTools } from './ToolsTab.tsx';
+import { SureButton } from './Sure.tsx';
 
 const GITHUB_CLI = 'https://cli.github.com';
 const GITHUB_INSTALL = IS_WINDOWS ? 'winget install --id GitHub.cli' : 'brew install gh';
@@ -48,7 +49,7 @@ export function ToolPanel({ opened, onClose }: { opened: string; onClose: () => 
         <header className="cp-tool-panel__who">
           {recognised
             ? <ToolLogo logo={logo} size="large" />
-            : <OwnToolLogo key={opened} name={own?.name ?? ''} logo={logo} local={server?.kind === 'local'} />}
+            : <OwnToolLogo key={opened} name={own?.name ?? ''} logo={logo} local={isLocal(shown)} />}
           <div>
             <h3>{name}</h3>
             {isIn && !(isForge && github.account) ? <ToolState summary={summary(shown)} /> : <span className="cp-tool__state" data-tone={github.account && isForge ? 'on' : undefined}>{isForge && github.account ? words.github.as(github.account) : tool?.line[language]}</span>}
@@ -98,16 +99,13 @@ function PanelHead({ crumb, site, onClose, children }: { crumb: string; site?: {
 }
 
 function Remove({ github, name }: { github: boolean; name: string }) {
-  const [sure, setSure] = useState(false);
   const removing = useSessions((s) => !!name && !!s.tools?.working.includes(name));
   const words = t.addons.panel;
   const label = github ? words.github.turnOff : words.remove;
   const { send, setPreferences, preferences } = useSessions.getState();
   const remove = () => { if (github) setPreferences({ forges: { ...preferences.forges, github: false } }); else send({ t: 'removeServer', name }); };
   if (removing) return <span className="cp-icon-button" role="status" aria-label={label}><StartingIcon /></span>;
-  return sure
-    ? <button type="button" className="cp-button" data-variant="danger" onBlur={() => setSure(false)} onPointerLeave={() => setSure(false)} onClick={remove}>{github ? words.github.turnOffSure : words.removeSure}</button>
-    : <button type="button" className="cp-icon-button cp-tool-panel__remove" aria-label={label} title={label} onClick={() => setSure(true)}><RemoveIcon /></button>;
+  return <SureButton bare label={label} ask={{ title: github ? t.common.sure.unplug : t.common.sure.uninstall(name), said: t.common.sure.uninstallText, yes: github ? t.common.sure.unplugYes : t.common.sure.uninstallYes, act: remove }} />;
 }
 
 function Connection({ server, name, accounts }: { server: ToolServer; name: string; accounts: readonly AccountInfo[] }) {

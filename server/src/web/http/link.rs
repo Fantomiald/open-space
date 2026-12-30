@@ -154,7 +154,7 @@ impl Server {
         let (3, true, Some(session), Some(request)) = (body.len(), body.contains_key("proof"), id("sessionId"), id("requestId")) else {
             return status(StatusCode::BAD_REQUEST);
         };
-        let address = self.policy(|policy| client_address(policy, &call.parts.headers, Some(call.remote)));
+        let address = self.policy(|policy| client_address(policy, &call.parts.headers, Some(call.ends.client.ip())));
         let decide = if path == "/device/allow" { Devices::allow } else { Devices::deny };
         status(if decide(devices, device_id, session, request, &address) { StatusCode::NO_CONTENT } else { StatusCode::CONFLICT })
     }

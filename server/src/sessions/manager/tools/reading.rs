@@ -13,7 +13,7 @@ use crate::files::guard::paths::{list_project_directories, resolve_allowed_direc
 use crate::git::changes::{SessionFiles, logged_files, session_changes};
 use crate::i18n::st;
 use crate::sessions::manager::SessionManager;
-use crate::sessions::store::conversations::{SearchLimits, list_conversations, search_conversations};
+use crate::sessions::store::conversations::{Reach, SearchLimits, list_conversations, search_conversations};
 
 /// How many project folders are listed at most.
 const DIRECTORY_LIMIT: usize = 1000;
@@ -47,7 +47,7 @@ impl SessionManager {
 
     /// The Claude Code conversations of an allowed folder that are not open here yet; with `query`, those that contain its
     /// words. `called_off`: set once nobody waits for the answer any more.
-    pub async fn conversations(&self, directory: &str, query: Option<&str>, called_off: Arc<AtomicBool>) -> Result<Vec<Conversation>, String> {
+    pub async fn conversations(&self, directory: &str, query: Option<&str>, everywhere: bool, called_off: Arc<AtomicBool>) -> Result<Vec<Conversation>, String> {
         let cwd = self.allowed(directory).ok_or_else(|| st().sessions.outside_roots.to_owned())?;
         let open: HashSet<String> = self
             .all()
@@ -55,22 +55,27 @@ impl SessionManager {
             .flat_map(|session| {
                 // what a session left by going back is not one more conversation to resume
                 let left = session.snapshot().left_conversations.unwrap_or_default();
-                left.into_iter().chain([session.conversation_id()])
+                let agents = session.snapshot().provider_conversations.unwrap_or_default();
+                let agents: Vec<String> = agents.iter().map(|(_, id)| id.clone()).collect();
+                left.into_iter().chain(agents).chain([session.conversation_id()])
             })
             .collect();
         let home = self.deps.home();
+        let codex = self.deps.agents_ready().iter().any(|ready| ready == "codex");
+        let reach = Reach { cwd, everywhere: everywhere.then(|| self.roots()), codex };
         let found = match query.filter(|query| !query.is_empty()) {
             Some(query) => {
                 let tags = self.state.borrow().conversation_tags.all();
                 let limits = SearchLimits { called_off, ..Default::default() };
-                search_conversations(cwd, query.to_owned(), open, home.clone(), tags, limits).await.map_err(|_| String::new())?
+                search_conversations(reach, query.to_owned(), open, home.clone(), tags, limits).await.map_err(|_| String::new())?
             }
-            None => list_conversations(cwd, open, home.clone()).await,
+            None => list_conversations(reach, open, home.clone()).await,
         };
         let archived = tokio::task::spawn_blocking(move || desktop::archived(&home)).await.unwrap_or_default();
         let state = self.state.borrow();
         Ok(found
             .into_iter()
+            .filter(|conversation| conversation.cwd.as_deref().is_none_or(|cwd| self.allowed(cwd).is_some()))
             .map(|mut conversation| {
                 if let Some(title) = state.conversation_tags.title(&conversation.id) {
                     (conversation.title, conversation.name) = (title.to_owned(), None);

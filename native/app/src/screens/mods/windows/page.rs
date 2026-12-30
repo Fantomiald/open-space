@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rune::{Cx, El, NativeView, PresentedOutcome, Tx, col, el, row, text};
-use snowkite_core::state::desk::NewSessionDraft;
+use snowkite_core::state::desk::{NewSessionDraft, View};
 use snowkite_core::state::workspace::modpage::{self, Around, Question, TimeZone, Wish};
 use snowkite_core::state::workspace::modview::{ModData, answer};
 use snowkite_core::state::{Change, Effects, State, accounts, desk, store, teams};
@@ -17,6 +17,7 @@ use super::look;
 use crate::desktop::webview;
 pub(super) use crate::desktop::webview::Heard;
 use crate::screens::mods::connect;
+use crate::screens::settings::main::banner_pressed;
 use crate::theme::sizes;
 use crate::{MAIN, PLACES, Snowkite};
 
@@ -324,9 +325,13 @@ pub(super) fn poll(app: &mut Snowkite, tx: &mut Tx) -> bool {
     let (clock, mut changed) = (Instant::now(), false);
     let mut fresh = Vec::new();
     let mut heard = Vec::new();
-    for ((.., id), page) in &mut open {
+    let mut looked_at = BTreeMap::new();
+    for ((_, place, id), page) in &mut open {
         changed |= follow(app, id, page, &mut fresh, clock);
         let Some(number) = page.number else { continue };
+        if place == PREVIEW {
+            looked_at.insert(number, id.clone());
+        }
         while let Some(one) = page.web.as_ref().and_then(web::Web::heard) {
             page.loaded |= one == Heard::Loaded;
             heard.push((number, one));
@@ -345,11 +350,20 @@ pub(super) fn poll(app: &mut Snowkite, tx: &mut Tx) -> bool {
     for (number, one) in heard {
         match one {
             // not one of the kit's: what is open over the window closes
-            Heard::Said(message) if message == PRESSED => PLACES.iter().for_each(|place| (place.heard)(app, PRESSED, tx)),
+            Heard::Said(message) if message == PRESSED => {
+                PLACES.iter().for_each(|place| (place.heard)(app, PRESSED, tx));
+                if let Some(id) = looked_at.get(&number) {
+                    banner_pressed(app, id, tx);
+                }
+            }
             Heard::Said(message) => messages.push((number, Some(message))),
             Heard::Loaded => messages.push((number, None)),
             // a page that asks for a bad address is not worth a word
-            Heard::Left(url) => drop(tx.open_url(&url)),
+            Heard::Left(url) => {
+                if !looked_at.contains_key(&number) {
+                    drop(tx.open_url(&url));
+                }
+            }
             Heard::Stopped => {
                 if let Some(page) = open.values_mut().find(|page| page.number == Some(number)) {
                     page.died(clock, &mut app.state.workspace.pages);
@@ -416,7 +430,13 @@ pub(super) fn poll(app: &mut Snowkite, tx: &mut Tx) -> bool {
     for (of, id, wish) in wishes {
         match wish {
             Wish::Connect => connect::open(app, &id, Some(&of), tx),
-            Wish::Draft(text, ticket) => app.act(tx, |desk| desk.open_new_session(Some(NewSessionDraft { command: Some(text), ticket, ..NewSessionDraft::default() }))),
+            Wish::Draft { text, ticket, folder } => {
+                app.act(tx, |desk| desk.open_new_session(Some(NewSessionDraft { command: Some(text), ticket, folder, ..NewSessionDraft::default() })))
+            }
+            Wish::Show(id) => {
+                app.act(tx, |desk| desk.set_view(View::Focus));
+                app.show(&id, tx);
+            }
         }
     }
     changed

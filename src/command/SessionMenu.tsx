@@ -6,6 +6,7 @@ import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
 import { usePhone } from '../lib/phone.ts';
 import { backgroundWork } from '../state/labels.ts';
 import { canMarkUnread, displayName } from '../state/queue.ts';
+import { goesBack } from '../state/message-points.ts';
 import { useSessions } from '../state/sessions.ts';
 import { openTerminal } from '../state/terminals.ts';
 import { asksBeforeSwitchingOff } from '../state/worktrees.ts';
@@ -90,9 +91,9 @@ export function SessionMenuItems({ session, close, onRename, onLeave, inList = f
       )}
       {onRename && (asleep || (files && !session.trigger)) && line}
       {onRename && <button type="button" role="menuitem" onClick={pick(onRename)}><PencilIcon />{words.rename}</button>}
-      {onRename && session.resumable && (providerCan(session.provider, 'duplicate')
-        ? <button type="button" role="menuitem" title={words.duplicateTitle} onClick={pick(() => useSessions.getState().duplicateSession(session.id))}><DuplicateIcon />{words.duplicate}</button>
-        : <BlockedItem icon={<DuplicateIcon />} label={words.duplicate} />)}
+      {onRename && (session.resumable || goesBack(session)) && (
+        <button type="button" role="menuitem" title={words.duplicateTitle} onClick={pick(() => useSessions.getState().duplicateSession(session.id))}><DuplicateIcon />{words.duplicate}</button>
+      )}
       {find}
       {view}
       {onRename && (remotes || keys || opens || terminal) && line}
@@ -156,13 +157,13 @@ export function useLeaving(onLeft: (sessionId: string) => void) {
   return {
     leave,
     dialog: (
-      <Modal title={(off ? words.switchOffQuestion : words.restQuestion)(displayName(session))} onClose={close}>
+      <Modal look="question" title={(off ? words.switchOffQuestion : words.restQuestion)(displayName(session))} onClose={close}>
         {off && <p className="cp-muted">{!session.provider ? words.switchOffText : session.resumable ? words.switchOffAgent(agentName(session.provider, preferences)) : words.switchOffAgentOnly(agentName(session.provider, preferences))}</p>}
         {work.length > 0 && <p className="cp-muted">{words.stopsWith(work.join(', '))}</p>}
         {off && session.worktree?.borrowed && <p className="cp-muted">{t.branches.switchOff.desktop}</p>}
         <div className="cp-form__actions">
           <button type="button" className="cp-button" onClick={close}>{words.cancel}</button>
-          <button type="button" className="cp-button" data-variant="danger" data-autofocus onClick={confirm}>{off ? words.switchOff : words.rest}</button>
+          <button type="button" className="cp-button" data-variant="destroy" data-autofocus onClick={confirm}>{off ? words.switchOff : words.rest}</button>
         </div>
       </Modal>
     ),

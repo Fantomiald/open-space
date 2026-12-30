@@ -19,13 +19,18 @@ describe('the settings of the app', () => {
     for (const folder of ['/', '~', '/Users', 'worktrees', '~/a/../..', '/a/./b']) assert.ok(!isWorktreesFolder(folder), folder);
   });
 
-  it('keeps scripts by full path and prompts by id, once each', () => {
+  it('keeps scripts by full path', () => {
     assert.deepEqual(parseAppPreferences({ projectScripts: { '/code/a': { setup: 'npm ci' }, relative: { setup: 'x' }, '/code/b': 'x' } }).projectScripts, { '/code/a': { setup: 'npm ci', archive: '' } });
-    assert.deepEqual(parseAppPreferences({ snippets: [{ id: 'abcd', name: 'qa', text: '!npm test' }, { id: 'abcd', name: 'again', text: '' }, { id: '../x', name: 'x', text: 'x' }] }).snippets, [{ id: 'abcd', name: 'qa', text: '!npm test' }]);
   });
 
   it('tells only the news the user wants', () => {
     const wanted = { notifyAsks: true, notifyDone: false, notifyErrors: true };
     assert.deepEqual((['permission', 'question', 'finished', 'error'] as const).map((kind) => wantsNews(kind, wanted)), [true, true, false, true]);
+  });
+
+  it('keeps what the sessions of a project start on, and nothing it does not know', () => {
+    const start = { provider: 'codex', model: 'gpt-6', permissionMode: 'manual', isolate: false };
+    assert.deepEqual(parseAppPreferences({ projectScripts: { '/code/a': { ...start, setup: '' } } }).projectScripts, { '/code/a': { setup: '', archive: '', ...start } });
+    assert.deepEqual(parseAppPreferences({ projectScripts: { '/code/a': { provider: '--help', model: 3, permissionMode: 'bypassPermissions', isolate: 'yes' } } }).projectScripts, { '/code/a': { setup: '', archive: '' } });
   });
 });

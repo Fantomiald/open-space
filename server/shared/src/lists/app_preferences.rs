@@ -4,7 +4,8 @@ use serde_json::Value;
 
 use super::js;
 use super::paths::is_full_path;
-use crate::types::{AttentionKind, Banner, BannerPlace, GitModel, Num, PartialPreferences, ProjectScripts, Record, SendKey, Snippet, ThreadSize, ThreadWidth};
+use crate::accounts::providers::is_worker_cli;
+use crate::types::{AttentionKind, Banner, BannerPlace, GitModel, Num, PartialPreferences, PermissionMode, ProjectScripts, Record, SendKey, ThreadSize, ThreadWidth};
 
 pub const DEFAULT_BRANCH_PREFIX: &str = "os/";
 /// Days without activity after which a finished worktree goes (0: never).
@@ -13,9 +14,7 @@ const MAX_BRANCH_PREFIX: usize = 40;
 const MAX_FOLDER: usize = 1000;
 const MAX_SCRIPT: usize = 2000;
 const MAX_PROJECT_SCRIPTS: usize = 50;
-const MAX_SNIPPETS: usize = 50;
-const MAX_SNIPPET_NAME: usize = 40;
-const MAX_SNIPPET_TEXT: usize = 8000;
+const MAX_MODEL: usize = 100;
 
 /// A prefix git takes in a branch name: words joined by "/", "-", "_" or ".", never "..", ".lock" nor a leading "-".
 pub fn is_branch_prefix(prefix: &str) -> bool {
@@ -47,33 +46,24 @@ fn text(value: &Value, max: usize) -> String {
     js::head(&value.as_str().unwrap_or_default().replace('\0', ""), max)
 }
 
-fn project_scripts(raw: &Value) -> Option<Record<ProjectScripts>> {
-    let kept = raw.as_object()?.iter().filter(|(root, scripts)| scripts.is_object() && is_full_path(root) && js::len(root) <= MAX_FOLDER);
-    Some(
-        kept.take(MAX_PROJECT_SCRIPTS)
-            .map(|(root, scripts)| {
-                (
-                    root.clone(),
-                    ProjectScripts {
-                        setup: text(&scripts["setup"], MAX_SCRIPT),
-                        archive: text(&scripts["archive"], MAX_SCRIPT),
-                        commands: Some(text(&scripts["commands"], MAX_SCRIPT)).filter(|commands| !commands.is_empty()),
-                    },
-                )
-            })
-            .collect(),
-    )
+/// The settings of one project, what is valid of them.
+pub fn project_settings(raw: &Value) -> ProjectScripts {
+    let provider = raw["provider"].as_str().filter(|provider| *provider == "claude" || is_worker_cli(provider));
+    let model = raw["model"].as_str().map(js::trim).filter(|model| (1..=MAX_MODEL).contains(&js::len(model)) && !model.contains(char::is_control));
+    ProjectScripts {
+        setup: text(&raw["setup"], MAX_SCRIPT),
+        archive: text(&raw["archive"], MAX_SCRIPT),
+        commands: Some(text(&raw["commands"], MAX_SCRIPT)).filter(|commands| !commands.is_empty()),
+        provider: provider.map(str::to_owned),
+        model: model.map(str::to_owned),
+        permission_mode: raw["permissionMode"].as_str().map(PermissionMode::from).filter(|mode| !matches!(mode, PermissionMode::Other(_))),
+        isolate: raw["isolate"].as_bool(),
+    }
 }
 
-fn snippets(raw: &Value) -> Option<Vec<Snippet>> {
-    let mut kept: Vec<Snippet> = Vec::new();
-    for each in raw.as_array()? {
-        let id = each["id"].as_str().filter(|id| (4..=24).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit()));
-        let Some(id) = id.filter(|id| !kept.iter().any(|other| other.id == *id)) else { continue };
-        kept.push(Snippet { id: id.to_owned(), name: text(&each["name"], MAX_SNIPPET_NAME), text: text(&each["text"], MAX_SNIPPET_TEXT) });
-    }
-    kept.truncate(MAX_SNIPPETS);
-    Some(kept)
+fn project_scripts(raw: &Value) -> Option<Record<ProjectScripts>> {
+    let kept = raw.as_object()?.iter().filter(|(root, scripts)| scripts.is_object() && is_full_path(root) && js::len(root) <= MAX_FOLDER);
+    Some(kept.take(MAX_PROJECT_SCRIPTS).map(|(root, scripts)| (root.clone(), project_settings(scripts))).collect())
 }
 
 fn word<W: for<'a> From<&'a str> + PartialEq>(raw: &Value, known: &[W]) -> Option<W> {
@@ -103,7 +93,6 @@ pub fn parse_app_preferences(raw: &Value, found: &mut PartialPreferences) {
     found.branch_prefix = raw["branchPrefix"].as_str().filter(|prefix| is_branch_prefix(prefix)).map(str::to_owned);
     found.worktrees_folder = raw["worktreesFolder"].as_str().filter(|folder| is_worktrees_folder(folder)).map(|folder| js::trim(folder).to_owned());
     found.project_scripts = project_scripts(&raw["projectScripts"]);
-    found.snippets = snippets(&raw["snippets"]);
 }
 
 /// Whether the user wants to hear of an event of a session.
@@ -155,12 +144,9 @@ mod tests {
     }
 
     #[test]
-    fn keeps_scripts_by_full_path_and_prompts_by_id_once_each() {
+    fn keeps_scripts_by_full_path() {
         let scripts = json!({ "projectScripts": { "/code/a": { "setup": "npm ci" }, "relative": { "setup": "x" }, "/code/b": "x" } });
         assert_eq!(parsed(scripts), json!({ "projectScripts": { "/code/a": { "setup": "npm ci", "archive": "" } } }));
-        let snippets =
-            json!({ "snippets": [{ "id": "abcd", "name": "qa", "text": "!npm test" }, { "id": "abcd", "name": "again", "text": "" }, { "id": "../x", "name": "x", "text": "x" }] });
-        assert_eq!(parsed(snippets), json!({ "snippets": [{ "id": "abcd", "name": "qa", "text": "!npm test" }] }));
     }
 
     #[test]

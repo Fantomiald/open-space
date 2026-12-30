@@ -137,10 +137,17 @@ pub const MAX_MOD_ENV: usize = 30;
 /// The connection to GitHub: the `gh` command, not one of the Tools page.
 pub const GH_ACCOUNT: &str = "gh";
 pub const GH_TOOL: &str = "gh";
+/// The same to GitLab: the `glab` command.
+pub const GLAB_ACCOUNT: &str = "glab";
 /// the name its windows are told under once an agent acted through a mod (the kit's page then refreshes)
 pub const MOD_ACTED: &str = "atrium-acted";
 /// The largest call a mod's page may make through the server, in bytes of JSON.
 pub const MAX_MOD_CALL: usize = 128 * 1024;
+
+/// Whether a connection is a command of this computer, not one of the Tools page.
+pub fn is_command_account(id: &str) -> bool {
+    id == GH_ACCOUNT || id == GLAB_ACCOUNT
+}
 
 /// What names an operation of a service the server speaks to, or a call waiting for its answer: `^[\\w-]{1,64}$`.
 pub fn is_mod_call_name(name: &str) -> bool {
@@ -261,6 +268,7 @@ pub fn tool_of_mod(connection: Option<&ModService>) -> Option<&'static str> {
         ModService::Linear => Some("linear"),
         ModService::Sentry => Some("sentry"),
         ModService::Github => Some(GH_TOOL),
+        ModService::Gitlab => Some(GLAB_ACCOUNT),
         ModService::Other(_) => None,
     }
 }
@@ -286,6 +294,7 @@ pub fn read_manifest(raw: &Value, folder: &str) -> ModManifest {
         refresh_trigger: id(given("refreshTrigger")),
         catalog: origin(given("catalog")),
         connection,
+        banner: given("banner") == Some(&Value::Bool(true)),
     }
 }
 
@@ -373,6 +382,7 @@ mod tests {
         assert_eq!(read.width.0, MOD_WIDTH.max);
         assert_eq!(read.height.0, MOD_HEIGHT.min);
         assert!(read.draft);
+        assert!(read_manifest(&json!({ "banner": true }), "x").banner && !read_manifest(&json!({ "banner": 1 }), "x").banner);
         assert_eq!(read_manifest(&json!({ "icon": "chart", "width": "300" }), "x").width.0, MOD_WIDTH.initial, "a size as text is not a size");
     }
 
@@ -441,7 +451,10 @@ mod tests {
         assert_eq!(manifest(json!({ "connection": "jira" }), "x")["connection"], "jira");
         assert_eq!(manifest(json!({ "connection": "slack" }), "x")["connection"], Value::Null);
         let tool = |connection: &str| tool_of_mod(read_manifest(&json!({ "connection": connection }), "x").connection.as_ref());
-        assert_eq!([tool("jira"), tool("linear"), tool("sentry"), tool("github"), tool("")], [Some("atlassian"), Some("linear"), Some("sentry"), Some("gh"), None]);
+        assert_eq!(
+            [tool("jira"), tool("linear"), tool("sentry"), tool("github"), tool("gitlab"), tool("")],
+            [Some("atlassian"), Some("linear"), Some("sentry"), Some("gh"), Some("glab"), None]
+        );
     }
 
     #[test]

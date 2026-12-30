@@ -27,7 +27,7 @@ export function AppUpdateAction() {
   if (update?.state === 'ready') return <RestartButton />;
   return (
     <CheckButton
-      busy={update?.state === 'checking'} done={update?.state === 'upToDate' ? words.upToDate : undefined}
+      busy={update?.state === 'checking'}
       failure={update?.state === 'failed' ? update.text : undefined} onClick={() => useSessions.getState().checkApp()}
     />
   );

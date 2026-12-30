@@ -66,7 +66,7 @@ pub(super) fn draw(app: &Snowkite, detail: &Detail, small: bool, cx: &mut Cx<Sno
         let around = graph::Around { prompt: manages.then(|| describer(app, detail)), apart: !small, ..graph::Around::default() };
         el().key("pipe-canvas").w_full().grow(1.0).min_h(0.0).fill(c.canvas).child(col().w_full().h_full().child(graph::editor_in(app, canvas, around, cx)))
     };
-    let sheet = frames::card(theme)
+    let sheet = frames::pane(app, "pipe-main")
         .grow(1.0)
         .min_w(0.0)
         .h_full()
@@ -81,7 +81,7 @@ pub(super) fn draw(app: &Snowkite, detail: &Detail, small: bool, cx: &mut Cx<Sno
         Some(opened) => opened,
         None => panel(app, detail, manages, cx, &mut layer),
     });
-    let panel = panel.map(|inside| frames::card(theme).w(SIDE).h_full().child(inside));
+    let panel = panel.map(|inside| frames::pane(app, "pipe-panel").w(SIDE).h_full().child(inside));
     over(row().key("pipe-detail").w_full().h_full().gap(sizes::GAP).child(sheet).children(panel), layer)
 }
 
@@ -237,9 +237,9 @@ pub(super) fn question(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         app.act(tx, |desk| desk.send(&ClientMessage::DeleteTeam { id: id.clone() }));
     };
     let no = Button::new("pipe-remove-no", words.cancel).on_press(close).build(theme);
-    let yes = Button::new("pipe-remove-yes", words.confirm_remove).icon(icons::remove()).tone(Tone::Danger).on_press(remove).build(theme).autofocus();
+    let yes = Button::new("pipe-remove-yes", words.confirm_remove).tone(Tone::Destroy).on_press(remove).build(theme).autofocus();
     let said = text(said).font(sizes::BODY.lh(sizes::TEXT_SM * sizes::LEADING)).color(theme.colors.text_muted).wrap().w_full();
-    Some(Dialog::new("pipe-remove", &(words.remove_question)(&title(detail))).child(said).actions([no, yes]).on_close(close).build(theme, cx.window_size()))
+    Some(Dialog::new("pipe-remove", &(words.remove_question)(&title(detail))).question().child(said).actions([no, yes]).on_close(close).build(theme, cx.window_size()))
 }
 
 /// Asks Claude to set the pipeline up, and follows it: the field of the Mods page.

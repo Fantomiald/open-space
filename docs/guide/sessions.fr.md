@@ -16,6 +16,17 @@ Chaque session est un processus de son agent (`claude -p` pour Claude Code, une 
 | `closed` | Tu l'as fermée. Elle peut être reprise. |
 | `error` | Le processus est mort anormalement, ou n'a pas pu démarrer. |
 
+## D'où part une session
+
+Dans le lanceur, le bouton à côté du dossier dit où la session travaille. **Sur tes fichiers** : elle les modifie directement. **Dans une copie à part** : elle a sa propre branche, dans un worktree, et tes fichiers ne bougent pas. La dernière ligne du menu (**Depuis main**) dit d'où part la copie :
+
+- une **branche**, de cet ordinateur ou du dépôt distant. Avec GitHub ou GitLab activé dans les réglages, elle est d'abord relue : la session part de ses derniers commits ;
+- un **worktree existant** qu'aucune session n'utilise. Si tu l'as fait toi-même, il reste tel quel une fois la session éteinte ;
+- une **pull request**, par son titre, son numéro ou son adresse. La session travaille sur sa branche, et ses push y retournent. Si elle vient d'un fork, ses hooks et serveurs MCP ne tournent pas, et tes `.env`, les dépendances et le script de création n'y sont pas mis ;
+- une **issue**, qui donne à la session son premier message et nomme sa branche.
+
+Le script de création du projet (**Réglages > Worktrees**) tourne pendant que la session travaille déjà. Une icône tourne sur sa branche, en haut de la session, jusqu'à la fin, et le fil dit comment il a fini.
+
 ## Interrompre, Repos, Éteindre
 
 Le menu de la session propose trois façons d'arrêter.
@@ -27,6 +38,24 @@ Le menu de la session propose trois façons d'arrêter.
 Si la session a lancé du travail en fond (sous-agents, tâches en arrière-plan, réveils programmés), Repos demande d'abord : ce qu'elle a lancé s'arrête avec elle.
 
 Interrompre garde aussi tes messages en attente : ils restent au-dessus du champ, et partent quand tu cliques **Envoyer** ou que tu écris de nouveau. Pareil après un tour raté (une panne d'API, par exemple).
+
+## Écrire pendant que l'agent travaille
+
+- **Envoyer sans couper** (Entrée): Claude lit ton message à sa prochaine étape et continue. Il reste au-dessus du champ jusque-là, et tu peux le retirer.
+- **Couper et envoyer** (⌘⇧Entrée, Ctrl+Maj+Entrée ailleurs): le tour s'arrête et ton message part tout de suite.
+
+Un agent qui ne sait pas lire un message en route (Codex, Gemini…) affiche **Mettre en file** à la place: le message part à la fin du tour.
+
+Dans un champ vide, la flèche haut reprend tes derniers messages, et la flèche bas revient.
+
+## Répondre à une demande
+
+- **Refuser et dire pourquoi** envoie ta raison à l'agent avec le refus.
+- **Toujours dans cette session** tient aussi après un repos ou un redémarrage. La liste est dans le menu ⋯ de la session, **Toujours autorisé**: la corbeille retire une règle.
+
+## Reprendre une conversation
+
+Sous le champ d'une nouvelle session, **Reprendre** liste les conversations du dossier, ou de tous tes dossiers avec **Partout**. Celles de Claude Code et de Codex lancées dans un terminal y sont aussi.
 
 ## Quand Snowkite s'arrête
 

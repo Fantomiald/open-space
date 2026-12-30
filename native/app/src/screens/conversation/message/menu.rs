@@ -2,7 +2,7 @@
 
 use rune::{Cx, El, LiveRegion, Tx, col, row};
 use rune_kit::Placement;
-use snowkite_core::protocol::{ClientMessage, SessionState};
+use snowkite_core::protocol::{ClientMessage, ModelChoice, SessionState};
 use snowkite_core::rules::machines::machine_of;
 use snowkite_core::rules::session_names::display_name;
 use snowkite_core::state::desk::NewSessionDraft;
@@ -183,8 +183,17 @@ fn retry_button(app: &Snowkite, key: String, id: String) -> El {
                 app.act(tx, |desk| desk.send(&message));
             }
         };
-        let current = if session.model.is_empty() { "default" } else { &session.model };
-        let models = &app.state.store.home(None).models;
+        let home = app.state.store.home(None);
+        let chosen = session.provider.as_ref().map_or(Some(&session.model), |provider| session.provider_models.as_ref()?.get(provider));
+        let current = chosen.map(String::as_str).filter(|model| !model.is_empty()).unwrap_or("default");
+        let offered: Vec<ModelChoice> = session.provider.as_ref().map_or_else(
+            || home.models.clone(),
+            |provider| {
+                let models = home.worker_details.get(provider).map(|details| details.models.as_slice()).unwrap_or_default();
+                models.iter().map(|model| ModelChoice { value: model.id.clone(), label: model.name.clone(), ..ModelChoice::default() }).collect()
+            },
+        );
+        let models = &offered;
         let same = Item::new(words.retry).key("retry-same").icon(icons::refresh()).on_select(retry(None));
         let same = match models.iter().find(|model| model.value == current) {
             Some(model) => same.badge(model_name(model)),

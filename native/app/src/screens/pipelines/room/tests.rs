@@ -607,6 +607,8 @@ fn keys_are_given_to_the_whole_group_and_forgotten() {
     desk.press(&own("keys-give"));
     assert_eq!(desk.said(), [json!({ "t": "teamSecrets", "runId": RUN, "entries": [{ "name": "A_KEY", "value": "made up" }, { "name": "B_KEY", "value": "two" }] })]);
     desk.press("secret-forget-OLD_KEY");
+    assert!(desk.said().is_empty(), "it asks first");
+    desk.press("sure-yes");
     let said = desk.said();
     assert_eq!(said.len(), 3, "each session of the run: {said:?}");
     assert!(said.iter().all(|one| one["t"] == "forgetSecrets" && one["names"] == json!(["OLD_KEY"])));
@@ -880,6 +882,20 @@ fn a_picture_pasted_in_the_group_box_is_attached_and_its_plus_does_what_a_sessio
     desk.press(&plus);
     desk.press(&format!("add-{BOX}-commands"));
     assert_eq!(desk.rt.state.message_box.text(BOX), "/@");
+}
+
+#[test]
+fn a_job_that_only_repeats_the_name_is_not_said_twice() {
+    let mut named = run(&at_work(), &[], json!({}));
+    named["crew"]["lead"]["name"] = json!("Lead");
+    named["crew"]["members"][1]["job"] = json!("builder");
+    let mut desk = Desk::new(WIDE, named);
+    desk.press("message");
+    desk.types("@");
+    let offered = desk.offered();
+    let line = |name: &str| offered.iter().find(|line| line.starts_with(name)).unwrap_or_else(|| panic!("{name}: {offered:?}")).to_lowercase();
+    assert!(line("@Scout").starts_with("@scout writes the plan · "), "{offered:?}");
+    assert!(!line("@Builder").contains("builder builder") && !line("@Lead").contains("lead lead"), "{offered:?}");
 }
 
 #[test]
@@ -1337,6 +1353,25 @@ fn the_tags_of_a_room_make_way_for_its_buttons_however_narrow() {
             assert!(ends > 0.0, "{width}: the tags, or how many there are");
             assert!(ends <= buttons[0] + 0.5, "{width}: {tags} end at {ends}, the buttons start at {}", buttons[0]);
             assert!(buttons[0] + buttons[2] <= head[0] + head[2] + 0.5, "{width}: the buttons are in the head");
+        }
+    }
+}
+
+#[test]
+fn under_the_name_the_crew_starts_where_it_does_and_the_pull_request_follows() {
+    let link = json!({ "url": "https://github.com/made/up/pull/2638", "number": 2638, "repo": "made/up", "title": "The total", "state": "open", "watched": true });
+    let done: Vec<Value> = ["scout", "dev", "qa", "checks", "ship"].iter().map(|id| member(id, "done", json!({}))).collect();
+    for (members, busy) in [(done, false), (at_work(), true)] {
+        for width in [800.0, 700.0, 500.0, 400.0, 320.0] {
+            let desk = Desk::of(width, run(&members, &[], json!({})), &[session("dev", "dev", json!({ "pullRequests": [link], "state": if busy { "work" } else { "wait" } }))]);
+            let [name, count, chips, head] = ["room-name", "crew", "room-chips-line", "room-head"].map(|key| desk.rect(&format!("{key}-{RUN}")));
+            let line = desk.rect(&format!("crew-row-{RUN}"));
+            assert!(count[1] > name[1], "{width}: the crew is under the name");
+            let starts = if busy { line[0] } else { count[0] + 8.0 };
+            assert!((starts - name[0]).abs() < 0.5, "{width}: the crew starts at {starts}, the name at {}", name[0]);
+            let gap = chips[0] - (count[0] + count[2]);
+            assert!((gap - 8.0).abs() < 0.5, "{width}: {gap} between the crew and the pull request");
+            assert!(chips[0] + chips[2] <= head[0] + head[2] - 13.5, "{width}: the pull request ends at {}", chips[0] + chips[2]);
         }
     }
 }

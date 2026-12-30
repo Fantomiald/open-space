@@ -9,14 +9,15 @@ use snowkite_core::state::list::labels::is_running;
 use snowkite_core::state::workspace::mods::is_mod_shown;
 use snowkite_core::words::{language, t};
 
-use super::{Making, ask, asked, looks_elsewhere, making};
+use super::{Making, looks_elsewhere, making};
 use crate::icons::tools::mod_logo;
-use crate::kit::{Button, Opt, Tone, digits, frames, icon_button, select};
+use crate::kit::{Opt, Tone, digits, equal_cells, frames, icon_button, select};
 use crate::screens::menus::context_menu;
 use crate::screens::mods::connect::account_name;
 use crate::screens::rail::mod_items;
 use crate::screens::shared::marks::{can, can_set};
 use crate::screens::shared::media::picture;
+use crate::screens::shared::sure::{self, Ask};
 use crate::screens::tools::Room;
 use crate::theme::sizes;
 use crate::{Snowkite, icons};
@@ -48,10 +49,7 @@ fn lines(cards: Vec<El>, columns: usize) -> Vec<El> {
     let mut lines = vec![];
     let mut cards = cards.into_iter().peekable();
     while cards.peek().is_some() {
-        let mut line: Vec<El> = cards.by_ref().take(columns).map(|card| card.grow(1.0).flex_basis(0.0).min_w(0.0)).collect();
-        // the last line keeps the width of the others
-        line.resize_with(columns, || el().grow(1.0).flex_basis(0.0));
-        lines.push(row().w_full().gap(GAP).items_stretch().children(line));
+        lines.push(row().w_full().gap(GAP).items_stretch().children(equal_cells(cards.by_ref(), columns)));
     }
     lines
 }
@@ -175,13 +173,10 @@ fn own(app: &Snowkite, of: &Mod, now: f64, cx: &Cx<Snowkite>) -> El {
             actions = actions.child(set.on_press(on(|app, id, tx| app.act(tx, |desk| desk.open_mod_settings(Some(id))))).build(theme));
         }
         if can(store, "deleteMod", None) {
-            actions = actions.child(if asked(app, id) {
-                let sure = Button::new(format!("{key}-sure"), words.confirm_remove).tone(Tone::Danger);
-                sure.on_press(on(|app, id, tx| app.act(tx, |desk| desk.delete_mod(id)))).build(theme)
-            } else {
-                let remove = icon_button(format!("{key}-remove"), (words.remove_title)(&of.name), icons::remove());
-                remove.on_press(on(|app, id, tx| ask(app, id, &format!("mod-own-{id}-sure"), tx))).build(theme)
-            });
+            let asks = &words.dashboards;
+            let ask = Ask::new((asks.remove_mod_question)(&of.name), asks.remove_mod).said(asks.remove_mod_text);
+            let act = on(|app, id, tx| app.act(tx, |desk| desk.delete_mod(id)));
+            actions = actions.child(sure::bin(format!("{key}-remove"), &(words.remove_title)(&of.name), ask, act, theme));
         }
         body = body.child(actions);
     }

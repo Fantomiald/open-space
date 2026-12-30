@@ -1,6 +1,7 @@
 //! The page and its files.
 
 use crate::dictation::{Dictates, HearError};
+use shared::accounts::proof::{proof_of_answer, proof_request};
 use shared::types::DictationModel;
 use std::cell::RefCell;
 use std::fs;
@@ -16,6 +17,7 @@ use super::*;
 use crate::files::guard::paths::resolve_inside;
 use crate::messengers::telegram::voice::VoiceError;
 use crate::web::http::sides::Mods;
+use crate::web::security::{allow_phone, proof};
 
 /// SHA-256 of "var bundle;"
 const BUNDLE_HASH: &str = "0226424c7e848f689cae38e05ecdffe0a8d8333a62533ee54698a0b3fdc952ce";
@@ -400,6 +402,35 @@ async fn shows_a_text_file_as_text() {
     .await;
 }
 
+/// keeps a picture to show behind Snowkite, named by the server, and nothing else
+#[tokio::test]
+async fn keeps_a_wallpaper_sent_from_the_page() {
+    local(async {
+        let site = site(filled).await;
+        let origin = site.origin();
+        let own = [COOKIE, ("Origin", origin.as_str())];
+        let picture = [b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".as_slice(), &2560_u32.to_be_bytes(), &1600_u32.to_be_bytes(), b"\x08\x06\0\0\0"].concat();
+        assert_eq!(site.post("/wallpapers", &[COOKIE, ("Origin", "https://evil.example")], &picture).await.status, 403);
+        assert_eq!(site.post("/wallpapers", &[("Origin", &origin)], &picture).await.status, 403, "no cookie");
+        assert_eq!(site.post("/wallpapers?name=..%2Fa.png", &own, "<svg/>").await.status, 415);
+        let too_big = (crate::files::guard::wallpapers::MAX_WALLPAPER_BYTES + 1).to_string();
+        assert_eq!(site.post("/wallpapers", &[COOKIE, ("Origin", &origin), ("Content-Length", &too_big)], "").await.status, 413);
+        assert_eq!(site.get_with("/wallpapers", &own).await.status, 405);
+        assert!(!site.base().join("wallpapers").exists());
+
+        let id = site.post("/wallpapers?name=..%2Fa.png", &own, &picture).await.json()["id"].as_str().unwrap().to_owned();
+        assert!(id.len() == 20 && id.ends_with(".png"), "{id}");
+        let shown = site.get_with(&format!("/wallpapers/{id}"), &[COOKIE]).await;
+        assert_eq!((shown.status, shown.header("content-type"), &shown.body), (200, "image/png", &picture));
+        assert_eq!(site.get(&format!("/wallpapers/{id}")).await.status, 401);
+        for asked in ["..%2Fsecret.txt", "%2e%2e/secret.txt", "", "eclipse"] {
+            assert_ne!(site.get_with(&format!("/wallpapers/{asked}"), &[COOKIE]).await.text(), "top secret", "{asked}");
+        }
+        assert_eq!(site.get_with("/wallpapers/0000000000000000.png", &[COOKIE]).await.status, 404);
+    })
+    .await;
+}
+
 /// keeps a file sent from Snowkite’s own page with the cookie, under its name, and refuses it from anywhere else
 #[tokio::test]
 async fn keeps_a_file_sent_from_the_page() {
@@ -665,6 +696,66 @@ async fn tells_whether_the_browser_is_authorised() {
         let site = site(filled).await;
         assert_eq!(site.get("/pair").await.status, 401);
         assert_eq!(site.get_with("/pair", &[COOKIE]).await.status, 204);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn proves_it_knows_the_secret_to_whoever_asks_and_never_says_it() {
+    local(async {
+        let site = site(filled).await;
+        let nonce = "made-up-nonce-of-43-characters-for-a-test__";
+        let mut stream = TcpStream::connect(("127.0.0.1", site.port)).await.unwrap();
+        let (client, server) = (stream.local_addr().unwrap(), stream.peer_addr().unwrap());
+        stream.write_all(proof_request(nonce, site.port).as_bytes()).await.unwrap();
+        let mut answer = Vec::new();
+        while !answer.ends_with(b"\r\n\r\n") {
+            assert!(stream.read_buf(&mut answer).await.unwrap() > 0);
+        }
+        let answer = String::from_utf8(answer).unwrap();
+        assert_eq!(proof_of_answer(&answer), Some(proof(&Secret::from(SECRET.to_owned()), nonce, client, server).as_str()));
+        assert!(!answer.contains(SECRET) && !answer.contains("set-cookie"), "{answer}");
+        stream.write_all(format!("GET /pair?secret={SECRET} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\r\n", site.port).as_bytes()).await.unwrap();
+        let mut paired = String::new();
+        stream.read_to_string(&mut paired).await.unwrap();
+        assert!(paired.starts_with("HTTP/1.1 303"), "{paired}");
+
+        for target in ["/proof", "/proof?nonce=short"] {
+            assert_eq!(site.get(target).await.status, 400, "{target}");
+        }
+        assert_eq!(site.post(&format!("/proof?nonce={nonce}"), &[], "").await.status, 400);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn another_account_of_the_computer_is_refused_whatever_it_knows() {
+    local(async {
+        const PHONE: &str = "box.example.ts.net";
+        let site = site(|options, base, ports| {
+            filled(options, base, ports);
+            allow_phone(&mut options.policy.borrow_mut(), PHONE);
+            options.of_this_user = Box::new(|_, _| false);
+        })
+        .await;
+        for target in
+            ["/".to_owned(), "/pair".to_owned(), format!("/pair?secret={SECRET}"), "/proof?nonce=x".to_owned(), "/mcp/external/x".to_owned(), "/sounds/error.wav".to_owned()]
+        {
+            let answer = site.get_with(&target, &[COOKIE]).await;
+            assert_eq!((answer.status, answer.header("set-cookie")), (403, ""), "{target}");
+        }
+        let socket = [
+            COOKIE,
+            ("Origin", &site.origin()),
+            ("Upgrade", "websocket"),
+            ("Connection", "Upgrade"),
+            ("Sec-WebSocket-Version", "13"),
+            ("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ=="),
+        ];
+        assert_eq!(site.get_with("/ws", &socket).await.status, 403);
+        assert_eq!(send(site.mods_port, "GET", "/mod-kit/kit.js", &[("Host", &format!("x.localhost:{}", site.mods_port))], b"").await.status, 403);
+        assert_eq!(site.get_with("/pair", &[("Host", PHONE)]).await.status, 401, "a phone comes through tailscaled, of another account");
+        assert_eq!(site.post("/hooks/abcdefgh/wrong", &[("Host", "tunnel.example")], "").await.status, 404, "a webhook comes through the user's tunnel");
     })
     .await;
 }

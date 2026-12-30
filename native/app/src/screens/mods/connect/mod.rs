@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rune::{Cx, El, TextEdit, Tx, el};
 use snowkite_core::protocol::{ClientMessage, ConnectionDo, Mod, ModEnvValue, ModService, Preferences, ToolConnection, ToolStatus};
 use snowkite_core::rules::js;
-use snowkite_core::rules::mods::{GH_AC102, tool_of_mod};
+use snowkite_core::rules::mods::{forge_of_tool, tool_of_mod};
 use snowkite_core::state::Change;
 use snowkite_core::state::store::Connection;
 use snowkite_core::words::t;
@@ -148,7 +148,7 @@ pub fn account_name(app: &Snowkite, of: &Mod) -> Option<String> {
 
 /// The logo of the tool, in the place of an icon.
 fn mark(app: &Snowkite, tool: &str, size: f32) -> El {
-    tool_mark(if tool == GH_AC102 { "github" } else { tool }, size, false, app.look.theme.colors.text)
+    tool_mark(forge_of_tool(tool).unwrap_or(tool), size, false, app.look.theme.colors.text)
 }
 
 /// The account a mod uses and the menu to change it, in the head of its window; none for a mod that uses none.
@@ -247,12 +247,13 @@ fn add(app: &mut Snowkite, place: &str, id: &str, tool: &str, tx: &mut Tx) {
     }
 }
 
-fn allow_github(app: &mut Snowkite, place: &str, id: &str, tx: &mut Tx) {
+/// Lets the mod read a forge through its command, which is its connection.
+fn allow_command(app: &mut Snowkite, place: &str, id: &str, (command, forge): (&str, &str), tx: &mut Tx) {
     let mut forges = app.state.store.preferences().and_then(|preferences| preferences.forges.clone()).unwrap_or_default();
-    if forges.insert("github".to_owned(), true) != Some(true) {
+    if forges.insert(forge.to_owned(), true) != Some(true) {
         tell(app, &ClientMessage::Preferences { preferences: Box::new(Preferences { forges: Some(forges), ..Preferences::default() }) }, tx);
     }
-    give(app, place, id, GH_AC102, tx);
+    give(app, place, id, command, tx);
 }
 
 /// The values typed, for each variable its mod.json asks; none while one is missing.
@@ -295,7 +296,7 @@ fn choosing(app: &Snowkite) -> Vec<(String, String, &'static str)> {
 /// Asks for the accounts once where they are to be chosen, and for their names where one is shown.
 fn ask(app: &mut Snowkite, choosing: &[(String, String, &'static str)], tx: &mut Tx) {
     let there = app.state.store.connection() == Connection::Live && can(&app.state.store, "tools", None);
-    let places: BTreeSet<String> = choosing.iter().filter(|(.., tool)| there && *tool != GH_AC102).map(|(place, ..)| place.clone()).collect();
+    let places: BTreeSet<String> = choosing.iter().filter(|(.., tool)| there && forge_of_tool(tool).is_none()).map(|(place, ..)| place.clone()).collect();
     let fresh = !places.is_subset(&app.mod_connect.asked);
     app.mod_connect.asked = places;
     let uses = |id: &String| listed(app, id).is_some_and(|of| of.uses.is_some() && of.connection.is_some());

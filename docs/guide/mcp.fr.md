@@ -34,7 +34,7 @@ La clé est gardée dans `mcp-key` sous `OFFICE_DIR`.
 | Outil | Appelants | Ce qu'il fait |
 |---|---|---|
 | `list_triggers` | Tous | Liste les déclencheurs, sans leurs tokens : une ligne courte chacun, ou entiers avec leur message, leurs réglages et leurs derniers runs. Facultatifs : `ids`, `name`, `cwd`, `enabled`. Voir [Réponses courtes](#réponses-courtes). |
-| `create_trigger` | Tous | Crée un déclencheur cron ou webhook. `name`, `prompt` et `kind` sont obligatoires. `atOnce` (déclencheurs webhook seulement) dit combien de ses runs travaillent à la fois, de 1 à 20, 3 par défaut. Le dossier est par défaut celui de l'appelant. Répond l'id, le nom et ce qui diffère du défaut. |
+| `create_trigger` | Tous | Crée un déclencheur cron ou webhook. `name`, `prompt` et `kind` sont obligatoires. `atOnce` (déclencheurs webhook seulement) dit combien de ses runs travaillent à la fois, de 1 à 20, 3 par défaut. `runIn` dit où travaille chaque run : `new` (par défaut), `worktree` (sa propre branche) ou `same` (la session du dernier run). Le dossier est par défaut celui de l'appelant. Répond l'id, le nom et ce qui diffère du défaut. |
 | `update_trigger` | Tous | Modifie un déclencheur. Seuls les champs donnés changent, `atOnce` compris (de 1 à 20). Répond l'id, le nom et ce qui a changé. |
 | `run_trigger` | Tous | Lance un déclencheur tout de suite. Un déclencheur webhook qui a déjà `atOnce` runs au travail le met en file. Un déclencheur cron dont le run précédent travaille encore l'ignore (un run qui attend seulement la réponse à sa question ne compte pas) ; seuls **Lancer maintenant** et `/run` sur Telegram partent à côté. Depuis un run, seulement un déclencheur que le sien liste dans `mayStart` (jamais en mode plan). |
 | `list_pipelines` | Tous | Liste les pipelines : une ligne courte chacun, ou entiers avec leur chef, leurs agents et leur dernier lancement. Facultatifs : `ids`, `name`, `cwd`. Voir [Réponses courtes](#réponses-courtes). |
@@ -55,6 +55,10 @@ La clé est gardée dans `mcp-key` sous `OFFICE_DIR`.
 | `delete_dashboard` | Tous | Supprime un dashboard. Ses mods restent. |
 | `get_settings` | Tous | Lit les réglages listés plus bas, et les [places](#les-places) des sessions en vie. |
 | `update_settings` | Tous | Change certains de ces réglages. Toute autre clé fait refuser toute la demande. |
+| `save_style` | Tous | Crée un thème à toi, ou en change un: six couleurs, le reste en découle. Mis tout de suite, sauf `show: false`. |
+| `delete_style` | Tous | Supprime un de tes thèmes, ou rend ses couleurs à un thème fourni. |
+| `add_wallpaper` | Tous | Copie une image de cet ordinateur parmi tes fonds d'écran et l'affiche. |
+| `delete_wallpaper` | Tous | Supprime une de tes images de fond. |
 | `list_sessions` | Tous | Liste les sessions : leur état et le genre de réponse qu'elles attendent, et en entier ce qu'elles attendent exactement et ce qu'elles ont dit en dernier. Une session ne voit pas les masquées qui ne demandent rien. Facultatifs : `ids`, `name`, `cwd`, `state`. Voir [Réponses courtes](#réponses-courtes). |
 | `send_message` | Tous | Envoie un message à une session. Il attend la fin d'un tour en cours. De l'extérieur ou d'un bot, comme tapé dans Snowkite. Depuis une session, il dit qui écrit et que ce n'est pas toi; refusé vers une session au mode de permission plus libre, sauf si elle l'a lancée. Un run ou un agent de pipeline n'écrit qu'aux sessions qu'il a lancées. |
 | `stop_session` | Externe, bot | Interrompt ce que fait une session, comme Interrompre dans Snowkite. La session reste ouverte et garde sa place. |
@@ -69,7 +73,7 @@ La clé est gardée dans `mcp-key` sous `OFFICE_DIR`.
 | `rename_tag` | Session, externe | Renomme un tag partout: sessions, lancements de pipeline, tes tags habituels et les sections rangées par tag. |
 | `tune_session` | Session, externe | Change le `model`, l'`effort` ou le `permissionMode` d'une session. Depuis une session, seulement une qu'elle a lancée avec `create_session`, et le mode de permission ne fait que baisser. |
 | `duplicate_session` | Session, externe | Copie la conversation d'une session dans une nouvelle session. Depuis une session, seulement une qu'elle a lancée avec `create_session`. |
-| `switch_account` | Tous | Passe une session sur un autre compte Claude, dès son prochain message. Depuis une session, elle-même ou une qu'elle a lancée. |
+| `switch_account` | Tous | Passe une session sur un autre compte Claude, dès son prochain message. Des sous-agents, du travail en arrière-plan ou un réveil planifié le retardent jusqu'à leur fin, sauf si l'ancien compte est à sa limite. Depuis une session, elle-même ou une qu'elle a lancée. |
 | `launch_pipeline` | Tous | Lance un pipeline sur une tâche maintenant. |
 | `delete_trigger` | Tous sauf un bot | Supprime un déclencheur. Tu es prévenu et tu peux le restaurer. |
 | `move_to_section` | Tous sauf un bot | Range une session ou un run de pipeline dans une de tes sections. |
@@ -167,4 +171,4 @@ Les scripts que tu as écrits tournent toujours : `run_trigger` et `launch_pipel
 
 ## Les réglages accessibles par MCP
 
-`language`, `theme`, `pet`, `festivals`, `officeLife`, `notifications`, `autoTag`, `autoTagRule`, `remoteByDefault`, `model`, `effort`, `idleCompact`, `timeFormat`, `timestamps`, `turnDuration`, `detailedActions`, `reduceMotion`, `windowStyle`, `sessionLayout`, `tabsBySection`, `quietTabs`, `restoreTabs`, `tagColors`, `copyOnSelect`, `promptSuggestions`, `isolate`, `autoPip`, `railShortcuts`, `railHidden` (les pages masquées du rail), `modSort`, `railMods` (6 mods au plus), `automataPaused` (jamais depuis un run d'automate) et `tagRules` (les règles d'un bloc: les outils plus haut sont plus simples).
+`language`, `theme`, `pet`, `festivals`, `officeLife`, `notifications`, `autoTag`, `autoTagRule`, `remoteByDefault`, `model`, `effort`, `idleCompact`, `timeFormat`, `timestamps`, `turnDuration`, `detailedActions`, `reduceMotion`, `windowStyle`, `customStyleId`, `wallpaper`, `wallpaperVersion`, `panelOpacity`, `aquarium` (la bannière), `banner`, `bannerPlace`, `bannerMod` (un mod dans la bannière), `sessionLayout`, `tabsBySection`, `quietTabs`, `restoreTabs`, `tagColors`, `copyOnSelect`, `promptSuggestions`, `isolate`, `autoPip`, `railShortcuts`, `railHidden` (les pages masquées du rail), `modSort`, `railMods` (6 mods au plus), `automataPaused` (jamais depuis un run d'automate) et `tagRules` (les règles d'un bloc: les outils plus haut sont plus simples).

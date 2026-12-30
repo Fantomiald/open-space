@@ -5,16 +5,20 @@ use std::path::Path;
 use std::rc::Rc;
 
 use shared::lists::cuts::visible_events;
+use shared::lists::js;
 use shared::types::{Handoff, ImageUpload, Num, OfficeEvent, UploadedFile};
 
 use crate::agents::specs::handoff::{HandoffOptions, handoff_text};
 use crate::agents::specs::labels::agent_label;
-use crate::claude::process::{AcpLaunch, LaunchOptions, ProcessHandlers, chrome_note, place_note, rename_note, secrets_note, shared_browser_note, workers_note};
+use crate::claude::process::{AcpLaunch, LaunchOptions, ProcessHandlers, chrome_note, mods_note, place_note, rename_note, secrets_note, shared_browser_note, workers_note};
 use crate::claude::stream::normalizer::{Normalizer, Tally};
 use crate::i18n::st;
 use crate::sessions::session::{Author, LastAsk, Session};
 use crate::sessions::store::state::MachineInput;
 use crate::settings::names::draft_title;
+
+/// How much of a line left pending its agent is reminded of: enough to know it, with every message.
+const MAX_REMINDED: usize = 80;
 
 /// The name of the slash command a message starts with.
 fn command_of(message: &str) -> Option<String> {
@@ -41,12 +45,14 @@ impl Session {
             if fresh {
                 let told_secrets = self.deps.secret_names().is_some();
                 let told_workers = !self.deps.workers().is_empty();
+                let told_mods = self.deps.claude_mods().is_some();
                 let (shared, chrome) = (self.deps.shared_browser(), self.deps.chrome());
                 let mut inner = self.set();
                 inner.info.introduced_as = Some(inner.info.name.clone());
                 inner.info.told_place = Some(inner.info.cwd.clone());
                 inner.info.told_secrets = told_secrets;
                 inner.info.told_workers = told_workers;
+                inner.info.told_mods = told_mods;
                 inner.info.told_shared_browser = shared;
                 inner.info.told_chrome = chrome;
             }
@@ -123,15 +129,7 @@ impl Session {
         }
         let names = images.iter().map(|image| self.deps.save_image(image)).collect::<Result<Vec<_>, _>>()?;
         // like a file dropped in the terminal: its path in the message, Claude opens it with its tools
-        let uploaded: Vec<_> = files
-            .iter()
-            .filter_map(|id| {
-                let file = self.deps.upload_path(id)?;
-                let name = file.file_name()?.to_string_lossy().into_owned();
-                let size = std::fs::metadata(&file).ok()?.len();
-                Some((UploadedFile { id: id.clone(), name, size: Num(size as f64) }, file.to_string_lossy().into_owned()))
-            })
-            .collect();
+        let uploaded = self.uploaded(&files);
         let attached = if uploaded.is_empty() { String::new() } else { (st().prompt.attached)(&uploaded.iter().map(|(_, path)| path.clone()).collect::<Vec<_>>()) };
         self.set().asked_after = again_after.unwrap_or_else(|| self.deps.log().last_seq());
         let missing = files.len() - uploaded.len();
@@ -144,6 +142,7 @@ impl Session {
                 handoff: handoff.is_some(),
                 quiet: author.quiet(),
                 sender: author.sender().cloned(),
+                steered: false,
             });
         }
         if missing > 0 {
@@ -166,6 +165,16 @@ impl Session {
             process.send(&message, &images);
         }
         Ok(())
+    }
+
+    pub(crate) fn uploaded(&self, files: &[String]) -> Vec<(UploadedFile, String)> {
+        let found = |id: &String| {
+            let file = self.deps.upload_path(id)?;
+            let name = file.file_name()?.to_string_lossy().into_owned();
+            let size = std::fs::metadata(&file).ok()?.len();
+            Some((UploadedFile { id: id.clone(), name, size: Num(size as f64) }, file.to_string_lossy().into_owned()))
+        };
+        files.iter().filter_map(found).collect()
     }
 
     /// The text with what the conversation has not been told yet. A slash command must stay first in its message: the
@@ -212,6 +221,16 @@ impl Session {
         if !self.get().info.told_workers && !workers.is_empty() {
             outgoing = workers_note(&workers, &self.deps.image_workers(), &self.deps.added_agents()) + &outgoing;
             self.set().info.told_workers = true;
+        }
+        if !self.get().info.told_mods
+            && let Some(found) = self.deps.claude_mods()
+        {
+            outgoing = mods_note(&user, &found) + &outgoing;
+            self.set().info.told_mods = true;
+        }
+        if let Some(open) = &self.get().info.pending {
+            let lines = open.iter().map(|item| js::head(&item.text, MAX_REMINDED)).collect::<Vec<_>>().join(" · ");
+            outgoing = (st().prompt.still_pending)(&lines) + &outgoing;
         }
         if std::mem::take(&mut self.set().info.files_moved_on) {
             outgoing = format!("{}{outgoing}", st().prompt.files_moved_on);
@@ -268,7 +287,8 @@ impl Session {
             });
             let (session, spoken) = (self.this.clone(), provider.clone());
             let history = Rc::new(move || session.upgrade().map(|session| session.lost_history(spoken.as_str())).unwrap_or_default());
-            AcpLaunch { provider, conversation, on_conversation, history: Some(history) }
+            let fork = info.provider_fork.as_ref() == Some(&provider);
+            AcpLaunch { provider, conversation, fork, on_conversation, history: Some(history) }
         });
         let (user, note) = self.deps.identity();
         let launch = LaunchOptions {
@@ -295,6 +315,7 @@ impl Session {
             run: info.trigger.is_some(),
             run_of: info.trigger.map(|trigger| trigger.name),
             allowed_tools: info.allowed_tools.unwrap_or_default(),
+            always_allowed: info.always_allowed.unwrap_or_default(),
             restrict: info.restrict,
             hidden: self.deps.hidden(),
             hold_pushes: self.get().pushes_held,

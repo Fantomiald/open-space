@@ -34,7 +34,7 @@ The key is kept in `mcp-key` under `OFFICE_DIR`.
 | Tool | Callers | What it does |
 |---|---|---|
 | `list_triggers` | All | Lists the triggers, without their tokens: a short row each, or whole ones with their prompt, settings and latest runs. Optional: `ids`, `name`, `cwd`, `enabled`. See [Short answers](#short-answers). |
-| `create_trigger` | All | Creates a cron or webhook trigger. `name`, `prompt` and `kind` are required. `atOnce` (webhook triggers only) is how many of its runs work at once, 1 to 20, default 3. The folder defaults to the caller's. Answers the id, the name and what differs from the default. |
+| `create_trigger` | All | Creates a cron or webhook trigger. `name`, `prompt` and `kind` are required. `atOnce` (webhook triggers only) is how many of its runs work at once, 1 to 20, default 3. `runIn` is where each run works: `new` (default), `worktree` (a branch of its own) or `same` (the last run's session). The folder defaults to the caller's. Answers the id, the name and what differs from the default. |
 | `update_trigger` | All | Changes a trigger. Only the fields given change, `atOnce` included (1 to 20). Answers the id, the name and what changed. |
 | `run_trigger` | All | Starts a trigger now. A webhook trigger with `atOnce` runs at work queues it. A cron trigger whose previous run still works skips it (a run that only waits for the answer to its question does not count); only **Run now** and `/run` on Telegram start beside it. From a trigger's run, only a trigger listed in its trigger's `mayStart` (never in plan mode). |
 | `list_pipelines` | All | Lists the pipelines: a short row each, or whole ones with their lead, agents and last run. Optional: `ids`, `name`, `cwd`. See [Short answers](#short-answers). |
@@ -55,6 +55,10 @@ The key is kept in `mcp-key` under `OFFICE_DIR`.
 | `delete_dashboard` | All | Deletes a dashboard. Its mods stay. |
 | `get_settings` | All | Reads the settings listed below, and the [places](#places) of the live sessions. |
 | `update_settings` | All | Changes some of those settings. Any other key refuses the whole request. |
+| `save_style` | All | Makes a theme of your own, or changes one: six colours, the rest follows. Put on at once, unless `show: false`. |
+| `delete_style` | All | Deletes one of your themes, or gives a built-in one its colours back. |
+| `add_wallpaper` | All | Copies a picture of this computer among your wallpapers and shows it. |
+| `delete_wallpaper` | All | Deletes one of your wallpapers. |
 | `list_sessions` | All | Lists the sessions: state and what kind of answer they wait for, and in whole ones what exactly they wait for and what they said last. A session does not see the hidden ones that ask nothing. Optional: `ids`, `name`, `cwd`, `state`. See [Short answers](#short-answers). |
 | `send_message` | All | Sends a message to a session. It waits for the end of a turn under way. From outside or a bot, as if typed in Snowkite. From a session, it says who writes and that it is not you; refused to a session in a freer permission mode, unless it started it. A run or a pipeline's agent only writes to the sessions it started. |
 | `stop_session` | External, bot | Interrupts what a session is doing, like Interrupt in Snowkite. The session stays open and keeps its place. |
@@ -69,7 +73,7 @@ The key is kept in `mcp-key` under `OFFICE_DIR`.
 | `rename_tag` | Session, external | Renames a tag everywhere: sessions, pipeline runs, your saved tags and the sections filed by tag. |
 | `tune_session` | Session, external | Changes a session's `model`, `effort` or `permissionMode`. From a session, only one it started with `create_session`, and the permission mode only goes down. |
 | `duplicate_session` | Session, external | Copies a session's conversation into a new session. From a session, only one it started with `create_session`. |
-| `switch_account` | All | Moves a session to another Claude account, from its next message. From a session, itself or one it started. |
+| `switch_account` | All | Moves a session to another Claude account, from its next message. Sub-agents, background work or a planned wake-up delay it until they end, unless the old account is at its limit. From a session, itself or one it started. |
 | `launch_pipeline` | All | Launches a pipeline on a task now. |
 | `delete_trigger` | All but a bot | Deletes a trigger. You are told and can restore it. |
 | `move_to_section` | All but a bot | Files a session or a pipeline run in one of your sections. |
@@ -167,4 +171,4 @@ Scripts you wrote still run: `run_trigger` and `launch_pipeline` start them like
 
 ## Settings reachable over MCP
 
-`language`, `theme`, `pet`, `festivals`, `officeLife`, `notifications`, `autoTag`, `autoTagRule`, `remoteByDefault`, `model`, `effort`, `idleCompact`, `timeFormat`, `timestamps`, `turnDuration`, `detailedActions`, `reduceMotion`, `windowStyle`, `sessionLayout`, `tabsBySection`, `quietTabs`, `restoreTabs`, `tagColors`, `copyOnSelect`, `promptSuggestions`, `isolate`, `autoPip`, `railShortcuts`, `railHidden` (the pages taken off the rail), `modSort`, `railMods` (6 mods at most), `automataPaused` (never from an automaton's run) and `tagRules` (the rules, as a whole: the tools above are simpler).
+`language`, `theme`, `pet`, `festivals`, `officeLife`, `notifications`, `autoTag`, `autoTagRule`, `remoteByDefault`, `model`, `effort`, `idleCompact`, `timeFormat`, `timestamps`, `turnDuration`, `detailedActions`, `reduceMotion`, `windowStyle`, `customStyleId`, `wallpaper`, `wallpaperVersion`, `panelOpacity`, `aquarium` (the banner), `banner`, `bannerPlace`, `bannerMod` (a mod in the banner), `sessionLayout`, `tabsBySection`, `quietTabs`, `restoreTabs`, `tagColors`, `copyOnSelect`, `promptSuggestions`, `isolate`, `autoPip`, `railShortcuts`, `railHidden` (the pages taken off the rail), `modSort`, `railMods` (6 mods at most), `automataPaused` (never from an automaton's run) and `tagRules` (the rules, as a whole: the tools above are simpler).

@@ -3,7 +3,7 @@ import { useSessions } from '../state/sessions.ts';
 import { type ShownTool, shownLogo, toolName } from '../state/tools.ts';
 import { BrandMark, PlusIcon } from './Icons.tsx';
 import { ToolLogo } from './ToolLogo.tsx';
-import type { Runner } from './ToolsTab.tsx';
+import { isLocal, type Runner } from './ToolsTab.tsx';
 
 const WIDTH = 500, HEIGHT = 216, TILE = 40, HUB_TILE = 60;
 const HUB = { x: 292, y: HEIGHT / 2 };
@@ -45,7 +45,7 @@ export function ToolsMap({ tools, runners, live, serves, onOpen, onNext }: { too
         const spot = toolSpot(at, count), name = toolName(each);
         return (
           <foreignObject key={each.key} x={spot.x - TILE / 2} y={spot.y - TILE / 2} width={TILE} height={TILE}>
-            <button type="button" className="cp-tools-map__node" title={name} aria-label={name} onClick={() => onOpen(each.key)}><ToolLogo logo={shownLogo(each, logos)} local={each.server?.kind === 'local'} /></button>
+            <button type="button" className="cp-tools-map__node" title={name} aria-label={name} onClick={() => onOpen(each.key)}><ToolLogo logo={shownLogo(each, logos)} local={isLocal(each)} /></button>
           </foreignObject>
         );
       })}

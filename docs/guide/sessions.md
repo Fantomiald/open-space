@@ -16,6 +16,17 @@ Each session is one process of its agent (`claude -p` for Claude Code, an ACP co
 | `closed` | You closed it. It can be resumed. |
 | `error` | The process died abnormally, or could not start. |
 
+## Where a session starts
+
+In the launcher, the button beside the folder says where the session works. **On your files**: it edits them directly. **In a separate copy**: it gets its own branch, in a worktree, and your files don't change. The last line of the menu (**From main**) says what the copy starts from:
+
+- a **branch**, of this computer or of the remote. With GitHub or GitLab on in the settings, it is fetched first, so the session starts from its latest commits;
+- an **existing worktree** that no session uses. If you made it yourself, it stays as it is once the session is off;
+- a **pull request**, by its title, number or address. The session works on its branch and its pushes go back to it. When it comes from a fork, its hooks and MCP servers do not run, and your `.env` files, the dependencies and the setup script are left out;
+- an **issue**, which gives the session its first message and names its branch.
+
+The project's setup script (**Settings > Worktrees**) runs while the session already works. An icon turns on its branch, at the top of the session, until the end, and the thread says how it went.
+
 ## Interrupt, Rest, Switch off
 
 The session menu offers three ways to stop.
@@ -27,6 +38,24 @@ The session menu offers three ways to stop.
 If the session started background work (sub-agents, background tasks, scheduled wake-ups), Rest asks first: what they started stops with them.
 
 Interrupt also keeps your queued messages: they stay above the field, and leave when you click **Send** or write again. The same goes after a turn that failed (an API outage, for example).
+
+## Writing while the agent works
+
+- **Send without stopping** (Enter): Claude reads your message at its next step and goes on. It stays above the field until then, and you can take it back.
+- **Stop and send** (⌘⇧Enter, Ctrl+Shift+Enter elsewhere): the turn stops and your message leaves at once.
+
+An agent that cannot read a message on the way (Codex, Gemini…) shows **Queue** instead: the message leaves at the end of the turn.
+
+In an empty field, the up arrow brings back your last messages, and the down arrow returns.
+
+## Answering a request
+
+- **Deny and say why** sends your reason to the agent with the refusal.
+- **Always this session** also holds after a rest or a restart. The list is in the ⋯ menu of the session, **Always allowed**: the bin takes a rule back.
+
+## Resuming a conversation
+
+Under the field of a new session, **Resume** lists the conversations of the folder, or of all your folders with **Everywhere**. Those of Claude Code and Codex started in a terminal are there too.
 
 ## When Snowkite stops
 

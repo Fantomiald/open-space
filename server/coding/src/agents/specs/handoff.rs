@@ -149,11 +149,11 @@ mod tests {
     }
 
     fn start(text: &str) -> OfficeEvent {
-        OfficeEvent::Start { text: text.into(), images: None, files: None, handoff: false, quiet: false, sender: None }
+        OfficeEvent::Start { text: text.into(), images: None, files: None, handoff: false, quiet: false, sender: None, steered: false }
     }
 
     fn quiet(text: &str) -> OfficeEvent {
-        OfficeEvent::Start { text: text.into(), images: None, files: None, handoff: false, quiet: true, sender: None }
+        OfficeEvent::Start { text: text.into(), images: None, files: None, handoff: false, quiet: true, sender: None, steered: false }
     }
 
     fn said(who: &str, text: &str, provider: Option<&str>) -> OfficeEvent {

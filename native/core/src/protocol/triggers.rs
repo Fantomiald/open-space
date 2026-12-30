@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{AccountsBrowser, Effort, KeyLink, Messenger, PermissionMode, Secret, WorkerCli, is_false};
 
-pub use shared::types::{RunEnd, SpawnedPolicy, TriggerKind};
+pub use shared::types::{RunEnd, RunPlace, SpawnedPolicy, TriggerKind};
 words!(RunSource { Cron = "cron", Webhook = "webhook", Manual = "manual", Agent = "agent", Test = "test", CatchUp = "catchUp" });
 words!(RunOutcome { Started = "started", Queued = "queued", Seat = "seat", Script = "script", Cancelled = "cancelled", Skipped = "skipped", Failed = "failed", Missed = "missed" });
 
@@ -79,6 +79,9 @@ pub struct TriggerInput {
     pub team: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub at_once: Option<u64>,
+    /// none: a new session in the folder
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub run_in: Option<RunPlace>,
     pub messengers: Vec<String>,
     pub notify_done: bool,
     pub max_cost: f64,

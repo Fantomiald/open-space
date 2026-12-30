@@ -213,6 +213,15 @@ fn github_goes_through_its_command_once_allowed() {
 }
 
 #[test]
+fn gitlab_goes_through_its_own_command() {
+    let gitlab = json!({ "connection": "gitlab", "env": [], "catalog": null });
+    let mut bench = Bench::dialog(json!([a_mod("a", gitlab)]), "a");
+    assert!(bench.says("Goes through your glab command, already signed in on this computer. No token to paste."));
+    bench.press("connect-allow");
+    assert_eq!(bench.said(), [json!({ "t": "preferences", "preferences": { "forges": { "gitlab": true } } }), gives("a", "glab")]);
+}
+
+#[test]
 fn a_mod_with_no_account_yet_asks_for_one_in_place_of_its_page() {
     let mut bench = Bench::new(json!([a_mod("a", json!({}))]));
     bench.act(|desk| desk.open_mod("a"));

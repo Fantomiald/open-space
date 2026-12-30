@@ -280,11 +280,11 @@ fn a_message_from_another_session_heads_its_turn() {
 fn the_turn_under_way_is_known() {
     let mut events = vec![start("one"), say("done"), end(), json!({ "k": "state", "state": "starting" }), start("two"), act("chef", "c1", "Bash", "npm test")];
     let feed = built(&events);
-    assert_eq!(current_turn(feed.items()), Some(Turn { start_id: 5, at: 5000.0 }));
+    assert_eq!(current_turn(feed.items(), None), Some(Turn { start_id: 5, at: 5000.0 }));
     assert_eq!(turn_phase(feed.items()), Some("Bash"));
     events.extend([done("c1", true), end()]);
     let over = built(&events);
-    assert_eq!(current_turn(over.items()), None);
+    assert_eq!(current_turn(over.items(), None), None);
     assert_eq!(turn_phase(over.items()), None, "thinking");
     let turns: Vec<u64> = over.items().iter().filter_map(|item| if let Kind::Turn { start_id, .. } = item.kind { Some(start_id) } else { None }).collect();
     assert_eq!(turns, [1, 5], "the turn remembers its first event");
@@ -341,6 +341,14 @@ fn linked_pages_are_listed_and_the_last_one_is_found() {
     assert_eq!(last_new_page(&feed.items()[..3]).map(|(_, url)| url).as_deref(), Some("https://claude.ai/artifact/a"), "a page the session published");
 }
 
+/// counts a turn from when the session got to work, not from a compaction done while it was idle
+#[test]
+fn a_turn_after_an_idle_compaction_starts_when_the_session_got_to_work() {
+    let feed = built(&[start("one"), end(), json!({ "k": "compact", "auto": true, "before": 90_000, "after": 9_000, "idle": true }), start("two")]);
+    assert_eq!(current_turn(feed.items(), Some(4000.0)), Some(Turn { start_id: 3, at: 4000.0 }));
+    assert_eq!(current_turn(feed.items(), Some(1000.0)), Some(Turn { start_id: 3, at: 3000.0 }), "a turn that follows another without a pause keeps its own start");
+}
+
 /// shows a command run with "!" with its output once it ended, outside the turns
 #[test]
 fn a_shell_command_shows_its_output_outside_the_turns() {
@@ -349,7 +357,7 @@ fn a_shell_command_shows_its_output_outside_the_turns() {
     let first = &feed.items()[0];
     let ran = Shell { shell_id: "s1".into(), command: "git status".into(), output: "clean".into(), code: Some(0), done: true, ms: 40.0, by_user: false };
     assert_eq!((first.id, first.at, &first.kind), (1, 1000.0, &Kind::Shell(ran)));
-    assert_eq!(current_turn(feed.items()), Some(Turn { start_id: 2, at: 2000.0 }), "the turn starts with the message, not the command");
+    assert_eq!(current_turn(feed.items(), None), Some(Turn { start_id: 2, at: 2000.0 }), "the turn starts with the message, not the command");
     let stopped =
         built(&[json!({ "k": "shell", "id": "s2", "command": "npm run dev" }), json!({ "k": "shell_done", "id": "s2", "code": null, "output": "", "ms": 900, "byUser": true })]);
     assert!(matches!(&stopped.items()[0].kind, Kind::Shell(shell) if shell.by_user && shell.done && shell.code.is_none()));

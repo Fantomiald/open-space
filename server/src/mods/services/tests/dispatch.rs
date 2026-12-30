@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use serde_json::{Value, json};
 use shared::accounts::mods::read_manifest;
-use shared::types::{ModInfo, ModRefusal, ModService, Num, Secret};
+use shared::types::{Forge, ModInfo, ModRefusal, ModService, Num, Secret, WorkFailure, WorkItem};
 
 use super::super::{Deps, Fetch, Fetched, Gh, Kept, ServiceError, Unreachable, call_service};
 use super::{Fake, table};
@@ -48,6 +48,10 @@ impl Deps for Made {
         Nothing
     }
 
+    async fn work(&self, forge: &Forge) -> Option<Result<(Vec<WorkItem>, Vec<WorkFailure>), String>> {
+        (*forge == Forge::Gitlab).then(|| Ok((Vec::new(), Vec::new())))
+    }
+
     fn kept(&self) -> Rc<Kept> {
         Rc::new(Kept::default())
     }
@@ -88,6 +92,10 @@ async fn goes_nowhere_until_the_user_connected_the_mod() {
 async fn reads_github_only_for_a_mod_the_user_allowed_to_not_one_given_another_account() {
     assert_eq!(reason(Some(&mod_(Some("github"), Some("aaaaaaaaaaaaaaaa"), true)), "pulls").await, Some(ModRefusal::Disconnected));
     assert_eq!(reason(Some(&mod_(Some("github"), Some("gh"), true)), "pulls").await, Some(ModRefusal::Failed), "gh said no");
+    assert_eq!(reason(Some(&mod_(Some("gitlab"), Some("gh"), true)), "work").await, Some(ModRefusal::Disconnected));
+    assert_eq!(reason(Some(&mod_(Some("github"), Some("gh"), true)), "work").await, Some(ModRefusal::Disconnected), "off in the settings");
+    let answer = call_service(Some(&mod_(Some("gitlab"), Some("glab"), true)), "work", &Default::default(), &Made(Vec::new())).await;
+    assert_eq!(answer.value, Some(json!({ "items": [], "failed": [] })));
 }
 
 #[tokio::test]
@@ -106,6 +114,7 @@ async fn has_an_operation_for_each_action_an_agent_is_told_of() {
         ("linear", Some("a"), ModService::Linear),
         ("sentry", Some("a"), ModService::Sentry),
         ("github", Some("gh"), ModService::Github),
+        ("gitlab", Some("glab"), ModService::Gitlab),
     ];
     for (connection, uses, service) in services {
         for action in service_actions(&service) {
@@ -114,7 +123,10 @@ async fn has_an_operation_for_each_action_an_agent_is_told_of() {
             assert!(!unknown(&answer, action.name), "{connection} {uses:?} {}", action.name);
         }
     }
-    assert_eq!([ModService::Jira, ModService::Linear, ModService::Sentry, ModService::Github].map(|service| service_actions(&service).len()), [16, 13, 8, 3]);
+    assert_eq!(
+        [ModService::Jira, ModService::Linear, ModService::Sentry, ModService::Github, ModService::Gitlab].map(|service| service_actions(&service).len()),
+        [16, 13, 8, 4, 1]
+    );
 }
 
 #[tokio::test]

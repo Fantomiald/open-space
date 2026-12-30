@@ -23,8 +23,10 @@ use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
 /// The narrowest a tile is, and what is between two.
-const TILE: f32 = 224.0;
+const TILE: f32 = 200.0;
 const GAP: f32 = 12.0;
+const STAGE: f32 = 144.0;
+const NARROW: f32 = 220.0;
 /// How many sessions a screen shows.
 const ROWS: usize = 5;
 /// Of the frame of a screen, and the list at its left.
@@ -91,7 +93,7 @@ fn on_screen(shape: Shape, drawn: Drawn, [width, height]: [f32; 2], rows: &[Opti
 }
 
 /// The drawing of a computer or a phone; with no `rows`, only where one would be, with a plus in it.
-fn art(drawn: Drawn, rows: Option<&[Option<Status>]>, off: bool, theme: &Theme) -> El {
+fn art(drawn: Drawn, rows: Option<&[Option<Status>]>, off: bool, narrow: bool, theme: &Theme) -> El {
     let c = &theme.colors;
     let size @ [width, height] = match drawn {
         Drawn::Laptop => [164.0, 104.0],
@@ -124,7 +126,9 @@ fn art(drawn: Drawn, rows: Option<&[Option<Status>]>, off: bool, theme: &Theme) 
     };
     let ink = |share: f32| c.text.alpha(share);
     let base = match drawn {
-        Drawn::Laptop => Some(el().size(196.0, 7.0).mb(16.0).corners([0.0, 0.0, 8.0, 8.0]).fill(c.field).linear_gradient(PI, [(0.0, ink(0.42)), (1.0, ink(0.18))])),
+        Drawn::Laptop => {
+            Some(el().size(if narrow { 180.0 } else { 196.0 }, 7.0).mb(16.0).corners([0.0, 0.0, 8.0, 8.0]).fill(c.field).linear_gradient(PI, [(0.0, ink(0.42)), (1.0, ink(0.18))]))
+        }
         Drawn::Display => Some(el().size(56.0, 18.0).mb(12.0).shape(Shape::new().rect([18.0, 0.0, 20.0, 15.0], ink(0.2)).rect([0.0, 15.0, 56.0, 3.0], ink(0.36)))),
         Drawn::Phone => None,
     };
@@ -142,10 +146,35 @@ pub struct Tile {
     pub note: Option<String>,
     pub more: Option<El>,
     pub below: Option<El>,
+    /// what is not linked yet: dotted, with no state
+    pub ghost: bool,
+}
+
+#[derive(Clone, Copy)]
+enum Laid {
+    /// its words under its drawing
+    Under,
+    /// its words beside its drawing, this wide in all
+    Beside(f32),
+    /// the same, for the only tile of its list
+    Alone(f32),
+}
+
+/// How many tiles each line has, or none when each takes a line, its words beside its drawing (`tileRows`, src/state/tile-rows.ts).
+pub fn tile_rows(count: usize, room: f32) -> Option<Vec<usize>> {
+    let across = (((room + GAP) / (TILE + GAP)) as usize).max(1);
+    if across == 1 {
+        return Some(vec![1; count]);
+    }
+    if count == 1 || across == 2 && count % 2 == 1 {
+        return None;
+    }
+    let lines = count.div_ceil(across);
+    Some((0..lines).map(|line| count / lines + usize::from(line < count % lines)).collect())
 }
 
 fn stage(art: El) -> El {
-    col().w_full().h(144.0).items_center().justify_end().clip_rounded(0.0).child(art)
+    col().w_full().h(STAGE).items_center().justify_end().clip_rounded(0.0).child(art)
 }
 
 /// The ground of a drawing, `width` points wide: lit in its middle.
@@ -163,43 +192,53 @@ fn under(theme: &Theme, words: &str) -> El {
 }
 
 impl Tile {
-    pub fn build(self, theme: &Theme) -> El {
-        self.laid(None, theme)
-    }
-
-    /// `alone`: how wide the only tile of its list is. It takes the line, its drawing beside its words.
-    pub fn laid(self, alone: Option<f32>, theme: &Theme) -> El {
+    fn build(self, laid: Laid, theme: &Theme) -> El {
         let c = &theme.colors;
         let (ink, halo) = match self.light {
             Light::On => (c.reply, Some(c.reply)),
             Light::Wait => (c.permission, Some(c.permission)),
             Light::Off => (c.text_faint, None),
         };
-        let dot = el().size(7.0, 7.0).radius(3.5).fill(ink);
-        let dot = halo.map_or(dot.clone(), |halo| dot.box_shadow(Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 3.0, color: halo.alpha(0.16), inset: false }));
-        let words = text(self.state.clone()).font(sizes::SMALL.lh(sizes::TEXT_XS * 1.4)).color(c.text_secondary).wrap().shrink();
-        let state = row().key(format!("{}-state", self.key)).w_full().gap(7.0).items_center().child(dot).child(words);
-        let state = state.role("status").label(self.state).live_region(LiveRegion::Polite);
+        let state = (!self.ghost).then(|| {
+            let dot = el().size(7.0, 7.0).radius(3.5).fill(ink);
+            let dot = halo.map_or(dot.clone(), |halo| dot.box_shadow(Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 3.0, color: halo.alpha(0.16), inset: false }));
+            let words = text(self.state.clone()).font(sizes::SMALL.lh(sizes::TEXT_XS * 1.4)).color(c.text_secondary).wrap().shrink();
+            let state = row().key(format!("{}-state", self.key)).w_full().gap(7.0).items_center().child(dot).child(words);
+            state.role("status").label(self.state).live_region(LiveRegion::Polite)
+        });
         let meta = (!self.meta.is_empty()).then(|| {
             let line = text(self.meta.clone()).font(sizes::SMALL.lh(sizes::TEXT_XS * 1.4)).color(c.text_muted).truncate();
             row().w_full().child(digits(line).shrink().min_w(0.0).help_when_truncated(self.meta))
         });
+        let alone = matches!(laid, Laid::Alone(_));
         let name = strong(&self.name, theme).help_when_truncated(self.name.clone());
-        let name = if alone.is_some() { name.font(TextStyle::new(sizes::TEXT_LG, sizes::SEMIBOLD)) } else { name };
-        let name = row().w_full().pr(28.0).child(name);
-        let said = col().w_full().gap(4.0).items_start().child(name).child(state).children(meta);
-        let said = said.children(self.note.map(|note| under(theme, &note))).children(self.below.map(|below| row().pt(8.0).child(below)));
+        let name = if alone { name.font(TextStyle::new(sizes::TEXT_LG, sizes::SEMIBOLD)) } else { name };
+        let name = row().w_full().pr(if self.ghost { 0.0 } else { 28.0 }).child(name);
+        let said = col().w_full().gap(4.0).items_start().child(name).children(state).children(meta);
+        let said = said.children(self.note.map(|note| under(theme, &note)));
+        let below = self.below.map(|below| row().pt(8.0).child(below));
         let more = |top: f32, right: f32| self.more.map(|more| row().pin(None, Some(top), Some(right), None).child(more));
-        let tile = if alone.is_some() { row() } else { col().h_full() };
-        let tile = tile.key(self.key).w_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.node).border(1.0, c.tint_3);
-        let tile = tile.role("listitem").label(self.name);
-        let Some(width) = alone else {
-            let ground = lit(stage(self.art), [TILE, 144.0], theme);
-            return tile.child(ground).child(el().w_full().h(1.0).fill(c.tint_2)).child(said.px(14.0).pt(12.0).pb(14.0)).children(more(152.0, 8.0));
+        let tile = if matches!(laid, Laid::Under) { col().h_full() } else { row() };
+        let tile = tile.key(self.key).w_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).role("listitem").label(self.name);
+        let tile = if self.ghost { tile.border(1.0, c.tint_4).border_dash(4.0, 4.0) } else { tile.fill(c.node).border(1.0, c.tint_3) };
+        let ground = |stage: El, size: [f32; 2]| if self.ghost { stage } else { lit(stage, size, theme) };
+        let edge = if self.ghost { Color::TRANSPARENT } else { c.tint_2 };
+        let width = match laid {
+            Laid::Under => {
+                let said = col().w_full().grow(1.0).px(14.0).pt(12.0).pb(14.0).child(said).child(el().grow(1.0)).children(below);
+                return tile.child(ground(stage(self.art), [TILE, STAGE])).child(el().w_full().h(1.0).fill(edge)).child(said).children(more(STAGE + 8.0, 8.0));
+            }
+            Laid::Beside(width) | Laid::Alone(width) => width,
         };
         let half = || col().grow(1.0).flex_basis(0.0).min_w(0.0);
-        let ground = lit(half().items_center().justify_end().min_h(168.0).clip_rounded(0.0).child(self.art), [width / 2.0, 168.0], theme);
-        tile.items_stretch().child(half().justify_center().child(said.px(24.0).py(20.0)).children(more(12.0, 12.0))).child(el().w(1.0).fill(c.tint_2)).child(ground)
+        let words = half().child(if alone {
+            col().w_full().px(24.0).py(20.0).child(said).children(below)
+        } else {
+            col().w_full().grow(1.0).padding(20.0).child(said).child(el().grow(1.0)).children(below)
+        });
+        let words = if alone { words.justify_center() } else { words };
+        let drawn = ground(half().items_center().justify_end().min_h(168.0).clip_rounded(0.0).child(self.art), [width / 2.0, 168.0]);
+        tile.items_stretch().child(words.children(more(12.0, 12.0))).child(el().w(1.0).fill(c.tint_2)).child(drawn)
     }
 }
 
@@ -214,7 +253,7 @@ fn menu(key: &str, name: &str, of: Of, [rename, remove]: [&'static str; 2], them
     })
 }
 
-fn this_computer(app: &Snowkite, access: &AccessState) -> El {
+fn this_computer(app: &Snowkite, access: &AccessState, narrow: bool) -> Tile {
     let words = &t().settings.devices.here;
     let (count, rows) = sessions(app, None);
     let (light, state) = match access {
@@ -223,9 +262,9 @@ fn this_computer(app: &Snowkite, access: &AccessState) -> El {
         _ => (Light::Off, words.states.off),
     };
     let theme = &app.look.theme;
-    let art = art(Drawn::Laptop, Some(&rows), false, theme);
+    let art = art(Drawn::Laptop, Some(&rows), false, narrow, theme);
     let meta = about(Some(version()), count);
-    Tile { key: "device-here".into(), art, name: words.name.into(), light, state: state.into(), meta, note: None, more: None, below: None }.build(theme)
+    Tile { key: "device-here".into(), art, name: words.name.into(), light, state: state.into(), meta, note: None, more: None, below: None, ghost: false }
 }
 
 /// "Snowkite 2.14.2 · 3 sessions".
@@ -258,7 +297,7 @@ fn machine_state(app: &Snowkite, machine: &Machine) -> String {
     }
 }
 
-fn machine(app: &Snowkite, machine: &Machine) -> El {
+fn machine(app: &Snowkite, machine: &Machine) -> Tile {
     let theme = &app.look.theme;
     let words = &t().settings.machines;
     let key = format!("machine-{}", machine.id);
@@ -283,7 +322,7 @@ fn machine(app: &Snowkite, machine: &Machine) -> El {
         Button::new(format!("{key}-retry"), words.retry).small().icon(icons::refresh()).on_press(retry).build(theme).description(machine.name.clone())
     });
     Tile {
-        art: art(Drawn::Display, Some(&rows), machine.state != MachineState::Online, theme),
+        art: art(Drawn::Display, Some(&rows), machine.state != MachineState::Online, false, theme),
         name: machine.name.clone(),
         light,
         state: machine_state(app, machine),
@@ -291,12 +330,12 @@ fn machine(app: &Snowkite, machine: &Machine) -> El {
         note,
         more: Some(menu(&key, &machine.name, Of::Machine(machine.id.clone()), [words.rename, words.remove], theme)),
         below: retry,
+        ghost: false,
         key,
     }
-    .build(theme)
 }
 
-fn device(app: &Snowkite, device: &DeviceInfo) -> El {
+fn device(app: &Snowkite, device: &DeviceInfo, narrow: bool) -> Tile {
     let theme = &app.look.theme;
     let words = &t().settings.devices;
     let key = format!("device-{}", device.id);
@@ -308,7 +347,7 @@ fn device(app: &Snowkite, device: &DeviceInfo) -> El {
     };
     let never = device.last_address.is_empty();
     Tile {
-        art: art(if computer { Drawn::Laptop } else { Drawn::Phone }, Some(&sessions(app, None).1), false, theme),
+        art: art(if computer { Drawn::Laptop } else { Drawn::Phone }, Some(&sessions(app, None).1), false, narrow, theme),
         name: device.name.clone(),
         light: Light::Off,
         state: if never { words.never.to_owned() } else { (words.seen)(&ago(&Words, (app.links.now - device.last_seen_at) as i64)) },
@@ -316,19 +355,27 @@ fn device(app: &Snowkite, device: &DeviceInfo) -> El {
         note: None,
         more: Some(menu(&key, &device.name, Of::Device(device.id.clone()), [words.rename, words.revoke], theme)),
         below: None,
+        ghost: false,
         key,
     }
-    .build(theme)
 }
 
 /// A dotted tile, for what is not linked yet.
-fn ghost(key: &'static str, drawn: Drawn, [title, about, action]: [&str; 3], goal: Goal, theme: &Theme) -> El {
-    let c = &theme.colors;
+fn ghost(key: &'static str, drawn: Drawn, [title, about, action]: [&str; 3], goal: Goal, theme: &Theme) -> Tile {
     let press = move |app: &mut Snowkite, tx: &mut Tx| link::open(app, Some(goal), tx);
     let button = Button::new(format!("{key}-link"), action).small().on_press(press).build(theme).label(format!("{title}: {action}"));
-    let said = col().w_full().px(14.0).pt(12.0).pb(14.0).gap(4.0).items_start().child(strong(title, theme)).child(under(theme, about)).child(row().pt(8.0).child(button));
-    let tile = col().key(key).w_full().h_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).border(1.0, c.tint_4).border_dash(4.0, 4.0);
-    tile.child(stage(art(drawn, None, false, theme))).child(said).role("listitem").label(title.to_owned())
+    Tile {
+        key: key.to_owned(),
+        art: art(drawn, None, false, false, theme),
+        name: title.to_owned(),
+        light: Light::Off,
+        state: String::new(),
+        meta: String::new(),
+        note: Some(about.to_owned()),
+        more: None,
+        below: Some(button),
+        ghost: true,
+    }
 }
 
 /// This computer first, then the machines it drives and what is linked to it, then what is missing.
@@ -337,32 +384,39 @@ pub fn grid(app: &Snowkite, access: &AccessState, look: Look, cx: &Cx<Snowkite>)
     let words = &t().settings.devices;
     let machines = super::machines(app);
     let devices = &app.links.devices.devices;
-    let mut tiles = vec![this_computer(app, access)];
+    let room = cx.layout_size("links-devices").map_or(TILE, |[width, _]| width) - 2.0 * look.side();
+    let phone = devices.iter().all(|device| device.kind != DeviceKind::Mobile);
+    let computer = machines.is_empty() && !super::on_device(app);
+    let count = 1 + machines.len() + devices.len() + usize::from(phone) + usize::from(computer);
+    let most = tile_rows(count, room).map_or(2, |rows| rows.into_iter().max().unwrap_or(1)) as f32;
+    let narrow = (room + GAP) / most - GAP < NARROW;
+    let mut tiles = vec![this_computer(app, access, narrow)];
     tiles.extend(machines.iter().map(|one| machine(app, one)));
-    tiles.extend(devices.iter().map(|one| device(app, one)));
-    if devices.iter().all(|device| device.kind != DeviceKind::Mobile) {
+    tiles.extend(devices.iter().map(|one| device(app, one, narrow)));
+    if phone {
         let words = &words.ghosts.phone;
         tiles.push(ghost("ghost-phone", Drawn::Phone, [words.title, words.text, words.action], Goal::Phone, theme));
     }
-    if machines.is_empty() && !super::on_device(app) {
+    if computer {
         let words = &words.ghosts.computer;
         tiles.push(ghost("ghost-computer", Drawn::Display, [words.title, words.text, words.action], Goal::Drive, theme));
     }
-    let room = cx.layout_size("links-devices").map_or(TILE, |[width, _]| width) - 2.0 * look.side();
     list("devices-list", words.yours, tiles, room, look)
 }
 
-/// Tiles one beside the other, as many as there is room for.
-pub fn list(key: &str, name: &str, tiles: Vec<El>, room: f32, look: Look) -> El {
-    let across = (((room + GAP) / (TILE + GAP)) as usize).max(1);
-    let mut tiles = tiles.into_iter().peekable();
-    let mut rows = vec![];
-    while tiles.peek().is_some() {
-        let mut cells: Vec<El> = tiles.by_ref().take(across).collect();
-        cells.resize_with(across, el);
-        rows.push(row().w_full().gap(GAP).items_stretch().children(cells.into_iter().map(|cell| col().grow(1.0).flex_basis(0.0).min_w(0.0).child(cell))));
-    }
-    col().key(key.to_owned()).w_full().pt(GAP).px(look.side()).gap(GAP).role("list").label(name.to_owned()).children(rows)
+/// Tiles one beside the other, as many as there is room for, those of a line as high as each other.
+pub fn list(key: &str, name: &str, tiles: Vec<Tile>, room: f32, look: Look) -> El {
+    let theme = look.theme;
+    let list = col().key(key.to_owned()).w_full().pt(GAP).px(look.side()).gap(GAP).role("list").label(name.to_owned());
+    let Some(rows) = tile_rows(tiles.len(), room) else {
+        let laid = if tiles.len() == 1 { Laid::Alone(room) } else { Laid::Beside(room) };
+        return list.children(tiles.into_iter().map(|tile| tile.build(laid, theme)));
+    };
+    let mut tiles = tiles.into_iter();
+    list.children(rows.into_iter().map(|across| {
+        let cells: Vec<El> = tiles.by_ref().take(across).map(|tile| col().grow(1.0).flex_basis(0.0).min_w(0.0).child(tile.build(Laid::Under, theme))).collect();
+        row().w_full().gap(GAP).items_stretch().children(cells)
+    }))
 }
 
 // ---- what a tile asks
@@ -446,7 +500,7 @@ pub fn dialog(app: &Snowkite, cx: &Cx<Snowkite>) -> Option<El> {
             return Some(
                 Dialog::new("device-renaming", words.rename)
                     .child(body)
-                    .actions([Button::new("device-cancel", words.cancel).tone(Tone::Quiet).on_press(close).build(theme), yes])
+                    .actions([Button::new("device-cancel", words.cancel).on_press(close).build(theme), yes])
                     .on_close(close)
                     .build(theme, cx.window_size()),
             );
@@ -467,8 +521,8 @@ pub fn dialog(app: &Snowkite, cx: &Cx<Snowkite>) -> Option<El> {
 /// The question asked before what cannot be undone (`RemoveDialog`): the keyboard is put on "device-ask-no".
 pub fn removal(title: &str, action: &str, said: &[String], remove: fn(&mut Snowkite, &mut Tx), close: fn(&mut Snowkite, &mut Tx), theme: &Theme, cx: &Cx<Snowkite>) -> El {
     let said = said.iter().map(|said| text(said.clone()).font(sizes::BODY.lh(sizes::TEXT_SM * 1.5)).color(theme.colors.text_muted).wrap().w_full());
-    let no = Button::new("device-ask-no", t().settings.devices.cancel).tone(Tone::Quiet).on_press(close).build(theme);
-    let yes = Button::new("device-ask-yes", action).tone(Tone::Danger).on_press(remove).build(theme);
+    let no = Button::new("device-ask-no", t().settings.devices.cancel).on_press(close).build(theme);
+    let yes = Button::new("device-ask-yes", action).tone(Tone::Destroy).on_press(remove).build(theme);
     let body = col().w_full().gap(8.0).children(said);
-    Dialog::new("device-ask", title).child(body).actions([no, yes]).on_close(close).build(theme, cx.window_size())
+    Dialog::new("device-ask", title).question().child(body).actions([no, yes]).on_close(close).build(theme, cx.window_size())
 }

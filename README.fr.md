@@ -10,7 +10,7 @@
 <a href="https://github.com/Fantomiald/snowkite/releases/latest"><img src="https://img.shields.io/github/v/release/Fantomiald/snowkite" alt="Dernière version"></a>
 <img src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%7C%20Intel-lightgrey" alt="macOS">
 <img src="https://img.shields.io/badge/Windows-x64-blue" alt="Windows">
-<img src="https://img.shields.io/badge/Linux-%C3%A0%20compiler-lightgrey" alt="Linux, à compiler">
+<img src="https://img.shields.io/badge/Linux-x64-lightgrey" alt="Linux">
 <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-blue" alt="Licence MIT"></a>
 </p>
 
@@ -26,7 +26,7 @@ Sur un ordinateur, Snowkite est une app native, écrite en Rust. Un téléphone 
 
 - **Les sessions en attente d'abord.** La liste montre d'abord celles qui t'attendent, dans tes propres sections, avec des épingles et des tags.
 - **Aucun terminal à ouvrir.** Autorisations et questions arrivent en cartes dans le fil: Autoriser, Refuser, Toujours dans cette session, ou une option à choisir.
-- **Un message en plein travail** rejoint le tour en cours. Une capture se colle, un fichier se glisse, la dictée marche, et `/` ouvre les commandes et les skills.
+- **Un message en plein travail** est lu par Claude Code à sa prochaine étape, ou tout de suite avec « Couper et envoyer », qui interrompt le tour. Un autre agent le reçoit à la fin du tour. Une capture se colle, un fichier se glisse, la dictée marche, et `/` ouvre les commandes et les skills.
 - **Chaque changement visible**: `+X −Y` dans l'en-tête, le diff de chaque fichier, la jauge de contexte, les sous-agents et leurs comptes rendus. Des lignes du diff se commentent, et toutes les remarques partent à la session en un seul message.
 - **Une branche par session.** Quand une autre session occupe déjà le dossier, la nouvelle démarre dans son propre worktree git. À la fin, Fusionner ou Ouvrir une PR.
 - **Un navigateur par session**, piloté par Playwright et affiché en direct. Un clic dedans débloque l'agent coincé sur une connexion.
@@ -130,7 +130,7 @@ Prérequis: **au moins un agent de code installé et connecté**: [Claude Code](
 
 **Windows**: l'installeur `Setup-<version>-x64.exe` de la [dernière version](https://github.com/Fantomiald/snowkite/releases/latest). Il n'est pas encore signé: si SmartScreen affiche un avertissement, **Informations complémentaires** puis **Exécuter quand même**.
 
-**Linux**: aucun paquet n'est encore publié, tu le [compiles](#compiler-lapp): il en sort un `.deb` et une AppImage. Il ne se met pas à jour tout seul.
+**Linux** (x64, Debian 12, Ubuntu 22.04 ou plus récent): à partir de la 3.2.0, l'AppImage ou le `.deb` de la [dernière version](https://github.com/Fantomiald/snowkite/releases/latest). L'AppImage (`chmod +x`, puis ouvre-la) se met à jour seule si `curl` est installé et que son dossier est modifiable ; pas le `.deb`, installe le suivant par-dessus. Pour une autre puce ou une version plus ancienne, [compile-le](#compiler-lapp).
 
 **Le serveur seul** (Linux, ou un Mac sans l'app; pas de Node à installer): l'archive `snowkite-server-<version>-<linux|macos>-<x64|arm64>.tar.gz` de la [dernière version](https://github.com/Fantomiald/snowkite/releases/latest). Décompresse-la, lance `./snowkite-server` et ouvre le lien qu'il affiche. [Le serveur seul](docs/guide/server.fr.md) détaille le service, les mises à jour, le retour en arrière et le passage d'une installation avec npm. Codex, le navigateur d'une session et tes propres scripts qui appellent `node` [tournent sur ton Node](docs/guide/server.fr.md#ce-qui-demande-encore-nodejs). L'archive Mac n'est pas signée: téléchargée avec un navigateur, autorise-la une fois dans Réglages Système > Confidentialité et sécurité.
 
@@ -142,7 +142,7 @@ L'app porte son propre serveur, et pas de Node.js : ce qui en demande, Codex, le
 
 | | macOS | Windows | Linux |
 |---|---|---|---|
-| Se met à jour seule | oui | oui | non |
+| Se met à jour seule | oui | oui | l'AppImage, pas le `.deb` |
 | Pages claude.ai (artifacts publiés, connexion) | dans l'app | dans l'app, les fenêtres de connexion dans ton navigateur | dans ton navigateur |
 | [Mods](docs/guide/mods.fr.md) | oui | compilés, pas encore essayés sur un vrai PC | avec WebKitGTK 4.1, sur X11 ou XWayland |
 | [Clés enregistrées](docs/guide/secrets.fr.md) | Trousseau | ton compte Windows | ton trousseau ; sans lui, en mémoire seulement |

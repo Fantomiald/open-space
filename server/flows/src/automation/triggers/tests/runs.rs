@@ -4,7 +4,7 @@ use std::fs;
 
 use serde_json::{Value, json};
 use shared::automation::triggers::{parse_trigger_input, tuned_trigger};
-use shared::types::{Effort, OrEmpty, PermissionMode, TriggerAuthor, TriggerError, TriggerRunOutcome::*, TriggerRunSource::*};
+use shared::types::{Effort, OrEmpty, PermissionMode, RunPlace, TriggerAuthor, TriggerError, TriggerRunOutcome::*, TriggerRunSource::*};
 
 use super::*;
 use crate::i18n::st;
@@ -832,5 +832,48 @@ fn looks_at_the_clock_and_the_queues_by_itself() {
         }
         pass(60).await;
         assert_eq!(it.started(), 3, "stopped");
+    });
+}
+
+/// runs that go on in the same session: one at a time, by hand too, and an end that is the last run's alone
+#[test]
+fn runs_go_on_in_the_same_session_one_at_a_time() {
+    run(async {
+        let it = setup();
+        let same = TriggerInput { run_in: Some(RunPlace::Same), at_once: Some(Num(5.0)), ..hooked() };
+        let saved = it.add(same);
+        *it.office.start.borrow_mut() = Some(Box::new(|_, _, _| ready(Ok("the-one".to_owned())).boxed_local()));
+        it.set_state("the-one", SessionState::Work);
+        assert_eq!(it.outcome(&saved.id, Webhook).await, Started);
+        assert_eq!(it.outcome(&saved.id, Webhook).await, Queued, "five at once would be five in one conversation");
+        it.office.answering.borrow_mut().insert("the-one".into());
+        it.triggers.drain();
+        settled().await;
+        assert_eq!(it.triggers.recent_runs()[0].outcome, Queued, "a question left open is not talked over");
+        it.office.answering.borrow_mut().clear();
+        it.set_state("the-one", SessionState::Closed);
+        it.office.ends.borrow_mut().insert("the-one".into(), SessionEnd { end: Some(RunEnd::Succeeded), state: SessionState::Closed });
+        it.triggers.drain();
+        settled().await;
+        it.office.ends.borrow_mut().insert("the-one".into(), SessionEnd { end: Some(RunEnd::Errored), state: SessionState::Wait });
+        it.triggers.watch_ends();
+        let ends: Vec<_> = it.triggers.recent_runs().into_iter().map(|run| run.end).collect();
+        assert_eq!(ends, [Some(RunEnd::Errored), Some(RunEnd::Succeeded)]);
+
+        let cron = it.add(TriggerInput { name: "Clock".into(), run_in: Some(RunPlace::Same), ..input() });
+        it.set_state("the-one", SessionState::Work);
+        assert_eq!(it.outcome(&cron.id, Manual).await, Started);
+        assert_eq!(it.outcome(&cron.id, Manual).await, Skipped, "by hand too");
+    });
+}
+
+/// a test of a trigger is a session of its own, whatever its runs do
+#[test]
+fn a_test_is_a_session_of_its_own() {
+    run(async {
+        let it = setup();
+        let saved = it.add(TriggerInput { run_in: Some(RunPlace::Same), ..input() });
+        assert_eq!(it.outcome(&saved.id, Test).await, Started);
+        assert_eq!(it.office.started.borrow()[0].0.input.run_in, None);
     });
 }

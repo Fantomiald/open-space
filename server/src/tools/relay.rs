@@ -85,7 +85,7 @@ fn passed(name: &str, fixed: &[&str]) -> bool {
 }
 
 /// A refusal in words, as the answer to the call that met it.
-fn refuse(request: &RelayedRequest, message: &str) -> Response<Body> {
+pub(super) fn refuse(request: &RelayedRequest, message: &str) -> Response<Body> {
     if request.method != "POST" {
         return reply::empty(if request.method == "GET" { StatusCode::METHOD_NOT_ALLOWED } else { StatusCode::OK });
     }
@@ -104,11 +104,10 @@ pub async fn relay(connections: &Connections, connection: &str, request: Relayed
     let name = connections.name_of(connection).unwrap_or_default();
     let web = connections.web();
     let send = |token: Option<Secret>| {
-        let (web, url, request) = (web.clone(), url.clone(), request.clone());
+        let (web, url, request, opening) = (web.clone(), url.clone(), request.clone(), connections.headers_of(connection, token.as_ref()));
         async move {
-            let bearer = token.map(|token| format!("Bearer {}", token.expose()));
             let mut headers: Vec<(&str, &str)> = request.headers.iter().filter(|(name, _)| passed(name, &PASSED)).map(|(name, value)| (name.as_str(), value.as_str())).collect();
-            headers.extend(bearer.as_deref().map(|bearer| ("authorization", bearer)));
+            headers.extend(opening.iter().map(|(name, value)| (name.as_str(), value.as_str())));
             let body = if request.method == "POST" { request.body.clone() } else { Vec::new() };
             timeout(HEAD_WITHIN, web.send(&request.method, &url, &headers, body)).await.unwrap_or(Err(Unreachable))
         }

@@ -154,6 +154,18 @@ impl Link {
         })
     }
 
+    /// Keeps a picture to show behind Snowkite; what comes back is the id the settings name it by.
+    pub fn send_wallpaper(&self, bytes: Vec<u8>) -> Answer<String> {
+        let link = self.clone();
+        later(move || {
+            let (agent, cookie) = link.web()?;
+            let request = agent.post(link.url("/wallpapers")).header("Cookie", cookie).header("Origin", link.url(""));
+            let body = read(request.send(&bytes))?;
+            let answer: serde_json::Value = serde_json::from_slice(&body).map_err(|_| Failure::Unreachable)?;
+            answer["id"].as_str().map(str::to_owned).ok_or(Failure::Unreachable)
+        })
+    }
+
     /// Sends every file of an app (a `.app` folder, an `.apk`), to be installed with
     /// [`SimulatorAppAction::Install`](crate::protocol::SimulatorAppAction).
     pub fn send_app(&self, app: PathBuf) -> AppSent {
@@ -212,7 +224,7 @@ impl Link {
     fn web(&self) -> Result<(Agent, String), Failure> {
         let cookie = self.cookie().map_err(|trouble| match trouble {
             Trouble::Refused(_) => Failure::Refused,
-            Trouble::Unreachable => Failure::Unreachable,
+            Trouble::Stranger | Trouble::Unreachable => Failure::Unreachable,
         })?;
         let silence = Some(SILENCE);
         // never through a proxy of the environment, nor to where a redirect says: the cookie goes to the server only
@@ -225,7 +237,7 @@ impl Link {
             .timeout_per_write(silence)
             .timeout_per_read(silence)
             .timeout_recv_response(silence);
-        Ok((config.build().new_agent(), cookie))
+        Ok((self.agent(config.build()), cookie))
     }
 }
 

@@ -21,6 +21,7 @@ use super::*;
 use crate::base::json::Json;
 use crate::claude::stream::result_card::{ResultRefusal, ResultRequest};
 use crate::sessions::manager::RewindPreview;
+use crate::sessions::session::Hold;
 use crate::settings::preferences::{default_preferences, parse_preferences};
 use crate::simulators::Error as SimulatorError;
 use crate::simulators::manager::{ElementWhy, Picture};
@@ -70,6 +71,7 @@ pub struct FakeApi {
     pub addresses: RefCell<Vec<(String, String)>>,
     pub last_words: RefCell<String>,
     pub session_agents: RefCell<Vec<SessionAgent>>,
+    pub account_waits: RefCell<Option<Hold>>,
     pub mods: RefCell<Vec<ModInfo>>,
     /// whether a run finds a place
     pub place_free: Cell<bool>,
@@ -124,6 +126,7 @@ impl Default for FakeApi {
             addresses: RefCell::default(),
             last_words: RefCell::default(),
             session_agents: RefCell::default(),
+            account_waits: RefCell::default(),
             mods: RefCell::default(),
             place_free: Cell::new(true),
             started: RefCell::default(),
@@ -249,6 +252,9 @@ impl OpenSpaceApi for FakeApi {
         self.did(format!("account {session_id} {account}"));
         Ok(true)
     }
+    fn account_waits(&self, _session_id: &str) -> Option<Hold> {
+        *self.account_waits.borrow()
+    }
     fn agents(&self) -> Vec<LibraryAgent> {
         self.agents.borrow().clone()
     }
@@ -286,6 +292,13 @@ impl OpenSpaceApi for FakeApi {
             self.places.set(Places { max: max as u32, for_runs: max as u32 - 2, ..places });
         }
         ready(Ok(()))
+    }
+    fn change_look(&self, changes: Json) -> ApiFuture<'_, ()> {
+        self.change_settings(changes)
+    }
+    fn keep_wallpaper<'a>(&'a self, file: &'a str) -> ApiFuture<'a, Option<String>> {
+        self.did(format!("keep {file}"));
+        ready(Ok(file.ends_with(".png").then(|| "0123456789abcdef.png".to_owned())))
     }
     fn caller_folder(&self, caller: &Caller) -> Option<String> {
         matches!(caller, Caller::Session(id) if id == "s1").then(|| "/work/app".into())

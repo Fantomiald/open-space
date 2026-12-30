@@ -21,10 +21,12 @@ use crate::app::hub::Started;
 use crate::base::config::load_config;
 use crate::base::environment::{self, Environment};
 use crate::base::launched;
+use crate::base::peer;
 use crate::claude::process::{find_claude, read_claude_defaults};
 use crate::files::guard::attachments::attachments_folder;
 use crate::files::guard::paths::real_path;
 use crate::files::guard::uploads::uploads_folder;
+use crate::files::guard::wallpapers::wallpapers_folder;
 use crate::i18n::{set_server_language, st};
 use crate::keys::app_port::{self, AppEvent, AppMessage, AppPort, vault_place};
 use crate::keys::vault::Cipher;
@@ -210,7 +212,8 @@ async fn start(app: Rc<App>) -> Result<String, ExitCode> {
 fn web_server(app: &Rc<App>) -> Rc<Server> {
     let hub = &app.hub;
     let data_dir = hub.config().data_dir.clone();
-    let mut options = Options::new(hub.policy.clone(), dist_folder(&hub.env), sounds_folder(&data_dir), attachments_folder(&data_dir), uploads_folder(&data_dir));
+    let mut options =
+        Options::new(hub.policy.clone(), dist_folder(&hub.env), sounds_folder(&data_dir), attachments_folder(&data_dir), uploads_folder(&data_dir), wallpapers_folder(&data_dir));
     options.dev = hub.dev;
     options.dev_port = DEV_PORT;
     options.mobile_updates_dir = Some(mobile_updates_folder(&data_dir));
@@ -236,6 +239,11 @@ fn web_server(app: &Rc<App>) -> Rc<Server> {
     options.computer = app.computer.web();
     options.simulators = app.simulator.web();
     options.browser = app.browser.web();
+    if peer::can_tell() {
+        options.of_this_user = Box::new(peer::of_this_user);
+    } else {
+        hub.log("the account behind a connection cannot be told on this computer: only the keys protect Snowkite from its other accounts", None);
+    }
     let stopping = hub.clone();
     options.stopping = Box::new(move || stopping.stopping());
     Server::new(options)

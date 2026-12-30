@@ -8,12 +8,13 @@ import { PINCH_KEY } from '../lib/platform.ts';
 import { useSessions } from '../state/sessions.ts';
 import { AppearanceIcon, BackIcon, BellIcon, CheckIcon, ChevronDownIcon, CloseIcon, ContrastIcon, FilmIcon, ImageIcon, LinkIcon, LockIcon, MoreIcon, OpenAppsIcon, PermissionIcon, PinchIcon, PipIcon, PlaceIcon, PlusIcon, PowerIcon, QuieterIcon, RemoveIcon, RotateDeviceIcon, SoundIcon, TextSizeIcon } from './Icons.tsx';
 import { Segmented } from './Segmented.tsx';
-import { chosenApp, focusOn, Tool, useKeptFocus } from './SimulatorApp.tsx';
+import { chosenApp, focusOn, Tool } from './SimulatorApp.tsx';
 import { ListSkeleton } from './Skeleton.tsx';
 import { Switch } from './Switch.tsx';
 import { uploadFile } from './useAttachments.ts';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
+import { SureButton } from './Sure.tsx';
 
 /** How long the text size is held on its slider before the device takes it: each step redraws the whole of iOS. */
 const SIZE_MS = 250;
@@ -217,17 +218,9 @@ function MediaRow({ contacts, act }: { contacts: boolean; act: Act }) {
 
 function EraseRow({ owned, act }: { owned: boolean; act: Act }) {
   const words = t.session.simulator.settings;
-  const [asking, setAsking] = useState(false);
-  const row = useRef<HTMLSpanElement>(null);
-  useKeptFocus(row, String(asking));
   return (
     <Setting icon={<RemoveIcon />} name={words.erase} hint={owned ? words.eraseHint : words.eraseElsewhere}>
-      <span ref={row} className="cp-sim__choice">{asking ? (
-        <>
-          <button type="button" className="cp-button" data-size="small" autoFocus onClick={() => setAsking(false)}>{words.keep}</button>
-          <button type="button" className="cp-button" data-size="small" data-variant="danger" onClick={() => { setAsking(false); act({ kind: 'erase' }); }}>{words.confirmErase}</button>
-        </>
-      ) : <button type="button" className="cp-button" data-size="small" disabled={!owned} onClick={() => setAsking(true)}>{words.eraseButton}</button>}</span>
+      <span className="cp-sim__choice"><SureButton small tone="plain" icon={null} label={words.eraseButton} disabled={!owned} ask={{ title: words.eraseQuestion, said: words.eraseHint, yes: words.confirmErase, act: () => act({ kind: 'erase' }) }} /></span>
     </Setting>
   );
 }

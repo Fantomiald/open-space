@@ -26,6 +26,7 @@ use snowkite_core::words::t;
 use crate::kit::frames::ResizeHandle;
 use crate::kit::{Button, Tone};
 use crate::screens::composer::{r#box as message_box, dictation};
+use crate::screens::menus::MenuItems;
 use crate::screens::pipelines::graph;
 use crate::screens::shared::marks::can;
 use crate::screens::simulator::view as simulator;
@@ -168,6 +169,19 @@ fn name_of(run: &TeamRun) -> String {
     if run.team_name.is_empty() { told() } else { run.team_name.clone() }
 }
 
+pub const NAME_MAX: usize = head::NAME_MAX;
+
+pub fn run_name(app: &Snowkite, id: &str) -> Option<String> {
+    find_run(app, id).map(name_of)
+}
+
+pub fn list_rows(app: &Snowkite, menu: MenuItems, id: &str, on_rename: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> MenuItems {
+    match find_run(app, id) {
+        Some(run) => head::list_rows(app, menu, run, on_rename),
+        None => menu,
+    }
+}
+
 /// Opens what a step has: the thread of its session in the place of the room, or what its script wrote.
 fn open_person(run: &str, person: &str) -> impl Fn(&mut Snowkite, &mut Tx) + Clone + 'static {
     let (run, person) = (run.to_owned(), person.to_owned());
@@ -200,12 +214,20 @@ pub fn page_count(app: &Snowkite, run: &str) -> usize {
     app.room.views.get(run).map_or(0, |view| view.pages)
 }
 
-/// Whom "@" names in the box of this run's group: its agents at work, each with its job and its session.
-pub fn mentionable(app: &Snowkite, run: &str) -> Vec<(String, String, String)> {
+pub struct Mentionable {
+    pub name: String,
+    pub job: String,
+    pub standing: String,
+    pub session: String,
+}
+
+/// Whom "@" names in the box of this run's group: its agents at work, each with its job, where it stands and its session.
+pub fn mentionable(app: &Snowkite, run: &str) -> Vec<Mentionable> {
     let people = app.room.views.get(run).map(|view| &view.people[..]).unwrap_or_default();
     let at_work = people.iter().filter_map(|one| {
-        let session = one.session.as_ref().filter(|own| find_session(app, own).is_some())?;
-        Some((one.name.clone(), one.job.clone(), session.clone()))
+        let own = find_session(app, one.session.as_ref()?)?;
+        let standing = people::standing_words(one, Some(own), app.state.store.seen());
+        Some(Mentionable { name: one.name.clone(), job: one.job.clone(), standing, session: own.id.clone() })
     });
     at_work.collect()
 }
@@ -377,7 +399,7 @@ fn ready(app: &Snowkite, draft: &str) -> bool {
 /// Sends what is written to the group, with what it quotes and its files.
 pub fn say(app: &mut Snowkite, draft: &str, tx: &mut Tx) {
     let Some(run) = message_box::run_of(app, draft).filter(|_| ready(app, draft)).map(|run| run.id.clone()) else { return };
-    let words = with_quotes(js::trim(app.message_box.text(draft)), app.state.thread.quotes.of(draft), false);
+    let words = with_quotes(js::trim(app.message_box.text(draft)), app.state.thread.quotes.of(draft), false, &app.message_box.pictures(draft));
     if js::len(&words) > MAX_WORDS {
         let most = if locale() == snowkite_core::help::format::Locale::En { "20,000" } else { "20\u{202f}000" };
         app.act(tx, |desk| desk.toast(desk::ToastKind::Error, &(t().teams.salon.too_long)(most)));
@@ -402,7 +424,7 @@ impl Place for Room {
             let run = find_run(app, &asked.run)?;
             return match &asked.what {
                 Asked::Script(step) => script::dialog(app, run, step, cx),
-                Asked::SwitchOff => Some(head::switch_off(app, run, seat(app, run, here.as_deref())?, cx)),
+                Asked::SwitchOff => Some(head::switch_off(app, run, seat(app, run, here.as_deref()).unwrap_or_default(), cx)),
                 Asked::Keys(form) => {
                     let lead = lead_of(app, &run.id)?;
                     Some(keys::dialog(app, run, find_session(app, &lead)?, form, &name_of(run), cx))
@@ -464,7 +486,7 @@ impl Panel for Room {
         let window = cx.window_key().map(str::to_owned);
         let sized = id.to_owned();
         // as the window of a session, by the key of its field: what is quoted there is given the keyboard
-        let whole = col().key(format!("s-{}", run_draft(id))).w_full().h_full().min_h(0.0).fill(app.look.theme.colors.work).on_layout_tx(
+        let whole = col().key(format!("s-{}", run_draft(id))).w_full().h_full().min_h(0.0).fill(app.look.theme.sheet()).on_layout_tx(
             move |app: &mut Snowkite, [_, _, width, _]: [f32; 4], _: &mut Tx| {
                 // a width of 0 is a window out of sight, not a narrow one: its panel stays beside
                 if width > 0.0 {
@@ -518,23 +540,12 @@ fn foot(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
     let asked = requests::draw(app, shown, cx);
     let waits = asked.is_some();
     let most = cx.layout_size(&format!("s-{}", run_draft(id))).map_or(f32::INFINITY, |[_, height]| height * REQUESTS);
-    let lit = [(0.0, c.permission.alpha(0.045)), (1.0, c.permission.alpha(0.0))];
-    let asked = asked.map(|asked| {
-        let light = el().absolute(0.0, 0.0).w_full().h(64.0).linear_gradient(std::f32::consts::PI, lit).inert().a11y_hidden();
-        col().key("asked").w_full().min_h(0.0).max_h(most).child(light).child(asked)
-    });
-    let writes = writes(app, shown.run);
-    let mut card =
-        col().w_full().min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.field).border(1.0, if waits { c.line } else { c.tint_3 }).children(asked);
-    if writes {
-        if waits {
-            card = card.child(el().key("edge").w_full().h(1.0).fill(c.tint_2));
-        }
-        card = card.child(composer(app, id, cx));
-    } else if !waits {
+    let asked = asked.map(|asked| ("asked", col().w_full().min_h(0.0).max_h(most).child(asked)));
+    let composer = writes(app, shown.run).then(|| composer(app, id, cx));
+    if composer.is_none() && !waits {
         return el();
     }
-    col().key("foot").w_full().min_h(0.0).px(16.0).pb(16.0).items_center().child(card.max_w(app.look.choice().thread_width))
+    message_box::dock(app, &run_draft(id), waits, asked, composer).key("foot")
 }
 
 fn composer(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {

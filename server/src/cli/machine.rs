@@ -5,6 +5,7 @@
 
 use std::collections::HashSet;
 use std::future::Future;
+use std::io;
 use std::path::Path;
 use std::time::Duration;
 
@@ -12,8 +13,10 @@ use crate::devices::rules::{OFFER_TTL_MS, spaced_code};
 use futures_util::{SinkExt, StreamExt};
 use jiff::tz::TimeZone;
 use serde_json::Value;
+use shared::accounts::proof::{LONGEST_PROOF_ANSWER, proof_of_answer, proof_request};
 use shared::lists::i18n::language_of;
-use shared::types::{AccessState, AccessWait, ClientMessage, DeviceInfo, DeviceKind, DeviceVia, DevicesState, Language, PairingRequest, PartialPreferences};
+use shared::types::{AccessState, AccessWait, ClientMessage, DeviceInfo, DeviceKind, DeviceVia, DevicesState, Language, PairingRequest, PartialPreferences, Secret};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::{Instant, timeout, timeout_at};
@@ -28,8 +31,8 @@ use super::words::{Words, words};
 use crate::base::config::{Config, load_config};
 use crate::base::environment::Environment;
 use crate::base::text;
-use crate::web::security::SESSION_COOKIE;
 use crate::web::security::keeping::{SEALED_FILE, SECRET_FILE};
+use crate::web::security::{SESSION_COOKIE, create_secret, proof, secrets_match};
 
 const ANSWER: Duration = Duration::from_secs(10);
 /// the first `tailscale serve` can take a while (the server gives it 15 s)
@@ -87,6 +90,20 @@ struct Desk {
     lost: bool,
 }
 
+async fn proves(stream: &mut TcpStream, secret: &Secret) -> io::Result<bool> {
+    let (client, server) = (stream.local_addr()?, stream.peer_addr()?);
+    let nonce = create_secret();
+    stream.write_all(proof_request(nonce.expose(), server.port()).as_bytes()).await?;
+    let mut answer = Vec::new();
+    while !answer.windows(4).any(|end| end == b"\r\n\r\n") && answer.len() < LONGEST_PROOF_ANSWER {
+        if stream.read_buf(&mut answer).await? == 0 {
+            break;
+        }
+    }
+    let answer = String::from_utf8_lossy(&answer);
+    Ok(secrets_match(&proof(secret, nonce.expose(), client, server), proof_of_answer(&answer)))
+}
+
 impl Desk {
     async fn connect(config: &Config, words: &'static Words) -> Result<Self, String> {
         let not_running = || (words.not_running)(config.port, &config.data_dir.to_string_lossy());
@@ -94,21 +111,27 @@ impl Desk {
         let secret = std::fs::read_to_string(config.data_dir.join(SECRET_FILE)).map_err(|_| if sealed { words.in_the_app.to_owned() } else { not_running() })?;
         let port = u16::try_from(config.port).map_err(|_| not_running())?;
         let mut request = format!("ws://127.0.0.1:{port}/ws").into_client_request().map_err(|_| not_running())?;
-        let mut cookie = HeaderValue::from_str(&format!("{SESSION_COOKIE}={}", text::trim(&secret))).map_err(|_| (words.refused)(config.port))?;
+        let secret = Secret::from(text::trim(&secret).to_owned());
+        let mut cookie = HeaderValue::from_str(&format!("{SESSION_COOKIE}={}", secret.expose())).map_err(|_| (words.refused)(config.port))?;
         cookie.set_sensitive(true);
         request.headers_mut().insert(COOKIE, cookie);
         request.headers_mut().insert(ORIGIN, HeaderValue::from_str(&format!("http://127.0.0.1:{port}")).map_err(|_| not_running())?);
         let limits = WebSocketConfig::default().max_message_size(Some(MAX_MESSAGE)).max_frame_size(Some(MAX_MESSAGE));
         let opening = async {
-            let stream = TcpStream::connect(("127.0.0.1", port)).await?;
-            client_async_with_config(request, stream, Some(limits)).await
+            let mut stream = TcpStream::connect(("127.0.0.1", port)).await?;
+            if !proves(&mut stream, &secret).await? {
+                return Ok(None);
+            }
+            client_async_with_config(request, stream, Some(limits)).await.map(Some)
         };
         let socket = match timeout(ANSWER, opening).await {
             Err(_) => return Err(words.no_answer.to_owned()),
             Ok(Err(tungstenite::Error::Http(_))) if sealed => return Err(words.in_the_app.to_owned()),
             Ok(Err(tungstenite::Error::Http(_))) => return Err((words.refused)(config.port)),
             Ok(Err(_)) => return Err(not_running()),
-            Ok(Ok((socket, _))) => socket,
+            Ok(Ok(None)) if sealed => return Err(words.in_the_app.to_owned()),
+            Ok(Ok(None)) => return Err((words.stranger)(config.port)),
+            Ok(Ok(Some((socket, _)))) => socket,
         };
         let mut desk = Self { socket, words, state: None, chosen_language: None, complaint: None, lost: false };
         desk.current().await?;

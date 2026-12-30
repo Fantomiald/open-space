@@ -4,6 +4,7 @@
 use snowkite_core::help::format::without_marks;
 use snowkite_core::protocol::{KoPolicy, LibraryAgent, MemberStep, PostKind, Session, Team, TeamMember, TeamPost, TeamRun, TeamRunMember, TeamWait, Verdict};
 use snowkite_core::rules::plain_formats::without_formats;
+use snowkite_core::rules::search::fold_query;
 use snowkite_core::state::list::labels::{is_running, state_label};
 use snowkite_core::state::list::queue::{AttentionKind, Seen, attention_kind};
 use snowkite_core::state::teams::agents::agent_of;
@@ -74,6 +75,7 @@ pub fn people_of(run: &TeamRun, team: Option<&Team>, agents: &[LibraryAgent]) ->
     let lead_name = crew.map(|crew| &crew.lead.name).or(team.map(|team| &team.input.lead.name));
     let words = &t().teams;
     let some = |name: &String| Some(name.clone()).filter(|name| !name.is_empty());
+    let beside = |person: Person| if fold_query(&person.job) == fold_query(&person.name) { Person { job: String::new(), ..person } } else { person };
     let lead = Person {
         id: LEAD.to_owned(),
         name: lead_name.and_then(some).or(run.lead_name.as_ref().and_then(some)).unwrap_or_else(|| words.list.lead.to_owned()),
@@ -113,7 +115,7 @@ pub fn people_of(run: &TeamRun, team: Option<&Team>, agents: &[LibraryAgent]) ->
             asks_go: member.step == MemberStep::Ready && matches!(wait, None | Some(TeamWait::You { .. })),
         }
     });
-    std::iter::once(lead).chain(members).collect()
+    std::iter::once(lead).chain(members).map(beside).collect()
 }
 
 /// Whether a step is at work on this one's KO (`koTakers`).

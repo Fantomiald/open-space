@@ -3,13 +3,15 @@
 
 use rune::{Color, Cursor, Cx, El, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless::{self, text_field::TextField};
-use snowkite_core::protocol::ConnectionDo;
+use snowkite_core::protocol::{ClientMessage, ConnectionDo, FoundServer, ToolServerKind};
 use snowkite_core::rules::js;
 use snowkite_core::rules::tools::{CatalogTool, TOOL_CATEGORIES, ToolCategory, ToolSummary};
+use snowkite_core::state::accounts::agents::agent_name;
+use snowkite_core::state::accounts::catalog::catalog_agent;
 use snowkite_core::state::tools::{ShownTool, in_language, is_github, matches_tool};
 
-use super::read::Page;
-use super::{Room, add, connect, install, map, open_panel, panel, room, shell, sign_in, words};
+use super::read::{Page, is_local};
+use super::{Room, add, connect, install, map, open_panel, panel, room, shell, sign_in, tell, words};
 use crate::icons::tools::{Tile, tool_logo};
 use crate::kit::{Button, Tone, digits, frames, icon_button};
 use crate::theme::{Theme, sizes};
@@ -60,8 +62,7 @@ fn search(page: &Page) -> El {
         .on_edit(|app: &mut Snowkite| &mut app.tools_page.query);
     let input = input.build().role("searchbox").color(c.text).no_focus_ring().spellcheck(false).grow(1.0).min_w(0.0);
     let ground = row().key("tools-search-box").w_full().h(sizes::HEIGHT_LARGE).px(12.0).gap(8.0).items_center().radius(sizes::RADIUS_MD).fill(c.field).border(1.0, c.line);
-    let ground = ground.focus_within_ring(1.0, -1.0, c.accent.alpha(0.6)).child(icons::sized(icons::search(), icons::SIZE).color(c.text_muted)).child(input);
-    col().w_full().radius(sizes::RADIUS_MD).focus_within_ring(3.0, 0.0, c.accent.alpha(0.14)).child(ground)
+    crate::kit::field_focus(ground, c.accent).child(icons::sized(icons::search(), icons::SIZE).color(c.text_muted)).child(input)
 }
 
 fn category(category: ToolCategory) -> &'static str {
@@ -96,6 +97,20 @@ fn groups(page: &Page, room: Room) -> Vec<El> {
     if !mine.is_empty() {
         let count = mine.len();
         groups.push(group("installed", said.installed, Some(count), mine.into_iter().map(|one| installed(page, one)).collect(), room, page.theme));
+    }
+    let agent = |from: &str| {
+        let own = page.preferences.agents.iter().flatten().any(|added| added.id == from);
+        catalog_agent(from).filter(|_| !own).map_or_else(|| agent_name(from, page.preferences), |known| known.name.clone())
+    };
+    let found: Vec<El> = page
+        .state
+        .into_iter()
+        .flat_map(|state| &state.found)
+        .filter(|each| matches_tool(query, &[&each.name, &agent(&each.from)]))
+        .map(|each| found_tile(page, each, &agent(&each.from)))
+        .collect();
+    if !found.is_empty() {
+        groups.push(group("found", said.found, Some(found.len()), found, room, page.theme));
     }
     for each in TOOL_CATEGORIES {
         let tiles: Vec<El> = others.iter().filter(|tool| tool.category == each).map(|tool| offered(page, tool)).collect();
@@ -142,10 +157,32 @@ fn tile(page: &Page, key: &str, name: &str, line: &str, logo: El, state: El) -> 
     row().min_w(0.0).padding(10.0).gap(12.0).items_center().hover_group().role("listitem").child(cover).child(logo).child(both).child(state)
 }
 
+/// A server one agent alone has, and what gives it to all of them.
+fn found_tile(page: &Page, found: &FoundServer, agent: &str) -> El {
+    let c = &page.theme.colors;
+    let said = &words().tools;
+    let logo = tool_logo(found.tool.as_deref().or(found.logo.as_deref()), found.kind == ToolServerKind::Local, Tile::Normal, page.theme);
+    let (from, name) = (found.from.clone(), found.name.clone());
+    let give = Button::new(format!("found-{name}-give"), said.give).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
+        tell(app, &ClientMessage::ImportServer { from: from.clone(), name: name.clone() }, tx);
+    });
+    let words = |words: &str, font: TextStyle, color: Color| text(words.to_owned()).font(font).color(color).truncate().w_full();
+    let both = col().grow(1.0).min_w(0.0).gap(2.0).child(words(&found.name, TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM), c.text));
+    let both = both.child(words(&(said.found_in)(agent), sizes::SMALL, c.text_muted));
+    row()
+        .min_w(0.0)
+        .padding(10.0)
+        .gap(12.0)
+        .items_center()
+        .role("listitem")
+        .child(logo)
+        .child(both)
+        .child(give.build(page.theme).label((said.give_named)(&found.name)).shrink_by(0.0))
+}
+
 fn installed(page: &Page, one: &ShownTool) -> El {
     let said = &words().tools;
-    let local = one.server.is_some_and(|server| server.kind == snowkite_core::protocol::ToolKind::Local);
-    let line = one.tool.map_or(if local { said.own_local } else { said.own_remote }, |tool| in_language(&tool.line));
+    let line = one.tool.map_or(if is_local(one) { said.own_local } else { said.own_remote }, |tool| in_language(&tool.line));
     let summary = page.summary(one);
     let state = if summary == ToolSummary::SignedOut {
         let name = if is_github(one.tool) { said.finish } else { said.connect };

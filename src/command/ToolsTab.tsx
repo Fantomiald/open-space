@@ -1,8 +1,10 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { addedAgent } from '../../shared/providers.ts';
 import type { AccountInfo, WorkerCli } from '../../shared/protocol.ts';
 import { agentRunner, type CatalogTool, connectedSummary, summaryOf, TOOL_CATEGORIES, type ToolRunner, type ToolSummary } from '../../shared/tools.ts';
 import { language, t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
+import { catalogAgent } from '../state/agent-catalog.ts';
 import { agentName } from '../state/agent-name.ts';
 import { accountsWith, githubState, isGithub, matchesTool, opensFor, shownLogo, type ShownTool, shownTools, toolName } from '../state/tools.ts';
 import { AccountBadge, accountName, useReadyAgents } from './Accounts.tsx';
@@ -64,6 +66,9 @@ export function ToolsTab({ query, onQuery, open, onOpen, onAdd }: { query: strin
   const words = t.addons.tools;
   const wordsOf = (tool: CatalogTool) => [tool.name[language], tool.line[language], words.categories[tool.category]];
   const mine = installed.filter((each) => matchesTool(query, each.tool ? [...wordsOf(each.tool), each.server?.name ?? '', ...(each.connected?.connections.map(({ label }) => label) ?? [])] : [toolName(each), words.own]));
+  const preferences = useSessions((s) => s.preferences);
+  const holder = (from: WorkerCli | 'claude') => (from !== 'claude' && !addedAgent(preferences, from) && catalogAgent(from)?.name) || agentName(from, preferences);
+  const found = (state?.found ?? []).filter((each) => matchesTool(query, [each.name, holder(each.from)]));
   const others = offered.filter((tool) => matchesTool(query, wordsOf(tool)));
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -91,7 +96,7 @@ export function ToolsTab({ query, onQuery, open, onOpen, onAdd }: { query: strin
       {mine.length > 0 && (
         <Group title={words.installed} count={mine.length}>
           {mine.map((each) => (
-            <Tile key={each.key} name={toolName(each)} line={each.tool?.line[language] ?? (each.server?.kind === 'local' ? words.ownLocal : words.ownRemote)} logo={<ToolLogo logo={shownLogo(each, logos)} local={each.server?.kind === 'local'} />} open={open === each.key} onOpen={() => onOpen(each.key)}>
+            <Tile key={each.key} name={toolName(each)} line={each.tool?.line[language] ?? (isLocal(each) ? words.ownLocal : words.ownRemote)} logo={<ToolLogo logo={shownLogo(each, logos)} local={isLocal(each)} />} open={open === each.key} onOpen={() => onOpen(each.key)}>
               <State summary={summary(each)} github={isGithub(each.tool)} onAct={() => {
                 const { server, connected } = each;
                 if (connected?.connections.length === 1) connect(connected.connections[0].id, 'login');
@@ -99,6 +104,17 @@ export function ToolsTab({ query, onQuery, open, onOpen, onAdd }: { query: strin
                 onOpen(each.key);
               }} />
             </Tile>
+          ))}
+        </Group>
+      )}
+      {found.length > 0 && (
+        <Group title={words.found} count={found.length}>
+          {found.map((each) => (
+            <li key={each.name} className="cp-tool">
+              <ToolLogo logo={each.tool ?? each.logo ?? null} local={each.kind === 'local'} />
+              <span className="cp-tool__text"><strong title={each.name}>{each.name}</strong><small>{words.foundIn(holder(each.from))}</small></span>
+              <button type="button" className="cp-button" aria-label={words.giveNamed(each.name)} onClick={() => useSessions.getState().send({ t: 'importServer', from: each.from, name: each.name })}>{words.give}</button>
+            </li>
           ))}
         </Group>
       )}
@@ -116,7 +132,7 @@ export function ToolsTab({ query, onQuery, open, onOpen, onAdd }: { query: strin
           </Group>
         );
       })}
-      {!mine.length && !others.length && (
+      {!mine.length && !others.length && !found.length && (
         <EmptyState icon={<McpIcon />} title={words.none(query.trim())} text={words.noneText}>
           <button type="button" className="cp-button" onClick={onAdd}><PlusIcon />{t.addons.server.title}</button>
         </EmptyState>
@@ -124,6 +140,8 @@ export function ToolsTab({ query, onQuery, open, onOpen, onAdd }: { query: strin
     </>
   );
 }
+
+export const isLocal = ({ server, connected }: ShownTool) => server?.kind === 'local' || !!connected?.connections.some((each) => each.way === 'command');
 
 function Group({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
   return (

@@ -17,6 +17,21 @@ pub struct Log {
     loaded: bool,
     /// a part is missing and was asked for: the answer holds what comes live meanwhile
     asked: bool,
+    earlier: Earlier,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum EarlierState {
+    #[default]
+    Idle,
+    Loading,
+    Exhausted,
+}
+
+#[derive(Debug, Default)]
+struct Earlier {
+    state: EarlierState,
+    count: usize,
 }
 
 /// What a live event was to a log.
@@ -45,9 +60,33 @@ impl Log {
         self.loaded
     }
 
+    pub fn earlier(&self) -> Option<EarlierState> {
+        let hidden = self.events.first().is_some_and(|first| first.seq > 1);
+        (self.loaded && hidden && self.earlier.state != EarlierState::Exhausted).then_some(self.earlier.state)
+    }
+
+    pub(super) fn ask_earlier(&mut self) -> Option<u64> {
+        self.earlier().filter(|state| *state == EarlierState::Idle)?;
+        self.earlier.state = EarlierState::Loading;
+        self.events.first().map(|first| first.seq)
+    }
+
+    pub(super) fn put_before(&mut self, incoming: &[Logged]) {
+        let first = self.events.first().map_or(1, |first| first.seq);
+        let mut older: Vec<Logged> = incoming.iter().filter(|logged| logged.seq < first).cloned().collect();
+        older.sort_by_key(|logged| logged.seq);
+        self.earlier.count += older.len();
+        self.earlier.state = if older.is_empty() { EarlierState::Exhausted } else { EarlierState::Idle };
+        older.append(&mut self.events);
+        self.events = older;
+    }
+
     /// An answer is on its way, or no longer is (the connection went with it).
     pub(super) fn wait(&mut self, asked: bool) {
         self.asked = asked;
+        if !asked && self.earlier.state == EarlierState::Loading {
+            self.earlier.state = EarlierState::Idle;
+        }
     }
 
     /// The answer of the server: the events the log does not have yet, in order.
@@ -58,6 +97,9 @@ impl Log {
         self.events.append(&mut fresh);
         self.bound();
         (self.loaded, self.asked) = (true, false);
+        if self.earlier.state == EarlierState::Loading {
+            self.earlier.state = EarlierState::Exhausted;
+        }
     }
 
     /// A live event: added if it is the next one. A gap is told once, until the answer comes.
@@ -79,7 +121,7 @@ impl Log {
     }
 
     fn bound(&mut self) {
-        let over = self.events.len().saturating_sub(CLIENT_LOG_LIMIT);
+        let over = self.events.len().saturating_sub(CLIENT_LOG_LIMIT + self.earlier.count);
         self.events.drain(..over);
     }
 }

@@ -64,6 +64,8 @@ const TABLES: &[&str] = &[
     "providerOptions",
     "providerSeen",
     "browsers",
+    "conversations",
+    "seen",
     "computers",
     "roles",
     "scopes",
@@ -392,6 +394,8 @@ fn a_key_is_never_shown() {
                 "replaceKey",
                 "addApiAccount",
                 "updateApiAccount",
+                "agentAccountKey",
+                "addCommand",
                 "teamSecrets",
                 "triggerKeys",
                 "saveMessenger",
@@ -589,6 +593,7 @@ fn what_main_added_to_the_settings_reads_and_writes_back() {
         "keepCheckpoints": false, "resumeWork": false, "modSort": "name", "railHidden": ["tools"], "hiddenServers": { "": ["linear"] },
         "toolUses": { "agent:codex": { "linear": "off" } }, "toolLogos": { "mine": "data:image/png;base64,AA==" },
         "shortcuts": { "nextWaiting": "Mod+j", "lastTab": "" },
+        "wallpaper": "halo", "wallpapers": [{ "id": "0123456789abcdef.png", "name": "Sea" }], "wallpaperVersion": "dark", "panelOpacity": 60,
     }));
 }
 

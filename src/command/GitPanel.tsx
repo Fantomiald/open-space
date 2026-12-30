@@ -12,7 +12,7 @@ import { useSessions } from '../state/sessions.ts';
 import { gitSummary } from '../state/pending.ts';
 import { usePendingLater } from '../state/pending-later.ts';
 import { GitCode, PendingComments, useSourceFiles } from './GitCode.tsx';
-import { ChoiceMenu, ConfirmButton, FileCounts, FilePath, Fold, MainAction, MainPair, Notice, StateRow, Tick, toastFailure, type Choice } from './GitParts.tsx';
+import { ChoiceMenu, FileCounts, FilePath, Fold, MainAction, MainPair, Notice, StateRow, Tick, toastFailure, type Choice } from './GitParts.tsx';
 import { CreatePullRequest, Ended, Feedback, Merge, OtherPullRequest, PullRequestStep, usePullRequest } from './GitPullRequest.tsx';
 import { AutopilotSwitch, Foot, GitFootContext, LiveLog, statusWords, Timeline, useAutopilot, type AutopilotControl } from './GitSteps.tsx';
 import { BranchIcon, ChevronDownIcon, CommitIcon, DownloadIcon, PlanIcon, RefreshIcon, SparklesIcon, TuneIcon, UndoIcon } from './Icons.tsx';
@@ -21,6 +21,7 @@ import { AwayNote, useReach } from './MachineBadge.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { Segmented } from './Segmented.tsx';
 import { useCan, useCanSet } from './useCan.ts';
+import { SureButton } from './Sure.tsx';
 
 const FEW = 6;
 const WATCHED: ReadonlySet<GitStatus['kind']> = new Set(['nothing', 'checking', 'waiting', 'elsewhere', 'ready', 'reading']);
@@ -265,7 +266,7 @@ export function FileList({ session, root, files, source, ticks = false }: { sess
           {canAct && <Tick checked={isTicked(ticked, root, file)} disabled={file.status === 'conflict'} label={words.tick(file.path)} onChange={(on) => tick(session.id, pathKey(root, file.path), on)} />}
           <button type="button" className="cp-git-file__open" aria-label={words.openFile(file.path)} onClick={() => openFile(session.id, { root, path: file.path, source })}><FilePath path={file.path} />{file.by && <span className="cp-git__who" title={words.by(file.by)}>{file.by}</span>}</button>
           <FileCounts file={file} />
-          {canAct && file.status !== 'conflict' && <ConfirmButton className="cp-icon-button cp-git-file__undo" label={words.discard} confirm={words.discardAgain} onConfirm={() => { void discard(file); }}><UndoIcon /></ConfirmButton>}
+          {canAct && file.status !== 'conflict' && <SureButton bare small tone="quiet" className="cp-git-file__undo" icon={<UndoIcon />} label={words.discard} ask={{ title: t.common.sure.restore(file.path.split('/').at(-1) ?? file.path), said: t.common.sure.restoreText, yes: t.common.sure.restoreYes, act: () => { void discard(file); } }} />}
         </li>
       ))}
       {files.length > FEW + 1 && <li><button type="button" className="cp-git__see" aria-expanded={all} onClick={() => setAll(!all)}>{all ? words.seeLess : words.seeOthers(files.length - FEW)}</button></li>}

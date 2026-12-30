@@ -301,18 +301,9 @@ fn offline_text(machine: &Machine) -> Option<String> {
 fn cache_and_machines(desk: &Desk, _: &mut Cx<Desk>) -> El {
     let theme = &desk.theme;
     let preferences = desk.preferences.as_ref();
-    let band = cache_band(
-        "cache",
-        &desk.session,
-        desk.now,
-        preferences,
-        desk.cache_open,
-        theme,
-        |_| "00:00".to_owned(),
-        |desk: &mut Desk, open, _| {
-            desk.cache_open = open;
-        },
-    );
+    let band = cache_band("cache", &desk.session, desk.now, preferences, desk.cache_open, theme, |desk: &mut Desk, open, _| {
+        desk.cache_open = open;
+    });
     col()
         .w_full()
         .h_full()
@@ -335,37 +326,35 @@ fn a_live_cache_dot_says_the_time_left_and_the_band_opens_its_details() {
     bench.heard("image", &expected);
     let words = &t().session.cache;
     let cost = |usd: f64| cache_cost_text(usd, view.warm, &prefs.cost_style);
-    let next = format!("{} {}", (words.next)(&cost(view.warm)), (words.cold)(&cost(view.cold)));
-    let line = [
-        (words.left)(&format::countdown(view.remaining_ms as i64)),
-        (words.read)(&(t().common.percent)(snowkite_core::rules::js::round(view.hit * 100.0))),
-        (words.context)(&format::tokens(labels::locale(), view.context)),
-        next,
-    ]
-    .join(" · ");
+    let left = (words.left)(&format::duration(&labels::Words, view.remaining_ms as i64));
+    let line = format!("{left}, {} {}", words.next, cost(view.warm));
+    let cold = cost(view.cold);
     let button = bench.keyed("cache-line");
     assert_eq!(button["name"].as_str(), Some(line.as_str()));
     assert_eq!(button["description"].as_str(), Some(words.details));
     assert!(bench.find("cache-details").is_none());
     bench.click("cache-line");
     assert!(bench.rt.state.cache_open);
-    assert!(bench.named(t().session.cache.recent));
-    assert!(bench.named(t().session.cache.columns.at));
+    for said in [words.facts.hit, words.facts.size, words.facts.after, &cold] {
+        assert!(bench.named(said), "{said}");
+    }
     bench.click("cache-line");
     assert!(!bench.rt.state.cache_open);
     assert!(bench.find("cache-details").is_none());
 }
 
 #[test]
-fn the_details_of_the_cache_are_a_tight_table_with_its_numbers_on_the_right() {
+fn a_cache_that_ends_soon_says_what_a_message_costs_before_and_after() {
     let mut desk = cache_desk(false, false);
-    desk.cache_open = true;
+    desk.now = 55.0 * 60_000.0;
     let bench = Bench::of(desk, cache_and_machines);
-    let [_, _, _, height] = bench.element("cache-table").rect;
-    assert!(height <= 48.0, "a line of titles and one request, 22 points each: {height}");
-    let (title, number) = (bench.element("cache-title-1").rect, bench.element("cache-cell-0-1").rect);
-    assert!((title[0] + title[2] - number[0] - number[2]).abs() < 0.5, "{title:?} {number:?}");
-    assert!(bench.element("cache-line").rect[3] <= 22.5, "one line of 22 points");
+    let desk = &bench.rt.state;
+    let prefs = CachePrefs::of(desk.preferences.as_ref());
+    let view = cache_view(desk.session.cache.as_ref(), desk.now, &prefs).expect("a view");
+    let [warm, cold] = [view.warm, view.cold].map(|usd| cache_cost_text(usd, view.warm, &prefs.cost_style));
+    let words = &t().session.cache;
+    let left = (words.left)(&format::duration(&labels::Words, 5 * 60_000));
+    assert_eq!(bench.keyed("cache-line")["name"].as_str(), Some(format!("{left}, {warm}, {} {cold}", words.later).as_str()));
 }
 
 #[test]
@@ -376,13 +365,13 @@ fn an_expired_costly_cache_is_amber_and_an_expired_cheap_dot_is_absent() {
     let view = cache_view(desk.session.cache.as_ref(), desk.now, &prefs).expect("a view");
     let cost = cache_cost_text(view.cold, view.warm, &prefs.cost_style);
     bench.heard("image", &(t().session.cache.dot_expired)(&cost));
-    let warning = (t().session.cache.rewrite)(&format::tokens(labels::locale(), view.context), &cost);
+    let warning = format!("{}, {} {cost}", t().session.cache.expired, t().session.cache.next);
     assert_eq!(bench.keyed("cache-line")["name"].as_str(), Some(warning.as_str()));
 
     let cheap = cache_desk(true, true);
     assert!(cache_dot("cheap", &cheap.session, cheap.now, cheap.preferences.as_ref(), &cheap.theme).is_none());
     assert!(
-        cache_band("cheap-band", &cheap.session, cheap.now, cheap.preferences.as_ref(), false, &cheap.theme, |_| "00:00".to_owned(), |_: &mut Desk, _, _| {}).is_some(),
+        cache_band("cheap-band", &cheap.session, cheap.now, cheap.preferences.as_ref(), false, &cheap.theme, |_: &mut Desk, _, _| {}).is_some(),
         "the band still explains the expired cache"
     );
 }
@@ -392,7 +381,7 @@ fn a_cache_mark_is_absent_when_the_timer_is_off() {
     let mut desk = cache_desk(false, false);
     desk.preferences.as_mut().expect("preferences").cache_timer = Some(false);
     assert!(cache_dot("off", &desk.session, desk.now, desk.preferences.as_ref(), &desk.theme).is_none());
-    assert!(cache_band("off-band", &desk.session, desk.now, desk.preferences.as_ref(), false, &desk.theme, |_| "00:00".to_owned(), |_: &mut Desk, _, _| {}).is_none());
+    assert!(cache_band("off-band", &desk.session, desk.now, desk.preferences.as_ref(), false, &desk.theme, |_: &mut Desk, _, _| {}).is_none());
 }
 
 #[test]
@@ -598,9 +587,9 @@ fn meters(desk: &Desk, cx: &mut Cx<Desk>) -> El {
             .h_full()
             .gap(8.0)
             .items_start()
-            .child(account_meter("account-none", "Five hours", None, None, false, theme))
-            .child(account_meter("account-mid", "Five hours", Some(70.0), None, true, theme))
-            .child(account_meter("account-high", "Week", Some(90.0), Some("limit reached"), true, theme))
+            .child(account_meter("account-none", "Five hours", None, None, theme))
+            .child(account_meter("account-mid", "Five hours", Some(70.0), None, theme))
+            .child(account_meter("account-high", "Week", Some(90.0), Some("limit reached"), theme))
             .child(quota_ring("ring", "five_hour", 0.937, None, theme))
             .children(quota),
         layer,

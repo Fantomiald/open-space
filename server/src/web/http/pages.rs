@@ -9,6 +9,7 @@ use hyper::{Response, StatusCode};
 use serde_json::json;
 use shared::accounts::browser::{MANIFEST, SERVICE_WORKER};
 use shared::accounts::mods::PHONE_MODS_PORT;
+use shared::accounts::proof::{PROOF_HEADER, is_nonce};
 use shared::lists::dictation::speech_rate;
 
 use super::mobile_updates::{latest_update, manifest_answer, open_asset};
@@ -18,8 +19,9 @@ use crate::dictation::HearError;
 use crate::files::guard::attachments::{is_attachment_name, read_bundle};
 use crate::files::guard::paths::resolve_inside;
 use crate::files::guard::uploads::{MAX_UPLOAD_BYTES, save_upload, upload_path};
+use crate::files::guard::wallpapers::{MAX_WALLPAPER_BYTES, save_wallpaper, wallpaper_path};
 use crate::messengers::telegram::voice::VoiceError;
-use crate::web::security::{CLEARED_SESSION_COOKIE, HostKind, Principal, has_session_cookie, secrets_match, session_cookie, via_of};
+use crate::web::security::{CLEARED_SESSION_COOKIE, HostKind, Principal, has_session_cookie, proof, secrets_match, session_cookie, via_of};
 
 const MAX_RECORDING_BYTES: usize = 25 * 1024 * 1024;
 
@@ -56,6 +58,15 @@ impl Server {
         reply::set(&mut response, CACHE_CONTROL, "no-store");
         reply::set(&mut response, REFERRER_POLICY, "no-referrer");
         response
+    }
+
+    pub(super) fn proof(&self, call: &Call) -> Response<Body> {
+        if self.host_kind(call) != Some(HostKind::Local) {
+            return reply::empty(StatusCode::NOT_FOUND);
+        }
+        let Some(nonce) = call.query("nonce").filter(|nonce| call.method() == "GET" && is_nonce(nonce)) else { return reply::empty(StatusCode::BAD_REQUEST) };
+        let proof = self.policy(|policy| proof(&policy.secret, &nonce, call.ends.client, call.ends.server));
+        reply::headers(reply::empty(StatusCode::NO_CONTENT), &[(HeaderName::from_static(PROOF_HEADER), &proof), (CACHE_CONTROL, "no-store")])
     }
 
     /// A file the user sends with a message (POST, the file as the body, its name in ?name=): kept in uploads/, answered
@@ -180,6 +191,36 @@ impl Server {
         let name = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
         let answer = upload_answer(&name, call.query("download").is_some());
         Ok(if answer.ranged { served::ranges(&file, call.header(RANGE).as_deref(), answer.headers).await? } else { served::file(&file, answer.headers).await? })
+    }
+
+    /// POST /wallpapers: a picture to show behind Snowkite, from this computer or a phone with full access. The settings
+    /// name it next.
+    pub(super) async fn add_wallpaper(&self, call: &mut Call) -> Handled {
+        if call.method() != "POST" {
+            return Ok(reply::headers(reply::empty(StatusCode::METHOD_NOT_ALLOWED), &[(ALLOW, "POST")]));
+        }
+        let trusted = self.principal(call).is_some_and(|caller| match caller {
+            Principal::Master => true,
+            Principal::Device { .. } => !self.is_computer(&caller) && self.permissions().is_some_and(|permissions| permissions.full),
+        });
+        if !self.origin_allowed(call) || !trusted {
+            return Ok(reply::empty(StatusCode::FORBIDDEN));
+        }
+        if call.declared().is_none_or(|declared| declared > MAX_WALLPAPER_BYTES as u64) {
+            return Ok(reply::empty(StatusCode::PAYLOAD_TOO_LARGE));
+        }
+        let bytes = call.read(MAX_WALLPAPER_BYTES).await?;
+        let folder = self.options.wallpapers_dir.clone();
+        let id = tokio::task::spawn_blocking(move || save_wallpaper(&folder, &bytes)).await.map_err(std::io::Error::other)??;
+        Ok(id.map_or_else(|| reply::empty(StatusCode::UNSUPPORTED_MEDIA_TYPE), |id| reply::json(StatusCode::OK, &json!({ "id": id }))))
+    }
+
+    /// /wallpapers/<id>: named by its content, so cached for good.
+    pub(super) async fn wallpaper(&self, call: &Call) -> Handled {
+        let Some(caller) = self.principal(call) else { return Ok(reply::empty(StatusCode::UNAUTHORIZED)) };
+        let id = &call.url().path()["/wallpapers/".len()..];
+        let Some(file) = wallpaper_path(&self.options.wallpapers_dir, id).filter(|_| !self.is_computer(&caller)) else { return not_found() };
+        Ok(served::file(&file, vec![(CACHE_CONTROL, served::IMMUTABLE.to_owned())]).await?)
     }
 
     /// /files/<session>/<path>: a picture, a PDF, a video or a sound of a session's folder, previewed by its explorer.

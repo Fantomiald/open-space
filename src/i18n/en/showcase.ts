@@ -11,14 +11,15 @@ export const showcase: Dictionary['showcase'] = {
     close: 'Close',
     reopen: 'See what’s new',
     releases: {
-      '3.0': {
-        title: 'Snowkite, rebuilt in Rust',
+      '3.2': {
+        title: 'Snowkite, your way',
         items: {
-          native: { title: 'The app rewritten in Rust', text: 'Atrium becomes Snowkite, and the app is rewritten: it takes two to three times less memory and no longer freezes. Your sessions, settings and keys come with you.' },
-          dictation: { title: 'Dictation on your computer', text: 'Speak in a message, a new session or an answer: the text is written as you talk, and your voice stays with you. ⌘D, or Ctrl+D, starts it.' },
-          list: { title: 'Answer from the list', text: 'Hover a session that has a question or needs your permission, and answer without opening it. Each row says where it is at.' },
-          prompts: { title: 'Your saved prompts', text: 'Type / then their name in a message. They work with every agent.' },
-          settings: { title: 'Clearer settings', text: 'Every page is redone, and About updates all your agents.' },
+          look: { title: 'A wallpaper behind the app', text: 'Put a picture behind your sessions: one of the five that come with it, or your own. The text stays easy to read, and a VS Code theme is imported in one click.' },
+          banner: { title: 'A banner of your own', text: 'Say what you want to see in it, and an agent makes it. Then change it with a sentence.' },
+          place: { title: 'On your files, or apart', text: 'One button says where the session works. A separate copy starts from a branch, a pull request or an issue.' },
+          steer: { title: 'Talk to Claude without stopping it', text: 'It reads your message at its next step and goes on. When you deny a request, tell it why.' },
+          resume: { title: 'Go on with what you started elsewhere', text: 'Claude Code and Codex conversations started in a terminal open here, from all your folders.' },
+          accounts: { title: 'Several accounts for each agent', text: 'Codex, Kimi, Grok, Gemini and Copilot can have several, like Claude.' },
         },
       },
     },

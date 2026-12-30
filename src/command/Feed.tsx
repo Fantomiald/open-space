@@ -6,6 +6,9 @@ import { useNow } from '../lib/useNow.ts';
 import { AgentIcon, ChevronDownIcon, CompactIcon, FailedIcon, FileTextIcon, GlobeIcon, McpIcon, NewFileIcon, PauseIcon, PeerIcon, PencilIcon, PlanIcon, QuestionIcon, ReadyIcon, RevealIcon, SearchIcon, SendIcon, StartingIcon, TerminalIcon, ToolIcon } from './Icons.tsx';
 import type { Viewed } from './Viewer.tsx';
 import { Prose } from './Prose.tsx';
+import { ElementCard } from './ElementCard.tsx';
+import { apart } from '../state/elements.ts';
+import { fileUrl } from '../state/machines.ts';
 import { MessageButtons, type ThreadMessages, TurnButtons } from './MessageLayer.tsx';
 import { lastTurnOf } from '../state/message-points.ts';
 import { ForkedLine, RewoundLine } from './RewindDialog.tsx';
@@ -121,15 +124,30 @@ const Item = memo(function Item({ item, sessionId, speaker, last, openAgent, onV
       return item.call.diff ? <DiffBlock diff={item.call.diff} /> : null;
     case 'action':
       return <ActionBlock call={item.call} sessionId={sessionId} onView={onView} />;
-    case 'user':
+    case 'user': {
+      const { elements, words } = apart(item.text);
+      const others = item.images.filter((_, at) => !elements.some(({ picture }) => picture === at));
       return (
         <li className="cp-feed__item" data-kind="user" {...mark}>
           <span className="cp-feed__who">{t.session.feed.you}<Stamp at={item.at} /></span>
-          <UserFiles images={item.images} files={item.files} sessionId={sessionId} onView={onView} />
+          <UserFiles images={others} files={item.files} sessionId={sessionId} onView={onView} />
           <MessageButtons id={item.id} />
-          {item.text && <Prose className="cp-feed__text" text={item.text} paths />}
+          {elements.length > 0
+            ? (
+              <div className="cp-feed__text">
+                <ul className="cp-quotes" aria-label={t.session.message.element}>
+                  {elements.map(({ label, picture }) => {
+                    const name = picture === undefined ? undefined : item.images[picture];
+                    return <ElementCard key={`${label} ${name}`} label={label} src={name && fileUrl(sessionId, `/attachments/${name}`)} onView={onView} />;
+                  })}
+                </ul>
+                {words && <Prose className="" text={words} paths />}
+              </div>
+            )
+            : words && <Prose className="cp-feed__text" text={words} paths />}
         </li>
       );
+    }
     case 'assistant':
       return (
         <li className="cp-feed__item" data-kind="assistant" data-named={item.author ? 'true' : undefined} {...mark}>
@@ -154,6 +172,7 @@ const Item = memo(function Item({ item, sessionId, speaker, last, openAgent, onV
             {item.detail && <code className="cp-act__target">{item.detail}</code>}
             <span className="cp-act__result cp-feed__flag">{(item.question ? t.session.feed.questionStatus : t.session.feed.permissionStatus)[item.status]}</span>
           </div>
+          {item.reason && <p className="cp-feed__reason">{item.reason}</p>}
         </li>
       );
     case 'peer':
@@ -246,6 +265,8 @@ function PeerMessage({ item, speaker, mark }: { item: FeedItem & { kind: 'peer' 
   );
 }
 
+const SHOWN_AT_ONCE = 300;
+
 /** What the pill counts as new while the user reads higher up: what was said or asked, not the tool calls. */
 const UNREAD_KINDS: ReadonlySet<ThreadEntry['kind']> = new Set(['assistant', 'peer', 'permission', 'subagent', 'pictures', 'notice', 'files', 'artifact', 'branch']);
 const isNews = (entry: ThreadEntry) => UNREAD_KINDS.has(entry.kind);
@@ -265,6 +286,7 @@ function Working({ items, speaker, sessionId }: { items: readonly FeedItem[]; sp
   const now = useNow(1000);
   const words = t.session.feed;
   const compacting = useSessions((s) => s.sessions[sessionId]?.compacting);
+  const busySince = useSessions((s) => s.sessions[sessionId]?.busySince);
   if (compacting) {
     return (
       <li className="cp-feed__item" data-kind="typing">
@@ -273,7 +295,7 @@ function Working({ items, speaker, sessionId }: { items: readonly FeedItem[]; sp
       </li>
     );
   }
-  const turn = currentTurn(items);
+  const turn = currentTurn(items, busySince);
   const phase = turnPhase(items);
   const doing = phase === 'thinking' ? words.phases.thinking : phase.tool;
   return (
@@ -308,6 +330,16 @@ export function Feed({ feed, sessionId, loading, speaker, working, drafts, agent
   const detailed = useSessions((s) => s.preferences.detailedActions);
   const entries = useMemo(() => threadOf(feed.items, shownAgent ? shownAgent.agentId : null, detailed), [feed.items, shownAgent, detailed]);
   const searching = useSessions((s) => s.searchOpen && s.selectedId === sessionId);
+  const [limit, setLimit] = useState(SHOWN_AT_ONCE);
+  const log = useSessions((s) => s.earlier[sessionId]);
+  const firstSeq = useSessions((s) => s.logs[sessionId]?.[0]?.seq ?? 1);
+  const loadEarlier = useSessions((s) => s.loadEarlier);
+  const hidesSome = !searching && entries.length > limit;
+  const earlier = !loading && (hidesSome || (firstSeq > 1 && !log?.none)) ? {
+    loading: log?.loading ?? false,
+    load: () => { setLimit((shown) => Math.max(shown, Math.min(shown, entries.length) + SHOWN_AT_ONCE)); if (!hidesSome) loadEarlier(sessionId); },
+  } : undefined;
+  const added = log ? entries.findIndex((entry) => entry.id >= log.from) : 0;
   const draft = drafts[shownAgent ? shownAgent.agentId : 'chef'];
   const session = useSessions((s) => s.sessions[sessionId]);
   const messages = useMemo<ThreadMessages>(() => {
@@ -320,12 +352,11 @@ export function Feed({ feed, sessionId, loading, speaker, working, drafts, agent
   const lastTurn = shownAgent ? null : lastTurnOf(feed.items);
   const empty = loading ? <FeedSkeleton label={t.session.feed.loading} /> : entries.length === 0 && !shownAgent && <p className="cp-muted">{t.session.feed.empty}</p>;
   return (
-    <ThreadScroller entries={entries} isNews={isNews} isMine={isMine} memory={inTabs ? sessionId : undefined} thread={agent} tail={working} searching={searching} label={t.session.feed.region} empty={empty} viewing={viewing} onView={setViewing} messages={messages}>
+    <ThreadScroller earlier={earlier} entries={entries} dropped={-Math.max(0, added)} isNews={isNews} isMine={isMine} memory={inTabs ? sessionId : undefined} thread={agent} tail={working} searching={searching} label={t.session.feed.region} empty={empty} viewing={viewing} onView={setViewing} messages={messages}>
       {shownAgent && (shownAgent.prompt || shownAgent.task).trim() && (
         <li className="cp-feed__item" data-kind="brief"><span className="cp-feed__who">{t.session.feed.mission}</span><p>{shownAgent.prompt || shownAgent.task}</p></li>
       )}
-      {/* the last 300 entries, all of them while searching so nothing escapes the search */}
-      {(searching ? entries : entries.slice(-300)).map((item) => <Item key={item.id} item={item} sessionId={sessionId} speaker={speaker} last={item.id === lastTurn} openAgent={setAgent} onView={setViewing} />)}
+      {(searching ? entries : entries.slice(-limit)).map((item) => <Item key={item.id} item={item} sessionId={sessionId} speaker={speaker} last={item.id === lastTurn} openAgent={setAgent} onView={setViewing} />)}
       {draft ? (
         <li className="cp-feed__item" data-kind="assistant" data-draft="true">
           <span className="cp-feed__who">{shownAgent ? shownAgent.name : speaker}</span>

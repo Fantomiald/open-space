@@ -15,6 +15,7 @@ use crate::base::json::{as_array, as_boolean};
 use crate::base::text::trim;
 use crate::i18n::st;
 use crate::mcp::server::{Caller, SessionAgent, StartOptions, ToolCall, ToolResult, failure, find_account, json_text, mode_rank, said, spawned_mode, text};
+use crate::sessions::session::Hold;
 use crate::sessions::store::conversations::is_conversation_id;
 
 /// The effort asked: none when left out or "".
@@ -242,5 +243,11 @@ pub(super) async fn switch_account(call: ToolCall<'_>) -> ToolResult {
     if !call.api.set_account(&target.id, &account.id)? {
         return Ok(failure(st().sessions.other_models));
     }
-    Ok(text(format!("switching to {}: the next message starts on it", account.label)))
+    let Some(held) = call.api.account_waits(&target.id) else { return Ok(text(format!("switching to {}: the next message starts on it", account.label))) };
+    let what = match held {
+        Hold::Subagents => "its sub-agents",
+        Hold::Background => "its background work",
+        Hold::Wakeup => "its planned wake-up",
+    };
+    Ok(text(format!("switching to {}: it waits for {what} to end, until then its messages go to the account it was on", account.label)))
 }

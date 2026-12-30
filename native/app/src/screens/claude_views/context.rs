@@ -48,7 +48,7 @@ fn chart(at: usize, theme: &Theme) -> Color {
 
 /// Sends a command that frees the context, and goes back to the conversation to see it work.
 fn run(app: &mut Snowkite, id: &str, command: &str, tx: &mut Tx) {
-    let message = ClientMessage::Send { session_id: id.to_owned(), text: command.to_owned(), images: None, files: None };
+    let message = ClientMessage::Send { session_id: id.to_owned(), text: command.to_owned(), images: None, files: None, when: None };
     if app.act(tx, |desk| desk.send(&message)) {
         leave(app, id, tx);
     }

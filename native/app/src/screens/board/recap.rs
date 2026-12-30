@@ -20,7 +20,7 @@ use snowkite_core::state::teams::triggers::{RunStatus, run_status};
 use snowkite_core::words::t;
 
 use super::dialog;
-use crate::kit::{Button, Field, Tone, digits, frames, icon_button, ring};
+use crate::kit::{Button, Field, Tone, digits, equal_cells, frames, icon_button, ring};
 use crate::screens::decoration::ground::empty_in_halo;
 use crate::screens::shared::marks::{can, pull_request_mark, status_pin};
 use crate::theme::{Theme, sizes};
@@ -205,7 +205,7 @@ fn is_held(app: &Snowkite, key: &str) -> bool {
 }
 
 fn send_text(app: &mut Snowkite, session: &str, text: &str, tx: &mut Tx) -> bool {
-    let message = ClientMessage::Send { session_id: session.to_owned(), text: text.to_owned(), images: None, files: None };
+    let message = ClientMessage::Send { session_id: session.to_owned(), text: text.to_owned(), images: None, files: None, when: None };
     app.act(tx, |desk| desk.send(&message))
 }
 
@@ -308,15 +308,16 @@ pub fn page(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
 }
 
 impl Page<'_> {
-    fn surface(&self) -> El {
+    fn surface(&self, key: &str) -> El {
         let c = &self.theme.colors;
-        col().w_full().min_w(0.0).min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.work).border(1.0, c.border)
+        let card = col().w_full().min_w(0.0).min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).border(1.0, c.border);
+        self.app.look.flat_pane(card, key, c.work)
     }
 
     fn nothing(&self, quiet: usize, cx: &mut Cx<Snowkite>) -> El {
         let words = &t().recap;
         let said = if quiet > 0 { format!("{} {}.", words.empty_text, (words.quiet)(quiet as f64)) } else { words.empty_text.to_owned() };
-        self.surface().grow(1.0).center().padding(24.0).child(empty_in_halo(self.app, "recap-none", icons::check(), words.empty, Some(&said), false, cx))
+        self.surface("recap-none").grow(1.0).center().padding(24.0).child(empty_in_halo(self.app, "recap-none", icons::check(), words.empty, Some(&said), false, cx))
     }
 
     fn cards(&self, recap: &recap::Recap, narrow: bool) -> El {
@@ -392,7 +393,7 @@ impl Page<'_> {
             let line = row().w_full().min_h(44.0).px(16.0).py(8.0).gap(10.0).items_center().border_sides([1.0, 0.0, 0.0, 0.0], c.tint_2);
             line.child(icons::sized(icons::automaton(), sizes::ICON_SM).color(c.text_muted)).child(text(foot).font(sizes::SMALL).color(c.text_muted).wrap().shrink())
         });
-        self.surface().key(format!("recap-{kind}")).child(head.child(said).children(action)).child(list).children(foot)
+        self.surface(&format!("recap-{kind}")).key(format!("recap-{kind}")).child(head.child(said).children(action)).child(list).children(foot)
     }
 
     fn time(&self, words: String) -> El {
@@ -521,9 +522,7 @@ impl Page<'_> {
         let mut lines = col().w_full().pt(12.0).gap(8.0);
         let mut options = options.into_iter().peekable();
         while options.peek().is_some() {
-            let line: Vec<El> = options.by_ref().take(across).collect();
-            let missing = across - line.len();
-            lines = lines.child(row().w_full().gap(8.0).children(line).children((0..missing).map(|_| el().flex_basis(0.0).grow(1.0))));
+            lines = lines.child(row().w_full().gap(8.0).children(equal_cells(options.by_ref(), across)));
         }
         let hint = question.hint.as_ref().filter(|hint| !hint.is_empty()).map(|hint| self.hint(hint));
         let other = self.reply(id, key, words.other_answer, words.other_answer, None, give);
@@ -542,7 +541,7 @@ impl Page<'_> {
             spans.push(Span::new(from, said.len()).size(sizes::TEXT_2XS).weight(sizes::REGULAR).color(c.text_muted));
         }
         let name = rich(said, spans).font(MEDIUM).color(c.text).wrap_anywhere().w_full().a11y_hidden();
-        let body = col().key(key.to_owned()).flex_basis(0.0).grow(1.0).min_w(0.0).px(12.0).py(10.0).gap(2.0).radius(sizes::RADIUS_MD).fill(c.node).border(1.0, c.tint_3);
+        let body = col().key(key.to_owned()).min_w(0.0).px(12.0).py(10.0).gap(2.0).radius(sizes::RADIUS_MD).fill(c.node).border(1.0, c.tint_3);
         let body = body.child(name).children((!about.is_empty()).then(|| self.said(about, sizes::SMALL.lh(sizes::TEXT_XS * 1.4), c.text_muted).a11y_hidden()));
         let body = if held { body } else { body.cursor(Cursor::Pointer).hover_fill(c.tint_2) };
         headless::Button::new(ring(body, self.theme)).label(label.to_owned()).description(about.to_owned()).disabled(held).on_press(press).build()

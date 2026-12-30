@@ -24,6 +24,8 @@ pub enum ClientMessage {
         query: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         machine: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        everywhere: bool,
     },
     Send {
         session_id: String,
@@ -32,11 +34,19 @@ pub enum ClientMessage {
         images: Option<Vec<ImageUpload>>,
         #[serde(skip_serializing_if = "Option::is_none")]
         files: Option<Vec<String>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        when: Option<SendWhen>,
     },
     Answer {
         session_id: String,
         request_id: String,
         decision: PermissionDecision,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+    },
+    ForgetAllowed {
+        session_id: String,
+        rule: String,
     },
     Reply {
         session_id: String,
@@ -117,8 +127,6 @@ pub enum ClientMessage {
     },
     SuggestRoots,
     Forges,
-    /// the pull requests and issues of every repository that wait for the user
-    Work,
     CheckSetup,
     TestNotification,
     PullRequest {
@@ -174,6 +182,11 @@ pub enum ClientMessage {
         #[serde(skip_serializing_if = "Option::is_none")]
         machine: Option<String>,
     },
+    StartPoints {
+        cwd: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        machine: Option<String>,
+    },
     Branch {
         session_id: String,
         action: BranchAction,
@@ -192,6 +205,8 @@ pub enum ClientMessage {
     Log {
         session_id: String,
         after: Num,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        before: Option<Num>,
     },
     GetLogs,
     StopLogs,
@@ -239,6 +254,13 @@ pub enum ClientMessage {
     },
     RemoveAccount {
         id: String,
+    },
+    AgentAccountKey {
+        cli: WorkerCli,
+        key: Secret,
+    },
+    RemoveAgentAccount {
+        cli: WorkerCli,
     },
     SessionAccount {
         session_id: String,
@@ -368,6 +390,12 @@ pub enum ClientMessage {
         text: String,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         background: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        banner: bool,
+    },
+    ChangeMod {
+        id: String,
+        text: String,
     },
     DeleteMod {
         id: String,
@@ -645,6 +673,23 @@ pub enum ClientMessage {
         name: String,
         /// an address of the user's, which may carry a key
         url: Secret,
+        /// the key of a server that signs nobody in, and the header it goes in: Authorization unless said
+        #[serde(skip_serializing_if = "Option::is_none")]
+        key: Option<Secret>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        header: Option<String>,
+    },
+    AddCommand {
+        name: String,
+        /// a program and its arguments, NAME=value words before it
+        command: Secret,
+    },
+    ShareProject {
+        root: String,
+    },
+    ImportServer {
+        from: String,
+        name: String,
     },
     Connection {
         id: String,
@@ -953,12 +998,6 @@ pub enum OwnMessage {
     Forges {
         forges: Vec<ForgeStatus>,
     },
-    /// `forges`: those read, or that could not be
-    WorkItems {
-        items: Vec<WorkItem>,
-        forges: Vec<Forge>,
-        failed: Vec<WorkFailure>,
-    },
     Terminals {
         choices: Vec<TerminalChoice>,
     },
@@ -1004,10 +1043,16 @@ pub enum OwnMessage {
         #[serde(skip_serializing_if = "Option::is_none")]
         query: Option<String>,
         conversations: Vec<Conversation>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        everywhere: bool,
     },
     FolderInfo {
         cwd: String,
         repo: Option<FolderRepo>,
+    },
+    StartPoints {
+        cwd: String,
+        points: StartPoints,
     },
     Branches {
         cwd: String,
@@ -1041,6 +1086,8 @@ pub enum OwnMessage {
         session_id: String,
         events: Vec<LoggedEvent>,
         truncated: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        before: Option<Num>,
     },
     Commands {
         commands: Vec<SlashCommand>,

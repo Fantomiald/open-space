@@ -7,16 +7,20 @@ use snowkite_core::state::list::list_groups::ListSort;
 use snowkite_core::words::t;
 
 use super::lines::sections;
+use super::naming::{self, Named};
 use super::{actions, agents_shown, keep, new_section, new_session, new_session_in, rest_all, send_sections, session, sort};
 use crate::screens::menus::{Item, MenuItems, list_menu_items};
+use crate::screens::pipelines::room;
 use crate::screens::shared::marks::can_set;
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::sizes;
 use crate::{Snowkite, icons};
 
-/// Everything a session can be asked; for a run, what its line can: where it is put.
+/// Everything a session can be asked; for a run, what the whole of it can.
 pub fn session_menu(app: &Snowkite, id: &str) -> MenuItems {
-    let alone = session(app, id).is_some_and(|session| session.team.is_none());
-    list_menu_items(app, id, &if alone { actions() } else { Default::default() })
+    let Some(team) = session(app, id).and_then(|session| session.team.as_ref()) else { return list_menu_items(app, id, &actions()) };
+    let run = team.run_id.clone();
+    room::list_rows(app, list_menu_items(app, id, &Default::default()), &team.run_id, move |app, tx| naming::start(app, Named::Run(run.clone()), tx))
 }
 
 pub fn list_menu(app: &Snowkite) -> MenuItems {
@@ -52,11 +56,16 @@ pub fn section_menu(app: &Snowkite, id: &str) -> MenuItems {
     let rest = act(words.rest_all, "rest", icons::rest(), |app, id, tx| rest_all(app, &format!("section:{id}"), tx));
     menu = menu.item(rest.help(words.rest_all_title).disabled(count == 0));
     if edits {
-        let remove = act(words.remove_section, "remove", icons::remove(), |app, id, tx| {
-            let current = sections(app);
-            send_sections(app, &current, remove_section(&current, id), tx);
-        });
-        menu = menu.item(remove.help(words.remove_section_title).danger(true));
+        let gone = id.to_owned();
+        let remove = {
+            let asks = &t().common.sure;
+            let ask = Ask::new((asks.delete)(&current.sections[at].name), asks.delete_yes).said(words.remove_section_title);
+            sure::row("section-remove", words.remove_section, ask, move |app, tx| {
+                let current = sections(app);
+                send_sections(app, &current, remove_section(&current, &gone), tx);
+            })
+        };
+        menu = menu.item(remove);
     }
     menu
 }

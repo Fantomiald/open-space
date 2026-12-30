@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "icon": "pull-request",
+  "width": 1180,
+  "height": 680,
+  "refresh": 300,
+  "connection": "github",
+  "name": { "fr": "GitHub", "en": "GitHub" },
+  "description": {
+    "fr": "Les PR à relire, les tiennes et tes issues, tous dépôts confondus",
+    "en": "The PRs to review, your own and your issues, across every repository"
+  }
+}

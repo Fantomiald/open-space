@@ -10,7 +10,9 @@ import { useTerminals } from '../state/terminals.ts';
 import { IS_MAC, IS_WINDOWS } from '../lib/platform.ts';
 import { INBOUND_POLICIES, WORKFLOW_SIZES, type ClaudeSettings, type ClaudeSwitch } from '../../shared/claude-settings.ts';
 import { BannerPicker } from './BannerPicker.tsx';
+import { BannerStudio } from './BannerStudio.tsx';
 import { StylePicker } from './StylePicker.tsx';
+import { PanelOpacityRow, useWallpaperPreview, WallpaperRow, WallpaperVersionRow } from './Wallpaper.tsx';
 import { BANNER_PLACES, CLEAN_WORKTREES_DAYS, GIT_MODELS, isBranchPrefix, isWorktreesFolder, MAX_BRANCH_PREFIX, SEND_KEYS, THREAD_SIZES, THREAD_WIDTHS } from '../../shared/app-preferences.ts';
 import { worktreeNames } from '../../shared/worktrees.ts';
 import { ACCOUNTS_BROWSERS, CACHE_COST_LIMITS, CACHE_COST_STYLES, CACHE_LEADS, CACHE_TTL_CHOICES, EFFORTS, SESSION_LAYOUTS, QUIET_TABS_DAYS, THREAD_FONTS, IDLE_COMPACT_MINUTES, ISOLATE_MODES, PERMISSION_MODES, RUN_PERMISSION_MINUTES, TIME_FORMATS, GIT_STYLES, workerKey, workerModelKey, type Preferences } from '../../shared/protocol.ts';
@@ -29,6 +31,7 @@ import { AccountsPanel } from './Accounts.tsx';
 import { AppUpdateAction } from './AppUpdateAction.tsx';
 import { BUILT_IN_CLIS } from '../../shared/providers.ts';
 import { AccountDialog } from './AccountDialog.tsx';
+import { NoticeBand } from './Notices.tsx';
 import { FoldersPicker, LANGUAGE_NAMES } from './PreferenceFields.tsx';
 import { SaveNote } from './SaveNote.tsx';
 import { Shortcuts } from './Shortcuts.tsx';
@@ -49,9 +52,8 @@ import { NO_RULES } from '../../shared/tag-rules.ts';
 import { markStarred } from './StarPrompt.tsx';
 import { IntroReplay } from './Intro.tsx';
 import { SavedTags } from './SavedTags.tsx';
-import { Snippets } from './Snippets.tsx';
 import { ProjectScripts } from './ProjectScripts.tsx';
-import { AboutHero, AboutPrograms, AgentsCheckup, CheckAgain, ToolsCheckup } from './Checkup.tsx';
+import { AboutHero, AboutMore, AboutPrograms, AgentsCheckup, ToolsCheckup } from './Checkup.tsx';
 import { MERGE_METHODS } from '../../shared/git.ts';
 import { TAG_FALLBACKS } from '../../shared/tags.ts';
 
@@ -64,7 +66,7 @@ const CACHE_ROWS: ReadonlySet<SettingRow> = new Set(['cacheTtl', 'cacheLead', 'c
 const WORKFLOW_ROWS: ReadonlySet<SettingRow> = new Set(['ultracodeKeyword', 'workflowSize']);
 
 const SECTION_ICONS: Record<SettingsSection, () => ReactNode> = {
-  worktrees: FolderOpenIcon, browser: GlobeIcon, snippets: NotesIcon,
+  worktrees: FolderOpenIcon, browser: GlobeIcon,
   general: SettingsIcon, sessions: TuneIcon, tags: LayersIcon, git: BranchIcon, claude: TerminalIcon, accounts: ItsMeIcon, folders: FolderIcon, office: PaletteIcon, connections: AutomatonIcon, devices: PhoneIcon, keys: KeyIcon, usage: ChartIcon, shortcuts: KeyboardIcon, logs: LogsIcon, about: InfoIcon,
 };
 
@@ -72,7 +74,7 @@ const WIDE_SECTIONS: ReadonlySet<SettingsSection> = new Set(['usage', 'keys', 'l
 
 const NAV: readonly (readonly [keyof typeof t.settings.prefs.navGroups | null, readonly SettingsSection[]])[] = [
   [null, ['general', 'office', 'shortcuts']],
-  ['agents', ['sessions', 'claude', 'browser', 'snippets', 'tags']],
+  ['agents', ['sessions', 'claude', 'browser', 'tags']],
   ['code', ['folders', 'worktrees', 'git']],
   ['access', ['accounts', 'keys', 'devices', 'connections']],
   ['follow', ['usage', 'logs', 'about']],
@@ -87,7 +89,7 @@ const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group
     ['system', ['keepAwake', 'lidAwake', 'confirmQuit', 'terminalMode', ...(IS_WINDOWS ? ['terminal'] as const : [])]],
   ],
   office: [
-    ['theme', ['windowStyle']], ['text', ['threadFont', 'threadSize', 'threadWidth', 'terminalThread', 'timestamps', 'turnDuration', 'detailedActions']],
+    ['theme', ['windowStyle']], ['wallpaper', ['wallpaper', 'wallpaperVersion', 'panelOpacity']], ['text', ['threadFont', 'threadSize', 'threadWidth', 'terminalThread', 'timestamps', 'turnDuration', 'detailedActions']],
     ['openSessions', ['sessionLayout', 'tabsBySection', 'quietTabs', 'restoreTabs']], ['banner', ['aquarium', 'bannerPlace']], ['motion', ['reduceMotion']],
   ],
   sessions: [['defaults', ['model', 'effort', 'permissions', 'agentNote']], ['running', ['maxLive', 'resumeWork', 'keepCheckpoints', 'pipelineNews']]],
@@ -97,7 +99,6 @@ const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group
     ['cache', ['cacheTimer', 'cacheTtl', 'cacheLead', 'cacheCostLimit', 'cacheCostStyle']],
   ],
   browser: [['browser', ['accountsBrowser', 'keptSites', 'autoPip', 'agentCursor']], ...(IS_MAC ? [['computer', ['computerApps']] as const] : [])],
-  snippets: [['snippets', ['snippets']]],
   tags: [['rules', ['tagRules']], ['yourTags', ['savedTags']], ['autoTag', ['autoTag', 'autoTagFallback', 'autoTagRule', 'sectionsByTag']]],
   folders: [['places', ['roots', 'defaultFolder']], ['files', ['journalFolder']]],
   worktrees: [['creation', ['isolate', 'branchPrefix', 'worktreesFolder']], ['scripts', ['projectScripts']], ['cleanup', ['cleanCaches', 'cleanWorktreesDays']]],
@@ -249,6 +250,7 @@ function SettingsEditor() {
   const sent = useRef(draft);
   const terminal = draft.terminal ?? 'cmd';
   const change = (changes: Partial<Preferences>) => setDraft((current) => ({ ...current, ...changes }));
+  useWallpaperPreview(draft);
 
   // the folders offered are the computer's business
   useEffect(() => { if (!limited) store().send({ t: 'suggestRoots' }); }, [store, limited]);
@@ -449,11 +451,6 @@ function SettingsEditor() {
           <ProjectScripts value={draft.projectScripts} onChange={(projectScripts) => change({ projectScripts })} />
         </Block>
       );
-      case 'snippets': return (
-        <Block key={id} id={id} flash={flash} hint={rows.snippets.hint}>
-          <Snippets value={draft.snippets} onChange={(snippets) => change({ snippets })} />
-        </Block>
-      );
       case 'checkup': return <ToolsCheckup key={id} />;
       case 'timeFormat': return (
         <Row key={id} id={id} flash={flash} icon={<ClockIcon />} title={rows.timeFormat.title} hint={rows.timeFormat.hint}>
@@ -477,13 +474,16 @@ function SettingsEditor() {
           <StylePicker windowStyle={draft.windowStyle} customStyles={draft.customStyles ?? []} customStyleId={draft.customStyleId} styleOverrides={draft.styleOverrides ?? {}} onChange={change} />
         </Row>
       );
+      case 'wallpaper': return <WallpaperRow key={id} draft={draft} change={change} flash={flash} />;
+      case 'wallpaperVersion': return <WallpaperVersionRow key={id} draft={draft} change={change} flash={flash} />;
+      case 'panelOpacity': return <PanelOpacityRow key={id} draft={draft} change={change} flash={flash} />;
       case 'terminalThread': return (
         <Row key={id} id={id} flash={flash} icon={<TerminalIcon />} title={rows.terminalThread.title} hint={rows.terminalThread.hint}>
           <Switch checked={draft.terminalThread} onChange={(terminalThread) => change({ terminalThread })} label={rows.terminalThread.title} />
         </Row>
       );
       case 'aquarium': return (
-        <Row key={id} id={id} flash={flash} icon={<SparklesIcon />} title={rows.aquarium.title} hint={rows.aquarium.hint} below={draft.aquarium && <BannerPicker chosen={draft.banner} onChange={(banner) => change({ banner })} />}>
+        <Row key={id} id={id} flash={flash} icon={<SparklesIcon />} title={rows.aquarium.title} hint={rows.aquarium.hint} below={draft.aquarium && <BannerPicker chosen={draft.banner} mod={draft.bannerMod} onChange={change} />}>
           <Switch checked={draft.aquarium} onChange={(aquarium) => change({ aquarium })} label={rows.aquarium.title} />
         </Row>
       );
@@ -870,14 +870,14 @@ function SettingsEditor() {
         <div className="cp-prefs__card">{rows.map(row)}</div>
       </section>
     ));
-    if (shown === 'about') return <><AboutHero onNews={showNews} onIntro={() => setReplaying(true)} onStar={markStarred} />{replaying && <IntroReplay onDone={() => setReplaying(false)} />}<AboutPrograms />{groups}</>;
+    if (shown === 'about') return <><AboutHero />{replaying && <IntroReplay onDone={() => setReplaying(false)} />}<AboutPrograms />{groups}<AboutMore onNews={showNews} onIntro={() => setReplaying(true)} onStar={markStarred} /></>;
     if (shown === 'accounts') return <><AccountsPanel />{groups}</>;
     if (limited) return groups;
     if (shown === 'connections') return <><MessengersGroup />{groups}<AccessGroup /></>;
     return shown === 'git' ? <>{groups}<ForgesGroup /></> : groups;
   };
 
-  const head = (shown: SettingsSection) => (shown === 'accounts' && !limited ? <button type="button" className="cp-button" data-variant="primary" onClick={() => setAdding(true)}><PlusIcon />{t.common.accounts.add}</button> : shown === 'about' && !limited ? <CheckAgain /> : shown === 'logs' ? <LogsTools /> : null);
+  const head = (shown: SettingsSection) => (shown === 'accounts' && !limited ? <button type="button" className="cp-button" data-variant="primary" onClick={() => setAdding(true)}><PlusIcon />{t.common.accounts.add}</button> : shown === 'logs' ? <LogsTools /> : null);
   const navigate = (next: SettingsSection) => { goTo(next); setStep('section'); };
   const searching = !!matches;
   const rows = words.rows;
@@ -888,6 +888,7 @@ function SettingsEditor() {
         <div className="cp-settings__phone-bar">
           <button type="button" className="cp-icon-button" aria-label={words.close} title={words.close} onClick={close}><CloseIcon /></button>
           <h2>{t.settings.dialog.title}</h2>
+          <NoticeBand />
         </div>
         <label className="cp-settings__search">
           <SearchIcon />
@@ -927,6 +928,7 @@ function SettingsEditor() {
           <button type="button" className="cp-icon-button" aria-label={words.back} title={words.back} onClick={() => { setQuery(''); setStep('menu'); }}><ChevronLeftIcon /></button>
           <h2>{searching ? words.search : words.sections[section]}</h2>
           {!searching && section === 'accounts' && !limited && <button type="button" className="cp-icon-button cp-settings__add" aria-label={t.common.accounts.add} title={t.common.accounts.add} onClick={() => setAdding(true)}><PlusIcon /></button>}
+          <NoticeBand />
         </div>
         <div className="cp-settings__page">
           <header className="cp-settings__head">
@@ -962,6 +964,7 @@ function SettingsEditor() {
           {!searching && !WIDE_SECTIONS.has(section) && <SettingsToc scroller={content} section={section} />}
         </div>
       </div>
+      <BannerStudio shownMod={draft.aquarium ? draft.bannerMod || null : null} onShow={(bannerMod) => change({ aquarium: true, bannerMod })} />
       {adding && <AccountDialog onClose={() => setAdding(false)} />}
     </div>
   );

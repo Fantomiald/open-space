@@ -12,16 +12,15 @@ use super::{home, last_error, reach, session, written};
 use crate::kit::{Button, Tone, icon_button};
 use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::screens::shared::marks::can;
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
 /// What was pressed on a card, until the branch is no longer as it was then.
 pub(super) struct Pressed {
     stamp: String,
-    /// throwing the branch away is being confirmed
-    confirming: bool,
     /// asked of the session, that has not answered
-    pending: bool,
+    pending: Option<BranchAction>,
     refused: u64,
     reach: Option<u64>,
 }
@@ -32,9 +31,9 @@ fn stamp(session: &Session) -> String {
     format!("{head:?}:{:?}:{:?}", worktree.and_then(|worktree| worktree.merge.as_ref()).map(|merge| &merge.step), session.state)
 }
 
-fn press(app: &mut Snowkite, id: &str, confirming: bool, pending: bool) {
+fn press(app: &mut Snowkite, id: &str, pending: Option<BranchAction>) {
     let Some(session) = session(app, id) else { return };
-    let pressed = Pressed { stamp: stamp(session), confirming, pending, refused: last_error(app), reach: reach(app, session.machine.as_deref()) };
+    let pressed = Pressed { stamp: stamp(session), pending, refused: last_error(app), reach: reach(app, session.machine.as_deref()) };
     app.branches.cards.insert(id.to_owned(), pressed);
 }
 
@@ -44,20 +43,21 @@ pub(super) fn follow(app: &mut Snowkite) {
     let mut cards = std::mem::take(&mut app.branches.cards);
     cards.retain(|id, pressed| {
         let Some(session) = session(app, id) else { return false };
-        pressed.pending &= pressed.reach == reach(app, session.machine.as_deref());
+        if pressed.reach != reach(app, session.machine.as_deref()) {
+            pressed.pending = None;
+        }
         pressed.stamp == stamp(session) && pressed.refused >= last_error(app)
     });
     app.branches.cards = cards;
 }
 
 fn act(app: &mut Snowkite, id: &str, action: BranchAction, tx: &mut Tx) {
-    let confirming = app.branches.cards.get(id).is_some_and(|pressed| pressed.confirming);
-    press(app, id, confirming, true);
+    press(app, id, Some(action.clone()));
     let message = ClientMessage::Branch { session_id: id.to_owned(), action };
     if !app.act(tx, |desk| desk.send(&message))
         && let Some(pressed) = app.branches.cards.get_mut(id)
     {
-        pressed.pending = false;
+        pressed.pending = None;
     }
 }
 
@@ -119,10 +119,11 @@ fn actions() -> El {
     row().w_full().flex_wrap().items_center().gap(6.0).mt(4.0)
 }
 
-fn button(id: &str, action: BranchAction, name: &str, pending: bool) -> Button {
+fn button(id: &str, action: BranchAction, name: &str, pending: Option<&BranchAction>) -> Button {
     let id = id.to_owned();
-    let key = format!("branch-{id}-{}", if action == BranchAction::Discard { "discard-confirm" } else { action.as_str() });
-    Button::new(key, name).small().disabled(pending).on_press(move |app: &mut Snowkite, tx: &mut Tx| act(app, &id, action.clone(), tx))
+    let busy = pending == Some(&action);
+    let key = format!("branch-{id}-{}", action.as_str());
+    Button::new(key, name).small().busy(busy).disabled(pending.is_some() && !busy).on_press(move |app: &mut Snowkite, tx: &mut Tx| act(app, &id, action.clone(), tx))
 }
 
 /// The other choices of a card: later (one that is ready), throw the branch away.
@@ -145,38 +146,25 @@ fn more(id: &str, theme: &Theme) -> El {
             BranchCard::Failed => menu,
         };
         menu.item(Item::new(words.discard).key(format!("branch-{id}-discard")).icon(icons::remove()).danger(true).apart(false).on_select(move |app, tx| {
-            press(app, &discard, true, false);
-            tx.focus_when_shown(format!("branch-{discard}-discard-confirm"), false);
+            let Some(ask) = shown(app, &discard).map(|(session, worktree, _)| question(session, worktree)) else { return };
+            let id = discard.clone();
+            sure::ask(app, ask, move |app, tx| act(app, &id, BranchAction::Discard, tx), tx);
         }))
     });
     row().grow(1.0).justify_end().child(menu)
 }
 
-/// Throwing the branch away is confirmed in the card itself.
-fn confirm(id: &str, session: &Session, worktree: &WorktreeInfo, pending: bool, theme: &Theme) -> El {
+/// Before the branch is thrown away: what goes with it.
+fn question(session: &Session, worktree: &WorktreeInfo) -> Ask {
     let words = &t().branches.card;
-    let question = (words.discard_question)(&worktree.branch);
-    let mut said = format!("{question} {}", (words.discard_text)(home(session)));
+    let mut said = (words.discard_text)(home(session));
     if let Some(status) = worktree.status.as_ref().filter(|status| !status.local_files.is_empty()) {
         said = format!("{said} {}", (t().branches.local_files)(&shown_files(&status.local_files)));
     }
     if worktree.borrowed == Some(true) {
         said = format!("{said} {}", words.desktop);
     }
-    let strong = Span::new(0, question.len()).weight(sizes::MEDIUM).color(theme.colors.error);
-    let cancel = id.to_owned();
-    let cancel = Button::new(format!("branch-{id}-cancel"), words.cancel).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
-        app.branches.cards.remove(&cancel);
-        tx.focus_when_shown(format!("branch-{cancel}-more-trigger"), false);
-    });
-    let throw = button(id, BranchAction::Discard, words.discard_confirm, pending).icon(icons::remove()).tone(Tone::Danger);
-    col()
-        .w_full()
-        .gap(8.0)
-        .role("alert")
-        .label(said.clone())
-        .child(rich(said, vec![strong]).font(sizes::BODY).color(theme.colors.text_muted).wrap().w_full().a11y_hidden())
-        .child(actions().child(cancel.build(theme)).child(throw.build(theme)))
+    Ask::new((words.discard_question)(&worktree.branch), words.discard_confirm).said(said)
 }
 
 /// The card at the end of an isolated session's conversation.
@@ -186,7 +174,7 @@ pub(super) fn view(app: &Snowkite, id: &str) -> Option<El> {
     let c = &theme.colors;
     let words = &t().branches.card;
     let pressed = app.branches.cards.get(id);
-    let pending = pressed.is_some_and(|pressed| pressed.pending);
+    let pending = pressed.and_then(|pressed| pressed.pending.as_ref());
     let mut buttons = vec![];
     let view = match card {
         BranchCard::Failed => {
@@ -204,8 +192,9 @@ pub(super) fn view(app: &Snowkite, id: &str) -> Option<El> {
         }
     };
     let view = view.live_region(LiveRegion::Polite);
-    if pressed.is_some_and(|pressed| pressed.confirming) {
-        return Some(view.child(confirm(id, session, worktree, pending, theme)));
+    if pending == Some(&BranchAction::Discard) {
+        let going = Button::new(format!("branch-{id}-discarding"), words.discarding).small().busy(true);
+        return Some(view.child(actions().child(going.build(theme))));
     }
     // a branch of Claude Desktop's goes from Desktop too: said before anything is done
     let desktop = (worktree.borrowed == Some(true)).then(|| paragraph(words.desktop.to_owned(), theme));

@@ -58,7 +58,7 @@ pub fn dialog(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
 fn plain(app: &Snowkite, session: &Session, name: &str, leaving: Leaving, theme: &Theme) -> Dialog {
     let words = &t().session.detail;
     let off = leaving == Leaving::Off;
-    let mut dialog = Dialog::new("list-leaving", &(if off { words.switch_off_question } else { words.rest_question })(name));
+    let mut dialog = Dialog::new("list-leaving", &(if off { words.switch_off_question } else { words.rest_question })(name)).question();
     if off {
         let preferences = app.state.store.home(session.machine.as_deref()).preferences.as_deref().or(app.state.store.preferences());
         dialog = dialog.child(note(
@@ -79,7 +79,7 @@ fn plain(app: &Snowkite, session: &Session, name: &str, leaving: Leaving, theme:
     }
     let id = session.id.clone();
     let yes = Button::new("list-leaving-yes", if off { words.switch_off } else { words.rest })
-        .tone(Tone::Danger)
+        .tone(Tone::Destroy)
         .on_press(move |app: &mut Snowkite, tx: &mut Tx| send(app, &id, leaving, tx));
     dialog.actions([Button::new("list-leaving-no", words.cancel).on_press(close).build(theme), yes.build(theme).autofocus()])
 }

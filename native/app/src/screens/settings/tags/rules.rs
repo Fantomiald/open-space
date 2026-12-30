@@ -11,8 +11,9 @@ use super::editor::{self, At, Editing, blank};
 use super::sentence::{section, sentence, tag};
 use super::{Kept, Subject, Template, change, kept, leave, relative, seen, subjects};
 use crate::kit::frames::line;
-use crate::kit::{Button, Opt, Tone, digits, icon_button, over, ring, select, switch};
+use crate::kit::{Button, Opt, Tone, digits, equal_cells, icon_button, over, ring, select, switch};
 use crate::screens::rail::saved_tags;
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
@@ -24,7 +25,6 @@ const SWITCH: f32 = 34.0;
 const BUTTONS: f32 = 88.0;
 const RANK: f32 = 14.0;
 /// The id of the status in what is asked before it is deleted.
-const STATUS: &str = "status";
 /// The option for no folder: a path is never this.
 const EVERYWHERE: &str = "*";
 /// The most sessions of a column of the status.
@@ -103,7 +103,7 @@ fn templates(page: &Page) -> El {
     };
     let status = card("status", icons::pull_request(), words.status.title, if added { words.status.added } else { words.status.text }, added, |app, tx| {
         app.tags.editing = None;
-        (app.tags.open, app.tags.asking) = (None, None);
+        app.tags.open = None;
         app.tags.template = Some(Template { repos: vec![], sections: true });
         tx.focus_when_shown("rules-template-add", false);
     });
@@ -189,22 +189,9 @@ pub fn tick(on: bool, covered: bool, theme: &Theme) -> El {
     }
 }
 
-/// Deletes at the second press.
-fn delete(page: &Page, key: &str, id: &str, name: &str, gone: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> El {
-    let words = &t().settings.rules;
-    let id = id.to_owned();
-    if page.app.tags.asking.as_deref() == Some(&id) {
-        let sure = move |app: &mut Snowkite, tx: &mut Tx| {
-            app.tags.asking = None;
-            gone(app, tx);
-        };
-        return Button::new(key, words.confirm).tone(Tone::Danger).small().icon(icons::remove()).on_press(sure).build(page.theme);
-    }
-    let error = page.theme.colors.error;
-    let ask = move |app: &mut Snowkite, _: &mut Tx| app.tags.asking = Some(id.clone());
-    let body = row().key(key.to_owned()).size(sizes::HEIGHT_SMALL, sizes::HEIGHT_SMALL).center().radius(sizes::RADIUS_SM).hover_fill(error.alpha(0.12)).cursor(Cursor::Pointer);
-    let body = body.child(icons::sized(icons::remove(), sizes::ICON_SM).color(error)).help(name.to_owned());
-    headless::Button::new(ring(body, page.theme)).label(name.to_owned()).on_press(ask).build()
+/// Smaller than elsewhere, beside the small buttons of a rule.
+fn bin(key: &str, name: &str) -> Button {
+    icon_button(key, name, icons::remove()).small().tone(Tone::Danger)
 }
 
 /// A rule of the list, `rank` being its place in the status.
@@ -220,8 +207,8 @@ fn rule_row(page: &Page, rule: &TagRule, rank: Option<usize>, off: bool, hits: u
     let at = if rank.is_some() { At::Row(rule.id.clone()) } else { At::Rule(rule.id.clone()) };
     let drawn = headless::Button::new(ring(drawn, theme)).label(said).description(words.edit).on_press(edits(at)).build();
     let hits = digits(page.small((words.hits)(hits as f64)));
-    // always seen where nothing can point at the row, and while something is asked
-    let shown = page.narrow || page.app.tags.asking.as_deref() == Some(&rule.id);
+    // always seen where nothing can point at the row
+    let shown = page.narrow;
     let actions = row().gap(2.0).justify_end().children(actions);
     let actions = if shown { actions } else { actions.group_opacity(0.01, 1.0) };
     let rank = rank.map(|rank| row().w(RANK).child(digits(page.small(rank.to_string()))));
@@ -289,8 +276,13 @@ fn status(page: &mut Page, group: &StatusGroup) -> El {
         });
     });
     let title = row().grow(1.0).flex_basis(0.0).min_w(0.0).flex_wrap().gap(8.0).items_center().child(title).child(once).child(where_);
-    let remove = delete(page, "rules-status-remove", STATUS, words.remove_group, |app, tx| change(app, tx, |kept| kept.rules.status = None));
-    let shown = page.narrow || page.app.tags.asking.as_deref() == Some(STATUS);
+    let remove = sure::button(
+        bin("rules-status-remove", words.remove_group),
+        Ask::new(t().common.sure.group, t().common.sure.delete_yes).said(t().common.sure.group_text),
+        |app, tx| change(app, tx, |kept| kept.rules.status = None),
+        theme,
+    );
+    let shown = page.narrow;
     let remove = row().justify_end().child(remove);
     let remove = if shown { remove } else { remove.min_w(BUTTONS).group_opacity(0.01, 1.0) };
     let head = row().w_full().min_h(48.0).py(6.0).gap(12.0).items_center().hover_group().child(row().w(SWITCH).child(on)).child(title).child(remove);
@@ -357,13 +349,10 @@ fn columns(page: &Page, group: &StatusGroup, in_row: &[Vec<&Subject>]) -> El {
             lines.push(vec![]);
         }
         if let Some(line) = lines.last_mut() {
-            line.push(card.grow(1.0).flex_basis(0.0));
+            line.push(card);
         }
     }
-    let lines = lines.into_iter().map(|mut cards| {
-        cards.resize_with(across, || el().grow(1.0).flex_basis(0.0));
-        row().w_full().gap(8.0).items_stretch().children(cards)
-    });
+    let lines = lines.into_iter().map(|cards| row().w_full().gap(8.0).items_stretch().children(equal_cells(cards.into_iter(), across)));
     col().key("rules-columns").w_full().pt(8.0).pb(12.0).gap(8.0).children(lines.collect::<Vec<_>>())
 }
 
@@ -398,9 +387,9 @@ fn own(page: &mut Page) -> Vec<El> {
             });
         };
         let up = (at > 0).then(|| icon_button(format!("rule-{}-up", rule.id), words.up, icons::chevron_up()).small().on_press(up).build(page.theme));
-        let remove = delete(page, &format!("rule-{}-remove", rule.id), &rule.id, words.remove, move |app, tx| {
-            change(app, tx, |kept| kept.rules.rules.retain(|rule| rule.id != removed));
-        });
+        let gone = move |app: &mut Snowkite, tx: &mut Tx| change(app, tx, |kept| kept.rules.rules.retain(|rule| rule.id != removed));
+        let ask = Ask::new(t().common.sure.rule, t().common.sure.delete_yes);
+        let remove = sure::button(bin(&format!("rule-{}-remove", rule.id), words.remove), ask, gone, page.theme);
         let actions = up.into_iter().chain([pencil(page, place), remove]).collect();
         list.push(rule_row(page, rule, None, !rule.on, hits, toggle, actions));
     }
@@ -409,20 +398,14 @@ fn own(page: &mut Page) -> Vec<El> {
 
 /// The button of a new rule, or its editor.
 fn last(page: &mut Page) -> El {
-    let theme = page.theme;
-    let c = &theme.colors;
     let words = &t().settings.rules;
     if let Some(editing) = page.app.tags.editing.as_ref().filter(|editing| editing.at == At::New) {
         return editor::editor(page, editing, words.titles.new, words.create);
     }
     let full = page.kept.rules.rules.len() >= MAX_RULES;
-    let mut body = row().key("rules-new").w_full().h(40.0).px(12.0).gap(8.0).items_center().radius(sizes::RADIUS_MD).border(1.0, c.tint_3).border_dash(4.0, 3.0).hover_group();
-    body = if full { body.opacity(0.5) } else { body.hover_fill(c.tint_1).cursor(Cursor::Pointer) };
-    let ink = if full { c.text_secondary } else { c.text };
-    let body = body.child(icons::sized(icons::plus(), sizes::ICON_SM).color(c.text_secondary).group_color(ink));
-    let body = body.child(text(words.new_rule).font(sizes::BODY).color(c.text_secondary).group_color(ink).a11y_hidden());
-    let new = headless::Button::new(ring(body, theme)).label(words.new_rule).disabled(full);
-    col().key("rules-last").w_full().pt(10.0).child(new.on_press(|app: &mut Snowkite, tx: &mut Tx| new_rule(app, "repo", RuleActionKind::Section, tx)).build())
+    let new = Button::new("rules-new", words.new_rule).icon(icons::plus()).disabled(full);
+    let new = new.on_press(|app: &mut Snowkite, tx: &mut Tx| new_rule(app, "repo", RuleActionKind::Section, tx));
+    row().key("rules-last").w_full().pt(10.0).child(new.build(page.theme))
 }
 
 /// Where a rule is made faster.

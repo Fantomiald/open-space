@@ -290,7 +290,7 @@
     },
   };
 
-  const { h, icon, format, ready, watch, env, connect, draftSession, onRefresh, store, toast } = OpenSpace;
+  const { h, icon, format, ready, watch, env, connect, draftSession, onRefresh, store, last, toast } = OpenSpace;
   let { source } = window;
   const STATES = ['open', 'resolved', 'ignored'];
   const TYPING_MS = 400;
@@ -347,11 +347,29 @@
     show(trouble);
   }
 
+  const isUnfiltered = () => filter.status === 'open' && filter.sort === 'date' && !filter.project && !filter.environment && !filter.mine && !filter.text;
+  function keepLast() {
+    if (!isUnfiltered() || !setup || !page) return;
+    const mostly = { setup, page, current };
+    if (!last.set({ ...mostly, seen })) last.set({ ...mostly, seen: null });
+  }
+  async function showLast(own) {
+    const kept = await last.get();
+    if (!kept?.value.page || !kept.value.setup || own !== session || setup || page || !isUnfiltered()) return;
+    ({ setup, page, current, seen } = kept.value);
+    if (current && !seen) seen = { id: current.id };
+    updated.setAttribute('at', kept.at);
+    drawFilters();
+    draw();
+    split.inert = true;
+    show(split);
+  }
   async function begin() {
     stopping.abort();
     const own = ++session;
     setup = null; page = null; current = null; seen = null; busy = null; pinned = false;
     show(loading);
+    void showLast(own);
     try {
       source.close();
       source = through === 'account' ? window.accountSource : window.source;
@@ -359,6 +377,7 @@
       const found = await source.setup(organization ?? await store.get('organization'));
       if (own !== session) return;
       setup = found;
+      split.inert = false;
       filter.me = found.me;
       if (!found.me) filter.mine = false;
       if (!found.projects.some((each) => each.id === filter.project)) filter.project = '';
@@ -387,6 +406,7 @@
       const before = current?.id;
       if (same) current = same; else if (!pinned) current = found.issues[0] ?? null;
       draw();
+      keepLast();
       if (current && (current.id !== before || !seen)) void read();
       else if (current) void read(true);
     } catch (error) {
@@ -409,6 +429,7 @@
       if (own !== reading || whole !== session || current?.id !== issue.id) return;
       seen = { ...(quiet ? seen : {}), id: issue.id, eventProblem: undefined, notesProblem: undefined, ...event, ...notes, ...members };
       drawDetail();
+      keepLast();
     } catch { if (whole === session) refuse(); }
   }
 

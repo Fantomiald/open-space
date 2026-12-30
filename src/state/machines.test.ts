@@ -48,7 +48,7 @@ const fresh = () => {
   useSessions.setState({
     send: (message) => { sent.push(message); return true; },
     sessions: {}, logs: {}, logLoaded: {}, closedLogIds: [], columns: [], openIds: [], selectedId: null, free: { boxes: {}, order: [] }, seen: {}, machines: {},
-    folderRepos: {}, branchLists: {}, folderCommands: {}, browsers: {}, conversations: null, directories: [], trustRequest: null, quota: null,
+    folderRepos: {}, startPoints: {}, branchLists: {}, folderCommands: {}, browsers: {}, conversations: null, directories: [], trustRequest: null, quota: null,
   });
   useLineComments.setState({ bySession: {} });
 };

@@ -641,7 +641,6 @@ fn what_is_pressed_shows_a_hand() {
     look("dashboard", &|desk| desk.open_board(true));
     look("tools", &|desk| desk.open_addons(Some(AddonsPage::Tools)));
     look("mods", &|desk| desk.open_addons(Some(AddonsPage::Mods)));
-    look("work", &|desk| desk.open_addons(Some(AddonsPage::Work)));
     look("search", &|desk| desk.open_palette(None));
     look("recap", &|desk| desk.open_recap(true));
     for section in SettingsSection::ALL {

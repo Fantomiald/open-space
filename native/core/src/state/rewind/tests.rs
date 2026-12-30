@@ -196,3 +196,13 @@ fn what_was_sent_with_a_message_comes_back_with_it() {
     assert_eq!(OwnMessage::of(&state.items("a")[0]), Some(message("ask again")));
     assert_eq!(OwnMessage::of(&state.items("a")[1]), None);
 }
+
+#[test]
+fn an_agent_goes_back_once_it_was_asked_something() {
+    let goes_back = |more: Value| super::goes_back(&serde_json::from_value(session("codex", more)).unwrap());
+    assert!(goes_back(json!({ "provider": "codex", "turns": 1, "resumable": false })));
+    assert!(goes_back(json!({ "provider": "codex", "turns": 0, "resumable": false, "providerFork": "codex" })));
+    assert!(goes_back(json!({ "provider": "codex", "turns": 0, "resumable": false, "pendingHandoff": { "from": "codex", "since": null } })));
+    assert!(!goes_back(json!({ "provider": "codex", "turns": 0, "resumable": false })));
+    assert!(!goes_back(json!({ "resumable": false })), "Claude Code before its first answer");
+}

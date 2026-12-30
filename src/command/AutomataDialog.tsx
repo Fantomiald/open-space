@@ -18,11 +18,12 @@ import { Copyable } from './Copyable.tsx';
 import { Feed } from './Feed.tsx';
 import { FolderPicker } from './FolderPicker.tsx';
 import {
-  AgentIcon, ArrowsIcon, AutomatonIcon, BrandIcon, CheckIcon, ChevronLeftIcon, ClockIcon, CostIcon, FileCodeIcon, FolderIcon, GaugeIcon, GlobeIcon, InstructionsOffIcon, OnceIcon, RestoreIcon, UndoIcon, KeyIcon, LinkIcon, MemoryOffIcon, MessageIcon, PhoneIcon, SkillOffIcon, ItsMeIcon, PluginOffIcon, RefreshIcon, RemoveIcon, ServerOffIcon, SparklesIcon, TagIcon, TerminalIcon, PipelineIcon, PlusIcon, TimerIcon, TuneIcon, WebhookIcon, GuardIcon, TestIcon,
+  AgentIcon, ArrowsIcon, AutomatonIcon, BrandIcon, CheckIcon, ChevronLeftIcon, ClockIcon, CostIcon, FileCodeIcon, FolderIcon, GaugeIcon, GlobeIcon, InstructionsOffIcon, OnceIcon, RestoreIcon, UndoIcon, KeyIcon, LinkIcon, MemoryOffIcon, MessageIcon, PhoneIcon, SkillOffIcon, ItsMeIcon, PluginOffIcon, RefreshIcon, ServerOffIcon, SparklesIcon, TagIcon, TerminalIcon, PipelineIcon, PlusIcon, TimerIcon, TuneIcon, WebhookIcon, GuardIcon, TestIcon,
 } from './Icons.tsx';
 import { TriggerKeys } from './SecretPrompt.tsx';
 import { EmptyState, NumberField, Row } from './PrefsRow.tsx';
 import { DEFAULT_MAX_LIVE, sharedPlaces } from '../../shared/places.ts';
+import { RunInRow } from './RunInRow.tsx';
 import { SpawnedRow } from './SpawnedRow.tsx';
 import { SaveNote } from './SaveNote.tsx';
 import { ScheduleField } from './ScheduleField.tsx';
@@ -34,6 +35,7 @@ import { useAutosave } from './useAutosave.ts';
 import { agentName } from '../state/agent-name.ts';
 import { ModMark } from './ModLogo.tsx';
 import { AgentMark } from './AgentMark.tsx';
+import { SureButton } from './Sure.tsx';
 
 const MODEL_FAMILIES = ['opus', 'sonnet', 'haiku', 'fable'];
 
@@ -75,7 +77,6 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
   const { saveTrigger, deleteTrigger, runTrigger, askAgentRoles, openAutomata, openSettings, send: sendMessage } = useSessions.getState();
   const [draft, setDraft] = useState<TriggerInput>(() => trigger ? inputOf(trigger) : { ...DEFAULT_TRIGGER, cwd: defaults.defaultFolder || roots[0] || '', model: defaults.model, permissionMode: defaults.permissionMode });
   const [problem, setProblem] = useState<string | null>(null);
-  const [confirmRemove, setConfirmRemove] = useState(false);
   const [testBody, setTestBody] = useState(t.automata.triggers.testBodyDefault);
   const [rulesText, setRulesText] = useState(draft.allowedTools.join('\n'));
   const [current, setCurrent] = useState<Section>('what');
@@ -172,7 +173,7 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
   const jump = (section: Section) => { setCurrent(section); document.getElementById(`trigger-section-${section}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   const reached = sections.indexOf(current);
   const titleOf = (section: Section) => (section === 'rules' && keysAlone ? fields.keys : words.groups[section]);
-  const atOnceRow = draft.kind === 'webhook' && (
+  const atOnceRow = draft.kind === 'webhook' && !(agentic && draft.runIn === 'same') && (
     <Row id="trigger-at-once" icon={<ArrowsIcon />} title={fields.atOnce} hint={fields.atOnceHint} extra={(draft.atOnce ?? DEFAULT_HOOK_RUNS) > shared && <span className="cp-prefs__row-hint">{fields.atOnceAbove(shared)}</span>}>
       <NumberField label={fields.atOnce} value={draft.atOnce} min={1} max={MAX_HOOK_RUNS} fallback={DEFAULT_HOOK_RUNS} onChange={(atOnce) => change({ atOnce })} />
     </Row>
@@ -261,6 +262,7 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
         <Row id="trigger-once" icon={<OnceIcon />} title={fields.once} hint={fields.onceHint}>
           <Switch checked={draft.once} label={fields.once} onChange={(once) => change({ once })} />
         </Row>
+        {agentic && <RunInRow value={draft.runIn ?? 'new'} onChange={(place) => change({ runIn: place === 'new' ? undefined : place })} />}
         {agentic && <SpawnedRow value={draft.spawned} onChange={(spawned) => change({ spawned })} />}
         {/* a pipeline's or a script's trigger has no time cap: the number stands with what starts it */}
         {!agentic && atOnceRow}
@@ -424,9 +426,7 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
       {trigger ? (
         <div className="cp-autos__danger">
           <p>{words.removeText}</p>
-          {confirmRemove
-            ? <button type="button" className="cp-button" data-variant="danger" onClick={() => deleteTrigger(trigger.id)} onBlur={() => setConfirmRemove(false)}><RemoveIcon />{words.confirmRemove}</button>
-            : <button type="button" className="cp-button" data-variant="danger" onClick={() => setConfirmRemove(true)}><RemoveIcon />{words.remove}</button>}
+          <SureButton label={words.remove} ask={{ title: t.common.sure.delete(trigger.name), said: t.common.sure.automation, yes: t.common.sure.deleteYes, act: () => deleteTrigger(trigger.id) }} />
         </div>
       ) : (
         <footer className="cp-autos__create">

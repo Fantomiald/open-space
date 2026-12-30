@@ -35,6 +35,7 @@ import type { AppLog, InstalledApp, SimulatorApp } from '../../shared/simulator-
 import type { SimulatorSettings } from '../../shared/simulator-settings.ts';
 import { mergeLogs } from './simulator-app.ts';
 import { type ScreenElement, SIMULATOR_LANE, type SimulatorDevice, type SimulatorState, type AndroidSupport, type SimulatorSupport } from '../../shared/simulator.ts';
+import type { BannerChange } from './banner-studio.ts';
 import { isRunning } from './labels.ts';
 import { wentToPage } from './pip.ts';
 import type { ClaudeDefaults } from '../../shared/claude-settings.ts';
@@ -44,7 +45,7 @@ import type { EditorChoice, TerminalChoice } from '../../shared/terminal.ts';
 import { DEFAULT_APP_PREFERENCES, wantsNews } from '../../shared/app-preferences.ts';
 import { DEFAULT_LAYOUT_PREFERENCES, DEFAULT_WORKER_PREFERENCES, MAX_SERVER_LOG } from '../../shared/protocol.ts';
 import { providerCan } from '../../shared/providers.ts';
-import type { AgentProgram, TypedText, AccountInfo, AppUpdate, Aside, BranchRow, LimitQuestion, WorkerCli, WorkerDetails, WorkerSignIn, FolderRepo, LogEntry, ClaudeAccount, ClaudeInfo, ClaudeUpdate, ClientMessage, ForgeStatus, Note, NoteFile, NoteMatch, Preferences, RootSuggestion, Conversation, CrewMember, FolderCode, ImageUpload, ContextUsage, InspectView, LoggedEvent, McpServer, UsageReport, PermissionDecision, SearchHit, Quota, ServerMessage, SessionChanges, SessionInfo, SessionOptions, SlashCommand, ModelChoice } from '../../shared/protocol.ts';
+import type { AgentProgram, TypedText, AccountInfo, AppUpdate, Aside, BranchRow, LimitQuestion, WorkerCli, WorkerDetails, WorkerSignIn, FolderRepo, StartPoints, LogEntry, ClaudeAccount, ClaudeInfo, ClaudeUpdate, ClientMessage, ForgeStatus, Note, NoteFile, NoteMatch, Preferences, RootSuggestion, Conversation, CrewMember, FolderCode, ImageUpload, ContextUsage, InspectView, LoggedEvent, McpServer, UsageReport, PermissionDecision, SendWhen, SearchHit, Quota, ServerMessage, SessionChanges, SessionInfo, SessionOptions, SlashCommand, ModelChoice } from '../../shared/protocol.ts';
 import type { CostReport } from '../../shared/usage.ts';
 import { chime, errorChime, sampleChime } from '../lib/chime.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
@@ -52,7 +53,7 @@ import { draftedKeys, keepDrafts, keepRunDrafts, readDraft, runDraft, writeDraft
 import { forgetAnswers, keepLeftOff, keepRunsLeftOff } from './left-off.ts';
 import { useLineComments } from './line-comments.ts';
 import { language as initialLanguage, setLanguage, t } from '../i18n/index.ts';
-import { appendLive, mergeLog, releaseLogs } from './log.ts';
+import { appendLive, type Earlier, mergeLog, releaseLogs } from './log.ts';
 import { addTo, fitColumns, FOCUS_TILING, maxColumns, moveIn, nextFocus, removeFrom, replaceIn, type Columns, type DropSlot } from './stack.ts';
 import { apart, fixed, gathered, groupOf, inTabOf, keepTabs, leftNow, movedTab, neighbour, NO_TABS, oneTabPerRun, parseTabs, quietTabs, recentTabs, reopened, setAside, settled, shownIn, tabFor, tabSections, withoutTabs, standIns, visitedNow, withTab, type TabsState } from './tabs.ts';
 import { canArrange } from '../lib/drag.ts';
@@ -100,19 +101,21 @@ export function withBoxOf(free: FreeLayout, previous: string, next: string): Fre
 export const maxColumnsHere = () => maxColumns(window.innerWidth, TILING);
 
 /** The parts of the settings dialog, in the order of its menu. */
-export const SETTINGS_SECTIONS = ['general', 'office', 'sessions', 'claude', 'browser', 'snippets', 'tags', 'folders', 'worktrees', 'git', 'accounts', 'connections', 'devices', 'keys', 'usage', 'shortcuts', 'logs', 'about'] as const;
+export const SETTINGS_SECTIONS = ['general', 'office', 'sessions', 'claude', 'browser', 'tags', 'folders', 'worktrees', 'git', 'accounts', 'connections', 'devices', 'keys', 'usage', 'shortcuts', 'logs', 'about'] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 export interface RuleDraft { repo?: string; branch?: string; tags: string[] }
 
 /** The latest search sent over every session's thread: only its answer is kept. */
 let searchId = 0;
 
+export const STUDIO_ASK = '?', STUDIO_SENT = '…';
+
 export interface Toast { id: number; kind: 'info' | 'success' | 'error'; text: string }
 
 /** What the palette or the "new session" dialog starts with. */
 /** What the launcher starts with: a command in its field, someone of the crew to take it (a click on a visitor). */
 /** `resumeIn`: the launcher opens on that folder's conversations (/resume); `folder`: the folder it starts in (a project's +) */
-export type AddonsPage = 'tools' | 'mods' | 'work';
+export type AddonsPage = 'tools' | 'mods';
 /** `machine`: the computer `folder` or `resumeIn` is on (none: this one) */
 export interface AttachedFile { name: string; url: string }
 /** A message of the user's that goes back in the field. */
@@ -177,7 +180,12 @@ export interface CommandPostState {
   openAddons: (page: AddonsPage | null) => void;
   tools: ToolsState | null;
   modsAsked: number;
-  describeMod: (request: string) => boolean;
+  describeMod: (request: string, banner?: true) => boolean;
+  bannerStudio: string | null;
+  bannerReady: string | null;
+  bannerChange: BannerChange | null;
+  openBannerStudio: (at: string | null) => void;
+  changeBanner: (id: string, text: string) => boolean;
   /** the user's automatons, as the server last told them (shared/automata.ts) */
   automata: AutomataState;
   /** the automatons' panel is open, on a run (null: the first at work, or the last ended) */
@@ -275,9 +283,10 @@ export interface CommandPostState {
   /** the tab each other open window was left on when it lost the focus: its files or its browser stay shown */
   keptViews: Record<string, KeptView>;
   /** the Claude Code conversations found for a folder, to resume one (the last folder and search asked for) */
-  conversations: { cwd: string; query: string; list: Conversation[] } | null;
+  conversations: { cwd: string; query: string; everywhere: boolean; list: Conversation[] } | null;
   /** what each folder asked for by the launcher is in git (null: not in a repository), by placeOf(machine, folder) */
   folderRepos: Record<string, FolderRepo | null>;
+  startPoints: Record<string, StartPoints>;
   /** the branches panel: the folder whose repository it shows (null: closed), and the branches of each folder asked for */
   branchesFor: { cwd: string; machine?: string } | null;
   branchLists: Record<string, { root: string; rows: BranchRow[]; failed?: string[] }>;
@@ -293,6 +302,7 @@ export interface CommandPostState {
   logs: Record<string, LoggedEvent[]>;
   /** sessions whose log answer has arrived (before that the log is empty because unknown, not because empty) */
   logLoaded: Record<string, boolean>;
+  earlier: Record<string, Earlier>;
   closedLogIds: string[];
   /** the messages still being written, in every session */
   partials: Partials;
@@ -614,8 +624,9 @@ export interface CommandPostState {
   /** the user's answer to `trustRequest`: trust the folder, run without its settings, or give up (null) */
   answerTrust: (choice: 'folder' | 'restricted' | null) => void;
   /** a message to a session, with the pictures attached to it */
-  sendText: (sessionId: string, text: string, images?: ImageUpload[], files?: string[]) => boolean;
-  answerPermission: (sessionId: string, requestId: string, decision: PermissionDecision) => boolean;
+  sendText: (sessionId: string, text: string, images?: ImageUpload[], files?: string[], when?: SendWhen) => boolean;
+  answerPermission: (sessionId: string, requestId: string, decision: PermissionDecision, reason?: string) => boolean;
+  loadEarlier: (sessionId: string) => void;
   answerQuestions: (sessionId: string, requestId: string, answers: Record<string, string>) => boolean;
   /** keys for a session (`requestId`: the os-secret ask they answer), and keys of the vault handed over (`stored`, `always` for its project); values go to the server only */
   giveSecrets: (sessionId: string, requestId: string | undefined, entries: SecretEntry[], consent?: { stored: string[]; always: boolean }) => boolean;
@@ -795,7 +806,7 @@ function languageState(preferences: Preferences): { language: Language } {
  */
 function keptAcrossReconnection(state: CommandPostState, keeps: (id: string) => boolean) {
   return {
-    logs: only(state.logs, keeps), logLoaded: only(state.logLoaded, keeps), closedLogIds: state.closedLogIds.filter(keeps),
+    logs: only(state.logs, keeps), logLoaded: only(state.logLoaded, keeps), earlier: only(state.earlier, keeps), closedLogIds: state.closedLogIds.filter(keeps),
     changes: only(state.changes, keeps), inspections: only(state.inspections, keeps), asides: only(state.asides, keeps),
     teamWriters: Object.fromEntries(Object.entries(state.teamWriters).filter(([, writer]) => writer.sessionId === null || keeps(writer.sessionId))),
   };
@@ -975,9 +986,10 @@ function heardFrom(machine: string, message: ServerMessage) {
     return;
   }
   switch (message.t) {
+    case 'startPoints': useSessions.setState({ startPoints: { ...state.startPoints, [placeOf(machine, message.cwd)]: message.points } }); break;
     case 'folderInfo': useSessions.setState({ folderRepos: { ...state.folderRepos, [placeOf(machine, message.cwd)]: message.repo } }); break;
     case 'branches': useSessions.setState({ branchLists: { ...state.branchLists, [placeOf(machine, message.cwd)]: branchList(message) } }); break;
-    case 'conversations': useSessions.setState({ conversations: { cwd: placeOf(machine, message.cwd), query: message.query ?? '', list: message.conversations } }); break;
+    case 'conversations': useSessions.setState({ conversations: { cwd: placeOf(machine, message.cwd), query: message.query ?? '', everywhere: message.everywhere ?? false, list: message.conversations } }); break;
     case 'paths': heardPaths(message.id, message.query, message.paths, machine); break;
     // only for what was just asked of it: the answer then goes back there, never to this computer
     case 'trustNeeded':
@@ -1101,9 +1113,18 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   },
   tools: null,
   modsAsked: 0,
-  describeMod: (request) => {
-    if (!get().send({ t: 'createMod', text: request, background: true })) return false;
-    set((s) => ({ modsAsked: s.modsAsked + 1 }));
+  describeMod: (request, banner) => {
+    if (!get().send({ t: 'createMod', text: request, background: true, banner })) return false;
+    set((s) => ({ modsAsked: s.modsAsked + 1, ...(banner ? { bannerStudio: STUDIO_SENT } : {}) }));
+    return true;
+  },
+  bannerStudio: null,
+  bannerReady: null,
+  bannerChange: null,
+  openBannerStudio: (at) => set((s) => ({ bannerStudio: at, bannerReady: at === s.bannerReady ? null : s.bannerReady })),
+  changeBanner: (id, text) => {
+    if (!get().send({ t: 'changeMod', id, text })) return false;
+    set({ bannerChange: { id, text, at: Date.now() } });
     return true;
   },
   modSettings: null,
@@ -1118,6 +1139,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   keptViews: {},
   conversations: null,
   folderRepos: {},
+  startPoints: {},
   branchesFor: null,
   branchLists: {},
   branchSnoozes: readPreference<Record<string, string>>('branchSnoozes', {}),
@@ -1126,6 +1148,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   machineLinking: null,
   logs: {},
   logLoaded: {},
+  earlier: {},
   closedLogIds: [],
   partials: {},
   asides: {},
@@ -1374,18 +1397,31 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         if (partials !== s.partials) set({ partials });
         const current = s.logs[message.sessionId];
         if (!current) break;
-        const result = appendLive(current, { seq: message.seq, at: message.at, ev: message.ev });
+        const result = appendLive(current, { seq: message.seq, at: message.at, ev: message.ev }, s.earlier[message.sessionId]?.count);
         if (result.kind === 'appended') set({ logs: { ...s.logs, [message.sessionId]: result.log } });
         else if (result.kind === 'gap' && s.logLoaded[message.sessionId]) s.send({ t: 'log', sessionId: message.sessionId, after: result.after });
         break;
       }
-      case 'log':
-        if (!s.logs[message.sessionId]) break;
+      case 'log': {
+        const current = s.logs[message.sessionId];
+        if (!current) break;
+        const known = s.earlier[message.sessionId];
+        if (message.before !== undefined) {
+          if (!known) break;
+          const older = message.events.filter((event) => event.seq < (current[0]?.seq ?? 1));
+          set({
+            logs: { ...s.logs, [message.sessionId]: [...older, ...current] },
+            earlier: { ...s.earlier, [message.sessionId]: { ...known, count: known.count + older.length, loading: false, none: older.length === 0 } },
+          });
+          break;
+        }
+        if (known?.loading) set({ earlier: { ...s.earlier, [message.sessionId]: { ...known, loading: false, none: true } } });
         set({
-          logs: { ...s.logs, [message.sessionId]: mergeLog(s.logs[message.sessionId], message.events) },
+          logs: { ...s.logs, [message.sessionId]: mergeLog(current, message.events, known?.count) },
           logLoaded: { ...s.logLoaded, [message.sessionId]: true },
         });
         break;
+      }
       case 'commands': set({ commands: message.commands }); break;
       case 'folderCommands': set({ folderCommands: { ...s.folderCommands, [message.cwd]: message.commands } }); break;
       case 'models': set({ models: message.models }); break;
@@ -1454,7 +1490,8 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         set({ inspections: { ...s.inspections, [message.sessionId]: { ...s.inspections[message.sessionId], ...answer } } });
         break;
       }
-      case 'conversations': set({ conversations: { cwd: message.cwd, query: message.query ?? '', list: message.conversations } }); break;
+      case 'conversations': set({ conversations: { cwd: message.cwd, query: message.query ?? '', everywhere: message.everywhere ?? false, list: message.conversations } }); break;
+      case 'startPoints': set({ startPoints: { ...s.startPoints, [message.cwd]: message.points } }); break;
       case 'folderInfo': set({ folderRepos: { ...s.folderRepos, [message.cwd]: message.repo } }); break;
       case 'branches': set({ branchLists: { ...s.branchLists, [message.cwd]: branchList(message) } }); break;
       case 'crew': set({ crew: message.crew }); break;
@@ -1475,7 +1512,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         set({ teams: message.state, ...(changed.length ? { teamRevisions, teamWriters: markChanged(s.teamWriters, changed) } : {}) });
         const launching = get().launching;
         const launched = launching ? message.state.runs.find((run) => run.teamId === launching && !before.has(run.id)) : undefined;
-        if (launched) { set({ launching: null }); if (launched.leadSessionId && !launched.ended) { if (tabbed(get())) get().openTab(launched.leadSessionId, true); else get().select(launched.leadSessionId); } }
+        if (launched) { set({ launching: null }); if (launched.leadSessionId && !launched.ended) { set({ launcherOpen: false }); if (tabbed(get())) get().openTab(launched.leadSessionId, true); else get().select(launched.leadSessionId); } }
         break;
       }
       case 'teamError': {
@@ -1515,18 +1552,21 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
           if (!get().columns.flat().includes(modSlot(id))) { closeMod(id); openMod(id); }
           openMod(beside.id);
         }
-        for (const mod of ready) s.toast('success', t.mods.ready(mod.name));
+        const made = ready.find((mod) => mod.banner);
+        if (made && s.bannerStudio !== made.id) set({ bannerReady: made.id });
+        for (const mod of ready) if (!mod.banner || (s.settingsOpen && s.bannerStudio !== mod.id)) s.toast('success', t.mods.ready(mod.name));
         break;
       }
       case 'modCreated':
         if (s.modHere) set({ modHere: false, madeHere: message.id, modsInMaking: [...s.modsInMaking, message.id] });
-        else if (s.modsAsked) set({ modsAsked: s.modsAsked - 1, modsInMaking: [...s.modsInMaking, message.id] });
+        else if (s.modsAsked) set({ modsAsked: s.modsAsked - 1, modsInMaking: [...s.modsInMaking, message.id], ...(s.bannerStudio === STUDIO_SENT ? { bannerStudio: message.id } : {}) });
         else get().openMod(message.id);
         break;
       case 'modEnv': heardModEnv(message.id, message.env); break;
       case 'modAnswer': heardModAnswer(message.call, message.answer); break;
       case 'modStore': heardModStore(message.id, message.name, message.value); break;
       case 'toast':
+        if (message.kind === 'error' && s.bannerStudio === STUDIO_SENT) set({ bannerStudio: STUDIO_ASK, modsAsked: 0 });
         s.toast(message.kind, message.text, true);
         if (message.kind === 'error') set({ awaitingNew: false, returning: null, modsInstalling: [], modsAsked: 0, besideOf: null, teamWriters: withoutPending(s.teamWriters) });
         if (message.ref && message.ref === s.machineStart?.ref) set({ machineStart: null });
@@ -1725,7 +1765,8 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   follow: (sessionId) => {
     const s = get();
     if (s.logs[sessionId]) return;
-    set({ logs: { ...s.logs, [sessionId]: [] }, logLoaded: { ...s.logLoaded, [sessionId]: false } });
+    const { [sessionId]: _, ...earlier } = s.earlier;
+    set({ logs: { ...s.logs, [sessionId]: [] }, logLoaded: { ...s.logLoaded, [sessionId]: false }, earlier });
     s.send({ t: 'log', sessionId, after: 0 });
   },
 
@@ -2079,7 +2120,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   checkApp: () => { get().send({ t: 'checkApp' }); },
   // opened without a section: from the top (General), not where they were last left
   makeRule: (session) => set({ settingsOpen: true, settingsSection: 'tags', settingsRow: 'tagRules', ruleDraft: { repo: session.repo?.main, branch: session.repo?.branch || session.pullRequests?.at(-1)?.head || session.worktree?.branch, tags: session.tags ?? [] } }),
-  openSettings: (open, section, row) => set((state) => ({ settingsOpen: open, settingsRow: row ?? null, settingsSection: section ?? (open && !state.settingsOpen ? 'general' : state.settingsSection) })),
+  openSettings: (open, section, row) => set((state) => ({ ...(open ? {} : { bannerStudio: null }), settingsOpen: open, settingsRow: row ?? null, settingsSection: section ?? (open && !state.settingsOpen ? 'general' : state.settingsSection) })),
   openBoard: (open) => set({ boardOpen: open, ...(open ? {} : { lastNote: null }) }),
   openAutomata: (open, runId = null, agent = null, fresh = false) => {
     if (open && get().modPage) get().openModPage(null);
@@ -2236,9 +2277,17 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     const agent = request.options.provider !== undefined && request.options.provider !== 'claude';
     get().createSession({ ...request.options, ...(agent && choice === 'restricted' ? { provider: 'claude' as const, providerModel: undefined } : {}), trust: choice }, request.machine, onStarted);
   },
-  sendText: (sessionId, text, images, files) => get().send({ t: 'send', sessionId, text, ...(images?.length ? { images } : {}), ...(files?.length ? { files } : {}) }),
-  answerPermission: (sessionId, requestId, decision) => {
-    const sent = answerAllowed() && get().send({ t: 'answer', sessionId, requestId, decision });
+  sendText: (sessionId, text, images, files, when) => get().send({ t: 'send', sessionId, text, ...(images?.length ? { images } : {}), ...(files?.length ? { files } : {}), ...(when ? { when } : {}) }),
+  loadEarlier: (sessionId) => {
+    const s = get();
+    const before = s.logs[sessionId]?.[0]?.seq ?? 1;
+    const known = s.earlier[sessionId];
+    if (before <= 1 || !s.logLoaded[sessionId] || known?.loading || known?.none) return;
+    if (!s.send({ t: 'log', sessionId, after: 0, before })) return;
+    set({ earlier: { ...s.earlier, [sessionId]: { from: known?.from ?? before, count: known?.count ?? 0, loading: true, none: false } } });
+  },
+  answerPermission: (sessionId, requestId, decision, reason) => {
+    const sent = answerAllowed() && get().send({ t: 'answer', sessionId, requestId, decision, ...(reason ? { reason } : {}) });
     if (sent) { forgetAnswers(sessionId, requestId); get().keepTab(sessionId); goOnAfter(sessionId); }
     return sent;
   },

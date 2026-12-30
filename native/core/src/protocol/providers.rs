@@ -46,6 +46,9 @@ pub struct WorkerDetails {
     pub limits: Vec<WorkerLimit>,
     pub plan: Option<String>,
     pub options: Option<Vec<WorkerOption>>,
+    /// what signs in to another account of an agent, in a terminal
+    #[serde(rename = "signIn")]
+    pub sign_in: Option<String>,
 }
 
 /// An agent the user added: its launch line may hold a key.

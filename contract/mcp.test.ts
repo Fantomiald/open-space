@@ -352,6 +352,21 @@ test('the tools on sections, tag rules, settings, mods and dashboards', LIMIT, a
   await asks.good(me, 'update_settings', { settings: { timestamps: true, maxLive: 12 } });
   await asks.refused(me, 'update_settings', { settings: { roots: ['/'] } });
 
+  const colors = { bg: '#ffd9e8', surface: '#fff5f9', border: '#ffc2d9', text: '#5a2338', muted: '#a05a78', accent: '#e8437f' };
+  const style = read(await asks.good(me, 'save_style', { name: 'Pink', colors }, '', (result) => ({ [read(result).id as string]: '<style>' }))).id;
+  await asks.refused(me, 'save_style', { name: 'Pink', colors: { bg: '#ffd9e8' } });
+  const picture = path.join(server.work, 'bows.png');
+  writeFileSync(picture, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
+  const wallpaper = read(await asks.good(me, 'add_wallpaper', { path: picture })).id;
+  await asks.refused(me, 'add_wallpaper', { path: path.join(server.office, 'settings.json') });
+  await asks.refused(me, 'update_settings', { settings: { panelOpacity: 140 } }, 'a value of the look');
+  await asks.good(me, 'get_settings', {}, 'with a look of the user’s own');
+  await asks.good(me, 'delete_wallpaper', { id: wallpaper });
+  await asks.refused(me, 'delete_wallpaper', { id: wallpaper });
+  await asks.good(me, 'delete_style', { id: style });
+  await asks.refused(me, 'delete_style', { id: style });
+  await asks.refused(messenger, 'save_style', { name: 'Pink', colors }, 'a bot');
+
   // the rules for writing a mod are the folder's own file, given whole
   const made = await call(server, me, 'create_mod', { request: 'Show the costs' });
   assert.ok(!made.isError, `no mod was made (the page's build holds its kit: npm run build): ${made.content[0].text}`);
@@ -789,7 +804,7 @@ test('every tool of the lists had a good call and a refused one', () => {
 
 // ── the protocol and the keys ──
 
-const INSTRUCTIONS = 'Drives Snowkite, the app the sessions run in: triggers (sessions started on a schedule or by a webhook), new sessions, here or on a linked computer, messages between sessions, forks and rewinds, the crew, the mods and their dashboards, the Mac\'s apps and the tools to connect, the pull requests a session links, and a few display settings.';
+const INSTRUCTIONS = 'Drives Snowkite, the app the sessions run in: triggers (sessions started on a schedule or by a webhook), new sessions, here or on a linked computer, messages between sessions, forks and rewinds, the crew, the mods and their dashboards, the Mac\'s apps and the tools to connect, the pull requests a session links, and how Snowkite looks (themes, wallpaper, banner) with a few settings.';
 
 test('a caller and the server agree on a version of the protocol', LIMIT, async (t) => {
   const { server, doors } = await office(t);

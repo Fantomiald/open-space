@@ -10,7 +10,7 @@ use serde_json::json;
 use super::Effects;
 use crate::protocol::{
     AppUpdate, Aside, BranchRow, ClaudeDefaults, Conversation, CrewMember, DeviceScope, EditorChoice, FolderRepo, Logged, MachineLinking, Message, Mod, OwnDevice, Preferences,
-    RootSuggestion, Session, SlashCommand,
+    RootSuggestion, Session, SlashCommand, StartPoints,
 };
 use crate::rules::machines::machine_of;
 
@@ -82,6 +82,7 @@ pub struct Conversations {
     /// by [`place_of`]
     pub cwd: String,
     pub query: String,
+    pub everywhere: bool,
     pub list: Vec<Conversation>,
 }
 
@@ -114,6 +115,7 @@ pub struct Store {
     editors: Vec<EditorChoice>,
     root_suggestions: Option<Vec<RootSuggestion>>,
     folder_repos: BTreeMap<String, Option<FolderRepo>>,
+    start_points: BTreeMap<String, StartPoints>,
     conversations: Option<Conversations>,
     branches: BTreeMap<String, Branches>,
     device: Option<Box<OwnDevice>>,
@@ -242,6 +244,11 @@ impl Store {
         self.folder_repos.get(place).map(Option::as_ref)
     }
 
+    /// What else a session can start from in a folder's repository, by [`place_of`].
+    pub fn start_points(&self, place: &str) -> Option<&StartPoints> {
+        self.start_points.get(place)
+    }
+
     pub fn conversations(&self) -> Option<&Conversations> {
         self.conversations.as_ref()
     }
@@ -329,6 +336,12 @@ impl Store {
         }
     }
 
+    pub(super) fn load_earlier(&mut self, session: &str, effects: &mut Effects) {
+        if let Some(before) = self.logs.get_mut(session).and_then(Log::ask_earlier) {
+            effects.send.push(json!({ "t": "log", "sessionId": session, "after": 0, "before": before }));
+        }
+    }
+
     pub(super) fn lost(&mut self, connection: Connection, effects: &mut Effects) {
         if std::mem::replace(&mut self.connection, connection) != connection {
             effects.changed(Change::Server);
@@ -404,9 +417,15 @@ impl Store {
                     ask(session_id, after, effects);
                 }
             }
-            Message::Log { session_id, events, .. } => {
+            Message::Log { session_id, events, before, .. } => {
                 if let Some(log) = self.logs.get_mut(session_id) {
-                    log.merge(events);
+                    match before {
+                        Some(_) => {
+                            log.put_before(events);
+                            effects.changed(Change::Session(session_id.clone()));
+                        }
+                        None => log.merge(events),
+                    }
                 }
             }
             Message::Partial { session_id, who, text } => {
@@ -519,11 +538,15 @@ impl Store {
     /// What was asked about a folder, of this computer or of a machine.
     fn folders(&mut self, message: &Message, machine: Option<&str>, effects: &mut Effects) {
         match message {
-            Message::Conversations { cwd, query, conversations, .. } => {
-                self.conversations = Some(Conversations { cwd: place_of(machine, cwd), query: query.clone().unwrap_or_default(), list: conversations.clone() });
+            Message::Conversations { cwd, query, conversations, everywhere, .. } => {
+                self.conversations =
+                    Some(Conversations { cwd: place_of(machine, cwd), query: query.clone().unwrap_or_default(), everywhere: *everywhere, list: conversations.clone() });
             }
             Message::FolderInfo { cwd, repo, .. } => {
                 self.folder_repos.insert(place_of(machine, cwd), repo.clone());
+            }
+            Message::StartPoints { cwd, points, .. } => {
+                self.start_points.insert(place_of(machine, cwd), points.clone());
             }
             Message::Branches { cwd, root, branches, failed, .. } => {
                 let found = Branches { root: root.clone(), rows: branches.clone(), failed: failed.clone().unwrap_or_default() };

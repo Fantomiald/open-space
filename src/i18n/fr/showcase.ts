@@ -10,14 +10,15 @@ export const showcase = {
     /** the button in the settings' About that opens it again */
     reopen: 'Voir les nouveautés',
     releases: {
-      '3.0': {
-        title: 'Snowkite, refait en Rust',
+      '3.2': {
+        title: 'Snowkite à ton goût',
         items: {
-          native: { title: 'L’app réécrite en Rust', text: 'Atrium devient Snowkite, et l’app est réécrite: elle prend deux à trois fois moins de mémoire et ne se fige plus. Tes sessions, tes réglages et tes clés te suivent.' },
-          dictation: { title: 'La dictée sur ton ordinateur', text: 'Parle dans un message, une nouvelle session ou une réponse: le texte s’écrit pendant que tu parles, et ta voix reste chez toi. ⌘D, ou Ctrl+D, la lance.' },
-          list: { title: 'Réponds depuis la liste', text: 'Survole une session qui te pose une question ou demande une autorisation, et réponds sans l’ouvrir. Chaque ligne dit où elle en est.' },
-          prompts: { title: 'Tes prompts enregistrés', text: 'Tape / puis leur nom dans un message. Ils marchent avec tous les agents.' },
-          settings: { title: 'Des réglages plus clairs', text: 'Chaque page est refaite, et À propos met à jour tous tes agents.' },
+          look: { title: 'Un fond d’écran derrière l’app', text: 'Mets une image derrière tes sessions: une des cinq fournies, ou la tienne. Le texte reste lisible, et un thème VS Code s’importe en un clic.' },
+          banner: { title: 'Ta propre bannière', text: 'Dis ce que tu veux y voir, un agent la fabrique. Elle se change ensuite d’une phrase.' },
+          place: { title: 'Sur tes fichiers, ou à part', text: 'Un bouton dit où travaille la session. Une copie à part part d’une branche, d’une pull request ou d’une issue.' },
+          steer: { title: 'Parle à Claude sans l’arrêter', text: 'Il lit ton message à sa prochaine étape et continue. Quand tu refuses une demande, dis-lui pourquoi.' },
+          resume: { title: 'Reprends ce que tu as lancé ailleurs', text: 'Les conversations de Claude Code et de Codex commencées dans un terminal s’ouvrent ici, depuis tous tes dossiers.' },
+          accounts: { title: 'Plusieurs comptes par agent', text: 'Codex, Kimi, Grok, Gemini et Copilot en ont plusieurs, comme Claude.' },
         },
       },
     },

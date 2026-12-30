@@ -235,5 +235,5 @@ pub(super) fn history(board: &Board) -> El {
     } else {
         long_list(app, "auto-history-rows", true).role("list").label(words.views.history)
     };
-    list::card(board).child(list::filters(board).child(choice.build(board.theme))).child(list::scrolled("auto-rows", body.px(6.0).py(6.0)))
+    list::card(board, "auto-runs").child(list::filters(board).child(choice.build(board.theme))).child(list::scrolled("auto-rows", body.px(6.0).py(6.0)))
 }

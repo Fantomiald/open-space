@@ -203,7 +203,7 @@ fn welcome(devices: Rc<Devices>, held: Rc<Held>, connection: Connection) {
                         let _ = devices.revoke(&device_id);
                         client.terminate();
                     }
-                    ClientMessage::Log { session_id, after } => {
+                    ClientMessage::Log { session_id, after, .. } => {
                         let events = held.sessions.borrow().iter().find(|(info, _)| info["id"] == session_id.as_str()).map(|(_, events)| events.clone());
                         if let Some(events) = events {
                             let events: Vec<Value> = events.into_iter().filter(|event| event["seq"].as_f64() > Some(after.0)).collect();
@@ -268,7 +268,7 @@ impl StandIn {
         let policy = Rc::new(RefCell::new(loopback_policy(&[web_port], Secret::from("test-secret".to_owned()))));
         allow_phone(&mut policy.borrow_mut(), HOST);
         let base = folder.path().to_owned();
-        let mut options = Options::new(policy, base.clone(), base.clone(), base.clone(), base);
+        let mut options = Options::new(policy, base.clone(), base.clone(), base.clone(), base.clone(), base);
         let answers = Rc::new(DeviceAnswers::default());
         options.devices = Some(Rc::new(Linked(devices.clone(), answers.clone())));
         let (linked, kept) = (devices.clone(), held.clone());

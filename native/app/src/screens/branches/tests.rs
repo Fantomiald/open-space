@@ -147,6 +147,10 @@ impl Bench {
         found["states"].as_array().is_some_and(|states| states.contains(&json!("disabled")))
     }
 
+    fn busy(&self, name: &str) -> bool {
+        self.named(name).is_some_and(|found| found["states"].as_array().is_some_and(|states| states.contains(&json!("busy"))))
+    }
+
     fn open(&mut self, machine: Option<&str>, rows: Vec<Value>) {
         self.rt.update(|app, tx| app.act(tx, |desk| desk.open_branches(Some("/w/garden"), machine)));
         self.draw();
@@ -237,19 +241,41 @@ fn a_card_put_off_comes_back_when_the_branch_changes() {
 }
 
 #[test]
-fn a_branch_is_thrown_away_only_once_confirmed_in_the_card() {
+fn a_branch_is_thrown_away_only_once_confirmed() {
     let mut bench = Bench::new(vec![session(json!({}))]);
     bench.click("branch-a-more-trigger");
     bench.click("branch-a-discard");
-    assert!(bench.reads("Delete os/pay? Its commits and changes will be lost. The session goes on in garden."), "{}", bench.tree());
+    assert!(bench.reads("Delete os/pay?") && bench.reads("Its commits and changes will be lost. The session goes on in garden."), "{}", bench.tree());
     assert_eq!(bench.asked(), Vec::<Value>::new(), "nothing goes before it is confirmed");
-    assert_eq!(bench.rt.presented_focus_key(), Some("branch-a-discard-confirm"));
-    bench.click("branch-a-cancel");
+    assert_eq!(bench.rt.presented_focus_key(), Some("sure-yes"));
+    bench.click("sure-no");
     assert!(bench.named("Merge").is_some());
     bench.click("branch-a-more-trigger");
     bench.click("branch-a-discard");
     bench.key(Key::Enter);
     assert_eq!(bench.asked(), [json!({ "t": "branch", "sessionId": "a", "action": "discard" })]);
+}
+
+#[test]
+fn a_branch_being_thrown_away_says_so_until_it_is_gone() {
+    let mut bench = Bench::new(vec![session(json!({}))]);
+    bench.click("branch-a-more-trigger");
+    bench.click("branch-a-discard");
+    bench.click("sure-yes");
+    assert!(bench.busy("Deleting…"), "{}", bench.tree());
+    assert!(bench.named("Merge").is_none(), "nothing else to do meanwhile");
+    bench.click("branch-a-discarding");
+    assert_eq!(bench.asked().len(), 1, "a second press asks nothing");
+    bench.says(json!({ "t": "toast", "kind": "error", "text": "Not now" }));
+    assert!(bench.named("Deleting…").is_none());
+}
+
+#[test]
+fn only_the_button_pressed_turns() {
+    let mut bench = Bench::new(vec![session(json!({}))]);
+    bench.click("branch-a-merge");
+    assert!(bench.busy("Merge"));
+    assert!(bench.off("Open a PR") && !bench.busy("Open a PR"));
 }
 
 #[test]

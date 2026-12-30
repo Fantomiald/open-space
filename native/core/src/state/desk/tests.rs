@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
-use super::ToastKind;
-use super::{AddonsPage, Change as Desk, PanelView, TeamView, View};
+use super::{AddonsPage, Change as Desk, ModKind, PanelView, Studio, TeamView, View};
+use super::{NewSessionDraft, ToastKind};
 use crate::protocol::{ClientMessage, InspectView, LogSource, ModEnvValue, PermissionDecision, SessionExtras, SessionOptions, parse};
 use crate::rules::simulator::SIMULATOR_LANE;
 use crate::state::layout::Rect;
@@ -483,7 +483,7 @@ fn the_windows_of_a_machine_wait_for_it() {
 
 #[test]
 fn a_message_is_refused_out_loud_and_nothing_leaves() {
-    let send = |session_id: &str, text: &str| ClientMessage::Send { session_id: session_id.into(), text: text.into(), images: None, files: None };
+    let send = |session_id: &str, text: &str| ClientMessage::Send { session_id: session_id.into(), text: text.into(), images: None, files: None, when: None };
     let toast = |state: &State| state.desk.ui().toasts.last().map(|toast| toast.text.clone()).unwrap_or_default();
     let words = &crate::words::t().common.notices;
 
@@ -623,10 +623,12 @@ fn a_pipeline_launched_shows_its_lead_and_one_refused_reopens_its_page() {
     hear(&mut state, json!({ "t": "teamError", "error": "no lead" }));
     assert_eq!((state.desk.ui().teams_open, state.desk.ui().team_id.as_deref(), state.teams.team_error()), (true, Some("t"), Some("no lead")));
 
+    state.act(|desk| desk.open_new_session(Some(NewSessionDraft::default())));
     state.launch_team("t", "do it", None);
+    assert!(state.desk.ui().launcher_open, "until its run is there");
     let launched = json!({ "id": "new", "teamId": "t", "teamName": "Team", "leadSessionId": "lead", "members": [] });
     hear(&mut state, json!({ "t": "teams", "state": { "teams": [], "runs": [launched] } }));
-    assert_eq!(state.opened(), Some("lead"));
+    assert_eq!((state.opened(), state.desk.ui().launcher_open), (Some("lead"), false));
 }
 
 #[test]
@@ -1045,7 +1047,6 @@ fn page(state: &State) -> &'static str {
         (ui.view == View::Dashboards, "dashboards"),
         (ui.addons == Some(AddonsPage::Tools), "tools"),
         (ui.addons == Some(AddonsPage::Mods), "mods"),
-        (ui.addons == Some(AddonsPage::Work), "work"),
         (ui.automata_open, "automations"),
         (ui.teams_open, "pipelines"),
         (ui.recap_open, "recap"),
@@ -1062,7 +1063,6 @@ fn turn(desk: &mut super::Click, to: &str) {
         "dashboards" => desk.set_view(View::Dashboards),
         "tools" => desk.open_addons(Some(AddonsPage::Tools)),
         "mods" => desk.open_addons(Some(AddonsPage::Mods)),
-        "work" => desk.open_addons(Some(AddonsPage::Work)),
         "automations" => desk.open_automata(true, None, None, false),
         "pipelines" => desk.open_teams(true, None),
         "recap" => desk.open_recap(true),
@@ -1263,12 +1263,34 @@ fn a_mod(id: &str, entry: Option<&str>) -> Value {
 #[test]
 fn a_mod_described_on_its_page_is_made_without_opening() {
     let mut state = greeted(&["a"]);
-    let (asked, effects) = state.act(|desk| desk.describe_mod("a clock"));
+    let (asked, effects) = state.act(|desk| desk.describe_mod("a clock", ModKind::Window));
     assert!(asked);
     assert_eq!(effects.send, [json!({ "t": "createMod", "text": "a clock", "background": true })]);
     hear(&mut state, json!({ "t": "modCreated", "id": "clock", "sessionId": "s" }));
     let ui = state.desk.ui();
     assert_eq!((ui.mods_asked, &ui.open_mods[..], &ui.mods_in_making[..]), (0, &[][..], &["clock".to_owned()][..]));
+}
+
+#[test]
+fn a_banner_is_followed_where_it_was_asked_then_offered_once_it_is_ready() {
+    let mut state = greeted(&["a"]);
+    let made = |draft: bool| json!({ "t": "mods", "mods": [{ "id": "sea", "name": "Sea", "banner": true, "draft": draft }] });
+    let (_, effects) = state.act(|desk| desk.describe_mod("the sea", ModKind::Banner));
+    assert_eq!(effects.send, [json!({ "t": "createMod", "text": "the sea", "background": true, "banner": true })]);
+    assert_eq!(state.desk.ui().studio, Some(Studio::Sent));
+    hear(&mut state, json!({ "t": "toast", "kind": "error", "text": "No room" }));
+    assert_eq!(state.desk.ui().studio, Some(Studio::Ask), "it can be asked for again");
+    state.act(|desk| desk.describe_mod("the sea", ModKind::Banner));
+    hear(&mut state, json!({ "t": "modCreated", "id": "sea", "sessionId": "s" }));
+    assert_eq!(state.desk.ui().studio, Some(Studio::On("sea".to_owned())));
+    hear(&mut state, made(true));
+    state.act(|desk| desk.open_studio(None));
+    hear(&mut state, made(false));
+    assert_eq!(state.desk.ui().banner_ready.as_deref(), Some("sea"));
+    let (_, effects) = state.act(|desk| desk.change_banner("sea", "more boats", 5.0));
+    assert_eq!(effects.send, [json!({ "t": "changeMod", "id": "sea", "text": "more boats" })]);
+    state.act(|desk| desk.open_studio(Some(Studio::On("sea".to_owned()))));
+    assert_eq!(state.desk.ui().banner_ready, None);
 }
 
 #[test]

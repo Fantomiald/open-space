@@ -1,14 +1,15 @@
 //! The settings of the app (shared/app-preferences.ts): what is told, what sends a message, the branches and worktrees,
-//! the saved prompts and the scripts of a repository.
+//! the scripts of a repository.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 
 use serde::Serialize;
 use serde_json::Value;
 
 use super::js;
 use super::paths::is_full_path;
-use crate::protocol::{Banner, BannerPlace, GitModel, Preferences, ProjectScripts, SendKey, Snippet, ThreadSize, ThreadWidth};
+use super::providers::is_worker_cli;
+use crate::protocol::{Banner, BannerPlace, GitModel, PermissionMode, Preferences, ProjectScripts, SendKey, ThreadSize, ThreadWidth};
 
 /// Days without activity after which a finished worktree goes (0: never).
 pub const CLEAN_WORKTREES_DAYS: [u64; 4] = [0, 7, 14, 30];
@@ -17,12 +18,9 @@ pub const MAX_BRANCH_PREFIX: usize = 40;
 const MAX_FOLDER: usize = 1000;
 pub const MAX_SCRIPT: usize = 2000;
 pub const MAX_PROJECT_SCRIPTS: usize = 50;
-pub const MAX_SNIPPETS: usize = 50;
-pub const MAX_SNIPPET_NAME: usize = 40;
-pub const MAX_SNIPPET_TEXT: usize = 8000;
+const MAX_MODEL: usize = 100;
 
 shape!(fn like_a_prefix = r"^[A-Za-z0-9_][A-Za-z0-9_-]*(?:[./][A-Za-z0-9_-]+)*[/-]?$");
-shape!(fn like_a_snippet_id = r"^[a-z0-9]{4,24}$");
 
 /// The settings of the app, each with what main starts it with when the file says nothing.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -47,7 +45,6 @@ pub struct AppPreferences {
     pub clean_worktrees_days: u64,
     pub clean_caches: bool,
     pub project_scripts: BTreeMap<String, ProjectScripts>,
-    pub snippets: Vec<Snippet>,
 }
 
 impl Default for AppPreferences {
@@ -72,7 +69,6 @@ impl Default for AppPreferences {
             clean_worktrees_days: 7,
             clean_caches: true,
             project_scripts: BTreeMap::new(),
-            snippets: Vec::new(),
         }
     }
 }
@@ -101,7 +97,6 @@ impl AppPreferences {
             clean_worktrees_days: said.clean_worktrees_days.unwrap_or(start.clean_worktrees_days),
             clean_caches: said.clean_caches.unwrap_or(start.clean_caches),
             project_scripts: said.project_scripts.clone().unwrap_or(start.project_scripts),
-            snippets: said.snippets.clone().unwrap_or(start.snippets),
         }
     }
 }
@@ -133,17 +128,12 @@ pub fn parse_project_scripts(raw: &Value) -> Option<BTreeMap<String, ProjectScri
         setup: text(&scripts["setup"], MAX_SCRIPT),
         archive: text(&scripts["archive"], MAX_SCRIPT),
         commands: Some(text(&scripts["commands"], MAX_SCRIPT)).filter(|commands| !commands.is_empty()),
+        provider: scripts["provider"].as_str().filter(|provider| *provider == "claude" || is_worker_cli(provider)).map(str::to_owned),
+        model: Some(text(&scripts["model"], MAX_MODEL)).filter(|model| !model.trim().is_empty()),
+        permission_mode: scripts["permissionMode"].as_str().filter(|mode| ["manual", "acceptEdits", "auto", "plan"].contains(mode)).map(PermissionMode::from),
+        isolate: scripts["isolate"].as_bool(),
     };
     Some(kept.take(MAX_PROJECT_SCRIPTS).map(|(root, scripts)| (root.clone(), read(scripts))).collect())
-}
-
-pub fn parse_snippets(raw: &Value) -> Option<Vec<Snippet>> {
-    let mut ids = HashSet::new();
-    let kept = raw.as_array()?.iter().filter_map(|each| {
-        let id = each["id"].as_str().filter(|id| like_a_snippet_id(id) && ids.insert(id.to_string()))?;
-        Some(Snippet { id: id.to_owned(), name: text(&each["name"], MAX_SNIPPET_NAME), text: text(&each["text"], MAX_SNIPPET_TEXT) })
-    });
-    Some(kept.take(MAX_SNIPPETS).collect())
 }
 
 /// What is valid in untrusted JSON, the rest left out.
@@ -170,7 +160,6 @@ pub fn parse_app_preferences(raw: &Value) -> Preferences {
         branch_prefix: word("branchPrefix").filter(|prefix| is_branch_prefix(prefix)).map(str::to_owned),
         worktrees_folder: word("worktreesFolder").filter(|folder| is_worktrees_folder(folder)).map(|folder| js::trim(folder).to_owned()),
         project_scripts: parse_project_scripts(&raw["projectScripts"]),
-        snippets: parse_snippets(&raw["snippets"]),
         ..Preferences::default()
     }
 }
@@ -197,7 +186,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::protocol::{Preferences, ProjectScripts, SendKey, Snippet, ThreadSize, ThreadWidth};
+    use crate::protocol::{Preferences, ProjectScripts, SendKey, ThreadSize, ThreadWidth};
 
     fn read(raw: serde_json::Value) -> Preferences {
         parse_app_preferences(&raw)
@@ -234,16 +223,12 @@ mod tests {
         }
     }
 
-    /// keeps scripts by full path and prompts by id, once each
+    /// keeps scripts by full path
     #[test]
-    fn keeps_scripts_and_prompts_once() {
+    fn keeps_scripts_by_full_path() {
         let found = read(json!({ "projectScripts": { "/code/a": { "setup": "npm ci" }, "relative": { "setup": "x" }, "/code/b": "x" } }));
-        let scripts = ProjectScripts { setup: "npm ci".into(), archive: String::new(), commands: None };
+        let scripts = ProjectScripts { setup: "npm ci".into(), ..ProjectScripts::default() };
         assert_eq!(found.project_scripts.unwrap().into_iter().collect::<Vec<_>>(), [("/code/a".to_owned(), scripts)]);
-        let found = read(
-            json!({ "snippets": [{ "id": "abcd", "name": "qa", "text": "!npm test" }, { "id": "abcd", "name": "again", "text": "" }, { "id": "../x", "name": "x", "text": "x" }] }),
-        );
-        assert_eq!(found.snippets.unwrap(), [Snippet { id: "abcd".into(), name: "qa".into(), text: "!npm test".into() }]);
         let many: serde_json::Map<_, _> = (0..80).map(|n| (format!("/code/p{n}"), json!({ "setup": "a\u{0}".repeat(3000) }))).collect();
         let many = read(json!({ "projectScripts": many })).project_scripts.unwrap();
         assert_eq!((many.len(), many.values().next().unwrap().setup.len()), (MAX_PROJECT_SCRIPTS, MAX_SCRIPT));

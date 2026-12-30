@@ -13,16 +13,19 @@ use crate::{Place, Snowkite};
 mod editors;
 mod items;
 mod pickers;
+mod place;
 mod session;
 mod tune;
 pub use editors::{FileOf, editor_button, editor_items};
 pub use items::{Action, Entry, Item, MenuItems};
 pub use pickers::{
-    AUTO, FolderCallback, FolderEdit, FolderMenuProps, FolderPickerProps, PersonPickerProps, SessionFolderCallback, SessionWhoCallback, Who, WhoCallback, folder_menu,
-    folder_picker, person_picker, who_picker,
+    AUTO, FolderCallback, FolderEdit, FolderMenuProps, FolderPickerProps, PersonPickerProps, SessionFolderCallback, SessionWhoCallback, StartMenuProps, Who, WhoCallback,
+    folder_menu, folder_picker, open_start_menu, person_picker, who_picker,
 };
+pub use place::{PlaceProps, place_menu};
 pub use session::{
-    LeaveCallback, Leaving, SessionActions, SessionCallback, SessionRows, list_menu_items, menu_items as session_menu_items, send_leaving, session_context_menu, session_menu_under,
+    LeaveCallback, Leaving, SessionActions, SessionCallback, SessionRows, list_menu_items, menu_items as session_menu_items, send_leaving, session_context_menu,
+    session_menu_under, turn_pin,
 };
 pub use tune::{AccountChoice, ProviderChoice, TuneChange, Tuned, Tuning, cli_badge, session_tune_menu, tune_menu};
 
@@ -49,6 +52,7 @@ struct OpenMenu {
 enum Open {
     Menu(OpenMenu),
     Picker(Box<pickers::OpenPicker>),
+    Place(Box<place::OpenPlace>),
     Tune(Box<tune::OpenTune>),
 }
 
@@ -64,7 +68,7 @@ impl Menus {
         match &self.open {
             Some(Open::Menu(open)) => open.state.is_open(),
             Some(Open::Picker(open)) => open.state.is_open(),
-            Some(Open::Tune(_)) => true,
+            Some(Open::Tune(_) | Open::Place(_)) => true,
             None => false,
         }
     }
@@ -191,12 +195,13 @@ impl Place for Menus {
             Some(Open::Menu(open)) => open.state.close(),
             Some(Open::Picker(open)) => open.state.close(),
             Some(Open::Tune(_)) => tune::leave(app, tx),
+            Some(Open::Place(_)) => place::leave(app, tx),
             None => {}
         }
     }
 
     fn poll(app: &mut Snowkite, _: f64, tx: &mut Tx) -> bool {
-        let changed = pickers::poll(app, tx) | tune::poll(app, tx);
+        let changed = pickers::poll(app, tx) | tune::poll(app, tx) | place::poll(app, tx);
         let empty = match &app.menus.open {
             Some(Open::Menu(open)) if open.state.is_open() => (open.items)(app).entries.is_empty(),
             _ => false,
@@ -251,6 +256,7 @@ impl Place for Menus {
             }
             Some(Open::Picker(open)) => pickers::overlay(app, open, cx),
             Some(Open::Tune(open)) => tune::overlay(app, open, cx),
+            Some(Open::Place(open)) => place::overlay(app, open, cx),
             None => None,
         }
     }

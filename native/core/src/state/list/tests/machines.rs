@@ -348,7 +348,7 @@ fn counts_this_windows_own_link_whatever_the_list_says() {
     assert_eq!(offline_name(&state.store, &hi()), Some("Studio"));
     assert_eq!(reach_of(&state.store, Some(M)), None);
     assert_eq!(ids(&state), [THERE, "here"], "its sessions stay in the list");
-    let send = ClientMessage::Send { session_id: THERE.into(), text: "hi".into(), images: None, files: None };
+    let send = ClientMessage::Send { session_id: THERE.into(), text: "hi".into(), images: None, files: None, when: None };
     let (sent, effects) = state.act(|desk| desk.send(&send));
     assert!(!sent && effects.send.is_empty(), "nothing goes to it: the text stays in its field");
     said(&mut state, snapshot(vec![there()]));

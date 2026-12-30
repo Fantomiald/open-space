@@ -37,7 +37,7 @@ fn main(app: &Snowkite, small: bool, cx: &mut Cx<Snowkite>) -> El {
         let there = |id: &&String| app.state.teams.agents().iter().any(|each| each.agent.id == **id);
         return match app.pipelines.agent.as_ref().filter(there) {
             Some(id) => agents::library(app, id, cx),
-            None => frames::card(theme).h_full().items_center().py(sizes::SPACE_6).child(text(words.agents.none).font(sizes::BODY).color(theme.colors.text_muted)),
+            None => frames::pane(app, "pipe-main").h_full().items_center().py(sizes::SPACE_6).child(text(words.agents.none).font(sizes::BODY).color(theme.colors.text_muted)),
         };
     }
     match current(app).and_then(|id| app.pipelines.details.get(&id)) {
@@ -66,7 +66,7 @@ fn none(app: &Snowkite) -> El {
         .child(text(words.none).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD)).color(c.text))
         .child(text(words.none_intro).font(sizes::BODY).color(c.text_muted).wrap().max_w(352.0).align(rune::Align::Center))
         .children(first);
-    frames::card(theme).h_full().child(body)
+    frames::pane(app, "pipe-main").h_full().child(body)
 }
 
 fn side(app: &Snowkite, small: bool, cx: &mut Cx<Snowkite>) -> El {
@@ -85,7 +85,8 @@ fn side(app: &Snowkite, small: bool, cx: &mut Cx<Snowkite>) -> El {
     let rows = if page.agents { agent_rows(app) } else { rows(app, cx) };
     let name = if page.agents { words.agents.title } else { words.title };
     let list = col().key("pipe-list").w_full().grow(1.0).min_h(0.0).px(8.0).pb(8.0).gap(2.0).scroll(ScrollSpec::default()).role("navigation").label(name).children(rows);
-    let frame = col().key("pipe-side-list").h_full().min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).linear_gradient(std::f32::consts::PI, theme.nav_fill());
+    let frame = col().key("pipe-side-list").h_full().min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG);
+    let frame = app.look.pane(frame, "pipe-side", theme.nav_fill());
     let frame = if small { frame.grow(1.0).min_w(0.0) } else { frame.w(SIDE) };
     let views = row().w_full().pt(8.0).px(8.0).pb(6.0).child(views);
     frame.border(1.0, c.border).child(views).children(new.map(|new| row().w_full().px(8.0).pb(6.0).child(new))).child(list)

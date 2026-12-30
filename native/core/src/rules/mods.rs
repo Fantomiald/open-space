@@ -7,6 +7,8 @@ use crate::protocol::{CatalogMod, Mod, ModService, ModSort};
 pub const MAX_SESSION_DRAFT: usize = 4000;
 /// The connection a mod gets from `gh`, and the name of its tool.
 pub const GH_AC102: &str = "gh";
+/// The same from `glab`.
+pub const GLAB_ACCOUNT: &str = "glab";
 /// The largest call a mod's page may make through the server, in bytes of JSON.
 pub const MAX_MOD_CALL: usize = 128 * 1024;
 /// What a mod's windows are told once an agent acted through it.
@@ -25,7 +27,17 @@ pub fn tool_of_mod(service: &ModService) -> Option<&'static str> {
         ModService::Linear => Some("linear"),
         ModService::Sentry => Some("sentry"),
         ModService::Github => Some(GH_AC102),
+        ModService::Gitlab => Some(GLAB_ACCOUNT),
         ModService::Other(_) => None,
+    }
+}
+
+/// The forge a tool is the command of; none for one of the Tools page.
+pub fn forge_of_tool(tool: &str) -> Option<&'static str> {
+    match tool {
+        GH_AC102 => Some("github"),
+        GLAB_ACCOUNT => Some("gitlab"),
+        _ => None,
     }
 }
 
@@ -99,9 +111,10 @@ mod tests {
     #[test]
     fn a_service_is_reached_with_a_tool_of_the_tools_page() {
         assert_eq!(
-            [ModService::Jira, ModService::Linear, ModService::Sentry, ModService::Github].map(|service| tool_of_mod(&service)),
-            [Some("atlassian"), Some("linear"), Some("sentry"), Some("gh")]
+            [ModService::Jira, ModService::Linear, ModService::Sentry, ModService::Github, ModService::Gitlab].map(|service| tool_of_mod(&service)),
+            [Some("atlassian"), Some("linear"), Some("sentry"), Some("gh"), Some("glab")]
         );
         assert_eq!(tool_of_mod(&ModService::Other("x".into())), None);
+        assert_eq!(["gh", "glab", "sentry"].map(forge_of_tool), [Some("github"), Some("gitlab"), None]);
     }
 }

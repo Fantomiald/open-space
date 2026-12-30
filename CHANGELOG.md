@@ -1,5 +1,47 @@
 # Versions
 
+## 3.2.0
+
+- Fond d'écran: une image derrière l'app, parmi cinq fournies, en clair et en sombre, ou la tienne. Règle l'opacité des panneaux, le texte reste lisible.
+- Thèmes: quatre styles clairs de plus (GitHub Light, Catppuccin Latte, Rosé Pine Dawn, Gruvbox Light), et un thème VS Code s'importe depuis son fichier.
+- Bannière: « Crée la tienne ». Décris-la, un agent la fabrique. Tu peux aussi demander à une session de changer tout le style de l'app.
+- Un bouton à côté du dossier dit où travaille la session: sur tes fichiers, ou dans une copie à part, depuis une branche, un worktree, une pull request ou une issue.
+- Écris pendant que Claude travaille: il lit ton message à sa prochaine étape, sans s'arrêter. « Couper et envoyer » l'interrompt. Les autres agents le reçoivent à la fin du tour.
+- Refuse une demande en disant pourquoi. « Toujours dans cette session » tient après un redémarrage, et la liste se vide depuis le menu de la session.
+- Reprends une conversation lancée hors de Snowkite, avec Claude Code ou Codex, depuis n'importe quel dossier.
+- Reviens à un message ou copie une session avec n'importe quel agent. Si ce n'est pas possible, Snowkite dit pourquoi au lieu de charger sans fin.
+- La flèche haut reprend tes derniers messages, un long fil remonte jusqu'à son début, et douze raccourcis de plus se règlent.
+- Plusieurs comptes pour Codex, Kimi, Grok, Gemini et Copilot. Les limites de Gemini et de Grok s'affichent.
+- Serveurs MCP: ajoute-en un par sa commande ou avec sa clé, et partage avec tous tes agents ceux que l'un d'eux a déjà.
+- Un projet a son agent, son modèle et ses permissions, partagés dans `snowkite.json`.
+- Automates: chaque run travaille dans une nouvelle session, dans un worktree, ou reprend la même.
+- Pipelines: un clic droit dans la liste donne tout le menu, le lanceur se ferme au départ, et « @ » montre chaque agent avec son logo.
+- Téléphone: un message écrit sans réseau part dès que la connexion revient.
+- Linux: une AppImage qui se met à jour seule, et un `.deb`.
+- Sécurité: avant de rejoindre un serveur déjà lancé, l'app vérifie que c'est bien le tien. Mets à jour, surtout si tu partages ton ordinateur.
+- Correction: sur téléphone, modifier un long message en attente pouvait le supprimer.
+
+## 3.1.0
+
+- Navigateur: montre un élément de la page à l'agent. Sa capture et sa description arrivent dans ton message, sur une seule carte. ⌘ + et ⌘ - changent la taille de la page.
+- Le travail coupé par un arrêt ou un plantage reprend au lancement suivant, pipelines compris. Ça se coupe dans Réglages > Sessions. Les fichiers et images d'un message en attente sont gardés.
+- Mods GitHub et GitLab: ce qui t'attend dans tous tes dépôts, pull requests et issues, avec les sessions déjà liées. Une nouvelle session s'ouvre dans le bon dossier.
+- GitLab marche dans le panneau Git, avec `glab`, à côté de GitHub et de Gitea. Une session garde son ticket, et sa branche et sa pull request en prennent le nom.
+- Serveurs: chaque serveur lancé par une session montre son port, s'ouvre et se coupe d'un clic. Les commandes du projet se lancent depuis Outils, dans leur propre onglet de terminal.
+- Fichiers: ouvre-en un par son nom, cherche un texte dans tout le projet, ou ouvre-le dans ton éditeur à la bonne ligne. Le diff s'affiche aussi en deux colonnes, et sans les changements d'espaces.
+- Recherche dans le terminal intégré.
+- Bots Discord et Slack, à côté de Telegram.
+- Le cache dit combien de temps il reste et ce que coûtera le prochain message.
+- Un mod demandé dans une session est fabriqué comme un mod de Snowkite.
+- Sur téléphone, réponds à une session depuis la liste. Sur ordinateur, sa fiche ne s'ouvre au survol que si elle te demande quelque chose.
+- Prompts enregistrés: retirés. Un skill fait la même chose, en mieux.
+- Sécurité: le secret de Snowkite est protégé par le système, et la valeur d'une clé n'est plus jamais donnée à une session.
+- Une session sur une clé API s'arrête au budget du mois. Un webhook reçu deux fois ne lance qu'un run.
+- Un worktree qui contient des fichiers uniques est toujours gardé, et Snowkite te demande avant de quitter avec un fichier non enregistré.
+- Corrections: un changement de compte vaut dès le message suivant, un message envoyé pendant une coupure repart ou t'est rendu, et la bannière du haut ne touche plus les boutons de la fenêtre.
+
+Merci à JbPons pour ses corrections et pour le code, plus léger.
+
 ## 3.0.3
 
 - Correction: le bouton qui ajoute un fichier à un message ouvre de nouveau la fenêtre du système. Choisir un dossier et « enregistrer sous » aussi.

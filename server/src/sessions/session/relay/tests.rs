@@ -650,7 +650,7 @@ async fn a_switch_by_hand_waits_for_the_next_message() {
         let told = test.process(1).last_sent();
         assert!(told.starts_with("Tu reprends une session commencée avec Claude") && told.contains("Claude : Claude fixed it") && told.ends_with("Now add a test"), "{told}");
         let start = test.events().into_iter().rev().find(|ev| matches!(ev, OfficeEvent::Start { .. }));
-        assert_eq!(start, Some(OfficeEvent::Start { text: "Now add a test".to_owned(), images: None, files: None, handoff: false, quiet: false, sender: None }));
+        assert_eq!(start, Some(OfficeEvent::Start { text: "Now add a test".to_owned(), images: None, files: None, handoff: false, quiet: false, sender: None, steered: false }));
     })
     .await;
 }

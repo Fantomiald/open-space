@@ -8,6 +8,15 @@ export const automata: Dictionary['automata'] = {
     options: { close: 'Close when done', hide: 'Hide', keep: 'Keep' },
     hideHint: 'Hidden, they only show in the list when they wait for an answer.',
   },
+  runIn: {
+    title: 'Session of each run',
+    options: { new: 'New', worktree: 'Worktree', same: 'Same' },
+    hints: {
+      new: 'A new session, in the folder.',
+      worktree: 'A new session on a branch of its own. When done, the worktree is removed if it holds nothing.',
+      same: 'The session of the last run, with its conversation, one run at a time. Changing its folder or rights opens a new one.',
+    },
+  },
   tabs: { triggers: 'Triggers', runs: 'External runs', connections: 'Connections', access: 'External access' },
 
   board: {
@@ -175,7 +184,6 @@ export const automata: Dictionary['automata'] = {
     paused: 'Paused: no automatic start.',
     stop: 'Stop', stopHint: (name: string) => `Stop ${name}`,
     remove: 'Delete',
-    confirmRemove: 'Confirm delete',
     history: {
       title: 'History',
       hint: 'The versions replaced from a session, a bot or the external program. Restore puts that version back, the current one goes into the history.',

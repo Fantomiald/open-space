@@ -9,10 +9,10 @@ use super::{AccountsBrowser, AddedAgent, Dashboard, DevicePermissions, Effort, M
 
 pub use shared::types::{
     Banner, BannerPlace, CacheCostStyle, CacheTtlChoice, GitModel, GitStyle, InboundPolicy, Language, PushDetail, RuleActionKind, RulePrState, RulePrTarget, RuleRunState,
-    RuleTextField, SendKey, SessionLayout, TagFallback, ThreadFont, ThreadSize, ThreadWidth, TimeFormat, WindowStyle, WorkflowSize,
+    RuleTextField, SavedWallpaper, SendKey, SessionLayout, TagFallback, ThreadFont, ThreadSize, ThreadWidth, TimeFormat, WallpaperVersion, WindowStyle, WorkflowSize,
 };
 words!(Isolate { Busy = "busy", Always = "always", Never = "never" });
-words!(ShortcutKind { Pipeline = "pipeline", Trigger = "trigger", Command = "command", Snippet = "snippet", Session = "session" });
+words!(ShortcutKind { Pipeline = "pipeline", Trigger = "trigger", Command = "command", Session = "session" });
 /// The pages of the rail that can be hidden.
 pub use shared::types::RailPage;
 
@@ -56,15 +56,14 @@ pub struct ProjectScripts {
     pub archive: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub commands: Option<String>,
-}
-
-/// A prompt or a terminal command ("!…") kept under a name.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Snippet {
-    pub id: String,
-    pub name: String,
-    pub text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(rename = "permissionMode", skip_serializing_if = "Option::is_none")]
+    pub permission_mode: Option<PermissionMode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub isolate: Option<bool>,
 }
 
 partial!(
@@ -223,6 +222,11 @@ partial!(Preferences {
     custom_styles: Vec<SavedStyle>,
     custom_style_id: String,
     style_overrides: BTreeMap<String, CustomStyle>,
+    wallpaper: String,
+    wallpapers: Vec<SavedWallpaper>,
+    wallpaper_version: WallpaperVersion,
+    panel_opacity: u64,
+    banner_mod: String,
     thread_font: ThreadFont,
     terminal_thread: bool,
     aquarium: bool,
@@ -298,5 +302,4 @@ partial!(Preferences {
     clean_worktrees_days: u64,
     clean_caches: bool,
     project_scripts: BTreeMap<String, ProjectScripts>,
-    snippets: Vec<Snippet>,
 });

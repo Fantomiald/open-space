@@ -1,7 +1,7 @@
 // Focus mode's list of every session: those in no section, then the user's sections (src/state/list-groups.ts), and at the
 // bottom those that rest. Each with its state as a tile, how long it has been so and its tags. A click opens it beside
 // the open ones; a right click (a long press on a touch screen) has everything else.
-import { asksUser } from '../../shared/teams.ts';
+import { asksUser, type TeamRun } from '../../shared/teams.ts';
 import { fromSentence } from '../../shared/activity.ts';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { t } from '../i18n/index.ts';
@@ -22,10 +22,11 @@ import { useShortcutText } from './useShortcut.ts';
 import { BranchMark } from './BranchCard.tsx';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
 import { fileSession, newSectionId, SessionMenuItems, useLeaving } from './SessionMenu.tsx';
+import { RunMenuItems, useSwitchOffRun } from './RunMenu.tsx';
 import { useBelow } from './useBelow.ts';
 import { PullRequestMark } from './PullRequestBadge.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, FilterIcon, NewFolderIcon, PencilIcon, PinIcon, PlayIcon, PlusIcon, RemoveIcon, RestIcon, SessionsIcon } from './Icons.tsx';
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, FilterIcon, NewFolderIcon, PencilIcon, PinIcon, PlayIcon, PlusIcon, RestIcon, SessionsIcon, RemoveIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { useCanSet } from './useCan.ts';
 import { useDismiss } from './useDismiss.ts';
@@ -43,6 +44,7 @@ import { lineAbove } from '../state/row-answer.ts';
 import { askerOf, sessionLine } from '../state/session-line.ts';
 import { MachineBadge, MachineOffline } from './MachineBadge.tsx';
 import { ListSkeleton } from './Skeleton.tsx';
+import { askSure } from '../state/sure.ts';
 
 const AGENTS_SHOWN = 3;
 const LIST_WIDTH = { min: 220, max: 480 };
@@ -122,6 +124,8 @@ export function SessionList() {
   const { menu, close: closeMenu, triggers } = useContextMenu<MenuTarget>();
   const { leave, dialog } = useLeaving(putAway);
   const runs = useSessions((s) => s.teams.runs);
+  const putRunAway = (run: TeamRun) => { for (const session of Object.values(sessions)) if (session.team?.runId === run.id) putAway(session.id); };
+  const { switchOff, dialog: runDialog } = useSwitchOffRun(putRunAway);
   const machines = useSessions((s) => s.machines);
   const away = (session: SessionInfo) => (session.machine && machines[session.machine]?.state === 'offline') || undefined;
   const statuses = useMemo(() => runStatuses(runs, sessions, seen), [runs, sessions, seen]);
@@ -194,9 +198,14 @@ export function SessionList() {
   const below = useBelow(scroller);
   const target = menu?.target;
   const menuSession = target?.kind === 'session' ? sessions[target.id] : undefined;
+  const menuRun = menuSession?.team && runs.find((run) => run.id === menuSession.team?.runId);
   const menuGroup = target?.kind === 'section' ? groups.find((group) => group.section === target.id) : undefined;
   const saveName = (session: SessionInfo) => (name: string) => {
     if (name.trim() && name.trim() !== displayName(session)) useSessions.getState().send({ t: 'rename', sessionId: session.id, name: name.trim() });
+    setRenaming(null);
+  };
+  const saveRunName = (run: TeamRun) => (name: string) => {
+    if (name.trim() && name.trim() !== run.teamName) useSessions.getState().send({ t: 'renameTeamRun', runId: run.id, name: name.trim() });
     setRenaming(null);
   };
   const draggable = edits && !touch;
@@ -219,9 +228,11 @@ export function SessionList() {
     const cardFor = answersInRow ? undefined : asking?.id;
     const answers = answersInRow && <RowAnswers session={asking ?? session} layout={layout} onOpen={open} />;
     const entry = {
-      className: 'cp-list__entry', onDoubleClick: () => keep(session.id), draggable: carries, 'data-need': needOf(session, seen, statuses) ?? 'none', 'data-carried': carried?.id === session.id || undefined,
+      className: 'cp-list__entry', 'data-list-session': session.id, onDoubleClick: () => keep(session.id), draggable: carries, 'data-need': needOf(session, seen, statuses) ?? 'none', 'data-carried': carried?.id === session.id || undefined,
       onDragStart: carries ? carry('session', session.id) : undefined, onDragEnd: carries ? endCarry : undefined, ...triggers({ kind: 'session', id: session.id }), ...card.over(cardFor), 'data-card': cardFor && card.card?.id === cardFor ? '' : undefined, 'data-answers': (answersInRow && !!asking) || undefined,
     };
+    const named = session.team && renaming === session.team.runId ? runs.find((run) => run.id === renaming) : undefined;
+    if (named) return <li key={session.id} className="cp-list__entry"><NameField name={named.teamName} longest={60} label={t.session.detail.newName} onDone={saveRunName(named)} onCancel={() => setRenaming(null)} /></li>;
     if (session.team) return <li key={session.id} {...entry}><TeamEntry front={session} answersInRow={answersInRow} elapsed={elapsed} selectedId={selectedId} openIds={openIds} onOpen={open} pin={pin} />{answers}</li>;
     if (renaming === session.id) return <li key={session.id} className="cp-list__entry"><NameField name={displayName(session)} label={t.session.detail.newName} onDone={saveName(session)} onCancel={() => setRenaming(null)} /></li>;
     return (
@@ -331,7 +342,7 @@ export function SessionList() {
               {resting.map((session) => (renaming === session.id
                 ? <li key={session.id} className="cp-list__entry"><NameField name={displayName(session)} label={t.session.detail.newName} onDone={saveName(session)} onCancel={() => setRenaming(null)} /></li>
                 : (
-                  <li key={session.id} className="cp-list__entry" {...triggers({ kind: 'session', id: session.id })}>
+                  <li key={session.id} className="cp-list__entry" data-list-session={session.id} {...triggers({ kind: 'session', id: session.id })}>
                     <button type="button" className="cp-list__item" data-status="idle" data-resting="true" data-active={session.id === selectedId} data-away={away(session)} aria-current={openIds.includes(session.id)} onClick={(event) => open(session.id, event.shiftKey)}>
                       <SessionTitle session={session} className="cp-list__name" />
                       <MachineBadge session={session} since={false} />
@@ -351,6 +362,7 @@ export function SessionList() {
               onLeave={menuSession.team ? undefined : (leaving) => leave(menuSession, leaving)}
             />
           )}
+          {menuRun && <RunMenuItems run={menuRun} close={closeMenu} onRename={() => setRenaming(menuRun.id)} onOff={putRunAway} onSwitchOff={switchOff} />}
           {menuGroup && (
             <>
               <button type="button" role="menuitem" onClick={() => { closeMenu(); newSessionIn(menuGroup); }}><PlusIcon />{words.newHere}</button>
@@ -363,7 +375,7 @@ export function SessionList() {
               )}
               <button type="button" role="menuitem" title={words.restAllTitle} disabled={!menuGroup.sessions.length} onClick={() => { closeMenu(); restAll(menuGroup); }}><RestIcon />{words.restAll}</button>
               {edits && <hr className="cp-list__menu-line" />}
-              {edits && <button type="button" role="menuitem" data-variant="danger" title={words.removeSectionTitle} onClick={() => { closeMenu(); saveSections(removeSection(sections, menuGroup.section ?? '')); }}><RemoveIcon />{words.removeSection}</button>}
+              {edits && <button type="button" role="menuitem" data-variant="danger" title={words.removeSectionTitle} onClick={() => { const id = menuGroup.section ?? ''; closeMenu(); askSure({ title: t.common.sure.delete(sections.sections.find((section) => section.id === id)?.name ?? ''), said: words.removeSectionTitle, yes: t.common.sure.deleteYes, act: () => saveSections(removeSection(sections, id)) }); }}><RemoveIcon />{words.removeSection}</button>}
             </>
           )}
           {target?.kind === 'list' && <button type="button" role="menuitem" onClick={() => { closeMenu(); openNewSession({}); }}><PlusIcon />{t.focus.newSession}</button>}
@@ -371,6 +383,7 @@ export function SessionList() {
         </ContextMenu>
       )}
       {dialog}
+      {runDialog}
       {card.card && <RowCard key={card.card.id} card={card.card} hold={card.hold} leave={card.leave} keep={card.keep} drop={card.drop} />}
     </nav>
   );
@@ -390,12 +403,12 @@ function FoldButton({ group, title, closed, controls, onFold, onRename }: { grou
   );
 }
 
-function NameField({ name, label, onDone, onCancel }: { name: string; label: string; onDone: (name: string) => void; onCancel: () => void }) {
+function NameField({ name, label, longest = 40, onDone, onCancel }: { name: string; label: string; longest?: number; onDone: (name: string) => void; onCancel: () => void }) {
   const left = useRef(false);
   const end = (action: () => void) => { if (!left.current) { left.current = true; action(); } };
   return (
     <input
-      className="cp-list__rename" defaultValue={name.slice(0, 40)} maxLength={40} aria-label={label} autoFocus onFocus={(event) => { event.currentTarget.select(); event.currentTarget.scrollIntoView({ block: 'nearest' }); }}
+      className="cp-list__rename" defaultValue={name.slice(0, longest)} maxLength={longest} aria-label={label} autoFocus onFocus={(event) => { event.currentTarget.select(); event.currentTarget.scrollIntoView({ block: 'nearest' }); }}
       onKeyDown={(event) => {
         event.stopPropagation();
         const { value } = event.currentTarget;

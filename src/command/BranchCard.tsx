@@ -6,9 +6,12 @@ import type { FeedItem } from '../state/feed.ts';
 import { useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { branchCard, branchSignature, shownFiles } from '../state/worktrees.ts';
-import { BranchIcon, CheckIcon, MergeIcon, MoreIcon, PullRequestIcon, RefreshIcon, RemoveIcon, TimerIcon, FailedIcon } from './Icons.tsx';
+import { BranchIcon, CheckIcon, MergeIcon, MoreIcon, PullRequestIcon, RefreshIcon, RemoveIcon, StartingIcon, TimerIcon, FailedIcon } from './Icons.tsx';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
+import { askSure } from '../state/sure.ts';
+
+type CardAction = 'merge' | 'pr' | 'discard' | 'dismiss';
 
 /** "3 commits": the number in bold, the word as it is. */
 function Count({ text }: { text: string }) {
@@ -92,33 +95,31 @@ export function BranchCardView({ sessionId }: { sessionId: string }) {
   const snoozed = useSessions((s) => s.branchSnoozes[sessionId]);
   const send = useSessions((s) => s.send);
   const snooze = useSessions((s) => s.snoozeBranch);
-  const [confirming, setConfirming] = useState(false);
   // a click waits for the session to answer: the buttons stay still until its branch changes
-  const [pending, setPending] = useState(false);
+  const [pending, setPending] = useState<CardAction | null>(null);
+  const connection = useSessions((s) => s.connection);
   // or until it is refused: the error shows as a toast, and the buttons can be used again
   const refused = useSessions((s) => s.toasts.findLast((toast) => toast.kind === 'error')?.id);
   const worktree = session?.worktree;
   const card = session ? branchCard(session, snoozed) : null;
   const stamp = worktree ? `${worktree.status?.head}:${worktree.merge?.step}:${session?.state}:${refused}` : '';
-  useEffect(() => { setPending(false); setConfirming(false); }, [stamp]);
+  useEffect(() => { setPending(null); }, [stamp]);
+  useEffect(() => { if (connection !== 'live') setPending(null); }, [connection]);
   // merging or throwing a branch away from a phone needs the desktop's leave (Settings > Devices)
   const acts = useCan('branch', session);
   if (!acts || !session || !worktree || !card) return null;
   const words = t.branches.card;
   const localFiles = worktree.status?.localFiles ?? [];
-  const act = (action: 'merge' | 'pr' | 'discard' | 'dismiss') => { setPending(true); send({ t: 'branch', sessionId, action }); };
-  const discardable = () => setConfirming(true);
+  const act = (action: CardAction) => { if (send({ t: 'branch', sessionId, action })) setPending(action); };
+  const waiting = (action: CardAction) => ({ disabled: !!pending, 'aria-busy': pending === action || undefined });
+  const discarding = pending === 'discard';
+  const discardable = () => askSure({
+    title: words.discardQuestion(worktree.branch), yes: words.discardConfirm, act: () => act('discard'),
+    said: [words.discardText(folderName(worktree.home)), localFiles.length ? t.branches.localFiles(shownFiles(localFiles)) : '', worktree.borrowed ? words.desktop : ''].filter(Boolean).join(' '),
+  });
   // a branch of Claude Desktop's goes from Desktop too: said before anything is done
   const desktop = worktree.borrowed ? <p className="cp-branch-card__text">{words.desktop}</p> : null;
-  const discard = confirming ? (
-    <div className="cp-branch-card__confirm" role="alert">
-      <p><b>{words.discardQuestion(worktree.branch)}</b> {words.discardText(folderName(worktree.home))}{localFiles.length ? ` ${t.branches.localFiles(shownFiles(localFiles))}` : ''}{worktree.borrowed ? ` ${words.desktop}` : ''}</p>
-      <div className="cp-branch-card__actions">
-        <button type="button" className="cp-button" data-size="small" onClick={() => setConfirming(false)}>{words.cancel}</button>
-        <button type="button" className="cp-button" data-size="small" data-variant="danger" disabled={pending} autoFocus onClick={() => act('discard')}><RemoveIcon />{words.discardConfirm}</button>
-      </div>
-    </div>
-  ) : null;
+  const discard = discarding ? <div className="cp-branch-card__actions"><button type="button" className="cp-button" data-size="small" disabled aria-busy="true"><StartingIcon />{words.discarding}</button></div> : null;
 
   if (card.kind === 'failed') {
     const problem = worktree.merge?.step === 'failed' ? worktree.merge.problem : null;
@@ -130,8 +131,8 @@ export function BranchCardView({ sessionId }: { sessionId: string }) {
           {!discard && desktop}
           {discard ?? (
             <div className="cp-branch-card__actions">
-              <button type="button" className="cp-button" data-size="small" data-variant="primary" disabled={pending} onClick={() => act('merge')}><RefreshIcon />{words.retry}</button>
-              <button type="button" className="cp-button" data-size="small" data-variant="quiet" title={words.dismissTitle} disabled={pending} onClick={() => act('dismiss')}>{words.dismiss}</button>
+              <button type="button" className="cp-button" data-size="small" data-variant="primary" {...waiting('merge')} onClick={() => act('merge')}>{pending === 'merge' ? <StartingIcon /> : <RefreshIcon />}{words.retry}</button>
+              <button type="button" className="cp-button" data-size="small" data-variant="quiet" title={words.dismissTitle} {...waiting('dismiss')} onClick={() => act('dismiss')}>{words.dismiss}</button>
               <CardMenu onDiscard={discardable} />
             </div>
           )}
@@ -154,8 +155,8 @@ export function BranchCardView({ sessionId }: { sessionId: string }) {
         {!discard && desktop}
         {discard ?? (
           <div className="cp-branch-card__actions">
-            <button type="button" className="cp-button" data-size="small" data-variant="primary" title={words.mergeTitle(worktree.base)} disabled={pending} onClick={() => act('merge')}><MergeIcon />{words.merge}</button>
-            {worktree.canPr && <button type="button" className="cp-button" data-size="small" title={words.pullRequestTitle(worktree.base)} disabled={pending} onClick={() => act('pr')}><PullRequestIcon />{words.pullRequest}</button>}
+            <button type="button" className="cp-button" data-size="small" data-variant="primary" title={words.mergeTitle(worktree.base)} {...waiting('merge')} onClick={() => act('merge')}>{pending === 'merge' ? <StartingIcon /> : <MergeIcon />}{words.merge}</button>
+            {worktree.canPr && <button type="button" className="cp-button" data-size="small" title={words.pullRequestTitle(worktree.base)} {...waiting('pr')} onClick={() => act('pr')}>{pending === 'pr' ? <StartingIcon /> : <PullRequestIcon />}{words.pullRequest}</button>}
             <CardMenu onLater={() => snooze(sessionId, branchSignature(status))} onDiscard={discardable} />
           </div>
         )}

@@ -590,7 +590,7 @@ fn the_tiles_hold_in_the_window_with_none_and_with_six() {
         let check = |desk: &Desk, keys: &[String]| {
             let all: Vec<[f32; 4]> = keys.iter().map(|key| place(desk, key)).collect();
             for (at, [x, y, w, h]) in all.iter().enumerate() {
-                assert!(*x >= 0.0 && x + w <= width + 0.5 && *w >= 200.0 && *h > 180.0, "{} at {width}: {:?}", keys[at], all[at]);
+                assert!(*x >= 0.0 && x + w <= width + 0.5 && *w >= 200.0 && *h >= 168.0, "{} at {width}: {:?}", keys[at], all[at]);
                 for [x2, y2, w2, h2] in &all[at + 1..] {
                     assert!(x + w <= x2 + 0.5 || x2 + w2 <= x + 0.5 || y + h <= y2 + 0.5 || y2 + h2 <= y + 0.5, "{} at {width}", keys[at]);
                 }
@@ -604,6 +604,38 @@ fn the_tiles_hold_in_the_window_with_none_and_with_six() {
         check(&desk, &keys.collect::<Vec<_>>());
         assert!(!desk.there("ghost-phone") && !desk.there("ghost-computer"));
     }
+}
+
+#[test]
+fn the_tiles_fill_their_lines_and_are_as_high_as_each_other() {
+    for (width, linked, across) in [(1440.0, 0, 3), (1440.0, 2, 4), (1100.0, 2, 2), (1100.0, 1, 3)] {
+        let mut desk = Desk::new((width, 6000.0), SettingsSection::Devices, hello(json!({})));
+        let phones: Vec<Value> = (0..linked).map(|at| device(&format!("device0{at}"), "A phone", "mobile")).collect();
+        desk.hears(&devices(&phones, Value::Null));
+        desk.hears(&machines(&if linked > 1 { vec![machine(ONE, "older")] } else { vec![] }, Value::Null));
+        desk.rt.elements();
+        let place = |key: &str| desk.rt.elements().into_iter().find(|one| one.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{key}")).rect;
+        let mut keys = vec!["device-here".to_owned()];
+        keys.extend((0..linked).map(|at| format!("device-device0{at}")));
+        keys.push(if linked > 1 { format!("machine-{ONE}") } else { "ghost-computer".to_owned() });
+        if linked == 0 {
+            keys.push("ghost-phone".to_owned());
+        }
+        let all: Vec<[f32; 4]> = keys.iter().map(|key| place(key)).collect();
+        assert_eq!(all.iter().filter(|one| (one[1] - all[0][1]).abs() < 0.5).count(), across, "{width} {linked}: {all:?}");
+        for [_, top, wide, high] in &all {
+            let beside = all.iter().filter(|one| (one[1] - top).abs() < 0.5);
+            assert!(beside.clone().count() == across && beside.clone().all(|one| (one[3] - high).abs() < 1.0 && (one[2] - wide).abs() < 1.0), "{width} {linked}: {all:?}");
+        }
+    }
+}
+
+#[test]
+fn no_tile_is_left_alone_on_a_line_of_several() {
+    use super::tiles::tile_rows;
+    assert_eq!(tile_rows(3, 624.0), Some(vec![3]));
+    assert_eq!((tile_rows(4, 624.0), tile_rows(5, 624.0)), (Some(vec![2, 2]), Some(vec![3, 2])));
+    assert_eq!((tile_rows(1, 624.0), tile_rows(3, 412.0), tile_rows(3, 330.0)), (None, None, Some(vec![1; 3])));
 }
 
 /// The language itself is one for all the tests: here it is given.
@@ -1148,8 +1180,8 @@ fn a_key_is_replaced_and_deleted() {
     desk.pastes(VALUE);
     desk.key(Key::Enter);
     desk.click("key-k1-remove");
-    assert!(desk.reads(&(t().settings.keys.remove_ask)("SHOP_KEY")));
-    desk.click("key-k1-yes");
+    assert!(desk.reads(t().settings.keys.remove_ask));
+    desk.click("sure-yes");
     assert_eq!(desk.said(), [json!({ "t": "replaceKey", "id": "k1", "value": VALUE }), json!({ "t": "deleteKey", "id": "k1" })]);
 }
 

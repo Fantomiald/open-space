@@ -10,7 +10,7 @@
 | `npm run app:release` | signed and notarised: both chips on macOS, else this system |
 | `npm run app:publish` | macOS (both chips) and Windows, then uploaded to a draft of the GitHub release |
 
-After `--`, `--from-github` (not for `app:dev`) compiles nothing here: the programs of macOS and Windows x64 come from the `Release programs` workflow, for the commit checked out, which must be pushed. A push that changes `package.json` starts it; the command starts it otherwise, and waits for it. This computer then packs, signs and notarises, so that no certificate leaves it.
+After `--`, `--from-github` (not for `app:dev`) compiles nothing here: the programs of macOS and Windows x64 come from the `Release programs` workflow, for the commit checked out, which must be pushed. The command starts it and waits for it. `--windows-from-github` (`app:publish` alone) compiles macOS here while GitHub compiles Windows, which a push that changes `package.json` already started; if GitHub fails, Windows is compiled here too. This computer then packs, signs and notarises, so that no certificate leaves it.
 
 After `--`: `--mac`, `--win`, `--linux`, `--x64`, `--arm64` (not for `app:publish`: its update files name every chip, nor for `app:dev`), and for `app` and `app:dev` `--headless-tools`, which keeps Rune's `--shot` and `--tree` in the program to look at the packaged app without a window.
 
@@ -26,6 +26,8 @@ After `--`: `--mac`, `--win`, `--linux`, `--x64`, `--arm64` (not for `app:publis
 | publication | `GH_TOKEN`, and `gh` |
 
 A variable that is missing is named before anything is built. A publication that stops half way is run again: it completes the draft, the `latest*.yml` going up last. A release already published is never written over.
+
+Linux is not in `app:publish`: once the release is published, its tag starts [`package.yml`](../../.github/workflows/package.yml), whose `attach` job adds the AppImage, the deb, then `latest-linux.yml` to it, as `server-release.yml` does for the archives of the server. It takes some 45 minutes, during which an installed AppImage finds nothing new. Only x64 is built there.
 
 ## What is inside
 

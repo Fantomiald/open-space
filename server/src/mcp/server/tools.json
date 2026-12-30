@@ -1,5 +1,5 @@
 {
- "instructions": "Drives Snowkite, the app the sessions run in: triggers (sessions started on a schedule or by a webhook), new sessions, here or on a linked computer, messages between sessions, forks and rewinds, the crew, the mods and their dashboards, the Mac's apps and the tools to connect, the pull requests a session links, and a few display settings.",
+ "instructions": "Drives Snowkite, the app the sessions run in: triggers (sessions started on a schedule or by a webhook), new sessions, here or on a linked computer, messages between sessions, forks and rewinds, the crew, the mods and their dashboards, the Mac's apps and the tools to connect, the pull requests a session links, and how Snowkite looks (themes, wallpaper, banner) with a few settings.",
  "settings": [
   "language",
   "notifications",
@@ -57,6 +57,11 @@
   "threadWidth",
   "banner",
   "bannerPlace",
+  "customStyleId",
+  "wallpaper",
+  "wallpaperVersion",
+  "panelOpacity",
+  "bannerMod",
   "gitModel",
   "gitDraft",
   "branchPrefix",
@@ -298,6 +303,15 @@
       "type": "string",
       "description": "The agent it works on: \"\" or \"claude\" for Claude Code (default), else another agent (codex, gemini, kimi, opencode, or acp-<name> for one the user added in Settings > Accounts), installed and signed in or the start fails. There the role is read as text; effort, restrict, remote and the user's Chrome do not apply. Only the external program sets it, never a session; left out, it is kept"
      },
+     "runIn": {
+      "type": "string",
+      "enum": [
+       "new",
+       "worktree",
+       "same"
+      ],
+      "description": "Where each run works: new (default), a new session in the folder; worktree, a new session on a branch of its own, in a worktree of the folder's repository; same, the session of its last run, which goes on with its conversation, one run at a time"
+     },
      "atOnce": {
       "type": "integer",
       "minimum": 1,
@@ -498,6 +512,15 @@
      "provider": {
       "type": "string",
       "description": "The agent it works on: \"\" or \"claude\" for Claude Code (default), else another agent (codex, gemini, kimi, opencode, or acp-<name> for one the user added in Settings > Accounts), installed and signed in or the start fails. There the role is read as text; effort, restrict, remote and the user's Chrome do not apply. Only the external program sets it, never a session; left out, it is kept"
+     },
+     "runIn": {
+      "type": "string",
+      "enum": [
+       "new",
+       "worktree",
+       "same"
+      ],
+      "description": "Where each run works: new (default), a new session in the folder; worktree, a new session on a branch of its own, in a worktree of the folder's repository; same, the session of its last run, which goes on with its conversation, one run at a time"
      },
      "atOnce": {
       "type": "integer",
@@ -3376,7 +3399,7 @@
   },
   {
    "name": "list_mods",
-   "description": "Lists the Snowkite mods: small windows the user's agents make (a page in a folder), with their id, name and folder, and the service (Jira, Linear, Sentry, GitHub) some are connected to: read_mod and act_on_mod use it.",
+   "description": "Lists the Snowkite mods: small windows the user's agents make (a page in a folder), with their id, name and folder, and the service (Jira, Linear, Sentry, GitHub, GitLab) some are connected to: read_mod and act_on_mod use it.",
    "inputSchema": {
     "type": "object",
     "properties": {}
@@ -3392,7 +3415,7 @@
   },
   {
    "name": "create_mod",
-   "description": "Makes a new mod, e.g. \"my Claude costs this week\". From a session: makes its folder (a draft from the starter) and gives you its path and the rules; you then write the mod yourself, there. build: \"session\" instead hands it to a new session that builds it in the background, like Mods > New mod (always the case from outside a session).",
+   "description": "Makes a new Snowkite mod, a page in the user's Mods panel: what to use when they ask for a mod, a panel or a small screen, e.g. \"my Claude costs this week\". From a session: makes its folder (a draft from the starter) and gives you its path and the rules; you then write the mod yourself, there. build: \"session\" instead hands it to a new session that builds it in the background, like Mods > New mod (always the case from outside a session).",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -3424,7 +3447,7 @@
   },
   {
    "name": "install_mod",
-   "description": "Installs a mod of Snowkite's catalogue, as the Mods page does (kanban, costs, Jira, Linear, Sentry…): look there before making one with create_mod. entry left out: lists the catalogue. A mod that needs an account asks the user for it when they open it.",
+   "description": "Installs a mod of Snowkite's catalogue, as the Mods page does (kanban, costs, GitHub, GitLab, Jira, Linear, Sentry…): look there before making one with create_mod. entry left out: lists the catalogue. A mod that needs an account asks the user for it when they open it.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -3910,7 +3933,7 @@
   },
   {
    "name": "read_mod",
-   "description": "Reads through a mod, with the account the user connected it to: the tickets of a Jira or Linear mod, the errors of a Sentry one, and what any mod's page saved (a kanban's tasks). action left out: lists what this mod can read, and what act_on_mod can do with it.",
+   "description": "Reads through a mod, with the account the user connected it to: the tickets of a Jira or Linear mod, the errors of a Sentry one, the pull requests and issues of a GitHub or GitLab one, and what any mod's page saved (a kanban's tasks). action left out: lists what this mod can read, and what act_on_mod can do with it.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -4247,7 +4270,7 @@
   },
   {
    "name": "get_settings",
-   "description": "Reads Snowkite settings that are safe to change: language, notifications, autoTag, autoTagRule, gitSuggest, gitStyle, gitRule, gitPullRule, gitReview, gitMerge, savedTags, autoTagFallback, sectionsByTag, sessionLayout, tabsBySection, quietTabs, restoreTabs, pipelineNews, absenceRecap, remoteByDefault, model, effort, idleCompact, timeFormat, timestamps, turnDuration, detailedActions, reduceMotion, windowStyle, threadFont, terminalThread, aquarium, copyOnSelect, promptSuggestions, isolate, autoPip, agentCursor, defaultAccount, accountFallback, automataAccount, railMods, railShortcuts, railHidden, modSort, automataPaused, tagRules, maxLive, notifyAsks, notifyDone, notifyErrors, keepAwake, sendKey, threadSize, threadWidth, banner, bannerPlace, gitModel, gitDraft, branchPrefix, cleanWorktreesDays, cleanCaches. places: how many sessions may be alive at once as of now (max, not a ceiling: update_settings changes it with maxLive, up to 40), how many of them runs of triggers and pipeline agents may take (forRuns: 2 are kept for the sessions the user opens), how many are alive (live), and who sets max (setBy).",
+   "description": "Reads Snowkite settings that are safe to change: language, notifications, autoTag, autoTagRule, gitSuggest, gitStyle, gitRule, gitPullRule, gitReview, gitMerge, savedTags, autoTagFallback, sectionsByTag, sessionLayout, tabsBySection, quietTabs, restoreTabs, pipelineNews, absenceRecap, remoteByDefault, model, effort, idleCompact, timeFormat, timestamps, turnDuration, detailedActions, reduceMotion, windowStyle, threadFont, terminalThread, aquarium, copyOnSelect, promptSuggestions, isolate, autoPip, agentCursor, defaultAccount, accountFallback, automataAccount, railMods, railShortcuts, railHidden, modSort, automataPaused, tagRules, maxLive, notifyAsks, notifyDone, notifyErrors, keepAwake, sendKey, threadSize, threadWidth, banner, bannerPlace, customStyleId, wallpaper, wallpaperVersion, panelOpacity, bannerMod, gitModel, gitDraft, branchPrefix, cleanWorktreesDays, cleanCaches. places: how many sessions may be alive at once as of now (max, not a ceiling: update_settings changes it with maxLive, up to 40), how many of them runs of triggers and pipeline agents may take (forRuns: 2 are kept for the sessions the user opens), how many are alive (live), and who sets max (setBy). customStyles, styleOverrides and wallpapers, when there are some: the window styles the user made, the built-in ones they changed and their own pictures, which save_style, delete_style, add_wallpaper and delete_wallpaper change.",
    "inputSchema": {
     "type": "object",
     "properties": {}
@@ -4263,7 +4286,7 @@
   },
   {
    "name": "update_settings",
-   "description": "Changes some of these Snowkite settings: language, notifications, autoTag, autoTagRule, gitSuggest, gitStyle, gitRule, gitPullRule, gitReview, gitMerge, savedTags, autoTagFallback, sectionsByTag, sessionLayout, tabsBySection, quietTabs, restoreTabs, pipelineNews, absenceRecap, remoteByDefault, model, effort, idleCompact, timeFormat, timestamps, turnDuration, detailedActions, reduceMotion, windowStyle, threadFont, terminalThread, aquarium, copyOnSelect, promptSuggestions, isolate, autoPip, agentCursor, defaultAccount, accountFallback, automataAccount, railMods, railShortcuts, railHidden, modSort, automataPaused, tagRules, maxLive, notifyAsks, notifyDone, notifyErrors, keepAwake, sendKey, threadSize, threadWidth, banner, bannerPlace, gitModel, gitDraft, branchPrefix, cleanWorktreesDays, cleanCaches. Others are refused. railMods: the ids of 6 mods at most (list_mods) pinned in the rail; railShortcuts: its 6 shortcuts at most, {kind, id}, kind among pipeline, trigger, command (its name, without the slash) and session, replacing those there are; railHidden: the pages taken off the rail, among pipelines, automata, tools, mods, dashboards, [] to show them all; automataPaused: pauses or resumes every automaton, never from an automaton's run; maxLive: how many sessions may be alive at once, 3 to 40, 2 of them kept for the sessions the user opens, applied at once, a lower number stopping nobody; never from an automaton's run or a pipeline, nor when OFFICE_MAX_LIVE sets it.",
+   "description": "Changes some of these Snowkite settings: language, notifications, autoTag, autoTagRule, gitSuggest, gitStyle, gitRule, gitPullRule, gitReview, gitMerge, savedTags, autoTagFallback, sectionsByTag, sessionLayout, tabsBySection, quietTabs, restoreTabs, pipelineNews, absenceRecap, remoteByDefault, model, effort, idleCompact, timeFormat, timestamps, turnDuration, detailedActions, reduceMotion, windowStyle, threadFont, terminalThread, aquarium, copyOnSelect, promptSuggestions, isolate, autoPip, agentCursor, defaultAccount, accountFallback, automataAccount, railMods, railShortcuts, railHidden, modSort, automataPaused, tagRules, maxLive, notifyAsks, notifyDone, notifyErrors, keepAwake, sendKey, threadSize, threadWidth, banner, bannerPlace, customStyleId, wallpaper, wallpaperVersion, panelOpacity, bannerMod, gitModel, gitDraft, branchPrefix, cleanWorktreesDays, cleanCaches. Others are refused. railMods: the ids of 6 mods at most (list_mods) pinned in the rail; railShortcuts: its 6 shortcuts at most, {kind, id}, kind among pipeline, trigger, command (its name, without the slash) and session, replacing those there are; railHidden: the pages taken off the rail, among pipelines, automata, tools, mods, dashboards, [] to show them all; automataPaused: pauses or resumes every automaton, never from an automaton's run; maxLive: how many sessions may be alive at once, 3 to 40, 2 of them kept for the sessions the user opens, applied at once, a lower number stopping nobody; never from an automaton's run or a pipeline, nor when OFFICE_MAX_LIVE sets it. The look, for a theme asked for (\"a pink theme\") too: windowStyle, among classic, light, githublight, latte, dawn, gruvboxlight, terminal, catppuccin, dracula, tokyonight, nord, gruvbox, rosepine, nightowl, onedark, github, monokai, hacker, or a style of the user's by customStyleId (save_style makes one); wallpaper: the picture behind the panels, among eclipse, ember, dots, halo, haze, one of add_wallpaper, or \"\" for none; wallpaperVersion: auto, light or dark; panelOpacity: 0 to 100, how much the panels hide it; aquarium: whether the banner, a strip of 40 px across the window, is shown; bannerPlace: top or bottom; banner: aquarium, train or kite; bannerMod: the id of a mod shown there instead, \"\" for none. For a new banner, make a mod with create_mod, as its guide says for a banner, then set bannerMod.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -4278,6 +4301,205 @@
    "annotations": {
     "readOnlyHint": false,
     "destructiveHint": false,
+    "openWorldHint": false
+   },
+   "for": [
+    "session",
+    "external"
+   ]
+  },
+  {
+   "name": "save_style",
+   "description": "Makes a window style (a theme) of the user's own, or changes one: every colour of Snowkite comes from it, and it is put on at once. Without id: a new one, with a name and its six colours. With the id of one of theirs: only what is given changes. With the id of a built-in style: its colours as the user wants them, delete_style giving back the original ones. Text too pale to read is darkened or lightened by Snowkite. For a whole theme, also give it a picture (add_wallpaper) and a banner (update_settings).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The style to change (get_settings: customStyles), or a built-in one (update_settings lists them)"
+     },
+     "name": {
+      "type": "string",
+      "description": "30 characters at most"
+     },
+     "colors": {
+      "type": "object",
+      "description": "Each as #rrggbb",
+      "properties": {
+       "bg": {
+        "type": "string",
+        "description": "Behind the panels"
+       },
+       "surface": {
+        "type": "string",
+        "description": "The panels"
+       },
+       "border": {
+        "type": "string"
+       },
+       "text": {
+        "type": "string"
+       },
+       "muted": {
+        "type": "string",
+        "description": "Quiet text"
+       },
+       "accent": {
+        "type": "string",
+        "description": "Main buttons and what is chosen"
+       },
+       "more": {
+        "type": "object",
+        "description": "Optional, what is otherwise worked out from the six: floor, nav, work, head, field, canvas, node, secondary, accentText, focus, permission, reply, working, error, idle, peer, compact (permission waits for the user, reply is done, working is at work)",
+        "properties": {
+         "floor": {
+          "type": "string"
+         },
+         "nav": {
+          "type": "string"
+         },
+         "work": {
+          "type": "string"
+         },
+         "head": {
+          "type": "string"
+         },
+         "field": {
+          "type": "string"
+         },
+         "canvas": {
+          "type": "string"
+         },
+         "node": {
+          "type": "string"
+         },
+         "secondary": {
+          "type": "string"
+         },
+         "accentText": {
+          "type": "string"
+         },
+         "focus": {
+          "type": "string"
+         },
+         "permission": {
+          "type": "string"
+         },
+         "reply": {
+          "type": "string"
+         },
+         "working": {
+          "type": "string"
+         },
+         "error": {
+          "type": "string"
+         },
+         "idle": {
+          "type": "string"
+         },
+         "peer": {
+          "type": "string"
+         },
+         "compact": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     },
+     "show": {
+      "type": "boolean",
+      "description": "Whether it is put on at once (default true)"
+     }
+    },
+    "required": [
+     "colors"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   },
+   "for": [
+    "session",
+    "external"
+   ]
+  },
+  {
+   "name": "delete_style",
+   "description": "Deletes a window style of the user's (get_settings: customStyles), or gives a built-in style they changed its own colours back. When it was the one shown, Snowkite's own style is.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "openWorldHint": false
+   },
+   "for": [
+    "session",
+    "external"
+   ]
+  },
+  {
+   "name": "add_wallpaper",
+   "description": "Puts a picture behind Snowkite's panels: copies a PNG, JPG or WebP of this computer (30 MB at most) among the user's wallpapers and shows it, the panels at 60 % when they were opaque (update_settings: panelOpacity). A wide picture, 2560 px or more, with little detail reads best. The picture may come from generate_image, from the user, or be drawn by you.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string",
+      "description": "Its full path"
+     },
+     "name": {
+      "type": "string",
+      "description": "40 characters at most; default: its file's name"
+     },
+     "show": {
+      "type": "boolean",
+      "description": "Whether it is put on at once (default true)"
+     }
+    },
+    "required": [
+     "path"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   },
+   "for": [
+    "session",
+    "external"
+   ]
+  },
+  {
+   "name": "delete_wallpaper",
+   "description": "Deletes one of the user's own wallpapers (get_settings: wallpapers), and takes it off when it is shown. To only take a wallpaper off, set wallpaper to \"\" with update_settings.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
     "openWorldHint": false
    },
    "for": [

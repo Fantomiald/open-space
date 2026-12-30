@@ -1,25 +1,31 @@
 //! The Tools page in the server: what its messages do, what a session is handed of it, and the relay's two addresses.
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::io;
 use std::rc::{Rc, Weak};
+use std::time::Duration;
 
 use futures_util::FutureExt;
 use futures_util::future::{LocalBoxFuture, ready};
 use hyper::{Response, StatusCode};
 use serde_json::{Map, Value, json};
+use shared::accounts::agents::parse_custom_command;
 use shared::types::{ClientMessage, ConnectionDo, OwnMessage, PartialPreferences, Secret, ToastKind, ToolsState};
 use tokio::task::spawn_local;
 
 use super::calls::ToolCalls;
 use super::catalog::{self, NamedTool, SessionTool, agent_runner, catalog_tool, connection_for, forget_hidden, forget_uses, leave_connection};
 use super::claude::{self, run_claude};
-use super::connections::{Ask, Connections, ConnectionsDeps, Gone, SignInAnswer};
+use super::connections::{Ask, Connections, ConnectionsDeps, Given, Gone, SignInAnswer};
 use super::http::Web;
+use super::imports::{Definition, Imports};
+use super::local::{LocalLaunch, Locals, try_out};
 use super::names::name_of_account;
 use super::relay::{RelayedRequest, relay};
 use crate::app::areas::{Area, Asker};
 use crate::app::hub::{Hub, Page};
+use crate::base::environment::{build_claude_environment, without_claude_only};
 use crate::base::json;
 use crate::keys::vault::{ShelfKind, prune_shelf};
 use crate::settings::accounts::main_config;
@@ -31,12 +37,19 @@ struct Parts {
     connections: Rc<Connections>,
     claude: Rc<claude::Tools>,
     calls: ToolCalls,
+    imports: Rc<Imports>,
+    locals: Rc<Locals>,
 }
+
+/// How often the commands nobody uses any more are looked for.
+const SWEEP_EVERY: Duration = Duration::from_secs(5 * 60);
 
 pub struct Tools {
     hub: Rc<Hub>,
     /// None until the accounts area opened the shelf of the tokens
     parts: RefCell<Option<Parts>>,
+    /// the commands being tried, so that a page asking again starts none twice
+    trying: RefCell<HashSet<String>>,
 }
 
 /// The `--mcp-config` of the tools a session reaches through Snowkite.
@@ -46,7 +59,9 @@ fn config(servers: Vec<(String, String)>) -> Option<String> {
 }
 
 fn state_of(parts: &Parts, claude: claude::ClaudeServers) -> ToolsState {
-    ToolsState { servers: claude.servers, connected: parts.connections.tools(), working: claude.working }
+    let connected = parts.connections.tools();
+    let found = parts.imports.found(|name| connected.iter().any(|tool| tool.name == name));
+    ToolsState { servers: claude.servers, connected, working: claude.working, found }
 }
 
 /// The preferences changed by a tool or a server gone, without holding up what removed it.
@@ -61,7 +76,7 @@ fn apply(hub: &Weak<Hub>, changes: PartialPreferences) {
 
 impl Tools {
     pub fn new(hub: &Rc<Hub>) -> Self {
-        Self { hub: hub.clone(), parts: RefCell::default() }
+        Self { hub: hub.clone(), parts: RefCell::default(), trying: RefCell::default() }
     }
 
     fn parts(&self) -> Option<Parts> {
@@ -142,6 +157,30 @@ impl Tools {
         self.connections_of(&runner).iter().any(|(used, _)| *used == name)
     }
 
+    /// What runs the server of a connection, in the folder of the session that uses it; None when no program does.
+    fn command_launch(&self, connection: &str, session_id: Option<&str>) -> Option<LocalLaunch> {
+        let (program, args, variables) = self.connections()?.command_of(connection)?;
+        let app = self.hub.app()?;
+        let session = session_id.and_then(|id| app.sessions.manager.list().into_iter().find(|session| session.id == id));
+        let base = without_claude_only(&build_claude_environment(&self.hub.env, &self.hub.config().passthrough));
+        let node = app.accounts.browser_node_found().flatten().map(|node| node.to_string_lossy().into_owned());
+        let cwd = session.map_or_else(|| self.hub.home.clone(), |session| session.cwd).into();
+        Some(LocalLaunch { program, args, variables, base, node, cwd })
+    }
+
+    fn sweep_often(&self) {
+        let hub = Rc::downgrade(&self.hub);
+        spawn_local(async move {
+            loop {
+                tokio::time::sleep(SWEEP_EVERY).await;
+                let Some(app) = hub.upgrade().filter(|hub| !hub.stopping()).and_then(|hub| hub.app()) else { return };
+                if let Some(parts) = app.tools.parts() {
+                    parts.locals.sweep(|session, connection| app.tools.reaches(session, connection));
+                }
+            }
+        });
+    }
+
     fn gone(&self, gone: &Gone) {
         let uses = self.hub.settings.borrow().preferences.tool_uses.clone().unwrap_or_default();
         let uses = if gone.last {
@@ -165,6 +204,52 @@ impl Tools {
             let hidden = forget_hidden(hidden, Some(name), None);
             apply(&Rc::downgrade(&self.hub), PartialPreferences { hidden_servers: Some(hidden), ..PartialPreferences::default() });
         }
+    }
+
+    /// Hears a server run by a command answer once, as the user has just asked for it; it stays in the list when it does not.
+    fn try_command(&self, page: &Rc<Page>, id: String) {
+        let (Some(parts), Some(launch)) = (self.parts(), self.command_launch(&id, None)) else { return };
+        self.trying.borrow_mut().insert(id.clone());
+        let hub = self.hub.clone();
+        self.later(page, async move {
+            let answered = try_out(&launch).await;
+            parts.connections.heard(&id, answered.is_ok());
+            if let Some(app) = hub.app() {
+                app.tools.trying.borrow_mut().remove(&id);
+            }
+            answered
+        });
+    }
+
+    /// Starts once each command of an earlier run, to know how it stands. None is told of: its tile says it.
+    fn try_unheard(&self, connections: &Rc<Connections>) {
+        for id in connections.unheard_commands() {
+            let Some(launch) = self.command_launch(&id, None).filter(|_| self.trying.borrow_mut().insert(id.clone())) else { continue };
+            let (hub, connections) = (self.hub.clone(), connections.clone());
+            spawn_local(async move {
+                connections.heard(&id, try_out(&launch).await.is_ok());
+                if let Some(app) = hub.app() {
+                    app.tools.trying.borrow_mut().remove(&id);
+                }
+            });
+        }
+    }
+
+    fn import(&self, page: &Rc<Page>, from: &str, name: &str) -> Result<(), String> {
+        let Parts { connections, imports, .. } = self.ready()?;
+        match imports.read(from, name)? {
+            Definition::Remote { url, headers } if headers.is_empty() => {
+                connections.add_as(Ask::Server { name, url: &url }, true)?;
+            }
+            Definition::Remote { url, headers } => {
+                connections.add_given(name, Given::Remote(&url), &headers, true)?;
+            }
+            Definition::Command { program, args, variables } => {
+                let id = connections.add_given(name, Given::Command(&program, &args), &variables, true)?;
+                self.try_command(page, id);
+            }
+        }
+        Ok(())
     }
 
     /// Runs what takes long on its own, and tells the page that asked why it failed.
@@ -220,6 +305,8 @@ impl Area for Tools {
         if let Err(error) = prune_shelf(keys.as_ref(), |id| connections.has(id)) {
             self.hub.log("cannot forget the sign-ins of tools gone", Some(&error.to_string()));
         }
+        let own = main_config(&self.hub.env, &self.hub.home).global_file;
+        let imports = Rc::new(Imports::new(self.hub.env.clone(), self.hub.home.clone().into(), own));
         let (finds, envs, lists, changed, removed) = (hub.clone(), hub.clone(), hub.clone(), hub.clone(), hub.clone());
         let claude = claude::Tools::new(claude::ToolsDeps {
             claude: Box::new(move || Some(finds.upgrade()?.claude()?.binary.path.clone())),
@@ -244,7 +331,8 @@ impl Area for Tools {
             run: run_claude(),
             now: Box::new(crate::base::now_ms),
         });
-        *self.parts.borrow_mut() = Some(Parts { connections, claude, calls: shared });
+        *self.parts.borrow_mut() = Some(Parts { connections, claude, calls: shared, imports, locals: Rc::default() });
+        self.sweep_often();
         Ok(())
     }
 
@@ -255,6 +343,7 @@ impl Area for Tools {
             // none is waited for: Claude Code takes a second to answer, a sign-in minutes
             M::Tools { again, .. } => {
                 let Parts { connections, claude, .. } = self.ready()?;
+                self.try_unheard(&connections);
                 spawn_local(async move { tokio::join!(claude.refresh(again), connections.refresh(again)) });
             }
             M::AddTool { tool, account } => {
@@ -271,13 +360,28 @@ impl Area for Tools {
                     });
                 }
             }
-            M::AddServer { name, url } => {
+            M::AddServer { name, url, key: None, .. } => {
                 self.ready()?.connections.add(Ask::Server { name: &name, url: url.expose() })?;
             }
+            M::AddServer { name, url, key: Some(key), header } => {
+                let header = header.unwrap_or_else(|| "Authorization".to_owned());
+                // a key alone goes as a bearer; one typed with its scheme ("Basic …") as it is
+                let bare = header.eq_ignore_ascii_case("authorization") && !key.expose().contains(' ');
+                let value = if bare { Secret::from(format!("Bearer {}", key.expose())) } else { key };
+                self.ready()?.connections.add_given(&name, Given::Remote(url.expose()), &[(header, value)], false)?;
+            }
+            M::AddCommand { name, command } => {
+                let command = parse_custom_command(command.expose()).command.ok_or_else(|| crate::i18n::st().tools.bad_command.to_owned())?;
+                let variables: Vec<(String, Secret)> = command.env.iter().map(|(name, value)| (name.to_owned(), value.clone())).collect();
+                let id = self.ready()?.connections.add_given(&name, Given::Command(&command.program, &command.args), &variables, false)?;
+                self.try_command(&from.page, id);
+            }
+            M::ImportServer { from: agent, name } => self.import(&from.page, &agent, &name)?,
             M::Connection { id, r#do } => {
                 let Parts { connections, .. } = self.ready()?;
                 match r#do {
                     ConnectionDo::Cancel => connections.cancel(&id),
+                    ConnectionDo::Login if connections.command_of(&id).is_some() => self.try_command(&from.page, id),
                     ConnectionDo::Login => drop(spawn_local(async move { connections.login(&id).await })),
                     ConnectionDo::Remove => drop(spawn_local(async move { connections.remove(&id).await })),
                     ConnectionDo::Other(_) => {}
@@ -286,6 +390,11 @@ impl Area for Tools {
             M::NameConnection { id, label } => self.ready()?.connections.name(&id, &label),
             M::RemoveServer { name } => {
                 let Parts { connections, claude, .. } = self.ready()?;
+                if connections.imported(&name) {
+                    // the agent it was taken from keeps its own
+                    spawn_local(async move { connections.remove_tool(&name).await });
+                    return Ok(None);
+                }
                 self.later(&from.page, async move {
                     let (_, removed) = tokio::join!(connections.remove_tool(&name), claude.remove(&name));
                     removed
@@ -306,8 +415,9 @@ impl Area for Tools {
     }
 
     async fn shutdown(&self) {
-        let Some(Parts { connections, claude, .. }) = self.parts() else { return };
+        let Some(Parts { connections, claude, locals, .. }) = self.parts() else { return };
         connections.stop();
+        locals.stop();
         claude.stop();
         // what was waiting is let go, and ends the program it ran
         tokio::task::yield_now().await;
@@ -329,12 +439,15 @@ impl sides::Tools for WebTools {
         self.hub.upgrade().and_then(|hub| hub.app()).is_some_and(|app| app.tools.reaches(session_id, connection))
     }
 
-    fn relay(&self, connection: String, request: RelayedRequest) -> LocalBoxFuture<'static, Response<Body>> {
-        let connections = self.hub.upgrade().and_then(|hub| hub.app()).and_then(|app| app.tools.connections());
+    fn relay(&self, session_id: String, connection: String, request: RelayedRequest) -> LocalBoxFuture<'static, Response<Body>> {
+        let app = self.hub.upgrade().and_then(|hub| hub.app());
+        let parts = app.as_ref().and_then(|app| app.tools.parts());
+        let launch = app.and_then(|app| app.tools.command_launch(&connection, Some(&session_id)));
         async move {
-            match connections {
-                Some(connections) => relay(&connections, &connection, request).await,
-                None => reply::empty(StatusCode::NOT_FOUND),
+            let Some(Parts { connections, locals, .. }) = parts else { return reply::empty(StatusCode::NOT_FOUND) };
+            match launch {
+                Some(launch) => locals.relay(&session_id, &connection, &connections.name_of(&connection).unwrap_or_default(), &launch, request).await,
+                None => relay(&connections, &connection, request).await,
             }
         }
         .boxed_local()

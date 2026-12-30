@@ -42,6 +42,22 @@ pub const MAX_FIRST_MESSAGE: usize = 300;
 /// How long an empty turn and an interrupt without answer are given, unless the deps say otherwise.
 pub const GRACE_MS: u64 = 3000;
 
+/// The live process of a session runs on another account than the one the session is on now.
+pub struct AccountSwitch {
+    /// the name of the account it is on now
+    pub name: String,
+    /// the account the process runs on is at its limit: nothing is worth keeping it for
+    pub old_at_limit: bool,
+}
+
+/// The work a session's process is kept for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hold {
+    Subagents,
+    Background,
+    Wakeup,
+}
+
 /// What a session needs from the rest of the server. A method with a default answers as a server that has nothing of the
 /// kind.
 pub trait SessionDeps {
@@ -69,6 +85,10 @@ pub trait SessionDeps {
     /// how a sub-agent was launched, from what Claude Code keeps of the conversation on disk
     fn agent_launch(&self, cwd: &str, conversation: &str, agent: &str) -> Option<AgentLaunch>;
 
+    /// None: the process runs on the session's account
+    fn account_switch(&self) -> Option<AccountSwitch> {
+        None
+    }
     /// what an answer cost, and its model when it has no price
     fn on_spend(&self, _dollars: f64, _uncounted: Option<&str>) {}
     fn past_cap(&self) -> Option<bool> {
@@ -107,6 +127,11 @@ pub trait SessionDeps {
         None
     }
     fn titler(&self) -> Option<Titler> {
+        None
+    }
+    /// The folders of the Claude Code mods its conversation made. None: it is not told of mods (another agent, or no
+    /// open-space tools to make one of Snowkite's with).
+    fn claude_mods(&self) -> Option<Vec<String>> {
         None
     }
     /// the workers it may delegate to with the open-space tools
@@ -351,12 +376,13 @@ pub struct Inner {
     pub interrupted: bool,
     /// it was stopped for the queue to leave
     pub sends_after_stop: bool,
+    pub withdrawing: Vec<String>,
     /// Claude Code no longer has the conversation it was asked to go on with
     pub conversation_gone: bool,
     /// the message sent again to a new conversation was already shown, after this event
     pub again_after: Option<f64>,
     /// a mode its agent takes only when it starts was chosen during a turn
-    pub release_after_turn: bool,
+    pub release_after_turn: Option<&'static str>,
     /// a push from its shell asks the user first
     pub pushes_held: bool,
     /// what its commands gave, for its result cards
@@ -417,6 +443,10 @@ pub struct Inner {
     pub agent_tokens: f64,
     pub titling: bool,
     pub launched_name: String,
+    /// the thread said the account switch under way waits
+    pub switch_wait_said: bool,
+    /// the pause being made is that of a start just refused, not of the usage limit
+    pub start_refused: bool,
 }
 
 pub struct Session {
@@ -451,9 +481,10 @@ impl Session {
                 retry_timer: None,
                 interrupted: false,
                 sends_after_stop: false,
+                withdrawing: Vec::new(),
                 conversation_gone: false,
                 again_after: None,
-                release_after_turn: false,
+                release_after_turn: None,
                 pushes_held: false,
                 command_log: CommandLog::default(),
                 shown_result: None,
@@ -489,6 +520,8 @@ impl Session {
                 agent_tokens: 0.0,
                 titling: false,
                 launched_name: String::new(),
+                switch_wait_said: false,
+                start_refused: false,
             }),
             deps,
             this: this.clone(),

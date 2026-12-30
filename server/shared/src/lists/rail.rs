@@ -4,8 +4,7 @@ use serde_json::Value;
 
 use crate::types::{RailPage, RailShortcut, RailShortcutKind};
 
-pub const RAIL_SHORTCUT_KINDS: [RailShortcutKind; 5] =
-    [RailShortcutKind::Pipeline, RailShortcutKind::Trigger, RailShortcutKind::Command, RailShortcutKind::Snippet, RailShortcutKind::Session];
+pub const RAIL_SHORTCUT_KINDS: [RailShortcutKind; 4] = [RailShortcutKind::Pipeline, RailShortcutKind::Trigger, RailShortcutKind::Command, RailShortcutKind::Session];
 pub const MAX_RAIL_SHORTCUTS: usize = 6;
 
 pub fn parse_rail_shortcuts(raw: &Value) -> Option<Vec<RailShortcut>> {
@@ -25,7 +24,7 @@ pub fn parse_rail_shortcuts(raw: &Value) -> Option<Vec<RailShortcut>> {
 /// The pages to take off the rail, in their order there, once each; None when `raw` is not a list.
 pub fn parse_rail_hidden(raw: &Value) -> Option<Vec<RailPage>> {
     let asked = raw.as_array()?;
-    let pages = [RailPage::Pipelines, RailPage::Automata, RailPage::Work, RailPage::Tools, RailPage::Mods, RailPage::Dashboards];
+    let pages = [RailPage::Pipelines, RailPage::Automata, RailPage::Tools, RailPage::Mods, RailPage::Dashboards];
     Some(pages.into_iter().filter(|page| asked.iter().any(|each| each == page.as_str())).collect())
 }
 

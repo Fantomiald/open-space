@@ -433,7 +433,7 @@ impl Scene<'_> {
 
     fn ground(&self, chosen: bool) -> El {
         let c = &self.theme().colors;
-        let ground = col().radius(sizes::RADIUS_MD).fill(c.node);
+        let ground = col().radius(sizes::RADIUS_MD).fill(self.theme().step());
         lit(ground, chosen, c)
     }
 
@@ -589,7 +589,7 @@ impl Scene<'_> {
         let head = self.head(dimmed(self.face(&member.id, &member.name, member.agent.as_deref(), MarkSize::Md)), body);
         let head = head.children(status.map(|status| dimmed(pill(status, c))));
         let shadow = if ko { Some(c.error.alpha(0.6)) } else { started.then(|| c.working.alpha(0.32)) };
-        let mut ground = col().radius(sizes::RADIUS_LG).fill(if held.is_empty() { c.node } else { c.nav });
+        let mut ground = col().radius(sizes::RADIUS_LG).fill(if held.is_empty() { self.theme().step() } else { c.nav });
         ground = match shadow {
             _ if !held.is_empty() => ground.border(1.0, c.error.alpha(0.45)).border_dash(4.0, 4.0),
             Some(color) => ground.border(1.0, color),
@@ -615,7 +615,7 @@ impl Scene<'_> {
         }
         if after_any(member) {
             let mark = text(words.flow.any_mark).font(TextStyle::new(sizes::TEXT_2XS, sizes::SEMIBOLD)).color(c.accent);
-            let mark = row().absolute(10.0, -10.0).h(20.0).px(6.0).items_center().radius(10.0).fill(c.node).border(1.0, c.accent).help(words.flow.any).child(mark);
+            let mark = row().absolute(10.0, -10.0).h(20.0).px(6.0).items_center().radius(10.0).fill(self.theme().step()).border(1.0, c.accent).help(words.flow.any).child(mark);
             ground = ground.child(mark.a11y_hidden());
         }
         if member.ultracode == Some(true) {
@@ -923,7 +923,7 @@ fn badge(label: &str, tone: Option<(Color, f32)>, small: bool, c: &Colors) -> El
 fn provider_badge(app: &Snowkite, provider: &str, model: &str) -> El {
     let c = &app.look.theme.colors;
     let name = agent_name(provider, app.state.store.preferences());
-    let color = match provider {
+    let color = match snowkite_core::rules::providers::base_of(provider).as_str() {
         "codex" => c.codex,
         "gemini" => c.gemini,
         "kimi" => c.kimi,

@@ -13,7 +13,6 @@ pub enum SettingsSection {
     Sessions,
     Claude,
     Browser,
-    Snippets,
     Tags,
     Folders,
     Worktrees,
@@ -29,13 +28,12 @@ pub enum SettingsSection {
 }
 
 impl SettingsSection {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 17] = [
         Self::General,
         Self::Office,
         Self::Sessions,
         Self::Claude,
         Self::Browser,
-        Self::Snippets,
         Self::Tags,
         Self::Folders,
         Self::Worktrees,
@@ -60,7 +58,6 @@ impl SettingsSection {
             Self::Git => "git",
             Self::Claude => "claude",
             Self::Browser => "browser",
-            Self::Snippets => "snippets",
             Self::Worktrees => "worktrees",
             Self::Accounts => "accounts",
             Self::Folders => "folders",
@@ -135,6 +132,9 @@ static ROWS: &[Row] = rows! {
     terminal_mode "terminalMode" General Desktop, hinted;
     terminal "terminal" General Set("terminal"), hinted;
     window_style "windowStyle" Office Set("windowStyle"), hinted;
+    wallpaper "wallpaper" Office Set("wallpaper"), hinted;
+    wallpaper_version "wallpaperVersion" Office Set("wallpaperVersion"), hinted;
+    panel_opacity "panelOpacity" Office Set("panelOpacity"), hinted;
     thread_font "threadFont" Office Set("threadFont"), hinted;
     thread_size "threadSize" Office Set("threadSize"), hinted;
     thread_width "threadWidth" Office Set("threadWidth"), hinted;
@@ -162,7 +162,6 @@ static ROWS: &[Row] = rows! {
     auto_pip "autoPip" Browser Set("autoPip"), hinted;
     agent_cursor "agentCursor" Browser Set("agentCursor"), hinted;
     computer_apps "computerApps" Browser Desktop, hinted;
-    snippets "snippets" Snippets Set("snippets"), hinted;
     tag_rules "tagRules" Tags Set("tagRules"), hinted;
     saved_tags "savedTags" Tags Set("savedTags"), hinted;
     auto_tag "autoTag" Tags Set("autoTag"), hinted;

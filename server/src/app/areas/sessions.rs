@@ -1,6 +1,6 @@
 //! Sessions.
 
-use shared::types::{GeneratedPicture, PostPage, ResultInfo};
+use shared::types::{GeneratedPicture, GitRemote, PostPage, ResultInfo};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io;
@@ -10,13 +10,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use futures_util::future::LocalBoxFuture;
 use shared::lists::app_preferences::wants_news;
 use shared::lists::list_sections::section_tags;
 use shared::lists::session_names::display_name;
 use shared::lists::tags::is_saved_tag;
 use shared::types::{
     AccountsBrowser, AddedAgent, AgentTurn, AttentionKind, Background, ClaudeSettings, ClientMessage, Hello, LimitQuestion, Num, OwnMessage, Relay, ResultCheck, SavedTag,
-    SentFile, ServerMessage, SessionInfo, SessionOptions, SpawnedPolicy, ToastKind, WorkerCli,
+    SendWhen, SentFile, ServerMessage, SessionInfo, SessionOptions, SpawnedPolicy, ToastKind, WorkerCli,
 };
 use tokio::task::spawn_local;
 use tokio::time::sleep;
@@ -38,8 +39,9 @@ use crate::files::guard::attachments::{SHOWN_EXTENSIONS, attachments_folder};
 use crate::files::guard::hidden::{hidden_paths, is_hidden_path};
 use crate::files::guard::paths::resolve_inside;
 use crate::files::guard::uploads::uploads_folder;
-use crate::git::changes::forges::FORGES;
-use crate::git::changes::work::placed;
+use crate::git::changes::pull_requests::Asked;
+use crate::git::changes::starts::StartItems;
+use crate::git::worktrees::starts::PullStart;
 use crate::i18n::st;
 use crate::keys::secrets::{KeyConsent, SecretStore};
 use crate::scripts::shell::{Shell, ShellRunner};
@@ -182,18 +184,18 @@ impl Sessions {
     }
 
     /// The past conversations of a folder. A page asking again, or leaving, calls off the search under way.
-    async fn conversations(&self, cwd: String, query: Option<String>, page: &Page) {
+    async fn conversations(&self, cwd: String, query: Option<String>, everywhere: bool, page: &Page) {
         let called_off = Arc::new(AtomicBool::new(false));
         if let Some(before) = self.searches.borrow_mut().insert(page.id, called_off.clone()) {
             before.store(true, Ordering::Relaxed);
         }
-        let found = self.manager.conversations(&cwd, query.as_deref(), called_off.clone()).await;
+        let found = self.manager.conversations(&cwd, query.as_deref(), everywhere, called_off.clone()).await;
         if called_off.load(Ordering::Relaxed) {
             return;
         }
         self.searches.borrow_mut().remove(&page.id);
         let answer = match found {
-            Ok(conversations) => OwnMessage::Conversations { cwd, query: query.filter(|query| !query.is_empty()), conversations },
+            Ok(conversations) => OwnMessage::Conversations { cwd, query: query.filter(|query| !query.is_empty()), everywhere, conversations },
             Err(text) => OwnMessage::Toast { kind: ToastKind::Error, text, r#ref: None, back: None },
         };
         self.hub.send(page, answer);
@@ -226,11 +228,16 @@ impl Area for Sessions {
         let reply = |message| self.hub.send(&from.page, message);
         match message {
             M::Create { options, .. } => self.create(*options, from).await?,
-            M::Send { session_id, text, images, files, .. } => {
+            M::Send { session_id, text, images, files, when } => {
                 manager.take_over(&session_id);
-                manager.send_typed(&session_id, &text, images.unwrap_or_default(), files.unwrap_or_default())?;
+                let (images, files) = (images.unwrap_or_default(), files.unwrap_or_default());
+                match when {
+                    Some(SendWhen::Steer) => manager.steer(&session_id, &text, images, files)?,
+                    Some(SendWhen::Cut) => manager.cut_in(&session_id, &text, images, files)?,
+                    _ => manager.send_typed(&session_id, &text, images, files)?,
+                }
             }
-            M::Answer { session_id, request_id, decision } => {
+            M::Answer { session_id, request_id, decision, reason } => {
                 // the yes to the Mac's apps counts only when clicked at this computer
                 let at_the_mac = from.page.is_master() && decision == PermissionDecision::Allow;
                 let asks_mac_apps = at_the_mac
@@ -241,7 +248,7 @@ impl Area for Sessions {
                 if asks_mac_apps && let Some(app) = self.hub.app() {
                     app.computer.agreed_here(&session_id);
                 }
-                manager.answer(&session_id, &request_id, &decision)?;
+                manager.answer_because(&session_id, &request_id, &decision, reason)?;
             }
             M::Reply { session_id, request_id, answers } => {
                 let answers = serde_json::to_value(&answers).ok().and_then(|value| value.as_object().cloned()).unwrap_or_default();
@@ -253,6 +260,7 @@ impl Area for Sessions {
             }
             M::ForgetSecrets { session_id, names } => manager.forget_secrets(&session_id, names.as_deref())?,
             M::Interrupt { session_id } => manager.interrupt(&session_id)?,
+            M::ForgetAllowed { session_id, rule } => manager.forget_allowed(&session_id, &rule)?,
             M::Unqueue { session_id, queue_id } => manager.unqueue(&session_id, &queue_id)?,
             M::SendNow { session_id } => manager.send_now(&session_id)?,
             M::ResumeNow { session_id } => manager.resume_now(&session_id)?,
@@ -271,7 +279,7 @@ impl Area for Sessions {
             }
             M::Aside { session_id, question, follow } => manager.aside(&session_id, &question, follow == Some(true))?,
             M::AsideClose { session_id } => manager.close_aside(&session_id),
-            M::Conversations { cwd, query, .. } => self.conversations(cwd, query, &from.page).await,
+            M::Conversations { cwd, query, everywhere, .. } => self.conversations(cwd, query, everywhere, &from.page).await,
             M::Close { session_id } => manager.close(&session_id).await?,
             M::Rest { session_id } => {
                 manager.rest(&session_id).await?;
@@ -311,25 +319,17 @@ impl Area for Sessions {
             M::Duplicate { session_id } => {
                 manager.duplicate(&session_id, None, from.from_device).await?;
             }
-            M::Log { session_id, after } => {
+            M::Log { session_id, before: Some(before), .. } => {
+                let since = manager.read_earlier(&session_id, before.0).await;
+                reply(OwnMessage::Log { session_id, events: since.events, truncated: since.truncated, before: Some(before) });
+            }
+            M::Log { session_id, after, before: None } => {
                 let since = manager.read_log(&session_id, after.0).await;
-                reply(OwnMessage::Log { session_id, events: since.events, truncated: since.truncated });
+                reply(OwnMessage::Log { session_id, events: since.events, truncated: since.truncated, before: None });
             }
             M::Directories { .. } => {
                 let directories = manager.directories().await;
                 reply(OwnMessage::Directories { directories });
-            }
-            M::Work => {
-                let Some(app) = self.hub.app() else { return Ok(None) };
-                let (hub, page) = (self.hub.clone(), from.page.clone());
-                // the forges take a while: what the page asks meanwhile does not wait for them
-                spawn_local(async move {
-                    let forges = app.accounts.forges();
-                    let (mut items, failed) = forges.work().await;
-                    placed(&mut items, &app.sessions.manager.directories().await);
-                    let on = FORGES.into_iter().filter(|forge| forges.is_on(forge)).collect();
-                    hub.send(&page, OwnMessage::WorkItems { items, forges: on, failed });
-                });
             }
             M::Search { id, query } => reply(OwnMessage::SearchResults { id, hits: manager.search(&query), query }),
             M::Changes { session_id } => {
@@ -536,6 +536,37 @@ impl ManagerDeps for Deps {
         }
     }
 
+    fn may_fetch(&self, remote: Option<&GitRemote>) -> bool {
+        let Some((app, remote)) = self.app().zip(remote) else { return false };
+        let forges = app.accounts.forges();
+        forges.target_of(&remote.host).is_some_and(|target| forges.is_on(&target.forge))
+    }
+
+    fn start_items(&self, main_root: PathBuf) -> LocalBoxFuture<'static, Result<StartItems, String>> {
+        let forges = self.app().map(|app| app.accounts.forges());
+        Box::pin(async move {
+            match forges {
+                Some(forges) => forges.start_items(&main_root).await,
+                None => Ok(Default::default()),
+            }
+        })
+    }
+
+    fn pull_start(&self, main_root: PathBuf, number: f64) -> LocalBoxFuture<'static, Result<PullStart, String>> {
+        let forges = self.app().map(|app| app.accounts.forges());
+        Box::pin(async move { forges.ok_or_else(|| st().sessions.stopping_no_create.to_owned())?.pull_start(&main_root, number).await })
+    }
+
+    fn link_pull(&self, session_id: &str, url: &str) {
+        let Some(pull_requests) = self.app().and_then(|app| app.mcp.pull_requests()) else { return };
+        let (hub, session_id, url) = (self.hub.clone(), session_id.to_owned(), url.to_owned());
+        spawn_local(async move {
+            if let Err(why) = pull_requests.link(&session_id, Asked::Url(url), false).await {
+                hub.log(&format!("cannot link the pull request {session_id} works on: {why}"), None);
+            }
+        });
+    }
+
     fn before_worktree_removal(&self, session_id: &str) {
         if let Some(app) = self.app() {
             app.terminal.close_session(session_id);
@@ -609,6 +640,10 @@ impl ManagerDeps for Deps {
 
     fn remote_by_default(&self) -> bool {
         self.hub.settings.borrow().preferences.remote_by_default
+    }
+
+    fn usual_mode(&self) -> shared::types::PermissionMode {
+        self.hub.settings.borrow().preferences.permission_mode.clone()
     }
 
     fn worktree_choices(&self) -> WorktreeChoices {

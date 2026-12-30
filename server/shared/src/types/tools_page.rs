@@ -16,6 +16,7 @@ words! {
         Unreachable = "unreachable",
     }
 }
+words! { enum ConnectionWay { Key = "key", Command = "command" } }
 words! { enum ConnectionDo { Login = "login", Cancel = "cancel", Remove = "remove" } }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -56,6 +57,9 @@ pub struct ToolConnection {
     pub problem: Option<ConnectionProblem>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub place: Option<String>,
+    /// none: signed in to in the browser
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub way: Option<ConnectionWay>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waiting: Option<ConnectionWaiting>,
 }
@@ -69,14 +73,27 @@ pub struct ConnectedTool {
     pub connections: Vec<ToolConnection>,
 }
 
+/// A server an agent of this computer has in its own settings, that every agent could have; `from`: "claude" or an agent.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FoundServer {
+    pub from: String,
+    pub name: String,
+    pub kind: ToolServerKind,
+    pub tool: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub logo: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ToolsState {
     pub servers: Vec<ToolServer>,
     pub connected: Vec<ConnectedTool>,
     pub working: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub found: Vec<FoundServer>,
 }
 
-words! { enum ModService { Jira = "jira", Linear = "linear", Sentry = "sentry", Github = "github" } }
+words! { enum ModService { Jira = "jira", Linear = "linear", Sentry = "sentry", Github = "github", Gitlab = "gitlab" } }
 words! { enum ModSort { Recent = "recent", Oldest = "oldest", Name = "name" } }
 
 /// A text in each language.

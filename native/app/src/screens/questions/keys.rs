@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use rune::{ClipboardContent, Cx, El, InputPasteHandler, TextDecoration, TextEdit, TextStyle, Tx, col, row, text};
+use rune::{ClipboardContent, Cx, Drag, El, InputPasteHandler, TextDecoration, TextEdit, TextStyle, Tx, col, row, text};
 use rune_kit::headless::text_field::TextField;
 use snowkite_core::help::format::folder_name;
 use snowkite_core::protocol::{ClientMessage, KeysStorage, OfferScope, PasteScope, PermissionDecision, PermissionPrompt, Secret, SecretEntry, StoredOffer};
@@ -17,6 +17,7 @@ use super::{asked, asked_mut, decide, give, held, key, lens_of, on, session, wor
 use crate::kit::{Button, Dialog, Tone, icon_button, ring};
 use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::screens::shared::marks::can;
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
@@ -60,6 +61,13 @@ struct Row {
     lines: Option<Secret>,
 }
 
+#[cfg(test)]
+impl KeyRows {
+    pub(super) fn reveals(&self, at: usize) -> bool {
+        self.rows[at].value.is_revealed()
+    }
+}
+
 impl Row {
     fn new(name: &str) -> Self {
         Self { name: TextEdit::new(name), value: TextEdit::default().secure(), lines: None }
@@ -73,6 +81,7 @@ impl Row {
 
     fn put(&mut self, value: &str) {
         self.value.replace_text("");
+        self.value.set_revealed(false);
         self.lines = None;
         if value.contains('\n') {
             self.lines = Some(Secret::from(value.to_owned()));
@@ -248,14 +257,19 @@ fn line(place: &str, rows: &KeyRows, at: usize, submit: Option<&Submit>, first: 
         let lit = if wrong { c.error } else { c.accent };
         let edge = if wrong { c.error } else { c.line };
         let body = row().role("textbox").w_full().h(TALL).px(sizes::SPACE_3).items_center().radius(sizes::RADIUS_MD).fill(c.field).border(1.0, edge);
-        body.focus_within_ring(1.0, -1.0, lit.alpha(0.6)).child(input.grow(1.0).min_w(0.0))
+        crate::kit::field_focus(body, lit).child(input.grow(1.0).min_w(0.0))
+    };
+    let eye = {
+        let place = place.to_owned();
+        let lens = lens_of(move |app| app.questions.rows.get_mut(&place)?.rows.get_mut(at).map(|row| &mut row.value));
+        peek(format!("{base}-peek"), written, &each.value, lens, theme)
     };
 
     let name = if fixed {
         let name = text(written.to_owned()).key("name").font(MONO).color(c.text_secondary).truncate().shrink();
         let name =
             row().h(TALL).px(sizes::SPACE_3).items_center().radius(sizes::RADIUS_SM).fill(c.tint_1).child(name).help_when_descendant_truncated("name", written.to_owned(), None);
-        if narrow { name.w_full().max_w(256.0) } else { name.shrink().max_w(288.0) }
+        if narrow { name.w_full() } else { name.shrink().max_w(288.0) }
     } else {
         let name = boxed(input("name", false).label(said.name).placeholder(said.name_placeholder, c.text_faint), wrong, first && written.is_empty());
         if narrow { name } else { col().flex_basis(0.0).grow(2.0).min_w(112.0).child(name) }
@@ -297,7 +311,8 @@ fn line(place: &str, rows: &KeyRows, at: usize, submit: Option<&Submit>, first: 
             } else {
                 said.value_placeholder
             };
-            boxed(input("value", true).label(value_name).placeholder(placeholder, c.text_faint), false, first && !written.is_empty())
+            let value = boxed(input("value", true).label(value_name).placeholder(placeholder, c.text_faint), false, first && !written.is_empty());
+            if eye.is_some() { value.pr(6.0).children(eye) } else { value }
         }
     };
     let remove = (!fixed && (rows.rows.len() > 1 || kept)).then(|| {
@@ -325,6 +340,50 @@ fn line(place: &str, rows: &KeyRows, at: usize, submit: Option<&Submit>, first: 
     col().key(base).w_full().gap(sizes::SPACE_1).child(whole).children(hint)
 }
 
+pub fn peek(key: String, name: &str, edit: &TextEdit, lens: impl for<'a> Fn(&'a mut Snowkite) -> Option<&'a mut TextEdit> + 'static, theme: &Theme) -> Option<El> {
+    let said = &t().composer.secrets;
+    let name = if name.is_empty() { said.name } else { name };
+    let shown = edit.is_revealed();
+    let lens = Rc::new(lens);
+    let show = move |app: &mut Snowkite, on: bool| {
+        if let Some(edit) = lens(app) {
+            edit.set_revealed(on);
+        }
+    };
+    let (press, leave, blur, away, turn) = (show.clone(), show.clone(), show.clone(), show.clone(), show);
+    let eye = icon_button(key, (said.peek_at)(name), if shown { icons::unwatch() } else { icons::preview() })
+        .small()
+        .help(said.peek)
+        .held(shown)
+        .build(theme)
+        .preserve_focus_on_press(true)
+        .on_pressing_change(move |app: &mut Snowkite, on, _: &mut Tx| press(app, on))
+        .on_drag(move |app: &mut Snowkite, press: &mut Drag, _: &mut Tx| {
+            let inside = (0.0..=press.w).contains(&press.x) && (0.0..=press.h).contains(&press.y);
+            if !inside {
+                leave(app, false);
+            }
+        })
+        .on_focus_change(move |app: &mut Snowkite, on, _: &mut Tx| {
+            if !on {
+                blur(app, false);
+            }
+        })
+        .on_window_focus(move |app: &mut Snowkite, on, _: &mut Tx| {
+            if !on {
+                away(app, false);
+            }
+        })
+        .on_key(move |app: &mut Snowkite, event, _: &mut Tx| {
+            let enter = event.key == rune::Key::Enter;
+            if enter {
+                turn(app, !shown);
+            }
+            enter
+        });
+    (!edit.text.is_empty()).then_some(eye)
+}
+
 fn scope_words(scope: &PasteScope) -> &'static str {
     let scopes = &t().composer.secrets.scopes;
     match scope {
@@ -343,7 +402,7 @@ fn scope(place: &str, rows: &KeyRows, at: usize, theme: &Theme) -> Option<El> {
     let written = rows.rows[at].name().to_owned();
     let chosen = scopes.get(&written).cloned().unwrap_or(PasteScope::Session);
     let name = (said.keep_for)(if written.is_empty() { said.name } else { &written });
-    let face = row().h(TALL).pl(sizes::SPACE_3).pr(sizes::SPACE_3).gap(6.0).items_center().radius(TALL / 2.0).fill(c.field).hover_fill(c.tint_2).border(1.0, c.line);
+    let face = row().h(TALL).pl(sizes::SPACE_3).pr(sizes::SPACE_3).gap(6.0).items_center().radius(sizes::RADIUS_MD).fill(c.field).hover_fill(c.tint_2).border(1.0, c.line);
     let face = face.child(text(scope_words(&chosen)).font(sizes::BODY).color(c.text).a11y_hidden()).child(icons::sized(icons::chevron_down(), sizes::ICON_XS).color(c.text_muted));
     let face = ring(face, theme).cursor(rune::Cursor::Pointer).role("button").focusable(true).label(name.clone()).description(scope_words(&chosen)).has_popup(rune::HasPopup::Menu);
     let face = face.help((said.scopes_hint)(folder_name(project)));
@@ -493,7 +552,7 @@ pub(super) fn prompt(app: &Snowkite, id: &str, prompt: &PermissionPrompt, cx: &m
         .label(said.ask_label)
         .w_full()
         .gap(14.0)
-        .px(18.0)
+        .px(14.0)
         .pt(sizes::SPACE_4)
         .pb(14.0)
         .child(head)
@@ -619,8 +678,14 @@ pub(super) fn dialog(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let rows = KeyRows::get(app, WINDOW)?;
     let submit: Submit = Rc::new(add);
     let form = drawn(app, WINDOW, rows, Some(submit), true, cx);
-    let everything = (given.len() + inherited.len() > 1)
-        .then(|| Button::new("session-keys-forget-all", said.forget_all).tone(Tone::Danger).on_press(|app: &mut Snowkite, tx: &mut Tx| forget(app, None, tx)).build(theme));
+    let everything = (given.len() + inherited.len() > 1).then(|| {
+        sure::button(
+            Button::new("session-keys-forget-all", said.forget_all),
+            Ask::new(t().common.sure.keys, t().common.sure.keys_yes).said(t().common.sure.keys_text),
+            |app, tx| forget(app, None, tx),
+            theme,
+        )
+    });
     let close = Button::new("session-keys-leave", said.close).on_press(close_dialog).build(theme);
     let give = Button::new("session-keys-give", said.add).tone(Tone::Primary).disabled(!rows.valid()).on_press(add).build(theme);
     let name = display_name(&session.name, session.title.as_deref());

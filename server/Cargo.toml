@@ -45,6 +45,8 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["loggin
 libc = "0.2"
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_Networking_WinSock",
     "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
@@ -112,6 +114,7 @@ agent-client-protocol-schema.workspace = true
 notify = "9"
 trash.workspace = true
 tar = "0.4"
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
 tempfile.workspace = true
 
 [target.'cfg(unix)'.dependencies]
@@ -136,8 +139,8 @@ debug = "line-tables-only"
 debug = false
 
 [profile.release]
-lto = true
-codegen-units = 1
+lto = "thin"
+codegen-units = 16
 strip = true
 
 # what `npm start` and `npm run machine` build: optimised enough to use, and quick to build again after an edit

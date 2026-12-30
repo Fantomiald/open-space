@@ -165,7 +165,7 @@ async fn goes_on_from_there_and_can_go_back_again() {
         let launch = talk.server.last_process().launch.clone();
         assert_eq!((launch.fork_of.as_deref(), launch.fork_at.as_deref(), launch.resume), (Some(id), Some("uuid-A1"), false));
         assert_eq!(talk.server.find(id).left_conversations, Some(vec![id.to_owned()]));
-        let listed = manager.conversations(&talk.world.a(), None, Default::default()).await.unwrap();
+        let listed = manager.conversations(&talk.world.a(), None, false, Default::default()).await.unwrap();
         assert_eq!(listed, [], "what it left is not one more conversation to resume");
         assert_ne!(launch.session_id, id);
         assert_eq!(talk.server.find(id).rewound, None, "a message sent: nothing to undo any more");
@@ -276,6 +276,20 @@ async fn goes_back_in_the_conversation_alone_without_a_checkpoint() {
         assert_eq!(manager.rewind(id, before, true).await, Err(st().rewind.no_files.to_owned()));
         manager.rewind(id, before, false).await.unwrap();
         assert_eq!(talk.thread(id).await, ["one", "A1"]);
+        manager.shutdown().await;
+    })
+    .await;
+}
+
+/// a message there is no going back to is answered with the reason, not left without an answer
+#[tokio::test(flavor = "current_thread")]
+async fn says_why_there_is_no_going_back_to_a_message() {
+    crate::sessions::session::core::tests::local(async {
+        let talk = Talk::new(false).await;
+        let (manager, id) = (&talk.server.manager, talk.id.as_str());
+        talk.said(id, "one", "A1", "x\n").await;
+        let preview = manager.preview_rewind(id, 9999.0).await.unwrap();
+        assert_eq!((preview.exchanges, preview.files, preview.why), (0, None, Some(st().rewind.gone.to_owned())));
         manager.shutdown().await;
     })
     .await;
@@ -538,6 +552,128 @@ async fn a_session_switched_off_during_a_rewind_stays_gone() {
         assert_eq!(ghosts, 0);
         assert!(manager.list().is_empty());
         manager.shutdown().await;
+    })
+    .await;
+}
+
+/// A session on Codex that said A1 to "one" and A2 to "two", in its conversation codex-1.
+async fn on_codex() -> (World, Server, String) {
+    let world = World::new();
+    let server = world.server();
+    server.deps.keep_checkpoints.set(false);
+    server.deps.starts_agents.set(true);
+    *server.deps.agents.borrow_mut() = Some(vec!["codex".to_owned()]);
+    server.init().await;
+    let id = server.create(json!({ "cwd": world.a(), "provider": "codex", "providerModel": "gpt-6" })).await.id;
+    for (ask, answer) in [("one", "A1"), ("two", "A2")] {
+        server.send(&id, ask);
+        agent_answers(&server, "codex-1", answer).await;
+    }
+    (world, server, id)
+}
+
+async fn agent_answers(server: &Server, conversation: &str, answer: &str) {
+    let process = server.last_process();
+    let keep = process.launch.acp.as_ref().expect("an agent").on_conversation.clone();
+    keep(conversation.to_owned());
+    process.emit(json!({ "type": "assistant", "message": { "role": "assistant", "content": [{ "type": "text", "text": answer }] } }));
+    process.emit(result(answer));
+    wait(5).await;
+}
+
+async fn asked_at(server: &Server, id: &str, text: &str) -> f64 {
+    let events = server.manager.read_log(id, 0.0).await.events;
+    events.iter().rev().find(|logged| matches!(&logged.ev, OfficeEvent::Start { text: sent, .. } if sent == text)).expect("the message").seq.0
+}
+
+async fn shown(server: &Server, id: &str) -> Vec<String> {
+    said_in(&visible_events(&server.manager.read_log(id, 0.0).await.events))
+}
+
+fn codex_conversation(server: &Server, id: &str) -> Option<String> {
+    server.find(id).provider_conversations.and_then(|kept| kept.get("codex").cloned())
+}
+
+/// goes back on an agent: a new conversation of its own, told the thread up to there, and the one it left when undone
+#[tokio::test(flavor = "current_thread")]
+async fn goes_back_on_an_agent_by_telling_it_the_thread() {
+    crate::sessions::session::core::tests::local(async {
+        let (_world, server, id) = on_codex().await;
+        let before = asked_at(&server, &id, "two").await;
+        server.manager.rewind(&id, before, false).await.unwrap();
+        assert_eq!(shown(&server, &id).await, ["one", "A1"]);
+        assert_eq!(codex_conversation(&server, &id), None);
+        server.manager.undo_rewind(&id).await.unwrap();
+        assert_eq!((shown(&server, &id).await.len(), codex_conversation(&server, &id).as_deref()), (4, Some("codex-1")));
+        server.manager.rewind(&id, before, false).await.unwrap();
+        server.send(&id, "other");
+        let process = server.last_process();
+        assert_eq!(process.launch.acp.as_ref().and_then(|acp| acp.conversation.clone()), None);
+        let told = process.last_sent();
+        assert!(told.contains("Codex : A1") && !told.contains("A2") && told.ends_with("other"), "{told}");
+        agent_answers(&server, "codex-2", "B2").await;
+        assert_eq!((server.find(&id).pending_handoff, codex_conversation(&server, &id).as_deref()), (None, Some("codex-2")));
+        assert_eq!(shown(&server, &id).await, ["one", "A1", "other", "B2"]);
+        server.manager.shutdown().await;
+    })
+    .await;
+}
+
+/// goes back before the first message of an agent: nothing to tell it
+#[tokio::test(flavor = "current_thread")]
+async fn goes_back_before_the_first_message_of_an_agent() {
+    crate::sessions::session::core::tests::local(async {
+        let (_world, server, id) = on_codex().await;
+        server.manager.rewind(&id, asked_at(&server, &id, "one").await, false).await.unwrap();
+        server.send(&id, "again");
+        assert_eq!(server.last_process().last_sent().lines().last(), Some("again"));
+        assert!(!server.last_process().last_sent().contains("A1"));
+        server.manager.shutdown().await;
+    })
+    .await;
+}
+
+/// asks an agent again on another of its models, and goes from one answer to the other
+#[tokio::test(flavor = "current_thread")]
+async fn asks_an_agent_again_on_another_of_its_models() {
+    crate::sessions::session::core::tests::local(async {
+        let (_world, server, id) = on_codex().await;
+        let model = |server: &Server| server.find(&id).provider_models.and_then(|models| models.get("codex").cloned());
+        server.manager.retry(&id, Some("gpt-6-mini")).await.unwrap();
+        assert_eq!((server.last_process().launch.model.as_str(), model(&server).as_deref()), ("gpt-6-mini", Some("gpt-6-mini")));
+        assert_eq!(server.find(&id).model, "", "Claude's own is left alone");
+        agent_answers(&server, "codex-2", "B2").await;
+        server.manager.show_version(&id, 0).await.unwrap();
+        assert_eq!((shown(&server, &id).await[3].as_str(), model(&server).as_deref(), codex_conversation(&server, &id).as_deref()), ("A2", Some("gpt-6"), Some("codex-1")));
+        server.manager.show_version(&id, 1).await.unwrap();
+        assert_eq!((shown(&server, &id).await[3].as_str(), codex_conversation(&server, &id).as_deref()), ("B2", Some("codex-2")));
+        server.manager.shutdown().await;
+    })
+    .await;
+}
+
+/// a copy of an agent's session never writes in the conversation of the first, and one from a message is told the thread
+#[tokio::test(flavor = "current_thread")]
+async fn copies_an_agents_session_without_touching_its_conversation() {
+    crate::sessions::session::core::tests::local(async {
+        let (_world, server, id) = on_codex().await;
+        let copy = server.manager.duplicate(&id, None, false).await.unwrap();
+        assert_eq!((copy.provider.as_deref(), copy.provider_fork.as_deref()), (Some("codex"), Some("codex")));
+        assert_eq!(copy.provider_models.and_then(|models| models.get("codex").cloned()).as_deref(), Some("gpt-6"));
+        server.send(&copy.id, "three");
+        let acp = server.last_process().launch.acp.clone().unwrap();
+        assert_eq!((acp.conversation.as_deref(), acp.fork), (Some("codex-1"), true));
+        assert_eq!(server.last_process().last_sent().lines().last(), Some("three"));
+        assert!(acp.history.unwrap()().contains("Codex : A2"), "what an agent that makes no copy is told");
+        agent_answers(&server, "codex-copy", "C3").await;
+        assert_eq!((server.find(&copy.id).provider_fork, codex_conversation(&server, &copy.id).as_deref()), (None, Some("codex-copy")));
+        assert_eq!(codex_conversation(&server, &id).as_deref(), Some("codex-1"));
+        let forked = server.manager.fork(&id, Some(asked_at(&server, &id, "two").await), false).await.unwrap();
+        assert_eq!((forked.provider_fork, forked.provider_conversations), (None, None));
+        server.send(&forked.id, "elsewhere");
+        let told = server.last_process().last_sent();
+        assert!(told.contains("Codex : A1") && !told.contains("A2") && told.ends_with("elsewhere"), "{told}");
+        server.manager.shutdown().await;
     })
     .await;
 }

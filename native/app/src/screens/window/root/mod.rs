@@ -40,7 +40,6 @@ use crate::screens::terminal::Terminal;
 use crate::screens::tools::ToolsPage;
 use crate::screens::window::stack::Stack;
 use crate::screens::window::tabs;
-use crate::screens::work::WorkPage;
 use crate::theme::sizes;
 use crate::{
     MAIN, Panel, Place, Snowkite,
@@ -191,7 +190,7 @@ fn frame(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     }
     let strip = banner::shown(app).filter(|_| !is_small(width)).map(|(_, place)| (place, el().w_full().px(sizes::GAP).child(Banner::view(app, cx))));
     match strip {
-        Some((BannerPlace::Top, strip)) => whole.child(strip.pt(if bar.is_some() { 0.0 } else { sizes::GAP })).child(body),
+        Some((BannerPlace::Top, strip)) => whole.child(strip.pt(sizes::GAP)).child(body),
         Some((_, strip)) => whole.child(body).child(strip.pb(sizes::GAP)),
         None => whole.child(body),
     }
@@ -253,7 +252,6 @@ fn page(app: &Snowkite, width: f32, cx: &mut Cx<Snowkite>) -> El {
         ui.addons.map(|page| match page {
             AddonsPage::Tools => ("tools", padded(ToolsPage::view(app, cx))),
             AddonsPage::Mods => ("mods", padded(ModsPage::view(app, cx))),
-            AddonsPage::Work => ("work", padded(WorkPage::view(app, cx))),
         })
     };
     let covered = shown.is_some();

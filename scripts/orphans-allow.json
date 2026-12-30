@@ -8,9 +8,6 @@
   "t.common.preview.todayNone": "Déjà orphelin sur main au 21/12/2026 (Snowkite 2.2.5) : à supprimer ou à brancher.",
   "t.common.preview.hourLabel": "Déjà orphelin sur main au 21/12/2026 (Snowkite 2.2.5) : à supprimer ou à brancher.",
   "t.common.decisions": "Déjà orphelin sur main au 21/12/2026 (Snowkite 2.2.5) : à supprimer ou à brancher.",
-  "t.session.detail.defaultModel": "Déjà orphelin sur main au 21/12/2026 (Snowkite 2.2.5) : à supprimer ou à brancher.",
-  "t.session.detail.keysHeld": "Déjà orphelin sur main au 21/12/2026 (Snowkite 2.2.5) : à supprimer ou à brancher.",
-  "t.session.detail.terminalHere": "Déjà orphelin sur main au 21/12/2026 (Snowkite 2.2.5) : à supprimer ou à brancher.",
   "t.composer.tune.fastBlocked.cooldown": "Déjà orphelin sur main au 21/12/2026 (Snowkite 2.2.5) : à supprimer ou à brancher.",
   "t.composer.launcher.newConversation": "Déjà orphelin sur main au 21/12/2026 (Snowkite 2.2.5) : à supprimer ou à brancher.",
   "t.composer.launcher.newRequest": "Déjà orphelin sur main au 21/12/2026 (Snowkite 2.2.5) : à supprimer ou à brancher.",
@@ -24,7 +21,6 @@
   "t.automata.board.stats.checkSome": "Déjà orphelin sur main au 21/12/2026 (Snowkite 2.2.5) : à supprimer ou à brancher.",
   "t.automata.board.stats.nextCount": "Déjà orphelin sur main au 21/12/2026 (Snowkite 2.2.5) : à supprimer ou à brancher.",
   "t.automata.board.allRunsIntro": "Déjà orphelin sur main au 21/12/2026 (Snowkite 2.2.5) : à supprimer ou à brancher.",
-  "t.automata.board.detail.okCount": "Déjà orphelin sur main au 21/12/2026 (Snowkite 2.2.5) : à supprimer ou à brancher.",
   "t.search.moreCommands": "Déjà orphelin sur main au 21/12/2026 (Snowkite 2.2.5) : à supprimer ou à brancher.",
   "t.branches.tune.isolatedTitle": "Déjà orphelin sur main au 21/12/2026 (Snowkite 2.2.5) : à supprimer ou à brancher.",
   "t.teams.flow.leadHint": "Déjà orphelin sur main au 21/12/2026 (Snowkite 2.2.5) : à supprimer ou à brancher.",
@@ -46,7 +42,6 @@
   "t.focus.tabBar": "Déjà orphelin sur main au 21/12/2026 (Snowkite 2.2.5) : à supprimer ou à brancher.",
   "cp-access__retry": "Déjà orphelin sur main au 21/12/2026 (Snowkite 2.2.5) : à supprimer ou à brancher.",
   "cp-agent-mark--self": "Déjà orphelin sur main au 21/12/2026 (Snowkite 2.2.5) : à supprimer ou à brancher.",
-  "cp-agents__remove": "Déjà orphelin sur main au 21/12/2026 (Snowkite 2.2.5) : à supprimer ou à brancher.",
   "cp-autos__back": "Déjà orphelin sur main au 21/12/2026 (Snowkite 2.2.5) : à supprimer ou à brancher.",
   "cp-chart__label": "Déjà orphelin sur main au 21/12/2026 (Snowkite 2.2.5) : à supprimer ou à brancher.",
   "cp-detail__name-text": "Déjà orphelin sur main au 21/12/2026 (Snowkite 2.2.5) : à supprimer ou à brancher.",
@@ -67,6 +62,5 @@
   "cp-tune__models": "Déjà orphelin sur main au 21/12/2026 (Snowkite 2.2.5) : à supprimer ou à brancher.",
   "cp-viewer__prose": "Déjà orphelin sur main au 21/12/2026 (Snowkite 2.2.5) : à supprimer ou à brancher.",
   "t.session.pages.otherAccount": "La page ne l’affiche plus sans l’app Electron ; la fenêtre native lit les mêmes mots.",
-  "t.composer.folderMenu.browse": "La page ne l’affiche plus sans l’app Electron ; la fenêtre native lit les mêmes mots.",
   "t.composer.folderMenu.browseFailed": "La page ne l’affiche plus sans l’app Electron ; la fenêtre native lit les mêmes mots."
 }

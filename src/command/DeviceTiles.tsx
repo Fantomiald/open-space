@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { Children, createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { MAX_DEVICE_NAME, type DeviceInfo } from '../../shared/devices.ts';
 import type { MachineState } from '../../shared/machines.ts';
@@ -10,6 +10,7 @@ import { useNow } from '../lib/useNow.ts';
 import { awaySince, onComputer, type Machine } from '../state/machines.ts';
 import { useSessions } from '../state/sessions.ts';
 import { sessionStatus, stateGroups } from '../state/status.ts';
+import { tileRows } from '../state/tile-rows.ts';
 import { PencilIcon, PlusIcon, RefreshIcon, RemoveIcon } from './Icons.tsx';
 import type { MenuItem } from './MenuItems.tsx';
 import { Modal } from './Modal.tsx';
@@ -47,11 +48,37 @@ function Screen({ shape, rows = [], off, children }: { shape: Shape; rows?: stri
   );
 }
 
+const TileSpan = createContext<CSSProperties | undefined>(undefined);
+
+export function TileList({ children }: { children: ReactNode }) {
+  const list = useRef<HTMLUListElement>(null);
+  const [room, setRoom] = useState(0);
+  useLayoutEffect(() => {
+    const element = list.current;
+    if (!element) return;
+    const measure = () => { if (element.clientWidth) setRoom(element.clientWidth); };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const tiles = Children.toArray(children);
+  const laid = tileRows(tiles.length, room);
+  const rows = laid.beside ? tiles.map(() => 1) : laid.rows;
+  const columns = [...new Set(rows)].reduce((product, row) => product * row, 1);
+  const spans = rows.flatMap((row) => Array.from({ length: row }, () => ({ gridColumn: `span ${columns / row}` })));
+  return (
+    <ul ref={list} className="cp-devices__grid" data-beside={laid.beside || undefined} data-alone={(laid.beside && tiles.length === 1) || undefined} style={{ '--columns': columns } as CSSProperties}>
+      {tiles.map((tile, index) => <TileSpan key={(tile as { key?: string }).key ?? index} value={spans[index]}>{tile}</TileSpan>)}
+    </ul>
+  );
+}
+
 export function Tile({ art, name, tone, state, meta, note, items, children }: {
   art: ReactNode; name: string; tone: Tone; state: string; meta?: string; note?: string; items?: readonly MenuItem[]; children?: ReactNode;
 }) {
   return (
-    <li className="cp-device" data-tone={tone}>
+    <li className="cp-device" data-tone={tone} style={useContext(TileSpan)}>
       <span className="cp-device__stage">{art}</span>
       <div className="cp-device__text">
         <strong title={name}>{name}</strong>
@@ -86,7 +113,7 @@ export function ComputerGhost({ onLink }: { onLink: () => void }) {
 
 function Ghost({ shape, title, text, action, onLink }: { shape: Shape; title: string; text: string; action: string; onLink: () => void }) {
   return (
-    <li className="cp-device" data-ghost>
+    <li className="cp-device" data-ghost style={useContext(TileSpan)}>
       <span className="cp-device__stage"><Screen shape={shape}><PlusIcon /></Screen></span>
       <div className="cp-device__text">
         <strong>{title}</strong>
@@ -185,11 +212,11 @@ function RenameDialog({ name, label, onSave, onClose }: { name: string; label: s
 
 export function RemoveDialog({ title, action, onRemove, onClose, children }: { title: string; action: string; onRemove: () => boolean; onClose: () => void; children: ReactNode }) {
   return createPortal(
-    <Modal title={title} onClose={onClose}>
+    <Modal look="question" title={title} onClose={onClose}>
       <div className="cp-linking__words">{children}</div>
       <div className="cp-form__actions">
-        <button type="button" className="cp-button" data-variant="quiet" onClick={onClose}>{t.settings.devices.cancel}</button>
-        <button type="button" className="cp-button" data-variant="danger" onClick={() => { if (onRemove()) onClose(); }}>{action}</button>
+        <button type="button" className="cp-button" onClick={onClose}>{t.settings.devices.cancel}</button>
+        <button type="button" className="cp-button" data-variant="destroy" onClick={() => { if (onRemove()) onClose(); }}>{action}</button>
       </div>
     </Modal>,
     document.body,

@@ -334,6 +334,10 @@ fn a_section_is_made_named_and_removed() {
 
     served.pick(&[words.remove_section]);
     served.asked();
+    assert_eq!(served.preferences["listSections"]["sections"][0]["name"], "Billing", "asked once more first");
+    served.press(Key::Enter);
+    served.settle();
+    served.asked();
     assert_eq!(served.preferences["listSections"]["sections"], json!([]));
     assert_eq!(served.rows(), ["a"]);
 }
@@ -674,6 +678,30 @@ fn a_run_is_one_line_opened_on_its_lead_and_given_its_go() {
     served.press(Key::Enter);
     let asked: Vec<Value> = served.asked().into_iter().filter(|message| message["t"] == "approveTeamMember").collect();
     assert_eq!(asked, [json!({ "t": "approveTeamMember", "runId": "r", "memberId": "m2" })]);
+}
+
+#[test]
+fn the_menu_of_a_run_renames_it_stops_it_and_switches_it_off() {
+    let lead = session("l", 100, json!({ "state": "work", "team": { "runId": "r", "teamId": "t", "name": "Release", "member": "lead" } }));
+    let run = json!({ "id": "r", "teamId": "t", "teamName": "Release", "at": 1, "task": "Ship", "leadSessionId": "l", "members": [] });
+    let mut served = Served::new(vec![lead], json!({}));
+    served.told(&json!({ "t": "teams", "state": { "teams": [], "runs": [run] } }));
+    let words = &t().session.detail;
+    let of_kind = |served: &mut Served, kind: &str| -> Vec<Value> { served.asked().into_iter().filter(|message| message["t"] == kind).collect() };
+
+    served.press(Key::Down);
+    served.pick(&[words.rename]);
+    served.write("Ship it");
+    served.press(Key::Enter);
+    assert_eq!(of_kind(&mut served, "renameTeamRun"), [json!({ "t": "renameTeamRun", "runId": "r", "name": "Ship it" })]);
+
+    served.pick(&[t().teams.run.stop]);
+    assert_eq!(of_kind(&mut served, "haltTeamRun"), [json!({ "t": "haltTeamRun", "runId": "r" })]);
+
+    served.pick(&[words.switch_off]);
+    assert!(of_kind(&mut served, "forgetTeamRun").is_empty(), "asked first");
+    served.window.rt.click("switch-off-r");
+    assert_eq!(of_kind(&mut served, "forgetTeamRun"), [json!({ "t": "forgetTeamRun", "runId": "r" })]);
 }
 
 #[test]

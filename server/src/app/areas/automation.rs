@@ -17,12 +17,12 @@ use futures_util::FutureExt;
 use futures_util::future::{LocalBoxFuture, ready};
 use shared::accounts::app::shared_places;
 use shared::automation::teams::{LEAD, repo_matches};
-use shared::automation::triggers::MCP_SERVER_NAME;
+use shared::automation::triggers::{MCP_SERVER_NAME, is_restricted};
 use shared::lists::tag_rules::home_relative_path;
 use shared::types::{
-    AttentionKind, ClientMessage, Hello, LaunchChoice, ListSections, Messenger, Num, OwnMessage, PartialPreferences, PermissionMode, PullRequestLink, RunTune, Secret, SecretEntry,
-    SentFile, ServerMessage, SessionInfo, SessionOptions, SessionState, TagRules, TeamRun, TeamTag, ToastKind, Trigger, TriggerAuthor, TriggerRun, TriggerRunOutcome,
-    TriggerRunSource, TriggerTag, TriggersState, Unreachable,
+    AttentionKind, ClientMessage, Hello, Isolate, LaunchChoice, ListSections, Messenger, Num, OrEmpty, OwnMessage, PartialPreferences, PermissionMode, PullRequestLink, RunPlace,
+    RunTune, Secret, SecretEntry, SentFile, ServerMessage, SessionInfo, SessionOptions, SessionState, TagRules, TeamRun, TeamTag, ToastKind, Trigger, TriggerAuthor, TriggerRun,
+    TriggerRunOutcome, TriggerRunSource, TriggerTag, TriggersState, TuneChange, Unreachable,
 };
 use tokio::task::{AbortHandle, spawn_local};
 use tokio::time::{MissedTickBehavior, interval};
@@ -228,9 +228,15 @@ impl Automation {
     /// Writes to a session on its own: an automaton's or a pipeline's waits for a place first.
     pub fn wake(&self, session_id: &str, text: &str) -> Result<(), String> {
         let Some(app) = self.hub.app() else { return Ok(()) };
-        let own = self.session(session_id).is_some_and(|session| session.trigger.is_some() || session.team.is_some());
-        let (id, text) = (session_id.to_owned(), text.to_owned());
         let manager = app.sessions.manager.clone();
+        let session = self.session(session_id);
+        let own = session.as_ref().is_some_and(|session| session.trigger.is_some() || session.team.is_some());
+        // an agent of a run that is over (or forgotten) goes back to rest once it has answered: nothing else would put it there
+        let rested = session.is_some_and(|session| session.team.is_some() && session.resting == Some(true));
+        if rested && self.teams.run_of(session_id).is_none_or(|(run, _)| run.borrow().ended == Some(true)) {
+            manager.rest_again(session_id);
+        }
+        let (id, text) = (session_id.to_owned(), text.to_owned());
         match own {
             true => self.wakes.send(session_id, Box::new(move || manager.send(&id, &text, Vec::new(), Vec::new(), false)), true),
             false => manager.send(&id, &text, Vec::new(), Vec::new(), false),
@@ -322,6 +328,25 @@ impl Automation {
     }
 
     // ── what it says ──
+
+    /// The session of a trigger's last run, for the next one to go on in: only while it has the rights the trigger gives
+    /// now, which a session keeps from its start.
+    fn session_to_go_on(&self, trigger: &Trigger) -> Option<String> {
+        let input = &trigger.input;
+        let tests: Vec<String> = self.triggers.recent_runs().into_iter().filter(|run| run.source == TriggerRunSource::Test).filter_map(|run| run.session_id).collect();
+        let browser = input.browser.0.clone().filter(|browser| *browser != self.hub.settings.borrow().preferences.accounts_browser);
+        let fits = |session: &SessionInfo| {
+            session.trigger.as_ref().is_some_and(|tag| tag.id == trigger.id)
+                && !tests.contains(&session.id)
+                && session.cwd == input.cwd
+                && session.provider == input.provider
+                && session.role.as_deref().unwrap_or_default() == input.role
+                && session.allowed_tools.as_deref().unwrap_or_default() == input.allowed_tools
+                && session.restrict == Some(input.restrict.clone()).filter(is_restricted)
+                && session.accounts_browser == browser
+        };
+        self.hub.app()?.sessions.manager.list().into_iter().rfind(fits).map(|session| session.id)
+    }
 
     fn session(&self, id: &str) -> Option<SessionInfo> {
         self.hub.app()?.sessions.manager.list().into_iter().find(|session| session.id == id)
@@ -809,6 +834,34 @@ impl TriggerHost for Host {
                 };
                 // read once its place is there, before anything starts: a linked key gone since stops the run
                 let entries = app.automation.trigger_keys().map(|keys| keys.for_run(&trigger, None)).transpose()?.unwrap_or_default();
+                if input.run_in == Some(RunPlace::Same)
+                    && let Some(id) = app.automation.session_to_go_on(&trigger)
+                {
+                    let manager = &app.sessions.manager;
+                    let change = TuneChange {
+                        model: options.model.or(options.provider_model),
+                        effort: input.effort.0.clone().map(|effort| OrEmpty(Some(effort))),
+                        ultracode: None,
+                        fast_mode: None,
+                        permission_mode: Some(input.permission_mode.clone()),
+                        options: None,
+                    };
+                    manager.tune(&id, change).await?;
+                    if let Some(account) = &options.account {
+                        manager.set_account(&id, account, false)?;
+                    }
+                    // the keys of the trigger as it is now, not those of the run before
+                    manager.forget_secrets(&id, None)?;
+                    if !entries.is_empty() {
+                        manager.give_secrets(&id, None, &entries, &KeyConsent::default())?;
+                    }
+                    manager.renew_run(&id, Caps { cost: input.max_cost.0, minutes: input.max_minutes.0 })?;
+                    manager.send(&id, options.text.as_deref().unwrap_or_default(), Vec::new(), Vec::new(), false)?;
+                    return Ok(id);
+                }
+                if input.run_in == Some(RunPlace::Worktree) {
+                    options.isolate = Some(Isolate { base: None, worktree: None, pull: None });
+                }
                 let id = start_unattended(&app, options, started).await?;
                 if !entries.is_empty() {
                     app.sessions.manager.give_secrets(&id, None, &entries, &KeyConsent::default())?;

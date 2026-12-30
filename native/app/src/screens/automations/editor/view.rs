@@ -3,7 +3,9 @@
 use rune::{Color, Cursor, Cx, El, ScrollPos, ScrollSpec, Shadow, TextEdit, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
 use snowkite_core::help::format::{capitalized, folder_name, home_relative};
-use snowkite_core::protocol::{AccountInfo, AccountsBrowser, ClientMessage, Effort, PermissionMode, Preferences, SpawnedPolicy, Trigger, TriggerInput, TriggerKind, TriggerScript};
+use snowkite_core::protocol::{
+    AccountInfo, AccountsBrowser, ClientMessage, Effort, PermissionMode, Preferences, RunPlace, SpawnedPolicy, Trigger, TriggerInput, TriggerKind, TriggerScript,
+};
 use snowkite_core::rules::places::{DEFAULT_MAX_LIVE, shared_places};
 use snowkite_core::rules::providers::{Capability, provider_can};
 use snowkite_core::rules::triggers::{ALL_PLUGINS, MAX_HOOK_RUNS, no_restrict};
@@ -24,6 +26,7 @@ use crate::screens::automations::board;
 use crate::screens::automations::board::clock::Clock;
 use crate::screens::menus::{FolderPickerProps, Item, MenuItems, folder_picker, menu_under};
 use crate::screens::shared::marks::{agent_choices, agent_models, agent_select, offers_agents};
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
@@ -41,6 +44,7 @@ const CONTROL: f32 = 208.0;
 const MEDIUM: TextStyle = TextStyle { weight: sizes::MEDIUM, ..sizes::BODY };
 
 const MODES: [PermissionMode; 4] = [PermissionMode::Auto, PermissionMode::AcceptEdits, PermissionMode::Manual, PermissionMode::Plan];
+const PLACES: [&str; 3] = ["new", "worktree", "same"];
 const SPAWNED: [SpawnedPolicy; 3] = [SpawnedPolicy::Close, SpawnedPolicy::Hide, SpawnedPolicy::Keep];
 const FAMILIES: [&str; 4] = ["opus", "sonnet", "haiku", "fable"];
 /// What a run may do without asking, by the names of the shortcuts (`ALLOW_PRESETS` of `shared/triggers.ts`).
@@ -174,8 +178,9 @@ fn tile(icon: El, theme: &Theme) -> El {
     row().size(28.0, 28.0).center().radius(sizes::RADIUS_MD).fill(c.node).box_shadow(edge).child(icons::sized(icon, sizes::ICON_SM).color(c.text_secondary))
 }
 
-fn card(fill: Color, theme: &Theme) -> El {
-    col().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(fill).border(1.0, theme.colors.border)
+fn card(app: &Snowkite, key: &str, fill: Color) -> El {
+    let card = col().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).border(1.0, app.look.theme.colors.border);
+    app.look.flat_pane(card, key, fill)
 }
 
 pub fn heading(words: &str, theme: &Theme) -> El {
@@ -238,7 +243,7 @@ pub fn editor(app: &Snowkite, draft: &Draft, cx: &mut Cx<Snowkite>) -> El {
     let width = cx.window_width();
     let body = form.body(&parts, cx);
     let steps = form.steps(&parts, width <= NARROW, width > ROOMY);
-    let editing = card(theme.colors.work, theme).grow(1.0).min_w(0.0).min_h(0.0).child(form.head()).child(body);
+    let editing = card(app, "editor-main", theme.colors.work).grow(1.0).min_w(0.0).min_h(0.0).child(form.head()).child(body);
     let page = if width <= NARROW { col().child(steps).child(editing.w_full()) } else { row().child(steps).child(editing.h_full()) };
     let page = page.w_full().h_full().min_h(0.0).gap(sizes::GAP).children((width > ROOMY).then(|| form.preview()));
     over(page, form.layer)
@@ -367,7 +372,7 @@ impl Form<'_> {
         });
         let list = if narrow { row().w_full().padding(4.0).scroll_x() } else { col().w_full().h_full().padding(8.0).scroll(ScrollSpec::default()) };
         let list = list.key("auto-steps").gap(2.0).role("navigation").label(t().automata.board.detail.tabs.settings).children(steps.collect::<Vec<_>>());
-        let ground = card(c.nav, self.theme).child(list);
+        let ground = card(self.app, "editor-steps", c.nav).child(list);
         if narrow { ground.w_full() } else { ground.w(if roomy { 224.0 } else { 192.0 }).h_full() }
     }
 
@@ -530,7 +535,7 @@ impl Form<'_> {
 
     fn at_once(&self) -> Option<El> {
         let input = self.input;
-        if input.kind != TriggerKind::Webhook {
+        if input.kind != TriggerKind::Webhook || (agentic(input) && input.run_in == Some(RunPlace::Same)) {
             return None;
         }
         let fields = &t().automata.triggers.fields;
@@ -584,6 +589,7 @@ impl Form<'_> {
         let once = self.switch("auto-once", fields.once, input.once, |input, on| input.once = on);
         rows.push(Row::new("once", fields.once, fields.once_hint).build(once, theme));
         if agentic(input) {
+            rows.push(self.run_in());
             rows.push(self.spawned());
         } else {
             // a pipeline or a script has no time cap: the number stands with what starts it
@@ -593,6 +599,17 @@ impl Form<'_> {
             rows.extend(self.hook());
         }
         rows
+    }
+
+    /// Where each run works.
+    fn run_in(&self) -> El {
+        let words = &t().automata.run_in;
+        let chosen = self.input.run_in.as_ref().map_or("new", RunPlace::as_str);
+        let choices = PLACES.iter().map(|place| Choice::new(*place, words.options.get(place).unwrap_or_default())).collect();
+        let control = segmented("auto-run-in", words.title, choices, PLACES.iter().position(|place| *place == chosen)).on_choose(|app: &mut Snowkite, at, tx| {
+            edited(app, |input| input.run_in = PLACES.get(at).filter(|place| **place != "new").map(|place| RunPlace::from(*place)), tx);
+        });
+        Row::new("run-in", words.title, words.hints.get(chosen).unwrap_or_default()).build(control.build(self.theme), self.theme)
     }
 
     /// What becomes of the sessions its runs start themselves.
@@ -885,21 +902,17 @@ impl Form<'_> {
         rows
     }
 
-    /// Its deletion, on a second press.
+    /// Its deletion.
     fn danger(&self, id: &str) -> El {
         let c = &self.theme.colors;
         let words = &t().automata.triggers;
-        let sure = self.ui.removing;
         let id = id.to_owned();
-        let press = move |app: &mut Snowkite, tx: &mut Tx| {
-            if sure {
-                send(app, &ClientMessage::DeleteTrigger { id: id.clone() }, tx);
-            } else {
-                kept(app).removing = true;
-            }
+        let button = Button::new("auto-remove", words.remove).icon(icons::remove()).tone(Tone::Danger);
+        let act = move |app: &mut Snowkite, tx: &mut Tx| {
+            kept(app).removing = true;
+            send(app, &ClientMessage::DeleteTrigger { id: id.clone() }, tx);
         };
-        let button = Button::new("auto-remove", if sure { words.confirm_remove } else { words.remove }).icon(icons::remove()).tone(Tone::Danger).on_press(press);
-        let button = button.build(self.theme).on_focus_lost(|app: &mut Snowkite, _: &mut Tx| kept(app).removing = false);
+        let button = sure::button(button, Ask::new((t().common.sure.delete)(&self.input.name), t().common.sure.delete_yes).said(t().common.sure.automation), act, self.theme);
         let said = text(words.remove_text).font(sizes::SMALL).color(c.text_muted).wrap().grow(1.0).min_w(0.0);
         row().key("auto-danger").w_full().mt(12.0).pt(12.0).gap(12.0).items_center().border_sides([1.0, 0.0, 0.0, 0.0], c.tint_2).child(said).child(button)
     }
@@ -965,7 +978,7 @@ impl Form<'_> {
         if input.kind == TriggerKind::Webhook {
             body = body.child(text(t().automata.triggers.by_hook).font(sizes::SMALL).color(c.text_faint).wrap().w_full());
         }
-        card(c.canvas, self.theme).w(304.0).h_full().child(body)
+        card(self.app, "editor-preview", c.canvas).w(304.0).h_full().child(body)
     }
 }
 

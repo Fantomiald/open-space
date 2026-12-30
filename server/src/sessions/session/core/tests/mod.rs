@@ -3,6 +3,7 @@
 mod life;
 mod notes;
 mod requests;
+mod steer;
 mod turns;
 
 use std::cell::{Cell, RefCell};
@@ -125,6 +126,8 @@ pub(crate) struct FakeProcess {
     pub alive: Cell<bool>,
     pub sent: RefCell<Vec<String>>,
     pub sent_images: RefCell<Vec<usize>>,
+    pub steered: RefCell<Vec<(String, String)>>,
+    pub unsteered: RefCell<Vec<String>>,
     pub answers: RefCell<Vec<Value>>,
     pub elicitations: RefCell<Vec<Value>>,
     pub interrupts: Cell<u32>,
@@ -149,6 +152,8 @@ impl FakeProcess {
             alive: Cell::new(true),
             sent: RefCell::default(),
             sent_images: RefCell::default(),
+            steered: RefCell::default(),
+            unsteered: RefCell::default(),
             answers: RefCell::default(),
             elicitations: RefCell::default(),
             interrupts: Cell::new(0),
@@ -209,10 +214,18 @@ impl ProcessHandle for Fake {
         self.0.sent_images.borrow_mut().push(images.len());
         true
     }
+    fn steer(&self, id: &str, text: &str, _images: &[ImageUpload]) -> bool {
+        self.0.steered.borrow_mut().push((id.to_owned(), text.to_owned()));
+        true
+    }
+    fn unsteer(&self, id: &str) {
+        self.0.unsteered.borrow_mut().push(id.to_owned());
+    }
     fn answer_permission(&self, request_id: &str, answer: PermissionAnswer) {
         let answer = match answer {
             PermissionAnswer::Allow { input, updates } => json!({ "allow": true, "input": input, "updates": updates }),
-            PermissionAnswer::Deny => json!({ "allow": false }),
+            PermissionAnswer::Deny { reason: None } => json!({ "allow": false }),
+            PermissionAnswer::Deny { reason: Some(reason) } => json!({ "allow": false, "reason": reason }),
         };
         self.0.answers.borrow_mut().push(json!({ "requestId": request_id, "answer": answer }));
     }

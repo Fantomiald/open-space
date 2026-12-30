@@ -579,7 +579,8 @@ mod tests {
         local(async {
             let daemon = r"/usr/bin/perl -MPOSIX -e 'exit if fork; POSIX::setsid(); sleep 25'; echo started";
             let (sender, stops) = stop();
-            stop_in(sender, 500);
+            // long enough for the shell to have written its word on a slow machine: stopped sooner, there is nothing to read
+            stop_in(sender, 2000);
             let ended = tokio::time::timeout(Duration::from_secs(10), shell().run(daemon, &temp(), stops, None)).await;
             let result = ended.expect("the stop does not wait for the daemon");
             assert_eq!((result.stopped, result.stdout.as_str()), (true, "started"));

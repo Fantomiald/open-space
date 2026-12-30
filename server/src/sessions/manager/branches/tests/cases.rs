@@ -104,6 +104,26 @@ async fn once_merged_its_conversation_goes_on_from_the_main_folder() {
     .await;
 }
 
+/// what git says of it is that of the main folder, no longer that of the branch it left
+#[tokio::test]
+async fn once_merged_what_git_says_is_that_of_the_main_folder() {
+    local(async {
+        let Garden { world, repo, server, id } = garden().await;
+        let remote = world.base.join("remote.git").to_string_lossy().into_owned();
+        git(&repo, &["clone", "-q", "--bare", ".", &remote]);
+        git(&repo, &["remote", "add", "origin", &remote]);
+        git(&repo, &["fetch", "-q", "origin"]);
+        git(&repo, &["branch", "-q", "-u", "origin/main", "main"]);
+        server.asked_to_merge(&id, "pay.ts", "pay\n").await;
+        until("the branch", || server.find(&id).git.is_some_and(|git| git.no_upstream)).await;
+        server.turn(0, &id);
+        server.merged(&id).await;
+        until("the main folder", || server.find(&id).git.is_some_and(|git| git.branch == "main" && !git.no_upstream && git.unpushed.0 == 1.0)).await;
+        server.stop().await;
+    })
+    .await;
+}
+
 /// 6. uncommitted changes of the main folder in the same file: a clear failure, nothing lost, Try again works once committed
 #[tokio::test]
 async fn try_again_works_once_the_main_folder_is_committed() {

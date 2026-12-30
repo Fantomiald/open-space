@@ -10,7 +10,7 @@ use tokio::sync::oneshot;
 
 use crate::agents::specs::labels::agent_label;
 use crate::agents::specs::limit_question::random_id;
-use crate::base::json::{Json, Value, as_json};
+use crate::base::json::{Json, Value, as_array, as_json};
 use crate::base::text;
 use crate::claude::process::{ElicitationAnswer, PermissionAnswer};
 use crate::claude::stream::diffs::{WholeRequest, whole_change};
@@ -22,6 +22,14 @@ use crate::sessions::store::state::MachineInput;
 const REASON_LENGTH: usize = 600;
 /// The tools whose request is a change of files: its whole text is the change.
 const FILE_TOOLS: [&str; 4] = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
+
+const MAX_ALWAYS_ALLOWED: usize = 200;
+
+fn rule_text(rule: &Value) -> Option<String> {
+    let tool = rule["toolName"].as_str().filter(|tool| !tool.is_empty())?;
+    let content = rule["ruleContent"].as_str().filter(|content| !content.is_empty());
+    Some(content.map_or_else(|| tool.to_owned(), |content| format!("{tool}({})", content.replace('\\', "\\\\").replace('(', "\\(").replace(')', "\\)"))))
+}
 
 struct Withdrawn {
     session: Weak<Session>,
@@ -123,13 +131,17 @@ impl Session {
             // the command that asked may be gone
             let _ = given.send(None);
         } else {
-            process.answer_permission(request_id, PermissionAnswer::Deny);
+            process.answer_permission(request_id, PermissionAnswer::Deny { reason: None });
         }
         self.settle(request_id, false, false);
     }
 
-    /// Removes one request (answered or withdrawn) and records how it ended.
     pub(crate) fn settle(&self, request_id: &str, allow: bool, cancelled: bool) {
+        self.settle_because(request_id, allow, cancelled, None);
+    }
+
+    /// Removes one request (answered or withdrawn) and records how it ended.
+    fn settle_because(&self, request_id: &str, allow: bool, cancelled: bool, reason: Option<String>) {
         let (gone, remaining): (Vec<_>, usize) = {
             let mut inner = self.set();
             inner.request_timers.remove(request_id);
@@ -144,7 +156,7 @@ impl Session {
                 let _ = given.send(None);
             }
         }
-        self.record(OfficeEvent::AskDone { request_id: request_id.to_owned(), allow, cancelled: cancelled.then_some(true) });
+        self.record(OfficeEvent::AskDone { request_id: request_id.to_owned(), allow, cancelled: cancelled.then_some(true), reason });
         self.apply(MachineInput::PermissionResolved { remaining }, None);
     }
 
@@ -156,7 +168,7 @@ impl Session {
             std::mem::take(&mut inner.requests)
         };
         for (request_id, request) in requests {
-            self.record(OfficeEvent::AskDone { request_id, allow: false, cancelled: Some(true) });
+            self.record(OfficeEvent::AskDone { request_id, allow: false, cancelled: Some(true), reason: None });
             if let Some(given) = request.given {
                 let _ = given.send(None);
             }
@@ -258,10 +270,16 @@ impl Session {
     }
 
     pub fn answer(&self, request_id: &str, decision: &PermissionDecision) -> Result<(), String> {
+        self.answer_because(request_id, decision, None)
+    }
+
+    pub fn answer_because(&self, request_id: &str, decision: &PermissionDecision, reason: Option<String>) -> Result<(), String> {
         let gone = || st().sessions.request_gone.to_owned();
         let process = self.live().ok_or_else(gone)?;
         // anything but a yes is a no
         let allow = matches!(decision, PermissionDecision::Allow | PermissionDecision::Always);
+        let reason = reason.filter(|_| !allow);
+        let mut told = false;
         let (questions, elicitation, keys, command) = {
             let inner = self.get();
             let (_, request) = inner.requests.iter().find(|(id, _)| id == request_id).ok_or_else(gone)?;
@@ -283,7 +301,8 @@ impl Session {
                 let _ = given.send(allow.then(Vec::new));
             }
         } else if !allow {
-            process.answer_permission(request_id, PermissionAnswer::Deny);
+            told = self.get().info.provider.is_none();
+            process.answer_permission(request_id, PermissionAnswer::Deny { reason: reason.clone() });
         } else {
             let (input, updates) = {
                 let inner = self.get();
@@ -307,10 +326,48 @@ impl Session {
                 };
                 (request.input.clone(), updates)
             };
+            self.keep_allowed(&updates);
             process.answer_permission(request_id, PermissionAnswer::Allow { input, updates });
         }
-        self.settle(request_id, allow, false);
-        Ok(())
+        self.settle_because(request_id, allow, false, reason.clone());
+        match reason.filter(|_| !told) {
+            Some(reason) => self.send_typed(&reason, Vec::new(), Vec::new()),
+            None => Ok(()),
+        }
+    }
+
+    fn keep_allowed(&self, updates: &[Value]) {
+        let rules: Vec<String> = updates.iter().flat_map(|update| as_array(&update["rules"])).filter_map(rule_text).collect();
+        if rules.is_empty() {
+            return;
+        }
+        let mut inner = self.set();
+        let kept = inner.info.always_allowed.get_or_insert_default();
+        for rule in rules {
+            if !kept.contains(&rule) {
+                kept.push(rule);
+            }
+        }
+        kept.drain(..kept.len().saturating_sub(MAX_ALWAYS_ALLOWED));
+    }
+
+    pub fn forget_allowed(&self, rule: &str) {
+        {
+            let mut inner = self.set();
+            let Some(kept) = inner.info.always_allowed.as_mut() else { return };
+            let before = kept.len();
+            kept.retain(|each| each != rule);
+            if kept.len() == before {
+                return;
+            }
+            if kept.is_empty() {
+                inner.info.always_allowed = None;
+            }
+        }
+        if self.alive() && !self.release(st().sessions.stopped.rules, None) {
+            self.set().release_after_turn = Some(st().sessions.stopped.rules);
+        }
+        self.publish();
     }
 
     /// Answers an AskUserQuestion call: the original input plus `answers` (question text -> chosen labels or own text).
@@ -348,6 +405,7 @@ impl Session {
     pub fn interrupt(&self) {
         let working = matches!(self.get().context, shared::types::SessionState::Work | shared::types::SessionState::Perm);
         let Some(process) = self.live().filter(|_| working) else { return };
+        self.recall_steered();
         self.set().interrupted = true;
         process.interrupt();
     }

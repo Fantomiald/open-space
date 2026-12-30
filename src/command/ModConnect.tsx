@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
-import { GH_ACCOUNT, GH_TOOL, type ModInfo, type ModService, toolOfMod } from '../../shared/mods.ts';
+import { FORGE_COMMANDS, isCommandForge, type ModInfo, type ModService, toolOfMod } from '../../shared/mods.ts';
 import type { ToolConnection } from '../../shared/tools.ts';
 import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
@@ -32,7 +32,7 @@ export function ModConnectDialog() {
     <Modal title={t.mods.connect.title(t.mods.connect.services[mod.connection])} onClose={close}>
       <div className="cp-mod-connect">
         <Head mod={mod} service={mod.connection} />
-        {mod.connection === 'github' ? <GithubAccess key={mod.id} mod={mod} onDone={close} /> : tool ? <AccountPicker key={mod.id} mod={mod} tool={tool} service={mod.connection} onDone={close} /> : <KeysForm key={mod.id} mod={mod} onDone={close} />}
+        {isCommandForge(mod.connection) ? <CommandAccess key={mod.id} mod={mod} forge={mod.connection} onDone={close} /> : tool ? <AccountPicker key={mod.id} mod={mod} tool={tool} service={mod.connection} onDone={close} /> : <KeysForm key={mod.id} mod={mod} onDone={close} />}
       </div>
     </Modal>
   );
@@ -53,10 +53,10 @@ export function ModAccountChoice({ mod, service, tool }: { mod: ModInfo; service
   const done = () => {};
   return (
     <div className="cp-mod-choice">
-      <ToolLogo logo={tool === GH_TOOL ? 'github' : tool} size="large" />
+      <ToolLogo logo={isCommandForge(service) ? service : tool} size="large" />
       <h3>{several ? words.which(name) : words.title(name)}</h3>
       <p>{several ? words.already : words.may[service](mod.name)}</p>
-      {service === 'github' ? <GithubAccess mod={mod} onDone={done} centered /> : <AccountPicker mod={mod} tool={tool} service={service} onDone={done} />}
+      {isCommandForge(service) ? <CommandAccess mod={mod} forge={service} onDone={done} centered /> : <AccountPicker mod={mod} tool={tool} service={service} onDone={done} />}
     </div>
   );
 }
@@ -67,7 +67,7 @@ export function ModAccountSwitch({ mod, service, tool }: { mod: ModInfo; service
   const loaded = useSessions((s) => s.tools !== null);
   const { giveConnection, installBeside, openModConnect, send } = useSessions.getState();
   useEffect(() => { if (live && !loaded) send({ t: 'tools', list: true }); }, [live, loaded, send]);
-  const words = t.mods.connect, name = words.services[service], logo = <ToolMark id={tool === GH_TOOL ? 'github' : tool} />;
+  const words = t.mods.connect, name = words.services[service], logo = <ToolMark id={isCommandForge(service) ? service : tool} />;
   const labelOf = (each: ToolConnection, at: number) => each.label || (connections.length > 1 ? t.addons.panel.unnamed(at + 1) : name);
   const at = connections.findIndex((each) => each.id === mod.uses);
   if (at < 0) return null;
@@ -79,19 +79,19 @@ export function ModAccountSwitch({ mod, service, tool }: { mod: ModInfo; service
   return <span className="cp-mod-account"><ActionMenu items={items} trigger={{ label: words.accounts, icon: logo, text: labelOf(connections[at], at), opens: true }} /></span>;
 }
 
-function GithubAccess({ mod, onDone, centered }: { mod: ModInfo; onDone: () => void; centered?: boolean }) {
-  const on = useSessions((s) => s.preferences.forges?.github === true);
+function CommandAccess({ mod, forge, onDone, centered }: { mod: ModInfo; forge: keyof typeof FORGE_COMMANDS; onDone: () => void; centered?: boolean }) {
+  const on = useSessions((s) => s.preferences.forges?.[forge] === true);
   const { giveConnection, setPreferences } = useSessions.getState();
-  const words = t.mods.connect;
+  const words = t.mods.connect, command = FORGE_COMMANDS[forge], through = words.command(command);
   const allow = () => {
-    if (!on) setPreferences({ forges: { ...useSessions.getState().preferences.forges, github: true } });
-    if (giveConnection(mod.id, GH_ACCOUNT)) onDone();
+    if (!on) setPreferences({ forges: { ...useSessions.getState().preferences.forges, [forge]: true } });
+    if (giveConnection(mod.id, command)) onDone();
   };
   const button = <button type="button" className="cp-button" data-variant="primary" data-autofocus onClick={allow}>{words.allow}</button>;
-  if (centered) return <div className="cp-mod-choice__gh">{button}<p>{words.gh}</p></div>;
+  if (centered) return <div className="cp-mod-choice__gh">{button}<p>{through}</p></div>;
   return (
     <div className="cp-form__actions cp-mod-connect__ways">
-      <p className="cp-addons__note"><GuardIcon />{words.gh}</p>
+      <p className="cp-addons__note"><GuardIcon />{through}</p>
       {button}
     </div>
   );

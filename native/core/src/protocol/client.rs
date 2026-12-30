@@ -14,6 +14,10 @@ pub use shared::types::{Background, Trust};
 pub struct Isolation {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pull: Option<u64>,
 }
 
 partial!(
@@ -68,6 +72,8 @@ pub enum ClientMessage {
         query: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         machine: Option<String>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        everywhere: bool,
     },
     Send {
         session_id: String,
@@ -76,11 +82,19 @@ pub enum ClientMessage {
         images: Option<Vec<ImageUpload>>,
         #[serde(skip_serializing_if = "Option::is_none")]
         files: Option<Vec<String>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        when: Option<SendWhen>,
     },
     Answer {
         session_id: String,
         request_id: String,
         decision: PermissionDecision,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+    },
+    ForgetAllowed {
+        session_id: String,
+        rule: String,
     },
     /// question text -> chosen labels or the user's own words
     Reply {
@@ -148,8 +162,6 @@ pub enum ClientMessage {
     },
     SuggestRoots,
     Forges,
-    /// the pull requests and issues of every repository that wait for the user
-    Work,
     CheckSetup,
     TestNotification,
     /// stops watching a session's pull request
@@ -206,6 +218,11 @@ pub enum ClientMessage {
         #[serde(skip_serializing_if = "Option::is_none")]
         machine: Option<String>,
     },
+    StartPoints {
+        cwd: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        machine: Option<String>,
+    },
     Branch {
         session_id: String,
         action: BranchAction,
@@ -224,6 +241,8 @@ pub enum ClientMessage {
     Log {
         session_id: String,
         after: u64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        before: Option<u64>,
     },
     GetLogs,
     StopLogs,
@@ -271,6 +290,13 @@ pub enum ClientMessage {
     },
     RemoveAccount {
         id: String,
+    },
+    AgentAccountKey {
+        cli: WorkerCli,
+        key: Secret,
+    },
+    RemoveAgentAccount {
+        cli: WorkerCli,
     },
     SessionAccount {
         session_id: String,
@@ -413,6 +439,12 @@ pub enum ClientMessage {
         text: String,
         #[serde(default, skip_serializing_if = "is_false")]
         background: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        banner: bool,
+    },
+    ChangeMod {
+        id: String,
+        text: String,
     },
     DeleteMod {
         id: String,
@@ -692,6 +724,21 @@ pub enum ClientMessage {
     AddServer {
         name: String,
         url: Secret,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        key: Option<Secret>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        header: Option<String>,
+    },
+    AddCommand {
+        name: String,
+        command: Secret,
+    },
+    ShareProject {
+        root: String,
+    },
+    ImportServer {
+        from: String,
+        name: String,
     },
     Connection {
         id: String,

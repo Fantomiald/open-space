@@ -358,3 +358,22 @@ fn a_test_that_chooses_english_leaves_the_others_in_french() {
     .unwrap();
     assert_eq!(snowkite_core::words::language(), "fr");
 }
+
+/// Whatever the zoom, the picture of each panel goes on that of the one beside it.
+#[test]
+fn a_wallpaper_is_one_picture_across_the_panels() {
+    let mut rt = side_by_side();
+    rt.update(|app, _| app.look.wear_a_test_wallpaper());
+    for steps in [0, 3, -5] {
+        rt.update(|app, _| app.look.zoom_by(steps));
+        draw(&mut rt);
+        let corners: Vec<[f32; 4]> = ["a", "b"].iter().map(|id| rt.state.look.wallpaper_seen_from(&format!("slot-{id}"))).collect();
+        let zoom = rt.state.look.zoom();
+        for (id, [x, y, wide, _]) in ["s-a", "s-b"].into_iter().zip(corners) {
+            let panel = rt.presented(id).expect(id).0;
+            assert!((panel[0] + x).abs() < 1.5 && (panel[1] + y).abs() < 1.5, "{id} at {zoom}: {panel:?} {x} {y}");
+            assert!((wide * zoom - 1200.0).abs() < 1.5, "{id} at {zoom}: {wide}");
+        }
+        rt.update(|app, _| app.look.zoom_reset());
+    }
+}

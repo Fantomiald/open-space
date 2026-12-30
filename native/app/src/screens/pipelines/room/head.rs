@@ -26,7 +26,7 @@ use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
 /// The most letters of a name.
-const NAME_MAX: usize = 60;
+pub(super) const NAME_MAX: usize = 60;
 const NAME: TextStyle = TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD).lh(21.0);
 /// In a head narrower than each, in turn: the crew has a line of its own; with several groups only the pull requests are
 /// said beside it; the first group alone has names; none has.
@@ -34,6 +34,11 @@ const TWO_LINES: f32 = 832.0;
 const CROWDED: f32 = 704.0;
 const TIGHT: f32 = 480.0;
 const TIGHTEST: f32 = 400.0;
+/// Where the name starts, after the dot of its state.
+const NAME_START: f32 = DOT + DOT_GAP;
+const DOT: f32 = 14.0;
+const DOT_GAP: f32 = 8.0;
+const COUNT_PADDING: f32 = 8.0;
 /// The marks shown of a group.
 const MARKS: usize = 3;
 const CODE: TextStyle = TextStyle::new(11.5, sizes::MEDIUM).mono();
@@ -52,12 +57,12 @@ pub(super) fn head(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
     if in_tabs {
         let named = shown.view.rename.as_ref().map(|edit| row().grow(1.0).child(row().w(320.0).max_w_full().child(name_field(&shown.run.id, edit).build(theme))));
         let bar = row().w_full().h(tabs::HEIGHT).gap(8.0).items_center().child(named.unwrap_or_else(|| tabs::bar(app, shown.from, false, cx))).child(controls(app, shown, cx));
-        let said = if two { col().gap(3.0).child(first).child(crew.w_full().justify_between()) } else { col().child(first.child(crew)) };
+        let said = if two { col().gap(3.0).child(first).child(crew.w_full()) } else { col().child(first.child(crew)) };
         let said = said.w_full().pl(4.0).pr(6.0);
         let heading = el().absolute(0.0, 0.0).size(1.0, 1.0).role("heading").label(name_of(shown.run));
         rows = col().w_full().pl(8.0).pr(4.0).gap(4.0).child(heading).child(bar).child(said);
     } else if two {
-        rows = rows.child(first.child(controls(app, shown, cx))).child(crew.w_full().justify_between());
+        rows = rows.child(first.child(controls(app, shown, cx))).child(crew.w_full());
     } else {
         rows = rows.child(first.child(crew).child(controls(app, shown, cx)));
     }
@@ -144,7 +149,7 @@ fn title(app: &Snowkite, shown: &Shown) -> El {
     if tone == c.working {
         dot = dot.box_shadow(halo);
     }
-    let dot = el().key(format!("room-state-{id}")).role("img").label(said.clone()).help(said).size(14.0, 14.0).center().child(dot);
+    let dot = el().key(format!("room-state-{id}")).role("img").label(said.clone()).help(said).size(DOT, DOT).center().child(dot);
     let renamed = id.clone();
     let name = name_of(shown.run);
     // without the keyboard it steps back
@@ -156,7 +161,7 @@ fn title(app: &Snowkite, shown: &Shown) -> El {
         .shrink()
         .min_w(68.0)
         .max_w_frac(0.45)
-        .gap(8.0)
+        .gap(DOT_GAP)
         .items_center()
         .child(dot)
         .child(name.cursor(Cursor::Default).on_double_press(move |app: &mut Snowkite, tx: &mut Tx| write_name(app, &renamed, tx)))
@@ -228,7 +233,13 @@ fn crew_row(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>, layer: &mut Ve
     }
     line = line.child(count(app, shown, &crew, cx, layer));
     let quick = quick(app, shown, width <= TIGHT || (width <= CROWDED && groups > 1), cx, layer);
-    row().key("crew").gap(8.0).items_center().child(line).children(quick).child(session_window::git_button(app, &shown.lead.id, cx))
+    let under_name = width <= TWO_LINES && !in_tabs(app, shown);
+    let indent = match (under_name, groups) {
+        (false, _) => 0.0,
+        (true, 0) => NAME_START - COUNT_PADDING,
+        (true, _) => NAME_START,
+    };
+    row().key("crew").pl(indent).gap(8.0).items_center().child(line).children(quick).child(session_window::git_button(app, &shown.lead.id, cx))
 }
 
 /// Some of the crew that stand alike: their marks, and the name of one alone or how many they are.
@@ -308,7 +319,7 @@ fn count(app: &Snowkite, shown: &Shown, crew: &[(&Person, Option<&Session>, Stan
     let body = row()
         .key(format!("crew-{id}"))
         .h(sizes::HEIGHT)
-        .pl(8.0)
+        .pl(COUNT_PADDING)
         .pr(6.0)
         .gap(3.0)
         .items_center()
@@ -477,7 +488,6 @@ struct MenuOf {
 
 fn menu(app: &Snowkite, of: &MenuOf) -> MenuItems {
     let words = &t().session.detail;
-    let salon = &t().teams.salon;
     let mut menu = MenuItems::new(words.more);
     let Some(run) = find_run(app, &of.run) else { return menu };
     let own = || (of.run.clone(), of.from.clone());
@@ -506,14 +516,20 @@ fn menu(app: &Snowkite, of: &MenuOf) -> MenuItems {
             tx.focus_when_shown("secret-name-0", false);
         }));
     }
+    closing_rows(app, menu, run, &of.from)
+}
+
+fn closing_rows(app: &Snowkite, mut menu: MenuItems, run: &TeamRun, from: &str) -> MenuItems {
+    let words = &t().session.detail;
+    let salon = &t().teams.salon;
     let team = run.team_id.clone();
     if app.state.teams.pipelines().teams.iter().any(|each| each.id == team) {
         menu = menu.item(
             Item::new(salon.edit_flow).key("edit-flow").icon(icons::pipeline()).on_select(move |app: &mut Snowkite, tx| app.act(tx, |desk| desk.open_teams(true, Some(&team)))),
         );
     }
-    if !ended {
-        let (run_id, from) = own();
+    if run.ended != Some(true) && allowed(app, "stopTeamRun") {
+        let (run_id, from) = (run.id.clone(), from.to_owned());
         menu = menu.item(Item::new(words.rest).key("rest").icon(icons::rest()).help(salon.rest_title).on_select(move |app: &mut Snowkite, tx| {
             // not sent, and said: the group stays in sight
             if app.act(tx, |desk| desk.send(&ClientMessage::StopTeamRun { run_id: run_id.clone() })) {
@@ -521,10 +537,30 @@ fn menu(app: &Snowkite, of: &MenuOf) -> MenuItems {
             }
         }));
     }
-    let (id, _) = own();
+    if !allowed(app, "forgetTeamRun") {
+        return menu;
+    }
+    let id = run.id.clone();
     menu.item(
         Item::new(words.switch_off).key("off").icon(icons::power()).danger(true).apart(false).on_select(move |app: &mut Snowkite, tx| super::ask(app, &id, Asked::SwitchOff, tx)),
     )
+}
+
+pub(super) fn list_rows(app: &Snowkite, menu: MenuItems, run: &TeamRun, on_rename: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> MenuItems {
+    let words = &t().session.detail;
+    let mut menu = menu.separator();
+    if allowed(app, "renameTeamRun") {
+        menu = menu.item(Item::new(words.rename).key("rename").icon(icons::pencil()).on_select(on_rename));
+    }
+    let resting = run_state(Some(run), app.state.sessions(), app.state.store.seen()) == RunState::Resting;
+    if !resting && run.ended != Some(true) && allowed(app, "haltTeamRun") {
+        let halted = run.halted == Some(true);
+        let own = &t().teams.run;
+        let item = if halted { Item::new(own.r#continue).icon(icons::play()) } else { Item::new(own.stop).icon(icons::stop()).help(own.stop_hint) };
+        menu = menu.item(item.key("halt").on_select(hold(&run.id, halted)));
+    }
+    let from = super::seat(app, run, None).unwrap_or_default();
+    closing_rows(app, menu, run, from)
 }
 
 /// Asks before a run is switched off for good.
@@ -536,7 +572,7 @@ pub(super) fn switch_off(app: &Snowkite, run: &TeamRun, from: &str, cx: &Cx<Snow
     let text = text(words.switch_off_text).font(sizes::BODY).color(theme.colors.text_muted).wrap().w_full();
     let cancel = crate::kit::Button::new(format!("switch-off-cancel-{id}"), detail.cancel).on_press(|app: &mut Snowkite, _: &mut Tx| app.room.asked = None);
     let (run_id, from) = (id.clone(), from.to_owned());
-    let off = crate::kit::Button::new(format!("switch-off-{id}"), detail.switch_off).tone(Tone::Danger).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
+    let off = crate::kit::Button::new(format!("switch-off-{id}"), detail.switch_off).tone(Tone::Destroy).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         // not sent, and said: it is still asked
         if app.act(tx, |desk| desk.send(&ClientMessage::ForgetTeamRun { run_id: run_id.clone() })) {
             app.room.asked = None;
@@ -544,6 +580,7 @@ pub(super) fn switch_off(app: &Snowkite, run: &TeamRun, from: &str, cx: &Cx<Snow
         }
     });
     Dialog::new(&format!("switch-off-ask-{id}"), &(words.switch_off_question)(&name_of(run)))
+        .question()
         .on_close(|app: &mut Snowkite, _| app.room.asked = None)
         .child(text)
         .actions([cancel.build(theme), off.build(theme).autofocus()])

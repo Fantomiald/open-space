@@ -4,13 +4,14 @@ import { useCallback, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { parseCustomCommand } from '../../shared/custom-command.ts';
 import { agentChange, agentClis, agentModel, agentOn, IMAGE_AGENTS, type ImageAgentChoice, imageOrder, workerKey, type WorkerCli } from '../../shared/protocol.ts';
-import { type AddedAgent, addedAgent, isBuiltIn } from '../../shared/providers.ts';
+import { accountBase, accountKind, type AddedAgent, addedAgent, isBuiltIn, newAccountId, tellsUsage } from '../../shared/providers.ts';
 import { workerLimit } from '../state/agent-accounts.ts';
 import { t } from '../i18n/index.ts';
 import { capitalized, resetLabel } from '../lib/format.ts';
 import { useSessions } from '../state/sessions.ts';
 import { Meter } from './AccountMeter.tsx';
-import { CheckIcon, ChevronDownIcon, ImageIcon, MoreIcon, OffIcon, RefreshIcon, PauseIcon, PowerIcon, RemoveIcon, SettingsIcon, SparklesIcon, StarIcon, TerminalIcon, TypeIcon } from './Icons.tsx';
+import { Copyable } from './Copyable.tsx';
+import { CheckIcon, ChevronDownIcon, ImageIcon, MoreIcon, OffIcon, RefreshIcon, KeyIcon, PauseIcon, PlusIcon, PowerIcon, SettingsIcon, SparklesIcon, StarIcon, TerminalIcon, TypeIcon, RemoveIcon } from './Icons.tsx';
 import { AgentBadge } from './AgentBadge.tsx';
 import { commandError, NodeText, RecheckButton } from './AgentCatalog.tsx';
 import { lacksNode, withoutAgent } from '../state/agent-catalog.ts';
@@ -23,6 +24,8 @@ import { useNow } from '../lib/useNow.ts';
 import { Switch } from './Switch.tsx';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
+import { SureButton } from './Sure.tsx';
+import { askSure } from '../state/sure.ts';
 import { agentName } from '../state/agent-name.ts';
 
 function useAgentStatus(cli: WorkerCli) {
@@ -35,14 +38,16 @@ function useAgentStatus(cli: WorkerCli) {
   const added = addedAgent(preferences, cli);
   const limit = status === 'ready' ? workerLimit(details) : null;
   const name = agentName(cli, preferences);
+  const base = accountBase(cli);
   const missing = (): string => {
+    if (base) return words.account.missing(agentName(base, preferences));
     if (needsNode) return words.needsNode(name);
     if (isBuiltIn(cli)) return t.settings.prefs.rows[workerKey(cli)].missing;
     if (added?.command === undefined) return words.onComputer;
     const parsed = parseCustomCommand(added.command);
     return parsed.ok ? words.notFound : commandError(parsed.error);
   };
-  const hint = !agentOn(cli, preferences) ? words.off : status === 'ready' ? words.ready(details?.plan && capitalized(details.plan)) : status === 'signedOut' ? own.signedOut : missing();
+  const hint = !agentOn(cli, preferences) ? words.off : status === 'ready' ? words.ready(details?.plan && capitalized(details.plan)) : status === 'signedOut' ? (base ? (accountKind(base) === 'key' ? words.account.keyMissing : t.common.accounts.signedOut) : own.signedOut) : missing();
   return { preferences, status, details, limit, hint, name, needsNode };
 }
 
@@ -50,6 +55,7 @@ export function AgentRow({ cli, isDefault, place }: { cli: WorkerCli; isDefault:
   const now = useNow(60_000);
   const [open, setOpen] = useState(false);
   const [sheet, setSheet] = useState(false);
+  const [adding, setAdding] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
@@ -66,7 +72,7 @@ export function AgentRow({ cli, isDefault, place }: { cli: WorkerCli; isDefault:
     <RosterRow
       id={`setting-agent-${cli}`} badge={<AgentBadge cli={cli} missing={!status} />} name={name} place={place} isDefault={isDefault} meta={<NodeText text={hint} />}
       title={<><b>{name}</b>{isDefault && <span className="cp-accounts__tag">{words.isDefault}</span>}{limit && limit.percent >= 90 && <span className="cp-accounts__tag" data-tone="error">{words.nearLimit}</span>}</>}
-      usage={<RosterUsage five={usage.five} longer={usage.longer} />}
+      usage={<RosterUsage five={usage.five} longer={usage.longer}>{status === 'ready' ? usage.note : undefined}</RosterUsage>}
       menu={(
       <div className="cp-accounts__more" ref={box}>
         <button type="button" className="cp-icon-button" aria-expanded={open} aria-haspopup="menu" aria-label={words.more(name)} title={words.more(name)} onClick={() => (open ? close() : setOpen(true))}><MoreIcon /></button>
@@ -74,15 +80,99 @@ export function AgentRow({ cli, isDefault, place }: { cli: WorkerCli; isDefault:
           <div className="cp-detail__menu cp-accounts__menu" role="menu" aria-label={words.more(name)} ref={menu} popover="manual">
             {status === 'ready' && !isDefault && <button type="button" role="menuitem" onClick={pick(() => store().setPreferences({ defaultProvider: cli }))}><StarIcon />{words.makeDefault}</button>}
             <button type="button" role="menuitem" onClick={pick(() => setSheet(true))}><SettingsIcon />{words.agents.settings}</button>
+            {!accountBase(cli) && status && (accountKind(cli)
+              ? <button type="button" role="menuitem" onClick={pick(() => setAdding(true))}><PlusIcon />{words.agents.addAccount}</button>
+              : <button type="button" role="menuitem" disabled title={onlyOne(cli, name)}><PlusIcon />{words.agents.addAccount}</button>)}
             <RelayMoves place={place} close={close} />
-            {!isBuiltIn(cli) && <button type="button" role="menuitem" data-variant="danger" onClick={pick(() => store().setPreferences(withoutAgent(store().preferences, cli)))}><RemoveIcon />{words.agents.removeCustom}</button>}
+            {!isBuiltIn(cli) && !accountBase(cli) && <button type="button" role="menuitem" data-variant="danger" onClick={pick(() => askSure({ title: t.common.sure.remove(name), said: t.common.sure.agent, yes: t.common.sure.removeYes, act: () => store().setPreferences(withoutAgent(store().preferences, cli)) }))}><RemoveIcon />{words.agents.removeCustom}</button>}
           </div>
         )}
       </div>
       )}
     >
       {sheet && <AgentSheet cli={cli} isDefault={isDefault} onClose={() => setSheet(false)} />}
+      {adding && <AddAccountDialog base={cli} onClose={() => setAdding(false)} />}
     </RosterRow>
+  );
+}
+
+/** Why an agent has no other account here. */
+const onlyOne = (cli: WorkerCli, name: string) => (cli === 'opencode' ? t.common.accounts.agents.account.opencode : t.common.accounts.agents.account.onlyOne(name));
+
+/** Another account of an agent: its name, its key when it has no sign-in of its own, then what signs in to it. */
+function AddAccountDialog({ base, onClose }: { base: WorkerCli; onClose: () => void }) {
+  const preferences = useSessions((s) => s.preferences);
+  const [added, setAdded] = useState<WorkerCli | null>(null);
+  const [name, setName] = useState('');
+  const [key, setKey] = useState('');
+  const line = useSessions((s) => (added ? s.workerDetails[added]?.signIn : undefined));
+  const status = useSessions((s) => (added ? s.workerStatus[added] : undefined));
+  const words = t.common.accounts.agents;
+  const agent = agentName(base, preferences);
+  const keyed = accountKind(base) === 'key';
+  const add = () => {
+    const { setPreferences, send } = useSessions.getState();
+    const id = newAccountId(base, preferences.agents ?? []);
+    setPreferences({ agents: [...(preferences.agents ?? []), { id, name: name.trim() || `${agent} ${id.split('--')[1]}`, on: true, model: '' }] });
+    if (keyed) { send({ t: 'agentAccountKey', cli: id, key: key.trim() }); onClose(); return; }
+    setAdded(id);
+  };
+  return createPortal(
+    <Modal title={words.account.title(agent)} onClose={onClose}>
+      {added ? (
+        <div className="cp-agent-sheet">
+          <p className="cp-muted cp-accounts__note">{status === 'ready' ? words.readyText : words.account.run}</p>
+          {line && status !== 'ready' && <Copyable text={line} />}
+          <div className="cp-form__actions">
+            {status !== 'ready' && <RecheckButton variant="primary" />}
+            <button type="button" className="cp-button" data-variant={status === 'ready' ? 'primary' : undefined} onClick={onClose}>{words.done}</button>
+          </div>
+        </div>
+      ) : (
+        <form className="cp-form cp-accounts__form" onSubmit={(event) => { event.preventDefault(); if (!keyed || key.trim()) add(); }}>
+          <p className="cp-muted cp-accounts__note">{!keyed ? words.account.signIn(agent) : base === 'gemini' ? words.account.gemini : words.account.copilot}</p>
+          <label>
+            {words.account.name}
+            <input value={name} maxLength={30} placeholder={`${agent} 2`} spellCheck={false} data-autofocus onChange={(event) => setName(event.target.value)} />
+          </label>
+          {keyed && (
+            <label>
+              {words.account.key}
+              <input type="password" value={key} autoComplete="off" onChange={(event) => setKey(event.target.value)} />
+              <small className="cp-muted">{words.account.keyHint}</small>
+            </label>
+          )}
+          <div className="cp-form__actions">
+            <button type="button" className="cp-button" data-variant="quiet" onClick={onClose}>{t.common.accounts.cancel}</button>
+            <button type="submit" className="cp-button" data-variant="primary" disabled={keyed && !key.trim()}>{words.add}</button>
+          </div>
+        </form>
+      )}
+    </Modal>,
+    document.body,
+  );
+}
+
+/** Its own name and key, and what signs in to it. */
+function AccountFields({ agent, base, ready, signIn }: { agent: AddedAgent; base: WorkerCli; ready: boolean; signIn?: string }) {
+  const words = t.common.accounts.agents;
+  const rename = (name: string) => {
+    const { preferences, setPreferences } = useSessions.getState();
+    setPreferences({ agents: (preferences.agents ?? []).map((each) => (each.id === agent.id ? { ...each, name } : each)) });
+  };
+  return (
+    <>
+      <Row id="agentName" icon={<TypeIcon />} title={words.name} hint={words.nameHint}>
+        <SavedInput label="setting-agentName-title" value={agent.name} placeholder={words.namePlaceholder} maxLength={30} onSave={rename} />
+      </Row>
+      {accountKind(base) === 'key'
+        ? (
+          <Row id="agentKey" icon={<KeyIcon />} title={words.account.key} hint={words.account.keyHint}>
+            <SavedInput label="setting-agentKey-title" value="" secret placeholder={ready ? words.account.keyKept : ''} maxLength={500} onSave={(key) => { if (key.trim()) useSessions.getState().send({ t: 'agentAccountKey', cli: agent.id, key: key.trim() }); }} />
+          </Row>
+        )
+        : !ready && signIn && <Row id="agentSignIn" wide icon={<TerminalIcon />} title={words.signIn} hint={words.account.run}><Copyable text={signIn} /></Row>}
+    </>
   );
 }
 
@@ -93,6 +183,7 @@ function AgentSheet({ cli, isDefault, onClose }: { cli: WorkerCli; isDefault: bo
   const rows = t.settings.prefs.rows;
   const store = useSessions.getState;
   const added = addedAgent(preferences, cli);
+  const base = accountBase(cli);
   const chosen = agentModel(cli, preferences);
   const models = details?.models ?? [];
   const limits = status === 'ready' ? details?.limits ?? [] : [];
@@ -106,7 +197,9 @@ function AgentSheet({ cli, isDefault, onClose }: { cli: WorkerCli; isDefault: bo
             {limits.map((limit) => <Meter key={limit.windowMinutes} label={`${rows.codexWorker.window(limit.windowMinutes)} · ${resetLabel(limit.resetsAt, new Date())}`} value={Math.round(limit.resetsAt <= Date.now() ? 0 : limit.percent)} />)}
           </div>
         )}
+        {status === 'ready' && limits.length === 0 && <p className="cp-muted cp-accounts__note">{tellsUsage(cli) ? t.common.accounts.noUsage : words.noUsage(name)}</p>}
         <div className="cp-prefs__card">
+          {added && base && <AccountFields agent={added} base={base} ready={status === 'ready'} signIn={details?.signIn} />}
           {added?.command !== undefined && <CommandFields agent={added} command={added.command} />}
           <Row id="sheet-on" icon={<PowerIcon />} title={words.use(name)} hint={words.useHint}>
             <Switch checked={agentOn(cli, preferences)} label={words.use(name)} onChange={(on) => store().setPreferences(agentChange(cli, preferences, { on }))} />
@@ -121,11 +214,12 @@ function AgentSheet({ cli, isDefault, onClose }: { cli: WorkerCli; isDefault: bo
             ) : <SavedInput label="setting-sheet-model-title" value={chosen} placeholder={words.modelPlaceholder} maxLength={100} onSave={setModel} />}
           </Row>
         </div>
-        <p className="cp-muted">{words.claudeOnly}</p>
+        {!base && <p className="cp-muted">{words.claudeOnly}</p>}
         <div className="cp-form__actions">
-          {added?.command !== undefined && <button type="button" className="cp-button" data-variant="danger" onClick={() => { store().setPreferences(withoutAgent(preferences, cli)); onClose(); }}><RemoveIcon />{words.removeCustom}</button>}
+          {added?.command !== undefined && <SureButton label={words.removeCustom} ask={{ title: t.common.sure.remove(name), said: t.common.sure.agent, yes: t.common.sure.removeYes, act: () => { store().setPreferences(withoutAgent(preferences, cli)); onClose(); } }} />}
+          {base && <SureButton label={words.account.remove} ask={{ title: t.common.sure.remove(name), said: t.common.sure.account, yes: t.common.sure.removeYes, act: () => { if (store().send({ t: 'removeAgentAccount', cli })) onClose(); } }} />}
           {status === 'ready' && !isDefault && <button type="button" className="cp-button" onClick={() => store().setPreferences({ defaultProvider: cli })}><StarIcon />{t.common.accounts.makeDefault}</button>}
-          {needsNode && <RecheckButton />}
+          {(needsNode || (base && status !== 'ready')) && <RecheckButton />}
           <button type="button" className="cp-button" data-variant="primary" data-autofocus onClick={onClose}>{words.done}</button>
         </div>
       </div>
@@ -135,12 +229,12 @@ function AgentSheet({ cli, isDefault, onClose }: { cli: WorkerCli; isDefault: bo
 }
 
 /** A text field saved when it loses focus or Enter is pressed, not at each key. */
-function SavedInput({ label, value, placeholder, maxLength, mono, onSave }: { label: string; value: string; placeholder: string; maxLength: number; mono?: boolean; onSave: (value: string) => void }) {
+function SavedInput({ label, value, placeholder, maxLength, mono, secret, onSave }: { label: string; value: string; placeholder: string; maxLength: number; mono?: boolean; secret?: boolean; onSave: (value: string) => void }) {
   const [text, setText] = useState(value);
   const save = () => { if (text !== value) onSave(text); };
   return (
     <input
-      aria-labelledby={label} className={mono ? 'cp-agent-sheet__command' : undefined} value={text} placeholder={placeholder} maxLength={maxLength} spellCheck={false} autoCapitalize="off" autoCorrect="off"
+      type={secret ? 'password' : 'text'} aria-labelledby={label} className={mono ? 'cp-agent-sheet__command' : undefined} value={text} placeholder={placeholder} maxLength={maxLength} spellCheck={false} autoCapitalize="off" autoCorrect="off"
       onChange={(event) => setText(event.target.value)} onBlur={save} onKeyDown={(event) => { if (event.key === 'Enter') save(); }}
     />
   );

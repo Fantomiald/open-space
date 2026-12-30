@@ -31,12 +31,10 @@ pub const SCROLLER: &str = "settings-page";
 
 /// The menu, by group.
 const MENU: [(Option<&str>, &[SettingsSection]); 5] = {
-    use SettingsSection::{
-        About, Accounts, Browser, Claude, Connections, Devices, Folders, General, Git, Keys, Logs, Office, Sessions, Shortcuts, Snippets, Tags, Usage, Worktrees,
-    };
+    use SettingsSection::{About, Accounts, Browser, Claude, Connections, Devices, Folders, General, Git, Keys, Logs, Office, Sessions, Shortcuts, Tags, Usage, Worktrees};
     [
         (None, &[General, Office, Shortcuts]),
-        (Some("agents"), &[Sessions, Claude, Browser, Snippets, Tags]),
+        (Some("agents"), &[Sessions, Claude, Browser, Tags]),
         (Some("code"), &[Folders, Worktrees, Git]),
         (Some("access"), &[Accounts, Keys, Devices, Connections]),
         (Some("follow"), &[Usage, Logs, About]),
@@ -63,6 +61,7 @@ fn layout(section: SettingsSection) -> &'static [(&'static str, &'static [&'stat
         ],
         S::Office => &[
             ("theme", &["windowStyle"]),
+            ("wallpaper", &["wallpaper", "wallpaperVersion", "panelOpacity"]),
             ("text", &["threadFont", "threadSize", "threadWidth", "terminalThread", "timestamps", "turnDuration", "detailedActions"]),
             ("openSessions", &["sessionLayout", "tabsBySection", "quietTabs", "restoreTabs"]),
             ("banner", &["aquarium", "bannerPlace"]),
@@ -77,7 +76,6 @@ fn layout(section: SettingsSection) -> &'static [(&'static str, &'static [&'stat
             ("cache", &["cacheTimer", "cacheTtl", "cacheLead", "cacheCostLimit", "cacheCostStyle"]),
         ],
         S::Browser => &[("browser", &["accountsBrowser", "keptSites", "autoPip", "agentCursor"]), ("computer", COMPUTER)],
-        S::Snippets => &[("snippets", &["snippets"])],
         S::Tags => &[("rules", &["tagRules"]), ("yourTags", &["savedTags"]), ("autoTag", &["autoTag", "autoTagFallback", "autoTagRule", "sectionsByTag"])],
         S::Folders => &[("places", &["roots", "defaultFolder"]), ("files", &["journalFolder"])],
         S::Worktrees => &[("creation", &["isolate", "branchPrefix", "worktreesFolder"]), ("scripts", &["projectScripts"]), ("cleanup", &["cleanCaches", "cleanWorktreesDays"])],
@@ -98,7 +96,7 @@ fn drawn_elsewhere(section: SettingsSection) -> [&'static [&'static str]; 2] {
         S::Devices => [&["yours", "access", "push", "permissions"], &[]],
         S::Connections => [&["bots"], &["programs"]],
         S::Git => [&[], &["forges"]],
-        S::About => [&["agents", "checkup"], &[]],
+        S::About => [&["agents", "checkup"], &["more"]],
         S::Shortcuts => [&palette::GROUPS, &[]],
         _ => [&[], &[]],
     }
@@ -144,7 +142,6 @@ fn icon_of(section: SettingsSection) -> El {
         S::Logs => icons::logs(),
         S::About => icons::info(),
         S::Browser => icons::globe(),
-        S::Snippets => icons::notes(),
         S::Worktrees => icons::folder_open(),
     }
 }
@@ -271,7 +268,8 @@ fn side(page: &Page, searching: bool, width: f32) -> El {
     if phone {
         let leave = icon_button("settings-close", words.close, icons::close()).on_press(close).build(theme);
         let head = col().w_full().px(12.0).fill(c.floor).child(bar(leave, t().settings.dialog.title, None, theme));
-        let ground = col().w_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.work).border(1.0, c.border).child(head);
+        let ground = col().w_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).border(1.0, c.border);
+        let ground = app.look.flat_pane(ground, "settings-side", c.work).child(head);
         let field = col().w_full().px(16.0).pt(12.0).pb(12.0).child(search(page));
         if searching {
             return ground.child(field);
@@ -280,7 +278,7 @@ fn side(page: &Page, searching: bool, width: f32) -> El {
         return ground.grow(1.0).min_h(0.0).child(field).child(col().key("settings-side").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(list));
     }
     let ground = col().key("settings-side").w(width).h_full().min_h(0.0).px(12.0).py(16.0).gap(16.0);
-    let ground = ground.radius(sizes::RADIUS_LG).linear_gradient(std::f32::consts::PI, theme.nav_fill()).border(1.0, c.border);
+    let ground = app.look.pane(ground.radius(sizes::RADIUS_LG).border(1.0, c.border), "settings-side", theme.nav_fill());
     let menu = col().key("settings-menu-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(menu);
     ground.child(search(page)).child(menu).child(col().w_full().child(el().w_full().h(1.0).fill(c.tint_1)).child(foot))
 }
@@ -328,7 +326,7 @@ fn main(page: &mut Page, section: SettingsSection, found: Option<&[SettingEntry]
     let phone = page.width <= PHONE;
     let narrow = page.width <= NO_CONTENTS;
     let title = if found.is_some() { words.search } else { name_of(section) };
-    let action = if found.is_some() { None } else { head_action(app, section, cx) };
+    let action = if found.is_some() { None } else { head_action(app, section) };
 
     let mut body = vec![];
     if found.is_none() {
@@ -346,7 +344,8 @@ fn main(page: &mut Page, section: SettingsSection, found: Option<&[SettingEntry]
     let toc = if found.is_some() || is_wide(section) || narrow { None } else { contents(app, section, cx) };
 
     let scroller = col().key(SCROLLER).w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).on_scroll_offset_state(|app: &mut Snowkite, _, tx| follow(app, tx));
-    let ground = col().grow(1.0).min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.work).border(1.0, c.border);
+    let ground = col().grow(1.0).min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).border(1.0, c.border);
+    let ground = app.look.flat_pane(ground, "settings-main", c.work);
     if phone {
         let mut ground = ground.w_full();
         if found.is_none() {
@@ -383,13 +382,12 @@ fn saving(app: &Snowkite) -> Option<El> {
     Some(save_note("settings-saved", draft.save.status(), draft.save.just_saved(), &app.look.theme))
 }
 
-fn head_action(app: &Snowkite, section: SettingsSection, cx: &mut Cx<Snowkite>) -> Option<El> {
+fn head_action(app: &Snowkite, section: SettingsSection) -> Option<El> {
     match section {
         SettingsSection::Accounts if !is_limited(app.state.store.scope()) => {
             let add = Button::new("settings-add-account", t().common.accounts.add).tone(Tone::Primary).icon(icons::plus());
             Some(add.on_press(|app: &mut Snowkite, _: &mut Tx| app.settings.adding = true).build(&app.look.theme))
         }
-        SettingsSection::About if !is_limited(app.state.store.scope()) => Some(programs::check_again(app, cx)),
         SettingsSection::Logs => Some(logs::tools(app)),
         _ => None,
     }
@@ -461,8 +459,12 @@ fn section_body(page: &mut Page, section: SettingsSection, cx: &mut Cx<Snowkite>
     match section {
         S::Connections if whole => body.push(links::section(app, "bots", cx)),
         S::About => {
-            body.extend([programs::hero(app, cx), programs::agents(app, cx)]);
-            body.extend(whole.then(|| programs::tools(app, cx)));
+            body.push(programs::hero(app, cx));
+            body.extend(row_shown(scope, "autoUpdate").then(|| rows::one(page, "autoUpdate", cx)).flatten());
+            body.push(programs::agents(page.app, cx));
+            body.extend(whole.then(|| programs::tools(page.app, cx)));
+            body.push(programs::more(page.app, cx));
+            return body;
         }
         _ => {}
     }
@@ -539,10 +541,10 @@ fn contents(app: &Snowkite, section: SettingsSection, cx: &Cx<Snowkite>) -> Opti
     Some(list)
 }
 
-/// The groups of a section that have a row here.
+/// The groups of a section that have a title here: the row of About is under its top.
 fn own_groups(app: &Snowkite, section: SettingsSection) -> impl Iterator<Item = &'static str> {
     let scope = app.state.store.scope();
-    layout(section).iter().filter(move |(_, ids)| ids.iter().any(|id| row_shown(scope, id))).map(|(id, _)| *id)
+    layout(section).iter().filter(move |_| section != SettingsSection::About).filter(move |(_, ids)| ids.iter().any(|id| row_shown(scope, id))).map(|(id, _)| *id)
 }
 
 /// The section scrolled: the last group whose title is above a line near its top is the one read.

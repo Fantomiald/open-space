@@ -19,9 +19,9 @@ use shared::lists::pending::{MAX_DISMISSED, clean_pending};
 use shared::lists::session_names::is_numbered_name;
 use shared::lists::tags::{parse_tags_by_hand, stored_tags};
 use shared::types::{
-    AccountsBrowser, AnswerVersion, AnswerVersions, BranchStatus, CodeRepo, ContextFill, ConversationPlace, Effort, Handoff, LimitOrigin, Manual, MergeProblem, MergeState, Num,
-    PendingItem, PendingSwitch, PermissionMode, QueuedMessage, Quota, QuotaWindow, Record, Rewound, SessionInfo, SessionResult, SessionSender, SessionState, SlashCommand,
-    SwitchReason, TeamTag, TriggerTag, WorktreeInfo,
+    AccountsBrowser, AgentsPlace, AnswerVersion, AnswerVersions, BranchStatus, CodeRepo, ContextFill, ConversationPlace, Effort, Handoff, LimitOrigin, Manual, MergeProblem,
+    MergeState, Num, PendingItem, PendingSwitch, PermissionMode, QueuedMessage, Quota, QuotaWindow, Record, Rewound, SessionInfo, SessionResult, SessionSender, SessionState,
+    SlashCommand, SwitchReason, TeamTag, TriggerTag, WorktreeInfo,
 };
 
 use crate::base::json::{self, Value, as_array, as_json, as_number, as_string};
@@ -290,10 +290,9 @@ pub fn parse_stored_session(raw: &Value) -> Option<SessionInfo> {
         account: said(&raw["account"]).filter(|account| is_account_id(account)),
         // an agent's own commands (a session on Claude has its folder's): offered before its process starts again
         commands: (worker_provider.is_some() && !as_array(&raw["commands"]).is_empty()).then(|| stored_commands(&raw["commands"])),
-        provider_conversations: stored_by_cli(&raw["providerConversations"], is_worker_cli, |value| {
-            value.as_str().filter(|id| (1..=200).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_graphic())).map(str::to_owned)
-        }),
-        provider_seen: stored_by_cli(&raw["providerSeen"], |key| key == "claude" || is_worker_cli(key), index),
+        provider_conversations: stored_conversations(&raw["providerConversations"]),
+        provider_seen: stored_seen(&raw["providerSeen"]),
+        provider_fork: raw["providerFork"].as_str().filter(|cli| is_worker_cli(cli)).map(str::to_owned),
         provider_models: stored_by_cli(&raw["providerModels"], is_worker_cli, |value| value.as_str().filter(|model| is_model_name(model)).map(str::to_owned)),
         provider_options: stored_by_cli(&raw["providerOptions"], is_worker_cli, stored_choices),
         agent_options: worker_provider.is_some().then(|| stored_options(&raw["agentOptions"])).filter(|options| !options.is_empty()),
@@ -310,12 +309,16 @@ pub fn parse_stored_session(raw: &Value) -> Option<SessionInfo> {
         told_chrome: raw["toldChrome"] == true,
         told_secrets: raw["toldSecrets"] == true,
         told_workers: raw["toldWorkers"] == true,
+        told_mods: raw["toldMods"] == true,
         trigger: parse_trigger_tag(&raw["trigger"]),
         team: parse_team_tag(&raw["team"]),
         agent: None,
         run_end: RUN_ENDS.iter().find(|end| raw["runEnd"] == end.as_str()).cloned(),
         role: raw["role"].as_str().filter(|role| is_role_name(role)).map(str::to_owned),
         allowed_tools: parse_allow_rules(&raw["allowedTools"]).filter(|rules| !rules.is_empty()),
+        always_allowed: Some(as_array(&raw["alwaysAllowed"]).iter().filter_map(Value::as_str).filter(|rule| !rule.is_empty()).map(str::to_owned).collect::<Vec<_>>())
+            .filter(|rules| !rules.is_empty()),
+        steers: false,
         restrict: parse_restrict(&raw["restrict"], &no_restrict()).ok().filter(is_restricted),
         id,
         name,
@@ -339,8 +342,23 @@ fn turn(raw: &Value) -> Option<Num> {
     number_where(raw, |number| whole(number) && number >= 1.0)
 }
 
+fn stored_conversations(raw: &Value) -> Option<Record<String>> {
+    stored_by_cli(raw, is_worker_cli, |value| value.as_str().filter(|id| (1..=200).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_graphic())).map(str::to_owned))
+}
+
+fn stored_seen(raw: &Value) -> Option<Record<Num>> {
+    let index = |raw: &Value| number_where(raw, |number| whole(number) && number >= 0.0);
+    stored_by_cli(raw, |key| key == "claude" || is_worker_cli(key), index)
+}
+
 fn stored_place(raw: &Value) -> ConversationPlace {
-    ConversationPlace { conversation_id: word(&raw["conversationId"]), fork_of: word(&raw["forkOf"]), fork_at: word(&raw["forkAt"]), resumable: raw["resumable"] == true }
+    let agents = &raw["agents"];
+    let agents = agents.is_object().then(|| AgentsPlace {
+        conversations: stored_conversations(&agents["conversations"]),
+        seen: stored_seen(&agents["seen"]),
+        handoff: parse_relay(&agents["handoff"]),
+    });
+    ConversationPlace { conversation_id: word(&raw["conversationId"]), fork_of: word(&raw["forkOf"]), fork_at: word(&raw["forkAt"]), resumable: raw["resumable"] == true, agents }
 }
 
 fn stored_rewound(raw: &Value) -> Option<Rewound> {
@@ -452,7 +470,19 @@ fn parse_worktree(raw: &Value) -> Option<WorktreeInfo> {
         };
         MergeState::Failed { problem, then_off: merge["thenOff"] == true }
     });
-    Some(WorktreeInfo { branch, base, root, main_root, home, status, can_pr: set(&raw["canPr"]), borrowed: raw["borrowed"] == true, merge })
+    Some(WorktreeInfo {
+        branch,
+        base,
+        root,
+        main_root,
+        home,
+        status,
+        can_pr: set(&raw["canPr"]),
+        borrowed: raw["borrowed"] == true,
+        own: raw["own"] == true,
+        setting_up: false,
+        merge,
+    })
 }
 
 /// Who handed a thread over and from which event.
@@ -511,6 +541,7 @@ fn parse_queue(raw: &Value) -> Option<Vec<QueuedMessage>> {
                 kept_files,
                 sender: parse_sender(&item["sender"]),
                 held: item["held"] == true,
+                steering: false,
             })
         })
         .collect();

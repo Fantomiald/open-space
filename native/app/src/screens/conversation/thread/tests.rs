@@ -5,6 +5,7 @@ use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
 use snowkite_core::net::link::{self, Link, News};
 use snowkite_core::protocol;
+use snowkite_core::words::t;
 
 type Window = Runtime<Snowkite>;
 
@@ -845,6 +846,24 @@ fn copy_works_after_the_focus_was_elsewhere_and_on_an_error() {
     assert_eq!(copy(&mut rt, "row-1", "row-1"), "the answer");
 }
 
+#[test]
+fn an_element_of_a_page_is_a_card_in_the_message_without_the_words_for_the_agent() {
+    let intro = snowkite_core::state::thread::elements::PAGE_ELEMENT_FR;
+    let told = format!("{intro}\n\n```json\n{{\"picture\":2,\"tag\":\"button\",\"attributes\":{{\"id\":\"pay\"}}}}\n```");
+    let pictures = ["a", "b"].map(|name| format!("{}.png", name.repeat(64)));
+    let mut rt = window(vec![json!({ "k": "start", "text": format!("{told}\n\nMake it blue"), "images": pictures }), json!({ "k": "start", "text": told })]);
+    draw(&mut rt);
+    let tree = tree(&mut rt);
+    assert!(tree.contains("button#pay") && tree.contains("Make it blue"), "{tree}");
+    assert!(!tree.contains("instructions") && !tree.contains("attributes"), "{tree}");
+    let [left, _, right, bottom] = bounds(&rt, "said-0");
+    rt.pointer_down(left + 13.0, bottom - 18.0);
+    rt.pointer_move(right - 13.0, bottom - 14.0);
+    rt.pointer_up(right - 13.0, bottom - 14.0);
+    draw(&mut rt);
+    assert_eq!(copied(&mut rt), "Make it blue", "under the card");
+}
+
 fn act(id: &str, tool: &str, detail: &str) -> Value {
     json!({ "k": "act", "who": "chef", "id": id, "tool": tool, "detail": detail })
 }
@@ -1514,4 +1533,38 @@ fn the_line_read_stays_where_it_was_when_the_size_or_the_width_changes() {
     assert!(at_end(&rt));
     prefer(&mut rt, json!({ "threadSize": "larger", "threadWidth": "narrow" }));
     assert!(at_end(&rt), "who reads the end still does");
+}
+
+#[test]
+fn what_came_before_joins_the_top_without_a_jump() {
+    let (outbox, _, sent) = link::Outbox::kept();
+    let mut rt = window_on(outbox, vec![]);
+    let numbered = |from: usize, count: usize| -> Vec<Value> { (from..from + count).map(|seq| json!({ "seq": seq, "at": 1, "ev": say(&format!("Line {seq}")) })).collect() };
+    server(&mut rt, json!({ "t": "log", "sessionId": "a", "events": numbered(101, 100), "truncated": true }));
+    for _ in 0..20 {
+        wheel(&mut rt, 2000.0);
+    }
+    let words = &t().session.feed;
+    assert!(tree(&mut rt).contains(words.earlier_loading), "asked once it shows");
+    let asked: Vec<Value> = sent.try_iter().map(|text| serde_json::from_str(&text).unwrap()).filter(|value: &Value| value["t"] == "log" && value["before"].is_number()).collect();
+    assert_eq!(asked, [json!({ "t": "log", "sessionId": "a", "after": 0, "before": 101 })]);
+    let place = |rt: &Window| bounds(rt, "row-5");
+    let was = place(&rt);
+    server(&mut rt, json!({ "t": "log", "sessionId": "a", "events": numbered(1, 100), "truncated": false, "before": 101 }));
+    assert_eq!(place(&rt), was);
+    for _ in 0..20 {
+        wheel(&mut rt, 2000.0);
+    }
+    let tree = tree(&mut rt);
+    assert!(tree.contains("Line 1\"") && !tree.contains(words.earlier) && !tree.contains(words.earlier_loading));
+}
+
+#[test]
+fn a_refusal_shows_its_reason() {
+    let mut rt = window(vec![
+        json!({ "k": "ask", "requestId": "r", "who": "chef", "tool": "Bash", "detail": "npm test" }),
+        json!({ "k": "ask_done", "requestId": "r", "allow": false, "reason": "Use the script" }),
+    ]);
+    draw(&mut rt);
+    assert!(tree(&mut rt).contains("Use the script"));
 }

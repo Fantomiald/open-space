@@ -13,7 +13,9 @@ use futures_util::{SinkExt, StreamExt};
 use ring::rand::{SecureRandom as _, SystemRandom};
 use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair as _};
 use serde_json::{Value, json};
+use shared::accounts::proof::PROOF_HEADER;
 use shared::types::{AccessState, ClientMessage, DeviceKind, DeviceVia, DevicesState, Num, PairingState, Secret, ServeOutcome, TailscaleFacts, TailscaleSeen};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Notify;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
@@ -26,7 +28,7 @@ use super::machine::{Keys, Terminal, run};
 use crate::base::environment::Environment;
 use crate::devices::linked::devices::{Claim, Devices, Link, offer_url, parse_device_key, parse_link_input};
 use crate::web::messages::parse_client_message;
-use crate::web::security::{check_upgrade, create_secret, loopback_policy};
+use crate::web::security::{check_upgrade, create_secret, loopback_policy, proof};
 
 const NAME: &str = "box.example.ts.net";
 const VIA: DeviceVia = DeviceVia::Tailscale;
@@ -126,7 +128,21 @@ fn env(port: u16, dir: &std::path::Path) -> Environment {
     Environment::from([("PORT".to_owned(), port.to_string()), ("OFFICE_DIR".to_owned(), dir.to_string_lossy().into_owned()), ("LANG".to_owned(), "en_US.UTF-8".to_owned())])
 }
 
-async fn serve(here: Rc<Here>, stream: TcpStream) {
+async fn request_head(stream: &mut TcpStream) -> String {
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") && stream.read_buf(&mut head).await.is_ok_and(|read| read > 0) {}
+    String::from_utf8(head).unwrap()
+}
+
+async fn prove(stream: &mut TcpStream, secret: &Secret) {
+    let asked = request_head(stream).await;
+    let nonce = asked.strip_prefix("GET /proof?nonce=").and_then(|rest| rest.split(' ').next()).expect("the proof first").to_owned();
+    let proof = proof(secret, &nonce, stream.peer_addr().unwrap(), stream.local_addr().unwrap());
+    stream.write_all(format!("HTTP/1.1 204 No Content\r\n{PROOF_HEADER}: {proof}\r\n\r\n").as_bytes()).await.unwrap();
+}
+
+async fn serve(here: Rc<Here>, mut stream: TcpStream) {
+    prove(&mut stream, &here.secret).await;
     let policy = loopback_policy(&[here.port], here.secret.clone());
     #[allow(clippy::result_large_err)]
     let check = |request: &Request, response: Response| match check_upgrade(&policy, request.headers(), &|_, _| None) {
@@ -537,6 +553,8 @@ async fn what_was_typed_before_the_question_answers_nothing() {
 #[tokio::test]
 async fn a_server_that_never_answers_is_given_up_on() {
     local(async {
+        let secret = create_secret();
+        let known = secret.clone();
         // one never answers the upgrade (a frozen process), the other opens the socket and says nothing
         let frozen = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let mute = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -549,11 +567,12 @@ async fn a_server_that_never_answers_is_given_up_on() {
         });
         spawn_local(async move {
             let mut held = Vec::new();
-            while let Ok((stream, _)) = mute.accept().await {
+            while let Ok((mut stream, _)) = mute.accept().await {
+                prove(&mut stream, &known).await;
                 held.push(tokio_tungstenite::accept_async(stream).await);
             }
         });
-        let dir = data_dir(create_secret().expose());
+        let dir = data_dir(secret.expose());
         let [one, two] = ports.map(|port| Command::start(env(port, dir.path()), &["status"]));
         for command in [one, two] {
             let (code, said) = command.ended().await;
@@ -776,6 +795,31 @@ async fn the_secret_of_another_data_folder_is_refused() {
         assert_eq!(code, 1, "{said}");
         assert_eq!(said.trim().lines().count(), 1, "{said}");
         assert!(said.contains("OFFICE_DIR") && !said.contains(wrong.expose()), "{said}");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_stranger_on_the_port_is_never_given_the_secret() {
+    local(async {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let heard = spawn_local(async move {
+            let mut stream = listener.accept().await.unwrap().0;
+            let mut heard = request_head(&mut stream).await;
+            stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n").await.unwrap();
+            let mut rest = String::new();
+            let _ = stream.read_to_string(&mut rest).await;
+            heard.push_str(&rest);
+            heard
+        });
+        let secret = create_secret();
+        let dir = data_dir(secret.expose());
+        let (code, said) = command(env(port, dir.path()), &["status"]).await;
+        assert_eq!(code, 1, "{said}");
+        assert!(said.contains("did not prove") && !said.contains(secret.expose()), "{said}");
+        let heard = heard.await.unwrap();
+        assert!(heard.starts_with("GET /proof?nonce=") && !heard.contains(secret.expose()), "{heard}");
     })
     .await;
 }

@@ -186,7 +186,8 @@ places! {
     // after the dialogs it can be opened over
     palette: screens::palette::Palette,
     project_search: screens::project_search::ProjectFiles,
-    work: screens::work::WorkPage,
+    // over any other
+    sure: screens::shared::sure::Sure,
     onboarding: screens::onboarding::Onboarding,
     aquarium: screens::decoration::aquarium::Aquarium,
     banner: screens::decoration::banner::Banner,
@@ -446,9 +447,19 @@ fn frame(view: fn(&Snowkite, &mut Cx<Snowkite>) -> El, app: &Snowkite, cx: &mut 
 fn drawn(view: fn(&Snowkite, &mut Cx<Snowkite>) -> El, app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     // first: the view reads its size and its motion
     theme::dress(app, cx);
+    kit::over::cover_dialogs(screens::shared::sure::is_open(app, cx.window_key()));
     let body = view(app, cx);
     // a paste with no text field focused is heard by the root only
-    let mut window = col().w_full().h_full().instant_changes().fill(app.look.theme.colors.floor).on_paste(pasted).on_drop_hover_within(files_over).child(body);
+    let mut window = col()
+        .w_full()
+        .h_full()
+        .instant_changes()
+        .fill(app.look.theme.colors.floor)
+        .on_paste(pasted)
+        .on_drop_hover_within(files_over)
+        .on_window_focus(screens::browser::window_focus)
+        .child(app.look.floor())
+        .child(body);
     for place in PLACES {
         if let Some(over) = (place.overlay)(app, cx) {
             window = window.child(over);

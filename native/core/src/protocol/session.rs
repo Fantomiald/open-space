@@ -13,7 +13,9 @@ use super::{
 pub use shared::types::Effort;
 /// Where a session stands: `perm` waits for a yes or no, `wait` for a message.
 pub use shared::types::SessionState;
-pub use shared::types::{AsideState, BackgroundKind, Compacting, LogLevel, LogSource, PermissionDecision, PermissionMode, RemoteState, SearchAuthor, SwitchReason, WorkerKind};
+pub use shared::types::{
+    AsideState, BackgroundKind, Compacting, LogLevel, LogSource, PermissionDecision, PermissionMode, RemoteState, SearchAuthor, SendWhen, SwitchReason, WorkerKind,
+};
 
 /// The id of an agent besides Claude (`codex`, `acp-…`), or `claude` where the page allows it.
 pub type WorkerCli = String;
@@ -127,6 +129,7 @@ pub struct QueuedMessage {
     pub sender: Option<SessionSender>,
     /// its turn failed or was stopped: it stays until the user sends the queue or writes again
     pub held: bool,
+    pub steering: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -208,6 +211,16 @@ pub struct ConversationPlace {
     pub fork_of: Option<String>,
     pub fork_at: Option<String>,
     pub resumable: bool,
+    pub agents: Option<AgentsPlace>,
+}
+
+/// Where a session is with the agents it ran on besides Claude Code.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentsPlace {
+    pub conversations: Option<BTreeMap<String, String>>,
+    pub seen: Option<BTreeMap<String, u64>>,
+    pub handoff: Option<Relayed>,
 }
 
 /// A rewind that can still be undone.
@@ -326,6 +339,7 @@ pub struct Session {
     pub provider: Option<WorkerCli>,
     pub provider_conversations: Option<BTreeMap<String, String>>,
     pub provider_seen: Option<BTreeMap<String, u64>>,
+    pub provider_fork: Option<WorkerCli>,
     pub provider_models: Option<BTreeMap<String, String>>,
     pub provider_options: Option<BTreeMap<String, BTreeMap<String, String>>>,
     pub agent_options: Option<Vec<WorkerOption>>,
@@ -344,6 +358,8 @@ pub struct Session {
     pub rewound: Option<Rewound>,
     /// the versions of its last answer, once it was asked again
     pub versions: Option<AnswerVersions>,
+    pub always_allowed: Option<Vec<String>>,
+    pub steers: bool,
     pub checkout: Option<String>,
     pub told_place: Option<String>,
     /// it went back without its files, or was forked: its next message says the files moved on
@@ -352,6 +368,7 @@ pub struct Session {
     pub told_chrome: bool,
     pub told_secrets: bool,
     pub told_workers: bool,
+    pub told_mods: bool,
     pub trigger: Option<TriggerTag>,
     pub team: Option<TeamTag>,
     pub agent: Option<String>,
@@ -427,6 +444,8 @@ pub struct Conversation {
     pub tags: Option<Vec<String>>,
     pub archived: Option<bool>,
     pub r#match: Option<MatchSpot>,
+    pub cwd: Option<String>,
+    pub provider: Option<WorkerCli>,
 }
 
 /// What a folder would run of its own with a session.

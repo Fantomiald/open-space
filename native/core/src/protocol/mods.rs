@@ -113,6 +113,9 @@ pub struct Mod {
     pub uses: Option<String>,
     /// it has what its service asks for
     pub connected: bool,
+    /// made to be shown in the banner
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub banner: bool,
     pub making: Option<ModMaking>,
     pub made_in: Option<f64>,
 }

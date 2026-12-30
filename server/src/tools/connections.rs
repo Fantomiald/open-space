@@ -14,9 +14,9 @@ use futures_util::FutureExt;
 use futures_util::future::{LocalBoxFuture, Shared, join_all};
 use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::{Value, json};
-use shared::accounts::mods::{GH_ACCOUNT, GH_TOOL, is_mod_id};
+use shared::accounts::mods::{is_command_account, is_mod_id};
 use shared::accounts::tools::{clean_label, is_connection_id, is_server_name, server_url};
-use shared::types::{ConnectedTool, ConnectionProblem, ConnectionWaiting, Record, Secret, SecretEntry, ToolConnection, ToolStatus};
+use shared::types::{ConnectedTool, ConnectionProblem, ConnectionWaiting, ConnectionWay, Record, Secret, SecretEntry, ToolConnection, ToolStatus};
 use tokio::sync::{Notify, oneshot};
 use tokio::task::spawn_local;
 use tokio::time::timeout;
@@ -41,6 +41,8 @@ const MAX_CONNECTIONS: usize = 60;
 const ACCESS: &str = "ACCESS_TOKEN";
 const REFRESH: &str = "REFRESH_TOKEN";
 const CLIENT: &str = "CLIENT_SECRET";
+/// The headers of a server with a key, and the variables of one run by a command: a JSON object, kept whole.
+const GIVEN: &str = "GIVEN";
 
 /// What a connection needs to be used and renewed, but its secrets.
 #[derive(Clone)]
@@ -54,6 +56,17 @@ struct Access {
     expires_at: Option<i64>,
 }
 
+/// How a connection is made.
+#[derive(Debug, Clone, PartialEq)]
+enum Way {
+    /// signed in to in the browser, or open to anyone
+    SignIn,
+    /// headers of the user's
+    Key,
+    /// a program of this computer
+    Command { program: String, args: Vec<String> },
+}
+
 #[derive(Clone)]
 struct Stored {
     id: String,
@@ -64,6 +77,20 @@ struct Stored {
     /// None: not signed in, or a server that asks for no sign-in (`open`)
     access: Option<Access>,
     open: bool,
+    way: Way,
+    /// taken from the settings of an agent, which keeps its own
+    imported: bool,
+}
+
+fn stored_way(raw: &Value) -> Way {
+    match raw["command"]["program"].as_str().filter(|program| !program.is_empty()) {
+        Some(program) => {
+            let args = as_array(&raw["command"]["args"]).iter().filter_map(Value::as_str).map(str::to_owned).collect();
+            Way::Command { program: program.to_owned(), args }
+        }
+        None if raw["key"] == true => Way::Key,
+        None => Way::SignIn,
+    }
 }
 
 fn stored_access(raw: &Value) -> Option<Access> {
@@ -82,10 +109,11 @@ fn stored_access(raw: &Value) -> Option<Access> {
 fn stored_connection(raw: &Value) -> Option<Stored> {
     let id = raw["id"].as_str().filter(|id| is_connection_id(id))?.to_owned();
     let name = raw["name"].as_str().filter(|name| is_server_name(name))?.to_owned();
-    let url = server_url(&raw["url"])?;
+    let way = stored_way(raw);
+    let url = if matches!(way, Way::Command { .. }) { String::new() } else { server_url(&raw["url"])? };
     let tool = TOOLS.iter().find(|tool| raw["tool"] == tool.id).map(|tool| tool.id.to_owned());
     let access = raw["access"].is_object().then(|| stored_access(&raw["access"])).flatten();
-    Some(Stored { id, name, tool, url, label: clean_label(as_string(&raw["label"], "")), access, open: raw["open"] == true })
+    Some(Stored { id, name, tool, url, label: clean_label(as_string(&raw["label"], "")), access, open: raw["open"] == true, way, imported: raw["imported"] == true })
 }
 
 fn written(each: &Stored) -> Value {
@@ -99,6 +127,14 @@ fn written(each: &Stored) -> Value {
     let mut written = json!({ "id": each.id, "name": each.name, "tool": each.tool, "url": each.url, "label": each.label, "access": access });
     if each.open {
         written["open"] = true.into();
+    }
+    if each.imported {
+        written["imported"] = true.into();
+    }
+    match &each.way {
+        Way::SignIn => {}
+        Way::Key => written["key"] = true.into(),
+        Way::Command { program, args } => written["command"] = json!({ "program": program, "args": args }),
     }
     written
 }
@@ -169,6 +205,17 @@ pub enum Ask<'a> {
     Server { name: &'a str, url: &'a str },
 }
 
+/// The program of a connection, its arguments, its variables.
+pub type OwnCommand = (String, Vec<String>, Vec<(String, Secret)>);
+
+/// A server the user gives with what opens it.
+pub enum Given<'a> {
+    /// its address
+    Remote(&'a str),
+    /// its program and its arguments
+    Command(&'a str, &'a [String]),
+}
+
 type Renewal = Shared<LocalBoxFuture<'static, Option<Secret>>>;
 type Signing = Shared<LocalBoxFuture<'static, ()>>;
 
@@ -213,7 +260,7 @@ impl Connections {
         let mods = as_json(&raw["mods"])
             .iter()
             .filter_map(|(mod_, id)| Some((mod_, id.as_str()?)))
-            .filter(|(mod_, id)| is_mod_id(mod_) && (*id == GH_ACCOUNT || list.iter().any(|each| each.id == *id)))
+            .filter(|(mod_, id)| is_mod_id(mod_) && (is_command_account(id) || list.iter().any(|each| each.id == *id)))
             .map(|(mod_, id)| (mod_.clone(), id.to_owned()))
             .collect();
         let state = State { list, mods, ..State::default() };
@@ -257,7 +304,39 @@ impl Connections {
     }
 
     pub fn url_of(&self, id: &str) -> Option<String> {
-        self.find(id).map(|each| each.url)
+        self.find(id).map(|each| each.url).filter(|url| !url.is_empty())
+    }
+
+    pub fn imported(&self, name: &str) -> bool {
+        self.state.borrow().list.iter().any(|each| each.name == name && each.imported)
+    }
+
+    /// What runs the server of a connection: its program, its arguments and its variables; None when no program does.
+    pub fn command_of(&self, id: &str) -> Option<OwnCommand> {
+        let Way::Command { program, args } = self.find(id)?.way else { return None };
+        Some((program, args, self.given(id)))
+    }
+
+    /// The commands not started since Snowkite was: how they stand is not known.
+    pub fn unheard_commands(&self) -> Vec<String> {
+        let state = self.state.borrow();
+        let unheard = state.list.iter().filter(|each| matches!(each.way, Way::Command { .. }) && !state.known.contains_key(&each.id));
+        unheard.map(|each| each.id.clone()).collect()
+    }
+
+    /// The headers a request to a connection carries, with what opens it now ([`Self::token_of`]).
+    pub fn headers_of(&self, id: &str, token: Option<&Secret>) -> Vec<(String, String)> {
+        let Some(token) = token else { return Vec::new() };
+        if self.find(id).is_some_and(|each| each.way == Way::Key) {
+            return self.given(id).into_iter().map(|(name, value)| (name.to_lowercase(), value.expose().to_owned())).collect();
+        }
+        vec![("authorization".to_owned(), format!("Bearer {}", token.expose()))]
+    }
+
+    fn given(&self, id: &str) -> Vec<(String, Secret)> {
+        let kept = self.deps.keys.entries(id).into_iter().find(|entry| entry.name == GIVEN);
+        let given = kept.and_then(|entry| json::parse(entry.value.expose())).unwrap_or_default();
+        as_json(&given).iter().filter_map(|(name, value)| Some((name.clone(), Secret::from(value.as_str()?.to_owned())))).collect()
     }
 
     pub fn used_by_mod(&self, mod_: &str) -> Option<String> {
@@ -266,7 +345,7 @@ impl Connections {
 
     /// The user gives a mod a connection to `tool`; nothing changes when it is one to something else.
     pub fn give_mod(&self, mod_: &str, tool: &str, id: &str) {
-        let of = if id == GH_ACCOUNT { Some(GH_TOOL.to_owned()) } else { self.name_of(id) };
+        let of = if is_command_account(id) { Some(id.to_owned()) } else { self.name_of(id) };
         if of.as_deref() != Some(tool) {
             return;
         }
@@ -310,6 +389,11 @@ impl Connections {
             status: known.map_or(if signed { ToolStatus::Checking } else { ToolStatus::SignedOut }, |known| known.status.clone()),
             problem: problem.as_ref().map(|(problem, _)| problem.clone()),
             place: problem.and_then(|(_, place)| place),
+            way: match each.way {
+                Way::SignIn => None,
+                Way::Key => Some(ConnectionWay::Key),
+                Way::Command { .. } => Some(ConnectionWay::Command),
+            },
             waiting: waiting.map(|waiting| ConnectionWaiting { link: waiting.request.as_ref().map(|(link, _, _)| Secret::from(link.clone())) }),
         }
     }
@@ -323,12 +407,18 @@ impl Connections {
             let fresh = |id: &str| state.known.get(id).is_some_and(|known| now - known.at < FRESH_MS);
             list.into_iter().filter(|each| !state.waiting.contains_key(&each.id) && (again || !fresh(&each.id))).collect()
         };
-        let due: Vec<Stored> = due.into_iter().filter(|each| self.signed(each)).collect();
+        // a program is not run to be looked at: how it stands is what its last start said
+        let due: Vec<Stored> = due.into_iter().filter(|each| !matches!(each.way, Way::Command { .. }) && self.signed(each)).collect();
         join_all(due.iter().map(|each| self.check(each))).await;
     }
 
     /// Signs in to a tool: a new connection, whatever it already has. Err: why it cannot be.
     pub fn add(&self, asked: Ask<'_>) -> Result<String, String> {
+        self.add_as(asked, false)
+    }
+
+    /// `imported`: it takes the place of the same one in an agent's settings.
+    pub fn add_as(&self, asked: Ask<'_>, imported: bool) -> Result<String, String> {
         let words = &st().tools;
         let tool = match asked {
             Ask::Tool(id) => catalog_tool(id),
@@ -351,18 +441,71 @@ impl Connections {
         let taken = match tool {
             // the user's own server took the tool's name
             Some(tool) => there.is_some_and(|there| there.as_deref() != Some(tool.id)),
-            None => there.is_some() || (self.deps.taken)(name),
+            None => there.is_some() || (!imported && (self.deps.taken)(name)),
         };
         if taken {
             return Err((words.taken)(name));
         }
         let id = new_id();
-        let connection =
-            Stored { id: id.clone(), name: name.to_owned(), tool: tool.map(|tool| tool.id.to_owned()), url: url.to_owned(), label: String::new(), access: None, open: false };
+        let connection = Stored {
+            id: id.clone(),
+            name: name.to_owned(),
+            tool: tool.map(|tool| tool.id.to_owned()),
+            url: url.to_owned(),
+            label: String::new(),
+            access: None,
+            open: false,
+            way: Way::SignIn,
+            imported,
+        };
         self.state.borrow_mut().list.push(connection);
         self.save();
         self.start_sign_in(&id);
         Ok(id)
+    }
+
+    /// A server with what opens it: `url` and the headers `given`, or the program run with them as its variables. `imported`:
+    /// it takes the place of the same one in an agent's settings. Err: why it cannot be.
+    pub fn add_given(&self, name: &str, server: Given<'_>, given: &[(String, Secret)], imported: bool) -> Result<String, String> {
+        let words = &st().tools;
+        {
+            let state = self.state.borrow();
+            if state.list.len() >= MAX_CONNECTIONS {
+                return Err(words.too_many.to_owned());
+            }
+            if state.list.iter().any(|each| each.name == name) || (!imported && (self.deps.taken)(name)) {
+                return Err((words.taken)(name));
+            }
+        }
+        let (url, way) = match server {
+            Given::Remote(url) => (url.to_owned(), Way::Key),
+            Given::Command(program, args) => (String::new(), Way::Command { program: program.to_owned(), args: args.to_vec() }),
+        };
+        let id = new_id();
+        if !given.is_empty() {
+            let whole: Json = given.iter().map(|(name, value)| (name.clone(), value.expose().into())).collect();
+            let entry = SecretEntry { name: GIVEN.to_owned(), value: Secret::from(json::stringify(&whole)), scope: None };
+            let kept = self.deps.keys.set(&id, &[entry]).map_err(|error| error.to_string())?;
+            if kept.is_empty() {
+                return Err((st().devices.key_not_kept)(name));
+            }
+        }
+        let connection = Stored { id: id.clone(), name: name.to_owned(), tool: None, url, label: String::new(), access: None, open: false, way, imported };
+        self.state.borrow_mut().list.push(connection.clone());
+        self.save();
+        if connection.way == Way::Key {
+            let connections = self.rc();
+            spawn_local(async move { connections.check(&connection).await });
+        }
+        (self.deps.changed)();
+        Ok(id)
+    }
+
+    /// Whether the program of a connection answered when it was last started.
+    pub fn heard(&self, id: &str, answered: bool) {
+        if let Some(each) = self.find(id) {
+            self.know(&each, state(if answered { ToolStatus::Connected } else { ToolStatus::Failed }));
+        }
     }
 
     fn start_sign_in(&self, id: &str) {
@@ -411,6 +554,11 @@ impl Connections {
     /// Opens the browser on the service's sign-in, and waits for it to come back.
     pub async fn login(&self, id: &str) {
         let Some(each) = self.find(id) else { return };
+        match each.way {
+            Way::SignIn => {}
+            Way::Key => return self.check(&each).await,
+            Way::Command { .. } => return,
+        }
         let (stop, allowed) = {
             let mut state = self.state.borrow_mut();
             if state.waiting.contains_key(id) || self.stopped.get() {
@@ -454,7 +602,7 @@ impl Connections {
         let asked = self.state.borrow().asking.get(&each.id).cloned();
         let greeting = match asked {
             Some(challenge) => Greeting::SignedOut(challenge),
-            None => sign_in::greet(web, &each.url, None).await?,
+            None => sign_in::greet(web, &each.url, &[]).await?,
         };
         let challenge = match greeting {
             Greeting::Open => {
@@ -545,6 +693,10 @@ impl Connections {
     /// sign in again. `after`: the token just refused.
     pub async fn token_of(&self, id: &str, after: Option<&str>) -> Option<Option<Secret>> {
         let each = self.find(id)?;
+        if each.way == Way::Key {
+            let kept = self.deps.keys.entries(id).into_iter().find(|entry| entry.name == GIVEN)?.value;
+            return (after != Some(kept.expose())).then_some(Some(kept));
+        }
         if each.open {
             return after.is_none().then_some(None);
         }
@@ -621,6 +773,11 @@ impl Connections {
     /// The service refused `token` for good (None: it was given none); nothing happens when another took its place since.
     pub fn lost(&self, id: &str, token: Option<&str>, challenge: Option<&str>) {
         let Some(each) = self.find(id) else { return };
+        if each.way == Way::Key {
+            // the user's own key is kept: only they know whether it still opens something
+            self.know(&each, Known { problem: Some(ConnectionProblem::Refused), ..state(ToolStatus::SignedOut) });
+            return;
+        }
         if self.tokens_of(id).access.as_ref().map(Secret::expose) != token {
             return;
         }
@@ -646,7 +803,7 @@ impl Connections {
         // as kept now: the copy at hand may be of before the sign-in
         let now = self.find(&each.id);
         let each = now.as_ref().unwrap_or(each);
-        each.open || (each.access.is_some() && self.tokens_of(&each.id).access.is_some())
+        each.way != Way::SignIn || each.open || (each.access.is_some() && self.tokens_of(&each.id).access.is_some())
     }
 
     fn change(&self, id: &str, change: impl FnOnce(&mut Stored)) {
@@ -692,16 +849,26 @@ impl Connections {
     }
 
     async fn stands(&self, each: &Stored) -> Known {
-        let Some(held) = self.token_of(&each.id, None).await else { return state(ToolStatus::SignedOut) };
         let web = &self.deps.web;
-        let greeting = sign_in::greet(web, &each.url, held.as_ref()).await.unwrap_or(Greeting::Failed);
+        if each.way == Way::Key {
+            let headers = self.headers_of(&each.id, self.token_of(&each.id, None).await.flatten().as_ref());
+            return match sign_in::greet(web, &each.url, &headers).await {
+                Ok(Greeting::Open) => state(ToolStatus::Connected),
+                Ok(Greeting::SignedOut(_)) => Known { problem: Some(ConnectionProblem::Refused), ..state(ToolStatus::SignedOut) },
+                Ok(Greeting::Failed) | Err(_) => state(ToolStatus::Failed),
+            };
+        }
+        let Some(held) = self.token_of(&each.id, None).await else { return state(ToolStatus::SignedOut) };
+        let greeting = sign_in::greet(web, &each.url, &self.headers_of(&each.id, held.as_ref())).await.unwrap_or(Greeting::Failed);
         if !matches!(greeting, Greeting::SignedOut(_)) {
             return state(if greeting == Greeting::Open { ToolStatus::Connected } else { ToolStatus::Failed });
         }
         let before = held.as_ref().map_or("", Secret::expose);
         let again = self.token_of(&each.id, Some(before)).await;
         let second = match &again {
-            Some(token) if token.as_ref().map(Secret::expose) != held.as_ref().map(Secret::expose) => sign_in::greet(web, &each.url, token.as_ref()).await.ok(),
+            Some(token) if token.as_ref().map(Secret::expose) != held.as_ref().map(Secret::expose) => {
+                sign_in::greet(web, &each.url, &self.headers_of(&each.id, token.as_ref())).await.ok()
+            }
             _ => None,
         };
         match second {
@@ -1131,6 +1298,54 @@ pub(crate) mod tests {
             all.connections.lost(&id, Some("access-1"), None);
             assert!(!all.connections.signed_in(&id).await);
             drop(tool);
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn opens_a_server_with_the_users_key_kept_apart_and_never_forgotten_by_a_refusal() {
+        local(async {
+            let (tool, all) = (Service::start(REDIRECT).await, world(None));
+            tool.valid.borrow_mut().insert("made-up".to_owned());
+            let key = |value: &str| [("Authorization".to_owned(), Secret::from(format!("Bearer {value}")))];
+            let id = all.connections.add_given("mine", Given::Remote(&tool.url), &key("made-up"), false).unwrap();
+            until(|| all.status() == Some(ToolStatus::Connected)).await;
+            assert_eq!(tool.last().auth, "Bearer made-up");
+            assert_eq!(all.first().unwrap().way, Some(ConnectionWay::Key));
+            assert!(all.opened.borrow().is_empty() && !all.written().contains("made-up") && all.keys().contains("made-up"));
+            assert_eq!(all.connections.add_given("mine", Given::Remote(&tool.url), &key("x"), true), Err((st().tools.taken)("mine")));
+            tool.valid.borrow_mut().clear();
+            all.connections.lost(&id, None, None);
+            assert_eq!((all.status(), all.problem()), (Some(ToolStatus::SignedOut), Some(ConnectionProblem::Refused)));
+            assert!(all.keys().contains("made-up"));
+            let again = world(Some(&all.file));
+            assert_eq!(
+                again.connections.headers_of(&id, again.connections.token_of(&id, None).await.flatten().as_ref()),
+                [("authorization".to_owned(), "Bearer made-up".to_owned())]
+            );
+            all.connections.remove(&id).await;
+            assert!(!all.keys().contains("made-up"));
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn keeps_a_command_and_its_variables_across_a_restart() {
+        local(async {
+            let all = world(None);
+            let args = ["-y".to_owned(), "notes".to_owned()];
+            let id = all.connections.add_given("notes", Given::Command("npx", &args), &[("KEY".to_owned(), Secret::from("made-up".to_owned()))], true).unwrap();
+            assert!(!all.written().contains("made-up"));
+            all.connections.heard(&id, false);
+            assert_eq!(all.status(), Some(ToolStatus::Failed));
+            all.connections.heard(&id, true);
+            assert_eq!(all.status(), Some(ToolStatus::Connected));
+            assert!(all.connections.unheard_commands().is_empty());
+            let again = world(Some(&all.file));
+            assert_eq!(again.connections.unheard_commands(), [id.as_str()], "started again to know how it stands");
+            let (program, kept, variables) = again.connections.command_of(&id).unwrap();
+            assert_eq!((program.as_str(), kept.as_slice(), variables[0].0.as_str(), variables[0].1.expose()), ("npx", &args[..], "KEY", "made-up"));
+            assert!(again.connections.imported("notes") && again.connections.url_of(&id).is_none());
         })
         .await;
     }

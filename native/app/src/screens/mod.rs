@@ -32,4 +32,3 @@ pub mod terminal;
 pub mod tools;
 pub mod usage;
 pub mod window;
-pub mod work;

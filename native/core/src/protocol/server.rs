@@ -172,14 +172,6 @@ pub enum Message {
         cli: WorkerCli,
         update: ClaudeUpdate,
     },
-    WorkItems {
-        #[serde(default)]
-        items: Vec<WorkItem>,
-        #[serde(default)]
-        forges: Vec<Forge>,
-        #[serde(default)]
-        failed: Vec<WorkFailure>,
-    },
     Forges {
         #[serde(default)]
         forges: Vec<ForgeStatus>,
@@ -239,6 +231,8 @@ pub enum Message {
         cwd: String,
         query: Option<String>,
         #[serde(default)]
+        everywhere: bool,
+        #[serde(default)]
         conversations: Vec<Conversation>,
         machine: Option<String>,
     },
@@ -247,6 +241,13 @@ pub enum Message {
         cwd: String,
         /// none: not in a git repository
         repo: Option<FolderRepo>,
+        machine: Option<String>,
+    },
+    StartPoints {
+        #[serde(default)]
+        cwd: String,
+        #[serde(default)]
+        points: StartPoints,
         machine: Option<String>,
     },
     Branches {
@@ -289,6 +290,7 @@ pub enum Message {
         events: Vec<Logged>,
         #[serde(default)]
         truncated: bool,
+        before: Option<u64>,
     },
     Commands {
         #[serde(default)]
@@ -562,7 +564,7 @@ pub enum Message {
         call: String,
         answer: ModAnswer,
     },
-    /// what going back before a message would take out; `files` none: they cannot come back, `why` says it
+    /// what going back before a message would take out; `files` none: they cannot come back, `why` says it; no `exchanges`: there is no going back
     RewindPreview {
         session_id: String,
         before: u64,
