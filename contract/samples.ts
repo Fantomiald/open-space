@@ -85,6 +85,7 @@ const fullPreferences: Full<Preferences> = {
   },
   timeFormat: '24h', timestamps: true, turnDuration: true, detailedActions: false, promptSuggestions: true, reduceMotion: false, windowStyle: 'custom',
   customStyles: [{ id: 'mine', name: 'Mine', colors: { ...colors, more } }], customStyleId: 'mine', styleOverrides: { nord: { ...colors, more } },
+  wallpaper: 'halo', wallpapers: [{ id: '0123456789abcdef.png', name: 'Sea' }], wallpaperVersion: 'dark', panelOpacity: 60,
   threadFont: 'inter', terminalThread: false, aquarium: true, idleCompact: 30, isolate: 'always', accountsBrowser: 'shared', keptSites: ['example.com'],
   accountFallback: true, automataAccount: 'main', defaultAccount: 'work',
   dashboards: [{ id: 'board-1', name: 'Numbers', tiles: [{ mod: 'sales', x: 0, y: 0, w: 2, h: 3 }] }],

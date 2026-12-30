@@ -10,6 +10,7 @@ import type { AccountColor } from './account-colors.ts';
 import type { CustomStyle, SavedStyle } from './custom-style.ts';
 import type { AccountApi } from './api-accounts.ts';
 import type { Dashboard } from './dashboards.ts';
+import type { SavedWallpaper, WallpaperVersion } from './wallpapers.ts';
 import type { ListSections } from './list-sections.ts';
 import type { CodeRepo, TagRules } from './tag-rules.ts';
 import type { AgentRole, AutomataState } from './automata.ts';
@@ -904,6 +905,10 @@ export interface Preferences extends WorkerPreferences, AppPreferences {
   customStyles?: SavedStyle[];
   customStyleId?: string;
   styleOverrides?: Partial<Record<WindowStyle, CustomStyle>>;
+  wallpaper?: string;
+  wallpapers?: SavedWallpaper[];
+  wallpaperVersion?: WallpaperVersion;
+  panelOpacity?: number;
   threadFont: ThreadFont;
   terminalThread: boolean;
   aquarium: boolean;

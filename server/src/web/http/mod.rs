@@ -82,6 +82,8 @@ pub struct Options {
     pub attachments_dir: PathBuf,
     /// files of any kind the user sends with a message, received on POST /upload
     pub uploads_dir: PathBuf,
+    /// the user's pictures behind Snowkite, received on POST /wallpapers
+    pub wallpapers_dir: PathBuf,
     /// dev mode: the UI is served by Vite, the server only answers /ws
     pub dev: bool,
     pub dev_port: u16,
@@ -113,13 +115,14 @@ pub struct Options {
 
 impl Options {
     /// The folders and the access rules; every part that answers is still to be given.
-    pub fn new(policy: Rc<RefCell<AccessPolicy>>, dist_dir: PathBuf, sounds_dir: PathBuf, attachments_dir: PathBuf, uploads_dir: PathBuf) -> Self {
+    pub fn new(policy: Rc<RefCell<AccessPolicy>>, dist_dir: PathBuf, sounds_dir: PathBuf, attachments_dir: PathBuf, uploads_dir: PathBuf, wallpapers_dir: PathBuf) -> Self {
         Self {
             policy,
             dist_dir,
             sounds_dir,
             attachments_dir,
             uploads_dir,
+            wallpapers_dir,
             dev: false,
             dev_port: 5174,
             on_connection: Box::new(|_| {}),
@@ -393,6 +396,8 @@ impl Server {
             "/transcribe" => self.transcribe(call).await,
             _ if under("/attachments/") => self.attachment(call).await,
             _ if under("/uploads/") => self.uploaded(call).await,
+            "/wallpapers" => self.add_wallpaper(call).await,
+            _ if under("/wallpapers/") => self.wallpaper(call).await,
             _ if under("/files/") => self.session_file(call).await,
             _ if under("/pages/") => self.published_page(call).await,
             _ if under("/browser/") => self.browser(call).await,

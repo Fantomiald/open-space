@@ -44,6 +44,7 @@ use crate::devices::push::notifier::notify_text;
 use crate::files::guard::attachments::{attachments_folder, save_attachment};
 use crate::files::guard::hidden::key_paths;
 use crate::files::guard::paths::resolve_allowed_directory;
+use crate::files::guard::wallpapers::{drop_wallpapers, wallpapers_folder};
 use crate::git::changes::forges::{Forges, ForgesDeps, run_cli};
 use crate::i18n::set_server_language;
 use crate::i18n::st;
@@ -1040,7 +1041,14 @@ impl Accounts {
         }
         let lid_dropped = changes.lid_awake == Some(false) && lid_before;
         let refresh = changes.agents.is_some();
+        let listed = changes.wallpapers.clone();
+        let wallpapers_before = self.hub.settings.borrow().preferences.wallpapers.clone().unwrap_or_default();
         self.hub.settings.borrow_mut().update(changes, None).map_err(|error| error.to_string())?;
+        if let Some(listed) = listed
+            && let Err(error) = drop_wallpapers(&wallpapers_folder(&self.hub.config().data_dir), &wallpapers_before, &listed)
+        {
+            self.hub.log("cannot remove a wallpaper", Some(&error.to_string()));
+        }
         if refresh {
             let center = self.center.clone();
             spawn_local(async move { center.refresh_added_agents(false).await });

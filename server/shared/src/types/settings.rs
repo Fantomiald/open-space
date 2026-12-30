@@ -252,6 +252,17 @@ pub struct SavedStyle {
     pub colors: CustomStyle,
 }
 
+// ── What is behind Snowkite (shared/wallpapers.ts) ──────────────────────────
+
+words! { enum WallpaperVersion { Auto = "auto", Light = "light", Dark = "dark" } }
+
+/// A picture of the user's.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SavedWallpaper {
+    pub id: String,
+    pub name: String,
+}
+
 // ── Dashboards (shared/dashboards.ts, dashboard-grid.ts) ────────────────────
 
 /// One mod on a dashboard, in grid cells.
@@ -631,6 +642,12 @@ preferences! {
         custom_style_id: String,
         // by [`WindowStyle`]
         style_overrides: Record<CustomStyle>,
+        // one of those Snowkite comes with, one of the user's, or ''
+        wallpaper: String,
+        wallpapers: Vec<SavedWallpaper>,
+        wallpaper_version: WallpaperVersion,
+        // in percent; absent: 100
+        panel_opacity: Num,
         dashboards: Vec<Dashboard>,
         list_sections: ListSections,
         tag_rules: TagRules,

@@ -399,7 +399,7 @@ pub(crate) mod tests {
             let secret = shared::types::Secret::from("front-secret".to_owned());
             let folder = world.machine.folder().to_owned();
             let policy = Rc::new(std::cell::RefCell::new(loopback_policy(&[port], secret.clone())));
-            let mut options = Options::new(policy, folder.clone(), folder.clone(), folder.clone(), folder);
+            let mut options = Options::new(policy, folder.clone(), folder.clone(), folder.clone(), folder.clone(), folder);
             options.machine_files = world.app.machines.web();
             spawn_local(Server::new(options).serve(front, Door::Main));
 
