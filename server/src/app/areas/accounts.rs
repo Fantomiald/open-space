@@ -1101,7 +1101,8 @@ impl Accounts {
         if self.hub.config().roots_locked {
             changes.roots = None;
         }
-        self.roots_are_folders(changes.roots.as_deref())?;
+        // a screen that shows the refused folder is told what is kept
+        self.roots_are_folders(changes.roots.as_deref()).inspect_err(|_| self.hub.broadcast(self.preferences_message()))?;
         if changes.default_account.as_ref().is_some_and(|id| !self.center.store.borrow().has(id)) {
             changes.default_account = None;
         }
@@ -2416,7 +2417,7 @@ mod tests {
             .run_until(async {
                 let folder = tempfile::tempdir().unwrap();
                 let app = crate::app::tests::app(folder.path());
-                let (from, _screen) = asker(&app).await;
+                let (from, mut screen) = asker(&app).await;
                 let path = |name: &str| folder.path().join(name).to_string_lossy().into_owned();
                 let onboard = |roots: Vec<String>| {
                     let mut preferences = app.hub.settings.borrow().preferences.clone();
@@ -2434,6 +2435,15 @@ mod tests {
                 }
                 assert_eq!((saved(), app.hub.settings.borrow().preferences.roots.clone()), before);
                 assert!(!app.hub.settings.borrow().onboarded);
+                // a screen that shows the refused folder is told what is kept
+                app.accounts.handle(changes(serde_json::json!({ "roots": [path("missing")] })), &from).await.expect_err("refused");
+                let told = loop {
+                    let message = next(&mut screen).await;
+                    if message["t"] == "preferences" {
+                        break message;
+                    }
+                };
+                assert_eq!(told["preferences"]["roots"], serde_json::json!(before.1));
                 // saved while it was there, then gone
                 std::fs::create_dir(path("unplugged")).unwrap();
                 std::fs::create_dir(path("new")).unwrap();
