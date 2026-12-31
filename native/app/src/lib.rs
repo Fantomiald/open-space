@@ -201,6 +201,7 @@ places! {
     saved_keys: desktop::keys::SavedKeys,
     updater: desktop::update::Updater,
     server: desktop::server::Server,
+    wsl: desktop::wsl::Wsl,
     claude_pages: desktop::claude_pages::ClaudePages,
     system_files: desktop::files::SystemFiles,
     input: desktop::input::Input,

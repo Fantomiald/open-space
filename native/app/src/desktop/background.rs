@@ -9,7 +9,7 @@ use rune::{App, AppHandle, Cx, El, Label, QuitReason, QuitResponse, Tray, TrayIt
 use rune::{TrayEvent, TrayIcon, TraySpec};
 use snowkite_core::words;
 
-use crate::desktop::server;
+use crate::desktop::{server, wsl};
 use crate::kit::buttons::{Button, Tone};
 use crate::kit::over::Dialog;
 use crate::screens::browser::zoom_page;
@@ -28,6 +28,8 @@ pub struct Background {
     claimed: bool,
     /// how many sessions worked when a quit was asked for, while the user is asked whether to
     asking: Option<u64>,
+    /// they said yes: a quit that starts the app again is asked for once more
+    agreed: bool,
 }
 
 impl Background {
@@ -57,7 +59,7 @@ impl Place for Background {
         let (title, detail, quit, cancel) = question(words::language(), working, &unsaved_files(app));
         let theme = &app.look.theme;
         let cancel = Button::new("quit-cancel", cancel).on_press(stay).build(theme).autofocus();
-        let quit = Button::new("quit-confirm", quit).tone(Tone::Primary).on_press(|_: &mut Snowkite, tx: &mut Tx| tx.quit()).build(theme);
+        let quit = Button::new("quit-confirm", quit).tone(Tone::Primary).on_press(leave).build(theme);
         let detail = rune::text(detail).font(sizes::BODY).color(theme.colors.text).wrap_anywhere();
         Some(Dialog::new("quit", title).child(detail).actions([cancel, quit]).on_close(stay).build(theme, cx.window_size()))
     }
@@ -95,7 +97,7 @@ fn asks_before_quitting(app: App<Snowkite>) -> App<Snowkite> {
 
 fn quit_request(app: &mut Snowkite, reason: QuitReason, _: &mut Tx) -> QuitResponse {
     // a computer shutting down is held back by nothing, and an update was accepted already
-    if matches!(reason, QuitReason::SessionEnd | QuitReason::Update) {
+    if app.background.agreed || matches!(reason, QuitReason::SessionEnd | QuitReason::Update) {
         return QuitResponse::Quit;
     }
     // read where the server writes it, as it holds with a server that no longer answers
@@ -111,8 +113,16 @@ fn quit_request(app: &mut Snowkite, reason: QuitReason, _: &mut Tx) -> QuitRespo
     QuitResponse::Defer
 }
 
-fn stay(app: &mut Snowkite, _: &mut Tx) {
+fn leave(app: &mut Snowkite, tx: &mut Tx) {
+    app.background.agreed = true;
+    tx.quit();
+}
+
+fn stay(app: &mut Snowkite, tx: &mut Tx) {
     app.background.asking = None;
+    wsl::forget(app);
+    // or the next quit would start the app again, when this one was to
+    tx.cancel_quit();
 }
 
 pub(crate) fn unsaved_words(language: &str, files: &[String]) -> Option<String> {
@@ -591,8 +601,10 @@ mod tests {
         assert_eq!(app.asks(QuitReason::User), QuitResponse::Defer);
         assert_eq!(app.dialogs().len(), 1, "asked once");
         assert_eq!(app.window.rt.presented_focus_key(), Some("quit-cancel"));
+        app.window.rt.update(|app, _| app.wsl.next = Some(None));
         app.window.key(Key::Enter, false);
         assert!(app.dialogs().is_empty() && !app.window.rt.quitted());
+        app.window.rt.update(|app, _| assert_eq!(app.wsl.next, None, "nor does the server move at the next launch"));
 
         assert_eq!(app.asks(QuitReason::User), QuitResponse::Defer);
         app.window.key(Key::Escape, false);
@@ -603,6 +615,7 @@ mod tests {
         assert_eq!(app.window.rt.presented_focus_key(), Some("quit-confirm"));
         app.window.key(Key::Enter, false);
         assert_eq!(app.window.rt.shell_request, Some(Shell::Quit));
+        assert_eq!(app.asks(QuitReason::User), QuitResponse::Quit, "asked for once more when it is to start again");
     }
 
     #[test]

@@ -4,7 +4,7 @@ use std::process::ExitCode;
 
 use rune::Tx;
 use snowkite_core::Part;
-use snowkite_rune::desktop::{background, old_data, server, update, webview, window};
+use snowkite_rune::desktop::{background, old_data, server, update, webview, window, wsl};
 use snowkite_rune::{Snowkite, app, bench};
 
 const USAGE: &str = "usage: SNOWKITE_PAIR=<pair link> snowkite-rune [--shot <file.png>] [--tree <file.json>] [--after <seconds>] [--part <name>] [--size <W>x<H>] [--theme dark|light] [--script <file.json>]";
@@ -68,6 +68,7 @@ fn headless_flags(args: &Args) -> Vec<String> {
 /// `on_quit` would replace this one, so what else quitting has to do is added here.
 fn quit(snowkite: &mut Snowkite, _: &mut Tx) {
     snowkite.flush();
+    wsl::keep(snowkite);
     server::stop();
     // the sessions are closed: a new version can take this one's place
     update::after_quit();
@@ -105,6 +106,7 @@ fn main() -> ExitCode {
     snowkite_core::words::follow(None);
     let mut snowkite = Snowkite::new(connected.outbox, connected.news, connected.link, args.part);
     snowkite.server = connected.server;
+    snowkite.wsl = connected.wsl;
     if let Some(folder) = old_data::own_folder() {
         snowkite.remember(&folder);
     }
