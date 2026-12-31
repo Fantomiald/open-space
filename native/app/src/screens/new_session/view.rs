@@ -84,7 +84,7 @@ pub fn launcher(app: &Snowkite, replacing: Option<&str>, cx: &mut Cx<Snowkite>) 
     let mut card = if app.state.desk.shown().is_empty() && app.state.desk.ui().columns.is_empty() {
         app.look.page(card.radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG), "launcher")
     } else {
-        // in the frame of the sessions
+        // in the frame of its place among the sessions
         card.fill(theme.sheet()).child(crate::theme::wallpaper::no_ground())
     }
     .child(body);

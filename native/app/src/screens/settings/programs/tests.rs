@@ -383,7 +383,7 @@ fn the_top_of_about_says_the_version_and_leads_to_what_is_new() {
     desk.tabs_to(t().settings.prefs.rows.links.title);
     desk.key(Key::Enter);
     let ui = desk.rt.state.state.desk.ui();
-    assert!(ui.whats_new_open && !ui.settings_open);
+    assert!(ui.whats_new_open && ui.settings_open, "over the settings, there again once it is closed");
 }
 
 #[test]

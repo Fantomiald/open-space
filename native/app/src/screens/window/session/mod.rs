@@ -438,7 +438,7 @@ impl Panel for SessionWindow {
         let shown = shown(app, id, window_key.as_deref());
         let c = &app.look.theme.colors;
         // the edge of a card, which a window of its own has not
-        let border = if out::session_of(window_key.as_deref()).is_none() && stack::joint(app, id).is_none() { sizes::BORDER } else { 0.0 };
+        let border = if out::session_of(window_key.as_deref()).is_none() && !stack::in_place(app, id) { sizes::BORDER } else { 0.0 };
         let mut window = col()
             .key(format!("s-{id}"))
             .w_full()

@@ -73,7 +73,7 @@ impl SettingsSection {
 }
 
 /// The rows one system alone has.
-const MAC_ROWS: [&str; 2] = ["computerApps", "lidAwake"];
+const MAC_ROWS: [&str; 3] = ["computerApps", "lidAwake", "appIcon"];
 const WINDOWS_ROW: &str = "terminal";
 
 /// What a row changes: a setting, a message it sends, nothing of the server's (this window's own, or only shown), the
@@ -149,6 +149,7 @@ static ROWS: &[Row] = rows! {
     reduce_motion "reduceMotion" Office Set("reduceMotion"), hinted;
     aquarium "aquarium" Office Set("aquarium"), hinted;
     banner_place "bannerPlace" Office Set("bannerPlace"), hinted;
+    app_icon "appIcon" Office Desktop, hinted;
     model "model" Sessions Set("model"), hinted;
     effort "effort" Sessions Set("effort"), hinted;
     permissions "permissions" Sessions Set("permissionMode"), hinted;

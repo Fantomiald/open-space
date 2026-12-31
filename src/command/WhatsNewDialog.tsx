@@ -29,6 +29,7 @@ const LOOKS: Record<Release, { items: readonly Item[] }> = {
 
 function act(action: Action) {
   const store = useSessions.getState();
+  store.openSettings(false);
   if (action === 'automata') store.openAutomata(true);
   else if (action === 'mods' || action === 'tools') store.openAddons(action);
   else if (action === 'dashboards') { if (dashboardsShown(store)) store.setView('dashboards'); else store.openAddons('mods'); }

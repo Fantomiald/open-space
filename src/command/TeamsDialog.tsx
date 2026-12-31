@@ -110,13 +110,15 @@ function Teams({ page = false }: { page?: boolean }) {
     return (
       <section className="cp-automata-page cp-teams-page cp-pipes" aria-label={view === 'agents' ? words.agents.title : words.title} data-open={opened || undefined}>
         <aside className="cp-pipes__side">
-          <div className="cp-segmented cp-pipes__views" role="group" aria-label={words.title}>
-            <button type="button" aria-pressed={view === 'missions'} onClick={() => switchTo('missions')}><PipelineIcon />{words.views.missions}</button>
-            <button type="button" aria-pressed={view === 'agents'} onClick={() => switchTo('agents')}><AgentIcon />{words.views.agents}</button>
+          <div className="cp-pipes__top">
+            <div className="cp-segmented cp-pipes__views" role="group" aria-label={words.title}>
+              <button type="button" aria-pressed={view === 'missions'} onClick={() => switchTo('missions')}><PipelineIcon />{words.views.missions}</button>
+              <button type="button" aria-pressed={view === 'agents'} onClick={() => switchTo('agents')}><AgentIcon />{words.views.agents}</button>
+            </div>
+            {manages && (view === 'agents'
+              ? <button type="button" className="cp-icon-button" aria-label={words.agents.add} title={words.agents.add} onClick={() => pickAgent('new')}><PlusIcon /></button>
+              : <button type="button" className="cp-icon-button" aria-label={words.add} title={words.add} aria-pressed={shown === 'new'} onClick={() => setShown('new')}><PlusIcon /></button>)}
           </div>
-          {manages && (view === 'agents'
-            ? <button type="button" className="cp-button cp-pipes__new" data-variant="create" data-side onClick={() => pickAgent('new')}><PlusIcon />{words.agents.add}</button>
-            : <button type="button" className="cp-button cp-pipes__new" data-variant="create" data-side aria-pressed={shown === 'new'} onClick={() => setShown('new')}><PlusIcon />{words.add}</button>)}
           {view === 'agents' ? <AgentList shown={shownAgent} onPick={openAgent} /> : (
             <nav className="cp-pipes__list" aria-label={words.title} {...sectionMenu.area}>
               <FiledSections filing={filing} name={words.title} role="group">

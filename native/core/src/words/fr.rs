@@ -2863,6 +2863,11 @@ pub static FR: Dictionary = Dictionary {
                     hint: "Une bande animée qui suit l’heure et la saison.",
                     options: SettingsPrefsRowsAquariumOptions { aquarium: "Aquarium", train: "Train", kite: "Snowkite" },
                 },
+                app_icon: SettingsPrefsRowsAppIcon {
+                    title: "Icône de l’app",
+                    hint: "Dans le Dock, tant que Snowkite est ouvert.",
+                    options: SettingsPrefsRowsAppIconOptions { dark: "Sombre", light: "Claire", graphite: "Graphite", midnight: "Nuit", ember: "Braise" },
+                },
                 banner_place: SettingsPrefsRowsBannerPlace {
                     title: "Place",
                     hint: "En haut ou en bas de l’app.",

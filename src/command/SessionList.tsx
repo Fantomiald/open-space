@@ -287,13 +287,8 @@ export function SessionList() {
       <div className="cp-list__head">
         <h2 className="cp-list__heading">{words.title}</h2>
         <OptionsMenu sort={sort} onSort={sortBy} agentsShown={agentsShown} onToggleAgents={toggleAgents} onNewSection={edits ? newSection : undefined} />
+        <button type="button" className="cp-icon-button cp-list__new" aria-label={t.focus.newSession} title={newKeys ? `${t.focus.newSession} (${newKeys})` : t.focus.newSession} onClick={() => openNewSession({})}><PlusIcon /></button>
       </div>
-      <button
-        type="button" className="cp-button cp-list__new" data-variant="create" data-side aria-label={t.focus.newSession}
-        onClick={() => openNewSession({})}
-      >
-        <PlusIcon /> <span className="cp-list__new-label">{t.focus.newSession}</span> <kbd className="cp-kbd">{newKeys}</kbd>
-      </button>
       <div className="cp-list__scroller">
         <div ref={scroller} className="cp-list__body">
           {!known && <ListSkeleton label={words.loading} />}

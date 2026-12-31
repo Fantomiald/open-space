@@ -198,8 +198,9 @@ pub(super) static THERE_AND_BACK: [[f32; 2]; 16] = [
     [1.0, 0.0],
 ];
 
-/// How much of a name too long fades at its end.
+/// How much of a name too long fades at its end, at rest and while it runs.
 const FADE: f32 = 24.0;
+const FADE_LIT: f32 = 6.0;
 
 /// A name on one line. Too long for its room, it fades at its end, and while `lit` (its row is pointed at) it runs to
 /// its end and back once, each time.
@@ -208,11 +209,12 @@ pub fn scrolling_name<S>(key: &str, name: &str, font: TextStyle, color: Color, l
     let width = |key: &str| cx.layout_size(key).map_or(0.0, |[width, _]| width);
     let (room, whole) = (width(key), width(&inner));
     let over = (whole - room).ceil().max(0.0);
+    let runs = lit && !cx.is_reduced_motion();
     let mut words = text(name.to_owned()).key(inner).font(font).color(color).nowrap();
     let mut line = row().key(key.to_owned()).w_full().shrink();
     if over > 0.0 && room > 0.0 {
-        // past what fades, for its last letters to be read
-        let far = over + FADE;
+        // its last letter stops before what fades, at the edge of its room
+        let far = over + FADE_LIT;
         if !cx.is_reduced_motion() {
             // a loop that ended starts again only for another one: at rest it has one that goes nowhere
             let run = if lit {
@@ -224,7 +226,7 @@ pub fn scrolling_name<S>(key: &str, name: &str, font: TextStyle, color: Color, l
             };
             words = words.looping(run).loop_times(1);
         }
-        line = line.clip_fade_x_edges(0.0, FADE);
+        line = line.clip_fade_x_edges(0.0, if runs { FADE_LIT } else { FADE });
     }
     line.child(words)
 }

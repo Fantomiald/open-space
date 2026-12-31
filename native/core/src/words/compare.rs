@@ -21,7 +21,7 @@ fn strings(json: &Value) -> Vec<String> {
     json.as_array().expect("a list").iter().map(|item| string(item).to_owned()).collect()
 }
 
-pub static KEYS: [&str; 5220] = [
+pub static KEYS: [&str; 5227] = [
     "common.stack.resizeColumns",
     "common.stack.resizeRows",
     "common.stack.resizeTitle",
@@ -2457,6 +2457,13 @@ pub static KEYS: [&str; 5220] = [
     "settings.prefs.rows.aquarium.options.aquarium",
     "settings.prefs.rows.aquarium.options.train",
     "settings.prefs.rows.aquarium.options.kite",
+    "settings.prefs.rows.appIcon.title",
+    "settings.prefs.rows.appIcon.hint",
+    "settings.prefs.rows.appIcon.options.dark",
+    "settings.prefs.rows.appIcon.options.light",
+    "settings.prefs.rows.appIcon.options.graphite",
+    "settings.prefs.rows.appIcon.options.midnight",
+    "settings.prefs.rows.appIcon.options.ember",
     "settings.prefs.rows.bannerPlace.title",
     "settings.prefs.rows.bannerPlace.hint",
     "settings.prefs.rows.bannerPlace.options.bottom",
@@ -7725,6 +7732,13 @@ fn settings(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "settings.prefs.rows.aquarium.options.aquarium" => json!(words.settings.prefs.rows.aquarium.options.aquarium),
         "settings.prefs.rows.aquarium.options.train" => json!(words.settings.prefs.rows.aquarium.options.train),
         "settings.prefs.rows.aquarium.options.kite" => json!(words.settings.prefs.rows.aquarium.options.kite),
+        "settings.prefs.rows.appIcon.title" => json!(words.settings.prefs.rows.app_icon.title),
+        "settings.prefs.rows.appIcon.hint" => json!(words.settings.prefs.rows.app_icon.hint),
+        "settings.prefs.rows.appIcon.options.dark" => json!(words.settings.prefs.rows.app_icon.options.dark),
+        "settings.prefs.rows.appIcon.options.light" => json!(words.settings.prefs.rows.app_icon.options.light),
+        "settings.prefs.rows.appIcon.options.graphite" => json!(words.settings.prefs.rows.app_icon.options.graphite),
+        "settings.prefs.rows.appIcon.options.midnight" => json!(words.settings.prefs.rows.app_icon.options.midnight),
+        "settings.prefs.rows.appIcon.options.ember" => json!(words.settings.prefs.rows.app_icon.options.ember),
         "settings.prefs.rows.bannerPlace.title" => json!(words.settings.prefs.rows.banner_place.title),
         "settings.prefs.rows.bannerPlace.hint" => json!(words.settings.prefs.rows.banner_place.hint),
         "settings.prefs.rows.bannerPlace.options.bottom" => json!(words.settings.prefs.rows.banner_place.options.bottom),

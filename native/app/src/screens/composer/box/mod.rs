@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx, col};
+use rune::{Cx, El, Key, KeyEvent, PointerEvent, TextEdit, Tx, col};
 use snowkite_core::protocol::{ImageUpload, SendKey, Session, TeamRun};
 use snowkite_core::state::store::drafts::{LAUNCHER_DRAFT, run_draft};
 use snowkite_core::state::thread::recall::{Recall, recall, sent_messages};
@@ -43,6 +43,8 @@ const LET_GO: f64 = 0.4;
 
 #[derive(Default)]
 pub struct MessageBox {
+    /// the press that gave a field the keyboard, until it is let go
+    waking: Option<Waking>,
     /// by the id of the session, or of whatever else is being written to; "" while no session is shown
     drafts: HashMap<String, Draft>,
     /// the sessions that had a box on screen at the last change
@@ -79,6 +81,26 @@ struct Draft {
     plan_open: bool,
     fold: Fold,
     recalled: Option<usize>,
+}
+
+/// A press in a field without the keyboard: it puts the caret there. A hand that shakes on it, or words that move under
+/// it, select nothing: only a drag does.
+struct Waking {
+    id: String,
+    from: (f32, f32),
+    caret: usize,
+    dragged: bool,
+}
+
+/// How far the pointer goes for a drag, from a press that gave the keyboard.
+const DRAGGED: f32 = 8.0;
+
+/// Heard from the whole window: a drag may leave the field at once.
+pub fn pointer_moved(app: &mut Snowkite, at: PointerEvent, tx: &mut Tx) {
+    tx.live_only();
+    let Some(waking) = &mut app.message_box.waking else { return };
+    let at = at.window();
+    waking.dragged |= (at.x - waking.from.0).hypot(at.y - waking.from.1) >= DRAGGED;
 }
 
 /// Under a panel, a field without the keyboard is one line. It opens at once, and folds a moment after it lost the

@@ -540,7 +540,7 @@ fn foot(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
     let asked = requests::draw(app, shown, cx);
     let waits = asked.is_some();
     let most = cx.layout_size(&format!("s-{}", run_draft(id))).map_or(f32::INFINITY, |[_, height]| height * REQUESTS);
-    let asked = asked.map(|asked| ("asked", col().w_full().min_h(0.0).max_h(most).child(asked)));
+    let asked = asked.map(|asked| ("asked", col().w_full().min_h(0.0).max_h(most).child(asked.shrink())));
     let composer = writes(app, shown.run).then(|| composer(app, id, cx));
     if composer.is_none() && !waits {
         return el();

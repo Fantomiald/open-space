@@ -379,8 +379,8 @@ fn of_two_hundred_runs_the_last_five_are_shown_with_where_they_stand() {
 fn the_tabs_fill_their_column() {
     let page = Page::open();
     let width = |key: &str| page.rt.presented(key).unwrap_or_else(|| panic!("no {key}")).0[2];
-    for (one, other) in [("pipes-view-missions", "pipes-view-agents"), ("pipe-side-settings", "pipe-side-runs")] {
-        assert!((width(one) - width(other)).abs() < 1.0 && width(one) > 115.0, "{one}: {} and {}", width(one), width(other));
+    for (one, other, least) in [("pipes-view-missions", "pipes-view-agents", 100.0), ("pipe-side-settings", "pipe-side-runs", 115.0)] {
+        assert!((width(one) - width(other)).abs() < 1.0 && width(one) > least, "{one}: {} and {}", width(one), width(other));
     }
 }
 

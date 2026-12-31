@@ -26,7 +26,7 @@ export const ROWS: Readonly<Record<SettingRow, SettingsSection>> = {
   language: 'general', timeFormat: 'general', sendKey: 'general', copyOnSelect: 'general', nextAfterAnswer: 'general', notifyAsks: 'general', notifyDone: 'general', notifyErrors: 'general',
   notifications: 'general', sound: 'general', pushPhone: 'general', absenceRecap: 'general', keepAwake: 'general', lidAwake: 'general', confirmQuit: 'general', terminalMode: 'general', terminal: 'general',
   windowStyle: 'office', wallpaper: 'office', wallpaperVersion: 'office', panelOpacity: 'office', threadFont: 'office', threadSize: 'office', threadWidth: 'office', terminalThread: 'office', timestamps: 'office', turnDuration: 'office', detailedActions: 'office',
-  sessionLayout: 'office', tabsBySection: 'office', quietTabs: 'office', restoreTabs: 'office', reduceMotion: 'office', aquarium: 'office', bannerPlace: 'office',
+  sessionLayout: 'office', tabsBySection: 'office', quietTabs: 'office', restoreTabs: 'office', reduceMotion: 'office', aquarium: 'office', bannerPlace: 'office', appIcon: 'office',
   model: 'sessions', effort: 'sessions', permissions: 'sessions', agentNote: 'sessions', maxLive: 'sessions', resumeWork: 'sessions', keepCheckpoints: 'sessions', pipelineNews: 'sessions',
   accountsBrowser: 'browser', keptSites: 'browser', autoPip: 'browser', agentCursor: 'browser', computerApps: 'browser',
   tagRules: 'tags', savedTags: 'tags', autoTag: 'tags', autoTagFallback: 'tags', autoTagRule: 'tags', sectionsByTag: 'tags',
@@ -61,7 +61,7 @@ type RowNeed = { set: keyof Preferences } | { send: ClientMessage['t'] } | typeo
 const CLAUDE = { set: 'claude' } as const;
 const ROW_NEEDS: Readonly<Record<SettingRow, RowNeed>> = {
   language: { set: 'language' }, timeFormat: { set: 'timeFormat' }, reduceMotion: { set: 'reduceMotion' }, windowStyle: { set: 'windowStyle' }, wallpaper: { set: 'wallpaper' }, wallpaperVersion: { set: 'wallpaperVersion' }, panelOpacity: { set: 'panelOpacity' }, threadFont: { set: 'threadFont' }, terminalThread: { set: 'terminalThread' },
-  aquarium: { set: 'aquarium' }, bannerPlace: { set: 'bannerPlace' }, sound: null, notifications: { set: 'notifications' }, pushPhone: PHONE, terminal: { set: 'terminal' }, timestamps: { set: 'timestamps' },
+  aquarium: { set: 'aquarium' }, bannerPlace: { set: 'bannerPlace' }, appIcon: DESKTOP, sound: null, notifications: { set: 'notifications' }, pushPhone: PHONE, terminal: { set: 'terminal' }, timestamps: { set: 'timestamps' },
   turnDuration: { set: 'turnDuration' }, detailedActions: { set: 'detailedActions' }, copyOnSelect: { set: 'copyOnSelect' },
   sessionLayout: { set: 'sessionLayout' }, tabsBySection: { set: 'tabsBySection' }, quietTabs: { set: 'quietTabs' }, restoreTabs: { set: 'restoreTabs' }, nextAfterAnswer: { set: 'nextAfterAnswer' },
   maxLive: { set: 'maxLive' }, model: { set: 'model' }, effort: { set: 'effort' }, permissions: { set: 'permissionMode' }, agentNote: { set: 'agentNote' }, tagRules: { set: 'tagRules' }, savedTags: { set: 'savedTags' }, autoTag: { set: 'autoTag' }, autoTagFallback: { set: 'autoTagFallback' }, autoTagRule: { set: 'autoTagRule' }, gitSuggest: { set: 'gitSuggest' }, gitStyle: { set: 'gitStyle' }, gitRule: { set: 'gitRule' }, gitReview: { set: 'gitReview' }, gitPullRule: { set: 'gitPullRule' }, gitMerge: { set: 'gitMerge' }, sectionsByTag: { set: 'sectionsByTag' }, pipelineNews: { set: 'pipelineNews' }, absenceRecap: { set: 'absenceRecap' },
@@ -104,7 +104,7 @@ export function sectionsShown<S extends SettingsSection>(scope: DeviceScope | nu
 /** The rows and the sections without rows, with the words they answer to (their title, hint and section); those this page shows. */
 export function settingEntries(scope: DeviceScope | null = null): SettingEntry[] {
   const words = t.settings.prefs;
-  const rows = (Object.keys(ROWS) as SettingRow[]).filter((row) => ((row !== 'computerApps' && row !== 'lidAwake') || IS_MAC) && row !== 'confirmQuit' && row !== 'autoUpdate' && (row !== 'terminal' || IS_WINDOWS) && rowShown(scope, row)).map((row) => {
+  const rows = (Object.keys(ROWS) as SettingRow[]).filter((row) => ((row !== 'computerApps' && row !== 'lidAwake') || IS_MAC) && row !== 'confirmQuit' && row !== 'appIcon' && row !== 'autoUpdate' && (row !== 'terminal' || IS_WINDOWS) && rowShown(scope, row)).map((row) => {
     const { title, hint } = words.rows[row] as { title: string; hint?: string };
     return { section: ROWS[row], row, label: title, sectionLabel: words.sections[ROWS[row]], words: `${hint ?? ''} ${CONFIG_LABELS[row] ? `${CONFIG_LABELS[row]} /config` : ''}` };
   });

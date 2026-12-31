@@ -718,12 +718,13 @@ function Requests({ run, people, sessions, from }: { run: TeamRun; people: Perso
     if (person.script !== undefined) openScript(person.id);
     else if (person.sessionId) teamTab(run.id, from, person.sessionId, run.leadSessionId ?? from);
   };
+  const answerButton = (person: Person, own: SessionInfo | undefined, label = words.answer(person.name)) => (
+    <button type="button" className="cp-button" data-variant="primary" disabled={!own} onClick={() => { if (own) teamTab(run.id, from, own.id, run.leadSessionId ?? from); }}><MessageIcon />{label}</button>
+  );
   const blockedCard = (person: Person, own: SessionInfo | undefined) => (
     <div className="cp-permission cp-salon__go" data-step="blocked" role="group" aria-label={words.blockedTitle(person.name)}>
       {person.blocked && <p className="cp-permission__reason">{person.blocked.join('\n')}</p>}
-      <div className="cp-permission__actions">
-        <button type="button" className="cp-button" data-variant="primary" disabled={!own} onClick={() => { if (own) teamTab(run.id, from, own.id, run.leadSessionId ?? from); }}><MessageIcon />{words.answer(person.name)}</button>
-      </div>
+      <div className="cp-permission__actions">{answerButton(person, own)}</div>
     </div>
   );
   const title = item.kind === 'go' ? (item.person.pause ?? words.goTitle(item.person.name))
@@ -731,12 +732,15 @@ function Requests({ run, people, sessions, from }: { run: TeamRun; people: Perso
     : item.kind === 'ko' ? words.koTitle(item.person.name)
     : item.kind === 'interrupted' ? words.interruptedTitle(item.person.name)
     : item.prompt.secrets ? words.asksKey(item.person.name) : words.asks(item.person.name, !!item.prompt.questions);
+  const bare = item.kind === 'interrupted' || (item.kind === 'blocked' && !item.person.blocked?.length);
   return (
     <section className="cp-salon__requests" aria-label={words.requests} data-kind={item.kind}>
       <header className="cp-salon__requests-head" hidden={item.kind === 'go' && items.length === 1}>
         {item.kind === 'ask'
           ? <button type="button" className="cp-salon__ask-who" title={t.teams.flow.openOf(item.person.name)} onClick={() => teamTab(run.id, from, item.own.id, run.leadSessionId ?? from)}><SessionPin session={item.own} /><span>{title}</span></button>
           : <button type="button" className="cp-salon__ask-who" data-kind={item.kind} disabled={!reaches(item.person)} title={openTitle(item.person)} onClick={() => openStep(item.person)}>{face(item.person.name, item.person.agent, 'xs')}<span>{title}</span></button>}
+        {item.kind === 'interrupted' && <button type="button" className="cp-button" data-variant="primary" onClick={() => relaunchTeamMember(run.id, item.person.id)}><ResetIcon />{t.teams.flow.relaunch}</button>}
+        {item.kind === 'blocked' && bare && answerButton(item.person, item.own, t.teams.run.answer)}
         {items.length > 1 && (
           <span className="cp-salon__pager">
             <button type="button" className="cp-icon-button" aria-label={words.previousRequest} title={words.previousRequest} onClick={() => move(-1)}><ChevronLeftIcon /></button>
@@ -745,7 +749,7 @@ function Requests({ run, people, sessions, from }: { run: TeamRun; people: Perso
           </span>
         )}
       </header>
-      <div className="cp-salon__request">
+      {!bare && <div className="cp-salon__request">
         {item.kind === 'go' && <GoCard key={item.id} run={run} person={item.person} people={people} face={face(item.person.name, item.person.agent, 'sm')} />}
         {item.kind === 'blocked' && (item.person.blockedAgain && item.person.blocked ? (
           <details key={item.id} className="cp-salon__again">
@@ -762,17 +766,10 @@ function Requests({ run, people, sessions, from }: { run: TeamRun; people: Perso
             </div>
           </div>
         )}
-        {item.kind === 'interrupted' && (
-          <div className="cp-permission cp-salon__go" data-step="interrupted" role="group" aria-label={words.interruptedTitle(item.person.name)}>
-            <div className="cp-permission__actions">
-              <button type="button" className="cp-button" data-variant="primary" onClick={() => relaunchTeamMember(run.id, item.person.id)}><ResetIcon />{words.relaunch(item.person.name)}</button>
-            </div>
-          </div>
-        )}
         {item.kind === 'ask' && (item.prompt.secrets ? <SecretPrompt key={item.id} sessionId={item.own.id} prompt={item.prompt} />
           : item.prompt.questions ? <QuestionPrompt key={item.id} sessionId={item.own.id} prompt={item.prompt} />
           : <PermissionPrompt key={item.id} sessionId={item.own.id} prompt={item.prompt} />)}
-      </div>
+      </div>}
       {scriptDialog}
     </section>
   );

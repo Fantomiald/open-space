@@ -39,7 +39,7 @@ struct Desk {
 fn preferences() -> Value {
     // a text: too many for `json!`
     let all = r#"{
-        "language": "en", "timeFormat": "auto", "reduceMotion": false, "windowStyle": "classic", "threadFont": "ui", "terminalThread": false, "aquarium": true, "banner": "aquarium", "bannerPlace": "bottom",
+        "language": "en", "timeFormat": "auto", "reduceMotion": false, "windowStyle": "classic", "threadFont": "ui", "terminalThread": false, "aquarium": true, "banner": "aquarium", "bannerPlace": "bottom", "appIcon": "dark",
         "notifications": false, "terminalMode": "external", "timestamps": false, "turnDuration": false, "detailedActions": false, "copyOnSelect": false,
         "maxLive": 12, "model": "opus", "effort": "", "permissionMode": "auto", "remoteByDefault": false, "agentNote": "", "absenceRecap": false, "pipelineNews": false,
         "isolate": "busy", "accountsBrowser": "shared", "keptSites": [], "autoPip": false, "agentCursor": false,
@@ -216,7 +216,7 @@ fn not_here(row: &str) -> Option<&'static str> {
         "pushPhone" => Some("only a linked phone shows it"),
         "dockApp" => Some("the page's advice to install the app: the app itself never shows it"),
         "account" => Some("found by the page's search, drawn by none of its sections"),
-        "computerApps" | "lidAwake" if !cfg!(target_os = "macos") => Some("only a Mac has its apps and its lid"),
+        "computerApps" | "lidAwake" | "appIcon" if !cfg!(target_os = "macos") => Some("only a Mac has its apps, its lid and its Dock"),
         "tailscaleTrust" => Some("in Devices, drawn by its own screen (settings::links)"),
         "claude" | "checkup" => Some("the programs, drawn by their own screen (settings::programs)"),
         "terminal" if !cfg!(windows) => Some("only Windows has terminals to choose from"),
@@ -400,6 +400,16 @@ fn each_row_sends_the_setting_the_page_sends_and_nothing_else() {
         assert_eq!(desk.changes(), [json!({ row: true })]);
     }
     assert!(tried > 67, "only {tried} rows were tried");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_icon_of_the_app_is_chosen_by_its_picture() {
+    let mut desk = Desk::at(SettingsSection::Office);
+    desk.click("app-icon-midnight");
+    assert_eq!(desk.changes(), [json!({ "appIcon": "midnight" })]);
+    desk.click("app-icon-dark");
+    assert_eq!(desk.changes(), [json!({ "appIcon": "dark" })]);
 }
 
 #[test]

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use super::{AccountsBrowser, AddedAgent, Dashboard, DevicePermissions, Effort, MergeMethod, ModSort, PermissionMode, TerminalKind, TerminalMode};
 
 pub use shared::types::{
-    Banner, BannerPlace, CacheCostStyle, CacheTtlChoice, GitModel, GitStyle, InboundPolicy, Language, PushDetail, RuleActionKind, RulePrState, RulePrTarget, RuleRunState,
+    AppIcon, Banner, BannerPlace, CacheCostStyle, CacheTtlChoice, GitModel, GitStyle, InboundPolicy, Language, PushDetail, RuleActionKind, RulePrState, RulePrTarget, RuleRunState,
     RuleTextField, SavedWallpaper, SendKey, SessionLayout, TagFallback, ThreadFont, ThreadSize, ThreadWidth, TimeFormat, WallpaperVersion, WindowStyle, WorkflowSize,
 };
 words!(Isolate { Busy = "busy", Always = "always", Never = "never" });
@@ -296,6 +296,7 @@ partial!(Preferences {
     thread_width: ThreadWidth,
     banner: Banner,
     banner_place: BannerPlace,
+    app_icon: AppIcon,
     git_model: GitModel,
     git_draft: bool,
     branch_prefix: String,
