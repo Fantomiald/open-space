@@ -3671,14 +3671,15 @@ select:disabled { cursor: default; opacity: 0.6; }
 .cp-chat__event[data-kind='late'] { color: var(--tone-permission); }
 .cp-chat__event[data-kind='failed'], .cp-chat__event[data-kind='interrupted'] { color: var(--tone-error); }
 
-.cp-salon__requests { flex: 0 1 auto; display: flex; flex-direction: column; gap: var(--space-1); min-height: 0; max-height: 58%; padding: var(--space-1) var(--space-3) 0; }
+.cp-salon__requests { flex: 0 1 auto; display: flex; flex-direction: column; gap: var(--space-1); min-height: 0; max-height: 58dvh; padding: var(--space-1) var(--space-3) 0; }
 .cp-salon__requests-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-width: 0; }
-.cp-salon__requests-head .cp-salon__ask-who { min-width: 0; }
+.cp-salon__requests-head .cp-salon__ask-who { align-self: center; min-width: 0; margin-right: auto; text-align: left; }
+.cp-salon__requests-head > .cp-button { flex: none; }
 .cp-salon__requests-head .cp-salon__ask-who > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-salon__requests-head .cp-salon__ask-who[data-kind='interrupted'] > span { white-space: normal; }
 .cp-salon__ask-who > img { flex: none; image-rendering: pixelated; }
 .cp-salon__ask-who:disabled { cursor: default; }
 .cp-salon__ask-who:is([data-kind='interrupted'], [data-kind='ko']) { color: var(--tone-error); }
-.cp-detail .cp-salon__go.cp-permission[data-step='ko'] { border-color: color-mix(in srgb, var(--tone-error) 45%, transparent); background: color-mix(in srgb, var(--tone-error) 5%, transparent); }
 .cp-salon__again > summary { cursor: pointer; font-size: var(--text-xs); color: var(--color-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-salon__again[open] > summary { margin-bottom: var(--space-2); }
 .cp-salon__again[open] > summary > span { visibility: hidden; }

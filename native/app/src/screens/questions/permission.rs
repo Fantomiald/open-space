@@ -8,7 +8,7 @@ use snowkite_core::state::list::labels::permission_title;
 use snowkite_core::state::thread::diff::{DiffHunk, EditRow, Kind, edit_rows};
 use snowkite_core::words::t;
 
-use super::{asked, asked_mut, decide, held, key, lens_of, on, refuse, words};
+use super::{Spot, asked, asked_mut, decide, held, key, lens_of, on, refuse, words};
 use crate::Snowkite;
 use crate::kit::{Button, Tone};
 use crate::screens::shared::marks::session_pin;
@@ -24,16 +24,17 @@ pub(super) fn hairline(theme: &Theme) -> Shadow {
     Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: theme.colors.tint_2, inset: true }
 }
 
-/// A card has its own margins.
-pub(super) fn padded(asked: El, in_card: bool) -> El {
-    if in_card { asked } else { asked.px(sizes::SPACE_3).pt(sizes::SPACE_3).pb(10.0) }
+/// A card and a group have their own margins.
+pub(super) fn padded(asked: El, spot: Spot) -> El {
+    if spot == Spot::Dock { asked.px(sizes::SPACE_3).pt(sizes::SPACE_3).pb(10.0) } else { asked }
 }
 
 pub(super) fn actions(buttons: impl IntoIterator<Item = El>) -> El {
     row().w_full().flex_wrap().gap(sizes::SPACE_2).children(buttons)
 }
 
-pub(super) fn prompt(app: &Snowkite, session: &Session, prompt: &PermissionPrompt, in_card: bool) -> El {
+pub(super) fn prompt(app: &Snowkite, session: &Session, prompt: &PermissionPrompt, spot: Spot) -> El {
+    let in_card = spot == Spot::Card;
     let theme = &app.look.theme;
     let c = &theme.colors;
     let said = &t().composer.permission;
@@ -47,7 +48,7 @@ pub(super) fn prompt(app: &Snowkite, session: &Session, prompt: &PermissionPromp
         .gap(6.0)
         .items_center()
         .mb(sizes::SPACE_2)
-        .children((!in_card).then(|| session_pin(&format!("{base}-pin"), session, app.state.store.seen(), false, None, false, theme)))
+        .children((spot == Spot::Dock).then(|| session_pin(&format!("{base}-pin"), session, app.state.store.seen(), false, None, false, theme)))
         .child(text(title.to_owned()).font(TextStyle::new(sizes::TEXT_XS, sizes::SEMIBOLD)).color(c.text).truncate().shrink())
         .children((more > 0).then(|| text((said.more_pending)(more as f64)).font(sizes::SMALL).color(c.text_muted)));
     let about = |name: &str, words_: &Option<String>, color| {
@@ -88,7 +89,7 @@ pub(super) fn prompt(app: &Snowkite, session: &Session, prompt: &PermissionPromp
             tx.focus_when_shown(opens.clone(), false);
         }
     }));
-    padded(col().key(base.clone()).w_full(), in_card)
+    padded(col().key(base.clone()).w_full(), spot)
         .role("group")
         .label((said.label)(title))
         .child(head)

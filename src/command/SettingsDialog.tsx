@@ -878,7 +878,7 @@ function SettingsEditor() {
   };
 
   /** What a section shows: its groups of rows, or the usage view, or the shortcuts. */
-  const showNews = () => { close(); store().openShowcase('whatsNew'); };
+  const showNews = () => store().openShowcase('whatsNew');
   /** what the one row of a group would only say again under its title */
   const groupNotes: Partial<Record<GroupId, string>> = {
     theme: words.rows.windowStyle.hint, wallpaper: words.rows.wallpaper.hint, rules: t.settings.rules.intro, yourTags: words.rows.savedTags.hint, scripts: words.rows.projectScripts.hint,

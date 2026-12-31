@@ -428,6 +428,18 @@ fn an_agent_that_asks_comes_first_with_its_name() {
 }
 
 #[test]
+fn a_long_question_scrolls_and_never_covers_the_message_box() {
+    let options: Vec<Value> = (1..=12).map(|n| json!({ "label": format!("Choice {n}"), "description": "What it changes for what comes next" })).collect();
+    let question = json!({ "question": "Which one?", "header": "", "options": options, "multiSelect": false });
+    let asks = json!({ "state": "perm", "permissions": [{ "requestId": "r1", "tool": "AskUserQuestion", "detail": "", "questions": [question] }] });
+    let desk = Desk::of(WIDE, run(&at_work(), &[], json!({})), &[session("dev", "dev", asks)]);
+    let [_, top, _, height] = desk.rect("request-r1");
+    let [_, send, _, _] = desk.rect(&format!("send-{}", super::run_draft(RUN)));
+    assert!(top + height < send - 20.0, "it ends at {}, over the box whose button is at {send}", top + height);
+    desk.hides("Session dev asks");
+}
+
+#[test]
 fn a_script_step_shows_its_command_and_what_it_wrote() {
     let mut members = waiting_for_a_go();
     members[3] = member("checks", "failed", json!({ "script": { "code": 1, "ms": 2_000, "output": "1 test failed" }, "error": "It did not pass" }));

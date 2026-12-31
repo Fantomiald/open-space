@@ -467,7 +467,10 @@
 .cp-chat__event-long[aria-expanded='true'] > span { display: block; }
 .cp-chat__event-long > time { flex: none; }
 .cp-pipes__relay[data-kind='koTaken'] .cp-icon { color: var(--tone-error); }
-.cp-app[data-mode='focus'][data-view] .cp-detail .cp-salon__go.cp-permission[data-step='ko'] .cp-permission__reason { max-height: 10rem; }
+.cp-app[data-mode='focus'][data-view] .cp-detail .cp-salon__requests .cp-salon__request .cp-permission { margin: 0; padding: 0.375rem 0 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.cp-app[data-mode='focus'][data-view] .cp-detail .cp-salon__go.cp-permission { gap: 0.25rem; }
+.cp-app[data-mode='focus'][data-view] .cp-detail .cp-salon__go.cp-permission .cp-permission__reason { max-height: 10rem; margin: 0; }
+.cp-app[data-mode='focus'][data-view] .cp-detail .cp-salon__go.cp-permission .cp-permission__actions.cp-permission__actions { justify-content: flex-end; margin-top: 0.375rem; }
 
 /* A script step: its command where an agent has its model, and its result where an agent has its session. */
 .cp-flow__role code.cp-flow__command { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--color-text-muted); }

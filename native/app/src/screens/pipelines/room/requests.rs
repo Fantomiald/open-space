@@ -13,11 +13,11 @@ use super::thread::face;
 use super::{Shown, View, allowed, open_person, script};
 use crate::icons::marks::MarkSize;
 use crate::kit::{Button, Field, Tone, cut, digits, icon_button};
-use crate::screens::questions::Questions;
+use crate::screens::questions;
 use crate::screens::shared::marks::session_pin;
 use crate::screens::shared::media::Prose;
 use crate::theme::sizes;
-use crate::{Panel, Snowkite, icons};
+use crate::{Snowkite, icons};
 
 /// The most of a word said with a go.
 const WORD: usize = 2000;
@@ -38,6 +38,13 @@ struct Request<'a> {
     id: String,
     person: &'a Person,
     own: Option<&'a Session>,
+}
+
+impl Request<'_> {
+    /// Its title says it all: what to do about it stands on the same line, without a card.
+    fn bare(&self) -> bool {
+        self.what == What::Interrupted || self.what == What::Blocked && self.person.blocked.is_empty()
+    }
 }
 
 /// Those that need an answer first come first. One for each session that asks: its card goes through its own questions.
@@ -96,7 +103,9 @@ pub(super) fn draw(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> Opti
             _ => face(&format!("ask-mark-{id}"), one.person, MarkSize::Xs, theme),
         };
         let who = row().key(format!("ask-who-{id}")).gap(6.0).items_center().shrink().min_w(0.0).radius(sizes::RADIUS_XS).focus_ring(2.0, 2.0, c.focus).child(mark);
-        let who = who.child(text(title.clone()).font(sizes::LABEL).color(ink).truncate().shrink().min_w(0.0));
+        let said = text(title.clone()).font(sizes::LABEL).color(ink).shrink().min_w(0.0);
+        // beside a button, it goes on under itself rather than being cut
+        let who = who.child(if one.bare() { said.wrap() } else { said.truncate() });
         let reaches = one.person.script.is_some() || one.own.is_some();
         let who = if reaches {
             headless::Button::new(who.cursor(Cursor::Pointer).help(one.person.opens()))
@@ -107,19 +116,37 @@ pub(super) fn draw(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> Opti
         } else {
             who.role("heading").label(title)
         };
-        let mut head = row().w_full().gap(8.0).items_center().justify_between().child(who);
+        let mut head = row().w_full().gap(8.0).items_center().child(who).child(el().grow(1.0));
+        if one.bare() {
+            head = head.child(row().shrink_by(0.0).child(act(id, one).build(theme)));
+        }
         if all.len() > 1 {
             head = head.child(pager(app, id, &all, at));
         }
         whole = whole.child(head);
     }
+    if one.bare() {
+        return Some(whole);
+    }
     let body = match one.what {
         What::Go => go_card(app, shown, one.person),
-        What::Ask => one.own.map(|own| Questions::of(app, &own.id, cx)).unwrap_or_else(el),
+        What::Ask => one.own.map(|own| questions::in_room(app, &own.id, cx)).unwrap_or_else(el),
         What::Blocked if one.person.blocked_again && !one.person.blocked.is_empty() => again(app, id, one, view.again.as_ref() == Some(&one.id)),
         _ => stuck_card(app, id, one),
     };
-    Some(whole.child(col().key(format!("request-{id}-{}", one.id)).w_full().min_h(0.0).shrink().scroll(ScrollSpec::default()).child(body)))
+    Some(
+        whole.child(
+            col()
+                .key(format!("request-{id}-{}", one.id))
+                .w_full()
+                .min_h(0.0)
+                .shrink()
+                .pt(if one.what == What::Ask { 6.0 } else { 0.0 })
+                .scroll(ScrollSpec::default())
+                .scroll_edge_fade(12.0)
+                .child(body),
+        ),
+    )
 }
 
 /// "1 of 2", and the arrows to the others.
@@ -162,29 +189,36 @@ fn again(app: &Snowkite, id: &str, one: &Request, open: bool) -> El {
     col().w_full().gap(sizes::SPACE_2).child(line.build().expanded(open)).children(open.then(|| stuck_card(app, id, one)))
 }
 
-/// Blocked, a KO or interrupted: why, and the one thing to do about it.
+/// The one thing to do about an agent that is blocked, gave a KO or was interrupted.
+fn act(id: &str, one: &Request) -> Button {
+    let person = one.person;
+    let key = format!("ask-act-{id}");
+    let talk = |label: String| Button::new(key.clone(), label).icon(icons::message()).tone(Tone::Primary).on_press(open_person(id, &person.id));
+    match one.what {
+        What::Blocked if one.bare() => talk(t().teams.run.answer.to_owned()).disabled(one.own.is_none()),
+        What::Blocked => talk((t().teams.salon.answer)(&person.name)).disabled(one.own.is_none()),
+        What::Ko => talk(person.opens()).disabled(one.own.is_none() && person.script.is_none()),
+        _ => script::relaunch(&key, t().teams.flow.relaunch, id, &person.id),
+    }
+}
+
+/// Blocked or a KO: why, and the one thing to do about it.
 fn stuck_card(app: &Snowkite, id: &str, one: &Request) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().teams.salon;
     let person = one.person;
-    let key = format!("ask-act-{id}");
-    let act = |label: String| Button::new(key.clone(), label).icon(icons::message()).tone(Tone::Primary).on_press(open_person(id, &person.id));
-    let (label, tone, act) = match one.what {
-        What::Blocked => ((words.blocked_title)(&person.name), c.permission, act((words.answer)(&person.name)).disabled(one.own.is_none())),
-        What::Ko => ((words.ko_title)(&person.name), c.error, act(person.opens()).disabled(one.own.is_none() && person.script.is_none())),
-        _ => ((words.interrupted_title)(&person.name), c.permission, script::relaunch(&key, id, &person.id, &person.name)),
-    };
+    let label = if one.what == What::Ko { (words.ko_title)(&person.name) } else { (words.blocked_title)(&person.name) };
     let why = if one.what == What::Blocked { person.blocked.join("\n") } else { person.ko.clone().unwrap_or_default() };
-    let mut card = col().role("group").label(label).w_full().gap(8.0).px(14.0).pt(12.0).pb(8.0).radius(sizes::RADIUS_LG).fill(tone.alpha(0.05)).border(1.0, tone.alpha(0.45));
+    let mut card = col().role("group").label(label).w_full().gap(4.0).pt(4.0);
     if !why.is_empty() {
         let why = text(why).font(sizes::BODY).color(c.text).wrap_anywhere().w_full().selectable(true);
-        card = card.child(col().key("why").w_full().max_h(72.0).pb(8.0).scroll(ScrollSpec::default()).child(why));
+        card = card.child(col().key("why").w_full().max_h(HANDED).scroll(ScrollSpec::default()).child(why));
     }
     if one.what == What::Ko {
         card = card.child(text((words.ko_holds)(&person.holds.join(", "))).font(sizes::SMALL).color(c.text_muted).wrap());
     }
-    col().w_full().px(14.0).pb(8.0).child(card.child(row().w_full().pt(10.0).child(act.build(theme))))
+    card.child(row().w_full().pt(6.0).justify_end().child(act(id, one).build(theme)))
 }
 
 /// The user's go: what was handed in or what is to be done, a word to add, and the answer.

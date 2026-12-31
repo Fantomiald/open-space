@@ -13,7 +13,7 @@ use snowkite_core::state::desk::SettingsSection;
 use snowkite_core::words::t;
 
 use super::permission::actions;
-use super::{asked, asked_mut, decide, give, held, key, lens_of, on, session, words};
+use super::{Spot, asked, asked_mut, decide, give, held, key, lens_of, on, session, words};
 use crate::kit::{Button, Dialog, Tone, icon_button, ring};
 use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::screens::shared::marks::can;
@@ -475,7 +475,7 @@ fn group(label: Option<&str>, theme: &Theme, content: El) -> El {
 /// An agent's `os-secret ask`. When every key it wants is in the vault: their names, handed over this time or for good
 /// in this project. Otherwise the vault's keys it may have, each of which can be left out, then a row per key to paste
 /// with where to keep it, or the key to replace when the agent says the saved one fails.
-pub(super) fn prompt(app: &Snowkite, id: &str, prompt: &PermissionPrompt, cx: &mut Cx<Snowkite>) -> El {
+pub(super) fn prompt(app: &Snowkite, id: &str, prompt: &PermissionPrompt, spot: Spot, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let said = &t().composer.secrets;
@@ -545,20 +545,9 @@ pub(super) fn prompt(app: &Snowkite, id: &str, prompt: &PermissionPrompt, cx: &m
     buttons.push(if buttons.len() == 2 { refuse.tone(Tone::Quiet) } else { refuse });
     let note = words(note, sizes::CAPTION, c.text_faint).mt(-4.0);
     let role = if gives && !whole { "form" } else { "group" };
-    col()
-        .key(base)
-        .role(role)
-        .label(said.ask_label)
-        .w_full()
-        .gap(14.0)
-        .px(14.0)
-        .pt(sizes::SPACE_4)
-        .pb(14.0)
-        .child(head)
-        .children(why)
-        .children(body)
-        .child(actions(buttons.into_iter().map(|button| button.build(theme))))
-        .child(note)
+    let whole = col().key(base).role(role).label(said.ask_label).w_full().gap(14.0);
+    let whole = if spot == Spot::Dock { whole.px(14.0).pt(sizes::SPACE_4).pb(14.0) } else { whole };
+    whole.child(head).children(why).children(body).child(actions(buttons.into_iter().map(|button| button.build(theme)))).child(note)
 }
 
 /// Its first letter as a sentence begins.
