@@ -2244,15 +2244,15 @@ pub static FR: Dictionary = Dictionary {
             no_folder: "Garde au moins un dossier: les sessions ne pourraient travailler nulle part.",
             journal_folder: "Dossier des notes du tableau",
             journal_folder_hint: "un fichier .md par projet, que tes sessions peuvent aussi remplir",
-            journal_folder_invalid: if cfg!(windows) {
+            journal_folder_invalid: if super::WINDOWS {
                 "Le dossier des notes doit être un chemin complet (C:\\… ou \\\\serveur\\partage\\…)."
             } else {
                 "Le dossier des notes doit être un chemin complet (/… ou ~/…)."
             },
-            automata_folder_placeholder: if cfg!(windows) { "C:\\Users\\toi\\agents" } else { "~/agents" },
+            automata_folder_placeholder: if super::WINDOWS { "C:\\Users\\toi\\agents" } else { "~/agents" },
             hooks_address_invalid: "L’adresse publique des webhooks doit commencer par https://, sans ? ni #, ou rester vide.",
             kept_site_invalid: |site| format!("« {site} » n’est pas un nom de site: tape son hôte seul, comme example.org (sans https://, chemin, port ni *)."),
-            automata_folder_invalid: if cfg!(windows) {
+            automata_folder_invalid: if super::WINDOWS {
                 "Le dossier des runs externes doit être un chemin complet (C:\\… ou \\\\serveur\\partage\\…), ou rester vide."
             } else {
                 "Le dossier des runs externes doit être un chemin complet (/… ou ~/…), ou rester vide."
@@ -2708,8 +2708,8 @@ pub static FR: Dictionary = Dictionary {
                 worktrees_folder: SettingsPrefsRowsWorktreesFolder {
                     title: "Emplacement",
                     hint: "Vide: dans chaque dépôt (.claude/worktrees). Sinon, un sous-dossier par dépôt.",
-                    placeholder: if cfg!(windows) { "C:\\Users\\toi\\worktrees" } else { "~/worktrees" },
-                    invalid: if cfg!(windows) {
+                    placeholder: if super::WINDOWS { "C:\\Users\\toi\\worktrees" } else { "~/worktrees" },
+                    invalid: if super::WINDOWS {
                         "Un chemin complet (C:\\… ou \\\\serveur\\partage\\…), autre que ton dossier personnel."
                     } else {
                         "Un chemin complet (/… ou ~/…), autre que ton dossier personnel."
@@ -2750,7 +2750,7 @@ pub static FR: Dictionary = Dictionary {
                     commands: "Dans le menu Outils",
                     placeholders: SettingsPrefsRowsProjectScriptsPlaceholders { setup: "npm ci", archive: "docker compose down", commands: "dev: pnpm dev" },
                     remove: |name| format!("Retirer {name}"),
-                    invalid: if cfg!(windows) { "Un chemin complet (C:\\… ou \\\\serveur\\partage\\…)." } else { "Un chemin complet (/… ou ~/…)." },
+                    invalid: if super::WINDOWS { "Un chemin complet (C:\\… ou \\\\serveur\\partage\\…)." } else { "Un chemin complet (/… ou ~/…)." },
                 },
                 auto_update: SettingsPrefsRowsAutoUpdate {
                     title: "Mises à jour automatiques",
@@ -2940,7 +2940,7 @@ pub static FR: Dictionary = Dictionary {
                 thinking: SettingsPrefsRowsThinking { title: "Réflexion", hint: "Claude réfléchit avant de répondre." },
                 output_style: SettingsPrefsRowsOutputStyle {
                     title: "Style de sortie",
-                    hint: if cfg!(windows) { "Les tiens viennent de %USERPROFILE%\\.claude\\output-styles." } else { "Les tiens viennent de ~/.claude/output-styles." },
+                    hint: if super::WINDOWS { "Les tiens viennent de %USERPROFILE%\\.claude\\output-styles." } else { "Les tiens viennent de ~/.claude/output-styles." },
                     default: "Par défaut",
                 },
                 response_language: SettingsPrefsRowsResponseLanguage { title: "Langue des réponses", hint: "Vide: comme Claude Code.", english: "anglais" },
@@ -3381,7 +3381,7 @@ pub static FR: Dictionary = Dictionary {
             not_looked_into: "pas regardé dedans",
             projects: |count| super::plural(count, "projet", "projets"),
             searching: "Recherche de tes projets…",
-            other_placeholder: if cfg!(windows) { "C:\\Users\\toi\\code" } else { "/Users/toi/code" },
+            other_placeholder: if super::WINDOWS { "C:\\Users\\toi\\code" } else { "/Users/toi/code" },
             browse: "Parcourir…",
             browse_failed: "Impossible d’ouvrir le sélecteur de dossiers. Réessaie ou saisis le chemin complet.",
             other_label: "Un autre dossier (chemin complet)",

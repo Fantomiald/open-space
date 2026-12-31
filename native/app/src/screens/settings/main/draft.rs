@@ -11,6 +11,7 @@ use snowkite_core::state::store::Store;
 use snowkite_core::state::store::scope::changed_settings;
 use snowkite_core::words::t;
 
+use crate::desktop::server;
 use crate::kit::autosave::Autosave;
 
 /// The most sites kept, on top of Google's (`shared/browser.ts`).
@@ -133,11 +134,14 @@ pub fn changes(scope: Option<&DeviceScope>, sent: &Preferences, next: &Preferenc
     changed_settings(scope, &sendable(sent), &sendable(next))
 }
 
-/// The kept sites as a list of sites rather than the lines typed.
+/// The kept sites as a list of sites rather than the lines typed, the folders as the server names them.
 fn sendable(draft: &Preferences) -> Preferences {
     let mut seen = HashSet::new();
     let sites = draft.kept_sites.iter().flatten().filter_map(|site| kept_site(site)).filter(|site| seen.insert(site.clone()));
-    Preferences { kept_sites: draft.kept_sites.is_some().then(|| sites.take(MAX_KEPT_SITES).collect()), ..draft.clone() }
+    let kept_sites = draft.kept_sites.is_some().then(|| sites.take(MAX_KEPT_SITES).collect());
+    let there = |folder: &Option<String>| folder.as_deref().map(server::folder_there);
+    let (journal_folder, automata_folder, worktrees_folder) = (there(&draft.journal_folder), there(&draft.automata_folder), there(&draft.worktrees_folder));
+    Preferences { kept_sites, journal_folder, automata_folder, worktrees_folder, ..draft.clone() }
 }
 
 /// A host name of two labels or more, the last one not a number, in lower case (`keptSiteOf`).

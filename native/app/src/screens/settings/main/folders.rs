@@ -11,6 +11,7 @@ use snowkite_core::words::t;
 use super::look::words;
 use crate::Snowkite;
 use crate::desktop::files::pick_folder;
+use crate::desktop::server;
 use crate::kit::{Button, Field, ring, tick};
 use crate::theme::{Theme, sizes};
 
@@ -37,7 +38,7 @@ fn add(app: &mut Snowkite, tx: &mut Tx, folder: &str, change: Change) {
 }
 
 fn add_typed(app: &mut Snowkite, tx: &mut Tx, other_of: fn(&mut Snowkite) -> &mut TextEdit, change: Change) {
-    let typed = other_of(app).text.trim().to_owned();
+    let typed = server::folder_there(other_of(app).text.trim());
     let folder = without_trailing_separator(&typed);
     if is_full_path(folder) {
         add(app, tx, folder, change);

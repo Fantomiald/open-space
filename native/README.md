@@ -56,7 +56,7 @@ SNOWKITE_PAIR='<the pair link>' native/headless.sh --shot window.png --tree tree
 | `--script <file.json>` | clicks and keys played before the picture, in Rune's script format |
 | `--part <name>` | one piece alone: `graph` (the pipelines, [what was tried](../docs/native/graph.md)), `terminal` (a shell of the first session, [notes](../docs/native/terminal.md)), `picture` (a session's browser, [how it works](../docs/native/picture.md)) or `diff` ([written](../docs/native/diff.md)) |
 
-Without `SNOWKITE_PAIR`, the packaged app joins the Snowkite already on the port (if that one stops within 15 s, as one still closing does, the app starts its own), or starts the `snowkite-server` laid beside it and stops it when it quits ([desktop/server.rs](app/src/desktop/server.rs)). To try this from the repository on a throwaway folder, name a server program instead (it gets no key vault, so nothing is asked of the system):
+Without `SNOWKITE_PAIR`, the packaged app joins the Snowkite already on the port (if that one stops within 15 s, as one still closing does, the app starts its own), or starts the `snowkite-server` laid beside it and stops it when it quits ([desktop/server.rs](app/src/desktop/server.rs)). On Windows, `SNOWKITE_WSL=<distribution>` has it do the same in WSL: it installs the server of its version there; a build without `SNOWKITE_VERSION` runs the one at `~/snowkite/current`. To try this from the repository on a throwaway folder, name a server program instead (it gets no key vault, so nothing is asked of the system):
 
 ```sh
 cargo build --manifest-path server/Cargo.toml --workspace

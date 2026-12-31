@@ -13,7 +13,7 @@ use snowkite_core::protocol::{ClientMessage, Conversation, Isolate, Language, Me
 use snowkite_core::rules::app_preferences::AppPreferences;
 use snowkite_core::rules::custom_style::style_name;
 use snowkite_core::rules::js;
-use snowkite_core::rules::paths::{expand_home_path, is_full_path};
+use snowkite_core::rules::paths::is_full_path;
 use snowkite_core::rules::providers::{AskMode, agent_clis, ask_modes, is_built_in, provider_order};
 use snowkite_core::state::accounts::agents::agent_name;
 use snowkite_core::state::accounts::catalog::{AgentOffer, OfferState, agent_offers, catalog_agent, with_agent};
@@ -26,6 +26,7 @@ use super::apps::{self, OWN, Others};
 use super::opening::Opening;
 use super::{look, on_main, version};
 use crate::Snowkite;
+use crate::desktop::server;
 use crate::screens::new_session;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -779,7 +780,7 @@ fn add_folder(app: &mut Snowkite, folder: &str, tx: &mut Tx) {
 pub fn ask_folder(app: &mut Snowkite, tx: &mut Tx) {
     app.onboarding.setup.failed = false;
     tx.open_folder(FileDialogOptions::default(), |app: &mut Snowkite, answer, tx| match answer {
-        Ok(Some(path)) if Path::is_dir(&path) => add_folder(app, &path.display().to_string(), tx),
+        Ok(Some(path)) if Path::is_dir(&path) => add_folder(app, &app.server.folder(path).display().to_string(), tx),
         Ok(None) => {}
         _ => unpicked(app, tx),
     });
@@ -792,13 +793,12 @@ pub fn unpicked(app: &mut Snowkite, tx: &mut Tx) {
 }
 
 pub fn add_typed(app: &mut Snowkite, tx: &mut Tx) {
-    let typed = app.onboarding.setup.path.text.trim().to_owned();
+    let typed = server::folder_there(app.onboarding.setup.path.text.trim());
     if typed.is_empty() {
         return;
     }
     let folder = without_trailing_separator(&typed);
-    let home = std::env::home_dir().unwrap_or_default();
-    if is_full_path(folder) && Path::new(&expand_home_path(folder, &home.to_string_lossy())).is_dir() {
+    if is_full_path(folder) && app.server.may_have(folder) {
         add_folder(app, folder, tx);
         stop_typing(app, tx);
     } else {

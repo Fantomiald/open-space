@@ -73,6 +73,8 @@ rune-dbus = { git = "https://github.com/anomalyco/rune", rev = "a29d16a1a9afc0e7
 # what wry leaves to its user: saying that the process of a WebView2 is gone
 [target.'cfg(target_os = "windows")'.dependencies]
 webview2-com = "0.39"
+# for server/common/src/base/peer.rs, which the window includes
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_Security", "Win32_System_Threading"] }
 
 [dev-dependencies]
 # a test that chooses a language changes nothing for those beside it; no build but the tests' has this feature

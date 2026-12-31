@@ -740,15 +740,15 @@ function shapes(name: string, entries: Entry[], path: string[]): string[] {
 /** A plain text as each system words it, in the order of `SYSTEMS`. */
 function perSystem([mac, windows, linux]: string[]): string {
   if (mac === windows && windows === linux) return quote(mac);
-  const other = windows === linux ? quote(linux) : `if cfg!(windows) { ${quote(windows)} } else { ${quote(linux)} }`;
-  if (mac === linux) return `if cfg!(windows) { ${quote(windows)} } else { ${quote(mac)} }`;
+  const other = windows === linux ? quote(linux) : `if super::WINDOWS { ${quote(windows)} } else { ${quote(linux)} }`;
+  if (mac === linux) return `if super::WINDOWS { ${quote(windows)} } else { ${quote(mac)} }`;
   return `if cfg!(target_os = "macos") { ${quote(mac)} } else { ${other} }`;
 }
 
 /** The names the files of the page take from elsewhere. */
 const imported = (): Map<string, Value> => new Map<string, Value>([
   ['plural', { is: 'fn', code: 'super::plural', params: [{ kind: 'num' }, { kind: 'str' }, { kind: 'str' }] }],
-  ['IS_WINDOWS', { is: 'bool', code: 'cfg!(windows)' }],
+  ['IS_WINDOWS', { is: 'bool', code: 'super::WINDOWS' }],
 ]);
 
 /** The constants and functions an area keeps beside its texts. */
