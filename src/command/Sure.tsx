@@ -22,14 +22,14 @@ export function SureDialog() {
   );
 }
 
-interface Props { label: string; ask: Sure; icon?: ReactNode; /** its icon alone */ bare?: boolean; tone?: 'danger' | 'quiet' | 'plain'; small?: boolean; className?: string; disabled?: boolean }
+interface Props { label: string; ask: Sure; icon?: ReactNode; /** its icon alone */ bare?: boolean; tone?: 'danger' | 'quiet' | 'plain'; small?: boolean; className?: string; disabled?: boolean; /** nothing would be lost: it acts at once */ now?: boolean }
 
 /** A button that asks before it acts: a bin unless it says otherwise. */
-export function SureButton({ label, ask, icon = <RemoveIcon />, bare, tone = 'danger', small, className = '', disabled }: Props) {
+export function SureButton({ label, ask, icon = <RemoveIcon />, bare, tone = 'danger', small, className = '', disabled, now }: Props) {
   return (
     <button
       type="button" className={`${bare ? 'cp-icon-button' : 'cp-button'} cp-sure ${className}`.trim()} data-size={small ? 'small' : undefined} data-variant={tone === 'plain' ? undefined : tone}
-      disabled={disabled} aria-label={bare ? label : undefined} title={bare ? label : undefined} onClick={() => askSure(ask)}
+      disabled={disabled} aria-label={bare ? label : undefined} title={bare ? label : undefined} onClick={() => (now ? ask.act() : askSure(ask))}
     >
       {icon}{!bare && label}
     </button>

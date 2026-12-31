@@ -9,31 +9,23 @@ use snowkite_core::state::desk::PanelView;
 use snowkite_core::state::thread::feed::{Subagent, SubagentStatus};
 use snowkite_core::words::t;
 
-use super::head::large;
 use super::tabs::{self, Tool, Tools};
 use super::{Opened, Shown, find, open};
 use crate::icons::marks::MarkSize;
 use crate::kit::buttons::icon_button;
-use crate::kit::digits;
-use crate::kit::over::Popover;
+use crate::kit::over::{Popover, menu_row};
+use crate::kit::{digits, dot};
 use crate::screens::shared::marks::{can, session_face};
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
 /// How wide a list is, its padding, and the most of its height.
-const LIST: (f32, f32, f32) = (272.0, 6.0, 384.0);
+const LIST: (f32, f32, f32) = (272.0, 4.0, 384.0);
 
-/// How the buttons of a head are drawn: narrower in a narrow one, where Git keeps its icon only once it is less high, on
-/// a line under the name.
-#[derive(Clone, Copy, Default)]
-pub(super) struct Looks {
-    pub tight: bool,
-    pub under: bool,
-}
-
-fn head_button(key: String, on: bool, looks: Looks, theme: &Theme) -> El {
+/// A button of the head, narrower in a narrow one (`tight`).
+fn head_button(key: String, on: bool, tight: bool, theme: &Theme) -> El {
     let c = &theme.colors;
-    let (gap, padding) = if looks.tight { (4.0, 5.0) } else { (6.0, 8.0) };
+    let (gap, padding) = if tight { (4.0, 5.0) } else { (6.0, 8.0) };
     let body = row().key(key).h(sizes::HEIGHT).px(padding).gap(gap).items_center().radius(sizes::RADIUS_SM);
     let body = body.hover_group().hover_fill(c.tint_2).cursor(Cursor::Pointer).focus_ring(2.0, -2.0, c.focus);
     if on { body.fill(c.tint_2) } else { body }
@@ -42,7 +34,7 @@ fn head_button(key: String, on: bool, looks: Looks, theme: &Theme) -> El {
 /// The icon before the words of a button of the head.
 fn mark(icon: El, on: bool, theme: &Theme) -> El {
     let c = &theme.colors;
-    icons::sized(icon, 15.0).color(if on { c.text } else { c.text_muted }).group_color(c.text)
+    icons::sized(icon, sizes::ICON_SM).color(if on { c.text } else { c.text_muted }).group_color(c.text)
 }
 
 /// A line of a list: what it is, and what goes on there, `tone` being the colour of its dot and of its words.
@@ -59,13 +51,11 @@ impl Line {
         let c = &theme.colors;
         let said = if self.detail.is_empty() { self.label.clone() } else { format!("{}, {}", self.label, self.detail) };
         let name = text(self.label.clone()).key("label").font(sizes::SMALL).color(c.text).truncate().grow(1.0).shrink().min_w(0.0);
-        let mut body = row().key(self.key).w_full().h(32.0).px(sizes::SPACE_2).gap(10.0).items_center().radius(sizes::RADIUS_SM);
-        body = body.hover_fill(c.tint_2).cursor(Cursor::Pointer).focus_ring(2.0, -2.0, c.focus).child(self.icon).child(name);
+        let mut body = menu_row(self.key, c).child(self.icon).child(name);
         if !self.detail.is_empty() {
-            let (dot, ink) = self.tone.map_or((None, c.text_muted), |(dot, ink)| (Some(dot), ink));
+            let (tone, ink) = self.tone.map_or((None, c.text_muted), |(tone, ink)| (Some(tone), ink));
             let words = digits(text(self.detail).font(TextStyle::new(sizes::TEXT_2XS, sizes::REGULAR))).color(ink).truncate().shrink().min_w(0.0);
-            let dot = dot.map(|dot| el().size(6.0, 6.0).radius(3.0).fill(dot));
-            body = body.child(row().max_w(144.0).min_w(0.0).gap(6.0).items_center().children(dot).child(words));
+            body = body.child(row().max_w(144.0).min_w(0.0).gap(6.0).items_center().children(tone.map(dot)).child(words));
         }
         let body = body.help_when_descendant_truncated("label", self.label, None);
         headless::Button::new(body).label(said).on_press(press).build()
@@ -91,7 +81,7 @@ fn face(key: &str, agent: &Subagent, theme: &Theme) -> El {
 
 /// The sub-agents, with how many are at work, or how many there are once none is. The one picked has its thread in the
 /// place of the conversation. None without any.
-pub(super) fn agents(app: &Snowkite, shown: &Shown, looks: Looks, layer: &mut Vec<El>) -> Option<El> {
+pub(super) fn agents(app: &Snowkite, shown: &Shown, tight: bool, layer: &mut Vec<El>) -> Option<El> {
     if shown.agents.is_empty() {
         return None;
     }
@@ -102,7 +92,7 @@ pub(super) fn agents(app: &Snowkite, shown: &Shown, looks: Looks, layer: &mut Ve
     let on = app.session_window.opened(id) == Some(Opened::Agents);
     let count = text((if working > 0 { working } else { all }).to_string()).font(sizes::LABEL).color(if on { c.text } else { c.text_secondary }).group_color(c.text);
     let title = (words.agents_title)(working as f64, all as f64);
-    let body = head_button(format!("agents-{id}"), on, looks, theme).child(mark(icons::agent(), on, theme)).child(digits(count)).help(title.clone());
+    let body = head_button(format!("agents-{id}"), on, tight, theme).child(mark(icons::agent(), on, theme)).child(digits(count)).help(title.clone());
     let pressed = id.to_owned();
     let button = headless::Button::new(body).label(title).on_press(move |app: &mut Snowkite, tx: &mut Tx| open(app, &pressed, (!on).then_some(Opened::Agents), tx));
     let lines = || {
@@ -146,7 +136,7 @@ pub(super) fn changed(app: &Snowkite, id: &str) -> (usize, u64, u64) {
 }
 
 /// Git, with the lines the session changed: it opens the panel, or closes it. None without any change.
-pub(super) fn git(app: &Snowkite, id: &str, looks: Looks) -> Option<El> {
+pub(super) fn git(app: &Snowkite, id: &str, tight: bool) -> Option<El> {
     let (files, added, removed) = changed(app, id);
     if files == 0 {
         return None;
@@ -156,12 +146,9 @@ pub(super) fn git(app: &Snowkite, id: &str, looks: Looks) -> Option<El> {
     let on = app.state.desk.ui().panel(id) == PanelView::Changes;
     let said = if on { words.git_close.to_owned() } else { (words.git_open)(files as f64, added as f64, removed as f64) };
     let count = |sign: &str, count: u64, ink: Color| digits(text(format!("{sign}{count}")).font(sizes::LABEL).color(ink)).a11y_hidden();
-    let mut body = head_button(format!("head-git-{id}"), on, looks, theme);
-    if !looks.tight || looks.under {
+    let mut body = head_button(format!("head-git-{id}"), on, tight, theme);
+    if !tight {
         body = body.child(mark(icons::branch(), on, theme));
-    }
-    if looks.under {
-        body = body.h(sizes::HEIGHT_SMALL);
     }
     let body = body.child(count("+", added, c.reply)).child(count("−", removed, c.error)).help(said.clone());
     let owned = id.to_owned();
@@ -176,8 +163,8 @@ fn runs(app: &Snowkite, session: &Session) -> bool {
 }
 
 /// The other tools, in a list, with a point on the button while one is at work or asks for something, or once a page came
-/// that was not seen.
-pub(super) fn list(app: &Snowkite, id: &str, layer: &mut Vec<El>) -> El {
+/// that was not seen. `with_git`: the head has no room for Git, which is there with the others.
+pub(super) fn list(app: &Snowkite, id: &str, with_git: bool, layer: &mut Vec<El>) -> El {
     let Some(session) = find(app, id) else { return el() };
     let theme = &app.look.theme;
     let (c, words) = (&theme.colors, &t().focus);
@@ -189,14 +176,11 @@ pub(super) fn list(app: &Snowkite, id: &str, layer: &mut Vec<El>) -> El {
     let acting = all.iter().filter(own).find(|tool| tool.live);
     let news = asking.map(|tool| format!("{}, {}", tool.label, words.agent_asks)).or_else(|| acting.map(|tool| format!("{}, {}", tool.label, words.agent_here)));
     let fresh = app.session_window.windows.get(id).is_some_and(|window| window.fresh);
-    let mut icon = large(icons::overview(), theme);
-    if news.is_some() || fresh {
-        let ink = if asking.is_some() { c.permission } else { c.working };
-        icon = icon.child(el().key(format!("tools-{id}-dot")).size(6.0, 6.0).radius(3.0).fill(ink).absolute(12.0, -2.0));
-    }
+    let ink = if asking.is_some() { c.permission } else { c.working };
+    let ink = (news.is_some() || fresh).then_some(ink);
     let name = news.map_or_else(|| words.tools.to_owned(), |news| format!("{}: {news}", words.tools));
     let pressed = id.to_owned();
-    let button = icon_button(format!("tools-{id}"), name, icon).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
+    let button = icon_button(format!("tools-{id}"), name, icons::overview()).news(ink).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         if let Some(window) = app.session_window.window(&pressed) {
             window.fresh = false;
         }
@@ -207,7 +191,7 @@ pub(super) fn list(app: &Snowkite, id: &str, layer: &mut Vec<El>) -> El {
         open(app, &pressed, (!on).then_some(Opened::Tools), tx);
     });
     let button = if on { button.build(theme).fill(c.tint_2) } else { button.build(theme) };
-    let has_git = changed(app, id).0 > 0;
+    let has_git = !with_git && changed(app, id).0 > 0;
     let lines = || {
         let line = |tool: Tool| {
             let page = tool.lane.and_then(|lane| tabs::address(app, id, lane));

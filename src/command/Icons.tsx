@@ -4,15 +4,15 @@ import type { ReactNode } from 'react';
 import type { ApiProvider } from '../../shared/api-accounts.ts';
 import type { ModIcon } from '../../shared/mods.ts';
 import {
-  BadgeCheck, Split, Forward, TextQuote, AppWindow, Crown, Hand, Archive, ShieldCheck, ShieldOff, Eraser, FileDiff, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestDraft, GitPullRequestClosed, EyeOff, ArrowLeft, Check, ArrowRight,
+  BadgeCheck, Split, Forward, TextQuote, AppWindow, Crown, Hand, Archive, ShieldCheck, ShieldOff, Eraser, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestDraft, GitPullRequestClosed, EyeOff, ArrowLeft, Check, ArrowRight,
   Bell, BellOff, ChevronDown, ChevronUp, CircleStop, Download, Ellipsis, ExternalLink, File, Link, FileText, Image, Info, LayoutGrid, Maximize2, Minimize2, MessagesSquare, Monitor, Moon, Sun,
   Paperclip, Pause, Pencil, Palette, Play, Plus, Power, CircleDollarSign, Keyboard, NotebookPen, MessageSquareText, ChartColumn, Clock, Minus, Folder, FolderOpen,
   FolderPlus, FilePlus, Save, FileCode, FileBraces, FileImage, FileCog, FileLock, FileArchive, FilePlay, FileMusic, FileSpreadsheet, Copy, Languages, Activity, Webhook, TrendingUp, CalendarDays, Bot,
-  CornerDownLeft, ArrowUpDown, ScrollText, Gauge, Timer, Hourglass, Sparkles, ChevronLeft, ChevronRight, RotateCw, CopyPlus, Brain, Shrink, ListChecks, Workflow, Inbox, Search, Settings,
+  CornerDownLeft, Gauge, Timer, Hourglass, Sparkles, ChevronLeft, ChevronRight, RotateCw, CopyPlus, Brain, Shrink, ListChecks, Workflow, Inbox, Search, Settings,
   SlidersHorizontal, Layers, SkipForward, Smartphone, SquareTerminal, Star, Type, Tag, Trash2, User, Users, Volume2, RotateCcw, VolumeX, X, Zap, Globe, KeyRound, PictureInPicture2, Pin, PinOff,
   SquareArrowOutUpRight, House, RotateCwSquare, Camera, Tablet, SquareArrowDownLeft, CodeXml, Eye, FolderSearch, List, Puzzle, Coins, ChartLine, Heart, Rocket, Scale, FlaskConical, Columns2, Space, AtSign, ArrowUp, Square, CircleHelp, CircleX,
-  Wrench, WrenchOff, Plug, ListFilter, MousePointer2, LayoutDashboard, GripVertical, FastForward, Unplug, ServerOff, FileX, BookX, LightbulbOff, Laptop, Lock, LockOpen, Undo2, Redo2, Logs, LoaderCircle, Circle,
-  CircleCheck, CircleOff, Cloud, Cpu, Trophy, MessageCircle, SquareSlash, Mic, MicOff, CalendarCheck, ArchiveRestore, CircleUserRound, CornerUpLeft, TriangleAlert, ShieldQuestionMark, CircleDashed, LogIn, LogOut, Scan, CalendarClock, Server, MapPin, Contrast, ALargeSmall, Volume1, SquareStack, SunMoon, ScanText, Video, Triangle,
+  Wrench, Plug, ListFilter, MousePointer2, LayoutDashboard, GripVertical, FastForward, Lock, LockOpen, Undo2, Redo2, Logs, LoaderCircle, Circle,
+  CircleCheck, CircleOff, Cloud, Cpu, Trophy, MessageCircle, SquareSlash, Mic, MicOff, ArchiveRestore, CircleUserRound, CornerUpLeft, TriangleAlert, ShieldQuestionMark, CircleDashed, LogIn, LogOut, Scan, CalendarClock, Server, MapPin, Contrast, ALargeSmall, Volume1, SquareStack, SunMoon, ScanText, Video, Triangle,
   Bug, Database, Package, ChartPie, Target, Table, SquareKanban, Mail, Radio, SquareDashedMousePointer, Send, Ticket, Flag, Bookmark, AlarmClock, BookOpen, Briefcase, Building2, Lightbulb, Music, Headphones, Gamepad2, CreditCard, Wallet, Receipt, ShoppingCart, Store, Gift, Flame, Leaf, PawPrint, Coffee, Utensils, BicepsFlexed, GraduationCap, Car, Plane, Map as MapShape, Compass,
   PanelLeft, PanelLeftDashed, History, SquareMenu, type LucideIcon,
 } from 'lucide-react';
@@ -42,7 +42,6 @@ export const DashboardIcon = icon(LayoutDashboard);
 /** The corner that resizes a dashboard's tile. */
 export const GripIcon = icon(GripVertical);
 /** Each action of a session on its own in its thread, with its diff or what it gave back (Preferences.detailedActions). */
-export const DiffIcon = icon(FileDiff);
 export const ColumnsIcon = icon(Columns2);
 export const SpaceIcon = icon(Space);
 export const OverviewIcon = icon(SquareMenu);
@@ -116,13 +115,11 @@ export const TagIcon = icon(Tag);
 export const ShieldOffIcon = icon(ShieldOff);
 export const KeyIcon = icon(KeyRound);
 export const LockIcon = icon(Lock);
-export const LaptopIcon = icon(Laptop);
 export const UndoIcon = icon(Undo2);
 export const ForkIcon = icon(Split);
 export const ForwardIcon = icon(Forward);
 export const QuoteIcon = icon(TextQuote);
 /** a trigger that runs once, a deleted one put back */
-export const OnceIcon = icon(CalendarCheck);
 export const RestoreIcon = icon(ArchiveRestore);
 export const RedoIcon = icon(Redo2);
 /** Remote Control: the session reached from the phone or claude.ai. */
@@ -224,8 +221,6 @@ export const AgentLogoIcon = () => <Bot className="cp-icon" data-brand size={16}
 export const AutomatonIcon = icon(CalendarClock);
 export const WebhookIcon = icon(Webhook);
 export const EnterIcon = icon(CornerDownLeft);
-export const ArrowsIcon = icon(ArrowUpDown);
-export const ChangelogIcon = icon(ScrollText);
 export const LogsIcon = icon(Logs);
 export const GaugeIcon = icon(Gauge);
 export const TimerIcon = icon(Timer);
@@ -233,18 +228,11 @@ export const TimerIcon = icon(Timer);
 export const CacheIcon = icon(Hourglass);
 export const SparklesIcon = icon(Sparkles);
 export const PaletteIcon = icon(Palette);
-export const ThinkingIcon = icon(Brain);
 export const DuplicateIcon = icon(CopyPlus);
 export const CompactIcon = icon(Shrink);
 export const PlanIcon = icon(ListChecks);
 export const GuardIcon = icon(ShieldCheck);
 /** What a trigger's runs start without (shared/triggers.ts TriggerRestrict): plugins, MCP servers, CLAUDE.md files, skills, auto memory. */
-export const PluginOffIcon = icon(Unplug);
-export const ServerOffIcon = icon(ServerOff);
-export const InstructionsOffIcon = icon(FileX);
-export const SkillOffIcon = icon(LightbulbOff);
-export const ToolOffIcon = icon(WrenchOff);
-export const MemoryOffIcon = icon(BookX);
 export const InboxIcon = icon(Inbox);
 export const UnreadIcon = icon(CircleCheck);
 export const PeakIcon = icon(Zap);

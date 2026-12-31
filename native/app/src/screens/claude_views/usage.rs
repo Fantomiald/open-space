@@ -46,7 +46,7 @@ fn limit(key: String, of: &UsageLimit, now: f64, theme: &Theme) -> El {
     let reset = of.resets_at.filter(|at| *at != 0.0).map_or_else(|| quota.reset_unknown.to_owned(), |at| (quota.resets_at)(&reset_label(at, now)));
     let used = digits(text((t().common.percent)(js::round(of.percent))).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD).lh(21.0))).color(c.text);
     let title = text(name.clone()).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(19.5)).color(c.text).wrap().grow(1.0).min_w(0.0);
-    let bar = meter(&key, &name, (of.percent / 100.0) as f32, theme).h(8.0).radius(4.0).clip_rounded(4.0);
+    let bar = meter(&key, &name, (of.percent / 100.0) as f32, theme);
     col().w_full().gap(4.0).role("listitem").child(row().w_full().gap(12.0).items_baseline().child(title).child(used)).child(bar).child(note(reset, theme))
 }
 

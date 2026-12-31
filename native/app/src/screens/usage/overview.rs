@@ -16,6 +16,7 @@ use snowkite_core::words::t;
 
 use super::look::{Chart, Look, Rank, dot, medium};
 use super::{days, place_of};
+use crate::kit::sheet::Around;
 use crate::kit::{Button, Choice, Tone, digits, ring, segmented};
 use crate::theme::sizes;
 use crate::{Snowkite, icons};
@@ -127,7 +128,7 @@ fn spending(look: &Look, figures: &Figures, cx: &Cx<Snowkite>) -> El {
         Span::Last(days) => (if cost { words.cost } else { words.tokens }, (words.over)(&total, days as f64), (words.label)(what, days as f64)),
         _ => (if cost { words.cost_hourly } else { words.tokens_hourly }, (words.over_hours)(&total), (words.label_hours)(what)),
     };
-    let sub = text(format!("{over} · {}", (words.sessions)(figures.sessions as f64))).font(sizes::BODY).color(look.theme.colors.text).wrap();
+    let note = format!("{over} · {}", (words.sessions)(figures.sessions as f64));
     let metrics = vec![Choice::new("cost", words.metrics.cost), Choice::new("tokens", words.metrics.tokens)];
     let metrics = segmented("usage-metric", words.metric, metrics, Some(usize::from(!cost))).on_choose(|app: &mut Snowkite, at, _: &mut Tx| {
         app.usage.chosen.metric = if at == 0 { Metric::Cost } else { Metric::Tokens };
@@ -141,17 +142,19 @@ fn spending(look: &Look, figures: &Figures, cx: &Cx<Snowkite>) -> El {
         app.usage.chosen.column = None;
         app.usage.figures.take();
     });
-    let controls = row().flex_wrap().gap(8.0).child(metrics.build(look.theme)).child(periods.build(look.theme));
-    let head = row().w_full().flex_wrap().gap(12.0).items_start().justify_between().child(col().gap(2.0).child(look.eyebrow(title)).child(sub)).child(controls);
+    let controls = row().gap(8.0).child(metrics.build(look.theme)).child(periods.build(look.theme));
+    // in a narrow window they are over the chart
+    let (action, over_chart) = if look.phone { (None, Some(controls.w_full().flex_wrap())) } else { (Some(controls), None) };
+    let around = Around { note: Some(note), action, ..Around::default() };
     if summary.processed == 0 {
-        return look.card(title, [head, look.nothing()]);
+        return look.card_with(title, around, over_chart.into_iter().chain([look.nothing()]));
     }
     let hour = |at: f64| format::hour(look.locale, look.clock, &look.zone, at as i64);
     // the server cuts hours on UTC boundaries: in a half-hour time zone a column's label is off by those 30 minutes
     let hours = figures.hours.iter().map(|(at, spent)| ((words.hour_range)(&hour(*at), &hour(at + HOUR_MS)), hour(*at), spent));
     let days = figures.days.iter().map(|(day, spent)| (figures.name_of(day, look), days::short(day, look.locale), spent));
     let chart = Chart { key: "usage-chart", name: &name, label_width: 60.0 };
-    look.card(title, [head, look.legend(&figures.series), look.spent(chart, hours.chain(days).collect(), &figures.series, metric, cx)])
+    look.card_with(title, around, over_chart.into_iter().chain([look.legend(&figures.series), look.spent(chart, hours.chain(days).collect(), &figures.series, metric, cx)]))
 }
 
 fn totals(look: &Look, summary: &Summary) -> El {
@@ -165,14 +168,14 @@ fn totals(look: &Look, summary: &Summary) -> El {
         (words.savings, look.dollars(summary.savings)),
     ];
     let all = all.map(|(name, value)| col().gap(2.0).child(look.small(name.to_owned()).wrap()).child(digits(text(value).font(sizes::HEADING).color(c.text))));
-    look.card(words.title, [look.eyebrow(words.title), look.cells(all.into(), 120.0)])
+    look.card(words.title, [look.cells(all.into(), 144.0)])
 }
 
 fn parts(look: &Look, summary: &Summary) -> El {
     let words = &t().usage.parts;
     let c = &look.theme.colors;
     if summary.cost == 0.0 {
-        return look.card(words.title, [look.eyebrow(words.title), look.nothing()]);
+        return look.card(words.title, [look.nothing()]);
     }
     let spent = &summary.parts;
     let all = [
@@ -189,7 +192,7 @@ fn parts(look: &Look, summary: &Summary) -> El {
         let name = row().w_full().gap(8.0).items_center().child(dot(color)).child(look.small(name.to_owned()).truncate().shrink().min_w(0.0));
         col().gap(2.0).child(name).child(row().pl(16.0).gap(8.0).items_baseline().child(value).child(share))
     });
-    look.card(words.title, [look.eyebrow(words.title), bar, look.cells(legend.into(), 128.0)])
+    look.card(words.title, [bar, look.cells(legend.into(), 128.0)])
 }
 
 fn models(look: &Look, figures: &Figures) -> El {
@@ -207,7 +210,7 @@ fn models(look: &Look, figures: &Figures) -> El {
             share: (priced && whole > 0.0).then(|| percent(look.locale, spent.cost / whole)),
         }
     });
-    look.card(words.by_model, [look.eyebrow(words.by_model), look.ranking(words.by_model, rows.collect())])
+    look.card(words.by_model, [look.ranking(words.by_model, rows.collect())])
 }
 
 fn projects(look: &Look, figures: &Figures) -> El {
@@ -224,7 +227,7 @@ fn projects(look: &Look, figures: &Figures) -> El {
             share: None,
         }
     });
-    look.card(words.by_project, [look.eyebrow(words.by_project), look.ranking(words.by_project, rows.collect())])
+    look.card(words.by_project, [look.ranking(words.by_project, rows.collect())])
 }
 
 /// What the sessions run on other agents used in the period, when there were some.
@@ -243,9 +246,8 @@ fn agents(look: &Look, rows: &[AgentRow]) -> Option<El> {
         let price = one.cost_usd.map_or_else(|| words.no_cost.to_owned(), |cost| look.dollars(cost));
         look.ranked(at, look.title(title), detail.join(" · "), None, price, None)
     });
-    let what = text(words.what).font(sizes::BODY).color(look.theme.colors.text).wrap();
-    let head = col().w_full().gap(2.0).child(look.eyebrow(words.title)).child(what);
-    Some(look.card(words.title, [head, col().w_full().role("list").label(words.title).children(lines)]))
+    let around = Around { note: Some(words.what.to_owned()), ..Around::default() };
+    Some(look.card_with(words.title, around, [col().w_full().role("list").label(words.title).children(lines)]))
 }
 
 fn by_day(look: &Look, report: &CostReport, figures: &Figures) -> El {
@@ -265,7 +267,7 @@ fn by_day(look: &Look, report: &CostReport, figures: &Figures) -> El {
         let more = Button::new("usage-more", (words.more)(older as f64)).tone(Tone::Quiet);
         row().w_full().child(more.on_press(|app: &mut Snowkite, _: &mut Tx| app.usage.chosen.all_days = true).build(look.theme))
     });
-    look.card(words.by_day, [Some(look.eyebrow(words.by_day)), Some(list), more].into_iter().flatten())
+    look.card(words.by_day, [Some(list), more].into_iter().flatten())
 }
 
 fn day_line(look: &Look, figures: &Figures, at: usize, day: &str, spent: &Spent, open: bool) -> El {

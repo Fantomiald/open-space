@@ -18,7 +18,7 @@ use snowkite_core::words::t;
 
 pub(super) use self::notes::{check, note};
 use self::screen::{Seat, Spot};
-use crate::kit::icon_button;
+use crate::kit::{dot, icon_button};
 use crate::screens::composer::r#box as message_box;
 use crate::screens::shared::marks::can;
 use crate::screens::simulator::{app as app_bar, eyes, settings};
@@ -365,7 +365,7 @@ fn name_tag(app: &Snowkite, session: &str, id: &str, current: bool, drives: bool
     let state = here.map(|_| there.and_then(|there| words.app.get(there)).unwrap_or(words.none));
     let wrong = matches!(there, Some("failed" | "crashed"));
     let ink = if current { c.text } else { c.text_muted };
-    let dot = el().size(6.0, 6.0).shrink_by(0.0).radius(3.0).fill(if current { c.text } else { c.tint_4 });
+    let dot = dot(if current { c.text } else { c.tint_4 });
     let name = text(simulator.name.clone()).font(sizes::LABEL).color(ink).truncate();
     let said = state.map(|state| text(state).font(sizes::CAPTION).color(if wrong { c.error } else { c.text_muted }).truncate());
     let whole = [simulator.name.as_str(), simulator.version.as_str(), state.unwrap_or_default()].into_iter().filter(|words| !words.is_empty()).collect::<Vec<_>>().join(" · ");

@@ -7,8 +7,7 @@
 use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
 
-use rune::{Cursor, Cx, El, LiveRegion, Shadow, Span, TextEdit, TextStyle, Tx, col, el, rich, row, text};
-use rune_kit::headless;
+use rune::{Cx, El, LiveRegion, Shadow, Span, TextEdit, TextStyle, Tx, col, rich, row, text};
 use snowkite_core::protocol::{AccessState, ClientMessage, DeviceKind, DeviceVia, MachineLinking, MachineState, PairingState, Secret};
 use snowkite_core::rules::js;
 use snowkite_core::state::desk::{NewSessionDraft, ToastKind};
@@ -18,6 +17,7 @@ use super::devices::{access, status};
 use super::look::{Look, copyable_below};
 use super::{on_device, send};
 use crate::kit::qr::qr_code;
+use crate::kit::sheet::{self, Reached, way, way_mark, ways};
 use crate::kit::{Button, Dialog, Field, Tone, digits};
 use crate::screens::settings::main;
 use crate::theme::{Theme, sizes};
@@ -286,59 +286,35 @@ fn choice_key(goal: Goal) -> &'static str {
     }
 }
 
-/// One thing to choose: its tile, its name, what it is about.
-pub fn choice(key: &str, tile: El, title: &'static str, about: &str, off: bool, look: Look, press: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> El {
-    let c = &look.theme.colors;
-    let said = col().grow(1.0).min_w(0.0).gap(2.0).child(text(title).font(sizes::STRONG).color(c.text).wrap());
-    let said = said.child(text(about.to_owned()).font(sizes::SMALL.lh(sizes::TEXT_XS * 1.4)).color(c.text_muted).wrap()).a11y_hidden();
-    let body = row().key(key.to_owned()).w_full().padding(12.0).gap(14.0).items_center().radius(sizes::RADIUS_MD).focus_ring(2.0, -2.0, c.focus);
-    let body = if off { body.opacity(0.55) } else { body.hover_fill(c.tint_2).cursor(Cursor::Pointer) };
-    let body = body.child(tile).child(said).child(icons::sized(icons::chevron_right(), sizes::ICON_SM).color(c.text_muted));
-    headless::Button::new(body).label(title).description(about.to_owned()).disabled(off).on_press(press).build()
-}
-
 fn choices(app: &Snowkite, look: Look) -> El {
     let words = &t().settings.devices.goals;
     let c = &look.theme.colors;
     let one = |goal: Goal, icon: El, title: &'static str, about: &'static str| {
         let blocked = blocked(app, goal);
         let off = blocked.is_some();
-        let tile = el().size(36.0, 36.0).center().radius(sizes::RADIUS_MD).fill(c.node).border(1.0, c.tint_2).child(icons::sized(icon, sizes::ICON_LG).color(c.text_secondary));
-        choice(choice_key(goal), tile, title, &blocked.unwrap_or_else(|| about.to_owned()), off, look, move |app, tx| go(app, Some(goal), tx))
+        let mark = way_mark(icons::sized(icon, sizes::ICON_LG).color(c.text_secondary), look.theme);
+        let press = move |app: &mut Snowkite, tx: &mut Tx| go(app, Some(goal), tx);
+        way(choice_key(goal), mark, title, &blocked.unwrap_or_else(|| about.to_owned()), off, press, look.theme)
     };
-    col()
-        .key("link-goals")
-        .mx(-8.0)
-        .gap(2.0)
-        .child(one(Goal::Phone, icons::phone(), words.phone.title, words.phone.text))
-        .child(one(Goal::Drive, icons::machine(), words.drive.title, words.drive.text))
-        .child(one(Goal::Share, icons::desk(), words.share.title, words.share.text))
+    ways([
+        one(Goal::Phone, icons::phone(), words.phone.title, words.phone.text),
+        one(Goal::Drive, icons::machine(), words.drive.title, words.drive.text),
+        one(Goal::Share, icons::desk(), words.share.title, words.share.text),
+    ])
+    .key("link-goals")
 }
 
 /// The steps one under the other, on a line; only those under way have their content.
 pub fn steps(under_way: RangeInclusive<usize>, all: [(&str, Vec<El>); 3], look: Look) -> El {
-    let c = &look.theme.colors;
     let list = col().key("link-steps").w_full().pt(4.0).role("list");
     list.children(all.into_iter().enumerate().map(|(at, (title, inside))| {
         let number = at + 1;
-        let (done, current) = (number < *under_way.start(), under_way.contains(&number));
-        let figure = TextStyle::new(sizes::TEXT_XS, sizes::MEDIUM);
-        let circle = row().size(24.0, 24.0).center().radius(12.0).a11y_hidden();
-        let circle = if done {
-            circle.fill(c.reply.alpha(0.16)).child(icons::sized(icons::check(), sizes::ICON_XS).color(c.reply))
-        } else if current {
-            circle.fill(c.text).child(text(number.to_string()).font(figure).color(c.work))
-        } else {
-            circle.border(1.0, c.tint_4).child(text(number.to_string()).font(figure).color(c.text_muted))
+        let (reached, inside) = match number {
+            number if number < *under_way.start() => (Reached::Done, vec![]),
+            number if under_way.contains(&number) => (Reached::Now, inside),
+            _ => (Reached::Later, vec![]),
         };
-        let last = number == 3;
-        let line = (!last).then(|| el().pin(Some(12.0), Some(28.0), None, Some(4.0)).w(1.0).fill(c.tint_3));
-        let font = TextStyle::new(sizes::TEXT_SM, if current { sizes::SEMIBOLD } else { sizes::MEDIUM }).lh(sizes::TEXT_SM * 1.4);
-        let head = text(title.to_owned()).font(font).color(if current { c.text } else { c.text_muted }).wrap();
-        let body = col().grow(1.0).min_w(0.0).pt(3.0).pb(if last { 4.0 } else { 20.0 }).gap(10.0).items_start().child(head);
-        let step = row().key(format!("link-step-{number}")).w_full().gap(12.0).items_stretch().children(line).child(col().child(circle));
-        let step = step.child(if current { body.children(inside) } else { body }).role("listitem").label(title.to_owned());
-        if current { step.current(rune::Current::Step) } else { step }
+        sheet::step(number, title, reached, number == 3, inside, look.theme).key(format!("link-step-{number}")).label(title.to_owned())
     }))
 }
 
@@ -371,9 +347,7 @@ fn back(app: &Snowkite, look: Look) -> Option<El> {
         stop(app, tx);
         go(app, None, tx);
     };
-    let button = Button::new("link-back", t().settings.devices.back).icon(icons::back()).tone(Tone::Quiet).on_press(back).build(look.theme);
-    // alone on its left, where what goes on is on the right
-    (!on_device(app)).then(|| row().grow(1.0).child(button))
+    (!on_device(app)).then(|| sheet::back("link-back", t().settings.devices.back, back, look.theme))
 }
 
 /// "1:59".
@@ -423,7 +397,7 @@ fn offer(app: &Snowkite, goal: Goal, look: Look) -> (El, Vec<El>) {
                     app.links.open.link.link_shown = true;
                     tx.focus_when_shown("pairing-copy", false);
                 };
-                Button::new("pairing-link", words.show_link).small().on_press(show).build(look.theme)
+                Button::new("pairing-link", words.show_link).on_press(show).build(look.theme)
             });
             let said = col().grow(1.0).min_w(0.0).gap(10.0).items_start().child(look.small(words.scan)).children(left()).children(show);
             let scan = if look.narrow { col().items_start() } else { row().items_center() };
@@ -472,7 +446,7 @@ fn drive(app: &Snowkite, look: Look) -> (El, Vec<El>) {
     let now = if digits.is_some() { 3 } else { 2 };
     let problem = linking.and_then(|linking| linking.error.clone()).or_else(|| (open.waiting && linking.is_none()).then(|| words.stopped.to_owned()));
 
-    let field = Field::new("machine-address", words.address, &open.address).placeholder("https://name.ts.net/computer#…").disabled(running).tall();
+    let field = Field::new("machine-address", words.address, &open.address).placeholder("https://name.ts.net/computer#…").disabled(running);
     let field = field.on_edit(|app: &mut Snowkite| &mut app.links.open.link.address).on_submit(submit);
     let mut second = vec![field.build(look.theme)];
     second.extend(running.then(|| waits(words.reaching, look)));

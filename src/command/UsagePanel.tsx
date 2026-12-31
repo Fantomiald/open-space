@@ -12,6 +12,7 @@ import { BarChart, type Column } from './BarChart.tsx';
 import {
   ActivityIcon, CacheIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, CostIcon, FolderIcon, PeakIcon, RefreshIcon, TrendIcon, WeekIcon, GaugeIcon,
 } from './Icons.tsx';
+import { Group, GroupAction } from './Group.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { agentName } from '../state/agent-name.ts';
 
@@ -182,12 +183,8 @@ function Overview({ report }: { report: CostReport }) {
         {cacheTimer && rebuilds.count > 0 && <Tile icon={<CacheIcon />} label={words.rebuilds.label} value={formatDollars(rebuilds.usd)} hint={words.chart.over(words.rebuilds.count(rebuilds.count), 30)} />}
       </div>
 
-      <section className="cp-usage__card" aria-label={chartTitle}>
-        <header className="cp-usage__card-head">
-          <div>
-            <h4 className="cp-usage__eyebrow">{chartTitle}</h4>
-            <p className="cp-usage__sub">{`${hourly ? words.chart.overHours(total) : words.chart.over(total, period)} · ${words.chart.sessions(sessionsIn(report, period))}`}</p>
-          </div>
+      <Group title={chartTitle} note={`${hourly ? words.chart.overHours(total) : words.chart.over(total, period)} · ${words.chart.sessions(sessionsIn(report, period))}`}>
+        <GroupAction>
           <div className="cp-usage__controls">
             <div className="cp-segmented" data-size="small" role="radiogroup" aria-label={words.chart.metric}>
               {(['cost', 'tokens'] as const).map((id) => <button key={id} type="button" role="radio" aria-checked={metric === id} onClick={() => setMetric(id)}>{words.chart.metrics[id]}</button>)}
@@ -196,8 +193,8 @@ function Overview({ report }: { report: CostReport }) {
               {PERIODS.map((id) => <button key={id} type="button" role="radio" aria-checked={period === id} onClick={() => setPeriod(id)}>{id === '24h' ? words.chart.rangeHours : words.chart.ranges(id)}</button>)}
             </div>
           </div>
-        </header>
-        {empty ? <Nothing /> : (
+        </GroupAction>
+        <div className="cp-usage__inside">{empty ? <Nothing /> : (
           <>
             <Legend series={series} />
             <BarChart
@@ -206,18 +203,16 @@ function Overview({ report }: { report: CostReport }) {
               describe={(column) => <ColumnCard title={hourly ? hourRange(Number(column.key)) : dayName(column.key)} column={column} series={series} format={format} />}
             />
           </>
-        )}
-      </section>
+        )}</div>
+      </Group>
 
-      <section className="cp-usage__card" aria-label={words.totals.title}>
-        <h4 className="cp-usage__eyebrow">{words.totals.title}</h4>
+      <Group title={words.totals.title}><div className="cp-usage__inside">
         <dl className="cp-usage__totals">
           {figures.map(([id, value]) => <div key={id}><dt>{words.totals[id]}</dt><dd>{value}</dd></div>)}
         </dl>
-      </section>
+      </div></Group>
 
-      <section className="cp-usage__card" aria-label={words.parts.title}>
-        <h4 className="cp-usage__eyebrow">{words.parts.title}</h4>
+      <Group title={words.parts.title}><div className="cp-usage__inside">
         {summary.cost === 0 ? <Nothing /> : (
           <>
             <div className="cp-usage__parts" role="img" aria-label={words.parts.label}>
@@ -237,26 +232,23 @@ function Overview({ report }: { report: CostReport }) {
             </ul>
           </>
         )}
-      </section>
+      </div></Group>
 
       <div className="cp-usage__split">
-        <section className="cp-usage__card" aria-label={words.byModel}>
-          <h4 className="cp-usage__eyebrow">{words.byModel}</h4>
+        <Group title={words.byModel}><div className="cp-usage__inside">
           <Ranking rows={models.map((entry) => ({
             key: entry.model, slot: slotKey(series, entry.model), title: modelName(entry.model), detail: detail(entry.tokens), cost: entry.cost, unpriced: !isPriced(entry.model),
             share: isPriced(entry.model) && summary.cost > 0 ? formatPercent(entry.cost / summary.cost) : undefined,
           }))} />
-        </section>
-        <section className="cp-usage__card" aria-label={words.byProject}>
-          <h4 className="cp-usage__eyebrow">{words.byProject}</h4>
+        </div></Group>
+        <Group title={words.byProject}><div className="cp-usage__inside">
           <Ranking rows={projects.map((entry) => ({ key: entry.project, title: <><FolderIcon /><span title={homeRelative(entry.project)}>{entry.project ? folderName(entry.project) : words.noProject}</span></>, detail: words.tokensShort(formatTokens(totalTokens(entry.tokens))), cost: entry.cost }))} />
-        </section>
+        </div></Group>
       </div>
 
       <AgentBlock report={report} period={period} />
 
-      <section className="cp-usage__card" aria-label={words.byDay}>
-        <h4 className="cp-usage__eyebrow">{words.byDay}</h4>
+      <Group title={words.byDay}><div className="cp-usage__inside">
         <ul className="cp-usage__days">
           {listed.map(({ day, values }) => {
             const entries = Object.entries(values).sort((a, b) => b[1].cost - a[1].cost) as [string, Spending][];
@@ -288,7 +280,7 @@ function Overview({ report }: { report: CostReport }) {
           })}
         </ul>
         {!allDays && recent.length > DAYS_SHOWN && <button type="button" className="cp-button cp-usage__more" data-variant="quiet" onClick={() => setAllDays(true)}>{words.more(recent.length - DAYS_SHOWN)}</button>}
-      </section>
+      </div></Group>
     </>
   );
 }
@@ -300,8 +292,7 @@ function AgentBlock({ report, period }: { report: CostReport; period: Period }) 
   const rows = useMemo(() => agentUsageIn(report, period), [report, period]);
   if (rows.length === 0) return null;
   return (
-    <section className="cp-usage__card" aria-label={words.title}>
-      <h4 className="cp-usage__eyebrow">{words.title}</h4>
+    <Group title={words.title}><div className="cp-usage__inside">
       <p className="cp-usage__sub">{words.what}</p>
       <ul className="cp-usage__ranking" data-plain="">
         {rows.map((row) => (
@@ -314,7 +305,7 @@ function AgentBlock({ report, period }: { report: CostReport; period: Period }) 
           </li>
         ))}
       </ul>
-    </section>
+    </div></Group>
   );
 }
 
@@ -352,20 +343,17 @@ function WeekRewind({ report }: { report: CostReport }) {
       {rewind.minutes === 0 && rewind.cost === 0 ? <EmptyState icon={<GaugeIcon />} title={t.common.empty.quietWeek.title} text={t.common.empty.quietWeek.text} /> : (
         <>
           <div className="cp-usage__split">
-            <section className="cp-usage__card" aria-label={words.sessionsByDay}>
-              <h4 className="cp-usage__eyebrow">{words.sessionsByDay}</h4>
+            <Group title={words.sessionsByDay}><div className="cp-usage__inside">
               <BarChart columns={sessionColumns} slots={['neutral']} format={(value) => String(Math.round(value))} label={words.sessionsByDay} labelWidth={32}
                 describe={(column) => <><strong>{weekdayOf(column.key, 'long')}</strong><span className="cp-chart__card-line">{words.sessions}<b>{column.values.neutral}</b></span></>} />
-            </section>
-            <section className="cp-usage__card" aria-label={words.costByDay}>
-              <h4 className="cp-usage__eyebrow">{words.costByDay}</h4>
+            </div></Group>
+            <Group title={words.costByDay}><div className="cp-usage__inside">
               <BarChart columns={costColumns} slots={slotsOf(series)} format={(value) => formatDollars(value, true)} label={words.costByDay} labelWidth={32}
                 describe={(column) => <ColumnCard title={weekdayOf(column.key, 'long')} column={column} series={series} format={(value) => formatDollars(value)} />} />
-            </section>
+            </div></Group>
           </div>
           <div className="cp-usage__split">
-            <section className="cp-usage__card" aria-label={words.heatmap}>
-              <h4 className="cp-usage__eyebrow">{words.heatmap}</h4>
+            <Group title={words.heatmap}><div className="cp-usage__inside">
               <div className="cp-heatmap" role="img" aria-label={words.heatmapLabel} onMouseLeave={() => setCell(null)}>
                 <span />
                 {HOURS.map((hour) => <span key={hour} className="cp-heatmap__hour">{hour % 3 === 0 ? hour : ''}</span>)}
@@ -384,11 +372,10 @@ function WeekRewind({ report }: { report: CostReport }) {
               <p className="cp-usage__caption" aria-live="polite">
                 {cell ? `${weekdayOf(rewind.days[cell.day], 'long')} ${words.hours(cell.hour, cell.hour + 1)} : ${formatMinutes(rewind.heatmap[cell.day][cell.hour])}` : ' '}
               </p>
-            </section>
-            <section className="cp-usage__card" aria-label={words.models}>
-              <h4 className="cp-usage__eyebrow">{words.models}</h4>
+            </div></Group>
+            <Group title={words.models}><div className="cp-usage__inside">
               <Ranking rows={rewind.models.map((entry) => ({ key: entry.model, slot: slotKey(series, entry.model), title: modelName(entry.model), detail: `${t.usage.turns(entry.turns)} · ${t.usage.tokensShort(formatTokens(totalTokens(entry.tokens)))}`, cost: entry.cost, unpriced: !isPriced(entry.model) }))} />
-            </section>
+            </div></Group>
           </div>
         </>
       )}

@@ -602,6 +602,6 @@ fn a_narrow_window_has_the_parts_over_the_form_and_no_preview() {
         let of = |key: &str| page.rt.elements().into_iter().find(|one| one.key.as_deref() == Some(key)).expect("drawn").rect;
         let ([_, steps, ..], [x, form, w, _]) = (of("auto-steps"), of("auto-form"));
         assert!(x + w <= width, "{width}");
-        assert_eq!(steps < form - 60.0, width < 960.0, "{width}: {steps} and {form}");
+        assert_eq!(steps < form - 40.0, width < 960.0, "{width}: {steps} and {form}");
     }
 }

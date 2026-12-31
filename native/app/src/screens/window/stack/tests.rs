@@ -9,6 +9,7 @@ use snowkite_core::protocol;
 use snowkite_core::state::desk::PanelView;
 use snowkite_core::state::layout::Rect;
 use snowkite_core::state::layout::docking::mod_slot;
+use snowkite_core::state::layout::out::MOD_HEAD;
 use snowkite_core::words::t;
 
 use super::{Stack, title_bar};
@@ -128,14 +129,27 @@ fn free(rt: &Window, id: &str) -> Option<Rect> {
 }
 
 #[test]
-fn the_windows_fill_the_stack_with_a_gap_between_them() {
+fn the_windows_fill_the_stack_with_a_hairline_between_them() {
     let rt = window(&["a", "b", "c"]);
     assert_eq!(columns(&rt), [["c"], ["b"], ["a"]]);
     let stack = rect(&rt, "stack");
     let [c, b, a] = ["slot-c", "slot-b", "slot-a"].map(|key| rect(&rt, key));
     assert!((c[0] - stack[0]).abs() < 1.0 && (a[0] + a[2] - stack[0] - stack[2]).abs() < 1.0, "{stack:?} {c:?} {a:?}");
-    assert!((b[0] - c[0] - c[2] - 8.0).abs() <= 1.0 && (a[0] - b[0] - b[2] - 8.0).abs() <= 1.0, "{c:?} {b:?} {a:?}");
+    assert!((b[0] - c[0] - c[2] - 1.0).abs() < 1.0 && (a[0] - b[0] - b[2] - 1.0).abs() < 1.0, "{c:?} {b:?} {a:?}");
     assert!([a, b, c].iter().all(|slot| (slot[3] - stack[3]).abs() < 1.0));
+}
+
+#[test]
+fn the_windows_of_the_grid_share_one_frame() {
+    let mut rt = window(&["a", "b", "c"]);
+    let of = |rt: &Window, id: &str| super::joint(&rt.state, id).map(|joint| (joint.sides, joint.corners.map(|corner| corner > 0.0)));
+    // from the left: c, b, a
+    assert_eq!(of(&rt, "c"), Some(([1.0, 0.0, 1.0, 1.0], [true, false, false, true])));
+    assert_eq!(of(&rt, "b"), Some(([1.0, 0.0, 1.0, 0.0], [false; 4])));
+    assert_eq!(of(&rt, "a"), Some(([1.0, 1.0, 1.0, 0.0], [false, true, true, false])));
+    let [x, y, w, h] = rect(&rt, "slot-b");
+    take(&mut rt, "b", (x + w / 2.0, y + h / 2.0 + 30.0));
+    assert_eq!(of(&rt, "b"), None, "carried, it is a card of its own");
 }
 
 #[test]
@@ -155,7 +169,7 @@ fn a_window_is_carried_from_slot_to_slot() {
     carry(&mut rt, "b", (x + w / 2.0, y + 10.0));
     assert_eq!(columns(&rt), [["b", "a"]]);
     let ([bx, by, _, bh], [ax, ay, ..]) = (rect(&rt, "slot-b"), rect(&rt, "slot-a"));
-    assert!((ax - bx).abs() < 1.0 && (ay - by - bh - 8.0).abs() <= 1.0);
+    assert!((ax - bx).abs() < 1.0 && (ay - by - bh - 1.0).abs() < 1.0);
 }
 
 #[test]
@@ -548,7 +562,7 @@ fn a_mod_docked_is_carried_and_its_page_stays_loaded() {
     assert_eq!(columns(&rt), [["b"], ["a"]]);
     let kept = rt.state.state.desk.kept("mod-placement:demo").expect("its place");
     assert!((kept["left"].as_f64().unwrap() - (to.0 - 50.0)).abs() <= 9.0, "{kept}");
-    assert_eq!(kept["size"]["height"].as_f64().unwrap(), at.height - 51.0);
+    assert_eq!(kept["size"]["height"].as_f64().unwrap(), at.height - MOD_HEAD);
     assert_eq!((rt.state.state.layout.placed(), rt.state.state.layout.slots().len()), (1, 0));
     assert_eq!(rt.native_views()[0].view_id, page, "never loaded again");
 }

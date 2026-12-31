@@ -10,7 +10,7 @@ use snowkite_core::words::t;
 use super::{Picking, act, current, devices_of, follow, name_of, notes};
 use crate::kit::frames::{empty, view_bar};
 use crate::kit::shown::skeleton_rows;
-use crate::kit::{Button, Choice, Field, icon_button, segmented};
+use crate::kit::{Button, Choice, Field, dot, icon_button, segmented};
 use crate::screens::decoration::ground::empty_in_halo;
 use crate::theme::sizes;
 use crate::{Snowkite, icons};
@@ -86,7 +86,7 @@ pub(super) fn view(app: &Snowkite, session: &str, beside: bool, cx: &mut Cx<Snow
     });
     let search = Field::new(SEARCH, words.search, &open.query)
         .placeholder(words.search)
-        .icon(icons::search())
+        .search()
         .on_edit(move |app: &mut Snowkite| &mut app.simulator.panels.entry(typed.clone()).or_default().query);
     let mut all = col().key("simulator-picker").w_full().grow(1.0).min_h(0.0);
     all = all.child(view_bar([back.build(theme), row().grow(1.0).min_w(0.0).child(search.build(theme))], theme));
@@ -174,7 +174,7 @@ fn device_row(app: &Snowkite, session: &str, beside: bool, device: &SimulatorDev
     let version = on.then(|| text(device.version.clone()).font(sizes::CAPTION).color(c.text_muted).nowrap());
     let name = text(device.name.clone()).key("words").font(sizes::SMALL).color(c.text).truncate().shrink();
     let name = row().grow(1.0).min_w(0.0).gap(6.0).items_center().opacity(faint).child(name).children(version);
-    let dot = (device.booted || holder.is_some()).then(|| el().size(6.0, 6.0).shrink_by(0.0).radius(3.0).fill(c.text_muted));
+    let dot = (device.booted || holder.is_some()).then(|| dot(c.text_muted));
     let said = text(state.clone()).font(sizes::CAPTION).color(c.text_muted).truncate().shrink();
     let said = row().max_w_frac(0.5).gap(6.0).items_center().children(dot).child(said).help_when_truncated(state.clone());
     let mut body = row().key(key.clone()).grow(1.0).min_w(0.0).min_h(36.0).px(10.0).gap(10.0).items_center().radius(sizes::RADIUS_SM);
@@ -195,7 +195,7 @@ fn device_row(app: &Snowkite, session: &str, beside: bool, device: &SimulatorDev
     // a device of another session is left to it: an empty copy of it starts here
     let copies = (taken && device.platform.is_none()).then(|| {
         let (of, copied) = (session.to_owned(), device.clone());
-        let copy = Button::new(format!("{key}-copy"), words.copy).small().icon(icons::copy()).help(format!("{}: {}", words.copy, device.name));
+        let copy = Button::new(format!("{key}-copy"), words.copy).icon(icons::copy()).help(format!("{}: {}", words.copy, device.name));
         copy.on_press(move |app: &mut Snowkite, tx: &mut Tx| pick(app, &of, &copied, true, tx)).build(theme)
     });
     let lacking = device.broken.as_ref().map(|broken| {

@@ -11,7 +11,7 @@ use snowkite_core::words::t;
 use super::{Page, change, studio};
 use crate::icons::fibre::fibre;
 use crate::kit::tiles::{self, Beside};
-use crate::kit::{Tile, icon_button};
+use crate::kit::{Create, Tile, icon_button};
 use crate::screens::decoration::ground::picture_field;
 use crate::screens::mods::windows::preview;
 use crate::screens::shared::marks::can;
@@ -31,6 +31,12 @@ pub fn pressed(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     if ui.settings_open && ui.studio.is_none() && app.state.mods().iter().any(|of| of.id == id && of.banner && !of.draft) {
         change(app, tx, |now| now.banner_mod = Some(id.to_owned()));
     }
+}
+
+/// What makes one of the user's, at the right of the title.
+pub fn new_button(page: &Page) -> Option<El> {
+    let there = page.now.aquarium == Some(true) && can(&page.app.state.store, "createMod", None);
+    there.then(|| Create::new("banner-new", t().settings.banner_studio.create).on_press(|app: &mut Snowkite, tx: &mut Tx| studio::open(app, Some(Studio::Ask), tx), page.theme))
 }
 
 pub fn view(page: &Page, cx: &mut Cx<Snowkite>) -> El {
@@ -88,9 +94,6 @@ pub fn view(page: &Page, cx: &mut Cx<Snowkite>) -> El {
         let light = working.then(|| fibre(&LIGHT.map(|(at, alpha)| (at, c.text.alpha(alpha))), 1.0, sizes::RADIUS_MD, 3.2));
         let tile = Tile::new(key, name, size).help(of.making.as_ref().map(|making| making.request.clone())).picture(dots.into_iter().chain(light));
         group = group.child(tile.button(theme).on_press(opens(Studio::On(of.id.clone()))).build());
-    }
-    if can(&page.app.state.store, "createMod", None) {
-        group = group.child(Tile::new("banner-new", studio.create, size).icon(icons::plus(), theme).button(theme).on_press(opens(Studio::Ask)).build());
     }
     let pencils = mods.iter().enumerate().filter(|_| edits).map(|(rank, of)| {
         let pencil = icon_button(format!("banner-edit-{}", of.id), (studio.edit)(&of.name), icons::pencil()).small().on_press(opens(Studio::On(of.id.clone())));

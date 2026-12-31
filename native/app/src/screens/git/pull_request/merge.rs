@@ -106,7 +106,7 @@ pub fn merge(app: &Snowkite, id: &str, url: &str, _: &mut Cx<Snowkite>) -> El {
     if rebases {
         return quiet(words.keeps_messages, theme).wrap().w_full();
     }
-    let title = field(app, "pr-merge-title", words.subject, &of_title, &first_title, TITLE).placeholder(words.subject).tall();
+    let title = field(app, "pr-merge-title", words.subject, &of_title, &first_title, TITLE).placeholder(words.subject);
     let body = field(app, "pr-merge-body", words.message, &of_body, &first_body, usize::MAX).placeholder(words.message).rows(3, 12);
     col().w_full().gap(sizes::SPACE_2).child(title.build(theme)).child(body.build(theme))
 }

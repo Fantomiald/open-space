@@ -20,6 +20,7 @@ export const automata = {
     },
   },
 
+  sections: { unsorted: 'Non rangé', removeTitle: 'Son contenu reste dans la liste, sans section' },
   board: {
     views: { list: 'Automates', history: 'Historique' },
     summary: { active: (count: number) => `${count} actif${count > 1 ? 's' : ''}`, live: (count: number) => `${count} en cours`, next: 'prochain départ' },

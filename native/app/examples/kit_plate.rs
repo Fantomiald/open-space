@@ -41,7 +41,7 @@ mod plate {
     use snowkite_rune::icons;
     use snowkite_rune::kit::autosave::Status;
     use snowkite_rune::kit::chart::{Bar, BarChart};
-    use snowkite_rune::kit::frames::{PanelFrame, card, empty};
+    use snowkite_rune::kit::frames::{PanelFrame, block, empty};
     use snowkite_rune::kit::qr::qr_code;
     use snowkite_rune::kit::shown::{badge, copy_button, copyable, count, kbd, meter, progress, save_note, scrolling_name, skeleton_rows};
     use snowkite_rune::kit::{Button, Choice, Copied, Dialog, Field, NumberField, Opt, Popover, Slider, Tone, Typed, dress, icon_button, over, segmented, select, switch};
@@ -72,7 +72,7 @@ mod plate {
         let t = &plate.theme;
         dress(t, cx);
         let mut layer = vec![];
-        let part = |title: &str, body: Vec<El>| card(t).padding(14.0).gap(10.0).child(text(title.to_owned()).font(sizes::STRONG).color(t.colors.text)).children(body);
+        let part = |title: &str, body: Vec<El>| block(t).padding(14.0).gap(10.0).child(text(title.to_owned()).font(sizes::STRONG).color(t.colors.text)).children(body);
         let left = col().w(440.0).gap(8.0).children([part("Buttons", buttons(t)), part("Choices", choices(t)), part("Fields", fields(plate, &mut layer))]);
         let middle = col().w(440.0).gap(8.0).children([part("Marks", marks(plate, cx)), part("Chart", vec![chart(t, cx)])]);
         let right = col().grow(1.0).min_w(0.0).gap(8.0).children([part("Frames", frames(t)), part("Loading, empty, code", waiting(t))]);
@@ -149,7 +149,7 @@ mod plate {
                 Field::new("empty", "Recherche", &plate.empty).placeholder("Rechercher").icon(icons::search()).build(t),
             ]),
             line_of(vec![
-                Field::new("tall", "Dossier", &plate.name).tall().code().build(t),
+                Field::new("tall", "Dossier", &plate.name).code().build(t),
                 Field::new("name-off", "Prénom", &plate.name).disabled(true).build(t),
                 NumberField::new("limit", "Sessions", &plate.typed, None, 1..=40, 12).build(t),
             ]),
@@ -225,7 +225,7 @@ mod plate {
             .w_full();
         Dialog::new("sure", "Supprimer « Refaire la page des réglages » ?")
             .child(words)
-            .child(Field::new("why", "Pourquoi", &plate.empty).tall().placeholder("Pourquoi (facultatif)").on_edit(|plate: &mut Plate| &mut plate.empty).build(t))
+            .child(Field::new("why", "Pourquoi", &plate.empty).placeholder("Pourquoi (facultatif)").on_edit(|plate: &mut Plate| &mut plate.empty).build(t))
             .actions([Button::new("no", "Annuler").build(t), Button::new("yes", "Supprimer").tone(Tone::Danger).build(t)])
             .on_close(|_: &mut Plate, _| {})
             .build(t, cx.window_size())

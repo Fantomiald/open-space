@@ -2,7 +2,6 @@
 
 use rune::{Cursor, El, Key, KeyEvent, LiveRegion, ScrollSpec, TextEdit, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
-use rune_kit::headless::text_field::TextField;
 use snowkite_core::protocol::{RuleAction, RuleActionKind, RuleCondition, RulePrState, RulePrTarget, RuleRunState, RuleTextField, TagRule, TagRules};
 use snowkite_core::rules::js;
 use snowkite_core::rules::list_sections::MAX_SECTION_NAME;
@@ -10,11 +9,12 @@ use snowkite_core::rules::tag_rules::{MAX_RULE_TEXT, RULE_ACTION_KINDS, RULE_PR_
 use snowkite_core::rules::tags::MAX_TAG;
 use snowkite_core::words::t;
 
-use super::rules::{Page, keep, tick, title_of};
+use super::rules::{Page, keep, title_of};
 use super::sentence::sentence;
 use super::{Subject, cut, last_part, relative, seen};
-use crate::kit::frames::line;
-use crate::kit::{Button, Field, Opt, Tone, digits, icon_button};
+use crate::kit::frames::{empty, line};
+use crate::kit::sheet::BLOCK_SIDE;
+use crate::kit::{Button, Field, Opt, Tone, digits, icon_button, tick};
 use crate::screens::rail::saved_tags;
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
@@ -178,15 +178,22 @@ fn typed(at: usize, of: Of) -> impl for<'a> Fn(&'a mut Snowkite) -> &'a mut Text
     }
 }
 
-/// The card of what is being written.
-pub fn frame(theme: &Theme) -> El {
-    let c = &theme.colors;
-    col().w_full().mt(10.0).mb(6.0).radius(sizes::RADIUS_LG).fill(c.node).border(1.0, c.tint_3)
+/// Over and under what a block of the settings holds.
+const BLOCK_TOP: f32 = 14.0;
+
+/// What is being written, from side to side of its block: `top`, the first thing in it.
+pub fn frame(page: &Page, top: bool) -> El {
+    let frame = col().mx(-BLOCK_SIDE);
+    if top && page.kept.rules.status.is_none() && page.kept.rules.rules.is_empty() {
+        return frame.my(-BLOCK_TOP);
+    }
+    let frame = frame.border_sides([if top { 0.0 } else { 1.0 }, 0.0, 1.0, 0.0], page.theme.colors.tint_2);
+    if top { frame.mt(-BLOCK_TOP) } else { frame.mt(-1.0) }
 }
 
 pub fn head(title: &str, actions: Vec<El>, theme: &Theme) -> El {
-    let title = text(title.to_owned()).font(TextStyle::new(sizes::TEXT_MD, sizes::MEDIUM)).color(theme.colors.text).truncate().grow(1.0).min_w(0.0).role("heading");
-    row().w_full().min_h(48.0).pl(16.0).pr(10.0).py(8.0).gap(8.0).items_center().child(title).children(actions)
+    let title = text(title.to_owned()).font(sizes::STRONG).color(theme.colors.text).truncate().grow(1.0).min_w(0.0).role("heading");
+    row().w_full().min_h(48.0).px(16.0).py(8.0).gap(8.0).items_center().child(title).children(actions)
 }
 
 fn repos(page: &Page, at: usize, condition: &Condition, chosen: &[String]) -> El {
@@ -201,7 +208,8 @@ fn repos(page: &Page, at: usize, condition: &Condition, chosen: &[String]) -> El
         let label = [Some(relative(path)), note.clone(), count.map(|count| count.to_string())].into_iter().flatten().collect::<Vec<_>>().join(" ");
         let note = note.map(|note| page.small(note).truncate().shrink());
         let count = count.map(|count| digits(page.small(count.to_string())));
-        let body = row().key(format!("rule-repo-{at}-{path}")).w_full().h(30.0).pl(if parent { 8.0 } else { 30.0 }).pr(8.0).gap(8.0).items_center().radius(sizes::RADIUS_SM);
+        let body =
+            row().key(format!("rule-repo-{at}-{path}")).w_full().h(sizes::HEIGHT).pl(if parent { 8.0 } else { 30.0 }).pr(8.0).gap(8.0).items_center().radius(sizes::RADIUS_SM);
         let body = body.hover_fill(c.tint_2).cursor(Cursor::Pointer).child(tick(on, covered, theme));
         let body = body.child(row().grow(1.0).min_w(0.0).gap(6.0).items_center().child(name.truncate().shrink()).children(note)).children(count);
         let button = headless::Button::new(body.focus_ring(2.0, -2.0, c.focus)).label(label).on_press(move |app: &mut Snowkite, _: &mut Tx| {
@@ -249,16 +257,10 @@ fn repos(page: &Page, at: usize, condition: &Condition, chosen: &[String]) -> El
     }
     if list.is_empty() {
         let (title, hint) = if folders.is_empty() { (words.no_repo, words.no_repo_hint) } else { (words.no_match, words.no_match_hint) };
-        list.push(nothing(title, hint, 16.0, None, theme));
+        list.push(nothing(title, hint, theme));
     }
-    let search = TextField::input(&condition.filter, sizes::BODY)
-        .key(format!("rule-repo-{at}-filter"))
-        .label(words.repo_filter)
-        .placeholder(words.repo_filter, c.text_faint)
-        .on_edit(typed(at, |condition| &mut condition.filter))
-        .on_key(escape);
-    let search = search.build().color(c.text).no_focus_ring().grow(1.0).min_w(0.0);
-    let search = row().w_full().h(34.0).px(10.0).gap(8.0).items_center().child(icons::sized(icons::search(), sizes::ICON_SM).color(c.text_muted)).child(search);
+    let search = Field::new(format!("rule-repo-{at}-filter"), words.repo_filter, &condition.filter).placeholder(words.repo_filter).search().bare();
+    let search = search.on_edit(typed(at, |condition| &mut condition.filter)).on_key(escape).build(theme);
     let add = move |app: &mut Snowkite, _: &mut Tx| {
         set(app, at, |condition| {
             let path = js::trim(&condition.other.text).to_owned();
@@ -274,19 +276,18 @@ fn repos(page: &Page, at: usize, condition: &Condition, chosen: &[String]) -> El
     let other = Field::new(format!("rule-repo-{at}-other"), words.repo_other, &condition.other).placeholder(words.repo_other).code();
     let other = other.on_edit(typed(at, |condition| &mut condition.other)).on_submit(add).on_key(escape).build(theme);
     let add = Button::new(format!("rule-repo-{at}-add"), words.add).disabled(js::trim(&condition.other.text).is_empty()).on_press(add).build(theme);
-    let other = row().w_full().px(8.0).pt(6.0).pb(8.0).gap(6.0).items_center().child(row().grow(1.0).min_w(0.0).child(other)).child(add);
+    let other = row().w_full().gap(8.0).items_center().child(row().grow(1.0).min_w(0.0).child(other)).child(add);
     let list = col().key(format!("rule-repo-{at}-list")).w_full().max_h(200.0).padding(4.0).scroll(ScrollSpec::default()).children(list);
-    let body = crate::kit::field_focus(col().w_full().radius(sizes::RADIUS_MD).fill(c.work).border(1.0, c.line), c.accent);
-    body.child(search).child(line(theme)).child(list).child(line(theme)).child(other)
+    let body = crate::kit::field_focus(col().w_full().radius(sizes::RADIUS_MD).fill(c.field).border(1.0, c.line), c.accent);
+    col().w_full().gap(8.0).child(body.child(search).child(line(theme)).child(list)).child(other)
 }
 
-/// Nothing to show, and why.
-fn nothing(title: &str, hint: &str, room: f32, icon: Option<El>, theme: &Theme) -> El {
+/// Nothing in a list, and why.
+fn nothing(title: &str, hint: &str, theme: &Theme) -> El {
     let c = &theme.colors;
     let centered = |words: &str| text(words.to_owned()).wrap().align(rune::Align::Center);
     let title = centered(title).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(sizes::TEXT_SM * sizes::LEADING)).color(c.text_secondary);
-    let icon = icon.map(|icon| icons::sized(icon, sizes::ICON_LG).color(c.text_muted));
-    col().w_full().px(10.0).py(room).gap(4.0).items_center().children(icon).child(title).child(centered(hint).font(sizes::SMALL).color(c.text_muted))
+    col().w_full().px(10.0).py(16.0).gap(4.0).items_center().child(title).child(centered(hint).font(sizes::SMALL).color(c.text_muted))
 }
 
 fn condition(page: &mut Page, at: usize, condition: &Condition, alone: bool) -> El {
@@ -359,9 +360,9 @@ fn condition(page: &mut Page, at: usize, condition: &Condition, alone: bool) -> 
                 }
             });
         };
-        icon_button(format!("rule-when-{at}-remove"), words.remove_condition, icons::close()).small().on_press(remove).build(theme)
+        icon_button(format!("rule-when-{at}-remove"), words.remove_condition, icons::remove()).on_press(remove).build(theme)
     });
-    let body = col().key(format!("rule-condition-{at}")).w_full().padding(10.0).gap(8.0).radius(sizes::RADIUS_MD).fill(c.field).border(1.0, c.line);
+    let body = col().key(format!("rule-condition-{at}")).w_full().gap(8.0);
     body.child(row().w_full().gap(8.0).items_start().child(said).children(remove)).children(under)
 }
 
@@ -484,7 +485,7 @@ fn action(page: &mut Page, at: usize, action: &RuleAction, naming: Option<&TextE
                 }
             });
         };
-        icon_button(format!("rule-then-{at}-remove"), words.remove_action, icons::close()).small().on_press(remove).build(theme)
+        icon_button(format!("rule-then-{at}-remove"), words.remove_action, icons::remove()).on_press(remove).build(theme)
     });
     let cell = |child: El| row().w_full().min_w(0.0).child(child);
     let both = if page.phone {
@@ -537,12 +538,12 @@ fn preview(page: &Page, editing: &Editing) -> El {
     }
     let by_repo = when.iter().any(|condition| matches!(condition, RuleCondition::Repo { .. }));
     let waiting = if by_repo { page.subjects.iter().filter(|subject| subject.rule.repo.is_none()).count() } else { 0 };
-    let count = digits(text(touched.len().to_string()).font(TextStyle::new(sizes::TEXT_XL, sizes::SEMIBOLD).tracking(-0.4))).color(c.text);
-    let head = text((words.touched)(touched.len() as f64)).font(sizes::LABEL).color(c.text_muted).wrap().shrink();
+    let count = digits(text(touched.len().to_string()).font(sizes::STRONG)).color(c.text);
+    let head = text((words.touched)(touched.len() as f64)).font(sizes::SMALL).color(c.text_muted).wrap().shrink();
     let head = row().w_full().gap(6.0).items_baseline().child(count).child(head);
-    let mut body = col().key("rule-try").min_w(0.0).padding(14.0).gap(10.0).live_region(LiveRegion::Polite).child(head);
+    let mut body = col().key("rule-try").min_w(0.0).padding(16.0).gap(10.0).live_region(LiveRegion::Polite).child(head);
     if touched.is_empty() && above.is_empty() && manual.is_empty() {
-        body = body.child(nothing(words.none, words.none_hint, 28.0, Some(icons::search()), theme));
+        body = body.child(col().w_full().py(12.0).child(empty(icons::search(), words.none, Some(words.none_hint), theme)));
     } else {
         let mut list = col().w_full().gap(2.0).children(touched.iter().take(TOUCHED).map(|subject| session(page, subject, false)));
         if touched.len() > TOUCHED {
@@ -559,17 +560,14 @@ fn preview(page: &Page, editing: &Editing) -> El {
     body.children((waiting > 0).then(|| page.small((words.waiting)(waiting as f64)).wrap()))
 }
 
-pub fn editor(page: &mut Page, editing: &Editing, title: &str, saves: &str) -> El {
+pub fn editor(page: &mut Page, editing: &Editing, title: &str, saves: &str, top: bool) -> El {
     let theme = page.theme;
     let c = &theme.colors;
     let words = &t().settings.rules;
-    let cancel = Button::new("rule-cancel", words.cancel).tone(Tone::Quiet).on_press(close).build(theme);
+    let cancel = Button::new("rule-cancel", words.cancel).on_press(close).build(theme);
     let done = Button::new("rule-save", saves).tone(Tone::Primary).disabled(!editing.is_ready()).on_press(save).build(theme);
-    let step = |rank: &str, name: &str| {
-        let rank = text(rank.to_owned()).font(sizes::STRONG).color(c.text);
-        row().gap(6.0).items_center().child(rank).child(text(name.to_owned()).font(sizes::LABEL).color(c.text_muted))
-    };
-    let mut when = col().w_full().gap(8.0).child(step("1.", words.when));
+    let part = |name: &str| text(name.to_owned()).font(sizes::STRONG).color(c.text);
+    let mut when = col().w_full().gap(8.0).child(part(words.when));
     for (at, one) in editing.when.iter().enumerate() {
         if at > 0 {
             let and = row().h(24.0).pl(12.0).gap(8.0).items_center().child(el().w(1.0).h_full().fill(c.tint_3));
@@ -577,7 +575,7 @@ pub fn editor(page: &mut Page, editing: &Editing, title: &str, saves: &str) -> E
         }
         when = when.child(condition(page, at, one, editing.when.len() == 1));
     }
-    let add = Button::new("rule-add-condition", words.add_condition).tone(Tone::Quiet).icon(icons::plus()).on_press(|app: &mut Snowkite, _: &mut Tx| {
+    let add = Button::new("rule-add-condition", words.add_condition).tone(Tone::Quiet).icon(icons::plus()).flush().on_press(|app: &mut Snowkite, _: &mut Tx| {
         edit(app, |editing| {
             let next = ["pr", "text", "repo", "run"].into_iter().find(|kind| !editing.when.iter().any(|condition| kind_of(&condition.is) == *kind));
             editing.when.push(blank(next.unwrap_or("text")).into());
@@ -589,20 +587,20 @@ pub fn editor(page: &mut Page, editing: &Editing, title: &str, saves: &str) -> E
         let naming = editing.naming.as_ref().filter(|(named, _)| *named == at).map(|(_, typed)| typed);
         then = then.child(action(page, at, one, naming, editing.actions.len() == 1));
     }
-    let add = Button::new("rule-add-action", words.add_action).tone(Tone::Quiet).icon(icons::plus()).on_press(|app: &mut Snowkite, _: &mut Tx| {
+    let add = Button::new("rule-add-action", words.add_action).tone(Tone::Quiet).icon(icons::plus()).flush().on_press(|app: &mut Snowkite, _: &mut Tx| {
         edit(app, |editing| editing.actions.push(RuleAction { kind: RuleActionKind::Add, value: String::new() }));
     });
-    let then = col().w_full().gap(8.0).child(step("2.", words.outcome)).child(then).child(row().child(add.build(theme)));
+    let then = col().w_full().gap(8.0).child(part(words.outcome)).child(then).child(row().child(add.build(theme)));
     let (drawn, said) = sentence(&editing.when(), &editing.actions, saved_tags(page.app), theme);
-    let whole = row().key("rule-sentence").w_full().px(12.0).py(10.0).radius(sizes::RADIUS_MD).fill(c.shade_2).border(1.0, c.tint_2).role("group").label(said);
-    let form = col().min_w(0.0).px(16.0).pt(14.0).pb(16.0).gap(14.0).child(when).child(then).child(whole.child(drawn.a11y_hidden()));
+    let whole = row().key("rule-sentence").w_full().px(12.0).py(10.0).radius(sizes::RADIUS_MD).fill(c.node).border(1.0, c.tint_2).role("group").label(said);
+    let form = col().min_w(0.0).padding(16.0).gap(16.0).child(when).child(then).child(whole.child(drawn.a11y_hidden()));
     let tried = preview(page, editing);
     let body = if page.narrow {
         col().w_full().child(form.w_full()).child(line(theme)).child(tried.w_full())
     } else {
         row().w_full().items_stretch().child(form.grow(1.0).flex_basis(0.0)).child(el().w(1.0).fill(c.tint_2)).child(tried.w(PREVIEW))
     };
-    frame(theme).key("rule-editor").role("group").label(title.to_owned()).child(head(title, vec![cancel, done], theme)).child(line(theme)).child(body).on_key(escape)
+    frame(page, top).key("rule-editor").role("group").label(title.to_owned()).child(head(title, vec![cancel, done], theme)).child(line(theme)).child(body).on_key(escape)
 }
 
 /// Escape leaves the rule as it was; from a text that is written, that text first. The fields ask here before they take it.

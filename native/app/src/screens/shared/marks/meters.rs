@@ -14,6 +14,7 @@ use snowkite_core::state::store::Store;
 use snowkite_core::words::t;
 
 use crate::kit::frames::line;
+use crate::kit::over::surface;
 use crate::kit::shown::meter;
 use crate::theme::{Theme, sizes};
 
@@ -268,7 +269,7 @@ fn usage_details(key: &str, windows: &[QuotaWindow], agents: &[(String, Vec<Work
         });
         panel = panel.child(col().w_full().gap(8.0).child(heading(title, theme)).child(col().w_full().gap(12.0).children(rows)));
     }
-    let ground = col().w(288.0).radius(sizes::RADIUS_LG).fill(c.field).border(1.0, c.line);
+    let ground = surface(theme).w(288.0);
     // what does not fit in the window scrolls
-    theme.menu.iter().fold(ground, |ground, shadow| ground.box_shadow(*shadow)).child(col().w_full().min_h(0.0).scroll(ScrollSpec::default()).child(panel))
+    ground.child(col().w_full().min_h(0.0).scroll(ScrollSpec::default()).child(panel))
 }

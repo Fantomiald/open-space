@@ -27,7 +27,7 @@ use super::panel::act_pr;
 use super::panel::parts::{MainAction, foot, quiet, toast_failure};
 use crate::desktop::files::open_link;
 use crate::kit::Field;
-use crate::kit::shown::Copied;
+use crate::kit::shown::{Copied, waiting};
 use crate::screens::shared::marks::can;
 use crate::screens::shared::media::Prose;
 use crate::theme::{Theme, sizes};
@@ -257,7 +257,7 @@ fn opens(url: &str) -> impl Fn(&mut Snowkite, &mut Tx) + 'static {
 }
 
 fn busy_note(words: &str, theme: &Theme) -> El {
-    row().w_full().gap(sizes::SPACE_2).items_center().role("status").child(icons::sized(icons::starting(), sizes::ICON_SM).color(theme.colors.working)).child(quiet(words, theme))
+    row().w_full().child(waiting(words, theme))
 }
 
 fn list(items: Vec<El>) -> El {

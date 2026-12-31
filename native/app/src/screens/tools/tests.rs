@@ -709,7 +709,7 @@ fn the_page_follows_its_width() {
     middle.click("tool-linear");
     assert!((middle.rect("tool-panel")[2] - 336.0).abs() <= 2.0);
     let mut small = Desk::wide(640.0, &json!({}));
-    assert_eq!(columns(&small), 1);
+    assert_eq!((columns(&small), columns(&Desk::wide(480.0, &json!({})))), (2, 1));
     assert!(!small.there("map-next"), "the map has no room");
     small.click("tool-linear");
     assert!(small.there("tool-panel") && !small.there("tools-search"), "the panel alone");

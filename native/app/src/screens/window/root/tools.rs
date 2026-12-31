@@ -2,7 +2,7 @@
 //! the phone that cannot reach this computer, the settings.
 
 use rune::time::LocalTime;
-use rune::{Color, Cursor, Cx, El, Shadow, Tx, col, el, row};
+use rune::{Color, Cursor, Cx, El, Tx, col, el, row};
 use rune_kit::headless;
 use snowkite_core::protocol::{AppUpdate, WorkerSignIn};
 use snowkite_core::rules::shortcuts::{KeyNames, ShortcutAction, combo_keys, resolve_shortcuts};
@@ -13,7 +13,7 @@ use snowkite_core::words::{language, t};
 use super::presence::now_of;
 use crate::desktop::update as updater;
 use crate::kit::over::{helped_beside, over};
-use crate::kit::ring;
+use crate::kit::{corner_dot, ring};
 use crate::screens::accounts::claude;
 use crate::screens::shared::marks::{agent_choices, is_limited, quota_meter};
 use crate::theme::sizes;
@@ -43,9 +43,8 @@ impl Tool {
         body = body.hover_group().hover_fill(c.panel_selected).cursor(Cursor::Pointer);
         body = body.child(icons::sized(self.icon, sizes::ICON_MD).color(if pressed { c.text } else { c.text_muted }).group_color(c.text));
         if let Some(color) = self.news {
-            let halo = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 2.0, color: c.nav, inset: false };
-            let dot = el().key(format!("{}-news", self.key)).size(8.0, 8.0).radius(4.0).fill(color).box_shadow(halo);
-            body = body.child(dot.pin(None, Some(5.0), Some(5.0), None).a11y_hidden());
+            let dot = corner_dot(color, theme.side).key(format!("{}-news", self.key));
+            body = body.child(dot.pin(None, Some(6.0), Some(6.0), None).a11y_hidden());
         }
         let news = self.news.filter(|_| self.help != self.name).map(|_| self.help.clone());
         let mut button = headless::Button::new(helped_beside(ring(body.key(self.key), theme).help(self.help))).label(self.name);

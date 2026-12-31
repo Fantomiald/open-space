@@ -28,6 +28,11 @@ pub fn chips(app: &Snowkite, session: &str, cx: &mut Cx<Snowkite>) -> El {
     super::shown(app, session, key.as_deref()).and_then(|shown| line(app, &shown, cx, &mut vec![])).unwrap_or_else(el)
 }
 
+/// There is something to say in the line.
+pub(super) fn any(app: &Snowkite, shown: &Shown) -> bool {
+    shown.session.pull_requests.as_ref().is_some_and(|all| !all.is_empty()) || !present(app, shown).is_empty()
+}
+
 /// The line, none when there is nothing to say. What is open under a chip goes in `layer`.
 pub(super) fn line(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>, layer: &mut Vec<El>) -> Option<El> {
     let compact = shown.several || cx.window_size().0 <= COMPACT;

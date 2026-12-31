@@ -146,7 +146,7 @@ fn combo_button(app: &Snowkite, action: ShortcutAction, combo: &str) -> El {
     })
 }
 
-fn line(app: &Snowkite, item: Row, current: &BTreeMap<String, String>, phone: bool) -> El {
+fn line(app: &Snowkite, item: Row, current: &BTreeMap<String, String>) -> El {
     let (theme, words) = (&app.look.theme, &t().settings.prefs.shortcuts);
     let c = &theme.colors;
     let mut right = row().flex_wrap().items_center().justify_end().gap(4.0);
@@ -163,7 +163,7 @@ fn line(app: &Snowkite, item: Row, current: &BTreeMap<String, String>, phone: bo
             right = right.child(combo_button(app, action, combo));
             if default_shortcuts().get(action.as_str()).is_some_and(|usual| usual != combo) {
                 let reset = move |app: &mut Snowkite, tx: &mut Tx| save(app, with_shortcut(&own(app), &action, None), tx);
-                right = right.child(icon_button(format!("shortcut-{}-reset", action.as_str()), (words.reset)(label(action)), icons::undo()).small().on_press(reset).build(theme));
+                right = right.child(icon_button(format!("shortcut-{}-reset", action.as_str()), (words.reset)(label(action)), icons::undo()).on_press(reset).build(theme));
             }
             // its cap is under those of the rows that do not change
             right = right.mr(-5.0);
@@ -171,15 +171,14 @@ fn line(app: &Snowkite, item: Row, current: &BTreeMap<String, String>, phone: bo
         }
     };
     let name = text(name).font(sizes::BODY).color(c.text).wrap().grow(1.0).min_w(0.0);
-    row().w_full().min_h(43.0).py(6.0).px(if phone { look::PHONE_SIDE } else { 0.0 }).gap(12.0).items_center().role("group").child(name).child(right)
+    row().w_full().min_h(43.0).py(6.0).px(look::BLOCK_SIDE).gap(12.0).items_center().role("group").child(name).child(right)
 }
 
 /// The keyboard shortcuts, as the window listens to them: a section of the settings.
-pub fn shortcuts(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
+pub fn shortcuts(app: &Snowkite, _: &mut Cx<Snowkite>) -> El {
     let (theme, words) = (&app.look.theme, &t().settings.prefs.shortcuts);
     let own = own(app);
     let current = resolve_shortcuts(&own);
-    let phone = cx.window_width() <= look::PHONE;
     let groups = {
         use Row::{Kept, Own};
         use ShortcutAction::*;
@@ -228,20 +227,15 @@ pub fn shortcuts(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     };
     let mut body = col().key("shortcuts").w_full().child(el().key("shortcuts-said").size(0.0, 0.0).role("status").label(said).live_region(LiveRegion::Polite));
     for (id, rows) in GROUPS.into_iter().zip(groups) {
-        let rows = rows.into_iter().map(|item| line(app, item, &current, phone));
-        body = body.child(look::group(id, group_name(id), look::rows(rows, theme, phone), false, theme, phone));
+        let rows = rows.into_iter().map(|item| line(app, item, &current));
+        body = body.child(look::group(id, group_name(id), look::rows(rows, theme), theme));
     }
     if !own.is_empty() {
         let reset = |app: &mut Snowkite, tx: &mut Tx| {
             app.palette.problem = None;
             save(app, BTreeMap::new(), tx);
         };
-        body = body.child(
-            row()
-                .pt(16.0)
-                .px(if phone { look::PHONE_SIDE } else { 0.0 })
-                .child(Button::new("shortcuts-reset-all", words.reset_all).icon(icons::undo()).small().on_press(reset).build(theme)),
-        );
+        body = body.child(row().pt(16.0).child(Button::new("shortcuts-reset-all", words.reset_all).icon(icons::undo()).on_press(reset).build(theme)));
     }
     body
 }

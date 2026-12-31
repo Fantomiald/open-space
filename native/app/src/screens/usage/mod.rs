@@ -10,7 +10,7 @@ mod tests;
 
 use std::cell::OnceCell;
 
-use rune::{Cx, El, LiveRegion, Tx, col, el, row, text};
+use rune::{Cx, El, LiveRegion, Tx, col, row};
 use snowkite_core::help::format;
 use snowkite_core::protocol::ClientMessage;
 use snowkite_core::state::accounts::usage::{Metric, PERIODS, Span};
@@ -18,8 +18,9 @@ use snowkite_core::state::desk::{self, SettingsSection};
 use snowkite_core::state::{Change, accounts, store};
 use snowkite_core::words::t;
 
+use crate::kit::frames::{block, empty};
+use crate::kit::shown::skeleton_rows;
 use crate::kit::{Choice, icon_button, segmented};
-use crate::theme::sizes;
 use crate::{Place, Snowkite, icons};
 
 use look::Look;
@@ -124,7 +125,6 @@ impl Place for Usage {
     fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         let look = Look::of(app, cx);
         let words = &t().usage;
-        let c = &look.theme.colors;
         let report = app.state.accounts.costs();
         let scanning = report.is_none_or(|report| report.scanning);
         let busy = app.usage.refreshing || scanning && !app.state.store.gone();
@@ -144,25 +144,23 @@ impl Place for Usage {
         let updated = look.small(said.clone()).truncate().shrink().key("usage-updated").role("status").label(said).live_region(LiveRegion::Polite);
         let again = icon_button("usage-refresh", words.refresh, icons::refresh()).busy(busy).on_press(refresh).build(look.theme);
         let status = row().grow(1.0).min_w(0.0).gap(12.0).items_center().child(updated).child(again);
-        let bar = if look.narrow {
+        let bar = if look.phone {
             col().w_full().gap(12.0).child(tabs.spread().build(look.theme)).child(status.w_full().justify_between())
         } else {
             row().w_full().gap(12.0).items_center().child(tabs.build(look.theme)).child(status.justify_end())
         };
 
-        let mut panel = col().key("usage").w_full().min_w(0.0).gap(sizes::GAP).child(bar);
+        let mut panel = col().key("usage").w_full().min_w(0.0).child(bar.mb(12.0));
         panel = match report {
-            None => panel.child(el().w_full().h(320.0).radius(sizes::RADIUS_LG).fill(c.work).a11y_hidden()),
+            None => panel.child(block(look.theme).padding(8.0).child(skeleton_rows("usage-loading", words.loading, 6, None, look.theme))),
             Some(report) if report.models.is_empty() && report.agents.as_ref().is_none_or(Vec::is_empty) && !report.scanning => {
-                let empty = text(words.empty).font(sizes::BODY).color(c.text_muted).wrap().align(rune::Align::Center);
-                panel.child(col().w_full().padding(24.0).items_center().radius(sizes::RADIUS_LG).border(1.0, c.line).child(empty))
+                panel.child(block(look.theme).py(24.0).child(empty(icons::chart(), words.empty, None, look.theme)))
             }
             Some(report) if app.usage.week => panel.children(rewind::view(&look, report, cx)),
             Some(report) => panel.children(overview::view(&look, report, cx)),
         };
-        let panel = panel.child(look.small(words.note.to_owned()).wrap());
-        let around = col().w_full().pt(16.0);
-        if look.phone { around.px(24.0).child(panel) } else { around.child(panel) }
+        let panel = panel.child(look.small(words.note.to_owned()).wrap().mt(16.0));
+        col().w_full().pt(16.0).child(panel)
     }
 }
 

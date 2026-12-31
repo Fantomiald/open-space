@@ -1078,6 +1078,7 @@ pub static FR: ServerDictionary = ServerDictionary {
             no_tag: "Donne `tag`, un mot ou deux que ta session n’a pas encore.",
             too_many_tags: |max| format!("Ta session a déjà {max} tags, le maximum."),
             no_such_tag: |tags| if !tags.is_empty() { format!("Ta session n’a pas ce tag. Ses tags: {}.", tags.join(", ")) } else { "Ta session n’a aucun tag.".to_owned() },
+            bad_sections: "`of` vaut \"sessions\" (la liste des sessions) ou \"pipelines\" (les pages Pipelines et Automates).",
             no_such_section: |name, names| {
                 if !names.is_empty() {
                     format!(

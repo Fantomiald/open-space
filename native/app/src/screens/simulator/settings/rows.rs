@@ -170,7 +170,6 @@ impl LineField {
         let (typed, changed, left) = (id.to_owned(), id.to_owned(), id.to_owned());
         let field = Field::new(format!("{key}-field"), label, &written.edit)
             .placeholder(label)
-            .tall()
             .error(written.refused.then_some(wrong))
             .on_edit(move |app: &mut Snowkite| &mut of(app.simulator_settings.panels.entry(typed.clone()).or_default()).get_or_insert_default().edit)
             .on_change(move |app: &mut Snowkite, _: &mut Tx| {
@@ -209,7 +208,7 @@ pub(super) fn place(app: &Snowkite, id: &str, place: Option<&str>, routes: bool,
     let (theme, words) = (&app.look.theme, &t().session.simulator.settings);
     let shown = place_name(place);
     let of = id.to_owned();
-    let button = Button::new(PLACE, shown).small().after(icons::sized(icons::chevron_down(), sizes::ICON_XS)).build(theme).label(format!("{}: {shown}", words.place));
+    let button = Button::new(PLACE, shown).after(icons::sized(icons::chevron_down(), sizes::ICON_XS)).build(theme).label(format!("{}: {shown}", words.place));
     let button = menu_under(PLACE, button, move |app| place_menu(app, &of, routes));
     let field = open.place.as_ref().map(|written| {
         let field = LineField {
@@ -232,7 +231,7 @@ fn place_menu(app: &Snowkite, id: &str, routes: bool) -> MenuItems {
     let mut menu = MenuItems::new(words.place);
     let Some(settings) = app.state.simulators.settings.of(id) else { return menu };
     let now = settings.place.as_deref();
-    let item = |key: &str, name: &str, checked: bool| Item::new(name).key(format!("{PLACE}-{key}")).radio(checked).icon(if checked { icons::check() } else { el() });
+    let item = |key: &str, name: &str, checked: bool| Item::new(name).key(format!("{PLACE}-{key}")).radio(checked);
     let goes = |place: Option<&str>| {
         let (id, place) = (id.to_owned(), place.map(str::to_owned));
         move |app: &mut Snowkite, tx: &mut Tx| {
@@ -260,7 +259,7 @@ fn place_menu(app: &Snowkite, id: &str, routes: bool) -> MenuItems {
 pub(super) fn link(app: &Snowkite, id: &str, open: &Open) -> El {
     let (theme, words) = (&app.look.theme, &t().session.simulator.settings);
     let (of, writing) = (id.to_owned(), open.link.is_some());
-    let button = Button::new(LINK, words.open_link).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
+    let button = Button::new(LINK, words.open_link).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         if !writing {
             open_field(app, &of, |open| &mut open.link, LINK, "", tx);
         } else if let Some(open) = app.simulator_settings.panels.get_mut(&of) {
@@ -295,7 +294,7 @@ pub(super) fn media(app: &Snowkite, id: &str, contacts: bool) -> El {
     let (theme, words) = (&app.look.theme, &t().session.simulator.settings);
     let adding = app.simulator_settings.adding.contains_key(id);
     let of = id.to_owned();
-    let add = Button::new("simulator-media", if adding { words.adding } else { words.add }).icon(icons::plus()).small().disabled(adding);
+    let add = Button::new("simulator-media", if adding { words.adding } else { words.add }).icon(icons::plus()).disabled(adding);
     let add = add.on_press(move |_: &mut Snowkite, tx: &mut Tx| {
         let ends = MEDIA.iter().filter(|end| contacts || **end != "vcf").map(|end| (*end).to_owned()).collect();
         let options = FileDialogOptions { filters: vec![(words.media.to_owned(), ends)], ..FileDialogOptions::default() };
@@ -367,7 +366,7 @@ pub(super) fn erase(app: &Snowkite, id: &str, owned: bool) -> El {
     let act = move |app: &mut Snowkite, tx: &mut Tx| {
         self::act(app, &erased, SimulatorSettingsAction::Erase, tx);
     };
-    let choice = sure::button(Button::new("simulator-erase", words.erase_button).small().disabled(!owned), ask, act, theme);
+    let choice = sure::button(Button::new("simulator-erase", words.erase_button).disabled(!owned), ask, act, theme);
     let hint = if owned { words.erase_hint } else { words.erase_elsewhere };
     setting(&theme.colors, Some(icons::remove()), words.erase, Some(hint.to_owned()), Some(choice), None)
 }

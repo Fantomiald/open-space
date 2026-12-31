@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use rune::{Color, Cursor, El, IntoPressHandler, LiveRegion, ScrollSpec, TextStyle, Tx, TxHandler, col, el, row, text};
+use rune::{Color, Cursor, El, IntoPressHandler, LiveRegion, ScrollSpec, TextStyle, Tx, TxHandler, col, row, text};
 use rune_kit::Placement;
 use rune_kit::headless;
 use snowkite_core::help::format::{Locale, short_count, split_path};
@@ -12,7 +12,7 @@ use snowkite_core::state::desk::ToastKind;
 use snowkite_core::state::git::places::Tone;
 use snowkite_core::words::{locale, t};
 
-use crate::kit::shown::kbd;
+use crate::kit::shown::{self, kbd};
 use crate::kit::{Button, Tone as Kind, digits};
 use crate::screens::menus::{Action, Item, MenuItems, menu_under};
 use crate::theme::{Colors, Theme, sizes};
@@ -47,7 +47,7 @@ pub fn tone_color(tone: Tone, theme: &Theme) -> Color {
 
 /// The point before a name.
 pub fn dot(tone: Tone, theme: &Theme) -> El {
-    el().size(6.0, 6.0).radius(3.0).fill(tone_color(tone, theme)).a11y_hidden()
+    shown::dot(tone_color(tone, theme)).a11y_hidden()
 }
 
 pub fn quiet(words: impl Into<String>, theme: &Theme) -> El {
@@ -92,12 +92,8 @@ pub fn file_path(path: &str, c: &Colors) -> El {
 /// A box to tick.
 pub fn tick(key: String, on: bool, label: String, disabled: bool, theme: &Theme, change: impl Fn(&mut Snowkite, bool, &mut Tx) + 'static) -> El {
     let c = &theme.colors;
-    let edge = if on { c.accent } else { c.line };
-    let mut body = row().key(key).size(16.0, 16.0).items_center().justify_center().radius(5.0).border(1.5, edge).focus_ring(2.0, 2.0, c.focus);
-    if on {
-        body = body.fill(c.accent).child(icons::sized(icons::check(), 11.0).color(c.accent_text));
-    }
-    body = if disabled { body.opacity(0.4) } else { body.cursor(Cursor::Pointer) };
+    let body = crate::kit::tick(on, false, theme).key(key).focus_ring(2.0, 2.0, c.focus);
+    let body = if disabled { body.opacity(0.4) } else { body.cursor(Cursor::Pointer) };
     headless::Checkbox::new(on, body).label(label).disabled(disabled).on_toggle_tx(move |app: &mut Snowkite, tx: &mut Tx| change(app, !on, tx)).build()
 }
 

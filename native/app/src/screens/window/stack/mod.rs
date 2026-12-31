@@ -12,7 +12,7 @@ mod tests;
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
-use rune::{Anim, Cursor, Cx, Drag, El, Phase, PointerButton, PointerEvent, Shadow, Tx, col, el, row};
+use rune::{Anim, Color, Cursor, Cx, Drag, El, Phase, PointerButton, PointerEvent, Tx, col, el, row};
 use serde_json::{Value, json};
 use snowkite_core::state::desk::{self, PanelView};
 use snowkite_core::state::layout::docking::{mod_of_slot, mod_slot, within};
@@ -106,6 +106,37 @@ pub fn compact(app: &Snowkite, id: &str) -> bool {
         Some(rect) => rect.height < COMPACT_BELOW,
         None => scene.count() > 1,
     }
+}
+
+/// A window that shares the frame of the grid: the sides it has an edge on, and its rounded corners.
+#[derive(Clone, Copy)]
+pub struct Joint {
+    pub sides: [f32; 4],
+    pub corners: [f32; 4],
+}
+
+impl Joint {
+    fn of([top, right, bottom, left]: [bool; 4]) -> Self {
+        let side = |there: bool| if there { sizes::BORDER } else { 0.0 };
+        let corner = |a: bool, b: bool| if a && b { sizes::RADIUS_LG } else { 0.0 };
+        Self { sides: [side(top), side(right), side(bottom), side(left)], corners: [corner(top, left), corner(top, right), corner(bottom, right), corner(bottom, left)] }
+    }
+
+    pub fn dress(self, window: El, edge: Color) -> El {
+        window.corners(self.corners).clip_corners(self.corners).border_sides(self.sides, edge)
+    }
+}
+
+/// How this window (a session's id, or a mod's slot) joins the others in the frame of the grid; none when it is a card of
+/// its own, floating or carried.
+pub fn joint(app: &Snowkite, id: &str) -> Option<Joint> {
+    let scene = Scene::of(app);
+    if app.stack.carried().is_some_and(|carry| carry.id == id) || scene.floating.contains_key(id) && scene.zoomed.as_deref() != Some(id) && wide(app) {
+        return None;
+    }
+    let alone = !wide(app) || scene.zoomed.as_deref() == Some(id);
+    let edges = if alone { [true; 4] } else { scene.grid.get(id).map_or([true; 4], |rect| scene.edges(*rect)) };
+    Some(Joint::of(edges))
 }
 
 /// The title bar of a window: held, it carries the window. `id` is a session's, or a mod's slot (`mod_slot`). The
@@ -361,21 +392,16 @@ impl Stack {
         let several = scene.count() > 1;
         let active = several && id != LAUNCHER && app.state.opened() == Some(id);
         let inside = if id == LAUNCHER { NewSession::view(app, cx) } else { SessionWindow::of(app, id, cx) };
-        // over others, its edge shows even when no panel does
-        let edge = match (active, floating && theme.panes.see_through()) {
-            (true, _) => c.tint_4,
-            (_, true) => c.line,
-            _ => c.border,
+        let window = col().key("window").w_full().h_full();
+        let mut window = if let Some(joint) = if alone { Some(Joint::of([true; 4])) } else { joint(app, id) } {
+            joint.dress(window, c.border).child(crate::theme::wallpaper::no_ground())
+        } else {
+            // over others, its edge shows even when no panel does
+            let edge = if active { c.tint_4 } else { c.line };
+            let window = window.radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).border(sizes::BORDER, edge);
+            theme.raised.iter().fold(app.look.flat_pane(window, &format!("slot-{id}"), theme.page), |window, shadow| window.box_shadow(*shadow))
         };
-        let mut window = col().key("window").w_full().h_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).border(sizes::BORDER, edge).box_shadow(Shadow {
-            x: 0.0,
-            y: 1.0,
-            blur: 0.0,
-            spread: 0.0,
-            color: c.tint_1,
-            inset: true,
-        });
-        window = app.look.pane(window, &format!("slot-{id}"), theme.work_fill()).child(inside);
+        window = window.child(inside);
         let slot = if alone { el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)) } else { placed(el(), rect) };
         let mut slot = slot.key(format!("slot-{id}")).paint_order(order).frame_motion(Anim::INSTANT);
         if let Some(carry) = carried {
@@ -413,11 +439,12 @@ impl Stack {
     fn asked_in(app: &Snowkite, scene: &Scene, id: &str, cx: &mut Cx<Snowkite>) -> El {
         let c = &app.look.theme.colors;
         let bar = row().w_full().h(48.0).pl(8.0).pr(10.0).items_center().child(tabs::bar(app, id, true, cx));
-        let bar = col().key("asked-in-bar").w_full().h(49.0).fill(c.work).child(bar).child(el().w_full().h(1.0).fill(c.tint_2));
+        let bar = col().key("asked-in-bar").w_full().h(49.0).fill(app.look.theme.page).child(bar).child(el().w_full().h(1.0).fill(c.tint_2));
         // the launcher is a card of its own: its top corners and its edge are under the bar
         let launcher = el().pin(Some(-1.0), Some(32.0), Some(-1.0), Some(-1.0)).child(NewSession::view(app, cx));
         let page = el().w_full().h_full().child(launcher).child(bar);
-        let window = page.radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.work).border(sizes::BORDER, c.border);
+        let joint = joint(app, id).unwrap_or(Joint::of([true; 4]));
+        let window = joint.dress(page.fill(app.look.theme.page), c.border);
         placed(el(), scene.rect(id).unwrap_or(Rect { left: 0.0, top: 0.0, ..scene.area })).key(format!("asked-in-{id}")).paint_order(ZOOMED).child(window)
     }
 }
@@ -449,6 +476,8 @@ impl Place for Stack {
             tx.instant();
             publish(app, tx);
         });
+        let ground = el().key("frame").a11y_hidden().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG);
+        stack = stack.child(app.look.flat_pane(ground, "stack-frame", app.look.theme.page).inert());
         for id in ids.into_iter().chain(launcher.then_some(LAUNCHER)) {
             let alone = id.is_empty() || front == Some(id);
             // the others stay as they were left, out of sight
@@ -458,6 +487,9 @@ impl Place for Stack {
         }
         if let Some(id) = asking(app) {
             stack = stack.child(Self::asked_in(app, &scene, id, cx));
+        }
+        if wide && front.is_none() {
+            stack = stack.children(handles::hairlines(&scene, app.look.theme.colors.border));
         }
         let carried = me.carried();
         if carried.is_none() && movable(app) {

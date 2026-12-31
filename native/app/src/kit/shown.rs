@@ -8,6 +8,16 @@ use crate::icons;
 use crate::theme::{Theme, sizes};
 use snowkite_core::words::t;
 
+/// A state, a colour, something new: the one dot of the app. A state that goes on beats (`beat`).
+pub fn dot(ink: Color) -> El {
+    el().size(6.0, 6.0).shrink_by(0.0).radius(3.0).fill(ink)
+}
+
+/// The dot at the corner of an icon or of a badge, cut out of the `ground` under it.
+pub fn corner_dot(ink: Color, ground: Color) -> El {
+    el().size(8.0, 8.0).radius(4.0).fill(ink).box_shadow(Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 2.0, color: ground, inset: false })
+}
+
 /// A few words set apart, in the colour of what they say (`theme.colors.reply`, `error`...) or in grey.
 pub fn badge(words: &str, tone: Option<Color>, theme: &Theme) -> El {
     let c = &theme.colors;
@@ -69,6 +79,24 @@ pub fn progress(key: &str, name: &str, done: Option<f32>, theme: &Theme) -> El {
     bar.role("progressbar").label(name.to_owned())
 }
 
+/// What is alive beats like this, wherever it is; `late` is the part of a second it starts after the others.
+pub fn beat(late: f64) -> LoopSpec {
+    LoopSpec { delay: late, ..LoopSpec::opacity(1.4, 0.0, 0.35, 1.0) }
+}
+
+/// Something under way whose end nobody knows, in a few words.
+pub fn waiting(said: &str, theme: &Theme) -> El {
+    let c = &theme.colors;
+    let mark = icons::sized(icons::starting(), sizes::ICON_SM).color(c.text_muted);
+    let words = text(said.to_owned()).font(sizes::SMALL).color(c.text_muted).truncate().shrink().a11y_hidden();
+    row().gap(6.0).items_center().shrink().role("status").label(said.to_owned()).busy(true).child(mark).child(words)
+}
+
+/// A line of text that is to come, `width` of its room.
+pub fn skeleton_line(width: f32, theme: &Theme) -> El {
+    skeleton(width, 9.0, sizes::RADIUS_XS, theme)
+}
+
 /// A line of what is to come: a light goes over it.
 pub fn skeleton(width: f32, height: f32, radius: f32, theme: &Theme) -> El {
     let c = &theme.colors;
@@ -81,7 +109,7 @@ pub fn skeleton(width: f32, height: f32, radius: f32, theme: &Theme) -> El {
 pub fn skeleton_rows(key: &str, name: &str, rows: usize, tile: Option<f32>, theme: &Theme) -> El {
     let line = |at: usize| {
         let (wide, narrow) = (if at.is_multiple_of(2) { 0.58 } else { 0.72 }, if at % 3 == 2 { 0.28 } else { 0.4 });
-        let words = col().grow(1.0).min_w(0.0).gap(8.0).child(skeleton(wide, 9.0, sizes::RADIUS_XS, theme)).child(skeleton(narrow, 7.0, sizes::RADIUS_XS, theme));
+        let words = col().grow(1.0).min_w(0.0).gap(8.0).child(skeleton_line(wide, theme)).child(skeleton(narrow, 7.0, sizes::RADIUS_XS, theme));
         let tile = tile.map(|side| el().size(side, side).child(skeleton(1.0, side, sizes::RADIUS_MD, theme)));
         row().w_full().px(8.0).py(7.0).gap(10.0).items_center().children(tile).child(words).a11y_hidden()
     };
@@ -117,7 +145,7 @@ pub fn copy_button<S: 'static>(key: &str, words: &str, copied: &Copied, kept: im
     let said = &t().automata.triggers;
     let (words, done) = (words.to_owned(), copied.is_copied());
     let icon = if done { icons::check() } else { icons::copy() };
-    Button::new(key, if done { said.copied } else { said.copy }).small().icon(icon).on_press(move |_: &mut S, tx: &mut rune::Tx| {
+    Button::new(key, if done { said.copied } else { said.copy }).icon(icon).on_press(move |_: &mut S, tx: &mut rune::Tx| {
         let kept = kept.clone();
         tx.copy_then(words.clone(), move |state: &mut S, copied, tx| {
             if copied.is_ok() {
@@ -146,7 +174,8 @@ fn value(words: &str, block: bool, theme: &Theme) -> El {
     let c = &theme.colors;
     let value = text(words.to_owned()).font(sizes::SMALL.mono()).color(c.text);
     let value = if block { value.wrap_anywhere() } else { value.truncate() };
-    col().min_w(0.0).px(12.0).py(7.0).radius(sizes::RADIUS_MD).border(1.0, c.border).fill(c.canvas).child(value.selectable(true))
+    // of one line, as high as its button
+    col().min_w(0.0).min_h(sizes::HEIGHT).justify_center().px(10.0).py(4.0).radius(sizes::RADIUS_MD).border(1.0, c.border).fill(c.canvas).child(value.selectable(true))
 }
 
 /// There and back, with a rest at the end, over one run.
@@ -169,8 +198,11 @@ pub(super) static THERE_AND_BACK: [[f32; 2]; 16] = [
     [1.0, 0.0],
 ];
 
+/// How much of a name too long fades at its end.
+const FADE: f32 = 24.0;
+
 /// A name on one line. Too long for its room, it fades at its end, and while `lit` (its row is pointed at) it runs to
-/// its end and back once.
+/// its end and back once, each time.
 pub fn scrolling_name<S>(key: &str, name: &str, font: TextStyle, color: Color, lit: bool, cx: &Cx<S>) -> El {
     let inner = format!("{key}-words");
     let width = |key: &str| cx.layout_size(key).map_or(0.0, |[width, _]| width);
@@ -179,13 +211,20 @@ pub fn scrolling_name<S>(key: &str, name: &str, font: TextStyle, color: Color, l
     let mut words = text(name.to_owned()).key(inner).font(font).color(color).nowrap();
     let mut line = row().key(key.to_owned()).w_full().shrink();
     if over > 0.0 && room > 0.0 {
-        if lit && !cx.is_reduced_motion() {
-            // as long as it takes to read it, both ways and the rest at the end
-            let period = f64::from(over * 0.022).max(0.6) / 0.35;
-            let run = LoopSpec { delay: 0.35, ..LoopSpec::slide(period, [0.0, 0.0], [-over / whole, 0.0]).easing(Easing::Piecewise(&THERE_AND_BACK)) };
+        // past what fades, for its last letters to be read
+        let far = over + FADE;
+        if !cx.is_reduced_motion() {
+            // a loop that ended starts again only for another one: at rest it has one that goes nowhere
+            let run = if lit {
+                // as long as it takes to read it, both ways and the rest at the end
+                let period = f64::from(far * 0.022).max(0.6) / 0.35;
+                LoopSpec { delay: 0.35, ..LoopSpec::slide(period, [0.0, 0.0], [-far / whole, 0.0]).easing(Easing::Piecewise(&THERE_AND_BACK)) }
+            } else {
+                LoopSpec::slide(0.01, [0.0, 0.0], [0.0, 0.0])
+            };
             words = words.looping(run).loop_times(1);
         }
-        line = line.clip_fade_x_edges(0.0, 24.0);
+        line = line.clip_fade_x_edges(0.0, FADE);
     }
     line.child(words)
 }

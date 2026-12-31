@@ -66,7 +66,7 @@ pub(super) fn several(app: &Snowkite, session: &str) -> El {
     }
     if may_add(app, session) {
         let of = session.to_owned();
-        let add = Button::new("simulator-add", words.add_short).icon(icons::plus()).small().help(words.add);
+        let add = Button::new("simulator-add", words.add_short).icon(icons::plus()).help(words.add);
         controls.push(add.on_press(move |app: &mut Snowkite, tx: &mut Tx| picker::add(app, &of, tx)).build(theme));
     }
     view_bar(controls, theme)
@@ -83,27 +83,27 @@ pub(super) fn device(app: &Snowkite, id: &str, simulator: &SimulatorState, setti
     if drives && live {
         tools = tools.children(android.then(|| android::back(app, id)));
         let of = id.to_owned();
-        let home = icon_button("simulator-home", words.home, icons::home()).small();
+        let home = icon_button("simulator-home", words.home, icons::home());
         tools = tools.child(home.on_press(move |app: &mut Snowkite, tx: &mut Tx| press(app, &of, SimulatorAction::Home, tx)).build(theme));
         tools = tools.children(recents.then(|| android::recents(app, id)));
         if let Some(draft) = draft {
             let (of, draft) = (id.to_owned(), draft.to_owned());
-            let shoot = icon_button("simulator-capture", words.capture, icons::capture()).small().disabled(app.simulator.shots.contains_key(id));
+            let shoot = icon_button("simulator-capture", words.capture, icons::capture()).disabled(app.simulator.shots.contains_key(id));
             tools = tools.child(shoot.on_press(move |app: &mut Snowkite, tx: &mut Tx| super::shoot(app, &of, &draft, tx)).build(theme));
         }
         if notes::elsewhere(app, id).is_none() {
             tools = tools.child(eyes::buttons(app, id, cx));
         }
         let of = id.to_owned();
-        let tune = icon_button(settings_key(id), words.settings.open, icons::tune()).small().pressed(settings);
+        let tune = icon_button(settings_key(id), words.settings.open, icons::tune()).pressed(settings);
         tools = tools.child(tune.on_press(move |app: &mut Snowkite, tx: &mut Tx| super::show_settings(app, &of, !settings, tx)).build(theme));
         let of = id.to_owned();
-        let more = icon_button(format!("simulator-more-{id}"), words.settings.more, icons::more()).small().build(theme);
+        let more = icon_button(format!("simulator-more-{id}"), words.settings.more, icons::more()).build(theme);
         tools = tools.child(menu_under(format!("simulator-more-{id}"), more, move |app| more_menu(app, &of, !recents)));
     }
     if drives && simulator.phase == SimulatorPhase::Failed {
         let of = id.to_owned();
-        let stop = icon_button("simulator-off", off(app, id, simulator), icons::power()).small();
+        let stop = icon_button("simulator-off", off(app, id, simulator), icons::power());
         tools = tools.child(stop.on_press(move |app: &mut Snowkite, tx: &mut Tx| act(app, &of, SimulatorAction::Stop, false, tx)).build(theme));
     }
     let named = row().grow(1.0).min_w(0.0).child(picked(app, id, simulator, drives && simulator.phase != SimulatorPhase::Starting, cx));
@@ -171,7 +171,7 @@ fn more_menu(app: &Snowkite, id: &str, apps: bool) -> MenuItems {
         for to in SIMULATOR_FOLDS {
             let of = id.to_owned();
             let name = words.folds.get(to.as_str()).unwrap_or_default();
-            let item = Item::new(name).key(format!("simulator-fold-{}", to.as_str())).radio(to == *fold).help(words.fold).icon(if to == *fold { icons::check() } else { el() });
+            let item = Item::new(name).key(format!("simulator-fold-{}", to.as_str())).radio(to == *fold).help(words.fold);
             // each device has its own: it is never told to the others
             menu = menu.item(item.on_select(move |app, tx| act(app, &of, SimulatorAction::Fold { to: to.clone() }, false, tx)));
         }

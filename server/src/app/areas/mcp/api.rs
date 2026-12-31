@@ -464,6 +464,9 @@ impl OpenSpaceApi for Api {
     fn save_list_sections(&self, sections: ListSections) -> ApiFuture<'_, ()> {
         self.apply(PartialPreferences { list_sections: Some(sections), ..PartialPreferences::default() })
     }
+    fn save_automation_sections(&self, sections: ListSections) -> ApiFuture<'_, ()> {
+        self.apply(PartialPreferences { automation_sections: Some(sections), ..PartialPreferences::default() })
+    }
 
     fn configure_mod<'a>(&'a self, id: &'a str, settings: ModSettings) -> ApiFuture<'a, ()> {
         done(self.mods_kept().and_then(|mods| mods.configure(id, &settings).map_err(|error| error.to_string())))

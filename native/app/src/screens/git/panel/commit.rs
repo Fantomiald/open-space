@@ -297,7 +297,7 @@ fn field(app: &Snowkite, on: &On, text: &str) -> El {
     Field::new("git-message", words.message, &edit)
         .placeholder(if now == Some(Busy::Write) { words.writing } else { words.placeholder })
         .rows(1, 7)
-        .after(row().my(-3.0).child(writes).children(tunes))
+        .after(row().my(-4.0).mr(-6.0).child(writes).children(tunes))
         .on_edit(move |app: &mut Snowkite| edited(app, &of_edit))
         .on_change(move |app: &mut Snowkite, _: &mut Tx| typed(app, &of_change))
         .on_key(move |app: &mut Snowkite, event, tx: &mut Tx| field_key(app, &of_key, event, tx))

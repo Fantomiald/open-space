@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use rune::{ClipboardContent, Cursor, Cx, El, FileDialogOptions, Image, ImageCache, LoopSpec, SurfaceFit, Tx, Waker, el, row, text};
+use rune::{ClipboardContent, Cursor, Cx, El, FileDialogOptions, Image, ImageCache, SurfaceFit, Tx, Waker, el, row, text};
 use rune_kit::headless;
 use serde_json::{Value, json};
 use snowkite_core::help::images::{MAX_IMAGES, PNG_LIMIT_BYTES, fit};
@@ -24,6 +24,7 @@ use snowkite_core::state::workspace::files::{Preview, preview_of};
 use snowkite_core::words::t;
 
 use crate::kit::ring;
+use crate::kit::shown::beat;
 use crate::screens::new_session;
 use crate::screens::shared::media::{Kind, Original, Source, Viewed, open};
 use crate::theme::{Theme, sizes};
@@ -573,7 +574,7 @@ pub fn strip(app: &Snowkite, id: &str) -> Option<El> {
     });
     let coming = files.preparing().then(|| {
         let tile = tile().key("file-coming").w(SIDE).role("listitem").label(words.preparing);
-        if app.look.choice().reduce_motion { tile } else { tile.looping(LoopSpec::opacity(2.0, 0.0, 0.4, 1.0)) }
+        if app.look.choice().reduce_motion { tile } else { tile.looping(beat(0.0)) }
     });
     Some(row().key("box-files").w_full().pt(12.0).px(12.0).gap(8.0).scroll_x().role("list").label(words.label).children(items).children(coming))
 }
