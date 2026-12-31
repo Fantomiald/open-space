@@ -4,7 +4,7 @@ import { readPreference, writePreference } from '../lib/preferences.ts';
 import { dashboardsShown } from '../state/dashboards-shown.ts';
 import { useSessions } from '../state/sessions.ts';
 import { captureOf, type MinorNotes, parseChangelog, releaseToShow, type Release } from '../state/whats-new.ts';
-import { BackIcon, ChevronRightIcon, CloseIcon, ExternalLinkIcon, ModsIcon, PaletteIcon, PeakIcon, ColumnsIcon, PipelineIcon } from './Icons.tsx';
+import { BackIcon, ChevronRightIcon, CloseIcon, ExternalLinkIcon, MacAppsIcon, NotesIcon, PaletteIcon, ColumnsIcon, PipelineIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { REPOSITORY } from './SettingsDialog.tsx';
 
@@ -12,17 +12,17 @@ import { REPOSITORY } from './SettingsDialog.tsx';
 export const SEEN_KEY = 'whats-new';
 export const markNewsSeen = () => writePreference(SEEN_KEY, __APP_VERSION__);
 
-type Action = 'automata' | 'tools' | 'mods' | 'settings' | 'dashboards' | 'keys' | 'accounts' | 'devices' | 'shortcuts' | 'look' | 'pipelines' | 'connections' | 'liveSessions' | 'sessionTabs';
+type Action = 'automata' | 'tools' | 'mods' | 'settings' | 'dashboards' | 'keys' | 'accounts' | 'devices' | 'shortcuts' | 'look' | 'pipelines' | 'connections' | 'liveSessions' | 'sessionTabs' | 'notch' | 'memory';
 interface Item { id: string; icon: ComponentType; action?: Action }
 
 const LOOKS: Record<Release, { items: readonly Item[] }> = {
-  '3.3': {
+  '3.4': {
     items: [
-      { id: 'today', icon: PaletteIcon },
-      { id: 'tabs', icon: ColumnsIcon, action: 'sessionTabs' },
-      { id: 'sections', icon: PipelineIcon, action: 'pipelines' },
-      { id: 'lighter', icon: PeakIcon },
-      { id: 'mods', icon: ModsIcon, action: 'mods' },
+      { id: 'notch', icon: MacAppsIcon, action: 'notch' },
+      { id: 'memory', icon: NotesIcon, action: 'memory' },
+      { id: 'recruit', icon: PipelineIcon, action: 'pipelines' },
+      { id: 'icon', icon: PaletteIcon },
+      { id: 'blocks', icon: ColumnsIcon },
     ],
   },
 };
@@ -41,6 +41,8 @@ function act(action: Action) {
   else if (action === 'pipelines') store.openTeams(true);
   else if (action === 'connections') store.openSettings(true, 'connections');
   else if (action === 'sessionTabs') store.openSettings(true, 'office', 'sessionLayout');
+  else if (action === 'notch') store.openSettings(true, 'general', 'notch');
+  else if (action === 'memory') store.openSettings(true, 'memory');
   else if (action === 'liveSessions') store.openSettings(true, 'sessions', 'maxLive');
   else store.openSettings(true, 'tags', 'tagRules');
 }

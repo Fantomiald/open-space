@@ -228,7 +228,11 @@ async fn looks_every_two_seconds_until_stopped_and_a_look_cut_short_does_not_sto
         .run_until(async {
             let watch = AutomataWatch::new(ops.deps.clone());
             // a look dropped half way
-            assert!(tokio::time::timeout(Duration::ZERO, watch.poll()).await.is_err());
+            tokio::select! {
+                biased;
+                () = watch.poll() => panic!("the look ended before it was dropped"),
+                () = std::future::ready(()) => {}
+            }
             watch.start();
             tokio::time::sleep(Duration::from_millis(100)).await;
             assert_eq!(watch.state().running.len(), 1);

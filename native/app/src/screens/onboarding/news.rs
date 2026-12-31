@@ -8,7 +8,7 @@ use rune::{Cursor, Cx, El, ScrollSpec, Shadow, SurfaceFit, TextStyle, Tx, col, e
 use rune_kit::headless;
 use serde_json::json;
 use snowkite_core::state::accounts::whats_new::{MinorNotes, RELEASES, capture_of, parse_changelog, release_to_show};
-use snowkite_core::state::desk::{AddonsPage, Click, SettingsSection};
+use snowkite_core::state::desk::{Click, SettingsSection};
 use snowkite_core::state::{Change, store};
 use snowkite_core::words::t;
 
@@ -63,19 +63,19 @@ struct Release {
 /// A release of `RELEASES`: the last one only.
 fn told(release: &str) -> Option<Release> {
     let words = &t().showcase.whats_new;
-    let news = &words.releases._3_3;
+    let news = &words.releases._3_4;
     let items = &news.items;
-    let tabs = Action { name: words.actions.session_tabs, opens: |desk| desk.open_settings(true, Some(SettingsSection::Office), Some("sessionLayout")) };
+    let notch = Action { name: words.actions.notch, opens: |desk| desk.open_settings(true, Some(SettingsSection::General), Some("notch")) };
+    let memory = Action { name: words.actions.memory, opens: |desk| desk.open_settings(true, Some(SettingsSection::Memory), None) };
     let pipelines = Action { name: words.actions.pipelines, opens: |desk| desk.open_teams(true, None) };
-    let mods = Action { name: words.actions.mods, opens: |desk| desk.open_addons(Some(AddonsPage::Mods)) };
-    (release == "3.3").then(|| Release {
+    (release == "3.4").then(|| Release {
         title: news.title,
         items: vec![
-            Item { id: "today", icon: icons::palette(), title: items.today.title, text: items.today.text, action: None },
-            Item { id: "tabs", icon: icons::columns(), title: items.tabs.title, text: items.tabs.text, action: Some(tabs) },
-            Item { id: "sections", icon: icons::pipeline(), title: items.sections.title, text: items.sections.text, action: Some(pipelines) },
-            Item { id: "lighter", icon: icons::peak(), title: items.lighter.title, text: items.lighter.text, action: None },
-            Item { id: "mods", icon: icons::mods(), title: items.mods.title, text: items.mods.text, action: Some(mods) },
+            Item { id: "notch", icon: icons::mac_apps(), title: items.notch.title, text: items.notch.text, action: Some(notch) },
+            Item { id: "memory", icon: icons::notes(), title: items.memory.title, text: items.memory.text, action: Some(memory) },
+            Item { id: "recruit", icon: icons::pipeline(), title: items.recruit.title, text: items.recruit.text, action: Some(pipelines) },
+            Item { id: "icon", icon: icons::palette(), title: items.icon.title, text: items.icon.text, action: None },
+            Item { id: "blocks", icon: icons::columns(), title: items.blocks.title, text: items.blocks.text, action: None },
         ],
     })
 }
