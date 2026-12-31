@@ -1,7 +1,21 @@
 import type { Dictionary } from '../index.ts';
 
 export const recap: Dictionary['recap'] = {
-  title: 'While you were away',
+  title: 'Today',
+  nothingWaits: 'Nothing needs you',
+  atWork: (count) => `${count} at work`,
+  yours: 'Your turn',
+  working: 'In progress',
+  ended: 'Done',
+  upcoming: 'Coming up',
+  recent: 'Latest sessions',
+  start: 'Get started',
+  startNote: 'What your agents finish without you, and what they ask you, shows up here.',
+  starts: {
+    session: { title: 'Start a session', hint: 'Describe a task, an agent does it in your project.' },
+    automaton: { title: 'Create an automation', hint: 'A session that starts by itself, at the time you choose.' },
+    mod: { title: 'Add a mod', hint: 'A screen of your own: your PRs, your tickets, your costs.' },
+  },
   span: (from, to) => `${from} to ${to}`,
   lastDay: 'Last 24 hours',
   close: 'Close',

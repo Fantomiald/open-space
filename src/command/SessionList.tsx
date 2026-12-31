@@ -26,7 +26,7 @@ import { RunMenuItems, useSwitchOffRun } from './RunMenu.tsx';
 import { useBelow } from './useBelow.ts';
 import { PullRequestMark } from './PullRequestBadge.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, FilterIcon, NewFolderIcon, PencilIcon, PinIcon, PlayIcon, PlusIcon, RemoveIcon, RestIcon, SessionsIcon } from './Icons.tsx';
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, FilterIcon, NewFolderIcon, PencilIcon, PinIcon, PlayIcon, PlusIcon, RestIcon, SessionsIcon, RemoveIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { useCanSet } from './useCan.ts';
 import { useDismiss } from './useDismiss.ts';
@@ -45,6 +45,7 @@ import { askerOf, sessionLine } from '../state/session-line.ts';
 import { NameField } from './NameField.tsx';
 import { MachineBadge, MachineOffline } from './MachineBadge.tsx';
 import { ListSkeleton } from './Skeleton.tsx';
+import { askSure } from '../state/sure.ts';
 
 const AGENTS_SHOWN = 3;
 const LIST_WIDTH = { min: 220, max: 480 };
@@ -288,7 +289,7 @@ export function SessionList() {
         <OptionsMenu sort={sort} onSort={sortBy} agentsShown={agentsShown} onToggleAgents={toggleAgents} onNewSection={edits ? newSection : undefined} />
       </div>
       <button
-        type="button" className="cp-button cp-list__new" data-variant="create" aria-label={t.focus.newSession}
+        type="button" className="cp-button cp-list__new" data-variant="create" data-side aria-label={t.focus.newSession}
         onClick={() => openNewSession({})}
       >
         <PlusIcon /> <span className="cp-list__new-label">{t.focus.newSession}</span> <kbd className="cp-kbd">{newKeys}</kbd>
@@ -375,7 +376,7 @@ export function SessionList() {
               )}
               <button type="button" role="menuitem" title={words.restAllTitle} disabled={!menuGroup.sessions.length} onClick={() => { closeMenu(); restAll(menuGroup); }}><RestIcon />{words.restAll}</button>
               {edits && <hr className="cp-list__menu-line" />}
-              {edits && <button type="button" role="menuitem" data-variant="danger" title={words.removeSectionTitle} onClick={() => { closeMenu(); saveSections(removeSection(sections, menuGroup.section ?? '')); }}><RemoveIcon />{words.removeSection}</button>}
+              {edits && <button type="button" role="menuitem" data-variant="danger" title={words.removeSectionTitle} onClick={() => { const id = menuGroup.section ?? ''; closeMenu(); askSure({ title: t.common.sure.delete(sections.sections.find((section) => section.id === id)?.name ?? ''), said: words.removeSectionTitle, yes: t.common.sure.deleteYes, act: () => saveSections(removeSection(sections, id)) }); }}><RemoveIcon />{words.removeSection}</button>}
             </>
           )}
           {target?.kind === 'list' && <button type="button" role="menuitem" onClick={() => { closeMenu(); openNewSession({}); }}><PlusIcon />{t.focus.newSession}</button>}

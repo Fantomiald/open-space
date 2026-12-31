@@ -7,10 +7,12 @@ import { folderName } from '../lib/format.ts';
 import { useCan } from './useCan.ts';
 import { isLinked, linkableKeys } from '../state/keys.ts';
 import { useSessions } from '../state/sessions.ts';
+import { askSure, type Sure } from '../state/sure.ts';
 import { AlertIcon, CheckIcon, CloseIcon, KeyIcon, LinkIcon, PlusIcon, RemoveIcon, UndoIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { SecretValue } from './SecretValue.tsx';
 import { useAnswerButtons } from './useAnswerButtons.ts';
+import { SureButton } from './Sure.tsx';
 import { displayName } from '../state/queue.ts';
 
 const emptyRow = (name = ''): SecretEntry => ({ name, value: '' });
@@ -221,6 +223,8 @@ function PastePrompt({ sessionId, prompt }: { sessionId: string; prompt: Permiss
  * The keys a session holds (names only): those given to it alone, forgotten one by one or all at once, and those it
  * was handed from the vault (managed in Settings > Keys); new ones given without being asked, for this session only.
  */
+const askForget = (name: string, act: () => void): Sure => ({ title: t.common.sure.key(name), said: t.common.sure.keyText, yes: t.common.sure.keyYes, act });
+
 export function SecretsDialog({ session, name = '', group, onClose }: { session: SessionInfo; name?: string; group?: { runId: string; name: string; sessionIds: readonly string[] }; onClose: () => void }) {
   const send = useSessions((s) => s.send);
   const giveSecrets = useSessions((s) => s.giveSecrets);
@@ -245,7 +249,7 @@ export function SecretsDialog({ session, name = '', group, onClose }: { session:
         {names.map((each) => (
           <li key={each}>
             <code>{each}</code>
-            <button type="button" className="cp-icon-button" data-size="small" aria-label={words.forget(each)} title={words.forget(each)} onClick={() => forget([each])}><RemoveIcon /></button>
+            <button type="button" className="cp-icon-button" data-size="small" aria-label={words.forget(each)} title={words.forget(each)} onClick={() => askSure(askForget(each, () => forget([each])))}><RemoveIcon /></button>
           </li>
         ))}
       </ul>
@@ -257,13 +261,13 @@ export function SecretsDialog({ session, name = '', group, onClose }: { session:
         {given.length > 0 && held(given, words.given)}
         {inherited.length > 0 && held(inherited, words.inherited)}
         {lasting && (
-          <button type="button" className="cp-prefs__inherit" onClick={() => { onClose(); openSettings(true, 'keys'); }}>{words.manage}</button>
+          <button type="button" className="cp-row__inherit" onClick={() => { onClose(); openSettings(true, 'keys'); }}>{words.manage}</button>
         )}
         <form className="cp-form" onSubmit={(e) => { e.preventDefault(); give(); }}>
           <SecretRows rows={rows} setRows={setRows} />
           <p className="cp-secrets__note">{words.never} {words.howToUse}</p>
           <div className="cp-form__actions">
-            {given.length + inherited.length > 1 && <button type="button" className="cp-button" data-variant="danger" onClick={() => forget()}>{words.forgetAll}</button>}
+            {given.length + inherited.length > 1 && <SureButton tone="plain" icon={null} label={words.forgetAll} ask={{ title: t.common.sure.keys, said: t.common.sure.keysText, yes: t.common.sure.keysYes, act: () => forget() }} />}
             <button type="button" className="cp-button" onClick={onClose}>{words.close}</button>
             <button type="submit" className="cp-button" data-variant="primary" disabled={!valid(rows)}>{words.add}</button>
           </div>
@@ -287,8 +291,8 @@ export function TriggerKeys({ triggerId }: { triggerId: string }) {
   const save = () => {
     if (valid(rows) && setTriggerKeys(triggerId, filled(rows).map((row) => ({ name: row.name.trim(), value: row.value })))) setRows([emptyRow()]);
   };
-  const forget = (name: string, label: string) => (
-    <button type="button" className="cp-icon-button" data-size="small" aria-label={label} title={label} onClick={() => forgetTriggerKey(triggerId, name)}><RemoveIcon /></button>
+  const forget = (label: string, act: () => void) => (
+    <button type="button" className="cp-icon-button" data-size="small" aria-label={label} title={label} onClick={act}><RemoveIcon /></button>
   );
   return (
     <div className="cp-secrets">
@@ -301,10 +305,10 @@ export function TriggerKeys({ triggerId }: { triggerId: string }) {
               {link.problem ? <AlertIcon /> : <LinkIcon />}
               <code>{link.name}</code>
               <small>{link.problem ? fields.linkProblems[link.problem] : link.scope === 'all' ? t.settings.keys.everywhere : folderName(link.project ?? '')}</small>
-              {forget(link.name, fields.unlink(link.name))}
+              {forget(fields.unlink(link.name), () => forgetTriggerKey(triggerId, link.name))}
             </li>
           ))}
-          {held.map((name) => <li key={name}><code>{name}</code>{forget(name, words.forget(name))}</li>)}
+          {held.map((name) => <li key={name}><code>{name}</code>{forget(words.forget(name), () => askSure(askForget(name, () => forgetTriggerKey(triggerId, name))))}</li>)}
         </ul>
       )}
       {lasting && <button type="button" className="cp-button cp-secrets__pick" data-size="small" aria-expanded={picking} onClick={() => setPicking(!picking)}><KeyIcon />{picking ? fields.pickClose : fields.pickSaved}</button>}
@@ -345,7 +349,7 @@ function SavedKeys({ triggerId, held, links }: { triggerId: string; held: readon
           })}
         </div>
       )}
-      <button type="button" className="cp-prefs__inherit" onClick={() => { openAutomata(false); openSettings(true, 'keys'); }}>{t.composer.secrets.manage}</button>
+      <button type="button" className="cp-row__inherit" onClick={() => { openAutomata(false); openSettings(true, 'keys'); }}>{t.composer.secrets.manage}</button>
     </div>
   );
 }

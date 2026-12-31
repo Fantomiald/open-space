@@ -471,10 +471,10 @@ fn a_banner_is_asked_for_followed_then_shown_from_the_settings() {
     desk.click("studio-show");
     assert!(!desk.shows("studio-dialog"));
     assert_eq!(desk.changes(), [json!({ "bannerMod": "sea" })]);
-    desk.click("banner-edit");
+    desk.click("banner-edit-sea");
     desk.click("studio-remove");
     assert!(of_mods(&desk).is_empty(), "asked once more first");
-    desk.click("studio-remove");
+    desk.click("sure-yes");
     assert_eq!(of_mods(&desk), [json!({ "t": "deleteMod", "id": "sea" })]);
 }
 
@@ -671,6 +671,19 @@ fn opened_on_a_row_it_is_in_sight_and_lit_for_a_moment() {
 }
 
 #[test]
+fn the_styles_are_listed_by_shade_and_their_colours_open_on_demand() {
+    let mut desk = Desk::new((1440.0, 1800.0), json!({}));
+    desk.open(SettingsSection::Office, None);
+    assert!(desk.shows("style-nord") && !desk.shows("style-latte") && !desk.shows("color-bg"));
+    desk.click("style-shades-light");
+    assert!(!desk.shows("style-nord") && desk.shows("style-latte"));
+    desk.click("style-colors");
+    assert!(desk.shows("color-bg") && desk.shows("style-duplicate"));
+    desk.click("style-colors");
+    assert!(!desk.shows("color-bg"));
+}
+
+#[test]
 fn a_choice_leaves_the_page_where_it_was_scrolled() {
     let mut desk = Desk::new((1440.0, 900.0), json!({}));
     desk.open(SettingsSection::Office, None);
@@ -695,9 +708,15 @@ fn a_choice_leaves_the_page_where_it_was_scrolled() {
         }
     };
     tried(&mut desk, "a dark style", &|desk| desk.click("style-nord"));
-    tried(&mut desk, "a light style", &|desk| desk.click("style-latte"));
+    tried(&mut desk, "a light style", &|desk| {
+        desk.click("style-shades-light");
+        desk.click("style-latte");
+    });
     tried(&mut desk, "a wallpaper", &|desk| desk.click("wallpaper-halo"));
-    tried(&mut desk, "another style", &|desk| desk.click("style-dracula"));
+    tried(&mut desk, "another style", &|desk| {
+        desk.click("style-shades-dark");
+        desk.click("style-dracula");
+    });
     tried(&mut desk, "less opaque", &opacity(80));
     tried(&mut desk, "less still", &opacity(40));
     tried(&mut desk, "opaque", &opacity(100));
@@ -712,16 +731,19 @@ fn a_choice_leaves_the_page_where_it_was_scrolled() {
 }
 
 #[test]
-fn on_this_page_leads_to_a_group_and_follows_the_scroll() {
+fn a_tab_under_the_title_leads_to_its_group() {
     let mut desk = Desk::new((1440.0, 700.0), json!({}));
     desk.open(SettingsSection::Claude, None);
     desk.click("contents-workflows");
+    assert_eq!(desk.rt.state.settings.group, Some("workflows"), "the tab pressed is the one shown");
+    assert!(desk.shows("contents-workflows"), "the tabs stay over what scrolls");
     let [_, y, ..] = desk.rt.presented("group-workflows").expect("the group").0;
     assert!((0.0..200.0).contains(&y), "the group is at {y}");
-    assert_eq!(desk.rt.state.settings.at, Some("workflows"));
-    // another section starts at its first
+    // another section starts at its top
     desk.click("settings-to-git");
-    assert!(desk.rt.state.settings.at.is_none_or(|at| at == "commits"));
+    assert_eq!(desk.rt.state.settings.group, None);
+    let [_, y, ..] = desk.rt.presented("group-commits").expect("the first group").0;
+    assert!(y > 100.0, "the first group is at {y}");
 }
 
 #[test]
@@ -733,7 +755,7 @@ fn a_narrow_window_shows_the_menu_then_the_section() {
     assert!(desk.shows("setting-thinking") && !desk.shows("settings-to-claude"));
     desk.click("settings-back");
     assert!(desk.shows("settings-to-claude"));
-    desk.click("settings-close");
+    desk.key(Key::Escape, Mods::default());
     assert!(!desk.rt.state.state.desk.ui().settings_open);
 }
 
@@ -773,7 +795,9 @@ fn a_picture_of_the_users_has_one_version_and_is_taken_away() {
     told["wallpapers"] = json!([{ "id": own, "name": "Sea" }]);
     desk.hears(&json!({ "t": "preferences", "preferences": told, "roots": ["/Users/me/code"], "onboarded": true }));
     assert!(!desk.shows("setting-wallpaperVersion"));
-    desk.click("wallpaper-remove");
+    desk.click(&format!("wallpaper-remove-{own}"));
+    assert_eq!(desk.changes(), Vec::<Value>::new(), "asked once more first");
+    desk.click("sure-yes");
     assert_eq!(desk.changes(), [json!({ "wallpaper": "", "wallpapers": [] })]);
 }
 
@@ -801,6 +825,8 @@ fn a_style_is_shown_at_once_and_its_colours_changed() {
     desk.key(Key::Escape, Mods::default());
     assert!(!desk.shows("color-accent-picker-content") && desk.rt.state.state.desk.ui().settings_open, "Escape closes the colour alone");
     desk.click("style-remove");
+    assert_eq!(desk.changes(), Vec::<Value>::new(), "asked once more first");
+    desk.click("sure-yes");
     let sent = desk.changes();
     assert_eq!((&sent[0]["customStyles"], &sent[0]["windowStyle"]), (&json!([]), &json!("classic")));
 }
@@ -817,6 +843,8 @@ fn the_logs_are_asked_while_they_are_shown() {
     desk.hears(&json!({ "t": "logs", "entries": [{ "at": 1_797_984_000_000_u64, "level": "error", "source": "server", "text": "It broke" }] }));
     assert!(desk.heard().contains("It broke") && desk.shows("logs-copy"));
     desk.click("logs-clear");
+    assert_eq!(kinds(&desk), Vec::<String>::new(), "asked once more first");
+    desk.click("sure-yes");
     assert_eq!(kinds(&desk), ["clearLogs"]);
     assert!(!desk.heard().contains("It broke"));
     // another connection knows nothing of it
@@ -1097,10 +1125,12 @@ fn the_new_settings_are_kept_after_a_restart() {
 }
 
 #[test]
-fn on_this_page_is_there_from_a_wide_window_on() {
-    for (width, shown) in [(1440.0, true), (1249.0, true), (1240.0, false), (900.0, false)] {
+fn the_links_to_the_groups_are_there_when_there_are_several() {
+    for (width, section, shown) in
+        [(1440.0, SettingsSection::Office, true), (900.0, SettingsSection::Office, true), (1440.0, SettingsSection::Folders, false), (420.0, SettingsSection::Office, true)]
+    {
         let mut desk = Desk::new((width, 900.0), json!({}));
-        desk.open(SettingsSection::Office, None);
+        desk.open(section, None);
         assert_eq!(desk.shows("settings-contents"), shown, "{width}");
     }
 }

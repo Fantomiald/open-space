@@ -20,7 +20,8 @@ import { agentName } from '../state/agent-name.ts';
 import { limitWindowName, limitWindowShort, liveLimits, shortestLimit } from '../state/agent-usage.ts';
 import { isLimited } from '../state/scope.ts';
 import { agentDefault } from '../state/agent-accounts.ts';
-import { AutomatonIcon, ChartIcon, CheckIcon, ChevronDownIcon, ClaudeIcon, ClockIcon, ItsMeIcon, KeyIcon, MoreIcon, PencilIcon, PROVIDER_ICONS, RefreshIcon, RemoveIcon, SettingsIcon, StarIcon, LoginIcon } from './Icons.tsx';
+import { ChartIcon, CheckIcon, ChevronDownIcon, ClaudeIcon, ClockIcon, ItsMeIcon, KeyIcon, MoreIcon, PencilIcon, PROVIDER_ICONS, SettingsIcon, StarIcon, LoginIcon, RemoveIcon } from './Icons.tsx';
+import { Group } from './Group.tsx';
 import { Row } from './PrefsRow.tsx';
 import { RelayMoves, RosterHead, RosterRow, RosterUsage } from './Roster.tsx';
 import { type RelayPlace, useRelayOrder } from './useRelayOrder.ts';
@@ -28,6 +29,7 @@ import { Ring } from './QuotaMeter.tsx';
 import { Switch } from './Switch.tsx';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
+import { askSure } from '../state/sure.ts';
 
 export const accountName = (account: Pick<AccountInfo, 'name'>) => account.name || t.common.accounts.main;
 
@@ -390,9 +392,7 @@ export function AccountsPanel() {
   const severalRelays = accounts.length > 1 || agentsReady;
   return (
     <>
-      <section className="cp-prefs__group" id="setting-providerFallbackOrder" aria-label={t.settings.prefs.groups.accounts}>
-        <h4 className="cp-prefs__group-title">{t.settings.prefs.groups.accounts}</h4>
-        {severalRelays && <p className="cp-trigger__note">{touch ? words.agents.relayNote : `${words.agents.relayNote} ${words.agents.relayDrag}`}</p>}
+      <Group id="setting-providerFallbackOrder" title={t.settings.prefs.groups.accounts} note={severalRelays && (touch ? words.agents.relayNote : `${words.agents.relayNote} ${words.agents.relayDrag}`)}>
         <div className="cp-roster" role="list" data-alone={!severalRelays || undefined}>
           <RosterHead relays={severalRelays} />
           {relays.map((relay) => {
@@ -401,32 +401,26 @@ export function AccountsPanel() {
             return account && <AccountRow key={relay} account={account} isDefault={!agentChosen && account.id === chosen} count={counts[account.id] ?? 0} place={severalRelays ? place(relay) : null} onEdit={() => setEditing(account)} />;
           })}
         </div>
-      </section>
+      </Group>
       {editing && <AccountDialog account={editing} onClose={() => setEditing(null)} />}
       {severalRelays && (
-        <section className="cp-prefs__group" aria-label={words.atLimit}>
-          <h4 className="cp-prefs__group-title">{words.atLimit}</h4>
-          <div className="cp-prefs__card">
-            {accounts.length > 1 && (
-              <Row id="accountFallback" icon={<RefreshIcon />} title={words.fallback} hint={words.fallbackHint}>
-                <Switch checked={fallback} label={words.fallback} onChange={(checked) => store().setPreferences({ accountFallback: checked })} />
-              </Row>
-            )}
-            <AgentLimitRow />
-          </div>
-        </section>
-      )}
-      <section className="cp-prefs__group" aria-label={words.uses}>
-        <h4 className="cp-prefs__group-title">{words.uses}</h4>
-        <div className="cp-prefs__card">
+        <Group title={words.atLimit}>
           {accounts.length > 1 && (
-            <Row id="automataAccount" icon={<AutomatonIcon />} title={words.automata} hint={words.automataHint}>
-              <AccountMenu field value={automata} inherit={words.automataDefault} heading={words.automata} label={(name) => `${words.automata}: ${name}`} onChange={(id) => store().setPreferences({ automataAccount: id })} />
+            <Row id="accountFallback" title={words.fallback} hint={words.fallbackHint}>
+              <Switch checked={fallback} label={words.fallback} onChange={(checked) => store().setPreferences({ accountFallback: checked })} />
             </Row>
           )}
-          <ImageAgentRows />
-        </div>
-      </section>
+          <AgentLimitRow />
+        </Group>
+      )}
+      <Group title={words.uses}>
+        {accounts.length > 1 && (
+          <Row id="automataAccount" title={words.automata} hint={words.automataHint}>
+            <AccountMenu field value={automata} inherit={words.automataDefault} heading={words.automata} label={(name) => `${words.automata}: ${name}`} onChange={(id) => store().setPreferences({ automataAccount: id })} />
+          </Row>
+        )}
+        <ImageAgentRows />
+      </Group>
     </>
   );
 }
@@ -434,12 +428,11 @@ export function AccountsPanel() {
 function AccountRow({ account, isDefault, count, place, onEdit }: { account: AccountInfo; isDefault: boolean; count: number; place: RelayPlace | null; onEdit: () => void }) {
   const now = useNow(60_000);
   const [open, setOpen] = useState(false);
-  const [removing, setRemoving] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [warned, setWarned] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  const close = useCallback(() => { setOpen(false); setRemoving(false); }, []);
+  const close = useCallback(() => setOpen(false), []);
   useDismiss(open, box, close);
   useMenuBelow(open, box, menu);
   const words = t.common.accounts;
@@ -500,9 +493,7 @@ function AccountRow({ account, isDefault, count, place, onEdit }: { account: Acc
             {!main && !account.api && (
               <button type="button" role="menuitem" onClick={pick(() => store().accountLogin(account.id))}><LoginIcon />{account.loggedIn ? words.signInAgain : words.login}</button>
             )}
-            {!main && (removing
-              ? <button type="button" role="menuitem" data-variant="danger" onClick={pick(() => store().removeAccount(account.id))}><RemoveIcon />{words.confirmRemove}</button>
-              : <button type="button" role="menuitem" data-variant="danger" disabled={!!account.busy} onClick={() => setRemoving(true)}><RemoveIcon />{words.remove}</button>)}
+            {!main && <button type="button" role="menuitem" data-variant="danger" disabled={!!account.busy} onClick={pick(() => askSure({ title: t.common.sure.remove(account.name || words.main), said: t.common.sure.account, yes: t.common.sure.removeYes, act: () => store().removeAccount(account.id) }))}><RemoveIcon />{words.remove}</button>}
           </div>
         )}
       </div>

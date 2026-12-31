@@ -77,6 +77,8 @@ pub struct Automations {
     /// one of `FILTERS`
     filter: usize,
     by_name: bool,
+    /// the list of the sorts is open
+    sorting: bool,
     editing: Option<Editing>,
     /// the one picked; without it, the first one is shown where there is room
     chosen: Option<String>,
@@ -87,7 +89,6 @@ pub struct Automations {
     /// the runs whose script's output is open
     outputs: HashSet<String>,
     /// its deletion waits for a second press
-    removing: bool,
     copied: Copied,
     /// the runs shown, all of them or those of the one inspected
     lines: Vec<Line>,
@@ -244,12 +245,16 @@ fn relist(app: &mut Snowkite) {
     app.automations.lines = lines;
 }
 
+/// The one inspected once the page is open.
+pub fn choose(app: &mut Snowkite, id: &str) {
+    app.automations.chosen = Some(id.to_owned());
+}
+
 fn pick(app: &mut Snowkite, id: &str, all_runs: bool, tx: &mut Tx) {
     let page = &mut app.automations;
     page.chosen = Some(id.to_owned());
     page.editing = None;
     page.all_runs = all_runs;
-    page.removing = false;
     page.copied = Copied::default();
     if page.view == View::Outside {
         page.view = View::List;
@@ -385,7 +390,7 @@ fn told(app: &mut Snowkite) {
         page.editing = None;
     }
     if gone(&page.chosen) {
-        (page.chosen, page.all_runs, page.removing) = (None, false, false);
+        (page.chosen, page.all_runs) = (None, false);
     }
     relist(app);
 }

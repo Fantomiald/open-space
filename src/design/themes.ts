@@ -5,7 +5,7 @@ import type { WindowStyle } from '../../shared/protocol.ts';
 export type BuiltInStyle = Exclude<WindowStyle, 'custom'>;
 
 export const THEMES: Record<BuiltInStyle, CustomStyle> = {
-  classic: { bg: '#07080b', surface: '#13151a', border: '#1f222a', text: '#eceef2', muted: '#8d93a0', accent: '#e8e9ee' },
+  classic: { bg: '#07080b', surface: '#171a20', border: '#262a33', text: '#eceef2', muted: '#8d93a0', accent: '#e8e9ee' },
   light: { bg: '#eeeef0', surface: '#ffffff', border: '#e4e4e7', text: '#18181b', muted: '#6e6e77', accent: '#18181b', more: { node: '#f7f7f8', canvas: '#f9f9fa', nav: '#f7f7f8' } },
   githublight: { bg: '#eff2f5', surface: '#ffffff', border: '#d1d9e0', text: '#1f2328', muted: '#59636e', accent: '#0969da', more: { nav: '#f6f8fa', canvas: '#f6f8fa', node: '#f6f8fa', permission: '#865900', reply: '#177131', working: '#085fc4', error: '#ba202a', idle: '#59636e', peer: '#a93279', compact: '#743ddc' } },
   latte: { bg: '#dce0e8', surface: '#eff1f5', border: '#ccd0da', text: '#3b3e56', muted: '#6c6f85', accent: '#8839ef', more: { nav: '#e6e9ef', secondary: '#4b4e66', permission: '#7e5010', reply: '#29661b', working: '#094cd1', error: '#ae0c2f', idle: '#7c7f93', peer: '#a0197c', compact: '#6f13e6' } },
@@ -114,9 +114,9 @@ export function themeColors(style: CustomStyle, behind: string[] = []): ThemeCol
   const floor = more.floor ?? style.bg;
   const nav = more.nav ?? mix(floor, work, light ? 0.6 : 0.5);
   const head = more.head ?? mix(work, style.text, light ? 0.018 : 0.025);
-  const field = more.field ?? (light ? work : mix(work, style.text, 0.04));
-  const canvas = more.canvas ?? mix(work, floor, light ? 0.4 : 0.3);
-  const node = more.node ?? (light ? mix(work, floor, 0.3) : mix(work, style.text, 0.025));
+  const field = more.field ?? (light ? work : mix(work, style.text, 0.065));
+  const canvas = more.canvas ?? mix(work, floor, light ? 0.4 : 0.5);
+  const node = more.node ?? (light ? mix(work, floor, 0.3) : mix(work, style.text, 0.045));
   const surfaces = [floor, nav, work, head, field, canvas, node, ...behind];
   const text = readable(style.text, (tried) => [...surfaces, ...tintedOf(surfaces, tried)], RATIOS.text, light ? BLACK : WHITE);
   const secondary = readable(more.secondary ?? mix(text, style.muted, 0.45), surfaces, RATIOS.secondary, text);
@@ -129,13 +129,13 @@ export function themeColors(style: CustomStyle, behind: string[] = []): ThemeCol
   const tones = Object.fromEntries(TONE_KEYS.map((key) => {
     const wanted = more[key] ?? base[key];
     const softOf = (tone: string) => mix(work, tone, light ? 0.1 : 0.16);
-    const tone = readable(wanted, (tried) => [work, nav, field, ...behind, softOf(tried), ...badgesOf([work, nav, field, node, ...behind], tried)], RATIOS.tone, text);
+    const tone = readable(wanted, (tried) => [floor, work, nav, field, ...behind, softOf(tried), ...badgesOf([floor, work, nav, field, node, ...behind], tried)], RATIOS.tone, text);
     return [key, { tone, soft: softOf(tone) }];
   })) as ThemeColors['tones'];
   const hues = light ? LIGHT_PROVIDERS : DARK_PROVIDERS;
-  const providers = Object.fromEntries(PROVIDER_HUES.map((cli) => [cli, readable(hues[cli], (tried) => [work, nav, field, node, ...behind, ...badgesOf([work, nav, node, ...behind], tried)], RATIOS.tone, text)])) as ThemeColors['providers'];
+  const providers = Object.fromEntries(PROVIDER_HUES.map((cli) => [cli, readable(hues[cli], (tried) => [floor, work, nav, field, node, ...behind, ...badgesOf([floor, work, nav, node, ...behind], tried)], RATIOS.tone, text)])) as ThemeColors['providers'];
   const accountHues = light ? LIGHT_ACCOUNTS : DARK_ACCOUNTS;
-  const accounts = Object.fromEntries(ACCOUNT_COLORS.map((color) => [color, readable(accountHues[color], [work, nav, field, node, ...behind], RATIOS.tone, text)])) as ThemeColors['accounts'];
+  const accounts = Object.fromEntries(ACCOUNT_COLORS.map((color) => [color, readable(accountHues[color], [floor, work, nav, field, node, ...behind], RATIOS.tone, text)])) as ThemeColors['accounts'];
   return { accounts, light, floor, nav, work, head, field, canvas, node, border: style.border, line: mix(style.border, text, light ? 0.06 : 0.1), text, secondary, muted, faint, accent: style.accent, accentText, focus: more.focus ?? style.accent, tones, providers };
 }
 

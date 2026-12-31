@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import type { ModInfo } from '../../shared/mods.ts';
 import { t } from '../i18n/index.ts';
 import { formatElapsed, roundedMinutes } from '../lib/format.ts';
@@ -9,13 +9,13 @@ import { CheckIcon, CloseIcon } from './Icons.tsx';
 import { ModLogo } from './ModLogo.tsx';
 import { useCan } from './useCan.ts';
 import { useModPage } from './useModPage.tsx';
+import { SureButton } from './Sure.tsx';
 
 const GHOST_ROWS = [0, 1, 2, 3];
 
 export function MakingMod({ mod, making: { step, state, session }, usual }: { mod: ModInfo; making: Making; usual: number | null }) {
   const now = useNow(1000);
   const removes = useCan('deleteMod');
-  const [cancelling, setCancelling] = useState(false);
   const words = t.addons.mods.making;
   const request = mod.making?.request ?? mod.name;
   const elapsed = now - (mod.making?.at ?? now);
@@ -33,15 +33,13 @@ export function MakingMod({ mod, making: { step, state, session }, usual }: { mo
     deleteMod(mod.id);
   };
   return (
-    <li className="cp-making" data-state={state} onPointerLeave={() => setCancelling(false)}>
+    <li className="cp-making" data-state={state}>
       {mod.making?.written ? <Preview mod={mod} /> : <Ghost />}
       <div className="cp-making__body">
         <div className="cp-making__who">
           <ModLogo official={null} icon={mod.icon} chosen={mod.logo} />
-          <span className="cp-tool__text"><strong title={request}>{request}</strong><small title={line}>{line}</small></span>
-          {removes && (cancelling
-            ? <button type="button" className="cp-button" data-variant="danger" onClick={cancel}>{words.confirmCancel}</button>
-            : <button type="button" className="cp-icon-button" aria-label={words.cancel} title={words.cancel} onClick={() => setCancelling(true)}><CloseIcon /></button>)}
+          <span className="cp-tile__text"><strong title={request}>{request}</strong><small title={line}>{line}</small></span>
+          {removes && <SureButton bare tone="quiet" icon={<CloseIcon />} label={words.cancel} ask={{ title: t.common.sure.making, said: t.common.sure.makingText, yes: t.common.sure.makingYes, act: cancel }} />}
         </div>
         <ol className="cp-making__steps">
           {words.steps.map((name, index) => (

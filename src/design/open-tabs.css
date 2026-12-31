@@ -1,8 +1,17 @@
 /* The open sessions as tabs, in place of the title of a window (src/command/OpenTabs.tsx) */
-/* the bar, then what the session shown says of itself (tags, state, views) on a line of its own */
+/* one bar: the tabs, what the session shown says of itself (tags, pull request), its state and its tools. In a narrow window what it says is under them */
 .cp-open-bar { display: flex; align-items: center; gap: var(--space-2); min-width: 0; height: 2rem; margin-block: -0.125rem; padding: 0 0.25rem 0 0.5rem; }
 .cp-open-bar > .cp-detail__controls { flex: none; align-items: center; margin-left: 0; }
 .cp-open-bar > .cp-detail__status { order: 0; margin-left: 0; }
+.cp-open-bar__said { display: flex; flex: 0 1 auto; align-items: center; justify-content: flex-end; gap: var(--space-2); min-width: 0; }
+.cp-open-bar__said > .cp-detail__tags.cp-detail__tags { flex: 0 1 auto; max-width: 15rem; }
+.cp-open-bar__said > .cp-detail__line { display: flex; flex: 0 1 auto; align-items: center; gap: 0.25rem; min-width: 0; }
+@container head (max-width: 56.25rem) and (min-width: 40.0625rem) { .cp-open-bar__said > .cp-detail__tags.cp-detail__tags { display: none; } }
+@container head (max-width: 40rem) {
+  .cp-open-bar:has(> .cp-open-bar__said) { flex-wrap: wrap; row-gap: 0.25rem; height: auto; }
+  .cp-open-bar__said { order: 9; flex: 1 0 100%; }
+  .cp-open-bar__said > .cp-detail__tags.cp-detail__tags { margin-right: auto; }
+}
 .cp-open-bar .cp-icon-button { flex: none; width: 1.75rem; height: 1.75rem; min-height: 0; border: 0; color: var(--color-text-muted); }
 .cp-open-bar > .cp-detail__tags { width: 0; margin-right: calc(-1 * var(--space-2)); overflow: hidden; }
 .cp-open-bar > .cp-detail__edit { flex: 1 1 auto; }

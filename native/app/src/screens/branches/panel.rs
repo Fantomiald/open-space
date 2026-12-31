@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rune::{Color, Cursor, Cx, El, ScrollSpec, Tx, col, el, row, text};
+use rune::{Color, Cursor, Cx, El, ScrollSpec, Tx, col, row, text};
 use rune_kit::headless;
 use snowkite_core::help::format::{age, folder_name};
 use snowkite_core::protocol::{self, CleanedBranch, ClientMessage, MachineState, Message, Session};
@@ -17,9 +17,10 @@ use snowkite_core::words::t;
 use super::{last_error, reach, written};
 use crate::kit::frames::{empty, line as hairline};
 use crate::kit::over::Dialog;
-use crate::kit::{Button, Tone, digits, icon_button};
+use crate::kit::shown::skeleton_rows;
+use crate::kit::{Button, Tone, digits, icon_button, tick};
 use crate::screens::shared::marks::{away_note, can, machine_badge, session_pin, status_pin};
-use crate::theme::{Theme, sizes};
+use crate::theme::sizes;
 use crate::{MAIN, Snowkite, icons};
 
 /// The ages are told again this often, in seconds.
@@ -161,16 +162,6 @@ fn pill(words: &str, tone: Color) -> El {
     row().h(sizes::COUNT).px(8.0).items_center().radius(sizes::COUNT / 2.0).fill(tone.alpha(0.15)).child(words)
 }
 
-fn check(on: bool, locked: bool, theme: &Theme) -> El {
-    let c = &theme.colors;
-    let mut check = el().size(18.0, 18.0).center().radius(sizes::RADIUS_SM);
-    check = if on { check.fill(c.accent).border(1.5, c.accent) } else { check.border(1.5, c.tint_3) };
-    if locked {
-        check = check.border_dash(3.0, 3.0).opacity(0.6);
-    }
-    check.children(on.then(|| icons::sized(icons::check(), sizes::ICON_XS).color(c.accent_text)))
-}
-
 fn branch(app: &Snowkite, line: &BranchLine, at: usize, on: bool, now: f64) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
@@ -222,7 +213,7 @@ fn branch(app: &Snowkite, line: &BranchLine, at: usize, on: bool, now: f64) -> E
         .fill(c.glass_tint)
         .border(1.0, if on { c.bubble_mine_edge } else { c.tint_2 })
         .focus_ring(2.0, 2.0, c.focus)
-        .child(check(on, line.locked, theme))
+        .child(if line.locked { tick(on, false, theme).opacity(0.5) } else { tick(on, false, theme) })
         .child(face.size(28.0, 28.0))
         .child(said)
         .child(digits(text(old).font(sizes::SMALL.lh(sizes::COUNT))).color(c.text_muted).self_start());
@@ -262,7 +253,7 @@ pub(super) fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
 
     let away = away_note("branches-away", machine, None, store, theme).map(|note| row().w_full().padding(24.0).child(note));
     let body = match list {
-        None => away.is_none().then(|| row().w_full().padding(24.0).child(text(words.loading).font(sizes::BODY).color(c.text_muted).role("status"))),
+        None => away.is_none().then(|| col().w_full().px(16.0).py(12.0).child(skeleton_rows("branches-loading", words.loading, 4, None, theme))),
         Some(list) if list.root.is_empty() => Some(empty(icons::branch(), t().common.empty.not_repo, Some(words.not_repo), theme)),
         Some(_) if lines.is_empty() => Some(empty(icons::clean(), t().common.empty.branches, Some(words.empty), theme)),
         Some(_) => {

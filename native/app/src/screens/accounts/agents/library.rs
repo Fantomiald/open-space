@@ -12,9 +12,10 @@ use snowkite_core::words::t;
 use super::{hold, stack, tell};
 use crate::icons::marks::MarkSize;
 use crate::kit::autosave::{Autosave, Saving};
-use crate::kit::{Button, Field, Opt, Tone, frames, icon_button, over, ring, select, shown};
+use crate::kit::{Button, Field, Opt, Tone, frames, icon_button, over, select, sheet, shown};
 use crate::screens::pipelines::page::show_agent;
 use crate::screens::shared::marks::session_face;
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
@@ -33,7 +34,6 @@ pub(super) struct Role {
     prompt: TextEdit,
     skill: TextEdit,
     models: bool,
-    removing: bool,
 }
 
 impl Role {
@@ -46,7 +46,6 @@ impl Role {
             prompt: TextEdit::default(),
             skill: TextEdit::default(),
             models: false,
-            removing: false,
         };
         role.write();
         role
@@ -126,10 +125,6 @@ fn reset(app: &mut Snowkite, id: &str, tx: &mut Tx) {
 }
 
 fn remove(app: &mut Snowkite, id: &str, tx: &mut Tx) {
-    if !role(app, id).removing {
-        role(app, id).removing = true;
-        return;
-    }
     if app.act(tx, |desk| desk.send(&ClientMessage::RemoveAgent { id: id.to_owned() })) {
         app.agents.roles.remove(id);
         let next = app.state.teams.agents().iter().map(|each| &each.agent.id).find(|each| *each != id).cloned();
@@ -178,27 +173,23 @@ pub fn library(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
     };
     let missions: Vec<&Team> = app.state.teams.pipelines().teams.iter().filter(|team| team.input.members.iter().any(|member| member.agent.as_deref() == Some(id))).collect();
     let mut layer = vec![];
-    let work = words_of(id, role, theme);
-    let side = side(id, role, &missions, theme, &mut layer);
-    let sheet = if small {
-        col().w_full().gap(sizes::GAP).child(work).child(side)
-    } else {
-        // a third of the room, within bounds, as the page's grid
-        row().w_full().gap(sizes::GAP).items_start().child(work.grow(1.0).flex_basis(0.0).min_w(0.0)).child(side.w(304.0))
-    };
-    let body = col().key("role-body").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(sheet);
-    over(col().key("role").w_full().h_full().min_h(0.0).gap(sizes::GAP).child(head(id, stored, role, small, theme)).child(body), layer)
+    let form = sheet::rows(form(id, role, theme, &mut layer), theme);
+    let used = sheet::group("role-missions", Some(t().teams.agents.missions), used(&missions, theme), theme);
+    let page = col().w_full().max_w(sheet::COLUMN).child(form).child(used);
+    let page = col().w_full().px(if small { 16.0 } else { 24.0 }).pt(24.0).pb(48.0).items_center().child(page);
+    let body = col().key("role-body").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(page);
+    over(frames::page(app, "role").key("role").child(head(app, id, stored, role, small, theme)).child(body), layer)
 }
 
-fn head(id: &str, stored: &LibraryAgent, role: &Role, small: bool, theme: &Theme) -> El {
+fn head(app: &Snowkite, id: &str, stored: &LibraryAgent, role: &Role, small: bool, theme: &Theme) -> El {
     let c = &theme.colors;
     let words = &t().teams.agents;
     let name = js::trim(&role.draft.name);
     let name = if name.is_empty() { words.new_name } else { name };
-    let title = text(name.to_owned()).font(sizes::HEADING).color(c.text).truncate().w_full().role("heading").help_when_truncated(name.to_owned());
+    let title = frames::page_title(name, theme).shrink().help_when_truncated(name.to_owned());
     let about =
-        (role.draft.role != role.draft.name && !role.draft.role.is_empty()).then(|| text(role.draft.role.clone()).font(sizes::BODY).color(c.text_muted).truncate().w_full());
-    let face = session_face("role-face", &role.draft.name, &[&role.draft.role], MarkSize::Lg, false, None, theme);
+        (role.draft.role != role.draft.name && !role.draft.role.is_empty()).then(|| text(role.draft.role.clone()).font(sizes::BODY).color(c.text_muted).truncate().shrink());
+    let face = session_face("role-face", &role.draft.name, &[&role.draft.role], MarkSize::Md, false, None, theme);
     let press = |act: fn(&mut Snowkite, &str, &mut Tx)| {
         let id = id.to_owned();
         move |app: &mut Snowkite, tx: &mut Tx| act(app, &id, tx)
@@ -211,38 +202,39 @@ fn head(id: &str, stored: &LibraryAgent, role: &Role, small: bool, theme: &Theme
         buttons.push(Button::new("role-reset", words.reset).icon(icons::reset()).tone(Tone::Quiet).help(words.reset_hint).on_press(press(reset)).build(theme));
     }
     if !stored.preset {
-        // one key for both: the keyboard stays on it
-        let button = if role.removing { Button::new("role-remove", words.confirm_remove).icon(icons::remove()) } else { icon_button("role-remove", words.remove, icons::remove()) };
+        let used: Vec<&str> = app
+            .state
+            .teams
+            .pipelines()
+            .teams
+            .iter()
+            .filter(|team| team.input.members.iter().any(|each| each.agent.as_deref() == Some(id)))
+            .map(|team| team.input.name.as_str())
+            .collect();
+        let said = if used.is_empty() { t().common.sure.role.to_owned() } else { (words.used_in)(&used.join(", ")) };
+        let ask = Ask::new((t().common.sure.delete)(name), t().common.sure.delete_yes).said(said);
         let id = id.to_owned();
-        buttons.push(button.tone(Tone::Danger).on_press(press(remove)).build(theme).on_focus_change(move |app: &mut Snowkite, on, _: &mut Tx| {
-            if let Some(role) = app.agents.roles.get_mut(&id).filter(|_| !on) {
-                role.removing = false;
-            }
-        }));
+        buttons.push(sure::bin("role-remove", words.remove, ask, move |app, tx| remove(app, &id, tx), theme));
     }
-    let back = small.then(|| icon_button("role-back", t().settings.close, icons::chevron_left()).on_press(|app: &mut Snowkite, _: &mut Tx| show_agent(app, None)).build(theme));
-    let head = row().key("role-head").w_full().min_h(48.0).pl(16.0).pr(12.0).py(6.0).gap(12.0).items_center().radius(sizes::RADIUS_LG).fill(c.head).border(1.0, c.border);
-    let head = head.children(back).children((!small).then_some(face)).child(col().grow(1.0).flex_basis(0.0).min_w(0.0).gap(2.0).child(title).children(about));
+    let back = small.then(|| icon_button("role-back", t().settings.close, icons::back()).on_press(|app: &mut Snowkite, _: &mut Tx| show_agent(app, None)).build(theme));
+    let head = frames::page_head("role-head", theme);
+    let head = head.children(back).children((!small).then_some(face)).child(row().grow(1.0).flex_basis(0.0).min_w(0.0).gap(10.0).items_center().child(title).children(about));
     head.child(row().gap(8.0).items_center().children(buttons))
 }
 
-fn label(words: &str, theme: &Theme) -> El {
-    text(words.to_owned()).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(19.5)).color(theme.colors.text_secondary)
-}
-
-/// The name and the instructions.
-fn words_of(id: &str, role: &Role, theme: &Theme) -> El {
+/// Its name, its model, what it is told and its skills.
+fn form(id: &str, role: &Role, theme: &Theme, layer: &mut Vec<El>) -> [El; 4] {
+    let c = &theme.colors;
     let words = &t().teams.agents;
     let [a, b, d, e] = [(); 4].map(|()| id.to_owned());
-    let name =
-        Field::new("role-name", words.name, &role.name).placeholder(words.role_placeholder).tall().on_edit(move |app: &mut Snowkite| &mut self::role(app, &a).name).on_change(
-            move |app: &mut Snowkite, tx| {
-                let role = self::role(app, &b);
-                hold(&mut role.name, MAX_NAME);
-                let typed = role.name.text.clone();
-                edit(app, &b, tx, |agent| (agent.role, agent.name) = (typed.clone(), typed));
-            },
-        );
+    let name = Field::new("role-name", words.name, &role.name).placeholder(words.role_placeholder).on_edit(move |app: &mut Snowkite| &mut self::role(app, &a).name).on_change(
+        move |app: &mut Snowkite, tx| {
+            let role = self::role(app, &b);
+            hold(&mut role.name, MAX_NAME);
+            let typed = role.name.text.clone();
+            edit(app, &b, tx, |agent| (agent.role, agent.name) = (typed.clone(), typed));
+        },
+    );
     let prompt = Field::new("role-prompt", words.prompt, &role.prompt)
         .placeholder(words.prompt_placeholder)
         .rows(9, 400)
@@ -253,15 +245,6 @@ fn words_of(id: &str, role: &Role, theme: &Theme) -> El {
             let typed = role.prompt.text.clone();
             edit(app, &e, tx, |agent| agent.prompt = typed);
         });
-    let field = |words: &str, field: Field| stack(4.0).child(label(words, theme).a11y_hidden()).child(field.build(theme));
-    frames::card(theme).padding(12.0).gap(10.0).child(field(words.name, name)).child(field(words.prompt, prompt))
-}
-
-/// The model, the skills, and the pipelines it is in.
-fn side(id: &str, role: &Role, missions: &[&Team], theme: &Theme, layer: &mut Vec<El>) -> El {
-    let c = &theme.colors;
-    let words = &t().teams.agents;
-    let boxed = |title: &str| frames::card(theme).padding(12.0).gap(8.0).role("region").label(title.to_owned()).child(label(title, theme).role("heading"));
 
     let mut options: Vec<Opt> = models().into_iter().map(|(model, name)| Opt::new(model, name)).collect();
     let model = &role.draft.model;
@@ -270,7 +253,6 @@ fn side(id: &str, role: &Role, missions: &[&Team], theme: &Theme, layer: &mut Ve
     }
     let [opens, picks, a, b, d, e] = [(); 6].map(|()| id.to_owned());
     let model = select("role-model", t().teams.model, options, Some(model), role.models)
-        .tall()
         .on_open(move |app: &mut Snowkite, open, _| self::role(app, &opens).models = open)
         .on_choose(move |app: &mut Snowkite, model, tx| edit(app, &picks, tx, |agent| model.clone_into(&mut agent.model)))
         .build(theme, layer);
@@ -280,37 +262,42 @@ fn side(id: &str, role: &Role, missions: &[&Team], theme: &Theme, layer: &mut Ve
         let take = move |app: &mut Snowkite, tx: &mut Tx| edit(app, &id, tx, |agent| agent.skills.retain(|each| *each != gone));
         let cross = icon_button(format!("role-skill-{skill}"), (words.remove_skill)(skill), icons::close()).small().on_press(take).build(theme);
         let said = text(format!("/{skill}")).font(sizes::SMALL.mono()).color(c.text).truncate().shrink();
-        row().max_w_full().shrink().pl(8.0).pr(2.0).gap(2.0).items_center().radius(12.0).fill(c.panel_raised).child(said).child(cross)
+        row().max_w_full().shrink().pl(8.0).pr(2.0).gap(2.0).items_center().radius(sizes::RADIUS_SM).fill(c.tint_2).child(said).child(cross)
     });
     let chips = (!role.draft.skills.is_empty()).then(|| row().w_full().flex_wrap().gap(4.0).children(chips));
     let skill = Field::new("role-skill", words.skills, &role.skill)
         .placeholder(words.skill_placeholder)
-        .tall()
         .on_edit(move |app: &mut Snowkite| &mut self::role(app, &a).skill)
         .on_change(move |app: &mut Snowkite, _| hold(&mut self::role(app, &b).skill, 100))
         .on_submit(move |app: &mut Snowkite, tx| add_skill(app, &d, tx))
         .on_blur(move |app: &mut Snowkite, tx| add_skill(app, &e, tx));
 
-    let inside = if missions.is_empty() {
+    let line = |key: &str, title: &str, hint: &str| sheet::Row::new(key, title).hint(hint, theme);
+    let beside = |control: El| col().w(sheet::CONTROL).child(control);
+    [
+        line("role-name", words.name, words.name_hint).control(beside(name.build(theme))),
+        line("role-model", words.model, words.model_hint).control(beside(model)),
+        line("role-prompt", words.prompt, words.prompt_hint).wide().control(prompt.build(theme).w_full()),
+        line("role-skill", words.skills, words.skills_hint).wide().control(stack(8.0).children(chips).child(skill.build(theme))),
+    ]
+    .map(|line| line.build(theme, false, false))
+}
+
+/// The pipelines it is in.
+fn used(missions: &[&Team], theme: &Theme) -> El {
+    let c = &theme.colors;
+    if missions.is_empty() {
         let none = &t().common.empty.missions;
-        frames::empty(icons::pipeline(), none.title, Some(none.text), theme).key("role-unused")
-    } else {
-        col().key("role-missions").w_full().role("list").children(missions.iter().map(|team| {
-            let (id, name, note) = (team.id.clone(), &team.input.name, &team.input.note);
-            let body = col().key(format!("role-mission-{id}")).w_full().px(8.0).py(8.0).gap(2.0).radius(sizes::RADIUS_MD).hover_fill(c.panel_raised).cursor(Cursor::Pointer);
-            let body = body.child(text(name.clone()).font(sizes::BODY).color(c.text).truncate().w_full().a11y_hidden());
-            let body = body.children((!note.is_empty()).then(|| text(note.clone()).font(sizes::SMALL).color(c.text_muted).wrap().w_full().a11y_hidden()));
-            let button = headless::Button::new(ring(body, theme)).label(name.clone()).on_press(move |app: &mut Snowkite, tx: &mut Tx| mission(app, &id, tx));
-            row().w_full().role("listitem").child(if note.is_empty() { button } else { button.description(note.clone()) }.build())
-        }))
-    };
-    let warning = (role.removing && !missions.is_empty()).then(|| {
-        let names = missions.iter().map(|team| team.input.name.as_str()).collect::<Vec<_>>().join(", ");
-        text((words.used_in)(&names)).font(sizes::SMALL).color(c.error).wrap().w_full().role("alert")
+        return frames::block(theme).py(16.0).child(frames::empty(icons::pipeline(), none.title, Some(none.text), theme).key("role-unused"));
+    }
+    let rows = missions.iter().map(|team| {
+        let (id, name, note) = (team.id.clone(), &team.input.name, &team.input.note);
+        let said = col().grow(1.0).min_w(0.0).gap(2.0).child(text(name.clone()).font(TextStyle { weight: sizes::MEDIUM, ..sizes::BODY }).color(c.text).truncate().w_full());
+        let said = said.children((!note.is_empty()).then(|| text(note.clone()).font(sizes::SMALL).color(c.text_muted).wrap().w_full()));
+        let body = row().key(format!("role-mission-{id}")).w_full().px(sheet::BLOCK_SIDE).py(12.0).gap(12.0).items_center().hover_fill(c.tint_1).cursor(Cursor::Pointer);
+        let body = body.focus_ring(2.0, -2.0, c.focus).child(said.a11y_hidden()).child(icons::sized(icons::chevron_right(), sizes::ICON_SM).color(c.text_muted));
+        let button = headless::Button::new(body).label(name.clone()).on_press(move |app: &mut Snowkite, tx: &mut Tx| mission(app, &id, tx));
+        row().w_full().role("listitem").child(if note.is_empty() { button } else { button.description(note.clone()) }.build())
     });
-    stack(sizes::GAP)
-        .child(boxed(words.model).child(model))
-        .child(boxed(words.skills).children(chips).child(skill.build(theme)))
-        .child(boxed(words.missions).child(inside))
-        .children(warning)
+    sheet::rows(rows, theme).role("list")
 }

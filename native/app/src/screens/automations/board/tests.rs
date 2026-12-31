@@ -318,17 +318,17 @@ fn nothing_is_written_over_what_was_saved_while_the_server_was_away() {
 }
 
 #[test]
-fn a_deletion_takes_two_presses_in_the_panel_and_a_row_has_its_menu() {
+fn a_deletion_is_confirmed_from_the_panel_and_a_row_has_its_menu() {
     let mut page = Page::open(|_| vec![]);
     page.click("auto-more-trigger");
     page.click("auto-delete");
     assert_eq!(page.said(), Vec::<Value>::new());
-    assert!(page.tells(t().automata.triggers.confirm_remove));
+    assert!(page.tells(t().common.sure.automation));
     page.key(Key::Escape);
+    assert!(!page.tells(t().common.sure.automation));
     page.click("auto-more-trigger");
-    assert!(!page.tells(t().automata.triggers.confirm_remove), "opened again, it asks again");
     page.click("auto-delete");
-    page.click("auto-delete");
+    page.click("sure-yes");
     assert_eq!(page.said(), [json!({ "t": "deleteTrigger", "id": NIGHTLY })]);
 
     page.menu(&format!("auto-{HOOK}"));
@@ -352,7 +352,8 @@ fn the_rows_are_filtered_and_sorted() {
     let mut page = Page::open(|now| vec![run("r1", HOOK, now, "missed", json!({}))]);
     let top = |page: &Page, id: &str| page.at(&format!("auto-{id}"))[1];
     assert!(top(&page, NIGHTLY) < top(&page, HOOK) && top(&page, HOOK) < top(&page, CHECKS), "the next to start first, the paused last");
-    page.click("auto-sort");
+    page.click("auto-sort-trigger");
+    page.click("auto-sort-option-name");
     assert!(top(&page, CHECKS) < top(&page, HOOK) && top(&page, HOOK) < top(&page, NIGHTLY));
     page.click("auto-filter-check");
     assert!(page.there(&format!("auto-{HOOK}")) && !page.there(&format!("auto-{NIGHTLY}")));

@@ -18,13 +18,13 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import os from 'node:os';
 import path from 'node:path';
 import { tooOld } from './native.ts';
-import { fetchPrograms, programsOf, tools } from './release-programs.ts';
+import { fetchPrograms, programsOf, type Scope, startPrograms, tools } from './release-programs.ts';
 import { buildHere, buildProgram, layBeside } from './server.ts';
 
 export type System = 'mac' | 'win' | 'linux';
 export type Arch = 'x64' | 'arm64';
 export type Mode = 'dev' | 'window' | 'app' | 'release' | 'publish';
-export interface Options { mode: Mode; builds: { system: System; arch: Arch }[]; headlessTools?: boolean; fromGithub?: boolean }
+export interface Options { mode: Mode; builds: { system: System; arch: Arch }[]; headlessTools?: boolean; fromGithub?: Scope }
 
 const ROOT = path.join(import.meta.dirname, '..');
 const OUT = path.join(ROOT, 'release', 'native');
@@ -47,7 +47,7 @@ const TRIPLES: Record<System, Record<Arch, string>> = {
   linux: { x64: 'x86_64-unknown-linux-gnu', arm64: 'aarch64-unknown-linux-gnu' },
 };
 
-const USAGE = 'node scripts/package-native.ts dev|window|app|release|publish [--mac|--win|--linux] [--x64|--arm64] [--headless-tools] [--from-github]';
+const USAGE = 'node scripts/package-native.ts dev|window|app|release|publish [--mac|--win|--linux] [--x64|--arm64] [--headless-tools] [--from-github|--windows-from-github]';
 
 /** What the command line asks for, on a computer of `platform` and `arch`. */
 export function options(args: string[], platform: string, arch: string): Options {
@@ -56,7 +56,7 @@ export function options(args: string[], platform: string, arch: string): Options
   const here = SYSTEMS[platform];
   if (!here) throw new Error(`No package is made on ${platform}.`);
   // what is run from the sources is run here: no system nor chip to choose
-  const known = new Set([...(mode === 'dev' ? [] : ['--mac', '--win', '--linux', '--x64', '--arm64']), ...(mode === 'dev' || mode === 'app' ? ['--headless-tools'] : []), ...(mode === 'dev' || mode === 'window' ? [] : ['--from-github'])]);
+  const known = new Set([...(mode === 'dev' ? [] : ['--mac', '--win', '--linux', '--x64', '--arm64']), ...(mode === 'dev' || mode === 'app' ? ['--headless-tools'] : []), ...(mode === 'dev' || mode === 'window' ? [] : ['--from-github']), ...(mode === 'publish' ? ['--windows-from-github'] : [])]);
   const unknown = flags.find((flag) => !known.has(flag));
   if (unknown) throw new Error(`${unknown} is not known here: ${USAGE}`);
   const system = flags.findLast((flag) => ['--mac', '--win', '--linux'].includes(flag))?.slice(2) as System | undefined;
@@ -70,8 +70,14 @@ export function options(args: string[], platform: string, arch: string): Options
     if (each !== 'win' && each !== here) throw new Error(`The ${NAMES[each]} app is built on ${NAMES[each]}.`);
     return archsOf(each, mode, chosen, arch).map((one) => ({ system: each, arch: one }));
   });
-  const fromGithub = flags.includes('--from-github');
-  if (fromGithub && (headlessTools || builds.some((each) => each.system === 'linux' || (each.system === 'win' && each.arch === 'arm64')))) throw new Error('GitHub builds the programs of a release alone: both chips of macOS, and Windows x64.');
+  const everyProgram = flags.includes('--from-github');
+  const windowsAlone = flags.includes('--windows-from-github');
+  if (everyProgram && windowsAlone) throw new Error('--from-github already takes Windows from GitHub: choose one of the two.');
+  if (windowsAlone && system === 'mac') throw new Error('--windows-from-github needs Windows among what is published.');
+  let fromGithub: Scope | undefined;
+  if (windowsAlone) fromGithub = 'windows';
+  else if (everyProgram) fromGithub = builds.every((each) => each.system === 'win') ? 'windows' : 'all';
+  if (everyProgram && (headlessTools || builds.some((each) => each.system === 'linux' || (each.system === 'win' && each.arch === 'arm64')))) throw new Error('GitHub builds the programs of a release alone: both chips of macOS, and Windows x64.');
   return { mode, builds, ...(headlessTools ? { headlessTools } : {}), ...(fromGithub ? { fromGithub } : {}) };
 }
 
@@ -432,8 +438,9 @@ function dev({ system, arch }: { system: System; arch: Arch }, headlessTools: bo
 async function assemble(system: System, arch: Arch, options: Options, version: string, work: string): Promise<string> {
   const target = `${PLATFORMS[system]}-${arch}`;
   const fetched = path.join(ROOT, 'out', 'native', target);
-  const server = options.fromGithub ? path.join(fetched, programsOf(target).server) : buildProgram(target);
-  const built = options.fromGithub ? fetched : compile(system, arch, version, options.headlessTools ?? false);
+  const isFetched = options.fromGithub === 'all' || (options.fromGithub === 'windows' && system === 'win');
+  const server = isFetched ? path.join(fetched, programsOf(target).server) : buildProgram(target);
+  const built = isFetched ? fetched : compile(system, arch, version, options.headlessTools ?? false);
   const folder = path.join(work, system === 'mac' ? 'Snowkite.app' : `${system}-unpacked`);
   const resources = system === 'mac' ? path.join(folder, 'Contents', 'Resources') : path.join(folder, 'resources');
   layOut(ROOT, resources, server, PLATFORMS[system], arch);
@@ -481,6 +488,17 @@ async function packages(system: System, archs: Arch[], options: Options, version
   return readdirSync(output).filter((name) => statSync(path.join(output, name)).isFile()).map((name) => path.join(output, name));
 }
 
+export async function windowsSources(options: Options, fetch: () => Promise<void>): Promise<Options> {
+  if (options.fromGithub !== 'windows') return options;
+  try {
+    await fetch();
+    return options;
+  } catch (error) {
+    console.log(`GitHub gave no Windows programs, they are built here: ${error instanceof Error ? error.message : String(error)}`);
+    return { ...options, fromGithub: undefined };
+  }
+}
+
 async function main(args: string[]) {
   const asked = options(args, process.platform, process.arch);
   const systems = [...new Set(asked.builds.map((build) => build.system))];
@@ -493,12 +511,18 @@ async function main(args: string[]) {
   if (asked.mode === 'publish') said('gh', ['--version']);
   const { version } = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { version: string };
   if (asked.mode === 'window') return buildWindow(asked.builds[0], version);
-  if (asked.fromGithub) await fetchPrograms(tools(ROOT), REPOSITORY, asked.builds.map((build) => `${PLATFORMS[build.system]}-${build.arch}`), ROOT);
+  const github = asked.fromGithub && await startPrograms(tools(ROOT), REPOSITORY, asked.fromGithub);
+  const fetch = async (builds: Options['builds']) => {
+    if (github) await fetchPrograms(tools(ROOT), REPOSITORY, github, builds.map((build) => `${PLATFORMS[build.system]}-${build.arch}`), ROOT);
+  };
+  if (asked.fromGithub === 'all') await fetch(asked.builds);
   run(process.execPath, [path.join(ROOT, 'node_modules', 'vite','bin', 'vite.js'), 'build', '--outDir', PAGES, '--emptyOutDir', '--logLevel', 'warn']);
   if (asked.mode === 'dev') return dev(asked.builds[0], asked.headlessTools ?? false);
   const files: string[] = [];
   for (const system of systems) {
-    files.push(...await packages(system, asked.builds.filter((build) => build.system === system).map((build) => build.arch), asked, version));
+    const builds = asked.builds.filter((build) => build.system === system);
+    const sources = system === 'win' ? await windowsSources(asked, () => fetch(builds)) : asked;
+    files.push(...await packages(system, builds.map((build) => build.arch), sources, version));
   }
   console.log(files.map((file) => `${(statSync(file).size / 1e6).toFixed(1).padStart(8)} MB  ${path.relative(ROOT, file)}`).join('\n'));
   if (asked.mode === 'app' && systems.includes('mac')) console.log('Signed ad hoc: Gatekeeper refuses it on another Mac (right click, Open), and it does not update itself.');

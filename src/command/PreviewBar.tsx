@@ -10,7 +10,7 @@ export function PreviewBar({ children, className = '' }: { children?: ReactNode;
 }
 
 /** A button and the menu it opens: walked with the arrows, left with Escape, the focus back on the button. */
-export function MenuButton({ label, icon, items, className = 'cp-icon-button', align = 'end' }: { label: string; icon: ReactNode; items: readonly MenuItem[]; className?: string; align?: 'start' | 'end' }) {
+export function MenuButton({ label, icon, items, className = 'cp-icon-button', variant, align = 'end' }: { label: string; icon: ReactNode; items: readonly MenuItem[]; className?: string; variant?: 'create'; align?: 'start' | 'end' }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -26,7 +26,7 @@ export function MenuButton({ label, icon, items, className = 'cp-icon-button', a
   return (
     <div className="cp-menu-button" ref={box} onBlur={(event) => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) close(); }}>
       <Tooltip text={label}>
-        <button ref={button} type="button" className={className} data-size="small" aria-haspopup="menu" aria-expanded={open} aria-label={label} onClick={() => setOpen(!open)}>{icon}</button>
+        <button ref={button} type="button" className={className} data-size={variant ? undefined : 'small'} data-variant={variant} aria-haspopup="menu" aria-expanded={open} aria-label={label} onClick={() => setOpen(!open)}>{icon}</button>
       </Tooltip>
       {open && (
         <div

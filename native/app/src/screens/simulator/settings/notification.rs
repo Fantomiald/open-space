@@ -96,7 +96,7 @@ pub(super) fn form(app: &Snowkite, id: &str) -> Option<El> {
     };
     let field = |key: &str, label: &str, edit: &TextEdit, of: fn(&mut Form) -> &mut TextEdit, dress: fn(Field) -> Field| {
         let (typed, changed) = (session.to_owned(), session.to_owned());
-        let field = dress(Field::new(key, label, edit).tall())
+        let field = dress(Field::new(key, label, edit))
             .on_edit(move |app: &mut Snowkite| of(app.simulator_settings.forms.entry(typed.clone()).or_default()))
             .on_change(move |app: &mut Snowkite, _: &mut Tx| {
                 if let Some(form) = app.simulator_settings.forms.get_mut(&changed) {

@@ -12,7 +12,7 @@ export function OwnToolLogo({ name, logo, local }: { name: string; logo: string 
   const input = useRef<HTMLInputElement>(null);
   const [unreadable, setUnreadable] = useState(false);
   const words = t.addons.panel.logo;
-  const shown = <ToolLogo logo={logo} local={local} size="large" />;
+  const shown = <ToolLogo logo={logo} local={local} />;
   if (!changes) return shown;
   const keep = (picture: string | null) => {
     const { preferences, setPreferences } = useSessions.getState();
@@ -39,7 +39,7 @@ export function OwnToolLogo({ name, logo, local }: { name: string; logo: string 
         )}
         <input ref={input} type="file" accept="image/*" hidden onChange={(event) => { void pick(event.target.files?.[0]); event.target.value = ''; }} />
       </span>
-      {unreadable && <p className="cp-tool-panel__problem" role="alert">{words.unreadable}</p>}
+      {unreadable && <p className="cp-note" data-tone="warn" role="alert">{words.unreadable}</p>}
     </>
   );
 }

@@ -12,17 +12,20 @@ pub mod fields;
 pub mod frames;
 pub mod over;
 pub mod qr;
+pub mod sheet;
 pub mod shown;
+pub mod tiles;
 pub mod undo;
 
 #[cfg(test)]
 mod tests;
 
-pub use buttons::{Button, Tone, icon_button};
-pub use choices::{Choice, Slider, segmented, switch};
+pub use buttons::{Button, Create, Tone, icon_button, link};
+pub use choices::{Choice, Slider, segmented, switch, tick};
 pub use fields::{Field, NumberField, Typed, Typing, cut, typed_number};
-pub use over::{Dialog, Opt, Popover, dress, over, select};
-pub use shown::Copied;
+pub use over::{Dialog, Opt, Popover, chosen, dress, over, select};
+pub use shown::{Copied, corner_dot, dot};
+pub use tiles::Tile;
 
 use rune::{El, col};
 
@@ -31,6 +34,12 @@ use crate::theme::Theme;
 /// The ring of what has the keyboard: 2 points, 2 outside.
 pub(crate) fn ring(el: El, theme: &Theme) -> El {
     el.focus_ring(2.0, 2.0, theme.colors.focus)
+}
+
+/// The box of what is typed: its edge lights up while it has the keyboard, one line and no halo round it. `lit`: the accent,
+/// or the colour of what is wrong.
+pub(crate) fn field_focus(field: El, lit: rune::Color) -> El {
+    field.focus_within_ring(1.0, -1.0, lit.alpha(0.6))
 }
 
 pub(crate) fn equal_cells(mut cells: impl Iterator<Item = El>, across: usize) -> Vec<El> {

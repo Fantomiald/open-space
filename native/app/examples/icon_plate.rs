@@ -77,9 +77,9 @@ mod plate {
             ("inconnu", tool_logo(Some("unknown"), false, Tile::Normal, t)),
             ("sans logo", tool_logo(None, false, Tile::Normal, t)),
             ("local", tool_logo(None, true, Tile::Normal, t)),
-            ("mod", mod_logo(None, "coffee", None, t)),
-            ("mod Jira", mod_logo(Some("jira"), "coffee", Some("slack"), t)),
-            ("mod inconnu", mod_logo(None, "coffee", Some("unknown"), t)),
+            ("mod", mod_logo(None, "coffee", None, Tile::Normal, t)),
+            ("mod Jira", mod_logo(Some("jira"), "coffee", Some("slack"), Tile::Normal, t)),
+            ("mod inconnu", mod_logo(None, "coffee", Some("unknown"), Tile::Normal, t)),
         ];
         let others = others.into_iter().map(|(label, tile)| named(tile, 130.0, label.to_owned())).collect();
         col().w_full().h_full().padding(16.0).gap(20.0).fill(c.floor).children([grid(icons), grid(page), grid(logos.collect()), grid(others)])

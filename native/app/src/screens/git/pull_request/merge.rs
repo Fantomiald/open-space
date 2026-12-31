@@ -9,31 +9,10 @@ use snowkite_core::words::t;
 use super::{field, is_busy, read, run, runs, sent, written};
 use crate::Snowkite;
 use crate::screens::git::panel::parts::{Choice, MainAction, foot, quiet};
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::sizes;
 
-/// Seconds a first press waits for the second.
-const SURE_FOR: f64 = 5.0;
 const TITLE: usize = 256;
-
-/// The merge a first press asked for: another commit or another way is not what was confirmed.
-pub(super) struct Sure {
-    of: (String, String, String, MergeMethod),
-    /// none until the clock is known
-    until: Option<f64>,
-}
-
-/// Forgets a first press after a while: true when it did.
-pub(super) fn forget(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
-    let until = app.pull_request.sure.as_mut().map(|sure| *sure.until.get_or_insert(now + SURE_FOR));
-    match until {
-        Some(until) if now < until => {
-            tx.wake_at(until);
-            false
-        }
-        Some(_) => app.pull_request.sure.take().is_some(),
-        None => false,
-    }
-}
 
 /// The way chosen for it, else that of the settings, else the repository's first: among those it allows.
 fn method_of(app: &Snowkite, detail: &PrDetail, pilot: &PrPilot) -> Option<MergeMethod> {
@@ -53,24 +32,28 @@ fn words_of(detail: &PrDetail, method: &MergeMethod) -> [(String, String); 2] {
     [(format!("{key} title"), title), (format!("{key} body"), body)]
 }
 
-fn press(app: &mut Snowkite, id: &str, url: &str, tx: &mut Tx) {
+/// Asks, then merges what the question was about: a commit that came since is refused by the forge.
+fn press(app: &mut Snowkite, id: &str, url: &str, note: &str, tx: &mut Tx) {
+    let words = &t().git.pr;
     let Some(on) = read(app, id, url) else { return };
     let Some(method) = method_of(app, on.detail, on.pilot) else { return };
     let head_sha = on.detail.head_sha.clone();
     let drafts = words_of(on.detail, &method);
-    let of = (id.to_owned(), url.to_owned(), head_sha.clone(), method.clone());
-    if app.pull_request.sure.take().is_none_or(|sure| sure.of != of) {
-        app.pull_request.sure = Some(Sure { of, until: None });
-        return;
-    }
-    let said = drafts.each_ref().map(|(draft, first)| written(app, draft, first));
-    let words = (method != MergeMethod::Rebase).then(|| said.clone());
-    let (title, body) = words.map(|[title, body]| (js::trim(&title).to_owned(), body)).unzip();
-    run(app, id, url, PrAction::Merge { method, head_sha, title, body }, tx, move |app, ok, _| {
-        for ((draft, first), text) in drafts.iter().zip(&said).filter(|_| ok) {
-            sent(app, draft, first, text);
-        }
-    });
+    let ask = Ask::new((words.merge_question)(on.detail.number as f64), words.merge).said(note).harmless();
+    let (id, url) = (id.to_owned(), url.to_owned());
+    let act = move |app: &mut Snowkite, tx: &mut Tx| {
+        let said = drafts.each_ref().map(|(draft, first)| written(app, draft, first));
+        let words = (method != MergeMethod::Rebase).then(|| said.clone());
+        let (title, body) = words.map(|[title, body]| (js::trim(&title).to_owned(), body)).unzip();
+        let action = PrAction::Merge { method: method.clone(), head_sha: head_sha.clone(), title, body };
+        let drafts = drafts.clone();
+        run(app, &id, &url, action, tx, move |app, ok, _| {
+            for ((draft, first), text) in drafts.iter().zip(&said).filter(|_| ok) {
+                sent(app, draft, first, text);
+            }
+        });
+    };
+    sure::ask(app, ask, act, tx);
 }
 
 /// The other open pull requests of the session, to be merged with this one.
@@ -107,12 +90,11 @@ pub fn merge(app: &Snowkite, id: &str, url: &str, _: &mut Cx<Snowkite>) -> El {
     let rebases = method == MergeMethod::Rebase;
     let [(of_title, first_title), (of_body, first_body)] = words_of(detail, &method);
     if on.allowed {
-        let sure = app.pull_request.sure.as_ref().is_some_and(|sure| sure.of == (id.to_owned(), url.to_owned(), detail.head_sha.clone(), method.clone()));
         let others = others(app, id, url);
         let name = words.methods.get(method.as_str()).unwrap_or_default();
         let note = if others.is_empty() { (words.merge_note)(name, &detail.base) } else { (words.also)(&others) };
-        let (whose, of) = (id.to_owned(), url.to_owned());
-        let go = MainAction::new(if sure { words.merge_again } else { words.merge }, move |app: &mut Snowkite, tx: &mut Tx| press(app, &whose, &of, tx));
+        let (whose, of, about) = (id.to_owned(), url.to_owned(), note.clone());
+        let go = MainAction::new(words.merge, move |app: &mut Snowkite, tx: &mut Tx| press(app, &whose, &of, &about, tx));
         let nameless = !rebases && js::trim(&written(app, &of_title, &first_title)).is_empty();
         let mut go = go.note(Some(note)).busy(is_busy(app, id, url, "merge")).disabled(nameless);
         if detail.methods.len() > 1 {
@@ -124,7 +106,7 @@ pub fn merge(app: &Snowkite, id: &str, url: &str, _: &mut Cx<Snowkite>) -> El {
     if rebases {
         return quiet(words.keeps_messages, theme).wrap().w_full();
     }
-    let title = field(app, "pr-merge-title", words.subject, &of_title, &first_title, TITLE).placeholder(words.subject).tall();
+    let title = field(app, "pr-merge-title", words.subject, &of_title, &first_title, TITLE).placeholder(words.subject);
     let body = field(app, "pr-merge-body", words.message, &of_body, &first_body, usize::MAX).placeholder(words.message).rows(3, 12);
     col().w_full().gap(sizes::SPACE_2).child(title.build(theme)).child(body.build(theme))
 }

@@ -3,7 +3,7 @@ import { FORGE_COMMANDS, isCommandForge, type ModInfo, type ModService, toolOfMo
 import type { ToolConnection } from '../../shared/tools.ts';
 import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
-import { CheckIcon, ColumnsIcon, ExternalLinkIcon, GuardIcon, KeyIcon, PlusIcon, RefreshIcon, StartingIcon } from './Icons.tsx';
+import { BackIcon, CheckIcon, ColumnsIcon, ExternalLinkIcon, GuardIcon, KeyIcon, PlusIcon, RefreshIcon, StartingIcon } from './Icons.tsx';
 import type { MenuItem } from './MenuItems.tsx';
 import { Modal } from './Modal.tsx';
 import { ActionMenu } from './ModWindows.tsx';
@@ -53,7 +53,7 @@ export function ModAccountChoice({ mod, service, tool }: { mod: ModInfo; service
   const done = () => {};
   return (
     <div className="cp-mod-choice">
-      <ToolLogo logo={isCommandForge(service) ? service : tool} size="large" />
+      <ToolLogo logo={isCommandForge(service) ? service : tool} />
       <h3>{several ? words.which(name) : words.title(name)}</h3>
       <p>{several ? words.already : words.may[service](mod.name)}</p>
       {isCommandForge(service) ? <CommandAccess mod={mod} forge={service} onDone={done} centered /> : <AccountPicker mod={mod} tool={tool} service={service} onDone={done} />}
@@ -91,7 +91,7 @@ function CommandAccess({ mod, forge, onDone, centered }: { mod: ModInfo; forge: 
   if (centered) return <div className="cp-mod-choice__gh">{button}<p>{through}</p></div>;
   return (
     <div className="cp-form__actions cp-mod-connect__ways">
-      <p className="cp-addons__note"><GuardIcon />{through}</p>
+      <p className="cp-note"><GuardIcon />{through}</p>
       {button}
     </div>
   );
@@ -136,13 +136,13 @@ function AccountPicker({ mod, tool, service, onDone }: { mod: ModInfo; tool: str
                 <button type="button" className="cp-mod-accounts__pick" aria-pressed={used} disabled={!!each.waiting} onClick={() => pick(each)}>
                   <span className="cp-tool-connection__logo"><ToolMark id={tool} /></span>
                   <span className="cp-mod-accounts__name">{label}</span>
-                  {each.waiting ? <span className="cp-tool__state"><StartingIcon />{t.addons.tools.states.busy}</span>
-                    : each.status === 'signedOut' ? <span className="cp-tool__state" data-tone="wait">{t.addons.tools.states.signedOut}</span>
-                    : each.status === 'failed' ? <span className="cp-tool__state" data-tone="failed">{t.addons.tools.states.failed}</span>
+                  {each.waiting ? <span className="cp-tile__state"><StartingIcon />{t.addons.tools.states.busy}</span>
+                    : each.status === 'signedOut' ? <span className="cp-tile__state" data-tone="wait">{t.addons.tools.states.signedOut}</span>
+                    : each.status === 'failed' ? <span className="cp-tile__state" data-tone="failed">{t.addons.tools.states.failed}</span>
                     : used && <CheckIcon />}
                 </button>
                 {each.waiting
-                  ? <button type="button" className="cp-button" data-size="small" onClick={() => cancel(each.id)}>{t.mods.cancel}</button>
+                  ? <button type="button" className="cp-button" onClick={() => cancel(each.id)}>{t.mods.cancel}</button>
                   : each.status !== 'signedOut' && <button type="button" className="cp-icon-button" aria-label={words.signInAgain(label)} title={words.signInAgain(label)} onClick={() => signIn(each.id)}><RefreshIcon /></button>}
                 <Waiting connection={each} elsewhere={connections.length > 1} />
                 <Problem connection={each} name={name} />
@@ -151,7 +151,7 @@ function AccountPicker({ mod, tool, service, onDone }: { mod: ModInfo; tool: str
           })}
         </ul>
       )}
-      {words.tick[service] && <p className="cp-addons__note"><GuardIcon />{words.tick[service]}</p>}
+      {words.tick[service] && <p className="cp-note"><GuardIcon />{words.tick[service]}</p>}
       <div className="cp-form__actions cp-mod-connect__ways">
         <button type="button" className="cp-button" data-variant="quiet" onClick={() => setKeyed(true)}><KeyIcon />{words.withKey}</button>
         <button type="button" className="cp-button" data-variant={connections.length ? undefined : 'primary'} data-autofocus={!connections.length || undefined} disabled={waiting} onClick={add}>{connections.length > 0 && <PlusIcon />}{connections.length ? words.another(name) : words.signIn(name)}</button>
@@ -184,9 +184,9 @@ function KeysForm({ mod, onDone, onBack }: { mod: ModInfo; onDone: () => void; o
           />
         </label>
       ))}
-      <p className="cp-addons__note">{words.keptHere}</p>
+      <p className="cp-note">{words.keptHere}</p>
       <div className="cp-form__actions">
-        <button type="button" className="cp-button" data-variant="quiet" onClick={onBack ?? onDone}>{onBack ? words.back : t.mods.cancel}</button>
+        <button type="button" className="cp-button" data-variant={onBack ? 'quiet' : undefined} data-back={onBack ? true : undefined} onClick={onBack ?? onDone}>{onBack && <BackIcon />}{onBack ? words.back : t.mods.cancel}</button>
         <button type="submit" className="cp-button" data-variant="primary" disabled={!complete}>{words.connect}</button>
       </div>
     </form>

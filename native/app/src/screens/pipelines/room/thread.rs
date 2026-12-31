@@ -3,8 +3,8 @@
 use std::cell::RefCell;
 
 use rune::{
-    Align, Color, Cursor, Cx, El, GrowthSpec, Key, KeyEvent, LiveRegion, LoopSpec, ScrollAnchor, ScrollSpec, Span, TextEdit, TextHighlight, TextSelection, TextStyle, Tx, col, el,
-    rich, row, text,
+    Align, Color, Cursor, Cx, El, GrowthSpec, Key, KeyEvent, LiveRegion, ScrollAnchor, ScrollSpec, Span, TextEdit, TextHighlight, TextSelection, TextStyle, Tx, col, el, rich, row,
+    text,
 };
 use rune_kit::headless::{self, TextField};
 use rune_kit::{Kit, MarkdownStyle, scroll_bar};
@@ -22,7 +22,8 @@ use snowkite_core::words::t;
 use super::people::{Line, Person, event_text, is_mine, names, speaks, types};
 use super::{Shown, View, find_run, lead_of, open_person, script};
 use crate::icons::marks::{MarkSize, agent_mark};
-use crate::kit::{digits, frames, icon_button};
+use crate::kit::shown::beat;
+use crate::kit::{digits, dot, frames, icon_button};
 use crate::screens::conversation::message::{self, Message, Source};
 use crate::screens::conversation::thread::clock;
 use crate::screens::conversation::{result, thread as conversation};
@@ -813,7 +814,7 @@ fn typing(app: &Snowkite, id: &str, view: &View, theme: &Theme) -> El {
         let body = el().key(format!("typing-{}", person.id)).absolute(x, y).size(side, side).radius(side * 0.3).fill(c.work).cursor(Cursor::Pointer).focus_ring(2.0, 2.0, c.focus);
         headless::Button::new(body.help(person.opens()).child(mark)).label(person.opens()).on_press(open_person(id, &person.id)).build()
     });
-    let dot = |at: usize| el().size(6.0, 6.0).radius(3.0).fill(c.text_muted).looping(LoopSpec { delay: at as f64 * 0.15, ..LoopSpec::opacity(1.2, 0.0, 0.3, 1.0) });
+    let dot = |at: usize| dot(c.text_muted).looping(beat(at as f64 * 0.15));
     let line = row().grow(1.0).min_w(0.0).gap(8.0).items_center();
     let line = line.child(text(said.clone()).font(sizes::BODY).color(c.text_muted).wrap().shrink().min_w(0.0)).child(row().gap(4.0).a11y_hidden().children((0..3).map(dot)));
     let faces = el().size(36.0, 36.0).children(faces.collect::<Vec<_>>());

@@ -635,6 +635,8 @@ fn a_new_section_is_made_from_the_menu_of_a_pipeline_and_named_in_its_place() {
     assert_eq!(page.files()["sections"], json!([{ "id": id, "name": "Work" }]));
     page.menu(&format!("filed-title-{id}"));
     page.click("section-remove");
+    assert!(page.said().is_empty(), "it asks first");
+    page.click("sure-yes");
     assert_eq!(page.files(), json!({ "sections": [], "placed": {} }));
     assert!(page.there(&format!("pipe-{ONE}")));
 }

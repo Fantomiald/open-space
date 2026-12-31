@@ -13,6 +13,8 @@ pub mod terminal;
 mod tests;
 pub mod wallpaper;
 
+use std::sync::LazyLock;
+
 use std::sync::{Arc, OnceLock};
 
 use rune::tok::{Family, TextStyle};
@@ -29,6 +31,9 @@ use crate::{Place, Snowkite};
 
 const CLASSIC: &str = "classic";
 
+/// `--destroy`: under white words, the same in every style.
+pub static DESTROY: LazyLock<Color> = LazyLock::new(|| Color::srgb(0xcf3a41));
+
 /// All that a window style gives.
 #[derive(Debug, PartialEq)]
 pub struct Theme {
@@ -43,6 +48,12 @@ pub struct Theme {
     pub terminal: Palette,
     pub panes: Panes,
     solid_node: Color,
+    /// under the rail and the lists at the side: the floor, or a panel of their own over a picture
+    pub side: Color,
+    /// under what one works on: the one frame of a page, or of the sessions side by side
+    pub page: Color,
+    /// under a block of a page: nothing but its edge once panels are see-through
+    pub block: Color,
     /// the colour the style gives the second usage series
     second_series: Color,
 }
@@ -91,14 +102,17 @@ impl Theme {
             // its accent and its "at work" are two blues: two models would look the same
             panes,
             solid_node: colors.node,
+            side: if picture.is_some() { colors.nav } else { colors.floor },
+            page: if panes.see_through() { colors.work } else { colors.canvas },
+            block: if panes.see_through() { Color::TRANSPARENT } else { colors.work },
             second_series: if name == "github" { Color::srgb(0xdb6d28) } else { colors.series_1 },
             colors: colors.on(panes),
         }
     }
 
-    /// The colour of a card laid over a panel, which lets as much through.
+    /// The colour of what is laid over the frame of a page, which lets as much through.
     pub fn sheet(&self) -> Color {
-        if self.panes.see_through() { Color::TRANSPARENT } else { self.colors.work }
+        if self.panes.see_through() { Color::TRANSPARENT } else { self.page }
     }
 
     /// The card of a step of a pipeline: always there, the links go under it.
@@ -278,6 +292,21 @@ impl Look {
         } else {
             panel.child(wallpaper::no_ground()).linear_gradient(std::f32::consts::PI, fill)
         }
+    }
+
+    /// What leads somewhere (the rail, a list at the side) is laid on the floor. Over a picture it keeps a ground, to stay
+    /// readable. `key`: its own in the window.
+    pub fn side(&self, panel: El, key: &str) -> El {
+        if self.wallpaper.shown.is_some() {
+            self.pane(panel.border(1.0, self.theme.colors.border), key, self.theme.nav_fill())
+        } else {
+            panel.border(1.0, Color::TRANSPARENT).child(wallpaper::no_ground())
+        }
+    }
+
+    /// The one frame of a page: its head, its blocks and what is beside them are all in it.
+    pub fn page(&self, panel: El, key: &str) -> El {
+        self.flat_pane(panel.border(1.0, self.theme.colors.border), key, self.theme.page)
     }
 
     #[cfg(test)]

@@ -4,35 +4,46 @@ import { type ConnectedTool, chooseConnection, connectionFor, MAX_LABEL, NO_CONN
 import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
 import { AlertIcon, CloseIcon, PencilIcon, GuardIcon, LogoutIcon, PlusIcon, RefreshIcon, StartingIcon } from './Icons.tsx';
+import { BesideGroup } from './Beside.tsx';
 import { CopyButton } from './Copyable.tsx';
 import { Switch } from './Switch.tsx';
 import { ToolMark } from './ToolLogo.tsx';
 import { connect, type Runner, ToolState } from './ToolsTab.tsx';
+
+const onlyOne = ({ connections }: ConnectedTool) => (connections.length === 1 ? connections[0] : null);
+
+/** What there is to do first, when it has one connection: it is what the panel is about. */
+export function FirstConnection({ tool, name }: { tool: ConnectedTool; name: string }) {
+  const only = onlyOne(tool);
+  if (!only) return null;
+  const starts = (only.status !== 'connected' && only.status !== 'checking') || only.waiting;
+  return (
+    <>
+      {starts && <div className="cp-tool-panel__start"><SignIn connection={only} name={name} /></div>}
+      {only.way && <p className="cp-note"><GuardIcon />{only.way === 'key' ? t.addons.panel.ownKey : t.addons.panel.ownCommand}</p>}
+    </>
+  );
+}
 
 export function ToolConnections({ tool, name, runners }: { tool: ConnectedTool; name: string; runners: readonly Runner[] }) {
   const uses = useSessions((s) => s.preferences.toolUses);
   const { setPreferences, send } = useSessions.getState();
   const words = t.addons.panel;
   const { connections } = tool;
-  const only = connections.length === 1 ? connections[0] : null;
+  const only = onlyOne(tool);
   const choose = (runner: string, use: string | null) => setPreferences({ toolUses: chooseConnection(uses, runner, tool.name, use) });
   const waiting = connections.some((each) => each.waiting);
-  const another = tool.tool && !waiting && <button type="button" className="cp-button cp-tool-panel__another" onClick={() => send({ t: 'addTool', tool: tool.tool! })}><PlusIcon />{words.another}</button>;
+  const another = tool.tool && !waiting && <button type="button" className="cp-button cp-add-line" data-variant="quiet" onClick={() => send({ t: 'addTool', tool: tool.tool! })}><PlusIcon />{words.another}</button>;
   return (
     <>
-      {only
-        ? only.status !== 'connected' && only.status !== 'checking' || only.waiting ? <div className="cp-tool-panel__start"><SignIn connection={only} name={name} /></div> : null
-        : (
-          <section className="cp-tool-panel__section">
-            <h4>{words.connections}</h4>
-            <ul className="cp-tool-accounts">{connections.map((each, at) => <Connection key={each.id} tool={tool} connection={each} name={name} at={at + 1} />)}</ul>
-            {another}
-          </section>
-        )}
-      {only?.way && <p className="cp-addons__note"><GuardIcon />{only.way === 'key' ? words.ownKey : words.ownCommand}</p>}
+      {!only && (
+        <BesideGroup title={words.connections}>
+          <ul className="cp-tool-accounts">{connections.map((each, at) => <Connection key={each.id} tool={tool} connection={each} name={name} at={at + 1} />)}</ul>
+          {another}
+        </BesideGroup>
+      )}
       {(!only || only.status === 'connected') && (
-        <section className="cp-tool-panel__section">
-          <h4>{only ? words.usedBy : words.whoOpens}</h4>
+        <BesideGroup title={only ? words.usedBy : words.whoOpens}>
           <ul className="cp-tool-accounts">
             {runners.map(({ id, name: runner, badge }) => {
               const used = connectionFor(tool, uses, id);
@@ -52,9 +63,9 @@ export function ToolConnections({ tool, name, runners }: { tool: ConnectedTool; 
               );
             })}
           </ul>
-          <p className="cp-addons__note">{words.later}</p>
+          <p className="cp-note">{words.later}</p>
           {only && another}
-        </section>
+        </BesideGroup>
       )}
     </>
   );
@@ -62,24 +73,24 @@ export function ToolConnections({ tool, name, runners }: { tool: ConnectedTool; 
 
 export function Problem({ connection, name }: { connection: ToolConnection; name: string }) {
   const { problem } = connection;
-  return problem ? <p className="cp-tool-panel__problem" role="alert"><AlertIcon /><span>{problem === 'elsewhere' ? t.addons.panel.signsElsewhere(name, connection.place ?? '') : t.addons.panel.connectionProblems[problem](name)}</span></p> : null;
+  return problem ? <p className="cp-note" data-tone="warn" role="alert"><AlertIcon /><span>{problem === 'elsewhere' ? t.addons.panel.signsElsewhere(name, connection.place ?? '') : t.addons.panel.connectionProblems[problem](name)}</span></p> : null;
 }
 
 export function Waiting({ connection, elsewhere }: { connection: ToolConnection; elsewhere?: boolean }) {
   const link = connection.waiting?.link;
   if (!link) return null;
-  return <div className="cp-tool-panel__link"><p className="cp-addons__note">{elsewhere ? t.addons.panel.otherBrowser : t.addons.panel.notOpened}</p><CopyButton text={link} /></div>;
+  return <div className="cp-tool-panel__link"><p className="cp-note">{elsewhere ? t.addons.panel.otherBrowser : t.addons.panel.notOpened}</p><CopyButton text={link} /></div>;
 }
 
 function SignIn({ connection, name }: { connection: ToolConnection; name: string }) {
   const words = t.addons.panel;
   const { id, status, waiting, problem, way } = connection;
-  if (way === 'key' && status === 'signedOut') return <p className="cp-tool-panel__problem" role="alert"><AlertIcon /><span>{words.badKey(name)}</span></p>;
+  if (way === 'key' && status === 'signedOut') return <p className="cp-note" data-tone="warn" role="alert"><AlertIcon /><span>{words.badKey(name)}</span></p>;
   if (way === 'command' && status !== 'connected') return <button type="button" className="cp-button" onClick={() => connect(id, 'login')}><RefreshIcon />{words.startAgain}</button>;
   if (waiting) return (
     <>
       <button type="button" className="cp-button" data-variant="primary" disabled><StartingIcon />{words.waiting}</button>
-      <button type="button" className="cp-button" data-variant="quiet" onClick={() => connect(id, 'cancel')}>{words.cancel}</button>
+      <button type="button" className="cp-button" onClick={() => connect(id, 'cancel')}>{words.cancel}</button>
       <Waiting connection={connection} />
     </>
   );
@@ -87,7 +98,7 @@ function SignIn({ connection, name }: { connection: ToolConnection; name: string
     <>
       <button type="button" className="cp-button" data-variant="primary" onClick={() => connect(id, 'login')}>{problem === 'elsewhere' ? words.goThere(connection.place ?? '') : problem ? words.tryAgain : t.addons.tools.connect}</button>
       <Problem connection={connection} name={name} />
-      {!problem && <p className="cp-addons__note"><GuardIcon />{words.private(name)}</p>}
+      {!problem && <p className="cp-note"><GuardIcon />{words.private(name)}</p>}
     </>
   );
   if (status === 'failed') return <button type="button" className="cp-button" onClick={() => useSessions.getState().send({ t: 'tools', again: true })}><RefreshIcon />{words.retry}</button>;

@@ -211,6 +211,8 @@ fn an_added_agent_is_renamed_given_a_command_and_removed() {
     assert!(bench.reads(t().common.accounts.agents.invalid.operator), "a refused command says why");
     bench.hears(&json!({ "t": "preferences", "preferences": { "agents": [goose("goose acp")], "defaultProvider": "acp-goose" } }));
     bench.menu("acp-goose", "remove");
+    assert_eq!(bench.asked(), Vec::<Value>::new(), "asked once more first");
+    bench.click("sure-yes");
     assert_eq!(bench.asked(), [json!({ "agents": [], "defaultProvider": "claude" })]);
 }
 
@@ -447,7 +449,7 @@ fn a_role_of_ones_own_is_removed_after_a_second_press_that_names_its_pipelines()
     bench.click("role-remove");
     assert_eq!(bench.said(), Vec::<Value>::new());
     assert!(bench.reads(&(t().teams.agents.used_in)("Release")));
-    bench.click("role-remove");
+    bench.click("sure-yes");
     assert_eq!(bench.said(), [json!({ "t": "removeAgent", "id": "designer" })]);
 }
 
@@ -492,7 +494,7 @@ fn a_role_that_could_not_be_copied_or_removed_stays_shown() {
     bench.cut();
     bench.click("role-duplicate");
     bench.click("role-remove");
-    bench.click("role-remove");
+    bench.click("sure-yes");
     assert_eq!(bench.said(), Vec::<Value>::new());
     assert!(bench.shows("Designer"));
 }
@@ -502,11 +504,11 @@ fn the_next_role_is_shown_after_one_is_removed_and_none_after_the_last() {
     let mut bench = page_of((1440.0, 900.0), &["Designer", "Writer"]);
     bench.click("agent-Designer");
     bench.click("role-remove");
-    bench.click("role-remove");
+    bench.click("sure-yes");
     bench.hears(&library_with(&["Writer"]));
     assert!(bench.shows("Writer"));
     bench.click("role-remove");
-    bench.click("role-remove");
+    bench.click("sure-yes");
     bench.hears(&library_with(&[]));
     assert!(!bench.there("role") && bench.reads(t().teams.agents.none));
 }
@@ -524,7 +526,14 @@ fn back_shows_the_list_of_the_roles_where_there_is_room_for_one_thing() {
 #[test]
 fn the_catalogue_can_be_drawn_by_another_dialog() {
     fn host(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
-        crate::frame(|app, cx| col().w(504.0).child(catalog(app, cx)), app, cx)
+        crate::frame(
+            |app, _| {
+                let (body, actions) = catalog(app);
+                col().w(504.0).child(body).children(actions)
+            },
+            app,
+            cx,
+        )
     }
     let mut bench = Bench::of(host, (800.0, 700.0));
     bench.hello(&json!({}));
@@ -587,7 +596,10 @@ fn another_account_of_an_agent_is_added_signed_in_to_and_removed() {
         bench.draw();
     }
     bench.key(Key::Enter);
-    assert!(bench.said().is_empty() && bench.reads(t().common.accounts.agents.account.remove_sure), "asked once more");
+    assert!(bench.said().is_empty() && bench.reads(t().common.sure.account), "asked once more");
+    bench.key(Key::Escape);
+    assert!(!bench.reads(t().common.sure.account) && bench.reads("codex login"), "Escape closes the question alone");
+    bench.key(Key::Enter);
     bench.key(Key::Enter);
     assert_eq!(bench.said(), [json!({ "t": "removeAgentAccount", "cli": "acp-codex--2" })]);
 }

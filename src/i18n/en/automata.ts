@@ -185,7 +185,6 @@ export const automata: Dictionary['automata'] = {
     paused: 'Paused: no automatic start.',
     stop: 'Stop', stopHint: (name: string) => `Stop ${name}`,
     remove: 'Delete',
-    confirmRemove: 'Confirm delete',
     history: {
       title: 'History',
       hint: 'The versions replaced from a session, a bot or the external program. Restore puts that version back, the current one goes into the history.',

@@ -11,7 +11,7 @@ use snowkite_core::state::store::log::{EarlierState, Log};
 use snowkite_core::words::t;
 
 use super::{Copied, Spot, back, card, entries, find, rows, session, speaker, working};
-use crate::kit::shown::skeleton;
+use crate::kit::shown::{skeleton, skeleton_line};
 use crate::kit::{Button, Tone, ring};
 use crate::screens::conversation::message::{self, Message};
 use crate::screens::shared::media;
@@ -328,9 +328,8 @@ pub fn to_end(app: &Snowkite, unread: usize, press: impl Fn(&mut Snowkite, &mut 
 fn loading(app: &Snowkite) -> El {
     let theme = &app.look.theme;
     let turn = || {
-        let line = |width: f32| skeleton(width, 9.0, sizes::RADIUS_XS, theme);
         let bubble = row().w_full().justify_end().child(col().w_frac(0.55).max_w(288.0).child(skeleton(1.0, 40.0, sizes::RADIUS_LG, theme)));
-        col().w_full().gap(16.0).child(bubble).child(line(0.78)).child(line(0.92)).child(skeleton(0.4, 7.0, sizes::RADIUS_XS, theme)).a11y_hidden()
+        col().w_full().gap(16.0).child(bubble).child(skeleton_line(0.78, theme)).child(skeleton_line(0.92, theme)).child(skeleton(0.4, 7.0, sizes::RADIUS_XS, theme)).a11y_hidden()
     };
     col().key("feed-loading").role("status").label(t().session.feed.loading).busy(true).w_full().px(EDGE.1).py(30.0).gap(32.0).children((0..3).map(|_| turn()))
 }

@@ -7,7 +7,8 @@ import { useNow } from '../lib/useNow.ts';
 import { type Making, makingOf } from '../state/mod-making.ts';
 import { STUDIO_ASK, useSessions } from '../state/sessions.ts';
 import { Fibre } from './Fibre.tsx';
-import { PencilIcon, PlusIcon } from './Icons.tsx';
+import { CreateButton, GroupAction } from './Group.tsx';
+import { PencilIcon } from './Icons.tsx';
 import { PictureField } from './PictureField.tsx';
 import { useCan } from './useCan.ts';
 import { useModPage } from './useModPage.tsx';
@@ -75,21 +76,16 @@ export function BannerPicker({ chosen, mod, onChange }: { chosen: Banner; mod?: 
         </button>
       ))}
       {mods?.filter((each) => each === shown || (each.banner && !each.draft)).map((each) => (
-        <div key={`mod-${each.id}`} className="cp-own-banner">
+        <div key={`mod-${each.id}`} className="cp-own-banner" data-own={changes || undefined}>
           <button type="button" role="radio" aria-checked={each === shown} className="cp-banner-option" onClick={() => onChange({ bannerMod: each.id })}>
             <ModThumbnail mod={each} />
             <span className="cp-banner-option__name">{each.name}</span>
           </button>
-          {changes && <button type="button" className="cp-own-banner__edit" aria-label={words.edit(each.name)} title={words.editShort} onClick={() => studio(each.id)}><PencilIcon /></button>}
+          {changes && <button type="button" className="cp-icon-button cp-tile__action" data-size="small" aria-label={words.edit(each.name)} title={words.editShort} onClick={() => studio(each.id)}><PencilIcon /></button>}
         </div>
       ))}
       {making.map((each) => <MakingTile key={`making-${each.mod.id}`} {...each} />)}
-      {creates && (
-        <button type="button" className="cp-banner-option" data-new onClick={() => studio(STUDIO_ASK)}>
-          <span className="cp-banner-thumb"><PictureField seed={3} drawing={false} /><PlusIcon /></span>
-          <span className="cp-banner-option__name">{words.create}</span>
-        </button>
-      )}
+      {creates && <GroupAction><CreateButton label={words.create} onClick={() => studio(STUDIO_ASK)} /></GroupAction>}
     </div>
   );
 }

@@ -10,6 +10,7 @@ import { CopyOnSelect } from './CopyOnSelect.tsx';
 import { Detail } from './Detail.tsx';
 import { ModWindow } from './ModWindows.tsx';
 import { Notices } from './Notices.tsx';
+import { SureDialog } from './Sure.tsx';
 import { stopOnEscape } from './stopOnEscape.ts';
 import { usePageStyle } from './usePageStyle.ts';
 import { usePresence } from './usePresence.ts';
@@ -71,6 +72,7 @@ export function OutApp({ target }: { target: OutTarget }) {
   return (
     <div className="cp-app cp-out" data-mode="focus" data-view="focus" data-kind={target.kind}>
       {connected && <Notices />}
+      <SureDialog />
       {target.kind === 'session' && session && <main className="cp-main"><Detail key={aloneId ?? session.id} sessionId={aloneId ?? session.id} detached /></main>}
       {target.kind === 'mod' && mod && <ModWindow mod={mod} depth={0} spot={NO_SPOT} detached />}
       {target.kind === 'browser' && session && <OutBrowser session={session} lane={target.lane} />}

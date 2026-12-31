@@ -187,6 +187,8 @@ places! {
     // after the dialogs it can be opened over
     palette: screens::palette::Palette,
     project_search: screens::project_search::ProjectFiles,
+    // over any other
+    sure: screens::shared::sure::Sure,
     onboarding: screens::onboarding::Onboarding,
     aquarium: screens::decoration::aquarium::Aquarium,
     banner: screens::decoration::banner::Banner,
@@ -446,6 +448,7 @@ fn frame(view: fn(&Snowkite, &mut Cx<Snowkite>) -> El, app: &Snowkite, cx: &mut 
 fn drawn(view: fn(&Snowkite, &mut Cx<Snowkite>) -> El, app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     // first: the view reads its size and its motion
     theme::dress(app, cx);
+    kit::over::cover_dialogs(screens::shared::sure::is_open(app, cx.window_key()));
     let body = view(app, cx);
     // a paste with no text field focused is heard by the root only
     let mut window = col()

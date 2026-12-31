@@ -1,7 +1,7 @@
 //! The agents found or added, as accounts of the settings: their rows in the list, their sheet, and who draws the images.
 
 use rune::time::LocalTime;
-use rune::{Cursor, Cx, El, Key, TextEdit, TextStyle, Tx, col, el, row, text};
+use rune::{Color, Cursor, Cx, El, Key, TextEdit, Tx, col, el, text};
 use rune_kit::headless;
 use snowkite_core::help::format::{TimeWords, capitalized};
 use snowkite_core::protocol::{ClientMessage, Preferences, WorkerDetails, WorkerLimit, WorkerSignIn};
@@ -16,9 +16,9 @@ use snowkite_core::state::list::queue::agent_on;
 use snowkite_core::words::{language, t};
 
 use super::catalog::copied;
-use super::{actions, another, badge, command_error, hold, make_default, muted, node_text, now, preferences, recheck, set, stack, status};
-use crate::kit::frames::line;
-use crate::kit::{Button, Dialog, Field, Opt, Popover, Tone, icon_button, over, select, switch};
+use super::{another, badge, command_error, hold, make_default, muted, node_text, now, preferences, recheck, set, stack, status};
+use crate::kit::over::{menu_check, menu_line, menu_row, menu_title};
+use crate::kit::{Button, Dialog, Field, Opt, Popover, Tone, chosen as chosen_button, icon_button, over, select, switch};
 use crate::screens::accounts::claude::panel::{automations, tag};
 use crate::screens::accounts::claude::relay;
 use crate::screens::accounts::claude::usage::agent_row as usage_row;
@@ -26,15 +26,13 @@ use crate::screens::accounts::roster::{self, Entry};
 use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::screens::settings::main::look;
 use crate::screens::shared::marks::account_meter;
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
 const MAX_NAME: usize = 30;
 const MAX_MODEL: usize = 100;
 pub(super) const MAX_KEY: usize = 500;
-/// A field, a menu of a row.
-const CONTROL: f32 = 256.0;
-const TITLE: TextStyle = TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(sizes::TEXT_SM * sizes::LEADING);
 
 /// A line saved when it is left or at Enter, not at each key.
 #[derive(Default)]
@@ -73,8 +71,6 @@ pub(super) struct Sheet {
     /// of another account of an agent, never told back: an empty line keeps the one it has
     key: Line,
     models: bool,
-    /// its account is about to be removed: the button asks once more
-    sure: bool,
 }
 
 impl Sheet {
@@ -86,7 +82,6 @@ impl Sheet {
             model: Line::of(&agent_model(cli, preferences)),
             key: Line::default(),
             models: false,
-            sure: false,
         }
     }
 
@@ -217,12 +212,13 @@ fn remove(app: &mut Snowkite, cli: &str, tx: &mut Tx) {
     }
 }
 
-/// Asks once more, then forgets another account of an agent, its sign-in with it.
+/// Before an agent or an account of one leaves the list.
+fn gone(name: &str, said: &str) -> Ask {
+    Ask::new((t().common.sure.remove)(name), t().common.sure.remove_yes).said(said)
+}
+
+/// Forgets another account of an agent, its sign-in with it.
 fn remove_account(app: &mut Snowkite, cli: &str, tx: &mut Tx) {
-    let Some(sheet) = app.agents.sheets.get_mut(cli) else { return };
-    if !std::mem::replace(&mut sheet.sure, true) {
-        return;
-    }
     if app.act(tx, |desk| desk.send(&ClientMessage::RemoveAgentAccount { cli: cli.to_owned() })) {
         app.agents.sheets.remove(cli);
         app.agents.sheet = None;
@@ -402,7 +398,7 @@ fn row_menu(app: &Snowkite, cli: &str) -> MenuItems {
         return menu;
     }
     let id = cli.to_owned();
-    menu.item(Item::new(words.agents.remove_custom).key("remove").icon(icons::remove()).danger(true).apart(false).on_select(move |app, tx| remove(app, &id, tx)))
+    menu.item(sure::row("remove", words.agents.remove_custom, gone(&agent_name(cli, preferences(app)), t().common.sure.agent), move |app, tx| remove(app, &id, tx)))
 }
 
 /// The sheet of an agent: its usage, its switch, its model, and the name and the command of one the user added.
@@ -424,31 +420,33 @@ pub(super) fn sheet(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         let said = if tells_usage(cli) { t().common.accounts.no_usage.to_owned() } else { (words.no_usage)(&name) };
         muted(&said, sizes::SMALL, theme)
     });
-    let mut card = col().w_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(theme.colors.node).border(1.0, theme.colors.border);
+    let mut lines = vec![];
+    let own_line = |id: &str, title: &str, hint: &str, control: El| look::Row::new(id, title).hint(hint, theme).control(control);
+    let beside = |control: El| col().w(look::CONTROL).child(control);
     let field = |key: &str, part: Part, line: &Line, name: &str, placeholder: &str| line_field(cli, key, part, line, name, placeholder);
     if let Some(base) = &base {
         let own = field("agent-name", Part::Name, &sheet.name, words.name, words.name_placeholder).build(theme);
-        card = card.child(sheet_row(icons::r#type(), words.name, words.name_hint, col().w(CONTROL).child(own), false, theme)).child(line(theme));
+        lines.push(own_line("agentName", words.name, words.name_hint, beside(own)));
         if account_kind(base) == Some(AccountKind::Key) {
             let key = field("agent-key", Part::Key, &sheet.key, words.account.key, if ready(app, cli) { words.account.key_kept } else { "" }).secret().build(theme);
-            card = card.child(sheet_row(icons::key(), words.account.key, words.account.key_hint, col().w(CONTROL).child(key), false, theme)).child(line(theme));
+            lines.push(own_line("agentKey", words.account.key, words.account.key_hint, beside(key)));
         } else if let Some(run) = details(app, cli).and_then(|details| details.sign_in.as_deref()).filter(|_| !ready(app, cli)) {
             let run = copied(app, 1, "", run);
-            card = card.child(sheet_row(icons::terminal(), words.sign_in, words.account.run, run, true, theme)).child(line(theme));
+            lines.push(own_line("agentSignIn", words.sign_in, words.account.run, run).wide());
         }
     }
     if command {
         let own = field("agent-name", Part::Name, &sheet.name, words.name, words.name_placeholder).build(theme);
-        card = card.child(sheet_row(icons::r#type(), words.name, words.name_hint, col().w(CONTROL).child(own), false, theme)).child(line(theme));
+        lines.push(own_line("agentName", words.name, words.name_hint, beside(own)));
         let command = field("agent-command", Part::Command, &sheet.command, words.command, words.command_placeholder).code().build(theme);
-        card = card.child(sheet_row(icons::terminal(), words.command, words.command_hint, command, true, theme)).child(line(theme));
+        lines.push(own_line("agentCommand", words.command, words.command_hint, command).wide());
     }
     let id = cli.to_owned();
     let on = switch("agent-use", (words.r#use)(&name), agent_on(cli, known)).on_change(move |app: &mut Snowkite, on, tx| {
         let change = agent_change(&id, preferences(app), Some(on), None);
         set(app, change, tx);
     });
-    card = card.child(sheet_row(icons::power(), &(words.r#use)(&name), words.use_hint, on.build(theme), false, theme)).child(line(theme));
+    lines.push(own_line("agentUse", &(words.r#use)(&name), words.use_hint, on.build(theme)));
     let models = details(app, cli).map(|details| details.models.as_slice()).unwrap_or_default();
     let model = if models.is_empty() {
         field("agent-model", Part::Model, &sheet.model, words.model, words.model_placeholder).build(theme)
@@ -461,8 +459,7 @@ pub(super) fn sheet(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         }
         let (id, own) = (cli.to_owned(), cli.to_owned());
         select("agent-model", words.model, options, Some(&chosen), sheet.models)
-            .tall()
-            .list_width(CONTROL)
+            .list_width(look::CONTROL)
             .on_open(move |app: &mut Snowkite, open, _| {
                 if let Some(sheet) = app.agents.sheets.get_mut(&own) {
                     sheet.models = open;
@@ -474,24 +471,19 @@ pub(super) fn sheet(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
             })
             .build(theme, &mut layer)
     };
-    card = card.child(sheet_row(icons::sparkles(), words.model, words.model_hint, col().w(CONTROL).child(model), false, theme));
+    lines.push(own_line("agentModel", words.model, words.model_hint, beside(model)));
+    let card = look::rows(lines.into_iter().map(|line| line.build(theme, false, false)), theme);
 
     let mut buttons = vec![];
     if command {
         let id = cli.to_owned();
-        let press = move |app: &mut Snowkite, tx: &mut Tx| remove(app, &id, tx);
-        buttons.push(Button::new("agent-remove", words.remove_custom).icon(icons::remove()).tone(Tone::Danger).on_press(press).build(theme));
+        let button = Button::new("agent-remove", words.remove_custom).icon(icons::remove()).tone(Tone::Danger);
+        buttons.push(sure::button(button, gone(&name, t().common.sure.agent), move |app, tx| remove(app, &id, tx), theme));
     }
     if base.is_some() {
         let id = cli.to_owned();
-        let name = if sheet.sure { words.account.remove_sure } else { words.account.remove };
-        buttons.push(
-            Button::new("agent-remove-account", name)
-                .icon(icons::remove())
-                .tone(Tone::Danger)
-                .on_press(move |app: &mut Snowkite, tx: &mut Tx| remove_account(app, &id, tx))
-                .build(theme),
-        );
+        let button = Button::new("agent-remove-account", words.account.remove).icon(icons::remove()).tone(Tone::Danger);
+        buttons.push(sure::button(button, gone(&name, t().common.sure.account), move |app, tx| remove_account(app, &id, tx), theme));
     }
     if ready(app, cli) && agent_default(known, status(app)).as_deref() != Some(cli) {
         let id = cli.to_owned();
@@ -504,9 +496,10 @@ pub(super) fn sheet(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     buttons.push(Button::new("agent-done", words.done).tone(Tone::Primary).on_press(close).build(theme).autofocus());
 
     let dialog = Dialog::new("agent-sheet", &name)
-        .child(node_text(&hint(app, cli), sizes::READING, theme))
+        .child(node_text(&hint(app, cli), sizes::BODY, theme))
         .on_close(close)
-        .child(stack(16.0).children(usage).children(silent).child(card).children(base.is_none().then(|| muted(words.claude_only, sizes::READING, theme))).child(actions(buttons)));
+        .child(stack(16.0).children(usage).children(silent).child(card).children(base.is_none().then(|| muted(words.claude_only, sizes::SMALL, theme))))
+        .actions(buttons);
     Some(over(dialog.build(theme, cx.window_size()), layer).absolute(0.0, 0.0).w_full().h_full())
 }
 
@@ -514,7 +507,6 @@ fn line_field(cli: &str, key: &str, part: Part, line: &Line, name: &str, placeho
     let [edits, changes, enters, leaves] = [(); 4].map(|()| cli.to_owned());
     Field::new(key, name, &line.edit)
         .placeholder(placeholder)
-        .tall()
         .on_edit(move |app: &mut Snowkite| &mut part.line(app.agents.sheets.entry(edits.clone()).or_default()).edit)
         .on_change(move |app: &mut Snowkite, _| {
             if let Some(sheet) = app.agents.sheets.get_mut(&changes) {
@@ -527,18 +519,6 @@ fn line_field(cli: &str, key: &str, part: Part, line: &Line, name: &str, placeho
         .on_blur(move |app: &mut Snowkite, tx| {
             save(app, &leaves, part, tx);
         })
-}
-
-/// A setting in a dialog: its icon in a tile, its words, and its control on the right, or under them for a wide one.
-fn sheet_row(icon: El, title: &str, hint: &str, control: El, wide: bool, theme: &Theme) -> El {
-    let c = &theme.colors;
-    let tile = row().size(32.0, 32.0).center().self_start().radius(sizes::RADIUS_SM).fill(c.tint_1).child(icons::sized(icon, sizes::ICON_MD).color(c.text_muted));
-    let words = col().w_full().gap(2.0).child(text(title.to_owned()).font(TITLE).color(c.text).wrap()).child(muted(hint, sizes::SMALL, theme));
-    let line = row().w_full().px(16.0).py(12.0).gap(12.0).items_start().child(tile);
-    if wide {
-        return line.child(col().grow(1.0).flex_basis(0.0).min_w(0.0).gap(4.0).child(words).child(control));
-    }
-    line.items_center().child(col().grow(1.0).flex_basis(0.0).min_w(0.0).child(words)).child(control)
 }
 
 /// Why an agent that draws cannot be picked for the images.
@@ -571,35 +551,28 @@ fn image_rows(app: &Snowkite, phone: bool, layer: &mut Vec<El>) -> Vec<El> {
         "auto" => words.auto,
         _ => &named,
     };
-    let mark = |id: &str| {
-        let plain = |icon: El| el().size(24.0, 24.0).center().radius(12.0).fill(c.tint_2).child(icons::sized(icon, 14.0).color(c.text_muted)).a11y_hidden();
+    let mark = |id: &str, size: f32| {
+        let plain = |icon: El| el().size(size, size).center().radius(size / 2.0).fill(c.tint_2).child(icons::sized(icon, sizes::ICON_XS).color(c.text_muted)).a11y_hidden();
         match id {
             "off" => plain(icons::off()),
             "auto" => plain(icons::image()),
-            cli => badge(cli, !status(app).contains_key(cli), 24.0, c),
+            cli => badge(cli, !status(app).contains_key(cli), size, c),
         }
     };
     let open = app.agents.images;
     let said = format!("{}: {name}", words.who);
-    let body = row().key("agent-images").w(CONTROL).h(sizes::CONTROL).pl(4.0).pr(12.0).gap(8.0).items_center().radius(sizes::RADIUS_MD).fill(c.field).border(1.0, c.line);
-    let body = body.cursor(Cursor::Pointer).focus_ring(2.0, 2.0, c.focus).child(mark(chosen));
-    let body = body.child(text(name.to_owned()).font(sizes::BODY).color(c.text).truncate().grow(1.0).min_w(0.0).a11y_hidden());
-    let body = body.child(icons::sized(icons::chevron_down(), sizes::ICON_SM).color(c.text_muted));
     let toggle = move |app: &mut Snowkite, _: &mut Tx| app.agents.images = !open;
-    let button = headless::Button::new(body).label(said).on_press(toggle).build().expanded(open);
+    let button = headless::Button::new(chosen_button(name, Some(mark(chosen, 18.0)), theme).key("agent-images")).label(said).on_press(toggle).build().expanded(open);
 
     let menu = || {
-        let heading = |words: &str| row().w_full().px(8.0).pt(4.0).pb(8.0).child(muted(words, sizes::SMALL, theme));
-        let line = || el().mx(8.0).my(4.0).h(1.0).fill(c.tint_2);
         let choice = |id: &'static str, name: &str, meta: &str, off: bool| {
             let on = chosen == id;
-            let said = col().grow(1.0).flex_basis(0.0).min_w(0.0).child(text(name.to_owned()).font(TITLE).color(c.text).truncate());
-            let said = said.child(text(meta.to_owned()).font(sizes::SMALL.lh(18.0)).color(c.text_muted).wrap().w_full());
-            let body = row().key(format!("agent-images-{id}")).w_full().padding(8.0).gap(12.0).items_center().radius(sizes::RADIUS_MD).no_focus_ring();
-            let body = body.child(if off { mark(id).opacity(0.5) } else { mark(id) }).child(if off { said.opacity(0.5) } else { said }.a11y_hidden());
-            let body = body.children(on.then(|| icons::sized(icons::check(), sizes::ICON_MD).color(c.text)));
-            let body = if on { body.fill(c.tint_2) } else { body };
-            let body = if off { body } else { body.cursor(Cursor::Pointer).hover_fill(c.tint_2).focus_fill(c.tint_2) };
+            let said = col().grow(1.0).flex_basis(0.0).min_w(0.0).child(text(name.to_owned()).font(sizes::SMALL).color(c.text).truncate());
+            let said = said.child(text(meta.to_owned()).font(sizes::CAPTION).color(c.text_muted).wrap().w_full());
+            let fade = |one: El| if off { one.opacity(0.4) } else { one };
+            let body = menu_row(format!("agent-images-{id}"), c).no_focus_ring();
+            let body = if off { body.hover_fill(Color::TRANSPARENT).cursor(Cursor::Default) } else { body };
+            let body = body.child(fade(mark(id, 20.0))).child(fade(said).a11y_hidden()).child(menu_check(on, c));
             let pick = move |app: &mut Snowkite, tx: &mut Tx| {
                 app.agents.images = false;
                 tx.return_focus("agent-images", true);
@@ -610,8 +583,8 @@ fn image_rows(app: &Snowkite, phone: bool, layer: &mut Vec<El>) -> Vec<El> {
         let automatic: Vec<String> =
             image_order(Some("auto"), None, known.provider_fallback_order.as_deref().unwrap_or_default(), &usable).iter().map(|cli| agent_name(cli, known)).collect();
         let order = if automatic.is_empty() { words.none_ready.to_owned() } else { (words.auto_order)(&automatic) };
-        let mut menu = col().w(288.0).gap(2.0).role("menu").label(words.who).on_key(arrows);
-        menu = menu.child(heading(words.who)).child(choice("off", words.none, words.none_hint, false)).child(choice("auto", words.auto, &order, false)).child(line());
+        let mut menu = col().w(288.0).role("menu").label(words.who).on_key(arrows).child(menu_title(words.who, c));
+        menu = menu.child(choice("off", words.none, words.none_hint, false)).child(choice("auto", words.auto, &order, false)).child(menu_line(c));
         for cli in IMAGE_AGENTS {
             let tool = match cli {
                 "codex" => words.tool.codex,
@@ -627,9 +600,11 @@ fn image_rows(app: &Snowkite, phone: bool, layer: &mut Vec<El>) -> Vec<El> {
             .filter(|cli| !IMAGE_AGENTS.contains(&cli.as_str()) && status(app).contains_key(*cli))
             .map(|cli| agent_name(cli, known))
             .collect();
-        if others.is_empty() { menu } else { menu.child(line()).child(heading(&(words.others)(&others))) }
+        let others = (!others.is_empty()).then(|| el().w_full().px(8.0).pb(4.0).child(muted(&(words.others)(&others), sizes::CAPTION, theme)));
+        menu.children(others.map(|others| col().w_full().child(menu_line(c)).child(others)))
     };
     let who = Popover::new("agent-images-menu", words.who, button, open).on_close(|app: &mut Snowkite, _| app.agents.images = false).content(menu).build(theme, layer);
+    let who = if phone { col().w_full().child(who) } else { col().w(look::CONTROL).child(who) };
 
     let fixed = chosen == "auto" || chosen == "off";
     let relay = switch("agent-images-relay", words.relay, known.image_relay != Some(false)).on_change(|app: &mut Snowkite, on, tx| {
@@ -659,7 +634,7 @@ pub fn signed_in(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let mut layer = vec![];
     let mut rows: Vec<El> = automations(app, cx).into_iter().collect();
     rows.extend(image_rows(app, phone, &mut layer));
-    over(look::group("uses", Some(t().common.accounts.uses), look::rows(rows, theme, phone), false, theme, phone), layer)
+    over(look::group("uses", Some(t().common.accounts.uses), look::rows(rows, theme), theme), layer)
 }
 
 #[cfg(test)]

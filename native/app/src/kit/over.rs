@@ -4,12 +4,24 @@
 //! page. A dialog is an element of its own, over the whole window, for `Place::overlay`. One that is open is not in the
 //! window's tree twice: draw it only while it is.
 
+use std::cell::Cell;
+
 use rune::{Cursor, Cx, El, HelpLook, ScrollSpec, Shadow, Side, TextStyle, Transition, Tx, TxHandler, col, el, row, text};
 use rune_kit::headless;
 
 use super::buttons::icon_button;
 use crate::icons;
-use crate::theme::{Theme, sizes};
+use crate::theme::{Colors, Theme, sizes};
+
+thread_local! {
+    static COVERED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// While the frame is drawn: a question is open over the dialogs, which leave it the keyboard. Rune tells the one on top by
+/// the slots of its tree, and a question that takes the slot of a menu just closed would come out under them.
+pub(crate) fn cover_dialogs(on: bool) {
+    COVERED.set(on);
+}
 
 /// What every window sets for the controls before it draws: how a tooltip looks, the ring of the keyboard.
 pub fn dress<S>(theme: &Theme, cx: &mut Cx<S>) {
@@ -43,10 +55,35 @@ pub fn over(page: El, layer: impl IntoIterator<Item = El>) -> El {
 }
 
 /// The ground of what opens: a menu, a popover, the choices of a select.
-fn surface(theme: &Theme) -> El {
+pub fn surface(theme: &Theme) -> El {
     let c = &theme.colors;
-    let ground = col().radius(sizes::RADIUS_LG).fill(c.field).border(1.0, c.line);
+    floats(col().radius(sizes::RADIUS_LG).fill(c.field).border(1.0, c.line), theme)
+}
+
+/// The one shadow of what is over the page without being a window: a menu, a notice, a bar.
+pub fn floats(ground: El, theme: &Theme) -> El {
     theme.menu.iter().fold(ground, |ground, shadow| ground.box_shadow(*shadow))
+}
+
+/// A row of a menu drawn by hand, like those of a `Select`: what is chosen has a check at its end, and no ground.
+pub fn menu_row(key: impl Into<String>, c: &Colors) -> El {
+    let body = row().key(key.into()).w_full().min_h(sizes::HEIGHT).px(8.0).py(4.0).gap(8.0).items_center().radius(sizes::RADIUS_SM);
+    body.hover_fill(c.tint_2).focus_fill(c.tint_2).focus_ring(2.0, -2.0, c.focus).cursor(Cursor::Pointer)
+}
+
+/// The check of what is chosen, or its place.
+pub fn menu_check(on: bool, c: &Colors) -> El {
+    el().size(sizes::ICON_SM, sizes::ICON_SM).children(on.then(|| icons::sized(icons::check(), sizes::ICON_SM).color(c.text)))
+}
+
+/// The title of a group of a menu.
+pub fn menu_title(words: &str, c: &Colors) -> El {
+    text(words.to_owned()).font(sizes::CAPTION).color(c.text_muted).truncate().px(8.0).pt(6.0).pb(2.0)
+}
+
+/// Between two groups of a menu, from edge to edge.
+pub fn menu_line(c: &Colors) -> El {
+    col().py(4.0).child(el().h(1.0).mx(-4.0).fill(c.tint_2))
 }
 
 /// A little panel at a button, for a few controls. It takes the keyboard, Escape and a click outside close it.
@@ -131,13 +168,24 @@ impl Opt {
     }
 }
 
+/// The button of a list that opens, as wide as its place: what is chosen, after its `icon`. A menu that is not a `Select`
+/// (the accounts, who draws the pictures) has the same.
+pub fn chosen(words: &str, icon: Option<El>, theme: &Theme) -> El {
+    let c = &theme.colors;
+    let body = row().w_full().shrink().h(sizes::HEIGHT).pl(10.0).pr(8.0).gap(6.0).items_center().radius(sizes::RADIUS_MD).fill(c.field).border(1.0, c.line);
+    let body = body.focus_ring(2.0, 2.0, c.focus).cursor(Cursor::Pointer).children(icon);
+    body.child(text(words.to_owned()).key("words").font(sizes::BODY).color(c.text).truncate().grow(1.0).min_w(0.0).a11y_hidden())
+        .child(icons::sized(icons::chevron_down(), sizes::ICON_XS).color(c.text_muted))
+        .help_when_descendant_truncated("words", words.to_owned(), None)
+}
+
 /// One of a list that opens. Its button is keyed `<key>-trigger`, a choice `<key>-option-<id>`.
 pub struct Select {
     inner: headless::Select,
     open: bool,
     disabled: bool,
-    tall: bool,
     width: f32,
+    from_right: bool,
     shown: Option<String>,
     close: Option<TxHandler>,
     choose: Option<headless::StrHandler>,
@@ -156,7 +204,7 @@ pub fn select(key: &str, name: &str, options: Vec<Opt>, chosen: Option<&str>, op
         }
     });
     let inner = headless::Select::new(key).label(name).options(options).current(chosen).open(open).press_on_return(true).key_repeat(false);
-    Select { inner, open, disabled: false, tall: false, width: 260.0, shown, close: None, choose: None }
+    Select { inner, open, disabled: false, width: 260.0, from_right: false, shown, close: None, choose: None }
 }
 
 impl Select {
@@ -165,15 +213,15 @@ impl Select {
         self
     }
 
-    /// As tall as in a dialog.
-    pub fn tall(mut self) -> Self {
-        self.tall = true;
-        self
-    }
-
     /// How wide its list is, 260 points unless said.
     pub fn list_width(mut self, width: f32) -> Self {
         self.width = width;
+        self
+    }
+
+    /// Its list is under the right end of its button: one at the right of a page.
+    pub fn from_right(mut self) -> Self {
+        self.from_right = true;
         self
     }
 
@@ -202,27 +250,20 @@ impl Select {
 
     pub fn build(self, theme: &Theme, layer: &mut Vec<El>) -> El {
         let c = theme.colors;
-        let height = if self.tall { sizes::CONTROL } else { sizes::HEIGHT };
         let words = self.shown.unwrap_or_default();
-        let mut button =
-            row().w_full().shrink().h(height).pl(10.0).pr(8.0).gap(6.0).items_center().radius(sizes::RADIUS_MD).fill(c.field).border(1.0, c.line).focus_ring(2.0, 2.0, c.focus);
-        button = button
-            .child(text(words.clone()).key("words").font(sizes::BODY).color(c.text).truncate().grow(1.0).min_w(0.0).a11y_hidden())
-            .child(icons::sized(icons::chevron_down(), sizes::ICON_XS).color(c.text_muted))
-            .help_when_descendant_truncated("words", words, None);
-        button = if self.disabled { button.opacity(0.4) } else { button.cursor(Cursor::Pointer) };
+        let button = chosen(&words, None, theme);
+        let button = if self.disabled { button.opacity(0.4).cursor(Cursor::Default) } else { button };
         let option = move |state: headless::SelectOptionState<'_>| {
-            let mark = state.selected.then(|| icons::sized(icons::check(), sizes::ICON_SM).color(c.text));
             let words = col()
                 .grow(1.0)
                 .min_w(0.0)
                 .child(text(state.label.to_owned()).font(sizes::SMALL).color(c.text).truncate().a11y_hidden())
                 .children(state.detail.map(|detail| text(detail.to_owned()).font(sizes::CAPTION).color(c.text_muted).wrap().a11y_hidden()));
             let line = row().w_full().min_h(sizes::HEIGHT).px(8.0).py(4.0).gap(8.0).items_center().radius(sizes::RADIUS_SM).no_focus_ring();
-            let line = line.child(words).child(el().size(sizes::ICON_SM, sizes::ICON_SM).children(mark));
+            let line = line.child(words).child(menu_check(state.selected, &c));
             if state.disabled { line.opacity(0.4) } else { line.hover_fill(c.tint_2).focus_fill(c.tint_2).cursor(Cursor::Pointer) }
         };
-        let group = move |at: usize, name: &str| row().key(format!("group{at}")).px(8.0).pt(6.0).pb(2.0).child(text(name.to_owned()).font(sizes::CAPTION).color(c.text_muted));
+        let group = move |at: usize, name: &str| menu_title(name, &c).key(format!("group{at}"));
         let (close, choose) = (self.close, self.choose);
         self.inner
             .on_choose_handler(std::rc::Rc::new(move |mut state, id, tx| {
@@ -241,16 +282,23 @@ impl Select {
             .render_option(option)
             .render_group(group)
             .transition(Transition::opacity())
-            .floating(headless::FloatingPlacement::new(headless::Placement::BottomStart).gap(4.0).margin(4.0).round(true))
+            .floating(
+                headless::FloatingPlacement::new(if self.from_right { headless::Placement::BottomEnd } else { headless::Placement::BottomStart }).gap(4.0).margin(4.0).round(true),
+            )
             .build(layer)
     }
 }
+
+/// How high the head of a dialog is, its hairline left out: that of a page.
+pub const HEAD: f32 = super::frames::PAGE_HEAD - 1.0;
 
 /// How a dialog is laid out.
 #[derive(Clone, Copy, Default, PartialEq)]
 enum Shape {
     #[default]
     Titled,
+    /// asked in a few words, without a cross: Cancel leaves
+    Question,
     /// its content draws its own head: this wide, and at least this tall when it says so
     Bare(f32, Option<f32>),
 }
@@ -283,6 +331,12 @@ impl Dialog {
     /// Nothing but its edge: the title is only read out, and the content draws its own head and its own cross.
     pub fn bare(mut self, width: f32, height: Option<f32>) -> Self {
         self.shape = Shape::Bare(width, height);
+        self
+    }
+
+    /// A short question, smaller than the others.
+    pub fn question(mut self) -> Self {
+        (self.shape, self.width) = (Shape::Question, 384.0);
         self
     }
 
@@ -324,11 +378,18 @@ impl Dialog {
                     None => panel.max_h(room.1),
                 }
             }
+            Shape::Question => {
+                let title = text(self.title.clone()).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD).lh(sizes::TEXT_MD * 1.4)).color(c.text).wrap().w_full();
+                let title = col().w_full().role("heading").label(self.title.clone()).child(title.a11y_hidden());
+                let body = col().key("body").w_full().min_h(0.0).shrink().gap(6.0).px(20.0).pt(20.0).scroll(ScrollSpec::default()).child(title).children(self.body);
+                let foot = row().w_full().padding(20.0).gap(8.0).justify_end().children(self.actions);
+                panel.w(self.width.min(room.0)).max_h(room.1.min(576.0)).child(body).child(foot)
+            }
             Shape::Titled => {
                 let line = || el().w_full().h(1.0).fill(c.tint_2);
                 // the cross comes last: Tab goes through the content first, and what opens the dialog does not land on it
                 let title = text(self.title.clone()).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD)).color(c.text).truncate().w_full();
-                let head = row().w_full().h(52.0).pl(20.0).pr(52.0).items_center().fill(c.head).role("heading").label(self.title.clone()).child(title.a11y_hidden());
+                let head = row().w_full().h(HEAD).pl(20.0).pr(52.0).items_center().role("heading").label(self.title.clone()).child(title.a11y_hidden());
                 let body = col().key("body").w_full().min_h(0.0).shrink().gap(16.0).padding(20.0).scroll(ScrollSpec::default()).children(self.body);
                 let mut panel = panel.w(self.width.min(room.0)).max_h(room.1.min(576.0)).child(head).child(line()).child(body);
                 if !self.actions.is_empty() {
@@ -339,12 +400,16 @@ impl Dialog {
                     Some(handler) => close.on_press(handler.clone()),
                     None => close,
                 };
-                panel.child(row().pin(None, Some(12.0), Some(12.0), None).child(close.build(theme)))
+                panel.child(row().pin(None, Some((HEAD - sizes::HEIGHT) / 2.0), Some(12.0), None).child(close.build(theme)))
             }
         };
         let mut layer = vec![];
         let scrim = el().fill(c.shade_3).backdrop_blur(2.0);
-        let mut dialog = headless::Dialog::new(self.key).open(true).label(self.title).content(panel).scrim(scrim).close_disabled(self.locked);
+        let covered = COVERED.get() && self.shape != Shape::Question;
+        if covered {
+            layer.push(scrim.clone().key(format!("{}-scrim", self.key)).absolute(0.0, 0.0).w_full().h_full().a11y_hidden());
+        }
+        let mut dialog = headless::Dialog::new(self.key).open(true).modal(!covered).label(self.title).content(panel).scrim(scrim).close_disabled(self.locked);
         if let Some(close) = self.close {
             dialog = dialog.on_close_handler(close);
         }

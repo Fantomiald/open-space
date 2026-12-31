@@ -44,6 +44,8 @@ const ADDRESS: &str = ".address";
 /// reloads the page nor marks new data
 const STORE: &str = ".store";
 const MAX_STORE_NAMES: usize = 100;
+/// the name the kit keeps what a page last showed under (OpenSpace.last): another account must not find it
+const LAST_DATA: &str = "last-data";
 /// the saves of a burst (a page saving at each key typed) go to disk once
 const STORE_FLUSH: Duration = Duration::from_millis(400);
 const STARTER: &str = "starter.html";
@@ -349,6 +351,13 @@ impl Mods {
             }));
         }
         true
+    }
+
+    pub(super) fn forget_last(&self, id: &str) {
+        if !self.stored(id, LAST_DATA).is_null() {
+            self.store(id, LAST_DATA, Value::Null);
+            self.flush_store();
+        }
     }
 
     /// Writes the values waiting, each whole or not at all (a temporary file renamed).

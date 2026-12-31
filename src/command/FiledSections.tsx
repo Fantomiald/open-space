@@ -5,6 +5,7 @@ import { TOUCH, useMedia } from '../lib/media.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { filedGroups, stepSection, type FiledGroup } from '../state/automation-sections.ts';
 import { useSessions } from '../state/sessions.ts';
+import { askSure } from '../state/sure.ts';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
 import { ChevronDownIcon, ChevronUpIcon, InboxIcon, NewFolderIcon, PencilIcon, PlusIcon, RemoveIcon } from './Icons.tsx';
 import { MenuItems, type MenuItem } from './MenuItems.tsx';
@@ -144,7 +145,7 @@ export function FiledSections<T extends { id: string }>({ filing, name, role, ch
               { label: words.sectionUp, icon: <ChevronUpIcon />, disabled: shown[0] === target.id, run: step(target.id, -1) },
               { label: words.sectionDown, icon: <ChevronDownIcon />, disabled: shown.at(-1) === target.id, run: step(target.id, 1) },
             ] : []),
-            { label: words.removeSection, title: t.automata.sections.removeTitle, icon: <RemoveIcon />, danger: true, run: () => save(removeSection(sections, target.id)) },
+            { label: words.removeSection, title: t.automata.sections.removeTitle, icon: <RemoveIcon />, danger: true, run: () => askSure({ title: t.common.sure.delete(target.name), said: t.automata.sections.removeTitle, yes: t.common.sure.deleteYes, act: () => save(removeSection(sections, target.id)) }) },
           ]} />
         </ContextMenu>
       )}

@@ -106,9 +106,10 @@
   const CHECKS = { success: ['circle-check', 'good'], failure: ['circle-x', 'bad'], pending: ['clock', 'info'], none: [null, null] };
   const REVIEWS = { approved: ['circle-check', 'good'], changes_requested: ['message-circle', 'warn'], none: ['eye', null] };
   const MOST = 50;
+  const SHORT_BODY = 400;
 
   async function start() {
-    const { h, icon, format, store } = OpenSpace;
+    const { h, icon, format, store, last } = OpenSpace;
     await OpenSpace.ready;
     const language = (OpenSpace.language ?? 'en').startsWith('fr') ? 'fr' : 'en';
     const words = { ...WORDS[language], ...source.words[language] };
@@ -285,13 +286,22 @@
       drawDetail(ordered.find((item) => item.url === chosen));
     }
 
+    async function showLast() {
+      const kept = await last.get();
+      if (!Array.isArray(kept?.value.items) || items || !connected) return;
+      ({ items } = kept.value);
+      problem = null;
+      updated.setAttribute('at', kept.at);
+      draw();
+    }
     async function load() {
       const run = ++reading;
       if (!items) { problem = null; draw(); }
       try {
         const answer = await OpenSpace.call('work');
-        if (run !== reading) return;
+        if (run !== reading || !connected) return;
         ({ items } = answer);
+        if (!last.set({ items })) last.set({ items: items.map((item) => ({ ...item, body: item.body.slice(0, SHORT_BODY) })) });
         problem = null;
         silent.hidden = !answer.failed.length;
         silent.replaceChildren(...answer.failed.map(({ host, why }) => h('p', { class: 'silent' }, icon('triangle-alert'), h('span', { class: 'cut', title: why }, `${words.silent(host)} ${why}`))));
@@ -339,7 +349,9 @@
       connected = connection.connected;
       gate.removeAttribute('refused');
       split.hidden = !connected;
-      if (connected) load();
+      if (!connected) return;
+      showLast();
+      load();
     });
     OpenSpace.onRefresh(() => (connected ? load() : undefined));
   }

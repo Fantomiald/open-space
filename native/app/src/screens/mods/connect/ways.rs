@@ -9,9 +9,9 @@ use snowkite_core::words::t;
 use super::{DIALOG, Pick, add, allow_command, cancel, close, connections, field_key, give, given, key_in, label, name_of, pick, place_of, sign_in, submit};
 use crate::desktop::files::open_link;
 use crate::icons::tools::{Tile, mod_logo, tool_logo, tool_mark};
-use crate::kit::shown::copy_button;
+use crate::kit::shown::{copy_button, waiting};
 use crate::kit::{Button, Dialog, Field, Tone, icon_button, ring};
-use crate::screens::tools::{note, problem, stated, waiting};
+use crate::screens::tools::{note, problem, stated};
 use crate::theme::sizes;
 use crate::{Snowkite, icons};
 
@@ -62,7 +62,7 @@ fn may(service: &ModService, name: &str) -> String {
 pub(super) fn dialog(app: &Snowkite, of: &Mod, service: &ModService, cx: &Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let at = At { app, of, service, place: DIALOG.to_owned() };
-    let logo = mod_logo(of.catalog.as_ref().map(|origin| origin.id.as_str()), of.icon.as_str(), of.logo.as_deref(), theme);
+    let logo = mod_logo(of.catalog.as_ref().map(|origin| origin.id.as_str()), of.icon.as_str(), of.logo.as_deref(), Tile::Normal, theme);
     let said = text(may(service, &of.name)).font(sizes::BODY).color(theme.colors.text_muted).wrap().grow(1.0).min_w(0.0);
     let head = row().w_full().gap(sizes::SPACE_3).items_center().child(logo).child(said);
     let ways = match tool_of_mod(service) {
@@ -178,7 +178,7 @@ fn account(at: &At, tool: &str, all: &[ToolConnection], which: usize) -> El {
 
     let mut line = row().w_full().gap(4.0).items_center().child(choose.build());
     let end = if busy {
-        Some(Button::new(key("cancel"), t().mods.cancel).small().on_press(on(cancel)))
+        Some(Button::new(key("cancel"), t().mods.cancel).on_press(on(cancel)))
     } else {
         (!signed_out).then(|| icon_button(key("again"), (words.sign_in_again)(&name), icons::refresh()).on_press(on(sign_in)))
     };
@@ -225,7 +225,7 @@ fn keys(at: &At, back: bool) -> El {
         }
         let typed = at.pick().and_then(|pick| pick.values.get(&need.name)).unwrap_or(&empty);
         let kept = if of.env_set.contains(&need.name) { words.kept } else { need.example.as_deref().unwrap_or_default() };
-        let field = Field::new(field_key(&at.place, &need.name), name.clone(), typed).tall().placeholder(kept);
+        let field = Field::new(field_key(&at.place, &need.name), name.clone(), typed).placeholder(kept);
         let field = if need.plain { field } else { field.secret() };
         let (place, id, own, plain) = (at.place.clone(), of.id.clone(), need.name.clone(), need.plain);
         let field = field.on_edit(move |app: &mut Snowkite| {
@@ -234,7 +234,7 @@ fn keys(at: &At, back: bool) -> El {
         });
         form = form.child(col().w_full().gap(6.0).child(head).child(field.on_submit(at.does(submit)).build(theme)));
     }
-    let away = Button::new(at.key("back"), if back { words.back } else { t().mods.cancel }).tone(Tone::Quiet);
+    let away = Button::new(at.key("back"), if back { words.back } else { t().mods.cancel }).tone(if back { Tone::Quiet } else { Tone::Secondary });
     let away = if back { away.on_press(at.does(|app, place, id, tx| key_in(app, place, id, false, tx))) } else { away.on_press(close) };
     let go = Button::new(at.key("submit"), words.connect).tone(Tone::Primary).disabled(given(of, at.pick()).is_none()).on_press(at.does(submit));
     let foot = row().w_full().gap(sizes::SPACE_2).justify_end().child(away.build(theme)).child(go.build(theme));

@@ -20,11 +20,15 @@ use super::draft::{unlink, with_member};
 use super::fields::Text;
 use super::{Go, add, change, draft, duplicate, on, open, refusal_words, remove, remove_wait};
 use crate::icons::marks::{MarkSize, agent_logo};
-use crate::kit::{self, Button, Field, Opt, Tone, icon_button, switch};
+use crate::kit::frames::{page_head, page_title};
+use crate::kit::{self, Button, Field, Opt, Tone, icon_button, sheet, switch};
 use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::screens::shared::marks::{agent_choices, agent_models, agent_select, offers_agents, team_face};
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
+
+/// On each side of what the panel holds, and between two of them.
+const SIDE: f32 = 16.0;
 
 const WAITS: [&str; 4] = ["you", "pullRequest", "delay", "lead"];
 const EVENTS: [&str; 4] = ["opened", "checksPassed", "approved", "merged"];
@@ -171,12 +175,12 @@ impl Panel<'_> {
     ) -> El {
         let c = &self.theme().colors;
         let key = format!("{}-{name}", key_of(self));
-        let mut ground = col().key(key.clone()).role("group").label(label.to_owned()).w_full().padding(3.0).gap(2.0).radius(sizes::RADIUS_MD).fill(c.shade_2);
+        let mut ground = col().key(key.clone()).role("group").label(label.to_owned()).w_full().padding(2.0).gap(1.0).radius(sizes::RADIUS_MD).fill(c.shade_2);
         // the page writes the efforts in the font of code, so that the six fit
-        let font = if name == "effort" { TextStyle::new(10.5, sizes::REGULAR).mono() } else { sizes::LABEL };
+        let font = if name == "effort" { TextStyle::new(sizes::TEXT_2XS, sizes::REGULAR).mono() } else { sizes::LABEL };
         let mut items = items.into_iter().peekable();
         while items.peek().is_some() {
-            let mut line = row().w_full().gap(2.0);
+            let mut line = row().w_full().gap(1.0);
             for at in 0..across {
                 let Some((id, words, help)) = items.next() else {
                     if at > 0 {
@@ -188,7 +192,7 @@ impl Panel<'_> {
                 let choose = choose.clone();
                 let mut button =
                     row().key(format!("{key}-{id}")).role("button").label(words.clone()).a11y_selected(on).focusable(true).press_on_return().cursor(Cursor::Pointer).hover_group();
-                button = button.grow(1.0).flex_basis(0.0).min_w(0.0).h(26.0).items_center().justify_center().radius(5.0);
+                button = button.grow(1.0).flex_basis(0.0).min_w(0.0).h(sizes::HEIGHT_SMALL).items_center().justify_center().radius(sizes::RADIUS_SM);
                 if on {
                     button = button.fill(c.tint_2);
                 }
@@ -208,38 +212,31 @@ impl Panel<'_> {
     pub fn head(&self, mark: El, name: &str, about: Option<&str>, actions: Vec<El>) -> El {
         let c = &self.theme().colors;
         let id = self.id();
-        let back = icon_button(format!("{}-back", key_of(self)), t().teams.flow.back, icons::chevron_left())
+        let back = icon_button(format!("{}-back", key_of(self)), t().teams.flow.back, icons::back())
             .on_press(move |app: &mut Snowkite, tx: &mut Tx| {
                 let adding = app.graph.boards.get(&id).is_some_and(|board| board.ui.adding.is_some());
                 if adding { super::start_adding(app, &id, None, tx) } else { open(app, &id, None) }
             })
             .build(self.theme());
-        let words = col()
-            .grow(1.0)
-            .min_w(0.0)
-            .child(text(name.to_owned()).font(sizes::STRONG).color(c.text).truncate())
-            .children(about.map(|about| text(about.to_owned()).font(sizes::SMALL).color(c.text_muted).truncate()));
-        let line = row().w_full().min_h(48.0).px(8.0).py(6.0).gap(8.0).items_center().fill(c.head).child(back).child(mark).child(words).children(actions);
-        col().key("head").w_full().child(line).child(el().w_full().h(1.0).fill(c.tint_2))
+        let about = about.map(|about| text(about.to_owned()).font(sizes::SMALL).color(c.text_muted).truncate().shrink());
+        let words = row().grow(1.0).min_w(0.0).gap(8.0).items_baseline().child(page_title(name, self.theme()).shrink_by(0.0).max_w_full()).children(about);
+        page_head("head", self.theme()).pl(8.0).gap(8.0).child(back).child(mark).child(words).child(row().gap(2.0).children(actions))
     }
 
     fn note(&self, words: &str) -> El {
         text(words.to_owned()).font(sizes::SMALL).color(self.theme().colors.text_muted).wrap()
     }
 
+    /// From side to side of the panel, whatever is left on each side of what it holds.
+    fn edge(&self) -> El {
+        row().w_full().child(el().grow(1.0).mx(-SIDE).h(1.0).fill(self.theme().colors.tint_2))
+    }
+
     /// What goes together, under a line and a title.
     fn group(&self, title: &str, body: Vec<El>) -> El {
         let c = &self.theme().colors;
         let shown = text(title.to_owned()).font(sizes::STRONG).color(c.text).a11y_hidden();
-        col()
-            .key(format!("group-{title}"))
-            .role("group")
-            .label(title.to_owned())
-            .w_full()
-            .gap(8.0)
-            .child(el().w_full().h(1.0).fill(c.tint_2))
-            .child(el().pt(4.0).child(shown))
-            .children(body)
+        col().key(format!("group-{title}")).role("group").label(title.to_owned()).w_full().gap(8.0).child(self.edge()).child(el().pt(12.0).child(shown)).children(body)
     }
 
     /// A line of words that opens something.
@@ -271,7 +268,7 @@ impl Panel<'_> {
                 .py(2.0)
                 .gap(6.0)
                 .items_center()
-                .radius(14.0)
+                .radius(sizes::RADIUS_MD)
                 .fill(c.nav)
                 .border(1.0, c.panel_line);
             list = list.child(
@@ -331,9 +328,13 @@ impl Panel<'_> {
         items.push(("back".to_owned(), words.ko_back.to_owned(), None));
         let (id, step) = (self.id(), member.id.clone());
         let held: Vec<String> = targets.iter().map(|each| each.id.clone()).collect();
+        let first = format!("{}-ko-to-0-trigger", key_of(self));
         let choose = move |app: &mut Snowkite, chosen: &str, tx: &mut Tx| {
             if chosen == "back" {
                 app.graph.board(&id).ui.sending = true;
+                // under what was in sight, maybe
+                tx.focus_when_shown(first.clone(), false);
+                tx.scroll_into_view(first.clone());
                 return;
             }
             app.graph.board(&id).ui.sending = false;
@@ -563,7 +564,7 @@ impl Panel<'_> {
                 .child(icon)
                 .child(text(words.to_owned()).font(sizes::STRONG).color(c.text).grow(1.0).a11y_hidden())
                 .child(control.build(self.theme()));
-            col().w_full().gap(12.0).child(el().w_full().h(1.0).fill(c.tint_2)).child(line)
+            col().w_full().gap(SIDE).child(self.edge()).child(line)
         };
         let c = &self.theme().colors;
         let lit = |icon: El, on: bool, color| icons::sized(icon, sizes::ICON_SM).color(if on { color } else { c.text_muted });
@@ -648,26 +649,9 @@ impl Panel<'_> {
             Some(_) => icons::sized(icons::globe(), 16.0).color(c.text_secondary),
             None => icons::sized(icons::its_me(), 16.0).color(c.text_muted),
         };
-        let trigger = row()
-            .role("button")
-            .label(format!("{}: {name}", words.runs_on))
-            .w_full()
-            .h(sizes::HEIGHT)
-            .pl(8.0)
-            .pr(8.0)
-            .gap(8.0)
-            .items_center()
-            .radius(sizes::RADIUS_MD)
-            .fill(c.field)
-            .border(1.0, c.line)
-            .focusable(true)
-            .press_on_return()
-            .cursor(Cursor::Pointer)
-            .child(mark)
-            .child(text(name).font(sizes::BODY).color(c.text).truncate().grow(1.0).min_w(0.0).a11y_hidden())
-            .child(icons::sized(icons::chevron_down(), sizes::ICON_XS).color(c.text_muted));
+        let trigger = kit::chosen(&name, Some(mark), self.theme()).role("button").label(format!("{}: {name}", words.runs_on)).focusable(true).press_on_return();
         let (id, step) = (self.id(), member.id.clone());
-        menu_under(format!("{}-account", key_of(self)), kit::ring(trigger, self.theme()), move |app: &Snowkite| {
+        menu_under(format!("{}-account", key_of(self)), trigger, move |app: &Snowkite| {
             let words = &t().teams.flow;
             let picked = draft(app, &id).and_then(|team| team.members.iter().find(|member| member.id == step)?.account.clone()).unwrap_or_default();
             let row = |name: String, value: String| {
@@ -761,7 +745,7 @@ impl Panel<'_> {
         if member.is_some() {
             let (own, step, gone, going) = (self.id(), id.to_owned(), self.id(), id.to_owned());
             let help = format!("{} ({})", words.flow.duplicate, shortcut(cfg!(target_os = "macos"), "D"));
-            let copy = icon_button(format!("{}-duplicate", key_of(self)), words.flow.duplicate, icons::duplicate()).small().tone(Tone::Secondary).help(help);
+            let copy = icon_button(format!("{}-duplicate", key_of(self)), words.flow.duplicate, icons::duplicate()).help(help);
             actions.push(
                 copy.on_press(move |app: &mut Snowkite, tx: &mut Tx| {
                     duplicate(app, &own, &step, tx);
@@ -769,7 +753,6 @@ impl Panel<'_> {
                 .build(self.theme()),
             );
             let gone = icon_button(format!("{}-remove", key_of(self)), words.flow.remove, icons::remove())
-                .small()
                 .tone(Tone::Danger)
                 .on_press(move |app: &mut Snowkite, tx: &mut Tx| remove(app, &gone, &going, tx));
             actions.push(gone.build(self.theme()));
@@ -806,11 +789,11 @@ impl Panel<'_> {
             .w_full()
             .grow(1.0)
             .min_h(0.0)
-            .padding(12.0)
-            .gap(12.0)
+            .padding(SIDE)
+            .gap(SIDE)
             .scroll(ScrollSpec::default())
             .children(body);
-        col().key(key_of(self)).w_full().h_full().min_h(0.0).child(head).children(tabs.map(|tabs| row().key("tabs").w_full().px(14.0).pt(10.0).child(tabs))).child(scrolled)
+        col().key(key_of(self)).w_full().h_full().min_h(0.0).child(head).children(tabs.map(|tabs| row().key("tabs").w_full().px(SIDE).pt(12.0).child(tabs))).child(scrolled)
     }
 
     fn wait(&self, member: &TeamMember, wait: &TeamWait, layer: &mut Vec<El>) -> El {
@@ -818,7 +801,7 @@ impl Panel<'_> {
         let kind = wait_kind(wait);
         let step = member.id.as_str();
         let (id, own) = (self.id(), member.id.clone());
-        let gone = icon_button(format!("{}-remove", key_of(self)), words.wait_remove, icons::remove()).small().tone(Tone::Danger);
+        let gone = icon_button(format!("{}-remove", key_of(self)), words.wait_remove, icons::remove()).tone(Tone::Danger);
         let gone = gone.on_press(move |app: &mut Snowkite, tx: &mut Tx| remove_wait(app, &id, &own, tx)).build(self.theme());
         let head = self.head(self.wait_mark(kind), words.wait_title, Some(&(words.pause_before)(&member.name)), vec![gone]);
         let (id, own, now) = (self.id(), member.id.clone(), kind);
@@ -944,7 +927,7 @@ fn key_of(panel: &Panel) -> String {
 }
 
 pub fn title(words: &str, theme: &Theme) -> El {
-    text(words.to_owned()).font(TextStyle::new(sizes::TEXT_XS, sizes::SEMIBOLD).lh(18.0)).color(theme.colors.text_secondary).wrap().a11y_hidden()
+    sheet::label(words, theme).a11y_hidden()
 }
 
 fn pair(one: El, other: El) -> El {

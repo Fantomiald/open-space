@@ -27,6 +27,7 @@ pub struct Dictionary {
 pub struct Common {
     pub stack: CommonStack,
     pub duration: CommonDuration,
+    pub sure: CommonSure,
     pub copied: &'static str,
     pub since: fn(&str) -> String,
     pub just_now: &'static str,
@@ -79,6 +80,50 @@ pub struct CommonDuration {
     pub minutes: fn(f64) -> String,
     pub hours: fn(f64, &str) -> String,
     pub days: fn(f64) -> String,
+}
+
+pub struct CommonSure {
+    pub cancel: &'static str,
+    pub delete: fn(&str) -> String,
+    pub delete_yes: &'static str,
+    pub remove: fn(&str) -> String,
+    pub remove_yes: &'static str,
+    pub uninstall: fn(&str) -> String,
+    pub uninstall_yes: &'static str,
+    pub uninstall_text: &'static str,
+    pub unplug: &'static str,
+    pub unplug_yes: &'static str,
+    pub picture: &'static str,
+    pub style: &'static str,
+    pub making: &'static str,
+    pub making_yes: &'static str,
+    pub making_text: &'static str,
+    pub automation: &'static str,
+    pub role: &'static str,
+    pub agent: &'static str,
+    pub account: &'static str,
+    pub keys: &'static str,
+    pub keys_yes: &'static str,
+    pub keys_text: &'static str,
+    pub key: fn(&str) -> String,
+    pub key_yes: &'static str,
+    pub key_text: &'static str,
+    pub film: &'static str,
+    pub film_yes: &'static str,
+    pub film_text: &'static str,
+    pub logs: &'static str,
+    pub logs_yes: &'static str,
+    pub rule: &'static str,
+    pub tag: &'static str,
+    pub project: &'static str,
+    pub group: &'static str,
+    pub group_text: &'static str,
+    pub restore: fn(&str) -> String,
+    pub restore_yes: &'static str,
+    pub restore_text: &'static str,
+    pub fix: &'static str,
+    pub fix_yes: &'static str,
+    pub fix_text: &'static str,
 }
 
 pub struct CommonReset {
@@ -156,7 +201,6 @@ pub struct CommonAccounts {
     pub rename: &'static str,
     pub color: &'static str,
     pub colors: CommonAccountsColors,
-    pub confirm_remove: &'static str,
     pub name: &'static str,
     pub name_placeholder: &'static str,
     pub add_hint: &'static str,
@@ -427,7 +471,6 @@ pub struct CommonAccountsAgentsAccount {
     pub missing: fn(&str) -> String,
     pub run: &'static str,
     pub remove: &'static str,
-    pub remove_sure: &'static str,
 }
 
 pub struct CommonAccountsAgentsInvalid {
@@ -2553,8 +2596,6 @@ pub struct SessionSimulatorApp {
     pub close: &'static str,
     pub close_named: fn(&str) -> String,
     pub uninstall: fn(&str) -> String,
-    pub confirm_uninstall: &'static str,
-    pub keep: &'static str,
     pub install: &'static str,
     pub install_hint: &'static str,
     pub install_hint_android: &'static str,
@@ -2808,8 +2849,8 @@ pub struct SessionSimulatorSettings {
     pub erase_hint: &'static str,
     pub erase_elsewhere: &'static str,
     pub erase_button: &'static str,
+    pub erase_question: &'static str,
     pub confirm_erase: &'static str,
-    pub keep: &'static str,
     pub reading: &'static str,
     pub unavailable: &'static str,
     pub too_many: fn(f64, f64) -> String,
@@ -4264,8 +4305,8 @@ pub struct SettingsKeys {
     pub unsaved: &'static str,
     pub replace: &'static str,
     pub remove: &'static str,
-    pub remove_linked: fn(&str, f64) -> String,
-    pub remove_ask: fn(&str) -> String,
+    pub remove_linked: fn(f64) -> String,
+    pub remove_ask: &'static str,
     pub cancel: &'static str,
     pub save: &'static str,
     pub name: &'static str,
@@ -4800,13 +4841,11 @@ pub struct SettingsBannerStudio {
     pub doing: &'static [&'static str],
     pub background: &'static str,
     pub stop: &'static str,
-    pub confirm_stop: &'static str,
     pub change: &'static str,
     pub changing: &'static str,
     pub edit: fn(&str) -> String,
     pub edit_short: &'static str,
     pub remove: &'static str,
-    pub confirm_remove: &'static str,
     pub show: &'static str,
     pub done: &'static str,
     pub ready: &'static str,
@@ -4961,13 +5000,13 @@ impl SettingsPrefsIntros {
 }
 
 pub struct SettingsPrefsGroups {
+    pub more: &'static str,
     pub app: &'static str,
     pub checkup: &'static str,
     pub cleanup: &'static str,
     pub scripts: &'static str,
     pub creation: &'static str,
     pub running: &'static str,
-    pub motion: &'static str,
     pub banner: &'static str,
     pub theme: &'static str,
     pub wallpaper: &'static str,
@@ -5011,13 +5050,13 @@ impl SettingsPrefsGroups {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
+            "more" => Some(self.more),
             "app" => Some(self.app),
             "checkup" => Some(self.checkup),
             "cleanup" => Some(self.cleanup),
             "scripts" => Some(self.scripts),
             "creation" => Some(self.creation),
             "running" => Some(self.running),
-            "motion" => Some(self.motion),
             "banner" => Some(self.banner),
             "theme" => Some(self.theme),
             "wallpaper" => Some(self.wallpaper),
@@ -5074,6 +5113,10 @@ pub struct SettingsPrefsUpdate {
     pub outdated: fn(f64, &str) -> String,
     pub restart: &'static str,
     pub check: &'static str,
+    pub looking: &'static str,
+    pub checked: fn(&str) -> String,
+    pub ready_line: fn(&str) -> String,
+    pub unchecked: &'static str,
     pub up_to_date: &'static str,
     pub updated: &'static str,
     pub retry: &'static str,
@@ -5475,7 +5518,9 @@ pub struct SettingsPrefsRowsProjectScripts {
     pub add: &'static str,
     pub pick: &'static str,
     pub other: &'static str,
+    pub elsewhere: &'static str,
     pub none: &'static str,
+    pub none_text: &'static str,
     pub setup: &'static str,
     pub archive: &'static str,
     pub commands: &'static str,
@@ -5765,6 +5810,10 @@ impl SettingsPrefsRowsThreadFontOptions {
 
 pub struct SettingsPrefsRowsWindowStyle {
     pub title: &'static str,
+    pub shades: SettingsPrefsRowsWindowStyleShades,
+    pub change: &'static str,
+    pub done: &'static str,
+    pub preview: SettingsPrefsRowsWindowStylePreview,
     pub import: &'static str,
     pub import_hint: &'static str,
     pub unreadable: &'static str,
@@ -5786,6 +5835,30 @@ pub struct SettingsPrefsRowsWindowStyle {
     pub edited: &'static str,
     pub reset: &'static str,
     pub copy_of: fn(&str) -> String,
+}
+
+pub struct SettingsPrefsRowsWindowStyleShades {
+    pub dark: &'static str,
+    pub light: &'static str,
+}
+
+impl SettingsPrefsRowsWindowStyleShades {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "dark" => Some(self.dark),
+            "light" => Some(self.light),
+            _ => None,
+        }
+    }
+}
+
+pub struct SettingsPrefsRowsWindowStylePreview {
+    pub label: &'static str,
+    pub sessions: &'static [&'static str],
+    pub mine: &'static str,
+    pub answer: &'static str,
+    pub took: &'static str,
 }
 
 pub struct SettingsPrefsRowsWindowStyleOptions {
@@ -5934,7 +6007,6 @@ pub struct SettingsPrefsRowsWallpaper {
     pub add: &'static str,
     pub add_hint: &'static str,
     pub sending: &'static str,
-    pub remove_short: &'static str,
     pub remove: fn(&str) -> String,
     pub unreadable: &'static str,
     pub names: SettingsPrefsRowsWallpaperNames,
@@ -6521,6 +6593,8 @@ pub struct SettingsPrefsRowsSavedTags {
     pub color_of: fn(&str) -> String,
     pub color_number: fn(f64) -> String,
     pub color_auto: &'static str,
+    pub none: &'static str,
+    pub none_text: &'static str,
 }
 
 pub struct SettingsPrefsRowsTagRules {
@@ -7539,7 +7613,6 @@ pub struct SettingsRules {
     pub up: &'static str,
     pub remove: &'static str,
     pub remove_group: &'static str,
-    pub confirm: &'static str,
     pub add: &'static str,
     pub cancel: &'static str,
     pub save: &'static str,
@@ -7981,7 +8054,6 @@ pub struct Mods {
     pub unread: &'static str,
     pub remove: &'static str,
     pub remove_title: fn(&str) -> String,
-    pub confirm_remove: &'static str,
     pub new_heading: &'static str,
     pub create: &'static str,
     pub catalog: ModsCatalog,
@@ -8344,7 +8416,6 @@ pub struct AddonsPanel {
     pub logo: AddonsPanelLogo,
     pub site: fn(&str) -> String,
     pub remove: &'static str,
-    pub remove_sure: &'static str,
     pub private: fn(&str) -> String,
     pub waiting: &'static str,
     pub cancel: &'static str,
@@ -8443,7 +8514,6 @@ pub struct AddonsPanelGithub {
     pub sign_in: &'static str,
     pub r#as: fn(&str) -> String,
     pub turn_off: &'static str,
-    pub turn_off_sure: &'static str,
 }
 
 pub struct AddonsServer {
@@ -8517,7 +8587,6 @@ pub struct AddonsModsMaking {
     pub follow: &'static str,
     pub reply: &'static str,
     pub cancel: &'static str,
-    pub confirm_cancel: &'static str,
 }
 
 pub struct AddonsModsSorts {
@@ -8990,7 +9059,6 @@ pub struct AutomataTriggers {
     pub stop: &'static str,
     pub stop_hint: fn(&str) -> String,
     pub remove: &'static str,
-    pub confirm_remove: &'static str,
     pub history: AutomataTriggersHistory,
     pub authors: AutomataTriggersAuthors,
     pub field_names: AutomataTriggersFieldNames,
@@ -10364,6 +10432,7 @@ pub struct BranchesCard {
     pub discard_question: fn(&str) -> String,
     pub discard_text: fn(&str) -> String,
     pub discard_confirm: &'static str,
+    pub discarding: &'static str,
     pub desktop: &'static str,
     pub cancel: &'static str,
     pub moved: fn(&str) -> String,
@@ -11327,19 +11396,22 @@ pub struct TeamsAgents {
     pub mine: &'static str,
     pub new_name: &'static str,
     pub name: &'static str,
+    pub name_hint: &'static str,
     pub role: &'static str,
     pub role_placeholder: &'static str,
     pub prompt: &'static str,
+    pub prompt_hint: &'static str,
     pub prompt_placeholder: &'static str,
     pub model: &'static str,
+    pub model_hint: &'static str,
     pub skills: &'static str,
+    pub skills_hint: &'static str,
     pub skill_placeholder: &'static str,
     pub remove_skill: fn(&str) -> String,
     pub missions: &'static str,
     pub color: &'static str,
     pub duplicate: &'static str,
     pub remove: &'static str,
-    pub confirm_remove: &'static str,
     pub used_in: fn(&str) -> String,
     pub reset: &'static str,
     pub reset_hint: &'static str,
@@ -11843,7 +11915,6 @@ pub struct GitWork {
     pub tick: fn(&str) -> String,
     pub open_file: fn(&str) -> String,
     pub discard: &'static str,
-    pub discard_again: &'static str,
     pub discarded: fn(&str) -> String,
     pub restore: &'static str,
     pub see_others: fn(f64) -> String,
@@ -12021,7 +12092,7 @@ pub struct GitPr {
     pub working: fn(f64) -> String,
     pub stop: &'static str,
     pub merge: &'static str,
-    pub merge_again: &'static str,
+    pub merge_question: fn(f64) -> String,
     pub methods: GitPrMethods,
     pub method_texts: GitPrMethodTexts,
     pub merge_note: fn(&str, &str) -> String,
@@ -12159,7 +12230,6 @@ pub struct GitFix {
     pub push_only: &'static str,
     pub reply_only: &'static str,
     pub undo: &'static str,
-    pub undo_again: &'static str,
     pub whole: &'static str,
     pub only: &'static str,
 }
@@ -12464,6 +12534,16 @@ impl OnboardingLaunch {
 
 pub struct Recap {
     pub title: &'static str,
+    pub nothing_waits: &'static str,
+    pub at_work: fn(f64) -> String,
+    pub yours: &'static str,
+    pub working: &'static str,
+    pub ended: &'static str,
+    pub upcoming: &'static str,
+    pub recent: &'static str,
+    pub start: &'static str,
+    pub start_note: &'static str,
+    pub starts: RecapStarts,
     pub span: fn(&str, &str) -> String,
     pub last_day: &'static str,
     pub close: &'static str,
@@ -12490,6 +12570,60 @@ pub struct Recap {
     pub quiet: fn(f64) -> String,
     pub empty: &'static str,
     pub empty_text: &'static str,
+}
+
+pub struct RecapStarts {
+    pub session: RecapStartsSession,
+    pub automaton: RecapStartsAutomaton,
+    pub r#mod: RecapStartsMod,
+}
+
+pub struct RecapStartsSession {
+    pub title: &'static str,
+    pub hint: &'static str,
+}
+
+impl RecapStartsSession {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "title" => Some(self.title),
+            "hint" => Some(self.hint),
+            _ => None,
+        }
+    }
+}
+
+pub struct RecapStartsAutomaton {
+    pub title: &'static str,
+    pub hint: &'static str,
+}
+
+impl RecapStartsAutomaton {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "title" => Some(self.title),
+            "hint" => Some(self.hint),
+            _ => None,
+        }
+    }
+}
+
+pub struct RecapStartsMod {
+    pub title: &'static str,
+    pub hint: &'static str,
+}
+
+impl RecapStartsMod {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "title" => Some(self.title),
+            "hint" => Some(self.hint),
+            _ => None,
+        }
+    }
 }
 
 pub struct Computer {

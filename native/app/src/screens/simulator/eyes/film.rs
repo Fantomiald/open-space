@@ -16,10 +16,11 @@ use super::{Attach, Draft, act};
 use crate::desktop::files::save_as;
 use crate::desktop::webview::{Heard, why_not};
 use crate::kit::frames::line;
-use crate::kit::{Button, Tone, digits, icon_button};
+use crate::kit::{Button, Tone, digits, dot, icon_button};
 use crate::screens::menus::Item;
 use crate::screens::shared::marks::can;
 use crate::screens::shared::media::{Fetch, Holds, Shelf, Web, What};
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::sizes;
 use crate::{Snowkite, icons};
 
@@ -280,12 +281,7 @@ pub(super) fn filming(app: &Snowkite, id: &str, width: f32, cx: &mut Cx<Snowkite
     for shadow in &theme.overlay {
         bar = bar.box_shadow(*shadow);
     }
-    let bar = bar
-        .role("group")
-        .label(words.filming)
-        .child(el().size(6.0, 6.0).radius(3.0).fill(c.error))
-        .child(digits(text(said).font(sizes::BODY)).color(c.text).nowrap())
-        .child(stop.build(theme));
+    let bar = bar.role("group").label(words.filming).child(dot(c.error)).child(digits(text(said).font(sizes::BODY)).color(c.text).nowrap()).child(stop.build(theme));
     Some(row().absolute(0.0, 12.0).w(width).justify_center().child(bar))
 }
 
@@ -309,11 +305,14 @@ pub(super) fn card(app: &Snowkite, id: &str, draft: Option<Draft>) -> Option<El>
     let from = address(id, video);
     let save = Button::new("simulator-film-save", words.save).icon(icons::download()).on_press(move |_: &mut Snowkite, tx: &mut Tx| save_as(from.clone(), &file_name(), tx));
     let of = id.to_owned();
-    let drop = icon_button("simulator-film-drop", words.drop, icons::remove()).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
+    let drop = icon_button("simulator-film-drop", words.drop, icons::remove()).small();
+    let asks = &t().common.sure;
+    let drops = move |app: &mut Snowkite, tx: &mut Tx| {
         act(app, &of, SimulatorAction::DropVideo, tx);
         tx.focus_when_shown(film_key(&of), tx.by_keys());
-    });
-    let body = row().w_full().flex_wrap().px(12.0).py(10.0).gap(12.0).items_center().child(play).child(named).children(attach).child(save.build(theme)).child(drop.build(theme));
+    };
+    let drop = sure::button(drop, Ask::new(asks.film, asks.film_yes).said(asks.film_text), drops, theme);
+    let body = row().w_full().flex_wrap().px(12.0).py(10.0).gap(12.0).items_center().child(play).child(named).children(attach).child(save.build(theme)).child(drop);
     Some(col().key("simulator-film").w_full().shrink_by(0.0).role("region").label(words.title).child(line(theme)).child(body))
 }
 

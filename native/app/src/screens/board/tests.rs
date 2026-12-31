@@ -270,11 +270,11 @@ fn a_note_is_deleted_after_a_question_and_the_first_one_opens() {
     let mut bench = board();
     bench.click("board-delete");
     assert!(bench.says(&(t().board.delete_ask)("atlas")));
-    assert_eq!(bench.focused().as_deref(), Some("board-delete-go"));
-    bench.click("board-delete-stay");
-    assert!(!bench.there("board-delete-go"));
+    assert_eq!(bench.focused().as_deref(), Some("sure-yes"));
+    bench.click("sure-no");
+    assert!(!bench.there("sure-yes"));
     bench.click("board-delete");
-    bench.click("board-delete-go");
+    bench.click("sure-yes");
     assert_eq!(bench.sent(), [json!({ "t": "deleteNote", "name": "atlas.md" })]);
     bench.lists(&[("meadow.md", 10), ("river.md", 20)]);
     assert_eq!(bench.sent(), [json!({ "t": "readNote", "name": "river.md" })]);
@@ -284,7 +284,7 @@ fn a_note_is_deleted_after_a_question_and_the_first_one_opens() {
 fn a_change_the_folder_never_shows_gives_the_note_back() {
     let mut bench = board();
     bench.click("board-delete");
-    bench.click("board-delete-go");
+    bench.click("sure-yes");
     bench.sent();
     bench.lists(&FILES);
     assert_eq!(bench.sent(), Vec::<Value>::new(), "it may still come");
@@ -480,8 +480,7 @@ fn the_recap_lists_what_waits_then_what_failed_then_what_finished() {
     let bench = recap();
     let tops = |keys: &[&str]| keys.iter().map(|key| bench.at(key)[1]).collect::<Vec<_>>();
     assert!(tops(&["recap-open-ask", "recap-open-choose", "recap-open-todo", "recap-open-bad"]).is_sorted(), "the first to wait first");
-    assert!(tops(&["recap-open-new", "recap-open-old"]).is_sorted(), "the last to finish first");
-    assert!(bench.at("recap-open-new")[0] > bench.at("recap-open-ask")[0], "beside each other");
+    assert!(tops(&["recap-open-bad", "recap-open-new", "recap-open-old"]).is_sorted(), "the last to finish first, under what failed");
     let words = &t().recap;
     assert!(!bench.says(words.last_day), "it says from when to when");
     for said in [words.title, &(words.waiting)(3.0), &(words.failed)(1.0), &(words.finished)(2.0), "New result", "It broke", "Buy the domain", "npm test", words.recommended] {
@@ -559,16 +558,31 @@ fn a_session_marked_as_unread_is_read_from_the_recap() {
 }
 
 #[test]
-fn an_empty_recap_is_in_its_halo() {
+fn a_new_user_is_told_what_to_start_with() {
+    let mut bench = Bench::new(&[], &json!({}));
+    bench.recap(true);
+    bench.wait(0.5);
+    assert!(bench.says(t().recap.start) && bench.there("recap-first-automaton") && bench.there("recap-first-mod"));
+    bench.click("recap-first-session");
+    assert!(!bench.recap_open());
+}
+
+#[test]
+fn a_quiet_recap_leads_back_to_the_last_sessions() {
     let mut bench = Bench::new(&[session("here", "wait", json!({}))], &json!({}));
     bench.recap(true);
     bench.wait(0.5);
-    assert!(bench.says(t().recap.empty) && bench.there("recap-none-halo"), "{}", bench.rt.accessibility_json());
+    assert!(bench.says(t().recap.nothing_waits) && bench.says(t().recap.recent) && !bench.there("recap-first-session"));
+    bench.click("recap-open-here");
+    assert!(!bench.recap_open());
 }
 
 #[test]
 fn a_session_opens_from_the_recap() {
     let mut bench = recap();
+    let [x, y, ..] = bench.at("recap-open-ask");
+    bench.rt.wheel(x, y, -2000.0);
+    bench.wait(0.5);
     bench.click("recap-open-old");
     assert!(!bench.recap_open());
     bench.wait(0.5);
@@ -586,7 +600,7 @@ fn leaving_the_recap_marks_the_open_session_seen_as_the_page_does() {
     bench.hears(&json!({ "t": "session", "session": later }));
     let seen = |bench: &Bench| bench.rt.state.state.store.seen().get("new").copied();
     assert_ne!(seen(&bench), Some(9), "not while the recap covers it");
-    bench.click("recap-close");
+    bench.press(Key::Escape);
     assert_eq!(seen(&bench), Some(9));
 }
 
@@ -607,7 +621,7 @@ fn a_trigger_that_failed_runs_again_and_those_that_went_well_are_counted() {
     bench.click("recap-again-trigger00001");
     assert_eq!(bench.sent(), [json!({ "t": "runTrigger", "id": "trigger00001" })]);
     bench.click("recap-dismiss-trigger00001");
-    assert!(!bench.says("Nightly") && bench.says(t().recap.empty) && bench.says(&(t().recap.quiet)(1.0)));
+    assert!(!bench.there("recap-again-trigger00001") && bench.says(&(t().recap.quiet)(1.0)));
 }
 
 #[test]

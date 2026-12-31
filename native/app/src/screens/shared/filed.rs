@@ -14,6 +14,7 @@ use snowkite_core::state::teams::sections::{FiledGroup, filed_groups, first_file
 use snowkite_core::words::t;
 
 use super::marks::can_set;
+use super::sure::{self, Ask};
 use crate::kit::digits;
 use crate::screens::menus::{Item, MenuItems, context_menu};
 use crate::theme::sizes;
@@ -226,8 +227,9 @@ fn section_menu(section: &ListSection, shown: &[String]) -> MenuItems {
         menu = menu.item(step(words.section_down, "section-down", icons::chevron_down(), 1, shown.last()));
     }
     let id = section.id.clone();
-    let remove = Item::new(words.remove_section).key("section-remove").icon(icons::remove()).help(t().automata.sections.remove_title).danger(true);
-    menu.item(remove.on_select(move |app: &mut Snowkite, tx: &mut Tx| {
+    let asks = &t().common.sure;
+    let ask = Ask::new((asks.delete)(&section.name), asks.delete_yes).said(t().automata.sections.remove_title);
+    menu.item(sure::row("section-remove", words.remove_section, ask, move |app: &mut Snowkite, tx: &mut Tx| {
         let next = remove_section(&sections(app), &id);
         save(app, next, tx);
     }))

@@ -134,11 +134,6 @@ fn hold(edit: &mut TextEdit, most: usize) {
     }
 }
 
-/// The buttons at the foot of what a dialog shows.
-fn actions(buttons: Vec<El>) -> El {
-    row().w_full().gap(8.0).justify_end().items_center().children(buttons)
-}
-
 /// What is said, under what it is about.
 fn stack(gap: f32) -> El {
     col().w_full().gap(gap)

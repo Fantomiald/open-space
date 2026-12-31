@@ -2,38 +2,37 @@
 // a trigger, a mod), who used it and when (in amber after a month), and the way to add, replace or delete one. A key
 // replaced here is replaced for every session it was handed to. The last line says how they are kept on this computer.
 import { useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { SecretEntry, StoredKey, VaultScope } from '../../shared/secrets.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { folderName, formatAgo, homeRelative } from '../lib/format.ts';
 import { isStale, projectChoices, sortKeys } from '../state/keys.ts';
 import { useSessions } from '../state/sessions.ts';
-import { AlertIcon, CloseIcon, KeyIcon, LockIcon, PencilIcon, PlusIcon } from './Icons.tsx';
+import { AlertIcon, KeyIcon, LockIcon, PencilIcon, PlusIcon } from './Icons.tsx';
+import { CreateButton } from './Group.tsx';
 import { EmptyCard } from './PrefsRow.tsx';
 import { SecretRows } from './SecretPrompt.tsx';
+import { SureButton } from './Sure.tsx';
 
 const MAX_PROJECTS_NAMED = 3;
 const ALL = '*';
 
 type Editing = { kind: 'add' } | { kind: 'replace'; key: StoredKey } | null;
 
-export function KeysPanel() {
+export function KeysPanel({ tools }: { tools: HTMLElement | null }) {
   const { storage, keys, unreachable } = useSessions((s) => s.keys);
   const here = useSessions((s) => (s.selectedId ? s.sessions[s.selectedId]?.project : undefined));
   const [editing, setEditing] = useState<Editing>(null);
   const words = t.settings.keys;
   const shown = sortKeys(keys);
   return (
-    <section className="cp-prefs__group cp-keys" aria-label={t.settings.prefs.sections.keys}>
-      {shown.length > 0 && storage !== 'memory' && !editing && (
-        <div className="cp-keys__tools">
-          <button type="button" className="cp-button" data-size="small" onClick={() => setEditing({ kind: 'add' })}><PlusIcon />{words.add}</button>
-        </div>
-      )}
+    <section className="cp-group" aria-label={t.settings.prefs.sections.keys}>
+      {tools && shown.length > 0 && storage !== 'memory' && createPortal(<CreateButton label={words.add} pressed={editing?.kind === 'add'} onClick={() => setEditing({ kind: 'add' })} />, tools)}
       {unreachable && <p className="cp-keys__warning" role="status"><AlertIcon />{words.unreachable}</p>}
       {editing && <KeyForm editing={editing} here={here} done={() => setEditing(null)} />}
       {shown.length ? (
-        <div className="cp-prefs__card cp-keys__card">
+        <div className="cp-block cp-keys__card">
           <table className="cp-keys__table">
             <thead>
               <tr><th>{words.columns.name}</th><th>{words.columns.scope}</th><th>{words.columns.usedBy}</th><th>{words.columns.lastUsed}</th><th><span className="cp-sr-only">{words.columns.actions}</span></th></tr>
@@ -44,7 +43,7 @@ export function KeysPanel() {
       ) : (
         !editing && (
           <EmptyCard icon={<KeyIcon />} title={words.emptyTitle} text={storage !== 'memory' ? words.empty : unreachable ? words.emptySession : words.emptyMemory}>
-            {storage !== 'memory' && <button type="button" className="cp-button" onClick={() => setEditing({ kind: 'add' })}><PlusIcon />{words.add}</button>}
+            {storage !== 'memory' && <button type="button" className="cp-button" data-variant="primary" onClick={() => setEditing({ kind: 'add' })}><PlusIcon />{words.add}</button>}
           </EmptyCard>
         )
       )}
@@ -89,7 +88,6 @@ function KeyRow({ stored, replace }: { stored: StoredKey; replace: () => void })
   const deleteKey = useSessions((s) => s.deleteKey);
   const ownerName = useOwnerName();
   const inTrash = useSessions((s) => stored.scope === 'mod' && !s.mods?.some((mod) => mod.id === stored.owner) && !!s.keys.trashedMods?.[stored.owner ?? '']);
-  const [removing, setRemoving] = useState(false);
   const triggers = useSessions((s) => s.triggers.triggers);
   const words = t.settings.keys;
   const automata = triggers.filter((each) => stored.triggers?.includes(each.id)).map((each) => each.name);
@@ -101,19 +99,6 @@ function KeyRow({ stored, replace }: { stored: StoredKey; replace: () => void })
       automata.length > MAX_PROJECTS_NAMED ? words.automata(automata.length) : automata.map(words.trigger).join(', '),
     ].filter(Boolean).join(', ') || words.unused;
   const now = Date.now();
-  if (removing) {
-    return (
-      <tr>
-        <td className="cp-keys__confirm" colSpan={5}>
-          <span>{automata.length ? words.removeLinked(stored.name, automata.length) : words.removeAsk(stored.name)}</span>
-          <span className="cp-keys__confirm-buttons">
-            <button type="button" className="cp-button" data-size="small" data-variant="danger" onClick={() => deleteKey(stored.id)}>{words.remove}</button>
-            <button type="button" className="cp-button" data-size="small" onClick={() => setRemoving(false)}>{words.cancel}</button>
-          </span>
-        </td>
-      </tr>
-    );
-  }
   return (
     <tr>
       <KeyName name={stored.name} />
@@ -122,7 +107,7 @@ function KeyRow({ stored, replace }: { stored: StoredKey; replace: () => void })
       <td className="cp-keys__when" data-stale={isStale(stored, now)} title={stored.lastUsed?.by}>{stored.lastUsed ? formatAgo(now - stored.lastUsed.at) : words.never}</td>
       <td className="cp-keys__actions">
         <Tooltip text={words.replace}><button type="button" className="cp-icon-button" data-size="small" aria-label={words.replace} onClick={replace}><PencilIcon /></button></Tooltip>
-        <Tooltip text={words.remove}><button type="button" className="cp-icon-button" data-size="small" aria-label={words.remove} onClick={() => setRemoving(true)}><CloseIcon /></button></Tooltip>
+        <SureButton bare small label={words.remove} ask={{ title: t.common.sure.delete(stored.name), said: automata.length ? words.removeLinked(automata.length) : words.removeAsk, yes: t.common.sure.deleteYes, act: () => deleteKey(stored.id) }} />
       </td>
     </tr>
   );
@@ -145,7 +130,7 @@ function KeyForm({ editing, here, done }: { editing: Exclude<Editing, null>; her
     if (filled.every((row) => saveKey(row.name.trim(), row.value, where))) done();
   };
   return (
-    <form className="cp-prefs__card cp-keys__form" aria-label={replacing ? words.replaceTitle(replacing.name) : words.add} onSubmit={(e) => { e.preventDefault(); save(); }}>
+    <form className="cp-block cp-keys__form" aria-label={replacing ? words.replaceTitle(replacing.name) : words.add} onSubmit={(e) => { e.preventDefault(); save(); }}>
       {replacing && <h5 className="cp-keys__form-title">{words.replaceTitle(replacing.name)}</h5>}
       <SecretRows rows={rows} setRows={setRows} fixed={replacing ? [replacing.name] : undefined} more={!replacing} />
       {!replacing && (

@@ -250,7 +250,7 @@ export function runViewport(bounds: Bounds, size: { width: number; height: numbe
   };
 }
 
-export const EDIT_ZOOM = { least: 0.8, most: 1 };
+export const EDIT_ZOOM = { least: 0.7, most: 1 };
 
 export function editViewport(bounds: Bounds, size: { width: number; height: number }): { x: number; y: number; zoom: number } {
   const across = (size.width - RUN_PADDING.x * 2) / bounds.width;

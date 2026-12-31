@@ -1,6 +1,6 @@
 //! What the editor draws: the parts on the left, the form, and what the automation will do on the right.
 
-use rune::{Color, Cursor, Cx, El, ScrollPos, ScrollSpec, Shadow, TextEdit, TextStyle, Tx, col, el, row, text};
+use rune::{Cursor, Cx, El, ScrollPos, ScrollSpec, Shadow, TextEdit, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
 use snowkite_core::help::format::{capitalized, folder_name, home_relative};
 use snowkite_core::protocol::{
@@ -20,12 +20,15 @@ use super::draft::{Draft, error_words, proposed};
 use super::fields::Text;
 use super::{Ui, counted, create, edit_of, edited, history, kept, keys, schedule, script, send, try_hook, typed};
 use crate::icons::marks::{ChatApp, chat_app};
+use crate::kit::frames;
+use crate::kit::sheet::{self, Around, Reached};
 use crate::kit::shown::{copy_button, copyable, save_note};
-use crate::kit::{Button, Choice, Field, NumberField, Opt, Tone, digits, icon_button, over, ring, segmented, select, switch};
+use crate::kit::{Button, Choice, Field, NumberField, Opt, Tone, chosen, digits, dot, icon_button, over, ring, segmented, select, switch};
 use crate::screens::automations::board;
 use crate::screens::automations::board::clock::Clock;
 use crate::screens::menus::{FolderPickerProps, Item, MenuItems, folder_picker, menu_under};
 use crate::screens::shared::marks::{agent_choices, agent_models, agent_select, offers_agents};
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
@@ -38,8 +41,6 @@ const RUNS: u64 = 3;
 /// In a window no wider than these, what it will do is not shown, then the parts are over the form.
 const ROOMY: f32 = 1120.0;
 const NARROW: f32 = 960.0;
-/// How wide a list is, beside the words of its row.
-const CONTROL: f32 = 208.0;
 const MEDIUM: TextStyle = TextStyle { weight: sizes::MEDIUM, ..sizes::BODY };
 
 const MODES: [PermissionMode; 4] = [PermissionMode::Auto, PermissionMode::AcceptEdits, PermissionMode::Manual, PermissionMode::Plan];
@@ -157,6 +158,9 @@ fn scrolled(app: &mut Snowkite, at: ScrollPos, tx: &mut Tx) {
 
 /// "claude-opus-5" gives "Opus".
 fn family_of(model: &str) -> String {
+    if model.is_empty() {
+        return "Claude".to_owned();
+    }
     let lower = model.to_lowercase();
     capitalized(FAMILIES.into_iter().find(|family| lower.contains(family)).unwrap_or(model))
 }
@@ -177,19 +181,10 @@ fn tile(icon: El, theme: &Theme) -> El {
     row().size(28.0, 28.0).center().radius(sizes::RADIUS_MD).fill(c.node).box_shadow(edge).child(icons::sized(icon, sizes::ICON_SM).color(c.text_secondary))
 }
 
-fn card(app: &Snowkite, key: &str, fill: Color) -> El {
-    let card = col().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).border(1.0, app.look.theme.colors.border);
-    app.look.flat_pane(card, key, fill)
-}
-
-pub fn heading(words: &str, theme: &Theme) -> El {
-    text(words.to_owned()).font(sizes::LABEL).color(theme.colors.text_muted).role("heading")
-}
-
-/// A part of the form, under a line unless it is the first.
-pub fn part(key: &str, name: &str, theme: &Theme, first: bool) -> El {
-    let part = col().key(key.to_owned()).w_full().pt(16.0).pb(6.0).gap(4.0).role("region").label(name.to_owned());
-    if first { part } else { part.mt(8.0).border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.tint_2) }
+/// A part of the form.
+pub fn part(key: &str, name: &str, note: Option<&str>, rows: Vec<El>, theme: &Theme) -> El {
+    let around = Around { note: note.map(str::to_owned), ..Around::default() };
+    sheet::group_with(key, Some(name), around, sheet::rows(rows, theme), theme).key(key.to_owned()).role("region").label(name.to_owned())
 }
 
 /// Rows with a hairline between them.
@@ -218,15 +213,9 @@ impl<'a> Row<'a> {
     }
 
     fn build(self, control: El, theme: &Theme) -> El {
-        let c = &theme.colors;
-        let hint = |words: &str| text(words.to_owned()).font(sizes::SMALL.lh(sizes::TEXT_XS * 1.45)).color(c.text_muted).wrap().w_full();
-        let words = col().grow(1.0).min_w(0.0).gap(2.0).child(text(self.title.to_owned()).font(MEDIUM).color(c.text).wrap());
-        let words = words.children(self.hint.map(hint)).children(self.extra.as_deref().map(hint));
-        let body = |line: El| line.key(format!("auto-row-{}", self.key)).w_full().py(10.0);
-        if self.wide {
-            return body(col()).gap(4.0).child(row().w_full().child(words)).child(col().w_full().gap(8.0).child(control));
-        }
-        body(row()).gap(16.0).items_center().child(words).child(row().justify_end().child(control))
+        let line = sheet::Row::new(self.key, self.title).hint(self.hint.unwrap_or_default(), theme).hint(self.extra.as_deref().unwrap_or_default(), theme);
+        let line = if self.wide { line.wide().control(control.w_full()) } else { line.control(control) };
+        line.build(theme, false, false)
     }
 }
 
@@ -242,9 +231,10 @@ pub fn editor(app: &Snowkite, draft: &Draft, cx: &mut Cx<Snowkite>) -> El {
     let width = cx.window_width();
     let body = form.body(&parts, cx);
     let steps = form.steps(&parts, width <= NARROW, width > ROOMY);
-    let editing = card(app, "editor-main", theme.colors.work).grow(1.0).min_w(0.0).min_h(0.0).child(form.head()).child(body);
-    let page = if width <= NARROW { col().child(steps).child(editing.w_full()) } else { row().child(steps).child(editing.h_full()) };
-    let page = page.w_full().h_full().min_h(0.0).gap(sizes::GAP).children((width > ROOMY).then(|| form.preview()));
+    let editing = col().key("editor-main").grow(1.0).min_w(0.0).min_h(0.0).child(body);
+    let parts = if width <= NARROW { col().child(steps).child(editing.w_full()) } else { row().child(steps).child(editing.h_full()) };
+    let parts = parts.w_full().grow(1.0).min_h(0.0).children((width > ROOMY).then(|| form.preview()));
+    let page = col().w_full().h_full().min_h(0.0).child(form.head()).child(parts);
     over(page, form.layer)
 }
 
@@ -344,21 +334,25 @@ impl Form<'_> {
         let reached = parts.iter().position(|part| *part == self.ui.at).unwrap_or_default();
         let steps = parts.iter().copied().enumerate().map(|(at, part)| {
             let (on, done) = (part == self.ui.at, self.trigger.is_none() && at < reached);
-            let edge = |color| Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color, inset: true };
-            let mark = row().size(22.0, 22.0).center().radius(11.0);
-            let mark = if done {
-                mark.fill(c.reply.alpha(0.14)).child(icons::sized(icons::check(), sizes::ICON_XS).color(c.reply))
-            } else {
-                let number = digits(text((at + 1).to_string()).font(TextStyle::new(sizes::TEXT_2XS, sizes::MEDIUM))).color(if on { c.text } else { c.text_muted });
-                mark.box_shadow(edge(if on { c.tint_4 } else { c.tint_3 })).child(number)
+            let reached = match (done, on) {
+                (true, _) => Reached::Done,
+                (_, true) => Reached::Now,
+                _ => Reached::Later,
             };
+            let mark = sheet::step_mark(at + 1, reached, self.theme);
             let (title, said) = (self.title(part), self.summary(part));
             let said = if said.is_empty() { "-".to_owned() } else { said };
             let mut words = col().min_w(0.0).gap(1.0).child(text(title).font(MEDIUM).color(c.text).truncate());
             if !narrow {
                 words = words.grow(1.0).child(text(said.clone()).key("words").font(sizes::CAPTION).color(c.text_muted).truncate());
             }
-            let body = row().key(format!("auto-step-{}", part.id())).min_h(if narrow { 36.0 } else { 44.0 }).px(8.0).py(6.0).gap(10.0).items_center();
+            let body = row()
+                .key(format!("auto-step-{}", part.id()))
+                .min_h(if narrow { 36.0 } else { 44.0 })
+                .px(if narrow { 6.0 } else { 8.0 })
+                .py(6.0)
+                .gap(if narrow { 6.0 } else { 10.0 })
+                .items_center();
             let body = if narrow { body } else { body.w_full() };
             let body = body.radius(sizes::RADIUS_MD).cursor(Cursor::Pointer).focus_ring(2.0, -2.0, c.focus).child(mark).child(words.a11y_hidden());
             let body = if on { body.fill(c.tint_2) } else { body.hover_fill(c.tint_1) };
@@ -371,14 +365,18 @@ impl Form<'_> {
         });
         let list = if narrow { row().w_full().padding(4.0).scroll_x() } else { col().w_full().h_full().padding(8.0).scroll(ScrollSpec::default()) };
         let list = list.key("auto-steps").gap(2.0).role("navigation").label(t().automata.board.detail.tabs.settings).children(steps.collect::<Vec<_>>());
-        let ground = card(self.app, "editor-steps", c.nav).child(list);
-        if narrow { ground.w_full() } else { ground.w(if roomy { 224.0 } else { 192.0 }).h_full() }
+        let ground = col().key("editor-steps").child(list);
+        if narrow {
+            ground.w_full().border_sides([0.0, 0.0, 1.0, 0.0], c.tint_2)
+        } else {
+            ground.w(if roomy { 224.0 } else { 192.0 }).h_full().min_h(0.0).border_sides([0.0, 1.0, 0.0, 0.0], c.tint_2)
+        }
     }
 
     fn head(&self) -> El {
         let c = &self.theme.colors;
         let words = &t().automata.board.editor;
-        let back = icon_button("auto-back", words.back, icons::chevron_left()).on_press(|app: &mut Snowkite, _: &mut Tx| board::edit(app, None));
+        let back = icon_button("auto-back", words.back, icons::back()).on_press(|app: &mut Snowkite, _: &mut Tx| board::edit(app, None));
         let name = match self.trigger {
             Some(trigger) if trigger.input.name.is_empty() => words.untitled,
             Some(trigger) => &trigger.input.name,
@@ -388,21 +386,36 @@ impl Form<'_> {
             text(name.to_owned()).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD)).color(c.text).truncate().shrink().role("heading").help_when_truncated(name.to_owned());
         let error = self.app.state.teams.trigger_error();
         let note = self.trigger.map(|_| save_note("auto-saved", &self.draft.status(error), self.draft.just_saved(), self.theme));
-        let line = row().key("auto-head").w_full().h(48.0).pl(6.0).pr(10.0).gap(10.0).items_center().fill(c.head).border_sides([0.0, 0.0, 1.0, 0.0], c.tint_2);
+        let line = frames::page_head("auto-head", self.theme).pl(8.0);
         line.child(back.build(self.theme))
-            .child(self.trigger.map_or_else(|| tile(icons::plus(), self.theme), |trigger| board::trigger_tile(self.app, trigger, 28.0, c.text_secondary, None)))
+            .children(self.trigger.map(|trigger| board::trigger_tile(self.app, trigger, 28.0, c.text_secondary, None)))
             .child(name)
-            .child(text(self.title(self.ui.at)).font(sizes::SMALL).color(c.text_faint))
             .child(el().grow(1.0))
             .children(note)
+            .children(self.actions())
+    }
+
+    /// What is done with it, whole.
+    fn actions(&self) -> Vec<El> {
+        let words = &t().automata.triggers;
+        let Some(trigger) = self.trigger else {
+            let cancel = Button::new("auto-cancel", words.cancel_new).on_press(super::cancel).build(self.theme);
+            return vec![cancel, Button::new("auto-create", words.create).tone(Tone::Primary).busy(self.draft.is_asked()).on_press(create).build(self.theme)];
+        };
+        let id = trigger.id.clone();
+        let act = move |app: &mut Snowkite, tx: &mut Tx| {
+            kept(app).removing = true;
+            send(app, &ClientMessage::DeleteTrigger { id: id.clone() }, tx);
+        };
+        let ask = Ask::new((t().common.sure.delete)(&self.input.name), t().common.sure.delete_yes).said(t().common.sure.automation);
+        vec![sure::bin("auto-remove", words.remove, ask, act, self.theme)]
     }
 
     fn body(&mut self, parts: &[Section], cx: &mut Cx<Snowkite>) -> El {
         let c = &self.theme.colors;
-        let words = &t().automata.triggers;
         let problem = self.draft.problem.clone().or_else(|| self.app.state.teams.trigger_error().map(|error| error_words(error).to_owned()));
         let mut body: Vec<El> = Vec::new();
-        for (at, part) in parts.iter().copied().enumerate() {
+        for part in parts.iter().copied() {
             let rows = match part {
                 Section::What => self.what(cx),
                 Section::When => self.when(),
@@ -412,18 +425,9 @@ impl Form<'_> {
                 Section::Options => self.options(),
             };
             let title = self.title(part);
-            body.push(self::part(&part.key(), title, self.theme, at == 0).child(heading(title, self.theme)).children(lined(rows, self.theme)));
+            body.push(self::part(&part.key(), title, None, rows, self.theme));
         }
-        let mut foot = None;
-        if let Some(trigger) = self.trigger {
-            body.extend(history::panel(self, &trigger.id));
-            body.push(self.danger(&trigger.id));
-        } else {
-            let cancel = Button::new("auto-cancel", words.cancel_new).tone(Tone::Quiet).on_press(super::cancel).build(self.theme);
-            let create = Button::new("auto-create", words.create).tone(Tone::Primary).busy(self.draft.is_asked()).on_press(create).build(self.theme);
-            let line = row().key("auto-foot").w_full().h(56.0).px(24.0).gap(8.0).items_center().justify_end().border_sides([1.0, 0.0, 0.0, 0.0], c.tint_2);
-            foot = Some(line.child(cancel).child(create));
-        }
+        body.extend(self.trigger.and_then(|trigger| history::panel(self, &trigger.id)));
         let problem = problem.map(|why| {
             let why = text(why).font(sizes::BODY).color(c.error).wrap().w_full();
             let ground = row().key("auto-problem").w_full().px(12.0).py(8.0).radius(sizes::RADIUS_MD).fill(c.error_soft).border(1.0, c.error);
@@ -431,7 +435,8 @@ impl Form<'_> {
             col().w_full().px(24.0).pt(12.0).child(ground.role("alert").child(why))
         });
         let form = col().key(BODY).w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).on_scroll_offset_state(scrolled);
-        col().w_full().grow(1.0).min_h(0.0).children(problem).child(form.child(col().w_full().px(24.0).pb(20.0).children(body))).children(foot)
+        let sheet = col().w_full().px(24.0).pb(48.0).items_center().child(col().w_full().max_w(sheet::COLUMN).children(body));
+        col().w_full().grow(1.0).min_h(0.0).children(problem).child(form.child(sheet))
     }
 
     fn folder(&self, key: &'static str, own: bool, placeholder: String, cx: &mut Cx<Snowkite>) -> El {
@@ -456,17 +461,7 @@ impl Form<'_> {
                 tx,
             );
         };
-        // the shared field has no edge
-        let c = &self.theme.colors;
-        row().w_full().radius(sizes::RADIUS_MD).fill(c.field).border(1.0, c.line).padding(1.0).child(folder_picker(
-            self.app,
-            key,
-            edit,
-            props,
-            if own { own_folder } else { script_folder },
-            put,
-            cx,
-        ))
+        folder_picker(self.app, key, edit, props, if own { own_folder } else { script_folder }, put, cx)
     }
 
     fn what(&mut self, cx: &mut Cx<Snowkite>) -> Vec<El> {
@@ -476,7 +471,7 @@ impl Form<'_> {
         let (only, piped) = (only(input), !input.team.is_empty());
         let mut rows = Vec::new();
         let name = self.field(Text::Name, fields.name, |field| field.placeholder(fields.name_placeholder));
-        rows.push(Row::new("name", fields.name, fields.name_hint).build(sized(170.0, name), theme));
+        rows.push(Row::new("name", fields.name, fields.name_hint).build(sized(sheet::CONTROL, name), theme));
 
         let mut options = vec![Opt::new("", fields.a_session)];
         if piped && self.team().is_none() {
@@ -489,7 +484,7 @@ impl Form<'_> {
             let folder = proposed(&app.state);
             edited(app, |input| *input = starts_changed(input, chosen, &folder), tx);
         });
-        rows.push(Row::new("launches", fields.launches, fields.launches_hint).build(sized(CONTROL, starts), theme));
+        rows.push(Row::new("launches", fields.launches, fields.launches_hint).build(sized(sheet::CONTROL, starts), theme));
 
         if !piped {
             let root = home_relative(self.app.state.store.home(None).roots.first().map_or("", String::as_str));
@@ -682,7 +677,7 @@ impl Form<'_> {
                 |app: &mut Snowkite, open, _| kept(app).select = open.then_some("auto-agent"),
                 |app: &mut Snowkite, provider, tx| edited(app, |input| on_provider(input, provider), tx),
             );
-            rows.push(Row::new("agent", fields.agent, fields.agent_hint).build(sized(CONTROL, agent), theme));
+            rows.push(Row::new("agent", fields.agent, fields.agent_hint).build(sized(sheet::CONTROL, agent), theme));
         }
 
         let roles = app.state.teams.roles_in(input.cwd.trim());
@@ -696,11 +691,11 @@ impl Form<'_> {
         }));
         let role = self.select("auto-role", fields.role, options, &input.role, |app, role, tx| edited(app, |input| role.clone_into(&mut input.role), tx));
         let hint = if provider_can(provider, Capability::Roles) { fields.role_hint } else { fields.role_agent_note };
-        rows.push(Row::new("role", fields.role, hint).build(sized(CONTROL, role), theme));
+        rows.push(Row::new("role", fields.role, hint).build(sized(sheet::CONTROL, role), theme));
 
         let model = self.model();
         let hint = if provider.is_some() { fields.agent_model_hint } else { fields.model_hint };
-        rows.push(Row::new("model", fields.model, hint).build(sized(CONTROL, model), theme));
+        rows.push(Row::new("model", fields.model, hint).build(sized(sheet::CONTROL, model), theme));
 
         let (efforts, _) = run_options(store, provider);
         if !efforts.is_empty() {
@@ -708,12 +703,12 @@ impl Form<'_> {
             let mut options = vec![Opt::new("", fields.effort_default)];
             options.extend(efforts.iter().map(|effort| Opt::new(effort.as_str(), capitalized(names.get(effort.as_str()).unwrap_or(effort.as_str())))));
             let effort = self.select("auto-effort", fields.effort, options, input.effort.as_str(), |app, effort, tx| edited(app, |input| input.effort = Effort::from(effort), tx));
-            rows.push(Row::new("effort", fields.effort, fields.effort_hint).build(sized(CONTROL, effort), theme));
+            rows.push(Row::new("effort", fields.effort, fields.effort_hint).build(sized(sheet::CONTROL, effort), theme));
         }
         let modes = MODES.iter().map(|mode| Opt::new(mode.as_str(), mode_label(mode.clone(), true))).collect();
         let mode = self
             .select("auto-mode", fields.mode, modes, input.permission_mode.as_str(), |app, mode, tx| edited(app, |input| input.permission_mode = PermissionMode::from(mode), tx));
-        rows.push(Row::new("mode", fields.mode, fields.mode_hint).build(sized(CONTROL, mode), theme));
+        rows.push(Row::new("mode", fields.mode, fields.mode_hint).build(sized(sheet::CONTROL, mode), theme));
 
         if provider_can(provider, Capability::Chrome) {
             let named = |browser: &str| fields.browsers.get(browser).unwrap_or_default();
@@ -724,12 +719,12 @@ impl Form<'_> {
                 let browser = if browser.is_empty() { AccountsBrowser::default() } else { AccountsBrowser::from(browser) };
                 edited(app, |input| input.browser = browser, tx);
             });
-            rows.push(Row::new("browser", fields.browser, fields.browser_hint).build(sized(CONTROL, browser), theme));
+            rows.push(Row::new("browser", fields.browser, fields.browser_hint).build(sized(sheet::CONTROL, browser), theme));
         }
         let accounts = app.state.accounts.accounts();
         if accounts.len() > 1 && provider_can(provider, Capability::Account) {
             let title = t().common.accounts.session;
-            rows.push(Row::new("account", title, fields.account_hint).build(sized(CONTROL, self.account(accounts)), theme));
+            rows.push(Row::new("account", title, fields.account_hint).build(sized(sheet::CONTROL, self.account(accounts)), theme));
         }
         for (what, key, title, hint) in
             [(Text::MaxCost, "max-cost", fields.max_cost, fields.max_cost_hint), (Text::MaxMinutes, "max-minutes", fields.max_minutes, fields.max_minutes_hint)]
@@ -767,18 +762,12 @@ impl Form<'_> {
 
     /// The Claude account its runs use.
     fn account(&self, accounts: &[AccountInfo]) -> El {
-        let c = &self.theme.colors;
         let heading = t().common.accounts.session;
         let inherit = t().automata.triggers.fields.account_default;
         let name = accounts.iter().find(|account| stored(account) == self.input.account).map_or(inherit, account_name).to_owned();
-        let trigger = row().role("button").label(format!("{heading}: {name}")).w_full().h(sizes::HEIGHT).px(8.0).gap(8.0).items_center().radius(sizes::RADIUS_MD);
-        let trigger = trigger.fill(c.field).border(1.0, c.line).focusable(true).press_on_return().cursor(Cursor::Pointer);
-        let trigger = trigger
-            .child(icons::sized(icons::its_me(), sizes::ICON_SM).color(c.text_muted))
-            .child(text(name.clone()).key("words").font(sizes::BODY).color(c.text).truncate().grow(1.0).min_w(0.0).a11y_hidden())
-            .child(icons::sized(icons::chevron_down(), sizes::ICON_XS).color(c.text_muted))
-            .help_when_descendant_truncated("words", name, None);
-        menu_under("auto-account", ring(trigger, self.theme), move |app: &Snowkite| {
+        let icon = icons::sized(icons::its_me(), sizes::ICON_SM).color(self.theme.colors.text_muted);
+        let trigger = chosen(&name, Some(icon), self.theme).role("button").label(format!("{heading}: {name}")).focusable(true).press_on_return();
+        menu_under("auto-account", trigger, move |app: &Snowkite| {
             let words = &t().common.accounts;
             let picked = app.editor.draft().map(|draft| draft.input.account.clone()).unwrap_or_default();
             let row = |id: &str, name: &str| {
@@ -829,7 +818,7 @@ impl Form<'_> {
                         tx,
                     );
                 };
-                Button::new(format!("auto-preset-{name}"), fields.preset.get(name).unwrap_or(name)).small().pressed(on).help(rules.join(", ")).on_press(toggle).build(theme)
+                Button::new(format!("auto-preset-{name}"), fields.preset.get(name).unwrap_or(name)).among(on).help(rules.join(", ")).on_press(toggle).build(theme)
             });
             let rules = self.field(Text::Rules, fields.rules, |field| field.placeholder(fields.rules_placeholder).rows(3, 12).code());
             let control = col().w_full().gap(12.0).child(Self::presets("auto-presets", fields.presets, shortcuts.into())).child(rules);
@@ -841,8 +830,8 @@ impl Form<'_> {
                 .map(|other| {
                     let id = other.id.clone();
                     let toggle = move |app: &mut Snowkite, tx: &mut Tx| edited(app, |input| toggled(&mut input.may_start, &id), tx);
-                    let button = Button::new(format!("auto-may-start-{}", other.id), &*other.input.name).small().icon(kind_icon(&other.input.kind));
-                    button.pressed(input.may_start.contains(&other.id)).on_press(toggle).build(theme)
+                    let button = Button::new(format!("auto-may-start-{}", other.id), &*other.input.name).icon(kind_icon(&other.input.kind));
+                    button.among(input.may_start.contains(&other.id)).on_press(toggle).build(theme)
                 })
                 .collect();
             if !others.is_empty() {
@@ -885,8 +874,8 @@ impl Form<'_> {
             let buttons = bots.iter().map(|bot| {
                 let id = bot.id.clone();
                 let toggle = move |app: &mut Snowkite, tx: &mut Tx| edited(app, |input| toggled(&mut input.messengers, &id), tx);
-                let button = Button::new(format!("auto-bot-{}", bot.id), &*bot.name).small().icon(chat_app(ChatApp::of(&bot.kind), sizes::ICON_SM));
-                button.pressed(input.messengers.contains(&bot.id)).on_press(toggle).build(theme)
+                let button = Button::new(format!("auto-bot-{}", bot.id), &*bot.name).icon(chat_app(ChatApp::of(&bot.kind), sizes::ICON_SM));
+                button.among(input.messengers.contains(&bot.id)).on_press(toggle).build(theme)
             });
             rows.push(Row::wide("messengers", fields.messengers, fields.messengers_hint).build(Self::presets("auto-bots", fields.messengers, buttons.collect()), theme));
             if !input.messengers.is_empty() && !only(input) {
@@ -899,25 +888,6 @@ impl Form<'_> {
             rows.push(Row::new("remote", fields.remote, fields.remote_hint).build(remote, theme));
         }
         rows
-    }
-
-    /// Its deletion, on a second press.
-    fn danger(&self, id: &str) -> El {
-        let c = &self.theme.colors;
-        let words = &t().automata.triggers;
-        let sure = self.ui.removing;
-        let id = id.to_owned();
-        let press = move |app: &mut Snowkite, tx: &mut Tx| {
-            if sure {
-                send(app, &ClientMessage::DeleteTrigger { id: id.clone() }, tx);
-            } else {
-                kept(app).removing = true;
-            }
-        };
-        let button = Button::new("auto-remove", if sure { words.confirm_remove } else { words.remove }).icon(icons::remove()).tone(Tone::Danger).on_press(press);
-        let button = button.build(self.theme).on_focus_lost(|app: &mut Snowkite, _: &mut Tx| kept(app).removing = false);
-        let said = text(words.remove_text).font(sizes::SMALL).color(c.text_muted).wrap().grow(1.0).min_w(0.0);
-        row().key("auto-danger").w_full().mt(12.0).pt(12.0).gap(12.0).items_center().border_sides([1.0, 0.0, 0.0, 0.0], c.tint_2).child(said).child(button)
     }
 
     /// What it will do, as the board will show it.
@@ -967,21 +937,20 @@ impl Form<'_> {
             row().w_full().min_h(32.0).gap(16.0).items_center().justify_between().child(text(name).font(sizes::SMALL).color(c.text_muted)).child(said)
         });
 
-        let mut body = col().key("auto-preview").w_full().h_full().px(16.0).pt(14.0).pb(16.0).gap(8.0).role("complementary").label(editor.preview).scroll(ScrollSpec::default());
-        body = body.child(heading(editor.preview, self.theme)).child(line).child(heading(editor.what, self.theme).mt(10.0));
-        body = body.child(col().w_full().children(lined(facts.collect(), self.theme)));
+        let group = |title: &str, inside: El| frames::beside_group(Some(title), None, [inside], self.theme);
+        let mut body = col().key("auto-preview").w_full().h_full().role("complementary").label(editor.preview).scroll(ScrollSpec::default());
+        body = body.child(group(editor.preview, line)).child(group(editor.what, col().w_full().children(lined(facts.collect(), self.theme))));
         if !nexts.is_empty() {
             let list = nexts.iter().map(|&at| {
-                let ring = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: c.text_muted, inset: true };
                 let said = digits(text(format!("{}, {}", capitalized(&clock.short_weekday(at)), clock.time(at))).font(sizes::SMALL).color(c.text_secondary));
-                row().role("listitem").gap(8.0).items_center().child(el().size(5.0, 5.0).radius(2.5).box_shadow(ring)).child(said)
+                row().role("listitem").gap(8.0).items_center().child(dot(c.tint_4)).child(said)
             });
-            body = body.child(heading(editor.nexts, self.theme).mt(10.0)).child(col().w_full().gap(6.0).role("list").label(editor.nexts).children(list.collect::<Vec<_>>()));
+            body = body.child(group(editor.nexts, col().w_full().gap(6.0).role("list").label(editor.nexts).children(list.collect::<Vec<_>>())));
         }
         if input.kind == TriggerKind::Webhook {
-            body = body.child(text(t().automata.triggers.by_hook).font(sizes::SMALL).color(c.text_faint).wrap().w_full());
+            body = body.child(text(t().automata.triggers.by_hook).font(sizes::SMALL).color(c.text_muted).wrap().padding(16.0));
         }
-        card(self.app, "editor-preview", c.canvas).w(304.0).h_full().child(body)
+        frames::beside(body, frames::BESIDE, self.theme).key("editor-preview")
     }
 }
 

@@ -1,6 +1,6 @@
 use super::{Bench, Desk, WINDOW, page};
 use crate::kit::{Button, Dialog, Field, Opt, Popover, dress, over, select};
-use rune::{Cx, El, Key, KeyEvent, Mods, PhysicalInput, PhysicalKeyCode, col, el, row, text};
+use rune::{Cx, El, Key, KeyEvent, Mods, PhysicalInput, PhysicalKeyCode, Tx, col, el, row, text};
 
 fn shift_tab(bench: &mut Bench) {
     bench.with(Key::Tab, Mods { shift: true, ..Mods::default() });
@@ -15,7 +15,7 @@ fn a_dialog(desk: &Desk, _: &mut Cx<Desk>) -> El {
         let no = Button::new("no", "Non").on_press(|desk: &mut Desk| desk.open = false).build(t);
         layer.push(
             Dialog::new("sure", "Supprimer la session ?")
-                .child(Field::new("why", "Pourquoi", &desk.name).tall().on_edit(|desk: &mut Desk| &mut desk.name).build(t))
+                .child(Field::new("why", "Pourquoi", &desk.name).on_edit(|desk: &mut Desk| &mut desk.name).build(t))
                 .actions([yes, if desk.on { no.autofocus() } else { no }])
                 .locked(desk.busy)
                 .on_close(|desk: &mut Desk, _| desk.open = false)
@@ -84,7 +84,7 @@ fn a_dialog_closes_by_its_cross_and_by_a_click_outside_but_not_inside() {
     bench.click_at(x + 20.0, y + h - 5.0);
     assert!(bench.rt.state.open);
     let [cross, top, side, _] = bench.element("sure-close").rect;
-    assert_eq!((cross + side, top), (x + w - 12.0, y + 12.0), "at the top right");
+    assert_eq!((cross + side, top), (x + w - 12.0, y + (crate::kit::over::HEAD - 28.0) / 2.0), "at the top right");
     bench.click("sure-close");
     assert!(!bench.rt.state.open);
     bench.click("ask");
@@ -310,4 +310,26 @@ fn a_tooltip_shows_for_the_keyboard_and_goes_with_escape() {
     bench.key(Key::Escape);
     bench.wait(0.4);
     assert!(bench.rt.help_tooltip().is_none());
+}
+
+fn two_dialogs(desk: &Desk, cx: &mut Cx<Desk>) -> El {
+    let window = cx.window_size();
+    let first = Dialog::new("first", "First").on_close(|desk: &mut Desk, _: &mut Tx| desk.pressed.push("first closed"));
+    let ask = Button::new("ask", "Ask").on_press(|desk: &mut Desk, _: &mut Tx| desk.open = true).build(&desk.theme);
+    let first = first.child(ask).build(&desk.theme, window);
+    let page = col().w_full().h_full().child(over(first, []).absolute(0.0, 0.0).w_full().h_full());
+    let yes = Button::new("yes", "Yes").on_press(|desk: &mut Desk, _: &mut Tx| desk.pressed.push("yes")).build(&desk.theme).autofocus();
+    let second = desk.open.then(|| Dialog::new("second", "Second?").question().actions([yes]).on_close(|desk: &mut Desk, _: &mut Tx| desk.open = false).build(&desk.theme, window));
+    page.children(second)
+}
+
+#[test]
+fn a_question_over_a_dialog_has_the_keyboard_and_closes_alone() {
+    let mut bench = Bench::of(Desk::default(), two_dialogs);
+    bench.click("ask");
+    bench.key(Key::Enter);
+    assert_eq!(bench.rt.state.pressed, ["yes"]);
+    bench.key(Key::Escape);
+    assert!(!bench.rt.state.open);
+    assert_eq!(bench.rt.state.pressed, ["yes"]);
 }

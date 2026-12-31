@@ -22,6 +22,8 @@ fn knows_itself() -> io::Result<bool> {
 
 #[cfg(target_os = "macos")]
 mod system {
+    use std::ffi::{c_int, c_void};
+
     use super::*;
 
     const SOCKET: u32 = 0x1;
@@ -60,6 +62,15 @@ mod system {
     }
 
     pub fn owned(client: SocketAddrV4, server: SocketAddrV4) -> io::Result<Option<bool>> {
+        // since macOS 27.2 the table only holds the sockets of the program that asks: the others are then looked for in
+        // the programs of this account. One of root is not listed there, and is refused.
+        Ok(match in_table(client, server)? {
+            None => held(client, server).then_some(true),
+            said => said,
+        })
+    }
+
+    fn in_table(client: SocketAddrV4, server: SocketAddrV4) -> io::Result<Option<bool>> {
         let table = table()?;
         // SAFETY: takes nothing and cannot fail
         let own = unsafe { libc::geteuid() };
@@ -75,6 +86,53 @@ mod system {
             at += length.next_multiple_of(8) as usize;
         }
         Ok(None)
+    }
+
+    // <sys/proc_info.h>, what the libc crate does not declare
+    const PROC_UID_ONLY: u32 = 4;
+    const PROC_PIDFDSOCKETINFO: c_int = 3;
+    const SOCKINFO_TCP: u32 = 2;
+    const INI_IPV4: u8 = 0x1;
+    /// the size of a `socket_fdinfo`
+    const SOCKET_INFO: usize = 792;
+
+    /// Whether a `socket_fdinfo` is the client's end of this very connection: both addresses and both ports.
+    fn is_client_end(socket: &[u8; SOCKET_INFO], client: SocketAddrV4, server: SocketAddrV4) -> bool {
+        number(socket, 256) == Some(SOCKINFO_TCP)
+            && socket[288] & INI_IPV4 != 0
+            && socket[264..266] == server.port().to_be_bytes()
+            && socket[268..270] == client.port().to_be_bytes()
+            && socket[308..312] == server.ip().octets()
+            && socket[324..328] == client.ip().octets()
+    }
+
+    /// What one of libproc's lists holds: asked for its size, then for itself.
+    fn all<T: Clone>(empty: T, list: impl Fn(*mut c_void, c_int) -> c_int) -> Vec<T> {
+        let size = usize::try_from(list(std::ptr::null_mut(), 0)).unwrap_or(0);
+        // with room for what starts in between
+        let mut all = vec![empty; size / size_of::<T>() + 32];
+        let written = list(all.as_mut_ptr().cast(), (all.len() * size_of::<T>()) as c_int);
+        all.truncate(usize::try_from(written).unwrap_or(0) / size_of::<T>());
+        all
+    }
+
+    /// Whether a program of this account holds the client's end.
+    pub(super) fn held(client: SocketAddrV4, server: SocketAddrV4) -> bool {
+        // SAFETY: takes nothing and cannot fail
+        let own = unsafe { libc::geteuid() };
+        // SAFETY: `into` is null with a size of 0, or holds `size` bytes
+        let programs = all(0, |into, size| unsafe { libc::proc_listpids(PROC_UID_ONLY, own, into, size) });
+        let mut socket = [0; SOCKET_INFO];
+        programs.into_iter().any(|program| {
+            let none = libc::proc_fdinfo { proc_fd: 0, proc_fdtype: 0 };
+            // SAFETY: as above
+            let files = all(none, |into, size| unsafe { libc::proc_pidinfo(program, libc::PROC_PIDLISTFDS, 0, into, size) });
+            files.iter().filter(|file| file.proc_fdtype == libc::PROX_FDTYPE_SOCKET as u32).any(|file| {
+                // SAFETY: `socket` holds the size given
+                let written = unsafe { libc::proc_pidfdinfo(program, file.proc_fd, PROC_PIDFDSOCKETINFO, socket.as_mut_ptr().cast(), SOCKET_INFO as c_int) };
+                written == SOCKET_INFO as c_int && is_client_end(&socket, client, server)
+            })
+        })
     }
 }
 
@@ -221,6 +279,36 @@ mod tests {
         assert!(of_this_user(client, server));
         assert!(!of_this_user(server, SocketAddr::from((Ipv4Addr::LOCALHOST, 1))));
         assert!(!of_this_user("[::1]:5001".parse().unwrap(), server));
+    }
+
+    /// libproc's own answer, whatever the table of this macOS shows.
+    #[cfg(target_os = "macos")]
+    fn held(client: SocketAddr, server: SocketAddr) -> bool {
+        matches!((client, server), (SocketAddr::V4(client), SocketAddr::V4(server)) if system::held(client, server))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn another_program_of_this_user_is_known_by_its_exact_ends() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let server = listener.local_addr().unwrap();
+        // `exec`: the program killed below is the one that holds the connection
+        let script = format!("exec 3<>/dev/tcp/127.0.0.1/{}; exec sleep 30", server.port());
+        let mut child = std::process::Command::new("bash").args(["-c", &script]).spawn().unwrap();
+        let (_accepted, client) = listener.accept().unwrap();
+        let elsewhere = |end: SocketAddr| SocketAddr::from(([127, 0, 0, 2], end.port()));
+        let next = |end: SocketAddr| SocketAddr::from((Ipv4Addr::LOCALHOST, end.port() ^ 1));
+        let found = of_this_user(client, server);
+        let near = [(elsewhere(client), server), (client, elsewhere(server)), (next(client), server), (client, next(server))];
+        let near = near.map(|(client, server)| of_this_user(client, server));
+        #[cfg(target_os = "macos")]
+        let listed = held(client, server);
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(found);
+        assert_eq!(near, [false; 4]);
+        #[cfg(target_os = "macos")]
+        assert_eq!((listed, held(client, server)), (true, false), "while it runs, and once nobody holds it");
     }
 
     #[cfg(target_os = "linux")]

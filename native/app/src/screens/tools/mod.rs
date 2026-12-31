@@ -13,11 +13,11 @@ mod view;
 mod tests;
 
 pub use self::connections::{note, problem};
-pub use self::view::{stated, waiting};
+pub use self::view::stated;
 
 use std::collections::BTreeMap;
 
-use rune::{Cx, El, Key, KeyEvent, Mods, ScrollSpec, Shadow, TextEdit, TextStyle, Transition, Tx, col, row, text};
+use rune::{Cx, El, Key, KeyEvent, Mods, ScrollSpec, TextEdit, Transition, Tx, col, row};
 use snowkite_core::protocol::{ClientMessage, ConnectionDo, Preferences};
 use snowkite_core::rules::tools::CatalogTool;
 use snowkite_core::state::Change;
@@ -25,6 +25,7 @@ use snowkite_core::state::desk::{AddonsPage, View};
 use snowkite_core::state::store::{Connection, scope};
 use snowkite_core::words::t;
 
+use crate::kit::sheet::{self, COLUMN_WIDE};
 use crate::kit::{Copied, frames};
 use crate::theme::sizes;
 use crate::{MAIN, Place, Snowkite, keys};
@@ -37,7 +38,6 @@ pub struct ToolsPage {
     /// it was there: the panel closes when it is not any more
     seen: bool,
     /// uninstalling was pressed once
-    sure: bool,
     /// the connection whose name is typed
     renaming: Option<(String, TextEdit)>,
     /// whose connection is being chosen
@@ -160,7 +160,7 @@ fn open_panel(app: &mut Snowkite, key: &str) {
 
 fn close_panel(app: &mut Snowkite) {
     let page = &mut app.tools_page;
-    (page.opened, page.seen, page.sure, page.renaming, page.choosing) = (None, false, false, None, None);
+    (page.opened, page.seen, page.renaming, page.choosing) = (None, false, None, None);
     page.logo.forget_trouble();
 }
 
@@ -194,7 +194,7 @@ const AROUND: f32 = 72.0;
 
 pub fn room(panel: bool, cx: &Cx<Snowkite>) -> Room {
     let window = cx.window_width();
-    let side = if window <= 1120.0 { 336.0 } else { 376.0 };
+    let side = if window <= 1120.0 { 336.0 } else { frames::BESIDE_WIDE };
     let alone = window <= 960.0;
     let whole = cx.layout_size("addons").map_or(window - AROUND, |[width, _]| width);
     let width = if panel && !alone { whole - side - sizes::GAP } else { whole };
@@ -202,10 +202,19 @@ pub fn room(panel: bool, cx: &Cx<Snowkite>) -> Room {
 }
 
 impl Room {
+    /// How wide the column of the page is.
+    pub fn column(self) -> f32 {
+        (self.width - 2.0 * self.side()).min(COLUMN_WIDE)
+    }
+
+    fn side(self) -> f32 {
+        if self.narrow() { 16.0 } else { 32.0 }
+    }
+
     /// How many tiles are side by side.
     pub fn columns(self) -> usize {
         match self.width {
-            width if width <= 640.0 => 1,
+            width if width <= 432.0 => 1,
             width if width <= 960.0 => 2,
             _ => 3,
         }
@@ -216,31 +225,21 @@ impl Room {
     }
 }
 
-fn frame(app: &Snowkite, key: &str) -> El {
-    let c = &app.look.theme.colors;
-    let light = Shadow { x: 0.0, y: 1.0, blur: 0.0, spread: 0.0, color: c.tint_1, inset: true };
-    frames::pane(app, key).h_full().min_w(0.0).min_h(0.0).box_shadow(light)
-}
-
-/// The frame of the page of the tools and of that of the mods: the title and the button at its right, the content that
-/// scrolls, and the panel of what is picked, beside it, which Escape closes (the `key` of the page).
-pub fn shell(app: &Snowkite, title: &str, action: Option<El>, panel: Option<El>, content: El, cx: &mut Cx<Snowkite>) -> El {
+/// The frame of the page of the tools and of that of the mods: a page that is read, and the panel of what is picked, beside
+/// it, which Escape closes (the `key` of the page).
+pub fn shell(app: &Snowkite, title: &str, note: &str, action: Option<El>, panel: Option<El>, content: El, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
-    let c = &theme.colors;
     let room = room(panel.is_some(), cx);
-    let said = text(title.to_owned()).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD).tracking(-0.01 * sizes::TEXT_MD)).color(c.text).truncate().role("heading");
-    let head = row().w_full().h(48.0).shrink_by(0.0).pl(16.0).pr(10.0).gap(12.0).items_center().fill(c.head).child(said.grow(1.0).min_w(0.0)).children(action);
-    let side = if room.narrow() { (16.0, 32.0) } else { (32.0, 48.0) };
-    let content = col().w_full().max_w(1080.0).px(side.0).pb(side.1).child(content);
-    let content = col().key("addons-scroll").w_full().grow(1.0).min_h(0.0).items_center().scroll(ScrollSpec::default()).child(content);
-    let main = (!room.alone || panel.is_none()).then(|| frame(app, "addons-main").key("addons-main").grow(1.0).w(0.0).child(head).child(frames::line(theme)).child(content));
+    let content = sheet::column(col().child(sheet::head(title, Some(note), action, theme)).child(content), COLUMN_WIDE, room.side());
+    let content = col().key("addons-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(content);
+    let main = (!room.alone || panel.is_none()).then(|| col().key("addons-main").h_full().min_h(0.0).grow(1.0).w(0.0).child(content));
     let panel = panel.map(|panel| {
-        let card = frame(app, "addons-panel").key("addons-panel").child(panel);
+        let card = if room.alone { col().w_full().h_full().min_h(0.0).child(panel) } else { frames::beside(panel, room.panel, theme) }.key("addons-panel");
         let comes = Transition::asymmetric(Transition::offset(16.0, 0.0).combined(Transition::opacity()), Transition::identity());
-        let card = if cx.is_reduced_motion() { card.transition(Transition::identity()) } else { card.transition(comes).transition_motion(sizes::ease(0.26), sizes::ease(0.26)) };
-        if room.alone { card } else { card.w(room.panel).shrink_by(0.0) }
+        if cx.is_reduced_motion() { card.transition(Transition::identity()) } else { card.transition(comes).transition_motion(sizes::ease(0.26), sizes::ease(0.26)) }
     });
-    row().key("addons").w_full().h_full().gap(sizes::GAP).role("region").label(title.to_owned()).children(main).children(panel)
+    let inside = row().w_full().h_full().min_h(0.0).children(main).children(panel);
+    frames::page(app, "addons").key("addons").role("region").label(title.to_owned()).child(inside)
 }
 
 /// The words of the page.

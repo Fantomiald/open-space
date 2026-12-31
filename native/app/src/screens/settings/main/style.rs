@@ -16,12 +16,17 @@ use snowkite_core::words::{language, t};
 use super::look::{NARROW, PHONE, heavier};
 use super::{Page, change};
 use crate::kit::shown::badge;
-use crate::kit::{Button, Field, Popover, Tone, icon_button, ring};
+use crate::kit::tiles;
+use crate::kit::{Button, Choice, Create, Field, Popover, Tile, Tone, dot, icon_button, ring, segmented};
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::style::{Style, built_in, built_ins};
-use crate::theme::{Choice, Colors, Theme, files, sizes};
+use crate::theme::{self, Colors, Theme, files, sizes};
 use crate::{Snowkite, icons};
 
 const CLASSIC: &str = "classic";
+const HIGH: f32 = 66.0;
+/// The narrowest a style is.
+const LEAST: f32 = 104.0;
 const CUSTOM: &str = "custom";
 /// Before the id of a style of the user's own: it may bear the name of one Snowkite comes with.
 const OWN: &str = "own-";
@@ -88,14 +93,14 @@ fn theme_of(name: &str, colors: Option<&CustomStyle>) -> Theme {
     } else {
         serde_json::json!({ "windowStyle": name, "styleOverrides": written.map(|colors| serde_json::json!({ name: colors })) })
     };
-    Choice::read(&chosen).theme()
+    theme::Choice::read(&chosen).theme()
 }
 
 /// Changes the draft, and shows the style it now has.
 pub(super) fn restyle(app: &mut Snowkite, tx: &mut Tx, edit: impl FnOnce(&mut Preferences)) {
     change(app, tx, edit);
     if let Some(chosen) = super::draft(app).and_then(|now| serde_json::to_value(now).ok()) {
-        app.look.choose(Choice::read(&chosen), tx);
+        app.look.choose(theme::Choice::read(&chosen), tx);
     }
     let name = super::draft(app).and_then(saved).map(|own| own.name.clone()).unwrap_or_default();
     if app.settings.fields.style_name.text.trim() != name {
@@ -117,6 +122,7 @@ fn create(app: &mut Snowkite, tx: &mut Tx, base: &str, from: Option<CustomStyle>
         own.push(SavedStyle { id: id.clone(), name, colors });
         (now.custom_style_id, now.window_style) = (Some(id), Some(WindowStyle::Custom));
     });
+    app.settings.fields.light_styles = None;
 }
 
 /// A new style from the theme of a file.
@@ -187,14 +193,13 @@ fn rename(app: &mut Snowkite, tx: &mut Tx) {
 }
 
 /// A window in small, in the colours of a style.
-fn preview(shown: &Colors, on: bool, theme: &Theme) -> El {
-    let c = &theme.colors;
-    let line = |width: f32, color| el().w_frac(width).h(4.0).radius(2.0).fill(color);
-    let pill = row().w_full().justify_end().child(el().w_frac(0.38).h(10.0).radius(5.0).fill(shown.accent));
-    let body = col().grow(1.0).min_w(0.0).h_full().gap(5.0).px(2.0).py(4.0).child(line(0.8, shown.text)).child(line(0.55, shown.text_muted)).child(el().grow(1.0)).child(pill);
-    let side = el().w_frac(0.26).h_full().radius(sizes::RADIUS_SM).fill(shown.work);
-    let frame = row().w_full().h(60.0).padding(5.0).gap(4.0).radius(sizes::RADIUS_MD).fill(shown.floor).child(side).child(body);
-    if on { frame.border(2.0, c.accent) } else { frame.border(1.0, shown.border).hover_border(c.line) }
+fn preview(shown: &Colors) -> El {
+    let line = |width: f32, color| el().w_frac(width).h(3.0).radius(1.5).fill(color);
+    let pill = row().w_full().justify_end().child(el().w_frac(0.34).h(9.0).radius(4.5).fill(shown.accent));
+    let body = col().w_full().h_full().gap(5.0).px(7.0).py(8.0).child(line(0.8, shown.text)).child(line(0.55, shown.text_muted)).child(el().grow(1.0)).child(pill);
+    let frame = el().grow(1.0).min_w(0.0).h_full().radius(5.0).clip_rounded(5.0).fill(shown.canvas).border(1.0, shown.border).child(body);
+    let side = col().w_frac(0.2).h_full().py(7.0).gap(5.0).child(line(1.0, shown.text_muted)).child(line(0.7, shown.line)).child(line(0.85, shown.line));
+    row().w_full().h_full().padding(5.0).gap(6.0).fill(shown.floor).child(el().w(0.0)).child(side).child(frame)
 }
 
 struct Offered<'a> {
@@ -205,17 +210,13 @@ struct Offered<'a> {
     picture: El,
 }
 
-/// One of the styles, as a choice among them, `width` points wide.
-fn offered(one: Offered, width: f32, theme: &Theme) -> headless::RadioItem {
-    let c = &theme.colors;
+/// One of the styles, as a choice among them.
+fn offered(one: Offered, size: (f32, f32), theme: &Theme) -> headless::RadioItem {
     let words = &t().settings.prefs.rows.window_style;
-    let dot = one.edited.then(|| el().size(6.0, 6.0).radius(3.0).fill(c.accent));
-    let name = text(one.name.to_owned()).font(sizes::LABEL).color(if one.on { c.text } else { c.text_muted }).group_color(c.text).truncate().shrink().a11y_hidden();
-    let body = col().key(format!("style-{}", one.id)).w(width).gap(6.0).radius(sizes::RADIUS_MD).hover_group().cursor(Cursor::Pointer).child(one.picture);
-    let body = body.child(row().w_full().gap(4.0).items_center().child(name).children(dot));
+    let dot = one.edited.then(|| dot(theme.colors.accent));
     let said = if one.edited { format!("{} · {}", one.name, words.edited) } else { one.name.to_owned() };
-    let body = if one.edited { body.help(said.clone()) } else { body };
-    headless::RadioItem::new(one.id, said).visual(ring(body, theme))
+    let tile = Tile::new(format!("style-{}", one.id), one.name, size).on(one.on).after(dot).help(one.edited.then(|| said.clone())).picture([one.picture]);
+    tile.choice(one.id, said, theme)
 }
 
 /// One colour: its button opens the picker.
@@ -285,27 +286,80 @@ fn grid(cells: Vec<El>, columns: usize, row_gap: f32, gap: f32) -> El {
 pub fn view(page: &mut Page, cx: &Cx<Snowkite>) -> El {
     let room = cx.layout_size("styles").map_or(page.room, |[width, _]| width);
     let choices = choices(page, room);
-    col().key("styles").w_full().gap(20.0).child(choices).child(editor(page))
+    let lists = (page.width <= PHONE).then(|| row().w_full().justify_between().items_center().child(shades(page)).child(import(page)));
+    col().key("styles").w_full().gap(16.0).children(lists).child(choices).child(el().w_full().h(1.0).fill(page.theme.colors.tint_2)).child(editor(page))
+}
+
+/// Whether the light styles are those listed.
+fn lists_light(page: &Page) -> bool {
+    page.app.settings.fields.light_styles.unwrap_or(page.theme.light)
+}
+
+/// The dark styles or the light ones, and what adds one: at the right of the title of the group. On a phone only the
+/// button that creates fits there, the rest is over the styles.
+pub(super) fn tools(page: &Page) -> El {
+    let theme = page.theme;
+    let words = &t().settings.prefs.rows.window_style;
+    let full = page.now.custom_styles.as_ref().is_some_and(|own| own.len() >= MAX_SAVED_STYLES);
+    let new = Create::new("style-new", words.new).disabled(full).help(if full { words.full } else { words.new_hint });
+    let new = new.on_press(
+        |app: &mut Snowkite, tx: &mut Tx| {
+            create(app, tx, t().settings.prefs.rows.window_style.new_name, None);
+            app.settings.fields.recolors = true;
+        },
+        theme,
+    );
+    let beside = (page.width > PHONE).then(|| [shades(page), import(page)]);
+    row().gap(6.0).items_center().children(beside.into_iter().flatten()).child(new)
+}
+
+/// To add one from a file.
+fn import(page: &Page) -> El {
+    let words = &t().settings.prefs.rows.window_style;
+    let full = page.now.custom_styles.as_ref().is_some_and(|own| own.len() >= MAX_SAVED_STYLES);
+    let import = Button::new("style-import", words.import).tone(Tone::Quiet).disabled(full).help(if full { words.full } else { words.import_hint });
+    let import = import.on_press(|_: &mut Snowkite, tx: &mut Tx| {
+        tx.open_file(FileDialogOptions::default(), |app: &mut Snowkite, chosen, tx| match chosen {
+            Ok(Some(path)) => bring(app, &path, tx),
+            Ok(None) => {}
+            Err(error) => app.warn(&error.to_string(), tx),
+        });
+    });
+    import.build(page.theme).label(words.import_hint)
+}
+
+fn shades(page: &Page) -> El {
+    let words = &t().settings.prefs.rows.window_style;
+    let choices = vec![Choice::new("dark", words.shades.dark), Choice::new("light", words.shades.light)];
+    let choice = segmented("style-shades", words.title, choices, Some(usize::from(lists_light(page))));
+    choice.on_choose(|app: &mut Snowkite, at, _: &mut Tx| app.settings.fields.light_styles = Some(at == 1)).build(page.theme)
 }
 
 fn choices(page: &Page, room: f32) -> El {
     let (theme, now) = (page.theme, page.now);
     let words = &t().settings.prefs.rows.window_style;
-    let columns = ((room + 8.0) / 112.0).floor().max(2.0);
-    let width = ((room + 8.0) / columns - 8.0).floor();
+    let size = (tiles::width(room, LEAST), HIGH);
+    let light = lists_light(page);
     let own = now.custom_styles.as_deref().unwrap_or_default();
     let chosen = saved(now).map(|style| style.id.as_str());
     let mut items = vec![];
     for name in built_ins() {
         let changed = changed_colors(now, name);
         let (on, shown) = (shipped(now) == Some(name), theme_of(name, changed));
-        let one = Offered { id: name.to_owned(), name: words.options.get(name).unwrap_or(name), on, edited: changed.is_some(), picture: preview(&shown.colors, on, theme) };
-        items.push((on, offered(one, width, theme)));
+        if shown.light != light {
+            continue;
+        }
+        let one = Offered { id: name.to_owned(), name: words.options.get(name).unwrap_or(name), on, edited: changed.is_some(), picture: preview(&shown.colors) };
+        items.push((on, offered(one, size, theme)));
     }
     for style in own {
         let on = chosen == Some(style.id.as_str());
-        let picture = preview(&theme_of(CUSTOM, Some(&style.colors)).colors, on, theme);
-        items.push((on, offered(Offered { id: format!("{OWN}{}", style.id), name: &style.name, on, edited: false, picture }, width, theme)));
+        let shown = theme_of(CUSTOM, Some(&style.colors));
+        if shown.light != light {
+            continue;
+        }
+        let picture = preview(&shown.colors);
+        items.push((on, offered(Offered { id: format!("{OWN}{}", style.id), name: &style.name, on, edited: false, picture }, size, theme)));
     }
     let on = items.iter().position(|(on, _)| *on);
     let choose = |app: &mut Snowkite, _: usize, id: &str, tx: &mut Tx| {
@@ -319,32 +373,11 @@ fn choices(page: &Page, room: f32) -> El {
         });
     };
     let group = headless::RadioGroup::new("style-choices").label(words.title).no_focus_follows().selected_opt(on).items(items.into_iter().map(|(_, item)| item));
-    let group = group.on_select_tx(choose).container(row().w_full().flex_wrap().gaps(12.0, 8.0)).build();
+    let group = group.on_select_tx(choose).container(tiles::container()).build();
 
     let c = &theme.colors;
-    let full = own.len() >= MAX_SAVED_STYLES;
-    let plus = icons::sized(icons::plus(), sizes::ICON_MD).color(c.text_muted);
-    let picture = row().w_full().h(60.0).items_center().justify_center().radius(sizes::RADIUS_MD).border(1.0, c.line).child(plus);
-    let body = col().key("style-new").w(width).gap(6.0).radius(sizes::RADIUS_MD).hover_group().child(picture);
-    let body = body.child(text(words.new).font(sizes::LABEL).color(c.text_muted).group_color(c.text).truncate().a11y_hidden()).help(if full { words.full } else { words.new_hint });
-    let body = if full { body.opacity(0.5) } else { body.cursor(Cursor::Pointer) };
-    let new = headless::Button::new(ring(body, theme)).label(words.new).disabled(full);
-    let new = new.on_press(|app: &mut Snowkite, tx: &mut Tx| create(app, tx, t().settings.prefs.rows.window_style.new_name, None)).build();
-    let down = icons::sized(icons::download(), sizes::ICON_MD).color(c.text_muted);
-    let picture = row().w_full().h(60.0).items_center().justify_center().radius(sizes::RADIUS_MD).border(1.0, c.line).child(down);
-    let body = col().key("style-import").w(width).gap(6.0).radius(sizes::RADIUS_MD).hover_group().child(picture);
-    let body =
-        body.child(text(words.import).font(sizes::LABEL).color(c.text_muted).group_color(c.text).truncate().a11y_hidden()).help(if full { words.full } else { words.import_hint });
-    let body = if full { body.opacity(0.5) } else { body.cursor(Cursor::Pointer) };
-    let import = headless::Button::new(ring(body, theme)).label(words.import_hint).disabled(full).on_press(|_: &mut Snowkite, tx: &mut Tx| {
-        tx.open_file(FileDialogOptions::default(), |app: &mut Snowkite, chosen, tx| match chosen {
-            Ok(Some(path)) => bring(app, &path, tx),
-            Ok(None) => {}
-            Err(error) => app.warn(&error.to_string(), tx),
-        });
-    });
     let trouble = page.app.settings.unread_theme.then(|| text(words.unreadable).key("style-trouble").role("alert").font(sizes::SMALL).color(c.error).wrap().w_full());
-    col().w_full().gap(12.0).child(group.child(new).child(import.build())).children(trouble)
+    col().w_full().gap(12.0).child(group).children(trouble)
 }
 
 fn editor(page: &mut Page) -> El {
@@ -356,7 +389,8 @@ fn editor(page: &mut Page) -> El {
     let changed = shipped(now).is_some_and(|name| changed_colors(now, name).is_some());
     let name = own.map_or_else(|| words.options.get(shipped(now).unwrap_or(CLASSIC)).unwrap_or_default().to_owned(), |own| own.name.clone());
 
-    let title = if own.is_some() {
+    let changes = page.app.settings.fields.recolors;
+    let title = if own.is_some() && changes {
         let field = Field::new("style-name", words.name, &page.app.settings.fields.style_name).on_edit(|app: &mut Snowkite| &mut app.settings.fields.style_name);
         let field = field.on_change(rename).on_blur(|app: &mut Snowkite, _: &mut Tx| {
             let name = super::draft(app).and_then(saved).map(|own| own.name.clone()).unwrap_or_default();
@@ -378,16 +412,24 @@ fn editor(page: &mut Page) -> El {
     let copy = (words.copy_of)(&name);
     let duplicate =
         icon_button("style-duplicate", words.duplicate, icons::duplicate()).disabled(full).on_press(move |app: &mut Snowkite, tx: &mut Tx| create(app, tx, &copy, None));
+    let turn = Button::new("style-colors", if changes { words.done } else { words.change });
+    let turn = turn.on_press(|app: &mut Snowkite, _: &mut Tx| app.settings.fields.recolors ^= true).build(theme).expanded(changes);
     let mut head = row().w_full().min_h(28.0).gap(4.0).items_center().child(title);
+    let six = [&colors.bg, &colors.surface, &colors.border, &colors.text, &colors.muted, &colors.accent];
+    if !changes {
+        let dots = six.map(|value| el().size(18.0, 18.0).radius(9.0).fill(Hsv::from_hex(value).unwrap_or_default().to_color()).border(1.0, c.tint_4).ml(-5.0));
+        return head.child(row().pr(8.0).children(dots).a11y_hidden()).child(turn);
+    }
     if changed {
-        head = head.child(Button::new("style-reset", words.reset).small().icon(icons::reset()).on_press(reset).build(theme));
+        head = head.child(Button::new("style-reset", words.reset).icon(icons::reset()).on_press(reset).build(theme));
     }
     head = head.child(duplicate.build(theme));
     if own.is_some() {
-        head = head.child(icon_button("style-remove", words.remove, icons::remove()).on_press(remove).build(theme));
+        head =
+            head.child(sure::bin("style-remove", words.remove, Ask::new((t().common.sure.delete)(&name), t().common.sure.delete_yes).said(t().common.sure.style), remove, theme));
     }
 
-    let six = [&colors.bg, &colors.surface, &colors.border, &colors.text, &colors.muted, &colors.accent];
+    let head = head.child(turn.ml(4.0));
     let main: Vec<El> = CUSTOM_STYLE_KEYS.into_iter().zip(six).map(|(key, value)| swatch(page, key, words.colors.get(key).unwrap_or(key), value, false)).collect();
     let columns = if page.width <= PHONE {
         1
@@ -437,7 +479,7 @@ fn editor(page: &mut Page) -> El {
         body = body.child(grid(groups, if page.width <= NARROW { 1 } else { 3 }, 16.0, 24.0).pt(4.0));
     }
     let chevron = if more { icons::chevron_up() } else { icons::chevron_down() };
-    let fold = Button::new("style-more", if more { words.less } else { words.more }).small().tone(Tone::Quiet).icon(chevron);
+    let fold = Button::new("style-more", if more { words.less } else { words.more }).tone(Tone::Quiet).icon(chevron).flush();
     let fold = fold.on_press(|app: &mut Snowkite, _: &mut Tx| app.settings.fields.more_colors ^= true).build(theme).expanded(more);
-    body.child(row().child(fold.ml(-8.0)))
+    body.child(row().child(fold))
 }

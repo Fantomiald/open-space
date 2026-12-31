@@ -270,8 +270,8 @@ fn what_cannot_be_linked_now_says_why() {
     let five: Vec<Value> = (0..5).map(|at| device(&format!("device0{at}"), "A laptop", "computer")).collect();
     desk.hears(&devices(&five, Value::Null));
     desk.hears(&machines(&[machine(ONE, "online")], Value::Null));
-    // no phone among them: the tile of one leads to why there cannot be
-    desk.click("ghost-phone-link");
+    assert!(!desk.there("ghost-phone"), "once one is linked, the button says it");
+    desk.click("devices-link");
     assert!(desk.reads(&(t().settings.devices.full)(5.0)) && desk.reads(&(t().settings.machines.one)("Workshop")));
     for goal in ["link-phone", "link-drive", "link-share"] {
         desk.click(goal);
@@ -283,7 +283,7 @@ fn what_cannot_be_linked_now_says_why() {
 fn the_link_of_a_pairing_is_written_only_when_asked_for() {
     let mut desk = Desk::at(SettingsSection::Devices);
     let words = &t().settings.devices;
-    desk.hears(&devices(&[], Value::Null));
+    desk.hears(&devices(&[device(TWO, "A laptop", "computer")], Value::Null));
     desk.click("devices-link");
     desk.click("link-phone");
     desk.hears(&devices(&[], pairing("mobile", 100_000.0, Value::Null)));
@@ -415,7 +415,8 @@ fn a_linked_device_neither_links_a_computer_nor_changes_what_devices_may_do() {
     desk.hears(&machines(&[machine(TWO, "online")], Value::Null));
     assert!(desk.there("ghost-phone") && !desk.there("ghost-computer") && !desk.there("may-full") && !desk.there(&format!("machine-{TWO}")));
     // one thing to link: it is not asked which
-    desk.click("devices-link");
+    assert!(!desk.there("devices-link"), "the tile alone, while nothing is linked");
+    desk.click("ghost-phone-link");
     assert!(desk.there("link-steps") && !desk.there("link-goals") && !desk.there("link-back"));
     assert_eq!(desk.said(), [offered("mobile")]);
 }
@@ -608,7 +609,7 @@ fn the_tiles_hold_in_the_window_with_none_and_with_six() {
 
 #[test]
 fn the_tiles_fill_their_lines_and_are_as_high_as_each_other() {
-    for (width, linked, across) in [(1440.0, 0, 3), (1440.0, 2, 4), (1100.0, 2, 2), (1100.0, 1, 3)] {
+    for (width, linked, across) in [(1440.0, 0, 3), (1440.0, 2, 4), (1100.0, 2, 2), (1100.0, 1, 2)] {
         let mut desk = Desk::new((width, 6000.0), SettingsSection::Devices, hello(json!({})));
         let phones: Vec<Value> = (0..linked).map(|at| device(&format!("device0{at}"), "A phone", "mobile")).collect();
         desk.hears(&devices(&phones, Value::Null));
@@ -617,9 +618,11 @@ fn the_tiles_fill_their_lines_and_are_as_high_as_each_other() {
         let place = |key: &str| desk.rt.elements().into_iter().find(|one| one.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{key}")).rect;
         let mut keys = vec!["device-here".to_owned()];
         keys.extend((0..linked).map(|at| format!("device-device0{at}")));
-        keys.push(if linked > 1 { format!("machine-{ONE}") } else { "ghost-computer".to_owned() });
+        if linked > 1 {
+            keys.push(format!("machine-{ONE}"));
+        }
         if linked == 0 {
-            keys.push("ghost-phone".to_owned());
+            keys.extend(["ghost-computer", "ghost-phone"].map(str::to_owned));
         }
         let all: Vec<[f32; 4]> = keys.iter().map(|key| place(key)).collect();
         assert_eq!(all.iter().filter(|one| (one[1] - all[0][1]).abs() < 0.5).count(), across, "{width} {linked}: {all:?}");
@@ -1180,8 +1183,8 @@ fn a_key_is_replaced_and_deleted() {
     desk.pastes(VALUE);
     desk.key(Key::Enter);
     desk.click("key-k1-remove");
-    assert!(desk.reads(&(t().settings.keys.remove_ask)("SHOP_KEY")));
-    desk.click("key-k1-yes");
+    assert!(desk.reads(t().settings.keys.remove_ask));
+    desk.click("sure-yes");
     assert_eq!(desk.said(), [json!({ "t": "replaceKey", "id": "k1", "value": VALUE }), json!({ "t": "deleteKey", "id": "k1" })]);
 }
 

@@ -103,7 +103,7 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | Dashboards | Dashboards.tsx | screens/mods/dashboards/ | same ("Put here" is never shown by the page) |
 | Usage | UsagePanel.tsx, BarChart.tsx | screens/usage/ | same |
 | Notes board | BoardDialog.tsx | screens/board/{sheet,notes}.rs | same |
-| Recap | RecapPage.tsx | screens/board/recap.rs | same |
+| Home ("Today"), once the recap | RecapPage.tsx | screens/board/recap.rs | same |
 | Saved pages | PagesView.tsx | screens/pages/ | same |
 | First start | Onboarding.tsx, Intro.tsx | screens/onboarding/{setup,steps,opening}.rs | same; without Node.js, the tile and its help say it |
 | What is new | WhatsNewDialog.tsx | screens/onboarding/news.rs | same |

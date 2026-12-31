@@ -8,12 +8,13 @@ use snowkite_core::protocol::{ClientMessage, LogEntry, LogLevel, TimeFormat};
 use snowkite_core::state::list::labels::locale;
 use snowkite_core::words::t;
 
-use crate::kit::frames::empty;
-use crate::kit::{Button, Tone, digits};
+use crate::kit::frames::{block, empty};
+use crate::kit::{Button, digits};
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::sizes;
 use crate::{Snowkite, icons};
 
-use super::look::PHONE;
+use super::look::{ABOVE, PHONE};
 
 /// "23/12 14:05:09", or "12/23, 02:05:09 PM" (`formatLogTime`).
 fn time_of(at: f64, format: Option<&TimeFormat>, locale: Locale) -> String {
@@ -64,10 +65,13 @@ pub fn panel(app: &Snowkite, width: f32) -> El {
             row().w_full().gap(12.0).items_start().children(head).child(said.grow(1.0).min_w(0.0))
         };
         let line = body.role("listitem").px(12.0).py(8.0);
-        [Some(line), (at < last).then(|| el().w_full().h(1.0).fill(c.border))].into_iter().flatten()
+        [Some(line), (at < last).then(|| el().w_full().h(1.0).fill(c.tint_2))].into_iter().flatten()
     });
-    let list = col().key("logs").w_full().max_h(560.0).role("list").label(t().settings.prefs.sections.logs).scroll(ScrollSpec::default()).children(rows);
-    col().w_full().pt(24.0).child(el().w_full().h(1.0).fill(c.tint_4)).child(list)
+    let list = col().key("logs").w_full().max_h(640.0).role("list").label(t().settings.prefs.sections.logs).scroll(ScrollSpec::default()).children(rows);
+    if width <= PHONE {
+        return col().w_full().pt(24.0).child(el().w_full().h(1.0).fill(c.tint_4)).child(list);
+    }
+    col().w_full().pt(ABOVE).child(block(theme).child(list))
 }
 
 fn copy(app: &mut Snowkite, tx: &mut Tx) {
@@ -98,14 +102,14 @@ fn clear(app: &mut Snowkite, tx: &mut Tx) {
 /// At the head of the section.
 pub fn tools(app: &Snowkite) -> El {
     let (theme, words) = (&app.look.theme, &t().settings.logs);
-    let refresh = Button::new("logs-refresh", words.refresh).small().icon(icons::refresh()).on_press(|app: &mut Snowkite, tx: &mut Tx| {
+    let refresh = Button::new("logs-refresh", words.refresh).icon(icons::refresh()).on_press(|app: &mut Snowkite, tx: &mut Tx| {
         app.act(tx, |desk| desk.send(&ClientMessage::GetLogs));
     });
     let mut tools = row().gap(8.0).items_center().child(refresh.build(theme));
     if !app.state.accounts.log_lines().is_empty() {
         let said = if app.settings.fields.copied.is_copied() { words.copied } else { words.copy };
-        tools = tools.child(Button::new("logs-copy", said).small().icon(icons::copy()).on_press(copy).build(theme));
-        tools = tools.child(Button::new("logs-clear", words.clear).small().tone(Tone::Danger).icon(icons::clean()).on_press(clear).build(theme));
+        tools = tools.child(Button::new("logs-copy", said).icon(icons::copy()).on_press(copy).build(theme));
+        tools = tools.child(sure::button(Button::new("logs-clear", words.clear).icon(icons::clean()), Ask::new(t().common.sure.logs, t().common.sure.logs_yes), clear, theme));
     }
     tools
 }

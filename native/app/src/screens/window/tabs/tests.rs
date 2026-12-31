@@ -275,7 +275,7 @@ fn what_does_not_fit_is_behind_a_button_and_nothing_is_lost() {
     let bar = desk.rect("open-tabs-s12");
     for id in ids.iter().filter(|id| desk.there(&tab(id))) {
         let tab = desk.rect(&format!("open-tab-{id}"));
-        assert!(tab[2] >= 80.0 && tab[0] + tab[2] <= bar[0] + bar[2], "{id} is cut: {tab:?} in {bar:?}");
+        assert!(tab[2] >= 76.0 && tab[0] + tab[2] <= bar[0] + bar[2], "{id} is cut: {tab:?} in {bar:?}");
     }
     let hidden: Vec<&str> = ids.iter().copied().filter(|id| !desk.there(&tab(id))).collect();
     assert_eq!(inside.len() + hidden.len(), 12);

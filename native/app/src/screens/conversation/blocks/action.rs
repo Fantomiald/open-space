@@ -1,7 +1,7 @@
 //! One action of a session as Claude Code shows it: "Bash(the command)", then its first lines, how many lines a file
 //! read had, the picture it read, or that it is still running or failed (`src/command/ActionBlock.tsx`).
 
-use rune::{Color, Cursor, El, LoopSpec, Shadow, Span, SurfaceFit, TextStyle, Tx, col, el, rich, row, text};
+use rune::{Color, Cursor, El, Shadow, Span, SurfaceFit, TextStyle, Tx, col, el, rich, row, text};
 use rune_kit::headless;
 use snowkite_core::net::files::attachment;
 use snowkite_core::state::Kind;
@@ -9,6 +9,8 @@ use snowkite_core::state::thread::feed::{Call, action_name};
 use snowkite_core::words::t;
 
 use crate::Snowkite;
+use crate::kit::dot;
+use crate::kit::shown::beat;
 use crate::screens::changes::edit;
 use crate::screens::shared::media::{Kind as Shape, Original, Source, Viewed, open, picture};
 use crate::theme::{Colors, sizes};
@@ -68,9 +70,9 @@ impl Look<'_> {
                 Some(true) => c.reply,
                 Some(false) => c.error,
             };
-            let mut dot = el().key(format!("{key}-dot")).size(8.0, 8.0).radius(4.0).fill(tone);
+            let mut dot = dot(tone).key(format!("{key}-dot"));
             if call.ok.is_none() {
-                dot = dot.looping(LoopSpec::opacity(1.2, 0.0, 0.3, 1.0));
+                dot = dot.looping(beat(0.0));
             }
             head = head.child(row().w(COLUMN).h(sizes::CODE.line_height).pl(sizes::SPACE_2).items_center().child(dot));
         }

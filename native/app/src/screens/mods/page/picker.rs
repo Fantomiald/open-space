@@ -4,8 +4,7 @@
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
-use rune::{Cursor, Cx, El, FileDialogOptions, Key, KeyEvent, ScrollSpec, TextEdit, TextStyle, Tx, col, el, row, text};
-use rune_kit::headless::text_field::TextField;
+use rune::{Cursor, Cx, El, FileDialogOptions, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, el, row, text};
 use snowkite_core::rules::js;
 use snowkite_core::words::{language, t};
 
@@ -13,7 +12,7 @@ use crate::Snowkite;
 use crate::icons::picture::logo_picture;
 use crate::icons::search::{Cell, cell_reached, icon_label, icons_named, logo_label, logos_named};
 use crate::icons::tools::{is_logo_picture, mod_mark};
-use crate::kit::{Button, ring};
+use crate::kit::{Button, Field, ring, sheet};
 use crate::theme::sizes;
 
 const CELL: f32 = 36.0;
@@ -129,7 +128,7 @@ pub fn picker(app: &Snowkite, picker: &Picker, kept: Kept, cx: &mut Cx<Snowkite>
     let words = &t().mods.settings_view;
     let (asked, look) = (js::trim(&picker.search.text), &picker.look);
 
-    let search = TextField::input(&picker.search, sizes::BODY).key("mod-icon-search").label(words.icon_search).placeholder(words.icon_search, c.text_faint);
+    let search = Field::new("mod-icon-search", words.icon_search, &picker.search).placeholder(words.icon_search).search();
     let search = search.on_edit(move |app: &mut Snowkite| &mut kept(app).search).on_key(move |app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| {
         let search = &mut kept(app).search;
         let empties = event.key == Key::Escape && search.preedit().is_none() && !search.text.is_empty();
@@ -139,20 +138,9 @@ pub fn picker(app: &Snowkite, picker: &Picker, kept: Kept, cx: &mut Cx<Snowkite>
         }
         empties
     });
-    let search = search.on_submit(|_: &mut Snowkite, _: &mut Tx| {}).build().role("searchbox").color(c.text).no_focus_ring().spellcheck(false).grow(1.0).min_w(0.0);
-    let search = row()
-        .grow(1.0)
-        .min_w(0.0)
-        .h(sizes::HEIGHT_LARGE)
-        .px(10.0)
-        .items_center()
-        .radius(sizes::RADIUS_MD)
-        .fill(c.field)
-        .border(1.0, c.line)
-        .focus_within_ring(1.0, -1.0, c.accent.alpha(0.6))
-        .child(search);
+    let search = col().grow(1.0).min_w(0.0).child(search.on_submit(|_: &mut Snowkite, _: &mut Tx| {}).build(theme));
     let import = Button::new("mod-icon-import", words.icon_import).on_press(move |_: &mut Snowkite, tx: &mut Tx| import(kept, tx)).build(theme);
-    let find = row().w_full().gap(sizes::SPACE_2).items_center().child(search).child(import.h(sizes::HEIGHT_LARGE).shrink_by(0.0));
+    let find = row().w_full().gap(sizes::SPACE_2).items_center().child(search).child(import.shrink_by(0.0));
 
     let icons = icons_named(asked).into_iter().map(|icon| Choice {
         key: format!("mod-icon-{icon}"),
@@ -183,7 +171,7 @@ pub fn picker(app: &Snowkite, picker: &Picker, kept: Kept, cx: &mut Cx<Snowkite>
     let mut at = 0;
     let none = groups.is_empty();
     let drawn = groups.into_iter().map(|(title, choices)| {
-        let head = text(title.to_owned()).font(TextStyle::new(sizes::TEXT_XS, sizes::SEMIBOLD)).color(c.text_muted).role("heading");
+        let head = text(title.to_owned()).font(sizes::SMALL).color(c.text_muted).role("heading");
         let mut grid = row().w_full().flex_wrap().gap(GAP);
         for one in choices {
             let on = picked(&one.look);
@@ -214,6 +202,6 @@ pub fn picker(app: &Snowkite, picker: &Picker, kept: Kept, cx: &mut Cx<Snowkite>
     // another search starts at its top
     let area = col().key(format!("mod-icon-area-{asked}")).w_full().h(HEIGHT).scroll(ScrollSpec::default()).child(choices).child(said);
     let trouble = picker.unreadable.then(|| text(t().addons.panel.logo.unreadable).font(sizes::SMALL).color(c.error).wrap().role("alert"));
-    let name = text(words.icon).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM)).color(c.text_muted).a11y_hidden();
+    let name = sheet::label(words.icon, theme).a11y_hidden();
     col().w_full().gap(sizes::SPACE_2).child(name).child(find).children(trouble).child(el().w_full().child(area))
 }

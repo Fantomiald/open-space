@@ -17,7 +17,8 @@ use super::{Asked, Opened, Shown, allowed, find_run, name_of, open_person};
 use crate::icons::fibre::fibre;
 use crate::icons::marks::{MarkSize, kind_icon};
 use crate::kit::over::Popover;
-use crate::kit::{Dialog, Field, Tone, digits, icon_button};
+use crate::kit::shown::beat;
+use crate::kit::{Button, Dialog, Field, Tone, digits, dot, frames, icon_button};
 use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::screens::rail;
 use crate::screens::shared::marks::pull_request_pill;
@@ -28,9 +29,11 @@ use crate::{Snowkite, icons};
 /// The most letters of a name.
 pub(super) const NAME_MAX: usize = 60;
 const NAME: TextStyle = TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD).lh(21.0);
-/// In a head narrower than each, in turn: the crew has a line of its own; with several groups only the pull requests are
-/// said beside it; the first group alone has names; none has.
-const TWO_LINES: f32 = 832.0;
+/// In a head narrower than each, in turn: the crew has a line of its own, sooner the more groups it has; with several
+/// groups only the pull requests are said beside it; the first group alone has names; none has.
+const TWO_LINES: [f32; 3] = [560.0, 704.0, 832.0];
+/// The room is short for all there is to say on one line, with no group: the pull requests alone.
+const SHORT: f32 = 640.0;
 const CROWDED: f32 = 704.0;
 const TIGHT: f32 = 480.0;
 const TIGHTEST: f32 = 400.0;
@@ -41,18 +44,17 @@ const DOT_GAP: f32 = 8.0;
 const COUNT_PADDING: f32 = 8.0;
 /// The marks shown of a group.
 const MARKS: usize = 3;
-const CODE: TextStyle = TextStyle::new(11.5, sizes::MEDIUM).mono();
+const CODE: TextStyle = TextStyle::new(sizes::TEXT_2XS, sizes::MEDIUM).mono();
 
 pub(super) fn head(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
-    let two = shown.width <= TWO_LINES;
     // drawn without what they open: that is over the whole window
     let mut layer = vec![];
-    let crew = crew_row(app, shown, cx, &mut layer);
+    let (crew, two) = crew_row(app, shown, cx, &mut layer);
     let in_tabs = in_tabs(app, shown);
     let mut first = row().key("first").w_full().h(sizes::HEIGHT).gap(8.0).items_center().children((!in_tabs).then(|| title(app, shown)));
-    first = first.child(row().key("tags").grow(1.0).min_w(0.0).child(rail::session_tags(app, &shown.run.id, cx)));
+    first = first.child(row().key("tags").grow(1.0).min_w(0.0).clip_x().child(rail::session_tags(app, &shown.run.id, cx)));
     let mut rows = col().w_full().px(14.0).gap(3.0);
     if in_tabs {
         let named = shown.view.rename.as_ref().map(|edit| row().grow(1.0).child(row().w(320.0).max_w_full().child(name_field(&shown.run.id, edit).build(theme))));
@@ -66,13 +68,7 @@ pub(super) fn head(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
     } else {
         rows = rows.child(first.child(crew).child(controls(app, shown, cx)));
     }
-    let mut head = col()
-        .key(format!("room-head-{}", shown.run.id))
-        .w_full()
-        .pt(if in_tabs { 8.0 } else { 10.0 })
-        .pb(10.0)
-        .fill(if shown.several && shown.active { c.head_active } else { c.head })
-        .child(rows);
+    let mut head = col().key(format!("room-head-{}", shown.run.id)).w_full().pt(if in_tabs { 8.0 } else { 10.0 }).pb(10.0).child(rows);
     if shown.detached {
         // alone in its window, its head is the title bar
         head = head.window_drag();
@@ -144,11 +140,7 @@ fn title(app: &Snowkite, shown: &Shown) -> El {
         return row().key("title").w(196.0).child(name_field(id, edit).build(theme));
     }
     let (tone, said) = tone_and_words(app, shown);
-    let halo = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 3.0, color: tone.alpha(0.18), inset: false };
-    let mut dot = el().size(6.0, 6.0).radius(3.0).fill(tone);
-    if tone == c.working {
-        dot = dot.box_shadow(halo);
-    }
+    let dot = if tone == c.working { dot(tone).looping(beat(0.0)) } else { dot(tone) };
     let dot = el().key(format!("room-state-{id}")).role("img").label(said.clone()).help(said).size(DOT, DOT).center().child(dot);
     let renamed = id.clone();
     let name = name_of(shown.run);
@@ -216,8 +208,9 @@ fn zoom(app: &mut Snowkite, session: &str, tx: &mut Tx) {
     app.act(tx, |desk| desk.zoom((!zoomed).then_some(session)));
 }
 
-/// Those that need the user, failed or are at work, how many are done, what is quick to know, and Git.
-fn crew_row(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>, layer: &mut Vec<El>) -> El {
+/// Those that need the user, failed or are at work, how many are done, what is quick to know, and Git; and whether it takes
+/// a line of its own.
+fn crew_row(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>, layer: &mut Vec<El>) -> (El, bool) {
     let id = &shown.run.id;
     let width = shown.width;
     let seen = app.state.store.seen();
@@ -232,14 +225,17 @@ fn crew_row(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>, layer: &mut Ve
         }
     }
     line = line.child(count(app, shown, &crew, cx, layer));
-    let quick = quick(app, shown, width <= TIGHT || (width <= CROWDED && groups > 1), cx, layer);
-    let under_name = width <= TWO_LINES && !in_tabs(app, shown);
+    let few = width <= TIGHT || (width <= CROWDED && groups > 1) || (width <= SHORT && width > TWO_LINES[0] && groups == 0);
+    let quick = quick(app, shown, few, cx, layer);
+    let git = session_window::git_button(app, &shown.lead.id, cx);
+    let two = width <= TWO_LINES[groups.min(2)] && (groups > 0 || quick.is_some() || session_window::has_changes(app, &shown.lead.id));
+    let under_name = two && !in_tabs(app, shown);
     let indent = match (under_name, groups) {
         (false, _) => 0.0,
         (true, 0) => NAME_START - COUNT_PADDING,
         (true, _) => NAME_START,
     };
-    row().key("crew").pl(indent).gap(8.0).items_center().child(line).children(quick).child(session_window::git_button(app, &shown.lead.id, cx))
+    (row().key("crew").pl(indent).gap(8.0).items_center().child(line).children(quick).child(git), two)
 }
 
 /// Some of the crew that stand alike: their marks, and the name of one alone or how many they are.
@@ -440,14 +436,8 @@ pub(super) fn overlay(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> E
     el().absolute(0.0, 0.0).w_full().h_full().children(layer)
 }
 
-/// The icon of a control alone, a size above the ones beside words.
-fn large(icon: El, ink: Color, over: Color) -> El {
-    row().center().child(icons::sized(icon, sizes::ICON_MD).color(ink).group_color(over))
-}
-
 fn controls(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
-    let c = &theme.colors;
     let words = &t().session.detail;
     let id = &shown.run.id;
     let resting = run_state(Some(shown.run), app.state.sessions(), app.state.store.seen()) == RunState::Resting;
@@ -455,16 +445,16 @@ fn controls(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
     if !resting && allowed(app, "haltTeamRun") {
         let halted = shown.run.halted == Some(true);
         let run = &t().teams.run;
-        let icon = if halted { large(icons::play(), c.text_muted, c.text) } else { large(icons::stop(), c.error, c.error) };
-        let button = icon_button(format!("halt-{id}"), if halted { run.r#continue } else { run.stop }, icon).help(if halted { run.r#continue } else { run.stop_hint });
+        let button = icon_button(format!("halt-{id}"), if halted { run.r#continue } else { run.stop }, if halted { icons::play() } else { icons::stop() });
+        let button = button.tone(if halted { Tone::Quiet } else { Tone::Danger }).help(if halted { run.r#continue } else { run.stop_hint });
         controls = controls.child(button.on_press(hold(id, halted)).build(theme));
     }
-    let more = icon_button(format!("room-more-{id}"), words.more, large(icons::more(), c.text_muted, c.text)).build(theme);
+    let more = icon_button(format!("room-more-{id}"), words.more, icons::more()).build(theme);
     let items = Rc::new(MenuOf { run: id.clone(), from: shown.from.to_owned(), several: shown.several, detached: shown.detached });
     let closed = shown.from.to_owned();
     let in_tabs = in_tabs(app, shown);
     let hides = if in_tabs { t().focus.open_tabs.close_window } else { words.hide };
-    let close = icon_button(format!("room-close-{id}"), if shown.detached { t().common.out.close } else { hides }, large(icons::close(), c.text_muted, c.text));
+    let close = icon_button(format!("room-close-{id}"), if shown.detached { t().common.out.close } else { hides }, icons::close());
     let close = close.on_press(move |app: &mut Snowkite, tx: &mut Tx| if in_tabs { app.act(tx, |desk| desk.close_window(&closed)) } else { super::hide(app, &closed, tx) });
     controls.child(menu_under(format!("room-more-{id}"), more, move |app| menu(app, &items))).children((!in_tabs || shown.several).then(|| close.build(theme)))
 }
@@ -530,7 +520,7 @@ fn closing_rows(app: &Snowkite, mut menu: MenuItems, run: &TeamRun, from: &str) 
     }
     if run.ended != Some(true) && allowed(app, "stopTeamRun") {
         let (run_id, from) = (run.id.clone(), from.to_owned());
-        menu = menu.item(Item::new(words.rest).key("rest").icon(icons::rest()).help(salon.rest_title).on_select(move |app: &mut Snowkite, tx| {
+        menu = menu.item(Item::new(words.rest).key("rest").icon(icons::rest()).help(salon.rest_title).apart(true).on_select(move |app: &mut Snowkite, tx| {
             // not sent, and said: the group stays in sight
             if app.act(tx, |desk| desk.send(&ClientMessage::StopTeamRun { run_id: run_id.clone() })) {
                 super::hide(app, &from, tx);
@@ -570,9 +560,9 @@ pub(super) fn switch_off(app: &Snowkite, run: &TeamRun, from: &str, cx: &Cx<Snow
     let words = &t().teams.salon;
     let detail = &t().session.detail;
     let text = text(words.switch_off_text).font(sizes::BODY).color(theme.colors.text_muted).wrap().w_full();
-    let cancel = crate::kit::Button::new(format!("switch-off-cancel-{id}"), detail.cancel).on_press(|app: &mut Snowkite, _: &mut Tx| app.room.asked = None);
+    let cancel = Button::new(format!("switch-off-cancel-{id}"), detail.cancel).on_press(|app: &mut Snowkite, _: &mut Tx| app.room.asked = None);
     let (run_id, from) = (id.clone(), from.to_owned());
-    let off = crate::kit::Button::new(format!("switch-off-{id}"), detail.switch_off).tone(Tone::Danger).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
+    let off = Button::new(format!("switch-off-{id}"), detail.switch_off).tone(Tone::Destroy).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         // not sent, and said: it is still asked
         if app.act(tx, |desk| desk.send(&ClientMessage::ForgetTeamRun { run_id: run_id.clone() })) {
             app.room.asked = None;
@@ -580,6 +570,7 @@ pub(super) fn switch_off(app: &Snowkite, run: &TeamRun, from: &str, cx: &Cx<Snow
         }
     });
     Dialog::new(&format!("switch-off-ask-{id}"), &(words.switch_off_question)(&name_of(run)))
+        .question()
         .on_close(|app: &mut Snowkite, _| app.room.asked = None)
         .child(text)
         .actions([cancel.build(theme), off.build(theme).autofocus()])
@@ -595,12 +586,9 @@ pub(super) fn bar(app: &Snowkite, run: &TeamRun, session: &Session, halt: El) ->
     let name = name_of(run);
     let said = (words.bar.back)(&name);
     let (run_id, from, lead) = (run.id.clone(), session.id.clone(), run.lead_session_id.clone().unwrap_or_else(|| session.id.clone()));
-    let back = row().key(format!("bar-back-{}", run.id)).h(sizes::HEIGHT).pl(4.0).pr(8.0).gap(4.0).items_center().shrink().min_w(0.0).radius(sizes::RADIUS_MD).hover_group();
-    let back = back.hover_fill(c.panel_active).cursor(Cursor::Pointer).focus_ring(2.0, 2.0, c.focus);
-    let back = back.child(icons::sized(icons::chevron_left(), sizes::ICON_SM).color(c.text_secondary).group_color(c.text));
-    let label = text(said.clone()).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(19.5)).color(c.text_secondary).group_color(c.text).truncate().shrink().min_w(0.0);
-    let back = headless::Button::new(back.child(label)).label(said).on_press(move |app: &mut Snowkite, tx: &mut Tx| out::team_tab(app, &run_id, &from, None, &lead, tx));
+    let back = Button::new(format!("bar-back-{}", run.id), said).tone(Tone::Quiet).icon(icons::back());
+    let back = back.on_press(move |app: &mut Snowkite, tx: &mut Tx| out::team_tab(app, &run_id, &from, None, &lead, tx)).build(theme);
     let note = text(if halted { words.states.halted } else { words.bar.private }).font(sizes::SMALL).color(if halted { c.error } else { c.text_faint });
-    let line = row().role("navigation").label(name).w_full().px(12.0).py(4.0).gap(10.0).items_center().child(back.build()).child(el().grow(1.0)).child(note).child(halt);
-    col().w_full().child(line).child(el().w_full().h(1.0).fill(c.panel_divider))
+    let line = row().role("navigation").label(name).w_full().px(12.0).py(4.0).gap(10.0).items_center().child(back).child(el().grow(1.0)).child(note).child(halt);
+    col().w_full().child(line).child(frames::line(theme))
 }

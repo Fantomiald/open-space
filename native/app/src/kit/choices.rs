@@ -250,3 +250,15 @@ impl Slider {
         self.control.disabled(self.disabled).content(body).build()
     }
 }
+
+/// The box of what is ticked: one drawing for all of them. `covered`: something else ticks it.
+pub fn tick(on: bool, covered: bool, theme: &Theme) -> El {
+    let c = &theme.colors;
+    let mark = || icons::sized(icons::check(), sizes::ICON_XS).color(c.accent_text);
+    let place = row().size(16.0, 16.0).shrink_by(0.0).center().radius(sizes::RADIUS_XS);
+    match (on, covered) {
+        (true, _) => place.fill(c.accent).child(mark()),
+        (false, true) => place.fill(c.tint_3).child(mark()),
+        _ => place.border(1.5, c.tint_4),
+    }
+}

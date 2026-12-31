@@ -7,10 +7,10 @@ import { CloseIcon } from './Icons.tsx';
 /**
  * A modal dialog on the native <dialog> element: focus trap, Escape and screen-reader semantics come with it; the
  * element marked data-autofocus (its action) has the focus. `look`
- * dresses it as the search palette (high on the screen), a panel of its own (the settings, the whiteboard's notes) or a
+ * dresses it as a short question (small, without a cross), the search palette (high on the screen), a panel of its own (the settings, the whiteboard's notes) or a
  * sheet with its own head (the branches): its title is then only read out, the content shows its own.
  */
-export function Modal({ title, onClose, children, wide, look }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; look?: 'palette' | 'panel' | 'sheet' | 'showcase' }) {
+export function Modal({ title, onClose, children, wide, look }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; look?: 'palette' | 'panel' | 'sheet' | 'showcase' | 'question' }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const keepsFocus = useRef(look === 'palette');
   const full = useMedia(SMALL_SCREEN);
@@ -34,7 +34,7 @@ export function Modal({ title, onClose, children, wide, look }: { title: string;
         <h2 className="cp-modal__title">{title}</h2>
         {children}
       </div>
-      {(full || !look) && <button type="button" className="cp-icon-button cp-modal__close" aria-label={t.settings.close} title={t.settings.close} onClick={onClose}><CloseIcon /></button>}
+      {(full || !look) && look !== 'question' && <button type="button" className="cp-icon-button cp-modal__close" aria-label={t.settings.close} title={t.settings.close} onClick={onClose}><CloseIcon /></button>}
     </dialog>
   );
 }

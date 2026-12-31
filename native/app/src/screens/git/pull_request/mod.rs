@@ -27,7 +27,7 @@ use super::panel::act_pr;
 use super::panel::parts::{MainAction, foot, quiet, toast_failure};
 use crate::desktop::files::open_link;
 use crate::kit::Field;
-use crate::kit::shown::Copied;
+use crate::kit::shown::{Copied, waiting};
 use crate::screens::shared::marks::can;
 use crate::screens::shared::media::Prose;
 use crate::theme::{Theme, sizes};
@@ -54,7 +54,6 @@ pub struct PullRequest {
     failures: BTreeMap<(String, String), GitOutcome>,
     /// the checks asked to run again, by address and name, until they are no longer red
     again: BTreeSet<(String, String)>,
-    sure: Option<merge::Sure>,
     /// what the command lines of the forges say, none until the server has told
     forges: Option<Vec<ForgeStatus>>,
     copied: Copied,
@@ -85,9 +84,8 @@ impl Place for PullRequest {
         }
     }
 
-    fn poll(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
-        let copied = app.pull_request.copied.poll(now);
-        merge::forget(app, now, tx) || copied
+    fn poll(app: &mut Snowkite, now: f64, _: &mut Tx) -> bool {
+        app.pull_request.copied.poll(now)
     }
 }
 
@@ -259,7 +257,7 @@ fn opens(url: &str) -> impl Fn(&mut Snowkite, &mut Tx) + 'static {
 }
 
 fn busy_note(words: &str, theme: &Theme) -> El {
-    row().w_full().gap(sizes::SPACE_2).items_center().role("status").child(icons::sized(icons::starting(), sizes::ICON_SM).color(theme.colors.working)).child(quiet(words, theme))
+    row().w_full().child(waiting(words, theme))
 }
 
 fn list(items: Vec<El>) -> El {

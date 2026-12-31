@@ -20,7 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         part: [server, window]
-        system: [darwin-x64, darwin-arm64, win32-x64]
+        system: ${{ fromJSON(github.event_name == 'push' && '["win32-x64"]' || '["darwin-x64", "darwin-arm64", "win32-x64"]') }}
     runs-on: ${{ startsWith(matrix.system, 'win32') && 'windows-latest' || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v4

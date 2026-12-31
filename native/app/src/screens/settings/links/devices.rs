@@ -7,8 +7,8 @@ use snowkite_core::words::t;
 
 use super::look::Look;
 use super::{Asked, link, on_device, send, tiles};
-use crate::kit::{Button, Choice, Tone, segmented, switch};
-use crate::screens::settings::main::look::Row;
+use crate::kit::{Button, Choice, Create, Tone, segmented, switch};
+use crate::screens::settings::main::look::{Around, Row};
 use crate::screens::settings::main::{self, draft};
 use crate::theme::sizes;
 use crate::{Snowkite, icons};
@@ -63,8 +63,9 @@ pub fn panel(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         Button::new("devices-all", words.revoke_all).tone(Tone::Quiet).on_press(ask).build(look.theme)
     });
     let link = |app: &mut Snowkite, tx: &mut Tx| link::open(app, None, tx);
-    let link = Button::new("devices-link", words.link).icon(icons::plus()).tone(Tone::Primary).on_press(link).build(look.theme);
-    let tools = row().gap(8.0).children(all).child(link);
+    // with none linked, the tiles say how
+    let link = (!tiles::is_alone(app)).then(|| Create::new("devices-link", words.link).on_press(link, look.theme));
+    let tools = row().gap(4.0).items_center().children(all).children(link);
 
     let toggle = Button::new("access-toggle", if on { words.turn_off } else { words.turn_on });
     let toggle = toggle.on_press(move |app: &mut Snowkite, tx: &mut Tx| main::change(app, tx, |all| all.phone_access = Some(!on)));
@@ -80,12 +81,12 @@ pub fn panel(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         .control(switch("tailscaleTrust-switch", trust.title, trusted).on_change(set).build(look.theme));
 
     let mut body = col().key("links-devices").w_full().role("region").label(t().settings.prefs.sections.devices);
-    body = body.child(look.title(words.yours, true, Some(tools)).key("group-yours")).child(tiles::grid(app, &state, look, cx));
-    body = body.children((!devices.is_empty()).then(|| look.foot(words.expiry)));
-    body = body.child(look.title(words.access, false, None).key("group-access")).child(look.card(look.rows([reached, trust])));
-    body = body.child(look.title(words.push_detail.title, false, None).key("group-push")).child(look.card([detail(app, look)]));
+    let yours = Around { action: Some(tools), note: (!devices.is_empty()).then(|| words.expiry.to_owned()), ..Around::default() };
+    body = body.child(look.group("yours", words.yours, yours, tiles::grid(app, &state, look, cx)));
+    body = body.child(look.group("access", words.access, Around::default(), look.card(look.rows([reached, trust]))));
+    body = body.child(look.group("push", words.push_detail.title, Around::default(), look.card([detail(app, look)])));
     if !on_device(app) {
-        body = body.child(look.title(words.permissions.title, false, None).key("group-permissions")).child(look.card(look.rows(permissions(app, look))));
+        body = body.child(look.group("permissions", words.permissions.title, Around::default(), look.card(look.rows(permissions(app, look)))));
     }
     body
 }
@@ -127,7 +128,7 @@ pub fn status(key: &str, state: &AccessState, look: Look) -> El {
     };
     let detail = detail.filter(|detail| !detail.is_empty());
     let detail = detail.map(|detail| text((words.reason)(detail)).font(sizes::SMALL.mono().lh(18.0)).color(c.text_muted).wrap_anywhere());
-    let retry = (!starting).then(|| Button::new(format!("{key}-retry"), words.retry).small().icon(icons::refresh()).on_press(retry).build(look.theme));
+    let retry = (!starting).then(|| Button::new(format!("{key}-retry"), words.retry).icon(icons::refresh()).on_press(retry).build(look.theme));
     all.child(said(look.told(icon, look.body(why), ink), why.to_owned())).children(fix).children(detail).children(retry)
 }
 

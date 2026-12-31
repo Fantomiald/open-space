@@ -389,6 +389,8 @@ fn the_value_of_a_key_is_gone_once_saved() {
     assert!(page.there("auto-key-held-GITHUB_TOKEN"));
     assert!(page.rt.state.editor.ui.keys.len() == 1 && !page.there("auto-key-remove-0"), "one empty row is left");
     page.click("auto-key-forget-GITHUB_TOKEN");
+    assert!(page.said().is_empty(), "it asks first");
+    page.click("sure-yes");
     assert_eq!(page.said(), [json!({ "t": "forgetTriggerKey", "id": NIGHTLY, "name": "GITHUB_TOKEN" })]);
 
     page.cut();
@@ -554,7 +556,7 @@ fn a_version_is_put_back_and_a_deletion_asked_twice() {
 
     page.click("auto-remove");
     assert!(page.said().is_empty());
-    page.click("auto-remove");
+    page.click("sure-yes");
     assert_eq!(page.said(), [json!({ "t": "deleteTrigger", "id": NIGHTLY })]);
     page.triggers(&three()[1..], json!({}));
     assert!(page.toasts().is_empty() && !page.there("auto-form"));
@@ -585,6 +587,6 @@ fn a_narrow_window_has_the_parts_over_the_form_and_no_preview() {
         let of = |key: &str| page.rt.elements().into_iter().find(|one| one.key.as_deref() == Some(key)).expect("drawn").rect;
         let ([_, steps, ..], [x, form, w, _]) = (of("auto-steps"), of("auto-form"));
         assert!(x + w <= width, "{width}");
-        assert_eq!(steps < form - 60.0, width < 960.0, "{width}: {steps} and {form}");
+        assert_eq!(steps < form - 40.0, width < 960.0, "{width}: {steps} and {form}");
     }
 }

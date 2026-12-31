@@ -9,10 +9,11 @@ use snowkite_core::state::git::places::{Tone, is_ticked, path_key};
 use snowkite_core::state::git::{OpenFile, Source};
 use snowkite_core::words::t;
 
-use super::parts::{Choice, StateRow, choice_menu, confirm_button, file_counts, file_path, fold, is_open, note, notice, quiet, say_failure, tick, toast_failure, toggle};
+use super::parts::{Choice, StateRow, choice_menu, file_counts, file_path, fold, is_open, note, notice, quiet, say_failure, tick, toast_failure, toggle};
 use super::{On, Want, act, commit, following};
-use crate::kit::{Button, Tone as Kind};
+use crate::kit::{Button, Tone as Kind, icon_button};
 use crate::screens::shared::marks::can;
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::sizes;
 use crate::{Snowkite, icons};
 
@@ -184,9 +185,10 @@ fn file_row(app: &Snowkite, id: &str, of: &str, root: &str, file: &GitFile, sour
     line = line.child(headless::Button::new(look).label((words.open_file)(path)).on_press(press).build()).child(file_counts(file, &ink));
     if ticks && !conflict {
         let key = format!("git-undo-{path}");
-        let asked = app.git_panel.sure.as_ref().is_some_and(|sure| sure.key == key);
+        let asks = &t().common.sure;
+        let ask = Ask::new((asks.restore)(split_path(path).1), asks.restore_yes).said(asks.restore_text);
         let (id, of, root, path) = (id.to_owned(), of.to_owned(), root.to_owned(), path.clone());
-        let undo = confirm_button(app, key, words.discard, words.discard_again, Some(icons::undo()), move |app, tx| {
+        let discard = move |app: &mut Snowkite, tx: &mut Tx| {
             let (of, shown) = (of.clone(), path.clone());
             act(app, &id, GitAction::Discard { root: root.clone(), path: path.clone() }, tx, move |app, outcome, tx| {
                 if toast_failure(app, &outcome, tx)
@@ -195,9 +197,10 @@ fn file_row(app: &Snowkite, id: &str, of: &str, root: &str, file: &GitFile, sour
                     app.git_panel.undone.insert(of, (shown, undo));
                 }
             });
-        });
+        };
+        let undo = sure::button(icon_button(key, words.discard, icons::undo()).small(), ask, discard, theme);
         // out of sight it takes no room, and the keyboard still finds it
-        line = line.child(if asked || lit { undo } else { undo.w(0.0).ml(-8.0).opacity(0.0) });
+        line = line.child(if lit { undo } else { undo.w(0.0).ml(-8.0).opacity(0.0) });
     }
     line
 }

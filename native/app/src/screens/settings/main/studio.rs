@@ -18,6 +18,7 @@ use crate::kit::{Button, Dialog, Tone, icon_button};
 use crate::screens::decoration::ground::picture_field;
 use crate::screens::mods::page::{Asked, Describe, DescribeWords, MAX_REQUEST, follow, steps};
 use crate::screens::mods::windows::page;
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::sizes;
 use crate::{Snowkite, icons};
 
@@ -34,8 +35,6 @@ const PLACE: &str = "studio";
 #[derive(Default)]
 pub struct Typing {
     request: TextEdit,
-    /// what cannot be taken back waits for a second press
-    sure: bool,
     since: Option<f64>,
     second: u64,
 }
@@ -126,9 +125,8 @@ fn prompt(field: El) -> El {
 
 fn strip(app: &Snowkite, of: &Mod, cx: &mut Cx<Snowkite>) -> El {
     let c = &app.look.theme.colors;
-    let shadow = Shadow { x: 0.0, y: 18.0, blur: 48.0, spread: 0.0, color: c.shade_3, inset: false };
     let inside = row().w_full().h(STRIP - 2.0).clip_rounded(sizes::RADIUS_LG - 1.0).child(page(app, PLACE, &of.id, true, cx));
-    el().w_full().h(STRIP).radius(sizes::RADIUS_LG).fill(c.nav).border(1.0, c.tint_3).box_shadow(shadow).role("group").label(of.name.clone()).child(inside)
+    el().w_full().h(STRIP).radius(sizes::RADIUS_LG).fill(c.nav).border(1.0, c.tint_2).role("group").label(of.name.clone()).child(inside)
 }
 
 fn foot(app: &Snowkite, parts: Vec<El>) -> El {
@@ -137,25 +135,16 @@ fn foot(app: &Snowkite, parts: Vec<El>) -> El {
     col().w_full().child(el().w_full().h(1.0).fill(c.tint_2)).child(bar)
 }
 
-/// A button that asks once more before it acts.
-fn twice(app: &Snowkite, key: &str, words: [&'static str; 2], icon: Option<El>, act: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> El {
-    let sure = app.settings.studio.sure;
-    let button = Button::new(key, words[usize::from(sure)]).tone(if sure { Tone::Danger } else { Tone::Quiet });
-    let button = if let Some(icon) = icon { button.icon(icon) } else { button };
-    let press = move |app: &mut Snowkite, tx: &mut Tx| {
-        if app.settings.studio.sure {
-            act(app, tx);
-        }
-        app.settings.studio.sure ^= true;
-    };
-    let button = button.on_press(press).build(&app.look.theme).shrink_by(0.0);
-    button.on_hover_change(|app: &mut Snowkite, over, _: &mut Tx| app.settings.studio.sure &= over)
+/// Before a mod goes to the trash.
+fn trash(of: &Mod) -> Ask {
+    let words = &t().mods.dashboards;
+    Ask::new((words.remove_mod_question)(&of.name), words.remove_mod).said(words.remove_mod_text)
 }
 
 fn asking(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Vec<El> {
     let c = &app.look.theme.colors;
     let words = &t().settings.banner_studio;
-    let title = text(words.hello).font(TextStyle::new(24.0, sizes::SEMIBOLD).lh(30.0).tracking(-0.5)).color(c.text).role("heading");
+    let title = text(words.hello).font(sizes::TITLE.tracking(-0.4)).color(c.text).role("heading");
     let intro = text(words.intro).font(sizes::BODY).color(c.text_secondary).wrap();
     let clear = Shadow { x: 0.0, y: 0.0, blur: 40.0, spread: 16.0, color: c.canvas, inset: false };
     let hello = col().px(24.0).py(8.0).gap(8.0).items_center().radius(32.0).fill(c.canvas).box_shadow(clear).child(title).child(intro);
@@ -205,19 +194,20 @@ fn making(app: &Snowkite, of: Option<&Mod>, made: Made, now: f64, cx: &mut Cx<Sn
     let mut parts = vec![said];
     if let Some(of) = of {
         let (id, session) = (of.id.clone(), made.session.map(|session| session.id.clone()));
-        parts.push(twice(
-            app,
-            "studio-stop",
-            if made.state == Progress::Stopped { [words.remove, words.confirm_remove] } else { [words.stop, words.confirm_stop] },
-            None,
-            move |app, tx| {
-                let left = |session: &String| ClientMessage::Close { session_id: session.clone() };
-                // its agent first: left at work, it would write in a folder that is gone
-                if session.as_ref().is_none_or(|session| app.act(tx, |desk| desk.send(&left(session)))) {
-                    app.act(tx, |desk| desk.delete_mod(&id));
-                }
-            },
-        ));
+        let stopped = made.state == Progress::Stopped;
+        let asks = &t().common.sure;
+        let ask = if stopped { trash(of) } else { Ask::new(asks.making, asks.making_yes).said(asks.making_text) };
+        let name = if stopped { words.remove } else { words.stop };
+        let button = Button::new("studio-stop", name).tone(Tone::Quiet);
+        let button = if stopped { button.icon(icons::remove()) } else { button };
+        let act = move |app: &mut Snowkite, tx: &mut Tx| {
+            let left = |session: &String| ClientMessage::Close { session_id: session.clone() };
+            // its agent first: left at work, it would write in a folder that is gone
+            if session.as_ref().is_none_or(|session| app.act(tx, |desk| desk.send(&left(session)))) {
+                app.act(tx, |desk| desk.delete_mod(&id));
+            }
+        };
+        parts.push(sure::button(button, ask, act, theme));
     }
     if let Some(session) = made.session {
         let id = session.id.clone();
@@ -261,7 +251,8 @@ fn ready(app: &Snowkite, of: &Mod, now: f64, cx: &mut Cx<Snowkite>) -> Vec<El> {
     let stage = stage(app, changing, 0.6, vec![middle(20.0, vec![shown, name]), field], cx);
 
     let id = of.id.clone();
-    let remove = twice(app, "studio-remove", [words.remove, words.confirm_remove], Some(icons::remove()), move |app, tx| app.act(tx, |desk| desk.delete_mod(&id)));
+    let remove = Button::new("studio-remove", words.remove).tone(Tone::Quiet).icon(icons::remove());
+    let remove = sure::button(remove, trash(of), move |app, tx| app.act(tx, |desk| desk.delete_mod(&id)), theme);
     let on = draft(app).is_some_and(|now| now.aquarium == Some(true) && now.banner_mod.as_ref() == Some(&of.id));
     let id = of.id.clone();
     let show = Button::new("studio-show", if on { words.done } else { words.show }).tone(Tone::Primary).on_press(move |app: &mut Snowkite, tx: &mut Tx| {

@@ -11,7 +11,7 @@ import { capitalized, resetLabel } from '../lib/format.ts';
 import { useSessions } from '../state/sessions.ts';
 import { Meter } from './AccountMeter.tsx';
 import { Copyable } from './Copyable.tsx';
-import { CheckIcon, ChevronDownIcon, ImageIcon, MoreIcon, OffIcon, RefreshIcon, KeyIcon, PauseIcon, PlusIcon, PowerIcon, RemoveIcon, SettingsIcon, SparklesIcon, StarIcon, TerminalIcon, TypeIcon } from './Icons.tsx';
+import { CheckIcon, ChevronDownIcon, ImageIcon, MoreIcon, OffIcon, PlusIcon, SettingsIcon, StarIcon, RemoveIcon } from './Icons.tsx';
 import { AgentBadge } from './AgentBadge.tsx';
 import { commandError, NodeText, RecheckButton } from './AgentCatalog.tsx';
 import { lacksNode, withoutAgent } from '../state/agent-catalog.ts';
@@ -24,6 +24,8 @@ import { useNow } from '../lib/useNow.ts';
 import { Switch } from './Switch.tsx';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
+import { SureButton } from './Sure.tsx';
+import { askSure } from '../state/sure.ts';
 import { agentName } from '../state/agent-name.ts';
 
 function useAgentStatus(cli: WorkerCli) {
@@ -82,7 +84,7 @@ export function AgentRow({ cli, isDefault, place }: { cli: WorkerCli; isDefault:
               ? <button type="button" role="menuitem" onClick={pick(() => setAdding(true))}><PlusIcon />{words.agents.addAccount}</button>
               : <button type="button" role="menuitem" disabled title={onlyOne(cli, name)}><PlusIcon />{words.agents.addAccount}</button>)}
             <RelayMoves place={place} close={close} />
-            {!isBuiltIn(cli) && !accountBase(cli) && <button type="button" role="menuitem" data-variant="danger" onClick={pick(() => store().setPreferences(withoutAgent(store().preferences, cli)))}><RemoveIcon />{words.agents.removeCustom}</button>}
+            {!isBuiltIn(cli) && !accountBase(cli) && <button type="button" role="menuitem" data-variant="danger" onClick={pick(() => askSure({ title: t.common.sure.remove(name), said: t.common.sure.agent, yes: t.common.sure.removeYes, act: () => store().setPreferences(withoutAgent(store().preferences, cli)) }))}><RemoveIcon />{words.agents.removeCustom}</button>}
           </div>
         )}
       </div>
@@ -160,16 +162,16 @@ function AccountFields({ agent, base, ready, signIn }: { agent: AddedAgent; base
   };
   return (
     <>
-      <Row id="agentName" icon={<TypeIcon />} title={words.name} hint={words.nameHint}>
+      <Row id="agentName" title={words.name} hint={words.nameHint}>
         <SavedInput label="setting-agentName-title" value={agent.name} placeholder={words.namePlaceholder} maxLength={30} onSave={rename} />
       </Row>
       {accountKind(base) === 'key'
         ? (
-          <Row id="agentKey" icon={<KeyIcon />} title={words.account.key} hint={words.account.keyHint}>
+          <Row id="agentKey" title={words.account.key} hint={words.account.keyHint}>
             <SavedInput label="setting-agentKey-title" value="" secret placeholder={ready ? words.account.keyKept : ''} maxLength={500} onSave={(key) => { if (key.trim()) useSessions.getState().send({ t: 'agentAccountKey', cli: agent.id, key: key.trim() }); }} />
           </Row>
         )
-        : !ready && signIn && <Row id="agentSignIn" wide icon={<TerminalIcon />} title={words.signIn} hint={words.account.run}><Copyable text={signIn} /></Row>}
+        : !ready && signIn && <Row id="agentSignIn" wide title={words.signIn} hint={words.account.run}><Copyable text={signIn} /></Row>}
     </>
   );
 }
@@ -182,7 +184,6 @@ function AgentSheet({ cli, isDefault, onClose }: { cli: WorkerCli; isDefault: bo
   const store = useSessions.getState;
   const added = addedAgent(preferences, cli);
   const base = accountBase(cli);
-  const [sure, setSure] = useState(false);
   const chosen = agentModel(cli, preferences);
   const models = details?.models ?? [];
   const limits = status === 'ready' ? details?.limits ?? [] : [];
@@ -197,13 +198,13 @@ function AgentSheet({ cli, isDefault, onClose }: { cli: WorkerCli; isDefault: bo
           </div>
         )}
         {status === 'ready' && limits.length === 0 && <p className="cp-muted cp-accounts__note">{tellsUsage(cli) ? t.common.accounts.noUsage : words.noUsage(name)}</p>}
-        <div className="cp-prefs__card">
+        <div className="cp-rows">
           {added && base && <AccountFields agent={added} base={base} ready={status === 'ready'} signIn={details?.signIn} />}
           {added?.command !== undefined && <CommandFields agent={added} command={added.command} />}
-          <Row id="sheet-on" icon={<PowerIcon />} title={words.use(name)} hint={words.useHint}>
+          <Row id="sheet-on" title={words.use(name)} hint={words.useHint}>
             <Switch checked={agentOn(cli, preferences)} label={words.use(name)} onChange={(on) => store().setPreferences(agentChange(cli, preferences, { on }))} />
           </Row>
-          <Row id="sheet-model" icon={<SparklesIcon />} title={words.model} hint={words.modelHint}>
+          <Row id="sheet-model" title={words.model} hint={words.modelHint}>
             {models.length ? (
               <select aria-labelledby="setting-sheet-model-title" value={chosen} onChange={(event) => setModel(event.target.value)}>
                 <option value="">{words.modelPlaceholder}</option>
@@ -215,8 +216,8 @@ function AgentSheet({ cli, isDefault, onClose }: { cli: WorkerCli; isDefault: bo
         </div>
         {!base && <p className="cp-muted">{words.claudeOnly}</p>}
         <div className="cp-form__actions">
-          {added?.command !== undefined && <button type="button" className="cp-button" data-variant="danger" onClick={() => { store().setPreferences(withoutAgent(preferences, cli)); onClose(); }}><RemoveIcon />{words.removeCustom}</button>}
-          {base && <button type="button" className="cp-button" data-variant="danger" onClick={() => { if (!sure) { setSure(true); return; } if (store().send({ t: 'removeAgentAccount', cli })) onClose(); }}><RemoveIcon />{sure ? words.account.removeSure : words.account.remove}</button>}
+          {added?.command !== undefined && <SureButton label={words.removeCustom} ask={{ title: t.common.sure.remove(name), said: t.common.sure.agent, yes: t.common.sure.removeYes, act: () => { store().setPreferences(withoutAgent(preferences, cli)); onClose(); } }} />}
+          {base && <SureButton label={words.account.remove} ask={{ title: t.common.sure.remove(name), said: t.common.sure.account, yes: t.common.sure.removeYes, act: () => { if (store().send({ t: 'removeAgentAccount', cli })) onClose(); } }} />}
           {status === 'ready' && !isDefault && <button type="button" className="cp-button" onClick={() => store().setPreferences({ defaultProvider: cli })}><StarIcon />{t.common.accounts.makeDefault}</button>}
           {(needsNode || (base && status !== 'ready')) && <RecheckButton />}
           <button type="button" className="cp-button" data-variant="primary" data-autofocus onClick={onClose}>{words.done}</button>
@@ -247,10 +248,10 @@ function CommandFields({ agent, command }: { agent: AddedAgent; command: string 
   };
   return (
     <>
-      <Row id="agentName" icon={<TypeIcon />} title={words.name} hint={words.nameHint}>
+      <Row id="agentName" title={words.name} hint={words.nameHint}>
         <SavedInput label="setting-agentName-title" value={agent.name} placeholder={words.namePlaceholder} maxLength={30} onSave={(name) => save({ name })} />
       </Row>
-      <Row id="agentCommand" wide icon={<TerminalIcon />} title={words.command} hint={words.commandHint}>
+      <Row id="agentCommand" wide title={words.command} hint={words.commandHint}>
         <SavedInput label="setting-agentCommand-title" mono value={command} placeholder={words.commandPlaceholder} maxLength={1000} onSave={(line) => { if (line.trim()) save({ command: line }); }} />
       </Row>
     </>
@@ -264,7 +265,7 @@ export function AgentLimitRow() {
   const words = t.common.accounts.agents;
   if (!agentClis(preferences).some((cli) => status[cli] === 'ready')) return null;
   return (
-    <Row id="providerFallback" icon={<PauseIcon />} title={words.atLimit} hint={words.atLimitHint}>
+    <Row id="providerFallback" title={words.atLimit} hint={words.atLimitHint}>
       <Switch checked={preferences.providerFallback} label={words.atLimit} onChange={(providerFallback) => useSessions.getState().setPreferences({ providerFallback })} />
     </Row>
   );
@@ -302,7 +303,7 @@ export function ImageAgentRows() {
   const others = agentClis(preferences).filter((cli) => !IMAGE_AGENTS.some((each) => each === cli) && workerStatus[cli]).map((cli) => agentName(cli, preferences));
   return (
     <>
-        <Row id="imageAgent" icon={<ImageIcon />} title={words.who} hint={words.whoHint}>
+        <Row id="imageAgent" title={words.who} hint={words.whoHint}>
           <div className="cp-account" data-field ref={box}>
             <button type="button" className="cp-account__trigger" aria-expanded={open} aria-haspopup="menu" aria-label={`${words.who}: ${chosenName}`} onClick={() => setOpen(!open)}>
               {chosen === 'auto' || chosen === 'off' ? <span className="cp-account__badge" data-inherit aria-hidden="true">{chosen === 'off' ? <OffIcon /> : <ImageIcon />}</span> : <AgentBadge cli={chosen} missing={false} />}
@@ -344,7 +345,7 @@ export function ImageAgentRows() {
           </div>
         </Row>
         {chosen !== 'auto' && chosen !== 'off' && (
-          <Row id="imageRelay" icon={<RefreshIcon />} title={words.relay} hint={words.relayHint}>
+          <Row id="imageRelay" title={words.relay} hint={words.relayHint}>
             <Switch checked={preferences.imageRelay} label={words.relay} onChange={(checked) => store().setPreferences({ imageRelay: checked })} />
           </Row>
         )}

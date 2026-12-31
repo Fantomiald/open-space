@@ -17,13 +17,14 @@ use super::{asked, asked_mut, decide, give, held, key, lens_of, on, session, wor
 use crate::kit::{Button, Dialog, Tone, icon_button, ring};
 use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::screens::shared::marks::can;
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
 const MONO: TextStyle = TextStyle::new(sizes::TEXT_XS, sizes::REGULAR).lh(sizes::TEXT_XS * sizes::LEADING).mono();
 const SCOPES: [PasteScope; 3] = [PasteScope::Session, PasteScope::Project, PasteScope::All];
 /// As tall as a field of the card.
-const TALL: f32 = 36.0;
+const TALL: f32 = sizes::HEIGHT;
 /// Where the window of keys keeps its rows.
 const WINDOW: &str = "session-keys";
 
@@ -216,8 +217,8 @@ fn drawn(app: &Snowkite, place: &str, rows: &KeyRows, submit: Option<Submit>, fi
     let lines = rows.rows.iter().enumerate().map(|(at, _)| line(place, rows, at, submit.as_ref(), first && at == 0, narrow, theme));
     let add = rows.more.then(|| {
         let place = place.to_owned();
-        let add = Button::new(format!("{place}-add"), rows.add_label.clone().unwrap_or(said.add_row.to_owned())).tone(Tone::Quiet).icon(icons::plus());
-        row().ml(-4.0).child(add.on_press(move |app: &mut Snowkite, _: &mut Tx| rows_mut(app, &place).rows.push(Row::new(""))).build(theme))
+        let add = Button::new(format!("{place}-add"), rows.add_label.clone().unwrap_or(said.add_row.to_owned())).tone(Tone::Quiet).icon(icons::plus()).flush();
+        row().child(add.on_press(move |app: &mut Snowkite, _: &mut Tx| rows_mut(app, &place).rows.push(Row::new(""))).build(theme))
     });
     col().key(place.to_owned()).w_full().gap(sizes::SPACE_2).children(lines.collect::<Vec<_>>()).children(add)
 }
@@ -255,8 +256,8 @@ fn line(place: &str, rows: &KeyRows, at: usize, submit: Option<&Submit>, first: 
         let input = if first { input.autofocus() } else { input };
         let lit = if wrong { c.error } else { c.accent };
         let edge = if wrong { c.error } else { c.line };
-        let body = row().role("textbox").w_full().h(TALL).px(sizes::SPACE_3).items_center().radius(sizes::RADIUS_MD).fill(c.field).border(1.0, edge);
-        body.focus_within_ring(1.0, -1.0, lit.alpha(0.6)).child(input.grow(1.0).min_w(0.0))
+        let body = row().role("textbox").w_full().h(TALL).px(10.0).items_center().radius(sizes::RADIUS_MD).fill(c.field).border(1.0, edge);
+        crate::kit::field_focus(body, lit).child(input.grow(1.0).min_w(0.0))
     };
     let eye = {
         let place = place.to_owned();
@@ -266,8 +267,7 @@ fn line(place: &str, rows: &KeyRows, at: usize, submit: Option<&Submit>, first: 
 
     let name = if fixed {
         let name = text(written.to_owned()).key("name").font(MONO).color(c.text_secondary).truncate().shrink();
-        let name =
-            row().h(TALL).px(sizes::SPACE_3).items_center().radius(sizes::RADIUS_SM).fill(c.tint_1).child(name).help_when_descendant_truncated("name", written.to_owned(), None);
+        let name = row().h(TALL).px(10.0).items_center().radius(sizes::RADIUS_MD).fill(c.tint_1).child(name).help_when_descendant_truncated("name", written.to_owned(), None);
         if narrow { name.w_full() } else { name.shrink().max_w(288.0) }
     } else {
         let name = boxed(input("name", false).label(said.name).placeholder(said.name_placeholder, c.text_faint), wrong, first && written.is_empty());
@@ -292,13 +292,13 @@ fn line(place: &str, rows: &KeyRows, at: usize, submit: Option<&Submit>, first: 
             row()
                 .w_full()
                 .h(TALL)
-                .pl(sizes::SPACE_3)
-                .pr(6.0)
+                .pl(10.0)
+                .pr(2.0)
                 .gap(sizes::SPACE_2)
                 .items_center()
-                .radius(sizes::RADIUS_SM)
-                .fill(c.canvas)
-                .border(1.0, c.border)
+                .radius(sizes::RADIUS_MD)
+                .fill(c.field)
+                .border(1.0, c.line)
                 .child(shown)
                 .child(clear.build(theme))
         }
@@ -311,7 +311,7 @@ fn line(place: &str, rows: &KeyRows, at: usize, submit: Option<&Submit>, first: 
                 said.value_placeholder
             };
             let value = boxed(input("value", true).label(value_name).placeholder(placeholder, c.text_faint), false, first && !written.is_empty());
-            if eye.is_some() { value.pr(6.0).children(eye) } else { value }
+            if eye.is_some() { value.pr(2.0).children(eye) } else { value }
         }
     };
     let remove = (!fixed && (rows.rows.len() > 1 || kept)).then(|| {
@@ -322,7 +322,7 @@ fn line(place: &str, rows: &KeyRows, at: usize, submit: Option<&Submit>, first: 
                 rows.remove(at);
             }
         };
-        icon_button(format!("{base}-remove"), said.remove_row, icons::remove()).small().on_press(remove).build(theme)
+        icon_button(format!("{base}-remove"), said.remove_row, icons::remove()).on_press(remove).build(theme)
     });
     let rest = row()
         .gap(sizes::SPACE_2)
@@ -401,7 +401,7 @@ fn scope(place: &str, rows: &KeyRows, at: usize, theme: &Theme) -> Option<El> {
     let written = rows.rows[at].name().to_owned();
     let chosen = scopes.get(&written).cloned().unwrap_or(PasteScope::Session);
     let name = (said.keep_for)(if written.is_empty() { said.name } else { &written });
-    let face = row().h(TALL).pl(sizes::SPACE_3).pr(sizes::SPACE_3).gap(6.0).items_center().radius(TALL / 2.0).fill(c.field).hover_fill(c.tint_2).border(1.0, c.line);
+    let face = row().h(TALL).pl(10.0).pr(8.0).gap(6.0).items_center().radius(sizes::RADIUS_MD).fill(c.field).hover_fill(c.tint_2).border(1.0, c.line);
     let face = face.child(text(scope_words(&chosen)).font(sizes::BODY).color(c.text).a11y_hidden()).child(icons::sized(icons::chevron_down(), sizes::ICON_XS).color(c.text_muted));
     let face = ring(face, theme).cursor(rune::Cursor::Pointer).role("button").focusable(true).label(name.clone()).description(scope_words(&chosen)).has_popup(rune::HasPopup::Menu);
     let face = face.help((said.scopes_hint)(folder_name(project)));
@@ -459,7 +459,7 @@ fn stored_chips(app: &Snowkite, stored: &[StoredOffer], leaving: Option<(&str, &
             .pr(if toggle.is_some() { sizes::SPACE_1 } else { sizes::SPACE_3 })
             .gap(sizes::SPACE_2)
             .items_center()
-            .radius(sizes::HEIGHT / 2.0);
+            .radius(sizes::RADIUS_MD);
         let chip = if off { chip.border(1.0, c.border) } else { chip.fill(c.reply_soft).border(1.0, c.reply) };
         let shown = written(name.clone(), MONO, c.text).truncate().shrink().help(name.clone());
         chip.role("listitem").child(shown).child(written(kept, sizes::SMALL, c.text_muted)).children(toggle)
@@ -677,8 +677,14 @@ pub(super) fn dialog(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let rows = KeyRows::get(app, WINDOW)?;
     let submit: Submit = Rc::new(add);
     let form = drawn(app, WINDOW, rows, Some(submit), true, cx);
-    let everything = (given.len() + inherited.len() > 1)
-        .then(|| Button::new("session-keys-forget-all", said.forget_all).tone(Tone::Danger).on_press(|app: &mut Snowkite, tx: &mut Tx| forget(app, None, tx)).build(theme));
+    let everything = (given.len() + inherited.len() > 1).then(|| {
+        sure::button(
+            Button::new("session-keys-forget-all", said.forget_all),
+            Ask::new(t().common.sure.keys, t().common.sure.keys_yes).said(t().common.sure.keys_text),
+            |app, tx| forget(app, None, tx),
+            theme,
+        )
+    });
     let close = Button::new("session-keys-leave", said.close).on_press(close_dialog).build(theme);
     let give = Button::new("session-keys-give", said.add).tone(Tone::Primary).disabled(!rows.valid()).on_press(add).build(theme);
     let name = display_name(&session.name, session.title.as_deref());

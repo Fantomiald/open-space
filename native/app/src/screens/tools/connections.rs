@@ -7,10 +7,10 @@ use snowkite_core::rules::tools::{MAX_LABEL, NO_CONNECTION, choose_connection, c
 
 use super::panel::{full, section, starts};
 use super::read::{Page, preferences};
-use super::view::{stated, waiting};
+use super::view::stated;
 use super::{connect, keep, tell, words};
 use crate::icons::tools::tool_mark;
-use crate::kit::shown::copy_button;
+use crate::kit::shown::{copy_button, waiting};
 use crate::kit::{Button, Field, Opt, Tone, icon_button, select, switch};
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
@@ -47,8 +47,8 @@ fn shown_label(connection: &ToolConnection, at: usize) -> String {
     if connection.label.is_empty() { (words().panel.unnamed)((at + 1) as f64) } else { connection.label.clone() }
 }
 
-/// `name`: the tool's.
-pub fn connections(page: &Page, tool: &ConnectedTool, name: &str, layer: &mut Vec<El>) -> Vec<El> {
+/// What there is to do first, then the lists. `name`: the tool's.
+pub fn connections(page: &Page, tool: &ConnectedTool, name: &str, layer: &mut Vec<El>) -> (Vec<El>, Vec<El>) {
     let said = &words().panel;
     let only = <&[_; 1]>::try_from(&tool.connections[..]).ok().map(|[only]| only);
     let signs_in = tool.connections.iter().any(|one| one.waiting.is_some());
@@ -58,29 +58,29 @@ pub fn connections(page: &Page, tool: &ConnectedTool, name: &str, layer: &mut Ve
         };
         row().key("another").child(Button::new("panel-another", said.another).icon(icons::plus()).on_press(add).build(page.theme))
     });
-    let mut all = vec![];
+    let (mut first, mut lists) = (vec![], vec![]);
     match only {
         Some(only) => {
             if only.waiting.is_some() || !matches!(only.status, ToolStatus::Connected | ToolStatus::Checking) {
-                all.push(starts(sign_in(page, only, name)));
+                first.push(starts(sign_in(page, only, name)));
             }
         }
         None => {
             let rows = tool.connections.iter().enumerate().map(|(at, each)| connection(page, tool, each, name, at));
             let list = col().key("list").w_full().gap(2.0).role("list").label(said.connections).children(rows);
-            all.push(section("panel-connections", said.connections, [list].into_iter().chain(another.take()), page.theme));
+            lists.push(section("panel-connections", said.connections, [list].into_iter().chain(another.take()), page.theme));
         }
     }
     if let Some(way) = only.and_then(|only| only.way.as_ref()) {
-        all.push(note(Some(icons::guard()), if *way == ConnectionWay::Key { said.own_key } else { said.own_command }, page.theme));
+        first.push(note(Some(icons::guard()), if *way == ConnectionWay::Key { said.own_key } else { said.own_command }, page.theme));
     }
     if only.is_none_or(|only| only.status == ToolStatus::Connected) {
         let title = if only.is_some() { said.used_by } else { said.who_opens };
         let rows: Vec<El> = (0..page.runners.len()).map(|at| runner(page, tool, only.is_some(), name, at, layer)).collect();
         let list = col().key("list").w_full().gap(2.0).role("list").label(title).children(rows);
-        all.push(section("panel-uses", title, [list, note(None, said.later, page.theme)].into_iter().chain(another), page.theme));
+        lists.push(section("panel-uses", title, [list, note(None, said.later, page.theme)].into_iter().chain(another), page.theme));
     }
-    all
+    (first, lists)
 }
 
 /// An account or an agent, and what it uses: on or off with one connection, else which one.
@@ -141,7 +141,7 @@ fn sign_in(page: &Page, connection: &ToolConnection, name: &str) -> Vec<El> {
     };
     if connection.waiting.is_some() {
         let wait = Button::new("panel-connect", said.waiting).tone(Tone::Primary).busy(true);
-        let cancel = Button::new("panel-cancel", said.cancel).tone(Tone::Quiet).on_press(does(ConnectionDo::Cancel));
+        let cancel = Button::new("panel-cancel", said.cancel).on_press(does(ConnectionDo::Cancel));
         return [full(wait, page.theme), full(cancel, page.theme)].into_iter().chain(link(page, connection, false)).collect();
     }
     match connection.status {

@@ -10,8 +10,10 @@ import { tagHue } from '../design/tag-colors.ts';
 import { t } from '../i18n/index.ts';
 import { homeRelative } from '../lib/format.ts';
 import { useSessions } from '../state/sessions.ts';
-import { ChevronUpIcon, CloseIcon, FolderIcon, HandIcon, InboxIcon, PencilIcon, PlusIcon, PullRequestIcon, RemoveIcon, SearchIcon, TypeIcon } from './Icons.tsx';
+import { ChevronUpIcon, FolderIcon, HandIcon, InboxIcon, PencilIcon, PlusIcon, PullRequestIcon, RemoveIcon, SearchIcon, TypeIcon } from './Icons.tsx';
 import { Switch } from './Switch.tsx';
+import { CreateButton, GroupAction } from './Group.tsx';
+import { SureButton } from './Sure.tsx';
 
 type Draft = Pick<TagRule, 'when' | 'actions'>;
 type Editing = { at: 'new' } | { at: 'rule' | 'row'; id: string };
@@ -89,11 +91,6 @@ function Sentence({ rule }: { rule: Draft }) {
         key={`${index}${action.kind}`}>{index > 0 && <span className="cp-rules__plus">+</span>}<Action action={action} /></Fragment>)}
     </>
   );
-}
-
-function DeleteButton({ asking, onAsk, onConfirm, label }: { asking: boolean; onAsk: () => void; onConfirm: () => void; label: string }) {
-  if (asking) return <button type="button" className="cp-button" data-variant="danger" data-size="small" onClick={onConfirm}><RemoveIcon />{t.settings.rules.confirm}</button>;
-  return <button type="button" className="cp-icon-button cp-rules__danger" data-size="small" aria-label={label} title={label} onClick={onAsk}><RemoveIcon /></button>;
 }
 
 function RepoPicker({ value, onChange, subjects }: { value: string[]; onChange: (repos: string[]) => void; subjects: readonly SessionInfo[] }) {
@@ -187,7 +184,7 @@ function ConditionEditor({ condition, onChange, onRemove, subjects }: { conditio
             </select>
           )}
         </div>
-        {onRemove && <button type="button" className="cp-icon-button cp-rules__remove" data-size="small" aria-label={words.removeCondition} title={words.removeCondition} onClick={onRemove}><CloseIcon /></button>}
+        {onRemove && <button type="button" className="cp-icon-button cp-rules__remove" data-size="small" aria-label={words.removeCondition} title={words.removeCondition} onClick={onRemove}><RemoveIcon /></button>}
       </div>
       {condition.kind === 'text' && (
         <div className="cp-rules__fields">
@@ -231,7 +228,7 @@ function ActionEditor({ action, onChange, onRemove, tags, sections }: { action: 
           <option value={NEW}>{action.kind === 'section' ? words.newSection : words.newTag}</option>
         </select>
       )}
-      {onRemove ? <button type="button" className="cp-icon-button cp-rules__remove" data-size="small" aria-label={words.removeAction} title={words.removeAction} onClick={onRemove}><CloseIcon /></button> : <span />}
+      {onRemove ? <button type="button" className="cp-icon-button cp-rules__remove" data-size="small" aria-label={words.removeAction} title={words.removeAction} onClick={onRemove}><RemoveIcon /></button> : <span />}
     </div>
   );
 }
@@ -369,11 +366,10 @@ export function TagRules({ value, savedTags, onChange }: { value: Rules; savedTa
   const [templateOpen, setTemplateOpen] = useState(false);
   const [templateScope, setTemplateScope] = useState<string[]>([]);
   const [templateSections, setTemplateSections] = useState(true);
-  const [asking, setAsking] = useState<string | null>(null);
   const tags = [...new Set([...savedTags.map((tag) => tag.name), ...(value.status?.rows ?? []).flatMap((row) => row.actions.filter((action) => action.kind !== 'section').map((action) => action.value))])];
   const sections = (listSections?.sections ?? []).map((section) => section.name);
 
-  const open = (next: Editing, draft: Draft) => { setEditing(next); setInitial(draft); setAsking(null); setTemplateOpen(false); };
+  const open = (next: Editing, draft: Draft) => { setEditing(next); setInitial(draft); setTemplateOpen(false); };
   const close = () => { setEditing(null); setInitial(null); };
 
   useEffect(() => {
@@ -388,7 +384,6 @@ export function TagRules({ value, savedTags, onChange }: { value: Rules; savedTa
     const actions: RuleAction[] = kept.length ? kept.map((tag) => ({ kind: 'add', value: tag })) : [{ kind: 'add', value: '' }];
     setEditing({ at: 'new' });
     setInitial({ when: when.length ? when : [blankCondition('repo')], actions });
-    setAsking(null);
     setTemplateOpen(false);
   }, [ruleDraft, value.status]);
 
@@ -458,7 +453,7 @@ export function TagRules({ value, savedTags, onChange }: { value: Rules; savedTa
         <>
           <div className="cp-rules__subhead">{words.oneOf}</div>
           <div className="cp-rules__group">
-            <div className="cp-rules__group-head" data-asking={asking === 'status' || undefined}>
+            <div className="cp-rules__group-head">
               <Switch checked={status.on} label={words.toggleGroup} onChange={(on) => save({ ...value, status: { ...status, on } })} />
               <div className="cp-rules__group-title">
                 <strong>{words.templates.status.title}</strong>
@@ -466,7 +461,7 @@ export function TagRules({ value, savedTags, onChange }: { value: Rules; savedTa
                 <ScopeSelect value={status.repos} onChange={(repos) => save({ ...value, status: { ...status, repos } })} subjects={subjects} />
               </div>
               <span className="cp-rules__row-actions">
-                <DeleteButton asking={asking === 'status'} label={words.removeGroup} onAsk={() => setAsking('status')} onConfirm={() => { setAsking(null); save({ rules: value.rules }); }} />
+                <SureButton bare small label={words.removeGroup} ask={{ title: t.common.sure.group, said: t.common.sure.groupText, yes: t.common.sure.deleteYes, act: () => save({ rules: value.rules }) }} />
               </span>
             </div>
             {status.rows.map((row, index) => (editing?.at === 'row' && editing.id === row.id ? <Fragment key={row.id}>{editor(words.titles.row, words.save)}</Fragment> : (
@@ -486,23 +481,24 @@ export function TagRules({ value, savedTags, onChange }: { value: Rules; savedTa
         </>
       )}
 
-      <div className="cp-rules__subhead">{words.yours}</div>
+      <GroupAction>
+        <CreateButton label={words.newRule} disabled={full} pressed={editing?.at === 'new'} onClick={() => open({ at: 'new' }, { when: [blankCondition('repo')], actions: [{ kind: 'section', value: '' }] })} />
+      </GroupAction>
+      {(value.rules.length > 0 || editing?.at === 'new') && <div className="cp-rules__subhead">{words.yours}</div>}
+      {editing?.at === 'new' && editor(words.titles.new, words.create)}
       {value.rules.map((rule, index) => (editing?.at === 'rule' && editing.id === rule.id ? <Fragment key={rule.id}>{editor(words.titles.rule, words.save)}</Fragment> : (
-        <div key={rule.id} className="cp-rules__row" data-off={!rule.on || undefined} data-asking={asking === rule.id || undefined}>
+        <div key={rule.id} className="cp-rules__row" data-off={!rule.on || undefined}>
           <Switch checked={rule.on} label={words.toggle} onChange={(on) => save({ ...value, rules: value.rules.map((each) => (each.id === rule.id ? { ...each, on } : each)) })} />
           <button type="button" className="cp-rules__sentence" onClick={() => open({ at: 'rule', id: rule.id }, copy(rule))}><Sentence rule={rule} /></button>
           <span className="cp-rules__hits">{words.hits(rule.on ? hits(rule) : 0)}</span>
           <span className="cp-rules__row-actions">
             {index > 0 && <button type="button" className="cp-icon-button" data-size="small" aria-label={words.up} title={words.up} onClick={() => save({ ...value, rules: [...value.rules.slice(0, index - 1), rule, value.rules[index - 1], ...value.rules.slice(index + 1)] })}><ChevronUpIcon /></button>}
             <button type="button" className="cp-icon-button" data-size="small" aria-label={words.edit} title={words.edit} onClick={() => open({ at: 'rule', id: rule.id }, copy(rule))}><PencilIcon /></button>
-            <DeleteButton asking={asking === rule.id} label={words.remove} onAsk={() => setAsking(rule.id)} onConfirm={() => { setAsking(null); save({ ...value, rules: value.rules.filter((each) => each.id !== rule.id) }); }} />
+            <SureButton bare small label={words.remove} ask={{ title: t.common.sure.rule, yes: t.common.sure.deleteYes, act: () => save({ ...value, rules: value.rules.filter((each) => each.id !== rule.id) }) }} />
           </span>
         </div>
       )))}
-      {editing?.at === 'new' ? editor(words.titles.new, words.create) : (
-        <button type="button" className="cp-rules__new" disabled={full} onClick={() => open({ at: 'new' }, { when: [blankCondition('repo')], actions: [{ kind: 'section', value: '' }] })}><PlusIcon />{words.newRule}</button>
-      )}
-      <p className="cp-rules__note">{words.order}</p>
+      {value.rules.length > 1 && <p className="cp-rules__note">{words.order}</p>}
       <p className="cp-rules__tip"><HandIcon /><span>{words.tip.before}<b>⋯</b>{words.tip.next}<b>{words.tip.action}</b>{words.tip.after}</span></p>
     </div>
   );

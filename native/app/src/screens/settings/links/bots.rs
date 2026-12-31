@@ -11,15 +11,16 @@ use snowkite_core::rules::js;
 use snowkite_core::rules::messengers::{MESSENGER_KINDS, is_slack_app_token, is_token, messenger_name, slack_app_address};
 use snowkite_core::words::t;
 
-use super::link::{CODE, NARROW, choice, done, steps, waits};
+use super::link::{CODE, NARROW, done, steps, waits};
 use super::look::{Look, copyable, name_field};
 use super::send;
-use super::tiles::{Light, Tile, list, lit, removal};
+use super::tiles::{Light, Tile, list, removal};
 use crate::icons::marks::{ChatApp, chat_app};
 use crate::kit::qr::qr_code;
-use crate::kit::{Button, Dialog, Field, Opt, Tone, icon_button, over, select, switch};
+use crate::kit::sheet::{way, ways};
+use crate::kit::{Button, Create, Dialog, Field, Opt, Tone, icon_button, over, select, switch};
 use crate::screens::menus::{Item, MenuItems, menu_under};
-use crate::screens::settings::main::look::Row;
+use crate::screens::settings::main::look::{Around, GROUP, Row};
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
@@ -360,21 +361,20 @@ pub fn panel(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let look = Look::new(app, "links-bots", cx);
     let words = &t().automata.connections;
     let bots = bots(app);
-    let room = cx.layout_size("links-bots").map_or(0.0, |[width, _]| width) - 2.0 * look.side();
-    let add = (!bots.is_empty() && bots.len() < MAX_BOTS).then(|| Button::new("bots-add", words.add).icon(icons::plus()).on_press(add).build(look.theme));
+    let room = cx.layout_size("links-bots").map_or(0.0, |[width, _]| width);
+    let add = (!bots.is_empty() && bots.len() < MAX_BOTS).then(|| Create::new("bots-add", words.add).on_press(add, look.theme));
     let mine = match bots {
-        [] => invitation(room, look),
+        [] => invitation(look),
         _ => list("bots-list", words.title, bots.iter().map(|bot| tile(bot, look.theme)).collect(), room, look),
     };
-    let body = col().key("links-bots").w_full().role("group").label(words.title).child(look.title(words.title, true, add).key("group-bots"));
-    body.child(mine)
+    look.group("bots", words.title, Around { action: add, ..Around::default() }, mine).key("links-bots")
 }
 
 /// None yet: what one does, beside a phone that shows it.
-fn invitation(room: f32, look: Look) -> El {
+fn invitation(look: Look) -> El {
     let words = &t().automata.connections;
     let c = &look.theme.colors;
-    let title = text(words.invite_title).font(TextStyle::new(sizes::TEXT_LG, sizes::SEMIBOLD).lh(sizes::TEXT_LG * 1.3)).color(c.text).wrap();
+    let title = text(words.invite_title).font(GROUP).color(c.text).wrap();
     let intro = text(words.intro).font(sizes::BODY.lh(sizes::TEXT_SM * 1.5)).color(c.text_muted).wrap().max_w(384.0);
     let links = MESSENGER_KINDS.map(|kind| {
         let button = Button::new(format!("bots-link-{}", kind.as_str()), messenger_name(&kind)).icon(chat_app(ChatApp::of(&kind), sizes::ICON_SM));
@@ -382,17 +382,17 @@ fn invitation(room: f32, look: Look) -> El {
     });
     let said = col().padding(24.0).gap(8.0).items_start().justify_center().child(title).child(intro);
     let said = said.child(row().w_full().flex_wrap().pt(10.0).gap(8.0).children(links));
-    let stage = col().items_center().justify_end().clip_rounded(0.0).child(chat(ChatApp::Telegram, false, look.theme));
+    let stage = col().items_center().justify_end().clip_rounded(0.0).fill(c.tint_1).child(chat(ChatApp::Telegram, false, look.theme));
     let line = || el().fill(c.tint_2);
     let card = if look.phone { col() } else { row().min_h(240.0).items_stretch() };
-    let card = card.key("bots-invite").w_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.node).border(1.0, c.tint_3);
+    let card = card.key("bots-invite").w_full();
     let card = if look.phone {
-        card.child(said.w_full()).child(line().w_full().h(1.0)).child(lit(stage.w_full().h(208.0), [room, 208.0], look.theme))
+        card.child(said.w_full()).child(line().w_full().h(1.0)).child(stage.w_full().h(208.0))
     } else {
         let half = |side: El| side.grow(1.0).flex_basis(0.0).min_w(0.0);
-        card.child(half(col().justify_center().child(said))).child(line().w(1.0)).child(lit(half(stage), [room / 2.0, 240.0], look.theme))
+        card.child(half(col().justify_center().child(said))).child(line().w(1.0)).child(half(stage))
     };
-    row().w_full().pt(12.0).px(look.side()).child(card)
+    look.card([card])
 }
 
 /// A phone where a bot asks for a permission; `small`: on a tile.
@@ -404,7 +404,7 @@ fn chat(brand: ChatApp, small: bool, theme: &Theme) -> El {
     let strong = TextStyle { weight: sizes::MEDIUM, ..font };
     let within = [corner - 4.0, corner - 4.0, 0.0, 0.0];
     let bar = if small { row().px(12.0).py(6.0) } else { row().px(14.0).pt(12.0).pb(10.0) };
-    let bar = bar.w_full().gap(8.0).items_center().corners(within).fill(c.head).child(chat_app(brand, 20.0).radius(10.0));
+    let bar = bar.w_full().gap(8.0).items_center().corners(within).child(chat_app(brand, 20.0).radius(10.0));
     let bar = bar.child(text("Snowkite").font(strong).color(c.text));
     let session = "api-refactor";
     let asks = rich(format!("{session} {}", words.asks), vec![Span::new(0, session.len()).weight(sizes::MEDIUM).color(c.text)]);
@@ -420,8 +420,7 @@ fn chat(brand: ChatApp, small: bool, theme: &Theme) -> El {
     let talk = col().w_full().px(12.0).pt(10.0).gap(6.0).items_start().child(asks).child(keys).children(answer);
     let screen = col().w_full().h_full().corners(within).clip_rounded(0.0).fill(c.work).child(bar).child(el().w_full().h(1.0).fill(c.tint_2)).child(talk);
     let ring = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: c.tint_4, inset: false };
-    let phone = col().size(width, height).px(4.0).pt(4.0).corners([corner, corner, 0.0, 0.0]).fill(c.floor).box_shadow(ring);
-    phone.box_shadow(Shadow { y: 10.0, blur: 24.0, spread: 0.0, color: c.shade_2, ..ring }).child(screen).a11y_hidden()
+    col().size(width, height).px(4.0).pt(4.0).corners([corner, corner, 0.0, 0.0]).fill(c.floor).box_shadow(ring).child(screen).a11y_hidden()
 }
 
 fn tile(bot: &Messenger, theme: &Theme) -> Tile {
@@ -438,7 +437,7 @@ fn tile(bot: &Messenger, theme: &Theme) -> Tile {
     let below = asks.map(|said| {
         let id = bot.id.clone();
         let link = move |app: &mut Snowkite, tx: &mut Tx| relink(app, &id, tx);
-        Button::new(format!("{key}-link"), said).small().on_press(link).build(theme).description(bot.name.clone())
+        Button::new(format!("{key}-link"), said).on_press(link).build(theme).description(bot.name.clone())
     });
     Tile {
         art: chat(ChatApp::of(&bot.kind), true, theme),
@@ -523,9 +522,9 @@ fn apps(look: Look, cx: &Cx<Snowkite>) -> El {
     let one = |kind: MessengerKind| {
         let mark = chat_app(ChatApp::of(&kind), 36.0).radius(sizes::RADIUS_MD);
         let (key, name, needs) = (format!("bots-pick-{}", kind.as_str()), messenger_name(&kind), service(&kind).needs);
-        choice(&key, mark, name, needs, false, look, move |app, tx| link_new(app, kind.clone(), tx))
+        way(&key, mark, name, needs, false, move |app: &mut Snowkite, tx: &mut Tx| link_new(app, kind.clone(), tx), look.theme)
     };
-    let body = col().key("bots-pick").mx(-8.0).gap(2.0).children(MESSENGER_KINDS.map(one));
+    let body = ways(MESSENGER_KINDS.map(one)).key("bots-pick");
     Dialog::new("bots-app", t().automata.connections.add).on_close(quit).child(body).build(look.theme, cx.window_size())
 }
 
@@ -565,11 +564,11 @@ fn linking(app: &Snowkite, look: Look, cx: &Cx<Snowkite>) -> El {
     }
 
     let first = vec![look.small(service.create_text).mt(-6.0), page("bot-father", service.open, made_at(kind)).build(look.theme)];
-    let field = Field::new("bot-token", service.token, &open.token).secret().placeholder(service.token_placeholder).disabled(open.checking).tall();
+    let field = Field::new("bot-token", service.token, &open.token).secret().placeholder(service.token_placeholder).disabled(open.checking);
     let field = field.on_edit(|app: &mut Snowkite| &mut app.links.open.bots.linking.token).on_submit(submit);
     let mut second = vec![field.on_change(|app: &mut Snowkite, _: &mut Tx| app.links.open.bots.linking.wrong = None).build(look.theme)];
     if *kind == MessengerKind::Slack {
-        let field = Field::new("bot-app-token", words.app_token, &open.app_token).secret().placeholder(words.app_token_placeholder).disabled(open.checking).tall();
+        let field = Field::new("bot-app-token", words.app_token, &open.app_token).secret().placeholder(words.app_token_placeholder).disabled(open.checking);
         let field = field.on_edit(|app: &mut Snowkite| &mut app.links.open.bots.linking.app_token).on_submit(submit);
         second.push(field.on_change(|app: &mut Snowkite, _: &mut Tx| app.links.open.bots.linking.wrong = None).build(look.theme));
     }
@@ -606,8 +605,8 @@ fn private_chat(app: &Snowkite, bot: &Messenger, look: Look) -> Vec<El> {
         return inside;
     };
     inside.push(look.small(if bot.kind == MessengerKind::Discord { words.discord_chat } else { words.slack_chat }));
-    let install = bot.install.as_ref().map(|install| page("bot-install", words.add_to_server, install.clone()).icon(icons::plus()).small().build(look.theme));
-    let open = page("bot-here", words.open_chat, chat.clone()).small().build(look.theme);
+    let install = bot.install.as_ref().map(|install| page("bot-install", words.add_to_server, install.clone()).icon(icons::plus()).build(look.theme));
+    let open = page("bot-here", words.open_chat, chat.clone()).build(look.theme);
     inside.push(row().w_full().flex_wrap().gap(8.0).children(install).child(open));
     inside.push(copyable(app, "bot-copy", &code.0, false));
     inside.push(waits(words.waiting_code, look));
@@ -633,10 +632,10 @@ fn phone(app: &Snowkite, bot: &Messenger, look: Look) -> Vec<El> {
             app.links.open.bots.linking.by_hand = true;
             tx.focus_when_shown("bot-copy", false);
         };
-        Button::new("bot-by-hand", words.by_hand).small().tone(Tone::Quiet).on_press(show).build(look.theme).ml(-8.0)
+        Button::new("bot-by-hand", words.by_hand).tone(Tone::Quiet).flush().on_press(show).build(look.theme)
     });
     let said = col().grow(1.0).min_w(0.0).gap(10.0).items_start().child(look.small(words.scan));
-    let said = said.child(page("bot-here", words.open_here, address.clone()).small().build(look.theme)).children(show);
+    let said = said.child(page("bot-here", words.open_here, address.clone()).build(look.theme)).children(show);
     let scan = if look.narrow { col().items_start() } else { row().items_center() };
     inside.push(scan.w_full().gap(20.0).children(qr_code(&address, words.qr_label, CODE, look.theme)).child(said));
     if let Some(code) = bot.link_code.as_ref().filter(|_| by_hand) {

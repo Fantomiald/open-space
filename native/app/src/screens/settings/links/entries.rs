@@ -150,7 +150,7 @@ pub fn rows(entries: &Entries, fixed: bool, of: Of, submit: fn(&mut Snowkite, &m
                     all.rows.retain(|row| row.id != id);
                 }
             };
-            icon_button(format!("entry-{id}-remove"), words.remove_row, icons::remove()).small().on_press(drop).build(look.theme)
+            icon_button(format!("entry-{id}-remove"), words.remove_row, icons::remove()).on_press(drop).build(look.theme)
         });
         let part = |share: f32, inside: El| row().grow(share).flex_basis(0.0).min_w(0.0).child(inside);
         row().key(format!("entry-{id}")).w_full().gap(8.0).items_center().child(part(2.0, name)).child(part(3.0, value)).children(remove)
@@ -167,7 +167,7 @@ pub fn rows(entries: &Entries, fixed: bool, of: Of, submit: fn(&mut Snowkite, &m
             }
         }
     };
-    body.child(Button::new("entry-more", words.add_row).icon(icons::plus()).tone(Tone::Quiet).on_press(more(of)).build(look.theme))
+    body.child(Button::new("entry-more", words.add_row).icon(icons::plus()).tone(Tone::Quiet).flush().on_press(more(of)).build(look.theme))
 }
 
 /// What a paste in a field does before the field has it.
@@ -188,7 +188,6 @@ fn boxed(field: TextField, eye: Option<El>, wrong: bool, paste: impl Fn(&mut Sno
     let lit = if wrong { c.error } else { c.accent };
     let input = field.build().on_input_paste(paste).color(c.text).no_focus_ring().grow(1.0).min_w(0.0);
     let body = row().w_full().h(sizes::HEIGHT).px(10.0).items_center().radius(sizes::RADIUS_MD).fill(c.field).border(1.0, if wrong { c.error } else { c.line }).child(input);
-    let body = body.focus_within_ring(1.0, -1.0, lit.alpha(0.6));
-    let body = if eye.is_some() { body.pr(6.0).children(eye) } else { body };
-    row().w_full().radius(sizes::RADIUS_MD).focus_within_ring(3.0, 0.0, lit.alpha(0.14)).child(body)
+    let body = crate::kit::field_focus(body, lit);
+    if eye.is_some() { body.pr(6.0).children(eye) } else { body }
 }

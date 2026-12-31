@@ -17,10 +17,9 @@ mod tests;
 mod tiles;
 pub use tiles::last_there;
 
-use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rune::{Cx, El, TextEdit, Tx};
+use rune::{Cx, El, Tx};
 use snowkite_core::help::format::Locale;
 use snowkite_core::protocol::{self, ClientMessage, DevicesState, ForgeStatus, Machine, Message};
 use snowkite_core::state::desk::SettingsSection;
@@ -33,16 +32,6 @@ use crate::{Place, Snowkite};
 
 /// How often the ages are written again, in milliseconds.
 const EVERY: f64 = 15_000.0;
-
-/// What a line shows in place of its buttons.
-#[derive(Clone, Copy, Default, PartialEq)]
-enum Mode {
-    #[default]
-    Show,
-    Rename,
-    /// before what cannot be undone
-    Ask,
-}
 
 /// A linked phone or computer, or a machine this computer drives, by its id.
 #[derive(Clone, PartialEq)]
@@ -59,18 +48,9 @@ enum Asked {
     RemoveAll,
 }
 
-/// A line of a list: a key.
-#[derive(Default)]
-struct Line {
-    mode: Mode,
-    name: TextEdit,
-}
-
 /// What is open and typed in the section shown.
 #[derive(Default)]
 struct Open {
-    /// by the id of what they are
-    lines: HashMap<String, Line>,
     devices: devices::Open,
     link: link::Open,
     bots: bots::Open,
@@ -113,28 +93,6 @@ fn locale() -> Locale {
 /// False when it could not leave: the user was told why, and what was typed stays.
 fn send(app: &mut Snowkite, message: &ClientMessage, tx: &mut Tx) -> bool {
     app.act(tx, |desk| desk.send(message))
-}
-
-fn line<'a>(app: &'a mut Snowkite, id: &str) -> &'a mut Line {
-    app.links.open.lines.entry(id.to_owned()).or_default()
-}
-
-fn mode(app: &Snowkite, id: &str) -> Mode {
-    app.links.open.lines.get(id).map_or(Mode::Show, |line| line.mode)
-}
-
-/// Puts a line in a mode: the keyboard goes to the field, or to the button that does nothing.
-fn put(app: &mut Snowkite, id: &str, mode: Mode, name: &str, tx: &mut Tx) {
-    let line = line(app, id);
-    line.mode = mode;
-    if mode == Mode::Rename {
-        line.name.replace_text(name);
-    }
-    match mode {
-        Mode::Rename => tx.focus_when_shown(format!("{id}-name"), false),
-        Mode::Ask => tx.focus_when_shown(format!("{id}-no"), false),
-        Mode::Show => {}
-    }
 }
 
 /// Whether this window is the one of a linked device, which manages no computer.
@@ -241,6 +199,10 @@ impl Place for Links {
 }
 
 /// The rows of one section, "devices" or "keys", or the groups of one: "bots", "access" and "forges".
+pub fn new_key_button(app: &Snowkite) -> Option<El> {
+    keys::new_button(app)
+}
+
 pub fn section(app: &Snowkite, which: &str, cx: &mut Cx<Snowkite>) -> El {
     match which {
         "devices" => devices::panel(app, cx),

@@ -19,7 +19,7 @@ use super::permission::padded;
 use super::{Asked, asked, asked_mut, decide, give, held, key, lens_of, now, on, words};
 use crate::Snowkite;
 use crate::kit::shown::kbd;
-use crate::kit::{Button, Tone, ring};
+use crate::kit::{Button, Tone, dot, ring};
 use crate::screens::composer::dictation;
 use crate::screens::shared::marks::session_pin;
 use crate::theme::{Theme, sizes};
@@ -240,11 +240,10 @@ pub(super) fn prompt(app: &Snowkite, session: &Session, prompt: &PermissionPromp
 /// The name of a question, with the dot of what waits for the user.
 fn topic(name: &str, theme: &Theme) -> El {
     let c = &theme.colors;
-    let halo = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 3.0, color: c.permission_soft, inset: false };
     row()
         .gap(sizes::SPACE_2)
         .items_center()
-        .child(el().size(7.0, 7.0).radius(3.5).fill(c.permission).box_shadow(halo))
+        .child(dot(c.permission))
         .child(text(name.to_owned()).font(TextStyle::new(sizes::TEXT_XS, sizes::SEMIBOLD)).color(c.permission).truncate().shrink())
 }
 
@@ -372,7 +371,7 @@ fn own(id: &str, request: &str, question: &Question, state: Option<&Asked>, them
         .radius(sizes::RADIUS_SM)
         .fill(c.shade_1)
         .border(1.0, c.tint_2);
-    let field = field.focus_within_ring(1.0, -1.0, c.accent.alpha(0.6)).child(input.grow(1.0).min_w(0.0));
+    let field = crate::kit::field_focus(field, c.accent).child(input.grow(1.0).min_w(0.0));
     choice_row(question.options.len() + 1, filled, theme).flex_wrap().py(2.0).child(field)
 }
 
