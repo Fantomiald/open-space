@@ -14,7 +14,7 @@ use super::setup::{self, Draft, Facts, List, STAGE, STEPS};
 use super::{cover, look};
 use crate::desktop::background;
 use crate::icons::{self, fibre::fibre, marks};
-use crate::kit::{Opt, over, select, switch};
+use crate::kit::{Opt, dot, over, select, switch};
 use crate::screens::accounts::agents;
 use crate::screens::accounts::agents::node_text;
 use crate::theme::{Theme, sizes};
@@ -111,7 +111,8 @@ pub fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
             app.onboarding.setup.catalog = false;
             tx.focus(STAGE, false);
         };
-        layer.push(kit::Dialog::new("setup-catalog", title).child(agents::catalog(app, cx)).on_close(close).build(&app.look.theme, (width, height)));
+        let (body, actions) = agents::catalog(app);
+        layer.push(kit::Dialog::new("setup-catalog", title).child(body).actions(actions).on_close(close).build(&app.look.theme, (width, height)));
     }
     let mut whole = whole.child(over(body, layer));
     if bar > 0.0 {
@@ -125,11 +126,11 @@ fn notices(app: &Snowkite, width: f32) -> Option<El> {
     let c = &app.look.theme.colors;
     let toasts = &app.state.desk.ui().toasts;
     let gone = app.state.store.gone().then_some(t().common.notices.stopped);
-    let line = |words: &str, dot: Color| {
+    let line = |words: &str, tone: Color| {
         let shadow = Shadow { x: 0.0, y: 16.0, blur: 40.0, spread: 0.0, color: c.shade_3, inset: false };
         let line = row().max_w(28.0 * REM).min_h(40.0).px(14.0).gap(8.0).items_center().radius(sizes::RADIUS_LG).fill(c.field).border(1.0, c.line).box_shadow(shadow);
         let words = text(words.to_owned()).font(sizes::SMALL).color(c.text).wrap_anywhere().min_w(0.0).shrink().a11y_hidden();
-        line.child(el().size(6.0, 6.0).radius(3.0).fill(dot).shrink_by(0.0)).child(words)
+        line.child(dot(tone)).child(words)
     };
     let standing = gone.filter(|gone| !toasts.iter().any(|toast| toast.text == *gone));
     let standing = standing.map(|gone| line(gone, c.error).key("setup-gone").role("status").label(gone).live_region(LiveRegion::Polite));
@@ -445,7 +446,7 @@ impl Draw<'_> {
         }
         body = body.child(content.a11y_hidden());
         if chosen {
-            let check = icons::sized(icons::check(), 11.0).color(c.accent_text);
+            let check = icons::sized(icons::check(), sizes::ICON_XS).color(c.accent_text);
             body = body.child(el().pin(None, Some(9.0), Some(9.0), None).size(18.0, 18.0).radius(9.0).fill(c.accent).center().child(check).a11y_hidden());
         }
         if busy && !hidden {
@@ -663,9 +664,7 @@ impl Draw<'_> {
         let on = self.facts.roots.iter().any(|root| root == folder);
         let home = self.facts.home == folder;
         let path = folder.to_owned();
-        let tile = el().size(18.0, 18.0).center().radius(5.0);
-        let tile = if on { tile.fill(c.accent).child(icons::sized(icons::check(), 12.0).color(c.accent_text)) } else { tile.border(1.5, c.tint_4) };
-        let tile = tile.cursor(Cursor::Pointer).focus_ring(2.0, 2.0, look::RING.color());
+        let tile = crate::kit::tick(on, false, self.theme).cursor(Cursor::Pointer).focus_ring(2.0, 2.0, look::RING.color());
         let toggled = path.clone();
         let check = headless::Button::new(tile.key(format!("setup-folder-{at}"))).label(folder).disabled(locked);
         let check = check.on_press(move |app: &mut Snowkite, tx: &mut Tx| setup::toggle_folder(app, &toggled, tx)).build().role("checkbox").checked(on);
@@ -772,7 +771,6 @@ impl Draw<'_> {
         let open = self.app.onboarding.setup.list == Some(List::Model);
         let agent = agent.to_owned();
         let list = select("setup-agent-model", words.model, options, Some(chosen), open)
-            .tall()
             .on_open(|app: &mut Snowkite, open, _: &mut Tx| app.onboarding.setup.list = open.then_some(List::Model))
             .on_choose(move |app: &mut Snowkite, id, tx: &mut Tx| {
                 setup::edit(app, tx, |draft| {

@@ -344,8 +344,8 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
       )}
     </div>
   );
-  // in tabs, what a session says of itself goes under the bar; only when it says something
-  const said = !inTabs || (several && (diff.files > 0 || (!team && agents.length > 0))) || tags.length > 0 || !!session.suggestedTag || !!session.untrusted || !!session.machine || chips.some(Boolean);
+  // in tabs, what a session says of itself is on the bar, under it in a narrow window; only when it says something
+  const said = tags.length > 0 || !!session.suggestedTag || !!session.untrusted || !!session.machine || chips.some(Boolean);
   return (
     <aside
       ref={panel} className="cp-detail" data-active={active} data-working={working} data-view={panelView} data-split={split || undefined} data-attention={attentionKind(session, seen) ?? undefined} aria-label={t.session.detail.label(displayName(session))} {...attachments.dropTarget}
@@ -361,28 +361,34 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
           <div className="cp-open-bar">
             <h2 className="cp-sr-only">{displayName(session)}</h2>
             {editing === 'name' ? field() : <OpenTabs sessionId={session.id} />}
-            {!said && tagEditor}
-            {!several && status}
+            {said ? (
+              <div className="cp-open-bar__said">
+                {untrusted}
+                <MachineBadge session={session} since={false} />
+                {tagEditor}
+                <ChipLine compact={several || narrowScreen}>{chips}</ChipLine>
+              </div>
+            ) : tagEditor}
+            {status}
             {controls}
           </div>
         )}
-        {said && <div className="cp-detail__title" data-under={inTabs || undefined}>
+        {!inTabs && <div className="cp-detail__title" data-crowded={(diff.files > 0 && (chips.some(Boolean) || (!team && agents.length > 0))) || undefined}>
           {!detached && (
             <button type="button" className="cp-icon-button cp-detail__back" aria-label={t.focus.back} onClick={hide}><ChevronLeftIcon /></button>
           )}
-          {inTabs ? null : editing === 'name' ? field() : (
+          {editing === 'name' ? field() : (
             <h2>
               <SessionPin session={session} label={stateLabel(session, attentionKind(session, seen))} />
               <span className="cp-detail__name" title={t.session.detail.renameHint} onDoubleClick={(e) => { e.stopPropagation(); setEditing('name'); }}><SessionTitle session={session} className="cp-detail__name-text" /></span>
               {untrusted}
             </h2>
           )}
-          {inTabs && untrusted}
           <MachineBadge session={session} since={false} />
           {tagEditor}
           <ChipLine compact={several || narrowScreen}>{chips}</ChipLine>
-          {(!inTabs || several) && status}
-          {!inTabs && controls}
+          {status}
+          {controls}
         </div>}
         {headMenu.menu && <ContextMenu key={headMenu.menu.id} menu={headMenu.menu} label={displayName(session)} onClose={headMenu.close}>{headItems(headMenu.close)}</ContextMenu>}
         {dialog}

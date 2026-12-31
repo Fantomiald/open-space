@@ -20,7 +20,8 @@ use super::screen::{Seat, Spot, browser_of, machine_of, note, said, screen, sess
 use crate::Snowkite;
 use crate::icons;
 use crate::kit::frames::{line, view_bar};
-use crate::kit::{Button, Field, Tone, digits, icon_button};
+use crate::kit::shown::beat;
+use crate::kit::{Button, Field, Tone, digits, dot, icon_button};
 use crate::screens::accounts::agents::{node_text, recheck};
 use crate::screens::conversation::thread::clock;
 use crate::screens::menus::{Item, MenuItems, menu_under};
@@ -116,8 +117,8 @@ pub(super) fn lane_button(app: &Snowkite, key: String, lane: &Lane, shown: bool,
     // one that does not run stays muted, shown or pointed at
     let ink = if shown && lane.running { c.text } else { c.text_muted };
     let dot = (lane.live || lane.current).then(|| {
-        let dot = el().size(6.0, 6.0).radius(3.0).fill(if lane.live { c.working } else { c.accent });
-        if lane.live { dot.looping(rune::LoopSpec::opacity(1.4, 0.0, 0.3, 1.0)) } else { dot }
+        let dot = dot(if lane.live { c.working } else { c.accent });
+        if lane.live { dot.looping(beat(0.0)) } else { dot }
     });
     let name = text(lane.name.clone()).font(sizes::LABEL).color(ink).group_color(if lane.running { c.text } else { ink }).nowrap();
     let mut body = row().key(key).h(sizes::HEIGHT_SMALL).px(8.0).gap(4.0).items_center().radius(sizes::RADIUS_MD);
@@ -164,7 +165,7 @@ pub(super) fn format_switch(app: &Snowkite, key: &str, session: &str, lane: u64)
     let format = browser_of(app, session, lane).map(shown_format);
     let phone = format == Some(BrowserFormat::Mobile);
     let (session, next) = (session.to_owned(), other_format(format.as_ref()));
-    let button = Button::new(format!("{key}-mobile"), words.mobile).tone(Tone::Quiet).small().help(if phone { words.mobile_title } else { words.desktop_title });
+    let button = Button::new(format!("{key}-mobile"), words.mobile).tone(Tone::Quiet).help(if phone { words.mobile_title } else { words.desktop_title });
     let button = button.pressed(phone).disabled(format.is_none());
     button.on_press(move |app: &mut Snowkite, tx: &mut Tx| tell(app, &session, lane, BrowserAction::Format { format: next.clone() }, tx)).build(&app.look.theme)
 }
@@ -198,7 +199,7 @@ fn accounts_switch(app: &Snowkite, session: &Session, lane: u64) -> Option<El> {
     }
     let uses = if used == AccountsBrowser::Chrome { words.uses_chrome } else { words.uses_shared };
     let id = session.id.clone();
-    let button = Button::new("use-here", words.use_here).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
+    let button = Button::new("use-here", words.use_here).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         let message = ClientMessage::AccountsBrowser { session_id: id.clone(), browser: shown.clone() };
         app.act(tx, |desk| desk.send(&message));
     });
@@ -391,7 +392,7 @@ fn node_note(app: &Snowkite, session: &Session, lane: u64) -> Option<El> {
         None => words.needs_node.to_owned(),
     };
     // a linked machine is checked again in its own Snowkite
-    let again = (machine.is_none() && can(store, "checkSetup", None)).then(|| recheck(app, "browser-recheck").small().build(theme));
+    let again = (machine.is_none() && can(store, "checkSetup", None)).then(|| recheck(app, "browser-recheck").build(theme));
     let why = col().grow(1.0).flex_basis(0.0).min_w(0.0).role("status").child(node_text(&why, sizes::SMALL, theme));
     let note = row().key("browser-node").w_full().px(12.0).py(4.0).gap(8.0).items_center().child(why).children(again);
     Some(col().w_full().child(note).child(line(theme)))
@@ -437,13 +438,7 @@ fn pages_menu(app: &Snowkite, id: &str, lane: u64) -> MenuItems {
     };
     let menu = browser.tabs.iter().enumerate().fold(menu, |menu, (at, tab)| {
         let shown = Some(&tab.id) == browser.active.as_ref();
-        menu.item(
-            Item::new(title(&tab.title))
-                .key(format!("browser-page-{at}"))
-                .icon(if shown { icons::check() } else { icons::globe() })
-                .radio(shown)
-                .on_select(does(BrowserAction::Tab { id: tab.id.clone() })),
-        )
+        menu.item(Item::new(title(&tab.title)).key(format!("browser-page-{at}")).icon(icons::globe()).radio(shown).on_select(does(BrowserAction::Tab { id: tab.id.clone() })))
     });
     match tab_of(browser) {
         Some(tab) => {
@@ -462,7 +457,7 @@ fn more_menu(app: &Snowkite, id: &str, lane: u64) -> MenuItems {
     if let Some(format) = &format {
         let (id, next) = (id.to_owned(), other_format(Some(format)));
         let on = *format == BrowserFormat::Mobile;
-        let phone = Item::new(words.mobile).key("browser-mobile").icon(if on { icons::check() } else { icons::phone() }).radio(on);
+        let phone = Item::new(words.mobile).key("browser-mobile").icon(icons::phone()).checked(on);
         menu = menu.item(phone.on_select(move |app, tx| tell(app, &id, lane, BrowserAction::Format { format: next.clone() }, tx)));
     }
     let of = id.to_owned();

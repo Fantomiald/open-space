@@ -1,6 +1,6 @@
 //! What dictation shows: the microphone, the capsule that takes its place, and the note above the field.
 
-use rune::{Color, Cursor, El, LoopSpec, Recorder, Shadow, TextStyle, Tx, canvas_with_live, col, el, row, text};
+use rune::{Color, Cursor, El, Recorder, Shadow, TextStyle, Tx, canvas_with_live, col, el, row, text};
 use rune_kit::headless;
 use snowkite_core::help::platform::shortcut;
 use snowkite_core::rules::dictation::{DictationModel, DictationProblem};
@@ -14,7 +14,8 @@ use super::{Ending, Field, Note, One, Step, back, install, laid, left, pressed, 
 use crate::Snowkite;
 use crate::icons;
 use crate::keys::keys_of;
-use crate::kit::{Button, Tone, digits, icon_button, ring};
+use crate::kit::shown::beat;
+use crate::kit::{Button, Tone, digits, dot, icon_button, ring};
 use crate::theme::{Theme, sizes};
 
 /// A bar of the wave, and what is left between two.
@@ -96,13 +97,13 @@ fn capsule(id: &str, one: &One, theme: &Theme) -> El {
         let says = if one.sending { words.transcribing_to_send } else { words.transcribing };
         vec![text(says).font(small).color(c.text_secondary).nowrap().role("status")]
     } else {
-        let dot = el().key("dot").size(6.0, 6.0).ml(-2.0).radius(3.0).fill(c.error);
+        let dot = dot(c.error).key("dot").ml(-2.0);
         // it beats once the microphone is open
-        let dot = if recording { dot.looping(LoopSpec::opacity(1.4, 0.0, 0.45, 1.0)) } else { dot.opacity(0.5) };
+        let dot = if recording { dot.looping(beat(0.0)) } else { dot.opacity(0.5) };
         vec![dot.a11y_hidden(), digits(text(elapsed).font(small)).color(c.text_secondary).min_w(28.0).a11y_hidden()]
     };
     let track = el().key("wave").grow(1.0).min_w(40.0).h(16.0).child(wave(one, if transcribing { c.text_faint } else { c.text_secondary }));
-    let track = if transcribing { track.looping(LoopSpec::opacity(1.2, 0.0, 0.45, 1.0)) } else { track };
+    let track = if transcribing { track.looping(beat(0.0)) } else { track };
     let last = if transcribing {
         vec![]
     } else if one.held {

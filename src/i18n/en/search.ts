@@ -38,7 +38,7 @@ export const search: Dictionary['search'] = {
     board: 'Whiteboard notes',
     tidyWindows: 'Tidy the windows',
     automata: 'Automatons',
-    recap: 'While you were away',
+    recap: 'Today',
     newAutomaton: 'New automaton',
     shortcuts: 'Keyboard shortcuts',
     terminal: 'Open a terminal',

@@ -199,6 +199,10 @@ impl Place for Links {
 }
 
 /// The rows of one section, "devices" or "keys", or the groups of one: "bots", "access" and "forges".
+pub fn new_key_button(app: &Snowkite) -> Option<El> {
+    keys::new_button(app)
+}
+
 pub fn section(app: &Snowkite, which: &str, cx: &mut Cx<Snowkite>) -> El {
     match which {
         "devices" => devices::panel(app, cx),

@@ -13,7 +13,7 @@ use snowkite_core::state::desk::SettingsSection;
 use snowkite_core::words::{self, t};
 
 use crate::screens::sessions::Sessions;
-use crate::screens::settings::main::Settings;
+use crate::screens::settings::main::{Settings, look};
 use crate::theme::{sizes, tags};
 use crate::{Place, Snowkite};
 
@@ -21,7 +21,14 @@ fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     // in the settings, which close and scroll
     let page = |app: &Snowkite, cx: &mut Cx<Snowkite>| {
         let page = col().key("page").w_full().h_full().scroll(ScrollSpec::default());
-        if app.state.desk.ui().settings_open { page.child(col().w_full().gap(24.0).child(super::rules(app, cx)).child(super::saved(app, cx))) } else { page }
+        if app.state.desk.ui().settings_open {
+            // each in its block
+            let block = |inside: El| col().w_full().px(look::BLOCK_SIDE).py(14.0).child(inside);
+            let (rules, saved) = (block(super::rules(app, cx)), block(super::saved(app, cx)));
+            page.child(col().w_full().gap(24.0).children(super::new_rule_button(app)).child(rules).child(super::new_tag_buttons(app)).child(saved))
+        } else {
+            page
+        }
     };
     crate::frame(page, app, cx)
 }
@@ -364,6 +371,7 @@ fn the_tags_are_added_filled_moved_and_removed() {
     desk.click("tag-up-1");
     assert_eq!(desk.saved(), json!({ "savedTags": [{ "name": "Bug", "hint": "A fix" }, { "name": "Acme", "hint": "" }] }));
     desk.click("tag-remove-0");
+    desk.click("sure-yes");
     assert_eq!(desk.saved(), json!({ "savedTags": [{ "name": "Acme", "hint": "" }] }));
     // used by two sessions, under the first spelling met
     desk.click("tags-usual");
@@ -435,6 +443,7 @@ fn what_is_changed_elsewhere_is_shown_and_nothing_being_written_is_lost() {
     desk.asked();
     desk.told(two_rules(), json!([{ "name": "Acme", "hint": "" }]));
     assert!(desk.shows("tag-name-1"));
+    // nothing to lose: it is not asked
     desk.click("tag-remove-1");
     desk.asked();
     desk.click("rule-one");

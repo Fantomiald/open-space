@@ -8,6 +8,7 @@ pub mod board;
 pub mod edit;
 pub mod graph;
 pub mod runs;
+pub mod sections;
 pub mod triggers;
 pub mod writer;
 

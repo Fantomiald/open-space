@@ -10,9 +10,11 @@ use snowkite_core::words::t;
 
 use super::{Asked, NEW, add_agent, allowed, ask, current, detail, duplicate, pick, pipelines, switch_to};
 use crate::icons::marks::MarkSize;
-use crate::kit::{Button, Tone, frames, shown};
+use crate::kit::{Button, Create, Tone, dot, frames, shown};
 use crate::screens::accounts::agents;
+use crate::screens::decoration::ground::empty_in_halo;
 use crate::screens::menus::{Item, MenuItems, context_menu};
+use crate::screens::shared::filed;
 use crate::screens::shared::marks::{session_face, team_face};
 use crate::theme::{Colors, Theme, sizes};
 use crate::{Snowkite, icons};
@@ -37,41 +39,29 @@ fn main(app: &Snowkite, small: bool, cx: &mut Cx<Snowkite>) -> El {
         let there = |id: &&String| app.state.teams.agents().iter().any(|each| each.agent.id == **id);
         return match app.pipelines.agent.as_ref().filter(there) {
             Some(id) => agents::library(app, id, cx),
-            None => frames::pane(app, "pipe-main").h_full().items_center().py(sizes::SPACE_6).child(text(words.agents.none).font(sizes::BODY).color(theme.colors.text_muted)),
+            None => frames::page(app, "pipe-main").items_center().py(sizes::SPACE_6).child(text(words.agents.none).font(sizes::BODY).color(theme.colors.text_muted)),
         };
     }
     match current(app).and_then(|id| app.pipelines.details.get(&id)) {
         Some(one) => detail::draw(app, one, small, cx),
-        None => none(app),
+        None => none(app, cx),
     }
 }
 
 /// No pipeline yet.
-fn none(app: &Snowkite) -> El {
+fn none(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
-    let c = &theme.colors;
     let words = &t().teams;
-    let icon = row().size(44.0, 44.0).center().radius(sizes::RADIUS_MD).fill(c.panel_raised).child(icons::sized(icons::pipeline(), sizes::ICON_LG).color(c.text_secondary));
     let first = allowed(app, "saveTeam").then(|| {
         let new = |app: &mut Snowkite, tx: &mut Tx| pick(app, Some(NEW), tx);
         Button::new("pipe-first", words.add).icon(icons::plus()).tone(Tone::Primary).on_press(new).build(theme)
     });
-    let body = col()
-        .w_full()
-        .px(sizes::SPACE_5)
-        .py(56.0)
-        .gap(8.0)
-        .items_center()
-        .child(icon)
-        .child(text(words.none).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD)).color(c.text))
-        .child(text(words.none_intro).font(sizes::BODY).color(c.text_muted).wrap().max_w(352.0).align(rune::Align::Center))
-        .children(first);
-    frames::pane(app, "pipe-main").h_full().child(body)
+    let none = empty_in_halo(app, "pipe-none", icons::pipeline(), words.none, Some(words.none_intro), false, cx).children(first.map(|first| row().pt(8.0).child(first)));
+    frames::page(app, "pipe-main").center().child(none)
 }
 
 fn side(app: &Snowkite, small: bool, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
-    let c = &theme.colors;
     let words = &t().teams;
     let page = &app.pipelines;
     let views = [("missions", words.views.missions, Some(icons::pipeline())), ("agents", words.views.agents, Some(icons::agent()))];
@@ -80,16 +70,16 @@ fn side(app: &Snowkite, small: bool, cx: &mut Cx<Snowkite>) -> El {
         let (key, name) = if page.agents { ("pipe-new-agent", words.agents.add) } else { ("pipe-new", words.add) };
         let agents = page.agents;
         let press = move |app: &mut Snowkite, tx: &mut Tx| if agents { add_agent(app, tx) } else { pick(app, Some(NEW), tx) };
-        new_button(key, name, !page.agents && page.shown.as_deref() == Some(NEW), c).on_press(press).build()
+        Create::new(key, name).on(!page.agents && page.shown.as_deref() == Some(NEW)).wide(None).on_press(press, theme)
     });
     let rows = if page.agents { agent_rows(app) } else { rows(app, cx) };
     let name = if page.agents { words.agents.title } else { words.title };
     let list = col().key("pipe-list").w_full().grow(1.0).min_h(0.0).px(8.0).pb(8.0).gap(2.0).scroll(ScrollSpec::default()).role("navigation").label(name).children(rows);
+    let list = if page.agents { list } else { filed::area(app, "pipe-list", list, name) };
     let frame = col().key("pipe-side-list").h_full().min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG);
-    let frame = app.look.pane(frame, "pipe-side", theme.nav_fill());
+    let frame = app.look.side(frame, "pipe-side");
     let frame = if small { frame.grow(1.0).min_w(0.0) } else { frame.w(SIDE) };
-    let views = row().w_full().pt(8.0).px(8.0).pb(6.0).child(views);
-    frame.border(1.0, c.border).child(views).children(new.map(|new| row().w_full().px(8.0).pb(6.0).child(new))).child(list)
+    frame.child(frames::side_head().child(views)).children(new.map(|new| row().w_full().px(8.0).pb(8.0).child(new))).child(list)
 }
 
 /// A segmented choice as wide as its column, which the shared one never is; `even`: each as wide as the others.
@@ -118,26 +108,6 @@ pub(super) fn tabs<const N: usize>(
     control.container(row().key(key.to_owned()).w_full().padding(2.0).gap(1.0).radius(sizes::RADIUS_MD).fill(c.shade_2)).build()
 }
 
-/// The button that makes one, at the head of a list: its cross is on the accent.
-fn new_button(key: &str, name: &str, on: bool, c: &Colors) -> headless::Button {
-    let cross = row().size(16.0, 16.0).center().radius(sizes::RADIUS_XS).fill(c.accent).child(icons::sized(icons::plus(), 10.0).color(c.accent_text));
-    let ink = if on { c.text } else { c.text_secondary };
-    let body = row()
-        .key(key.to_owned())
-        .w_full()
-        .h(sizes::HEIGHT_LARGE)
-        .px(8.0)
-        .gap(8.0)
-        .items_center()
-        .radius(sizes::RADIUS_MD)
-        .border(1.0, c.border)
-        .hover_fill(c.panel_raised)
-        .focus_ring(2.0, -2.0, c.focus);
-    let body = if on { body.fill(c.panel_raised) } else { body };
-    let body = body.child(cross).child(text(name.to_owned()).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM)).color(ink).a11y_hidden());
-    headless::Button::new(body).label(name.to_owned()).pressed(on)
-}
-
 /// A row of either list, lit when it is the one shown.
 fn line(key: String, on: bool, c: &Colors) -> El {
     let line = col().key(key).w_full().px(10.0).py(8.0).gap(4.0).radius(sizes::RADIUS_MD).focus_ring(2.0, -2.0, c.focus);
@@ -147,13 +117,12 @@ fn line(key: String, on: bool, c: &Colors) -> El {
 fn rows(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Vec<El> {
     let runs = &app.state.teams.pipelines().runs;
     let shown = current(app);
-    pipelines(app)
-        .iter()
-        .map(|team| {
-            let last = runs.iter().filter(|run| run.team_id == team.id).max_by(|a, b| a.at.total_cmp(&b.at));
-            pipeline_row(app, team, last, shown.as_deref() == Some(&team.id), cx)
-        })
-        .collect()
+    let ids: Vec<&str> = pipelines(app).iter().map(|team| team.id.as_str()).collect();
+    filed::draw(app, &ids, t().teams.title, "group", |id| {
+        let Some(team) = pipelines(app).iter().find(|team| team.id == id) else { return el() };
+        let last = runs.iter().filter(|run| run.team_id == team.id).max_by(|a, b| a.at.total_cmp(&b.at));
+        pipeline_row(app, team, last, shown.as_deref() == Some(id), cx)
+    })
 }
 
 fn pipeline_row(app: &Snowkite, team: &Team, last: Option<&TeamRun>, on: bool, cx: &Cx<Snowkite>) -> El {
@@ -203,8 +172,7 @@ fn heads(app: &Snowkite, team: &Team, key: &str) -> El {
 }
 
 fn badge(words: &str, tone: Color, soft: Color) -> El {
-    let dot = el().size(5.0, 5.0).radius(2.5).fill(tone);
-    let body = row().h(sizes::HEIGHT_TAG).px(6.0).gap(4.0).items_center().radius(sizes::RADIUS_SM).fill(soft).child(dot);
+    let body = row().h(sizes::HEIGHT_TAG).px(6.0).gap(4.0).items_center().radius(sizes::RADIUS_SM).fill(soft).child(dot(tone));
     body.child(text(words.to_owned()).font(TextStyle::new(sizes::TEXT_XS, sizes::MEDIUM)).color(tone))
 }
 
@@ -219,11 +187,20 @@ fn actions(app: &Snowkite, id: &str) -> MenuItems {
     }
     if allowed(app, "saveTeam") {
         let (id, input) = (id.to_owned(), team.input.clone());
-        menu = menu
-            .item(Item::new(words.pipes.duplicate).key("duplicate").icon(icons::duplicate()).on_select(move |app: &mut Snowkite, tx| duplicate(app, &input, tx)))
-            .item(Item::new(words.remove).key("remove").icon(icons::remove()).danger(true).on_select(move |app: &mut Snowkite, tx| ask(app, &id, Asked::Remove, tx)));
+        menu = menu.item(Item::new(words.pipes.duplicate).key("duplicate").icon(icons::duplicate()).on_select(move |app: &mut Snowkite, tx| duplicate(app, &input, tx)));
+        menu = with_filing(menu, app, &id);
+        menu = menu.item(Item::new(words.remove).key("remove").icon(icons::remove()).danger(true).on_select(move |app: &mut Snowkite, tx| ask(app, &id, Asked::Remove, tx)));
+    } else {
+        menu = with_filing(menu, app, id);
     }
     menu
+}
+
+fn with_filing(menu: MenuItems, app: &Snowkite, id: &str) -> MenuItems {
+    match filed::menu_item(app, id) {
+        Some(item) => menu.item(item),
+        None => menu,
+    }
 }
 
 /// The agents of the library: those provided, then the user's own.
@@ -248,13 +225,8 @@ fn agent_row(app: &Snowkite, agent: &LibraryAgent) -> El {
     let key = format!("agent-{id}");
     let on = app.pipelines.agent.as_ref() == Some(&id);
     let face = session_face(&format!("{key}-face"), &name, &[&agent.agent.role], MarkSize::Md, false, None, theme);
-    let edited = agent.modified.then(|| el().size(6.0, 6.0).radius(3.0).fill(c.accent).help(t().teams.agents.modified));
+    let edited = agent.modified.then(|| dot(c.accent).help(t().teams.agents.modified));
     let words = text(name.clone()).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM)).color(c.text).truncate().grow(1.0).min_w(0.0);
     let body = line(key, on, c).child(row().w_full().gap(8.0).items_center().child(face).child(words).children(edited).a11y_hidden());
     headless::Button::new(body).label(name).on_press(move |app: &mut Snowkite, _: &mut Tx| app.pipelines.agent = Some(id.clone())).build()
-}
-
-/// The dot of a state.
-pub(super) fn dot(tone: Color) -> El {
-    el().size(7.0, 7.0).radius(3.5).fill(tone)
 }

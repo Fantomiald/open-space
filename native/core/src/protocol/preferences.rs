@@ -239,6 +239,7 @@ partial!(Preferences {
     default_account: String,
     dashboards: Vec<Dashboard>,
     list_sections: ListSections,
+    automation_sections: ListSections,
     tag_rules: TagRules,
     rail_mods: Vec<String>,
     rail_shortcuts: Vec<RailShortcut>,

@@ -8,6 +8,10 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 
+[profile.dev.package.rune-runtime-a11y]
+debug = false
+debug-assertions = false
+
 [profile.release]
 lto = "thin"
 

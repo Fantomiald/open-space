@@ -7,9 +7,8 @@ use snowkite_core::state::list::labels::Words;
 use snowkite_core::state::teams::runs::{RunState, failed_member, run_state};
 use snowkite_core::words::t;
 
-use super::list::dot;
 use super::{allowed, follow};
-use crate::kit::{Button, Tone, frames, icon_button};
+use crate::kit::{Button, Tone, dot, frames, icon_button, sheet};
 use crate::screens::pipelines::room;
 use crate::theme::{Colors, sizes};
 use crate::{Snowkite, icons};
@@ -27,7 +26,7 @@ pub(super) fn draw(app: &Snowkite, team: &str, cx: &mut Cx<Snowkite>) -> El {
         return list.child(frames::empty(icons::play(), words.title, Some(words.text), theme));
     }
     let rows = runs.into_iter().take(SHOWN).map(|run| draw_run(app, run, cx)).collect::<Vec<_>>();
-    list.child(frames::line(theme)).children(rows.into_iter().flat_map(|row| [row, frames::line(theme)]))
+    list.child(sheet::between(rows, theme))
 }
 
 fn name(member: &TeamRunMember) -> &str {
@@ -121,7 +120,7 @@ fn draw_run(app: &Snowkite, run: &TeamRun, cx: &mut Cx<Snowkite>) -> El {
     }
     if over && run.error.is_none() && allowed(app, "reopenTeamRun") {
         let id = run.id.clone();
-        let reopen = Button::new(key("reopen"), words.reopen).icon(icons::reset()).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
+        let reopen = Button::new(key("reopen"), words.reopen).icon(icons::reset()).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             app.act(tx, |desk| desk.send(&ClientMessage::ReopenTeamRun { run_id: id.clone() }));
         });
         actions = actions.child(reopen.build(theme));
@@ -129,9 +128,9 @@ fn draw_run(app: &Snowkite, run: &TeamRun, cx: &mut Cx<Snowkite>) -> El {
     let lead = run.lead_session_id.clone().filter(|lead| app.state.sessions().iter().any(|session| session.id == *lead));
     if let Some(lead) = lead {
         let (said, look) = if waiting.is_some() { (words.answer, Tone::Primary) } else { (words.conversation, Tone::Secondary) };
-        let talk = Button::new(key("talk"), said).icon(icons::message()).small().tone(look).on_press(move |app: &mut Snowkite, tx: &mut Tx| follow(app, &lead, tx));
+        let talk = Button::new(key("talk"), said).icon(icons::message()).tone(look).on_press(move |app: &mut Snowkite, tx: &mut Tx| follow(app, &lead, tx));
         actions = actions.child(talk.build(theme));
     }
     let said = col().w_full().gap(2.0).children(head).child(task).children(steps).child(when);
-    col().key(key("row")).w_full().px(2.0).py(12.0).gap(8.0).child(said).child(actions)
+    col().key(key("row")).w_full().px(sheet::BLOCK_SIDE).py(12.0).gap(8.0).child(said).child(actions)
 }

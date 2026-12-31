@@ -5,7 +5,7 @@
 use std::ops::Range;
 use std::time::Duration;
 
-use rune::{Color, Cursor, Cx, El, Key, KeyEvent, LineFill, LiveRegion, Shadow, TextEdit, TextHighlight, TextStyle, Tx, col, el, row, text};
+use rune::{Color, Cursor, Cx, El, Key, KeyEvent, LineFill, LiveRegion, TextEdit, TextHighlight, TextStyle, Tx, col, el, row, text};
 use rune_kit::Kit;
 use rune_kit::code_editor::{CodeEditor, CodeLayoutHandle, FoldRange, GutterLineFill, IndentStyle, match_bracket};
 use rune_kit::headless;
@@ -15,6 +15,7 @@ use rune_kit::syntax::{Syntax, SyntaxTheme};
 use super::code::{self, Change};
 use super::find::{self, Query};
 use super::{act, file, view};
+use crate::kit::over::floats;
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 use snowkite_core::words::t;
@@ -673,10 +674,9 @@ fn proposals(id: &str, editor: &Editor, gutter: f32, theme: &Theme) -> Option<El
     let line = PAD + y - editor.layout.scroll_offset()[1];
     // above when there is no room under
     let top = if line + LINE + high > editor.size.1 && line > high { line - high } else { line + LINE };
-    let shadow = Shadow { x: 0.0, y: 8.0, blur: 24.0, spread: 0.0, color: c.shade_2, inset: false };
     let list = col().key(format!("files-{id}-proposed")).role("listbox").label("Completions").min_w(120.0).max_w(320.0).children(lines);
     let left = (gutter + PAD + x).min((editor.size.0 - 160.0).max(0.0));
-    Some(list.absolute(left, top).fill(c.field).border(1.0, c.border).radius(sizes::RADIUS_MD).clip_rounded(sizes::RADIUS_MD).box_shadow(shadow))
+    Some(floats(list.absolute(left, top).fill(c.field).border(1.0, c.line).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG), theme))
 }
 
 /// A field of the search, smaller than the others of the app.
@@ -723,11 +723,8 @@ fn press(id: &str, key: &str, words: &str, theme: &Theme, act: impl Fn(&mut Snow
 fn check(id: &str, key: &str, words: &str, on: bool, theme: &Theme, of: fn(&mut Query) -> &mut bool) -> El {
     let c = &theme.colors;
     let held = id.to_owned();
-    let mut mark = el().size(13.0, 13.0).center().radius(2.5);
-    mark = if on { mark.fill(c.accent) } else { mark.fill(c.canvas).border(1.0, c.tint_4) };
-    let mark = mark.children(on.then(|| icons::sized(icons::check(), 10.0).color(c.accent_text)));
-    let body = row().key(format!("files-{id}-{key}")).gap(4.0).items_center().radius(sizes::RADIUS_XS).focus_ring(2.0, 2.0, c.focus).cursor(Cursor::Pointer);
-    let body = body.child(mark).child(text(words.to_owned()).font(sizes::SMALL).color(c.text_muted).a11y_hidden());
+    let body = row().key(format!("files-{id}-{key}")).gap(6.0).items_center().radius(sizes::RADIUS_XS).focus_ring(2.0, 2.0, c.focus).cursor(Cursor::Pointer);
+    let body = body.child(crate::kit::tick(on, false, theme)).child(text(words.to_owned()).font(sizes::SMALL).color(c.text_muted).a11y_hidden());
     let toggle = move |app: &mut Snowkite| {
         if let Some(editor) = self::editor(app, &held) {
             let on = of(&mut editor.query);

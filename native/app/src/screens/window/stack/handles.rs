@@ -1,7 +1,7 @@
 //! The handles of the stack: the gutters that share the room of the grid, and the sides and corners of a window left
 //! free.
 
-use rune::{Cursor, Drag, El, Key, KeyEvent, Mods, Phase, Tx, el, row};
+use rune::{Color, Cursor, Drag, El, Key, KeyEvent, Mods, Phase, Tx, el, row};
 use snowkite_core::state::desk::GridSizes;
 use snowkite_core::state::layout::Rect;
 use snowkite_core::state::layout::stack::{Columns, FOCUS_TILING as TILING};
@@ -72,6 +72,27 @@ pub fn gutters(app: &Snowkite, scene: &Scene) -> Vec<El> {
     across.chain(down).map(|(line, id, rect)| gutter(app, scene, line, id, rect)).collect()
 }
 
+/// The hairlines between the windows of the grid, which share one frame.
+pub fn hairlines(scene: &Scene, color: Color) -> Vec<El> {
+    let size = scene.size();
+    let mut lines = vec![];
+    for (at, ids) in scene.columns.iter().enumerate() {
+        for (row, id) in ids.iter().enumerate() {
+            let rect = scene.grid[id];
+            if row + 1 < ids.len() {
+                lines.push((format!("under-{id}"), Rect { left: rect.left, top: rect.top + rect.height, width: rect.width, height: FOCUS_GAP }));
+            }
+            if row == 0 && at + 1 < scene.columns.len() {
+                lines.push((format!("after-{id}"), Rect { left: rect.left + rect.width, top: 0.0, width: FOCUS_GAP, height: size.height }));
+            }
+        }
+    }
+    lines.into_iter().map(|(key, rect)| placed(el(), rect).key(format!("line-{key}")).a11y_hidden().fill(color).inert()).collect()
+}
+
+/// A gutter is taken from this far on each side of its hairline.
+const REACH: f64 = 4.0;
+
 fn gutter(app: &Snowkite, scene: &Scene, line: Line, id: &str, rect: Rect) -> El {
     let (c, words) = (&app.look.theme.colors, &t().common.stack);
     let pulled = app.stack.gutter.as_ref().is_some_and(|gutter| gutter.line == line);
@@ -82,6 +103,8 @@ fn gutter(app: &Snowkite, scene: &Scene, line: Line, id: &str, rect: Rect) -> El
     };
     let hair = if upright { el().w(2.0).h_full() } else { el().w_full().h(2.0) };
     let hair = if pulled { hair.fill(c.accent) } else { hair.group_fill(c.accent.alpha(0.35)) };
+    let rect =
+        if upright { Rect { left: rect.left - REACH, width: rect.width + 2.0 * REACH, ..rect } } else { Rect { top: rect.top - REACH, height: rect.height + 2.0 * REACH, ..rect } };
     let handle = placed(row(), rect).key(format!("gutter-{}-{id}", if upright { "column" } else { "row" }));
     handle
         .paint_order(2)

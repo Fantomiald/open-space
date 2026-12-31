@@ -9,8 +9,8 @@ use snowkite_core::state::teams::triggers::version_changes;
 use snowkite_core::words::t;
 
 use super::kept;
-use super::view::{Form, heading, lined, part};
-use crate::kit::{Button, ring};
+use super::view::{Form, part};
+use crate::kit::{Button, ring, sheet};
 use crate::screens::automations::board::{author, restore};
 use crate::theme::sizes;
 use crate::{Snowkite, icons};
@@ -19,12 +19,9 @@ pub fn panel(form: &Form, id: &str) -> Option<El> {
     let state = form.app.state.teams.automations();
     let versions = state.history.get(id).filter(|versions| !versions.is_empty())?;
     let current = &state.triggers.iter().find(|trigger| trigger.id == id)?.input;
-    let c = &form.theme.colors;
     let words = &t().automata.triggers.history;
-    let hint = text(words.hint).font(sizes::SMALL).color(c.text_faint).wrap().w_full();
     let rows = versions.iter().map(|one| version(form, id, one, &version_changes(&one.input, current))).collect();
-    let list = col().w_full().role("list").label(words.title).children(lined(rows, form.theme));
-    Some(part("auto-history", words.title, form.theme, false).child(heading(words.title, form.theme)).child(hint).child(list))
+    Some(part("auto-history", words.title, Some(words.hint), rows, form.theme))
 }
 
 fn version(form: &Form, id: &str, one: &TriggerVersion, changes: &[&str]) -> El {
@@ -59,7 +56,7 @@ fn version(form: &Form, id: &str, one: &TriggerVersion, changes: &[&str]) -> El 
         }
     }
     let id = id.to_owned();
-    let back = Button::new(format!("auto-restore-{at}"), words.restore).small().icon(icons::undo()).help(words.restore_hint).disabled(changes.is_empty());
+    let back = Button::new(format!("auto-restore-{at}"), words.restore).icon(icons::undo()).help(words.restore_hint).disabled(changes.is_empty());
     let back = back.on_press(move |app: &mut Snowkite, tx: &mut Tx| restore(app, &id, at, tx)).build(form.theme);
-    row().key(format!("auto-version-{at}")).role("listitem").w_full().py(12.0).gap(16.0).items_start().child(said).child(back)
+    row().key(format!("auto-version-{at}")).role("listitem").w_full().px(sheet::BLOCK_SIDE).py(12.0).gap(16.0).items_start().child(said).child(back)
 }

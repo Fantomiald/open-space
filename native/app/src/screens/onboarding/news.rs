@@ -8,13 +8,13 @@ use rune::{Cursor, Cx, El, ScrollSpec, Shadow, SurfaceFit, TextStyle, Tx, col, e
 use rune_kit::headless;
 use serde_json::json;
 use snowkite_core::state::accounts::whats_new::{MinorNotes, RELEASES, capture_of, parse_changelog, release_to_show};
-use snowkite_core::state::desk::{Click, SettingsSection};
+use snowkite_core::state::desk::{AddonsPage, Click, SettingsSection};
 use snowkite_core::state::{Change, store};
 use snowkite_core::words::t;
 
 use super::version;
 use crate::desktop::files::open_link;
-use crate::kit::{Button, Dialog, Tone, icon_button, ring};
+use crate::kit::{Button, Dialog, Tone, dot, icon_button, ring};
 use crate::screens::shared::media::picture;
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
@@ -63,19 +63,19 @@ struct Release {
 /// A release of `RELEASES`: the last one only.
 fn told(release: &str) -> Option<Release> {
     let words = &t().showcase.whats_new;
-    let news = &words.releases._3_2;
+    let news = &words.releases._3_3;
     let items = &news.items;
-    let look = Action { name: words.actions.look, opens: |desk| desk.open_settings(true, Some(SettingsSection::Office), Some("windowStyle")) };
-    let accounts = Action { name: words.actions.accounts, opens: |desk| desk.open_settings(true, Some(SettingsSection::Accounts), None) };
-    (release == "3.2").then(|| Release {
+    let tabs = Action { name: words.actions.session_tabs, opens: |desk| desk.open_settings(true, Some(SettingsSection::Office), Some("sessionLayout")) };
+    let pipelines = Action { name: words.actions.pipelines, opens: |desk| desk.open_teams(true, None) };
+    let mods = Action { name: words.actions.mods, opens: |desk| desk.open_addons(Some(AddonsPage::Mods)) };
+    (release == "3.3").then(|| Release {
         title: news.title,
         items: vec![
-            Item { id: "look", icon: icons::palette(), title: items.look.title, text: items.look.text, action: Some(look) },
-            Item { id: "banner", icon: icons::image(), title: items.banner.title, text: items.banner.text, action: None },
-            Item { id: "place", icon: icons::branch(), title: items.place.title, text: items.place.text, action: None },
-            Item { id: "steer", icon: icons::message(), title: items.steer.title, text: items.steer.text, action: None },
-            Item { id: "resume", icon: icons::history(), title: items.resume.title, text: items.resume.text, action: None },
-            Item { id: "accounts", icon: icons::agent(), title: items.accounts.title, text: items.accounts.text, action: Some(accounts) },
+            Item { id: "today", icon: icons::palette(), title: items.today.title, text: items.today.text, action: None },
+            Item { id: "tabs", icon: icons::columns(), title: items.tabs.title, text: items.tabs.text, action: Some(tabs) },
+            Item { id: "sections", icon: icons::pipeline(), title: items.sections.title, text: items.sections.text, action: Some(pipelines) },
+            Item { id: "lighter", icon: icons::peak(), title: items.lighter.title, text: items.lighter.text, action: None },
+            Item { id: "mods", icon: icons::mods(), title: items.mods.title, text: items.mods.text, action: Some(mods) },
         ],
     })
 }
@@ -126,7 +126,7 @@ pub fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let body = if history {
         let back = icon_button("news-back", words.back, icons::back()).on_press(|app: &mut Snowkite, _: &mut Tx| app.onboarding.news.history = false).build(theme);
         let title = text(words.history).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD)).color(c.text).role("heading");
-        let bar = row().w_full().h(48.0).pl(8.0).pr(52.0).gap(8.0).items_center().fill(c.head).child(back).child(title);
+        let bar = row().w_full().h(48.0).pl(8.0).pr(52.0).gap(8.0).items_center().child(back).child(title);
         col().child(bar).child(el().w_full().h(1.0).fill(c.tint_2)).child(scrolled("news-versions", 4.0, narrow, versions(app, name, release.title, theme)))
     } else {
         scrolled("news-release", 16.0, narrow, news(app, name, release, narrow, theme))
@@ -179,7 +179,7 @@ fn news(app: &Snowkite, name: &str, release: Release, narrow: bool, theme: &Them
 
     let mut kicker = row().gap(8.0).items_center();
     if app.onboarding.news.fresh {
-        let new = row().gap(6.0).items_center().child(el().size(6.0, 6.0).radius(3.0).fill(c.working)).child(text(words.fresh).font(KICKER).color(c.working));
+        let new = row().gap(6.0).items_center().child(dot(c.working)).child(text(words.fresh).font(KICKER).color(c.working));
         kicker = kicker.child(new);
     }
     kicker = kicker.child(text((words.kicker)(name)).font(KICKER).color(c.text_muted));
@@ -187,7 +187,7 @@ fn news(app: &Snowkite, name: &str, release: Release, narrow: bool, theme: &Them
     let mut head = col().w_full().items_start().gap(6.0).child(kicker).child(title).child(text(lead.text).font(sizes::READING).color(c.text_secondary).wrap());
     if let Some(one) = &lead.action {
         let (key, press) = action(lead.id, one);
-        head = head.child(col().pt(4.0).child(Button::new(key, one.name).small().on_press(press).build(theme)));
+        head = head.child(col().pt(4.0).child(Button::new(key, one.name).on_press(press).build(theme)));
     }
 
     let mut lines: Vec<Vec<El>> = vec![];

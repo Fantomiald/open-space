@@ -9,6 +9,7 @@ use snowkite_core::words::t;
 
 use super::menu::{destinations, hung};
 use super::{Origin, Source, to_field};
+use crate::kit::over::floats;
 use crate::kit::ring;
 use crate::screens::menus::{MenuItems, menu_under};
 use crate::theme::sizes;
@@ -175,8 +176,7 @@ pub(super) fn bubble(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         leaves
     };
     let ground = row().key(KEY).role("toolbar").label(words.selection).absolute(x.round(), y.round()).padding(4.0).gap(2.0).items_center();
-    let ground = ground.radius(sizes::RADIUS_LG).fill(c.field).border(sizes::BORDER, c.line).keeps_text_selection().on_key(keys);
-    let ground = theme.menu.iter().fold(ground, |ground, shadow| ground.box_shadow(*shadow));
+    let ground = floats(ground.radius(sizes::RADIUS_LG).fill(c.field).border(sizes::BORDER, c.line).keeps_text_selection().on_key(keys), theme);
     let ground = ground
         .child(button(QUOTE, words.quote, icons::quote(), TxHandler::new(quote)))
         .child(button("selection-copy", words.copy, icons::copy(), TxHandler::new(copy)))

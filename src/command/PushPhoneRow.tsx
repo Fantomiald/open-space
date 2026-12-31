@@ -6,7 +6,6 @@ import type { ClientMessage } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { pushState, turnPushOff, turnPushOn, type PushState } from '../lib/push.ts';
 import { useSessions } from '../state/sessions.ts';
-import { BellIcon } from './Icons.tsx';
 import { Row } from './PrefsRow.tsx';
 import { Switch } from './Switch.tsx';
 
@@ -58,7 +57,7 @@ export function PushPhoneRow({ id, flash }: { id: string; flash: boolean }) {
   const usable = shown === 'on' || shown === 'off';
   const status = failed ? words.states.failed : words.states[shown];
   return (
-    <Row id={id} flash={flash} icon={<BellIcon muted={shown !== 'on'} />} title={words.title} hint={words.hint} extra={state && <span className="cp-prefs__row-hint" role="status">{status}</span>}>
+    <Row id={id} flash={flash} title={words.title} hint={words.hint} extra={state && <span className="cp-row__hint" role="status">{status}</span>}>
       {state && usable ? <Switch checked={pending ? pending === 'on' : shown === 'on'} onChange={(wanted) => { void toggle(wanted); }} label={words.title} /> : null}
     </Row>
   );

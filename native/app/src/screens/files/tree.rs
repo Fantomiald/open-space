@@ -16,7 +16,7 @@ use snowkite_core::words::t;
 
 use super::{View, act, explorer, may, moved, open, put_aside, reveal, view};
 use crate::kit::over::Dialog;
-use crate::kit::shown::skeleton;
+use crate::kit::shown::skeleton_line;
 use crate::kit::{Button, Tone, icon_button};
 use crate::screens::menus::{Item, MenuItems, context_menu};
 use crate::screens::palette::keys_of;
@@ -289,7 +289,7 @@ pub(super) fn reveal_words() -> &'static str {
 
 /// A small button of the head or of a line.
 fn tool(key: String, words: String, icon: El, theme: &Theme, press: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> El {
-    icon_button(key, words, icon).small().on_press(press).build(theme)
+    icon_button(key, words, icon).on_press(press).build(theme)
 }
 
 pub(super) fn pane(app: &Snowkite, session: &Session, view: &View) -> El {
@@ -326,8 +326,7 @@ pub(super) fn pane(app: &Snowkite, session: &Session, view: &View) -> El {
     let listed = explorer(app, id).folders.contains_key("");
     let here = store.connection() != Connection::Live || reach_of(store, session.machine.as_deref()).is_some();
     let waiting = (!listed && here).then(|| {
-        let lines = [58.0, 72.0, 40.0, 66.0, 50.0]
-            .map(|part| row().w_full().h(ROW).px(sizes::SPACE_2).items_center().child(row().w_frac(part / 100.0).child(skeleton(0.0, 8.8, 4.4, theme).w_full())));
+        let lines = [0.58, 0.72, 0.4, 0.66, 0.5].map(|part| row().w_full().h(ROW).px(sizes::SPACE_2).items_center().child(skeleton_line(part, theme)));
         col().w_full().children(lines).a11y_hidden()
     });
     let nothing = (listed && view.lines.is_empty()).then(|| row().w_full().padding(sizes::SPACE_3).child(text(words.empty).font(sizes::BODY).color(c.text_muted)));
@@ -417,7 +416,6 @@ fn line(app: &Snowkite, id: &str, at: usize) -> El {
     // over the end of the line, when it is pointed at or has the keyboard: made for that line alone
     if (view.pointed.as_deref() == Some(&row.path) || chosen && view.focused) && may(app, id, "fileAction") {
         let mut tools = self::row().key("tools").pin(None, Some(1.0), Some(2.0), None).gap(1.0).padding(1.0).radius(sizes::RADIUS_SM).fill(c.field).a11y_hidden();
-        tools = tools.box_shadow(Shadow { x: 0.0, y: 2.0, blur: 8.0, spread: 0.0, color: c.shade_2, inset: false });
         if row.folder {
             for (end, words, icon, folder) in
                 [("file", (words.new_file_in)(&row.name), icons::new_file(), false), ("folder", (words.new_folder_in)(&row.name), icons::new_folder(), true)]

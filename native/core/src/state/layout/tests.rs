@@ -830,8 +830,8 @@ mod taken_out {
     fn a_window_opens_at_the_size_of_what_it_shows() {
         let [session, module, browser] = targets();
         assert_eq!(out_size(&session, None), size(520.0, 720.0));
-        assert_eq!(out_size(&module, None), size(360.0, 331.0));
-        assert_eq!(out_size(&module, Some(size(500.0, 200.0))), size(500.0, 251.0));
+        assert_eq!(out_size(&module, None), size(360.0, 280.0 + MOD_HEAD));
+        assert_eq!(out_size(&module, Some(size(500.0, 200.0))), size(500.0, 200.0 + MOD_HEAD));
         assert_eq!(out_size(&browser, None), size(640.0, 396.0));
         let simulator = OutTarget::Browser { session_id: "a".into(), lane: crate::rules::simulator::SIMULATOR_LANE as _ };
         assert_eq!(out_size(&simulator, None), size(360.0, 800.0));

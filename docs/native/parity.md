@@ -19,6 +19,7 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | Rail mods | src/command/RailMods.tsx | screens/rail/mods.rs | same |
 | Rail shortcuts, rail menu, shortcut picker | src/command/RailShortcuts.tsx | screens/rail/shortcuts.rs, pick.rs, order.rs | same |
 | Session list, sections, sort/options menu, resting, below pill, quick answers, sub-agents | src/command/SessionList.tsx | screens/sessions/ | same |
+| Sections of the Pipelines and Automations pages | src/command/FiledSections.tsx | screens/shared/filed.rs | same |
 | Session menu, rest and switch off | src/command/SessionMenu.tsx | screens/menus/session.rs, sessions/leaving.rs, window/session/leave.rs | same |
 | A row's one line: what it asks, its error, what it said last, since when its machine is away | src/command/SessionLine.tsx | screens/sessions/rows.rs, shared/marks/faces.rs | same; a machine's name with no room is clipped to its icon, where the page's runs under the dots |
 | The card of a row, asking and answering | src/command/RowCard.tsx | screens/sessions/card/mod.rs | same |
@@ -102,7 +103,7 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | Dashboards | Dashboards.tsx | screens/mods/dashboards/ | same ("Put here" is never shown by the page) |
 | Usage | UsagePanel.tsx, BarChart.tsx | screens/usage/ | same |
 | Notes board | BoardDialog.tsx | screens/board/{sheet,notes}.rs | same |
-| Recap | RecapPage.tsx | screens/board/recap.rs | same |
+| Home ("Today"), once the recap | RecapPage.tsx | screens/board/recap.rs | same |
 | Saved pages | PagesView.tsx | screens/pages/ | same |
 | First start | Onboarding.tsx, Intro.tsx | screens/onboarding/{setup,steps,opening}.rs | same; without Node.js, the tile and its help say it |
 | What is new | WhatsNewDialog.tsx | screens/onboarding/news.rs | same |

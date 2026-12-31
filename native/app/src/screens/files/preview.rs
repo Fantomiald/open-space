@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rune::{El, Image, ImageCache, ImageMenu, MediaStream, NativeView, Player, PlayerState, Shadow, SurfaceFit, Tx, Waker, canvas_with, col, el, row, text};
+use rune::{El, Image, ImageCache, ImageMenu, MediaStream, NativeView, Player, PlayerState, SurfaceFit, Tx, Waker, canvas_with, col, el, row, text};
 use snowkite_core::net::files::{Answer, preview as address};
 use snowkite_core::net::link::Link;
 use snowkite_core::state::workspace::files::{OpenFile, Preview as Kind};
@@ -180,7 +180,6 @@ impl Preview {
         let c = &theme.colors;
         let name = self.path.rsplit('/').next().unwrap_or_default();
         let stage = col().w_full().grow(1.0).min_h(0.0).items_center().justify_center().gap(sizes::SPACE_3).padding(sizes::SPACE_4);
-        let shadow = Shadow { x: 0.0, y: 6.0, blur: 24.0, spread: 0.0, color: c.shade_2, inset: false };
         let mut shape = None;
         let stage = match &self.got {
             Got::Picture(image, bytes) if image.is_ready() => {
@@ -205,16 +204,7 @@ impl Preview {
             Got::Video(player, _) if !matches!(player.state(), PlayerState::Failed(_)) => {
                 let (width, height) = player.natural_size().unwrap_or((16, 9));
                 shape = player.natural_size();
-                let video = el()
-                    .role("img")
-                    .label(name.to_owned())
-                    .w_full()
-                    .grow(1.0)
-                    .min_h(0.0)
-                    .max_w(width as f32)
-                    .max_h(height as f32)
-                    .video(player, SurfaceFit::Fit)
-                    .box_shadow(shadow);
+                let video = el().role("img").label(name.to_owned()).w_full().grow(1.0).min_h(0.0).max_w(width as f32).max_h(height as f32).video(player, SurfaceFit::Fit);
                 stage.child(video).child(self.controls(player, id, theme))
             }
             Got::Pdf(pdf) => {

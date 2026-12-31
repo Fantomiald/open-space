@@ -378,7 +378,7 @@ fn as_a_page_it_takes_the_room_and_the_others_wait_loaded() {
     assert!(!bench.drawn("mod-clock-edge-se"));
     bench.press("mod-clock-close");
     assert_eq!((bench.rt.state.state.desk.ui().mod_page.as_deref(), bench.open().len()), (None, 1));
-    assert!(near(bench.rect("mod-coins"), [bench.rect("mod-coins")[0], bench.rect("mod-coins")[1], 320.0, 351.0]));
+    assert!(near(bench.rect("mod-coins"), [bench.rect("mod-coins")[0], bench.rect("mod-coins")[1], 320.0, 300.0 + MOD_HEAD as f32]));
 }
 
 #[test]
@@ -606,7 +606,8 @@ fn the_settings_send_what_was_changed_and_keep_the_variables_given() {
     // the name has the keyboard
     bench.types("!");
     bench.press("mod-icon-star");
-    bench.press("mod-set-pace-60");
+    bench.press("mod-set-pace-trigger");
+    bench.press("mod-set-pace-option-60");
     bench.press("mod-set-save");
     let said = bench.said();
     assert_eq!(said.len(), 1, "{said:?}");

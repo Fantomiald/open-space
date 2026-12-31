@@ -123,7 +123,7 @@ fn button(id: &str, action: BranchAction, name: &str, pending: Option<&BranchAct
     let id = id.to_owned();
     let busy = pending == Some(&action);
     let key = format!("branch-{id}-{}", action.as_str());
-    Button::new(key, name).small().busy(busy).disabled(pending.is_some() && !busy).on_press(move |app: &mut Snowkite, tx: &mut Tx| act(app, &id, action.clone(), tx))
+    Button::new(key, name).busy(busy).disabled(pending.is_some() && !busy).on_press(move |app: &mut Snowkite, tx: &mut Tx| act(app, &id, action.clone(), tx))
 }
 
 /// The other choices of a card: later (one that is ready), throw the branch away.
@@ -145,7 +145,7 @@ fn more(id: &str, theme: &Theme) -> El {
             }
             BranchCard::Failed => menu,
         };
-        menu.item(Item::new(words.discard).key(format!("branch-{id}-discard")).icon(icons::remove()).danger(true).apart(false).on_select(move |app, tx| {
+        menu.item(Item::new(words.discard).key(format!("branch-{id}-discard")).icon(icons::remove()).danger(true).on_select(move |app, tx| {
             let Some(ask) = shown(app, &discard).map(|(session, worktree, _)| question(session, worktree)) else { return };
             let id = discard.clone();
             sure::ask(app, ask, move |app, tx| act(app, &id, BranchAction::Discard, tx), tx);
@@ -193,7 +193,7 @@ pub(super) fn view(app: &Snowkite, id: &str) -> Option<El> {
     };
     let view = view.live_region(LiveRegion::Polite);
     if pending == Some(&BranchAction::Discard) {
-        let going = Button::new(format!("branch-{id}-discarding"), words.discarding).small().busy(true);
+        let going = Button::new(format!("branch-{id}-discarding"), words.discarding).busy(true);
         return Some(view.child(actions().child(going.build(theme))));
     }
     // a branch of Claude Desktop's goes from Desktop too: said before anything is done

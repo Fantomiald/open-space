@@ -1,6 +1,6 @@
 //! Faces, titles, state marks, tags and search snippets.
 
-use rune::{Color, Cx, El, LoopSpec, Shadow, Span, TextStyle, el, rich, row, text};
+use rune::{Color, Cx, El, Shadow, Span, TextStyle, el, rich, row, text};
 use snowkite_core::protocol::{LibraryAgent, SavedTag, Session, TeamMember};
 use snowkite_core::rules::js;
 use snowkite_core::rules::tags::room_tags;
@@ -12,7 +12,8 @@ use snowkite_core::words::t;
 
 use crate::icons;
 use crate::icons::marks::{MarkSize, agent_mark};
-use crate::kit::shown::scrolling_name;
+use crate::kit::dot;
+use crate::kit::shown::{beat, scrolling_name};
 use crate::screens::decoration::agent_light::agent_light;
 use crate::theme::tags::session_hues;
 use crate::theme::{Theme, sizes};
@@ -117,7 +118,7 @@ pub fn status_pin(key: &str, status: Option<Status>, resting: bool, label: Optio
             dot.fill(color).box_shadow(Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 2.5, color: color.alpha(0.16), inset: false })
         };
         if matches!(status, Some(Status::Working | Status::Compacting)) {
-            dot = dot.looping(LoopSpec::opacity(1.6, 0.0, 0.55, 1.0));
+            dot = dot.looping(beat(0.0));
         }
         pin = pin.child(dot);
     }
@@ -150,7 +151,7 @@ fn chip(key: &str) -> El {
 /// One tag, with the stable colour of its name on its dot.
 pub fn tag_chip(key: &str, tag: &str, hue: usize, theme: &Theme) -> El {
     let c = &theme.colors;
-    let dot = el().size(6.0, 6.0).radius(3.0).fill(theme.tag_dot(hue));
+    let dot = dot(theme.tag_dot(hue));
     let words = text(tag.to_owned()).font(TextStyle::new(sizes::TEXT_2XS, sizes::MEDIUM)).color(c.text_secondary).truncate().shrink().min_w(0.0);
     chip(key).border(1.0, c.tint_2).child(dot).child(words)
 }
@@ -190,8 +191,9 @@ pub fn tag_dots(key: &str, tags: &[String], suggested: Option<&str>, saved: &[Sa
         (session_hues(tags, saved), tags.join(", "))
     };
     let dot = |(at, hue): (usize, usize)| {
-        let (dot, color) = (el().key(format!("{key}-{at}")).size(7.0, 7.0).radius(3.5), theme.tag_dot(hue));
-        if tags.is_empty() { dot.border(1.5, color) } else { dot.fill(color) }
+        let color = theme.tag_dot(hue);
+        let dot = if tags.is_empty() { dot(Color::TRANSPARENT).border(1.5, color) } else { dot(color) };
+        dot.key(format!("{key}-{at}"))
     };
     let dots = hues.into_iter().take(DOTS_SHOWN).enumerate().map(dot);
     Some(row().key(key.to_owned()).h(20.0).gap(3.0).items_center().role("img").label(said.clone()).help(said).children(dots))

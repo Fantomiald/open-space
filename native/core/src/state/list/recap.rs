@@ -66,8 +66,17 @@ pub struct RecapFinished<'a> {
     pub result: Option<&'a str>,
 }
 
+/// At work now, a pipeline's run once, under its own name.
+#[derive(Debug)]
+pub struct RecapWorking<'a> {
+    pub session: &'a Session,
+    pub name: &'a str,
+    pub at: f64,
+}
+
 #[derive(Debug, Default)]
 pub struct Recap<'a> {
+    pub working: Vec<RecapWorking<'a>>,
     pub asks: Vec<RecapAsk<'a>>,
     pub failures: Vec<RecapFailure<'a>>,
     pub finished: Vec<RecapFinished<'a>>,
@@ -178,6 +187,18 @@ pub fn recap_of<'a>(input: &RecapInput<'a, '_>) -> Recap<'a> {
     listed.extend(pending.iter().map(|ask| ask.session.id.as_str()));
     asks.append(&mut pending);
 
+    let mut runs_at_work = HashSet::new();
+    let mut working: Vec<RecapWorking> = shown
+        .iter()
+        .filter(|&&session| is_working(session) && !listed.contains(session.id.as_str()))
+        .filter(|session| session.team.as_ref().is_none_or(|team| runs_at_work.insert(team.run_id.as_str())))
+        .map(|&session| {
+            let run = session.team.as_ref().and_then(|team| input.team_runs.iter().find(|run| run.id == team.run_id));
+            RecapWorking { session, name: run.map_or_else(|| name_of(session), |run| run.team_name.as_str()), at: session.busy_since.unwrap_or(session.state_since) }
+        })
+        .collect();
+    working.sort_by(|a, b| b.at.total_cmp(&a.at));
+
     let mut failures: Vec<RecapFailure> = queue
         .iter()
         .filter(|(kind, session, _)| *kind == AttentionKind::Error && during(session.state_since) && !listed.contains(session.id.as_str()))
@@ -220,7 +241,7 @@ pub fn recap_of<'a>(input: &RecapInput<'a, '_>) -> Recap<'a> {
         }
     }
     failures.sort_by(|a, b| b.at.total_cmp(&a.at));
-    Recap { asks, failures, finished, quiet_triggers }
+    Recap { working, asks, failures, finished, quiet_triggers }
 }
 
 pub fn recap_empty(recap: &Recap) -> bool {

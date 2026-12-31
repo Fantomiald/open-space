@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use rune::{Color, Cx, El, Shadow, TextStyle, col, el, row, text};
+use rune::{Color, Cx, El, TextStyle, col, el, row, text};
 use snowkite_core::help::format::{self, ClockFormat, Locale, TimeZone};
 use snowkite_core::protocol::{TimeFormat, Tokens};
 use snowkite_core::rules::usage::{model_name, total_tokens};
@@ -12,7 +12,9 @@ use snowkite_core::words::t;
 
 use crate::kit::chart::{Bar, BarChart};
 use crate::kit::digits;
-use crate::kit::frames::line;
+use crate::kit::frames::block;
+use crate::kit::sheet::{self, Around};
+use crate::kit::tiles::ACROSS;
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
@@ -71,13 +73,13 @@ impl<'a> Look<'a> {
     }
 
     pub fn card(&self, name: &str, inside: impl IntoIterator<Item = El>) -> El {
-        let inside = col().w_full().pt(16.0).gap(12.0).children(inside);
-        col().key(format!("usage-card-{name}")).w_full().min_w(0.0).role("region").label(name.to_owned()).child(line(self.theme)).child(inside)
+        self.card_with(name, Around::default(), inside)
     }
 
-    pub fn eyebrow(&self, name: &str) -> El {
-        let font = TextStyle::new(sizes::TEXT_XS, sizes::SEMIBOLD).lh(sizes::TEXT_XS * sizes::LEADING);
-        text(name.to_owned()).font(font).color(self.theme.colors.text_secondary).wrap().role("heading")
+    pub fn card_with(&self, name: &str, around: Around, inside: impl IntoIterator<Item = El>) -> El {
+        let frame = block(self.theme).padding(16.0);
+        let frame = frame.key(format!("usage-card-{name}")).grow(1.0).min_w(0.0).gap(12.0).role("region").label(name.to_owned()).children(inside);
+        sheet::group_with(name, Some(name), around, frame, self.theme)
     }
 
     pub fn nothing(&self) -> El {
@@ -88,9 +90,9 @@ impl<'a> Look<'a> {
     /// Two cards side by side, one under the other in a narrow window.
     pub fn split(&self, cards: [El; 2]) -> El {
         if self.narrow {
-            return col().w_full().gap(sizes::GAP).children(cards);
+            return col().w_full().children(cards);
         }
-        row().w_full().gap(32.0).items_start().children(cards.map(|card| card.grow(1.0).flex_basis(0.0)))
+        row().w_full().gap(ACROSS).items_stretch().children(cards.map(|card| card.grow(1.0).flex_basis(0.0)))
     }
 
     /// Of equal widths, `least` points or more, as many a line as there is room for.
@@ -106,8 +108,7 @@ impl<'a> Look<'a> {
         let name = text(name.to_owned()).font(sizes::LABEL).color(c.text_muted).wrap().shrink();
         let size = if small { sizes::TEXT_LG } else { sizes::TEXT_XL };
         let value = digits(text(value).font(TextStyle::new(size, sizes::SEMIBOLD).lh(size * 1.25)).color(c.text)).truncate();
-        let edge = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: c.tint_2, inset: true };
-        let ground = col().gap(4.0).radius(sizes::RADIUS_MD).fill(c.node).box_shadow(edge);
+        let ground = block(self.theme).gap(4.0);
         let ground = if self.narrow { ground.px(12.0).py(8.0) } else { ground.px(16.0).py(12.0) };
         ground.child(row().gap(8.0).items_center().children(icon).child(name)).child(value).children(hint.map(|hint| self.small(hint).wrap()))
     }
@@ -122,7 +123,7 @@ impl<'a> Look<'a> {
         } else {
             3
         };
-        grid(tiles, across, sizes::GAP, sizes::GAP)
+        grid(tiles, across, ACROSS, ACROSS)
     }
 
     /// What each was spent on, the largest first, with a bar of its share of the largest.

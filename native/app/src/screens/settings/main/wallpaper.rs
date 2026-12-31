@@ -12,13 +12,14 @@ use snowkite_core::words::t;
 use super::Page;
 use super::style::restyle;
 use crate::kit::tiles::{self, Beside};
-use crate::kit::{Slider, Tile, Tone, digits, icon_button};
+use crate::kit::{Create, Slider, Tile, Tone, digits, icon_button};
 use crate::screens::shared::media::picture;
 use crate::screens::shared::sure::{self, Ask};
 use crate::theme::{sizes, wallpaper::is_picture};
 use crate::{Snowkite, icons};
 
-const HIGH: f32 = 60.0;
+const HIGH: f32 = 66.0;
+const LEAST: f32 = 104.0;
 
 #[derive(Default)]
 pub struct Adding {
@@ -103,7 +104,7 @@ pub fn view(page: &Page, room: f32) -> El {
     let (app, theme, now) = (page.app, page.theme, page.now);
     let c = &theme.colors;
     let words = &t().settings.prefs.rows.wallpaper;
-    let size = (tiles::width(room, tiles::LEAST), HIGH);
+    let size = (tiles::width(room, LEAST), HIGH);
     let own = now.wallpapers.as_deref().unwrap_or_default();
     let version = now.wallpaper_version.as_ref().map(|version| version.as_str()).unwrap_or_default();
     let on = chosen(now);
@@ -128,21 +129,9 @@ pub fn view(page: &Page, room: f32) -> El {
         restyle(app, tx, |now| choose(now, id));
     };
     let group = headless::RadioGroup::new("wallpaper-choices").label(words.title).no_focus_follows().selected_opt(at).items(items);
-    let mut group = group.on_select_tx(pick).container(tiles::container()).build();
+    let group = group.on_select_tx(pick).container(tiles::container()).build();
 
     let state = &app.settings.wallpaper;
-    if own.len() < MAX_WALLPAPERS {
-        let busy = state.coming.is_some();
-        let tile = Tile::new("wallpaper-add", if busy { words.sending } else { words.add }, size).faint(busy).help(Some(words.add_hint)).icon(icons::plus(), theme);
-        let open = |_: &mut Snowkite, tx: &mut Tx| {
-            tx.open_file(FileDialogOptions::default(), |app: &mut Snowkite, chosen, tx| match chosen {
-                Ok(Some(path)) => add(app, path),
-                Ok(None) => {}
-                Err(error) => app.warn(&error.to_string(), tx),
-            });
-        };
-        group = group.child(tile.button(theme).label(words.add_hint).on_press(open).build());
-    }
     let group = if state.over { group.box_shadow(rune::Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 6.0, color: c.accent_soft, inset: false }) } else { group };
     let group = group.radius(sizes::RADIUS_MD).on_drop_hover(|app: &mut Snowkite, over, _: &mut Tx| app.settings.wallpaper.over = over).on_drop_files(
         |app: &mut Snowkite, paths, _: &mut Tx| {
@@ -162,6 +151,24 @@ pub fn view(page: &Page, room: f32) -> El {
     let group = col().w_full().child(group).children(bins.collect::<Vec<_>>());
     let failed = state.failed.then(|| text(words.unreadable).key("wallpaper-trouble").role("alert").font(sizes::SMALL).color(c.error).wrap().w_full());
     col().w_full().gap(12.0).child(group).children(failed)
+}
+
+/// What adds one of the user's, at the right of the title.
+pub fn add_button(page: &Page) -> Option<El> {
+    if page.now.wallpapers.as_ref().is_some_and(|own| own.len() >= MAX_WALLPAPERS) {
+        return None;
+    }
+    let words = &t().settings.prefs.rows.wallpaper;
+    let busy = page.app.settings.wallpaper.coming.is_some();
+    let new = Create::new("wallpaper-add", if busy { words.sending } else { words.add }).disabled(busy).help(words.add_hint);
+    let open = |_: &mut Snowkite, tx: &mut Tx| {
+        tx.open_file(FileDialogOptions::default(), |app: &mut Snowkite, chosen, tx| match chosen {
+            Ok(Some(path)) => add(app, path),
+            Ok(None) => {}
+            Err(error) => app.warn(&error.to_string(), tx),
+        });
+    };
+    Some(new.on_press(open, page.theme).label(words.add_hint))
 }
 
 pub fn opacity(page: &Page) -> El {

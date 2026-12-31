@@ -2,24 +2,86 @@
 
 use std::ops::RangeInclusive;
 
-use rune::{Cursor, Drag, El, IntoPressHandler, Key, LiveRegion, Mods, Phase, ScrollSpec, Tx, TxHandler, col, el, row, text};
+use rune::{Cursor, Drag, El, IntoPressHandler, Key, LiveRegion, Mods, Phase, ScrollSpec, TextStyle, Tx, TxHandler, col, el, row, text};
 
-use super::{Button, Tone, digits, icon_button};
+use super::{Button, Tone, digits, equal_cells, icon_button};
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 use snowkite_core::words::t;
 
-/// A card on the ground of a page. Never a card in a card: inside, a `line` or a title sets things apart.
-pub fn card(theme: &Theme) -> El {
-    let c = &theme.colors;
-    col().w_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).linear_gradient(std::f32::consts::PI, theme.work_fill()).border(1.0, c.border)
+/// The one frame of a page, beside the rail or a list: `key` is its own in the window. What it holds goes from edge to
+/// edge, set apart by hairlines (`line`, `beside`); its groups are `block`s.
+pub fn page(app: &Snowkite, key: &str) -> El {
+    app.look.page(col().w_full().h_full().min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG), key)
 }
 
-/// The same, of a panel of the window: `key` is its own there.
-pub fn pane(app: &Snowkite, key: &str) -> El {
-    let theme = &app.look.theme;
-    app.look.pane(col().w_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).border(1.0, theme.colors.border), key, theme.work_fill())
+/// How wide what is at the right of a page is: the settings of what is in its middle, and all there is to say of one thing.
+pub const BESIDE: f32 = 304.0;
+pub const BESIDE_WIDE: f32 = 376.0;
+
+/// What is shown at the right of a page, in its frame: a hairline sets it apart. Its head is a `page_head`.
+pub fn beside(inside: El, width: f32, theme: &Theme) -> El {
+    row().h_full().min_h(0.0).w(width).shrink_by(0.0).child(el().w(1.0).h_full().fill(theme.colors.tint_2)).child(col().grow(1.0).min_w(0.0).h_full().min_h(0.0).child(inside))
 }
+
+/// A group of what is at the right of a page: a title, what is done with it, and what it holds. A hairline from side to
+/// side sets each apart from the next.
+pub fn beside_group(title: Option<&str>, action: Option<El>, inside: impl IntoIterator<Item = El>, theme: &Theme) -> El {
+    let c = &theme.colors;
+    let head = title.map(|title| {
+        let title = text(title.to_owned()).font(sizes::STRONG).color(c.text).truncate().shrink().role("heading");
+        let line = row().w_full().h(20.0).gap(8.0).items_center().child(title);
+        line.children(action.map(|action| row().grow(1.0).justify_end().child(action)))
+    });
+    let group = col().w_full().padding(16.0).gap(10.0).border_sides([0.0, 0.0, 1.0, 0.0], c.tint_2);
+    group.children(head).children(inside)
+}
+
+/// A group of a page, in its frame: settings, a list, a chart, or a tile among others. Flat: the only light of the app is
+/// that of what works and of the marks of the agents.
+pub fn block(theme: &Theme) -> El {
+    col().w_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(theme.block).border(1.0, theme.colors.border)
+}
+
+/// Between two tiles, and between two lines of them.
+pub const TILES: f32 = 12.0;
+
+/// The tiles of a page (its tools, its mods), as many side by side as it says, all as wide.
+pub fn tiles(all: Vec<El>, columns: usize) -> El {
+    let mut lines = col().w_full().gap(TILES);
+    let mut all = all.into_iter().peekable();
+    while all.peek().is_some() {
+        lines = lines.child(row().w_full().gap(TILES).items_stretch().children(equal_cells(all.by_ref(), columns)));
+    }
+    lines
+}
+
+/// One of them: its edge is brighter when it is pointed at, or open (`on`). What it opens is under what it holds.
+pub fn tile(on: bool, opens: El, inside: impl IntoIterator<Item = El>, theme: &Theme) -> El {
+    let c = &theme.colors;
+    let inside = row().w_full().padding(12.0).gap(12.0).items_center().children(inside);
+    let tile = block(theme).role("listitem").child(opens).child(inside);
+    if on { tile.border(1.0, c.tint_4) } else { tile.hover_border(c.tint_4) }
+}
+
+/// The head of a page, at the top of its frame: its name, what is said of it, and its buttons at the end.
+pub fn page_head(key: &str, theme: &Theme) -> El {
+    row().key(key.to_owned()).w_full().h(PAGE_HEAD).shrink_by(0.0).pl(16.0).pr(10.0).gap(10.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.tint_2)
+}
+
+/// The head of a list at the side, on the floor: as high as that of the page beside it, what they say is on one line.
+pub fn side_head() -> El {
+    row().w_full().h(PAGE_HEAD).shrink_by(0.0).px(8.0).gap(8.0).items_center()
+}
+
+/// The name of a page, in its head.
+pub fn page_title(name: &str, theme: &Theme) -> El {
+    text(name.to_owned()).font(PAGE_TITLE).color(theme.colors.text).truncate().role("heading")
+}
+
+/// How high the head of a page is: that of a session has the same.
+pub const PAGE_HEAD: f32 = 49.0;
+const PAGE_TITLE: TextStyle = TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD).tracking(-0.01 * sizes::TEXT_MD);
 
 /// A hairline from side to side.
 pub fn line(theme: &Theme) -> El {

@@ -1,6 +1,6 @@
 //! /mcp: the servers of the session, those that need the user first, and what can be done with each.
 
-use rune::{Color, Cx, El, LoopSpec, TextStyle, Tx, col, el, row, text};
+use rune::{Color, Cx, El, TextStyle, Tx, col, row, text};
 use snowkite_core::help::format::home_relative;
 use snowkite_core::protocol::{ClientMessage, InspectView, Inspection, McpAction, McpServer, McpState, Session};
 use snowkite_core::words::t;
@@ -8,6 +8,7 @@ use snowkite_core::words::t;
 use super::{Asked, heading, note, silent};
 use crate::Snowkite;
 use crate::kit::frames::line;
+use crate::kit::shown::{self, beat};
 use crate::kit::{Button, Tone};
 use crate::screens::shared::marks::can;
 use crate::theme::{Theme, sizes};
@@ -89,12 +90,12 @@ pub(super) fn draw(app: &Snowkite, session: &Session, servers: &[McpServer], cx:
 
 fn dot(state: &McpState, theme: &Theme) -> El {
     let c = &theme.colors;
-    let of = |color: Color| el().size(8.0, 8.0).radius(4.0).fill(color).a11y_hidden();
+    let of = |color: Color| shown::dot(color).a11y_hidden();
     match state {
         McpState::Connected => of(c.reply),
         McpState::Failed => of(c.error),
         McpState::NeedsAuth => of(c.permission),
-        McpState::Pending => of(c.working).looping(LoopSpec::opacity(2.4, 0.0, 0.35, 1.0)),
+        McpState::Pending => of(c.working).looping(beat(0.0)),
         _ => of(c.idle),
     }
 }
@@ -128,7 +129,7 @@ fn one(app: &Snowkite, session: &Session, server: &McpServer, narrow: bool) -> E
         let (id, of, asked) = (id.clone(), server.name.clone(), action.clone());
         // the one pressed keeps the keyboard
         let mine = working == Some(&action);
-        let button = Button::new(format!("mcp-{id}-{}-{of}", action.as_str()), label).small().tone(tone).busy(mine).disabled(working.is_some() && !mine);
+        let button = Button::new(format!("mcp-{id}-{}-{of}", action.as_str()), label).tone(tone).busy(mine).disabled(working.is_some() && !mine);
         button.on_press(move |app: &mut Snowkite, tx: &mut Tx| act(app, &id, &of, asked.clone(), tx)).build(theme)
     };
     let mut actions = vec![];

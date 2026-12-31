@@ -5,10 +5,9 @@ import { BrandMark, PlusIcon } from './Icons.tsx';
 import { ToolLogo } from './ToolLogo.tsx';
 import { isLocal, type Runner } from './ToolsTab.tsx';
 
-const WIDTH = 500, HEIGHT = 216, TILE = 40, HUB_TILE = 60;
-const HUB = { x: 292, y: HEIGHT / 2 };
-const MAX_TOOLS = 4, MAX_RUNNERS = 4;
-const TOOL_STEP = 46, RUNNER_STEP = 52;
+const WIDTH = 720, HEIGHT = 176, TILE = 40, HUB_TILE = 56, EDGE = 8, STEP = 56;
+const HUB = { x: WIDTH / 2, y: HEIGHT / 2 };
+const MAX_TOOLS = 2, MAX_RUNNERS = 3;
 
 interface Spot { x: number; y: number }
 
@@ -17,13 +16,12 @@ const curve = (from: Spot, to: Spot) => {
   return `M${from.x} ${from.y}C${middle} ${from.y} ${middle} ${to.y} ${to.x} ${to.y}`;
 };
 
-function toolSpot(at: number, count: number): Spot {
-  const span = Math.min(HEIGHT - TILE, (count - 1) * TOOL_STEP);
-  const share = count > 1 ? at / (count - 1) - 0.5 : 0;
-  return { x: 40 + (share * 2) ** 2 * 64, y: HEIGHT / 2 + share * span };
-}
-
-const runnerSpot = (at: number, count: number): Spot => ({ x: WIDTH - 28, y: HEIGHT / 2 + (at - (count - 1) / 2) * RUNNER_STEP });
+const spot = (x: number, at: number, count: number): Spot => {
+  const step = count > 1 ? Math.min(STEP, (HEIGHT - TILE - 2 * EDGE) / (count - 1)) : 0;
+  return { x, y: HEIGHT / 2 + (at - (count - 1) / 2) * step };
+};
+const toolSpot = (at: number, count: number) => spot(TILE, at, count);
+const runnerSpot = (at: number, count: number) => spot(WIDTH - TILE, at, count);
 
 export function ToolsMap({ tools, runners, live, serves, onOpen, onNext }: { tools: readonly ShownTool[]; runners: readonly Runner[]; live: (tool: ShownTool) => boolean; serves: (tool: ShownTool, runner: string) => boolean; onOpen: (key: string) => void; onNext: () => void }) {
   const logos = useSessions((s) => s.preferences.toolLogos);
@@ -38,31 +36,33 @@ export function ToolsMap({ tools, runners, live, serves, onOpen, onNext }: { too
   ];
   const next = toolSpot(count - 1, count);
   return (
-    <svg className="cp-tools-map" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="group" aria-label={words.map}>
-      {wires.map(({ key, path, on }) => <path key={key} className="cp-tools-map__wire" data-on={on || undefined} d={path} />)}
-      {wires.filter(({ on }) => on).map(({ key, path }) => <path key={key} className="cp-tools-map__pulse" d={path} pathLength={100} />)}
-      {shown.map((each, at) => {
-        const spot = toolSpot(at, count), name = toolName(each);
-        return (
-          <foreignObject key={each.key} x={spot.x - TILE / 2} y={spot.y - TILE / 2} width={TILE} height={TILE}>
-            <button type="button" className="cp-tools-map__node" title={name} aria-label={name} onClick={() => onOpen(each.key)}><ToolLogo logo={shownLogo(each, logos)} local={isLocal(each)} /></button>
-          </foreignObject>
-        );
-      })}
-      <foreignObject x={next.x - TILE / 2} y={next.y - TILE / 2} width={TILE} height={TILE}>
-        <button type="button" className="cp-tools-map__node cp-tools-map__next" title={words.next} aria-label={words.next} onClick={onNext}><PlusIcon /></button>
-      </foreignObject>
-      <foreignObject x={HUB.x - HUB_TILE / 2} y={HUB.y - HUB_TILE / 2} width={HUB_TILE} height={HUB_TILE}>
-        <span className="cp-tools-map__hub" aria-hidden="true"><BrandMark /></span>
-      </foreignObject>
-      {drawn.map(({ id, name, badge }, at) => {
-        const spot = runnerSpot(at, drawn.length);
-        return (
-          <foreignObject key={id} x={spot.x - TILE / 2} y={spot.y - TILE / 2} width={TILE} height={TILE}>
-            <span className="cp-tools-map__account" title={name}>{badge}</span>
-          </foreignObject>
-        );
-      })}
-    </svg>
+    <div className="cp-block cp-tools-map">
+      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="group" aria-label={words.map}>
+        {wires.map(({ key, path, on }) => <path key={key} className="cp-tools-map__wire" data-on={on || undefined} d={path} />)}
+        {wires.filter(({ on }) => on).map(({ key, path }) => <path key={key} className="cp-tools-map__pulse" d={path} pathLength={100} />)}
+        {shown.map((each, at) => {
+          const spot = toolSpot(at, count), name = toolName(each);
+          return (
+            <foreignObject key={each.key} x={spot.x - TILE / 2} y={spot.y - TILE / 2} width={TILE} height={TILE}>
+              <button type="button" className="cp-tools-map__node" title={name} aria-label={name} onClick={() => onOpen(each.key)}><ToolLogo logo={shownLogo(each, logos)} local={isLocal(each)} /></button>
+            </foreignObject>
+          );
+        })}
+        <foreignObject x={next.x - TILE / 2} y={next.y - TILE / 2} width={TILE} height={TILE}>
+          <button type="button" className="cp-tools-map__node cp-tools-map__next" title={words.next} aria-label={words.next} onClick={onNext}><PlusIcon /></button>
+        </foreignObject>
+        <foreignObject x={HUB.x - HUB_TILE / 2} y={HUB.y - HUB_TILE / 2} width={HUB_TILE} height={HUB_TILE}>
+          <span className="cp-tools-map__hub" aria-hidden="true"><BrandMark /></span>
+        </foreignObject>
+        {drawn.map(({ id, name, badge }, at) => {
+          const spot = runnerSpot(at, drawn.length);
+          return (
+            <foreignObject key={id} x={spot.x - TILE / 2} y={spot.y - TILE / 2} width={TILE} height={TILE}>
+              <span className="cp-tools-map__account" title={name}>{badge}</span>
+            </foreignObject>
+          );
+        })}
+      </svg>
+    </div>
   );
 }

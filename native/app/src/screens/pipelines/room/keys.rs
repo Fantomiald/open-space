@@ -136,7 +136,7 @@ pub(super) fn dialog(app: &Snowkite, run: &TeamRun, lead: &Session, form: &Form,
     let given: Vec<String> = lead.secrets.iter().flatten().filter(|name| !inherited.contains(name)).cloned().collect();
     let held = |names: &[String], label: &str| {
         let line = |name: &String| {
-            let remove = icon_button(format!("secret-forget-{name}"), (words.forget)(name), icons::remove()).small();
+            let remove = icon_button(format!("secret-forget-{name}"), (words.forget)(name), icons::remove());
             let remove =
                 sure::button(remove, Ask::new((t().common.sure.key)(name), t().common.sure.key_yes).said(t().common.sure.key_text), forget(id, Some(vec![name.clone()])), theme);
             let name = text(name.clone()).font(sizes::SMALL.mono()).color(c.text).truncate().grow(1.0).min_w(0.0);
@@ -161,7 +161,7 @@ pub(super) fn dialog(app: &Snowkite, run: &TeamRun, lead: &Session, form: &Form,
         dialog = dialog.child(row().child(manage.build(theme)));
     }
     let rows = form.rows.iter().enumerate().map(|(at, one)| draw_row(app, at, one, form.rows.len() > 1));
-    let more = Button::new(format!("keys-more-{id}"), words.add_row).tone(Tone::Quiet).icon(icons::plus()).on_press(|app: &mut Snowkite, _: &mut Tx| {
+    let more = Button::new(format!("keys-more-{id}"), words.add_row).tone(Tone::Quiet).icon(icons::plus()).flush().on_press(|app: &mut Snowkite, _: &mut Tx| {
         if let Some(form) = self::form(app) {
             form.rows.push(Row::default());
         }
@@ -216,7 +216,7 @@ fn draw_row(app: &Snowkite, at: usize, one: &Row, several: bool) -> El {
         None => input(app, at, true, label, words.value_placeholder, one),
     };
     let remove = several.then(|| {
-        let remove = icon_button(format!("secret-remove-{at}"), words.remove_row, icons::remove()).small().on_press(move |app: &mut Snowkite, _: &mut Tx| {
+        let remove = icon_button(format!("secret-remove-{at}"), words.remove_row, icons::remove()).on_press(move |app: &mut Snowkite, _: &mut Tx| {
             if let Some(form) = form(app).filter(|form| form.rows.len() > 1) {
                 form.rows.remove(at);
             }

@@ -4,7 +4,8 @@ import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
 import { Copyable } from './Copyable.tsx';
 import { claudeMcpCommand, externalMcpConfig } from '../state/triggers.ts';
-import { KeyIcon, LinkIcon, PowerIcon, PullRequestIcon, RefreshIcon } from './Icons.tsx';
+import { KeyIcon, RefreshIcon } from './Icons.tsx';
+import { Group, GroupAction } from './Group.tsx';
 import { Choice, Row } from './PrefsRow.tsx';
 import { Switch } from './Switch.tsx';
 
@@ -16,14 +17,12 @@ export function AccessGroup() {
   const words = t.automata.access;
   const texts = url ? { command: claudeMcpCommand(url), config: externalMcpConfig(url), url } : null;
   return (
-    <section className="cp-prefs__group" aria-label={t.automata.tabs.access}>
-      <h4 className="cp-prefs__group-title">{t.automata.tabs.access}</h4>
-      <div className="cp-prefs__card">
-        <Row id="access-enabled" icon={<PowerIcon />} title={words.title} hint={words.intro}>
+    <Group title={t.automata.tabs.access}>
+        <Row id="access-enabled" title={words.title} hint={words.intro}>
           <Switch checked={!!url} label={words.enable} onChange={(on) => setExternalMcp(on)} />
         </Row>
         {texts && (
-          <Row id="access-way" wide icon={<LinkIcon />} title={words.connect} hint={words.secret}>
+          <Row id="access-way" wide title={words.connect} hint={words.secret}>
             <div className="cp-access-way">
               <div className="cp-access-way__head">
                 <Choice labelledBy="setting-access-way-title" value={way} options={[['command', 'Claude Code'], ['config', 'JSON'], ['url', words.url]]} onChange={setWay} />
@@ -33,8 +32,7 @@ export function AccessGroup() {
             </div>
           </Row>
         )}
-      </div>
-    </section>
+    </Group>
   );
 }
 
@@ -46,23 +44,17 @@ export function ForgesGroup() {
   const send = useSessions((s) => s.send);
   const words = t.automata.forges;
   return (
-    <section className="cp-prefs__group" aria-label={words.title}>
-      <div className="cp-connections__title">
-        <h4 className="cp-prefs__group-title">{words.title}</h4>
-        <button type="button" className="cp-button" data-size="small" onClick={() => send({ t: 'forges' })}><RefreshIcon />{words.refresh}</button>
-      </div>
-      <p className="cp-trigger__note">{words.intro}</p>
-      <div className="cp-prefs__card">
+    <Group title={words.title} note={words.intro}>
+      <GroupAction><button type="button" className="cp-button" onClick={() => send({ t: 'forges' })}><RefreshIcon />{words.refresh}</button></GroupAction>
         {FORGES.map((forge) => {
           const on = enabled?.[forge] === true;
           return (
-            <Row key={forge} id={`forge-${forge}`} icon={<PullRequestIcon />} title={words.names[forge]} extra={<ForgeLines forge={forge} on={on} status={forges?.find((each) => each.forge === forge)} />}>
+            <Row key={forge} id={`forge-${forge}`} title={words.names[forge]} extra={<ForgeLines forge={forge} on={on} status={forges?.find((each) => each.forge === forge)} />}>
               <Switch checked={on} label={words.toggle(words.names[forge])} onChange={(next) => setPreferences({ forges: { ...enabled, [forge]: next } })} />
             </Row>
           );
         })}
-      </div>
-    </section>
+    </Group>
   );
 }
 
@@ -77,5 +69,5 @@ function ForgeLines({ forge, on, status }: { forge: Forge; on: boolean; status: 
     if (on && status.error) lines.push(words.error(status.error));
     else if (on) lines.push(...(status.accounts.length ? status.accounts.map((account) => words.account(account.user, account.host)) : [words.notSignedIn[forge]]));
   }
-  return <>{lines.map((line) => <span key={line} className="cp-prefs__row-hint">{line}</span>)}</>;
+  return <>{lines.map((line) => <span key={line} className="cp-row__hint">{line}</span>)}</>;
 }

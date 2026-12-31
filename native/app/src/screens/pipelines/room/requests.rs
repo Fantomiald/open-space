@@ -1,8 +1,8 @@
 //! What waits for the user in a run, over the message box: a go to give, an agent that asks, is blocked, gave a KO or
 //! was interrupted. One at a time, the others behind two arrows.
 
-use rune::{Color, Cursor, Cx, El, LiveRegion, ScrollSpec, Shadow, TextEdit, Tx, col, el, row, text};
-use rune_kit::headless::{self, TextField};
+use rune::{Cursor, Cx, El, LiveRegion, ScrollSpec, TextEdit, Tx, col, el, row, text};
+use rune_kit::headless;
 use snowkite_core::protocol::{ClientMessage, MemberStep, Session, TeamRun};
 use snowkite_core::rules::js;
 use snowkite_core::state::teams::runs::{handed_in, script_end};
@@ -12,7 +12,7 @@ use super::people::{Person, can_send_back};
 use super::thread::face;
 use super::{Shown, View, allowed, open_person, script};
 use crate::icons::marks::MarkSize;
-use crate::kit::{Button, Tone, digits, icon_button};
+use crate::kit::{Button, Field, Tone, cut, digits, icon_button};
 use crate::screens::questions::Questions;
 use crate::screens::shared::marks::session_pin;
 use crate::screens::shared::media::Prose;
@@ -251,19 +251,11 @@ fn go_card(app: &Snowkite, shown: &Shown, person: &Person) -> El {
     let empty = TextEdit::default();
     let (run, step) = (id.clone(), person.id.clone());
     let label = (own.go_word)(name);
-    let field = TextField::input(view.words.get(&person.id).unwrap_or(&empty), sizes::SMALL)
-        .key(format!("go-word-{id}"))
-        .label(label.clone())
-        .placeholder(label, c.text_faint)
-        .on_edit(move |app: &mut Snowkite| app.room.edit(&run, |view| Some(view.words.entry(step.clone()).or_default())))
-        .on_submit(go(true))
-        .build()
-        .max_len(WORD)
-        .color(c.text)
-        .no_focus_ring();
-    let edge = |color: Color| Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color, inset: true };
-    let field = row().w_full().h(32.0).px(10.0).items_center().radius(sizes::RADIUS_SM).fill(c.shade_1).box_shadow(edge(c.tint_2)).child(field.grow(1.0).min_w(0.0));
-    card.child(crate::kit::field_focus(field, c.accent)).child(actions)
+    let (typed, kept) = ((run.clone(), step.clone()), (run, step));
+    let field = Field::new(format!("go-word-{id}"), label.clone(), view.words.get(&person.id).unwrap_or(&empty)).placeholder(label);
+    let field = field.on_edit(move |app: &mut Snowkite| app.room.edit(&typed.0, |view| Some(view.words.entry(typed.1.clone()).or_default())));
+    let field = field.on_change(move |app: &mut Snowkite, _| cut(app.room.edit(&kept.0, |view| Some(view.words.entry(kept.1.clone()).or_default())), WORD)).on_submit(go(true));
+    card.child(field.build(theme)).child(actions)
 }
 
 /// What was written beside the go of this step.

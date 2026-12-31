@@ -142,6 +142,44 @@ async fn keeps_an_agents_modes_and_spot() {
     ok(&server, &EXTERNAL, "update_pipeline", update(json!([{ "name": "Ana", "permissionMode": "acceptEdits" }]))).await;
 }
 
+/// locks a lead's restrictions as an agent's, and keeps them when the lead is given without any
+#[tokio::test]
+async fn keeps_a_leads_restrictions() {
+    let (api, server) = made();
+    let mut team = app(Vec::new());
+    team.input.lead.restrict =
+        serde_json::from_value(json!({ "plugins": [], "mcpServers": [], "claudeMd": [], "skills": [], "autoMemoryOff": false, "tools": ["Workflow"] })).unwrap();
+    *api.teams.borrow_mut() = vec![team];
+    let user = std::env::home_dir().unwrap().join(".claude/CLAUDE.md");
+    let lead = |restrict: Value| json!({ "name": "Nora", "restrict": restrict });
+    for claude_md in [json!(["**/CLAUDE.md"]), json!([user])] {
+        let restrict = json!({ "claudeMd": claude_md });
+        for (name, args) in
+            [("update_pipeline", json!({ "id": TEAM, "lead": lead(restrict.clone()) })), ("create_pipeline", json!({ "name": "X", "lead": lead(restrict.clone()), "members": [] }))]
+        {
+            assert_eq!(refused(&server, &s1(), name, args).await, said().claude_md_from_page, "{name} {restrict}");
+        }
+    }
+    assert!(api.saved_teams.borrow().is_empty());
+    ok(&server, &s1(), "update_pipeline", json!({ "id": TEAM, "lead": { "name": "Nora" } })).await;
+    assert_eq!(saved(&api, 0)["lead"]["restrict"]["tools"], json!(["Workflow"]), "left out, they are kept");
+    ok(&server, &s1(), "update_pipeline", json!({ "id": TEAM, "lead": lead(json!({})) })).await;
+    assert_eq!(saved(&api, 1)["lead"]["restrict"], json!({}), "given empty, they are cleared");
+    ok(&server, &EXTERNAL, "update_pipeline", json!({ "id": TEAM, "lead": lead(json!({ "claudeMd": [user] })) })).await;
+}
+
+/// asks the user before a session launches a pipeline whose lead leaves out their own CLAUDE.md
+#[tokio::test]
+async fn counts_a_leads_left_out_rules_as_a_right() {
+    let (api, server) = made();
+    let mut team = app(Vec::new());
+    team.input.lead.restrict = serde_json::from_value(json!({ "plugins": [], "mcpServers": [], "claudeMd": ["**/CLAUDE.md"], "skills": [], "autoMemoryOff": false })).unwrap();
+    *api.teams.borrow_mut() = vec![team];
+    api.sessions.borrow_mut().push(fake::session(json!({ "id": "s1", "name": "Ada", "permissionMode": "auto" })));
+    let listed = ok(&server, &s1(), "list_pipelines", json!({ "ids": [TEAM] })).await;
+    assert_eq!(parsed(&listed)[0]["needsApproval"], true);
+}
+
 /// launches with this run's own models, and sends an agent back from a session of the group
 #[tokio::test]
 async fn launches_with_own_models_and_sends_back() {

@@ -8,8 +8,9 @@ use snowkite_core::rules::js;
 use super::Links;
 use crate::Snowkite;
 use crate::icons;
+use crate::kit::frames::{block, empty};
 use crate::kit::{Button, Copied, Field, shown};
-use crate::screens::settings::main::look::{PHONE, PHONE_SIDE, Row};
+use crate::screens::settings::main::look::{self as rows, Around, PHONE, Row};
 use crate::theme::{Theme, sizes};
 
 /// The widest a section is for its table to become a list.
@@ -32,36 +33,14 @@ impl<'a> Look<'a> {
         Self { theme: &app.look.theme, phone: cx.window_width() <= PHONE, narrow: room <= NARROW }
     }
 
-    /// On each side of what is written: on a phone the lines go to the edges.
-    pub fn side(self) -> f32 {
-        if self.phone { PHONE_SIDE } else { 0.0 }
+    /// A group under its title, as those of the settings are.
+    pub fn group(self, id: &str, title: &str, around: Around, body: El) -> El {
+        rows::group_with(id, Some(title), around, body, self.theme).label(title.to_owned())
     }
 
-    /// The title of a group, and what is at its right.
-    pub fn title(self, said: &str, first: bool, action: Option<El>) -> El {
-        let c = &self.theme.colors;
-        let above = match (self.phone, first) {
-            (true, _) => 24.0,
-            (_, true) => 32.0,
-            _ => 40.0,
-        };
-        let title = text(said.to_owned()).font(sizes::HEADING.lh(24.0)).color(c.text).truncate().shrink().role("heading");
-        let line = row().w_full().gap(8.0).items_center().child(title);
-        let line = match action {
-            Some(action) => line.child(el().grow(1.0)).child(action),
-            None => line,
-        };
-        line.pt(above).px(self.side())
-    }
-
-    /// Words under a title.
-    pub fn note(self, said: &str) -> El {
-        row().w_full().pt(4.0).pb(8.0).px(self.side()).child(self.small(said).w_full())
-    }
-
-    /// What is under a title, from its hairline.
+    /// What is in a group.
     pub fn card(self, body: impl IntoIterator<Item = El>) -> El {
-        col().w_full().pt(12.0).child(self.line(self.theme.colors.tint_4)).children(body)
+        block(self.theme).children(body)
     }
 
     fn line(self, color: Color) -> El {
@@ -75,7 +54,7 @@ impl<'a> Look<'a> {
 
     /// Rows that come and go, each under a key of its own.
     pub fn lines(self, rows: impl IntoIterator<Item = (String, El)>) -> Vec<El> {
-        let above = |at: usize| (at > 0).then(|| self.line(self.theme.colors.tint_1));
+        let above = |at: usize| (at > 0).then(|| rows::inset(self.theme));
         rows.into_iter().enumerate().map(|(at, (key, one))| col().key(format!("{key}-line")).w_full().children(above(at)).child(one)).collect()
     }
 
@@ -94,7 +73,7 @@ impl<'a> Look<'a> {
 
     /// A line under a list: how the keys are kept, what a device may do.
     pub fn kept(self, icon: El, said: &str, ink: Color) -> El {
-        self.told(icon, self.small(said), ink).items_center().px(self.side())
+        self.told(icon, self.small(said), ink).items_center()
     }
 
     /// Something to set right, in amber.
@@ -107,12 +86,7 @@ impl<'a> Look<'a> {
 
     /// Nothing yet, and what to do about it.
     pub fn empty(self, icon: El, title: &str, said: &str, action: Option<El>) -> El {
-        let c = &self.theme.colors;
-        let tile = row().size(40.0, 40.0).center().radius(sizes::RADIUS_MD).fill(c.node).border(1.0, c.line);
-        let tile = tile.mb(4.0).child(icons::sized(icon, sizes::ICON_LG).color(c.text_secondary));
-        let title = text(title.to_owned()).font(sizes::STRONG).color(c.text).wrap();
-        let said = self.small(said).max_w(288.0).align(rune::Align::Center);
-        col().w_full().py(40.0).px(16.0).gap(8.0).items_center().child(tile).child(title).child(said).children(action.map(|action| row().pt(8.0).child(action)))
+        col().w_full().py(24.0).items_center().child(empty(icon, title, Some(said), self.theme)).children(action)
     }
 
     /// What is under way, or typed, inside a card.
@@ -141,7 +115,7 @@ impl<'a> Look<'a> {
             let title = if column.end { el().label(column.name) } else { text(column.name).font(sizes::LABEL).color(c.text_muted).truncate().shrink() };
             title.min_w(0.0)
         });
-        let titles = line(titles.collect(), "columnheader").h(35.0);
+        let titles = line(titles.collect(), "columnheader").h(sizes::HEIGHT_LARGE);
         let rows = rows.into_iter().map(|(key, mut cells)| {
             let drawn = if cells.len() == columns.len() { line(cells, "cell").py(8.0) } else { cells.remove(0) };
             col().key(format!("{key}-line")).w_full().child(self.line(c.border)).child(drawn)
@@ -160,11 +134,6 @@ impl<'a> Look<'a> {
                 let _ = tx.open_url(url);
             },
         )
-    }
-
-    /// A line under a list of tiles.
-    pub fn foot(self, said: &str) -> El {
-        row().w_full().pt(12.0).px(self.side()).child(self.small(said))
     }
 }
 

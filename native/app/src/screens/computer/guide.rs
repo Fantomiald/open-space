@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use rune::{Cx, El, LiveRegion, Span, TextStyle, Tx, col, el, rich, row, text};
+use rune::{Cx, El, LiveRegion, Span, Tx, col, rich, row, text};
 use snowkite_core::protocol::{ComputerCommand, ComputerPhase, ComputerState};
 use snowkite_core::state::store::Connection;
 use snowkite_core::state::workspace::computer::{SetupStep, StepId, StepStatus, setup_steps, waits_for_permission};
@@ -12,7 +12,8 @@ use snowkite_core::words::t;
 use serde_json::json;
 
 use super::{Spot, command, state_of};
-use crate::kit::{Tone, digits};
+use crate::kit::Tone;
+use crate::kit::sheet::{self, Reached};
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
@@ -96,26 +97,21 @@ fn step(session: &str, state: &ComputerState, at: usize, step: SetupStep, last: 
         StepStatus::Doing => said.status.doing,
         StepStatus::Done => said.status.done,
     };
-    let number = row().size(24.0, 24.0).shrink_by(0.0).items_center().justify_center().radius(12.0).a11y_hidden();
-    let count = |ink| digits(text((at + 1).to_string()).font(sizes::SMALL).color(ink));
-    let number = if step.status == StepStatus::Done {
-        number.fill(c.reply.alpha(0.14)).child(icons::sized(icons::check(), sizes::ICON_XS).color(c.reply))
-    } else if step.open {
-        number.fill(c.accent).child(count(c.accent_text))
-    } else {
-        number.border(1.0, c.tint_3).child(count(c.text_muted))
+    let failure = state.failure.as_ref().filter(|_| step.open).map(|failure| text(failure.clone()).font(sizes::BODY).color(c.error).wrap_anywhere().w_full().role("alert"));
+    let lines = match step.id {
+        _ if !step.open => vec![],
+        StepId::Install => install(session, state, theme),
+        _ => permission(session, state, step.id, theme),
     };
-    let (style, ink) = if step.open { (TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD), c.text) } else { (TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM), c.text_muted) };
+    let reached = if step.status == StepStatus::Done {
+        Reached::Done
+    } else if step.open {
+        Reached::Now
+    } else {
+        Reached::Later
+    };
     // how far it is, for who does not see the number
-    let title = text(name).font(style).color(ink).wrap().role("heading").label(format!("{name} {status}"));
-    let head = row().w_full().gap(sizes::SPACE_3).items_center().child(number).child(row().grow(1.0).min_w(0.0).child(title));
-    let body = step.open.then(|| {
-        let failure = state.failure.as_ref().map(|failure| text(failure.clone()).font(sizes::BODY).color(c.error).wrap_anywhere().w_full().role("alert"));
-        let lines = if step.id == StepId::Install { install(session, state, theme) } else { permission(session, state, step.id, theme) };
-        col().w_full().pl(24.0 + sizes::SPACE_3).pt(sizes::SPACE_2).gap(sizes::SPACE_3).children(failure).children(lines)
-    });
-    let thread = (!last).then(|| col().absolute(12.0, 0.0).w(1.0).h_full().pt(28.0).pb(4.0).child(el().w(1.0).grow(1.0).fill(c.tint_3)));
-    col().key(key).w_full().pb(20.0).role("listitem").children(thread).child(head).children(body)
+    sheet::step(at + 1, name, reached, last, failure.into_iter().chain(lines), theme).key(key).label(format!("{name} {status}"))
 }
 
 pub(super) fn guide(app: &Snowkite, session: &str, state: &ComputerState, cx: &mut Cx<Snowkite>) -> El {

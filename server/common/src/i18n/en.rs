@@ -921,7 +921,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             rules: "A rule does not fit: a tool, and what it applies to in brackets, like Bash(git push *). 40 at most.",
             unknown: "This trigger no longer exists.",
             too_many: "Too many triggers (50 at most).",
-            restrict: "A restriction does not fit: plugins as name@marketplace or *, server names, CLAUDE.md as absolute paths or globs, skill names, 50 of each at most.",
+            restrict: "A restriction does not fit: plugins as name@marketplace or *, server names, CLAUDE.md as absolute paths or globs, skill names, tool names such as Workflow, 50 of each at most.",
             own_server: "This MCP server is one Snowkite gives its sessions: its runs need it.",
             may_start: "The triggers it may start are not a list of trigger ids (50 at most).",
             team: "This pipeline no longer exists.",
@@ -1038,6 +1038,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             no_tag: "Give `tag`, a word or two your session does not have yet.",
             too_many_tags: |max| format!("Your session already has {max} tags, the most it may have."),
             no_such_tag: |tags| if !tags.is_empty() { format!("Your session has no such tag. Its tags: {}.", tags.join(", ")) } else { "Your session has no tag.".to_owned() },
+            bad_sections: "`of` is \"sessions\" (the session list) or \"pipelines\" (the Pipelines and Automations pages).",
             no_such_section: |name, names| {
                 if !names.is_empty() {
                     format!(

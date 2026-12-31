@@ -5,27 +5,27 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use rune::{CloseResponse, Cx, El, Key, KeyEvent, SharedWindowSpec, Tx, WindowHandle, col, row, text};
+use rune::{CloseResponse, Cx, El, Key, KeyEvent, SharedWindowSpec, Tx, WindowHandle, col, row};
 use serde_json::{Value, json};
 use snowkite_core::protocol::{Mod, Session};
 use snowkite_core::rules::machines::machine_of;
 use snowkite_core::rules::session_names::display_name;
 use snowkite_core::state::desk;
 use snowkite_core::state::layout::Size;
-use snowkite_core::state::layout::out::{MOD_HEAD, OutTarget, out_key, out_size, parse_out};
+use snowkite_core::state::layout::out::{OutTarget, out_key, out_size, parse_out};
 use snowkite_core::state::store::Connection;
 use snowkite_core::state::{Change, State};
 use snowkite_core::words::t;
 
 use crate::desktop::{old_data, window};
+use crate::icons::tools::{Tile, mod_logo};
 use crate::keys::Shortcuts;
 use crate::kit::buttons::{Tone, icon_button};
-use crate::kit::frames::line;
+use crate::kit::frames::{page_head, page_title};
 use crate::screens::browser::Browser;
 use crate::screens::menus::Item;
 use crate::screens::mods::windows as mods;
 use crate::screens::window::session::SessionWindow;
-use crate::theme::sizes;
 use crate::{MAIN, Panel, Place, Snowkite, icons, window_spec};
 
 #[cfg(test)]
@@ -65,7 +65,7 @@ impl Place for Out {
         };
         let c = &app.look.theme.colors;
         let ground = match target {
-            OutTarget::Session { .. } => c.work,
+            OutTarget::Session { .. } => app.look.theme.page,
             OutTarget::Mod { .. } => c.nav,
             OutTarget::Browser { .. } => c.canvas,
         };
@@ -73,9 +73,7 @@ impl Place for Out {
         if app.out.headed.get() {
             return page.child(body);
         }
-        page.child(head(app, &target))
-            .children((!matches!(target, OutTarget::Browser { .. })).then(|| line(&app.look.theme)))
-            .child(col().w_full().grow(1.0).min_h(0.0).child(body))
+        page.child(head(app, &target)).child(col().w_full().grow(1.0).min_h(0.0).child(body))
     }
 
     fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
@@ -374,28 +372,16 @@ pub fn rows(app: &Snowkite, session: &str) -> Vec<Item> {
 /// The head of a window whose place draws none: it carries the window, which has no title bar.
 fn head(app: &Snowkite, target: &OutTarget) -> El {
     let theme = &app.look.theme;
-    let c = &theme.colors;
     let named = |id: &str| session(&app.state, id).map(|session| display_name(&session.name, session.title.as_deref()).to_owned());
-    let (name, icon, height, font, ground) = match target {
+    let (name, logo) = match target {
         OutTarget::Mod { mod_id } => {
             let found = mod_of(&app.state, mod_id);
-            let icon = found.map(|found| icons::sized(icons::mod_icon(found.icon.as_str()), sizes::ICON_MD).color(c.accent));
-            (found.map(|found| found.name.clone()), icon, MOD_HEAD as f32 - 1.0, sizes::HEADING, c.nav)
+            let logo = found.map(|of| mod_logo(of.catalog.as_ref().map(|origin| origin.id.as_str()), of.icon.as_str(), of.logo.as_deref(), Tile::Small, theme));
+            (found.map(|found| found.name.clone()), logo)
         }
-        OutTarget::Session { session_id } => (named(session_id), None, MOD_HEAD as f32 - 1.0, sizes::HEADING, c.head),
-        OutTarget::Browser { session_id, .. } => (named(session_id), None, 36.0, sizes::STRONG, c.field),
+        OutTarget::Session { session_id } | OutTarget::Browser { session_id, .. } => (named(session_id), None),
     };
-    let name = text(name.unwrap_or_else(|| "Snowkite".to_owned())).font(font).color(c.text).truncate();
-    row()
-        .key("out-head")
-        .w_full()
-        .h(height)
-        .px(12.0)
-        .gap(8.0)
-        .items_center()
-        .fill(ground)
-        .window_drag()
-        .children(icon)
-        .child(col().grow(1.0).min_w(0.0).child(name))
-        .child(buttons(app, target, true))
+    let name = page_title(name.as_deref().unwrap_or("Snowkite"), theme);
+    let head = page_head("out-head", theme).window_drag().children(logo);
+    head.child(col().grow(1.0).min_w(0.0).child(name)).child(buttons(app, target, true))
 }

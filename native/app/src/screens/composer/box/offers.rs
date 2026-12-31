@@ -7,7 +7,7 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
 
-use rune::{Align, Cursor, Cx, El, ScrollSpec, Shadow, Side, TextStyle, Tx, col, el, row, text};
+use rune::{Align, Cursor, Cx, El, ScrollSpec, Side, TextStyle, Tx, col, el, row, text};
 use snowkite_core::help::format::folder_name;
 use snowkite_core::help::platform::{modifier, option};
 use snowkite_core::protocol::{ClientMessage, SlashCommand, ToolKind, ToolStatus};
@@ -30,6 +30,7 @@ use snowkite_core::words::t;
 use super::{edit_of, field, keep, run_of, send, session};
 use crate::icons::marks::MarkSize;
 use crate::icons::tools;
+use crate::kit::over::floats;
 use crate::screens::new_session;
 use crate::screens::pipelines::room;
 use crate::screens::shared::marks::{can, session_face, session_pin};
@@ -589,10 +590,8 @@ fn has_keyboard(id: &str, tx: &Tx) -> bool {
 /// A tool's logo, as large as a session's face.
 fn tool_tile(logo: &str, theme: &Theme) -> El {
     let c = &theme.colors;
-    let ground = [(0.0, c.node.mix(c.text, 0.04)), (1.0, c.node)];
-    let edge = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: c.tint_2, inset: true };
-    let tile = el().size(TILE, TILE).center().radius(sizes::RADIUS_MD).linear_gradient(std::f32::consts::PI, ground).box_shadow(edge);
-    tile.child(tools::tool_mark(logo, 16.0, true, c.text))
+    let tile = el().size(TILE, TILE).center().radius(sizes::RADIUS_MD).fill(c.node).border(1.0, c.tint_2);
+    tile.child(tools::tool_mark(logo, sizes::ICON_MD, true, c.text))
 }
 
 /// The list over the field that has the keyboard in this window, as wide as it.
@@ -651,6 +650,6 @@ pub(super) fn list(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let body = col().w_full().min_h(0.0).shrink().padding(4.0).scroll(ScrollSpec::default()).children(lines);
     let ground = col().key(list_key(id)).role("listbox").label(t().common.command_field.commands).w(width).max_h(cx.window_height() * 0.4);
     let ground = ground.radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.field).border(sizes::BORDER, c.line);
-    let ground = theme.menu.iter().fold(ground, |ground, shadow| ground.box_shadow(*shadow));
+    let ground = floats(ground, theme);
     Some(el().absolute(0.0, 0.0).child(ground.child(body).anchored_fit(anchor, Side::Top, Align::Start, 8.0)))
 }

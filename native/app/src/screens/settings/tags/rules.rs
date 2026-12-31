@@ -11,7 +11,8 @@ use super::editor::{self, At, Editing, blank};
 use super::sentence::{section, sentence, tag};
 use super::{Kept, Subject, Template, change, kept, leave, relative, seen, subjects};
 use crate::kit::frames::line;
-use crate::kit::{Button, Opt, Tone, digits, equal_cells, icon_button, over, ring, select, switch};
+use crate::kit::shown::badge;
+use crate::kit::{Button, Create, Opt, Tone, digits, equal_cells, icon_button, over, ring, select, switch, tick};
 use crate::screens::rail::saved_tags;
 use crate::screens::shared::sure::{self, Ask};
 use crate::theme::{Theme, sizes};
@@ -24,7 +25,6 @@ const PHONE: f32 = 480.0;
 const SWITCH: f32 = 34.0;
 const BUTTONS: f32 = 88.0;
 const RANK: f32 = 14.0;
-/// The id of the status in what is asked before it is deleted.
 /// The option for no folder: a path is never this.
 const EVERYWHERE: &str = "*";
 /// The most sessions of a column of the status.
@@ -115,7 +115,7 @@ fn templates(page: &Page) -> El {
 
 fn subhead(key: &str, words: &str, theme: &Theme) -> El {
     let c = &theme.colors;
-    let title = text(words.to_owned()).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(sizes::TEXT_SM * sizes::LEADING)).color(c.text_muted).role("heading");
+    let title = text(words.to_owned()).font(sizes::LABEL).color(c.text_muted).role("heading");
     row().key(key.to_owned()).w_full().pt(22.0).gap(8.0).items_center().child(title).child(el().h(1.0).grow(1.0).fill(c.tint_2))
 }
 
@@ -144,7 +144,7 @@ fn template(page: &mut Page, template: &Template) -> El {
     let theme = page.theme;
     let c = &theme.colors;
     let words = &t().settings.rules;
-    let cancel = Button::new("rules-template-cancel", words.cancel).tone(Tone::Quiet).on_press(|app: &mut Snowkite, _: &mut Tx| app.tags.template = None);
+    let cancel = Button::new("rules-template-cancel", words.cancel).on_press(|app: &mut Snowkite, _: &mut Tx| app.tags.template = None);
     let add = Button::new("rules-template-add", words.add).tone(Tone::Primary).on_press(|app: &mut Snowkite, tx: &mut Tx| {
         let Some(template) = app.tags.template.take() else { return };
         let rows = status_rows(template.sections);
@@ -174,24 +174,12 @@ fn template(page: &mut Page, template: &Template) -> El {
     let filed = filed.build().role("checkbox").checked(checked);
     let options = col().w_full().gap(10.0).child(line(theme)).child(row().w_full().flex_wrap().gap(20.0).items_center().child(on).child(filed));
     let head = editor::head(words.templates.status.title, vec![cancel.build(theme), add.build(theme)], theme);
-    editor::frame(theme).key("rules-template").child(head).child(line(theme)).child(body.child(options))
-}
-
-/// A box that is ticked, or not: greyed when something else ticks it.
-pub fn tick(on: bool, covered: bool, theme: &Theme) -> El {
-    let c = &theme.colors;
-    let mark = || icons::sized(icons::check(), sizes::ICON_XS).color(c.accent_text);
-    let place = row().size(16.0, 16.0).center().radius(sizes::RADIUS_XS);
-    match (on, covered) {
-        (true, _) => place.fill(c.accent).child(mark()),
-        (false, true) => place.fill(c.tint_3).child(mark()),
-        _ => place.border(1.5, c.tint_4),
-    }
+    editor::frame(page, true).key("rules-template").child(head).child(line(theme)).child(body.child(options))
 }
 
 /// Smaller than elsewhere, beside the small buttons of a rule.
 fn bin(key: &str, name: &str) -> Button {
-    icon_button(key, name, icons::remove()).small().tone(Tone::Danger)
+    icon_button(key, name, icons::remove()).tone(Tone::Danger)
 }
 
 /// A rule of the list, `rank` being its place in the status.
@@ -248,7 +236,7 @@ fn edits(at: At) -> impl Fn(&mut Snowkite, &mut Tx) + 'static {
 fn pencil(page: &Page, at: At) -> El {
     let words = &t().settings.rules;
     let (At::Rule(id) | At::Row(id)) = &at else { return el() };
-    icon_button(format!("rule-{id}-edit"), words.edit, icons::pencil()).small().on_press(edits(at.clone())).build(page.theme)
+    icon_button(format!("rule-{id}-edit"), words.edit, icons::pencil()).on_press(edits(at.clone())).build(page.theme)
 }
 
 fn status(page: &mut Page, group: &StatusGroup) -> El {
@@ -265,9 +253,8 @@ fn status(page: &mut Page, group: &StatusGroup) -> El {
         }
     };
     let on = switch("rules-status-on", words.toggle_group, group.on).on_change(set(|status, on| status.on = on)).build(theme);
-    let title = text(words.templates.status.title).font(TextStyle::new(sizes::TEXT_MD, sizes::MEDIUM).lh(sizes::TEXT_MD * sizes::LEADING)).color(c.text);
-    let once = text(words.one_at_atime).font(TextStyle::new(sizes::TEXT_2XS, sizes::MEDIUM)).color(c.text_secondary);
-    let once = row().h(20.0).px(7.0).items_center().radius(10.0).fill(c.tint_2).child(once);
+    let title = text(words.templates.status.title).font(sizes::STRONG).color(c.text);
+    let once = badge(words.one_at_atime, None, theme);
     let where_ = scope(page, "rules-status-scope", &group.repos, |app, repos, tx| {
         change(app, tx, |kept| {
             if let Some(status) = &mut kept.rules.status {
@@ -298,7 +285,7 @@ fn status(page: &mut Page, group: &StatusGroup) -> El {
     for (at, each) in group.rows.iter().enumerate() {
         let place = At::Row(each.id.clone());
         if let Some(editing) = page.app.tags.editing.as_ref().filter(|editing| editing.at == place) {
-            body = body.child(editor::editor(page, editing, words.titles.row, words.save));
+            body = body.child(editor::editor(page, editing, words.titles.row, words.save, false));
             continue;
         }
         let toggle = move |kept: &mut Kept, on| {
@@ -366,7 +353,7 @@ fn own(page: &mut Page) -> Vec<El> {
     for (at, rule) in page.kept.rules.rules.iter().enumerate() {
         let place = At::Rule(rule.id.clone());
         if let Some(editing) = page.app.tags.editing.as_ref().filter(|editing| editing.at == place) {
-            list.push(editor::editor(page, editing, words.titles.rule, words.save));
+            list.push(editor::editor(page, editing, words.titles.rule, words.save, false));
             continue;
         }
         let reached = |subject: &&Subject| rule_reach(&page.kept.rules, &rule.when, &rule.actions, Some(&rule.id), &subject.rule, &relative) == Reach::Yes;
@@ -386,7 +373,7 @@ fn own(page: &mut Page) -> Vec<El> {
                 }
             });
         };
-        let up = (at > 0).then(|| icon_button(format!("rule-{}-up", rule.id), words.up, icons::chevron_up()).small().on_press(up).build(page.theme));
+        let up = (at > 0).then(|| icon_button(format!("rule-{}-up", rule.id), words.up, icons::chevron_up()).on_press(up).build(page.theme));
         let gone = move |app: &mut Snowkite, tx: &mut Tx| change(app, tx, |kept| kept.rules.rules.retain(|rule| rule.id != removed));
         let ask = Ask::new(t().common.sure.rule, t().common.sure.delete_yes);
         let remove = sure::button(bin(&format!("rule-{}-remove", rule.id), words.remove), ask, gone, page.theme);
@@ -396,16 +383,20 @@ fn own(page: &mut Page) -> Vec<El> {
     list
 }
 
-/// The button of a new rule, or its editor.
-fn last(page: &mut Page) -> El {
+/// The button of a new rule, at the right of the title: none while one is written.
+pub fn new_rule_button(app: &Snowkite) -> Option<El> {
     let words = &t().settings.rules;
-    if let Some(editing) = page.app.tags.editing.as_ref().filter(|editing| editing.at == At::New) {
-        return editor::editor(page, editing, words.titles.new, words.create);
-    }
-    let full = page.kept.rules.rules.len() >= MAX_RULES;
-    let new = Button::new("rules-new", words.new_rule).icon(icons::plus()).disabled(full);
-    let new = new.on_press(|app: &mut Snowkite, tx: &mut Tx| new_rule(app, "repo", RuleActionKind::Section, tx));
-    row().key("rules-last").w_full().pt(10.0).child(new.build(page.theme))
+    let kept = kept(app).unwrap_or_default();
+    let writing = app.tags.editing.as_ref().is_some_and(|editing| editing.at == At::New);
+    let new = Create::new("rules-new", words.new_rule).disabled(kept.rules.rules.len() >= MAX_RULES).on(writing);
+    Some(new.on_press(|app: &mut Snowkite, tx: &mut Tx| new_rule(app, "repo", RuleActionKind::Section, tx), &app.look.theme))
+}
+
+/// The one being written, over the others.
+fn first(page: &mut Page) -> Option<El> {
+    let words = &t().settings.rules;
+    let editing = page.app.tags.editing.as_ref().filter(|editing| editing.at == At::New)?;
+    Some(editor::editor(page, editing, words.titles.new, words.create, true))
 }
 
 /// Where a rule is made faster.
@@ -433,14 +424,21 @@ pub fn rules(app: &Snowkite, _: &mut Cx<Snowkite>) -> El {
     let width = app.tags.width.unwrap_or(f32::INFINITY);
     let mut page = Page { app, theme, kept, subjects: subjects(app), narrow: width <= NARROW, phone: width <= PHONE, layer: vec![] };
     let mut body = col().key("rules").w_full().min_w(0.0);
-    body = body.child(templates(&page));
-    match (&kept.rules.status, &app.tags.template) {
-        (Some(group), _) => body = body.child(subhead("rules-one-of", words.one_of, theme)).child(status(&mut page, group)),
-        (None, Some(open)) => body = body.child(template(&mut page, open)),
-        _ => {}
+    // what is written takes the place of what it starts from
+    let asked = app.tags.template.as_ref().filter(|_| kept.rules.status.is_none());
+    let written = first(&mut page).or_else(|| asked.map(|asked| template(&mut page, asked)));
+    let writes = written.is_some();
+    body = body.child(written.unwrap_or_else(|| templates(&page)));
+    if let Some(group) = &kept.rules.status {
+        body = body.child(subhead("rules-one-of", words.one_of, theme)).child(status(&mut page, group));
     }
-    body = body.child(subhead("rules-yours", words.yours, theme)).children(own(&mut page)).child(last(&mut page));
-    body = body.child(page.small(words.order).key("rules-order").wrap().pt(10.0)).child(tip(&page));
+    let own = own(&mut page);
+    if !own.is_empty() {
+        let several = own.len() > 1;
+        body = body.child(subhead("rules-yours", words.yours, theme)).children(own);
+        body = body.children(several.then(|| page.small(words.order).key("rules-order").wrap().pt(10.0)));
+    }
+    body = body.children((!writes).then(|| tip(&page)));
     let body = body.on_layout(|app: &mut Snowkite, [_, _, width, _]| app.tags.width = Some(width)).on_unmount(leave);
     over(body, page.layer)
 }
