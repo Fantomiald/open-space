@@ -14,7 +14,7 @@ use snowkite_core::state::store::drafts::LAUNCHER_DRAFT;
 use snowkite_core::words::{self, t};
 
 use super::choice::last_there;
-use super::view::heading;
+use super::view::{heading, without_link};
 use super::{NewSession, Place, Snowkite, tune};
 use crate::screens::menus::{TuneChange, Tuned};
 use crate::testing::takes_uploads;
@@ -198,6 +198,7 @@ fn another_folder_is_chosen_and_its_conversations_asked_once_the_choice_rests() 
             json!({ "t": "conversations", "cwd": "/code/app" })
         ]
     );
+    assert!(desk.shows("launcher-hint"));
     desk.click("launcher-folder-trigger");
     for letter in "site".chars() {
         desk.key(Key::Text(letter.to_string()));
@@ -205,6 +206,7 @@ fn another_folder_is_chosen_and_its_conversations_asked_once_the_choice_rests() 
     desk.key(Key::Enter);
     desk.rests();
     assert_eq!(desk.asked("conversations"), [json!({ "t": "conversations", "cwd": "/code/site" })]);
+    assert!(!desk.shows("launcher-hint"), "the shortcut starts in the default folder");
     desk.types("go");
     desk.key(Key::Enter);
     assert_eq!(desk.created()["options"], plain(json!({ "cwd": "/code/site", "text": "go" })));
@@ -580,6 +582,13 @@ fn a_conversation_loses_the_name_of_its_session() {
     assert_eq!(titled("Ada", "Ada · Checkout"), "Checkout");
     assert_eq!(titled("Ada", "Adaptive layout"), "Adaptive layout");
     assert_eq!(titled("", " · x"), " · x");
+}
+
+#[test]
+fn a_conversation_that_starts_with_a_link_is_told_by_its_words_then_its_site() {
+    assert_eq!(without_link("https://www.example.com/p/a1?b=c what is this"), ("what is this", Some("example.com")));
+    assert_eq!(without_link("https://example.com/p/a1"), ("example.com", None));
+    assert_eq!(without_link("see https://example.com"), ("see https://example.com", None));
 }
 
 #[test]

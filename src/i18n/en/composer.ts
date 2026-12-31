@@ -172,7 +172,7 @@ export const composer: Dictionary['composer'] = {
     model: 'Model',
     permissions: 'Permissions',
     start: 'Start',
-    startNowShort: 'right away',
+    startNowShort: 'empty session',
     mentionShort: 'file or person',
     seeOthers: (count: number) => `See ${count === 1 ? 'the other one' : `the ${count} others`}`,
     searchMessages: 'Search the messages',

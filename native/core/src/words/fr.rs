@@ -2050,7 +2050,7 @@ pub static FR: Dictionary = Dictionary {
             model: "Modèle",
             permissions: "Autorisations",
             start: "Lancer",
-            start_now_short: "tout de suite",
+            start_now_short: "session vide",
             mention_short: "fichier ou personne",
             see_others: |count| format!("Voir {}", if count == 1.0 { "l’autre".to_owned() } else { format!("les {count} autres") }),
             search_messages: "Chercher dans les messages",

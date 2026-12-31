@@ -173,17 +173,14 @@ fn by_time(a: &Line, b: &Line) -> Ordering {
     if a.asks() { order } else { order.reverse() }
 }
 
-/// What the closed notch says of all of them: the most pressing state, and how many are in it.
-pub fn summary(lines: &[Line]) -> Option<(Status, usize, String)> {
+/// How many are in each state, the most pressing first, with the words for it.
+pub fn counts(lines: &[Line]) -> Vec<(Status, usize, String)> {
     let words = &t().common.notch;
-    let first = lines.first()?.rank();
-    let count = lines.iter().filter(|line| line.rank() == first).count();
-    let number = count as f64;
-    Some(match first {
-        0 => (Status::Permission, count, (words.waiting)(number)),
-        1 => (Status::Error, count, (words.failed)(number)),
-        2 => (Status::Finished, count, (words.finished)(number)),
-        3 => (Status::Working, count, (words.working)(number)),
-        _ => return None,
-    })
+    let states = [(0, Status::Permission), (1, Status::Error), (2, Status::Finished), (3, Status::Working)];
+    let of = |(rank, status)| {
+        let count = lines.iter().filter(|line| line.rank() == rank).count();
+        let said = [words.waiting, words.failed, words.finished, words.working][usize::from(rank)];
+        (count > 0).then(|| (status, count, said(count as f64)))
+    };
+    states.into_iter().filter_map(of).collect()
 }
