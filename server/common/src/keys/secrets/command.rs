@@ -121,6 +121,26 @@ fn key_file(env: &Environment, value: &str) -> io::Result<TempPath> {
     Ok(file.into_temp_path())
 }
 
+#[cfg(any(windows, test))]
+fn quoted_for_git_bash(argument: &str) -> Option<String> {
+    let misread = argument.starts_with(['~', '@']) || argument.contains(['"', '\'', '\n', '\r', '*', '?', '[', ']', '(', ')', '{', '}']);
+    if !misread || argument.contains([' ', '\t']) {
+        return None;
+    }
+    let mut quoted = String::from('"');
+    let mut backslashes = 0;
+    for c in argument.chars() {
+        if c == '"' {
+            quoted.extend(std::iter::repeat_n('\\', backslashes + 1));
+        }
+        backslashes = if c == '\\' { backslashes + 1 } else { 0 };
+        quoted.push(c);
+    }
+    quoted.extend(std::iter::repeat_n('\\', backslashes));
+    quoted.push('"');
+    Some(quoted)
+}
+
 fn read_output(mut from: io::PipeReader) -> mpsc::Receiver<Vec<u8>> {
     let (send, output) = mpsc::channel(16);
     std::thread::spawn(move || {
@@ -161,7 +181,15 @@ fn start(store: &SecretStore, session_id: &str, order: Order) -> Result<Running,
     }
     let (from, to) = io::pipe().map_err(failed)?;
     let mut command = Command::new(bash);
-    command.args(["-c", "\"$@\"", "os-secret"]).args(asked).current_dir(cwd).env_clear().envs(env);
+    for argument in ["-c", "\"$@\"", "os-secret"].into_iter().map(str::to_owned).chain(asked) {
+        #[cfg(windows)]
+        if let Some(quoted) = quoted_for_git_bash(&argument) {
+            command.raw_arg(quoted);
+            continue;
+        }
+        command.arg(argument);
+    }
+    command.current_dir(cwd).env_clear().envs(env);
     command.stdin(if input { Stdio::piped() } else { Stdio::null() }).stdout(to.try_clone().map_err(failed)?).stderr(to);
     let (child, tree) = process_tree::spawn_bound(command).map_err(failed)?;
     let mask = Mask::of(keys.iter().map(|(_, value)| value.expose()));
@@ -248,3 +276,6 @@ pub async fn run_with_keys(store: &SecretStore, session_id: &str, order: Order, 
 
 #[cfg(all(test, unix))]
 mod tests;
+
+#[cfg(all(test, windows))]
+mod windows_tests;
