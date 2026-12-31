@@ -100,10 +100,10 @@ pub async fn update_agent(file: &Path, env: &Environment) -> Result<(), String> 
 #[cfg(all(test, unix))]
 mod tests {
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
 
     use shared::types::Secret;
 
+    use super::super::testing::program;
     use super::*;
 
     fn env() -> Environment {
@@ -116,8 +116,7 @@ mod tests {
         let file = folder.path().join(name);
         let ran = folder.path().join("ran");
         let script = format!("#!/bin/sh\nif [ \"$1\" = --version ]; then echo \"{name}-cli 1.2.3\"; else echo \"$@\" > \"{ran}\"; cat >> \"{ran}\"; fi\n", ran = ran.display());
-        fs::write(&file, script).unwrap();
-        fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+        program(&file, &script);
         (folder, file)
     }
 
@@ -141,8 +140,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         for (version, said) in [("1.5.21", None), ("1.5.22", Some("usage --json")), ("1.10.0", Some("usage --json")), ("2.0", Some("usage --json"))] {
             let file = folder.path().join(format!("agy-{version}"));
-            fs::write(&file, format!("#!/bin/sh\nif [ \"$1\" = --version ]; then echo {version}; else echo \"$@\"; fi\n")).unwrap();
-            fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+            program(&file, &format!("#!/bin/sh\nif [ \"$1\" = --version ]; then echo {version}; else echo \"$@\"; fi\n"));
             assert_eq!(antigravity_usage(&file, &env()).await.as_deref(), said, "{version}");
         }
     }
