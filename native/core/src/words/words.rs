@@ -10586,29 +10586,28 @@ pub struct ShowcaseWhatsNew {
 }
 
 pub struct ShowcaseWhatsNewReleases {
-    pub _3_2: ShowcaseWhatsNewReleases32,
+    pub _3_3: ShowcaseWhatsNewReleases33,
 }
 
-pub struct ShowcaseWhatsNewReleases32 {
+pub struct ShowcaseWhatsNewReleases33 {
     pub title: &'static str,
-    pub items: ShowcaseWhatsNewReleases32Items,
+    pub items: ShowcaseWhatsNewReleases33Items,
 }
 
-pub struct ShowcaseWhatsNewReleases32Items {
-    pub look: ShowcaseWhatsNewReleases32ItemsLook,
-    pub banner: ShowcaseWhatsNewReleases32ItemsBanner,
-    pub place: ShowcaseWhatsNewReleases32ItemsPlace,
-    pub steer: ShowcaseWhatsNewReleases32ItemsSteer,
-    pub resume: ShowcaseWhatsNewReleases32ItemsResume,
-    pub accounts: ShowcaseWhatsNewReleases32ItemsAccounts,
+pub struct ShowcaseWhatsNewReleases33Items {
+    pub today: ShowcaseWhatsNewReleases33ItemsToday,
+    pub tabs: ShowcaseWhatsNewReleases33ItemsTabs,
+    pub sections: ShowcaseWhatsNewReleases33ItemsSections,
+    pub lighter: ShowcaseWhatsNewReleases33ItemsLighter,
+    pub mods: ShowcaseWhatsNewReleases33ItemsMods,
 }
 
-pub struct ShowcaseWhatsNewReleases32ItemsLook {
+pub struct ShowcaseWhatsNewReleases33ItemsToday {
     pub title: &'static str,
     pub text: &'static str,
 }
 
-impl ShowcaseWhatsNewReleases32ItemsLook {
+impl ShowcaseWhatsNewReleases33ItemsToday {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
@@ -10619,12 +10618,12 @@ impl ShowcaseWhatsNewReleases32ItemsLook {
     }
 }
 
-pub struct ShowcaseWhatsNewReleases32ItemsBanner {
+pub struct ShowcaseWhatsNewReleases33ItemsTabs {
     pub title: &'static str,
     pub text: &'static str,
 }
 
-impl ShowcaseWhatsNewReleases32ItemsBanner {
+impl ShowcaseWhatsNewReleases33ItemsTabs {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
@@ -10635,12 +10634,12 @@ impl ShowcaseWhatsNewReleases32ItemsBanner {
     }
 }
 
-pub struct ShowcaseWhatsNewReleases32ItemsPlace {
+pub struct ShowcaseWhatsNewReleases33ItemsSections {
     pub title: &'static str,
     pub text: &'static str,
 }
 
-impl ShowcaseWhatsNewReleases32ItemsPlace {
+impl ShowcaseWhatsNewReleases33ItemsSections {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
@@ -10651,12 +10650,12 @@ impl ShowcaseWhatsNewReleases32ItemsPlace {
     }
 }
 
-pub struct ShowcaseWhatsNewReleases32ItemsSteer {
+pub struct ShowcaseWhatsNewReleases33ItemsLighter {
     pub title: &'static str,
     pub text: &'static str,
 }
 
-impl ShowcaseWhatsNewReleases32ItemsSteer {
+impl ShowcaseWhatsNewReleases33ItemsLighter {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
@@ -10667,28 +10666,12 @@ impl ShowcaseWhatsNewReleases32ItemsSteer {
     }
 }
 
-pub struct ShowcaseWhatsNewReleases32ItemsResume {
+pub struct ShowcaseWhatsNewReleases33ItemsMods {
     pub title: &'static str,
     pub text: &'static str,
 }
 
-impl ShowcaseWhatsNewReleases32ItemsResume {
-    /// The text under the key the page reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "title" => Some(self.title),
-            "text" => Some(self.text),
-            _ => None,
-        }
-    }
-}
-
-pub struct ShowcaseWhatsNewReleases32ItemsAccounts {
-    pub title: &'static str,
-    pub text: &'static str,
-}
-
-impl ShowcaseWhatsNewReleases32ItemsAccounts {
+impl ShowcaseWhatsNewReleases33ItemsMods {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {

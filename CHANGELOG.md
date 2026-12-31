@@ -1,5 +1,24 @@
 # Versions
 
+## 3.3.0
+
+- Nouveau design: chaque page a la même mise en page, les mêmes boutons et les mêmes champs. La navigation est posée sur le fond, ton travail dans un cadre.
+- « Aujourd'hui »: une page d'accueil qui dit ce qui t'attend, ce qui tourne et ce qui est fini. Le logo en haut à gauche l'ouvre.
+- Sessions en onglets: les onglets, les tags, la pull request, Git et les outils tiennent sur une seule barre.
+- Thèmes sombres: le fond, la page, les blocs et les champs se distinguent mieux.
+- Apparence: un aperçu de Snowkite suit tes réglages en direct.
+- Pipelines et automates: range-les dans tes propres sections, avec un clic droit ou en les glissant. Un agent peut aussi le faire.
+- Démarrage allégé: un pipeline, son lead compris, ou un automate peut partir sans les outils de Claude Code dont il n'a pas besoin.
+- Supprimer demande toujours confirmation, dans la même petite fenêtre partout.
+- Les mods GitHub, GitLab, Jira, Linear, Sentry et Coûts s'ouvrent tout de suite sur leurs dernières données.
+- À propos: chaque bouton de mise à jour est à côté de ce qu'il met à jour.
+- Correction, macOS 27.2: Snowkite refusait le navigateur et les autres programmes de ton ordinateur (erreur 403).
+- Correction, Mac: ⌘` passe aussi par une conversation, un mod ou un navigateur sorti dans sa fenêtre.
+- Correction, Mac: le bouton qui replie la liste ne touche plus les boutons de la fenêtre, à tous les zooms.
+- Si tu lies plusieurs ordinateurs, mets-les tous à jour: une version plus ancienne refuse un pipeline qui coupe des outils.
+
+Merci à JbPons et à gcazin pour leur code.
+
 ## 3.2.0
 
 - Fond d'écran: une image derrière l'app, parmi cinq fournies, en clair et en sombre, ou la tienne. Règle l'opacité des panneaux, le texte reste lisible.
