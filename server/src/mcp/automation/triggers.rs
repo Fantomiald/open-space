@@ -8,7 +8,7 @@ use shared::types::{PermissionMode, SessionInfo, Trigger, TriggerAuthor, Trigger
 
 use super::rights::{drops_user_rules, has_widened_rights, has_widened_team, run_may_start, team_needs_approval, trigger_needs_approval};
 use super::team_save::keeps_script;
-use super::{calling, cap_mode, folder, in_team, is_run, needs_approval, string, tool_account};
+use super::{calling, cap_mode, filed, folder, in_team, is_run, needs_approval, string, tool_account};
 use crate::base::json::{Json, stringify};
 use crate::i18n::st;
 use crate::mcp::server::{
@@ -36,8 +36,9 @@ fn shown(api: &dyn OpenSpaceApi, trigger: &Trigger, runs: &[TriggerRun]) -> Valu
 pub(super) fn list(call: &ToolCall<'_>) -> ToolResult {
     let (api, calling) = (call.api, calling(call));
     let approval = |trigger: &Trigger| trigger_needs_approval(api, calling.as_ref(), trigger);
+    let sections = api.settings().automation_sections;
     let whole = |trigger: &Trigger| {
-        let mut row = shown(api, trigger, &api.last_runs());
+        let mut row = filed(shown(api, trigger, &api.last_runs()), sections.as_ref(), &trigger.id);
         if approval(trigger) {
             row["needsApproval"] = json!(true);
         }
@@ -47,7 +48,7 @@ pub(super) fn list(call: &ToolCall<'_>) -> ToolResult {
         tool: "list_triggers",
         filter: Some(Filter::Enabled),
         left_out: "prompt, cwd, rules, restrict, last runs and the other settings",
-        short: &|trigger| short_trigger(trigger, approval(trigger)),
+        short: &|trigger| filed(short_trigger(trigger, approval(trigger)), sections.as_ref(), &trigger.id),
         whole: &whole,
     };
     Ok(list_answer(&api.triggers(), call.args, *call.caller == Caller::External, &listing))

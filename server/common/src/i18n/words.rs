@@ -850,6 +850,7 @@ pub struct TriggersMcp {
     pub no_tag: &'static str,
     pub too_many_tags: fn(f64) -> String,
     pub no_such_tag: fn(&[String]) -> String,
+    pub bad_sections: &'static str,
     pub no_such_section: fn(&str, &[String]) -> String,
     pub no_section: &'static str,
     pub too_many_sections: fn(f64) -> String,

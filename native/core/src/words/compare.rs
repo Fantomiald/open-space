@@ -21,7 +21,7 @@ fn strings(json: &Value) -> Vec<String> {
     json.as_array().expect("a list").iter().map(|item| string(item).to_owned()).collect()
 }
 
-pub static KEYS: [&str; 5230] = [
+pub static KEYS: [&str; 5234] = [
     "common.stack.resizeColumns",
     "common.stack.resizeRows",
     "common.stack.resizeTitle",
@@ -3308,6 +3308,8 @@ pub static KEYS: [&str; 5230] = [
     "automata.runIn.hints.new",
     "automata.runIn.hints.worktree",
     "automata.runIn.hints.same",
+    "automata.sections.unsorted",
+    "automata.sections.removeTitle",
     "automata.board.views.list",
     "automata.board.views.history",
     "automata.board.summary.active",
@@ -3543,6 +3545,8 @@ pub static KEYS: [&str; 5230] = [
     "automata.triggers.fields.claudeMdOffHint",
     "automata.triggers.fields.skillsOff",
     "automata.triggers.fields.skillsOffHint",
+    "automata.triggers.fields.toolsOff",
+    "automata.triggers.fields.toolsOffHint",
     "automata.triggers.fields.memoryOff",
     "automata.triggers.fields.memoryOffHint",
     "automata.triggers.fields.browser",
@@ -8610,6 +8614,8 @@ fn automata(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "automata.runIn.hints.new" => json!(words.automata.run_in.hints.new),
         "automata.runIn.hints.worktree" => json!(words.automata.run_in.hints.worktree),
         "automata.runIn.hints.same" => json!(words.automata.run_in.hints.same),
+        "automata.sections.unsorted" => json!(words.automata.sections.unsorted),
+        "automata.sections.removeTitle" => json!(words.automata.sections.remove_title),
         "automata.board.views.list" => json!(words.automata.board.views.list),
         "automata.board.views.history" => json!(words.automata.board.views.history),
         "automata.board.summary.active" => Value::from((words.automata.board.summary.active)(number(&args[0]))),
@@ -8845,6 +8851,8 @@ fn automata(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "automata.triggers.fields.claudeMdOffHint" => json!(words.automata.triggers.fields.claude_md_off_hint),
         "automata.triggers.fields.skillsOff" => json!(words.automata.triggers.fields.skills_off),
         "automata.triggers.fields.skillsOffHint" => json!(words.automata.triggers.fields.skills_off_hint),
+        "automata.triggers.fields.toolsOff" => json!(words.automata.triggers.fields.tools_off),
+        "automata.triggers.fields.toolsOffHint" => json!(words.automata.triggers.fields.tools_off_hint),
         "automata.triggers.fields.memoryOff" => json!(words.automata.triggers.fields.memory_off),
         "automata.triggers.fields.memoryOffHint" => json!(words.automata.triggers.fields.memory_off_hint),
         "automata.triggers.fields.browser" => json!(words.automata.triggers.fields.browser),

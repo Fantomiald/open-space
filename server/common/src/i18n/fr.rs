@@ -957,7 +957,7 @@ pub static FR: ServerDictionary = ServerDictionary {
             rules: "Une règle ne va pas: un outil, et entre parenthèses ce qu’il vise, comme Bash(git push *). 40 au plus.",
             unknown: "Ce déclencheur n’existe plus.",
             too_many: "Trop de déclencheurs (50 au plus).",
-            restrict: "Une restriction ne va pas: les plugins en nom@marketplace ou *, des noms de serveurs, les CLAUDE.md en chemins absolus ou motifs, des noms de skills, 50 de chaque au plus.",
+            restrict: "Une restriction ne va pas: les plugins en nom@marketplace ou *, des noms de serveurs, les CLAUDE.md en chemins absolus ou motifs, des noms de skills, des noms d’outils comme Workflow, 50 de chaque au plus.",
             own_server: "Ce serveur MCP est un de ceux que Snowkite donne à ses sessions: ses runs en ont besoin.",
             may_start: "Les déclencheurs qu’il peut lancer ne sont pas une liste d’identifiants de déclencheurs (50 au plus).",
             team: "Ce pipeline n’existe plus.",
@@ -1083,6 +1083,7 @@ pub static FR: ServerDictionary = ServerDictionary {
             no_tag: "Donne `tag`, un mot ou deux que ta session n’a pas encore.",
             too_many_tags: |max| format!("Ta session a déjà {max} tags, le maximum."),
             no_such_tag: |tags| if !tags.is_empty() { format!("Ta session n’a pas ce tag. Ses tags: {}.", tags.join(", ")) } else { "Ta session n’a aucun tag.".to_owned() },
+            bad_sections: "`of` vaut \"sessions\" (la liste des sessions) ou \"pipelines\" (les pages Pipelines et Automates).",
             no_such_section: |name, names| {
                 if !names.is_empty() {
                     format!(

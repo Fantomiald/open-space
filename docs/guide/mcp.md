@@ -76,8 +76,8 @@ The key is kept in `mcp-key` under `OFFICE_DIR`.
 | `switch_account` | All | Moves a session to another Claude account, from its next message. Sub-agents, background work or a planned wake-up delay it until they end, unless the old account is at its limit. From a session, itself or one it started. |
 | `launch_pipeline` | All | Launches a pipeline on a task now. |
 | `delete_trigger` | All but a bot | Deletes a trigger. You are told and can restore it. |
-| `move_to_section` | All but a bot | Files a session or a pipeline run in one of your sections. |
-| `list_section` | All but a bot | Lists what a section holds. |
+| `move_to_section` | All but a bot | Files a session or a pipeline run in one of your sections. With `pipelineId` or `triggerId`, files a pipeline or a trigger in the sections of the Pipelines and Automations pages. |
+| `list_section` | All but a bot | Lists what a section holds. With `of: "pipelines"`, a section of the Pipelines and Automations pages; `list_pipelines` and `list_triggers` also say the `section` of each. |
 | `link_pull_request` | Session | Links a pull request to the session, by address or number, and watches it. |
 | `notify` | Session, external | Sends a text to your Telegram chat. The reply comes back to the session. |
 | `session_messages` | Session, external | Lists what was asked in a conversation, with the `seq` that names each message. From a session, its own or one it started with `create_session`. |
@@ -91,7 +91,7 @@ The key is kept in `mcp-key` under `OFFICE_DIR`.
 | `use_mac_apps` | Session | Asks you to turn on the Mac's apps for the session. Your yes only counts when given in Snowkite, at the Mac: not from a phone, Telegram or the Claude app. The session is then relaunched with those tools and goes on by itself. Each app is still asked for. Not offered to a run, a pipeline or a session on another agent. |
 | `connect_tool` | Session | Asks you to connect a tool of the Tools page (Notion, Linear, Sentry...). Once you say yes, its sign-in opens in your browser; the session never sees a key. It is then relaunched with the tool. Figma and GitHub are connected from the Tools page. |
 | `pin_session` | All | Pins a session (`sessionId`, else the caller's own) or a pipeline run (`runId`) at the top of the list, or unpins it (`pinned`). |
-| `manage_section` | All | Renames (`rename`), moves (`move`: `up` or `down`) or deletes (`delete: true`) a section of the list, found by name. Its sessions go back to "To sort". |
+| `manage_section` | All | Makes (`create: true`), renames (`rename`), moves (`move`: `up` or `down`) or deletes (`delete: true`) a section of the list, found by name. Its sessions go back to "To sort". `of: "pipelines"` does it to a section of the Pipelines and Automations pages. |
 | `pipeline_run` | All but a pipeline's own agents | Acts on a pipeline run: `action` is `stop`, `halt`, `continue` or `reopen`; `name` renames it. |
 | `configure_mod` | All | Changes a mod's `name`, `icon`, `refresh` (seconds) or `refreshTrigger`. Its variables are never touched from here. |
 | `answer_permission` | External | Answers what a session waits for: a permission with `allow`, `deny` or `always` (when offered), or a question with its answers. A request for keys can only be answered in Snowkite. |

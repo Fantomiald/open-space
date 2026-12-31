@@ -20,6 +20,7 @@ pub enum Text {
     Plugins,
     Servers,
     Skills,
+    Tools,
     Model,
     Limit,
     ScriptCommand,
@@ -45,6 +46,7 @@ impl Text {
             Self::Plugins => "plugins",
             Self::Servers => "servers",
             Self::Skills => "skills",
+            Self::Tools => "tools",
             Self::Model => "model",
             Self::Limit => "limit",
             Self::ScriptCommand => "script",
@@ -59,7 +61,7 @@ impl Text {
 
     /// Typed as it is, what is saved of it being tidied: one item a line, or a number for a moment out of bounds.
     pub fn loose(self) -> bool {
-        matches!(self, Self::Rules | Self::Plugins | Self::Servers | Self::Skills | Self::ScriptKeys | Self::Limit | Self::ScriptMinutes | Self::Search)
+        matches!(self, Self::Rules | Self::Plugins | Self::Servers | Self::Skills | Self::Tools | Self::ScriptKeys | Self::Limit | Self::ScriptMinutes | Self::Search)
     }
 
     /// The most it takes, in UTF-16 units.
@@ -81,16 +83,20 @@ impl Text {
     }
 
     pub fn read(self, team: &TeamInput, id: &str) -> String {
+        let lines = |lines: &[String]| lines.join("\n");
+        let off = |restrict: &Option<TriggerRestrict>, of: fn(&TriggerRestrict) -> &Vec<String>| restrict.as_ref().map(|restrict| lines(of(restrict))).unwrap_or_default();
         if id == LEAD {
             return match self {
                 Self::Name => team.lead.name.clone(),
                 Self::Prompt => team.lead.prompt.clone(),
+                Self::Plugins => off(&team.lead.restrict, |restrict| &restrict.plugins),
+                Self::Servers => off(&team.lead.restrict, |restrict| &restrict.mcp_servers),
+                Self::Skills => off(&team.lead.restrict, |restrict| &restrict.skills),
+                Self::Tools => off(&team.lead.restrict, |restrict| &restrict.tools),
                 _ => String::new(),
             };
         }
         let Some(member) = team.members.iter().find(|member| member.id == id) else { return String::new() };
-        let lines = |lines: &[String]| lines.join("\n");
-        let off = |of: fn(&TriggerRestrict) -> &Vec<String>| member.restrict.as_ref().map(|restrict| lines(of(restrict))).unwrap_or_default();
         match self {
             Self::Name => member.name.clone(),
             Self::Job => member.job.clone(),
@@ -100,9 +106,10 @@ impl Text {
             Self::Folder => member.cwd.clone().unwrap_or_default(),
             Self::Model => member.model.clone(),
             Self::Rules => lines(member.allowed_tools.as_deref().unwrap_or_default()),
-            Self::Plugins => off(|restrict| &restrict.plugins),
-            Self::Servers => off(|restrict| &restrict.mcp_servers),
-            Self::Skills => off(|restrict| &restrict.skills),
+            Self::Plugins => off(&member.restrict, |restrict| &restrict.plugins),
+            Self::Servers => off(&member.restrict, |restrict| &restrict.mcp_servers),
+            Self::Skills => off(&member.restrict, |restrict| &restrict.skills),
+            Self::Tools => off(&member.restrict, |restrict| &restrict.tools),
             Self::Limit => member.limit.as_ref().map(|limit| limit.minutes.to_string()).unwrap_or_default(),
             Self::ScriptCommand => member.script.as_ref().map(|script| script.command.clone()).unwrap_or_default(),
             Self::ScriptMinutes => member.script.as_ref().map(|script| script.minutes.to_string()).unwrap_or_default(),
@@ -127,6 +134,7 @@ impl Text {
             match self {
                 Self::Name => next.lead.name = typed,
                 Self::Prompt => next.lead.prompt = typed,
+                Self::Plugins | Self::Servers | Self::Skills | Self::Tools => self.put_off(&mut next.lead.restrict, lines_of(&typed)),
                 _ => {}
             }
             return next;
@@ -136,7 +144,7 @@ impl Text {
 
     fn put(self, member: &mut TeamMember, typed: String) {
         let trimmed = || Some(js::trim(&typed).to_owned()).filter(|text| !text.is_empty());
-        let lines = || typed.split('\n').map(js::trim).filter(|line| !line.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+        let lines = || lines_of(&typed);
         match self {
             Self::Name => member.name = typed,
             Self::Job => member.job = typed,
@@ -146,9 +154,7 @@ impl Text {
             Self::Folder => member.cwd = trimmed(),
             Self::Model => member.model = trimmed().unwrap_or_default(),
             Self::Rules => member.allowed_tools = Some(lines()).filter(|rules| !rules.is_empty()),
-            Self::Plugins => member.restrict.get_or_insert_default().plugins = lines(),
-            Self::Servers => member.restrict.get_or_insert_default().mcp_servers = lines(),
-            Self::Skills => member.restrict.get_or_insert_default().skills = lines(),
+            Self::Plugins | Self::Servers | Self::Skills | Self::Tools => self.put_off(&mut member.restrict, lines()),
             Self::Limit => {
                 let action = member.limit.as_ref().map_or(LateAction::Notify, |limit| limit.action.clone());
                 member.limit = number(&typed).filter(|minutes| *minutes > 0.0).map(|minutes| TeamLimit { minutes: minutes as u64, action });
@@ -180,6 +186,22 @@ impl Text {
             Self::Search => {}
         }
     }
+
+    /// One of the lists of what a session starts without, a member's or the lead's.
+    fn put_off(self, restrict: &mut Option<TriggerRestrict>, lines: Vec<String>) {
+        let restrict = restrict.get_or_insert_default();
+        match self {
+            Self::Plugins => restrict.plugins = lines,
+            Self::Servers => restrict.mcp_servers = lines,
+            Self::Skills => restrict.skills = lines,
+            Self::Tools => restrict.tools = lines,
+            _ => {}
+        }
+    }
+}
+
+fn lines_of(typed: &str) -> Vec<String> {
+    typed.split('\n').map(js::trim).filter(|line| !line.is_empty()).map(str::to_owned).collect()
 }
 
 /// A whole number, rounded as the page rounds it. A number field gives nothing for what is no number.

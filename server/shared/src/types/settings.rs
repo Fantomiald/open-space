@@ -308,7 +308,7 @@ pub struct ListSection {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ListSections {
     pub sections: Vec<ListSection>,
-    /// session or `run:<id>` -> section, the latest placed last
+    /// session, `run:<id>`, pipeline or automation -> section, the latest placed last
     pub placed: Record<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pinned: Option<Vec<String>>,
@@ -665,6 +665,8 @@ preferences! {
         banner_mod: String,
         dashboards: Vec<Dashboard>,
         list_sections: ListSections,
+        // of the pipelines and the automations, by their ids
+        automation_sections: ListSections,
         tag_rules: TagRules,
         rail_mods: Vec<String>,
         rail_shortcuts: Vec<RailShortcut>,

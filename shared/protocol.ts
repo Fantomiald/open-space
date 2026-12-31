@@ -969,6 +969,8 @@ export interface Preferences extends WorkerPreferences, AppPreferences {
   dashboards?: Dashboard[];
   /** the user's own sections of the session list (shared/list-sections.ts); absent until the first one is made */
   listSections?: ListSections;
+  /** the user's own sections of the Pipelines and Automations pages, the same on both, by the ids of what is placed; absent until the first one is made */
+  automationSections?: ListSections;
   tagRules?: TagRules;
   railMods?: string[];
   modSort?: ModSort;

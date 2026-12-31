@@ -272,6 +272,8 @@ pub trait OpenSpaceApi {
     /// keeps these dashboards of mods (Preferences.dashboards), every page shown them at once
     fn save_dashboards(&self, dashboards: Vec<Dashboard>) -> ApiFuture<'_, ()>;
     fn save_list_sections(&self, sections: ListSections) -> ApiFuture<'_, ()>;
+    /// The sections of the Pipelines and Automations pages.
+    fn save_automation_sections(&self, sections: ListSections) -> ApiFuture<'_, ()>;
     /// the mod's name, icon and pace as the settings of its window change them; `env` as given (a name with "" keeps its
     /// value)
     fn configure_mod<'a>(&'a self, id: &'a str, settings: ModSettings) -> ApiFuture<'a, ()>;

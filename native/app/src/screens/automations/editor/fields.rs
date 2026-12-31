@@ -23,6 +23,7 @@ pub enum Text {
     Servers,
     ClaudeMd,
     Skills,
+    Tools,
 }
 
 impl Text {
@@ -42,12 +43,13 @@ impl Text {
             Self::Servers => "auto-servers-off",
             Self::ClaudeMd => "auto-claude-md-off",
             Self::Skills => "auto-skills-off",
+            Self::Tools => "auto-tools-off",
         }
     }
 
     /// Typed as it is, what is saved of it being tidied: one item a line, or a number for a moment out of bounds.
     pub fn loose(self) -> bool {
-        self.steps().is_some() || matches!(self, Self::Keys | Self::Rules | Self::Plugins | Self::Servers | Self::ClaudeMd | Self::Skills)
+        self.steps().is_some() || matches!(self, Self::Keys | Self::Rules | Self::Plugins | Self::Servers | Self::ClaudeMd | Self::Skills | Self::Tools)
     }
 
     /// The most it takes, in UTF-16 units.
@@ -88,6 +90,7 @@ impl Text {
             Self::Servers => of.restrict.mcp_servers.join("\n"),
             Self::ClaudeMd => of.restrict.claude_md.join("\n"),
             Self::Skills => of.restrict.skills.join("\n"),
+            Self::Tools => of.restrict.tools.join("\n"),
         }
     }
 
@@ -106,6 +109,7 @@ impl Text {
             Self::Servers => of.restrict.mcp_servers = lines(),
             Self::ClaudeMd => of.restrict.claude_md = lines(),
             Self::Skills => of.restrict.skills = lines(),
+            Self::Tools => of.restrict.tools = lines(),
             Self::Command | Self::Minutes | Self::Keys => {
                 let Some(TriggerScript { script, .. }) = &mut of.script else { return };
                 match self {

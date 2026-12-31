@@ -17,6 +17,7 @@ use snowkite_core::state::{Change, desk, store};
 use snowkite_core::words::t;
 
 use crate::kit::Copied;
+use crate::screens::shared::filed;
 use crate::screens::shared::marks::can;
 use crate::theme::Theme;
 use crate::{MAIN, Place, Snowkite};
@@ -174,7 +175,11 @@ impl<'a> Board<'a> {
     /// The one inspected: the one picked, or the first one where there is room for both.
     fn picked(&self, narrow: bool) -> Option<&'a Trigger> {
         let chosen = self.app.automations.chosen.as_ref().and_then(|id| self.state.triggers.iter().find(|trigger| trigger.id == *id));
-        chosen.or_else(|| self.sorted().into_iter().next().filter(|_| !narrow))
+        chosen.or_else(|| {
+            let sorted = self.sorted();
+            let first = filed::first(self.app, &sorted.iter().map(|trigger| trigger.id.as_str()).collect::<Vec<_>>());
+            sorted.into_iter().find(|trigger| !narrow && first.as_ref() == Some(&trigger.id))
+        })
     }
 
     fn can(&self, kind: &str) -> bool {

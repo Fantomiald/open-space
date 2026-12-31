@@ -177,7 +177,7 @@ shape! {
 }
 
 pub fn no_restrict() -> TriggerRestrict {
-    TriggerRestrict { plugins: Vec::new(), mcp_servers: Vec::new(), claude_md: Vec::new(), skills: Vec::new(), auto_memory_off: false }
+    TriggerRestrict { plugins: Vec::new(), mcp_servers: Vec::new(), claude_md: Vec::new(), skills: Vec::new(), auto_memory_off: false, tools: Vec::new() }
 }
 
 /// In `TriggerRestrict.plugins`: every plugin turned on in the user's ~/.claude/settings.json, read when a run starts.
@@ -197,6 +197,10 @@ shape! {
     /// A skill's name as Claude Code lists it: "deploy", or with its namespace, "anthropic-skills:pdf".
     fn is_skill_name = r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,99})?$"
 }
+shape! {
+    /// A built-in tool's name ("Workflow"): no rule ("Bash(rm *)"), glob, list nor MCP tool.
+    fn is_tool_name = r"^[A-Z][A-Za-z0-9]{0,99}$"
+}
 shape!(fn is_tester_server = r"^tester-(browser|shared)-[0-9]+$");
 
 /// The MCP servers Snowkite gives its sessions itself (its own, their browsers, their testers'): a run needs them.
@@ -206,14 +210,14 @@ pub fn is_own_server(name: &str) -> bool {
 
 /// Whether a restriction turns anything off.
 pub fn is_restricted(restrict: &TriggerRestrict) -> bool {
-    let TriggerRestrict { plugins, mcp_servers, claude_md, skills, auto_memory_off } = restrict;
-    !(plugins.is_empty() && mcp_servers.is_empty() && claude_md.is_empty() && skills.is_empty()) || *auto_memory_off
+    let TriggerRestrict { plugins, mcp_servers, claude_md, skills, auto_memory_off, tools } = restrict;
+    !(plugins.is_empty() && mcp_servers.is_empty() && claude_md.is_empty() && skills.is_empty() && tools.is_empty()) || *auto_memory_off
 }
 
 /// A trigger's restrictions from outside, over `base` for a key left out; the error when one does not fit: an unknown key,
 /// a wrong type, a name empty, malformed or too long, too many names, a server of Snowkite's own.
 pub fn parse_restrict(raw: &Value, base: &TriggerRestrict) -> Result<TriggerRestrict, TriggerError> {
-    const KEYS: [&str; 5] = ["plugins", "mcpServers", "claudeMd", "skills", "autoMemoryOff"];
+    const KEYS: [&str; 6] = ["plugins", "mcpServers", "claudeMd", "skills", "autoMemoryOff", "tools"];
     let raw = raw.as_object().filter(|raw| raw.keys().all(|key| KEYS.contains(&key.as_str()))).ok_or(TriggerError::Restrict)?;
     let list = |key: &str, kept: &[String], fits: fn(&str) -> bool| {
         let Some(given) = raw.get(key) else { return Ok(kept.to_vec()) };
@@ -227,6 +231,7 @@ pub fn parse_restrict(raw: &Value, base: &TriggerRestrict) -> Result<TriggerRest
         claude_md: list("claudeMd", &base.claude_md, is_claude_md)?,
         skills: list("skills", &base.skills, is_skill_name)?,
         auto_memory_off: raw.get("autoMemoryOff").map_or(Some(base.auto_memory_off), Value::as_bool).ok_or(TriggerError::Restrict)?,
+        tools: list("tools", &base.tools, is_tool_name)?,
     };
     if restrict.mcp_servers.iter().any(|name| is_own_server(name)) {
         return Err(TriggerError::OwnServer);
@@ -687,7 +692,7 @@ mod tests {
             (json!({ "messengers": "x" }), E::Invalid),
             (json!({ "effort": "huge" }), E::Effort),
             (json!({ "effort": null }), E::Effort),
-            (json!({ "restrict": { "tools": [] } }), E::Restrict),
+            (json!({ "restrict": { "other": [] } }), E::Restrict),
             (json!({ "restrict": { "mcpServers": ["playwright"] } }), E::OwnServer),
             (json!({ "provider": "other" }), E::Invalid),
             (json!({ "script": "ls" }), E::Script),
@@ -733,6 +738,30 @@ mod tests {
 
     #[test]
     fn reads_restrictions_over_those_it_had() {
+        let excluded = |tools: Value, base: &TriggerRestrict| parse_restrict(&json!({ "tools": tools }), base);
+        let with = excluded(json!(["Workflow", "CronCreate", "Workflow"]), &no_restrict()).expect("tools");
+        assert_eq!(with.tools, ["Workflow", "CronCreate"]);
+        assert!(is_restricted(&with), "tools alone restrict");
+        assert_eq!(parse_restrict(&json!({}), &with).map(|read| read.tools), Ok(with.tools.clone()), "left out keeps them");
+        assert_eq!(excluded(json!([]), &with), Ok(no_restrict()), "an empty list clears them");
+        for bad in [
+            json!(["Bash(rm *)"]),
+            json!(["mcp__x__y"]),
+            json!(["Cron*"]),
+            json!(["A,B"]),
+            json!([""]),
+            json!(["workflow"]),
+            json!([format!("A{}", "a".repeat(100))]),
+            json!(vec!["Bash"; MAX_RESTRICTED + 1]),
+            json!("Bash"),
+            json!(null),
+        ] {
+            assert_eq!(excluded(bad.clone(), &no_restrict()), Err(TriggerError::Restrict), "{bad}");
+        }
+        // a restriction saved before tools reads and is written back as it was
+        let saved = json!({ "plugins": [], "mcpServers": [], "claudeMd": [], "skills": [], "autoMemoryOff": true });
+        let read: TriggerRestrict = serde_json::from_value(saved.clone()).expect("saved before tools");
+        assert_eq!(serde_json::to_value(&read).expect("JSON"), saved);
         let base = TriggerRestrict { plugins: vec!["a@b".into()], auto_memory_off: true, ..no_restrict() };
         let read = parse_restrict(&json!({ "claudeMd": ["/a/CLAUDE.md", "**/CLAUDE.md", "C:\\x", "/a/CLAUDE.md"], "skills": ["pdf", "anthropic-skills:pdf"], "mcpServers": ["claude.ai Gmail", "plugin:ecc:chrome-devtools"] }), &base).expect("restrictions");
         assert_eq!((read.plugins.clone(), read.claude_md.len(), read.auto_memory_off), (vec!["a@b".to_owned()], 3, true));

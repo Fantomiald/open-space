@@ -348,3 +348,24 @@
 .cp-autos__danger { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-top: 1.75rem; }
 .cp-autos__danger p { margin: 0; font-size: var(--text-xs); color: var(--color-text-muted); }
 .cp-autos__danger .cp-button { flex: none; }
+
+/* the user's sections, on Pipelines and on Automates */
+.cp-filed, .cp-filed__items { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; }
+.cp-filed__items[hidden] { display: none; }
+.cp-filed__item { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.cp-filed__title { min-width: 0; margin: 0.375rem 0 0; border-radius: var(--radius-md); }
+.cp-filed:first-child > .cp-filed__title { margin-top: 0; }
+.cp-filed__title[data-menu] { background: var(--tint-1); }
+.cp-filed__title > .cp-list__rename { box-sizing: border-box; border-color: var(--float-line); background: var(--float-field); font-size: var(--text-xs); }
+.cp-filed__fold { display: flex; align-items: center; gap: 0.375rem; width: 100%; min-width: 0; height: 1.75rem; padding: 0 0.625rem; border: 0; border-radius: var(--radius-md); background: none; font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--color-text-muted); text-align: left; }
+button.cp-filed__fold { cursor: pointer; }
+button.cp-filed__fold:hover { color: var(--color-text); }
+.cp-filed__fold .cp-icon { flex: none; width: 0.75rem; height: 0.75rem; transition: transform var(--duration) var(--easing); }
+.cp-filed__fold[aria-expanded='false'] .cp-icon { transform: rotate(-90deg); }
+.cp-filed__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-filed__count { flex: none; font-variant-numeric: tabular-nums; }
+.cp-filed__empty { margin: 0; padding: 0.25rem 0.625rem 0.25rem 1.75rem; font-size: var(--text-xs); color: var(--color-text-faint); }
+.cp-filed[data-drop='item'] { border-radius: var(--radius-md); background: var(--color-accent-soft); }
+.cp-filed[data-drop='section'] { box-shadow: inset 0 2px 0 var(--color-accent); }
+:is(.cp-filed__item, .cp-filed__title)[data-carried] { opacity: 0.35; }
+.cp-pipes__list .cp-filed__title { margin-inline: 0.5rem; }

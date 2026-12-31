@@ -41,9 +41,12 @@ fn objects(members: Option<&Value>) -> Option<Vec<&Json>> {
 
 /// What a session, or a bot, may not do to a pipeline's agents (`session`: the caller is a session): give permission rules
 /// other than those kept (only the page or the external program sets them), move an agent to another folder, mode or
-/// provider, or leave out the user's own CLAUDE.md.
+/// provider, or leave out the user's own CLAUDE.md, for an agent or the lead.
 pub(super) fn member_lock(args: &Json, base: Option<&Team>, session: bool) -> Option<&'static str> {
     let (teams, triggers) = (&st().teams.mcp, &st().triggers.mcp);
+    if drops_user_rules(args.get("lead").and_then(|lead| lead.get("restrict"))) {
+        return Some(triggers.claude_md_from_page);
+    }
     for member in objects(args.get("members"))? {
         let own = own_of(base, member);
         // a list, the saved one: rules written as one text are rules too
@@ -203,9 +206,10 @@ pub(super) fn team_from_tool(args: &Json, folder: String, base: Option<&Team>) -
     let mut team: Json = base.map(|base| as_json(&json!(base)).clone()).unwrap_or_default();
     team.extend(args.clone());
     team.insert("cwd".to_owned(), cwd.into());
-    let spot = base.and_then(|base| base.input.lead.upright_spot.as_ref());
-    if let (Some(lead), Some(spot)) = (args.get("lead").and_then(Value::as_object), spot) {
-        let mut merged: Json = [("uprightSpot".to_owned(), json!(spot))].into_iter().collect();
+    if let (Some(lead), Some(base)) = (args.get("lead").and_then(Value::as_object), base) {
+        // what a tool does not see on the page, or says nothing of, is kept
+        let saved = json!(base.input.lead);
+        let mut merged: Json = ["uprightSpot", "restrict"].into_iter().filter_map(|key| Some((key.to_owned(), saved.get(key)?.clone()))).collect();
         merged.extend(lead.clone());
         team.insert("lead".to_owned(), merged.into());
     }
