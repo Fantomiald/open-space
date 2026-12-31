@@ -219,7 +219,7 @@ impl Colors {
     }
 
     /// `behind`: what else is written on, a picture behind the panels.
-    pub(super) fn of(style: &Style, behind: &[Rgb]) -> Self {
+    pub fn of(style: &Style, behind: &[Rgb]) -> Self {
         let light = style.is_light();
         // the value of a light style, else of a dark one
         let either = |in_light: f64, in_dark: f64| if light { in_light } else { in_dark };

@@ -13,17 +13,18 @@ fn sent_when(text: &str, when: &str) -> Vec<Value> {
 }
 
 #[test]
-fn enter_sends_without_cutting_and_the_other_button_cuts() {
+fn one_button_sends_without_cutting_and_the_queue_cuts() {
     let mut desk = at_work(json!({ "steers": true }));
-    assert!(desk.window.rt.find("box-choices").is_none(), "nothing to send");
     desk.types("two");
-    assert!(desk.tree().contains(t().composer.composer.send_along));
+    assert!(!desk.tree().contains(t().composer.composer.send_now), "nothing waits yet");
     desk.key(Key::Enter);
     assert_eq!((desk.sent(), desk.text("a")), (sent_when("two", "steer"), ""));
     desk.hears(&json!({ "t": "session", "session": session("a", &json!({ "state": "work", "steers": true, "queued": [{ "id": "q", "text": "two", "steering": true }] })) }));
     desk.types("three");
-    desk.click("cut-a");
-    assert_eq!(desk.sent(), sent_when("three", "cut"));
+    desk.click("send-a");
+    assert_eq!(desk.sent(), sent_when("three", "steer"));
+    desk.click("queue-now-a");
+    assert_eq!(desk.sent(), vec![json!({ "t": "sendNow", "sessionId": "a" })]);
 }
 
 #[test]
@@ -40,14 +41,13 @@ fn an_agent_that_cannot_read_on_the_way_says_it_queues() {
     let mut desk = at_work(json!({}));
     desk.types("two");
     let tree = desk.tree();
-    assert!(tree.contains(&format!("\"{}\"", t().composer.composer.queue)) && !tree.contains(t().composer.composer.send_along));
+    assert!(tree.contains(&format!("\"{}\"", t().composer.composer.queue)));
 }
 
 #[test]
 fn a_session_at_rest_has_one_way_to_send() {
     let mut desk = Desk::two();
     desk.types("one");
-    assert!(desk.window.rt.find("box-choices").is_none());
     desk.key(Key::Enter);
     assert_eq!(desk.sent(), message("a", "one"));
 }

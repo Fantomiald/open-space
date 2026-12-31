@@ -11,6 +11,9 @@ pub const MAX_BYTES: u64 = 1_000_000;
 const LIGHT_FROM: f64 = 0.4;
 const READABLE_MUTED: f64 = 3.0;
 const VISIBLE_ACCENT: f64 = 1.6;
+const CLEAR_ACCENT: f64 = 3.0;
+const QUIET_MUTED: u8 = 64;
+const FUNCTIONS: &str = "entity.name.function";
 
 /// What is left once the comments and the commas before a closing bracket are gone.
 fn plain_json(text: &str) -> String {
@@ -72,6 +75,23 @@ fn color_of(raw: &Value, ground: Rgb) -> Option<Rgb> {
     (opacity > 0).then(|| color.over(f64::from(opacity) / 255.0, ground))
 }
 
+/// The colour a theme gives the functions of the code: its best known one, when its buttons are too dark to be an accent.
+fn function_color(rules: &Value) -> Option<&Value> {
+    let named = |scope: &Value| match scope {
+        Value::Array(all) => all.iter().filter_map(Value::as_str).any(|each| each.trim() == FUNCTIONS),
+        Value::String(all) => all.split(',').any(|each| each.trim() == FUNCTIONS),
+        _ => false,
+    };
+    let color = |rule: &Value| rule["settings"]["foreground"].as_str().is_some_and(|color| !color.is_empty());
+    // as VS Code: the last rule of a scope wins
+    rules.as_array()?.iter().rev().find(|rule| named(&rule["scope"]) && color(rule)).map(|rule| &rule["settings"]["foreground"])
+}
+
+fn vividness(color: Rgb) -> u8 {
+    let [_, parts @ ..] = color.packed().to_be_bytes();
+    parts.iter().max().unwrap_or(&0) - parts.iter().min().unwrap_or(&0)
+}
+
 fn named_after(file: &str) -> &str {
     let cut = |text: &str, end: &str| text.len().checked_sub(end.len()).filter(|at| text.get(*at..).is_some_and(|last| last.eq_ignore_ascii_case(end)));
     let Some(at) = cut(file, ".json").or_else(|| cut(file, ".jsonc")) else { return file };
@@ -89,7 +109,13 @@ pub fn read(text: &str, file: &str) -> Option<(String, CustomStyle)> {
     let readable = |color: Rgb| color.contrast(surface) >= READABLE_MUTED;
     let ink = first(&["editor.foreground", "foreground"], &readable).unwrap_or(Rgb::hex(if light { 0x18_18_1b } else { 0xec_ee_f2 }));
     let bg = first(&["activityBar.background", "sideBar.background", "titleBar.activeBackground"], &|color| color != surface);
-    let accent = first(&["button.background", "activityBarBadge.background", "focusBorder", "textLink.foreground"], &|color| color.contrast(surface) >= VISIBLE_ACCENT);
+    let accents = ["button.background", "activityBarBadge.background", "focusBorder", "textLink.foreground"];
+    let clear = |color: Rgb| color.contrast(surface) >= CLEAR_ACCENT;
+    let signature = function_color(&raw["tokenColors"]).and_then(|color| color_of(color, surface)).filter(|color| clear(*color));
+    let accent = first(&accents, &clear).or(signature).or_else(|| first(&accents, &|color| color.contrast(surface) >= VISIBLE_ACCENT));
+    let grey = ink.mix(surface, 0.4);
+    let muted = first(&["descriptionForeground", "tab.inactiveForeground"], &readable).unwrap_or(grey);
+    let muted = if vividness(muted) > QUIET_MUTED { muted.mix(grey, 0.5) } else { muted };
     let said = |color: Rgb| format!("#{:06x}", color.packed());
     let given = raw["name"].as_str().filter(|name| !name.is_empty()).unwrap_or_else(|| named_after(file));
     let name = Some(style_name(given)).filter(|name| !name.is_empty()).unwrap_or_else(|| file.chars().take(30).collect());
@@ -98,7 +124,7 @@ pub fn read(text: &str, file: &str) -> Option<(String, CustomStyle)> {
         surface: said(surface),
         border: said(surface.mix(ink, 0.12)),
         text: said(ink),
-        muted: said(first(&["descriptionForeground", "tab.inactiveForeground"], &readable).unwrap_or_else(|| ink.mix(surface, 0.4))),
+        muted: said(muted),
         accent: said(accent.unwrap_or(ink)),
         ..CustomStyle::default()
     };

@@ -41,10 +41,10 @@ Interrompre garde aussi tes messages en attente : ils restent au-dessus du champ
 
 ## Écrire pendant que l'agent travaille
 
-- **Envoyer sans couper** (Entrée): Claude lit ton message à sa prochaine étape et continue. Il reste au-dessus du champ jusque-là, et tu peux le retirer.
-- **Couper et envoyer** (⌘⇧Entrée, Ctrl+Maj+Entrée ailleurs): le tour s'arrête et ton message part tout de suite.
+- **Envoyer** (Entrée): Claude lit ton message à sa prochaine étape et continue. Il reste au-dessus du champ jusque-là, et tu peux le retirer.
+- **Couper et envoyer**, à côté des messages en attente: le tour s'arrête et ils partent tout de suite. ⌘⇧Entrée (Ctrl+Maj+Entrée ailleurs) le fait directement depuis le champ.
 
-Un agent qui ne sait pas lire un message en route (Codex, Gemini…) affiche **Mettre en file** à la place: le message part à la fin du tour.
+Un agent qui ne sait pas lire un message en route (Codex, Gemini…) reçoit le message à la fin du tour.
 
 Dans un champ vide, la flèche haut reprend tes derniers messages, et la flèche bas revient.
 

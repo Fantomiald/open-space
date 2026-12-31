@@ -285,6 +285,20 @@ fn the_conversation_tells_who_said_what_and_what_happened() {
 }
 
 #[test]
+fn what_happened_unfolds_only_when_words_are_hidden() {
+    let whole = format!("{}the very end", "it reads what the notes say ".repeat(3));
+    let long = format!("{}the very end", "it reads what the notes say ".repeat(12));
+    let feed = [post(1, "failed", json!({ "members": ["dev"], "text": whole })), post(2, "failed", json!({ "members": ["qa"], "text": long }))];
+    let mut desk = Desk::new(WIDE, run(&at_work(), &feed, json!({})));
+    assert!(!desk.there("fold-1"), "nothing is hidden, nothing to unfold");
+    let folded = desk.rect("fold-2")[3];
+    desk.press("fold-2");
+    assert!(desk.rect("fold-2")[3] > folded, "a press shows the rest");
+    desk.press("fold-2");
+    assert_eq!(desk.rect("fold-2")[3], folded);
+}
+
+#[test]
 fn a_ko_taken_by_an_agent_is_one_line_with_who_takes_over() {
     let feed = [
         post(1, "ko", json!({ "from": "qa", "members": ["qa"], "text": "red" })),

@@ -32,7 +32,6 @@ import { runOwnCommand } from './ownCommands.ts';
 import { TuneMachine, TuneMenu } from './TuneMenu.tsx';
 import type { Attachments } from './useAttachments.ts';
 import { useDraft } from './useDraft.ts';
-import { shortcutKeys, shortcutText } from './useShortcut.ts';
 import { WindowCompactContext } from './useWindowDrag.ts';
 import { usePhone } from '../lib/phone.ts';
 import { agentName } from '../state/agent-name.ts';
@@ -46,7 +45,6 @@ const NO_COMMANDS: readonly SlashCommand[] = [];
 
 const NO_PLAN: readonly PlanItem[] = [];
 const NO_ITEMS: readonly FeedItem[] = [];
-const CUT_KEYS = shortcutText(shortcutKeys('Mod+Shift+Enter'));
 
 /**
  * The message field of a session. During a turn, what the user sends waits in a queue (kept by the server) shown above
@@ -138,7 +136,8 @@ export const Composer = memo(function Composer({ session, plan = NO_PLAN, items 
   const aside = providerCan(session.provider, 'aside') && asideQuestion(text) !== null;
   const chooses = interruptible && session.state !== 'starting' && ready && waits && shellCommand === null && !aside;
   const steers = !!session.steers && !text.trimStart().startsWith('/');
-  const sendLabel = shellCommand !== null ? words.run : aside ? words.askAside : stopped ? words.resumeAndSend : waits ? words.queue : words.send;
+  const sendLabel = shellCommand !== null ? words.run : aside ? words.askAside : stopped ? words.resumeAndSend : waits && !steers ? words.queue : words.send;
+  const sendHelp = !chooses ? sendLabel : steers ? words.sendAlongTitle : words.queueTitle(agent);
   const field = (
     <CommandField
       id={fieldId} label={words.fieldLabel(displayName(session))} value={text} onChange={setText} onSubmit={submit} onCut={chooses ? cut : undefined} sent={() => sentMessages(items)} placeholder={placeholder}
@@ -219,17 +218,8 @@ export const Composer = memo(function Composer({ session, plan = NO_PLAN, items 
               disabled={session.state === 'starting'} onClick={() => send({ t: 'interrupt', sessionId: session.id })}
             ><SquareStopIcon /></button>
           </Tooltip>
-        ) : chooses ? (
-          <div className="cp-composer__choices">
-            <Tooltip text={words.cutAndSend(CUT_KEYS)}>
-              <button type="button" className="cp-button" onClick={cut}>{words.sendNow}</button>
-            </Tooltip>
-            <Tooltip text={steers ? words.sendAlongTitle : words.queueTitle(agent)}>
-              <button type="submit" className="cp-button" data-variant="primary">{steers ? words.sendAlong : words.queue}</button>
-            </Tooltip>
-          </div>
         ) : (
-          <Tooltip text={sendLabel}>
+          <Tooltip text={sendHelp}>
             <button type="submit" className="cp-composer__send" aria-label={sendLabel} disabled={!ready}><SendUpIcon /></button>
           </Tooltip>
         )}

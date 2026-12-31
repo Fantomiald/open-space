@@ -192,6 +192,7 @@ fn computer_sees(message: &OwnMessage) -> Sees {
         | M::AgentUpdate { .. }
         | M::AppUpdate { .. }
         | M::RootSuggestions { .. }
+        | M::OtherApps { .. }
         | M::Setup { .. }
         | M::Forges { .. }
         | M::Terminals { .. } => Sees::Deny,

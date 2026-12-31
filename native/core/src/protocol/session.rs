@@ -477,6 +477,32 @@ pub struct RootSuggestion {
     pub projects: i64,
 }
 
+/// Another coding app of this computer, and what it holds that Snowkite can take.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OtherApp {
+    pub id: String,
+    pub name: String,
+    pub projects: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme: Option<OtherTheme>,
+}
+
+/// A theme of VS Code: its name, and its file as it is.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OtherTheme {
+    pub name: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ConversationCounts {
+    pub claude: u64,
+    pub codex: u64,
+}
+
 /// A note the agents of a project share: its file, what the index says of it, and who wrote it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct MemoryNote {

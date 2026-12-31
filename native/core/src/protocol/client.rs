@@ -161,6 +161,7 @@ pub enum ClientMessage {
         preferences: Box<Preferences>,
     },
     SuggestRoots,
+    FindApps,
     Forges,
     CheckSetup,
     TestNotification,

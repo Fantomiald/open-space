@@ -34,8 +34,6 @@ use crate::{Panel, Snowkite, icons};
 
 /// The room around the box in its window.
 const MARGIN: f32 = 16.0;
-/// Under this width the two ways to send have a line of their own under the tools.
-const BESIDE: f32 = 600.0;
 
 /// Whether the window of this session is a small one: the conversation keeps its height.
 pub(super) fn compact(app: &Snowkite, id: &str, cx: &Cx<Snowkite>) -> bool {
@@ -466,7 +464,6 @@ fn closed_hints(app: &Snowkite) -> Vec<String> {
 fn under(app: &Snowkite, session: &Session, folded: bool, cx: &mut Cx<Snowkite>) -> El {
     let id = &session.id;
     let under = format!("box-under-{id}");
-    let room = cx.layout_size(&under).map_or(BESIDE, |[width, _]| width);
     let line = row().key(under).items_center();
     if folded {
         return line.child(send_button(app, session));
@@ -478,14 +475,6 @@ fn under(app: &Snowkite, session: &Session, folded: bool, cx: &mut Cx<Snowkite>)
     let metered = can(&app.state.store, "inspect", session.machine.as_deref()) && session.context.as_ref().is_some_and(|context| context.max > 0);
     let meter = metered.then(|| claude_views::meter(app, id, cx));
     let tools = tools(app, id, tune.into_iter().chain(meter).collect(), cx);
-    if send::chooses(app, session) && !dictation::busy(app, id) {
-        let choices = send_choices(app, session);
-        if room < BESIDE {
-            let tools = row().w_full().items_center().child(tools);
-            return line.child(col().grow(1.0).min_w(0.0).gap(8.0).child(tools).child(row().w_full().justify_end().child(choices.shrink())));
-        }
-        return line.child(tools).child(choices.shrink_by(0.0));
-    }
     let line = line.child(tools);
     // the wave takes the room of the others
     if dictation::busy(app, id) { line } else { line.child(send_button(app, session)) }
@@ -493,25 +482,6 @@ fn under(app: &Snowkite, session: &Session, folded: bool, cx: &mut Cx<Snowkite>)
 
 pub(super) fn agent_of(app: &Snowkite, session: &Session) -> String {
     agent_name(here(session), home_preferences(app, session))
-}
-
-fn send_choices(app: &Snowkite, session: &Session) -> El {
-    let theme = &app.look.theme;
-    let words = &t().composer.composer;
-    let (id, cut) = (session.id.clone(), session.id.clone());
-    let steers = send::steers(app, session);
-    let keys = if cfg!(target_os = "macos") { "⌘⇧enter" } else { "Ctrl+⇧+enter" };
-    let cut = Button::new(format!("cut-{id}"), words.send_now).help((words.cut_and_send)(keys)).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
-        send::cut_in(app, &cut, tx);
-        super::focus(app, &cut, tx);
-    });
-    let help = if steers { words.send_along_title.to_owned() } else { (words.queue_title)(&agent_of(app, session)) };
-    let send =
-        Button::new(format!("send-{id}"), if steers { words.send_along } else { words.queue }).tone(Tone::Primary).help(help).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
-            send::submit(app, &id, tx);
-            super::focus(app, &id, tx);
-        });
-    row().key("box-choices").gap(6.0).items_center().child(cut.build(theme)).child(send.build(theme))
 }
 
 /// The tools under the field of `id`, a session's or a pipeline's (`src/command/ComposerTools.tsx`): "+", the
@@ -566,10 +536,15 @@ fn send_button(app: &Snowkite, session: &Session) -> El {
         Ask::Aside(_) => words.ask_aside,
         Ask::Message if stopped => words.resume_and_send,
         // one of Snowkite's own commands does not wait for the end of the turn
-        Ask::Message if send::busy(session) && send::own(app, session).is_none() => words.queue,
+        Ask::Message if send::busy(session) && send::own(app, session).is_none() && !send::steers(app, session) => words.queue,
         Ask::Message => words.send,
     };
     let send = icon_button(key, label, icons::sized(icons::send_up(), sizes::ICON_MD)).tone(Tone::Primary).disabled(!ready);
+    let send = match send::chooses(app, session) {
+        true if send::steers(app, session) => send.help(words.send_along_title),
+        true => send.help((words.queue_title)(&agent_of(app, session))),
+        false => send,
+    };
     send.on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         send::submit(app, &id, tx);
         super::focus(app, &id, tx);

@@ -7,9 +7,11 @@ use std::rc::Rc;
 
 use rune::{Cx, El, TextEdit, Tx};
 use serde_json::json;
-use snowkite_core::protocol::{ClientMessage, Effort, PermissionMode, Ticket};
+use snowkite_core::help::format::age;
+use snowkite_core::protocol::{ClientMessage, Conversation, Effort, PermissionMode, Ticket};
 use snowkite_core::rules::providers::{Capability, provider_can};
 use snowkite_core::state::desk::{self, NewSessionDraft, ToastKind};
+use snowkite_core::state::list::labels::Words;
 use snowkite_core::state::list::starts::{StartFrom, issue_ticket};
 use snowkite_core::state::store::{Connection, drafts::LAUNCHER_DRAFT};
 use snowkite_core::state::{Change, State};
@@ -370,6 +372,26 @@ pub fn start_in(app: &mut Snowkite, folder: &str, words: &str, tx: &mut Tx) -> b
     app.new_session.chosen = kept;
     options.extras.text = Some(words.to_owned());
     app.act(tx, |desk| desk.create(options, machine))
+}
+
+/// How long ago, as the conversations say it.
+pub fn said_age(at: f64) -> String {
+    age(&Words, choice::now() - at as i64)
+}
+
+/// Goes on with a conversation started elsewhere, on this computer.
+pub fn resume(app: &mut Snowkite, conversation: Conversation, tx: &mut Tx) -> bool {
+    let settings = Choice::of(app).settings();
+    let folder = conversation.cwd.unwrap_or_default();
+    let kept = std::mem::replace(&mut app.new_session.chosen, Chosen { folder: (None, folder.clone()), settings, ..Chosen::default() });
+    let mut options = Choice::of(app).options();
+    app.new_session.chosen = kept;
+    options.cwd = folder;
+    options.extras.text = None;
+    options.extras.provider = conversation.provider;
+    options.extras.provider_model = None;
+    options.extras.resume_id = Some(conversation.id);
+    app.act(tx, |desk| desk.create(options, None))
 }
 
 /// What was asked of this computer did not start, or nobody can say: it is in the field again, before what was typed

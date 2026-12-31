@@ -2,15 +2,17 @@
 //! this computer. What was chosen is remembered as it is, for a window closed in the middle.
 
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::time::Duration;
 
 use rune::{FileDialogOptions, Key, KeyEvent, TextEdit, Tx};
 use serde_json::{Value, json};
 use snowkite_core::help::format::without_trailing_separator;
-use snowkite_core::protocol::{ClientMessage, Isolate, Language, Message, PermissionMode, Preferences, parse};
+use snowkite_core::protocol::{ClientMessage, Conversation, Isolate, Language, Message, PermissionMode, Preferences, SavedStyle, WindowStyle, parse};
 use snowkite_core::rules::app_preferences::AppPreferences;
+use snowkite_core::rules::custom_style::style_name;
+use snowkite_core::rules::js;
 use snowkite_core::rules::paths::{expand_home_path, is_full_path};
 use snowkite_core::rules::providers::{AskMode, agent_clis, ask_modes, is_built_in, provider_order};
 use snowkite_core::state::accounts::agents::agent_name;
@@ -18,13 +20,49 @@ use snowkite_core::state::accounts::catalog::{AgentOffer, OfferState, agent_offe
 use snowkite_core::state::accounts::setup::{SetupAgent, SetupState, ask_mode_for, setup_agents, setup_default};
 use snowkite_core::state::store::Connection;
 use snowkite_core::state::{Change, store};
+use snowkite_core::words::t;
 
+use super::apps::{self, OWN, Others};
 use super::opening::Opening;
-use super::{on_main, version};
+use super::{look, on_main, version};
 use crate::Snowkite;
+use crate::screens::new_session;
 
-/// Agent, folders, permissions, notifications, launch.
-pub const STEPS: usize = 5;
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Step {
+    Agent,
+    Apps,
+    Folders,
+    Look,
+    Work,
+    Start,
+}
+
+const STEPS: [(Step, &str); 6] = [(Step::Agent, "agent"), (Step::Apps, "apps"), (Step::Folders, "folders"), (Step::Look, "look"), (Step::Work, "work"), (Step::Start, "start")];
+
+impl Step {
+    pub fn name(self) -> &'static str {
+        STEPS.iter().find(|(step, _)| *step == self).map_or("", |(_, name)| name)
+    }
+
+    fn of(name: &str) -> Option<Self> {
+        STEPS.iter().find(|(_, one)| *one == name).map(|(step, _)| *step)
+    }
+}
+
+/// Those to go through: the other apps only when they hold something.
+pub fn steps_of(app: &Snowkite) -> Vec<Step> {
+    let offers = !app.onboarding.setup.others.offers().is_empty();
+    STEPS.iter().map(|(step, _)| *step).filter(|step| *step != Step::Apps || offers).collect()
+}
+
+/// What starts once Snowkite is open.
+#[derive(Clone)]
+pub enum First {
+    Resume(Box<Conversation>),
+    Tour,
+}
+
 pub const MODELS: [&str; 3] = ["opus", "sonnet", "haiku"];
 /// The key the choices are remembered under, until the end.
 const KEPT: &str = "setup";
@@ -40,8 +78,6 @@ pub const LEAVE: f32 = 0.52;
 const ANSWER: f64 = 10.0;
 /// What the server knew as it started is shown when it does not say what it looked for.
 const PATIENCE: f64 = 20.0;
-/// The notification of the example: it comes, stays, goes.
-const NOTE: (f64, f64, f64) = (0.5, 4.2, 0.9);
 /// The agents of the catalogue found here that are offered.
 const ALSO_HERE: usize = 4;
 
@@ -64,7 +100,7 @@ const START: &str = r#"{
 /// What the user chooses, step after step.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Draft {
-    pub step: usize,
+    pub step: Step,
     pub roots: Vec<String>,
     /// those not suggested
     pub added: Vec<String>,
@@ -74,6 +110,11 @@ pub struct Draft {
     pub agent_models: BTreeMap<String, String>,
     pub picked: Option<String>,
     pub isolate: Isolate,
+    /// a style of Snowkite, or `OWN`: the theme of another app
+    pub look: String,
+    /// what is not taken from the other apps
+    pub left: BTreeSet<String>,
+    pub taken: bool,
 }
 
 fn mode_of(mode: &str) -> Option<AskMode> {
@@ -107,7 +148,7 @@ impl Draft {
         let mode = saved.permission_mode.as_ref().filter(|mode| returning && **mode != PermissionMode::Plan).and_then(|mode| mode_of(mode.as_str()));
         let model = saved.model.clone().filter(|model| returning && MODELS.contains(&model.as_str()));
         Self {
-            step: 0,
+            step: Step::Agent,
             added: roots.clone(),
             roots,
             home: saved.default_folder.clone().unwrap_or_default(),
@@ -116,23 +157,27 @@ impl Draft {
             agent_models: agent_clis(saved.agents.as_deref().unwrap_or_default()).into_iter().map(|cli| (cli.clone(), model_of(&cli, saved))).collect(),
             picked: None,
             isolate: saved.isolate.clone().filter(|_| returning).unwrap_or(Isolate::Busy),
+            look: look::CLASSIC.to_owned(),
+            left: BTreeSet::new(),
+            taken: false,
         }
     }
 
     fn kept(&self) -> Value {
         json!({
-            "step": self.step, "roots": self.roots, "added": self.added, "home": self.home, "mode": mode_name(self.mode), "model": self.model,
+            "step": self.step.name(), "roots": self.roots, "added": self.added, "home": self.home, "mode": mode_name(self.mode), "model": self.model,
             "agentModels": self.agent_models, "picked": self.picked, "isolate": self.isolate,
+            "look": self.look, "left": self.left, "taken": self.taken,
         })
     }
 
     /// As it was left; what cannot be read is as it starts.
     fn back(self, kept: &Value) -> Self {
         let word = |key: &str| kept[key].as_str().map(str::to_owned);
-        let list = |key: &str| kept[key].as_array().map(|all| all.iter().filter_map(Value::as_str).map(str::to_owned).collect());
+        let list = |key: &str| kept[key].as_array().map(|all| all.iter().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>());
         let models = kept["agentModels"].as_object().map(|all| all.iter().filter_map(|(cli, model)| Some((cli.clone(), model.as_str()?.to_owned()))).collect());
         Self {
-            step: kept["step"].as_u64().map_or(0, |step| usize::try_from(step).unwrap_or(0).min(STEPS - 1)),
+            step: kept["step"].as_str().and_then(Step::of).unwrap_or(Step::Agent),
             roots: list("roots").unwrap_or(self.roots),
             added: list("added").unwrap_or(self.added),
             home: word("home").unwrap_or(self.home),
@@ -141,6 +186,9 @@ impl Draft {
             agent_models: models.unwrap_or(self.agent_models),
             picked: word("picked"),
             isolate: word("isolate").map_or(self.isolate, |isolate| Isolate::from(isolate.as_str())),
+            look: word("look").unwrap_or(self.look),
+            left: list("left").map_or(self.left, BTreeSet::from_iter),
+            taken: kept["taken"].as_bool().unwrap_or(self.taken),
         }
     }
 }
@@ -196,9 +244,10 @@ pub struct Setup {
     /// the last button was pressed, then its settings sent
     pub leaving: Option<f64>,
     sent: Option<f64>,
-    /// the example of a notification: since when it plays, whether it is in
-    note_since: Option<f64>,
-    pub note: bool,
+    pub others: Others,
+    /// the app whose parts are listed
+    pub parts: Option<String>,
+    first: Option<First>,
 }
 
 /// What the steps are drawn from and what the keys do, worked out from the state.
@@ -230,10 +279,10 @@ impl Facts {
     }
 
     /// Whether the step lets go to the next.
-    pub fn goes_on(&self, step: usize) -> bool {
+    pub fn goes_on(&self, step: Step) -> bool {
         match step {
-            0 => self.checked && self.chosen.is_some(),
-            1 => !self.roots.is_empty(),
+            Step::Agent => self.checked && self.chosen.is_some(),
+            Step::Folders => !self.roots.is_empty(),
             _ => true,
         }
     }
@@ -298,8 +347,11 @@ pub fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
     if live && !app.onboarding.quiet() && app.state.store.onboarded() {
         app.act(tx, |desk| desk.keep("onboarded-2", json!(true)));
         if app.onboarding.setup.draft.is_some() {
-            app.onboarding.setup = Setup::default();
+            let first = std::mem::take(&mut app.onboarding.setup).first;
             app.act(tx, |desk| desk.keep(KEPT, Value::Null));
+            if let Some(first) = first {
+                begin(app, first, tx);
+            }
         }
         return;
     }
@@ -324,8 +376,21 @@ pub fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
     }
     if live {
         send(app, &ClientMessage::SuggestRoots, tx);
+        send(app, &ClientMessage::FindApps, tx);
+        send(app, &ClientMessage::Tools { again: false, list: true }, tx);
         look(app, tx);
     }
+}
+
+/// What was chosen on the last step, now that the settings are in.
+fn begin(app: &mut Snowkite, first: First, tx: &mut Tx) {
+    match first {
+        First::Resume(conversation) => new_session::resume(app, *conversation, tx),
+        First::Tour => {
+            let folder = app.state.store.preferences().and_then(|now| now.default_folder.clone()).unwrap_or_default();
+            new_session::start_in(app, &folder, t().onboarding.launch.tour_prompt, tx)
+        }
+    };
 }
 
 /// Asks the server what is on this computer.
@@ -356,7 +421,7 @@ fn answered(setup: &mut Setup, now: f64) {
 }
 
 pub fn heard(app: &mut Snowkite, message: &str, tx: &mut Tx) {
-    if app.onboarding.setup.draft.is_none() || !["\"setup\"", "\"workerStatus\"", "\"rootSuggestions\""].iter().any(|kind| message.contains(kind)) {
+    if app.onboarding.setup.draft.is_none() || !["\"setup\"", "\"workerStatus\"", "\"rootSuggestions\"", "\"otherApps\"", "\"tools\""].iter().any(|kind| message.contains(kind)) {
         return;
     }
     match parse(message) {
@@ -365,6 +430,12 @@ pub fn heard(app: &mut Snowkite, message: &str, tx: &mut Tx) {
             answered(&mut app.onboarding.setup, tx.clock());
         }
         Some(Message::WorkerStatus { catalog_found: Some(found), machine: None, .. }) => app.onboarding.setup.found = found,
+        Some(Message::OtherApps { apps, conversations, recent }) => {
+            let servers = std::mem::take(&mut app.onboarding.setup.others.servers);
+            app.onboarding.setup.others = Others::new(apps, conversations, recent, servers);
+        }
+        // those already taken are gone from the answer: the line keeps what it said
+        Some(Message::Tools { state }) if !app.onboarding.setup.draft.as_ref().is_some_and(|draft| draft.taken) => app.onboarding.setup.others.servers = state.found,
         Some(Message::RootSuggestions { suggestions }) => {
             // the ones with projects, unless something was chosen
             let first = suggestions.into_iter().filter(|folder| folder.projects > 0).take(3).map(|folder| folder.path).collect();
@@ -429,9 +500,8 @@ pub fn poll(app: &mut Snowkite, tx: &mut Tx) -> bool {
         },
         (Shown::Steps, _) => {}
     }
-    let step = app.onboarding.setup.draft.as_ref().map_or(0, |draft| draft.step);
-    let mut changed = if step == 0 { reveal(app, now, tx) } else { false };
-    changed |= note(&mut app.onboarding.setup, step == 3, now, tx);
+    let step = app.onboarding.setup.draft.as_ref().map_or(Step::Agent, |draft| draft.step);
+    let changed = if step == Step::Agent { reveal(app, now, tx) } else { false };
     changed | leave(app, now, tx)
 }
 
@@ -479,20 +549,6 @@ fn reveal(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
     over
 }
 
-/// The notification of the example comes and goes while its step is shown.
-fn note(setup: &mut Setup, plays: bool, now: f64, tx: &mut Tx) -> bool {
-    let (first, turn, away) = NOTE;
-    setup.note_since = plays.then(|| setup.note_since.unwrap_or(now));
-    let shown = setup.note_since.is_some_and(|since| {
-        let played = now - since;
-        let within = played % turn;
-        let (shown, next) = if played < turn { (played >= first, if played < first { first } else { turn }) } else { (within >= away, if within < away { away } else { turn }) };
-        tx.wake_after(Duration::from_secs_f64((next - within).max(0.01)));
-        shown
-    });
-    std::mem::replace(&mut setup.note, shown) != shown
-}
-
 /// The settings leave once the screen has faded. It comes back when they could not, or when nothing answers.
 fn leave(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
     let Some(leaving) = app.onboarding.setup.leaving else { return false };
@@ -538,6 +594,15 @@ fn wishes(app: &Snowkite, draft: &Draft) -> Option<Preferences> {
     wishes.default_provider = Some(agent.to_owned());
     wishes.provider_fallback_order = Some(provider_order(agents, now.provider_fallback_order.as_deref().unwrap_or_default()));
     wishes.roots = Some(facts.roots.clone());
+    match app.onboarding.setup.others.theme(&draft.left).filter(|_| draft.look == OWN) {
+        Some(theme) => {
+            let id = format!("style-{}", js::random_id(12));
+            wishes.custom_styles = Some(vec![SavedStyle { id: id.clone(), name: style_name(&theme.name), colors: theme.colors.clone() }]);
+            (wishes.custom_style_id, wishes.window_style) = (Some(id), Some(WindowStyle::Custom));
+        }
+        None if draft.look != OWN => wishes.window_style = Some(WindowStyle::from(draft.look.as_str())),
+        None => {}
+    }
     wishes.language.clone_from(&now.language);
     wishes.agents.clone_from(&now.agents);
     let model = draft.agent_models.get(agent).cloned().unwrap_or_default();
@@ -556,14 +621,15 @@ fn wishes(app: &Snowkite, draft: &Draft) -> Option<Preferences> {
     Some(wishes)
 }
 
-pub fn go(app: &mut Snowkite, step: usize, tx: &mut Tx) {
+pub fn go(app: &mut Snowkite, step: Step, tx: &mut Tx) {
     let Some(before) = app.onboarding.setup.draft.as_ref().map(|draft| draft.step) else { return };
     let stays = match tx.focused() {
         Some("setup-next") => true,
-        Some("setup-back") => step > 0,
+        Some("setup-back") => step != Step::Agent,
         _ => false,
     };
-    app.onboarding.setup.forward = step > before;
+    let place = |step: Step| STEPS.iter().position(|(one, _)| *one == step);
+    app.onboarding.setup.forward = place(step) > place(before);
     app.onboarding.setup.list = None;
     edit(app, tx, |draft| draft.step = step);
     if !stays {
@@ -574,21 +640,43 @@ pub fn go(app: &mut Snowkite, step: usize, tx: &mut Tx) {
 pub fn next(app: &mut Snowkite, tx: &mut Tx) {
     let Some(draft) = &app.onboarding.setup.draft else { return };
     let (step, facts) = (draft.step, facts(app, draft));
-    if step == STEPS - 1 {
-        if app.onboarding.setup.leaving.is_none() {
-            app.onboarding.setup.leaving = Some(tx.clock());
-            tx.wake_after(Duration::ZERO);
-        }
-    } else if step == 0 && facts.blocked() {
+    if step == Step::Start {
+        finish(app, None, tx);
+    } else if step == Step::Agent && facts.blocked() {
         look_again(app, tx);
     } else if facts.goes_on(step) {
-        go(app, step + 1, tx);
+        if step == Step::Apps && !draft.taken {
+            apps::take(app, tx);
+        }
+        after(app, tx);
+    }
+}
+
+fn beside(app: &Snowkite, by: isize) -> Option<Step> {
+    let step = app.onboarding.setup.draft.as_ref()?.step;
+    let steps = steps_of(app);
+    let at = steps.iter().position(|one| *one == step)?;
+    steps.get(at.checked_add_signed(by)?).copied()
+}
+
+pub fn after(app: &mut Snowkite, tx: &mut Tx) {
+    if let Some(step) = beside(app, 1) {
+        go(app, step, tx);
     }
 }
 
 pub fn back(app: &mut Snowkite, tx: &mut Tx) {
-    if let Some(step) = app.onboarding.setup.draft.as_ref().and_then(|draft| draft.step.checked_sub(1)) {
+    if let Some(step) = beside(app, -1) {
         go(app, step, tx);
+    }
+}
+
+/// The settings leave, whatever step this is, and `first` starts after them.
+pub fn finish(app: &mut Snowkite, first: Option<First>, tx: &mut Tx) {
+    if app.onboarding.setup.leaving.is_none() {
+        app.onboarding.setup.first = first;
+        app.onboarding.setup.leaving = Some(tx.clock());
+        tx.wake_after(Duration::ZERO);
     }
 }
 
@@ -618,7 +706,7 @@ pub fn key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Enter => next(app, tx),
         Key::Left | Key::Right => {
             let facts = facts(app, draft);
-            if draft.step == 0 && facts.checked && facts.ready.len() > 1 {
+            if draft.step == Step::Agent && facts.checked && facts.ready.len() > 1 {
                 let count = facts.ready.len();
                 let at = facts.ready.iter().position(|cli| cli == facts.agent()).unwrap_or(0);
                 let to = facts.ready[(at + if event.key == Key::Right { 1 } else { count - 1 }) % count].clone();

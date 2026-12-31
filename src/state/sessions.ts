@@ -362,6 +362,8 @@ export interface CommandPostState {
   appUpdate: AppUpdate | null;
   /** folders offered at the onboarding, once asked for */
   rootSuggestions: RootSuggestion[] | null;
+  /** what the other coding apps of this computer hold, asked for at the first start */
+  otherApps: Extract<ServerMessage, { t: 'otherApps' }> | null;
   setupGit: string | null | undefined;
   setupChecks: number;
   terminals: TerminalChoice[];
@@ -1191,6 +1193,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   accounts: [],
   appUpdate: null,
   rootSuggestions: null,
+  otherApps: null,
   setupGit: undefined,
   setupChecks: 0,
   terminals: [],
@@ -1378,6 +1381,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         break;
       }
       case 'preferences': set({ ...languageState(message.preferences), preferences: message.preferences, roots: message.roots, onboarded: message.onboarded, claudeDefaults: message.claudeDefaults }); break;
+      case 'otherApps': set({ otherApps: message }); break;
       case 'rootSuggestions': set({ rootSuggestions: message.suggestions }); break;
       case 'setup': set((s) => ({ setupGit: message.git, setupChecks: s.setupChecks + 1, agentPrograms: message.agents ?? s.agentPrograms })); break;
       case 'agentUpdate': set((s) => ({
