@@ -261,7 +261,7 @@ export function SecretsDialog({ session, name = '', group, onClose }: { session:
         {given.length > 0 && held(given, words.given)}
         {inherited.length > 0 && held(inherited, words.inherited)}
         {lasting && (
-          <button type="button" className="cp-prefs__inherit" onClick={() => { onClose(); openSettings(true, 'keys'); }}>{words.manage}</button>
+          <button type="button" className="cp-row__inherit" onClick={() => { onClose(); openSettings(true, 'keys'); }}>{words.manage}</button>
         )}
         <form className="cp-form" onSubmit={(e) => { e.preventDefault(); give(); }}>
           <SecretRows rows={rows} setRows={setRows} />
@@ -349,7 +349,7 @@ function SavedKeys({ triggerId, held, links }: { triggerId: string; held: readon
           })}
         </div>
       )}
-      <button type="button" className="cp-prefs__inherit" onClick={() => { openAutomata(false); openSettings(true, 'keys'); }}>{t.composer.secrets.manage}</button>
+      <button type="button" className="cp-row__inherit" onClick={() => { openAutomata(false); openSettings(true, 'keys'); }}>{t.composer.secrets.manage}</button>
     </div>
   );
 }

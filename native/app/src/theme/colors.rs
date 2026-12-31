@@ -229,9 +229,9 @@ impl Colors {
         let floor = more("floor").unwrap_or(style.bg);
         let nav = more("nav").unwrap_or_else(|| floor.mix(work, either(0.6, 0.5)));
         let head = more("head").unwrap_or_else(|| work.mix(style.text, either(0.018, 0.025)));
-        let field = more("field").unwrap_or_else(|| if light { work } else { work.mix(style.text, 0.04) });
-        let canvas = more("canvas").unwrap_or_else(|| work.mix(floor, either(0.4, 0.3)));
-        let node = more("node").unwrap_or_else(|| if light { work.mix(floor, 0.3) } else { work.mix(style.text, 0.025) });
+        let field = more("field").unwrap_or_else(|| if light { work } else { work.mix(style.text, 0.065) });
+        let canvas = more("canvas").unwrap_or_else(|| work.mix(floor, either(0.4, 0.5)));
+        let node = more("node").unwrap_or_else(|| if light { work.mix(floor, 0.3) } else { work.mix(style.text, 0.045) });
 
         let surfaces = [&[floor, nav, work, head, field, canvas, node], behind].concat();
         let everywhere = |_| surfaces.to_vec();
@@ -245,7 +245,8 @@ impl Colors {
         let soft = |tone: Rgb| work.mix(tone, either(0.1, 0.16));
         let tone = |key: &str, in_light: u32, in_dark: u32| {
             let wanted = more(key).unwrap_or(Rgb::hex(if light { in_light } else { in_dark }));
-            let grounds = |tried| [vec![work, nav, field, soft(tried)], behind.to_vec(), tinted(&[&[work, nav, field, node], behind].concat(), tried, BADGE)].concat();
+            let grounds =
+                |tried| [vec![floor, work, nav, field, soft(tried)], behind.to_vec(), tinted(&[&[floor, work, nav, field, node], behind].concat(), tried, BADGE)].concat();
             readable(wanted, grounds, TONE, text)
         };
         let permission = tone("permission", 0xb45309, 0xffb866);
@@ -255,11 +256,11 @@ impl Colors {
         let idle = tone("idle", 0x71717a, 0xa0a5b3);
         let peer = tone("peer", 0xbe185d, 0xf29bd2);
         let compact = tone("compact", 0x7c3aed, 0xc9a6ff);
-        let plain_grounds = [&[work, nav, field, node], behind].concat();
+        let plain_grounds = [&[floor, work, nav, field, node], behind].concat();
         let hue = |in_light: u32, in_dark: u32| paint(readable(Rgb::hex(if light { in_light } else { in_dark }), |_| plain_grounds.clone(), TONE, text));
         // an agent's name is written in a badge too
         let agent = |in_light: u32, in_dark: u32| {
-            let grounds = |tried| [plain_grounds.clone(), tinted(&[&[work, nav, node], behind].concat(), tried, BADGE)].concat();
+            let grounds = |tried| [plain_grounds.clone(), tinted(&[&[floor, work, nav, node], behind].concat(), tried, BADGE)].concat();
             paint(readable(Rgb::hex(if light { in_light } else { in_dark }), grounds, TONE, text))
         };
 

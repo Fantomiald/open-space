@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::time::Duration;
 
-use rune::{Cursor, Cx, DragPayload, El, Key, KeyEvent, PayloadDragOutcome, PayloadHover, Shadow, TextEdit, TextStyle, Tx, col, el, row, text};
+use rune::{Cursor, Cx, DragPayload, El, Key, KeyEvent, PayloadDragOutcome, PayloadHover, TextEdit, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
 use serde_json::json;
 use snowkite_core::protocol::ClientMessage;
@@ -38,9 +38,9 @@ mod plan;
 mod tests;
 
 /// How high the bar is, and a tab in it.
-pub const HEIGHT: f32 = 32.0;
-const TAB: f32 = 26.0;
-const RADIUS: f32 = 7.0;
+pub const HEIGHT: f32 = sizes::HEIGHT;
+const TAB: f32 = sizes::HEIGHT_SMALL;
+const RADIUS: f32 = sizes::RADIUS_SM;
 /// How wide the list of the tabs is.
 const LIST: f32 = 300.0;
 /// The most letters of a name.
@@ -322,10 +322,9 @@ pub fn bar(app: &Snowkite, session: &str, adding: bool, cx: &mut Cx<Snowkite>) -
     if adding {
         bar = bar.child(new_tab(theme));
     } else {
-        let plus =
-            icon_button(format!("open-tabs-add-{session}"), t().focus.new_session, muted(icons::plus(), theme)).help((words.add)(&shortcut(app, ShortcutAction::NewSession)));
+        let plus = icon_button(format!("open-tabs-add-{session}"), t().focus.new_session, icons::plus()).help((words.add)(&shortcut(app, ShortcutAction::NewSession)));
         let plus = plus.on_press(|app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.open_new_session(Some(NewSessionDraft::default()))));
-        bar = bar.child(plus.build(theme).size(28.0, 28.0).focus_group_item(false));
+        bar = bar.child(plus.build(theme).focus_group_item(false));
     }
     bar.children(closed_button(app, session))
 }
@@ -360,10 +359,6 @@ fn shortcut(app: &Snowkite, action: ShortcutAction) -> String {
     keys.join(if mac { "" } else { "+" })
 }
 
-fn muted(icon: El, theme: &Theme) -> El {
-    row().center().child(icons::sized(icon, sizes::ICON_SM).color(theme.colors.text_muted).group_color(theme.colors.text))
-}
-
 /// The state of several tabs that says the most.
 fn together(key: &str, tabs: &[&Face], theme: &Theme) -> Option<El> {
     let status = most_telling(tabs.iter().map(|tab| tab.status))?;
@@ -375,25 +370,18 @@ fn drop_line(theme: &Theme) -> El {
 }
 
 fn tray_ground(theme: &Theme) -> El {
-    let c = &theme.colors;
-    let edge = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: c.tint_1, inset: true };
-    row().h(HEIGHT).padding(3.0).gap(2.0).items_center().radius(10.0).fill(c.shade_2).box_shadow(edge)
+    row().h(HEIGHT).padding(2.0).gap(2.0).items_center().radius(sizes::RADIUS_MD).fill(theme.colors.shade_2)
 }
 
 fn tab_ground(theme: &Theme, shown: bool) -> El {
     let c = &theme.colors;
     let ground = row().h(TAB).items_center().radius(RADIUS).hover_group();
-    if !shown {
-        return ground.hover_fill(c.tint_1);
-    }
-    let edge = Shadow { x: 0.0, y: 1.0, blur: 0.0, spread: 0.0, color: c.tint_2, inset: true };
-    ground.fill(c.tab_raised).box_shadow(edge).box_shadow(Shadow { y: 1.0, blur: 3.0, color: c.shade_3, inset: false, ..edge })
+    if shown { ground.fill(c.tint_2) } else { ground.hover_fill(c.tint_1) }
 }
 
 fn name(words: &str, shown: bool, slanted: bool, theme: &Theme) -> El {
     let c = &theme.colors;
-    let font = TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM);
-    let words = text(words.to_owned()).font(if slanted { font.italic() } else { font }).color(if shown { c.text } else { c.text_muted });
+    let words = text(words.to_owned()).font(if slanted { sizes::LABEL.italic() } else { sizes::LABEL }).color(if shown { c.text } else { c.text_muted });
     let words = if shown { words } else { words.group_color(c.text_secondary) };
     words.truncate().grow(1.0).shrink().min_w(0.0)
 }
@@ -545,7 +533,7 @@ fn cross(id: &str, called: &str, shown: bool, theme: &Theme) -> El {
     let c = &theme.colors;
     let words = &t().focus.open_tabs;
     let icon = icons::sized(icons::close(), sizes::ICON_XS).color(c.text_muted);
-    let mut body = row().key(format!("open-tab-{id}-close")).size(18.0, 18.0).center().radius(sizes::RADIUS_SM).cursor(Cursor::Pointer).help(words.close);
+    let mut body = row().key(format!("open-tab-{id}-close")).size(16.0, 16.0).center().radius(sizes::RADIUS_XS).cursor(Cursor::Pointer).help(words.close);
     body = if shown { body.hover_fill(c.tint_4) } else { body.fill(c.work.mix(c.text, 0.12)).hover_fill(c.work.mix(c.text, 0.2)).group_opacity(0.0, 1.0) };
     let closed = id.to_owned();
     let cross = headless::Button::new(body.child(icon)).label((words.close_one)(called)).on_press(move |app: &mut Snowkite, tx: &mut Tx| close_one(app, &closed, tx));
@@ -558,7 +546,7 @@ fn new_tab(theme: &Theme) -> El {
     let words = &t().focus.open_tabs;
     let called = t().focus.new_session;
     let icon = icons::sized(icons::close(), sizes::ICON_XS).color(theme.colors.text_muted);
-    let cross = row().key("open-tab-new-close").size(18.0, 18.0).center().radius(sizes::RADIUS_SM).cursor(Cursor::Pointer).hover_fill(theme.colors.tint_4);
+    let cross = row().key("open-tab-new-close").size(16.0, 16.0).center().radius(sizes::RADIUS_XS).cursor(Cursor::Pointer).hover_fill(theme.colors.tint_4);
     let cross = cross.focus_ring(2.0, 0.0, theme.colors.focus).help(words.close).child(icon);
     let cross = headless::Button::new(cross).label((words.close_one)(called)).on_press(|app: &mut Snowkite, tx: &mut Tx| {
         app.act(tx, |desk| desk.close_launcher());
@@ -594,8 +582,8 @@ fn more(session: &str, plan: &Plan, theme: &Theme) -> El {
     let hidden: Vec<&Face> = plan.sections.iter().flat_map(|section| &section.tabs).filter(|tab| plan.hidden.contains(&tab.id)).collect();
     let count = hidden.len();
     let label = (words.more)(count as f64);
-    let count = digits(text(format!("+{count}")).font(TextStyle::new(sizes::TEXT_XS, sizes::MEDIUM))).color(c.text_muted).group_color(c.text);
-    let face = row().h(28.0).px(8.0).gap(6.0).items_center().radius(sizes::RADIUS_MD).hover_group().hover_fill(c.tint_1).cursor(Cursor::Pointer);
+    let count = digits(text(format!("+{count}")).font(sizes::LABEL)).color(c.text_muted).group_color(c.text);
+    let face = row().h(sizes::HEIGHT).px(8.0).gap(6.0).items_center().radius(sizes::RADIUS_MD).hover_group().hover_fill(c.tint_1).cursor(Cursor::Pointer);
     let face = face.focus_ring(2.0, 0.0, c.focus).help(label.clone()).child(count).children(together(&format!("more-tabs-{session}-state"), &hidden, theme));
     let (key, of) = (format!("more-tabs-{session}"), session.to_owned());
     let adding = plan.current.is_none();
@@ -630,7 +618,7 @@ fn closed_button(app: &Snowkite, session: &str) -> Option<El> {
         return None;
     }
     let key = format!("closed-tabs-{session}");
-    let button = icon_button(key.clone(), t().focus.open_tabs.closed, muted(icons::history(), &app.look.theme)).build(&app.look.theme).size(28.0, 28.0);
+    let button = icon_button(key.clone(), t().focus.open_tabs.closed, icons::history()).build(&app.look.theme);
     let list = move |app: &Snowkite| {
         let words = &t().focus.open_tabs;
         let menu = MenuItems::new(words.closed).min_width(LIST).max_width(LIST);

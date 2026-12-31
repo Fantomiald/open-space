@@ -4,7 +4,10 @@ import { tagHue } from '../design/tag-colors.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
-import { ChevronUpIcon, CloseIcon, PlusIcon, SparklesIcon } from './Icons.tsx';
+import { CreateButton, GroupAction } from './Group.tsx';
+import { ChevronUpIcon, SparklesIcon, TagIcon } from './Icons.tsx';
+import { EmptyState } from './PrefsRow.tsx';
+import { SureButton } from './Sure.tsx';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
 
@@ -26,6 +29,7 @@ export function SavedTags({ value, onChange }: { value: readonly SavedTag[]; onC
     [next[index - 1], next[index]] = [next[index], next[index - 1]];
     onChange(next);
   };
+  const drop = (index: number) => onChange(value.filter((_, at) => at !== index));
   const addUsual = () => {
     const found = usualTags(tagLists, value).filter((tag) => tag.count >= USUAL_MIN).slice(0, Math.min(USUAL_MAX, MAX_SAVED_TAGS - value.length));
     setNoUsual(!found.length);
@@ -52,17 +56,18 @@ export function SavedTags({ value, onChange }: { value: readonly SavedTag[]; onC
               <span className="cp-saved-tags__count">{tag.name.trim() ? count(tag.name) : ''}</span>
               <span className="cp-saved-tags__actions">
                 {index > 0 && <button type="button" className="cp-icon-button" data-size="small" aria-label={words.up(tag.name)} title={words.up(tag.name)} onClick={() => move(index)}><ChevronUpIcon /></button>}
-                <button type="button" className="cp-icon-button" data-size="small" aria-label={words.remove(tag.name)} title={words.remove(tag.name)} onClick={() => onChange(value.filter((_, at) => at !== index))}><CloseIcon /></button>
+                <SureButton bare small label={words.remove(tag.name)} now={!tag.name.trim()} ask={{ title: t.common.sure.delete(tag.name), said: t.common.sure.tag, yes: t.common.sure.deleteYes, act: () => drop(index) }} />
               </span>
             </div>
           ))}
         </div>
       )}
-      <div className="cp-saved-tags__buttons">
-        <button type="button" className="cp-button" disabled={full} title={full ? words.full : undefined} onClick={() => onChange([...value, { name: '', hint: '' }])}><PlusIcon />{words.add}</button>
-        <button type="button" className="cp-button" disabled={full} onClick={addUsual}><SparklesIcon />{words.usual}</button>
-        {noUsual && <span className="cp-saved-tags__none">{words.usualNone}</span>}
-      </div>
+      {!value.length && <EmptyState icon={<TagIcon />} title={words.none} text={words.noneText} />}
+      <GroupAction>
+        <button type="button" className="cp-button" data-variant="quiet" disabled={full} onClick={addUsual}><SparklesIcon />{words.usual}</button>
+        <CreateButton label={words.add} title={full ? words.full : undefined} disabled={full} onClick={() => onChange([...value, { name: '', hint: '' }])} />
+      </GroupAction>
+      {noUsual && <span className="cp-saved-tags__none" role="status">{words.usualNone}</span>}
     </div>
   );
 }

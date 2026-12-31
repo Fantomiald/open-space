@@ -18,7 +18,7 @@ use snowkite_core::state::Change;
 use snowkite_core::state::workspace::computer::{PhaseWord, bar_session, phase_word, sees_computer};
 use snowkite_core::words::t;
 
-use crate::kit::{Button, Tone, ring};
+use crate::kit::{Button, Tone, dot, ring};
 use crate::theme::{Theme, sizes};
 use crate::{Panel, Place, Snowkite, icons};
 
@@ -160,11 +160,11 @@ fn phase_name(state: &ComputerState) -> &'static str {
 /// Where the agent stands, in a word, with a dot in the colour of the state. `src/command/ComputerPhase.tsx`.
 fn phase(state: &ComputerState, theme: &Theme) -> El {
     let c = &theme.colors;
-    let (dot, ink) = match phase_word(state) {
+    let (tone, ink) = match phase_word(state) {
         PhaseWord::Asking | PhaseWord::Phase(ComputerPhase::Paused) => (c.permission, c.permission),
         PhaseWord::Phase(ComputerPhase::Acting) => (c.working, c.text_muted),
         PhaseWord::Phase(_) => (c.idle, c.text_muted),
     };
     let word = text(phase_name(state)).font(sizes::SMALL).color(ink).nowrap().role("status").live_region(LiveRegion::Polite);
-    row().shrink_by(0.0).gap(6.0).items_center().child(el().size(6.0, 6.0).radius(3.0).fill(dot)).child(word)
+    row().shrink_by(0.0).gap(6.0).items_center().child(dot(tone)).child(word)
 }

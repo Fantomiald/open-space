@@ -12,6 +12,7 @@ pub mod fields;
 pub mod frames;
 pub mod over;
 pub mod qr;
+pub mod sheet;
 pub mod shown;
 pub mod tiles;
 pub mod undo;
@@ -19,11 +20,11 @@ pub mod undo;
 #[cfg(test)]
 mod tests;
 
-pub use buttons::{Button, Tone, icon_button};
-pub use choices::{Choice, Slider, segmented, switch};
+pub use buttons::{Button, Create, Tone, icon_button, link};
+pub use choices::{Choice, Slider, segmented, switch, tick};
 pub use fields::{Field, NumberField, Typed, Typing, cut, typed_number};
-pub use over::{Dialog, Opt, Popover, dress, over, select};
-pub use shown::Copied;
+pub use over::{Dialog, Opt, Popover, chosen, dress, over, select};
+pub use shown::{Copied, corner_dot, dot};
 pub use tiles::Tile;
 
 use rune::{El, col};

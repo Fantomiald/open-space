@@ -352,7 +352,8 @@ fn the_rows_are_filtered_and_sorted() {
     let mut page = Page::open(|now| vec![run("r1", HOOK, now, "missed", json!({}))]);
     let top = |page: &Page, id: &str| page.at(&format!("auto-{id}"))[1];
     assert!(top(&page, NIGHTLY) < top(&page, HOOK) && top(&page, HOOK) < top(&page, CHECKS), "the next to start first, the paused last");
-    page.click("auto-sort");
+    page.click("auto-sort-trigger");
+    page.click("auto-sort-option-name");
     assert!(top(&page, CHECKS) < top(&page, HOOK) && top(&page, HOOK) < top(&page, NIGHTLY));
     page.click("auto-filter-check");
     assert!(page.there(&format!("auto-{HOOK}")) && !page.there(&format!("auto-{NIGHTLY}")));

@@ -9,7 +9,7 @@ use snowkite_core::words::t;
 use super::look::{Look, copyable};
 use super::send;
 use crate::kit::{Button, Choice, segmented, switch};
-use crate::screens::settings::main::look::Row;
+use crate::screens::settings::main::look::{Around, Row};
 use crate::{Snowkite, icons};
 
 pub fn panel(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
@@ -32,12 +32,11 @@ pub fn panel(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         };
         let choices = ways.iter().map(|(id, name)| Choice::new(*id, *name)).collect();
         let choice = segmented("access-way", words.connect, choices, Some(at)).on_choose(|app: &mut Snowkite, at, _| app.links.open.way = at);
-        let renew = Button::new("access-renew", words.regenerate).small().icon(icons::key()).help(words.regenerate_hint);
+        let renew = Button::new("access-renew", words.regenerate).icon(icons::key()).help(words.regenerate_hint);
         let renew = renew.on_press(move |app: &mut Snowkite, tx: &mut Tx| set(app, true, tx)).build(look.theme);
         let head = row().w_full().flex_wrap().gap(8.0).items_center().justify_between().child(choice.build(look.theme)).child(renew);
         let value = copyable(app, &format!("access-{}-copy", ways[at].0), &value, at == 1);
         Row::new("access-way", words.connect).hint(words.secret, look.theme).wide().control(col().w_full().gap(10.0).child(head).child(value))
     });
-    let body = col().key("links-access").w_full().role("group").label(title).child(look.title(title, false, None).key("group-programs"));
-    body.child(look.card(look.rows([enabled].into_iter().chain(way)))).child(rune::el().h(8.0))
+    look.group("programs", title, Around::default(), look.card(look.rows([enabled].into_iter().chain(way)))).key("links-access")
 }

@@ -9,7 +9,7 @@ use super::super::programs::tests::{Desk, page};
 use crate::Snowkite;
 
 fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
-    let page = |app: &Snowkite, cx: &mut Cx<Snowkite>| page(app, || vec![super::scripts(app, cx)]);
+    let page = |app: &Snowkite, cx: &mut Cx<Snowkite>| page(app, || super::add_button(app).into_iter().chain([super::scripts(app, cx)]).collect());
     crate::frame(page, app, cx)
 }
 
@@ -31,7 +31,7 @@ fn a_repository_of_the_list_has_its_two_scripts() {
     let words = &t().settings.prefs.rows.project_scripts;
     desk.tabs_to(words.add);
     desk.key(Key::Enter);
-    for name in ["~/code/acme-api", "~/code/acme-web", words.other] {
+    for name in ["~/code/acme-api", "~/code/acme-web", words.elsewhere] {
         assert!(desk.says(name), "{name}");
     }
     desk.key(Key::Enter);
@@ -46,10 +46,12 @@ fn a_repository_of_the_list_has_its_two_scripts() {
     desk.types("dev: make dev");
     assert_eq!(desk.saved(), json!({ "projectScripts": { API: { "setup": "npm ci", "archive": "docker compose down", "commands": "dev: make dev" } } }));
     desk.click("scripts-add-trigger");
-    assert!(!desk.shows(&format!("scripts-add-option-{API}")), "no longer offered");
+    assert!(!desk.shows(&format!("scripts-add-{API}")) && desk.shows(&format!("scripts-add-{WEB}")), "no longer offered");
     desk.key(Key::Escape);
     desk.tabs_to(&(words.remove)("acme-api"));
     desk.key(Key::Enter);
+    assert_eq!(desk.saved(), Value::Null, "asked first");
+    desk.click("sure-yes");
     assert_eq!(desk.saved(), json!({ "projectScripts": {} }));
 }
 
@@ -58,7 +60,7 @@ fn a_typed_path_is_added_and_a_relative_one_refused() {
     let mut desk = scripts(json!({}), &[API]);
     let words = &t().settings.prefs.rows.project_scripts;
     desk.click("scripts-add-trigger");
-    desk.click("scripts-add-option-other");
+    desk.click("scripts-add-other");
     // the field has the keyboard
     desk.types("code/x");
     desk.key(Key::Enter);
@@ -80,8 +82,8 @@ fn a_typed_path_is_added_and_a_relative_one_refused() {
 #[test]
 fn with_no_repository_seen_the_path_is_typed_and_not_twice() {
     let mut desk = scripts(json!({ API: { "setup": "x", "archive": "" } }), &[]);
-    assert!(!desk.shows("scripts-add-trigger"));
-    desk.click("scripts-other");
+    assert!(!desk.shows("scripts-add-trigger") && !desk.shows("scripts-other"));
+    desk.click("scripts-add");
     desk.types(API);
     desk.key(Key::Enter);
     assert_eq!(desk.saved(), Value::Null, "it is there already");
@@ -92,7 +94,7 @@ fn with_no_repository_seen_the_path_is_typed_and_not_twice() {
 fn a_repository_added_goes_after_the_others() {
     let mut desk = scripts(json!({ WEB: { "setup": "", "archive": "" } }), &[API]);
     desk.click("scripts-add-trigger");
-    desk.click(&format!("scripts-add-option-{API}"));
+    desk.click(&format!("scripts-add-{API}"));
     let shown: Vec<String> = desk.names("region").into_iter().filter(|name| name.starts_with("acme")).collect();
     assert_eq!(shown, ["acme-web", "acme-api"]);
 }
@@ -106,6 +108,8 @@ fn the_fiftieth_repository_is_the_last() {
 #[test]
 fn a_project_says_what_its_sessions_start_on_and_shares_it() {
     let mut desk = scripts(json!({ API: { "setup": "", "archive": "" } }), &[API]);
+    assert!(!desk.shows(&format!("scripts-mode-{API}-trigger")), "folded");
+    desk.click(&format!("scripts-fold-{API}"));
     desk.click(&format!("scripts-mode-{API}-trigger"));
     desk.click(&format!("scripts-mode-{API}-option-plan"));
     assert_eq!(desk.saved(), json!({ "projectScripts": { API: { "setup": "", "archive": "", "permissionMode": "plan" } } }));

@@ -13,7 +13,9 @@ use snowkite_core::words::t;
 use super::entries::{self, Entries, Entry, MAX_VALUE, is_name};
 use super::look::{BODY, Column, Look, slot};
 use super::send;
-use crate::kit::{Button, Opt, Tone, icon_button, over, select};
+use crate::kit::shown::badge;
+use crate::kit::{Button, Create, Opt, Tone, icon_button, over, select};
+use crate::screens::settings::main::look::ABOVE;
 use crate::screens::shared::sure::{self, Ask};
 use crate::theme::sizes;
 use crate::{Snowkite, icons};
@@ -87,27 +89,37 @@ pub fn panel(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let shown = sort_keys(&state.keys);
     let form = app.links.open.keys.form.as_ref();
     let mut layer = vec![];
-    let add = |small: bool| {
-        let button = Button::new("keys-add", words.add).icon(icons::plus()).on_press(|app: &mut Snowkite, tx: &mut Tx| edit(app, None, tx));
-        if small { button.small() } else { button }.build(look.theme)
+    let under = |card: El| col().w_full().pt(10.0).child(card);
+    let add = || {
+        let button = Button::new("keys-add", words.add).icon(icons::plus()).tone(Tone::Primary);
+        button.on_press(|app: &mut Snowkite, tx: &mut Tx| edit(app, None, tx)).build(look.theme)
     };
-    let body = col().key("links-keys").w_full().role("region").label(t().settings.prefs.sections.keys);
-    let tools = (!shown.is_empty() && lasting && form.is_none()).then(|| row().w_full().justify_end().px(look.side()).child(add(true)));
-    let warned = state.unreachable.as_ref().map(|_| row().w_full().px(look.side()).child(look.warning("keys-unreachable", words.unreachable, false)));
-    let typing = form.map(|form| look.card([draw_form(app, form, look, &mut layer)]));
+    let body = col().key("links-keys").w_full().pt(ABOVE - 10.0).role("region").label(t().settings.prefs.sections.keys);
+    let warned = state.unreachable.as_ref().map(|_| row().w_full().child(look.warning("keys-unreachable", words.unreachable, false)));
+    let typing = form.map(|form| under(look.card([draw_form(app, form, look, &mut layer)])));
     let list = if !shown.is_empty() {
-        Some(look.card([list(app, &state, &shown, look)]))
+        Some(under(look.card([list(app, &state, &shown, look)])))
     } else {
         let said = match (lasting, state.unreachable.is_some()) {
             (true, _) => words.empty,
             (false, true) => words.empty_session,
             (false, false) => words.empty_memory,
         };
-        form.is_none().then(|| look.card([look.empty(icons::key(), words.empty_title, said, lasting.then(|| add(false)))]))
+        form.is_none().then(|| under(look.card([look.empty(icons::key(), words.empty_title, said, lasting.then(add))])))
     };
-    let body = body.child(slot(tools)).child(slot(warned)).child(slot(typing)).child(slot(list));
+    let body = body.child(slot(warned)).child(slot(typing)).child(slot(list));
     let kept = words.storage.get(state.storage.as_str()).filter(|_| lasting);
-    over(body.child(slot(kept.map(|said| look.kept(icons::lock(), said, look.theme.colors.reply)))), layer)
+    over(body.child(slot(kept.map(|said| under(look.kept(icons::lock(), said, look.theme.colors.reply))))), layer)
+}
+
+/// What adds one, at the right of the title of the section, once there are some.
+pub fn new_button(app: &Snowkite) -> Option<El> {
+    let state = state(app);
+    if state.keys.is_empty() || state.storage == KeysStorage::Memory {
+        return None;
+    }
+    let on = app.links.open.keys.form.as_ref().is_some_and(|form| form.replaces.is_none());
+    Some(Create::new("keys-add", t().settings.keys.add).on(on).on_press(|app: &mut Snowkite, tx: &mut Tx| edit(app, None, tx), &app.look.theme))
 }
 
 /// Who a key is for: every session, a project by its folder's name, a trigger or a mod by its name, or that it is gone.
@@ -158,9 +170,7 @@ fn list(app: &Snowkite, state: &KeysState, keys: &[StoredKey], look: Look) -> El
         let owner = owner(app, state, key);
         let name = text(key.name.clone()).font(BODY.mono()).color(c.text).truncate().max_w(224.0).shrink().help_when_truncated(key.name.clone());
         let everywhere = key.scope == KeyScope::All;
-        let pill = row().max_w(192.0).h(26.0).px(8.0).items_center().radius(13.0).shrink();
-        let pill = pill.border(1.0, if everywhere { c.accent } else { c.border }).fill(if everywhere { c.accent_soft } else { c.canvas });
-        let pill = pill.child(text(owner.clone()).font(sizes::SMALL).color(c.text).truncate().shrink());
+        let pill = badge(&owner, everywhere.then_some(c.accent), look.theme).max_w(192.0);
         let pill = if key.scope == KeyScope::Project { pill.help(home_relative(key.owner.as_deref().unwrap_or_default())) } else { pill };
         let used = if key.unsaved { text(words.unsaved).color(c.error) } else { text(used_by(app, state, key, &owner)).color(c.text_muted) }.font(BODY);
         let when = key.last_used.as_ref().map_or_else(|| words.never.to_owned(), |used| ago(&Words, (now - used.at) as i64));
@@ -182,7 +192,8 @@ fn list(app: &Snowkite, state: &KeysState, keys: &[StoredKey], look: Look) -> El
             let gone = move |app: &mut Snowkite, tx: &mut Tx| {
                 send(app, &ClientMessage::DeleteKey { id: id.clone() }, tx);
             };
-            sure::bin(format!("{line}-remove"), words.remove, ask, gone, look.theme).description(key.name.clone())
+            let bin = icon_button(format!("{line}-remove"), words.remove, icons::remove()).tone(Tone::Danger);
+            sure::button(bin, ask, gone, look.theme).description(key.name.clone())
         };
         let actions = row().gap(4.0).child(replace).child(remove);
         if look.narrow {

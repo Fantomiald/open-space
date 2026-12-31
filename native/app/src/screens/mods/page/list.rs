@@ -10,8 +10,10 @@ use snowkite_core::state::workspace::mods::is_mod_shown;
 use snowkite_core::words::{language, t};
 
 use super::{Making, looks_elsewhere, making};
-use crate::icons::tools::mod_logo;
-use crate::kit::{Opt, Tone, digits, equal_cells, frames, icon_button, select};
+use crate::icons::tools::{Tile, mod_logo};
+use crate::kit::frames::{self, TILES, tile, tiles};
+use crate::kit::sheet::{self, Around};
+use crate::kit::{Opt, Tone, dot, icon_button, select};
 use crate::screens::menus::context_menu;
 use crate::screens::mods::connect::account_name;
 use crate::screens::rail::mod_items;
@@ -22,36 +24,11 @@ use crate::screens::tools::Room;
 use crate::theme::sizes;
 use crate::{Snowkite, icons};
 
-const GAP: f32 = 12.0;
 const SORTS: [ModSort; 3] = [ModSort::Recent, ModSort::Oldest, ModSort::Name];
 
-/// How many cards are side by side.
-fn columns(room: Room) -> usize {
-    match room.width {
-        width if width <= 432.0 => 1,
-        width if width <= 960.0 => 2,
-        _ => 3,
-    }
-}
-
-fn group(app: &Snowkite, key: &str, title: &str, count: Option<usize>, end: Option<El>, cards: El) -> El {
-    let theme = &app.look.theme;
-    let c = &theme.colors;
-    let count = count.map(|count| digits(text(count.to_string()).font(sizes::SMALL)).color(c.text_muted));
-    let head = row().w_full().h(28.0).pb(8.0).gap(8.0).items_center().child(text(title.to_owned()).font(sizes::STRONG).color(c.text).role("heading")).children(count);
-    let head = head.child(el().grow(1.0)).children(end);
-    let list = cards.w_full().mt(GAP).gap(GAP).role("list").label(title.to_owned());
-    col().key(key.to_owned()).w_full().mt(32.0).role("region").label(title.to_owned()).child(head).child(frames::line(theme)).child(list)
-}
-
-/// The cards, as many side by side as there is room for.
-fn lines(cards: Vec<El>, columns: usize) -> Vec<El> {
-    let mut lines = vec![];
-    let mut cards = cards.into_iter().peekable();
-    while cards.peek().is_some() {
-        lines.push(row().w_full().gap(GAP).items_stretch().children(equal_cells(cards.by_ref(), columns)));
-    }
-    lines
+fn group(app: &Snowkite, key: &str, title: &str, count: Option<usize>, action: Option<El>, cards: El) -> El {
+    let list = cards.key(key.to_owned()).w_full().role("list").label(title.to_owned());
+    sheet::group_with(key, Some(title), Around { count, action, ..Around::default() }, list, &app.look.theme)
 }
 
 pub(super) fn yours(app: &Snowkite, being: &[Making], room: Room, now: f64, layer: &mut Vec<El>, cx: &mut Cx<Snowkite>) -> Option<El> {
@@ -62,18 +39,18 @@ pub(super) fn yours(app: &Snowkite, being: &[Making], room: Room, now: f64, laye
     let sort = app.state.store.preferences().and_then(|preferences| preferences.mod_sort.clone()).unwrap_or(ModSort::Recent);
     let end = (can_set(&app.state.store, "modSort") && mods.len() > 1).then(|| {
         let options = SORTS.iter().map(|each| Opt::new(each.as_str(), words.sorts.get(each.as_str()).unwrap_or_default())).collect();
-        let pick = select("mods-sort", words.sort, options, Some(sort.as_str()), app.mods_page.sorting).list_width(160.0);
+        let pick = select("mods-sort", words.sort, options, Some(sort.as_str()), app.mods_page.sorting).list_width(160.0).from_right();
         let pick = pick.on_open(|app: &mut Snowkite, open, _| app.mods_page.sorting = open).on_choose(|app: &mut Snowkite, chosen, tx| {
             let preferences = Box::new(Preferences { mod_sort: Some(ModSort::from(chosen)), ..Preferences::default() });
             app.act(tx, |desk| desk.send(&ClientMessage::Preferences { preferences }));
         });
-        row().w(112.0).mt(-4.0).child(pick.build(&app.look.theme, layer))
+        row().w(112.0).child(pick.build(&app.look.theme, layer))
     });
     let usual = snowkite_core::state::workspace::making::usual_time(mods);
     let made: Vec<El> = being.iter().map(|(of, made)| making::card(app, of, *made, usual, now, room.narrow(), cx)).collect();
     let rest = sorted_mods(mods, &sort, now).into_iter().filter(|of| !being.iter().any(|(each, _)| each.id == of.id));
     let rest = rest.map(|of| own(app, of, now, cx)).collect();
-    Some(group(app, "mods-yours", words.mine, Some(mods.len()), end, col().children(made).children(lines(rest, columns(room)))))
+    Some(group(app, "mods-yours", words.mine, Some(mods.len()), end, col().gap(TILES).children(made).child(tiles(rest, room.columns()))))
 }
 
 pub(super) fn ready(app: &Snowkite, room: Room) -> Option<El> {
@@ -81,13 +58,12 @@ pub(super) fn ready(app: &Snowkite, room: Room) -> Option<El> {
         return None;
     }
     let left: Vec<El> = app.state.workspace.making.catalog().iter().filter(|entry| installed_from(app.state.mods(), entry).is_none()).map(|entry| offered(app, entry)).collect();
-    (!left.is_empty()).then(|| group(app, "mods-ready", t().addons.mods.ready, None, None, col().children(lines(left, columns(room)))))
+    (!left.is_empty()).then(|| group(app, "mods-ready", t().addons.mods.ready, None, None, tiles(left, room.columns())))
 }
 
 /// The ground of a card.
 fn card(app: &Snowkite) -> El {
-    let c = &app.look.theme.colors;
-    el().padding(1.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.node).border(1.0, c.tint_2).role("listitem")
+    frames::block(&app.look.theme).role("listitem")
 }
 
 fn offered(app: &Snowkite, entry: &CatalogMod) -> El {
@@ -106,7 +82,7 @@ fn offered(app: &Snowkite, entry: &CatalogMod) -> El {
     let install = icon_button(format!("{key}-install"), (t().mods.catalog.install_title)(&name), icons::plus()).tone(Tone::Secondary);
     let install =
         install.busy(app.state.desk.ui().mods_installing.contains(&entry.id)).on_press(move |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.install_mod(&id, false)));
-    let caption = row().w_full().padding(12.0).gap(12.0).items_start().child(mod_logo(Some(&entry.id), entry.icon.as_str(), None, theme));
+    let caption = row().w_full().padding(12.0).gap(12.0).items_start().child(mod_logo(Some(&entry.id), entry.icon.as_str(), None, Tile::Normal, theme));
     let caption = caption.child(col().grow(1.0).min_w(0.0).gap(2.0).child(title).child(line)).child(row().my(6.0).child(install.build(theme)));
     card(app).key(key).child(col().w_full().child(shot).child(frames::line(theme)).child(caption))
 }
@@ -138,7 +114,7 @@ fn own(app: &Snowkite, of: &Mod, now: f64, cx: &Cx<Snowkite>) -> El {
     let fresh = !of.draft && !of.opened && is_new_mod(of, now);
     if (fresh || of.unread) && !shown {
         let news = if fresh { page.fresh } else { words.unread };
-        name = name.child(el().size(6.0, 6.0).radius(3.0).shrink_by(0.0).fill(c.permission).role("img").label(news).help(news));
+        name = name.child(dot(c.permission).role("img").label(news).help(news));
     }
     let twin = of.catalog.as_ref().is_some_and(|origin| app.state.mods().iter().any(|each| each.id != of.id && each.catalog.as_ref().is_some_and(|one| one.id == origin.id)));
     let line = match of.draft {
@@ -149,11 +125,10 @@ fn own(app: &Snowkite, of: &Mod, now: f64, cx: &Cx<Snowkite>) -> El {
             account.into_iter().chain(Some(of.description.clone()).filter(|said| !js::trim(said).is_empty())).collect::<Vec<_>>().join(" · ")
         }
     };
-    let line = text(line.clone()).font(sizes::SMALL).color(c.text_muted).truncate().w_full().help_when_truncated(line);
+    let line = (!line.is_empty()).then(|| text(line.clone()).font(sizes::SMALL).color(c.text_muted).truncate().w_full().help_when_truncated(line));
 
-    let mut body = row().w_full().padding(12.0).gap(12.0).items_center();
-    body = body.child(mod_logo(of.catalog.as_ref().map(|origin| origin.id.as_str()), of.icon.as_str(), of.logo.as_deref(), theme));
-    body = body.child(col().grow(1.0).min_w(0.0).gap(2.0).child(name).child(line));
+    let logo = mod_logo(of.catalog.as_ref().map(|origin| origin.id.as_str()), of.icon.as_str(), of.logo.as_deref(), Tile::Normal, theme);
+    let mut body = vec![logo, col().grow(1.0).min_w(0.0).gap(2.0).child(name).children(line)];
     let page = &app.mods_page;
     if lit || page.pointed.as_deref() == Some(id) || page.focused.as_deref() == Some(id) {
         let on = |act: fn(&mut Snowkite, &str, &mut Tx)| {
@@ -178,14 +153,14 @@ fn own(app: &Snowkite, of: &Mod, now: f64, cx: &Cx<Snowkite>) -> El {
             let act = on(|app, id, tx| app.act(tx, |desk| desk.delete_mod(id)));
             actions = actions.child(sure::bin(format!("{key}-remove"), &(words.remove_title)(&of.name), ask, act, theme));
         }
-        body = body.child(actions);
+        body.push(actions);
     }
     if at_work {
-        body = body.child(icons::sized(icons::starting(), sizes::ICON_XS).color(c.text_muted));
+        body.push(icons::sized(icons::starting(), sizes::ICON_SM).color(c.text_muted));
     }
 
     let held = id.to_owned();
-    let mut card = card(app).child(cover.build()).child(body).on_focus_within_change(move |app: &mut Snowkite, within, _: &mut Tx| {
+    let card = tile(lit, cover.build(), body, theme).on_focus_within_change(move |app: &mut Snowkite, within, _: &mut Tx| {
         let focused = &mut app.mods_page.focused;
         if within {
             *focused = Some(held.clone());
@@ -193,7 +168,6 @@ fn own(app: &Snowkite, of: &Mod, now: f64, cx: &Cx<Snowkite>) -> El {
             *focused = None;
         }
     });
-    card = if lit { card.border(1.0, c.tint_4) } else { card.hover_border(c.tint_4) };
     let listed = id.to_owned();
     context_menu(format!("{key}-card"), looks_elsewhere(card, id), move |app| mod_items(app, &listed))
 }

@@ -80,6 +80,19 @@ const QUEUED = { queued: [{ id: 'q1', text: 'Then update the changelog too.' }, 
 const LIMIT = { state: 'wait', pausedUntil: Date.now() + 3 * 3_600_000 };
 const FULL = { context: { used: 182_000, max: 200_000 } };
 const PENDING = { pending: [{ id: 'p1', text: 'Add the key of the store' }] };
+const ended = (text: string, minutes: number) => ({ state: 'wait', unread: true, turns: 2, stateSince: Date.now() - minutes * 60_000, result: { turn: 2, text } });
+const works = (lastMessage: string, minutes: number) => ({ state: 'work', lastMessage, stateSince: Date.now() - minutes * 60_000, busySince: Date.now() - minutes * 60_000 });
+const TODAY = {
+  1: { ...ASKING[1], stateSince: Date.now() - 18 * 60_000 },
+  2: { ...ASKING[2], stateSince: Date.now() - 6 * 60_000 },
+  3: { ...ASKING[3], unread: true, stateSince: Date.now() - 52 * 60_000 },
+  4: works('Applies the discount before the split.', 24),
+  5: works('Loads the owners in one query.', 9),
+  6: works('Checks the 214 links.', 3),
+  7: ended('The release notes are ready to publish.', 40),
+  8: ended('The product page loads in 0.9 s, down from 2.4 s.', 90),
+};
+const QUOTA = { fiveHour: 0.36, resetsAt: Date.now() + 5_400_000, windows: [{ name: 'five_hour', utilization: 0.36, resetsAt: Date.now() + 5_400_000 }, { name: 'seven_day', utilization: 0.58, resetsAt: Date.now() + 3 * 86_400_000 }] };
 const DOCKED: Record<string, object> = {
   key: KEY,
   permission: ASKING[2],
@@ -95,6 +108,7 @@ const tool = (name: string, row: number) => ({ page: ['.cp-panel-button', `.cp-s
 
 for (const [name, says] of Object.entries(DOCKED)) PLACES[`dock-${name}`] = { says: { 0: says }, page: [] };
 Object.assign(PLACES, {
+  today: { says: TODAY, hello: () => ({ quota: QUOTA }), page: ['.cp-header__home'], shows: '.cp-recap', script: [tap('rail-recap')] },
   tabs: { page: [], preferences: { sessionLayout: 'tabs' } },
   git: { page: ['.cp-head-button[aria-expanded]'], script: [tap(`head-git-${session(0)}`)] },
   'head-tools': { page: ['.cp-panel-button'], shows: '.cp-session-card', script: [tap(`tools-${session(0)}-trigger`)] },

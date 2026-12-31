@@ -76,6 +76,8 @@ pub struct Automations {
     /// one of `FILTERS`
     filter: usize,
     by_name: bool,
+    /// the list of the sorts is open
+    sorting: bool,
     editing: Option<Editing>,
     /// the one picked; without it, the first one is shown where there is room
     chosen: Option<String>,
@@ -236,6 +238,11 @@ fn relist(app: &mut Snowkite) {
         lines.extend(list.into_iter().map(|at| Line::Run { at, bare }));
     }
     app.automations.lines = lines;
+}
+
+/// The one inspected once the page is open.
+pub fn choose(app: &mut Snowkite, id: &str) {
+    app.automations.chosen = Some(id.to_owned());
 }
 
 fn pick(app: &mut Snowkite, id: &str, all_runs: bool, tx: &mut Tx) {

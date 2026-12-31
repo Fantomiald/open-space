@@ -168,6 +168,12 @@ const LEFT_OUT: &[(&str, &str)] = &[
     ("--font-mono", "JetBrains Mono, shipped, so that code looks the same on every system"),
     ("--float-work-fill", "a gradient: `Theme::work_fill`, compared below"),
     ("--float-nav-fill", "a gradient: `Theme::nav_fill`, compared below"),
+    ("--float-side", "the floor: `Theme::side`"),
+    ("--float-side-fill", "clear, but over a picture: `Look::side`"),
+    ("--float-side-edge", "clear, but over a picture: `Look::side`"),
+    ("--float-page-fill", "clear, but over a picture: `Look::page`"),
+    ("--float-page-edge", "clear, but over a picture: `Look::page`"),
+    ("--float-block", "a working card: `Theme::block`"),
     ("--easing", "a curve: `sizes::EASING`, compared below"),
 ];
 
@@ -249,6 +255,8 @@ fn the_cards_go_down_towards_the_floor() {
     let c = &theme.colors;
     assert_eq!(theme.work_fill(), [(0.0, c.work), (0.7, c.work_low)]);
     assert_eq!(theme.nav_fill(), [(0.0, c.nav), (0.7, c.nav_low)]);
+    assert!(css.contains("--float-side: var(--float-floor)") && css.contains("--float-block: var(--float-work)"));
+    assert_eq!((theme.side, theme.block), (c.floor, c.work));
 }
 
 #[test]

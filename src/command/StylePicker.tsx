@@ -2,10 +2,11 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { CUSTOM_STYLE_KEYS, MAX_SAVED_STYLES, MAX_STYLE_NAME, styleName, type CustomStyle, type MoreStyleKey, type SavedStyle } from '../../shared/custom-style.ts';
 import { WINDOW_STYLES, type Preferences, type WindowStyle } from '../../shared/protocol.ts';
 import { applyCustomStyle, builtInColors, showStyle } from '../design/custom-style.ts';
-import { shownColors, themeOf } from '../design/themes.ts';
+import { isLight, shownColors, themeOf } from '../design/themes.ts';
 import { t } from '../i18n/index.ts';
 import { MAX_THEME_BYTES, readTheme } from '../state/theme-file.ts';
-import { ChevronDownIcon, DownloadIcon, DuplicateIcon, PlusIcon, ResetIcon } from './Icons.tsx';
+import { CreateButton, GroupAction } from './Group.tsx';
+import { ChevronDownIcon, DuplicateIcon, ResetIcon } from './Icons.tsx';
 import { SureButton } from './Sure.tsx';
 
 const BUILT_IN = WINDOW_STYLES.filter((style) => style !== 'custom');
@@ -26,6 +27,13 @@ function Swatch({ label, value, onChange }: { label: string; value: string; onCh
   );
 }
 
+/** A colour is the user's own: it cannot be in a sheet. */
+function ColorDot({ color }: { color: string }) {
+  const dot = useRef<HTMLElement>(null);
+  useLayoutEffect(() => { dot.current?.style.setProperty('--dot', color); }, [color]);
+  return <i ref={dot} />;
+}
+
 type Overrides = NonNullable<Preferences['styleOverrides']>;
 type Changes = Partial<Pick<Preferences, 'windowStyle' | 'customStyles' | 'customStyleId' | 'styleOverrides'>>;
 
@@ -42,7 +50,7 @@ function Preview({ builtIn, colors }: { builtIn?: WindowStyle; colors?: CustomSt
   useLayoutEffect(() => { if (box.current) applyCustomStyle(themeOf(builtIn ?? 'custom', colors ?? null), box.current); }, [builtIn, colors]);
   return (
     <span ref={box} className="cp-style-preview">
-      <span className="cp-style-preview__side" />
+      <span className="cp-style-preview__side"><i /><i /><i /></span>
       <span className="cp-style-preview__body">
         <span className="cp-style-preview__line" />
         <span className="cp-style-preview__line" data-muted="true" />
@@ -62,6 +70,8 @@ export function StylePicker({ windowStyle, customStyles, customStyleId, styleOve
   const [named, setNamed] = useState(saved?.id);
   const [more, setMore] = useState(false);
   const [unread, setUnread] = useState(false);
+  const [recolors, setRecolors] = useState(false);
+  const [asked, setAsked] = useState<boolean | null>(null);
   if (named !== saved?.id) {
     setNamed(saved?.id);
     setName(saved?.name ?? '');
@@ -76,6 +86,7 @@ export function StylePicker({ windowStyle, customStyles, customStyleId, styleOve
     for (let number = 2; taken.has(label); number += 1) label = styleName(`${base} ${number}`);
     showStyle('custom', from);
     onChange({ customStyles: [...customStyles, { id, name: label, colors: from }], customStyleId: id, windowStyle: 'custom' });
+    setAsked(null);
   };
 
   const bring = async (file: File) => {
@@ -105,12 +116,24 @@ export function StylePicker({ windowStyle, customStyles, customStyleId, styleOve
   };
 
   const full = customStyles.length >= MAX_SAVED_STYLES;
+  const isLightStyle = (style: WindowStyle, own?: CustomStyle | null) => isLight(themeOf(style, own ?? null));
+  const light = asked ?? isLightStyle(windowStyle, saved?.colors ?? override);
   const label = saved?.name ?? words.options[builtIn ?? 'classic'];
 
   return (
     <div className="cp-styles">
+      <GroupAction>
+        <span className="cp-segmented cp-settings__choice" role="radiogroup" aria-label={words.title}>
+          {([false, true] as const).map((each) => <button key={String(each)} type="button" role="radio" aria-checked={light === each} onClick={() => setAsked(each)}>{each ? words.shades.light : words.shades.dark}</button>)}
+        </span>
+        <label className="cp-button cp-styles__import" data-variant="quiet" data-disabled={full || undefined} title={full ? words.full : words.importHint}>
+          {words.import}
+          <input type="file" className="cp-sr-only" accept=".json,.jsonc" disabled={full} aria-label={words.importHint} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void bring(file); }} />
+        </label>
+        <CreateButton label={words.new} title={full ? words.full : words.newHint} disabled={full} onClick={() => { create(colors, words.newName); setRecolors(true); }} />
+      </GroupAction>
       <div className="cp-styles__grid" role="radiogroup" aria-label={words.title}>
-        {BUILT_IN.map((style) => (
+        {BUILT_IN.filter((style) => isLightStyle(style, styleOverrides[style]) === light).map((style) => (
           <button key={style} type="button" role="radio" aria-checked={windowStyle === style} className="cp-style-option" title={styleOverrides[style] ? `${words.options[style]} · ${words.edited}` : undefined} onClick={() => { showStyle(style, styleOverrides[style] ?? null); onChange({ windowStyle: style }); }}>
             <Preview builtIn={style} colors={styleOverrides[style]} />
             <span className="cp-style-option__name">
@@ -119,26 +142,17 @@ export function StylePicker({ windowStyle, customStyles, customStyleId, styleOve
             </span>
           </button>
         ))}
-        {customStyles.map((style) => (
+        {customStyles.filter((style) => isLightStyle('custom', style.colors) === light).map((style) => (
           <button key={style.id} type="button" role="radio" aria-checked={saved?.id === style.id} className="cp-style-option" onClick={() => { showStyle('custom', style.colors); onChange({ windowStyle: 'custom', customStyleId: style.id }); }}>
             <Preview colors={style.colors} />
             <span className="cp-style-option__name">{style.name}</span>
           </button>
         ))}
-        <button type="button" className="cp-style-option" data-new="true" disabled={full} title={full ? words.full : words.newHint} onClick={() => create(colors, words.newName)}>
-          <span className="cp-style-preview" data-empty="true"><PlusIcon /></span>
-          <span className="cp-style-option__name">{words.new}</span>
-        </button>
-        <label className="cp-style-option" data-new="true" data-disabled={full || undefined} title={full ? words.full : words.importHint}>
-          <span className="cp-style-preview" data-empty="true"><DownloadIcon /></span>
-          <span className="cp-style-option__name">{words.import}</span>
-          <input type="file" className="cp-sr-only" accept=".json,.jsonc" disabled={full} aria-label={words.importHint} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void bring(file); }} />
-        </label>
       </div>
       {unread && <p className="cp-trigger__error" role="alert">{words.unreadable}</p>}
       <div className="cp-style-editor">
         <div className="cp-style-editor__head">
-          {saved ? (
+          {saved && recolors ? (
             <input
               type="text" aria-label={words.name} value={name} maxLength={MAX_STYLE_NAME}
               onChange={(e) => { setName(e.target.value); const next = styleName(e.target.value); if (next) replace({ ...saved, name: next }); }}
@@ -150,16 +164,18 @@ export function StylePicker({ windowStyle, customStyles, customStyleId, styleOve
               {override && <span className="cp-style-editor__badge">{words.edited}</span>}
             </span>
           )}
-          {builtIn && override && (
+          {!recolors && <span className="cp-style-editor__dots" aria-hidden="true">{CUSTOM_STYLE_KEYS.map((key) => <ColorDot key={key} color={colors[key]} />)}</span>}
+          {recolors && builtIn && override && (
             <button type="button" className="cp-button" data-size="small" onClick={() => reset(builtIn)}><ResetIcon />{words.reset}</button>
           )}
-          <button type="button" className="cp-icon-button" aria-label={words.duplicate} title={words.duplicate} disabled={full} onClick={() => create(colors, words.copyOf(label))}><DuplicateIcon /></button>
-          {saved && <SureButton bare label={words.remove} ask={{ title: t.common.sure.delete(saved.name), said: t.common.sure.style, yes: t.common.sure.deleteYes, act: () => remove(saved) }} />}
+          {recolors && <button type="button" className="cp-icon-button" aria-label={words.duplicate} title={words.duplicate} disabled={full} onClick={() => create(colors, words.copyOf(label))}><DuplicateIcon /></button>}
+          {recolors && saved && <SureButton bare label={words.remove} ask={{ title: t.common.sure.delete(saved.name), said: t.common.sure.style, yes: t.common.sure.deleteYes, act: () => remove(saved) }} />}
+          <button type="button" className="cp-button" data-size="small" aria-expanded={recolors} onClick={() => setRecolors(!recolors)}>{recolors ? words.done : words.change}</button>
         </div>
-        <div className="cp-style-editor__colors">
+        {recolors && <div className="cp-style-editor__colors">
           {CUSTOM_STYLE_KEYS.map((key) => <Swatch key={key} label={words.colors[key]} value={colors[key]} onChange={(value) => recolor(key, value)} />)}
-        </div>
-        {shown && (
+        </div>}
+        {recolors && shown && (
           <div className="cp-style-editor__more-grid">
             {MORE_GROUPS.map(({ group, keys }) => (
               <div key={group} className="cp-style-editor__group">
@@ -169,9 +185,9 @@ export function StylePicker({ windowStyle, customStyles, customStyleId, styleOve
             ))}
           </div>
         )}
-        <button type="button" className="cp-button cp-style-editor__more" data-variant="quiet" data-size="small" aria-expanded={more} onClick={() => setMore(!more)}>
+        {recolors && <button type="button" className="cp-button cp-style-editor__more" data-variant="quiet" data-size="small" aria-expanded={more} onClick={() => setMore(!more)}>
           <ChevronDownIcon />{more ? words.less : words.more}
-        </button>
+        </button>}
       </div>
     </div>
   );

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use rune::{Color, El, Icon, Shadow, SurfaceFit, el, icon};
+use rune::{Color, El, Icon, SurfaceFit, el, icon};
 
 use super::{picture, sized};
 use crate::theme::{Theme, sizes};
@@ -491,6 +491,7 @@ pub fn tool_mark(logo: &str, size: f32, small: bool, ink: Color) -> El {
 /// How large a tile is.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Tile {
+    Small,
     #[default]
     Normal,
     Large,
@@ -500,16 +501,14 @@ pub enum Tile {
 fn tile(logo: Option<&str>, or: impl FnOnce() -> El, size: Tile, theme: &Theme) -> El {
     let c = &theme.colors;
     let (side, radius, mark, larger) = match size {
+        Tile::Small => (28.0, sizes::RADIUS_MD, 16.0, 20.0),
         Tile::Normal => (40.0, sizes::RADIUS_MD, 20.0, 28.0),
         Tile::Large => (48.0, sizes::RADIUS_LG, 26.0, 34.0),
     };
-    let edge = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: c.tint_2, inset: true };
-    let ground = [(0.0, c.node.mix(c.text, 0.04)), (1.0, c.node)];
-    let tile = el().size(side, side).center().radius(radius).linear_gradient(std::f32::consts::PI, ground);
-    let tile = tile.box_shadow(edge).box_shadow(Shadow { y: 1.0, spread: 0.0, ..edge });
+    let tile = el().size(side, side).center().radius(radius).fill(c.node).border(1.0, c.tint_2);
     let held = match logo {
         Some(logo) => tool_mark(logo, if wide(logo) { larger } else { mark }, false, c.text),
-        None => sized(or(), 18.0).color(c.text_secondary),
+        None => sized(or(), if side < 40.0 { super::SIZE } else { 18.0 }).color(c.text_secondary),
     };
     tile.child(held).a11y_hidden()
 }
@@ -543,8 +542,8 @@ fn worn<'a>(official: Option<&str>, chose: Option<&'a str>) -> Option<&'a str> {
 }
 
 /// A mod's tile: its logo, else the picture it wears (`icon`, of `MOD_ICONS`).
-pub fn mod_logo(official: Option<&str>, icon: &str, chosen: Option<&str>, theme: &Theme) -> El {
-    tile(worn(official, chosen), || super::mod_icon(icon), Tile::Normal, theme)
+pub fn mod_logo(official: Option<&str>, icon: &str, chosen: Option<&str>, size: Tile, theme: &Theme) -> El {
+    tile(worn(official, chosen), || super::mod_icon(icon), size, theme)
 }
 
 /// A mod's logo or picture in the place of an icon, `size` points.

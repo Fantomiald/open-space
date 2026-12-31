@@ -119,8 +119,7 @@ pub(super) fn ask_head(icon: El, title: &str, why: &str, theme: &Theme) -> El {
 /// The foot of the view of the Mac apps: what the agent asks, or that it waits.
 pub(super) fn foot(body: El, theme: &Theme) -> El {
     let c = &theme.colors;
-    let tint = [(0.0, c.permission.alpha(0.05)), (1.0, c.permission.alpha(0.0))];
-    body.w_full().padding(14.0).gap(sizes::SPACE_3).border_sides([sizes::BORDER, 0.0, 0.0, 0.0], c.tint_2).linear_gradient(std::f32::consts::PI, tint)
+    body.w_full().padding(14.0).gap(sizes::SPACE_3).border_sides([sizes::BORDER, 0.0, 0.0, 0.0], c.tint_2)
 }
 
 pub(super) fn card(app: &Snowkite, session: &Session, joined: bool) -> Option<El> {

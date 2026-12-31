@@ -1,16 +1,15 @@
 //! The automation picked: its state, its last days, what it does, its settings and its runs.
 
-use rune::{Cursor, El, TextStyle, Tx, col, el, row, text};
-use rune_kit::headless;
+use rune::{El, TextStyle, Tx, col, el, row, text};
 use snowkite_core::protocol::{Session, SessionState, Trigger, TriggerKind};
 use snowkite_core::state::teams::board::{RunTone, needs_check, tone_of};
 use snowkite_core::words::t;
 
 use super::clock::{DAY, day_of};
-use super::list::{card, family_of, folder_name, kind_icon, more_button, point, scrolled, team_name, trigger_tile, upcoming};
+use super::list::{family_of, folder_name, kind_icon, more_button, point, scrolled, team_name, trigger_tile, upcoming};
 use super::runs::{self, MEDIUM, tone_color};
 use super::{Board, Editing, asks, cancel, copy_hook, edit, follow, interrupt, relist, remove, run_now, toggle};
-use crate::kit::{Button, Tone, digits, frames, icon_button, switch};
+use crate::kit::{Button, Tone, digits, frames, icon_button, link, switch};
 use crate::screens::automations::editor::broken_links;
 use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::screens::shared::sure::{self, Ask};
@@ -28,18 +27,40 @@ fn only_script(trigger: &Trigger) -> bool {
 
 pub(super) fn draw(board: &Board, trigger: &Trigger, narrow: bool) -> El {
     let page = &board.app.automations;
-    let body = if page.all_runs { all_runs(board, trigger) } else { overview(board, trigger) };
+    let body = if page.all_runs { all_runs(board, trigger) } else { col().w_full().child(state_of(board, trigger)).child(overview(board, trigger)) };
     // the same body for two automations would keep the place where the first was read
-    card(board, "auto-inspector")
-        .key("auto-side")
-        .h_full()
-        .role("complementary")
-        .label(trigger.input.name.clone())
-        .child(head(board, trigger, narrow))
-        .child(scrolled("auto-body", body.px(14.0).pt(12.0).pb(16.0)))
+    super::list::part("auto-side").h_full().role("complementary").label(trigger.input.name.clone()).child(head(board, trigger, narrow)).child(scrolled("auto-body", body))
 }
 
+/// Its name, whether it is on, and what else can be asked of it.
 fn head(board: &Board, trigger: &Trigger, narrow: bool) -> El {
+    let c = &board.theme.colors;
+    let words = &t().automata.triggers;
+    let (id, input) = (&trigger.id, &trigger.input);
+    let busy = board.working(id).first().copied();
+    let script = board.script(id).filter(|_| busy.is_none());
+    let live = match busy {
+        Some(session) if asks(session) => Some(c.permission),
+        Some(_) => Some(c.working),
+        None => script.map(|_| c.working),
+    };
+    let mut line = frames::page_head("auto-side-head", board.theme);
+    if narrow {
+        let back = |app: &mut Snowkite, _: &mut Tx| app.automations.chosen = None;
+        line = line.pl(8.0).child(icon_button("auto-back", t().automata.board.detail.back, icons::back()).on_press(back).build(board.theme));
+    }
+    line = line.child(trigger_tile(board.app, trigger, 28.0, c.text_secondary, live));
+    line = line.child(frames::page_title(&input.name, board.theme).grow(1.0).min_w(0.0).help_when_truncated(input.name.clone()));
+    if board.can("saveTrigger") {
+        let own = id.clone();
+        let on = switch("auto-side-on", if input.enabled { words.pause } else { words.resume }, input.enabled);
+        line = line.child(on.on_change(move |app: &mut Snowkite, _, tx: &mut Tx| toggle(app, &own, tx)).build(board.theme)).child(menu(board, id));
+    }
+    line
+}
+
+/// Where it stands, when it starts, and what is done with it.
+fn state_of(board: &Board, trigger: &Trigger) -> El {
     let c = &board.theme.colors;
     let words = &t().automata.triggers;
     let detail = &t().automata.board.detail;
@@ -47,20 +68,9 @@ fn head(board: &Board, trigger: &Trigger, narrow: bool) -> El {
     let working = board.working(id);
     let busy = working.first().copied();
     let script = board.script(id).filter(|_| busy.is_none());
-    let live = match busy {
-        Some(session) if asks(session) => Some(c.permission),
-        Some(_) => Some(c.working),
-        None => script.map(|_| c.working),
-    };
     let manages = board.can("saveTrigger");
     let hook = input.kind == TriggerKind::Webhook;
     let only = only_script(trigger);
-
-    let mut title = row().w_full().gap(12.0).items_center();
-    if narrow {
-        let back = |app: &mut Snowkite, _: &mut Tx| app.automations.chosen = None;
-        title = title.child(icon_button("auto-back", detail.back, icons::back()).on_press(back).build(board.theme));
-    }
     let what = if only { detail.script.to_owned() } else { some(team_name(board, trigger), !input.team.is_empty()).map_or_else(|| family_of(&input.model), str::to_owned) };
     let small = |words: String| text(words).font(sizes::SMALL).color(c.text_muted).truncate().shrink();
     let facts = row()
@@ -71,13 +81,6 @@ fn head(board: &Board, trigger: &Trigger, narrow: bool) -> El {
         .child(small(board.clock.schedule(input)))
         .child(point(c))
         .child(small(what));
-    let name = text(input.name.clone()).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD)).color(c.text).truncate().role("heading").help_when_truncated(input.name.clone());
-    title = title.child(trigger_tile(board.app, trigger, 36.0, c.text_secondary, live)).child(col().grow(1.0).min_w(0.0).gap(2.0).child(name).child(facts));
-    if manages {
-        let id = id.clone();
-        let on = switch("auto-side-on", if input.enabled { words.pause } else { words.resume }, input.enabled);
-        title = title.child(on.on_change(move |app: &mut Snowkite, _, tx: &mut Tx| toggle(app, &id, tx)).build(board.theme));
-    }
 
     let mut actions = row().w_full().gap(8.0).items_center();
     if board.can("runTrigger") {
@@ -90,13 +93,11 @@ fn head(board: &Board, trigger: &Trigger, narrow: bool) -> El {
         let on = Editing { id: Some(id.to_owned()), test };
         move |app: &mut Snowkite, _: &mut Tx| edit(app, Some(on.clone()))
     };
+    if manages {
+        actions = actions.child(Button::new("auto-edit-this", detail.edit).icon(icons::pencil()).on_press(opens(id, false)).build(board.theme));
+    }
     if manages && hook && input.team.is_empty() && !only {
         actions = actions.child(Button::new("auto-test", words.test).icon(icons::test()).on_press(opens(id, true)).build(board.theme));
-    }
-    actions = actions.child(el().grow(1.0));
-    if manages {
-        let pencil = icon_button("auto-edit-this", detail.edit, icons::pencil()).tone(Tone::Secondary).on_press(opens(id, false)).build(board.theme);
-        actions = actions.child(pencil).child(menu(board, id));
     }
     let strip = match (busy, script) {
         (Some(session), _) => session_strip(board, session, working.len()),
@@ -107,7 +108,8 @@ fn head(board: &Board, trigger: &Trigger, narrow: bool) -> El {
         }
         _ => idle_strip(board, trigger, hook),
     };
-    col().w_full().px(14.0).pt(14.0).pb(12.0).gap(12.0).border_sides([0.0, 0.0, 1.0, 0.0], c.tint_2).child(title).child(actions).child(strip).children(broken_links(board.app, id))
+    let said = col().w_full().gap(4.0).child(strip).child(facts);
+    frames::beside_group(None, None, [said, actions].into_iter().chain(broken_links(board.app, id)), board.theme).key("auto-side-state")
 }
 
 fn some(words: &str, there: bool) -> Option<&str> {
@@ -189,20 +191,11 @@ fn idle_strip(board: &Board, trigger: &Trigger, hook: bool) -> El {
 }
 
 fn block(board: &Board, name: &str, link: Option<El>) -> El {
-    let title = text(name.to_owned()).font(sizes::LABEL).color(board.theme.colors.text_muted).role("heading");
-    let title = row().w_full().items_center().child(title).child(el().grow(1.0)).children(link);
-    col().w_full().gap(6.0).role("region").label(name.to_owned()).child(title)
-}
-
-fn link(board: &Board, key: &str, name: &str, press: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> El {
-    let c = &board.theme.colors;
-    let words = text(name.to_owned()).font(sizes::LABEL).color(c.text_secondary).group_color(c.text).a11y_hidden();
-    let body = row().key(key.to_owned()).cursor(Cursor::Pointer).hover_group().radius(sizes::RADIUS_XS).focus_ring(2.0, 2.0, c.focus).child(words);
-    headless::Button::new(body).label(name.to_owned()).on_press(press).build()
+    frames::beside_group(Some(name), link, [], board.theme).role("region").label(name.to_owned())
 }
 
 fn note(board: &Board, words: String) -> El {
-    text(words).font(sizes::SMALL).color(board.theme.colors.text_faint).wrap().w_full()
+    text(words).font(sizes::SMALL).color(board.theme.colors.text_muted).wrap().w_full()
 }
 
 fn show_all(all: bool) -> impl Fn(&mut Snowkite, &mut Tx) {
@@ -222,7 +215,7 @@ fn all_runs(board: &Board, trigger: &Trigger) -> El {
     } else {
         runs::long_list(board.app, "auto-own-runs", false).role("list").label(detail.runs)
     };
-    let less = link(board, "auto-less", detail.see_less, show_all(false));
+    let less = link("auto-less", detail.see_less, show_all(false), board.theme);
     let rule = (words.busy_rule)(trigger.input.kind == TriggerKind::Webhook, only_script(trigger));
     col().w_full().child(block(board, detail.runs, Some(less)).child(list).child(note(board, rule)))
 }
@@ -245,7 +238,7 @@ fn overview(board: &Board, trigger: &Trigger) -> El {
 
     let own: Vec<_> = board.runs(&trigger.id).collect();
     let shown = &own[..own.len().min(LATEST)];
-    let more = (own.len() > LATEST).then(|| link(board, "auto-all", detail.see_all, show_all(true)));
+    let more = (own.len() > LATEST).then(|| link("auto-all", detail.see_all, show_all(true), board.theme));
     let mut last = block(board, detail.runs, more);
     last = if shown.is_empty() {
         last.child(note(board, t().automata.triggers.no_runs.to_owned()))
@@ -254,7 +247,7 @@ fn overview(board: &Board, trigger: &Trigger) -> El {
         let bare = !shown.iter().any(|run| snowkite_core::state::teams::triggers::run_action(run, board.session(run), cancels).is_some());
         last.child(col().w_full().role("list").label(detail.runs).children(shown.iter().enumerate().map(|(at, run)| runs::draw(board, run, None, bare, at + 1 == shown.len()))))
     };
-    col().w_full().gap(18.0).child(days(board, &trigger.id)).child(what).child(settings(board, trigger, command)).child(last)
+    col().w_full().child(days(board, &trigger.id)).child(what).child(settings(board, trigger, command)).child(last)
 }
 
 /// The worst end of its runs on each of the last days.
@@ -359,7 +352,5 @@ fn settings(board: &Board, trigger: &Trigger, command: Option<&str>) -> El {
         });
         if at == last { line } else { line.border_sides([0.0, 0.0, 1.0, 0.0], c.tint_1) }
     });
-    let own = Editing { id: Some(trigger.id.clone()), test: false };
-    let change = board.can("saveTrigger").then(|| link(board, "auto-settings", detail.edit, move |app, _| edit(app, Some(own.clone()))));
-    block(board, detail.settings, change).child(col().w_full().children(rows.collect::<Vec<_>>()))
+    block(board, detail.settings, None).child(col().w_full().children(rows.collect::<Vec<_>>()))
 }

@@ -2,13 +2,14 @@
 //! the conversation. Once answered it can be replied to; closing it takes back a question still being answered
 //! (`src/command/AsidePanel.tsx`).
 
-use rune::{El, LiveRegion, LoopSpec, ScrollSpec, TextStyle, Tx, col, el, row, text};
+use rune::{El, LiveRegion, ScrollSpec, TextStyle, Tx, col, row, text};
 use snowkite_core::protocol::{Aside, AsideState, ClientMessage};
 use snowkite_core::rules::session_names::display_name;
 use snowkite_core::words::t;
 
 use super::session;
-use crate::kit::{Field, icon_button};
+use crate::kit::shown::beat;
+use crate::kit::{Field, dot, icon_button};
 use crate::screens::shared::media::{Prose, copied};
 use crate::theme::sizes;
 use crate::{Snowkite, icons};
@@ -41,12 +42,11 @@ fn followed(app: &Snowkite, key: String, words: &str) -> El {
 fn thinking(app: &Snowkite, name: &str) -> El {
     let c = &app.look.theme.colors;
     let said = (t().session.feed.thinking)(name);
-    let beat = |late| LoopSpec { delay: late, ..LoopSpec::opacity(1.2, 0.0, 0.3, 1.0) };
     let mark = row().role("img").label(said);
     if app.look.choice().terminal_thread {
         return mark.pl(sizes::SPACE_2).child(text("✶").font(sizes::READING).color(c.accent).a11y_hidden().looping(beat(0.0)));
     }
-    let dots = [0.0, 0.15, 0.3].map(|late| el().size(6.0, 6.0).radius(3.0).fill(c.text_muted).looping(beat(late)));
+    let dots = [0.0, 0.15, 0.3].map(|late| dot(c.text_muted).looping(beat(late)));
     mark.w_fit().gap(4.0).px(sizes::SPACE_3).py(sizes::SPACE_2).radius(sizes::RADIUS_MD).fill(c.canvas).children(dots)
 }
 
@@ -101,7 +101,6 @@ pub(super) fn view(app: &Snowkite, id: &str, window: f32) -> Option<El> {
         let (edited, sent) = (id.to_owned(), id.to_owned());
         let field = Field::new(format!("aside-{id}-reply"), words.reply_label, app.blocks.replies.get(id).unwrap_or(&empty))
             .placeholder(words.reply)
-            .tall()
             .on_edit(move |app: &mut Snowkite| app.blocks.replies.entry(edited.clone()).or_default())
             .on_submit(move |app: &mut Snowkite, tx: &mut Tx| reply(app, &sent, tx));
         row().w_full().child(field.build(theme))

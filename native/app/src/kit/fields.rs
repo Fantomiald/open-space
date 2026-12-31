@@ -20,8 +20,10 @@ pub struct Field {
     icon: Option<El>,
     after: Option<El>,
     rows: Option<(usize, usize)>,
-    tall: bool,
     code: bool,
+    search: bool,
+    bare: bool,
+    whole: bool,
     disabled: bool,
     error: Option<String>,
     edit: TextEdit,
@@ -40,8 +42,10 @@ impl Field {
             icon: None,
             after: None,
             rows: None,
-            tall: false,
             code: false,
+            search: false,
+            bare: false,
+            whole: false,
             disabled: false,
             error: None,
             edit: edit.clone(),
@@ -79,15 +83,27 @@ impl Field {
         self
     }
 
-    /// As tall as in a dialog.
-    pub fn tall(mut self) -> Self {
-        self.tall = true;
-        self
-    }
-
     /// In the font of code.
     pub fn code(mut self) -> Self {
         self.code = true;
+        self
+    }
+
+    /// What a list is searched with: said as such, after its icon.
+    pub fn search(mut self) -> Self {
+        self.search = true;
+        self.icon(icons::search())
+    }
+
+    /// The line at the top of a menu that is searched: the menu is its box.
+    pub fn bare(mut self) -> Self {
+        self.bare = true;
+        self
+    }
+
+    /// All of it is picked when it gets the keyboard: a value to replace.
+    pub fn picked_whole(mut self) -> Self {
+        self.whole = true;
         self
     }
 
@@ -126,6 +142,11 @@ impl Field {
         self.with(|field| field.on_blur(blur))
     }
 
+    /// The keyboard came, or went elsewhere in the window.
+    pub fn on_focus_change<S: 'static>(self, change: impl Fn(&mut S, bool, &mut Tx) + 'static) -> Self {
+        self.with(|field| field.on_focus_change(change))
+    }
+
     /// Before the field reads them: true for one that was taken.
     pub fn on_key<S: 'static>(self, key: impl Fn(&mut S, &rune::KeyEvent, &mut Tx) -> bool + 'static) -> Self {
         self.with(|field| field.on_key(key))
@@ -146,10 +167,21 @@ impl Field {
         if let Some([value, from, to]) = self.number {
             input = input.role("spinbutton").range_value(value, from, to).range_step(1.0);
         }
-        let least = if self.tall { sizes::CONTROL } else { sizes::HEIGHT };
-        let mut body = row().role("textbox").w_full().min_h(least).px(10.0).gap(6.0).radius(sizes::RADIUS_MD).fill(c.field);
+        if self.search {
+            input = input.role("searchbox").spellcheck(false);
+        }
+        if self.whole {
+            input = input.select_all_on_focus(true);
+        }
+        if self.bare {
+            let icon = self.icon.map(|icon| icons::sized(icon, sizes::ICON_SM).color(c.text_muted));
+            let line = row().key(format!("{}-box", self.key)).role("textbox").w_full().h(sizes::HEIGHT_LARGE).px(12.0).gap(8.0).items_center();
+            return line.children(icon).child(input.grow(1.0).min_w(0.0)).children(self.after);
+        }
+        let mut body = row().role("textbox").w_full().min_h(sizes::HEIGHT).px(10.0).gap(6.0).radius(sizes::RADIUS_MD).fill(c.field);
         body = match self.rows {
-            Some((least, most)) => body.py(6.0).items_start().child(col().grow(1.0).min_w(0.0).child(auto_grow(input.w_full(), least, most))),
+            // of one line, as high as the others
+            Some((least, most)) => body.py(if least == 1 { 4.0 } else { 6.0 }).items_start().child(col().grow(1.0).min_w(0.0).child(auto_grow(input.w_full(), least, most))),
             None => {
                 let icon = self.icon.map(|icon| icons::sized(icon, sizes::ICON_SM).color(c.text_muted));
                 body.items_center().children(icon).child(input.grow(1.0).min_w(0.0))

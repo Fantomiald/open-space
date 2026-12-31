@@ -10,7 +10,7 @@ use snowkite_core::words::t;
 
 use super::describe::follow;
 use super::looks_elsewhere;
-use crate::icons::tools::mod_logo;
+use crate::icons::tools::{Tile, mod_logo};
 use crate::kit::{Button, Tone, digits, icon_button};
 use crate::screens::mods::windows;
 use crate::screens::shared::marks::can;
@@ -59,7 +59,7 @@ pub(super) fn card(app: &Snowkite, of: &Mod, made: Made, usual: Option<f64>, now
     let both = col().grow(1.0).min_w(0.0).gap(2.0);
     let both = both.child(text(request.to_owned()).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM)).color(c.text).truncate().w_full().help_when_truncated(request));
     let both = both.child(text(line.to_owned()).font(sizes::SMALL).color(if asking { c.text } else { c.text_muted }).truncate().w_full().help_when_truncated(line));
-    let mut who = row().w_full().gap(12.0).items_center().child(mod_logo(None, of.icon.as_str(), of.logo.as_deref(), theme)).child(both);
+    let mut who = row().w_full().gap(12.0).items_center().child(mod_logo(None, of.icon.as_str(), of.logo.as_deref(), Tile::Normal, theme)).child(both);
     if can(&app.state.store, "deleteMod", None) {
         let (id, session) = (of.id.clone(), made.session.map(|session| session.id.clone()));
         let asks = &t().common.sure;

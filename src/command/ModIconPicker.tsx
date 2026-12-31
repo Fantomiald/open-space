@@ -7,6 +7,7 @@ import { cellReached, iconLabel, iconsNamed, logoLabel, logosNamed } from '../li
 import { useSessions } from '../state/sessions.ts';
 import { MOD_ICONS } from './Icons.tsx';
 import { ModMark } from './ModLogo.tsx';
+import { SearchField } from './SearchField.tsx';
 
 interface Look { icon: ModIcon; logo: string | null }
 interface Choice extends Look { key: string; label: string; mark: ReactNode }
@@ -67,22 +68,19 @@ export function ModIconPicker({ icon, logo, onPick }: Look & { onPick: (look: Lo
     onPick({ icon, logo: picture });
   };
   return (
-    <div className="cp-mod-form__field">
+    <div className="cp-field">
       <span>{words.icon}</span>
       <div className="cp-mod-form__find">
-        <input
-          type="search" value={search} placeholder={words.iconSearch} aria-label={words.iconSearch} autoComplete="off" spellCheck={false}
-          onChange={(event) => setSearch(event.target.value)} onKeyDown={searchKey}
-        />
+        <SearchField label={words.iconSearch} value={search} onChange={setSearch} onKeyDown={searchKey} />
         <button type="button" className="cp-button" onClick={() => input.current?.click()}>{words.iconImport}</button>
         <input ref={input} type="file" accept="image/*" hidden onChange={(event) => { void take(event.target.files?.[0]); event.target.value = ''; }} />
       </div>
-      {unreadable && <p className="cp-mod-form__error" role="alert">{t.addons.panel.logo.unreadable}</p>}
+      {unreadable && <p data-tone="error" role="alert">{t.addons.panel.logo.unreadable}</p>}
       <div ref={grid} className="cp-mod-form__icons">
         <div role="radiogroup" aria-label={words.icon}>
           {groups.map((group) => (
             <div key={group.title} role="group" aria-labelledby={`${id}-${group.title}`}>
-              <h4 id={`${id}-${group.title}`} className="cp-prefs__group-title">{group.title}</h4>
+              <h4 id={`${id}-${group.title}`}>{group.title}</h4>
               <div className="cp-mod-form__grid">
                 {group.choices.map((choice) => (
                   <button

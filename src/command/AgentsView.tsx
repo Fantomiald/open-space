@@ -6,7 +6,8 @@ import { agentOf, copyOfAgent, ownAgent } from '../state/agents.ts';
 import { useSessions } from '../state/sessions.ts';
 import { AgentMark } from './AgentMark.tsx';
 import { CloseIcon, DuplicateIcon, ResetIcon, PipelineIcon } from './Icons.tsx';
-import { EmptyState } from './PrefsRow.tsx';
+import { Group } from './Group.tsx';
+import { EmptyState, Row } from './PrefsRow.tsx';
 import { PageHead } from './PageHead.tsx';
 import { SaveNote } from './SaveNote.tsx';
 import { ModelBadge, ModelSelect } from './TeamFlow.tsx';
@@ -80,43 +81,45 @@ export function AgentPage({ id, fresh, onPick, onMission, close, back }: { id: s
 
   return (
     <>
-      <PageHead picture={<AgentMark name={draft.name} about={[draft.role]} size="lg" />} title={draft.name.trim() || words.newName} intro={draft.role !== draft.name ? draft.role : ''} close={close} back={back}>
+      <PageHead picture={<AgentMark name={draft.name} about={[draft.role]} />} title={draft.name.trim() || words.newName} intro={draft.role !== draft.name ? draft.role : ''} close={close} back={back}>
         <SaveNote status={status} />
-        <button type="button" className="cp-button" data-size="small" onClick={duplicate}><DuplicateIcon />{words.duplicate}</button>
+        <button type="button" className="cp-button" onClick={duplicate}><DuplicateIcon />{words.duplicate}</button>
         {stored?.preset && stored.modified && (
-          <button type="button" className="cp-button" data-size="small" data-variant="quiet" title={words.resetHint} onClick={() => resetAgent(id)}><ResetIcon />{words.reset}</button>
+          <button type="button" className="cp-button" data-variant="quiet" title={words.resetHint} onClick={() => resetAgent(id)}><ResetIcon />{words.reset}</button>
         )}
         {stored && !stored.preset && <SureButton bare label={words.remove} ask={{ title: t.common.sure.delete(stored.name), said: missions.length ? words.usedIn(missions.map((team) => team.name).join(', ')) : t.common.sure.role, yes: t.common.sure.deleteYes, act: () => { removeAgent(id); onPick(null); } }} />}
       </PageHead>
-      <div className="cp-prefs__content cp-agents__content">
-        <div className="cp-agents__page">
-          <div className="cp-agents__main cp-teams__fields">
-            <label className="cp-teams__wide"><span>{words.name}</span><input value={draft.name} maxLength={40} placeholder={words.rolePlaceholder} onChange={(e) => edit({ name: e.target.value, role: e.target.value })} /></label>
-            <label className="cp-teams__wide"><span>{words.prompt}</span><textarea rows={9} value={draft.prompt} placeholder={words.promptPlaceholder} onChange={(e) => edit({ prompt: e.target.value })} /></label>
-          </div>
-          <div className="cp-agents__side cp-teams__fields">
-            <section className="cp-teams__wide cp-agents__box" aria-label={words.model}><h4>{words.model}</h4><ModelSelect value={draft.model} onChange={(model) => edit({ model })} /></section>
-            <section className="cp-teams__wide cp-agents__box" aria-label={words.skills}>
-              <h4>{words.skills}</h4>
-              <div className="cp-agents__chips">
-                {draft.skills.map((each) => (
-                  <span key={each} className="cp-agents__chip"><code>/{each}</code>
-                    <button type="button" className="cp-icon-button" aria-label={words.removeSkill(each)} title={words.removeSkill(each)} onClick={() => edit({ skills: draft.skills.filter((other) => other !== each) })}><CloseIcon /></button>
-                  </span>
-                ))}
-              </div>
+      <div className="cp-sheet__scroll">
+        <div className="cp-sheet">
+          <div className="cp-block">
+            <Row id="agent-name" title={words.name} hint={words.nameHint}>
+              <input value={draft.name} maxLength={40} placeholder={words.rolePlaceholder} aria-label={words.name} onChange={(e) => edit({ name: e.target.value, role: e.target.value })} />
+            </Row>
+            <Row id="agent-model" title={words.model} hint={words.modelHint}><ModelSelect value={draft.model} onChange={(model) => edit({ model })} /></Row>
+            <Row id="agent-prompt" wide title={words.prompt} hint={words.promptHint}>
+              <textarea rows={9} value={draft.prompt} placeholder={words.promptPlaceholder} aria-label={words.prompt} onChange={(e) => edit({ prompt: e.target.value })} />
+            </Row>
+            <Row id="agent-skills" wide title={words.skills} hint={words.skillsHint}>
+              {draft.skills.length > 0 && (
+                <div className="cp-agents__chips">
+                  {draft.skills.map((each) => (
+                    <span key={each} className="cp-agents__chip"><code>/{each}</code>
+                      <button type="button" className="cp-icon-button" aria-label={words.removeSkill(each)} title={words.removeSkill(each)} onClick={() => edit({ skills: draft.skills.filter((other) => other !== each) })}><CloseIcon /></button>
+                    </span>
+                  ))}
+                </div>
+              )}
               <input value={skill} placeholder={words.skillPlaceholder} spellCheck={false} aria-label={words.skills}
                 onChange={(e) => setSkill(e.target.value)} onBlur={addSkill} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addSkill(); } }} />
-            </section>
-            <section className="cp-teams__wide cp-agents__box" aria-label={words.missions}>
-              <h4>{words.missions}</h4>
-              {missions.length ? (
-                <ul className="cp-agents__missions">
-                  {missions.map((team) => <li key={team.id}><button type="button" onClick={() => onMission(team.id)}>{team.name}{team.note && <small>{team.note}</small>}</button></li>)}
-                </ul>
-              ) : <EmptyState icon={<PipelineIcon />} title={t.common.empty.missions.title} text={t.common.empty.missions.text} />}
-            </section>
+            </Row>
           </div>
+          <Group title={words.missions} count={missions.length || undefined}>
+            {missions.length ? missions.map((team) => (
+              <Row key={team.id} id={`agent-mission-${team.id}`} title={team.name} hint={team.note || undefined}>
+                <button type="button" className="cp-button" onClick={() => onMission(team.id)}>{t.recap.open}</button>
+              </Row>
+            )) : <EmptyState icon={<PipelineIcon />} title={t.common.empty.missions.title} text={t.common.empty.missions.text} />}
+          </Group>
         </div>
       </div>
     </>

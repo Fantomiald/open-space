@@ -13,7 +13,7 @@ use snowkite_core::state::thread::diff::{DiffHunk as Hunk, EditRow, Kind, edit_r
 use snowkite_core::words::{locale, t};
 
 use crate::Snowkite;
-use crate::kit::digits;
+use crate::kit::{digits, dot};
 use crate::theme::{Theme, sizes};
 
 /// The font of the lines, and the width of one of its characters.
@@ -145,7 +145,7 @@ pub fn edit(app: &Snowkite, key: &str, diff: &FileDiff) -> El {
     let summary = if diff.created { (words.wrote)(diff.added as f64) } else { (words.changed)(diff.added as f64, diff.removed as f64) };
     let name = if diff.created { words.write } else { words.update };
     let head = text(format!("{name}({})", diff.path)).font(sizes::CODE).color(c.text).spans(vec![rune::Span::new(0, name.len()).weight(sizes::SEMIBOLD)]);
-    let dot = terminal.then(|| el().key(format!("{key}-dot")).size(8.0, 8.0).radius(4.0).fill(c.reply));
+    let dot = terminal.then(|| dot(c.reply).key(format!("{key}-dot")));
     let dot = dot.map(|dot| row().w(COLUMN).h(sizes::CODE.line_height).pl(sizes::SPACE_2).items_center().child(dot));
     let head = head.wrap().wrap_anywhere().grow(1.0).min_w(0.0);
     let head = row().w_full().items_start().pr(12.0).py(8.0).border_sides([0.0, 0.0, 1.0, 0.0], c.tint_2).children(dot).child(head);
