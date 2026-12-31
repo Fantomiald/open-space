@@ -462,3 +462,19 @@ fn a_typed_plus_zooms_in_from_every_window_taken_out() {
         assert_eq!(window.rt.state.look.zoom(), one_step, "{key}");
     }
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_users_dictation_on_cmd_and_a_typed_plus_wins_over_the_zoom_in_a_session_taken_out() {
+    let (mut window, _sent) = start();
+    let mut own = hello();
+    own["preferences"] = json!({ "shortcuts": { "dictate": "Mod++" } });
+    hears(&mut window, &own);
+    pop_out(&mut window, &a_session("a"));
+    let normal = window.rt.state.look.zoom();
+    let before = there(&mut window, "session:a", |other| other.accessibility_json().to_string());
+    types(&mut window, "session:a", Key::Command('+'), Mods::CMD);
+    let after = there(&mut window, "session:a", |other| other.accessibility_json().to_string());
+    assert_eq!(window.rt.state.look.zoom(), normal);
+    assert_ne!(before, after, "dictation did not start");
+}
