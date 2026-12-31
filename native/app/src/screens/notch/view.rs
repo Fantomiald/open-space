@@ -10,8 +10,8 @@ use snowkite_core::state::list::session_line::{from_sentence, plain};
 use snowkite_core::state::list::status::Status;
 use snowkite_core::words::t;
 
-use super::lines::{Agent, Line, Need, last_words, lines, summary};
-use super::{SHOULDER, Spot, View, choose, decide, line, open, pointed, send, show, start, typed};
+use super::lines::{Agent, Line, Need, counts, last_words, lines};
+use super::{COUNT_GAP, EAR_SIDE, LOGO, MARK, NUMBER_GAP, SHOULDER, View, WIDEST_EAR, choose, decide, line, number_width, open, pointed, send, show, start, typed};
 use crate::kit::{self, Button, Field, Tone, digits, icon_button, ring};
 use crate::screens::accounts::claude::usual_usage;
 use crate::screens::new_session;
@@ -57,7 +57,7 @@ fn drawn(app: &Snowkite, shown: bool, seen: bool, cx: &mut Cx<Snowkite>) -> El {
     let draw = Draw { app, theme, now: cx.unix_ms(), shown };
     let all = lines(app);
     let open = app.notch.scale.open;
-    let (closed_width, closed_height) = spot.size(app.notch.quiet, app.notch.scale);
+    let (closed_width, closed_height) = spot.size(app.notch.ear, app.notch.scale);
     let head = if shown { closed_height.max(32.0) } else { closed_height };
     let (width, height) = if shown { (open, head + app.notch.height) } else { (closed_width, closed_height) };
     let round = if shown { ROUND } else { spot.notch.map_or(closed_height / 2.0, |_| 10.0) };
@@ -93,15 +93,15 @@ fn drawn(app: &Snowkite, shown: bool, seen: bool, cx: &mut Cx<Snowkite>) -> El {
         .corners(corners)
         .clip_corners(corners)
         .fill(Color::BLACK)
-        .child(draw.ears(&all, spot, head))
+        .child(draw.ears(&all, head))
         .children(page);
     let body = if shown { body.box_shadow(Shadow { x: 0.0, y: 10.0, blur: 24.0, spread: 0.0, color: Color::BLACK.alpha(0.4), inset: false }) } else { body };
-    // where the open one starts, in its window, then how far from there this one does: closed, it ends where the notch does
+    // where the open one starts, in its window, less the ear that may go further, then how far from there this one does: closed, it ends where the notch does
     let half = spot.notch.map_or(closed_width / 2.0, |(notch, _)| closed_width - notch / 2.0);
-    let start = (spot.center - f64::from(open) / 2.0 - spot.left(cx.window_width())) as f32;
-    let inward = el().key("notch-inward").animated_width(if shown { 0.0 } else { open / 2.0 - half }, moves()).h(1.0).shrink_by(0.0);
+    let start = (spot.center - f64::from(open) / 2.0 - spot.left(cx.window_width())) as f32 - WIDEST_EAR;
+    let inward = el().key("notch-inward").animated_width(WIDEST_EAR + if shown { 0.0 } else { open / 2.0 - half }, moves()).h(1.0).shrink_by(0.0);
     let corner = |shape: &'static Icon| icon(shape, SHOULDER).color(Color::BLACK).shrink_by(0.0).a11y_hidden();
-    let joined = spot.notch.is_some() && (shown || !app.notch.quiet);
+    let joined = spot.notch.is_some() && (shown || app.notch.ear > 0.0);
     let whole = row().key("notch-whole").items_start().shrink_by(0.0).opacity(if seen { 1.0 } else { 0.0 }).opacity_motion(Anim::INSTANT);
     let whole = if joined { whole.ml(-SHOULDER).child(corner(&CORNER)).child(body).children(shown.then(|| corner(&OTHER_CORNER))) } else { whole.child(body) };
     let top = if spot.notch.is_none() { 4.0 } else { 0.0 };
@@ -118,32 +118,48 @@ struct Draw<'a> {
 }
 
 impl Draw<'_> {
-    /// Each side of the notch: the logo, and the state that presses most.
-    fn ears(&self, all: &[Line], spot: Spot, height: f32) -> El {
+    /// Each side of the notch: the logo, and how many agents are in each state.
+    fn ears(&self, all: &[Line], height: f32) -> El {
         let c = &self.theme.colors;
         let shown = self.shown;
-        let summary = summary(all).filter(|_| self.app.connected);
-        let said = match &summary {
-            _ if !self.app.connected => t().common.notch.away.to_owned(),
-            Some((_, _, said)) => said.clone(),
-            None => t().common.notch.idle.to_owned(),
+        let counts = if self.app.connected { counts(all) } else { vec![] };
+        let said = if !self.app.connected {
+            t().common.notch.away.to_owned()
+        } else if counts.is_empty() {
+            t().common.notch.idle.to_owned()
+        } else {
+            counts.iter().map(|(_, _, said)| said.as_str()).collect::<Vec<_>>().join(", ")
         };
-        let kite = (shown || spot.notch.is_none())
-            .then(|| icon(&KITE, 18.0).color(if self.app.connected { c.text } else { c.text_faint }).key("notch-kite").enter_in_instant().a11y_hidden());
-        let count = summary.map(|(status, count, said)| {
-            let number = digits(text(if count > 99 { "99".to_owned() } else { count.to_string() }).font(sizes::LABEL).color(c.text));
+        let logo = if self.app.connected { c.text } else { c.text_faint };
+        let kite = icon(&KITE, if shown { 18.0 } else { LOGO }).color(logo).shrink_by(0.0).key("notch-kite").enter_in_instant().a11y_hidden();
+        let count = |(status, count, said): (Status, usize, String)| {
+            let number = digits(text(count.min(99).to_string()).font(sizes::LABEL).color(c.text));
             // always in sight: nothing turns while it is closed
             let mark = if status == Status::Working && !shown {
-                el().size(sizes::ICON_SM, sizes::ICON_SM).center().child(el().size(7.0, 7.0).radius(3.5).fill(c.working))
+                el().size(MARK, MARK).center().child(icons::sized(icons::under_way(), MARK).color(c.working))
             } else {
                 status_mark("notch-state", status, &said, self.theme)
             };
-            row().key(if shown { "notch-count" } else { "notch-count-closed" }).enter_in_instant().gap(5.0).items_center().child(mark).child(number).a11y_hidden()
-        });
-        let side = if shown { 16.0 } else { 11.0 };
-        let ears = row().w_full().h(height).shrink_by(0.0).px(side).items_center().cursor(Cursor::Pointer).children(kite);
-        let ears = ears.children(shown.then(|| el().grow(1.0))).children(count);
-        let ears = if shown { ears } else { ears.gap(6.0) };
+            let key = format!("notch-count-{status:?}-{shown}");
+            row()
+                .key(key)
+                .enter_in_instant()
+                .gap(NUMBER_GAP)
+                .shrink_by(0.0)
+                .items_center()
+                .child(mark)
+                .child(el().w(number_width(count)).shrink_by(0.0).child(number))
+                .a11y_hidden()
+        };
+        let numbers = row().gap(COUNT_GAP).items_center().shrink_by(0.0).children(counts.into_iter().map(count));
+        let ears = row().w_full().h(height).shrink_by(0.0).px(if shown { 16.0 } else { EAR_SIDE }).items_center().cursor(Cursor::Pointer);
+        let ears = if shown {
+            ears.child(kite).child(el().grow(1.0)).child(numbers)
+        } else if self.app.notch.ear > 0.0 {
+            ears.gap(COUNT_GAP).child(kite).child(numbers)
+        } else {
+            ears
+        };
         let press = |app: &mut Snowkite, tx: &mut Tx| {
             let to = if app.notch.view == View::List { View::Closed } else { View::List };
             show(app, to, tx);

@@ -250,9 +250,14 @@ pub fn run() -> El {
     drawn(shape!("terminal"))
 }
 
+/// The loading circle at rest, for what is always in sight.
+pub fn under_way() -> El {
+    drawn(shape!("loader-circle"))
+}
+
 /// The loading circle. It rests when the user reduces motion.
 pub fn starting() -> El {
-    drawn(shape!("loader-circle")).looping(LoopSpec::rotation(0.9))
+    under_way().looping(LoopSpec::rotation(0.9))
 }
 
 /// The picture a mod wears, by its name in `shared/mods.ts`: the puzzle for one that is not known, as the server does.

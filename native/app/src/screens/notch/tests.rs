@@ -7,7 +7,7 @@ use snowkite_core::net::link::{News, Outbox};
 use snowkite_core::protocol;
 use snowkite_core::words::t;
 
-use super::{EAR, KEY, Notch, SHADE, SHOULDER, Scale, Spot, View, pointed};
+use super::{KEY, Notch, SHADE, SHOULDER, Scale, Spot, View, WIDEST_EAR, pointed};
 use crate::Snowkite;
 use crate::testing::Window;
 
@@ -175,6 +175,33 @@ fn it_opens_by_itself_for_what_the_settings_say() {
             assert!(desk.says("") && super::lines(&desk.window.rt.state).iter().any(|line| line.id == "a"));
         }
     }
+}
+
+#[test]
+fn closed_it_counts_each_state_and_leaves_while_the_user_is_in_snowkite() {
+    let ended = session("d", "wait", &json!({ "turns": 2, "lastSeq": 9 }));
+    let all = [asks("a", &json!({})), session("b", "error", &json!({ "error": "Lost" })), ended, session("e", "work", &json!({})), session("f", "work", &json!({}))];
+    let mut desk = Desk::new(&all);
+    let behind = |desk: &mut Desk| {
+        let read = desk.window.rt.with_window(super::BEHIND, |other| {
+            other.frame(1.0 / 60.0);
+            (other.accessibility_json().to_string(), other.find("notch-kite").is_some())
+        });
+        read.expect("the one behind")
+    };
+    let (read, logo) = behind(&mut desk);
+    assert!(logo && read.contains("1 agent is waiting for you, 1 agent stopped, 1 agent is done, 2 agents at work"), "{read}");
+    let four = desk.notch().ear;
+    // it ends where the notch does, however many it counts
+    let [x, _, width, _] = desk.window.rt.with_window(super::BEHIND, |other| other.presented("notch").expect("it").0).unwrap();
+    assert_eq!((width, x + width), (185.0 + four, 185.0 + WIDEST_EAR + SHOULDER));
+    assert!(four > 100.0 && four < WIDEST_EAR);
+    desk.window.rt.window_focus(true);
+    desk.settle();
+    assert_eq!((desk.notch().ear, behind(&mut desk).1), (0.0, false));
+    desk.window.rt.window_focus(false);
+    desk.settle();
+    assert_eq!((desk.notch().ear, behind(&mut desk).1), (four, true));
 }
 
 #[test]
@@ -353,11 +380,11 @@ fn it_is_round_the_notch_or_a_pill_in_the_middle() {
     let round = Spot::round([0.0, 0.0, 663.0, 32.0], [848.0, 0.0, 664.0, 32.0], 32.0).unwrap();
     assert_eq!(round, Spot { center: 755.5, top: 0.0, notch: Some((185.0, 32.0)) });
     // closed it ends where the notch does, whatever its width: the icons of the menu bar start there
-    for quiet in [false, true] {
-        let ((x, _), (width, _)) = round.frame(round.size(quiet, Scale::default()));
-        assert_eq!(x + f64::from(width), 848.0, "quiet {quiet}");
+    for ear in [0.0, 38.0, WIDEST_EAR] {
+        let ((x, _), (width, _)) = round.frame(round.size(ear, Scale::default()));
+        assert_eq!(x + f64::from(width), 848.0, "ear {ear}");
     }
-    assert_eq!(round.size(true, Scale::default()).0, 185.0);
+    assert_eq!(round.size(0.0, Scale::default()).0, 185.0);
     assert_eq!(Spot::round([0.0, 0.0, 700.0, 24.0], [700.0, 0.0, 700.0, 24.0], 24.0), None);
     let pill = Spot::at_top(1920.0, 0.0, 1000.0);
     assert_eq!((pill.center, pill.notch), (2420.0, None));
@@ -371,9 +398,9 @@ fn it_is_round_the_notch_or_a_pill_in_the_middle() {
 #[test]
 fn the_window_moves_its_sides_only_while_it_is_empty() {
     let spot = Spot { center: 600.0, top: 0.0, notch: Some((185.0, 32.0)) };
-    let mut notch = Notch::default();
+    let mut notch = Notch { ear: 80.0, ..Notch::default() };
     let now = Instant::now();
-    let closed = (185.0 + EAR + SHOULDER, 32.0);
+    let closed = (185.0 + 80.0 + SHOULDER, 32.0);
     assert_eq!((notch.step(spot, now), notch.drawn), (Some(closed), false));
     assert_eq!(notch.step(spot, now), None);
 
@@ -431,9 +458,9 @@ fn who_has_nothing_going_on_is_left_out() {
     let idle = session("b", "wait", &json!({ "turns": 0 }));
     let mut desk = Desk::new(&[session("a", "work", &json!({})), idle.clone()]);
     desk.show(View::List);
-    assert!(desk.has("notch-row-a") && !desk.has("notch-row-b") && !desk.notch().quiet);
+    assert!(desk.has("notch-row-a") && !desk.has("notch-row-b"));
     let mut desk = Desk::new(&[idle]);
-    assert!(desk.notch().quiet);
+    assert_eq!(desk.notch().ear, 38.0);
     desk.show(View::List);
     assert!(desk.says("No agent at work"));
 }

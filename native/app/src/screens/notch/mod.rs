@@ -21,7 +21,7 @@ mod lines;
 mod tests;
 mod view;
 
-use lines::{Line, every_line, lines};
+use lines::{Line, counts, every_line, lines};
 
 pub const KEY: &str = "notch";
 /// The one behind, always closed and never pointed at. The system shows a window it resizes elsewhere for a frame: the
@@ -50,8 +50,16 @@ const LEVEL: isize = 26;
 /// On every desktop, over a full screen app, left where it is by Mission Control, out of cmd + backtick.
 const EVERYWHERE: usize = 1 | 1 << 4 | 1 << 6 | 1 << 8;
 
-/// On the left of the notch, for the state that presses most: the icons of the menu bar go up to its right.
-const EAR: f32 = 50.0;
+/// The ear is on the left of the notch: the icons of the menu bar go up to its right. Its sides, the logo, then for
+/// each state a gap, its mark, a gap and a number.
+const EAR_SIDE: f32 = 11.0;
+const LOGO: f32 = 16.0;
+const COUNT_GAP: f32 = 9.0;
+const MARK: f32 = 14.0;
+const NUMBER_GAP: f32 = 4.0;
+const DIGIT: f32 = 7.5;
+/// Four states of two digits.
+const WIDEST_EAR: f32 = 2.0 * EAR_SIDE + LOGO + 4.0 * (COUNT_GAP + MARK + NUMBER_GAP + 2.0 * DIGIT);
 /// Before it is given its own. A window without a screen is never given one.
 const FIRST: (f32, f32) = if cfg!(test) { (600.0, 700.0) } else { (76.0, 26.0) };
 /// The rounded corners that join it to the edge of the screen.
@@ -67,18 +75,16 @@ struct Scale {
     /// how tall its list gets before it scrolls, and a message
     list: f32,
     message: f32,
-    /// where there is no notch
-    pill: (f32, f32),
-    /// the same with nothing to say
-    quiet_pill: f32,
+    /// how tall it is where there is no notch
+    pill: f32,
 }
 
 impl Scale {
     fn of(size: &NotchSize) -> Self {
         match size {
-            NotchSize::Small => Self { open: 380.0, list: 196.0, message: 130.0, pill: (70.0, 22.0), quiet_pill: 36.0 },
-            NotchSize::Large => Self { open: 540.0, list: 420.0, message: 300.0, pill: (88.0, 32.0), quiet_pill: 48.0 },
-            _ => Self { open: 440.0, list: 288.0, message: 200.0, pill: (76.0, 26.0), quiet_pill: 40.0 },
+            NotchSize::Small => Self { open: 380.0, list: 196.0, message: 130.0, pill: 22.0 },
+            NotchSize::Large => Self { open: 540.0, list: 420.0, message: 300.0, pill: 32.0 },
+            _ => Self { open: 440.0, list: 288.0, message: 200.0, pill: 26.0 },
         }
     }
 }
@@ -133,18 +139,15 @@ impl Spot {
         Self { center: x + width / 2.0, top: y + if cfg!(target_os = "macos") { 0.0 } else { 6.0 }, notch: None }
     }
 
-    /// Closed. `quiet`: with nothing to say, it is the notch itself, and hides nothing.
-    fn size(self, quiet: bool, scale: Scale) -> (f32, f32) {
-        match self.notch {
-            Some((width, height)) => (if quiet { width } else { width + EAR }, height),
-            None => (if quiet { scale.quiet_pill } else { scale.pill.0 }, scale.pill.1),
-        }
+    /// Closed. Without an ear it is the notch itself, or no pill at all.
+    fn size(self, ear: f32, scale: Scale) -> (f32, f32) {
+        self.notch.map_or((ear, scale.pill), |(width, height)| (width + ear, height))
     }
 
     /// The left edge of its window. Closed it ends where the notch does, open it is in the middle.
     fn left(self, width: f32) -> f64 {
         let half = match self.notch {
-            Some((notch, _)) if width <= notch + EAR + 2.0 * SHOULDER => f64::from(width) - f64::from(notch) / 2.0,
+            Some((notch, _)) if width <= notch + WIDEST_EAR + SHOULDER => f64::from(width) - f64::from(notch) / 2.0,
             _ => f64::from(width) / 2.0,
         };
         self.center - half
@@ -184,8 +187,8 @@ pub struct Notch {
     turns_at: Option<Instant>,
     /// the requests there were already; none before the server spoke
     known: Option<HashSet<String>>,
-    /// nobody waits, works, or has something to read
-    quiet: bool,
+    /// how wide its ear is; none while the user is in Snowkite, who sees it all there
+    ear: f32,
     /// until when the buttons of a request answer nothing
     held: HashMap<String, Instant>,
     /// the answers that left, whose buttons show it
@@ -216,18 +219,19 @@ impl Notch {
     /// The window around what is open.
     fn around(&self, spot: Spot) -> (f32, f32) {
         let height = if self.drawn { self.height } else { self.height.max(TALL) };
-        (self.scale.open + 2.0 * SHADE, spot.notch.map_or(self.scale.pill.1, |(_, height)| height).max(32.0) + height + SHADE)
+        (self.scale.open + 2.0 * SHADE, spot.notch.map_or(self.scale.pill, |(_, height)| height).max(32.0) + height + SHADE)
     }
 
-    fn closed(&self, spot: Spot) -> (f32, f32) {
-        let (width, height) = spot.size(self.quiet, self.scale);
-        (width + if spot.notch.is_some() && !self.quiet { SHOULDER } else { 0.0 }, height + if spot.notch.is_some() { 0.0 } else { 4.0 })
+    fn closed(&self, spot: Spot, ear: f32) -> (f32, f32) {
+        let (width, height) = spot.size(ear, self.scale);
+        ((width + if spot.notch.is_some() && ear > 0.0 { SHOULDER } else { 0.0 }).max(1.0), height + if spot.notch.is_some() { 0.0 } else { 4.0 })
     }
 
     /// Gives its windows the size and the place of what they show. True when what is drawn changes.
     fn fit(&mut self, now: Instant) -> bool {
         let Some(spot) = self.spot else { return false };
-        let closed = self.closed(spot);
+        // as wide as it gets, whatever it says: it lets clicks through, and one that is resized shows elsewhere for a frame
+        let closed = self.closed(spot, WIDEST_EAR);
         if self.behind_size != Some(closed)
             && let Some(behind) = &self.behind
         {
@@ -275,7 +279,7 @@ impl Notch {
                 None
             }
             (false, false) => {
-                let closed = self.closed(spot);
+                let closed = self.closed(spot, self.ear);
                 if self.turns_at.is_some() && !due || self.size == Some(closed) {
                     return None;
                 }
@@ -408,9 +412,9 @@ fn poll(app: &mut Snowkite, _: f64, tx: &mut Tx) -> bool {
     let scale = app.state.store.preferences().map_or_else(Scale::default, |preferences| Scale::of(&AppPreferences::of(preferences).notch_size));
     changed |= scale != app.notch.scale;
     app.notch.scale = scale;
-    let quiet = lines(app).is_empty() || !app.connected;
-    changed |= quiet != app.notch.quiet;
-    app.notch.quiet = quiet;
+    let ear = ear(app);
+    changed |= ear != app.notch.ear;
+    app.notch.ear = ear;
     let held = app.notch.held.len();
     app.notch.held.retain(|_, until| *until > now);
     let Notch { held: holds, answered, .. } = &mut app.notch;
@@ -431,6 +435,21 @@ fn poll(app: &mut Snowkite, _: f64, tx: &mut Tx) -> bool {
         tx.wake_after(due.saturating_duration_since(now) + Duration::from_millis(1));
     }
     changed
+}
+
+/// As wide as the logo and the numbers beside it.
+fn ear(app: &Snowkite) -> f32 {
+    if app.notch.elsewhere.is_some() {
+        return 0.0;
+    }
+    let all = if app.connected { counts(&lines(app)) } else { vec![] };
+    let numbers = all.iter().map(|(_, count, _)| COUNT_GAP + MARK + NUMBER_GAP + number_width(*count));
+    2.0 * EAR_SIDE + LOGO + numbers.sum::<f32>()
+}
+
+/// Two digits at most: it stops at 99.
+fn number_width(count: usize) -> f32 {
+    if count > 9 { 2.0 * DIGIT } else { DIGIT }
 }
 
 fn key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
@@ -491,6 +510,12 @@ pub fn window_focus(app: &mut Snowkite, focused: bool, tx: &mut Tx) {
         app.notch.elsewhere = Some(window.to_owned());
     } else if app.notch.elsewhere.as_deref() == Some(window) {
         app.notch.elsewhere = None;
+    } else {
+        return;
+    }
+    // its ear leaves, or comes back
+    if let Some(wake) = &app.waker {
+        wake();
     }
 }
 
