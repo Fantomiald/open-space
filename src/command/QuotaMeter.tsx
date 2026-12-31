@@ -9,6 +9,12 @@ import { agentName } from '../state/agent-name.ts';
 const LONGER_SHOWN_FROM = 0.8;
 const percent = (utilization: number) => Math.min(100, Math.max(0, Math.round(utilization * 100)));
 
+const windowsOf = (reported: Quota | null, now: number): QuotaWindow[] => {
+  const quota = reported ? liveQuota(reported, now) : null;
+  if (!quota) return [];
+  return quota.windows.length || quota.fiveHour === null ? quota.windows : [{ name: 'five_hour', utilization: quota.fiveHour, resetsAt: quota.resetsAt }];
+};
+
 /** The agents the sessions run on, as one stable string: the meter only renders again when that set changes. */
 const selectProviders = (state: { sessions: Record<string, { provider?: WorkerCli }> }): string => [...new Set(Object.values(state.sessions).flatMap((session) => (session.provider ? [session.provider] : [])))].sort().join(',');
 
@@ -22,8 +28,7 @@ export function QuotaMeter({ quota: reported }: { quota: Quota | null }) {
   const workerDetails = useSessions((s) => s.workerDetails);
   const providers = useSessions(selectProviders);
   const preferences = useSessions((s) => s.preferences);
-  const quota = reported ? liveQuota(reported, now) : null;
-  const windows: QuotaWindow[] = !quota ? [] : quota.windows.length || quota.fiveHour === null ? quota.windows : [{ name: 'five_hour', utilization: quota.fiveHour, resetsAt: quota.resetsAt }];
+  const windows = windowsOf(reported, now);
   const five = windows.find((window) => window.name === 'five_hour');
   const longer = windows.filter((window) => window.name !== 'five_hour').reduce<(typeof windows)[number] | null>((most, window) => (!most || window.utilization > most.utilization ? window : most), null);
   const agents = agentsWithLimits(workerDetails).map((cli) => ({ cli, title: agentTitle(cli, workerDetails[cli], preferences), limits: liveLimits(workerDetails[cli]?.limits ?? [], now) }));
@@ -49,13 +54,7 @@ export function QuotaMeter({ quota: reported }: { quota: Quota | null }) {
         {windows.length > 0 && (
           <>
             <p className="cp-quota__heading">{words.heading}</p>
-            <ul className="cp-quota__windows">
-              {windows.map((window) => (
-                <li key={window.name}>
-                  <UsageRow name={quotaWindowName(window.name)} utilization={window.utilization} resetsAt={window.resetsAt} now={at} />
-                </li>
-              ))}
-            </ul>
+            <Windows windows={windows} now={at} />
             <p className="cp-quota__note">{words.note}</p>
           </>
         )}
@@ -75,6 +74,12 @@ export function QuotaMeter({ quota: reported }: { quota: Quota | null }) {
     </div>
   );
 }
+
+const Windows = ({ windows, now }: { windows: readonly QuotaWindow[]; now: Date }) => (
+  <ul className="cp-quota__windows">
+    {windows.map((window) => <li key={window.name}><UsageRow name={quotaWindowName(window.name)} utilization={window.utilization} resetsAt={window.resetsAt} now={now} /></li>)}
+  </ul>
+);
 
 /** A window of the details: its name, its percentage, a meter, and when it resets; Claude's and an agent's alike. */
 function UsageRow({ name, utilization, resetsAt, now }: { name: string; utilization: number; resetsAt: number | null; now: Date }) {

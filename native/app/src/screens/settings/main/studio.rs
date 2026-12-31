@@ -125,9 +125,8 @@ fn prompt(field: El) -> El {
 
 fn strip(app: &Snowkite, of: &Mod, cx: &mut Cx<Snowkite>) -> El {
     let c = &app.look.theme.colors;
-    let shadow = Shadow { x: 0.0, y: 18.0, blur: 48.0, spread: 0.0, color: c.shade_3, inset: false };
     let inside = row().w_full().h(STRIP - 2.0).clip_rounded(sizes::RADIUS_LG - 1.0).child(page(app, PLACE, &of.id, true, cx));
-    el().w_full().h(STRIP).radius(sizes::RADIUS_LG).fill(c.nav).border(1.0, c.tint_3).box_shadow(shadow).role("group").label(of.name.clone()).child(inside)
+    el().w_full().h(STRIP).radius(sizes::RADIUS_LG).fill(c.nav).border(1.0, c.tint_2).role("group").label(of.name.clone()).child(inside)
 }
 
 fn foot(app: &Snowkite, parts: Vec<El>) -> El {
@@ -145,7 +144,7 @@ fn trash(of: &Mod) -> Ask {
 fn asking(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Vec<El> {
     let c = &app.look.theme.colors;
     let words = &t().settings.banner_studio;
-    let title = text(words.hello).font(TextStyle::new(24.0, sizes::SEMIBOLD).lh(30.0).tracking(-0.5)).color(c.text).role("heading");
+    let title = text(words.hello).font(sizes::TITLE.tracking(-0.4)).color(c.text).role("heading");
     let intro = text(words.intro).font(sizes::BODY).color(c.text_secondary).wrap();
     let clear = Shadow { x: 0.0, y: 0.0, blur: 40.0, spread: 16.0, color: c.canvas, inset: false };
     let hello = col().px(24.0).py(8.0).gap(8.0).items_center().radius(32.0).fill(c.canvas).box_shadow(clear).child(title).child(intro);

@@ -6,7 +6,8 @@ import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
 import { Copyable } from './Copyable.tsx';
 import { RemoveDialog, Tile, TileList } from './DeviceTiles.tsx';
-import { AgentIcon, AlertIcon, BrandIcon, CheckIcon, CrewIcon, ExternalLinkIcon, MessageIcon, PhoneIcon, PlusIcon, RemoveIcon, SettingsIcon, TagIcon } from './Icons.tsx';
+import { CreateButton, Group, GroupAction } from './Group.tsx';
+import { AlertIcon, BrandIcon, CheckIcon, ExternalLinkIcon, MessageIcon, PhoneIcon, PlusIcon, RemoveIcon, SettingsIcon } from './Icons.tsx';
 import { Step, stepState, Waiting } from './LinkDialog.tsx';
 import type { MenuItem } from './MenuItems.tsx';
 import { Modal } from './Modal.tsx';
@@ -38,11 +39,8 @@ export function MessengersGroup() {
   const close = () => setAsked(null);
   const bot = asked && asked.what !== 'add' ? bots.find((each) => each.id === asked.id) : undefined;
   return (
-    <section className="cp-prefs__group cp-devices" aria-label={words.title}>
-      <h4 className="cp-devices__step">
-        {words.title}
-        {bots.length > 0 && bots.length < MAX_MESSENGERS && <span className="cp-devices__tools"><button type="button" className="cp-button" onClick={() => setAsked({ what: 'add' })}><PlusIcon />{words.add}</button></span>}
-      </h4>
+    <Group title={words.title} holds="plain">
+      {bots.length > 0 && bots.length < MAX_MESSENGERS && <GroupAction><CreateButton label={words.add} onClick={() => setAsked({ what: 'add' })} /></GroupAction>}
       {bots.length ? (
         <TileList>{bots.map((each) => <BotTile key={each.id} bot={each} ask={(what) => setAsked({ what, id: each.id })} />)}</TileList>
       ) : (
@@ -70,7 +68,7 @@ export function MessengersGroup() {
           <p>{words.confirm} {words.services[bot.kind].confirm}</p>
         </RemoveDialog>
       )}
-    </section>
+    </Group>
   );
 }
 
@@ -239,17 +237,17 @@ function BotSettings({ bot, onClose }: { bot: Messenger; onClose: () => void }) 
   const change = (next: Partial<Pick<Messenger, 'name' | 'allSessions' | 'markRelayed' | 'model'>>) => useSessions.getState().saveMessenger(bot.id, { kind: bot.kind, name: bot.name, allSessions: bot.allSessions, markRelayed: bot.markRelayed, model: bot.model, ...next });
   return createPortal(
     <Modal title={bot.name} onClose={onClose}>
-      <div className="cp-prefs__card cp-connections__settings">
-        <Row id="bot-name" icon={<TagIcon />} title={words.name}>
+      <div className="cp-rows">
+        <Row id="bot-name" title={words.name}>
           <input value={name} maxLength={40} aria-label={words.name} onChange={(event) => setName(event.target.value)} onBlur={() => { if (name.trim() && name.trim() !== bot.name) change({ name: name.trim() }); }} />
         </Row>
-        <Row id="bot-all" icon={<CrewIcon />} title={words.allSessions} hint={words.allSessionsHint}>
+        <Row id="bot-all" title={words.allSessions} hint={words.allSessionsHint}>
           <Switch checked={bot.allSessions} label={words.allSessions} onChange={(allSessions) => change({ allSessions })} />
         </Row>
-        <Row id="bot-relayed" icon={<MessageIcon />} title={words.markRelayed} hint={words.markRelayedHint}>
+        <Row id="bot-relayed" title={words.markRelayed} hint={words.markRelayedHint}>
           <Switch checked={bot.markRelayed} label={words.markRelayed} onChange={(markRelayed) => change({ markRelayed })} />
         </Row>
-        <Row id="bot-model" icon={<AgentIcon />} title={words.model} hint={words.modelHint}>
+        <Row id="bot-model" title={words.model} hint={words.modelHint}>
           <select value={bot.model || MESSENGER_MODEL} aria-label={words.model} onChange={(event) => change({ model: event.target.value })}>
             {AGENT_MODELS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>

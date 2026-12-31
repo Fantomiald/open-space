@@ -59,7 +59,7 @@ export function ModFilesField({ mod }: { mod: ModInfo }) {
   const words = t.mods.files;
   if (!mod.fileStates.length) return null;
   return (
-    <div className="cp-mod-form__field">
+    <div className="cp-field">
       <span>{words.row}</span>
       <ul className="cp-mod-files">
         {mod.fileStates.map((file) => {

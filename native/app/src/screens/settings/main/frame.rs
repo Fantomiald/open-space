@@ -1,7 +1,7 @@
-//! The settings around their rows: the search and the menu on the side, the head of the section, what a search found and
-//! "On this page".
+//! The settings around their rows: the search and the menu on the side, the head of the section with a tab for each of
+//! its groups, and what a search found.
 
-use rune::{Cursor, Cx, El, Key, ScrollSpec, TextStyle, Tx, col, el, row, text};
+use rune::{Cursor, Cx, El, Key, ScrollPos, ScrollSource, ScrollSpec, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
 use snowkite_core::help::format::Locale;
 use snowkite_core::protocol::{AppUpdate, ClientMessage, SessionState};
@@ -11,14 +11,15 @@ use snowkite_core::state::list::settings_index::{SettingEntry, row_shown, settin
 use snowkite_core::state::store::scope::{can, is_limited};
 use snowkite_core::words::t;
 
-use super::look::{self, NARROW, NO_CONTENTS, PHONE};
+use super::look::{self, BLOCK_SIDE, NARROW, PHONE};
 use super::{Page, close, go_to, listed, logs, rows, sections};
-use crate::kit::autosave::Status;
-use crate::kit::frames::empty;
+use super::{banner, preview, style, wallpaper};
+use crate::kit::frames::{empty, page_head, page_title, side_head};
 use crate::kit::shown::{kbd, save_note};
-use crate::kit::{Button, Field, Tone, digits, icon_button, over, ring};
+use crate::kit::{Button, Create, Field, Tone, digits, dot, icon_button, over, ring};
 use crate::screens::accounts::{agents, claude};
 use crate::screens::settings::{links, programs};
+use crate::screens::settings::{saved, tags};
 use crate::screens::usage::Usage;
 use crate::screens::{notices, palette};
 use crate::theme::{Theme, sizes};
@@ -63,9 +64,8 @@ fn layout(section: SettingsSection) -> &'static [(&'static str, &'static [&'stat
             ("theme", &["windowStyle"]),
             ("wallpaper", &["wallpaper", "wallpaperVersion", "panelOpacity"]),
             ("text", &["threadFont", "threadSize", "threadWidth", "terminalThread", "timestamps", "turnDuration", "detailedActions"]),
-            ("openSessions", &["sessionLayout", "tabsBySection", "quietTabs", "restoreTabs"]),
             ("banner", &["aquarium", "bannerPlace"]),
-            ("motion", &["reduceMotion"]),
+            ("openSessions", &["sessionLayout", "tabsBySection", "quietTabs", "restoreTabs", "reduceMotion"]),
         ],
         S::Sessions => &[("defaults", &["model", "effort", "permissions", "agentNote"]), ("running", &["maxLive", "resumeWork", "keepCheckpoints", "pipelineNews"])],
         S::Claude => &[
@@ -146,10 +146,12 @@ fn icon_of(section: SettingsSection) -> El {
     }
 }
 
-/// Those that take the whole width, with no "On this page".
-fn is_wide(section: SettingsSection) -> bool {
-    matches!(section, SettingsSection::Usage | SettingsSection::Keys | SettingsSection::Logs)
-}
+/// On each side of a section, and of one in a narrow window.
+const SIDE: f32 = 32.0;
+const NARROW_SIDE: f32 = 16.0;
+/// How high a tab is, and how near the top a group is the one in sight.
+const TAB: f32 = 36.0;
+const REACHED: f32 = 72.0;
 
 fn name_of(section: SettingsSection) -> &'static str {
     t().settings.prefs.sections.get(listed(section).key()).unwrap_or_default()
@@ -182,8 +184,8 @@ pub fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let nothing = snowkite_core::protocol::Preferences::default();
     let found = matches(app);
     let section = app.state.desk.ui().settings_section;
-    let side_width = if width <= NARROW { 216.0 } else { 256.0 };
-    let room = if phone { width - 32.0 } else { width - side_width - 400.0 }.max(240.0);
+    let side_width = if width <= NARROW { 224.0 } else { 268.0 };
+    let room = if phone { width - 32.0 } else { (width - side_width - 100.0).min(look::COLUMN) - 2.0 * BLOCK_SIDE }.max(240.0);
     let mut page = Page { app, theme, now: super::draft(app).unwrap_or(&nothing), width, room, searching: found.is_some(), layer: vec![] };
 
     let root = if phone { col() } else { row() }.padding(sizes::GAP).gap(sizes::GAP);
@@ -202,7 +204,7 @@ pub fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
 fn search(page: &Page) -> El {
     let words = &t().settings.prefs;
     let edit = &page.app.settings.fields.query;
-    let mut field = Field::new(SEARCH, words.search, edit).tall().icon(icons::search()).placeholder(words.search).on_edit(|app: &mut Snowkite| &mut app.settings.fields.query);
+    let mut field = Field::new(SEARCH, words.search, edit).search().placeholder(words.search).on_edit(|app: &mut Snowkite| &mut app.settings.fields.query);
     if edit.text.is_empty() && page.width > NARROW {
         field = field.after(kbd(if cfg!(target_os = "macos") { "⌘F" } else { "Ctrl+F" }, false, page.theme));
     }
@@ -220,72 +222,43 @@ fn search(page: &Page) -> El {
     field.build(page.theme)
 }
 
-/// The bar of a narrow window: a way out, and where one is.
-fn bar(button: El, title: &str, after: Option<El>, theme: &Theme) -> El {
-    let title = text(title.to_owned()).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD)).color(theme.colors.text).truncate().role("heading");
-    let end = row().w(44.0).items_center().justify_center();
-    row()
-        .w_full()
-        .h(56.0)
-        .items_center()
-        .child(end.child(button))
-        .child(row().grow(1.0).min_w(0.0).justify_center().child(title))
-        .child(row().w(44.0).justify_center().children(after))
-}
-
 fn side(page: &Page, searching: bool, width: f32) -> El {
     let (app, theme) = (page.app, page.theme);
-    let phone = page.width <= PHONE;
     let words = &t().settings.prefs;
     let c = &theme.colors;
+    let ground = col().key("settings-side").min_h(0.0).radius(sizes::RADIUS_LG);
+    let head = side_head().child(search(page));
+    let ground = if page.width > PHONE {
+        app.look.side(ground.w(width).h_full(), "settings-side").child(head)
+    } else if searching {
+        // what is found is under it
+        return app.look.side(ground.w_full(), "settings-side").child(head);
+    } else {
+        app.look.side(ground.w_full().grow(1.0), "settings-side").child(head)
+    };
     let shown = sections(app);
-    let mut menu = col().key("settings-menu").w_full().gap(if phone { 24.0 } else { 14.0 }).role("navigation").label(words.menu);
+    let mut menu = col().key("settings-menu").w_full().gap(14.0).role("navigation").label(words.menu);
     for (group, ids) in MENU {
         let there: Vec<SettingsSection> = ids.iter().copied().filter(|id| shown.contains(id)).collect();
         if there.is_empty() {
             continue;
         }
-        let mut list = col().w_full();
+        let mut list = col().w_full().gap(2.0);
         if let Some(group) = group {
-            let said = text(words.nav_groups.get(group).unwrap_or_default()).font(if phone { look::heavier(sizes::BODY, sizes::MEDIUM) } else { sizes::LABEL }).color(c.text_faint);
-            list = list.child(row().h(24.0).px(if phone { 16.0 } else { 10.0 }).items_center().child(said.role("heading")));
+            let said = text(words.nav_groups.get(group).unwrap_or_default()).font(sizes::LABEL).color(c.text_faint);
+            list = list.child(row().h(24.0).px(10.0).items_center().child(said.role("heading")));
         }
-        let mut items = col().w_full().gap(if phone { 0.0 } else { 2.0 });
-        for (at, id) in there.into_iter().enumerate() {
-            if phone && at > 0 {
-                items = items.child(el().w_full().h(1.0).fill(c.border));
-            }
-            items = items.child(menu_item(page, id, searching));
-        }
-        menu = menu.child(list.gap(2.0).child(items));
+        menu = menu.child(list.children(there.into_iter().map(|id| menu_item(page, id, searching))));
     }
-    let versions = |name: &str, version: &str| {
-        let version = digits(text(version.to_owned()).font(sizes::LABEL)).color(c.text_muted);
-        row().gap(4.0).child(text(name.to_owned()).font(sizes::SMALL).color(c.text_faint)).child(version)
-    };
-    let foot = row().w_full().px(if phone { 16.0 } else { 6.0 }).pt(10.0).child(versions(words.rows.version.title, programs::version()));
-
-    if phone {
-        let leave = icon_button("settings-close", words.close, icons::close()).on_press(close).build(theme);
-        let head = col().w_full().px(12.0).fill(c.floor).child(bar(leave, t().settings.dialog.title, None, theme));
-        let ground = col().w_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).border(1.0, c.border);
-        let ground = app.look.flat_pane(ground, "settings-side", c.work).child(head);
-        let field = col().w_full().px(16.0).pt(12.0).pb(12.0).child(search(page));
-        if searching {
-            return ground.child(field);
-        }
-        let list = col().w_full().px(16.0).pb(24.0).gap(12.0).child(menu).child(foot);
-        return ground.grow(1.0).min_h(0.0).child(field).child(col().key("settings-side").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(list));
-    }
-    let ground = col().key("settings-side").w(width).h_full().min_h(0.0).px(12.0).py(16.0).gap(16.0);
-    let ground = app.look.pane(ground.radius(sizes::RADIUS_LG).border(1.0, c.border), "settings-side", theme.nav_fill());
-    let menu = col().key("settings-menu-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(menu);
-    ground.child(search(page)).child(menu).child(col().w_full().child(el().w_full().h(1.0).fill(c.tint_1)).child(foot))
+    let version = digits(text(programs::version()).font(sizes::LABEL)).color(c.text_muted);
+    let foot = row().w_full().gap(4.0).px(16.0).py(14.0).child(text(words.rows.version.title).font(sizes::SMALL).color(c.text_faint)).child(version);
+    let menu = col().key("settings-menu-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(menu.pb(16.0));
+    let menu = col().w_full().grow(1.0).min_h(0.0).px(8.0).clip_fade(0.0, 0.0, 0.0, 24.0).child(menu);
+    ground.child(menu).child(foot)
 }
 
 fn menu_item(page: &Page, id: SettingsSection, searching: bool) -> El {
     let (app, theme) = (page.app, page.theme);
-    let phone = page.width <= PHONE;
     let c = &theme.colors;
     let state = &app.state;
     let count = match id {
@@ -297,23 +270,15 @@ fn menu_item(page: &Page, id: SettingsSection, searching: bool) -> El {
     let news =
         id == SettingsSection::About && (matches!(app_update(app), Some(AppUpdate::Ready { .. } | AppUpdate::Downloading { .. })) || state.store.outdated().next().is_some());
     let on = !searching && app.state.desk.ui().settings_section == id;
-    let (ink, picture) = if phone {
-        (c.text, c.text_muted)
-    } else if on {
-        (c.text, c.text)
-    } else {
-        (c.text_secondary, c.text_muted)
-    };
+    let (ink, picture) = if on { (c.text, c.text) } else { (c.text_secondary, c.text_muted) };
     let name = name_of(id);
-    let words = text(name).font(if phone { sizes::READING } else { sizes::BODY }).color(ink).group_color(c.text).truncate().grow(1.0).min_w(0.0).a11y_hidden();
+    let words = text(name).font(sizes::BODY).color(ink).group_color(c.text).truncate().grow(1.0).min_w(0.0).a11y_hidden();
     let body = row().key(format!("settings-to-{}", listed(id).key())).w_full().hover_group().items_center().cursor(Cursor::Pointer);
-    let body = if phone { body.h(48.0).px(12.0).gap(12.0) } else { body.h(30.0).px(10.0).gap(10.0).radius(sizes::RADIUS_MD).hover_fill(if on { c.tint_2 } else { c.tint_1 }) };
-    let body = if on && !phone { body.fill(c.tint_2) } else { body };
-    let size = if phone { sizes::ICON_MD } else { sizes::ICON_SM };
-    let body = body.child(icons::sized(icon_of(id), size).color(picture)).child(words);
+    let body = body.h(sizes::HEIGHT).px(10.0).gap(10.0).radius(sizes::RADIUS_MD).hover_fill(if on { c.tint_2 } else { c.tint_1 });
+    let body = if on { body.fill(c.tint_2) } else { body };
+    let body = body.child(icons::sized(icon_of(id), sizes::ICON_SM).color(picture)).child(words);
     let body = body.children((count > 0).then(|| digits(text(count.to_string()).font(sizes::SMALL)).color(c.text_muted).a11y_hidden()));
-    let body = body.children(news.then(|| el().size(12.0, 12.0).center().radius(6.0).fill(c.working.alpha(0.16)).child(el().size(6.0, 6.0).radius(3.0).fill(c.working))));
-    let body = body.children(phone.then(|| icons::sized(icons::chevron_right(), sizes::ICON_MD).color(c.text_faint)));
+    let body = body.children(news.then(|| dot(c.working)));
     let said = if count > 0 { format!("{name} {count}") } else { name.to_owned() };
     let button = headless::Button::new(ring(body, theme)).label(said).on_press(move |app: &mut Snowkite, tx: &mut Tx| go_to(app, id, tx)).build();
     if on { button.current(rune::Current::Page) } else { button }
@@ -321,10 +286,8 @@ fn menu_item(page: &Page, id: SettingsSection, searching: bool) -> El {
 
 fn main(page: &mut Page, section: SettingsSection, found: Option<&[SettingEntry]>, cx: &mut Cx<Snowkite>) -> El {
     let (app, theme) = (page.app, page.theme);
-    let c = &theme.colors;
     let words = &t().settings.prefs;
     let phone = page.width <= PHONE;
-    let narrow = page.width <= NO_CONTENTS;
     let title = if found.is_some() { words.search } else { name_of(section) };
     let action = if found.is_some() { None } else { head_action(app, section) };
 
@@ -340,40 +303,39 @@ fn main(page: &mut Page, section: SettingsSection, found: Option<&[SettingEntry]
         None => body.extend(section_body(page, section, cx)),
     }
     let content = col().key("settings-content").w_full().children(body);
-    let intro = found.is_none().then(|| text(intro_of(section)).font(TextStyle::new(12.5, sizes::REGULAR).lh(12.5 * 1.55)).color(c.text_muted).wrap().max_w(704.0));
-    let toc = if found.is_some() || is_wide(section) || narrow { None } else { contents(app, section, cx) };
+    let intro = found.is_none().then(|| intro_of(section));
 
-    let scroller = col().key(SCROLLER).w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).on_scroll_offset_state(|app: &mut Snowkite, _, tx| follow(app, tx));
-    let ground = col().grow(1.0).min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).border(1.0, c.border);
-    let ground = app.look.flat_pane(ground, "settings-main", c.work);
-    if phone {
-        let mut ground = ground.w_full();
-        if found.is_none() {
-            let back = icon_button("settings-back", words.back, icons::chevron_left()).on_press(|app: &mut Snowkite, _: &mut Tx| {
-                app.settings.fields.query.clear();
-                app.settings.in_section = false;
-            });
-            ground = ground.child(col().w_full().px(12.0).fill(c.floor).child(bar(back.build(theme), title, None, theme)));
-        }
-        // the page of a phone has no room for them: here what is not saved must be said
-        let unsaved = app.settings.draft.as_ref().is_some_and(|draft| *draft.save.status() != Status::Saved);
-        let state = (action.is_some() || unsaved).then(|| row().w_full().px(look::PHONE_SIDE).pt(8.0).gap(8.0).justify_end().children(action).children(saving(app)));
-        let intro = intro.map(|intro| col().w_full().px(look::PHONE_SIDE).pt(16.0).child(intro));
-        return ground.child(scroller.child(col().w_full().pb(40.0).children(state).children(intro).child(content)));
+    let scroller = col().key(SCROLLER).w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default());
+    let ground = app.look.page(col().grow(1.0).min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG), "settings-main");
+    let groups = if found.is_some() { vec![] } else { groups(app, section, cx) };
+    let scroller = if groups.is_empty() { scroller } else { follow(scroller, groups.clone()) };
+    let tabs = (!groups.is_empty()).then(|| tabs(app, section, &groups));
+    let side = if page.width <= NARROW { NARROW_SIDE } else { SIDE };
+    if phone && found.is_none() {
+        // one thing at a time: the way back to the list, and the name, are over it
+        let back = icon_button("settings-back", words.back, icons::back()).on_press(|app: &mut Snowkite, _: &mut Tx| {
+            app.settings.fields.query.clear();
+            app.settings.in_section = false;
+        });
+        let bar = page_head("settings-bar", theme).pl(10.0).child(back.build(theme)).child(page_title(title, theme)).child(el().grow(1.0));
+        let intro = intro.map(|intro| text(intro).font(sizes::BODY).color(theme.colors.text_muted).wrap());
+        let sheet = look::column(col().children(intro).child(content), look::COLUMN, side);
+        let tabs = tabs.map(|tabs| under(tabs.px(side), theme));
+        return ground.w_full().child(bar.children(saving(app)).children(action)).children(tabs).child(scroller.child(sheet));
     }
-    let crumb = MENU.iter().find(|(_, ids)| ids.contains(&section)).and_then(|(group, _)| group.and_then(|group| words.nav_groups.get(group))).filter(|_| found.is_none());
-    let left = row().grow(1.0).flex_basis(0.0).min_w(0.0).child(text(crumb.unwrap_or_default()).font(sizes::SMALL).color(c.text_faint).truncate());
-    let middle = text(title).font(TextStyle::new(15.0, sizes::SEMIBOLD).tracking(-0.15)).color(c.text).truncate().role("heading");
-    let right = row().grow(1.0).flex_basis(0.0).min_w(0.0).gap(8.0).items_center().justify_end().children(action).children(saving(app));
-    let head = row().w_full().h(48.0).pl(16.0).pr(10.0).gap(12.0).items_center().fill(c.head).child(left).child(middle).child(right);
-    let side = if narrow { 24.0 } else { 40.0 };
-    let page_of = col().grow(1.0).min_w(0.0).pl(side).children(intro.map(|intro| intro.key("settings-intro"))).child(content);
-    let sheet = row().w_full().pr(if narrow { 24.0 } else { 32.0 }).pt(if found.is_some() { 0.0 } else { 28.0 }).pb(64.0).gap(56.0).items_start().child(page_of);
-    // beside what scrolls, not in it: it stays in sight
-    let toc = toc.map(|toc| col().pin(None, Some(28.0), Some(32.0), None).child(toc));
-    let sheet = if found.is_some() || is_wide(section) || narrow { sheet } else { sheet.child(el().w(184.0)) };
-    let scrolled = el().w_full().grow(1.0).min_h(0.0).child(col().w_full().h_full().child(scroller.child(sheet))).children(toc);
-    ground.min_w(0.0).h_full().child(head).child(el().w_full().h(1.0).fill(c.tint_2)).child(scrolled)
+    let head = look::head(title, intro, action, theme);
+    // with tabs, the head stays over what scrolls: they say where one is in it
+    let (head, sheet) = match tabs {
+        Some(tabs) => {
+            let inside = col().w_full().max_w(look::COLUMN).pt(look::TOP).child(head).child(tabs.pt(10.0));
+            (Some(under(col().px(side).items_center().child(inside), theme)), look::column(content.mt(-look::TOP), look::COLUMN, side))
+        }
+        None => (None, look::column(col().child(head).child(content), look::COLUMN, side)),
+    };
+    // over what scrolls: what is not saved is said wherever one is
+    let saved = saving(app).map(|note| row().pin(None, Some(4.0), Some(16.0), None).child(note));
+    let ground = if phone { ground.w_full() } else { ground.min_w(0.0).h_full() };
+    ground.children(head).child(scroller.child(sheet)).children(saved)
 }
 
 /// Where the draft stands.
@@ -385,9 +347,9 @@ fn saving(app: &Snowkite) -> Option<El> {
 fn head_action(app: &Snowkite, section: SettingsSection) -> Option<El> {
     match section {
         SettingsSection::Accounts if !is_limited(app.state.store.scope()) => {
-            let add = Button::new("settings-add-account", t().common.accounts.add).tone(Tone::Primary).icon(icons::plus());
-            Some(add.on_press(|app: &mut Snowkite, _: &mut Tx| app.settings.adding = true).build(&app.look.theme))
+            Some(Create::new("settings-add-account", t().common.accounts.add).on_press(|app: &mut Snowkite, _: &mut Tx| app.settings.adding = true, &app.look.theme))
         }
+        SettingsSection::Keys => links::new_key_button(app),
         SettingsSection::Logs => Some(logs::tools(app)),
         _ => None,
     }
@@ -459,13 +421,14 @@ fn section_body(page: &mut Page, section: SettingsSection, cx: &mut Cx<Snowkite>
     match section {
         S::Connections if whole => body.push(links::section(app, "bots", cx)),
         S::About => {
-            body.push(programs::hero(app, cx));
-            body.extend(row_shown(scope, "autoUpdate").then(|| rows::one(page, "autoUpdate", cx)).flatten());
+            let update = row_shown(scope, "autoUpdate").then(|| rows::one(page, "autoUpdate", cx)).flatten();
+            body.push(programs::hero(app, update, cx));
             body.push(programs::agents(page.app, cx));
             body.extend(whole.then(|| programs::tools(page.app, cx)));
-            body.push(programs::more(page.app, cx));
+            body.push(programs::more(page.app));
             return body;
         }
+        S::Office if !phone => body.push(preview::view(page)),
         _ => {}
     }
     for (id, ids) in layout(section) {
@@ -473,7 +436,8 @@ fn section_body(page: &mut Page, section: SettingsSection, cx: &mut Cx<Snowkite>
             continue;
         }
         let drawn: Vec<El> = ids.iter().filter_map(|id| rows::one(page, id, cx)).collect();
-        body.push(look::group(id, Some(group_name(section, id)), look::rows(drawn, page.theme, phone), body.is_empty(), page.theme, phone));
+        let around = around(page, id);
+        body.push(look::group_with(id, Some(group_name(section, id)), around, look::rows(drawn, page.theme), page.theme));
     }
     match section {
         S::Connections if whole => body.push(links::section(app, "access", cx)),
@@ -481,6 +445,21 @@ fn section_body(page: &mut Page, section: SettingsSection, cx: &mut Cx<Snowkite>
         _ => {}
     }
     body
+}
+
+/// What is said of a group and done with it, where its one row would only say its title again.
+fn around(page: &Page, id: &str) -> look::Around {
+    let rows = &t().settings.prefs.rows;
+    let (note, action) = match id {
+        "theme" => (rows.window_style.hint, Some(style::tools(page))),
+        "wallpaper" => (rows.wallpaper.hint, wallpaper::add_button(page)),
+        "banner" => return look::Around { action: banner::new_button(page), ..look::Around::default() },
+        "rules" => (t().settings.rules.intro, tags::new_rule_button(page.app)),
+        "yourTags" => (rows.saved_tags.hint, Some(tags::new_tag_buttons(page.app))),
+        "scripts" => (rows.project_scripts.hint, saved::add_button(page.app)),
+        _ => return look::Around::default(),
+    };
+    look::Around { note: Some(note.to_owned()), action, ..look::Around::default() }
 }
 
 /// What a search found, under the name of each section.
@@ -505,65 +484,77 @@ fn results(page: &mut Page, found: &[SettingEntry], cx: &mut Cx<Snowkite>) -> Ve
         } else {
             here.iter().filter_map(|entry| if at == listed(SettingsSection::Accounts) { Some(rows::account(page, entry)) } else { rows::one(page, entry.row, cx) }).collect()
         };
-        body.push(look::group(key, Some(name_of(id)), look::rows(drawn, theme, phone), body.is_empty(), theme, phone));
+        body.push(look::group(key, Some(name_of(id)), look::rows(drawn, theme), theme));
     }
     body
 }
 
-/// "On this page": the groups of the section, and the one that is read.
-fn contents(app: &Snowkite, section: SettingsSection, cx: &Cx<Snowkite>) -> Option<El> {
-    let theme = &app.look.theme;
+/// The groups of the section, for its tabs. Two are seen at once: they need none.
+fn groups(app: &Snowkite, section: SettingsSection, cx: &Cx<Snowkite>) -> Vec<&'static str> {
     let [before, after] = drawn_elsewhere(section);
     let there = |id: &&str| cx.layout_with(&format!("group-{id}"), |_| ()).is_some();
     let groups: Vec<_> = before.iter().copied().filter(there).chain(own_groups(app, section)).chain(after.iter().copied().filter(there)).collect();
-    if groups.is_empty() {
-        return None;
-    }
+    if groups.len() < 3 { vec![] } else { groups }
+}
+
+/// What stays over the section, on a line as wide as the page.
+fn under(head: El, theme: &Theme) -> El {
+    head.w_full().shrink_by(0.0).border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.tint_2)
+}
+
+/// A tab for each group, the one in sight underlined on the line of the head.
+fn tabs(app: &Snowkite, section: SettingsSection, groups: &[&'static str]) -> El {
+    let theme = &app.look.theme;
     let c = &theme.colors;
-    let words = &t().settings.prefs;
-    let mut list = col().key("settings-contents").w(184.0).gap(2.0).role("navigation").label(words.on_this_page);
-    list = list.child(row().h(24.0).items_center().child(text(words.on_this_page).font(sizes::LABEL).color(c.text_faint)));
-    let read = app.settings.at.filter(|at| groups.contains(at)).or(groups.first().copied());
-    for id in groups {
-        let on = read == Some(id);
-        let name = group_name(section, id);
-        let dot = el().size(4.0, 4.0).radius(2.0).fill(if on { c.text } else { c.tint_4 });
-        let said = text(name).font(sizes::SMALL.lh(sizes::TEXT_XS * 1.35)).color(if on { c.text } else { c.text_muted }).group_color(c.text).wrap().shrink().a11y_hidden();
-        let body = row().key(format!("contents-{id}")).w_full().min_h(26.0).px(8.0).py(4.0).gap(8.0).items_center().radius(sizes::RADIUS_SM);
-        let body = body.hover_fill(c.tint_1).hover_group().cursor(Cursor::Pointer).child(dot).child(said);
+    let at = app.settings.group.filter(|id| groups.contains(id)).or(groups.first().copied());
+    let tabs = groups.iter().copied().map(|id| {
+        let (name, on) = (group_name(section, id), at == Some(id));
+        let ink = if on { c.text } else { c.text_muted };
+        let said = text(name).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM)).color(ink).group_color(c.text).nowrap().a11y_hidden();
+        let line = el().pin(Some(0.0), None, Some(0.0), Some(0.0)).h(2.0).radius(1.0).fill(if on { c.text } else { rune::Color::TRANSPARENT });
+        let body = row().key(format!("contents-{id}")).h(TAB).shrink_by(0.0).items_center().hover_group().cursor(Cursor::Pointer);
+        let body = body.radius(sizes::RADIUS_SM).focus_ring(2.0, -2.0, c.focus).child(said).child(line);
         let go = move |app: &mut Snowkite, tx: &mut Tx| {
-            app.settings.at = Some(id);
+            app.settings.group = Some(id);
             tx.scroll_key_to(format!("group-{id}"), 0.0);
         };
-        let button = headless::Button::new(ring(body, theme)).label(name).on_press(go).build().ml(-8.0);
-        list = list.child(if on { button.current(rune::Current::True) } else { button });
-    }
-    Some(list)
+        let button = headless::Button::new(body).label(name).on_press(go).build();
+        if on { button.current(rune::Current::True) } else { button }
+    });
+    let list = row().key("settings-contents").w_full().gap(20.0).scroll_x().role("navigation").label(t().settings.prefs.on_this_page);
+    row().w_full().child(list.children(tabs.collect::<Vec<_>>()))
+}
+
+/// The tab follows what the user scrolls to; a tab pressed stays the one shown, even when the page ends before its group.
+fn follow(scroller: El, groups: Vec<&'static str>) -> El {
+    scroller.on_scroll_offset_state(move |app: &mut Snowkite, at: ScrollPos, tx: &mut Tx| {
+        if matches!(at.source, ScrollSource::Programmatic | ScrollSource::None) {
+            tx.live_only();
+            return;
+        }
+        if at.max[1] > 0.0 && at.offset[1] >= at.max[1] - 4.0 {
+            app.settings.group = groups.last().copied();
+            return;
+        }
+        let groups = groups.clone();
+        tx.read_presented(SCROLLER, move |app: &mut Snowkite, page, tx: &mut Tx| {
+            let Some(([_, top, ..], _)) = page else { return };
+            app.settings.group = None;
+            for id in groups {
+                tx.read_presented(format!("group-{id}"), move |app: &mut Snowkite, title, _: &mut Tx| {
+                    if title.is_some_and(|([_, y, ..], _)| y <= top + REACHED) {
+                        app.settings.group = Some(id);
+                    }
+                });
+            }
+        });
+    })
 }
 
 /// The groups of a section that have a title here: the row of About is under its top.
 fn own_groups(app: &Snowkite, section: SettingsSection) -> impl Iterator<Item = &'static str> {
     let scope = app.state.store.scope();
     layout(section).iter().filter(move |_| section != SettingsSection::About).filter(move |(_, ids)| ids.iter().any(|id| row_shown(scope, id))).map(|(id, _)| *id)
-}
-
-/// The section scrolled: the last group whose title is above a line near its top is the one read.
-fn follow(app: &mut Snowkite, tx: &mut Tx) {
-    const LINE: f32 = 96.0;
-    let section = app.state.desk.ui().settings_section;
-    let [before, after] = drawn_elsewhere(section);
-    let groups: Vec<_> = before.iter().copied().chain(own_groups(app, section)).chain(after.iter().copied()).collect();
-    tx.read_presented(SCROLLER, |app: &mut Snowkite, scroller, _: &mut Tx| {
-        app.settings.top = scroller.map_or(0.0, |([_, top, ..], _)| top);
-        app.settings.at = None;
-    });
-    for id in groups {
-        tx.read_presented(format!("group-{id}"), move |app: &mut Snowkite, title, _: &mut Tx| {
-            if title.is_some_and(|([_, y, ..], _)| y < app.settings.top + LINE) {
-                app.settings.at = Some(id);
-            }
-        });
-    }
 }
 
 /// Gigabytes, without decimals.

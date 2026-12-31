@@ -1,8 +1,7 @@
 //! A schedule, for those who do not write cron: a frequency from the list, the time and the days it needs, or a cron of
 //! one's own (`src/command/ScheduleField.tsx`).
 
-use rune::{Cursor, El, Shadow, Tx, col, row, text};
-use rune_kit::headless;
+use rune::{El, Tx, col, row, text};
 use snowkite_core::state::teams::triggers::{Schedule, cron_of, schedule_of};
 use snowkite_core::words::t;
 
@@ -10,7 +9,7 @@ use super::fields::Text;
 use super::view::Form;
 use super::{edited, kept};
 use crate::Snowkite;
-use crate::kit::{Opt, digits, ring};
+use crate::kit::{Button, Opt, digits};
 use crate::theme::sizes;
 
 const FREQUENCIES: [&str; 6] = ["hours1", "hours3", "hours6", "daily", "days", "custom"];
@@ -118,15 +117,9 @@ pub fn field(form: &mut Form) -> El {
 }
 
 fn day(form: &Form, number: u8, on: bool) -> El {
-    let c = &form.theme.colors;
     let name = t().automata.triggers.fields.day_names[usize::from(number)];
-    let edge = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: if on { c.accent.alpha(0.5) } else { c.tint_2 }, inset: true };
-    let ink = if on { c.text } else { c.text_muted };
-    let words = text(name).font(sizes::LABEL).color(ink).group_color(if on { c.text } else { c.text_secondary }).truncate().a11y_hidden();
-    let body = row().h(sizes::HEIGHT).grow(1.0).flex_basis(0.0).min_w(0.0).center().radius(sizes::RADIUS_SM).box_shadow(edge).hover_group().cursor(Cursor::Pointer);
-    let body = if on { body.fill(c.tint_2) } else { body.hover_fill(c.tint_1) };
     let toggle = move |app: &mut Snowkite, tx: &mut Tx| set(app, |schedule| toggled(schedule, number), tx);
-    headless::Button::new(ring(body.child(words), form.theme).key(format!("auto-day-{number}"))).label(name).pressed(on).on_press(toggle).build()
+    Button::new(format!("auto-day-{number}"), name).among(on).on_press(toggle).build(form.theme).grow(1.0).flex_basis(0.0).min_w(0.0)
 }
 
 #[cfg(test)]

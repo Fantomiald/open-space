@@ -11,6 +11,7 @@ pub mod folders;
 mod frame;
 mod logs;
 pub mod look;
+mod preview;
 mod rows;
 mod studio;
 mod style;
@@ -49,14 +50,12 @@ pub struct Settings {
     unread_theme: bool,
     /// the section and the row shown, none while closed
     shown: Option<(SettingsSection, Option<String>)>,
+    /// the group in sight, of a section with tabs: the first one while none
+    group: Option<&'static str>,
     /// on a narrow window: a section, in place of the menu
     in_section: bool,
     /// the row a search led to, and until when it is lit
     lit: Option<(String, f64)>,
-    /// the group "On this page" is at, none for the first
-    at: Option<&'static str>,
-    /// the top of what scrolls, in the window
-    top: f32,
     /// the logs were asked for on this connection
     logs: bool,
     places: Option<Places>,
@@ -90,6 +89,11 @@ pub struct Fields {
     other_folder: TextEdit,
     style_name: TextEdit,
     more_colors: bool,
+    /// the colours of the style are being changed
+    recolors: bool,
+    /// the light styles are listed, or the dark ones; none: those like the one shown
+    light_styles: Option<bool>,
+
     hsv: Hsv,
     hex: TextEdit,
     copied: Copied,
@@ -258,6 +262,9 @@ fn turned(app: &mut Snowkite, tx: &mut Tx) {
     }
     if app.settings.shown.as_ref() != Some(&now) {
         let same = app.settings.shown.as_ref().is_some_and(|(before, _)| *before == section);
+        if !same {
+            app.settings.group = None;
+        }
         app.settings.in_section = if opened { section != SettingsSection::General || now.1.is_some() } else { true };
         match &now.1 {
             Some(asked) => {
@@ -268,7 +275,7 @@ fn turned(app: &mut Snowkite, tx: &mut Tx) {
             None if !same => tx.scroll_to_instant(frame::SCROLLER, 0.0, 0.0),
             None => {}
         }
-        (app.settings.at, app.settings.fields.open) = (None, None);
+        app.settings.fields.open = None;
         // what was asked for is shown, not what an earlier search found
         app.settings.fields.query.clear();
         app.settings.shown = Some(now);
@@ -325,6 +332,7 @@ pub(super) fn go_to(app: &mut Snowkite, section: SettingsSection, tx: &mut Tx) {
     app.settings.fields.query.clear();
     app.act(tx, |desk| desk.open_settings(true, Some(section), None));
     app.settings.in_section = true;
+    tx.scroll_into_view(format!("settings-to-{}", listed(section).key()));
 }
 
 /// Escape and Cmd+F, wherever the keyboard is in the settings but in a field.

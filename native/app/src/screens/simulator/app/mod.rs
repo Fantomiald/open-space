@@ -16,7 +16,7 @@ use snowkite_core::words::t;
 
 use crate::icons::fibre::fibre_line;
 use crate::kit::frames::view_bar;
-use crate::kit::{Button, Tone, digits, icon_button};
+use crate::kit::{Button, Tone, digits, dot, icon_button};
 use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::screens::shared::marks::can;
 use crate::theme::sizes;
@@ -269,7 +269,7 @@ fn status(app: &Snowkite, session: &str, launched: &Launched, width: f32) -> El 
         return headless::Button::new(body).label(name).expanded(shows).on_press(move |app: &mut Snowkite, _: &mut Tx| trouble::toggle(app, &of)).build();
     }
     let on = launched.phase == AppPhase::Running;
-    let led = el().size(6.0, 6.0).shrink_by(0.0).radius(3.0).fill(if on { c.text } else { c.tint_4 });
+    let led = dot(if on { c.text } else { c.tint_4 });
     let said = words.phases.get(launched.phase.as_str()).unwrap_or_default();
     let said = text(said).font(sizes::SMALL).color(if on { c.text } else { c.text_muted }).truncate().shrink();
     let may = (launched.phase == AppPhase::Idle && width > MIDDLE).then(|| text(format!("· {}", words.may_run)).font(sizes::SMALL).color(c.text_muted).truncate().shrink());
@@ -358,7 +358,7 @@ fn options(app: &Snowkite, session: &str) -> MenuItems {
     let Some(launched) = shown(app, session) else { return menu };
     let choice = |key: String, name: &str, note: &str, on: bool, app: Option<String>, configuration: Option<AppConfiguration>| {
         let of = session.to_owned();
-        let item = Item::new(name).key(key).said(format!("{name}, {note}")).badge(note).radio(on).icon(if on { icons::check() } else { el() }).close_on_select(false);
+        let item = Item::new(name).key(key).said(format!("{name}, {note}")).badge(note).radio(on).close_on_select(false);
         item.on_select(move |snowkite, tx| act(snowkite, &of, SimulatorAppAction::Choose { app: app.clone(), configuration: configuration.clone(), relaunch: None }, tx))
     };
     menu = menu.group_label(words.to_launch);

@@ -1358,7 +1358,7 @@ fn the_tags_of_a_room_make_way_for_its_buttons_however_narrow() {
 }
 
 #[test]
-fn under_the_name_the_crew_starts_where_it_does_and_the_pull_request_follows() {
+fn the_crew_goes_under_the_name_only_without_room_beside_it_and_the_pull_request_follows() {
     let link = json!({ "url": "https://github.com/made/up/pull/2638", "number": 2638, "repo": "made/up", "title": "The total", "state": "open", "watched": true });
     let done: Vec<Value> = ["scout", "dev", "qa", "checks", "ship"].iter().map(|id| member(id, "done", json!({}))).collect();
     for (members, busy) in [(done, false), (at_work(), true)] {
@@ -1366,9 +1366,10 @@ fn under_the_name_the_crew_starts_where_it_does_and_the_pull_request_follows() {
             let desk = Desk::of(width, run(&members, &[], json!({})), &[session("dev", "dev", json!({ "pullRequests": [link], "state": if busy { "work" } else { "wait" } }))]);
             let [name, count, chips, head] = ["room-name", "crew", "room-chips-line", "room-head"].map(|key| desk.rect(&format!("{key}-{RUN}")));
             let line = desk.rect(&format!("crew-row-{RUN}"));
-            assert!(count[1] > name[1], "{width}: the crew is under the name");
+            let under = width <= if busy { 704.0 } else { 560.0 };
+            assert_eq!(count[1] > name[1] + name[3], under, "{width}: the crew is under the name");
             let starts = if busy { line[0] } else { count[0] + 8.0 };
-            assert!((starts - name[0]).abs() < 0.5, "{width}: the crew starts at {starts}, the name at {}", name[0]);
+            assert!(!under || (starts - name[0]).abs() < 0.5, "{width}: the crew starts at {starts}, the name at {}", name[0]);
             let gap = chips[0] - (count[0] + count[2]);
             assert!((gap - 8.0).abs() < 0.5, "{width}: {gap} between the crew and the pull request");
             assert!(chips[0] + chips[2] <= head[0] + head[2] - 13.5, "{width}: the pull request ends at {}", chips[0] + chips[2]);

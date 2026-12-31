@@ -179,7 +179,7 @@ fn a_decoration_is_silent_and_a_mark_with_a_title_is_named() {
         ("Snowkite", || snowkite(20.0)),
         ("tool", || tool_logo(Some("slack"), false, Tile::Large, &Theme::default())),
         ("tool without a logo", || tool_logo(None, true, Tile::Normal, &Theme::default())),
-        ("mod", || mod_logo(Some("jira"), "coffee", None, &Theme::default())),
+        ("mod", || mod_logo(Some("jira"), "coffee", None, Tile::Normal, &Theme::default())),
         ("mod in a menu", || mod_mark(None, "coffee", None, 16.0, Color::WHITE)),
         ("light", || el().size(40.0, 40.0).child(fibre(&[(0.0, Color::WHITE), (1.0, Color::WHITE)], 1.0, 8.0, 4.0))),
     ];

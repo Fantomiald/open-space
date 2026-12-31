@@ -6,7 +6,7 @@ use snowkite_core::protocol::{ClientMessage, Mod, ModFileAccess, ModFileAsked, M
 use snowkite_core::words::t;
 
 use crate::Snowkite;
-use crate::icons::tools::mod_logo;
+use crate::icons::tools::{Tile, mod_logo};
 use crate::kit::{Button, Tone};
 use crate::screens::mods::windows;
 use crate::screens::shared::marks::can;
@@ -63,7 +63,7 @@ pub fn choice(app: &Snowkite, of: &Mod) -> El {
         if allow { button.tone(Tone::Primary).build(theme) } else { button.build(theme) }
     };
     let ways = row().w_full().gap(sizes::SPACE_2).justify_center().child(button("later", words.not_now, false)).child(button("allow", words.allow, true));
-    let logo = mod_logo(of.catalog.as_ref().map(|origin| origin.id.as_str()), of.icon.as_str(), of.logo.as_deref(), theme);
+    let logo = mod_logo(of.catalog.as_ref().map(|origin| origin.id.as_str()), of.icon.as_str(), of.logo.as_deref(), Tile::Normal, theme);
     let card = col().w_full().max_w(NARROW).gap(sizes::SPACE_2).items_center().child(logo).child(title).child(list).child(said).child(ways);
     let id = of.id.clone();
     let card = card.on_layout_tx(move |app: &mut Snowkite, [_, _, _, height], tx| {

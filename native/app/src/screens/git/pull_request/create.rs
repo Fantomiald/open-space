@@ -158,7 +158,7 @@ pub fn create(app: &Snowkite, id: &str, root: &str, _: &mut Cx<Snowkite>) -> El 
     let (whose, of) = (id.to_owned(), root.to_owned());
     let writes = icon_button("pr-write", words.write, icons::sparkles()).busy(writing).disabled(opening);
     let writes = writes.on_press(move |app: &mut Snowkite, tx: &mut Tx| write(app, &whose, &of, tx)).build(theme);
-    let name = field(app, "pr-title", words.name, &of_title, &first, TITLE).placeholder(words.name).tall().build(theme);
+    let name = field(app, "pr-title", words.name, &of_title, &first, TITLE).placeholder(words.name).build(theme);
     let body = field(app, "pr-body", words.body, &of_body, "", usize::MAX).placeholder(words.body_placeholder).rows(4, 12).build(theme);
     let draft = format!("create {root} draft");
     let as_draft = switch("pr-draft", words.draft, as_draft(app, root)).on_change(move |app: &mut Snowkite, on, _: &mut Tx| set(app, &draft, on));

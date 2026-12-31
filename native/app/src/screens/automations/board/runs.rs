@@ -75,13 +75,13 @@ fn action(board: &Board, run: &TriggerRun) -> Option<El> {
     let id = run.id.clone();
     let stop = move |app: &mut Snowkite, tx: &mut Tx| cancel(app, &id, tx);
     let button = match run_action(run, session, board.can("cancelTriggerRun"))? {
-        RunAction::CancelQueued => Button::new(key, words.cancel_queued).small().on_press(stop),
-        RunAction::Stop => icon_button(key, words.stop, icons::stop()).small().on_press(stop),
+        RunAction::CancelQueued => Button::new(key, words.cancel_queued).on_press(stop),
+        RunAction::Stop => icon_button(key, words.stop, icons::stop()).on_press(stop),
         RunAction::Open => {
             let session = session?;
             let name = format!("{} · {}", display_name(&session.name, session.title.as_deref()), words.open_session);
             let id = session.id.clone();
-            icon_button(key, name, icons::message()).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| follow(app, &id, tx))
+            icon_button(key, name, icons::message()).on_press(move |app: &mut Snowkite, tx: &mut Tx| follow(app, &id, tx))
         }
         RunAction::Output => {
             let detail = &t().automata.board.detail;
@@ -93,7 +93,7 @@ fn action(board: &Board, run: &TriggerRun) -> Option<El> {
                     outputs.insert(id.clone());
                 }
             };
-            return Some(icon_button(key, if open { detail.hide_output } else { detail.show_output }, icons::terminal()).small().on_press(turn).build(board.theme).expanded(open));
+            return Some(icon_button(key, if open { detail.hide_output } else { detail.show_output }, icons::terminal()).on_press(turn).build(board.theme).expanded(open));
         }
     };
     Some(button.build(board.theme))
@@ -235,5 +235,5 @@ pub(super) fn history(board: &Board) -> El {
     } else {
         long_list(app, "auto-history-rows", true).role("list").label(words.views.history)
     };
-    list::card(board, "auto-runs").child(list::filters(board).child(choice.build(board.theme))).child(list::scrolled("auto-rows", body.px(6.0).py(6.0)))
+    list::part("auto-runs").child(list::filters(board).child(choice.build(board.theme))).child(list::scrolled("auto-rows", body.px(6.0).py(6.0)))
 }

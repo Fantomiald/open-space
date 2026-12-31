@@ -4,7 +4,7 @@
 #[cfg(test)]
 mod tests;
 
-use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx, col, el, row, text};
+use rune::{Cursor, Cx, El, Key, KeyEvent, TextEdit, Tx, col, el, row, text};
 use snowkite_core::help::format::{folder_name, home_relative, without_trailing_separator};
 use snowkite_core::protocol::{ClientMessage, PermissionMode, Preferences, ProjectScripts};
 use snowkite_core::rules::app_preferences::{MAX_PROJECT_SCRIPTS, MAX_SCRIPT};
@@ -17,16 +17,18 @@ use snowkite_core::state::teams::agents::agent_name;
 use snowkite_core::state::{Change, desk, store};
 use snowkite_core::words::t;
 
-use crate::kit::{Button, Field, Opt, icon_button, over, select};
+use crate::kit::frames::empty;
+use crate::kit::{Button, Create, Field, Opt, Tone, icon_button, over, select};
+use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::screens::settings::main::{
     self as settings,
     look::{HINT, PHONE, heavier},
 };
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::{Theme, sizes};
 use crate::{Place, Snowkite, icons};
+use rune_kit::headless;
 
-/// The choice of the list that leads to typing a path: no repository is named so.
-const OTHER: &str = "other";
 /// The first column: a name, or what a script is for.
 const NAMES: f32 = 176.0;
 
@@ -40,8 +42,8 @@ pub struct Saved {
     other: TextEdit,
     /// a path is typed in place of the list
     typing: bool,
-    /// the list is open
-    open: bool,
+    /// the one whose settings are shown, by its path
+    unfolded: Option<String>,
     /// the menu open among what the sessions of a project start on
     choosing: Option<String>,
     /// what a field writes in during the frame that closes it
@@ -143,6 +145,7 @@ fn add_project(app: &mut Snowkite, root: &str, tx: &mut Tx) {
         now.project_scripts.get_or_insert_default().insert(root.to_owned(), ProjectScripts::default());
     });
     app.saved.typing = false;
+    app.saved.unfolded = Some(root.to_owned());
     app.saved.other.clear();
 }
 
@@ -233,14 +236,33 @@ fn project(app: &Snowkite, root: &str, typed: &[TextEdit; 3], phone: bool, layer
     let words = &t().settings.prefs.rows.project_scripts;
     let name = folder_name(root);
     let gone = root.to_owned();
-    let remove = icon_button(format!("scripts-remove-{root}"), (words.remove)(name), icons::close()).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
-        change(app, tx, |now| {
-            now.project_scripts.get_or_insert_default().remove(&gone);
-        });
-    });
-    let title = text(name.to_owned()).font(heavier(sizes::BODY, sizes::MEDIUM)).color(c.text);
+    let open = app.saved.unfolded.as_deref() == Some(root);
+    let remove = icon_button(format!("scripts-remove-{root}"), (words.remove)(name), icons::remove()).tone(Tone::Danger);
+    let sure = &t().common.sure;
+    let remove = sure::button(
+        remove,
+        Ask::new((sure.remove)(name), sure.remove_yes).said(sure.project),
+        move |app: &mut Snowkite, tx: &mut Tx| {
+            change(app, tx, |now| {
+                now.project_scripts.get_or_insert_default().remove(&gone);
+            });
+        },
+        theme,
+    );
+    let title = text(name.to_owned()).font(heavier(sizes::BODY, sizes::MEDIUM)).color(c.text).shrink_by(0.0);
     let place = text(home_relative(root)).font(HINT).color(c.text_muted).truncate().grow(1.0).min_w(0.0).help(root.to_owned());
-    let head = row().w_full().gap(8.0).items_center().child(title).child(place).child(remove.build(theme));
+    let turn = icons::sized(if open { icons::chevron_down() } else { icons::chevron_right() }, sizes::ICON_SM).color(c.text_muted).group_color(c.text);
+    let folds =
+        row().key(format!("scripts-fold-{root}")).grow(1.0).min_w(0.0).h(sizes::HEIGHT).gap(8.0).items_center().radius(sizes::RADIUS_SM).hover_group().cursor(Cursor::Pointer);
+    let folds = folds.focus_ring(2.0, 2.0, c.focus).child(turn).child(title).child(place);
+    let of = root.to_owned();
+    let folds = headless::Button::new(folds).label(name.to_owned());
+    let folds = folds.on_press(move |app: &mut Snowkite, _: &mut Tx| app.saved.unfolded = (!open).then(|| of.clone())).build().expanded(open);
+    let head = row().w_full().gap(8.0).items_center().child(folds).child(remove);
+    let region = col().key(format!("scripts-{root}")).w_full().role("region").label(name.to_owned()).child(head);
+    if !open {
+        return region;
+    }
     let one = |side: Side, name: &'static str, placeholder: &str, set: fn(&mut Preferences, &str, String)| {
         let which = ["setup", "archive", "commands"][side.at];
         let field = field(format!("scripts-{which}-{root}"), name, root, side, typed, set).placeholder(placeholder).code().rows(1, 12).build(theme);
@@ -268,52 +290,56 @@ fn project(app: &Snowkite, root: &str, typed: &[TextEdit; 3], phone: bool, layer
     };
     let starts: Vec<El> = starts(app, root, layer).into_iter().map(line).collect();
     let shared = root.to_owned();
-    let share = Button::new(format!("scripts-share-{root}"), words.share).icon(icons::forward()).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
+    let share = Button::new(format!("scripts-share-{root}"), words.share).icon(icons::forward()).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         app.act(tx, |desk| desk.send(&ClientMessage::ShareProject { root: shared.clone() }));
     });
     let hint = text(words.share_hint).font(HINT).color(c.text_muted).wrap().grow(1.0).min_w(0.0);
     let share = row().w_full().gap(12.0).items_center().child(hint).child(share.build(theme).shrink_by(0.0));
-    let body = col()
-        .key(format!("scripts-{root}"))
-        .w_full()
-        .gap(8.0)
-        .role("region")
-        .label(name.to_owned())
-        .child(head)
-        .children(starts)
-        .child(setup)
-        .child(archive)
-        .child(commands)
-        .child(share);
-    body.child(el().w_full().pt(8.0).child(el().w_full().h(1.0).fill(c.tint_1)))
+    region.child(col().w_full().pt(8.0).pb(12.0).pl(if phone { 0.0 } else { 22.0 }).gap(8.0).children(starts).child(setup).child(archive).child(commands).child(share))
 }
 
-/// What adds a repository: the list of those seen, or the field of its path.
-fn adding(app: &Snowkite, theme: &Theme, layer: &mut Vec<El>) -> El {
+/// Asks for the path of a repository that was not seen.
+fn type_path(app: &mut Snowkite, tx: &mut Tx) {
+    app.saved.typing = true;
+    tx.focus_when_shown("scripts-other", false);
+}
+
+/// What adds a repository, at the right of the title: one of those seen, or the path of another.
+pub fn add_button(app: &Snowkite) -> Option<El> {
+    if app.saved.projects.len() >= MAX_PROJECT_SCRIPTS {
+        return None;
+    }
+    let theme = &app.look.theme;
+    let words = &t().settings.prefs.rows.project_scripts;
+    if free(app).is_empty() {
+        return Some(Create::new("scripts-add", words.add).on(app.saved.typing).on_press(type_path, theme));
+    }
+    Some(menu_under("scripts-add", Create::new("scripts-add-trigger", words.add).build(theme), |app| {
+        let words = &t().settings.prefs.rows.project_scripts;
+        let seen = free(app).into_iter().fold(MenuItems::new(words.add), |menu, root| {
+            let name = home_relative(&root);
+            menu.item(Item::new(name).key(format!("scripts-add-{root}")).icon(icons::folder()).on_select(move |app: &mut Snowkite, tx: &mut Tx| add_project(app, &root, tx)))
+        });
+        seen.item(Item::new(words.elsewhere).key("scripts-add-other").icon(icons::folder_open()).apart(true).on_select(type_path))
+    }))
+}
+
+/// The field of the path of a repository.
+fn typing(app: &Snowkite, theme: &Theme) -> El {
     let words = &t().settings.prefs.rows.project_scripts;
     let saved = &app.saved;
-    let free = free(app);
-    if !saved.typing && !free.is_empty() {
-        let options = free.iter().map(|root| Opt::new(root, home_relative(root))).chain([Opt::new(OTHER, words.other)]).collect();
-        let list = select("scripts-add", words.add, options, None, saved.open).placeholder(words.pick).list_width(320.0);
-        let list = list.on_open(|app: &mut Snowkite, open, _| app.saved.open = open).on_choose(|app: &mut Snowkite, picked: &str, tx| {
-            if picked == OTHER {
-                app.saved.typing = true;
-                tx.focus_when_shown("scripts-other", false);
-            } else {
-                add_project(app, picked, tx);
-            }
-        });
-        return row().w(320.0).max_w_full().child(list.build(theme, layer));
-    }
     let typed = typed_root(saved);
     let field = Field::new("scripts-other", words.other, &saved.other).placeholder(words.other).on_edit(|app: &mut Snowkite| &mut app.saved.other);
-    let field = field.on_submit(add_typed).on_key(leaves).build(theme);
-    let add = Button::new("scripts-add-typed", words.add).icon(icons::plus()).disabled(valid_root(saved).is_none()).on_press(add_typed);
+    let field = field.on_submit(add_typed).on_key(|app: &mut Snowkite, event, tx| {
+        let leaves = leaves(app, event, tx);
+        app.saved.typing &= !leaves;
+        leaves
+    });
+    let add = Button::new("scripts-add-typed", words.add).tone(Tone::Primary).disabled(valid_root(saved).is_none()).on_press(add_typed);
     let wrong = js::len(typed) > 2 && !is_full_path(typed);
     let wrong = wrong.then(|| text(words.invalid).key("scripts-invalid").font(HINT).color(theme.colors.text_muted).wrap().role("status"));
-    let line = row().w_full().gap(8.0).items_center().child(col().grow(1.0).min_w(0.0).child(field)).child(add.build(theme));
-    col().w_full().gap(8.0).child(line).children(wrong)
+    let line = row().w_full().gap(8.0).items_center().child(col().grow(1.0).min_w(0.0).child(field.build(theme))).child(add.build(theme));
+    col().key("scripts-typing").w_full().pb(8.0).gap(8.0).child(line).children(wrong)
 }
 
 /// The scripts of each repository, picked among those seen or typed.
@@ -322,14 +348,23 @@ pub fn scripts(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let phone = cx.window_width() <= PHONE;
     let mut layer = vec![];
     let projects: Vec<El> = app.saved.projects.iter().map(|(root, typed)| project(app, root, typed, phone, &mut layer)).collect();
-    let about = text(t().settings.prefs.rows.project_scripts.shared).font(HINT).color(theme.colors.text_muted).wrap().w_full();
-    let mut body = col().key("scripts").w_full().gap(12.0).child(about).children(projects);
-    if app.saved.projects.len() < MAX_PROJECT_SCRIPTS {
-        body = body.child(adding(app, theme, &mut layer));
+    let words = &t().settings.prefs.rows.project_scripts;
+    let none = projects.is_empty() && !app.saved.typing;
+    let line = || el().w_full().py(6.0).child(el().w_full().h(1.0).fill(theme.colors.tint_2));
+    let mut body = col().key("scripts").w_full().children(app.saved.typing.then(|| typing(app, theme)));
+    if none {
+        body = body.child(empty(icons::folder(), words.none, Some(words.none_text), theme).key("scripts-none").py(20.0));
+    }
+    for (at, one) in projects.into_iter().enumerate() {
+        body = if at > 0 { body.child(line()) } else { body };
+        body = body.child(one);
+    }
+    if !none {
+        body = body.child(line()).child(text(words.shared).font(HINT).color(theme.colors.text_muted).wrap().w_full().pt(4.0));
     }
     // left, a path half typed is not found again, as on the page
     let body = body.on_unmount(|app: &mut Snowkite, _: &mut Tx| {
-        (app.saved.typing, app.saved.open, app.saved.choosing) = (false, false, None);
+        (app.saved.typing, app.saved.choosing) = (false, None);
         app.saved.other.clear();
     });
     over(body, layer)

@@ -4,12 +4,19 @@ import { capitalized, formatClock, formatDuration } from '../lib/format.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useNow } from '../lib/useNow.ts';
 import { permissionTitle } from '../state/labels.ts';
-import { lastDay, recapEmpty, recapOf, runKey, type RecapAsk, type RecapFailure, type RecapFinished } from '../state/recap.ts';
+import { lastDay, recapEmpty, recapOf, runKey, type RecapAsk, type RecapFailure, type RecapFinished, type RecapWorking } from '../state/recap.ts';
+import { displayName } from '../state/queue.ts';
 import { choiceLabel } from '../state/row-answer.ts';
+import { sessionLine } from '../state/session-line.ts';
 import { useSessions } from '../state/sessions.ts';
-import { dayLabel, TriggerIcon } from './AutomataDialog.tsx';
-import { AutomatonIcon, CheckIcon, CloseIcon, FailedIcon, HandIcon, PermissionIcon, QuestionIcon, RefreshIcon, SendUpIcon } from './Icons.tsx';
-import { EmptyState } from './PrefsRow.tsx';
+import { notHidden } from '../state/teams.ts';
+import { nextStart } from '../state/triggers.ts';
+import { AgentMark } from './AgentMark.tsx';
+import { chooseTrigger } from '../state/trigger-board.ts';
+import { dayLabel, scheduleLabel, TriggerIcon } from './AutomataDialog.tsx';
+import { Fibre } from './Fibre.tsx';
+import { Group, GroupAction, SheetHead } from './Group.tsx';
+import { AutomatonIcon, CheckIcon, ChevronRightIcon, CloseIcon, FailedIcon, HandIcon, MessageIcon, ModsIcon, PermissionIcon, QuestionIcon, RefreshIcon, SendUpIcon } from './Icons.tsx';
 import { PullRequestMark } from './PullRequestBadge.tsx';
 import { useAnswerButtons } from './useAnswerButtons.ts';
 import { useCan } from './useCan.ts';
@@ -31,7 +38,7 @@ export function RecapPage() {
   const [dismissed, setDismissed] = useState(() => readPreference<string[]>(DISMISSED, []));
   const recap = useMemo(() => recapOf({ sessions, teamRuns, seen, triggers: triggers.triggers, runs: triggers.runs, dismissed, absence }), [sessions, teamRuns, seen, triggers, dismissed, absence]);
   const words = t.recap;
-  const { asks, failures, finished, quietTriggers } = recap;
+  const { working, asks, failures, finished, quietTriggers } = recap;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -58,50 +65,107 @@ export function RecapPage() {
   );
   const quiet = quietTriggers > 0 ? words.quiet(quietTriggers) : '';
 
+  const idle = recapEmpty(recap) && !working.length;
+
   return (
     <section className="cp-autos cp-recap" aria-label={words.title}>
-      <header className="cp-autos__top">
-        <h2>{words.title}</h2>
-        <span className="cp-recap__span">{known ? words.span(clockOf(known.from, now), clockOf(known.to, now)) : words.lastDay}</span>
-        <span className="cp-recap__grow" />
-        <button type="button" className="cp-icon-button" aria-label={words.close} title={words.close} onClick={() => useSessions.getState().openRecap(false)}><CloseIcon /></button>
-      </header>
-      {recapEmpty(recap) ? (
-        <div className="cp-recap__card cp-recap__blank"><EmptyState halo="calm" icon={<CheckIcon />} title={words.empty} text={quiet ? `${words.emptyText} ${quiet}.` : words.emptyText} /></div>
-      ) : (
-        <div className="cp-recap__board" data-layout={asks.length > 0 && finished.length > 0 ? 'columns' : 'stacked'}>
-          {(asks.length > 0 || failures.length > 0) && (
-            <div className="cp-recap__column">
-              {asks.length > 0 && <Card title={words.waiting(asks.length)} kind="asks">{asks.map((ask) => <Ask key={askKey(ask)} ask={ask} now={now} />)}</Card>}
-              {failed}
-            </div>
-          )}
+      <div className="cp-sheet__scroll">
+        <div className="cp-sheet">
+          <SheetHead title={asks.length ? words.waiting(asks.length) : words.nothingWaits} />
+          <p className="cp-recap__facts">
+            {working.length > 0 && <span className="cp-recap__at-work">{words.atWork(working.length)}</span>}
+            {finished.length > 0 && <span>{words.finished(finished.length)}</span>}
+            {quiet && !finished.length && <span>{quiet}</span>}
+            <span>{known ? words.span(clockOf(known.from, now), clockOf(known.to, now)) : words.lastDay}</span>
+          </p>
+          {idle && <Quiet now={now} />}
+          {asks.length > 0 && <Card title={words.yours} kind="asks">{asks.map((ask) => <Ask key={askKey(ask)} ask={ask} now={now} />)}</Card>}
+          {failed}
+          {working.length > 0 && <Card title={words.working} kind="working">{working.map((each) => <Working key={each.session.id} working={each} now={now} />)}</Card>}
           {finished.length > 0 && (
-            <div className="cp-recap__column">
-              <Card
-                title={words.finished(finished.length)} kind="finished"
-                action={<button type="button" className="cp-button" data-variant="quiet" onClick={() => { for (const { session } of finished) useSessions.getState().markSeen(session.id, true); }}><CheckIcon />{words.markAllRead}</button>}
-                foot={quiet && <><AutomatonIcon /><span>{quiet}</span></>}
-              >
-                {finished.map((each) => <Finished key={each.session.id} finished={each} now={now} />)}
-              </Card>
-            </div>
+            <Card
+              title={words.ended} kind="finished" note={quiet}
+              action={<button type="button" className="cp-button" data-variant="quiet" onClick={() => { for (const { session } of finished) useSessions.getState().markSeen(session.id, true); }}><CheckIcon />{words.markAllRead}</button>}
+            >
+              {finished.map((each) => <Finished key={each.session.id} finished={each} now={now} />)}
+            </Card>
           )}
         </div>
-      )}
+      </div>
     </section>
+  );
+}
+
+const NEXT = 4;
+const RECENT = 6;
+const NEW = 3;
+
+/** When nothing waits nor ended: the automations that start next, and the last sessions to go back to. Someone new is told what to start with. */
+function Quiet({ now }: { now: number }) {
+  const words = t.recap;
+  const sessions = useSessions((s) => s.sessions);
+  const seen = useSessions((s) => s.seen);
+  const triggers = useSessions((s) => s.triggers.triggers);
+  const paused = useSessions((s) => s.preferences.automataPaused);
+  const mods = useSessions((s) => s.mods);
+  const recent = Object.values(sessions).filter((session) => notHidden(session) && !session.team).sort((a, b) => b.stateSince - a.stateSince).slice(0, RECENT);
+  const starts = (paused ? [] : triggers).filter((trigger) => trigger.enabled)
+    .flatMap((trigger) => { const at = nextStart(trigger, now); return at ? [{ trigger, at }] : []; })
+    .sort((a, b) => a.at - b.at).slice(0, NEXT);
+  const { openNewSession, openAutomata, openAddons } = useSessions.getState();
+  const steps = [
+    { id: 'session' as const, shown: !recent.length, icon: <MessageIcon />, open: () => openNewSession({}) },
+    { id: 'automaton' as const, shown: !triggers.length, icon: <AutomatonIcon />, open: () => openAutomata(true, null, null, true) },
+    { id: 'mod' as const, shown: !mods?.length, icon: <ModsIcon />, open: () => openAddons('mods') },
+  ].filter((step) => step.shown);
+  return (
+    <>
+      {recent.length < NEW && steps.length > 0 && (
+        <Group title={words.start} note={words.startNote}>
+          <ul className="cp-recap__list">
+            {steps.map(({ id, icon, open }) => (
+              <li key={id} className="cp-recap__first">
+                <button type="button" className="cp-way" onClick={open}>
+                  <span className="cp-way__mark">{icon}</span>
+                  <span className="cp-way__text"><strong>{words.starts[id].title}</strong><small>{words.starts[id].hint}</small></span>
+                  <ChevronRightIcon />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Group>
+      )}
+      {starts.length > 0 && (
+        <Card title={words.upcoming} kind="starts">
+          {starts.map(({ trigger, at }) => {
+            const open = () => { chooseTrigger(trigger.id); openAutomata(true); };
+            return (
+              <li key={trigger.id} className="cp-recap__row" data-start onClick={open}>
+                <span className="cp-way__mark"><TriggerIcon trigger={trigger} /></span>
+                <div className="cp-recap__line"><button type="button" className="cp-recap__title">{trigger.name}</button><time dateTime={new Date(at).toISOString()}>{dayLabel(at, now)}</time></div>
+                <p>{scheduleLabel(trigger)}</p>
+              </li>
+            );
+          })}
+        </Card>
+      )}
+      {recent.length > 0 && (
+        <Card title={words.recent} kind="recent">
+          {recent.map((session) => <Finished key={session.id} finished={{ session, name: displayName(session), at: session.stateSince, result: sessionLine(session, seen).text }} now={now} />)}
+        </Card>
+      )}
+    </>
   );
 }
 
 const askKey = (ask: RecapAsk) => `${ask.session.id}:${'prompt' in ask ? ask.prompt.requestId : ask.kind}`;
 
-function Card({ title, kind, action, foot, children }: { title: string; kind: 'asks' | 'failed' | 'finished'; action?: ReactNode; foot?: ReactNode; children: ReactNode }) {
+function Card({ title, kind, note, action, children }: { title: string; kind: 'asks' | 'failed' | 'working' | 'finished' | 'starts' | 'recent'; note?: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <section className="cp-recap__card" data-kind={kind}>
-      <div className="cp-recap__head"><h3>{title}</h3><span className="cp-recap__grow" />{action}</div>
-      <ul className="cp-recap__list">{children}</ul>
-      {foot && <div className="cp-recap__foot">{foot}</div>}
-    </section>
+    <Group title={title} note={note}>
+      {action && <GroupAction>{action}</GroupAction>}
+      <ul className="cp-recap__list" data-kind={kind}>{children}</ul>
+    </Group>
   );
 }
 
@@ -112,20 +176,28 @@ const Tile = ({ status, children }: { status: 'question' | 'permission' | 'error
 function Ask({ ask, now }: { ask: RecapAsk; now: number }) {
   const words = t.recap;
   const permission = ask.kind === 'permission' || (ask.kind === 'elsewhere' && ask.reason === 'permission');
+  const open = () => openSession(ask.session.id);
+  const tile = <Tile status={permission ? 'permission' : 'question'}>{ask.kind === 'pending' ? <HandIcon /> : permission ? <PermissionIcon /> : <QuestionIcon />}</Tile>;
+  const since = <time dateTime={new Date(ask.at).toISOString()}>{ask.kind === 'pending' ? clockOf(ask.at, now) : words.blocked(formatDuration(now - ask.at))}</time>;
+  if (ask.kind === 'elsewhere') {
+    return (
+      <li className="cp-recap__ask" data-elsewhere>
+        {tile}
+        <div className="cp-recap__body">
+          <button type="button" className="cp-recap__title" onClick={open}>{ask.name}</button>
+          <p className="cp-recap__hint">{ask.text || (permission ? words.waitsPermission : words.waitsAnswer)}</p>
+        </div>
+        {since}
+        <button type="button" className="cp-button" onClick={open}>{words.open}</button>
+      </li>
+    );
+  }
   return (
     <li className="cp-recap__ask">
-      <Tile status={permission ? 'permission' : 'question'}>{ask.kind === 'pending' ? <HandIcon /> : permission ? <PermissionIcon /> : <QuestionIcon />}</Tile>
+      {tile}
       <div className="cp-recap__body">
-        <div className="cp-recap__from">
-          <button type="button" className="cp-recap__link" onClick={() => openSession(ask.session.id)}>{ask.name}</button>
-          <time dateTime={new Date(ask.at).toISOString()}>{ask.kind === 'pending' ? clockOf(ask.at, now) : words.blocked(formatDuration(now - ask.at))}</time>
-        </div>
-        {ask.kind === 'question' ? <QuestionAsk ask={ask} /> : ask.kind === 'permission' ? <PermissionAsk ask={ask} /> : ask.kind === 'pending' ? <PendingAsk ask={ask} /> : (
-          <>
-            <p className="cp-recap__question">{ask.text || (permission ? words.waitsPermission : words.waitsAnswer)}</p>
-            <div className="cp-recap__actions"><button type="button" className="cp-button" onClick={() => openSession(ask.session.id)}>{words.open}</button></div>
-          </>
-        )}
+        <div className="cp-recap__from"><button type="button" className="cp-recap__link" onClick={open}>{ask.name}</button>{since}</div>
+        {ask.kind === 'question' ? <QuestionAsk ask={ask} /> : ask.kind === 'permission' ? <PermissionAsk ask={ask} /> : <PendingAsk ask={ask} />}
       </div>
     </li>
   );
@@ -230,9 +302,24 @@ function Failure({ failure, now, onDismiss }: { failure: RecapFailure; now: numb
   );
 }
 
+function Working({ working: { session, name, at }, now }: { working: RecapWorking; now: number }) {
+  const said = useSessions((s) => sessionLine(session, s.seen).text);
+  return (
+    <li className="cp-recap__row" onClick={() => openSession(session.id)}>
+      <span className="cp-recap__face"><AgentMark name={name} size="lg" /><Fibre /></span>
+      <div className="cp-recap__line">
+        <button type="button" className="cp-recap__title">{name}</button>
+        <time>{formatDuration(now - at)}</time>
+      </div>
+      {said && <p>{said}</p>}
+    </li>
+  );
+}
+
 function Finished({ finished: { session, name, at, result }, now }: { finished: RecapFinished; now: number }) {
   return (
-    <li className="cp-recap__finished" onClick={() => openSession(session.id)}>
+    <li className="cp-recap__row" data-ended onClick={() => openSession(session.id)}>
+      <span className="cp-recap__face"><AgentMark name={name} size="lg" /></span>
       <div className="cp-recap__line">
         <button type="button" className="cp-recap__title">{name}</button>
         <PullRequestMark pullRequests={session.pullRequests} />

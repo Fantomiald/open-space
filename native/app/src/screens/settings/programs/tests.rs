@@ -166,7 +166,7 @@ pub fn settings(more: Value) -> Value {
 }
 
 fn about(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
-    let page = |app: &Snowkite, cx: &mut Cx<Snowkite>| page(app, || vec![super::hero(app, cx), super::agents(app, cx), super::tools(app, cx), super::more(app, cx)]);
+    let page = |app: &Snowkite, cx: &mut Cx<Snowkite>| page(app, || vec![super::hero(app, None, cx), super::agents(app, cx), super::tools(app, cx), super::more(app)]);
     crate::frame(page, app, cx)
 }
 

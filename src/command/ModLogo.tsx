@@ -9,9 +9,9 @@ const logoOf = (official: string | null | undefined) => (official && Object.hasO
 
 export const hasLogo = (mod: Pick<ModInfo, 'catalog'>) => logoOf(mod.catalog?.id) !== null;
 
-export function ModLogo({ official, icon, chosen }: { official: string | null; icon: ModIcon; chosen: string | null }) {
+export function ModLogo({ official, icon, chosen, size }: { official: string | null; icon: ModIcon; chosen: string | null; size?: 'small' }) {
   const Icon = MOD_ICONS[icon], logo = logoOf(official) ?? chosen;
-  return <span className="cp-tool-logo" aria-hidden="true">{logo ? <ToolMark id={logo} /> : <Icon />}</span>;
+  return <span className="cp-tool-logo" data-size={size} aria-hidden="true">{logo ? <ToolMark id={logo} /> : <Icon />}</span>;
 }
 
 export function ModMark({ mod }: { mod: Pick<ModInfo, 'catalog' | 'icon' | 'logo'> }) {

@@ -1,6 +1,6 @@
 //! The page: its head, what to look at, and the automations as a list.
 
-use rune::{Color, Current, Cursor, Cx, El, LoopSpec, ScrollSpec, Shadow, TextStyle, Tx, col, el, row, text};
+use rune::{Color, Current, Cursor, Cx, El, ScrollSpec, Shadow, Tx, col, el, row, text};
 use rune_kit::headless;
 use snowkite_core::help::format::{self, capitalized, home_relative};
 use snowkite_core::help::media;
@@ -18,7 +18,8 @@ use super::{
 use crate::icons::fibre::fibre;
 use crate::icons::marks::MarkSize;
 use crate::icons::tools::mod_mark;
-use crate::kit::{Button, Choice, Tone, digits, frames, icon_button, segmented, switch};
+use crate::kit::shown::beat;
+use crate::kit::{Button, Choice, Create, Opt, Tone, digits, dot, frames, icon_button, over, segmented, select, switch};
 use crate::screens::automations::editor::Editor;
 use crate::screens::decoration::ground::empty_in_halo;
 use crate::screens::menus::{Item, MenuItems, context_menu, menu_under};
@@ -31,11 +32,9 @@ use crate::{Place, Snowkite, icons};
 const ROOMY: f32 = 1120.0;
 const MODELS: [&str; 4] = ["opus", "sonnet", "haiku", "fable"];
 
-/// A working card of the page.
-pub(super) fn card(board: &Board, key: &str) -> El {
-    let c = &board.theme.colors;
-    let card = col().w_full().grow(1.0).min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).border(1.0, c.border);
-    board.app.look.flat_pane(card, key, c.work)
+/// A part of the page that takes the room left in its frame.
+pub(super) fn part(key: &str) -> El {
+    col().key(key.to_owned()).w_full().grow(1.0).min_h(0.0)
 }
 
 /// What chooses the rows, at the head of a card.
@@ -49,6 +48,9 @@ pub(super) fn scrolled(key: &str, body: El) -> El {
 
 /// "claude-opus-5" gives "Opus".
 pub(super) fn family_of(model: &str) -> String {
+    if model.is_empty() {
+        return "Claude".to_owned();
+    }
     let lower = model.to_lowercase();
     capitalized(MODELS.into_iter().find(|family| lower.contains(family)).unwrap_or(model))
 }
@@ -96,10 +98,8 @@ pub fn trigger_tile(app: &Snowkite, trigger: &Trigger, side: f32, ink: Color, li
 }
 
 /// The dot of what is at work.
-pub(super) fn dot(tone: Color, halo: bool, breathes: bool) -> El {
-    let dot = el().size(6.0, 6.0).radius(3.0).fill(tone);
-    let dot = if halo { dot.box_shadow(Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 3.0, color: tone.alpha(0.18), inset: false }) } else { dot };
-    if breathes { dot.looping(LoopSpec::opacity(1.8, 0.0, 0.35, 1.0)) } else { dot }
+pub(super) fn live_dot(tone: Color, live: bool) -> El {
+    if live { dot(tone).looping(beat(0.0)) } else { dot(tone) }
 }
 
 /// Between two facts of a line.
@@ -121,37 +121,46 @@ pub(super) fn page(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let page = &app.automations;
     let narrow = !media::is_wide(cx.window_width());
     let inspected = board.picked(narrow).filter(|_| page.view != View::Outside && page.editing.is_none());
-    let body = row().key("automations").w_full().h_full().min_h(0.0).gap(sizes::GAP).role("region").label(t().automata.title);
-    let main = |cx: &mut Cx<Snowkite>| {
-        let main = col().key("auto-main").grow(1.0).min_w(0.0).h_full().min_h(0.0).gap(sizes::GAP).child(head(&board));
+    let framed = |inside: El| frames::page(app, "automations").key("automations").role("region").label(t().automata.title).child(inside);
+    let body = row().w_full().h_full().min_h(0.0);
+    let mut layer = vec![];
+    let main = |cx: &mut Cx<Snowkite>, layer: &mut Vec<El>| {
+        let main = col().key("auto-main").grow(1.0).min_w(0.0).h_full().min_h(0.0);
         if page.editing.is_some() {
+            // it has a head of its own
             return main.child(col().key("auto-editor").w_full().grow(1.0).min_h(0.0).child(Editor::view(app, cx)));
         }
+        let main = main.child(head(&board, cx.window_width()));
         match page.view {
             View::Outside => main.child(outside::draw(&board)),
             View::History => main.child(runs::history(&board)),
-            View::List => main.children(watch(&board, narrow)).child(automations(&board, inspected.map(|trigger| trigger.id.as_str()), cx)),
+            View::List => main.children(watch(&board, narrow)).child(automations(&board, inspected.map(|trigger| trigger.id.as_str()), cx, layer)),
         }
     };
     if narrow {
-        return match inspected {
+        let inside = match inspected {
             Some(trigger) => body.child(inspector::draw(&board, trigger, true).grow(1.0).min_w(0.0)),
-            None => body.child(main(cx)),
+            None => body.child(main(cx, &mut layer)),
         };
+        return over(framed(inside), layer);
     }
-    let side = if cx.window_width() > ROOMY { 416.0 } else { 352.0 };
-    body.child(main(cx)).children(inspected.map(|trigger| inspector::draw(&board, trigger, false).w(side).grow(0.0)))
+    let side = if cx.window_width() > ROOMY { frames::BESIDE_WIDE } else { 336.0 };
+    let inside = body.child(main(cx, &mut layer)).children(inspected.map(|trigger| frames::beside(inspector::draw(&board, trigger, false), side, board.theme)));
+    over(framed(inside), layer)
 }
 
-fn head(board: &Board) -> El {
+/// In a window this narrow the head has no room to say what starts next: the list does.
+const NO_NEXT: f32 = 760.0;
+
+fn head(board: &Board, width: f32) -> El {
     let c = &board.theme.colors;
     let (app, state) = (board.app, board.state);
     let page = &app.automations;
     let words = &t().automata.board;
     let small = |words: String, ink: Color| digits(text(words).font(sizes::SMALL).color(ink).nowrap());
     let strong = |words: String| digits(text(words).font(sizes::LABEL).color(c.text_secondary).nowrap());
-    let mut line = row().key("auto-head").w_full().h(48.0).pl(16.0).pr(10.0).gap(10.0).items_center().radius(sizes::RADIUS_LG).fill(c.head).border(1.0, c.border);
-    line = line.child(text(t().automata.title).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD)).color(c.text).nowrap().role("heading"));
+    let mut line = frames::page_head("auto-head", board.theme);
+    line = line.child(frames::page_title(t().automata.title, board.theme).shrink_by(0.0));
     if board.paused() {
         let pill =
             row().key("auto-paused").h(20.0).px(7.0).gap(4.0).items_center().radius(sizes::RADIUS_SM).fill(c.permission.alpha(0.14)).role("status").label(words.all_paused_short);
@@ -172,9 +181,9 @@ fn head(board: &Board) -> El {
         let mut summary = row().shrink().min_w(0.0).gap(8.0).items_center().clip_x().child(strong((words.summary.active)(active as f64)));
         if live > 0 {
             let live = text((words.summary.live)(live as f64)).font(sizes::LABEL).color(c.working).nowrap();
-            summary = summary.child(point(c)).child(row().px(3.0).gap(6.0).items_center().child(dot(c.working, true, true)).child(live));
+            summary = summary.child(point(c)).child(row().gap(6.0).items_center().child(live_dot(c.working, true)).child(live));
         }
-        if let Some(next) = next {
+        if let Some(next) = next.filter(|_| width > NO_NEXT) {
             summary = summary.child(point(c)).child(small(words.summary.next.to_owned(), c.text_muted)).child(strong(board.clock.time(next)));
         }
         line = line.child(summary);
@@ -201,23 +210,15 @@ fn create(app: &mut Snowkite, _: &mut Tx) {
     edit(app, Some(Editing { id: None, test: false }));
 }
 
-/// The button that makes one: its cross is on the accent.
+/// The button that makes one.
 fn new_button(board: &Board) -> El {
-    let c = &board.theme.colors;
-    let name = t().automata.board.add;
     let on = board.app.automations.editing.as_ref().is_some_and(|editing| editing.id.is_none());
-    let cross = row().size(16.0, 16.0).center().radius(sizes::RADIUS_XS).fill(c.accent).child(icons::sized(icons::plus(), 10.0).color(c.accent_text));
-    let body = row().key("auto-new").h(sizes::HEIGHT).pl(6.0).pr(10.0).gap(6.0).items_center().radius(sizes::RADIUS_MD).border(1.0, c.line).cursor(Cursor::Pointer);
-    let body = body.hover_fill(c.panel_raised).focus_ring(2.0, 2.0, c.focus);
-    let body = if on { body.fill(c.panel_raised) } else { body };
-    let ink = if on { c.text } else { c.text_secondary };
-    let body = body.child(cross).child(text(name).font(sizes::LABEL).color(ink).nowrap().a11y_hidden());
-    headless::Button::new(body).label(name).pressed(on).on_press(create).build()
+    Create::new("auto-new", t().automata.board.add).on(on).on_press(create, board.theme)
 }
 
 /// The button of a menu.
 pub(super) fn more_button(board: &Board, name: &str) -> El {
-    icon_button("more", name, icons::more()).tone(Tone::Secondary).build(board.theme)
+    icon_button("more", name, icons::more()).build(board.theme)
 }
 
 fn page_menu(board: &Board, manages: bool) -> Option<El> {
@@ -295,8 +296,7 @@ fn watch(board: &Board, narrow: bool) -> Option<El> {
         }
     });
     let frame = if narrow { col() } else { row() };
-    let frame = frame.key("auto-watch").w_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).border(1.0, c.border);
-    let frame = board.app.look.flat_pane(frame, "auto-watch", c.work);
+    let frame = frame.key("auto-watch").w_full().border_sides([0.0, 0.0, 1.0, 0.0], c.tint_2);
     Some(frame.role("list").label(t().automata.board.watch.title).children(items.collect::<Vec<_>>()))
 }
 
@@ -323,7 +323,7 @@ fn watched(board: &Board, kind: WatchKind, trigger: &Trigger, alone: bool) -> El
         _ => String::new(),
     };
 
-    let small = |what: &str, name: &str| Button::new(key(what), name).small();
+    let small = |what: &str, name: &str| Button::new(key(what), name);
     let opens = |button: Button, session: &Session| {
         let id = session.id.clone();
         button.on_press(move |app: &mut Snowkite, tx: &mut Tx| follow(app, &id, tx)).build(board.theme)
@@ -363,7 +363,7 @@ fn watched(board: &Board, kind: WatchKind, trigger: &Trigger, alone: bool) -> El
         .items_center()
         .cursor(Cursor::Pointer)
         .focus_ring(2.0, 2.0, c.focus)
-        .child(dot(tone_color(tone, c), tone == RunTone::Live, false))
+        .child(live_dot(tone_color(tone, c), tone == RunTone::Live))
         .child(name);
     let picked = id.to_owned();
     let name = headless::Button::new(name).label(trigger.input.name.clone()).on_press(move |app: &mut Snowkite, tx: &mut Tx| pick(app, &picked, false, tx)).build();
@@ -379,14 +379,14 @@ fn watched(board: &Board, kind: WatchKind, trigger: &Trigger, alone: bool) -> El
     }
     if kind == WatchKind::Check {
         let id = id.to_owned();
-        let close = icon_button(key("close"), (words.dismiss)(&trigger.input.name), icons::close()).small().help(words.dismiss_title);
+        let close = icon_button(key("close"), (words.dismiss)(&trigger.input.name), icons::close()).help(words.dismiss_title);
         let close = close.on_press(move |app: &mut Snowkite, tx: &mut Tx| dismiss(app, &id, tx)).build(board.theme);
         item = item.pr(40.0).child(row().pin(None, Some(8.0), Some(8.0), None).group_opacity(0.0, 1.0).child(close));
     }
     item
 }
 
-fn automations(board: &Board, shown: Option<&str>, cx: &mut Cx<Snowkite>) -> El {
+fn automations(board: &Board, shown: Option<&str>, cx: &mut Cx<Snowkite>, layer: &mut Vec<El>) -> El {
     let roomy = cx.window_width() > ROOMY;
     let state = board.state;
     let words = &t().automata;
@@ -394,7 +394,7 @@ fn automations(board: &Board, shown: Option<&str>, cx: &mut Cx<Snowkite>) -> El 
     let tones = last_tones(&state.runs, app.state.sessions());
     let fits = |filter, trigger: &Trigger| matches_filter(filter, trigger, tones.get(trigger.id.as_str()).copied());
     let manages = board.can("saveTrigger");
-    let mut list = card(board, "auto-list");
+    let mut list = part("auto-list");
     if !state.triggers.is_empty() {
         let names = &words.board.filters;
         let names = [("all", names.all), ("cron", names.cron), ("webhook", names.webhook), ("paused", names.paused), ("check", names.check)];
@@ -403,12 +403,11 @@ fn automations(board: &Board, shown: Option<&str>, cx: &mut Cx<Snowkite>) -> El 
         let choices = there.iter().map(|&at| Choice::new(names[at].0, names[at].1).count(count(at).to_string(), at == 4 && count(at) > 0)).collect();
         let chosen = there.iter().position(|&at| at == app.automations.filter);
         let choice = segmented("auto-filter", words.board.filters_label, choices, chosen).on_choose(move |app: &mut Snowkite, at, _: &mut Tx| app.automations.filter = there[at]);
-        let sort = Button::new("auto-sort", if app.automations.by_name { words.board.sort.name } else { words.board.sort.next })
-            .icon(icons::arrows())
-            .tone(Tone::Quiet)
-            .help(words.board.sort_hint);
-        let sort = sort.on_press(|app: &mut Snowkite, _: &mut Tx| app.automations.by_name = !app.automations.by_name);
-        list = list.child(filters(board).child(choice.build(board.theme)).child(el().grow(1.0)).child(sort.build(board.theme)));
+        let sorts = vec![Opt::new("next", words.board.sort.next), Opt::new("name", words.board.sort.name)];
+        let sort =
+            select("auto-sort", words.board.sort_hint, sorts, Some(if app.automations.by_name { "name" } else { "next" }), app.automations.sorting).list_width(160.0).from_right();
+        let sort = sort.on_open(|app: &mut Snowkite, open, _| app.automations.sorting = open).on_choose(|app: &mut Snowkite, chosen, _| app.automations.by_name = chosen == "name");
+        list = list.child(filters(board).child(choice.build(board.theme)).child(el().grow(1.0)).child(row().shrink_by(0.0).child(sort.build(board.theme, layer))));
     }
     let rows: Vec<El> =
         board.sorted().into_iter().filter(|trigger| fits(filter(app), trigger)).map(|trigger| line(board, trigger, shown == Some(&trigger.id), roomy, manages)).collect();
@@ -422,7 +421,7 @@ fn automations(board: &Board, shown: Option<&str>, cx: &mut Cx<Snowkite>) -> El 
             let blank = empty_in_halo(app, "auto-empty", icons::automaton(), empty.automata.title, Some(empty.automata.text), false, cx)
                 .py(28.0)
                 .children(first.map(|first| row().pt(8.0).child(first)));
-            body.child(blank)
+            body.min_h_frac(1.0).justify_center().child(blank)
         }
     };
     list.child(scrolled("auto-rows", body.children(deleted(board))))
@@ -448,7 +447,7 @@ pub(super) fn team_name<'a>(board: &Board<'a>, trigger: &Trigger) -> &'a str {
 
 fn chip(icon: El, words: &str, c: &Colors) -> El {
     let edge = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: c.tint_2, inset: true };
-    let body = row().h(22.0).px(8.0).gap(5.0).items_center().radius(sizes::RADIUS_SM).fill(c.tint_1).box_shadow(edge);
+    let body = row().h(sizes::HEIGHT_TAG).px(6.0).gap(4.0).items_center().radius(sizes::RADIUS_SM).fill(c.tint_1).box_shadow(edge);
     body.child(icons::sized(icon, sizes::ICON_XS).color(c.text_muted)).child(text(words.to_owned()).font(sizes::SMALL).color(c.text_muted).nowrap())
 }
 
@@ -459,7 +458,7 @@ fn next(board: &Board, trigger: &Trigger, roomy: bool) -> (Vec<El>, String) {
     let now = board.clock.now;
     let small = |words: String| digits(text(words).font(sizes::SMALL).color(c.text_muted).nowrap());
     let live = |tone: Color, name: String, since: String| {
-        let name_el = row().px(3.0).gap(6.0).items_center().child(dot(tone, true, true)).child(text(name.clone()).font(MEDIUM).color(tone).nowrap());
+        let name_el = row().gap(6.0).items_center().child(live_dot(tone, true)).child(text(name.clone()).font(MEDIUM).color(tone).nowrap());
         (vec![name_el, small(since.clone())], format!("{name} {since}"))
     };
     if let Some(session) = board.working(&trigger.id).first() {

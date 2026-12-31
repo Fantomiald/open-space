@@ -2,10 +2,11 @@
 
 use std::rc::Rc;
 
-use rune::{Cx, El, PointerPress, Side, TextStyle, Tx, col, el, row, text};
+use rune::{Cx, El, PointerPress, Side, Tx, col, el, row, text};
 use rune_kit::{Menu, MenuEntry, MenuItem as RuneItem, Placement};
 
 use super::{Items, Menus};
+use crate::kit::over::menu_title;
 use crate::kit::shown::kbd;
 use crate::kit::{digits, switch};
 use crate::theme::{Theme, sizes};
@@ -151,7 +152,7 @@ impl Item {
         self
     }
 
-    /// One of several, with a tick at its end; one with an icon shows its choice there.
+    /// One of several, with a tick at its end.
     pub fn radio(mut self, checked: bool) -> Self {
         self.checked = Some(checked);
         self.radio = true;
@@ -266,8 +267,8 @@ impl MenuItems {
                 Entry::Separator => menu.separator(),
                 // Rune's own is in the colour of its chevrons, which are not drawn
                 Entry::Label(label) => {
-                    let words = text(label.clone()).font(TextStyle::new(sizes::TEXT_2XS, sizes::MEDIUM)).color(theme.colors.text_muted);
-                    menu.custom(row().role("heading").label(label).h(28.0).px(10.0).items_center().child(words.a11y_hidden()))
+                    let words = menu_title(&label, &theme.colors).a11y_hidden();
+                    menu.custom(row().role("heading").label(label).child(words))
                 }
                 Entry::Custom(row) => menu.custom(row),
             };
@@ -350,7 +351,7 @@ impl Rows<'_> {
         end.extend(item.badge.clone().map(|badge| digits(text(badge).font(sizes::SMALL)).color(c.text_muted)));
         end.extend(match item.checked {
             Some(on) if !item.radio && !item.many => Some(switch("switch", "", on).build(self.theme).inert()),
-            Some(true) if item.many || item.lead.is_none() => Some(small(icons::check())),
+            Some(true) => Some(icons::sized(icons::check(), sizes::ICON_SM).color(ink)),
             _ => None,
         });
         if item.children.is_some() {

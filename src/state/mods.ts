@@ -12,7 +12,7 @@ import type { Edge } from './windows.ts';
 type Size = { width: number; height: number };
 
 /** the height of a window's title bar, over the mod's page */
-export const MOD_HEAD = 51;
+export const MOD_HEAD = 49;
 /** the first window opens at the top left, under the header; the next ones beside it */
 const OPENING_TOP = 72;
 const STEP = 32;

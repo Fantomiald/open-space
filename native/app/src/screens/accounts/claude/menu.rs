@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use rune::{Align, Color, Cursor, Cx, El, Key, KeyEvent, ScrollSpec, Side, TextStyle, Transition, Tx, col, el, row, text};
+use rune::{Align, Color, Cursor, Cx, El, Key, KeyEvent, ScrollSpec, Side, Transition, Tx, col, el, row, text};
 use rune_kit::headless;
 use snowkite_core::help::format::capitalized;
 use snowkite_core::protocol::{AccountColor, AccountInfo, ClientMessage, LoginStep, Preferences};
@@ -16,12 +16,13 @@ use snowkite_core::words::t;
 
 use super::usage::{self, UsageRow};
 use super::{AccountField, dialog, keep, panel, read, relay, tell};
-use crate::kit::over::over;
+use crate::kit::over::{menu_check, menu_line, menu_row, menu_title, over, surface};
+use crate::kit::{chosen, corner_dot};
 use crate::screens::accounts::roster;
 use crate::screens::menus::{Action, cli_badge};
 use crate::screens::shared::marks::{live_quota, quota_ring};
 use crate::screens::shared::sure::{self, Ask};
-use crate::theme::{Theme, sizes};
+use crate::theme::{Colors, Theme, sizes};
 use crate::{MAIN, Snowkite, icons};
 
 pub const SWITCHER: &str = "account-switcher";
@@ -170,11 +171,6 @@ fn outside(trigger: &str, key: &str) -> El {
     })
 }
 
-fn surface(theme: &Theme) -> El {
-    let c = &theme.colors;
-    theme.menu.iter().fold(col().radius(sizes::RADIUS_LG).fill(c.field).border(1.0, c.line), |ground, shadow| ground.box_shadow(*shadow))
-}
-
 /// A row to press. `radio`: one of several, chosen or not.
 fn pressed(body: El, name: &str, radio: Option<bool>, disabled: bool, press: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> El {
     let body = if disabled { body } else { body.cursor(Cursor::Pointer) };
@@ -187,10 +183,6 @@ fn pressed(body: El, name: &str, radio: Option<bool>, disabled: bool, press: imp
         Some(on) => button.build().role("menuitemradio").checked(on),
         None => button.build().role("menuitem"),
     }
-}
-
-fn line(theme: &Theme) -> El {
-    el().w_full().h(1.0).fill(theme.colors.border)
 }
 
 fn manage(app: &mut Snowkite, section: SettingsSection, tx: &mut Tx) {
@@ -208,42 +200,48 @@ fn used(app: &Snowkite) -> Sheet {
     let mut stops: Vec<String> = rows.iter().map(|row| row.key.clone()).collect();
     let first = rows.iter().find(|row| row.checked).map(|row| row.key.clone());
     let head = |words: String, width: f32| row().w(width).justify_end().child(text(words).font(sizes::CAPTION).color(c.text_muted)).a11y_hidden();
-    let title = text(words.heading).font(sizes::SMALL).color(c.text_muted).truncate().grow(1.0).min_w(0.0);
-    let title = row().w_full().h(34.0).pt(4.0).px(16.0).gap(8.0).items_center().child(title).child(head(words.five_hour.to_owned(), 32.0));
-    let title = title.child(head(capitalized(words.week), 56.0)).child(el().w(14.0));
+    let title = text(words.heading).font(sizes::CAPTION).color(c.text_muted).truncate().grow(1.0).min_w(0.0);
+    let title = row().w_full().h(24.0).pt(4.0).px(8.0).gap(8.0).items_center().child(title).child(head(words.five_hour.to_owned(), 32.0));
+    let title = title.child(head(capitalized(words.week), 56.0)).child(el().w(sizes::ICON_SM));
     // six and a half: the half says that there is more
-    let list = col().w_full().px(8.0).gap(2.0).max_h(6.5 * 38.0).scroll(ScrollSpec::default()).scroll_edge_fade(24.0);
+    let list = col().w_full().max_h(6.5 * ACCOUNT).scroll(ScrollSpec::default()).scroll_edge_fade(24.0);
     let list = list.children(rows.iter().map(|row| usage_row(row, theme)));
     let link = |key: &str, icon: El, name: &str, section: SettingsSection| {
-        let body = row().key(key.to_owned()).w_full().h(sizes::HEIGHT).px(8.0).gap(8.0).items_center().radius(sizes::RADIUS_SM).hover_fill(c.tint_2).focus_ring(2.0, -2.0, c.focus);
-        let body = body.child(icons::sized(icon, sizes::ICON_SM).color(c.text_muted)).child(text(name.to_owned()).font(sizes::SMALL).color(c.text_secondary).a11y_hidden());
+        let words = text(name.to_owned()).font(sizes::SMALL).color(c.text).a11y_hidden();
+        let body = menu_row(key, c).child(under_badge(icon, c)).child(words);
         pressed(body, name, None, false, move |app, tx| manage(app, section, tx))
     };
-    let links = col().w_full().px(8.0).gap(2.0).child(link("usage-details", icons::chart(), words.detailed_usage, SettingsSection::Usage)).child(link(
+    let links = col().w_full().child(link("usage-details", icons::chart(), words.detailed_usage, SettingsSection::Usage)).child(link(
         "usage-manage",
         icons::settings(),
         words.manage,
         SettingsSection::Accounts,
     ));
     stops.extend(["usage-details", "usage-manage"].map(str::to_owned));
-    let body = col().w_full().pb(8.0).child(title).child(list).child(row().w_full().px(8.0).py(6.0).child(line(theme))).child(links);
+    let body = col().w_full().padding(4.0).child(title).child(list).child(menu_line(c)).child(links);
     let card = app.claude.pointed.as_ref().and_then(|key| rows.iter().find(|row| row.key == *key)).map(|row| usage::card(row, theme));
     Sheet { key: USAGE_MENU.into(), name: words.heading.into(), width: 352.0, body, stops, first, card }
 }
+
+/// An icon as wide as the badges over it.
+fn under_badge(icon: El, c: &Colors) -> El {
+    row().size(BADGE, sizes::ICON_SM).center().child(icons::sized(icon, sizes::ICON_SM).color(c.text_muted))
+}
+
+/// The badge of an account in a menu.
+pub const BADGE: f32 = 20.0;
+/// How high an account is with what it used.
+const ACCOUNT: f32 = 36.0;
 
 fn usage_row(used: &UsageRow, theme: &Theme) -> El {
     let c = &theme.colors;
     let key = &used.key;
     let ink = if used.disabled { c.text_muted } else { c.text };
-    let font = TextStyle::new(sizes::TEXT_SM, if used.disabled { sizes::REGULAR } else { sizes::MEDIUM });
     let mark = used.uncounted.map(|mark| text(mark).font(sizes::CAPTION.lh(14.0)).color(c.permission).truncate().w_full());
-    let name = col().key(format!("{key}-name")).grow(1.0).min_w(80.0).child(text(used.name.clone()).font(font).color(ink).truncate().w_full()).children(mark).a11y_hidden();
-    let check = el().size(sizes::ICON_SM, sizes::ICON_SM).children(used.checked.then(|| icons::sized(icons::check(), sizes::ICON_SM).color(c.text)));
+    let name = col().key(format!("{key}-name")).grow(1.0).min_w(80.0).child(text(used.name.clone()).font(sizes::SMALL).color(ink).truncate().w_full()).children(mark).a11y_hidden();
     let badge = if used.disabled { used.badge.clone().opacity(0.45) } else { used.badge.clone() };
-    let mut body = row().key(key.clone()).w_full().h(36.0).px(8.0).gap(8.0).items_center().radius(sizes::RADIUS_MD).focus_ring(2.0, -2.0, c.focus);
-    body = if used.checked { body.fill(c.panel_active) } else { body };
-    body = if used.disabled { body } else { body.hover_fill(c.tint_3) };
-    body = body.child(badge).child(name).child(usage::amounts(used, theme)).child(check);
+    let body = if used.disabled { menu_row(key, c).hover_fill(Color::TRANSPARENT).cursor(Cursor::Default) } else { menu_row(key, c) };
+    let body = body.h(ACCOUNT).child(badge).child(name).child(usage::amounts(used, theme)).child(menu_check(used.checked, c));
     let (picked, hovered) = (used.choice.clone(), key.clone());
     pressed(body, &used.said, Some(used.checked), used.disabled, move |app, tx| {
         leave(app, false, tx);
@@ -280,25 +278,22 @@ fn choices(app: &Snowkite, field: &AccountField, pick: &Pick) -> Sheet {
             stops.push(stop.clone());
         }
         let fade = |one: El| if disabled { one.opacity(0.5) } else { one };
-        let about = (!said.is_empty()).then(|| text(said.to_owned()).font(sizes::SMALL).color(c.text_muted).wrap_anywhere().w_full());
-        let label = col().grow(1.0).min_w(0.0).child(fade(text(name.to_owned()).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM)).color(c.text).truncate().w_full()));
-        let mut body = row().key(stop).w_full().padding(8.0).gap(12.0).items_center().radius(sizes::RADIUS_MD).focus_ring(2.0, -2.0, c.focus);
-        body = if on { body.fill(c.panel_active) } else { body };
-        body = if disabled { body } else { body.hover_fill(c.tint_3) };
-        body = body.child(fade(badge)).child(label.children(about).a11y_hidden()).children(ring).children(on.then(|| icons::sized(icons::check(), sizes::ICON_MD).color(c.text)));
+        let about = (!said.is_empty()).then(|| text(said.to_owned()).font(sizes::CAPTION).color(c.text_muted).wrap_anywhere().w_full());
+        let label = col().grow(1.0).min_w(0.0).child(fade(text(name.to_owned()).font(sizes::SMALL).color(c.text).truncate().w_full()));
+        let body = if disabled { menu_row(stop, c).hover_fill(Color::TRANSPARENT).cursor(Cursor::Default) } else { menu_row(stop, c) };
+        let body = body.child(fade(badge)).child(label.children(about).a11y_hidden()).children(ring).child(menu_check(on, c));
         let pick = pick.clone();
         pressed(body, &[name, said].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(", "), Some(on), disabled, move |app, tx| {
             leave(app, false, tx);
             pick(app, &value, tx);
         })
     };
-    let mut body = col().w_full().padding(8.0).gap(2.0).scroll(ScrollSpec::default());
-    body = body.child(text(field.heading.clone()).font(sizes::SMALL).color(c.text_muted).px(8.0).pt(4.0).pb(8.0));
+    let mut body = col().w_full().padding(4.0).scroll(ScrollSpec::default()).child(menu_title(&field.heading, c));
     let mut first = None;
     if let Some(inherit) = &field.inherit {
         let on = current.is_none();
         first = on.then(|| format!("{key}-item-inherit"));
-        body = body.child(item("inherit", inherit_badge(24.0, theme), inherit, "", None, on, false, String::new()));
+        body = body.child(item("inherit", inherit_badge(BADGE, theme), inherit, "", None, on, false, String::new()));
     }
     for account in read::default_first(app) {
         let on = current.is_some_and(|current| current.id == account.id);
@@ -313,14 +308,13 @@ fn choices(app: &Snowkite, field: &AccountField, pick: &Pick) -> Sheet {
         });
         let disabled = account.needs_sign_in();
         let value = if field.inherit.is_some() { id.to_owned() } else { account.id.clone() };
-        body = body.child(item(id, read::account_badge(account, 24.0, theme), read::name(account), &about(account), ring, on, disabled, value));
+        body = body.child(item(id, read::account_badge(account, BADGE, theme), read::name(account), &about(account), ring, on, disabled, value));
     }
     let link = format!("{key}-manage");
     stops.push(link.clone());
-    let manages = row().key(link).w_full().padding(8.0).radius(sizes::RADIUS_MD).hover_fill(c.tint_2).focus_ring(2.0, -2.0, c.focus);
-    let manages = manages.child(text(words.manage).font(sizes::BODY).color(c.text_muted).a11y_hidden());
-    body = body.child(row().w_full().px(8.0).py(4.0).child(line(theme)));
-    body = body.child(pressed(manages, words.manage, None, false, |app, tx| manage(app, SettingsSection::Accounts, tx)));
+    let manages = menu_row(link, c).child(under_badge(icons::settings(), c));
+    let manages = manages.child(text(words.manage).font(sizes::SMALL).color(c.text).a11y_hidden());
+    body = body.child(menu_line(c)).child(pressed(manages, words.manage, None, false, |app, tx| manage(app, SettingsSection::Accounts, tx)));
     let first = first.filter(|first| stops.contains(first));
     Sheet { key: format!("{key}-menu"), name: field.heading.clone(), width: 288.0, body, stops, first, card: None }
 }
@@ -357,21 +351,17 @@ pub fn field_button(app: &Snowkite, field: AccountField, pick: Pick, cx: &mut Cx
         return el();
     }
     let theme = &app.look.theme;
-    let c = &theme.colors;
     let current = field.current(app);
     let name = current.map_or_else(|| field.inherit.clone().unwrap_or_default(), |account| read::name(account).to_owned());
     let signed_out = current.and_then(read::signed_out);
-    let badge = current.map_or_else(|| inherit_badge(20.0, theme), |account| signed_in_mark(read::account_badge(account, 20.0, theme), signed_out.is_some(), theme));
+    let badge = current.map_or_else(|| inherit_badge(18.0, theme), |account| signed_in_mark(read::account_badge(account, 18.0, theme), signed_out.is_some(), theme));
     let mut said = format!("{}: {name}", field.heading);
     if let Some(why) = signed_out {
         said = format!("{said} · {why}");
     }
     let trigger = format!("{}-trigger", field.key);
     let open = is_open(app, &trigger, cx.window_key());
-    let shown = text(name).font(sizes::BODY).color(c.text).truncate().grow(1.0).min_w(0.0).a11y_hidden();
-    let body = row().key(trigger.clone()).w_full().h(sizes::CONTROL).pl(4.0).pr(12.0).gap(8.0).items_center().radius(sizes::RADIUS_MD).fill(c.field);
-    let body = body.border(1.0, if open { c.text_muted } else { c.line }).focus_ring(2.0, 2.0, c.focus).cursor(Cursor::Pointer).help(said.clone());
-    let body = body.child(badge).child(shown).child(icons::sized(icons::chevron_down(), sizes::ICON_SM).color(c.text_muted));
+    let body = chosen(&name, Some(badge), theme).key(trigger.clone()).help(said.clone());
     let kind = Kind::Field(Rc::new((field, pick)));
     let button = headless::Button::new(body).label(said).on_press(move |app: &mut Snowkite, tx: &mut Tx| toggle(app, &trigger, kind.clone(), tx));
     button.build().expanded(open)
@@ -380,7 +370,7 @@ pub fn field_button(app: &Snowkite, field: AccountField, pick: Pick, cx: &mut Cx
 /// `badge` with the red dot of an account signed out.
 pub fn signed_in_mark(badge: El, signed_out: bool, theme: &Theme) -> El {
     let c = &theme.colors;
-    let dot = || el().size(8.0, 8.0).radius(4.0).fill(c.error).border(2.0, c.nav).pin(None, None, Some(-1.0), Some(-1.0));
+    let dot = || corner_dot(c.error, c.field).pin(None, None, Some(-1.0), Some(-1.0));
     el().child(badge).children(signed_out.then(dot)).a11y_hidden()
 }
 
@@ -402,8 +392,7 @@ fn actions(app: &Snowkite, account: &AccountInfo) -> Sheet {
             stops.push(stop.clone());
         }
         let ink = if danger { c.error } else { c.text };
-        let body = row().key(stop).w_full().min_h(sizes::HEIGHT).px(8.0).py(4.0).gap(8.0).items_center().radius(sizes::RADIUS_SM).focus_ring(2.0, -2.0, c.focus);
-        let body = if disabled { body.opacity(0.4) } else { body.hover_fill(c.tint_2).focus_fill(c.tint_2) };
+        let body = if disabled { menu_row(stop, c).hover_fill(Color::TRANSPARENT).cursor(Cursor::Default).opacity(0.4) } else { menu_row(stop, c) };
         let body = body.child(icons::sized(icon, sizes::ICON_SM).color(if danger { c.error } else { c.text_muted }));
         pressed(body.child(text(said.to_owned()).font(sizes::SMALL).color(ink).a11y_hidden()), said, None, disabled, move |app, tx| press(app, tx))
     };
@@ -512,7 +501,7 @@ fn actions(app: &Snowkite, account: &AccountInfo) -> Sheet {
             );
         });
         let remove = item("remove", icons::remove(), words.remove, true, busy, press);
-        rows.push(remove);
+        rows.extend([menu_line(c), remove]);
     }
     if account.api.is_none() {
         let own = account.color.as_ref().unwrap_or(&AccountColor::Orange);

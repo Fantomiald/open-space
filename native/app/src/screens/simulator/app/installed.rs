@@ -62,7 +62,7 @@ pub fn installed(app: &Snowkite, session: &str, id: &str) -> Option<El> {
     let android = is_android(app, id);
     let hint = if android { words.install_hint_android } else { words.install_hint };
     let of = session.to_owned();
-    let back = icon_button(back_key(session), words.back_to_screen, icons::back()).small();
+    let back = icon_button(back_key(session), words.back_to_screen, icons::back());
     let back = back.on_press(move |app: &mut Snowkite, tx: &mut Tx| show_installed(app, &of, None, tx)).build(theme);
     let title = text(words.apps).font(TextStyle::new(sizes::TEXT_XS, sizes::SEMIBOLD)).color(c.text).truncate().grow(1.0).min_w(0.0).role("heading");
     let pick = (!android).then(|| {
@@ -110,10 +110,10 @@ fn entry(app: &Snowkite, id: &str, installed: &InstalledApp) -> El {
         } else {
             (words.open, (words.open_named)(name), SimulatorAppAction::Open { bundle_id })
         };
-        let open = Button::new(first.clone(), word).small().help(said).on_press(does(action)).build(theme);
+        let open = Button::new(first.clone(), word).help(said).on_press(does(action)).build(theme);
         let away = installed.own.then(|| {
             let ask = Ask::new((t().common.sure.uninstall)(name), t().common.sure.uninstall_yes);
-            let bin = icon_button(second, (words.uninstall)(name), icons::remove()).small().tone(Tone::Danger);
+            let bin = icon_button(second, (words.uninstall)(name), icons::remove()).tone(Tone::Danger);
             sure::button(bin, ask, does(SimulatorAppAction::Uninstall { bundle_id: bundle.clone() }), theme)
         });
         std::iter::once(open).chain(away).collect()

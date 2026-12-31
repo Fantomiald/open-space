@@ -28,11 +28,11 @@ describe('every window style stays readable', () => {
       assert.ok(worst(colors.muted, [...surfaces, ...tinted]) >= RATIOS.muted, `muted ${worst(colors.muted, [...surfaces, ...tinted])}`);
       assert.ok(worst(colors.faint, surfaces) >= RATIOS.faint, `faint ${worst(colors.faint, surfaces)}`);
       for (const [tone, { tone: color, soft }] of Object.entries(colors.tones)) {
-        assert.ok(worst(color, [colors.work, colors.nav, colors.field, soft, ...badgesOf([colors.work, colors.nav, colors.field, colors.node], color)]) >= RATIOS.tone, `${tone} ${worst(color, [colors.work, soft])}`);
+        assert.ok(worst(color, [colors.floor, colors.work, colors.nav, colors.field, soft, ...badgesOf([colors.floor, colors.work, colors.nav, colors.field, colors.node], color)]) >= RATIOS.tone, `${tone} ${worst(color, [colors.work, soft])}`);
       }
       assert.ok(contrast(colors.accentText, colors.accent) >= 3, `accent text ${contrast(colors.accentText, colors.accent)}`);
       for (const [cli, color] of Object.entries(colors.providers)) {
-        assert.ok(worst(color, [colors.work, colors.nav, colors.field, colors.node]) >= RATIOS.tone, `${cli} ${worst(color, [colors.work, colors.nav, colors.field, colors.node])}`);
+        assert.ok(worst(color, [colors.floor, colors.work, colors.nav, colors.field, colors.node]) >= RATIOS.tone, `${cli} ${worst(color, [colors.floor, colors.work, colors.nav, colors.field, colors.node])}`);
       }
     });
   }

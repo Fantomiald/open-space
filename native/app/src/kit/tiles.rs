@@ -12,9 +12,6 @@ use crate::theme::{Theme, sizes};
 pub const ACROSS: f32 = 12.0;
 pub const DOWN: f32 = 16.0;
 
-/// The narrowest a style or a wallpaper is.
-pub const LEAST: f32 = 100.0;
-
 /// How wide each tile is in `room`, none narrower than `least`.
 pub fn width(room: f32, least: f32) -> f32 {
     let columns = ((room + ACROSS) / (least + ACROSS)).floor().max(2.0);

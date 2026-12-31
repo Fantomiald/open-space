@@ -13,6 +13,7 @@ import { NodeText } from './AgentCatalog.tsx';
 import { AppUpdateAction } from './AppUpdateAction.tsx';
 import { Copyable } from './Copyable.tsx';
 import { BranchIcon, BrandMark, CheckIcon, DownloadIcon, PullRequestIcon, RefreshIcon, StarIcon, StartingIcon } from './Icons.tsx';
+import { Group, GroupAction } from './Group.tsx';
 import { REPOSITORY } from './SettingsDialog.tsx';
 import { useCan } from './useCan.ts';
 
@@ -37,7 +38,7 @@ export function AboutHero() {
   const update = useSessions((s) => s.appUpdate);
   const known = limited ? null : update;
   return (
-    <div className="cp-about-room">
+    <div className="cp-block">
       <div className="cp-about">
         <span className="cp-about__mark" aria-hidden="true"><BrandMark /></span>
         <div className="cp-about__text">
@@ -53,14 +54,13 @@ export function AboutHero() {
 export function AboutMore({ onNews, onIntro, onStar }: { onNews: () => void; onIntro: () => void; onStar: () => void }) {
   const { rows, groups } = t.settings.prefs;
   return (
-    <section className="cp-prefs__group cp-devices" aria-label={groups.more}>
-      <h4 className="cp-devices__step">{groups.more}</h4>
+    <Group title={groups.more} holds="plain">
       <div className="cp-about__more">
         <button type="button" className="cp-button" onClick={onNews}>{rows.links.title}</button>
         <button type="button" className="cp-button" onClick={onIntro}>{rows.links.intro}</button>
         <a className="cp-button" href={REPOSITORY} target="_blank" rel="noreferrer" title={rows.star.hint} onClick={onStar}><StarIcon />GitHub</a>
       </div>
-    </section>
+    </Group>
   );
 }
 
@@ -83,7 +83,7 @@ function UpdateButton({ name, update, onClick }: { name: string; update: ClaudeU
   if (update?.state === 'checking') return <span className="cp-program__state" role="status"><StartingIcon />{words.updating}</span>;
   if (update?.state === 'upToDate' || update?.state === 'updated') return <span className="cp-program__state" data-done role="status"><CheckIcon />{t.settings.prefs.update[update.state]}</span>;
   const label = `${words.update}: ${name}`;
-  return <button type="button" className="cp-button" data-size="small" data-variant="quiet" aria-label={label} title={update ? t.settings.prefs.update.failed(update.text) : undefined} onClick={onClick}>{update ? t.settings.prefs.update.retry : words.update}</button>;
+  return <button type="button" className="cp-button" aria-label={label} title={update ? t.settings.prefs.update.failed(update.text) : undefined} onClick={onClick}>{update ? t.settings.prefs.update.retry : words.update}</button>;
 }
 
 function useAgentPrograms() {
@@ -111,7 +111,7 @@ function useAgentPrograms() {
 function UpdateAll() {
   const waiting = useAgentPrograms().filter(({ run, update }) => run && (!update || update.state === 'failed'));
   if (waiting.length < 2) return null;
-  return <span className="cp-devices__tools"><button type="button" className="cp-button" data-size="small" onClick={() => { for (const { run } of waiting) run?.(); }}><DownloadIcon />{t.settings.prefs.rows.checkup.updateAll}</button></span>;
+  return <GroupAction><button type="button" className="cp-button" onClick={() => { for (const { run } of waiting) run?.(); }}><DownloadIcon />{t.settings.prefs.rows.checkup.updateAll}</button></GroupAction>;
 }
 
 export function AboutPrograms() {
@@ -119,16 +119,8 @@ export function AboutPrograms() {
   const groups = t.settings.prefs.groups;
   return (
     <>
-      <section className="cp-prefs__group cp-devices" aria-label={groups.agents}>
-        <h4 className="cp-devices__step">{groups.agents}<UpdateAll /></h4>
-        <AgentsCheckup />
-      </section>
-      {!limited && (
-        <section className="cp-prefs__group cp-devices" aria-label={groups.checkup}>
-          <h4 className="cp-devices__step">{groups.checkup}<span className="cp-devices__tools"><CheckAgain /></span></h4>
-          <ToolsCheckup />
-        </section>
-      )}
+      <Group title={groups.agents}><UpdateAll /><AgentsCheckup /></Group>
+      {!limited && <Group title={groups.checkup}><GroupAction><CheckAgain /></GroupAction><ToolsCheckup /></Group>}
     </>
   );
 }
@@ -141,7 +133,7 @@ export function AgentsCheckup() {
           <ProgramTile key={cli} id={cli} provider={cli} logo={<ProviderLogo provider={cli} />} name={name} version={version} health={state} said={needsNode ? t.onboarding.check.needsNode : undefined}>
             {needsNode && <p className="cp-program__fix cp-program__why"><NodeText text={t.common.accounts.agents.needsNode(name)} /></p>}
             {state === 'missing' ? !needsNode && <div className="cp-program__fix"><Copyable text={CLAUDE_INSTALL} /></div>
-              : state === 'signedOut' ? <button type="button" className="cp-button" data-size="small" onClick={() => useSessions.getState().openSettings(true, 'accounts')}>{t.common.accounts.login}</button>
+              : state === 'signedOut' ? <button type="button" className="cp-button" onClick={() => useSessions.getState().openSettings(true, 'accounts')}>{t.common.accounts.login}</button>
               : run && <UpdateButton name={name} update={update} onClick={run} />}
           </ProgramTile>
         ))}
@@ -156,7 +148,7 @@ function CheckAgain() {
   const [before, setBefore] = useState<number | null>(checks);
   useEffect(() => { send({ t: 'checkSetup' }); }, [send]);
   const busy = checks === before;
-  return <button type="button" className="cp-button" data-size="small" disabled={busy} aria-busy={busy || undefined} onClick={() => { setBefore(checks); send({ t: 'checkSetup' }); }}><RefreshIcon />{busy ? words.checking : words.again}</button>;
+  return <button type="button" className="cp-button" disabled={busy} aria-busy={busy || undefined} onClick={() => { setBefore(checks); send({ t: 'checkSetup' }); }}><RefreshIcon />{busy ? words.checking : words.again}</button>;
 }
 
 export function ToolsCheckup() {
@@ -173,7 +165,7 @@ export function ToolsCheckup() {
         {gitHealth === 'missing' && <div className="cp-program__fix"><Copyable text={IS_WINDOWS ? 'winget install Git.Git' : 'xcode-select --install'} /></div>}
       </ProgramTile>
       <ProgramTile id="gh" logo={<PullRequestIcon />} name={words.gh} version={github?.version?.split(' ')[0]} health={githubHealth} note={github?.accounts[0]?.user}>
-        {githubHealth === 'off' && <button type="button" className="cp-button" data-size="small" onClick={() => useSessions.getState().setPreferences({ forges: { ...forges, github: true } })}>{words.turnOn}</button>}
+        {githubHealth === 'off' && <button type="button" className="cp-button" onClick={() => useSessions.getState().setPreferences({ forges: { ...forges, github: true } })}>{words.turnOn}</button>}
         {githubHealth === 'signedOut' && <div className="cp-program__fix"><Copyable text="gh auth login" /></div>}
         {githubHealth === 'missing' && <div className="cp-program__fix"><Copyable text={IS_WINDOWS ? 'winget install GitHub.cli' : 'brew install gh'} /></div>}
       </ProgramTile>

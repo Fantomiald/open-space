@@ -526,7 +526,14 @@ fn back_shows_the_list_of_the_roles_where_there_is_room_for_one_thing() {
 #[test]
 fn the_catalogue_can_be_drawn_by_another_dialog() {
     fn host(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
-        crate::frame(|app, cx| col().w(504.0).child(catalog(app, cx)), app, cx)
+        crate::frame(
+            |app, _| {
+                let (body, actions) = catalog(app);
+                col().w(504.0).child(body).children(actions)
+            },
+            app,
+            cx,
+        )
     }
     let mut bench = Bench::of(host, (800.0, 700.0));
     bench.hello(&json!({}));

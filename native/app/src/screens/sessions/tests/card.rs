@@ -433,3 +433,21 @@ fn a_mention_is_offered_in_the_conversation_after_the_launcher_is_left_from_its_
     served.settle();
     assert!(served.reads("@Vérification b"));
 }
+
+/// A name cut by its row runs to its end each time the pointer comes on the row, not the first time only.
+#[test]
+fn a_long_name_runs_each_time_its_row_is_pointed_at() {
+    let mut served = list(vec![says("b", 500, json!({ "title": "The very long name of a session that no list of this window is wide enough to show" }))]);
+    let phase = |served: &Served| served.window.rt.elements().into_iter().find(|one| one.key.as_deref() == Some("b-title-words")).expect("its name").loop_phase;
+    for time in ["first", "second"] {
+        served.over("b", 60.0);
+        served.pass(500);
+        let early = phase(&served);
+        served.pass(1500);
+        let later = phase(&served);
+        assert!(later.is_some_and(|at| at > 0.0 && at < 1.0) && later != early, "the {time} time: {early:?}, {later:?}");
+        served.pass(40_000);
+        served.away();
+        served.pass(500);
+    }
+}
