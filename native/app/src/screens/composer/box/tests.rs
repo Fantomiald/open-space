@@ -1276,7 +1276,5 @@ fn a_click_on_what_is_selected_copies_nothing_and_a_double_click_copies_its_word
         desk.window.rt.pointer_up(x + 10.0, y + h / 2.0);
         desk.window.frame();
     }
-    // Windows takes the space after a double-clicked word along, so what is copied does too.
-    let word = if cfg!(windows) { "copy " } else { "copy" };
-    assert_eq!(clipboard.text().map(|text| text.to_string()).as_deref(), Some(word));
+    assert_eq!(clipboard.text().map(|text| text.to_string()).as_deref(), Some("copy"));
 }
