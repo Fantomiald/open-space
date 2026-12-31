@@ -4,7 +4,7 @@
 use rune::Tx;
 use snowkite_core::protocol::{PermissionMode, TeamInput, TeamMember, TeamSpot};
 use snowkite_core::rules::folders::default_folder;
-use snowkite_core::rules::teams::{MAX_MEMBERS, TeamError};
+use snowkite_core::rules::teams::{MAX_MEMBERS, TeamError, places_taken};
 use snowkite_core::state::teams::edit;
 use snowkite_core::state::teams::{NotSaved, Teams};
 use snowkite_core::state::{Effects, State};
@@ -44,7 +44,7 @@ impl Draft {
 
     /// False when there is no room for one more step.
     pub fn change(&mut self, next: TeamInput, field: Option<&str>, tx: &mut Tx) -> bool {
-        if next.members.len() > MAX_MEMBERS && next.members.len() > self.input.members.len() {
+        if places_taken(&next.members) > MAX_MEMBERS.max(places_taken(&self.input.members)) {
             self.problem = Some(t().teams.errors.too_many.to_owned());
             return false;
         }

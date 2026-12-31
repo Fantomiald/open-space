@@ -565,6 +565,7 @@ export interface CommandPostState {
   continueTeamRun: (runId: string) => void;
   reopenTeamRun: (runId: string) => void;
   relaunchTeamMember: (runId: string, memberId: string) => void;
+  skipTeamMember: (runId: string, memberId: string) => void;
   /** the team's window goes to the feed (`to` null) or to one of its sessions, in the place of `from` */
   teamTab: (runId: string, from: string, to: string | null, lead: string) => void;
   deleteTrigger: (id: string) => void;
@@ -2168,6 +2169,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   continueTeamRun: (runId) => get().send({ t: 'continueTeamRun', runId }),
   reopenTeamRun: (runId) => get().send({ t: 'reopenTeamRun', runId }),
   relaunchTeamMember: (runId, memberId) => get().send({ t: 'relaunchTeamMember', runId, memberId }),
+  skipTeamMember: (runId, memberId) => get().send({ t: 'skipTeamMember', runId, memberId }),
   teamTab: (runId, from, to, lead) => {
     const target = to ?? lead;
     set((state) => ({ teamView: { ...state.teamView, [runId]: to === null ? 'salon' : 'agent' } }));

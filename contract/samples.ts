@@ -162,7 +162,7 @@ const agentMember: Full<Omit<TeamMember, 'script'>> = {
   id: 'm2', name: 'Kim', agent: 'developer', job: 'Build', command: 'kit:build', prompt: 'Build it.', model: 'gpt-5', effort: 'medium', after: ['m1'], afterAny: true,
   wait: { kind: 'pullRequest', event: 'merged', from: 'm1', all: true, repo: 'app', label: 'once merged' }, afterKo: ['m1'], onKo: 'lead', finish: 'verdict',
   limit: { minutes: 60, action: 'halt' }, spot, uprightSpot: spot, role: 'developer', cwd, allowedTools: ['Edit'], restrict, account: 'work', permissionMode: 'acceptEdits',
-  fastMode: true, ultracode: true, provider: 'codex',
+  fastMode: true, ultracode: true, provider: 'codex', recruit: { max: 3, models: ['gpt-5'], agent: 'developer' }, recruitedBy: 'm1',
 };
 const scriptMember: Full<Pick<TeamMember, 'id' | 'name' | 'job' | 'command' | 'prompt' | 'model' | 'effort' | 'after' | 'wait' | 'spot' | 'cwd' | 'script'>> = {
   id: 'm3', name: 'Checks', job: 'Run the checks', command: '', prompt: '', model: '', effort: '', after: ['m2'], wait: { kind: 'delay', minutes: 5, label: 'let it settle' }, spot, cwd,
@@ -558,6 +558,7 @@ const client = {
   teamSecrets: [{ t: 'teamSecrets', runId: teamId, entries: [{ name: 'API_KEY', value: 'made-up', scope: 'all' }] }, { t: 'teamSecrets', runId: teamId, entries: [{ name: 'API_KEY', value: 'made-up' }] }],
   reopenTeamRun: [{ t: 'reopenTeamRun', runId: teamId }],
   relaunchTeamMember: [{ t: 'relaunchTeamMember', runId: teamId, memberId: 'm2' }],
+  skipTeamMember: [{ t: 'skipTeamMember', runId: teamId, memberId: 'm2' }],
   teamSay: [{ t: 'teamSay', runId: teamId, text: 'Go on.', images: [image], files: [upload] }, { t: 'teamSay', runId: teamId, text: 'Go on.' }],
   triggerKeys: [{ t: 'triggerKeys', id: triggerId, entries: [{ name: 'API_KEY', value: 'made-up', scope: 'all' }] }, { t: 'triggerKeys', id: triggerId, entries: [{ name: 'API_KEY', value: 'made-up' }] }],
   saveKey: [
@@ -1086,11 +1087,11 @@ const server = {
         teams: [team],
         runs: [{
           id: teamId, teamId, teamName: 'Build', leadName: 'Robin', at, task: 'Fix the button.', leadSessionId: sessionId, account: 'work', spawned: 'close',
-          members: [{ memberId: 'm2', name: 'Kim', step: 'blocked', sessionId: otherId, approved: true, error: 'No place.', sentBack: 1, blockedAgain: true, returnTo: 'lead', takesBack: ['m1'], blocked: ['A key to give'], verdict: 'ko', reason: 'Red tests.', readyAt: at, startedAt: at, late: true, nudged: true, script }],
+          members: [{ memberId: 'm2', name: 'Kim', step: 'blocked', sessionId: otherId, approved: true, error: 'No place.', sentBack: 1, blockedAgain: true, returnTo: 'lead', takesBack: ['m1'], blocked: ['A key to give'], verdict: 'ko', reason: 'Red tests.', readyAt: at, startedAt: at, late: true, nudged: true, script, skipped: true, redo: ['m3'], kos: 2 }],
           error: 'No folder.', ended: true, reopened: true, auto: true, halted: true, cut: ['lead'],
           crew: {
             cwd, permissionMode: 'auto', language: 'en', lead, members: members as Full<TeamMember>[],
-            agents: { m2: { role: 'developer', prompt: 'Build.', skills: ['deploy'], model: 'opus', effort: 'high' } },
+            agents: { m2: { name: 'Developer', role: 'developer', prompt: 'Build.', skills: ['deploy'], model: 'opus', effort: 'high' } },
           },
           feed: [{
             id: 1, at, kind: 'say', from: 'm2', text: 'Done.', members: ['m3'], files: [sentFile],

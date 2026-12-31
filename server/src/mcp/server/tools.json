@@ -2800,6 +2800,33 @@
           "minutes"
          ]
         },
+        "recruit": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "additionalProperties": false,
+         "description": "Lets it add agents to the run once it has looked around and split the work (pipeline_recruit): it decides how many, up to max, and what comes after it waits for all of them. Their places count in the 12 agents of the pipeline. They get its folder, account, permission mode and rules, never more. An empty object for the default, null to turn it off; left out, it is kept",
+         "properties": {
+          "max": {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 8,
+           "description": "The most it may add (default 4)"
+          },
+          "models": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           },
+           "description": "The models it may choose from for each, e.g. [\"sonnet\", \"opus\"]; empty: their agent's own"
+          },
+          "agent": {
+           "type": "string",
+           "description": "Id of the agent of the library (list_agents) each of them is; left out, a plain agent"
+          }
+         }
+        },
         "afterAny": {
          "type": "boolean",
          "description": "With several in after: starts once any one of them is done, instead of all"
@@ -3170,6 +3197,33 @@
           "minutes"
          ]
         },
+        "recruit": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "additionalProperties": false,
+         "description": "Lets it add agents to the run once it has looked around and split the work (pipeline_recruit): it decides how many, up to max, and what comes after it waits for all of them. Their places count in the 12 agents of the pipeline. They get its folder, account, permission mode and rules, never more. An empty object for the default, null to turn it off; left out, it is kept",
+         "properties": {
+          "max": {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 8,
+           "description": "The most it may add (default 4)"
+          },
+          "models": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           },
+           "description": "The models it may choose from for each, e.g. [\"sonnet\", \"opus\"]; empty: their agent's own"
+          },
+          "agent": {
+           "type": "string",
+           "description": "Id of the agent of the library (list_agents) each of them is; left out, a plain agent"
+          }
+         }
+        },
         "afterAny": {
          "type": "boolean",
          "description": "With several in after: starts once any one of them is done, instead of all"
@@ -3477,11 +3531,74 @@
      "reason": {
       "type": "string",
       "description": "Why, in one short line"
+     },
+     "agents": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "With ok=false, when you judge agents recruited during the run: the names of those who must rework their part. Only they start again, and you are woken once they are all back"
      }
     },
     "required": [
      "ok",
      "reason"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   },
+   "for": [
+    "session"
+   ]
+  },
+  {
+   "name": "pipeline_recruit",
+   "description": "Agents of a pipeline allowed to recruit (your first message says so): once you have looked around and split the work, adds one agent per lot to this run. One call per run, with all the lots; you decide how many. They start once your part is done, with your folder, account and rights, and those who come after you wait for all of them. The saved pipeline does not change.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "lots": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string",
+         "description": "Short and unique, what it works on (\"Sign in\", \"API\"): 40 characters at most"
+        },
+        "task": {
+         "type": "string",
+         "description": "Its whole part: what to do, what you found, what to hand back. It does not see your session"
+        },
+        "folders": {
+         "type": "array",
+         "minItems": 1,
+         "items": {
+          "type": "string"
+         },
+         "description": "The folders or files it works in, from your folder (\"src/auth\"). Two lots never share one"
+        },
+        "model": {
+         "type": "string",
+         "description": "One of the models your first message gives; left out when there is one or none"
+        }
+       },
+       "required": [
+        "name",
+        "task",
+        "folders"
+       ],
+       "additionalProperties": false
+      }
+     }
+    },
+    "required": [
+     "lots"
     ]
    },
    "annotations": {

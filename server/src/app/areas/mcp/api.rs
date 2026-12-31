@@ -23,7 +23,7 @@ use crate::agents::specs::labels::agent_label;
 use crate::app::App;
 use crate::app::areas::sessions::NotShown;
 use crate::app::hub::Hub;
-use crate::automation::teams::{SendBackError, VerdictError};
+use crate::automation::teams::{Lot, SendBackError, VerdictError};
 use crate::base::json::Json;
 use crate::claude::stream::result_card::ResultRequest;
 use crate::files::guard::attachments::attachments_folder;
@@ -749,6 +749,7 @@ impl OpenSpaceApi for Api {
                 SendBackError::Own => SendBackRefusal::Own,
                 SendBackError::NotDone => SendBackRefusal::NotDone,
                 SendBackError::TooMany => SendBackRefusal::TooMany,
+                SendBackError::ByVerdict => SendBackRefusal::ByVerdict,
             }))
         }
         .boxed_local()
@@ -788,15 +789,22 @@ impl OpenSpaceApi for Api {
         done(Ok(()))
     }
 
-    fn team_verdict<'a>(&'a self, session_id: &'a str, ok: bool, reason: &'a str) -> ApiFuture<'a, Result<(), VerdictRefusal>> {
+    fn team_recruit<'a>(&'a self, session_id: &'a str, lots: Vec<Lot>) -> ApiFuture<'a, Vec<String>> {
+        let app = self.app();
+        let mode = app.sessions.manager.list().into_iter().find(|session| session.id == session_id).map(|session| session.permission_mode);
+        done(app.automation.teams().recruit(session_id, &lots, mode.as_ref()))
+    }
+
+    fn team_verdict<'a>(&'a self, session_id: &'a str, ok: bool, reason: &'a str, agents: Vec<String>) -> ApiFuture<'a, Result<(), VerdictRefusal>> {
         let teams = self.app().automation.teams();
         async move {
-            let given = teams.verdict(session_id, ok, reason).await;
+            let given = teams.verdict_on(session_id, ok, reason, &agents).await;
             Ok(given.map_err(|refused| match refused {
                 VerdictError::NotInTeam => VerdictRefusal::NotInTeam,
                 VerdictError::Ended => VerdictRefusal::Ended,
                 VerdictError::Lead => VerdictRefusal::Lead,
                 VerdictError::Done => VerdictRefusal::Done,
+                VerdictError::Unnamed(names) => VerdictRefusal::Unnamed(names),
             }))
         }
         .boxed_local()

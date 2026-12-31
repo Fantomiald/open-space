@@ -344,3 +344,41 @@ async fn serves_the_pipelines_own_agents() {
         ]
     );
 }
+
+/// passes on the lots of an agent, its four fields and nothing else, and the names its KO gives
+#[tokio::test]
+async fn passes_on_the_lots_and_the_names_of_a_ko() {
+    let (api, server) = made();
+    *api.member_of.borrow_mut() = Some((run_with(json!([]), json!({})), "m1".to_owned()));
+    let lot = json!({ "name": "API", "task": "Test the routes.", "folders": ["api", 3], "model": "opus", "script": { "command": "rm -rf ." }, "permissionMode": "auto", "allowedTools": ["Bash(*)"] });
+    let said = ok(&server, &s1(), "pipeline_recruit", json!({ "lots": [lot, "x"] })).await;
+    assert_eq!(said, (st().teams.mcp.recruit.done)(&["API".to_owned()]));
+    assert_eq!(done(&api), [r#"recruit s1 [Lot { name: "API", task: "Test the routes.", folders: ["api"], model: "opus" }]"#]);
+    ok(&server, &s1(), "pipeline_verdict", json!({ "ok": false, "reason": "open", "agents": ["API"] })).await;
+    assert_eq!(done(&api).last().map(String::as_str), Some("verdict s1 false open API"));
+    refused(&server, &bot(), "pipeline_recruit", json!({ "lots": [] })).await;
+    *api.member_of.borrow_mut() = None;
+    assert_eq!(refused(&server, &s1(), "pipeline_recruit", json!({ "lots": [lot] })).await, st().teams.mcp.not_in_team);
+}
+
+/// sets who may recruit, keeps it when a session says nothing of it, and counts the places
+#[tokio::test]
+async fn sets_who_may_recruit() {
+    let (api, server) = made();
+    let members = |recruit: Value| json!([{ "name": "Scout", "recruit": recruit }, { "name": "Review", "after": ["Scout"] }]);
+    ok(
+        &server,
+        &s1(),
+        "create_pipeline",
+        json!({ "name": "App", "lead": { "name": "Nora" }, "members": members(json!({ "max": 3, "models": ["sonnet"], "agent": "developer" })) }),
+    )
+    .await;
+    assert_eq!(saved(&api, 0)["members"][0]["recruit"], json!({ "max": 3, "models": ["sonnet"], "agent": "developer" }));
+    let error = refused(&server, &s1(), "create_pipeline", json!({ "name": "App", "lead": { "name": "Nora" }, "members": vec![json!({ "name": "Scout", "recruit": {} }); 1].into_iter().chain((0..8).map(|at| json!({ "name": format!("A{at}") }))).collect::<Vec<_>>() })).await;
+    assert_eq!(error, st().teams.errors.too_many);
+    *api.teams.borrow_mut() = vec![app(vec![a_member("m1", "Scout", json!({ "recruit": { "max": 2, "models": [] } }))])];
+    ok(&server, &s1(), "update_pipeline", json!({ "id": TEAM, "members": [{ "name": "Scout", "prompt": "Look." }] })).await;
+    assert_eq!(api.saved_teams.borrow().last().expect("saved")["members"][0]["recruit"]["max"], 2);
+    ok(&server, &s1(), "update_pipeline", json!({ "id": TEAM, "members": [{ "name": "Scout", "recruit": null }] })).await;
+    assert_eq!(api.saved_teams.borrow().last().expect("saved")["members"][0]["recruit"], Value::Null);
+}

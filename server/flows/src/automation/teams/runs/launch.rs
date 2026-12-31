@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use futures_util::FutureExt;
 use futures_util::future::LocalBoxFuture;
-use shared::automation::teams::{LEAD, agent_copy, is_model_name, next_steps, repo_matches, starts_at_launch};
+use shared::automation::teams::{LEAD, agent_copy, is_model_name, is_recruit_of, next_steps, repo_matches, starts_at_launch};
 use shared::lists::js;
 use shared::types::{
     ChecksState, Effort, LaunchChoice, MemberStep, Num, OrEmpty, PostKind, PullRequestEvent, PullRequestLink, PullRequestState, ReviewState, Team, TeamLead, TeamMember, TeamPost,
@@ -279,7 +279,7 @@ impl Teams {
     }
 
     pub(crate) fn resolve_agents(&self, members: &[TeamMember]) -> HashMap<String, TeamRunAgent> {
-        let ids = members.iter().filter_map(|member| member.agent.as_ref());
+        let ids = members.iter().flat_map(|member| [member.agent.as_ref(), member.recruit.as_ref().and_then(|recruit| recruit.agent.as_ref())]).flatten();
         ids.filter_map(|id| Some((id.clone(), self.host.agent(id)?))).collect()
     }
 
@@ -322,7 +322,8 @@ impl Teams {
         }
         for id in &next.start {
             let due = run.borrow().members.iter().any(|member| member.member_id == *id && matches!(member.step, MemberStep::Waiting | MemberStep::Ready));
-            if due {
+            // stopped while the one before was starting: those left start once the run goes on
+            if due && run.borrow().halted != Some(true) {
                 self.start_member(&plan, &run, id).await;
             }
         }
@@ -394,7 +395,7 @@ impl Teams {
             let Some(member) = member_mut(&mut held, id) else { return };
             (member.step, member.started_at) = (MemberStep::Started, Some(Num(now)));
             (member.late, member.nudged, member.ready_at, member.takes_back) = (None, None, None, None);
-            (member.verdict, member.reason) = (None, None);
+            (member.verdict, member.reason, member.redo, member.skipped) = (None, None, None, None);
         }
         if own.script.is_some() {
             self.start_script(plan, run, id, own);
@@ -433,6 +434,12 @@ impl Teams {
                     self.cut_later(run, id, &session_id);
                 }
             }
+            // stopped before it had a place: it starts once the run goes on
+            Err(_) if run.borrow().halted == Some(true) => {
+                if let Some(member) = member_mut(&mut run.borrow_mut(), id) {
+                    (member.step, member.started_at) = (MemberStep::Waiting, None);
+                }
+            }
             Err(error) => self.step_failed(run, id, &own.name, &error, &error),
         }
         self.starting.borrow_mut().remove(&key);
@@ -450,16 +457,17 @@ impl Teams {
 
     fn pull_requests_for(&self, run: &Run, wait: &TeamWait) -> Vec<PullRequestLink> {
         let TeamWait::PullRequest { from, repo, .. } = wait else { return Vec::new() };
-        let session = run.borrow().members.iter().find(|each| each.member_id == *from).and_then(|member| member.session_id.clone());
-        let Some(session) = session else { return Vec::new() };
         let wanted = repo.as_deref().unwrap_or_default();
-        self.host.pull_requests(&session).into_iter().filter(|link| link.state != PullRequestState::Closed && repo_matches(&link.repo, wanted)).collect()
+        let links = sessions_from(run, from).into_iter().flat_map(|session| self.host.pull_requests(&session));
+        links.filter(|link| link.state != PullRequestState::Closed && repo_matches(&link.repo, wanted)).collect()
     }
 
     pub(crate) fn watch_for(&self, run: &Run, wait: &TeamWait) {
         let TeamWait::PullRequest { from, repo, event, .. } = wait else { return };
-        let session = run.borrow().members.iter().find(|each| each.member_id == *from).and_then(|member| member.session_id.clone());
-        if let Some(session) = session.filter(|_| *event != PullRequestEvent::Opened) {
+        if *event == PullRequestEvent::Opened {
+            return;
+        }
+        for session in sessions_from(run, from) {
             self.host.watch_pull_requests(&session, repo.as_deref());
         }
     }
@@ -506,7 +514,14 @@ impl Teams {
     }
 }
 
-fn waiting(member: &TeamMember) -> TeamRunMember {
+/// The session of a member and those of its recruits, whose pull requests stand for its own.
+fn sessions_from(run: &Run, id: &str) -> Vec<String> {
+    let run = run.borrow();
+    let recruited = |other: &str| run.crew.as_ref().is_some_and(|crew| is_recruit_of(&crew.members, other, id));
+    run.members.iter().filter(|each| each.member_id == id || recruited(&each.member_id)).filter_map(|each| each.session_id.clone()).collect()
+}
+
+pub(crate) fn waiting(member: &TeamMember) -> TeamRunMember {
     TeamRunMember {
         member_id: member.id.clone(),
         name: Some(member.name.clone()),
@@ -526,5 +541,8 @@ fn waiting(member: &TeamMember) -> TeamRunMember {
         nudged: None,
         script: None,
         blocked_again: None,
+        skipped: None,
+        redo: None,
+        kos: None,
     }
 }

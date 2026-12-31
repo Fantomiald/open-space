@@ -18,6 +18,16 @@ fn every(seconds: f64) -> String {
     }
 }
 
+fn kinds(count: f64, kind: &str) -> String {
+    if kind.is_empty() {
+        if count > 1.0 { "agents" } else { "agent" }.to_owned()
+    } else if count > 1.0 {
+        super::plural_last(&super::uncapped(kind))
+    } else {
+        super::uncapped(kind)
+    }
+}
+
 fn several(count: f64, one: &str, many: &str) -> String {
     if count == 1.0 { one.to_owned() } else { format!("{count} {many}") }
 }
@@ -4771,6 +4781,12 @@ pub static EN: Dictionary = Dictionary {
             halted: "Pipeline stopped",
             ko: |names, reason| format!("{names}: KO{}", if !reason.is_empty() { format!(" · {reason}") } else { String::new() }),
             ko_taken: |names| format!("{names}: KO"),
+            recruited: |name, count, kind| format!("{name} recruited {count} {}", kinds(count, kind)),
+            skipped: |names| format!("The pipeline goes on without {names}"),
+            skip: "Go on without it",
+            skip_hint: "What comes next starts without its work.",
+            failed_title: |name| format!("{name} stopped on an error"),
+            ko_worn: |count| format!("{count} KOs: nothing is sent back by itself any more, you decide."),
             seat: |names, places| format!("{names}: waiting for a place{}", if !places.is_empty() { format!(" ({places}/{places})") } else { String::new() }),
             ko_title: |name| format!("{name} gave a KO"),
             flow_label: |team| format!("Flow of {team}"),
@@ -4925,6 +4941,19 @@ pub static EN: Dictionary = Dictionary {
                 delay: |name| format!("{name} starts automatically once this delay has passed."),
                 lead: |name| format!("{name} starts when the lead starts it."),
             },
+            recruit: "Can recruit agents",
+            recruit_hint: "It looks around, splits the work and decides how many it takes, without asking you.",
+            recruit_full: "No room left: 12 agents at most in a pipeline.",
+            recruit_most: "Up to",
+            recruit_models: "Allowed models",
+            recruit_models_hint: "It picks one for each.",
+            recruit_models_none: "None picked: their agent’s own.",
+            recruit_agent: "Each one is a",
+            recruit_note: "Same folder, same account and same rights as its own. What comes next waits for all of them. After 3 KOs, the pipeline stops and asks you.",
+            recruits_card: |kind| if kind.is_empty() { "Agents".to_owned() } else { super::plural_last(kind) },
+            recruits_most: |count| if count > 1.0 { format!("On demand, up to {count}") } else { "On demand, one at most".to_owned() },
+            recruits_group: |count, kind| format!("{count} {} in parallel", kinds(count, kind)),
+            skipped: "Left out",
             wait_remove: "Remove the wait",
             finish: "Done when",
             finish_choices: TeamsFlowFinishChoices { turn: "Its turn ends", verdict: "Its verdict" },
@@ -4990,7 +5019,7 @@ pub static EN: Dictionary = Dictionary {
             effort: "Unknown effort.",
             mode: "Unknown mode.",
             command: "Invalid command (e.g. review).",
-            too_many: "Too many pipelines or agents.",
+            too_many: "Too many pipelines, or too many agents: 12 at most in a pipeline, those recruited along the way included.",
             unknown: "Unknown pipeline.",
             role: "Invalid role (the name of a file of .claude/agents).",
             rules: "Invalid permission rule (e.g. Bash(git push *)).",

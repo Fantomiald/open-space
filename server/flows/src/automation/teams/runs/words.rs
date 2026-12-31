@@ -30,6 +30,11 @@ pub(crate) fn last_words_of(said: &str) -> String {
     cut_markdown(&defused(said), LAST_WORDS)
 }
 
+/// The same, for one of `count` agents whose words go in a single message: each keeps its share of what that message holds.
+pub(crate) fn share_of_words(said: &str, count: usize) -> String {
+    cut_markdown(&defused(said), LAST_WORDS.min(MAX_POST / count.max(1)))
+}
+
 /// What the room said to this member (or the lead), in order.
 pub(crate) fn posts_to<'a>(feed: &'a Option<Vec<TeamPost>>, id: &'a str) -> impl Iterator<Item = &'a TeamPost> {
     (feed.iter().flatten())
@@ -343,10 +348,16 @@ impl Teams {
                 _ => (words.message)(&self.name_of(plan, from.unwrap_or_default()), &text),
             }
         });
-        let mut before: Vec<String> = (member.after.iter())
+        // recruits come with the one that split the work between them
+        let inviters = js::once(member.after.iter().filter_map(|id| plan.crew.members.iter().find(|each| each.id == *id)?.recruited_by.clone()));
+        let mut before: Vec<String> = (inviters.iter().chain(&member.after))
             .filter(|id| !mine.iter().any(|post| post.from.as_ref() == Some(id)))
             .filter_map(|id| {
-                let session = held.members.iter().find(|each| each.member_id == *id)?.session_id.as_ref()?;
+                let live = held.members.iter().find(|each| each.member_id == *id)?;
+                if live.skipped == Some(true) {
+                    return Some((words.left_out)(&self.name_of(plan, id), &user));
+                }
+                let session = live.session_id.as_ref()?;
                 Some(format!("{}: {}", self.name_of(plan, id), last_words_of(&self.host.last_words(session))))
             })
             .collect();
@@ -381,6 +392,7 @@ impl Teams {
             gate: &gate,
             verdict: member.finish == Some(Finish::Verdict),
         });
+        let text = [Some(text), self.recruit_brief(plan, run, member)].into_iter().flatten().collect::<Vec<_>>().join("\n\n");
         if member.command.is_empty() { text } else { format!("/{} {text}", member.command) }
     }
 }

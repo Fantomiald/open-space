@@ -3,7 +3,7 @@ import { AgentList, AgentPage } from './AgentsView.tsx';
 import type { Agent } from '../../shared/agents.ts';
 import { PERMISSION_MODES } from '../../shared/protocol.ts';
 import { defaultFolder } from '../../shared/folders.ts';
-import { inputOfTeam, lastTeamRuns, MAX_MEMBERS, parseTeamInput, type Team, type TeamError, type TeamInput, type TeamRun } from '../../shared/teams.ts';
+import { inputOfTeam, lastTeamRuns, MAX_MEMBERS, parseTeamInput, placesTaken, type Team, type TeamError, type TeamInput, type TeamRun } from '../../shared/teams.ts';
 import { t } from '../i18n/index.ts';
 import { formatAge, formatAgo, homeRelative } from '../lib/format.ts';
 import { useNow } from '../lib/useNow.ts';
@@ -287,7 +287,7 @@ function TeamDetail({ asked, team, page = false, close, onAgent }: { asked?: Ask
   const launchers = useSessions((s) => (team ? s.triggers.triggers.filter((trigger) => trigger.team === team.id && trigger.enabled).length : 0));
   const history = useUndo(draft, (next: TeamInput) => { setDraft(next); setProblem(null); });
   const change = (next: TeamInput) => {
-    if (next.members.length > MAX_MEMBERS && next.members.length > draft.members.length) { setProblem(words.errors.tooMany); return; }
+    if (placesTaken(next.members) > MAX_MEMBERS && placesTaken(next.members) > placesTaken(draft.members)) { setProblem(words.errors.tooMany); return; }
     history.change(next);
   };
 

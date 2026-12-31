@@ -18,6 +18,16 @@ fn every(seconds: f64) -> String {
     }
 }
 
+fn kinds(count: f64, kind: &str) -> String {
+    if kind.is_empty() {
+        if count > 1.0 { "agents" } else { "agent" }.to_owned()
+    } else if count > 1.0 {
+        super::plural_first(&super::uncapped(kind))
+    } else {
+        super::uncapped(kind)
+    }
+}
+
 fn several(count: f64, one: &str, many: &str) -> String {
     if count == 1.0 { one.to_owned() } else { format!("{count} {many}") }
 }
@@ -4862,6 +4872,12 @@ pub static FR: Dictionary = Dictionary {
             continued: "Pipeline repris",
             ko: |names, reason| format!("{names}: KO{}", if !reason.is_empty() { format!(" · {reason}") } else { String::new() }),
             ko_taken: |names| format!("{names}: KO"),
+            recruited: |name, count, kind| format!("{name} a recruté {count} {}", kinds(count, kind)),
+            skipped: |names| format!("Le pipeline continue sans {names}"),
+            skip: "Continuer sans lui",
+            skip_hint: "La suite démarre sans son travail.",
+            failed_title: |name| format!("{name} s’est arrêté sur une erreur"),
+            ko_worn: |count| format!("{count} KO: plus rien n’est renvoyé tout seul, à toi de décider."),
             seat: |names, places| format!("{names}: en attente d’une place{}", if !places.is_empty() { format!(" ({places}/{places})") } else { String::new() }),
             ko_title: |name| format!("{name} a rendu KO"),
             flow_label: |team| format!("Suivi de {team}"),
@@ -5015,6 +5031,19 @@ pub static FR: Dictionary = Dictionary {
                 delay: |name| format!("{name} démarre automatiquement une fois ce délai passé."),
                 lead: |name| format!("{name} démarre quand le lead le lance."),
             },
+            recruit: "Peut recruter des agents",
+            recruit_hint: "Il repère, découpe le travail et décide combien il en faut, sans te demander.",
+            recruit_full: "Plus de place: 12 agents au plus dans un pipeline.",
+            recruit_most: "Jusqu’à",
+            recruit_models: "Modèles permis",
+            recruit_models_hint: "Il en choisit un pour chacun.",
+            recruit_models_none: "Aucun choisi: celui de leur agent.",
+            recruit_agent: "Chacun est un",
+            recruit_note: "Même dossier, même compte et mêmes droits que lui. La suite attend qu’ils aient tous fini. Après 3 KO, le pipeline s’arrête et te demande.",
+            recruits_card: |kind| if kind.is_empty() { "Agents".to_owned() } else { super::plural_first(kind) },
+            recruits_most: |count| if count > 1.0 { format!("À la demande, jusqu’à {count}") } else { "À la demande, un seul".to_owned() },
+            recruits_group: |count, kind| format!("{count} {} en parallèle", kinds(count, kind)),
+            skipped: "Laissé de côté",
             wait_remove: "Retirer l’attente",
             finish: "Fini quand",
             finish_choices: TeamsFlowFinishChoices { turn: "Fin de son tour", verdict: "Son verdict" },
@@ -5080,7 +5109,7 @@ pub static FR: Dictionary = Dictionary {
             effort: "Effort inconnu.",
             mode: "Mode inconnu.",
             command: "Commande invalide (ex. review).",
-            too_many: "Trop de pipelines ou d’agents.",
+            too_many: "Trop de pipelines, ou trop d’agents: 12 au plus dans un pipeline, ceux recrutés en route compris.",
             unknown: "Pipeline inconnu.",
             role: "Rôle invalide (le nom d’un fichier de .claude/agents).",
             rules: "Règle de permission invalide (ex. Bash(git push *)).",

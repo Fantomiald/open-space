@@ -570,7 +570,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             effort: "Unknown effort.",
             mode: "Unknown mode.",
             command: "Invalid command (e.g. review).",
-            too_many: "Too many pipelines or agents.",
+            too_many: "Too many pipelines, or too many agents: 12 at most in a pipeline, those recruited along the way included.",
             unknown: "Unknown pipeline.",
             role: "Invalid role (the name of a file of .claude/agents).",
             rules: "Invalid permission rule (e.g. Bash(git push *)).",
@@ -717,6 +717,43 @@ pub static EN: ServerDictionary = ServerDictionary {
                 if said.is_empty() { "(nothing)" } else { said }
             )
         },
+        recruited: |name, names| {
+            format!(
+                "[Pipeline] {name} split the work and recruited {} for this run: {}. {} once {name} is done, and what comes next waits for {}. Nothing to start nor to pass on.",
+                if names.len() > 1 { format!("{} agents", names.len()) } else { "an agent".to_owned() },
+                names.join(", "),
+                if names.len() > 1 { "They start" } else { "It starts" },
+                if names.len() > 1 { "all of them" } else { "it" }
+            )
+        },
+        left_out: |name, user| {
+            format!(
+                "[Pipeline] {name} did not finish their part, and {} chose to go on without them: what they had to do is not done.",
+                if user.is_empty() { "the user" } else { user }
+            )
+        },
+        recruit_part: |task, folders| {
+            format!(
+                "{task}\n\nYour folders and files: {}. Other agents work in the same project at the same time: change nothing outside of them. If something else has to change, say so in your report.",
+                folders.join(", ")
+            )
+        },
+        may_recruit: |most, kind, models| {
+            format!(
+                "You may recruit agents{} for this run, {most} at most. Look around first, then split the work into lots that share no folder and call pipeline_recruit once, with all the lots. You choose how many it takes, without asking{}. Give each one a complete part: they do not see your session. They start once your part is done, and what comes next waits for all of them. If the work is one simple lot, do it yourself.",
+                if kind.is_empty() { String::new() } else { format!(" ({kind})") },
+                if models.len() > 1 { format!(", and the model of each: {}", models.join(", ")) } else { String::new() }
+            )
+        },
+        has_recruited: |names| {
+            format!("You already recruited {} for this run: do not create others. To have them rework their part, pipeline_send_back with their name.", names.join(", "))
+        },
+        judges: |names, most| {
+            format!(
+                "You judge the work of {}. If a part is not right, give your verdict with pipeline_verdict ok=false and agents: the names of those who must rework theirs, only them. Tell each one what to fix by starting your answer with @ and their name. You are woken once they are all back. At KO number {most}, the pipeline stops and the user decides.",
+                names.join(", ")
+            )
+        },
         go_with: |user, words| format!("[{}'s go] {words}", if user.is_empty() { "The user" } else { user }),
         declined: |name, user, words| {
             format!(
@@ -824,11 +861,42 @@ pub static EN: ServerDictionary = ServerDictionary {
                 self_: "You do not send your own part back.",
                 not_done: "This agent is not done: talk to them with pipeline_say.",
                 too_many: "Sent back too many times in this run: ask the user.",
+                by_verdict: "You judge their work: send it back with pipeline_verdict ok=false and their name in agents, then end your turn.",
             },
             script_step: |name| format!("The script step {name} is only changed in Snowkite: give it back by its name, as list_pipelines shows it."),
             script_waited: |name| format!("A step waits for the script step {name}: it is only taken out in Snowkite."),
             script_start: |name| format!("{name} is a script step: it starts only when it waits for the lead (wait \"lead\")."),
             script_send_back: |name| format!("{name} is a script step: it runs again by itself after a KO, or the user runs it again."),
+            verdict_unnamed: |names| format!("Say who must rework their part: agents, with one or more of these names: {}. The others keep their work.", names.join(", ")),
+            recruit: TeamsMcpRecruit {
+                done: |names| {
+                    format!(
+                        "Recruited: {}. End your part now: {} once your turn ends, and what comes next waits for {}.",
+                        names.join(", "),
+                        if names.len() > 1 { "they start" } else { "it starts" },
+                        if names.len() > 1 { "all of them" } else { "it" }
+                    )
+                },
+                not_allowed: "You cannot recruit agents: that is set in the pipeline's editor, and a recruited agent recruits no others. Do your part yourself.",
+                already: |names| {
+                    format!("Already done for this run, nothing was added. Your agents: {}. To have them rework their part, pipeline_send_back with their name.", names.join(", "))
+                },
+                not_at_work: "Your part is done: agents are recruited only while working on it.",
+                too_late: "Those who come after you have already started: they would not wait for new agents. Do the work yourself or tell the lead.",
+                how_many: |most| format!("From 1 to {most} lots, no more: group them and try again. Nothing was added."),
+                no_name_or_task: "Each lot has a short name and a task. Nothing was added.",
+                model: |name, models| {
+                    if models.is_empty() {
+                        format!("{name}: choose no model, this pipeline offers none. Nothing was added.")
+                    } else {
+                        format!("{name}: choose its model among {}. Nothing was added.", models.join(", "))
+                    }
+                },
+                no_folder: |name| format!("{name}: give the folders or files it works in. Nothing was added."),
+                folder: |name, folder| format!("{name}: \"{folder}\" is not a folder or a file of your project (no pattern, no path outside of it). Nothing was added."),
+                same_folder: |one, other, folder| format!("{one} and {other} would both work in \"{folder}\": split again so that each folder has one agent. Nothing was added."),
+                too_long: |name, most| format!("{name}: its task is too long, {most} characters at most. Nothing was added."),
+            },
         },
     },
     triggers: Triggers {

@@ -71,6 +71,27 @@ fn round(value: f64) -> f64 {
     (value + 0.5).floor()
 }
 
+/// A name in the middle of a sentence: without its capital, unless it is an acronym.
+fn uncapped(kind: &str) -> String {
+    let mut chars = kind.chars();
+    match (chars.next(), chars.next()) {
+        (Some(first), Some(second)) if first.is_uppercase() && second.is_lowercase() => first.to_lowercase().chain(kind.chars().skip(1)).collect(),
+        _ => kind.to_owned(),
+    }
+}
+
+/// Several of them, in French: its first word says so.
+fn plural_first(kind: &str) -> String {
+    let end = kind.find(char::is_whitespace).unwrap_or(kind.len());
+    let (first, rest) = kind.split_at(end);
+    if first.is_empty() || first.ends_with(['s', 'x', 'z']) { kind.to_owned() } else { format!("{first}s{rest}") }
+}
+
+/// Several of them, in English: its last word says so.
+fn plural_last(kind: &str) -> String {
+    if kind.is_empty() || kind.ends_with('s') { kind.to_owned() } else { format!("{kind}s") }
+}
+
 /// `String(value).padStart(2, '0')`: the seconds after the minutes.
 fn two_digits(value: f64) -> String {
     format!("{:0>2}", value)

@@ -427,6 +427,7 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
         "continueTeamRun" => M::ContinueTeamRun { run_id: run()? },
         "reopenTeamRun" => M::ReopenTeamRun { run_id: run()? },
         "relaunchTeamMember" => M::RelaunchTeamMember { run_id: run()?, member_id: member()? },
+        "skipTeamMember" => M::SkipTeamMember { run_id: run()?, member_id: member()? },
         "triggerKeys" => M::TriggerKeys { id: trigger()?, entries: list_of(&raw["entries"], MAX_SECRETS, secret_entry).filter(|entries| !entries.is_empty())? },
         "saveMessenger" => {
             let id = optional(raw, "id", |id| matching(id, is_messenger_id))?;

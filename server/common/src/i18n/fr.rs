@@ -591,7 +591,7 @@ pub static FR: ServerDictionary = ServerDictionary {
             effort: "Effort inconnu.",
             mode: "Mode inconnu.",
             command: "Commande invalide (ex. review).",
-            too_many: "Trop de pipelines ou d’agents.",
+            too_many: "Trop de pipelines, ou trop d’agents: 12 au plus dans un pipeline, ceux recrutés en route compris.",
             unknown: "Pipeline inconnu.",
             role: "Rôle invalide (le nom d’un fichier de .claude/agents).",
             rules: "Règle de permission invalide (ex. Bash(git push *)).",
@@ -738,6 +738,43 @@ pub static FR: ServerDictionary = ServerDictionary {
                 if said.is_empty() { "(rien)" } else { said }
             )
         },
+        recruited: |name, names| {
+            format!(
+                "[Pipeline] {name} a réparti le travail et recruté {} pour ce lancement: {}. {} quand {name} a fini, et la suite attend {}. Rien à lancer ni à relayer.",
+                if names.len() > 1 { format!("{} agents", names.len()) } else { "un agent".to_owned() },
+                names.join(", "),
+                if names.len() > 1 { "Ils démarrent" } else { "Il démarre" },
+                if names.len() > 1 { "qu’ils aient tous fini" } else { "qu’il ait fini" }
+            )
+        },
+        left_out: |name, user| {
+            format!(
+                "[Pipeline] {name} n’a pas fini sa part, et {} a choisi de continuer sans lui: ce qu’il devait faire n’est pas fait.",
+                if user.is_empty() { "l’utilisateur" } else { user }
+            )
+        },
+        recruit_part: |task, folders| {
+            format!(
+                "{task}\n\nTes dossiers et fichiers: {}. D’autres agents travaillent en même temps dans le même projet: ne change rien en dehors. S’il faut toucher à autre chose, dis-le dans ton compte rendu.",
+                folders.join(", ")
+            )
+        },
+        may_recruit: |most, kind, models| {
+            format!(
+                "Tu peux recruter des agents{} pour ce lancement, {most} au plus. Repère d’abord, puis découpe en lots qui ne partagent aucun dossier et appelle pipeline_recruit une seule fois, avec tous les lots. Tu choisis combien il en faut, sans demander{}. Donne à chacun une part complète: il ne voit pas ta session. Ils démarrent quand ta part est finie, et la suite les attend tous. Si le travail tient en un seul lot simple, fais-le toi-même.",
+                if kind.is_empty() { String::new() } else { format!(" ({kind})") },
+                if models.len() > 1 { format!(", et le modèle de chacun: {}", models.join(", ")) } else { String::new() }
+            )
+        },
+        has_recruited: |names| {
+            format!("Tu as déjà recruté {} pour ce lancement: n’en crée pas d’autres. Pour leur faire reprendre leur part, pipeline_send_back avec leur nom.", names.join(", "))
+        },
+        judges: |names, most| {
+            format!(
+                "Tu juges le travail de {}. Si une part ne va pas, donne ton verdict avec pipeline_verdict ok=false et agents: les noms de ceux qui doivent reprendre, eux seuls. Dis à chacun quoi corriger en commençant ta réponse par @ et son nom. Tu es réveillé quand ils ont tous repris. Au {most}e KO, le pipeline s’arrête et l’utilisateur décide.",
+                names.join(", ")
+            )
+        },
         go_with: |user, words| format!("[Go de {}] {words}", if user.is_empty() { "l’utilisateur" } else { user }),
         declined: |name, user, words| {
             format!(
@@ -848,11 +885,48 @@ pub static FR: ServerDictionary = ServerDictionary {
                 self_: "On ne se renvoie pas sa propre part.",
                 not_done: "Cet agent n’a pas fini: parle-lui avec pipeline_say.",
                 too_many: "Renvoyé trop de fois dans ce lancement: demande à l’utilisateur.",
+                by_verdict: "Tu juges son travail: renvoie-le avec pipeline_verdict ok=false et son nom dans agents, puis finis ton tour.",
             },
             script_step: |name| format!("L’étape de script {name} ne se change que dans Snowkite: redonne-la par son nom, telle que list_pipelines la montre."),
             script_waited: |name| format!("Une étape attend l’étape de script {name}: elle ne se retire que dans Snowkite."),
             script_start: |name| format!("{name} est une étape de script: elle ne se lance que quand elle attend le chef (wait « lead »)."),
             script_send_back: |name| format!("{name} est une étape de script: elle repart d’elle-même après un KO, ou l’utilisateur la relance."),
+            verdict_unnamed: |names| format!("Dis qui doit reprendre: agents, avec un ou plusieurs de ces noms: {}. Les autres gardent leur travail.", names.join(", ")),
+            recruit: TeamsMcpRecruit {
+                done: |names| {
+                    format!(
+                        "{}: {}. Finis ta part maintenant: {} quand ton tour se termine, et la suite {} attend.",
+                        if names.len() > 1 { "Recrutés" } else { "Recruté" },
+                        names.join(", "),
+                        if names.len() > 1 { "ils démarrent" } else { "il démarre" },
+                        if names.len() > 1 { "les" } else { "l’" }
+                    )
+                },
+                not_allowed: "Tu ne peux pas recruter d’agents: ce réglage est dans l’éditeur du pipeline, et un agent recruté n’en recrute pas d’autres. Fais ta part toi-même.",
+                already: |names| {
+                    format!(
+                        "Déjà fait pour ce lancement, rien n’a été ajouté. Tes agents: {}. Pour leur faire reprendre leur part, pipeline_send_back avec leur nom.",
+                        names.join(", ")
+                    )
+                },
+                not_at_work: "Ta part est finie: on ne recrute que pendant qu’on y travaille.",
+                too_late: "Ceux qui viennent après toi ont déjà démarré: ils n’attendraient pas de nouveaux agents. Fais le travail toi-même ou dis-le au chef.",
+                how_many: |most| format!("De 1 à {most} lots, pas plus: regroupe-les et recommence. Rien n’a été ajouté."),
+                no_name_or_task: "Chaque lot a un nom court et une tâche. Rien n’a été ajouté.",
+                model: |name, models| {
+                    if models.is_empty() {
+                        format!("{name}: ne choisis pas de modèle, aucun n’est proposé dans ce pipeline. Rien n’a été ajouté.")
+                    } else {
+                        format!("{name}: choisis son modèle parmi {}. Rien n’a été ajouté.", models.join(", "))
+                    }
+                },
+                no_folder: |name| format!("{name}: donne les dossiers ou fichiers où il travaille. Rien n’a été ajouté."),
+                folder: |name, folder| format!("{name}: « {folder} » n’est pas un dossier ou un fichier de ton projet (ni motif, ni chemin en dehors). Rien n’a été ajouté."),
+                same_folder: |one, other, folder| {
+                    format!("{one} et {other} travailleraient tous les deux dans « {folder} »: redécoupe pour que chaque dossier n’ait qu’un agent. Rien n’a été ajouté.")
+                },
+                too_long: |name, most| format!("{name}: sa tâche est trop longue, {most} caractères au plus. Rien n’a été ajouté."),
+            },
         },
     },
     triggers: Triggers {

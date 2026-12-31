@@ -1,5 +1,7 @@
 import type { Dictionary } from '../index.ts';
 
+const kinds = (count: number, kind: string) => (!kind ? (count > 1 ? 'agents' : 'agent') : count > 1 ? kind.replace(/^\p{Lu}(?=\p{Ll})/u, (first) => first.toLowerCase()).replace(/[^s]$/, '$&s') : kind.replace(/^\p{Lu}(?=\p{Ll})/u, (first) => first.toLowerCase()));
+
 export const teams: Dictionary['teams'] = {
   title: 'Pipelines',
   summary: (count: number, working: number) => `${count} pipeline${count > 1 ? 's' : ''}${working ? ` · ${working} at work` : ''}`,
@@ -126,6 +128,12 @@ export const teams: Dictionary['teams'] = {
     halted: 'Pipeline stopped',
     ko: (names: string, reason: string) => `${names}: KO${reason ? ` · ${reason}` : ''}`,
     koTaken: (names: string) => `${names}: KO`,
+    recruited: (name: string, count: number, kind: string) => `${name} recruited ${count} ${kinds(count, kind)}`,
+    skipped: (names: string) => `The pipeline goes on without ${names}`,
+    skip: 'Go on without it',
+    skipHint: 'What comes next starts without its work.',
+    failedTitle: (name: string) => `${name} stopped on an error`,
+    koWorn: (count: number) => `${count} KOs: nothing is sent back by itself any more, you decide.`,
     seat: (names: string, places: string) => `${names}: waiting for a place${places ? ` (${places}/${places})` : ''}`,
     koTitle: (name: string) => `${name} gave a KO`,
     flowLabel: (team: string) => `Flow of ${team}`,
@@ -267,6 +275,19 @@ export const teams: Dictionary['teams'] = {
       delay: (name: string) => `${name} starts automatically once this delay has passed.`,
       lead: (name: string) => `${name} starts when the lead starts it.`,
     },
+    recruit: 'Can recruit agents',
+    recruitHint: 'It looks around, splits the work and decides how many it takes, without asking you.',
+    recruitFull: 'No room left: 12 agents at most in a pipeline.',
+    recruitMost: 'Up to',
+    recruitModels: 'Allowed models',
+    recruitModelsHint: 'It picks one for each.',
+    recruitModelsNone: 'None picked: their agent’s own.',
+    recruitAgent: 'Each one is a',
+    recruitNote: 'Same folder, same account and same rights as its own. What comes next waits for all of them. After 3 KOs, the pipeline stops and asks you.',
+    recruitsCard: (kind: string) => (!kind ? 'Agents' : kind.replace(/[^s]$/, '$&s')),
+    recruitsMost: (count: number) => (count > 1 ? `On demand, up to ${count}` : 'On demand, one at most'),
+    recruitsGroup: (count: number, kind: string) => `${count} ${kinds(count, kind)} in parallel`,
+    skipped: 'Left out',
     waitRemove: 'Remove the wait',
     finish: 'Done when',
     finishChoices: { turn: 'Its turn ends', verdict: 'Its verdict' },
@@ -308,7 +329,7 @@ export const teams: Dictionary['teams'] = {
   errors: {
     invalid: 'Unreadable pipeline.', name: 'The pipeline needs a name.', folder: 'Pick an allowed folder.', lead: 'The lead needs a name.',
     member: 'Each agent has a name, different from the others.', after: 'An agent waits for someone not in the pipeline.', cycle: 'Two agents wait for each other.',
-    model: 'Unknown model.', effort: 'Unknown effort.', mode: 'Unknown mode.', command: 'Invalid command (e.g. review).', tooMany: 'Too many pipelines or agents.', unknown: 'Unknown pipeline.',
+    model: 'Unknown model.', effort: 'Unknown effort.', mode: 'Unknown mode.', command: 'Invalid command (e.g. review).', tooMany: 'Too many pipelines, or too many agents: 12 at most in a pipeline, those recruited along the way included.', unknown: 'Unknown pipeline.',
     role: 'Invalid role (the name of a file of .claude/agents).', rules: 'Invalid permission rule (e.g. Bash(git push *)).', restrict: 'Invalid restriction.', account: 'Invalid account.',
     script: 'Invalid script: a command, 1 to 1440 minutes and key names.',
   },

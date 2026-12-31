@@ -52,6 +52,7 @@ impl ToolGroup for AutomationTools {
             "pipeline_rename" => teammates::rename(call).boxed_local(),
             "pipeline_tag" => teammates::tag(call).boxed_local(),
             "pipeline_verdict" => teammates::verdict(call).boxed_local(),
+            "pipeline_recruit" => teammates::recruit(call).boxed_local(),
             "list_agents" => done(agents::list(&call)),
             "create_agent" => agents::create(call).boxed_local(),
             "list_roles" => agents::roles(call).boxed_local(),
