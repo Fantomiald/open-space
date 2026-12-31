@@ -160,7 +160,7 @@ pub(super) fn buttons(app: &Snowkite) -> Option<El> {
         });
         context_menu_beside(key, movable(app, List::Shortcuts, &id, button), Beside::Always, move |app| items(app, &of))
     });
-    Some(nav(words.title, buttons.collect::<Vec<_>>(), &app.look.theme))
+    Some(nav(words.title, buttons.collect::<Vec<_>>()))
 }
 
 /// The menu of the empty part of the rail: what may be added to it.

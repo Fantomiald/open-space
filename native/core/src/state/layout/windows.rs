@@ -11,7 +11,7 @@ use super::{Point, Rect, Size, bounded};
 
 /// `--gutter`
 pub const GAP: f64 = 12.0;
-pub const FOCUS_GAP: f64 = 1.0;
+pub const FOCUS_GAP: f64 = 8.0;
 /// Smaller, a window's thread and message field no longer fit.
 pub const MIN_WINDOW: Size = Size { width: 320.0, height: 192.0 };
 

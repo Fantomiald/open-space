@@ -9,7 +9,7 @@ use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 use snowkite_core::words::t;
 
-/// The one frame of a page, beside the rail or a list: `key` is its own in the window. What it holds goes from edge to
+/// The frame of a column: a page, or the list at its side. `key` is its own in the window. What it holds goes from edge to
 /// edge, set apart by hairlines (`line`, `beside`); its groups are `block`s.
 pub fn page(app: &Snowkite, key: &str) -> El {
     app.look.page(col().w_full().h_full().min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG), key)
@@ -69,9 +69,9 @@ pub fn page_head(key: &str, theme: &Theme) -> El {
     row().key(key.to_owned()).w_full().h(PAGE_HEAD).shrink_by(0.0).pl(16.0).pr(10.0).gap(10.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.tint_2)
 }
 
-/// The head of a list at the side, on the floor: as high as that of the page beside it, what they say is on one line.
-pub fn side_head() -> El {
-    row().w_full().h(PAGE_HEAD).shrink_by(0.0).px(8.0).gap(8.0).items_center()
+/// The head of a list at the side: as high as that of the page beside it, their hairlines are on one line.
+pub fn side_head(theme: &Theme) -> El {
+    row().w_full().h(PAGE_HEAD).shrink_by(0.0).px(8.0).gap(8.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.tint_2)
 }
 
 /// The name of a page, in its head.

@@ -10,7 +10,7 @@ use snowkite_core::words::t;
 
 use super::{Asked, NEW, add_agent, allowed, ask, current, detail, duplicate, pick, pipelines, switch_to};
 use crate::icons::marks::MarkSize;
-use crate::kit::{Button, Create, Tone, dot, frames, shown};
+use crate::kit::{Button, Tone, dot, frames, icon_button, shown};
 use crate::screens::accounts::agents;
 use crate::screens::decoration::ground::empty_in_halo;
 use crate::screens::menus::{Item, MenuItems, context_menu};
@@ -70,16 +70,16 @@ fn side(app: &Snowkite, small: bool, cx: &mut Cx<Snowkite>) -> El {
         let (key, name) = if page.agents { ("pipe-new-agent", words.agents.add) } else { ("pipe-new", words.add) };
         let agents = page.agents;
         let press = move |app: &mut Snowkite, tx: &mut Tx| if agents { add_agent(app, tx) } else { pick(app, Some(NEW), tx) };
-        Create::new(key, name).on(!page.agents && page.shown.as_deref() == Some(NEW)).wide(None).on_press(press, theme)
+        icon_button(key, name, icons::plus()).held(!page.agents && page.shown.as_deref() == Some(NEW)).on_press(press).build(theme)
     });
     let rows = if page.agents { agent_rows(app) } else { rows(app, cx) };
     let name = if page.agents { words.agents.title } else { words.title };
-    let list = col().key("pipe-list").w_full().grow(1.0).min_h(0.0).px(8.0).pb(8.0).gap(2.0).scroll(ScrollSpec::default()).role("navigation").label(name).children(rows);
+    let list = col().key("pipe-list").w_full().grow(1.0).min_h(0.0).px(8.0).py(8.0).gap(2.0).scroll(ScrollSpec::default()).role("navigation").label(name).children(rows);
     let list = if page.agents { list } else { filed::area(app, "pipe-list", list, name) };
     let frame = col().key("pipe-side-list").h_full().min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG);
-    let frame = app.look.side(frame, "pipe-side");
+    let frame = app.look.page(frame, "pipe-side");
     let frame = if small { frame.grow(1.0).min_w(0.0) } else { frame.w(SIDE) };
-    frame.child(frames::side_head().child(views)).children(new.map(|new| row().w_full().px(8.0).pb(8.0).child(new))).child(list)
+    frame.child(frames::side_head(theme).pr(10.0).child(row().grow(1.0).min_w(0.0).child(views)).children(new)).child(list)
 }
 
 /// A segmented choice as wide as its column, which the shared one never is; `even`: each as wide as the others.

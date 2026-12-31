@@ -38,7 +38,7 @@
   --float-page-fill: var(--work-glass);
   --float-block: transparent;
 }
-:root[data-glass] .cp-app[data-mode='focus'][data-view] > .cp-settings > .cp-settings__side { background: var(--nav-glass); }
+:root[data-glass] .cp-app[data-mode='focus'][data-view] > .cp-settings > .cp-settings__side { background: var(--work-glass); }
 :root[data-glass] .cp-app[data-mode='focus'][data-view] > .cp-settings > .cp-settings__main { background: var(--work-glass); box-shadow: none; }
 :root[data-glass] .cp-app[data-mode='focus'][data-view] .cp-settings .cp-settings__main :is(.cp-prefs__card, .cp-prefs__group) { background: none; }
 :root[data-glass] .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail.cp-detail { box-shadow: none; }
