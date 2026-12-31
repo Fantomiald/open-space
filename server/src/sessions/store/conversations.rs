@@ -61,9 +61,14 @@ pub fn linked_memory(config: &Path, cwd: &Path) -> Option<PathBuf> {
     if folders.iter().any(|folder| ["settings.json", "settings.local.json"].iter().any(|name| names_its_own(folder.join(name)))) {
         return None;
     }
-    let key = project_key(&project.to_string_lossy().nfc().collect::<String>());
-    let memory = real_path(&projects).ok()?.join(key).join("memory");
+    let memory = project_memory(&real_path(&projects).ok()?, cwd);
     memory.is_dir().then_some(memory)
+}
+
+/// The folder of the memory Claude Code keeps for `cwd` among its `projects`: a worktree's is that of its repository.
+pub fn project_memory(projects: &Path, cwd: &Path) -> PathBuf {
+    let key = project_key(&project_of(cwd).to_string_lossy().nfc().collect::<String>());
+    projects.join(key).join("memory")
 }
 
 /// The entries of a folder by name, as node lists them; none when it cannot be read.

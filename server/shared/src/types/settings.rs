@@ -223,6 +223,18 @@ pub struct ClaudeDefaults {
     pub output_styles: Vec<String>,
 }
 
+/// A note the agents of a project share, as Settings > Memory lists it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MemoryNote {
+    /// its file
+    pub name: String,
+    pub title: String,
+    pub description: String,
+    /// who wrote it
+    pub agent: Provider,
+    pub at: Num,
+}
+
 // ── Styles (shared/custom-style.ts) ─────────────────────────────────────────
 
 words! { enum CustomStyleKey { Bg = "bg", Surface = "surface", Border = "border", Text = "text", Muted = "muted", Accent = "accent" } }
@@ -697,6 +709,7 @@ preferences! {
         next_after_answer: bool,
         keep_checkpoints: bool,
         resume_work: bool,
+        share_memory: bool,
         mod_sort: ModSort,
         rail_hidden: Vec<RailPage>,
         hidden_servers: HiddenServers,

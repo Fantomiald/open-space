@@ -335,3 +335,8 @@
 {"t":"addCommand","name":"notes","command":"npx -y notes"}
 {"t":"shareProject","root":"/home/sam/work/app"}
 {"t":"importServer","from":"codex","name":"notes"}
+{"t":"memory"}
+{"t":"memory","project":"/tmp/snowkite/work/app"}
+{"t":"memoryNote","project":"/tmp/snowkite/work/app","name":"stop.md"}
+{"t":"saveMemoryNote","project":"/tmp/snowkite/work/app","name":"stop.md","text":"By its port."}
+{"t":"deleteMemoryNote","project":"/tmp/snowkite/work/app","name":"stop.md"}

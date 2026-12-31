@@ -107,6 +107,7 @@ impl SessionManager {
                 result_tries: HashMap::new(),
                 agent_spent: HashMap::new(),
                 launched_browsers: HashMap::new(),
+                shared_notes: HashMap::new(),
                 switching_browsers: HashSet::new(),
                 relaunch_requests: HashMap::new(),
                 too_big: HashSet::new(),

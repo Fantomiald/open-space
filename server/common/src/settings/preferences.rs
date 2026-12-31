@@ -185,6 +185,7 @@ pub fn default_preferences(home: &str) -> Preferences {
         next_after_answer: Some(false),
         keep_checkpoints: Some(true),
         resume_work: Some(true),
+        share_memory: Some(false),
         mod_sort: None,
         rail_hidden: None,
         hidden_servers: None,
@@ -358,6 +359,7 @@ pub fn parse_preferences(raw: &Value, home: &str) -> PartialPreferences {
     found.next_after_answer = flag("nextAfterAnswer");
     found.keep_checkpoints = flag("keepCheckpoints");
     found.resume_work = flag("resumeWork");
+    found.share_memory = flag("shareMemory");
     found.git_suggest = flag("gitSuggest");
     found.git_review = flag("gitReview");
     found.git_rule = string("gitRule").map(|rule| short(rule, MAX_TAG_RULE));
@@ -951,6 +953,8 @@ mod tests {
         assert_eq!(parsed(json!({ "keepCheckpoints": "no" })), json!({}));
         assert_eq!(defaults()["resumeWork"], true);
         assert_eq!(parsed(json!({ "resumeWork": false })), json!({ "resumeWork": false }));
+        assert_eq!(defaults()["shareMemory"], false, "the user's notes go to no one else unless they say so");
+        assert_eq!(parsed(json!({ "shareMemory": true })), json!({ "shareMemory": true }));
     }
 
     /// has of each new setting the value main starts with

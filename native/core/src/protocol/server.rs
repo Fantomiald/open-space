@@ -410,6 +410,8 @@ pub enum Message {
         #[serde(default)]
         state: KeysState,
     },
+    Memory(MemoryList),
+    MemoryNote(MemoryText),
     TriggerError {
         #[serde(default)]
         error: String,

@@ -2233,6 +2233,20 @@ pub static EN: Dictionary = Dictionary {
             levels: SettingsLogsLevels { error: "Error", info: "Info" },
             words: "errors notifications toasts messages history ECONNRESET",
         },
+        memory: SettingsMemory {
+            title: "Notes",
+            project: "Project",
+            search: "Search the notes",
+            none: "No note matches.",
+            more: |count| format!("Show the other {count}"),
+            by: |who, day| format!("{who}, {day}"),
+            edit: "Correct",
+            save: "Save",
+            remove: "Delete",
+            remove_ask: "Your agents will no longer read it.",
+            empty_title: "No note",
+            empty: "Your agents write one when you correct them or decide something.",
+        },
         keys: SettingsKeys {
             everywhere: "Everywhere",
             add: "Add a key",
@@ -2478,6 +2492,7 @@ pub static EN: Dictionary = Dictionary {
             sections: SettingsPrefsSections {
                 general: "General",
                 sessions: "Sessions",
+                memory: "Memory",
                 claude: "Claude Code",
                 accounts: "Accounts",
                 folders: "Folders and notes",
@@ -2502,6 +2517,7 @@ pub static EN: Dictionary = Dictionary {
                 git: "How your commits and pull requests are written, opened and merged.",
                 tags: "Recognize and file your sessions, by hand (T key) or on their own.",
                 sessions: "How a session starts. Each one can change afterwards.",
+                memory: "What your agents remember. Each reads and writes the same notes.",
                 claude: "For Snowkite’s sessions only: your Claude Code in the terminal keeps its settings.",
                 accounts: "Your Claude accounts, your API keys and the other agents.",
                 folders: "Where your sessions work, and where your notes go.",
@@ -2537,6 +2553,7 @@ pub static EN: Dictionary = Dictionary {
                 workflows: "Workflows",
                 together: "Sharing",
                 defaults: "New sessions",
+                sharing: "Sharing",
                 agents: "Agents",
                 tags: "Tags",
                 rules: "Rules",
@@ -3067,6 +3084,10 @@ pub static EN: Dictionary = Dictionary {
                     placeholder: "sso.example.org",
                 },
                 auto_pip: SettingsPrefsRowsAutoPip { title: "Automatic mini window", hint: "A tester’s browser stays visible when you leave its view." },
+                share_memory: SettingsPrefsRowsShareMemory {
+                    title: "Share memory between agents",
+                    hint: "The same rules and notes for Claude, Codex and Gemini. Their providers see them.",
+                },
                 resume_work: SettingsPrefsRowsResumeWork { title: "Resume interrupted work", hint: "At launch, a session cut by a stop or a crash goes on." },
                 keep_checkpoints: SettingsPrefsRowsKeepCheckpoints {
                     title: "Keep a checkpoint per turn", hint: "The files after each turn, for “Go back before this message”."

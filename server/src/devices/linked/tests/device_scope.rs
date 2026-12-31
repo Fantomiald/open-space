@@ -355,6 +355,7 @@ fn never_changes_what_sessions_run_with() {
         json!({ "automataFolder": "/tmp/a" }),
         json!({ "journalFolder": "/tmp/j" }),
         json!({ "agentNote": "x" }),
+        json!({ "shareMemory": true }),
         json!({ "notifications": false }),
         json!({ "remoteByDefault": true }),
         json!({ "accountsBrowser": "chrome" }),

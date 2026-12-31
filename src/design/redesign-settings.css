@@ -631,3 +631,19 @@
 .cp-row__control > .cp-settings__choice[data-mono] button { font-family: var(--font-mono); font-size: 0.71875rem; }
 .cp-row__control > .cp-settings__choice button:disabled { cursor: default; opacity: 0.4; }
 .cp-row__control > .cp-settings__choice[aria-disabled] button[aria-checked='true'] { opacity: 0.4; }
+
+.cp-settings .cp-memory.cp-memory { margin: 0; padding: 0; list-style: none; }
+.cp-memory__open { padding: 0; border: 0; background: none; text-align: start; cursor: pointer; }
+.cp-memory__open::after { content: ''; position: absolute; inset: 0; }
+.cp-memory__note:not([data-open]):hover { background: var(--tint-1); }
+.cp-memory__note:not([data-open]) :is(.cp-row__title, .cp-row__hint) { display: block; max-width: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-memory__note[data-open] > .cp-row__control { position: relative; z-index: 1; }
+.cp-memory__note[data-open] > .cp-memory__open::after { bottom: auto; height: 3.5rem; }
+.cp-memory__day { font-size: var(--text-xs); font-variant-numeric: tabular-nums; color: var(--color-text-muted); }
+.cp-memory__said, .cp-memory__edit { grid-column: 2 / -1; }
+.cp-memory__said { max-width: 42rem; padding-bottom: 0.25rem; font-size: var(--text-sm); color: var(--color-text-secondary); user-select: text; }
+.cp-memory__edit { display: grid; gap: 0.5rem; }
+.cp-memory__edit > textarea { width: 100%; resize: vertical; }
+.cp-memory__none { padding: 1.5rem 0; text-align: center; font-size: var(--text-sm); color: var(--color-text-muted); }
+.cp-settings .cp-memory .cp-memory__note.cp-memory__note { grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 0.75rem; }
+.cp-settings .cp-memory .cp-memory__note.cp-memory__note > .cp-row__control { grid-column: 3; }

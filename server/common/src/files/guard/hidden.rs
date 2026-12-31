@@ -10,8 +10,9 @@ use super::paths::{entries, is_within, on_disk, real_path, resolve};
 pub const OPEN_FOLDERS: [&str; 3] = ["uploads", "mods", "attachments"];
 
 /// Open to the sessions, but not to the file explorer of a device without full access: the mobile app's updates, which a
-/// session publishes for the user, signed (web/http/mobile_updates.rs).
-const PUBLISHED_FOLDERS: [&str; 1] = ["mobile-updates"];
+/// session publishes for the user, signed (web/http/mobile_updates.rs), and the notes the agents of a project share, which
+/// Claude Code reads and writes there (sessions/store/shared_memory.rs).
+const PUBLISHED_FOLDERS: [&str; 2] = ["mobile-updates", "memory"];
 
 /// The added accounts' Claude Code folders: a session on one is told its memory, plans, skills and kept tool results by
 /// their paths there, so only who is signed in stays hidden (WRITTEN), in the accounts added later too.
@@ -294,6 +295,7 @@ mod tests {
         fs::remove_dir(office.join("mobile-updates")).unwrap();
         assert!(!is_hidden_path(&file, &hidden));
         assert!(!hidden_rules(&hidden).iter().any(|rule| rule.contains("/mobile-updates")));
+        assert!(!is_hidden_path(&office.join("memory/-w-app/memory/stop.md"), &hidden), "nor the notes the agents share");
         assert!(in_data_dir(&file, &office, CASELESS));
     }
 

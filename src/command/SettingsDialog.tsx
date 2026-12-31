@@ -24,7 +24,7 @@ import { outdatedSessions, selectOutdatedCount, SETTINGS_SECTIONS, useSessions, 
 import { rowShown, sectionsShown, settingEntries, type SettingRow } from '../state/settings-index.ts';
 import { changedSettings, isDevice, isLimited } from '../state/scope.ts';
 import {
-  ChevronRightIcon, LayersIcon, AutomatonIcon, BranchIcon, DownloadIcon, ChartIcon, CloseIcon, FolderIcon, FolderOpenIcon, GlobeIcon, InfoIcon, ItsMeIcon, KeyIcon, KeyboardIcon, LogsIcon, SearchIcon,
+  ChevronRightIcon, LayersIcon, AutomatonIcon, BranchIcon, DownloadIcon, ChartIcon, CloseIcon, FolderIcon, FolderOpenIcon, GlobeIcon, InfoIcon, ItsMeIcon, KeyIcon, KeyboardIcon, LogsIcon, NotesIcon, SearchIcon,
   SettingsIcon, PaletteIcon, PhoneIcon, SparklesIcon, StarIcon, TerminalIcon, TuneIcon, BackIcon,
 } from './Icons.tsx';
 import { Copyable } from './Copyable.tsx';
@@ -45,6 +45,7 @@ import { Switch } from './Switch.tsx';
 import { UsagePanel } from './UsagePanel.tsx';
 import { KeysPanel } from './KeysPanel.tsx';
 import { LogsPanel, LogsTools } from './LogsPanel.tsx';
+import { MemoryPanel } from './MemoryPanel.tsx';
 import { DevicesPanel } from './DevicesPanel.tsx';
 import { PushPhoneRow } from './PushPhoneRow.tsx';
 import { useAutosave } from './useAutosave.ts';
@@ -71,14 +72,14 @@ const WORKFLOW_ROWS: ReadonlySet<SettingRow> = new Set(['ultracodeKeyword', 'wor
 
 const SECTION_ICONS: Record<SettingsSection, () => ReactNode> = {
   worktrees: FolderOpenIcon, browser: GlobeIcon,
-  general: SettingsIcon, sessions: TuneIcon, tags: LayersIcon, git: BranchIcon, claude: TerminalIcon, accounts: ItsMeIcon, folders: FolderIcon, office: PaletteIcon, connections: AutomatonIcon, devices: PhoneIcon, keys: KeyIcon, usage: ChartIcon, shortcuts: KeyboardIcon, logs: LogsIcon, about: InfoIcon,
+  general: SettingsIcon, sessions: TuneIcon, memory: NotesIcon, tags: LayersIcon, git: BranchIcon, claude: TerminalIcon, accounts: ItsMeIcon, folders: FolderIcon, office: PaletteIcon, connections: AutomatonIcon, devices: PhoneIcon, keys: KeyIcon, usage: ChartIcon, shortcuts: KeyboardIcon, logs: LogsIcon, about: InfoIcon,
 };
 
-const PLAIN_SECTIONS: ReadonlySet<SettingsSection> = new Set(['usage', 'keys', 'logs']);
+const PLAIN_SECTIONS: ReadonlySet<SettingsSection> = new Set(['usage', 'keys', 'logs', 'memory']);
 
 const NAV: readonly (readonly [keyof typeof t.settings.prefs.navGroups | null, readonly SettingsSection[]])[] = [
   [null, ['general', 'office', 'shortcuts']],
-  ['agents', ['sessions', 'claude', 'browser', 'tags']],
+  ['agents', ['sessions', 'memory', 'claude', 'browser', 'tags']],
   ['code', ['folders', 'worktrees', 'git']],
   ['access', ['accounts', 'keys', 'devices', 'connections']],
   ['follow', ['usage', 'logs', 'about']],
@@ -97,6 +98,7 @@ const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group
     ['banner', ['aquarium', 'bannerPlace']], ['openSessions', ['sessionLayout', 'tabsBySection', 'quietTabs', 'restoreTabs', 'reduceMotion', 'appIcon']],
   ],
   sessions: [['defaults', ['model', 'effort', 'permissions', 'agentNote']], ['running', ['maxLive', 'resumeWork', 'keepCheckpoints', 'pipelineNews']]],
+  memory: [['sharing', ['shareMemory']]],
   claude: [
     ['reasoning', ['thinking', 'outputStyle', 'responseLanguage', 'promptSuggestions']], ['autonomy', ['autoCompact', 'idleCompact', 'autoContinue', 'autoModeInPlan']],
     ['workflows', ['workflows', 'ultracodeKeyword', 'workflowSize']], ['together', ['inbound', 'remoteByDefault', 'artifacts']],
@@ -766,6 +768,11 @@ function SettingsEditor() {
           <textarea aria-labelledby={`setting-${id}-title`} rows={3} value={(draft.keptSites ?? []).join('\n')} onChange={(e) => change({ keptSites: e.target.value.split('\n') })} placeholder={rows.keptSites.placeholder} spellCheck={false} autoCapitalize="none" />
         </Row>
       );
+      case 'shareMemory': return (
+        <Row key={id} id={id} flash={flash} title={rows.shareMemory.title} hint={rows.shareMemory.hint}>
+          <Switch checked={draft.shareMemory === true} onChange={(shareMemory) => change({ shareMemory })} label={rows.shareMemory.title} />
+        </Row>
+      );
       case 'resumeWork': return (
         <Row key={id} id={id} flash={flash} title={rows.resumeWork.title} hint={rows.resumeWork.hint}>
           <Switch checked={draft.resumeWork !== false} onChange={(resumeWork) => change({ resumeWork })} label={rows.resumeWork.title} />
@@ -899,6 +906,7 @@ function SettingsEditor() {
     if (shown === 'office') return <><LookPreview draft={draft} />{groups}</>;
     if (shown === 'about') return <><AboutHero />{replaying && <IntroReplay onDone={() => setReplaying(false)} />}<AboutPrograms />{groups}<AboutMore onNews={showNews} onIntro={() => setReplaying(true)} onStar={markStarred} /></>;
     if (shown === 'accounts') return <><AccountsPanel />{groups}</>;
+    if (shown === 'memory') return <>{groups}<MemoryPanel /></>;
     if (limited) return groups;
     if (shown === 'connections') return <><MessengersGroup />{groups}<AccessGroup /></>;
     return shown === 'git' ? <>{groups}<ForgesGroup /></> : groups;

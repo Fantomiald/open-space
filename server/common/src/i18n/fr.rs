@@ -25,6 +25,19 @@ pub static FR: ServerDictionary = ServerDictionary {
             )
         },
         pull_requests: "Quand tu crées une pull request ou pousses sur une PR, lie-la à ta session avec l’outil link_pull_request d’open-space (son adresse, ou son numéro): Snowkite l’affiche avec ses checks et ses reviews, et la surveille. Quand on te demande d’attendre ses checks ou une review, ne boucle pas pour l’attendre: vérifie qu’elle est surveillée (watch_pull_request) et termine ton tour ; Snowkite t’écrit quand ses checks finissent, qu’une review arrive ou qu’elle est fusionnée ou fermée.",
+        shared_rules: |user, files| {
+            let who = if user.is_empty() { "l’utilisateur" } else { user };
+            format!(
+                "Les règles que {who} a écrites pour ses autres agents (Claude Code, Codex, Gemini): elles valent aussi pour toi, suis-les dès ton premier message. Ignore seulement ce qui parle d’un outil que tu n’as pas (les skills, sous-agents, modèles ou hooks d’un autre agent), et ne dis jamais que tu t’en es servi. « @chemin » y renvoie à un fichier, à lire s’il te sert.\n\n{files}"
+            )
+        },
+        shared_notes: |user, folder, index, cut| {
+            let who = if user.is_empty() { "l’utilisateur" } else { user };
+            format!(
+                "La mémoire de ce projet, commune à tous les agents de {who}: chacun la lit et y écrit. On y trouve ses décisions, ses préférences, les pièges déjà vus. Voici la liste des notes, une ligne chacune{}. Avant de répondre ou d’agir sur un sujet qu’une ligne couvre, ouvre d’abord la note avec l’outil read_memory d’open-space (`name`, le nom du fichier) ; si tu ne sais pas laquelle, cherche avec `query`. Sans cet outil, lis le fichier dans {folder}. Fais-le même quand la réponse te paraît évidente ou la demande toute petite: c’est là qu’une note dit le contraire de l’usage. Ouvrir une note ne lance et ne change rien: « réponds seulement » ou « ne lance rien » ne t’en dispense pas. La ligne ne suffit pas: la règle est dans la note. Une note dit ce qui était vrai le jour où elle a été écrite: vérifie ce qui a pu changer.\n\nQuand {who} te corrige, tranche, dit une préférence ou te demande de retenir quelque chose qui servira dans une prochaine session, ou quand tu découvres un piège que le code ne dit pas, écris-le avec l’outil save_memory d’open-space, sans demander: les autres agents ne le sauront que comme ça. Un fait par note, avec le pourquoi. Regarde d’abord si une note en parle déjà: lis-la et remplace-la en entier (`replace`) plutôt que d’en faire une seconde. Jamais une clé, un mot de passe, ce que le code dit déjà, ni ce qui ne sert qu’à cette conversation. N’écris pas ces fichiers autrement.\n\n<notes>\n{index}\n</notes>",
+                if cut { " (le début: le reste se trouve avec `query`)" } else { "" }
+            )
+        },
         run: "Tu es un run d’automate, lancé tout seul, et ces consignes passent avant celles de ton message. Si ce que tu reçois dit ce que tu traites (la clé d’un ticket, le titre d’une PR…), donne d’abord à ta session un nom court avec l’outil rename_session d’open-space (par exemple « PROJ-1549 »). Dernière étape de chaque run, toujours: si ta tâche est finie et que rien n’attend de réponse de l’utilisateur, appelle finish_run juste avant ta réponse finale ; ta session se ferme et sa conversation reste dans Reprendre. Ne l’appelle pas si tu attends son go ou une réponse.",
         tester: PromptTester {
             description: "Teste un parcours dans un navigateur à lui, affiché en direct dans Snowkite. À lancer avec le parcours, l’adresse et ce qui doit se passer. Pour plusieurs parcours en même temps, un browser-tester de numéro différent par parcours.",
@@ -1189,6 +1202,14 @@ pub static FR: ServerDictionary = ServerDictionary {
             not_from_automation: "Pas depuis un run d’automate, un agent de pipeline ni une session qu’ils ont lancée.",
             planning: "En mode plan, rien ne change.",
             no_before: "before est le `seq` d’un message (session_messages).",
+            no_note: |name| format!("Pas de note « {name} ». Cherche avec `query`, ou appelle read_memory sans rien pour la liste."),
+            no_notes: "Aucune note dans ce projet pour l’instant.",
+            note_saved: |name| format!("Note « {name} » écrite: tous les agents de ce projet la liront."),
+            note_name: "Le nom d’une note: lettres sans accent, chiffres, - et _, 80 au plus (par exemple stop-programs).",
+            note_empty: "Il faut title, description et content.",
+            note_too_long: "Trop long: un fait par note.",
+            note_exists: |name| format!("Une note « {name} » existe déjà. Lis-la, puis renvoie-la en entier avec `replace`, ou choisis un autre nom."),
+            no_note_found: |query| format!("Aucune note ne parle de « {query} »."),
             no_catalog_mod: |id, known| format!("Pas de mod « {id} » au catalogue. Le catalogue: {}.", known.join(", ")),
             no_machine: |name, known| {
                 if known.is_empty() {
