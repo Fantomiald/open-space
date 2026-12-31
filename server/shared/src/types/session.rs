@@ -1327,6 +1327,30 @@ pub struct RootSuggestion {
     pub projects: Num,
 }
 
+/// Another coding app of this computer, and what it holds that Snowkite can take.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OtherApp {
+    pub id: String,
+    pub name: String,
+    pub projects: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme: Option<OtherTheme>,
+}
+
+/// A theme of VS Code: its name, and its file as it is.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OtherTheme {
+    pub name: String,
+    pub text: String,
+}
+
+/// How many conversations the agents have on this computer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ConversationCounts {
+    pub claude: Num,
+    pub codex: Num,
+}
+
 words! { enum LogLevel { Error = "error", Info = "info" } }
 words! { enum LogSource { Server = "server", Toast = "toast" } }
 

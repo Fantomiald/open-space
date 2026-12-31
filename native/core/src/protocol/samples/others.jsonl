@@ -72,3 +72,4 @@
 {"t":"conversations","cwd":"/tmp/snowkite/work/app","everywhere":true,"conversations":[{"id":"c1","title":"The total","preview":"","updatedAt":1,"cwd":"/tmp/snowkite/work/site","provider":"codex"}]}
 {"t":"memory","projects":["/tmp/snowkite/work/app"],"project":"/tmp/snowkite/work/app","notes":[{"name":"stop.md","title":"Stop","description":"By its port","agent":"codex","at":1}]}
 {"t":"memoryNote","project":"/tmp/snowkite/work/app","name":"stop.md","text":"By its port."}
+{"t":"otherApps","apps":[{"id":"vscode","name":"VS Code","projects":["/home/sam/work/app"],"theme":{"name":"Night Owl","text":"{}"}},{"id":"orca","name":"Orca","projects":[]}],"conversations":{"claude":3,"codex":1},"recent":[]}

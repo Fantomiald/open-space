@@ -105,7 +105,7 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | Notes board | BoardDialog.tsx | screens/board/{sheet,notes}.rs | same |
 | Home ("Today"), once the recap | RecapPage.tsx | screens/board/recap.rs | same |
 | Saved pages | PagesView.tsx | screens/pages/ | same |
-| First start | Onboarding.tsx, Intro.tsx | screens/onboarding/{setup,steps,opening}.rs | same; without Node.js, the tile and its help say it |
+| First start | Onboarding.tsx, OnboardingImport.tsx, Intro.tsx, state/other-apps.ts | screens/onboarding/{setup,steps,apps,taken,opening}.rs | same, but the window alone finds its step again after a close; without Node.js, the tile and its help say it |
 | What is new | WhatsNewDialog.tsx | screens/onboarding/news.rs | same |
 | GitHub star card | StarPrompt.tsx | screens/notices/mod.rs | same |
 | Aquarium | Aquarium.tsx | screens/decoration/aquarium/ | same |

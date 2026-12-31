@@ -45,7 +45,7 @@ interface Props {
   onChange: (changes: Changes) => void;
 }
 
-function Preview({ builtIn, colors }: { builtIn?: WindowStyle; colors?: CustomStyle }) {
+export function StylePreview({ builtIn, colors }: { builtIn?: WindowStyle; colors?: CustomStyle }) {
   const box = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => { if (box.current) applyCustomStyle(themeOf(builtIn ?? 'custom', colors ?? null), box.current); }, [builtIn, colors]);
   return (
@@ -135,7 +135,7 @@ export function StylePicker({ windowStyle, customStyles, customStyleId, styleOve
       <div className="cp-styles__grid" role="radiogroup" aria-label={words.title}>
         {BUILT_IN.filter((style) => isLightStyle(style, styleOverrides[style]) === light).map((style) => (
           <button key={style} type="button" role="radio" aria-checked={windowStyle === style} className="cp-style-option" title={styleOverrides[style] ? `${words.options[style]} · ${words.edited}` : undefined} onClick={() => { showStyle(style, styleOverrides[style] ?? null); onChange({ windowStyle: style }); }}>
-            <Preview builtIn={style} colors={styleOverrides[style]} />
+            <StylePreview builtIn={style} colors={styleOverrides[style]} />
             <span className="cp-style-option__name">
               {words.options[style]}
               {styleOverrides[style] && <span className="cp-style-option__edited" title={words.edited} />}
@@ -144,7 +144,7 @@ export function StylePicker({ windowStyle, customStyles, customStyleId, styleOve
         ))}
         {customStyles.filter((style) => isLightStyle('custom', style.colors) === light).map((style) => (
           <button key={style.id} type="button" role="radio" aria-checked={saved?.id === style.id} className="cp-style-option" onClick={() => { showStyle('custom', style.colors); onChange({ windowStyle: 'custom', customStyleId: style.id }); }}>
-            <Preview colors={style.colors} />
+            <StylePreview colors={style.colors} />
             <span className="cp-style-option__name">{style.name}</span>
           </button>
         ))}

@@ -340,3 +340,4 @@
 {"t":"memoryNote","project":"/tmp/snowkite/work/app","name":"stop.md"}
 {"t":"saveMemoryNote","project":"/tmp/snowkite/work/app","name":"stop.md","text":"By its port."}
 {"t":"deleteMemoryNote","project":"/tmp/snowkite/work/app","name":"stop.md"}
+{"t":"findApps"}

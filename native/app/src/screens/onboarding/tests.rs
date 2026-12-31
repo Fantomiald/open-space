@@ -165,7 +165,7 @@ impl Desk {
     }
 }
 
-const TITLES: [&str; 5] = ["This computer is ready", "Where your agents can work", "How your agents work", "Get notified when a session needs you", "All set"];
+const TITLES: [&str; 5] = ["This computer is ready", "Where your agents can work", "Pick your theme", "How your agents work", "Start your first session"];
 
 #[test]
 fn an_existing_folder_never_shows_it() {
@@ -289,14 +289,15 @@ fn closed_in_the_middle_it_comes_back_at_the_same_step_with_what_was_chosen() {
     desk.click("setup-folder-1");
     desk.click("setup-home-1");
     desk.key(Key::Enter);
+    desk.key(Key::Enter);
     desk.click("setup-mode-manual");
-    assert!(desk.says(TITLES[2]));
+    assert!(desk.says(TITLES[3]));
     desk.rt.state.flush();
     drop(desk);
 
     let mut desk = Desk::ready(Some(&folder.0));
-    assert!(desk.says(TITLES[2]), "the step it was closed on");
-    for _ in 0..3 {
+    assert!(desk.says(TITLES[3]), "the step it was closed on");
+    for _ in 0..2 {
         desk.key(Key::Enter);
     }
     desk.wait(1.0);
@@ -554,6 +555,7 @@ fn what_is_not_there_or_not_chosen_is_written_in_the_muted_colour() {
     assert!(logos > 0, "its logo");
     desk.key(Key::Enter);
     desk.key(Key::Enter);
+    desk.key(Key::Enter);
     let modes = &words::t().onboarding.work.modes;
     assert_eq!(inks(&desk.rt, modes.auto.title), [(c.text, 1.0)], "the one chosen");
     assert_eq!(inks(&desk.rt, modes.manual.title), [(c.text_muted, 1.0)]);
@@ -570,4 +572,97 @@ fn an_agent_without_node_says_so_on_its_tile_and_in_its_help() {
     desk.click("setup-agent-codex");
     assert!(desk.says(&(t().common.accounts.agents.needs_node)("Codex")));
     assert!(!desk.says("npm install"), "no install command");
+}
+
+/// Orca with two projects, VS Code with a theme, and a conversation of Codex.
+fn other_apps() -> Value {
+    let theme = json!({ "name": "Night Owl", "text": "{ \"colors\": { \"editor.background\": \"#011627\", \"editor.foreground\": \"#d6deeb\", }, }" });
+    json!({
+        "t": "otherApps",
+        "apps": [
+            { "id": "orca", "name": "Orca", "projects": ["/Users/me/code/shop", "/Users/me/work/api"] },
+            { "id": "vscode", "name": "VS Code", "projects": [], "theme": theme },
+        ],
+        "conversations": { "claude": 3, "codex": 1 },
+        "recent": [
+            { "id": "c0", "title": "Somewhere else", "preview": "", "updatedAt": 2, "cwd": "/Users/me/other" },
+            { "id": "c1", "title": "Fix the cart", "preview": "", "updatedAt": 1, "cwd": "/Users/me/code/shop", "provider": "codex" },
+        ],
+    })
+}
+
+fn with_other_apps() -> Desk {
+    let mut desk = Desk::new(None);
+    desk.hears(&hello(json!({ "workerStatus": { "codex": "ready" } })));
+    desk.hears(&signed(true));
+    desk.hears(&serde_json::from_str(FOUND).expect("folders"));
+    desk.checked();
+    desk.hears(&other_apps());
+    desk.key(Key::Enter);
+    assert!(desk.says("Bring your things along"));
+    desk
+}
+
+#[test]
+fn what_the_other_apps_hold_is_taken_and_a_conversation_goes_on() {
+    let mut desk = with_other_apps();
+    assert!(desk.says("2 projects") && desk.says("Night Owl theme") && desk.says("4 conversations"));
+    desk.key(Key::Enter);
+    assert!(desk.says(TITLES[1]));
+    desk.key(Key::Enter);
+    assert!(desk.says("The one of VS Code is already on.") && desk.shows("setup-look-own"));
+    for _ in 0..2 {
+        desk.key(Key::Enter);
+    }
+    assert!(desk.says("Pick up where you left off"));
+    assert!(!desk.shows("setup-resume-c0"), "its folder was not chosen");
+    desk.click("setup-resume-c1");
+    desk.wait(1.0);
+    let done = desk.sent("onboard")[0]["preferences"].clone();
+    assert_eq!(done["roots"], json!(["/Users/me/code", "/Users/me/work"]), "the folder that holds a project, never the whole home");
+    assert_eq!((&done["windowStyle"], &done["customStyles"][0]["name"]), (&json!("custom"), &json!("Night Owl")));
+    assert_eq!(done["customStyles"][0]["colors"]["surface"], json!("#011627"));
+    desk.hears(&json!({ "t": "preferences", "preferences": done, "roots": ["/Users/me/code"], "onboarded": true }));
+    let created = desk.sent("create");
+    assert_eq!(created.len(), 1);
+    let options = &created[0]["options"];
+    assert_eq!((&options["resumeId"], &options["cwd"], &options["provider"]), (&json!("c1"), &json!("/Users/me/code/shop"), &json!("codex")));
+}
+
+#[test]
+fn what_is_unticked_is_left_where_it_is() {
+    let mut desk = with_other_apps();
+    for app in ["orca", "vscode", "agents"] {
+        desk.click(&format!("setup-app-{app}"));
+    }
+    assert!(desk.says("Continue without importing"));
+    desk.key(Key::Enter);
+    desk.click("setup-rest");
+    desk.wait(1.0);
+    let done = desk.sent("onboard")[0]["preferences"].clone();
+    assert_eq!((&done["roots"], &done["windowStyle"]), (&json!(["/Users/me/code"]), &json!("classic")));
+}
+
+#[test]
+fn the_steps_wear_the_theme_picked() {
+    let mut desk = Desk::ready(None);
+    desk.key(Key::Enter);
+    desk.key(Key::Enter);
+    desk.click("setup-look-light");
+    let ground = desk.rt.elements().into_iter().find(|one| one.key.as_deref() == Some("setup")).expect("the first start").fill;
+    let light = crate::theme::Theme::of("light", &crate::theme::style::built_in("light").unwrap()).colors;
+    assert_eq!(ground, light.floor);
+}
+
+#[test]
+fn only_the_servers_of_the_apps_offered_are_taken() {
+    let mut desk = Desk::ready(None);
+    let server = |from: &str, name: &str| json!({ "from": from, "name": name, "kind": "local", "tool": null });
+    desk.hears(&json!({ "t": "otherApps", "apps": [{ "id": "cursor", "name": "Cursor", "projects": [] }], "conversations": { "claude": 0, "codex": 0 }, "recent": [] }));
+    desk.hears(&json!({ "t": "tools", "state": { "servers": [], "connected": [], "working": [], "found": [server("claude", "mail"), server("acp-cursor", "tracker")] } }));
+    desk.key(Key::Enter);
+    assert!(desk.says("1 MCP server") && !desk.says("mail"));
+    desk.key(Key::Enter);
+    let taken = desk.sent("importServer");
+    assert_eq!(taken.iter().map(|one| one["name"].as_str().unwrap()).collect::<Vec<_>>(), ["tracker"]);
 }

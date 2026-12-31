@@ -7,18 +7,24 @@ use std::time::Duration;
 use shared::lists::paths::expand_home_path;
 use shared::types::{ClientMessage, EditorKind, FileAction, FileOutcome, OpenTarget, OpenedFile, OwnMessage, PartialPreferences};
 use tokio::sync::Mutex;
+use tokio::task::{spawn_blocking, spawn_local};
 
 use super::{Area, Asker};
 use crate::app::hub::{Hub, Page};
 use crate::files::explorer::file_mentions::PathFinder;
 use crate::files::explorer::files::{change_files, file_at, list_folder, read_session_file, reveal_file, write_session_file};
 use crate::files::explorer::journal::{delete_note, list_notes, read_note, rename_note, search_notes, write_note};
+use crate::files::explorer::other_apps::other_apps;
 use crate::files::guard::hidden::{closed_to_explorer, key_paths};
 use crate::files::guard::paths::{resolve_allowed_directory, suggest_roots};
 use crate::files::guard::system_folders::windows_known_folders;
 use crate::i18n::st;
+use crate::sessions::store::conversations::known_conversations;
 use crate::terminal::desktop::{Shown, open_folder, open_in_editor};
 use crate::web::http::SessionFile;
+
+/// More than are offered: those outside the folders chosen are left out.
+const RECENT_CONVERSATIONS: usize = 30;
 
 fn allowed(hub: &Hub) -> Vec<PathBuf> {
     let config = hub.config();
@@ -113,6 +119,15 @@ impl Area for Files {
                 let known = if cfg!(windows) { Some(windows_known_folders(&home, given).await) } else { None };
                 let suggestions = suggest_roots(&home, known.as_deref());
                 self.hub.send(&from.page, OwnMessage::RootSuggestions { suggestions });
+            }
+            M::FindApps => {
+                let (hub, page, home, env) = (self.hub.clone(), from.page.clone(), PathBuf::from(&self.hub.home), self.hub.env.clone());
+                spawn_local(async move {
+                    let place = home.clone();
+                    let apps = spawn_blocking(move || other_apps(&place, &env, Path::new("/Applications"))).await.unwrap_or_default();
+                    let (conversations, recent) = known_conversations(home, RECENT_CONVERSATIONS).await;
+                    hub.send(&page, OwnMessage::OtherApps { apps, conversations, recent });
+                });
             }
             M::ListFolder { session_id, folder } => {
                 let (root, closed) = self.folder(&session_id, from)?;

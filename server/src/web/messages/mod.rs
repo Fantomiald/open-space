@@ -235,6 +235,7 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
         }
         "preferences" => M::Preferences { preferences: Box::new(preferences()) },
         "suggestRoots" => M::SuggestRoots,
+        "findApps" => M::FindApps,
         "forges" => M::Forges,
         "checkSetup" => M::CheckSetup,
         "testNotification" => M::TestNotification,

@@ -120,7 +120,7 @@
   .cp-onb__lead { margin-bottom: 1.25rem; font-size: var(--text-md); }
   .cp-onb__orb { width: 4.5rem; height: 4.5rem; border-radius: 1.25rem; }
   .cp-onb__foot { height: 4.5rem; padding: 0 1rem; }
-  .cp-onb__desk { height: 9rem; }
+  .cp-onb__dots { display: none; }
   .cp-intro__skip { right: 1rem; bottom: calc(env(safe-area-inset-bottom, 0px) + 1rem); }
 }
 :root[data-keyboard] :is(.cp-app.cp-app, .cp-app[data-mode='focus'][data-view]) { padding-bottom: 0; }

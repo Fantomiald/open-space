@@ -1154,6 +1154,10 @@ export interface NoteMatch { name: string; count: number; excerpt: string }
 /** A folder offered at the onboarding as a place for sessions to run in: how many projects it holds (-1: not looked into). */
 export interface RootSuggestion { path: string; projects: number }
 
+/** Another coding app of this computer (Orca, Cursor...) and what it holds that Snowkite can take. `theme.text`: the file of a VS Code theme, as it is. */
+export interface OtherApp { id: string; name: string; projects: string[]; theme?: { name: string; text: string } }
+export interface ConversationCounts { claude: number; codex: number }
+
 /** A line of Settings > Logs, already redacted (shared/redact.ts): an error of the server, or a toast shown. */
 export interface LogEntry { at: number; level: 'error' | 'info'; source: 'server' | 'toast'; text: string }
 /** How many of the server's lines Settings > Logs keeps (server/common/src/base/server_log.rs), on the server and in an open page. */
@@ -1212,6 +1216,8 @@ export type ClientMessage =
   | { t: 'onboard'; preferences: Preferences }
   /** the folders worth offering at the onboarding */
   | { t: 'suggestRoots' }
+  /** what the other coding apps of this computer hold, at the first start: answered by `otherApps` */
+  | { t: 'findApps' }
   /** reads the forges' CLIs again (answered with `forges`) */
   | { t: 'forges' }
   /** the Tools page is opened: reads the MCP servers and how each stands (server/tools.ts, answered with `tools`); `again`: even those just read; `list`: only which servers there are, for "@" to name them */
@@ -1558,6 +1564,7 @@ type OwnMessage =
   /** the settings changed (from any tab); `roots`: the folders in effect */
   | { t: 'preferences'; preferences: Preferences; roots: string[]; onboarded: boolean; claudeDefaults: ClaudeDefaults }
   | { t: 'rootSuggestions'; suggestions: RootSuggestion[] }
+  | { t: 'otherApps'; apps: OtherApp[]; conversations: ConversationCounts; recent: Conversation[] }
   | { t: 'setup'; git: string | null; agents?: Partial<Record<WorkerCli, AgentProgram>> }
   | { t: 'agentUpdate'; cli: WorkerCli; update: ClaudeUpdate }
   /** what the forges' CLIs say (on connect and after `forges`) */

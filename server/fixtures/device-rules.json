@@ -380,6 +380,9 @@
     "fileAction": [
       "1 000000000000000000000000ffffffffffffffffffffffff"
     ],
+    "findApps": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
     "findPaths": [
       "0 03f03f03f03f03f03f03f03fffffffffffffffffffffffff",
       "1 03f03f03f03f03f03f03f03fffffffffffffffffffffffff"
@@ -1002,6 +1005,9 @@
     ],
     "notes": [
       "--=----=="
+    ],
+    "otherApps": [
+      "--------="
     ],
     "partial": [
       "========="

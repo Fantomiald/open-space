@@ -439,6 +439,7 @@ const client = {
   preferences: [{ t: 'preferences', preferences: fullPreferences }, { t: 'preferences', preferences: {} }, { t: 'preferences', preferences: leanPreferences }],
   onboard: [{ t: 'onboard', preferences: fullPreferences }, { t: 'onboard', preferences: barePreferences }],
   suggestRoots: [{ t: 'suggestRoots' }],
+  findApps: [{ t: 'findApps' }],
   forges: [{ t: 'forges' }],
   checkSetup: [{ t: 'checkSetup' }],
   testNotification: [{ t: 'testNotification' }],
@@ -952,6 +953,13 @@ const server = {
     { t: 'preferences', preferences: barePreferences, roots: [], onboarded: false, claudeDefaults: { current: {}, outputStyles: [] } },
   ],
   rootSuggestions: [{ t: 'rootSuggestions', machine: machineId, suggestions: [{ path: '/home/sam/work', projects: 3 }] }, { t: 'rootSuggestions', suggestions: [{ path: '/', projects: -1 }] }],
+  otherApps: [
+    {
+      t: 'otherApps', machine: machineId, apps: [{ id: 'vscode', name: 'VS Code', projects: ['/home/sam/work/app'], theme: { name: 'Night Owl', text: '{}' } }],
+      conversations: { claude: 3, codex: 1 }, recent: [],
+    },
+    { t: 'otherApps', apps: [{ id: 'orca', name: 'Orca', projects: [] }], conversations: { claude: 0, codex: 0 }, recent: [] },
+  ],
   setup: [{ t: 'setup', machine: machineId, git: '2.50.0', agents: { codex: { version: '1.2.3', updates: true } } }, { t: 'setup', git: null }],
   forges: [
     { t: 'forges', machine: machineId, forges: [{ forge: 'github', cli: 'gh', version: '2.105.0', accounts: [{ host: 'github.com', user: 'sam' }], error: 'signed out' }] },
