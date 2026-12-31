@@ -448,6 +448,7 @@ pub struct Files {
     pub too_big: &'static str,
     pub outside: &'static str,
     pub not_folder: fn(&str) -> String,
+    pub folders_left_out: fn(&str) -> String,
 }
 
 pub struct Journal {

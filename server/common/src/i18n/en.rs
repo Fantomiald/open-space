@@ -495,6 +495,7 @@ pub static EN: ServerDictionary = ServerDictionary {
         too_big: "This file is too long for the editor (2 MB at most).",
         outside: "This session’s folder is no longer among the allowed folders.",
         not_folder: |path| format!("{path} is not a folder of this computer. Nothing was saved."),
+        folders_left_out: |paths| format!("Not a folder of this computer: {paths}. Everything else was saved."),
     },
     journal: Journal {
         missing: |name| format!("The note {name} is no longer in the whiteboard’s folder."),

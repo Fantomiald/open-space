@@ -16,3 +16,8 @@ test('a folder change not sent yet stays', () => {
 test('nothing moves when the server says the same', () => {
   assert.deepEqual(followedFolders(kept, kept, { roots: ['/w'], defaultFolder: '/w' }), {});
 });
+
+test('of the folders sent, those the server kept stay', () => {
+  const sent = { roots: ['/w', '/nowhere', '/new'], defaultFolder: '/w' };
+  assert.deepEqual(followedFolders(sent, sent, { roots: ['/w', '/new'], defaultFolder: '/w' }), { roots: ['/w', '/new'] });
+});
