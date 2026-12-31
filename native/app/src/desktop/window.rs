@@ -21,8 +21,10 @@ const MAIN_MIN: (f32, f32) = (380.0, 520.0);
 const OUT_MIN: (f32, f32) = (280.0, 160.0);
 const FLOATING_LEVEL: isize = 3;
 const JOIN_ALL_SPACES: usize = 1 << 0;
+/// macOS leaves a window above the others out of cmd + backtick unless told.
+const PARTICIPATES_IN_CYCLE: usize = 1 << 5;
 const FULL_SCREEN_AUXILIARY: usize = 1 << 8;
-const ON_TOP_SPACES: usize = JOIN_ALL_SPACES | FULL_SCREEN_AUXILIARY;
+const ON_TOP_BEHAVIOR: usize = JOIN_ALL_SPACES | PARTICIPATES_IN_CYCLE | FULL_SCREEN_AUXILIARY;
 
 /// How long the window manager has to fill the screen with the window again before its place is saved as it is.
 const ANSWER: Duration = Duration::from_secs(2);
@@ -194,7 +196,7 @@ fn dress_in(mut spec: SharedWindowSpec<Snowkite>, folder: Option<PathBuf>) -> Sh
     let on_top = !folder.as_deref().is_some_and(|folder| out_behind(folder, &key));
     spec.options.always_on_top = on_top;
     spec.macos_window.level = on_top.then_some(FLOATING_LEVEL);
-    spec.macos_window.collection_behavior = Some(if on_top { ON_TOP_SPACES } else { 0 });
+    spec.macos_window.collection_behavior = Some(if on_top { ON_TOP_BEHAVIOR } else { 0 });
     spec.on_created = Some(Box::new(move |handle| {
         register(&handle);
         if let Some(saved) = folder.as_deref().and_then(|folder| out_restore(folder, &key, &screens())) {
@@ -208,7 +210,7 @@ fn dress_in(mut spec: SharedWindowSpec<Snowkite>, folder: Option<PathBuf>) -> Sh
 /// Keeps a taken-out window above the others and on every desktop, and remembers the choice.
 pub fn keep_on_top(key: &str, handle: &WindowHandle, on_top: bool) {
     handle.set_always_on_top(on_top);
-    handle.set_collection_behavior(Some(if on_top { ON_TOP_SPACES } else { 0 }));
+    handle.set_collection_behavior(Some(if on_top { ON_TOP_BEHAVIOR } else { 0 }));
     if let Some(folder) = data_folder() {
         save_on_top(folder, key, on_top);
     }
@@ -485,8 +487,8 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::{
-        ANSWER, FLOATING_LEVEL, Fill, MAIN_MIN, MainWindow, ON_TOP_SPACES, OUT_MIN, Restore, Screen, bounds_json, dress_in, main_restore, out_restore, read_bounds, save_main,
-        save_on_top, save_out, screen, setup_in,
+        ANSWER, FLOATING_LEVEL, Fill, MAIN_MIN, MainWindow, OUT_MIN, Restore, Screen, bounds_json, dress_in, main_restore, out_restore, read_bounds, save_main, save_on_top,
+        save_out, screen, setup_in,
     };
 
     const NORMAL: Fill = Fill { maximized: false, full_screen: false };
@@ -674,7 +676,7 @@ mod tests {
         assert_eq!(dressed.color_scheme, rune::ColorScheme::Dark);
         assert!(dressed.options.always_on_top);
         assert_eq!(dressed.macos_window.level, Some(FLOATING_LEVEL));
-        assert_eq!(dressed.macos_window.collection_behavior, Some(ON_TOP_SPACES));
+        assert_eq!(dressed.macos_window.collection_behavior, Some(1 | 1 << 5 | 1 << 8));
 
         let folder = folder();
         fs::write(folder.join("out-windows.json"), json!({"behind": ["session:made-up"]}).to_string()).unwrap();
