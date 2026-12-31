@@ -359,7 +359,7 @@ fn a_test_that_chooses_english_leaves_the_others_in_french() {
     assert_eq!(snowkite_core::words::language(), "fr");
 }
 
-/// Whatever the zoom, the panels joined side by side are on one picture, that of the frame they share.
+/// Whatever the zoom, the picture of each panel goes on that of the one beside it.
 #[test]
 fn a_wallpaper_is_one_picture_across_the_panels() {
     let mut rt = side_by_side();
@@ -367,13 +367,13 @@ fn a_wallpaper_is_one_picture_across_the_panels() {
     for steps in [0, 3, -5] {
         rt.update(|app, _| app.look.zoom_by(steps));
         draw(&mut rt);
-        let [x, y, wide, _] = rt.state.look.wallpaper_seen_from("stack-frame");
+        let corners: Vec<[f32; 4]> = ["a", "b"].iter().map(|id| rt.state.look.wallpaper_seen_from(&format!("slot-{id}"))).collect();
         let zoom = rt.state.look.zoom();
-        // the panel on the left starts in the corner of the frame; zoomed in far enough, one is shown alone
-        let shown = ["s-a", "s-b"].map(|id| rt.presented(id).expect(id).0).into_iter().filter(|panel| panel[2] > 0.0);
-        let left = shown.min_by(|one, other| one[0].total_cmp(&other[0])).expect("a panel");
-        assert!((left[0] + x).abs() < 1.5 && (left[1] + y).abs() < 1.5, "at {zoom}: {left:?} {x} {y}");
-        assert!((wide * zoom - 1200.0).abs() < 1.5, "at {zoom}: {wide}");
+        for (id, [x, y, wide, _]) in ["s-a", "s-b"].into_iter().zip(corners) {
+            let panel = rt.presented(id).expect(id).0;
+            assert!((panel[0] + x).abs() < 1.5 && (panel[1] + y).abs() < 1.5, "{id} at {zoom}: {panel:?} {x} {y}");
+            assert!((wide * zoom - 1200.0).abs() < 1.5, "{id} at {zoom}: {wide}");
+        }
         rt.update(|app, _| app.look.zoom_reset());
     }
 }
