@@ -34,6 +34,28 @@ async fn asks_claude_code_for_a_title() {
     .await;
 }
 
+/// a session opened with a picture alone is titled by what its agent answers, not by the next words written to it
+#[tokio::test(start_paused = true)]
+async fn titles_a_session_opened_with_a_picture_by_its_answer() {
+    local(async {
+        let context = Context::new();
+        titles(&context, "Lignes de l'encoche");
+        let picture = serde_json::from_value(json!({ "mediaType": "image/png", "data": "aGVsbG8=" })).unwrap();
+        context.session.send("", vec![picture], Vec::new(), false).unwrap();
+        wait(1).await;
+        assert!(asked(&context.process(0), "generate_session_title").is_empty());
+        context.process(0).feed("simple-turn");
+        wait(1).await;
+        let request = json!({ "subtype": "generate_session_title", "description": "pong", "persist": false });
+        assert_eq!(asked(&context.process(0), "generate_session_title"), [request]);
+        context.send("go main");
+        wait(1).await;
+        assert_eq!(asked(&context.process(0), "generate_session_title").len(), 1);
+        assert_eq!(context.info().title.as_deref(), Some("Lignes de l'encoche"));
+    })
+    .await;
+}
+
 /// tells the running Claude Code its new name, so other sessions see it at once
 #[tokio::test(start_paused = true)]
 async fn tells_the_running_claude_code_its_new_name() {

@@ -87,7 +87,11 @@ impl Session {
             let info = &self.get().info;
             info.title.as_ref().is_none_or(String::is_empty) && !info.named
         };
-        if !author.quiet() && untitled && command.is_none() && !crate::base::text::trim(clean).is_empty() {
+        let wordless = crate::base::text::trim(clean).is_empty();
+        if !author.quiet() && untitled && command.is_none() {
+            self.set().titled_by_answer = wordless && !(images.is_empty() && files.is_empty());
+        }
+        if !author.quiet() && untitled && command.is_none() && !wordless {
             {
                 let mut inner = self.set();
                 inner.info.title = Some(draft_title(clean)).filter(|title| !title.is_empty());

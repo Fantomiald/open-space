@@ -58,6 +58,9 @@ impl Session {
         self.record(OfficeEvent::End { ok: result.ok, text: text::slice(&result.text, 0, Some(20_000)), ms: Num(result.ms), stopped: stopped.then_some(true) });
         let turns = self.get().info.turns.0;
         self.deps.on_checkpoint(turns);
+        if result.ok && !stopped && !blank && std::mem::take(&mut self.set().titled_by_answer) {
+            self.ask_title(&result.text);
+        }
         {
             let mut inner = self.set();
             inner.info.turn_failed = !result.ok && !stopped;
