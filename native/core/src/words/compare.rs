@@ -21,7 +21,7 @@ fn strings(json: &Value) -> Vec<String> {
     json.as_array().expect("a list").iter().map(|item| string(item).to_owned()).collect()
 }
 
-pub static KEYS: [&str; 5220] = [
+pub static KEYS: [&str; 5222] = [
     "common.stack.resizeColumns",
     "common.stack.resizeRows",
     "common.stack.resizeTitle",
@@ -3533,6 +3533,8 @@ pub static KEYS: [&str; 5220] = [
     "automata.triggers.fields.claudeMdOffHint",
     "automata.triggers.fields.skillsOff",
     "automata.triggers.fields.skillsOffHint",
+    "automata.triggers.fields.toolsOff",
+    "automata.triggers.fields.toolsOffHint",
     "automata.triggers.fields.memoryOff",
     "automata.triggers.fields.memoryOffHint",
     "automata.triggers.fields.browser",
@@ -8825,6 +8827,8 @@ fn automata(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "automata.triggers.fields.claudeMdOffHint" => json!(words.automata.triggers.fields.claude_md_off_hint),
         "automata.triggers.fields.skillsOff" => json!(words.automata.triggers.fields.skills_off),
         "automata.triggers.fields.skillsOffHint" => json!(words.automata.triggers.fields.skills_off_hint),
+        "automata.triggers.fields.toolsOff" => json!(words.automata.triggers.fields.tools_off),
+        "automata.triggers.fields.toolsOffHint" => json!(words.automata.triggers.fields.tools_off_hint),
         "automata.triggers.fields.memoryOff" => json!(words.automata.triggers.fields.memory_off),
         "automata.triggers.fields.memoryOffHint" => json!(words.automata.triggers.fields.memory_off_hint),
         "automata.triggers.fields.browser" => json!(words.automata.triggers.fields.browser),

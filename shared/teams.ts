@@ -54,6 +54,8 @@ export interface TeamSpot {
 }
 
 export interface TeamLead {
+  /** what it starts without, as a member's */
+  restrict?: TriggerRestrict;
   name: string;
   prompt: string;
   model: string;
@@ -320,6 +322,9 @@ export function parseTeamInput(raw: unknown): { input: TeamInput } | { error: Te
   const lead: TeamLead = { name: textOf(leadRaw.name, 40), prompt: typeof leadRaw.prompt === 'string' ? leadRaw.prompt.slice(0, MAX_TEAM_PROMPT) : '', model: textOf(leadRaw.model, 80), effort: leadEffort };
   const leadAccount = textOf(leadRaw.account, 24);
   if (leadAccount && (leadAccount === 'main' || ACCOUNT_ID.test(leadAccount))) lead.account = leadAccount;
+  const leadRestrict = restrictionOf(leadRaw.restrict);
+  if (leadRestrict === 'restrict') return { error: 'restrict' };
+  if (leadRestrict) lead.restrict = leadRestrict;
   const leadSpot = spotOf(leadRaw.spot);
   if (leadSpot) lead.spot = leadSpot;
   const leadUpright = spotOf(leadRaw.uprightSpot);
@@ -426,14 +431,22 @@ export function keepsScripts(saved: Pick<TeamInput, 'members'> | undefined, next
   return next.members.every((member) => sameScript(member.script, scripts.get(member.id)));
 }
 
+/** What a session of the pipeline starts without, undefined when nothing; 'restrict' when it does not fit. */
+function restrictionOf(raw: unknown): TriggerRestrict | 'restrict' | undefined {
+  if (raw === undefined) return undefined;
+  const restrict = parseRestrict(raw);
+  if (typeof restrict === 'string') return 'restrict';
+  return isRestricted(restrict) ? restrict : undefined;
+}
+
 /** A member's own run settings, as a trigger's; each left out when empty. */
 function runSettingsOf(entry: Record<string, unknown>): { settings: Pick<TeamMember, 'role' | 'cwd' | 'allowedTools' | 'restrict' | 'account' | 'permissionMode' | 'fastMode' | 'ultracode' | 'provider'> } | { error: TeamError } {
   const role = textOf(entry.role, 64);
   if (role && !ROLE_NAME.test(role)) return { error: 'role' };
   const allowedTools = entry.allowedTools === undefined ? [] : parseAllowRules(entry.allowedTools);
   if (!allowedTools) return { error: 'rules' };
-  const restrict = entry.restrict === undefined ? undefined : parseRestrict(entry.restrict);
-  if (typeof restrict === 'string') return { error: 'restrict' };
+  const restrict = restrictionOf(entry.restrict);
+  if (restrict === 'restrict') return { error: 'restrict' };
   const cwd = textOf(entry.cwd, 1000);
   const account = textOf(entry.account, 24);
   const own = account && (account === 'main' || ACCOUNT_ID.test(account)) ? { account } : {};
@@ -442,7 +455,7 @@ function runSettingsOf(entry: Record<string, unknown>): { settings: Pick<TeamMem
   const tuned = { ...(isPermissionMode(mode) ? { permissionMode: mode } : {}), ...(entry.fastMode === true ? { fastMode: true } : {}), ...(entry.ultracode === true ? { ultracode: true } : {}) };
   const provider = providerOf(entry.provider);
   if (provider === null) return { error: 'invalid' };
-  return { settings: { ...(role ? { role } : {}), ...(cwd ? { cwd } : {}), ...(allowedTools.length ? { allowedTools } : {}), ...(restrict && isRestricted(restrict) ? { restrict } : {}), ...own, ...tuned, ...(provider ? { provider } : {}) } };
+  return { settings: { ...(role ? { role } : {}), ...(cwd ? { cwd } : {}), ...(allowedTools.length ? { allowedTools } : {}), ...(restrict ? { restrict } : {}), ...own, ...tuned, ...(provider ? { provider } : {}) } };
 }
 
 function hasCycle(members: readonly TeamMember[]): boolean {

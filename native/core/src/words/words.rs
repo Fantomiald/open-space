@@ -9172,6 +9172,8 @@ pub struct AutomataTriggersFields {
     pub claude_md_off_hint: &'static str,
     pub skills_off: &'static str,
     pub skills_off_hint: &'static str,
+    pub tools_off: &'static str,
+    pub tools_off_hint: &'static str,
     pub memory_off: &'static str,
     pub memory_off_hint: &'static str,
     pub browser: &'static str,

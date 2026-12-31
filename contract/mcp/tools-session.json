@@ -197,6 +197,13 @@
         },
         "description": "Skills its runs are not shown, by name as Claude Code lists them: personal, project, bundled or claude.ai skills, e.g. \"deploy\", \"anthropic-skills:pdf\". A plugin's skills go with its plugin (plugins). Leave \"workflow-authoring\" on: off, Claude Code puts its reference in the Workflow tool, a heavier start"
        },
+       "tools": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "description": "Claude Code built-in tools its runs start without, by exact name, e.g. \"Workflow\", \"CronCreate\", \"AskUserQuestion\"; never an MCP tool, a rule nor a glob"
+       },
        "autoMemoryOff": {
         "type": "boolean",
         "description": "true: auto memory off"
@@ -402,6 +409,13 @@
          "type": "string"
         },
         "description": "Skills its runs are not shown, by name as Claude Code lists them: personal, project, bundled or claude.ai skills, e.g. \"deploy\", \"anthropic-skills:pdf\". A plugin's skills go with its plugin (plugins). Leave \"workflow-authoring\" on: off, Claude Code puts its reference in the Workflow tool, a heavier start"
+       },
+       "tools": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "description": "Claude Code built-in tools its runs start without, by exact name, e.g. \"Workflow\", \"CronCreate\", \"AskUserQuestion\"; never an MCP tool, a rule nor a glob"
        },
        "autoMemoryOff": {
         "type": "boolean",
@@ -1939,6 +1953,52 @@
          "xhigh",
          "max"
         ]
+       },
+       "restrict": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "What its session starts without, as an agent's restrict. Given, it replaces the saved one ({} clears it); left out, it is kept",
+        "properties": {
+         "plugins": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "description": "As an agent's"
+         },
+         "mcpServers": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "description": "As an agent's"
+         },
+         "claudeMd": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "description": "As an agent's"
+         },
+         "skills": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "description": "As an agent's"
+         },
+         "tools": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "description": "As an agent's"
+         },
+         "autoMemoryOff": {
+          "type": "boolean",
+          "description": "As an agent's"
+         }
+        }
        }
       },
       "required": [
@@ -2133,6 +2193,13 @@
             "type": "string"
            },
            "description": "Skills its runs are not shown, by name as Claude Code lists them: personal, project, bundled or claude.ai skills, e.g. \"deploy\", \"anthropic-skills:pdf\". A plugin's skills go with its plugin (plugins). Leave \"workflow-authoring\" on: off, Claude Code puts its reference in the Workflow tool, a heavier start"
+          },
+          "tools": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           },
+           "description": "Claude Code built-in tools its runs start without, by exact name, e.g. \"Workflow\", \"CronCreate\", \"AskUserQuestion\"; never an MCP tool, a rule nor a glob"
           },
           "autoMemoryOff": {
            "type": "boolean",
@@ -2252,6 +2319,52 @@
          "xhigh",
          "max"
         ]
+       },
+       "restrict": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "What its session starts without, as an agent's restrict. Given, it replaces the saved one ({} clears it); left out, it is kept",
+        "properties": {
+         "plugins": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "description": "As an agent's"
+         },
+         "mcpServers": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "description": "As an agent's"
+         },
+         "claudeMd": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "description": "As an agent's"
+         },
+         "skills": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "description": "As an agent's"
+         },
+         "tools": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "description": "As an agent's"
+         },
+         "autoMemoryOff": {
+          "type": "boolean",
+          "description": "As an agent's"
+         }
+        }
        }
       },
       "required": [
@@ -2446,6 +2559,13 @@
             "type": "string"
            },
            "description": "Skills its runs are not shown, by name as Claude Code lists them: personal, project, bundled or claude.ai skills, e.g. \"deploy\", \"anthropic-skills:pdf\". A plugin's skills go with its plugin (plugins). Leave \"workflow-authoring\" on: off, Claude Code puts its reference in the Workflow tool, a heavier start"
+          },
+          "tools": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           },
+           "description": "Claude Code built-in tools its runs start without, by exact name, e.g. \"Workflow\", \"CronCreate\", \"AskUserQuestion\"; never an MCP tool, a rule nor a glob"
           },
           "autoMemoryOff": {
            "type": "boolean",

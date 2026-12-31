@@ -54,6 +54,8 @@ pub struct TriggerRestrict {
     pub claude_md: Vec<String>,
     pub skills: Vec<String>,
     pub auto_memory_off: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

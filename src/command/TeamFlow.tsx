@@ -326,12 +326,24 @@ const shownJob = (member: TeamMember, agents: readonly LibraryAgent[]) => {
   return job && !member.name.toLowerCase().startsWith(job.toLowerCase()) ? job : null;
 };
 
+/** What a session of the pipeline starts without, one list a kind. */
+function OffLists({ restrict = NO_RESTRICT, onChange }: { restrict?: TriggerRestrict; onChange: (next: TriggerRestrict) => void }) {
+  const fields = t.automata.triggers.fields;
+  const off = (next: Partial<TriggerRestrict>) => onChange({ ...restrict, ...next });
+  return (
+    <>
+      <div className="cp-flow__field"><span>{fields.pluginsOff}</span><LinesField value={restrict.plugins} label={fields.pluginsOff} placeholder="*" onChange={(plugins) => off({ plugins })} /></div>
+      <div className="cp-flow__field"><span>{fields.serversOff}</span><LinesField value={restrict.mcpServers} label={fields.serversOff} placeholder="github" onChange={(mcpServers) => off({ mcpServers })} /></div>
+      <div className="cp-flow__field"><span>{fields.skillsOff}</span><LinesField value={restrict.skills} label={fields.skillsOff} placeholder="deploy" onChange={(skills) => off({ skills })} /></div>
+      <div className="cp-flow__field"><span>{fields.toolsOff}</span><LinesField value={restrict.tools ?? []} label={fields.toolsOff} placeholder="Workflow" onChange={(tools) => off({ tools })} /></div>
+    </>
+  );
+}
+
 /** A member's own run settings, as a trigger's: its Claude Code role, its folder, its rules and what it starts without. */
 function RunSettings({ member, teamFolder, edit }: { member: TeamMember; teamFolder: string; edit: (changes: Partial<TeamMember>) => void }) {
   const words = t.teams.flow;
   const fields = t.automata.triggers.fields;
-  const restrict = member.restrict ?? NO_RESTRICT;
-  const off = (next: Partial<TriggerRestrict>) => edit({ restrict: { ...restrict, ...next } });
   return (
     <details className="cp-flow__more" open={!!(member.role || member.cwd || member.allowedTools?.length || member.restrict)}>
       <summary><ChevronRightIcon />{words.runSettings}</summary>
@@ -339,19 +351,13 @@ function RunSettings({ member, teamFolder, edit }: { member: TeamMember; teamFol
       {!providerCan(member.provider, 'roles') && <p className="cp-flow__note">{fields.roleAgentNote}</p>}
       <label><span>{words.folder}</span><input value={member.cwd ?? ''} placeholder={teamFolder} spellCheck={false} onChange={(e) => edit({ cwd: e.target.value.trim() || undefined })} /></label>
       <div className="cp-flow__field"><span>{fields.rules}</span><LinesField value={member.allowedTools ?? []} label={fields.rules} placeholder={fields.rulesPlaceholder} onChange={(rules) => edit({ allowedTools: rules.length ? rules : undefined })} /></div>
-      {providerCan(member.provider, 'restrict') && (
-        <>
-          <div className="cp-flow__field"><span>{fields.pluginsOff}</span><LinesField value={restrict.plugins} label={fields.pluginsOff} placeholder="*" onChange={(plugins) => off({ plugins })} /></div>
-          <div className="cp-flow__field"><span>{fields.serversOff}</span><LinesField value={restrict.mcpServers} label={fields.serversOff} placeholder="github" onChange={(mcpServers) => off({ mcpServers })} /></div>
-          <div className="cp-flow__field"><span>{fields.skillsOff}</span><LinesField value={restrict.skills} label={fields.skillsOff} placeholder="deploy" onChange={(skills) => off({ skills })} /></div>
-        </>
-      )}
+      {providerCan(member.provider, 'restrict') && <OffLists restrict={member.restrict} onChange={(restrict) => edit({ restrict })} />}
     </details>
   );
 }
 
-function RunTab({ model, effort, account, empty, member, pipelineMode, edit, teamFolder }: {
-  model: string; effort: Effort | ''; account?: string; empty?: string; member?: TeamMember; pipelineMode?: PermissionMode; edit: (changes: Partial<TeamMember>) => void; teamFolder: string;
+function RunTab({ model, effort, restrict, account, empty, member, pipelineMode, edit, teamFolder }: {
+  model: string; effort: Effort | ''; /** the lead's: a member brings its own */ restrict?: TriggerRestrict; account?: string; empty?: string; member?: TeamMember; pipelineMode?: PermissionMode; edit: (changes: Partial<TeamMember>) => void; teamFolder: string;
 }) {
   const accounts = useSessions((s) => s.accounts);
   const agent = member?.provider;
@@ -417,6 +423,12 @@ function RunTab({ model, effort, account, empty, member, pipelineMode, edit, tea
           )}
           <RunSettings member={member} teamFolder={teamFolder} edit={edit} />
         </>
+      )}
+      {!member && (
+        <details className="cp-flow__more" open={!!restrict}>
+          <summary><ChevronRightIcon />{t.automata.triggers.groups.restrict}</summary>
+          <OffLists restrict={restrict} onChange={(next) => edit({ restrict: next })} />
+        </details>
       )}
       <p className="cp-pipes__note"><InfoIcon />{member ? words.launchNote : words.leadNote}</p>
     </div>
@@ -877,7 +889,7 @@ function Inspector() {
       {!member?.script && (tab === 'run' ? (
         member
           ? <RunTab model={member.model} effort={member.effort} account={member.account} empty={chosen ? words.flow.modelOf(chosen.name) : undefined} member={member} pipelineMode={draft.permissionMode} edit={edit} teamFolder={draft.cwd} />
-          : <RunTab model={lead.model} effort={lead.effort} edit={(changes) => change({ ...draft, lead: { ...lead, ...(changes.model !== undefined ? { model: changes.model } : {}), ...(changes.effort !== undefined ? { effort: changes.effort } : {}) } })} teamFolder={draft.cwd} />
+          : <RunTab model={lead.model} effort={lead.effort} restrict={lead.restrict} edit={(changes) => change({ ...draft, lead: { ...lead, ...(changes.model !== undefined ? { model: changes.model } : {}), ...(changes.effort !== undefined ? { effort: changes.effort } : {}), ...(changes.restrict ? { restrict: changes.restrict } : {}) } })} teamFolder={draft.cwd} />
       ) : member ? (
         <div className="cp-flow__edit">
           <div className="cp-flow__field">
