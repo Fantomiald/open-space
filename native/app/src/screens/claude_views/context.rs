@@ -68,7 +68,7 @@ pub(super) fn draw(app: &Snowkite, id: &str, usage: &ContextUsage) -> (String, E
     let advice = advice.map(|(advice, ground)| {
         let button = |end: &str, name: &str, command: &'static str| {
             let id = id.to_owned();
-            Button::new(format!("context-{id}-{end}"), name).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| run(app, &id, command, tx))
+            Button::new(format!("context-{id}-{end}"), name).on_press(move |app: &mut Snowkite, tx: &mut Tx| run(app, &id, command, tx))
         };
         let compact = button("compact", words.compact, words.compact_command).build(theme);
         let clear = button("clear", words.clear, "/clear").tone(Tone::Quiet).build(theme);

@@ -8,9 +8,12 @@ import { agentName } from '../state/agent-name.ts';
 import { modeLabel } from '../state/labels.ts';
 import { folderName, homeRelative } from '../lib/format.ts';
 import { useSessions } from '../state/sessions.ts';
-import { CloseIcon, PlusIcon, ForwardIcon } from './Icons.tsx';
+import { CreateButton, GroupAction } from './Group.tsx';
+import { ChevronRightIcon, FolderIcon, ForwardIcon, PlusIcon } from './Icons.tsx';
+import { EmptyState } from './PrefsRow.tsx';
+import { MenuButton } from './PreviewBar.tsx';
+import { SureButton } from './Sure.tsx';
 
-const OTHER = 'other';
 type Projects = Record<string, Scripts>;
 
 export function ProjectScripts({ value, onChange }: { value: Projects; onChange: (projects: Projects) => void }) {
@@ -18,6 +21,7 @@ export function ProjectScripts({ value, onChange }: { value: Projects; onChange:
   const sessions = useSessions((s) => s.sessions);
   const [typing, setTyping] = useState(false);
   const [other, setOther] = useState('');
+  const [unfolded, setUnfolded] = useState<string | null>(null);
   const seen = useMemo(() => seenRepos(Object.values(sessions)).flatMap((folder) => folder.repos.map((repo) => repo.main)), [sessions]);
   const preferences = useSessions((s) => s.preferences);
   const details = useSessions((s) => s.workerDetails);
@@ -26,18 +30,33 @@ export function ProjectScripts({ value, onChange }: { value: Projects; onChange:
   const modelsOf = (provider: WorkerCli | 'claude' | undefined) => (provider && provider !== 'claude' ? (details[provider]?.models ?? []).map(({ id, name }) => [id, name] as const) : claudeModels.map(({ value: id, label }) => [id, label] as const));
   const roots = Object.keys(value);
   const free = seen.filter((root) => !roots.includes(root));
-  const add = (root: string) => { onChange({ ...value, [root]: { setup: '', archive: '' } }); setTyping(false); setOther(''); };
+  const add = (root: string) => { onChange({ ...value, [root]: { setup: '', archive: '' } }); setTyping(false); setOther(''); setUnfolded(root); };
   const typed = other.trim().replace(/(.)[\\/]+$/, '$1');
   const valid = isFullPath(typed) && !roots.includes(typed);
   return (
     <div className="cp-scripts">
-      <p className="cp-prefs__row-hint">{words.shared}</p>
+      {roots.length < MAX_PROJECT_SCRIPTS && (
+        <GroupAction>
+          {free.length
+            ? <MenuButton label={words.add} icon={<><PlusIcon /><span>{words.add}</span></>} className="cp-button" variant="create" items={[...free.map((root) => ({ label: homeRelative(root), icon: <FolderIcon />, run: () => add(root) })), { label: words.elsewhere, icon: <FolderIcon />, apart: true, run: () => setTyping(true) }]} />
+            : <CreateButton label={words.add} pressed={typing} onClick={() => setTyping(true)} />}
+        </GroupAction>
+      )}
+      {typing && (
+        <div className="cp-scripts__add">
+          <input aria-label={words.other} value={other} placeholder={words.other} spellCheck={false} autoCapitalize="none" autoFocus onChange={(e) => setOther(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && valid) { e.preventDefault(); add(typed); } if (e.key === 'Escape') { e.stopPropagation(); setTyping(false); setOther(''); } }} />
+          <button type="button" className="cp-button" data-variant="primary" disabled={!valid} onClick={() => add(typed)}>{words.add}</button>
+          {typed.length > 2 && !isFullPath(typed) && <span className="cp-row__hint">{words.invalid}</span>}
+        </div>
+      )}
+      {!roots.length && !typing && <EmptyState icon={<FolderIcon />} title={words.none} text={words.noneText} />}
       {roots.map((root) => (
         <section key={root} className="cp-scripts__project" aria-label={folderName(root)}>
           <header className="cp-scripts__head">
-            <strong>{folderName(root)}</strong><span title={root}>{homeRelative(root)}</span>
-            <button type="button" className="cp-icon-button" data-size="small" aria-label={words.remove(folderName(root))} title={words.remove(folderName(root))} onClick={() => { const { [root]: _, ...rest } = value; onChange(rest); }}><CloseIcon /></button>
+            <button type="button" className="cp-scripts__fold" aria-expanded={unfolded === root} onClick={() => setUnfolded(unfolded === root ? null : root)}><ChevronRightIcon /><strong>{folderName(root)}</strong><span title={root}>{homeRelative(root)}</span></button>
+            <SureButton bare small label={words.remove(folderName(root))} ask={{ title: t.common.sure.remove(folderName(root)), said: t.common.sure.project, yes: t.common.sure.removeYes, act: () => { const { [root]: _, ...rest } = value; onChange(rest); } }} />
           </header>
+          {unfolded === root && <>
           <ProjectStart scripts={value[root]!} agents={agentClis(preferences).filter((cli) => status[cli] || cli === value[root]!.provider)} name={(cli) => agentName(cli, preferences)} models={modelsOf(value[root]!.provider)} onChange={(change) => onChange({ ...value, [root]: { ...value[root]!, ...change } })} />
           {(['setup', 'archive', 'commands'] as const).map((which) => (
             <label key={which} className="cp-scripts__field">
@@ -46,28 +65,13 @@ export function ProjectScripts({ value, onChange }: { value: Projects; onChange:
             </label>
           ))}
           <div className="cp-scripts__share">
-            <span className="cp-prefs__row-hint">{words.shareHint}</span>
+            <span className="cp-row__hint">{words.shareHint}</span>
             <button type="button" className="cp-button" data-size="small" onClick={() => useSessions.getState().send({ t: 'shareProject', root })}><ForwardIcon />{words.share}</button>
           </div>
+          </>}
         </section>
       ))}
-      {roots.length < MAX_PROJECT_SCRIPTS && (
-        <div className="cp-scripts__add">
-          {typing || !free.length ? (
-            <>
-              <input aria-label={words.other} value={other} placeholder={words.other} spellCheck={false} autoCapitalize="none" autoFocus={typing} onChange={(e) => setOther(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && valid) { e.preventDefault(); add(typed); } }} />
-              <button type="button" className="cp-button" disabled={!valid} onClick={() => add(typed)}><PlusIcon />{words.add}</button>
-              {typed.length > 2 && !isFullPath(typed) && <span className="cp-prefs__row-hint">{words.invalid}</span>}
-            </>
-          ) : (
-            <select aria-label={words.add} value="" onChange={(e) => { if (e.target.value === OTHER) setTyping(true); else if (e.target.value) add(e.target.value); }}>
-              <option value="">{words.pick}</option>
-              {free.map((root) => <option key={root} value={root}>{homeRelative(root)}</option>)}
-              <option value={OTHER}>{words.other}</option>
-            </select>
-          )}
-        </div>
-      )}
+      {roots.length > 0 && <p className="cp-row__hint">{words.shared}</p>}
     </div>
   );
 }

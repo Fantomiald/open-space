@@ -238,7 +238,7 @@ fn tags_are_four_dots_at_most_and_a_suggested_one_a_ring() {
     assert!(bench.find("dots-3").is_some() && bench.find("dots-4").is_none());
     assert!(bench.find("none").is_none(), "no tag and none suggested");
     let (full, ring) = (bench.element("dots-0"), bench.element("suggested-0"));
-    assert!(full.fill.a > 0.9 && full.rect[2] == 7.0 && ring.fill.a < 0.1 && ring.border_color.is_some());
+    assert!(full.fill.a > 0.9 && full.rect[2] == 6.0 && ring.fill.a < 0.1 && ring.border_color.is_some());
 }
 
 #[test]

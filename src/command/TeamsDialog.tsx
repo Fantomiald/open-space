@@ -25,7 +25,7 @@ import { SpawnedRow } from './SpawnedRow.tsx';
 import { UNSET_SPAWNED } from '../../shared/triggers.ts';
 import { TeamFlow } from './TeamFlow.tsx';
 import { DescribeField } from './DescribeField.tsx';
-import { CheckIcon, ChevronLeftIcon, CloseIcon, DuplicateIcon, FolderIcon, MessageIcon, MoreIcon, PlayIcon, PlusIcon, RemoveIcon, ResetIcon, TagIcon, PipelineIcon, TuneIcon, TypeIcon, ItsMeIcon, AgentIcon } from './Icons.tsx';
+import { CheckIcon, ChevronLeftIcon, CloseIcon, DuplicateIcon, MessageIcon, MoreIcon, PlayIcon, PlusIcon, RemoveIcon, ResetIcon, PipelineIcon, AgentIcon } from './Icons.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { useMenuBelow } from './useMenuBelow.ts';
 import { Modal } from './Modal.tsx';
@@ -111,8 +111,8 @@ function Teams({ page = false }: { page?: boolean }) {
             <button type="button" aria-pressed={view === 'agents'} onClick={() => switchTo('agents')}><AgentIcon />{words.views.agents}</button>
           </div>
           {manages && (view === 'agents'
-            ? <button type="button" className="cp-button cp-pipes__new" data-variant="create" onClick={() => pickAgent('new')}><PlusIcon />{words.agents.add}</button>
-            : <button type="button" className="cp-button cp-pipes__new" data-variant="create" aria-pressed={shown === 'new'} onClick={() => setShown('new')}><PlusIcon />{words.add}</button>)}
+            ? <button type="button" className="cp-button cp-pipes__new" data-variant="create" data-side onClick={() => pickAgent('new')}><PlusIcon />{words.agents.add}</button>
+            : <button type="button" className="cp-button cp-pipes__new" data-variant="create" data-side aria-pressed={shown === 'new'} onClick={() => setShown('new')}><PlusIcon />{words.add}</button>)}
           {view === 'agents' ? <AgentList shown={shownAgent} onPick={openAgent} /> : (
             <nav className="cp-pipes__list" aria-label={words.title}>
               {state.teams.map((each) => <PipelineRow key={each.id} team={each} current={current === each.id} onPick={() => setShown(each.id)} onAsk={(what) => ask(each.id, what)} />)}
@@ -320,25 +320,24 @@ function TeamDetail({ asked, team, page = false, close, onAgent }: { asked?: Ask
 
   const views = team ? (['flow', 'runs', 'settings'] as const) : (['flow', 'settings'] as const);
   const settings = manages && (
-    <section className="cp-prefs__group" aria-label={words.settings}>
-      <h4 className="cp-prefs__group-title">{words.settings}</h4>
-      <div className="cp-prefs__card">
-        <Row id="team-name" icon={<TagIcon />} title={words.name} hint={words.nameHint}>
+    <section aria-label={words.settings}>
+      <div className={view === 'flow' ? 'cp-rows' : 'cp-block'}>
+        <Row id="team-name" title={words.name} hint={words.nameHint}>
           <input value={draft.name} maxLength={60} placeholder={words.namePlaceholder} aria-label={words.name} onChange={(e) => change({ ...draft, name: e.target.value })} />
         </Row>
-        <Row id="team-note" icon={<TypeIcon />} title={words.note} hint={words.noteHint}>
+        <Row id="team-note" title={words.note} hint={words.noteHint}>
           <input value={draft.note} maxLength={120} placeholder={words.notePlaceholder} aria-label={words.note} onChange={(e) => change({ ...draft, note: e.target.value })} />
         </Row>
-        <Row id="team-folder" wide icon={<FolderIcon />} title={words.folder} hint={words.folderHint}>
+        <Row id="team-folder" wide title={words.folder} hint={words.folderHint}>
           <FolderPicker field directories={folders} value={draft.cwd} placeholder={homeRelative(roots[0] ?? '')} onChange={(cwd) => change({ ...draft, cwd })} />
         </Row>
-        <Row id="team-mode" icon={<TuneIcon />} title={words.mode} hint={words.modeHint}>
+        <Row id="team-mode" title={words.mode} hint={words.modeHint}>
           <select value={draft.permissionMode} aria-label={words.mode} onChange={(e) => change({ ...draft, permissionMode: e.target.value as TeamInput['permissionMode'] })}>
             {PERMISSION_MODES.map((mode) => <option key={mode} value={mode}>{modeLabel(mode, 'short')}</option>)}
           </select>
         </Row>
         {accounts.length > 1 && (
-          <Row id="team-account" icon={<ItsMeIcon />} title={words.account} hint={words.accountHint}>
+          <Row id="team-account" title={words.account} hint={words.accountHint}>
             <AccountSelect field value={draft.account ?? ''} label={words.account} onChange={(account) => change({ ...draft, account })} />
           </Row>
         )}

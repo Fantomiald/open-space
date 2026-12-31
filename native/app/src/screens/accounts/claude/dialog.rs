@@ -11,6 +11,7 @@ use snowkite_core::words::t;
 use super::api::{self, ALIASES, PROVIDERS, Typed};
 use super::{read, tell};
 use crate::icons::marks::agent_logo;
+use crate::kit::sheet::{self, way, way_mark, ways};
 use crate::kit::{Button, Dialog, Field, Tone, cut};
 use crate::screens::accounts::agents;
 use crate::theme::{Theme, sizes};
@@ -122,7 +123,10 @@ pub fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     };
     let dialog = Dialog::new("add-account", &title).on_close(|app: &mut Snowkite, _| close(app));
     let dialog = match step {
-        Step::What => dialog.child(step_body("what", [what(app, cx)])),
+        Step::What => {
+            let (body, actions) = what(app);
+            dialog.child(step_body("what", [body])).actions(actions)
+        }
         Step::Subscription => {
             let named = !js::trim(&app.claude.adder.name.text).is_empty();
             let field = labelled(words.name, name_field(app, words.name_placeholder, subscribe), theme);
@@ -160,28 +164,11 @@ fn sign_out(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
 }
 
 fn back(to: Step, theme: &Theme) -> El {
-    let back = Button::new("account-back", t().common.accounts.back).tone(Tone::Quiet);
-    back.on_press(move |app: &mut Snowkite, tx: &mut Tx| go(app, to.clone(), tx)).build(theme)
+    sheet::back("account-back", t().common.accounts.back, move |app: &mut Snowkite, tx: &mut Tx| go(app, to.clone(), tx), theme)
 }
 
-/// One of the ways to go on: a mark, its name, and what it is.
 fn choice(key: &str, mark: El, name: &str, about: &str, to: Step, theme: &Theme) -> El {
-    let c = &theme.colors;
-    let words = col()
-        .grow(1.0)
-        .min_w(0.0)
-        .gap(2.0)
-        .child(text(name.to_owned()).font(TextStyle::new(sizes::TEXT_SM, sizes::SEMIBOLD)).color(c.text).wrap())
-        .child(text(about.to_owned()).font(sizes::SMALL.lh(sizes::TEXT_XS * 1.4)).color(c.text_muted).wrap());
-    let body = row().key(key.to_owned()).w_full().padding(12.0).gap(14.0).items_center().radius(sizes::RADIUS_MD).hover_fill(c.tint_2).focus_ring(2.0, -2.0, c.focus);
-    let body = body.cursor(Cursor::Pointer).child(mark).child(words.a11y_hidden()).child(icons::sized(icons::chevron_right(), sizes::ICON_SM).color(c.text_muted));
-    let button = headless::Button::new(body).label(name.to_owned()).description(about.to_owned());
-    button.on_press(move |app: &mut Snowkite, tx: &mut Tx| go(app, to.clone(), tx)).build()
-}
-
-fn tile(mark: El, theme: &Theme) -> El {
-    let c = &theme.colors;
-    el().size(36.0, 36.0).center().radius(sizes::RADIUS_MD).fill(c.node).border(1.0, c.tint_2).child(mark)
+    way(key, mark, name, about, false, move |app: &mut Snowkite, tx: &mut Tx| go(app, to.clone(), tx), theme)
 }
 
 fn monogram(provider: &ApiProvider, theme: &Theme) -> El {
@@ -189,22 +176,24 @@ fn monogram(provider: &ApiProvider, theme: &Theme) -> El {
     el().size(36.0, 36.0).center().radius(sizes::RADIUS_MD).fill(ground).child(icons::sized(icons::provider_icon(provider.as_str()), sizes::ICON_LG).color(ink))
 }
 
-fn what(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
+fn what(app: &Snowkite) -> (El, Vec<El>) {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().common.accounts;
-    let title = |said: &str| text(said.to_owned()).font(sizes::LABEL).color(c.text_muted).role("heading");
-    let claude = tile(agent_logo("claude", sizes::ICON_LG).color(c.account_orange), theme);
-    let key = tile(icons::sized(icons::key(), sizes::ICON_LG).color(c.text_secondary), theme);
-    // the marks are under the titles, the ground of a choice a little outside
-    let choices = col()
-        .mx(-12.0)
-        .gap(2.0)
-        .child(choice("add-subscription", claude, words.kinds.subscription, words.kinds_text.subscription, Step::Subscription, theme))
-        .child(choice("add-api", key, words.kinds.api, words.kinds_text.api, Step::Providers, theme));
+    let title = |said: &str| text(said.to_owned()).font(sizes::STRONG).color(c.text).role("heading");
+    let claude = way_mark(agent_logo("claude", sizes::ICON_LG).color(c.account_orange), theme);
+    let key = way_mark(icons::sized(icons::key(), sizes::ICON_LG).color(c.text_secondary), theme);
+    let choices = ways([
+        choice("add-subscription", claude, words.kinds.subscription, words.kinds_text.subscription, Step::Subscription, theme),
+        choice("add-api", key, words.kinds.api, words.kinds_text.api, Step::Providers, theme),
+    ]);
     let mine = col().w_full().gap(8.0).role("region").label(words.claude).child(title(words.claude)).child(choices);
-    let others = col().w_full().gap(12.0).role("region").label(words.agents.others).child(title(words.agents.others)).child(agents::catalog(app, cx));
-    col().w_full().gap(16.0).child(mine).child(others)
+    // the page of one agent is alone in the window
+    if let Some(step) = agents::step(app) {
+        return step;
+    }
+    let others = col().w_full().gap(10.0).role("region").label(words.agents.others).child(title(words.agents.others));
+    (col().w_full().gap(20.0).child(mine).child(others.child(agents::search(app)).child(agents::grid(app))), vec![])
 }
 
 fn providers(theme: &Theme) -> El {
@@ -216,16 +205,15 @@ fn providers(theme: &Theme) -> El {
         col().flex_basis(0.0).grow(1.0).min_w(0.0).child(choice(&format!("add-provider-{id}"), monogram(provider, theme), name, about, to, theme))
     };
     // two to a line, the last one alone on its own
-    col().mx(-8.0).gap(2.0).children(PROVIDERS.chunks(2).map(|two| row().w_full().gap(2.0).children(two.iter().map(one))))
+    ways(PROVIDERS.chunks(2).map(|two| row().w_full().gap(2.0).children(two.iter().map(one))))
 }
 
 fn note(words: &str, theme: &Theme) -> El {
-    text(words.to_owned()).font(sizes::SMALL.lh(sizes::TEXT_XS * 1.5)).color(theme.colors.text_muted).wrap().w_full()
+    text(words.to_owned()).font(sizes::SMALL).color(theme.colors.text_muted).wrap().w_full()
 }
 
 fn labelled(words: &str, field: Field, theme: &Theme) -> El {
-    let label = text(words.to_owned()).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM)).color(theme.colors.text).a11y_hidden();
-    col().w_full().gap(4.0).child(label).child(field.tall().build(theme))
+    sheet::labelled(words, field.build(theme), None, theme)
 }
 
 fn name_field(app: &Snowkite, placeholder: &str, enter: fn(&mut Snowkite, &mut Tx)) -> Field {
@@ -244,10 +232,9 @@ fn key_form(app: &Snowkite, provider: &ApiProvider, new: bool) -> Vec<El> {
     let free = api::is_free(provider);
     let mut form = vec![];
     if new {
-        let said = col().grow(1.0).min_w(0.0).gap(2.0);
-        let said =
-            said.child(text(maker).font(TextStyle::new(sizes::TEXT_SM, sizes::SEMIBOLD)).color(c.text).wrap()).child(note(words.providers_text.get(id).unwrap_or_default(), theme));
-        form.push(row().w_full().px(16.0).py(12.0).gap(12.0).items_center().radius(sizes::RADIUS_MD).fill(c.shade_2).child(monogram(provider, theme)).child(said));
+        let said = col().grow(1.0).min_w(0.0).gap(2.0).child(text(maker).font(sizes::STRONG).color(c.text).wrap());
+        let said = said.child(note(words.providers_text.get(id).unwrap_or_default(), theme));
+        form.push(row().w_full().gap(12.0).items_center().child(monogram(provider, theme)).child(said));
         form.push(labelled(words.name, name_field(app, maker, submit), theme));
     }
     if !free {
@@ -270,7 +257,7 @@ fn key_form(app: &Snowkite, provider: &ApiProvider, new: bool) -> Vec<El> {
         let unit = text("$").font(sizes::BODY).color(c.text_muted).a11y_hidden();
         let field = Field::new("account-budget", words.budget, &adder.budget).placeholder(words.budget_none).after(unit);
         let field = field.on_edit(|app: &mut Snowkite| &mut app.claude.adder.budget).on_submit(submit);
-        form.push(labelled(words.budget, field, theme).child(note(words.budget_hint, theme)));
+        form.push(sheet::labelled(words.budget, field.build(theme), Some(words.budget_hint), theme));
     }
     form.push(models(app, provider));
     form.push(note(if free { words.local_hint } else { words.api_hint }, theme));
@@ -297,10 +284,9 @@ fn models(app: &Snowkite, provider: &ApiProvider) -> El {
     }
     let field = |at: usize| {
         let (alias, name) = (ALIASES[at], capitalized(ALIASES[at]));
-        let label = text(name.clone()).font(sizes::BODY).color(c.text_muted).a11y_hidden();
-        let field = Field::new(format!("account-model-{alias}"), name, &adder.models[at]).placeholder(if free { words.model_local } else { words.model_default });
-        let field = field.on_edit(move |app: &mut Snowkite| &mut app.claude.adder.models[at]).on_submit(submit).tall();
-        col().flex_basis(0.0).grow(1.0).min_w(0.0).gap(4.0).child(label).child(field.build(theme))
+        let field = Field::new(format!("account-model-{alias}"), name.clone(), &adder.models[at]).placeholder(if free { words.model_local } else { words.model_default });
+        let field = field.on_edit(move |app: &mut Snowkite| &mut app.claude.adder.models[at]).on_submit(submit);
+        col().flex_basis(0.0).grow(1.0).min_w(0.0).child(labelled(&name, field, theme))
     };
     let all = all.child(row().w_full().gap(8.0).children((0..ALIASES.len()).map(field))).child(note(words.models_hint, theme));
     if *provider != ApiProvider::Bedrock {

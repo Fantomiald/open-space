@@ -10,8 +10,9 @@ import { tagHue } from '../design/tag-colors.ts';
 import { t } from '../i18n/index.ts';
 import { homeRelative } from '../lib/format.ts';
 import { useSessions } from '../state/sessions.ts';
-import { ChevronUpIcon, CloseIcon, FolderIcon, HandIcon, InboxIcon, PencilIcon, PlusIcon, PullRequestIcon, SearchIcon, TypeIcon } from './Icons.tsx';
+import { ChevronUpIcon, FolderIcon, HandIcon, InboxIcon, PencilIcon, PlusIcon, PullRequestIcon, RemoveIcon, SearchIcon, TypeIcon } from './Icons.tsx';
 import { Switch } from './Switch.tsx';
+import { CreateButton, GroupAction } from './Group.tsx';
 import { SureButton } from './Sure.tsx';
 
 type Draft = Pick<TagRule, 'when' | 'actions'>;
@@ -183,7 +184,7 @@ function ConditionEditor({ condition, onChange, onRemove, subjects }: { conditio
             </select>
           )}
         </div>
-        {onRemove && <button type="button" className="cp-icon-button cp-rules__remove" data-size="small" aria-label={words.removeCondition} title={words.removeCondition} onClick={onRemove}><CloseIcon /></button>}
+        {onRemove && <button type="button" className="cp-icon-button cp-rules__remove" data-size="small" aria-label={words.removeCondition} title={words.removeCondition} onClick={onRemove}><RemoveIcon /></button>}
       </div>
       {condition.kind === 'text' && (
         <div className="cp-rules__fields">
@@ -227,7 +228,7 @@ function ActionEditor({ action, onChange, onRemove, tags, sections }: { action: 
           <option value={NEW}>{action.kind === 'section' ? words.newSection : words.newTag}</option>
         </select>
       )}
-      {onRemove ? <button type="button" className="cp-icon-button cp-rules__remove" data-size="small" aria-label={words.removeAction} title={words.removeAction} onClick={onRemove}><CloseIcon /></button> : <span />}
+      {onRemove ? <button type="button" className="cp-icon-button cp-rules__remove" data-size="small" aria-label={words.removeAction} title={words.removeAction} onClick={onRemove}><RemoveIcon /></button> : <span />}
     </div>
   );
 }
@@ -480,7 +481,11 @@ export function TagRules({ value, savedTags, onChange }: { value: Rules; savedTa
         </>
       )}
 
-      <div className="cp-rules__subhead">{words.yours}</div>
+      <GroupAction>
+        <CreateButton label={words.newRule} disabled={full} pressed={editing?.at === 'new'} onClick={() => open({ at: 'new' }, { when: [blankCondition('repo')], actions: [{ kind: 'section', value: '' }] })} />
+      </GroupAction>
+      {(value.rules.length > 0 || editing?.at === 'new') && <div className="cp-rules__subhead">{words.yours}</div>}
+      {editing?.at === 'new' && editor(words.titles.new, words.create)}
       {value.rules.map((rule, index) => (editing?.at === 'rule' && editing.id === rule.id ? <Fragment key={rule.id}>{editor(words.titles.rule, words.save)}</Fragment> : (
         <div key={rule.id} className="cp-rules__row" data-off={!rule.on || undefined}>
           <Switch checked={rule.on} label={words.toggle} onChange={(on) => save({ ...value, rules: value.rules.map((each) => (each.id === rule.id ? { ...each, on } : each)) })} />
@@ -493,10 +498,7 @@ export function TagRules({ value, savedTags, onChange }: { value: Rules; savedTa
           </span>
         </div>
       )))}
-      {editing?.at === 'new' ? editor(words.titles.new, words.create) : (
-        <button type="button" className="cp-button cp-rules__new" disabled={full} onClick={() => open({ at: 'new' }, { when: [blankCondition('repo')], actions: [{ kind: 'section', value: '' }] })}><PlusIcon />{words.newRule}</button>
-      )}
-      <p className="cp-rules__note">{words.order}</p>
+      {value.rules.length > 1 && <p className="cp-rules__note">{words.order}</p>}
       <p className="cp-rules__tip"><HandIcon /><span>{words.tip.before}<b>⋯</b>{words.tip.next}<b>{words.tip.action}</b>{words.tip.after}</span></p>
     </div>
   );

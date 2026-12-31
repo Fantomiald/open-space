@@ -11,7 +11,7 @@ mod tests;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use rune::{Cx, El, Key, KeyEvent, TextEdit, TextStyle, Tx, col, el, text};
+use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx, col, el};
 use snowkite_core::protocol::{ClientMessage, Mod};
 use snowkite_core::rules::js;
 use snowkite_core::state::desk::{AddonsPage, ModKind, View};
@@ -27,7 +27,6 @@ use crate::kit::{frames, over};
 use crate::screens::mods::windows;
 use crate::screens::shared::marks::can;
 use crate::screens::tools::{room, shell};
-use crate::theme::sizes;
 use crate::{MAIN, Place, Snowkite, icons, keys};
 
 /// `MAX_MOD_REQUEST`, shared/mods.ts.
@@ -107,18 +106,13 @@ impl Place for ModsPage {
     /// The whole page, in the place of the sessions (`AddonsPage::Mods`).
     fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         let (theme, words, now) = (&app.look.theme, &t().addons.mods, clock());
-        let c = &theme.colors;
         let set = app.state.desk.ui().mod_settings.as_deref().filter(|id| app.state.mods().iter().any(|each| each.id == *id));
         // before the field typed in, which would only let the keyboard go
         let panel = set.map(|id| el().w_full().h_full().on_key_preview(escapes).child(windows::settings(app, id, cx)));
         let room = room(panel.is_some(), cx);
         let creates = can(&app.state.store, "createMod", None);
 
-        let size = if room.narrow() { sizes::TEXT_XL } else { 26.0 };
-        let title = text(words.heading).font(TextStyle::new(size, sizes::SEMIBOLD).lh(size * 1.25).tracking(-0.025 * size)).color(c.text).wrap().w_full().role("heading");
-        let intro = if creates { words.intro } else { words.from_computer };
-        let intro = text(intro).font(sizes::READING.lh(sizes::TEXT_MD * 1.5)).color(c.text_muted).wrap().w_full().max_w(640.0).mt(8.0);
-        let mut content = col().key("mods-page").w_full().pt(if room.narrow() { 28.0 } else { 40.0 }).child(title).child(intro);
+        let mut content = col().key("mods-page").w_full();
         if creates {
             let said = &words.describe;
             let field = describe::Describe {
@@ -139,7 +133,7 @@ impl Place for ModsPage {
         if app.state.mods().is_empty() && !can(&app.state.store, "installMod", None) {
             content = content.child(col().w_full().py(48.0).items_center().child(frames::empty(icons::mods(), words.none, Some(words.none_computer), theme)));
         }
-        over(shell(app, t().addons.mods_title, None, panel, content, cx), layer)
+        over(shell(app, t().addons.mods_title, if creates { words.intro } else { words.from_computer }, None, panel, content, cx), layer)
     }
 
     fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {

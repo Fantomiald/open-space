@@ -32,9 +32,9 @@ function HeadMenu({ label, title, className = 'cp-head-button', button, onOpen, 
   );
 }
 
-function Row({ icon, label, detail, state, title, onClick }: { icon: ReactNode; label: string; detail?: ReactNode; state?: 'acts' | 'asks'; title?: string; onClick: () => void }) {
+function Row({ icon, label, detail, state, title, inHead, onClick }: { icon: ReactNode; label: string; detail?: ReactNode; state?: 'acts' | 'asks'; title?: string; inHead?: boolean; onClick: () => void }) {
   return (
-    <button type="button" className="cp-session-card__row" title={title} onClick={onClick}>
+    <button type="button" className="cp-session-card__row" data-in-head={inHead || undefined} title={title} onClick={onClick}>
       {icon}
       <span>{label}</span>
       {detail && <small data-state={state}>{detail}</small>}
@@ -94,7 +94,7 @@ export function ToolsButton({ sessionId, view, views, fresh = false, onOpen }: {
   const browsers = useSessions((s) => s.browsers);
   const address = (tab: Tab) => { const url = shownUrl(browsers[browserId(sessionId, tab.lane ?? 0)]); return url && url !== 'about:blank' ? shortAddress(url) : ''; };
   const detail = (tab: Tab) => tab.asks ? t.focus.cardAsks : tab.live ? t.focus.cardActs : tab.view === 'browser' ? address(tab) : tab.count || '';
-  const tools = all.filter((tab) => (tab.view !== 'changes' || !files) && (!tab.lane || tab.live || address(tab)));
+  const tools = all.filter((tab) => (!tab.lane || tab.live || address(tab)));
   const asking = views.find((each) => each.asks), acting = views.find((each) => each.live);
   const session = useSessions((s) => s.sessions[sessionId]);
   const runs = useCan('projectCommands', session);
@@ -107,7 +107,7 @@ export function ToolsButton({ sessionId, view, views, fresh = false, onOpen }: {
   return (
     <HeadMenu label={[t.focus.tools, news].filter(Boolean).join(': ')} title={t.focus.tools} className="cp-icon-button cp-panel-button" onOpen={opened}
       button={<><OverviewIcon />{(news || fresh) && <i className="cp-panel-button__dot" data-asks={!!asking || undefined} />}</>}>
-      {(close) => <><section>{tools.map((tab) => <Row key={tab.key} icon={tab.icon} label={tab.label} detail={detail(tab)} state={tab.asks ? 'asks' : tab.live ? 'acts' : undefined} onClick={() => { close(); open(tab); }} />)}</section>{runs && terminal && <Commands sessionId={sessionId} close={close} />}</>}
+      {(close) => <><section>{tools.map((tab) => <Row key={tab.key} icon={tab.icon} label={tab.label} detail={detail(tab)} state={tab.asks ? 'asks' : tab.live ? 'acts' : undefined} inHead={tab.view === 'changes' && files > 0} onClick={() => { close(); open(tab); }} />)}</section>{runs && terminal && <Commands sessionId={sessionId} close={close} />}</>}
     </HeadMenu>
   );
 }

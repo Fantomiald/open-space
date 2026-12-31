@@ -38,7 +38,7 @@ export function MakingMod({ mod, making: { step, state, session }, usual }: { mo
       <div className="cp-making__body">
         <div className="cp-making__who">
           <ModLogo official={null} icon={mod.icon} chosen={mod.logo} />
-          <span className="cp-tool__text"><strong title={request}>{request}</strong><small title={line}>{line}</small></span>
+          <span className="cp-tile__text"><strong title={request}>{request}</strong><small title={line}>{line}</small></span>
           {removes && <SureButton bare tone="quiet" icon={<CloseIcon />} label={words.cancel} ask={{ title: t.common.sure.making, said: t.common.sure.makingText, yes: t.common.sure.makingYes, act: cancel }} />}
         </div>
         <ol className="cp-making__steps">

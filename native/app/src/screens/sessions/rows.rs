@@ -20,7 +20,7 @@ use super::{Carried, agents_shown, face_of_run, file, fold, naming, open, open_r
 use crate::Snowkite;
 use crate::icons;
 use crate::kit::shown::scrolling_name;
-use crate::kit::{digits, icon_button};
+use crate::kit::{digits, dot, icon_button};
 use crate::screens::branches;
 use crate::screens::menus::context_menu;
 use crate::screens::rail::saved_tags;
@@ -487,7 +487,7 @@ fn agents_drawn(app: &Snowkite, line: &Line, session: &Session) -> El {
         let name = text(agent.name.clone()).font(font).color(c.text_secondary).truncate();
         let name = if task.is_some() { name.shrink_by(0.0) } else { name.shrink().min_w(0.0) };
         let task = task.map(|task| text(task.to_owned()).font(sizes::SMALL).color(c.text_muted).truncate().shrink().min_w(0.0));
-        let dot = el().size(6.0, 6.0).radius(3.0).fill(c.working).mr(5.0);
+        let dot = dot(c.working).mr(5.0);
         lines = lines.child(row().w_full().h(21.6).gap(6.0).items_center().child(dot).child(name).children(task));
     }
     if agents.len() > AGENTS_SHOWN {
@@ -563,7 +563,7 @@ pub fn resting(app: &Snowkite, at: usize, fitted: &HashMap<String, Fitted>) -> E
     // the machine gives way long before the title, down to the start of its name
     let title = title.shrink_by(1.0);
     let badge = machine_badge(&format!("{key}-machine"), session, store, false, theme, away(app)).map(|badge| badge.shrink_by(100.0));
-    let item = row().w_full().h(32.0).px(8.0).gap(10.0).items_center().radius(sizes::RADIUS_MD);
+    let item = row().w_full().h(sizes::HEIGHT).px(8.0).gap(10.0).items_center().radius(sizes::RADIUS_MD);
     let item = item.child(title).children(badge).child(el().grow(1.0).min_w(0.0)).child(time(app, since.clone()));
     let item = ringed(ground(item, app, key, active(app, key)), app, key, 0, 2.0);
     let id = session.id.clone();

@@ -5,7 +5,7 @@ use super::Size;
 use crate::rules::simulator::SIMULATOR_LANE;
 
 /// The height of the title bar of a mod's window (`src/state/mods.ts`).
-pub const MOD_HEAD: f64 = 51.0;
+pub const MOD_HEAD: f64 = 49.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum OutTarget {

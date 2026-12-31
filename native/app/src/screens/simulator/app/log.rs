@@ -146,7 +146,7 @@ pub fn log(app: &Snowkite, session: &str, draft: Option<&str>, cx: &mut Cx<Snowk
 
     let field = log.query.as_ref().map(|query| {
         let (of, changed, left) = (session.to_owned(), session.to_owned(), session.to_owned());
-        let field = Field::new(field_key(session), words.search_log, query).placeholder(words.search_log).icon(icons::search());
+        let field = Field::new(field_key(session), words.search_log, query).placeholder(words.search_log).search();
         let field = field.on_edit(move |app: &mut Snowkite| open_of(app, &of).log.get_or_insert_default().query.get_or_insert_default());
         let field = field.on_change(move |app: &mut Snowkite, _: &mut Tx| follow(app, &changed));
         let field = field.on_key(move |app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| {

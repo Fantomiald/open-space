@@ -329,7 +329,7 @@ pub fn bounds(spots: &Spots) -> Bounds {
 
 /// The least and most zoom a run or the editor opens at.
 pub const RUN_ZOOM: [f32; 2] = [0.85, 1.0];
-pub const EDIT_ZOOM: [f32; 2] = [0.8, 1.0];
+pub const EDIT_ZOOM: [f32; 2] = [0.7, 1.0];
 const PAD_SIDE: f32 = 32.0;
 const PAD_ENDS: f32 = 64.0;
 
@@ -656,7 +656,7 @@ mod tests {
         assert_eq!((narrow.zoom, narrow.y), (0.85, 64.0));
         assert_eq!((narrow.x + (bounds.left + bounds.width / 2.0) * narrow.zoom).round(), 210.0);
         assert_eq!(run_view(bounds, [1200.0, 1400.0]).zoom, 1.0);
-        assert_eq!(edit_view(bounds, [360.0, 300.0]).zoom, 0.8);
+        assert_eq!(edit_view(bounds, [360.0, 300.0]).zoom, 0.7);
     }
 
     #[test]

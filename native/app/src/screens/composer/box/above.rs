@@ -81,10 +81,6 @@ pub(super) fn composer(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
 
 pub fn dock(app: &Snowkite, id: &str, asks: bool, attached: impl IntoIterator<Item = (&'static str, El)>, composer: Option<El>) -> El {
     let c = &app.look.theme.colors;
-    let light = asks.then(|| {
-        let tint = [(0.0, c.permission.alpha(0.045)), (1.0, c.permission.alpha(0.0))];
-        el().key("dock-light").absolute(0.0, 0.0).w_full().h(64.0).linear_gradient(std::f32::consts::PI, tint).inert().a11y_hidden()
-    });
     let mut attached = attached.into_iter().peekable();
     let mut parts = vec![];
     while let Some((key, part)) = attached.next() {
@@ -106,7 +102,6 @@ pub fn dock(app: &Snowkite, id: &str, asks: bool, attached: impl IntoIterator<It
         .shrink()
         .radius(sizes::RADIUS_LG - 1.0)
         .clip_rounded(sizes::RADIUS_LG - 1.0)
-        .children(light)
         .children(parts)
         .children(composer.map(|composer| composer.shrink_by(0.0)));
     let card =

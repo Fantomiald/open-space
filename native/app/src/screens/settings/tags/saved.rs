@@ -8,8 +8,10 @@ use snowkite_core::rules::tags::{MAX_SAVED_TAGS, MAX_TAG, MAX_TAG_HINT, has_tag,
 use snowkite_core::words::t;
 
 use super::{change, cut, leave, name_left, told};
-use crate::kit::frames::line;
-use crate::kit::{Button, Field, Popover, digits, icon_button, over, ring};
+use crate::kit::frames::{empty, line};
+use crate::kit::over::{menu_check, menu_line, menu_row};
+use crate::kit::{Button, Create, Field, Popover, Tone, digits, icon_button, over, ring};
+use crate::screens::shared::sure::{self, Ask};
 use crate::theme::{sizes, tags};
 use crate::{Snowkite, icons};
 
@@ -104,22 +106,23 @@ fn dot(app: &Snowkite, at: usize, tag: &SavedTag, layer: &mut Vec<El>) -> El {
                 }
             });
         };
-        let body = body.key(format!("{key}-{id}")).center().radius(sizes::RADIUS_MD).hover_fill(c.tint_2).cursor(Cursor::Pointer);
+        let body = body.key(format!("{key}-{id}"));
         headless::Button::new(ring(body, theme)).label(name).on_press(pick).build().role("menuitemradio").checked(checked)
     };
     let swatch = |hue: usize| {
-        let body = row().size(28.0, 28.0).child(round(hue, 16.0));
+        let body = row().size(28.0, 28.0).center().radius(sizes::RADIUS_SM).hover_fill(c.tint_2).cursor(Cursor::Pointer).child(round(hue, 16.0));
         let body = if hue == shown { body.border(1.5, c.text) } else { body };
         let swatch = choice(hue.to_string(), body, (words.color_number)(hue as f64 + 1.0), u8::try_from(hue).ok(), hue == shown);
         if hue == shown { swatch.autofocus() } else { swatch }
     };
     let content = || {
         let lines = (0..tags::COLORS.len()).step_by(LINE).map(|from| row().gap(2.0).children((from..from + LINE).map(swatch)));
-        let auto = text(words.color_auto).font(sizes::SMALL).color(c.text).a11y_hidden();
-        let auto = choice("auto".to_owned(), row().w_full().h(sizes::HEIGHT).mt(4.0).child(auto), words.color_auto.to_owned(), None, tag.hue.is_none());
-        col().role("menu").label(said.clone()).directional_focus().gap(2.0).children(lines).child(auto)
+        let auto = text(words.color_auto).font(sizes::SMALL).color(c.text).grow(1.0).a11y_hidden();
+        let auto = menu_row(String::new(), c).child(auto).child(menu_check(tag.hue.is_none(), c));
+        let auto = choice("auto".to_owned(), auto, words.color_auto.to_owned(), None, tag.hue.is_none());
+        col().role("menu").label(said.clone()).directional_focus().children(lines).child(menu_line(c)).child(auto)
     };
-    Popover::new(&format!("{key}-menu"), &said, button, open).from_left().padding(8.0).on_close(|app: &mut Snowkite, _| app.tags.open = None).content(content).build(theme, layer)
+    Popover::new(&format!("{key}-menu"), &said, button, open).from_left().on_close(|app: &mut Snowkite, _| app.tags.open = None).content(content).build(theme, layer)
 }
 
 fn tag_row(app: &Snowkite, at: usize, tag: &SavedTag, layer: &mut Vec<El>) -> El {
@@ -129,7 +132,7 @@ fn tag_row(app: &Snowkite, at: usize, tag: &SavedTag, layer: &mut Vec<El>) -> El
     let count = app.state.sessions().iter().filter(|session| has_tag(session.tags.as_deref().unwrap_or_default(), &tag.name)).count();
     let count = if js::trim(&tag.name).is_empty() { String::new() } else { count.to_string() };
     let up = (at > 0).then(|| {
-        icon_button(format!("tag-up-{at}"), (words.up)(&tag.name), icons::chevron_up()).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
+        icon_button(format!("tag-up-{at}"), (words.up)(&tag.name), icons::chevron_up()).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             name_left(app, tx);
             change(app, tx, |kept| {
                 if at < kept.tags.len() {
@@ -138,18 +141,25 @@ fn tag_row(app: &Snowkite, at: usize, tag: &SavedTag, layer: &mut Vec<El>) -> El
             });
         })
     });
-    let remove = icon_button(format!("tag-remove-{at}"), (words.remove)(&tag.name), icons::close()).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
+    let gone = move |app: &mut Snowkite, tx: &mut Tx| {
         name_left(app, tx);
         change(app, tx, |kept| {
             if at < kept.tags.len() {
                 kept.tags.remove(at);
             }
         });
-    });
+    };
+    let remove = icon_button(format!("tag-remove-{at}"), (words.remove)(&tag.name), icons::remove()).tone(Tone::Danger);
+    let remove = if js::trim(&tag.name).is_empty() {
+        remove.on_press(gone).build(theme)
+    } else {
+        let sure = &t().common.sure;
+        sure::button(remove, Ask::new((sure.delete)(&tag.name), sure.delete_yes).said(sure.tag), gone, theme)
+    };
     let name = row().w(COLUMNS[0]).gap(8.0).items_center().child(dot(app, at, tag, layer)).child(row().grow(1.0).min_w(0.0).child(field(app, at, true)));
     let when = row().grow(1.0).flex_basis(0.0).min_w(0.0).child(field(app, at, false));
     let count = row().w(COLUMNS[1]).justify_end().child(digits(text(count).font(sizes::SMALL)).color(c.text_faint));
-    let actions = row().w(COLUMNS[2]).gap(2.0).justify_end().children(up.map(|up| up.build(theme))).child(remove.build(theme));
+    let actions = row().w(COLUMNS[2]).gap(2.0).justify_end().children(up.map(|up| up.build(theme))).child(remove);
     let drawn = row().w_full().py(4.0).gap(8.0).items_center().child(name).child(when).child(count).child(actions);
     col().key(format!("tag-row-{at}")).w_full().child(line(theme)).child(drawn)
 }
@@ -160,7 +170,6 @@ pub fn saved(app: &Snowkite, _: &mut Cx<Snowkite>) -> El {
     let c = &theme.colors;
     let words = &t().settings.prefs.rows.saved_tags;
     let tags = &app.tags.tags;
-    let full = tags.len() >= MAX_SAVED_TAGS;
     let head = |said: &'static str| text(said).font(sizes::CAPTION).color(c.text_faint).truncate();
     let mut layer = vec![];
     let mut body = col().key("saved").w_full().gap(12.0);
@@ -175,13 +184,21 @@ pub fn saved(app: &Snowkite, _: &mut Cx<Snowkite>) -> El {
             .child(el().w(COLUMNS[2]));
         body = body.child(col().key("saved-tags").w_full().child(names).children(tags.iter().enumerate().map(|(at, tag)| tag_row(app, at, tag, &mut layer))));
     }
-    let mut new = Button::new("tags-add", words.add).icon(icons::plus()).disabled(full).on_press(add);
-    if full {
-        new = new.help(words.full);
+    if tags.is_empty() {
+        body = body.child(empty(icons::tag(), words.none, Some(words.none_text), theme).key("saved-none").py(20.0));
     }
-    let usual = Button::new("tags-usual", words.usual).icon(icons::sparkles()).disabled(full).on_press(add_usual);
     let none = app.tags.no_usual.then(|| text(words.usual_none).font(sizes::SMALL).color(c.text_muted).wrap().shrink().role("status"));
-    let buttons = row().w_full().flex_wrap().gap(8.0).items_center().child(new.build(theme)).child(usual.build(theme)).children(none);
     // in a box of its own: the rules above have such a layer too
-    col().w_full().child(over(body.child(buttons).on_unmount(leave), layer))
+    col().w_full().child(over(body.children(none).on_unmount(leave), layer))
+}
+
+/// What adds one, or those used the most, at the right of the title.
+pub fn new_tag_buttons(app: &Snowkite) -> El {
+    let theme = &app.look.theme;
+    let words = &t().settings.prefs.rows.saved_tags;
+    let full = app.tags.tags.len() >= MAX_SAVED_TAGS;
+    let new = Create::new("tags-add", words.add).disabled(full);
+    let new = if full { new.help(words.full) } else { new };
+    let usual = Button::new("tags-usual", words.usual).icon(icons::sparkles()).tone(Tone::Quiet).disabled(full).on_press(add_usual);
+    row().gap(4.0).items_center().child(usual.build(theme)).child(new.on_press(add, theme))
 }

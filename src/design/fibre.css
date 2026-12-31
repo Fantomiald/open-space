@@ -25,7 +25,7 @@
 }
 
 .cp-app :is(.cp-flow__prompt, .cp-teams__content) > .cp-teams__describe { position: relative; }
-.cp-app :is(:is(.cp-flow__prompt, .cp-teams__content, .cp-addons__intro) > .cp-teams__describe[data-busy], .cp-dashboards__tile[data-building='true']) > .cp-fibre {
+.cp-app :is(:is(.cp-flow__prompt, .cp-teams__content) > .cp-teams__describe[data-busy], .cp-dashboards__tile[data-building='true']) > .cp-fibre {
   display: block; --fibre-pace: 3.2s;
   --fibre-stops: transparent 0 72%, rgb(190 205 255 / 0.15) 80%, rgb(235 240 255 / 0.9) 88%, transparent 92%;
 }
@@ -45,7 +45,7 @@
   :root:not([data-motion='reduced']) .cp-describe__busy > .cp-icon { animation: cp-spin 0.9s linear infinite; }
 }
 
-:root[data-still='away'] :not(.cp-icon, .cp-git-spin, .cp-resume__spinner, .cp-feed__typing > span, .cp-skeletons, .cp-skeleton, .cp-mod__skeleton, .cp-files__loading > span, .cp-making i),
+:root[data-still='away'] :not(.cp-icon, .cp-git-spin, .cp-feed__typing > span, .cp-skeletons, .cp-skeleton, .cp-mod__skeleton, .cp-files__loading > span, .cp-making i),
 :root[data-still='away'] :not(.cp-feed__typing)::before,
 :root[data-still='away'] :not(.cp-files__skeleton, .cp-making i)::after,
 :root[data-still='idle'] .cp-launcher__mark .cp-fibre__beam { animation-play-state: paused !important; }

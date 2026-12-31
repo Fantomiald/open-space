@@ -2,7 +2,7 @@ import type { CSSProperties } from 'react';
 import { toolMarkLook } from '../lib/tool-mark.ts';
 import { McpIcon, TerminalIcon } from './Icons.tsx';
 
-export function ToolLogo({ logo, local, size }: { logo: string | null; local?: boolean; size?: 'large' }) {
+export function ToolLogo({ logo, local, size }: { logo: string | null; local?: boolean; size?: 'small' }) {
   return (
     <span className="cp-tool-logo" data-size={size} aria-hidden="true">
       {logo ? <ToolMark id={logo} /> : local ? <TerminalIcon /> : <McpIcon />}

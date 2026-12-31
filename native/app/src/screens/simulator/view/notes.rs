@@ -12,7 +12,7 @@ use snowkite_core::words::t;
 use super::screen::Spot;
 use super::{act, count, picker};
 use crate::kit::frames::empty;
-use crate::kit::{Button, Tone, digits};
+use crate::kit::{Button, Tone, digits, dot};
 use crate::screens::decoration::ground::empty_in_halo;
 use crate::screens::shared::marks::can;
 use crate::screens::simulator::android;
@@ -127,7 +127,7 @@ pub(super) fn starting(app: &Snowkite, spot: &Spot, simulator: &SimulatorState, 
         } else if done {
             icons::sized(icons::check(), sizes::ICON_SM).color(c.reply)
         } else {
-            el().size(6.0, 6.0).radius(3.0).fill(c.tint_4)
+            dot(c.tint_4)
         };
         let time = now.then(|| digits(text((words.seconds)((elapsed / 1000.0).floor())).font(sizes::SMALL)).color(c.text_muted));
         let said = text(name).font(sizes::SMALL).color(ink).grow(1.0).min_w(0.0);

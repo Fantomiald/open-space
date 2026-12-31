@@ -2,15 +2,15 @@
 
 use std::rc::Rc;
 
-use rune::{Align, Cursor, Cx, El, Key, KeyEvent, Side, TextStyle, Transition, Tx, col, el, row, text};
+use rune::{Align, Cx, El, Key, KeyEvent, Side, Transition, Tx, col, el, row, text};
 use rune_kit::headless;
 use snowkite_core::help::format::capitalized;
 use snowkite_core::state::list::starts::StartFrom;
 use snowkite_core::words::t;
 
 use super::Open;
-use super::tune::{outside, surface};
-use crate::kit::over::over;
+use super::tune::outside;
+use crate::kit::over::{menu_check, menu_line, menu_row, over, surface};
 use crate::kit::{Button, Tone};
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
@@ -203,21 +203,16 @@ struct Row {
     title: String,
     hint: String,
     warns: bool,
-    lit: bool,
-    mark: Option<El>,
+    mark: El,
 }
 
 impl Row {
     fn draw(self, key: String, theme: &Theme) -> El {
         let c = &theme.colors;
-        let ink = if self.lit { c.text } else { c.text_muted };
-        let square = el().size(32.0, 32.0).center().radius(sizes::RADIUS_MD).fill(c.tint_1).border(sizes::BORDER, c.tint_3).child(icons::sized(self.icon, 15.0).color(ink));
-        let title = text(self.title).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(sizes::TEXT_SM * sizes::LEADING)).color(c.text).truncate().a11y_hidden();
-        let hint = text(self.hint).font(sizes::SMALL).color(if self.warns { c.permission } else { c.text_muted }).truncate().a11y_hidden();
+        let title = text(self.title).font(sizes::SMALL).color(c.text).truncate().a11y_hidden();
+        let hint = text(self.hint).font(sizes::CAPTION).color(if self.warns { c.permission } else { c.text_muted }).truncate().a11y_hidden();
         let said = col().grow(1.0).shrink().min_w(0.0).child(title).child(hint);
-        let mark = row().w(16.0).justify_center().children(self.mark.map(|mark| icons::sized(mark, sizes::ICON_SM).color(ink)));
-        let body = row().w_full().h(52.0).pl(8.0).pr(10.0).gap(11.0).items_center().radius(sizes::RADIUS_MD).hover_fill(c.tint_2).cursor(Cursor::Pointer);
-        body.focus_ring(2.0, -2.0, c.focus).child(square).child(said).child(mark).key(key)
+        menu_row(key, c).child(icons::sized(self.icon, sizes::ICON_SM).color(c.text_muted)).child(said).child(self.mark)
     }
 }
 
@@ -232,11 +227,11 @@ pub(super) fn overlay(app: &Snowkite, open: &OpenPlace, cx: &mut Cx<Snowkite>) -
     let choice = |name: &str, copy: bool, icon: El, title: &str, hint: String| {
         let on = shown.isolated == copy;
         let label = format!("{title}, {hint}");
-        let body = Row { icon, title: title.to_owned(), hint, warns: false, lit: on, mark: on.then(icons::check) }.draw(format!("{}-{name}", open.key), theme);
+        let body = Row { icon, title: title.to_owned(), hint, warns: false, mark: menu_check(on, c) }.draw(format!("{}-{name}", open.key), theme);
         let press = move |app: &mut Snowkite, tx: &mut Tx| isolate(app, copy, tx);
         headless::Button::new(body).label(label).on_press(press).build().role("menuitemradio").checked(on)
     };
-    let mut panel = surface(theme).w(304.0_f32.min(cx.window_width() - 16.0)).padding(5.0);
+    let mut panel = surface(theme).w(304.0_f32.min(cx.window_width() - 16.0)).padding(4.0);
     panel = panel.child(choice("here", false, icons::pencil(), words.here, format!("{} {}", words.here_hint, shown.branch)));
     panel = panel.child(choice("copy", true, icons::copy(), words.copy, words.copy_hint.to_owned()));
     if shown.isolated {
@@ -244,9 +239,10 @@ pub(super) fn overlay(app: &Snowkite, open: &OpenPlace, cx: &mut Cx<Snowkite>) -
         let (hint, warns) = shown.start_hint();
         let title = format!("{} {}", capitalized(start.lead), start.name);
         let label = format!("{} {}, {hint}", capitalized(start.lead), start.whole);
-        let body = Row { icon: start.icon, title, hint, warns, lit: false, mark: Some(icons::chevron_right()) }.draw(format!("{}-start", open.key), theme).help(start.whole);
-        let line = el().w_full().py(5.0).child(el().w_full().h(1.0).fill(c.tint_2));
-        panel = panel.child(line).child(headless::Button::new(body).label(label).on_press(open_starts).build().role("menuitem"));
+        let body = Row { icon: start.icon, title, hint, warns, mark: icons::sized(icons::chevron_right(), sizes::ICON_SM).color(c.text_muted) }
+            .draw(format!("{}-start", open.key), theme)
+            .help(start.whole);
+        panel = panel.child(menu_line(c)).child(headless::Button::new(body).label(label).on_press(open_starts).build().role("menuitem"));
     }
     let trigger = format!("{}-trigger", open.key);
     let close = |app: &mut Snowkite, tx: &mut Tx| {

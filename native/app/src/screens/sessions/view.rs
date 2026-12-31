@@ -16,7 +16,9 @@ use super::rows::{fit, guess, line, need_color, resting};
 use super::{REST, WIDTH, keep, list_menu, new_session, options_menu, part_key, rest_shown, sort, toggle_rest, width};
 use crate::Snowkite;
 use crate::icons;
-use crate::kit::frames::{ResizeHandle, empty};
+use crate::kit::Create;
+use crate::kit::frames::{ResizeHandle, empty, page_title, side_head};
+use crate::kit::over::floats;
 use crate::kit::shown::skeleton_rows;
 use crate::screens::menus::{context_menu, menu_under};
 use crate::theme::sizes;
@@ -26,11 +28,10 @@ const SHOWN: f32 = 20.0;
 /// Narrower, the launcher is under the list and not at its right.
 const WIDE: f32 = 960.0;
 const REST_HEAD: f32 = 45.0;
-const REST_LINE: f32 = 33.0;
+const REST_LINE: f32 = sizes::HEIGHT + 1.0;
 
 pub fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
-    let c = &theme.colors;
     let words = &t().session.list;
     let wide = cx.window_size().0 > WIDE;
     let (fitted, fitted_resting) = fit(app, cx);
@@ -91,8 +92,8 @@ pub fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     lists = lists.child(scroller).children((!list.resting.is_empty()).then(|| rest(app, fitted_resting, cx)));
 
     // one stop of Tab, the list itself: above its first line the arrows go to the buttons of the head
-    let mut nav = col().w_full().h_full().min_h(0.0).radius(sizes::RADIUS_LG).border(1.0, c.border).clip_rounded(sizes::RADIUS_LG);
-    nav = app.look.pane(nav, "list", theme.nav_fill());
+    let mut nav = col().w_full().h_full().min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG);
+    nav = app.look.side(nav, "list");
     nav = nav.role("navigation").label(words.title).focus_group().focus_group_axis(FocusGroupAxis::Vertical).focus_group_wrap(false).focus_group_active("list");
     nav = nav.child(head(app)).child(new_button(app, wide)).child(lists);
     let nav = context_menu("list-nav", nav, list_menu);
@@ -121,10 +122,10 @@ fn head(app: &Snowkite) -> El {
     let words = &t().session.list;
     let sorted = sort(app) != ListSort::State;
     let icon = icons::sized(icons::filter(), sizes::ICON_MD).color(if sorted { c.accent } else { c.text_muted });
-    let button = row().size(32.0, 32.0).center().radius(sizes::RADIUS_MD).cursor(Cursor::Pointer).hover_fill(c.tint_2).focus_ring(2.0, 0.0, c.focus).child(icon);
+    let button = row().size(sizes::HEIGHT, sizes::HEIGHT).center().radius(sizes::RADIUS_MD).cursor(Cursor::Pointer).hover_fill(c.tint_2).focus_ring(2.0, 0.0, c.focus).child(icon);
     let button = headless::Button::new(button.help(words.options)).label(words.options).build();
-    let title = text(words.title).font(sizes::STRONG).color(c.text).role("heading");
-    row().w_full().h(45.0).pl(16.0).pr(8.0).gap(2.0).items_center().child(title).child(el().grow(1.0)).child(menu_under("list-options", button, options_menu))
+    let title = page_title(words.title, &app.look.theme);
+    side_head().pl(16.0).child(title).child(el().grow(1.0)).child(menu_under("list-options", button, options_menu))
 }
 
 fn new_button(app: &Snowkite, wide: bool) -> El {
@@ -135,19 +136,13 @@ fn new_button(app: &Snowkite, wide: bool) -> El {
     let name = |here: &str, there: &str| if mac { here } else { there }.to_owned();
     let names = KeyNames { r#mod: name("⌘", "Ctrl"), alt: name("⌥", "Alt"), shift: "⇧".into(), mac };
     let keys = resolve_shortcuts(&own).get(ShortcutAction::NewSession.as_str()).map(|combo| combo_keys(combo, &names).join(if mac { "" } else { "+" }));
-    // a sheet with a plus cut in it, in the colour of the main action
-    let plus = el().size(20.0, 20.0).center().radius(sizes::RADIUS_SM).fill(c.accent).child(icons::sized(icons::plus(), sizes::ICON_XS).color(c.accent_text));
-    let label = text(t().focus.new_session).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM)).color(c.text).truncate().shrink().min_w(0.0);
-    let button = row().key("list-new").w_full().h(sizes::HEIGHT_LARGE).px(8.0).gap(8.0).items_center().radius(sizes::RADIUS_MD).fill(c.tint_1).hover_fill(c.tint_2);
-    let ring = |y: f32, spread: f32, color| Shadow { x: 0.0, y, blur: 0.0, spread, color, inset: true };
-    let button = button.box_shadow(ring(0.0, 1.0, c.tint_2)).box_shadow(ring(1.0, 0.0, c.tint_1)).cursor(Cursor::Pointer).focus_ring(2.0, 0.0, c.focus);
     let key = |keys: String| {
         let keys = text(keys).font(TextStyle::new(sizes::TEXT_2XS, sizes::MEDIUM)).color(c.text_muted);
         row().h(20.0).min_w(20.0).px(5.0).center().radius(sizes::RADIUS_SM).fill(c.tint_1).child(keys)
     };
-    let button = button.child(plus).child(label).child(el().grow(1.0)).children(keys.filter(|keys| !keys.is_empty()).map(key));
-    let button = headless::Button::new(button).label(t().focus.new_session).on_press(|app: &mut Snowkite, tx: &mut Tx| new_session(app, None, tx)).build();
-    let (top, bottom) = if wide { (0.0, 10.0) } else { (8.0, 18.0) };
+    let button = Create::new("list-new", t().focus.new_session).wide(keys.filter(|keys| !keys.is_empty()).map(key));
+    let button = button.on_press(|app: &mut Snowkite, tx: &mut Tx| new_session(app, None, tx), theme);
+    let (top, bottom) = if wide { (0.0, 8.0) } else { (8.0, 18.0) };
     col().w_full().px(8.0).pt(top).pb(bottom).child(button)
 }
 
@@ -182,7 +177,7 @@ fn below_pill(app: &Snowkite, below: Below<Need>) -> El {
     let ink = below.need.map_or(c.text_secondary, |need| need_color(need, theme));
     let line = below.need.map_or(c.line, |need| need_color(need, theme).alpha(0.55));
     let pill = row().key("list-below").h(sizes::HEIGHT).pl(12.0).pr(10.0).gap(6.0).items_center().radius(sizes::HEIGHT / 2.0).fill(c.field).border(1.0, line).hover_group();
-    let pill = pill.box_shadow(Shadow { x: 0.0, y: 6.0, blur: 18.0, spread: 0.0, color: c.shade_3, inset: false }).cursor(Cursor::Pointer);
+    let pill = floats(pill, theme).cursor(Cursor::Pointer);
     let lit = if below.need.is_some() { ink } else { c.text };
     let pill = pill.role("button").label(said.clone()).focusable(false).child(text(said).font(sizes::LABEL).color(ink).group_color(lit).nowrap());
     let pill = pill.child(icons::sized(icons::chevron_down(), sizes::ICON_XS).color(ink)).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
@@ -193,7 +188,12 @@ fn below_pill(app: &Snowkite, below: Below<Need>) -> El {
             tx.scroll_center(line.key.clone());
         }
     });
-    row().pin(Some(0.0), None, Some(0.0), Some(10.0)).justify_center().child(pill)
+    // the lines under it fade out
+    let ground = theme.side;
+    let shade = el().a11y_hidden().inert().pin(Some(0.0), None, Some(0.0), Some(0.0)).h(64.0).linear_gradient(std::f32::consts::PI, [(0.0, ground.alpha(0.0)), (0.6, ground)]);
+    let shade = (!theme.panes.see_through()).then_some(shade);
+    let pill = row().w_full().h_full().items_end().justify_center().pb(10.0).child(pill);
+    el().pin(Some(0.0), None, Some(0.0), Some(0.0)).h(48.0).children(shade).child(pill)
 }
 
 fn rest(app: &Snowkite, fitted: std::collections::HashMap<String, super::rows::Fitted>, cx: &Cx<Snowkite>) -> El {
