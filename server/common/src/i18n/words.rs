@@ -578,6 +578,12 @@ pub struct Teams {
     pub message: fn(&str, &str) -> String,
     pub sent_back: fn(&str, &str, bool) -> String,
     pub returned: fn(&str, &str) -> String,
+    pub recruited: fn(&str, &[String]) -> String,
+    pub left_out: fn(&str, &str) -> String,
+    pub recruit_part: fn(&str, &[String]) -> String,
+    pub may_recruit: fn(f64, &str, &[String]) -> String,
+    pub has_recruited: fn(&[String]) -> String,
+    pub judges: fn(&[String], f64) -> String,
     pub go_with: fn(&str, &str) -> String,
     pub declined: fn(&str, &str, &str) -> String,
     pub lead_prompt: fn(LeadPrompt<'_>) -> String,
@@ -676,6 +682,23 @@ pub struct TeamsMcp {
     pub script_waited: fn(&str) -> String,
     pub script_start: fn(&str) -> String,
     pub script_send_back: fn(&str) -> String,
+    pub verdict_unnamed: fn(&[String]) -> String,
+    pub recruit: TeamsMcpRecruit,
+}
+
+pub struct TeamsMcpRecruit {
+    pub done: fn(&[String]) -> String,
+    pub not_allowed: &'static str,
+    pub already: fn(&[String]) -> String,
+    pub not_at_work: &'static str,
+    pub too_late: &'static str,
+    pub how_many: fn(f64) -> String,
+    pub no_name_or_task: &'static str,
+    pub model: fn(&str, &[String]) -> String,
+    pub no_folder: fn(&str) -> String,
+    pub folder: fn(&str, &str) -> String,
+    pub same_folder: fn(&str, &str, &str) -> String,
+    pub too_long: fn(&str, f64) -> String,
 }
 
 pub struct TeamsMcpSendBack {
@@ -684,6 +707,7 @@ pub struct TeamsMcpSendBack {
     pub self_: &'static str,
     pub not_done: &'static str,
     pub too_many: &'static str,
+    pub by_verdict: &'static str,
 }
 
 pub struct Triggers {

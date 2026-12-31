@@ -137,6 +137,8 @@ Une session et l'agent d'un bot reçoivent des réponses courtes. Le programme e
 
 ### Les changements
 
+Un agent d'un pipeline peut en recruter d'autres pendant un lancement : donne-lui `recruit` dans `members`, par exemple `{ "max": 4, "models": ["sonnet", "opus"], "agent": "developer" }`. Il repère, découpe et choisit combien il en faut, sans te demander. Ils ont son dossier, son compte et ses droits, jamais plus, et la suite les attend tous. Leurs places comptent dans les 12 agents d'un pipeline. `null` retire ce droit ; laissé de côté, il est gardé.
+
 `create_trigger`, `update_trigger`, `create_pipeline` et `update_pipeline` répondent l'`id`, le `name` et ce qui a changé, pas l'objet entier :
 
 - Un déclencheur neuf : `changed` contient ce qui diffère du défaut, avec son dossier et son mode de permission.

@@ -1425,6 +1425,7 @@ export type ClientMessage =
   | { t: 'teamSecrets'; runId: string; entries: SecretEntry[] }
   | { t: 'reopenTeamRun'; runId: string }
   | { t: 'relaunchTeamMember'; runId: string; memberId: string }
+  | { t: 'skipTeamMember'; runId: string; memberId: string }
   | { t: 'teamSay'; runId: string; text: string; images?: ImageUpload[]; files?: string[] }
   /** keys a trigger hands each of its runs' `os-secret` (in the vault, else server/common/src/keys/key_file.rs), added or replaced */
   | { t: 'triggerKeys'; id: string; entries: SecretEntry[] }

@@ -67,7 +67,7 @@ pub struct StartOptions {
 }
 
 pub use crate::agents::tasks::registry::{DelegateRequest, Delegated};
-pub use crate::automation::teams::{TeamGone, TeamSaid};
+pub use crate::automation::teams::{Lot, TeamGone, TeamSaid};
 pub use crate::automation::watch::session_agent::SessionAgent;
 
 /// A bot of the user, as a tool names it.
@@ -106,14 +106,17 @@ pub enum SendBackRefusal {
     Own,
     NotDone,
     TooMany,
+    ByVerdict,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum VerdictRefusal {
     NotInTeam,
     Ended,
     Lead,
     Done,
+    /// a KO that names none of the recruits it judges, whose names these are
+    Unnamed(Vec<String>),
 }
 
 /// Names that no pipeline knows, and those it does.
@@ -368,5 +371,7 @@ pub trait OpenSpaceApi {
     fn continue_team_run<'a>(&'a self, run_id: &'a str) -> ApiFuture<'a, bool>;
     fn reopen_team_run<'a>(&'a self, run_id: &'a str) -> ApiFuture<'a, ()>;
     fn rename_team_run<'a>(&'a self, run_id: &'a str, name: &'a str) -> ApiFuture<'a, ()>;
-    fn team_verdict<'a>(&'a self, session_id: &'a str, ok: bool, reason: &'a str) -> ApiFuture<'a, Result<(), VerdictRefusal>>;
+    /// adds agents to the run of an agent allowed to: their names
+    fn team_recruit<'a>(&'a self, session_id: &'a str, lots: Vec<Lot>) -> ApiFuture<'a, Vec<String>>;
+    fn team_verdict<'a>(&'a self, session_id: &'a str, ok: bool, reason: &'a str, agents: Vec<String>) -> ApiFuture<'a, Result<(), VerdictRefusal>>;
 }

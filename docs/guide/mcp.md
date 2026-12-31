@@ -137,6 +137,8 @@ A session and a bot's agent get short answers. The external program gets everyth
 
 ### Changes
 
+An agent of a pipeline can recruit others during a run: give it `recruit` in `members`, for example `{ "max": 4, "models": ["sonnet", "opus"], "agent": "developer" }`. It looks around, splits the work and decides how many it takes, without asking you. They get its folder, its account and its rights, never more, and what comes next waits for all of them. Their places count in the 12 agents of a pipeline. `null` takes that right away; left out, it is kept.
+
 `create_trigger`, `update_trigger`, `create_pipeline` and `update_pipeline` answer the `id`, the `name` and what changed, not the whole object:
 
 - A new trigger: `changed` holds what differs from the default, with its folder and permission mode.

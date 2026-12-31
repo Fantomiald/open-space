@@ -59,6 +59,7 @@
         "continueTeamRun",
         "reopenTeamRun",
         "relaunchTeamMember",
+        "skipTeamMember",
         "forgetTeamRun",
         "renameTeamRun",
         "tagTeamRun",
@@ -163,6 +164,7 @@
         "continueTeamRun",
         "reopenTeamRun",
         "relaunchTeamMember",
+        "skipTeamMember",
         "forgetTeamRun",
         "renameTeamRun",
         "tagTeamRun"
@@ -682,6 +684,9 @@
     ],
     "simulatorSettings": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "skipTeamMember": [
+      "0 ffffffffffffffffffffffffffffffffffffffffffffffff"
     ],
     "startPoints": [
       "0 ffffffffffffffffffffffffffffffffffffffffffffffff",

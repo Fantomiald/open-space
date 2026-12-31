@@ -49,6 +49,16 @@ pub struct TeamLimit {
     pub action: LateAction,
 }
 
+/// What lets a member add agents to the crew of its run.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamRecruit {
+    pub max: Num,
+    pub models: Vec<String>,
+    /// the library's agent each of them is
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TeamSpot {
     pub x: Num,
@@ -121,6 +131,11 @@ pub struct TeamMember {
     pub ultracode: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provider: Option<WorkerCli>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recruit: Option<TeamRecruit>,
+    /// the member that added it, in a run's crew only
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recruited_by: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -194,13 +209,22 @@ pub struct TeamRunMember {
     pub nudged: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub script: Option<ScriptOutcome>,
+    /// the user goes on without it: its part is not done
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skipped: Option<bool>,
+    /// the recruits its KO names
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub redo: Option<Vec<String>>,
+    /// how many times its KO sent recruits back
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kos: Option<Num>,
 }
 
 words! {
     enum PostKind {
         User = "user", Say = "say", Message = "message", Unlock = "unlock", Waits = "waits", Go = "go", Done = "done", Failed = "failed", Interrupted = "interrupted",
         Resumed = "resumed", Reopened = "reopened", SentBack = "sentBack", Returned = "returned", Declined = "declined", Blocked = "blocked", Cut = "cut",
-        Halted = "halted", Continued = "continued", Ko = "ko", Event = "event", Late = "late", Seat = "seat",
+        Halted = "halted", Continued = "continued", Ko = "ko", Event = "event", Late = "late", Seat = "seat", Recruited = "recruited", Skipped = "skipped",
     }
 }
 
@@ -253,6 +277,8 @@ pub struct LaunchChoice {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TeamRunAgent {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     pub role: String,
     pub prompt: String,
     pub skills: Vec<String>,

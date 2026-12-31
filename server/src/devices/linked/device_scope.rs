@@ -92,6 +92,7 @@ const ALWAYS: &[&str] = &[
     "continueTeamRun",
     "reopenTeamRun",
     "relaunchTeamMember",
+    "skipTeamMember",
     "forgetTeamRun",
     "renameTeamRun",
     "tagTeamRun",

@@ -2,7 +2,7 @@ import type { SessionInfo } from '../../shared/protocol.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { agentCopy, DEFAULT_TEAM, LEAD, nextSteps, parseTeamInput, type TeamInput, type TeamMember, type TeamRun } from '../../shared/teams.ts';
-import { addressedParts, handedIn, roomPages, FLOW_START, flowSpots, lastSentence, NODE_SIZE, runViewport, spotsBounds, uprightSpots, linkAfter, memberSpan, notHidden, outsideEndedRuns, placeMember, koTakenBy, runProgress, runState, withAgent, addAfter, insertBetween, withWait, newWait, linkKo, unlinkKo, withoutMember, newScriptStep, postOutcome, scriptEnd, scriptRuns, linkRefusal, moveKo } from './teams.ts';
+import { addressedParts, handedIn, roomPages, FLOW_START, flowSpots, lastSentence, NODE_SIZE, runViewport, spotsBounds, uprightSpots, linkAfter, memberSpan, notHidden, outsideEndedRuns, placeMember, koTakenBy, runProgress, runState, withAgent, addAfter, insertBetween, withWait, newWait, linkKo, unlinkKo, withoutMember, newScriptStep, postOutcome, scriptEnd, scriptRuns, linkRefusal, moveKo, runUprightSpots, withRecruit, withRecruitGroups, withRecruitPlaces } from './teams.ts';
 import { blankAgent, copyOfAgent, freeAgentName } from './agents.ts';
 import { AGENT_ID } from '../../shared/agents.ts';
 
@@ -385,4 +385,42 @@ test('roomPages lists the pages the agents published, the latest first, with Sno
   assert.deepEqual(roomPages([page(1, 'one'), { id: 2, at: 2, kind: 'say', from: 'a', text: 'x' }, page(3, 'two')]), [
     { url: 'https://claude.ai/artifact/two', title: 'two', copy: '/attachments/two.html' }, { url: 'https://claude.ai/artifact/one', title: 'one', copy: '/attachments/one.html' },
   ]);
+});
+
+test('a card stands for the agents that may come, between the one that adds them and those that follow', () => {
+  const base: TeamInput = { ...DEFAULT_TEAM, name: 'T', cwd: '/w', lead: { ...DEFAULT_TEAM.lead, name: 'Nora' }, members: [member('scout'), { ...member('review', ['scout']), uprightSpot: { x: 40, y: 300 } }] };
+  const team = withRecruit(base, 'scout', { max: 4, models: ['opus'] });
+  assert.deepEqual(team.members[1].uprightSpot, { x: 40, y: 424 });
+  assert.deepEqual(withRecruit(team, 'scout', undefined).members[1].uprightSpot, { x: 40, y: 300 });
+  assert.deepEqual(withRecruitPlaces(team).members.map((each) => [each.id, each.after]), [['scout', []], ['scout+', ['scout']], ['review', ['scout+']]]);
+  assert.equal(withRecruitPlaces(base), base);
+  const live = (step: 'started' | 'done') => withRecruitPlaces(team, { members: [{ memberId: 'scout', step }] }).members.length;
+  assert.deepEqual([live('started'), live('done')], [3, 2]);
+  const added = { ...team, members: [...team.members, ...['r1', 'r2', 'r3'].map((id) => ({ ...member(id, ['scout']), recruitedBy: 'scout' }))] };
+  const grouped = withRecruitGroups(withRecruitPlaces({ ...added, members: added.members.map((each) => (each.id === 'review' ? { ...each, after: ['r1', 'r2', 'r3'] } : each)) }, { members: [{ memberId: 'scout', step: 'done' }] }));
+  assert.deepEqual(grouped.members.find((each) => each.id === 'review')!.after, ['scout+']);
+  const { spots, groups } = runUprightSpots(grouped, new Map([['r1', 130]]));
+  const group = { ...spots.get('scout+')!, ...groups.get('scout+')! };
+  for (const id of ['r1', 'r2', 'r3']) {
+    const { x, y } = spots.get(id)!;
+    assert.ok(x > group.x && x + NODE_SIZE.width < group.x + group.width && y > group.y && y + 66 < group.y + group.height, id);
+  }
+  assert.ok(spots.get('r3')!.y >= spots.get('r1')!.y + 130, 'a taller card pushes the next row');
+  assert.ok(spots.get('review')!.y > group.y + group.height);
+});
+
+test('a pipeline keeps the places of the agents that may come', () => {
+  const raw = (others: number) => ({ name: 'T', cwd: '/w', lead: { name: 'Nora' }, members: [{ id: 'scout', name: 'Scout', recruit: { models: ['opus', 'opus', 3] }, recruitedBy: 'x' }, ...Array.from({ length: others }, (_, at) => ({ name: `A${at}` }))] });
+  const read = parseTeamInput(raw(7));
+  assert.ok('input' in read);
+  assert.deepEqual(read.input.members[0].recruit, { max: 4, models: ['opus'] });
+  assert.equal(read.input.members[0].recruitedBy, undefined);
+  assert.deepEqual(parseTeamInput(raw(8)), { error: 'tooMany' });
+});
+
+test('an agent added during the run that failed waits for the user, a step of the pipeline does not', () => {
+  const crew = { members: [{ ...member('dev'), recruitedBy: 'scout' }, member('qa')] } as unknown as TeamRun['crew'];
+  const run = (memberId: string) => ({ id: 'r', teamId: 't', teamName: 'T', at: 1, task: '', crew, members: [{ memberId, step: 'failed' }] }) as TeamRun;
+  assert.equal(runProgress(run('dev'), {}, {}).reason, 'interrupted');
+  assert.equal(runProgress(run('qa'), {}, {}).reason, 'failed');
 });

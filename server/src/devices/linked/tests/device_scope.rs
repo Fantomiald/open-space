@@ -692,6 +692,7 @@ fn lets_a_device_drive_a_missions_group() {
         json!({ "t": "stopTeamRun", "runId": "abcdefgh34" }),
         json!({ "t": "reopenTeamRun", "runId": "abcdefgh34" }),
         json!({ "t": "relaunchTeamMember", "runId": "abcdefgh34", "memberId": "m1" }),
+        json!({ "t": "skipTeamMember", "runId": "abcdefgh34", "memberId": "m1" }),
     ] {
         assert!(may_json(message.clone(), &NONE), "{}", message["t"]);
     }

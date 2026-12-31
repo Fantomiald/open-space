@@ -546,6 +546,10 @@ pub enum ClientMessage {
         run_id: String,
         member_id: String,
     },
+    SkipTeamMember {
+        run_id: String,
+        member_id: String,
+    },
     TeamSay {
         run_id: String,
         text: String,

@@ -660,8 +660,13 @@ impl OpenSpaceApi for FakeApi {
         self.did(format!("rename run {run_id} {name}"));
         ready(Ok(()))
     }
-    fn team_verdict<'a>(&'a self, session_id: &'a str, ok: bool, reason: &'a str) -> ApiFuture<'a, Result<(), VerdictRefusal>> {
-        self.did(format!("verdict {session_id} {ok} {reason}"));
+    fn team_recruit<'a>(&'a self, session_id: &'a str, lots: Vec<Lot>) -> ApiFuture<'a, Vec<String>> {
+        self.did(format!("recruit {session_id} {lots:?}"));
+        ready(Ok(lots.into_iter().map(|lot| lot.name).collect())).boxed_local()
+    }
+    fn team_verdict<'a>(&'a self, session_id: &'a str, ok: bool, reason: &'a str, agents: Vec<String>) -> ApiFuture<'a, Result<(), VerdictRefusal>> {
+        let agents = agents.iter().map(|name| format!(" {name}")).collect::<String>();
+        self.did(format!("verdict {session_id} {ok} {reason}{agents}"));
         ready(Ok(if session_id == "s1" { Ok(()) } else { Err(VerdictRefusal::Lead) }))
     }
 }
