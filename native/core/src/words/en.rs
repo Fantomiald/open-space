@@ -2207,15 +2207,15 @@ pub static EN: Dictionary = Dictionary {
             no_folder: "Keep at least one folder: sessions would have nowhere to work.",
             journal_folder: "Whiteboard notes folder",
             journal_folder_hint: "one .md file per project, which your sessions can fill too",
-            journal_folder_invalid: if cfg!(windows) {
+            journal_folder_invalid: if super::WINDOWS {
                 "The notes folder must be a full path (C:\\… or \\\\server\\share\\…)."
             } else {
                 "The notes folder must be a full path (/… or ~/…)."
             },
-            automata_folder_placeholder: if cfg!(windows) { "C:\\Users\\you\\agents" } else { "~/agents" },
+            automata_folder_placeholder: if super::WINDOWS { "C:\\Users\\you\\agents" } else { "~/agents" },
             hooks_address_invalid: "The webhooks' public address must start with https://, without ? or #, or stay empty.",
             kept_site_invalid: |site| format!("“{site}” is not a site name: type its host alone, like example.org (no https://, path, port or *)."),
-            automata_folder_invalid: if cfg!(windows) {
+            automata_folder_invalid: if super::WINDOWS {
                 "The external runs folder must be a full path (C:\\… or \\\\server\\share\\…), or stay empty."
             } else {
                 "The external runs folder must be a full path (/… or ~/…), or stay empty."
@@ -2646,8 +2646,8 @@ pub static EN: Dictionary = Dictionary {
                 worktrees_folder: SettingsPrefsRowsWorktreesFolder {
                     title: "Location",
                     hint: "Empty: in each repository (.claude/worktrees). Otherwise, one subfolder per repository.",
-                    placeholder: if cfg!(windows) { "C:\\Users\\you\\worktrees" } else { "~/worktrees" },
-                    invalid: if cfg!(windows) {
+                    placeholder: if super::WINDOWS { "C:\\Users\\you\\worktrees" } else { "~/worktrees" },
+                    invalid: if super::WINDOWS {
                         "A full path (C:\\… or \\\\server\\share\\…), other than your home folder."
                     } else {
                         "A full path (/… or ~/…), other than your home folder."
@@ -2688,7 +2688,7 @@ pub static EN: Dictionary = Dictionary {
                     commands: "In the Tools menu",
                     placeholders: SettingsPrefsRowsProjectScriptsPlaceholders { setup: "npm ci", archive: "docker compose down", commands: "dev: pnpm dev" },
                     remove: |name| format!("Remove {name}"),
-                    invalid: if cfg!(windows) { "A full path (C:\\… or \\\\server\\share\\…)." } else { "A full path (/… or ~/…)." },
+                    invalid: if super::WINDOWS { "A full path (C:\\… or \\\\server\\share\\…)." } else { "A full path (/… or ~/…)." },
                 },
                 auto_update: SettingsPrefsRowsAutoUpdate {
                     title: "Automatic updates",
@@ -2876,7 +2876,7 @@ pub static EN: Dictionary = Dictionary {
                 thinking: SettingsPrefsRowsThinking { title: "Thinking", hint: "Claude thinks before it answers." },
                 output_style: SettingsPrefsRowsOutputStyle {
                     title: "Output style",
-                    hint: if cfg!(windows) { "Yours come from %USERPROFILE%\\.claude\\output-styles." } else { "Yours come from ~/.claude/output-styles." },
+                    hint: if super::WINDOWS { "Yours come from %USERPROFILE%\\.claude\\output-styles." } else { "Yours come from ~/.claude/output-styles." },
                     default: "Default",
                 },
                 response_language: SettingsPrefsRowsResponseLanguage { title: "Answer language", hint: "Empty: like Claude Code.", english: "English" },
@@ -3304,7 +3304,7 @@ pub static EN: Dictionary = Dictionary {
             not_looked_into: "not looked into",
             projects: |count| super::plural(count, "project", "projects"),
             searching: "Looking for your projects…",
-            other_placeholder: if cfg!(windows) { "C:\\Users\\you\\code" } else { "/Users/you/code" },
+            other_placeholder: if super::WINDOWS { "C:\\Users\\you\\code" } else { "/Users/you/code" },
             browse: "Browse…",
             browse_failed: "Could not open the folder picker. Try again or enter the full path.",
             other_label: "Another folder (full path)",

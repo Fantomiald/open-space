@@ -12,7 +12,7 @@ use snowkite_core::help::format::ago;
 use snowkite_core::protocol::{self, AppUpdate, ClaudeUpdate, ClientMessage, Forge, Message, Preferences};
 use snowkite_core::rules::providers::CLAUDE_INSTALL;
 use snowkite_core::state::accounts::agents::agent_name;
-use snowkite_core::state::accounts::setup::{SetupState, setup_agents};
+use snowkite_core::state::accounts::setup::{SetupState, install_gh, install_git, setup_agents};
 use snowkite_core::state::accounts::star::{ended, parse_prompt};
 use snowkite_core::state::desk::{self, SettingsSection};
 use snowkite_core::state::list::labels::Words;
@@ -37,9 +37,6 @@ const REPOSITORY: &str = "https://github.com/Fantomiald/snowkite";
 const BESIDE: f32 = 544.0;
 const LOGO: f32 = 36.0;
 const HERO: f32 = 600.0;
-
-const INSTALL_GIT: &str = if cfg!(windows) { "winget install Git.Git" } else { "xcode-select --install" };
-const INSTALL_GH: &str = if cfg!(windows) { "winget install GitHub.cli" } else { "brew install gh" };
 
 #[derive(Default)]
 pub struct Programs {
@@ -441,7 +438,7 @@ pub fn tools(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
             health: git_health,
             note: None,
             action: None,
-            fix: (git_health == Health::Missing).then_some(INSTALL_GIT),
+            fix: (git_health == Health::Missing).then(install_git),
             lacks: None,
             beside,
         },
@@ -455,7 +452,7 @@ pub fn tools(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
             action: turn_on,
             fix: match gh_health {
                 Health::SignedOut => Some("gh auth login"),
-                Health::Missing => Some(INSTALL_GH),
+                Health::Missing => Some(install_gh()),
                 _ => None,
             },
             lacks: None,

@@ -9,7 +9,7 @@ use snowkite_core::rules::search::matches_all;
 use snowkite_core::state::desk::SettingsSection;
 use snowkite_core::state::list::settings_index::{SettingEntry, row_shown, setting_entries};
 use snowkite_core::state::store::scope::{can, is_limited};
-use snowkite_core::words::t;
+use snowkite_core::words::{server_on_windows, t};
 
 use super::look::{self, BLOCK_SIDE, NARROW, PHONE};
 use super::{Page, close, go_to, listed, logs, memory, rows, sections};
@@ -188,7 +188,7 @@ pub fn matches(app: &Snowkite) -> Option<Vec<SettingEntry>> {
     if query.is_empty() {
         return None;
     }
-    let entries = setting_entries(app.state.store.scope(), cfg!(target_os = "macos"), cfg!(windows)).into_iter();
+    let entries = setting_entries(app.state.store.scope(), cfg!(target_os = "macos"), server_on_windows()).into_iter();
     Some(entries.filter(|entry| !NOT_HERE.contains(&entry.row) && matches_all(&format!("{} {} {}", entry.label, entry.section_label, entry.words), query)).collect())
 }
 
@@ -452,7 +452,7 @@ fn section_body(page: &mut Page, section: SettingsSection, cx: &mut Cx<Snowkite>
         if !ids.iter().any(|id| row_shown(scope, id)) {
             continue;
         }
-        let drawn: Vec<El> = ids.iter().filter_map(|id| rows::one(page, id, cx)).collect();
+        let drawn: Vec<El> = ids.iter().filter(|id| **id != "terminal" || server_on_windows()).filter_map(|id| rows::one(page, id, cx)).collect();
         let around = around(page, id);
         body.push(look::group_with(id, Some(group_name(section, id)), around, look::rows(drawn, page.theme), page.theme));
     }

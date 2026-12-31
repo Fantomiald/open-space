@@ -15,9 +15,10 @@ use shared::types::{FileAction, FileEntry, Num, SessionFile, Unreadable};
 
 use super::journal::version_of;
 use super::trash::move_to_trash;
-use crate::base::{order, text};
+use crate::base::{order, peer, text};
 use crate::files::guard::paths::{is_within, resolve_inside};
 use crate::i18n::st;
+use crate::terminal::desktop;
 
 /// The largest file the explorer opens to edit (bytes).
 pub const MAX_SESSION_FILE: usize = 2_000_000;
@@ -188,6 +189,11 @@ pub(super) fn reveal_command(file: &Path) -> (&'static str, Vec<OsString>) {
 /// Shows a file (see `reveal_command`). Nothing is waited for: a program that fails says so itself.
 pub fn reveal_file(root: &Path, relative: &str, closed: &Closed) -> Result<(), String> {
     let file = file_at(root, relative, closed).ok_or_else(|| (st().files.missing)(relative))?;
+    if peer::in_wsl() {
+        let folder = file.parent().unwrap_or(&file).to_string_lossy().into_owned();
+        desktop::open_in_windows("/select,", &file.to_string_lossy(), &folder);
+        return Ok(());
+    }
     let (program, args) = reveal_command(&file);
     let _ = tokio::process::Command::new(program).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
     Ok(())

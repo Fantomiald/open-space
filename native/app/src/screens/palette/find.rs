@@ -9,7 +9,7 @@ use snowkite_core::state::list::search::{Action, Filter, Group, Pipeline, Search
 use snowkite_core::state::list::settings_index::setting_entries;
 use snowkite_core::state::store::Store;
 use snowkite_core::state::thread::commands::{find_commands, with_own_commands};
-use snowkite_core::words::t;
+use snowkite_core::words::{server_on_windows, t};
 
 use super::keys::keys_of;
 use crate::Snowkite;
@@ -142,7 +142,7 @@ impl Findings<'_> {
 pub fn with<R>(app: &Snowkite, read: impl FnOnce(&Findings) -> R) -> R {
     let (store, query, filter) = (&app.state.store, app.palette.query.text.as_str(), app.palette.filter);
     let (commands, actions) = (commands(app), actions(app));
-    let settings = setting_entries(store.scope(), cfg!(target_os = "macos"), cfg!(windows));
+    let settings = setting_entries(store.scope(), cfg!(target_os = "macos"), server_on_windows());
     let pipeline = |team: &Team| Pipeline { id: team.id.clone(), name: team.input.name.clone(), agents: team.input.members.len() };
     let launch = can(store, "launchTeam", None);
     let pipelines: Vec<Pipeline> = app.state.teams.pipelines().teams.iter().filter(|_| launch).map(pipeline).collect();

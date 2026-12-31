@@ -16,6 +16,24 @@ mod words;
 
 pub use words::*;
 
+/// Read by the texts of fr.rs and en.rs.
+const WINDOWS: bool = cfg!(windows);
+
+/// The same texts for a server in WSL.
+#[cfg(windows)]
+#[allow(clippy::duplicate_mod)]
+#[path = "."]
+mod in_wsl {
+    use super::*;
+
+    const WINDOWS: bool = false;
+
+    #[path = "en.rs"]
+    pub mod en;
+    #[path = "fr.rs"]
+    pub mod fr;
+}
+
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Whether English is shown.
@@ -55,8 +73,24 @@ pub fn locale() -> &'static str {
     if language() == "fr" { "fr-FR" } else { "en-US" }
 }
 
+/// To be called before the window opens.
+pub fn server_is_in_wsl() {
+    IN_WSL.store(true, Ordering::Relaxed);
+}
+
+static IN_WSL: AtomicBool = AtomicBool::new(false);
+
+/// Not `cfg!(windows)`: the window may be there and its server in WSL.
+pub fn server_on_windows() -> bool {
+    cfg!(windows) && !IN_WSL.load(Ordering::Relaxed)
+}
+
 /// The texts in the language shown.
 pub fn t() -> &'static Dictionary {
+    #[cfg(windows)]
+    if !server_on_windows() {
+        return if language() == "fr" { &in_wsl::fr::FR } else { &in_wsl::en::EN };
+    }
     if language() == "fr" { &fr::FR } else { &en::EN }
 }
 
@@ -145,6 +179,15 @@ mod tests {
     fn french_until_a_language_is_followed() {
         assert_eq!((language(), locale()), ("fr", "fr-FR"));
         assert_eq!(t().common.copied, "Copié");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn with_a_server_in_wsl_the_folders_are_written_as_on_linux() {
+        for (windows, wsl) in [(&en::EN, &in_wsl::en::EN), (&fr::FR, &in_wsl::fr::FR)] {
+            assert!(windows.settings.folders.other_placeholder.starts_with("C:"));
+            assert!(wsl.settings.folders.other_placeholder.starts_with('/'));
+        }
     }
 
     #[test]

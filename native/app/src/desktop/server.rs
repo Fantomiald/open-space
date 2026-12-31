@@ -6,6 +6,11 @@
 //! as Windows has no SIGTERM, and a stdin that closes stops it too, so that none stays behind an app that was killed.
 //! What the server prints goes to `server.log` in the data folder. A message may hold a key: none is ever printed.
 
+#[cfg(windows)]
+#[allow(dead_code)]
+#[path = "../../../../server/common/src/base/peer.rs"]
+mod peer;
+
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
@@ -23,11 +28,12 @@ use futures::channel::mpsc::UnboundedReceiver;
 use rune::{Cx, El, Tx, Waker, col, text};
 use serde_json::{Value, json};
 use snowkite_core::net::link::{self, Link, News, Outbox, Trouble};
+use snowkite_core::rules::app_preferences::AppPreferences;
 use snowkite_core::words;
 
 use crate::desktop::{awake, keys, notify, signature, update};
 use crate::kit::{Button, Dialog, Tone};
-use crate::theme::sizes as type_;
+use crate::theme::{Theme, sizes as type_};
 use crate::{Place, Snowkite};
 
 /// A server that stops sooner than this after it started is broken: it is not started again.
@@ -38,6 +44,8 @@ const PATIENCE: Duration = Duration::from_secs(60);
 const GRACE: Duration = Duration::from_secs(15);
 /// How long a joined server is watched. One that was closing is gone by then: its own shutdown gives up after 10 s.
 const CLOSING: Duration = Duration::from_secs(15);
+/// How long Windows has to reach a server that listens in WSL.
+const REACHED: Duration = Duration::from_secs(10);
 /// How long the login shell has to say its PATH.
 const SHELL_PATIENCE: Duration = Duration::from_secs(5);
 /// The port of the server, when `PORT` names none (server/common/src/base/config.rs).
@@ -52,10 +60,13 @@ pub struct Server {
     watch: Option<Arc<Watch>>,
     /// the cover is shown
     broken: bool,
+    installing: bool,
     /// the word that a server was given no key is shown
     refused: bool,
     /// the last word of the updater passed on
     told: Option<Value>,
+    /// the settings of a server in WSL kept on this side
+    kept: Option<Value>,
 }
 
 /// What `connect` gives the window.
@@ -79,6 +90,9 @@ pub fn connect() -> Result<Connected, String> {
             Ok(Connected { server: Server::default(), outbox, news, link: Some(link) })
         }
         How::Run(plan) => {
+            if plan.wsl.is_some() {
+                words::server_is_in_wsl();
+            }
             let (watch, give) = Watch::start(*plan);
             let (outbox, news) = link::start_when(give);
             let watch = RUNNING.get_or_init(|| watch).clone();
@@ -114,10 +128,38 @@ impl Server {
         self.watch.as_ref().map(|watch| watch.log.with_file_name("settings.json"))
     }
 
+    /// A folder picked on this computer, as the server names it.
+    pub fn folder(&self, picked: PathBuf) -> PathBuf {
+        self.watch.as_ref().and_then(|watch| watch.folder(picked.to_str()?)).map_or(picked, PathBuf::from)
+    }
+
     /// The link of the server started or joined, once it listens.
     pub fn link(&self) -> Option<Link> {
         self.watch.as_ref().and_then(|watch| watch.said().link.clone())
     }
+}
+
+pub fn folder_there(typed: &str) -> String {
+    RUNNING.get().and_then(|watch| watch.folder(typed)).unwrap_or_else(|| typed.to_owned())
+}
+
+fn cover(key: &'static str, title: &str, details: &str, theme: &Theme) -> El {
+    let colors = &theme.colors;
+    crate::keys::modal_drawn();
+    col()
+        .key(key)
+        .role("alertdialog")
+        .label(format!("{title}. {details}"))
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .modal_trap()
+        .fill(colors.floor)
+        .px(48.0)
+        .py(48.0)
+        .gap(12.0)
+        .child(text(title).font(type_::TITLE).color(colors.text))
+        .child(text(details).font(type_::BODY).color(colors.text).wrap())
 }
 
 impl Place for Server {
@@ -125,7 +167,6 @@ impl Place for Server {
         let watch = app.server.watch.as_ref()?;
         let french = words::language() == "fr";
         let theme = &app.look.theme;
-        let colors = &theme.colors;
         if app.server.broken {
             let (title, details) = if french { ("Snowkite n’a pas pu démarrer", "Le détail est dans") } else { ("Snowkite could not start", "The details are in") };
             let details = match watch.said().stranger {
@@ -139,23 +180,15 @@ impl Place for Server {
                 ),
                 None => format!("{details} {}", watch.log.display()),
             };
-            crate::keys::modal_drawn();
-            return Some(
-                col()
-                    .key("server-broken")
-                    .role("alertdialog")
-                    .label(format!("{title}. {details}"))
-                    .absolute(0.0, 0.0)
-                    .w_full()
-                    .h_full()
-                    .modal_trap()
-                    .fill(colors.floor)
-                    .px(48.0)
-                    .py(48.0)
-                    .gap(12.0)
-                    .child(text(title).font(type_::TITLE).color(colors.text))
-                    .child(text(details).font(type_::BODY).color(colors.text).wrap()),
-            );
+            return Some(cover("server-broken", title, &details, theme));
+        }
+        if app.server.installing {
+            let (title, details) = if french {
+                ("Installation du serveur dans WSL", "Snowkite télécharge le serveur de sa version. Cela n’arrive qu’au premier lancement et après une mise à jour.")
+            } else {
+                ("Installing the server in WSL", "Snowkite is downloading the server of its version. This only happens at the first launch and after an update.")
+            };
+            return Some(cover("server-installing", title, details, theme));
         }
         if !app.server.refused {
             return None;
@@ -175,7 +208,7 @@ impl Place for Server {
         };
         let dismiss = |app: &mut Snowkite, _: &mut Tx| app.server.refused = false;
         let ok = Button::new("keys-refused-ok", ok).tone(Tone::Primary).on_press(dismiss).build(theme).autofocus();
-        let detail = text(detail).font(type_::BODY).color(colors.text).wrap();
+        let detail = text(detail).font(type_::BODY).color(theme.colors.text).wrap();
         Some(Dialog::new("keys-refused", title).child(detail).actions([ok]).on_close(dismiss).build(theme, cx.window_size()))
     }
 
@@ -184,9 +217,9 @@ impl Place for Server {
         if let Some(waker) = &app.waker {
             let _ = watch.waker.set(waker.clone());
         }
-        let (asks, broken) = {
+        let (asks, broken, installing) = {
             let mut said = watch.said();
-            (std::mem::take(&mut said.asks), said.broken)
+            (std::mem::take(&mut said.asks), said.broken, said.installing)
         };
         let refused = app.server.refused;
         for ask in asks {
@@ -199,6 +232,16 @@ impl Place for Server {
                 Ask::Refused => app.server.refused = true,
             }
         }
+        if watch.said().wsl.is_some()
+            && let Some(preferences) = app.state.store.preferences()
+        {
+            let AppPreferences { auto_update, confirm_quit, .. } = AppPreferences::of(preferences);
+            let kept = Some(json!({ "autoUpdate": auto_update, "confirmQuit": confirm_quit }));
+            // read at the next launch, before that server answers
+            if app.server.kept != kept && std::fs::write(watch.log.with_file_name("settings.json"), kept.as_ref().map(Value::to_string).unwrap_or_default()).is_ok() {
+                app.server.kept = kept;
+            }
+        }
         // whoever looked, this window or a page: the server's pages say the same
         let told = update::told(app);
         if told != app.server.told {
@@ -207,7 +250,8 @@ impl Place for Server {
             }
             app.server.told = told;
         }
-        std::mem::replace(&mut app.server.broken, broken) != broken || app.server.refused != refused
+        let turned = std::mem::replace(&mut app.server.installing, installing) != installing;
+        std::mem::replace(&mut app.server.broken, broken) != broken || turned || app.server.refused != refused
     }
 }
 
@@ -231,6 +275,35 @@ const NO_KEYS: Cipher = Cipher { seal: |_| None, open: |_| None, storage: || Non
 
 /// Asks the server to stop: Windows has no SIGTERM.
 const SHUTDOWN: &str = r#"{"t":"shutdown"}"#;
+
+/// Names the WSL distribution the server runs in. Unset: on Windows itself.
+const WSL: &str = "SNOWKITE_WSL";
+
+/// Where docs/guide/server.md installs it: for a build that has no version.
+const SERVER_IN_WSL: &str = "~/snowkite/current/snowkite-server";
+
+const PLACES: &str = r#"echo
+data=${OFFICE_DIR:-~/.open-space}; case $data in "~"*) data=$HOME${data#"~"};; esac
+own=~/.local/share/snowkite
+case $(uname -m) in aarch64) chip=arm64;; *) chip=x64;; esac
+name=snowkite-server-$version-linux-$chip
+"#;
+
+/// Only what the app put there is ever removed. In parentheses: `exit` in a login shell runs `.bash_logout`, whose failure counts.
+const INSTALL: &str = r#"(set -eo pipefail
+[ ! -x "$own/$name/snowkite-server" ] || exit 0
+mkdir -p "$own"; rm -rf "$own"/part.*; part=$(mktemp -d "$own/part.XXXXXX"); trap 'rm -rf "$part"' EXIT
+curl -q -fsSL --proto =https --proto-redir =https --connect-timeout 30 --speed-limit 1 --speed-time 60 "$releases/download/v$version/$name.tar.gz" | tar -xzf - -C "$part" || {
+    ls "$own"/snowkite-server-*/snowkite-server > /dev/null; echo kept; exit 0
+}
+rm -rf "$own"/snowkite-server-*; mv "$part/$name" "$own/$name")"#;
+
+/// The PATH is the user's own shell's, for nvm; `setsid`, as an interactive shell stops when not in front of its terminal.
+const RUN: &str = r#"said=$(mktemp)
+setsid -w timeout -k 1 5 "${SHELL:-/bin/bash}" -ilc 'printf "\n__OPEN_SPACE_PATH__%s\n" "$PATH"' < /dev/null > "$said" 2> /dev/null
+path=$(sed -n '/^__OPEN_SPACE_PATH__/{s///p;q}' "$said"); rm -f "$said"
+export PATH="${path:-$PATH}" OPEN_SPACE_APP=stdio OPEN_SPACE_VAULT="$data/keys-vault.json"
+exec "$server""#;
 
 /// The server's program, beside the app's.
 const SERVER: &str = if cfg!(windows) { "snowkite-server.exe" } else { "snowkite-server" };
@@ -266,6 +339,16 @@ struct Plan {
     take: awake::Take,
     /// an app opened from the Dock gets a bare PATH: the login shell is asked for its own
     login_path: bool,
+    link: fn(&str) -> Result<Link, String>,
+    /// the server runs inside WSL: `program` and `args` then run a script there
+    wsl: Option<Wsl>,
+}
+
+#[derive(Clone)]
+struct Wsl {
+    distribution: String,
+    /// none in a build of the sources, which installs nothing
+    version: Option<&'static str>,
 }
 
 enum How {
@@ -301,6 +384,8 @@ fn how(var: impl Fn(&str) -> Option<OsString>, exe: &Path, home: &Path) -> Resul
         login_path: own && cfg!(target_os = "macos"),
         // a debug build is run from the sources and signs no bundle
         sealed: exe.ancestors().nth(3).filter(|_| cfg!(target_os = "macos") && own && !cfg!(debug_assertions)).map(Path::to_owned),
+        link: Link::own,
+        wsl: None,
     };
     // a server of the repository, to try the app's way of running it: never on the everyday data
     if let Some(entry) = var("SNOWKITE_SERVER") {
@@ -309,6 +394,10 @@ fn how(var: impl Fn(&str) -> Option<OsString>, exe: &Path, home: &Path) -> Resul
         }
         let program = std::path::absolute(entry).map_err(|why| why.to_string())?;
         return Ok(How::Run(Box::new(plan(program, data.join("keys-vault.json"), false))));
+    }
+    if let Some(distribution) = var(WSL).filter(|_| cfg!(windows)) {
+        let system = var("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
+        return Ok(How::Run(Box::new(in_wsl(plan(system.join(r"System32\wsl.exe"), PathBuf::new(), false), distribution))));
     }
     let beside = if cfg!(target_os = "macos") { exe.ancestors().nth(2).map(|contents| contents.join("Resources")) } else { exe.parent().map(|folder| folder.join("resources")) };
     let Some(program) = beside.map(|resources| resources.join(SERVER)).filter(|program| program.is_file()) else { return Ok(How::Pair) };
@@ -321,6 +410,42 @@ fn how(var: impl Fn(&str) -> Option<OsString>, exe: &Path, home: &Path) -> Resul
         var("XDG_CONFIG_HOME").map_or_else(|| home.join(".config"), PathBuf::from)
     };
     Ok(How::Run(Box::new(plan(program, app_data.join("open-space/keys-vault.json"), true))))
+}
+
+/// The vault is a file of WSL; what seals it is the Windows account, as for a server of Windows.
+fn in_wsl(plan: Plan, distribution: OsString) -> Plan {
+    let args = ["--cd", "~", "--exec", "/bin/bash", "-lc"].map(OsString::from);
+    Plan {
+        wsl: Some(Wsl { distribution: distribution.to_string_lossy().into_owned(), version: option_env!("SNOWKITE_VERSION") }),
+        cipher: Cipher { seal: keys::seal, open: keys::open, storage: keys::storage },
+        args: ["-d".into(), distribution].into_iter().chain(args).collect(),
+        data: plan.home.join(".open-space").join("wsl"),
+        // wsl.exe writes its own errors in UTF-16 otherwise
+        env: vec![("WSL_UTF8", "1".into())],
+        link: |link| Link::relayed(link, holder),
+        ..plan
+    }
+}
+
+/// `\\wsl.localhost\Ubuntu\home\ada` is `/home/ada` there, and `C:\code` is `/mnt/c/code`, `mounts` being `/mnt`.
+fn folder_in_wsl(picked: &str, distribution: &str, mounts: &str) -> Option<String> {
+    let picked = picked.replace('\\', "/");
+    if let Some(share) = ["//wsl.localhost/", "//wsl$/"].iter().find_map(|start| picked.strip_prefix(start)) {
+        let (name, folder) = share.split_once('/').unwrap_or((share, ""));
+        return name.eq_ignore_ascii_case(distribution).then(|| format!("/{folder}"));
+    }
+    let (drive, folder) = picked.split_once(":/").filter(|(drive, _)| drive.len() == 1)?;
+    Some(format!("{mounts}/{}/{folder}", drive.to_ascii_lowercase()))
+}
+
+#[cfg(windows)]
+fn holder(theirs: SocketAddr, own: SocketAddr) -> Option<bool> {
+    peer::holder(theirs, own)
+}
+
+#[cfg(not(windows))]
+fn holder(_: SocketAddr, _: SocketAddr) -> Option<bool> {
+    Some(false)
 }
 
 /// The PATH of the user's login shell, where claude, git and the MCP servers are found.
@@ -344,27 +469,46 @@ fn login_path() -> Option<String> {
 
 impl Plan {
     fn command(&self, path: Option<&str>) -> Command {
-        let mut command = Command::new(&self.program);
-        command.args(&self.args);
-        if !self.inherit {
-            command.env_clear();
-        }
         let storage = (self.cipher.storage)();
-        command.envs(self.env.iter().map(|(name, value)| (name, value)));
+        let mut command = self.wsl.as_ref().map_or_else(|| self.program(), |wsl| self.script(wsl, &self.server_in(wsl, storage)));
         command.env("OPEN_SPACE_APP", "stdio");
         command.env("OPEN_SPACE_VAULT", storage.map_or_else(Default::default, |_| self.vault.as_os_str()));
         command.env("OPEN_SPACE_VAULT_STORAGE", storage.unwrap_or_default());
         if let Some(path) = path {
             command.env("PATH", path);
         }
+        command.stdin(Stdio::piped());
+        command
+    }
+
+    fn program(&self) -> Command {
+        let mut command = Command::new(&self.program);
+        command.args(&self.args);
+        if !self.inherit {
+            command.env_clear();
+        }
+        command.envs(self.env.iter().map(|(name, value)| (name, value)));
         if self.home.is_dir() {
             command.current_dir(&self.home);
         }
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000); // no console window
         let log = open_log(&self.data).map_or_else(|_| Stdio::null(), Stdio::from);
-        command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(log);
+        command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(log);
         command
+    }
+
+    fn script(&self, wsl: &Wsl, script: &str) -> Command {
+        let mut command = self.program();
+        let script = format!("version={}\n{PLACES}{script}", wsl.version.unwrap_or_default());
+        // in base64: wsl.exe reads the quotes and the backslashes of its line in its own way
+        command.arg(format!(". <(echo {} | base64 -d)", BASE64.encode(script)));
+        command
+    }
+
+    fn server_in(&self, wsl: &Wsl, storage: Option<&str>) -> String {
+        let server = if wsl.version.is_some() { r#"$(ls "$own"/snowkite-server-*/snowkite-server | tail -n 1)"# } else { SERVER_IN_WSL };
+        format!("server={server}\nexport PORT={} OPEN_SPACE_VAULT_STORAGE={}\n{RUN}", self.port, storage.unwrap_or_default())
     }
 }
 
@@ -403,6 +547,7 @@ struct Said {
     link: Option<Link>,
     /// it cannot start, or takes so long that it is said
     broken: bool,
+    installing: bool,
     stranger: Option<u16>,
     asks: Vec<Ask>,
     /// the refusal of the keys was said to the user
@@ -415,6 +560,9 @@ struct Said {
     update: Option<String>,
     /// the server this app started, while it runs
     pid: Option<u32>,
+    wsl: Option<String>,
+    /// where that one has the disks of Windows, when not in /mnt
+    mounts: Option<String>,
 }
 
 /// The thread that runs the server, and what it was said.
@@ -440,6 +588,7 @@ impl Watch {
     /// Joins or starts the server on a thread of its own; its link comes on the channel.
     fn start(plan: Plan) -> (Arc<Self>, Receiver<Link>) {
         let watch = Self::new(plan.data.join("server.log"));
+        watch.said().wsl = plan.wsl.as_ref().map(|wsl| wsl.distribution.clone());
         let (give, link) = channel();
         let running = watch.clone();
         let thread = std::thread::spawn(move || {
@@ -453,6 +602,10 @@ impl Watch {
     }
 
     fn run(self: &Arc<Self>, plan: &Plan, give: &Sender<Link>) -> Result<(), String> {
+        if let Some(wsl) = &plan.wsl {
+            let drive = self.answer(plan, wsl, r"wslpath -u 'C:\'");
+            self.said().mounts = drive.and_then(|drive| drive.trim_end_matches('/').strip_suffix("/c").map(str::to_owned));
+        }
         if answers(plan.port) {
             let joined = self.join(plan, give).inspect_err(|_| self.change(|said| said.stranger = Some(plan.port)))?;
             // not ours to stop; but one that was closing leaves the port, and the window then has nobody
@@ -460,6 +613,18 @@ impl Watch {
                 return Ok(());
             }
             self.note("the server that was on the port has gone: one is started");
+        }
+        if let Some((wsl, version)) = plan.wsl.as_ref().and_then(|wsl| Some((wsl, wsl.version?))) {
+            let install = format!("releases={}\n{INSTALL}", update::RELEASES);
+            self.change(|said| said.installing = true);
+            let installed = self.answer(plan, wsl, &install);
+            self.change(|said| said.installing = false);
+            if installed.as_deref() == Some("kept") {
+                self.note(&format!("the server {version} could not be downloaded in WSL: the one before runs until the next launch"));
+            }
+            if installed.is_none() && !self.stopping.load(Ordering::SeqCst) {
+                return Err(format!("the server {version} could not be installed in WSL: {WSL} must name a distribution of `wsl -l`, with curl and access to GitHub"));
+            }
         }
         let path = if plan.login_path { login_path() } else { None };
         // held on this thread, which lasts as long as the servers it watches
@@ -476,14 +641,14 @@ impl Watch {
             self.change(|said| said.pid = Some(pid));
             let ready = Arc::new(AtomicBool::new(false));
             if let Some(stdout) = child.stdout.take() {
-                let (watch, give, ready, cipher) = (self.clone(), give.clone(), ready.clone(), plan.cipher);
+                let (watch, give, ready, run) = (self.clone(), give.clone(), ready.clone(), plan.clone());
                 let sealed = plan.sealed.clone().map(|bundle| (bundle, plan.program.clone()));
                 std::thread::spawn(move || {
                     // looked at once for each server, the first time it asks for a value
                     let mut vouched = None;
                     let mut may = || *vouched.get_or_insert_with(|| watch.vouches(sealed.as_ref(), pid));
                     for line in BufReader::new(stdout).split(b'\n').map_while(Result::ok) {
-                        watch.hear(pid, &line, cipher, &mut may, &give, &ready);
+                        watch.hear(pid, &line, &run, &mut may, &give, &ready);
                     }
                 });
             }
@@ -497,6 +662,9 @@ impl Watch {
             }
             let status = status.map_or_else(|why| why.to_string(), |status| status.to_string());
             if started.elapsed() < plan.steady {
+                if plan.wsl.as_ref().is_some_and(|wsl| wsl.version.is_none()) {
+                    self.note(&format!("in WSL, {WSL} must name a distribution of `wsl -l`, with the server at {SERVER_IN_WSL}"));
+                }
                 return Err(format!("the server stopped as soon as it started ({status}): it is not started again"));
             }
             // the window connects again by itself
@@ -505,9 +673,41 @@ impl Watch {
         Ok(())
     }
 
+    /// What a script says in WSL on its last line; none when it fails, or once the app stops.
+    fn answer(&self, plan: &Plan, wsl: &Wsl, script: &str) -> Option<String> {
+        let mut child = plan.script(wsl, script).spawn().ok()?;
+        let mut out = child.stdout.take()?;
+        let reading = std::thread::spawn(move || {
+            let mut all = String::new();
+            out.read_to_string(&mut all).map(|_| all)
+        });
+        let status = loop {
+            if self.stopping.load(Ordering::SeqCst) {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+            match child.try_wait().ok()? {
+                Some(status) => break status,
+                None => std::thread::sleep(Duration::from_millis(20)),
+            }
+        };
+        let all = reading.join().ok()?.ok().filter(|_| status.success())?;
+        Some(all.trim_end().lines().last().unwrap_or_default().trim().to_owned())
+    }
+
+    /// A folder of this computer as the server in WSL names it; none for one it names as it is.
+    fn folder(&self, folder: &str) -> Option<String> {
+        let said = self.said();
+        folder_in_wsl(folder, said.wsl.as_deref()?, said.mounts.as_deref().unwrap_or("/mnt"))
+    }
+
     fn join(&self, plan: &Plan, give: &Sender<Link>) -> Result<bool, String> {
-        let read = |name: &str| std::fs::read_to_string(plan.data.join(name)).map(|text| text.trim().to_owned());
-        let own = |secret: &str| Link::own(&format!("http://127.0.0.1:{}/pair?secret={secret}", plan.port));
+        let read = |name: &str| match &plan.wsl {
+            Some(wsl) => self.answer(plan, wsl, &format!(r#"cat "$data/{name}""#)).ok_or_else(|| std::io::ErrorKind::NotFound.into()),
+            None => std::fs::read_to_string(plan.data.join(name)).map(|text| text.trim().to_owned()),
+        };
+        let own = |secret: &str| (plan.link)(&format!("http://127.0.0.1:{}/pair?secret={secret}", plan.port));
         let unreadable = |why: std::io::Error| format!("port {} is taken, and the secret of a Snowkite there cannot be read: {why}", plan.port);
         let sealed = || read("secret.sealed").ok().and_then(|text| BASE64.decode(text).ok()).and_then(|bytes| (plan.cipher.open)(&bytes));
         let in_file = read("secret").map_err(unreadable).and_then(|secret| own(&secret));
@@ -534,11 +734,26 @@ impl Watch {
                 return Ok(false);
             }
             if Instant::now() > until {
+                if plan.wsl.is_some() {
+                    self.note("in WSL, a server older than this app cannot prove itself: update the one that runs there, or stop it and the app starts its own");
+                }
                 let what = if stranger { "did not prove it is this user's Snowkite" } else { "does not answer" };
                 return Err(format!("the program on port {} {what}: the secret was not sent to it", plan.port));
             }
             std::thread::sleep(Duration::from_millis(200));
         }
+    }
+
+    /// The relay of WSL opens the port of Windows a moment after the server listens.
+    fn reached(&self, port: u16) -> bool {
+        let until = Instant::now() + REACHED;
+        while Instant::now() < until && !self.stopping.load(Ordering::SeqCst) {
+            if answers(port) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        self.stopping.load(Ordering::SeqCst)
     }
 
     /// Watches the port for `long`: true once nothing answers there, unless a stop was asked.
@@ -576,15 +791,19 @@ impl Watch {
     }
 
     /// One line of the server's stdout. What is not a message is left alone, its words never printed.
-    fn hear(&self, pid: u32, line: &[u8], cipher: Cipher, may: &mut impl FnMut() -> bool, give: &Sender<Link>, ready: &AtomicBool) {
+    fn hear(&self, pid: u32, line: &[u8], plan: &Plan, may: &mut impl FnMut() -> bool, give: &Sender<Link>, ready: &AtomicBool) {
         let Ok(message) = serde_json::from_slice::<Value>(line) else { return };
         let words = |name: &str| message[name].as_str().unwrap_or_default().to_owned();
         match message["t"].as_str() {
             Some("ready") => {
-                let Ok(link) = Link::own(&words("link")) else { return };
+                let Ok(link) = (plan.link)(&words("link")) else { return };
                 ready.store(true, Ordering::SeqCst);
                 self.change(|said| (said.link, said.broken) = (Some(link.clone()), false));
                 let _ = give.send(link);
+                if plan.wsl.is_some() && !self.reached(plan.port) {
+                    self.note("Windows does not reach the server in WSL on localhost: in .wslconfig, localhostForwarding must not be false");
+                    self.change(|said| said.broken = true);
+                }
                 let update = self.said().update.clone();
                 if let Some(update) = update {
                     self.write(pid, &update);
@@ -606,12 +825,12 @@ impl Watch {
             Some("restart") => self.change(|said| said.asks.push(Ask::Restart)),
             Some("check") => self.change(|said| said.asks.push(Ask::Check)),
             Some("seal") => {
-                let sealed = message["text"].as_str().and_then(|clear| (cipher.seal)(clear)).map(|bytes| BASE64.encode(bytes));
+                let sealed = message["text"].as_str().and_then(|clear| (plan.cipher.seal)(clear)).map(|bytes| BASE64.encode(bytes));
                 self.write(pid, &json!({ "t": "sealed", "id": message["id"], "sealed": sealed }).to_string());
             }
             Some("open") => {
                 let may = may();
-                let open = |sealed: &Value| BASE64.decode(sealed.as_str()?).ok().filter(|_| may).and_then(|bytes| (cipher.open)(&bytes));
+                let open = |sealed: &Value| BASE64.decode(sealed.as_str()?).ok().filter(|_| may).and_then(|bytes| (plan.cipher.open)(&bytes));
                 let texts: Vec<Option<String>> = message["sealed"].as_array().into_iter().flatten().map(open).collect();
                 self.write(pid, &json!({ "t": "opened", "id": message["id"], "texts": texts }).to_string());
             }
@@ -835,6 +1054,8 @@ mod tests {
             take: || None,
             login_path: false,
             sealed: None,
+            link: Link::own,
+            wsl: None,
         }
     }
 
@@ -1447,6 +1668,189 @@ mod tests {
         assert_eq!((plan.port, plan.data.clone()), (4848, home.join(".open-space")));
         assert_eq!(plan.program, resources.join(SERVER));
         assert!(plan.vault.ends_with("open-space/keys-vault.json"), "{:?}", plan.vault);
+    }
+
+    #[test]
+    fn in_wsl_the_server_is_started_by_a_login_shell_of_the_distribution() {
+        let folder = Folder::new("wsl");
+        let plan = in_wsl(plan(&folder), "Ubuntu-24.04".into());
+        assert_eq!(plan.args, ["-d", "Ubuntu-24.04", "--cd", "~", "--exec", "/bin/bash", "-lc"].map(OsString::from));
+        assert_eq!(plan.data, folder.0.join("home/.open-space/wsl"), "apart from the server of Windows");
+    }
+
+    #[test]
+    fn the_settings_of_a_server_in_wsl_are_kept_for_the_next_launch() {
+        let folder = Folder::new("wsl-settings");
+        let mut window = Window::new(nowhere().0);
+        let watch = Watch::new(folder.0.join("office/server.log"));
+        watch.said().wsl = Some("Ubuntu".into());
+        window.rt.update(move |app, _| app.server.watch = Some(watch));
+        window.hears(&json!({ "t": "preferences", "preferences": { "autoUpdate": false } }));
+        window.frame();
+        let kept = read_settings(&folder.0.join("office/settings.json"));
+        assert_eq!((&kept["autoUpdate"], &kept["confirmQuit"]), (&json!(false), &json!(true)));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_relay_of_this_account_is_known() {
+        let relay = TcpListener::bind("127.0.0.1:0").unwrap();
+        let ours = TcpStream::connect(relay.local_addr().unwrap()).unwrap();
+        let _theirs = relay.accept().unwrap();
+        assert_eq!(holder(ours.peer_addr().unwrap(), ours.local_addr().unwrap()), Some(true));
+        assert_eq!(holder("127.0.0.1:1".parse().unwrap(), ours.local_addr().unwrap()), None, "no program of Windows");
+    }
+
+    #[test]
+    fn a_folder_picked_on_windows_is_named_as_in_wsl() {
+        for (picked, there) in [
+            (r"\\wsl.localhost\Ubuntu\home\ada\code", Some("/home/ada/code")),
+            (r"\\wsl$\Ubuntu\", Some("/")),
+            (r"\\wsl.localhost\Ubuntu", Some("/")),
+            (r"C:\Users\ada", Some("/mnt/c/Users/ada")),
+            (r"\\server\share", None),
+            (r"\\wsl.localhost\Debian\home\ada", None),
+        ] {
+            assert_eq!(folder_in_wsl(picked, "ubuntu", "/mnt").as_deref(), there, "{picked}");
+        }
+        assert_eq!(folder_in_wsl(r"D:\code", "ubuntu", "").as_deref(), Some("/d/code"), "disks kept at the root");
+        for typed in ["~/code", "/home/ada", "notes"] {
+            assert_eq!(folder_in_wsl(typed, "ubuntu", "/mnt"), None);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_server_missing_from_wsl_says_what_to_look_at() {
+        let folder = Folder::new("wsl-missing");
+        let (watch, _give) = Watch::start(there(&folder, None));
+        until("the word that it is broken", || watch.broken().then_some(()));
+        assert!(log_there(&folder).contains("SNOWKITE_WSL must name a distribution"), "{}", log_there(&folder));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_stranger_on_the_port_of_wsl_is_never_given_the_secret() {
+        let folder = Folder::new("wsl-taken");
+        std::fs::write(folder.0.join("office/secret"), MADE_UP_SECRET).unwrap();
+        let taken = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = taken.local_addr().unwrap().port();
+        let heard = stranger(taken, PAIRS_ANYONE);
+        let (watch, _give) = Watch::start(Plan { port, closing: Duration::from_millis(300), ..there(&folder, None) });
+        until("the word on the port", || watch.broken().then_some(()));
+        assert!(!heard.lock().unwrap().contains(MADE_UP_SECRET));
+        assert!(log_there(&folder).contains("older than this app"), "{}", log_there(&folder));
+        let said = watch.said();
+        assert_eq!((said.stranger, said.pid), (Some(port), None));
+    }
+
+    #[cfg(target_os = "linux")]
+    fn log_there(folder: &Folder) -> String {
+        std::fs::read_to_string(folder.0.join("this-side/server.log")).unwrap_or_default()
+    }
+
+    /// The scripts of WSL, run by the bash of this computer.
+    #[cfg(target_os = "linux")]
+    fn there(folder: &Folder, version: Option<&'static str>) -> Plan {
+        let plan = plan(folder);
+        let mut env = plan.env.clone();
+        env.push(("HOME", plan.home.clone().into()));
+        // a login shell resets PATH; the .bash_logout of Ubuntu fails without a terminal
+        let path = std::env::var("PATH").unwrap();
+        std::fs::write(plan.home.join(".bash_profile"), format!("PATH={}:{path}\n", folder.0.join("bin").display())).unwrap();
+        std::fs::write(plan.home.join(".bash_logout"), "exit 1\n").unwrap();
+        Plan {
+            program: "/bin/bash".into(),
+            args: vec!["-lc".into()],
+            // not the server's: its secret is only read through the script
+            data: folder.0.join("this-side"),
+            env,
+            link: |link| Link::relayed(link, |_, _| None),
+            wsl: Some(Wsl { distribution: "Ubuntu".into(), version }),
+            ..plan
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn program(file: &Path, script: &str) {
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, format!("#!/bin/bash\n{script}\n")).unwrap();
+        std::fs::set_permissions(file, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_server_that_runs_in_wsl_is_joined_with_the_secret_read_there_and_left_running() {
+        let folder = Folder::new("wsl-joined");
+        let plan = there(&folder, None);
+        let port = plan.port;
+        let mut by_hand = Owned(Command::new(&*PROGRAM).env_clear().envs(plan.env.clone()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
+        until("the server started by hand", || answers(port).then_some(()));
+        let (watch, give) = Watch::start(plan);
+        let window = Connection::to(give);
+        assert_eq!(watch.pid(), None, "nothing was started");
+        drop(window);
+        watch.stop();
+        assert!(answers(port) && by_hand.0.try_wait().unwrap().is_none());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn in_wsl_the_server_has_the_path_of_the_users_shell_and_a_vault_sealed_from_here() {
+        let folder = Folder::new("wsl-run");
+        program(&folder.0.join("home/snowkite/current/snowkite-server"), &format!(r#"echo "path[$PATH]" >&2; exec "{}""#, PROGRAM.display()));
+        // as nvm does in .bashrc
+        program(&folder.0.join("bin/shell"), r#"echo hello; PATH=/made-up/nvm:$PATH; eval "$2""#);
+        program(&folder.0.join("bin/wslpath"), "echo /disks/c/");
+        let mut plan = there(&folder, None);
+        plan.env.push(("SHELL", folder.0.join("bin/shell").into()));
+        let (watch, give) = Watch::start(plan);
+        let window = Connection::to(give);
+        assert!(log_there(&folder).contains("path[/made-up/nvm:"), "{}", log_there(&folder));
+        assert_eq!(watch.folder(r"C:\code").as_deref(), Some("/disks/c/code"));
+        assert!(folder.0.join("office/secret.sealed").is_file() && !folder.0.join("office/secret").exists());
+        drop(window);
+        watch.stop();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_server_of_the_apps_version_is_installed_in_wsl_once_and_replaces_only_its_own() {
+        let folder = Folder::new("wsl-install");
+        let made = folder.0.join("made");
+        let chip = if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" };
+        let name = format!("snowkite-server-9.9.9-linux-{chip}");
+        program(&made.join(&name).join("snowkite-server"), "true");
+        let own = folder.0.join("home/.local/share/snowkite");
+        program(&own.join("snowkite-server-9.9.8-linux-x64/snowkite-server"), "true");
+        program(&folder.0.join("home/snowkite/current/snowkite-server"), "true");
+        let asked = folder.0.join("asked");
+        let curl = |then: &str| program(&folder.0.join("bin/curl"), &format!(r#"echo "${{@: -1}}" >> "{}"; {then}"#, asked.display()));
+        let plan = there(&folder, Some("9.9.9"));
+        let wsl = plan.wsl.clone().unwrap();
+        let watch = Watch::new(folder.0.join("server.log"));
+        let install = || watch.answer(&plan, &wsl, &format!("releases=https://made.up\n{INSTALL}"));
+
+        curl(&format!(r#"tar -C "{}" -cz {name} | head -c 60; exit 1"#, made.display()));
+        assert_eq!(install().as_deref(), Some("kept"), "a download cut short");
+        assert_eq!(std::fs::read_dir(&own).unwrap().count(), 1, "the one before stays, and nothing half done");
+        curl(&format!(r#"tar -C "{}" -cz {name}"#, made.display()));
+        assert!([install(), install()].iter().all(|said| said.as_deref().is_some_and(|said| said != "kept")));
+        assert_eq!(std::fs::read_dir(&own).unwrap().map(|entry| entry.unwrap().file_name()).collect::<Vec<_>>(), [OsString::from(&name)]);
+        assert_eq!(std::fs::read_to_string(&asked).unwrap(), format!("https://made.up/download/v9.9.9/{name}.tar.gz\n").repeat(2), "asked for once it is there: no");
+        assert!(folder.0.join("home/snowkite/current/snowkite-server").is_file(), "the user's own is left alone");
+
+        std::fs::remove_dir_all(&own).unwrap();
+        curl("exit 22");
+        assert_eq!(install(), None, "nothing to fall back on");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_wsl_distribution_named_by_the_variable_runs_the_server() {
+        let given = |name: &str| (name == WSL).then(|| OsString::from("Ubuntu"));
+        let Ok(How::Run(plan)) = how(given, Path::new(r"C:\nowhere\snowkite-rune.exe"), Path::new(r"C:\Users\ada")) else { panic!("run") };
+        assert!(plan.wsl.as_ref().is_some_and(|wsl| wsl.distribution == "Ubuntu") && plan.program.ends_with(r"System32\wsl.exe"));
     }
 
     #[test]

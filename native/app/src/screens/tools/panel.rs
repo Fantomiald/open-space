@@ -5,6 +5,7 @@ use rune_kit::headless;
 use snowkite_core::protocol::{AccountInfo, ClientMessage, LoginStep, Preferences, ToolKind, ToolProblem, ToolServer, ToolStatus};
 use snowkite_core::rules::js;
 use snowkite_core::rules::tools::{CatalogTool, agent_runner, hidden_on, hide_server};
+use snowkite_core::state::accounts::setup::install_gh;
 use snowkite_core::state::desk::NewSessionDraft;
 use snowkite_core::state::tools::{GithubProblem, ShownTool, in_language, is_github};
 
@@ -21,7 +22,6 @@ use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
 const GITHUB_CLI: &str = "https://cli.github.com";
-const GITHUB_INSTALL: &str = if cfg!(windows) { "winget install --id GitHub.cli" } else { "brew install gh" };
 const GITHUB_SIGN_IN: &str = "gh auth login";
 
 /// A button as wide as the panel.
@@ -179,7 +179,7 @@ fn github(page: &Page) -> Option<El> {
         Some(GithubProblem::SignedOut) => false,
         Some(_) => return None,
     };
-    let command = if missing { GITHUB_INSTALL } else { GITHUB_SIGN_IN };
+    let command = if missing { install_gh() } else { GITHUB_SIGN_IN };
     let step = text(if missing { said.install } else { said.sign_in }).font(sizes::SMALL.lh(sizes::TEXT_XS * 1.5)).color(c.text_muted).wrap().w_full();
     let other = missing.then(|| {
         let body = row().key("panel-other").gap(4.0).items_center().radius(sizes::RADIUS_XS).cursor(Cursor::Pointer);

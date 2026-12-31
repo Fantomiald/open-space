@@ -357,7 +357,7 @@ fn git_and_gh_give_the_command_that_sets_them_right() {
     assert!(said[1].contains(words.checking) && said[2].contains(words.checking), "{said:?}");
     desk.hears(json!({ "t": "setup", "git": null, "agents": {} }));
     github(&mut desk, Value::Null, json!([]));
-    let (git, gh) = if cfg!(windows) { ("winget install Git.Git", "winget install GitHub.cli") } else { ("xcode-select --install", "brew install gh") };
+    let (git, gh) = if cfg!(windows) { ("winget install Git.Git", "winget install --id GitHub.cli") } else { ("xcode-select --install", "brew install gh") };
     let said = tiles(&desk);
     assert!(said[1].contains(git) && said[2].contains(gh), "{said:?}");
     assert!(desk.shows("program-git-copy") && desk.shows("program-gh-copy"));
