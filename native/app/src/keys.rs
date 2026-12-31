@@ -454,6 +454,15 @@ fn project_digit(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
+/// Zooms in on cmd and a typed + (number pad): macOS matches the character typed, and + is not =, so no menu item hears it.
+pub(crate) fn typed_plus(app: &mut Snowkite, event: &KeyEvent) -> bool {
+    let taken = cfg!(target_os = "macos") && event.mods.cmd && !event.mods.ctrl && !event.mods.alt && event.key == Key::Command('+');
+    if taken {
+        app.look.zoom_by(1);
+    }
+    taken
+}
+
 impl Place for Shortcuts {
     fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         let id = app.shortcuts.tag.as_deref()?;
@@ -475,9 +484,7 @@ impl Place for Shortcuts {
                 return true;
             }
         }
-        // macOS matches the character typed, and + is not =: a + with no Shift (number pad) reaches no menu item
-        if cfg!(target_os = "macos") && event.mods.cmd && !event.mods.ctrl && !event.mods.alt && event.key == Key::Command('+') {
-            app.look.zoom_by(1);
+        if typed_plus(app, event) {
             return true;
         }
         let own = app.state.store.preferences().and_then(|preferences| preferences.shortcuts.clone()).unwrap_or_default();
