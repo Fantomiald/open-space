@@ -165,6 +165,8 @@ fn action(id: &str, action: &Action) -> (String, impl Fn(&mut Snowkite, &mut Tx)
     let opens = action.opens;
     (format!("news-action-{id}"), move |app: &mut Snowkite, tx: &mut Tx| {
         close(app, tx);
+        // where it leads is not behind the settings it may have been opened from
+        app.act(tx, |desk| desk.open_settings(false, None, None));
         app.act(tx, opens);
     })
 }

@@ -2800,6 +2800,11 @@ pub static EN: Dictionary = Dictionary {
                     hint: "An animated strip that follows the hour and the season.",
                     options: SettingsPrefsRowsAquariumOptions { aquarium: "Aquarium", train: "Train", kite: "Snowkite" },
                 },
+                app_icon: SettingsPrefsRowsAppIcon {
+                    title: "App icon",
+                    hint: "In the Dock, while Snowkite is open.",
+                    options: SettingsPrefsRowsAppIconOptions { dark: "Dark", light: "Light", graphite: "Graphite", midnight: "Midnight", ember: "Ember" },
+                },
                 banner_place: SettingsPrefsRowsBannerPlace {
                     title: "Place",
                     hint: "At the top or the bottom of the app.",

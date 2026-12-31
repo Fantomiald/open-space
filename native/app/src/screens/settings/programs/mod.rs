@@ -319,7 +319,6 @@ pub fn version() -> &'static str {
 }
 
 fn open_news(app: &mut Snowkite, tx: &mut Tx) {
-    app.act(tx, |desk| desk.open_settings(false, None, None));
     app.act(tx, |desk| desk.open_whats_new(true));
 }
 

@@ -85,7 +85,7 @@ pub fn dock(app: &Snowkite, id: &str, asks: bool, attached: impl IntoIterator<It
     let mut parts = vec![];
     while let Some((key, part)) = attached.next() {
         let edge = (attached.peek().is_some() || composer.is_some()).then(|| el().w_full().h(sizes::BORDER).shrink_by(0.0).fill(c.tint_2));
-        parts.push(col().key(key).w_full().min_h(0.0).child(part).children(edge));
+        parts.push(col().key(key).w_full().min_h(0.0).shrink().child(part).children(edge));
     }
     let focused = app.message_box.drafts.get(id).is_some_and(|draft| draft.edit.focused);
     let edge = match (focused, asks) {
@@ -93,9 +93,11 @@ pub fn dock(app: &Snowkite, id: &str, asks: bool, attached: impl IntoIterator<It
         (false, true) => c.line,
         (false, false) => c.tint_3,
     };
-    let inside = col().w_full().min_h(0.0).radius(sizes::RADIUS_LG - 1.0).clip_rounded(sizes::RADIUS_LG - 1.0).children(parts).children(composer);
-    let card = col().w_full().min_h(0.0).max_w(app.look.choice().thread_width).radius(sizes::RADIUS_LG).fill(app.look.theme.typed_in()).border(sizes::BORDER, edge).child(inside);
-    col().w_full().min_h(0.0).px(MARGIN).pb(MARGIN).items_center().child(card)
+    let inside = col().w_full().min_h(0.0).shrink().radius(sizes::RADIUS_LG - 1.0).clip_rounded(sizes::RADIUS_LG - 1.0).children(parts).children(composer);
+    let card =
+        col().w_full().min_h(0.0).shrink().max_w(app.look.choice().thread_width).radius(sizes::RADIUS_LG).fill(app.look.theme.typed_in()).border(sizes::BORDER, edge).child(inside);
+    // in a short window what is asked scrolls, and the message box stays in sight
+    col().w_full().min_h(0.0).shrink().px(MARGIN).pb(MARGIN).items_center().child(card)
 }
 
 fn with_escape(id: &str, composer: El) -> El {

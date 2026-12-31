@@ -14,7 +14,7 @@ use crate::mcp::server::{ToolCall, ToolResult, failure, json_text, text};
 use crate::settings::preferences::{parse_preferences, window_styles};
 
 /// The settings of the look, whose value is refused with a word rather than left aside.
-const LOOK: [&str; 9] = ["windowStyle", "customStyleId", "wallpaper", "wallpaperVersion", "panelOpacity", "aquarium", "banner", "bannerPlace", "bannerMod"];
+const LOOK: [&str; 10] = ["windowStyle", "customStyleId", "wallpaper", "wallpaperVersion", "panelOpacity", "aquarium", "banner", "bannerPlace", "bannerMod", "appIcon"];
 /// What the panels let through once a first picture is behind them, as in the settings.
 const FIRST_OPACITY: u32 = 60;
 

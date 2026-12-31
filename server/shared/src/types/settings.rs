@@ -494,6 +494,7 @@ words! { enum ThreadSize { Small = "small", Medium = "medium", Large = "large", 
 words! { enum ThreadWidth { Narrow = "narrow", Medium = "medium", Full = "full" } }
 words! { enum Banner { Aquarium = "aquarium", Train = "train", Kite = "kite" } }
 words! { enum BannerPlace { Bottom = "bottom", Top = "top" } }
+words! { enum AppIcon { Dark = "dark", Light = "light", Graphite = "graphite", Midnight = "midnight", Ember = "ember" } }
 words! { enum GitModel { Haiku = "haiku", Sonnet = "sonnet", Opus = "opus" } }
 
 /// The settings of a repository: its commands (one as its worktree is made, one before it goes), and what its sessions start on.
@@ -637,6 +638,7 @@ preferences! {
         thread_width: ThreadWidth,
         banner: Banner,
         banner_place: BannerPlace,
+        app_icon: AppIcon,
         git_model: GitModel,
         git_draft: bool,
         branch_prefix: String,

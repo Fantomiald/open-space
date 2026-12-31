@@ -5,6 +5,7 @@
 //! `usage` and `palette`. A section that changes a setting reads [`draft`] and writes with [`change`]: everything is
 //! saved together, a moment after the last change. [`look`] has the rows and the groups, for them to look the same.
 
+mod app_icon;
 mod banner;
 mod draft;
 pub mod folders;

@@ -351,14 +351,10 @@ fn seated(app: &Snowkite, seat: &Seat, cx: &mut Cx<Snowkite>) -> El {
         let id = id.to_owned();
         bar = bar.on_double_press(move |app: &mut Snowkite, tx: &mut Tx| fold(app, &id, tx));
     }
-    let panel = col().key("panel").w_full().padding(1.0);
-    // docked, it shares the frame of the sessions
-    let joint = (seat.how == How::Docked && !carried).then(|| stack::joint(app, &mod_slot(id))).flatten();
-    let mut panel = match joint {
-        Some(joint) => joint.dress(panel, c.border),
-        None => panel.radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).border(1.0, if seat.how == How::Page { c.border } else { c.line }),
-    };
-    panel = app.look.flat_pane(panel, &format!("mod-{id}"), theme.page).child(bar);
+    let panel = col().key("panel").w_full().padding(1.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG);
+    let among = seat.how == How::Page || seat.how == How::Docked && !carried;
+    let panel = panel.border(1.0, if among { c.border } else { c.line });
+    let mut panel = app.look.flat_pane(panel, &format!("mod-{id}"), theme.page).child(bar);
     if !seat.folded {
         // what is being built is as tall as what is said of it
         panel = if seat.of.draft { panel } else { panel.h_full() };

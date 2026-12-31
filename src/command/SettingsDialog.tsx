@@ -94,7 +94,7 @@ const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group
   ],
   office: [
     ['theme', ['windowStyle']], ['wallpaper', ['wallpaper', 'wallpaperVersion', 'panelOpacity']], ['text', ['threadFont', 'threadSize', 'threadWidth', 'terminalThread', 'timestamps', 'turnDuration', 'detailedActions']],
-    ['banner', ['aquarium', 'bannerPlace']], ['openSessions', ['sessionLayout', 'tabsBySection', 'quietTabs', 'restoreTabs', 'reduceMotion']],
+    ['banner', ['aquarium', 'bannerPlace']], ['openSessions', ['sessionLayout', 'tabsBySection', 'quietTabs', 'restoreTabs', 'reduceMotion', 'appIcon']],
   ],
   sessions: [['defaults', ['model', 'effort', 'permissions', 'agentNote']], ['running', ['maxLive', 'resumeWork', 'keepCheckpoints', 'pipelineNews']]],
   claude: [
@@ -446,6 +446,7 @@ function SettingsEditor() {
       );
       // the native window's own: a browser cannot quit nor update the app from here
       case 'confirmQuit':
+      case 'appIcon':
       case 'autoUpdate': return null;
       case 'branchPrefix': return (
         <Row key={id} id={id} flash={flash} title={rows.branchPrefix.title} hint={<>{rows.branchPrefix.hint} <code>{worktreeNames('', 'apple pay', 1, draft.branchPrefix.trim()).branch}</code></>}>
@@ -878,7 +879,7 @@ function SettingsEditor() {
   };
 
   /** What a section shows: its groups of rows, or the usage view, or the shortcuts. */
-  const showNews = () => { close(); store().openShowcase('whatsNew'); };
+  const showNews = () => store().openShowcase('whatsNew');
   /** what the one row of a group would only say again under its title */
   const groupNotes: Partial<Record<GroupId, string>> = {
     theme: words.rows.windowStyle.hint, wallpaper: words.rows.wallpaper.hint, rules: t.settings.rules.intro, yourTags: words.rows.savedTags.hint, scripts: words.rows.projectScripts.hint,

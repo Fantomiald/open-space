@@ -263,31 +263,24 @@ pub fn link<M>(key: impl Into<String>, name: &str, press: impl IntoPressHandler<
 }
 
 /// What makes a new one of what a page or a group holds: a plus cut in a tile of the accent. The only button that does,
-/// at the right of a title, or as wide as the list it is over (`wide`, with its shortcut).
+/// at the right of a title; over a list at the side it is a bare plus, an `icon_button`.
 pub struct Create {
     key: String,
     name: String,
     on: bool,
-    wide: bool,
     disabled: bool,
     help: Option<String>,
     icon: Option<El>,
-    after: Option<El>,
 }
 
 impl Create {
     pub fn new(key: impl Into<String>, name: impl Into<String>) -> Self {
-        Self { key: key.into(), name: name.into(), on: false, wide: false, disabled: false, help: None, icon: None, after: None }
+        Self { key: key.into(), name: name.into(), on: false, disabled: false, help: None, icon: None }
     }
 
     /// What it makes is being made.
     pub fn on(mut self, on: bool) -> Self {
         self.on = on;
-        self
-    }
-
-    pub fn wide(mut self, after: Option<El>) -> Self {
-        (self.wide, self.after) = (true, after);
         self
     }
 
@@ -309,17 +302,15 @@ impl Create {
 
     pub fn body(self, theme: &Theme) -> El {
         let c = &theme.colors;
-        let (side, plus) = if self.wide { (20.0, sizes::ICON_XS) } else { (16.0, 10.0) };
-        let tile = row().size(side, side).center().radius(if self.wide { sizes::RADIUS_SM } else { sizes::RADIUS_XS }).fill(c.accent);
-        let tile = self.icon.unwrap_or_else(|| tile.child(icons::sized(icons::plus(), plus).color(c.accent_text)));
+        let tile = row().size(16.0, 16.0).center().radius(sizes::RADIUS_XS).fill(c.accent);
+        let tile = self.icon.unwrap_or_else(|| tile.child(icons::sized(icons::plus(), 10.0).color(c.accent_text)));
         let edge = |y: f32, spread: f32, color| Shadow { x: 0.0, y, blur: 0.0, spread, color, inset: true };
         let body = row().key(self.key).items_center().radius(sizes::RADIUS_MD).fill(if self.on { c.tint_2 } else { c.tint_1 });
         let body = body.box_shadow(edge(0.0, 1.0, c.tint_2)).box_shadow(edge(1.0, 0.0, c.tint_1)).focus_ring(2.0, 0.0, c.focus);
-        let body = if self.wide { body.w_full().h(sizes::HEIGHT_LARGE).px(8.0).gap(8.0) } else { body.h(sizes::HEIGHT).shrink_by(0.0).pl(6.0).pr(10.0).gap(6.0) };
+        let body = body.h(sizes::HEIGHT).shrink_by(0.0).pl(6.0).pr(10.0).gap(6.0);
         let body = if self.disabled { body.opacity(0.5) } else { body.hover_fill(c.tint_2).cursor(Cursor::Pointer) };
-        let name = text(self.name).font(TextStyle::new(if self.wide { sizes::TEXT_SM } else { sizes::TEXT_XS }, sizes::MEDIUM)).color(c.text).nowrap().a11y_hidden();
-        let body = body.child(tile).child(if self.wide { name.truncate().shrink().min_w(0.0) } else { name });
-        let body = body.children(self.after.map(|after| row().grow(1.0).justify_end().child(after)));
+        let name = text(self.name).font(TextStyle::new(sizes::TEXT_XS, sizes::MEDIUM)).color(c.text).nowrap().a11y_hidden();
+        let body = body.child(tile).child(name);
         self.help.into_iter().fold(body, El::help)
     }
 

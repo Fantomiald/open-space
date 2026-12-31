@@ -123,12 +123,6 @@ impl Scene {
         Self { area, columns, grid, floating, zoomed, afloat, docking }
     }
 
-    /// Where the window of the grid at `rect` meets the edges of the frame they share: at its top, right, bottom and left.
-    pub fn edges(&self, rect: Rect) -> [bool; 4] {
-        let near = |a: f64, b: f64| (a - b).abs() < 1.0;
-        [near(rect.top, 0.0), near(rect.left + rect.width, self.area.width), near(rect.top + rect.height, self.area.height), near(rect.left, 0.0)]
-    }
-
     pub fn size(&self) -> Size {
         area_size(self.area)
     }

@@ -48,7 +48,7 @@ pub struct Theme {
     pub terminal: Palette,
     pub panes: Panes,
     solid_node: Color,
-    /// under the rail and the lists at the side: the floor, or a panel of their own over a picture
+    /// under the rail: the floor, or a panel of its own over a picture
     pub side: Color,
     /// under what one works on: the one frame of a page, or of the sessions side by side
     pub page: Color,
@@ -294,7 +294,7 @@ impl Look {
         }
     }
 
-    /// What leads somewhere (the rail, a list at the side) is laid on the floor. Over a picture it keeps a ground, to stay
+    /// The rail is laid on the floor. Over a picture it keeps a ground, to stay
     /// readable. `key`: its own in the window.
     pub fn side(&self, panel: El, key: &str) -> El {
         if self.wallpaper.shown.is_some() {
@@ -304,7 +304,7 @@ impl Look {
         }
     }
 
-    /// The one frame of a page: its head, its blocks and what is beside them are all in it.
+    /// The frame of a column: a list at the side, a session, or a page with its head, its blocks and what is beside them.
     pub fn page(&self, panel: El, key: &str) -> El {
         self.flat_pane(panel.border(1.0, self.theme.colors.border), key, self.theme.page)
     }

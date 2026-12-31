@@ -15,7 +15,7 @@ export function ScrollingName({ className, children }: { className: string; chil
     observer.observe(inner);
     return () => observer.disconnect();
   }, []);
-  const style = shift ? ({ '--shift': `${-shift}px`, '--scroll': `${Math.round(Math.max(600, (shift + 24) * 22) / 0.35)}ms` } as CSSProperties) : undefined;
+  const style = shift ? ({ '--shift': `${-shift}px`, '--scroll': `${Math.round(Math.max(600, (shift + 6) * 22) / 0.35)}ms` } as CSSProperties) : undefined;
   return (
     <span ref={box} className={`${className} cp-title`} data-overflow={shift > 0 || undefined} style={style}>
       <span ref={track} className="cp-title__track">{children}</span>

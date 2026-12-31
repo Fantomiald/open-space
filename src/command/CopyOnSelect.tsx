@@ -4,6 +4,8 @@ import { useSessions } from '../state/sessions.ts';
 import { selectedWithLinks } from './copyLinks.ts';
 
 const SHOWN_MS = 900;
+/** Shorter, a press that gives the message field the keyboard is a click: it puts the caret there and selects nothing. */
+const DRAGGED = 8;
 /** As in Claude Code: only in a thread or in the message field; elsewhere in the app, selecting is not meant as copying. */
 function selectedText(target: EventTarget | null): string {
   const field = document.activeElement;
@@ -23,6 +25,27 @@ function selectedText(target: EventTarget | null): string {
 export function CopyOnSelect() {
   const enabled = useSessions((s) => s.preferences.copyOnSelect);
   const [copied, setCopied] = useState<{ x: number; y: number; at: number } | null>(null);
+
+  useEffect(() => {
+    let waking: { field: HTMLTextAreaElement; x: number; y: number } | null = null;
+    const onMouseDown = (event: MouseEvent) => {
+      const field = event.target;
+      waking = event.button === 0 && field instanceof HTMLTextAreaElement && field.matches('[data-composer]') && field !== document.activeElement ? { field, x: event.clientX, y: event.clientY } : null;
+    };
+    const onMouseUp = (event: MouseEvent) => {
+      const woken = waking;
+      waking = null;
+      if (!woken || Math.hypot(event.clientX - woken.x, event.clientY - woken.y) >= DRAGGED) return;
+      const { field } = woken, caret = field.selectionDirection === 'backward' ? field.selectionEnd : field.selectionStart;
+      field.setSelectionRange(caret, caret);
+    };
+    document.addEventListener('mousedown', onMouseDown, true);
+    document.addEventListener('mouseup', onMouseUp, true);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown, true);
+      document.removeEventListener('mouseup', onMouseUp, true);
+    };
+  }, []);
 
   useEffect(() => {
     if (!enabled) return;

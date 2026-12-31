@@ -73,6 +73,14 @@ pub fn logo_picture(bytes: Vec<u8>) -> Option<String> {
     Some(format!("{PREFIX}{}", STANDARD.encode(png))).filter(|logo| is_logo_picture(logo))
 }
 
+/// A picture of the app itself, by its name: read once, and made small.
+pub fn bundled(name: &str, bytes: &'static [u8]) -> Option<Pixels> {
+    thread_local! {
+        static READ: RefCell<HashMap<String, Option<Image>>> = RefCell::default();
+    }
+    READ.with_borrow_mut(|known| known.entry(name.to_owned()).or_insert_with(|| read(bytes.to_vec())).as_ref().map(|image| image.pixels().clone()))
+}
+
 /// What to draw for a chosen picture (`is_logo_picture`), read once; none when it is no picture after all.
 pub(super) fn pixels(logo: &str) -> Option<Pixels> {
     thread_local! {

@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use rune::{Cursor, Cx, El, FocusGroupAxis, GrowthSpec, ScrollPos, ScrollSpec, Shadow, TextStyle, Tx, col, el, row, text};
+use rune::{Cursor, Cx, El, FocusGroupAxis, GrowthSpec, ScrollPos, ScrollSpec, Shadow, Tx, col, el, row, text};
 use rune_kit::headless;
 use serde_json::{Value, json};
 use snowkite_core::rules::shortcuts::{KeyNames, ShortcutAction, combo_keys, resolve_shortcuts};
@@ -16,8 +16,8 @@ use super::rows::{fit, guess, line, need_color, resting};
 use super::{REST, WIDTH, keep, list_menu, new_session, options_menu, part_key, rest_shown, sort, toggle_rest, width};
 use crate::Snowkite;
 use crate::icons;
-use crate::kit::Create;
 use crate::kit::frames::{ResizeHandle, empty, page_title, side_head};
+use crate::kit::icon_button;
 use crate::kit::over::floats;
 use crate::kit::shown::skeleton_rows;
 use crate::screens::menus::{context_menu, menu_under};
@@ -66,6 +66,7 @@ pub fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
             .w_full()
             .grow(1.0)
             .min_h(0.0)
+            .pt(6.0)
             .pb(12.0)
             .scroll(ScrollSpec { stick_bottom: false })
             .on_scroll_offset_state(|app: &mut Snowkite, at: ScrollPos, tx: &mut Tx| {
@@ -93,9 +94,9 @@ pub fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
 
     // one stop of Tab, the list itself: above its first line the arrows go to the buttons of the head
     let mut nav = col().w_full().h_full().min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG);
-    nav = app.look.side(nav, "list");
+    nav = app.look.page(nav, "list");
     nav = nav.role("navigation").label(words.title).focus_group().focus_group_axis(FocusGroupAxis::Vertical).focus_group_wrap(false).focus_group_active("list");
-    nav = nav.child(head(app)).child(new_button(app, wide)).child(lists);
+    nav = nav.child(head(app)).child(lists);
     let nav = context_menu("list-nav", nav, list_menu);
 
     let mut whole = el().w_full().h_full().child(nav);
@@ -125,25 +126,19 @@ fn head(app: &Snowkite) -> El {
     let button = row().size(sizes::HEIGHT, sizes::HEIGHT).center().radius(sizes::RADIUS_MD).cursor(Cursor::Pointer).hover_fill(c.tint_2).focus_ring(2.0, 0.0, c.focus).child(icon);
     let button = headless::Button::new(button.help(words.options)).label(words.options).build();
     let title = page_title(words.title, &app.look.theme);
-    side_head().pl(16.0).child(title).child(el().grow(1.0)).child(menu_under("list-options", button, options_menu))
+    side_head(&app.look.theme).pl(16.0).pr(10.0).gap(2.0).child(title).child(el().grow(1.0)).child(menu_under("list-options", button, options_menu)).child(new_button(app))
 }
 
-fn new_button(app: &Snowkite, wide: bool) -> El {
-    let theme = &app.look.theme;
-    let c = &theme.colors;
+fn new_button(app: &Snowkite) -> El {
     let own = app.state.store.preferences().and_then(|preferences| preferences.shortcuts.clone()).unwrap_or_default();
     let mac = cfg!(target_os = "macos");
     let name = |here: &str, there: &str| if mac { here } else { there }.to_owned();
     let names = KeyNames { r#mod: name("⌘", "Ctrl"), alt: name("⌥", "Alt"), shift: "⇧".into(), mac };
     let keys = resolve_shortcuts(&own).get(ShortcutAction::NewSession.as_str()).map(|combo| combo_keys(combo, &names).join(if mac { "" } else { "+" }));
-    let key = |keys: String| {
-        let keys = text(keys).font(TextStyle::new(sizes::TEXT_2XS, sizes::MEDIUM)).color(c.text_muted);
-        row().h(20.0).min_w(20.0).px(5.0).center().radius(sizes::RADIUS_SM).fill(c.tint_1).child(keys)
-    };
-    let button = Create::new("list-new", t().focus.new_session).wide(keys.filter(|keys| !keys.is_empty()).map(key));
-    let button = button.on_press(|app: &mut Snowkite, tx: &mut Tx| new_session(app, None, tx), theme);
-    let (top, bottom) = if wide { (0.0, 8.0) } else { (8.0, 18.0) };
-    col().w_full().px(8.0).pt(top).pb(bottom).child(button)
+    let said = t().focus.new_session;
+    let help = keys.filter(|keys| !keys.is_empty()).map_or_else(|| said.to_owned(), |keys| format!("{said} ({keys})"));
+    let button = icon_button("list-new", said, icons::plus()).help(help);
+    button.on_press(|app: &mut Snowkite, tx: &mut Tx| new_session(app, None, tx)).build(&app.look.theme)
 }
 
 /// What the end of the list hides.
@@ -189,7 +184,7 @@ fn below_pill(app: &Snowkite, below: Below<Need>) -> El {
         }
     });
     // the lines under it fade out
-    let ground = theme.side;
+    let ground = theme.page;
     let shade = el().a11y_hidden().inert().pin(Some(0.0), None, Some(0.0), Some(0.0)).h(64.0).linear_gradient(std::f32::consts::PI, [(0.0, ground.alpha(0.0)), (0.6, ground)]);
     let shade = (!theme.panes.see_through()).then_some(shade);
     let pill = row().w_full().h_full().items_end().justify_center().pb(10.0).child(pill);
