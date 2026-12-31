@@ -2088,7 +2088,6 @@ mod tests {
         (app, session.id)
     }
 
-    #[cfg(unix)]
     fn changes(preferences: Value) -> ClientMessage {
         ClientMessage::Preferences { preferences: Box::new(serde_json::from_value(preferences).unwrap()) }
     }
