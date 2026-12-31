@@ -19,7 +19,7 @@ use snowkite_core::words::{language, t};
 
 use super::look;
 use super::look::{BLOCK_SIDE, CONTROL, HINT, NARROW, PHONE, Row, heavier, quiet, words};
-use super::{Fields, Page, banner, change, close, folders, frame, go_to, style, wallpaper};
+use super::{Fields, Page, app_icon as dock_icon, banner, change, close, folders, frame, go_to, style, wallpaper};
 use crate::desktop::files::open_link;
 use crate::desktop::update;
 use crate::kit::shown::{Copied, copy_button, copyable};
@@ -330,6 +330,11 @@ pub fn one(page: &mut Page, id: &str, cx: &mut Cx<Snowkite>) -> Option<El> {
         }
         "bannerPlace" if now.aquarium != Some(true) => return None,
         "bannerPlace" => app_choice!("bannerPlace" banner_place: "bottom", "top"),
+        "appIcon" if cfg!(target_os = "macos") => {
+            let picker = dock_icon::view(page);
+            let draw = draw!("appIcon", rows.app_icon.title);
+            draw.end(draw.row(rows.app_icon.hint).control(picker))
+        }
         "sound" => {
             let draw = draw!("sound", rows.sound.title);
             let sound = switch("sound-switch", rows.sound.title, !app.state.desk.ui().muted).on_change(|app: &mut Snowkite, _, tx| app.act(tx, |desk| desk.toggle_sound()));

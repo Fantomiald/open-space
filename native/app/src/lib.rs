@@ -196,6 +196,7 @@ places! {
     main_window: desktop::window::MainWindow,
     background: desktop::background::Background,
     notify: desktop::notify::Notify,
+    dock: desktop::dock::Dock,
     saved_keys: desktop::keys::SavedKeys,
     updater: desktop::update::Updater,
     server: desktop::server::Server,

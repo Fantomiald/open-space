@@ -3,6 +3,7 @@
 pub mod awake;
 pub mod background;
 pub mod claude_pages;
+pub mod dock;
 pub mod files;
 pub mod input;
 pub mod keys;

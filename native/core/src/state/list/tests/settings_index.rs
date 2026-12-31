@@ -101,7 +101,7 @@ fn every_row_has_its_words_and_those_of_claude_code_are_found_by_config() {
     // the lid of a Mac and the terminal of Windows are on their own system only
     assert!(of("lidAwake", &entries).is_some() && of("terminal", &entries).is_none());
     let windows = setting_entries(None, false, true);
-    assert!(of("lidAwake", &windows).is_none() && of("terminal", &windows).is_some());
+    assert!(of("lidAwake", &windows).is_none() && of("appIcon", &windows).is_none() && of("terminal", &windows).is_some());
     // the sections without rows come first
     assert_eq!(entries.iter().take(5).map(|entry| entry.row).collect::<Vec<_>>(), ["devices", "keys", "usage", "shortcuts", "logs"]);
 }
@@ -122,7 +122,7 @@ fn what_a_setting_says_of_itself_fits_on_one_line() {
 #[test]
 fn quitting_and_updating_are_found_on_the_computer_alone() {
     let has = |scope: Option<&DeviceScope>, row: &str| setting_entries(scope, true, false).iter().any(|entry| entry.row == row);
-    for row in ["confirmQuit", "autoUpdate"] {
+    for row in ["confirmQuit", "autoUpdate", "appIcon"] {
         assert!(has(None, row) && !has(Some(&everything()), row), "{row}");
     }
 }

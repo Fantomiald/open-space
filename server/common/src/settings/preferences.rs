@@ -42,7 +42,7 @@ use shared::types::{
     PartialPreferences, PermissionMode, Preferences, PushDetail, Record, Secret, SessionLayout, TagFallback, TerminalKind, TerminalMode, ThreadFont, TimeFormat, ToolUses,
     WallpaperVersion, WindowStyle,
 };
-use shared::types::{Banner, BannerPlace, GitModel, SendKey, ThreadSize, ThreadWidth};
+use shared::types::{AppIcon, Banner, BannerPlace, GitModel, SendKey, ThreadSize, ThreadWidth};
 
 pub const MAX_AGENT_NOTE: usize = 600;
 pub const MAX_TAG_RULE: usize = 300;
@@ -139,6 +139,7 @@ pub fn default_preferences(home: &str) -> Preferences {
         thread_width: ThreadWidth::Full,
         banner: Banner::Aquarium,
         banner_place: BannerPlace::Bottom,
+        app_icon: AppIcon::Dark,
         git_model: GitModel::Haiku,
         git_draft: false,
         branch_prefix: DEFAULT_BRANCH_PREFIX.to_owned(),

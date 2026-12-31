@@ -5158,6 +5158,7 @@ pub struct SettingsPrefsRows {
     pub panel_opacity: SettingsPrefsRowsPanelOpacity,
     pub terminal_thread: SettingsPrefsRowsTerminalThread,
     pub aquarium: SettingsPrefsRowsAquarium,
+    pub app_icon: SettingsPrefsRowsAppIcon,
     pub banner_place: SettingsPrefsRowsBannerPlace,
     pub timestamps: SettingsPrefsRowsTimestamps,
     pub turn_duration: SettingsPrefsRowsTurnDuration,
@@ -6100,6 +6101,34 @@ impl SettingsPrefsRowsAquariumOptions {
             "aquarium" => Some(self.aquarium),
             "train" => Some(self.train),
             "kite" => Some(self.kite),
+            _ => None,
+        }
+    }
+}
+
+pub struct SettingsPrefsRowsAppIcon {
+    pub title: &'static str,
+    pub hint: &'static str,
+    pub options: SettingsPrefsRowsAppIconOptions,
+}
+
+pub struct SettingsPrefsRowsAppIconOptions {
+    pub dark: &'static str,
+    pub light: &'static str,
+    pub graphite: &'static str,
+    pub midnight: &'static str,
+    pub ember: &'static str,
+}
+
+impl SettingsPrefsRowsAppIconOptions {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "dark" => Some(self.dark),
+            "light" => Some(self.light),
+            "graphite" => Some(self.graphite),
+            "midnight" => Some(self.midnight),
+            "ember" => Some(self.ember),
             _ => None,
         }
     }

@@ -333,6 +333,7 @@ export const settings = {
       panelOpacity: { title: 'Opacité des panneaux', hint: 'À 0 %, plus de cartes: tout est posé sur le fond.', hintOver: 'À 0 %, tout est posé sur l’image, ajustée pour que le texte reste lisible.', percent: (value: number) => `${value} %` },
       terminalThread: { title: 'Fil style terminal', hint: '❯ devant tes messages et ● devant les réponses.' },
       aquarium: { title: 'Afficher une bannière', hint: 'Une bande animée qui suit l’heure et la saison.', options: { aquarium: 'Aquarium', train: 'Train', kite: 'Snowkite' } },
+      appIcon: { title: 'Icône de l’app', hint: 'Dans le Dock, tant que Snowkite est ouvert.', options: { dark: 'Sombre', light: 'Claire', graphite: 'Graphite', midnight: 'Nuit', ember: 'Braise' } },
       bannerPlace: { title: 'Place', hint: 'En haut ou en bas de l’app.', options: { bottom: 'En bas', top: 'En haut' } },
       timestamps: { title: 'Heure des messages', hint: 'L’heure à côté de chaque message.' },
       turnDuration: { title: 'Durée des tours', hint: 'À la fin de chaque tour, combien de temps il a pris.' },

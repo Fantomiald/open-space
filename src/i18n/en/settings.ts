@@ -333,6 +333,7 @@ export const settings: Dictionary['settings'] = {
       panelOpacity: { title: 'Panel opacity', hint: 'At 0%, no more cards: everything sits on the background.', hintOver: 'At 0%, everything sits on the picture, adjusted so the text stays readable.', percent: (value: number) => `${value}%` },
       terminalThread: { title: 'Terminal-style thread', hint: '❯ before your messages and ● before the answers.' },
       aquarium: { title: 'Show a banner', hint: 'An animated strip that follows the hour and the season.', options: { aquarium: 'Aquarium', train: 'Train', kite: 'Snowkite' } },
+      appIcon: { title: 'App icon', hint: 'In the Dock, while Snowkite is open.', options: { dark: 'Dark', light: 'Light', graphite: 'Graphite', midnight: 'Midnight', ember: 'Ember' } },
       bannerPlace: { title: 'Place', hint: 'At the top or the bottom of the app.', options: { bottom: 'Bottom', top: 'Top' } },
       turnDuration: { title: 'Turn duration', hint: 'At the end of each turn, how long it took.' },
       detailedActions: { title: 'Detailed actions in the thread', hint: 'Each command and each edit on its own, instead of “N actions”.' },
