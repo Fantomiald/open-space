@@ -36,6 +36,7 @@ const MODELS = ['opus', 'sonnet', 'haiku'];
 const REVEAL_MS = 420;
 const SETTLE_MS = 80;
 const LEAVE_MS = 520;
+const ANSWER_MS = 3000;
 
 const ALSO_HERE = 4;
 
@@ -79,6 +80,7 @@ export function Onboarding() {
   const [taken, setTaken] = useState(false);
   const [servers, setServers] = useState<FoundServer[]>([]);
   const tabbed = useRef(false);
+  const starting = useRef<(() => void) | null>(null);
 
   useEffect(() => { send({ t: 'suggestRoots' }); send({ t: 'findApps' }); send({ t: 'tools', list: true }); send({ t: 'checkSetup' }); }, [send]);
   // those already taken are gone from the answer: the line keeps what it said
@@ -159,8 +161,12 @@ export function Onboarding() {
       language, roots: chosen,
     };
     const wishes: Preferences = { ...preferences, ...lookWishes(look, ownTheme) };
+    // a try refused before this one starts nothing any more
+    starting.current?.();
     window.setTimeout(() => {
       if (!send({ t: 'onboard', preferences: wishes })) { setLeaving(false); return; }
+      // accepted, this screen is gone by then; refused, it comes back for another try
+      window.setTimeout(() => setLeaving(false), ANSWER_MS);
       if (!first) return;
       // once the settings are in: this screen is gone by then
       const stop = useSessions.subscribe((now) => {
@@ -168,6 +174,7 @@ export function Onboarding() {
         stop();
         now.createSession(firstOptions(first, now.preferences));
       });
+      starting.current = stop;
     }, LEAVE_MS);
   };
 

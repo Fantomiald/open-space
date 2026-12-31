@@ -155,6 +155,7 @@ fn field_box(app: &Snowkite, now: &Choice, frame: Frame, cx: &mut Cx<Snowkite>) 
         .color(c.text)
         .spellcheck(true)
         .no_focus_ring()
+        .wrap_anywhere()
         .w_full()
         .on_edit(|app: &mut Snowkite| &mut app.new_session.edit)
         .on_input_change(|app: &mut Snowkite, tx: &mut Tx| {
@@ -168,7 +169,7 @@ fn field_box(app: &Snowkite, now: &Choice, frame: Frame, cx: &mut Cx<Snowkite>) 
         LAUNCHER_DRAFT,
         input,
         sizes::TEXT_MD,
-        (most, f32::INFINITY),
+        (most, most as f32 * 24.0),
         cx,
     ));
     let field = field.on_key_preview(|app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| {

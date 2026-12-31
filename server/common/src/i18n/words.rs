@@ -447,6 +447,8 @@ pub struct Files {
     pub not_utf8: &'static str,
     pub too_big: &'static str,
     pub outside: &'static str,
+    pub not_folder: fn(&str) -> String,
+    pub folders_left_out: fn(&str) -> String,
 }
 
 pub struct Journal {

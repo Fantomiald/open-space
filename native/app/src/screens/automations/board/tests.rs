@@ -372,6 +372,25 @@ fn a_narrow_window_shows_the_list_or_the_one_picked() {
 }
 
 #[test]
+fn the_panel_keeps_its_width_beside_the_list() {
+    // the frame of the panel takes one point of its width, for the hairline
+    for (window, side) in [(1440.0, 376.0 - 1.0), (1000.0, 336.0 - 1.0)] {
+        let mut page = Page::sized((window, 900.0), |_| vec![]);
+        page.click(&format!("auto-{NIGHTLY}-name"));
+        assert!((page.at("auto-side")[2] - side).abs() < 0.5, "{window}: {}", page.at("auto-side")[2]);
+    }
+}
+
+#[test]
+fn what_starts_reads_well_with_and_without_a_model() {
+    let mut page = Page::open(|_| vec![]);
+    page.click(&format!("auto-{NIGHTLY}-name"));
+    assert!(page.tells("\"A Sonnet session\""));
+    page.triggers(&[trigger(NIGHTLY, "Nightly", json!({ "model": "" }))], &[], json!({}));
+    assert!(page.tells("\"A Claude session\""), "{}", page.tree());
+}
+
+#[test]
 fn it_opens_on_a_new_one_and_shows_it_once_made() {
     let mut page = Page::new((1440.0, 900.0));
     page.triggers(&[], &[], json!({}));

@@ -48,6 +48,9 @@ fn args(mut given: impl Iterator<Item = String>, tooling: bool) -> Result<Args, 
     if (args.after.is_some() || !args.passed.is_empty()) && args.shot.is_none() && args.tree.is_none() {
         return Err(USAGE.into());
     }
+    if let Some([_, theme]) = args.passed.chunks(2).find(|pair| pair[0] == "--theme" && !["dark", "light"].contains(&pair[1].as_str())) {
+        return Err(format!("no theme \"{theme}\": dark or light"));
+    }
     Ok(args)
 }
 
@@ -175,6 +178,17 @@ mod tests {
             assert_eq!(read(given, true), Err(USAGE.into()), "{given:?}");
         }
         assert_eq!(read(&["--part", "list"], true), Err("no part \"list\": graph, terminal, picture or diff".into()));
+    }
+
+    #[test]
+    fn a_theme_that_is_not_one_is_refused() {
+        for given in [&["--shot", "a.png", "--theme", "blue"][..], &["--tree", "a.json", "--theme", "blue", "--theme", "dark"]] {
+            assert_eq!(read(given, true), Err("no theme \"blue\": dark or light".into()), "{given:?}");
+        }
+        for theme in ["dark", "light"] {
+            assert!(read(&["--shot", "a.png", "--theme", theme], true).is_ok(), "{theme}");
+        }
+        assert!(read(&["--shot", "a.png", "--script", "blue"], true).is_ok());
     }
 
     #[test]

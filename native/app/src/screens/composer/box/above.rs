@@ -83,7 +83,10 @@ pub fn dock(app: &Snowkite, id: &str, asks: bool, attached: impl IntoIterator<It
     let mut parts = vec![];
     while let Some((key, part)) = attached.next() {
         let edge = (attached.peek().is_some() || composer.is_some()).then(|| el().w_full().h(sizes::BORDER).shrink_by(0.0).fill(c.tint_2));
-        parts.push(col().key(key).w_full().min_h(0.0).shrink().child(part).children(edge));
+        // what is over the field takes the height that is left: the field and its button never leave. A request
+        // scrolls by itself, and a second scroll around it would hold the wheel before its buttons; the rest scrolls here
+        let read = if key == "dock-asked" { part } else { col().key(format!("{key}-scroll")).w_full().min_h(0.0).shrink().scroll(ScrollSpec::default()).child(part) };
+        parts.push(col().key(key).w_full().min_h(0.0).shrink().child(read).children(edge));
     }
     let focused = app.message_box.drafts.get(id).is_some_and(|draft| draft.edit.focused);
     let edge = match (focused, asks) {
@@ -91,7 +94,14 @@ pub fn dock(app: &Snowkite, id: &str, asks: bool, attached: impl IntoIterator<It
         (false, true) => c.line,
         (false, false) => c.tint_3,
     };
-    let inside = col().w_full().min_h(0.0).shrink().radius(sizes::RADIUS_LG - 1.0).clip_rounded(sizes::RADIUS_LG - 1.0).children(parts).children(composer);
+    let inside = col()
+        .w_full()
+        .min_h(0.0)
+        .shrink()
+        .radius(sizes::RADIUS_LG - 1.0)
+        .clip_rounded(sizes::RADIUS_LG - 1.0)
+        .children(parts)
+        .children(composer.map(|composer| composer.shrink_by(0.0)));
     let card =
         col().w_full().min_h(0.0).shrink().max_w(app.look.choice().thread_width).radius(sizes::RADIUS_LG).fill(app.look.theme.typed_in()).border(sizes::BORDER, edge).child(inside);
     // in a short window what is asked scrolls, and the message box stays in sight
