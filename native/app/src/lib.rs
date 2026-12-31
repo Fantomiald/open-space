@@ -457,6 +457,7 @@ fn drawn(view: fn(&Snowkite, &mut Cx<Snowkite>) -> El, app: &Snowkite, cx: &mut 
         .instant_changes()
         .fill(app.look.theme.colors.floor)
         .on_paste(pasted)
+        .on_pointer_move_local(screens::composer::r#box::pointer_moved)
         .on_drop_hover_within(files_over)
         .on_window_focus(screens::browser::window_focus)
         .child(app.look.floor())

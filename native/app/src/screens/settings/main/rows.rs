@@ -868,7 +868,6 @@ fn links(draw: &Drawer) -> El {
     let theme = draw.theme();
     let said = &t().settings.prefs.rows.links;
     let news = Button::new("links-news", t().showcase.whats_new.reopen).on_press(|app: &mut Snowkite, tx: &mut Tx| {
-        close(app, tx);
         app.act(tx, |desk| desk.open_whats_new(true));
     });
     let intro = Button::new("links-intro", said.intro).on_press(|app: &mut Snowkite, tx: &mut Tx| onboarding::replay(app, tx));

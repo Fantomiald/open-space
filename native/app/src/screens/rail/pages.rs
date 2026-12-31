@@ -81,9 +81,8 @@ fn halo(color: Color) -> Shadow {
 }
 
 /// Buttons under a line.
-pub(super) fn nav(name: &str, buttons: impl IntoIterator<Item = El>, theme: &Theme) -> El {
-    let line = el().size(20.0, 1.0).fill(theme.colors.panel_edge).my(sizes::SPACE_2);
-    col().w_full().items_center().gap(2.0).role("navigation").label(name.to_owned()).child(line).children(buttons)
+pub(super) fn nav(name: &str, buttons: impl IntoIterator<Item = El>) -> El {
+    col().w_full().pt(12.0).items_center().gap(2.0).role("navigation").label(name.to_owned()).children(buttons)
 }
 
 /// What the Sessions button says of the sessions and Automatons of theirs.
@@ -290,7 +289,7 @@ fn pages(app: &Snowkite) -> El {
         let key = keys[at].clone();
         buttons.push(if hides { context_menu_beside(key, button, Beside::Always, move |_| hiding(page.clone(), label, beside.clone())) } else { button });
     }
-    nav(words.rooms, buttons, theme)
+    nav(words.rooms, buttons)
 }
 
 fn home(app: &Snowkite) -> El {

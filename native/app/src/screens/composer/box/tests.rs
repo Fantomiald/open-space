@@ -1221,3 +1221,60 @@ mod room {
         assert!(inside(desk.shown("ask-a-allow"), desk.shown("request-r1")));
     }
 }
+
+#[test]
+fn a_press_that_gives_the_keyboard_selects_nothing_though_the_hand_shakes() {
+    let mut desk = Desk::two();
+    desk.hears(&json!({ "t": "preferences", "preferences": { "copyOnSelect": true } }));
+    let clipboard = rune::clipboard::memory();
+    clipboard.set_text("kept");
+    desk.window.rt.use_clipboard(&clipboard);
+    let long = (0..30).map(|line| format!("line {line} of the message")).collect::<Vec<_>>().join("\n");
+    desk.window.rt.update(|app, _| app.message_box.draft("a").edit = rune::TextEdit::new(&long));
+    desk.window.frame();
+    let [x, y, _, h] = desk.window.rt.presented("s-a/composer/scroll").expect("the field").0;
+    let at = (x + 60.0, y + h / 2.0);
+    let edit = |desk: &Desk| desk.window.rt.state.message_box.drafts["a"].edit.selected().to_owned();
+    let press = |desk: &mut Desk, to: (f32, f32)| {
+        desk.window.rt.update(|_, tx| tx.blur());
+        desk.window.frame();
+        desk.window.rt.pointer_move(at.0, at.1);
+        desk.window.rt.pointer_down(at.0, at.1);
+        desk.window.frame();
+        desk.window.rt.pointer_move(to.0, to.1);
+        desk.window.frame();
+        desk.window.rt.pointer_up(to.0, to.1);
+        desk.window.frame();
+    };
+    for (x, y) in [(6.0, 0.0), (0.0, 7.0), (-5.0, -5.0)] {
+        press(&mut desk, (at.0 + x, at.1 + y));
+        assert_eq!(edit(&desk), "", "a hand that shakes is not a drag");
+        assert_eq!(clipboard.text().map(|text| text.to_string()).as_deref(), Some("kept"));
+    }
+    press(&mut desk, (at.0 + 400.0, at.1 - 300.0));
+    assert!(!edit(&desk).is_empty(), "one drag, straight out of the field");
+    assert_ne!(clipboard.text().map(|text| text.to_string()).as_deref(), Some("kept"));
+}
+
+#[test]
+fn a_click_on_what_is_selected_copies_nothing_and_a_double_click_copies_its_word() {
+    let mut desk = Desk::two();
+    desk.hears(&json!({ "t": "preferences", "preferences": { "copyOnSelect": true } }));
+    let clipboard = rune::clipboard::memory();
+    clipboard.set_text("kept");
+    desk.window.rt.use_clipboard(&clipboard);
+    desk.types("copy these words");
+    desk.command('a');
+    desk.click("s-a/composer/scroll/message");
+    assert_eq!(clipboard.text().map(|text| text.to_string()).as_deref(), Some("kept"));
+    let [x, y, _, h] = desk.window.rt.presented("s-a/composer/scroll/message").expect("the field").0;
+    for _ in 0..60 {
+        desk.window.rt.frame(1.0 / 60.0);
+    }
+    for _ in 0..2 {
+        desk.window.rt.pointer_down(x + 10.0, y + h / 2.0);
+        desk.window.rt.pointer_up(x + 10.0, y + h / 2.0);
+        desk.window.frame();
+    }
+    assert_eq!(clipboard.text().map(|text| text.to_string()).as_deref(), Some("copy"));
+}

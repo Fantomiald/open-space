@@ -227,17 +227,17 @@ fn side(page: &Page, searching: bool, width: f32) -> El {
     let words = &t().settings.prefs;
     let c = &theme.colors;
     let ground = col().key("settings-side").min_h(0.0).radius(sizes::RADIUS_LG);
-    let head = side_head().child(search(page));
+    let head = side_head(theme).child(search(page));
     let ground = if page.width > PHONE {
-        app.look.side(ground.w(width).h_full(), "settings-side").child(head)
+        app.look.page(ground.w(width).h_full(), "settings-side").child(head)
     } else if searching {
         // what is found is under it
-        return app.look.side(ground.w_full(), "settings-side").child(head);
+        return app.look.page(ground.w_full(), "settings-side").child(head);
     } else {
-        app.look.side(ground.w_full().grow(1.0), "settings-side").child(head)
+        app.look.page(ground.w_full().grow(1.0), "settings-side").child(head)
     };
     let shown = sections(app);
-    let mut menu = col().key("settings-menu").w_full().gap(14.0).role("navigation").label(words.menu);
+    let mut menu = col().key("settings-menu").w_full().pt(8.0).gap(14.0).role("navigation").label(words.menu);
     for (group, ids) in MENU {
         let there: Vec<SettingsSection> = ids.iter().copied().filter(|id| shown.contains(id)).collect();
         if there.is_empty() {

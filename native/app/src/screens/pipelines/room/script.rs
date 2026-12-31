@@ -73,15 +73,15 @@ pub(super) fn dialog(app: &Snowkite, run: &TeamRun, id: &str, cx: &Cx<Snowkite>)
         dialog = dialog.child(result("script", outcome, vec![], false, theme));
     }
     if allowed(app, "relaunchTeamMember") && run.ended != Some(true) && run.halted != Some(true) && can_relaunch(member) {
-        dialog = dialog.actions([relaunch(&format!("script-relaunch-{}", run.id), &run.id, id, &person.name).build(theme)]);
+        dialog = dialog.actions([relaunch(&format!("script-relaunch-{}", run.id), &(t().teams.salon.relaunch)(&person.name), &run.id, id).build(theme)]);
     }
     Some(dialog.build(theme, cx.window_size()))
 }
 
 /// The button that launches a step again.
-pub(super) fn relaunch(key: &str, run: &str, member: &str, name: &str) -> Button {
+pub(super) fn relaunch(key: &str, label: &str, run: &str, member: &str) -> Button {
     let message = ClientMessage::RelaunchTeamMember { run_id: run.to_owned(), member_id: member.to_owned() };
-    Button::new(key, (t().teams.salon.relaunch)(name)).icon(icons::reset()).tone(Tone::Primary).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
+    Button::new(key, label).icon(icons::reset()).tone(Tone::Primary).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         app.act(tx, |desk| desk.send(&message));
     })
 }

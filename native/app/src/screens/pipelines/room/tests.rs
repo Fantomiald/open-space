@@ -124,15 +124,19 @@ impl Desk {
     }
 
     fn on(link: Option<Link>, width: f32, run: Value, sessions: &[Value]) -> Self {
+        Self::sized(link, (width, 900.0), run, sessions)
+    }
+
+    fn sized(link: Option<Link>, size: (f32, f32), run: Value, sessions: &[Value]) -> Self {
         words::follow(Some("en"));
         let (outbox, up, sent) = Outbox::kept();
         let (_, news) = unbounded();
-        let mut spec = AppSpec::<Snowkite>::without_init("Room", (width, 900.0), view);
+        let mut spec = AppSpec::<Snowkite>::without_init("Room", size, view);
         spec.poll = Some(crate::poll);
         spec.on_key = Some(crate::key);
         spec.fonts = crate::theme::sizes::FONTS;
         spec.families = crate::theme::sizes::FAMILIES;
-        let mut rt = spec.with_state(Snowkite::new(outbox, news, link, None)).headless_runtime((width, 900.0), Env { system_dark: true, scale: 1.0 });
+        let mut rt = spec.with_state(Snowkite::new(outbox, news, link, None)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
         rt.window_focus(true);
         let mut all: Vec<Value> = ["lead", "scout", "dev", "qa", "ship"].iter().map(|id| session(id, id, json!({}))).collect();
         for one in sessions {
@@ -425,6 +429,44 @@ fn an_agent_that_asks_comes_first_with_its_name() {
     desk.shows("Builder waits for your approval");
     desk.press(&own("ask-who"));
     assert_eq!(desk.shown(), Some("dev"));
+}
+
+#[test]
+fn a_long_question_scrolls_and_never_covers_the_message_box() {
+    let options: Vec<Value> = (1..=12).map(|n| json!({ "label": format!("Choice {n}"), "description": "What it changes for what comes next" })).collect();
+    let question = json!({ "question": "Which one?", "header": "", "options": options, "multiSelect": false });
+    let asks = json!({ "state": "perm", "permissions": [{ "requestId": "r1", "tool": "AskUserQuestion", "detail": "", "questions": [question] }] });
+    let desk = Desk::of(WIDE, run(&at_work(), &[], json!({})), &[session("dev", "dev", asks)]);
+    let [_, top, _, height] = desk.rect("request-r1");
+    let [_, send, _, _] = desk.rect(&format!("send-{}", super::run_draft(RUN)));
+    assert!(top + height < send - 20.0, "it ends at {}, over the box whose button is at {send}", top + height);
+    desk.hides("Session dev asks");
+}
+
+#[test]
+fn a_long_question_in_a_short_room_keeps_who_asks_in_place_and_its_buttons_in_reach() {
+    let options: Vec<Value> = (1..=12).map(|n| json!({ "label": format!("Choice {n}"), "description": "What it changes for what comes next" })).collect();
+    let question = json!({ "question": "Which one?", "header": "", "options": options, "multiSelect": false });
+    let asks = json!({ "state": "perm", "permissions": [{ "requestId": "r1", "tool": "AskUserQuestion", "detail": "", "questions": [question] }] });
+    for height in [300.0, 360.0, 500.0] {
+        let mut desk = Desk::sized(None, (WIDE, height), run(&at_work(), &[], json!({})), &[session("dev", "dev", asks.clone())]);
+        // several lines are being typed: the box takes more of the pane
+        desk.press("message");
+        desk.rt.paste("a line\n".repeat(8));
+        desk.draw();
+        let who = format!("ask-who-{RUN}");
+        let [_, before, _, _] = desk.rect(&who);
+        let [x, y, ..] = desk.rect("request-r1");
+        for _ in 0..3 {
+            desk.rt.wheel_xy(x + 6.0, y + 6.0, 0.0, -2000.0);
+            desk.draw();
+        }
+        let [_, after, _, _] = desk.rect(&who);
+        assert_eq!(before, after, "who asks scrolled away at {height}");
+        let [_, send, _, _] = desk.rect(&format!("send-{}", super::run_draft(RUN)));
+        let [_, answer, _, tall] = desk.rect("ask-dev-send");
+        assert!(answer >= before && answer + tall <= send, "the answer at {answer} with the box at {send}, height {height}");
+    }
 }
 
 #[test]
