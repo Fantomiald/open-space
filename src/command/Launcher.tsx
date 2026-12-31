@@ -13,6 +13,7 @@ import { can, isLimited } from '../state/scope.ts';
 import { LAUNCHER_DRAFT, readDraft } from '../state/drafts.ts';
 import { awaySince, homeOf, onComputer, placeOf, projectFolder, startState, type Machine } from '../state/machines.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
+import { resumeHeading } from '../state/resume-heading.ts';
 import { isolateOf, issueTicket, type StartFrom } from '../state/starts.ts';
 import { occupants, startsIsolated } from '../state/worktrees.ts';
 import { AddMenu, AttachmentStrip, DropOverlay } from './Attachments.tsx';
@@ -369,7 +370,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
             </div>
             {placeMenu}
             {ticketChip}
-            {!machine && <p className="cp-launcher__hint"><kbd className="cp-kbd">{quickKeys}</kbd> {words.startNowShort}</p>}
+            {!machine && cwd === startFolder && <p className="cp-launcher__hint"><kbd className="cp-kbd">{quickKeys}</kbd> {words.startNowShort}</p>}
           </div>
         )}
         {folded && shown && sectionChip}
@@ -398,11 +399,11 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
             ) : (
               <ul className="cp-resume__list">
                 {(allShown || wanted ? conversations : conversations.slice(0, RESUME_SHOWN)).map((conversation) => {
-                  const heading = resumeHeading(conversation);
+                  const { title, site } = resumeHeading(conversation);
                   return (
                   <li key={conversation.id}>
                     <button type="button" className="cp-resume__item" aria-pressed={resumeId === conversation.id} onClick={() => pickConversation(conversation)}>
-                      <span className="cp-resume__title">{heading}</span>
+                      <span className="cp-resume__title" title={conversation.title}>{title}{site && <span className="cp-resume__site">{site}</span>}</span>
                       <span className="cp-resume__when">
                         {conversation.provider && <span className="cp-resume__agent" role="img" aria-label={agentName(conversation.provider, preferences)} title={agentName(conversation.provider, preferences)}><ProviderLogo provider={conversation.provider} /></span>}
                         {everywhere && conversation.cwd && <span className="cp-resume__folder" title={homeRelative(conversation.cwd)}>{folderName(conversation.cwd)}</span>}
@@ -454,10 +455,6 @@ function useResumeHeight() {
     if (note.current && height.current) note.current.style.setProperty('--resume-height', `${height.current}px`);
   });
   return { list, note };
-}
-
-function resumeHeading({ name, title }: { name?: string; title: string }): string {
-  return name && title.startsWith(`${name} · `) ? title.slice(name.length + 3) : title;
 }
 
 /** The tags a conversation's session had when it left, as its session showed them. */

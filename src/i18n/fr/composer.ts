@@ -174,7 +174,7 @@ export const composer = {
     model: 'Modèle',
     permissions: 'Autorisations',
     start: 'Lancer',
-    startNowShort: 'tout de suite',
+    startNowShort: 'session vide',
     mentionShort: 'fichier ou personne',
     seeOthers: (count: number) => `Voir ${count === 1 ? "l’autre" : `les ${count} autres`}`,
     searchMessages: 'Chercher dans les messages',

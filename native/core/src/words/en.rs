@@ -2023,7 +2023,7 @@ pub static EN: Dictionary = Dictionary {
             model: "Model",
             permissions: "Permissions",
             start: "Start",
-            start_now_short: "right away",
+            start_now_short: "empty session",
             mention_short: "file or person",
             see_others: |count| format!("See {}", if count == 1.0 { "the other one".to_owned() } else { format!("the {count} others") }),
             search_messages: "Search the messages",
