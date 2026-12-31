@@ -221,7 +221,7 @@ fn outside(app: &Snowkite, of: &Mod) -> Option<El> {
         });
         row().w_full().gap(sizes::SPACE_3).items_center().child(files::line(&file.real, &[said], theme).grow(1.0)).children(act)
     });
-    let title = text(words.row).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM)).color(theme.colors.text_muted);
+    let title = text(words.row).font(TextStyle { weight: sizes::MEDIUM, ..sizes::BODY }).color(theme.colors.text);
     Some(col().w_full().gap(sizes::SPACE_2).role("group").label(words.row).child(title.a11y_hidden()).children(lines.collect::<Vec<_>>()))
 }
 
