@@ -3,6 +3,7 @@
 pub mod file_mentions;
 pub mod files;
 pub mod journal;
+pub mod other_apps;
 pub mod recent_folders;
 pub mod text_search;
 pub mod trash;
@@ -13,6 +14,8 @@ mod file_mentions_tests;
 mod files_tests;
 #[cfg(test)]
 mod journal_tests;
+#[cfg(test)]
+mod other_apps_tests;
 #[cfg(test)]
 mod recent_folders_tests;
 #[cfg(test)]

@@ -12442,7 +12442,9 @@ pub struct Onboarding {
     pub next: &'static str,
     pub intro: OnboardingIntro,
     pub check: OnboardingCheck,
+    pub apps: OnboardingApps,
     pub folders: OnboardingFolders,
+    pub look: OnboardingLook,
     pub work: OnboardingWork,
     pub notify: OnboardingNotify,
     pub launch: OnboardingLaunch,
@@ -12545,7 +12547,44 @@ impl OnboardingCheckAfter {
     }
 }
 
+pub struct OnboardingApps {
+    pub title: &'static str,
+    pub lead: &'static str,
+    pub choose: &'static str,
+    pub nothing: &'static str,
+    pub agents: &'static str,
+    pub parts: OnboardingAppsParts,
+    pub projects: fn(f64) -> String,
+    pub theme: fn(&str) -> String,
+    pub servers: fn(f64) -> String,
+    pub conversations: fn(f64) -> String,
+    pub take: &'static str,
+    pub without: &'static str,
+    pub rest: &'static str,
+}
+
+pub struct OnboardingAppsParts {
+    pub projects: &'static str,
+    pub theme: &'static str,
+    pub servers: &'static str,
+    pub conversations: &'static str,
+}
+
+impl OnboardingAppsParts {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "projects" => Some(self.projects),
+            "theme" => Some(self.theme),
+            "servers" => Some(self.servers),
+            "conversations" => Some(self.conversations),
+            _ => None,
+        }
+    }
+}
+
 pub struct OnboardingFolders {
+    pub from_apps: &'static str,
     pub title: &'static str,
     pub lead: &'static str,
     pub searching: &'static str,
@@ -12558,6 +12597,12 @@ pub struct OnboardingFolders {
     pub browse_failed: &'static str,
     pub locked: &'static str,
     pub need_one: &'static str,
+}
+
+pub struct OnboardingLook {
+    pub title: &'static str,
+    pub lead: &'static str,
+    pub from: fn(&str) -> String,
 }
 
 pub struct OnboardingWork {
@@ -12645,9 +12690,6 @@ impl OnboardingWorkCodexModes {
 }
 
 pub struct OnboardingNotify {
-    pub title: &'static str,
-    pub lead: &'static str,
-    pub sample: OnboardingNotifySample,
     pub notifications: &'static str,
     pub notifications_hint: &'static str,
     pub allow: &'static str,
@@ -12656,44 +12698,30 @@ pub struct OnboardingNotify {
     pub sound_hint: &'static str,
 }
 
-pub struct OnboardingNotifySample {
-    pub title: &'static str,
-    pub when: &'static str,
-    pub text: &'static str,
-    pub reply: &'static str,
-    pub open: &'static str,
-}
-
-impl OnboardingNotifySample {
+impl OnboardingNotify {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
-            "title" => Some(self.title),
-            "when" => Some(self.when),
-            "text" => Some(self.text),
-            "reply" => Some(self.reply),
-            "open" => Some(self.open),
+            "notifications" => Some(self.notifications),
+            "notificationsHint" => Some(self.notifications_hint),
+            "allow" => Some(self.allow),
+            "allowed" => Some(self.allowed),
+            "sound" => Some(self.sound),
+            "soundHint" => Some(self.sound_hint),
             _ => None,
         }
     }
 }
 
 pub struct OnboardingLaunch {
-    pub title: &'static str,
-    pub lead: &'static str,
     pub open: &'static str,
-}
-
-impl OnboardingLaunch {
-    /// The text under the key the page reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "title" => Some(self.title),
-            "lead" => Some(self.lead),
-            "open" => Some(self.open),
-            _ => None,
-        }
-    }
+    pub resume: &'static str,
+    pub resume_lead: &'static str,
+    pub first: &'static str,
+    pub first_lead: fn(&str, &str) -> String,
+    pub tour: &'static str,
+    pub tour_hint: &'static str,
+    pub tour_prompt: &'static str,
 }
 
 pub struct Recap {

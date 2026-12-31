@@ -790,6 +790,10 @@ fn a_theme_of_vs_code_gives_the_colours_the_page_gives_it() {
         ["glass.jsonc", "{\"colors\":{\"editor.background\":\"#1b1d2a\",\"focusBorder\":\"#ffffff80\",\"button.background\":\"#1b1d2b\",\"descriptionForeground\":\"#d8dcec10\"}}"],
         ["quotes.json", "{\"name\":\"A \\\"b\\\" // c, }\",\"colors\":{\"editor.background\":\"#000\"}}"],
         ["long.json", "{\"name\":\"  a   very very very very very very very long name\",\"colors\":{\"editor.background\":\"#fdf6e3\",\"foreground\":\"#657b83\"}}"],
+        [
+            "owl.json",
+            "{\"colors\":{\"editor.background\":\"#011627\",\"editor.foreground\":\"#dadada\",\"button.background\":\"#7e57c2cc\",\"tab.inactiveForeground\":\"#568ab5\"},\"tokenColors\":[{\"scope\":[\"entity.name.function\"],\"settings\":{\"foreground\":\"#c792ea\"}},{\"scope\":\"meta, entity.name.function\",\"settings\":{\"foreground\":\"#82AAFF\"}}]}"
+        ],
         ["package.json", "{\"name\":\"x\"}"],
         ["red.json", "{\"colors\":{\"editor.background\":\"red\"}}"],
         ["list.json", "[]"],

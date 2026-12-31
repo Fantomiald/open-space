@@ -6,12 +6,14 @@ use snowkite_core::state::Change;
 use crate::screens::settings::programs::version;
 use crate::{MAIN, Place, Snowkite};
 
+mod apps;
 mod logo_dots;
 mod look;
 mod news;
 mod opening;
 mod setup;
 mod steps;
+mod taken;
 #[cfg(test)]
 mod tests;
 

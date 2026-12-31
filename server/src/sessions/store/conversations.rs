@@ -20,7 +20,7 @@ use std::time::UNIX_EPOCH;
 use fancy_regex::Regex;
 use shared::lists::search::{fold_query, matches_all, snippet_of};
 use shared::lists::session_names::is_numbered_name;
-use shared::types::{Conversation, Num, SessionCache, TextMatch};
+use shared::types::{Conversation, ConversationCounts, Num, SessionCache, TextMatch};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::base::claude_folders::project_key;
@@ -375,6 +375,22 @@ fn describe(found: &Found) -> Option<Conversation> {
 /// The folder's conversations, most recent first, without those already open here (`exclude`) and without empty ones.
 pub async fn list_conversations(reach: Reach, exclude: HashSet<String>, home: PathBuf) -> Vec<Conversation> {
     apart(move || reach.files(&exclude, &home).iter().take(LIST_LIMIT).filter_map(describe).collect()).await
+}
+
+/// The conversations of this computer, wherever they were started: how many each agent has, and the latest whose folder is
+/// still there.
+pub async fn known_conversations(home: PathBuf, max: usize) -> (ConversationCounts, Vec<Conversation>) {
+    apart(move || {
+        let is_one = |entry: &fs::DirEntry| entry.file_name().to_str().and_then(|name| name.strip_suffix(".jsonl")).is_some_and(is_conversation_id);
+        let projects = entries(&home.join(".claude").join("projects"));
+        let claude: usize = projects.iter().map(|project| entries(&project.path()).iter().filter(|entry| is_one(entry)).count()).sum();
+        let codex = codex_rollouts(&home).len();
+        let everywhere = Reach { cwd: String::new(), everywhere: Some(vec![home.clone()]), codex: true };
+        let there = |conversation: &Conversation| conversation.cwd.as_deref().is_some_and(|cwd| Path::new(cwd).is_dir());
+        let recent = everywhere.files(&HashSet::new(), &home).iter().filter_map(describe).filter(there).take(max).collect();
+        (ConversationCounts { claude: Num(claude as f64), codex: Num(codex as f64) }, recent)
+    })
+    .await
 }
 
 const ACCENTED: [(char, &str); 7] = [('a', "àâäáãå"), ('c', "ç"), ('e', "éèêë"), ('i', "îïíì"), ('n', "ñ"), ('o', "ôöóòõ"), ('u', "ùûüú")];

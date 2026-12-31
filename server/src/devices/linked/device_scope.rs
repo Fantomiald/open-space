@@ -292,6 +292,7 @@ fn phone_sees(message: &OwnMessage) -> Sees {
         | M::ModStore { .. }
         | M::ModCreated { .. }
         | M::RootSuggestions { .. }
+        | M::OtherApps { .. }
         | M::Terminals { .. }
         | M::Took { .. }
         | M::Coming { .. } => Sees::Deny,

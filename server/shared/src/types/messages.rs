@@ -126,6 +126,7 @@ pub enum ClientMessage {
         preferences: Box<Preferences>,
     },
     SuggestRoots,
+    FindApps,
     Forges,
     CheckSetup,
     TestNotification,
@@ -1007,6 +1008,11 @@ pub enum OwnMessage {
     },
     RootSuggestions {
         suggestions: Vec<RootSuggestion>,
+    },
+    OtherApps {
+        apps: Vec<OtherApp>,
+        conversations: ConversationCounts,
+        recent: Vec<Conversation>,
     },
     Setup {
         git: Option<String>,

@@ -61,6 +61,23 @@ logos! {
     "vtcode" "../../assets/agents/vtcode.svg",
 }
 
+/// The logo of another coding app, `size` points, by its id as the server says it.
+pub fn app_logo(id: &str, size: f32) -> El {
+    macro_rules! logo {
+        ($file:literal) => {{
+            static LOGO: Icon = Icon::svg($file, include_str!(concat!("../../assets/apps/", $file, ".svg")));
+            icon(&LOGO, size).icon_one_color().a11y_hidden()
+        }};
+    }
+    match id {
+        "orca" => logo!("orca"),
+        "t3code" => logo!("t3code"),
+        "vscode" => logo!("vscode"),
+        "cursor" => agent_logo("acp-cursor", size),
+        _ => sized(super::code(), size),
+    }
+}
+
 /// Shown for an agent without a mark of its own.
 pub(super) const ROBOT: &str = "bot";
 

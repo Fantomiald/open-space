@@ -1,4 +1,4 @@
-//! The five steps of the first start, as the page draws them.
+//! The steps of the first start, as the page draws them; those of the other apps, the theme and the end are in `taken.rs`.
 
 use rune::{Align, Color, Cursor, Cx, El, IntoPressHandler, Key, LiveRegion, ScrollSpec, Shadow, TextStyle, Transition, Tx, col, el, row, text};
 use rune_kit::headless;
@@ -10,8 +10,9 @@ use snowkite_core::state::accounts::setup::{SetupAgent, SetupState, install_comm
 use snowkite_core::state::desk::ToastKind;
 use snowkite_core::words::t;
 
-use super::setup::{self, Draft, Facts, List, STAGE, STEPS};
-use super::{cover, look};
+use super::apps;
+use super::setup::{self, Draft, Facts, List, STAGE, Step};
+use super::{cover, look, taken};
 use crate::desktop::background;
 use crate::icons::{self, fibre::fibre, marks};
 use crate::kit::{Opt, dot, over, select, switch};
@@ -21,11 +22,11 @@ use crate::theme::{Theme, sizes};
 use crate::{Snowkite, kit};
 
 /// The rem of the page.
-const REM: f32 = 16.0;
+pub(super) const REM: f32 = 16.0;
 const TOP: f32 = 56.0;
 const FOOT: f32 = 84.0;
 const MARGIN: f32 = 10.0;
-const CARD: f32 = 31.0 * REM;
+pub(super) const CARD: f32 = 31.0 * REM;
 const WIDE: f32 = 39.0 * REM + 24.0;
 /// A window under these is narrow, or short.
 const NARROW: f32 = 52.0 * REM;
@@ -35,53 +36,55 @@ const SMALL: f32 = 40.0 * REM;
 const TITLE_BAR: f32 = 20.0;
 /// An agent's tile.
 const TILE: f32 = 9.0 * REM;
-const HINT: f32 = 12.5;
+pub(super) const HINT: f32 = 12.5;
 
 /// How large the window is, and what that changes.
 #[derive(Clone, Copy)]
-struct Room {
+pub(super) struct Room {
     /// of the card the steps are on
-    width: f32,
-    height: f32,
-    narrow: bool,
-    short: bool,
-    small: bool,
+    pub(super) width: f32,
+    pub(super) height: f32,
+    pub(super) narrow: bool,
+    pub(super) short: bool,
+    pub(super) small: bool,
 }
 
-struct Draw<'a> {
-    app: &'a Snowkite,
-    theme: &'a Theme,
-    draft: &'a Draft,
-    facts: Facts,
-    room: Room,
+pub(super) struct Draw<'a> {
+    pub(super) app: &'a Snowkite,
+    pub(super) theme: &'a Theme,
+    pub(super) draft: &'a Draft,
+    pub(super) facts: Facts,
+    pub(super) room: Room,
+    steps: Vec<Step>,
 }
 
-fn font(size: f32, weight: f32) -> TextStyle {
+pub(super) fn font(size: f32, weight: f32) -> TextStyle {
     TextStyle::new(size, weight).lh(size * sizes::LEADING)
 }
 
-fn said(words: impl Into<String>, size: f32, color: Color) -> El {
+pub(super) fn said(words: impl Into<String>, size: f32, color: Color) -> El {
     text(words.into()).font(font(size, sizes::REGULAR)).color(color)
 }
 
 /// What is pressed: its own ring, and its name.
-fn press<M>(key: impl Into<String>, name: &str, body: El, press: impl IntoPressHandler<M>) -> El {
+pub(super) fn press<M>(key: impl Into<String>, name: &str, body: El, press: impl IntoPressHandler<M>) -> El {
     headless::Button::new(body.key(key.into()).cursor(Cursor::Pointer).focus_ring(2.0, 2.0, look::RING.color())).label(name).on_press(press).build()
 }
 
 /// A choice among some.
-fn radio<M>(key: impl Into<String>, name: &str, on: bool, body: El, chosen: impl IntoPressHandler<M>) -> El {
+pub(super) fn radio<M>(key: impl Into<String>, name: &str, on: bool, body: El, chosen: impl IntoPressHandler<M>) -> El {
     press(key, name, body, chosen).role("radio").checked(on)
 }
 
-fn inset(width: f32, color: Color) -> Shadow {
+pub(super) fn inset(width: f32, color: Color) -> Shadow {
     Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: width, color, inset: true }
 }
 
 pub fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let setup = &app.onboarding.setup;
     let draft = setup.draft.as_ref()?;
-    let theme = look::classic();
+    let own = taken::theme(app, draft);
+    let theme = own.as_ref().filter(|_| setup::opening(app).is_none()).unwrap_or_else(|| look::classic());
     let c = &theme.colors;
     let (width, height) = cx.window_size();
     let whole = cover("setup", t().onboarding.label).fill(c.floor).on_key_preview(setup::key).key_layer(setup::key);
@@ -94,7 +97,7 @@ pub fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let bar = if !background::headless() && cx.titlebar_inset() > 0.0 { TITLE_BAR } else { 0.0 };
     let room =
         Room { width: width - 64.0 - 2.0 * MARGIN, height: height - bar - 2.0 * MARGIN - TOP - FOOT, narrow: width <= NARROW, short: height <= SHORT, small: width <= SMALL };
-    let draw = Draw { app, theme, draft, facts: setup::facts(app, draft), room };
+    let draw = Draw { app, theme, draft, facts: setup::facts(app, draft), room, steps: setup::steps_of(app) };
     let mut layer = vec![];
     let stage = draw.stage(cx, &mut layer);
     let mut body = row().key("setup-app").w_full().h_full().pt(bar).transition(Transition::opacity()).transition_motion(sizes::ease(0.9), sizes::ease(setup::LEAVE));
@@ -155,6 +158,15 @@ fn notices(app: &Snowkite, width: f32) -> Option<El> {
 }
 
 impl Draw<'_> {
+    fn classic(&self) -> bool {
+        self.draft.look == look::CLASSIC
+    }
+
+    /// The place of the step among those to go through.
+    fn at(&self) -> usize {
+        self.steps.iter().position(|step| *step == self.draft.step).unwrap_or(0)
+    }
+
     /// The rail of the window to come, for the eye only.
     fn rail(&self) -> El {
         let c = &self.theme.colors;
@@ -184,18 +196,19 @@ impl Draw<'_> {
         let way = if self.app.onboarding.setup.forward { 18.0 } else { -18.0 };
         let moves = |x: f32| Transition::offset(x, 0.0).combined(Transition::opacity()).combined(Transition::blur(6.0));
         let body = match step {
-            0 => self.check(),
-            1 => self.folders(),
-            2 => self.work(layer),
-            3 => self.notify(),
-            _ => self.launch(),
+            Step::Agent => self.check(),
+            Step::Apps => self.apps(),
+            Step::Folders => self.folders(),
+            Step::Look => self.looks(),
+            Step::Work => self.work(layer),
+            Step::Start => self.start(),
         };
         let (px, py) = if self.room.small { (16.0, 16.0) } else { (40.0, 24.0) };
         // in the middle while it fits, from its top otherwise
         let body = body.w_full().min_h(self.room.height).px(px).py(py).items_center();
         let body = if self.room.narrow { body } else { body.justify_center() };
         let page = col()
-            .key(format!("setup-step-{step}"))
+            .key(format!("setup-step-{}", step.name()))
             .absolute(0.0, 0.0)
             .w_full()
             .h_full()
@@ -203,9 +216,11 @@ impl Draw<'_> {
             .transition(Transition::asymmetric(moves(way), moves(-way)))
             .transition_motion(sizes::ease(0.52), sizes::ease(0.42))
             .child(body);
-        let dawn = [(0.0, look::DAWN.color()), (0.7, look::DAWN.color().alpha(0.0))];
+        let dawn = if self.classic() { look::DAWN.color() } else { c.accent.alpha(if self.theme.light { 0.0 } else { 0.05 }) };
+        let dawn = [(0.0, dawn), (0.7, dawn.alpha(0.0))];
+        let [high, low] = if self.classic() { look::STAGE.map(look::Ink::color) } else { [c.floor.mix(c.work, 0.62), c.floor.mix(c.work, 0.34)] };
         let ground = el()
-            .linear_gradient(std::f32::consts::PI, [(0.0, look::STAGE[0].color()), (1.0, look::STAGE[1].color())])
+            .linear_gradient(std::f32::consts::PI, [(0.0, high), (1.0, low)])
             .child(el().absolute(0.0, 0.0).w_full().h_full().radial_gradient([0.5, 0.0], [cx.window_width() * 0.6, self.room.height * 0.6], dawn).inert());
         let stage = col()
             .key(STAGE)
@@ -230,11 +245,12 @@ impl Draw<'_> {
     fn title(&self) -> String {
         let words = &t().onboarding;
         match self.draft.step {
-            0 => self.check_words().0,
-            1 => words.folders.title.to_owned(),
-            2 => words.work.title.to_owned(),
-            3 => words.notify.title.to_owned(),
-            _ => words.launch.title.to_owned(),
+            Step::Agent => self.check_words().0,
+            Step::Apps => words.apps.title.to_owned(),
+            Step::Folders => words.folders.title.to_owned(),
+            Step::Look => words.look.title.to_owned(),
+            Step::Work => words.work.title.to_owned(),
+            Step::Start => self.start_words().0,
         }
     }
 
@@ -242,7 +258,7 @@ impl Draw<'_> {
         let c = &self.theme.colors;
         let words = &t().onboarding;
         let place = text(words.label).font(font(HINT, sizes::MEDIUM)).color(c.text_muted);
-        let crumb = row().gap(8.0).child(place).child(said((words.count)((self.draft.step + 1) as f64, STEPS as f64), HINT, c.text_faint));
+        let crumb = row().gap(8.0).child(place).child(said((words.count)((self.at() + 1) as f64, self.steps.len() as f64), HINT, c.text_faint));
         let languages = vec![Opt::new("fr", "Français"), Opt::new("en", "English")];
         let now = self.app.state.store.preferences().and_then(|now| now.language.as_ref()).map_or("en", Language::as_str);
         let open = self.app.onboarding.setup.list == Some(List::Language);
@@ -258,14 +274,14 @@ impl Draw<'_> {
         let c = &self.theme.colors;
         let words = &t().onboarding;
         let step = self.draft.step;
-        let blocked = step == 0 && self.facts.blocked();
+        let blocked = step == Step::Agent && self.facts.blocked();
         let quiet = |key: &str, name: &'static str, pressed: fn(&mut Snowkite, &mut Tx)| {
             let words = text(name).font(font(13.5, sizes::MEDIUM)).color(c.text_muted).group_color(c.text).a11y_hidden();
             press(key, name, row().h(38.0).px(16.0).items_center().radius(10.0).hover_group().hover_fill(c.tint_1).child(words), pressed)
         };
         let left = if blocked {
-            quiet("setup-without", words.check.without, |app, tx| setup::go(app, 1, tx))
-        } else if step > 0 {
+            quiet("setup-without", words.check.without, setup::after)
+        } else if step != Step::Agent {
             quiet("setup-back", words.back, setup::back)
         } else {
             el()
@@ -275,25 +291,39 @@ impl Draw<'_> {
             let key = enter.then(|| row().px(6.0).py(1.0).radius(5.0).fill(c.accent_text.alpha(0.07)).child(key).a11y_hidden());
             let words = text(name).font(font(13.5, sizes::MEDIUM)).color(c.accent_text).a11y_hidden();
             let body = row().h(38.0).px(16.0).gap(10.0).items_center().radius(10.0).fill(c.accent).child(words).children(key);
-            let body = if on { body.hover_fill(c.accent.mix(Color::WHITE, 0.6)).press_scale(0.98).cursor(Cursor::Pointer) } else { body.opacity(0.35) };
+            let body = if on {
+                body.hover_fill(if self.theme.light { c.accent.mix(c.floor, 0.2) } else { c.accent.mix(Color::WHITE, if self.classic() { 0.6 } else { 0.08 }) })
+                    .press_scale(0.98)
+                    .cursor(Cursor::Pointer)
+            } else {
+                body.opacity(0.35)
+            };
             headless::Button::new(body.key("setup-next").focus_ring(2.0, 2.0, look::RING.color())).label(name).disabled(!on).on_press(setup::next).build()
         };
         let right = if blocked {
             main(words.check.again, false, true)
-        } else if step < STEPS - 1 {
-            main(words.next, true, self.facts.goes_on(step))
-        } else {
+        } else if step == Step::Start {
             main(words.launch.open, true, true)
+        } else if step == Step::Apps && !self.draft.taken {
+            main(if apps::takes(&self.app.onboarding.setup.others, self.draft) { words.apps.take } else { words.apps.without }, true, true)
+        } else {
+            main(words.next, true, self.facts.goes_on(step))
         };
-        let dots = (0..STEPS).map(|at| {
-            let (width, color) = if at == step { (20.0, c.text) } else { (6.0, if at < step { c.text.alpha(0.32) } else { c.tint_3 }) };
+        let skips = matches!(step, Step::Folders | Step::Look | Step::Work) && self.facts.goes_on(step);
+        let rest = skips.then(|| quiet("setup-rest", words.apps.rest, |app, tx| setup::finish(app, None, tx)));
+        let right = row().gap(4.0).items_center().children(rest).child(right);
+        let here = self.at();
+        // no room for them between the buttons: the count at the top says it
+        let shown = if self.room.small { 0 } else { self.steps.len() };
+        let dots = (0..shown).map(|at| {
+            let (width, color) = if at == here { (20.0, c.text) } else { (6.0, if at < here { c.text.alpha(0.32) } else { c.tint_3 }) };
             el().key(format!("dot-{at}")).w(width).h(6.0).radius(3.0).fill(color)
         });
         let dots = row().absolute(0.0, 0.0).w_full().h_full().items_center().justify_center().gap(6.0).children(dots).inert().a11y_hidden();
         row().w_full().h(FOOT).px(if self.room.small { 16.0 } else { 28.0 }).items_center().justify_between().child(dots).child(left).child(right)
     }
 
-    fn head(&self, above: Option<El>, gap: f32, title: String, lead: String) -> El {
+    pub(super) fn head(&self, above: Option<El>, gap: f32, title: String, lead: String) -> El {
         let c = &self.theme.colors;
         let above = above.filter(|_| !self.room.short);
         let size = if self.room.small { 24.0 } else { 30.0 };
@@ -310,24 +340,25 @@ impl Draw<'_> {
     }
 
     /// The tile over the title, with the light that runs round it while something is looked for.
-    fn orb(&self, icon: El, lit: bool) -> El {
+    pub(super) fn orb(&self, icon: El, lit: bool) -> El {
         let c = &self.theme.colors;
-        let size = if self.room.small { 72.0 } else { 104.0 };
-        let radius = if self.room.small { 20.0 } else { 30.0 };
-        let halo = look::halo(size + 80.0, [look::ORB_LIGHT, look::ORB_LIGHT], 0.65).absolute(-40.0, -40.0);
+        let size = if self.room.small { 72.0 } else { 88.0 };
+        let radius = if self.room.small { 20.0 } else { 26.0 };
+        let halo = (!self.theme.light).then(|| look::halo(size + 80.0, [look::ORB_LIGHT, look::ORB_LIGHT], 0.65).absolute(-40.0, -40.0));
+        let [high, low] = if self.classic() { look::ORB.map(look::Ink::color) } else { [c.canvas, c.nav] };
         let ground = el().absolute(0.0, 0.0).w_full().h_full().radius(radius);
-        let ground = ground.linear_gradient(std::f32::consts::PI, [(0.0, look::ORB[0].color()), (1.0, look::ORB[1].color())]);
+        let ground = ground.linear_gradient(std::f32::consts::PI, [(0.0, high), (1.0, low)]);
         let ground = ground.box_shadow(Shadow { x: 0.0, y: 20.0, blur: 60.0, spread: -20.0, color: look::ORB_SHADOW.color(), inset: false }).box_shadow(inset(1.0, c.tint_3));
         let light = lit.then(|| fibre(&light(), 1.0, radius, 2.2));
-        el().size(size, size).center().child(halo).child(ground).child(icon.color(c.accent)).children(light).a11y_hidden()
+        el().size(size, size).center().children(halo).child(ground).child(icon.color(if self.classic() { c.accent } else { c.text })).children(light).a11y_hidden()
     }
 
-    fn icon_orb(&self, icon: El) -> El {
-        self.orb(icons::sized(icon, 38.0), false)
+    pub(super) fn icon_orb(&self, icon: El) -> El {
+        self.orb(icons::sized(icon, 34.0), false)
     }
 
     /// The card of a step's rows.
-    fn card(&self, width: f32) -> El {
+    pub(super) fn card(&self, width: f32) -> El {
         let c = &self.theme.colors;
         col().w_full().max_w(width).radius(14.0).fill(c.nav).border(1.0, c.tint_2)
     }
@@ -363,7 +394,7 @@ impl Draw<'_> {
         let (title, lead) = self.check_words();
         let checked = self.facts.checked;
         let helped = self.helped().filter(|_| checked);
-        let head = self.head(Some(self.orb(marks::snowkite(42.0), !checked)), 24.0, title, lead);
+        let head = self.head(Some(self.orb(marks::snowkite(38.0), !checked)), 24.0, title, lead);
         let tiles = self.facts.agents.iter().enumerate().map(|(at, agent)| self.tile(at, agent, helped));
         // side by side as long as the card has room for them, a little over its margins if need be
         let line = self.facts.agents.len() as f32 * (TILE + 12.0) - 12.0;
@@ -611,7 +642,7 @@ impl Draw<'_> {
         let words = &t().onboarding.folders;
         let setup = &self.app.onboarding.setup;
         let note = |words: &'static str| said(words, HINT, c.text_muted).wrap().px(10.0).py(8.0);
-        let head = self.head(Some(self.icon_orb(icons::folder())), 24.0, words.title.to_owned(), words.lead.to_owned());
+        let head = self.head(Some(self.icon_orb(icons::folder())), 24.0, words.title.to_owned(), if self.draft.taken { words.from_apps } else { words.lead }.to_owned());
         let mut card = self.card(CARD).padding(6.0);
         if self.app.state.store.roots_locked() {
             let rows = self.facts.roots.iter().enumerate().map(|(at, root)| self.folder(at, root, "", true));
@@ -699,13 +730,11 @@ impl Draw<'_> {
         let model = if agent == "claude" { self.models() } else { self.agent_model(agent, &name, layer) };
         let isolate = switch("setup-isolate", words.isolate, self.draft.isolate != Isolate::Never)
             .on_change(|app: &mut Snowkite, on, tx: &mut Tx| setup::edit(app, tx, |draft| draft.isolate = if on { Isolate::Busy } else { Isolate::Never }));
-        let line = |line: El| line.px(16.0).py(14.0);
-        let card = self.card(if self.room.narrow { CARD } else { WIDE });
-        let card = card.child(line(self.row(words.model, &hint, Some(model)))).child(el().w_full().h(1.0).fill(c.tint_2)).child(line(self.row(
-            words.isolate,
-            words.isolate_hint,
-            Some(isolate.build(self.theme)),
-        )));
+        let own = [self.row(words.model, &hint, Some(model)), self.row(words.isolate, words.isolate_hint, Some(isolate.build(self.theme)))];
+        let mut card = self.card(if self.room.narrow { CARD } else { WIDE });
+        for (at, line) in own.into_iter().chain(self.news()).enumerate() {
+            card = card.children((at > 0).then(|| el().w_full().h(1.0).fill(c.tint_2))).child(line.px(16.0).py(14.0));
+        }
         col().child(head).child(modes).child(col().w_full().items_center().pt(14.0).child(card))
     }
 
@@ -780,59 +809,15 @@ impl Draw<'_> {
         row().w(200.0).shrink_by(0.0).child(list.build(self.theme, layer))
     }
 
-    // The notifications
-
-    fn notify(&self) -> El {
-        let c = &self.theme.colors;
+    /// What tells the user a session waits: the notifications, and the sound.
+    fn news(&self) -> [El; 2] {
         let words = &t().onboarding.notify;
         let allowed = self.app.onboarding.setup.allowed;
-        let head = self.head(Some(self.desk()), 30.0, words.title.to_owned(), words.lead.to_owned());
         let allow = self.allow("setup-allow", if allowed { words.allowed } else { words.allow }, allowed, false, |app, tx| {
             app.onboarding.setup.allowed |= setup::send(app, &ClientMessage::TestNotification, tx);
         });
         let sound = switch("setup-sound", words.sound, !self.app.state.desk.ui().muted).on_change(|app: &mut Snowkite, _, tx: &mut Tx| app.act(tx, |desk| desk.toggle_sound()));
-        let line = |line: El| line.px(16.0).py(14.0);
-        let card = self
-            .card(CARD)
-            .child(line(self.row(words.notifications, words.notifications_hint, Some(allow))))
-            .child(el().w_full().h(1.0).fill(c.tint_2))
-            .child(line(self.row(words.sound, words.sound_hint, Some(sound.build(self.theme)))));
-        col().child(head).child(card)
-    }
-
-    /// A screen where a notification comes in, for the eye only.
-    fn desk(&self) -> El {
-        let c = &self.theme.colors;
-        let words = &t().onboarding.notify.sample;
-        let ground = [(0.0, look::DESK[0].color()), (0.7, look::DESK[1].color())];
-        let icon = el().size(34.0, 34.0).center().radius(9.0).linear_gradient(std::f32::consts::PI, [(0.0, look::NOTE_ICON[0].color()), (1.0, look::NOTE_ICON[1].color())]);
-        let icon = icon.border(1.0, Color::WHITE.alpha(0.11)).child(marks::snowkite(18.0).color(look::MARK.color()));
-        let title = text(words.title).font(font(HINT, sizes::SEMIBOLD)).color(look::MARK.color()).truncate().min_w(0.0).shrink();
-        let title = row().w_full().justify_between().gap(8.0).child(title).child(said(words.when, 11.0, look::NOTE_WHEN.color()));
-        let body = text(words.text).font(TextStyle::new(12.0, sizes::REGULAR).lh(16.8)).color(look::NOTE_TEXT.color()).wrap().pt(3.0);
-        let action = |words: &'static str| row().px(10.0).py(4.0).radius(sizes::RADIUS_SM).fill(Color::WHITE.alpha(0.11)).child(said(words, 11.5, look::MARK.color()));
-        let actions = row().gap(6.0).pt(12.0).child(action(words.reply)).child(action(words.open));
-        let note = row().w(300.0).padding(12.0).gap(10.0).items_start().radius(14.0).fill(look::NOTE.color()).border(1.0, Color::WHITE.alpha(0.11));
-        let note = note.box_shadow(Shadow { x: 0.0, y: 10.0, blur: 40.0, spread: 0.0, color: Color::BLACK.alpha(0.5), inset: false });
-        let note = note.child(icon).child(col().grow(1.0).min_w(0.0).child(title).child(body).child(actions));
-        let away = if self.app.onboarding.setup.note { 0.0 } else { 340.0 };
-        let note = note.pin(None, Some(36.0), Some(12.0), None).offset(away, 0.0).offset_motion(sizes::ease(0.7));
-        el().w_full()
-            .max_w(CARD)
-            .h(if self.room.small { 144.0 } else { 176.0 })
-            .radius(sizes::RADIUS_XL)
-            .clip_rounded(sizes::RADIUS_XL)
-            .radial_gradient([0.7, 0.0], [CARD * 0.8, 176.0 * 1.2], ground)
-            .child(el().absolute(0.0, 0.0).w_full().h(24.0).fill(Color::BLACK.alpha(0.18)))
-            .child(note)
-            .child(el().absolute(0.0, 0.0).w_full().h_full().radius(sizes::RADIUS_XL).border(1.0, c.tint_2))
-            .inert()
-            .a11y_hidden()
-    }
-
-    fn launch(&self) -> El {
-        let words = &t().onboarding.launch;
-        col().child(self.head(Some(self.icon_orb(icons::check())), 24.0, words.title.to_owned(), words.lead.to_owned()))
+        [self.row(words.notifications, words.notifications_hint, Some(allow)), self.row(words.sound, words.sound_hint, Some(sound.build(self.theme)))]
     }
 }
 
