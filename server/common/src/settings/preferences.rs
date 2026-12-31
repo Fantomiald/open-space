@@ -161,6 +161,7 @@ pub fn default_preferences(home: &str) -> Preferences {
         banner_mod: None,
         dashboards: None,
         list_sections: None,
+        automation_sections: None,
         tag_rules: None,
         rail_mods: None,
         rail_shortcuts: None,
@@ -327,6 +328,7 @@ pub fn parse_preferences(raw: &Value, home: &str) -> PartialPreferences {
     found.push_detail = string("pushDetail").filter(|detail| is_push_detail(detail)).map(PushDetail::from);
     found.dashboards = parse_dashboards(&raw["dashboards"]);
     found.list_sections = parse_list_sections(&raw["listSections"]);
+    found.automation_sections = parse_list_sections(&raw["automationSections"]);
     found.tag_rules = parse_tag_rules(&raw["tagRules"]);
     found.rail_mods = parse_rail_mods(&raw["railMods"]);
     found.rail_shortcuts = parse_rail_shortcuts(&raw["railShortcuts"]);
@@ -689,6 +691,7 @@ mod tests {
             json!({ "devicePermissions": { "notes": true, "files": true, "branches": false, "triggers": false, "preferences": false, "full": false } }),
             json!({ "dashboards": [] }),
             json!({ "listSections": { "sections": [{ "id": "work", "name": "Work" }], "placed": {} } }),
+            json!({ "automationSections": { "sections": [{ "id": "work", "name": "Work" }], "placed": { "694ca02c139299e8": "work" } } }),
             json!({ "railMods": [] }),
             json!({ "railShortcuts": [] }),
             json!({ "savedTags": [{ "name": "bug", "hint": "" }] }),

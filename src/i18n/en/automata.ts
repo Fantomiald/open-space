@@ -19,6 +19,7 @@ export const automata: Dictionary['automata'] = {
   },
   tabs: { triggers: 'Triggers', runs: 'External runs', connections: 'Connections', access: 'External access' },
 
+  sections: { unsorted: 'No section', removeTitle: 'What it holds stays in the list, in no section' },
   board: {
     views: { list: 'Automatons', history: 'History' },
     summary: { active: (count: number) => `${count} active`, live: (count: number) => `${count} running`, next: 'next start' },

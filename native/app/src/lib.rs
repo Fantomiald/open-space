@@ -134,6 +134,7 @@ places! {
     menus: screens::menus::Menus,
     marks: screens::shared::marks::Marks,
     media: screens::shared::media::Media,
+    filed: screens::shared::filed::Filed,
     notices: screens::notices::Notices,
     terminal: screens::terminal::Terminal,
     browser: screens::browser::Browser,

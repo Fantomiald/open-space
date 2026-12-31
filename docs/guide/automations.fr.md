@@ -31,6 +31,8 @@ Un déclencheur lance une session tout seul, à heure fixe (cron) ou quand un au
 
 Tu peux avoir 50 déclencheurs au plus.
 
+Clic droit sur un déclencheur, puis **Ranger dans…**, pour le mettre dans une section à toi (Pro, Perso…), ou glisse-le dedans. Un clic droit dans le vide de la liste crée une section vide. La page Pipelines a les mêmes sections, et chaque page ne montre que celles qu'elle utilise. Double-clic sur le nom d'une section pour la renommer, clic droit pour la déplacer ou la supprimer.
+
 Les raccourcis de règles ajoutent ces règles :
 
 | Raccourci | Règles |

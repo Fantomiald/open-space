@@ -3755,6 +3755,7 @@ pub static FR: Dictionary = Dictionary {
                 same: "La session du dernier run, avec sa conversation, un run à la fois. Changer son dossier ou ses droits en ouvre une nouvelle.",
             },
         },
+        sections: AutomataSections { unsorted: "Non rangé", remove_title: "Son contenu reste dans la liste, sans section" },
         board: AutomataBoard {
             views: AutomataBoardViews { list: "Automates", history: "Historique" },
             summary: AutomataBoardSummary {

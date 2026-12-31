@@ -11,13 +11,15 @@ import { modeLabel } from '../state/labels.ts';
 import { useSessions } from '../state/sessions.ts';
 import { folderChoices } from '../state/triggers.ts';
 import { failedMember, liveCounts, newTeamInput, runState, type RunState } from '../state/teams.ts';
+import { firstFiled } from '../state/automation-sections.ts';
 import { useDismiss } from './useDismiss.ts';
 import { blankAgent, freeAgentName } from '../state/agents.ts';
 import { ScrollingName } from './ScrollingName.tsx';
 import { useTeamFace } from './SessionFace.tsx';
 import { FolderPicker } from './FolderPicker.tsx';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
-import { MenuItems } from './MenuItems.tsx';
+import { FiledSections, useFiling, useSectionMenu } from './FiledSections.tsx';
+import { MenuItems, type MenuItem } from './MenuItems.tsx';
 import { AccountMenu, accountName } from './Accounts.tsx';
 import { HaltButton } from './TeamBar.tsx';
 import { EmptyState, Row } from './PrefsRow.tsx';
@@ -65,6 +67,8 @@ function Teams({ page = false }: { page?: boolean }) {
     setShown(teamAsk.id);
     useSessions.setState({ teamAsk: null });
   }, [teamAsk]);
+  const filing = useFiling(state.teams);
+  const sectionMenu = useSectionMenu(filing, t.teams.title);
   const words = t.teams;
   const team = shown && shown !== 'new' ? state.teams.find((each) => each.id === shown) ?? null : null;
   const close = page ? () => setShown(null) : () => openTeams(false);
@@ -97,7 +101,7 @@ function Teams({ page = false }: { page?: boolean }) {
   );
   const detail = shown === null ? null : <TeamDetail key={shown} team={team} close={close} onAgent={pickAgent} />;
   if (page) {
-    const current = shown ?? state.teams[0]?.id ?? null;
+    const current = shown ?? firstFiled(state.teams, filing.sections)?.id ?? null;
     const currentTeam = current && current !== 'new' ? state.teams.find((each) => each.id === current) ?? null : null;
     const main = view === 'agents'
       ? agentPage ?? <p className="cp-prefs__empty">{words.agents.none}</p>
@@ -114,8 +118,11 @@ function Teams({ page = false }: { page?: boolean }) {
             ? <button type="button" className="cp-button cp-pipes__new" data-variant="create" data-side onClick={() => pickAgent('new')}><PlusIcon />{words.agents.add}</button>
             : <button type="button" className="cp-button cp-pipes__new" data-variant="create" data-side aria-pressed={shown === 'new'} onClick={() => setShown('new')}><PlusIcon />{words.add}</button>)}
           {view === 'agents' ? <AgentList shown={shownAgent} onPick={openAgent} /> : (
-            <nav className="cp-pipes__list" aria-label={words.title}>
-              {state.teams.map((each) => <PipelineRow key={each.id} team={each} current={current === each.id} onPick={() => setShown(each.id)} onAsk={(what) => ask(each.id, what)} />)}
+            <nav className="cp-pipes__list" aria-label={words.title} {...sectionMenu.area}>
+              <FiledSections filing={filing} name={words.title} role="group">
+                {(each) => <PipelineRow team={each} current={current === each.id} filing={filing.menuOf(each.id)} onPick={() => setShown(each.id)} onAsk={(what) => ask(each.id, what)} />}
+              </FiledSections>
+              {sectionMenu.node}
             </nav>
           )}
         </aside>
@@ -197,7 +204,7 @@ function Heads({ team }: { team: Team }) {
 
 type Asked = 'launch' | 'remove';
 
-function PipelineRow({ team, current, onPick, onAsk }: { team: Team; current: boolean; onPick: () => void; onAsk: (what: Asked) => void }) {
+function PipelineRow({ team, current, filing, onPick, onAsk }: { team: Team; current: boolean; filing: readonly MenuItem[]; onPick: () => void; onAsk: (what: Asked) => void }) {
   const { menu, close, triggers } = useContextMenu<string>();
   const manages = useCan('saveTeam'), launches = useCan('launchTeam');
   const duplicate = () => {
@@ -217,7 +224,9 @@ function PipelineRow({ team, current, onPick, onAsk }: { team: Team; current: bo
         <ContextMenu key={menu.id} menu={menu} label={team.name} onClose={close}>
           <MenuItems close={close} items={[
             ...(launches ? [{ label: words.pipes.launch, icon: <PlayIcon />, run: () => onAsk('launch') }] : []),
-            ...(manages ? [{ label: words.pipes.duplicate, icon: <DuplicateIcon />, run: duplicate }, { label: words.remove, icon: <RemoveIcon />, run: () => onAsk('remove'), danger: true }] : []),
+            ...(manages ? [{ label: words.pipes.duplicate, icon: <DuplicateIcon />, run: duplicate }] : []),
+            ...filing,
+            ...(manages ? [{ label: words.remove, icon: <RemoveIcon />, run: () => onAsk('remove'), danger: true }] : []),
           ]} />
         </ContextMenu>
       )}

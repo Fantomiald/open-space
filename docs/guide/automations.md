@@ -31,6 +31,8 @@ A trigger starts a session on its own, at a set time (cron) or when another prog
 
 You can have 50 triggers at most.
 
+Right-click a trigger, then **File in…**, to put it in a section of your own (Work, Home…), or drag it there. A right-click where the list is empty makes an empty section. The Pipelines page has the same sections, and each page only shows those it uses. Double-click a section's name to rename it, right-click it to move or delete it.
+
 The rule shortcuts add these rules:
 
 | Shortcut | Rules |

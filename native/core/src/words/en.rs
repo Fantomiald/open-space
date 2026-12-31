@@ -3671,6 +3671,7 @@ pub static EN: Dictionary = Dictionary {
             },
         },
         tabs: AutomataTabs { triggers: "Triggers", runs: "External runs", connections: "Connections", access: "External access" },
+        sections: AutomataSections { unsorted: "No section", remove_title: "What it holds stays in the list, in no section" },
         board: AutomataBoard {
             views: AutomataBoardViews { list: "Automatons", history: "History" },
             summary: AutomataBoardSummary { active: |count| format!("{count} active"), live: |count| format!("{count} running"), next: "next start" },

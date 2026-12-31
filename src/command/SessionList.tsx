@@ -42,6 +42,7 @@ import { RowCard, useRowCard } from './RowCard.tsx';
 import { SessionLine, TagDots } from './SessionLine.tsx';
 import { lineAbove } from '../state/row-answer.ts';
 import { askerOf, sessionLine } from '../state/session-line.ts';
+import { NameField } from './NameField.tsx';
 import { MachineBadge, MachineOffline } from './MachineBadge.tsx';
 import { ListSkeleton } from './Skeleton.tsx';
 import { askSure } from '../state/sure.ts';
@@ -400,23 +401,6 @@ function FoldButton({ group, title, closed, controls, onFold, onRename }: { grou
       <span className="cp-list__hint">{group.sessions.length}</span>
       {closed && group.need && <span className="cp-list__waiting" data-need={group.need} data-count={group.waiting} title={words.waitingCount(group.waiting)}>{group.waiting}</span>}
     </button>
-  );
-}
-
-function NameField({ name, label, longest = 40, onDone, onCancel }: { name: string; label: string; longest?: number; onDone: (name: string) => void; onCancel: () => void }) {
-  const left = useRef(false);
-  const end = (action: () => void) => { if (!left.current) { left.current = true; action(); } };
-  return (
-    <input
-      className="cp-list__rename" defaultValue={name.slice(0, longest)} maxLength={longest} aria-label={label} autoFocus onFocus={(event) => { event.currentTarget.select(); event.currentTarget.scrollIntoView({ block: 'nearest' }); }}
-      onKeyDown={(event) => {
-        event.stopPropagation();
-        const { value } = event.currentTarget;
-        if (event.key === 'Enter') end(() => onDone(value));
-        if (event.key === 'Escape') end(onCancel);
-      }}
-      onBlur={(event) => { const { value } = event.currentTarget; end(() => onDone(value)); }}
-    />
   );
 }
 
