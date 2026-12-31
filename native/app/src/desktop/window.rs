@@ -155,6 +155,8 @@ fn setup_in(app: App<Snowkite>, folder: Option<PathBuf>) -> App<Snowkite> {
         app.chrome = Chrome { full_size_content: true, traffic_lights: Some((16.0, 7.0)), drag_regions: false };
     }
     app.placement.on_placement = Some(placed);
+    let displays = app.handle();
+    app = app.on_displays(move |_, _| displays.update(|app, _| app.notch.displays_changed()));
 
     let mut first = true;
     let mut previous_window = app.on_window.take();

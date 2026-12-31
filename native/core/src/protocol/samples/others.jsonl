@@ -70,3 +70,5 @@
 {"t":"startPoints","cwd":"/tmp/snowkite/work/app","points":{"worktrees":[{"folder":"/tmp/snowkite/work/pay","branch":"pay"}],"remote":["next"],"pulls":[{"number":12,"title":"Round the total","url":"https://github.com/acme/app/pull/12","author":"lea"}],"issues":[{"number":7,"title":"Export is slow","url":"https://github.com/acme/app/issues/7","author":"sam"}],"repo":"acme/app","why":"gh said no"}}
 {"t":"log","sessionId":"sess-1","events":[{"seq":1,"at":1,"ev":{"k":"start","text":"And the tests.","steered":true}},{"seq":2,"at":2,"ev":{"k":"ask_done","requestId":"req-1","allow":false,"reason":"Use the script."}}],"truncated":false,"before":900}
 {"t":"conversations","cwd":"/tmp/snowkite/work/app","everywhere":true,"conversations":[{"id":"c1","title":"The total","preview":"","updatedAt":1,"cwd":"/tmp/snowkite/work/site","provider":"codex"}]}
+{"t":"memory","projects":["/tmp/snowkite/work/app"],"project":"/tmp/snowkite/work/app","notes":[{"name":"stop.md","title":"Stop","description":"By its port","agent":"codex","at":1}]}
+{"t":"memoryNote","project":"/tmp/snowkite/work/app","name":"stop.md","text":"By its port."}

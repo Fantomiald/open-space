@@ -42,7 +42,7 @@ use shared::types::{
     PartialPreferences, PermissionMode, Preferences, PushDetail, Record, Secret, SessionLayout, TagFallback, TerminalKind, TerminalMode, ThreadFont, TimeFormat, ToolUses,
     WallpaperVersion, WindowStyle,
 };
-use shared::types::{AppIcon, Banner, BannerPlace, GitModel, SendKey, ThreadSize, ThreadWidth};
+use shared::types::{AppIcon, Banner, BannerPlace, GitModel, NotchOpens, NotchSize, SendKey, ThreadSize, ThreadWidth};
 
 pub const MAX_AGENT_NOTE: usize = 600;
 pub const MAX_TAG_RULE: usize = 300;
@@ -133,6 +133,9 @@ pub fn default_preferences(home: &str) -> Preferences {
         keep_awake: true,
         lid_awake: false,
         confirm_quit: true,
+        notch: true,
+        notch_opens: NotchOpens::Asks,
+        notch_size: NotchSize::Medium,
         auto_update: true,
         send_key: SendKey::Enter,
         thread_size: ThreadSize::Medium,
@@ -182,6 +185,7 @@ pub fn default_preferences(home: &str) -> Preferences {
         next_after_answer: Some(false),
         keep_checkpoints: Some(true),
         resume_work: Some(true),
+        share_memory: Some(false),
         mod_sort: None,
         rail_hidden: None,
         hidden_servers: None,
@@ -355,6 +359,7 @@ pub fn parse_preferences(raw: &Value, home: &str) -> PartialPreferences {
     found.next_after_answer = flag("nextAfterAnswer");
     found.keep_checkpoints = flag("keepCheckpoints");
     found.resume_work = flag("resumeWork");
+    found.share_memory = flag("shareMemory");
     found.git_suggest = flag("gitSuggest");
     found.git_review = flag("gitReview");
     found.git_rule = string("gitRule").map(|rule| short(rule, MAX_TAG_RULE));
@@ -948,6 +953,8 @@ mod tests {
         assert_eq!(parsed(json!({ "keepCheckpoints": "no" })), json!({}));
         assert_eq!(defaults()["resumeWork"], true);
         assert_eq!(parsed(json!({ "resumeWork": false })), json!({ "resumeWork": false }));
+        assert_eq!(defaults()["shareMemory"], false, "the user's notes go to no one else unless they say so");
+        assert_eq!(parsed(json!({ "shareMemory": true })), json!({ "shareMemory": true }));
     }
 
     /// has of each new setting the value main starts with

@@ -1657,6 +1657,33 @@
           "minutes"
          ]
         },
+        "recruit": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "additionalProperties": false,
+         "description": "Lets it add agents to the run once it has looked around and split the work (pipeline_recruit): it decides how many, up to max, and what comes after it waits for all of them. Their places count in the 12 agents of the pipeline. They get its folder, account, permission mode and rules, never more. An empty object for the default, null to turn it off; left out, it is kept",
+         "properties": {
+          "max": {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 8,
+           "description": "The most it may add (default 4)"
+          },
+          "models": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           },
+           "description": "The models it may choose from for each, e.g. [\"sonnet\", \"opus\"]; empty: their agent's own"
+          },
+          "agent": {
+           "type": "string",
+           "description": "Id of the agent of the library (list_agents) each of them is; left out, a plain agent"
+          }
+         }
+        },
         "afterAny": {
          "type": "boolean",
          "description": "With several in after: starts once any one of them is done, instead of all"
@@ -2022,6 +2049,33 @@
          "required": [
           "minutes"
          ]
+        },
+        "recruit": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "additionalProperties": false,
+         "description": "Lets it add agents to the run once it has looked around and split the work (pipeline_recruit): it decides how many, up to max, and what comes after it waits for all of them. Their places count in the 12 agents of the pipeline. They get its folder, account, permission mode and rules, never more. An empty object for the default, null to turn it off; left out, it is kept",
+         "properties": {
+          "max": {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 8,
+           "description": "The most it may add (default 4)"
+          },
+          "models": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           },
+           "description": "The models it may choose from for each, e.g. [\"sonnet\", \"opus\"]; empty: their agent's own"
+          },
+          "agent": {
+           "type": "string",
+           "description": "Id of the agent of the library (list_agents) each of them is; left out, a plain agent"
+          }
+         }
         },
         "afterAny": {
          "type": "boolean",

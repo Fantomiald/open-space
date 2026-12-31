@@ -8,8 +8,9 @@ use serde::{Deserialize, Serialize};
 use super::{AccountsBrowser, AddedAgent, Dashboard, DevicePermissions, Effort, MergeMethod, ModSort, PermissionMode, TerminalKind, TerminalMode};
 
 pub use shared::types::{
-    AppIcon, Banner, BannerPlace, CacheCostStyle, CacheTtlChoice, GitModel, GitStyle, InboundPolicy, Language, PushDetail, RuleActionKind, RulePrState, RulePrTarget, RuleRunState,
-    RuleTextField, SavedWallpaper, SendKey, SessionLayout, TagFallback, ThreadFont, ThreadSize, ThreadWidth, TimeFormat, WallpaperVersion, WindowStyle, WorkflowSize,
+    AppIcon, Banner, BannerPlace, CacheCostStyle, CacheTtlChoice, GitModel, GitStyle, InboundPolicy, Language, NotchOpens, NotchSize, PushDetail, RuleActionKind, RulePrState,
+    RulePrTarget, RuleRunState, RuleTextField, SavedWallpaper, SendKey, SessionLayout, TagFallback, ThreadFont, ThreadSize, ThreadWidth, TimeFormat, WallpaperVersion, WindowStyle,
+    WorkflowSize,
 };
 words!(Isolate { Busy = "busy", Always = "always", Never = "never" });
 words!(ShortcutKind { Pipeline = "pipeline", Trigger = "trigger", Command = "command", Session = "session" });
@@ -271,6 +272,7 @@ partial!(Preferences {
     next_after_answer: bool,
     keep_checkpoints: bool,
     resume_work: bool,
+    share_memory: bool,
     mod_sort: ModSort,
     rail_hidden: Vec<RailPage>,
     /// the user's servers each account's sessions start without, by account id
@@ -290,6 +292,9 @@ partial!(Preferences {
     keep_awake: bool,
     lid_awake: bool,
     confirm_quit: bool,
+    notch: bool,
+    notch_opens: NotchOpens,
+    notch_size: NotchSize,
     auto_update: bool,
     send_key: SendKey,
     thread_size: ThreadSize,

@@ -32,14 +32,16 @@ enum Needs {
     Images,
     Simulator,
     Mac,
+    Memory,
 }
 
 /// What this session alone is offered: the simulator tools where its folder holds an app for a phone, use_mac_apps where
-/// it may have the Mac's apps.
+/// it may have the Mac's apps, read_memory and save_memory on another agent than Claude when they share a memory.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Offered {
     pub simulator: bool,
     pub mac: bool,
+    pub memory: bool,
 }
 
 /// The tools Claude Code always asks the user about before they run, by a rule of its settings that an agent does not read.
@@ -101,6 +103,7 @@ impl Tool {
             Some(Needs::Images) => !images.is_empty(),
             Some(Needs::Simulator) => offered.simulator,
             Some(Needs::Mac) => offered.mac,
+            Some(Needs::Memory) => offered.memory,
             None => true,
         };
         self.audiences.contains(&audience) && there

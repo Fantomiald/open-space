@@ -89,7 +89,7 @@ fn script_ids(member: &TeamMember) -> impl Iterator<Item = &String> {
 fn agent_from_tool(member: &Json, id: String, own: Option<&TeamMember>) -> Json {
     // the rules, the agent it works on, and the folder of an agent that has its own
     let saved = own.map(|own| json!(own));
-    let inherited = ["allowedTools", "cwd", "permissionMode", "fastMode", "ultracode", "uprightSpot", "provider"];
+    let inherited = ["allowedTools", "cwd", "permissionMode", "fastMode", "ultracode", "uprightSpot", "provider", "recruit"];
     let mut given: Json = inherited.into_iter().filter_map(|key| Some((key.to_owned(), saved.as_ref()?.get(key)?.clone()))).collect();
     given.extend(member.clone());
     given.insert("id".to_owned(), id.into());

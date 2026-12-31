@@ -4,11 +4,12 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use shared::automation::teams::DEFAULT_KO;
-use shared::types::{KoPolicy, LateAction, MemberStep, PostKind, SessionState, TeamPost, TeamWait, Verdict};
+use shared::types::{KoPolicy, LateAction, MemberStep, Num, PostKind, SessionState, TeamPost, TeamWait, Verdict};
 use tokio::task::spawn_local;
 use tokio::time::sleep;
 
 use crate::automation::teams::runs::orders::{sessions_of, working};
+use crate::automation::teams::runs::stored::run_key;
 use crate::automation::teams::runs::words::{member_mut, note};
 use crate::automation::teams::{Run, TeamPlan, Teams};
 use crate::base::text;
@@ -84,6 +85,7 @@ impl Teams {
         let mut found = false;
         let ids: Vec<String> = run.borrow().members.iter().map(|member| member.member_id.clone()).collect();
         for id in ids {
+            self.count_from_its_seat(run, &id);
             let Some(own) = plan.crew.members.iter().find(|own| own.id == id) else { continue };
             let Some(limit) = &own.limit else { continue };
             {
@@ -110,6 +112,17 @@ impl Teams {
         found
     }
 
+    /// The time spent waiting for a place among the live sessions is not work: its limit counts from the place.
+    fn count_from_its_seat(&self, run: &Run, id: &str) {
+        let starting = self.starting.borrow().contains(&run_key(&run.borrow().id, id));
+        let session = run.borrow().members.iter().find(|member| member.member_id == id).and_then(|member| member.session_id.clone());
+        if (starting || session.is_some_and(|session| self.host.in_line(&session)))
+            && let Some(member) = member_mut(&mut run.borrow_mut(), id).filter(|member| member.step == MemberStep::Started)
+        {
+            member.started_at = Some(Num(self.host.now() as f64));
+        }
+    }
+
     /// An automaton's run with nothing left to do: every agent done, or still waiting on a branch that was not taken (an
     /// agent after a KO when all went well: with nobody at work, nothing can start it), nobody at work, nothing asked of
     /// the user, and quiet for a minute. A failed or blocked agent keeps it open, as does a user who wrote in its room.
@@ -134,7 +147,9 @@ impl Teams {
                 return false;
             }
         }
-        sessions_of(run).iter().all(|session| {
+        // what blocks one the user went on without waits for nobody
+        let skipped: Vec<String> = run.borrow().members.iter().filter(|member| member.skipped == Some(true)).filter_map(|member| member.session_id.clone()).collect();
+        sessions_of(run).iter().filter(|session| !skipped.contains(session)).all(|session| {
             let state = self.host.session_state(session);
             !working(state.clone()) && state != Some(SessionState::Error) && self.host.pending(session).is_empty()
         })

@@ -12,6 +12,7 @@ pub mod folders;
 mod frame;
 mod logs;
 pub mod look;
+mod memory;
 mod preview;
 mod rows;
 mod studio;
@@ -26,7 +27,7 @@ use snowkite_core::protocol::{self, ClientMessage, ComputerApp, Message, PlaceWa
 use snowkite_core::state::desk::{self, SettingsSection, ToastKind};
 use snowkite_core::state::list::settings_index::{self, SettingsSection as Listed};
 use snowkite_core::state::store::scope::is_limited;
-use snowkite_core::state::{Change, store};
+use snowkite_core::state::{Change, accounts, store};
 use snowkite_core::words::t;
 
 use crate::kit::autosave::Saving;
@@ -59,6 +60,7 @@ pub struct Settings {
     lit: Option<(String, f64)>,
     /// the logs were asked for on this connection
     logs: bool,
+    memory: memory::Memory,
     places: Option<Places>,
     terminals: Vec<TerminalChoice>,
     /// how many are linked
@@ -236,6 +238,12 @@ fn follow_logs(app: &mut Snowkite) {
     }
 }
 
+/// Asks for what the section shown needs.
+fn follow(app: &mut Snowkite) {
+    follow_logs(app);
+    memory::follow(app);
+}
+
 /// The settings were opened, closed, or brought to a section or a row.
 fn turned(app: &mut Snowkite, tx: &mut Tx) {
     let ui = app.state.desk.ui();
@@ -244,7 +252,7 @@ fn turned(app: &mut Snowkite, tx: &mut Tx) {
             (app.settings.adding, app.settings.fields.open) = (false, None);
             leave(app, tx);
         }
-        follow_logs(app);
+        follow(app);
         return;
     }
     let there = sections(app);
@@ -281,7 +289,7 @@ fn turned(app: &mut Snowkite, tx: &mut Tx) {
         app.settings.fields.query.clear();
         app.settings.shown = Some(now);
     }
-    follow_logs(app);
+    follow(app);
 }
 
 fn open(app: &mut Snowkite, tx: &mut Tx) {
@@ -379,10 +387,11 @@ impl Place for Settings {
         match change {
             Change::Desk(desk::Change::Dialogs) | Change::Store(store::Change::Device) => turned(app, tx),
             Change::Store(store::Change::Preferences) => told(app, tx),
+            Change::Accounts(accounts::Change::Memory) => memory::listed(app),
             Change::Store(store::Change::Server) => {
                 // each connection is asked anew
                 app.settings.logs = false;
-                follow_logs(app);
+                follow(app);
             }
             _ => {}
         }

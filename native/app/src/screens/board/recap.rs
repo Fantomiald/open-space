@@ -77,7 +77,7 @@ pub fn turned(app: &mut Snowkite) {
     }
 }
 
-fn reason(run: runs::RunReason) -> RunReason {
+pub fn reason(run: runs::RunReason) -> RunReason {
     use runs::RunReason as R;
     match run {
         R::Permission => RunReason::Permission,

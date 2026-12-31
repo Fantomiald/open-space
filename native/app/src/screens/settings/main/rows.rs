@@ -352,6 +352,10 @@ pub fn one(page: &mut Page, id: &str, cx: &mut Cx<Snowkite>) -> Option<El> {
         "keepAwake" => app_toggle!("keepAwake" keep_awake),
         "lidAwake" if cfg!(target_os = "macos") => lid_awake(&draw!("lidAwake", rows.lid_awake.title), of_app.keep_awake),
         "confirmQuit" => app_toggle!("confirmQuit" confirm_quit),
+        "notch" => app_toggle!("notch" notch),
+        "notchOpens" | "notchSize" if !of_app.notch => return None,
+        "notchOpens" => app_choice!("notchOpens" notch_opens: "never", "asks", "all"),
+        "notchSize" => app_choice!("notchSize" notch_size: "small", "medium", "large"),
         "autoUpdate" if update::by_hand(app) => {
             let draw = draw!("autoUpdate", rows.auto_update.title);
             let releases = Button::new("update-releases", rows.auto_update.releases).on_press(|_: &mut Snowkite, tx: &mut Tx| {
@@ -528,6 +532,10 @@ pub fn one(page: &mut Page, id: &str, cx: &mut Cx<Snowkite>) -> Option<El> {
         }
         "restoreTabs" => toggle!("restoreTabs" restore_tabs),
         "nextAfterAnswer" => toggle!("nextAfterAnswer" next_after_answer),
+        "shareMemory" => {
+            let draw = draw!("shareMemory", rows.share_memory.title);
+            draw.switch(draw.row(rows.share_memory.hint), now.share_memory.unwrap_or(false), |now, on| now.share_memory = Some(on))
+        }
         "resumeWork" => {
             let draw = draw!("resumeWork", rows.resume_work.title);
             draw.switch(draw.row(rows.resume_work.hint), now.resume_work.unwrap_or(true), |now, on| now.resume_work = Some(on))

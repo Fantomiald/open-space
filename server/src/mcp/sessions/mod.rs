@@ -17,6 +17,7 @@ mod back;
 mod create;
 mod live;
 mod look;
+mod memory;
 mod mods;
 mod rules;
 mod sections;
@@ -81,6 +82,8 @@ impl ToolGroup for SessionTools {
             "delete_tag_rule" => rules::delete(call).boxed_local(),
             "move_tag_rule" => rules::move_rule(call).boxed_local(),
             "set_status_rules" => rules::status(call).boxed_local(),
+            "read_memory" => memory::read(call).boxed_local(),
+            "save_memory" => memory::save(call).boxed_local(),
             "session_messages" => back::messages(call).boxed_local(),
             "fork_session" => back::fork(call).boxed_local(),
             "rewind_session" => back::rewind(call).boxed_local(),

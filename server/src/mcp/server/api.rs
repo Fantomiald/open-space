@@ -18,6 +18,7 @@ use crate::base::json::{Json, Value};
 use crate::claude::stream::result_card::{ResultRefusal, ResultRequest};
 use crate::sessions::manager::RewindPreview;
 use crate::sessions::session::Hold;
+use crate::sessions::store::shared_memory::SharedNotes;
 use crate::simulators::Error as SimulatorError;
 use crate::simulators::manager::Picture;
 
@@ -67,7 +68,7 @@ pub struct StartOptions {
 }
 
 pub use crate::agents::tasks::registry::{DelegateRequest, Delegated};
-pub use crate::automation::teams::{TeamGone, TeamSaid};
+pub use crate::automation::teams::{Lot, TeamGone, TeamSaid};
 pub use crate::automation::watch::session_agent::SessionAgent;
 
 /// A bot of the user, as a tool names it.
@@ -106,14 +107,17 @@ pub enum SendBackRefusal {
     Own,
     NotDone,
     TooMany,
+    ByVerdict,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum VerdictRefusal {
     NotInTeam,
     Ended,
     Lead,
     Done,
+    /// a KO that names none of the recruits it judges, whose names these are
+    Unnamed(Vec<String>),
 }
 
 /// Names that no pipeline knows, and those it does.
@@ -315,6 +319,9 @@ pub trait OpenSpaceApi {
     fn machines(&self) -> Vec<MachineKnown>;
     fn start_on_machine<'a>(&'a self, machine: &'a str, options: SessionOptions) -> ApiFuture<'a, SessionInfo>;
 
+    /// the notes the agents of the project share, for a session on another agent than Claude, which has its own tools
+    fn shared_notes(&self, session_id: &str) -> Option<SharedNotes>;
+
     /// whether the session may be given the Mac's apps
     fn mac_apps_offered(&self, session_id: &str) -> bool;
     /// use_mac_apps, the user's yes given
@@ -368,5 +375,7 @@ pub trait OpenSpaceApi {
     fn continue_team_run<'a>(&'a self, run_id: &'a str) -> ApiFuture<'a, bool>;
     fn reopen_team_run<'a>(&'a self, run_id: &'a str) -> ApiFuture<'a, ()>;
     fn rename_team_run<'a>(&'a self, run_id: &'a str, name: &'a str) -> ApiFuture<'a, ()>;
-    fn team_verdict<'a>(&'a self, session_id: &'a str, ok: bool, reason: &'a str) -> ApiFuture<'a, Result<(), VerdictRefusal>>;
+    /// adds agents to the run of an agent allowed to: their names
+    fn team_recruit<'a>(&'a self, session_id: &'a str, lots: Vec<Lot>) -> ApiFuture<'a, Vec<String>>;
+    fn team_verdict<'a>(&'a self, session_id: &'a str, ok: bool, reason: &'a str, agents: Vec<String>) -> ApiFuture<'a, Result<(), VerdictRefusal>>;
 }

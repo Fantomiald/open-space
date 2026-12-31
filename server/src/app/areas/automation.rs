@@ -56,7 +56,8 @@ use crate::web::http::sides::{HookOutcome, Hooks};
 /// How often the waiting ones look for a place, and the pages are told of the places.
 const PLACES_EVERY: Duration = Duration::from_secs(2);
 /// The pipeline tools a pipeline's agent uses without asking.
-const TEAM_TOOLS: [&str; 7] = ["pipeline_status", "pipeline_say", "pipeline_verdict", "start_pipeline_agent", "pipeline_send_back", "pipeline_tag", "pipeline_rename"];
+const TEAM_TOOLS: [&str; 8] =
+    ["pipeline_status", "pipeline_say", "pipeline_verdict", "pipeline_recruit", "start_pipeline_agent", "pipeline_send_back", "pipeline_tag", "pipeline_rename"];
 
 /// A pipeline's go asked on the chat bots: run, member, and the question.
 pub type AskGo = Rc<dyn Fn(&str, &str, &str)>;
@@ -614,6 +615,9 @@ impl Area for Automation {
             M::RelaunchTeamMember { run_id, member_id } => {
                 teams.relaunch(&run_id, &member_id).await;
             }
+            M::SkipTeamMember { run_id, member_id } => {
+                teams.skip(&run_id, &member_id).await;
+            }
             M::AgentRoles { cwd } => {
                 let home = &self.hub.home;
                 let folder = resolve_allowed_directory(&cwd, &self.hub.config().roots, home);
@@ -981,9 +985,13 @@ impl teams::TeamsHost for Host {
     fn start(&self, asked: StartAsked, on_wait: teams::OnWait) -> LocalBoxFuture<'static, Result<String, String>> {
         let run_id = asked.run.id.clone();
         let hub = self.hub.clone();
+        let for_lead = asked.member == LEAD;
         let refused: StillWanted = Rc::new(move || {
-            let ended = hub.app()?.automation.teams.run(&run_id).is_some_and(|run| run.borrow().ended == Some(true));
-            ended.then(|| st().teams.closed_while_waiting.to_owned())
+            let run = hub.app()?.automation.teams.run(&run_id)?;
+            let run = run.borrow();
+            // an agent of a stopped run leaves the line, and starts once the run goes on
+            let stopped = run.halted == Some(true) && !for_lead;
+            (stopped || run.ended == Some(true)).then(|| st().teams.closed_while_waiting.to_owned())
         });
         let title = format!("{} · {}", asked.team.name, asked.name);
         self.seated(
@@ -1143,6 +1151,10 @@ impl teams::TeamsHost for Host {
         if let Some(app) = self.app() {
             app.automation.wakes.resume(session_id);
         }
+    }
+
+    fn in_line(&self, session_id: &str) -> bool {
+        self.app().is_some_and(|app| app.automation.wakes.is_waiting(session_id))
     }
 
     fn news(&self) -> bool {

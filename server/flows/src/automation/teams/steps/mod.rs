@@ -10,15 +10,16 @@ mod tests;
 use std::rc::Rc;
 
 use futures_util::future::LocalBoxFuture;
-use shared::automation::teams::{DEFAULT_KO, LEAD, MEMBER_ENDS, STUCK_STEPS, can_send_back, is_downstream, scripts_to_pass};
+use shared::automation::teams::{DEFAULT_KO, LEAD, MEMBER_ENDS, STUCK_STEPS, can_send_back, can_skip, is_downstream, is_recruit_of, scripts_to_pass};
 use shared::lists::js;
 use shared::types::{Finish, KoPolicy, MemberStep, Num, PostKind, TeamMember, TeamPost, TeamRunMember, Verdict};
 
 use super::runs::defused;
 use super::runs::launch::whole;
 use super::runs::orders::member_of;
+use super::runs::recruits::{judged_by, worn_out};
 use super::runs::stored::blocked_of;
-use super::runs::words::{last_words_of, member_mut, note, plain};
+use super::runs::words::{member_mut, note, plain, share_of_words};
 use super::{Run, TeamPlan, Teams};
 use crate::claude::TurnEnd;
 
@@ -78,6 +79,13 @@ fn changed(run: &Run, id: &str, change: impl FnOnce(&mut TeamRunMember)) {
     }
 }
 
+/// What the member's recruits still redo: it hands no work back before them.
+fn recruits_at_work(plan: &TeamPlan, members: &[TeamRunMember], inviters: &[String]) -> bool {
+    let by = |id: &str, inviter: &String| is_recruit_of(&plan.crew.members, id, inviter);
+    let owed = |member: &TeamRunMember| member.step != MemberStep::Done || member.return_to.as_ref().is_some_and(|to| inviters.contains(to));
+    members.iter().any(|member| inviters.iter().any(|inviter| by(&member.member_id, inviter)) && owed(member))
+}
+
 /// The steps done after one that redid its work on its own account: they look at it again.
 fn to_recheck(plan: &TeamPlan, run: &Run, member: &TeamRunMember) -> Vec<String> {
     let run = run.borrow();
@@ -85,8 +93,12 @@ fn to_recheck(plan: &TeamPlan, run: &Run, member: &TeamRunMember) -> Vec<String>
     if member.verdict == Some(Verdict::Ko) || member.sent_back.is_none() || owes {
         return Vec::new();
     }
-    // a script among them runs again by itself (rewind_after)
-    let after = |id: &str| plan.crew.members.iter().any(|own| own.id == id && own.script.is_none() && own.after.contains(&member.member_id));
+    let members = &plan.crew.members;
+    let recruited = |id: &str| is_recruit_of(members, id, &member.member_id);
+    // a script among them runs again by itself (rewind_after); its recruits do when it sends them back, and those after
+    // them come after it too
+    let behind = |own: &TeamMember| own.script.is_none() && !recruited(&own.id) && own.after.iter().any(|id| *id == member.member_id || recruited(id));
+    let after = |id: &str| members.iter().any(|own| own.id == id && behind(own));
     run.members.iter().filter(|each| each.step == MemberStep::Done && after(&each.member_id)).map(|each| each.member_id.clone()).collect()
 }
 
@@ -203,6 +215,9 @@ impl Teams {
     /// A step is done: an agent's turn ended its part, or a script ended. A script's output is shown, never read for
     /// @names.
     async fn end_step(self: &Rc<Self>, plan: Option<&TeamPlan>, run: &Run, id: &str, ending: Ending) {
+        if member_of(run, id).is_some_and(|member| member.verdict == Some(Verdict::Ko)) {
+            self.count_ko(run, id);
+        }
         let Some(member) = member_of(run, id) else { return };
         let own = plan.and_then(|plan| plan.crew.members.iter().find(|each| each.id == id));
         let name = self.step_name(plan, &member);
@@ -239,12 +254,13 @@ impl Teams {
 
     /// The agents the pipeline starts, or sends back to, because this step ended KO.
     fn ko_targets(&self, plan: &TeamPlan, run: &Run, member: &TeamRunMember) -> Vec<(String, String)> {
-        if member.verdict != Some(Verdict::Ko) {
+        if member.verdict != Some(Verdict::Ko) || worn_out(member) {
             return Vec::new();
         }
+        let named = |each: &&TeamMember| each.recruited_by.is_none() || member.redo.as_ref().is_none_or(|redo| redo.contains(&each.id));
         let takes = |id: &str| member_of(run, id).is_some_and(|each| matches!(each.step, MemberStep::Waiting | MemberStep::Ready) || can_send_back(&each));
         let linked = |each: &&TeamMember| each.after_ko.iter().flatten().any(|id| *id == member.member_id);
-        plan.crew.members.iter().filter(linked).filter(|each| takes(&each.id)).map(|each| (each.id.clone(), each.name.clone())).collect()
+        plan.crew.members.iter().filter(linked).filter(named).filter(|each| takes(&each.id)).map(|each| (each.id.clone(), each.name.clone())).collect()
     }
 
     fn post_report(self: &Rc<Self>, run: &Run, id: &str, said: &str, tags: Option<&TeamPlan>, already: &[&String]) {
@@ -295,7 +311,7 @@ impl Teams {
             self.tell_lead(run, &(words.member_ko_routed)(name, &reason, &names), false);
             return false;
         }
-        let policy = own.and_then(|own| own.on_ko.clone()).unwrap_or(DEFAULT_KO);
+        let policy = own.and_then(|own| own.on_ko.clone()).filter(|_| !worn_out(member)).unwrap_or(DEFAULT_KO);
         // a script's output, as data: the lead has no session of it to read
         let output = if script && !told.is_empty() { format!("\n{told}") } else { String::new() };
         match policy {
@@ -340,10 +356,15 @@ impl Teams {
                 self.wake(plan, run, &each, &(self.words(run).returned)(&name, &told)).await;
             }
         }
+        // all of them at once: the first one back does not come back alone
+        for (target, _) in &targets {
+            changed(run, target, |member| member.return_to = Some(id.to_owned()));
+        }
         for (target, target_name) in targets {
             let tagged = !note.is_empty() && self.tagged(plan, &note).contains(&target);
             let whole = if tagged { without_leading_tag(&note, &target_name) } else { "" };
             if run.borrow().ended == Some(true) || !member_of(run, &target).is_some_and(|live| can_send_back(&live)) {
+                changed(run, &target, |member| member.return_to = None);
                 continue;
             }
             let words = [Some(whole), member.reason.as_deref(), Some(note.as_str())].into_iter().flatten().find(|words| !words.is_empty()).unwrap_or_default();
@@ -371,7 +392,9 @@ impl Teams {
         if again && member_of(run, id).is_some_and(|member| member.return_to.as_deref() == Some(sender.member_id.as_str())) {
             return self.store();
         }
-        let text = (self.words(run).returned)(name, told);
+        let judge = plan.crew.members.iter().find(|own| own.id == sender.member_id).filter(|own| !judged_by(plan, &own.id).is_empty());
+        let brief = judge.and_then(|judge| self.recruit_brief(plan, run, judge));
+        let text = [Some((self.words(run).returned)(name, told)), brief].into_iter().flatten().collect::<Vec<_>>().join("\n\n");
         self.post(run, TeamPost { from: Some(id.to_owned()), members: Some(vec![sender.member_id.clone()]), ..note(PostKind::Returned) });
         let sender_id = sender.member_id.as_str();
         let script = plan.crew.members.iter().any(|own| own.id == sender_id && own.script.is_some());
@@ -380,6 +403,12 @@ impl Teams {
             return;
         }
         if self.hold_back(plan, run, sender_id, id) {
+            return self.store();
+        }
+        // the last one back: it goes with those that came back before it
+        if sender.takes_back.is_some() && !script {
+            changed(run, sender_id, |member| member.takes_back.get_or_insert_default().push(id.to_owned()));
+            self.take_back(plan, run).await;
             return self.store();
         }
         let Some(sender) = member_of(run, sender_id) else { return };
@@ -396,8 +425,8 @@ impl Teams {
         }
     }
 
-    /// Whether a member takes a redone work back later (take_back): once that work is done, when it was sent back again
-    /// meanwhile; once the scripts between it and that work passed; once the run goes on, when it was stopped or closed
+    /// Whether a member takes a redone work back later (take_back): once all it sent back is done, and what those agents'
+    /// own recruits redo; once the scripts between it and that work passed; once the run goes on, when it was stopped or closed
     /// while the next agents were starting.
     fn hold_back(&self, plan: &TeamPlan, run: &Run, id: &str, redone: &str) -> bool {
         let held = &mut *run.borrow_mut();
@@ -407,7 +436,8 @@ impl Teams {
             all.push(redone.to_owned());
         }
         let stopped = held.halted == Some(true) || held.ended == Some(true);
-        let redoing = held.members.iter().any(|each| each.step != MemberStep::Done && all.contains(&each.member_id));
+        let redoing = held.members.iter().any(|each| (each.step != MemberStep::Done && all.contains(&each.member_id)) || each.return_to.as_deref() == Some(id));
+        let redoing = redoing || recruits_at_work(plan, &held.members, &all);
         if !stopped && !redoing && scripts_to_pass(&plan.crew.members, &held.members, id, &all).is_empty() {
             return false;
         }
@@ -430,8 +460,8 @@ impl Teams {
             if redone.iter().any(|redone| member_of(run, redone).is_some_and(|redone| redone.step != MemberStep::Done)) {
                 continue;
             }
-            // more of what it sent back is still being redone: a script runs once, on all of it
-            if own.script.is_some() && run.borrow().members.iter().any(|each| each.return_to.as_deref() == Some(id.as_str())) {
+            // more of what it sent back is still being redone: it goes on once, on all of it
+            if run.borrow().members.iter().any(|each| each.return_to.as_deref() == Some(id.as_str())) || recruits_at_work(plan, &run.borrow().members, &redone) {
                 continue;
             }
             if !scripts_to_pass(members, &run.borrow().members, &id, &redone).is_empty() {
@@ -439,10 +469,14 @@ impl Teams {
             }
             changed(run, &id, |member| member.takes_back = None);
             let words = self.words(run);
+            let redone_count = redone.len();
             let mut texts: Vec<String> = (redone.iter())
                 .filter_map(|redone| {
                     let done = member_of(run, redone)?;
-                    let said = done.session_id.map_or_else(String::new, |session| last_words_of(&self.host.last_words(&session)));
+                    if done.skipped == Some(true) {
+                        return Some((words.left_out)(&self.name_of(plan, redone), &self.host.user()));
+                    }
+                    let said = done.session_id.map_or_else(String::new, |session| share_of_words(&self.host.last_words(&session), redone_count));
                     Some((words.returned)(&self.name_of(plan, redone), &said))
                 })
                 .collect();
@@ -451,6 +485,7 @@ impl Teams {
                 let between = is_downstream(members, &step.id, &id) && redone.iter().any(|redone| is_downstream(members, redone, &step.id));
                 between.then(|| self.script_said(run, &step.name, &ran))
             }));
+            texts.extend(self.recruit_brief(plan, run, own).filter(|_| !judged_by(plan, &id).is_empty()));
             let text = texts.join("\n\n");
             if member.step == MemberStep::Started && own.script.is_none() {
                 self.deliver(run, &id, &text, false, None);
@@ -458,6 +493,30 @@ impl Teams {
                 self.wake(plan, run, &id, &text).await;
             }
         }
+    }
+
+    /// The user goes on without a recruit that stopped before its part was done: those who wait for it do no more.
+    pub async fn skip(self: &Rc<Self>, run_id: &str, id: &str) -> bool {
+        let Some(run) = self.run(run_id).filter(|run| run.borrow().ended != Some(true) && run.borrow().halted != Some(true)) else { return false };
+        let Some(plan) = self.plan_of(&run) else { return false };
+        let Some(member) = member_of(&run, id).filter(|member| can_skip(&plan.crew.members, member)) else { return false };
+        // back to work after a KO: the one that judges it takes the work back as it is
+        if let Some(judge) = member.return_to.filter(|to| to != LEAD) {
+            changed(&run, &judge, |judge| judge.takes_back.get_or_insert_default().push(id.to_owned()));
+        }
+        changed(&run, id, |member| {
+            (member.step, member.skipped, member.return_to) = (MemberStep::Done, Some(true), None);
+            (member.blocked, member.blocked_again, member.error, member.verdict, member.reason) = (None, None, None, None, None);
+        });
+        self.post(&run, TeamPost { members: Some(vec![id.to_owned()]), ..note(PostKind::Skipped) });
+        let name = self.name_of(&plan, id);
+        let told = (self.words(&run).left_out)(&name, &self.host.user());
+        self.tell_lead(&run, &told, false);
+        self.advance(run.clone()).await;
+        self.rest(&run, id);
+        self.say_all_done(&run);
+        self.store();
+        true
     }
 
     fn say_all_done(self: &Rc<Self>, run: &Run) {

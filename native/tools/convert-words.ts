@@ -278,6 +278,11 @@ function filesFrom(one: string, many: string, within: string): { reads: string[]
  * changes they are no longer found, and the script refuses it until they are written again.
  */
 const BY_HAND: Record<string, { reads: string[]; value: Value }> = {
+  'kind.replace(/^\\p{Lu}(?=\\p{Ll})/u, (first) => first.toLowerCase())': { reads: ['kind'], value: expression('super::uncapped(kind)', true) },
+  "kind.replace(/^\\p{Lu}(?=\\p{Ll})/u, (first) => first.toLowerCase()).replace(/^\\S*[^\\ssxz](?=\\s|$)/, '$&s')": { reads: ['kind'], value: expression('super::plural_first(&super::uncapped(kind))', true) },
+  "kind.replace(/^\\p{Lu}(?=\\p{Ll})/u, (first) => first.toLowerCase()).replace(/[^s]$/, '$&s')": { reads: ['kind'], value: expression('super::plural_last(&super::uncapped(kind))', true) },
+  "kind.replace(/^\\S*[^\\ssxz](?=\\s|$)/, '$&s')": { reads: ['kind'], value: expression('super::plural_first(kind)', true) },
+  "kind.replace(/[^s]$/, '$&s')": { reads: ['kind'], value: expression('super::plural_last(kind)', true) },
   '/^\\d/.test(when)': { reads: ['when'], value: { is: 'bool', code: 'when.starts_with(|first: char| first.is_ascii_digit())' } },
   '/^[aeiouyhàâéèêîôûAEIOUYHÀÂÉÈÊÎÔÛ]/.test(name)': { reads: ['name'], value: { is: 'bool', code: 'name.starts_with(|first: char| "aeiouyhàâéèêîôûAEIOUYHÀÂÉÈÊÎÔÛ".contains(first))' } },
   '/^[aeiou]/i.test(model)': { reads: ['model'], value: { is: 'bool', code: 'model.starts_with(|first: char| "aeiouAEIOU".contains(first))' } },

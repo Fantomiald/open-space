@@ -27,6 +27,8 @@ pub struct Identity<'a> {
     pub pending: bool,
     pub workers: &'a [WorkerCli],
     pub ways: Option<&'a Ways>,
+    /// the rules the user wrote for the other agents
+    pub rules: &'a str,
     pub image_workers: &'a [WorkerCli],
     pub added_agents: &'a [AddedAgent],
 }
@@ -53,6 +55,9 @@ pub fn identity_prompt(identity: &Identity<'_>) -> String {
     if let Some(ways) = identity.ways.filter(|ways| !text::trim(&ways.prompt).is_empty()) {
         parts.push((prompt.ways)(text::trim(&ways.prompt), &ways.skills));
     }
+    if !identity.rules.is_empty() {
+        parts.push(identity.rules.to_owned());
+    }
     parts.join("\n\n")
 }
 
@@ -66,6 +71,8 @@ pub struct AcpIdentity<'a> {
     pub pending: bool,
     pub ways: Option<&'a Ways>,
     pub role: &'a str,
+    /// the rules the user wrote for the other agents, and the notes they all take
+    pub memory: &'a str,
     pub worktree: Option<&'a WorktreeInfo>,
     pub run: bool,
     pub browser: bool,
@@ -96,6 +103,9 @@ pub fn acp_identity_prompt(identity: &AcpIdentity<'_>) -> String {
     }
     if let Some(ways) = identity.ways.filter(|ways| !text::trim(&ways.prompt).is_empty()) {
         parts.push((prompt.ways)(text::trim(&ways.prompt), &[]));
+    }
+    if !identity.memory.is_empty() {
+        parts.push(identity.memory.to_owned());
     }
     parts.join("\n\n")
 }

@@ -45,6 +45,8 @@ pub(crate) struct Fake {
     pub(crate) links: RefCell<HashMap<String, Vec<PullRequestLink>>>,
     pub(crate) pending: RefCell<HashMap<String, Vec<String>>>,
     pub(crate) unlined: RefCell<HashSet<String>>,
+    /// the sessions a message of which waits for a place
+    pub(crate) lined: RefCell<HashSet<String>>,
     pub(crate) logged: RefCell<Vec<String>>,
     pub(crate) ready: RefCell<Gos>,
     pub(crate) agents: RefCell<HashMap<String, TeamRunAgent>>,
@@ -133,6 +135,9 @@ impl TeamsHost for Fake {
     }
     fn reline(&self, session_id: &str) {
         self.unlined.borrow_mut().remove(session_id);
+    }
+    fn in_line(&self, session_id: &str) -> bool {
+        self.lined.borrow().contains(session_id)
     }
     fn on_ready(&self, _run: &TeamRun, _member_id: &str, name: &str, last: Option<(String, String)>) {
         self.ready.borrow_mut().push((name.to_owned(), last));

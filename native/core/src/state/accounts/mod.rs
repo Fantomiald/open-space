@@ -22,7 +22,7 @@ use serde_json::json;
 
 use super::Effects;
 use crate::help::format::Locale;
-use crate::protocol::{AccountInfo, AgentProgram, ClaudeAccount, ClaudeUpdate, CostReport, KeysState, LogEntry, LogLevel, Message, WorkerCli};
+use crate::protocol::{AccountInfo, AgentProgram, ClaudeAccount, ClaudeUpdate, CostReport, KeysState, LogEntry, LogLevel, MemoryList, MemoryText, Message, WorkerCli};
 use crate::rules::js::alphabetical;
 use crate::words;
 
@@ -37,6 +37,10 @@ pub enum Change {
     Keys,
     Costs,
     Logs,
+    /// the notes the agents share
+    Memory,
+    /// what the one opened says
+    MemoryNote,
 }
 
 /// What this computer has: git, and the agents' programs.
@@ -54,6 +58,9 @@ pub struct Accounts {
     setup: Option<Setup>,
     agent_updates: BTreeMap<WorkerCli, ClaudeUpdate>,
     keys: Option<KeysState>,
+    /// none until Settings > Memory asked for them
+    memory: Option<MemoryList>,
+    memory_note: Option<MemoryText>,
     costs: Option<CostReport>,
     /// the toasts this window raised itself: in memory only
     toasts: Vec<LogEntry>,
@@ -97,6 +104,8 @@ impl Accounts {
                 }
             }
             Message::Keys { state } => keep(&mut self.keys, &Some(state.clone()), Change::Keys, effects),
+            Message::Memory(said) => keep(&mut self.memory, &Some(said.clone()), Change::Memory, effects),
+            Message::MemoryNote(said) => keep(&mut self.memory_note, &Some(said.clone()), Change::MemoryNote, effects),
             Message::Costs { report } => keep(&mut self.costs, &Some(report.clone()), Change::Costs, effects),
             Message::Logs { entries, cleared } => {
                 if *cleared == Some(true) {
@@ -135,6 +144,14 @@ impl Accounts {
 
     pub fn agent_update(&self, cli: &str) -> Option<&ClaudeUpdate> {
         self.agent_updates.get(cli)
+    }
+
+    pub fn memory(&self) -> Option<&MemoryList> {
+        self.memory.as_ref()
+    }
+
+    pub fn memory_note(&self) -> Option<&MemoryText> {
+        self.memory_note.as_ref()
     }
 
     pub fn keys(&self) -> Option<&KeysState> {

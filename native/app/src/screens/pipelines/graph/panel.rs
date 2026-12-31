@@ -3,10 +3,10 @@
 
 use rune::{Cursor, Cx, El, Key, KeyEvent, Mods, ScrollSpec, TextEdit, TextStyle, Tx, col, el, row, text};
 use snowkite_core::help::platform::shortcut;
-use snowkite_core::protocol::{AccountInfo, ApiProvider, Effort, Finish, KoPolicy, LateAction, PermissionMode, PullRequestEvent, TeamInput, TeamMember, TeamWait};
+use snowkite_core::protocol::{AccountInfo, ApiProvider, Effort, Finish, KoPolicy, LateAction, PermissionMode, PullRequestEvent, TeamInput, TeamMember, TeamRecruit, TeamWait};
 use snowkite_core::rules::providers::{Capability, provider_can};
 use snowkite_core::rules::scripts::{MAX_SCRIPT_KEYS, parse_script};
-use snowkite_core::rules::teams::is_downstream;
+use snowkite_core::rules::teams::{DEFAULT_RECRUITS, MAX_MEMBERS, MAX_RECRUITS, is_downstream, places_taken};
 use snowkite_core::state::desk::SettingsSection;
 use snowkite_core::state::list::labels::{mode_label, models};
 use snowkite_core::state::teams::agents::{agent_of, run_options};
@@ -33,6 +33,8 @@ const SIDE: f32 = 16.0;
 const WAITS: [&str; 4] = ["you", "pullRequest", "delay", "lead"];
 const EVENTS: [&str; 4] = ["opened", "checksPassed", "approved", "merged"];
 const POLICIES: [&str; 3] = ["halt", "lead", "continue"];
+/// The models a step that may add agents chooses from, until the user says otherwise.
+const RECRUIT_MODELS: [&str; 2] = ["opus", "sonnet"];
 const MODES: [PermissionMode; 4] = [PermissionMode::Auto, PermissionMode::AcceptEdits, PermissionMode::Manual, PermissionMode::Plan];
 
 pub fn key(id: &str) -> String {
@@ -74,6 +76,19 @@ pub fn ask_ko(app: &mut Snowkite, id: &str, tx: &mut Tx) {
 fn edited(app: &mut Snowkite, id: &str, step: &str, act: impl FnOnce(&mut TeamMember), tx: &mut Tx) {
     let Some(team) = draft(app, id).map(|team| with_member(team, step, act)) else { return };
     change(app, id, team, None, tx);
+}
+
+/// Changes what a step may add, in one step back.
+fn recruited(app: &mut Snowkite, id: &str, step: &str, act: impl FnOnce(Option<TeamRecruit>) -> Option<TeamRecruit>, tx: &mut Tx) {
+    let Some(team) = draft(app, id) else { return };
+    let before = team.members.iter().find(|member| member.id == step).and_then(|member| member.recruit.clone());
+    let next = edit::with_recruit(team, step, act(before));
+    change(app, id, next, None, tx);
+}
+
+fn toggled(models: &[String], model: &str) -> Vec<String> {
+    let left: Vec<String> = models.iter().filter(|each| *each != model).cloned().collect();
+    if left.len() < models.len() { left } else { [left, vec![model.to_owned()]].concat() }
 }
 
 fn typed(app: &mut Snowkite, id: &str, step: &str, what: Text, tx: &mut Tx) {
@@ -173,6 +188,19 @@ impl Panel<'_> {
         across: usize,
         choose: impl Fn(&mut Snowkite, &str, &mut Tx) + Clone + 'static,
     ) -> El {
+        self.toggles(name, label, items, |id| (chosen == Some(id), false), across, choose)
+    }
+
+    /// The same, any of them on together. `state`: whether one is on, and whether it cannot be picked.
+    fn toggles(
+        &self,
+        name: &str,
+        label: &str,
+        items: Vec<(String, String, Option<String>)>,
+        state: impl Fn(&str) -> (bool, bool),
+        across: usize,
+        choose: impl Fn(&mut Snowkite, &str, &mut Tx) + Clone + 'static,
+    ) -> El {
         let c = &self.theme().colors;
         let key = format!("{}-{name}", key_of(self));
         let mut ground = col().key(key.clone()).role("group").label(label.to_owned()).w_full().padding(2.0).gap(1.0).radius(sizes::RADIUS_MD).fill(c.shade_2);
@@ -188,10 +216,10 @@ impl Panel<'_> {
                     }
                     continue;
                 };
-                let on = chosen == Some(id.as_str());
+                let (on, off) = state(id.as_str());
                 let choose = choose.clone();
-                let mut button =
-                    row().key(format!("{key}-{id}")).role("button").label(words.clone()).a11y_selected(on).focusable(true).press_on_return().cursor(Cursor::Pointer).hover_group();
+                let mut button = row().key(format!("{key}-{id}")).role("button").label(words.clone()).a11y_selected(on);
+                button = if off { button.opacity(0.4).disabled(true) } else { button.focusable(true).press_on_return().cursor(Cursor::Pointer).hover_group() };
                 button = button.grow(1.0).flex_basis(0.0).min_w(0.0).h(sizes::HEIGHT_SMALL).items_center().justify_center().radius(sizes::RADIUS_SM);
                 if on {
                     button = button.fill(c.tint_2);
@@ -201,7 +229,10 @@ impl Panel<'_> {
                     Some(help) => button.help(help),
                     None => button.help_when_descendant_truncated("words", words, None),
                 };
-                line = line.child(button.focus_ring(2.0, -2.0, c.focus).on_press(move |app: &mut Snowkite, tx: &mut Tx| choose(app, &id, tx)));
+                if !off {
+                    button = button.focus_ring(2.0, -2.0, c.focus).on_press(move |app: &mut Snowkite, tx: &mut Tx| choose(app, &id, tx));
+                }
+                line = line.child(button);
             }
             ground = ground.child(line);
         }
@@ -428,14 +459,7 @@ impl Panel<'_> {
         let agents = self.app.state.teams.agents();
         let step = member.id.as_str();
         let chosen = agent_of(agents, member.agent.as_deref());
-        let mut options = vec![Opt::new("", words.flow.no_agent)];
-        options.extend(agents.iter().map(|each| {
-            let (name, role) = (&each.agent.name, &each.agent.role);
-            Opt::new(&each.agent.id, if role.is_empty() || role == name { name.clone() } else { (words.flow.agent_option)(name, role) })
-        }));
-        if let Some(gone) = member.agent.as_ref().filter(|_| chosen.is_none()) {
-            options.push(Opt::new(gone, words.flow.missing_agent));
-        }
+        let options = self.agent_options(member.agent.as_deref());
         let (id, at) = (self.id(), member.id.clone());
         let select = self.select("agent", words.flow.agent, options, Some(member.agent.as_deref().unwrap_or_default()), false, layer, move |app, picked, tx| {
             let Some(name) = agent_of(app.state.teams.agents(), Some(picked)).map(|agent| agent.agent.name.clone()) else {
@@ -464,7 +488,79 @@ impl Panel<'_> {
         ];
         body.push(self.finish(member, layer));
         body.push(self.on_ko(member, layer));
+        body.push(self.recruiting(member, layer));
         body
+    }
+
+    /// Whether an agent may add others to a run, how many, on what models and what each of them is.
+    fn recruiting(&self, member: &TeamMember, layer: &mut Vec<El>) -> El {
+        let c = &self.theme().colors;
+        let words = &t().teams.flow;
+        let agents = self.app.state.teams.agents();
+        let recruit = member.recruit.as_ref();
+        let room = (MAX_MEMBERS as u64 + recruit.map_or(0, |recruit| recruit.max)).saturating_sub(places_taken(&self.team.members) as u64);
+        let account = member.account.as_deref().and_then(|id| self.app.state.accounts.accounts().iter().find(|account| stored(account) == id));
+        let mut models = model_names(account);
+        let usual: Vec<String> =
+            RECRUIT_MODELS.iter().filter(|model| member.provider.is_none() && models.iter().any(|(each, _)| each == *model)).map(|model| (*model).to_owned()).collect();
+        let first = TeamRecruit { max: DEFAULT_RECRUITS.min(room), models: usual, agent: agents.first().map(|agent| agent.agent.id.clone()) };
+        let (id, step) = (self.id(), member.id.clone());
+        let control = switch(format!("{}-recruit", key_of(self)), words.recruit, recruit.is_some())
+            .disabled(recruit.is_none() && room == 0)
+            .on_change(move |app: &mut Snowkite, on, tx| recruited(app, &id, &step, |_| on.then(|| first.clone()), tx));
+        let title = text(words.recruit).font(sizes::STRONG).color(c.text).grow(1.0).a11y_hidden();
+        let head = row().w_full().pt(12.0).gap(8.0).items_center().child(title).child(control.build(self.theme()));
+        let whole = col().key("group-recruit").role("group").label(words.recruit).w_full().gap(8.0).child(self.edge()).child(head);
+        let whole = whole.child(self.note(if recruit.is_none() && room == 0 { words.recruit_full } else { words.recruit_hint }));
+        let Some(recruit) = recruit else { return whole };
+        let (id, step) = (self.id(), member.id.clone());
+        let counts = (1..=MAX_RECRUITS).map(|count| (count.to_string(), count.to_string(), (count > room).then(|| words.recruit_full.to_owned()))).collect();
+        let on = |count: &str| (count == recruit.max.to_string(), count.parse::<u64>().is_ok_and(|count| count > room));
+        let most = self.toggles("recruit-max", words.recruit_most, counts, on, MAX_RECRUITS as usize, move |app, count, tx| {
+            let Ok(max) = count.parse() else { return };
+            recruited(app, &id, &step, |recruit| recruit.map(|recruit| TeamRecruit { max, ..recruit }), tx);
+        });
+        let mut whole = whole.child(self.labelled(words.recruit_most, most));
+        if member.provider.is_none() {
+            models.extend(recruit.models.iter().filter(|model| !models.iter().any(|(each, _)| each == *model)).map(|model| (model.clone(), model.clone())).collect::<Vec<_>>());
+            let (id, step) = (self.id(), member.id.clone());
+            let across = across(models.len());
+            let items = models.into_iter().map(|(model, label)| (model, label.clone(), Some(label))).collect();
+            let pick = self.toggles(
+                "recruit-models",
+                words.recruit_models,
+                items,
+                |model| (recruit.models.iter().any(|each| each == model), false),
+                across,
+                move |app, model, tx| {
+                    recruited(app, &id, &step, |recruit| recruit.map(|recruit| TeamRecruit { models: toggled(&recruit.models, model), ..recruit }), tx);
+                },
+            );
+            let note = if recruit.models.is_empty() { words.recruit_models_none } else { words.recruit_models_hint };
+            whole = whole.child(self.labelled(words.recruit_models, pick).child(self.note(note)));
+        }
+        let (id, step) = (self.id(), member.id.clone());
+        let chosen = recruit.agent.as_deref();
+        let pick = self.select("recruit-agent", words.recruit_agent, self.agent_options(chosen), Some(chosen.unwrap_or_default()), false, layer, move |app, picked, tx| {
+            let agent = Some(picked.to_owned()).filter(|picked| !picked.is_empty());
+            recruited(app, &id, &step, |recruit| recruit.map(|recruit| TeamRecruit { agent, ..recruit }), tx);
+        });
+        whole.child(self.labelled(words.recruit_agent, pick)).child(self.note(words.recruit_note))
+    }
+
+    /// The agents of the library, after none of them; the one chosen, even deleted.
+    fn agent_options(&self, chosen: Option<&str>) -> Vec<Opt> {
+        let words = &t().teams.flow;
+        let agents = self.app.state.teams.agents();
+        let mut options = vec![Opt::new("", words.no_agent)];
+        options.extend(agents.iter().map(|each| {
+            let (name, role) = (&each.agent.name, &each.agent.role);
+            Opt::new(&each.agent.id, if role.is_empty() || role == name { name.clone() } else { (words.agent_option)(name, role) })
+        }));
+        if let Some(gone) = chosen.filter(|chosen| agent_of(agents, Some(chosen)).is_none()) {
+            options.push(Opt::new(gone, words.missing_agent));
+        }
+        options
     }
 
     /// When an agent's part is done, and how long it may take.
@@ -994,6 +1090,10 @@ fn model_names(account: Option<&AccountInfo>) -> Vec<(String, String)> {
 /// The step runs on another agent: what only the one before took goes.
 fn on_provider(member: &mut TeamMember, provider: Option<String>) {
     member.model = String::new();
+    // the models of one are not those of another
+    if let Some(recruit) = &mut member.recruit {
+        recruit.models.clear();
+    }
     if provider.is_some() {
         member.effort = Effort::default();
         (member.account, member.fast_mode, member.ultracode, member.restrict) = (None, None, None, None);

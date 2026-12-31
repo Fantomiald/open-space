@@ -444,6 +444,9 @@ impl SessionManager {
             self.deps.open_user_chrome();
         }
         let untrusted = self.untrusted(id);
+        if !untrusted {
+            self.share_with_claude(id, &mut launch)?;
+        }
         launch.open_space_mcp = self.deps.open_space_mcp(id, untrusted);
         launch.tools_mcp = self.tools_mcp(id, &self.account_of(id), &launch);
         launch.hidden_servers = self.deps.hidden_servers(&self.account_of(id));

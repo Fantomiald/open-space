@@ -58,7 +58,7 @@ const session = (n: number) => {
 };
 const tap = (key: string, t = 1) => ({ t, type: 'tap', key });
 /** The groups of the settings' menu, in the order of the page (`NAV` of SettingsDialog). */
-const SETTINGS = [['general', 'office', 'shortcuts'], ['sessions', 'claude', 'browser', 'tags'], ['folders', 'worktrees', 'git'], ['accounts', 'keys', 'devices', 'connections'], ['usage', 'logs', 'about']];
+const SETTINGS = [['general', 'office', 'shortcuts'], ['sessions', 'memory', 'claude', 'browser', 'tags'], ['folders', 'worktrees', 'git'], ['accounts', 'keys', 'devices', 'connections'], ['usage', 'logs', 'about']];
 for (const [group, sections] of SETTINGS.entries()) {
   for (const [at, section] of sections.entries()) {
     PLACES[`settings-${section}`] = {

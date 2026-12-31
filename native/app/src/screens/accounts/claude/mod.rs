@@ -21,6 +21,7 @@ pub(super) mod relay;
 mod tests;
 pub(crate) mod usage;
 
+pub use read::usual_usage;
 pub use relay::relays;
 pub use usage::reset_label;
 

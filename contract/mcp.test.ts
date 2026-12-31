@@ -461,7 +461,7 @@ test('the tools on pipelines', LIMIT, async (t) => {
   const asks = group(world, 'pipelines');
   const pipeline = {
     name: 'Build', cwd: server.work, lead: { name: 'Lena', prompt: 'Lead.' },
-    members: [{ name: 'Dev', prompt: 'Build it.', finish: 'verdict' }, { name: 'Quinn', prompt: 'Test it.', wait: { kind: 'lead' }, finish: 'verdict' }],
+    members: [{ name: 'Dev', prompt: 'Build it.', finish: 'verdict', recruit: { max: 2 } }, { name: 'Quinn', prompt: 'Test it.', wait: { kind: 'lead' }, finish: 'verdict' }],
   };
 
   const made = await asks.good(external, 'create_pipeline', pipeline, '', (result) => ({ [read(result).id as string]: '<build>' }));
@@ -499,6 +499,9 @@ test('the tools on pipelines', LIMIT, async (t) => {
   await asks.refused(dev, 'pipeline_rename', { name: 'Mine' });
   await asks.good(dev, 'pipeline_tag', { tag: 'contract' });
   await asks.refused(me, 'pipeline_tag', { tag: 'contract' });
+  const lot = { name: 'Docs', task: 'Write the page.', folders: ['docs'] };
+  await asks.refused(dev, 'pipeline_recruit', { lots: [{ ...lot, folders: ['../elsewhere'] }] });
+  await asks.good(dev, 'pipeline_recruit', { lots: [lot] });
   await asks.refused(dev, 'start_pipeline_agent', { name: 'Quinn' });
   await asks.good(lead, 'start_pipeline_agent', { name: 'Quinn' });
   await teammate(world, 'Quinn');
