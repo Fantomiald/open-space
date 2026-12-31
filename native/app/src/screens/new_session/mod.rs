@@ -361,6 +361,17 @@ fn start(app: &mut Snowkite, tx: &mut Tx) {
     done(app, tx);
 }
 
+/// A session on what the settings say, in a folder of the computer picked. False when it could not leave.
+pub fn start_in(app: &mut Snowkite, folder: &str, words: &str, tx: &mut Tx) -> bool {
+    let (settings, computer) = (Choice::of(app).settings(), computer(app));
+    let kept = std::mem::replace(&mut app.new_session.chosen, Chosen { folder: (computer, folder.to_owned()), settings, ..Chosen::default() });
+    let now = Choice::of(app);
+    let (mut options, machine) = (now.options(), now.machine.map(str::to_owned));
+    app.new_session.chosen = kept;
+    options.extras.text = Some(words.to_owned());
+    app.act(tx, |desk| desk.create(options, machine))
+}
+
 /// What was asked of this computer did not start, or nobody can say: it is in the field again, before what was typed
 /// since.
 fn give_back(app: &mut Snowkite, tx: &mut Tx) {

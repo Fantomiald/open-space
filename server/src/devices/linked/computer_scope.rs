@@ -159,9 +159,16 @@ fn computer_sees(message: &OwnMessage) -> Sees {
         M::Hello(_) | M::Claude { .. } | M::Preferences { .. } => Sees::Redact,
         // the apps of a Mac are turned on, agreed to and seen at that Mac
         M::Computer { .. } | M::ComputerApps { .. } => Sees::Deny,
-        M::Devices { .. } | M::DeviceScope { .. } | M::Push { .. } | M::Keys { .. } | M::ClaudeAccount { .. } | M::Accounts { .. } | M::Logs { .. } | M::LogEntry { .. } => {
-            Sees::Deny
-        }
+        M::Memory { .. }
+        | M::MemoryNote { .. }
+        | M::Devices { .. }
+        | M::DeviceScope { .. }
+        | M::Push { .. }
+        | M::Keys { .. }
+        | M::ClaudeAccount { .. }
+        | M::Accounts { .. }
+        | M::Logs { .. }
+        | M::LogEntry { .. } => Sees::Deny,
         M::Triggers { .. }
         | M::TriggerError { .. }
         | M::Automata { .. }

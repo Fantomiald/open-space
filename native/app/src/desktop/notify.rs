@@ -198,8 +198,13 @@ impl Place for Notify {
 /// brings the main window forward.
 fn clicked(app: &mut Snowkite, click: &Click, tx: &mut Tx) {
     app.notify.kept.retain(|id| id != &click.id);
+    bring(app, click.get(SESSION), click.activation_token(), tx);
+}
+
+/// Brings Snowkite forward on this session, in its own window when it has one.
+pub fn bring(app: &mut Snowkite, session: Option<&str>, token: Option<&str>, tx: &mut Tx) {
     let mut key = MAIN.to_owned();
-    if let Some(session) = click.get(SESSION).filter(|session| app.state.sessions().iter().any(|each| each.id == *session)) {
+    if let Some(session) = session.filter(|session| app.state.sessions().iter().any(|each| each.id == *session)) {
         let own = format!("session:{session}");
         if app.state.desk.ui().out.contains(&own) {
             key = own;
@@ -207,7 +212,7 @@ fn clicked(app: &mut Snowkite, click: &Click, tx: &mut Tx) {
             app.show(session, tx);
         }
     }
-    app.notify.system.open(&key, click.activation_token(), app.background.app_handle(), tx);
+    app.notify.system.open(&key, token, app.background.app_handle(), tx);
 }
 
 /// Says `title` and `body` to the system; a click opens the session.

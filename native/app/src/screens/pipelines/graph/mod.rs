@@ -182,6 +182,7 @@ pub fn create(app: &mut Snowkite, tx: &mut Tx) -> bool {
 
 /// Opens the panel of a step, of the lead (`lead`), or none.
 fn open(app: &mut Snowkite, id: &str, card: Option<String>) {
+    let card = card.map(|card| edit::inviter_of(&card).map_or(card.clone(), str::to_owned));
     on(app, id, |board, app| {
         board.show(card);
         sync(board, app);

@@ -138,6 +138,7 @@
 {"t":"teamSecrets","runId":"abc12345","entries":[{"name":"DEMO_TOKEN","value":"made-up","scope":"project"}]}
 {"t":"reopenTeamRun","runId":"abc12345"}
 {"t":"relaunchTeamMember","runId":"abc12345","memberId":"build"}
+{"t":"skipTeamMember","runId":"abc12345","memberId":"build"}
 {"t":"teamSay","runId":"abc12345","text":"Go on","images":[{"mediaType":"image/png","data":"aGVsbG8="}],"files":["0123456789abcdef/notes.txt"]}
 {"t":"triggerKeys","id":"trig0001","entries":[{"name":"DEMO_TOKEN","value":"made-up","scope":"project"}]}
 {"t":"saveKey","name":"DEMO_KEY","value":"made-up","scope":{"kind":"all"}}
@@ -333,3 +334,8 @@
 {"t":"addCommand","name":"notes","command":"npx -y notes"}
 {"t":"shareProject","root":"/home/sam/work/app"}
 {"t":"importServer","from":"codex","name":"notes"}
+{"t":"memory"}
+{"t":"memory","project":"/tmp/snowkite/work/app"}
+{"t":"memoryNote","project":"/tmp/snowkite/work/app","name":"stop.md"}
+{"t":"saveMemoryNote","project":"/tmp/snowkite/work/app","name":"stop.md","text":"By its port."}
+{"t":"deleteMemoryNote","project":"/tmp/snowkite/work/app","name":"stop.md"}

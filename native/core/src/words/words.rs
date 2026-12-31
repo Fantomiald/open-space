@@ -55,6 +55,7 @@ pub struct Common {
     pub callouts: CommonCallouts,
     pub out: CommonOut,
     pub empty: CommonEmpty,
+    pub notch: CommonNotch,
 }
 
 pub struct CommonStack {
@@ -1378,6 +1379,28 @@ impl CommonEmptyGroupFeed {
             _ => None,
         }
     }
+}
+
+pub struct CommonNotch {
+    pub label: &'static str,
+    pub waiting: fn(f64) -> String,
+    pub failed: fn(f64) -> String,
+    pub finished: fn(f64) -> String,
+    pub working: fn(f64) -> String,
+    pub idle: &'static str,
+    pub away: &'static str,
+    pub open: &'static str,
+    pub back: &'static str,
+    pub wants_keys: &'static str,
+    pub wants_whole: &'static str,
+    pub wants_several: &'static str,
+    pub wants_limit: &'static str,
+    pub wants_you: &'static str,
+    pub reply: &'static str,
+    pub task: &'static str,
+    pub start: &'static str,
+    pub five_hours: &'static str,
+    pub longer: &'static str,
 }
 
 pub struct Session {
@@ -4219,6 +4242,7 @@ pub struct Settings {
     pub language: &'static str,
     pub dialog: SettingsDialog,
     pub logs: SettingsLogs,
+    pub memory: SettingsMemory,
     pub keys: SettingsKeys,
     pub devices: SettingsDevices,
     pub machines: SettingsMachines,
@@ -4285,6 +4309,21 @@ impl SettingsLogsLevels {
             _ => None,
         }
     }
+}
+
+pub struct SettingsMemory {
+    pub title: &'static str,
+    pub project: &'static str,
+    pub search: &'static str,
+    pub none: &'static str,
+    pub more: fn(f64) -> String,
+    pub by: fn(&str, &str) -> String,
+    pub edit: &'static str,
+    pub save: &'static str,
+    pub remove: &'static str,
+    pub remove_ask: &'static str,
+    pub empty_title: &'static str,
+    pub empty: &'static str,
 }
 
 pub struct SettingsKeys {
@@ -4896,6 +4935,7 @@ impl SettingsPrefsNavGroups {
 pub struct SettingsPrefsSections {
     pub general: &'static str,
     pub sessions: &'static str,
+    pub memory: &'static str,
     pub claude: &'static str,
     pub accounts: &'static str,
     pub folders: &'static str,
@@ -4919,6 +4959,7 @@ impl SettingsPrefsSections {
         match key {
             "general" => Some(self.general),
             "sessions" => Some(self.sessions),
+            "memory" => Some(self.memory),
             "claude" => Some(self.claude),
             "accounts" => Some(self.accounts),
             "folders" => Some(self.folders),
@@ -4960,6 +5001,7 @@ pub struct SettingsPrefsIntros {
     pub git: &'static str,
     pub tags: &'static str,
     pub sessions: &'static str,
+    pub memory: &'static str,
     pub claude: &'static str,
     pub accounts: &'static str,
     pub folders: &'static str,
@@ -4983,6 +5025,7 @@ impl SettingsPrefsIntros {
             "git" => Some(self.git),
             "tags" => Some(self.tags),
             "sessions" => Some(self.sessions),
+            "memory" => Some(self.memory),
             "claude" => Some(self.claude),
             "accounts" => Some(self.accounts),
             "folders" => Some(self.folders),
@@ -5022,6 +5065,7 @@ pub struct SettingsPrefsGroups {
     pub workflows: &'static str,
     pub together: &'static str,
     pub defaults: &'static str,
+    pub sharing: &'static str,
     pub agents: &'static str,
     pub tags: &'static str,
     pub rules: &'static str,
@@ -5072,6 +5116,7 @@ impl SettingsPrefsGroups {
             "workflows" => Some(self.workflows),
             "together" => Some(self.together),
             "defaults" => Some(self.defaults),
+            "sharing" => Some(self.sharing),
             "agents" => Some(self.agents),
             "tags" => Some(self.tags),
             "rules" => Some(self.rules),
@@ -5131,6 +5176,9 @@ pub struct SettingsPrefsRows {
     pub keep_awake: SettingsPrefsRowsKeepAwake,
     pub lid_awake: SettingsPrefsRowsLidAwake,
     pub confirm_quit: SettingsPrefsRowsConfirmQuit,
+    pub notch: SettingsPrefsRowsNotch,
+    pub notch_opens: SettingsPrefsRowsNotchOpens,
+    pub notch_size: SettingsPrefsRowsNotchSize,
     pub thread_size: SettingsPrefsRowsThreadSize,
     pub thread_width: SettingsPrefsRowsThreadWidth,
     pub git_model: SettingsPrefsRowsGitModel,
@@ -5158,6 +5206,7 @@ pub struct SettingsPrefsRows {
     pub panel_opacity: SettingsPrefsRowsPanelOpacity,
     pub terminal_thread: SettingsPrefsRowsTerminalThread,
     pub aquarium: SettingsPrefsRowsAquarium,
+    pub app_icon: SettingsPrefsRowsAppIcon,
     pub banner_place: SettingsPrefsRowsBannerPlace,
     pub timestamps: SettingsPrefsRowsTimestamps,
     pub turn_duration: SettingsPrefsRowsTurnDuration,
@@ -5224,6 +5273,7 @@ pub struct SettingsPrefsRows {
     pub computer_apps: SettingsPrefsRowsComputerApps,
     pub kept_sites: SettingsPrefsRowsKeptSites,
     pub auto_pip: SettingsPrefsRowsAutoPip,
+    pub share_memory: SettingsPrefsRowsShareMemory,
     pub resume_work: SettingsPrefsRowsResumeWork,
     pub keep_checkpoints: SettingsPrefsRowsKeepCheckpoints,
     pub agent_cursor: SettingsPrefsRowsAgentCursor,
@@ -5356,6 +5406,70 @@ impl SettingsPrefsRowsConfirmQuit {
         match key {
             "title" => Some(self.title),
             "hint" => Some(self.hint),
+            _ => None,
+        }
+    }
+}
+
+pub struct SettingsPrefsRowsNotch {
+    pub title: &'static str,
+    pub hint: &'static str,
+}
+
+impl SettingsPrefsRowsNotch {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "title" => Some(self.title),
+            "hint" => Some(self.hint),
+            _ => None,
+        }
+    }
+}
+
+pub struct SettingsPrefsRowsNotchOpens {
+    pub title: &'static str,
+    pub hint: &'static str,
+    pub options: SettingsPrefsRowsNotchOpensOptions,
+}
+
+pub struct SettingsPrefsRowsNotchOpensOptions {
+    pub never: &'static str,
+    pub asks: &'static str,
+    pub all: &'static str,
+}
+
+impl SettingsPrefsRowsNotchOpensOptions {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "never" => Some(self.never),
+            "asks" => Some(self.asks),
+            "all" => Some(self.all),
+            _ => None,
+        }
+    }
+}
+
+pub struct SettingsPrefsRowsNotchSize {
+    pub title: &'static str,
+    pub hint: &'static str,
+    pub options: SettingsPrefsRowsNotchSizeOptions,
+}
+
+pub struct SettingsPrefsRowsNotchSizeOptions {
+    pub small: &'static str,
+    pub medium: &'static str,
+    pub large: &'static str,
+}
+
+impl SettingsPrefsRowsNotchSizeOptions {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "small" => Some(self.small),
+            "medium" => Some(self.medium),
+            "large" => Some(self.large),
             _ => None,
         }
     }
@@ -6100,6 +6214,34 @@ impl SettingsPrefsRowsAquariumOptions {
             "aquarium" => Some(self.aquarium),
             "train" => Some(self.train),
             "kite" => Some(self.kite),
+            _ => None,
+        }
+    }
+}
+
+pub struct SettingsPrefsRowsAppIcon {
+    pub title: &'static str,
+    pub hint: &'static str,
+    pub options: SettingsPrefsRowsAppIconOptions,
+}
+
+pub struct SettingsPrefsRowsAppIconOptions {
+    pub dark: &'static str,
+    pub light: &'static str,
+    pub graphite: &'static str,
+    pub midnight: &'static str,
+    pub ember: &'static str,
+}
+
+impl SettingsPrefsRowsAppIconOptions {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "dark" => Some(self.dark),
+            "light" => Some(self.light),
+            "graphite" => Some(self.graphite),
+            "midnight" => Some(self.midnight),
+            "ember" => Some(self.ember),
             _ => None,
         }
     }
@@ -7238,6 +7380,22 @@ pub struct SettingsPrefsRowsAutoPip {
 }
 
 impl SettingsPrefsRowsAutoPip {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "title" => Some(self.title),
+            "hint" => Some(self.hint),
+            _ => None,
+        }
+    }
+}
+
+pub struct SettingsPrefsRowsShareMemory {
+    pub title: &'static str,
+    pub hint: &'static str,
+}
+
+impl SettingsPrefsRowsShareMemory {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
@@ -10552,28 +10710,28 @@ pub struct ShowcaseWhatsNew {
 }
 
 pub struct ShowcaseWhatsNewReleases {
-    pub _3_3: ShowcaseWhatsNewReleases33,
+    pub _3_4: ShowcaseWhatsNewReleases34,
 }
 
-pub struct ShowcaseWhatsNewReleases33 {
+pub struct ShowcaseWhatsNewReleases34 {
     pub title: &'static str,
-    pub items: ShowcaseWhatsNewReleases33Items,
+    pub items: ShowcaseWhatsNewReleases34Items,
 }
 
-pub struct ShowcaseWhatsNewReleases33Items {
-    pub today: ShowcaseWhatsNewReleases33ItemsToday,
-    pub tabs: ShowcaseWhatsNewReleases33ItemsTabs,
-    pub sections: ShowcaseWhatsNewReleases33ItemsSections,
-    pub lighter: ShowcaseWhatsNewReleases33ItemsLighter,
-    pub mods: ShowcaseWhatsNewReleases33ItemsMods,
+pub struct ShowcaseWhatsNewReleases34Items {
+    pub notch: ShowcaseWhatsNewReleases34ItemsNotch,
+    pub memory: ShowcaseWhatsNewReleases34ItemsMemory,
+    pub recruit: ShowcaseWhatsNewReleases34ItemsRecruit,
+    pub icon: ShowcaseWhatsNewReleases34ItemsIcon,
+    pub blocks: ShowcaseWhatsNewReleases34ItemsBlocks,
 }
 
-pub struct ShowcaseWhatsNewReleases33ItemsToday {
+pub struct ShowcaseWhatsNewReleases34ItemsNotch {
     pub title: &'static str,
     pub text: &'static str,
 }
 
-impl ShowcaseWhatsNewReleases33ItemsToday {
+impl ShowcaseWhatsNewReleases34ItemsNotch {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
@@ -10584,12 +10742,12 @@ impl ShowcaseWhatsNewReleases33ItemsToday {
     }
 }
 
-pub struct ShowcaseWhatsNewReleases33ItemsTabs {
+pub struct ShowcaseWhatsNewReleases34ItemsMemory {
     pub title: &'static str,
     pub text: &'static str,
 }
 
-impl ShowcaseWhatsNewReleases33ItemsTabs {
+impl ShowcaseWhatsNewReleases34ItemsMemory {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
@@ -10600,12 +10758,12 @@ impl ShowcaseWhatsNewReleases33ItemsTabs {
     }
 }
 
-pub struct ShowcaseWhatsNewReleases33ItemsSections {
+pub struct ShowcaseWhatsNewReleases34ItemsRecruit {
     pub title: &'static str,
     pub text: &'static str,
 }
 
-impl ShowcaseWhatsNewReleases33ItemsSections {
+impl ShowcaseWhatsNewReleases34ItemsRecruit {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
@@ -10616,12 +10774,12 @@ impl ShowcaseWhatsNewReleases33ItemsSections {
     }
 }
 
-pub struct ShowcaseWhatsNewReleases33ItemsLighter {
+pub struct ShowcaseWhatsNewReleases34ItemsIcon {
     pub title: &'static str,
     pub text: &'static str,
 }
 
-impl ShowcaseWhatsNewReleases33ItemsLighter {
+impl ShowcaseWhatsNewReleases34ItemsIcon {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
@@ -10632,12 +10790,12 @@ impl ShowcaseWhatsNewReleases33ItemsLighter {
     }
 }
 
-pub struct ShowcaseWhatsNewReleases33ItemsMods {
+pub struct ShowcaseWhatsNewReleases34ItemsBlocks {
     pub title: &'static str,
     pub text: &'static str,
 }
 
-impl ShowcaseWhatsNewReleases33ItemsMods {
+impl ShowcaseWhatsNewReleases34ItemsBlocks {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
@@ -10663,6 +10821,8 @@ pub struct ShowcaseWhatsNewActions {
     pub look: &'static str,
     pub pipelines: &'static str,
     pub connections: &'static str,
+    pub notch: &'static str,
+    pub memory: &'static str,
 }
 
 impl ShowcaseWhatsNewActions {
@@ -10683,6 +10843,8 @@ impl ShowcaseWhatsNewActions {
             "look" => Some(self.look),
             "pipelines" => Some(self.pipelines),
             "connections" => Some(self.connections),
+            "notch" => Some(self.notch),
+            "memory" => Some(self.memory),
             _ => None,
         }
     }
@@ -10874,6 +11036,12 @@ pub struct TeamsSalon {
     pub continued: &'static str,
     pub ko: fn(&str, &str) -> String,
     pub ko_taken: fn(&str) -> String,
+    pub recruited: fn(&str, f64, &str) -> String,
+    pub skipped: fn(&str) -> String,
+    pub skip: &'static str,
+    pub skip_hint: &'static str,
+    pub failed_title: fn(&str) -> String,
+    pub ko_worn: fn(f64) -> String,
     pub seat: fn(&str, &str) -> String,
     pub ko_title: fn(&str) -> String,
     pub flow_label: fn(&str) -> String,
@@ -11037,6 +11205,19 @@ pub struct TeamsFlow {
     pub pr_repo_placeholder: &'static str,
     pub minutes: &'static str,
     pub wait_notes: TeamsFlowWaitNotes,
+    pub recruit: &'static str,
+    pub recruit_hint: &'static str,
+    pub recruit_full: &'static str,
+    pub recruit_most: &'static str,
+    pub recruit_models: &'static str,
+    pub recruit_models_hint: &'static str,
+    pub recruit_models_none: &'static str,
+    pub recruit_agent: &'static str,
+    pub recruit_note: &'static str,
+    pub recruits_card: fn(&str) -> String,
+    pub recruits_most: fn(f64) -> String,
+    pub recruits_group: fn(f64, &str) -> String,
+    pub skipped: &'static str,
     pub wait_remove: &'static str,
     pub finish: &'static str,
     pub finish_choices: TeamsFlowFinishChoices,

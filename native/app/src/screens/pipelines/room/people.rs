@@ -5,6 +5,7 @@ use snowkite_core::help::format::without_marks;
 use snowkite_core::protocol::{KoPolicy, LibraryAgent, MemberStep, PostKind, Session, Team, TeamMember, TeamPost, TeamRun, TeamRunMember, TeamWait, Verdict};
 use snowkite_core::rules::plain_formats::without_formats;
 use snowkite_core::rules::search::fold_query;
+use snowkite_core::rules::teams::{MAX_RECRUIT_KOS, can_skip};
 use snowkite_core::state::list::labels::{is_running, state_label};
 use snowkite_core::state::list::queue::{AttentionKind, Seen, attention_kind};
 use snowkite_core::state::teams::agents::agent_of;
@@ -49,6 +50,11 @@ pub struct Person {
     pub script: Option<String>,
     /// it waits for the user's own go
     pub asks_go: bool,
+    /// added during the run and stopped: the user may go on without it
+    pub skippable: bool,
+    pub skipped: bool,
+    /// its KO sent recruits back as many times as it can
+    pub worn_out: bool,
 }
 
 impl Person {
@@ -112,6 +118,9 @@ pub fn people_of(run: &TeamRun, team: Option<&Team>, agents: &[LibraryAgent]) ->
             taken,
             holds,
             script: script.or(member.script.as_ref().map(|_| String::new())),
+            skippable: plan.is_some_and(|plan| can_skip(plan, member)),
+            skipped: member.skipped == Some(true),
+            worn_out: member.verdict == Some(Verdict::Ko) && member.kos.unwrap_or(0) >= MAX_RECRUIT_KOS,
             asks_go: member.step == MemberStep::Ready && matches!(wait, None | Some(TeamWait::You { .. })),
         }
     });
@@ -159,6 +168,9 @@ pub enum Standing {
 }
 
 pub fn standing(person: &Person, own: Option<&Session>, seen: &Seen) -> Standing {
+    if person.skippable {
+        return Standing::Asking;
+    }
     if person.is(MemberStep::Failed) || (person.ko.is_some() && !person.taken) {
         return Standing::Failed;
     }
@@ -196,6 +208,9 @@ pub fn standing_words(person: &Person, own: Option<&Session>, seen: &Seen) -> St
     }
     if person.ko.is_some() {
         return t().teams.flow.ko.to_owned();
+    }
+    if person.skipped {
+        return t().teams.flow.skipped.to_owned();
     }
     let started = person.is(MemberStep::Started);
     if person.script.is_some() && started {
@@ -338,6 +353,8 @@ pub fn event_text(post: &TeamPost, people: &[Person]) -> String {
         PostKind::Halted => words.halted.to_owned(),
         PostKind::Continued => words.continued.to_owned(),
         PostKind::Ko => (words.ko)(who, text),
+        PostKind::Recruited => (words.recruited)(&names(people, &own), count, text),
+        PostKind::Skipped => (words.skipped)(who),
         PostKind::Seat => (words.seat)(who, text),
         _ => (words.failed)(who, &without_marks(&without_formats(text))),
     }

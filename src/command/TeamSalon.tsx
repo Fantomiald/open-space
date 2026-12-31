@@ -2,7 +2,7 @@ import { type FocusEvent, type ReactNode, use, useCallback, useEffect, useMemo, 
 import { type LoggedEvent, MAIN_ACCOUNT, type SessionInfo, type SlashCommand } from '../../shared/protocol.ts';
 import { foldQuery } from '../../shared/search.ts';
 import type { LibraryAgent } from '../../shared/agents.ts';
-import { asksUser, canRelaunch, canSendBack, heldByKo, koTakers, LEAD, MAX_TEAM_TASK, type MemberStep, type Team, type TeamPost, type TeamRun } from '../../shared/teams.ts';
+import { asksUser, canRelaunch, canSendBack, canSkip, heldByKo, koTakers, LEAD, MAX_RECRUIT_KOS, MAX_TEAM_TASK, type MemberStep, type Team, type TeamPost, type TeamRun, wornOut } from '../../shared/teams.ts';
 import { agentOf } from '../state/agents.ts';
 import { locale, t } from '../i18n/index.ts';
 import { formatClock, plainText } from '../lib/format.ts';
@@ -41,7 +41,7 @@ import { addressedParts, failedMember, handedIn, koTakenBy, postOutcome, type Ru
 import { AgentMark } from './AgentMark.tsx';
 import { AttachmentStrip, DropOverlay } from './Attachments.tsx';
 import { CommandField, type Mentionable } from './CommandField.tsx';
-import { BranchIcon, CheckIcon, TurnLeftIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, KeyIcon, LockOpenIcon, MaximizeIcon, MessageIcon, MinimizeIcon, MoreIcon, PencilIcon, PlayIcon, PopOutIcon, ResetIcon, SearchIcon, SendUpIcon, PersonIcon, PipelineIcon } from './Icons.tsx';
+import { BranchIcon, CheckIcon, TurnLeftIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, KeyIcon, LockOpenIcon, MaximizeIcon, MessageIcon, MinimizeIcon, MoreIcon, NextIcon, PencilIcon, PlayIcon, PopOutIcon, ResetIcon, SearchIcon, SendUpIcon, PersonIcon, PipelineIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { Modal } from './Modal.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
@@ -88,6 +88,11 @@ export interface Person {
   ko?: string;
   taken?: boolean;
   holds?: string[];
+  /** its KO sent recruits back as many times as it can */
+  wornOut?: boolean;
+  /** added during the run and stopped: the user may go on without it */
+  skippable?: boolean;
+  skipped?: boolean;
   /** a script step, with no session: its command, empty once the run's copy of it is gone */
   script?: string;
 }
@@ -103,6 +108,7 @@ export function peopleOf(run: TeamRun, team: Team | undefined, agents: readonly 
       return {
         ...script, id: member.memberId, name: known?.name || member.name || member.memberId, job: agentOf(agents, known?.agent)?.role || frozen?.role || known?.job || (known?.script ? t.teams.flow.script : ''), step: member.step, sessionId: member.sessionId, part: known?.prompt ?? '', after: known?.after ?? [], ...(known?.wait ? { pause: waitName(known.wait) } : {}),
         ...(known?.agent ? { agent: known.agent } : {}), ...(member.blocked ? { blocked: member.blocked } : {}), ...(member.blockedAgain ? { blockedAgain: true } : {}),
+        ...(member.skipped ? { skipped: true } : {}), ...(plan && canSkip(plan.members, member) ? { skippable: true } : {}), ...(wornOut(member) ? { wornOut: true } : {}),
         ...(member.step === 'done' && member.verdict === 'ko' ? { ko: member.reason ?? '', taken: !!plan && koTakers(plan, run.members, member.memberId).length > 0, holds: plan && !koTakers(plan, run.members, member.memberId).length ? run.members.filter((other) => heldByKo(plan, run.members, other.memberId).includes(member.memberId)).map((other) => plan.members.find((each) => each.id === other.memberId)?.name ?? other.memberId) : [] } : {}),
       };
     }),
@@ -136,6 +142,8 @@ export function eventText(post: TeamPost, list: (ids: readonly string[]) => stri
     case 'halted': return words.halted;
     case 'continued': return words.continued;
     case 'ko': return words.ko(list(ids), post.text ?? '');
+    case 'recruited': return words.recruited(list([post.from ?? '']), post.members?.length ?? 0, post.text ?? '');
+    case 'skipped': return words.skipped(list(ids));
     case 'seat': return words.seat(list(ids), post.text ?? '');
     default: return words.failed(list(ids), plainText(post.text ?? ''));
   }
@@ -363,6 +371,7 @@ type Seen = ReturnType<typeof useSessions.getState>['seen'];
 function stepText(person: Person, own: SessionInfo | undefined, seen: Seen) {
   if (person.step === 'ready') return t.teams.run.steps.ready;
   if (person.ko !== undefined) return t.teams.flow.ko;
+  if (person.skipped) return t.teams.flow.skipped;
   if (person.script !== undefined && person.step === 'started') return t.teams.flow.running;
   if (own && (person.step === 'lead' || person.step === 'started')) return stateLabel(own, attentionKind(own, seen));
   return person.step === 'lead' ? '' : t.teams.run.steps[person.step];
@@ -373,6 +382,7 @@ const CREW_SHOWN = 3;
 const CREW_GROUPS = ['asking', 'failed', 'working'] as const;
 
 function crewState(run: TeamRun, person: Person, own: SessionInfo | undefined, seen: Seen): CrewState {
+  if (person.skippable) return 'asking';
   if (person.step === 'failed' || (person.ko !== undefined && !person.taken)) return 'failed';
   if (person.step === 'blocked' || person.step === 'interrupted') return 'asking';
   if (person.step === 'ready' && asksUser(run, { memberId: person.id, step: 'ready' })) return 'asking';
@@ -693,8 +703,8 @@ type Request =
   | { kind: 'ask'; id: string; person: Person; own: SessionInfo; prompt: SessionInfo['permissions'][number] };
 
 function Requests({ run, people, sessions, from }: { run: TeamRun; people: Person[]; sessions: Readonly<Record<string, SessionInfo>>; from: string }) {
-  const { relaunchTeamMember, teamTab } = useSessions.getState();
-  const relaunches = useCan('relaunchTeamMember');
+  const { relaunchTeamMember, skipTeamMember, teamTab } = useSessions.getState();
+  const relaunches = useCan('relaunchTeamMember'), skips = useCan('skipTeamMember');
   const [chosen, setChosen] = useState<string | null>(null);
   const face = useTeamFace(run.teamId, people);
   const words = t.teams.salon;
@@ -705,9 +715,9 @@ function Requests({ run, people, sessions, from }: { run: TeamRun; people: Perso
       return own ? own.permissions.map((prompt) => ({ kind: 'ask' as const, id: prompt.requestId, person, own, prompt })) : [];
     }),
     ...people.filter((person) => person.step === 'blocked').map((person) => ({ kind: 'blocked' as const, id: `blocked:${person.id}`, person, own: person.sessionId ? sessions[person.sessionId] : undefined })),
-    ...people.filter((person) => person.holds?.length).map((person) => ({ kind: 'ko' as const, id: `ko:${person.id}`, person, own: person.sessionId ? sessions[person.sessionId] : undefined })),
+    ...people.filter((person) => person.holds?.length || person.wornOut).map((person) => ({ kind: 'ko' as const, id: `ko:${person.id}`, person, own: person.sessionId ? sessions[person.sessionId] : undefined })),
     ...(run.halted ? [] : people.filter((person) => person.step === 'ready' && asksUser(run, { memberId: person.id, step: 'ready' })).map((person) => ({ kind: 'go' as const, id: `go:${person.id}`, person }))),
-    ...(relaunches && !run.halted ? people.filter((person) => person.step === 'interrupted').map((person) => ({ kind: 'interrupted' as const, id: `stop:${person.id}`, person })) : []),
+    ...(relaunches && !run.halted ? people.filter((person) => person.step === 'interrupted' || (person.step === 'failed' && person.skippable)).map((person) => ({ kind: 'interrupted' as const, id: `stop:${person.id}`, person })) : []),
   ];
   if (!items.length) return scriptDialog;
   const index = Math.max(0, items.findIndex((item) => item.id === chosen));
@@ -721,16 +731,19 @@ function Requests({ run, people, sessions, from }: { run: TeamRun; people: Perso
   const answerButton = (person: Person, own: SessionInfo | undefined, label = words.answer(person.name)) => (
     <button type="button" className="cp-button" data-variant="primary" disabled={!own} onClick={() => { if (own) teamTab(run.id, from, own.id, run.leadSessionId ?? from); }}><MessageIcon />{label}</button>
   );
+  const skipButton = (person: Person) => skips && !run.halted && person.skippable && (
+    <button type="button" className="cp-button" title={words.skipHint} onClick={() => skipTeamMember(run.id, person.id)}><NextIcon />{words.skip}</button>
+  );
   const blockedCard = (person: Person, own: SessionInfo | undefined) => (
     <div className="cp-permission cp-salon__go" data-step="blocked" role="group" aria-label={words.blockedTitle(person.name)}>
       {person.blocked && <p className="cp-permission__reason">{person.blocked.join('\n')}</p>}
-      <div className="cp-permission__actions">{answerButton(person, own)}</div>
+      <div className="cp-permission__actions">{answerButton(person, own)}{skipButton(person)}</div>
     </div>
   );
   const title = item.kind === 'go' ? (item.person.pause ?? words.goTitle(item.person.name))
     : item.kind === 'blocked' ? words.blockedTitle(item.person.name)
     : item.kind === 'ko' ? words.koTitle(item.person.name)
-    : item.kind === 'interrupted' ? words.interruptedTitle(item.person.name)
+    : item.kind === 'interrupted' ? (item.person.step === 'failed' ? words.failedTitle(item.person.name) : words.interruptedTitle(item.person.name))
     : item.prompt.secrets ? words.asksKey(item.person.name) : words.asks(item.person.name, !!item.prompt.questions);
   const bare = item.kind === 'interrupted' || (item.kind === 'blocked' && !item.person.blocked?.length);
   return (
@@ -741,6 +754,7 @@ function Requests({ run, people, sessions, from }: { run: TeamRun; people: Perso
           : <button type="button" className="cp-salon__ask-who" data-kind={item.kind} disabled={!reaches(item.person)} title={openTitle(item.person)} onClick={() => openStep(item.person)}>{face(item.person.name, item.person.agent, 'xs')}<span>{title}</span></button>}
         {item.kind === 'interrupted' && <button type="button" className="cp-button" data-variant="primary" onClick={() => relaunchTeamMember(run.id, item.person.id)}><ResetIcon />{t.teams.flow.relaunch}</button>}
         {item.kind === 'blocked' && bare && answerButton(item.person, item.own, t.teams.run.answer)}
+        {bare && skipButton(item.person)}
         {items.length > 1 && (
           <span className="cp-salon__pager">
             <button type="button" className="cp-icon-button" aria-label={words.previousRequest} title={words.previousRequest} onClick={() => move(-1)}><ChevronLeftIcon /></button>
@@ -760,7 +774,8 @@ function Requests({ run, people, sessions, from }: { run: TeamRun; people: Perso
         {item.kind === 'ko' && (
           <div className="cp-permission cp-salon__go" data-step="ko" role="group" aria-label={words.koTitle(item.person.name)}>
             {item.person.ko && <p className="cp-permission__reason">{item.person.ko}</p>}
-            <p className="cp-salon__ko-holds">{words.koHolds(item.person.holds!.join(', '))}</p>
+            {item.person.wornOut && <p className="cp-salon__ko-holds">{words.koWorn(MAX_RECRUIT_KOS)}</p>}
+            {!!item.person.holds?.length && <p className="cp-salon__ko-holds">{words.koHolds(item.person.holds.join(', '))}</p>}
             <div className="cp-permission__actions">
               <button type="button" className="cp-button" data-variant="primary" disabled={!reaches(item.person)} onClick={() => openStep(item.person)}><MessageIcon />{openTitle(item.person)}</button>
             </div>

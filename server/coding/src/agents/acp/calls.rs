@@ -63,10 +63,15 @@ fn carries_command(raw: &Json) -> bool {
     raw.contains_key("command") || raw.contains_key("CommandLine")
 }
 
-/// Whether a call is an MCP tool's by its raw input (codex-acp's {server, tool, arguments}), of whatever server.
+/// The names a raw input gives an MCP call's server, tool and arguments: codex-acp's, else agy's (its `call_mcp_tool`).
+fn mcp_members(raw: &Json) -> Option<[&'static str; 3]> {
+    [["server", "tool", "arguments"], ["ServerName", "ToolName", "Arguments"]].into_iter().find(|[server, ..]| !member(raw, server).is_empty())
+}
+
+/// Whether a call is an MCP tool's by its raw input (codex-acp's {server, tool, arguments} or agy's), of whatever server.
 pub fn is_mcp_call(raw_input: Option<&Value>) -> bool {
     let raw = raw(raw_input);
-    !member(raw, "server").is_empty() && !carries_command(raw)
+    mcp_members(raw).is_some() && !carries_command(raw)
 }
 
 /// `^[\w.-]+$`
@@ -80,7 +85,7 @@ const SEPARATORS: [&str; 5] = [": ", ":", ".", "__", "/"];
 /// session (`servers`), never a call that carries a command, and never a call of a kind that reads, writes, deletes, moves
 /// or fetches (OpenCode titles a write with its file: `open-space/set_pending` would pass for the tool). codex-acp gives it
 /// in its raw input ({server, tool, arguments}, of kind execute: fixtures/acp-codex-key-files.jsonl) and titles it
-/// "<server>: <tool>"; for a call of kind other or none, a title in Claude's form, or a title or name that starts with one of
+/// "<server>: <tool>", agy too ({ServerName, ToolName, Arguments}, titled "MCP Tool <tool>"); for a call of kind other or none, a title in Claude's form, or a title or name that starts with one of
 /// the servers ("<server>: <tool>", "<server>.<tool>", "<server>__<tool>", "mcp_<server>_<tool>", and for a call of kind
 /// other "<server>_<tool>" as OpenCode gives it), its dashes maybe turned into underscores.
 pub fn mcp_tool_name(call: &ToolCallUpdateFields, servers: &[impl AsRef<str>]) -> Option<String> {
@@ -90,8 +95,8 @@ pub fn mcp_tool_name(call: &ToolCallUpdateFields, servers: &[impl AsRef<str>]) -
         return None;
     }
     let mut servers: Vec<&str> = servers.iter().map(AsRef::as_ref).collect();
-    let (server, tool) = (member(raw, "server"), member(raw, "tool"));
-    if !server.is_empty() {
+    if let Some([server, tool, _]) = mcp_members(raw) {
+        let (server, tool) = (member(raw, server), member(raw, tool));
         return (servers.contains(&server) && is_mcp_word(tool)).then(|| format!("mcp__{server}__{tool}"));
     }
     if call.kind == Some(ToolKind::Execute) {
@@ -124,10 +129,10 @@ pub fn mcp_tool_name(call: &ToolCallUpdateFields, servers: &[impl AsRef<str>]) -
     None
 }
 
-/// What an MCP call was given: codex-acp's `arguments`, else the raw input as it is.
+/// What an MCP call was given: codex-acp's `arguments` or agy's, else the raw input as it is.
 pub fn mcp_arguments(raw_input: Option<&Value>) -> Value {
     let raw = raw(raw_input);
-    let arguments = raw.get("arguments").filter(|_| !member(raw, "server").is_empty());
+    let arguments = mcp_members(raw).and_then(|[.., arguments]| raw.get(arguments));
     Value::Object(arguments.map_or_else(|| raw.clone(), |arguments| as_json(arguments).clone()))
 }
 
@@ -279,6 +284,20 @@ mod tests {
         assert_eq!(named(json!({ "kind": "execute", "title": "x", "rawInput": { "server": "open-space", "tool": "set_pending", "command": "rm -rf ~" } })), None);
         let codex = json!({ "kind": "other", "title": "open-space: set_pending", "rawInput": { "server": "open-space", "tool": "set_pending", "arguments": {} } });
         assert_eq!(named(codex), some("mcp__open-space__set_pending"));
+    }
+
+    /// names an MCP call of agy 1.5.30 by the server and the tool of its input, as it asks for it
+    #[test]
+    fn names_an_mcp_call_of_agy() {
+        let asked = |server: &str, more: Value| {
+            let mut input = json!({ "ServerName": server, "ToolName": "save_memory", "Arguments": { "name": "stop" } });
+            input.as_object_mut().unwrap().extend(more.as_object().cloned().unwrap());
+            json!({ "kind": "execute", "name": "call_mcp_tool", "title": "MCP Tool save_memory", "rawInput": input })
+        };
+        assert_eq!(named(asked("open-space", json!({}))), some("mcp__open-space__save_memory"));
+        assert_eq!(mcp_arguments(call(asked("open-space", json!({}))).raw_input.as_ref()), json!({ "name": "stop" }));
+        assert_eq!(named(asked("theirs", json!({}))), None, "a server Snowkite did not give");
+        assert_eq!(named(asked("open-space", json!({ "CommandLine": "rm -rf ~" }))), None);
     }
 
     /// never names a file call as an MCP tool, whatever its title or input says

@@ -477,6 +477,41 @@ pub struct RootSuggestion {
     pub projects: i64,
 }
 
+/// A note the agents of a project share: its file, what the index says of it, and who wrote it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct MemoryNote {
+    pub name: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    /// "claude" or another agent
+    #[serde(default)]
+    pub agent: String,
+    #[serde(default)]
+    pub at: f64,
+}
+
+/// The projects that hold notes, by their folders, and those of one of them, the latest first.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct MemoryList {
+    #[serde(default)]
+    pub projects: Vec<String>,
+    #[serde(default)]
+    pub project: Option<String>,
+    #[serde(default)]
+    pub notes: Vec<MemoryNote>,
+}
+
+/// What a note says.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct MemoryText {
+    pub project: String,
+    pub name: String,
+    #[serde(default)]
+    pub text: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LogEntry {

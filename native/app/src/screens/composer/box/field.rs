@@ -97,6 +97,7 @@ pub fn field(app: &Snowkite, id: &str, submit: fn(&mut Snowkite, &str, &mut Tx),
         .spellcheck(!shell)
         .no_focus_ring()
         .wrap_anywhere()
+        .trailing_space_on_double_click(false)
         .w_full()
         .return_inserts_newline(super::enter_breaks(app))
         .expanded(list.is_some())

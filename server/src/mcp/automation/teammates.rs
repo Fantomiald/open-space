@@ -1,5 +1,5 @@
 //! The tools of a pipeline's own agents: pipeline_status, pipeline_say, pipeline_verdict, pipeline_rename, pipeline_tag,
-//! pipeline_send_back and start_pipeline_agent.
+//! pipeline_send_back, pipeline_recruit and start_pipeline_agent.
 
 use serde_json::{Value, json};
 use shared::automation::teams::LEAD;
@@ -8,6 +8,8 @@ use shared::lists::tags::{MAX_TAGS, with_tags, without_tag};
 use shared::types::{MemberStep, TeamMember, TeamRun, TeamWait};
 
 use super::string;
+use crate::automation::teams::Lot;
+use crate::base::json::as_array;
 use crate::base::text::{slice, trim};
 use crate::i18n::st;
 use crate::mcp::server::{Caller, SendBackRefusal, TeamGone, ToolCall, ToolResult, VerdictRefusal, json_text, text};
@@ -103,6 +105,7 @@ pub(super) async fn send_back(call: ToolCall<'_>) -> ToolResult {
             SendBackRefusal::Own => said.send_back.self_,
             SendBackRefusal::NotDone => said.send_back.not_done,
             SendBackRefusal::TooMany => said.send_back.too_many,
+            SendBackRefusal::ByVerdict => said.send_back.by_verdict,
         }
         .to_owned()),
     }
@@ -148,14 +151,34 @@ pub(super) async fn verdict(call: ToolCall<'_>) -> ToolResult {
     let said = &st().teams.mcp;
     let Caller::Session(session) = call.caller else { return Err(said.not_in_team.to_owned()) };
     let ok = call.args.get("ok") == Some(&Value::Bool(true));
-    match call.api.team_verdict(session, ok, string(call.args, "reason")).await? {
+    match call.api.team_verdict(session, ok, string(call.args, "reason"), texts(call.args.get("agents"))).await? {
         Ok(()) => Ok(text(if ok { "ok" } else { "ko" })),
+        Err(VerdictRefusal::Unnamed(names)) => Err((said.verdict_unnamed)(&names)),
         Err(refusal) => Err(match refusal {
             VerdictRefusal::NotInTeam => said.not_in_team,
             VerdictRefusal::Ended => said.ended,
             VerdictRefusal::Lead => said.verdict_lead,
             VerdictRefusal::Done => said.verdict_after_done,
+            VerdictRefusal::Unnamed(_) => unreachable!("answered above"),
         }
         .to_owned()),
     }
+}
+
+fn texts(list: Option<&Value>) -> Vec<String> {
+    list.map_or(&[][..], as_array).iter().filter_map(Value::as_str).map(str::to_owned).collect()
+}
+
+/// Adds an agent for each lot to the calling agent's run; a lot is read for its four fields, and nothing else.
+pub(super) async fn recruit(call: ToolCall<'_>) -> ToolResult {
+    let (session, ..) = own(&call)?;
+    let lots = call.args.get("lots").map_or(&[][..], as_array).iter().filter_map(Value::as_object);
+    let lots = lots.map(|lot| Lot {
+        name: string(lot, "name").to_owned(),
+        task: string(lot, "task").to_owned(),
+        folders: texts(lot.get("folders")),
+        model: string(lot, "model").to_owned(),
+    });
+    let names = call.api.team_recruit(session, lots.collect()).await?;
+    Ok(text((st().teams.mcp.recruit.done)(&names)))
 }

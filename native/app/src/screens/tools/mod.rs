@@ -13,6 +13,7 @@ mod view;
 mod tests;
 
 pub use self::connections::{note, problem};
+pub use self::read::runner_badge;
 pub use self::view::stated;
 
 use std::collections::BTreeMap;

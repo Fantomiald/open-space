@@ -300,6 +300,16 @@ impl Area for Sessions {
             M::Tune { session_id, change } => manager.tune(&session_id, change).await?,
             M::Rename { session_id, name } => manager.rename(&session_id, &name)?,
             M::Tags { session_id, tags } => manager.set_tags(&session_id, &tags, true)?,
+            M::Memory { project } => reply(manager.memory(project.as_deref())),
+            M::MemoryNote { project, name } => reply(manager.memory_note(&project, &name).unwrap_or_else(|| manager.memory(Some(&project)))),
+            M::SaveMemoryNote { project, name, text } => {
+                manager.correct_memory(&project, &name, &text)?;
+                reply(manager.memory(Some(&project)));
+            }
+            M::DeleteMemoryNote { project, name } => {
+                manager.delete_memory(&project, &name)?;
+                reply(manager.memory(Some(&project)));
+            }
             M::Seen { session_id, seq } => manager.mark_seen(&session_id, seq.0),
             M::DismissPending { session_id, id } => manager.dismiss_pending(&session_id, &id)?,
             M::DismissSuggestedTag { session_id } => manager.dismiss_suggested_tag(&session_id)?,
@@ -782,6 +792,10 @@ impl ManagerDeps for Deps {
 
     fn secrets(&self) -> Option<Rc<SecretStore>> {
         self.app()?.mcp.secret_store()
+    }
+
+    fn share_memory(&self) -> bool {
+        self.hub.settings.borrow().preferences.share_memory == Some(true)
     }
 
     fn secret_env(&self, session_id: &str) -> Environment {

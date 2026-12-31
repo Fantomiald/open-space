@@ -101,7 +101,7 @@ export function withBoxOf(free: FreeLayout, previous: string, next: string): Fre
 export const maxColumnsHere = () => maxColumns(window.innerWidth, TILING);
 
 /** The parts of the settings dialog, in the order of its menu. */
-export const SETTINGS_SECTIONS = ['general', 'office', 'sessions', 'claude', 'browser', 'tags', 'folders', 'worktrees', 'git', 'accounts', 'connections', 'devices', 'keys', 'usage', 'shortcuts', 'logs', 'about'] as const;
+export const SETTINGS_SECTIONS = ['general', 'office', 'sessions', 'memory', 'claude', 'browser', 'tags', 'folders', 'worktrees', 'git', 'accounts', 'connections', 'devices', 'keys', 'usage', 'shortcuts', 'logs', 'about'] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 export interface RuleDraft { repo?: string; branch?: string; tags: string[] }
 
@@ -224,6 +224,9 @@ export interface CommandPostState {
   scope: DeviceScope | null;
   /** the keys of the vault (names only) and how they are kept (Settings > Keys) */
   keys: KeysState;
+  /** Settings > Memory: the notes of one project, and what the one opened says */
+  memory: Omit<Extract<ServerMessage, { t: 'memory' }>, 't'>;
+  memoryNote: Omit<Extract<ServerMessage, { t: 'memoryNote' }>, 't'> | null;
   /** why the last trigger sent could not be saved (shared/triggers.ts TriggerError), until the next one */
   triggerError: TriggerError | null;
   /** the roles a session of a folder can run as, as last asked for (null: not asked yet) */
@@ -565,6 +568,7 @@ export interface CommandPostState {
   continueTeamRun: (runId: string) => void;
   reopenTeamRun: (runId: string) => void;
   relaunchTeamMember: (runId: string, memberId: string) => void;
+  skipTeamMember: (runId: string, memberId: string) => void;
   /** the team's window goes to the feed (`to` null) or to one of its sessions, in the place of `from` */
   teamTab: (runId: string, from: string, to: string | null, lead: string) => void;
   deleteTrigger: (id: string) => void;
@@ -1054,6 +1058,8 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   push: null,
   scope: null,
   keys: { storage: 'memory', keys: [] },
+  memory: { projects: [], project: null, notes: [] },
+  memoryNote: null,
   triggerError: null,
   agentRoles: null,
   directories: [],
@@ -1526,6 +1532,8 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
       case 'deviceScope': set({ scope: message.scope }); break;
       case 'push': if (s.push) set({ push: { ...s.push, on: message.on } }); break;
       case 'keys': set({ keys: message.state }); break;
+      case 'memory': set({ memory: { projects: message.projects, project: message.project, notes: message.notes } }); break;
+      case 'memoryNote': set({ memoryNote: { project: message.project, name: message.name, text: message.text } }); break;
       case 'triggerError': set({ triggerError: message.error as TriggerError }); break;
       case 'agentRoles': set({ agentRoles: { cwd: message.cwd, roles: message.roles } }); break;
       case 'automatonLog': set({ automatonLogs: { ...s.automatonLogs, [message.runId]: { events: message.events, truncated: message.truncated } } }); break;
@@ -2168,6 +2176,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   continueTeamRun: (runId) => get().send({ t: 'continueTeamRun', runId }),
   reopenTeamRun: (runId) => get().send({ t: 'reopenTeamRun', runId }),
   relaunchTeamMember: (runId, memberId) => get().send({ t: 'relaunchTeamMember', runId, memberId }),
+  skipTeamMember: (runId, memberId) => get().send({ t: 'skipTeamMember', runId, memberId }),
   teamTab: (runId, from, to, lead) => {
     const target = to ?? lead;
     set((state) => ({ teamView: { ...state.teamView, [runId]: to === null ? 'salon' : 'agent' } }));

@@ -159,7 +159,7 @@ pub fn ghost_spot(team: &TeamInput, adding: &AddAt, heights: &HashMap<String, f3
     }
     let probe = edit::new_member(team, "");
     let id = probe.id.clone();
-    let shape: graph::Team = edit::shape(&adding.put(team, probe));
+    let shape: graph::Team = edit::shape(&edit::with_recruit_places(&adding.put(team, probe), None));
     graph::edit_spots(&shape, heights).get(&id).copied().unwrap_or_default()
 }
 
@@ -190,11 +190,14 @@ impl Board {
         state.teams.pipelines().runs.iter().find(|run| run.id == id)
     }
 
-    /// The pipeline drawn.
+    /// The pipeline drawn, with the cards of the agents that may come.
     pub fn team(&self, state: &State) -> Option<TeamInput> {
         match &self.draft {
-            Some(draft) => Some(draft.input.clone()),
-            None => self.run_of(state).map(|run| plan(state, run)),
+            Some(draft) => Some(edit::with_recruit_places(&draft.input, None)),
+            None => self.run_of(state).map(|run| {
+                let team = edit::with_recruit_places(&plan(state, run), Some(run));
+                if self.sideways(&edit::shape(&team)) { team } else { edit::with_recruit_groups(&team) }
+            }),
         }
     }
 
@@ -204,10 +207,11 @@ impl Board {
 
     /// A run lies sideways when the whole of it can still be read that way.
     pub fn sideways(&self, shape: &graph::Team) -> bool {
-        self.run.is_some() && !self.upright && self.size().is_none_or(|size| graph::fit_zoom(graph::bounds(&graph::flow_spots(shape)), size) >= graph::RUN_ZOOM[0])
+        let grouped = shape.members.iter().any(|member| !graph::recruits_in(&shape.members, &member.id).is_empty());
+        self.run.is_some() && !self.upright && !grouped && self.size().is_none_or(|size| graph::fit_zoom(graph::bounds(&graph::flow_spots(shape)), size) >= graph::RUN_ZOOM[0])
     }
 
-    fn spots(&self, team: &TeamInput, shape: &graph::Team, specs: &[Spec], manages: bool) -> Spots {
+    fn spots(&self, shape: &graph::Team, specs: &[Spec], manages: bool) -> Spots {
         let heights: HashMap<String, f32> = specs.iter().map(|spec| (spec.id.clone(), spec.height)).collect();
         if self.run.is_some() {
             return if self.sideways(shape) { graph::flow_spots(shape) } else { graph::run_upright_spots(shape, &heights) };
@@ -215,8 +219,8 @@ impl Board {
         let mut spots = graph::edit_spots(shape, &heights);
         let [x, y] = spots[START];
         spots.insert(ADD.to_owned(), [x, y + graph::START_HEIGHT + 28.0]);
-        if let Some(adding) = self.ui.adding.as_ref().filter(|_| manages) {
-            spots.insert(GHOST.to_owned(), ghost_spot(team, adding, &heights));
+        if let Some((adding, draft)) = self.ui.adding.as_ref().filter(|_| manages).zip(self.draft.as_ref()) {
+            spots.insert(GHOST.to_owned(), ghost_spot(&draft.input, adding, &heights));
         }
         spots
     }
@@ -234,12 +238,16 @@ impl Board {
         let shape: graph::Team = edit::shape(&team);
         let specs = cards::specs(state, &team, &shape, run, manages, self.ui.adding.as_ref());
         let sideways = self.sideways(&shape);
-        let spots = self.spots(&team, &shape, &specs, manages);
+        let spots = self.spots(&shape, &specs, manages);
 
         let gone: Vec<GraphNodeId> = self.canvas.nodes().iter().filter(|node| !specs.iter().any(|spec| spec.id == node.id.as_str())).map(|node| node.id.clone()).collect();
         self.canvas.remove_nodes(&gone);
+        let heights: HashMap<String, f32> = specs.iter().map(|spec| (spec.id.clone(), spec.height)).collect();
         for spec in &specs {
-            let node = node(spec, spots.get(&spec.id).copied().unwrap_or_default(), sideways);
+            let mut node = node(spec, spots.get(&spec.id).copied().unwrap_or_default(), sideways);
+            if let Some([width, height]) = graph::group_size(&shape, &spots, &heights, &spec.id) {
+                node = node.size(width, height);
+            }
             match self.canvas.node_mut(&node.id) {
                 Some(old) => *old = node,
                 None => self.canvas.add_node(node),
@@ -251,11 +259,16 @@ impl Board {
 
     fn sync_links(&mut self, team: &TeamInput, shape: &graph::Team, run: Option<&TeamRun>, manages: bool, c: &Colors) {
         let mut links = Vec::new();
+        // a run's own steps, not the groups drawn for some of them
+        let crew = run.and_then(|run| run.crew.as_ref()).map(edit::shape::<graph::Team>);
+        let one_of = |id: &str, other: &str| id == other || graph::recruits_in(&shape.members, id).iter().any(|member| member.id == other);
         for link in graph::links(shape) {
             let start = link.from == START;
             let live = run.map(snowkite_core::state::teams::runs::drawn);
-            let held = live.as_ref().is_some_and(|run| !link.ko && graph::held_by_ko(shape, run, &link.to).contains(&link.from));
-            let at_work = live.as_ref().and_then(|run| run.member(&link.to)).is_some_and(|live| !link.ko && live.step == "started");
+            let held = live.as_ref().is_some_and(|run| !link.ko && graph::held_by_ko(crew.as_ref().unwrap_or(shape), run, &link.to).iter().any(|held| one_of(&link.from, held)));
+            let at_work = live.as_ref().is_some_and(|run| !link.ko && run.members.iter().any(|live| live.step == "started" && one_of(&link.to, &live.member_id)));
+            let grouped = |id: &str| !graph::recruits_in(&shape.members, id).is_empty();
+            let recruits = [&link.from, &link.to].into_iter().any(|id| edit::inviter_of(id).is_some() && !grouped(id));
             let (color, dash): (_, &[f32]) = if held {
                 (Some(c.error), &[5.0, 4.0])
             } else if link.ko {
@@ -263,9 +276,9 @@ impl Board {
             } else if at_work {
                 (Some(c.working), &[5.0, 5.0])
             } else {
-                (None, if start { &[4.0, 4.0] } else { &[] })
+                (None, if start || recruits { &[4.0, 4.0] } else { &[] })
             };
-            links.push((link.id(), link.from.clone(), link.to.clone(), link.ko, color, dash, manages && !start, link_name(team, &link.from, &link.to, link.ko)));
+            links.push((link.id(), link.from.clone(), link.to.clone(), link.ko, color, dash, manages && !start && !recruits, link_name(team, &link.from, &link.to, link.ko)));
         }
         let words = &t().teams;
         if manages && team.members.is_empty() && self.ui.adding.is_none() {
@@ -273,6 +286,8 @@ impl Board {
         }
         if let Some(adding) = self.ui.adding.as_ref().filter(|_| manages) {
             let from = adding.from.as_deref().unwrap_or(START);
+            let card = team.members.iter().map(|member| member.id.as_str()).find(|id| edit::inviter_of(id) == Some(from));
+            let from = card.unwrap_or(from);
             links.push((format!("{from}>{GHOST}"), from.to_owned(), GHOST.to_owned(), false, Some(c.accent), &[5.0, 4.0], false, words.pipes.add.ghost.to_owned()));
         }
         let gone: Vec<GraphEdgeId> = self.canvas.edges().iter().filter(|edge| !links.iter().any(|link| link.0 == edge.id.as_str())).map(|edge| edge.id.clone()).collect();
@@ -299,7 +314,7 @@ impl Board {
         let shape: graph::Team = edit::shape(&team);
         let run = self.run_of(state);
         let specs = cards::specs(state, &team, &shape, run, manages, self.ui.adding.as_ref());
-        let bounds = graph::bounds(&self.spots(&team, &shape, &specs, manages));
+        let bounds = graph::bounds(&self.spots(&shape, &specs, manages));
         let view = if run.is_some() { graph::run_view(bounds, size) } else { graph::edit_view(bounds, size) };
         // Rune keeps the view as how far the middle of its content is from the middle of the pane
         self.look_at(view.zoom, [view.x - size[0] / 2.0 + view.zoom / 2.0, view.y - size[1] / 2.0 + view.zoom / 2.0], tx);
@@ -596,7 +611,7 @@ impl Board {
         self.ui.aimed = if let Some(id) = own("gate:") {
             Some(Aim::Wait(id))
         } else if let Some(id) = own(&node).filter(|id| ![START, ADD, GHOST].contains(&id.as_str())) {
-            Some(Aim::Step(id))
+            Some(Aim::Step(edit::inviter_of(&id).map_or(id.clone(), str::to_owned)))
         } else {
             let [left, top, ..] = self.rect.unwrap_or_default();
             let link = self.canvas.hit_test_edge(self.canvas.screen_to_world([at[0] - left, at[1] - top]));
@@ -626,7 +641,9 @@ impl Board {
         if self.draft.is_none() {
             return changed;
         }
-        match self.canvas.hovered_edge().filter(|id| !id.as_str().ends_with(ADD) && !id.as_str().ends_with(GHOST)) {
+        match self.canvas.hovered_edge().filter(|id| {
+            self.canvas.edge(id).is_some_and(|edge| edge.selectable || edge.from.node.as_str() == START) && !id.as_str().ends_with(ADD) && !id.as_str().ends_with(GHOST)
+        }) {
             Some(id) => {
                 self.ui.leaving = None;
                 if self.ui.hovered.as_deref() != Some(id.as_str()) {

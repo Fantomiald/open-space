@@ -150,6 +150,7 @@ pub enum SettingsSection {
     General,
     Office,
     Sessions,
+    Memory,
     Claude,
     Browser,
     Tags,
@@ -168,10 +169,11 @@ pub enum SettingsSection {
 }
 
 impl SettingsSection {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::General,
         Self::Office,
         Self::Sessions,
+        Self::Memory,
         Self::Claude,
         Self::Browser,
         Self::Tags,

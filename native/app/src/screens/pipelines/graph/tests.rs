@@ -222,6 +222,12 @@ impl Desk {
         self.click(&format!("panel-{}-{name}", self.shown));
     }
 
+    /// The same, from the keyboard first: it brings what is further down into sight.
+    fn reaches(&mut self, name: &str) {
+        self.tab_to(&format!("-{name}"));
+        self.press(name);
+    }
+
     fn pick(&mut self, name: &str, option: &str) {
         self.press(&format!("{name}-trigger"));
         self.press(&format!("{name}-option-{option}"));
@@ -904,7 +910,7 @@ fn a_thirteenth_step_is_refused_with_the_pages_words() {
     desk.rt.update(|app, tx| {
         duplicate(app, T, "s0", tx);
     });
-    assert_eq!((desk.draft(), problem(&desk.rt.state, T)), (&before, Some("Too many pipelines or agents.")));
+    assert_eq!((desk.draft(), problem(&desk.rt.state, T)), (&before, Some(t().teams.errors.too_many)));
 }
 
 #[test]
@@ -1098,4 +1104,93 @@ fn a_step_that_waits_is_named_in_the_muted_colour() {
     let gate = all.iter().find(|one| one.key.as_deref().is_some_and(|key| key == "gate:b")).expect("the wait");
     assert!((gate.opacity - 0.55).abs() < 0.01, "{}", gate.opacity);
     assert!(all.iter().any(|one| (one.opacity - 0.6).abs() < 0.01), "the faces");
+}
+
+#[test]
+fn a_step_is_let_add_agents_from_its_panel_and_their_card_opens_it() {
+    let mut desk = Desk::of(&three());
+    desk.tap(desk.card("a"));
+    desk.reaches("recruit");
+    let recruit = |desk: &Desk| serde_json::to_value(&desk.own("a").recruit).unwrap();
+    assert_eq!(recruit(&desk), json!({ "max": 4, "models": ["opus", "sonnet"] }));
+    assert!(desk.spot("a")[1] < desk.spot("a+")[1] && desk.spot("a+")[1] < desk.spot("b")[1], "their card stands before what follows");
+    assert!(desk.says("On demand, up to 4"));
+    desk.reaches("recruit-max-6");
+    desk.reaches("recruit-models-opus");
+    assert_eq!(recruit(&desk), json!({ "max": 6, "models": ["sonnet"] }));
+    // it is saved, and the card is no step of the pipeline
+    desk.rests();
+    let saved = desk.saved().pop().expect("sent");
+    assert_eq!(saved["team"]["members"].as_array().unwrap().len(), 3);
+    assert_eq!(saved["team"]["members"][1]["after"], json!(["a"]));
+    desk.tap(desk.card("c"));
+    assert_eq!(desk.board().ui.open.as_deref(), Some("c"));
+    desk.tap(desk.card("a+"));
+    assert_eq!(desk.board().ui.open.as_deref(), Some("a"));
+    desk.cmd("z", false);
+    assert_eq!(desk.own("a").recruit.as_ref().map(|recruit| recruit.models.len()), Some(2), "one step back");
+    desk.reaches("recruit");
+    assert_eq!(recruit(&desk), Value::Null);
+    assert!(!desk.board().canvas.nodes().iter().any(|node| node.id.as_str() == "a+"));
+}
+
+#[test]
+fn no_more_agents_are_let_in_than_a_pipeline_holds() {
+    let mut members = three();
+    members.extend((0..7).map(|at| member(&format!("m{at}"), &["a"])));
+    let mut desk = Desk::of(&members);
+    desk.tap(desk.card("c"));
+    desk.reaches("recruit");
+    assert_eq!(desk.own("c").recruit.as_ref().map(|recruit| recruit.max), Some(2));
+    desk.tab_to("-recruit-max-2");
+    desk.press("recruit-max-5");
+    assert_eq!(desk.own("c").recruit.as_ref().map(|recruit| recruit.max), Some(2), "three too many");
+}
+
+#[test]
+fn a_run_in_a_column_holds_the_agents_added_in_one_group() {
+    let recruit = |id: &str| with(member(id, &["a"]), json!({ "recruitedBy": "a", "afterKo": ["b"] }));
+    let crew = json!({ "cwd": "/work", "permissionMode": "auto", "language": "en", "agents": {}, "lead": { "name": "Lena", "prompt": "", "model": "", "effort": "" }, "members": [
+        member("a", &[]), with(recruit("r1"), json!({ "model": "opus" })), with(recruit("r2"), json!({ "model": "sonnet" })), recruit("r3"), recruit("r4"), member("b", &["r1", "r2", "r3", "r4"]),
+    ] });
+    let live: Vec<Value> = ["a", "r1", "r2", "r3", "r4", "b"]
+        .iter()
+        .map(|id| json!({ "memberId": id, "step": if id.starts_with('r') { "started" } else if *id == "a" { "done" } else { "waiting" } }))
+        .collect();
+    let run = json!({ "id": RUN, "teamId": T, "teamName": "Release", "at": 1, "task": "", "members": live, "crew": crew });
+    let desk = Desk::new(RUN, &[teams(&three(), &[run])]);
+    let mut links: Vec<&str> = desk.board().canvas.edges().iter().map(|edge| edge.id.as_str()).collect();
+    links.sort_unstable();
+    assert_eq!(links, ["a+>b", "a>a+", "start>a"]);
+    assert!(desk.says("4 agents in parallel"));
+    let named = |id: &str| desk.board().canvas.node(&id.into()).expect("a card").title.to_string();
+    assert!(named("r1").contains("Opus") && named("r2").contains("Sonnet"), "{} {}", named("r1"), named("r2"));
+    let group = desk.board().canvas.node(&"a+".into()).expect("a group");
+    for id in ["r1", "r2", "r3", "r4"] {
+        let card = desk.board().canvas.node(&id.into()).expect("a card");
+        assert!((0..2).all(|axis| card.position[axis] > group.position[axis] && card.position[axis] + card.size[axis] < group.position[axis] + group.size[axis]), "{id}");
+    }
+}
+
+#[test]
+fn every_agent_added_has_a_card_of_the_same_size() {
+    let steps = ["waiting", "ready", "started", "blocked", "failed", "interrupted", "done", "ko"];
+    let long = "A long message that takes much more than the two lines a card keeps for it. ".repeat(4);
+    let recruits: Vec<Value> = (0..8)
+        .map(|at| {
+            with(member(&format!("r{at}"), &["a"]), json!({ "recruitedBy": "a", "name": "A very long name ".repeat(at + 1), "job": if at % 2 == 0 { "" } else { "Developer" } }))
+        })
+        .collect();
+    let mut members = vec![member("a", &[])];
+    members.extend(recruits);
+    let crew = json!({ "cwd": "/work", "permissionMode": "auto", "language": "en", "agents": {}, "lead": { "name": "Lena", "prompt": "", "model": "", "effort": "" }, "members": members });
+    let mut live = vec![json!({ "memberId": "a", "step": "done" })];
+    live.extend(steps.iter().enumerate().map(|(at, step)| match *step {
+        "ko" => json!({ "memberId": format!("r{at}"), "step": "done", "verdict": "ko", "reason": long }),
+        step => json!({ "memberId": format!("r{at}"), "step": step }),
+    }));
+    let run = json!({ "id": RUN, "teamId": T, "teamName": "Release", "at": 1, "task": "", "members": live, "crew": crew });
+    let desk = Desk::new(RUN, &[teams(&three(), &[run])]);
+    let sizes: Vec<[f32; 2]> = (0..8).map(|at| desk.board().canvas.node(&format!("r{at}").as_str().into()).expect("a card").size).collect();
+    assert!(sizes.iter().all(|size| *size == sizes[0]), "{sizes:?}");
 }

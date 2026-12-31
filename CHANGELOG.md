@@ -1,5 +1,15 @@
 # Versions
 
+## 3.4.0
+
+- Tes agents dans l'encoche de ton Mac: qui travaille, qui a fini, qui t'attend. Autorise, réponds ou lance une session sans changer d'app. Sans encoche, sous Windows et Linux aussi, c'est une petite pastille. Elle se règle ou s'éteint dans Réglages > Général.
+- Mémoire partagée: Claude, Codex et Gemini suivent les mêmes règles et gardent les mêmes notes sur un projet. À allumer dans Réglages > Mémoire, où tu peux aussi lire, corriger et supprimer chaque note.
+- Pipelines: un agent peut en recruter d'autres pendant un lancement. Il découpe le travail, choisit combien il en faut et leur modèle, et la suite les attend tous.
+- Mac: choisis l'icône de Snowkite dans le Dock, parmi cinq.
+- Chaque colonne est un bloc: la liste, chaque session, les pipelines et les réglages.
+- Correction: un clic dans le champ de message ne sélectionne et ne copie plus rien tout seul. Sous Windows, un double-clic prend le mot sans l'espace qui le suit.
+- Correction: une demande posée au-dessus du champ de message reste à sa place, et un nom trop long défile jusqu'au bout.
+
 ## 3.3.0
 
 - Nouveau design: chaque page a la même mise en page, les mêmes boutons et les mêmes champs. La navigation est posée sur le fond, ton travail dans un cadre.

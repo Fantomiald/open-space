@@ -5,6 +5,7 @@ use rune::{Cursor, Cx, El, LiveRegion, ScrollSpec, TextEdit, Tx, col, el, row, t
 use rune_kit::headless;
 use snowkite_core::protocol::{ClientMessage, MemberStep, Session, TeamRun};
 use snowkite_core::rules::js;
+use snowkite_core::rules::teams::MAX_RECRUIT_KOS;
 use snowkite_core::state::teams::runs::{handed_in, script_end};
 use snowkite_core::words::t;
 
@@ -57,9 +58,9 @@ fn requests<'a>(app: &'a Snowkite, run: &TeamRun, view: &'a View) -> Vec<Request
     let is = |what: What, person: &Person, own: Option<&Session>| match what {
         What::Ask => own.is_some_and(|own| !own.permissions.is_empty()),
         What::Blocked => person.is(MemberStep::Blocked),
-        What::Ko => !person.holds.is_empty(),
+        What::Ko => !person.holds.is_empty() || person.worn_out,
         What::Go => !halted && person.asks_go,
-        What::Interrupted => relaunches && person.is(MemberStep::Interrupted),
+        What::Interrupted => relaunches && (person.is(MemberStep::Interrupted) || (person.skippable && person.is(MemberStep::Failed))),
     };
     let mut all = vec![];
     for (what, name) in [(What::Ask, "ask"), (What::Blocked, "blocked"), (What::Ko, "ko"), (What::Go, "go"), (What::Interrupted, "stop")] {
@@ -87,6 +88,7 @@ pub(super) fn draw(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> Opti
         What::Go => one.person.pause.clone().unwrap_or_else(|| (words.go_title)(name)),
         What::Blocked => (words.blocked_title)(name),
         What::Ko => (words.ko_title)(name),
+        What::Interrupted if one.person.is(MemberStep::Failed) => (words.failed_title)(name),
         What::Interrupted => (words.interrupted_title)(name),
         What::Ask => {
             let first = one.own.and_then(|own| own.permissions.first());
@@ -118,7 +120,7 @@ pub(super) fn draw(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> Opti
         };
         let mut head = row().w_full().gap(8.0).items_center().child(who).child(el().grow(1.0));
         if one.bare() {
-            head = head.child(row().shrink_by(0.0).child(act(id, one).build(theme)));
+            head = head.child(row().shrink_by(0.0).gap(8.0).child(act(id, one).build(theme)).children(skip(app, run, one).map(|skip| skip.build(theme))));
         }
         if all.len() > 1 {
             head = head.child(pager(app, id, &all, at));
@@ -131,8 +133,8 @@ pub(super) fn draw(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> Opti
     let body = match one.what {
         What::Go => go_card(app, shown, one.person),
         What::Ask => one.own.map(|own| questions::in_room(app, &own.id, cx)).unwrap_or_else(el),
-        What::Blocked if one.person.blocked_again && !one.person.blocked.is_empty() => again(app, id, one, view.again.as_ref() == Some(&one.id)),
-        _ => stuck_card(app, id, one),
+        What::Blocked if one.person.blocked_again && !one.person.blocked.is_empty() => again(app, run, one, view.again.as_ref() == Some(&one.id)),
+        _ => stuck_card(app, run, one),
     };
     Some(
         whole.child(
@@ -173,20 +175,21 @@ fn pager(app: &Snowkite, id: &str, all: &[Request], at: usize) -> El {
 }
 
 /// A block the user was told before: one line, and its card once pressed.
-fn again(app: &Snowkite, id: &str, one: &Request, open: bool) -> El {
+fn again(app: &Snowkite, run: &TeamRun, one: &Request, open: bool) -> El {
+    let id = &run.id;
     let c = &app.look.theme.colors;
     let said = one.person.blocked.join(" · ");
     let chevron = icons::sized(if open { icons::chevron_down() } else { icons::chevron_right() }, sizes::ICON_XS).color(c.text_muted);
     let line = row().key(format!("ask-again-{id}")).w_full().min_h(20.0).gap(4.0).items_center().radius(sizes::RADIUS_XS).cursor(Cursor::Pointer).focus_ring(2.0, 0.0, c.focus);
     // open, the card says it
     let line = line.child(chevron).children((!open).then(|| text(said.clone()).font(sizes::SMALL).color(c.text_muted).truncate().shrink().min_w(0.0)));
-    let (run, request) = (id.to_owned(), one.id.clone());
+    let (view_of, request) = (id.to_owned(), one.id.clone());
     let line = headless::Button::new(line).label(said).on_press(move |app: &mut Snowkite, _: &mut Tx| {
-        if let Some(view) = app.room.views.get_mut(&run) {
+        if let Some(view) = app.room.views.get_mut(&view_of) {
             view.again = (!open).then(|| request.clone());
         }
     });
-    col().w_full().gap(sizes::SPACE_2).child(line.build().expanded(open)).children(open.then(|| stuck_card(app, id, one)))
+    col().w_full().gap(sizes::SPACE_2).child(line.build().expanded(open)).children(open.then(|| stuck_card(app, run, one)))
 }
 
 /// The one thing to do about an agent that is blocked, gave a KO or was interrupted.
@@ -202,8 +205,22 @@ fn act(id: &str, one: &Request) -> Button {
     }
 }
 
+/// What to do about an agent added during the run besides: what comes next starts without its work.
+fn skip(app: &Snowkite, run: &TeamRun, one: &Request) -> Option<Button> {
+    let stopped = matches!(one.what, What::Blocked | What::Interrupted) && one.person.skippable;
+    if !stopped || run.halted == Some(true) || !allowed(app, "skipTeamMember") {
+        return None;
+    }
+    let words = &t().teams.salon;
+    let message = ClientMessage::SkipTeamMember { run_id: run.id.clone(), member_id: one.person.id.clone() };
+    Some(Button::new(format!("ask-skip-{}", run.id), words.skip).icon(icons::next()).help(words.skip_hint).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
+        app.act(tx, |desk| desk.send(&message));
+    }))
+}
+
 /// Blocked or a KO: why, and the one thing to do about it.
-fn stuck_card(app: &Snowkite, id: &str, one: &Request) -> El {
+fn stuck_card(app: &Snowkite, run: &TeamRun, one: &Request) -> El {
+    let id = &run.id;
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().teams.salon;
@@ -215,10 +232,13 @@ fn stuck_card(app: &Snowkite, id: &str, one: &Request) -> El {
         let why = text(why).font(sizes::BODY).color(c.text).wrap_anywhere().w_full().selectable(true);
         card = card.child(col().key("why").w_full().max_h(HANDED).scroll(ScrollSpec::default()).child(why));
     }
-    if one.what == What::Ko {
+    if one.what == What::Ko && person.worn_out {
+        card = card.child(text((words.ko_worn)(MAX_RECRUIT_KOS as f64)).font(sizes::SMALL).color(c.text_muted).wrap());
+    }
+    if one.what == What::Ko && !person.holds.is_empty() {
         card = card.child(text((words.ko_holds)(&person.holds.join(", "))).font(sizes::SMALL).color(c.text_muted).wrap());
     }
-    card.child(row().w_full().pt(6.0).justify_end().child(act(id, one).build(theme)))
+    card.child(row().w_full().pt(6.0).justify_end().gap(8.0).children(skip(app, run, one).map(|skip| skip.build(theme))).child(act(id, one).build(theme)))
 }
 
 /// The user's go: what was handed in or what is to be done, a word to add, and the answer.

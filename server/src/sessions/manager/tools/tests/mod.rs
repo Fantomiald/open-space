@@ -113,10 +113,14 @@ pub(super) struct Deps {
     pub git: RefCell<Option<GitReader>>,
     pub secrets: RefCell<Option<Rc<SecretStore>>>,
     pub turns: RefCell<Vec<AgentTurn>>,
+    pub share_memory: Cell<bool>,
     pub script: Rc<Script>,
 }
 
 impl ManagerDeps for Deps {
+    fn share_memory(&self) -> bool {
+        self.share_memory.get()
+    }
     fn config(&self) -> Rc<Config> {
         self.config.clone()
     }
@@ -292,6 +296,7 @@ impl World {
             git: RefCell::default(),
             secrets: RefCell::default(),
             turns: RefCell::default(),
+            share_memory: Cell::default(),
             script: Rc::default(),
         });
         Server { manager: SessionManager::new(deps.clone()), deps }

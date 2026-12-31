@@ -96,6 +96,11 @@ pub fn usage_of(account: &AccountInfo, now: f64) -> Option<(Option<f64>, Option<
     (quota.five_hour.is_some() || longer.is_some()).then(|| (quota.five_hour.map(percent), longer))
 }
 
+/// That of the account sessions start on.
+pub fn usual_usage(app: &Snowkite, now: f64) -> Option<(Option<f64>, Option<f64>)> {
+    usage_of(default_first(app).first()?, now)
+}
+
 pub fn account_color(color: Option<&AccountColor>, theme: &Theme) -> Color {
     let c = &theme.colors;
     match color {

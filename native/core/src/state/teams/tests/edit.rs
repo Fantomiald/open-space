@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 
 use super::{member, read, team};
-use crate::protocol::{TeamInput, TeamMember, TeamSpot, TeamWait};
+use crate::protocol::{TeamInput, TeamMember, TeamRecruit, TeamRun, TeamSpot, TeamWait};
 use crate::rules::teams::parse_team_input;
 use crate::state::teams::edit::*;
 use crate::state::teams::graph::{self, LEAD, START};
@@ -273,4 +273,96 @@ fn an_upright_card_keeps_where_it_was_put() {
     assert_eq!(place_upright(&team, START, spot(1.0, 2.0)).upright_start, Some(spot(1.0, 2.0)));
     assert_eq!(place_upright(&team, LEAD, spot(3.0, 4.0)).lead.upright_spot, Some(spot(3.0, 4.0)));
     assert_eq!(place_upright(&team, "a", spot(5.0, 6.0)).members[0].upright_spot, Some(spot(5.0, 6.0)));
+}
+
+fn recruiting() -> TeamInput {
+    let mut base = team(vec![member("scout", &[]), member("review", &["scout"]), member("ship", &["review"])]);
+    base.members[1].upright_spot = Some(spot(40.0, 300.0));
+    with_recruit(&base, "scout", Some(TeamRecruit { max: 4, models: vec!["opus".into()], agent: None }))
+}
+
+/// a card stands for the agents that may come, between the one that adds them and those that follow
+#[test]
+fn a_card_stands_for_those_who_may_come() {
+    let team = recruiting();
+    assert_eq!(team.members[1].upright_spot, Some(spot(40.0, 424.0)), "what is under it makes room");
+    assert_eq!(with_recruit(&team, "scout", None).members[1].upright_spot, Some(spot(40.0, 300.0)));
+    let drawn = with_recruit_places(&team, None);
+    assert_eq!(drawn.members.iter().map(|member| member.id.as_str()).collect::<Vec<_>>(), ["scout", "scout+", "review", "ship"]);
+    assert_eq!((after(&drawn, "scout+"), after(&drawn, "review")), (&["scout".to_owned()][..], &["scout+".to_owned()][..]));
+    assert_eq!((inviter_of("scout+"), inviter_of("scout")), (Some("scout"), None));
+    assert_eq!(parsed(&team).members[0].recruit, team.members[0].recruit);
+}
+
+/// in a run the card is there until they are, or until nobody was needed, and they stand two by two
+#[test]
+fn a_run_shows_them_once_they_are_there() {
+    let mut team = recruiting();
+    team.members[2].spot = Some(spot(900.0, 0.0));
+    let run = |step: &str| -> TeamRun { serde_json::from_value(json!({ "id": "r", "teamId": "t", "members": [{ "memberId": "scout", "step": step }] })).expect("a run") };
+    let ids = |team: &TeamInput| team.members.iter().map(|member| member.id.clone()).collect::<Vec<_>>();
+    assert!(ids(&with_recruit_places(&team, Some(&run("started")))).contains(&"scout+".to_owned()));
+    let done = with_recruit_places(&team, Some(&run("done")));
+    assert_eq!((ids(&done), &done.members[2].spot), (vec!["scout".to_owned(), "review".to_owned(), "ship".to_owned()], &None));
+    let added: Vec<TeamMember> =
+        (0..3).map(|at| TeamMember { recruited_by: Some("scout".into()), after: vec!["scout".into()], id: format!("r{at}"), ..TeamMember::default() }).collect();
+    team.members.splice(1..1, added);
+    team.members[4].after = vec!["r0".into(), "r1".into(), "r2".into()];
+    let drawn = with_recruit_places(&team, Some(&run("started")));
+    assert!(!ids(&drawn).contains(&"scout+".to_owned()));
+    let one = with_recruit_groups(&TeamInput { members: drawn.members[..2].to_vec(), ..drawn.clone() });
+    assert!(!ids(&one).contains(&"scout+".to_owned()), "one alone needs no group");
+}
+
+/// the places of those who may come count, and what is out of bounds is brought back
+#[test]
+fn the_places_of_those_who_may_come_count() {
+    let with_max = |others: usize, recruit: Value| {
+        let members: Vec<Value> =
+            std::iter::once(json!({ "id": "s", "name": "Scout", "recruit": recruit })).chain((0..others).map(|at| json!({ "name": format!("A{at}") }))).collect();
+        parse_team_input(&json!({ "name": "T", "cwd": "/w", "lead": { "name": "Lena" }, "members": members }))
+    };
+    assert!(with_max(7, json!({})).is_ok() && with_max(8, json!({})).is_err());
+    let read = with_max(0, json!({ "max": 40, "models": ["opus", "opus", 3], "agent": "dev" })).expect("fits");
+    assert_eq!(read.members[0].recruit, Some(TeamRecruit { max: 8, models: vec!["opus".into()], agent: Some("dev".into()) }));
+    assert!(with_max(0, json!({ "models": ["a b"] })).is_err());
+}
+
+fn covers([x, y]: [f32; 2], [width, height]: [f32; 2], [px, py]: [f32; 2]) -> bool {
+    px > x && px < x + width && py > y && py < y + height
+}
+
+/// in a column, from two to eight stand in one group with one link in and one out, and no link goes behind a card
+#[test]
+fn a_group_holds_them_and_no_link_goes_behind_a_card() {
+    for count in 2..=8 {
+        let id = |at: usize| format!("r{at}");
+        let mut members = vec![member("scout", &[])];
+        members.extend((0..count).map(|at| {
+            let mut own = member(&id(at), &["scout"]);
+            own.recruited_by = Some("scout".into());
+            own.after_ko = Some(vec!["review".into()]);
+            own
+        }));
+        let all: Vec<String> = (0..count).map(id).collect();
+        members.push(member("review", &all.iter().map(String::as_str).collect::<Vec<_>>()));
+        let grouped: graph::Team = shape(&with_recruit_groups(&team(members)));
+        let links: Vec<String> = graph::links(&grouped).iter().map(graph::Link::id).collect();
+        assert_eq!(links, ["start>scout", "scout>scout+", "scout+>review"], "{count}");
+        let heights = std::collections::HashMap::from([(id(0), 130.0), (id(count - 1), 90.0)]);
+        let spots = graph::run_upright_spots(&grouped, &heights);
+        let size = |id: &str| graph::group_size(&grouped, &spots, &heights, id).unwrap_or([graph::NODE_WIDTH, heights.get(id).copied().unwrap_or(66.0)]);
+        let ([gx, gy], [width, height]) = (spots["scout+"], size("scout+"));
+        for own in &all {
+            let ([x, y], [w, h]) = (spots[own], size(own));
+            assert!(x > gx && y > gy && x + w < gx + width && y + h < gy + height, "{own} of {count} is in the group");
+            assert!(all.iter().filter(|other| *other != own).all(|other| !covers(spots[other], size(other), [x + 1.0, y + 1.0])));
+        }
+        for (from, to) in [("scout", "scout+"), ("scout+", "review")] {
+            let ([x, y], [w, h]) = (spots[from], size(from));
+            let (start, end) = ([x + w / 2.0, y + h], [spots[to][0] + size(to)[0] / 2.0, spots[to][1]]);
+            assert!((start[0] - end[0]).abs() <= 1.0 && start[1] < end[1], "{from} to {to} of {count}");
+            assert!(spots.iter().all(|(id, spot)| !covers(*spot, size(id), [start[0], (start[1] + end[1]) / 2.0])));
+        }
+    }
 }

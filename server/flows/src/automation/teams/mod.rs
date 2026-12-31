@@ -6,7 +6,7 @@
 pub mod runs;
 pub mod steps;
 
-pub use runs::{SendBackError, VerdictError};
+pub use runs::{Lot, SendBackError, VerdictError};
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -128,6 +128,10 @@ pub trait TeamsHost {
     fn unline(&self, _session_id: &str) {}
     /// the run goes on: what left the line takes its turn again
     fn reline(&self, _session_id: &str) {}
+    /// a message for this session waits for a place among the live ones
+    fn in_line(&self, _session_id: &str) -> bool {
+        false
+    }
     fn news(&self) -> bool {
         true
     }

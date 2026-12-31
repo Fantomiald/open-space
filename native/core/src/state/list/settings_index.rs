@@ -11,6 +11,7 @@ pub enum SettingsSection {
     General,
     Office,
     Sessions,
+    Memory,
     Claude,
     Browser,
     Tags,
@@ -28,10 +29,11 @@ pub enum SettingsSection {
 }
 
 impl SettingsSection {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::General,
         Self::Office,
         Self::Sessions,
+        Self::Memory,
         Self::Claude,
         Self::Browser,
         Self::Tags,
@@ -54,6 +56,7 @@ impl SettingsSection {
             Self::General => "general",
             Self::Office => "office",
             Self::Sessions => "sessions",
+            Self::Memory => "memory",
             Self::Tags => "tags",
             Self::Git => "git",
             Self::Claude => "claude",
@@ -73,7 +76,7 @@ impl SettingsSection {
 }
 
 /// The rows one system alone has.
-const MAC_ROWS: [&str; 2] = ["computerApps", "lidAwake"];
+const MAC_ROWS: [&str; 3] = ["computerApps", "lidAwake", "appIcon"];
 const WINDOWS_ROW: &str = "terminal";
 
 /// What a row changes: a setting, a message it sends, nothing of the server's (this window's own, or only shown), the
@@ -129,6 +132,9 @@ static ROWS: &[Row] = rows! {
     keep_awake "keepAwake" General Set("keepAwake"), hinted;
     lid_awake "lidAwake" General Set("lidAwake"), hinted;
     confirm_quit "confirmQuit" General Desktop, hinted;
+    notch "notch" General Desktop, hinted;
+    notch_opens "notchOpens" General Desktop, hinted;
+    notch_size "notchSize" General Desktop, hinted;
     terminal_mode "terminalMode" General Desktop, hinted;
     terminal "terminal" General Set("terminal"), hinted;
     window_style "windowStyle" Office Set("windowStyle"), hinted;
@@ -149,10 +155,12 @@ static ROWS: &[Row] = rows! {
     reduce_motion "reduceMotion" Office Set("reduceMotion"), hinted;
     aquarium "aquarium" Office Set("aquarium"), hinted;
     banner_place "bannerPlace" Office Set("bannerPlace"), hinted;
+    app_icon "appIcon" Office Desktop, hinted;
     model "model" Sessions Set("model"), hinted;
     effort "effort" Sessions Set("effort"), hinted;
     permissions "permissions" Sessions Set("permissionMode"), hinted;
     agent_note "agentNote" Sessions Set("agentNote"), hinted;
+    share_memory "shareMemory" Memory Set("shareMemory"), hinted;
     max_live "maxLive" Sessions Set("maxLive"), hinted;
     resume_work "resumeWork" Sessions Set("resumeWork"), hinted;
     keep_checkpoints "keepCheckpoints" Sessions Set("keepCheckpoints"), hinted;

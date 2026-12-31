@@ -207,8 +207,8 @@ const stepsOf = (run: TeamRun) => run.members.map((each) => [each.memberId, each
 const at = (page: Page, runId: string, id: string, step: string) => runWhere(page, runId, `${id} ${step}`, (run) => memberOf(run, id).step === step);
 const feedOf = (run: TeamRun) => (run.feed ?? []).map((post) => [post.kind, post.from, post.members?.join()].filter(Boolean).join(' '));
 
-/** A turn of a pipeline's agent kept open on a card, during which it gives its verdict, as its own MCP tool. */
-async function verdict(server: Server, page: Page, sessionId: string, ok: boolean, reason: string) {
+/** A turn of a pipeline's agent kept open on a card, during which it calls one of its own MCP tools: what it is told. */
+async function calls(server: Server, page: Page, sessionId: string, name: string, given: object) {
   const from = page.send({ t: 'send', sessionId, text: 'ask permission' });
   const { ev } = await page.wait('ev', { sessionId, ev: { k: 'ask' } }, from) as { ev: Extract<OfficeEvent, { k: 'ask' }> };
   const started = readFileSync(path.join(server.home, 'claude-args.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line) as string[]);
@@ -217,10 +217,16 @@ async function verdict(server: Server, page: Page, sessionId: string, ok: boolea
   const url = configs.map((each) => (JSON.parse(each) as { mcpServers?: Record<string, { url?: string }> }).mcpServers?.['open-space']?.url).find(Boolean)!;
   const answer = await fetch(url, {
     method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, signal: AbortSignal.timeout(30_000),
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'pipeline_verdict', arguments: { ok, reason } } }),
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: given } }),
   });
-  assert.equal((await answer.json() as { result: { isError?: boolean } }).result.isError ?? false, false);
+  const { result } = await answer.json() as { result: { isError?: boolean; content: { text: string }[] } };
   page.send({ t: 'answer', sessionId, requestId: ev.requestId, decision: 'allow' });
+  return { refused: result.isError ?? false, said: result.content[0]?.text ?? '' };
+}
+
+async function verdict(server: Server, page: Page, sessionId: string, ok: boolean, reason: string, agents: string[] = []) {
+  const { refused, said } = await calls(server, page, sessionId, 'pipeline_verdict', { ok, reason, agents });
+  assert.equal(refused, false, said);
 }
 
 test('a pipeline: a script and an agent send work back, verdicts and the go of the user let it on', LIMIT, async (t) => {
@@ -270,6 +276,40 @@ test('a pipeline: a script and an agent send work back, verdicts and the go of t
   // the room says it once everybody is done: the one "done" that names no one
   const done = await runWhere(page, runId, 'all to be done', (run) => feedOf(run).includes('done') && memberOf(run, 'rita').step === 'done');
   assert.ok(!done.halted);
+});
+
+test('an agent recruits others for the run alone, and what follows waits for all of them', LIMIT, async (t) => {
+  const { server, page } = await office(t);
+  const runId = await launch(page, server, [
+    member('scout', 'Scout', [], { finish: 'verdict', recruit: { max: 3, models: ['sonnet', 'opus'], agent: 'developer' } }),
+    member('quinn', 'Quinn', ['scout'], { finish: 'verdict' }),
+  ]);
+  const started = await runWhere(page, runId, 'Scout to look around', (run) => memberOf(run, 'scout').nudged);
+  const scout = memberOf(started, 'scout').sessionId!;
+  assert.match((await textsOf(page, scout, 'start'))[0], /pipeline_recruit/);
+  const lots = [{ name: 'Web', task: 'Fix the page.', folders: ['web'], model: 'opus' }, { name: 'Api', task: 'Fix the routes.', folders: ['api'], model: 'sonnet' }];
+  const shared = await calls(server, page, scout, 'pipeline_recruit', { lots: [lots[0], { ...lots[1], folders: ['web/api'] }] });
+  assert.ok(shared.refused && shared.said.includes('Web') && shared.said.includes('Api'), shared.said);
+  const taken = await calls(server, page, scout, 'pipeline_recruit', { lots });
+  assert.equal(taken.refused, false, taken.said);
+  assert.equal((await calls(server, page, scout, 'pipeline_recruit', { lots })).refused, true, 'once per run');
+  const there = await runWhere(page, runId, 'them to be there', (run) => run.members.length === 4);
+  const [, web, api] = there.members.map((each) => each.memberId);
+  assert.deepEqual(there.crew?.members.map((each) => [each.name, each.model, each.after.length, each.recruitedBy]), [['Scout', '', 0, undefined], ['Web', 'opus', 1, 'scout'], ['Api', 'sonnet', 1, 'scout'], ['Quinn', '', 2, undefined]]);
+  assert.deepEqual(there.feed?.findLast((post) => post.kind === 'recruited')?.members, [web, api]);
+  assert.deepEqual((await told(page, 'teams', 'the saved pipeline', (state) => state.teams[0])).members.map((each) => each.name), ['Scout', 'Quinn']);
+
+  await verdict(server, page, scout, true, 'split');
+  const judged = await runWhere(page, runId, 'Quinn to start after both', (run) => memberOf(run, 'quinn').nudged);
+  assert.deepEqual([memberOf(judged, web).step, memberOf(judged, api).step], ['done', 'done']);
+  const modelOf = async (id: string) => (await page.wait('session', { session: { id: memberOf(judged, id).sessionId } })).session.model;
+  assert.deepEqual([await modelOf(web), await modelOf(api)], ['opus', 'sonnet'], 'each on the model of its lot');
+  const quinn = memberOf(judged, 'quinn').sessionId!;
+  assert.match((await textsOf(page, memberOf(judged, api).sessionId!, 'start'))[0], /Fix the routes\./);
+  assert.equal((await calls(server, page, quinn, 'pipeline_verdict', { ok: false, reason: 'broken' })).refused, true, 'a KO says whose');
+  await verdict(server, page, quinn, false, 'the routes are open', ['Api']);
+  const again = await runWhere(page, runId, 'the work to come back to Quinn', (run) => feedOf(run).includes(`returned ${api} quinn`) && memberOf(run, 'quinn').step === 'started' && !memberOf(run, 'quinn').verdict);
+  assert.deepEqual([memberOf(again, web).sentBack, memberOf(again, api).sentBack, memberOf(again, 'quinn').kos], [undefined, 1, 1]);
 });
 
 test('a halted pipeline starts nothing until it is continued, and a KO with nobody to take it halts it', LIMIT, async (t) => {

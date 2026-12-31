@@ -25,6 +25,19 @@ pub static FR: ServerDictionary = ServerDictionary {
             )
         },
         pull_requests: "Quand tu crées une pull request ou pousses sur une PR, lie-la à ta session avec l’outil link_pull_request d’open-space (son adresse, ou son numéro): Snowkite l’affiche avec ses checks et ses reviews, et la surveille. Quand on te demande d’attendre ses checks ou une review, ne boucle pas pour l’attendre: vérifie qu’elle est surveillée (watch_pull_request) et termine ton tour ; Snowkite t’écrit quand ses checks finissent, qu’une review arrive ou qu’elle est fusionnée ou fermée.",
+        shared_rules: |user, files| {
+            let who = if user.is_empty() { "l’utilisateur" } else { user };
+            format!(
+                "Les règles que {who} a écrites pour ses autres agents (Claude Code, Codex, Gemini): elles valent aussi pour toi, suis-les dès ton premier message. Ignore seulement ce qui parle d’un outil que tu n’as pas (les skills, sous-agents, modèles ou hooks d’un autre agent), et ne dis jamais que tu t’en es servi. « @chemin » y renvoie à un fichier, à lire s’il te sert.\n\n{files}"
+            )
+        },
+        shared_notes: |user, folder, index, cut| {
+            let who = if user.is_empty() { "l’utilisateur" } else { user };
+            format!(
+                "La mémoire de ce projet, commune à tous les agents de {who}: chacun la lit et y écrit. On y trouve ses décisions, ses préférences, les pièges déjà vus. Voici la liste des notes, une ligne chacune{}. Avant de répondre ou d’agir sur un sujet qu’une ligne couvre, ouvre d’abord la note avec l’outil read_memory d’open-space (`name`, le nom du fichier) ; si tu ne sais pas laquelle, cherche avec `query`. Sans cet outil, lis le fichier dans {folder}. Fais-le même quand la réponse te paraît évidente ou la demande toute petite: c’est là qu’une note dit le contraire de l’usage. Ouvrir une note ne lance et ne change rien: « réponds seulement » ou « ne lance rien » ne t’en dispense pas. La ligne ne suffit pas: la règle est dans la note. Une note dit ce qui était vrai le jour où elle a été écrite: vérifie ce qui a pu changer.\n\nQuand {who} te corrige, tranche, dit une préférence ou te demande de retenir quelque chose qui servira dans une prochaine session, ou quand tu découvres un piège que le code ne dit pas, écris-le avec l’outil save_memory d’open-space, sans demander: les autres agents ne le sauront que comme ça. Un fait par note, avec le pourquoi. Regarde d’abord si une note en parle déjà: lis-la et remplace-la en entier (`replace`) plutôt que d’en faire une seconde. Jamais une clé, un mot de passe, ce que le code dit déjà, ni ce qui ne sert qu’à cette conversation. N’écris pas ces fichiers autrement.\n\n<notes>\n{index}\n</notes>",
+                if cut { " (le début: le reste se trouve avec `query`)" } else { "" }
+            )
+        },
         run: "Tu es un run d’automate, lancé tout seul, et ces consignes passent avant celles de ton message. Si ce que tu reçois dit ce que tu traites (la clé d’un ticket, le titre d’une PR…), donne d’abord à ta session un nom court avec l’outil rename_session d’open-space (par exemple « PROJ-1549 »). Dernière étape de chaque run, toujours: si ta tâche est finie et que rien n’attend de réponse de l’utilisateur, appelle finish_run juste avant ta réponse finale ; ta session se ferme et sa conversation reste dans Reprendre. Ne l’appelle pas si tu attends son go ou une réponse.",
         tester: PromptTester {
             description: "Teste un parcours dans un navigateur à lui, affiché en direct dans Snowkite. À lancer avec le parcours, l’adresse et ce qui doit se passer. Pour plusieurs parcours en même temps, un browser-tester de numéro différent par parcours.",
@@ -592,7 +605,7 @@ pub static FR: ServerDictionary = ServerDictionary {
             effort: "Effort inconnu.",
             mode: "Mode inconnu.",
             command: "Commande invalide (ex. review).",
-            too_many: "Trop de pipelines ou d’agents.",
+            too_many: "Trop de pipelines, ou trop d’agents: 12 au plus dans un pipeline, ceux recrutés en route compris.",
             unknown: "Pipeline inconnu.",
             role: "Rôle invalide (le nom d’un fichier de .claude/agents).",
             rules: "Règle de permission invalide (ex. Bash(git push *)).",
@@ -739,6 +752,43 @@ pub static FR: ServerDictionary = ServerDictionary {
                 if said.is_empty() { "(rien)" } else { said }
             )
         },
+        recruited: |name, names| {
+            format!(
+                "[Pipeline] {name} a réparti le travail et recruté {} pour ce lancement: {}. {} quand {name} a fini, et la suite attend {}. Rien à lancer ni à relayer.",
+                if names.len() > 1 { format!("{} agents", names.len()) } else { "un agent".to_owned() },
+                names.join(", "),
+                if names.len() > 1 { "Ils démarrent" } else { "Il démarre" },
+                if names.len() > 1 { "qu’ils aient tous fini" } else { "qu’il ait fini" }
+            )
+        },
+        left_out: |name, user| {
+            format!(
+                "[Pipeline] {name} n’a pas fini sa part, et {} a choisi de continuer sans lui: ce qu’il devait faire n’est pas fait.",
+                if user.is_empty() { "l’utilisateur" } else { user }
+            )
+        },
+        recruit_part: |task, folders| {
+            format!(
+                "{task}\n\nTes dossiers et fichiers: {}. D’autres agents travaillent en même temps dans le même projet: ne change rien en dehors. S’il faut toucher à autre chose, dis-le dans ton compte rendu.",
+                folders.join(", ")
+            )
+        },
+        may_recruit: |most, kind, models| {
+            format!(
+                "Tu peux recruter des agents{} pour ce lancement, {most} au plus. Repère d’abord, puis découpe en lots qui ne partagent aucun dossier et appelle pipeline_recruit une seule fois, avec tous les lots. Tu choisis combien il en faut, sans demander{}. Donne à chacun une part complète: il ne voit pas ta session. Ils démarrent quand ta part est finie, et la suite les attend tous. Si le travail tient en un seul lot simple, fais-le toi-même.",
+                if kind.is_empty() { String::new() } else { format!(" ({kind})") },
+                if models.len() > 1 { format!(", et le modèle de chacun: {}", models.join(", ")) } else { String::new() }
+            )
+        },
+        has_recruited: |names| {
+            format!("Tu as déjà recruté {} pour ce lancement: n’en crée pas d’autres. Pour leur faire reprendre leur part, pipeline_send_back avec leur nom.", names.join(", "))
+        },
+        judges: |names, most| {
+            format!(
+                "Tu juges le travail de {}. Si une part ne va pas, donne ton verdict avec pipeline_verdict ok=false et agents: les noms de ceux qui doivent reprendre, eux seuls. Dis à chacun quoi corriger en commençant ta réponse par @ et son nom. Tu es réveillé quand ils ont tous repris. Au {most}e KO, le pipeline s’arrête et l’utilisateur décide.",
+                names.join(", ")
+            )
+        },
         go_with: |user, words| format!("[Go de {}] {words}", if user.is_empty() { "l’utilisateur" } else { user }),
         declined: |name, user, words| {
             format!(
@@ -849,11 +899,48 @@ pub static FR: ServerDictionary = ServerDictionary {
                 self_: "On ne se renvoie pas sa propre part.",
                 not_done: "Cet agent n’a pas fini: parle-lui avec pipeline_say.",
                 too_many: "Renvoyé trop de fois dans ce lancement: demande à l’utilisateur.",
+                by_verdict: "Tu juges son travail: renvoie-le avec pipeline_verdict ok=false et son nom dans agents, puis finis ton tour.",
             },
             script_step: |name| format!("L’étape de script {name} ne se change que dans Snowkite: redonne-la par son nom, telle que list_pipelines la montre."),
             script_waited: |name| format!("Une étape attend l’étape de script {name}: elle ne se retire que dans Snowkite."),
             script_start: |name| format!("{name} est une étape de script: elle ne se lance que quand elle attend le chef (wait « lead »)."),
             script_send_back: |name| format!("{name} est une étape de script: elle repart d’elle-même après un KO, ou l’utilisateur la relance."),
+            verdict_unnamed: |names| format!("Dis qui doit reprendre: agents, avec un ou plusieurs de ces noms: {}. Les autres gardent leur travail.", names.join(", ")),
+            recruit: TeamsMcpRecruit {
+                done: |names| {
+                    format!(
+                        "{}: {}. Finis ta part maintenant: {} quand ton tour se termine, et la suite {} attend.",
+                        if names.len() > 1 { "Recrutés" } else { "Recruté" },
+                        names.join(", "),
+                        if names.len() > 1 { "ils démarrent" } else { "il démarre" },
+                        if names.len() > 1 { "les" } else { "l’" }
+                    )
+                },
+                not_allowed: "Tu ne peux pas recruter d’agents: ce réglage est dans l’éditeur du pipeline, et un agent recruté n’en recrute pas d’autres. Fais ta part toi-même.",
+                already: |names| {
+                    format!(
+                        "Déjà fait pour ce lancement, rien n’a été ajouté. Tes agents: {}. Pour leur faire reprendre leur part, pipeline_send_back avec leur nom.",
+                        names.join(", ")
+                    )
+                },
+                not_at_work: "Ta part est finie: on ne recrute que pendant qu’on y travaille.",
+                too_late: "Ceux qui viennent après toi ont déjà démarré: ils n’attendraient pas de nouveaux agents. Fais le travail toi-même ou dis-le au chef.",
+                how_many: |most| format!("De 1 à {most} lots, pas plus: regroupe-les et recommence. Rien n’a été ajouté."),
+                no_name_or_task: "Chaque lot a un nom court et une tâche. Rien n’a été ajouté.",
+                model: |name, models| {
+                    if models.is_empty() {
+                        format!("{name}: ne choisis pas de modèle, aucun n’est proposé dans ce pipeline. Rien n’a été ajouté.")
+                    } else {
+                        format!("{name}: choisis son modèle parmi {}. Rien n’a été ajouté.", models.join(", "))
+                    }
+                },
+                no_folder: |name| format!("{name}: donne les dossiers ou fichiers où il travaille. Rien n’a été ajouté."),
+                folder: |name, folder| format!("{name}: « {folder} » n’est pas un dossier ou un fichier de ton projet (ni motif, ni chemin en dehors). Rien n’a été ajouté."),
+                same_folder: |one, other, folder| {
+                    format!("{one} et {other} travailleraient tous les deux dans « {folder} »: redécoupe pour que chaque dossier n’ait qu’un agent. Rien n’a été ajouté.")
+                },
+                too_long: |name, most| format!("{name}: sa tâche est trop longue, {most} caractères au plus. Rien n’a été ajouté."),
+            },
         },
     },
     triggers: Triggers {
@@ -1111,6 +1198,14 @@ pub static FR: ServerDictionary = ServerDictionary {
             not_from_automation: "Pas depuis un run d’automate, un agent de pipeline ni une session qu’ils ont lancée.",
             planning: "En mode plan, rien ne change.",
             no_before: "before est le `seq` d’un message (session_messages).",
+            no_note: |name| format!("Pas de note « {name} ». Cherche avec `query`, ou appelle read_memory sans rien pour la liste."),
+            no_notes: "Aucune note dans ce projet pour l’instant.",
+            note_saved: |name| format!("Note « {name} » écrite: tous les agents de ce projet la liront."),
+            note_name: "Le nom d’une note: lettres sans accent, chiffres, - et _, 80 au plus (par exemple stop-programs).",
+            note_empty: "Il faut title, description et content.",
+            note_too_long: "Trop long: un fait par note.",
+            note_exists: |name| format!("Une note « {name} » existe déjà. Lis-la, puis renvoie-la en entier avec `replace`, ou choisis un autre nom."),
+            no_note_found: |query| format!("Aucune note ne parle de « {query} »."),
             no_catalog_mod: |id, known| format!("Pas de mod « {id} » au catalogue. Le catalogue: {}.", known.join(", ")),
             no_machine: |name, known| {
                 if known.is_empty() {

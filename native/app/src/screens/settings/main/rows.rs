@@ -19,7 +19,7 @@ use snowkite_core::words::{language, t};
 
 use super::look;
 use super::look::{BLOCK_SIDE, CONTROL, HINT, NARROW, PHONE, Row, heavier, quiet, words};
-use super::{Fields, Page, banner, change, close, folders, frame, go_to, style, wallpaper};
+use super::{Fields, Page, app_icon as dock_icon, banner, change, close, folders, frame, go_to, style, wallpaper};
 use crate::desktop::files::open_link;
 use crate::desktop::update;
 use crate::kit::shown::{Copied, copy_button, copyable};
@@ -330,6 +330,11 @@ pub fn one(page: &mut Page, id: &str, cx: &mut Cx<Snowkite>) -> Option<El> {
         }
         "bannerPlace" if now.aquarium != Some(true) => return None,
         "bannerPlace" => app_choice!("bannerPlace" banner_place: "bottom", "top"),
+        "appIcon" if cfg!(target_os = "macos") => {
+            let picker = dock_icon::view(page);
+            let draw = draw!("appIcon", rows.app_icon.title);
+            draw.end(draw.row(rows.app_icon.hint).control(picker))
+        }
         "sound" => {
             let draw = draw!("sound", rows.sound.title);
             let sound = switch("sound-switch", rows.sound.title, !app.state.desk.ui().muted).on_change(|app: &mut Snowkite, _, tx| app.act(tx, |desk| desk.toggle_sound()));
@@ -347,6 +352,10 @@ pub fn one(page: &mut Page, id: &str, cx: &mut Cx<Snowkite>) -> Option<El> {
         "keepAwake" => app_toggle!("keepAwake" keep_awake),
         "lidAwake" if cfg!(target_os = "macos") => lid_awake(&draw!("lidAwake", rows.lid_awake.title), of_app.keep_awake),
         "confirmQuit" => app_toggle!("confirmQuit" confirm_quit),
+        "notch" => app_toggle!("notch" notch),
+        "notchOpens" | "notchSize" if !of_app.notch => return None,
+        "notchOpens" => app_choice!("notchOpens" notch_opens: "never", "asks", "all"),
+        "notchSize" => app_choice!("notchSize" notch_size: "small", "medium", "large"),
         "autoUpdate" if update::by_hand(app) => {
             let draw = draw!("autoUpdate", rows.auto_update.title);
             let releases = Button::new("update-releases", rows.auto_update.releases).on_press(|_: &mut Snowkite, tx: &mut Tx| {
@@ -523,6 +532,10 @@ pub fn one(page: &mut Page, id: &str, cx: &mut Cx<Snowkite>) -> Option<El> {
         }
         "restoreTabs" => toggle!("restoreTabs" restore_tabs),
         "nextAfterAnswer" => toggle!("nextAfterAnswer" next_after_answer),
+        "shareMemory" => {
+            let draw = draw!("shareMemory", rows.share_memory.title);
+            draw.switch(draw.row(rows.share_memory.hint), now.share_memory.unwrap_or(false), |now, on| now.share_memory = Some(on))
+        }
         "resumeWork" => {
             let draw = draw!("resumeWork", rows.resume_work.title);
             draw.switch(draw.row(rows.resume_work.hint), now.resume_work.unwrap_or(true), |now, on| now.resume_work = Some(on))

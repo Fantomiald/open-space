@@ -1455,3 +1455,43 @@ fn the_crew_goes_under_the_name_only_without_room_beside_it_and_the_pull_request
         }
     }
 }
+
+/// The builder recruited by the scout, with the crew it is in.
+fn recruited(step: &str, more: Value) -> Value {
+    let mut members = at_work();
+    members[1] = member("dev", step, more);
+    let feed = [post(1, "recruited", json!({ "from": "scout", "members": ["dev"], "text": "Developer" }))];
+    let mut crew = crew();
+    crew["members"][1]["recruitedBy"] = json!("scout");
+    run(&members, &feed, json!({ "crew": crew }))
+}
+
+#[test]
+fn the_room_says_who_was_recruited_and_the_user_goes_on_without_one_that_stopped() {
+    let mut desk = Desk::new(WIDE, recruited("started", json!({})));
+    desk.shows("Scout recruited 1 developer");
+    assert!(!desk.there(&own("ask-skip")));
+    for (step, title) in [("interrupted", "Builder stopped before finishing"), ("failed", "Builder stopped on an error")] {
+        desk.runs(recruited(step, json!({})));
+        desk.shows(title);
+        assert!(desk.there(&own("ask-act")));
+        desk.press(&own("ask-skip"));
+        assert_eq!(desk.said(), [json!({ "t": "skipTeamMember", "runId": RUN, "memberId": "dev" })]);
+    }
+    desk.runs(recruited("blocked", json!({ "blocked": ["No key"] })));
+    desk.press(&own("ask-skip"));
+    assert_eq!(desk.said().len(), 1);
+    desk.runs(recruited("done", json!({ "skipped": true })));
+    assert!(!desk.there(&own("ask-skip")));
+    desk.shows("Left out");
+}
+
+#[test]
+fn a_reviewer_out_of_kos_leaves_it_to_the_user() {
+    let mut members = at_work();
+    members[1] = member("dev", "done", json!({}));
+    members[2] = member("qa", "done", json!({ "verdict": "ko", "reason": "Still open", "kos": 3 }));
+    let desk = Desk::new(WIDE, run(&members, &[], json!({ "halted": true })));
+    desk.shows("Still open");
+    desk.shows("3 KOs: nothing is sent back by itself any more");
+}

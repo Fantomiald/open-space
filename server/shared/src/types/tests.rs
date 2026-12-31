@@ -590,7 +590,7 @@ fn what_main_added_to_the_settings_reads_and_writes_back() {
     same::<PartialPreferences>(json!({
         "gitSuggest": false, "gitStyle": "conventional", "gitRule": "r", "gitPullRule": "p", "gitReview": false, "gitMerge": "squash",
         "sessionLayout": "tabs", "tabsBySection": false, "quietTabs": 7, "restoreTabs": false, "nextAfterAnswer": true,
-        "keepCheckpoints": false, "resumeWork": false, "modSort": "name", "railHidden": ["tools"], "hiddenServers": { "": ["linear"] },
+        "keepCheckpoints": false, "resumeWork": false, "shareMemory": true, "modSort": "name", "railHidden": ["tools"], "hiddenServers": { "": ["linear"] },
         "toolUses": { "agent:codex": { "linear": "off" } }, "toolLogos": { "mine": "data:image/png;base64,AA==" },
         "shortcuts": { "nextWaiting": "Mod+j", "lastTab": "" },
         "wallpaper": "halo", "wallpapers": [{ "id": "0123456789abcdef.png", "name": "Sea" }], "wallpaperVersion": "dark", "panelOpacity": 60,

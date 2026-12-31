@@ -912,6 +912,7 @@
      "threadWidth": "full",
      "banner": "aquarium",
      "bannerPlace": "bottom",
+     "appIcon": "dark",
      "gitModel": "haiku",
      "gitDraft": false,
      "branchPrefix": "os/",
@@ -1139,6 +1140,7 @@
      "threadWidth": "full",
      "banner": "aquarium",
      "bannerPlace": "bottom",
+     "appIcon": "dark",
      "customStyleId": "<style>",
      "wallpaper": "c414cd0e204de974.png",
      "panelOpacity": 60,
@@ -1655,6 +1657,10 @@
        "model": "",
        "effort": "",
        "finish": "verdict",
+       "recruit": {
+        "max": 2,
+        "models": []
+       },
        "after": []
       },
       {
@@ -1715,6 +1721,10 @@
        "model": "",
        "effort": "",
        "finish": "verdict",
+       "recruit": {
+        "max": 2,
+        "models": []
+       },
        "after": []
       },
       {
@@ -1799,6 +1809,10 @@
        "model": "",
        "effort": "",
        "finish": "verdict",
+       "recruit": {
+        "max": 2,
+        "models": []
+       },
        "after": []
       },
       {
@@ -1868,6 +1882,10 @@
        "model": "",
        "effort": "",
        "finish": "verdict",
+       "recruit": {
+        "max": 2,
+        "models": []
+       },
        "after": []
       },
       {
@@ -1927,6 +1945,10 @@
        "model": "",
        "effort": "",
        "finish": "verdict",
+       "recruit": {
+        "max": 2,
+        "models": []
+       },
        "after": []
       },
       {
@@ -1974,6 +1996,7 @@
        "step": "started",
        "waitsFor": [],
        "waitsForUser": false,
+       "mayRecruit": 2,
        "finishesOnVerdict": true,
        "onKo": "halt",
        "sessionId": "<dev>"
@@ -2023,6 +2046,12 @@
   ],
   "pipeline_tag: refused": [
    "This session is part of no pipeline launched."
+  ],
+  "pipeline_recruit: refused": [
+   "Docs: \"../elsewhere\" is not a folder or a file of your project (no pattern, no path outside of it). Nothing was added."
+  ],
+  "pipeline_recruit: good": [
+   "Recruited: Docs. End your part now: it starts once your turn ends, and what comes next waits for it."
   ],
   "start_pipeline_agent: refused": [
    "Only the pipeline lead wakes an agent."

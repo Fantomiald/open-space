@@ -39,7 +39,7 @@ struct Desk {
 fn preferences() -> Value {
     // a text: too many for `json!`
     let all = r#"{
-        "language": "en", "timeFormat": "auto", "reduceMotion": false, "windowStyle": "classic", "threadFont": "ui", "terminalThread": false, "aquarium": true, "banner": "aquarium", "bannerPlace": "bottom",
+        "language": "en", "timeFormat": "auto", "reduceMotion": false, "windowStyle": "classic", "threadFont": "ui", "terminalThread": false, "aquarium": true, "banner": "aquarium", "bannerPlace": "bottom", "appIcon": "dark",
         "notifications": false, "terminalMode": "external", "timestamps": false, "turnDuration": false, "detailedActions": false, "copyOnSelect": false,
         "maxLive": 12, "model": "opus", "effort": "", "permissionMode": "auto", "remoteByDefault": false, "agentNote": "", "absenceRecap": false, "pipelineNews": false,
         "isolate": "busy", "accountsBrowser": "shared", "keptSites": [], "autoPip": false, "agentCursor": false,
@@ -48,9 +48,9 @@ fn preferences() -> Value {
         "claude": {}, "promptSuggestions": false, "idleCompact": 0,
         "roots": ["/Users/me/code", "/Users/me/work"], "defaultFolder": "/Users/me/code", "journalFolder": "/Users/me/Journal", "automataFolder": "",
         "automataPaused": false, "runPermissionMinutes": 0, "hooksAddress": "", "tailscaleTrust": false,
-        "sessionLayout": "tabs", "tabsBySection": false, "quietTabs": 0, "restoreTabs": false, "nextAfterAnswer": false, "keepCheckpoints": false, "resumeWork": false,
+        "sessionLayout": "tabs", "tabsBySection": false, "quietTabs": 0, "restoreTabs": false, "nextAfterAnswer": false, "keepCheckpoints": false, "resumeWork": false, "shareMemory": false,
         "gitSuggest": false, "gitStyle": "repo", "gitRule": "", "gitReview": false, "gitPullRule": "", "gitMerge": "",
-        "sendKey": "enter", "notifyAsks": false, "notifyDone": false, "notifyErrors": false, "keepAwake": false, "lidAwake": false, "confirmQuit": false, "autoUpdate": false,
+        "sendKey": "enter", "notifyAsks": false, "notifyDone": false, "notifyErrors": false, "keepAwake": false, "lidAwake": false, "confirmQuit": false, "notch": true, "notchOpens": "asks", "notchSize": "medium", "autoUpdate": false,
         "threadSize": "medium", "threadWidth": "full", "gitModel": "haiku", "gitDraft": false, "branchPrefix": "os/", "worktreesFolder": "", "cleanCaches": false, "cleanWorktreesDays": 0,
         "projectScripts": {}, "wallpaper": "dots", "wallpapers": [], "wallpaperVersion": "auto", "panelOpacity": 80
     }"#;
@@ -216,7 +216,7 @@ fn not_here(row: &str) -> Option<&'static str> {
         "pushPhone" => Some("only a linked phone shows it"),
         "dockApp" => Some("the page's advice to install the app: the app itself never shows it"),
         "account" => Some("found by the page's search, drawn by none of its sections"),
-        "computerApps" | "lidAwake" if !cfg!(target_os = "macos") => Some("only a Mac has its apps and its lid"),
+        "computerApps" | "lidAwake" | "appIcon" if !cfg!(target_os = "macos") => Some("only a Mac has its apps, its lid and its Dock"),
         "tailscaleTrust" => Some("in Devices, drawn by its own screen (settings::links)"),
         "claude" | "checkup" => Some("the programs, drawn by their own screen (settings::programs)"),
         "terminal" if !cfg!(windows) => Some("only Windows has terminals to choose from"),
@@ -280,6 +280,8 @@ fn do_on(desk: &mut Desk, row: &str) -> Option<Value> {
     let choices = [
         ("timeFormat", "12h", json!("12h")),
         ("terminalMode", "internal", json!("internal")),
+        ("notchOpens", "all", json!("all")),
+        ("notchSize", "large", json!("large")),
         ("effort", "high", json!("high")),
         ("permissions", "plan", json!("plan")),
         ("accountsBrowser", "chrome", json!("chrome")),
@@ -394,12 +396,27 @@ fn each_row_sends_the_setting_the_page_sends_and_nothing_else() {
     desk.open(SettingsSection::General, None);
     do_on(&mut desk, "terminalMode");
     assert_eq!(desk.changes(), [json!({ "terminalMode": "internal" })]);
+    for (row, value) in [("notchOpens", json!("all")), ("notchSize", json!("large")), ("notch", json!(false))] {
+        desk.open(SettingsSection::General, None);
+        do_on(&mut desk, row);
+        assert_eq!(desk.changes(), [json!({ row: value })]);
+    }
     for (section, row) in [(SettingsSection::General, "confirmQuit"), (SettingsSection::About, "autoUpdate")] {
         desk.open(section, None);
         do_on(&mut desk, row);
         assert_eq!(desk.changes(), [json!({ row: true })]);
     }
     assert!(tried > 67, "only {tried} rows were tried");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_icon_of_the_app_is_chosen_by_its_picture() {
+    let mut desk = Desk::at(SettingsSection::Office);
+    desk.click("app-icon-midnight");
+    assert_eq!(desk.changes(), [json!({ "appIcon": "midnight" })]);
+    desk.click("app-icon-dark");
+    assert_eq!(desk.changes(), [json!({ "appIcon": "dark" })]);
 }
 
 #[test]
@@ -854,6 +871,48 @@ fn the_logs_are_asked_while_they_are_shown() {
     assert_eq!(kinds(&desk), ["getLogs"]);
     desk.click("settings-to-general");
     assert_eq!(kinds(&desk), ["stopLogs"]);
+}
+
+#[test]
+fn the_notes_the_agents_share_are_read_corrected_and_deleted() {
+    let asked = |desk: &Desk| {
+        let all = desk.asked().into_iter();
+        all.filter(|message| message["t"].as_str().is_some_and(|kind| kind.to_lowercase().contains("memory"))).collect::<Vec<_>>()
+    };
+    let project = "/Users/me/work/app";
+    let mut desk = Desk::at(SettingsSection::General);
+    desk.click("settings-to-memory");
+    assert_eq!(asked(&desk), [json!({ "t": "memory" })]);
+    let note = |name: &str, title: &str, agent: &str| json!({ "name": name, "title": title, "description": "By its PID", "agent": agent, "at": 1_797_984_000_000_u64 });
+    let list = json!({ "t": "memory", "projects": [project, "/Users/me/work/site"], "project": project, "notes": [note("stop.md", "Stop a program", "codex"), note("tone.md", "Tone", "claude")] });
+    desk.hears(&list);
+    assert!(desk.heard().contains("Stop a program") && desk.heard().contains("Tone"));
+
+    desk.types("memory-search", "ton");
+    assert!(!desk.shows("memory-stop.md") && desk.shows("memory-tone.md"));
+    desk.rt.update(|app, _| app.settings.memory.clear_search());
+    desk.frame();
+    desk.click("memory-stop.md");
+    assert_eq!(asked(&desk), [json!({ "t": "memoryNote", "project": project, "name": "stop.md" })]);
+    desk.hears(&json!({ "t": "memoryNote", "project": project, "name": "stop.md", "text": "Never pkill." }));
+    assert!(desk.heard().contains("Never pkill."));
+
+    desk.click("memory-edit");
+    desk.types("memory-text", " Nor kill.");
+    desk.click("memory-save");
+    assert_eq!(asked(&desk), [json!({ "t": "saveMemoryNote", "project": project, "name": "stop.md", "text": "Never pkill. Nor kill." })]);
+    desk.click("memory-remove");
+    assert_eq!(asked(&desk), Vec::<Value>::new(), "asked once more first");
+    desk.click("sure-yes");
+    assert_eq!(asked(&desk), [json!({ "t": "deleteMemoryNote", "project": project, "name": "stop.md" })]);
+
+    // another connection is asked again
+    desk.gone();
+    desk.up.store(true, Ordering::SeqCst);
+    desk.hears(&hello(json!({})));
+    assert_eq!(asked(&desk), [json!({ "t": "memory" })]);
+    desk.hears(&json!({ "t": "memory", "projects": [], "project": null, "notes": [] }));
+    assert!(desk.heard().contains(t().settings.memory.empty_title));
 }
 
 #[test]

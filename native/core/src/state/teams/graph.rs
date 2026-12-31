@@ -6,6 +6,8 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Deserialize;
 
+use super::edit::inviter_of;
+
 /// The ids of the two cards that are not steps.
 pub const LEAD: &str = "lead";
 pub const START: &str = "start";
@@ -27,6 +29,10 @@ pub struct Sizes {
 pub const UPRIGHT: Sizes = Sizes { height: 66.0, lead: 52.0, row: 72.0 };
 pub const EDIT: Sizes = Sizes { height: 60.0, lead: 64.0, row: 64.0 };
 const GAP_ACROSS: f32 = 20.0;
+/// The block that holds the agents added during a run, two by two: one link in, one out.
+pub const GROUP_WIDTH: f32 = NODE_WIDTH * 2.0 + GAP_ACROSS + GROUP_PAD * 2.0;
+const GROUP_PAD: f32 = 12.0;
+const GROUP_HEAD: f32 = 36.0;
 const GAP_LEAD: f32 = 16.0;
 const GAP_START: f32 = 40.0;
 const COLUMN: f32 = 380.0;
@@ -68,6 +74,7 @@ pub struct Member {
     pub script: Option<Script>,
     pub spot: Option<Spot>,
     pub upright_spot: Option<Spot>,
+    pub recruited_by: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -192,7 +199,7 @@ pub type Spots = HashMap<String, [f32; 2]>;
 pub fn upright_spots(team: &Team, size: Sizes) -> Spots {
     let depth = depths(&team.members);
     let mut rows: Vec<(i32, Vec<&str>)> = Vec::new();
-    for member in &team.members {
+    for member in team.members.iter().filter(|member| !is_grouped(&team.members, member)) {
         let own = depth[member.id.as_str()];
         match rows.iter_mut().find(|(row, _)| *row == own) {
             Some((_, ids)) => ids.push(&member.id),
@@ -205,11 +212,26 @@ pub fn upright_spots(team: &Team, size: Sizes) -> Spots {
     let gated = rows.first().is_some_and(|(top, _)| team.members.iter().any(|member| depth[member.id.as_str()] == *top && member.wait.is_some()));
     let first = start + START_HEIGHT + if gated { size.row } else { GAP_START };
     let mut spots = Spots::from([(LEAD.to_owned(), [-half, 0.0]), (START.to_owned(), [-half, start])]);
-    for (index, (_, ids)) in rows.iter().enumerate() {
-        for (place, id) in ids.iter().enumerate() {
-            let x = ((place as f32 - (ids.len() - 1) as f32 / 2.0) * (NODE_WIDTH + GAP_ACROSS) - half).round();
-            spots.insert((*id).to_owned(), [x, first + index as f32 * (size.height + size.row)]);
+    let width_of = |id: &str| if recruits_in(&team.members, id).is_empty() { NODE_WIDTH } else { GROUP_WIDTH };
+    let mut y = first;
+    for (_, ids) in &rows {
+        let grouped = ids.iter().any(|id| width_of(id) == GROUP_WIDTH);
+        let top = y + if grouped { GROUP_HEAD } else { 0.0 };
+        let mut x = -(ids.iter().map(|id| width_of(id)).sum::<f32>() + (ids.len() - 1) as f32 * GAP_ACROSS) / 2.0;
+        let mut lines = 1;
+        for id in ids {
+            let held = recruits_in(&team.members, id);
+            spots.insert((*id).to_owned(), [x.round(), if held.is_empty() { top } else { y }]);
+            for (place, member) in held.iter().enumerate() {
+                let across = NODE_WIDTH + GAP_ACROSS;
+                let alone = place + 1 == held.len() && place % 2 == 0;
+                let beside = if alone { across / 2.0 } else { (place % 2) as f32 * across };
+                spots.insert(member.id.clone(), [(x + GROUP_PAD + beside).round(), top + (place / 2) as f32 * (size.height + GAP_ACROSS)]);
+            }
+            lines = lines.max(held.len().div_ceil(2));
+            x += width_of(id) + GAP_ACROSS;
         }
+        y = top + lines as f32 * size.height + (lines - 1) as f32 * GAP_ACROSS + if grouped { GROUP_PAD } else { 0.0 } + size.row;
     }
     // a step alone before a row stands over the one that only follows it
     for (own, ids) in &rows {
@@ -217,7 +239,7 @@ pub fn upright_spots(team: &Team, size: Sizes) -> Spots {
         let [only] = ids[..] else { continue };
         let next: Vec<&Member> = team.members.iter().filter(|member| depth[member.id.as_str()] == own + 1 && member.after.iter().any(|other| other == only)).collect();
         if next.len() == 1 && below > 1 {
-            let x = spots[&next[0].id][0];
+            let x = spots[&next[0].id][0] + (width_of(&next[0].id) - width_of(only)) / 2.0;
             spots.get_mut(only).expect("placed")[0] = x;
         }
     }
@@ -259,7 +281,31 @@ pub fn edit_spots(team: &Team, heights: &HashMap<String, f32>) -> Spots {
 
 /// A run on a narrow panel: upright, rows spread for the cards' heights.
 pub fn run_upright_spots(team: &Team, heights: &HashMap<String, f32>) -> Spots {
-    spread_rows(upright_spots(team, UPRIGHT), heights, UPRIGHT)
+    let mut flat = upright_spots(team, UPRIGHT);
+    let groups: Vec<&str> = team.members.iter().map(|member| member.id.as_str()).filter(|id| !recruits_in(&team.members, id).is_empty()).collect();
+    let places: Vec<(&str, f32)> = groups.iter().filter_map(|id| Some((*id, flat.remove(*id)?[0]))).collect();
+    let mut spots = spread_rows(flat, heights, UPRIGHT);
+    for (id, x) in places {
+        let top = recruits_in(&team.members, id).iter().map(|member| spots[&member.id][1]).fold(f32::INFINITY, f32::min);
+        spots.insert(id.to_owned(), [x, top - GROUP_HEAD]);
+    }
+    spots
+}
+
+/// The size of a group, round the cards it holds.
+pub fn group_size(team: &Team, spots: &Spots, heights: &HashMap<String, f32>, id: &str) -> Option<[f32; 2]> {
+    let bottoms = recruits_in(&team.members, id).into_iter().filter_map(|member| Some(spots.get(&member.id)?[1] + heights.get(&member.id).copied().unwrap_or(UPRIGHT.height)));
+    Some([GROUP_WIDTH, bottoms.reduce(f32::max)? + GROUP_PAD - spots.get(id)?[1]])
+}
+
+/// The agents a group holds: those its inviter added.
+pub fn recruits_in<'a>(members: &'a [Member], id: &str) -> Vec<&'a Member> {
+    let inviter = inviter_of(id);
+    members.iter().filter(|member| inviter.is_some() && member.recruited_by.as_deref() == inviter).collect()
+}
+
+fn is_grouped(members: &[Member], member: &Member) -> bool {
+    member.recruited_by.is_some() && members.iter().any(|each| inviter_of(&each.id) == member.recruited_by.as_deref())
 }
 
 /// A run laid sideways: a column for each depth, a step on the row of the one it follows.
@@ -413,7 +459,7 @@ impl Link {
 /// Every link the page draws, in its order. A KO that sends work back is not one: the card that gives it says so (`sends_to`).
 pub fn links(team: &Team) -> Vec<Link> {
     let mut links = Vec::new();
-    for member in &team.members {
+    for member in team.members.iter().filter(|member| !is_grouped(&team.members, member)) {
         let link = |from: &str, ko: bool| Link { from: from.to_owned(), to: member.id.clone(), ko };
         if !member.after.is_empty() {
             links.extend(member.after.iter().map(|from| link(from, false)));
