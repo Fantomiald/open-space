@@ -300,6 +300,8 @@ pub(crate) fn view_items(language: &str) -> Vec<MenuItem<Snowkite>> {
     vec![
         accelerated(reset, "view-zoom-reset", zoom_reset, "cmd+0"),
         accelerated(zoom_in_text, "view-zoom-in", zoom_in, "cmd+="),
+        // macOS matches the character typed, and + is not =. It shows this one only while Shift is held: it must directly follow Zoom In
+        accelerated(zoom_in_text, "view-zoom-in-shift", zoom_in, "cmd+shift+=").alternate(),
         accelerated(zoom_out_text, "view-zoom-out", zoom_out, "cmd+-"),
         MenuItem::separator().menu("View"),
         accelerated(full_screen, "view-full-screen", toggle_full_screen, "ctrl+cmd+f"),
@@ -510,6 +512,24 @@ mod tests {
         invoke("view-zoom-reset", &mut app, &mut tx);
         assert_eq!(app.look.zoom(), 1.0);
         invoke("view-full-screen", &mut app, &mut tx);
+    }
+
+    #[test]
+    fn zoom_in_also_answers_the_shifted_key_right_beside_it() {
+        let (outbox, news) = nowhere();
+        let mut app = Snowkite::new(outbox, news, None, None);
+        let mut tx = Tx::default();
+        let items = view_items("en");
+        let at = items.iter().position(|item| item.item_id() == "view-zoom-in").expect("zoom in");
+        let twin = &items[at + 1];
+        assert_eq!(twin.item_id(), "view-zoom-in-shift");
+        assert!(twin.is_alternate(), "one line in the menu");
+        assert_eq!(twin.key_equivalent_shortcut(), Some(&"cmd+shift+=".parse().unwrap()));
+        assert!(items[at].invoke(&mut app, &mut tx));
+        let one_step = app.look.zoom();
+        app.look.zoom_reset();
+        assert!(twin.invoke(&mut app, &mut tx));
+        assert_eq!(app.look.zoom(), one_step);
     }
 
     /// The whole window as the app sets it up to quit, `working` sessions at work, its settings file holding `settings`.
