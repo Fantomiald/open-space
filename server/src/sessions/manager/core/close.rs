@@ -62,6 +62,7 @@ impl SessionManager {
             state.sessions.remove(id);
             state.limit_questions.drop_session(id);
             state.launched_browsers.remove(id);
+            state.shared_notes.remove(id);
             state.launched_accounts.remove(id);
             state.switching_browsers.remove(id);
             state.relaunch_requests.remove(id);

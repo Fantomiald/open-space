@@ -18,6 +18,7 @@ use crate::base::json::{Json, Value};
 use crate::claude::stream::result_card::{ResultRefusal, ResultRequest};
 use crate::sessions::manager::RewindPreview;
 use crate::sessions::session::Hold;
+use crate::sessions::store::shared_memory::SharedNotes;
 use crate::simulators::Error as SimulatorError;
 use crate::simulators::manager::Picture;
 
@@ -317,6 +318,9 @@ pub trait OpenSpaceApi {
     /// the other computers this one drives, each with its sessions
     fn machines(&self) -> Vec<MachineKnown>;
     fn start_on_machine<'a>(&'a self, machine: &'a str, options: SessionOptions) -> ApiFuture<'a, SessionInfo>;
+
+    /// the notes the agents of the project share, for a session on another agent than Claude, which has its own tools
+    fn shared_notes(&self, session_id: &str) -> Option<SharedNotes>;
 
     /// whether the session may be given the Mac's apps
     fn mac_apps_offered(&self, session_id: &str) -> bool;

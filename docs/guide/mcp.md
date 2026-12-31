@@ -80,6 +80,8 @@ The key is kept in `mcp-key` under `OFFICE_DIR`.
 | `list_section` | All but a bot | Lists what a section holds. With `of: "pipelines"`, a section of the Pipelines and Automations pages; `list_pipelines` and `list_triggers` also say the `section` of each. |
 | `link_pull_request` | Session | Links a pull request to the session, by address or number, and watches it. |
 | `notify` | Session, external | Sends a text to your Telegram chat. The reply comes back to the session. |
+| `read_memory` | Session | Reads the memory of the project: a note by its name, those that speak of something, or their list. Offered to a session on another agent than Claude (which has its own tools) when "Share memory between agents" is on. |
+| `save_memory` | Session | Writes a note in the memory of the project, signed with the agent's name. Refused in plan mode. Offered as `read_memory`. |
 | `session_messages` | Session, external | Lists what was asked in a conversation, with the `seq` that names each message. From a session, its own or one it started with `create_session`. |
 | `fork_session` | Session, external | Starts a new session from a conversation as it was before a message (`before`), or as it is now. Optional `prompt`. From a session, its own or one it started. |
 | `rewind_session` | Session, external | Takes a session back before a message, with its files if `files: true`. `preview: true` only says what would go, `undo: true` takes the rewind back. From a session, only one it started. |

@@ -12,7 +12,7 @@ use snowkite_core::state::store::scope::{can, is_limited};
 use snowkite_core::words::t;
 
 use super::look::{self, BLOCK_SIDE, NARROW, PHONE};
-use super::{Page, close, go_to, listed, logs, rows, sections};
+use super::{Page, close, go_to, listed, logs, memory, rows, sections};
 use super::{banner, preview, style, wallpaper};
 use crate::kit::frames::{empty, page_head, page_title, side_head};
 use crate::kit::shown::{kbd, save_note};
@@ -32,10 +32,10 @@ pub const SCROLLER: &str = "settings-page";
 
 /// The menu, by group.
 const MENU: [(Option<&str>, &[SettingsSection]); 5] = {
-    use SettingsSection::{About, Accounts, Browser, Claude, Connections, Devices, Folders, General, Git, Keys, Logs, Office, Sessions, Shortcuts, Tags, Usage, Worktrees};
+    use SettingsSection::{About, Accounts, Browser, Claude, Connections, Devices, Folders, General, Git, Keys, Logs, Memory, Office, Sessions, Shortcuts, Tags, Usage, Worktrees};
     [
         (None, &[General, Office, Shortcuts]),
-        (Some("agents"), &[Sessions, Claude, Browser, Tags]),
+        (Some("agents"), &[Sessions, Memory, Claude, Browser, Tags]),
         (Some("code"), &[Folders, Worktrees, Git]),
         (Some("access"), &[Accounts, Keys, Devices, Connections]),
         (Some("follow"), &[Usage, Logs, About]),
@@ -78,6 +78,7 @@ fn layout(section: SettingsSection) -> &'static [(&'static str, &'static [&'stat
             ("openSessions", WINDOWS),
         ],
         S::Sessions => &[("defaults", &["model", "effort", "permissions", "agentNote"]), ("running", &["maxLive", "resumeWork", "keepCheckpoints", "pipelineNews"])],
+        S::Memory => &[("sharing", &["shareMemory"])],
         S::Claude => &[
             ("reasoning", &["thinking", "outputStyle", "responseLanguage", "promptSuggestions"]),
             ("autonomy", &["autoCompact", "idleCompact", "autoContinue", "autoModeInPlan"]),
@@ -108,6 +109,7 @@ fn drawn_elsewhere(section: SettingsSection) -> [&'static [&'static str]; 2] {
         S::Git => [&[], &["forges"]],
         S::About => [&["agents", "checkup"], &["more"]],
         S::Shortcuts => [&palette::GROUPS, &[]],
+        S::Memory => [&[], &["notes"]],
         _ => [&[], &[]],
     }
 }
@@ -124,6 +126,7 @@ fn group_name(section: SettingsSection, id: &str) -> &'static str {
         (SettingsSection::Devices, "permissions") => devices.permissions.title,
         (SettingsSection::Connections, "bots") => words.automata.connections.title,
         (SettingsSection::Connections, "programs") => words.automata.tabs.access,
+        (SettingsSection::Memory, "notes") => words.settings.memory.title,
         (SettingsSection::Git, "forges") => words.automata.forges.title,
         (SettingsSection::Shortcuts, _) => palette::group_name(id).unwrap_or_default(),
         _ => words.settings.prefs.groups.get(id).unwrap_or_default(),
@@ -138,6 +141,7 @@ fn icon_of(section: SettingsSection) -> El {
     match section {
         S::General => icons::settings(),
         S::Sessions => icons::tune(),
+        S::Memory => icons::notes(),
         S::Tags => icons::layers(),
         S::Git => icons::branch(),
         S::Claude => icons::terminal(),
@@ -452,6 +456,7 @@ fn section_body(page: &mut Page, section: SettingsSection, cx: &mut Cx<Snowkite>
     match section {
         S::Connections if whole => body.push(links::section(app, "access", cx)),
         S::Git if whole => body.push(links::section(app, "forges", cx)),
+        S::Memory if whole => body.push(memory::panel(page)),
         _ => {}
     }
     body

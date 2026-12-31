@@ -123,6 +123,10 @@ pub struct ServerDictionary {
 pub struct Prompt {
     pub pending: fn(&str) -> String,
     pub pull_requests: &'static str,
+    /// the user, their files
+    pub shared_rules: fn(&str, &str) -> String,
+    /// the user, the folder, the index, whether it goes on
+    pub shared_notes: fn(&str, &str, &str, bool) -> String,
     pub run: &'static str,
     pub tester: PromptTester,
     pub shared_browser: fn(&str) -> String,
@@ -891,6 +895,14 @@ pub struct TriggersMcp {
     pub not_from_automation: &'static str,
     pub planning: &'static str,
     pub no_before: &'static str,
+    pub no_note: fn(&str) -> String,
+    pub no_note_found: fn(&str) -> String,
+    pub no_notes: &'static str,
+    pub note_saved: fn(&str) -> String,
+    pub note_name: &'static str,
+    pub note_empty: &'static str,
+    pub note_too_long: &'static str,
+    pub note_exists: fn(&str) -> String,
     pub no_catalog_mod: fn(&str, &[String]) -> String,
     pub no_machine: fn(&str, &[String]) -> String,
     pub no_start: &'static str,

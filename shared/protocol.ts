@@ -957,6 +957,8 @@ export interface Preferences extends WorkerPreferences, AppPreferences {
   keepCheckpoints?: boolean;
   /** at the next start, the sessions a stop or a crash cut while they worked go on by themselves; absent: on */
   resumeWork?: boolean;
+  /** every agent is given the rules written for the others (CLAUDE.md, AGENTS.md, GEMINI.md) and shares one folder of notes per project, which then go to each provider; absent: off */
+  shareMemory?: boolean;
   /** the sites whose logins the shared browser keeps, with their subdomains, on top of Google's (shared/browser.ts keptSiteOf) */
   keptSites: string[];
   /** when an account is at its usage limit, new sessions and the sessions it stopped go on on another signed-in account */
@@ -1159,6 +1161,9 @@ export const MAX_SERVER_LOG = 500;
 
 /** What the page asks about the apps of the Mac for a session (shared/computer.ts): the switch, the driver, the two macOS permissions. */
 export type ComputerCommand = 'on' | 'off' | 'install' | 'check' | 'askScreen' | 'askAccessibility' | 'openScreen' | 'openAccessibility';
+
+/** A note the agents of a project share: its file, what the index says of it, and who wrote it ('claude' or another agent). */
+export interface MemoryNote { name: string; title: string; description: string; agent: WorkerCli | 'claude'; at: number }
 
 export type ClientMessage =
   | { t: 'create'; options: SessionOptions; /** a machine this computer drives (shared/machines.ts), instead of it */ machine?: string }
@@ -1433,6 +1438,12 @@ export type ClientMessage =
   | { t: 'saveKey'; name: string; value: string; scope: VaultScope }
   | { t: 'replaceKey'; id: string; value: string }
   | { t: 'deleteKey'; id: string }
+  /** Settings > Memory: the notes the agents of a project share, else of the first that has some */
+  | { t: 'memory'; project?: string }
+  /** what one of them says (`name`: its file), the user's words in its place, or its end */
+  | { t: 'memoryNote'; project: string; name: string }
+  | { t: 'saveMemoryNote'; project: string; name: string; text: string }
+  | { t: 'deleteMemoryNote'; project: string; name: string }
   /** adds a chat bot (no `id`) or changes one (shared/messengers.ts) */
   | { t: 'saveMessenger'; id?: string; messenger: MessengerInput }
   | { t: 'deleteMessenger'; id: string }
@@ -1651,6 +1662,9 @@ type OwnMessage =
   | { t: 'toast'; kind: 'info' | 'error'; text: string; ref?: string; /** what was typed for a session of a machine and did not reach it: back in its field */ back?: TypedText[] }
   /** the server's lines of Settings > Logs, oldest first, redacted (server/common/src/base/server_log.rs); `cleared`: emptied from a page, every page empties its own toasts too */
   | { t: 'logs'; entries: LogEntry[]; cleared?: true }
+  /** the projects that hold notes, by their folders, and those of one of them, the latest first */
+  | { t: 'memory'; projects: string[]; project: string | null; notes: MemoryNote[] }
+  | { t: 'memoryNote'; project: string; name: string; text: string }
   /** a line the server just kept for Settings > Logs, redacted */
   | { t: 'logEntry'; entry: LogEntry }
   /** a session's browser changed tabs or address; null once it is closed */

@@ -524,6 +524,24 @@ pub enum ClientMessage {
     DeleteKey {
         id: String,
     },
+    /// Settings > Memory: the notes of a project, else of the first that has some
+    Memory {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        project: Option<String>,
+    },
+    MemoryNote {
+        project: String,
+        name: String,
+    },
+    SaveMemoryNote {
+        project: String,
+        name: String,
+        text: String,
+    },
+    DeleteMemoryNote {
+        project: String,
+        name: String,
+    },
     SaveMessenger {
         #[serde(skip_serializing_if = "Option::is_none")]
         id: Option<String>,
@@ -1177,6 +1195,16 @@ pub enum OwnMessage {
     },
     Keys {
         state: KeysState,
+    },
+    Memory {
+        projects: Vec<String>,
+        project: Option<String>,
+        notes: Vec<MemoryNote>,
+    },
+    MemoryNote {
+        project: String,
+        name: String,
+        text: String,
     },
     TriggerError {
         error: String,

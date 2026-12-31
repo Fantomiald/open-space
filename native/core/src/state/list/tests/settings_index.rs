@@ -128,7 +128,7 @@ fn quitting_and_updating_are_found_on_the_computer_alone() {
 }
 
 /// Rows a search leads to, each in its section.
-const NEW: [(&str, SettingsSection); 33] = [
+const NEW: [(&str, SettingsSection); 34] = [
     ("sessionLayout", Office),
     ("tabsBySection", Office),
     ("quietTabs", Office),
@@ -136,6 +136,7 @@ const NEW: [(&str, SettingsSection); 33] = [
     ("nextAfterAnswer", General),
     ("keepCheckpoints", SettingsSection::Sessions),
     ("resumeWork", SettingsSection::Sessions),
+    ("shareMemory", SettingsSection::Memory),
     ("computerApps", SettingsSection::Browser),
     ("gitSuggest", SettingsSection::Git),
     ("gitStyle", SettingsSection::Git),
@@ -206,6 +207,7 @@ fn the_new_rows_are_found_by_their_words_in_both_languages() {
                 "in a row",
                 "checkpoint",
                 "resume interrupted",
+                "memory between agents",
                 "always allowed",
                 "commit message",
                 "style of",
@@ -244,6 +246,7 @@ fn the_new_rows_are_found_by_their_words_in_both_languages() {
                 "enchaîner",
                 "point de retour",
                 "travail coupé",
+                "mémoire entre les agents",
                 "toujours autorisées",
                 "message de commit",
                 "style des",

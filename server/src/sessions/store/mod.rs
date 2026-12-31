@@ -9,6 +9,7 @@ mod log_tests;
 pub mod saved;
 #[cfg(test)]
 mod saved_tests;
+pub mod shared_memory;
 pub mod state;
 #[cfg(test)]
 mod state_tests;

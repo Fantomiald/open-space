@@ -7,6 +7,7 @@ mod browsers;
 mod commands;
 mod desktop;
 mod git;
+mod memory;
 mod reading;
 mod search;
 mod tags;
