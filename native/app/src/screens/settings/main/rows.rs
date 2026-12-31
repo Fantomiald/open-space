@@ -528,6 +528,10 @@ pub fn one(page: &mut Page, id: &str, cx: &mut Cx<Snowkite>) -> Option<El> {
         }
         "restoreTabs" => toggle!("restoreTabs" restore_tabs),
         "nextAfterAnswer" => toggle!("nextAfterAnswer" next_after_answer),
+        "shareMemory" => {
+            let draw = draw!("shareMemory", rows.share_memory.title);
+            draw.switch(draw.row(rows.share_memory.hint), now.share_memory.unwrap_or(false), |now, on| now.share_memory = Some(on))
+        }
         "resumeWork" => {
             let draw = draw!("resumeWork", rows.resume_work.title);
             draw.switch(draw.row(rows.resume_work.hint), now.resume_work.unwrap_or(true), |now, on| now.resume_work = Some(on))

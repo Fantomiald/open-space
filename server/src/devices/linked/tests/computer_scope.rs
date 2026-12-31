@@ -24,7 +24,7 @@ fn sends() -> Vec<(&'static str, bool)> {
         deleteNote searchNotes createMod changeMod deleteMod modSeen configureMod modEnv modStoreGet modStoreSet automatonLog saveTrigger deleteTrigger \
         restoreTrigger triggerKeys forgetTriggerKey runTrigger cancelTriggerRun saveTeam deleteTeam launchTeam approveTeamMember sendBackTeamMember \
         stopTeamRun haltTeamRun continueTeamRun teamAccount forgetTeamRun renameTeamRun tagTeamRun teamSecrets reopenTeamRun relaunchTeamMember teamSay \
-        saveKey replaceKey deleteKey saveMessenger deleteMessenger testMessenger relinkMessenger agentRoles externalMcp search costs deviceOffer \
+        saveKey replaceKey deleteKey memory memoryNote saveMemoryNote deleteMemoryNote saveMessenger deleteMessenger testMessenger relinkMessenger agentRoles externalMcp search costs deviceOffer \
         accessRetry deviceOfferCancel deviceDecide deviceRename deviceRevoke deviceRevokeAll machineLink machineLinkCancel machineRename machineRemove \
         machineRetry computer computerAnswer computerStop computerForget tools addTool addServer addCommand importServer shareProject removeServer connection nameConnection serverLogin serverLoginCancel serverLogout installMod \
         updateMod connectMod disconnectMod modCall linkTriggerKeys simulator simulatorInput simulatorApp simulatorSettings";
@@ -114,7 +114,7 @@ fn sees() -> Vec<(&'static str, &'static str)> {
         conversations workerStatus limitQuestions toast browser folder file textFound inspection took coming pointedElement projectCommands devServers terminalTabs terminalOpened terminalOutput rewindPreview git gitStale gitFiles gitDone pr prFiles";
     let redact = "hello claude preferences";
     let deny = "absence deviceScope push rootSuggestions setup forges terminals crew agents claudeUpdate agentUpdate claudeAccount accounts appUpdate notes note \
-        noteMatches automata automatonLog automatonEvents triggers teams teamError keys triggerError agentRoles searchResults costs mods modCreated \
+        noteMatches automata automatonLog automatonEvents triggers teams teamError keys memory memoryNote triggerError agentRoles searchResults costs mods modCreated \
         modEnv modStore logs logEntry devices machines machine machineCut places computer computerApps modAnswer tools simulator simulatorDevices simulatorElements simulatorSupport \
         androidSupport simulatorApp simulatorSettings simulatorLog installedApps iosFolders";
     [(send, "send"), (redact, "redact"), (deny, "deny")].into_iter().flat_map(|(list, decision)| list.split_whitespace().map(move |kind| (kind, decision))).collect()

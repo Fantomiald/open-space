@@ -1199,6 +1199,75 @@
    ]
   },
   {
+   "name": "read_memory",
+   "description": "Reads the memory of this project, the notes all the user's agents take and share: their decisions, their preferences, the traps already met. `name` opens one note, `query` finds those that speak of something (a few key words), nothing gives the list. Read the note before you answer or act on what it covers.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "description": "The note's file, as the list names it"
+     },
+     "query": {
+      "type": "string",
+      "description": "A few key words, in the language of the notes"
+     }
+    }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false
+   },
+   "for": [
+    "session"
+   ],
+   "needs": "memory"
+  },
+  {
+   "name": "save_memory",
+   "description": "Writes a note in the memory of this project, which all the user's agents read in their next sessions. For what the user corrects, decides, prefers or asks to remember, and the traps the code does not tell: one fact per note, with the why. Never a key or a password.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "description": "The note's file: a few words in lowercase with - between them"
+     },
+     "title": {
+      "type": "string",
+      "description": "A few words, in the user's language"
+     },
+     "description": {
+      "type": "string",
+      "description": "One line of the list: what it says, so that an agent knows when to open it"
+     },
+     "content": {
+      "type": "string",
+      "description": "The whole note, in Markdown, in the user's language"
+     },
+     "replace": {
+      "type": "boolean",
+      "description": "The note exists, you read it, and this takes its place"
+     }
+    },
+    "required": [
+     "name",
+     "title",
+     "description",
+     "content"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   },
+   "for": [
+    "session"
+   ],
+   "needs": "memory"
+  },
+  {
    "name": "session_messages",
    "description": "Lists what the user asked in a session's conversation, oldest first: seq (what `before` takes in fork_session and rewind_session), when, and the start of the text. From a session, sessionId left out reads your own.",
    "inputSchema": {

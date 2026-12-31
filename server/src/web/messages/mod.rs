@@ -28,6 +28,7 @@ use crate::base::{json, text};
 use crate::devices::push::apns::{parse_activity_token, parse_apns_registration};
 use crate::devices::push::web::parse_push_subscription;
 use crate::files::explorer::files::MAX_SESSION_FILE;
+use crate::sessions::store::shared_memory::{MAX_NOTE as MAX_MEMORY_NOTE, is_note_file};
 use crate::settings::preferences::parse_preferences;
 
 mod fields;
@@ -438,6 +439,12 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
         "deleteMessenger" => M::DeleteMessenger { id: matching(&raw["id"], is_messenger_id)? },
         "saveKey" => M::SaveKey { name: matching(&raw["name"], is_secret_name)?, value: key_value(&raw["value"])?, scope: vault_scope(&raw["scope"])? },
         "replaceKey" => M::ReplaceKey { id: matching(&raw["id"], is_key_id)?, value: key_value(&raw["value"])? },
+        "memory" => M::Memory { project: optional(raw, "project", |project| filled(project, 4096))? },
+        "memoryNote" => M::MemoryNote { project: filled(&raw["project"], 4096)?, name: matching(&raw["name"], is_note_file)? },
+        "saveMemoryNote" => {
+            M::SaveMemoryNote { project: filled(&raw["project"], 4096)?, name: matching(&raw["name"], is_note_file)?, text: trimmed(&raw["text"], MAX_MEMORY_NOTE as usize)? }
+        }
+        "deleteMemoryNote" => M::DeleteMemoryNote { project: filled(&raw["project"], 4096)?, name: matching(&raw["name"], is_note_file)? },
         "deleteKey" => M::DeleteKey { id: matching(&raw["id"], is_key_id)? },
         "forgetTriggerKey" => M::ForgetTriggerKey { id: trigger()?, name: matching(&raw["name"], is_secret_name)? },
         "runTrigger" => M::RunTrigger { id: trigger()?, test: (raw["test"] == true).then_some(true), body: raw["body"].as_str().map(|body| head(body, MAX_HOOK_BODY)) },

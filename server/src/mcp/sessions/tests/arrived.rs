@@ -9,6 +9,7 @@ use shared::types::{ModService, PermissionMode};
 use super::*;
 use crate::mcp::server::MacApps;
 use crate::mcp::server::fake::a_mod;
+use crate::sessions::store::shared_memory::SharedNotes;
 
 /// The calling session `s1`, one it started, another agent's, a freer one and a pipeline's agent.
 fn people(over: Value) -> (Rc<FakeApi>, McpServer) {
@@ -231,4 +232,29 @@ async fn reads_and_acts_through_a_mod_its_service_once_connected_and_what_its_pa
         ]
     );
     refused(&server, &bot(), "read_mod", json!({ "id": "couts" })).await;
+}
+
+#[tokio::test]
+async fn reads_and_takes_notes_only_where_they_are_shared() {
+    let (api, server) = people(json!({}));
+    assert_eq!(refused(&server, &s1(), "read_memory", json!({})).await, (said().unknown_tool)("read_memory"));
+    let folder = tempfile::TempDir::new().unwrap();
+    std::fs::write(folder.path().join("MEMORY.md"), "- [Stop](stop.md)").unwrap();
+    std::fs::write(folder.path().join("stop.md"), "By its PID, never pkill.").unwrap();
+    *api.shared_notes.borrow_mut() = Some(SharedNotes { folder: folder.path().to_owned(), before: folder.path().join("before") });
+    assert_eq!(ok(&server, &s1(), "read_memory", json!({})).await, "- [Stop](stop.md)");
+    assert_eq!(ok(&server, &s1(), "read_memory", json!({ "name": "stop" })).await, "By its PID, never pkill.");
+    assert_eq!(ok(&server, &s1(), "read_memory", json!({ "query": "pkill" })).await, "- [stop](stop.md)\n  By its PID, never pkill.");
+    assert_eq!(ok(&server, &s1(), "read_memory", json!({ "query": "unicorn" })).await, (said().no_note_found)("unicorn"));
+    assert_eq!(refused(&server, &s1(), "read_memory", json!({ "name": "../stop" })).await, (said().no_note)("../stop"));
+    refused(&server, &session_of("child"), "read_memory", json!({})).await;
+    let note = json!({ "name": "release-day", "title": "Release day", "description": "Never on a Friday", "content": "Thursday, since the outage." });
+    assert_eq!(ok(&server, &s1(), "save_memory", note.clone()).await, (said().note_saved)("release-day"));
+    assert!(ok(&server, &s1(), "read_memory", json!({})).await.ends_with("- [Release day](release-day.md): Never on a Friday"));
+    assert!(ok(&server, &s1(), "read_memory", json!({ "name": "release-day" })).await.contains("Thursday, since the outage."));
+    assert_eq!(refused(&server, &s1(), "save_memory", note.clone()).await, (said().note_exists)("release-day"));
+    assert_eq!(refused(&server, &s1(), "save_memory", json!({ "name": "../x" })).await, said().note_name);
+    refused(&server, &session_of("child"), "save_memory", note.clone()).await;
+    api.sessions.borrow_mut().iter_mut().for_each(|session| session.permission_mode = "plan".into());
+    assert_eq!(refused(&server, &s1(), "save_memory", note).await, said().planning);
 }

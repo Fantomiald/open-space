@@ -4219,6 +4219,7 @@ pub struct Settings {
     pub language: &'static str,
     pub dialog: SettingsDialog,
     pub logs: SettingsLogs,
+    pub memory: SettingsMemory,
     pub keys: SettingsKeys,
     pub devices: SettingsDevices,
     pub machines: SettingsMachines,
@@ -4285,6 +4286,21 @@ impl SettingsLogsLevels {
             _ => None,
         }
     }
+}
+
+pub struct SettingsMemory {
+    pub title: &'static str,
+    pub project: &'static str,
+    pub search: &'static str,
+    pub none: &'static str,
+    pub more: fn(f64) -> String,
+    pub by: fn(&str, &str) -> String,
+    pub edit: &'static str,
+    pub save: &'static str,
+    pub remove: &'static str,
+    pub remove_ask: &'static str,
+    pub empty_title: &'static str,
+    pub empty: &'static str,
 }
 
 pub struct SettingsKeys {
@@ -4896,6 +4912,7 @@ impl SettingsPrefsNavGroups {
 pub struct SettingsPrefsSections {
     pub general: &'static str,
     pub sessions: &'static str,
+    pub memory: &'static str,
     pub claude: &'static str,
     pub accounts: &'static str,
     pub folders: &'static str,
@@ -4919,6 +4936,7 @@ impl SettingsPrefsSections {
         match key {
             "general" => Some(self.general),
             "sessions" => Some(self.sessions),
+            "memory" => Some(self.memory),
             "claude" => Some(self.claude),
             "accounts" => Some(self.accounts),
             "folders" => Some(self.folders),
@@ -4960,6 +4978,7 @@ pub struct SettingsPrefsIntros {
     pub git: &'static str,
     pub tags: &'static str,
     pub sessions: &'static str,
+    pub memory: &'static str,
     pub claude: &'static str,
     pub accounts: &'static str,
     pub folders: &'static str,
@@ -4983,6 +5002,7 @@ impl SettingsPrefsIntros {
             "git" => Some(self.git),
             "tags" => Some(self.tags),
             "sessions" => Some(self.sessions),
+            "memory" => Some(self.memory),
             "claude" => Some(self.claude),
             "accounts" => Some(self.accounts),
             "folders" => Some(self.folders),
@@ -5022,6 +5042,7 @@ pub struct SettingsPrefsGroups {
     pub workflows: &'static str,
     pub together: &'static str,
     pub defaults: &'static str,
+    pub sharing: &'static str,
     pub agents: &'static str,
     pub tags: &'static str,
     pub rules: &'static str,
@@ -5072,6 +5093,7 @@ impl SettingsPrefsGroups {
             "workflows" => Some(self.workflows),
             "together" => Some(self.together),
             "defaults" => Some(self.defaults),
+            "sharing" => Some(self.sharing),
             "agents" => Some(self.agents),
             "tags" => Some(self.tags),
             "rules" => Some(self.rules),
@@ -5225,6 +5247,7 @@ pub struct SettingsPrefsRows {
     pub computer_apps: SettingsPrefsRowsComputerApps,
     pub kept_sites: SettingsPrefsRowsKeptSites,
     pub auto_pip: SettingsPrefsRowsAutoPip,
+    pub share_memory: SettingsPrefsRowsShareMemory,
     pub resume_work: SettingsPrefsRowsResumeWork,
     pub keep_checkpoints: SettingsPrefsRowsKeepCheckpoints,
     pub agent_cursor: SettingsPrefsRowsAgentCursor,
@@ -7267,6 +7290,22 @@ pub struct SettingsPrefsRowsAutoPip {
 }
 
 impl SettingsPrefsRowsAutoPip {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "title" => Some(self.title),
+            "hint" => Some(self.hint),
+            _ => None,
+        }
+    }
+}
+
+pub struct SettingsPrefsRowsShareMemory {
+    pub title: &'static str,
+    pub hint: &'static str,
+}
+
+impl SettingsPrefsRowsShareMemory {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {

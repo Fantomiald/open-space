@@ -124,6 +124,48 @@ async fn a_run_named_on_an_agent_works_there() {
     .await;
 }
 
+/// the rules and the notes go from an agent to the others only when the user shares them; Claude Code writes where the others read
+#[tokio::test(start_paused = true)]
+async fn the_agents_share_the_rules_and_the_notes_once_the_user_says_so() {
+    local(async {
+        let world = World::new();
+        world.write("home/.claude/CLAUDE.md", "Speak French.");
+        world.write("home/.codex/AGENTS.md", "Short answers.");
+        let server = world.server();
+        let notes = crate::sessions::store::conversations::project_memory(&server.deps.home.join(".claude/projects"), std::path::Path::new(&world.a()));
+        std::fs::create_dir_all(&notes).unwrap();
+        std::fs::write(notes.join("MEMORY.md"), "- [Stop a program](stop.md)").unwrap();
+        server.agents(&["codex"]);
+        server.init().await;
+        let kept = server.create(json!({ "cwd": world.a(), "text": "go", "provider": "codex" })).await;
+        wait(1).await;
+        assert!(!server.agent_launch(0).system_prompt.contains("Speak French."), "off until the user shares them");
+        assert_eq!(server.manager.shared_notes(&kept.id), None);
+
+        server.deps.share_memory.set(true);
+        let told = server.create(json!({ "cwd": world.a(), "text": "go", "provider": "codex" })).await;
+        wait(1).await;
+        let prompt = server.agent_launch(1).system_prompt;
+        assert!(prompt.contains("Speak French.") && prompt.contains("[Stop a program](stop.md)"), "{prompt}");
+        assert_eq!(server.manager.shared_notes(&told.id).map(|notes| notes.folder), Some(notes.canonicalize().unwrap()));
+        server.create(json!({ "cwd": world.a(), "text": "go" })).await;
+        wait(1).await;
+        let claude = server.last_process().launch.clone();
+        assert!(claude.shared_rules.contains("Short answers.") && !claude.shared_rules.contains("Speak French."), "{}", claude.shared_rules);
+        assert_eq!(claude.memory, None, "it finds its own notes by itself");
+        std::fs::remove_dir_all(&notes).unwrap();
+        server.create(json!({ "cwd": world.a(), "text": "go" })).await;
+        wait(1).await;
+        let own = server.last_process().launch.memory.clone().expect("told where the notes are");
+        assert!(own.is_dir() && own.starts_with(server.deps.config.data_dir.join("memory")), "{}", own.display());
+        assert_eq!(server.manager.shared_notes(&kept.id), None, "launched without them");
+        server.deps.share_memory.set(false);
+        assert_eq!(server.manager.shared_notes(&told.id), None, "taken back at once");
+        server.manager.shutdown().await;
+    })
+    .await;
+}
+
 /// a session another one starts on an agent is strict about its modes until the user moves it, and keeps where it comes from
 #[tokio::test(start_paused = true)]
 async fn a_spawned_session_on_an_agent_is_strict_about_its_modes() {

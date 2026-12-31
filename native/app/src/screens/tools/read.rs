@@ -55,6 +55,11 @@ pub fn account_badge(account: &AccountInfo, size: f32, radius: f32, theme: &Them
     badge.fill(ground).child(icons::sized(icons::provider_icon(api.provider.as_str()), inner).color(ink))
 }
 
+/// The mark of Claude or of another agent, whatever the account.
+pub fn runner_badge(provider: &str, size: f32, radius: f32, theme: &Theme) -> El {
+    if provider == "claude" { account_badge(&AccountInfo::default(), size, radius, theme) } else { agent_badge(provider, size, radius, theme) }
+}
+
 fn agent_badge(cli: &str, size: f32, radius: f32, theme: &Theme) -> El {
     let c = &theme.colors;
     let color = match snowkite_core::rules::providers::base_of(cli).as_str() {

@@ -22,6 +22,7 @@ use crate::base::json::Json;
 use crate::claude::stream::result_card::{ResultRefusal, ResultRequest};
 use crate::sessions::manager::RewindPreview;
 use crate::sessions::session::Hold;
+use crate::sessions::store::shared_memory::SharedNotes;
 use crate::settings::preferences::{default_preferences, parse_preferences};
 use crate::simulators::Error as SimulatorError;
 use crate::simulators::manager::{ElementWhy, Picture};
@@ -115,6 +116,8 @@ pub struct FakeApi {
     /// the sessions offered the simulator tools and use_mac_apps
     pub simulator_offered: RefCell<Vec<String>>,
     pub mac_offered: RefCell<Vec<String>>,
+    /// the notes shared with s1
+    pub shared_notes: RefCell<Option<SharedNotes>>,
     /// what turning the Mac's apps on comes to
     pub mac_apps: RefCell<MacApps>,
     pub simulator: Rc<FakeSimulator>,
@@ -159,6 +162,7 @@ impl Default for FakeApi {
             send_back: Cell::default(),
             simulator_offered: RefCell::default(),
             mac_offered: RefCell::default(),
+            shared_notes: RefCell::default(),
             mac_apps: RefCell::new(MacApps::Unconfirmed),
             simulator: Rc::default(),
         }
@@ -522,6 +526,9 @@ impl OpenSpaceApi for FakeApi {
         self.did(format!("machine {machine} {}", json!(options)));
         let made = session(json!({ "id": "m1_b", "name": "New", "cwd": options.cwd, "permissionMode": options.permission_mode }));
         ready(Ok(made))
+    }
+    fn shared_notes(&self, session_id: &str) -> Option<SharedNotes> {
+        self.shared_notes.borrow().clone().filter(|_| session_id == "s1")
     }
     fn mac_apps_offered(&self, session_id: &str) -> bool {
         self.mac_offered.borrow().iter().any(|id| id == session_id)

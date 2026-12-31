@@ -26,6 +26,19 @@ pub static EN: ServerDictionary = ServerDictionary {
             )
         },
         pull_requests: "When you create a pull request or push to one, link it to your session with the link_pull_request tool of open-space (its address, or its number): Snowkite shows it with its checks and reviews, and watches it. When you are asked to wait for its checks or a review, do not loop waiting: make sure it is watched (watch_pull_request) and end your turn; Snowkite writes to you when its checks finish, a review comes, or it is merged or closed.",
+        shared_rules: |user, files| {
+            let who = if user.is_empty() { "the user" } else { user };
+            format!(
+                "The rules {who} wrote for their other agents (Claude Code, Codex, Gemini): they hold for you too, follow them from your first message. Leave out only what is about a tool you do not have (the skills, subagents, models or hooks of another agent), and never say you used one. \"@path\" in them points at a file, to read if you need it.\n\n{files}"
+            )
+        },
+        shared_notes: |user, folder, index, cut| {
+            let who = if user.is_empty() { "the user" } else { user };
+            format!(
+                "The memory of this project, common to all the agents of {who}: each reads it and writes in it. It holds their decisions, their preferences, the traps already met. Here is the list of the notes, one line each{}. Before you answer or act on something a line covers, first open the note with the read_memory tool of open-space (`name`, the name of the file); if you do not know which, search with `query`. Without that tool, read the file in {folder}. Do it even when the answer looks obvious or the request tiny: that is where a note goes against common practice. Opening a note runs and changes nothing: \"just answer\" or \"do not run anything\" does not excuse you from it. The line is not enough: the rule is in the note. A note says what was true the day it was written: check what may have changed.\n\nWhen {who} corrects you, decides, says a preference or asks you to remember something that will serve in a later session, or when you find a trap the code does not tell, write it with the save_memory tool of open-space, without asking: the other agents only learn it that way. One fact per note, with the why. First look whether a note speaks of it: read it and replace it whole (`replace`) rather than make a second one. Never a key, a password, what the code already says, nor what only serves this conversation. Do not write these files any other way.\n\n<notes>\n{index}\n</notes>",
+                if cut { " (the start: `query` finds the rest)" } else { "" }
+            )
+        },
         run: "You are an automaton's run, started on your own, and these instructions come before those of your message. If what you receive says what you work on (a ticket's key, a PR's title…), first give your session a short name with the rename_session tool of open-space (for instance \"PROJ-1549\"). Last step of every run, always: if your task is done and nothing waits for an answer from the user, call finish_run just before your final answer; your session closes and its conversation stays in Resume. Do not call it if you wait for their go or an answer.",
         tester: PromptTester {
             description: "Tests a flow in a browser of its own, shown live in Snowkite. Launch it with the flow, the address and what should happen. For several flows at once, a browser-tester of a different number per flow.",
@@ -1070,6 +1083,14 @@ pub static EN: ServerDictionary = ServerDictionary {
             not_from_automation: "Not from an automaton's run, a pipeline's agent or a session they started.",
             planning: "In plan mode, nothing changes.",
             no_before: "before is the `seq` of a message (session_messages).",
+            no_note: |name| format!("No note \"{name}\". Search with `query`, or call read_memory with nothing for the list."),
+            no_notes: "No note in this project yet.",
+            note_saved: |name| format!("Note \"{name}\" written: every agent of this project will read it."),
+            note_name: "A note's name: unaccented letters, digits, - and _, 80 at most (for instance stop-programs).",
+            note_empty: "title, description and content are needed.",
+            note_too_long: "Too long: one fact per note.",
+            note_exists: |name| format!("There is a note \"{name}\" already. Read it, then send it whole with `replace`, or choose another name."),
+            no_note_found: |query| format!("No note speaks of \"{query}\"."),
             no_catalog_mod: |id, known| format!("No mod \"{id}\" in the catalogue. The catalogue: {}.", known.join(", ")),
             no_machine: |name, known| {
                 if known.is_empty() {

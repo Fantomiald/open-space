@@ -317,6 +317,9 @@
     "deleteKey": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
+    "deleteMemoryNote": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
     "deleteMessenger": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
@@ -460,6 +463,12 @@
       "0 000000000000000000000000000000000000000000000000"
     ],
     "mcpAction": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "memory": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "memoryNote": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
     "modCall": [
@@ -611,6 +620,9 @@
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
     "saveKey": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "saveMemoryNote": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
     "saveMessenger": [
@@ -949,6 +961,12 @@
     "machines": [
       "-========",
       "-~~~~~~~~"
+    ],
+    "memory": [
+      "--------="
+    ],
+    "memoryNote": [
+      "--------="
     ],
     "modAnswer": [
       "--------="

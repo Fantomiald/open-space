@@ -150,7 +150,7 @@ impl McpServer {
 
     fn offered(&self, caller: &Caller) -> Offered {
         let Caller::Session(id) = caller else { return Offered::default() };
-        Offered { simulator: self.api.simulator_offered(id), mac: self.api.mac_apps_offered(id) }
+        Offered { simulator: self.api.simulator_offered(id), mac: self.api.mac_apps_offered(id), memory: self.api.shared_notes(id).is_some() }
     }
 
     /// The caller's short list when it has one (AgentSpec.short_tool_list): else it is given the whole list.

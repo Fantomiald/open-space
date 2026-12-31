@@ -11,6 +11,7 @@ pub enum SettingsSection {
     General,
     Office,
     Sessions,
+    Memory,
     Claude,
     Browser,
     Tags,
@@ -28,10 +29,11 @@ pub enum SettingsSection {
 }
 
 impl SettingsSection {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::General,
         Self::Office,
         Self::Sessions,
+        Self::Memory,
         Self::Claude,
         Self::Browser,
         Self::Tags,
@@ -54,6 +56,7 @@ impl SettingsSection {
             Self::General => "general",
             Self::Office => "office",
             Self::Sessions => "sessions",
+            Self::Memory => "memory",
             Self::Tags => "tags",
             Self::Git => "git",
             Self::Claude => "claude",
@@ -154,6 +157,7 @@ static ROWS: &[Row] = rows! {
     effort "effort" Sessions Set("effort"), hinted;
     permissions "permissions" Sessions Set("permissionMode"), hinted;
     agent_note "agentNote" Sessions Set("agentNote"), hinted;
+    share_memory "shareMemory" Memory Set("shareMemory"), hinted;
     max_live "maxLive" Sessions Set("maxLive"), hinted;
     resume_work "resumeWork" Sessions Set("resumeWork"), hinted;
     keep_checkpoints "keepCheckpoints" Sessions Set("keepCheckpoints"), hinted;

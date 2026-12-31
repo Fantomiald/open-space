@@ -41,6 +41,7 @@ use crate::mods::ModKind;
 use crate::sessions::manager::RewindPreview;
 use crate::sessions::manager::{Refused, SessionManager, Started};
 use crate::sessions::session::Hold;
+use crate::sessions::store::shared_memory::SharedNotes;
 use crate::settings::agent_roles::roles_for;
 use crate::settings::preferences::parse_preferences;
 use crate::tools::catalog::TOOLS;
@@ -577,6 +578,10 @@ impl OpenSpaceApi for Api {
 
     fn start_on_machine<'a>(&'a self, machine: &'a str, options: SessionOptions) -> ApiFuture<'a, SessionInfo> {
         self.app().machines.start_on(machine, options)
+    }
+
+    fn shared_notes(&self, session_id: &str) -> Option<SharedNotes> {
+        self.app().sessions.manager.shared_notes(session_id)
     }
 
     fn mac_apps_offered(&self, session_id: &str) -> bool {
