@@ -181,7 +181,7 @@ impl Draw<'_> {
         let name = text(line.name.to_owned()).font(TITLE).color(c.text).truncate().shrink().min_w(0.0);
         let place = text(line.speaker().unwrap_or_else(|| folder_name(&line.session.cwd)).to_owned()).font(sizes::SMALL).color(c.text_muted).truncate().max_w(140.0);
         let opens = icon_button("notch-open", t().common.notch.open, icons::external_link()).on_press(move |app: &mut Snowkite, tx: &mut Tx| open(app, &id, tx));
-        let words = row().grow(1.0).min_w(0.0).gap(8.0).items_center().child(name).child(place);
+        let words = row().grow(1.0).min_w(0.0).gap(8.0).items_baseline().child(name).child(place);
         row().w_full().h(28.0).gap(8.0).items_center().children(back.then(|| self.back())).child(words).child(el().mr(-6.0).shrink_by(0.0).child(opens.build(self.theme)))
     }
 
@@ -214,7 +214,11 @@ impl Draw<'_> {
         let words = col().grow(1.0).min_w(0.0).child(self.name(line)).child(text(said.clone()).font(sizes::SMALL).color(ink).truncate().w_full());
         let body = row().key(format!("notch-row-{id}")).w_full().px(8.0).py(7.0).gap(12.0).items_center().radius(sizes::RADIUS_MD).cursor(Cursor::Pointer).hover_fill(c.tint_2);
         let body = body.child(mark).child(words).child(since);
-        let press = move |app: &mut Snowkite, tx: &mut Tx| show(app, View::Talk(id.clone()), tx);
+        let there = line.opens_snowkite().then(|| line.session.id.clone());
+        let press = move |app: &mut Snowkite, tx: &mut Tx| match &there {
+            Some(session) => open(app, session, tx),
+            None => show(app, View::Talk(id.clone()), tx),
+        };
         headless::Button::new(ring(body, self.theme)).label(format!("{}, {said}", line.name)).on_press(press).build()
     }
 
@@ -264,7 +268,7 @@ impl Draw<'_> {
     }
 
     fn ask(&self, line: &Line) -> El {
-        col().key(format!("notch-ask-{}", line.session.id)).w_full().child(self.head(line, false)).children(self.need(line, true))
+        col().key(format!("notch-ask-{}", line.session.id)).w_full().child(self.head(line, true)).children(self.need(line, true))
     }
 
     /// What it waits for. `own`: with a field for an answer in one's own words, which a conversation has already.

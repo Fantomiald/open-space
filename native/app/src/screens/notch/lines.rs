@@ -81,6 +81,11 @@ impl Line<'_> {
         if self.agents.is_empty() { vec![self.session] } else { self.agents.iter().filter_map(|agent| agent.session).collect() }
     }
 
+    /// What it waits for is given in Snowkite alone.
+    pub fn opens_snowkite(&self) -> bool {
+        matches!(self.need, Some(Need::There(_)))
+    }
+
     pub fn asks(&self) -> bool {
         self.rank() == 0
     }

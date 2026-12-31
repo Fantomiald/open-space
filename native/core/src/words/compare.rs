@@ -21,7 +21,7 @@ fn strings(json: &Value) -> Vec<String> {
     json.as_array().expect("a list").iter().map(|item| string(item).to_owned()).collect()
 }
 
-pub static KEYS: [&str; 5296] = [
+pub static KEYS: [&str; 5294] = [
     "common.stack.resizeColumns",
     "common.stack.resizeRows",
     "common.stack.resizeTitle",
@@ -1651,8 +1651,6 @@ pub static KEYS: [&str; 5296] = [
     "composer.composer.tryAgainTitle",
     "composer.composer.sendNowTitle",
     "composer.composer.sendNow",
-    "composer.composer.cutAndSend",
-    "composer.composer.sendAlong",
     "composer.composer.sendAlongTitle",
     "composer.composer.queueTitle",
     "composer.composer.send",
@@ -6989,8 +6987,6 @@ fn composer(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "composer.composer.tryAgainTitle" => json!(words.composer.composer.try_again_title),
         "composer.composer.sendNowTitle" => json!(words.composer.composer.send_now_title),
         "composer.composer.sendNow" => json!(words.composer.composer.send_now),
-        "composer.composer.cutAndSend" => Value::from((words.composer.composer.cut_and_send)(string(&args[0]))),
-        "composer.composer.sendAlong" => json!(words.composer.composer.send_along),
         "composer.composer.sendAlongTitle" => json!(words.composer.composer.send_along_title),
         "composer.composer.queueTitle" => Value::from((words.composer.composer.queue_title)(string(&args[0]))),
         "composer.composer.send" => json!(words.composer.composer.send),

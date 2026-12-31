@@ -471,7 +471,8 @@ fn news(app: &mut Snowkite, tx: &mut Tx) {
     }
     app.notch.view = if let Some(request) = request {
         hold(app, &request, GUARD);
-        View::Ask(line)
+        // a card that only sends to Snowkite says no more than its line
+        if self::line(app, &line).is_some_and(|line| line.opens_snowkite()) { View::List } else { View::Ask(line) }
     } else {
         View::Talk(line)
     };
@@ -554,12 +555,12 @@ fn close(app: &mut Snowkite, tx: &mut Tx) {
     tx.blur();
 }
 
-/// The next one that waits, or nothing more.
+/// The others while some wait, or nothing more.
 fn next(app: &mut Snowkite, tx: &mut Tx) {
-    let waits = lines(app).into_iter().find(|line| line.need.is_some()).map(|line| line.id.to_owned());
-    match waits {
-        Some(id) if app.notch.hovered => show(app, View::Ask(id), tx),
-        _ => close(app, tx),
+    if app.notch.hovered && lines(app).iter().any(Line::asks) {
+        show(app, View::List, tx);
+    } else {
+        close(app, tx);
     }
 }
 
@@ -575,8 +576,7 @@ fn pointed(app: &mut Snowkite, over: bool, tx: &mut Tx) {
     app.notch.folds_at = None;
     app.notch.looked_at = true;
     if !app.notch.is_open() {
-        let waits = lines(app).into_iter().find(|line| line.need.is_some()).map(|line| line.id.to_owned());
-        show(app, waits.map_or(View::List, View::Ask), tx);
+        show(app, View::List, tx);
     }
 }
 

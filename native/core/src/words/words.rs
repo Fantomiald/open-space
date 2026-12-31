@@ -3800,8 +3800,6 @@ pub struct ComposerComposer {
     pub try_again_title: &'static str,
     pub send_now_title: &'static str,
     pub send_now: &'static str,
-    pub cut_and_send: fn(&str) -> String,
-    pub send_along: &'static str,
     pub send_along_title: &'static str,
     pub queue_title: fn(&str) -> String,
     pub send: &'static str,

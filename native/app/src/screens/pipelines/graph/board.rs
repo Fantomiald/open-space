@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use rune::{Drag, Path, Phase, Tx};
+use rune::{Color, Drag, LiveShape, Path, Phase, Tx};
 use rune_kit::headless::node_graph::{
     ChangePhase, EdgeStroke, GraphEdge, GraphEdgeId, GraphNode, GraphNodeId, NodeGraphChange, NodeGraphPhase, NodeGraphState, PortEndpoint, PortSide, PortSpec, ViewportSnapshot,
 };
@@ -22,6 +22,10 @@ use crate::kit::Typing;
 use crate::theme::Colors;
 
 pub const GRID: f32 = 20.0;
+/// No dot of the ground this near a card: one on its corner made it look square.
+pub const CLEAR: f32 = 7.0;
+/// Dots closer than this on the screen are one in two.
+const TIGHT: f32 = 10.0;
 /// How near a card's input dot a link dropped beside it still takes it.
 const REACH: f32 = 28.0;
 /// Less than this is a click.
@@ -99,6 +103,8 @@ pub struct Board {
     /// a run always in a column
     pub upright: bool,
     pub canvas: NodeGraphState,
+    /// the dots of the ground, which follow the camera without a new view
+    pub ground_dots: LiveShape,
     /// the pane on the window
     pub rect: Option<[f32; 4]>,
     pub window: Option<String>,
@@ -398,6 +404,25 @@ impl Board {
     fn camera(&self) -> [f32; 3] {
         let [x, y] = self.canvas.world_to_screen([0.0, 0.0]);
         [x, y, self.canvas.scale()]
+    }
+
+    /// Where the dots of the ground are on the pane.
+    pub fn dots(&self) -> Vec<[f32; 2]> {
+        let Some([width, height]) = self.size() else { return vec![] };
+        let [left, top, zoom] = self.camera();
+        let mut step = GRID;
+        while step * zoom < TIGHT {
+            step *= 2.0;
+        }
+        let cards: Vec<[f32; 4]> = self.canvas.nodes().iter().map(|node| [node.position[0], node.position[1], node.size[0], node.size[1]]).collect();
+        let along = |origin: f32, room: f32| ((-origin / zoom / step).ceil() as i32..=((room - origin) / zoom / step).floor() as i32).map(move |at| at as f32 * step);
+        let near = |x: f32, y: f32| cards.iter().any(|[left, top, width, height]| x > left - CLEAR && x < left + width + CLEAR && y > top - CLEAR && y < top + height + CLEAR);
+        along(top, height).flat_map(|y| along(left, width).map(move |x| [x, y])).filter(|[x, y]| !near(*x, *y)).map(|[x, y]| [left + x * zoom, top + y * zoom]).collect()
+    }
+
+    pub fn sync_dots(&self, ink: Color) {
+        let size = (1.5 * self.canvas.scale().sqrt()).clamp(1.25, 2.5);
+        self.ground_dots.update(|shape| self.dots().into_iter().fold(shape, |shape, [x, y]| shape.rounded_rect([x - size / 2.0, y - size / 2.0, size, size], size / 2.0, ink)));
     }
 
     /// Links two steps, or keeps why not. The pipeline with the link.

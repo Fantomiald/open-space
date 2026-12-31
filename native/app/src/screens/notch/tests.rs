@@ -301,6 +301,23 @@ fn it_opens_under_the_pointer_and_closes_once_left() {
 }
 
 #[test]
+fn under_the_pointer_it_is_always_the_list_and_a_line_leads_to_its_answer() {
+    let secret = asks("b", &json!({ "secrets": ["STRIPE_KEY"] }));
+    let mut desk = Desk::new(&[asks("a", &json!({})), secret]);
+    desk.window.rt.update(|app, tx| pointed(app, true, tx));
+    desk.ready();
+    assert_eq!(desk.notch().view, View::List);
+    assert!(desk.has("notch-row-a") && desk.has("notch-row-b"));
+    desk.press("notch-row-a");
+    assert!(desk.has("notch-allow"));
+    desk.press("notch-back");
+    assert_eq!(desk.notch().view, View::List);
+    // nothing to give from here: straight to Snowkite
+    desk.press("notch-row-b");
+    assert_eq!((&desk.notch().view, desk.window.opened()), (&View::Closed, Some("b")));
+}
+
+#[test]
 fn it_is_as_large_as_the_settings_say() {
     let all: Vec<Value> = (0..40).map(|at| session(&format!("s{at}"), "work", &json!({}))).collect();
     let mut sizes = vec![];

@@ -73,8 +73,6 @@ export const composer: Dictionary['composer'] = {
     tryAgainTitle: 'Resumes and sends the queue without waiting for the limit to reset',
     sendNowTitle: 'Interrupts the current turn, then sends the queue',
     sendNow: 'Stop and send',
-    cutAndSend: (keys: string) => `Stop the current turn ${keys}`,
-    sendAlong: 'Send without stopping',
     sendAlongTitle: 'The agent reads it at its next step',
     queueTitle: (agent: string) => `The message goes when ${agent} is done`,
     send: 'Send',
