@@ -4667,32 +4667,28 @@ pub static FR: Dictionary = Dictionary {
             close: "Fermer",
             reopen: "Voir les nouveautés",
             releases: ShowcaseWhatsNewReleases {
-                _3_2: ShowcaseWhatsNewReleases32 {
-                    title: "Snowkite à ton goût",
-                    items: ShowcaseWhatsNewReleases32Items {
-                        look: ShowcaseWhatsNewReleases32ItemsLook {
-                            title: "Un fond d’écran derrière l’app",
-                            text: "Mets une image derrière tes sessions: une des cinq fournies, ou la tienne. Le texte reste lisible, et un thème VS Code s’importe en un clic.",
+                _3_3: ShowcaseWhatsNewReleases33 {
+                    title: "Un nouveau design",
+                    items: ShowcaseWhatsNewReleases33Items {
+                        today: ShowcaseWhatsNewReleases33ItemsToday {
+                            title: "Ta journée en un coup d’œil",
+                            text: "Toutes les pages parlent la même langue, et une nouvelle page d’accueil dit ce qui t’attend, ce qui tourne et ce qui est fini. Le logo en haut à gauche l’ouvre.",
                         },
-                        banner: ShowcaseWhatsNewReleases32ItemsBanner {
-                            title: "Ta propre bannière",
-                            text: "Dis ce que tu veux y voir, un agent la fabrique. Elle se change ensuite d’une phrase.",
+                        tabs: ShowcaseWhatsNewReleases33ItemsTabs {
+                            title: "Tes onglets sur une seule barre",
+                            text: "Les onglets, les tags, la pull request, Git et les outils tiennent sur une ligne.",
                         },
-                        place: ShowcaseWhatsNewReleases32ItemsPlace {
-                            title: "Sur tes fichiers, ou à part",
-                            text: "Un bouton dit où travaille la session. Une copie à part part d’une branche, d’une pull request ou d’une issue.",
+                        sections: ShowcaseWhatsNewReleases33ItemsSections {
+                            title: "Des sections pour tes pipelines",
+                            text: "Range tes pipelines et tes automates comme tes sessions: un clic droit, ou glisse-les.",
                         },
-                        steer: ShowcaseWhatsNewReleases32ItemsSteer {
-                            title: "Parle à Claude sans l’arrêter",
-                            text: "Il lit ton message à sa prochaine étape et continue. Quand tu refuses une demande, dis-lui pourquoi.",
+                        lighter: ShowcaseWhatsNewReleases33ItemsLighter {
+                            title: "Des runs qui démarrent plus légers",
+                            text: "Un pipeline ou un automate peut partir sans les outils de Claude Code dont il n’a pas besoin.",
                         },
-                        resume: ShowcaseWhatsNewReleases32ItemsResume {
-                            title: "Reprends ce que tu as lancé ailleurs",
-                            text: "Les conversations de Claude Code et de Codex commencées dans un terminal s’ouvrent ici, depuis tous tes dossiers.",
-                        },
-                        accounts: ShowcaseWhatsNewReleases32ItemsAccounts {
-                            title: "Plusieurs comptes par agent",
-                            text: "Codex, Kimi, Grok, Gemini et Copilot en ont plusieurs, comme Claude.",
+                        mods: ShowcaseWhatsNewReleases33ItemsMods {
+                            title: "Des mods prêts tout de suite",
+                            text: "GitHub, GitLab, Jira, Linear, Sentry et Coûts s’ouvrent sur leurs dernières données, puis se mettent à jour.",
                         },
                     },
                 },

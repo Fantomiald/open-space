@@ -4,7 +4,7 @@ import { readPreference, writePreference } from '../lib/preferences.ts';
 import { dashboardsShown } from '../state/dashboards-shown.ts';
 import { useSessions } from '../state/sessions.ts';
 import { captureOf, type MinorNotes, parseChangelog, releaseToShow, type Release } from '../state/whats-new.ts';
-import { AgentIcon, BackIcon, BranchIcon, ChevronRightIcon, CloseIcon, ExternalLinkIcon, HistoryIcon, ImageIcon, MessageIcon, PaletteIcon } from './Icons.tsx';
+import { BackIcon, ChevronRightIcon, CloseIcon, ExternalLinkIcon, ModsIcon, PaletteIcon, PeakIcon, ColumnsIcon, PipelineIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { REPOSITORY } from './SettingsDialog.tsx';
 
@@ -16,14 +16,13 @@ type Action = 'automata' | 'tools' | 'mods' | 'settings' | 'dashboards' | 'keys'
 interface Item { id: string; icon: ComponentType; action?: Action }
 
 const LOOKS: Record<Release, { items: readonly Item[] }> = {
-  '3.2': {
+  '3.3': {
     items: [
-      { id: 'look', icon: PaletteIcon, action: 'look' },
-      { id: 'banner', icon: ImageIcon },
-      { id: 'place', icon: BranchIcon },
-      { id: 'steer', icon: MessageIcon },
-      { id: 'resume', icon: HistoryIcon },
-      { id: 'accounts', icon: AgentIcon, action: 'accounts' },
+      { id: 'today', icon: PaletteIcon },
+      { id: 'tabs', icon: ColumnsIcon, action: 'sessionTabs' },
+      { id: 'sections', icon: PipelineIcon, action: 'pipelines' },
+      { id: 'lighter', icon: PeakIcon },
+      { id: 'mods', icon: ModsIcon, action: 'mods' },
     ],
   },
 };
