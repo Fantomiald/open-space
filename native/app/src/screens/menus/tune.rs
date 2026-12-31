@@ -17,7 +17,7 @@ use snowkite_core::words::t;
 
 use super::Open;
 use crate::icons::fibre::fibre;
-use crate::icons::marks::{Badge, agent_badge};
+use crate::icons::marks::{Badge, agent_badge, agent_logo};
 use crate::kit::frames::line;
 use crate::kit::over::{menu_check, menu_row, menu_title, over, surface};
 use crate::kit::shown::{kbd, meter};
@@ -323,46 +323,61 @@ fn turning(theme: &Theme, radius: f32) -> El {
     fibre(&rainbow(&theme.colors), 1.5, radius, 3.6)
 }
 
+fn account_color(account: &AccountInfo, c: &Colors) -> Color {
+    if let Some(api) = &account.api {
+        return match api.provider {
+            ApiProvider::Deepseek => c.working,
+            ApiProvider::Bedrock => c.permission,
+            ApiProvider::Openrouter => c.text,
+            _ => c.text_secondary,
+        };
+    }
+    match account.color {
+        Some(AccountColor::Green) => c.account_green,
+        Some(AccountColor::Violet) => c.account_violet,
+        Some(AccountColor::Pink) => c.account_pink,
+        Some(AccountColor::Teal) => c.account_teal,
+        Some(AccountColor::Sand) => c.account_sand,
+        _ => c.account_orange,
+    }
+}
+
+fn account_logo(account: &AccountInfo, size: f32, c: &Colors) -> El {
+    let logo = match &account.api {
+        Some(api) => icons::sized(icons::provider_icon(api.provider.as_str()), size).a11y_hidden(),
+        None => agent_logo("claude", size),
+    };
+    logo.color(account_color(account, c))
+}
+
 /// The mark of an account: Claude's in the colour chosen for it, or that of the maker of its key.
 fn account_badge(account: &AccountInfo, size: f32, c: &Colors) -> El {
-    let Some(api) = &account.api else {
-        let color = match account.color {
-            Some(AccountColor::Green) => c.account_green,
-            Some(AccountColor::Violet) => c.account_violet,
-            Some(AccountColor::Pink) => c.account_pink,
-            Some(AccountColor::Teal) => c.account_teal,
-            Some(AccountColor::Sand) => c.account_sand,
-            _ => c.account_orange,
-        };
-        return agent_badge("claude", size, Badge::Here(color));
-    };
-    let color = match api.provider {
-        ApiProvider::Deepseek => c.working,
-        ApiProvider::Bedrock => c.permission,
-        ApiProvider::Openrouter => c.text,
-        _ => c.text_secondary,
-    };
-    let mark = icons::sized(icons::provider_icon(api.provider.as_str()), (size * 0.62).round()).color(color);
-    el().size(size, size).center().radius(size / 2.0).fill(c.tint_2).child(mark).a11y_hidden()
+    if account.api.is_none() {
+        return agent_badge("claude", size, Badge::Here(account_color(account, c)));
+    }
+    el().size(size, size).center().radius(size / 2.0).fill(c.tint_2).child(account_logo(account, (size * 0.62).round(), c)).a11y_hidden()
+}
+
+fn cli_color(cli: &str, c: &Colors) -> Color {
+    match snowkite_core::rules::providers::base_of(cli).as_str() {
+        "codex" => c.codex,
+        "gemini" => c.gemini,
+        "kimi" => c.kimi,
+        "opencode" => c.opencode,
+        _ => c.custom_agent,
+    }
 }
 
 pub fn cli_badge(cli: &str, missing: bool, size: f32, c: &Colors) -> El {
-    let look = match snowkite_core::rules::providers::base_of(cli).as_str() {
-        _ if missing => Badge::Missing { edge: c.line, text: c.text_muted },
-        "codex" => Badge::Here(c.codex),
-        "gemini" => Badge::Here(c.gemini),
-        "kimi" => Badge::Here(c.kimi),
-        "opencode" => Badge::Here(c.opencode),
-        _ => Badge::Here(c.custom_agent),
-    };
+    let look = if missing { Badge::Missing { edge: c.line, text: c.text_muted } } else { Badge::Here(cli_color(cli, c)) };
     agent_badge(cli, size, look)
 }
 
 fn chip(tuning: &Tuning, read: &Read, open: bool, theme: &Theme) -> El {
     let c = &theme.colors;
-    let badge = match (&read.agent, read.account_shown()) {
-        (Some(cli), _) => Some(cli_badge(cli, false, 16.0, c)),
-        (None, Some(account)) => Some(account_badge(account, 16.0, c)),
+    let logo = match (&read.agent, read.account_shown()) {
+        (Some(cli), _) => Some(agent_logo(cli, sizes::ICON_SM).color(cli_color(cli, c))),
+        (None, Some(account)) => Some(account_logo(account, sizes::ICON_SM, c)),
         _ => None,
     };
     let mut body = row().h(sizes::HEIGHT).items_center().justify_center().gap(6.0).radius(sizes::RADIUS_MD).hover_fill(c.field).cursor(Cursor::Pointer).hover_group();
@@ -371,7 +386,7 @@ fn chip(tuning: &Tuning, read: &Read, open: bool, theme: &Theme) -> El {
     }
     let lit = |icon: El, color| icons::sized(icon, sizes::ICON_SM).color(color);
     body = if tuning.compact {
-        body.w(sizes::HEIGHT).child(badge.unwrap_or_else(|| lit(icons::tune(), c.text_secondary)))
+        body.w(sizes::HEIGHT).child(logo.unwrap_or_else(|| lit(icons::tune(), c.text_secondary)))
     } else {
         let part = |words: String, color| text(words).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM)).color(color).a11y_hidden();
         let who = tuning.who();
@@ -392,7 +407,7 @@ fn chip(tuning: &Tuning, read: &Read, open: bool, theme: &Theme) -> El {
             .shrink()
             .min_w(0.0)
             .max_w_full()
-            .children(badge)
+            .children(logo)
             .children(ultracode.then(|| lit(icons::ultracode(), c.permission)))
             .children(fast.then(|| lit(icons::fast(), c.working)))
             .child(said)
