@@ -17,7 +17,7 @@ use snowkite_core::words::t;
 
 use super::list::{At, End, Plan};
 use super::{Spot, back, card, entries, files, list, session, speaker};
-use crate::kit::{digits, icon_button, ring};
+use crate::kit::{digits, dot, icon_button, ring};
 use crate::screens::branches::{self, Branches};
 use crate::screens::conversation::message::{self, Message, Source};
 use crate::screens::conversation::{blocks, result};
@@ -458,8 +458,8 @@ fn small_icon(icon: El) -> El {
 }
 
 /// What failed, in its pill.
-fn failed_pill(said: El, dot: bool, c: &Colors) -> El {
-    let dot = dot.then(|| el().size(5.0, 5.0).radius(2.5).fill(c.error));
+fn failed_pill(said: El, dotted: bool, c: &Colors) -> El {
+    let dot = dotted.then(|| dot(c.error));
     let said = said.font(TextStyle::new(sizes::TEXT_2XS, sizes::MEDIUM).lh(sizes::TEXT_2XS * 1.4)).color(c.error);
     row().h(18.0).px(6.0).gap(sizes::SPACE_1).items_center().radius(sizes::RADIUS_SM).fill(c.error.alpha(0.12)).children(dot).child(said)
 }
@@ -581,7 +581,7 @@ fn fold(pen: &Pen, key: &str, item: u64, at: usize, preview: Option<usize>, pros
         .radius(sizes::RADIUS_SM)
         .hover_group()
         .on_press(toggle(pen.spot, item, line))
-        .child(icons::sized(if open { icons::chevron_down() } else { icons::chevron_right() }, 10.0).color(c.text_muted).group_color(c.text))
+        .child(icons::sized(if open { icons::chevron_down() } else { icons::chevron_right() }, sizes::ICON_XS).color(c.text_muted).group_color(c.text))
         .children(pen.words(at).map(quiet))
         .children(preview.and_then(|at| pen.words(at)).map(|words| quiet(words).opacity(0.8).truncate().shrink().min_w(0.0).pl(sizes::SPACE_1)));
     let inside = open.then(|| col().w_full().ml(2.0).pl(sizes::SPACE_4).pr(2.0).border_sides([0.0, 0.0, 0.0, 1.0], c.border).child(pen.prose(prose, false)));
@@ -595,7 +595,7 @@ fn is_terminal(app: &Snowkite) -> bool {
 /// The dot a line starts with in the terminal look, beside what it is of.
 fn dotted(app: &Snowkite, inside: El, room: f32) -> El {
     let c = &app.look.theme.colors;
-    let dot = row().w(room).h(app.look.choice().thread_text().line_height).pl(5.0).items_center().child(el().size(6.0, 6.0).radius(3.0).fill(c.text));
+    let dot = row().w(room).h(app.look.choice().thread_text().line_height).pl(5.0).items_center().child(dot(c.text));
     row().w_full().min_w(0.0).items_start().child(dot).child(inside.grow(1.0).min_w(0.0))
 }
 

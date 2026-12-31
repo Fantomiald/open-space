@@ -102,7 +102,7 @@ pub fn own_logo(page: &Page, one: &ShownTool) -> (El, Option<El>) {
     let said = &words().panel.logo;
     let name = one.server_name().to_owned();
     let veil = row().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).center().radius(sizes::RADIUS_LG).fill(Color::BLACK.alpha(0.6));
-    let veil = veil.child(icons::sized(icons::pencil(), 18.0).color(Color::WHITE)).a11y_hidden();
+    let veil = veil.child(icons::sized(icons::pencil(), sizes::ICON_LG).color(Color::WHITE)).a11y_hidden();
     let veil = veil.group_opacity(0.0, 1.0).group_focus_within("logo-change").group_motion(sizes::ease(0.14), sizes::ease(0.14));
     let change = row().key("logo-change").radius(sizes::RADIUS_LG).cursor(Cursor::Pointer).child(shown).child(veil);
     let own = name.clone();
@@ -110,7 +110,7 @@ pub fn own_logo(page: &Page, one: &ShownTool) -> (El, Option<El>) {
     let reset = page.mark(one).is_some().then(|| {
         let edge = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: c.tint_4, inset: false };
         let cross = row().key("logo-reset").size(20.0, 20.0).center().radius(10.0).fill(c.panel_raised).box_shadow(edge).cursor(Cursor::Pointer).help(said.reset);
-        let cross = cross.child(icons::sized(icons::close(), 11.0).color(c.text));
+        let cross = cross.child(icons::sized(icons::close(), sizes::ICON_XS).color(c.text));
         let cross = cross.group_opacity(0.0, 1.0).group_focus_within("own-logo").group_motion(sizes::ease(0.14), sizes::ease(0.14));
         let cross = headless::Button::new(ring(cross, page.theme)).label(said.reset).on_press(move |app: &mut Snowkite, tx: &mut Tx| set(app, &name, None, tx)).build();
         row().pin(None, Some(-6.0), Some(-6.0), None).child(cross)

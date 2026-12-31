@@ -15,7 +15,7 @@ fn a_dialog(desk: &Desk, _: &mut Cx<Desk>) -> El {
         let no = Button::new("no", "Non").on_press(|desk: &mut Desk| desk.open = false).build(t);
         layer.push(
             Dialog::new("sure", "Supprimer la session ?")
-                .child(Field::new("why", "Pourquoi", &desk.name).tall().on_edit(|desk: &mut Desk| &mut desk.name).build(t))
+                .child(Field::new("why", "Pourquoi", &desk.name).on_edit(|desk: &mut Desk| &mut desk.name).build(t))
                 .actions([yes, if desk.on { no.autofocus() } else { no }])
                 .locked(desk.busy)
                 .on_close(|desk: &mut Desk, _| desk.open = false)
@@ -84,7 +84,7 @@ fn a_dialog_closes_by_its_cross_and_by_a_click_outside_but_not_inside() {
     bench.click_at(x + 20.0, y + h - 5.0);
     assert!(bench.rt.state.open);
     let [cross, top, side, _] = bench.element("sure-close").rect;
-    assert_eq!((cross + side, top), (x + w - 12.0, y + 12.0), "at the top right");
+    assert_eq!((cross + side, top), (x + w - 12.0, y + (crate::kit::over::HEAD - 28.0) / 2.0), "at the top right");
     bench.click("sure-close");
     assert!(!bench.rt.state.open);
     bench.click("ask");

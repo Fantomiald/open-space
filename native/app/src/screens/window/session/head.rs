@@ -31,11 +31,15 @@ use crate::{Place, Snowkite, icons};
 
 /// The name of a session in its head, smaller than a page's title.
 const NAME: TextStyle = TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD).lh(21.0);
-/// In a head this narrow the tags are not shown, and what is quick to know goes under the name.
+/// In a head this narrow the tags are not shown.
 const NARROW: f32 = 512.0;
-/// In one narrower still the agents and Git go there too, when both are there; and in the narrowest, either of them.
+/// In tabs, what is said of the session has a line of its own up to this width, and its tags are not beside the tabs up to
+/// the second one.
+const TWO_LINES: f32 = 640.0;
+const TABS_ALONE: f32 = 900.0;
+const TAGS: f32 = 240.0;
+/// In one narrower than this, Git is with the other tools once something else is beside the name: a head is one line.
 const CROWDED: f32 = 400.0;
-const CROWDED_BY_ONE: f32 = 352.0;
 
 pub(super) fn head(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
     let (id, theme) = (shown.id, &app.look.theme);
@@ -44,10 +48,12 @@ pub(super) fn head(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
     let mut layer = vec![];
     let line = chips::line(app, shown, cx, &mut layer);
     let in_tabs = app.state.desk.tabbed() && !shown.detached;
-    let mut under = false;
+    let width = shown.window.width;
+    let narrow = width <= NARROW;
+    let one_line = in_tabs && width > TWO_LINES;
 
-    let mut first = row()
-        .w_full()
+    let mut first = if one_line { row().shrink().min_w(0.0) } else { row().w_full() }
+        .key("head-first")
         .h(sizes::HEIGHT)
         .gap(sizes::SPACE_2)
         .items_center()
@@ -56,53 +62,42 @@ pub(super) fn head(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
     first = first.children(machine_badge(&format!("machine-{id}"), shown.session, &app.state.store, false, theme, |machine| {
         last_there(machine, cx.unix_ms(), app.state.store.preferences().and_then(|preferences| preferences.time_format.as_ref()))
     }));
-    let width = shown.window.width;
-    let narrow = width <= NARROW;
-    let git = tools::git(app, id, tools::Looks::default()).is_some();
-    let buttons = usize::from(!shown.agents.is_empty() && shown.run.is_none()) + usize::from(git);
-    // under the name: less high, the icon of Git back
-    let low = width <= CROWDED && buttons == 2 || width <= CROWDED_BY_ONE && buttons > 0;
-    let two = low || narrow && line.is_some();
-    let looks = tools::Looks { tight: narrow, under: low };
-    let agents = if shown.run.is_none() { tools::agents(app, shown, looks, &mut layer) } else { None };
-    let status = row().items_center().gap(if narrow { 0.0 } else { 2.0 }).children(agents).children(tools::git(app, id, looks));
-    if narrow && !in_tabs {
+    let git = if git_is_a_tool(app, shown) { None } else { tools::git(app, id, narrow) };
+    let agents = if shown.run.is_none() { tools::agents(app, shown, narrow, &mut layer) } else { None };
+    let quick = agents.is_some() || git.is_some();
+    let status = row().key("head-status").items_center().gap(if narrow { 0.0 } else { 2.0 }).children(agents).children(git);
+    if one_line {
+        // the tabs come first: the tags are beside them only where there is room for both
+        first = first.children((width > TABS_ALONE).then(|| row().shrink().min_w(0.0).max_w(TAGS).clip_x().child(rail::session_tags(app, id, cx))));
+    } else if narrow && !in_tabs {
         // no room for the tags
         first = first.child(row().grow(1.0));
     } else {
-        first = first.child(row().grow(1.0).min_w(0.0).child(rail::session_tags(app, id, cx)));
+        first = first.child(row().grow(1.0).min_w(0.0).clip_x().child(rail::session_tags(app, id, cx)));
     }
     let mut rows = col().w_full().px(sizes::SPACE_3 + 2.0);
     if in_tabs {
-        // what a session says of itself goes under the bar, only when it says something
         let session = shown.session;
-        let tagged = session.tags.as_ref().is_some_and(|tags| !tags.is_empty()) || session.suggested_tag.is_some();
-        let said = shown.several && buttons > 0 || tagged || session.untrusted || session.machine.is_some() || line.is_some();
         let named = shown.window.rename.as_ref().map(|edit| row().grow(1.0).child(row().w(320.0).max_w_full().child(name_field(id, edit).build(theme))));
         let bar = row().w_full().h(tabs::HEIGHT).gap(sizes::SPACE_2).items_center().child(named.unwrap_or_else(|| tabs::bar(app, id, false, cx)));
-        let (beside, quick) = if shown.several { (None, Some(status)) } else { (Some(status), None) };
         // the tab shown says its name to who sees it
         let heading = el().absolute(0.0, 0.0).size(1.0, 1.0).role("heading").label(display_name(&session.name, session.title.as_deref()));
-        rows = col().w_full().pl(8.0).pr(4.0).child(heading).child(bar.children(beside).child(controls(app, shown)));
-        under = said;
-        if said {
-            let first = first.mt(4.0).pl(4.0).pr(6.0).children(line.map(|line| line.shrink())).children(quick);
-            rows = rows.child(first);
+        rows = rows.child(heading);
+        if one_line {
+            rows = rows.child(bar.child(first).children(line).child(status).child(controls(app, shown).key("head-controls")));
+        } else {
+            // what a session says of itself goes under the bar, only when it says something
+            let tagged = session.tags.as_ref().is_some_and(|tags| !tags.is_empty()) || session.suggested_tag.is_some();
+            let said = shown.several && quick || tagged || session.untrusted || session.machine.is_some() || line.is_some();
+            let (beside, quick) = if shown.several { (None, Some(status)) } else { (Some(status), None) };
+            rows = rows.child(bar.children(beside).child(controls(app, shown).key("head-controls")));
+            rows = rows.children(said.then(|| first.mt(4.0).children(line.map(|line| line.shrink())).children(quick)));
         }
-    } else if two {
-        let second = row().w_full().h(sizes::HEIGHT).pl(20.0).gap(sizes::SPACE_1 + 2.0).items_center().children(line.map(|line| line.shrink())).child(status);
-        rows = rows.child(first.child(controls(app, shown))).child(second);
     } else {
-        rows = rows.child(first.children(line).child(status).child(controls(app, shown)));
+        rows = rows.child(first.children(line).child(status).child(controls(app, shown).key("head-controls")));
     }
 
-    let mut head = col()
-        .w_full()
-        .hover_group()
-        .pt(if in_tabs { 8.0 } else { 10.0 })
-        .pb(if in_tabs && !under { 8.0 } else { 10.0 })
-        .fill(if shown.several && shown.active { c.head_active } else { c.head })
-        .child(rows);
+    let mut head = col().w_full().hover_group().py(10.0).child(rows);
     if let Some(why) = &shown.session.error {
         let ink = c.error;
         let words = text(why.clone()).font(sizes::SMALL.lh(sizes::TEXT_XS * 1.4)).color(ink).wrap().shrink().min_w(0.0);
@@ -137,6 +132,13 @@ pub(super) fn head(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
     }
     let head = session_context_menu(format!("head-{id}"), head, id, actions(shown));
     col().w_full().child(head).child(el().w_full().h(1.0).fill(c.tint_2))
+}
+
+/// No room for Git in the head: it is in the list of the tools.
+pub(super) fn git_is_a_tool(app: &Snowkite, shown: &Shown) -> bool {
+    let in_tabs = app.state.desk.tabbed() && !shown.detached;
+    let agents = !shown.agents.is_empty() && shown.run.is_none();
+    !in_tabs && shown.window.width < CROWDED && (agents || chips::any(app, shown))
 }
 
 /// Since when a machine out of reach was last there, on the system's clock, with the day once that is not today: "" when
@@ -272,21 +274,16 @@ fn controls(app: &Snowkite, shown: &Shown) -> El {
     let (id, theme) = (shown.id, &app.look.theme);
     let words = &t().session.detail;
     let controls = row().gap(sizes::SPACE_1);
-    let tools = tools::list(app, id, &mut vec![]);
-    let more = icon_button(format!("more-{id}"), words.more, large(icons::more(), theme)).build(theme);
+    let tools = tools::list(app, id, git_is_a_tool(app, shown), &mut vec![]);
+    let more = icon_button(format!("more-{id}"), words.more, icons::more()).build(theme);
     let closed = id.to_owned();
     let in_tabs = app.state.desk.tabbed() && !shown.detached;
     let hides = if in_tabs { t().focus.open_tabs.close_window } else { words.hide };
-    let close = icon_button(format!("close-{id}"), if shown.detached { t().common.out.close } else { hides }, large(icons::close(), theme));
+    let close = icon_button(format!("close-{id}"), if shown.detached { t().common.out.close } else { hides }, icons::close());
     let close = close.on_press(move |app: &mut Snowkite, tx: &mut Tx| if in_tabs { app.act(tx, |desk| desk.close_window(&closed)) } else { super::hide(app, &closed, tx) });
     let controls = controls.child(tools).child(session_menu_under(format!("more-{id}"), more, id, actions(shown)));
     // alone in tabs, a window has no cross: each tab has its own
     controls.children((!in_tabs || shown.several).then(|| close.build(theme)))
-}
-
-/// The icon of a control alone, a size above the ones beside words.
-pub(super) fn large(icon: El, theme: &Theme) -> El {
-    row().center().child(icons::sized(icon, sizes::ICON_MD).color(theme.colors.text_muted).group_color(theme.colors.text))
 }
 
 /// What the head keeps out of sight, so it has room for its name: every action of the session, then the search, showing it

@@ -89,7 +89,7 @@ impl Place for SimulatorSettings {
 
 fn head(app: &Snowkite, key: &str, title: &str, back: &str, more: Option<El>, leave: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> El {
     let theme = &app.look.theme;
-    let back = icon_button(key, back, icons::back()).small().on_press(leave).build(theme);
+    let back = icon_button(key, back, icons::back()).on_press(leave).build(theme);
     let title = text(title.to_owned()).font(TextStyle::new(sizes::TEXT_XS, sizes::SEMIBOLD)).color(theme.colors.text).truncate().grow(1.0).min_w(0.0).role("heading");
     view_bar([back, title].into_iter().chain(more), theme)
 }
@@ -162,7 +162,7 @@ fn inside(app: &Snowkite, id: &str, device: &SimulatorState, open: &Open) -> [El
     let mut simulate = vec![rows::place(app, id, settings.place.as_deref(), ios, open)];
     if ios {
         let of = id.to_owned();
-        let compose = Button::new("simulator-compose", words.compose).small().disabled(bundle.is_none());
+        let compose = Button::new("simulator-compose", words.compose).disabled(bundle.is_none());
         let compose = compose.on_press(move |app: &mut Snowkite, tx: &mut Tx| notification::write(app, &of, tx)).build(theme);
         let hint = if bundle.is_some() { (words.sent_to)(name) } else { words.no_app.to_owned() };
         simulate.push(rows::setting(c, Some(icons::bell(false)), words.notification, Some(hint), Some(compose), None));
@@ -179,7 +179,7 @@ fn inside(app: &Snowkite, id: &str, device: &SimulatorState, open: &Open) -> [El
         _ => (words.permissions_summary)(count(PermissionAnswer::Granted), count(PermissionAnswer::Denied)),
     };
     let of = id.to_owned();
-    let set = Button::new("simulator-permissions", words.set).small().disabled(permissions.is_none() || none_asked).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
+    let set = Button::new("simulator-permissions", words.set).disabled(permissions.is_none() || none_asked).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         if let Some(open) = app.simulator_settings.panels.get_mut(&of) {
             open.permissions = true;
             tx.focus_when_shown(PERMISSIONS_BACK, tx.by_keys());

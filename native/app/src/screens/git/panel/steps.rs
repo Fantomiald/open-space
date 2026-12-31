@@ -86,7 +86,7 @@ fn mark(flow: &Flow, now: bool, done: bool, light: Option<Color>, theme: &Theme)
     };
     if done {
         let ink = light.filter(|_| past).map_or(c.reply, |light| c.text.mix(light, 0.4));
-        return mark.child(icons::sized(icons::check(), 11.0).color(ink));
+        return mark.child(icons::sized(icons::check(), sizes::ICON_XS).color(ink));
     }
     if !now {
         return mark;

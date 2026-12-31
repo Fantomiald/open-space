@@ -465,7 +465,8 @@ pub fn editor_in(app: &Snowkite, team: &str, around: Around, cx: &mut Cx<Snowkit
             row().key("flow-prompt").absolute_frac(0.0, 1.0).w_full().h(0.0).justify_center().items_end().child(col().w_full().max_w(624.0).px(24.0).pb(12.0).child(prompt)),
         );
     }
-    let canvas = col().key("flow-canvas").grow(1.0).min_w(0.0).min_h(0.0).h_full().radius(sizes::RADIUS_LG).border(1.0, c.border).clip_rounded(sizes::RADIUS_LG);
+    // its page has the frame round it
+    let canvas = col().key("flow-canvas").grow(1.0).min_w(0.0).min_h(0.0).h_full().clip_rounded(0.0);
     let mut canvas = canvas.children(around.head).child(pane);
     let narrow = cx.window_width() <= NARROW;
     let opened = board.filter(|_| !around.apart && manages(app)).and_then(|board| panel::panel(app, board, around.agent, &mut layer, cx));
@@ -480,7 +481,7 @@ pub fn editor_in(app: &Snowkite, team: &str, around: Around, cx: &mut Cx<Snowkit
         let height = board.and_then(Board::size).map_or(0.0, |[_, height]| height * SHEET);
         canvas = canvas.child(sheet.pin(Some(0.0), None, Some(0.0), Some(0.0)).h(height));
     }
-    let all = row().w_full().h_full().min_h(0.0).gap(sizes::GAP).child(canvas).children(beside.map(|panel| panel.w(PANEL)));
+    let all = row().w_full().h_full().min_h(0.0).child(canvas).children(beside.map(|panel| panel.w(PANEL)));
     let (ahead, closed) = (team.to_owned(), team.to_owned());
     let all = all
         .key(format!("editor-{team}"))
@@ -627,7 +628,7 @@ fn flow(app: &Snowkite, id: &str, board: Option<&Board>, how: Option<&Run>, foot
 
     let mut look = if theme.light { NodeGraphLook::light() } else { NodeGraphLook::dark() };
     look.pane_fill = if theme.panes.see_through() { Color::TRANSPARENT } else { c.canvas };
-    look.grid = c.tint_2;
+    look.grid = c.text.alpha(0.3);
     look.edge = c.text_faint;
     look.edge_hover = c.accent;
     look.edge_selected = c.accent;

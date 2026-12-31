@@ -80,8 +80,14 @@ pub fn launcher(app: &Snowkite, replacing: Option<&str>, cx: &mut Cx<Snowkite>) 
         page = page.child(resume(app, &now, frame, cx));
     }
     let body = col().key("launcher-scroll").w_full().h_full().items_center().scroll(ScrollSpec::default()).child(page);
-    let mut card = el().key("launcher").role("complementary").label(words.label).w_full().h_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG);
-    card = app.look.pane(card.on_key_preview(escape).border(sizes::BORDER, c.border), "launcher", theme.work_fill()).child(body);
+    let card = el().key("launcher").role("complementary").label(words.label).w_full().h_full().on_key_preview(escape);
+    let mut card = if app.state.desk.shown().is_empty() && app.state.desk.ui().columns.is_empty() {
+        app.look.page(card.radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG), "launcher")
+    } else {
+        // in the frame of the sessions
+        card.fill(theme.sheet()).child(crate::theme::wallpaper::no_ground())
+    }
+    .child(body);
     // in tabs, its tab has the cross
     if app.state.desk.ui().launcher_open && !stack::in_a_tab(app) {
         let close = icon_button("launcher-close", words.close, icons::close()).on_press(|app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.close_launcher()));
@@ -114,9 +120,7 @@ fn intro(replacing: Option<&str>, frame: Frame, theme: &Theme) -> El {
     let (side, mark, radius) = if frame.compact { (40.0, 22.0, sizes::RADIUS_MD) } else { (48.0, 26.0, sizes::RADIUS_LG) };
     let light = [(0.0, c.text.alpha(0.0)), (0.7, c.text.alpha(0.0)), (0.8, c.text.alpha(0.15)), (0.88, c.text.alpha(0.85)), (0.93, c.text.alpha(0.0)), (1.0, c.text.alpha(0.0))];
     let edge = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: c.tint_2, inset: true };
-    let shade = Shadow { y: 8.0, blur: 24.0, spread: -8.0, color: c.shade_3, inset: false, ..edge };
-    let mark =
-        el().size(side, side).center().radius(radius).fill(c.tint_1).box_shadow(shade).box_shadow(edge).child(snowkite(mark).color(c.text)).child(fibre(&light, 1.0, radius, 4.0));
+    let mark = el().size(side, side).center().radius(radius).fill(c.tint_1).box_shadow(edge).child(snowkite(mark).color(c.text)).child(fibre(&light, 1.0, radius, 4.0));
     let size = if frame.compact || frame.low { sizes::TEXT_XL } else { 28.0 };
     let title = text(words.title).font(TextStyle::new(size, sizes::SEMIBOLD).lh(size * 1.2).tracking(size * -0.025)).color(c.text).wrap();
     let title = el().role("heading").label(words.title).child(title.a11y_hidden());
@@ -204,15 +208,12 @@ fn field_box(app: &Snowkite, now: &Choice, frame: Frame, cx: &mut Cx<Snowkite>) 
         options = options.child(el().grow(1.0)).children(tuning).child(send(now, theme));
     }
 
-    let line = |spread, color, inset| Shadow { x: 0.0, y: 0.0, blur: 0.0, spread, color, inset };
-    let shade = Shadow { y: 16.0, blur: 40.0, ..line(-16.0, c.shade_3, false) };
     col()
         .key("launcher-box")
         .w_full()
-        .radius(sizes::RADIUS_XL)
-        .fill(c.field)
-        .box_shadow(shade)
-        .box_shadow(line(1.0, c.tint_3, true))
+        .radius(sizes::RADIUS_LG)
+        .fill(theme.typed_in())
+        .border(sizes::BORDER, c.tint_3)
         .focus_within_ring(1.0, -1.0, c.tint_4)
         .child(dictation::note(app, &dictated()))
         .children(quotes(app, LAUNCHER_DRAFT, cx))
@@ -247,9 +248,7 @@ fn send(now: &Choice, theme: &Theme) -> El {
     } else {
         icon_button("launcher-send", words.start, icons::send_up()).help(format!("{} ↵", words.start))
     };
-    let labelled = team || now.resuming();
-    let button = button.tone(Tone::Primary).disabled(!ready).on_press(start).build(theme).h(sizes::CONTROL);
-    if labelled { button } else { button.w(sizes::CONTROL) }
+    button.tone(Tone::Primary).disabled(!ready).on_press(start).build(theme)
 }
 
 /// The computers to choose from, once one is linked.
@@ -363,7 +362,7 @@ fn ticket(app: &Snowkite, theme: &Theme) -> Option<El> {
     let ticket = app.new_session.chosen.ticket.as_ref()?;
     let words = &t().composer.launcher;
     let close = icons::sized(icons::close(), sizes::ICON_XS).color(theme.colors.text_secondary);
-    let chip = Button::new("launcher-ticket", ticket.key.clone()).icon(icons::ticket()).after(close).small().help(words.leave_ticket);
+    let chip = Button::new("launcher-ticket", ticket.key.clone()).icon(icons::ticket()).after(close).help(words.leave_ticket);
     let chip = chip
         .on_press(|app: &mut Snowkite, tx: &mut Tx| {
             app.new_session.chosen.ticket = None;
@@ -379,7 +378,7 @@ fn section(app: &Snowkite, theme: &Theme) -> Option<El> {
     let section = app.state.store.preferences()?.list_sections.as_ref()?.sections.iter().find(|section| &section.id == id)?;
     let words = &t().composer.launcher;
     let close = icons::sized(icons::close(), sizes::ICON_XS).color(theme.colors.text_secondary);
-    let chip = Button::new("launcher-section", section.name.clone()).icon(icons::inbox()).after(close).small().help(words.leave_section);
+    let chip = Button::new("launcher-section", section.name.clone()).icon(icons::inbox()).after(close).help(words.leave_section);
     // a request for no section, taken like any other
     let chip = chip.on_press(|app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.open_new_session(Some(NewSessionDraft::default())))).build(theme);
     Some(chip.max_w(224.0).label(format!("{}, {}", (words.in_section)(&section.name), words.leave_section)))

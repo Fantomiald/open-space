@@ -9,6 +9,7 @@ use super::agents;
 use super::claude::relay::{self, Order, Standing};
 use super::claude::usage::{self, UsageRow};
 use super::claude::{panel, read};
+use crate::kit::frames::block;
 use crate::kit::{digits, switch};
 use crate::screens::settings::main::look;
 use crate::theme::{Theme, sizes};
@@ -94,7 +95,7 @@ pub fn list(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let phone = cx.window_width() <= look::PHONE;
     let alone = !several(app);
     // before it is laid out once: what the settings have beside it
-    let room = cx.layout_size(LIST).map_or_else(|| cx.window_width() - if phone { 2.0 * look::PHONE_SIDE } else { 346.0 }, |[width, _]| width);
+    let room = cx.layout_size(LIST).map_or_else(|| cx.window_width() - if phone { 96.0 } else { 380.0 }, |[width, _]| width - 2.0 * look::BLOCK_SIDE);
     let columns = Columns { room, alone, phone };
     let title = t().settings.prefs.groups.get("accounts").unwrap_or_default();
     let order = relay::order(app);
@@ -106,32 +107,15 @@ pub fn list(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         }
     }
     let c = &theme.colors;
-    let mut list = col().key(LIST).w_full().role("list").label(title);
+    let mut list = block(theme).px(look::BLOCK_SIDE).py(4.0).key(LIST).role("list").label(title);
     if !columns.stacked() {
-        list = list.child(head(columns, theme)).child(el().w_full().h(1.0).fill(c.tint_4));
+        list = list.child(head(columns, theme)).child(el().w_full().h(1.0).fill(c.tint_2));
     }
     for (at, one) in rows.into_iter().enumerate() {
-        list = list.children((at > 0).then(|| el().w_full().h(1.0).fill(c.tint_1))).child(one);
+        list = list.children((at > 0).then(|| el().w_full().h(1.0).fill(c.tint_2))).child(one);
     }
-    let note = (!alone).then(|| {
-        let said = format!("{} {}", words.agents.relay_note, words.agents.relay_drag);
-        text(said).font(sizes::SMALL.lh(18.0)).color(c.text_muted).wrap().w_full()
-    });
-    let body = col().w_full().gap(20.0).children(note).child(list);
-    look::group(
-        "accounts",
-        Some(title),
-        if phone {
-            body.px(look::PHONE_SIDE)
-        } else if alone {
-            body
-        } else {
-            body.mt(-8.0)
-        },
-        true,
-        theme,
-        phone,
-    )
+    let note = (!alone).then(|| format!("{} {}", words.agents.relay_note, words.agents.relay_drag));
+    look::group_with("accounts", Some(title), look::Around { note, ..look::Around::default() }, list, theme)
 }
 
 fn head(columns: Columns, theme: &Theme) -> El {
@@ -140,11 +124,12 @@ fn head(columns: Columns, theme: &Theme) -> El {
     let relay = said(if columns.alone { String::new() } else { words.agents.relay.to_owned() }, columns.relay()).items_end();
     row()
         .w_full()
+        .pt(6.0)
         .pb(8.0)
         .gap(16.0)
         .items_center()
         .a11y_hidden()
-        .child(el().w(columns.rank()))
+        .children((!columns.alone).then(|| el().w(columns.rank())))
         .child(el().grow(1.0))
         .child(said(words.five_hour.to_owned(), columns.window()))
         .child(said(capitalized(words.week), columns.window()))
@@ -189,13 +174,13 @@ fn line(app: &Snowkite, order: &Order, relay: &str, entry: Entry, columns: Colum
         let used = note.or_else(|| usage::windows(&used, Some(columns.window()), theme)).unwrap_or_else(el);
         let used = row().key(format!("{key}-usage")).w(both).shrink_by(0.0).child(used);
         let relay = row().w(columns.relay()).shrink_by(0.0).justify_end().children(toggle);
-        let first = row().w_full().gap(16.0).items_center().child(rank).child(who).child(used).child(relay).child(menu);
-        let indent = columns.rank() + 16.0 + 48.0;
+        let first = row().w_full().gap(16.0).items_center().children((!columns.alone).then_some(rank)).child(who).child(used).child(relay).child(menu);
+        let indent = if columns.alone { 48.0 } else { columns.rank() + 16.0 + 48.0 };
         col().w_full().min_h(59.0).justify_center().py(8.0).child(first).children(under.map(|under| row().w_full().pl(indent).py(4.0).child(under)))
     };
 
     // a little outside what is written, under it
-    let side = if columns.phone || columns.stacked() { 0.0 } else { -12.0 };
+    let side = if columns.phone || columns.stacked() { 0.0 } else { -8.0 };
     let ground = el().pin(Some(side), Some(2.0), Some(side), Some(2.0)).radius(sizes::RADIUS_MD).group_fill(c.tint_1).inert();
     let line = el().key(key).w_full().role("listitem").label(name).hover_group().child(ground).child(body);
     if columns.alone || order.standing(app, relay).is_none() { line } else { carried(app, relay, movable, line) }

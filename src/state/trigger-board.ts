@@ -175,3 +175,13 @@ export function dayTicks(now: number, span = DAY, every = 6): { at: number; hour
   }
   return ticks;
 }
+
+let asked: string | null = null;
+
+/** The automaton the page opens on, chosen from another page; read once. */
+export const chooseTrigger = (id: string): void => { asked = id; };
+export const takeChosenTrigger = (): string | null => {
+  const id = asked;
+  asked = null;
+  return id;
+};

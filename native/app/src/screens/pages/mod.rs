@@ -452,7 +452,7 @@ fn screen(app: &Snowkite, seat: &Seat, view: &mut View, page: &PublishedPage, al
         }
     } else if mine == Seen::OtherAccount && (live.chosen || live.all_blocked(all)) {
         let at = seat.clone();
-        let button = Button::new(format!("pages-{id}-sign-out"), words.sign_out).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| sign_out(app, &at, tx));
+        let button = Button::new(format!("pages-{id}-sign-out"), words.sign_out).on_press(move |app: &mut Snowkite, tx: &mut Tx| sign_out(app, &at, tx));
         said = Some(notice(app, &(words.other_account)(&who.name, &who.email), Some(button.build(theme))));
     } else if live.all_blocked(all) {
         said = Some(notice(app, &if live.any_denied(all) { words.denied.to_owned() } else { (words.signed_out)(&who.name) }, None));

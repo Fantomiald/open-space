@@ -409,7 +409,7 @@ impl Wallpaper {
 }
 
 /// The place of the ground of an opaque panel: what the panel holds stays the same when it becomes see-through.
-pub(super) fn no_ground() -> El {
+pub fn no_ground() -> El {
     el().key("ground").absolute(0.0, 0.0).size(0.0, 0.0)
 }
 

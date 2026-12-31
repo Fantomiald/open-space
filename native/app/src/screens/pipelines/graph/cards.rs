@@ -846,14 +846,13 @@ fn dot(color: Color, hovered: Option<Color>, c: &Colors) -> El {
     }
 }
 
-/// A card's edge and shadow, and what says it is chosen.
+/// A card's edge, and what says it is chosen.
 fn lit(ground: El, chosen: bool, c: &Colors) -> El {
-    let under = Shadow { x: 0.0, y: 6.0, blur: 16.0, spread: -6.0, color: c.shade_2, inset: false };
     if chosen {
         let halo = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 3.0, color: c.accent.alpha(0.12), inset: false };
-        ground.border(1.0, c.accent.alpha(0.7)).box_shadow(halo).box_shadow(under)
+        ground.border(1.0, c.accent.alpha(0.7)).box_shadow(halo)
     } else {
-        ground.border(1.0, c.tint_2).box_shadow(under)
+        ground.border(1.0, c.tint_2)
     }
 }
 

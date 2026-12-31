@@ -110,7 +110,7 @@ type BuiltIn = (&'static str, [u32; 6], &'static [(&'static str, u32)]);
 
 #[rustfmt::skip]
 const BUILT_INS: &[BuiltIn] = &[
-    ("classic", [0x07080b, 0x13151a, 0x1f222a, 0xeceef2, 0x8d93a0, 0xe8e9ee], &[]),
+    ("classic", [0x07080b, 0x171a20, 0x262a33, 0xeceef2, 0x8d93a0, 0xe8e9ee], &[]),
     ("light", [0xeeeef0, 0xffffff, 0xe4e4e7, 0x18181b, 0x6e6e77, 0x18181b], &[("node", 0xf7f7f8), ("canvas", 0xf9f9fa), ("nav", 0xf7f7f8)]),
     ("githublight", [0xeff2f5, 0xffffff, 0xd1d9e0, 0x1f2328, 0x59636e, 0x0969da], &[("nav", 0xf6f8fa), ("canvas", 0xf6f8fa), ("node", 0xf6f8fa), ("permission", 0x865900), ("reply", 0x177131), ("working", 0x085fc4), ("error", 0xba202a), ("idle", 0x59636e), ("peer", 0xa93279), ("compact", 0x743ddc)]),
     ("latte", [0xdce0e8, 0xeff1f5, 0xccd0da, 0x3b3e56, 0x6c6f85, 0x8839ef], &[("nav", 0xe6e9ef), ("secondary", 0x4b4e66), ("permission", 0x7e5010), ("reply", 0x29661b), ("working", 0x094cd1), ("error", 0xae0c2f), ("idle", 0x7c7f93), ("peer", 0xa0197c), ("compact", 0x6f13e6)]),

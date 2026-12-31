@@ -3,6 +3,7 @@ import { comboOf, DEFAULT_SHORTCUTS, resolveShortcuts, shortcutProblem, withShor
 import { t } from '../i18n/index.ts';
 import { IS_MAC, MODIFIER, OPTION, SHIFT } from '../lib/platform.ts';
 import { useSessions } from '../state/sessions.ts';
+import { Group } from './Group.tsx';
 import { UndoIcon } from './Icons.tsx';
 import { shortcutKeys, shortcutText } from './useShortcut.ts';
 
@@ -107,13 +108,10 @@ export function Shortcuts() {
     <>
       <p className="cp-sr-only" aria-live="polite">{listening ? words.listeningFor(words[listening]) : problem?.text ?? ''}</p>
       {groups.map(([title, rows]) => (
-        <section key={title} className="cp-prefs__group" aria-label={title}>
-          <h4 className="cp-prefs__group-title">{title}</h4>
-          <dl className="cp-prefs__card cp-keys">{rows.map(row)}</dl>
-        </section>
+        <Group key={title} title={title} holds="plain"><dl className="cp-block cp-keys">{rows.map(row)}</dl></Group>
       ))}
       {changed && (
-        <button type="button" className="cp-button cp-keys__reset-all" data-size="small" onClick={() => { setProblem(null); save({}); }}>
+        <button type="button" className="cp-button cp-keys__reset-all" onClick={() => { setProblem(null); save({}); }}>
           <UndoIcon /> {words.resetAll}
         </button>
       )}

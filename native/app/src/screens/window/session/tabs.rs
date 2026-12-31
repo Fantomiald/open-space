@@ -12,10 +12,10 @@ use snowkite_core::state::workspace::computer::has_computer_tab;
 use snowkite_core::state::workspace::lanes::{CHROME_LANE, SHARED_LANE, accounts_lanes, browser_lanes, drives_browser, testers_at_work};
 use snowkite_core::words::t;
 
-use super::head::{large, zoom};
+use super::head::zoom;
 use super::{ROOMY, Shown, find, has_simulator, run_of, tools};
 use crate::kit::buttons::icon_button;
-use crate::kit::digits;
+use crate::kit::{Button, Tone, digits, dot};
 use crate::screens::git;
 use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::screens::pipelines::room;
@@ -33,7 +33,7 @@ const BAR: f32 = 32.0;
 const ADD: f32 = 32.0;
 const GAP: f32 = 12.0;
 /// How high a tab is.
-const HEIGHT: f32 = 26.0;
+const HEIGHT: f32 = sizes::HEIGHT_SMALL;
 
 /// The name of a view in the keys of what draws it.
 pub(super) fn name_of(view: &PanelView) -> &'static str {
@@ -263,12 +263,9 @@ pub(super) fn bar(app: &Snowkite, shown: &Shown, width: f32) -> El {
     let list = list.children(kept.into_iter().map(|tool| tab(shown, tool, tools.is_current(tool), theme)));
     let mut bar = row().w_full().h(39.0).pl(sizes::SPACE_3).pr(if split { sizes::SPACE_3 } else { sizes::SPACE_2 }).gap(if split { 4.0 } else { 2.0 }).items_center();
     if !split {
-        let chevron = icons::sized(icons::chevron_left(), sizes::ICON_SM).color(c.text_secondary).group_color(c.text);
-        let name = text(words.panel_chat).font(sizes::LABEL).color(c.text_secondary).group_color(c.text);
-        let body = row().key(format!("panel-back-{id}")).h(HEIGHT).ml(-4.0).mr(6.0).pl(4.0).pr(8.0).gap(4.0).items_center().radius(sizes::RADIUS_SM);
-        let body = body.hover_group().hover_fill(c.tint_2).cursor(Cursor::Pointer).focus_ring(2.0, 0.0, c.focus).child(chevron).child(name);
         let owned = id.to_owned();
-        bar = bar.child(headless::Button::new(body).label(words.panel_chat).on_press(move |app: &mut Snowkite, tx: &mut Tx| close_panel(app, &owned, tx)).build());
+        let back = Button::new(format!("panel-back-{id}"), words.panel_chat).tone(Tone::Quiet).small().icon(icons::back());
+        bar = bar.child(back.on_press(move |app: &mut Snowkite, tx: &mut Tx| close_panel(app, &owned, tx)).build(theme).mr(4.0));
     }
     bar = bar.child(list);
     if !hidden.is_empty() || !rest.is_empty() {
@@ -281,7 +278,7 @@ pub(super) fn bar(app: &Snowkite, shown: &Shown, width: f32) -> El {
         let on = zoomed || shown.expanded();
         let icon = if on { icons::minimize() } else { icons::maximize() };
         let (owned, several) = (id.to_owned(), shown.several);
-        let button = icon_button(format!("panel-expand-{id}"), if on { words.panel_reduce } else { words.panel_expand }, large(icon, theme));
+        let button = icon_button(format!("panel-expand-{id}"), if on { words.panel_reduce } else { words.panel_expand }, icon);
         let button = button.on_press(move |app: &mut Snowkite, tx: &mut Tx| {
             if several {
                 zoom(app, &owned, tx);
@@ -293,7 +290,7 @@ pub(super) fn bar(app: &Snowkite, shown: &Shown, width: f32) -> El {
     }
     if split && !shown.room {
         let owned = id.to_owned();
-        let cross = icon_button(format!("panel-close-{id}"), words.panel_close, large(icons::close(), theme));
+        let cross = icon_button(format!("panel-close-{id}"), words.panel_close, icons::close());
         bar = bar.child(cross.on_press(move |app: &mut Snowkite, tx: &mut Tx| close_panel(app, &owned, tx)).build(theme));
     }
     col().w_full().child(bar).child(el().w_full().h(1.0).fill(c.tint_2))
@@ -314,7 +311,7 @@ fn tab(shown: &Shown, tool: &Tool, current: bool, theme: &Theme) -> El {
     let ink = if current { c.text } else { c.text_muted };
     let mut face = row().key(key.clone()).h(HEIGHT).px(8.0).gap(6.0).items_center().radius(sizes::RADIUS_SM).cursor(Cursor::Pointer).focus_ring(2.0, -2.0, c.focus);
     if tool.live || tool.asks && !current {
-        face = face.child(el().size(6.0, 6.0).radius(3.0).fill(if tool.asks { c.permission } else { c.working }));
+        face = face.child(dot(if tool.asks { c.permission } else { c.working }));
     }
     face = face.child(text(tool.label.clone()).font(sizes::LABEL).color(ink).group_color(c.text).nowrap());
     if tool.count > 0 && tool.view == PanelView::Changes {
@@ -360,12 +357,9 @@ fn tab(shown: &Shown, tool: &Tool, current: bool, theme: &Theme) -> El {
 /// The plus: the tabs there is no room for, then the tools that are not open.
 fn others(id: &str, room: f32, live: bool, theme: &Theme) -> El {
     let c = &theme.colors;
-    let mut plus = row().center().child(icons::sized(icons::plus(), sizes::ICON_SM).color(c.text_muted).group_color(c.text));
-    if live {
-        plus = plus.child(el().size(6.0, 6.0).radius(3.0).fill(c.working).absolute(11.0, -3.0));
-    }
+    let plus = icon_button(format!("add-tab-{id}"), t().focus.open_tab, icons::plus()).small().news(live.then_some(c.working));
     let owned = id.to_owned();
-    menu_under(format!("add-tab-{id}"), icon_button(format!("add-tab-{id}"), t().focus.open_tab, plus).build(theme).size(HEIGHT, HEIGHT).radius(sizes::RADIUS_SM), move |app| {
+    menu_under(format!("add-tab-{id}"), plus.build(theme), move |app| {
         let menu = MenuItems::new(t().focus.open_tab).placement(Placement::BottomStart).min_width(184.0);
         let Some(session) = find(app, &owned) else { return menu };
         let tools = Tools::of(app, session);

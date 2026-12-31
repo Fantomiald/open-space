@@ -88,7 +88,7 @@ pub fn panel(panel: &Panel, adding: &AddAt) -> El {
     let id = panel.id();
     let enter = first.clone();
     let search = panel.text("", Text::Search, own.search, |field| {
-        field.placeholder(own.search).icon(icons::search()).on_submit(move |app: &mut Snowkite, tx| {
+        field.placeholder(own.search).search().on_submit(move |app: &mut Snowkite, tx| {
             if let Some((agent, name)) = &enter {
                 of_library(app, &id, agent, name, tx);
             }

@@ -288,7 +288,7 @@ export function SessionList() {
         <OptionsMenu sort={sort} onSort={sortBy} agentsShown={agentsShown} onToggleAgents={toggleAgents} onNewSection={edits ? newSection : undefined} />
       </div>
       <button
-        type="button" className="cp-button cp-list__new" data-variant="create" aria-label={t.focus.newSession}
+        type="button" className="cp-button cp-list__new" data-variant="create" data-side aria-label={t.focus.newSession}
         onClick={() => openNewSession({})}
       >
         <PlusIcon /> <span className="cp-list__new-label">{t.focus.newSession}</span> <kbd className="cp-kbd">{newKeys}</kbd>

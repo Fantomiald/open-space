@@ -46,9 +46,9 @@ lengths! {
     RADIUS_XL: "--radius-xl" = 16.0,
     BORDER: "--border-width" = 1.0,
 
-    CONTROL: "--control-height" = 32.0,
+    CONTROL: "--control-height" = 28.0,
     PILL: "--pill-height" = 40.0,
-    PILL_INSET: "--pill-inset" = 4.0,
+    PILL_INSET: "--pill-inset" = 6.0,
     BADGE: "--badge-height" = 24.0,
     COUNT: "--count-height" = 20.0,
 

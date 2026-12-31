@@ -10,7 +10,7 @@ use snowkite_core::words::t;
 
 use super::tree::{dirty_dot, kind_icon, reveal_words, show};
 use super::{View, act, editor, explorer, may, reveal};
-use crate::kit::shown::{kbd, skeleton};
+use crate::kit::shown::{kbd, skeleton_line};
 use crate::kit::{Button, Tone, digits, icon_button};
 use crate::screens::menus::editor_button;
 use crate::theme::{Theme, sizes};
@@ -42,7 +42,7 @@ pub(super) fn said(words: &str, theme: &Theme) -> El {
 
 /// Lines of uneven length where the text will be, while it comes.
 fn loading(theme: &Theme) -> El {
-    let lines = [62.0, 84.0, 45.0, 70.0, 30.0, 76.0, 52.0].map(|part| row().w_frac(part / 100.0).child(skeleton(0.0, 8.8, 4.4, theme).w_full()));
+    let lines = [0.62, 0.84, 0.45, 0.7, 0.3, 0.76, 0.52].map(|part| skeleton_line(part, theme));
     col().key("files-loading").role("status").label(t().session.explorer.loading).w_full().grow(1.0).gap(16.0).pt(sizes::SPACE_4).pr(sizes::SPACE_4).pl(52.0).children(lines)
 }
 
@@ -107,18 +107,18 @@ fn head(app: &Snowkite, id: &str, file: &OpenFile, svg: bool, as_code: bool, nar
     let mut line = row().w_full().h(43.0).pr(sizes::SPACE_2).pl(if narrow { sizes::SPACE_1 } else { sizes::SPACE_3 }).gap(sizes::SPACE_1).items_center();
     if narrow {
         let of = id.to_owned();
-        let back = icon_button(format!("files-{id}-back"), words.back_to_tree, icons::back()).small();
+        let back = icon_button(format!("files-{id}-back"), words.back_to_tree, icons::back());
         line = line.child(back.on_press(move |app: &mut Snowkite, _: &mut Tx| super::view(app, &of).file_side = false).build(theme));
     }
     line = line.child(crumbs);
     if svg {
         let (words, icon) = if as_code { (words.show_preview, icons::preview()) } else { (words.show_code, icons::code()) };
         let (of, next) = (id.to_owned(), (!as_code).then(|| path.clone()));
-        let button = icon_button(format!("files-{id}-code"), words, icon).small().pressed(as_code).disabled(dirty);
+        let button = icon_button(format!("files-{id}-code"), words, icon).pressed(as_code).disabled(dirty);
         line = line.child(button.on_press(move |app: &mut Snowkite, _: &mut Tx| super::view(app, &of).code_of = next.clone()).build(theme));
     }
     if may(app, id, "revealFile") && file.disk.text.is_none() && file.disk.unreadable != Some(Unreadable::Missing) && !file.loading {
-        line = line.child(icon_button(format!("files-{id}-reveal"), reveal_words(), icons::reveal()).small().on_press(reveal_press(id, path)).build(theme));
+        line = line.child(icon_button(format!("files-{id}-reveal"), reveal_words(), icons::reveal()).on_press(reveal_press(id, path)).build(theme));
     }
     if file.disk.not_utf8 {
         line = line.child(text(words.not_utf8).font(sizes::SMALL).color(c.text_muted).help(words.not_utf8_title));
@@ -170,7 +170,7 @@ pub(super) fn unreadable(app: &Snowkite, id: &str, file: &OpenFile) -> El {
     let name = file.disk.path.rsplit('/').next().unwrap_or_default();
     let weight = file.disk.size.map(|size| digits(text(weigh(size)).font(sizes::SMALL)).color(theme.colors.text_muted));
     let reveals = (may(app, id, "revealFile") && why != Some(&Unreadable::Missing))
-        .then(|| Button::new(format!("files-{id}-reveal-it"), reveal_words()).icon(icons::reveal()).small().on_press(reveal_press(id, &file.disk.path)).build(theme));
+        .then(|| Button::new(format!("files-{id}-reveal-it"), reveal_words()).icon(icons::reveal()).on_press(reveal_press(id, &file.disk.path)).build(theme));
     let words = match why {
         Some(Unreadable::TooBig) => words.too_big,
         Some(Unreadable::Missing) => words.missing,

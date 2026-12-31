@@ -30,9 +30,9 @@ use snowkite_core::words::t;
 
 pub use self::page::{Shown, page, preview, refresh, shown};
 pub use self::settings::{cut, picker, settings, takes_escape};
-use crate::icons::tools::mod_mark;
-use crate::kit::shown::skeleton;
-use crate::kit::{Button, Dialog, Tone, icon_button};
+use crate::icons::tools::{Tile, mod_logo};
+use crate::kit::shown::skeleton_line;
+use crate::kit::{Button, Dialog, Tone, frames, icon_button};
 use crate::screens::menus::{Item, MenuItems, context_menu, menu_under};
 use crate::screens::mods::connect;
 use crate::screens::rail::pin_item;
@@ -268,7 +268,6 @@ fn items(app: &Snowkite, id: &str) -> MenuItems {
 /// The title bar of a mod's window; `ends` are its last buttons.
 fn head(app: &Snowkite, of: &Mod, refreshing: bool, ends: El, cx: &mut Cx<Snowkite>) -> El {
     let (words, theme) = (&t().mods, &app.look.theme);
-    let c = &theme.colors;
     let (id, key) = (of.id.as_str(), format!("mod-{}", of.id));
     let mut controls = row().gap(sizes::SPACE_1).items_center();
     if !of.draft {
@@ -282,13 +281,11 @@ fn head(app: &Snowkite, of: &Mod, refreshing: bool, ends: El, cx: &mut Cx<Snowki
     let listed = id.to_owned();
     controls = controls.child(menu_under(format!("{key}-more"), more, move |app| items(app, &listed))).child(ends);
     let account = connect::account(app, id, cx);
-    let title = text(of.name.clone()).font(sizes::HEADING).color(c.text).truncate().min_w(0.0);
-    let bar = row().w_full().h(MOD_HEAD as f32 - 1.0).px(sizes::SPACE_3).gap(sizes::SPACE_2).items_center();
-    let bar = bar
-        .child(mod_mark(of.catalog.as_ref().map(|origin| origin.id.as_str()), of.icon.as_str(), of.logo.as_deref(), sizes::ICON_MD, c.accent).shrink_by(0.0))
-        .child(if account.is_some() { title.shrink() } else { title.grow(1.0) })
-        .children(account)
-        .child(controls);
+    let title = frames::page_title(&of.name, theme).min_w(0.0);
+    let logo = mod_logo(of.catalog.as_ref().map(|origin| origin.id.as_str()), of.icon.as_str(), of.logo.as_deref(), Tile::Small, theme);
+    // its hairline is drawn under it
+    let bar = row().w_full().h(MOD_HEAD as f32 - 1.0).pl(sizes::SPACE_3).pr(10.0).gap(10.0).items_center().child(logo);
+    let bar = bar.child(if account.is_some() { title.shrink() } else { title.grow(1.0) }).children(account).child(controls);
     let listed = id.to_owned();
     context_menu(format!("{key}-head"), bar, move |app| items(app, &listed))
 }
@@ -307,7 +304,7 @@ fn body(app: &Snowkite, of: &Mod, shown: bool, cx: &mut Cx<Snowkite>) -> El {
     let title = (words.building)(writer.map(|session| if session.hidden { "Claude" } else { session.name.as_str() }));
     let mut body = col().w_full().px(sizes::SPACE_3).pt(sizes::SPACE_2).pb(sizes::SPACE_3).gap(sizes::SPACE_2).busy(true);
     body = body.child(text(title).font(sizes::STRONG).color(c.text).wrap()).child(text(words.building_text).font(sizes::BODY).color(c.text_muted).wrap());
-    body = body.children([0.9, 0.65, 0.78].map(|width| skeleton(width, 10.0, 5.0, theme)));
+    body = body.children([0.9, 0.65, 0.78].map(|width| skeleton_line(width, theme)));
     if let Some(session) = writer {
         let id = session.id.clone();
         let show = Button::new(format!("mod-{}-session", of.id), words.show_session).on_press(move |app: &mut Snowkite, tx: &mut Tx| app.show(&id, tx));
@@ -317,7 +314,7 @@ fn body(app: &Snowkite, of: &Mod, shown: bool, cx: &mut Cx<Snowkite>) -> El {
 }
 
 fn line(app: &Snowkite) -> El {
-    el().w_full().h(1.0).fill(app.look.theme.colors.border)
+    frames::line(&app.look.theme)
 }
 
 /// The window of a mod over the main one.
@@ -344,14 +341,24 @@ fn seated(app: &Snowkite, seat: &Seat, cx: &mut Cx<Snowkite>) -> El {
         let id = id.to_owned();
         bar = bar.on_double_press(move |app: &mut Snowkite, tx: &mut Tx| fold(app, &id, tx));
     }
-    let mut panel = col().key("panel").w_full().padding(1.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).border(1.0, c.border);
-    panel = app.look.flat_pane(panel, &format!("mod-{id}"), c.nav).child(bar);
+    let panel = col().key("panel").w_full().padding(1.0);
+    // docked, it shares the frame of the sessions
+    let joint = (seat.how == How::Docked && !carried).then(|| stack::joint(app, &mod_slot(id))).flatten();
+    let mut panel = match joint {
+        Some(joint) => joint.dress(panel, c.border),
+        None => panel.radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).border(1.0, if seat.how == How::Page { c.border } else { c.line }),
+    };
+    panel = app.look.flat_pane(panel, &format!("mod-{id}"), theme.page).child(bar);
     if !seat.folded {
         // what is being built is as tall as what is said of it
         panel = if seat.of.draft { panel } else { panel.h_full() };
         panel = panel.child(line(app)).child(body(app, seat.of, !seat.away, cx));
     }
-    let shadows = if carried { &theme.overlay } else { &theme.glass };
+    let shadows = match seat.how {
+        _ if carried => theme.overlay.as_slice(),
+        How::Free => &theme.glass,
+        _ => &[],
+    };
     let panel = shadows.iter().fold(panel, |panel, shadow| panel.box_shadow(*shadow));
 
     let Rect { left, top, width, height } = layout::boxes::whole_pixels(seat.rect);

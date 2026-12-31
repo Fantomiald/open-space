@@ -27,8 +27,8 @@ use crate::screens::settings::main as settings;
 use crate::{Place, Snowkite};
 
 use editor::Editing;
-pub use rules::rules;
-pub use saved::saved;
+pub use rules::{new_rule_button, rules};
+pub use saved::{new_tag_buttons, saved};
 
 /// The two settings changed here.
 #[derive(Debug, Clone, Default, PartialEq)]

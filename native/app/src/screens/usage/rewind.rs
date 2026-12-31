@@ -116,14 +116,14 @@ fn sessions(look: &Look, week: &Rewind, cx: &Cx<Snowkite>) -> El {
     });
     let chart = Chart { key: "usage-sessions", name: words.sessions_by_day, label_width: 32.0 };
     let chart = look.columns(chart, columns.collect(), &[look.theme.colors.text_muted], |value| value.round().to_string(), cx);
-    look.card(words.sessions_by_day, [look.eyebrow(words.sessions_by_day), chart])
+    look.card(words.sessions_by_day, [chart])
 }
 
 fn costs(look: &Look, told: &Told, cx: &Cx<Snowkite>) -> El {
     let words = &t().usage.rewind;
     let columns = told.week.cost_by_day.iter().map(|(day, spent)| (days::long_weekday(day, look.locale).to_owned(), days::weekday(day, look.locale), spent));
     let chart = Chart { key: "usage-costs", name: words.cost_by_day, label_width: 32.0 };
-    look.card(words.cost_by_day, [look.eyebrow(words.cost_by_day), look.spent(chart, columns.collect(), &told.series, Metric::Cost, cx)])
+    look.card(words.cost_by_day, [look.spent(chart, columns.collect(), &told.series, Metric::Cost, cx)])
 }
 
 /// The activity of each hour of the week, from pale to bright.
@@ -168,7 +168,7 @@ fn heat(look: &Look, week: &Rewind) -> El {
             format!("{} {when} : {}", days::long_weekday(&week.days[day], look.locale), look.minutes(week.heatmap[day][hour]))
         },
     );
-    look.card(words.heatmap, [look.eyebrow(words.heatmap), map, look.small(caption).live_region(LiveRegion::Polite)])
+    look.card(words.heatmap, [map, look.small(caption).live_region(LiveRegion::Polite)])
 }
 
 fn models(look: &Look, told: &Told) -> El {
@@ -185,5 +185,5 @@ fn models(look: &Look, told: &Told) -> El {
             share: None,
         }
     });
-    look.card(words.rewind.models, [look.eyebrow(words.rewind.models), look.ranking(words.rewind.models, rows.collect())])
+    look.card(words.rewind.models, [look.ranking(words.rewind.models, rows.collect())])
 }

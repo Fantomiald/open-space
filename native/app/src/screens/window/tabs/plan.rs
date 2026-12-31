@@ -13,7 +13,7 @@ use crate::screens::sessions;
 /// A tab shrinks to this before it goes behind the button that lists the others.
 const MIN_TAB: f64 = 88.0;
 pub const MAX_TAB: f64 = 184.0;
-const CHAR: f64 = 7.0;
+const CHAR: f64 = 6.5;
 const PADDING: f64 = 20.0;
 const CROSS: f64 = 16.0;
 const MARK: f64 = 20.0;
@@ -23,7 +23,7 @@ const MORE: f64 = 64.0;
 const MAX_SECTION: f64 = 140.0;
 const BUTTON: f64 = 34.0;
 const GROUP_GAP: f64 = 8.0;
-const GROUP_PADDING: f64 = 6.0;
+const GROUP_PADDING: f64 = 4.0;
 /// A tab being renamed: room to read what is typed.
 const RENAMING: f64 = 160.0;
 /// The tab of the session being asked for.

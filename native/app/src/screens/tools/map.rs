@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use rune::{Cursor, Cx, El, Icon, LineCap, LiveRev, Shadow, Shape, Tx, canvas, canvas_with_live, el, icon};
+use rune::{Cursor, Cx, El, Icon, LineCap, LiveRev, Shape, Tx, canvas, canvas_with, canvas_with_live, el, icon, row};
 use rune_kit::headless;
 
 use super::read::Page;
@@ -14,14 +14,19 @@ use crate::kit::ring;
 use crate::theme::sizes;
 use crate::{Snowkite, icons};
 
-const WIDTH: f32 = 500.0;
-const HEIGHT: f32 = 216.0;
+const WIDTH: f32 = 720.0;
+const HEIGHT: f32 = 176.0;
 const TILE: f32 = 40.0;
-const HUB_TILE: f32 = 60.0;
-const HUB: [f32; 2] = [292.0, HEIGHT / 2.0];
-const MOST: usize = 4;
-const TOOL_STEP: f32 = 46.0;
-const RUNNER_STEP: f32 = 52.0;
+const HUB_TILE: f32 = 56.0;
+const HUB: [f32; 2] = [WIDTH / 2.0, HEIGHT / 2.0];
+/// what is left over and under the tiles
+const EDGE: f32 = 8.0;
+const MOST_TOOLS: usize = 2;
+const MOST_RUNNERS: usize = 3;
+const STEP: f32 = 56.0;
+/// between two points of the ground, that of the canvas of a pipeline
+const DOTS: f32 = 20.0;
+const POINT: f32 = 0.75;
 
 /// The light that runs along the wires: twice, soon after the page opens.
 const DELAY: f64 = 0.3;
@@ -88,14 +93,18 @@ fn curve(from: [f32; 2], to: [f32; 2]) -> Vec<[f32; 2]> {
     (0..=STEPS).map(|step| at(f32::from(step) / f32::from(STEPS))).collect()
 }
 
+/// The `at`th of `count` tiles one over the other, at `x`.
+fn spot(x: f32, at: usize, count: usize) -> [f32; 2] {
+    let step = if count > 1 { STEP.min((HEIGHT - TILE - 2.0 * EDGE) / (count - 1) as f32) } else { 0.0 };
+    [x, HEIGHT / 2.0 + (at as f32 - (count - 1) as f32 / 2.0) * step]
+}
+
 fn tool_spot(at: usize, count: usize) -> [f32; 2] {
-    let span = (HEIGHT - TILE).min((count - 1) as f32 * TOOL_STEP);
-    let share = if count > 1 { at as f32 / (count - 1) as f32 - 0.5 } else { 0.0 };
-    [40.0 + (share * 2.0).powi(2) * 64.0, HEIGHT / 2.0 + share * span]
+    spot(TILE, at, count)
 }
 
 fn runner_spot(at: usize, count: usize) -> [f32; 2] {
-    [WIDTH - 28.0, HEIGHT / 2.0 + (at as f32 - (count - 1) as f32 / 2.0) * RUNNER_STEP]
+    spot(WIDTH - TILE, at, count)
 }
 
 /// `cubic-bezier(0.45, 0, 0.55, 1)`, near enough for a light.
@@ -154,16 +163,16 @@ fn wires(page: &Page, lines: Vec<(Vec<[f32; 2]>, bool)>) -> [El; 2] {
     [canvas(still), run].map(|drawn| drawn.absolute(0.0, 0.0).w_full().h_full().inert().a11y_hidden())
 }
 
-/// `width`: how much room the map has; it is drawn smaller when it needs more.
-pub fn map(page: &Page, width: f32, cx: &Cx<Snowkite>) -> El {
+/// `room`: how much of it the map has; it is drawn smaller when it needs more.
+pub fn map(page: &Page, room: f32, cx: &Cx<Snowkite>) -> El {
     let theme = page.theme;
     let c = &theme.colors;
-    let scale = (width / WIDTH).min(1.0);
+    let scale = ((room - 2.0 * TILE) / WIDTH).min(1.0);
     page.app.tools_page.wires.drawn.set(!cx.is_reduced_motion());
     let mut tools: Vec<_> = page.installed.iter().collect();
     tools.sort_by_key(|one| !page.live(one));
-    tools.truncate(MOST);
-    let runners = &page.runners[..page.runners.len().min(MOST)];
+    tools.truncate(MOST_TOOLS);
+    let runners = &page.runners[..page.runners.len().min(MOST_RUNNERS)];
     let (count, next) = (tools.len() + 1, tool_spot(tools.len(), tools.len() + 1));
 
     let mut lines: Vec<_> = tools.iter().enumerate().map(|(at, one)| (curve(tool_spot(at, count), HUB), page.live(one))).collect();
@@ -171,13 +180,11 @@ pub fn map(page: &Page, width: f32, cx: &Cx<Snowkite>) -> El {
     lines.extend(runners.iter().enumerate().map(|(at, runner)| (curve(HUB, runner_spot(at, runners.len())), tools.iter().any(|one| page.serves(one, &runner.id)))));
 
     let put = |spot: [f32; 2], size: f32, held: El| held.absolute(spot[0] - size / 2.0, spot[1] - size / 2.0).size(size, size);
-    let edge = |color| Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color, inset: true };
-    let under = |y, blur, color| Shadow { x: 0.0, y, blur, spread: 0.0, color, inset: false };
     let mut drawn = el().size(WIDTH, HEIGHT).children(wires(page, lines));
     for (at, one) in tools.into_iter().enumerate() {
         let (name, key) = (one.name().to_owned(), one.key.clone());
-        let node = el().key(format!("map-{key}")).radius(sizes::RADIUS_MD).fill(c.work).box_shadow(under(6.0, 18.0, c.shade_2)).cursor(Cursor::Pointer).help(name.clone());
-        let node = put(tool_spot(at, count), TILE, node.border(1.0, c.line).hover_border(c.tint_4).child(page.logo(one, Tile::Normal)));
+        let node = el().key(format!("map-{key}")).radius(sizes::RADIUS_MD).fill(c.node).cursor(Cursor::Pointer).help(name.clone());
+        let node = put(tool_spot(at, count), TILE, node.child(page.logo(one, Tile::Normal).hover_border(c.tint_4)));
         drawn = drawn.child(headless::Button::new(ring(node, theme)).label(name).on_press(move |app: &mut Snowkite, _: &mut Tx| open_panel(app, &key)).build());
     }
     let more = el()
@@ -192,16 +199,25 @@ pub fn map(page: &Page, width: f32, cx: &Cx<Snowkite>) -> El {
         .help(words().tools.next);
     let more = put(next, TILE, more.child(icons::sized(icons::plus(), icons::SIZE).color(c.text_muted).group_color(c.text)));
     drawn = drawn.child(headless::Button::new(ring(more, theme)).label(words().tools.next).on_press(|_: &mut Snowkite, tx: &mut Tx| tx.focus("tools-search", true)).build());
-    let hub = el().center().radius(16.0).linear_gradient(std::f32::consts::PI, [(0.0, c.node.mix(c.text, 0.06)), (1.0, c.node)]);
-    let hub = hub.box_shadow(edge(c.line)).box_shadow(Shadow { y: 1.0, spread: 0.0, ..edge(c.tint_4) });
-    let hub = hub.box_shadow(under(0.0, 44.0, c.working.alpha(0.14))).box_shadow(under(10.0, 28.0, c.shade_3));
-    drawn = drawn.child(put(HUB, HUB_TILE, hub.child(icon(&BRAND, 30.0).icon_one_color().color(c.text)).a11y_hidden()));
+    let hub = el().center().radius(sizes::RADIUS_LG).fill(c.node).border(1.0, c.line);
+    drawn = drawn.child(put(HUB, HUB_TILE, hub.child(icon(&BRAND, 28.0).icon_one_color().color(c.text)).a11y_hidden()));
     for (at, runner) in runners.iter().enumerate() {
         let badge = el().radius(sizes::RADIUS_MD).fill(c.work).help(runner.name.clone()).child(runner.badge(TILE, sizes::RADIUS_MD, theme));
         drawn = drawn.child(put(runner_spot(at, runners.len()), TILE, badge));
     }
     let drawn = if scale < 1.0 { drawn.absolute((WIDTH * scale - WIDTH) / 2.0, (HEIGHT * scale - HEIGHT) / 2.0).scale(scale) } else { drawn };
-    el().key("tools-map").size(WIDTH * scale, HEIGHT * scale).role("group").label(words().tools.map).child(drawn)
+    let drawn = el().size(WIDTH * scale, HEIGHT * scale).child(drawn);
+    let ink = c.text.alpha(0.3);
+    let ground = canvas_with(move |[wide, high], _| {
+        let (across, down) = ((wide / DOTS) as u16, (high / DOTS) as u16);
+        // as far from an edge as from the other
+        let from = |length: f32, count: u16| (length - f32::from(count.saturating_sub(1)) * DOTS) / 2.0;
+        let (left, top) = (from(wide, across), from(high, down));
+        let spots = (0..down).flat_map(|y| (0..across).map(move |x| [left + f32::from(x) * DOTS, top + f32::from(y) * DOTS]));
+        spots.fold(Shape::new(), |shape, [x, y]| shape.rounded_rect([x - POINT, y - POINT, 2.0 * POINT, 2.0 * POINT], POINT, ink))
+    });
+    let ground = ground.absolute(0.0, 0.0).w_full().h_full().inert().a11y_hidden();
+    row().key("tools-map").w_full().h(HEIGHT * scale).center().role("group").label(words().tools.map).child(ground).child(drawn)
 }
 
 #[cfg(test)]
@@ -216,10 +232,10 @@ mod tests {
     }
 
     #[test]
-    fn the_tools_are_spread_on_an_arc() {
-        assert_eq!(tool_spot(0, 1), [40.0, 108.0], "the next one alone");
-        assert_eq!([tool_spot(0, 3), tool_spot(1, 3), tool_spot(2, 3)], [[104.0, 62.0], [40.0, 108.0], [104.0, 154.0]]);
-        assert_eq!([runner_spot(0, 2), runner_spot(1, 2)], [[472.0, 82.0], [472.0, 134.0]]);
+    fn the_tiles_of_a_side_are_as_far_from_each_other() {
+        assert_eq!(tool_spot(0, 1), [40.0, 88.0], "the next one alone");
+        assert_eq!([tool_spot(0, 3), tool_spot(1, 3), tool_spot(2, 3)], [[40.0, 32.0], [40.0, 88.0], [40.0, 144.0]]);
+        assert_eq!([runner_spot(0, 2), runner_spot(1, 2)], [[680.0, 60.0], [680.0, 116.0]]);
         let wire = curve([0.0, 0.0], [10.0, 10.0]);
         assert_eq!((wire[0], wire[wire.len() - 1]), ([0.0, 0.0], [10.0, 10.0]));
     }

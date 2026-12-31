@@ -530,8 +530,11 @@ fn the_head_keeps_its_name_and_its_buttons_however_narrow() {
         desk.hears(changes("a"));
         let head = desk.rect("head-a");
         assert_eq!(desk.there("tags-a-add"), width != 400.0, "{width}: the tags, and the button that adds one, while there is room");
-        for key in ["name-a", "agents-a", "head-git-a", "tools-a", "more-a-trigger", "close-a", "chip-a-keys"] {
+        assert_eq!(desk.there("head-git-a"), width != 400.0, "{width}: Git is in the head while there is room");
+        let git = (width != 400.0).then_some("head-git-a");
+        for key in git.into_iter().chain(["name-a", "agents-a", "tools-a", "more-a-trigger", "close-a", "chip-a-keys"]) {
             let [x, y, w, h] = desk.rect(key);
+            assert!((y + h / 2.0 - (desk.rect("name-a")[1] + desk.rect("name-a")[3] / 2.0)).abs() < 2.0, "{width}: {key} is on the line of the name");
             assert!(
                 w > 10.0 && x >= head[0] && x + w <= head[0] + head[2] + 0.5 && y >= head[1] && y + h <= head[1] + head[3] + 0.5,
                 "{width}: {key} {:?} in {head:?}",
