@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use snowkite_core::net::link::{Link, News, Outbox};
 use snowkite_core::protocol;
 use snowkite_core::state::desk::{PanelView, TeamView};
-use snowkite_core::words;
+use snowkite_core::words::{self, t};
 
 use super::{Room, bar};
 use crate::{Panel, Snowkite};
@@ -443,30 +443,67 @@ fn a_long_question_scrolls_and_never_covers_the_message_box() {
     desk.hides("Session dev asks");
 }
 
+/// The wheel as a hand turns it, a little at a time over all that shows of the request, with a press on the button
+/// whenever it is in sight, until something is sent.
+fn reach_and_press(desk: &mut Desk, key: &str) -> bool {
+    // the buttons of a request that just came do nothing
+    crate::screens::questions::tests::pass(1.0);
+    desk.wait();
+    desk.draw();
+    for step in [-1000.0, 12.0, -12.0] {
+        for _ in 0..40 {
+            let [x, top, wide, tall] = desk.rect("asked");
+            let [_, y, _, h] = desk.rect(key);
+            if y + h / 2.0 > top && y + h / 2.0 < top + tall {
+                desk.press(key);
+                let done = if key.contains("option") {
+                    desk.tree().contains(t().composer.question.ready)
+                } else {
+                    desk.sent.try_iter().any(|one| one.contains("\"reply\"") || one.contains("\"allow\""))
+                };
+                if done {
+                    return true;
+                }
+            }
+            for (x, y) in [(x + 16.0, top + 4.0), (x + 16.0, top + tall / 2.0), (x + 16.0, top + tall - 4.0), (x + wide / 2.0, top + tall / 2.0)] {
+                desk.rt.wheel_xy(x, y, 0.0, step);
+                desk.draw();
+            }
+        }
+    }
+    false
+}
+
 #[test]
-fn a_long_question_in_a_short_room_keeps_who_asks_in_place_and_its_buttons_in_reach() {
+fn a_request_in_a_short_room_is_answered_however_much_is_typed() {
     let options: Vec<Value> = (1..=12).map(|n| json!({ "label": format!("Choice {n}"), "description": "What it changes for what comes next" })).collect();
     let question = json!({ "question": "Which one?", "header": "", "options": options, "multiSelect": false });
-    let asks = json!({ "state": "perm", "permissions": [{ "requestId": "r1", "tool": "AskUserQuestion", "detail": "", "questions": [question] }] });
-    for height in [300.0, 360.0, 500.0] {
-        let mut desk = Desk::sized(None, (WIDE, height), run(&at_work(), &[], json!({})), &[session("dev", "dev", asks.clone())]);
-        // several lines are being typed: the box takes more of the pane
-        desk.press("message");
-        desk.rt.paste("a line\n".repeat(8));
-        desk.draw();
-        let who = format!("ask-who-{RUN}");
-        let [_, before, _, _] = desk.rect(&who);
-        let [x, y, ..] = desk.rect("request-r1");
-        for _ in 0..3 {
-            desk.rt.wheel_xy(x + 6.0, y + 6.0, 0.0, -2000.0);
-            desk.draw();
+    let asks = |request: Value| session("dev", "dev", json!({ "state": "perm", "permissions": [request] }));
+    let command = asks(json!({ "requestId": "r1", "tool": "Bash", "detail": "npm run release", "canAlways": true }));
+    let asked = asks(json!({ "requestId": "r1", "tool": "AskUserQuestion", "detail": "", "questions": [question] }));
+    let mut failed = vec![];
+    for size in [(WIDE, 300.0), (WIDE, 360.0), (NARROW, 360.0), (WIDE, 520.0)] {
+        for lines in [0, 3, 8] {
+            for (request, presses) in [(&command, &["ask-dev-allow"][..]), (&asked, &["ask-dev-option-11", "ask-dev-send"][..])] {
+                let mut desk = Desk::sized(None, size, run(&at_work(), &[], json!({})), std::slice::from_ref(request));
+                if lines > 0 {
+                    desk.press("message");
+                    desk.rt.paste("a line\n".repeat(lines));
+                    desk.draw();
+                }
+                let [_, top, _, tall] = desk.rect("asked");
+                let [_, field, _, _] = desk.rect("box-top");
+                assert!(top + tall <= field + 0.5, "{size:?}, {lines} lines: the box is drawn over what is asked, {top}+{tall} past {field}");
+                for key in presses {
+                    if !reach_and_press(&mut desk, key) {
+                        failed.push(format!("{size:?}, {lines} lines: {key}"));
+                        break;
+                    }
+                }
+            }
         }
-        let [_, after, _, _] = desk.rect(&who);
-        assert_eq!(before, after, "who asks scrolled away at {height}");
-        let [_, send, _, _] = desk.rect(&format!("send-{}", super::run_draft(RUN)));
-        let [_, answer, _, tall] = desk.rect("ask-dev-send");
-        assert!(answer >= before && answer + tall <= send, "the answer at {answer} with the box at {send}, height {height}");
     }
+    assert!(failed.is_empty(), "out of reach: {failed:#?}");
 }
 
 #[test]
