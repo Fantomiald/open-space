@@ -4677,25 +4677,28 @@ pub static EN: Dictionary = Dictionary {
             close: "Close",
             reopen: "See what’s new",
             releases: ShowcaseWhatsNewReleases {
-                _3_3: ShowcaseWhatsNewReleases33 {
-                    title: "A new design",
-                    items: ShowcaseWhatsNewReleases33Items {
-                        today: ShowcaseWhatsNewReleases33ItemsToday {
-                            title: "Your day at a glance",
-                            text: "Every page now speaks the same language, and a new home page says what waits for you, what is running and what is done. The logo at the top left opens it.",
+                _3_4: ShowcaseWhatsNewReleases34 {
+                    title: "Your agents always in sight",
+                    items: ShowcaseWhatsNewReleases34Items {
+                        notch: ShowcaseWhatsNewReleases34ItemsNotch {
+                            title: "In the notch of your Mac",
+                            text: "The notch of your Mac says who is working and who waits for you. Allow, answer or start a session without leaving your app. Without a notch, it is a small pill.",
                         },
-                        tabs: ShowcaseWhatsNewReleases33ItemsTabs { title: "Your tabs on a single bar", text: "Tabs, tags, the pull request, Git and the tools fit on one line." },
-                        sections: ShowcaseWhatsNewReleases33ItemsSections {
-                            title: "Sections for your pipelines",
-                            text: "File your pipelines and automatons like your sessions: right-click them, or drag them.",
+                        memory: ShowcaseWhatsNewReleases34ItemsMemory {
+                            title: "One memory for all your agents",
+                            text: "Claude, Codex and Gemini follow the same rules and keep the same notes on a project. Read and correct them in the settings.",
                         },
-                        lighter: ShowcaseWhatsNewReleases33ItemsLighter {
-                            title: "Runs that start lighter",
-                            text: "A pipeline or an automaton can start without the Claude Code tools it does not need.",
+                        recruit: ShowcaseWhatsNewReleases34ItemsRecruit {
+                            title: "An agent that recruits",
+                            text: "In a pipeline, an agent splits the work, then picks how many agents it takes and their model. What comes next waits for all of them.",
                         },
-                        mods: ShowcaseWhatsNewReleases33ItemsMods {
-                            title: "Mods ready at once",
-                            text: "GitHub, GitLab, Jira, Linear, Sentry and Costs open on their last data, then refresh.",
+                        icon: ShowcaseWhatsNewReleases34ItemsIcon {
+                            title: "Pick your icon",
+                            text: "On a Mac, five icons for the Dock: Dark, Light, Graphite, Midnight and Ember.",
+                        },
+                        blocks: ShowcaseWhatsNewReleases34ItemsBlocks {
+                            title: "Each column in its own block",
+                            text: "The list, each session, the pipelines and the settings have their own frame: you see where one ends and the next begins.",
                         },
                     },
                 },
@@ -4715,6 +4718,8 @@ pub static EN: Dictionary = Dictionary {
                 look: "Pick a theme",
                 pipelines: "Open pipelines",
                 connections: "Open connections",
+                notch: "Open the setting",
+                memory: "Open the memory",
             },
         },
     },

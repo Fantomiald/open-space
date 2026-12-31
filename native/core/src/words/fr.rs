@@ -4756,28 +4756,28 @@ pub static FR: Dictionary = Dictionary {
             close: "Fermer",
             reopen: "Voir les nouveautés",
             releases: ShowcaseWhatsNewReleases {
-                _3_3: ShowcaseWhatsNewReleases33 {
-                    title: "Un nouveau design",
-                    items: ShowcaseWhatsNewReleases33Items {
-                        today: ShowcaseWhatsNewReleases33ItemsToday {
-                            title: "Ta journée en un coup d’œil",
-                            text: "Toutes les pages parlent la même langue, et une nouvelle page d’accueil dit ce qui t’attend, ce qui tourne et ce qui est fini. Le logo en haut à gauche l’ouvre.",
+                _3_4: ShowcaseWhatsNewReleases34 {
+                    title: "Tes agents toujours sous les yeux",
+                    items: ShowcaseWhatsNewReleases34Items {
+                        notch: ShowcaseWhatsNewReleases34ItemsNotch {
+                            title: "Dans l’encoche de ton Mac",
+                            text: "L’encoche de ton Mac dit qui travaille et qui t’attend. Autorise, réponds ou lance une session sans changer d’app. Sans encoche, c’est une petite pastille.",
                         },
-                        tabs: ShowcaseWhatsNewReleases33ItemsTabs {
-                            title: "Tes onglets sur une seule barre",
-                            text: "Les onglets, les tags, la pull request, Git et les outils tiennent sur une ligne.",
+                        memory: ShowcaseWhatsNewReleases34ItemsMemory {
+                            title: "Une mémoire pour tous tes agents",
+                            text: "Claude, Codex et Gemini suivent les mêmes règles et gardent les mêmes notes sur un projet. Lis-les et corrige-les dans les réglages.",
                         },
-                        sections: ShowcaseWhatsNewReleases33ItemsSections {
-                            title: "Des sections pour tes pipelines",
-                            text: "Range tes pipelines et tes automates comme tes sessions: un clic droit, ou glisse-les.",
+                        recruit: ShowcaseWhatsNewReleases34ItemsRecruit {
+                            title: "Un agent qui recrute",
+                            text: "Dans un pipeline, un agent découpe le travail, choisit combien d’agents il lui faut et leur modèle. La suite les attend tous.",
                         },
-                        lighter: ShowcaseWhatsNewReleases33ItemsLighter {
-                            title: "Des runs qui démarrent plus légers",
-                            text: "Un pipeline ou un automate peut partir sans les outils de Claude Code dont il n’a pas besoin.",
+                        icon: ShowcaseWhatsNewReleases34ItemsIcon {
+                            title: "Choisis ton icône",
+                            text: "Sur Mac, cinq icônes pour le Dock: Sombre, Claire, Graphite, Nuit et Braise.",
                         },
-                        mods: ShowcaseWhatsNewReleases33ItemsMods {
-                            title: "Des mods prêts tout de suite",
-                            text: "GitHub, GitLab, Jira, Linear, Sentry et Coûts s’ouvrent sur leurs dernières données, puis se mettent à jour.",
+                        blocks: ShowcaseWhatsNewReleases34ItemsBlocks {
+                            title: "Chaque colonne dans son bloc",
+                            text: "La liste, chaque session, les pipelines et les réglages ont leur propre cadre: tu vois où l’un finit et où l’autre commence.",
                         },
                     },
                 },
@@ -4797,6 +4797,8 @@ pub static FR: Dictionary = Dictionary {
                 look: "Choisir un thème",
                 pipelines: "Ouvrir les pipelines",
                 connections: "Ouvrir les connexions",
+                notch: "Ouvrir le réglage",
+                memory: "Ouvrir la mémoire",
             },
         },
     },
