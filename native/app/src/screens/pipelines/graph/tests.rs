@@ -603,6 +603,16 @@ fn the_dots_of_the_ground_keep_away_from_the_cards_and_follow_the_camera() {
 }
 
 #[test]
+fn the_ground_keeps_its_dots_beside_a_wait() {
+    let desk = Desk::of(&[member("a", &[]), member("b", &[]), with(member("c", &["a", "b"]), json!({ "wait": { "kind": "you" } }))]);
+    let board = desk.board();
+    let node = board.canvas.node(&"c".into()).expect("a card");
+    let ([left, top], zoom) = (board.canvas.world_to_screen(node.position), board.canvas.scale());
+    let beside = |[x, y]: &[f32; 2]| *x > left && *x < left + node.size[0] * zoom && *y > top && *y < top + 28.0 * zoom;
+    assert!(board.dots().iter().any(beside));
+}
+
+#[test]
 fn a_drag_given_up_with_escape_puts_the_card_back() {
     let mut desk = Desk::of(&three());
     let (from, before) = (desk.card("c"), desk.spot("c"));

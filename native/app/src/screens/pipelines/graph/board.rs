@@ -105,6 +105,8 @@ pub struct Board {
     pub canvas: NodeGraphState,
     /// the dots of the ground, which follow the camera without a new view
     pub ground_dots: LiveShape,
+    /// how far before its card a node drawn begins, for those with a wait
+    waits: HashMap<String, [f32; 2]>,
     /// the pane on the window
     pub rect: Option<[f32; 4]>,
     pub window: Option<String>,
@@ -259,6 +261,7 @@ impl Board {
                 None => self.canvas.add_node(node),
             }
         }
+        self.waits = specs.iter().filter(|spec| spec.gate).map(|spec| (spec.id.clone(), cards::lead_in(sideways))).collect();
         self.sync_links(&team, &shape, run, manages, c);
         self.canvas.sync_live_shapes();
     }
@@ -414,7 +417,11 @@ impl Board {
         while step * zoom < TIGHT {
             step *= 2.0;
         }
-        let cards: Vec<[f32; 4]> = self.canvas.nodes().iter().map(|node| [node.position[0], node.position[1], node.size[0], node.size[1]]).collect();
+        let card = |node: &GraphNode| {
+            let [x, y] = self.waits.get(node.id.as_str()).copied().unwrap_or_default();
+            [node.position[0] + x, node.position[1] + y, node.size[0] - x, node.size[1] - y]
+        };
+        let cards: Vec<[f32; 4]> = self.canvas.nodes().iter().map(card).collect();
         let along = |origin: f32, room: f32| ((-origin / zoom / step).ceil() as i32..=((room - origin) / zoom / step).floor() as i32).map(move |at| at as f32 * step);
         let near = |x: f32, y: f32| cards.iter().any(|[left, top, width, height]| x > left - CLEAR && x < left + width + CLEAR && y > top - CLEAR && y < top + height + CLEAR);
         along(top, height).flat_map(|y| along(left, width).map(move |x| [x, y])).filter(|[x, y]| !near(*x, *y)).map(|[x, y]| [left + x * zoom, top + y * zoom]).collect()
