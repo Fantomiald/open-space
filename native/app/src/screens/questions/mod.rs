@@ -23,7 +23,7 @@ mod permission;
 pub(crate) mod tests;
 
 pub use keys::{KeyRows, peek, secret_rows};
-pub use limit::{first_limit, hear_limits, limit_card};
+pub use limit::{first_limit, hear_limits, held_by_a_limit, limit_card};
 
 /// A request that just appeared answers nothing for this long: a double click must not answer what was not read.
 const GUARD: Duration = Duration::from_millis(400);

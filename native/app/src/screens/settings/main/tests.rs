@@ -50,7 +50,7 @@ fn preferences() -> Value {
         "automataPaused": false, "runPermissionMinutes": 0, "hooksAddress": "", "tailscaleTrust": false,
         "sessionLayout": "tabs", "tabsBySection": false, "quietTabs": 0, "restoreTabs": false, "nextAfterAnswer": false, "keepCheckpoints": false, "resumeWork": false,
         "gitSuggest": false, "gitStyle": "repo", "gitRule": "", "gitReview": false, "gitPullRule": "", "gitMerge": "",
-        "sendKey": "enter", "notifyAsks": false, "notifyDone": false, "notifyErrors": false, "keepAwake": false, "lidAwake": false, "confirmQuit": false, "autoUpdate": false,
+        "sendKey": "enter", "notifyAsks": false, "notifyDone": false, "notifyErrors": false, "keepAwake": false, "lidAwake": false, "confirmQuit": false, "notch": true, "notchOpens": "asks", "notchSize": "medium", "autoUpdate": false,
         "threadSize": "medium", "threadWidth": "full", "gitModel": "haiku", "gitDraft": false, "branchPrefix": "os/", "worktreesFolder": "", "cleanCaches": false, "cleanWorktreesDays": 0,
         "projectScripts": {}, "wallpaper": "dots", "wallpapers": [], "wallpaperVersion": "auto", "panelOpacity": 80
     }"#;
@@ -280,6 +280,8 @@ fn do_on(desk: &mut Desk, row: &str) -> Option<Value> {
     let choices = [
         ("timeFormat", "12h", json!("12h")),
         ("terminalMode", "internal", json!("internal")),
+        ("notchOpens", "all", json!("all")),
+        ("notchSize", "large", json!("large")),
         ("effort", "high", json!("high")),
         ("permissions", "plan", json!("plan")),
         ("accountsBrowser", "chrome", json!("chrome")),
@@ -394,6 +396,11 @@ fn each_row_sends_the_setting_the_page_sends_and_nothing_else() {
     desk.open(SettingsSection::General, None);
     do_on(&mut desk, "terminalMode");
     assert_eq!(desk.changes(), [json!({ "terminalMode": "internal" })]);
+    for (row, value) in [("notchOpens", json!("all")), ("notchSize", json!("large")), ("notch", json!(false))] {
+        desk.open(SettingsSection::General, None);
+        do_on(&mut desk, row);
+        assert_eq!(desk.changes(), [json!({ row: value })]);
+    }
     for (section, row) in [(SettingsSection::General, "confirmQuit"), (SettingsSection::About, "autoUpdate")] {
         desk.open(section, None);
         do_on(&mut desk, row);

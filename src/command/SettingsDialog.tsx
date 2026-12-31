@@ -90,7 +90,7 @@ const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group
   general: [
     ['locale', ['language', 'timeFormat']], ['input', ['sendKey', 'copyOnSelect', 'nextAfterAnswer']],
     ['news', ['notifyAsks', 'notifyDone', 'notifyErrors']], ['alerts', ['notifications', 'sound', 'pushPhone', 'absenceRecap']],
-    ['system', ['keepAwake', 'lidAwake', 'confirmQuit', 'terminalMode', ...(IS_WINDOWS ? ['terminal'] as const : [])]],
+    ['system', ['keepAwake', 'lidAwake', 'confirmQuit', 'notch', 'notchOpens', 'notchSize', 'terminalMode', ...(IS_WINDOWS ? ['terminal'] as const : [])]],
   ],
   office: [
     ['theme', ['windowStyle']], ['wallpaper', ['wallpaper', 'wallpaperVersion', 'panelOpacity']], ['text', ['threadFont', 'threadSize', 'threadWidth', 'terminalThread', 'timestamps', 'turnDuration', 'detailedActions']],
@@ -447,6 +447,9 @@ function SettingsEditor() {
       // the native window's own: a browser cannot quit nor update the app from here
       case 'confirmQuit':
       case 'appIcon':
+      case 'notch':
+      case 'notchOpens':
+      case 'notchSize':
       case 'autoUpdate': return null;
       case 'branchPrefix': return (
         <Row key={id} id={id} flash={flash} title={rows.branchPrefix.title} hint={<>{rows.branchPrefix.hint} <code>{worktreeNames('', 'apple pay', 1, draft.branchPrefix.trim()).branch}</code></>}>
