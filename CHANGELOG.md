@@ -1,5 +1,13 @@
 # Versions
 
+## 3.4.1
+
+- Encoche: repliée, elle porte le logo et compte les agents de chaque état: qui t'attend, qui s'est arrêté, qui a fini, qui travaille. Elle s'efface quand tu es dans Snowkite, et s'ouvre au survol sur la liste.
+- Premier lancement: retrouve tes projets d'Orca, T3 Code, Cursor, Windsurf et VS Code, reprends une conversation de Claude ou de Codex, et choisis ton thème en le voyant.
+- Nouvelle session: le dossier, le champ et les conversations à reprendre sont alignés, et un lien collé se lit par ses mots.
+- Pendant qu'un agent travaille, un seul bouton pour envoyer. « Couper et envoyer » est à côté des messages en attente.
+- Correction: Cmd et + agrandit de nouveau sur Mac, aussi dans une fenêtre sortie.
+
 ## 3.4.0
 
 - Tes agents dans l'encoche de ton Mac: qui travaille, qui a fini, qui t'attend. Autorise, réponds ou lance une session sans changer d'app. Sans encoche, sous Windows et Linux aussi, c'est une petite pastille. Elle se règle ou s'éteint dans Réglages > Général.
