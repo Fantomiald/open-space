@@ -1035,3 +1035,27 @@ fn a_session_started_on_a_machine_from_the_keyboard_has_it_once_it_opens() {
     assert!(!desk.shows("launcher"));
     assert_eq!(desk.rt.state.state.opened(), Some(id.as_str()));
 }
+
+#[test]
+fn a_word_longer_than_the_line_wraps_and_the_field_grows_to_its_most() {
+    let pasted = |words: &str| {
+        let mut desk = Desk::new(hello(json!({})));
+        desk.click("launcher-field");
+        desk.rt.paste(words);
+        desk.frame();
+        desk
+    };
+    let shown = |desk: &Desk, key: &str| desk.rt.presented(key).unwrap_or_else(|| panic!("no {key}")).0;
+    let height = |words: &str| shown(&pasted(words), "launcher-box")[3];
+    // twelve lines of 24, in a window tall enough to give them
+    let lines = pasted(&"x\n".repeat(40));
+    assert_eq!(shown(&lines, "scroll")[3], 12.0 * 24.0);
+    let most = shown(&lines, "launcher-box")[3];
+    let word = "x".repeat(2000);
+    assert_eq!(height(&word), most);
+    // the field has scrolled to its end, where the caret is: the last line is in what shows
+    let desk = pasted(&word);
+    let [words, seen] = ["launcher-field", "scroll"].map(|key| shown(&desk, key));
+    assert!(words[3] > seen[3], "{words:?} in {seen:?}");
+    assert!((words[1] + words[3] - seen[1] - seen[3]).abs() < 1.0, "{words:?} in {seen:?}");
+}
