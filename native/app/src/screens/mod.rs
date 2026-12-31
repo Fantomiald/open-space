@@ -16,6 +16,7 @@ pub mod git;
 pub mod menus;
 pub mod mods;
 pub mod new_session;
+pub mod notch;
 pub mod notices;
 pub mod onboarding;
 pub mod pages;

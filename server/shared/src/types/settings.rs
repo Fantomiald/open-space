@@ -493,6 +493,8 @@ words! { enum SendKey { Enter = "enter", Mod = "mod" } }
 words! { enum ThreadSize { Small = "small", Medium = "medium", Large = "large", Larger = "larger" } }
 words! { enum ThreadWidth { Narrow = "narrow", Medium = "medium", Full = "full" } }
 words! { enum Banner { Aquarium = "aquarium", Train = "train", Kite = "kite" } }
+words! { enum NotchSize { Small = "small", Medium = "medium", Large = "large" } }
+words! { enum NotchOpens { Never = "never", Asks = "asks", All = "all" } }
 words! { enum BannerPlace { Bottom = "bottom", Top = "top" } }
 words! { enum AppIcon { Dark = "dark", Light = "light", Graphite = "graphite", Midnight = "midnight", Ember = "ember" } }
 words! { enum GitModel { Haiku = "haiku", Sonnet = "sonnet", Opus = "opus" } }
@@ -632,6 +634,9 @@ preferences! {
         keep_awake: bool,
         lid_awake: bool,
         confirm_quit: bool,
+        notch: bool,
+        notch_opens: NotchOpens,
+        notch_size: NotchSize,
         auto_update: bool,
         send_key: SendKey,
         thread_size: ThreadSize,

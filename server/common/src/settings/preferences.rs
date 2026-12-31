@@ -42,7 +42,7 @@ use shared::types::{
     PartialPreferences, PermissionMode, Preferences, PushDetail, Record, Secret, SessionLayout, TagFallback, TerminalKind, TerminalMode, ThreadFont, TimeFormat, ToolUses,
     WallpaperVersion, WindowStyle,
 };
-use shared::types::{AppIcon, Banner, BannerPlace, GitModel, SendKey, ThreadSize, ThreadWidth};
+use shared::types::{AppIcon, Banner, BannerPlace, GitModel, NotchOpens, NotchSize, SendKey, ThreadSize, ThreadWidth};
 
 pub const MAX_AGENT_NOTE: usize = 600;
 pub const MAX_TAG_RULE: usize = 300;
@@ -133,6 +133,9 @@ pub fn default_preferences(home: &str) -> Preferences {
         keep_awake: true,
         lid_awake: false,
         confirm_quit: true,
+        notch: true,
+        notch_opens: NotchOpens::Asks,
+        notch_size: NotchSize::Medium,
         auto_update: true,
         send_key: SendKey::Enter,
         thread_size: ThreadSize::Medium,

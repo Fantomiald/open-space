@@ -5,7 +5,9 @@ use serde_json::Value;
 use super::js;
 use super::paths::is_full_path;
 use crate::accounts::providers::is_worker_cli;
-use crate::types::{AppIcon, AttentionKind, Banner, BannerPlace, GitModel, Num, PartialPreferences, PermissionMode, ProjectScripts, Record, SendKey, ThreadSize, ThreadWidth};
+use crate::types::{
+    AppIcon, AttentionKind, Banner, BannerPlace, GitModel, NotchOpens, NotchSize, Num, PartialPreferences, PermissionMode, ProjectScripts, Record, SendKey, ThreadSize, ThreadWidth,
+};
 
 pub const DEFAULT_BRANCH_PREFIX: &str = "os/";
 /// Days without activity after which a finished worktree goes (0: never).
@@ -79,6 +81,9 @@ pub fn parse_app_preferences(raw: &Value, found: &mut PartialPreferences) {
     found.keep_awake = flag("keepAwake");
     found.lid_awake = flag("lidAwake");
     found.confirm_quit = flag("confirmQuit");
+    found.notch = flag("notch");
+    found.notch_opens = word(&raw["notchOpens"], &[NotchOpens::Never, NotchOpens::Asks, NotchOpens::All]);
+    found.notch_size = word(&raw["notchSize"], &[NotchSize::Small, NotchSize::Medium, NotchSize::Large]);
     found.auto_update = flag("autoUpdate");
     found.git_draft = flag("gitDraft");
     found.clean_caches = flag("cleanCaches");

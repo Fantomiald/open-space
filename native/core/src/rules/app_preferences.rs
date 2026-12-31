@@ -9,7 +9,7 @@ use serde_json::Value;
 use super::js;
 use super::paths::is_full_path;
 use super::providers::is_worker_cli;
-use crate::protocol::{AppIcon, Banner, BannerPlace, GitModel, PermissionMode, Preferences, ProjectScripts, SendKey, ThreadSize, ThreadWidth};
+use crate::protocol::{AppIcon, Banner, BannerPlace, GitModel, NotchOpens, NotchSize, PermissionMode, Preferences, ProjectScripts, SendKey, ThreadSize, ThreadWidth};
 
 /// Days without activity after which a finished worktree goes (0: never).
 pub const CLEAN_WORKTREES_DAYS: [u64; 4] = [0, 7, 14, 30];
@@ -32,6 +32,9 @@ pub struct AppPreferences {
     pub keep_awake: bool,
     pub lid_awake: bool,
     pub confirm_quit: bool,
+    pub notch: bool,
+    pub notch_opens: NotchOpens,
+    pub notch_size: NotchSize,
     pub auto_update: bool,
     pub send_key: SendKey,
     pub thread_size: ThreadSize,
@@ -57,6 +60,9 @@ impl Default for AppPreferences {
             keep_awake: true,
             lid_awake: false,
             confirm_quit: true,
+            notch: true,
+            notch_opens: NotchOpens::Asks,
+            notch_size: NotchSize::Medium,
             auto_update: true,
             send_key: SendKey::Enter,
             thread_size: ThreadSize::Medium,
@@ -86,6 +92,9 @@ impl AppPreferences {
             keep_awake: said.keep_awake.unwrap_or(start.keep_awake),
             lid_awake: said.lid_awake.unwrap_or(start.lid_awake),
             confirm_quit: said.confirm_quit.unwrap_or(start.confirm_quit),
+            notch: said.notch.unwrap_or(start.notch),
+            notch_opens: said.notch_opens.clone().filter(|word| !matches!(word, NotchOpens::Other(_))).unwrap_or(start.notch_opens),
+            notch_size: said.notch_size.clone().filter(|word| !matches!(word, NotchSize::Other(_))).unwrap_or(start.notch_size),
             auto_update: said.auto_update.unwrap_or(start.auto_update),
             send_key: said.send_key.clone().filter(|word| !matches!(word, SendKey::Other(_))).unwrap_or(start.send_key),
             thread_size: said.thread_size.clone().filter(|word| !matches!(word, ThreadSize::Other(_))).unwrap_or(start.thread_size),
@@ -150,6 +159,9 @@ pub fn parse_app_preferences(raw: &Value) -> Preferences {
         keep_awake: switch("keepAwake"),
         lid_awake: switch("lidAwake"),
         confirm_quit: switch("confirmQuit"),
+        notch: switch("notch"),
+        notch_opens: word("notchOpens").map(NotchOpens::from).filter(|word| !matches!(word, NotchOpens::Other(_))),
+        notch_size: word("notchSize").map(NotchSize::from).filter(|word| !matches!(word, NotchSize::Other(_))),
         auto_update: switch("autoUpdate"),
         git_draft: switch("gitDraft"),
         clean_caches: switch("cleanCaches"),

@@ -55,6 +55,7 @@ pub struct Common {
     pub callouts: CommonCallouts,
     pub out: CommonOut,
     pub empty: CommonEmpty,
+    pub notch: CommonNotch,
 }
 
 pub struct CommonStack {
@@ -1378,6 +1379,28 @@ impl CommonEmptyGroupFeed {
             _ => None,
         }
     }
+}
+
+pub struct CommonNotch {
+    pub label: &'static str,
+    pub waiting: fn(f64) -> String,
+    pub failed: fn(f64) -> String,
+    pub finished: fn(f64) -> String,
+    pub working: fn(f64) -> String,
+    pub idle: &'static str,
+    pub away: &'static str,
+    pub open: &'static str,
+    pub back: &'static str,
+    pub wants_keys: &'static str,
+    pub wants_whole: &'static str,
+    pub wants_several: &'static str,
+    pub wants_limit: &'static str,
+    pub wants_you: &'static str,
+    pub reply: &'static str,
+    pub task: &'static str,
+    pub start: &'static str,
+    pub five_hours: &'static str,
+    pub longer: &'static str,
 }
 
 pub struct Session {
@@ -5131,6 +5154,9 @@ pub struct SettingsPrefsRows {
     pub keep_awake: SettingsPrefsRowsKeepAwake,
     pub lid_awake: SettingsPrefsRowsLidAwake,
     pub confirm_quit: SettingsPrefsRowsConfirmQuit,
+    pub notch: SettingsPrefsRowsNotch,
+    pub notch_opens: SettingsPrefsRowsNotchOpens,
+    pub notch_size: SettingsPrefsRowsNotchSize,
     pub thread_size: SettingsPrefsRowsThreadSize,
     pub thread_width: SettingsPrefsRowsThreadWidth,
     pub git_model: SettingsPrefsRowsGitModel,
@@ -5357,6 +5383,70 @@ impl SettingsPrefsRowsConfirmQuit {
         match key {
             "title" => Some(self.title),
             "hint" => Some(self.hint),
+            _ => None,
+        }
+    }
+}
+
+pub struct SettingsPrefsRowsNotch {
+    pub title: &'static str,
+    pub hint: &'static str,
+}
+
+impl SettingsPrefsRowsNotch {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "title" => Some(self.title),
+            "hint" => Some(self.hint),
+            _ => None,
+        }
+    }
+}
+
+pub struct SettingsPrefsRowsNotchOpens {
+    pub title: &'static str,
+    pub hint: &'static str,
+    pub options: SettingsPrefsRowsNotchOpensOptions,
+}
+
+pub struct SettingsPrefsRowsNotchOpensOptions {
+    pub never: &'static str,
+    pub asks: &'static str,
+    pub all: &'static str,
+}
+
+impl SettingsPrefsRowsNotchOpensOptions {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "never" => Some(self.never),
+            "asks" => Some(self.asks),
+            "all" => Some(self.all),
+            _ => None,
+        }
+    }
+}
+
+pub struct SettingsPrefsRowsNotchSize {
+    pub title: &'static str,
+    pub hint: &'static str,
+    pub options: SettingsPrefsRowsNotchSizeOptions,
+}
+
+pub struct SettingsPrefsRowsNotchSizeOptions {
+    pub small: &'static str,
+    pub medium: &'static str,
+    pub large: &'static str,
+}
+
+impl SettingsPrefsRowsNotchSizeOptions {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "small" => Some(self.small),
+            "medium" => Some(self.medium),
+            "large" => Some(self.large),
             _ => None,
         }
     }

@@ -231,6 +231,10 @@ impl Choice {
         Theme::over(&self.name, &self.style, self.wallpaper.opacity, None)
     }
 
+    pub fn still(&self) -> bool {
+        self.reduce_motion
+    }
+
     /// What a conversation is written in.
     pub fn thread_text(&self) -> TextStyle {
         let size = if self.thread_font == Family::Mono { self.thread_size * 0.9375 } else { self.thread_size };

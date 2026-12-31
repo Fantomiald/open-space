@@ -122,7 +122,7 @@ fn what_a_setting_says_of_itself_fits_on_one_line() {
 #[test]
 fn quitting_and_updating_are_found_on_the_computer_alone() {
     let has = |scope: Option<&DeviceScope>, row: &str| setting_entries(scope, true, false).iter().any(|entry| entry.row == row);
-    for row in ["confirmQuit", "autoUpdate", "appIcon"] {
+    for row in ["confirmQuit", "notch", "notchOpens", "notchSize", "autoUpdate", "appIcon"] {
         assert!(has(None, row) && !has(Some(&everything()), row), "{row}");
     }
 }

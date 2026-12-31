@@ -129,6 +129,9 @@ static ROWS: &[Row] = rows! {
     keep_awake "keepAwake" General Set("keepAwake"), hinted;
     lid_awake "lidAwake" General Set("lidAwake"), hinted;
     confirm_quit "confirmQuit" General Desktop, hinted;
+    notch "notch" General Desktop, hinted;
+    notch_opens "notchOpens" General Desktop, hinted;
+    notch_size "notchSize" General Desktop, hinted;
     terminal_mode "terminalMode" General Desktop, hinted;
     terminal "terminal" General Set("terminal"), hinted;
     window_style "windowStyle" Office Set("windowStyle"), hinted;

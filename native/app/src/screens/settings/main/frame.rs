@@ -43,8 +43,11 @@ const MENU: [(Option<&str>, &[SettingsSection]); 5] = {
 };
 
 /// Only Windows has terminals to choose from.
-const SYSTEM: &[&str] =
-    if cfg!(windows) { &["keepAwake", "lidAwake", "confirmQuit", "terminalMode", "terminal"] } else { &["keepAwake", "lidAwake", "confirmQuit", "terminalMode"] };
+const SYSTEM: &[&str] = if cfg!(windows) {
+    &["keepAwake", "lidAwake", "confirmQuit", "notch", "notchOpens", "notchSize", "terminalMode", "terminal"]
+} else {
+    &["keepAwake", "lidAwake", "confirmQuit", "notch", "notchOpens", "notchSize", "terminalMode"]
+};
 
 /// Only a Mac has its apps: elsewhere the group has no row, and is not shown.
 const COMPUTER: &[&str] = if cfg!(target_os = "macos") { &["computerApps"] } else { &[] };

@@ -24,7 +24,7 @@ export function typedNumber(text: string, { min, max, fallback, before, current 
 /** Where each row lives. A section without rows (keys, usage, shortcuts, logs) is found by its own name. */
 export const ROWS: Readonly<Record<SettingRow, SettingsSection>> = {
   language: 'general', timeFormat: 'general', sendKey: 'general', copyOnSelect: 'general', nextAfterAnswer: 'general', notifyAsks: 'general', notifyDone: 'general', notifyErrors: 'general',
-  notifications: 'general', sound: 'general', pushPhone: 'general', absenceRecap: 'general', keepAwake: 'general', lidAwake: 'general', confirmQuit: 'general', terminalMode: 'general', terminal: 'general',
+  notifications: 'general', sound: 'general', pushPhone: 'general', absenceRecap: 'general', keepAwake: 'general', lidAwake: 'general', confirmQuit: 'general', notch: 'general', notchOpens: 'general', notchSize: 'general', terminalMode: 'general', terminal: 'general',
   windowStyle: 'office', wallpaper: 'office', wallpaperVersion: 'office', panelOpacity: 'office', threadFont: 'office', threadSize: 'office', threadWidth: 'office', terminalThread: 'office', timestamps: 'office', turnDuration: 'office', detailedActions: 'office',
   sessionLayout: 'office', tabsBySection: 'office', quietTabs: 'office', restoreTabs: 'office', reduceMotion: 'office', aquarium: 'office', bannerPlace: 'office', appIcon: 'office',
   model: 'sessions', effort: 'sessions', permissions: 'sessions', agentNote: 'sessions', maxLive: 'sessions', resumeWork: 'sessions', keepCheckpoints: 'sessions', pipelineNews: 'sessions',
@@ -72,7 +72,7 @@ const ROW_NEEDS: Readonly<Record<SettingRow, RowNeed>> = {
   automata: { send: 'saveTrigger' }, hooksAddress: { set: 'hooksAddress' }, tailscaleTrust: { set: 'tailscaleTrust' },
   journalFolder: { set: 'journalFolder' }, automataFolder: { set: 'automataFolder' }, automataPaused: { set: 'automataPaused' }, runPermissionMinutes: { set: 'runPermissionMinutes' },
   computerApps: DESKTOP,
-  sendKey: { set: 'sendKey' }, notifyAsks: { set: 'notifyAsks' }, notifyDone: { set: 'notifyDone' }, notifyErrors: { set: 'notifyErrors' }, keepAwake: { set: 'keepAwake' }, lidAwake: { set: 'lidAwake' }, confirmQuit: DESKTOP, autoUpdate: DESKTOP, checkup: DESKTOP,
+  sendKey: { set: 'sendKey' }, notifyAsks: { set: 'notifyAsks' }, notifyDone: { set: 'notifyDone' }, notifyErrors: { set: 'notifyErrors' }, keepAwake: { set: 'keepAwake' }, lidAwake: { set: 'lidAwake' }, confirmQuit: DESKTOP, notch: DESKTOP, notchOpens: DESKTOP, notchSize: DESKTOP, autoUpdate: DESKTOP, checkup: DESKTOP,
   threadSize: { set: 'threadSize' }, threadWidth: { set: 'threadWidth' }, gitModel: { set: 'gitModel' }, gitDraft: { set: 'gitDraft' },
   branchPrefix: { set: 'branchPrefix' }, worktreesFolder: { set: 'worktreesFolder' }, projectScripts: { set: 'projectScripts' }, cleanWorktreesDays: { set: 'cleanWorktreesDays' }, cleanCaches: { set: 'cleanCaches' },
   cacheTimer: { set: 'cacheTimer' }, cacheTtl: { set: 'cacheTtl' }, cacheLead: { set: 'cacheLead' }, cacheCostLimit: { set: 'cacheCostLimit' }, cacheCostStyle: { set: 'cacheCostStyle' },
@@ -104,7 +104,7 @@ export function sectionsShown<S extends SettingsSection>(scope: DeviceScope | nu
 /** The rows and the sections without rows, with the words they answer to (their title, hint and section); those this page shows. */
 export function settingEntries(scope: DeviceScope | null = null): SettingEntry[] {
   const words = t.settings.prefs;
-  const rows = (Object.keys(ROWS) as SettingRow[]).filter((row) => ((row !== 'computerApps' && row !== 'lidAwake') || IS_MAC) && row !== 'confirmQuit' && row !== 'appIcon' && row !== 'autoUpdate' && (row !== 'terminal' || IS_WINDOWS) && rowShown(scope, row)).map((row) => {
+  const rows = (Object.keys(ROWS) as SettingRow[]).filter((row) => ((row !== 'computerApps' && row !== 'lidAwake') || IS_MAC) && row !== 'confirmQuit' && row !== 'appIcon' && row !== 'notch' && row !== 'notchOpens' && row !== 'notchSize' && row !== 'autoUpdate' && (row !== 'terminal' || IS_WINDOWS) && rowShown(scope, row)).map((row) => {
     const { title, hint } = words.rows[row] as { title: string; hint?: string };
     return { section: ROWS[row], row, label: title, sectionLabel: words.sections[ROWS[row]], words: `${hint ?? ''} ${CONFIG_LABELS[row] ? `${CONFIG_LABELS[row]} /config` : ''}` };
   });
