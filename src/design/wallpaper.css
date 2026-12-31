@@ -5,10 +5,6 @@
 .cp-wall[data-none] { background: linear-gradient(to top right, transparent calc(50% - 0.5px), var(--tint-4) calc(50% - 0.5px) calc(50% + 0.5px), transparent calc(50% + 0.5px)); }
 .cp-wall-option { position: relative; min-width: 0; }
 .cp-wall-option .cp-style-option__name > span { overflow: hidden; text-overflow: ellipsis; }
-.cp-wall-add { position: relative; }
-.cp-wall-add[aria-busy] { opacity: 0.6; }
-.cp-app .cp-settings .cp-wall-add > input[type='file'] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.cp-wall-add:has(:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: 1px; }
 
 .cp-opacity { display: flex; align-items: center; gap: 0.75rem; width: 15rem; }
 .cp-app .cp-settings .cp-opacity > input[type='range'] { flex: 1; min-width: 0; }
@@ -19,6 +15,9 @@
 :root[data-wallpaper] .cp-app[data-mode='focus'][data-view] {
   --veiled: linear-gradient(color-mix(in srgb, var(--theme-floor) var(--veil), transparent) 0 0);
   background: var(--veiled), var(--float-floor) var(--wallpaper) center / cover fixed;
+  --float-side: var(--float-nav);
+  --float-side-fill: var(--float-nav-fill);
+  --float-side-edge: var(--float-nav-edge);
 }
 :root[data-wallpaper][data-glass] .cp-app[data-mode='focus'][data-view] { --under: var(--veiled), var(--wallpaper-soft) center / cover var(--held); }
 @supports (background-image: -webkit-cross-fade(linear-gradient(red, red), linear-gradient(red, red), 50%)) {
@@ -36,11 +35,12 @@
   --work-glass: linear-gradient(var(--float-work) 0 0), var(--under);
   --float-nav-fill: var(--nav-glass);
   --float-work-fill: var(--work-glass);
+  --float-page-fill: var(--work-glass);
+  --float-block: transparent;
 }
-:root[data-glass] .cp-app[data-mode='focus'][data-view] > .cp-settings > .cp-settings__side { background: var(--nav-glass); }
+:root[data-glass] .cp-app[data-mode='focus'][data-view] > .cp-settings > .cp-settings__side { background: var(--work-glass); }
 :root[data-glass] .cp-app[data-mode='focus'][data-view] > .cp-settings > .cp-settings__main { background: var(--work-glass); box-shadow: none; }
 :root[data-glass] .cp-app[data-mode='focus'][data-view] .cp-settings .cp-settings__main :is(.cp-prefs__card, .cp-prefs__group) { background: none; }
-:root[data-glass] .cp-app[data-mode='focus'][data-view] .cp-settings .cp-settings__head.cp-settings__head { background: linear-gradient(var(--float-work) 0 0), var(--under), var(--theme-floor); }
 :root[data-glass] .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail.cp-detail { box-shadow: none; }
 :root[data-glass] .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail .cp-dock { background-color: color-mix(in srgb, var(--theme-field) calc(45% + var(--glass-share) * 0.55), transparent); }
 :root[data-glass] .cp-app[data-mode='focus'][data-view] .cp-main .cp-feed__item[data-kind='user'] .cp-feed__text { background: color-mix(in srgb, var(--theme-field) calc(45% + var(--glass-share) * 0.55), transparent); }

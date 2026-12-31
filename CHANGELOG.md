@@ -1,5 +1,56 @@
 # Versions
 
+## 3.4.2
+
+- Windows, avec tes projets dans WSL: Snowkite installe et lance son serveur dans ta distribution. Sessions, agents, git et dossiers sont ceux de Linux. Lance `setx SNOWKITE_WSL Ubuntu`, puis rouvre l'app.
+- Windows et Linux: Ctrl avec +, - et 0 règle le zoom de la fenêtre.
+- Une session lancée au clavier reste sélectionnée, et une session en onglet peut recevoir son premier tag.
+- Un dossier qui n'existe pas est refusé et nommé, sans perdre les autres réglages changés en même temps.
+- L'encoche garde sur une seule ligne les agents ouverts par un pipeline.
+- Correction: un commit refusé se relance même s'il contient un fichier supprimé.
+- Correction: une longue demande d'accord ne pousse plus le champ de message hors de l'écran, et un mot très long passe à la ligne.
+- Correction: une session ouverte avec une image seule prend un vrai titre.
+- Correction, Windows: `os-secret run` et `os-secret file` marchent de nouveau dans Git Bash.
+
+Merci à JbPons et à alexvlrt pour leur code.
+
+## 3.4.1
+
+- Encoche: repliée, elle porte le logo et compte les agents de chaque état: qui t'attend, qui s'est arrêté, qui a fini, qui travaille. Elle s'efface quand tu es dans Snowkite, et s'ouvre au survol sur la liste.
+- Premier lancement: retrouve tes projets d'Orca, T3 Code, Cursor, Windsurf et VS Code, reprends une conversation de Claude ou de Codex, et choisis ton thème en le voyant.
+- Nouvelle session: le dossier, le champ et les conversations à reprendre sont alignés, et un lien collé se lit par ses mots.
+- Pendant qu'un agent travaille, un seul bouton pour envoyer. « Couper et envoyer » est à côté des messages en attente.
+- Correction: Cmd et + agrandit de nouveau sur Mac, aussi dans une fenêtre sortie.
+
+## 3.4.0
+
+- Tes agents dans l'encoche de ton Mac: qui travaille, qui a fini, qui t'attend. Autorise, réponds ou lance une session sans changer d'app. Sans encoche, sous Windows et Linux aussi, c'est une petite pastille. Elle se règle ou s'éteint dans Réglages > Général.
+- Mémoire partagée: Claude, Codex et Gemini suivent les mêmes règles et gardent les mêmes notes sur un projet. À allumer dans Réglages > Mémoire, où tu peux aussi lire, corriger et supprimer chaque note.
+- Pipelines: un agent peut en recruter d'autres pendant un lancement. Il découpe le travail, choisit combien il en faut et leur modèle, et la suite les attend tous.
+- Mac: choisis l'icône de Snowkite dans le Dock, parmi cinq.
+- Chaque colonne est un bloc: la liste, chaque session, les pipelines et les réglages.
+- Correction: un clic dans le champ de message ne sélectionne et ne copie plus rien tout seul. Sous Windows, un double-clic prend le mot sans l'espace qui le suit.
+- Correction: une demande posée au-dessus du champ de message reste à sa place, et un nom trop long défile jusqu'au bout.
+
+## 3.3.0
+
+- Nouveau design: chaque page a la même mise en page, les mêmes boutons et les mêmes champs. La navigation est posée sur le fond, ton travail dans un cadre.
+- « Aujourd'hui »: une page d'accueil qui dit ce qui t'attend, ce qui tourne et ce qui est fini. Le logo en haut à gauche l'ouvre.
+- Sessions en onglets: les onglets, les tags, la pull request, Git et les outils tiennent sur une seule barre.
+- Thèmes sombres: le fond, la page, les blocs et les champs se distinguent mieux.
+- Apparence: un aperçu de Snowkite suit tes réglages en direct.
+- Pipelines et automates: range-les dans tes propres sections, avec un clic droit ou en les glissant. Un agent peut aussi le faire.
+- Démarrage allégé: un pipeline, son lead compris, ou un automate peut partir sans les outils de Claude Code dont il n'a pas besoin.
+- Supprimer demande toujours confirmation, dans la même petite fenêtre partout.
+- Les mods GitHub, GitLab, Jira, Linear, Sentry et Coûts s'ouvrent tout de suite sur leurs dernières données.
+- À propos: chaque bouton de mise à jour est à côté de ce qu'il met à jour.
+- Correction, macOS 27.2: Snowkite refusait le navigateur et les autres programmes de ton ordinateur (erreur 403).
+- Correction, Mac: ⌘` passe aussi par une conversation, un mod ou un navigateur sorti dans sa fenêtre.
+- Correction, Mac: le bouton qui replie la liste ne touche plus les boutons de la fenêtre, à tous les zooms.
+- Si tu lies plusieurs ordinateurs, mets-les tous à jour: une version plus ancienne refuse un pipeline qui coupe des outils.
+
+Merci à JbPons et à gcazin pour leur code.
+
 ## 3.2.0
 
 - Fond d'écran: une image derrière l'app, parmi cinq fournies, en clair et en sombre, ou la tienne. Règle l'opacité des panneaux, le texte reste lisible.

@@ -92,6 +92,7 @@ const ALWAYS: &[&str] = &[
     "continueTeamRun",
     "reopenTeamRun",
     "relaunchTeamMember",
+    "skipTeamMember",
     "forgetTeamRun",
     "renameTeamRun",
     "tagTeamRun",
@@ -141,6 +142,7 @@ const DEVICE_PREFERENCES: &[&str] = &[
     "threadWidth",
     "terminalThread",
     "listSections",
+    "automationSections",
 ];
 /// With the notes, the star of a note (kept in the settings) goes with them.
 const NOTES_PREFERENCES: &[&str] = &["favoriteNotes"];
@@ -290,6 +292,7 @@ fn phone_sees(message: &OwnMessage) -> Sees {
         | M::ModStore { .. }
         | M::ModCreated { .. }
         | M::RootSuggestions { .. }
+        | M::OtherApps { .. }
         | M::Terminals { .. }
         | M::Took { .. }
         | M::Coming { .. } => Sees::Deny,
@@ -298,6 +301,8 @@ fn phone_sees(message: &OwnMessage) -> Sees {
         M::AutomatonLog { .. } | M::TriggerError { .. } | M::ClaudeUpdate { .. } | M::AgentUpdate { .. } | M::TeamError { .. } | M::AgentRoles { .. } => Sees::Deny,
         // the Claude accounts name their emails, the server's log may name anything: the computer's only
         M::Accounts { .. } | M::Logs { .. } | M::LogEntry { .. } => Sees::Deny,
+        // what the agents know of the user
+        M::Memory { .. } | M::MemoryNote { .. } => Sees::Deny,
         M::TerminalTabs { .. } | M::TerminalOpened { .. } | M::TerminalOutput { .. } | M::PointedElement { .. } | M::ProjectCommands { .. } | M::DevServers { .. } => Sees::Deny,
         // the forges' CLI and the accounts they are signed in to: Settings > Connections, the computer's only
         M::Forges { .. } | M::Setup { .. } => Sees::Deny,

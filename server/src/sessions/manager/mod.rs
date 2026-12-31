@@ -340,6 +340,10 @@ pub trait ManagerDeps {
     fn secrets(&self) -> Option<Rc<SecretStore>> {
         None
     }
+    /// every agent is given the rules of the others and one folder of notes per project
+    fn share_memory(&self) -> bool {
+        false
+    }
     /// the variables that let a session's os-secret reach them
     fn secret_env(&self, _session_id: &str) -> Environment {
         Environment::new()
@@ -457,6 +461,8 @@ struct State {
     agent_spent: HashMap<String, f64>,
     /// the browsers each session's last process was launched with
     launched_browsers: HashMap<String, BrowserLaunch>,
+    /// the folder of the notes each session on another agent than Claude was told of
+    shared_notes: HashMap<String, PathBuf>,
     /// sessions whose process waits for the end of a turn to be released for other browsers
     switching_browsers: HashSet<String>,
     /// what each is told once relaunched: they go on by themselves

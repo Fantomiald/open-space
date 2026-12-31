@@ -4,11 +4,12 @@ import { MAX_MOD_DESCRIPTION, MAX_MOD_NAME, MOD_REFRESH, type ModIcon, type ModI
 import { isSecretName, type SecretEntry } from '../../shared/secrets.ts';
 import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
-import { AlertIcon, CloseIcon, KeyIcon, SparklesIcon } from './Icons.tsx';
+import { BesideHead } from './Beside.tsx';
+import { AlertIcon, KeyIcon, SparklesIcon } from './Icons.tsx';
 import { useModAccount } from './ModConnect.tsx';
 import { SecretRows } from './SecretPrompt.tsx';
 import { ModIconPicker } from './ModIconPicker.tsx';
-import { hasLogo, ModMark } from './ModLogo.tsx';
+import { hasLogo, ModLogo } from './ModLogo.tsx';
 
 const withValue = (rows: readonly SecretEntry[]) => rows.map((row) => ({ name: row.name.trim(), value: row.value })).filter((row) => row.name);
 
@@ -52,54 +53,45 @@ export function ModSettingsView({ mod, onClose }: { mod: ModInfo; onClose: () =>
   };
   return (
     <form className="cp-mod-form" onSubmit={save} aria-label={words.title(mod.name)}>
-      <header className="cp-mod-form__head">
-        <span className="cp-mod-form__badge" aria-hidden="true"><ModMark mod={{ catalog: mod.catalog, icon, logo }} /></span>
-        <h3>{words.title(name.trim() || mod.name)}</h3>
-        <button type="button" className="cp-icon-button" aria-label={words.close} title={words.close} onClick={onClose}><CloseIcon /></button>
-      </header>
-
-      <div className="cp-mod-form__content">
+      <BesideHead mark={<ModLogo official={mod.catalog?.id ?? null} icon={icon} chosen={logo} size="small" />} title={words.title(name.trim() || mod.name)} close={words.close} onClose={onClose} />
+      <div className="cp-beside__body cp-beside__fields">
         {mod.connection && (
-          <div className="cp-mod-form__field">
+          <div className="cp-field">
             <span>{t.mods.connect.row}</span>
             <div className="cp-mod-connect__row">
               <span>{t.mods.connect.services[mod.connection]}<small>{!mod.connected ? t.mods.connect.disconnected : mod.uses ? account : t.mods.connect.keyed}</small></span>
               {mod.connected
                 ? (
                   <span className="cp-mod-connect__acts">
-                    {toolOfMod(mod) && <button type="button" className="cp-button" data-size="small" onClick={() => openModConnect(mod.id)}>{t.mods.connect.change}</button>}
-                    <button type="button" className="cp-button" data-variant="quiet" data-size="small" onClick={() => disconnectMod(mod.id)}>{t.mods.connect.disconnect}</button>
+                    {toolOfMod(mod) && <button type="button" className="cp-button" onClick={() => openModConnect(mod.id)}>{t.mods.connect.change}</button>}
+                    <button type="button" className="cp-button" data-variant="quiet" onClick={() => disconnectMod(mod.id)}>{t.mods.connect.disconnect}</button>
                   </span>
                 )
-                : <button type="button" className="cp-button" data-size="small" onClick={() => openModConnect(mod.id)}>{t.mods.connect.connect}</button>}
+                : <button type="button" className="cp-button" onClick={() => openModConnect(mod.id)}>{t.mods.connect.connect}</button>}
             </div>
           </div>
         )}
-        <label className="cp-mod-form__field">
+        <label className="cp-field">
           <span>{words.name}</span>
           <input value={name} maxLength={MAX_MOD_NAME} required onChange={(event) => setName(event.target.value)} autoComplete="off" ref={first} />
         </label>
-        <label className="cp-mod-form__field">
+        <label className="cp-field">
           <span>{words.description}</span>
           <input value={description} maxLength={MAX_MOD_DESCRIPTION} placeholder={words.descriptionPlaceholder} onChange={(event) => setDescription(event.target.value)} autoComplete="off" />
         </label>
         {!hasLogo(mod) && <ModIconPicker icon={icon} logo={logo} onPick={(picked) => { setIcon(picked.icon); setLogo(picked.logo); }} />}
-        <div className="cp-mod-form__field" role="radiogroup" aria-label={words.refreshLabel}>
-          <span aria-hidden="true">{words.refreshLabel}</span>
-          <div className="cp-mod-form__choices" data-many>
-            {MOD_REFRESH.map((seconds) => (
-              <button key={seconds} type="button" role="radio" className="cp-mod-form__choice" aria-checked={seconds === refresh} onClick={() => setRefresh(seconds)}>{words.pace(seconds)}</button>
-            ))}
-          </div>
+        <label className="cp-field">
+          <span>{words.refreshLabel}</span>
+          <select value={refresh} onChange={(event) => setRefresh(Number(event.target.value) as ModInfo['refresh'])}>
+            {MOD_REFRESH.map((seconds) => <option key={seconds} value={seconds}>{words.pace(seconds)}</option>)}
+          </select>
           <small>{refresh ? words.refreshHint(refresh) : words.refreshNever}</small>
-        </div>
-        {linked && <div className="cp-mod-form__field" role="radiogroup" aria-label={words.button}>
+        </label>
+        {linked && <div className="cp-field" role="group" aria-label={words.button}>
           <span aria-hidden="true">{words.button}</span>
-          <div className="cp-mod-form__choices">
-            <button type="button" role="radio" className="cp-mod-form__choice" aria-checked={!refreshTrigger} onClick={() => setRefreshTrigger(null)}>{words.buttonReload}</button>
-            <button type="button" role="radio" className="cp-mod-form__choice" aria-checked={!!refreshTrigger} onClick={() => setRefreshTrigger(linked.id)}>
-              {words.buttonRun(linked.name)}
-            </button>
+          <div className="cp-segmented" role="radiogroup" aria-label={words.button}>
+            <button type="button" role="radio" aria-checked={!refreshTrigger} onClick={() => setRefreshTrigger(null)}>{words.buttonReload}</button>
+            <button type="button" role="radio" aria-checked={!!refreshTrigger} onClick={() => setRefreshTrigger(linked.id)}>{words.buttonRun(linked.name)}</button>
           </div>
           {refreshTrigger && triggers.length > 1 && (
             <select aria-label={words.buttonPick} value={refreshTrigger} onChange={(event) => setRefreshTrigger(event.target.value)}>
@@ -109,22 +101,20 @@ export function ModSettingsView({ mod, onClose }: { mod: ModInfo; onClose: () =>
           <small>{refreshTrigger ? words.buttonRunHint : words.buttonReloadHint}</small>
         </div>}
         {hasVariables && (
-          <div className="cp-mod-form__field cp-mod-form__env">
+          <div className="cp-field">
             <span>{words.env}</span>
-            <p className="cp-mod-form__note"><KeyIcon />{words.envHint}</p>
+            <p className="cp-note"><KeyIcon />{words.envHint}</p>
             {elsewhere?.length ? <p className="cp-keys__warning" role="status"><AlertIcon />{t.settings.keys.modUnreachable(elsewhere)}</p> : null}
             <SecretRows rows={rows} setRows={setRows} fixed={asked} kept={mod.envSet} hints={hints} addLabel={words.addVariable} focused={false} />
-            {!rowsValid && <p className="cp-mod-form__error" role="alert">{words.envInvalid}</p>}
+            {!rowsValid && <p data-tone="error" role="alert">{words.envInvalid}</p>}
           </div>
         )}
       </div>
 
-      <footer className="cp-mod-form__foot">
+      <footer className="cp-beside__foot">
         <button type="button" className="cp-button" onClick={() => editMod(mod.id)}><SparklesIcon />{words.editWithAgent}</button>
-        <span className="cp-mod-form__actions">
-          <button type="button" className="cp-button" onClick={onClose}>{words.cancel}</button>
-          <button type="submit" className="cp-button" data-variant="primary" disabled={!valid}>{words.save}</button>
-        </span>
+        <button type="button" className="cp-button" onClick={onClose}>{words.cancel}</button>
+        <button type="submit" className="cp-button" data-variant="primary" disabled={!valid}>{words.save}</button>
       </footer>
     </form>
   );

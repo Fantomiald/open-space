@@ -6,11 +6,19 @@ use std::sync::LazyLock;
 use rune::{Color, El, el};
 
 use crate::theme::Theme;
+use crate::theme::style::Style;
+
+pub const CLASSIC: &str = "classic";
 
 /// The theme of the first start and of the opening, whatever the one chosen.
 pub fn classic() -> &'static Theme {
     static CLASSIC: LazyLock<Theme> = LazyLock::new(Theme::default);
     &CLASSIC
+}
+
+/// The one of the first start once a style was picked in it.
+pub fn dressed(name: &str, style: &Style) -> Theme {
+    Theme::of(name, style)
 }
 
 /// A colour of that file, and how much of it.
@@ -45,13 +53,6 @@ pub const ORB_LIGHT: Ink = Ink(0xaabeff, 0.12);
 pub const ORB_SHADOW: Ink = Ink(0x96aaff, 0.25);
 /// The light that runs round what is being looked at: its tail and its head.
 pub const FIBRE: [Ink; 2] = [Ink(0xbecdff, 0.15), Ink(0xebf0ff, 0.95)];
-
-/// The screen a notification comes in on.
-pub const DESK: [Ink; 2] = [Ink(0x1b2232, 1.0), Ink(0x0f1218, 1.0)];
-pub const NOTE: Ink = Ink(0x282c36, 0.82);
-pub const NOTE_ICON: [Ink; 2] = [Ink(0x24262c, 1.0), Ink(0x121317, 1.0)];
-pub const NOTE_TEXT: Ink = Ink(0xffffff, 0.75);
-pub const NOTE_WHEN: Ink = Ink(0xffffff, 0.5);
 
 /// A round light, `size` points across, that ends at `end` of its half.
 pub fn halo(size: f32, light: [Ink; 2], end: f32) -> El {

@@ -22,6 +22,7 @@ use crate::base::json::Json;
 use crate::claude::stream::result_card::{ResultRefusal, ResultRequest};
 use crate::sessions::manager::RewindPreview;
 use crate::sessions::session::Hold;
+use crate::sessions::store::shared_memory::SharedNotes;
 use crate::settings::preferences::{default_preferences, parse_preferences};
 use crate::simulators::Error as SimulatorError;
 use crate::simulators::manager::{ElementWhy, Picture};
@@ -115,6 +116,8 @@ pub struct FakeApi {
     /// the sessions offered the simulator tools and use_mac_apps
     pub simulator_offered: RefCell<Vec<String>>,
     pub mac_offered: RefCell<Vec<String>>,
+    /// the notes shared with s1
+    pub shared_notes: RefCell<Option<SharedNotes>>,
     /// what turning the Mac's apps on comes to
     pub mac_apps: RefCell<MacApps>,
     pub simulator: Rc<FakeSimulator>,
@@ -159,6 +162,7 @@ impl Default for FakeApi {
             send_back: Cell::default(),
             simulator_offered: RefCell::default(),
             mac_offered: RefCell::default(),
+            shared_notes: RefCell::default(),
             mac_apps: RefCell::new(MacApps::Unconfirmed),
             simulator: Rc::default(),
         }
@@ -422,6 +426,10 @@ impl OpenSpaceApi for FakeApi {
         self.preferences.borrow_mut().list_sections = Some(sections);
         ready(Ok(()))
     }
+    fn save_automation_sections(&self, sections: ListSections) -> ApiFuture<'_, ()> {
+        self.preferences.borrow_mut().automation_sections = Some(sections);
+        ready(Ok(()))
+    }
     fn configure_mod<'a>(&'a self, id: &'a str, settings: ModSettings) -> ApiFuture<'a, ()> {
         self.did(format!("configure {id} {}", json!(settings)));
         ready(Ok(()))
@@ -518,6 +526,9 @@ impl OpenSpaceApi for FakeApi {
         self.did(format!("machine {machine} {}", json!(options)));
         let made = session(json!({ "id": "m1_b", "name": "New", "cwd": options.cwd, "permissionMode": options.permission_mode }));
         ready(Ok(made))
+    }
+    fn shared_notes(&self, session_id: &str) -> Option<SharedNotes> {
+        self.shared_notes.borrow().clone().filter(|_| session_id == "s1")
     }
     fn mac_apps_offered(&self, session_id: &str) -> bool {
         self.mac_offered.borrow().iter().any(|id| id == session_id)
@@ -656,8 +667,13 @@ impl OpenSpaceApi for FakeApi {
         self.did(format!("rename run {run_id} {name}"));
         ready(Ok(()))
     }
-    fn team_verdict<'a>(&'a self, session_id: &'a str, ok: bool, reason: &'a str) -> ApiFuture<'a, Result<(), VerdictRefusal>> {
-        self.did(format!("verdict {session_id} {ok} {reason}"));
+    fn team_recruit<'a>(&'a self, session_id: &'a str, lots: Vec<Lot>) -> ApiFuture<'a, Vec<String>> {
+        self.did(format!("recruit {session_id} {lots:?}"));
+        ready(Ok(lots.into_iter().map(|lot| lot.name).collect())).boxed_local()
+    }
+    fn team_verdict<'a>(&'a self, session_id: &'a str, ok: bool, reason: &'a str, agents: Vec<String>) -> ApiFuture<'a, Result<(), VerdictRefusal>> {
+        let agents = agents.iter().map(|name| format!(" {name}")).collect::<String>();
+        self.did(format!("verdict {session_id} {ok} {reason}{agents}"));
         ready(Ok(if session_id == "s1" { Ok(()) } else { Err(VerdictRefusal::Lead) }))
     }
 }

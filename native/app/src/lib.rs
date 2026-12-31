@@ -134,7 +134,9 @@ places! {
     menus: screens::menus::Menus,
     marks: screens::shared::marks::Marks,
     media: screens::shared::media::Media,
+    filed: screens::shared::filed::Filed,
     notices: screens::notices::Notices,
+    notch: screens::notch::Notch,
     terminal: screens::terminal::Terminal,
     browser: screens::browser::Browser,
     computer: screens::computer::Computer,
@@ -195,6 +197,7 @@ places! {
     main_window: desktop::window::MainWindow,
     background: desktop::background::Background,
     notify: desktop::notify::Notify,
+    dock: desktop::dock::Dock,
     saved_keys: desktop::keys::SavedKeys,
     updater: desktop::update::Updater,
     server: desktop::server::Server,
@@ -426,6 +429,11 @@ fn files_over(app: &mut Snowkite, over: bool, tx: &mut Tx) {
     app.simulator_app.files_over(tx.drag_paths().filter(|_| over).unwrap_or_default());
 }
 
+fn window_focus(app: &mut Snowkite, focused: bool, tx: &mut Tx) {
+    screens::browser::window_focus(app, focused, tx);
+    screens::notch::window_focus(app, focused, tx);
+}
+
 fn pasted(app: &mut Snowkite, words: &str, tx: &mut Tx) {
     PLACES.iter().any(|place| (place.paste)(app, words, tx));
 }
@@ -456,8 +464,9 @@ fn drawn(view: fn(&Snowkite, &mut Cx<Snowkite>) -> El, app: &Snowkite, cx: &mut 
         .instant_changes()
         .fill(app.look.theme.colors.floor)
         .on_paste(pasted)
+        .on_pointer_move_local(screens::composer::r#box::pointer_moved)
         .on_drop_hover_within(files_over)
-        .on_window_focus(screens::browser::window_focus)
+        .on_window_focus(window_focus)
         .child(app.look.floor())
         .child(body);
     for place in PLACES {

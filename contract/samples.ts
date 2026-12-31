@@ -90,6 +90,7 @@ const fullPreferences: Full<Preferences> = {
   accountFallback: true, automataAccount: 'main', defaultAccount: 'work',
   dashboards: [{ id: 'board-1', name: 'Numbers', tiles: [{ mod: 'sales', x: 0, y: 0, w: 2, h: 3 }] }],
   listSections: { sections: [{ id: 'section-1', name: 'Shop' }], placed: { [sessionId]: 'section-1' }, pinned: [sessionId] },
+  automationSections: { sections: [{ id: 'section-1', name: 'Shop' }], placed: { [triggerId]: 'section-1' }, pinned: [triggerId] },
   tagRules: {
     rules: [{
       id: 'rule-1', on: true, actions: [{ kind: 'add', value: 'Shop' }],
@@ -106,9 +107,9 @@ const fullPreferences: Full<Preferences> = {
   },
   cacheTimer: true, cacheTtl: '1h', cacheLead: 5, cacheCostLimit: 0.5, cacheCostStyle: 'times', forges: { github: true, gitlab: false, gitea: false },
   gitSuggest: true, gitStyle: 'conventional', gitRule: 'name the ticket', gitPullRule: 'say how to check it', gitReview: true, gitMerge: 'squash', sessionLayout: 'tabs',
-  tabsBySection: true, quietTabs: 1, restoreTabs: true, nextAfterAnswer: true, keepCheckpoints: true, resumeWork: true, modSort: 'name', railHidden: ['tools'], hiddenServers: { main: ['linear'] },
+  tabsBySection: true, quietTabs: 1, restoreTabs: true, nextAfterAnswer: true, keepCheckpoints: true, resumeWork: true, shareMemory: true, modSort: 'name', railHidden: ['tools'], hiddenServers: { main: ['linear'] },
   toolUses: { main: { linear: 'work' } }, toolLogos: { intranet: 'data:image/png;base64,iVBORw0KGgo=' }, relaysOff: ['account:work', 'gemini'], cachesFreed: 12_000_000_000,
-  notifyAsks: true, notifyDone: false, notifyErrors: true, keepAwake: false, lidAwake: true, confirmQuit: false, autoUpdate: false, sendKey: 'mod', threadSize: 'large', threadWidth: 'narrow', banner: 'train', bannerPlace: 'top',
+  notifyAsks: true, notifyDone: false, notifyErrors: true, keepAwake: false, lidAwake: true, confirmQuit: false, notch: false, notchOpens: 'all', notchSize: 'large', autoUpdate: false, sendKey: 'mod', threadSize: 'large', threadWidth: 'narrow', banner: 'train', bannerPlace: 'top', appIcon: 'ember',
   gitModel: 'sonnet', gitDraft: true, branchPrefix: 'feat/', worktreesFolder: '/home/sam/worktrees', cleanWorktreesDays: 14, cleanCaches: true,
   projectScripts: { [cwd]: { setup: 'npm ci', archive: 'rm -rf dist', commands: 'dev: npm run dev', provider: 'codex', model: 'gpt-6', permissionMode: 'manual', isolate: true } },
 };
@@ -123,20 +124,20 @@ const barePreferences: Bare<Preferences> = {
   terminalThread: false, aquarium: false, idleCompact: 0, isolate: 'busy', accountsBrowser: 'shared', keptSites: [], accountFallback: false, automataAccount: '', defaultAccount: '',
   automataPaused: false, runPermissionMinutes: 0, providerFallback: false, providerFallbackOrder: [], imageAgent: 'off', imageRelay: false,
   cacheTimer: false, cacheTtl: 'auto', cacheLead: 0, cacheCostLimit: 0.5, cacheCostStyle: 'usd',
-  notifyAsks: true, notifyDone: true, notifyErrors: true, keepAwake: true, lidAwake: false, confirmQuit: true, autoUpdate: true, sendKey: 'enter', threadSize: 'medium', threadWidth: 'full', banner: 'aquarium', bannerPlace: 'bottom',
+  notifyAsks: true, notifyDone: true, notifyErrors: true, keepAwake: true, lidAwake: false, confirmQuit: true, notch: true, notchOpens: 'asks', notchSize: 'medium', autoUpdate: true, sendKey: 'enter', threadSize: 'medium', threadWidth: 'full', banner: 'aquarium', bannerPlace: 'bottom', appIcon: 'dark',
   gitModel: 'haiku', gitDraft: false, branchPrefix: 'os/', worktreesFolder: '', cleanWorktreesDays: 0, cleanCaches: false, projectScripts: {},
   gitSuggest: false, gitStyle: 'repo', gitRule: '', gitPullRule: '', gitReview: false, gitMerge: '', sessionLayout: 'windows', tabsBySection: false, quietTabs: 0, restoreTabs: false,
   nextAfterAnswer: false,
 };
 
 const leanPreferences: Partial<Preferences> = {
-  claude: {}, customStyles: [{ id: 'mine', name: 'Mine', colors }], styleOverrides: { nord: colors }, listSections: { sections: [], placed: {} }, tagRules: { rules: [] },
+  claude: {}, customStyles: [{ id: 'mine', name: 'Mine', colors }], styleOverrides: { nord: colors }, listSections: { sections: [], placed: {} }, automationSections: { sections: [], placed: {} }, tagRules: { rules: [] },
   agents: [{ id: 'acp-acme', name: 'Acme', command: 'acme-agent', on: false, model: '' }], shortcuts: {}, forges: {},
 };
 
 // ── Triggers and pipelines ──────────────────────────────────────────────────
 
-const restrict = { plugins: ['helper@market'], mcpServers: ['tracker'], claudeMd: ['**/CLAUDE.md'], skills: ['deploy'], autoMemoryOff: true };
+const restrict = { plugins: ['helper@market'], mcpServers: ['tracker'], claudeMd: ['**/CLAUDE.md'], skills: ['deploy'], autoMemoryOff: true, tools: ['Workflow'] };
 
 const fullTrigger: Full<TriggerInput> = {
   name: 'Nightly', cwd, prompt: 'Run the checks.', kind: 'webhook', cron: '', enabled: true, role: 'developer', model: 'gpt-5', effort: 'low', permissionMode: 'auto', remote: true,
@@ -153,7 +154,7 @@ const bareTrigger: Bare<TriggerInput> = {
 const leanTrigger: TriggerInput = { ...bareTrigger, script: { command: './check.sh', minutes: 5, keys: [], cwd: '' } };
 
 const spot = { x: 10, y: 20 };
-const lead: Full<TeamInput['lead']> = { name: 'Robin', prompt: 'Lead the work.', model: 'opus', effort: 'high', account: 'work', spot, uprightSpot: spot };
+const lead: Full<TeamInput['lead']> = { name: 'Robin', prompt: 'Lead the work.', model: 'opus', effort: 'high', account: 'work', spot, uprightSpot: spot, restrict };
 const bareLead: Bare<TeamInput['lead']> = { name: 'Robin', prompt: '', model: '', effort: '' };
 
 /** A member is an agent or a script step: the fields of one mean nothing to the other. */
@@ -161,7 +162,7 @@ const agentMember: Full<Omit<TeamMember, 'script'>> = {
   id: 'm2', name: 'Kim', agent: 'developer', job: 'Build', command: 'kit:build', prompt: 'Build it.', model: 'gpt-5', effort: 'medium', after: ['m1'], afterAny: true,
   wait: { kind: 'pullRequest', event: 'merged', from: 'm1', all: true, repo: 'app', label: 'once merged' }, afterKo: ['m1'], onKo: 'lead', finish: 'verdict',
   limit: { minutes: 60, action: 'halt' }, spot, uprightSpot: spot, role: 'developer', cwd, allowedTools: ['Edit'], restrict, account: 'work', permissionMode: 'acceptEdits',
-  fastMode: true, ultracode: true, provider: 'codex',
+  fastMode: true, ultracode: true, provider: 'codex', recruit: { max: 3, models: ['gpt-5'], agent: 'developer' }, recruitedBy: 'm1',
 };
 const scriptMember: Full<Pick<TeamMember, 'id' | 'name' | 'job' | 'command' | 'prompt' | 'model' | 'effort' | 'after' | 'wait' | 'spot' | 'cwd' | 'script'>> = {
   id: 'm3', name: 'Checks', job: 'Run the checks', command: '', prompt: '', model: '', effort: '', after: ['m2'], wait: { kind: 'delay', minutes: 5, label: 'let it settle' }, spot, cwd,
@@ -438,6 +439,7 @@ const client = {
   preferences: [{ t: 'preferences', preferences: fullPreferences }, { t: 'preferences', preferences: {} }, { t: 'preferences', preferences: leanPreferences }],
   onboard: [{ t: 'onboard', preferences: fullPreferences }, { t: 'onboard', preferences: barePreferences }],
   suggestRoots: [{ t: 'suggestRoots' }],
+  findApps: [{ t: 'findApps' }],
   forges: [{ t: 'forges' }],
   checkSetup: [{ t: 'checkSetup' }],
   testNotification: [{ t: 'testNotification' }],
@@ -557,6 +559,7 @@ const client = {
   teamSecrets: [{ t: 'teamSecrets', runId: teamId, entries: [{ name: 'API_KEY', value: 'made-up', scope: 'all' }] }, { t: 'teamSecrets', runId: teamId, entries: [{ name: 'API_KEY', value: 'made-up' }] }],
   reopenTeamRun: [{ t: 'reopenTeamRun', runId: teamId }],
   relaunchTeamMember: [{ t: 'relaunchTeamMember', runId: teamId, memberId: 'm2' }],
+  skipTeamMember: [{ t: 'skipTeamMember', runId: teamId, memberId: 'm2' }],
   teamSay: [{ t: 'teamSay', runId: teamId, text: 'Go on.', images: [image], files: [upload] }, { t: 'teamSay', runId: teamId, text: 'Go on.' }],
   triggerKeys: [{ t: 'triggerKeys', id: triggerId, entries: [{ name: 'API_KEY', value: 'made-up', scope: 'all' }] }, { t: 'triggerKeys', id: triggerId, entries: [{ name: 'API_KEY', value: 'made-up' }] }],
   saveKey: [
@@ -565,6 +568,10 @@ const client = {
   ],
   replaceKey: [{ t: 'replaceKey', id: 'key-1', value: 'made-up' }],
   deleteKey: [{ t: 'deleteKey', id: 'key-1' }],
+  memory: [{ t: 'memory', project: '/home/sam/work/app' }, { t: 'memory' }],
+  memoryNote: [{ t: 'memoryNote', project: '/home/sam/work/app', name: 'stop.md' }],
+  saveMemoryNote: [{ t: 'saveMemoryNote', project: '/home/sam/work/app', name: 'stop.md', text: 'By its port.' }],
+  deleteMemoryNote: [{ t: 'deleteMemoryNote', project: '/home/sam/work/app', name: 'stop.md' }],
   saveMessenger: [{ t: 'saveMessenger', id: botId, messenger }, { t: 'saveMessenger', messenger }, { t: 'saveMessenger', id: botId, messenger: { name: 'Bot', allSessions: false, model: 'haiku' } }],
   deleteMessenger: [{ t: 'deleteMessenger', id: botId }],
   testMessenger: [{ t: 'testMessenger', id: botId }],
@@ -944,6 +951,13 @@ const server = {
     { t: 'preferences', preferences: barePreferences, roots: [], onboarded: false, claudeDefaults: { current: {}, outputStyles: [] } },
   ],
   rootSuggestions: [{ t: 'rootSuggestions', machine: machineId, suggestions: [{ path: '/home/sam/work', projects: 3 }] }, { t: 'rootSuggestions', suggestions: [{ path: '/', projects: -1 }] }],
+  otherApps: [
+    {
+      t: 'otherApps', machine: machineId, apps: [{ id: 'vscode', name: 'VS Code', projects: ['/home/sam/work/app'], theme: { name: 'Night Owl', text: '{}' } }],
+      conversations: { claude: 3, codex: 1 }, recent: [],
+    },
+    { t: 'otherApps', apps: [{ id: 'orca', name: 'Orca', projects: [] }], conversations: { claude: 0, codex: 0 }, recent: [] },
+  ],
   setup: [{ t: 'setup', machine: machineId, git: '2.50.0', agents: { codex: { version: '1.2.3', updates: true } } }, { t: 'setup', git: null }],
   forges: [
     { t: 'forges', machine: machineId, forges: [{ forge: 'github', cli: 'gh', version: '2.105.0', accounts: [{ host: 'github.com', user: 'sam' }], error: 'signed out' }] },
@@ -1085,11 +1099,11 @@ const server = {
         teams: [team],
         runs: [{
           id: teamId, teamId, teamName: 'Build', leadName: 'Robin', at, task: 'Fix the button.', leadSessionId: sessionId, account: 'work', spawned: 'close',
-          members: [{ memberId: 'm2', name: 'Kim', step: 'blocked', sessionId: otherId, approved: true, error: 'No place.', sentBack: 1, blockedAgain: true, returnTo: 'lead', takesBack: ['m1'], blocked: ['A key to give'], verdict: 'ko', reason: 'Red tests.', readyAt: at, startedAt: at, late: true, nudged: true, script }],
+          members: [{ memberId: 'm2', name: 'Kim', step: 'blocked', sessionId: otherId, approved: true, error: 'No place.', sentBack: 1, blockedAgain: true, returnTo: 'lead', takesBack: ['m1'], blocked: ['A key to give'], verdict: 'ko', reason: 'Red tests.', readyAt: at, startedAt: at, late: true, nudged: true, script, skipped: true, redo: ['m3'], kos: 2 }],
           error: 'No folder.', ended: true, reopened: true, auto: true, halted: true, cut: ['lead'],
           crew: {
             cwd, permissionMode: 'auto', language: 'en', lead, members: members as Full<TeamMember>[],
-            agents: { m2: { role: 'developer', prompt: 'Build.', skills: ['deploy'], model: 'opus', effort: 'high' } },
+            agents: { m2: { name: 'Developer', role: 'developer', prompt: 'Build.', skills: ['deploy'], model: 'opus', effort: 'high' } },
           },
           feed: [{
             id: 1, at, kind: 'say', from: 'm2', text: 'Done.', members: ['m3'], files: [sentFile],
@@ -1157,6 +1171,8 @@ const server = {
   modEnv: [{ t: 'modEnv', machine: machineId, id: 'sales', env: { API_KEY: 'made-up' } }, { t: 'modEnv', id: 'sales', env: {} }],
   modStore: [{ t: 'modStore', machine: machineId, id: 'sales', name: 'totals', value: { today: 3 } }, { t: 'modStore', id: 'sales', name: 'totals', value: null }],
   toast: [{ t: 'toast', machine: machineId, kind: 'error', text: 'No such folder.', ref: 'ref-1', back: [{ sessionId, text: 'hello' }] }, { t: 'toast', kind: 'info', text: 'Saved.' }],
+  memory: [{ t: 'memory', machine: machineId, projects: ['/home/sam/work/app'], project: '/home/sam/work/app', notes: [{ name: 'stop.md', title: 'Stop', description: 'By its port', agent: 'codex', at }] }, { t: 'memory', projects: [], project: null, notes: [] }],
+  memoryNote: [{ t: 'memoryNote', machine: machineId, project: '/home/sam/work/app', name: 'stop.md', text: 'By its port.' }, { t: 'memoryNote', project: '/home/sam/work/app', name: 'stop.md', text: 'By its port.' }],
   logs: [{ t: 'logs', machine: machineId, entries: [{ at, level: 'error', source: 'server', text: 'It failed.' }], cleared: true }, { t: 'logs', entries: [] }],
   logEntry: [{ t: 'logEntry', machine: machineId, entry: { at, level: 'info', source: 'toast', text: 'Saved.' } }, { t: 'logEntry', entry: { at, level: 'info', source: 'toast', text: 'Saved.' } }],
   browser: [{ t: 'browser', machine: machineId, sessionId, lane: 1, browser: browserState }, { t: 'browser', sessionId, lane: 0, browser: null }],

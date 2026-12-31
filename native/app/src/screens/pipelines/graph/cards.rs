@@ -10,6 +10,7 @@ use snowkite_core::rules::js;
 use snowkite_core::state::State;
 use snowkite_core::state::list::labels::{Words, models};
 use snowkite_core::state::teams::agents::{agent_name, agent_of};
+use snowkite_core::state::teams::edit::{self, inviter_of};
 use snowkite_core::state::teams::graph::{self, LEAD, NODE_WIDTH, START, Tone};
 use snowkite_core::state::teams::runs::{self, last_sentence, member_span};
 use snowkite_core::words::t;
@@ -36,6 +37,9 @@ const LINE: TextStyle = TextStyle::new(sizes::TEXT_XS, sizes::REGULAR).lh(18.0);
 const NAME: TextStyle = TextStyle::new(sizes::TEXT_SM, sizes::SEMIBOLD).lh(18.0);
 /// What an agent said, under its card in a run: a line of it, and the room round it.
 const SAID: TextStyle = TextStyle::new(sizes::TEXT_XS, sizes::REGULAR).lh(17.4);
+/// The head of a recruited agent's card, and the whole of it with the two lines every one of them keeps.
+const RECRUITED_HEAD: f32 = 54.0;
+const RECRUITED: f32 = RECRUITED_HEAD + 19.0 + 17.4 * 2.0;
 
 /// An output a link is pulled from.
 pub struct Out {
@@ -168,7 +172,10 @@ fn is_ko(live: &TeamRunMember) -> bool {
 }
 
 fn said(state: &State, live: &TeamRunMember) -> Option<String> {
-    let session = session_of(state, Some(live)).filter(|_| !is_ko(live))?;
+    if is_ko(live) {
+        return live.reason.clone().filter(|reason| !reason.is_empty());
+    }
+    let session = session_of(state, Some(live))?;
     Some(last_sentence(session.last_words.as_deref().unwrap_or(&session.last_message), 160)).filter(|said| !said.is_empty())
 }
 
@@ -182,6 +189,17 @@ pub fn asks_user(plan: &TeamInput, live: &TeamRunMember) -> bool {
 /// counted from the usual width of a letter, on the safe side.
 fn lines(words: &str) -> f32 {
     if js::len(words) as f32 * 6.0 > NODE_WIDTH - 24.0 { 2.0 } else { 1.0 }
+}
+
+/// What a card says beside the time: the model of a recruited agent, whose group says what they all are, else the job.
+fn kind_of(member: &TeamMember, agents: &[LibraryAgent]) -> Option<String> {
+    let model = if member.model.is_empty() { agent_of(agents, member.agent.as_deref()).map_or("", |agent| agent.agent.model.as_str()) } else { &member.model };
+    let model = (member.recruited_by.is_some() && !model.is_empty()).then(|| model_name(model).to_owned());
+    model.or_else(|| shown_job(member, agents))
+}
+
+fn model_name(model: &str) -> &str {
+    models().into_iter().find(|(value, _)| *value == model).map_or(model, |(_, label)| label)
 }
 
 fn facts(state: &State, run: &TeamRun, live: Option<&TeamRunMember>, job: Option<&str>) -> String {
@@ -202,6 +220,12 @@ struct Standing {
     title: String,
 }
 
+impl Standing {
+    fn urgent(&self) -> bool {
+        matches!(self.tone, Tone::Ask | Tone::Ko) && !self.paused
+    }
+}
+
 /// What a run says on the card of a step: nothing while it only waits for the steps before.
 fn status(state: &State, team: &TeamInput, live: &TeamRunMember, own: &TeamMember, held: &[String]) -> Option<Standing> {
     let words = &t().teams;
@@ -215,6 +239,7 @@ fn status(state: &State, team: &TeamInput, live: &TeamRunMember, own: &TeamMembe
     let session = session_of(state, Some(live));
     let idle = own.finish == Some(Finish::Verdict) && session.is_some_and(|session| !matches!(session.state, SessionState::Work | SessionState::Starting | SessionState::Perm));
     match live.step {
+        MemberStep::Done if live.skipped == Some(true) => Some(Standing { paused: true, ..of(Tone::Wait, icons::next(), flow.skipped)? }),
         MemberStep::Done if is_ko(live) => of(Tone::Ko, icons::failed(), flow.ko),
         MemberStep::Done => of(Tone::Ok, icons::check(), flow.ok),
         MemberStep::Started if live.late == Some(true) => of(Tone::Ask, icons::alert(), flow.late),
@@ -233,7 +258,28 @@ fn status(state: &State, team: &TeamInput, live: &TeamRunMember, own: &TeamMembe
 }
 
 fn held(shape: &graph::Team, run: &TeamRun, id: &str) -> Vec<String> {
-    graph::held_by_ko(shape, &runs::drawn(run), id)
+    // read on the run's own steps, not on the groups drawn for some of them
+    let crew = run.crew.as_ref().map(edit::shape::<graph::Team>);
+    graph::held_by_ko(crew.as_ref().unwrap_or(shape), &runs::drawn(run), id)
+}
+
+/// What the group of the agents a member added says: how many, of what kind.
+fn group_words(state: &State, team: &TeamInput, run: Option<&TeamRun>, id: &str) -> Option<String> {
+    let inviter = inviter_of(id)?;
+    let recruits: Vec<&TeamMember> = team.members.iter().filter(|member| member.recruited_by.as_deref() == Some(inviter)).collect();
+    let agent = recruits.first()?.agent.as_deref();
+    let known = agent_of(state.teams.agents(), agent).map(|agent| agent.agent.name.clone());
+    let frozen = || run?.crew.as_ref()?.agents.get(agent?)?.name.clone();
+    Some((t().teams.flow.recruits_group)(recruits.len() as f64, &known.or_else(frozen).unwrap_or_default()))
+}
+
+/// What the card of the agents a member may add says: who, and how many at the most.
+fn recruits_words(state: &State, team: &TeamInput, id: &str) -> Option<(String, String)> {
+    let inviter = inviter_of(id)?;
+    let recruit = team.members.iter().find(|member| member.id == inviter)?.recruit.as_ref()?;
+    let kind = agent_of(state.teams.agents(), recruit.agent.as_deref()).map(|agent| agent.agent.name.as_str());
+    let words = &t().teams.flow;
+    Some(((words.recruits_card)(kind.unwrap_or_default()), (words.recruits_most)(recruit.max as f64)))
 }
 
 /// Every card there is, with its size and its dots.
@@ -246,27 +292,45 @@ pub fn specs(state: &State, team: &TeamInput, shape: &graph::Team, run: Option<&
     let lead = if team.lead.name.is_empty() { format!("{}, {}", words.flow.lead, words.flow.unnamed) } else { format!("{}, {}", team.lead.name, words.flow.lead) };
     let mut specs = vec![start, spec(LEAD, lead, if run.is_some() { 54.0 } else { 60.0 }, true)];
     for member in &team.members {
+        if let Some(name) = group_words(state, team, run, &member.id) {
+            let mut group = spec(&member.id, name, 60.0, false);
+            group.input = true;
+            group.outs.push(out(false, 0.5, 0.5));
+            specs.push(group);
+            continue;
+        }
+        if let Some((name, most)) = recruits_words(state, team, &member.id) {
+            let mut card = spec(&member.id, format!("{name}, {most}"), 60.0, false);
+            card.input = true;
+            card.outs.push(out(false, 0.5, 0.5));
+            specs.push(card);
+            continue;
+        }
         let live = run.and_then(|run| run.members.iter().find(|live| live.member_id == member.id));
         let job = shown_job(member, state.teams.agents());
         let mut name = vec![member.name.clone()];
         name.extend(job.clone());
         let height = if let Some(run) = run {
-            let mut height = 20.0 + if facts(state, run, live, job.as_deref()).is_empty() { 28.0 } else { 34.0 };
+            let kind = kind_of(member, state.teams.agents());
+            name.extend(kind.clone().filter(|kind| job.as_ref() != Some(kind)));
+            let mut height = 20.0 + if facts(state, run, live, kind.as_deref()).is_empty() { 28.0 } else { 34.0 };
             if let Some(live) = live {
-                name.extend(status(state, team, live, member, &held(shape, run, &member.id)).map(|status| status.title));
-                if let Some(said) = said(state, live) {
-                    height += 19.0 + 17.4 * if live.step == MemberStep::Started { lines(&said) } else { 1.0 };
-                    name.push(said);
-                }
-                if let Some(reason) = live.reason.as_ref().filter(|_| is_ko(live)) {
-                    height += 19.0 + 17.4 * lines(reason);
-                    name.push(reason.clone());
-                }
-                if asks_user(team, live) && run.halted != Some(true) {
+                let status = status(state, team, live, member, &held(shape, run, &member.id));
+                let standing = status.as_ref().map(Standing::urgent);
+                name.extend(status.map(|status| status.title));
+                let asks = asks_user(team, live) && run.halted != Some(true);
+                let said = said(state, live);
+                height += match (standing.filter(|urgent| *urgent && !asks), &said) {
+                    (Some(_), said) => 19.0 + 17.4 * if said.is_some() { 2.0 } else { 1.0 },
+                    (None, Some(said)) => 19.0 + 17.4 * lines(said),
+                    (None, None) => 0.0,
+                };
+                name.extend(said);
+                if asks {
                     height += 42.0;
                 }
             }
-            height
+            if member.recruited_by.is_some() { RECRUITED } else { height }
         } else {
             let routes = routes(team, shape, member);
             name.extend(routes.iter().map(route_words));
@@ -333,6 +397,8 @@ impl Scene<'_> {
             (LEAD, _) => self.lead(chosen, cx),
             (ADD, _) => return self.first(),
             (GHOST, _) => return self.ghost(),
+            (_, Some(member)) if !graph::recruits_in(&self.shape.members, &member.id).is_empty() => return self.group(spec),
+            (_, Some(member)) if inviter_of(&member.id).is_some() => return self.recruits(member, spec),
             (_, Some(member)) => self.step(member, chosen, cx),
             _ => return el(),
         };
@@ -416,7 +482,7 @@ impl Scene<'_> {
         }
         let c = &self.theme().colors;
         let words = t().teams.flow.add_after;
-        let (key, from) = (self.board.id().to_owned(), id.to_owned());
+        let (key, from) = (self.board.id().to_owned(), inviter_of(id).unwrap_or(id).to_owned());
         let button = small_round(icons::plus(), c)
             .key(format!("grow:{id}"))
             .absolute(left + NODE_WIDTH / 2.0 - 12.0, top + spec.height + 14.0)
@@ -573,8 +639,8 @@ impl Scene<'_> {
         let words = &t().teams;
         let live = run.members.iter().find(|live| live.member_id == member.id);
         let held = held(self.shape, run, &member.id);
-        let job = shown_job(member, state.teams.agents());
-        let facts = facts(state, run, live, job.as_deref());
+        let kind = kind_of(member, state.teams.agents());
+        let facts = facts(state, run, live, kind.as_deref());
         let status = live.and_then(|live| status(state, self.team, live, member, &held));
         let step = live.map(|live| &live.step);
         let ko = live.is_some_and(is_ko);
@@ -587,7 +653,10 @@ impl Scene<'_> {
         }
         let dimmed = |el: El| if back { el.opacity(0.6) } else { el };
         let head = self.head(dimmed(self.face(&member.id, &member.name, member.agent.as_deref(), MarkSize::Md)), body);
-        let head = head.children(status.map(|status| dimmed(pill(status, c))));
+        let recruited = member.recruited_by.is_some();
+        let standing = status.as_ref().map(|status| (status.label, ink(status, c), status.urgent()));
+        let head = head.children(status.map(|status| dimmed(status_icon(status, c))));
+        let head = if recruited { head.h(RECRUITED_HEAD) } else { head };
         let shadow = if ko { Some(c.error.alpha(0.6)) } else { started.then(|| c.working.alpha(0.32)) };
         let mut ground = col().radius(sizes::RADIUS_LG).fill(if held.is_empty() { self.theme().step() } else { c.nav });
         ground = match shadow {
@@ -597,21 +666,12 @@ impl Scene<'_> {
         };
         let help = if member.script.is_some() { (words.flow.open_script)(&member.name) } else { (words.flow.open_of)(&member.name) };
         ground = ground.help(help).child(head.a11y_hidden());
-        let foot = |said: String, lines: usize, color, edge| {
-            col().px(12.0).pb(10.0).a11y_hidden().child(el().w_full().h(1.0).fill(edge)).child(text(said).font(SAID).color(color).max_lines(lines).pt(8.0))
-        };
         if let Some(live) = live {
-            if let Some(said) = said(state, live) {
-                let most = if started { lines(&said) as usize } else { 1 };
-                ground = ground.child(foot(said, most, if live.step == MemberStep::Started { c.text_secondary } else { c.text_muted }, c.tint_2));
+            let go = how.go.as_ref().filter(|_| asks_user(self.team, live) && run.halted != Some(true));
+            if !recruited || go.is_none() {
+                ground = ground.children(self.foot(live, standing.filter(|_| go.is_none()), started, recruited));
             }
-            if let Some(go) = how.go.as_ref().filter(|_| asks_user(self.team, live) && run.halted != Some(true)) {
-                ground = ground.child(self.go(live, go, how));
-            }
-            if let Some(reason) = live.reason.clone().filter(|_| ko) {
-                let most = lines(&reason) as usize;
-                ground = ground.child(foot(reason, most, c.text_secondary, c.error.alpha(0.22)));
-            }
+            ground = ground.children(go.map(|go| self.go(live, go, how)));
         }
         if after_any(member) {
             let mark = text(words.flow.any_mark).font(TextStyle::new(sizes::TEXT_2XS, sizes::SEMIBOLD)).color(c.accent);
@@ -625,6 +685,24 @@ impl Scene<'_> {
         } else {
             ground
         }
+    }
+
+    /// Under a step: where it stands when the user has to act, and what it said. A recruited agent always has one.
+    fn foot(&self, live: &TeamRunMember, standing: Option<(&'static str, Color, bool)>, started: bool, recruited: bool) -> Option<El> {
+        let c = &self.theme().colors;
+        let said = said(&self.app.state, live);
+        let (label, color, urgent) = standing.unwrap_or((t().teams.run.steps.waiting, c.text_muted, false));
+        let label = if urgent {
+            Some(text(label).font(TextStyle::new(sizes::TEXT_XS, sizes::MEDIUM).lh(17.4)).color(color).truncate())
+        } else {
+            (recruited && said.is_none()).then(|| text(label).font(SAID).color(c.text_muted).truncate())
+        };
+        if label.is_none() && said.is_none() {
+            return None;
+        }
+        let said = said.map(|said| text(said).font(SAID).color(if started { c.text_secondary } else { c.text_muted }).max_lines(if urgent { 1 } else { 2 }));
+        let words = col().w_full().pt(8.0).children(label).children(said);
+        Some(col().px(12.0).pb(10.0).a11y_hidden().child(el().w_full().h(1.0).fill(c.tint_2)).child(words))
     }
 
     /// The user's go, on the card itself.
@@ -674,6 +752,35 @@ impl Scene<'_> {
             .child(said)
             .on_press(move |app: &mut Snowkite, tx: &mut Tx| super::start_adding(app, &key, Some(AddAt::after(START)), tx))
             .a11y_hidden()
+    }
+
+    /// The agents one member added, at work together: one link reaches them all, one leaves them.
+    fn group(&self, spec: &Spec) -> El {
+        let c = &self.theme().colors;
+        let Some([width, height]) = self.board.canvas.node(&spec.id.as_str().into()).map(|node| node.size) else { return el() };
+        let said = text(spec.name.clone()).font(LINE).color(c.text_muted).truncate();
+        let ground = col().size(width, height).pt(9.0).px(12.0).items_center().radius(sizes::RADIUS_LG).fill(c.tint_1).border(1.0, c.tint_2).child(said);
+        el().size(width, height).radius(sizes::RADIUS_LG).fill(c.canvas).child(ground).inert().a11y_hidden()
+    }
+
+    /// The agents a member may add once it has split the work: their card holds the place they will take.
+    fn recruits(&self, member: &TeamMember, spec: &Spec) -> El {
+        let c = &self.theme().colors;
+        let Some((name, most)) = recruits_words(&self.app.state, self.team, &member.id) else { return el() };
+        let tile = el().size(36.0, 36.0).center().radius(sizes::RADIUS_MD).fill(c.node).child(icons::sized(icons::crew(), 16.0).color(c.text_muted));
+        let said =
+            col().grow(1.0).min_w(0.0).child(text(name.clone()).key("words").font(NAME).color(c.text).truncate()).child(text(most).font(LINE).color(c.text_muted).truncate());
+        let chosen = self.board.ui.open.as_deref() == inviter_of(&member.id);
+        let card = row().absolute(0.0, 0.0).size(NODE_WIDTH, spec.height).px(12.0).gap(12.0).items_center().radius(sizes::RADIUS_MD);
+        let card = card.fill(c.canvas).border(1.0, if chosen { c.accent.alpha(0.7) } else { c.line }).border_dash(4.0, 4.0).child(tile).child(said).a11y_hidden();
+        let card = card.help_when_descendant_truncated("words", name, None);
+        let body = el().size(NODE_WIDTH, spec.height).paint_order(1).hover_group();
+        if !self.manages {
+            return body.child(card);
+        }
+        let (key, id) = (self.board.id().to_owned(), member.id.clone());
+        let card = card.cursor(Cursor::Pointer).on_press(move |app: &mut Snowkite, _: &mut Tx| super::open(app, &key, Some(id.clone())));
+        body.child(card).children(self.grow(&member.id, spec, [0.0, 0.0]))
     }
 
     fn ghost(&self) -> El {
@@ -846,14 +953,13 @@ fn dot(color: Color, hovered: Option<Color>, c: &Colors) -> El {
     }
 }
 
-/// A card's edge and shadow, and what says it is chosen.
+/// A card's edge, and what says it is chosen.
 fn lit(ground: El, chosen: bool, c: &Colors) -> El {
-    let under = Shadow { x: 0.0, y: 6.0, blur: 16.0, spread: -6.0, color: c.shade_2, inset: false };
     if chosen {
         let halo = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 3.0, color: c.accent.alpha(0.12), inset: false };
-        ground.border(1.0, c.accent.alpha(0.7)).box_shadow(halo).box_shadow(under)
+        ground.border(1.0, c.accent.alpha(0.7)).box_shadow(halo)
     } else {
-        ground.border(1.0, c.tint_2).box_shadow(under)
+        ground.border(1.0, c.tint_2)
     }
 }
 
@@ -863,37 +969,26 @@ fn rainbow(c: &Colors) -> El {
     fibre(&stops, 1.5, sizes::RADIUS_MD, 3.6)
 }
 
-/// Where a step stands: an icon, and words only for what the user has to act on.
-fn pill(status: Standing, c: &Colors) -> El {
-    let color = match status.tone {
+fn ink(status: &Standing, c: &Colors) -> Color {
+    match status.tone {
         _ if status.paused => c.idle,
         Tone::Held | Tone::Ko => c.error,
         Tone::Ok => c.reply,
         Tone::Ask => c.permission,
         Tone::Work => c.working,
         Tone::Wait => c.peer,
-    };
-    if matches!(status.tone, Tone::Ask | Tone::Ko) {
-        let words = text(status.label).font(TextStyle::new(sizes::TEXT_2XS, sizes::MEDIUM)).color(color).nowrap();
-        return row()
-            .h(18.0)
-            .px(6.0)
-            .gap(4.0)
-            .items_center()
-            .radius(sizes::RADIUS_SM)
-            .fill(color.alpha(0.14))
-            .help(status.title)
-            .child(icons::sized(status.icon, 12.0).color(color))
-            .child(words);
     }
+}
+
+fn status_icon(status: Standing, c: &Colors) -> El {
+    let color = ink(&status, c);
     icons::sized(status.icon, 16.0).color(color).help(status.title)
 }
 
 /// A model's name in its colour. `small`: on a card.
 pub fn model_badge(model: &str, small: bool, theme: &Theme) -> El {
     let c = &theme.colors;
-    let known = models().into_iter().find(|(value, _)| *value == model);
-    let label = if model.is_empty() { t().teams.pipes.model_default } else { known.map_or(model, |(_, label)| label) };
+    let label = if model.is_empty() { t().teams.pipes.model_default } else { model_name(model) };
     let color = match model {
         "opus" => Some(c.peer),
         "sonnet" => Some(c.working),

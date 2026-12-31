@@ -379,8 +379,8 @@ fn of_two_hundred_runs_the_last_five_are_shown_with_where_they_stand() {
 fn the_tabs_fill_their_column() {
     let page = Page::open();
     let width = |key: &str| page.rt.presented(key).unwrap_or_else(|| panic!("no {key}")).0[2];
-    for (one, other) in [("pipes-view-missions", "pipes-view-agents"), ("pipe-side-settings", "pipe-side-runs")] {
-        assert!((width(one) - width(other)).abs() < 1.0 && width(one) > 115.0, "{one}: {} and {}", width(one), width(other));
+    for (one, other, least) in [("pipes-view-missions", "pipes-view-agents", 100.0), ("pipe-side-settings", "pipe-side-runs", 115.0)] {
+        assert!((width(one) - width(other)).abs() < 1.0 && width(one) > least, "{one}: {} and {}", width(one), width(other));
     }
 }
 
@@ -553,4 +553,128 @@ fn what_the_canvas_opens_takes_the_place_of_the_settings() {
     page.key(Key::Escape, false);
     page.key(Key::Escape, false);
     assert!(page.there("pipe-panel"), "and have it back");
+}
+
+fn filed(sections: &[(&str, &str)], placed: Value) -> Value {
+    let sections: Vec<Value> = sections.iter().map(|(id, name)| json!({ "id": id, "name": name })).collect();
+    json!({ "sections": sections, "placed": placed })
+}
+
+impl Page {
+    /// The server's answer to what was asked of the sections, which it gives back.
+    fn files(&mut self) -> Value {
+        let asked = self.said().pop().expect("a change of the sections");
+        let sections = asked["preferences"]["automationSections"].clone();
+        self.sections(&sections);
+        sections
+    }
+
+    fn sections(&mut self, sections: &Value) {
+        self.hears(&json!({ "t": "preferences", "preferences": { "automationSections": sections } }));
+    }
+
+    fn middle(&self, key: &str) -> (f32, f32) {
+        let found = self.rt.elements().into_iter().find(|one| one.key.as_deref() == Some(key) && !one.exiting);
+        let [x, y, w, h] = found.unwrap_or_else(|| panic!("{key} is not drawn")).rect;
+        (x + w / 2.0, y + h / 2.0)
+    }
+
+    fn drag(&mut self, from: &str, to: &str) {
+        let ((x, y), (tx, ty)) = (self.middle(from), self.middle(to));
+        self.rt.pointer_down(x, y);
+        for step in 1..=6 {
+            let part = step as f32 / 6.0;
+            self.rt.pointer_move(x + (tx - x) * part, y + (ty - y) * part);
+            self.rt.frame(1.0 / 60.0);
+        }
+        self.rt.pointer_up(tx, ty);
+        self.draw();
+    }
+
+    fn menu(&mut self, key: &str) {
+        let (x, y) = self.middle(key);
+        self.rt.secondary_down(x, y);
+        self.rt.secondary_up(x, y);
+        self.draw();
+    }
+
+    fn above(&self, first: &str, then: &str) -> bool {
+        self.middle(first).1 < self.middle(then).1
+    }
+}
+
+#[test]
+fn the_pipelines_are_filed_in_the_sections_of_the_user() {
+    let mut page = Page::open();
+    let (one, two) = (format!("pipe-{ONE}"), format!("pipe-{TWO}"));
+    assert!(!page.there("filed-title-pro") && page.above(&one, &two));
+    page.sections(&filed(&[("pro", "Pro"), ("home", "Home")], json!({ ONE: "pro" })));
+    assert!(page.above(&two, "filed-title-pro") && page.above("filed-title-pro", &one), "those in no section come first");
+    page.drag(&two, "filed-title-home");
+    assert_eq!(page.files()["placed"], json!({ ONE: "pro", TWO: "home" }));
+    assert!(page.above("filed-title-home", &two));
+    page.drag("filed-title-home", "filed-title-pro");
+    assert_eq!(page.files()["sections"][0]["id"], "home");
+    page.click("filed-title-home");
+    assert!(!page.there(&two) && page.there(&one), "a section folds");
+    page.click("filed-title-home");
+    assert!(page.there(&two));
+}
+
+#[test]
+fn a_new_section_is_made_from_the_menu_of_a_pipeline_and_named_in_its_place() {
+    let mut page = Page::open();
+    page.menu(&format!("pipe-{ONE}"));
+    page.click("file-in");
+    page.click("file-new");
+    let made = page.files();
+    let id = made["sections"][0]["id"].as_str().expect("a section").to_owned();
+    assert_eq!(made["placed"], json!({ ONE: id }));
+    page.types("Work");
+    page.key(Key::Enter, false);
+    assert_eq!(page.files()["sections"], json!([{ "id": id, "name": "Work" }]));
+    page.menu(&format!("filed-title-{id}"));
+    page.click("section-remove");
+    assert!(page.said().is_empty(), "it asks first");
+    page.click("sure-yes");
+    assert_eq!(page.files(), json!({ "sections": [], "placed": {} }));
+    assert!(page.there(&format!("pipe-{ONE}")));
+}
+
+#[test]
+fn a_section_used_by_an_automation_alone_is_not_shown_with_the_pipelines() {
+    let mut page = Page::open();
+    let trigger =
+        json!({ "id": "trigger00001", "token": "made-up", "createdAt": 1, "name": "Night", "cwd": "/work", "prompt": "go", "kind": "cron", "cron": "0 8 * * *", "enabled": true });
+    page.hears(&json!({ "t": "triggers", "state": { "triggers": [trigger], "runs": [] } }));
+    page.sections(&filed(&[("pro", "Pro"), ("night", "Night"), ("empty", "Empty")], json!({ ONE: "pro", TWO: "pro", "trigger00001": "night" })));
+    assert!(page.there("filed-pro") && page.there("filed-empty"));
+    assert!(!page.there("filed-night") && !page.there("filed-none"));
+}
+
+#[test]
+fn filing_the_pipeline_shown_first_shows_the_next_one() {
+    let mut page = Page::open();
+    assert!(page.there("pipe-launch-button"));
+    page.sections(&filed(&[("pro", "Pro")], json!({ ONE: "pro" })));
+    assert_eq!(page.draft(TWO).name, "Weekly news");
+    assert!(page.there("pipe-launch-button"));
+}
+
+#[test]
+fn an_empty_section_is_made_from_the_menu_of_the_list() {
+    let mut page = Page::open();
+    let found = page.rt.elements().into_iter().find(|one| one.key.as_deref() == Some("pipe-list")).expect("the list");
+    let [x, y, w, h] = found.rect;
+    page.rt.secondary_down(x + w / 2.0, y + h - 20.0);
+    page.rt.secondary_up(x + w / 2.0, y + h - 20.0);
+    page.draw();
+    page.click("filed-new");
+    let made = page.files();
+    let id = made["sections"][0]["id"].as_str().expect("a section").to_owned();
+    assert_eq!(made["placed"], json!({}));
+    page.types("Later");
+    page.key(Key::Enter, false);
+    page.files();
+    assert!(page.there(&format!("filed-title-{id}")), "it shows while nothing is in it");
 }

@@ -30,6 +30,8 @@ hyper = { version = "1", features = ["client", "http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 p256 = { version = "0.14", features = ["ecdh", "ecdsa", "pem"] }
 portable-pty = "0.9"
+# bundled: Windows has no SQLite of its own to link to
+rusqlite = { version = "0.37", features = ["bundled"] }
 sha2 = "0.11"
 tempfile = "3"
 # no rt-multi-thread: the server cannot be given a second thread by mistake

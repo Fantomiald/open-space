@@ -34,8 +34,6 @@ use crate::{Panel, Snowkite, icons};
 
 /// The room around the box in its window.
 const MARGIN: f32 = 16.0;
-/// Under this width the two ways to send have a line of their own under the tools.
-const BESIDE: f32 = 600.0;
 
 /// Whether the window of this session is a small one: the conversation keeps its height.
 pub(super) fn compact(app: &Snowkite, id: &str, cx: &Cx<Snowkite>) -> bool {
@@ -81,15 +79,14 @@ pub(super) fn composer(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
 
 pub fn dock(app: &Snowkite, id: &str, asks: bool, attached: impl IntoIterator<Item = (&'static str, El)>, composer: Option<El>) -> El {
     let c = &app.look.theme.colors;
-    let light = asks.then(|| {
-        let tint = [(0.0, c.permission.alpha(0.045)), (1.0, c.permission.alpha(0.0))];
-        el().key("dock-light").absolute(0.0, 0.0).w_full().h(64.0).linear_gradient(std::f32::consts::PI, tint).inert().a11y_hidden()
-    });
     let mut attached = attached.into_iter().peekable();
     let mut parts = vec![];
     while let Some((key, part)) = attached.next() {
         let edge = (attached.peek().is_some() || composer.is_some()).then(|| el().w_full().h(sizes::BORDER).shrink_by(0.0).fill(c.tint_2));
-        parts.push(col().key(key).w_full().min_h(0.0).child(part).children(edge));
+        // what is over the field takes the height that is left: the field and its button never leave. A request
+        // scrolls by itself, and a second scroll around it would hold the wheel before its buttons; the rest scrolls here
+        let read = if key == "dock-asked" { part } else { col().key(format!("{key}-scroll")).w_full().min_h(0.0).shrink().scroll(ScrollSpec::default()).child(part) };
+        parts.push(col().key(key).w_full().min_h(0.0).shrink().child(read).children(edge));
     }
     let focused = app.message_box.drafts.get(id).is_some_and(|draft| draft.edit.focused);
     let edge = match (focused, asks) {
@@ -97,9 +94,18 @@ pub fn dock(app: &Snowkite, id: &str, asks: bool, attached: impl IntoIterator<It
         (false, true) => c.line,
         (false, false) => c.tint_3,
     };
-    let inside = col().w_full().min_h(0.0).radius(sizes::RADIUS_LG - 1.0).clip_rounded(sizes::RADIUS_LG - 1.0).children(light).children(parts).children(composer);
-    let card = col().w_full().min_h(0.0).max_w(app.look.choice().thread_width).radius(sizes::RADIUS_LG).fill(app.look.theme.typed_in()).border(sizes::BORDER, edge).child(inside);
-    col().w_full().min_h(0.0).px(MARGIN).pb(MARGIN).items_center().child(card)
+    let inside = col()
+        .w_full()
+        .min_h(0.0)
+        .shrink()
+        .radius(sizes::RADIUS_LG - 1.0)
+        .clip_rounded(sizes::RADIUS_LG - 1.0)
+        .children(parts)
+        .children(composer.map(|composer| composer.shrink_by(0.0)));
+    let card =
+        col().w_full().min_h(0.0).shrink().max_w(app.look.choice().thread_width).radius(sizes::RADIUS_LG).fill(app.look.theme.typed_in()).border(sizes::BORDER, edge).child(inside);
+    // in a short window what is asked scrolls, and the message box stays in sight
+    col().w_full().min_h(0.0).shrink().px(MARGIN).pb(MARGIN).items_center().child(card)
 }
 
 fn with_escape(id: &str, composer: El) -> El {
@@ -458,7 +464,6 @@ fn closed_hints(app: &Snowkite) -> Vec<String> {
 fn under(app: &Snowkite, session: &Session, folded: bool, cx: &mut Cx<Snowkite>) -> El {
     let id = &session.id;
     let under = format!("box-under-{id}");
-    let room = cx.layout_size(&under).map_or(BESIDE, |[width, _]| width);
     let line = row().key(under).items_center();
     if folded {
         return line.child(send_button(app, session));
@@ -470,14 +475,6 @@ fn under(app: &Snowkite, session: &Session, folded: bool, cx: &mut Cx<Snowkite>)
     let metered = can(&app.state.store, "inspect", session.machine.as_deref()) && session.context.as_ref().is_some_and(|context| context.max > 0);
     let meter = metered.then(|| claude_views::meter(app, id, cx));
     let tools = tools(app, id, tune.into_iter().chain(meter).collect(), cx);
-    if send::chooses(app, session) && !dictation::busy(app, id) {
-        let choices = send_choices(app, session);
-        if room < BESIDE {
-            let tools = row().w_full().items_center().child(tools);
-            return line.child(col().grow(1.0).min_w(0.0).gap(8.0).child(tools).child(row().w_full().justify_end().child(choices.shrink())));
-        }
-        return line.child(tools).child(choices.shrink_by(0.0));
-    }
     let line = line.child(tools);
     // the wave takes the room of the others
     if dictation::busy(app, id) { line } else { line.child(send_button(app, session)) }
@@ -485,25 +482,6 @@ fn under(app: &Snowkite, session: &Session, folded: bool, cx: &mut Cx<Snowkite>)
 
 pub(super) fn agent_of(app: &Snowkite, session: &Session) -> String {
     agent_name(here(session), home_preferences(app, session))
-}
-
-fn send_choices(app: &Snowkite, session: &Session) -> El {
-    let theme = &app.look.theme;
-    let words = &t().composer.composer;
-    let (id, cut) = (session.id.clone(), session.id.clone());
-    let steers = send::steers(app, session);
-    let keys = if cfg!(target_os = "macos") { "⌘⇧enter" } else { "Ctrl+⇧+enter" };
-    let cut = Button::new(format!("cut-{id}"), words.send_now).help((words.cut_and_send)(keys)).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
-        send::cut_in(app, &cut, tx);
-        super::focus(app, &cut, tx);
-    });
-    let help = if steers { words.send_along_title.to_owned() } else { (words.queue_title)(&agent_of(app, session)) };
-    let send =
-        Button::new(format!("send-{id}"), if steers { words.send_along } else { words.queue }).tone(Tone::Primary).help(help).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
-            send::submit(app, &id, tx);
-            super::focus(app, &id, tx);
-        });
-    row().key("box-choices").gap(6.0).items_center().child(cut.build(theme)).child(send.build(theme))
 }
 
 /// The tools under the field of `id`, a session's or a pipeline's (`src/command/ComposerTools.tsx`): "+", the
@@ -558,10 +536,15 @@ fn send_button(app: &Snowkite, session: &Session) -> El {
         Ask::Aside(_) => words.ask_aside,
         Ask::Message if stopped => words.resume_and_send,
         // one of Snowkite's own commands does not wait for the end of the turn
-        Ask::Message if send::busy(session) && send::own(app, session).is_none() => words.queue,
+        Ask::Message if send::busy(session) && send::own(app, session).is_none() && !send::steers(app, session) => words.queue,
         Ask::Message => words.send,
     };
     let send = icon_button(key, label, icons::sized(icons::send_up(), sizes::ICON_MD)).tone(Tone::Primary).disabled(!ready);
+    let send = match send::chooses(app, session) {
+        true if send::steers(app, session) => send.help(words.send_along_title),
+        true => send.help((words.queue_title)(&agent_of(app, session))),
+        false => send,
+    };
     send.on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         send::submit(app, &id, tx);
         super::focus(app, &id, tx);

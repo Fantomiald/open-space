@@ -7,9 +7,11 @@ use std::rc::Rc;
 
 use rune::{Cx, El, TextEdit, Tx};
 use serde_json::json;
-use snowkite_core::protocol::{ClientMessage, Effort, PermissionMode, Ticket};
+use snowkite_core::help::format::age;
+use snowkite_core::protocol::{ClientMessage, Conversation, Effort, PermissionMode, Ticket};
 use snowkite_core::rules::providers::{Capability, provider_can};
 use snowkite_core::state::desk::{self, NewSessionDraft, ToastKind};
+use snowkite_core::state::list::labels::Words;
 use snowkite_core::state::list::starts::{StartFrom, issue_ticket};
 use snowkite_core::state::store::{Connection, drafts::LAUNCHER_DRAFT};
 use snowkite_core::state::{Change, State};
@@ -18,6 +20,7 @@ use snowkite_core::words::t;
 use crate::screens::composer::r#box::{self as message_box, Attached};
 use crate::screens::composer::dictation;
 use crate::screens::menus::{AUTO, TuneChange, Tuned, Who};
+use crate::screens::window::tabs;
 use crate::{MAIN, Place, Snowkite};
 
 mod choice;
@@ -360,6 +363,37 @@ fn start(app: &mut Snowkite, tx: &mut Tx) {
     done(app, tx);
 }
 
+/// A session on what the settings say, in a folder of the computer picked. False when it could not leave.
+pub fn start_in(app: &mut Snowkite, folder: &str, words: &str, tx: &mut Tx) -> bool {
+    let (settings, computer) = (Choice::of(app).settings(), computer(app));
+    let kept = std::mem::replace(&mut app.new_session.chosen, Chosen { folder: (computer, folder.to_owned()), settings, ..Chosen::default() });
+    let now = Choice::of(app);
+    let (mut options, machine) = (now.options(), now.machine.map(str::to_owned));
+    app.new_session.chosen = kept;
+    options.extras.text = Some(words.to_owned());
+    app.act(tx, |desk| desk.create(options, machine))
+}
+
+/// How long ago, as the conversations say it.
+pub fn said_age(at: f64) -> String {
+    age(&Words, choice::now() - at as i64)
+}
+
+/// Goes on with a conversation started elsewhere, on this computer.
+pub fn resume(app: &mut Snowkite, conversation: Conversation, tx: &mut Tx) -> bool {
+    let settings = Choice::of(app).settings();
+    let folder = conversation.cwd.unwrap_or_default();
+    let kept = std::mem::replace(&mut app.new_session.chosen, Chosen { folder: (None, folder.clone()), settings, ..Chosen::default() });
+    let mut options = Choice::of(app).options();
+    app.new_session.chosen = kept;
+    options.cwd = folder;
+    options.extras.text = None;
+    options.extras.provider = conversation.provider;
+    options.extras.provider_model = None;
+    options.extras.resume_id = Some(conversation.id);
+    app.act(tx, |desk| desk.create(options, None))
+}
+
 /// What was asked of this computer did not start, or nobody can say: it is in the field again, before what was typed
 /// since.
 fn give_back(app: &mut Snowkite, tx: &mut Tx) {
@@ -385,6 +419,14 @@ fn give_back(app: &mut Snowkite, tx: &mut Tx) {
     if cut {
         let words = &t().composer.launcher;
         app.act(tx, |desk| desk.toast(ToastKind::Error, &(words.may_not_have_started)(words.this_computer)));
+    }
+}
+
+/// The session just asked for has opened in the launcher's place: the keyboard goes to it, and not back to the session it
+/// came from, which would be selected again. Someone who went on elsewhere meanwhile keeps it.
+fn hand_over(app: &Snowkite, tx: &mut Tx) {
+    if let Some(id) = app.state.opened().filter(|_| tx.focus_within("launcher") && !shown(&app.state)) {
+        tabs::focus_session(app, id, tx);
     }
 }
 
@@ -485,7 +527,12 @@ impl Place for NewSession {
 
     fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
         app.new_session.followed = false;
+        let opened = |sent: &Sent| app.state.opened().is_some_and(|id| !sent.known.contains(id));
+        if *change == Change::Desk(desk::Change::Dialogs) && app.new_session.sent.as_ref().is_some_and(opened) {
+            hand_over(app, tx);
+        }
         if *change == Change::Desk(desk::Change::Started) {
+            hand_over(app, tx);
             // what left with it, and nothing written since
             if let Some((asked, files)) = app.new_session.asked.take() {
                 app.message_box.remove_files(LAUNCHER_DRAFT, &files);

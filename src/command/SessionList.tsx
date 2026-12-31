@@ -42,6 +42,7 @@ import { RowCard, useRowCard } from './RowCard.tsx';
 import { SessionLine, TagDots } from './SessionLine.tsx';
 import { lineAbove } from '../state/row-answer.ts';
 import { askerOf, sessionLine } from '../state/session-line.ts';
+import { NameField } from './NameField.tsx';
 import { MachineBadge, MachineOffline } from './MachineBadge.tsx';
 import { ListSkeleton } from './Skeleton.tsx';
 import { askSure } from '../state/sure.ts';
@@ -286,13 +287,8 @@ export function SessionList() {
       <div className="cp-list__head">
         <h2 className="cp-list__heading">{words.title}</h2>
         <OptionsMenu sort={sort} onSort={sortBy} agentsShown={agentsShown} onToggleAgents={toggleAgents} onNewSection={edits ? newSection : undefined} />
+        <button type="button" className="cp-icon-button cp-list__new" aria-label={t.focus.newSession} title={newKeys ? `${t.focus.newSession} (${newKeys})` : t.focus.newSession} onClick={() => openNewSession({})}><PlusIcon /></button>
       </div>
-      <button
-        type="button" className="cp-button cp-list__new" data-variant="create" aria-label={t.focus.newSession}
-        onClick={() => openNewSession({})}
-      >
-        <PlusIcon /> <span className="cp-list__new-label">{t.focus.newSession}</span> <kbd className="cp-kbd">{newKeys}</kbd>
-      </button>
       <div className="cp-list__scroller">
         <div ref={scroller} className="cp-list__body">
           {!known && <ListSkeleton label={words.loading} />}
@@ -400,23 +396,6 @@ function FoldButton({ group, title, closed, controls, onFold, onRename }: { grou
       <span className="cp-list__hint">{group.sessions.length}</span>
       {closed && group.need && <span className="cp-list__waiting" data-need={group.need} data-count={group.waiting} title={words.waitingCount(group.waiting)}>{group.waiting}</span>}
     </button>
-  );
-}
-
-function NameField({ name, label, longest = 40, onDone, onCancel }: { name: string; label: string; longest?: number; onDone: (name: string) => void; onCancel: () => void }) {
-  const left = useRef(false);
-  const end = (action: () => void) => { if (!left.current) { left.current = true; action(); } };
-  return (
-    <input
-      className="cp-list__rename" defaultValue={name.slice(0, longest)} maxLength={longest} aria-label={label} autoFocus onFocus={(event) => { event.currentTarget.select(); event.currentTarget.scrollIntoView({ block: 'nearest' }); }}
-      onKeyDown={(event) => {
-        event.stopPropagation();
-        const { value } = event.currentTarget;
-        if (event.key === 'Enter') end(() => onDone(value));
-        if (event.key === 'Escape') end(onCancel);
-      }}
-      onBlur={(event) => { const { value } = event.currentTarget; end(() => onDone(value)); }}
-    />
   );
 }
 

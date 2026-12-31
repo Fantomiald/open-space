@@ -165,7 +165,7 @@ impl Desk {
     }
 }
 
-const TITLES: [&str; 5] = ["This computer is ready", "Where your agents can work", "How your agents work", "Get notified when a session needs you", "All set"];
+const TITLES: [&str; 5] = ["This computer is ready", "Where your agents can work", "Pick your theme", "How your agents work", "Start your first session"];
 
 #[test]
 fn an_existing_folder_never_shows_it() {
@@ -289,14 +289,15 @@ fn closed_in_the_middle_it_comes_back_at_the_same_step_with_what_was_chosen() {
     desk.click("setup-folder-1");
     desk.click("setup-home-1");
     desk.key(Key::Enter);
+    desk.key(Key::Enter);
     desk.click("setup-mode-manual");
-    assert!(desk.says(TITLES[2]));
+    assert!(desk.says(TITLES[3]));
     desk.rt.state.flush();
     drop(desk);
 
     let mut desk = Desk::ready(Some(&folder.0));
-    assert!(desk.says(TITLES[2]), "the step it was closed on");
-    for _ in 0..3 {
+    assert!(desk.says(TITLES[3]), "the step it was closed on");
+    for _ in 0..2 {
         desk.key(Key::Enter);
     }
     desk.wait(1.0);
@@ -379,9 +380,45 @@ fn a_folder_is_picked_or_typed_when_the_picker_does_not_open() {
     for _ in 0..4 {
         desk.key(Key::Backspace);
     }
-    desk.types("/srv/work/");
+    let typed = Folder::new("typed");
+    desk.types(&format!("{}/", typed.0.display()));
     desk.key(Key::Enter);
-    assert!(!desk.shows("setup-path") && desk.says("/srv/work") && desk.says(TITLES[1]));
+    assert!(!desk.shows("setup-path") && desk.says(&typed.0.display().to_string()) && desk.says(TITLES[1]));
+}
+
+#[test]
+fn a_typed_path_that_is_no_folder_stays_in_the_field_and_is_said() {
+    let line = "There is no folder at this path.";
+    let mut desk = Desk::ready(None);
+    desk.key(Key::Enter);
+    let folder = Folder::new("missing");
+    let file = folder.0.join("file");
+    std::fs::write(&file, "").expect("a file");
+    desk.rt.update(super::setup::unpicked);
+    desk.frame();
+    for wrong in [folder.0.join("nowhere"), file] {
+        let wrong = wrong.display().to_string();
+        desk.rt.update(|app, _| app.onboarding.setup.path.clear());
+        desk.click("setup-path");
+        desk.types(&wrong);
+        desk.key(Key::Enter);
+        assert!(desk.shows("setup-path") && desk.says(line), "{wrong}");
+        let mut kept = None;
+        desk.rt.update(|app, _| kept = Some((app.onboarding.setup.path.text.clone(), app.onboarding.setup.draft.clone().expect("a draft").added)));
+        assert_eq!(kept, Some((wrong, vec![])));
+    }
+    desk.key(Key::Escape);
+    assert!(!desk.shows("setup-path") && !desk.says(line), "left with the field");
+    desk.rt.update(super::setup::unpicked);
+    desk.frame();
+    desk.click("setup-path");
+    desk.types("/nowhere/at/all");
+    desk.key(Key::Enter);
+    assert!(desk.says(line));
+    desk.rt.update(|app, _| app.onboarding.setup.path.clear());
+    desk.types(&folder.0.display().to_string());
+    desk.key(Key::Enter);
+    assert!(!desk.shows("setup-path") && !desk.says(line));
 }
 
 #[test]
@@ -440,15 +477,14 @@ fn the_news_show_once() {
         desk
     };
     let mut desk = started(&folder.0);
-    assert!(desk.shows("news-dialog") && desk.says("Snowkite, your way") && desk.says("New"));
+    assert!(desk.shows("news-dialog") && desk.says("Your agents always in sight") && desk.says("New"));
     // the first is told under the title, its own title naming the picture
     for item in [
-        "Put a picture behind your sessions: one of the five that come with it, or your own. The text stays easy to read, and a VS Code theme is imported in one click.",
-        "A banner of your own",
-        "On your files, or apart",
-        "Talk to Claude without stopping it",
-        "Go on with what you started elsewhere",
-        "Several accounts for each agent",
+        "The notch of your Mac says who is working and who waits for you. Allow, answer or start a session without leaving your app. Without a notch, it is a small pill.",
+        "One memory for all your agents",
+        "An agent that recruits",
+        "Pick your icon",
+        "Each column in its own block",
     ] {
         assert!(desk.says(item), "{item}");
     }
@@ -475,9 +511,9 @@ fn the_news_show_once() {
         })
     });
     desk.frame();
-    desk.click("news-action-accounts");
+    desk.click("news-action-memory");
     let ui = desk.rt.state.state.desk.ui();
-    assert!(!desk.shows("news-dialog") && ui.settings_open && ui.settings_section == SettingsSection::Accounts);
+    assert!(!desk.shows("news-dialog") && ui.settings_open && ui.settings_section == SettingsSection::Memory);
 }
 
 /// What the page's own code sends at the end of the first start, for the choices of this one.
@@ -555,6 +591,7 @@ fn what_is_not_there_or_not_chosen_is_written_in_the_muted_colour() {
     assert!(logos > 0, "its logo");
     desk.key(Key::Enter);
     desk.key(Key::Enter);
+    desk.key(Key::Enter);
     let modes = &words::t().onboarding.work.modes;
     assert_eq!(inks(&desk.rt, modes.auto.title), [(c.text, 1.0)], "the one chosen");
     assert_eq!(inks(&desk.rt, modes.manual.title), [(c.text_muted, 1.0)]);
@@ -571,4 +608,97 @@ fn an_agent_without_node_says_so_on_its_tile_and_in_its_help() {
     desk.click("setup-agent-codex");
     assert!(desk.says(&(t().common.accounts.agents.needs_node)("Codex")));
     assert!(!desk.says("npm install"), "no install command");
+}
+
+/// Orca with two projects, VS Code with a theme, and a conversation of Codex.
+fn other_apps() -> Value {
+    let theme = json!({ "name": "Night Owl", "text": "{ \"colors\": { \"editor.background\": \"#011627\", \"editor.foreground\": \"#d6deeb\", }, }" });
+    json!({
+        "t": "otherApps",
+        "apps": [
+            { "id": "orca", "name": "Orca", "projects": ["/Users/me/code/shop", "/Users/me/work/api"] },
+            { "id": "vscode", "name": "VS Code", "projects": [], "theme": theme },
+        ],
+        "conversations": { "claude": 3, "codex": 1 },
+        "recent": [
+            { "id": "c0", "title": "Somewhere else", "preview": "", "updatedAt": 2, "cwd": "/Users/me/other" },
+            { "id": "c1", "title": "Fix the cart", "preview": "", "updatedAt": 1, "cwd": "/Users/me/code/shop", "provider": "codex" },
+        ],
+    })
+}
+
+fn with_other_apps() -> Desk {
+    let mut desk = Desk::new(None);
+    desk.hears(&hello(json!({ "workerStatus": { "codex": "ready" } })));
+    desk.hears(&signed(true));
+    desk.hears(&serde_json::from_str(FOUND).expect("folders"));
+    desk.checked();
+    desk.hears(&other_apps());
+    desk.key(Key::Enter);
+    assert!(desk.says("Bring your things along"));
+    desk
+}
+
+#[test]
+fn what_the_other_apps_hold_is_taken_and_a_conversation_goes_on() {
+    let mut desk = with_other_apps();
+    assert!(desk.says("2 projects") && desk.says("Night Owl theme") && desk.says("4 conversations"));
+    desk.key(Key::Enter);
+    assert!(desk.says(TITLES[1]));
+    desk.key(Key::Enter);
+    assert!(desk.says("The one of VS Code is already on.") && desk.shows("setup-look-own"));
+    for _ in 0..2 {
+        desk.key(Key::Enter);
+    }
+    assert!(desk.says("Pick up where you left off"));
+    assert!(!desk.shows("setup-resume-c0"), "its folder was not chosen");
+    desk.click("setup-resume-c1");
+    desk.wait(1.0);
+    let done = desk.sent("onboard")[0]["preferences"].clone();
+    assert_eq!(done["roots"], json!(["/Users/me/code", "/Users/me/work"]), "the folder that holds a project, never the whole home");
+    assert_eq!((&done["windowStyle"], &done["customStyles"][0]["name"]), (&json!("custom"), &json!("Night Owl")));
+    assert_eq!(done["customStyles"][0]["colors"]["surface"], json!("#011627"));
+    desk.hears(&json!({ "t": "preferences", "preferences": done, "roots": ["/Users/me/code"], "onboarded": true }));
+    let created = desk.sent("create");
+    assert_eq!(created.len(), 1);
+    let options = &created[0]["options"];
+    assert_eq!((&options["resumeId"], &options["cwd"], &options["provider"]), (&json!("c1"), &json!("/Users/me/code/shop"), &json!("codex")));
+}
+
+#[test]
+fn what_is_unticked_is_left_where_it_is() {
+    let mut desk = with_other_apps();
+    for app in ["orca", "vscode", "agents"] {
+        desk.click(&format!("setup-app-{app}"));
+    }
+    assert!(desk.says("Continue without importing"));
+    desk.key(Key::Enter);
+    desk.click("setup-rest");
+    desk.wait(1.0);
+    let done = desk.sent("onboard")[0]["preferences"].clone();
+    assert_eq!((&done["roots"], &done["windowStyle"]), (&json!(["/Users/me/code"]), &json!("classic")));
+}
+
+#[test]
+fn the_steps_wear_the_theme_picked() {
+    let mut desk = Desk::ready(None);
+    desk.key(Key::Enter);
+    desk.key(Key::Enter);
+    desk.click("setup-look-light");
+    let ground = desk.rt.elements().into_iter().find(|one| one.key.as_deref() == Some("setup")).expect("the first start").fill;
+    let light = crate::theme::Theme::of("light", &crate::theme::style::built_in("light").unwrap()).colors;
+    assert_eq!(ground, light.floor);
+}
+
+#[test]
+fn only_the_servers_of_the_apps_offered_are_taken() {
+    let mut desk = Desk::ready(None);
+    let server = |from: &str, name: &str| json!({ "from": from, "name": name, "kind": "local", "tool": null });
+    desk.hears(&json!({ "t": "otherApps", "apps": [{ "id": "cursor", "name": "Cursor", "projects": [] }], "conversations": { "claude": 0, "codex": 0 }, "recent": [] }));
+    desk.hears(&json!({ "t": "tools", "state": { "servers": [], "connected": [], "working": [], "found": [server("claude", "mail"), server("acp-cursor", "tracker")] } }));
+    desk.key(Key::Enter);
+    assert!(desk.says("1 MCP server") && !desk.says("mail"));
+    desk.key(Key::Enter);
+    let taken = desk.sent("importServer");
+    assert_eq!(taken.iter().map(|one| one["name"].as_str().unwrap()).collect::<Vec<_>>(), ["tracker"]);
 }

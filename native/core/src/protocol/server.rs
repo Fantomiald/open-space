@@ -163,6 +163,14 @@ pub enum Message {
         #[serde(default)]
         suggestions: Vec<RootSuggestion>,
     },
+    OtherApps {
+        #[serde(default)]
+        apps: Vec<OtherApp>,
+        #[serde(default)]
+        conversations: ConversationCounts,
+        #[serde(default)]
+        recent: Vec<Conversation>,
+    },
     Setup {
         git: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -410,6 +418,8 @@ pub enum Message {
         #[serde(default)]
         state: KeysState,
     },
+    Memory(MemoryList),
+    MemoryNote(MemoryText),
     TriggerError {
         #[serde(default)]
         error: String,

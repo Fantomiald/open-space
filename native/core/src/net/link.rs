@@ -1,5 +1,6 @@
 //! The wire to the server: the pair link, the cookie, and the WebSocket on a thread of its own.
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
@@ -22,7 +23,21 @@ pub struct Link {
     pub(crate) host: &'static str,
     pub(crate) port: u16,
     pub(crate) path: String,
-    proven: bool,
+    pub(super) proof: Proof,
+}
+
+/// Whether the other end is of this account, given (its end, ours). None: no program here holds it, as in mirrored WSL.
+pub type Holder = fn(SocketAddr, SocketAddr) -> Option<bool>;
+
+/// What a server proves on each connection before the secret or the cookie is sent to it.
+#[derive(Clone, Copy)]
+pub(super) enum Proof {
+    /// nothing: a throwaway server
+    None,
+    /// that it knows the secret, on this very connection
+    Direct,
+    /// the same for a server in WSL. Its localhost relay changes the client's port, and must then be of this account
+    Relayed(Holder),
 }
 
 #[derive(Debug, PartialEq)]
@@ -130,7 +145,7 @@ impl Link {
         let Some(link) = link.map(str::trim).filter(|link| !link.is_empty()) else {
             return Err(format!("no pair link: set {VARIABLE} to the link the server prints"));
         };
-        let link = Self { proven: false, ..Self::own(link)? };
+        let link = Self { proof: Proof::None, ..Self::own(link)? };
         if link.port == EVERYDAY_PORT {
             return Err(format!("port {EVERYDAY_PORT} is the everyday Snowkite: this window only runs against a test server"));
         }
@@ -151,7 +166,11 @@ impl Link {
         if secret.is_empty() || !secret.bytes().all(|byte| byte.is_ascii_graphic()) {
             return Err(wrong());
         }
-        Ok(Self { host, port, path: format!("/{path}"), proven: true })
+        Ok(Self { host, port, path: format!("/{path}"), proof: Proof::Direct })
+    }
+
+    pub fn relayed(link: &str, holder: Holder) -> Result<Self, String> {
+        Ok(Self { proof: Proof::Relayed(holder), ..Self::own(link)? })
     }
 
     fn secret(&self) -> &str {
@@ -187,7 +206,7 @@ mod socket {
         /// The server listens on 127.0.0.1 only, whatever "localhost" resolves to.
         pub(crate) fn dial(&self) -> Result<TcpStream, Trouble> {
             let mut stream = self.open().map_err(|_| Trouble::Unreachable)?;
-            if self.proven && !proves(&mut stream, self.secret(), TIMEOUT).map_err(|_| Trouble::Unreachable)? {
+            if !proves(&mut stream, self.secret(), self.proof, TIMEOUT).map_err(|_| Trouble::Unreachable)? {
                 return Err(Trouble::Stranger);
             }
             Ok(stream)

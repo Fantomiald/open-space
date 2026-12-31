@@ -16,10 +16,10 @@ use snowkite_core::state::thread::questions::question_answers;
 use snowkite_core::words::t;
 
 use super::permission::padded;
-use super::{Asked, asked, asked_mut, decide, give, held, key, lens_of, now, on, words};
+use super::{Asked, Spot, asked, asked_mut, decide, give, held, key, lens_of, now, on, words};
 use crate::Snowkite;
 use crate::kit::shown::kbd;
-use crate::kit::{Button, Tone, ring};
+use crate::kit::{Button, Tone, dot, ring};
 use crate::screens::composer::dictation;
 use crate::screens::shared::marks::session_pin;
 use crate::theme::{Theme, sizes};
@@ -188,8 +188,8 @@ fn moved(app: &mut Snowkite, id: &str, request: &str, event: &KeyEvent) -> bool 
     true
 }
 
-/// `in_card`: beside its row of the list, where one question with one choice is answered by the click.
-pub(super) fn prompt(app: &Snowkite, session: &Session, prompt: &PermissionPrompt, in_card: bool) -> El {
+/// In a card, one question with one choice is answered by the click.
+pub(super) fn prompt(app: &Snowkite, session: &Session, prompt: &PermissionPrompt, spot: Spot) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let said = &t().composer.question;
@@ -201,7 +201,7 @@ pub(super) fn prompt(app: &Snowkite, session: &Session, prompt: &PermissionPromp
     let step = state.map_or(0, |asked| asked.step);
     let many = list.len() > 1;
 
-    let head = (!in_card).then(|| {
+    let head = (spot == Spot::Dock).then(|| {
         let name = (said.asks)(display_name(&session.name, session.title.as_deref()));
         row()
             .w_full()
@@ -211,7 +211,7 @@ pub(super) fn prompt(app: &Snowkite, session: &Session, prompt: &PermissionPromp
             .child(session_pin(&format!("{base}-pin"), session, app.state.store.seen(), false, None, false, theme))
             .child(words(name, sizes::SMALL, c.text_muted).shrink().min_w(0.0))
     });
-    let direct = in_card && is_direct(list);
+    let direct = spot == Spot::Card && is_direct(list);
     // what a server says of its form
     let intro = (prompt.declinable && !prompt.detail.is_empty())
         .then(|| col().w_full().gap(sizes::SPACE_1).mb(sizes::SPACE_2).child(topic(&prompt.tool, theme)).child(words(prompt.detail.clone(), sizes::READING, c.text)));
@@ -224,7 +224,7 @@ pub(super) fn prompt(app: &Snowkite, session: &Session, prompt: &PermissionPromp
         None => summary(id, request, list, &answers, theme),
     };
     let foot = (!direct || !answers.is_empty()).then(|| foot(app, id, prompt, &answers, step, theme));
-    padded(col().key(base.clone()).w_full(), in_card)
+    padded(col().key(base.clone()).w_full(), spot)
         .role("form")
         .label(said.form_label)
         .focusable(true)
@@ -240,11 +240,10 @@ pub(super) fn prompt(app: &Snowkite, session: &Session, prompt: &PermissionPromp
 /// The name of a question, with the dot of what waits for the user.
 fn topic(name: &str, theme: &Theme) -> El {
     let c = &theme.colors;
-    let halo = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 3.0, color: c.permission_soft, inset: false };
     row()
         .gap(sizes::SPACE_2)
         .items_center()
-        .child(el().size(7.0, 7.0).radius(3.5).fill(c.permission).box_shadow(halo))
+        .child(dot(c.permission))
         .child(text(name.to_owned()).font(TextStyle::new(sizes::TEXT_XS, sizes::SEMIBOLD)).color(c.permission).truncate().shrink())
 }
 

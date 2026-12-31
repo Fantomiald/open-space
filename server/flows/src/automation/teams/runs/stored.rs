@@ -7,7 +7,9 @@ use std::rc::Rc;
 use serde::Serialize;
 use serde_json::{Value, json};
 use shared::automation::scripts::MAX_SCRIPT_OUTPUT;
-use shared::automation::teams::{KEPT_ENDED_POSTS, KEPT_POSTS, KEPT_TEAM_RUNS, LEAD, MAX_POST, MAX_TEAMS, MAX_VERDICT, MEMBER_STEPS, POST_KINDS, is_team_id, parse_team_input};
+use shared::automation::teams::{
+    KEPT_ENDED_POSTS, KEPT_POSTS, KEPT_TEAM_RUNS, LEAD, MAX_POST, MAX_TEAMS, MAX_VERDICT, MEMBER_STEPS, POST_KINDS, is_team_id, parse_crew_input, parse_team_input,
+};
 use shared::automation::triggers::spawned_policy_of;
 use shared::lists::cut_markdown::cut_markdown;
 use shared::lists::js;
@@ -151,6 +153,9 @@ fn member_of(raw: &Value) -> Option<TeamRunMember> {
         nudged: flag(&raw["nudged"]),
         script: outcome_of(&raw["script"]),
         blocked_again: flag(&raw["blockedAgain"]),
+        skipped: flag(&raw["skipped"]),
+        redo: some(texts(&raw["redo"])),
+        kos: number(&raw["kos"]).map(|kos| Num(kos.0.floor().max(0.0))),
     })
 }
 
@@ -178,13 +183,14 @@ fn post_of(raw: &Value) -> Option<TeamPost> {
 fn crew_of(raw: &Value) -> Option<TeamRunCrew> {
     let mode = raw["permissionMode"].as_str().filter(|mode| matches!(*mode, "auto" | "acceptEdits" | "manual" | "plan"))?;
     let language = raw["language"].as_str().map(Language::from).filter(|language| matches!(language, Language::Fr | Language::En))?;
-    let input = parse_team_input(&json!({ "name": "run", "cwd": string(&raw["cwd"]), "permissionMode": mode, "lead": raw["lead"], "members": raw["members"] })).ok()?;
+    let input = parse_crew_input(&json!({ "name": "run", "cwd": string(&raw["cwd"]), "permissionMode": mode, "lead": raw["lead"], "members": raw["members"] })).ok()?;
     let agents: Record<TeamRunAgent> = json::as_json(&raw["agents"])
         .iter()
         .filter(|(_, entry)| entry.is_object())
         .map(|(id, entry)| {
             let effort = entry["effort"].as_str().map(Effort::from).filter(|effort| !matches!(effort, Effort::Other(_)));
             let agent = TeamRunAgent {
+                name: optional(&entry["name"], 40),
                 role: string(&entry["role"]).to_owned(),
                 prompt: string(&entry["prompt"]).to_owned(),
                 model: string(&entry["model"]).to_owned(),

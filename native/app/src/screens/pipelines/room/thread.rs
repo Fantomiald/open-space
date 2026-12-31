@@ -3,8 +3,8 @@
 use std::cell::RefCell;
 
 use rune::{
-    Align, Color, Cursor, Cx, El, GrowthSpec, Key, KeyEvent, LiveRegion, LoopSpec, ScrollAnchor, ScrollSpec, Span, TextEdit, TextHighlight, TextSelection, TextStyle, Tx, col, el,
-    rich, row, text,
+    Align, Color, Cursor, Cx, El, GrowthSpec, Key, KeyEvent, LiveRegion, ScrollAnchor, ScrollSpec, Span, TextEdit, TextHighlight, TextSelection, TextStyle, Tx, col, el, rich, row,
+    text,
 };
 use rune_kit::headless::{self, TextField};
 use rune_kit::{Kit, MarkdownStyle, scroll_bar};
@@ -22,7 +22,8 @@ use snowkite_core::words::t;
 use super::people::{Line, Person, event_text, is_mine, names, speaks, types};
 use super::{Shown, View, find_run, lead_of, open_person, script};
 use crate::icons::marks::{MarkSize, agent_mark};
-use crate::kit::{digits, frames, icon_button};
+use crate::kit::shown::beat;
+use crate::kit::{digits, dot, frames, icon_button};
 use crate::screens::conversation::message::{self, Message, Source};
 use crate::screens::conversation::thread::clock;
 use crate::screens::conversation::{result, thread as conversation};
@@ -36,8 +37,10 @@ const GUESS: f32 = 60.0;
 /// A message longer than this is folded, to this height.
 const LONG: usize = 700;
 const FOLDED: f32 = 152.0;
-/// Something that happened, longer than this, is cut to two lines.
-const LONG_EVENT: usize = 120;
+/// Something that happened, longer than this, is cut.
+const LONG_EVENT: usize = 200;
+/// Well under it: what a press shows is worth it.
+const CUT_EVENT: usize = 140;
 /// Between two lines.
 const GAP: f32 = 10.0;
 /// This much of the conversation hidden below, and the button to go down shows.
@@ -539,30 +542,27 @@ fn event(app: &Snowkite, id: &str, view: &View, post: &TeamPost, marks: &Marks) 
     let theme = &app.look.theme;
     let ink = event_color(post, theme);
     let said = event_text(post, &view.people);
-    let time = format!("· {}", clock(app, post.at));
-    if said.encode_utf16().count() <= LONG_EVENT {
-        let whole = format!("{said}  {time}");
-        let faded = Span::new(said.len(), whole.len()).color(ink.alpha(0.8));
-        let words = digits(rich(whole, vec![faded])).font(sizes::SMALL).color(ink).wrap().align(Align::Center);
-        return between(marks.on(0, words, theme), theme);
+    let long = said.encode_utf16().count() > LONG_EVENT;
+    let open = !long || view.unfolded.contains(&(post.id, 0)) || view.find.is_some();
+    let shown = if open { said.clone() } else { cut_event(&said) };
+    let whole = format!("{shown}  · {}", clock(app, post.at));
+    let faded = Span::new(shown.len(), whole.len()).color(ink.alpha(0.8));
+    let words = digits(rich(whole, vec![faded])).font(sizes::SMALL).color(ink).wrap().align(Align::Center);
+    let words = marks.on(0, words, theme);
+    if !long {
+        return between(words, theme);
     }
-    let open = view.unfolded.contains(&(post.id, 0)) || view.find.is_some();
-    let words = text(said.clone()).font(sizes::SMALL).color(ink).wrap().align(Align::Center).shrink().min_w(0.0);
-    let words = if open { words } else { words.max_lines(2) };
-    let time = digits(text(time).font(sizes::SMALL)).color(ink.alpha(0.8));
     let c = &theme.colors;
-    let body = row()
-        .key(format!("fold-{}", post.id))
-        .px(6.0)
-        .py(2.0)
-        .gap(6.0)
-        .items_start()
-        .radius(sizes::RADIUS_SM)
-        .cursor(Cursor::Pointer)
-        .hover_fill(c.tint_1)
-        .focus_ring(2.0, 0.0, c.focus);
-    let body = body.child(marks.on(0, words, theme)).child(time).help(if open { t().teams.salon.show_less } else { t().teams.salon.show_more });
+    let body = row().key(format!("fold-{}", post.id)).px(6.0).py(2.0).radius(sizes::RADIUS_SM).cursor(Cursor::Pointer).hover_fill(c.tint_1).focus_ring(2.0, 0.0, c.focus);
+    let body = body.child(words.shrink().min_w(0.0)).help(if open { t().teams.salon.show_less } else { t().teams.salon.show_more });
     between(headless::Button::new(body).label(said).on_press(fold(id, post.id, 0)).build().expanded(open), theme)
+}
+
+/// Its start, up to a whole word.
+fn cut_event(said: &str) -> String {
+    let start: String = said.chars().take(CUT_EVENT).collect();
+    let whole = start.rfind(char::is_whitespace).filter(|at| *at > CUT_EVENT / 2).map_or(start.as_str(), |at| &start[..at]);
+    format!("{}…", whole.trim_end())
 }
 
 /// Folds or unfolds a part of what a post says.
@@ -813,7 +813,7 @@ fn typing(app: &Snowkite, id: &str, view: &View, theme: &Theme) -> El {
         let body = el().key(format!("typing-{}", person.id)).absolute(x, y).size(side, side).radius(side * 0.3).fill(c.work).cursor(Cursor::Pointer).focus_ring(2.0, 2.0, c.focus);
         headless::Button::new(body.help(person.opens()).child(mark)).label(person.opens()).on_press(open_person(id, &person.id)).build()
     });
-    let dot = |at: usize| el().size(6.0, 6.0).radius(3.0).fill(c.text_muted).looping(LoopSpec { delay: at as f64 * 0.15, ..LoopSpec::opacity(1.2, 0.0, 0.3, 1.0) });
+    let dot = |at: usize| dot(c.text_muted).looping(beat(at as f64 * 0.15));
     let line = row().grow(1.0).min_w(0.0).gap(8.0).items_center();
     let line = line.child(text(said.clone()).font(sizes::BODY).color(c.text_muted).wrap().shrink().min_w(0.0)).child(row().gap(4.0).a11y_hidden().children((0..3).map(dot)));
     let faces = el().size(36.0, 36.0).children(faces.collect::<Vec<_>>());

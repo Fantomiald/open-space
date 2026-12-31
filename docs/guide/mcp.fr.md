@@ -76,10 +76,12 @@ La clé est gardée dans `mcp-key` sous `OFFICE_DIR`.
 | `switch_account` | Tous | Passe une session sur un autre compte Claude, dès son prochain message. Des sous-agents, du travail en arrière-plan ou un réveil planifié le retardent jusqu'à leur fin, sauf si l'ancien compte est à sa limite. Depuis une session, elle-même ou une qu'elle a lancée. |
 | `launch_pipeline` | Tous | Lance un pipeline sur une tâche maintenant. |
 | `delete_trigger` | Tous sauf un bot | Supprime un déclencheur. Tu es prévenu et tu peux le restaurer. |
-| `move_to_section` | Tous sauf un bot | Range une session ou un run de pipeline dans une de tes sections. |
-| `list_section` | Tous sauf un bot | Liste ce que contient une section. |
+| `move_to_section` | Tous sauf un bot | Range une session ou un run de pipeline dans une de tes sections. Avec `pipelineId` ou `triggerId`, range un pipeline ou un déclencheur dans les sections des pages Pipelines et Automates. |
+| `list_section` | Tous sauf un bot | Liste ce que contient une section. Avec `of: "pipelines"`, une section des pages Pipelines et Automates ; `list_pipelines` et `list_triggers` donnent aussi la `section` de chacun. |
 | `link_pull_request` | Session | Lie une pull request à la session, par son adresse ou son numéro, et la surveille. |
 | `notify` | Session, externe | Envoie un texte dans ta discussion Telegram. La réponse revient à la session. |
+| `read_memory` | Session | Lit la mémoire du projet: une note par son nom, celles qui parlent d'un sujet, ou leur liste. Offert à une session sur un autre agent que Claude (qui a ses propres outils) quand « Partager la mémoire entre les agents » est allumé. |
+| `save_memory` | Session | Écrit une note dans la mémoire du projet, signée du nom de l'agent. Refusé en mode plan. Offert comme `read_memory`. |
 | `session_messages` | Session, externe | Liste ce qui a été demandé dans une conversation, avec le `seq` qui désigne chaque message. Depuis une session, la sienne ou une qu'elle a lancée avec `create_session`. |
 | `fork_session` | Session, externe | Lance une nouvelle session à partir d'une conversation telle qu'elle était avant un message (`before`), ou telle qu'elle est maintenant. `prompt` facultatif. Depuis une session, la sienne ou une qu'elle a lancée. |
 | `rewind_session` | Session, externe | Ramène une session avant un message, avec ses fichiers si `files: true`. `preview: true` dit seulement ce qui partirait, `undo: true` annule le retour. Depuis une session, seulement une qu'elle a lancée. |
@@ -91,7 +93,7 @@ La clé est gardée dans `mcp-key` sous `OFFICE_DIR`.
 | `use_mac_apps` | Session | Te demande d'activer les apps du Mac pour la session. Ton accord ne compte que donné dans Snowkite, sur le Mac: ni téléphone, ni Telegram, ni l'app Claude. La session est ensuite relancée avec ces outils et reprend seule. Chaque app reste demandée. Pas proposé à un run, un pipeline ni une session sur un autre agent. |
 | `connect_tool` | Session | Te demande de connecter un outil de la page Outils (Notion, Linear, Sentry...). Une fois ton accord donné, sa page de connexion s'ouvre dans ton navigateur; la session ne voit jamais de clé. Elle est ensuite relancée avec l'outil. Figma et GitHub se connectent depuis la page Outils. |
 | `pin_session` | Tous | Épingle une session (`sessionId`, sinon la sienne) ou un lancement de pipeline (`runId`) en haut de la liste, ou le désépingle (`pinned`). |
-| `manage_section` | Tous | Renomme (`rename`), déplace (`move`: `up` ou `down`) ou supprime (`delete: true`) une section de la liste, trouvée par son nom. Ses sessions retournent dans « À ranger ». |
+| `manage_section` | Tous | Crée (`create: true`), renomme (`rename`), déplace (`move`: `up` ou `down`) ou supprime (`delete: true`) une section de la liste, trouvée par son nom. Ses sessions retournent dans « À ranger ». `of: "pipelines"` le fait sur une section des pages Pipelines et Automates. |
 | `pipeline_run` | Tous sauf les agents du pipeline | Agit sur un lancement de pipeline: `action` vaut `stop`, `halt`, `continue` ou `reopen`; `name` le renomme. |
 | `configure_mod` | Tous | Change le `name`, l'`icon`, le `refresh` (secondes) ou le `refreshTrigger` d'un mod. Ses variables ne sont jamais touchées d'ici. |
 | `answer_permission` | Externe | Répond à ce qu'une session attend : une permission avec `allow`, `deny` ou `always` (quand c'est proposé), ou une question avec ses réponses. Une demande de clés ne se répond que dans Snowkite. |
@@ -137,6 +139,8 @@ Une session et l'agent d'un bot reçoivent des réponses courtes. Le programme e
 
 ### Les changements
 
+Un agent d'un pipeline peut en recruter d'autres pendant un lancement : donne-lui `recruit` dans `members`, par exemple `{ "max": 4, "models": ["sonnet", "opus"], "agent": "developer" }`. Il repère, découpe et choisit combien il en faut, sans te demander. Ils ont son dossier, son compte et ses droits, jamais plus, et la suite les attend tous. Leurs places comptent dans les 12 agents d'un pipeline. `null` retire ce droit ; laissé de côté, il est gardé.
+
 `create_trigger`, `update_trigger`, `create_pipeline` et `update_pipeline` répondent l'`id`, le `name` et ce qui a changé, pas l'objet entier :
 
 - Un déclencheur neuf : `changed` contient ce qui diffère du défaut, avec son dossier et son mode de permission.
@@ -171,4 +175,4 @@ Les scripts que tu as écrits tournent toujours : `run_trigger` et `launch_pipel
 
 ## Les réglages accessibles par MCP
 
-`language`, `theme`, `pet`, `festivals`, `officeLife`, `notifications`, `autoTag`, `autoTagRule`, `remoteByDefault`, `model`, `effort`, `idleCompact`, `timeFormat`, `timestamps`, `turnDuration`, `detailedActions`, `reduceMotion`, `windowStyle`, `customStyleId`, `wallpaper`, `wallpaperVersion`, `panelOpacity`, `aquarium` (la bannière), `banner`, `bannerPlace`, `bannerMod` (un mod dans la bannière), `sessionLayout`, `tabsBySection`, `quietTabs`, `restoreTabs`, `tagColors`, `copyOnSelect`, `promptSuggestions`, `isolate`, `autoPip`, `railShortcuts`, `railHidden` (les pages masquées du rail), `modSort`, `railMods` (6 mods au plus), `automataPaused` (jamais depuis un run d'automate) et `tagRules` (les règles d'un bloc: les outils plus haut sont plus simples).
+`language`, `theme`, `pet`, `festivals`, `officeLife`, `notifications`, `autoTag`, `autoTagRule`, `remoteByDefault`, `model`, `effort`, `idleCompact`, `timeFormat`, `timestamps`, `turnDuration`, `detailedActions`, `reduceMotion`, `windowStyle`, `customStyleId`, `wallpaper`, `wallpaperVersion`, `panelOpacity`, `aquarium` (la bannière), `banner`, `bannerPlace`, `bannerMod` (un mod dans la bannière), `appIcon` (l’icône dans le Dock du Mac), `sessionLayout`, `tabsBySection`, `quietTabs`, `restoreTabs`, `tagColors`, `copyOnSelect`, `promptSuggestions`, `isolate`, `autoPip`, `railShortcuts`, `railHidden` (les pages masquées du rail), `modSort`, `railMods` (6 mods au plus), `automataPaused` (jamais depuis un run d'automate) et `tagRules` (les règles d'un bloc: les outils plus haut sont plus simples).

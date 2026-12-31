@@ -1118,3 +1118,163 @@ fn text_selected_in_the_box_with_the_pointer_is_copied_when_the_setting_says_so(
     drag(&mut desk);
     assert_eq!(clipboard.text().map(|text| text.to_string()).as_deref(), Some("copy these words"));
 }
+
+mod room {
+    use futures::channel::mpsc::unbounded;
+    use rune::Env;
+
+    use super::*;
+    use crate::screens::questions::tests::pass;
+    use crate::{Snowkite, app};
+
+    impl Desk {
+        /// `Desk::new` in a window of this size.
+        fn sized(size: (f32, f32), sessions: &[Value]) -> Self {
+            let (outbox, up, sent) = Outbox::kept();
+            let (_, news) = unbounded();
+            let mut rt = app(Snowkite::new(outbox, news, None, None)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
+            rt.frame(0.0);
+            let mut desk = Self { window: Window { rt }, up, sent };
+            desk.window.rt.window_focus(true);
+            desk.hears(&json!({ "t": "hello", "sessions": sessions }));
+            desk.at("a");
+            desk
+        }
+
+        fn shown(&self, key: &str) -> [f32; 4] {
+            self.window.rt.presented(key).unwrap_or_else(|| panic!("{key} is not drawn")).0
+        }
+
+        fn height_of(mut self, words: &str) -> f32 {
+            self.window.rt.paste(words);
+            self.window.frame();
+            self.window.frame();
+            self.shown("composer")[3]
+        }
+    }
+
+    fn inside([x, y, w, h]: [f32; 4], [left, top, width, height]: [f32; 4]) -> bool {
+        x >= left - 0.5 && y >= top - 0.5 && x + w <= left + width + 0.5 && y + h <= top + height + 0.5
+    }
+
+    #[test]
+    fn a_word_longer_than_the_line_wraps_and_the_field_grows_to_its_most() {
+        let lines = |words: &str| Desk::two().height_of(words);
+        let one = lines("x");
+        let most = lines(&"x\n".repeat(12));
+        assert!(most > one + 60.0, "{one} {most}");
+        assert_eq!(lines(&"x".repeat(600)), most);
+        let mut desk = Desk::two();
+        desk.window.rt.paste("x".repeat(600));
+        desk.window.frame();
+        desk.window.frame();
+        // the field has scrolled to its end, where the caret is: the last line is in what shows
+        let [words, shown] = ["message", "scroll"].map(|key| desk.shown(key));
+        assert!(words[3] > shown[3], "{words:?} in {shown:?}");
+        assert!((words[1] + words[3] - shown[1] - shown[3]).abs() < 1.0, "{words:?} in {shown:?}");
+    }
+
+    #[test]
+    fn ordinary_words_still_break_at_spaces() {
+        // each word takes more than half a line, so that no two share one: broken anywhere they would take fewer
+        let word = "m".repeat(50);
+        let lines = |words: &str| Desk::two().height_of(words);
+        assert_eq!(lines(&[word.as_str(); 4].join(" ")), lines(&[word.as_str(); 4].join("\n")));
+    }
+
+    /// A plan to approve, with why it is asked and what "always" would allow: the tallest of the cards.
+    fn long_card() -> Value {
+        let plan = (1..15).map(|step| format!("- step {step} of the plan, with a few words")).collect::<Vec<_>>().join("\n");
+        let ask = json!({ "requestId": "r1", "who": "chef", "tool": "ExitPlanMode", "detail": format!("# Plan\n\n{plan}"), "canAlways": true,
+            "reason": "It needs your yes before it starts.", "cause": "A rule of the folder asks before a plan starts, and this line is long enough to wrap once.",
+            "always": ["Bash(npm test:*)", "Bash(npm run build:*)"] });
+        session("a", &json!({ "state": "perm", "permissions": [ask] }))
+    }
+
+    #[test]
+    fn a_tall_card_over_a_short_pane_leaves_the_field_and_the_button_and_scrolls() {
+        let mut desk = Desk::sized((900.0, 321.0), &[long_card()]);
+        pass(0.5);
+        desk.window.frame();
+        let pane = desk.shown("s-a");
+        assert!(pane[3] <= 285.0, "{pane:?}");
+        for key in ["composer", "send-a"] {
+            let rect = desk.shown(key);
+            assert!(inside(rect, pane), "{key} {rect:?} in {pane:?}");
+        }
+        // the wheel stays at one place on the card, as a hand does
+        let [x, y, ..] = desk.shown("dock-asked");
+        for _ in 0..3 {
+            desk.window.rt.wheel_xy(x + 6.0, y + 20.0, 0.0, -2000.0);
+            desk.window.frame();
+            desk.window.frame();
+        }
+        let [allow, field] = ["ask-a-allow", "composer"].map(|key| desk.shown(key));
+        assert!(inside(allow, pane) && allow[1] + allow[3] <= field[1], "{allow:?} over {field:?}");
+        desk.click("ask-a-allow");
+        assert_eq!(desk.sent().iter().map(|sent| sent["decision"].clone()).collect::<Vec<_>>(), ["allow"]);
+    }
+
+    #[test]
+    fn a_tall_pane_shows_the_whole_card_without_scrolling() {
+        let desk = Desk::sized((900.0, 1400.0), &[long_card()]);
+        assert!(inside(desk.shown("ask-a-allow"), desk.shown("request-r1")));
+    }
+}
+
+#[test]
+fn a_press_that_gives_the_keyboard_selects_nothing_though_the_hand_shakes() {
+    let mut desk = Desk::two();
+    desk.hears(&json!({ "t": "preferences", "preferences": { "copyOnSelect": true } }));
+    let clipboard = rune::clipboard::memory();
+    clipboard.set_text("kept");
+    desk.window.rt.use_clipboard(&clipboard);
+    let long = (0..30).map(|line| format!("line {line} of the message")).collect::<Vec<_>>().join("\n");
+    desk.window.rt.update(|app, _| app.message_box.draft("a").edit = rune::TextEdit::new(&long));
+    desk.window.frame();
+    let [x, y, _, h] = desk.window.rt.presented("s-a/composer/scroll").expect("the field").0;
+    let at = (x + 60.0, y + h / 2.0);
+    let edit = |desk: &Desk| desk.window.rt.state.message_box.drafts["a"].edit.selected().to_owned();
+    let press = |desk: &mut Desk, to: (f32, f32)| {
+        desk.window.rt.update(|_, tx| tx.blur());
+        desk.window.frame();
+        desk.window.rt.pointer_move(at.0, at.1);
+        desk.window.rt.pointer_down(at.0, at.1);
+        desk.window.frame();
+        desk.window.rt.pointer_move(to.0, to.1);
+        desk.window.frame();
+        desk.window.rt.pointer_up(to.0, to.1);
+        desk.window.frame();
+    };
+    for (x, y) in [(6.0, 0.0), (0.0, 7.0), (-5.0, -5.0)] {
+        press(&mut desk, (at.0 + x, at.1 + y));
+        assert_eq!(edit(&desk), "", "a hand that shakes is not a drag");
+        assert_eq!(clipboard.text().map(|text| text.to_string()).as_deref(), Some("kept"));
+    }
+    press(&mut desk, (at.0 + 400.0, at.1 - 300.0));
+    assert!(!edit(&desk).is_empty(), "one drag, straight out of the field");
+    assert_ne!(clipboard.text().map(|text| text.to_string()).as_deref(), Some("kept"));
+}
+
+#[test]
+fn a_click_on_what_is_selected_copies_nothing_and_a_double_click_copies_its_word() {
+    let mut desk = Desk::two();
+    desk.hears(&json!({ "t": "preferences", "preferences": { "copyOnSelect": true } }));
+    let clipboard = rune::clipboard::memory();
+    clipboard.set_text("kept");
+    desk.window.rt.use_clipboard(&clipboard);
+    desk.types("copy these words");
+    desk.command('a');
+    desk.click("s-a/composer/scroll/message");
+    assert_eq!(clipboard.text().map(|text| text.to_string()).as_deref(), Some("kept"));
+    let [x, y, _, h] = desk.window.rt.presented("s-a/composer/scroll/message").expect("the field").0;
+    for _ in 0..60 {
+        desk.window.rt.frame(1.0 / 60.0);
+    }
+    for _ in 0..2 {
+        desk.window.rt.pointer_down(x + 10.0, y + h / 2.0);
+        desk.window.rt.pointer_up(x + 10.0, y + h / 2.0);
+        desk.window.frame();
+    }
+    assert_eq!(clipboard.text().map(|text| text.to_string()).as_deref(), Some("copy"));
+}

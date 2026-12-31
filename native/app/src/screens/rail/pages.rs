@@ -18,7 +18,7 @@ use snowkite_core::words::t;
 use super::rules::{dashboards_shown, is_page_shown, toggle_page};
 use super::{WIDTH, keep, mods, shortcuts};
 use crate::icons::{self, fibre::fibre};
-use crate::kit::{digits, over::helped_beside, ring};
+use crate::kit::{corner_dot, digits, over::helped_beside, ring};
 use crate::screens::shared::marks::{can, can_set, is_limited};
 use crate::theme::{Theme, sizes};
 use crate::{
@@ -51,8 +51,8 @@ impl Tab {
         body = body.hover_group().hover_fill(c.panel_selected).cursor(Cursor::Pointer);
         body = body.child(icons::sized(self.icon, sizes::ICON_MD).color(ink).group_color(c.text));
         if self.news {
-            let dot = el().key(format!("{}-news", self.key.trim_end_matches("-tab"))).size(7.0, 7.0).radius(3.5).fill(c.permission).box_shadow(halo(c.nav));
-            body = body.child(dot.pin(None, Some(7.0), Some(7.0), None).a11y_hidden());
+            let dot = corner_dot(c.permission, theme.side).key(format!("{}-news", self.key.trim_end_matches("-tab")));
+            body = body.child(dot.pin(None, Some(6.0), Some(6.0), None).a11y_hidden());
         }
         body = body.children(self.count.map(|count| count.pin(None, Some(3.0), Some(2.0), None)));
         let help = self.help.map_or_else(|| self.name.clone(), str::to_owned);
@@ -81,9 +81,8 @@ fn halo(color: Color) -> Shadow {
 }
 
 /// Buttons under a line.
-pub(super) fn nav(name: &str, buttons: impl IntoIterator<Item = El>, theme: &Theme) -> El {
-    let line = el().size(20.0, 1.0).fill(theme.colors.panel_edge).my(sizes::SPACE_2);
-    col().w_full().items_center().gap(2.0).role("navigation").label(name.to_owned()).child(line).children(buttons)
+pub(super) fn nav(name: &str, buttons: impl IntoIterator<Item = El>) -> El {
+    col().w_full().pt(12.0).items_center().gap(2.0).role("navigation").label(name.to_owned()).children(buttons)
 }
 
 /// What the Sessions button says of the sessions and Automatons of theirs.
@@ -140,7 +139,7 @@ fn badge(count: usize, hot: bool, signal: Option<SessionsSignal>, pressed: bool,
     let words = digits(text(said).font(TextStyle::new(sizes::TEXT_2XS, sizes::SEMIBOLD).lh(15.0))).color(ink);
     let mut badge = row().h(15.0).min_w(15.0).px(4.0).center().radius(sizes::RADIUS_SM).fill(fill).child(words);
     // the quiet one is seen through: the icon it covers is not
-    badge = row().radius(sizes::RADIUS_SM).fill(c.nav).child(badge).box_shadow(halo(if pressed { c.panel_selected } else { c.nav }));
+    badge = row().radius(sizes::RADIUS_SM).fill(theme.side).child(badge).box_shadow(halo(if pressed { c.panel_selected } else { theme.side }));
     if signal == Some(SessionsSignal::Working) {
         let work = c.working;
         let stops = [(0.0, work.alpha(0.0)), (0.6, work.alpha(0.0)), (0.74, work.alpha(0.4)), (0.86, work.mix(Color::WHITE, 0.4)), (0.94, work.alpha(0.0)), (1.0, work.alpha(0.0))];
@@ -290,7 +289,7 @@ fn pages(app: &Snowkite) -> El {
         let key = keys[at].clone();
         buttons.push(if hides { context_menu_beside(key, button, Beside::Always, move |_| hiding(page.clone(), label, beside.clone())) } else { button });
     }
-    nav(words.rooms, buttons, theme)
+    nav(words.rooms, buttons)
 }
 
 fn home(app: &Snowkite) -> El {
@@ -322,9 +321,8 @@ fn signal(app: &Snowkite) -> Option<El> {
 }
 
 fn card(key: &str, app: &Snowkite) -> El {
-    let theme = &app.look.theme;
-    let card = col().key(key.to_owned()).w_full().padding(5.0).gap(2.0).items_center().radius(sizes::RADIUS_LG).border(1.0, theme.colors.border);
-    app.look.pane(card, key, theme.nav_fill())
+    let card = col().key(key.to_owned()).w_full().padding(5.0).gap(2.0).items_center().radius(sizes::RADIUS_LG);
+    app.look.side(card, key)
 }
 
 /// The rail, 56 points wide and as tall as the window. `tools` (the search, the usage, the settings) are at its foot,

@@ -355,6 +355,7 @@ fn never_changes_what_sessions_run_with() {
         json!({ "automataFolder": "/tmp/a" }),
         json!({ "journalFolder": "/tmp/j" }),
         json!({ "agentNote": "x" }),
+        json!({ "shareMemory": true }),
         json!({ "notifications": false }),
         json!({ "remoteByDefault": true }),
         json!({ "accountsBrowser": "chrome" }),
@@ -692,6 +693,7 @@ fn lets_a_device_drive_a_missions_group() {
         json!({ "t": "stopTeamRun", "runId": "abcdefgh34" }),
         json!({ "t": "reopenTeamRun", "runId": "abcdefgh34" }),
         json!({ "t": "relaunchTeamMember", "runId": "abcdefgh34", "memberId": "m1" }),
+        json!({ "t": "skipTeamMember", "runId": "abcdefgh34", "memberId": "m1" }),
     ] {
         assert!(may_json(message.clone(), &NONE), "{}", message["t"]);
     }

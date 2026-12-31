@@ -8,6 +8,9 @@ const HEX = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 const LIGHT_FROM = 0.4;
 const READABLE_MUTED = 3;
 const VISIBLE_ACCENT = 1.6;
+const CLEAR_ACCENT = 3;
+const QUIET_MUTED = 64;
+const FUNCTIONS = 'entity.name.function';
 
 const plainJson = (text: string) => text.replace(/^\uFEFF/, '').replace(TOKENS, (token) => (token[0] === '"' ? token : ''));
 
@@ -19,8 +22,20 @@ function colorOf(raw: unknown, ground: string): string | null {
   return opacity === 0 ? null : mix(ground, `#${long.slice(0, 6)}`, opacity);
 }
 
+/** The color a theme gives the functions of the code: its best known one, when its buttons are too dark to be an accent. As in VS Code, the last rule of a scope wins. */
+function functionColor(rules: unknown): unknown {
+  if (!Array.isArray(rules)) return null;
+  const named = (scope: unknown) => (Array.isArray(scope) ? scope : String(scope ?? '').split(',')).some((each) => String(each).trim() === FUNCTIONS);
+  return rules.findLast((rule) => named(rule?.scope) && rule?.settings?.foreground)?.settings.foreground;
+}
+
+const vividness = (color: string) => {
+  const parts = [1, 3, 5].map((at) => Number.parseInt(color.slice(at, at + 2), 16));
+  return Math.max(...parts) - Math.min(...parts);
+};
+
 export function readTheme(text: string, file: string): { name: string; colors: CustomStyle } | null {
-  let raw: { name?: unknown; colors?: unknown } | null;
+  let raw: { name?: unknown; colors?: unknown; tokenColors?: unknown } | null;
   try { raw = JSON.parse(plainJson(text)); } catch { return null; }
   const given = raw?.colors;
   if (!given || typeof given !== 'object') return null;
@@ -36,6 +51,11 @@ export function readTheme(text: string, file: string): { name: string; colors: C
     return null;
   };
   const ink = first(['editor.foreground', 'foreground'], (color) => contrast(color, surface) >= READABLE_MUTED) ?? (light ? '#18181b' : '#eceef2');
+  const grey = mix(ink, surface, 0.4);
+  const muted = first(['descriptionForeground', 'tab.inactiveForeground'], (color) => contrast(color, surface) >= READABLE_MUTED) ?? grey;
+  const accents = ['button.background', 'activityBarBadge.background', 'focusBorder', 'textLink.foreground'];
+  const signature = colorOf(functionColor(raw?.tokenColors), surface);
+  const clear = (color: string) => contrast(color, surface) >= CLEAR_ACCENT;
   return {
     name: styleName((typeof raw?.name === 'string' ? raw.name : '') || file.replace(/(-color-theme)?\.jsonc?$/i, '')) || file.slice(0, MAX_STYLE_NAME),
     colors: {
@@ -43,8 +63,8 @@ export function readTheme(text: string, file: string): { name: string; colors: C
       surface,
       border: mix(surface, ink, 0.12),
       text: ink,
-      muted: first(['descriptionForeground', 'tab.inactiveForeground'], (color) => contrast(color, surface) >= READABLE_MUTED) ?? mix(ink, surface, 0.4),
-      accent: first(['button.background', 'activityBarBadge.background', 'focusBorder', 'textLink.foreground'], (color) => contrast(color, surface) >= VISIBLE_ACCENT) ?? ink,
+      muted: vividness(muted) > QUIET_MUTED ? mix(muted, grey, 0.5) : muted,
+      accent: first(accents, clear) ?? (signature && clear(signature) ? signature : null) ?? first(accents, (color) => contrast(color, surface) >= VISIBLE_ACCENT) ?? ink,
     },
   };
 }

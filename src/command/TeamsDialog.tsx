@@ -3,7 +3,7 @@ import { AgentList, AgentPage } from './AgentsView.tsx';
 import type { Agent } from '../../shared/agents.ts';
 import { PERMISSION_MODES } from '../../shared/protocol.ts';
 import { defaultFolder } from '../../shared/folders.ts';
-import { inputOfTeam, lastTeamRuns, MAX_MEMBERS, parseTeamInput, type Team, type TeamError, type TeamInput, type TeamRun } from '../../shared/teams.ts';
+import { inputOfTeam, lastTeamRuns, MAX_MEMBERS, parseTeamInput, placesTaken, type Team, type TeamError, type TeamInput, type TeamRun } from '../../shared/teams.ts';
 import { t } from '../i18n/index.ts';
 import { formatAge, formatAgo, homeRelative } from '../lib/format.ts';
 import { useNow } from '../lib/useNow.ts';
@@ -11,13 +11,15 @@ import { modeLabel } from '../state/labels.ts';
 import { useSessions } from '../state/sessions.ts';
 import { folderChoices } from '../state/triggers.ts';
 import { failedMember, liveCounts, newTeamInput, runState, type RunState } from '../state/teams.ts';
+import { firstFiled } from '../state/automation-sections.ts';
 import { useDismiss } from './useDismiss.ts';
 import { blankAgent, freeAgentName } from '../state/agents.ts';
 import { ScrollingName } from './ScrollingName.tsx';
 import { useTeamFace } from './SessionFace.tsx';
 import { FolderPicker } from './FolderPicker.tsx';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
-import { MenuItems } from './MenuItems.tsx';
+import { FiledSections, useFiling, useSectionMenu } from './FiledSections.tsx';
+import { MenuItems, type MenuItem } from './MenuItems.tsx';
 import { AccountMenu, accountName } from './Accounts.tsx';
 import { HaltButton } from './TeamBar.tsx';
 import { EmptyState, Row } from './PrefsRow.tsx';
@@ -25,7 +27,7 @@ import { SpawnedRow } from './SpawnedRow.tsx';
 import { UNSET_SPAWNED } from '../../shared/triggers.ts';
 import { TeamFlow } from './TeamFlow.tsx';
 import { DescribeField } from './DescribeField.tsx';
-import { CheckIcon, ChevronLeftIcon, CloseIcon, DuplicateIcon, FolderIcon, MessageIcon, MoreIcon, PlayIcon, PlusIcon, RemoveIcon, ResetIcon, TagIcon, PipelineIcon, TuneIcon, TypeIcon, ItsMeIcon, AgentIcon } from './Icons.tsx';
+import { CheckIcon, ChevronLeftIcon, CloseIcon, DuplicateIcon, MessageIcon, MoreIcon, PlayIcon, PlusIcon, RemoveIcon, ResetIcon, PipelineIcon, AgentIcon } from './Icons.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { useMenuBelow } from './useMenuBelow.ts';
 import { Modal } from './Modal.tsx';
@@ -65,6 +67,8 @@ function Teams({ page = false }: { page?: boolean }) {
     setShown(teamAsk.id);
     useSessions.setState({ teamAsk: null });
   }, [teamAsk]);
+  const filing = useFiling(state.teams);
+  const sectionMenu = useSectionMenu(filing, t.teams.title);
   const words = t.teams;
   const team = shown && shown !== 'new' ? state.teams.find((each) => each.id === shown) ?? null : null;
   const close = page ? () => setShown(null) : () => openTeams(false);
@@ -97,7 +101,7 @@ function Teams({ page = false }: { page?: boolean }) {
   );
   const detail = shown === null ? null : <TeamDetail key={shown} team={team} close={close} onAgent={pickAgent} />;
   if (page) {
-    const current = shown ?? state.teams[0]?.id ?? null;
+    const current = shown ?? firstFiled(state.teams, filing.sections)?.id ?? null;
     const currentTeam = current && current !== 'new' ? state.teams.find((each) => each.id === current) ?? null : null;
     const main = view === 'agents'
       ? agentPage ?? <p className="cp-prefs__empty">{words.agents.none}</p>
@@ -106,16 +110,21 @@ function Teams({ page = false }: { page?: boolean }) {
     return (
       <section className="cp-automata-page cp-teams-page cp-pipes" aria-label={view === 'agents' ? words.agents.title : words.title} data-open={opened || undefined}>
         <aside className="cp-pipes__side">
-          <div className="cp-segmented cp-pipes__views" role="group" aria-label={words.title}>
-            <button type="button" aria-pressed={view === 'missions'} onClick={() => switchTo('missions')}><PipelineIcon />{words.views.missions}</button>
-            <button type="button" aria-pressed={view === 'agents'} onClick={() => switchTo('agents')}><AgentIcon />{words.views.agents}</button>
+          <div className="cp-pipes__top">
+            <div className="cp-segmented cp-pipes__views" role="group" aria-label={words.title}>
+              <button type="button" aria-pressed={view === 'missions'} onClick={() => switchTo('missions')}><PipelineIcon />{words.views.missions}</button>
+              <button type="button" aria-pressed={view === 'agents'} onClick={() => switchTo('agents')}><AgentIcon />{words.views.agents}</button>
+            </div>
+            {manages && (view === 'agents'
+              ? <button type="button" className="cp-icon-button" aria-label={words.agents.add} title={words.agents.add} onClick={() => pickAgent('new')}><PlusIcon /></button>
+              : <button type="button" className="cp-icon-button" aria-label={words.add} title={words.add} aria-pressed={shown === 'new'} onClick={() => setShown('new')}><PlusIcon /></button>)}
           </div>
-          {manages && (view === 'agents'
-            ? <button type="button" className="cp-button cp-pipes__new" data-variant="create" onClick={() => pickAgent('new')}><PlusIcon />{words.agents.add}</button>
-            : <button type="button" className="cp-button cp-pipes__new" data-variant="create" aria-pressed={shown === 'new'} onClick={() => setShown('new')}><PlusIcon />{words.add}</button>)}
           {view === 'agents' ? <AgentList shown={shownAgent} onPick={openAgent} /> : (
-            <nav className="cp-pipes__list" aria-label={words.title}>
-              {state.teams.map((each) => <PipelineRow key={each.id} team={each} current={current === each.id} onPick={() => setShown(each.id)} onAsk={(what) => ask(each.id, what)} />)}
+            <nav className="cp-pipes__list" aria-label={words.title} {...sectionMenu.area}>
+              <FiledSections filing={filing} name={words.title} role="group">
+                {(each) => <PipelineRow team={each} current={current === each.id} filing={filing.menuOf(each.id)} onPick={() => setShown(each.id)} onAsk={(what) => ask(each.id, what)} />}
+              </FiledSections>
+              {sectionMenu.node}
             </nav>
           )}
         </aside>
@@ -197,7 +206,7 @@ function Heads({ team }: { team: Team }) {
 
 type Asked = 'launch' | 'remove';
 
-function PipelineRow({ team, current, onPick, onAsk }: { team: Team; current: boolean; onPick: () => void; onAsk: (what: Asked) => void }) {
+function PipelineRow({ team, current, filing, onPick, onAsk }: { team: Team; current: boolean; filing: readonly MenuItem[]; onPick: () => void; onAsk: (what: Asked) => void }) {
   const { menu, close, triggers } = useContextMenu<string>();
   const manages = useCan('saveTeam'), launches = useCan('launchTeam');
   const duplicate = () => {
@@ -217,7 +226,9 @@ function PipelineRow({ team, current, onPick, onAsk }: { team: Team; current: bo
         <ContextMenu key={menu.id} menu={menu} label={team.name} onClose={close}>
           <MenuItems close={close} items={[
             ...(launches ? [{ label: words.pipes.launch, icon: <PlayIcon />, run: () => onAsk('launch') }] : []),
-            ...(manages ? [{ label: words.pipes.duplicate, icon: <DuplicateIcon />, run: duplicate }, { label: words.remove, icon: <RemoveIcon />, run: () => onAsk('remove'), danger: true }] : []),
+            ...(manages ? [{ label: words.pipes.duplicate, icon: <DuplicateIcon />, run: duplicate }] : []),
+            ...filing,
+            ...(manages ? [{ label: words.remove, icon: <RemoveIcon />, run: () => onAsk('remove'), danger: true }] : []),
           ]} />
         </ContextMenu>
       )}
@@ -276,7 +287,7 @@ function TeamDetail({ asked, team, page = false, close, onAgent }: { asked?: Ask
   const launchers = useSessions((s) => (team ? s.triggers.triggers.filter((trigger) => trigger.team === team.id && trigger.enabled).length : 0));
   const history = useUndo(draft, (next: TeamInput) => { setDraft(next); setProblem(null); });
   const change = (next: TeamInput) => {
-    if (next.members.length > MAX_MEMBERS && next.members.length > draft.members.length) { setProblem(words.errors.tooMany); return; }
+    if (placesTaken(next.members) > MAX_MEMBERS && placesTaken(next.members) > placesTaken(draft.members)) { setProblem(words.errors.tooMany); return; }
     history.change(next);
   };
 
@@ -320,25 +331,24 @@ function TeamDetail({ asked, team, page = false, close, onAgent }: { asked?: Ask
 
   const views = team ? (['flow', 'runs', 'settings'] as const) : (['flow', 'settings'] as const);
   const settings = manages && (
-    <section className="cp-prefs__group" aria-label={words.settings}>
-      <h4 className="cp-prefs__group-title">{words.settings}</h4>
-      <div className="cp-prefs__card">
-        <Row id="team-name" icon={<TagIcon />} title={words.name} hint={words.nameHint}>
+    <section aria-label={words.settings}>
+      <div className={view === 'flow' ? 'cp-rows' : 'cp-block'}>
+        <Row id="team-name" title={words.name} hint={words.nameHint}>
           <input value={draft.name} maxLength={60} placeholder={words.namePlaceholder} aria-label={words.name} onChange={(e) => change({ ...draft, name: e.target.value })} />
         </Row>
-        <Row id="team-note" icon={<TypeIcon />} title={words.note} hint={words.noteHint}>
+        <Row id="team-note" title={words.note} hint={words.noteHint}>
           <input value={draft.note} maxLength={120} placeholder={words.notePlaceholder} aria-label={words.note} onChange={(e) => change({ ...draft, note: e.target.value })} />
         </Row>
-        <Row id="team-folder" wide icon={<FolderIcon />} title={words.folder} hint={words.folderHint}>
+        <Row id="team-folder" wide title={words.folder} hint={words.folderHint}>
           <FolderPicker field directories={folders} value={draft.cwd} placeholder={homeRelative(roots[0] ?? '')} onChange={(cwd) => change({ ...draft, cwd })} />
         </Row>
-        <Row id="team-mode" icon={<TuneIcon />} title={words.mode} hint={words.modeHint}>
+        <Row id="team-mode" title={words.mode} hint={words.modeHint}>
           <select value={draft.permissionMode} aria-label={words.mode} onChange={(e) => change({ ...draft, permissionMode: e.target.value as TeamInput['permissionMode'] })}>
             {PERMISSION_MODES.map((mode) => <option key={mode} value={mode}>{modeLabel(mode, 'short')}</option>)}
           </select>
         </Row>
         {accounts.length > 1 && (
-          <Row id="team-account" icon={<ItsMeIcon />} title={words.account} hint={words.accountHint}>
+          <Row id="team-account" title={words.account} hint={words.accountHint}>
             <AccountSelect field value={draft.account ?? ''} label={words.account} onChange={(account) => change({ ...draft, account })} />
           </Row>
         )}

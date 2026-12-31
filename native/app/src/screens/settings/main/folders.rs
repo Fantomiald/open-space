@@ -9,10 +9,11 @@ use snowkite_core::rules::paths::is_full_path;
 use snowkite_core::words::t;
 
 use super::look::words;
+use crate::Snowkite;
 use crate::desktop::files::pick_folder;
-use crate::kit::{Button, Field, ring};
+use crate::desktop::server;
+use crate::kit::{Button, Field, ring, tick};
 use crate::theme::{Theme, sizes};
-use crate::{Snowkite, icons};
 
 /// What the list shows, and where what is done to it goes: the settings and the first start draw the same one.
 pub struct Folders<'a> {
@@ -37,7 +38,7 @@ fn add(app: &mut Snowkite, tx: &mut Tx, folder: &str, change: Change) {
 }
 
 fn add_typed(app: &mut Snowkite, tx: &mut Tx, other_of: fn(&mut Snowkite) -> &mut TextEdit, change: Change) {
-    let typed = other_of(app).text.trim().to_owned();
+    let typed = server::folder_there(other_of(app).text.trim());
     let folder = without_trailing_separator(&typed);
     if is_full_path(folder) {
         add(app, tx, folder, change);
@@ -46,12 +47,6 @@ fn add_typed(app: &mut Snowkite, tx: &mut Tx, other_of: fn(&mut Snowkite) -> &mu
 }
 
 /// A box to check, with nothing in it but its mark.
-fn check(checked: bool, theme: &Theme) -> El {
-    let c = &theme.colors;
-    let tile = row().size(14.0, 14.0).items_center().justify_center().radius(sizes::RADIUS_XS);
-    if checked { tile.fill(c.accent).child(icons::sized(icons::check(), 10.0).color(c.accent_text)) } else { tile.fill(c.field).border(1.0, c.tint_4) }
-}
-
 impl Folders<'_> {
     pub fn build(self, picked: fn(&mut Snowkite, &std::path::Path, &mut Tx), theme: &Theme) -> El {
         let (c, said) = (&theme.colors, &t().settings.folders);
@@ -72,7 +67,7 @@ impl Folders<'_> {
                 Some(count) => (said.projects)(count as f64),
             };
             let name = home_relative(&folder);
-            let body = row().key(format!("folder-{folder}")).w_full().py(8.0).gap(8.0).items_center().cursor(Cursor::Pointer).child(check(checked, theme));
+            let body = row().key(format!("folder-{folder}")).w_full().py(8.0).gap(8.0).items_center().cursor(Cursor::Pointer).child(tick(checked, false, theme));
             let body = body.child(text(name.clone()).font(sizes::BODY).color(c.text).truncate().grow(1.0).min_w(0.0).a11y_hidden());
             let body = body.child(text(count.clone()).font(sizes::BODY).color(c.text_muted).a11y_hidden()).help(folder.clone());
             let toggled = folder.clone();

@@ -11,6 +11,13 @@ export const BANNERS = ['aquarium', 'train', 'kite'] as const;
 export type Banner = (typeof BANNERS)[number];
 export const BANNER_PLACES = ['bottom', 'top'] as const;
 export type BannerPlace = (typeof BANNER_PLACES)[number];
+export const APP_ICONS = ['dark', 'light', 'graphite', 'midnight', 'ember'] as const;
+export type AppIcon = (typeof APP_ICONS)[number];
+/** When the notch opens by itself: for what an agent asks, or for its end as well. */
+export const NOTCH_OPENS = ['never', 'asks', 'all'] as const;
+export type NotchOpens = (typeof NOTCH_OPENS)[number];
+export const NOTCH_SIZES = ['small', 'medium', 'large'] as const;
+export type NotchSize = (typeof NOTCH_SIZES)[number];
 export const GIT_MODELS = ['haiku', 'sonnet', 'opus'] as const;
 export type GitModel = (typeof GIT_MODELS)[number];
 /** Days without activity after which a finished worktree goes (0: never). */
@@ -30,6 +37,10 @@ export interface AppPreferences {
   lidAwake: boolean;
   /** the desktop app asks before quitting while a session works */
   confirmQuit: boolean;
+  /** the desktop app keeps the agents at hand above the other apps, in the notch of a Mac or as a pill */
+  notch: boolean;
+  notchOpens: NotchOpens;
+  notchSize: NotchSize;
   /** the desktop app looks for new versions and downloads them on its own */
   autoUpdate: boolean;
   sendKey: SendKey;
@@ -37,6 +48,8 @@ export interface AppPreferences {
   threadWidth: ThreadWidth;
   banner: Banner;
   bannerPlace: BannerPlace;
+  /** the icon of the Mac app in the Dock, while it runs */
+  appIcon: AppIcon;
   /** the Claude model that writes commit messages and pull requests */
   gitModel: GitModel;
   gitDraft: boolean;
@@ -53,12 +66,12 @@ export interface AppPreferences {
 
 export const DEFAULT_BRANCH_PREFIX = 'os/';
 export const DEFAULT_APP_PREFERENCES: AppPreferences = {
-  notifyAsks: true, notifyDone: true, notifyErrors: true, keepAwake: true, lidAwake: false, confirmQuit: true, autoUpdate: true,
-  sendKey: 'enter', threadSize: 'medium', threadWidth: 'full', banner: 'aquarium', bannerPlace: 'bottom',
+  notifyAsks: true, notifyDone: true, notifyErrors: true, keepAwake: true, lidAwake: false, confirmQuit: true, notch: true, notchOpens: 'asks', notchSize: 'medium', autoUpdate: true,
+  sendKey: 'enter', threadSize: 'medium', threadWidth: 'full', banner: 'aquarium', bannerPlace: 'bottom', appIcon: 'dark',
   gitModel: 'haiku', gitDraft: false, branchPrefix: DEFAULT_BRANCH_PREFIX, worktreesFolder: '', cleanWorktreesDays: 7, cleanCaches: true, projectScripts: {},
 };
 
-const SWITCHES = ['notifyAsks', 'notifyDone', 'notifyErrors', 'keepAwake', 'lidAwake', 'confirmQuit', 'autoUpdate', 'gitDraft', 'cleanCaches'] as const;
+const SWITCHES = ['notifyAsks', 'notifyDone', 'notifyErrors', 'keepAwake', 'lidAwake', 'confirmQuit', 'notch', 'autoUpdate', 'gitDraft', 'cleanCaches'] as const;
 
 export const MAX_BRANCH_PREFIX = 40;
 /** A prefix git takes in a branch name: words joined by "/", "-", "_" or ".", never "..", ".lock" nor a leading "-". */
@@ -104,13 +117,17 @@ export function parseAppPreferences(raw: Record<string, unknown>): Partial<AppPr
   for (const key of SWITCHES) if (typeof raw[key] === 'boolean') found[key] = raw[key];
   const pick = <T,>(options: readonly T[], value: unknown) => options.find((option) => option === value);
   const sendKey = pick(SEND_KEYS, raw.sendKey), threadSize = pick(THREAD_SIZES, raw.threadSize), threadWidth = pick(THREAD_WIDTHS, raw.threadWidth);
-  const banner = pick(BANNERS, raw.banner), bannerPlace = pick(BANNER_PLACES, raw.bannerPlace);
+  const banner = pick(BANNERS, raw.banner), bannerPlace = pick(BANNER_PLACES, raw.bannerPlace), appIcon = pick(APP_ICONS, raw.appIcon);
+  const notchOpens = pick(NOTCH_OPENS, raw.notchOpens), notchSize = pick(NOTCH_SIZES, raw.notchSize);
   const gitModel = pick(GIT_MODELS, raw.gitModel), days = pick<number>(CLEAN_WORKTREES_DAYS, raw.cleanWorktreesDays);
   if (sendKey) found.sendKey = sendKey;
   if (threadSize) found.threadSize = threadSize;
   if (threadWidth) found.threadWidth = threadWidth;
   if (banner) found.banner = banner;
   if (bannerPlace) found.bannerPlace = bannerPlace;
+  if (appIcon) found.appIcon = appIcon;
+  if (notchOpens) found.notchOpens = notchOpens;
+  if (notchSize) found.notchSize = notchSize;
   if (gitModel) found.gitModel = gitModel;
   if (days !== undefined) found.cleanWorktreesDays = days;
   if (typeof raw.branchPrefix === 'string' && isBranchPrefix(raw.branchPrefix)) found.branchPrefix = raw.branchPrefix;

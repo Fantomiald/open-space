@@ -278,6 +278,11 @@ function filesFrom(one: string, many: string, within: string): { reads: string[]
  * changes they are no longer found, and the script refuses it until they are written again.
  */
 const BY_HAND: Record<string, { reads: string[]; value: Value }> = {
+  'kind.replace(/^\\p{Lu}(?=\\p{Ll})/u, (first) => first.toLowerCase())': { reads: ['kind'], value: expression('super::uncapped(kind)', true) },
+  "kind.replace(/^\\p{Lu}(?=\\p{Ll})/u, (first) => first.toLowerCase()).replace(/^\\S*[^\\ssxz](?=\\s|$)/, '$&s')": { reads: ['kind'], value: expression('super::plural_first(&super::uncapped(kind))', true) },
+  "kind.replace(/^\\p{Lu}(?=\\p{Ll})/u, (first) => first.toLowerCase()).replace(/[^s]$/, '$&s')": { reads: ['kind'], value: expression('super::plural_last(&super::uncapped(kind))', true) },
+  "kind.replace(/^\\S*[^\\ssxz](?=\\s|$)/, '$&s')": { reads: ['kind'], value: expression('super::plural_first(kind)', true) },
+  "kind.replace(/[^s]$/, '$&s')": { reads: ['kind'], value: expression('super::plural_last(kind)', true) },
   '/^\\d/.test(when)': { reads: ['when'], value: { is: 'bool', code: 'when.starts_with(|first: char| first.is_ascii_digit())' } },
   '/^[aeiouyhàâéèêîôûAEIOUYHÀÂÉÈÊÎÔÛ]/.test(name)': { reads: ['name'], value: { is: 'bool', code: 'name.starts_with(|first: char| "aeiouyhàâéèêîôûAEIOUYHÀÂÉÈÊÎÔÛ".contains(first))' } },
   '/^[aeiou]/i.test(model)': { reads: ['model'], value: { is: 'bool', code: 'model.starts_with(|first: char| "aeiouAEIOU".contains(first))' } },
@@ -735,15 +740,15 @@ function shapes(name: string, entries: Entry[], path: string[]): string[] {
 /** A plain text as each system words it, in the order of `SYSTEMS`. */
 function perSystem([mac, windows, linux]: string[]): string {
   if (mac === windows && windows === linux) return quote(mac);
-  const other = windows === linux ? quote(linux) : `if cfg!(windows) { ${quote(windows)} } else { ${quote(linux)} }`;
-  if (mac === linux) return `if cfg!(windows) { ${quote(windows)} } else { ${quote(mac)} }`;
+  const other = windows === linux ? quote(linux) : `if super::WINDOWS { ${quote(windows)} } else { ${quote(linux)} }`;
+  if (mac === linux) return `if super::WINDOWS { ${quote(windows)} } else { ${quote(mac)} }`;
   return `if cfg!(target_os = "macos") { ${quote(mac)} } else { ${other} }`;
 }
 
 /** The names the files of the page take from elsewhere. */
 const imported = (): Map<string, Value> => new Map<string, Value>([
   ['plural', { is: 'fn', code: 'super::plural', params: [{ kind: 'num' }, { kind: 'str' }, { kind: 'str' }] }],
-  ['IS_WINDOWS', { is: 'bool', code: 'cfg!(windows)' }],
+  ['IS_WINDOWS', { is: 'bool', code: 'super::WINDOWS' }],
 ]);
 
 /** The constants and functions an area keeps beside its texts. */

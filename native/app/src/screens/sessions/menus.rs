@@ -1,6 +1,6 @@
 //! The menus of the list: a session's, a section's, the list's own, and how it is sorted.
 
-use rune::{El, TextStyle, Tx, el, row, text};
+use rune::{El, Tx};
 use serde_json::json;
 use snowkite_core::rules::list_sections::{remove_section, shift_section};
 use snowkite_core::state::list::list_groups::ListSort;
@@ -13,7 +13,6 @@ use crate::screens::menus::{Item, MenuItems, list_menu_items};
 use crate::screens::pipelines::room;
 use crate::screens::shared::marks::can_set;
 use crate::screens::shared::sure::{self, Ask};
-use crate::theme::sizes;
 use crate::{Snowkite, icons};
 
 /// Everything a session can be asked; for a run, what the whole of it can.
@@ -75,11 +74,6 @@ fn shift(app: &mut Snowkite, id: &str, by: i8, tx: &mut Tx) {
     send_sections(app, &current, shift_section(&current, id, by), tx);
 }
 
-/// The choice made is ticked before its words, as the page does.
-fn tick(on: bool) -> El {
-    if on { icons::check() } else { el().size(sizes::ICON_SM, sizes::ICON_SM) }
-}
-
 pub fn options_menu(app: &Snowkite) -> MenuItems {
     let words = &t().session.list;
     let current = sort(app);
@@ -89,16 +83,14 @@ pub fn options_menu(app: &Snowkite) -> MenuItems {
         (ListSort::Name, "name", words.sorts.name),
         (ListSort::Created, "created", words.sorts.created),
     ];
-    // a group label of the shared menus is not seen: they draw no faint text
-    let title = text(words.sort_by).font(TextStyle::new(sizes::TEXT_2XS, sizes::SEMIBOLD)).color(app.look.theme.colors.text_faint);
-    let mut menu = MenuItems::new(words.options).custom(row().w_full().h(26.5).px(8.0).pt(2.0).items_center().child(title));
+    let mut menu = MenuItems::new(words.options).group_label(words.sort_by);
     for (sort, name, label) in sorts {
         let pick = move |app: &mut Snowkite, tx: &mut Tx| keep(app, "listSort", json!(name), tx);
-        menu = menu.item(Item::new(label).key(format!("sort-{name}")).icon(tick(sort == current)).radio(sort == current).on_select(pick));
+        menu = menu.item(Item::new(label).key(format!("sort-{name}")).radio(sort == current).on_select(pick));
     }
     let agents = agents_shown(app);
     let toggle = move |app: &mut Snowkite, tx: &mut Tx| keep(app, "listAgents", json!(!agents), tx);
-    menu = menu.separator().item(Item::new(words.show_agents).key("list-agents").icon(tick(agents)).radio(agents).on_select(toggle));
+    menu = menu.separator().item(Item::new(words.show_agents).key("list-agents").checked(agents).on_select(toggle));
     if can_set(&app.state.store, "listSections") {
         menu = menu.item(Item::new(words.new_section).key("list-options-section").icon(icons::plus()).apart(true).on_select(new_section));
     }

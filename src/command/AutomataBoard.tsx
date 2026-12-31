@@ -6,18 +6,21 @@ import { capitalized, formatClock, formatDuration, homeRelative } from '../lib/f
 import { useMedia, WIDE_LAYOUT } from '../lib/media.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useNow } from '../lib/useNow.ts';
+import { firstFiled } from '../state/automation-sections.ts';
 import { displayName, isWorking } from '../state/queue.ts';
 import { useSessions } from '../state/sessions.ts';
-import { boardStats, dayTones, FILTERS, lastFive, lastTones, matchesFilter, scriptRunOf, sortTriggers, toneOf, WATCH_ORDER, watchOf, type BoardFilter, type BoardSort, type RunTone, type WatchKind } from '../state/trigger-board.ts';
+import { boardStats, dayTones, FILTERS, lastFive, lastTones, matchesFilter, scriptRunOf, sortTriggers, takeChosenTrigger, toneOf, WATCH_ORDER, watchOf, type BoardFilter, type BoardSort, type RunTone, type WatchKind } from '../state/trigger-board.ts';
 import { nextStart, runAction, runsOf as allRunsOf, runStatus, type RunStatus } from '../state/triggers.ts';
 import { accountName } from './Accounts.tsx';
 import { dayLabel, DeletedTriggers, familyOf, folderName, KindIcon, RunsPage, scheduleLabel, TriggerForm, TriggerFace } from './AutomataDialog.tsx';
 import {
-  AgentIcon, AlertIcon, ArrowsIcon, AutomatonIcon, BackIcon, ClockIcon, CloseIcon, CopyIcon, FailedIcon, ItsMeIcon, MessageIcon, MoreIcon, PauseIcon, PencilIcon, PipelineIcon, PlayIcon, PlusIcon, QuestionIcon, ReadyIcon, RefreshIcon, RemoveIcon, SearchIcon, StartingIcon, StopIcon, TerminalIcon, TestIcon, WebhookIcon,
+  AgentIcon, AlertIcon, AutomatonIcon, BackIcon, ClockIcon, CloseIcon, CopyIcon, FailedIcon, ItsMeIcon, MessageIcon, MoreIcon, NewFolderIcon, PauseIcon, PencilIcon, PipelineIcon, PlayIcon, PlusIcon, QuestionIcon, ReadyIcon,
+  RefreshIcon, RemoveIcon, SearchIcon, StartingIcon, StopIcon, TerminalIcon, TestIcon, WebhookIcon,
 } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
-import { MenuItems } from './MenuItems.tsx';
+import { FiledSections, useFiling, useSectionMenu } from './FiledSections.tsx';
+import { MenuItems, type MenuItem } from './MenuItems.tsx';
 import { ScriptResult } from './ScriptFields.tsx';
 import { BrokenLinks } from './SecretPrompt.tsx';
 import { Segmented } from './Segmented.tsx';
@@ -92,17 +95,19 @@ export function AutomataPage() {
   const [filter, setFilter] = useState<BoardFilter>('all');
   const [sort, setSort] = useState<BoardSort>('next');
   const [editing, setEditing] = useState<Editing>(() => (fresh && manages && !(picked && readsRuns) ? { id: null } : null));
-  const [chosen, setChosen] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<string | null>(takeChosenTrigger);
   const [tab, setTab] = useState<Tab>('overview');
 
   const tones = useMemo(() => lastTones(state.runs, sessions), [state.runs, sessions]);
   const stats = useMemo(() => boardStats(state.triggers, state.runs, sessions, now), [state.triggers, state.runs, sessions, now]);
   const sorted = useMemo(() => sortTriggers(state.triggers, sort, now), [state.triggers, sort, now]);
-  const rows = sorted.filter((trigger) => matchesFilter(filter, trigger, tones.get(trigger.id)));
+  const rows = useMemo(() => sorted.filter((trigger) => matchesFilter(filter, trigger, tones.get(trigger.id))), [sorted, filter, tones]);
+  const filing = useFiling(rows);
+  const sectionMenu = useSectionMenu(filing, t.automata.title);
   const counts = Object.fromEntries(FILTERS.map((each) => [each, state.triggers.filter((trigger) => matchesFilter(each, trigger, tones.get(trigger.id))).length])) as Record<BoardFilter, number>;
   const live = state.triggers.filter((trigger) => busyOf(state.runs, sessions, trigger.id).busy || scriptRunOf(state.runs, trigger.id)).length;
 
-  const pickedId = chosen && state.triggers.some((each) => each.id === chosen) ? chosen : narrow ? null : sorted[0]?.id ?? null;
+  const pickedId = chosen && state.triggers.some((each) => each.id === chosen) ? chosen : narrow ? null : firstFiled(sorted, filing.sections)?.id ?? null;
   const trigger = pickedId ? state.triggers.find((each) => each.id === pickedId) ?? null : null;
   const edited = editing?.id ? state.triggers.find((each) => each.id === editing.id) ?? null : null;
   const changedAt = edited ? state.history[edited.id]?.[0]?.at ?? 0 : 0;
@@ -134,7 +139,7 @@ export function AutomataPage() {
   return (
     <section className="cp-autos" aria-label={t.automata.title} data-side={side ? true : undefined} data-view={view} data-editing={editing ? true : undefined}>
       <div className="cp-autos__main">
-        <header className="cp-autos__top">
+        {!editing && <header className="cp-autos__top">
           <h2>{t.automata.title}</h2>
           {paused ? <PausedPill /> : state.triggers.length > 0 ? (
             <span className="cp-autos__summary">
@@ -144,10 +149,10 @@ export function AutomataPage() {
             </span>
           ) : <span className="cp-autos__summary">{words.intro}</span>}
           <span className="cp-autos__grow" />
-          {(state.triggers.length > 0 || views.length > 2) && <Segmented className="cp-autos__segmented" label={t.automata.title} value={editing ? 'list' : view} items={views} onChange={(key) => { setEditing(null); setView(key); }} />}
-          {manages && <button type="button" className="cp-button cp-autos__new" data-variant="create" aria-pressed={!!editing && !editing.id} onClick={create}><PlusIcon /><span>{words.add}</span></button>}
-          <PageMenu />
-        </header>
+          {(state.triggers.length > 0 || views.length > 2) && <Segmented className="cp-autos__segmented" label={t.automata.title} value={view} items={views} onChange={(key) => setView(key)} />}
+          {manages && <button type="button" className="cp-button cp-autos__new" data-variant="create" onClick={create}><PlusIcon /><span>{words.add}</span></button>}
+          <PageMenu onNewSection={filing.edits && rows.length > 0 && view === 'list' ? () => filing.addNew() : undefined} />
+        </header>}
         {editing ? <TriggerForm key={`${editing.id ?? 'new'}:${changedAt}`} trigger={edited} focus={editing.focus} onCancel={() => setEditing(null)} />
           : view === 'external' ? <div className="cp-autos__external"><RunsPage /></div> : <>
             {view === 'list' && <Watch now={now} onPick={pick} />}
@@ -159,16 +164,19 @@ export function AutomataPage() {
                       key: each, label: <>{words.filters[each]}<small data-warn={(each === 'check' && counts[each] > 0) || undefined}>{counts[each]}</small></>,
                     }))} />
                     <span className="cp-autos__grow" />
-                    <button type="button" className="cp-button" data-variant="quiet" title={words.sortHint} onClick={() => setSort(sort === 'next' ? 'name' : 'next')}><ArrowsIcon />{words.sort[sort]}</button>
+                    <select className="cp-autos__sort" value={sort} title={words.sortHint} aria-label={words.sortHint} onChange={(event) => setSort(event.target.value as BoardSort)}>
+                      {(['next', 'name'] as const).map((each) => <option key={each} value={each}>{words.sort[each]}</option>)}
+                    </select>
                   </div>
                 )}
-                <div className="cp-autos__rows" role="list" aria-label={t.automata.title}>
+                <div className="cp-autos__rows" {...(rows.length > 0 ? sectionMenu.area : {})}>
+                  {sectionMenu.node}
                   {rows.length === 0 && (state.triggers.length
                     ? <EmptyState icon={<SearchIcon />} title={t.common.empty.automataFiltered.title} text={t.common.empty.automataFiltered.text} />
                     : <EmptyState halo="calm" icon={<AutomatonIcon />} title={t.common.empty.automata.title} text={t.common.empty.automata.text}>
                         {manages && <button type="button" className="cp-button" data-variant="primary" onClick={create}><PlusIcon />{t.automata.room.add}</button>}
                       </EmptyState>)}
-                  {rows.map((each) => <TriggerRow key={each.id} trigger={each} now={now} current={pickedId === each.id} onPick={() => pick(each.id)} onToggle={manages ? () => toggle(each) : undefined} onEdit={() => setEditing({ id: each.id })} />)}
+                  {rows.length > 0 && <FiledSections filing={filing} name={t.automata.title} role="list">{(each) => <TriggerRow trigger={each} now={now} current={pickedId === each.id} filing={filing.menuOf(each.id)} onPick={() => pick(each.id)} onToggle={manages ? () => toggle(each) : undefined} onEdit={() => setEditing({ id: each.id })} />}</FiledSections>}
                   <DeletedTriggers />
                 </div>
               </div>
@@ -240,7 +248,7 @@ function WatchItem({ trigger, kind, busy, now, onPick, onDismiss }: { trigger: T
   );
 }
 
-function TriggerRow({ trigger, now, current, onPick, onToggle, onEdit }: { trigger: Trigger; now: number; current: boolean; onPick: () => void; onToggle?: () => void; onEdit: () => void }) {
+function TriggerRow({ trigger, now, current, filing, onPick, onToggle, onEdit }: { trigger: Trigger; now: number; current: boolean; filing: readonly MenuItem[]; onPick: () => void; onToggle?: () => void; onEdit: () => void }) {
   const { menu, close, triggers } = useContextMenu<string>();
   const { runTrigger, deleteTrigger } = useSessions.getState();
   const runs = useCan('runTrigger'), hookBase = useSessions((s) => (s.preferences.hooksAddress ? `${s.preferences.hooksAddress}/hooks` : s.triggers.hookBase));
@@ -280,6 +288,7 @@ function TriggerRow({ trigger, now, current, onPick, onToggle, onEdit }: { trigg
             ...(runs ? [{ label: words.triggers.runNow, icon: <PlayIcon />, run: () => runTrigger(trigger.id), disabled: !!busy || !!script }] : []),
             ...(onToggle ? [{ label: words.board.detail.edit, icon: <PencilIcon />, run: onEdit }, { label: trigger.enabled ? words.triggers.pause : words.triggers.resume, icon: trigger.enabled ? <PauseIcon /> : <PlayIcon />, run: onToggle }] : []),
             ...(trigger.kind === 'webhook' ? [{ label: words.board.detail.copyHook, icon: <CopyIcon />, run: () => void navigator.clipboard.writeText(hookUrl(hookBase, trigger)) }] : []),
+            ...filing,
             ...(onToggle ? [{ label: words.triggers.remove, icon: <RemoveIcon />, run: () => askSure({ title: t.common.sure.delete(trigger.name), said: t.common.sure.automation, yes: t.common.sure.deleteYes, act: () => deleteTrigger(trigger.id) }), danger: true }] : []),
           ]} />
         </ContextMenu>
@@ -299,17 +308,17 @@ function PausedPill() {
   );
 }
 
-function PageMenu() {
+function PageMenu({ onNewSection }: { onNewSection?: () => void }) {
   const { open, setOpen, box, button, menu } = useMenu();
   const paused = useSessions((s) => s.preferences.automataPaused);
   const setsPause = useCanSet('automataPaused'), manages = useCan('saveTrigger');
   const { openSettings, setPreferences } = useSessions.getState();
   const words = t.automata.board;
   const run = (action: () => void) => () => { setOpen(false); action(); };
-  if (!setsPause && !manages) return null;
+  if (!setsPause && !manages && !onNewSection) return null;
   return (
     <div className="cp-autos__menu" ref={box}>
-      <button ref={button} type="button" className="cp-icon-button" data-variant="outlined" aria-label={words.more} title={words.more} aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen(!open)}><MoreIcon /></button>
+      <button ref={button} type="button" className="cp-icon-button" aria-label={words.more} title={words.more} aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen(!open)}><MoreIcon /></button>
       {open && (
         <div ref={menu} className="cp-detail__menu" popover="manual" role="menu" aria-label={words.more}>
           {setsPause && (
@@ -317,6 +326,7 @@ function PageMenu() {
               <PauseIcon />{words.pauseAll}<span className="cp-switch cp-detail__menu-switch" aria-hidden="true"><span className="cp-switch__thumb" /></span>
             </button>
           )}
+          {onNewSection && <button type="button" role="menuitem" onClick={run(onNewSection)}><NewFolderIcon />{t.session.list.newSection}</button>}
           {manages && <button type="button" role="menuitem" onClick={run(() => openSettings(true, 'accounts', 'automataAccount'))}><ItsMeIcon />{words.account}</button>}
           {manages && <button type="button" role="menuitem" onClick={run(() => openSettings(true, 'connections'))}><MessageIcon />{words.connections}</button>}
         </div>
@@ -432,8 +442,8 @@ function Days({ trigger, now }: { trigger: Trigger; now: number }) {
   const tones = useMemo(() => dayTones(state.runs, trigger.id, sessions, now), [state.runs, trigger.id, sessions, now]);
   const first = now - (tones.length - 1) * DAY_MS;
   return (
-    <section className="cp-autos__block" aria-label={detail.days}>
-      <h4>{detail.days}</h4>
+    <section className="cp-beside__group cp-autos__block" aria-label={detail.days}>
+      <h4 className="cp-beside__title">{detail.days}</h4>
       <div className="cp-autos__days">
         {tones.map((tone, index) => {
           const at = first + index * DAY_MS;
@@ -525,41 +535,38 @@ function Inspector({ trigger, tab, onTab, narrow, onBack, onEdit }: { trigger: T
 
   return (
     <div className="cp-autos__inspector">
-      <header className="cp-autos__head">
-        <div className="cp-autos__title">
-          {narrow && <button type="button" className="cp-icon-button" aria-label={detail.back} title={detail.back} onClick={onBack}><BackIcon /></button>}
-          <span className="cp-autos__tile" data-size="large" data-live={live}><TriggerFace trigger={trigger} />{live && <Fibre />}</span>
-          <div>
-            <h3>{trigger.name}</h3>
-            <p><KindIcon trigger={trigger} />{scheduleLabel(trigger)}<i aria-hidden="true" />{head}</p>
+      <header className="cp-beside__head">
+        {narrow && <button type="button" className="cp-icon-button" aria-label={detail.back} title={detail.back} onClick={onBack}><BackIcon /></button>}
+        <span className="cp-autos__tile" data-live={live}><TriggerFace trigger={trigger} />{live && <Fibre />}</span>
+        <h3 title={trigger.name}>{trigger.name}</h3>
+        {manages && <Switch checked={trigger.enabled} label={trigger.enabled ? words.pause : words.resume} onChange={() => saveTrigger(trigger.id, { ...inputOf(trigger), enabled: !trigger.enabled })} />}
+        {manages && (
+          <div className="cp-autos__menu" ref={box}>
+            <button ref={button} type="button" className="cp-icon-button" aria-label={board.more} title={board.more} aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen(!open)}><MoreIcon /></button>
+            {open && (
+              <div ref={menu} className="cp-detail__menu" popover="manual" role="menu" aria-label={board.more}>
+                {hook && <button type="button" role="menuitem" onClick={copyHook}><CopyIcon />{copied ? detail.hookCopied : detail.copyHook}</button>}
+                {hook && <hr className="cp-detail__separator" />}
+                <button type="button" role="menuitem" data-tone="danger" onClick={pickMenu(() => askSure({ title: t.common.sure.delete(trigger.name), said: t.common.sure.automation, yes: t.common.sure.deleteYes, act: () => deleteTrigger(trigger.id) }))}><RemoveIcon />{words.remove}</button>
+              </div>
+            )}
           </div>
-          {manages && <Switch checked={trigger.enabled} label={trigger.enabled ? words.pause : words.resume} onChange={() => saveTrigger(trigger.id, { ...inputOf(trigger), enabled: !trigger.enabled })} />}
-        </div>
-        <div className="cp-autos__actions">
-          {starts && <button type="button" className="cp-button" data-variant={busy || script ? undefined : 'primary'} disabled={!!busy || !!script} onClick={() => runTrigger(trigger.id)}><PlayIcon />{words.runNow}</button>}
-          {manages && hook && agentic && <button type="button" className="cp-button" onClick={() => onEdit('test')}><TestIcon />{words.test}</button>}
-          <span className="cp-autos__grow" />
-          {manages && <button type="button" className="cp-icon-button" data-variant="outlined" aria-label={detail.edit} title={detail.edit} onClick={() => onEdit()}><PencilIcon /></button>}
-          {manages && (
-            <div className="cp-autos__menu" ref={box}>
-              <button ref={button} type="button" className="cp-icon-button" data-variant="outlined" aria-label={board.more} title={board.more} aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen(!open)}><MoreIcon /></button>
-              {open && (
-                <div ref={menu} className="cp-detail__menu" popover="manual" role="menu" aria-label={board.more}>
-                  {hook && <button type="button" role="menuitem" onClick={copyHook}><CopyIcon />{copied ? detail.hookCopied : detail.copyHook}</button>}
-                  {hook && <hr className="cp-detail__separator" />}
-                  <button type="button" role="menuitem" data-tone="danger" onClick={pickMenu(() => askSure({ title: t.common.sure.delete(trigger.name), said: t.common.sure.automation, yes: t.common.sure.deleteYes, act: () => deleteTrigger(trigger.id) }))}><RemoveIcon />{words.remove}</button>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-        {sessionStrip || scriptStrip || idleStrip}
-        <BrokenLinks triggerId={trigger.id} />
+        )}
       </header>
-      <div className="cp-autos__body" data-tab={tab} key={tab}>
+      <div className="cp-beside__body cp-autos__body" data-tab={tab} key={tab}>
+        <section className="cp-beside__group">
+          {sessionStrip || scriptStrip || idleStrip}
+          <p className="cp-autos__when"><KindIcon trigger={trigger} />{scheduleLabel(trigger)}<i aria-hidden="true" />{head}</p>
+          <div className="cp-autos__actions">
+            {starts && <button type="button" className="cp-button" data-variant={busy || script ? undefined : 'primary'} disabled={!!busy || !!script} onClick={() => runTrigger(trigger.id)}><PlayIcon />{words.runNow}</button>}
+            {manages && <button type="button" className="cp-button" onClick={() => onEdit()}><PencilIcon />{detail.edit}</button>}
+            {manages && hook && agentic && <button type="button" className="cp-button" onClick={() => onEdit('test')}><TestIcon />{words.test}</button>}
+          </div>
+          <BrokenLinks triggerId={trigger.id} />
+        </section>
         {tab === 'runs' ? (
-          <section className="cp-autos__block" aria-label={detail.runs}>
-            <h4>{detail.runs}<button type="button" className="cp-link" onClick={() => onTab('overview')}>{detail.seeLess}</button></h4>
+          <section className="cp-beside__group cp-autos__block" aria-label={detail.runs}>
+            <h4 className="cp-beside__title">{detail.runs}<button type="button" className="cp-link" onClick={() => onTab('overview')}>{detail.seeLess}</button></h4>
             {runs.length ? <RunList runs={runs} now={now} />
               : <EmptyState icon={<ClockIcon />} title={t.common.empty.triggerRuns.title} text={t.common.empty.triggerRuns.text} />}
             <p className="cp-autos__note">{words.busyRule(hook, only)}</p>
@@ -567,13 +574,13 @@ function Inspector({ trigger, tab, onTab, narrow, onBack, onEdit }: { trigger: T
         ) : (
           <>
             <Days trigger={trigger} now={now} />
-            <section className="cp-autos__block" aria-label={detail.what}>
-              <h4>{detail.what}</h4>
+            <section className="cp-beside__group cp-autos__block" aria-label={detail.what}>
+              <h4 className="cp-beside__title">{detail.what}</h4>
               {trigger.team && <p className="cp-autos__pipeline">{detail.pipeline}: <b>{team?.name ?? words.errors.team}</b></p>}
               <p className="cp-autos__prompt" data-code={only || undefined}>{only ? trigger.script!.command || detail.scriptHidden : trigger.prompt}</p>
             </section>
-            <section className="cp-autos__block" aria-label={detail.settings}>
-              <h4>{detail.settings}{manages && <button type="button" className="cp-link" onClick={() => onEdit()}>{detail.edit}</button>}</h4>
+            <section className="cp-beside__group cp-autos__block" aria-label={detail.settings}>
+              <h4 className="cp-beside__title">{detail.settings}</h4>
               <dl className="cp-autos__facts">
                 <div><dt>{detail.launches}</dt><dd>{launches}</dd></div>
                 {trigger.script && !only && <div><dt>{detail.condition}</dt><dd className="cp-autos__mono" title={trigger.script.command}>{trigger.script.command || detail.scriptHidden}</dd></div>}
@@ -585,8 +592,8 @@ function Inspector({ trigger, tab, onTab, narrow, onBack, onEdit }: { trigger: T
                 {agentic && <div><dt>{detail.tools}</dt><dd title={trigger.allowedTools.join('\n') || undefined}>{detail.toolsCount(trigger.allowedTools.length)}</dd></div>}
               </dl>
             </section>
-            <section className="cp-autos__block" aria-label={detail.runs}>
-              <h4>{detail.runs}{runs.length > 5 && <button type="button" className="cp-link" onClick={() => onTab('runs')}>{detail.seeAll}</button>}</h4>
+            <section className="cp-beside__group cp-autos__block" aria-label={detail.runs}>
+              <h4 className="cp-beside__title">{detail.runs}{runs.length > 5 && <button type="button" className="cp-link" onClick={() => onTab('runs')}>{detail.seeAll}</button>}</h4>
               {runs.length ? <RunList runs={runs.slice(0, 5)} now={now} /> : <p className="cp-autos__note">{words.noRuns}</p>}
             </section>
           </>

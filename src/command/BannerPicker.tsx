@@ -7,7 +7,8 @@ import { useNow } from '../lib/useNow.ts';
 import { type Making, makingOf } from '../state/mod-making.ts';
 import { STUDIO_ASK, useSessions } from '../state/sessions.ts';
 import { Fibre } from './Fibre.tsx';
-import { PencilIcon, PlusIcon } from './Icons.tsx';
+import { CreateButton, GroupAction } from './Group.tsx';
+import { PencilIcon } from './Icons.tsx';
 import { PictureField } from './PictureField.tsx';
 import { useCan } from './useCan.ts';
 import { useModPage } from './useModPage.tsx';
@@ -84,12 +85,7 @@ export function BannerPicker({ chosen, mod, onChange }: { chosen: Banner; mod?: 
         </div>
       ))}
       {making.map((each) => <MakingTile key={`making-${each.mod.id}`} {...each} />)}
-      {creates && (
-        <button type="button" className="cp-banner-option" data-new onClick={() => studio(STUDIO_ASK)}>
-          <span className="cp-banner-thumb"><PlusIcon /></span>
-          <span className="cp-banner-option__name">{words.create}</span>
-        </button>
-      )}
+      {creates && <GroupAction><CreateButton label={words.create} onClick={() => studio(STUDIO_ASK)} /></GroupAction>}
     </div>
   );
 }

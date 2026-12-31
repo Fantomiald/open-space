@@ -16,6 +16,24 @@ mod words;
 
 pub use words::*;
 
+/// Read by the texts of fr.rs and en.rs.
+const WINDOWS: bool = cfg!(windows);
+
+/// The same texts for a server in WSL.
+#[cfg(windows)]
+#[allow(clippy::duplicate_mod)]
+#[path = "."]
+mod in_wsl {
+    use super::*;
+
+    const WINDOWS: bool = false;
+
+    #[path = "en.rs"]
+    pub mod en;
+    #[path = "fr.rs"]
+    pub mod fr;
+}
+
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Whether English is shown.
@@ -55,8 +73,24 @@ pub fn locale() -> &'static str {
     if language() == "fr" { "fr-FR" } else { "en-US" }
 }
 
+/// To be called before the window opens.
+pub fn server_is_in_wsl() {
+    IN_WSL.store(true, Ordering::Relaxed);
+}
+
+static IN_WSL: AtomicBool = AtomicBool::new(false);
+
+/// Not `cfg!(windows)`: the window may be there and its server in WSL.
+pub fn server_on_windows() -> bool {
+    cfg!(windows) && !IN_WSL.load(Ordering::Relaxed)
+}
+
 /// The texts in the language shown.
 pub fn t() -> &'static Dictionary {
+    #[cfg(windows)]
+    if !server_on_windows() {
+        return if language() == "fr" { &in_wsl::fr::FR } else { &in_wsl::en::EN };
+    }
     if language() == "fr" { &fr::FR } else { &en::EN }
 }
 
@@ -69,6 +103,27 @@ fn plural(count: f64, one: &str, many: &str) -> String {
 /// `Math.round`: a half goes up, below zero too.
 fn round(value: f64) -> f64 {
     (value + 0.5).floor()
+}
+
+/// A name in the middle of a sentence: without its capital, unless it is an acronym.
+fn uncapped(kind: &str) -> String {
+    let mut chars = kind.chars();
+    match (chars.next(), chars.next()) {
+        (Some(first), Some(second)) if first.is_uppercase() && second.is_lowercase() => first.to_lowercase().chain(kind.chars().skip(1)).collect(),
+        _ => kind.to_owned(),
+    }
+}
+
+/// Several of them, in French: its first word says so.
+fn plural_first(kind: &str) -> String {
+    let end = kind.find(char::is_whitespace).unwrap_or(kind.len());
+    let (first, rest) = kind.split_at(end);
+    if first.is_empty() || first.ends_with(['s', 'x', 'z']) { kind.to_owned() } else { format!("{first}s{rest}") }
+}
+
+/// Several of them, in English: its last word says so.
+fn plural_last(kind: &str) -> String {
+    if kind.is_empty() || kind.ends_with('s') { kind.to_owned() } else { format!("{kind}s") }
 }
 
 /// `String(value).padStart(2, '0')`: the seconds after the minutes.
@@ -124,6 +179,15 @@ mod tests {
     fn french_until_a_language_is_followed() {
         assert_eq!((language(), locale()), ("fr", "fr-FR"));
         assert_eq!(t().common.copied, "Copié");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn with_a_server_in_wsl_the_folders_are_written_as_on_linux() {
+        for (windows, wsl) in [(&en::EN, &in_wsl::en::EN), (&fr::FR, &in_wsl::fr::FR)] {
+            assert!(windows.settings.folders.other_placeholder.starts_with("C:"));
+            assert!(wsl.settings.folders.other_placeholder.starts_with('/'));
+        }
     }
 
     #[test]

@@ -4,7 +4,7 @@
 
 <p align="center"><a href="README.md">English</a> · <b>Français</b></p>
 
-<p align="center"><b>Le code agentique, comme il devrait être.</b><br>L'ADE pour faire tourner toute une équipe d'agents de code: sessions, pipelines, automates et dashboards dans une seule app.</p>
+<p align="center"><b>Le nouveau standard du code agentique.</b><br>L'ADE pour faire tourner toute une équipe d'agents de code: sessions, pipelines, automates et dashboards dans une seule app.</p>
 
 <p align="center">
 <a href="https://github.com/Fantomiald/snowkite/releases/latest"><img src="https://img.shields.io/github/v/release/Fantomiald/snowkite" alt="Dernière version"></a>
@@ -129,6 +129,8 @@ Prérequis: **au moins un agent de code installé et connecté**: [Claude Code](
 **Mac**: le `.dmg` de la [dernière version](https://github.com/Fantomiald/snowkite/releases/latest) (`arm64` pour Apple Silicon, `x64` pour Intel), à glisser dans Applications. Signée et notarisée, l'app se met à jour seule.
 
 **Windows**: l'installeur `Setup-<version>-x64.exe` de la [dernière version](https://github.com/Fantomiald/snowkite/releases/latest). Il n'est pas encore signé: si SmartScreen affiche un avertissement, **Informations complémentaires** puis **Exécuter quand même**.
+
+**Windows, avec tes projets dans WSL**: lance `setx SNOWKITE_WSL Ubuntu` sous Windows (un nom donné par `wsl -l`), puis rouvre l'app. Elle installe [le serveur seul](docs/guide/server.fr.md) de sa propre version dans la distribution, dans `~/.local/share/snowkite`, et le lance à la place de celui de Windows : sessions, agents, git et dossiers sont ceux de Linux, avec le `PATH` de ton shell. Un Snowkite qui y tourne déjà, en service par exemple, est rejoint et laissé en marche ; garde celui-là à jour toi-même. Les clés enregistrées sont scellées par ton compte Windows.
 
 **Linux** (x64, Debian 12, Ubuntu 22.04 ou plus récent): à partir de la 3.2.0, l'AppImage ou le `.deb` de la [dernière version](https://github.com/Fantomiald/snowkite/releases/latest). L'AppImage (`chmod +x`, puis ouvre-la) se met à jour seule si `curl` est installé et que son dossier est modifiable ; pas le `.deb`, installe le suivant par-dessus. Pour une autre puce ou une version plus ancienne, [compile-le](#compiler-lapp).
 

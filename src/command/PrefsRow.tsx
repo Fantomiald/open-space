@@ -2,28 +2,28 @@ import { type ReactNode, useRef, useState } from 'react';
 import { typedNumber } from '../state/settings-index.ts';
 import { Halo } from './Halo.tsx';
 
-/** One setting: its icon, title and what it does, and its control on the right (below it for a wide one). */
-export function Row({ id, icon, title, badge, hint, extra, wide, flash, below, children }: {
-  id: string; icon: ReactNode; title: string; badge?: string; hint?: ReactNode; extra?: ReactNode; wide?: boolean; flash?: boolean; below?: ReactNode; children: ReactNode;
+/** One setting: its title and what it does, and its control on the right (below it for a wide one). `mark`: whose it is, when it is somebody's. */
+export function Row({ id, mark, title, badge, hint, extra, wide, flash, below, children }: {
+  id: string; mark?: ReactNode; title: string; badge?: string; hint?: ReactNode; extra?: ReactNode; wide?: boolean; flash?: boolean; below?: ReactNode; children?: ReactNode;
 }) {
   return (
-    <div className="cp-prefs__row" id={`setting-${id}`} data-wide={wide} data-flash={flash}>
-      <span className="cp-prefs__row-icon">{icon}</span>
-      <div className="cp-prefs__row-text">
-        <span className="cp-prefs__row-title" id={`setting-${id}-title`}>{title}{badge && <span className="cp-prefs__badge">{badge}</span>}</span>
-        {hint && <span className="cp-prefs__row-hint">{hint}</span>}
+    <div className="cp-row" id={`setting-${id}`} data-wide={wide} data-flash={flash}>
+      {mark && <span className="cp-row__mark">{mark}</span>}
+      <div className="cp-row__text">
+        <span className="cp-row__title" id={`setting-${id}-title`}>{title}{badge && <span className="cp-row__badge">{badge}</span>}</span>
+        {hint && <span className="cp-row__hint">{hint}</span>}
         {extra}
       </div>
-      <div className="cp-prefs__row-control">{children}</div>
-      {below && <div className="cp-prefs__row-below">{below}</div>}
+      <div className="cp-row__control">{children}</div>
+      {below && <div className="cp-row__below">{below}</div>}
     </div>
   );
 }
 
-export function Block({ id, hint, flash, children }: { id: string; hint: ReactNode; flash?: boolean; children: ReactNode }) {
+export function Block({ id, hint, flash, children }: { id: string; hint?: ReactNode; flash?: boolean; children: ReactNode }) {
   return (
-    <div className="cp-prefs__row cp-prefs__block" id={`setting-${id}`} data-wide="true" data-flash={flash}>
-      <span className="cp-prefs__row-hint">{hint}</span>
+    <div className="cp-row" id={`setting-${id}`} data-wide="true" data-flash={flash}>
+      {hint && <span className="cp-row__hint">{hint}</span>}
       {children}
     </div>
   );
@@ -44,7 +44,7 @@ export function EmptyState({ icon, title, text, halo, children }: { icon: ReactN
 
 export function EmptyCard({ icon, title, text, children }: { icon: ReactNode; title: string; text: string; children?: ReactNode }) {
   return (
-    <div className="cp-prefs__card cp-prefs__empty-card">
+    <div className="cp-block">
       <EmptyState icon={icon} title={title} text={text}>{children}</EmptyState>
     </div>
   );

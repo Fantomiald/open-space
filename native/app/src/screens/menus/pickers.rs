@@ -12,6 +12,7 @@ use snowkite_core::words::t;
 
 use super::Open;
 use crate::kit::over::over;
+use crate::kit::shown::kbd;
 use crate::kit::{Button, Field, Tone, icon_button};
 use crate::theme::{Colors, Theme, sizes};
 use crate::{Snowkite, icons};
@@ -289,7 +290,7 @@ impl Content {
                     note: None,
                     label: t().composer.folder_picker.list.into(),
                     empty: t().composer.folder_menu.none.into(),
-                    anchor: key.into(),
+                    anchor: if props.field { format!("{key}-box") } else { key.into() },
                     side: if props.field { Side::Bottom } else { Side::Top },
                     width: if props.field { 0.0 } else { 448.0 },
                     max_height: 352.0,
@@ -811,8 +812,9 @@ fn search_header(key: &str, search: Search, content: Content, can_go_back: bool,
     let keys = key.to_owned();
     let field = Field::new(format!("{key}-search"), search.label, &search.edit)
         .placeholder(search.placeholder)
-        .icon(icons::search())
-        .tall()
+        .search()
+        .after(kbd("esc", false, theme))
+        .bare()
         .on_edit(move |app: &mut Snowkite| search_edit(app, &edited))
         .on_change(move |app: &mut Snowkite, _| search_changed(app, &changed))
         .on_key(move |app: &mut Snowkite, event, tx| handle_key(app, tx, &keys, event, content.clone()));
@@ -823,7 +825,7 @@ fn search_header(key: &str, search: Search, content: Content, can_go_back: bool,
         })
         .build(theme)
     });
-    col().w_full().px(8.0).pt(8.0).gap(8.0).items_start().children(back).child(el().w_full().child(field.build(theme)))
+    col().w_full().children(back.map(|back| row().px(4.0).pt(4.0).child(back))).child(field.build(theme))
 }
 
 /// The height of a list whose rows still arrive: what there is under its button when that is enough, so that it does not
@@ -858,8 +860,8 @@ fn build(key: &str, content: &Content, can_go_back: bool, view: View, theme: &Th
         .active(active)
         .empty_message(empty)
         .label(label)
-        .padding(if search.is_some() { 8.0 } else { 4.0 })
-        .header_divider(false)
+        .padding(4.0)
+        .header_divider(true)
         .non_blocking_dismiss(true)
         .exclude_anchor_press(true)
         .on_active(move |app: &mut Snowkite, at| set_active(app, &active_key, at))
@@ -950,9 +952,26 @@ pub fn folder_picker(
     let key_key = key.clone();
     let focus_key = key.clone();
     let blur_key = key.clone();
-    let mut kit = super::kit(&app.look.theme);
-    kit.radius.md = sizes::RADIUS_MD;
-    let input = TextInput::new(&shown)
+    if current.field {
+        let help = if current.value.is_empty() { current.placeholder.clone() } else { current.value.clone() };
+        return Field::new(key.clone(), t().composer.folder_picker.label, &shown)
+            .placeholder(placeholder)
+            .icon(icons::folder())
+            .picked_whole()
+            .on_edit(move |app: &mut Snowkite| edited(app))
+            .on_change(move |app: &mut Snowkite, tx| change_external(app, tx, &change_key, changed.clone()))
+            .on_key(move |app: &mut Snowkite, event, tx| handle_key(app, tx, &key_key, event, keys.clone()))
+            .on_focus_change(move |app: &mut Snowkite, is_focused, tx| {
+                if is_focused {
+                    focus_external(app, tx, focus_key.clone(), focus_content.clone());
+                }
+            })
+            .on_blur(move |app: &mut Snowkite, _| blur_external(app, &blur_key, blurred.clone()))
+            .build(&app.look.theme)
+            .help(help);
+    }
+    let kit = super::kit(&app.look.theme);
+    TextInput::new(&shown)
         .label(t().composer.folder_picker.label)
         .placeholder(placeholder)
         .select_all_on_focus(true)
@@ -967,8 +986,7 @@ pub fn folder_picker(
         .on_blur(move |app: &mut Snowkite, _| blur_external(app, &blur_key, blurred.clone()))
         .build(&kit)
         .key(key.clone())
-        .help(if current.value.is_empty() { current.placeholder.clone() } else { current.value.clone() });
-    if current.field { input.w_full() } else { input }
+        .help(if current.value.is_empty() { current.placeholder.clone() } else { current.value.clone() })
 }
 
 /// A button which opens the web WhoPicker's Default/Pipelines/Agents listbox.

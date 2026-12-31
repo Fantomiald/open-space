@@ -8,7 +8,8 @@ use serde::de::DeserializeOwned;
 
 use super::agents::free_agent_name;
 use super::graph::{self, LEAD, NODE_WIDTH, Refusal, START};
-use crate::protocol::{Finish, PermissionMode, PullRequestEvent, Script, SpawnedPolicy, TeamInput, TeamLead, TeamMember, TeamSpot, TeamWait};
+use crate::protocol::{Finish, MemberStep, PermissionMode, PullRequestEvent, Script, SpawnedPolicy, TeamInput, TeamLead, TeamMember, TeamRecruit, TeamRun, TeamSpot, TeamWait};
+use crate::rules::once;
 use crate::rules::scripts::DEFAULT_SCRIPT_MINUTES;
 use crate::rules::teams::{is_downstream, members_without, new_member_id};
 
@@ -67,6 +68,70 @@ pub fn new_team_input(cwd: &str, model: &str, permission_mode: PermissionMode) -
 
 pub fn without_member(team: &TeamInput, id: &str) -> TeamInput {
     TeamInput { members: members_without(&team.members, &HashSet::from([id.to_owned()])), ..team.clone() }
+}
+
+/// After the id of a member, the card that stands for the agents it may add.
+const RECRUITS: char = '+';
+
+pub fn inviter_of(id: &str) -> Option<&str> {
+    id.strip_suffix(RECRUITS)
+}
+
+/// The pipeline as it is drawn: a card where a member may add agents, between it and those that follow. In a run, only until
+/// it has added them or is done without any, and no card keeps the place it was given before they came.
+pub fn with_recruit_places(team: &TeamInput, run: Option<&TeamRun>) -> TeamInput {
+    let recruited = |id: &str| team.members.iter().any(|each| each.recruited_by.as_deref() == Some(id));
+    let at_work = |id: &str| run.is_none_or(|run| run.members.iter().any(|live| live.member_id == id && live.step != MemberStep::Done));
+    let open: Vec<&str> = team.members.iter().filter(|member| member.recruit.is_some() && !recruited(&member.id) && at_work(&member.id)).map(|member| member.id.as_str()).collect();
+    let mut next = team.clone();
+    if run.is_some() && team.members.iter().any(|member| member.recruit.is_some()) {
+        (next.start, next.lead.spot) = (None, None);
+        next.members.iter_mut().for_each(|member| member.spot = None);
+    }
+    for member in &mut next.members {
+        member.after.iter_mut().filter(|other| open.contains(&other.as_str())).for_each(|other| other.push(RECRUITS));
+    }
+    for id in open {
+        let at = next.members.iter().position(|member| member.id == id).map_or(0, |at| at + 1);
+        next.members.insert(at, TeamMember { id: format!("{id}{RECRUITS}"), after: vec![id.to_owned()], ..TeamMember::default() });
+    }
+    next
+}
+
+/// A run in a column: the agents one member added are at work together, so one group stands for them in the links.
+pub fn with_recruit_groups(team: &TeamInput) -> TeamInput {
+    let added = |id: &str| team.members.iter().filter(|each| each.recruited_by.as_deref() == Some(id)).count();
+    let group_of =
+        |id: &str| team.members.iter().find(|each| each.id == id)?.recruited_by.clone().filter(|inviter| added(inviter) > 1).map(|inviter| format!("{inviter}{RECRUITS}"));
+    let mut next = team.clone();
+    next.members.clear();
+    for member in &team.members {
+        let mut member = member.clone();
+        if group_of(&member.id).is_some() {
+            member.after_ko = None;
+        } else {
+            member.after = once(member.after.into_iter().map(|other| group_of(&other).unwrap_or(other)));
+        }
+        let id = member.id.clone();
+        next.members.push(member);
+        if added(&id) > 1 {
+            next.members.push(TeamMember { id: format!("{id}{RECRUITS}"), after: vec![id], ..TeamMember::default() });
+        }
+    }
+    next
+}
+
+/// Lets a member add agents, or no longer: what the user placed under it makes room for their card, or takes it back.
+pub fn with_recruit(team: &TeamInput, id: &str, recruit: Option<TeamRecruit>) -> TeamInput {
+    let had = team.members.iter().any(|member| member.id == id && member.recruit.is_some());
+    let down = (f64::from(u8::from(recruit.is_some())) - f64::from(u8::from(had))) * f64::from(graph::EDIT.height + graph::EDIT.row);
+    let mut next = changed(team, id, |member| member.recruit.clone_from(&recruit));
+    for member in next.members.iter_mut().filter(|member| is_downstream(&team.members, id, &member.id)) {
+        if let Some(spot) = &mut member.upright_spot {
+            spot.y += down;
+        }
+    }
+    next
 }
 
 pub fn toggle_after(team: &TeamInput, id: &str, other: &str) -> TeamInput {

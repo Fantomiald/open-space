@@ -1,4 +1,5 @@
-//! What waited, failed and finished while the user was away, answered from here (`RecapPage.tsx`).
+//! The day at a glance: what waits for the user, answered from here, what is at work, failed and finished
+//! (`RecapPage.tsx`).
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -6,13 +7,16 @@ use rune::time::LocalTime;
 use rune::{Align, Cursor, Cx, El, Key, KeyEvent, ScrollSpec, Span, TextEdit, TextStyle, Tx, col, el, rich, row, text};
 use rune_kit::headless;
 use snowkite_core::help::format::{Locale, capitalized, duration};
-use snowkite_core::protocol::{Absence, ClientMessage, PermissionDecision, PermissionPrompt, Question, TimeFormat, Trigger, TriggerKind};
+use snowkite_core::protocol::{Absence, ClientMessage, PermissionDecision, PermissionPrompt, Question, Session, TimeFormat, Trigger, TriggerKind};
 use snowkite_core::rules::js;
-use snowkite_core::state::desk::View;
+use snowkite_core::state::desk::{AddonsPage, NewSessionDraft, View};
 use snowkite_core::state::list::labels::{Words, locale, permission_title};
-use snowkite_core::state::list::queue::AttentionKind;
-use snowkite_core::state::list::recap::{self, AskKind, Failure, RecapAsk, RecapFailure, RecapFinished, RecapInput, RunVerdict, last_day, recap_empty, recap_of, worth_opening};
-use snowkite_core::state::list::status::{RunReason, Status};
+use snowkite_core::state::list::queue::{AttentionKind, display_name};
+use snowkite_core::state::list::recap::{
+    self, AskKind, Failure, RecapAsk, RecapFailure, RecapFinished, RecapInput, RecapWorking, RunVerdict, last_day, recap_empty, recap_of, worth_opening,
+};
+use snowkite_core::state::list::session_line::session_line;
+use snowkite_core::state::list::status::{RunReason, Status, not_hidden};
 use snowkite_core::state::store::drafts::LAUNCHER_DRAFT;
 use snowkite_core::state::teams::board::{RunTone, needs_check, tone_of};
 use snowkite_core::state::teams::runs::{self, run_progress};
@@ -20,9 +24,13 @@ use snowkite_core::state::teams::triggers::{RunStatus, run_status};
 use snowkite_core::words::t;
 
 use super::dialog;
-use crate::kit::{Button, Field, Tone, digits, equal_cells, frames, icon_button, ring};
+use crate::icons::fibre::fibre;
+use crate::icons::marks::MarkSize;
+use crate::kit::sheet::{self, Around, COLUMN};
+use crate::kit::{Button, Field, Tone, digits, dot, equal_cells, icon_button, ring};
+use crate::screens::automations::board::{choose, clock::Clock};
 use crate::screens::decoration::ground::empty_in_halo;
-use crate::screens::shared::marks::{can, pull_request_mark, status_pin};
+use crate::screens::shared::marks::{can, pull_request_mark, session_face, status_pin};
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
@@ -38,6 +46,11 @@ const JUST_NOW: f64 = 10.0;
 /// Up to these widths the cards are under each other, and a request has no tile.
 const NARROW: f32 = 960.0;
 const PHONE: f32 = 640.0;
+/// How many of each the page shows when nothing happened.
+const NEXT: usize = 4;
+const RECENT: usize = 6;
+/// With fewer sessions than this, someone is new here.
+const NEW: usize = 3;
 const LIVELY: TextStyle = TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD);
 const MEDIUM: TextStyle = TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM);
 
@@ -64,7 +77,7 @@ pub fn turned(app: &mut Snowkite) {
     }
 }
 
-fn reason(run: runs::RunReason) -> RunReason {
+pub fn reason(run: runs::RunReason) -> RunReason {
     use runs::RunReason as R;
     match run {
         R::Permission => RunReason::Permission,
@@ -262,17 +275,6 @@ fn trigger_icon(app: &Snowkite, trigger: &Trigger) -> El {
     }
 }
 
-/// How tall a card is.
-#[derive(Clone, Copy)]
-enum Room {
-    /// as what it says: the page scrolls
-    Page,
-    /// all that is left
-    Rest,
-    /// as what it says, up to a part of the page
-    Fits,
-}
-
 struct Page<'a> {
     app: &'a Snowkite,
     theme: &'a Theme,
@@ -282,7 +284,6 @@ struct Page<'a> {
 
 pub fn page(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
-    let c = &theme.colors;
     let words = &t().recap;
     let page = Page { app, theme, now: cx.unix_ms(), width: cx.window_width() };
     let known = app.state.desk.ui().absence.clone();
@@ -291,109 +292,129 @@ pub fn page(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let dismissed = dismissed(app);
     let recap = found(app, &dismissed, day);
 
-    let title = text(words.title).font(LIVELY).color(c.text).nowrap().role("heading");
-    let span = digits(text(span).font(sizes::SMALL).color(c.text_muted)).truncate().shrink().min_w(0.0);
-    let leave = icon_button("recap-close", words.close, icons::close()).on_press(close).build(theme);
-    let head = row().w_full().h(48.0).pl(16.0).pr(10.0).gap(10.0).items_center().radius(sizes::RADIUS_LG).fill(c.head).border(1.0, c.border);
-    let head = head.child(title).child(span).child(el().grow(1.0)).child(leave);
     let narrow = page.width <= NARROW;
-    let body = if recap_empty(&recap) { page.nothing(recap.quiet_triggers, cx) } else { page.cards(&recap, narrow) };
-    let whole = col().key("recap").role("region").label(words.title).w_full().gap(sizes::GAP).child(head).child(body);
-    let whole = if narrow {
-        col().key("recap-scroll").w_full().h_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).scroll(ScrollSpec::default()).child(whole.min_h_frac(1.0))
-    } else {
-        whole.h_full().min_h(0.0)
+    let quiet = (recap_empty(&recap) && recap.working.is_empty()).then(|| page.next());
+    let column = |inside: El| sheet::column(col().child(page.head(&recap, span)).child(inside), COLUMN, if narrow { 16.0 } else { 32.0 });
+    let sheet = match quiet {
+        None => column(page.cards(&recap)),
+        Some(next) if next.is_empty() => col().w_full().min_h_frac(1.0).shrink_by(0.0).child(page.nothing(recap.quiet_triggers, cx)),
+        Some(next) => column(col().key("recap-next").w_full().min_w(0.0).children(next)),
     };
+    let scroll = col().key("recap-scroll").w_full().h_full().scroll(ScrollSpec::default()).child(sheet);
+    let whole = col().key("recap").role("region").label(words.title).w_full().h_full().min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG);
+    let whole = app.look.page(whole, "recap").child(scroll);
     whole.on_mount(|app: &mut Snowkite, tx: &mut Tx| app.board.recap.day = Some(last_day(tx.unix_ms() as f64)))
 }
 
 impl Page<'_> {
-    fn surface(&self, key: &str) -> El {
+    /// What waits for the user, and how the rest stands.
+    fn head(&self, recap: &recap::Recap, span: String) -> El {
         let c = &self.theme.colors;
-        let card = col().w_full().min_w(0.0).min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).border(1.0, c.border);
-        self.app.look.flat_pane(card, key, c.work)
+        let words = &t().recap;
+        let waits = if recap.asks.is_empty() { words.nothing_waits.to_owned() } else { (words.waiting)(recap.asks.len() as f64) };
+        let small = |words: String| digits(text(words).font(sizes::BODY).color(c.text_muted).nowrap());
+        let work = (!recap.working.is_empty()).then(|| {
+            let dot = dot(c.working);
+            row().gap(8.0).items_center().child(dot).child(small((words.at_work)(recap.working.len() as f64)))
+        });
+        let ended = (!recap.finished.is_empty()).then(|| small((words.finished)(recap.finished.len() as f64)));
+        let quiet = (recap.quiet_triggers > 0 && recap.finished.is_empty()).then(|| small((words.quiet)(recap.quiet_triggers as f64)));
+        let facts = row().w_full().flex_wrap().gaps(4.0, 16.0).items_center().children(work).children(ended).children(quiet).child(small(span));
+        col().key("recap-head").w_full().child(sheet::head(&waits, None, None, self.theme)).child(facts)
     }
 
     fn nothing(&self, quiet: usize, cx: &mut Cx<Snowkite>) -> El {
         let words = &t().recap;
         let said = if quiet > 0 { format!("{} {}.", words.empty_text, (words.quiet)(quiet as f64)) } else { words.empty_text.to_owned() };
-        self.surface("recap-none").grow(1.0).center().padding(24.0).child(empty_in_halo(self.app, "recap-none", icons::check(), words.empty, Some(&said), false, cx))
+        col().w_full().grow(1.0).center().pt(24.0).child(empty_in_halo(self.app, "recap-none", icons::check(), words.empty, Some(&said), false, cx))
     }
 
-    fn cards(&self, recap: &recap::Recap, narrow: bool) -> El {
+    /// When nothing waits nor ended: the automations that start next, and the last sessions to go back to.
+    fn next(&self) -> Vec<El> {
+        let words = &t().recap;
+        let clock = Clock::at(self.app, self.now);
+        let paused = self.app.state.store.preferences().and_then(|preferences| preferences.automata_paused).unwrap_or_default();
+        let on = self.app.state.teams.automations().triggers.iter().filter(|trigger| trigger.input.enabled && !paused);
+        let mut starts: Vec<_> = on.filter_map(|trigger| Some((clock.next(&trigger.input, self.now)??, trigger))).collect();
+        starts.sort_by_key(|(at, _)| *at);
+        let starts: Vec<El> = starts.into_iter().take(NEXT).map(|(at, trigger)| self.start(trigger, at, &clock)).collect();
+
+        let mut sessions: Vec<_> = self.app.state.sessions().iter().filter(|session| not_hidden(session) && session.team.is_none()).collect();
+        sessions.sort_by(|a, b| b.state_since.total_cmp(&a.state_since));
+        let recent = sessions.into_iter().take(RECENT).map(|session| {
+            let name = display_name(&session.name, session.title.as_deref());
+            let said = session_line(session, self.app.state.store.seen()).text;
+            self.ended(session, name, session.state_since, Some(text(said).font(sizes::SMALL).color(self.theme.colors.text_muted).truncate().w_full()))
+        });
+        let recent: Vec<El> = recent.collect();
+        let first = if recent.len() < NEW { self.first_steps(recent.is_empty(), starts.is_empty()) } else { vec![] };
+        let group = |kind: &str, title: &str, rows: Vec<El>| (!rows.is_empty()).then(|| self.group(kind, title, Around::default(), rows));
+        let begins = (!first.is_empty()).then(|| {
+            let list = sheet::rows(first, self.theme).key("recap-first").role("list").label(words.start.to_owned());
+            sheet::group_with("first", Some(words.start), Around { note: Some(words.start_note.to_owned()), ..Around::default() }, list, self.theme)
+        });
+        begins.into_iter().chain(group("starts", words.upcoming, starts)).chain(group("recent", words.recent, recent)).collect()
+    }
+
+    /// What someone new has not done yet.
+    fn first_steps(&self, no_session: bool, no_start: bool) -> Vec<El> {
+        type Opens = fn(&mut Snowkite, &mut Tx);
+        let words = &t().recap.starts;
+        let steps: [(&str, bool, El, &str, &str, Opens); 3] = [
+            ("session", no_session, icons::message(), words.session.title, words.session.hint, |app, tx| {
+                app.act(tx, |desk| desk.open_new_session(Some(NewSessionDraft::default())));
+            }),
+            ("automaton", no_start && self.app.state.teams.automations().triggers.is_empty(), icons::automaton(), words.automaton.title, words.automaton.hint, |app, tx| {
+                app.act(tx, |desk| desk.open_automata(true, None, None, true));
+            }),
+            ("mod", self.app.state.mods().is_empty(), icons::mods(), words.r#mod.title, words.r#mod.hint, |app, tx| app.act(tx, |desk| desk.open_addons(Some(AddonsPage::Mods)))),
+        ];
+        let step = |(key, _, icon, name, about, open): (&str, bool, El, &str, &str, Opens)| {
+            let mark = sheet::way_mark(icons::sized(icon, sizes::ICON_MD).color(self.theme.colors.text_secondary), self.theme);
+            let way = sheet::way(&format!("recap-first-{key}"), mark, name, about, false, move |app: &mut Snowkite, tx: &mut Tx| open(app, tx), self.theme);
+            row().role("listitem").w_full().px(4.0).child(way)
+        };
+        steps.into_iter().filter(|step| step.1).map(step).collect()
+    }
+
+    fn start(&self, trigger: &Trigger, at: i64, clock: &Clock) -> El {
+        let c = &self.theme.colors;
+        let (key, id) = (format!("recap-start-{}", trigger.id), trigger.id.clone());
+        let open = move |app: &mut Snowkite, tx: &mut Tx| {
+            choose(app, &id);
+            app.act(tx, |desk| desk.open_automata(true, None, None, false));
+        };
+        let tile = sheet::way_mark(icons::sized(trigger_icon(self.app, trigger), sizes::ICON_MD).color(c.text_secondary), self.theme).shrink_by(0.0).a11y_hidden();
+        let name = self.link(&format!("{key}-open"), &trigger.input.name, MEDIUM.lh(sizes::TEXT_SM * 1.4), c.text, open.clone());
+        let said = text(clock.schedule(&trigger.input)).font(sizes::SMALL).color(c.text_muted).truncate().w_full();
+        let words = col().grow(1.0).min_w(0.0).gap(2.0).child(name).child(said);
+        let body = row().key(key).role("listitem").w_full().px(16.0).py(12.0).gap(12.0).items_center().cursor(Cursor::Pointer);
+        body.hover_fill(c.tint_1).on_press(open).focusable(false).child(tile).child(words).child(self.time(clock.day_and_time(at)))
+    }
+
+    /// Under each other, as tall as what they say.
+    fn cards(&self, recap: &recap::Recap) -> El {
         let words = &t().recap;
         let quiet = (recap.quiet_triggers > 0).then(|| (words.quiet)(recap.quiet_triggers as f64));
-        let asks = (!recap.asks.is_empty()).then(|| {
-            let rows = recap.asks.iter().map(|ask| self.ask(ask)).collect();
-            self.card("asks", &(words.waiting)(recap.asks.len() as f64), None, rows, None, if narrow { Room::Page } else { Room::Rest })
-        });
+        let asks = (!recap.asks.is_empty()).then(|| self.group("asks", words.yours, Around::default(), recap.asks.iter().map(|ask| self.ask(ask)).collect()));
         let failures = (!recap.failures.is_empty()).then(|| {
             let rows = recap.failures.iter().map(|failure| self.failure(failure)).collect();
-            // beside another card it is as tall as what it says
-            let fits = !recap.asks.is_empty() || !recap.finished.is_empty();
-            self.card(
-                "failed",
-                &(words.failed)(recap.failures.len() as f64),
-                None,
-                rows,
-                None,
-                if narrow {
-                    Room::Page
-                } else if fits {
-                    Room::Fits
-                } else {
-                    Room::Rest
-                },
-            )
+            self.group("failed", &(words.failed)(recap.failures.len() as f64), Around::default(), rows)
         });
+        let working = (!recap.working.is_empty()).then(|| self.group("working", words.working, Around::default(), recap.working.iter().map(|each| self.working(each)).collect()));
         let finished = (!recap.finished.is_empty()).then(|| {
             let rows = recap.finished.iter().map(|each| self.finished(each)).collect();
             let ids: Vec<String> = recap.finished.iter().map(|each| each.session.id.clone()).collect();
             let read = Button::new("recap-read", words.mark_all_read).tone(Tone::Quiet).icon(icons::check());
             let read = read.on_press(move |app: &mut Snowkite, tx: &mut Tx| ids.iter().for_each(|id| seen(app, id, tx)));
-            self.card("finished", &(words.finished)(recap.finished.len() as f64), Some(read.build(self.theme)), rows, quiet, if narrow { Room::Page } else { Room::Rest })
+            self.group("finished", words.ended, Around { note: quiet, action: Some(read.build(self.theme)), ..Around::default() }, rows)
         });
-        let column = |key: &str| col().key(key.to_owned()).min_w(0.0).min_h(0.0).gap(sizes::GAP);
-        if narrow {
-            return column("recap-cards").w_full().children(asks).children(failures).children(finished);
-        }
-        let (waits, ends) = (asks.is_some(), finished.is_some());
-        let first = (waits || failures.is_some()).then(|| {
-            let failures = failures.map(|card| if waits { card.shrink().max_h_frac(0.4) } else { card.grow(1.0) });
-            column("recap-first").children(asks.map(|card| card.grow(1.0))).children(failures)
-        });
-        let second = finished.map(|card| column("recap-second").child(card.grow(1.0)));
-        if waits && ends {
-            let side = |column: El, part: f32| column.h_full().flex_basis(0.0).grow(part);
-            let columns = row().key("recap-cards").w_full().grow(1.0).min_h(0.0).gap(sizes::GAP);
-            return columns.children(first.map(|column| side(column, 1.4))).children(second.map(|column| side(column, 1.0)));
-        }
-        let stacked = column("recap-cards").w_full().grow(1.0);
-        let first = first.map(|column| if ends { column.w_full().shrink().max_h_frac(0.5) } else { column.w_full().grow(1.0) });
-        stacked.children(first).children(second.map(|column| column.w_full().grow(1.0)))
+        col().key("recap-cards").w_full().min_w(0.0).children(asks).children(failures).children(working).children(finished)
     }
 
-    fn card(&self, kind: &str, title: &str, action: Option<El>, rows: Vec<El>, foot: Option<String>, room: Room) -> El {
-        let c = &self.theme.colors;
-        let said = text(title.to_owned()).font(sizes::HEADING).color(c.text).truncate().grow(1.0).min_w(0.0).role("heading");
-        let head = row().w_full().h(48.0).pl(16.0).pr(10.0).gap(8.0).items_center().fill(c.head).border_sides([0.0, 0.0, 1.0, 0.0], c.tint_2);
-        let mut list = vec![];
-        for (at, line) in rows.into_iter().enumerate() {
-            list.extend((at > 0).then(|| frames::line(self.theme).key(format!("line-{at}"))));
-            list.push(line);
-        }
-        let list = col().w_full().role("list").label(title.to_owned()).children(list);
-        let scroll = || col().key(format!("recap-{kind}-list")).w_full().min_h(0.0).scroll(ScrollSpec::default());
-        let list = match room {
-            Room::Page => list,
-            Room::Rest => scroll().grow(1.0).child(list),
-            Room::Fits => scroll().shrink().child(list),
-        };
-        let foot = foot.map(|foot| {
-            let line = row().w_full().min_h(44.0).px(16.0).py(8.0).gap(10.0).items_center().border_sides([1.0, 0.0, 0.0, 0.0], c.tint_2);
-            line.child(icons::sized(icons::automaton(), sizes::ICON_SM).color(c.text_muted)).child(text(foot).font(sizes::SMALL).color(c.text_muted).wrap().shrink())
-        });
-        self.surface(&format!("recap-{kind}")).key(format!("recap-{kind}")).child(head.child(said).children(action)).child(list).children(foot)
+    fn group(&self, kind: &str, title: &str, around: Around, rows: Vec<El>) -> El {
+        let list = sheet::rows(rows, self.theme).key(format!("recap-{kind}")).role("list").label(title.to_owned());
+        sheet::group_with(kind, Some(title), around, list, self.theme)
     }
 
     fn time(&self, words: String) -> El {
@@ -446,14 +467,23 @@ impl Page<'_> {
         let pending = matches!(ask.kind, AskKind::Pending { .. });
         let since = if pending { clock_of(self.app, ask.at, self.now) } else { (words.blocked)(&duration(&Words, self.now - ask.at as i64)) };
         let c = &self.theme.colors;
-        let from = row().w_full().gap(12.0).items_center();
-        let from = from.child(self.link(&format!("recap-open-{id}"), ask.name, sizes::SMALL, c.text_secondary, Self::opener(id))).child(el().grow(1.0)).child(self.time(since));
         let request = match &ask.kind {
             AskKind::Permission { prompt } | AskKind::Question { prompt, .. } => prompt.request_id.as_str(),
             AskKind::Elsewhere { .. } => "elsewhere",
             AskKind::Pending { .. } => "pending",
         };
         let key = format!("{id}:{request}");
+        if let AskKind::Elsewhere { reason, text } = &ask.kind {
+            let waits = if *reason == AttentionKind::Permission { words.waits_permission } else { words.waits_answer };
+            let name = self.link(&format!("recap-open-{id}"), ask.name, MEDIUM.lh(sizes::TEXT_SM * 1.4), c.text, Self::opener(id));
+            let why = self.said(if text.is_empty() { waits } else { text }, sizes::SMALL, c.text_muted);
+            let open = Button::new(format!("recap-show-{id}"), words.open).on_press(Self::opener(id)).build(self.theme);
+            let tile = (self.width > PHONE).then(|| self.tile(icon, status));
+            let said = col().grow(1.0).min_w(0.0).gap(2.0).items_start().child(name).child(why);
+            return self.guarded(&key, row().w_full().px(16.0).py(12.0).gap(12.0).items_center().children(tile).child(said).child(self.time(since)).child(open));
+        }
+        let from = row().w_full().gap(12.0).items_center();
+        let from = from.child(self.link(&format!("recap-open-{id}"), ask.name, sizes::SMALL, c.text_secondary, Self::opener(id))).child(el().grow(1.0)).child(self.time(since));
         let body = col().grow(1.0).min_w(0.0).child(from);
         let body = match &ask.kind {
             AskKind::Question { prompt, question } => body.children(self.choice(id, &key, prompt, question)),
@@ -467,14 +497,10 @@ impl Page<'_> {
                 let reply = self.reply(id, &key, words.reply, &(words.reply_to)(ask.name), Some(done), move |app, text, tx| send_text(app, &session, text, tx));
                 body.children(items.iter().map(|item| self.question(item))).child(reply)
             }
-            AskKind::Elsewhere { reason, text } => {
-                let waits = if *reason == AttentionKind::Permission { words.waits_permission } else { words.waits_answer };
-                let open = Button::new(format!("recap-show-{id}"), words.open).on_press(Self::opener(id)).build(self.theme);
-                body.child(self.question(if text.is_empty() { waits } else { text })).child(row().w_full().pt(12.0).child(open))
-            }
+            AskKind::Elsewhere { .. } => body,
         };
         let tile = (self.width > PHONE).then(|| self.tile(icon, status));
-        self.guarded(&key, row().w_full().padding(16.0).gap(14.0).items_start().children(tile).child(body))
+        self.guarded(&key, row().w_full().px(16.0).py(12.0).gap(12.0).items_start().children(tile).child(body))
     }
 
     /// The state of a session, or `icon` in its colour.
@@ -659,20 +685,48 @@ impl Page<'_> {
             }
             None => seen(app, &own, tx),
         });
-        let line = row().w_full().pl(16.0).pr(10.0).py(12.0).gap(14.0).items_center().child(self.tile(icon, Status::Error)).child(body);
+        let line = row().w_full().px(16.0).py(12.0).gap(12.0).items_center().child(self.tile(icon, Status::Error)).child(body);
         let ends = row().gap(6.0).items_center().children(again.map(|again| again.build(self.theme))).child(dismiss.build(self.theme));
         self.guarded(&key, line.child(ends))
     }
 
-    fn finished(&self, each: &RecapFinished) -> El {
+    /// What tells a session from the others; `live`: with the light that runs round what is at work.
+    fn face(&self, session: &Session, name: &str, live: bool) -> El {
+        let ink = self.theme.colors.working;
+        let light = live
+            .then(|| fibre(&[(0.0, ink.alpha(0.0)), (0.62, ink.alpha(0.0)), (0.82, ink.alpha(0.9)), (0.96, ink.alpha(0.0)), (1.0, ink.alpha(0.0))], 1.0, sizes::RADIUS_MD, 2.4));
+        let face = session_face(&format!("recap-face-{}", session.id), name, &[], MarkSize::Lg, false, None, self.theme);
+        el().size(36.0, 36.0).shrink_by(0.0).child(face).children(light).a11y_hidden()
+    }
+
+    fn row(&self, session: &Session, face: El, line: El, said: Option<El>) -> El {
+        let id = &session.id;
+        let words = col().grow(1.0).min_w(0.0).gap(2.0).child(line).children(said);
+        let body = row().key(format!("recap-row-{id}")).role("listitem").w_full().px(16.0).py(12.0).gap(12.0).items_start().cursor(Cursor::Pointer);
+        body.hover_fill(self.theme.colors.tint_1).on_press(Self::opener(id)).focusable(false).child(face).child(words)
+    }
+
+    fn working(&self, each: &RecapWorking) -> El {
         let c = &self.theme.colors;
         let id = &each.session.id;
         let name = self.link(&format!("recap-open-{id}"), each.name, MEDIUM.lh(sizes::TEXT_SM * 1.4), c.text, Self::opener(id));
-        let pull_requests = pull_request_mark(&format!("recap-pr-{id}"), each.session.pull_requests.as_deref().unwrap_or_default(), true, self.theme);
-        let line = row().w_full().gap(10.0).items_center().child(name).children(pull_requests).child(el().grow(1.0)).child(self.time(clock_of(self.app, each.at, self.now)));
-        let result = each.result.filter(|result| !result.is_empty()).map(|result| self.said(result, sizes::BODY, c.text_secondary).align(Align::Start));
-        let body = col().key(format!("recap-row-{id}")).role("listitem").w_full().px(16.0).py(12.0).gap(2.0).cursor(Cursor::Pointer).hover_fill(c.tint_1);
-        body.on_press(Self::opener(id)).focusable(false).child(line).children(result)
+        let line = row().w_full().gap(10.0).items_center().child(name).child(el().grow(1.0)).child(self.time(duration(&Words, self.now - each.at as i64)));
+        let said = session_line(each.session, self.app.state.store.seen()).text;
+        let said = (!said.is_empty()).then(|| text(said).font(sizes::SMALL).color(c.text_muted).truncate().w_full());
+        self.row(each.session, self.face(each.session, each.name, true), line, said)
+    }
+
+    fn finished(&self, each: &RecapFinished) -> El {
+        let result = each.result.filter(|result| !result.is_empty());
+        self.ended(each.session, each.name, each.at, result.map(|result| self.said(result, sizes::SMALL.lh(18.0), self.theme.colors.text_muted).align(Align::Start)))
+    }
+
+    fn ended(&self, session: &Session, name: &str, at: f64, said: Option<El>) -> El {
+        let id = &session.id;
+        let link = self.link(&format!("recap-open-{id}"), name, MEDIUM.lh(sizes::TEXT_SM * 1.4), self.theme.colors.text, Self::opener(id));
+        let pull_requests = pull_request_mark(&format!("recap-pr-{id}"), session.pull_requests.as_deref().unwrap_or_default(), true, self.theme);
+        let line = row().w_full().gap(10.0).items_center().child(link).children(pull_requests).child(el().grow(1.0)).child(self.time(clock_of(self.app, at, self.now)));
+        self.row(session, self.face(session, name, false), line, said)
     }
 }
 

@@ -450,11 +450,34 @@ fn the_corner_is_cut_out_of_the_page_once_the_tile_is_pointed_at() {
     let at = corner(&bench, "clock");
     bench.rt.pointer_move(at.0, at.1);
     bench.draw();
-    let page = bench.rect("mod-page-clock");
+    assert!(cut_at(&bench, "clock", at), "the page would take the press: {:?}", bench.rt.native_views().iter().map(|view| &view.occluders).collect::<Vec<_>>());
+}
+
+/// Is the page of this tile cut out at that point, so the window gets the pointer there?
+fn cut_at(bench: &Bench, id: &str, at: (f32, f32)) -> bool {
+    let page = bench.rect(&format!("mod-page-{id}"));
     let views = bench.rt.native_views();
     let view = views.iter().find(|view| (view.rect[0] - page[0]).abs() < 1.0).expect("its page");
     let holds = |hole: [f32; 4]| hole[0] <= at.0 && at.0 <= hole[0] + hole[2] && hole[1] <= at.1 && at.1 <= hole[1] + hole[3];
-    assert!(view.occluders.iter().any(|hole| holds(hole.rect)), "the page would take the press: {:?}", view.occluders);
+    view.occluders.iter().any(|hole| holds(hole.rect))
+}
+
+/// Outside macOS the page's view keeps the pointer: the tile is never told it is pointed at.
+#[test]
+fn outside_macos_the_corner_is_there_without_a_pointer_and_resizes() {
+    super::view::MAC.set(false);
+    let mut bench = Bench::new();
+    assert!(cut_at(&bench, "clock", corner(&bench, "clock")));
+    let by = step(&bench) * 2.0;
+    bench.drag(corner(&bench, "clock"), (by, ROW * 2.0));
+    assert_eq!(bench.saved(), json!([board("one", &[tile("clock", [0, 0, 6, 8]), tile("coins", [4, 8, 4, 6])])]));
+}
+
+#[test]
+fn on_macos_the_corner_waits_for_the_pointer() {
+    super::view::MAC.set(true);
+    let bench = Bench::new();
+    assert!(!cut_at(&bench, "clock", corner(&bench, "clock")));
 }
 
 // ---- narrow, empty, being built
@@ -609,17 +632,17 @@ fn the_menu_of_a_tab_is_for_that_dashboard() {
 // ---- a mod of a tile
 
 #[test]
-fn its_settings_open_in_a_drawer_as_tall_as_the_page() {
+fn its_settings_open_beside_the_dashboard() {
     let mut bench = Bench::new();
     bench.press("tile-clock-more-trigger");
     bench.press("mod-settings");
-    let drawer = bench.rect("dash-drawer");
+    let settings = bench.rect("dash-settings");
     let [x, _, w, _] = bench.rect("dash-scroll");
-    assert_eq!((drawer[2], drawer[0] + drawer[2]), (496.0, x + w));
+    assert_eq!((settings[2], settings[0]), (crate::kit::frames::BESIDE_WIDE, x + w), "the dashboard leaves it the room");
     let save = bench.rect("mod-set-save");
-    assert!(drawer[1] + drawer[3] - save[1] - save[3] < 20.0, "its buttons are at the foot");
+    assert!(settings[1] + settings[3] - save[1] - save[3] < 20.0, "its buttons are at the foot");
     bench.press("mod-set-close");
-    assert!(!bench.drawn("dash-drawer"));
+    assert!(!bench.drawn("dash-settings"));
 }
 
 #[test]

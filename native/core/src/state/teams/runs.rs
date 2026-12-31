@@ -10,6 +10,7 @@ use crate::protocol::PostKind::{Done, Event, Go, Ko, Message, Resumed, Say, Sent
 use crate::protocol::{MemberStep, PullRequestState, ScriptOutcome, Session, SessionState, TeamPost, TeamRun, TeamRunMember, TeamWait, Verdict};
 use crate::rules::cut_markdown::fence_after;
 use crate::rules::mentions::Names;
+use crate::rules::teams::{MAX_RECRUIT_KOS, can_skip};
 use crate::rules::{js, once, plain_formats::without_formats};
 use crate::state::thread::feed::{PublishedPage, page_copy};
 
@@ -189,7 +190,9 @@ fn ko_pending(run: &TeamRun) -> Vec<String> {
     let Some(crew) = &run.crew else { return Vec::new() };
     let team: graph::Team = shape(crew);
     let drawn = drawn(run);
-    let holding = once(drawn.members.iter().flat_map(|member| graph::held_by_ko(&team, &drawn, &member.member_id)));
+    // one whose KO sends nobody back any more waits for the user, whether it holds a step or not
+    let worn_out = run.members.iter().filter(|member| member.verdict == Some(Verdict::Ko) && member.kos.unwrap_or(0) >= MAX_RECRUIT_KOS).map(|member| member.member_id.clone());
+    let holding = once(drawn.members.iter().flat_map(|member| graph::held_by_ko(&team, &drawn, &member.member_id)).chain(worn_out));
     holding.into_iter().filter(|id| !graph::ko_taken(&team, &drawn, id)).collect()
 }
 
@@ -250,7 +253,10 @@ pub fn run_progress(run: &TeamRun, sessions: &[Session], seen: &Seen) -> RunProg
         return at(RunReason::Go, ready);
     }
     for (step, reason) in [(MemberStep::Blocked, RunReason::Blocked), (MemberStep::Interrupted, RunReason::Interrupted)] {
-        let stuck = such(&|member| member.step == step);
+        // a recruit that failed holds what follows until the user says what to do, as one that was cut
+        let failed =
+            |member: &TeamRunMember| step == MemberStep::Interrupted && member.step == MemberStep::Failed && run.crew.as_ref().is_some_and(|crew| can_skip(&crew.members, member));
+        let stuck = such(&|member| member.step == step || failed(member));
         if !stuck.is_empty() {
             return at(reason, stuck);
         }

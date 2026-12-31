@@ -10,18 +10,17 @@ export const showcase = {
     /** the button in the settings' About that opens it again */
     reopen: 'Voir les nouveautés',
     releases: {
-      '3.2': {
-        title: 'Snowkite à ton goût',
+      '3.4': {
+        title: 'Tes agents toujours sous les yeux',
         items: {
-          look: { title: 'Un fond d’écran derrière l’app', text: 'Mets une image derrière tes sessions: une des cinq fournies, ou la tienne. Le texte reste lisible, et un thème VS Code s’importe en un clic.' },
-          banner: { title: 'Ta propre bannière', text: 'Dis ce que tu veux y voir, un agent la fabrique. Elle se change ensuite d’une phrase.' },
-          place: { title: 'Sur tes fichiers, ou à part', text: 'Un bouton dit où travaille la session. Une copie à part part d’une branche, d’une pull request ou d’une issue.' },
-          steer: { title: 'Parle à Claude sans l’arrêter', text: 'Il lit ton message à sa prochaine étape et continue. Quand tu refuses une demande, dis-lui pourquoi.' },
-          resume: { title: 'Reprends ce que tu as lancé ailleurs', text: 'Les conversations de Claude Code et de Codex commencées dans un terminal s’ouvrent ici, depuis tous tes dossiers.' },
-          accounts: { title: 'Plusieurs comptes par agent', text: 'Codex, Kimi, Grok, Gemini et Copilot en ont plusieurs, comme Claude.' },
+          notch: { title: 'Dans l’encoche de ton Mac', text: 'L’encoche de ton Mac dit qui travaille et qui t’attend. Autorise, réponds ou lance une session sans changer d’app. Sans encoche, c’est une petite pastille.' },
+          memory: { title: 'Une mémoire pour tous tes agents', text: 'Claude, Codex et Gemini suivent les mêmes règles et gardent les mêmes notes sur un projet. Lis-les et corrige-les dans les réglages.' },
+          recruit: { title: 'Un agent qui recrute', text: 'Dans un pipeline, un agent découpe le travail, choisit combien d’agents il lui faut et leur modèle. La suite les attend tous.' },
+          icon: { title: 'Choisis ton icône', text: 'Sur Mac, cinq icônes pour le Dock: Sombre, Claire, Graphite, Nuit et Braise.' },
+          blocks: { title: 'Chaque colonne dans son bloc', text: 'La liste, chaque session, les pipelines et les réglages ont leur propre cadre: tu vois où l’un finit et où l’autre commence.' },
         },
       },
     },
-    actions: { automata: 'Ouvrir les automates', mods: 'Voir mes mods', tools: 'Brancher mes outils', settings: 'Ouvrir le réglage', liveSessions: 'Ouvrir le réglage', sessionTabs: 'Passer aux onglets', dashboards: 'Ouvrir les dashboards', keys: 'Ouvrir les clés', accounts: 'Ouvrir les comptes', devices: 'Lier un appareil', shortcuts: 'Ouvrir les raccourcis', look: 'Choisir un thème', pipelines: 'Ouvrir les pipelines', connections: 'Ouvrir les connexions' },
+    actions: { automata: 'Ouvrir les automates', mods: 'Voir mes mods', tools: 'Brancher mes outils', settings: 'Ouvrir le réglage', liveSessions: 'Ouvrir le réglage', sessionTabs: 'Passer aux onglets', dashboards: 'Ouvrir les dashboards', keys: 'Ouvrir les clés', accounts: 'Ouvrir les comptes', devices: 'Lier un appareil', shortcuts: 'Ouvrir les raccourcis', look: 'Choisir un thème', pipelines: 'Ouvrir les pipelines', connections: 'Ouvrir les connexions', notch: 'Ouvrir le réglage', memory: 'Ouvrir la mémoire' },
   },
 };

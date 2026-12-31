@@ -121,22 +121,13 @@ pub(super) fn draw(board: &Board) -> El {
         col().w_full().child(title(name)).child(if runs.is_empty() { none(empty) } else { list })
     };
     let side = col().w_full().px(6.0).py(8.0).child(section(words.running, &state.running, words.none_running)).child(section(words.recent, &state.recent, words.none));
-    let frame = col()
-        .key("outside-side")
-        .w(SIDE)
-        .h_full()
-        .min_h(0.0)
-        .radius(sizes::RADIUS_LG)
-        .clip_rounded(sizes::RADIUS_LG)
-        .border(1.0, c.tint_1)
-        .role("navigation")
-        .label(t().automata.tabs.runs);
-    let side_pane = board.app.look.flat_pane(frame, "outside-side", c.nav).child(super::list::scrolled("outside-runs", side));
+    let frame = col().key("outside-side").w(SIDE).h_full().min_h(0.0).border_sides([0.0, 1.0, 0.0, 0.0], c.tint_2).role("navigation").label(t().automata.tabs.runs);
+    let side_pane = frame.child(super::list::scrolled("outside-runs", side));
     let body = match shown {
         Some(run) => detail(board, run),
         None => col().grow(1.0).child(text(words.pick).font(sizes::READING).color(c.text_muted).wrap()),
     };
-    row().key("auto-outside").w_full().grow(1.0).min_h(0.0).gap(sizes::GAP).child(side_pane).child(body)
+    row().key("auto-outside").w_full().grow(1.0).min_h(0.0).child(side_pane).child(body)
 }
 
 fn line(board: &Board, run: &AutomatonRun, on: Option<&str>) -> El {
@@ -204,7 +195,6 @@ fn detail(board: &Board, run: &AutomatonRun) -> El {
         .px(16.0)
         .gap(10.0)
         .items_center()
-        .fill(c.head)
         .border_sides([0.0, 0.0, 1.0, 0.0], c.tint_2)
         .child(title)
         .child(badge)
@@ -256,18 +246,8 @@ fn detail(board: &Board, run: &AutomatonRun) -> El {
     };
     let body = col().w_full().grow(1.0).min_h(0.0).px(20.0).pt(16.0).gap(16.0).child(facts).children(cut).children(tabs).children(about);
     let body = body.child(col().w_full().grow(1.0).min_h(0.0).border_sides([1.0, 0.0, 0.0, 0.0], c.tint_2).child(thread));
-    let frame = col()
-        .key(format!("outside-detail-{}", run.id))
-        .grow(1.0)
-        .min_w(0.0)
-        .h_full()
-        .min_h(0.0)
-        .radius(sizes::RADIUS_LG)
-        .clip_rounded(sizes::RADIUS_LG)
-        .border(1.0, c.border)
-        .role("region")
-        .label(name);
-    board.app.look.flat_pane(frame, "outside-detail", c.work).child(head).child(body)
+    let frame = col().key(format!("outside-detail-{}", run.id)).grow(1.0).min_w(0.0).h_full().min_h(0.0).role("region").label(name);
+    frame.child(head).child(body)
 }
 
 /// What the run and its sub-agents said and did. The conversation's own drawing reads only sessions: this one is

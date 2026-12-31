@@ -16,13 +16,20 @@ use crate::accounts::messengers::is_messenger_id;
 use crate::lists::js;
 use crate::lists::js::once;
 use crate::lists::mentions::Names;
+use crate::types::TriggerRestrict;
 use crate::types::{
     Effort, Finish, KoPolicy, LateAction, MemberStep, Num, OrEmpty, PermissionMode, PostKind, PullRequestEvent, SpawnedPolicy, TeamError, TeamInput, TeamLead, TeamLimit,
-    TeamMember, TeamRun, TeamRunMember, TeamSpot, TeamWait, Verdict,
+    TeamMember, TeamRecruit, TeamRun, TeamRunMember, TeamSpot, TeamWait, Verdict,
 };
 
 pub const MAX_TEAMS: usize = 30;
 pub const MAX_MEMBERS: usize = 12;
+pub const MAX_MEMBER_NAME: usize = 40;
+/// The most agents one member adds to its run, and how many when nothing is said.
+pub const MAX_RECRUITS: f64 = 8.0;
+pub const DEFAULT_RECRUITS: f64 = 4.0;
+/// The KO of one member at which the recruits it judges are no longer sent back: the user decides.
+pub const MAX_RECRUIT_KOS: f64 = 3.0;
 pub const MAX_TEAM_NAME: usize = 60;
 pub const MAX_TEAM_PROMPT: usize = 8000;
 pub const MAX_TEAM_TASK: usize = 20_000;
@@ -53,7 +60,7 @@ pub const LATE_ACTIONS: [LateAction; 2] = [LateAction::Notify, LateAction::Halt]
 pub const MEMBER_STEPS: [MemberStep; 7] =
     [MemberStep::Waiting, MemberStep::Ready, MemberStep::Started, MemberStep::Blocked, MemberStep::Done, MemberStep::Failed, MemberStep::Interrupted];
 
-pub const POST_KINDS: [PostKind; 22] = [
+pub const POST_KINDS: [PostKind; 24] = [
     PostKind::User,
     PostKind::Say,
     PostKind::Message,
@@ -76,6 +83,8 @@ pub const POST_KINDS: [PostKind; 22] = [
     PostKind::Event,
     PostKind::Late,
     PostKind::Seat,
+    PostKind::Recruited,
+    PostKind::Skipped,
 ];
 
 pub const KEPT_POSTS: usize = 300;
@@ -87,7 +96,7 @@ pub const MAX_CHATTER: u32 = 30;
 pub const MAX_SEND_BACKS: f64 = 10.0;
 
 pub fn default_lead() -> TeamLead {
-    TeamLead { name: String::new(), prompt: String::new(), model: String::new(), effort: OrEmpty(None), account: None, spot: None, upright_spot: None }
+    TeamLead { name: String::new(), prompt: String::new(), model: String::new(), effort: OrEmpty(None), account: None, spot: None, upright_spot: None, restrict: None }
 }
 
 pub fn default_team() -> TeamInput {
@@ -208,8 +217,20 @@ pub fn new_member_id(taken: &[String]) -> String {
     ids.find(|id| !taken.contains(id)).unwrap_or_default()
 }
 
-/// A pipeline from outside (the page, the MCP server, the file); the reason when something does not fit.
+/// A pipeline from outside (the page, the MCP server, the file); the reason when something does not fit. The places of the
+/// agents its members may add count as taken.
 pub fn parse_team_input(raw: &Value) -> Result<TeamInput, TeamError> {
+    if raw.get("members").and_then(Value::as_array).is_some_and(|members| members.len() > MAX_MEMBERS) {
+        return Err(TeamError::TooMany);
+    }
+    let mut input = parse_crew_input(raw)?;
+    input.members.iter_mut().for_each(|member| member.recruited_by = None);
+    let reserved: f64 = input.members.iter().filter_map(|member| member.recruit.as_ref()).map(|recruit| recruit.max.0).sum();
+    if input.members.len() + reserved as usize > MAX_MEMBERS { Err(TeamError::TooMany) } else { Ok(input) }
+}
+
+/// The crew of a run, which holds the agents added since its launch too.
+pub fn parse_crew_input(raw: &Value) -> Result<TeamInput, TeamError> {
     use TeamError as E;
     let raw = raw.as_object().ok_or(E::Invalid)?;
     let empty = Map::new();
@@ -224,12 +245,10 @@ pub fn parse_team_input(raw: &Value) -> Result<TeamInput, TeamError> {
         account: account(lead_raw.get("account")),
         spot: spot_of(lead_raw.get("spot")),
         upright_spot: spot_of(lead_raw.get("uprightSpot")),
+        restrict: restriction_of(lead_raw.get("restrict"))?,
     };
     let mode = raw.get("permissionMode").map_or(Some(PermissionMode::Auto), |mode| mode.as_str().and_then(permission_mode)).ok_or(E::Mode)?;
     let list = raw.get("members").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
-    if list.len() > MAX_MEMBERS {
-        return Err(E::TooMany);
-    }
     let mut members: Vec<TeamMember> = Vec::with_capacity(list.len());
     for entry in list {
         let fields = entry.as_object().ok_or(E::Member)?;
@@ -246,7 +265,8 @@ pub fn parse_team_input(raw: &Value) -> Result<TeamInput, TeamError> {
             return Err(E::Member);
         }
         let fits = if member.provider.is_some() { is_agent_model_name } else { is_model_name };
-        if !member.model.is_empty() && !fits(&member.model) {
+        let models = member.recruit.iter().flat_map(|recruit| &recruit.models);
+        if models.chain([&member.model]).any(|model| !model.is_empty() && !fits(model)) {
             return Err(E::Model);
         }
         members.push(member);
@@ -314,7 +334,7 @@ fn placed(entry: &Value, id: String) -> TeamMember {
     let on_ko = ko_policy_of(entry.get("onKo"));
     TeamMember {
         id,
-        name: text_of(entry.get("name"), 40),
+        name: text_of(entry.get("name"), MAX_MEMBER_NAME),
         agent: None,
         job: text_of(entry.get("job"), 60),
         command: String::new(),
@@ -340,7 +360,16 @@ fn placed(entry: &Value, id: String) -> TeamMember {
         fast_mode: None,
         ultracode: None,
         provider: None,
+        recruit: None,
+        recruited_by: None,
     }
+}
+
+fn recruit_of(value: Option<&Value>) -> Option<TeamRecruit> {
+    let value = value.filter(|value| value.is_object())?;
+    let max = value.get("max").and_then(Value::as_f64).map_or(DEFAULT_RECRUITS, |max| round(max).clamp(1.0, MAX_RECRUITS));
+    let models = ids(value.get("models")).iter().map(|model| js::head(js::trim(model), 80)).filter(|model| !model.is_empty()).collect();
+    Some(TeamRecruit { max: Num(max), models, agent: optional(text_of(value.get("agent"), 40)) })
 }
 
 fn agent_of(entry: &Value, id: String) -> Result<TeamMember, TeamError> {
@@ -358,6 +387,8 @@ fn agent_of(entry: &Value, id: String) -> Result<TeamMember, TeamError> {
         finish: (entry.get("finish").and_then(Value::as_str) == Some("verdict")).then_some(Finish::Verdict),
         limit: limit_of(entry.get("limit")),
         agent: optional(text_of(entry.get("agent"), 40)),
+        recruit: recruit_of(entry.get("recruit")),
+        recruited_by: optional(text_of(entry.get("recruitedBy"), 16)),
         ..placed(entry, id)
     };
     run_settings_of(entry, &mut member)?;
@@ -377,6 +408,12 @@ pub fn keeps_scripts(saved: Option<&[TeamMember]>, next: &[TeamMember]) -> bool 
     next.iter().all(|member| same_script(member.script.as_ref(), scripts.get(member.id.as_str()).copied().flatten()))
 }
 
+/// What a session of the pipeline starts without, None when nothing.
+fn restriction_of(raw: Option<&Value>) -> Result<Option<TriggerRestrict>, TeamError> {
+    let restrict = raw.map(|raw| parse_restrict(raw, &no_restrict())).transpose().map_err(|_| TeamError::Restrict)?;
+    Ok(restrict.filter(is_restricted))
+}
+
 /// A member's own run settings, as a trigger's; each left out when empty.
 fn run_settings_of(entry: &Value, member: &mut TeamMember) -> Result<(), TeamError> {
     use TeamError as E;
@@ -385,7 +422,7 @@ fn run_settings_of(entry: &Value, member: &mut TeamMember) -> Result<(), TeamErr
         return Err(E::Role);
     }
     let allowed_tools = entry.get("allowedTools").map_or_else(|| Some(Vec::new()), parse_allow_rules).ok_or(E::Rules)?;
-    let restrict = entry.get("restrict").map(|raw| parse_restrict(raw, &no_restrict())).transpose().map_err(|_| E::Restrict)?;
+    let restrict = restriction_of(entry.get("restrict"))?;
     member.permission_mode = match entry.get("permissionMode") {
         None => None,
         Some(Value::String(mode)) if mode.is_empty() => None,
@@ -395,7 +432,7 @@ fn run_settings_of(entry: &Value, member: &mut TeamMember) -> Result<(), TeamErr
     member.role = optional(role);
     member.cwd = optional(text_of(entry.get("cwd"), 1000));
     member.allowed_tools = Some(allowed_tools).filter(|rules| !rules.is_empty());
-    member.restrict = restrict.filter(is_restricted);
+    member.restrict = restrict;
     member.account = optional(text_of(entry.get("account"), 24)).filter(|id| id == "main" || is_account_id(id));
     member.fast_mode = (entry.get("fastMode") == Some(&Value::Bool(true))).then_some(true);
     member.ultracode = (entry.get("ultracode") == Some(&Value::Bool(true))).then_some(true);
@@ -462,6 +499,39 @@ fn wait_from(mut wait: TeamWait, other: Option<&String>) -> TeamWait {
     wait
 }
 
+/// Whether `other` was added to the run by `inviter`.
+pub fn is_recruit_of(members: &[TeamMember], other: &str, inviter: &str) -> bool {
+    members.iter().any(|member| member.id == other && member.recruited_by.as_deref() == Some(inviter))
+}
+
+/// Puts the agents a member adds after it in the crew: those that waited for it wait for all of them, and the KO of one
+/// of those comes to them instead.
+pub fn with_recruits(members: &[TeamMember], inviter: &str, mut recruits: Vec<TeamMember>) -> Vec<TeamMember> {
+    let linked: &[String] = members.iter().find(|member| member.id == inviter).and_then(|member| member.after_ko.as_deref()).unwrap_or_default();
+    let follows = |member: &&TeamMember| member.after.iter().any(|other| other == inviter);
+    // a script names nobody: its KO reaches them only when the user linked it
+    let judges: Vec<String> = members.iter().filter(follows).filter(|member| member.script.is_none() || linked.contains(&member.id)).map(|member| member.id.clone()).collect();
+    let added: Vec<String> = recruits.iter().map(|recruit| recruit.id.clone()).collect();
+    for recruit in &mut recruits {
+        recruit.after = vec![inviter.to_owned()];
+        recruit.recruited_by = Some(inviter.to_owned());
+        recruit.after_ko = Some(judges.clone()).filter(|judges| !judges.is_empty());
+    }
+    let mut crew = Vec::with_capacity(members.len() + recruits.len());
+    for member in members {
+        let mut member = member.clone();
+        if member.id == inviter {
+            member.after_ko = member.after_ko.map(|links| links.into_iter().filter(|link| !judges.contains(link)).collect::<Vec<_>>()).filter(|links| !links.is_empty());
+            crew.push(member);
+            crew.append(&mut recruits);
+            continue;
+        }
+        member.after = member.after.iter().flat_map(|other| if other == inviter { added.clone() } else { vec![other.clone()] }).collect();
+        crew.push(member);
+    }
+    crew
+}
+
 pub fn starts_at_launch(member: &TeamMember, members: &[TeamMember]) -> bool {
     member.after.is_empty() && member.wait.is_none() && ko_starts(members, member).is_empty()
 }
@@ -517,7 +587,12 @@ pub fn next_steps(team: &[TeamMember], members: &[TeamRunMember]) -> NextSteps {
         if !matches!(step, Some(MemberStep::Waiting | MemberStep::Ready)) {
             continue;
         }
-        let finished = |other: &String| passed.contains(other.as_str());
+        // the recruits of one member are done together, even for a member that takes the first of several
+        let siblings = |other: &str| {
+            let inviter = team.iter().find(|each| each.id == other).and_then(|each| each.recruited_by.as_deref());
+            team.iter().filter(move |each| inviter.is_some() && each.recruited_by.as_deref() == inviter)
+        };
+        let finished = |other: &String| passed.contains(other.as_str()) && siblings(other).all(|each| passed.contains(each.id.as_str()));
         let starters = ko_starts(team, member);
         let on_ko = starters.iter().any(|other| done(other) && said_ko(members, other));
         let on_ok = if !starters.is_empty() && member.after.is_empty() {
@@ -585,6 +660,11 @@ pub fn can_relaunch(member: &TeamRunMember) -> bool {
 }
 
 pub const STUCK_STEPS: [MemberStep; 3] = [MemberStep::Blocked, MemberStep::Interrupted, MemberStep::Failed];
+
+/// Whether the user may go on without this member: one added during the run, that stopped before its part was done.
+pub fn can_skip(members: &[TeamMember], live: &TeamRunMember) -> bool {
+    STUCK_STEPS.contains(&live.step) && members.iter().any(|member| member.id == live.member_id && member.recruited_by.is_some())
+}
 
 /// Which copy of its agent the member of this name is, from 0.
 pub fn agent_copy(members: &[TeamMember], name: &str) -> usize {
@@ -783,6 +863,18 @@ mod tests {
         );
     }
 
+    /// starts its lead without what it turns off, as an agent
+    #[test]
+    fn reads_the_leads_restrictions() {
+        let lead = |restrict: Value| {
+            let mut raw = team(json!([]));
+            raw["lead"] = json!({ "name": "Nora", "restrict": restrict });
+            serde_json::to_value(parse_team_input(&raw).expect("a pipeline").lead).expect("JSON")["restrict"].clone()
+        };
+        assert_eq!(lead(json!({ "tools": ["Workflow"] }))["tools"], json!(["Workflow"]));
+        assert_eq!(lead(json!({})), Value::Null, "nothing turned off, nothing kept");
+    }
+
     #[test]
     fn says_why_a_pipeline_does_not_fit() {
         use TeamError as E;
@@ -807,6 +899,9 @@ mod tests {
         assert_eq!(member(json!({ "role": "../x" })), Some(E::Role));
         assert_eq!(member(json!({ "allowedTools": null })), Some(E::Rules));
         assert_eq!(member(json!({ "restrict": { "mcpServers": ["playwright"] } })), Some(E::Restrict));
+        for bad in [json!({ "mcpServers": ["playwright"] }), json!({ "tools": ["mcp__x__y"] }), json!("all")] {
+            assert_eq!(one(json!({ "lead": { "name": "Nora", "restrict": bad } })), Some(E::Restrict), "the lead's {bad}");
+        }
         assert_eq!(member(json!({ "permissionMode": "bypassPermissions" })), Some(E::Mode));
         assert_eq!(member(json!({ "provider": "x" })), Some(E::Invalid));
         assert_eq!(member(json!({ "after": ["m1"] })), Some(E::After));

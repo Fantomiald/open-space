@@ -59,6 +59,7 @@
         "continueTeamRun",
         "reopenTeamRun",
         "relaunchTeamMember",
+        "skipTeamMember",
         "forgetTeamRun",
         "renameTeamRun",
         "tagTeamRun",
@@ -100,6 +101,7 @@
         "threadWidth",
         "terminalThread",
         "listSections",
+        "automationSections",
         "favoriteNotes"
       ]
     },
@@ -162,6 +164,7 @@
         "continueTeamRun",
         "reopenTeamRun",
         "relaunchTeamMember",
+        "skipTeamMember",
         "forgetTeamRun",
         "renameTeamRun",
         "tagTeamRun"
@@ -316,6 +319,9 @@
     "deleteKey": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
+    "deleteMemoryNote": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
     "deleteMessenger": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
@@ -370,6 +376,9 @@
     ],
     "fileAction": [
       "1 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "findApps": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
     "findPaths": [
       "0 03f03f03f03f03f03f03f03fffffffffffffffffffffffff",
@@ -459,6 +468,12 @@
       "0 000000000000000000000000000000000000000000000000"
     ],
     "mcpAction": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "memory": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "memoryNote": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
     "modCall": [
@@ -612,6 +627,9 @@
     "saveKey": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
+    "saveMemoryNote": [
+      "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
     "saveMessenger": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
     ],
@@ -678,6 +696,9 @@
     ],
     "simulatorSettings": [
       "0 000000000000000000000000ffffffffffffffffffffffff"
+    ],
+    "skipTeamMember": [
+      "0 ffffffffffffffffffffffffffffffffffffffffffffffff"
     ],
     "startPoints": [
       "0 ffffffffffffffffffffffffffffffffffffffffffffffff",
@@ -949,6 +970,12 @@
       "-========",
       "-~~~~~~~~"
     ],
+    "memory": [
+      "--------="
+    ],
+    "memoryNote": [
+      "--------="
+    ],
     "modAnswer": [
       "--------="
     ],
@@ -975,6 +1002,9 @@
     ],
     "notes": [
       "--=----=="
+    ],
+    "otherApps": [
+      "--------="
     ],
     "partial": [
       "========="

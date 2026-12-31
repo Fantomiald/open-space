@@ -10,6 +10,10 @@ import { isRestricted, parseAllowRules, parseRestrict, providerOf, ROLE_NAME, sp
 
 export const MAX_TEAMS = 30;
 export const MAX_MEMBERS = 12;
+/** The most agents one member adds to its run, and how many when nothing is said. */
+export const MAX_RECRUITS = 8;
+export const DEFAULT_RECRUITS = 4;
+export const MAX_RECRUIT_KOS = 3;
 export const MAX_TEAM_NAME = 60;
 export const MAX_TEAM_PROMPT = 8000;
 export const MAX_TEAM_TASK = 20_000;
@@ -48,12 +52,23 @@ export interface TeamLimit {
   action: LateAction;
 }
 
+/** What lets a member add agents to the crew of its run, once it has split the work (pipeline_recruit). */
+export interface TeamRecruit {
+  max: number;
+  /** the models it chooses from; none: their agent's own */
+  models: string[];
+  /** the library's agent each of them is */
+  agent?: string;
+}
+
 export interface TeamSpot {
   x: number;
   y: number;
 }
 
 export interface TeamLead {
+  /** what it starts without, as a member's */
+  restrict?: TriggerRestrict;
   name: string;
   prompt: string;
   model: string;
@@ -98,6 +113,9 @@ export interface TeamMember {
   ultracode?: boolean;
   /** the agent it works on instead of Claude Code (shared/providers.ts), over ACP, as a trigger's; absent: Claude */
   provider?: WorkerCli;
+  recruit?: TeamRecruit;
+  /** the member that added it, in a run's crew only */
+  recruitedBy?: string;
 }
 
 export interface TeamInput {
@@ -147,9 +165,15 @@ export interface TeamRunMember {
   nudged?: boolean;
   /** a script step's last run; there from its start, so it also tells the step apart once its crew is gone */
   script?: ScriptOutcome;
+  /** the user goes on without it: its part is not done */
+  skipped?: boolean;
+  /** the recruits its KO names */
+  redo?: string[];
+  /** how many times its KO sent recruits back (MAX_RECRUIT_KOS) */
+  kos?: number;
 }
 
-export const POST_KINDS = ['user', 'say', 'message', 'unlock', 'waits', 'go', 'done', 'failed', 'interrupted', 'resumed', 'reopened', 'sentBack', 'returned', 'declined', 'blocked', 'cut', 'halted', 'continued', 'ko', 'event', 'late', 'seat'] as const;
+export const POST_KINDS = ['user', 'say', 'message', 'unlock', 'waits', 'go', 'done', 'failed', 'interrupted', 'resumed', 'reopened', 'sentBack', 'returned', 'declined', 'blocked', 'cut', 'halted', 'continued', 'ko', 'event', 'late', 'seat', 'recruited', 'skipped'] as const;
 export type PostKind = (typeof POST_KINDS)[number];
 
 export interface PostPage { title: string; url: string; stored: string | null; bundle: string | null }
@@ -187,6 +211,7 @@ export const MAX_SEND_BACKS = 10;
 export interface LaunchChoice { name: string; model?: string; effort?: Effort | ''; account?: string }
 
 export interface TeamRunAgent {
+  name?: string;
   role: string;
   prompt: string;
   skills: string[];
@@ -312,6 +337,17 @@ export const newMemberId = (taken: readonly string[]) => {
   for (let count = 1; ; count++) if (!taken.includes(`m${count}`)) return `m${count}`;
 };
 
+const recruitOf = (value: unknown): TeamRecruit | undefined => {
+  if (!isRecord(value)) return undefined;
+  const max = typeof value.max === 'number' && Number.isFinite(value.max) ? Math.max(1, Math.min(MAX_RECRUITS, Math.round(value.max))) : DEFAULT_RECRUITS;
+  const models = ids(value.models).map((model) => textOf(model, 80)).filter(Boolean);
+  const agent = textOf(value.agent, 40);
+  return { max, models, ...(agent ? { agent } : {}) };
+};
+
+/** How many agents a pipeline may come to hold: its members, and those they may add. */
+export const placesTaken = (members: readonly Pick<TeamMember, 'recruit'>[]) => members.reduce((places, member) => places + 1 + (member.recruit?.max ?? 0), 0);
+
 export function parseTeamInput(raw: unknown): { input: TeamInput } | { error: TeamError } {
   if (!isRecord(raw)) return { error: 'invalid' };
   const leadRaw = isRecord(raw.lead) ? raw.lead : {};
@@ -320,6 +356,9 @@ export function parseTeamInput(raw: unknown): { input: TeamInput } | { error: Te
   const lead: TeamLead = { name: textOf(leadRaw.name, 40), prompt: typeof leadRaw.prompt === 'string' ? leadRaw.prompt.slice(0, MAX_TEAM_PROMPT) : '', model: textOf(leadRaw.model, 80), effort: leadEffort };
   const leadAccount = textOf(leadRaw.account, 24);
   if (leadAccount && (leadAccount === 'main' || ACCOUNT_ID.test(leadAccount))) lead.account = leadAccount;
+  const leadRestrict = restrictionOf(leadRaw.restrict);
+  if (leadRestrict === 'restrict') return { error: 'restrict' };
+  if (leadRestrict) lead.restrict = leadRestrict;
   const leadSpot = spotOf(leadRaw.spot);
   if (leadSpot) lead.spot = leadSpot;
   const leadUpright = spotOf(leadRaw.uprightSpot);
@@ -341,9 +380,10 @@ export function parseTeamInput(raw: unknown): { input: TeamInput } | { error: Te
     const upright = spotOf(entry.uprightSpot);
     if (upright) member.uprightSpot = upright;
     if (!member.name) return { error: 'member' };
-    if (member.model && !(member.provider ? AGENT_MODEL_NAME : MODEL_NAME).test(member.model)) return { error: 'model' };
+    if ([member.model, ...(member.recruit?.models ?? [])].some((model) => model && !(member.provider ? AGENT_MODEL_NAME : MODEL_NAME).test(model))) return { error: 'model' };
     members.push(member);
   }
+  if (placesTaken(members) > MAX_MEMBERS) return { error: 'tooMany' };
   const names = new Set<string>();
   for (const name of [lead.name, ...members.map((member) => member.name)].map((each) => each.toLowerCase())) {
     if (name && names.has(name)) return { error: 'member' };
@@ -397,6 +437,7 @@ function agentOf(entry: Record<string, unknown>, id: string): ParsedMember {
   if ('error' in run) return run;
   const limit = limitOf(entry.limit);
   const agent = textOf(entry.agent, 40);
+  const recruit = recruitOf(entry.recruit);
   return { member: {
     id, name: textOf(entry.name, 40), job: textOf(entry.job, 60), command,
     prompt: typeof entry.prompt === 'string' ? entry.prompt.slice(0, MAX_TEAM_PROMPT) : '',
@@ -405,6 +446,7 @@ function agentOf(entry: Record<string, unknown>, id: string): ParsedMember {
     ...(entry.finish === 'verdict' ? { finish: 'verdict' as const } : {}),
     ...(limit ? { limit } : {}),
     ...(agent ? { agent } : {}),
+    ...(recruit ? { recruit } : {}),
     ...run.settings,
   } };
 }
@@ -426,14 +468,22 @@ export function keepsScripts(saved: Pick<TeamInput, 'members'> | undefined, next
   return next.members.every((member) => sameScript(member.script, scripts.get(member.id)));
 }
 
+/** What a session of the pipeline starts without, undefined when nothing; 'restrict' when it does not fit. */
+function restrictionOf(raw: unknown): TriggerRestrict | 'restrict' | undefined {
+  if (raw === undefined) return undefined;
+  const restrict = parseRestrict(raw);
+  if (typeof restrict === 'string') return 'restrict';
+  return isRestricted(restrict) ? restrict : undefined;
+}
+
 /** A member's own run settings, as a trigger's; each left out when empty. */
 function runSettingsOf(entry: Record<string, unknown>): { settings: Pick<TeamMember, 'role' | 'cwd' | 'allowedTools' | 'restrict' | 'account' | 'permissionMode' | 'fastMode' | 'ultracode' | 'provider'> } | { error: TeamError } {
   const role = textOf(entry.role, 64);
   if (role && !ROLE_NAME.test(role)) return { error: 'role' };
   const allowedTools = entry.allowedTools === undefined ? [] : parseAllowRules(entry.allowedTools);
   if (!allowedTools) return { error: 'rules' };
-  const restrict = entry.restrict === undefined ? undefined : parseRestrict(entry.restrict);
-  if (typeof restrict === 'string') return { error: 'restrict' };
+  const restrict = restrictionOf(entry.restrict);
+  if (restrict === 'restrict') return { error: 'restrict' };
   const cwd = textOf(entry.cwd, 1000);
   const account = textOf(entry.account, 24);
   const own = account && (account === 'main' || ACCOUNT_ID.test(account)) ? { account } : {};
@@ -442,7 +492,7 @@ function runSettingsOf(entry: Record<string, unknown>): { settings: Pick<TeamMem
   const tuned = { ...(isPermissionMode(mode) ? { permissionMode: mode } : {}), ...(entry.fastMode === true ? { fastMode: true } : {}), ...(entry.ultracode === true ? { ultracode: true } : {}) };
   const provider = providerOf(entry.provider);
   if (provider === null) return { error: 'invalid' };
-  return { settings: { ...(role ? { role } : {}), ...(cwd ? { cwd } : {}), ...(allowedTools.length ? { allowedTools } : {}), ...(restrict && isRestricted(restrict) ? { restrict } : {}), ...own, ...tuned, ...(provider ? { provider } : {}) } };
+  return { settings: { ...(role ? { role } : {}), ...(cwd ? { cwd } : {}), ...(allowedTools.length ? { allowedTools } : {}), ...(restrict ? { restrict } : {}), ...own, ...tuned, ...(provider ? { provider } : {}) } };
 }
 
 function hasCycle(members: readonly TeamMember[]): boolean {
@@ -503,7 +553,11 @@ export function nextSteps(team: Pick<Team, 'members'>, members: readonly TeamRun
   for (const member of team.members) {
     const step = stepOf.get(member.id);
     if (step !== 'waiting' && step !== 'ready') continue;
-    const finished = (other: string) => passed.has(other);
+    // the recruits of one member are done together, even for a member that takes the first of several
+    const finished = (other: string) => {
+      const inviter = team.members.find((each) => each.id === other)?.recruitedBy;
+      return passed.has(other) && (!inviter || team.members.every((each) => each.recruitedBy !== inviter || passed.has(each.id)));
+    };
     const failed = (other: string) => stepOf.get(other) === 'done' && members.some((each) => each.memberId === other && each.verdict === 'ko');
     const starters = koStarts(team.members, member);
     const onKo = starters.some(failed);
@@ -553,7 +607,8 @@ export function koTakers(team: Pick<Team, 'members'>, members: readonly TeamRunM
 }
 
 export function koPending(team: Pick<Team, 'members'>, members: readonly TeamRunMember[]): string[] {
-  const holding = new Set(members.flatMap((member) => heldByKo(team, members, member.memberId)));
+  // one whose KO sends nobody back any more waits for the user, whether it holds a step or not
+  const holding = new Set([...members.flatMap((member) => heldByKo(team, members, member.memberId)), ...members.filter(wornOut).map((member) => member.memberId)]);
   return [...holding].filter((id) => !koTakers(team, members, id).length);
 }
 
@@ -563,6 +618,11 @@ export const MEMBER_ENDS: readonly MemberStep[] = ['done', 'failed'];
 export const canSendBack = (member: TeamRunMember) => MEMBER_ENDS.includes(member.step) && (member.sentBack ?? 0) < MAX_SEND_BACKS;
 export const canRelaunch = (member: TeamRunMember) => member.step === 'interrupted' || member.step === 'failed';
 export const STUCK_STEPS: readonly MemberStep[] = ['blocked', 'interrupted', 'failed'];
+/** Whether the user may go on without this member: one added during the run, that stopped before its part was done. */
+export const canSkip = (members: readonly Pick<TeamMember, 'id' | 'recruitedBy'>[], live: Pick<TeamRunMember, 'memberId' | 'step'>) =>
+  STUCK_STEPS.includes(live.step) && members.some((member) => member.id === live.memberId && !!member.recruitedBy);
+/** Its KO sent recruits back as many times as it can: the user decides. */
+export const wornOut = (live: Pick<TeamRunMember, 'kos' | 'verdict'>) => live.verdict === 'ko' && (live.kos ?? 0) >= MAX_RECRUIT_KOS;
 
 export function agentCopy(members: readonly Pick<TeamMember, 'name' | 'agent'>[], name: string): number {
   const own = members.find((member) => member.name === name);

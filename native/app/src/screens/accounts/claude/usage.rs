@@ -12,8 +12,10 @@ use snowkite_core::state::accounts::windows::{limit_window_name, limit_window_sh
 use snowkite_core::state::list::labels::{self, Words};
 use snowkite_core::words::t;
 
+use super::menu::BADGE;
 use super::{menu, read};
 use crate::kit::digits;
+use crate::kit::over::floats;
 use crate::screens::menus::cli_badge;
 use crate::screens::shared::marks::live_quota;
 use crate::theme::{Theme, sizes};
@@ -130,7 +132,7 @@ pub fn account_row(account: &AccountInfo, checked: bool, now: f64, theme: &Theme
     let name = read::name(account).to_owned();
     let mut row = UsageRow {
         key: format!("{ROW}{}", read::stored(&account.id)),
-        badge: read::account_badge(account, 24.0, theme),
+        badge: read::account_badge(account, BADGE, theme),
         choice: Choice::Account(account.id.clone()),
         checked,
         disabled: account.needs_sign_in(),
@@ -200,7 +202,7 @@ pub fn agent_row(app: &Snowkite, cli: &str, checked: bool, now: f64) -> UsageRow
     UsageRow {
         key: format!("{ROW}agent-{cli}"),
         name: agent_name(cli, read::preferences(app)),
-        badge: cli_badge(cli, false, 24.0, &app.look.theme.colors),
+        badge: cli_badge(cli, false, BADGE, &app.look.theme.colors),
         choice: Choice::Agent(cli.to_owned()),
         checked,
         disabled: !ready,
@@ -320,8 +322,7 @@ pub fn card(used: &UsageRow, theme: &Theme) -> El {
     let c = &theme.colors;
     let small = |words: &str| text(words.to_owned()).font(sizes::SMALL).color(c.text_muted);
     let ground = col().key("accounts-usage-card").role("tooltip").min_w(192.0).max_w(384.0).padding(12.0).gap(2.0).radius(sizes::RADIUS_LG).fill(c.field).border(1.0, c.line);
-    let ground =
-        theme.menu.iter().fold(ground, |ground, shadow| ground.box_shadow(*shadow)).anchored_fit(used.key.clone(), Side::Right, Align::Start, 16.0).anchored_round().inert();
+    let ground = floats(ground, theme).anchored_fit(used.key.clone(), Side::Right, Align::Start, 16.0).anchored_round().inert();
     let mut card = ground.child(text(used.name.clone()).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM)).color(c.text).wrap_anywhere());
     card = card.children([Some(used.meta.as_str()), used.hint].into_iter().flatten().filter(|words| !words.is_empty()).map(|words| small(words).wrap_anywhere()));
     if !used.windows.is_empty() {

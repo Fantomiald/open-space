@@ -49,6 +49,11 @@ fn lines(app: &Snowkite) -> Vec<LimitQuestionLine<'_>> {
     limit_question_lines(&app.questions.limits.questions, app.state.sessions())
 }
 
+/// The sessions a limit holds until the user says how to go on.
+pub fn held_by_a_limit(app: &Snowkite) -> impl Iterator<Item = &str> {
+    lines(app).into_iter().flat_map(|line| line.sessions).map(|session| session.id.as_str())
+}
+
 /// The question to show, for [`limit_card`].
 pub fn first_limit(app: &Snowkite) -> Option<String> {
     lines(app).first().map(|line| line.question.id.clone())
@@ -201,8 +206,7 @@ fn away(app: &Snowkite, line: &LimitQuestionLine, preferences: Option<&Preferenc
 fn stopped(question: &str, session: &Session, goes: bool, theme: &Theme) -> El {
     let c = &theme.colors;
     let name = display_name(&session.name, session.title.as_deref());
-    let tick = row().size(16.0, 16.0).shrink_by(0.0).items_center().justify_center().radius(sizes::RADIUS_XS);
-    let tick = if goes { tick.fill(c.accent).child(icons::sized(icons::check(), sizes::ICON_XS).color(c.accent_text)) } else { tick.border(1.5, c.tint_4) };
+    let tick = crate::kit::tick(goes, false, theme);
     let (of, id) = (question.to_owned(), session.id.clone());
     let line = row().w_full().h(sizes::HEIGHT).px(sizes::SPACE_2).gap(sizes::SPACE_2).items_center().radius(sizes::RADIUS_SM).hover_fill(c.tint_1).cursor(rune::Cursor::Pointer);
     let line = line.child(tick).child(text(name.to_owned()).font(sizes::SMALL).color(if goes { c.text } else { c.text_muted }).truncate().shrink().a11y_hidden());

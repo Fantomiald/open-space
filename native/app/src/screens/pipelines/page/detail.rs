@@ -1,6 +1,6 @@
 //! One pipeline: its head with the launch, its canvas, its settings and its runs, and what Claude is asked to change.
 
-use rune::{Cx, El, Key, KeyEvent, LiveRegion, ScrollSpec, TextEdit, TextStyle, Tx, col, el, row, text};
+use rune::{Cx, El, Key, KeyEvent, LiveRegion, ScrollSpec, TextEdit, Tx, col, el, row, text};
 use snowkite_core::help::format::home_relative;
 use snowkite_core::protocol::{AccountInfo, ClientMessage, PermissionMode, SpawnedPolicy, TeamInput};
 use snowkite_core::rules::js;
@@ -8,10 +8,11 @@ use snowkite_core::state::list::labels::mode_label;
 use snowkite_core::state::teams::triggers::folder_choices;
 use snowkite_core::words::t;
 
-use super::list::{SIDE, tabs};
+use super::list::tabs;
 use super::{Detail, MAX_NAME, MAX_NOTE, NEW, View, allowed, cancel, change, create, describe, duplicate, launch, open_launch, pick, runs};
 use crate::kit::autosave::Status;
-use crate::kit::{Button, Dialog, Field, Opt, Popover, Tone, frames, icon_button, over, select, shown};
+use crate::kit::frames::BESIDE;
+use crate::kit::{Button, Dialog, Field, Opt, Popover, Tone, chosen, frames, icon_button, over, select, sheet, shown};
 use crate::screens::menus::{FolderPickerProps, Item, MenuItems, folder_picker, menu_under};
 use crate::screens::mods::page::{self as mods, DescribeWords};
 use crate::screens::pipelines::graph;
@@ -49,11 +50,6 @@ pub(super) fn draw(app: &Snowkite, detail: &Detail, small: bool, cx: &mut Cx<Sno
         let alert = row().w_full().px(12.0).py(8.0).radius(sizes::RADIUS_MD).fill(c.error_soft).border(1.0, c.error).role("alert").live_region(LiveRegion::Assertive).child(why);
         row().key("pipe-alert").w_full().px(16.0).pt(8.0).pb(8.0).child(alert)
     });
-    let foot = (detail.id == NEW && manages).then(|| {
-        let quit = Button::new("pipe-cancel", t().teams.cancel).tone(Tone::Quiet).on_press(cancel).build(theme);
-        let make = Button::new("pipe-create", t().teams.create).tone(Tone::Primary).on_press(create).build(theme);
-        col().key("pipe-foot").w_full().child(frames::line(theme)).child(row().w_full().px(16.0).py(12.0).gap(8.0).justify_end().child(quit).child(make))
-    });
     let canvas = if detail.id == NEW { graph::NEW } else { &detail.id };
     let work = if small && detail.view != View::Flow {
         let shown = match detail.view {
@@ -64,25 +60,26 @@ pub(super) fn draw(app: &Snowkite, detail: &Detail, small: bool, cx: &mut Cx<Sno
     } else {
         // the editor lays the field over its canvas: it keeps its own tools out of the way
         let around = graph::Around { prompt: manages.then(|| describer(app, detail)), apart: !small, ..graph::Around::default() };
-        el().key("pipe-canvas").w_full().grow(1.0).min_h(0.0).fill(c.canvas).child(col().w_full().h_full().child(graph::editor_in(app, canvas, around, cx)))
+        el().key("pipe-canvas").w_full().grow(1.0).min_h(0.0).child(col().w_full().h_full().child(graph::editor_in(app, canvas, around, cx)))
     };
-    let sheet = frames::pane(app, "pipe-main")
+    let sheet = col()
         .grow(1.0)
         .min_w(0.0)
         .h_full()
+        .min_h(0.0)
         .child(head)
-        .children(small.then(|| row().key("pipe-views").w_full().px(8.0).pb(8.0).fill(c.head).child(views(detail, theme))))
-        .child(frames::line(theme))
+        .children(small.then(|| row().key("pipe-views").w_full().px(8.0).py(8.0).child(views(detail, theme))))
+        .children(small.then(|| frames::line(theme)))
         .children(alert)
-        .child(work)
-        .children(foot);
+        .child(work);
     // a step opened, or an agent to add, takes the place of the settings
     let panel = (!small).then(|| match graph::opened(app, canvas, &mut layer, cx) {
         Some(opened) => opened,
         None => panel(app, detail, manages, cx, &mut layer),
     });
-    let panel = panel.map(|inside| frames::pane(app, "pipe-panel").w(SIDE).h_full().child(inside));
-    over(row().key("pipe-detail").w_full().h_full().gap(sizes::GAP).child(sheet).children(panel), layer)
+    let panel = panel.map(|inside| frames::beside(inside, BESIDE, theme));
+    let inside = row().w_full().h_full().min_h(0.0).child(sheet).children(panel);
+    over(frames::page(app, "pipe-main").key("pipe-detail").child(inside), layer)
 }
 
 /// Beside the canvas: the settings, or the runs.
@@ -90,17 +87,19 @@ fn panel(app: &Snowkite, detail: &Detail, manages: bool, cx: &mut Cx<Snowkite>, 
     let theme = &app.look.theme;
     let words = &t().teams;
     let views = [("settings", words.pipes.views.settings, None), ("runs", words.pipes.views.runs, None)];
-    let views = (detail.id != NEW).then(|| {
-        let views = tabs("pipe-side", words.title, views, Some(usize::from(detail.runs)), true, theme, |app: &mut Snowkite, at, _| {
+    let head = frames::page_head("pipe-side-head", theme);
+    let head = if detail.id == NEW {
+        head.child(frames::page_title(words.settings, theme))
+    } else {
+        head.px(10.0).child(tabs("pipe-side", words.title, views, Some(usize::from(detail.runs)), true, theme, |app: &mut Snowkite, at, _| {
             if let Some(detail) = super::detail(app) {
                 detail.runs = at == 1;
             }
-        });
-        row().w_full().pt(8.0).px(8.0).pb(6.0).child(views)
-    });
+        }))
+    };
     let inside = if detail.runs && detail.id != NEW { Some(runs::draw(app, &detail.id, cx)) } else { manages.then(|| settings(app, detail, cx, layer)) };
-    let body = col().key("pipe-panel-body").w_full().grow(1.0).min_h(0.0).px(14.0).pt(12.0).pb(24.0).scroll(ScrollSpec::default()).children(inside);
-    col().key("pipe-panel").w_full().h_full().min_h(0.0).role("region").label(title(detail)).children(views).child(body)
+    let body = col().key("pipe-panel-body").w_full().grow(1.0).min_h(0.0).py(4.0).scroll(ScrollSpec::default()).children(inside);
+    col().key("pipe-panel").w_full().h_full().min_h(0.0).role("region").label(title(detail)).child(head).child(body)
 }
 
 fn head(app: &Snowkite, detail: &Detail, small: bool, layer: &mut Vec<El>) -> El {
@@ -111,11 +110,11 @@ fn head(app: &Snowkite, detail: &Detail, small: bool, layer: &mut Vec<El>) -> El
     let manages = there && allowed(app, "saveTeam");
     let meta = |said: &str, help: &str| text(said.to_owned()).font(sizes::BODY).color(c.text_muted).truncate().shrink().max_w(224.0).help(help.to_owned());
     let name = title(detail);
-    let heading = text(name.clone()).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD)).color(c.text).truncate().shrink().role("heading").label(name);
-    let mut head = row().key("pipe-head").w_full().h(48.0).pl(18.0).pr(8.0).gap(12.0).items_center().fill(c.head);
+    let heading = frames::page_title(&name, theme).shrink().label(name.clone());
+    let mut head = frames::page_head("pipe-head", theme).gap(12.0);
     if small {
         let back = |app: &mut Snowkite, tx: &mut Tx| pick(app, None, tx);
-        head = head.child(icon_button("pipe-back", t().settings.close, icons::chevron_left()).on_press(back).build(theme));
+        head = head.child(icon_button("pipe-back", t().settings.close, icons::back()).on_press(back).build(theme));
     }
     head = head.child(heading);
     if !small {
@@ -135,6 +134,10 @@ fn head(app: &Snowkite, detail: &Detail, small: bool, layer: &mut Vec<El>) -> El
     }
     if there && allowed(app, "launchTeam") {
         head = head.child(launcher(app, detail, layer));
+    }
+    if !there && allowed(app, "saveTeam") {
+        head = head.child(Button::new("pipe-cancel", words.cancel).on_press(cancel).build(theme));
+        head = head.child(Button::new("pipe-create", words.create).tone(Tone::Primary).on_press(create).build(theme));
     }
     head
 }
@@ -170,7 +173,7 @@ fn more_menu(app: &Snowkite) -> MenuItems {
         }
     };
     menu.item(Item::new(words.pipes.duplicate).key("duplicate").icon(icons::duplicate()).on_select(move |app: &mut Snowkite, tx| duplicate(app, &input, tx)))
-        .item(Item::new(words.remove).key("remove").icon(icons::remove()).danger(true).apart(false).on_select(remove))
+        .item(Item::new(words.remove).key("remove").icon(icons::remove()).danger(true).on_select(remove))
 }
 
 /// The button that launches, and what is asked first: a task, and the account of this launch.
@@ -252,24 +255,19 @@ fn describer(app: &Snowkite, detail: &Detail) -> El {
     mods::describe(app, "pipe-describe", words, app.state.teams.writer(&detail.id), &detail.describe, edit, describe)
 }
 
-/// A setting: its title, what it does, and its control under them, as wide as the panel.
+/// A setting, its control under it, as wide as the panel.
 fn setting(theme: &Theme, name: &str, hint: String, control: El) -> El {
-    let c = &theme.colors;
-    let hint = text(hint).font(sizes::CAPTION.lh(sizes::TEXT_2XS * 1.4)).color(c.text_muted).wrap().w_full();
-    let words = col().w_full().gap(2.0).child(text(name.to_owned()).font(sizes::LABEL).color(c.text).wrap().w_full()).child(hint);
-    col().w_full().px(2.0).py(12.0).gap(6.0).child(words).child(row().w_full().child(control))
+    sheet::Row::new(name, name).hint(&hint, theme).wide().control(control.w_full()).build(theme, false, false)
 }
 
 fn settings(app: &Snowkite, detail: &Detail, cx: &mut Cx<Snowkite>, layer: &mut Vec<El>) -> El {
     let theme = &app.look.theme;
-    let c = &theme.colors;
     let words = &t().teams;
     let id = &detail.id;
     let line = |key: &'static str, name: &str, hint: &str, edit: &rune::TextEdit, max: usize, part: fn(&mut Detail) -> &mut rune::TextEdit, put: fn(&mut TeamInput, String)| {
         let id = id.clone();
         let field = Field::new(key, name, edit)
             .placeholder(hint)
-            .tall()
             .on_edit(move |app: &mut Snowkite| super::detail(app).map(part).expect("the field of the pipeline shown"))
             .on_change(move |app: &mut Snowkite, tx: &mut Tx| {
                 let Some(edit) = super::detail(app).map(part) else { return };
@@ -287,7 +285,7 @@ fn settings(app: &Snowkite, detail: &Detail, cx: &mut Cx<Snowkite>, layer: &mut 
 
     let mode = detail.draft.permission_mode.as_str().to_owned();
     let modes = MODES.iter().map(|mode| Opt::new(mode.as_str(), mode_label(mode.clone(), true))).collect();
-    let mode = select("pipe-mode", words.mode, modes, Some(&mode), detail.mode_open).tall().list_width(236.0);
+    let mode = select("pipe-mode", words.mode, modes, Some(&mode), detail.mode_open).list_width(272.0);
     let mode = mode.on_open(|app: &mut Snowkite, open, _| {
         if let Some(detail) = super::detail(app) {
             detail.mode_open = open;
@@ -316,9 +314,7 @@ fn settings(app: &Snowkite, detail: &Detail, cx: &mut Cx<Snowkite>, layer: &mut 
         account.map(|account| setting(theme, words.account, words.account_hint.to_owned(), account)),
         Some(setting(theme, policies.title, hint, spawns)),
     ];
-    let heading = text(words.settings).font(TextStyle::new(sizes::TEXT_2XS, sizes::MEDIUM)).color(c.text_secondary).pl(4.0).pb(6.0);
-    let group = col().key("pipe-settings").w_full().role("region").label(words.settings).child(heading).child(frames::line(theme));
-    group.children(rows.into_iter().flatten().flat_map(|row| [row, frames::line(theme)]))
+    sheet::between(rows.into_iter().flatten(), theme).key("pipe-settings").role("region").label(words.settings)
 }
 
 fn folder_edit(app: &mut Snowkite) -> &mut rune::TextEdit {
@@ -335,11 +331,8 @@ fn folder(app: &Snowkite, detail: &Detail, cx: &mut Cx<Snowkite>) -> El {
         let value = super::draft(app, &of).map(|draft| draft.cwd.clone()).unwrap_or_default();
         FolderPickerProps { directories, value, placeholder: home_relative(home.roots.first().map_or("", String::as_str)), field: true }
     };
-    let chosen = move |app: &mut Snowkite, cwd: &str, tx: &mut Tx| set(app, &id, Some("pipe-folder"), tx, |draft| draft.cwd = cwd.to_owned());
-    // the shared field has no edge
-    let c = &app.look.theme.colors;
-    let field = folder_picker(app, "pipe-folder", &detail.folder, props, folder_edit, chosen, cx);
-    row().w_full().radius(sizes::RADIUS_MD).fill(c.field).border(1.0, c.line).padding(1.0).child(field)
+    let put = move |app: &mut Snowkite, cwd: &str, tx: &mut Tx| set(app, &id, Some("pipe-folder"), tx, |draft| draft.cwd = cwd.to_owned());
+    folder_picker(app, "pipe-folder", &detail.folder, props, folder_edit, put, cx)
 }
 
 /// How a pipeline names an account: the one of this computer has no id of its own.
@@ -377,14 +370,15 @@ fn account_menu(app: &Snowkite, key: &str, picked: &str, heading: &'static str, 
     let shown = current.map_or(inherit, account_name).to_owned();
     // one that is gone is no choice: the default is what applies
     let picked = current.map(|account| kept(account).to_owned()).unwrap_or_default();
-    let button = Button::new("account", shown.clone()).icon(icons::its_me()).after(icons::sized(icons::chevron_down(), sizes::ICON_XS)).build(&app.look.theme);
+    let theme = &app.look.theme;
+    let icon = icons::sized(icons::its_me(), sizes::ICON_SM).color(theme.colors.text_muted);
+    let button = chosen(&shown, Some(icon), theme).role("button").focusable(true).press_on_return();
     let items = move |app: &Snowkite| {
         let words = &t().common.accounts;
-        let tick = |on: bool| if on { icons::check() } else { el() };
         let row = |id: &str, name: &str| {
             let (id, choose, on) = (id.to_owned(), choose.clone(), id == picked);
             let key = if id.is_empty() { "account-default".to_owned() } else { format!("account-{id}") };
-            Item::new(name).key(key).icon(tick(on)).radio(on).on_select(move |app: &mut Snowkite, tx| choose(app, &id, tx))
+            Item::new(name).key(key).radio(on).on_select(move |app: &mut Snowkite, tx| choose(app, &id, tx))
         };
         let chosen = app.state.store.preferences().and_then(|preferences| preferences.default_account.clone()).unwrap_or_default();
         let mut accounts: Vec<&AccountInfo> = app.state.accounts.accounts().iter().collect();

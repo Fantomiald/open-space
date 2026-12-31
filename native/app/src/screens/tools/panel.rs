@@ -5,23 +5,23 @@ use rune_kit::headless;
 use snowkite_core::protocol::{AccountInfo, ClientMessage, LoginStep, Preferences, ToolKind, ToolProblem, ToolServer, ToolStatus};
 use snowkite_core::rules::js;
 use snowkite_core::rules::tools::{CatalogTool, agent_runner, hidden_on, hide_server};
+use snowkite_core::state::accounts::setup::install_gh;
 use snowkite_core::state::desk::NewSessionDraft;
 use snowkite_core::state::tools::{GithubProblem, ShownTool, in_language, is_github};
 
 use super::connections::{again, connections, copies, note, trouble};
 use super::read::{Page, Runner, account_badge, account_name, preferences};
-use super::view::{among, stated, tool_state, waiting};
+use super::view::{among, stated, tool_state};
 use super::{close_panel, install, keep, logo, sign_in, tell, turn_github, words};
 use crate::desktop::files::open_link;
-use crate::icons::tools::Tile;
-use crate::kit::shown::copyable;
+use crate::icons::tools::{Tile, tool_logo};
+use crate::kit::shown::{copyable, waiting};
 use crate::kit::{Button, Tone, frames, icon_button, ring, switch};
 use crate::screens::shared::sure::{self, Ask};
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
 const GITHUB_CLI: &str = "https://cli.github.com";
-const GITHUB_INSTALL: &str = if cfg!(windows) { "winget install --id GitHub.cli" } else { "brew install gh" };
 const GITHUB_SIGN_IN: &str = "gh auth login";
 
 /// A button as wide as the panel.
@@ -35,9 +35,7 @@ pub fn starts(held: impl IntoIterator<Item = El>) -> El {
 }
 
 pub fn section(key: &str, title: &str, held: impl IntoIterator<Item = El>, theme: &Theme) -> El {
-    let c = &theme.colors;
-    let title = text(title.to_owned()).font(sizes::STRONG).color(c.text).role("heading");
-    col().key(key.to_owned()).w_full().gap(16.0).child(frames::line(theme)).child(col().w_full().gap(10.0).child(title).children(held))
+    frames::beside_group(Some(title), None, held, theme).key(key.to_owned())
 }
 
 /// The panel of the tool that is open; none when there is none, or before its server is heard of.
@@ -49,28 +47,29 @@ pub fn panel(page: &Page, layer: &mut Vec<El>) -> Option<El> {
             return None;
         }
         let name = opened.strip_prefix("server:").unwrap_or(opened);
-        return Some(framed(name, head(among(None), None, None, theme), [row().child(waiting(words().tools.states.installing, theme))]));
+        let mark = tool_logo(None, false, Tile::Small, theme);
+        let first = frames::beside_group(None, None, [row().child(waiting(words().tools.states.installing, theme))], theme);
+        return Some(framed(name, head(name, mark, None, None, theme), [first]));
     };
     let name = shown.name().to_owned();
     let is_forge = is_github(shown.tool);
     let is_in = shown.server.is_some() || shown.connected.is_some() || (is_forge && page.github.problem != Some(GithubProblem::Off));
     let remove = is_in.then(|| remove(page, is_forge, shown.server_name()));
-    let head = head(among(shown.tool), shown.tool.map(|tool| (tool.site, (words().panel.site)(&name))), remove, theme);
+    let head = head(&name, page.logo(&shown, Tile::Small), shown.tool.map(|tool| (tool.site, (words().panel.site)(&name))), remove, theme);
     Some(framed(&name, head, body(page, &shown, &name, is_in, layer)))
 }
 
 fn framed(name: &str, head: El, body: impl IntoIterator<Item = El>) -> El {
-    let body = col().key("tool-panel-body").w_full().grow(1.0).min_h(0.0).px(16.0).py(20.0).gap(16.0).scroll(ScrollSpec::default()).children(body);
+    let body = col().key("tool-panel-body").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).children(body);
     col().key("tool-panel").w_full().h_full().min_h(0.0).role("complementary").label(name.to_owned()).child(head).child(body)
 }
 
-fn head(crumb: &str, site: Option<(&'static str, String)>, remove: Option<El>, theme: &Theme) -> El {
-    let c = &theme.colors;
-    let crumb = text(crumb.to_owned()).font(sizes::SMALL).color(c.text_muted).truncate().grow(1.0).min_w(0.0);
+fn head(name: &str, mark: El, site: Option<(&'static str, String)>, remove: Option<El>, theme: &Theme) -> El {
+    let title = frames::page_title(name, theme).grow(1.0).min_w(0.0);
     let site = site.map(|(address, name)| icon_button("panel-site", name, icons::external_link()).on_press(goes(address)).build(theme).role("link"));
     let close = icon_button("panel-close", words().close, icons::close()).on_press(|app: &mut Snowkite, _: &mut Tx| close_panel(app)).build(theme);
-    let line = row().w_full().h(48.0).pl(16.0).pr(10.0).gap(2.0).items_center().fill(c.head);
-    col().w_full().shrink_by(0.0).child(line.child(crumb).children(remove).children(site).child(close)).child(frames::line(theme))
+    let ends = row().gap(2.0).items_center().children(remove).children(site).child(close);
+    frames::page_head("tool-panel-head", theme).child(mark).child(title).child(ends)
 }
 
 fn goes(address: &'static str) -> impl Fn(&mut Snowkite, &mut Tx) + 'static {
@@ -111,10 +110,12 @@ fn body(page: &Page, one: &ShownTool, name: &str, is_in: bool, layer: &mut Vec<E
         (_, Some(tool)) if !is_in => stated(in_language(&tool.line), None, theme),
         _ => row().child(tool_state(page.summary(one), theme)),
     };
-    let title = text(name.to_owned()).font(sizes::HEADING.lh(sizes::TEXT_LG * 1.25)).color(c.text).truncate().w_full().role("heading");
-    let (logo, unreadable) = if page.known(one).is_some() { (page.logo(one, Tile::Large), None) } else { logo::own_logo(page, one) };
-    let who = row().w_full().gap(12.0).items_center().child(logo).child(col().grow(1.0).min_w(0.0).gap(4.0).child(title).child(line));
+    let kind = text(among(one.tool)).font(sizes::SMALL).color(c.text_muted).truncate().w_full();
+    // the one of a server of the user's own is theirs to choose
+    let (logo, unreadable) = if page.known(one).is_some() { (None, None) } else { Some(logo::own_logo(page, one)).map_or((None, None), |(logo, why)| (Some(logo), why)) };
+    let who = row().w_full().gap(12.0).items_center().children(logo).child(col().grow(1.0).min_w(0.0).gap(2.0).child(line).child(kind));
     let mut all = vec![col().key("panel-who").w_full().gap(12.0).child(who).children(unreadable)];
+    let mut groups = vec![];
     if let Some(tool) = one.tool {
         all.push(text(in_language(&tool.about)).key("panel-about").font(sizes::BODY.lh(sizes::TEXT_SM * 1.5)).color(c.text_secondary).wrap().w_full());
     }
@@ -125,17 +126,21 @@ fn body(page: &Page, one: &ShownTool, name: &str, is_in: bool, layer: &mut Vec<E
         all.extend(github(page));
     }
     if let Some(tool) = one.connected {
-        all.extend(connections(page, tool, name, layer));
+        // what there is to do first is said with the rest, the lists are groups of their own
+        let (first, lists) = connections(page, tool, name, layer);
+        all.extend(first);
+        groups.extend(lists);
     }
     if let Some(server) = one.server {
         if let Some(tool) = one.tool.filter(|tool| !tool.claude_only) {
             let everyone = Button::new("panel-everyone", said.everyone).tone(Tone::Primary).on_press(move |app: &mut Snowkite, tx: &mut Tx| install(app, tool, tx));
             all.push(starts([full(everyone, theme), note(None, &(said.claude_has_it)(name), theme)]).key("panel-for-all"));
         }
-        all.extend(server_of_claude(page, server, name));
+        // a single account is what the panel is about, several are a list
+        (if page.accounts.len() < 2 { &mut all } else { &mut groups }).extend(server_of_claude(page, server, name));
     }
     if let Some(tool) = one.tool {
-        all.push(asks(page, one, tool));
+        groups.push(asks(page, one, tool));
     }
     if one.server.is_some() {
         match one.tool {
@@ -144,7 +149,7 @@ fn body(page: &Page, one: &ShownTool, name: &str, is_in: bool, layer: &mut Vec<E
             Some(_) => {}
         }
     }
-    all
+    [frames::beside_group(None, None, all, theme)].into_iter().chain(groups).collect()
 }
 
 /// A tool of the catalogue that is not there yet.
@@ -174,7 +179,7 @@ fn github(page: &Page) -> Option<El> {
         Some(GithubProblem::SignedOut) => false,
         Some(_) => return None,
     };
-    let command = if missing { GITHUB_INSTALL } else { GITHUB_SIGN_IN };
+    let command = if missing { install_gh() } else { GITHUB_SIGN_IN };
     let step = text(if missing { said.install } else { said.sign_in }).font(sizes::SMALL.lh(sizes::TEXT_XS * 1.5)).color(c.text_muted).wrap().w_full();
     let other = missing.then(|| {
         let body = row().key("panel-other").gap(4.0).items_center().radius(sizes::RADIUS_XS).cursor(Cursor::Pointer);
@@ -277,7 +282,7 @@ fn server_sign_in(page: &Page, server: &ToolServer, account: &str, row: Option<(
         if row.is_some() {
             return vec![cancel.build(theme)];
         }
-        return vec![full(Button::new(key("connect"), said.waiting).tone(Tone::Primary).busy(true), theme), full(cancel.tone(Tone::Quiet), theme)];
+        return vec![full(Button::new(key("connect"), said.waiting).tone(Tone::Primary).busy(true), theme), full(cancel, theme)];
     }
     // in the list, it is said under it
     let why = on.problem.as_ref().filter(|_| row.is_none()).map(|why| trouble(problem(why), theme));

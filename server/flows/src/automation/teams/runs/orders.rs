@@ -7,6 +7,7 @@ use shared::lists::js;
 use shared::lists::tags::{renamed_tags, renamed_tags_by_hand, stored_tags, tags_by_hand};
 use shared::types::{GeneratedPicture, Manual, MemberStep, Num, PostKind, PostPage, ResultInfo, SentFile, SessionState, TagsByHand, TeamMember, TeamPost, TeamRunMember, Verdict};
 
+use super::recruits::{judged_by, worn_out};
 use super::stored::{alive, blocked_of, run_key};
 use super::words::{agents_of, defused, member_mut, note};
 use crate::automation::teams::{Run, TeamPlan, Teams};
@@ -26,16 +27,20 @@ pub enum SendBackError {
     Own,
     NotDone,
     TooMany,
+    /// by the one that judges it, whose verdict does it
+    ByVerdict,
 }
 
 /// Why a verdict is refused.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VerdictError {
     NotInTeam,
     Ended,
     Lead,
     /// a KO once the part is done, which would route nothing
     Done,
+    /// a KO that names none of the recruits it judges, whose names these are
+    Unnamed(Vec<String>),
 }
 
 pub(crate) fn working(state: Option<SessionState>) -> bool {
@@ -117,6 +122,10 @@ impl Teams {
         }
         if !MEMBER_ENDS.contains(&member.step) {
             return Err(SendBackError::NotDone);
+        }
+        let judging = |from: &str| member_of(&run, from).is_some_and(|from| from.step == MemberStep::Started);
+        if from.is_some_and(|from| judging(from) && judged_by(&plan, from).contains(&member_id.to_owned())) {
+            return Err(SendBackError::ByVerdict);
         }
         if !can_send_back(&member) {
             return Err(SendBackError::TooMany);
@@ -208,6 +217,7 @@ impl Teams {
             let mut held = run.borrow_mut();
             let Some(member) = member_mut(&mut held, member_id) else { return };
             (member.verdict, member.reason, member.takes_back) = (None, None, None);
+            (member.redo, member.skipped) = (None, None);
         }
         // behind the user's go, each run of a script asks for it again: advance then says it waits
         if let Some(own) = plan.crew.members.iter().find(|own| own.id == member_id && own.script.is_some() && waits_for_user(own)) {
@@ -334,6 +344,7 @@ impl Teams {
         let undone = {
             let mut held = run.borrow_mut();
             held.chatter = Some(Num(0.0));
+            held.members.iter_mut().filter(|member| worn_out(member)).for_each(|member| member.kos = None);
             drop_last(&mut held.feed, &PostKind::Halted)
         };
         if !undone {
@@ -381,10 +392,18 @@ impl Teams {
     /// An agent's verdict on its part. A KO comes before the part is done: once done, those after it may have started, and
     /// the KO would route nothing; an OK after a KO frees those it held.
     pub async fn verdict(self: &Rc<Self>, session_id: &str, ok: bool, reason: &str) -> Result<(), VerdictError> {
+        self.verdict_on(session_id, ok, reason, &[]).await
+    }
+
+    /// [`verdict`](Self::verdict) of one that judges recruits: its KO names those who start again, in `agents` or with an
+    /// "@" in its reason.
+    pub async fn verdict_on(self: &Rc<Self>, session_id: &str, ok: bool, reason: &str, agents: &[String]) -> Result<(), VerdictError> {
         let (run, id) = self.run_of(session_id).ok_or(VerdictError::NotInTeam)?;
         if run.borrow().ended == Some(true) {
             return Err(VerdictError::Ended);
         }
+        let done = member_of(&run, &id).is_some_and(|member| member.step == MemberStep::Done);
+        let redo = if ok || done { Vec::new() } else { self.named_recruits(&run, &id, reason, agents)? };
         let cleared = {
             let mut held = run.borrow_mut();
             let member = member_mut(&mut held, &id).ok_or(VerdictError::Lead)?;
@@ -395,6 +414,7 @@ impl Teams {
             let cleared = ok && done && member.verdict == Some(Verdict::Ko);
             member.verdict = Some(if ok { Verdict::Ok } else { Verdict::Ko });
             member.reason = optional(js::head(&defused(text::trim(reason)), MAX_VERDICT));
+            member.redo = Some(redo).filter(|redo| !redo.is_empty());
             cleared
         };
         if cleared {

@@ -27,7 +27,10 @@ impl Bench {
     fn new(width: f32) -> Self {
         let (outbox, up, sent) = Outbox::kept();
         let (_, none) = unbounded();
-        let rt = app(Snowkite::new(outbox, none, None, None)).headless_runtime((width, 700.), Env { system_dark: true, scale: 1.0 });
+        let mut app = app(Snowkite::new(outbox, none, None, None));
+        // the system's buttons where the main window puts them
+        app.chrome.traffic_lights = Some((16.0, 7.0));
+        let rt = app.headless_runtime((width, 700.), Env { system_dark: true, scale: 1.0 });
         let mut bench = Self { rt, _up: up, sent };
         bench.draw();
         bench
@@ -314,7 +317,7 @@ fn the_button_at_the_top_hides_the_list_and_shows_it_again() {
     let words = &t().session.list;
     let sessions = bench.rect("conversation");
     let [x, y, w, h] = bench.rect("list-hide");
-    assert_eq!([x, y, w, h], [80.0, 2.0, 28.0, 24.0], "after the buttons of the system");
+    assert_eq!([x, y, w, h], [88.0, 2.0, 28.0, 24.0], "after the buttons of the system");
     assert!(bench.says(words.hide_list) && bench.focusable("list-hide"));
     bench.click("list-hide");
     assert!(!bench.there("list-nav") && bench.says(words.show_list) && !bench.says(words.hide_list));
@@ -327,6 +330,21 @@ fn the_button_at_the_top_hides_the_list_and_shows_it_again() {
     bench.key(Key::Enter);
     assert!(bench.there("list-nav"));
     assert_eq!(bench.rect("conversation"), sessions);
+}
+
+#[test]
+fn zoomed_the_button_stays_clear_of_the_buttons_of_the_system() {
+    let mut bench = Bench::started(1440.0);
+    for steps in [-1, -3, -5, 3] {
+        bench.rt.update(|app, _| {
+            app.look.zoom_reset();
+            app.look.zoom_by(steps);
+        });
+        bench.draw();
+        // in the view's points: times the zoom on screen, where the system's buttons stay as they are
+        let x = bench.rect("list-hide")[0] * bench.rt.state.look.zoom();
+        assert!(x > 76.0, "zoom {steps}: at {x} on screen");
+    }
 }
 
 #[test]
@@ -647,4 +665,22 @@ fn what_is_pressed_shows_a_hand() {
         look(&format!("settings {section:?}"), &|desk| desk.open_settings(true, Some(section), None));
     }
     assert!(bare.is_empty(), "{}", bare.join("\n"));
+}
+
+#[test]
+fn what_opens_over_a_page_is_over_the_strip_at_the_bottom() {
+    let mut bench = Bench::new(1440.0);
+    bench.rt.set_viewport((1440.0, 900.0), 1.0);
+    bench.hears(&hello(json!({ "preferences": { "aquarium": true, "bannerPlace": "bottom" } })));
+    bench.act(|desk| desk.open_settings(true, Some(SettingsSection::Office), None));
+    bench.click("style-colors");
+    // just enough room for the picker to open under its button, down over the strip
+    let button = bench.rect("color-bg");
+    bench.rt.set_viewport((1440.0, (button[1] + button[3] + 270.0).round()), 1.0);
+    bench.draw();
+    bench.click("color-bg");
+    let (picker, strip) = (bench.rect("color-bg-picker-content"), bench.rect("aquarium"));
+    assert!(picker[1] + picker[3] > strip[1], "the picker does not reach the strip");
+    let drawn = |bench: &Bench, rect: [f32; 4]| bench.rt.instances().iter().rposition(|one| one.rect == rect).expect("drawn");
+    assert!(drawn(&bench, picker) > drawn(&bench, strip), "the strip is drawn over the picker");
 }

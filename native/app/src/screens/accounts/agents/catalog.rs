@@ -8,7 +8,9 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use rune::{Cursor, Cx, El, Shadow, TextEdit, TextStyle, Tx, col, row, text};
+#[cfg(test)]
+use rune::Cx;
+use rune::{Cursor, El, Shadow, TextEdit, TextStyle, Tx, col, row, text};
 use rune_kit::headless;
 use snowkite_core::protocol::{ClientMessage, WorkerSignIn};
 use snowkite_core::rules::custom_command::{MAX_CUSTOM_COMMAND, parse_custom_command};
@@ -16,13 +18,14 @@ use snowkite_core::rules::js;
 use snowkite_core::state::accounts::agents::{agent_default, agent_name};
 use snowkite_core::state::accounts::catalog::{AgentOffer, OfferState, agent_offers, catalog_agent, few_offers, offer_state, own_agent_id, with_agent};
 use snowkite_core::state::accounts::setup::{install_command, sign_in_line};
-use snowkite_core::words::t;
+use snowkite_core::words::{server_on_windows, t};
 
-use super::{actions, command_error, hold, make_default, muted, node_text, preferences, set, stack, status, tag, tell};
+use super::{command_error, hold, make_default, muted, node_text, preferences, set, stack, status, tag, tell};
 use crate::desktop::files::open_link;
 use crate::icons::marks::agent_logo;
 #[cfg(test)]
 use crate::kit::Dialog;
+use crate::kit::sheet::{self, labelled, way_mark};
 use crate::kit::shown::{copy_button, copyable};
 use crate::kit::{Button, Field, Tone, equal_cells, ring};
 use crate::screens::menus::Action;
@@ -107,17 +110,17 @@ pub(super) fn poll(app: &mut Snowkite, tx: &mut Tx) -> bool {
 
 #[cfg(test)]
 pub(super) fn dialog(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
-    let body = app.agents.offers.open.then(|| catalog(app, cx))?;
-    Some(Dialog::new("agent-offers", t().common.accounts.agents.others).child(body).on_close(close).build(&app.look.theme, cx.window_size()))
+    let (body, actions) = app.agents.offers.open.then(|| catalog(app))?;
+    Some(Dialog::new("agent-offers", t().common.accounts.agents.others).child(body).actions(actions).on_close(close).build(&app.look.theme, cx.window_size()))
 }
 
-/// The catalogue: the search and the grid, then the page of the agent picked.
-pub fn catalog(app: &Snowkite, _: &mut Cx<Snowkite>) -> El {
-    step(app).unwrap_or_else(|| stack(16.0).child(search(app)).child(grid(app)))
+/// The catalogue, and the buttons of its window: the search and the grid, then the page of the agent picked.
+pub fn catalog(app: &Snowkite) -> (El, Vec<El>) {
+    step(app).unwrap_or_else(|| (stack(16.0).child(search(app)).child(grid(app)), vec![]))
 }
 
 /// What replaces the grid: the page of an agent, or the form for a command. None while the grid is shown.
-pub fn step(app: &Snowkite) -> Option<El> {
+pub fn step(app: &Snowkite) -> Option<(El, Vec<El>)> {
     match &app.agents.offers.step {
         Step::Grid => None,
         Step::Agent(cli) => Some(offer(app, cli)),
@@ -128,7 +131,7 @@ pub fn step(app: &Snowkite) -> Option<El> {
 /// What is typed in the search, for a dialog that offers something else before it.
 pub fn search(app: &Snowkite) -> El {
     let label = t().common.accounts.agents.search;
-    let field = Field::new("agent-search", label, &app.agents.offers.query).placeholder(label).icon(icons::search()).tall();
+    let field = Field::new("agent-search", label, &app.agents.offers.query).placeholder(label).search();
     field.on_edit(|app: &mut Snowkite| &mut app.agents.offers.query).build(&app.look.theme)
 }
 
@@ -193,7 +196,7 @@ pub(super) fn copied(app: &Snowkite, slot: usize, title: &str, line: &str) -> El
 }
 
 /// One agent of the grid: how to install it, the button that adds it, or how it stands once it is in the list.
-fn offer(app: &Snowkite, cli: &str) -> El {
+fn offer(app: &Snowkite, cli: &str) -> (El, Vec<El>) {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().common.accounts.agents;
@@ -204,7 +207,7 @@ fn offer(app: &Snowkite, cli: &str) -> El {
     let state = offer_state(cli, known, statuses, app.agents.found.as_deref().unwrap_or_default());
     let status = statuses.get(cli);
     let needs_node = app.state.store.home(None).lacks_node(cli);
-    let install = install_command(cli, cfg!(windows));
+    let install = install_command(cli, server_on_windows());
     let sign_in = sign_in_line(cli);
     let said = match (state, status) {
         (OfferState::Missing, _) => words.missing_text,
@@ -215,9 +218,8 @@ fn offer(app: &Snowkite, cli: &str) -> El {
     };
     let why = needs_node.then(|| (words.needs_node)(&name));
 
-    let edge = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: c.tint_2, inset: true };
-    let logo = row().size(44.0, 44.0).center().radius(sizes::RADIUS_MD).fill(c.node).box_shadow(edge).child(agent_logo(cli, 22.0).color(c.text));
-    let title = text(name.clone()).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD).lh(21.0)).color(c.text).truncate();
+    let logo = way_mark(agent_logo(cli, sizes::ICON_LG).color(c.text), theme);
+    let title = text(name.clone()).font(sizes::STRONG).color(c.text).truncate();
     let head = row().w_full().gap(12.0).items_center().child(logo).child(col().grow(1.0).flex_basis(0.0).min_w(0.0).gap(2.0).child(title).child(node_text(
         why.as_deref().unwrap_or(said),
         NOTE,
@@ -266,7 +268,7 @@ fn offer(app: &Snowkite, cli: &str) -> El {
         }
         buttons.push(Button::new("offer-done", words.done).tone(Tone::Primary).on_press(done).build(theme));
     }
-    body.child(actions(buttons))
+    (body, buttons)
 }
 
 fn back(theme: &Theme) -> El {
@@ -274,7 +276,7 @@ fn back(theme: &Theme) -> El {
         go(app, Step::Grid);
         tx.focus_when_shown("agent-search", false);
     };
-    Button::new("offer-back", t().common.accounts.back).tone(Tone::Quiet).on_press(press).build(theme)
+    sheet::back("offer-back", t().common.accounts.back, press, theme)
 }
 
 /// The button that looks for the agents again, held until the server answers.
@@ -313,33 +315,26 @@ fn add_own(app: &mut Snowkite, tx: &mut Tx) {
 }
 
 /// A command of the user's own.
-fn own(app: &Snowkite) -> El {
+fn own(app: &Snowkite) -> (El, Vec<El>) {
     let theme = &app.look.theme;
     let words = &t().common.accounts.agents;
     let offers = &app.agents.offers;
     let parsed = parse_custom_command(&offers.command.text);
     let error = parsed.as_ref().err().filter(|_| !js::trim(&offers.command.text).is_empty()).map(|error| command_error(*error));
-    let label = |words: &str| text(words.to_owned()).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(19.5)).color(theme.colors.text).a11y_hidden();
     let name = Field::new("own-name", words.name, &offers.name)
         .placeholder(words.name_placeholder)
-        .tall()
         .on_edit(|app: &mut Snowkite| &mut app.agents.offers.name)
         .on_change(|app: &mut Snowkite, _| hold(&mut app.agents.offers.name, MAX_NAME))
         .on_submit(add_own);
     let command = Field::new("own-command", words.command, &offers.command)
         .placeholder(words.command_placeholder)
         .code()
-        .tall()
         .on_edit(|app: &mut Snowkite| &mut app.agents.offers.command)
         .on_change(|app: &mut Snowkite, _| hold(&mut app.agents.offers.command, MAX_CUSTOM_COMMAND))
         .on_submit(add_own);
     let note = muted(error.unwrap_or(words.command_hint), NOTE, theme).key("own-note");
     let note = if error.is_some() { note.role("alert") } else { note };
     let add = Button::new("own-add", words.add).tone(Tone::Primary).disabled(parsed.is_err()).on_press(add_own).build(theme);
-    stack(16.0)
-        .child(muted(words.own_text, NOTE, theme))
-        .child(stack(4.0).child(label(words.name)).child(name.build(theme)))
-        .child(stack(4.0).child(label(words.command)).child(command.build(theme)))
-        .child(note)
-        .child(actions(vec![back(theme), add]))
+    let command = labelled(words.command, command.build(theme), None, theme).child(note);
+    (stack(16.0).child(muted(words.own_text, NOTE, theme)).child(labelled(words.name, name.build(theme), None, theme)).child(command), vec![back(theme), add])
 }

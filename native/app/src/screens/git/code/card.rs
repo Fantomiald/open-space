@@ -6,7 +6,7 @@ use snowkite_core::state::thread::diff::LineComment;
 use snowkite_core::words::t;
 
 use super::comments::{cancel, editing, keep, open_field, remove, send_all, typed};
-use crate::kit::{Button, Field, Tone, icon_button};
+use crate::kit::{Button, Field, icon_button};
 use crate::theme::sizes;
 use crate::{Snowkite, icons};
 
@@ -43,7 +43,7 @@ pub(super) fn card(app: &Snowkite, id: &str, target: &LineComment) -> El {
     if editing(app, id).is_some_and(|editing| editing.key() == key) {
         let field = Field::new(FIELD, words.field, &app.git_code.field).placeholder(words.placeholder).rows(2, 8);
         let field = field.on_edit(|app: &mut Snowkite| &mut app.git_code.field).on_change(typed).on_key(field_key).build(theme);
-        let gives_up = Button::new("code-cancel", words.cancel).tone(Tone::Quiet).small().on_press(cancel).build(theme);
+        let gives_up = Button::new("code-cancel", words.cancel).small().on_press(cancel).build(theme);
         let keeps = Button::new("code-keep", words.save).small().on_press(keep).build(theme);
         return card.child(head).child(field).child(row().w_full().justify_end().gap(8.0).child(gives_up).child(keeps));
     }

@@ -194,11 +194,12 @@ impl Sessions {
             return;
         }
         self.searches.borrow_mut().remove(&page.id);
-        let answer = match found {
-            Ok(conversations) => OwnMessage::Conversations { cwd, query: query.filter(|query| !query.is_empty()), everywhere, conversations },
-            Err(text) => OwnMessage::Toast { kind: ToastKind::Error, text, r#ref: None, back: None },
-        };
-        self.hub.send(page, answer);
+        // the list comes even when it cannot be read: who asked waits for it
+        let conversations = found.unwrap_or_else(|text| {
+            self.hub.send(page, OwnMessage::Toast { kind: ToastKind::Error, text, r#ref: None, back: None });
+            Vec::new()
+        });
+        self.hub.send(page, OwnMessage::Conversations { cwd, query: query.filter(|query| !query.is_empty()), everywhere, conversations });
     }
 }
 
@@ -299,6 +300,16 @@ impl Area for Sessions {
             M::Tune { session_id, change } => manager.tune(&session_id, change).await?,
             M::Rename { session_id, name } => manager.rename(&session_id, &name)?,
             M::Tags { session_id, tags } => manager.set_tags(&session_id, &tags, true)?,
+            M::Memory { project } => reply(manager.memory(project.as_deref())),
+            M::MemoryNote { project, name } => reply(manager.memory_note(&project, &name).unwrap_or_else(|| manager.memory(Some(&project)))),
+            M::SaveMemoryNote { project, name, text } => {
+                manager.correct_memory(&project, &name, &text)?;
+                reply(manager.memory(Some(&project)));
+            }
+            M::DeleteMemoryNote { project, name } => {
+                manager.delete_memory(&project, &name)?;
+                reply(manager.memory(Some(&project)));
+            }
             M::Seen { session_id, seq } => manager.mark_seen(&session_id, seq.0),
             M::DismissPending { session_id, id } => manager.dismiss_pending(&session_id, &id)?,
             M::DismissSuggestedTag { session_id } => manager.dismiss_suggested_tag(&session_id)?,
@@ -783,6 +794,10 @@ impl ManagerDeps for Deps {
         self.app()?.mcp.secret_store()
     }
 
+    fn share_memory(&self) -> bool {
+        self.hub.settings.borrow().preferences.share_memory == Some(true)
+    }
+
     fn secret_env(&self, session_id: &str) -> Environment {
         self.app().map(|app| app.mcp.secret_env(session_id)).unwrap_or_default()
     }
@@ -798,6 +813,7 @@ mod tests {
     use super::NotShown;
     use crate::app::areas::terminal::tests::on_a_session;
     use crate::claude::stream::result_card::{ResultRefusal, read_result};
+    use crate::web::security::Principal;
 
     fn ran(app: &crate::app::App, id: &str, command: &str) {
         let session = app.sessions.manager.session("kept").unwrap();
@@ -829,6 +845,19 @@ mod tests {
             // a new turn takes a new subject
             app.sessions.manager.session("kept").unwrap().on_event(serde_json::from_value(json!({ "k": "start", "who": "chef", "text": "go" })).unwrap());
             assert_eq!(show(&app, card("Screen", "npm test")).await, Ok(vec![CheckStatus::Passed]));
+        })
+        .await;
+    }
+
+    /// the page and the window wait for the list, so an error alone would leave them waiting
+    #[tokio::test]
+    async fn conversations_that_cannot_be_read_still_answer_with_a_list() {
+        on_a_session(|app, _| async move {
+            let (page, mut screen) = crate::app::tests::page(&app, Principal::Master, false).await;
+            app.sessions.conversations("/not/there".to_owned(), None, false, &page).await;
+            assert_eq!(screen.next().await["t"], "toast");
+            let list = screen.next().await;
+            assert_eq!((&list["t"], &list["cwd"], &list["conversations"]), (&json!("conversations"), &json!("/not/there"), &json!([])));
         })
         .await;
     }

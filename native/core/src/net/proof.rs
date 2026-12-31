@@ -8,19 +8,22 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64URL;
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
-use shared::accounts::proof::{LONGEST_PROOF_ANSWER, proof_message, proof_of_answer, proof_request};
+use shared::accounts::proof::{LONGEST_PROOF_ANSWER, client_of_answer, proof_message, proof_of_answer, proof_request};
 use ureq::config::Config;
 use ureq::unversioned::resolver::DefaultResolver;
 use ureq::unversioned::transport::{Buffers, ConnectionDetails, Connector, LazyBuffers, NextTimeout, ShutdownHandle, Transport};
 use ureq::{Agent, Error};
 
-use super::link::Link;
+use super::link::{Link, Proof};
 
 fn keyed(secret: &str, nonce: &str, client: SocketAddr, server: SocketAddr) -> Hmac<Sha256> {
     Hmac::new_from_slice(secret.as_bytes()).expect("a key of any size").chain_update(proof_message(nonce, client, server))
 }
 
-pub(super) fn proves(stream: &mut TcpStream, secret: &str, within: Duration) -> Result<bool> {
+pub(super) fn proves(stream: &mut TcpStream, secret: &str, proof: Proof, within: Duration) -> Result<bool> {
+    if matches!(proof, Proof::None) {
+        return Ok(true);
+    }
     let until = Instant::now() + within;
     let (client, server) = (stream.local_addr()?, stream.peer_addr()?);
     let mut drawn = [0; 32];
@@ -39,6 +42,12 @@ pub(super) fn proves(stream: &mut TcpStream, secret: &str, within: Duration) -> 
         answer.extend_from_slice(&chunk[..read]);
     }
     let answer = String::from_utf8_lossy(&answer);
+    let seen = match proof {
+        // held by nobody here, the connection goes straight to WSL: its port did not change
+        Proof::Relayed(holder) => client_of_answer(&answer).filter(|seen| holder(server, client).unwrap_or(*seen == client)),
+        _ => Some(client),
+    };
+    let Some(client) = seen else { return Ok(false) };
     let given = proof_of_answer(&answer).and_then(|proof| BASE64URL.decode(proof).ok());
     Ok(given.is_some_and(|given| keyed(secret, &nonce, client, server).verify_slice(&given).is_ok()))
 }

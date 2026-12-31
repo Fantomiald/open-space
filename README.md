@@ -4,7 +4,7 @@
 
 <p align="center"><b>English</b> · <a href="README.fr.md">Français</a></p>
 
-<p align="center"><b>Agentic coding, the way it should be.</b><br>The ADE to run a whole team of coding agents: sessions, pipelines, automations and dashboards in one app.</p>
+<p align="center"><b>The new standard for agentic coding.</b><br>The ADE to run a whole team of coding agents: sessions, pipelines, automations and dashboards in one app.</p>
 
 <p align="center">
 <a href="https://github.com/Fantomiald/snowkite/releases/latest"><img src="https://img.shields.io/github/v/release/Fantomiald/snowkite" alt="Latest release"></a>
@@ -129,6 +129,8 @@ Requires **at least one coding agent, installed and signed in**: [Claude Code](h
 **Mac**: the `.dmg` from the [latest release](https://github.com/Fantomiald/snowkite/releases/latest) (`arm64` for Apple Silicon, `x64` for Intel), dragged into Applications. Signed and notarized, the app updates itself.
 
 **Windows**: the `Setup-<version>-x64.exe` installer from the [latest release](https://github.com/Fantomiald/snowkite/releases/latest). It isn't signed yet: if SmartScreen shows a warning, **More info** then **Run anyway**.
+
+**Windows, with your projects in WSL**: run `setx SNOWKITE_WSL Ubuntu` in Windows (a name from `wsl -l`), then open the app again. It installs [the server alone](docs/guide/server.md) of its own version in the distribution, in `~/.local/share/snowkite`, and runs it instead of the one of Windows: sessions, agents, git and folders are those of Linux, with the `PATH` of your shell. A Snowkite already running there, as a service for example, is joined and left running; keep that one up to date yourself. Saved keys are sealed by your Windows account.
 
 **Linux** (x64, Debian 12, Ubuntu 22.04 or later): from 3.2.0 on, the AppImage or the `.deb` of the [latest release](https://github.com/Fantomiald/snowkite/releases/latest). The AppImage (`chmod +x`, then open it) updates itself when `curl` is installed and its folder can be written; the `.deb` does not, install the next one over it. On another chip, or for an earlier version, [build it](#build-the-app).
 

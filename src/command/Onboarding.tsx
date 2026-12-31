@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { DEFAULT_DEVICE_PERMISSIONS } from '../../shared/devices.ts';
 import { LANGUAGES } from '../../shared/i18n.ts';
 import { isFullPath } from '../../shared/paths.ts';
 import { DEFAULT_PUSH_DETAIL } from '../../shared/push.ts';
+import type { FoundServer } from '../../shared/tools.ts';
 import { DEFAULT_APP_PREFERENCES } from '../../shared/app-preferences.ts';
 import { DEFAULT_LAYOUT_PREFERENCES, DEFAULT_WORKER_PREFERENCES, type IsolateMode, type Preferences, type WorkerDetails, agentChange, agentClis, agentModel as agentModelOf } from '../../shared/protocol.ts';
 import { askModes as askModesOf, isBuiltIn, providerOrder, type AskMode, type BuiltInCli, type WorkerCli } from '../../shared/providers.ts';
@@ -13,29 +14,35 @@ import { IS_WINDOWS } from '../lib/platform.ts';
 import { useSessions } from '../state/sessions.ts';
 import { askModeFor, installCommand, type SetupAgent, setupAgents, type SetupCli, setupDefault, signInLine } from '../state/setup-agents.ts';
 import {
-  AutomatonIcon, BrandMark, CheckIcon, ClaudeIcon, ChevronDownIcon, McpIcon, FolderIcon, HandIcon, PencilIcon, PipelineIcon, PlusIcon, SessionsIcon, SearchIcon, ModsIcon, SettingsIcon, TuneIcon, GuardIcon,
+  AutomatonIcon, BrandMark, CheckIcon, ClaudeIcon, ChevronDownIcon, DownloadIcon, McpIcon, PaletteIcon, FolderIcon, HandIcon, PencilIcon, PipelineIcon, PlusIcon, SessionsIcon, SearchIcon, ModsIcon, SettingsIcon, TuneIcon, GuardIcon,
 } from './Icons.tsx';
 import { Intro, INTRO_COLORS, introSkipped } from './Intro.tsx';
+import { Looks, Offers, Starts } from './OnboardingImport.tsx';
 import { LANGUAGE_NAMES } from './PreferenceFields.tsx';
 import { markNewsSeen } from './WhatsNewDialog.tsx';
 import { AgentLogo } from './AgentBadge.tsx';
 import { Fibre } from './Fibre.tsx';
 import { agentName } from '../state/agent-name.ts';
+import { appTheme, type First, firstOptions, type Look, lookTiles, lookWishes, offersOf, othersOf, OWN, resumable, takenRoots, takenServers } from '../state/other-apps.ts';
+import { isLight, themeOf, themeVariables } from '../design/themes.ts';
 import { agentOffers, catalogAgent, lacksNode, withAgent } from '../state/agent-catalog.ts';
 import { AgentCatalogDialog, NodeText } from './AgentCatalog.tsx';
 
-const STEPS = ['check', 'folders', 'work', 'notify', 'launch'] as const;
+const STEPS = ['agent', 'apps', 'folders', 'look', 'work', 'start'] as const;
+type StepName = (typeof STEPS)[number];
+const SKIPPED_FROM: StepName[] = ['folders', 'look', 'work'];
 const MODE_ICONS: Record<AskMode, ReactNode> = { manual: <HandIcon />, acceptEdits: <PencilIcon />, auto: <GuardIcon /> };
 const MODELS = ['opus', 'sonnet', 'haiku'];
 const REVEAL_MS = 420;
 const SETTLE_MS = 80;
 const LEAVE_MS = 520;
+const ANSWER_MS = 3000;
 
 const ALSO_HERE = 4;
 
 export function Onboarding() {
   const [introDone, setIntroDone] = useState(introSkipped);
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState<StepName>('agent');
   const [leaving, setLeaving] = useState(false);
   const claude = useSessions((s) => s.claude);
   const workerStatus = useSessions((s) => s.workerStatus);
@@ -52,6 +59,8 @@ export function Onboarding() {
   const rootsLocked = useSessions((s) => s.rootsLocked);
   const lockedRoots = useSessions((s) => s.roots);
   const suggestions = useSessions((s) => s.rootSuggestions);
+  const otherApps = useSessions((s) => s.otherApps);
+  const found = useSessions((s) => s.tools?.found);
 
   const [saved] = useState(() => useSessions.getState().preferences);
   const returning = saved.roots.length > 0;
@@ -66,8 +75,16 @@ export function Onboarding() {
   const [checksBefore, setChecksBefore] = useState(checks);
   const [isolate, setIsolate] = useState<IsolateMode>(returning ? saved.isolate : 'busy');
   const [allowed, setAllowed] = useState(false);
+  const [look, setLook] = useState<Look>('classic');
+  const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
+  const [taken, setTaken] = useState(false);
+  const [servers, setServers] = useState<FoundServer[]>([]);
+  const tabbed = useRef(false);
+  const starting = useRef<(() => void) | null>(null);
 
-  useEffect(() => { send({ t: 'suggestRoots' }); send({ t: 'checkSetup' }); }, [send]);
+  useEffect(() => { send({ t: 'suggestRoots' }); send({ t: 'findApps' }); send({ t: 'tools', list: true }); send({ t: 'checkSetup' }); }, [send]);
+  // those already taken are gone from the answer: the line keeps what it said
+  useEffect(() => { if (!taken) setServers(found ?? []); }, [found, taken]);
   useEffect(() => {
     if (suggestions) setRoots((current) => (current.length ? current : suggestions.filter((folder) => folder.projects > 0).slice(0, 3).map((folder) => folder.path)));
   }, [suggestions]);
@@ -75,6 +92,15 @@ export function Onboarding() {
   const chosen = rootsLocked ? lockedRoots : roots;
   const home = chosen.includes(defaultFolder) ? defaultFolder : chosen[0] ?? '';
   const words = t.onboarding;
+
+  const others = useMemo(() => othersOf(otherApps, servers), [otherApps, servers]);
+  const offers = offersOf(others);
+  const steps = STEPS.filter((name) => name !== 'apps' || offers.length > 0);
+  const at = Math.max(0, steps.indexOf(step));
+  const ownTheme = appTheme(others, left);
+  const takes = offers.some((offer) => offer.parts.some((part) => !left.has(part.key)));
+  const worn = look !== OWN ? themeOf(look, null) : ownTheme ? themeOf('custom', ownTheme.colors) : null;
+  const colors = introDone && look !== 'classic' && worn ? themeVariables(worn) as CSSProperties : INTRO_COLORS;
 
   const agents = setupAgents({ claude, account, status: workerStatus, preferences: storedPreferences });
   const catalogFound = useSessions((s) => s.catalogFound);
@@ -105,7 +131,24 @@ export function Onboarding() {
     send({ t: 'checkSetup' });
   };
 
-  const finish = () => {
+  const flip = (keys: string[], on: boolean) => {
+    const next = new Set(left);
+    for (const key of keys) if (on) next.delete(key); else next.add(key);
+    setLeft(next);
+    setTaken(false);
+  };
+  const take = () => {
+    const folders = takenRoots(others, left, suggestions ?? []);
+    const withFolders = (current: string[]) => [...new Set([...current, ...folders])];
+    setAdded(withFolders);
+    setRoots(withFolders);
+    if (ownTheme) setLook(OWN); else if (look === OWN) setLook('classic');
+    setTaken(true);
+    for (const { from, name } of takenServers(others, left)) send({ t: 'importServer', from, name });
+  };
+  const goOn = resumable(others, left, readyAgents.map((each) => each.cli), chosen);
+
+  const finish = (first?: First) => {
     if (leaving) return;
     setLeaving(true);
     markNewsSeen();
@@ -117,31 +160,56 @@ export function Onboarding() {
       ...DEFAULT_APP_PREFERENCES,
       language, roots: chosen,
     };
-    window.setTimeout(() => send({ t: 'onboard', preferences }), LEAVE_MS);
+    const wishes: Preferences = { ...preferences, ...lookWishes(look, ownTheme) };
+    // a try refused before this one starts nothing any more
+    starting.current?.();
+    window.setTimeout(() => {
+      if (!send({ t: 'onboard', preferences: wishes })) { setLeaving(false); return; }
+      // accepted, this screen is gone by then; refused, it comes back for another try
+      window.setTimeout(() => setLeaving(false), ANSWER_MS);
+      if (!first) return;
+      // once the settings are in: this screen is gone by then
+      const stop = useSessions.subscribe((now) => {
+        if (!now.onboarded) return;
+        stop();
+        now.createSession(firstOptions(first, now.preferences));
+      });
+      starting.current = stop;
+    }, LEAVE_MS);
   };
 
-  const ready = step === 0 ? checked && !blocked : step !== 1 || chosen.length > 0;
-  const next = () => { if (ready && step < STEPS.length - 1) setStep(step + 1); };
-  const back = () => { if (step > 0) setStep(step - 1); };
+  const ready = step === 'agent' ? checked && !blocked : step !== 'folders' || chosen.length > 0;
+  const after = () => { if (steps[at + 1]) setStep(steps[at + 1]!); };
+  const next = () => {
+    if (!ready) return;
+    if (step === 'apps' && !taken) take();
+    after();
+  };
+  const back = () => { if (at > 0) setStep(steps[at - 1]!); };
   useEffect(() => {
     if (!introDone || leaving) return;
     const onKey = (event: KeyboardEvent) => {
       const typing = event.target instanceof HTMLElement && event.target.closest('input, textarea, select');
+      if (event.key === 'Tab') tabbed.current = true;
       if (typing) return;
-      if (event.key === 'Enter') { event.preventDefault(); if (step === STEPS.length - 1) finish(); else if (step === 0 && blocked) checkAgain(); else next(); }
+      // a control reached with Tab has its own Enter
+      if (event.key === 'Enter' && tabbed.current && event.target instanceof HTMLElement && event.target.closest('button')) return;
+      if (event.key === 'Enter') { event.preventDefault(); if (step === 'start') finish(); else if (step === 'agent' && blocked) checkAgain(); else next(); }
       const move = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
-      if (move && step === 0 && checked && readyAgents.length > 1) {
-        const at = readyAgents.findIndex((each) => each.cli === agent);
-        setPicked(readyAgents[(at + move + readyAgents.length) % readyAgents.length]!.cli);
+      if (move && step === 'agent' && checked && readyAgents.length > 1) {
+        const place = readyAgents.findIndex((each) => each.cli === agent);
+        setPicked(readyAgents[(place + move + readyAgents.length) % readyAgents.length]!.cli);
         setOpened(null);
       } else if (event.key === 'ArrowLeft') back();
     };
+    const onPointer = () => { tabbed.current = false; };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('pointerdown', onPointer);
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('pointerdown', onPointer); };
   });
 
   useEffect(() => {
-    if (!introDone || step !== 0) return;
+    if (!introDone || step !== 'agent') return;
     if (shown === settled && shown < agents.length) { const timer = window.setTimeout(() => setShown(shown + 1), shown ? SETTLE_MS : 300); return () => clearTimeout(timer); }
     if (settled < shown && known) { const timer = window.setTimeout(() => setSettled(settled + 1), REVEAL_MS); return () => clearTimeout(timer); }
   }, [introDone, step, shown, settled, known, agents.length]);
@@ -157,7 +225,7 @@ export function Onboarding() {
   const modelChoices = MODELS.map((value) => ({ value, label: models.find((choice) => choice.value === value)?.label ?? value[0]!.toUpperCase() + value.slice(1) }));
 
   return (
-    <div className="cp-onb" style={INTRO_COLORS} data-intro={!introDone || undefined}>
+    <div className="cp-onb" style={colors} data-dressed={look !== 'classic' || undefined} data-light={worn && isLight(worn) || undefined} data-intro={!introDone || undefined}>
       {!introDone && <Intro onDone={() => setIntroDone(true)} />}
       <div className="cp-onb__app" data-on={introDone || undefined} data-leaving={leaving || undefined}>
         <nav className="cp-onb__rail" aria-hidden="true">
@@ -172,7 +240,7 @@ export function Onboarding() {
         </nav>
         <main className="cp-onb__stage" aria-labelledby="onboarding-title">
           <header className="cp-onb__top">
-            <p className="cp-onb__crumb"><b>{words.label}</b>{words.count(step + 1, STEPS.length)}</p>
+            <p className="cp-onb__crumb"><b>{words.label}</b>{words.count(at + 1, steps.length)}</p>
             <label className="cp-onb__lang">
               <select value={language} onChange={(event) => setPreferences({ language: event.target.value as Preferences['language'] })} aria-label={t.settings.language}>
                 {LANGUAGES.map((option) => <option key={option} value={option} lang={option}>{LANGUAGE_NAMES[option]}</option>)}
@@ -182,9 +250,9 @@ export function Onboarding() {
           </header>
 
           <div className="cp-onb__steps">
-            <Step index={0} step={step}>
+            <Step name="agent" step={step}>
               <Orb lit={!checked}><BrandMark /></Orb>
-              <h1 id={step === 0 ? 'onboarding-title' : undefined}>{checkTitle}</h1>
+              <h1 id={step === 'agent' ? 'onboarding-title' : undefined}>{checkTitle}</h1>
               <p className="cp-onb__lead">{checkLead}</p>
               <div className="cp-onb__agents" role="radiogroup" aria-label={words.check.which} data-blocked={blocked || undefined} data-none={(blocked && !signedOut) || undefined}>
                 {agents.map((each, index) => (
@@ -215,22 +283,36 @@ export function Onboarding() {
               </div>
             </Step>
 
-            <Step index={1} step={step}>
+            <Step name="apps" step={step}>
+              <Orb><DownloadIcon /></Orb>
+              <h1 id={step === 'apps' ? 'onboarding-title' : undefined}>{words.apps.title}</h1>
+              <p className="cp-onb__lead">{words.apps.lead}</p>
+              <Offers offers={offers} left={left} onFlip={flip} />
+            </Step>
+
+            <Step name="folders" step={step}>
               <Orb><FolderIcon /></Orb>
-              <h1 id={step === 1 ? 'onboarding-title' : undefined}>{words.folders.title}</h1>
-              <p className="cp-onb__lead">{words.folders.lead}</p>
+              <h1 id={step === 'folders' ? 'onboarding-title' : undefined}>{words.folders.title}</h1>
+              <p className="cp-onb__lead">{taken ? words.folders.fromApps : words.folders.lead}</p>
               <Folders
                 roots={chosen} locked={rootsLocked} added={added} home={home}
                 onToggle={(folder) => setRoots(roots.includes(folder) ? roots.filter((root) => root !== folder) : [...roots, folder])}
                 onAdd={(folder) => { setAdded((current) => (current.includes(folder) ? current : [...current, folder])); setRoots((current) => (current.includes(folder) ? current : [...current, folder])); }}
                 onHome={(folder) => { setDefaultFolder(folder); setRoots((current) => (current.includes(folder) ? current : [...current, folder])); }}
               />
-              {!ready && step === 1 && <p className="cp-onb__why" role="status">{words.folders.needOne}</p>}
+              {!ready && step === 'folders' && <p className="cp-onb__why" role="status">{words.folders.needOne}</p>}
             </Step>
 
-            <Step index={2} step={step}>
+            <Step name="look" step={step}>
+              <Orb><PaletteIcon /></Orb>
+              <h1 id={step === 'look' ? 'onboarding-title' : undefined}>{words.look.title}</h1>
+              <p className="cp-onb__lead">{taken && ownTheme && look === OWN ? words.look.from(ownTheme.appName) : words.look.lead}</p>
+              <Looks tiles={lookTiles(taken ? ownTheme : undefined)} look={look} onPick={setLook} />
+            </Step>
+
+            <Step name="work" step={step}>
               <Orb><TuneIcon /></Orb>
-              <h1 id={step === 2 ? 'onboarding-title' : undefined}>{words.work.title}</h1>
+              <h1 id={step === 'work' ? 'onboarding-title' : undefined}>{words.work.title}</h1>
               <p className="cp-onb__lead">{words.work.lead}</p>
               <div className="cp-onb__modes" data-count={askModes.length} role="radiogroup" aria-label={words.work.title}>
                 {askModes.map((each) => {
@@ -247,21 +329,13 @@ export function Onboarding() {
               <div className="cp-onb__card cp-onb__rows" data-wide>
                 <div className="cp-onb__row">
                   <div><b>{words.work.model}</b><small>{agent === 'claude' ? words.work.modelHint : words.work.agentModelHint(nameOf(agent))}</small></div>
-                  {agent === 'claude' ? <Segmented value={model} choices={modelChoices} onChange={setModel} label={words.work.model} active={step === 2} />
+                  {agent === 'claude' ? <Segmented value={model} choices={modelChoices} onChange={setModel} label={words.work.model} active={step === 'work'} />
                     : <AgentModel value={agentModel[agent] ?? ''} models={workerDetails[agent]?.models ?? []} name={nameOf(agent)} onChange={(value) => setAgentModel({ ...agentModel, [agent]: value })} />}
                 </div>
                 <div className="cp-onb__row">
                   <div><b>{words.work.isolate}</b><small>{words.work.isolateHint}</small></div>
                   <Switch on={isolate !== 'never'} label={words.work.isolate} onChange={(on) => setIsolate(on ? 'busy' : 'never')} />
                 </div>
-              </div>
-            </Step>
-
-            <Step index={3} step={step}>
-              <Desk active={step === 3} />
-              <h1 id={step === 3 ? 'onboarding-title' : undefined}>{words.notify.title}</h1>
-              <p className="cp-onb__lead">{words.notify.lead}</p>
-              <div className="cp-onb__card cp-onb__rows">
                 <div className="cp-onb__row">
                   <div><b>{words.notify.notifications}</b><small>{words.notify.notificationsHint}</small></div>
                   <button type="button" className="cp-onb__allow" data-done={allowed || undefined} onClick={() => { setAllowed(true); send({ t: 'testNotification' }); }}>
@@ -275,20 +349,24 @@ export function Onboarding() {
               </div>
             </Step>
 
-            <Step index={4} step={step}>
+            <Step name="start" step={step}>
               <Orb><CheckIcon /></Orb>
-              <h1 id={step === 4 ? 'onboarding-title' : undefined}>{words.launch.title}</h1>
-              <p className="cp-onb__lead">{words.launch.lead}</p>
+              <h1 id={step === 'start' ? 'onboarding-title' : undefined}>{goOn.length ? words.launch.resume : words.launch.first}</h1>
+              <p className="cp-onb__lead">{goOn.length ? words.launch.resumeLead : words.launch.firstLead(homeRelative(home), nameOf(agent))}</p>
+              <Starts conversations={goOn} onStart={finish} />
             </Step>
           </div>
 
           <footer className="cp-onb__foot">
-            {blocked && step === 0 ? <button type="button" className="cp-onb__button" data-quiet onClick={() => setStep(1)}>{words.check.without}</button>
-              : <button type="button" className="cp-onb__button" data-quiet hidden={step === 0} onClick={back}>{words.back}</button>}
-            <span className="cp-onb__dots" aria-hidden="true">{STEPS.map((name, index) => <i key={name} data-here={index === step || undefined} data-done={index < step || undefined} />)}</span>
-            {blocked && step === 0 ? <button type="button" className="cp-onb__button" onClick={checkAgain}>{words.check.again}</button> : step < STEPS.length - 1
-              ? <button type="button" className="cp-onb__button" disabled={!ready} onClick={next}>{words.next} <kbd>⏎</kbd></button>
-              : <button type="button" className="cp-onb__button" onClick={finish}>{words.launch.open} <kbd>⏎</kbd></button>}
+            {blocked && step === 'agent' ? <button type="button" className="cp-onb__button" data-quiet onClick={after}>{words.check.without}</button>
+              : <button type="button" className="cp-onb__button" data-quiet hidden={at === 0} onClick={back}>{words.back}</button>}
+            <span className="cp-onb__dots" aria-hidden="true">{steps.map((name, index) => <i key={name} data-here={index === at || undefined} data-done={index < at || undefined} />)}</span>
+            <span className="cp-onb__go">
+              {SKIPPED_FROM.includes(step) && ready && <button type="button" className="cp-onb__button" data-quiet onClick={() => finish()}>{words.apps.rest}</button>}
+              {blocked && step === 'agent' ? <button type="button" className="cp-onb__button" onClick={checkAgain}>{words.check.again}</button>
+                : step === 'start' ? <button type="button" className="cp-onb__button" onClick={() => finish()}>{words.launch.open} <kbd>⏎</kbd></button>
+                  : <button type="button" className="cp-onb__button" disabled={!ready} onClick={next}>{step !== 'apps' || taken ? words.next : takes ? words.apps.take : words.apps.without} <kbd>⏎</kbd></button>}
+            </span>
           </footer>
           {catalog && <AgentCatalogDialog onClose={() => setCatalog(false)} />}
         </main>
@@ -348,8 +426,8 @@ function AgentModel({ value, models, name, onChange }: { value: string; models: 
   );
 }
 
-function Step({ index, step, children }: { index: number; step: number; children: ReactNode }) {
-  return <section className="cp-onb__step" data-here={index === step || undefined} data-past={index < step || undefined} aria-hidden={index !== step} inert={index !== step}>{children}</section>;
+function Step({ name, step, children }: { name: StepName; step: StepName; children: ReactNode }) {
+  return <section className="cp-onb__step" data-here={name === step || undefined} data-past={STEPS.indexOf(name) < STEPS.indexOf(step) || undefined} aria-hidden={name !== step} inert={name !== step}>{children}</section>;
 }
 
 function Orb({ lit, children }: { lit?: boolean; children: ReactNode }) {
@@ -446,28 +524,6 @@ function FolderRow({ path, detail, on, home, order = 0, onToggle, onHome }: { pa
       <span className="cp-onb__folder-icon"><FolderIcon /></span>
       <div><b title={path}>{homeRelative(path)}</b>{detail && <small>{detail}</small>}</div>
       {onHome && <button type="button" className="cp-onb__home" data-home={home || undefined} onClick={onHome}>{home ? words.isDefault : words.makeDefault}</button>}
-    </div>
-  );
-}
-
-function Desk({ active }: { active: boolean }) {
-  const [shown, setShown] = useState(false);
-  useEffect(() => {
-    if (!active) { setShown(false); return; }
-    const first = window.setTimeout(() => setShown(true), 500);
-    let again: number | undefined;
-    const loop = window.setInterval(() => { setShown(false); again = window.setTimeout(() => setShown(true), 900); }, 4200);
-    return () => { clearTimeout(first); clearTimeout(again); clearInterval(loop); };
-  }, [active]);
-  const words = t.onboarding.notify.sample;
-  return (
-    <div className="cp-onb__desk" aria-hidden="true">
-      <div className="cp-onb__menubar" />
-      <div className="cp-onb__note-card" data-in={shown || undefined}>
-        <span className="cp-onb__app-icon"><BrandMark /></span>
-        <div><b>{words.title}<span>{words.when}</span></b><p>{words.text}</p></div>
-        <span className="cp-onb__note-actions"><i>{words.reply}</i><i>{words.open}</i></span>
-      </div>
     </div>
   );
 }

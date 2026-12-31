@@ -55,7 +55,6 @@ icons! {
     mic_off "mic-off",
     dashboard "layout-dashboard",
     grip "grip-vertical",
-    diff "file-diff",
     columns "columns-2",
     space "space",
     ticket "ticket",
@@ -77,7 +76,6 @@ icons! {
     person "user",
     pipeline "workflow",
     lock_open "lock-open",
-    laptop "laptop",
     remove "trash-2",
     its_me "circle-user-round",
     turn_left "corner-up-left",
@@ -127,7 +125,6 @@ icons! {
     fork "split",
     forward "forward",
     quote "text-quote",
-    once "calendar-check",
     restore "archive-restore",
     redo "redo-2",
     phone "smartphone",
@@ -206,24 +203,16 @@ icons! {
     automaton "calendar-clock",
     webhook "webhook",
     enter "corner-down-left",
-    arrows "arrow-up-down",
-    changelog "scroll-text",
     logs "logs",
     gauge "gauge",
     timer "timer",
     cache "hourglass",
     sparkles "sparkles",
     palette "palette",
-    thinking "brain",
     duplicate "copy-plus",
     compact "shrink",
     plan "list-checks",
     guard "shield-check",
-    plugin_off "unplug",
-    server_off "server-off",
-    instructions_off "file-x",
-    skill_off "lightbulb-off",
-    memory_off "book-x",
     inbox "inbox",
     unread "circle-check",
     peak "zap",
@@ -261,9 +250,14 @@ pub fn run() -> El {
     drawn(shape!("terminal"))
 }
 
+/// The loading circle at rest, for what is always in sight.
+pub fn under_way() -> El {
+    drawn(shape!("loader-circle"))
+}
+
 /// The loading circle. It rests when the user reduces motion.
 pub fn starting() -> El {
-    drawn(shape!("loader-circle")).looping(LoopSpec::rotation(0.9))
+    under_way().looping(LoopSpec::rotation(0.9))
 }
 
 /// The picture a mod wears, by its name in `shared/mods.ts`: the puzzle for one that is not known, as the server does.

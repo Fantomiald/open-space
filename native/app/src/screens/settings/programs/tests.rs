@@ -166,7 +166,7 @@ pub fn settings(more: Value) -> Value {
 }
 
 fn about(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
-    let page = |app: &Snowkite, cx: &mut Cx<Snowkite>| page(app, || vec![super::hero(app, cx), super::agents(app, cx), super::tools(app, cx), super::more(app, cx)]);
+    let page = |app: &Snowkite, cx: &mut Cx<Snowkite>| page(app, || vec![super::hero(app, None, cx), super::agents(app, cx), super::tools(app, cx), super::more(app)]);
     crate::frame(page, app, cx)
 }
 
@@ -357,7 +357,7 @@ fn git_and_gh_give_the_command_that_sets_them_right() {
     assert!(said[1].contains(words.checking) && said[2].contains(words.checking), "{said:?}");
     desk.hears(json!({ "t": "setup", "git": null, "agents": {} }));
     github(&mut desk, Value::Null, json!([]));
-    let (git, gh) = if cfg!(windows) { ("winget install Git.Git", "winget install GitHub.cli") } else { ("xcode-select --install", "brew install gh") };
+    let (git, gh) = if cfg!(windows) { ("winget install Git.Git", "winget install --id GitHub.cli") } else { ("xcode-select --install", "brew install gh") };
     let said = tiles(&desk);
     assert!(said[1].contains(git) && said[2].contains(gh), "{said:?}");
     assert!(desk.shows("program-git-copy") && desk.shows("program-gh-copy"));
@@ -383,7 +383,7 @@ fn the_top_of_about_says_the_version_and_leads_to_what_is_new() {
     desk.tabs_to(t().settings.prefs.rows.links.title);
     desk.key(Key::Enter);
     let ui = desk.rt.state.state.desk.ui();
-    assert!(ui.whats_new_open && !ui.settings_open);
+    assert!(ui.whats_new_open && ui.settings_open, "over the settings, there again once it is closed");
 }
 
 #[test]

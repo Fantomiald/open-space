@@ -12,6 +12,8 @@ mod sheet;
 #[cfg(test)]
 mod tests;
 
+pub use recap::reason as run_reason;
+
 #[derive(Default)]
 pub struct Board {
     notes: notes::Notes,

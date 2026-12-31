@@ -1,8 +1,8 @@
 import { BaseEdge, type Connection, type Edge, type FinalConnectionState, type EdgeChangeset, type EdgeProps, EdgeLabelRenderer, getBezierPath, Handle, type Node, type NodeChangeset, type NodeProps, Panel, Position, ReactFlow, useReactFlow, useUpdateNodeInternals } from '@xyflow/react';
-import { type CSSProperties, createContext, Fragment, type RefObject, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, createContext, Fragment, type ReactNode, type RefObject, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { LibraryAgent } from '../../shared/agents.ts';
 import type { Script } from '../../shared/scripts.ts';
-import { asksUser, DEFAULT_KO, DEFAULT_TEAM, FINISHES, heldByKo, isDownstream, KO_POLICIES, koPolicyOf, koStarts, koTakers, LATE_ACTIONS, LEAD, PULL_REQUEST_EVENTS, WAIT_KINDS, type KoPolicy, type PullRequestEvent, type Team, type TeamInput, type TeamMember, type TeamRun, type TeamRunMember, type TeamSpot, type TeamWait } from '../../shared/teams.ts';
+import { asksUser, DEFAULT_KO, DEFAULT_RECRUITS, DEFAULT_TEAM, FINISHES, heldByKo, isDownstream, KO_POLICIES, koPolicyOf, koStarts, koTakers, LATE_ACTIONS, LEAD, MAX_MEMBERS, MAX_RECRUITS, placesTaken, PULL_REQUEST_EVENTS, WAIT_KINDS, type KoPolicy, type PullRequestEvent, type Team, type TeamInput, type TeamMember, type TeamRecruit, type TeamRun, type TeamRunMember, type TeamSpot, type TeamWait } from '../../shared/teams.ts';
 import { NO_RESTRICT, type TriggerRestrict } from '../../shared/triggers.ts';
 import { runsClaude } from '../../shared/api-accounts.ts';
 import { MAIN_ACCOUNT, PERMISSION_MODES, providerCan, type Effort, type PermissionMode, type WorkerCli } from '../../shared/protocol.ts';
@@ -16,7 +16,7 @@ import { t } from '../i18n/index.ts';
 import { modeLabel, models } from '../state/labels.ts';
 import { useSessions } from '../state/sessions.ts';
 import { useRunOptions } from '../state/agent-options.ts';
-import { type Bounds, EDIT_SIZE, editViewport, FLOW_ADD, FLOW_START, fitZoom, NODE_SIZE, RUN_ZOOM, runViewport, START_DROP, spotsBounds, spreadRows, uprightSpots, flowSpots, lastSentence, memberSpan, failedMember, runState, freeName, linkAfter, newMember, newScriptStep, placeUpright, withoutMember, addAfter, insertBetween, withWait, newWait, linkKo, unlinkKo, linkRefusal, moveKo, type LinkRefusal, PAUSE_PREFIX } from '../state/teams.ts';
+import { type Bounds, EDIT_SIZE, editViewport, FLOW_ADD, FLOW_START, fitZoom, NODE_SIZE, RUN_ZOOM, runViewport, START_DROP, spotsBounds, spreadRows, uprightSpots, flowSpots, lastSentence, memberSpan, failedMember, runState, freeName, linkAfter, newMember, newScriptStep, placeUpright, withoutMember, addAfter, insertBetween, withWait, newWait, linkKo, unlinkKo, linkRefusal, moveKo, type LinkRefusal, PAUSE_PREFIX, inviterOf, isGrouped, recruitsIn, runUprightSpots, withRecruit, withRecruitGroups, withRecruitPlaces } from '../state/teams.ts';
 import { agentOf, blankAgent, freeAgentName } from '../state/agents.ts';
 import { AlertIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, FastIcon, InfoIcon, MessageIcon, UltracodeIcon, ClockIcon, CloseIcon, CrewIcon, DuplicateIcon, FailedIcon, HandIcon, LeadIcon, LockIcon, MergeIcon, MinusIcon, NextIcon, PauseIcon, PencilIcon, PlayIcon, PlusIcon, RedoIcon, RemoveIcon, SearchIcon, ReadyIcon, StartingIcon, StopIcon, TerminalIcon, TurnLeftIcon, UndoIcon, FitIcon } from './Icons.tsx';
 import { AgentMark, type MarkSize } from './AgentMark.tsx';
@@ -47,6 +47,8 @@ interface Flow {
 }
 
 interface FlowState extends Flow {
+  /** the pipeline with the cards that stand for its recruits */
+  drawn: TeamInput;
   vertical: boolean;
   frame: { bounds: Bounds; size: { width: number; height: number } } | null;
   editFrame: { bounds: Bounds; size: { width: number; height: number } } | null;
@@ -78,7 +80,7 @@ const REFUSAL_MS = 5000;
 const FLOW_GHOST = 'ghost';
 const WITHOUT_PANEL: ReadonlySet<string> = new Set([FLOW_START, FLOW_ADD, FLOW_GHOST]);
 
-const nodeTypes = { agent: AgentNode, lead: LeadNode, start: StartNode, add: AddNode, ghost: GhostNode };
+const nodeTypes = { agent: AgentNode, lead: LeadNode, start: StartNode, add: AddNode, ghost: GhostNode, recruits: RecruitsNode, recruited: RecruitsGroup };
 const edgeTypes = { link: LinkEdge };
 
 export function TeamFlow(props: Flow) {
@@ -99,13 +101,17 @@ export function TeamFlow(props: Flow) {
     return () => observer.disconnect();
   }, []);
   const layout = useMemo(() => {
-    if (!run) return { upright: true, spots: editSpots(draft, heights) };
-    const flat = flowSpots(draft);
+    const drawn = withRecruitPlaces(draft, run);
+    const groups: ReadonlyMap<string, { width: number; height: number }> = new Map();
+    if (!run) return { upright: true, drawn, groups, spots: editSpots(drawn, heights) };
+    const flat = flowSpots(drawn);
     const start = flat.get(FLOW_START)!;
     const level = run ? new Map(flat).set(FLOW_START, { ...start, y: start.y - START_DROP }) : flat;
-    if (!props.upright && (!run || !size || fitZoom(spotsBounds(level), size) >= RUN_ZOOM.least)) return { upright: false, spots: level };
-    return { upright: true, spots: spreadRows(uprightSpots(draft), heights) };
+    if (!props.upright && (!run || !size || fitZoom(spotsBounds(level), size) >= RUN_ZOOM.least)) return { upright: false, drawn, groups, spots: level };
+    const grouped = withRecruitGroups(drawn);
+    return { upright: true, drawn: grouped, ...runUprightSpots(grouped, heights) };
   }, [draft, run, size, props.upright, heights]);
+  const { drawn, groups } = layout;
   const editBounds = spotsBounds(layout.spots);
   const editFrame = !run && size ? { bounds: editBounds, size } : null;
   const upright = layout.upright;
@@ -115,11 +121,12 @@ export function TeamFlow(props: Flow) {
     return [
       { id: FLOW_START, type: 'start', position: spots.get(FLOW_START)!, data: {}, draggable: manages, deletable: false, selectable: false },
       { id: LEAD, type: 'lead', position: spots.get(LEAD)!, data: {}, deletable: false, draggable: manages },
+      ...drawn.members.filter((member) => inviterOf(member.id)).map((member) => ({ id: member.id, type: groups.has(member.id) ? 'recruited' : 'recruits', position: spots.get(member.id)!, ...groups.get(member.id), data: {}, deletable: false, draggable: false, focusable: !run })),
       ...draft.members.map((member) => ({ id: member.id, type: 'agent', position: spots.get(member.id)!, data: {}, deletable: manages, draggable: manages, zIndex: run?.members.some((each) => each.memberId === member.id && each.verdict === 'ko') ? 5 : 0 })),
       ...(manages && draft.members.length === 0 && !adding ? [{ id: FLOW_ADD, type: 'add', position: spots.get(FLOW_ADD)!, data: {}, draggable: false, deletable: false, selectable: false }] : []),
       ...(manages && adding ? [{ id: FLOW_GHOST, type: 'ghost', position: ghostSpot(draft, adding, heights), data: {}, draggable: false, deletable: false, selectable: false }] : []),
     ] satisfies Node[];
-  }, [draft, manages, run, layout, adding, heights]);
+  }, [draft, drawn, groups, manages, run, layout, adding, heights]);
   const [nodes, setNodes] = useState<Node[]>(built);
   useEffect(() => {
     setNodes((previous) => built.map((node) => {
@@ -180,19 +187,22 @@ export function TeamFlow(props: Flow) {
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [manages]);
-  const ghostEdge: Edge[] = manages && adding ? [{ id: `${adding.from ?? FLOW_START}>${FLOW_GHOST}`, source: adding.from ?? FLOW_START, ...(adding.from && adding.from !== FLOW_START ? { sourceHandle: 'ok' } : {}), target: FLOW_GHOST, type: 'link', deletable: false, selectable: false, data: { ghost: true } }] : [];
-  const edges = useMemo<Edge[]>(() => (manages && draft.members.length === 0 ? [...(adding ? [] : [{ id: `${FLOW_START}>${FLOW_ADD}`, source: FLOW_START, target: FLOW_ADD, type: 'link', deletable: false, selectable: false, data: { start: true } }])] : draft.members.flatMap((member) => {
-    const from = member.after.length ? member.after : koStarts(draft.members, member).length ? [] : [FLOW_START];
+  const ghostFrom = drawn.members.find((member) => adding && inviterOf(member.id) === adding.from)?.id ?? adding?.from ?? FLOW_START;
+  const ghostEdge: Edge[] = manages && adding ? [{ id: `${ghostFrom}>${FLOW_GHOST}`, source: ghostFrom, ...(adding.from && adding.from !== FLOW_START ? { sourceHandle: 'ok' } : {}), target: FLOW_GHOST, type: 'link', deletable: false, selectable: false, data: { ghost: true } }] : [];
+  const edges = useMemo<Edge[]>(() => (manages && draft.members.length === 0 ? [...(adding ? [] : [{ id: `${FLOW_START}>${FLOW_ADD}`, source: FLOW_START, target: FLOW_ADD, type: 'link', deletable: false, selectable: false, data: { start: true } }])] : drawn.members.filter((member) => !isGrouped(drawn.members, member)).flatMap((member) => {
+    const from = member.after.length ? member.after : koStarts(drawn.members, member).length ? [] : [FLOW_START];
     const ok = from.map((source) => {
       const id = `${source}>${member.id}`;
-      return { id, source, ...(source === FLOW_START ? {} : { sourceHandle: 'ok' }), target: member.id, type: 'link', selected: picked === id, deletable: manages && source !== FLOW_START, selectable: manages && source !== FLOW_START, animated: stepIn(run, member.id) === 'started', data: { start: source === FLOW_START, ko: !!run && heldByKo(run.crew ?? draft, run.members, member.id).includes(source), gate: gateOnLink(draft.members, member) ? member.id : undefined } };
+      const recruits = !!inviterOf(source) || !!inviterOf(member.id);
+      const linked = manages && source !== FLOW_START && !recruits;
+      return { id, source, ...(source === FLOW_START ? {} : { sourceHandle: 'ok' }), target: member.id, type: 'link', selected: picked === id, deletable: linked, selectable: linked, animated: [member.id, ...recruitsIn(drawn.members, member.id).map((each) => each.id)].some((each) => stepIn(run, each) === 'started'), data: { start: source === FLOW_START || (recruits && !groups.has(source) && !groups.has(member.id)), ko: !!run && heldByKo(run.crew ?? draft, run.members, member.id).some((each) => each === source || recruitsIn(drawn.members, source).some((held) => held.id === each)), gate: gateOnLink(drawn.members, member) ? member.id : undefined } };
     });
-    const ko = (member.afterKo ?? []).filter((source) => !isDownstream(draft.members, member.id, source)).map((source) => {
+    const ko = (member.afterKo ?? []).filter((source) => !isDownstream(drawn.members, member.id, source)).map((source) => {
       const id = `${KO_EDGE}${source}>${member.id}`;
       return { id, source, sourceHandle: 'ko', target: member.id, type: 'link', selected: picked === id, deletable: manages, selectable: manages, data: { route: true } };
     });
     return [...ok, ...ko];
-  })), [draft, picked, manages, run, adding]);
+  })), [draft, drawn, groups, picked, manages, run, adding]);
   const shownEdges = useMemo(() => [...edges, ...ghostEdge], [edges, ghostEdge]);
   const toFlow = useRef<(point: { x: number; y: number }) => { x: number; y: number }>((point) => point);
   const setOpen = (id: string | null) => { if (id) setAdding(null); props.setOpen(id); };
@@ -236,14 +246,14 @@ export function TeamFlow(props: Flow) {
   };
 
   return (
-    <FlowContext.Provider value={{ ...props, setOpen, vertical: upright, frame, editFrame, heights, adding, setAdding: startAdding, hovered, setHovered, toFlow, ready, koAsked, setKoAsked }}>
+    <FlowContext.Provider value={{ ...props, drawn, setOpen, vertical: upright, frame, editFrame, heights, adding, setAdding: startAdding, hovered, setHovered, toFlow, ready, koAsked, setKoAsked }}>
       <section className="cp-flow" aria-label={words.label} data-run={run ? true : undefined} data-vertical={upright || undefined}>
         <div className="cp-flow__canvas" ref={canvas} onKeyDown={(event) => {
           const id = event.key === 'Enter' && event.target instanceof HTMLElement ? event.target.closest<HTMLElement>('.react-flow__node')?.dataset.id : undefined;
           if (!id || WITHOUT_PANEL.has(id)) return;
           // on a run's card itself, not on a button it holds. Kept from the keypress: what opens focuses a button, which it would press
           if (run) { if ((event.target as HTMLElement).classList.contains('react-flow__node')) { event.preventDefault(); props.onOpen?.(id); } }
-          else if (manages) setOpen(id);
+          else if (manages) setOpen(inviterOf(id) ?? id);
         }}>
           <ReactFlow
             nodes={nodes} edges={shownEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
@@ -258,14 +268,14 @@ export function TeamFlow(props: Flow) {
               if (WITHOUT_PANEL.has(node.id)) return;
               if (run) { props.onOpen?.(node.id); return; }
               if (!manages) return;
-              setOpen(node.id);
+              setOpen(inviterOf(node.id) ?? node.id);
               if ((event.target as Element).closest('[data-out="ko"]')) setKoAsked(node.id);
             }}
             onPaneClick={() => { setOpen(null); setAdding(null); }}
             onPaneContextMenu={(event) => { if (!manages) return; event.preventDefault(); const spot = toFlow.current({ x: event.clientX, y: event.clientY }); startAdding({ spot: { x: Math.round(spot.x), y: Math.round(spot.y) } }); }}
-            onNodeContextMenu={(event, node) => { if (manages && !run && !WITHOUT_PANEL.has(node.id)) openAt({ kind: onGate(event) ? 'wait' : 'step', id: node.id }, event); }}
+            onNodeContextMenu={(event, node) => { if (manages && !run && !WITHOUT_PANEL.has(node.id)) openAt({ kind: onGate(event) ? 'wait' : 'step', id: inviterOf(node.id) ?? node.id }, event); }}
             onEdgeContextMenu={(event, edge) => { if (!manages || run) return; if (onGate(event)) openAt({ kind: 'wait', id: edge.target }, event); else if (edge.deletable) openAt({ kind: 'link', id: edge.id, from: edge.source, to: edge.target }, event); }}
-            onEdgeMouseEnter={(_, edge) => { if (manages) setHovered(edge.id); }}
+            onEdgeMouseEnter={(_, edge) => { if (manages && !inviterOf(edge.source) && !inviterOf(edge.target)) setHovered(edge.id); }}
             onEdgeMouseLeave={() => setHovered(null)}
           >
             <FlowTools canvas={canvas} />
@@ -326,12 +336,24 @@ const shownJob = (member: TeamMember, agents: readonly LibraryAgent[]) => {
   return job && !member.name.toLowerCase().startsWith(job.toLowerCase()) ? job : null;
 };
 
+/** What a session of the pipeline starts without, one list a kind. */
+function OffLists({ restrict = NO_RESTRICT, onChange }: { restrict?: TriggerRestrict; onChange: (next: TriggerRestrict) => void }) {
+  const fields = t.automata.triggers.fields;
+  const off = (next: Partial<TriggerRestrict>) => onChange({ ...restrict, ...next });
+  return (
+    <>
+      <div className="cp-flow__field"><span>{fields.pluginsOff}</span><LinesField value={restrict.plugins} label={fields.pluginsOff} placeholder="*" onChange={(plugins) => off({ plugins })} /></div>
+      <div className="cp-flow__field"><span>{fields.serversOff}</span><LinesField value={restrict.mcpServers} label={fields.serversOff} placeholder="github" onChange={(mcpServers) => off({ mcpServers })} /></div>
+      <div className="cp-flow__field"><span>{fields.skillsOff}</span><LinesField value={restrict.skills} label={fields.skillsOff} placeholder="deploy" onChange={(skills) => off({ skills })} /></div>
+      <div className="cp-flow__field"><span>{fields.toolsOff}</span><LinesField value={restrict.tools ?? []} label={fields.toolsOff} placeholder="Workflow" onChange={(tools) => off({ tools })} /></div>
+    </>
+  );
+}
+
 /** A member's own run settings, as a trigger's: its Claude Code role, its folder, its rules and what it starts without. */
 function RunSettings({ member, teamFolder, edit }: { member: TeamMember; teamFolder: string; edit: (changes: Partial<TeamMember>) => void }) {
   const words = t.teams.flow;
   const fields = t.automata.triggers.fields;
-  const restrict = member.restrict ?? NO_RESTRICT;
-  const off = (next: Partial<TriggerRestrict>) => edit({ restrict: { ...restrict, ...next } });
   return (
     <details className="cp-flow__more" open={!!(member.role || member.cwd || member.allowedTools?.length || member.restrict)}>
       <summary><ChevronRightIcon />{words.runSettings}</summary>
@@ -339,19 +361,13 @@ function RunSettings({ member, teamFolder, edit }: { member: TeamMember; teamFol
       {!providerCan(member.provider, 'roles') && <p className="cp-flow__note">{fields.roleAgentNote}</p>}
       <label><span>{words.folder}</span><input value={member.cwd ?? ''} placeholder={teamFolder} spellCheck={false} onChange={(e) => edit({ cwd: e.target.value.trim() || undefined })} /></label>
       <div className="cp-flow__field"><span>{fields.rules}</span><LinesField value={member.allowedTools ?? []} label={fields.rules} placeholder={fields.rulesPlaceholder} onChange={(rules) => edit({ allowedTools: rules.length ? rules : undefined })} /></div>
-      {providerCan(member.provider, 'restrict') && (
-        <>
-          <div className="cp-flow__field"><span>{fields.pluginsOff}</span><LinesField value={restrict.plugins} label={fields.pluginsOff} placeholder="*" onChange={(plugins) => off({ plugins })} /></div>
-          <div className="cp-flow__field"><span>{fields.serversOff}</span><LinesField value={restrict.mcpServers} label={fields.serversOff} placeholder="github" onChange={(mcpServers) => off({ mcpServers })} /></div>
-          <div className="cp-flow__field"><span>{fields.skillsOff}</span><LinesField value={restrict.skills} label={fields.skillsOff} placeholder="deploy" onChange={(skills) => off({ skills })} /></div>
-        </>
-      )}
+      {providerCan(member.provider, 'restrict') && <OffLists restrict={member.restrict} onChange={(restrict) => edit({ restrict })} />}
     </details>
   );
 }
 
-function RunTab({ model, effort, account, empty, member, pipelineMode, edit, teamFolder }: {
-  model: string; effort: Effort | ''; account?: string; empty?: string; member?: TeamMember; pipelineMode?: PermissionMode; edit: (changes: Partial<TeamMember>) => void; teamFolder: string;
+function RunTab({ model, effort, restrict, account, empty, member, pipelineMode, edit, teamFolder }: {
+  model: string; effort: Effort | ''; /** the lead's: a member brings its own */ restrict?: TriggerRestrict; account?: string; empty?: string; member?: TeamMember; pipelineMode?: PermissionMode; edit: (changes: Partial<TeamMember>) => void; teamFolder: string;
 }) {
   const accounts = useSessions((s) => s.accounts);
   const agent = member?.provider;
@@ -367,7 +383,7 @@ function RunTab({ model, effort, account, empty, member, pipelineMode, edit, tea
       {member && agentsFound && (
         <div className="cp-flow__field">
           <span>{t.composer.tune.provider}</span>
-          <AgentSelect value={member.provider} onChange={(provider) => edit(provider ? { provider, model: '', effort: '', account: undefined, fastMode: undefined, ultracode: undefined, restrict: undefined } : { provider: undefined, model: '' })} />
+          <AgentSelect value={member.provider} onChange={(provider) => edit({ ...(member.recruit ? { recruit: { ...member.recruit, models: [] } } : {}), ...(provider ? { provider, model: '', effort: '', account: undefined, fastMode: undefined, ultracode: undefined, restrict: undefined } : { provider: undefined, model: '' }) })} />
         </div>
       )}
       {member && accounts.length > 1 && providerCan(member.provider, 'account') && (
@@ -417,6 +433,12 @@ function RunTab({ model, effort, account, empty, member, pipelineMode, edit, tea
           )}
           <RunSettings member={member} teamFolder={teamFolder} edit={edit} />
         </>
+      )}
+      {!member && (
+        <details className="cp-flow__more" open={!!restrict}>
+          <summary><ChevronRightIcon />{t.automata.triggers.groups.restrict}</summary>
+          <OffLists restrict={restrict} onChange={(next) => edit({ restrict: next })} />
+        </details>
       )}
       <p className="cp-pipes__note"><InfoIcon />{member ? words.launchNote : words.leadNote}</p>
     </div>
@@ -558,13 +580,50 @@ function FlowTools({ canvas }: { canvas: RefObject<HTMLDivElement | null> }) {
   );
 }
 
+/** The agents one member added, at work together: one link reaches them all, one leaves them. */
+function RecruitsGroup({ id }: NodeProps) {
+  const { drawn, run } = useFlow();
+  const recruits = recruitsIn(drawn.members, id);
+  const agent = recruits[0]?.agent;
+  const kind = useSessions((s) => agentOf(s.agents, agent)?.name) ?? (agent ? run?.crew?.agents[agent]?.name : undefined) ?? '';
+  return (
+    <div className="cp-flow__group">
+      <Handle type="target" position={Position.Top} className="cp-flow__handle" isConnectable={false} />
+      <span>{t.teams.flow.recruitsGroup(recruits.length, kind)}</span>
+      <Handle type="source" id="ok" position={Position.Bottom} className="cp-flow__handle" isConnectable={false} />
+    </div>
+  );
+}
+
+/** The agents a member may add once it has split the work: their card holds the place they will take. */
+function RecruitsNode({ id }: NodeProps) {
+  const { draft, manages, vertical, open } = useFlow();
+  const agents = useSessions((s) => s.agents);
+  const inviter = inviterOf(id);
+  const recruit = draft.members.find((each) => each.id === inviter)?.recruit;
+  if (!inviter || !recruit) return null;
+  const words = t.teams.flow;
+  const name = words.recruitsCard(agentOf(agents, recruit.agent)?.name ?? '');
+  return (
+    <div className="cp-flow__add">
+      <Handle type="target" position={vertical ? Position.Top : Position.Left} className="cp-flow__handle" isConnectable={false} />
+      <div className="cp-flow__add-card cp-flow__recruits" data-open={open === inviter || undefined} title={manages ? words.recruit : undefined}>
+        <span className="cp-flow__add-icon"><CrewIcon /></span>
+        <span className="cp-flow__text"><b title={name}>{name}</b><small>{words.recruitsMost(recruit.max)}</small></span>
+      </div>
+      <Handle type="source" id="ok" position={vertical ? Position.Bottom : Position.Right} className="cp-flow__handle" isConnectable={false} />
+      <GrowButton from={inviter} />
+    </div>
+  );
+}
+
 type Picked = { id: string; name: string } | null;
 
 function ghostSpot(team: TeamInput, adding: AddAt, heights: ReadonlyMap<string, number>): TeamSpot {
   if (adding.spot) return adding.spot;
   const probe = newMember(team, '');
   const placed = adding.from && adding.to ? insertBetween(team, adding.from, adding.to, probe) : adding.from ? addAfter(team, adding.from, probe) : { ...team, members: [...team.members, probe] };
-  return editSpots(placed, heights).get(probe.id) ?? { x: 0, y: 0 };
+  return editSpots(withRecruitPlaces(placed), heights).get(probe.id) ?? { x: 0, y: 0 };
 }
 
 function editSpots(team: TeamInput, heights: ReadonlyMap<string, number>): Map<string, TeamSpot> {
@@ -588,9 +647,11 @@ function ProviderBadge({ provider, model }: { provider: WorkerCli; model: string
   return <span className="cp-pipes__badge" data-provider={provider} title={model ? `${name} · ${model}` : name}>{model ? `${name} · ${model}` : name}</span>;
 }
 
+const modelName = (model: string) => models().find(([value]) => value && value === model)?.[1] ?? model;
+
 export function ModelBadge({ model }: { model: string }) {
   if (!model) return <span className="cp-pipes__badge" title={t.teams.pipes.modelDefault}>{t.teams.pipes.modelDefault}</span>;
-  const label = models().find(([value]) => value === model)?.[1] ?? model;
+  const label = modelName(model);
   return <span className="cp-pipes__badge" data-model={model} title={label}>{label}</span>;
 }
 
@@ -683,6 +744,63 @@ function GhostNode() {
 }
 
 type StepEdit = (changes: Partial<TeamMember>) => void;
+
+const RECRUIT_MODELS = ['opus', 'sonnet'];
+
+/** Whether an agent may add others to a run, how many, on what models and what each of them is. */
+function Recruiting({ member }: { member: TeamMember }) {
+  const { draft, change } = useFlow();
+  const agents = useSessions((s) => s.agents);
+  const options = useModelOptions(member.account).filter(([model]) => model);
+  const words = t.teams.flow;
+  const { recruit } = member;
+  const room = MAX_MEMBERS - placesTaken(draft.members) + (recruit?.max ?? 0);
+  const set = (next: TeamRecruit | undefined) => change(withRecruit(draft, member.id, next));
+  const turn = (on: boolean) => set(on ? { max: Math.min(room, DEFAULT_RECRUITS), models: member.provider ? [] : RECRUIT_MODELS.filter((model) => options.some(([each]) => each === model)), ...(agents[0] ? { agent: agents[0].id } : {}) } : undefined);
+  const chosen = recruit?.models ?? [];
+  const offered = [...options, ...chosen.filter((model) => !options.some(([each]) => each === model)).map((model) => [model, model] as const)];
+  return (
+    <fieldset className="cp-flow__starts cp-flow__recruit">
+      <label className="cp-tune__switch">
+        <strong>{words.recruit}</strong>
+        <input type="checkbox" role="switch" checked={!!recruit} aria-checked={!!recruit} disabled={!recruit && room < 1} onChange={(e) => turn(e.target.checked)} />
+      </label>
+      <p className="cp-flow__note">{!recruit && room < 1 ? words.recruitFull : words.recruitHint}</p>
+      {recruit && (
+        <>
+          <div className="cp-flow__field">
+            <span>{words.recruitMost}</span>
+            <div className="cp-segmented cp-pipes__choices" data-count={MAX_RECRUITS} role="group" aria-label={words.recruitMost}>
+              {Array.from({ length: MAX_RECRUITS }, (_, at) => at + 1).map((count) => (
+                <button key={count} type="button" aria-pressed={recruit.max === count} disabled={count > room} title={count > room ? words.recruitFull : undefined} onClick={() => set({ ...recruit, max: count })}>{count}</button>
+              ))}
+            </div>
+          </div>
+          {!member.provider && (
+            <div className="cp-flow__field">
+              <span>{words.recruitModels}</span>
+              <div className="cp-segmented cp-pipes__choices" data-count={offered.length} role="group" aria-label={words.recruitModels}>
+                {offered.map(([model, label]) => (
+                  <button key={model} type="button" aria-pressed={chosen.includes(model)} title={label} onClick={() => set({ ...recruit, models: chosen.includes(model) ? chosen.filter((each) => each !== model) : [...chosen, model] })}>{label}</button>
+                ))}
+              </div>
+              <p className="cp-flow__note">{chosen.length ? words.recruitModelsHint : words.recruitModelsNone}</p>
+            </div>
+          )}
+          <div className="cp-flow__field">
+            <span>{words.recruitAgent}</span>
+            <select value={recruit.agent ?? ''} aria-label={words.recruitAgent} onChange={(e) => set({ max: recruit.max, models: recruit.models, ...(e.target.value ? { agent: e.target.value } : {}) })}>
+              <option value="">{words.noAgent}</option>
+              {agents.map((each) => <option key={each.id} value={each.id}>{each.role && each.role !== each.name ? words.agentOption(each.name, each.role) : each.name}</option>)}
+              {recruit.agent && !agentOf(agents, recruit.agent) && <option value={recruit.agent}>{words.missingAgent}</option>}
+            </select>
+          </div>
+          <p className="cp-flow__note">{words.recruitNote}</p>
+        </>
+      )}
+    </fieldset>
+  );
+}
 
 /** What a step waits for before it starts, an agent's or a script's. */
 function StartsWhen({ member, edit }: { member: TeamMember; edit: StepEdit }) {
@@ -877,7 +995,7 @@ function Inspector() {
       {!member?.script && (tab === 'run' ? (
         member
           ? <RunTab model={member.model} effort={member.effort} account={member.account} empty={chosen ? words.flow.modelOf(chosen.name) : undefined} member={member} pipelineMode={draft.permissionMode} edit={edit} teamFolder={draft.cwd} />
-          : <RunTab model={lead.model} effort={lead.effort} edit={(changes) => change({ ...draft, lead: { ...lead, ...(changes.model !== undefined ? { model: changes.model } : {}), ...(changes.effort !== undefined ? { effort: changes.effort } : {}) } })} teamFolder={draft.cwd} />
+          : <RunTab model={lead.model} effort={lead.effort} restrict={lead.restrict} edit={(changes) => change({ ...draft, lead: { ...lead, ...(changes.model !== undefined ? { model: changes.model } : {}), ...(changes.effort !== undefined ? { effort: changes.effort } : {}), ...(changes.restrict ? { restrict: changes.restrict } : {}) } })} teamFolder={draft.cwd} />
       ) : member ? (
         <div className="cp-flow__edit">
           <div className="cp-flow__field">
@@ -926,6 +1044,7 @@ function Inspector() {
             </div>
           </fieldset>
           <OnKo member={member} />
+          <Recruiting member={member} />
         </div>
       ) : (
         <div className="cp-flow__edit">
@@ -1111,7 +1230,7 @@ function CommandLine({ command }: { command: string }) {
 }
 
 function AgentNode({ id, selected }: NodeProps) {
-  const { draft, face, open, manages, run, vertical, onGo, onOpen } = useFlow();
+  const { draft, drawn, face, open, manages, run, vertical, onGo, onOpen } = useFlow();
   const agents = useSessions((s) => s.agents);
   const words = t.teams;
   const member = draft.members.find((each) => each.id === id);
@@ -1128,9 +1247,11 @@ function AgentNode({ id, selected }: NodeProps) {
   const said = member.command ? `/${member.command}` : job || undefined;
   const model = member.model || agentOf(agents, member.agent)?.model || '';
   const marked = !!model || member.ultracode || member.fastMode || !!member.provider;
+  const heldBy = held.map((other) => draft.members.find((each) => each.id === other)?.name ?? other);
+  const go = run && live && asksUser(run, live, draft) && !run.halted && onGo ? <GoButtons member={live} onGo={onGo} onOpen={onOpen} /> : null;
   return (
-    <div className="cp-flow__node" data-ultracode={member.ultracode || undefined} data-outs={forwardKo ? 2 : 1} data-selected={selected || undefined} data-open={expanded || undefined} data-step={live?.step} data-ko={ko || undefined} data-held={held.length > 0 || undefined} title={run ? openTitle(member) : undefined}>
-      {member.wait && !gateOnLink(draft.members, member) ? <Gate member={member} wait={member.wait} live={live} /> : <Handle type="target" position={vertical ? Position.Top : Position.Left} className="cp-flow__handle" title={manages ? words.flow.linkTo : undefined} />}
+    <div className="cp-flow__node" data-ultracode={member.ultracode || undefined} data-outs={forwardKo ? 2 : 1} data-selected={selected || undefined} data-open={expanded || undefined} data-step={live?.step} data-ko={ko || undefined} data-held={held.length > 0 || undefined} data-recruited={!!member.recruitedBy || undefined} title={run ? openTitle(member) : undefined}>
+      {member.wait && !gateOnLink(drawn.members, drawn.members.find((each) => each.id === id) ?? member) ? <Gate member={member} wait={member.wait} live={live} /> : <Handle type="target" position={vertical ? Position.Top : Position.Left} className="cp-flow__handle" title={manages ? words.flow.linkTo : undefined} />}
       {run && anyMark && (
         <span className="cp-flow__marks">
           <span className="cp-flow__any-mark" title={words.flow.any}>{words.flow.anyMark}</span>
@@ -1140,7 +1261,7 @@ function AgentNode({ id, selected }: NodeProps) {
         {face(member.name, member.agent, run ? 'md' : 'lg')}
         <span className="cp-flow__text">
           <b title={run ? undefined : member.name}><ScrollingName className="cp-flow__name">{member.name}</ScrollingName></b>
-          {run && <RunFacts run={run} member={live} job={job} />}
+          {run && <RunFacts run={run} member={live} job={job} model={member.recruitedBy ? modelName(model) : ''} />}
           {!run && member.script && <CommandLine command={member.script.command} />}
           {!run && !member.script && (said || marked) && (
             <span className="cp-flow__role">
@@ -1164,26 +1285,27 @@ function AgentNode({ id, selected }: NodeProps) {
           )}
           {!run && !sendsBack.length && policy !== 'halt' && <span className="cp-flow__route" data-tone="ko">{policy === 'lead' ? <LeadIcon /> : <NextIcon />}<span>{words.flow.koMarks[policy]}</span></span>}
         </span>
-        {live && <RunStatus member={live} own={member} held={held.map((other) => draft.members.find((each) => each.id === other)?.name ?? other)} />}
+        {live && <RunStatus member={live} own={member} held={heldBy} />}
       </div>
-      {live && <RunSaid member={live} />}
-      {run && live && asksUser(run, live, draft) && !run.halted && onGo && <GoButtons member={live} onGo={onGo} onOpen={onOpen} />}
-      {ko && live.reason && <p className="cp-flow__reason" title={live.reason}>{live.reason}</p>}
+      {live && <RunFoot standing={{ member: live, own: member, held: heldBy }} go={go} />}
       <Handle type="source" id="ok" position={vertical ? Position.Bottom : Position.Right} className="cp-flow__handle" data-out="ok" title={manages ? words.flow.okHandle : undefined} />
       {(manages || forwardKo) && <Handle type="source" id="ko" position={vertical ? Position.Bottom : Position.Right} className="cp-flow__handle" data-out="ko" title={manages ? words.flow.koHandle : undefined} />}
-      <GrowButton from={id} />
+      {!member.recruit && <GrowButton from={id} />}
       {(member.ultracode || (live?.step === 'started' && !ko && held.length === 0)) && <Fibre />}
     </div>
   );
 }
 
-function RunStatus({ member, own, held }: { member: TeamRunMember; own: TeamMember; held: string[] }) {
+type Standing = { member: TeamRunMember; own: TeamMember; held: string[] };
+
+function useStanding({ member, own, held }: Standing) {
   const words = t.teams;
   // a script step has no turn: it runs
   const steps = own.script ? { ...words.run.steps, started: words.flow.running } : words.run.steps;
   const state = useSessions((s) => (member.sessionId ? s.sessions[member.sessionId]?.state : undefined));
   const idle = member.step === 'started' && own.finish === 'verdict' && !!state && !['work', 'starting', 'perm'].includes(state);
-  const shown = held.length ? { tone: 'held', icon: <LockIcon />, label: words.flow.held, title: words.flow.heldBy(held.join(', ')) }
+  return held.length ? { tone: 'held', icon: <LockIcon />, label: words.flow.held, title: words.flow.heldBy(held.join(', ')) }
+    : member.skipped ? { tone: 'idle', icon: <NextIcon />, label: words.flow.skipped, title: words.flow.skipped }
     : member.step === 'done' ? (member.verdict === 'ko' ? { tone: 'ko', icon: <FailedIcon />, label: words.flow.ko } : { tone: 'ok', icon: <CheckIcon />, label: words.flow.ok })
     : member.step === 'started' && member.late ? { tone: 'ask', icon: <AlertIcon />, label: words.flow.late }
     : idle ? { tone: 'idle', icon: <PauseIcon />, label: words.flow.paused, title: words.flow.pausedHint }
@@ -1193,24 +1315,46 @@ function RunStatus({ member, own, held }: { member: TeamRunMember; own: TeamMemb
     : member.step === 'failed' ? { tone: 'ko', icon: <FailedIcon />, label: steps.failed }
     : member.step === 'interrupted' ? { tone: 'ko', icon: <PauseIcon />, label: steps.interrupted }
     : null;
+}
+
+function RunStatus(standing: Standing) {
+  const shown = useStanding(standing);
   if (!shown) return null;
   return <span className="cp-flow__status" data-tone={shown.tone} title={'title' in shown ? shown.title : shown.label}>{shown.icon}<span>{shown.label}</span></span>;
 }
 
-function RunFacts({ run, member, job }: { run: TeamRun; member?: TeamRunMember; job: string | null }) {
+function RunFacts({ run, member, job, model }: { run: TeamRun; member?: TeamRunMember; job: string | null; model: string }) {
   const now = useNow(30_000);
   const session = useSessions((s) => (member?.sessionId ? s.sessions[member.sessionId] : undefined));
   const { from, to } = member ? memberSpan(run, member, session) : {};
   const end = member?.step === 'started' ? now : to;
   const time = from !== undefined && end !== undefined && end > from ? formatDuration(end - from) : '';
-  if (!job && !time) return null;
-  return <small className="cp-flow__facts">{job && <span>{job}</span>}{time && <time>{time}</time>}</small>;
+  const kind = model || job;
+  if (!kind && !time) return null;
+  return <small className="cp-flow__facts" title={[job, model, time].filter(Boolean).join(' · ')}>{kind && <span>{kind}</span>}{time && <time>{time}</time>}</small>;
 }
 
-function RunSaid({ member }: { member: TeamRunMember }) {
+function RunFoot({ standing, go }: { standing: Standing; go: ReactNode }) {
+  const { member, own } = standing;
   const session = useSessions((s) => (member.sessionId ? s.sessions[member.sessionId] : undefined));
-  const said = member.step === 'done' && member.verdict === 'ko' ? '' : lastSentence(session?.lastWords ?? session?.lastMessage ?? '');
-  return said ? <p className="cp-flow__said" title={said}>{said}</p> : null;
+  const shown = useStanding(standing);
+  const ko = member.step === 'done' && member.verdict === 'ko';
+  const said = ko ? member.reason ?? '' : lastSentence(session?.lastWords ?? session?.lastMessage ?? '');
+  const recruited = !!own.recruitedBy;
+  if (recruited && go) return <div className="cp-flow__foot">{go}</div>;
+  const urgent = !go && (shown?.tone === 'ko' || shown?.tone === 'ask');
+  const labelled = urgent || (recruited && !said);
+  return (
+    <>
+      {(labelled || said) && (
+        <div className="cp-flow__foot">
+          {labelled && <b data-tone={urgent ? shown?.tone : undefined}>{shown?.label ?? t.teams.run.steps.waiting}</b>}
+          {said && <p title={said}>{said}</p>}
+        </div>
+      )}
+      {go}
+    </>
+  );
 }
 
 function RunPanel({ run, draft }: { run: TeamRun; draft: TeamInput }) {

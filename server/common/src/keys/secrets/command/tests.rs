@@ -274,3 +274,23 @@ async fn leaves_alone_what_a_command_that_ended_left_running() {
     })
     .await;
 }
+
+#[test]
+fn quotes_for_git_bash_only_what_it_would_misread() {
+    for (argument, quoted) in [
+        (r#""$@""#, r#""\"$@\"""#),
+        (r#"{"a":1}"#, r#""{\"a\":1}""#),
+        ("it's", r#""it's""#),
+        ("*.p8", r#""*.p8""#),
+        ("a\nb", "\"a\nb\""),
+        ("~/key", r#""~/key""#),
+        ("@body.json", r#""@body.json""#),
+        (r#"a\"b"#, r#""a\\\"b""#),
+        (r"(x)\", r#""(x)\\""#),
+    ] {
+        assert_eq!(quoted_for_git_bash(argument).as_deref(), Some(quoted), "{argument}");
+    }
+    for argument in ["-c", "os-secret", "", "a \"b\"", r"C:\Users\me", r"\\server\share"] {
+        assert_eq!(quoted_for_git_bash(argument), None, "{argument}");
+    }
+}

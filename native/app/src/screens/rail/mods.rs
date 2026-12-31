@@ -164,5 +164,5 @@ pub(super) fn buttons(app: &Snowkite) -> Option<El> {
         context_menu_beside(key, movable(app, List::Mods, &each.id, button), Beside::Always, move |app| pinned_items(app, &of))
     });
     let placed = el().key("rail-placed").size(0.0, 0.0).role("status").label(app.rail.placed.clone()).live_region(LiveRegion::Polite);
-    Some(nav(t().mods.rail, buttons, theme).child(placed.absolute(0.0, 0.0)))
+    Some(nav(t().mods.rail, buttons).child(placed.absolute(0.0, 0.0)))
 }

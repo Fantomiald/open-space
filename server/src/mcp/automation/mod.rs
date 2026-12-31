@@ -22,9 +22,10 @@ use std::future::ready;
 
 use futures_util::FutureExt;
 use futures_util::future::LocalBoxFuture;
-use serde_json::Value;
+use serde_json::{Value, json};
 use shared::automation::triggers::{APPROVED_TOOLS, WITH_APPROVAL};
-use shared::types::{AccountInfo, PermissionMode, SessionInfo};
+use shared::lists::list_sections::section_holding;
+use shared::types::{AccountInfo, ListSections, PermissionMode, SessionInfo};
 
 use crate::base::json::{Json, as_json, as_string};
 use crate::i18n::st;
@@ -51,6 +52,7 @@ impl ToolGroup for AutomationTools {
             "pipeline_rename" => teammates::rename(call).boxed_local(),
             "pipeline_tag" => teammates::tag(call).boxed_local(),
             "pipeline_verdict" => teammates::verdict(call).boxed_local(),
+            "pipeline_recruit" => teammates::recruit(call).boxed_local(),
             "list_agents" => done(agents::list(&call)),
             "create_agent" => agents::create(call).boxed_local(),
             "list_roles" => agents::roles(call).boxed_local(),
@@ -86,6 +88,14 @@ async fn with_approval(call: ToolCall<'_>) -> ToolResult {
         return Err(st().triggers.mcp.approval_fields.to_owned());
     };
     server.call_tool(caller, wanted, given, true).await
+}
+
+/// A row of a list with the user's section it is in.
+fn filed(mut row: Value, sections: Option<&ListSections>, id: &str) -> Value {
+    if let Some(section) = sections.and_then(|sections| section_holding(sections, id)) {
+        row["section"] = json!(section.name);
+    }
+    row
 }
 
 fn unknown_tool(name: &str) -> String {

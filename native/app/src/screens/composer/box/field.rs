@@ -2,14 +2,14 @@
 
 use std::borrow::Cow;
 
-use rune::{Color, Cursor, Cx, El, Family, KeyEvent, Span, TextEdit, TextHighlight, TextStyle, Tx, auto_grow, col, el, row, text, text_input};
+use rune::{Color, Cursor, Cx, El, Family, KeyEvent, PointerButton, PointerEvent, Span, TextEdit, TextHighlight, TextStyle, Tx, auto_grow, col, el, row, text, text_input};
 use snowkite_core::protocol::SessionState;
 use snowkite_core::rules::js;
 use snowkite_core::rules::providers::{Capability, provider_can};
 use snowkite_core::rules::session_names::display_name;
 use snowkite_core::words::t;
 
-use super::{above, edit_of, files, is_run, keep, offers, send, session};
+use super::{Waking, above, edit_of, files, is_run, keep, offers, send, session};
 use crate::Snowkite;
 use crate::icons::tools;
 use crate::screens::conversation::thread::copy_selected;
@@ -85,7 +85,7 @@ pub fn field(app: &Snowkite, id: &str, submit: fn(&mut Snowkite, &str, &mut Tx),
         |session| (t().composer.composer.field_label)(display_name(&session.name, session.title.as_deref())),
     );
     let list = offers::chosen(app, id);
-    let [edited, changed, sent, pasted, keyed, pressed, chosen] = [(); 7].map(|()| id.to_owned());
+    let [edited, changed, sent, pasted, keyed, pressed, chosen, woken] = [(); 8].map(|()| id.to_owned());
     let mut input = text_input(edit, font)
         .key(KEY)
         .label(name)
@@ -96,6 +96,8 @@ pub fn field(app: &Snowkite, id: &str, submit: fn(&mut Snowkite, &str, &mut Tx),
         // the system's checker, in the system's language; the field's menu offers its words
         .spellcheck(!shell)
         .no_focus_ring()
+        .wrap_anywhere()
+        .trailing_space_on_double_click(false)
         .w_full()
         .return_inserts_newline(super::enter_breaks(app))
         .expanded(list.is_some())
@@ -108,12 +110,28 @@ pub fn field(app: &Snowkite, id: &str, submit: fn(&mut Snowkite, &str, &mut Tx),
         })
         .on_input_paste(move |app: &mut Snowkite, content, tx| (session(app, &pasted).is_some() || is_run(app, &pasted)) && files::paste(app, &pasted, content, tx))
         .on_submit(move |app: &mut Snowkite, tx: &mut Tx| submit(app, &sent, tx))
+        .on_any_press(move |app: &mut Snowkite, button: PointerButton, at: PointerEvent, _: &mut Tx| {
+            let inside = at.x >= 0.0 && at.y >= 0.0 && at.x < at.w && at.y < at.h;
+            if inside && button == PointerButton::Primary {
+                let (asleep, at) = (!app.message_box.draft(&woken).edit.focused, at.window());
+                app.message_box.waking = asleep.then(|| Waking { id: woken.clone(), from: (at.x, at.y), caret: 0, dragged: false });
+            }
+        })
         // the pointer let go: what was selected with it is copied, when the settings say so (`CopyOnSelect.tsx`)
         .on_pressing_change(move |app: &mut Snowkite, pressing, tx| {
-            if !pressing && let Some(draft) = app.message_box.drafts.get(&chosen) {
-                let words = draft.edit.selected().to_owned();
-                copy_selected(app, &words, tx);
+            let woken = app.message_box.waking.as_mut().filter(|waking| waking.id == chosen);
+            let Some(draft) = app.message_box.drafts.get_mut(&chosen) else { return };
+            if pressing {
+                woken.into_iter().for_each(|waking| waking.caret = draft.edit.focus);
+                return;
             }
+            let shaken = woken.filter(|waking| !waking.dragged).map(|waking| waking.caret);
+            app.message_box.waking = None;
+            if let Some(caret) = shaken {
+                return draft.edit.set_caret(caret);
+            }
+            let words = draft.edit.selected().to_owned();
+            copy_selected(app, &words, tx);
         });
     if let Some(line) = list {
         input = input.controls(offers::list_key(id)).active_descendant(line);

@@ -15,8 +15,9 @@ use tokio::time::sleep;
 
 use crate::app::hub::{Hub, Page};
 use crate::base::environment::build_claude_environment;
+use crate::base::peer;
 use crate::i18n::st;
-use crate::terminal::desktop::{Platform, find_terminals, open_terminal};
+use crate::terminal::desktop::{Platform, find_terminals, open_terminal, open_terminal_of_wsl};
 use crate::terminal::manager::{TerminalDeps, TerminalListener, TerminalManager};
 use crate::terminal::processes::{self, Process};
 use crate::terminal::pty::{NativePtys, end_tree};
@@ -144,6 +145,10 @@ impl Terminal {
             }
         });
         let kind: Option<TerminalKind> = self.hub.settings.borrow().preferences.terminal.clone();
+        // the tests open no window
+        if self.platform == Platform::Linux && peer::in_wsl() && !cfg!(test) {
+            return open_terminal_of_wsl(&folder).await;
+        }
         open_terminal(self.platform, &folder, kind.as_ref()).await
     }
 }

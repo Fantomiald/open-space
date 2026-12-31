@@ -646,6 +646,8 @@ fn takes_reopen_and_relaunch() {
     kept(json!({ "t": "reopenTeamRun", "runId": RUN }));
     kept(json!({ "t": "relaunchTeamMember", "runId": RUN, "memberId": "m2" }));
     refused(json!({ "t": "relaunchTeamMember", "runId": RUN, "memberId": "../" }));
+    kept(json!({ "t": "skipTeamMember", "runId": RUN, "memberId": "r2" }));
+    refused(json!({ "t": "skipTeamMember", "runId": RUN, "memberId": "../" }));
 }
 
 /// takes the stop, continue and launch account messages from the page

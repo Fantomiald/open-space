@@ -3,10 +3,10 @@
 
 use rune::{Cursor, Cx, El, Key, KeyEvent, Mods, ScrollSpec, TextEdit, TextStyle, Tx, col, el, row, text};
 use snowkite_core::help::platform::shortcut;
-use snowkite_core::protocol::{AccountInfo, ApiProvider, Effort, Finish, KoPolicy, LateAction, PermissionMode, PullRequestEvent, TeamInput, TeamMember, TeamWait};
+use snowkite_core::protocol::{AccountInfo, ApiProvider, Effort, Finish, KoPolicy, LateAction, PermissionMode, PullRequestEvent, TeamInput, TeamMember, TeamRecruit, TeamWait};
 use snowkite_core::rules::providers::{Capability, provider_can};
 use snowkite_core::rules::scripts::{MAX_SCRIPT_KEYS, parse_script};
-use snowkite_core::rules::teams::is_downstream;
+use snowkite_core::rules::teams::{DEFAULT_RECRUITS, MAX_MEMBERS, MAX_RECRUITS, is_downstream, places_taken};
 use snowkite_core::state::desk::SettingsSection;
 use snowkite_core::state::list::labels::{mode_label, models};
 use snowkite_core::state::teams::agents::{agent_of, run_options};
@@ -20,15 +20,21 @@ use super::draft::{unlink, with_member};
 use super::fields::Text;
 use super::{Go, add, change, draft, duplicate, on, open, refusal_words, remove, remove_wait};
 use crate::icons::marks::{MarkSize, agent_logo};
-use crate::kit::{self, Button, Field, Opt, Tone, icon_button, switch};
+use crate::kit::frames::{page_head, page_title};
+use crate::kit::{self, Button, Field, Opt, Tone, icon_button, sheet, switch};
 use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::screens::shared::marks::{agent_choices, agent_models, agent_select, offers_agents, team_face};
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
+/// On each side of what the panel holds, and between two of them.
+const SIDE: f32 = 16.0;
+
 const WAITS: [&str; 4] = ["you", "pullRequest", "delay", "lead"];
 const EVENTS: [&str; 4] = ["opened", "checksPassed", "approved", "merged"];
 const POLICIES: [&str; 3] = ["halt", "lead", "continue"];
+/// The models a step that may add agents chooses from, until the user says otherwise.
+const RECRUIT_MODELS: [&str; 2] = ["opus", "sonnet"];
 const MODES: [PermissionMode; 4] = [PermissionMode::Auto, PermissionMode::AcceptEdits, PermissionMode::Manual, PermissionMode::Plan];
 
 pub fn key(id: &str) -> String {
@@ -70,6 +76,19 @@ pub fn ask_ko(app: &mut Snowkite, id: &str, tx: &mut Tx) {
 fn edited(app: &mut Snowkite, id: &str, step: &str, act: impl FnOnce(&mut TeamMember), tx: &mut Tx) {
     let Some(team) = draft(app, id).map(|team| with_member(team, step, act)) else { return };
     change(app, id, team, None, tx);
+}
+
+/// Changes what a step may add, in one step back.
+fn recruited(app: &mut Snowkite, id: &str, step: &str, act: impl FnOnce(Option<TeamRecruit>) -> Option<TeamRecruit>, tx: &mut Tx) {
+    let Some(team) = draft(app, id) else { return };
+    let before = team.members.iter().find(|member| member.id == step).and_then(|member| member.recruit.clone());
+    let next = edit::with_recruit(team, step, act(before));
+    change(app, id, next, None, tx);
+}
+
+fn toggled(models: &[String], model: &str) -> Vec<String> {
+    let left: Vec<String> = models.iter().filter(|each| *each != model).cloned().collect();
+    if left.len() < models.len() { left } else { [left, vec![model.to_owned()]].concat() }
 }
 
 fn typed(app: &mut Snowkite, id: &str, step: &str, what: Text, tx: &mut Tx) {
@@ -169,14 +188,27 @@ impl Panel<'_> {
         across: usize,
         choose: impl Fn(&mut Snowkite, &str, &mut Tx) + Clone + 'static,
     ) -> El {
+        self.toggles(name, label, items, |id| (chosen == Some(id), false), across, choose)
+    }
+
+    /// The same, any of them on together. `state`: whether one is on, and whether it cannot be picked.
+    fn toggles(
+        &self,
+        name: &str,
+        label: &str,
+        items: Vec<(String, String, Option<String>)>,
+        state: impl Fn(&str) -> (bool, bool),
+        across: usize,
+        choose: impl Fn(&mut Snowkite, &str, &mut Tx) + Clone + 'static,
+    ) -> El {
         let c = &self.theme().colors;
         let key = format!("{}-{name}", key_of(self));
-        let mut ground = col().key(key.clone()).role("group").label(label.to_owned()).w_full().padding(3.0).gap(2.0).radius(sizes::RADIUS_MD).fill(c.shade_2);
+        let mut ground = col().key(key.clone()).role("group").label(label.to_owned()).w_full().padding(2.0).gap(1.0).radius(sizes::RADIUS_MD).fill(c.shade_2);
         // the page writes the efforts in the font of code, so that the six fit
-        let font = if name == "effort" { TextStyle::new(10.5, sizes::REGULAR).mono() } else { sizes::LABEL };
+        let font = if name == "effort" { TextStyle::new(sizes::TEXT_2XS, sizes::REGULAR).mono() } else { sizes::LABEL };
         let mut items = items.into_iter().peekable();
         while items.peek().is_some() {
-            let mut line = row().w_full().gap(2.0);
+            let mut line = row().w_full().gap(1.0);
             for at in 0..across {
                 let Some((id, words, help)) = items.next() else {
                     if at > 0 {
@@ -184,11 +216,11 @@ impl Panel<'_> {
                     }
                     continue;
                 };
-                let on = chosen == Some(id.as_str());
+                let (on, off) = state(id.as_str());
                 let choose = choose.clone();
-                let mut button =
-                    row().key(format!("{key}-{id}")).role("button").label(words.clone()).a11y_selected(on).focusable(true).press_on_return().cursor(Cursor::Pointer).hover_group();
-                button = button.grow(1.0).flex_basis(0.0).min_w(0.0).h(26.0).items_center().justify_center().radius(5.0);
+                let mut button = row().key(format!("{key}-{id}")).role("button").label(words.clone()).a11y_selected(on);
+                button = if off { button.opacity(0.4).disabled(true) } else { button.focusable(true).press_on_return().cursor(Cursor::Pointer).hover_group() };
+                button = button.grow(1.0).flex_basis(0.0).min_w(0.0).h(sizes::HEIGHT_SMALL).items_center().justify_center().radius(sizes::RADIUS_SM);
                 if on {
                     button = button.fill(c.tint_2);
                 }
@@ -197,7 +229,10 @@ impl Panel<'_> {
                     Some(help) => button.help(help),
                     None => button.help_when_descendant_truncated("words", words, None),
                 };
-                line = line.child(button.focus_ring(2.0, -2.0, c.focus).on_press(move |app: &mut Snowkite, tx: &mut Tx| choose(app, &id, tx)));
+                if !off {
+                    button = button.focus_ring(2.0, -2.0, c.focus).on_press(move |app: &mut Snowkite, tx: &mut Tx| choose(app, &id, tx));
+                }
+                line = line.child(button);
             }
             ground = ground.child(line);
         }
@@ -208,38 +243,31 @@ impl Panel<'_> {
     pub fn head(&self, mark: El, name: &str, about: Option<&str>, actions: Vec<El>) -> El {
         let c = &self.theme().colors;
         let id = self.id();
-        let back = icon_button(format!("{}-back", key_of(self)), t().teams.flow.back, icons::chevron_left())
+        let back = icon_button(format!("{}-back", key_of(self)), t().teams.flow.back, icons::back())
             .on_press(move |app: &mut Snowkite, tx: &mut Tx| {
                 let adding = app.graph.boards.get(&id).is_some_and(|board| board.ui.adding.is_some());
                 if adding { super::start_adding(app, &id, None, tx) } else { open(app, &id, None) }
             })
             .build(self.theme());
-        let words = col()
-            .grow(1.0)
-            .min_w(0.0)
-            .child(text(name.to_owned()).font(sizes::STRONG).color(c.text).truncate())
-            .children(about.map(|about| text(about.to_owned()).font(sizes::SMALL).color(c.text_muted).truncate()));
-        let line = row().w_full().min_h(48.0).px(8.0).py(6.0).gap(8.0).items_center().fill(c.head).child(back).child(mark).child(words).children(actions);
-        col().key("head").w_full().child(line).child(el().w_full().h(1.0).fill(c.tint_2))
+        let about = about.map(|about| text(about.to_owned()).font(sizes::SMALL).color(c.text_muted).truncate().shrink());
+        let words = row().grow(1.0).min_w(0.0).gap(8.0).items_baseline().child(page_title(name, self.theme()).shrink_by(0.0).max_w_full()).children(about);
+        page_head("head", self.theme()).pl(8.0).gap(8.0).child(back).child(mark).child(words).child(row().gap(2.0).children(actions))
     }
 
     fn note(&self, words: &str) -> El {
         text(words.to_owned()).font(sizes::SMALL).color(self.theme().colors.text_muted).wrap()
     }
 
+    /// From side to side of the panel, whatever is left on each side of what it holds.
+    fn edge(&self) -> El {
+        row().w_full().child(el().grow(1.0).mx(-SIDE).h(1.0).fill(self.theme().colors.tint_2))
+    }
+
     /// What goes together, under a line and a title.
     fn group(&self, title: &str, body: Vec<El>) -> El {
         let c = &self.theme().colors;
         let shown = text(title.to_owned()).font(sizes::STRONG).color(c.text).a11y_hidden();
-        col()
-            .key(format!("group-{title}"))
-            .role("group")
-            .label(title.to_owned())
-            .w_full()
-            .gap(8.0)
-            .child(el().w_full().h(1.0).fill(c.tint_2))
-            .child(el().pt(4.0).child(shown))
-            .children(body)
+        col().key(format!("group-{title}")).role("group").label(title.to_owned()).w_full().gap(8.0).child(self.edge()).child(el().pt(12.0).child(shown)).children(body)
     }
 
     /// A line of words that opens something.
@@ -271,7 +299,7 @@ impl Panel<'_> {
                 .py(2.0)
                 .gap(6.0)
                 .items_center()
-                .radius(14.0)
+                .radius(sizes::RADIUS_MD)
                 .fill(c.nav)
                 .border(1.0, c.panel_line);
             list = list.child(
@@ -331,9 +359,13 @@ impl Panel<'_> {
         items.push(("back".to_owned(), words.ko_back.to_owned(), None));
         let (id, step) = (self.id(), member.id.clone());
         let held: Vec<String> = targets.iter().map(|each| each.id.clone()).collect();
+        let first = format!("{}-ko-to-0-trigger", key_of(self));
         let choose = move |app: &mut Snowkite, chosen: &str, tx: &mut Tx| {
             if chosen == "back" {
                 app.graph.board(&id).ui.sending = true;
+                // under what was in sight, maybe
+                tx.focus_when_shown(first.clone(), false);
+                tx.scroll_into_view(first.clone());
                 return;
             }
             app.graph.board(&id).ui.sending = false;
@@ -427,14 +459,7 @@ impl Panel<'_> {
         let agents = self.app.state.teams.agents();
         let step = member.id.as_str();
         let chosen = agent_of(agents, member.agent.as_deref());
-        let mut options = vec![Opt::new("", words.flow.no_agent)];
-        options.extend(agents.iter().map(|each| {
-            let (name, role) = (&each.agent.name, &each.agent.role);
-            Opt::new(&each.agent.id, if role.is_empty() || role == name { name.clone() } else { (words.flow.agent_option)(name, role) })
-        }));
-        if let Some(gone) = member.agent.as_ref().filter(|_| chosen.is_none()) {
-            options.push(Opt::new(gone, words.flow.missing_agent));
-        }
+        let options = self.agent_options(member.agent.as_deref());
         let (id, at) = (self.id(), member.id.clone());
         let select = self.select("agent", words.flow.agent, options, Some(member.agent.as_deref().unwrap_or_default()), false, layer, move |app, picked, tx| {
             let Some(name) = agent_of(app.state.teams.agents(), Some(picked)).map(|agent| agent.agent.name.clone()) else {
@@ -463,7 +488,79 @@ impl Panel<'_> {
         ];
         body.push(self.finish(member, layer));
         body.push(self.on_ko(member, layer));
+        body.push(self.recruiting(member, layer));
         body
+    }
+
+    /// Whether an agent may add others to a run, how many, on what models and what each of them is.
+    fn recruiting(&self, member: &TeamMember, layer: &mut Vec<El>) -> El {
+        let c = &self.theme().colors;
+        let words = &t().teams.flow;
+        let agents = self.app.state.teams.agents();
+        let recruit = member.recruit.as_ref();
+        let room = (MAX_MEMBERS as u64 + recruit.map_or(0, |recruit| recruit.max)).saturating_sub(places_taken(&self.team.members) as u64);
+        let account = member.account.as_deref().and_then(|id| self.app.state.accounts.accounts().iter().find(|account| stored(account) == id));
+        let mut models = model_names(account);
+        let usual: Vec<String> =
+            RECRUIT_MODELS.iter().filter(|model| member.provider.is_none() && models.iter().any(|(each, _)| each == *model)).map(|model| (*model).to_owned()).collect();
+        let first = TeamRecruit { max: DEFAULT_RECRUITS.min(room), models: usual, agent: agents.first().map(|agent| agent.agent.id.clone()) };
+        let (id, step) = (self.id(), member.id.clone());
+        let control = switch(format!("{}-recruit", key_of(self)), words.recruit, recruit.is_some())
+            .disabled(recruit.is_none() && room == 0)
+            .on_change(move |app: &mut Snowkite, on, tx| recruited(app, &id, &step, |_| on.then(|| first.clone()), tx));
+        let title = text(words.recruit).font(sizes::STRONG).color(c.text).grow(1.0).a11y_hidden();
+        let head = row().w_full().pt(12.0).gap(8.0).items_center().child(title).child(control.build(self.theme()));
+        let whole = col().key("group-recruit").role("group").label(words.recruit).w_full().gap(8.0).child(self.edge()).child(head);
+        let whole = whole.child(self.note(if recruit.is_none() && room == 0 { words.recruit_full } else { words.recruit_hint }));
+        let Some(recruit) = recruit else { return whole };
+        let (id, step) = (self.id(), member.id.clone());
+        let counts = (1..=MAX_RECRUITS).map(|count| (count.to_string(), count.to_string(), (count > room).then(|| words.recruit_full.to_owned()))).collect();
+        let on = |count: &str| (count == recruit.max.to_string(), count.parse::<u64>().is_ok_and(|count| count > room));
+        let most = self.toggles("recruit-max", words.recruit_most, counts, on, MAX_RECRUITS as usize, move |app, count, tx| {
+            let Ok(max) = count.parse() else { return };
+            recruited(app, &id, &step, |recruit| recruit.map(|recruit| TeamRecruit { max, ..recruit }), tx);
+        });
+        let mut whole = whole.child(self.labelled(words.recruit_most, most));
+        if member.provider.is_none() {
+            models.extend(recruit.models.iter().filter(|model| !models.iter().any(|(each, _)| each == *model)).map(|model| (model.clone(), model.clone())).collect::<Vec<_>>());
+            let (id, step) = (self.id(), member.id.clone());
+            let across = across(models.len());
+            let items = models.into_iter().map(|(model, label)| (model, label.clone(), Some(label))).collect();
+            let pick = self.toggles(
+                "recruit-models",
+                words.recruit_models,
+                items,
+                |model| (recruit.models.iter().any(|each| each == model), false),
+                across,
+                move |app, model, tx| {
+                    recruited(app, &id, &step, |recruit| recruit.map(|recruit| TeamRecruit { models: toggled(&recruit.models, model), ..recruit }), tx);
+                },
+            );
+            let note = if recruit.models.is_empty() { words.recruit_models_none } else { words.recruit_models_hint };
+            whole = whole.child(self.labelled(words.recruit_models, pick).child(self.note(note)));
+        }
+        let (id, step) = (self.id(), member.id.clone());
+        let chosen = recruit.agent.as_deref();
+        let pick = self.select("recruit-agent", words.recruit_agent, self.agent_options(chosen), Some(chosen.unwrap_or_default()), false, layer, move |app, picked, tx| {
+            let agent = Some(picked.to_owned()).filter(|picked| !picked.is_empty());
+            recruited(app, &id, &step, |recruit| recruit.map(|recruit| TeamRecruit { agent, ..recruit }), tx);
+        });
+        whole.child(self.labelled(words.recruit_agent, pick)).child(self.note(words.recruit_note))
+    }
+
+    /// The agents of the library, after none of them; the one chosen, even deleted.
+    fn agent_options(&self, chosen: Option<&str>) -> Vec<Opt> {
+        let words = &t().teams.flow;
+        let agents = self.app.state.teams.agents();
+        let mut options = vec![Opt::new("", words.no_agent)];
+        options.extend(agents.iter().map(|each| {
+            let (name, role) = (&each.agent.name, &each.agent.role);
+            Opt::new(&each.agent.id, if role.is_empty() || role == name { name.clone() } else { (words.agent_option)(name, role) })
+        }));
+        if let Some(gone) = chosen.filter(|chosen| agent_of(agents, Some(chosen)).is_none()) {
+            options.push(Opt::new(gone, words.missing_agent));
+        }
+        options
     }
 
     /// When an agent's part is done, and how long it may take.
@@ -547,6 +644,7 @@ impl Panel<'_> {
             body.push(self.labelled(words.effort, choice));
         }
         let Some(member) = member else {
+            body.push(self.lead_off());
             body.push(self.told(words.lead_note));
             return body;
         };
@@ -563,7 +661,7 @@ impl Panel<'_> {
                 .child(icon)
                 .child(text(words.to_owned()).font(sizes::STRONG).color(c.text).grow(1.0).a11y_hidden())
                 .child(control.build(self.theme()));
-            col().w_full().gap(12.0).child(el().w_full().h(1.0).fill(c.tint_2)).child(line)
+            col().w_full().gap(SIDE).child(self.edge()).child(line)
         };
         let c = &self.theme().colors;
         let lit = |icon: El, on: bool, color| icons::sized(icon, sizes::ICON_SM).color(if on { color } else { c.text_muted });
@@ -648,26 +746,9 @@ impl Panel<'_> {
             Some(_) => icons::sized(icons::globe(), 16.0).color(c.text_secondary),
             None => icons::sized(icons::its_me(), 16.0).color(c.text_muted),
         };
-        let trigger = row()
-            .role("button")
-            .label(format!("{}: {name}", words.runs_on))
-            .w_full()
-            .h(sizes::HEIGHT)
-            .pl(8.0)
-            .pr(8.0)
-            .gap(8.0)
-            .items_center()
-            .radius(sizes::RADIUS_MD)
-            .fill(c.field)
-            .border(1.0, c.line)
-            .focusable(true)
-            .press_on_return()
-            .cursor(Cursor::Pointer)
-            .child(mark)
-            .child(text(name).font(sizes::BODY).color(c.text).truncate().grow(1.0).min_w(0.0).a11y_hidden())
-            .child(icons::sized(icons::chevron_down(), sizes::ICON_XS).color(c.text_muted));
+        let trigger = kit::chosen(&name, Some(mark), self.theme()).role("button").label(format!("{}: {name}", words.runs_on)).focusable(true).press_on_return();
         let (id, step) = (self.id(), member.id.clone());
-        menu_under(format!("{}-account", key_of(self)), kit::ring(trigger, self.theme()), move |app: &Snowkite| {
+        menu_under(format!("{}-account", key_of(self)), trigger, move |app: &Snowkite| {
             let words = &t().teams.flow;
             let picked = draft(app, &id).and_then(|team| team.members.iter().find(|member| member.id == step)?.account.clone()).unwrap_or_default();
             let row = |name: String, value: String| {
@@ -698,38 +779,11 @@ impl Panel<'_> {
 
     /// Its Claude Code role, its folder, its rules and what it starts without.
     fn own_settings(&self, member: &TeamMember) -> El {
-        let c = &self.theme().colors;
         let words = &t().teams.flow;
         let fields = &t().automata.triggers.fields;
         let step = member.id.as_str();
         let set = member.role.is_some() || member.cwd.is_some() || member.allowed_tools.as_ref().is_some_and(|rules| !rules.is_empty()) || member.restrict.is_some();
-        let unfolded = self.board.ui.more.unwrap_or(set);
-        let id = self.id();
-        let fold = row()
-            .key(format!("{}-more", key_of(self)))
-            .role("button")
-            .label(words.run_settings)
-            .expanded(unfolded)
-            .w_full()
-            .gap(8.0)
-            .items_center()
-            .focusable(true)
-            .press_on_return()
-            .cursor(Cursor::Pointer)
-            .hover_group()
-            .child(icons::sized(if unfolded { icons::chevron_down() } else { icons::chevron_right() }, 14.0).color(c.text_secondary))
-            .child(
-                text(words.run_settings)
-                    .font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(18.0))
-                    .color(c.text_secondary)
-                    .group_color(c.text)
-                    .wrap()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .a11y_hidden(),
-            )
-            .on_press(move |app: &mut Snowkite, _: &mut Tx| app.graph.board(&id).ui.more = Some(!unfolded));
-        let mut all = col().w_full().gap(8.0).child(kit::ring(fold, self.theme()));
+        let (mut all, unfolded) = self.fold(words.run_settings, set);
         if !unfolded {
             return all;
         }
@@ -741,11 +795,59 @@ impl Panel<'_> {
         all = all.child(self.field(step, Text::Folder, words.folder, |field| field.placeholder(self.team.cwd.clone())));
         all = all.child(self.field(step, Text::Rules, fields.rules, |field| field.placeholder(fields.rules_placeholder).rows(2, 12).code()));
         if provider_can(provider, Capability::Restrict) {
-            for (what, label, hint) in [(Text::Plugins, fields.plugins_off, "*"), (Text::Servers, fields.servers_off, "github"), (Text::Skills, fields.skills_off, "deploy")] {
-                all = all.child(self.field(step, what, label, |field| field.placeholder(hint).rows(2, 12).code()));
-            }
+            all = all.children(self.off_lists(step));
         }
         all
+    }
+
+    /// What the lead starts without: it has no role, folder nor rules of its own.
+    fn lead_off(&self) -> El {
+        let (all, unfolded) = self.fold(t().automata.triggers.groups.restrict, self.team.lead.restrict.is_some());
+        if unfolded { all.children(self.off_lists(LEAD)) } else { all }
+    }
+
+    /// What a session of the pipeline starts without, one list a kind.
+    fn off_lists(&self, step: &str) -> Vec<El> {
+        let fields = &t().automata.triggers.fields;
+        let lists = [
+            (Text::Plugins, fields.plugins_off, "*"),
+            (Text::Servers, fields.servers_off, "github"),
+            (Text::Skills, fields.skills_off, "deploy"),
+            (Text::Tools, fields.tools_off, "Workflow"),
+        ];
+        lists.map(|(what, label, hint)| self.field(step, what, label, |field| field.placeholder(hint).rows(2, 12).code())).into()
+    }
+
+    /// The line that shows or hides the rest, unfolded from the start when something in it is set.
+    fn fold(&self, words: &str, set: bool) -> (El, bool) {
+        let c = &self.theme().colors;
+        let unfolded = self.board.ui.more.unwrap_or(set);
+        let id = self.id();
+        let fold = row()
+            .key(format!("{}-more", key_of(self)))
+            .role("button")
+            .label(words.to_owned())
+            .expanded(unfolded)
+            .w_full()
+            .gap(8.0)
+            .items_center()
+            .focusable(true)
+            .press_on_return()
+            .cursor(Cursor::Pointer)
+            .hover_group()
+            .child(icons::sized(if unfolded { icons::chevron_down() } else { icons::chevron_right() }, 14.0).color(c.text_secondary))
+            .child(
+                text(words.to_owned())
+                    .font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(18.0))
+                    .color(c.text_secondary)
+                    .group_color(c.text)
+                    .wrap()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .a11y_hidden(),
+            )
+            .on_press(move |app: &mut Snowkite, _: &mut Tx| app.graph.board(&id).ui.more = Some(!unfolded));
+        (col().w_full().gap(8.0).child(kit::ring(fold, self.theme())), unfolded)
     }
 
     fn step(&self, member: Option<&TeamMember>, layer: &mut Vec<El>) -> El {
@@ -761,7 +863,7 @@ impl Panel<'_> {
         if member.is_some() {
             let (own, step, gone, going) = (self.id(), id.to_owned(), self.id(), id.to_owned());
             let help = format!("{} ({})", words.flow.duplicate, shortcut(cfg!(target_os = "macos"), "D"));
-            let copy = icon_button(format!("{}-duplicate", key_of(self)), words.flow.duplicate, icons::duplicate()).small().tone(Tone::Secondary).help(help);
+            let copy = icon_button(format!("{}-duplicate", key_of(self)), words.flow.duplicate, icons::duplicate()).help(help);
             actions.push(
                 copy.on_press(move |app: &mut Snowkite, tx: &mut Tx| {
                     duplicate(app, &own, &step, tx);
@@ -769,7 +871,6 @@ impl Panel<'_> {
                 .build(self.theme()),
             );
             let gone = icon_button(format!("{}-remove", key_of(self)), words.flow.remove, icons::remove())
-                .small()
                 .tone(Tone::Danger)
                 .on_press(move |app: &mut Snowkite, tx: &mut Tx| remove(app, &gone, &going, tx));
             actions.push(gone.build(self.theme()));
@@ -806,11 +907,11 @@ impl Panel<'_> {
             .w_full()
             .grow(1.0)
             .min_h(0.0)
-            .padding(12.0)
-            .gap(12.0)
+            .padding(SIDE)
+            .gap(SIDE)
             .scroll(ScrollSpec::default())
             .children(body);
-        col().key(key_of(self)).w_full().h_full().min_h(0.0).child(head).children(tabs.map(|tabs| row().key("tabs").w_full().px(14.0).pt(10.0).child(tabs))).child(scrolled)
+        col().key(key_of(self)).w_full().h_full().min_h(0.0).child(head).children(tabs.map(|tabs| row().key("tabs").w_full().px(SIDE).pt(12.0).child(tabs))).child(scrolled)
     }
 
     fn wait(&self, member: &TeamMember, wait: &TeamWait, layer: &mut Vec<El>) -> El {
@@ -818,7 +919,7 @@ impl Panel<'_> {
         let kind = wait_kind(wait);
         let step = member.id.as_str();
         let (id, own) = (self.id(), member.id.clone());
-        let gone = icon_button(format!("{}-remove", key_of(self)), words.wait_remove, icons::remove()).small().tone(Tone::Danger);
+        let gone = icon_button(format!("{}-remove", key_of(self)), words.wait_remove, icons::remove()).tone(Tone::Danger);
         let gone = gone.on_press(move |app: &mut Snowkite, tx: &mut Tx| remove_wait(app, &id, &own, tx)).build(self.theme());
         let head = self.head(self.wait_mark(kind), words.wait_title, Some(&(words.pause_before)(&member.name)), vec![gone]);
         let (id, own, now) = (self.id(), member.id.clone(), kind);
@@ -944,7 +1045,7 @@ fn key_of(panel: &Panel) -> String {
 }
 
 pub fn title(words: &str, theme: &Theme) -> El {
-    text(words.to_owned()).font(TextStyle::new(sizes::TEXT_XS, sizes::SEMIBOLD).lh(18.0)).color(theme.colors.text_secondary).wrap().a11y_hidden()
+    sheet::label(words, theme).a11y_hidden()
 }
 
 fn pair(one: El, other: El) -> El {
@@ -989,6 +1090,10 @@ fn model_names(account: Option<&AccountInfo>) -> Vec<(String, String)> {
 /// The step runs on another agent: what only the one before took goes.
 fn on_provider(member: &mut TeamMember, provider: Option<String>) {
     member.model = String::new();
+    // the models of one are not those of another
+    if let Some(recruit) = &mut member.recruit {
+        recruit.models.clear();
+    }
     if provider.is_some() {
         member.effort = Effort::default();
         (member.account, member.fast_mode, member.ultracode, member.restrict) = (None, None, None, None);

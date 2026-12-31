@@ -1,5 +1,5 @@
 import type { SessionInfo } from '../../shared/protocol.ts';
-import { asksUser, DEFAULT_TEAM, isDownstream, koPending, LEAD, MEMBER_ENDS, membersWithout, newMemberId, type TeamInput, type TeamMember, type TeamPost, type TeamRun, type TeamRunMember, type TeamSpot, type TeamWait } from '../../shared/teams.ts';
+import { asksUser, canSkip, DEFAULT_TEAM, isDownstream, koPending, LEAD, MEMBER_ENDS, membersWithout, newMemberId, type TeamInput, type TeamMember, type TeamPost, type TeamRecruit, type TeamRun, type TeamRunMember, type TeamSpot, type TeamWait } from '../../shared/teams.ts';
 import { DEFAULT_SCRIPT_MINUTES, type ScriptOutcome } from '../../shared/scripts.ts';
 import { plainText } from '../lib/format.ts';
 import { pageCopy, type PublishedPage } from './feed.ts';
@@ -74,7 +74,8 @@ export function runProgress(run: TeamRun, sessions: Readonly<Record<string, Sess
   const ready = run.members.filter((member) => asksUser(run, member));
   if (ready.length) return at('go', ready);
   for (const step of ['blocked', 'interrupted'] as const) {
-    const stuck = run.members.filter((member) => member.step === step);
+    // a recruit that failed holds what follows until the user says what to do, as one that was cut
+    const stuck = run.members.filter((member) => member.step === step || (step === 'interrupted' && member.step === 'failed' && canSkip(run.crew?.members ?? [], member)));
     if (stuck.length) return at(step, stuck);
   }
   const lead = run.leadSessionId ? sessions[run.leadSessionId] : undefined;
@@ -120,6 +121,77 @@ export const newTeamInput = (cwd: string, model: string, permissionMode: TeamInp
 
 export function withoutMember(team: TeamInput, id: string): TeamInput {
   return { ...team, members: membersWithout(team.members, new Set([id])) };
+}
+
+/** After the id of a member, the card that stands for the agents it may add. */
+export const RECRUITS = '+';
+export const inviterOf = (id: string) => (id.endsWith(RECRUITS) ? id.slice(0, -RECRUITS.length) : null);
+
+/**
+ * The pipeline as it is drawn: a card where a member may add agents, between it and those that follow. In a run, only until
+ * it has added them or is done without any, and no card keeps the place it was given before they came.
+ */
+export function withRecruitPlaces<T extends Pick<TeamInput, 'lead' | 'members' | 'start'>>(team: T, run?: Pick<TeamRun, 'members'> | null): T {
+  const open = team.members.filter((member) => member.recruit && (!run || (!team.members.some((each) => each.recruitedBy === member.id) && run.members.some((live) => live.memberId === member.id && live.step !== 'done')))).map((member) => member.id);
+  const free = !!run && team.members.some((member) => member.recruit);
+  if (!open.length && !free) return team;
+  const members = team.members.flatMap((member): TeamMember[] => {
+    const drawn = { ...member, ...(free ? { spot: undefined } : {}), after: member.after.map((other) => (open.includes(other) ? `${other}${RECRUITS}` : other)) };
+    return open.includes(member.id) ? [drawn, { id: `${member.id}${RECRUITS}`, name: '', job: '', command: '', prompt: '', model: '', effort: '', after: [member.id] }] : [drawn];
+  });
+  return { ...team, members, ...(free ? { start: undefined, lead: { ...team.lead, spot: undefined } } : {}) };
+}
+
+/** The agents a group holds: those its inviter added, when there are several. */
+export const recruitsIn = (members: readonly TeamMember[], id: string) => {
+  const inviter = inviterOf(id);
+  return inviter ? members.filter((member) => member.recruitedBy === inviter) : [];
+};
+export const isGrouped = (members: readonly TeamMember[], member: TeamMember) => !!member.recruitedBy && members.some((each) => inviterOf(each.id) === member.recruitedBy);
+
+/** A run in a column: the agents one member added are at work together, so one group stands for them in the links. */
+export function withRecruitGroups<T extends Pick<TeamInput, 'members'>>(team: T): T {
+  const several = team.members.filter((member) => team.members.filter((each) => each.recruitedBy === member.id).length > 1).map((member) => member.id);
+  if (!several.length) return team;
+  const members = team.members.flatMap((member): TeamMember[] => {
+    if (member.recruitedBy && several.includes(member.recruitedBy)) return [{ ...member, afterKo: undefined }];
+    const after = [...new Set(member.after.map((other) => {
+      const inviter = team.members.find((each) => each.id === other)?.recruitedBy;
+      return inviter && several.includes(inviter) ? `${inviter}${RECRUITS}` : other;
+    }))];
+    const drawn = { ...member, after };
+    return several.includes(member.id) ? [drawn, { id: `${member.id}${RECRUITS}`, name: '', job: '', command: '', prompt: '', model: '', effort: '', after: [member.id] }] : [drawn];
+  });
+  return { ...team, members };
+}
+
+/** The spots of a run in a column, its rows spread, and the size of each group round the cards it holds. */
+export function runUprightSpots(team: Pick<TeamInput, 'members'>, heights: ReadonlyMap<string, number>): { spots: Map<string, TeamSpot>; groups: Map<string, { width: number; height: number }> } {
+  const flat = uprightSpots(team);
+  const held = team.members.map((member) => ({ id: member.id, recruits: recruitsIn(team.members, member.id) })).filter(({ recruits }) => recruits.length > 0);
+  const places = held.map(({ id }) => [id, flat.get(id)!] as const);
+  for (const [id] of places) flat.delete(id);
+  const spots = spreadRows(flat, heights);
+  const groups = new Map<string, { width: number; height: number }>();
+  held.forEach(({ id, recruits }, at) => {
+    const top = Math.min(...recruits.map((member) => spots.get(member.id)!.y)) - GROUP.head;
+    const bottom = Math.max(...recruits.map((member) => spots.get(member.id)!.y + (heights.get(member.id) ?? UPRIGHT_SIZE.height))) + GROUP.pad;
+    spots.set(id, { x: places[at][1].x, y: top });
+    groups.set(id, { width: GROUP.width, height: bottom - top });
+  });
+  return { spots, groups };
+}
+
+/** Lets a member add agents, or no longer: what the user placed under it makes room for their card, or takes it back. */
+export function withRecruit(team: TeamInput, id: string, recruit: TeamRecruit | undefined): TeamInput {
+  const own = team.members.find((member) => member.id === id);
+  if (!own) return team;
+  const down = (Number(!!recruit) - Number(!!own.recruit)) * (EDIT_SIZE.height + EDIT_SIZE.row);
+  return { ...team, members: team.members.map((member) => {
+    if (member.id === id) return { ...member, recruit };
+    if (!down || !member.uprightSpot || !isDownstream(team.members, id, member.id)) return member;
+    return { ...member, uprightSpot: { x: member.uprightSpot.x, y: member.uprightSpot.y + down } };
+  }) };
 }
 
 export function toggleAfter(team: TeamInput, id: string, other: string): TeamInput {
@@ -182,11 +254,14 @@ export const NODE_SIZE = { width: 240, height: 96, lead: 64, start: 40 };
 const UPRIGHT_SIZE = { height: 66, lead: 52 };
 export const EDIT_SIZE = { height: 60, lead: NODE_SIZE.lead, row: 64 };
 const UPRIGHT_GAP = { x: 20, lead: 16, start: 40, row: 72 };
+/** The block that holds the agents added during a run, two by two: one link in, one out. */
+const GROUP = { width: NODE_SIZE.width * 2 + 20 + 24, pad: 12, head: 36 };
 
 export function uprightSpots(team: Pick<TeamInput, 'members'>, size: { height: number; lead: number; row?: number } = UPRIGHT_SIZE): Map<string, TeamSpot> {
   const depthOf = pulledRight(team.members, depthsOf(team.members));
   const rows = new Map<number, string[]>();
   for (const member of team.members) {
+    if (isGrouped(team.members, member)) continue;
     const depth = depthOf(member.id);
     rows.set(depth, [...(rows.get(depth) ?? []), member.id]);
   }
@@ -196,13 +271,30 @@ export function uprightSpots(team: Pick<TeamInput, 'members'>, size: { height: n
   const gated = team.members.some((member) => depthOf(member.id) === top && member.wait);
   const first = start + NODE_SIZE.start + (gated ? size.row ?? UPRIGHT_GAP.row : UPRIGHT_GAP.start);
   const spots = new Map<string, TeamSpot>([[LEAD, { x: -half, y: 0 }], [FLOW_START, { x: -half, y: start }]]);
-  [...rows.keys()].sort((a, b) => a - b).forEach((depth, index) => {
+  const widthOf = (id: string) => (recruitsIn(team.members, id).length ? GROUP.width : NODE_SIZE.width);
+  let y = first;
+  for (const depth of [...rows.keys()].sort((a, b) => a - b)) {
     const ids = rows.get(depth)!;
-    ids.forEach((id, place) => { spots.set(id, { x: Math.round((place - (ids.length - 1) / 2) * (NODE_SIZE.width + UPRIGHT_GAP.x) - half), y: first + index * (size.height + (size.row ?? UPRIGHT_GAP.row)) }); });
-  });
+    const groups = ids.filter((id) => widthOf(id) === GROUP.width);
+    const top = y + (groups.length ? GROUP.head : 0);
+    let x = -(ids.reduce((sum, id) => sum + widthOf(id), 0) + (ids.length - 1) * UPRIGHT_GAP.x) / 2;
+    let lines = 1;
+    for (const id of ids) {
+      spots.set(id, { x: Math.round(x), y: groups.includes(id) ? y : top });
+      const held = recruitsIn(team.members, id);
+      held.forEach((member, place) => {
+        const alone = place === held.length - 1 && place % 2 === 0;
+        const across = NODE_SIZE.width + UPRIGHT_GAP.x;
+        spots.set(member.id, { x: Math.round(x + GROUP.pad + (alone ? across / 2 : (place % 2) * across)), y: top + Math.floor(place / 2) * (size.height + UPRIGHT_GAP.x) });
+      });
+      lines = Math.max(lines, Math.ceil(held.length / 2));
+      x += widthOf(id) + UPRIGHT_GAP.x;
+    }
+    y = top + lines * size.height + (lines - 1) * UPRIGHT_GAP.x + (groups.length ? GROUP.pad : 0) + (size.row ?? UPRIGHT_GAP.row);
+  }
   for (const [depth, ids] of rows) {
     const next = team.members.filter((member) => depthOf(member.id) === depth + 1 && ids.length === 1 && member.after.includes(ids[0]));
-    if (next.length === 1 && (rows.get(depth + 1)?.length ?? 0) > 1) spots.set(ids[0], { ...spots.get(ids[0])!, x: spots.get(next[0].id)!.x });
+    if (next.length === 1 && (rows.get(depth + 1)?.length ?? 0) > 1) spots.set(ids[0], { ...spots.get(ids[0])!, x: spots.get(next[0].id)!.x + (widthOf(next[0].id) - widthOf(ids[0])) / 2 });
   }
   return spots;
 }
@@ -250,7 +342,7 @@ export function runViewport(bounds: Bounds, size: { width: number; height: numbe
   };
 }
 
-export const EDIT_ZOOM = { least: 0.8, most: 1 };
+export const EDIT_ZOOM = { least: 0.7, most: 1 };
 
 export function editViewport(bounds: Bounds, size: { width: number; height: number }): { x: number; y: number; zoom: number } {
   const across = (size.width - RUN_PADDING.x * 2) / bounds.width;

@@ -18,8 +18,8 @@ use snowkite_core::state::store::scope::{is_device, is_limited};
 use snowkite_core::words::{language, t};
 
 use super::look;
-use super::look::{CONTROL, HINT, NARROW, PHONE, PHONE_SIDE, Row, heavier, quiet, words};
-use super::{Fields, Page, banner, change, close, folders, frame, go_to, style, wallpaper};
+use super::look::{BLOCK_SIDE, CONTROL, HINT, NARROW, PHONE, Row, heavier, quiet, words};
+use super::{Fields, Page, app_icon as dock_icon, banner, change, close, folders, frame, go_to, style, wallpaper};
 use crate::desktop::files::open_link;
 use crate::desktop::update;
 use crate::kit::shown::{Copied, copy_button, copyable};
@@ -147,11 +147,12 @@ impl Drawer<'_, '_> {
 /// What another screen draws, under what it is for (`Block` of `src/command/PrefsRow.tsx`).
 fn block(page: &Page, id: &str, title: &str, hint: &str, body: El) -> El {
     let c = &page.theme.colors;
-    let hint = text(hint.to_owned()).font(HINT).color(c.text_muted).wrap().max_w(640.0);
+    // in its section, the head of its group says it
+    let hint = page.searching.then(|| text(hint.to_owned()).font(HINT).color(c.text_muted).wrap().max_w(640.0));
     let lit = page.app.settings.lit.as_ref().is_some_and(|(lit, _)| lit == id);
-    let all = col().key(format!("setting-{id}")).w_full().py(14.0).px(if page.width <= PHONE { PHONE_SIDE } else { 0.0 }).gap(12.0).role("group").label(title.to_owned());
+    let all = col().key(format!("setting-{id}")).w_full().py(14.0).px(BLOCK_SIDE).gap(12.0).role("group").label(title.to_owned());
     let all = if lit { all.fill(c.flash) } else { all };
-    all.child(hint).child(body)
+    all.children(hint).child(body)
 }
 
 /// Awake with its lid closed too: the server asks for the password of the Mac first, so it is on once the server says so
@@ -288,14 +289,12 @@ pub fn one(page: &mut Page, id: &str, cx: &mut Cx<Snowkite>) -> Option<El> {
         "reduceMotion" => toggle!("reduceMotion" reduce_motion),
         "windowStyle" => {
             let picker = style::view(page, cx);
-            let draw = draw!("windowStyle", rows.window_style.title);
-            draw.end(draw.row(rows.window_style.hint).wide().control(picker))
+            block(page, "windowStyle", rows.window_style.title, rows.window_style.hint, picker)
         }
         "wallpaper" => {
             let room = cx.layout_size("styles").map_or(page.room, |[width, _]| width);
             let picker = wallpaper::view(page, room);
-            let draw = draw!("wallpaper", rows.wallpaper.title);
-            draw.end(draw.row(rows.wallpaper.hint).wide().control(picker))
+            block(page, "wallpaper", rows.wallpaper.title, rows.wallpaper.hint, picker)
         }
         "wallpaperVersion" if !is_built_in_wallpaper(wallpaper::chosen(now)) => return None,
         "wallpaperVersion" => {
@@ -326,12 +325,16 @@ pub fn one(page: &mut Page, id: &str, cx: &mut Cx<Snowkite>) -> Option<El> {
         "terminalThread" => toggle!("terminalThread" terminal_thread),
         "aquarium" => {
             let picker = (now.aquarium == Some(true)).then(|| banner::view(page, cx));
-            let side = if page.width <= PHONE { PHONE_SIDE } else { 0.0 };
-            let picker = picker.map(|picker| col().w_full().px(side).pb(14.0).child(picker));
+            let picker = picker.map(|picker| col().w_full().px(BLOCK_SIDE).pb(14.0).child(picker));
             col().w_full().child(toggle!("aquarium" aquarium)).children(picker)
         }
         "bannerPlace" if now.aquarium != Some(true) => return None,
         "bannerPlace" => app_choice!("bannerPlace" banner_place: "bottom", "top"),
+        "appIcon" if cfg!(target_os = "macos") => {
+            let picker = dock_icon::view(page);
+            let draw = draw!("appIcon", rows.app_icon.title);
+            draw.end(draw.row(rows.app_icon.hint).control(picker))
+        }
         "sound" => {
             let draw = draw!("sound", rows.sound.title);
             let sound = switch("sound-switch", rows.sound.title, !app.state.desk.ui().muted).on_change(|app: &mut Snowkite, _, tx| app.act(tx, |desk| desk.toggle_sound()));
@@ -349,6 +352,10 @@ pub fn one(page: &mut Page, id: &str, cx: &mut Cx<Snowkite>) -> Option<El> {
         "keepAwake" => app_toggle!("keepAwake" keep_awake),
         "lidAwake" if cfg!(target_os = "macos") => lid_awake(&draw!("lidAwake", rows.lid_awake.title), of_app.keep_awake),
         "confirmQuit" => app_toggle!("confirmQuit" confirm_quit),
+        "notch" => app_toggle!("notch" notch),
+        "notchOpens" | "notchSize" if !of_app.notch => return None,
+        "notchOpens" => app_choice!("notchOpens" notch_opens: "never", "asks", "all"),
+        "notchSize" => app_choice!("notchSize" notch_size: "small", "medium", "large"),
         "autoUpdate" if update::by_hand(app) => {
             let draw = draw!("autoUpdate", rows.auto_update.title);
             let releases = Button::new("update-releases", rows.auto_update.releases).on_press(|_: &mut Snowkite, tx: &mut Tx| {
@@ -525,6 +532,10 @@ pub fn one(page: &mut Page, id: &str, cx: &mut Cx<Snowkite>) -> Option<El> {
         }
         "restoreTabs" => toggle!("restoreTabs" restore_tabs),
         "nextAfterAnswer" => toggle!("nextAfterAnswer" next_after_answer),
+        "shareMemory" => {
+            let draw = draw!("shareMemory", rows.share_memory.title);
+            draw.switch(draw.row(rows.share_memory.hint), now.share_memory.unwrap_or(false), |now, on| now.share_memory = Some(on))
+        }
         "resumeWork" => {
             let draw = draw!("resumeWork", rows.resume_work.title);
             draw.switch(draw.row(rows.resume_work.hint), now.resume_work.unwrap_or(true), |now, on| now.resume_work = Some(on))
@@ -735,7 +746,7 @@ fn agreed_apps(draw: &Drawer) -> El {
 fn agreed_app(draw: &Drawer, one: &ComputerApp) -> El {
     let words = &t().settings.prefs.rows.computer_apps;
     let id = one.bundle_id.clone();
-    let forget = Button::new(format!("computerApps-remove-{id}"), words.remove).tone(Tone::Quiet).small();
+    let forget = Button::new(format!("computerApps-remove-{id}"), words.remove).tone(Tone::Quiet);
     let forget = forget.on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         app.act(tx, |desk| desk.send(&ClientMessage::ComputerForget { bundle_id: id.clone() }));
     });
@@ -870,7 +881,6 @@ fn links(draw: &Drawer) -> El {
     let theme = draw.theme();
     let said = &t().settings.prefs.rows.links;
     let news = Button::new("links-news", t().showcase.whats_new.reopen).on_press(|app: &mut Snowkite, tx: &mut Tx| {
-        close(app, tx);
         app.act(tx, |desk| desk.open_whats_new(true));
     });
     let intro = Button::new("links-intro", said.intro).on_press(|app: &mut Snowkite, tx: &mut Tx| onboarding::replay(app, tx));

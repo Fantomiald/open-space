@@ -23,13 +23,24 @@ mod permission;
 pub(crate) mod tests;
 
 pub use keys::{KeyRows, peek, secret_rows};
-pub use limit::{first_limit, hear_limits, limit_card};
+pub use limit::{first_limit, hear_limits, held_by_a_limit, limit_card};
 
 /// A request that just appeared answers nothing for this long: a double click must not answer what was not read.
 const GUARD: Duration = Duration::from_millis(400);
 /// When an answer got no update back (refused by the server), the buttons come back after this long.
 const RETRY: Duration = Duration::from_secs(3);
 const MAX_REASON: usize = 2000;
+
+/// Where a request is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Spot {
+    /// over the message box of its session
+    Dock,
+    /// beside its row of the list
+    Card,
+    /// over the message box of its group, which says who asks and has its own margins
+    Room,
+}
 
 #[derive(Debug, Default)]
 pub struct Questions {
@@ -102,23 +113,32 @@ impl Place for Questions {
 impl Panel for Questions {
     /// What this session waits to be answered.
     fn of(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
-        let Some(session) = session(app, id) else { return el() };
-        let Some(prompt) = session.permissions.first() else { return el() };
-        let card = if prompt.secrets.is_some() {
-            keys::prompt(app, id, prompt, cx)
-        } else if prompt.questions.is_some() {
-            choices::prompt(app, session, prompt, false)
-        } else {
-            permission::prompt(app, session, prompt, false)
-        };
-        framed(id, &prompt.request_id, card, cx)
+        shown(app, id, Spot::Dock, cx)
     }
+}
+
+/// The same over the message box of its group.
+pub fn in_room(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
+    shown(app, id, Spot::Room, cx)
+}
+
+fn shown(app: &Snowkite, id: &str, spot: Spot, cx: &mut Cx<Snowkite>) -> El {
+    let Some(session) = session(app, id) else { return el() };
+    let Some(prompt) = session.permissions.first() else { return el() };
+    let card = if prompt.secrets.is_some() {
+        keys::prompt(app, id, prompt, spot, cx)
+    } else if prompt.questions.is_some() {
+        choices::prompt(app, session, prompt, spot)
+    } else {
+        permission::prompt(app, session, prompt, spot)
+    };
+    framed(id, &prompt.request_id, card, cx)
 }
 
 /// What this session asks, for the card of its row: without the frame nor the name, which are the card's. None for keys.
 pub fn in_card(app: &Snowkite, session: &Session) -> Option<El> {
     let prompt = session.permissions.first().filter(|prompt| prompt.secrets.is_none())?;
-    let asked = if prompt.questions.is_some() { choices::prompt(app, session, prompt, true) } else { permission::prompt(app, session, prompt, true) };
+    let asked = if prompt.questions.is_some() { choices::prompt(app, session, prompt, Spot::Card) } else { permission::prompt(app, session, prompt, Spot::Card) };
     // it never takes the keyboard by itself
     let shown = on(&session.id, &prompt.request_id, arrived);
     Some(col().key(format!("request-{}", prompt.request_id)).w_full().on_mount(shown).child(asked))
@@ -238,8 +258,8 @@ fn forget_answered(app: &mut Snowkite) {
 }
 
 fn framed(id: &str, request: &str, card: El, cx: &mut Cx<Snowkite>) -> El {
-    let body = col().key("body").w_full().max_h(cx.window_height() * 0.55).scroll(ScrollSpec::default()).child(card);
-    col().key(format!("request-{request}")).w_full().min_h(0.0).on_mount(on(id, request, appeared)).child(body)
+    let body = col().key("body").w_full().min_h(0.0).shrink().max_h(cx.window_height() * 0.55).scroll(ScrollSpec::default()).scroll_edge_fade(12.0).child(card);
+    col().key(format!("request-{request}")).w_full().min_h(0.0).shrink().on_mount(on(id, request, appeared)).child(body)
 }
 
 /// Words that wrap, even inside one.

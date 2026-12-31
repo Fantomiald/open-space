@@ -17,9 +17,10 @@ use snowkite_core::words::t;
 
 use super::Open;
 use crate::icons::fibre::fibre;
-use crate::icons::marks::{Badge, agent_badge};
-use crate::kit::over::over;
-use crate::kit::shown::meter;
+use crate::icons::marks::{Badge, agent_badge, agent_logo};
+use crate::kit::frames::line;
+use crate::kit::over::{menu_check, menu_row, menu_title, over, surface};
+use crate::kit::shown::{kbd, meter};
 use crate::kit::{Field, digits, ring, switch};
 use crate::theme::{Colors, Theme, sizes};
 use crate::{Snowkite, icons};
@@ -322,46 +323,61 @@ fn turning(theme: &Theme, radius: f32) -> El {
     fibre(&rainbow(&theme.colors), 1.5, radius, 3.6)
 }
 
+fn account_color(account: &AccountInfo, c: &Colors) -> Color {
+    if let Some(api) = &account.api {
+        return match api.provider {
+            ApiProvider::Deepseek => c.working,
+            ApiProvider::Bedrock => c.permission,
+            ApiProvider::Openrouter => c.text,
+            _ => c.text_secondary,
+        };
+    }
+    match account.color {
+        Some(AccountColor::Green) => c.account_green,
+        Some(AccountColor::Violet) => c.account_violet,
+        Some(AccountColor::Pink) => c.account_pink,
+        Some(AccountColor::Teal) => c.account_teal,
+        Some(AccountColor::Sand) => c.account_sand,
+        _ => c.account_orange,
+    }
+}
+
+fn account_logo(account: &AccountInfo, size: f32, c: &Colors) -> El {
+    let logo = match &account.api {
+        Some(api) => icons::sized(icons::provider_icon(api.provider.as_str()), size).a11y_hidden(),
+        None => agent_logo("claude", size),
+    };
+    logo.color(account_color(account, c))
+}
+
 /// The mark of an account: Claude's in the colour chosen for it, or that of the maker of its key.
 fn account_badge(account: &AccountInfo, size: f32, c: &Colors) -> El {
-    let Some(api) = &account.api else {
-        let color = match account.color {
-            Some(AccountColor::Green) => c.account_green,
-            Some(AccountColor::Violet) => c.account_violet,
-            Some(AccountColor::Pink) => c.account_pink,
-            Some(AccountColor::Teal) => c.account_teal,
-            Some(AccountColor::Sand) => c.account_sand,
-            _ => c.account_orange,
-        };
-        return agent_badge("claude", size, Badge::Here(color));
-    };
-    let color = match api.provider {
-        ApiProvider::Deepseek => c.working,
-        ApiProvider::Bedrock => c.permission,
-        ApiProvider::Openrouter => c.text,
-        _ => c.text_secondary,
-    };
-    let mark = icons::sized(icons::provider_icon(api.provider.as_str()), (size * 0.62).round()).color(color);
-    el().size(size, size).center().radius(size / 2.0).fill(c.tint_2).child(mark).a11y_hidden()
+    if account.api.is_none() {
+        return agent_badge("claude", size, Badge::Here(account_color(account, c)));
+    }
+    el().size(size, size).center().radius(size / 2.0).fill(c.tint_2).child(account_logo(account, (size * 0.62).round(), c)).a11y_hidden()
+}
+
+fn cli_color(cli: &str, c: &Colors) -> Color {
+    match snowkite_core::rules::providers::base_of(cli).as_str() {
+        "codex" => c.codex,
+        "gemini" => c.gemini,
+        "kimi" => c.kimi,
+        "opencode" => c.opencode,
+        _ => c.custom_agent,
+    }
 }
 
 pub fn cli_badge(cli: &str, missing: bool, size: f32, c: &Colors) -> El {
-    let look = match snowkite_core::rules::providers::base_of(cli).as_str() {
-        _ if missing => Badge::Missing { edge: c.line, text: c.text_muted },
-        "codex" => Badge::Here(c.codex),
-        "gemini" => Badge::Here(c.gemini),
-        "kimi" => Badge::Here(c.kimi),
-        "opencode" => Badge::Here(c.opencode),
-        _ => Badge::Here(c.custom_agent),
-    };
+    let look = if missing { Badge::Missing { edge: c.line, text: c.text_muted } } else { Badge::Here(cli_color(cli, c)) };
     agent_badge(cli, size, look)
 }
 
 fn chip(tuning: &Tuning, read: &Read, open: bool, theme: &Theme) -> El {
     let c = &theme.colors;
-    let badge = match (&read.agent, read.account_shown()) {
-        (Some(cli), _) => Some(cli_badge(cli, false, 16.0, c)),
-        (None, Some(account)) => Some(account_badge(account, 16.0, c)),
+    let logo = match (&read.agent, read.account_shown()) {
+        (Some(cli), _) => Some(agent_logo(cli, sizes::ICON_SM).color(cli_color(cli, c))),
+        (None, Some(account)) => Some(account_logo(account, sizes::ICON_SM, c)),
         _ => None,
     };
     let mut body = row().h(sizes::HEIGHT).items_center().justify_center().gap(6.0).radius(sizes::RADIUS_MD).hover_fill(c.field).cursor(Cursor::Pointer).hover_group();
@@ -370,7 +386,7 @@ fn chip(tuning: &Tuning, read: &Read, open: bool, theme: &Theme) -> El {
     }
     let lit = |icon: El, color| icons::sized(icon, sizes::ICON_SM).color(color);
     body = if tuning.compact {
-        body.w(sizes::HEIGHT).child(badge.unwrap_or_else(|| lit(icons::tune(), c.text_secondary)))
+        body.w(sizes::HEIGHT).child(logo.unwrap_or_else(|| lit(icons::tune(), c.text_secondary)))
     } else {
         let part = |words: String, color| text(words).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM)).color(color).a11y_hidden();
         let who = tuning.who();
@@ -391,7 +407,7 @@ fn chip(tuning: &Tuning, read: &Read, open: bool, theme: &Theme) -> El {
             .shrink()
             .min_w(0.0)
             .max_w_full()
-            .children(badge)
+            .children(logo)
             .children(ultracode.then(|| lit(icons::ultracode(), c.permission)))
             .children(fast.then(|| lit(icons::fast(), c.working)))
             .child(said)
@@ -400,8 +416,6 @@ fn chip(tuning: &Tuning, read: &Read, open: bool, theme: &Theme) -> El {
     if tuning.ultracode { body.child(turning(theme, sizes::RADIUS_MD)) } else { body }
 }
 
-/// A title over a choice.
-const MARK: TextStyle = TextStyle::new(sizes::TEXT_2XS, sizes::MEDIUM).lh(sizes::TEXT_2XS * sizes::LEADING);
 const WIDTH: f32 = 336.0;
 const LIST_WIDTH: f32 = 304.0;
 
@@ -441,7 +455,7 @@ pub(super) fn overlay(app: &Snowkite, open: &OpenTune, cx: &mut Cx<Snowkite>) ->
     let mut layer = vec![place(panel, "panel", words.title)];
     if let Some((title, rows)) = beside(open, &tuning, &read, app) {
         let from = row_key(&open.key, open.list.as_ref()?);
-        let list = surface(theme).w(LIST_WIDTH).padding(8.0).gap(8.0).children(rows);
+        let list = surface(theme).w(LIST_WIDTH).children(rows);
         layer.push(place(list.anchored_fit(from, Side::Right, Align::Start, 8.0 + INSET).anchored_round(), "list", &title));
     }
     Some(over(el(), layer).absolute(0.0, 0.0).w_full().h_full())
@@ -460,24 +474,8 @@ pub(super) fn outside(key: &str, leave: fn(&mut Snowkite, &mut Tx)) -> El {
     })
 }
 
-pub(super) fn surface(theme: &Theme) -> El {
-    let c = &theme.colors;
-    theme.menu.iter().fold(col().radius(sizes::RADIUS_LG).fill(c.field).border(1.0, c.line), |ground, shadow| ground.box_shadow(*shadow))
-}
-
-fn heading(words: &str, c: &Colors) -> El {
-    text(words.to_owned()).font(MARK).color(c.text_muted).px(8.0).pt(8.0).pb(4.0)
-}
-
 fn note(words: &str, c: &Colors) -> El {
     text(words.to_owned()).font(sizes::SMALL.lh(sizes::TEXT_XS * 1.4)).color(c.text_muted).wrap().w_full().px(8.0).pb(4.0)
-}
-
-/// A row that opens a list, or one of a list: a button once [`pressed`].
-fn line(key: String, on: bool, c: &Colors) -> El {
-    let body = row().w_full().min_h(sizes::HEIGHT).px(8.0).py(4.0).gap(8.0).items_center().radius(sizes::RADIUS_SM).focus_ring(2.0, -2.0, c.focus);
-    let body = body.key(key).cursor(Cursor::Pointer).hover_fill(c.tint_2);
-    if on { body.fill(c.tint_2) } else { body }
 }
 
 fn pressed(body: El, name: &str, disabled: bool, press: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> El {
@@ -556,7 +554,9 @@ fn settings(open: &OpenTune, tuning: &Tuning, read: &Read, app: &Snowkite) -> Ve
     let framed = |control: El| el().w_full().px(8.0).pt(2.0).pb(6.0).child(control);
     let opens = |list: List, name: String, hovers: bool, children: Vec<El>| {
         let on = open.list.as_ref() == Some(&list);
-        let body = line(row_key(key, &list), on, c).children(children).child(icons::sized(icons::chevron_right(), sizes::ICON_SM).color(c.text_muted));
+        let body = menu_row(row_key(key, &list), c);
+        let body = if on { body.fill(c.tint_2) } else { body };
+        let body = body.children(children).child(icons::sized(icons::chevron_right(), sizes::ICON_SM).color(c.text_muted));
         let (shown, hovered) = (list.clone(), list);
         let body = pressed(body, &name, false, move |app, tx| show_list(app, (!on).then(|| shown.clone()), tx)).expanded(on);
         if !hovers {
@@ -579,7 +579,7 @@ fn settings(open: &OpenTune, tuning: &Tuning, read: &Read, app: &Snowkite) -> Ve
         };
         let marks: Vec<&str> = mark.into_iter().collect();
         let said = format!("{}: {name}", words.account);
-        sections.push(vec![heading(words.account, c), opens(List::Account, said, true, vec![badge, name_of(&name, &marks, c), faint(usage, c)])]);
+        sections.push(vec![menu_title(words.account, c), opens(List::Account, said, true, vec![badge, name_of(&name, &marks, c), faint(usage, c)])]);
     }
     if let Some(provider) = tuning.provider.as_ref().filter(|_| tuning.machine.is_some() && !read.agents.is_empty()) {
         let ids: Vec<String> = std::iter::once("claude".to_owned()).chain(read.agents.iter().cloned()).collect();
@@ -595,16 +595,15 @@ fn settings(open: &OpenTune, tuning: &Tuning, read: &Read, app: &Snowkite) -> Ve
                 tell(app, tx, Tuned::Provider(ids[at].clone()));
             }
         });
-        let mut section = vec![heading(words.runs_on, c), framed(control.build())];
+        let mut section = vec![menu_title(words.runs_on, c), framed(control.build())];
         section.extend(provider.blocked.as_ref().map(|why| note(why, c)));
         sections.push(section);
     }
 
-    let mut section = vec![heading(words.model, c)];
+    let mut section = vec![menu_title(words.model, c)];
     if read.agent.is_some() && !read.has_models {
         let field = Field::new(format!("{key}-model-input"), words.model, &app.menus.typed.model)
             .placeholder(words.agent_default)
-            .tall()
             .on_edit(|app: &mut Snowkite| &mut app.menus.typed.model)
             .on_submit(commit_model)
             .on_blur(commit_model);
@@ -627,7 +626,7 @@ fn settings(open: &OpenTune, tuning: &Tuning, read: &Read, app: &Snowkite) -> Ve
         let control = segments(&format!("{key}-effort"), words.effort, choices, chosen, None, theme).on_select_tx(move |app: &mut Snowkite, at, _: &str, tx| {
             tell(app, tx, Tuned::Change(TuneChange { effort: Some(Effort::from(steps[at].as_str())), ..TuneChange::default() }));
         });
-        sections.push(vec![heading(words.effort, c), framed(control.build())]);
+        sections.push(vec![menu_title(words.effort, c), framed(control.build())]);
     }
     let picked = |option: &WorkerOption, name: &str, effort: bool| {
         let current = read.current(tuning, option);
@@ -646,7 +645,7 @@ fn settings(open: &OpenTune, tuning: &Tuning, read: &Read, app: &Snowkite) -> Ve
                 tell(app, tx, change);
             }
         });
-        vec![heading(name, c), framed(control.build())]
+        vec![menu_title(name, c), framed(control.build())]
     };
     if let Some(at) = read.agent_effort {
         sections.push(picked(&read.options[at], words.effort, true));
@@ -660,7 +659,7 @@ fn settings(open: &OpenTune, tuning: &Tuning, read: &Read, app: &Snowkite) -> Ve
         } else {
             let current = read.current(tuning, option);
             let name = option.values.iter().find(|value| value.id == current).map_or(current.as_str(), |value| value.name.as_str());
-            sections.push(vec![heading(&option.name, c), opens(List::Option(option.id.clone()), format!("{}: {name}", option.name), false, vec![name_of(name, &[], c)])]);
+            sections.push(vec![menu_title(&option.name, c), opens(List::Option(option.id.clone()), format!("{}: {name}", option.name), false, vec![name_of(name, &[], c)])]);
         }
     }
 
@@ -676,7 +675,7 @@ fn settings(open: &OpenTune, tuning: &Tuning, read: &Read, app: &Snowkite) -> Ve
     let control = segments(&format!("{key}-permissions"), words.permissions, choices.collect(), chosen, None, theme).on_select_tx(move |app: &mut Snowkite, at, _: &str, tx| {
         tell(app, tx, Tuned::Change(TuneChange { permission_mode: Some(modes[at].clone()), ..TuneChange::default() }));
     });
-    sections.push(vec![heading(words.permissions, c), framed(control.build())]);
+    sections.push(vec![menu_title(words.permissions, c), framed(control.build())]);
 
     let switches = switches(key, tuning, read, theme);
     if !switches.is_empty() {
@@ -697,7 +696,7 @@ fn settings(open: &OpenTune, tuning: &Tuning, read: &Read, app: &Snowkite) -> Ve
 fn switch_row(key: String, name: &str, icon: Option<(El, Color)>, on: bool, theme: &Theme, change: impl Fn(&mut Snowkite, bool, &mut Tx) + 'static) -> El {
     let c = &theme.colors;
     let icon = icon.map(|(icon, lit)| icons::sized(icon, sizes::ICON_SM).color(if on { lit } else { c.text_muted }));
-    let words = text(name.to_owned()).font(sizes::LABEL).color(c.text).truncate().a11y_hidden();
+    let words = text(name.to_owned()).font(sizes::SMALL).color(c.text).truncate().a11y_hidden();
     let words = if on && name == t().composer.tune.ultracode { shimmering(words, c) } else { words };
     let track = switch(format!("{key}-track"), name, on).build(theme).inert().a11y_hidden();
     let body = row().w_full().h(sizes::HEIGHT).px(8.0).gap(8.0).items_center().radius(sizes::RADIUS_SM).hover_fill(c.tint_1).cursor(Cursor::Pointer).focus_ring(2.0, -2.0, c.focus);
@@ -742,15 +741,14 @@ fn switches(key: &str, tuning: &Tuning, read: &Read, theme: &Theme) -> Vec<El> {
 /// The list beside the panel and its title, when the row it comes from is there.
 fn beside(open: &OpenTune, tuning: &Tuning, read: &Read, app: &Snowkite) -> Option<(String, Vec<El>)> {
     let c = &app.look.theme.colors;
-    let scrolled = |rows: Vec<El>| col().w_full().min_h(0.0).shrink().gap(2.0).scroll(ScrollSpec::default()).children(rows);
+    let scrolled = |rows: Vec<El>| col().w_full().min_h(0.0).shrink().padding(4.0).scroll(ScrollSpec::default()).children(rows);
     let pick = |id: String, name: &str, hint: &str, on: bool, tuned: Option<Tuned>| {
-        let mark = on.then(|| icons::sized(icons::check(), sizes::ICON_SM).color(c.accent));
-        let said = text(hint.to_owned()).font(sizes::SMALL).color(c.text_muted).a11y_hidden();
+        let said = text(hint.to_owned()).font(sizes::CAPTION).color(c.text_muted).a11y_hidden();
         let called = text(name.to_owned()).font(sizes::SMALL).color(c.text).truncate().shrink().a11y_hidden();
         let body = if hint.chars().count() > SHORT_HINT {
-            line(id, on, c).child(col().grow(1.0).shrink().min_w(0.0).child(called).child(said.wrap().w_full())).children(mark)
+            menu_row(id, c).child(col().grow(1.0).shrink().min_w(0.0).child(called).child(said.wrap().w_full())).child(menu_check(on, c))
         } else {
-            line(id, on, c).child(called).child(el().grow(1.0)).child(said.nowrap()).children(mark)
+            menu_row(id, c).child(called).child(el().grow(1.0)).child(said.nowrap()).child(menu_check(on, c))
         };
         pressed(body, name, false, move |app, tx| choose(app, tx, tuned.clone())).role("radio").checked(on)
     };
@@ -789,8 +787,8 @@ fn accounts(open: &OpenTune, tuning: &Tuning, own: &AccountChoice, read: &Read, 
     let wanted = app.menus.typed.find.text.trim().to_lowercase();
     let used = |id: &str, name: &str, percent: f64| el().w(72.0).child(meter(&format!("{key}-meter-{id}"), name, (percent / 100.0) as f32, theme));
     let usage = |words: String| row().min_w(42.0).justify_end().child(faint(words, c));
-    let body = |id: String, on: bool, disabled: bool| {
-        let body = line(id, on, c);
+    let body = |id: String, disabled: bool| {
+        let body = menu_row(id, c);
         if disabled { body.hover_fill(Color::TRANSPARENT).cursor(Cursor::Default).opacity(0.45) } else { body }
     };
     let mut rows = vec![];
@@ -809,8 +807,8 @@ fn accounts(open: &OpenTune, tuning: &Tuning, own: &AccountChoice, read: &Read, 
             (level.map(|level| used(&account.id, &name, level)), level.map_or_else(|| "-".to_owned(), t().common.percent))
         };
         let full = format!("{name}, {said}");
-        let mut row = body(format!("{key}-account-{}", account.id), on, disabled).child(account_badge(account, 20.0, c)).child(name_of(&name, &marks, c));
-        row = row.children(gauge).child(usage(said));
+        let mut row = body(format!("{key}-account-{}", account.id), disabled).child(account_badge(account, 20.0, c)).child(name_of(&name, &marks, c));
+        row = row.children(gauge).child(usage(said)).child(menu_check(on, c));
         if let Some(email) = &account.claude.email {
             row = row.help(email.clone());
         }
@@ -828,10 +826,10 @@ fn accounts(open: &OpenTune, tuning: &Tuning, own: &AccountChoice, read: &Read, 
         let limit = worker_limit(read.details.get(*cli), read.now).filter(|_| ready).map(|limit| limit.percent.round());
         let said = if ready { limit.map(t().common.percent).unwrap_or_default() } else { t().common.accounts.signed_out.to_owned() };
         let disabled = !ready || blocked.is_some();
-        let mut row = body(format!("{key}-agent-{cli}"), on, disabled);
+        let mut row = body(format!("{key}-agent-{cli}"), disabled);
         let full = format!("{name}, {said}");
         row = row.child(cli_badge(cli, !read.status.contains_key(*cli), 20.0, c)).child(name_of(&name, &[], c));
-        row = row.children(limit.map(|limit| used(cli, &name, limit))).child(usage(said));
+        row = row.children(limit.map(|limit| used(cli, &name, limit))).child(usage(said)).child(menu_check(on, c));
         let help = if blocked.is_some() {
             blocked.clone()
         } else if !ready {
@@ -847,20 +845,22 @@ fn accounts(open: &OpenTune, tuning: &Tuning, own: &AccountChoice, read: &Read, 
     }
     let find = Field::new(format!("{key}-find"), words.find_account, &app.menus.typed.find)
         .placeholder(words.find_account)
-        .icon(icons::search())
-        .tall()
+        .search()
+        .after(kbd("esc", false, theme))
+        .bare()
         .on_edit(|app: &mut Snowkite| &mut app.menus.typed.find);
     let nobody = rows.is_empty();
-    let mut all = vec![find.build(theme)];
-    all.push(if nobody { text(words.no_account.to_owned()).font(sizes::BODY).color(c.text_muted).padding(8.0) } else { scrolled(rows) });
+    let mut all = vec![find.build(theme), line(theme)];
+    all.push(if nobody { text(words.no_account.to_owned()).font(sizes::SMALL).color(c.text_muted).padding(12.0) } else { scrolled(rows) });
     all.extend(blocked.filter(|_| !agents.is_empty()).map(|why| note(&why, c)));
-    let add = line(format!("{key}-add-account"), false, c)
-        .child(icons::sized(icons::plus(), sizes::ICON_SM).color(c.text_secondary))
-        .child(text(t().common.accounts.add.to_owned()).font(sizes::SMALL).color(c.text_secondary).a11y_hidden());
+    let add = menu_row(format!("{key}-add-account"), c)
+        .child(icons::sized(icons::plus(), sizes::ICON_SM).color(c.text_muted))
+        .child(text(t().common.accounts.add.to_owned()).font(sizes::SMALL).color(c.text).a11y_hidden());
     let add = pressed(add, t().common.accounts.add, false, |app, tx| {
         app.menus.open = None;
         app.act(tx, |desk| desk.open_settings(true, Some(SettingsSection::Accounts), None));
     });
-    all.push(col().w_full().gap(8.0).child(el().w_full().h(1.0).fill(c.border)).child(add));
+    all.push(line(theme));
+    all.push(col().w_full().padding(4.0).child(add));
     all
 }

@@ -72,7 +72,10 @@ fn a_long_name_runs_to_its_end_when_its_row_is_pointed_at() {
     assert!(whole > 180.0, "too long: {whole}");
     assert_eq!(bench.element("name").rect[2], 140.0);
     let run = |bench: &Bench, key: &str| bench.element(key).loop_phase;
-    assert_eq!(run(&bench, "name-words"), None);
+    bench.wait(0.5);
+    let still = run(&bench, "name-words");
+    bench.wait(0.5);
+    assert_eq!(run(&bench, "name-words"), still, "it rests");
     bench.rt.update(|desk, _| desk.on = true);
     bench.wait(2.0);
     let halfway = run(&bench, "name-words").expect("it runs");
@@ -83,6 +86,12 @@ fn a_long_name_runs_to_its_end_when_its_row_is_pointed_at() {
     let end = run(&bench, "name-words");
     bench.wait(1.0);
     assert_eq!(run(&bench, "name-words"), end, "and once only");
+    bench.rt.update(|desk, _| desk.on = false);
+    bench.wait(0.5);
+    bench.rt.update(|desk, _| desk.on = true);
+    bench.wait(2.0);
+    let again = run(&bench, "name-words").expect("it runs");
+    assert!(again > 0.0 && again < 1.0, "again when its row is pointed at again: {again}");
     bench.heard("label", "Refaire la page des réglages et tout ce qui va avec");
 }
 

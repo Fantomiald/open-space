@@ -113,7 +113,7 @@ fn moved(account: &AccountInfo, key: &str, theme: &Theme) -> El {
     let words = &t().common.accounts;
     let why = (words.moved)(account.pinned_email.as_deref().unwrap_or_default(), account.claude.email.as_deref().unwrap_or_default());
     let message = ClientMessage::ConfirmAccount { id: account.id.clone() };
-    let yes = Button::new(format!("{key}-confirm"), words.confirm_moved).small().on_press(move |app: &mut Snowkite, tx: &mut Tx| {
+    let yes = Button::new(format!("{key}-confirm"), words.confirm_moved).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         tell(app, &message, tx);
     });
     let note = row().w_full().px(12.0).py(8.0).gap(12.0).items_center().radius(sizes::RADIUS_MD).fill(c.error.alpha(0.12)).role("alert");
@@ -181,7 +181,7 @@ fn at_limit(app: &Snowkite, phone: bool) -> Option<El> {
         });
         rows.push(setting("providerFallback", words.at_limit, words.at_limit_hint, choice.build(theme)).beside().build(theme, phone, false));
     }
-    (!rows.is_empty()).then(|| look::group("atLimit", Some(words.at_limit), look::rows(rows, theme, phone), false, theme, phone))
+    (!rows.is_empty()).then(|| look::group("atLimit", Some(words.at_limit), look::rows(rows, theme), theme))
 }
 
 /// The account of the automations, with more than one to choose from.

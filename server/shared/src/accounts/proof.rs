@@ -2,6 +2,8 @@ use std::net::SocketAddr;
 
 pub const PROOF_PATH: &str = "/proof";
 pub const PROOF_HEADER: &str = "x-snowkite-proof";
+/// The client's end as the server saw it: the localhost relay of WSL opens a connection of its own.
+pub const PROOF_CLIENT_HEADER: &str = "x-snowkite-client";
 pub const LONGEST_PROOF_ANSWER: usize = 4 << 10;
 
 pub fn is_nonce(text: &str) -> bool {
@@ -17,11 +19,19 @@ pub fn proof_request(nonce: &str, port: u16) -> String {
 }
 
 pub fn proof_of_answer(answer: &str) -> Option<&str> {
+    said_in(answer, PROOF_HEADER)
+}
+
+pub fn client_of_answer(answer: &str) -> Option<SocketAddr> {
+    said_in(answer, PROOF_CLIENT_HEADER)?.parse().ok()
+}
+
+fn said_in<'a>(answer: &'a str, header: &str) -> Option<&'a str> {
     let (status, headers) = answer.strip_suffix("\r\n\r\n")?.split_once("\r\n")?;
     if headers.contains("\r\n\r\n") || status.split(' ').nth(1) != Some("204") {
         return None;
     }
-    headers.split("\r\n").find_map(|line| line.split_once(':').filter(|(name, _)| name.eq_ignore_ascii_case(PROOF_HEADER)).map(|(_, value)| value.trim()))
+    headers.split("\r\n").find_map(|line| line.split_once(':').filter(|(name, _)| name.eq_ignore_ascii_case(header)).map(|(_, value)| value.trim()))
 }
 
 #[cfg(test)]
@@ -40,6 +50,14 @@ mod tests {
     fn the_message_names_the_nonce_and_both_ends() {
         let (client, server) = ("127.0.0.1:5001".parse().unwrap(), "127.0.0.1:4848".parse().unwrap());
         assert_eq!(proof_message("n", client, server), "proof:n:127.0.0.1:5001:127.0.0.1:4848");
+    }
+
+    #[test]
+    fn the_client_the_server_saw_is_read_beside_the_proof() {
+        let answer = |client: &str| format!("HTTP/1.1 204 No Content\r\nx-snowkite-proof: abc\r\nX-Snowkite-Client: {client}\r\n\r\n");
+        assert_eq!(client_of_answer(&answer("127.0.0.1:46644")), Some("127.0.0.1:46644".parse().unwrap()));
+        assert_eq!(client_of_answer(&answer("elsewhere")), None);
+        assert_eq!(client_of_answer("HTTP/1.1 204 No Content\r\nx-snowkite-proof: abc\r\n\r\n"), None);
     }
 
     #[test]

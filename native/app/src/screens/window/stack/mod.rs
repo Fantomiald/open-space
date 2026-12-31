@@ -12,7 +12,7 @@ mod tests;
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
-use rune::{Anim, Cursor, Cx, Drag, El, Phase, PointerButton, PointerEvent, Shadow, Tx, col, el, row};
+use rune::{Anim, Cursor, Cx, Drag, El, Phase, PointerButton, PointerEvent, Tx, col, el, row};
 use serde_json::{Value, json};
 use snowkite_core::state::desk::{self, PanelView};
 use snowkite_core::state::layout::docking::{mod_of_slot, mod_slot, within};
@@ -106,6 +106,18 @@ pub fn compact(app: &Snowkite, id: &str) -> bool {
         Some(rect) => rect.height < COMPACT_BELOW,
         None => scene.count() > 1,
     }
+}
+
+/// Whether this window (a session's id, or a mod's slot) is in its place in the grid, neither floating nor carried.
+pub fn in_place(app: &Snowkite, id: &str) -> bool {
+    let scene = Scene::of(app);
+    let loose = app.stack.carried().is_some_and(|carry| carry.id == id) || scene.floating.contains_key(id) && scene.zoomed.as_deref() != Some(id) && wide(app);
+    !loose
+}
+
+/// The frame of a window in its place.
+fn framed(app: &Snowkite, id: &str) -> El {
+    app.look.page(col().key("window").w_full().h_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG), &format!("slot-{id}"))
 }
 
 /// The title bar of a window: held, it carries the window. `id` is a session's, or a mod's slot (`mod_slot`). The
@@ -361,21 +373,15 @@ impl Stack {
         let several = scene.count() > 1;
         let active = several && id != LAUNCHER && app.state.opened() == Some(id);
         let inside = if id == LAUNCHER { NewSession::view(app, cx) } else { SessionWindow::of(app, id, cx) };
-        // over others, its edge shows even when no panel does
-        let edge = match (active, floating && theme.panes.see_through()) {
-            (true, _) => c.tint_4,
-            (_, true) => c.line,
-            _ => c.border,
+        let mut window = if alone || in_place(app, id) {
+            framed(app, id)
+        } else {
+            // over others, its edge shows even when no panel does
+            let edge = if active { c.tint_4 } else { c.line };
+            let window = col().key("window").w_full().h_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).border(sizes::BORDER, edge);
+            theme.raised.iter().fold(app.look.flat_pane(window, &format!("slot-{id}"), theme.page), |window, shadow| window.box_shadow(*shadow))
         };
-        let mut window = col().key("window").w_full().h_full().radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).border(sizes::BORDER, edge).box_shadow(Shadow {
-            x: 0.0,
-            y: 1.0,
-            blur: 0.0,
-            spread: 0.0,
-            color: c.tint_1,
-            inset: true,
-        });
-        window = app.look.pane(window, &format!("slot-{id}"), theme.work_fill()).child(inside);
+        window = window.child(inside);
         let slot = if alone { el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)) } else { placed(el(), rect) };
         let mut slot = slot.key(format!("slot-{id}")).paint_order(order).frame_motion(Anim::INSTANT);
         if let Some(carry) = carried {
@@ -413,11 +419,11 @@ impl Stack {
     fn asked_in(app: &Snowkite, scene: &Scene, id: &str, cx: &mut Cx<Snowkite>) -> El {
         let c = &app.look.theme.colors;
         let bar = row().w_full().h(48.0).pl(8.0).pr(10.0).items_center().child(tabs::bar(app, id, true, cx));
-        let bar = col().key("asked-in-bar").w_full().h(49.0).fill(c.work).child(bar).child(el().w_full().h(1.0).fill(c.tint_2));
+        let bar = col().key("asked-in-bar").w_full().h(49.0).fill(app.look.theme.page).child(bar).child(el().w_full().h(1.0).fill(c.tint_2));
         // the launcher is a card of its own: its top corners and its edge are under the bar
         let launcher = el().pin(Some(-1.0), Some(32.0), Some(-1.0), Some(-1.0)).child(NewSession::view(app, cx));
         let page = el().w_full().h_full().child(launcher).child(bar);
-        let window = page.radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).fill(c.work).border(sizes::BORDER, c.border);
+        let window = framed(app, id).child(page.fill(app.look.theme.page));
         placed(el(), scene.rect(id).unwrap_or(Rect { left: 0.0, top: 0.0, ..scene.area })).key(format!("asked-in-{id}")).paint_order(ZOOMED).child(window)
     }
 }

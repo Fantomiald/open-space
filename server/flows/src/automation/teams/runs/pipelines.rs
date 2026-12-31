@@ -78,9 +78,12 @@ impl Teams {
     pub fn relink_agents(&self, ids: &HashMap<String, String>) {
         let mut changed = false;
         for member in self.teams.borrow_mut().iter_mut().flat_map(|team| &mut team.input.members) {
-            if let Some(id) = member.agent.as_ref().and_then(|agent| ids.get(agent)) {
-                member.agent = Some(id.clone());
-                changed = true;
+            let recruited = member.recruit.as_mut().map(|recruit| &mut recruit.agent);
+            for agent in [Some(&mut member.agent), recruited].into_iter().flatten() {
+                if let Some(id) = agent.as_ref().and_then(|agent| ids.get(agent)) {
+                    *agent = Some(id.clone());
+                    changed = true;
+                }
             }
         }
         if changed {
@@ -124,12 +127,14 @@ fn base_name(name: &str) -> &str {
     }
 }
 
-/// Takes out of a run those who had not started and are no longer in its pipeline; whether any was.
+/// Takes out of a run those who had not started and are no longer in its pipeline, not those added since its launch;
+/// whether any was.
 fn drop_removed(run: &Run, team: &Team) -> bool {
     let mut run = run.borrow_mut();
     let run = &mut *run;
     let Some(crew) = &mut run.crew else { return false };
-    let kept = |id: &str| team.input.members.iter().any(|each: &TeamMember| each.id == id);
+    let added = |id: &str| crew.members.iter().any(|each| each.id == id && each.recruited_by.is_some());
+    let kept = |id: &str| added(id) || team.input.members.iter().any(|each: &TeamMember| each.id == id);
     let gone: HashSet<String> = (run.members.iter())
         .filter(|member| matches!(member.step, MemberStep::Waiting | MemberStep::Ready) && !kept(&member.member_id))
         .map(|member| member.member_id.clone())

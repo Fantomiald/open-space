@@ -10,17 +10,18 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rune::{Cx, El, TextEdit, Tx};
 use snowkite_core::protocol::{Agent, ClientMessage, PermissionMode, SessionExtras, SessionOptions, Team, TeamInput};
 use snowkite_core::rules::js;
-use snowkite_core::rules::teams::MAX_MEMBERS;
+use snowkite_core::rules::teams::{MAX_MEMBERS, places_taken};
 use snowkite_core::rules::worktrees::is_inside;
 use snowkite_core::state::teams::agents::free_agent_name;
 use snowkite_core::state::teams::edit::new_team_input;
 use snowkite_core::state::teams::writer::Step;
 use snowkite_core::state::teams::{self, NotSaved};
-use snowkite_core::state::{Change, Effects, desk};
+use snowkite_core::state::{Change, Effects, desk, store};
 use snowkite_core::words::t;
 
 use crate::kit::autosave::{Autosave, Saving};
 use crate::screens::pipelines::graph;
+use crate::screens::shared::filed;
 use crate::screens::shared::marks::can;
 use crate::{MAIN, Place, Snowkite};
 
@@ -179,7 +180,7 @@ fn blank(app: &Snowkite) -> TeamInput {
 
 /// The pipeline shown: the one picked, or the first one.
 fn current(app: &Snowkite) -> Option<String> {
-    app.pipelines.shown.clone().or_else(|| pipelines(app).first().map(|team| team.id.clone()))
+    app.pipelines.shown.clone().or_else(|| filed::first(app, &pipelines(app).iter().map(|team| team.id.as_str()).collect::<Vec<_>>()))
 }
 
 fn detail(app: &mut Snowkite) -> Option<&mut Detail> {
@@ -380,7 +381,7 @@ pub fn draft<'a>(app: &'a Snowkite, id: &str) -> Option<&'a TeamInput> {
 /// Changes a draft: it is saved by itself. `field`: the one it was typed in, none for a click.
 pub fn change(app: &mut Snowkite, id: &str, next: TeamInput, field: Option<&str>, tx: &mut Tx) {
     let Some(detail) = app.pipelines.details.get_mut(id) else { return };
-    if next.members.len() > MAX_MEMBERS.max(detail.draft.members.len()) {
+    if places_taken(&next.members) > MAX_MEMBERS.max(places_taken(&detail.draft.members)) {
         detail.problem = Some(t().teams.errors.too_many.to_owned());
         return;
     }
@@ -509,6 +510,8 @@ impl Place for PipelinesPage {
             Change::Desk(desk::Change::Pages) => moved(app, tx),
             Change::Teams(teams::Change::Pipelines) => told(app, tx),
             Change::Teams(teams::Change::Rewritten(id)) => read_again(app, id, tx),
+            // filed elsewhere, the first one is another
+            Change::Store(store::Change::Preferences) => ensure(app),
             _ => {}
         }
     }

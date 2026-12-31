@@ -912,6 +912,7 @@
      "threadWidth": "full",
      "banner": "aquarium",
      "bannerPlace": "bottom",
+     "appIcon": "dark",
      "gitModel": "haiku",
      "gitDraft": false,
      "branchPrefix": "os/",
@@ -1139,6 +1140,7 @@
      "threadWidth": "full",
      "banner": "aquarium",
      "bannerPlace": "bottom",
+     "appIcon": "dark",
      "customStyleId": "<style>",
      "wallpaper": "c414cd0e204de974.png",
      "panelOpacity": 60,
@@ -1655,6 +1657,10 @@
        "model": "",
        "effort": "",
        "finish": "verdict",
+       "recruit": {
+        "max": 2,
+        "models": []
+       },
        "after": []
       },
       {
@@ -1715,6 +1721,10 @@
        "model": "",
        "effort": "",
        "finish": "verdict",
+       "recruit": {
+        "max": 2,
+        "models": []
+       },
        "after": []
       },
       {
@@ -1737,6 +1747,227 @@
   ],
   "list_pipelines: refused": [
    "Not found: nothing. Call list_pipelines without ids to see them all."
+  ],
+  "update_pipeline: good, tools of the lead": [
+   {
+    "id": "<build>",
+    "name": "Build",
+    "changed": {
+     "lead": {
+      "name": "Lena",
+      "prompt": "Lead.",
+      "model": "",
+      "effort": "",
+      "restrict": {
+       "plugins": [],
+       "mcpServers": [],
+       "claudeMd": [],
+       "skills": [],
+       "autoMemoryOff": false,
+       "tools": [
+        "Workflow",
+        "CronCreate"
+       ]
+      }
+     }
+    }
+   }
+  ],
+  "list_pipelines: good, the lead without tools": [
+   [
+    {
+     "id": "<build>",
+     "name": "Build",
+     "note": "made up",
+     "cwd": "<root>/work/app",
+     "permissionMode": "auto",
+     "account": "",
+     "spawned": "keep",
+     "lead": {
+      "name": "Lena",
+      "prompt": "Lead.",
+      "model": "",
+      "effort": "",
+      "restrict": {
+       "plugins": [],
+       "mcpServers": [],
+       "claudeMd": [],
+       "skills": [],
+       "autoMemoryOff": false,
+       "tools": [
+        "Workflow",
+        "CronCreate"
+       ]
+      }
+     },
+     "members": [
+      {
+       "name": "Dev",
+       "job": "",
+       "command": "",
+       "prompt": "Build it.",
+       "model": "",
+       "effort": "",
+       "finish": "verdict",
+       "recruit": {
+        "max": 2,
+        "models": []
+       },
+       "after": []
+      },
+      {
+       "name": "Quinn",
+       "job": "",
+       "command": "",
+       "prompt": "Test it.",
+       "model": "",
+       "effort": "",
+       "finish": "verdict",
+       "after": [],
+       "wait": {
+        "kind": "lead"
+       }
+      }
+     ],
+     "lastRun": null
+    }
+   ]
+  ],
+  "update_pipeline: refused, CLAUDE.md of the lead": [
+   "A session may leave out project CLAUDE.md files by their path, not the user's ~/.claude ones nor a glob: set those in Snowkite."
+  ],
+  "update_pipeline: refused, a rule for a tool name": [
+   "Invalid restriction."
+  ],
+  "update_pipeline: good, a lead without restrict": [
+   {
+    "id": "<build>",
+    "name": "Build",
+    "changed": {}
+   }
+  ],
+  "list_pipelines: good, the restrictions kept": [
+   [
+    {
+     "id": "<build>",
+     "name": "Build",
+     "note": "made up",
+     "cwd": "<root>/work/app",
+     "permissionMode": "auto",
+     "account": "",
+     "spawned": "keep",
+     "lead": {
+      "name": "Lena",
+      "prompt": "Lead.",
+      "model": "",
+      "effort": "",
+      "restrict": {
+       "plugins": [],
+       "mcpServers": [],
+       "claudeMd": [],
+       "skills": [],
+       "autoMemoryOff": false,
+       "tools": [
+        "Workflow",
+        "CronCreate"
+       ]
+      }
+     },
+     "members": [
+      {
+       "name": "Dev",
+       "job": "",
+       "command": "",
+       "prompt": "Build it.",
+       "model": "",
+       "effort": "",
+       "finish": "verdict",
+       "recruit": {
+        "max": 2,
+        "models": []
+       },
+       "after": []
+      },
+      {
+       "name": "Quinn",
+       "job": "",
+       "command": "",
+       "prompt": "Test it.",
+       "model": "",
+       "effort": "",
+       "finish": "verdict",
+       "after": [],
+       "wait": {
+        "kind": "lead"
+       }
+      }
+     ],
+     "lastRun": null
+    }
+   ]
+  ],
+  "update_pipeline: good, no restriction left": [
+   {
+    "id": "<build>",
+    "name": "Build",
+    "changed": {
+     "lead": {
+      "name": "Lena",
+      "prompt": "Lead.",
+      "model": "",
+      "effort": ""
+     }
+    }
+   }
+  ],
+  "list_pipelines: good, the restrictions cleared": [
+   [
+    {
+     "id": "<build>",
+     "name": "Build",
+     "note": "made up",
+     "cwd": "<root>/work/app",
+     "permissionMode": "auto",
+     "account": "",
+     "spawned": "keep",
+     "lead": {
+      "name": "Lena",
+      "prompt": "Lead.",
+      "model": "",
+      "effort": ""
+     },
+     "members": [
+      {
+       "name": "Dev",
+       "job": "",
+       "command": "",
+       "prompt": "Build it.",
+       "model": "",
+       "effort": "",
+       "finish": "verdict",
+       "recruit": {
+        "max": 2,
+        "models": []
+       },
+       "after": []
+      },
+      {
+       "name": "Quinn",
+       "job": "",
+       "command": "",
+       "prompt": "Test it.",
+       "model": "",
+       "effort": "",
+       "finish": "verdict",
+       "after": [],
+       "wait": {
+        "kind": "lead"
+       }
+      }
+     ],
+     "lastRun": null
+    }
+   ]
   ],
   "launch_pipeline: good": [
    {
@@ -1765,6 +1996,7 @@
        "step": "started",
        "waitsFor": [],
        "waitsForUser": false,
+       "mayRecruit": 2,
        "finishesOnVerdict": true,
        "onKo": "halt",
        "sessionId": "<dev>"
@@ -1814,6 +2046,12 @@
   ],
   "pipeline_tag: refused": [
    "This session is part of no pipeline launched."
+  ],
+  "pipeline_recruit: refused": [
+   "Docs: \"../elsewhere\" is not a folder or a file of your project (no pattern, no path outside of it). Nothing was added."
+  ],
+  "pipeline_recruit: good": [
+   "Recruited: Docs. End your part now: it starts once your turn ends, and what comes next waits for it."
   ],
   "start_pipeline_agent: refused": [
    "Only the pipeline lead wakes an agent."

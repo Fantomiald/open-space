@@ -57,6 +57,18 @@ pub struct TeamSpot {
     pub y: f64,
 }
 
+/// What lets a member add agents to the crew of its run.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TeamRecruit {
+    pub max: u64,
+    /// the models it chooses from; none: their agent's own
+    pub models: Vec<String>,
+    /// the library's agent each of them is
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct TeamLead {
@@ -70,6 +82,8 @@ pub struct TeamLead {
     pub spot: Option<TeamSpot>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub upright_spot: Option<TeamSpot>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub restrict: Option<TriggerRestrict>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -121,6 +135,11 @@ pub struct TeamMember {
     pub ultracode: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provider: Option<WorkerCli>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recruit: Option<TeamRecruit>,
+    /// the member that added it, in a run's crew only
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recruited_by: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -173,6 +192,12 @@ pub struct TeamRunMember {
     pub late: Option<bool>,
     pub nudged: Option<bool>,
     pub script: Option<ScriptOutcome>,
+    /// the user goes on without it: its part is not done
+    pub skipped: Option<bool>,
+    /// the recruits its KO names
+    pub redo: Option<Vec<String>>,
+    /// how many times its KO sent recruits back
+    pub kos: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -207,6 +232,7 @@ pub struct PostPage {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TeamRunAgent {
+    pub name: Option<String>,
     pub role: String,
     pub prompt: String,
     pub skills: Vec<String>,

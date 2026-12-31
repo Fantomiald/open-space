@@ -25,9 +25,9 @@ export function LogsPanel() {
     return () => { send({ t: 'stopLogs' }); };
   }, [send]);
   return (
-    <section className="cp-prefs__group cp-logs" aria-label={t.settings.prefs.sections.logs}>
+    <section className="cp-group cp-logs" aria-label={t.settings.prefs.sections.logs}>
       {lines.length ? (
-        <ol className="cp-prefs__card cp-logs__list">
+        <ol className="cp-block cp-logs__list">
           {lines.map((line, index) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: lines have no id, and two may share time and text
             <li key={index} className="cp-logs__line" data-level={line.level}>

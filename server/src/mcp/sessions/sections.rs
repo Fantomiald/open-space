@@ -6,9 +6,9 @@ use std::collections::HashSet;
 use serde_json::{Value, json};
 use shared::automation::teams::asks_user;
 use shared::lists::list_sections::{
-    Listed, MAX_SECTIONS, add_section, pin_session, place_run, place_session, placement_of, remove_section, rename_section, section_name, shift_section,
+    Listed, MAX_SECTIONS, add_section, pin_session, place_run, place_session, placement_of, remove_section, rename_section, section_holding, section_name, shift_section,
 };
-use shared::types::{ListSections, MemberStep, SessionInfo, SessionState, TeamRun};
+use shared::types::{ListSection, ListSections, MemberStep, SessionInfo, SessionState, TeamRun};
 
 use super::{find_section, known, no_such_section};
 use crate::base::json::as_boolean;
@@ -50,8 +50,12 @@ pub(super) async fn pin(call: ToolCall<'_>) -> ToolResult {
 pub(super) async fn manage(call: ToolCall<'_>) -> ToolResult {
     let mcp = &st().triggers.mcp;
     let Some(asked) = call.arg("section").as_str() else { return Ok(failure(mcp.no_section)) };
-    let current = call.sections();
+    let automations = of_automations(&call)?;
+    let current = if automations { automation_sections(&call) } else { call.sections() };
     let wanted = section_name(asked);
+    if call.arg("create").as_bool() == Some(true) {
+        return make(&call, current, automations).await;
+    }
     let Some(section) = find_section(&current, &wanted) else { return no_such_section(&current, &wanted) };
     let renamed = if trim(call.string("rename")).is_empty() { String::new() } else { section_name(call.string("rename")) };
     let shift = match call.args.get("move").map(Value::as_str) {
@@ -80,12 +84,86 @@ pub(super) async fn manage(call: ToolCall<'_>) -> ToolResult {
     if deleted {
         shown["deleted"] = json!(section.name);
     }
-    call.api.save_list_sections(next).await?;
+    keep(&call, next, automations).await?;
     Ok(json_text(&shown))
+}
+
+async fn keep(call: &ToolCall<'_>, sections: ListSections, automations: bool) -> Result<(), String> {
+    if automations { call.api.save_automation_sections(sections).await } else { call.api.save_list_sections(sections).await }
+}
+
+/// Makes an empty section, unless there is one of that name.
+async fn make(call: &ToolCall<'_>, mut sections: ListSections, automations: bool) -> ToolResult {
+    match section_asked(call, &mut sections) {
+        Ok(Some(_)) => {}
+        Ok(None) => return Ok(failure(st().triggers.mcp.no_section)),
+        Err(refused) => return refused,
+    }
+    keep(call, sections.clone(), automations).await?;
+    let names: Vec<&str> = sections.sections.iter().map(|each| each.name.as_str()).collect();
+    Ok(json_text(&json!({ "sections": names })))
+}
+
+fn automation_sections(call: &ToolCall<'_>) -> ListSections {
+    call.api.settings().automation_sections.unwrap_or_else(|| ListSections { sections: Vec::new(), placed: Default::default(), pinned: None })
+}
+
+/// Whether the sections asked for are those of the Pipelines and Automations pages, not of the sessions.
+fn of_automations(call: &ToolCall<'_>) -> Result<bool, String> {
+    match call.args.get("of").map(Value::as_str) {
+        None | Some(Some("sessions")) => Ok(false),
+        Some(Some("pipelines")) => Ok(true),
+        Some(_) => Err(st().triggers.mcp.bad_sections.to_owned()),
+    }
+}
+
+/// The section asked for, made when it is to be; none for "".
+fn section_asked(call: &ToolCall<'_>, sections: &mut ListSections) -> Result<Option<ListSection>, ToolResult> {
+    let mcp = &st().triggers.mcp;
+    let Some(asked) = call.arg("section").as_str() else { return Err(Ok(failure(mcp.no_section))) };
+    let wanted = section_name(asked);
+    let found = find_section(sections, &wanted).cloned();
+    if wanted.is_empty() || found.is_some() {
+        return Ok(found);
+    }
+    if call.arg("create").as_bool() != Some(true) {
+        return Err(no_such_section(sections, &wanted));
+    }
+    if sections.sections.len() >= MAX_SECTIONS {
+        return Err(Ok(failure((mcp.too_many_sections)(MAX_SECTIONS as f64))));
+    }
+    *sections = add_section(sections, &random_hex(4), &wanted);
+    Ok(sections.sections.last().cloned())
+}
+
+/// Files a pipeline or an automation in the sections of their pages.
+async fn move_automation(call: &ToolCall<'_>, id: &str) -> ToolResult {
+    let mut sections = automation_sections(call);
+    let section = match section_asked(call, &mut sections) {
+        Ok(section) => section,
+        Err(refused) => return refused,
+    };
+    let placed = place_session(&sections, id, section.as_ref().map(|section| section.id.as_str()));
+    call.api.save_automation_sections(placed).await?;
+    let names: Vec<&str> = sections.sections.iter().map(|each| each.name.as_str()).collect();
+    Ok(json_text(&json!({ "movedTo": section.as_ref().map_or("To sort", |section| &section.name), "sections": names })))
 }
 
 pub(super) async fn move_to(call: ToolCall<'_>) -> ToolResult {
     let mcp = &st().triggers.mcp;
+    let (pipeline, trigger) = (call.string("pipelineId"), call.string("triggerId"));
+    if !pipeline.is_empty() {
+        if !call.api.teams().iter().any(|team| team.id == pipeline) {
+            return Ok(failure(st().teams.unknown));
+        }
+        return move_automation(&call, pipeline).await;
+    }
+    if !trigger.is_empty() {
+        if !call.api.triggers().iter().any(|each| each.id == trigger) {
+            return Ok(failure(st().triggers.errors.unknown));
+        }
+        return move_automation(&call, trigger).await;
+    }
     let run_id = call.string("runId");
     let target = match call.string("sessionId") {
         "" if run_id.is_empty() => call.own_id().unwrap_or_default(),
@@ -96,20 +174,11 @@ pub(super) async fn move_to(call: ToolCall<'_>) -> ToolResult {
     if run.is_none() && moved.is_none() {
         return Ok(failure((mcp.no_session)(target)));
     }
-    let Some(asked) = call.arg("section").as_str() else { return Ok(failure(mcp.no_section)) };
-    let mut sections: ListSections = call.sections();
-    let wanted = section_name(asked);
-    let mut section = find_section(&sections, &wanted).cloned();
-    if !wanted.is_empty() && section.is_none() {
-        if call.arg("create").as_bool() != Some(true) {
-            return no_such_section(&sections, &wanted);
-        }
-        if sections.sections.len() >= MAX_SECTIONS {
-            return Ok(failure((mcp.too_many_sections)(MAX_SECTIONS as f64)));
-        }
-        sections = add_section(&sections, &random_hex(4), &wanted);
-        section = sections.sections.last().cloned();
-    }
+    let mut sections = call.sections();
+    let section = match section_asked(&call, &mut sections) {
+        Ok(section) => section,
+        Err(refused) => return refused,
+    };
     let id = section.as_ref().map(|section| section.id.as_str());
     let run_of_moved = run.map(|run| run.id).or_else(|| moved.as_ref().and_then(|moved| Some(moved.team.as_ref()?.run_id.clone())));
     let placed = match &run_of_moved {
@@ -149,8 +218,30 @@ fn run_state(run: &TeamRun, open: &[&SessionInfo]) -> &'static str {
     }
 }
 
+/// What a section of the Pipelines and Automations pages holds, with the names of them all.
+fn list_automations(call: &ToolCall<'_>, asked: &str) -> ToolResult {
+    let current = automation_sections(call);
+    let wanted = section_name(asked);
+    let section = find_section(&current, &wanted);
+    if !wanted.is_empty() && section.is_none() {
+        return no_such_section(&current, &wanted);
+    }
+    let (teams, triggers) = (call.api.teams(), call.api.triggers());
+    let pipelines = teams.iter().map(|team| ("pipeline", &team.id, &team.input.name));
+    let entries: Vec<Value> = pipelines
+        .chain(triggers.iter().map(|trigger| ("trigger", &trigger.id, &trigger.input.name)))
+        .filter(|(_, id, _)| section_holding(&current, id).map(|held| &held.id) == section.map(|section| &section.id))
+        .map(|(kind, id, name)| json!({ "id": id, "kind": kind, "name": name }))
+        .collect();
+    let names: Vec<&str> = current.sections.iter().map(|each| each.name.as_str()).collect();
+    Ok(json_text(&json!({ "section": section.map_or("To sort", |section| &section.name), "entries": entries, "sections": names })))
+}
+
 pub(super) async fn list(call: ToolCall<'_>) -> ToolResult {
     let Some(asked) = call.arg("section").as_str() else { return Ok(failure(st().triggers.mcp.no_section)) };
+    if of_automations(&call)? {
+        return list_automations(&call, asked);
+    }
     let current = call.sections();
     let wanted = section_name(asked);
     let section = find_section(&current, &wanted);

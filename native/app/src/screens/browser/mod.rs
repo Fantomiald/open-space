@@ -17,7 +17,6 @@ mod screen;
 #[cfg(test)]
 mod tests;
 
-#[cfg(any(target_os = "macos", test))]
 pub(crate) use screen::zoom_page;
 pub(super) use screen::{RING, agent_cursor, kept_by_app, named};
 

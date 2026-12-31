@@ -20,7 +20,7 @@ mod tests;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use rune::{Color, Cx, DragHandler, El, Key, KeyEvent, LineCap, PointerButton, Shape, Tx, canvas, col, el, row, text};
+use rune::{Color, Cx, DragHandler, El, Key, KeyEvent, LineCap, PointerButton, Shape, Tx, WheelEvent, canvas, canvas_live, col, el, row, text};
 use rune_kit::headless::node_graph::{GridStyle, NodeGraph, NodeGraphLook, PortStyle, eval_cubic};
 use snowkite_core::protocol::TeamInput;
 use snowkite_core::state::teams::Change as Teams;
@@ -182,6 +182,7 @@ pub fn create(app: &mut Snowkite, tx: &mut Tx) -> bool {
 
 /// Opens the panel of a step, of the lead (`lead`), or none.
 fn open(app: &mut Snowkite, id: &str, card: Option<String>) {
+    let card = card.map(|card| edit::inviter_of(&card).map_or(card.clone(), str::to_owned));
     on(app, id, |board, app| {
         board.show(card);
         sync(board, app);
@@ -465,7 +466,8 @@ pub fn editor_in(app: &Snowkite, team: &str, around: Around, cx: &mut Cx<Snowkit
             row().key("flow-prompt").absolute_frac(0.0, 1.0).w_full().h(0.0).justify_center().items_end().child(col().w_full().max_w(624.0).px(24.0).pb(12.0).child(prompt)),
         );
     }
-    let canvas = col().key("flow-canvas").grow(1.0).min_w(0.0).min_h(0.0).h_full().radius(sizes::RADIUS_LG).border(1.0, c.border).clip_rounded(sizes::RADIUS_LG);
+    // its page has the frame round it
+    let canvas = col().key("flow-canvas").grow(1.0).min_w(0.0).min_h(0.0).h_full().clip_rounded(0.0);
     let mut canvas = canvas.children(around.head).child(pane);
     let narrow = cx.window_width() <= NARROW;
     let opened = board.filter(|_| !around.apart && manages(app)).and_then(|board| panel::panel(app, board, around.agent, &mut layer, cx));
@@ -480,7 +482,7 @@ pub fn editor_in(app: &Snowkite, team: &str, around: Around, cx: &mut Cx<Snowkit
         let height = board.and_then(Board::size).map_or(0.0, |[_, height]| height * SHEET);
         canvas = canvas.child(sheet.pin(Some(0.0), None, Some(0.0), Some(0.0)).h(height));
     }
-    let all = row().w_full().h_full().min_h(0.0).gap(sizes::GAP).child(canvas).children(beside.map(|panel| panel.w(PANEL)));
+    let all = row().w_full().h_full().min_h(0.0).child(canvas).children(beside.map(|panel| panel.w(PANEL)));
     let (ahead, closed) = (team.to_owned(), team.to_owned());
     let all = all
         .key(format!("editor-{team}"))
@@ -626,8 +628,7 @@ fn flow(app: &Snowkite, id: &str, board: Option<&Board>, how: Option<&Run>, foot
     let scene = Scene { app, board, team: &team, shape: &shape, run: live.zip(how), sideways, manages };
 
     let mut look = if theme.light { NodeGraphLook::light() } else { NodeGraphLook::dark() };
-    look.pane_fill = if theme.panes.see_through() { Color::TRANSPARENT } else { c.canvas };
-    look.grid = c.tint_2;
+    look.pane_fill = Color::TRANSPARENT;
     look.edge = c.text_faint;
     look.edge_hover = c.accent;
     look.edge_selected = c.accent;
@@ -639,7 +640,7 @@ fn flow(app: &Snowkite, id: &str, board: Option<&Board>, how: Option<&Run>, foot
     let graph = NodeGraph::new(move |app: &mut Snowkite| &mut app.graph.board(&lens).canvas)
         .key(board.key())
         .label(t().teams.flow.label)
-        .grid(GridStyle::Dots { spacing: GRID })
+        .grid(GridStyle::None)
         .look(look)
         .min_scale(ZOOM[0])
         .max_scale(ZOOM[1])
@@ -674,8 +675,22 @@ fn flow(app: &Snowkite, id: &str, board: Option<&Board>, how: Option<&Run>, foot
             |_, _| el(),
             |_, _| el(),
         );
-    let ground = id.to_owned();
+    let ink = c.text.alpha(0.3);
+    board.sync_dots(ink);
+    let dots = canvas_live(&board.ground_dots).key("ground-dots").absolute(0.0, 0.0).size(size[0], size[1]).inert().a11y_hidden();
+    let (ground, wheeled) = (id.to_owned(), id.to_owned());
+    let graph = graph.on_wheel(move |app: &mut Snowkite, event: WheelEvent, tx: &mut Tx| {
+        let board = app.graph.board(&wheeled);
+        let mode = board.canvas.camera().wheel_mode();
+        let handled = board.canvas.camera_mut().handle_wheel_with_mode(event, mode, tx);
+        if handled {
+            board.canvas.sync_live_shapes();
+            board.sync_dots(ink);
+        }
+        handled
+    });
     let graph = graph.chain_on_drag_handler(DragHandler::new(move |app: &mut Snowkite, drag: &mut rune::Drag, tx: &mut Tx| {
+        app.graph.board(&ground).sync_dots(ink);
         let clicked = on(app, &ground, |board, _| board.grounded(drag, tx)).unwrap_or_default();
         if clicked && app.graph.boards.get(&ground).is_some_and(|board| board.ui.open.is_some() || board.ui.adding.is_some()) {
             on(app, &ground, |board, app| {
@@ -685,7 +700,7 @@ fn flow(app: &Snowkite, id: &str, board: Option<&Board>, how: Option<&Run>, foot
             });
         }
     }));
-    let mut pane = pane.child(if manages { menu(id, graph) } else { graph });
+    let mut pane = pane.child(dots).child(if manages { menu(id, graph) } else { graph });
     if let Some(wire) = wire(board, size, theme) {
         pane = pane.child(wire);
     }

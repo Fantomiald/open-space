@@ -9,7 +9,7 @@ use shared::types::{EditorKind, TerminalChoice, TerminalKind};
 use tokio::process::Command;
 
 use crate::base::environment::{self, Environment};
-use crate::base::{process_tree, windows};
+use crate::base::{peer, process_tree, windows};
 use crate::i18n::st;
 
 /// The system, where what runs differs: the three are written, so that a test tries each on any of them.
@@ -106,6 +106,21 @@ pub async fn open_terminal(platform: Platform, folder: &str, kind: Option<&Termi
             }
         }
         Platform::Linux => Err(st().terminal.unsupported.to_owned()),
+    }
+}
+
+/// wsl.exe refuses a distribution between quotes; a quote in the folder would end it, and what follows would be options.
+const TERMINAL_OF_WSL: &str = r#"case $1 in *\"*) exit 1;; esac
+name=$(wslpath -w /) || exit 1; name=${name%?}
+export OPEN_SPACE_DISTRIBUTION="${name##*\\}" OPEN_SPACE_FOLDER="$1" WSLENV=OPEN_SPACE_DISTRIBUTION:OPEN_SPACE_FOLDER
+exec powershell.exe -NoProfile -NonInteractive -Command "Start-Process wsl.exe -ArgumentList ('-d {0} --cd {1}{2}{1}' -f \$env:OPEN_SPACE_DISTRIBUTION, [char]34, \$env:OPEN_SPACE_FOLDER)""#;
+
+pub async fn open_terminal_of_wsl(folder: &str) -> Result<(), String> {
+    let mut open = Command::new("/bin/sh");
+    open.args(["-c", TERMINAL_OF_WSL, "sh", folder]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true);
+    match tokio::time::timeout(windows::TIMEOUT, open.status()).await {
+        Ok(Ok(status)) if status.success() => Ok(()),
+        _ => Err(st().terminal.failed.to_owned()),
     }
 }
 
@@ -251,6 +266,14 @@ fn launch(editor: &EditorLaunch, folder: &str, shown: Option<Shown>) -> Result<(
     process_tree::spawn(editor_command(editor, folder, shown)).map(drop).map_err(|_| (st().editor.failed)(editor.name))
 }
 
+/// WSL may be kept from the programs of Windows: `xdg-open` is then all there is.
+const IN_WINDOWS: &str = r#"command -v explorer.exe > /dev/null || exec xdg-open "$3"; exec explorer.exe ${1:+"$1"} ${2:+"$(wslpath -w "$2")"}"#;
+
+/// Two arguments: in one, a space in `path` has the Explorer open another folder.
+pub(crate) fn open_in_windows(start: &str, path: &str, otherwise: &str) {
+    let _ = Command::new("/bin/sh").args(["-c", IN_WINDOWS, "sh", start, path, otherwise]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+}
+
 fn folder_opener(platform: Platform) -> &'static str {
     match platform {
         Platform::Mac => "open",
@@ -261,6 +284,9 @@ fn folder_opener(platform: Platform) -> &'static str {
 
 /// A folder in the Finder, the Explorer on Windows, the file manager elsewhere.
 pub fn open_folder(folder: &str) {
+    if peer::in_wsl() {
+        return open_in_windows("", folder, folder);
+    }
     // nothing to say when it cannot: the old server said nothing either
     let _ = Command::new(folder_opener(Platform::CURRENT)).arg(folder).spawn();
 }
@@ -278,6 +304,9 @@ fn web_page(platform: Platform, address: &str) -> Option<(&'static str, &str)> {
 /// A web page in the default browser.
 pub fn open_web_page(address: &str) {
     if let Some((opener, address)) = web_page(Platform::CURRENT, address) {
+        if peer::in_wsl() {
+            return open_in_windows(address, "", address);
+        }
         let _ = Command::new(opener).arg(address).spawn();
     }
 }
@@ -449,6 +478,50 @@ mod tests {
         let zed = editor(EditorKind::Zed, "/usr/bin/open", &["-a", "/Applications/Zed.app"]);
         assert_eq!(given(&zed, shown, true), "/Applications/Zed.app/Contents/MacOS/cli /work|/work/src/a b.rs:12");
         assert_eq!(given(&zed, Some(Shown { file: "/work/a", line: None }), true), "/Applications/Zed.app/Contents/MacOS/cli /work|/work/a");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn from_wsl_a_terminal_is_told_its_distribution_and_its_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        for (name, script) in [("wslpath", r"echo '\\wsl.localhost\Ubuntu-24.04\'"), ("powershell.exe", r#"echo "$OPEN_SPACE_DISTRIBUTION|$OPEN_SPACE_FOLDER|$4""#)] {
+            let file = folder.path().join(name);
+            std::fs::write(&file, format!("#!/bin/sh\n{script}\n")).unwrap();
+            std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let opened = |given: &str| {
+            let output = std::process::Command::new("/bin/sh").args(["-c", TERMINAL_OF_WSL, "sh", given]).env("PATH", folder.path()).output().unwrap();
+            String::from_utf8(output.stdout).unwrap()
+        };
+        let said = opened("/a b/$(c)");
+        assert!(said.starts_with("Ubuntu-24.04|/a b/$(c)|Start-Process wsl.exe"), "{said}");
+        assert!(said.contains("-f $env:OPEN_SPACE_DISTRIBUTION"), "{said}");
+        assert_eq!(opened("/a\" --exec x"), "", "a quote opens nothing");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn from_wsl_the_explorer_opens_a_path_as_windows_writes_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let program = |name: &str, script: &str| {
+            let file = folder.path().join(name);
+            std::fs::write(&file, format!("#!/bin/sh\n{script}\n")).unwrap();
+            std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        let opened = |given: [&str; 3]| {
+            let mut run = std::process::Command::new("/bin/sh");
+            let output = run.args(["-c", IN_WINDOWS, "sh"]).args(given).env("PATH", folder.path()).output().unwrap();
+            String::from_utf8(output.stdout).unwrap()
+        };
+        program("xdg-open", r#"echo "linux [$1]""#);
+        assert_eq!(opened(["/select,", "/a b/c.txt", "/a b"]), "linux [/a b]\n");
+        program("explorer.exe", r#"echo "windows [$1] [$2]""#);
+        program("wslpath", r#"echo "W:$2""#);
+        assert_eq!(opened(["/select,", "/a b/c.txt", "/a b"]), "windows [/select,] [W:/a b/c.txt]\n");
+        assert_eq!(opened(["", "/a b", "/a b"]), "windows [W:/a b] []\n");
+        assert_eq!(opened(["https://a.test/?b=1&c", "", ""]), "windows [https://a.test/?b=1&c] []\n");
     }
 
     #[test]

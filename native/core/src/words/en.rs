@@ -18,6 +18,16 @@ fn every(seconds: f64) -> String {
     }
 }
 
+fn kinds(count: f64, kind: &str) -> String {
+    if kind.is_empty() {
+        if count > 1.0 { "agents" } else { "agent" }.to_owned()
+    } else if count > 1.0 {
+        super::plural_last(&super::uncapped(kind))
+    } else {
+        super::uncapped(kind)
+    }
+}
+
 fn several(count: f64, one: &str, many: &str) -> String {
     if count == 1.0 { one.to_owned() } else { format!("{count} {many}") }
 }
@@ -63,6 +73,8 @@ pub static EN: Dictionary = Dictionary {
             logs: "Clear the logs?",
             logs_yes: "Clear",
             rule: "Delete this rule?",
+            tag: "The sessions that have it keep it.",
+            project: "Its settings will be lost. The folder is not touched.",
             group: "Delete this group?",
             group_text: "Its rules go with it.",
             restore: |file| format!("Restore {file}?"),
@@ -329,7 +341,7 @@ pub static EN: Dictionary = Dictionary {
             tools: "Tools",
             mods: "Mods",
             dashboards_news: "Dashboards: something new in a mod",
-            recap: "While you were away",
+            recap: "Today",
             automata_tab: "Automatons",
             teams_tab: "Pipelines",
             sessions_tab: "Sessions",
@@ -516,6 +528,27 @@ pub static EN: Dictionary = Dictionary {
             quiet_week: CommonEmptyQuietWeek { title: "Quiet week", text: "No activity in the last 7 days." },
             group_feed: CommonEmptyGroupFeed { title: "No messages yet", text: "The group’s messages show up here." },
             sessions: "No sessions",
+        },
+        notch: CommonNotch {
+            label: "Snowkite agents",
+            waiting: |count| if count > 1.0 { format!("{count} agents are waiting for you") } else { "1 agent is waiting for you".to_owned() },
+            failed: |count| if count > 1.0 { format!("{count} agents stopped") } else { "1 agent stopped".to_owned() },
+            finished: |count| if count > 1.0 { format!("{count} agents are done") } else { "1 agent is done".to_owned() },
+            working: |count| if count > 1.0 { format!("{count} agents at work") } else { "1 agent at work".to_owned() },
+            idle: "No agent at work",
+            away: "Snowkite is not answering right now",
+            open: "Open in Snowkite",
+            back: "Back to the list",
+            wants_keys: "Needs a key. Give it in Snowkite.",
+            wants_whole: "This request has to be read in full in Snowkite.",
+            wants_several: "Has several questions for you.",
+            wants_limit: "Reached the usage limit. Choose how to go on.",
+            wants_you: "Needs you to go on.",
+            reply: "Reply",
+            task: "What do you want to do?",
+            start: "Start",
+            five_hours: "5 h",
+            longer: "Week",
         },
     },
     session: Session {
@@ -1894,8 +1927,6 @@ pub static EN: Dictionary = Dictionary {
             try_again_title: "Resumes and sends the queue without waiting for the limit to reset",
             send_now_title: "Interrupts the current turn, then sends the queue",
             send_now: "Stop and send",
-            cut_and_send: |keys| format!("Stop the current turn {keys}"),
-            send_along: "Send without stopping",
             send_along_title: "The agent reads it at its next step",
             queue_title: |agent| format!("The message goes when {agent} is done"),
             send: "Send",
@@ -1992,7 +2023,7 @@ pub static EN: Dictionary = Dictionary {
             model: "Model",
             permissions: "Permissions",
             start: "Start",
-            start_now_short: "right away",
+            start_now_short: "empty session",
             mention_short: "file or person",
             see_others: |count| format!("See {}", if count == 1.0 { "the other one".to_owned() } else { format!("the {count} others") }),
             search_messages: "Search the messages",
@@ -2176,15 +2207,15 @@ pub static EN: Dictionary = Dictionary {
             no_folder: "Keep at least one folder: sessions would have nowhere to work.",
             journal_folder: "Whiteboard notes folder",
             journal_folder_hint: "one .md file per project, which your sessions can fill too",
-            journal_folder_invalid: if cfg!(windows) {
+            journal_folder_invalid: if super::WINDOWS {
                 "The notes folder must be a full path (C:\\… or \\\\server\\share\\…)."
             } else {
                 "The notes folder must be a full path (/… or ~/…)."
             },
-            automata_folder_placeholder: if cfg!(windows) { "C:\\Users\\you\\agents" } else { "~/agents" },
+            automata_folder_placeholder: if super::WINDOWS { "C:\\Users\\you\\agents" } else { "~/agents" },
             hooks_address_invalid: "The webhooks' public address must start with https://, without ? or #, or stay empty.",
             kept_site_invalid: |site| format!("“{site}” is not a site name: type its host alone, like example.org (no https://, path, port or *)."),
-            automata_folder_invalid: if cfg!(windows) {
+            automata_folder_invalid: if super::WINDOWS {
                 "The external runs folder must be a full path (C:\\… or \\\\server\\share\\…), or stay empty."
             } else {
                 "The external runs folder must be a full path (/… or ~/…), or stay empty."
@@ -2199,6 +2230,20 @@ pub static EN: Dictionary = Dictionary {
             sources: SettingsLogsSources { server: "Server", toast: "Notification" },
             levels: SettingsLogsLevels { error: "Error", info: "Info" },
             words: "errors notifications toasts messages history ECONNRESET",
+        },
+        memory: SettingsMemory {
+            title: "Notes",
+            project: "Project",
+            search: "Search the notes",
+            none: "No note matches.",
+            more: |count| format!("Show the other {count}"),
+            by: |who, day| format!("{who}, {day}"),
+            edit: "Correct",
+            save: "Save",
+            remove: "Delete",
+            remove_ask: "Your agents will no longer read it.",
+            empty_title: "No note",
+            empty: "Your agents write one when you correct them or decide something.",
         },
         keys: SettingsKeys {
             everywhere: "Everywhere",
@@ -2445,6 +2490,7 @@ pub static EN: Dictionary = Dictionary {
             sections: SettingsPrefsSections {
                 general: "General",
                 sessions: "Sessions",
+                memory: "Memory",
                 claude: "Claude Code",
                 accounts: "Accounts",
                 folders: "Folders and notes",
@@ -2469,6 +2515,7 @@ pub static EN: Dictionary = Dictionary {
                 git: "How your commits and pull requests are written, opened and merged.",
                 tags: "Recognize and file your sessions, by hand (T key) or on their own.",
                 sessions: "How a session starts. Each one can change afterwards.",
+                memory: "What your agents remember. Each reads and writes the same notes.",
                 claude: "For Snowkite’s sessions only: your Claude Code in the terminal keeps its settings.",
                 accounts: "Your Claude accounts, your API keys and the other agents.",
                 folders: "Where your sessions work, and where your notes go.",
@@ -2489,22 +2536,22 @@ pub static EN: Dictionary = Dictionary {
                 scripts: "By project",
                 creation: "Creation",
                 running: "While they run",
-                motion: "Animations",
                 banner: "Banner",
                 theme: "Theme",
                 wallpaper: "Wallpaper",
                 news: "When to tell you",
                 input: "Writing",
                 locale: "Language and time",
-                open_sessions: "Open sessions",
+                open_sessions: "Windows and motion",
                 appearance: "Display",
                 alerts: "How to tell you",
-                text: "Thread",
+                text: "Conversation",
                 reasoning: "Thinking and answers",
                 autonomy: "Autonomy",
                 workflows: "Workflows",
                 together: "Sharing",
                 defaults: "New sessions",
+                sharing: "Sharing",
                 agents: "Agents",
                 tags: "Tags",
                 rules: "Rules",
@@ -2568,6 +2615,17 @@ pub static EN: Dictionary = Dictionary {
                 keep_awake: SettingsPrefsRowsKeepAwake { title: "Keep the computer awake", hint: "While a session works. The screen may still turn off." },
                 lid_awake: SettingsPrefsRowsLidAwake { title: "Even with the lid closed", hint: "Except under 20% of battery. Asks for your Mac password once." },
                 confirm_quit: SettingsPrefsRowsConfirmQuit { title: "Confirm before quitting", hint: "If a session is still working." },
+                notch: SettingsPrefsRowsNotch { title: "Agents always in sight", hint: "In the notch of the Mac, or a pill above the other apps." },
+                notch_opens: SettingsPrefsRowsNotchOpens {
+                    title: "Opens by itself",
+                    hint: "For a short while, unless you are in Snowkite.",
+                    options: SettingsPrefsRowsNotchOpensOptions { never: "Never", asks: "Requests", all: "Requests and ends" },
+                },
+                notch_size: SettingsPrefsRowsNotchSize {
+                    title: "Size of the panel",
+                    hint: "Its width and how much its list shows. Without a notch, the pill as well.",
+                    options: SettingsPrefsRowsNotchSizeOptions { small: "Small", medium: "Medium", large: "Large" },
+                },
                 thread_size: SettingsPrefsRowsThreadSize {
                     title: "Text size",
                     hint: "In the thread and the message field.",
@@ -2588,8 +2646,8 @@ pub static EN: Dictionary = Dictionary {
                 worktrees_folder: SettingsPrefsRowsWorktreesFolder {
                     title: "Location",
                     hint: "Empty: in each repository (.claude/worktrees). Otherwise, one subfolder per repository.",
-                    placeholder: if cfg!(windows) { "C:\\Users\\you\\worktrees" } else { "~/worktrees" },
-                    invalid: if cfg!(windows) {
+                    placeholder: if super::WINDOWS { "C:\\Users\\you\\worktrees" } else { "~/worktrees" },
+                    invalid: if super::WINDOWS {
                         "A full path (C:\\… or \\\\server\\share\\…), other than your home folder."
                     } else {
                         "A full path (/… or ~/…), other than your home folder."
@@ -2622,13 +2680,15 @@ pub static EN: Dictionary = Dictionary {
                     add: "Add a project",
                     pick: "Choose a project…",
                     other: "Path of another repository",
-                    none: "No project",
+                    elsewhere: "Another repository…",
+                    none: "No project set up",
+                    none_text: "A project without settings follows those of Snowkite.",
                     setup: "Worktree created",
                     archive: "Before it is removed",
                     commands: "In the Tools menu",
                     placeholders: SettingsPrefsRowsProjectScriptsPlaceholders { setup: "npm ci", archive: "docker compose down", commands: "dev: pnpm dev" },
                     remove: |name| format!("Remove {name}"),
-                    invalid: if cfg!(windows) { "A full path (C:\\… or \\\\server\\share\\…)." } else { "A full path (/… or ~/…)." },
+                    invalid: if super::WINDOWS { "A full path (C:\\… or \\\\server\\share\\…)." } else { "A full path (/… or ~/…)." },
                 },
                 auto_update: SettingsPrefsRowsAutoUpdate {
                     title: "Automatic updates",
@@ -2698,10 +2758,20 @@ pub static EN: Dictionary = Dictionary {
                 },
                 window_style: SettingsPrefsRowsWindowStyle {
                     title: "Window style",
+                    shades: SettingsPrefsRowsWindowStyleShades { dark: "Dark", light: "Light" },
+                    change: "Edit",
+                    done: "Done",
+                    preview: SettingsPrefsRowsWindowStylePreview {
+                        label: "Preview of the display",
+                        sessions: &["Cart and promo codes", "Pricing page", "Slow sign-in"],
+                        mine: "The total ignores the promo code, can you look?",
+                        answer: "Found it: the discount came after the rounding. Fixed, and I added a test.",
+                        took: "12s",
+                    },
                     import: "Import",
                     import_hint: "A VS Code theme (.json)",
                     unreadable: "This file is not a VS Code theme.",
-                    hint: "Pick a style, or change its colours to make your own.",
+                    hint: "Pick one, or change its colors to make your own.",
                     options: SettingsPrefsRowsWindowStyleOptions {
                         classic: "Snowkite",
                         light: "Light",
@@ -2787,6 +2857,11 @@ pub static EN: Dictionary = Dictionary {
                     hint: "An animated strip that follows the hour and the season.",
                     options: SettingsPrefsRowsAquariumOptions { aquarium: "Aquarium", train: "Train", kite: "Snowkite" },
                 },
+                app_icon: SettingsPrefsRowsAppIcon {
+                    title: "App icon",
+                    hint: "In the Dock, while Snowkite is open.",
+                    options: SettingsPrefsRowsAppIconOptions { dark: "Dark", light: "Light", graphite: "Graphite", midnight: "Midnight", ember: "Ember" },
+                },
                 banner_place: SettingsPrefsRowsBannerPlace {
                     title: "Place",
                     hint: "At the top or the bottom of the app.",
@@ -2801,7 +2876,7 @@ pub static EN: Dictionary = Dictionary {
                 thinking: SettingsPrefsRowsThinking { title: "Thinking", hint: "Claude thinks before it answers." },
                 output_style: SettingsPrefsRowsOutputStyle {
                     title: "Output style",
-                    hint: if cfg!(windows) { "Yours come from %USERPROFILE%\\.claude\\output-styles." } else { "Yours come from ~/.claude/output-styles." },
+                    hint: if super::WINDOWS { "Yours come from %USERPROFILE%\\.claude\\output-styles." } else { "Yours come from ~/.claude/output-styles." },
                     default: "Default",
                 },
                 response_language: SettingsPrefsRowsResponseLanguage { title: "Answer language", hint: "Empty: like Claude Code.", english: "English" },
@@ -2883,6 +2958,8 @@ pub static EN: Dictionary = Dictionary {
                     color_of: |tag| format!("Color of {tag}"),
                     color_number: |number| format!("Color {number}"),
                     color_auto: "Automatic",
+                    none: "No saved tag",
+                    none_text: "Create your own, or start from the ones you already use.",
                 },
                 tag_rules: SettingsPrefsRowsTagRules { title: "Rules", hint: "Tags and sections put on their own: repository, text, pull request, session state." },
                 auto_tag: SettingsPrefsRowsAutoTag { title: "Automatic tag", hint: "A tag taken from the first message, one of yours if it fits (Haiku)." },
@@ -3005,6 +3082,10 @@ pub static EN: Dictionary = Dictionary {
                     placeholder: "sso.example.org",
                 },
                 auto_pip: SettingsPrefsRowsAutoPip { title: "Automatic mini window", hint: "A tester’s browser stays visible when you leave its view." },
+                share_memory: SettingsPrefsRowsShareMemory {
+                    title: "Share memory between agents",
+                    hint: "The same rules and notes for Claude, Codex and Gemini. Their providers see them.",
+                },
                 resume_work: SettingsPrefsRowsResumeWork { title: "Resume interrupted work", hint: "At launch, a session cut by a stop or a crash goes on." },
                 keep_checkpoints: SettingsPrefsRowsKeepCheckpoints {
                     title: "Keep a checkpoint per turn", hint: "The files after each turn, for “Go back before this message”."
@@ -3223,7 +3304,7 @@ pub static EN: Dictionary = Dictionary {
             not_looked_into: "not looked into",
             projects: |count| super::plural(count, "project", "projects"),
             searching: "Looking for your projects…",
-            other_placeholder: if cfg!(windows) { "C:\\Users\\you\\code" } else { "/Users/you/code" },
+            other_placeholder: if super::WINDOWS { "C:\\Users\\you\\code" } else { "/Users/you/code" },
             browse: "Browse…",
             browse_failed: "Could not open the folder picker. Try again or enter the full path.",
             other_label: "Another folder (full path)",
@@ -3656,6 +3737,7 @@ pub static EN: Dictionary = Dictionary {
             },
         },
         tabs: AutomataTabs { triggers: "Triggers", runs: "External runs", connections: "Connections", access: "External access" },
+        sections: AutomataSections { unsorted: "No section", remove_title: "What it holds stays in the list, in no section" },
         board: AutomataBoard {
             views: AutomataBoardViews { list: "Automatons", history: "History" },
             summary: AutomataBoardSummary { active: |count| format!("{count} active"), live: |count| format!("{count} running"), next: "next start" },
@@ -3918,6 +4000,8 @@ pub static EN: Dictionary = Dictionary {
                 claude_md_off_hint: "One absolute path or glob per line: instructions its runs do not need.",
                 skills_off: "Skills off",
                 skills_off_hint: "One skill name per line, as in /skills. Keep workflow-authoring on: turning it off makes the run heavier.",
+                tools_off: "Tools off",
+                tools_off_hint: "One name per line, as Claude Code writes it: Workflow, CronCreate. Its runs start without them, lighter.",
                 memory_off: "Auto memory off",
                 memory_off_hint: "Its runs start without Claude Code’s auto memory.",
                 browser: "Browser for your accounts",
@@ -3946,7 +4030,7 @@ pub static EN: Dictionary = Dictionary {
                 rules: "Invalid rule: a tool, and what it applies to in brackets, like Bash(git push *). 40 at most.",
                 unknown: "This automaton no longer exists.",
                 too_many: "Too many automatons (50 at most).",
-                restrict: "Invalid restriction: plugins as name@marketplace or *, server names, CLAUDE.md as absolute paths or globs, 50 of each at most.",
+                restrict: "Invalid restriction: plugins as name@marketplace or *, server names, CLAUDE.md as absolute paths or globs, tools by their exact name (Workflow), 50 of each at most.",
                 own_server: "This MCP server is one Snowkite gives its sessions: its runs need it.",
                 may_start: "The triggers it may start are not a list of trigger ids (50 at most).",
                 team: "This pipeline no longer exists.",
@@ -4263,7 +4347,7 @@ pub static EN: Dictionary = Dictionary {
             board: "Whiteboard notes",
             tidy_windows: "Tidy the windows",
             automata: "Automatons",
-            recap: "While you were away",
+            recap: "Today",
             new_automaton: "New automaton",
             shortcuts: "Keyboard shortcuts",
             terminal: "Open a terminal",
@@ -4570,32 +4654,28 @@ pub static EN: Dictionary = Dictionary {
             close: "Close",
             reopen: "See what’s new",
             releases: ShowcaseWhatsNewReleases {
-                _3_2: ShowcaseWhatsNewReleases32 {
-                    title: "Snowkite, your way",
-                    items: ShowcaseWhatsNewReleases32Items {
-                        look: ShowcaseWhatsNewReleases32ItemsLook {
-                            title: "A wallpaper behind the app",
-                            text: "Put a picture behind your sessions: one of the five that come with it, or your own. The text stays easy to read, and a VS Code theme is imported in one click.",
+                _3_4: ShowcaseWhatsNewReleases34 {
+                    title: "Your agents always in sight",
+                    items: ShowcaseWhatsNewReleases34Items {
+                        notch: ShowcaseWhatsNewReleases34ItemsNotch {
+                            title: "In the notch of your Mac",
+                            text: "The notch of your Mac says who is working and who waits for you. Allow, answer or start a session without leaving your app. Without a notch, it is a small pill.",
                         },
-                        banner: ShowcaseWhatsNewReleases32ItemsBanner {
-                            title: "A banner of your own",
-                            text: "Say what you want to see in it, and an agent makes it. Then change it with a sentence.",
+                        memory: ShowcaseWhatsNewReleases34ItemsMemory {
+                            title: "One memory for all your agents",
+                            text: "Claude, Codex and Gemini follow the same rules and keep the same notes on a project. Read and correct them in the settings.",
                         },
-                        place: ShowcaseWhatsNewReleases32ItemsPlace {
-                            title: "On your files, or apart",
-                            text: "One button says where the session works. A separate copy starts from a branch, a pull request or an issue.",
+                        recruit: ShowcaseWhatsNewReleases34ItemsRecruit {
+                            title: "An agent that recruits",
+                            text: "In a pipeline, an agent splits the work, then picks how many agents it takes and their model. What comes next waits for all of them.",
                         },
-                        steer: ShowcaseWhatsNewReleases32ItemsSteer {
-                            title: "Talk to Claude without stopping it",
-                            text: "It reads your message at its next step and goes on. When you deny a request, tell it why.",
+                        icon: ShowcaseWhatsNewReleases34ItemsIcon {
+                            title: "Pick your icon",
+                            text: "On a Mac, five icons for the Dock: Dark, Light, Graphite, Midnight and Ember.",
                         },
-                        resume: ShowcaseWhatsNewReleases32ItemsResume {
-                            title: "Go on with what you started elsewhere",
-                            text: "Claude Code and Codex conversations started in a terminal open here, from all your folders.",
-                        },
-                        accounts: ShowcaseWhatsNewReleases32ItemsAccounts {
-                            title: "Several accounts for each agent",
-                            text: "Codex, Kimi, Grok, Gemini and Copilot can have several, like Claude.",
+                        blocks: ShowcaseWhatsNewReleases34ItemsBlocks {
+                            title: "Each column in its own block",
+                            text: "The list, each session, the pipelines and the settings have their own frame: you see where one ends and the next begins.",
                         },
                     },
                 },
@@ -4615,6 +4695,8 @@ pub static EN: Dictionary = Dictionary {
                 look: "Pick a theme",
                 pipelines: "Open pipelines",
                 connections: "Open connections",
+                notch: "Open the setting",
+                memory: "Open the memory",
             },
         },
     },
@@ -4755,6 +4837,12 @@ pub static EN: Dictionary = Dictionary {
             halted: "Pipeline stopped",
             ko: |names, reason| format!("{names}: KO{}", if !reason.is_empty() { format!(" · {reason}") } else { String::new() }),
             ko_taken: |names| format!("{names}: KO"),
+            recruited: |name, count, kind| format!("{name} recruited {count} {}", kinds(count, kind)),
+            skipped: |names| format!("The pipeline goes on without {names}"),
+            skip: "Go on without it",
+            skip_hint: "What comes next starts without its work.",
+            failed_title: |name| format!("{name} stopped on an error"),
+            ko_worn: |count| format!("{count} KOs: nothing is sent back by itself any more, you decide."),
             seat: |names, places| format!("{names}: waiting for a place{}", if !places.is_empty() { format!(" ({places}/{places})") } else { String::new() }),
             ko_title: |name| format!("{name} gave a KO"),
             flow_label: |team| format!("Flow of {team}"),
@@ -4909,6 +4997,19 @@ pub static EN: Dictionary = Dictionary {
                 delay: |name| format!("{name} starts automatically once this delay has passed."),
                 lead: |name| format!("{name} starts when the lead starts it."),
             },
+            recruit: "Can recruit agents",
+            recruit_hint: "It looks around, splits the work and decides how many it takes, without asking you.",
+            recruit_full: "No room left: 12 agents at most in a pipeline.",
+            recruit_most: "Up to",
+            recruit_models: "Allowed models",
+            recruit_models_hint: "It picks one for each.",
+            recruit_models_none: "None picked: their agent’s own.",
+            recruit_agent: "Each one is a",
+            recruit_note: "Same folder, same account and same rights as its own. What comes next waits for all of them. After 3 KOs, the pipeline stops and asks you.",
+            recruits_card: |kind| if kind.is_empty() { "Agents".to_owned() } else { super::plural_last(kind) },
+            recruits_most: |count| if count > 1.0 { format!("On demand, up to {count}") } else { "On demand, one at most".to_owned() },
+            recruits_group: |count, kind| format!("{count} {} in parallel", kinds(count, kind)),
+            skipped: "Left out",
             wait_remove: "Remove the wait",
             finish: "Done when",
             finish_choices: TeamsFlowFinishChoices { turn: "Its turn ends", verdict: "Its verdict" },
@@ -4974,7 +5075,7 @@ pub static EN: Dictionary = Dictionary {
             effort: "Unknown effort.",
             mode: "Unknown mode.",
             command: "Invalid command (e.g. review).",
-            too_many: "Too many pipelines or agents.",
+            too_many: "Too many pipelines, or too many agents: 12 at most in a pipeline, those recruited along the way included.",
             unknown: "Unknown pipeline.",
             role: "Invalid role (the name of a file of .claude/agents).",
             rules: "Invalid permission rule (e.g. Bash(git push *)).",
@@ -4991,12 +5092,16 @@ pub static EN: Dictionary = Dictionary {
             mine: "My agents",
             new_name: "New agent",
             name: "Name",
+            name_hint: "As it shows in your pipelines.",
             role: "Job",
             role_placeholder: "Designer",
             prompt: "Instructions",
+            prompt_hint: "Its role, given at the start of each session.",
             prompt_placeholder: "You design iOS apps. You start from real reference apps and show a mockup before coding.",
             model: "Model",
+            model_hint: "The one of its sessions.",
             skills: "Skills they use",
+            skills_hint: "Given to the agent with its instructions.",
             skill_placeholder: "Add a skill (e.g. review)",
             remove_skill: |skill| format!("Remove {skill}"),
             missions: "In pipelines",
@@ -5557,7 +5662,23 @@ pub static EN: Dictionary = Dictionary {
             copy: "Copy",
             copied: "Copied",
         },
+        apps: OnboardingApps {
+            title: "Bring your things along",
+            lead: "Snowkite takes what you already have in your other apps. They stay as they are.",
+            choose: "Choose",
+            nothing: "Nothing will be taken",
+            agents: "Claude Code and Codex",
+            parts: OnboardingAppsParts { projects: "Projects", theme: "Theme", servers: "MCP servers", conversations: "Conversations" },
+            projects: |count| if count == 1.0 { "1 project".to_owned() } else { format!("{count} projects") },
+            theme: |name| format!("{name} theme"),
+            servers: |count| if count == 1.0 { "1 MCP server".to_owned() } else { format!("{count} MCP servers") },
+            conversations: |count| if count == 1.0 { "1 conversation".to_owned() } else { format!("{count} conversations") },
+            take: "Import",
+            without: "Continue without importing",
+            rest: "Skip the rest",
+        },
         folders: OnboardingFolders {
+            from_apps: "They only reach these folders and what is in them. Those of your imported projects are already ticked.",
             title: "Where your agents can work",
             lead: "They only access these folders and their contents. The ones with the most projects are preselected.",
             searching: "Looking for your projects…",
@@ -5570,6 +5691,11 @@ pub static EN: Dictionary = Dictionary {
             browse_failed: "The folder picker would not open. Type the full path.",
             locked: "The folders are set by OFFICE_ROOTS.",
             need_one: "Pick at least one folder to continue.",
+        },
+        look: OnboardingLook {
+            title: "Pick your theme",
+            lead: "The other themes and the wallpapers are in Settings > Appearance.",
+            from: |app| format!("The one of {app} is already on. The others are in Settings > Appearance, with the wallpapers."),
         },
         work: OnboardingWork {
             title: "How your agents work",
@@ -5592,30 +5718,40 @@ pub static EN: Dictionary = Dictionary {
             isolate_hint: "When an agent already works in the same folder, the new one starts on a branch of its own",
         },
         notify: OnboardingNotify {
-            title: "Get notified when a session needs you",
-            lead: "A notification when a session is done or has a question, even with Snowkite behind another window.",
-            sample: OnboardingNotifySample {
-                title: "QA Tester needs you",
-                when: "now",
-                text: "3 payment tests fail. Should I fix them, or do you want a look?",
-                reply: "Reply",
-                open: "Open",
-            },
             notifications: "Notifications",
-            notifications_hint: "You will be asked for your permission",
+            notifications_hint: "When a session is done or waits for you. You will be asked for the permission",
             allow: "Allow",
             allowed: "Allowed",
             sound: "A sound when a session is done",
             sound_hint: "Quiet, just once",
         },
         launch: OnboardingLaunch {
-            title: "All set",
-            lead: "Your settings are saved. Start your first session from the home screen: folder, model and mode are picked there for each one.",
             open: "Open Snowkite",
+            resume: "Pick up where you left off",
+            resume_lead: "Open one of your latest conversations, or start fresh in Snowkite.",
+            first: "Start your first session",
+            first_lead: |folder, agent| format!("In {folder}, with {agent}. Everything can change later."),
+            tour: "Tour my projects",
+            tour_hint: "What this folder holds, without changing anything",
+            tour_prompt: "Tour this folder: which projects it holds, what each one is for, and where to start. Change nothing.",
         },
     },
     recap: Recap {
-        title: "While you were away",
+        title: "Today",
+        nothing_waits: "Nothing needs you",
+        at_work: |count| format!("{count} at work"),
+        yours: "Your turn",
+        working: "In progress",
+        ended: "Done",
+        upcoming: "Coming up",
+        recent: "Latest sessions",
+        start: "Get started",
+        start_note: "What your agents finish without you, and what they ask you, shows up here.",
+        starts: RecapStarts {
+            session: RecapStartsSession { title: "Start a session", hint: "Describe a task, an agent does it in your project." },
+            automaton: RecapStartsAutomaton { title: "Create an automation", hint: "A session that starts by itself, at the time you choose." },
+            r#mod: RecapStartsMod { title: "Add a mod", hint: "A screen of your own: your PRs, your tickets, your costs." },
+        },
         span: |from, to| format!("{from} to {to}"),
         last_day: "Last 24 hours",
         close: "Close",

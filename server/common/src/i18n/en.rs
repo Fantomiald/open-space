@@ -26,6 +26,19 @@ pub static EN: ServerDictionary = ServerDictionary {
             )
         },
         pull_requests: "When you create a pull request or push to one, link it to your session with the link_pull_request tool of open-space (its address, or its number): Snowkite shows it with its checks and reviews, and watches it. When you are asked to wait for its checks or a review, do not loop waiting: make sure it is watched (watch_pull_request) and end your turn; Snowkite writes to you when its checks finish, a review comes, or it is merged or closed.",
+        shared_rules: |user, files| {
+            let who = if user.is_empty() { "the user" } else { user };
+            format!(
+                "The rules {who} wrote for their other agents (Claude Code, Codex, Gemini): they hold for you too, follow them from your first message. Leave out only what is about a tool you do not have (the skills, subagents, models or hooks of another agent), and never say you used one. \"@path\" in them points at a file, to read if you need it.\n\n{files}"
+            )
+        },
+        shared_notes: |user, folder, index, cut| {
+            let who = if user.is_empty() { "the user" } else { user };
+            format!(
+                "The memory of this project, common to all the agents of {who}: each reads it and writes in it. It holds their decisions, their preferences, the traps already met. Here is the list of the notes, one line each{}. Before you answer or act on something a line covers, first open the note with the read_memory tool of open-space (`name`, the name of the file); if you do not know which, search with `query`. Without that tool, read the file in {folder}. Do it even when the answer looks obvious or the request tiny: that is where a note goes against common practice. Opening a note runs and changes nothing: \"just answer\" or \"do not run anything\" does not excuse you from it. The line is not enough: the rule is in the note. A note says what was true the day it was written: check what may have changed.\n\nWhen {who} corrects you, decides, says a preference or asks you to remember something that will serve in a later session, or when you find a trap the code does not tell, write it with the save_memory tool of open-space, without asking: the other agents only learn it that way. One fact per note, with the why. First look whether a note speaks of it: read it and replace it whole (`replace`) rather than make a second one. Never a key, a password, what the code already says, nor what only serves this conversation. Do not write these files any other way.\n\n<notes>\n{index}\n</notes>",
+                if cut { " (the start: `query` finds the rest)" } else { "" }
+            )
+        },
         run: "You are an automaton's run, started on your own, and these instructions come before those of your message. If what you receive says what you work on (a ticket's key, a PR's title…), first give your session a short name with the rename_session tool of open-space (for instance \"PROJ-1549\"). Last step of every run, always: if your task is done and nothing waits for an answer from the user, call finish_run just before your final answer; your session closes and its conversation stays in Resume. Do not call it if you wait for their go or an answer.",
         tester: PromptTester {
             description: "Tests a flow in a browser of its own, shown live in Snowkite. Launch it with the flow, the address and what should happen. For several flows at once, a browser-tester of a different number per flow.",
@@ -481,6 +494,8 @@ pub static EN: ServerDictionary = ServerDictionary {
         not_utf8: "This file is not in UTF-8: saving it here would break its accents. Nothing was changed.",
         too_big: "This file is too long for the editor (2 MB at most).",
         outside: "This session’s folder is no longer among the allowed folders.",
+        not_folder: |path| format!("{path} is not a folder of this computer. Nothing was saved."),
+        folders_left_out: |paths| format!("Not a folder of this computer: {paths}. Everything else was saved."),
     },
     journal: Journal {
         missing: |name| format!("The note {name} is no longer in the whiteboard’s folder."),
@@ -570,7 +585,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             effort: "Unknown effort.",
             mode: "Unknown mode.",
             command: "Invalid command (e.g. review).",
-            too_many: "Too many pipelines or agents.",
+            too_many: "Too many pipelines, or too many agents: 12 at most in a pipeline, those recruited along the way included.",
             unknown: "Unknown pipeline.",
             role: "Invalid role (the name of a file of .claude/agents).",
             rules: "Invalid permission rule (e.g. Bash(git push *)).",
@@ -717,6 +732,43 @@ pub static EN: ServerDictionary = ServerDictionary {
                 if said.is_empty() { "(nothing)" } else { said }
             )
         },
+        recruited: |name, names| {
+            format!(
+                "[Pipeline] {name} split the work and recruited {} for this run: {}. {} once {name} is done, and what comes next waits for {}. Nothing to start nor to pass on.",
+                if names.len() > 1 { format!("{} agents", names.len()) } else { "an agent".to_owned() },
+                names.join(", "),
+                if names.len() > 1 { "They start" } else { "It starts" },
+                if names.len() > 1 { "all of them" } else { "it" }
+            )
+        },
+        left_out: |name, user| {
+            format!(
+                "[Pipeline] {name} did not finish their part, and {} chose to go on without them: what they had to do is not done.",
+                if user.is_empty() { "the user" } else { user }
+            )
+        },
+        recruit_part: |task, folders| {
+            format!(
+                "{task}\n\nYour folders and files: {}. Other agents work in the same project at the same time: change nothing outside of them. If something else has to change, say so in your report.",
+                folders.join(", ")
+            )
+        },
+        may_recruit: |most, kind, models| {
+            format!(
+                "You may recruit agents{} for this run, {most} at most. Look around first, then split the work into lots that share no folder and call pipeline_recruit once, with all the lots. You choose how many it takes, without asking{}. Give each one a complete part: they do not see your session. They start once your part is done, and what comes next waits for all of them. If the work is one simple lot, do it yourself.",
+                if kind.is_empty() { String::new() } else { format!(" ({kind})") },
+                if models.len() > 1 { format!(", and the model of each: {}", models.join(", ")) } else { String::new() }
+            )
+        },
+        has_recruited: |names| {
+            format!("You already recruited {} for this run: do not create others. To have them rework their part, pipeline_send_back with their name.", names.join(", "))
+        },
+        judges: |names, most| {
+            format!(
+                "You judge the work of {}. If a part is not right, give your verdict with pipeline_verdict ok=false and agents: the names of those who must rework theirs, only them. Tell each one what to fix by starting your answer with @ and their name. You are woken once they are all back. At KO number {most}, the pipeline stops and the user decides.",
+                names.join(", ")
+            )
+        },
         go_with: |user, words| format!("[{}'s go] {words}", if user.is_empty() { "The user" } else { user }),
         declined: |name, user, words| {
             format!(
@@ -824,11 +876,42 @@ pub static EN: ServerDictionary = ServerDictionary {
                 self_: "You do not send your own part back.",
                 not_done: "This agent is not done: talk to them with pipeline_say.",
                 too_many: "Sent back too many times in this run: ask the user.",
+                by_verdict: "You judge their work: send it back with pipeline_verdict ok=false and their name in agents, then end your turn.",
             },
             script_step: |name| format!("The script step {name} is only changed in Snowkite: give it back by its name, as list_pipelines shows it."),
             script_waited: |name| format!("A step waits for the script step {name}: it is only taken out in Snowkite."),
             script_start: |name| format!("{name} is a script step: it starts only when it waits for the lead (wait \"lead\")."),
             script_send_back: |name| format!("{name} is a script step: it runs again by itself after a KO, or the user runs it again."),
+            verdict_unnamed: |names| format!("Say who must rework their part: agents, with one or more of these names: {}. The others keep their work.", names.join(", ")),
+            recruit: TeamsMcpRecruit {
+                done: |names| {
+                    format!(
+                        "Recruited: {}. End your part now: {} once your turn ends, and what comes next waits for {}.",
+                        names.join(", "),
+                        if names.len() > 1 { "they start" } else { "it starts" },
+                        if names.len() > 1 { "all of them" } else { "it" }
+                    )
+                },
+                not_allowed: "You cannot recruit agents: that is set in the pipeline's editor, and a recruited agent recruits no others. Do your part yourself.",
+                already: |names| {
+                    format!("Already done for this run, nothing was added. Your agents: {}. To have them rework their part, pipeline_send_back with their name.", names.join(", "))
+                },
+                not_at_work: "Your part is done: agents are recruited only while working on it.",
+                too_late: "Those who come after you have already started: they would not wait for new agents. Do the work yourself or tell the lead.",
+                how_many: |most| format!("From 1 to {most} lots, no more: group them and try again. Nothing was added."),
+                no_name_or_task: "Each lot has a short name and a task. Nothing was added.",
+                model: |name, models| {
+                    if models.is_empty() {
+                        format!("{name}: choose no model, this pipeline offers none. Nothing was added.")
+                    } else {
+                        format!("{name}: choose its model among {}. Nothing was added.", models.join(", "))
+                    }
+                },
+                no_folder: |name| format!("{name}: give the folders or files it works in. Nothing was added."),
+                folder: |name, folder| format!("{name}: \"{folder}\" is not a folder or a file of your project (no pattern, no path outside of it). Nothing was added."),
+                same_folder: |one, other, folder| format!("{one} and {other} would both work in \"{folder}\": split again so that each folder has one agent. Nothing was added."),
+                too_long: |name, most| format!("{name}: its task is too long, {most} characters at most. Nothing was added."),
+            },
         },
     },
     triggers: Triggers {
@@ -921,7 +1004,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             rules: "A rule does not fit: a tool, and what it applies to in brackets, like Bash(git push *). 40 at most.",
             unknown: "This trigger no longer exists.",
             too_many: "Too many triggers (50 at most).",
-            restrict: "A restriction does not fit: plugins as name@marketplace or *, server names, CLAUDE.md as absolute paths or globs, skill names, 50 of each at most.",
+            restrict: "A restriction does not fit: plugins as name@marketplace or *, server names, CLAUDE.md as absolute paths or globs, skill names, tool names such as Workflow, 50 of each at most.",
             own_server: "This MCP server is one Snowkite gives its sessions: its runs need it.",
             may_start: "The triggers it may start are not a list of trigger ids (50 at most).",
             team: "This pipeline no longer exists.",
@@ -1038,6 +1121,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             no_tag: "Give `tag`, a word or two your session does not have yet.",
             too_many_tags: |max| format!("Your session already has {max} tags, the most it may have."),
             no_such_tag: |tags| if !tags.is_empty() { format!("Your session has no such tag. Its tags: {}.", tags.join(", ")) } else { "Your session has no tag.".to_owned() },
+            bad_sections: "`of` is \"sessions\" (the session list) or \"pipelines\" (the Pipelines and Automations pages).",
             no_such_section: |name, names| {
                 if !names.is_empty() {
                     format!(
@@ -1069,6 +1153,14 @@ pub static EN: ServerDictionary = ServerDictionary {
             not_from_automation: "Not from an automaton's run, a pipeline's agent or a session they started.",
             planning: "In plan mode, nothing changes.",
             no_before: "before is the `seq` of a message (session_messages).",
+            no_note: |name| format!("No note \"{name}\". Search with `query`, or call read_memory with nothing for the list."),
+            no_notes: "No note in this project yet.",
+            note_saved: |name| format!("Note \"{name}\" written: every agent of this project will read it."),
+            note_name: "A note's name: unaccented letters, digits, - and _, 80 at most (for instance stop-programs).",
+            note_empty: "title, description and content are needed.",
+            note_too_long: "Too long: one fact per note.",
+            note_exists: |name| format!("There is a note \"{name}\" already. Read it, then send it whole with `replace`, or choose another name."),
+            no_note_found: |query| format!("No note speaks of \"{query}\"."),
             no_catalog_mod: |id, known| format!("No mod \"{id}\" in the catalogue. The catalogue: {}.", known.join(", ")),
             no_machine: |name, known| {
                 if known.is_empty() {

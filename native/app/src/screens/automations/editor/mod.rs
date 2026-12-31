@@ -344,7 +344,7 @@ impl Place for Editor {
         }
         if std::mem::take(&mut app.editor.ui.tries) {
             tx.read_presented(TRY, |app: &mut Snowkite, row, tx: &mut Tx| match row {
-                Some(_) => tx.scroll_key_to("auto-row-test-body", 120.0),
+                Some(_) => tx.scroll_key_to("setting-test-body", 120.0),
                 // not drawn yet
                 None => kept(app).tries = view::may_try(app),
             });

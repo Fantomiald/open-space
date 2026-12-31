@@ -49,7 +49,6 @@
   "cp-halt__label": "Déjà orphelin sur main au 21/12/2026 (Snowkite 2.2.5) : à supprimer ou à brancher.",
   "cp-keys__card": "Déjà orphelin sur main au 21/12/2026 (Snowkite 2.2.5) : à supprimer ou à brancher.",
   "cp-list__skeletons": "Déjà orphelin sur main au 21/12/2026 (Snowkite 2.2.5) : à supprimer ou à brancher.",
-  "cp-mod-form__env": "Déjà orphelin sur main au 21/12/2026 (Snowkite 2.2.5) : à supprimer ou à brancher.",
   "cp-onb__folders": "Déjà orphelin sur main au 21/12/2026 (Snowkite 2.2.5) : à supprimer ou à brancher.",
   "cp-own-close": "Déjà orphelin sur main au 21/12/2026 (Snowkite 2.2.5) : à supprimer ou à brancher.",
   "cp-pipes__pick": "Déjà orphelin sur main au 21/12/2026 (Snowkite 2.2.5) : à supprimer ou à brancher.",
@@ -62,5 +61,10 @@
   "cp-tune__models": "Déjà orphelin sur main au 21/12/2026 (Snowkite 2.2.5) : à supprimer ou à brancher.",
   "cp-viewer__prose": "Déjà orphelin sur main au 21/12/2026 (Snowkite 2.2.5) : à supprimer ou à brancher.",
   "t.session.pages.otherAccount": "La page ne l’affiche plus sans l’app Electron ; la fenêtre native lit les mêmes mots.",
-  "t.composer.folderMenu.browseFailed": "La page ne l’affiche plus sans l’app Electron ; la fenêtre native lit les mêmes mots."
+  "t.composer.folderMenu.browseFailed": "La page ne l’affiche plus sans l’app Electron ; la fenêtre native lit les mêmes mots.",
+  "t.common.notch.wantsWhole": "L’encoche et la pastille n’existent que dans la fenêtre native, qui lit les mêmes mots.",
+  "t.common.notch.wantsSeveral": "L’encoche et la pastille n’existent que dans la fenêtre native, qui lit les mêmes mots.",
+  "t.common.notch.wantsLimit": "L’encoche et la pastille n’existent que dans la fenêtre native, qui lit les mêmes mots.",
+  "t.common.notch.wantsYou": "L’encoche et la pastille n’existent que dans la fenêtre native, qui lit les mêmes mots.",
+  "t.common.notch.fiveHours": "L’encoche et la pastille n’existent que dans la fenêtre native, qui lit les mêmes mots."
 }

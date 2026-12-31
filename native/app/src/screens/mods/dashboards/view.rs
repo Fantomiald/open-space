@@ -1,7 +1,6 @@
-//! How the dashboards are drawn: the head, the grid and its tiles, the drawer of a mod's settings, the questions.
+//! How the dashboards are drawn: the head, the grid and its tiles, the settings of a mod beside them, the questions.
 
-use rune::tok::TextStyle;
-use rune::{Align, Anim, Color, Cursor, Cx, Drag, DragAutoScroll, El, Key, KeyEvent, ScrollPos, ScrollSpec, Shadow, Transition, Tx, col, el, row, text};
+use rune::{Align, Anim, Color, Cursor, Cx, Drag, DragAutoScroll, El, Key, KeyEvent, ScrollPos, ScrollSpec, Tx, col, el, row, text};
 use rune_kit::headless;
 use snowkite_core::help::format;
 use snowkite_core::protocol::Mod;
@@ -17,9 +16,11 @@ use super::{
     scene, scrolled, take_off, windows,
 };
 use crate::icons::fibre::fibre;
-use crate::icons::tools::mod_mark;
+use crate::icons::tools::{Tile as LogoTile, mod_logo, mod_mark};
+use crate::kit::frames;
 use crate::kit::over::over;
-use crate::kit::{Button, Dialog, Field, Popover, Tone, digits, icon_button, ring};
+use crate::kit::{Button, Create, Dialog, Field, Popover, Tone, digits, dot, icon_button, ring};
+use crate::screens::decoration::ground::empty_in_halo;
 use crate::screens::menus::{Item, MenuItems, context_menu, menu_under};
 use crate::screens::rail::pin_item;
 use crate::screens::shared::marks::{can, is_limited};
@@ -28,8 +29,6 @@ use crate::{Snowkite, icons};
 
 /// Under this width of the window the buttons of the head keep their icon alone.
 const SMALL: f32 = 768.0;
-/// The drawer of a mod's settings.
-const DRAWER: f32 = 496.0;
 /// A tile carried this close to the top or the bottom scrolls the dashboard, at most this many points a second.
 const SCROLL_EDGE: f32 = 64.0;
 const SCROLL_SPEED: f32 = 1080.0;
@@ -40,52 +39,34 @@ fn running(theme: &Theme, radius: f32) -> El {
     fibre(&LIGHT.map(|(at, alpha)| (at, theme.colors.text.alpha(alpha))), 1.0, radius, 3.2)
 }
 
-/// A line inside the edge of what has it, which takes no room.
-fn edge(color: rune::Color) -> Shadow {
-    Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color, inset: true }
-}
-
-/// The light on the top of a card.
-fn shine(theme: &Theme) -> Shadow {
-    Shadow { y: 1.0, spread: 0.0, ..edge(theme.colors.tint_1) }
-}
-
 pub(super) fn page(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let mut layer = vec![];
     let ui = app.state.desk.ui();
     let set = ui.mod_settings.as_deref().and_then(|id| find(app, id));
-    let main = col().w_full().h_full().gap(sizes::GAP).child(head(app, cx, &mut layer)).child(grid(app, cx));
-    let mut page = el().w_full().h_full().role("region").label(t().mods.dashboards.label).child(main);
-    if let Some(of) = set {
-        let c = &theme.colors;
-        let (width, _) = cx.window_size();
-        let mut drawer = el().key("dash-drawer").pin(None, Some(0.0), Some(0.0), Some(0.0)).fill(c.field);
-        drawer = if width < SMALL { drawer.w_full() } else { drawer.w(DRAWER).max_w_full() };
-        drawer = theme.overlay.iter().fold(drawer, |drawer, shadow| drawer.box_shadow(*shadow));
-        // what is only painted lets the pointer through
-        let back = el().a11y_hidden().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).hit().cursor(Cursor::Default);
-        let back = back.on_press(|_: &mut Snowkite, _: &mut Tx| {}).focusable(false);
-        let slide = Transition::offset(24.0, 0.0).combined(Transition::opacity());
-        let side = el().a11y_hidden().pin(Some(0.0), Some(0.0), None, Some(0.0)).w(1.0).fill(c.border);
-        page = page.child(drawer.transition(slide).child(back).child(windows::settings(app, &of.id, cx)).child(side));
+    let page = frames::page(app, "dashboards").role("region").label(t().mods.dashboards.label);
+    let Some(of) = set else { return over(page.child(head(app, cx, &mut layer)).child(grid(app, cx)), layer) };
+    // beside the dashboard, or in its place without the room
+    let settings = windows::settings(app, &of.id, cx);
+    if cx.window_size().0 < SMALL {
+        return over(page.child(el().key("dash-settings").w_full().h_full().child(settings)), layer);
     }
-    over(page, layer)
+    let shown = col().grow(1.0).min_w(0.0).h_full().min_h(0.0).child(head(app, cx, &mut layer)).child(grid(app, cx));
+    let settings = frames::beside(settings, frames::BESIDE_WIDE, theme).key("dash-settings");
+    over(page.child(row().w_full().h_full().min_h(0.0).child(shown).child(settings)), layer)
 }
 
 // ---- the head
 
 fn head(app: &Snowkite, cx: &mut Cx<Snowkite>, layer: &mut Vec<El>) -> El {
     let (theme, words, me) = (&app.look.theme, &t().mods.dashboards, &app.dashboards);
-    let c = &theme.colors;
     let small = cx.window_size().0 < SMALL;
     let shown = current(app);
     let several = all(app).len() > 1;
     let can_create = edits(app) && all(app).len() < MAX_DASHBOARDS;
     let naming = me.naming.is_some() && shown.is_some();
 
-    let mut head = row().key("dash-head").w_full().h(48.0).pl(10.0).pr(8.0).gap(sizes::SPACE_1).items_center();
-    head = head.radius(sizes::RADIUS_LG).fill(c.head).border(1.0, c.border);
+    let mut head = frames::page_head("dash-head", theme).gap(sizes::SPACE_1);
     head = if naming {
         head.child(name_field(app))
     } else if several {
@@ -93,13 +74,12 @@ fn head(app: &Snowkite, cx: &mut Cx<Snowkite>, layer: &mut Vec<El>) -> El {
     } else {
         let id = shown.map(|shown| shown.id.clone());
         let name = shown.map_or(words.heading, |shown| if shown.name.is_empty() { words.first_name } else { &shown.name });
-        let title = text(name.to_owned()).key("dash-title").font(TextStyle::new(15.0, sizes::SEMIBOLD)).color(c.text).truncate().role("heading");
-        let title = title.cursor(Cursor::Default).on_double_press(move |app: &mut Snowkite, tx: &mut Tx| {
+        let title = frames::page_title(name, theme).key("dash-title").cursor(Cursor::Default).on_double_press(move |app: &mut Snowkite, tx: &mut Tx| {
             if let Some(id) = &id {
                 rename(app, id, tx);
             }
         });
-        head.child(row().pl(sizes::SPACE_2).min_w(0.0).shrink().child(title))
+        head.child(row().min_w(0.0).shrink().child(title))
     };
     if can_create && !naming && !small {
         head = head.child(icon_button("dash-create", words.create, icons::plus()).on_press(create).build(theme));
@@ -109,7 +89,7 @@ fn head(app: &Snowkite, cx: &mut Cx<Snowkite>, layer: &mut Vec<El>) -> El {
         head = head.child(add_mod(app, "dash-add", false, small));
     }
     if edits(app) && (can_create || shown.is_some()) {
-        let more = icon_button("dash-more-trigger", words.more, icons::more()).build(theme).box_shadow(edge(c.tint_2));
+        let more = icon_button("dash-more-trigger", words.more, icons::more()).build(theme);
         head = head.child(menu_under("dash-more", more, |app| manage(app, None)));
     }
     head
@@ -155,7 +135,7 @@ fn tabs(app: &Snowkite) -> El {
         }
         body = body.child(text(name.to_owned()).font(sizes::LABEL).color(if on { c.text } else { c.text_muted }).group_color(c.text).nowrap().a11y_hidden());
         if news {
-            body = body.child(el().size(6.0, 6.0).radius(3.0).fill(c.permission));
+            body = body.child(dot(c.permission));
         }
         if news && !on {
             body = body.help((words.tab_news)(name));
@@ -177,24 +157,16 @@ fn tabs(app: &Snowkite) -> El {
 }
 
 fn name_field(app: &Snowkite) -> El {
-    let theme = &app.look.theme;
-    let c = &theme.colors;
-    let field = headless::text_field::TextField::input(&app.dashboards.name, sizes::HEADING)
-        .key("dash-name")
-        .label(t().mods.dashboards.name_label)
-        .on_edit(|app: &mut Snowkite| &mut app.dashboards.name)
-        .on_change(|app: &mut Snowkite, _: &mut Tx| windows::cut(&mut app.dashboards.name, MAX_DASHBOARD_NAME))
-        .on_submit(named)
-        .on_blur(named)
-        .on_key(|app: &mut Snowkite, event: &KeyEvent, _: &mut Tx| {
-            let given_up = event.key == Key::Escape;
-            if given_up {
-                app.dashboards.naming = None;
-            }
-            given_up
-        });
-    let field = field.build().color(c.text).no_focus_ring().grow(1.0).min_w(0.0);
-    row().h(sizes::HEIGHT_LARGE).w(256.0).shrink().px(sizes::SPACE_3).items_center().radius(sizes::RADIUS_MD).fill(c.panel_raised).border(1.0, c.focus).child(field)
+    let field = Field::new("dash-name", t().mods.dashboards.name_label, &app.dashboards.name).on_edit(|app: &mut Snowkite| &mut app.dashboards.name);
+    let field = field.on_change(|app: &mut Snowkite, _: &mut Tx| windows::cut(&mut app.dashboards.name, MAX_DASHBOARD_NAME)).on_submit(named).on_blur(named);
+    let field = field.on_key(|app: &mut Snowkite, event: &KeyEvent, _: &mut Tx| {
+        let given_up = event.key == Key::Escape;
+        if given_up {
+            app.dashboards.naming = None;
+        }
+        given_up
+    });
+    col().w(256.0).shrink().child(field.build(&app.look.theme))
 }
 
 fn open_field(app: &mut Snowkite, tx: &mut Tx) {
@@ -210,18 +182,13 @@ fn new_mod(app: &Snowkite, small: bool, layer: &mut Vec<El>) -> Option<El> {
     let (theme, words, me) = (&app.look.theme, &t().mods, &app.dashboards);
     let c = &theme.colors;
     let building = app.state.mods().iter().any(|of| of.draft);
-    let mut body = row().h(sizes::HEIGHT).items_center().gap(6.0).radius(sizes::RADIUS_MD).cursor(Cursor::Pointer);
     let turning = || icons::sized(icons::starting(), sizes::ICON_SM);
-    body = if small {
+    let mut body = if small {
+        let body = row().h(sizes::HEIGHT).items_center().gap(6.0).radius(sizes::RADIUS_MD).cursor(Cursor::Pointer);
         let icon = if building { turning() } else { icons::sized(icons::plus(), sizes::ICON_MD) };
         body.w(sizes::HEIGHT).justify_center().fill(c.accent).child(icon.color(c.accent_text)).help(words.dashboards.new_mod)
     } else {
-        let cross = row().size(16.0, 16.0).center().radius(sizes::RADIUS_XS).fill(c.accent).child(icons::sized(icons::plus(), 10.0).color(c.accent_text));
-        let icon = if building { turning().color(c.text_secondary) } else { cross };
-        let ink = if me.describing { c.text } else { c.text_secondary };
-        let body = body.pl(6.0).pr(10.0).border(1.0, c.line).hover_fill(c.panel_raised);
-        let body = if me.describing { body.fill(c.tint_2) } else { body };
-        body.child(icon).child(text(words.dashboards.new_mod).font(sizes::LABEL).color(ink).nowrap().a11y_hidden())
+        Create::new("dash-new", words.dashboards.new_mod).on(me.describing).icon(building.then(|| turning().color(c.text_secondary))).body(theme)
     };
     if building {
         body = body.help((words.building)(None)).child(running(theme, sizes::RADIUS_MD));
@@ -229,7 +196,7 @@ fn new_mod(app: &Snowkite, small: bool, layer: &mut Vec<El>) -> Option<El> {
     let toggle = |app: &mut Snowkite, tx: &mut Tx| if app.dashboards.describing { app.dashboards.describing = false } else { open_field(app, tx) };
     let button = headless::Button::new(ring(body, theme).key("dash-new")).label(words.dashboards.new_mod).on_press(toggle).build();
     let content = || {
-        let mut field = Field::new("dash-describe", words.new_heading, &me.request).placeholder(words.dashboards.describe).icon(icons::sparkles()).tall();
+        let mut field = Field::new("dash-describe", words.new_heading, &me.request).placeholder(words.dashboards.describe).icon(icons::sparkles());
         field = field.on_edit(|app: &mut Snowkite| &mut app.dashboards.request).on_submit(describe);
         field = field.on_change(|app: &mut Snowkite, _| windows::cut(&mut app.dashboards.request, MAX_REQUEST));
         if !js::trim(&me.request.text).is_empty() {
@@ -292,8 +259,9 @@ fn grid(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         tx.instant();
     });
     if scene.tiles.is_empty() {
-        grid = grid.child(empty(app));
-    } else if app.dashboards.width > 0.0 {
+        return col().key("dash-none").w_full().grow(1.0).min_h(0.0).center().child(empty(app, cx));
+    }
+    if app.dashboards.width > 0.0 {
         grid = grid.h(scene.height as f32);
         if let Some((_, at)) = &scene.carried {
             let spot = placed(at).key("dash-spot").a11y_hidden().radius(sizes::RADIUS_LG).fill(theme.colors.accent_soft);
@@ -305,9 +273,9 @@ fn grid(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     let edges = DragAutoScroll::new(SCROLL_EDGE, SCROLL_SPEED).on_pointer_drag(app.dashboards.held.as_ref().is_some_and(|held| held.started));
     let key = format!("dash-scroll-{}", current(app).map_or("none", |shown| shown.id.as_str()));
     // each dashboard starts at its top
-    let area = col().key(key).w_full().h_full().scroll(ScrollSpec::default()).scroll_drag_auto_scroll(edges);
+    let area = col().key(key).w_full().h_full().py(12.0).scroll(ScrollSpec::default()).scroll_drag_auto_scroll(edges);
     let area = area.on_scroll_offset_state(|app: &mut Snowkite, at: ScrollPos, tx: &mut Tx| scrolled(app, at, tx)).child(grid);
-    el().key("dash-scroll").w_full().grow(1.0).min_h(0.0).child(area)
+    el().key("dash-scroll").w_full().grow(1.0).min_h(0.0).px(12.0).child(area)
 }
 
 /// What a mod wears, in the place of an icon.
@@ -319,9 +287,8 @@ fn placed(at: &TileBox) -> El {
     el().absolute(at.left as f32, at.top as f32).size(at.width as f32, at.height as f32)
 }
 
-fn empty(app: &Snowkite) -> El {
-    let (theme, words) = (&app.look.theme, &t().mods);
-    let c = &theme.colors;
+fn empty(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
+    let words = &t().mods;
     let some = !app.state.mods().is_empty();
     let said = match (is_limited(&app.state.store), some) {
         (true, true) => words.dashboards.placed_from_computer,
@@ -329,16 +296,9 @@ fn empty(app: &Snowkite) -> El {
         (false, true) => words.dashboards.empty_text,
         (false, false) => words.dashboards.no_mods,
     };
-    let icon = icons::sized(icons::dashboard(), sizes::ICON_LG).color(c.text_secondary);
-    let icon = row().size(40.0, 40.0).center().radius(sizes::RADIUS_MD).fill(c.node).box_shadow(edge(c.line)).child(icon);
-    let said = text(said).font(sizes::SMALL).color(c.text_muted).wrap().max_w(384.0).align(Align::Center);
-    let card = col().w_full().px(25.0).py(57.0).gap(sizes::SPACE_2).items_center().radius(sizes::RADIUS_LG).border(1.0, c.border).box_shadow(shine(theme));
-    let card = app.look.pane(card, "dash-empty", theme.work_fill());
-    let card = card
-        .child(el().pb(sizes::SPACE_1).child(icon))
-        .child(text(if current(app).is_some() { words.dashboards.empty } else { words.dashboards.none }).font(sizes::STRONG).color(c.text).role("heading"))
-        .child(said);
-    if edits(app) { card.child(el().pt(sizes::SPACE_2).child(add_mod(app, "dash-add-empty", true, false))) } else { card }
+    let title = if current(app).is_some() { words.dashboards.empty } else { words.dashboards.none };
+    let none = empty_in_halo(app, "dash-empty", icons::dashboard(), title, Some(said), false, cx);
+    if edits(app) { none.child(el().pt(sizes::SPACE_2).child(add_mod(app, "dash-add-empty", true, false))) } else { none }
 }
 
 /// What the menu of a tile offers.
@@ -373,6 +333,22 @@ fn items(app: &Snowkite, id: &str) -> MenuItems {
     menu
 }
 
+#[cfg(test)]
+thread_local!(pub(super) static MAC: std::cell::Cell<bool> = const { std::cell::Cell::new(cfg!(target_os = "macos")) });
+
+fn on_mac() -> bool {
+    #[cfg(test)]
+    return MAC.get();
+    #[cfg(not(test))]
+    cfg!(target_os = "macos")
+}
+
+/// How much of a tile's corner shows while the tile is not pointed at. Outside macOS the page's view is a window of
+/// its own that keeps the pointer, so the tile is never told: the corner is always there.
+fn corner_rest(mac: bool) -> f32 {
+    if mac { 0.0 } else { 1.0 }
+}
+
 fn tile(app: &Snowkite, scene: &Scene, of: &Mod, at: &TileBox, cx: &mut Cx<Snowkite>) -> El {
     let (theme, words) = (&app.look.theme, &t().mods);
     let c = &theme.colors;
@@ -380,7 +356,7 @@ fn tile(app: &Snowkite, scene: &Scene, of: &Mod, at: &TileBox, cx: &mut Cx<Snowk
     let carried = scene.carried.as_ref().is_some_and(|(each, _)| each == id);
     let moves = !scene.narrow && edits(app);
     let inside = if of.draft { building(app, of) } else { windows::page(app, TILE, id, scene.shows(app, id), cx) };
-    let mut panel = col().w_full().h_full().padding(1.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG).box_shadow(shine(theme));
+    let mut panel = col().w_full().h_full().padding(1.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG);
     panel = app.look.flat_pane(panel, &format!("tile-{id}"), c.work);
     panel = panel.border(1.0, c.border).child(title(app, of, moves, carried)).child(inside);
 
@@ -398,7 +374,8 @@ fn tile(app: &Snowkite, scene: &Scene, of: &Mod, at: &TileBox, cx: &mut Cx<Snowk
         let grip = icons::sized(icons::grip(), sizes::ICON_MD).color(c.text_muted).rotate(-std::f32::consts::FRAC_PI_4);
         let held = id.to_owned();
         let corner = row().key(format!("tile-{id}-corner")).pin(None, None, Some(3.0), Some(3.0)).size(20.0, 20.0).center().radius(sizes::RADIUS_SM).fill(c.work);
-        let corner = corner.group_opacity(if carried { 1.0 } else { 0.0 }, 1.0).cursor(Cursor::ResizeNwse).help(words.dashboards.resize).a11y_hidden().child(grip);
+        let corner =
+            corner.group_opacity(if carried { 1.0 } else { corner_rest(on_mac()) }, 1.0).cursor(Cursor::ResizeNwse).help(words.dashboards.resize).a11y_hidden().child(grip);
         tile = tile.child(corner.on_drag(move |app: &mut Snowkite, drag: &mut Drag, tx| hold(app, &held, true, drag, tx)));
     }
     if of.draft {
@@ -416,11 +393,11 @@ fn title(app: &Snowkite, of: &Mod, moves: bool, carried: bool) -> El {
     let ago = of.data_at.map(|at| format::ago(&Words, (me.now - at).max(0.0) as i64));
     let meta: Vec<String> = [fresh.then(|| words.unread.to_owned()), ago].into_iter().flatten().collect();
 
-    let badge = row().size(24.0, 24.0).center().radius(sizes::RADIUS_SM).fill(c.tint_1).box_shadow(edge(c.tint_2)).child(worn(of, sizes::ICON_SM, c.text_muted));
-    let mut bar = row().w_full().h((HEAD - 1.0) as f32).pl(sizes::SPACE_3).pr(sizes::SPACE_2).gap(sizes::SPACE_2).items_center().fill(c.head);
+    let badge = mod_logo(of.catalog.as_ref().map(|origin| origin.id.as_str()), of.icon.as_str(), of.logo.as_deref(), LogoTile::Small, theme);
+    let mut bar = row().w_full().h((HEAD - 1.0) as f32).px(sizes::SPACE_2).gap(sizes::SPACE_2).items_center();
     bar = bar.child(badge).child(text(of.name.clone()).font(sizes::STRONG).color(c.text).truncate().shrink().min_w(0.0));
     if fresh {
-        bar = bar.child(el().key(format!("{key}-news")).size(6.0, 6.0).radius(3.0).fill(c.accent).role("img").label(words.unread).help(words.unread));
+        bar = bar.child(dot(c.permission).key(format!("{key}-news")).role("img").label(words.unread).help(words.unread));
     }
     let meta = digits(text(meta.join(" · ")).font(sizes::CAPTION)).color(c.text_muted).truncate().align(Align::End);
     bar = bar.child(row().grow(1.0).min_w(0.0).justify_end().child(meta));

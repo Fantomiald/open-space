@@ -3,6 +3,7 @@
 use rune::{Cx, El, TextStyle, Tx, col, row, text};
 use snowkite_core::protocol::{ClientMessage, Forge, ForgeStatus, GitAction, GitRepo, Preferences, Session, SuggestFor};
 use snowkite_core::rules::js;
+use snowkite_core::state::accounts::setup::{install_gh, install_glab};
 use snowkite_core::state::git::places::Tone;
 use snowkite_core::words::t;
 
@@ -99,12 +100,7 @@ fn connect(app: &Snowkite, forge: &Forge, on: bool, status: Option<&ForgeStatus>
     let gitlab = *forge == Forge::Gitlab;
     let (title, about, missing, turn_on) =
         if gitlab { (words.gitlab.title, words.gitlab.text, words.gitlab.missing, words.gitlab.on) } else { (words.title, words.text, words.missing, words.on) };
-    let install = match (gitlab, cfg!(windows)) {
-        (true, true) => "winget install --id GLab.GLab",
-        (true, false) => "brew install glab",
-        (false, true) => "winget install --id GitHub.cli",
-        (false, false) => "brew install gh",
-    };
+    let install = if gitlab { install_glab() } else { install_gh() };
     let id = forge.as_str().to_owned();
     let checked = status.is_some();
     let found = status.is_some_and(|status| status.version.is_some());
@@ -158,7 +154,7 @@ pub fn create(app: &Snowkite, id: &str, root: &str, _: &mut Cx<Snowkite>) -> El 
     let (whose, of) = (id.to_owned(), root.to_owned());
     let writes = icon_button("pr-write", words.write, icons::sparkles()).busy(writing).disabled(opening);
     let writes = writes.on_press(move |app: &mut Snowkite, tx: &mut Tx| write(app, &whose, &of, tx)).build(theme);
-    let name = field(app, "pr-title", words.name, &of_title, &first, TITLE).placeholder(words.name).tall().build(theme);
+    let name = field(app, "pr-title", words.name, &of_title, &first, TITLE).placeholder(words.name).build(theme);
     let body = field(app, "pr-body", words.body, &of_body, "", usize::MAX).placeholder(words.body_placeholder).rows(4, 12).build(theme);
     let draft = format!("create {root} draft");
     let as_draft = switch("pr-draft", words.draft, as_draft(app, root)).on_change(move |app: &mut Snowkite, on, _: &mut Tx| set(app, &draft, on));

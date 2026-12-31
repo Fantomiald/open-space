@@ -24,7 +24,9 @@ export type RecapFailure = { name: string; at: number } & (
   | { kind: 'run'; trigger: Trigger; run: TriggerRun; status: RunStatus; sessionId?: string }
 );
 export interface RecapFinished { session: SessionInfo; name: string; at: number; result?: string }
-export interface Recap { asks: RecapAsk[]; failures: RecapFailure[]; finished: RecapFinished[]; quietTriggers: number }
+/** At work now, a pipeline's run once, under its own name. */
+export interface RecapWorking { session: SessionInfo; name: string; at: number }
+export interface Recap { working: RecapWorking[]; asks: RecapAsk[]; failures: RecapFailure[]; finished: RecapFinished[]; quietTriggers: number }
 
 export interface RecapInput {
   sessions: Readonly<Record<string, SessionInfo>>;
@@ -75,6 +77,14 @@ export function recapOf({ sessions, teamRuns, seen, triggers, runs, dismissed, a
   const asks = [...blocked, ...pending];
   for (const ask of pending) asked.add(ask.session.id);
 
+  const runsAtWork = new Set<string>();
+  const working = shown.flatMap((session): RecapWorking[] => {
+    if (!isWorking(session) || asked.has(session.id) || (session.team && runsAtWork.has(session.team.runId))) return [];
+    if (session.team) runsAtWork.add(session.team.runId);
+    const run = session.team && teamRuns.find((each) => each.id === session.team!.runId);
+    return [{ session, name: run ? run.teamName : displayName(session), at: session.busySince ?? session.stateSince }];
+  }).sort((a, b) => b.at - a.at);
+
   const failedSessions = queue.flatMap(({ kind, session, name }): RecapFailure[] => (kind === 'error' && during(session.stateSince) && !asked.has(session.id) ? [{ kind: 'session', session, name, at: session.stateSince }] : []));
   const told = new Set(failedSessions.flatMap((failure) => (failure.kind === 'session' ? [failure.session.id] : [])));
   const listed = new Set([...asked, ...told]);
@@ -96,7 +106,7 @@ export function recapOf({ sessions, teamRuns, seen, triggers, runs, dismissed, a
       if (!dismissed.includes(runKey(last))) failedRuns.push({ kind: 'run', name: trigger.name, at: last.at, trigger, run: last, status, ...(last.sessionId && sessions[last.sessionId] ? { sessionId: last.sessionId } : {}) });
     } else if (toneOf(status) === 'ok') quietTriggers++;
   }
-  return { asks, failures: [...failedSessions, ...failedRuns].sort((a, b) => b.at - a.at), finished, quietTriggers };
+  return { working, asks, failures: [...failedSessions, ...failedRuns].sort((a, b) => b.at - a.at), finished, quietTriggers };
 }
 
 export const recapEmpty = ({ asks, failures, finished }: Recap) => !asks.length && !failures.length && !finished.length;

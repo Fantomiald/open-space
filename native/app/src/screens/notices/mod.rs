@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rune::time::LocalTime;
-use rune::{Color, Cx, El, LiveRegion, Shadow, Span, Transition, Tx, TxHandler, col, el, rich, row, text};
+use rune::{Color, Cx, El, LiveRegion, Span, Transition, Tx, TxHandler, col, el, rich, row, text};
 use rune_kit::headless::{self, Toast};
 use snowkite_core::help::format::{self, home_relative};
 use snowkite_core::protocol::{AccountInfo, AppUpdate, CacheRebuild, ClientMessage, Mod, Preferences, Session, SessionState, SwitchOff, Trust, WorkerSignIn};
@@ -25,8 +25,9 @@ use snowkite_core::words::t;
 
 use crate::desktop::background::unsaved_words;
 use crate::desktop::update as updater;
+use crate::kit::over::{floats, surface};
 use crate::kit::shown::progress;
-use crate::kit::{Button, Dialog, Tone, icon_button};
+use crate::kit::{self, Button, Dialog, Tone, icon_button};
 use crate::screens::accounts::claude::sign_in_button;
 use crate::screens::files::unsaved_files;
 use crate::screens::questions::{first_limit, limit_card};
@@ -387,17 +388,9 @@ const UNDER_TABS: f32 = 64.0;
 /// One message at the top, as wide as its words.
 fn notice(key: &str, said: &str, dot: Color, theme: &Theme) -> El {
     let colors = &theme.colors;
-    row()
-        .max_w(28.0 * 16.0)
-        .min_h(40.0)
-        .px(14.0)
-        .gap(sizes::SPACE_2)
-        .items_center()
-        .radius(sizes::RADIUS_LG)
-        .fill(colors.field)
-        .border(sizes::BORDER, colors.line)
-        .box_shadow(Shadow { x: 0.0, y: 16.0, blur: 40.0, spread: 0.0, color: colors.shade_3, inset: false })
-        .child(el().key(format!("{key}-dot")).w(6.0).h(6.0).radius(3.0).fill(dot).shrink_by(0.0).a11y_hidden())
+    let ground = row().max_w(28.0 * 16.0).min_h(40.0).px(14.0).gap(sizes::SPACE_2).items_center();
+    floats(ground.radius(sizes::RADIUS_LG).fill(colors.field).border(sizes::BORDER, colors.line), theme)
+        .child(kit::dot(dot).key(format!("{key}-dot")).a11y_hidden())
         .child(text(said).font(sizes::SMALL).color(colors.text).wrap_anywhere().min_w(0.0).shrink())
 }
 
@@ -682,9 +675,8 @@ pub fn card(app: &Snowkite, content: El, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let width = cx.window_size().0;
     let narrow = width < 40.0 * 16.0;
-    let ground = col().pt(12.0).pr(12.0).pb(14.0).pl(14.0).gap(6.0).radius(sizes::RADIUS_LG).fill(theme.colors.field).border(sizes::BORDER, theme.colors.line);
+    let ground = surface(theme).pt(12.0).pr(12.0).pb(14.0).pl(14.0).gap(6.0);
     let ground = if narrow { ground.pin(Some(8.0), None, Some(8.0), Some(8.0)) } else { ground.w(320.0).pin(None, None, Some(16.0), Some(16.0)) };
-    let ground = theme.menu.iter().fold(ground, |ground, shadow| ground.box_shadow(*shadow));
     let ground = if cx.is_reduced_motion() {
         ground.transition(Transition::identity())
     } else {
@@ -788,7 +780,7 @@ fn switch_off_dialog(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         choices.push(switch_choice("switch-off-discard", icons::remove(), words.discard, words.discard_text.to_owned(), Tone::Danger, id, SwitchOff::Discard, theme));
     }
     body = body.child(col().mx(-8.0).mt(-8.0).gap(2.0).children(choices));
-    let cancel = Button::new("switch-off-cancel", words.cancel).tone(Tone::Quiet).on_press(|app: &mut Snowkite, _: &mut Tx| app.notices.switch_off = None).build(theme);
+    let cancel = Button::new("switch-off-cancel", words.cancel).on_press(|app: &mut Snowkite, _: &mut Tx| app.notices.switch_off = None).build(theme);
     Some(
         Dialog::new("switch-off", &(words.title)(name))
             .child(body)

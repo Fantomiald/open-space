@@ -89,6 +89,8 @@ pub struct LaunchOptions {
     pub prompt_suggestions: bool,
     /// where its memory really is, on an account whose folder only links to it (`linked_memory`)
     pub memory: Option<PathBuf>,
+    /// the rules the user wrote for the other agents, told to a new conversation
+    pub shared_rules: String,
     /// variables of this session only, on top of the shared environment (os-secret's address)
     pub env: Environment,
     /// it works on a branch of its own, in a worktree: its conversation is told so when it starts
@@ -138,6 +140,7 @@ impl Default for LaunchOptions {
             chrome: false,
             prompt_suggestions: false,
             memory: None,
+            shared_rules: String::new(),
             env: Environment::new(),
             worktree: None,
             workers: Vec::new(),
@@ -162,6 +165,8 @@ pub fn session_tools() -> Vec<String> {
     let tools = [
         "pull_request_points",
         "review_points",
+        "read_memory",
+        "save_memory",
         "set_pending",
         "show_result",
         "tag_session",
@@ -232,8 +237,11 @@ pub fn build_claude_args(options: &LaunchOptions) -> Vec<String> {
     if !allowed.is_empty() {
         push(&["--allowedTools", &allowed.join(",")]);
     }
-    if !options.hidden.is_empty() {
-        push(&["--disallowedTools", &hidden_rules(&options.hidden).join(",")]);
+    // one flag for the files it may not touch and the built-in tools it starts without
+    let mut denied = hidden_rules(&options.hidden);
+    denied.extend(options.restrict.iter().flat_map(|restrict| restrict.tools.iter().cloned()));
+    if !denied.is_empty() {
+        push(&["--disallowedTools", &denied.join(",")]);
     }
     if let Some(agents) = given(&options.agents) {
         push(&["--agents", agents]);
@@ -262,6 +270,7 @@ pub fn build_claude_args(options: &LaunchOptions) -> Vec<String> {
             pending,
             workers: if pending { &options.workers } else { &[] },
             ways: options.ways.as_ref(),
+            rules: &options.shared_rules,
             image_workers: if pending { &options.image_workers } else { &[] },
             added_agents: &options.added_agents,
         });
@@ -547,7 +556,7 @@ mod tests {
         assert_eq!(after(&args, "--agent"), "security-reviewer");
         let allowed = build_claude_args(&LaunchOptions { allowed_tools: words(&["Edit", "Bash(git push *)"]), ..base() });
         assert_eq!(after(&allowed, "--allowedTools"), "Edit,Bash(git push *)");
-        let said = "mcp__open-space__pull_request_points,mcp__open-space__review_points,mcp__open-space__set_pending,mcp__open-space__show_result,mcp__open-space__tag_session,mcp__open-space__move_to_section,mcp__open-space__list_section,mcp__open-space__link_pull_request,mcp__open-space__watch_pull_request,mcp__open-space__unwatch_pull_request,Bash(os-secret ask *),Bash(os-secret list)";
+        let said = "mcp__open-space__pull_request_points,mcp__open-space__review_points,mcp__open-space__read_memory,mcp__open-space__save_memory,mcp__open-space__set_pending,mcp__open-space__show_result,mcp__open-space__tag_session,mcp__open-space__move_to_section,mcp__open-space__list_section,mcp__open-space__link_pull_request,mcp__open-space__watch_pull_request,mcp__open-space__unwatch_pull_request,Bash(os-secret ask *),Bash(os-secret list)";
         assert_eq!(after(&args, "--allowedTools"), said, "a session with the open-space server says what is left pending and links its PRs without a prompt");
         assert!(!has(&build_claude_args(&base()), "--allowedTools"));
         let run = build_claude_args(&LaunchOptions { allowed_tools: words(&["Edit"]), run: true, ..base() });
@@ -683,6 +692,18 @@ mod tests {
         assert_eq!(after(&args, "--disallowedTools"), "Read(//home/ada/.open-space/secret),Edit(//home/ada/.open-space/secret)");
     }
 
+    /// keeps the files closed and takes the excluded built-in tools away with one flag, there for either
+    #[test]
+    fn takes_excluded_tools_away_beside_the_closed_files() {
+        let restrict = Some(TriggerRestrict { tools: words(&["Workflow", "CronCreate"]), ..no_restrict() });
+        let hidden = words(&["/home/ada/.open-space/secret"]);
+        let args = build_claude_args(&LaunchOptions { hidden, restrict: restrict.clone(), ..base() });
+        assert_eq!(args.iter().filter(|arg| *arg == "--disallowedTools").count(), 1);
+        assert_eq!(after(&args, "--disallowedTools"), "Read(//home/ada/.open-space/secret),Edit(//home/ada/.open-space/secret),Workflow,CronCreate");
+        assert_eq!(after(&build_claude_args(&LaunchOptions { restrict, ..base() }), "--disallowedTools"), "Workflow,CronCreate");
+        assert!(!has(&build_claude_args(&LaunchOptions { restrict: Some(no_restrict()), ..base() }), "--disallowedTools"));
+    }
+
     #[test]
     fn gives_the_sub_agents() {
         assert_eq!(after(&build_claude_args(&LaunchOptions { agents: Some("{}".into()), ..base() }), "--agents"), "{}");
@@ -707,6 +728,7 @@ mod tests {
             claude_md: words(&["/tmp/work/CLAUDE.md", "/tmp/notes/**"]),
             skills: words(&["deploy", "anthropic-skills:pdf"]),
             auto_memory_off: true,
+            tools: Vec::new(),
         };
         let args = build_claude_args(&LaunchOptions {
             home: Some(home.path().into()),

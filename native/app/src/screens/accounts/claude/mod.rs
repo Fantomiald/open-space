@@ -19,8 +19,9 @@ pub(super) mod read;
 pub(super) mod relay;
 #[cfg(test)]
 mod tests;
-pub(super) mod usage;
+pub(crate) mod usage;
 
+pub use read::usual_usage;
 pub use relay::relays;
 pub use usage::reset_label;
 
@@ -165,7 +166,7 @@ pub fn sign_in_button(app: &Snowkite, account: &str, key: &str, primary: bool, _
     let button = Button::new(key, name).icon(icons::login()).help(help).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         tell(app, &message, tx);
     });
-    if primary { button.tone(Tone::Primary) } else { button.small() }.build(&app.look.theme)
+    if primary { button.tone(Tone::Primary) } else { button }.build(&app.look.theme)
 }
 
 /// The mark of an account.

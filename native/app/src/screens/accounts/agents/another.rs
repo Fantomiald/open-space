@@ -1,7 +1,7 @@
 //! Another account of an agent (`AddAccountDialog`, `src/command/AgentAccounts.tsx`): its name, its key when the agent has
 //! a single sign-in per computer, then what signs in to it.
 
-use rune::{Cx, El, TextEdit, TextStyle, Tx, text};
+use rune::{Cx, El, TextEdit, Tx};
 use snowkite_core::protocol::{AddedAgent, ClientMessage, Preferences, WorkerSignIn};
 use snowkite_core::rules::js;
 use snowkite_core::rules::providers::{AccountKind, account_kind, new_account_id};
@@ -10,8 +10,9 @@ use snowkite_core::words::t;
 
 use super::accounts::MAX_KEY;
 use super::catalog::copied;
-use super::{actions, hold, muted, preferences, recheck, set, stack, status};
+use super::{hold, muted, preferences, recheck, set, stack, status};
 use crate::Snowkite;
+use crate::kit::sheet::labelled;
 use crate::kit::{Button, Dialog, Field, Tone};
 use crate::theme::sizes;
 
@@ -73,7 +74,7 @@ pub(super) fn dialog(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         let check = (!ready).then(|| recheck(app, "another-recheck").tone(Tone::Primary).build(theme));
         let done = Button::new("another-done", words.done).tone(if ready { Tone::Primary } else { Tone::Secondary }).on_press(close).build(theme);
         let body = stack(16.0).child(muted(if ready { words.ready_text } else { said.run }, sizes::SMALL, theme)).children(run);
-        return Some(dialog.child(body.child(actions(check.into_iter().chain([done]).collect()))).build(theme, cx.window_size()));
+        return Some(dialog.child(body).actions(check.into_iter().chain([done])).build(theme, cx.window_size()));
     }
     let keyed = account_kind(&asked.base) == Some(AccountKind::Key);
     let about = match asked.base.as_str() {
@@ -81,19 +82,18 @@ pub(super) fn dialog(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         "gemini" => said.gemini.to_owned(),
         _ => said.copilot.to_owned(),
     };
-    let label = |words: &str| text(words.to_owned()).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(19.5)).color(theme.colors.text).a11y_hidden();
-    let name = Field::new("another-name", said.name, &asked.name).tall().placeholder(format!("{agent} 2"));
+    let name = Field::new("another-name", said.name, &asked.name).placeholder(format!("{agent} 2"));
     let name = name.on_edit(|app: &mut Snowkite| &mut app.agents.another.get_or_insert_default().name).on_submit(add);
     let name = name.on_change(|app: &mut Snowkite, _| hold(&mut app.agents.another.get_or_insert_default().name, MAX_NAME));
-    let mut body = stack(16.0).child(muted(&about, sizes::SMALL, theme)).child(stack(4.0).child(label(said.name)).child(name.build(theme)));
+    let mut body = stack(16.0).child(muted(&about, sizes::SMALL, theme)).child(labelled(said.name, name.build(theme), None, theme));
     if keyed {
-        let key = Field::new("another-key", said.key, &asked.key).tall().secret();
+        let key = Field::new("another-key", said.key, &asked.key).secret();
         let key = key.on_edit(|app: &mut Snowkite| &mut app.agents.another.get_or_insert_default().key).on_submit(add);
         let key = key.on_change(|app: &mut Snowkite, _| hold(&mut app.agents.another.get_or_insert_default().key, MAX_KEY));
-        body = body.child(stack(4.0).child(label(said.key)).child(key.build(theme)).child(muted(said.key_hint, sizes::SMALL, theme)));
+        body = body.child(labelled(said.key, key.build(theme), Some(said.key_hint), theme));
     }
-    let cancel = Button::new("another-cancel", t().common.accounts.cancel).tone(Tone::Quiet).on_press(close).build(theme);
+    let cancel = Button::new("another-cancel", t().common.accounts.cancel).on_press(close).build(theme);
     let ready = !keyed || !js::trim(&asked.key.text).is_empty();
     let add = Button::new("another-add", words.add).tone(Tone::Primary).disabled(!ready).on_press(add).build(theme);
-    Some(dialog.child(body.child(actions(vec![cancel, add]))).build(theme, cx.window_size()))
+    Some(dialog.child(body).actions([cancel, add]).build(theme, cx.window_size()))
 }

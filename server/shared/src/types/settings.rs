@@ -223,6 +223,18 @@ pub struct ClaudeDefaults {
     pub output_styles: Vec<String>,
 }
 
+/// A note the agents of a project share, as Settings > Memory lists it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MemoryNote {
+    /// its file
+    pub name: String,
+    pub title: String,
+    pub description: String,
+    /// who wrote it
+    pub agent: Provider,
+    pub at: Num,
+}
+
 // ── Styles (shared/custom-style.ts) ─────────────────────────────────────────
 
 words! { enum CustomStyleKey { Bg = "bg", Surface = "surface", Border = "border", Text = "text", Muted = "muted", Accent = "accent" } }
@@ -308,7 +320,7 @@ pub struct ListSection {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ListSections {
     pub sections: Vec<ListSection>,
-    /// session or `run:<id>` -> section, the latest placed last
+    /// session, `run:<id>`, pipeline or automation -> section, the latest placed last
     pub placed: Record<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pinned: Option<Vec<String>>,
@@ -493,7 +505,10 @@ words! { enum SendKey { Enter = "enter", Mod = "mod" } }
 words! { enum ThreadSize { Small = "small", Medium = "medium", Large = "large", Larger = "larger" } }
 words! { enum ThreadWidth { Narrow = "narrow", Medium = "medium", Full = "full" } }
 words! { enum Banner { Aquarium = "aquarium", Train = "train", Kite = "kite" } }
+words! { enum NotchSize { Small = "small", Medium = "medium", Large = "large" } }
+words! { enum NotchOpens { Never = "never", Asks = "asks", All = "all" } }
 words! { enum BannerPlace { Bottom = "bottom", Top = "top" } }
+words! { enum AppIcon { Dark = "dark", Light = "light", Graphite = "graphite", Midnight = "midnight", Ember = "ember" } }
 words! { enum GitModel { Haiku = "haiku", Sonnet = "sonnet", Opus = "opus" } }
 
 /// The settings of a repository: its commands (one as its worktree is made, one before it goes), and what its sessions start on.
@@ -631,12 +646,16 @@ preferences! {
         keep_awake: bool,
         lid_awake: bool,
         confirm_quit: bool,
+        notch: bool,
+        notch_opens: NotchOpens,
+        notch_size: NotchSize,
         auto_update: bool,
         send_key: SendKey,
         thread_size: ThreadSize,
         thread_width: ThreadWidth,
         banner: Banner,
         banner_place: BannerPlace,
+        app_icon: AppIcon,
         git_model: GitModel,
         git_draft: bool,
         branch_prefix: String,
@@ -665,6 +684,8 @@ preferences! {
         banner_mod: String,
         dashboards: Vec<Dashboard>,
         list_sections: ListSections,
+        // of the pipelines and the automations, by their ids
+        automation_sections: ListSections,
         tag_rules: TagRules,
         rail_mods: Vec<String>,
         rail_shortcuts: Vec<RailShortcut>,
@@ -688,6 +709,7 @@ preferences! {
         next_after_answer: bool,
         keep_checkpoints: bool,
         resume_work: bool,
+        share_memory: bool,
         mod_sort: ModSort,
         rail_hidden: Vec<RailPage>,
         hidden_servers: HiddenServers,

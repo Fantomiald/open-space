@@ -121,6 +121,84 @@ async fn a_refused_commit_says_so_and_keeps_everything_and_a_new_branch_is_made_
     assert_eq!(last_words("\u{1b}[31mlint\u{1b}[0m\n\n", "a.txt line 2\n"), "lint\na.txt line 2");
 }
 
+/// A hook that refuses every commit until it is taken away.
+fn refusing_hook(work: &Path) -> PathBuf {
+    let hook = work.join(".git/hooks/pre-commit");
+    write(&hook, "#!/bin/sh\necho 'lint says no' >&2\nexit 1\n");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    hook
+}
+
+#[tokio::test]
+async fn a_commit_a_hook_refused_goes_through_at_the_next_try_with_the_files_as_they_are_then() {
+    let repo = set_up();
+    let work = &repo.work;
+    let root = work.to_string_lossy().into_owned();
+    write(&work.join("gone.txt"), "gone\n");
+    write(&work.join(".gitignore"), "*.log\n");
+    sh(work, &["add", "-A"]);
+    sh(work, &["commit", "-qm", "second"]);
+    write(&work.join("a.txt"), "first try\n");
+    write(&work.join("new [x].txt"), "new\n");
+    fs::remove_file(work.join("gone.txt")).unwrap();
+    write(&work.join("staged.txt"), "kept for later\n");
+    sh(work, &["add", "staged.txt"]);
+    let ticked = files(&["a.txt", "new [x].txt", "gone.txt"]);
+    let hook = refusing_hook(work);
+    let first = commit_files(&root, "work", &ticked, None).await;
+    assert_eq!((first.ok, first.refused), (false, Some(RefusedStep::Commit)));
+    fs::remove_file(hook).unwrap();
+    write(&work.join("a.txt"), "second try\n");
+    let second = commit_files(&root, "work", &ticked, None).await;
+    assert!(second.ok, "{:?}", second.why);
+    assert_eq!(sh(work, &["show", "--name-status", "--format=", "HEAD"]).trim(), "M\ta.txt\nD\tgone.txt\nA\tnew [x].txt");
+    assert_eq!(sh(work, &["show", "HEAD:a.txt"]), "second try\n");
+    assert_eq!(sh(work, &["status", "--porcelain"]).trim(), "A  staged.txt");
+    write(&work.join("debug.log"), "log\n");
+    assert!(!commit_files(&root, "log", &files(&["debug.log"]), None).await.ok);
+}
+
+#[tokio::test]
+async fn a_deletion_alone_goes_through_at_the_next_try_and_takes_nothing_else_along() {
+    let repo = set_up();
+    let work = &repo.work;
+    let root = work.to_string_lossy().into_owned();
+    fs::remove_file(work.join("a.txt")).unwrap();
+    write(&work.join("other.txt"), "not ticked\n");
+    let hook = refusing_hook(work);
+    assert!(!commit_files(&root, "drop a", &files(&["a.txt"]), None).await.ok);
+    fs::remove_file(hook).unwrap();
+    let second = commit_files(&root, "drop a", &files(&["a.txt"]), None).await;
+    assert!(second.ok, "{:?}", second.why);
+    assert_eq!(sh(work, &["show", "--name-status", "--format=", "HEAD"]).trim(), "D\ta.txt");
+    assert_eq!(sh(work, &["status", "--porcelain"]).trim(), "?? other.txt");
+}
+
+#[tokio::test]
+async fn a_merge_with_a_deletion_goes_through_at_the_next_try() {
+    let repo = set_up();
+    let work = &repo.work;
+    let root = work.to_string_lossy().into_owned();
+    sh(work, &["switch", "-qc", "side"]);
+    write(&work.join("side.txt"), "side\n");
+    sh(work, &["add", "-A"]);
+    sh(work, &["commit", "-qm", "side"]);
+    sh(work, &["switch", "-q", "main"]);
+    sh(work, &["merge", "-q", "--no-commit", "--no-ff", "side"]);
+    fs::remove_file(work.join("a.txt")).unwrap();
+    let ticked = files(&["a.txt", "side.txt"]);
+    let hook = refusing_hook(work);
+    assert!(!commit_files(&root, "merge", &ticked, None).await.ok);
+    fs::remove_file(hook).unwrap();
+    let second = commit_files(&root, "merge", &ticked, None).await;
+    assert!(second.ok, "{:?}", second.why);
+    assert_eq!(sh(work, &["status", "--porcelain"]).trim(), "");
+}
+
 #[tokio::test]
 async fn the_base_is_taken_in_a_conflict_is_called_off_and_named_and_a_branch_that_moved_is_never_overwritten() {
     let repo = set_up();

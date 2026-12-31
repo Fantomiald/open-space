@@ -16,7 +16,7 @@ describe('the pictures of the page and of the window side by side', () => {
 
   it('knows each screen main brought', () => {
     const brought = ['tabs', 'git', 'pull-request', 'result-card', 'message-menu', 'tools', 'mods', 'mod-connect', 'simulator', 'mac-apps', 'rows', 'row-card', 'question', 'dictation', 'head-tools', 'browser', 'files'];
-    const settings = ['general', 'office', 'shortcuts', 'sessions', 'claude', 'browser', 'tags', 'folders', 'worktrees', 'git', 'accounts', 'keys', 'devices', 'connections', 'usage', 'logs', 'about'];
+    const settings = ['general', 'office', 'shortcuts', 'sessions', 'memory', 'claude', 'browser', 'tags', 'folders', 'worktrees', 'git', 'accounts', 'keys', 'devices', 'connections', 'usage', 'logs', 'about'];
     for (const name of [...brought, ...settings.map((each) => `settings-${each}`)]) assert.ok(PLACES[name]?.script || name === 'tabs' || name === 'rows', name);
   });
 

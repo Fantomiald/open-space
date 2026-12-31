@@ -9,7 +9,7 @@ use hyper::{Response, StatusCode};
 use serde_json::json;
 use shared::accounts::browser::{MANIFEST, SERVICE_WORKER};
 use shared::accounts::mods::PHONE_MODS_PORT;
-use shared::accounts::proof::{PROOF_HEADER, is_nonce};
+use shared::accounts::proof::{PROOF_CLIENT_HEADER, PROOF_HEADER, is_nonce};
 use shared::lists::dictation::speech_rate;
 
 use super::mobile_updates::{latest_update, manifest_answer, open_asset};
@@ -66,7 +66,10 @@ impl Server {
         }
         let Some(nonce) = call.query("nonce").filter(|nonce| call.method() == "GET" && is_nonce(nonce)) else { return reply::empty(StatusCode::BAD_REQUEST) };
         let proof = self.policy(|policy| proof(&policy.secret, &nonce, call.ends.client, call.ends.server));
-        reply::headers(reply::empty(StatusCode::NO_CONTENT), &[(HeaderName::from_static(PROOF_HEADER), &proof), (CACHE_CONTROL, "no-store")])
+        reply::headers(
+            reply::empty(StatusCode::NO_CONTENT),
+            &[(HeaderName::from_static(PROOF_HEADER), &proof), (HeaderName::from_static(PROOF_CLIENT_HEADER), &call.ends.client.to_string()), (CACHE_CONTROL, "no-store")],
+        )
     }
 
     /// A file the user sends with a message (POST, the file as the body, its name in ?name=): kept in uploads/, answered

@@ -12,13 +12,15 @@ use snowkite_core::words::t;
 
 use super::{keep, whole};
 use crate::kit::shown::kbd;
-use crate::kit::{Popover, digits, icon_button, ring};
+use crate::kit::{Popover, digits, dot, icon_button, ring};
 use crate::theme::{Theme, sizes, tags};
 use crate::{Snowkite, icons};
 
 /// The width of the window of a session or of a run under which its head shows the first tag, then only how many there are.
 const FEW: f32 = 832.0;
 const COUNT: f32 = 544.0;
+/// The same with something quick to know at the other end of the head: a pull request, a branch.
+const COUNT_BESIDE: f32 = 640.0;
 
 /// What is being done to tags. One thing at a time, whatever the number of sessions side by side: it has the keyboard.
 #[derive(Default)]
@@ -233,10 +235,6 @@ fn small(size: f32, weight: f32) -> TextStyle {
     TextStyle::new(size, weight).lh(size * sizes::LEADING)
 }
 
-fn dot(hue: usize, theme: &Theme) -> El {
-    el().size(7.0, 7.0).radius(2.0).fill(theme.tag_dot(hue)).a11y_hidden()
-}
-
 /// A tiny round button in a tag.
 fn tiny(key: String, name: &str, icon: El, ink: Color, size: f32, press: impl Fn(&mut Snowkite, &mut Tx) + 'static, theme: &Theme) -> El {
     let body = row().key(key).size(size, size).center().radius(sizes::RADIUS_XS).hover_fill(theme.colors.tint_3).cursor(Cursor::Pointer);
@@ -253,7 +251,7 @@ fn chip(app: &Snowkite, id: &str, at: usize, tag: &str, hue: usize) -> El {
     let lit = app.rail.tags.lit.as_ref() == Some(&key);
     let of = || (id.to_owned(), tag.to_owned());
     let (edits, removes) = (of(), of());
-    let dot = el().size(6.0, 6.0).radius(3.0).fill(theme.tag_dot(hue));
+    let dot = dot(theme.tag_dot(hue));
     let name = text(tag.to_owned()).font(small(sizes::TEXT_2XS, sizes::MEDIUM)).color(c.text_secondary).truncate().shrink().min_w(0.0);
     let name = row().key(key.clone()).gap(5.0).items_center().min_w(0.0).shrink().cursor(Cursor::Pointer).child(dot).child(name).help(words.change_tag);
     let name = headless::Button::new(ring(name, theme)).label(tag.to_owned()).description(words.change_tag);
@@ -330,13 +328,13 @@ fn pile(app: &Snowkite, id: &str, tags: &[String], hues: &[usize], first: bool) 
     let open = app.rail.tags.pile.as_deref() == Some(id);
     let mut dots = row();
     for (at, hue) in hues.iter().enumerate().skip(usize::from(first)) {
-        let dot = dot(*hue, theme).box_shadow(rune::Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.5, color: c.head, inset: false });
+        let dot = dot(theme.tag_dot(*hue)).box_shadow(rune::Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.5, color: c.head, inset: false });
         dots = dots.child(if at > usize::from(first) { dot.ml(-2.0) } else { dot });
     }
     let said = if first { format!("+{}", tags.len() - 1) } else { tags.len().to_string() };
     let count = digits(text(said).font(small(sizes::TEXT_2XS, sizes::MEDIUM))).color(if open { c.text } else { c.text_secondary }).group_color(c.text);
     let mut body = row().key(format!("tags-{id}-pile")).h(sizes::HEIGHT_TAG).px(6.0).gap(5.0).items_center().radius(sizes::RADIUS_XS).border(1.0, c.tint_2);
-    body = body.hover_group().hover_fill(c.tint_1).cursor(Cursor::Pointer).child(dots).child(count).help(tags.join(", "));
+    body = body.hover_group().hover_fill(c.tint_1).cursor(Cursor::Pointer).child(dots).children((tags.len() > 1).then_some(count)).help(tags.join(", "));
     if open {
         body = body.fill(c.tint_1);
     }
@@ -359,7 +357,14 @@ pub fn session_tags(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
     let width = window.map_or(f32::INFINITY, |[width, _]| width);
     let edited = app.rail.tags.field.as_ref().filter(|(of, tag, _)| of == id && tags.contains(tag));
     // in a narrow head the first tag alone, in a very narrow one none: how many there are says the rest
-    let whole = if width <= COUNT {
+    let beside = app
+        .state
+        .sessions()
+        .iter()
+        .find(|session| session.id == id)
+        .is_none_or(|session| session.worktree.is_some() || session.pull_requests.as_ref().is_some_and(|all| !all.is_empty()));
+    let count = if beside { COUNT_BESIDE } else { COUNT };
+    let whole = if width <= count {
         0
     } else if width <= FEW {
         1
@@ -387,7 +392,7 @@ pub fn session_tags(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
         let ink = |el: El| el.color(c.text_muted).group_color(c.text_secondary);
         let mut add = row().key(format!("tags-{id}-add")).h(sizes::BADGE).px(8.0).gap(4.0).items_center().radius(sizes::RADIUS_SM).opacity(0.8);
         add = add.hover_group().hover_fill(c.text.alpha(0.06)).cursor(Cursor::Pointer).child(ink(icons::sized(icons::plus(), sizes::ICON_XS)));
-        if width > COUNT {
+        if width > count {
             add = add.child(ink(text(words.tag_short).font(small(sizes::TEXT_XS, sizes::MEDIUM))));
         }
         let of = id.to_owned();
@@ -421,7 +426,7 @@ pub(super) fn pile_overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> 
         let body =
             row().key(format!("tag-pile-{at}")).h(sizes::HEIGHT).grow(1.0).min_w(0.0).px(8.0).gap(8.0).items_center().radius(sizes::RADIUS_SM).hover_group().hover_fill(c.tint_2);
         let pencil = icons::sized(icons::pencil(), sizes::ICON_SM).color(c.text_muted).group_opacity(0.0, 1.0);
-        let body = body.cursor(Cursor::Pointer).child(row().px(3.0).child(dot(hues[at], theme))).child(name).child(pencil).help(words.change_tag);
+        let body = body.cursor(Cursor::Pointer).child(row().px(3.0).child(dot(theme.tag_dot(hues[at])))).child(name).child(pencil).help(words.change_tag);
         let change = headless::Button::new(ring(body, theme)).label(tag.clone()).description(words.change_tag);
         let change = change.on_press(move |app: &mut Snowkite, tx: &mut Tx| edit(app, &edits.0, &edits.1, tx)).build().role("menuitem");
         let drop = icon_button(format!("tag-pile-{at}-remove"), (words.remove_tag)(tag), icons::close()).small();
@@ -459,9 +464,7 @@ impl Line<'_> {
         if create {
             body = body.child(icons::sized(icons::plus(), sizes::ICON_SM).color(c.text_muted));
         } else {
-            let tick = row().size(16.0, 16.0).center().radius(sizes::RADIUS_XS);
-            let tick = if ticked { tick.fill(c.accent).child(icons::sized(icons::check(), sizes::ICON_SM).color(c.accent_text)) } else { tick.border(1.5, c.tint_4) };
-            body = body.child(tick).child(dot(tags::hue(&offer.name, saved), theme));
+            body = body.child(crate::kit::tick(ticked, false, theme)).child(dot(theme.tag_dot(tags::hue(&offer.name, saved))));
         }
         let name = text(said.clone()).font(sizes::SMALL).color(if create { c.text_secondary } else { c.text }).truncate().grow(1.0).min_w(0.0);
         body = body.child(name).children(digit.map(|digit| kbd(&digit.to_string(), false, theme)));

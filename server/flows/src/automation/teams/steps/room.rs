@@ -164,7 +164,7 @@ impl Teams {
     }
 
     /// The members tagged in a text with @Name (any case), the lead as LEAD.
-    pub(super) fn tagged(&self, plan: &TeamPlan, words: &str) -> Vec<String> {
+    pub(crate) fn tagged(&self, plan: &TeamPlan, words: &str) -> Vec<String> {
         let ids = self.mention_ids(plan);
         let names: Vec<String> = ids.iter().map(|(name, _)| name.clone()).collect();
         let mut tagged: Vec<String> = Vec::new();
@@ -202,6 +202,15 @@ impl Teams {
                 set("step", json!(member.step));
                 set("waitsFor", json!(own.map_or_else(Vec::new, |own| names(&own.after))));
                 set("waitsForUser", json!(own.is_some_and(waits_for_user)));
+                if let Some(inviter) = own.and_then(|own| own.recruited_by.as_ref()) {
+                    set("recruitedBy", json!(self.name_of(&plan, inviter)));
+                }
+                if let Some(recruit) = own.and_then(|own| own.recruit.as_ref()) {
+                    set("mayRecruit", json!(recruit.max));
+                }
+                if member.skipped == Some(true) {
+                    set("leftOut", json!(true));
+                }
                 if let Some(wait) = own.and_then(|own| own.wait.as_ref()) {
                     set("wait", json!(self.wait_text(&plan, wait, words)));
                 }

@@ -39,7 +39,7 @@ export const search = {
     board: 'Notes du tableau',
     tidyWindows: 'Ranger les fenêtres',
     automata: 'Automates',
-    recap: 'Pendant ton absence',
+    recap: 'Aujourd’hui',
     newAutomaton: 'Nouvel automate',
     shortcuts: 'Raccourcis clavier',
     terminal: 'Ouvrir un terminal',

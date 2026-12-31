@@ -26,7 +26,7 @@ use crate::screens::conversation::{blocks, thread as conversation};
 use crate::screens::pipelines::{graph, room};
 use crate::screens::shared::marks::{can, machine_away_line};
 use crate::screens::simulator::view::Simulator;
-use crate::screens::window::{out, tabs as tabs_open};
+use crate::screens::window::{out, stack, tabs as tabs_open};
 use crate::screens::{browser, claude_views, computer, files, git, pages, questions, terminal};
 use crate::theme::sizes;
 use crate::{Panel, Place, Snowkite, icons};
@@ -263,8 +263,11 @@ impl Place for SessionWindow {
         // the head draws its controls, and what they open is drawn here, over the whole window
         let mut layer = vec![];
         match open.what {
-            Opened::Tools => drop(tools::list(app, &open.session, &mut layer)),
-            Opened::Agents => drop(tools::agents(app, &shown(app, &open.session, here.as_deref())?, tools::Looks::default(), &mut layer)),
+            Opened::Tools => {
+                let with_git = shown(app, &open.session, here.as_deref()).is_some_and(|shown| head::git_is_a_tool(app, &shown));
+                drop(tools::list(app, &open.session, with_git, &mut layer));
+            }
+            Opened::Agents => drop(tools::agents(app, &shown(app, &open.session, here.as_deref())?, false, &mut layer)),
             Opened::PullRequests | Opened::More => drop(chips::line(app, &shown(app, &open.session, here.as_deref())?, cx, &mut layer)),
         }
         Some(el().absolute(0.0, 0.0).w_full().h_full().children(layer))
@@ -435,7 +438,7 @@ impl Panel for SessionWindow {
         let shown = shown(app, id, window_key.as_deref());
         let c = &app.look.theme.colors;
         // the edge of a card, which a window of its own has not
-        let border = if out::session_of(window_key.as_deref()).is_none() { sizes::BORDER } else { 0.0 };
+        let border = if out::session_of(window_key.as_deref()).is_none() && !stack::in_place(app, id) { sizes::BORDER } else { 0.0 };
         let mut window = col()
             .key(format!("s-{id}"))
             .w_full()
@@ -547,7 +550,7 @@ fn body(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
     // the file open is read over the conversation, which stays where it was
     let code = (split && app.state.git.opened(id).is_some())
         .then(|| col().key("code").absolute(0.0, 0.0).w_full().h_full())
-        .map(|over| app.look.flat_pane(over, &format!("code-{id}"), theme.colors.work).child(git::code::GitCode::of(app, id, cx)));
+        .map(|over| app.look.flat_pane(over, &format!("code-{id}"), theme.page).child(git::code::GitCode::of(app, id, cx)));
     let content = col().w_full().grow(1.0).min_h(0.0).child(content);
     let content = if code.is_some() { content.inert().a11y_hidden() } else { content };
     let mut talk =
@@ -632,13 +635,17 @@ fn take_keyboard(app: &mut Snowkite, id: &str, tx: &mut Tx) {
 /// The button of Git in the head of a session, or of a pipeline's room: the lines it changed. It opens the panel, or
 /// closes it. Nothing without any change.
 pub fn git_button(app: &Snowkite, session: &str, _: &mut Cx<Snowkite>) -> El {
-    tools::git(app, session, tools::Looks::default()).unwrap_or_else(el)
+    tools::git(app, session, false).unwrap_or_else(el)
+}
+
+pub fn has_changes(app: &Snowkite, session: &str) -> bool {
+    tools::changed(app, session).0 > 0
 }
 
 /// The button of the other tools there: the list of those the session has, with a point on it while one is at work or
 /// asks for something. What is picked opens in the panel.
 pub fn tools_button(app: &Snowkite, session: &str, _: &mut Cx<Snowkite>) -> El {
-    tools::list(app, session, &mut vec![])
+    tools::list(app, session, false, &mut vec![])
 }
 
 /// Sends a new name; false when it cannot leave.

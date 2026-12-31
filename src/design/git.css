@@ -196,8 +196,8 @@
 }
 .cp-git :is(.cp-git__inline, .cp-git-fix__reply) input { height: 2rem; min-height: 0; padding: 0 0.625rem; font-size: var(--text-xs); }
 .cp-git__area { padding: 0.375rem 0.625rem; resize: vertical; field-sizing: content; min-height: 2.5rem; }
-.cp-git-done, .cp-git-check, .cp-git-reviewer { display: flex; align-items: center; gap: 0.625rem; min-height: 2.25rem; color: var(--color-text-secondary); }
-.cp-git-done > span, .cp-git-check > :is(a, span:not(.cp-git__quiet)), .cp-git-reviewer > span:not(.cp-git-face) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-git-done, .cp-git-check { display: flex; align-items: center; gap: 0.625rem; min-height: 2.25rem; color: var(--color-text-secondary); }
+.cp-git-done > span, .cp-git-check > :is(a, span:not(.cp-git__quiet)) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-git-check > a { color: inherit; text-decoration: none; }
 .cp-git-check > a:hover { color: var(--color-text); text-decoration: underline; }
 :is(.cp-git-done, .cp-git-check) > .cp-icon { flex: none; width: 0.875rem; height: 0.875rem; color: var(--color-text-muted); }
@@ -205,10 +205,6 @@
 .cp-git-check[data-state='failure'] > .cp-icon { color: var(--tone-error); }
 .cp-git-check[data-state='elsewhere'] > .cp-icon { color: var(--tone-permission); }
 .cp-git-check[data-state='pending'] > .cp-icon { color: var(--tone-work); }
-.cp-git-reviewer .cp-git-face { width: 1.25rem; height: 1.25rem; font-size: 0.625rem; }
-.cp-git-reviewer small { flex: none; color: var(--color-text-muted); font-size: var(--text-xs); }
-.cp-git-reviewer small[data-state='approved'] { color: var(--tone-reply); }
-.cp-git-reviewer small[data-state='changes_requested'] { color: var(--tone-error); }
 .cp-git__description { padding-block: var(--space-3); color: var(--color-text-secondary); overflow-wrap: anywhere; }
 
 .cp-git__option { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 2.25rem; color: var(--color-text-secondary); }
