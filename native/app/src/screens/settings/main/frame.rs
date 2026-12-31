@@ -14,6 +14,7 @@ use snowkite_core::words::t;
 use super::look::{self, BLOCK_SIDE, NARROW, PHONE};
 use super::{Page, close, go_to, listed, logs, memory, rows, sections};
 use super::{banner, preview, style, wallpaper};
+use crate::kit::autosave::Status;
 use crate::kit::frames::{empty, page_head, page_title, side_head};
 use crate::kit::shown::{kbd, save_note};
 use crate::kit::{Button, Create, Field, Tone, digits, dot, icon_button, over, ring};
@@ -337,7 +338,11 @@ fn main(page: &mut Page, section: SettingsSection, found: Option<&[SettingEntry]
         let tabs = tabs.map(|tabs| under(tabs.px(side), theme));
         return ground.w_full().child(bar.children(saving(app)).children(action)).children(tabs).child(scroller.child(sheet));
     }
-    let head = look::head(title, intro, action, theme);
+    // what is not saved is said wherever one is: over what scrolls, where the head goes with it
+    let failed = app.settings.draft.as_ref().is_some_and(|draft| matches!(draft.save.status(), Status::Blocked(_)));
+    let (beside, over) = if tabs.is_none() && failed { (None, saving(app)) } else { (saving(app), None) };
+    let over = over.map(|note| row().pin(None, Some(12.0), Some(16.0), None).child(note));
+    let head = look::head_with(title, beside, intro, action, theme);
     // with tabs, the head stays over what scrolls: they say where one is in it
     let (head, sheet) = match tabs {
         Some(tabs) => {
@@ -346,10 +351,8 @@ fn main(page: &mut Page, section: SettingsSection, found: Option<&[SettingEntry]
         }
         None => (None, look::column(col().child(head).child(content), look::COLUMN, side)),
     };
-    // over what scrolls: what is not saved is said wherever one is
-    let saved = saving(app).map(|note| row().pin(None, Some(4.0), Some(16.0), None).child(note));
     let ground = if phone { ground.w_full() } else { ground.min_w(0.0).h_full() };
-    ground.children(head).child(scroller.child(sheet)).children(saved)
+    ground.children(head).child(scroller.child(sheet)).children(over)
 }
 
 /// Where the draft stands.

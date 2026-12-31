@@ -1927,8 +1927,6 @@ pub static EN: Dictionary = Dictionary {
             try_again_title: "Resumes and sends the queue without waiting for the limit to reset",
             send_now_title: "Interrupts the current turn, then sends the queue",
             send_now: "Stop and send",
-            cut_and_send: |keys| format!("Stop the current turn {keys}"),
-            send_along: "Send without stopping",
             send_along_title: "The agent reads it at its next step",
             queue_title: |agent| format!("The message goes when {agent} is done"),
             send: "Send",

@@ -1954,8 +1954,6 @@ pub static FR: Dictionary = Dictionary {
             try_again_title: "Reprend et envoie la file sans attendre la remise à zéro de la limite",
             send_now_title: "Interrompt le tour en cours, puis envoie la file",
             send_now: "Couper et envoyer",
-            cut_and_send: |keys| format!("Arrêter le tour en cours {keys}"),
-            send_along: "Envoyer sans couper",
             send_along_title: "L’agent le lit à sa prochaine étape",
             queue_title: |agent| format!("Le message partira quand {agent} aura fini"),
             send: "Envoyer",

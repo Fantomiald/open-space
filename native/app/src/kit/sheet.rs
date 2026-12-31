@@ -18,9 +18,14 @@ const BOTTOM: f32 = 64.0;
 
 /// The top of the page: its name, what is done there at the right, and a line on what it is for.
 pub fn head(name: &str, note: Option<&str>, action: Option<El>, theme: &Theme) -> El {
+    head_with(name, None, note, action, theme)
+}
+
+/// The same, with something right after its name: where its saving stands.
+pub fn head_with(name: &str, beside: Option<El>, note: Option<&str>, action: Option<El>, theme: &Theme) -> El {
     let c = &theme.colors;
     let name = text(name.to_owned()).font(sizes::TITLE.tracking(-0.4)).color(c.text).truncate().shrink().role("heading");
-    let name = row().w_full().min_h(sizes::CONTROL).gap(12.0).items_center().child(name).child(el().grow(1.0)).children(action);
+    let name = row().w_full().min_h(sizes::CONTROL).gap(12.0).items_center().child(name).children(beside).child(el().grow(1.0)).children(action);
     let note = note.map(|note| text(note.to_owned()).font(sizes::BODY).color(c.text_muted).wrap().max_w(704.0));
     col().w_full().child(name).children(note)
 }

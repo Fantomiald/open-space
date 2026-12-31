@@ -534,7 +534,14 @@ function LongText({ text, names, paths, searching }: { text: string; names: stri
   );
 }
 
-const LONG_EVENT = 120;
+const LONG_EVENT = 200;
+const CUT_EVENT = 140;
+
+function cutEvent(text: string) {
+  const start = text.slice(0, CUT_EVENT);
+  const space = start.lastIndexOf(' ');
+  return `${(space > CUT_EVENT / 2 ? start.slice(0, space) : start).trimEnd()}…`;
+}
 
 function EventLine({ text, at }: { text: string; at: number }) {
   const [open, setOpen] = useState(false);
@@ -542,7 +549,7 @@ function EventLine({ text, at }: { text: string; at: number }) {
   if (text.length <= LONG_EVENT) return <span>{text}{time}</span>;
   return (
     <button type="button" className="cp-chat__event-long" aria-expanded={open} title={open ? t.teams.salon.showLess : t.teams.salon.showMore} onClick={() => setOpen(!open)}>
-      <span>{text}</span>{time}
+      {open ? text : cutEvent(text)}{time}
     </button>
   );
 }

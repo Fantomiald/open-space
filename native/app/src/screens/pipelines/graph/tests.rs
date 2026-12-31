@@ -577,6 +577,31 @@ fn a_wheel_in_the_middle_of_a_drag_leaves_the_card_under_the_pointer() {
     assert!(desk.own("c").upright_spot.is_some());
 }
 
+/// One on a corner made the card look square.
+#[test]
+fn the_dots_of_the_ground_keep_away_from_the_cards_and_follow_the_camera() {
+    let mut desk = Desk::of(&three());
+    let clear = |desk: &Desk| {
+        let (board, zoom) = (desk.board(), desk.board().canvas.scale());
+        let dots = board.dots();
+        for node in board.canvas.nodes() {
+            let [x, y] = board.canvas.world_to_screen(node.position);
+            let near =
+                |[left, top]: &[f32; 2]| *left > x - 6.0 * zoom && *left < x + (node.size[0] + 6.0) * zoom && *top > y - 6.0 * zoom && *top < y + (node.size[1] + 6.0) * zoom;
+            assert!(!dots.iter().any(near), "{}", node.id.as_str());
+        }
+        dots
+    };
+    let before = clear(&desk);
+    assert!(before.len() > 100);
+    let (at, drawn) = (desk.card("c"), desk.board().ground_dots.get());
+    desk.rt.set_wheel_glide(false);
+    desk.rt.wheel_event(WheelEvent::new(0.0, 7.0).at(at[0], at[1]));
+    desk.rt.frame(1.0 / 60.0);
+    assert!(desk.board().ground_dots.get() != drawn, "drawn again in the next frame");
+    assert_ne!(clear(&desk), before);
+}
+
 #[test]
 fn a_drag_given_up_with_escape_puts_the_card_back() {
     let mut desk = Desk::of(&three());

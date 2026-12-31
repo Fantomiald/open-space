@@ -41,10 +41,10 @@ Interrupt also keeps your queued messages: they stay above the field, and leave 
 
 ## Writing while the agent works
 
-- **Send without stopping** (Enter): Claude reads your message at its next step and goes on. It stays above the field until then, and you can take it back.
-- **Stop and send** (⌘⇧Enter, Ctrl+Shift+Enter elsewhere): the turn stops and your message leaves at once.
+- **Send** (Enter): Claude reads your message at its next step and goes on. It stays above the field until then, and you can take it back.
+- **Stop and send**, beside the messages that wait: the turn stops and they leave at once. ⌘⇧Enter (Ctrl+Shift+Enter elsewhere) does it straight from the field.
 
-An agent that cannot read a message on the way (Codex, Gemini…) shows **Queue** instead: the message leaves at the end of the turn.
+An agent that cannot read a message on the way (Codex, Gemini…) gets the message at the end of the turn.
 
 In an empty field, the up arrow brings back your last messages, and the down arrow returns.
 

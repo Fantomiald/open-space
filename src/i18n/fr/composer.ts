@@ -74,8 +74,6 @@ export const composer = {
     tryAgainTitle: 'Reprend et envoie la file sans attendre la remise à zéro de la limite',
     sendNowTitle: 'Interrompt le tour en cours, puis envoie la file',
     sendNow: 'Couper et envoyer',
-    cutAndSend: (keys: string) => `Arrêter le tour en cours ${keys}`,
-    sendAlong: 'Envoyer sans couper',
     sendAlongTitle: 'L’agent le lit à sa prochaine étape',
     queueTitle: (agent: string) => `Le message partira quand ${agent} aura fini`,
     send: 'Envoyer',
