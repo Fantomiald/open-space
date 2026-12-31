@@ -61,8 +61,9 @@ const LIST_SPLIT: f32 = 240.0;
 /// What the system's buttons take at the top of the window, and how far down it can be dragged.
 const TITLE_BAR: f32 = 20.0;
 const DRAGGED: f32 = 28.0;
-/// Where the button that hides the list is: after the three of the system, or in the corner without them.
-const HIDES_LIST: (f32, f32) = (80.0, 8.0);
+/// The button that hides the list: this far after the three of the system, or this far in from the corner without them.
+const AFTER_BUTTONS: f32 = 12.0;
+const IN_CORNER: f32 = 8.0;
 /// How long a link waits for the server, or for the machine of its session, in milliseconds.
 const PATIENCE: f64 = 30_000.0;
 
@@ -180,7 +181,7 @@ fn frame(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     // keyed: it is the same one whether something is over it or not
     let body = row().key("frame").w_full().grow(1.0).min_h(0.0).child(rail(app, Some(tools), cx)).child(room);
     let bar = title_bar(cx);
-    let button = hides_list(app, width, bar);
+    let button = hides_list(app, width, bar, cx.titlebar_inset());
     // in full screen the page has the whole height, unless the list is to be shown again
     let bar = bar.filter(|bar| *bar == TitleBar::Inset || button.is_some());
     let mut whole = col().w_full().h_full();
@@ -203,12 +204,13 @@ fn list_hidden(app: &Snowkite, width: f32, bar: Option<TitleBar>) -> bool {
 
 /// The button that hides the list and shows it again, where the list has its place: not on a page, nor in a narrow
 /// window. In full screen there is no bar for it, but to show the list again.
-fn hides_list(app: &Snowkite, width: f32, bar: Option<TitleBar>) -> Option<El> {
+fn hides_list(app: &Snowkite, width: f32, bar: Option<TitleBar>, inset: f32) -> Option<El> {
     let (store, ui) = (&app.state.store, app.state.desk.ui());
     let hidden = list_hidden(app, width, bar);
     let left = match bar? {
-        TitleBar::Inset => HIDES_LIST.0,
-        TitleBar::Full if hidden => HIDES_LIST.1,
+        // where the system's last button ends, which the zoom does not move on screen
+        TitleBar::Inset => inset + AFTER_BUTTONS,
+        TitleBar::Full if hidden => IN_CORNER,
         TitleBar::Full => return None,
     };
     // the settings take the place of the sessions too
