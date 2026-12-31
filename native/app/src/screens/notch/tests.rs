@@ -5,6 +5,7 @@ use rune::Runtime;
 use serde_json::{Value, json};
 use snowkite_core::net::link::{News, Outbox};
 use snowkite_core::protocol;
+use snowkite_core::state::list::status::Status;
 use snowkite_core::words::t;
 
 use super::{KEY, Notch, SHADE, SHOULDER, Scale, Spot, View, WIDEST_EAR, pointed};
@@ -451,6 +452,41 @@ fn a_pipeline_is_one_line_with_its_agents_inside() {
     desk.becomes(&asking);
     assert_eq!(desk.notch().view, View::Talk("run".into()));
     assert!(desk.has("notch-allow"));
+}
+
+#[test]
+fn what_the_agents_of_a_pipeline_open_stays_in_its_line() {
+    let opened = |id: &str, by: &str, state: &str| session(id, state, &json!({ "spawnedBy": by }));
+    let mut lead = session("lead", "wait", &json!({}));
+    lead["team"] = json!({ "runId": "run", "teamId": "t", "teamName": "Release", "member": "lead" });
+    let sessions = [lead, opened("one", "lead", "work"), opened("two", "one", "work"), session("mine", "work", &json!({})), opened("other", "mine", "work")];
+    let mut desk = Desk::new(&sessions);
+    let run = json!({ "id": "run", "teamId": "t", "teamName": "Release", "at": 1, "task": "Ship it", "leadSessionId": "lead", "leadName": "Lena", "feed": [], "members": [] });
+    desk.hears(&json!({ "t": "teams", "state": { "teams": [], "runs": [run] } }));
+    let ids = |desk: &Desk| {
+        let mut ids: Vec<String> = super::lines(&desk.window.rt.state).iter().map(|line| line.id.to_owned()).collect();
+        ids.sort();
+        ids
+    };
+    assert_eq!(ids(&desk), ["mine", "other", "run"]);
+    let state = |desk: &Desk| super::line(&desk.window.rt.state, "run").expect("the run").status;
+    assert_eq!(state(&desk), Some(Status::Working));
+
+    // one of them asks: the pipeline does, and it is answered from its line
+    let mut asking = asks("two", &json!({}));
+    asking["spawnedBy"] = json!("one");
+    desk.becomes(&asking);
+    assert_eq!((ids(&desk), state(&desk)), (vec!["mine".to_owned(), "other".to_owned(), "run".to_owned()], Some(Status::Permission)));
+    desk.show(View::Talk("run".into()));
+    assert!(desk.says("Name two") && desk.has("notch-allow"));
+
+    // one that broke says it once nobody works there any more
+    let broken = session("two", "error", &json!({ "spawnedBy": "one", "error": "It broke." }));
+    desk.becomes(&broken);
+    assert_eq!(state(&desk), Some(Status::Working));
+    desk.becomes(&opened("one", "lead", "closed"));
+    assert_eq!(state(&desk), Some(Status::Error));
+    assert_eq!(super::line(&desk.window.rt.state, "run").expect("the run").error(), Some("It broke."));
 }
 
 #[test]

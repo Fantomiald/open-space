@@ -208,7 +208,7 @@ impl Draw<'_> {
         }
         let rows = all.iter().map(|line| self.row(line));
         let rows = col().w_full().role("list").label(t().common.notch.label).children(rows);
-        col().key("notch-list").mx(-8.0).max_h(self.app.notch.scale.list).scroll(ScrollSpec::default()).child(rows)
+        col().key("notch-list").mx(-8.0).max_h(self.app.notch.scale.list).scroll(ScrollSpec::default()).scroll_edge_fade(24.0).child(rows)
     }
 
     fn row(&self, line: &Line) -> El {
@@ -264,7 +264,7 @@ impl Draw<'_> {
             row().w_full().h(28.0).gap(10.0).items_center().child(mark).child(name).child(said)
         };
         let agents = col().w_full().role("list").children(line.agents.iter().map(|one| agent(one).role("listitem")));
-        col().key(format!("notch-agents-{}", line.id)).w_full().max_h(self.app.notch.scale.message).scroll(ScrollSpec::default()).child(agents)
+        col().key(format!("notch-agents-{}", line.id)).w_full().max_h(self.app.notch.scale.message).scroll(ScrollSpec::default()).scroll_edge_fade(24.0).child(agents)
     }
 
     /// A new session, and what is left of the usage.
