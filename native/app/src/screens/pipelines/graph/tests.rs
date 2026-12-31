@@ -705,6 +705,60 @@ fn a_step_is_set_in_its_panel() {
     assert!(desk.own("b").after.is_empty());
 }
 
+/// Both names typed, then both rubbed out.
+fn tools_typed(desk: &mut Desk, expect: impl Fn(&Desk) -> Vec<String>) {
+    desk.click(&panel::field_key(T, "tools"));
+    desk.types("Workflow");
+    desk.key(Key::Enter);
+    desk.types("CronCreate");
+    assert_eq!(expect(desk), ["Workflow", "CronCreate"]);
+    desk.cmd("a", false);
+    desk.key(Key::Backspace);
+    assert!(expect(desk).is_empty());
+}
+
+#[test]
+fn an_agent_is_told_the_tools_it_starts_without() {
+    // tall: the last field of an agent's panel is under its fold
+    let mut desk = Desk::sized(T, &[teams(&three(), &[])], (SIZE.0, 1400.0));
+    let at = desk.card("b");
+    desk.tap(at);
+    desk.press("tabs-run");
+    desk.press("more");
+    tools_typed(&mut desk, |desk| desk.own("b").restrict.as_ref().map(|restrict| restrict.tools.clone()).unwrap_or_default());
+}
+
+#[test]
+fn the_lead_is_told_the_tools_it_starts_without_and_keeps_them() {
+    let mut desk = Desk::of(&three());
+    let at = desk.card(LEAD);
+    desk.tap(at);
+    desk.press("tabs-run");
+    desk.press("more");
+    for name in ["plugins", "servers", "skills"] {
+        assert!(desk.there(&panel::field_key(T, name)), "{name}: {}", desk.tree());
+    }
+    for name in ["role", "rules"] {
+        assert!(!desk.there(&panel::field_key(T, name)), "{name}");
+    }
+    let off = |desk: &Desk| desk.draft().lead.restrict.as_ref().map(|restrict| restrict.tools.clone()).unwrap_or_default();
+    tools_typed(&mut desk, off);
+    desk.types("Workflow");
+    desk.press("tabs-step");
+    desk.click(&panel::field_key(T, "name"));
+    desk.types("!");
+    desk.click(&panel::field_key(T, "prompt"));
+    desk.types("Split the work.");
+    assert_eq!(off(&desk), ["Workflow"]);
+    // what is set is shown without being asked for again
+    let at = desk.card("a");
+    desk.tap(at);
+    let at = desk.card(LEAD);
+    desk.tap(at);
+    desk.press("tabs-run");
+    assert!(desk.there(&panel::field_key(T, "tools")), "{}", desk.tree());
+}
+
 #[test]
 fn typing_in_one_field_is_one_step_back() {
     let mut desk = Desk::of(&three());

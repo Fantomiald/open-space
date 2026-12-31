@@ -318,7 +318,7 @@ impl Form<'_> {
             Section::Rules => (words.detail.tools_count)(input.allowed_tools.len() as f64),
             Section::Restrict => {
                 let off = &input.restrict;
-                let count = off.plugins.len() + off.mcp_servers.len() + off.claude_md.len() + off.skills.len() + usize::from(off.auto_memory_off);
+                let count = off.plugins.len() + off.mcp_servers.len() + off.claude_md.len() + off.skills.len() + off.tools.len() + usize::from(off.auto_memory_off);
                 if count == 0 { words.editor.nothing_off.to_owned() } else { (words.editor.off)(count as f64) }
             }
             Section::Options => {
@@ -853,6 +853,7 @@ impl Form<'_> {
             (Text::Servers, "servers-off", fields.servers_off, fields.servers_off_hint, "github"),
             (Text::ClaudeMd, "claude-md-off", fields.claude_md_off, fields.claude_md_off_hint, "/path/to/CLAUDE.md"),
             (Text::Skills, "skills-off", fields.skills_off, fields.skills_off_hint, "deploy"),
+            (Text::Tools, "tools-off", fields.tools_off, fields.tools_off_hint, "Workflow"),
         ];
         let mut rows: Vec<El> = lists
             .into_iter()

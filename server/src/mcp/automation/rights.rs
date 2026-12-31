@@ -44,12 +44,14 @@ fn saved_drops(restrict: &TriggerRestrict) -> bool {
     drops_user_files(restrict.claude_md.iter().map(String::as_str))
 }
 
-/// Whether the user gave a pipeline's agents rights beyond its mode: rules, their CLAUDE.md left out, or a command to run.
+/// Whether the user gave a pipeline's lead or agents rights beyond its mode: rules, their CLAUDE.md left out, or a command to run.
 pub(super) fn has_widened_team(team: &Team) -> bool {
-    team.input
-        .members
-        .iter()
-        .any(|member| member.script.is_some() || member.allowed_tools.as_ref().is_some_and(|rules| !rules.is_empty()) || member.restrict.as_ref().is_some_and(saved_drops))
+    team.input.lead.restrict.as_ref().is_some_and(saved_drops)
+        || team
+            .input
+            .members
+            .iter()
+            .any(|member| member.script.is_some() || member.allowed_tools.as_ref().is_some_and(|rules| !rules.is_empty()) || member.restrict.as_ref().is_some_and(saved_drops))
 }
 
 /// Rights a trigger's runs start with: rules, a browser, keys, the user's CLAUDE.md left out, another agent, a script.

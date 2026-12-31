@@ -422,6 +422,10 @@ impl OpenSpaceApi for FakeApi {
         self.preferences.borrow_mut().list_sections = Some(sections);
         ready(Ok(()))
     }
+    fn save_automation_sections(&self, sections: ListSections) -> ApiFuture<'_, ()> {
+        self.preferences.borrow_mut().automation_sections = Some(sections);
+        ready(Ok(()))
+    }
     fn configure_mod<'a>(&'a self, id: &'a str, settings: ModSettings) -> ApiFuture<'a, ()> {
         self.did(format!("configure {id} {}", json!(settings)));
         ready(Ok(()))

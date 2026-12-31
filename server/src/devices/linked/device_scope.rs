@@ -141,6 +141,7 @@ const DEVICE_PREFERENCES: &[&str] = &[
     "threadWidth",
     "terminalThread",
     "listSections",
+    "automationSections",
 ];
 /// With the notes, the star of a note (kept in the settings) goes with them.
 const NOTES_PREFERENCES: &[&str] = &["favoriteNotes"];

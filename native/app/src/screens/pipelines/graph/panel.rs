@@ -548,6 +548,7 @@ impl Panel<'_> {
             body.push(self.labelled(words.effort, choice));
         }
         let Some(member) = member else {
+            body.push(self.lead_off());
             body.push(self.told(words.lead_note));
             return body;
         };
@@ -682,38 +683,11 @@ impl Panel<'_> {
 
     /// Its Claude Code role, its folder, its rules and what it starts without.
     fn own_settings(&self, member: &TeamMember) -> El {
-        let c = &self.theme().colors;
         let words = &t().teams.flow;
         let fields = &t().automata.triggers.fields;
         let step = member.id.as_str();
         let set = member.role.is_some() || member.cwd.is_some() || member.allowed_tools.as_ref().is_some_and(|rules| !rules.is_empty()) || member.restrict.is_some();
-        let unfolded = self.board.ui.more.unwrap_or(set);
-        let id = self.id();
-        let fold = row()
-            .key(format!("{}-more", key_of(self)))
-            .role("button")
-            .label(words.run_settings)
-            .expanded(unfolded)
-            .w_full()
-            .gap(8.0)
-            .items_center()
-            .focusable(true)
-            .press_on_return()
-            .cursor(Cursor::Pointer)
-            .hover_group()
-            .child(icons::sized(if unfolded { icons::chevron_down() } else { icons::chevron_right() }, 14.0).color(c.text_secondary))
-            .child(
-                text(words.run_settings)
-                    .font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(18.0))
-                    .color(c.text_secondary)
-                    .group_color(c.text)
-                    .wrap()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .a11y_hidden(),
-            )
-            .on_press(move |app: &mut Snowkite, _: &mut Tx| app.graph.board(&id).ui.more = Some(!unfolded));
-        let mut all = col().w_full().gap(8.0).child(kit::ring(fold, self.theme()));
+        let (mut all, unfolded) = self.fold(words.run_settings, set);
         if !unfolded {
             return all;
         }
@@ -725,11 +699,59 @@ impl Panel<'_> {
         all = all.child(self.field(step, Text::Folder, words.folder, |field| field.placeholder(self.team.cwd.clone())));
         all = all.child(self.field(step, Text::Rules, fields.rules, |field| field.placeholder(fields.rules_placeholder).rows(2, 12).code()));
         if provider_can(provider, Capability::Restrict) {
-            for (what, label, hint) in [(Text::Plugins, fields.plugins_off, "*"), (Text::Servers, fields.servers_off, "github"), (Text::Skills, fields.skills_off, "deploy")] {
-                all = all.child(self.field(step, what, label, |field| field.placeholder(hint).rows(2, 12).code()));
-            }
+            all = all.children(self.off_lists(step));
         }
         all
+    }
+
+    /// What the lead starts without: it has no role, folder nor rules of its own.
+    fn lead_off(&self) -> El {
+        let (all, unfolded) = self.fold(t().automata.triggers.groups.restrict, self.team.lead.restrict.is_some());
+        if unfolded { all.children(self.off_lists(LEAD)) } else { all }
+    }
+
+    /// What a session of the pipeline starts without, one list a kind.
+    fn off_lists(&self, step: &str) -> Vec<El> {
+        let fields = &t().automata.triggers.fields;
+        let lists = [
+            (Text::Plugins, fields.plugins_off, "*"),
+            (Text::Servers, fields.servers_off, "github"),
+            (Text::Skills, fields.skills_off, "deploy"),
+            (Text::Tools, fields.tools_off, "Workflow"),
+        ];
+        lists.map(|(what, label, hint)| self.field(step, what, label, |field| field.placeholder(hint).rows(2, 12).code())).into()
+    }
+
+    /// The line that shows or hides the rest, unfolded from the start when something in it is set.
+    fn fold(&self, words: &str, set: bool) -> (El, bool) {
+        let c = &self.theme().colors;
+        let unfolded = self.board.ui.more.unwrap_or(set);
+        let id = self.id();
+        let fold = row()
+            .key(format!("{}-more", key_of(self)))
+            .role("button")
+            .label(words.to_owned())
+            .expanded(unfolded)
+            .w_full()
+            .gap(8.0)
+            .items_center()
+            .focusable(true)
+            .press_on_return()
+            .cursor(Cursor::Pointer)
+            .hover_group()
+            .child(icons::sized(if unfolded { icons::chevron_down() } else { icons::chevron_right() }, 14.0).color(c.text_secondary))
+            .child(
+                text(words.to_owned())
+                    .font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(18.0))
+                    .color(c.text_secondary)
+                    .group_color(c.text)
+                    .wrap()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .a11y_hidden(),
+            )
+            .on_press(move |app: &mut Snowkite, _: &mut Tx| app.graph.board(&id).ui.more = Some(!unfolded));
+        (col().w_full().gap(8.0).child(kit::ring(fold, self.theme())), unfolded)
     }
 
     fn step(&self, member: Option<&TeamMember>, layer: &mut Vec<El>) -> El {

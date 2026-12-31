@@ -155,7 +155,7 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
     if (focus === 'test') setTimeout(() => document.getElementById('setting-trigger-test-body')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
   }, [focus]);
   const team = pipelines.find((each) => each.id === draft.team);
-  const offCount = draft.restrict.plugins.length + draft.restrict.mcpServers.length + draft.restrict.claudeMd.length + draft.restrict.skills.length + (draft.restrict.autoMemoryOff ? 1 : 0);
+  const offCount = draft.restrict.plugins.length + draft.restrict.mcpServers.length + draft.restrict.claudeMd.length + draft.restrict.skills.length + (draft.restrict.tools?.length ?? 0) + (draft.restrict.autoMemoryOff ? 1 : 0);
   const bots = triggers.messengers.filter((bot) => draft.messengers.includes(bot.id)).map((bot) => bot.name);
   const editor = t.automata.board.editor, detail = t.automata.board.detail;
   const hints: Record<Section, string> = {
@@ -391,6 +391,9 @@ export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | n
           </Row>
           <Row id="trigger-skills-off" wide title={fields.skillsOff} hint={fields.skillsOffHint}>
             <LinesField value={draft.restrict.skills} label={fields.skillsOff} placeholder="deploy" onChange={(skills) => restrict({ skills })} />
+          </Row>
+          <Row id="trigger-tools-off" wide title={fields.toolsOff} hint={fields.toolsOffHint}>
+            <LinesField value={draft.restrict.tools ?? []} label={fields.toolsOff} placeholder="Workflow" onChange={(tools) => restrict({ tools })} />
           </Row>
           <Row id="trigger-memory-off" title={fields.memoryOff} hint={fields.memoryOffHint}>
             <Switch checked={draft.restrict.autoMemoryOff} label={fields.memoryOff} onChange={(autoMemoryOff) => restrict({ autoMemoryOff })} />

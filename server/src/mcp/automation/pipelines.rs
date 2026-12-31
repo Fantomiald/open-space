@@ -6,7 +6,7 @@ use shared::types::{Effort, LaunchChoice, OrEmpty, PermissionMode, Team};
 
 use super::rights::{run_may_launch, team_needs_approval};
 use super::team_save::{member_lock, shown_team, team_from_tool};
-use super::{calling, cap_mode, folder, in_team, is_run, needs_approval, relayed, string, tool_account};
+use super::{calling, cap_mode, filed, folder, in_team, is_run, needs_approval, relayed, string, tool_account};
 use crate::base::json::{Json, as_array, stringify};
 use crate::base::text::{slice, trim};
 use crate::i18n::st;
@@ -18,8 +18,9 @@ const RUN_NAME: i64 = 60;
 pub(super) fn list(call: &ToolCall<'_>) -> ToolResult {
     let (api, calling) = (call.api, calling(call));
     let approval = |team: &Team| team_needs_approval(calling.as_ref(), team) && !calling.as_ref().is_some_and(|calling| run_may_launch(api, &calling.id, &team.id));
+    let sections = api.settings().automation_sections;
     let whole = |team: &Team| {
-        let mut row = shown_team(team, &api.team_runs());
+        let mut row = filed(shown_team(team, &api.team_runs()), sections.as_ref(), &team.id);
         if approval(team) {
             row["needsApproval"] = json!(true);
         }
@@ -29,7 +30,7 @@ pub(super) fn list(call: &ToolCall<'_>) -> ToolResult {
         tool: "list_pipelines",
         filter: None,
         left_out: "cwd, lead, members, their prompts and waits, last run and the other settings",
-        short: &|team| short_pipeline(team, approval(team)),
+        short: &|team| filed(short_pipeline(team, approval(team)), sections.as_ref(), &team.id),
         whole: &whole,
     };
     Ok(list_answer(&api.teams(), call.args, *call.caller == Caller::External, &listing))

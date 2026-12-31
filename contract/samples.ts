@@ -90,6 +90,7 @@ const fullPreferences: Full<Preferences> = {
   accountFallback: true, automataAccount: 'main', defaultAccount: 'work',
   dashboards: [{ id: 'board-1', name: 'Numbers', tiles: [{ mod: 'sales', x: 0, y: 0, w: 2, h: 3 }] }],
   listSections: { sections: [{ id: 'section-1', name: 'Shop' }], placed: { [sessionId]: 'section-1' }, pinned: [sessionId] },
+  automationSections: { sections: [{ id: 'section-1', name: 'Shop' }], placed: { [triggerId]: 'section-1' }, pinned: [triggerId] },
   tagRules: {
     rules: [{
       id: 'rule-1', on: true, actions: [{ kind: 'add', value: 'Shop' }],
@@ -130,13 +131,13 @@ const barePreferences: Bare<Preferences> = {
 };
 
 const leanPreferences: Partial<Preferences> = {
-  claude: {}, customStyles: [{ id: 'mine', name: 'Mine', colors }], styleOverrides: { nord: colors }, listSections: { sections: [], placed: {} }, tagRules: { rules: [] },
+  claude: {}, customStyles: [{ id: 'mine', name: 'Mine', colors }], styleOverrides: { nord: colors }, listSections: { sections: [], placed: {} }, automationSections: { sections: [], placed: {} }, tagRules: { rules: [] },
   agents: [{ id: 'acp-acme', name: 'Acme', command: 'acme-agent', on: false, model: '' }], shortcuts: {}, forges: {},
 };
 
 // ── Triggers and pipelines ──────────────────────────────────────────────────
 
-const restrict = { plugins: ['helper@market'], mcpServers: ['tracker'], claudeMd: ['**/CLAUDE.md'], skills: ['deploy'], autoMemoryOff: true };
+const restrict = { plugins: ['helper@market'], mcpServers: ['tracker'], claudeMd: ['**/CLAUDE.md'], skills: ['deploy'], autoMemoryOff: true, tools: ['Workflow'] };
 
 const fullTrigger: Full<TriggerInput> = {
   name: 'Nightly', cwd, prompt: 'Run the checks.', kind: 'webhook', cron: '', enabled: true, role: 'developer', model: 'gpt-5', effort: 'low', permissionMode: 'auto', remote: true,
@@ -153,7 +154,7 @@ const bareTrigger: Bare<TriggerInput> = {
 const leanTrigger: TriggerInput = { ...bareTrigger, script: { command: './check.sh', minutes: 5, keys: [], cwd: '' } };
 
 const spot = { x: 10, y: 20 };
-const lead: Full<TeamInput['lead']> = { name: 'Robin', prompt: 'Lead the work.', model: 'opus', effort: 'high', account: 'work', spot, uprightSpot: spot };
+const lead: Full<TeamInput['lead']> = { name: 'Robin', prompt: 'Lead the work.', model: 'opus', effort: 'high', account: 'work', spot, uprightSpot: spot, restrict };
 const bareLead: Bare<TeamInput['lead']> = { name: 'Robin', prompt: '', model: '', effort: '' };
 
 /** A member is an agent or a script step: the fields of one mean nothing to the other. */

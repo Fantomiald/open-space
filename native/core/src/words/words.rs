@@ -8638,6 +8638,7 @@ pub struct Automata {
     pub tabs: AutomataTabs,
     pub spawned: AutomataSpawned,
     pub run_in: AutomataRunIn,
+    pub sections: AutomataSections,
     pub board: AutomataBoard,
     pub room: AutomataRoom,
     pub triggers: AutomataTriggers,
@@ -8729,6 +8730,22 @@ impl AutomataRunInHints {
             "new" => Some(self.new),
             "worktree" => Some(self.worktree),
             "same" => Some(self.same),
+            _ => None,
+        }
+    }
+}
+
+pub struct AutomataSections {
+    pub unsorted: &'static str,
+    pub remove_title: &'static str,
+}
+
+impl AutomataSections {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "unsorted" => Some(self.unsorted),
+            "removeTitle" => Some(self.remove_title),
             _ => None,
         }
     }
@@ -9155,6 +9172,8 @@ pub struct AutomataTriggersFields {
     pub claude_md_off_hint: &'static str,
     pub skills_off: &'static str,
     pub skills_off_hint: &'static str,
+    pub tools_off: &'static str,
+    pub tools_off_hint: &'static str,
     pub memory_off: &'static str,
     pub memory_off_hint: &'static str,
     pub browser: &'static str,
