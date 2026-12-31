@@ -8,7 +8,7 @@ use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
 use snowkite_core::net::link::{News, Outbox};
 use snowkite_core::protocol;
-use snowkite_core::state::desk::AddonsPage;
+use snowkite_core::state::desk::SettingsSection;
 use snowkite_core::words::{self, t};
 
 use super::{replay, version};
@@ -440,14 +440,14 @@ fn the_news_show_once() {
         desk
     };
     let mut desk = started(&folder.0);
-    assert!(desk.shows("news-dialog") && desk.says("A new design") && desk.says("New"));
+    assert!(desk.shows("news-dialog") && desk.says("Your agents always in sight") && desk.says("New"));
     // the first is told under the title, its own title naming the picture
     for item in [
-        "Every page now speaks the same language, and a new home page says what waits for you, what is running and what is done. The logo at the top left opens it.",
-        "Your tabs on a single bar",
-        "Sections for your pipelines",
-        "Runs that start lighter",
-        "Mods ready at once",
+        "The notch of your Mac says who is working and who waits for you. Allow, answer or start a session without leaving your app. Without a notch, it is a small pill.",
+        "One memory for all your agents",
+        "An agent that recruits",
+        "Pick your icon",
+        "Each column in its own block",
     ] {
         assert!(desk.says(item), "{item}");
     }
@@ -474,8 +474,9 @@ fn the_news_show_once() {
         })
     });
     desk.frame();
-    desk.click("news-action-mods");
-    assert!(!desk.shows("news-dialog") && desk.rt.state.state.desk.ui().addons == Some(AddonsPage::Mods));
+    desk.click("news-action-memory");
+    let ui = desk.rt.state.state.desk.ui();
+    assert!(!desk.shows("news-dialog") && ui.settings_open && ui.settings_section == SettingsSection::Memory);
 }
 
 /// What the page's own code sends at the end of the first start, for the choices of this one.
