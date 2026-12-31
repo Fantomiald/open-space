@@ -444,3 +444,37 @@ fn an_agent_shown_in_a_window_taken_out_is_the_one_searched() {
     types(&mut window, "session:lead", Key::Command('f'), Mods { cmd: true, ..Mods::NONE });
     assert!(there(&mut window, "session:lead", |other| other.find("find").is_some()), "the search opens in what the window shows");
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_typed_plus_zooms_in_from_every_window_taken_out() {
+    let (mut window, _sent) = start();
+    for target in [a_session("a"), a_mod(), OutTarget::Browser { session_id: "b".into(), lane: 1 }] {
+        pop_out(&mut window, &target);
+    }
+    window.rt.update(|app, _| app.look.zoom_by(1));
+    let one_step = window.rt.state.look.zoom();
+    let taken_out = keys(&window);
+    assert_eq!(taken_out.len(), 3);
+    for key in taken_out {
+        window.rt.update(|app, _| app.look.zoom_reset());
+        types(&mut window, &key, Key::Command('+'), Mods::CMD);
+        assert_eq!(window.rt.state.look.zoom(), one_step, "{key}");
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_users_dictation_on_cmd_and_a_typed_plus_wins_over_the_zoom_in_a_session_taken_out() {
+    let (mut window, _sent) = start();
+    let mut own = hello();
+    own["preferences"] = json!({ "shortcuts": { "dictate": "Mod++" } });
+    hears(&mut window, &own);
+    pop_out(&mut window, &a_session("a"));
+    let normal = window.rt.state.look.zoom();
+    let before = there(&mut window, "session:a", |other| other.accessibility_json().to_string());
+    types(&mut window, "session:a", Key::Command('+'), Mods::CMD);
+    let after = there(&mut window, "session:a", |other| other.accessibility_json().to_string());
+    assert_eq!(window.rt.state.look.zoom(), normal);
+    assert_ne!(before, after, "dictation did not start");
+}

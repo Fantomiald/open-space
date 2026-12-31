@@ -454,6 +454,15 @@ fn project_digit(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
+/// Zooms in on cmd and a typed + (number pad): macOS matches the character typed, and + is not =, so no menu item hears it.
+pub(crate) fn typed_plus(app: &mut Snowkite, event: &KeyEvent) -> bool {
+    let taken = cfg!(target_os = "macos") && event.mods.cmd && !event.mods.ctrl && !event.mods.alt && event.key == Key::Command('+');
+    if taken {
+        app.look.zoom_by(1);
+    }
+    taken
+}
+
 impl Place for Shortcuts {
     fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         let id = app.shortcuts.tag.as_deref()?;
@@ -474,6 +483,9 @@ impl Place for Shortcuts {
             if run(app, action, tx) {
                 return true;
             }
+        }
+        if typed_plus(app, event) {
+            return true;
         }
         let own = app.state.store.preferences().and_then(|preferences| preferences.shortcuts.clone()).unwrap_or_default();
         let thread_changed = resolve_shortcuts(&own).get("threadSearch").is_some_and(|combo| combo != "Mod+f");
@@ -673,6 +685,34 @@ mod tests {
         assert_eq!(window.rt.state.state.desk.ui().zoomed.as_deref(), Some(id.as_str()));
         press(&mut window, Key::Up, Mods::CMD | Mods::ALT);
         assert_eq!(window.rt.state.state.desk.ui().zoomed, None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_typed_plus_with_cmd_alone_zooms_in_one_step() {
+        let mut window = window();
+        let normal = window.rt.state.look.zoom();
+        for mods in [Mods::NONE, Mods { ctrl: true, ..Mods::NONE }, Mods::CMD | Mods::ALT, Mods { ctrl: true, ..Mods::CMD }] {
+            press(&mut window, Key::Command('+'), mods);
+            assert_eq!(window.rt.state.look.zoom(), normal, "{mods:?}");
+        }
+        window.rt.update(|app, _| app.look.zoom_by(1));
+        let one_step = window.rt.state.look.zoom();
+        window.rt.update(|app, _| app.look.zoom_reset());
+        press(&mut window, Key::Command('+'), Mods::CMD);
+        assert_eq!(window.rt.state.look.zoom(), one_step);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_typed_plus_zooms_from_the_terminal_and_sends_nothing_to_the_shell() {
+        let (mut window, sent) = terminal_window();
+        window.rt.update(|_, tx| tx.focus_in("s-a", "terminal", true));
+        window.frame();
+        let normal = window.rt.state.look.zoom();
+        press(&mut window, Key::Command('+'), Mods::CMD);
+        assert!(window.rt.state.look.zoom() > normal);
+        assert!(messages(&sent).iter().all(|message| message["t"] != "terminalInput"));
     }
 
     #[test]
