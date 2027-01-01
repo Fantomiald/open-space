@@ -38,6 +38,10 @@ impl Background {
         self.handle.as_ref()
     }
 
+    pub(crate) fn is_asking(&self) -> bool {
+        self.asking.is_some()
+    }
+
     /// None where the system has no tray, or before the app runs.
     pub(crate) fn tray(&self) -> Option<Arc<Tray>> {
         lock(&self.tray).clone()
@@ -589,6 +593,18 @@ mod tests {
         let mut app = Quitting::new("none", 0, None);
         assert_eq!(app.asks(QuitReason::User), QuitResponse::Quit);
         assert!(app.window.rt.quitted() && app.dialogs().is_empty());
+    }
+
+    #[test]
+    fn the_cover_of_a_broken_server_leaves_room_for_the_question() {
+        let mut app = Quitting::new("broken", 1, None);
+        app.window.rt.update(|app, _| app.server.break_down());
+        app.window.frame();
+        assert_eq!(app.window.names("alert-dialog").len(), 1);
+        assert_eq!(app.asks(QuitReason::User), QuitResponse::Defer);
+        assert!(app.window.names("alert-dialog").is_empty() && app.dialogs().len() == 1);
+        app.window.key(Key::Escape, false);
+        assert!(app.window.names("alert-dialog").len() == 1 && app.dialogs().is_empty(), "back once it is given up");
     }
 
     #[test]

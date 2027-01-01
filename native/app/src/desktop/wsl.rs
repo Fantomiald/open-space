@@ -41,7 +41,12 @@ impl Wsl {
 
 /// Whether the choice is the user's to make here.
 pub fn can_choose() -> bool {
-    cfg!(windows) && server::runs_its_own() && [VARIABLE, "SNOWKITE_SERVER"].iter().all(|name| std::env::var_os(name).is_none_or(|value| value.is_empty()))
+    follows_choice() && server::runs_its_own()
+}
+
+/// Whether the server runs where the user chose: no variable names another one.
+pub fn follows_choice() -> bool {
+    cfg!(windows) && [VARIABLE, "SNOWKITE_SERVER"].iter().all(|name| std::env::var_os(name).is_none_or(|value| value.is_empty()))
 }
 
 fn file() -> Option<PathBuf> {

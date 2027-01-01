@@ -34,6 +34,7 @@ use snowkite_core::words;
 
 use crate::desktop::{awake, keys, notify, signature, update, wsl};
 use crate::kit::{Button, Dialog, Tone};
+use crate::screens::notices;
 use crate::theme::{Theme, sizes as type_};
 use crate::{Place, Snowkite};
 
@@ -92,8 +93,7 @@ pub fn connect() -> Result<Connected, String> {
             Ok(Connected { server: Server::default(), outbox, news, link: Some(link), wsl: wsl::Wsl::default() })
         }
         How::Run(plan) => {
-            let asks = cfg!(windows) && plan.wsl.is_none() && std::env::var_os("SNOWKITE_SERVER").is_none();
-            let plan = match if asks { placed(*plan, wsl::chosen(), wsl::distributions) } else { Ok(*plan) } {
+            let plan = match if wsl::follows_choice() { placed(*plan, wsl::chosen(), wsl::distributions) } else { Ok(*plan) } {
                 Ok(plan) => plan,
                 Err(distributions) => {
                     let (give, link) = channel();
@@ -141,6 +141,11 @@ impl Server {
         let watch = Watch::new(data.join("server.log"));
         watch.said().working = working;
         Self { watch: Some(watch), ..Self::default() }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn break_down(&self) {
+        self.watch.as_ref().unwrap().change(|said| said.broken = true);
     }
 
     /// How many sessions work, as the server this app started says: none of one that was joined, which goes on.
@@ -203,6 +208,10 @@ impl Place for Server {
         let french = words::language() == "fr";
         let theme = &app.look.theme;
         if app.server.broken {
+            // drawn after them, the cover would hide the question that holds the restart back
+            if app.background.is_asking() || notices::asks_restart(app) {
+                return None;
+            }
             let (title, details) = if french { ("Snowkite n’a pas pu démarrer", "Le détail est dans") } else { ("Snowkite could not start", "The details are in") };
             let details = match watch.said().stranger {
                 Some(port) if french => format!(

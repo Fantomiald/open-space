@@ -816,6 +816,10 @@ fn joined(names: &[String]) -> String {
     if snowkite_core::words::language() == "fr" || first.len() == 1 { format!("{before} {conjunction} {last}") } else { format!("{before}, {conjunction} {last}") }
 }
 
+pub(crate) fn asks_restart(app: &Snowkite) -> bool {
+    app.notices.restart_warning
+}
+
 fn give_up_restart(app: &mut Snowkite, _: &mut Tx) {
     app.notices.restart_warning = false;
     wsl::forget(app);
