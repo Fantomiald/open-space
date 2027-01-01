@@ -1216,8 +1216,8 @@
 .cp-app[data-mode='focus'] .cp-machine__name { min-width: 1.5rem; max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-app[data-mode='focus'] .cp-machine__since { flex: none; white-space: nowrap; color: var(--color-text-secondary); }
 .cp-app[data-mode='focus'] .cp-machine__since::before { content: '·'; margin-right: 0.25rem; }
-.cp-app[data-mode='focus'][data-view] .cp-list .cp-list__item[data-resting] > .cp-machine { flex: 0 100 auto; min-width: 3.5rem; }
-.cp-app[data-mode='focus'] .cp-list .cp-list__offline { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-secondary); font-size: var(--text-2xs); }
+.cp-app[data-mode='focus'][data-view] .cp-list .cp-list__item[data-resting] > .cp-machine { flex: none; }
+.cp-app[data-mode='focus'] .cp-list .cp-list__offline { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-muted); font-size: var(--text-xs); line-height: 1.1875rem; }
 .cp-app[data-mode='focus'][data-view] .cp-detail__head .cp-detail__title > .cp-machine { flex: 0 1 auto; }
 .cp-app[data-mode='focus'][data-view] .cp-main .cp-detail .cp-dock.cp-dock.cp-dock > .cp-machine-away { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.75rem; background: var(--tint-1); color: var(--color-text-secondary); font-size: var(--text-xs); line-height: 1.4; }
 .cp-app[data-mode='focus'] .cp-machine-away .cp-icon { flex: none; width: 0.875rem; height: 0.875rem; }

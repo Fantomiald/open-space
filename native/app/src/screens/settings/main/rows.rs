@@ -446,6 +446,11 @@ pub fn one(page: &mut Page, id: &str, cx: &mut Cx<Snowkite>) -> Option<El> {
         "agentCursor" => toggle!("agentCursor" agent_cursor),
         "autoTag" => toggle!("autoTag" auto_tag),
         "sectionsByTag" => toggle!("sectionsByTag" sections_by_tag),
+        "tagColors" => {
+            let (title, hint) = said!(tag_colors);
+            let draw = draw!("tagColors", title);
+            draw.switch(draw.row(hint), now.tag_colors.unwrap_or(true), |now, on| now.tag_colors = Some(on))
+        }
         "promptSuggestions" => toggle!("promptSuggestions" prompt_suggestions),
         "cacheTimer" => toggle!("cacheTimer" cache_timer),
         "automataPaused" => toggle!("automataPaused" automata_paused),

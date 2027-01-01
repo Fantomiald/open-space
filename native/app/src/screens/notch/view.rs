@@ -1,6 +1,6 @@
 //! What the notch draws: black, joined to the edge of the screen where there is a notch, a pill elsewhere.
 
-use rune::{Anim, Color, Cursor, Cx, El, Icon, ScrollSpec, Shadow, Spring, TextStyle, Transition, Tx, col, el, icon, row, text};
+use rune::{Anim, Color, Cursor, Cx, El, Icon, ScrollSpec, Shadow, TextStyle, Transition, Tx, col, el, icon, row, text};
 use rune_kit::headless;
 use snowkite_core::help::format::{duration, folder_name};
 use snowkite_core::protocol::{PermissionDecision, PermissionPrompt, Question};
@@ -11,7 +11,7 @@ use snowkite_core::state::list::status::Status;
 use snowkite_core::words::t;
 
 use super::lines::{Agent, Line, Need, counts, last_words, lines};
-use super::{COUNT_GAP, EAR_SIDE, LOGO, MARK, NUMBER_GAP, SHOULDER, View, WIDEST_EAR, choose, decide, left, line, moved, number_width, open, send, show, start, typed};
+use super::{COUNT_GAP, EAR_SIDE, LOGO, MARK, NUMBER_GAP, SHOULDER, View, choose, decide, left, line, moved, number_width, open, send, show, start, typed};
 use crate::kit::{self, Button, Field, Tone, digits, icon_button, ring};
 use crate::screens::accounts::claude::usual_usage;
 use crate::screens::new_session;
@@ -23,8 +23,6 @@ pub const REPLY: &str = "notch-reply";
 pub const TASK: &str = "notch-task";
 
 const FOLDERS: usize = 4;
-const OPENS: Spring = Spring::new(0.42, 0.0);
-const CLOSES: Spring = Spring::new(0.36, 0.0);
 const ROUND: f32 = 20.0;
 const TITLE: TextStyle = TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD);
 const NAME: TextStyle = TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM);
@@ -36,42 +34,33 @@ static OTHER_CORNER: Icon =
     Icon::svg("notch-other-corner", r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" fill="currentColor"><path d="M10 0H0V10A10 10 0 0 1 10 0Z"/></svg>"#);
 
 pub fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
-    drawn(app, app.notch.is_open() && app.notch.drawn, app.notch.drawn, cx)
+    drawn(app, app.notch.is_open() && app.notch.drawn, app.notch.drawn, true, cx)
 }
 
 /// As it is closed, whatever it shows.
 pub fn behind(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
-    let behind = drawn(app, false, true, cx);
+    let behind = drawn(app, false, true, false, cx);
     // read out in the place of the empty one in front
     if app.notch.drawn { behind.a11y_hidden() } else { behind }
 }
 
-/// `seen`: not one that lets the one behind be seen.
-fn drawn(app: &Snowkite, shown: bool, seen: bool, cx: &mut Cx<Snowkite>) -> El {
+/// `seen`: not one that lets the one behind be seen; `glides`: the one that opens and closes.
+fn drawn(app: &Snowkite, shown: bool, seen: bool, glides: bool, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.notch.theme;
     kit::dress(theme, cx);
     if app.look.choice().still() {
         cx.reduced_motion(true);
     }
     let Some(spot) = app.notch.spot else { return el() };
-    let draw = Draw { app, theme, now: cx.unix_ms(), shown };
+    let draw = Draw { app, theme, now: cx.unix_ms(), shown, glides };
     let all = lines(app);
-    let open = app.notch.scale.open;
-    let (closed_width, closed_height) = spot.size(app.notch.ear, app.notch.scale);
-    let head = if shown { closed_height.max(32.0) } else { closed_height };
-    let (width, height) = if shown { (open, head + app.notch.height) } else { (closed_width, closed_height) };
+    let open = app.notch.open_width(spot);
+    let (_, closed_height) = spot.size(app.notch.ear, app.notch.scale);
+    let head = if shown { app.notch.head(spot) } else { closed_height };
     let round = if shown { ROUND } else { spot.notch.map_or(closed_height / 2.0, |_| 10.0) };
     let corners = if spot.notch.is_some() { [0.0, 0.0, round, round] } else { [round; 4] };
     let still = cx.is_reduced_motion();
-    let moves = || {
-        if still {
-            Anim::INSTANT
-        } else if shown {
-            OPENS.into()
-        } else {
-            CLOSES.into()
-        }
-    };
+    app.notch.still.set(still);
 
     let page = shown.then(|| {
         let page = draw.page(&all).on_layout_tx(|app: &mut Snowkite, [_, _, _, height]: [f32; 4], tx: &mut Tx| {
@@ -87,8 +76,6 @@ fn drawn(app: &Snowkite, shown: bool, seen: bool, cx: &mut Cx<Snowkite>) -> El {
         .key("notch")
         .role("region")
         .label(t().common.notch.label)
-        .animated_width(width, moves())
-        .animated_height(height, moves())
         .shrink_by(0.0)
         .corners(corners)
         .clip_corners(corners)
@@ -96,10 +83,16 @@ fn drawn(app: &Snowkite, shown: bool, seen: bool, cx: &mut Cx<Snowkite>) -> El {
         .child(draw.ears(&all, head))
         .children(page);
     let body = if shown { body.box_shadow(Shadow { x: 0.0, y: 10.0, blur: 24.0, spread: 0.0, color: Color::BLACK.alpha(0.4), inset: false }) } else { body };
-    // where the open one starts, in its window, less the ear that may go further, then how far from there this one does: closed, it ends where the notch does
-    let half = spot.notch.map_or(closed_width / 2.0, |(notch, _)| closed_width - notch / 2.0);
-    let start = (spot.center - f64::from(open) / 2.0 - spot.left(cx.window_width())) as f32 - WIDEST_EAR;
-    let inward = el().key("notch-inward").animated_width(WIDEST_EAR + if shown { 0.0 } else { open / 2.0 - half }, moves()).h(1.0).shrink_by(0.0);
+    // where the open one starts, in its window, then how far from there this one does
+    let start = (spot.center - f64::from(open) / 2.0 - spot.left(cx.window_width())) as f32;
+    let inward = el().key("notch-inward").h(1.0).shrink_by(0.0);
+    let (body, inward) = if glides {
+        let [width, height, from] = &app.notch.moves.drawn;
+        (body.live_width(width).live_height(height), inward.live_width(from))
+    } else {
+        let closed = app.notch.shape(spot, 0.0, closed_height);
+        (body.w(closed.width).h(closed.height), inward.w(closed.inward))
+    };
     let corner = |shape: &'static Icon| icon(shape, SHOULDER).color(Color::BLACK).shrink_by(0.0).a11y_hidden();
     let joined = spot.notch.is_some() && (shown || app.notch.ear > 0.0);
     let whole = row().key("notch-whole").items_start().shrink_by(0.0).opacity(if seen { 1.0 } else { 0.0 }).opacity_motion(Anim::INSTANT);
@@ -120,6 +113,8 @@ struct Draw<'a> {
     now: i64,
     /// open
     shown: bool,
+    /// the one in front
+    glides: bool,
 }
 
 impl Draw<'_> {
@@ -139,11 +134,9 @@ impl Draw<'_> {
         let kite = icon(&KITE, if shown { 18.0 } else { LOGO }).color(logo).shrink_by(0.0).key("notch-kite").enter_in_instant().a11y_hidden();
         let count = |(status, count, said): (Status, usize, String)| {
             let number = digits(text(count.min(99).to_string()).font(sizes::LABEL).color(c.text));
-            // always in sight: nothing turns while it is closed
-            let mark = if status == Status::Working && !shown {
-                el().size(MARK, MARK).center().child(icons::sized(icons::under_way(), MARK).color(c.working))
-            } else {
-                status_mark("notch-state", Some(status), &said, self.theme)
+            let mark = match status {
+                Status::Working => self.under_way(),
+                _ => status_mark("notch-state", Some(status), &said, self.theme),
             };
             let key = format!("notch-count-{status:?}-{shown}");
             row()
@@ -170,6 +163,36 @@ impl Draw<'_> {
             show(app, to, tx);
         };
         headless::Button::new(ears.key("notch-ears")).label(said).expanded(shown).on_press(press).build()
+    }
+
+    /// The state of a line: at work, the circle of the list of sessions.
+    fn mark(&self, status: Option<Status>) -> El {
+        match status {
+            Some(Status::Working | Status::Compacting) => self.circle(),
+            _ => status_mark("state", status, "", self.theme).a11y_hidden(),
+        }
+    }
+
+    fn circle(&self) -> El {
+        el().size(MARK, MARK).shrink_by(0.0).child(icons::sized(icons::starting(), MARK).color(self.theme.colors.working)).a11y_hidden()
+    }
+
+    /// The circle beside the number of those at work. The system turns the one of the closed notch, always in sight, where it can.
+    fn under_way(&self) -> El {
+        if self.shown || cfg!(not(target_os = "macos")) {
+            return self.circle();
+        }
+        let place = el().size(MARK, MARK).shrink_by(0.0);
+        if self.glides {
+            return if self.app.notch.drawn { self.circle() } else { place };
+        }
+        let place = place.key("notch-under-way").on_layout_tx(|app: &mut Snowkite, [x, y, _, _]: [f32; 4], _: &mut Tx| {
+            app.notch.under_way = Some([x, y]);
+            if let Some(wake) = &app.waker {
+                wake();
+            }
+        });
+        if self.app.notch.still.get() { place.child(self.circle()) } else { place }
     }
 
     fn page(&self, all: &[Line]) -> El {
@@ -227,7 +250,7 @@ impl Draw<'_> {
             _ => c.text_muted,
         };
         let status = if line.need.is_some() && !matches!(line.status, Some(Status::Question)) { Some(Status::Permission) } else { line.status };
-        let mark = status_mark("state", status, "", self.theme).a11y_hidden();
+        let mark = self.mark(status);
         let since = digits(text(duration(&Words, self.now - line.session.state_since as i64)).font(sizes::SMALL).color(c.text_muted).nowrap());
         let words = col().grow(1.0).min_w(0.0).child(self.name(line)).child(text(said.clone()).font(sizes::SMALL).color(ink).truncate().w_full());
         let body = row().key(format!("notch-row-{id}")).w_full().px(8.0).py(7.0).gap(12.0).items_center().radius(sizes::RADIUS_MD).cursor(Cursor::Pointer).hover_fill(c.tint_2);
@@ -252,7 +275,7 @@ impl Draw<'_> {
     fn agents(&self, line: &Line) -> El {
         let c = &self.theme.colors;
         let agent = |agent: &Agent| {
-            let mark = status_mark("state", agent.status, "", self.theme).a11y_hidden();
+            let mark = self.mark(agent.status);
             let speaks = agent.session.is_some_and(|session| session.id == line.session.id);
             let said = match agent.session {
                 Some(session) if agent.status.is_some() || agent.step.is_empty() => last_words(session, self.app),
@@ -383,7 +406,7 @@ impl Draw<'_> {
             col().key(format!("notch-last-{id}")).w_full().max_h(self.app.notch.scale.message).scroll(ScrollSpec::default()).child(words)
         });
         let state = line.need.is_none().then(|| {
-            let mark = line.status.map(|status| status_mark("state", Some(status), "", self.theme).a11y_hidden());
+            let mark = line.status.map(|status| self.mark(Some(status)));
             let said = line.error().unwrap_or_else(|| state_label(line.session, attention_kind(line.session, self.app.state.store.seen()))).to_owned();
             row().w_full().gap(8.0).items_center().children(mark).child(text(said).font(sizes::SMALL).color(c.text_muted).truncate().shrink().min_w(0.0))
         });

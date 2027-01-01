@@ -1,5 +1,15 @@
 # Versions
 
+## 3.5.1
+
+- Tags: les couleurs reviennent, chacun la sienne. « Couleur sur les tags », dans Réglages > Tags et sections, les coupe.
+- Encoche: le rond « en cours » tourne tout le temps, sans rien demander au processeur sur Mac.
+- Liste des sessions: les sous-agents sont juste sous le nom, et une session sur un autre ordinateur a une icône, ou une ligne qui dit depuis quand il est hors ligne.
+- Automates, pipelines et agents: plier une section sur une page ne la plie plus sur les autres.
+- Correction: l'encoche ne reste plus noire et vide quand la souris bouge pendant qu'elle s'ouvre, et rien ne dépasse à gauche une fois ouverte.
+- Correction: dans un menu, un nom trop long se coupe au lieu de sortir du cadre.
+- Correction: les liens d'un mod s'ouvrent dans le navigateur.
+
 ## 3.5.0
 
 - Pipelines, automates, outils, mods et tableaux de bord ont une nouvelle page: décris ce que tu veux et un agent le construit, ou pars d'un modèle prêt à lancer.

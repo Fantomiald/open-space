@@ -86,7 +86,7 @@ const ALSO_HERE: usize = 4;
 const START: &str = r#"{
     "notifications": true, "agentNote": "", "autoPip": true, "agentCursor": true, "autoTag": false, "autoTagRule": "", "gitSuggest": true,
     "gitStyle": "repo", "gitRule": "", "gitPullRule": "", "gitReview": true, "gitMerge": "", "savedTags": [],
-    "autoTagFallback": "suggest", "sectionsByTag": true, "sessionLayout": "windows", "tabsBySection": true,
+    "autoTagFallback": "suggest", "sectionsByTag": true, "tagColors": true, "sessionLayout": "windows", "tabsBySection": true,
     "quietTabs": 0, "restoreTabs": true, "nextAfterAnswer": false, "pipelineNews": true, "absenceRecap": true, "journalFolder": "", "favoriteNotes": [],
     "automataFolder": "", "hooksAddress": "", "copyOnSelect": false, "effort": "", "claude": {}, "timeFormat": "auto", "timestamps": false,
     "turnDuration": true, "detailedActions": false, "promptSuggestions": true, "reduceMotion": false, "windowStyle": "classic", "threadFont": "ui",

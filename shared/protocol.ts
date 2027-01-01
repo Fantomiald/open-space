@@ -873,6 +873,7 @@ export interface Preferences extends WorkerPreferences, AppPreferences {
   gitReview: boolean;
   /** how a pull request merges first ('' : as the repository says) */
   gitMerge: MergeMethod | '';
+  tagColors: boolean;
   savedTags: SavedTag[];
   autoTagFallback: TagFallback;
   /** a session tagged like one of the user's sections goes in it, before where it was put by hand (shared/list-sections.ts) */

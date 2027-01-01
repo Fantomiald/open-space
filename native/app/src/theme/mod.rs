@@ -38,6 +38,8 @@ pub static DESTROY: LazyLock<Color> = LazyLock::new(|| Color::srgb(0xcf3a41));
 #[derive(Debug, PartialEq)]
 pub struct Theme {
     pub light: bool,
+    /// `tagColors`: off, every tag is grey
+    pub tag_colors: bool,
     pub colors: Colors,
     /// The shadows, all of a list to be given to `El::box_shadow`: of what is a little above, of what is over
     /// everything, of a pane, of a menu.
@@ -94,6 +96,7 @@ impl Theme {
         };
         Self {
             light,
+            tag_colors: true,
             raised,
             overlay,
             glass,
@@ -141,15 +144,17 @@ impl Theme {
         [(0.0, self.colors.nav), (0.7, self.colors.nav_low)]
     }
 
-    /// The dot of a tag, in its colour (`tags::hue`), grey without one.
-    pub fn tag_dot(&self, hue: Option<usize>) -> Color {
-        hue.map_or(self.colors.text_faint, |hue| self.tag_swatch(hue))
+    /// The dot of a tag, from where it falls in the colours (`tags::session_hues`).
+    pub fn tag_dot(&self, hue: usize) -> Color {
+        if self.tag_colors { self.tag_swatch(hue) } else { self.colors.text_faint }
     }
 
-    /// The words of a tag and its outline, in its colour (`tags::hue`), grey without one.
-    pub fn tag_ink(&self, hue: Option<usize>) -> (Color, Color) {
+    /// The words of a tag and its outline, in its colour (`tags::session_hues`).
+    pub fn tag_ink(&self, hue: usize) -> (Color, Color) {
         let c = &self.colors;
-        let Some(hue) = hue else { return (c.text_secondary, c.tint_3) };
+        if !self.tag_colors {
+            return (c.text_secondary, c.tint_3);
+        }
         let tag = tags::COLORS[hue % tags::COLORS.len()];
         let (words, edge) = if self.light { (0.62, 0.48) } else { (0.38, 0.32) };
         (Color::srgb(tag.mix(Rgb::of(c.text), words).packed()), Color::srgb(tag.packed()).alpha(edge))
@@ -178,6 +183,7 @@ pub struct Choice {
     pub terminal_thread: bool,
     pub reduce_motion: bool,
     pub wallpaper: Wanted,
+    pub tag_colors: bool,
 }
 
 impl Default for Choice {
@@ -233,6 +239,7 @@ impl Choice {
             },
             terminal_thread: is("terminalThread"),
             reduce_motion: is("reduceMotion"),
+            tag_colors: preferences.get("tagColors").and_then(Value::as_bool).unwrap_or(true),
             wallpaper: Wanted {
                 id: text("wallpaper").to_owned(),
                 version: text("wallpaperVersion").to_owned(),
@@ -242,7 +249,11 @@ impl Choice {
     }
 
     pub fn theme(&self) -> Theme {
-        Theme::over(&self.name, &self.style, self.wallpaper.opacity, None)
+        self.drawn(None)
+    }
+
+    fn drawn(&self, picture: Option<&Light>) -> Theme {
+        Theme { tag_colors: self.tag_colors, ..Theme::over(&self.name, &self.style, self.wallpaper.opacity, picture) }
     }
 
     pub fn still(&self) -> bool {
@@ -293,7 +304,7 @@ impl Look {
 
     fn paint(&mut self) {
         let light = self.wallpaper.shown.as_ref().map(|shown| &shown.light);
-        self.theme = Theme::over(&self.choice.name, &self.choice.style, self.choice.wallpaper.opacity, light);
+        self.theme = self.choice.drawn(light);
     }
 
     /// The picture behind everything. Its place is there without one: what comes after it would start again, scrolled to

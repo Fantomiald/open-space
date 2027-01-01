@@ -21,7 +21,7 @@ fn strings(json: &Value) -> Vec<String> {
     json.as_array().expect("a list").iter().map(|item| string(item).to_owned()).collect()
 }
 
-pub static KEYS: [&str; 5593] = [
+pub static KEYS: [&str; 5595] = [
     "common.stack.resizeColumns",
     "common.stack.resizeRows",
     "common.stack.resizeTitle",
@@ -2596,6 +2596,8 @@ pub static KEYS: [&str; 5593] = [
     "settings.prefs.rows.agentNote.hint",
     "settings.prefs.rows.remoteByDefault.title",
     "settings.prefs.rows.remoteByDefault.hint",
+    "settings.prefs.rows.tagColors.title",
+    "settings.prefs.rows.tagColors.hint",
     "settings.prefs.rows.savedTags.title",
     "settings.prefs.rows.savedTags.hint",
     "settings.prefs.rows.savedTags.name",
@@ -2612,7 +2614,7 @@ pub static KEYS: [&str; 5593] = [
     "settings.prefs.rows.savedTags.color",
     "settings.prefs.rows.savedTags.colorOf",
     "settings.prefs.rows.savedTags.colorNumber",
-    "settings.prefs.rows.savedTags.colorNone",
+    "settings.prefs.rows.savedTags.colorAuto",
     "settings.prefs.rows.savedTags.none",
     "settings.prefs.rows.savedTags.noneText",
     "settings.prefs.rows.tagRules.title",
@@ -8238,6 +8240,8 @@ fn settings(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "settings.prefs.rows.agentNote.hint" => json!(words.settings.prefs.rows.agent_note.hint),
         "settings.prefs.rows.remoteByDefault.title" => json!(words.settings.prefs.rows.remote_by_default.title),
         "settings.prefs.rows.remoteByDefault.hint" => json!(words.settings.prefs.rows.remote_by_default.hint),
+        "settings.prefs.rows.tagColors.title" => json!(words.settings.prefs.rows.tag_colors.title),
+        "settings.prefs.rows.tagColors.hint" => json!(words.settings.prefs.rows.tag_colors.hint),
         "settings.prefs.rows.savedTags.title" => json!(words.settings.prefs.rows.saved_tags.title),
         "settings.prefs.rows.savedTags.hint" => json!(words.settings.prefs.rows.saved_tags.hint),
         "settings.prefs.rows.savedTags.name" => json!(words.settings.prefs.rows.saved_tags.name),
@@ -8254,7 +8258,7 @@ fn settings(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "settings.prefs.rows.savedTags.color" => json!(words.settings.prefs.rows.saved_tags.color),
         "settings.prefs.rows.savedTags.colorOf" => Value::from((words.settings.prefs.rows.saved_tags.color_of)(string(&args[0]))),
         "settings.prefs.rows.savedTags.colorNumber" => Value::from((words.settings.prefs.rows.saved_tags.color_number)(number(&args[0]))),
-        "settings.prefs.rows.savedTags.colorNone" => json!(words.settings.prefs.rows.saved_tags.color_none),
+        "settings.prefs.rows.savedTags.colorAuto" => json!(words.settings.prefs.rows.saved_tags.color_auto),
         "settings.prefs.rows.savedTags.none" => json!(words.settings.prefs.rows.saved_tags.none),
         "settings.prefs.rows.savedTags.noneText" => json!(words.settings.prefs.rows.saved_tags.none_text),
         "settings.prefs.rows.tagRules.title" => json!(words.settings.prefs.rows.tag_rules.title),

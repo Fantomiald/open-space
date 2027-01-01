@@ -28,7 +28,7 @@ import { useDraft } from './useDraft.ts';
 import { useShortcutText } from './useShortcut.ts';
 import { BrandMark, CleanIcon, CloseIcon, KeepIcon, PlusIcon, SearchIcon, SendIcon, SendUpIcon, InboxIcon, TicketIcon } from './Icons.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
-import { tagHue } from '../design/tag-colors.ts';
+import { useTagHues } from './useTagHues.ts';
 import { FolderMenu } from './FolderMenu.tsx';
 import { PlaceMenu } from './PlaceMenu.tsx';
 import { ProviderLogo } from './AgentBadge.tsx';
@@ -461,6 +461,6 @@ function useResumeHeight() {
 
 /** The tags a conversation's session had when it left, as its session showed them. */
 function ResumeTags({ tags }: { tags: readonly string[] }) {
-  const saved = useSessions((s) => s.preferences.savedTags);
-  return tags.map((tag) => <span key={tag} className="cp-tag cp-resume__tag" data-hue={tagHue(tag, saved) ?? 'none'}>{tag}</span>);
+  const hues = useTagHues()(tags);
+  return tags.map((tag, index) => <span key={tag} className="cp-tag cp-resume__tag" data-hue={hues[index]}>{tag}</span>);
 }

@@ -769,6 +769,8 @@ fn the_pipelines_are_filed_in_the_sections_of_the_user() {
     assert_eq!(page.files()["sections"][0]["id"], "home");
     page.click("filed-title-home");
     assert!(!page.there(&two) && page.there(&one), "a section folds");
+    let kept = |key: &str| page.rt.state.state.desk.kept(key).cloned();
+    assert_eq!((kept("pipelinesFolded"), kept("automationsFolded")), (Some(json!(["home"])), None), "on this page only");
     page.click("filed-title-home");
     assert!(page.there(&two));
 }

@@ -14,7 +14,7 @@ use crate::icons;
 use crate::icons::marks::{MarkSize, agent_mark};
 use crate::kit::shown::scrolling_name;
 use crate::screens::decoration::agent_light::agent_light;
-use crate::theme::tags::hue as tag_hue;
+use crate::theme::tags::session_hues;
 use crate::theme::{Theme, sizes};
 
 /// The mark of an agent of a pipeline or of the crew, read from its name, job, role and command: points of light, or the
@@ -140,8 +140,8 @@ fn chip(key: &str) -> El {
     row().key(key.to_owned()).w_fit().h(sizes::HEIGHT_TAG).px(6.0).items_center().radius(sizes::RADIUS_SM)
 }
 
-/// One tag, outlined in the colour chosen for it.
-pub fn tag_chip(key: &str, tag: &str, hue: Option<usize>, theme: &Theme) -> El {
+/// One tag, outlined in its colour.
+pub fn tag_chip(key: &str, tag: &str, hue: usize, theme: &Theme) -> El {
     let (ink, edge) = theme.tag_ink(hue);
     let words = text(tag.to_owned()).font(TextStyle::new(sizes::TEXT_2XS, sizes::MEDIUM)).color(ink).truncate().shrink().min_w(0.0);
     chip(key).border(1.0, edge).child(words)
@@ -158,8 +158,9 @@ fn more_chip(key: &str, count: usize, names: String, theme: &Theme) -> El {
 pub fn tag_chips(key: &str, tags: &[String], short: bool, saved: &[SavedTag], theme: &Theme) -> El {
     let (shown, more) = if short { room_tags(tags) } else { (tags, 0) };
     let mut line = row().key(key.to_owned()).gap(5.0).items_center().role("group").label(tags.join(", "));
+    let hues = session_hues(tags, saved);
     for (at, tag) in shown.iter().enumerate() {
-        line = line.child(tag_chip(&format!("{key}-{at}"), tag, tag_hue(tag, saved), theme));
+        line = line.child(tag_chip(&format!("{key}-{at}"), tag, hues[at], theme));
     }
     if more > 0 {
         line = line.child(more_chip(&format!("{key}-more"), more, tags[shown.len()..].join(", "), theme));

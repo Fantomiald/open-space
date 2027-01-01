@@ -32,6 +32,7 @@ Sur un ordinateur, Snowkite est une app native, écrite en Rust. Un téléphone 
 - **Un navigateur par session**, piloté par Playwright et affiché en direct. Un clic dedans débloque l'agent coincé sur une connexion.
 - **Rangées toutes seules.** Des règles posent les tags et les sections selon le dépôt, le titre, la branche ou l'état de la pull request.
 - **Pendant ton absence.** Après deux heures sans toi, Snowkite s'ouvre sur ce qui t'attend, ce qui a raté et ce qui est fini.
+- **Dans l'encoche de ton Mac.** Elle montre qui travaille, qui a fini et qui t'attend. Autorise, réponds ou lance une session depuis là. Sans encoche, sous Windows et Linux aussi, c'est une petite pastille.
 - Cmd+K cherche partout.
 
 ![Une demande d'autorisation dans le fil: la commande, la raison donnée par l'agent, et Autoriser, Refuser, Toujours dans cette session](docs/images/thread.png)
@@ -43,6 +44,7 @@ Un chef et son équipe d'agents sur une même tâche, par exemple un dev, un rel
 - Chaque agent démarre quand les précédents donnent leur OK, après un go manuel, ou quand une pull request est ouverte, verte ou mergée.
 - Un KO renvoie le travail au bon agent avec une note, ou arrête le pipeline et prévient.
 - Une étape peut être un script, comme tes tests ou un push: Snowkite le lance lui-même, sans agent ni tokens. S'il échoue, sa sortie part à l'agent relié.
+- Un agent peut en recruter d'autres en cours de route, si tu l'y autorises: il découpe le travail et choisit combien il en prend, et la suite les attend tous.
 - Chaque agent d'un pipeline peut tourner sur un modèle ou un agent de code différent.
 - Les agents échangent dans une conversation de groupe et se taguent. Questions et comptes rendus arrivent au même endroit.
 
@@ -52,9 +54,11 @@ Un chef et son équipe d'agents sur une même tâche, par exemple un dev, un rel
 
 Aucun agent n'est obligatoire: un seul prêt suffit, et Réglages > Comptes règle celui par défaut. Claude Code passe par son propre CLI, avec tes skills, tes plugins et ton `CLAUDE.md`. Les autres passent par l'[Agent Client Protocol](https://agentclientprotocol.com) (ACP). L'agent se choisit dans le lanceur, dans le menu de réglage d'une session, sur un déclencheur ou sur une étape de pipeline, et se change en cours de session: le suivant reçoit ce qui s'est dit avant lui.
 
-Réflexions, plans, diffs, commandes et autorisations s'affichent de la même façon pour tous. Ce que seul Claude Code a (effort, Remote Control, plusieurs comptes, `/btw`…) est caché pour les autres.
+Réflexions, plans, diffs, commandes et autorisations s'affichent de la même façon pour tous. Tous peuvent revenir à un message précédent ou être copiés, et Codex, Gemini, Kimi, Grok et Copilot peuvent avoir plusieurs comptes. Ce que seul Claude Code a (effort, Remote Control, `/btw`…) est caché pour les autres.
 
 **Qui prend le relais à la limite**: tu mets tes comptes Claude, tes agents et tes clés API dans un seul ordre, par exemple Claude, puis Codex, puis ton deuxième Claude. Quand l'un atteint sa limite, Snowkite demande avant de déplacer ses sessions, ou le fait tout seul si tu le choisis, et elles peuvent revenir à la remise à zéro. Une clé API, payée à l'usage, ne prend le relais que si tu l'allumes.
+
+**Mémoire partagée**: Claude, Codex et Gemini suivent les mêmes règles et gardent les mêmes notes sur un projet. Elle s'allume dans Réglages > Mémoire, où chaque note se lit, se corrige et s'efface.
 
 **Confier une tâche à un autre agent**: « fais relire par Codex », et la session passe le travail ou une relecture à l'autre agent, sur l'abonnement de cet agent, puis lit son compte rendu.
 
@@ -73,7 +77,7 @@ Réflexions, plans, diffs, commandes et autorisations s'affichent de la même fa
 
 Des mots `NOM=valeur` au début sont des variables d'environnement pour cette commande. Rien n'est développé et aucun shell ne tourne: un tube ou un `;` est refusé. Un agent a besoin de sa propre clé (`OPENAI_API_KEY`, `GEMINI_API_KEY`…), et Snowkite ne passe pas par défaut les variables de ton shell: liste leurs noms dans `OFFICE_ENV_PASSTHROUGH` (voir [Bon à savoir](#bon-à-savoir)).
 
-**Fenêtres d'usage**: à côté de celles de Claude, le compteur d'usage montre les fenêtres propres d'un agent (Codex: 5 heures et la semaine) quand il les donne, avec les mêmes anneaux et le même détail, et la jauge de contexte d'une session sur cet agent les liste. Celles de Codex viennent de ses fichiers de session et du `quota/status` d'ACP ; Gemini, Kimi et OpenCode n'en donnent aucune, donc rien n'est affiché pour eux.
+**Fenêtres d'usage**: à côté de celles de Claude, le compteur d'usage montre les fenêtres propres d'un agent (Codex: 5 heures et la semaine) quand il les donne, avec les mêmes anneaux et le même détail, et la jauge de contexte d'une session sur cet agent les liste. Celles de Codex viennent de ses fichiers de session et du `quota/status` d'ACP ; Celles de Gemini et de Grok s'affichent aussi. Kimi et OpenCode n'en donnent aucune, donc rien n'est affiché pour eux.
 
 **Usage des autres agents**: Réglages > Usage et coûts montre les chiffres de Claude Code, lus dans son propre historique sur cet ordinateur (y compris ce qui a tourné hors de Snowkite). Un second bloc, « Les autres agents », ne couvre que les sessions lancées dans Snowkite sur Codex, OpenCode et les autres, d'après les jetons que chacun annonce. Le coût est celui qu'il donne, ou une estimation au prix public (plus de 300 modèles ont leur prix), et le plafond en dollars d'un déclencheur s'y applique aussi. Un tiret veut dire que l'agent ne dit rien ou que le prix est inconnu. Snowkite le garde dans son propre petit fichier pendant 90 jours ; un Codex ou un OpenCode lancé dans un terminal n'y est pas.
 
@@ -101,6 +105,7 @@ Une demande comme « un mod qui montre mes avis App Store avec une réponse prê
 Chaque session reçoit le serveur MCP `open-space`, qui lui donne la main sur Snowkite lui-même.
 
 - **Des agents qui organisent leur propre travail.** Une session lance d'autres sessions, crée et déclenche des automates, code des mods, compose des dashboards et range le tout dans une section.
+- **Une apparence à la demande.** Décris un thème et la session l'applique. Elle peut aussi changer ton fond d'écran et la bannière.
 - **Un accès externe**, sur option: une adresse à ajouter avec `claude mcp add` pour suivre les sessions depuis un autre outil, leur écrire ou répondre à leurs questions.
 - **Des limites fixes.** Aucun de ces outils n'atteint les clés, les dossiers autorisés ni les réglages de sécurité, et chaque appel passe par les permissions de la session. Une commande de terminal que tu autorises tourne avec les droits de ton compte.
 

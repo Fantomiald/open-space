@@ -308,8 +308,14 @@ fn automations(board: &Board, room: Room) -> El {
         let held = held(ids);
         folding(board, groups(board, &held), line)
     };
-    let how =
-        Groups { name: t().automata.title, role: "list", cards: None, end: &|ids| said_of(board, &held(ids)), loose: if folds(board, many, &shown) { Some(&loose) } else { None } };
+    let how = Groups {
+        page: filed::Page::Automations,
+        name: t().automata.title,
+        role: "list",
+        cards: None,
+        end: &|ids| said_of(board, &held(ids)),
+        loose: if folds(board, many, &shown) { Some(&loose) } else { None },
+    };
     let ids: Vec<&str> = shown.iter().map(|trigger| trigger.id.as_str()).collect();
     let list = frames::block(theme).key("auto-rows").children(filed::groups(app, &ids, &line, &how));
     let list = filed::area(app, "auto-rows", list, t().automata.title);

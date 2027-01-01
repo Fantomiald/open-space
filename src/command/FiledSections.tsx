@@ -19,8 +19,8 @@ interface Carried { kind: 'item' | 'section'; id: string }
 const NO_IMAGE = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 type Items = readonly { id: string }[];
 
-/** The sections of the Pipelines and Automations pages, with `items`, what the page shows. */
-export function useFiling<T extends { id: string; name: string }>(items: readonly T[]) {
+/** The sections of the Pipelines and Automations pages, with `items`, what the page shows. Each `page` keeps which are folded there. */
+export function useFiling<T extends { id: string; name: string }>(page: 'automations' | 'pipelines' | 'agents', items: readonly T[]) {
   const sections = useSessions((s) => s.preferences.automationSections ?? NO_SECTIONS);
   const teams: Items = useSessions((s) => s.teams.teams), triggers: Items = useSessions((s) => s.triggers.triggers), agents: Items = useSessions((s) => s.agents);
   const edits = useCanSet('automationSections');
@@ -45,7 +45,7 @@ export function useFiling<T extends { id: string; name: string }>(items: readonl
       { id: 'new', label: t.session.list.newSection, icon: <PlusIcon />, apart: true, run: () => addNew(id) },
     ],
   }, ...(placeOf(id) === null ? [] : [{ label: t.automata.sections.takeOut, icon: <CloseIcon />, run: () => file(id, null) }])] : []);
-  return { sections, groups, apart, edits, naming, setNaming, save, file, addNew, placeOf, menuOf };
+  return { foldedKey: `${page}Folded`, sections, groups, apart, edits, naming, setNaming, save, file, addNew, placeOf, menuOf };
 }
 
 /** The menu of the list itself, where there is no row: what its element takes, and the menu when it is open. */
@@ -95,8 +95,8 @@ function Held({ name, children }: { name: string; children: ReactNode }) {
 export function FiledSections<T extends { id: string; name: string }>({ filing, name, role, face, end, loose, children }: {
   filing: Filing<T>; name: string; role: 'list' | 'group'; /** its picture, in what follows the pointer */ face: (item: T) => ReactNode; end?: (items: T[]) => ReactNode; loose?: (items: T[], row: (item: T) => ReactNode) => ReactNode; children: (item: T) => ReactNode;
 }) {
-  const { sections, groups, apart, edits, naming, setNaming, save, file, placeOf } = filing;
-  const [folded, setFolded] = useState(() => readPreference<string[]>('automationsFolded', []));
+  const { foldedKey, sections, groups, apart, edits, naming, setNaming, save, file, placeOf } = filing;
+  const [folded, setFolded] = useState(() => readPreference<string[]>(foldedKey, []));
   const [carried, setCarried] = useState<Carried | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const { menu, close, triggers } = useContextMenu<string>();
@@ -107,7 +107,7 @@ export function FiledSections<T extends { id: string; name: string }>({ filing, 
   const held = carried && (carried.kind === 'item' ? groups.flatMap((each) => each.items).find((item) => item.id === carried.id) : sections.sections.find((section) => section.id === carried.id));
   const fold = (id: string) => {
     const next = folded.includes(id) ? folded.filter((each) => each !== id) : [...folded, id];
-    writePreference('automationsFolded', next);
+    writePreference(foldedKey, next);
     setFolded(next);
   };
   const endCarry = () => { setCarried(null); setOver(null); };

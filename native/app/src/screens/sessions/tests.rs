@@ -537,41 +537,47 @@ fn a_session_whose_machine_is_away_says_so() {
     let served = Served::new(there.clone(), studio("online"));
     assert!(!served.there("a-offline"));
     let served = Served::new(there, studio("offline"));
-    assert!(served.window.rt.presented("a-offline").is_some() && served.tree().contains(t().session.machine.offline));
+    assert!(served.window.rt.presented("a-offline").is_some() && served.tree().contains(&format!("Studio of the long corridor, {}", t().session.machine.offline)));
+    assert!(!served.there("a-machine"), "its line names it");
 }
 
-/// gives way before the title does
+/// its name is on hover, and the title takes the room
 #[test]
-fn the_machine_gives_way_before_the_title_and_a_long_title_pushes_nothing_out() {
+fn a_machine_is_an_icon_and_a_long_title_pushes_nothing_out() {
     let long = "A very long title that no list is wide enough for, however far its edge is dragged to the right of the window";
-    let more = |title: &str| json!({ "title": title, "machine": "m", "tags": ["one", "two", "three", "four", "five"] });
-    let mut served = Served::new(vec![session("a", 300, more("Checkout page")), session("b", 200, more(long))], studio("online"));
-    served.wide(480.0);
-    assert!((served.rect("a-machine")[2] - 80.0).abs() < 1.0, "no wider than 80 points: {:?}", served.rect("a-machine"));
-    let whole = served.rect("a-title")[2];
-    served.wide(260.0);
-    let (title, machine) = (served.rect("a-title")[2], served.rect("a-machine")[2]);
-    assert!(80.0 - machine > whole - title, "the machine gives way first: {machine}, {title} of {whole}");
+    let more = json!({ "title": long, "machine": "m", "tags": ["one", "two", "three", "four", "five"] });
+    let mut served = Served::new(vec![session("b", 200, more)], studio("online"));
     for width in [220.0, 480.0] {
         served.wide(width);
         let [row, _, wide, _] = served.rect("b");
         let ([title, _, title_wide, _], [machine, _, machine_wide, _], [tags, _, tags_wide, _]) = (served.rect("b-title"), served.rect("b-machine"), served.rect("b-tags"));
-        assert!(title_wide > 20.0 && title + title_wide <= machine && machine_wide >= 15.9 && machine + machine_wide <= row + wide - 16.0, "at {width}");
+        assert!(
+            title_wide > 20.0 && title + title_wide <= machine && (machine_wide - crate::theme::sizes::ICON_XS).abs() < 1.0 && machine + machine_wide <= row + wide - 16.0,
+            "at {width}"
+        );
         assert!(tags + tags_wide <= row + wide - 16.0, "at {width}: the tags stay in the row");
     }
 }
 
-/// gives way long before the title does, down to the start of its name
 #[test]
-fn the_machine_of_a_sleeping_session_gives_way_long_before_its_title() {
+fn the_machine_of_a_sleeping_session_is_an_icon_too() {
     let mut served = Served::new(vec![session("a", 300, json!({ "resting": true, "machine": "m", "title": "Checkout page of the shop" }))], studio("online"));
     served.window.rt.click("list-rest");
-    served.wide(480.0);
-    let whole = served.rect("a-title")[2];
-    served.wide(320.0);
-    assert!((served.rect("a-title")[2] - whole).abs() < 1.5 && served.rect("a-machine")[2] < 110.0);
-    served.wide(220.0);
-    assert!((served.rect("a-machine")[2] - 56.0).abs() < 1.0 && served.rect("a-title")[2] < whole, "{:?}", served.rect("a-machine"));
+    for width in [220.0, 480.0] {
+        served.wide(width);
+        assert!((served.rect("a-machine")[2] - crate::theme::sizes::ICON_XS).abs() < 1.0, "{:?}", served.rect("a-machine"));
+    }
+}
+
+#[test]
+fn the_agents_of_a_session_come_right_under_its_name_when_nothing_else_does() {
+    let more = |tags: Value| json!({ "state": "work", "tags": tags, "subagents": [{ "id": "s", "name": "Explore", "type": "x" }] });
+    let mut served = Served::new(vec![session("a", 300, more(json!([]))), session("b", 200, more(json!(["one"])))], json!({}));
+    served.window.rt.update(|app, tx| app.act(tx, |desk| desk.keep("listAgents", true.into())));
+    served.settle();
+    let under = |key: &str, above: &str| served.rect(&format!("{key}-agents"))[1] - (served.rect(above)[1] + served.rect(above)[3]);
+    assert!((0.0..=5.0).contains(&under("a", "a-title")), "{}", under("a", "a-title"));
+    assert!((0.0..=5.0).contains(&under("b", "b-tags")), "{}", under("b", "b-tags"));
 }
 
 #[test]

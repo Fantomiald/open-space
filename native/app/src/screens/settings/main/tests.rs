@@ -44,7 +44,7 @@ fn preferences() -> Value {
         "maxLive": 12, "model": "opus", "effort": "", "permissionMode": "auto", "remoteByDefault": false, "agentNote": "", "absenceRecap": false, "pipelineNews": false,
         "isolate": "busy", "accountsBrowser": "shared", "keptSites": [], "autoPip": false, "agentCursor": false,
         "cacheTimer": true, "cacheTtl": "auto", "cacheLead": 0, "cacheCostLimit": 0.5, "cacheCostStyle": "usd",
-        "tagRules": { "rules": [] }, "savedTags": [{ "name": "bug", "hint": "" }], "autoTag": true, "autoTagFallback": "suggest", "autoTagRule": "", "sectionsByTag": false,
+        "tagRules": { "rules": [] }, "savedTags": [{ "name": "bug", "hint": "" }], "autoTag": true, "autoTagFallback": "suggest", "autoTagRule": "", "sectionsByTag": false, "tagColors": false,
         "claude": {}, "promptSuggestions": false, "idleCompact": 0,
         "roots": ["/Users/me/code", "/Users/me/work"], "defaultFolder": "/Users/me/code", "journalFolder": "/Users/me/Journal", "automataFolder": "",
         "automataPaused": false, "runPermissionMinutes": 0, "hooksAddress": "", "tailscaleTrust": false,

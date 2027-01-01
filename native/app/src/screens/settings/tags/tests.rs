@@ -14,7 +14,7 @@ use snowkite_core::words::{self, t};
 
 use crate::screens::sessions::Sessions;
 use crate::screens::settings::main::{Settings, look};
-use crate::theme::sizes;
+use crate::theme::{sizes, tags};
 use crate::{Place, Snowkite};
 
 fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
@@ -183,7 +183,7 @@ impl Desk {
         let all = self.rt.elements();
         let within: Vec<_> = all.iter().filter(|one| one.key.as_deref() == Some(key) && !one.exiting).map(|one| one.path.clone()).collect();
         let drawn = all.iter().filter(|one| within.iter().any(|path| one.path.starts_with(path.as_str())));
-        drawn.filter_map(|one| (0..12).find(|hue| one.fill == theme.tag_swatch(*hue) || one.text_color == Some(theme.tag_ink(Some(*hue)).0))).collect()
+        drawn.filter_map(|one| (0..12).find(|hue| one.fill == theme.tag_swatch(*hue) || one.text_color == Some(theme.tag_ink(*hue).0))).collect()
     }
 
     /// The names of the choices of the menu that are ticked.
@@ -502,22 +502,23 @@ fn the_settings_show_the_rules_and_the_tags_each_under_its_own_title() {
 }
 
 #[test]
-fn a_colour_chosen_is_sent_and_taken_back() {
+fn a_colour_chosen_is_sent_and_automatic_gives_back_the_one_of_the_name() {
     let mut desk = Desk::new(json!({ "rules": [] }), json!([{ "name": "Acme", "hint": "Work" }, { "name": "Zeta", "hint": "" }]));
-    let other = 3;
-    assert!(desk.hues("tag-hue-0").is_empty(), "grey until one is chosen");
+    let own = tags::name_hue("Acme");
+    let other = (own + 3) % 12;
+    assert_eq!(desk.hues("tag-hue-0"), [own]);
     assert!(desk.says("Color of Acme"));
     desk.click("tag-hue-0");
-    assert_eq!(desk.ticked(), ["No color"]);
+    assert_eq!(desk.ticked(), [format!("Color {}", own + 1), "Automatic".to_owned()]);
     desk.click(&format!("tag-hue-0-{other}"));
-    assert!(!desk.shows("tag-hue-0-none"), "picking closes it");
+    assert!(!desk.shows("tag-hue-0-auto"), "picking closes it");
     assert_eq!(desk.saved(), json!({ "savedTags": [{ "name": "Acme", "hint": "Work", "hue": other }, { "name": "Zeta", "hint": "" }] }));
-    assert_eq!((desk.hues("tag-hue-0"), desk.hues("tag-hue-1")), (vec![other], vec![]));
+    assert_eq!((desk.hues("tag-hue-0"), desk.hues("tag-hue-1")), (vec![other], vec![tags::name_hue("Zeta")]));
     desk.click("tag-hue-0");
     assert_eq!(desk.ticked(), [format!("Color {}", other + 1)]);
-    desk.click("tag-hue-0-none");
+    desk.click("tag-hue-0-auto");
     assert_eq!(desk.saved(), json!({ "savedTags": [{ "name": "Acme", "hint": "Work" }, { "name": "Zeta", "hint": "" }] }));
-    assert!(desk.hues("tag-hue-0").is_empty());
+    assert_eq!(desk.hues("tag-hue-0"), [own]);
 }
 
 #[test]
@@ -526,13 +527,13 @@ fn the_menu_of_the_colours_works_from_the_keyboard_which_goes_back_to_the_dot() 
     desk.act(|_, tx| tx.focus("tag-hue-0", true));
     desk.key(Key::Enter);
     assert_eq!(desk.focused(), "tag-hue-0-1", "on the one it has");
-    for (key, there) in [(Key::Right, "2"), (Key::Down, "8"), (Key::Left, "7"), (Key::Up, "1"), (Key::Down, "7"), (Key::Down, "none"), (Key::Up, "")] {
+    for (key, there) in [(Key::Right, "2"), (Key::Down, "8"), (Key::Left, "7"), (Key::Up, "1"), (Key::Down, "7"), (Key::Down, "auto"), (Key::Up, "")] {
         desk.key(key);
         let focused = desk.focused();
-        assert!(if there.is_empty() { focused != "tag-hue-0-none" } else { focused == format!("tag-hue-0-{there}") }, "{there}: {focused}");
+        assert!(if there.is_empty() { focused != "tag-hue-0-auto" } else { focused == format!("tag-hue-0-{there}") }, "{there}: {focused}");
     }
     desk.key(Key::Escape);
-    assert!(!desk.shows("tag-hue-0-none") && desk.shows("tag-hue-0"), "the settings stay open");
+    assert!(!desk.shows("tag-hue-0-auto") && desk.shows("tag-hue-0"), "the settings stay open");
     assert_eq!(desk.focused(), "tag-hue-0");
     assert!(desk.asked().is_empty());
     desk.key(Key::Enter);
@@ -546,7 +547,7 @@ fn the_menu_of_the_colours_works_from_the_keyboard_which_goes_back_to_the_dot() 
     desk.rt.pointer_down(900.0, 1500.0);
     desk.rt.pointer_up(900.0, 1500.0);
     desk.frame();
-    assert!(!desk.shows("tag-hue-0-none") && desk.asked().is_empty());
+    assert!(!desk.shows("tag-hue-0-auto") && desk.asked().is_empty());
 }
 
 #[test]
@@ -579,7 +580,7 @@ fn the_tag_wears_its_colour_in_the_rules_the_editor_the_list_and_the_header() {
         };
         crate::frame(page, app, cx)
     };
-    let hue = 5;
+    let hue = (tags::name_hue("Acme") + 5) % 12;
     let mut desk = Desk::drawn(all, settings(two_rules(), json!([{ "name": "Acme", "hint": "" }])), (1400.0, 2400.0));
     desk.click("rule-one-edit");
     desk.click("tag-hue-0");
@@ -598,7 +599,7 @@ fn a_menu_left_open_never_colours_another_tag_nor_undoes_what_changed_elsewhere(
     let mut desk = Desk::new(json!({ "rules": [] }), json!([{ "name": "Acme", "hint": "" }]));
     desk.click("tag-hue-0");
     desk.told(json!({ "rules": [] }), json!([{ "name": "Other", "hint": "" }, { "name": "Acme", "hint": "" }]));
-    assert!(!desk.shows("tag-hue-0-none"), "it was the menu of another tag");
+    assert!(!desk.shows("tag-hue-0-auto"), "it was the menu of another tag");
     desk.click("tag-hue-1");
     desk.click("tag-hue-1-3");
     assert_eq!(desk.saved(), json!({ "savedTags": [{ "name": "Other", "hint": "" }, { "name": "Acme", "hint": "", "hue": 3 }] }));

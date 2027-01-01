@@ -1,9 +1,11 @@
 //! The agents at hand above the other apps: in the notch of a Mac, or a pill at the top of the screen where there is
 //! none. It answers what is short; the rest opens Snowkite.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
+use rune::live::Live;
 use rune::{ColorScheme, Display, Key, KeyEvent, SharedWindowSpec, TextEdit, Tx, WindowHandle};
 use snowkite_core::protocol::{ClientMessage, NotchOpens, NotchSize, PermissionDecision};
 use snowkite_core::rules::app_preferences::AppPreferences;
@@ -11,16 +13,19 @@ use snowkite_core::rules::js;
 use snowkite_core::state::list::status::Status;
 use snowkite_core::state::{Change, store};
 
+use crate::desktop::turning::{Circle, Turning};
 use crate::desktop::{background, notify};
 use crate::screens::new_session;
 use crate::theme::Theme;
 use crate::{MAIN, Place, Snowkite};
 
+mod glide;
 mod lines;
 #[cfg(test)]
 mod tests;
 mod view;
 
+use glide::Glide;
 use lines::{Line, counts, every_line, lines};
 
 pub const KEY: &str = "notch";
@@ -39,6 +44,9 @@ const LEFT: Duration = Duration::from_millis(450);
 const FOLDS: Duration = Duration::from_millis(560);
 /// What is drawn is on the screen by then: a window emptied, or one that has its size.
 const DRAWN: Duration = Duration::from_millis(if cfg!(test) { 0 } else { 50 });
+/// How long it takes to open, and to close, in seconds.
+const OPENS: f32 = 0.42;
+const CLOSES: f32 = 0.36;
 /// The height it opens with, before what it shows is measured.
 const TALL: f32 = 440.0;
 
@@ -158,6 +166,28 @@ impl Spot {
     }
 }
 
+/// How wide and tall what is drawn is, and how far its left edge is from where the widest one starts.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Shape {
+    width: f32,
+    height: f32,
+    inward: f32,
+}
+
+/// The shape as it moves. Its own, stepped at each frame: one the engine moves stays half way when the pointer moves in
+/// the frame it starts.
+struct Moves {
+    opened: Glide,
+    height: Glide,
+    drawn: [Live<f32>; 3],
+}
+
+impl Default for Moves {
+    fn default() -> Self {
+        Self { opened: Glide::default(), height: Glide::default(), drawn: [0.0; 3].map(Live::new) }
+    }
+}
+
 #[derive(Default)]
 pub struct Notch {
     window: Option<WindowHandle>,
@@ -187,6 +217,12 @@ pub struct Notch {
     shrinks_at: Option<Instant>,
     /// it draws something: not once closed, the one behind is seen through it
     drawn: bool,
+    moves: Moves,
+    /// where the mark of those at work is in the one behind
+    under_way: Option<[f32; 2]>,
+    turning: Turning,
+    /// the system or the settings want no motion
+    still: Cell<bool>,
     /// when it draws, or no longer does
     turns_at: Option<Instant>,
     /// the requests there were already; none before the server spoke
@@ -222,10 +258,50 @@ impl Notch {
         self.focused && self.typed.get(of).is_some_and(|edit| !js::trim(&edit.text).is_empty())
     }
 
+    /// How wide the panel is: no narrower than the closed one it covers, which goes further on the left.
+    fn open_width(&self, spot: Spot) -> f32 {
+        spot.notch.map_or(self.scale.open, |(notch, _)| self.scale.open.max(notch + 2.0 * self.ear))
+    }
+
+    /// Its top line, open.
+    fn head(&self, spot: Spot) -> f32 {
+        spot.size(self.ear, self.scale).1.max(32.0)
+    }
+
     /// The window around what is open.
     fn around(&self, spot: Spot) -> (f32, f32) {
         let height = if self.drawn { self.height } else { self.height.max(TALL) };
-        (self.scale.open + 2.0 * SHADE, spot.notch.map_or(self.scale.pill, |(_, height)| height).max(32.0) + height + SHADE)
+        (self.open_width(spot) + 2.0 * SHADE, self.head(spot) + height + SHADE)
+    }
+
+    /// `opened`: from 0, closed, to 1.
+    fn shape(&self, spot: Spot, opened: f32, height: f32) -> Shape {
+        let (closed, _) = spot.size(self.ear, self.scale);
+        let open = self.open_width(spot);
+        // closed, it ends where the notch does
+        let half = spot.notch.map_or(closed / 2.0, |(notch, _)| closed - notch / 2.0);
+        Shape { width: closed + (open - closed) * opened, height, inward: (open / 2.0 - half) * (1.0 - opened) }
+    }
+
+    /// Takes what is drawn nearer to what it has to be. True while it moves.
+    fn glide(&mut self, clock: f64) -> bool {
+        let Some(spot) = self.spot else { return false };
+        let shown = self.is_open() && self.drawn;
+        let (opened, height) = if shown { (1.0, self.head(spot) + self.height) } else { (0.0, spot.size(self.ear, self.scale).1) };
+        let pace = if shown { OPENS } else { CLOSES };
+        // an empty one has nowhere to come from
+        if self.still.get() || !self.drawn {
+            self.moves.opened.land(opened);
+            self.moves.height.land(height);
+        } else {
+            self.moves.opened.step(opened, pace, 0.001, clock);
+            self.moves.height.step(height, pace, 0.1, clock);
+        }
+        let shape = self.shape(spot, self.moves.opened.at, self.moves.height.at);
+        for (live, value) in self.moves.drawn.iter().zip([shape.width, shape.height, shape.inward]) {
+            live.set(value);
+        }
+        self.moves.opened.moves() || self.moves.height.moves()
     }
 
     fn closed(&self, spot: Spot, ear: f32) -> (f32, f32) {
@@ -396,7 +472,7 @@ fn dressed(mut spec: SharedWindowSpec<Snowkite>) -> SharedWindowSpec<Snowkite> {
     spec
 }
 
-fn poll(app: &mut Snowkite, _: f64, tx: &mut Tx) -> bool {
+fn poll(app: &mut Snowkite, clock: f64, tx: &mut Tx) -> bool {
     let now = Instant::now();
     let mut changed = false;
     if app.notch.spot.is_none() {
@@ -418,7 +494,8 @@ fn poll(app: &mut Snowkite, _: f64, tx: &mut Tx) -> bool {
     let scale = app.state.store.preferences().map_or_else(Scale::default, |preferences| Scale::of(&AppPreferences::of(preferences).notch_size));
     changed |= scale != app.notch.scale;
     app.notch.scale = scale;
-    let ear = ear(app);
+    // the numbers may change while it is open, or on its way back: its sides stay
+    let ear = if app.notch.drawn { app.notch.ear } else { ear(app) };
     changed |= ear != app.notch.ear;
     app.notch.ear = ear;
     let held = app.notch.held.len();
@@ -436,6 +513,14 @@ fn poll(app: &mut Snowkite, _: f64, tx: &mut Tx) -> bool {
         }
     }
     changed |= app.notch.fit(now);
+    let works = app.connected && !app.notch.still.get() && counts(&lines(app)).iter().any(|(status, ..)| *status == Status::Working);
+    let circle = app.notch.under_way.filter(|_| works).map(|at| Circle { at, size: MARK, color: app.notch.theme.colors.working });
+    if !app.notch.turning.show(circle, LEVEL - 1) {
+        tx.wake_after(DRAWN);
+    }
+    if app.notch.glide(clock) {
+        tx.wake_after(Duration::ZERO);
+    }
     let due = app.notch.held.values().copied().chain(app.notch.folds_at).chain(app.notch.shrinks_at).chain(app.notch.turns_at).min();
     if let Some(due) = due {
         tx.wake_after(due.saturating_duration_since(now) + Duration::from_millis(1));

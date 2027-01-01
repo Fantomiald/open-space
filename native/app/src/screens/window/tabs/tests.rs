@@ -17,6 +17,8 @@ struct Desk {
     sent: Receiver<String>,
 }
 
+use super::LIST;
+
 const WIDE: f32 = 1720.0;
 
 fn session(at: usize) -> Value {
@@ -407,6 +409,17 @@ fn a_new_session_is_asked_for_in_a_tab_of_its_own() {
     desk.press(&tab("s1"));
     assert!(!desk.there("launcher"));
     assert_eq!(desk.opened(), Some("s1"));
+}
+
+#[test]
+fn a_long_name_is_cut_in_the_menu_of_the_closed_tabs() {
+    let mut desk = Desk::open(WIDE, &["s1", "s2"]);
+    desk.hears(json!({ "t": "session", "session": with(session(2), json!({ "title": "A very long title that no menu is wide enough for, whatever it says" })) }));
+    desk.press("open-tab-s2-close");
+    desk.press("closed-tabs-s1-trigger");
+    let end = |key: &str| desk.rect(key)[0] + desk.rect(key)[2];
+    assert!(end("closed-s2-item-words") < end("closed-s2") - 40.0, "its folder is at its right: {:?} in {:?}", desk.rect("closed-s2-item-words"), desk.rect("closed-s2"));
+    assert!(desk.rect("closed-s2")[2] <= LIST);
 }
 
 #[test]

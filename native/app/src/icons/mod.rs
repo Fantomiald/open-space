@@ -251,7 +251,7 @@ pub fn run() -> El {
 }
 
 /// The loading circle at rest, for what is always in sight.
-pub fn under_way() -> El {
+fn under_way() -> El {
     drawn(shape!("loader-circle"))
 }
 

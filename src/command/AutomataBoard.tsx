@@ -78,7 +78,7 @@ export function AutomataPage() {
   const sorted = useMemo(() => sortTriggers(all, order, now), [all, order, now]);
   const asked = query.trim() !== '' || filter !== 'all';
   const rows = useMemo(() => sorted.filter((trigger) => matchesFilter(filter, trigger, tones.get(trigger.id)) && saysQuery(trigger, teams, query)), [sorted, filter, tones, teams, query]);
-  const filing = useFiling(rows);
+  const filing = useFiling('automations', rows);
   const sectioned = filing.groups.some((each) => each.section), folds = many && !sectioned;
   const orders: readonly BoardOrder[] = folds ? ORDERS : ORDERS.filter((each) => each !== 'folder'), by = orders.includes(order) ? order : 'next';
   const sectionMenu = useSectionMenu(filing, t.automata.title);

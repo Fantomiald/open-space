@@ -25,7 +25,7 @@ use crate::screens::branches;
 use crate::screens::menus::context_menu;
 use crate::screens::rail::saved_tags;
 use crate::screens::sessions::naming::Named;
-use crate::screens::shared::marks::{cache_dot, can_set, machine_badge, machine_offline, machine_text, pull_request_brief, session_title, status_tile, suggested_chip, tag_chips};
+use crate::screens::shared::marks::{cache_dot, can_set, machine_mark, machine_offline, machine_text, pull_request_brief, session_title, status_tile, suggested_chip, tag_chips};
 use crate::screens::window::session::last_there;
 use crate::theme::{Theme, sizes};
 
@@ -368,11 +368,11 @@ fn alive(area: El, key: &str, id: &str, press: impl Fn(&mut Snowkite, bool, &mut
     })
 }
 
-/// Its state, then its lines at its right: what it asks goes on below its state.
-fn item(mark: El, asks: bool, lines: impl IntoIterator<Item = El>) -> El {
+/// Its state, then its lines at its right: what it asks, or its agents, go on below its state.
+fn item(mark: El, goes_on: bool, lines: impl IntoIterator<Item = El>) -> El {
     let body = col().grow(1.0).min_w(0.0).gap(4.0).children(lines);
     let item = row().w_full().min_h(50.0).px(8.0).py(4.0).gap(10.0).child(mark).child(body);
-    if asks { item.items_start() } else { item.items_center() }
+    if goes_on { item.items_start() } else { item.items_center() }
 }
 
 fn first_line(name: El, marks: impl IntoIterator<Item = El>, time: Option<El>, after: Option<El>) -> El {
@@ -445,8 +445,7 @@ fn session_row(app: &Snowkite, line: &Line, session: &Session, pinned: bool, fit
     let title = fitted.and_then(|fitted| fitted.title.clone());
     let title = title.unwrap_or_else(|| plain(format!("{key}-title"), name, NAME, c.text_secondary));
     let mut marks: Vec<El> = pin(pinned, theme).into_iter().collect();
-    // it gives way before the title
-    marks.extend(machine_badge(&format!("{key}-machine"), session, store, false, theme, away(app)).map(|badge| badge.min_w(16.0).max_w(80.0).shrink_by(4.0).clip_x()));
+    marks.extend(machine_mark(&format!("{key}-machine"), session, store, theme, away(app)).filter(|_| !gone));
     let agents = &session.subagents;
     let links = session.pull_requests.as_deref().unwrap_or_default();
     if !agents_shown(app) && !agents.is_empty() {
@@ -476,8 +475,12 @@ fn session_row(app: &Snowkite, line: &Line, session: &Session, pinned: bool, fit
     let first = first_line(title, marks, (!hides(app, "time")).then(|| time(since.clone(), status, theme)), cache);
     let mark = status_tile(&format!("{key}-pin"), status, state, theme);
     let buttons = (!answers.is_empty()).then(|| answers::drawn(app, key, &answers, |button, part| ringed_part(button, app, key, part)));
-    let item = item(if gone { mark.opacity(0.5) } else { mark }, line_said.tone == LineTone::Asks, [Some(first), second, buttons].into_iter().flatten());
-    let below = (agents_shown(app) && !agents.is_empty()).then(|| agents_drawn(app, line, session, answers.len() + 1));
+    let helpers = (agents_shown(app) && !agents.is_empty()).then(|| agents_drawn(app, line, session, answers.len() + 1));
+    // with nothing under the name, they take that place
+    let (beside, below) = if second.is_none() { (helpers, None) } else { (None, helpers.map(|helpers| helpers.pl(BESIDE).pr(8.0).pb(6.0).mt(-3.0))) };
+    let mark = if beside.is_some() { mark.mt(3.0) } else { mark };
+    let goes_on = line_said.tone == LineTone::Asks || beside.is_some();
+    let item = item(if gone { mark.opacity(0.5) } else { mark }, goes_on, [Some(first), second, buttons, beside].into_iter().flatten());
     let card = ringed(ground(col().w_full().radius(sizes::RADIUS_MD).child(item).children(below), app, key, active(app, &session.id)), app, key, 0, 2.0);
     let id = session.id.clone();
     let area = alive(col().px(8.0).child(card), key, &session.id, move |app, alone, tx| super::pressed(app, &id, alone, tx));
@@ -498,7 +501,7 @@ fn agents_drawn(app: &Snowkite, line: &Line, session: &Session, part: usize) -> 
     let words = &t().session.list;
     let agents = &session.subagents;
     let all = app.sessions.unfolded.contains(&session.id);
-    let mut lines = col().key(format!("{}-agents", line.key)).w_full().pl(BESIDE).pr(8.0).pb(6.0).mt(-3.0);
+    let mut lines = col().key(format!("{}-agents", line.key)).w_full();
     for agent in agents.iter().take(if all { agents.len() } else { AGENTS_SHOWN }) {
         let task = agent.task.as_deref().filter(|task| !task.is_empty() && *task != agent.name);
         let font = if task.is_some() { TextStyle::new(sizes::TEXT_XS, sizes::SEMIBOLD) } else { sizes::LABEL };
@@ -570,9 +573,8 @@ pub fn resting(app: &Snowkite, at: usize, fitted: &HashMap<String, Fitted>) -> E
     let title = fitted.get(key).and_then(|fitted| fitted.title.clone());
     let title = title.unwrap_or_else(|| plain(format!("{key}-title"), name, sizes::BODY, theme.colors.text_secondary));
     let since = age(app, session);
-    // the machine gives way long before the title, down to the start of its name
     let title = title.shrink_by(1.0);
-    let badge = machine_badge(&format!("{key}-machine"), session, store, false, theme, away(app)).map(|badge| badge.shrink_by(100.0));
+    let badge = machine_mark(&format!("{key}-machine"), session, store, theme, away(app));
     let item = row().w_full().h(sizes::HEIGHT).px(8.0).gap(10.0).items_center().radius(sizes::RADIUS_MD);
     let item = item.child(title).children(badge).child(el().grow(1.0).min_w(0.0)).child(time(since.clone(), None, theme));
     let item = ringed(ground(item, app, key, active(app, key)), app, key, 0, 2.0);

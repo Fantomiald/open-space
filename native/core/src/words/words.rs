@@ -5225,6 +5225,7 @@ pub struct SettingsPrefsRows {
     pub permissions: SettingsPrefsRowsPermissions,
     pub agent_note: SettingsPrefsRowsAgentNote,
     pub remote_by_default: SettingsPrefsRowsRemoteByDefault,
+    pub tag_colors: SettingsPrefsRowsTagColors,
     pub saved_tags: SettingsPrefsRowsSavedTags,
     pub tag_rules: SettingsPrefsRowsTagRules,
     pub auto_tag: SettingsPrefsRowsAutoTag,
@@ -6707,6 +6708,22 @@ impl SettingsPrefsRowsRemoteByDefault {
     }
 }
 
+pub struct SettingsPrefsRowsTagColors {
+    pub title: &'static str,
+    pub hint: &'static str,
+}
+
+impl SettingsPrefsRowsTagColors {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "title" => Some(self.title),
+            "hint" => Some(self.hint),
+            _ => None,
+        }
+    }
+}
+
 pub struct SettingsPrefsRowsSavedTags {
     pub title: &'static str,
     pub hint: &'static str,
@@ -6724,7 +6741,7 @@ pub struct SettingsPrefsRowsSavedTags {
     pub color: &'static str,
     pub color_of: fn(&str) -> String,
     pub color_number: fn(f64) -> String,
-    pub color_none: &'static str,
+    pub color_auto: &'static str,
     pub none: &'static str,
     pub none_text: &'static str,
 }

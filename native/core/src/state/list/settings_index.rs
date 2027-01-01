@@ -171,6 +171,7 @@ static ROWS: &[Row] = rows! {
     agent_cursor "agentCursor" Browser Set("agentCursor"), hinted;
     computer_apps "computerApps" Browser Desktop, hinted;
     tag_rules "tagRules" Tags Set("tagRules"), hinted;
+    tag_colors "tagColors" Tags Set("tagColors"), hinted;
     saved_tags "savedTags" Tags Set("savedTags"), hinted;
     auto_tag "autoTag" Tags Set("autoTag"), hinted;
     auto_tag_fallback "autoTagFallback" Tags Set("autoTagFallback"), hinted;

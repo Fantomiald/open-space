@@ -129,10 +129,10 @@ function PipelinesPlace({ view, panel, onView, onNew, onOpen, onRun, onAgent, on
   const words = t.teams, page = words.page;
   const wanted = query.trim().toLowerCase();
   const shown = useMemo(() => teams.filter((team) => (!wanted || `${team.name} ${team.note} ${team.members.map((member) => member.name).join(' ')}`.toLowerCase().includes(wanted))), [teams, wanted]);
-  const filing = useFiling(shown);
+  const filing = useFiling('pipelines', shown);
   const agents = useSessions((s) => s.agents);
   const shownAgents = useMemo(() => [...agents].sort((a, b) => Number(a.preset) - Number(b.preset)).filter((agent) => !wanted || `${agent.name} ${agent.role}`.toLowerCase().includes(wanted)), [agents, wanted]);
-  const agentFiling = useFiling(shownAgents);
+  const agentFiling = useFiling('agents', shownAgents);
   const sectionMenu = useSectionMenu(filing, words.title);
   const pipelines = view === 'missions';
   const picks = pipelines || (view === 'runs' && !runs.length);

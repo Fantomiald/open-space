@@ -75,7 +75,7 @@ const fullPreferences: Full<Preferences> = {
   codexWorker: true, codexModel: 'gpt-5', geminiWorker: false, geminiModel: '', kimiWorker: false, kimiModel: '', opencodeWorker: true, opencodeModel: 'acme/model',
   terminal: 'powershell', terminalMode: 'internal', notifications: false, roots: ['/home/sam/work'], maxLive: 8, defaultFolder: cwd, model: 'opus', permissionMode: 'auto',
   agentNote: 'Answer in English.', autoTag: true, autoTagRule: 'the project name', savedTags: [{ name: 'Pro', hint: 'paying customers', hue: 3 }], autoTagFallback: 'suggest',
-  sectionsByTag: true, pipelineNews: true, absenceRecap: true, remoteByDefault: false, phoneAccess: true, tailscaleTrust: false,
+  sectionsByTag: true, tagColors: true, pipelineNews: true, absenceRecap: true, remoteByDefault: false, phoneAccess: true, tailscaleTrust: false,
   devicePermissions: { notes: true, files: true, branches: false, triggers: false, preferences: false, full: false }, pushDetail: 'name',
   journalFolder: '/home/sam/Journal', favoriteNotes: ['ideas.md'], automataFolder: '/home/sam/runs', hooksAddress: 'https://hooks.example.com', language: 'fr',
   copyOnSelect: true, autoPip: true, agentCursor: true, effort: 'medium',
@@ -117,7 +117,7 @@ const fullPreferences: Full<Preferences> = {
 const barePreferences: Bare<Preferences> = {
   codexWorker: true, codexModel: '', geminiWorker: true, geminiModel: '', kimiWorker: true, kimiModel: '', opencodeWorker: true, opencodeModel: '',
   notifications: true, roots: [], defaultFolder: '', model: '', permissionMode: 'auto', agentNote: '', autoTag: false, autoTagRule: '', savedTags: [], autoTagFallback: 'none',
-  sectionsByTag: false, pipelineNews: false, absenceRecap: false, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false,
+  sectionsByTag: false, tagColors: false, pipelineNews: false, absenceRecap: false, remoteByDefault: false, phoneAccess: false, tailscaleTrust: false,
   devicePermissions: { notes: false, files: false, branches: false, triggers: false, preferences: false, full: false }, pushDetail: 'discreet',
   journalFolder: '/home/sam/Journal', favoriteNotes: [], automataFolder: '', hooksAddress: '', copyOnSelect: false, autoPip: false, agentCursor: false, effort: '', claude: {},
   timeFormat: 'auto', timestamps: false, turnDuration: false, detailedActions: false, promptSuggestions: false, reduceMotion: false, windowStyle: 'classic', threadFont: 'ui',

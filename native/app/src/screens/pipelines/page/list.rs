@@ -160,7 +160,9 @@ fn yours(app: &Snowkite, room: Room, cx: &mut Cx<Snowkite>) -> Option<El> {
         return Some(quiet(words.page.none_found, &app.look.theme));
     }
     let width = card_width(room);
-    let cards = filed::cards(app, &shown, words.title, room.cards(), |id| pipelines(app).iter().find(|team| team.id == id).map_or_else(el, |team| card(app, team, width, cx)));
+    let cards = filed::cards(app, filed::Page::Pipelines, &shown, words.title, room.cards(), |id| {
+        pipelines(app).iter().find(|team| team.id == id).map_or_else(el, |team| card(app, team, width, cx))
+    });
     let list = col().key("pipe-list").w_full().gap(12.0).role("navigation").label(words.title).children(cards);
     Some(filed::area(app, "pipe-list", list, words.title))
 }
@@ -300,7 +302,9 @@ fn agent_tiles(app: &Snowkite, room: Room) -> Vec<El> {
         return vec![quiet(words.page.no_agent_found, theme)];
     }
     let ids: Vec<&str> = shown.iter().map(|agent| agent.agent.id.as_str()).collect();
-    let filed = filed::cards(app, &ids, words.agents.title, room.cards(), |id| shown.iter().find(|agent| agent.agent.id == id).map_or_else(el, |agent| agent_tile(app, agent)));
+    let filed = filed::cards(app, filed::Page::Agents, &ids, words.agents.title, room.cards(), |id| {
+        shown.iter().find(|agent| agent.agent.id == id).map_or_else(el, |agent| agent_tile(app, agent))
+    });
     let list = col().key("agent-list").w_full().gap(12.0).role("navigation").label(words.agents.title).children(filed);
     let list = filed::area(app, "agent-list", list, words.agents.title);
     let ready = (wanted.is_empty() && allowed(app, "saveTeam")).then(|| {
