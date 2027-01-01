@@ -7,17 +7,18 @@
 use std::cell::Cell;
 use std::time::Duration;
 
-use rune::{Align, Cx, El, PointerButton, PointerEvent, ScrollSpec, Shadow, Side, Transition, Tx, col, text};
+use rune::{Align, Cx, El, PointerButton, PointerEvent, ScrollSpec, Shadow, Side, Transition, Tx, col, row, text};
 use snowkite_core::protocol::Session;
 use snowkite_core::rules::session_names::display_name;
 use snowkite_core::state::list::ask_card::switch_delay;
 use snowkite_core::state::list::session_line::asker_of;
 
 use super::lines::Kind;
-use super::session;
+use super::{rows, session};
 use crate::Snowkite;
 use crate::screens::composer::dictation;
 use crate::screens::questions;
+use crate::screens::shared::marks::session_pin;
 use crate::theme::sizes;
 
 const CARD: &str = "row-card";
@@ -260,11 +261,14 @@ pub fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     Some(placed.transition(Transition::opacity()))
 }
 
-/// What this session asks, under its name when it is one of a pipeline.
+/// What this session asks, under its name and since when.
 fn asked(app: &Snowkite, session: &Session) -> Option<El> {
     let asked = questions::in_card(app, session)?;
-    let named = |name: &str| text(name.to_owned()).font(sizes::LABEL).color(app.look.theme.colors.text_secondary).truncate().mb(sizes::SPACE_4);
-    let name = session.team.as_ref().map(|_| named(display_name(&session.name, session.title.as_deref())));
+    let theme = &app.look.theme;
+    let name = text(display_name(&session.name, session.title.as_deref()).to_owned()).font(sizes::LABEL).color(theme.colors.text_secondary).truncate().grow(1.0).min_w(0.0);
+    let mark = session_pin(&format!("card-pin-{}", session.id), session, app.state.store.seen(), false, None, theme);
+    let since = rows::since(app, session);
+    let head = row().w_full().gap(sizes::SPACE_2).items_center().mb(sizes::SPACE_2).child(mark.ml(-2.0)).child(name).child(since);
     let body = col().key(format!("card-asks-{}", session.id)).w_full().min_h(0.0).shrink().padding(sizes::SPACE_3).scroll(ScrollSpec::default());
-    Some(body.children(name).child(asked))
+    Some(body.child(head).child(asked))
 }

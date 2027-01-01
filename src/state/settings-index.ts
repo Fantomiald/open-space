@@ -91,6 +91,10 @@ export function rowShown(scope: DeviceScope | null, row: SettingRow): boolean {
   return need === null || ('set' in need ? canSet(scope, need.set) : can(scope, need.send));
 }
 
+/** What only Claude Code reads, useless on a computer without it. */
+const CLAUDE_ROWS: ReadonlySet<SettingRow> = new Set(['model', 'effort', 'gitModel']);
+export const isOfClaudeCode = (row: SettingRow): boolean => ROWS[row] === 'claude' || CLAUDE_ROWS.has(row);
+
 /** The sections this page shows: those with a row it shows, or, without rows, whose messages it may send. */
 export function sectionsShown<S extends SettingsSection>(scope: DeviceScope | null, sections: readonly S[]): S[] {
   return sections.filter((section) => {

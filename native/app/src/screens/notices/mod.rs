@@ -32,6 +32,7 @@ use crate::screens::accounts::claude::sign_in_button;
 use crate::screens::files::unsaved_files;
 use crate::screens::questions::{first_limit, limit_card};
 use crate::screens::settings::main::open_studio;
+use crate::screens::window::tabs;
 use crate::theme::{Theme, sizes};
 use crate::{MAIN, Place, Snowkite, icons};
 
@@ -429,7 +430,13 @@ fn toasts(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     });
     let stack = col().w(width).gap(sizes::SPACE_2).items_center().children(standing).children(toasts);
     // in tabs, under them
-    let top = if app.state.desk.tabbed() { UNDER_TABS } else { sizes::SPACE_2 };
+    let top = if tabs::in_window(app) {
+        UNDER_TABS
+    } else if tabs::in_strip(app) {
+        tabs::STRIP + sizes::SPACE_2
+    } else {
+        sizes::SPACE_2
+    };
     Some(row().absolute(0.0, top).w_full().justify_center().child(stack))
 }
 

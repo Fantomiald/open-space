@@ -6,7 +6,7 @@
 
 use std::cell::Cell;
 
-use rune::{Cursor, Cx, El, HelpLook, ScrollSpec, Shadow, Side, TextStyle, Transition, Tx, TxHandler, col, el, row, text};
+use rune::{Cursor, Cx, El, HelpLook, ScrollSpec, Shadow, Side, Transition, Tx, TxHandler, col, el, row, text};
 use rune_kit::headless;
 
 use super::buttons::icon_button;
@@ -22,6 +22,9 @@ thread_local! {
 pub(crate) fn cover_dialogs(on: bool) {
     COVERED.set(on);
 }
+
+/// How far what opens is from what opened it: a tooltip, a menu, a popover.
+pub const GAP: f32 = 6.0;
 
 /// What every window sets for the controls before it draws: how a tooltip looks, the ring of the keyboard.
 pub fn dress<S>(theme: &Theme, cx: &mut Cx<S>) {
@@ -40,11 +43,11 @@ pub fn dress<S>(theme: &Theme, cx: &mut Cx<S>) {
             .padding(8.0, 4.0)
             .font(sizes::LABEL.lh(sizes::TEXT_XS * 1.4))
             .max_width(Some(widest.max(40.0)))
-            .gap(6.0)
+            .gap(GAP)
             .margin(8.0)
-            .delay(0.3)
+            .delay(0.0)
             .on_focus(true)
-            .fade(f64::from(sizes::DURATION), 0.0, 1.0)
+            .fade(0.0, 0.0, 1.0)
             .shadows(theme.overlay.iter().copied()),
     );
 }
@@ -67,7 +70,7 @@ pub fn floats(ground: El, theme: &Theme) -> El {
 
 /// A row of a menu drawn by hand, like those of a `Select`: what is chosen has a check at its end, and no ground.
 pub fn menu_row(key: impl Into<String>, c: &Colors) -> El {
-    let body = row().key(key.into()).w_full().min_h(sizes::HEIGHT).px(8.0).py(4.0).gap(8.0).items_center().radius(sizes::RADIUS_SM);
+    let body = row().key(key.into()).w_full().min_h(sizes::HEIGHT_ROW).px(8.0).py(4.0).gap(10.0).items_center().radius(sizes::RADIUS_SM);
     body.hover_fill(c.tint_2).focus_fill(c.tint_2).focus_ring(2.0, -2.0, c.focus).cursor(Cursor::Pointer)
 }
 
@@ -81,9 +84,9 @@ pub fn menu_title(words: &str, c: &Colors) -> El {
     text(words.to_owned()).font(sizes::CAPTION).color(c.text_muted).truncate().px(8.0).pt(6.0).pb(2.0)
 }
 
-/// Between two groups of a menu, from edge to edge.
+/// Between two groups of a menu, set in like their words.
 pub fn menu_line(c: &Colors) -> El {
-    col().py(4.0).child(el().h(1.0).mx(-4.0).fill(c.tint_2))
+    col().py(4.0).child(el().h(1.0).mx(8.0).fill(c.tint_2))
 }
 
 /// A little panel at a button, for a few controls. It takes the keyboard, Escape and a click outside close it.
@@ -125,7 +128,7 @@ impl<F: FnOnce() -> El> Popover<F> {
     }
 
     pub fn build(self, theme: &Theme, layer: &mut Vec<El>) -> El {
-        let placed = headless::FloatingPlacement::new(self.placement).gap(4.0).margin(4.0).flip_align(true).round(true);
+        let placed = headless::FloatingPlacement::new(self.placement).gap(GAP).margin(4.0).flip_align(true).round(true);
         let mut inner = self.inner.floating(placed).transition(Transition::opacity());
         if let Some(content) = self.content.filter(|_| self.open) {
             // what does not fit in the window scrolls
@@ -257,9 +260,9 @@ impl Select {
             let words = col()
                 .grow(1.0)
                 .min_w(0.0)
-                .child(text(state.label.to_owned()).font(sizes::SMALL).color(c.text).truncate().a11y_hidden())
+                .child(text(state.label.to_owned()).font(sizes::BODY).color(c.text).truncate().a11y_hidden())
                 .children(state.detail.map(|detail| text(detail.to_owned()).font(sizes::CAPTION).color(c.text_muted).wrap().a11y_hidden()));
-            let line = row().w_full().min_h(sizes::HEIGHT).px(8.0).py(4.0).gap(8.0).items_center().radius(sizes::RADIUS_SM).no_focus_ring();
+            let line = row().w_full().min_h(sizes::HEIGHT_ROW).px(8.0).py(4.0).gap(10.0).items_center().radius(sizes::RADIUS_SM).no_focus_ring();
             let line = line.child(words).child(menu_check(state.selected, &c));
             if state.disabled { line.opacity(0.4) } else { line.hover_fill(c.tint_2).focus_fill(c.tint_2).cursor(Cursor::Pointer) }
         };
@@ -283,14 +286,20 @@ impl Select {
             .render_group(group)
             .transition(Transition::opacity())
             .floating(
-                headless::FloatingPlacement::new(if self.from_right { headless::Placement::BottomEnd } else { headless::Placement::BottomStart }).gap(4.0).margin(4.0).round(true),
+                headless::FloatingPlacement::new(if self.from_right { headless::Placement::BottomEnd } else { headless::Placement::BottomStart }).gap(GAP).margin(4.0).round(true),
             )
             .build(layer)
     }
 }
 
-/// How high the head of a dialog is, its hairline left out: that of a page.
-pub const HEAD: f32 = super::frames::PAGE_HEAD - 1.0;
+/// How high the head of a dialog is: no hairline sets it apart.
+pub const HEAD: f32 = 52.0;
+/// No dialog is taller, whatever the window: what does not fit scrolls.
+pub const TALLEST: f32 = 576.0;
+/// Under this width a dialog that asks for a height may fill the window.
+const NARROW: f32 = 704.0;
+/// On each side of what a dialog holds.
+const SIDE: f32 = 24.0;
 
 /// How a dialog is laid out.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -336,7 +345,7 @@ impl Dialog {
 
     /// A short question, smaller than the others.
     pub fn question(mut self) -> Self {
-        (self.shape, self.width) = (Shape::Question, 384.0);
+        (self.shape, self.width) = (Shape::Question, 440.0);
         self
     }
 
@@ -367,44 +376,46 @@ impl Dialog {
     pub fn build(self, theme: &Theme, window: (f32, f32)) -> El {
         crate::keys::modal_drawn();
         let c = &theme.colors;
-        let mut panel = col().radius(sizes::RADIUS_LG).fill(c.work).border(1.0, c.line).clip_rounded(sizes::RADIUS_LG);
+        let mut panel = col().radius(sizes::RADIUS_XL).fill(c.work).border(1.0, c.line).clip_rounded(sizes::RADIUS_XL);
         panel = panel.box_shadow(Shadow { x: 0.0, y: 24.0, blur: 64.0, spread: 0.0, color: c.shade_3, inset: false });
         let room = (window.0 - 2.0 * sizes::GUTTER, window.1 - 2.0 * sizes::GUTTER);
+        let tallest = room.1.min(TALLEST);
         panel = match self.shape {
             Shape::Bare(width, height) => {
                 let panel = panel.w(width.min(room.0)).children(self.body);
                 match height {
-                    Some(height) => panel.h(height.min(room.1)),
-                    None => panel.max_h(room.1),
+                    Some(height) => panel.h(height.min(if window.0 <= NARROW { room.1 } else { tallest })),
+                    None => panel.max_h(tallest),
                 }
             }
             Shape::Question => {
-                let title = text(self.title.clone()).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD).lh(sizes::TEXT_MD * 1.4)).color(c.text).wrap().w_full();
+                let title = text(self.title.clone()).font(sizes::HEADING.lh(22.0).tracking(-0.16)).color(c.text).wrap().w_full();
                 let title = col().w_full().role("heading").label(self.title.clone()).child(title.a11y_hidden());
-                let body = col().key("body").w_full().min_h(0.0).shrink().gap(6.0).px(20.0).pt(20.0).scroll(ScrollSpec::default()).child(title).children(self.body);
-                let foot = row().w_full().padding(20.0).gap(8.0).justify_end().children(self.actions);
-                panel.w(self.width.min(room.0)).max_h(room.1.min(576.0)).child(body).child(foot)
+                let body = col().key("body").w_full().min_h(0.0).shrink().gap(6.0).px(SIDE).pt(22.0).scroll(ScrollSpec::default()).child(title).children(self.body);
+                let foot = row().w_full().px(SIDE).pt(20.0).pb(22.0).gap(8.0).justify_end().children(self.actions);
+                panel.w(self.width.min(room.0)).max_h(tallest).child(body).child(foot)
             }
             Shape::Titled => {
-                let line = || el().w_full().h(1.0).fill(c.tint_2);
                 // the cross comes last: Tab goes through the content first, and what opens the dialog does not land on it
-                let title = text(self.title.clone()).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD)).color(c.text).truncate().w_full();
-                let head = row().w_full().h(HEAD).pl(20.0).pr(52.0).items_center().role("heading").label(self.title.clone()).child(title.a11y_hidden());
-                let body = col().key("body").w_full().min_h(0.0).shrink().gap(16.0).padding(20.0).scroll(ScrollSpec::default()).children(self.body);
-                let mut panel = panel.w(self.width.min(room.0)).max_h(room.1.min(576.0)).child(head).child(line()).child(body);
-                if !self.actions.is_empty() {
-                    panel = panel.child(line()).child(row().w_full().px(20.0).py(12.0).gap(8.0).justify_end().children(self.actions));
+                let title = text(self.title.clone()).font(sizes::HEADING.lh(22.0).tracking(-0.16)).color(c.text).truncate().w_full();
+                let head = row().w_full().h(HEAD).pl(SIDE).pr(56.0).pt(8.0).items_center().role("heading").label(self.title.clone()).child(title.a11y_hidden());
+                let has_foot = !self.actions.is_empty();
+                let body = col().key("body").w_full().min_h(0.0).shrink().gap(16.0).px(SIDE).pt(12.0).pb(if has_foot { 4.0 } else { SIDE });
+                let body = body.scroll(ScrollSpec::default()).children(self.body);
+                let mut panel = panel.w(self.width.min(room.0)).max_h(tallest).child(head).child(body);
+                if has_foot {
+                    panel = panel.child(row().w_full().px(SIDE).pt(16.0).pb(22.0).gap(8.0).justify_end().children(self.actions));
                 }
                 let close = icon_button(format!("{}-close", self.key), snowkite_core::words::t().settings.close, icons::close()).disabled(self.locked);
                 let close = match &self.close {
                     Some(handler) => close.on_press(handler.clone()),
                     None => close,
                 };
-                panel.child(row().pin(None, Some((HEAD - sizes::HEIGHT) / 2.0), Some(12.0), None).child(close.build(theme)))
+                panel.child(row().pin(None, Some(16.0), Some(16.0), None).child(close.build(theme)))
             }
         };
         let mut layer = vec![];
-        let scrim = el().fill(c.shade_3).backdrop_blur(2.0);
+        let scrim = el().fill(c.shade_3);
         let covered = COVERED.get() && self.shape != Shape::Question;
         if covered {
             layer.push(scrim.clone().key(format!("{}-scrim", self.key)).absolute(0.0, 0.0).w_full().h_full().a11y_hidden());

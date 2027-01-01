@@ -360,11 +360,15 @@ pub static FR: ServerDictionary = ServerDictionary {
         stopping_no_start: "Le serveur s’arrête: aucune session ne peut démarrer.",
         stopping_no_create: "Le serveur s’arrête: aucune session ne peut être créée.",
         claude_missing: "Claude Code n’est pas installé sur cet ordinateur.",
+        no_agent: "Aucun agent prêt sur cet ordinateur: installe Claude Code, Codex ou un autre agent, puis relance.",
         provider_missing: |provider| format!("{provider} n’est pas installé sur cet ordinateur."),
         provider_needs_node: |name| format!("{name} a besoin de Node.js 18 ou plus récent sur cet ordinateur: installe-le depuis nodejs.org, puis réessaie."),
         provider_off: |provider| format!("{provider} est coupé dans Réglages > Comptes : rallume « Utiliser {provider} » pour lancer une session dessus."),
         provider_takes: |provider| format!("{provider} prend la suite."),
         agent_only: "Ces options sont celles d’un autre agent: cette session tourne sur Claude Code.",
+        agent_no_pipeline: |agent| {
+            format!("{agent} ne sait pas se servir des outils de Snowkite: il ne peut pas travailler dans un pipeline. Choisis un autre agent dans ses réglages.")
+        },
         agent_no_http: |agent, names| format!("{agent} ne prend pas les serveurs MCP par HTTP: cette session n’a pas {}.", names.join(", ")),
         claude_only: |provider| format!("{provider} ne peut pas le faire: seul Claude Code le peut."),
         provider_mode: |mode| format!("L’agent ne propose pas le mode « {mode} »: rien n’a été lancé."),
@@ -1029,6 +1033,7 @@ pub static FR: ServerDictionary = ServerDictionary {
         script_nothing: "Rien à faire: le script n’a rien trouvé.",
         script_stopped: "Le script a été arrêté avant la fin.",
         keys_elsewhere: "Les clés de ce déclencheur sont dans le coffre de l’app Snowkite, que ce serveur lancé hors de l’app ne peut pas lire: lance Snowkite depuis son app pour ce run.",
+        limits_need_claude: |agent| format!("On ne peut pas retirer des outils ou des serveurs MCP à {agent} comme à Claude: enlève ces limites, ou connecte Claude."),
         trust_needed: |folder| {
             format!(
                 "Le dossier {folder} fait tourner du code à lui (hooks, serveurs MCP) et n’a jamais été approuvé: ouvre une fois une session dans ce dossier depuis Snowkite pour l’approuver."
@@ -1046,10 +1051,10 @@ pub static FR: ServerDictionary = ServerDictionary {
             mode: "Ce mode de permission n’est pas proposé.",
             rules: "Une règle ne va pas: un outil, et entre parenthèses ce qu’il vise, comme Bash(git push *). 40 au plus.",
             unknown: "Ce déclencheur n’existe plus.",
-            too_many: "Trop de déclencheurs (50 au plus).",
+            too_many: "Trop de déclencheurs (200 au plus).",
             restrict: "Une restriction ne va pas: les plugins en nom@marketplace ou *, des noms de serveurs, les CLAUDE.md en chemins absolus ou motifs, des noms de skills, des noms d’outils comme Workflow, 50 de chaque au plus.",
             own_server: "Ce serveur MCP est un de ceux que Snowkite donne à ses sessions: ses runs en ont besoin.",
-            may_start: "Les déclencheurs qu’il peut lancer ne sont pas une liste d’identifiants de déclencheurs (50 au plus).",
+            may_start: "Les déclencheurs qu’il peut lancer ne sont pas une liste d’identifiants de déclencheurs (200 au plus).",
             team: "Ce pipeline n’existe plus.",
             script: "Le script ne va pas: une commande, de 1 à 1440 minutes et des noms de clés; un script seul ne lance pas de pipeline.",
         },
@@ -1120,6 +1125,7 @@ pub static FR: ServerDictionary = ServerDictionary {
                     "Mode de permission « {given} » au lieu de « {asked} »: une session ne donne jamais plus de droits que les siens à une autre, ni un mode où cet agent en ferait plus."
                 )
             },
+            machine_on_claude: "Sur un autre ordinateur, une session lancée d’ici tourne toujours sur Claude, quel que soit l’agent par défaut: dis-le à l’utilisateur.",
             agent_ignored: |agent, fields| format!("Laissés de côté, propres à Claude Code: {} (la session est sur {agent}).", fields.join(", ")),
             agent_may_refuse: |agent| {
                 format!("Snowkite ne connaît pas les modes de {agent}: s’il n’en propose aucun qui demande avant d’agir, son premier tour finit en erreur et rien ne tourne.")
@@ -1421,6 +1427,7 @@ pub static FR: ServerDictionary = ServerDictionary {
         file_not_taken: |name, file, app| format!("{name} a envoyé {file}, trop lourd pour {app}: ouvre-le dans Snowkite."),
         agent_silent: "Je n’ai pas de réponse, réessaie.",
         agent_failed: "Je n’arrive pas à joindre Claude Code pour l’instant.",
+        agent_needs_claude: "Répondre à un message libre demande Claude Code, qui n’est pas installé sur cet ordinateur. Les commandes, elles, marchent: /help pour les voir.",
         not_linked: "Ce bot n’est relié à aucune conversation.",
         file_refused: "Ce fichier n’est pas dans les dossiers de Snowkite.",
         no_sessions: "Aucune session ouverte.",
@@ -1456,7 +1463,7 @@ pub static FR: ServerDictionary = ServerDictionary {
             quote: "Message auquel il répond",
             none: "aucune",
         },
-        agent_prompt: "Tu es l'assistant Telegram de Snowkite, l'app qui fait tourner les sessions Claude Code de l'utilisateur sur son ordinateur. Il t'écrit depuis son téléphone.\nTu n'agis que par les outils open-space:\n- list_sessions: les sessions, une ligne courte chacune: leur état (work: au travail ; perm: attend l'utilisateur ; wait: tour fini) et les genres de choses qu'elles attendent. Avec ids, ce que l'une a dit en dernier et le détail de ce qu'elle attend.\n- send_message: transmet un message à une session. Sa réponse arrive seule dans le chat à la fin de son tour: dis que c'est transmis, ne la guette pas.\n- stop_session (interrompt son tour), rest_session (la met en veille, libère sa place), set_remote (Remote Control, enabled true ou false).\n- create_session: lance une session dans un dossier absolu de la liste des dossiers du contexte, jamais un dossier parent ; remote true pour la suivre dans l'app Claude.\n- list_triggers, run_trigger: les automates.\n- follow_session: follow (tout me dire), mute (seulement ce qu'elle attend), unfollow (plus rien).\n- send_file: envoie un fichier par son chemin absolu.\n- set_model: change le modèle avec lequel tu réponds (haiku, sonnet, opus) quand l'utilisateur le demande, à partir de son message suivant.\nTu ne réponds pas aux permissions ni aux questions des sessions: l'utilisateur le fait avec les boutons du chat. Tu n'as aucun autre moyen d'agir (ni rappel, ni web, ni fichiers): si on te le demande, dis-le simplement, ne promets rien.\nChaque message commence par un bloc <context> (heure locale, sessions ouvertes, dossiers de projets, message cité): sers-t'en sans le recopier.\nParle des sessions par leur nom et leur projet (« JD, sur pilou »). « Il », « elle »: la dernière session dont on a parlé.\nRéponds dans la langue de l'utilisateur, en une à trois phrases courtes de texte brut, sans markdown. Fais ce qui est demandé sans demander de confirmation, sauf si c'est ambigu.",
+        agent_prompt: "Tu es l'assistant Telegram de Snowkite, l'app qui fait tourner les sessions d'agents IA de l'utilisateur sur son ordinateur. Il t'écrit depuis son téléphone.\nTu n'agis que par les outils open-space:\n- list_sessions: les sessions, une ligne courte chacune: leur état (work: au travail ; perm: attend l'utilisateur ; wait: tour fini) et les genres de choses qu'elles attendent. Avec ids, ce que l'une a dit en dernier et le détail de ce qu'elle attend.\n- send_message: transmet un message à une session. Sa réponse arrive seule dans le chat à la fin de son tour: dis que c'est transmis, ne la guette pas.\n- stop_session (interrompt son tour), rest_session (la met en veille, libère sa place), set_remote (Remote Control, enabled true ou false).\n- create_session: lance une session dans un dossier absolu de la liste des dossiers du contexte, jamais un dossier parent ; remote true pour la suivre dans l'app Claude.\n- list_triggers, run_trigger: les automates.\n- follow_session: follow (tout me dire), mute (seulement ce qu'elle attend), unfollow (plus rien).\n- send_file: envoie un fichier par son chemin absolu.\n- set_model: change le modèle avec lequel tu réponds (haiku, sonnet, opus) quand l'utilisateur le demande, à partir de son message suivant.\nTu ne réponds pas aux permissions ni aux questions des sessions: l'utilisateur le fait avec les boutons du chat. Tu n'as aucun autre moyen d'agir (ni rappel, ni web, ni fichiers): si on te le demande, dis-le simplement, ne promets rien.\nChaque message commence par un bloc <context> (heure locale, sessions ouvertes, dossiers de projets, message cité): sers-t'en sans le recopier.\nParle des sessions par leur nom et leur projet (« JD, sur pilou »). « Il », « elle »: la dernière session dont on a parlé.\nRéponds dans la langue de l'utilisateur, en une à trois phrases courtes de texte brut, sans markdown. Fais ce qui est demandé sans demander de confirmation, sauf si c'est ambigu.",
         reset: "On repart de zéro.",
         help: "Écris-moi en langage normal (« où en est JD ? », « dis-lui de rajouter les tests »), ou réponds à un de mes messages pour écrire à sa session.\n\n/sessions qui fait quoi\n/run <déclencheur> [texte] lancer un déclencheur\n/new <dossier> <tâche> nouvelle session, avec Remote Control\n/stop <nom> arrêter une session\n/remote <nom> allumer Remote Control\n/follow <nom> me prévenir pour une session\n/mute <nom> seulement ce qu’une session attend\n/unfollow <nom> ne plus me prévenir pour une session\n/reset oublier notre conversation",
         commands: MessengersCommands {

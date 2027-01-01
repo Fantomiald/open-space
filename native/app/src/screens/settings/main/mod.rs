@@ -27,6 +27,7 @@ use snowkite_core::protocol::{self, ClientMessage, ComputerApp, Message, PlaceWa
 use snowkite_core::state::desk::{self, SettingsSection, ToastKind};
 use snowkite_core::state::list::settings_index::{self, SettingsSection as Listed};
 use snowkite_core::state::store::scope::is_limited;
+use snowkite_core::state::teams::agents::claude_found;
 use snowkite_core::state::{Change, accounts, store};
 use snowkite_core::words::t;
 
@@ -188,7 +189,11 @@ fn desked(section: Listed) -> SettingsSection {
 
 /// The sections this window shows.
 fn sections(app: &Snowkite) -> Vec<SettingsSection> {
-    settings_index::sections_shown(app.state.store.scope(), &Listed::ALL).into_iter().map(desked).collect()
+    settings_index::sections_shown(app.state.store.scope(), &Listed::ALL)
+        .into_iter()
+        .map(desked)
+        .filter(|section| *section != SettingsSection::Claude || claude_found(&app.state.store))
+        .collect()
 }
 
 /// Sends what changed. What a server that is not there cannot take stays here.

@@ -4,6 +4,7 @@
 //! It is one stop of Tab. In it the arrows go from line to line, Left and Right to the buttons of a line, Enter does
 //! what a click does, and the menu key opens the menu of the line.
 
+mod answers;
 pub mod card;
 mod leaving;
 mod lines;
@@ -40,6 +41,7 @@ use snowkite_core::words::t;
 use crate::screens::menus::Leaving;
 use crate::screens::notices::ask_switch_off;
 use crate::{Place, Snowkite};
+use answers::Answer;
 use lines::{Kind, Line, key_of, lines, sections, sort_of, statuses};
 use menus::{list_menu, options_menu, section_menu, session_menu};
 use naming::{Named, Naming};
@@ -88,6 +90,13 @@ pub struct Sessions {
     kept: Vec<(String, u8)>,
     /// until then all of them keep their place, the one in front alone afterwards
     settling: Option<f64>,
+
+    /// the lines from top to bottom, each with the request it waits on
+    asked: Vec<(String, Option<String>)>,
+    /// nothing is answered from a line before this: what is under the pointer has just changed
+    steady: f64,
+    /// the request answered last, and until when it is not answered again
+    given: Option<(String, f64)>,
 
     pointed: Option<String>,
     card: card::Card,
@@ -142,13 +151,13 @@ pub fn width(app: &Snowkite) -> Option<f32> {
 }
 
 fn agents_shown(app: &Snowkite) -> bool {
-    kept(app, "listAgents").and_then(Value::as_bool).unwrap_or(true)
+    kept(app, "listAgents").and_then(Value::as_bool).unwrap_or(false)
 }
 
 impl Sessions {
     /// The lines the arrows go through, in order.
     fn stops(&self, rest_shown: bool) -> Vec<&str> {
-        let lines = self.lines.iter().filter(|line| line.kind != Kind::Empty).map(|line| line.key.as_str());
+        let lines = self.lines.iter().filter(|line| !matches!(line.kind, Kind::Empty)).map(|line| line.key.as_str());
         let rest = (!self.resting.is_empty()).then_some(REST);
         let resting = self.resting.iter().filter(|_| rest_shown).map(String::as_str);
         lines.chain(rest).chain(resting).collect()
@@ -170,14 +179,24 @@ fn part_key(line: &str, part: usize) -> String {
     format!("{line}-part-{part}")
 }
 
-/// How many buttons a line has.
+/// The buttons that answer a line.
+fn answers_of(app: &Snowkite, key: &str) -> Vec<Answer> {
+    let Some(Kind::Row { session: id, run, .. }) = app.sessions.line(key).map(|line| &line.kind) else { return vec![] };
+    let Some(front) = session(app, id) else { return vec![] };
+    match run {
+        Some(run) => answers::of_run(app, run, &face_of_run(app, run, front)),
+        None => answers::of_session(app, front),
+    }
+}
+
+/// How many buttons a line has: those that answer it first.
 fn parts(app: &Snowkite, key: &str) -> usize {
-    match app.sessions.line(key).map(|line| (&line.kind, &line.section)) {
+    let more = match app.sessions.line(key).map(|line| (&line.kind, &line.section)) {
         Some((Kind::Title { .. }, section)) => usize::from(section.is_some()),
-        Some((Kind::Row { session: id, run: Some(run), .. }, _)) => session(app, id).map_or(0, |front| usize::from(!face_of_run(app, run, front).ready.is_empty())),
         Some((Kind::Row { session: id, run: None, .. }, _)) => session(app, id).map_or(0, |session| usize::from(agents_shown(app) && session.subagents.len() > rows::AGENTS_SHOWN)),
         _ => 0,
-    }
+    };
+    more + answers_of(app, key).len()
 }
 
 /// The pointer was used: the cursor is where it clicked, unseen.
@@ -218,6 +237,10 @@ fn press(app: &mut Snowkite, alone: bool, tx: &mut Tx) {
         }
         return;
     };
+    if let Some(answer) = part.checked_sub(1).and_then(|at| answers_of(app, &cursor).into_iter().nth(at)) {
+        answers::give(app, &answer, tx);
+        return;
+    }
     match line.kind {
         Kind::Title { .. } => match line.section {
             Some(section) if part == 1 => new_session_in(app, &cursor, &section, tx),
@@ -226,11 +249,11 @@ fn press(app: &mut Snowkite, alone: bool, tx: &mut Tx) {
         Kind::Row { session: id, run: Some(run), .. } => {
             let Some(front) = session(app, &id).cloned() else { return };
             let face = face_of_run(app, &run, &front);
-            let (known, target, ready) = (face.known, face.target, face.ready);
-            match part {
-                1 if !ready.is_empty() => give_go(app, &run, &ready, tx),
-                _ if known && !alone => open_run(app, &run, &target, tx),
-                _ => open(app, &target, alone, tx),
+            let (known, target) = (face.known, face.target);
+            if known && !alone {
+                open_run(app, &run, &target, tx);
+            } else {
+                open(app, &target, alone, tx);
             }
         }
         Kind::Row { session: id, run: None, .. } => {
@@ -458,6 +481,15 @@ fn now() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |since| since.as_millis() as f64)
 }
 
+fn asked_in(app: &Snowkite, lines: &[Line]) -> Vec<(String, Option<String>)> {
+    let request = |id: &str| session(app, id).and_then(|session| session.permissions.first()).map(|prompt| prompt.request_id.clone());
+    let of = |line: &Line| match &line.kind {
+        Kind::Row { session, .. } => (line.key.clone(), request(session)),
+        _ => (line.key.clone(), None),
+    };
+    lines.iter().map(of).collect()
+}
+
 /// The lines are made here and not in `changed`: a backlog changes thousands of sessions before one frame.
 fn make(app: &mut Snowkite, tx: &mut Tx) {
     app.sessions.now = now();
@@ -467,10 +499,14 @@ fn make(app: &mut Snowkite, tx: &mut Tx) {
     let held: Vec<Kept> = kept.iter().map(|(id, rank)| Kept { id, rank: *rank }).collect();
     let (lines, resting) = lines(app, &app.sessions.statuses, &folded(app), sort(app), &held);
     let rows: Vec<&str> = lines.iter().filter(|line| matches!(line.kind, Kind::Row { .. })).map(|line| line.key.as_str()).collect();
+    let asked = asked_in(app, &lines);
     let places = rows.iter().enumerate().map(|(at, key)| ((*key).to_owned(), (at + 1, rows.len()))).collect();
     // a run is one line, whichever of its agents is opened
     let cursor = app.sessions.cursor.as_deref().and_then(|id| session(app, id)).map(key_of);
     let list = &mut app.sessions;
+    if list.asked != asked {
+        (list.asked, list.steady) = (asked, list.now + answers::GUARD.as_millis() as f64);
+    }
     // what a new first line pushes down is held still where it is read, but not at the top: the line would come unseen
     if list.scrolled <= 0.0 && list.lines.first().map(|line| &line.key) != lines.first().map(|line| &line.key) {
         tx.scroll_to_instant("list-body", 0.0, 0.0);

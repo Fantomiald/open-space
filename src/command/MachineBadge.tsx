@@ -38,7 +38,7 @@ export function MachineBadge({ session, since = true }: { session: Here; since?:
 
 export function MachineOffline({ session }: { session: Here }) {
   const offline = offlineText(useMachine(session));
-  return offline ? <span className="cp-list__line cp-list__offline">{offline}</span> : null;
+  return offline ? <span className="cp-list__offline">{offline}</span> : null;
 }
 
 export function MachineAwayLine({ session }: { session: Here }) {

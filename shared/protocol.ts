@@ -821,7 +821,7 @@ export interface SessionOptions {
   /** the Claude account it runs on; absent: Preferences.defaultAccount */
   account?: string;
   agent?: string;
-  background?: 'pipeline';
+  background?: 'pipeline' | 'automation' | 'dashboard';
   /** it starts on another agent instead of Claude, when that agent is signed in (else on Claude); 'claude' is the explicit choice of Claude, absent lets Preferences.defaultProvider decide */
   provider?: WorkerCli | 'claude';
   /** the model of that agent for this session ('' or absent: the setting's); `model` stays Claude's */
@@ -999,7 +999,7 @@ export interface Preferences extends WorkerPreferences, AppPreferences {
   imageAgent: ImageAgentChoice;
   /** with a chosen imageAgent: when it makes no picture, the next agent that draws tries (always so in automatic) */
   imageRelay: boolean;
-  /** the agent a new session starts on when the page does not say ('claude' when absent); never a run's, a pipeline's nor create_session's */
+  /** the agent a new session starts on when the page does not say ('claude' when absent) */
   defaultProvider?: WorkerCli | 'claude';
   /** the agents the user added: each carries a launch line, so never changed from a linked device nor by the MCP server */
   agents?: AddedAgent[];

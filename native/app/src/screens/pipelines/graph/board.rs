@@ -9,7 +9,7 @@ use rune_kit::headless::node_graph::{
     ChangePhase, EdgeStroke, GraphEdge, GraphEdgeId, GraphNode, GraphNodeId, NodeGraphChange, NodeGraphPhase, NodeGraphState, PortEndpoint, PortSide, PortSpec, ViewportSnapshot,
 };
 use rune_kit::headless::zoom_pan::ZoomPanView;
-use snowkite_core::protocol::{TeamInput, TeamRun};
+use snowkite_core::protocol::{MemberStep, TeamInput, TeamRun, TeamRunMember, Verdict};
 use snowkite_core::state::State;
 use snowkite_core::state::teams::edit;
 use snowkite_core::state::teams::graph::{self, LEAD, NODE_HEIGHT, NODE_WIDTH, Refusal, START, Side, Spots};
@@ -92,6 +92,8 @@ pub struct Ui {
     pub refused: Option<(Refusal, f64)>,
     pub aimed: Option<Aim>,
     pub hovered: Option<String>,
+    /// the pointer is over the canvas
+    pub over: bool,
     leaving: Option<f64>,
 }
 
@@ -102,6 +104,7 @@ pub struct Board {
     pub run: Option<String>,
     /// a run always in a column
     pub upright: bool,
+    /// what a step added here works on, none for Claude
     pub canvas: NodeGraphState,
     /// the dots of the ground, which follow the camera without a new view
     pub ground_dots: LiveShape,
@@ -169,6 +172,13 @@ pub fn ghost_spot(team: &TeamInput, adding: &AddAt, heights: &HashMap<String, f3
     let id = probe.id.clone();
     let shape: graph::Team = edit::shape(&edit::with_recruit_places(&adding.put(team, probe), None));
     graph::edit_spots(&shape, heights).get(&id).copied().unwrap_or_default()
+}
+
+/// Whether the work went through this link: handed in before it, and after it.
+fn passed(run: &graph::Run, from: &str, to: impl Fn(&str) -> bool) -> bool {
+    let handed = |member: &graph::RunMember| member.step == "done" && member.verdict.as_deref() != Some("ko");
+    let mut next = run.members.iter().filter(|member| to(&member.member_id)).peekable();
+    (from == START || run.member(from).is_none_or(handed)) && next.peek().is_some() && next.all(|member| member.step == "done")
 }
 
 fn round([x, y]: [f32; 2]) -> [f32; 2] {
@@ -262,11 +272,12 @@ impl Board {
             }
         }
         self.waits = specs.iter().filter(|spec| spec.gate).map(|spec| (spec.id.clone(), cards::lead_in(sideways))).collect();
-        self.sync_links(&team, &shape, run, manages, c);
+        self.sync_links(state, &team, &shape, manages, c);
         self.canvas.sync_live_shapes();
     }
 
-    fn sync_links(&mut self, team: &TeamInput, shape: &graph::Team, run: Option<&TeamRun>, manages: bool, c: &Colors) {
+    fn sync_links(&mut self, state: &State, team: &TeamInput, shape: &graph::Team, manages: bool, c: &Colors) {
+        let run = self.run_of(state);
         let mut links = Vec::new();
         // a run's own steps, not the groups drawn for some of them
         let crew = run.and_then(|run| run.crew.as_ref()).map(edit::shape::<graph::Team>);
@@ -275,15 +286,18 @@ impl Board {
             let start = link.from == START;
             let live = run.map(snowkite_core::state::teams::runs::drawn);
             let held = live.as_ref().is_some_and(|run| !link.ko && graph::held_by_ko(crew.as_ref().unwrap_or(shape), run, &link.to).iter().any(|held| one_of(&link.from, held)));
-            let at_work = live.as_ref().is_some_and(|run| !link.ko && run.members.iter().any(|live| live.step == "started" && one_of(&link.to, &live.member_id)));
+            let at_work = !link.ko && self.runs(state, shape, &link.from, &link.to);
             let grouped = |id: &str| !graph::recruits_in(&shape.members, id).is_empty();
             let recruits = [&link.from, &link.to].into_iter().any(|id| edit::inviter_of(id).is_some() && !grouped(id));
+            let passed = live.as_ref().is_some_and(|run| !link.ko && passed(run, &link.from, |id| one_of(&link.to, id)));
             let (color, dash): (_, &[f32]) = if held {
                 (Some(c.error), &[5.0, 4.0])
             } else if link.ko {
                 (Some(c.error.alpha(0.8)), &[6.0, 4.0])
             } else if at_work {
-                (Some(c.working), &[5.0, 5.0])
+                (Some(c.working.alpha(0.55)), &[])
+            } else if passed {
+                (Some(c.reply.alpha(0.55)), &[])
             } else {
                 (None, if start || recruits { &[4.0, 4.0] } else { &[] })
             };
@@ -294,7 +308,8 @@ impl Board {
             links.push((format!("{START}>{ADD}"), START.to_owned(), ADD.to_owned(), false, None, &[4.0, 4.0], false, words.flow.first_agent.to_owned()));
         }
         if let Some(adding) = self.ui.adding.as_ref().filter(|_| manages) {
-            let from = adding.from.as_deref().unwrap_or(START);
+            let beside = adding.beside.as_ref().and_then(|beside| team.members.iter().find(|member| member.id == *beside)).and_then(|member| member.after.first());
+            let from = beside.or(adding.from.as_ref()).map_or(START, String::as_str);
             let card = team.members.iter().map(|member| member.id.as_str()).find(|id| edit::inviter_of(id) == Some(from));
             let from = card.unwrap_or(from);
             links.push((format!("{from}>{GHOST}"), from.to_owned(), GHOST.to_owned(), false, Some(c.accent), &[5.0, 4.0], false, words.pipes.add.ghost.to_owned()));
@@ -310,6 +325,17 @@ impl Board {
             self.canvas.add_edge(edge);
             self.canvas.set_edge_stroke(id.as_str(), EdgeStroke::new().with_dash(dash.iter().copied()));
         }
+    }
+
+    /// Whether a light runs on this link of a run: what it leads to just took over.
+    pub fn runs(&self, state: &State, shape: &graph::Team, from: &str, to: &str) -> bool {
+        let Some(run) = self.run_of(state) else { return false };
+        let of = |id: &str| run.members.iter().find(|member| member.member_id == id);
+        let handed = |member: &TeamRunMember| member.step == MemberStep::Done && member.verdict != Some(Verdict::Ko);
+        let recruits = graph::recruits_in(&shape.members, to);
+        let next = of(to).into_iter().chain(recruits.iter().filter_map(|member| of(&member.id)));
+        let asks = |member: &TeamRunMember| cards::asks_user(&plan(state, run), member);
+        (from == START || of(from).is_none_or(handed)) && next.into_iter().any(|member| member.step == MemberStep::Started || asks(member))
     }
 
     fn look_at(&mut self, zoom: f32, pan: [f32; 2], tx: &mut Tx) {
@@ -361,7 +387,7 @@ impl Board {
         if self.ui.open != id {
             let ui = std::mem::take(&mut self.ui);
             // what was typed and unfolded was the other one's
-            self.ui = Ui { adding: ui.adding, refused: ui.refused, aimed: ui.aimed, hovered: ui.hovered, leaving: ui.leaving, ..Ui::default() };
+            self.ui = Ui { adding: ui.adding, refused: ui.refused, aimed: ui.aimed, hovered: ui.hovered, over: ui.over, leaving: ui.leaving, ..Ui::default() };
         }
         if id.is_some() {
             self.ui.adding = None;

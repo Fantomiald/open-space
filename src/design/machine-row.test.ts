@@ -6,7 +6,7 @@ const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf
 const ruleOn = (file: string, end: string) => read(file).find((line) => line.includes(`${end} {`)) ?? '';
 describe('the machine of a session beside its title', () => {
   it('gives way before the title does', () => {
-    const badge = ruleOn('./session-list.css', '.cp-list__line:first-child > :is(.cp-machine, .cp-branch-mark)');
+    const badge = ruleOn('./session-row.css', '.cp-listed__first > :is(.cp-machine, .cp-branch-mark)');
     assert.match(badge, /flex: 0 4 auto/);
     assert.match(badge, /max-width: 5rem/);
   });

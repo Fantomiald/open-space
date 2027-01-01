@@ -147,7 +147,7 @@ fn sign_in(page: &Page, connection: &ToolConnection, name: &str) -> Vec<El> {
     match connection.status {
         ToolStatus::SignedOut if connection.way == Some(ConnectionWay::Key) => vec![trouble(&(said.bad_key)(name), page.theme)],
         ToolStatus::SignedOut | ToolStatus::Failed if connection.way == Some(ConnectionWay::Command) => {
-            let start = Button::new("panel-start", said.start_again).icon(icons::refresh()).on_press(does(ConnectionDo::Login));
+            let start = Button::new("panel-start-again", said.start_again).icon(icons::refresh()).on_press(does(ConnectionDo::Login));
             vec![full(start, page.theme)]
         }
         ToolStatus::SignedOut => {

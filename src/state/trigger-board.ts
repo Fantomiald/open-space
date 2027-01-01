@@ -1,9 +1,10 @@
 import type { SessionInfo } from '../../shared/protocol.ts';
+import { foldQuery } from '../../shared/search.ts';
 import type { Trigger, TriggerRun } from '../../shared/triggers.ts';
+import { folderName } from '../lib/format.ts';
 import { nextStart, runStatus, type RunStatus } from './triggers.ts';
 
 export const DAY = 86_400_000;
-const WEEK = 7 * DAY;
 
 export type RunTone = 'ok' | 'capped' | 'bad' | 'ask' | 'live' | 'idle';
 
@@ -31,53 +32,6 @@ export function lastTones(runs: readonly TriggerRun[], sessions: Sessions): Map<
 export const scriptRunOf = (runs: readonly TriggerRun[], triggerId: string) => runs.find((run) => run.triggerId === triggerId && run.outcome === 'script');
 
 export const needsCheck = (tone: RunTone | undefined) => tone === 'capped' || tone === 'bad';
-
-function successOf(runs: readonly TriggerRun[], sessions: Sessions): number | null {
-  const tones = runs.map((run) => toneOf(statusOf(run, sessions))).filter((tone) => tone === 'ok' || tone === 'capped' || tone === 'bad');
-  return tones.length ? Math.round((tones.filter((tone) => tone === 'ok').length / tones.length) * 100) : null;
-}
-
-export interface BoardStats {
-  runs: number;
-  capped: number;
-  success: number | null;
-  trend: number | null;
-  check: number;
-  next: { at: number; count: number } | null;
-}
-
-export function boardStats(triggers: readonly Trigger[], runs: readonly TriggerRun[], sessions: Sessions, now: number): BoardStats {
-  const counted = runs.filter((run) => run.source !== 'test');
-  const week = counted.filter((run) => run.at > now - WEEK && run.at <= now);
-  const before = counted.filter((run) => run.at > now - 2 * WEEK && run.at <= now - WEEK);
-  const success = successOf(week, sessions);
-  const previous = successOf(before, sessions);
-  const tones = lastTones(runs, sessions);
-  const starts = triggers.flatMap((trigger) => {
-    const at = trigger.enabled ? nextStart(trigger, now) : null;
-    return at ? [at] : [];
-  });
-  const first = starts.length ? Math.min(...starts) : null;
-  return {
-    runs: week.length,
-    capped: week.filter((run) => toneOf(statusOf(run, sessions)) === 'capped').length,
-    success,
-    trend: success !== null && previous !== null ? success - previous : null,
-    check: triggers.filter((trigger) => needsCheck(tones.get(trigger.id))).length,
-    next: first === null ? null : { at: first, count: starts.filter((at) => at === first).length },
-  };
-}
-
-export function weekBars(runs: readonly TriggerRun[], now: number): number[] {
-  const today = new Date(now).setHours(0, 0, 0, 0);
-  const counts = Array<number>(7).fill(0);
-  for (const run of runs) {
-    if (run.source === 'test' || run.at > now) continue;
-    const back = Math.round((today - new Date(run.at).setHours(0, 0, 0, 0)) / DAY);
-    if (back >= 0 && back < 7) counts[6 - back] += 1;
-  }
-  return counts;
-}
 
 export const FILTERS = ['all', 'cron', 'webhook', 'paused', 'check'] as const;
 export type BoardFilter = (typeof FILTERS)[number];
@@ -112,11 +66,13 @@ export function watchOf(busy: 'perm' | 'work' | null, tone: RunTone | undefined)
 
 export const WATCH_ORDER: readonly WatchKind[] = ['ask', 'check', 'work'];
 
-export type BoardSort = 'next' | 'name';
+export const ORDERS = ['folder', 'next', 'name'] as const;
+/** How the list is laid out; few automations have no folders. */
+export type BoardOrder = (typeof ORDERS)[number];
 
-export function sortTriggers(triggers: readonly Trigger[], sort: BoardSort, now: number): Trigger[] {
+export function sortTriggers(triggers: readonly Trigger[], order: BoardOrder, now: number): Trigger[] {
   const byName = (a: Trigger, b: Trigger) => a.name.localeCompare(b.name);
-  if (sort === 'name') return [...triggers].sort(byName);
+  if (order === 'name') return [...triggers].sort(byName);
   const rank = (trigger: Trigger) => {
     if (!trigger.enabled) return Number.MAX_SAFE_INTEGER;
     return nextStart(trigger, now) ?? Number.MAX_SAFE_INTEGER - 1;
@@ -124,61 +80,64 @@ export function sortTriggers(triggers: readonly Trigger[], sort: BoardSort, now:
   return [...triggers].sort((a, b) => rank(a) - rank(b) || byName(a, b));
 }
 
-export function lastFive(runs: readonly TriggerRun[], triggerId: string, sessions: Sessions): (RunStatus | null)[] {
-  const own = runs.filter((run) => run.triggerId === triggerId && run.source !== 'test').slice(0, 5).map((run) => statusOf(run, sessions));
-  return [...Array<null>(5 - own.length).fill(null), ...own.reverse()];
+const LAST = 7;
+
+/** How its last runs ended, the oldest first, none for those it has not had yet. */
+export function lastRuns(runs: readonly TriggerRun[], triggerId: string, sessions: Sessions): (RunStatus | null)[] {
+  const own = runs.filter((run) => run.triggerId === triggerId && run.source !== 'test').slice(0, LAST).map((run) => statusOf(run, sessions));
+  return [...Array<null>(LAST - own.length).fill(null), ...own.reverse()];
 }
 
-export interface DayMark {
-  at: number;
-  tone: RunTone | 'planned';
-  triggerId: string;
-  status?: RunStatus;
-  left: number;
-  index: number;
-}
+/** Up to this many, the automations are a plain list: past it they are in groups that fold. */
+export const FEW = 12;
 
-const MAX_PLANNED = 48;
+type Pipelines = readonly { id: string; name: string; cwd: string }[];
 
-export function dayMarks(triggers: readonly Trigger[], runs: readonly TriggerRun[], sessions: Sessions, now: number, span = DAY): DayMark[] {
-  const start = now - span, end = now + span;
-  const past = runs.filter((run) => run.at >= start && run.at <= now && run.source !== 'test').map((run) => {
-    const status = statusOf(run, sessions);
-    return { at: run.at, tone: toneOf(status) as DayMark['tone'], triggerId: run.triggerId, status };
-  });
-  const planned = triggers.flatMap((trigger) => {
-    if (!trigger.enabled) return [];
-    const times: number[] = [];
-    let at = nextStart(trigger, now);
-    while (at && at <= end && times.length < MAX_PLANNED) {
-      times.push(at);
-      at = nextStart(trigger, at);
-    }
-    return times.map((time) => ({ at: time, tone: 'planned' as const, triggerId: trigger.id }));
-  });
-  const gap = span / 72;
-  let clusterStart = -Infinity, index = 0;
-  return [...past, ...planned].sort((a, b) => a.at - b.at).map((mark) => {
-    if (mark.at - clusterStart > gap * (index + 1)) { clusterStart = mark.at; index = 0; } else index += 1;
-    return { ...mark, left: (clusterStart - start) / (end - start), index };
-  });
-}
+/** The folder an automation works in: that of its pipeline when it starts one. */
+export const folderOf = (trigger: Trigger, teams: Pipelines): string => teams.find((team) => team.id === trigger.team)?.cwd ?? trigger.cwd;
 
-export function dayTicks(now: number, span = DAY, every = 6): { at: number; hour: number; left: number }[] {
-  const start = now - span, end = now + span;
-  const first = new Date(start);
-  first.setMinutes(0, 0, 0);
-  first.setHours(first.getHours() + 1);
-  const ticks: { at: number; hour: number; left: number }[] = [];
-  for (const date = first; date.getTime() < end; date.setHours(date.getHours() + 1)) {
-    if (date.getHours() % every === 0) ticks.push({ at: date.getTime(), hour: date.getHours(), left: (date.getTime() - start) / (end - start) });
+/** The automations of each folder, in the order of the names of the folders. */
+export function byFolder(triggers: readonly Trigger[], teams: Pipelines): [folder: string, held: Trigger[]][] {
+  const groups = new Map<string, Trigger[]>();
+  for (const trigger of triggers) {
+    const folder = folderOf(trigger, teams);
+    groups.set(folder, [...(groups.get(folder) ?? []), trigger]);
   }
-  return ticks;
+  const name = (folder: string) => foldQuery(folderName(folder));
+  return [...groups].sort(([a], [b]) => (name(a) === name(b) ? (a < b ? -1 : 1) : name(a) < name(b) ? -1 : 1));
+}
+
+export const START_GROUPS = ['today', 'tomorrow', 'later', 'onCall', 'never', 'paused'] as const;
+/** When an automation starts next, as the list groups them. */
+export type StartGroup = (typeof START_GROUPS)[number];
+
+/** The automations by when they start next. */
+export function byStart(triggers: readonly Trigger[], now: number): [group: StartGroup, held: Trigger[]][] {
+  const today = new Date(now).setHours(0, 0, 0, 0);
+  const groupOf = (trigger: Trigger): StartGroup => {
+    if (!trigger.enabled) return 'paused';
+    if (trigger.kind === 'webhook') return 'onCall';
+    const next = nextStart(trigger, now);
+    if (!next) return 'never';
+    const days = Math.round((new Date(next).setHours(0, 0, 0, 0) - today) / DAY);
+    return days <= 0 ? 'today' : days === 1 ? 'tomorrow' : 'later';
+  };
+  return START_GROUPS.flatMap((group) => {
+    const held = triggers.filter((trigger) => groupOf(trigger) === group);
+    return held.length ? [[group, held]] : [];
+  });
+}
+
+/** Whether an automation says what is searched: its name, its folder, its pipeline, or what it does. */
+export function saysQuery(trigger: Trigger, teams: Pipelines, query: string): boolean {
+  const needle = foldQuery(query);
+  const team = teams.find((each) => each.id === trigger.team)?.name ?? '';
+  return [trigger.name, folderName(folderOf(trigger, teams)), team, trigger.prompt, trigger.script?.command ?? ''].some((each) => foldQuery(each).includes(needle));
 }
 
 let asked: string | null = null;
 
-/** The automaton the page opens on, chosen from another page; read once. */
+/** The automation the page opens on, chosen from another page; read once. */
 export const chooseTrigger = (id: string): void => { asked = id; };
 export const takeChosenTrigger = (): string | null => {
   const id = asked;

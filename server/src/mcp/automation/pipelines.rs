@@ -6,7 +6,7 @@ use shared::types::{Effort, LaunchChoice, OrEmpty, PermissionMode, Team};
 
 use super::rights::{run_may_launch, team_needs_approval};
 use super::team_save::{member_lock, shown_team, team_from_tool};
-use super::{calling, cap_mode, filed, folder, in_team, is_run, needs_approval, relayed, string, tool_account};
+use super::{agent_for, calling, cap_mode, filed, folder, in_team, is_run, needs_approval, relayed, string, tool_account};
 use crate::base::json::{Json, as_array, stringify};
 use crate::base::text::{slice, trim};
 use crate::i18n::st;
@@ -64,7 +64,8 @@ fn members_of(call: &ToolCall<'_>, capped: bool, fallback: &PermissionMode) -> R
                 member.insert("account".to_owned(), account.into());
             }
             if capped && member.contains_key("permissionMode") {
-                cap_mode(&mut member, calling.as_ref(), fallback);
+                let agent = agent_for(call.api, &member);
+                cap_mode(&mut member, calling.as_ref(), fallback, &agent);
             }
             Ok(Value::Object(member))
         })
@@ -104,7 +105,7 @@ pub(super) async fn save(call: ToolCall<'_>) -> ToolResult {
     let members = members_of(&call, capped, &fallback)?;
     let mut given: Json = args.clone();
     if capped {
-        cap_mode(&mut given, calling.as_ref(), &fallback);
+        cap_mode(&mut given, calling.as_ref(), &fallback, &api.usual_agent());
     }
     if args.get("members").is_some_and(Value::is_array) {
         given.insert("members".to_owned(), members.into());

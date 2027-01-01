@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::{AddonsPage, Change as Desk, ModKind, PanelView, Studio, TeamView, View};
 use super::{NewSessionDraft, ToastKind};
-use crate::protocol::{ClientMessage, InspectView, LogSource, ModEnvValue, PermissionDecision, SessionExtras, SessionOptions, parse};
+use crate::protocol::{ClientMessage, InspectView, LogSource, ModEnvValue, PermissionDecision, SessionExtras, SessionOptions, Trust, parse};
 use crate::rules::simulator::SIMULATOR_LANE;
 use crate::state::layout::Rect;
 use crate::state::layout::out::OutTarget;
@@ -648,6 +648,16 @@ fn what_a_pipeline_writer_ends_with_is_said() {
     state.answer_trust(None);
     let (again, _) = state.edit(|state, effects| state.teams.describe_team(&state.store, "t", "again", options("/work"), effects));
     assert!(again);
+}
+
+#[test]
+fn an_automation_asked_for_goes_again_once_its_folder_is_trusted() {
+    let mut state = greeted(&["a"]);
+    let (asked, _) = state.describe_team(crate::state::teams::NEW_AUTOMATION, "every morning", options("/work"));
+    assert!(asked);
+    hear(&mut state, json!({ "t": "trustNeeded", "cwd": "/work", "code": {} }));
+    let again = state.answer_trust(Some(Trust::Folder)).send;
+    assert_eq!((&again[0]["options"]["background"], &again[0]["options"]["trust"]), (&json!("automation"), &json!("folder")));
 }
 
 #[test]

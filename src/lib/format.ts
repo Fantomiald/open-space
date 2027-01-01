@@ -85,6 +85,13 @@ export const withoutTrailingSeparator = (folder: string) => (/^[a-z]:[\\/]?$|^[\
 export const homeRelative = (path: string) => /^[a-z]:[\\/]|^(?:\\\\|\/\/)/i.test(path)
   ? path.replace(/\//g, '\\') : path.replace(/^\/(?:Users|home)\/[^/]+/, '~');
 
+/** The end of a path, enough to tell two folders of one name apart: "…/shop/api". */
+export function shortPath(path: string) {
+  const whole = homeRelative(path), separator = whole.includes('\\') ? '\\' : '/';
+  const parts = whole.split(separator).filter(Boolean);
+  return parts.length <= 3 ? whole : ['…', ...parts.slice(-2)].join(separator);
+}
+
 export { plural } from '../i18n/index.ts';
 
 /** "7 days" for Claude Code's "seven_day" usage window; an unknown window keeps its own name, made readable. */

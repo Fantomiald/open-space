@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use rune::{Color, Cursor, Cx, DragPayload, El, Mods, PayloadDragOutcome, PayloadHover, Shadow, TextStyle, Tx, col, el, row, text};
+use rune::{Color, Cursor, Cx, DragPayload, El, Mods, PayloadDragOutcome, PayloadHover, Shadow, Span, TextStyle, Tx, col, el, rich, row, text};
 use snowkite_core::help::format;
 use snowkite_core::protocol::{Machine, MachineState, Session};
 use snowkite_core::rules::list_sections::move_section;
@@ -11,12 +11,12 @@ use snowkite_core::state::list::labels::{self, state_label};
 use snowkite_core::state::list::list_groups::Need;
 use snowkite_core::state::list::queue::{attention_kind, is_working};
 use snowkite_core::state::list::session_line::{LineTone, SessionLine, session_line};
-use snowkite_core::state::list::status::session_status;
+use snowkite_core::state::list::status::{Status, session_status};
 use snowkite_core::words::t;
 
-use super::card;
-use super::lines::{Kind, Line, sections};
+use super::lines::{Kind, Line, hides, sections};
 use super::{Carried, agents_shown, face_of_run, file, fold, naming, open, open_run, part_key, send_sections, session};
+use super::{answers, card};
 use crate::Snowkite;
 use crate::icons;
 use crate::kit::shown::scrolling_name;
@@ -25,15 +25,15 @@ use crate::screens::branches;
 use crate::screens::menus::context_menu;
 use crate::screens::rail::saved_tags;
 use crate::screens::sessions::naming::Named;
-use crate::screens::shared::marks::{cache_dot, can_set, machine_badge, machine_offline, machine_text, pull_request_mark, session_pin, session_title, status_pin, tag_dots};
+use crate::screens::shared::marks::{cache_dot, can_set, machine_badge, machine_offline, machine_text, pull_request_brief, session_title, status_tile, suggested_chip, tag_chips};
 use crate::screens::window::session::last_there;
 use crate::theme::{Theme, sizes};
 
 pub const AGENTS_SHOWN: usize = 3;
 const NAME: TextStyle = TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(20.0);
 const MINUTE: TextStyle = sizes::SMALL;
-/// What is beside the tile of a session starts there.
-const BESIDE: f32 = 54.0;
+const BESIDE: f32 = 8.0 + sizes::HEIGHT_LARGE + 10.0;
+const SPAN: TextStyle = sizes::SMALL.lh(16.0);
 
 pub fn need_color(need: Need, theme: &Theme) -> Color {
     match need {
@@ -47,7 +47,7 @@ pub fn need_color(need: Need, theme: &Theme) -> Color {
 pub fn guess(line: &Line) -> f32 {
     match line.kind {
         Kind::Title { .. } => 42.0,
-        Kind::Row { .. } => 57.0,
+        Kind::Row { .. } => 51.0,
         Kind::Empty => 30.0,
     }
 }
@@ -60,19 +60,12 @@ fn edge(color: Color) -> Shadow {
 /// lines are not.
 pub struct Fitted {
     title: Option<El>,
-    /// what the session said last
-    said: Option<El>,
 }
 
 /// Long words until they are fitted: the same elements.
 fn plain(key: String, words: &str, font: TextStyle, color: Color) -> El {
     let inner = format!("{key}-words");
     row().key(key).w_fit().min_w(0.0).shrink().child(text(words.to_owned()).key(inner).font(font).color(color).nowrap())
-}
-
-/// As wide as its words, and no wider than its line.
-fn sliding(key: &str, words: &str, font: TextStyle, color: Color, lit: bool, cx: &Cx<Snowkite>) -> El {
-    scrolling_name(key, words, font, color, lit, cx).w_fit().min_w(0.0)
 }
 
 fn name_ink(idle: bool, lit: bool, gone: bool, theme: &Theme) -> Color {
@@ -95,17 +88,8 @@ fn shown(app: &Snowkite, id: &str) -> bool {
 }
 
 /// Its machine is out of reach.
-fn is_gone(app: &Snowkite, session: &Session) -> bool {
+pub fn is_gone(app: &Snowkite, session: &Session) -> bool {
     session.machine.as_deref().and_then(|id| app.state.store.machine(id)).is_some_and(|machine| machine.listed.state == MachineState::Offline)
-}
-
-fn line_ink(tone: LineTone, theme: &Theme) -> Color {
-    match tone {
-        LineTone::Asks => theme.colors.permission,
-        LineTone::Error => theme.colors.error,
-        LineTone::Done => theme.colors.text_secondary,
-        LineTone::Quiet => theme.colors.text_muted,
-    }
 }
 
 fn fitted(app: &Snowkite, key: &str, session: &Session, run: Option<&str>, resting: bool, cx: &mut Cx<Snowkite>) -> Fitted {
@@ -113,20 +97,19 @@ fn fitted(app: &Snowkite, key: &str, session: &Session, run: Option<&str>, resti
     let lit = app.sessions.pointed.as_deref() == Some(key);
     let gone = is_gone(app, session);
     let title = format!("{key}-title");
-    let (title, line) = if let Some(run) = run {
+    let title = if let Some(run) = run {
         let face = face_of_run(app, run, session);
         let on = face.own.iter().any(|session| active(app, &session.id));
         let ink = name_ink(face.status.is_none(), lit || on, false, theme);
-        (sliding(&title, &face.name, NAME, ink, lit, cx).role("group").label(face.name), Some(face.line))
+        scrolling_name(&title, &face.name, NAME, ink, lit, cx).w_fit().min_w(0.0).role("group").label(face.name)
     } else {
         let idle = resting || session_status(session, app.state.store.seen()).is_none();
         let ink = name_ink(idle, lit || active(app, &session.id), gone, theme);
         let title = session_title(&title, session, if resting { sizes::BODY } else { NAME }, ink, lit, cx);
         // beside its machine, which gives way first
-        (if resting { title } else { title.shrink_by(1.0) }, (!resting && !gone).then(|| session_line(session, app.state.store.seen())))
+        if resting { title } else { title.shrink_by(1.0) }
     };
-    let said = line.filter(|line| !line.code).map(|line| sliding(&format!("{key}-says-text"), &line.text, sizes::SMALL, line_ink(line.tone, theme), false, cx));
-    Fitted { title: Some(title), said }
+    Fitted { title: Some(title) }
 }
 
 /// For every line that may be built: Rune builds two views' worth on both sides of what is in sight. A line in the tree
@@ -161,6 +144,10 @@ fn ringed(area: El, app: &Snowkite, key: &str, part: usize, inset: f32) -> El {
     if here { area.box_shadow(Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 2.0, color: app.look.theme.colors.focus, inset: inset > 0.0 }) } else { area }
 }
 
+fn ringed_part(button: El, app: &Snowkite, key: &str, part: usize) -> El {
+    ringed(button, app, key, part, 0.0)
+}
+
 /// Since when a machine is out of reach.
 fn away(app: &Snowkite) -> impl Fn(&Machine) -> Option<String> {
     |machine| last_there(machine, app.sessions.now as i64, app.state.store.preferences().and_then(|preferences| preferences.time_format.as_ref()))
@@ -171,8 +158,21 @@ fn age(app: &Snowkite, session: &Session) -> String {
     format::age(&labels::Words, (app.sessions.now - since).max(0.0) as i64)
 }
 
-fn time(app: &Snowkite, words: String) -> El {
-    digits(text(words).font(MINUTE)).color(app.look.theme.colors.text_muted)
+/// Since when, in the colour of what waits for the user.
+fn time(words: String, status: Option<Status>, theme: &Theme) -> El {
+    let c = &theme.colors;
+    let (font, ink) = match status {
+        Some(Status::Permission | Status::Question) => (sizes::LABEL, c.permission),
+        Some(Status::Error) => (sizes::LABEL, c.error),
+        Some(Status::Finished) => (sizes::LABEL, c.reply),
+        _ => (MINUTE, c.text_muted),
+    };
+    digits(text(words).font(font)).color(ink)
+}
+
+/// How long a session has been as it is.
+pub fn since(app: &Snowkite, session: &Session) -> El {
+    time(age(app, session), session_status(session, app.state.store.seen()), &app.look.theme)
 }
 
 fn pin(pinned: bool, theme: &Theme) -> Option<El> {
@@ -237,7 +237,7 @@ pub fn line(app: &Snowkite, at: usize, fitted: &HashMap<String, Fitted>) -> El {
         Kind::Title { label, count, waiting, need, closed } => target(title(app, line, label, *count, need.map(|need| (need, *waiting)), *closed, at == 0), app, line),
         Kind::Empty => {
             let words = text(t().session.list.empty_section).font(sizes::SMALL).color(app.look.theme.colors.text_faint);
-            target(col().w_full().pl(34.0).pr(16.0).py(4.0).child(words), app, line)
+            target(col().w_full().pl(16.0).pr(16.0).py(4.0).child(words), app, line)
         }
         Kind::Row { session: id, run, pinned, .. } => {
             let Some(session) = session(app, id) else { return el() };
@@ -368,14 +368,27 @@ fn alive(area: El, key: &str, id: &str, press: impl Fn(&mut Snowkite, bool, &mut
     })
 }
 
-/// The tile, then two lines at its right.
-fn item(tile: El, first: El, second: El) -> El {
-    let body = col().grow(1.0).min_w(0.0).gap(3.0).child(first).child(second);
-    row().w_full().min_h(50.0).px(8.0).py(7.0).gap(10.0).items_center().child(tile).child(body)
+/// Its state, then its lines at its right: what it asks goes on below its state.
+fn item(mark: El, asks: bool, lines: impl IntoIterator<Item = El>) -> El {
+    let body = col().grow(1.0).min_w(0.0).gap(4.0).children(lines);
+    let item = row().w_full().min_h(50.0).px(8.0).py(4.0).gap(10.0).child(mark).child(body);
+    if asks { item.items_start() } else { item.items_center() }
 }
 
-fn first_line(name: El, marks: impl IntoIterator<Item = El>, time: El, after: Option<El>) -> El {
-    row().w_full().h(20.0).gap(6.0).items_center().clip_x().child(name).child(el().grow(1.0).min_w(0.0)).children(marks).child(time).children(after)
+fn first_line(name: El, marks: impl IntoIterator<Item = El>, time: Option<El>, after: Option<El>) -> El {
+    let end = marks.into_iter().chain(time).chain(after).map(|each| each.ml(10.0));
+    row().w_full().h(20.0).items_center().clip_x().child(name).child(el().grow(1.0).min_w(0.0)).children(end)
+}
+
+/// The tags of a session under its name.
+fn tags_line(key: &str, tags: &[String], suggested: Option<&str>, app: &Snowkite) -> El {
+    let theme = &app.look.theme;
+    let chips = match suggested.filter(|_| tags.is_empty()) {
+        Some(tag) => suggested_chip(&format!("{key}-suggested"), tag, theme),
+        None => tag_chips(&format!("{key}-tags"), tags, true, saved_tags(app), theme),
+    };
+    let chips = row().grow(1.0).min_w(0.0).clip_x().child(chips.min_w(0.0));
+    row().key(format!("{key}-second")).w_full().h(18.0).items_center().child(chips)
 }
 
 /// What comes before the words of a line: who asks in a pipeline, and what for.
@@ -390,29 +403,25 @@ fn leads(line: &SessionLine, who: Option<&str>) -> (Option<String>, Option<Strin
     (who.map(|who| format!("{who}:")), lead)
 }
 
-/// The line under a title: what the session asks, else what it said last.
-fn says(key: &str, line: &SessionLine, who: Option<&str>, fitted: Option<&Fitted>, theme: &Theme) -> El {
+/// The line under a title: what the session asks. `whole`: it can be answered under it, so all of it is there to read.
+fn asks(key: &str, line: &SessionLine, who: Option<&str>, whole: bool, theme: &Theme) -> El {
     let c = &theme.colors;
-    let part = |name: &str| format!("{key}-says-{name}");
-    let ink = line_ink(line.tone, theme);
-    let small = |name: &str, words: String, color: Color| text(words).key(part(name)).font(sizes::SMALL).color(color).nowrap();
     let (who, lead) = leads(line, who);
-    let words = if line.code {
-        text(line.text.clone()).key(part("text")).font(TextStyle::new(sizes::TEXT_2XS, sizes::REGULAR).mono()).color(c.text).truncate().shrink().min_w(0.0)
-    } else {
-        fitted.and_then(|fitted| fitted.said.clone()).unwrap_or_else(|| plain(part("text"), &line.text, sizes::SMALL, ink))
-    };
-    row()
-        .key(format!("{key}-says"))
-        .w_full()
-        .h(19.0)
-        .gap(5.0)
-        .items_center()
-        .clip_x()
-        .children(who.map(|who| small("lead", who, ink)))
-        .children(lead.map(|lead| small("asked", lead, ink)))
-        .child(words)
-        .children(line.more.map(|more| small("more", format!("+{more}"), c.text_muted)))
+    let (mut words, mut spans) = (String::new(), vec![]);
+    if let Some(who) = who {
+        spans.push(Span::new(0, who.len()).color(c.text_secondary));
+        words = format!("{who} ");
+    }
+    words.extend(lead.map(|lead| format!("{lead} ")));
+    let from = words.len();
+    words.push_str(&line.text);
+    if line.code {
+        spans.push(Span::new(from, words.len()).mono().size(sizes::TEXT_2XS).color(c.text_secondary));
+    }
+    let said = rich(words, spans).key(format!("{key}-asks-text")).font(SPAN).color(c.permission).shrink().min_w(0.0);
+    let said = if whole { said.wrap_anywhere() } else { said.truncate() };
+    let more = line.more.map(|more| text(format!("+{more}")).key(format!("{key}-asks-more")).font(SPAN).color(c.text_muted).nowrap());
+    row().key(format!("{key}-asks")).w_full().gap(5.0).child(said).children(more)
 }
 
 /// The same line for who hears the list.
@@ -438,28 +447,37 @@ fn session_row(app: &Snowkite, line: &Line, session: &Session, pinned: bool, fit
     let mut marks: Vec<El> = pin(pinned, theme).into_iter().collect();
     // it gives way before the title
     marks.extend(machine_badge(&format!("{key}-machine"), session, store, false, theme, away(app)).map(|badge| badge.min_w(16.0).max_w(80.0).shrink_by(4.0).clip_x()));
+    let agents = &session.subagents;
     let links = session.pull_requests.as_deref().unwrap_or_default();
+    if !agents_shown(app) && !agents.is_empty() {
+        let count = digits(text(agents.len().to_string()).font(MINUTE)).color(c.text_muted);
+        let said = (words.subagents)(agents.len() as f64);
+        let icon = icons::sized(icons::agent(), sizes::ICON_XS).color(c.text_muted);
+        marks.push(row().key(format!("{key}-agents-count")).shrink_by(0.0).gap(4.0).items_center().role("img").label(said.clone()).help(said).child(icon).child(count));
+    }
     if session.worktree.is_some() && links.is_empty() {
         marks.push(branches::mark(app, &session.id));
     }
-    marks.extend(pull_request_mark(&format!("{key}-pr"), links, false, theme));
-    let agents = &session.subagents;
-    if !agents_shown(app) && !agents.is_empty() {
-        let count = digits(text(format!("+{}", agents.len())).font(TextStyle::new(sizes::TEXT_2XS, sizes::SEMIBOLD))).color(c.text_muted);
-        marks.push(count.help((words.subagents)(agents.len() as f64)));
-    }
-    let tags = session.tags.as_deref().unwrap_or_default();
-    marks.extend(tag_dots(&format!("{key}-dots"), tags, session.suggested_tag.as_deref(), saved_tags(app), theme));
+    marks.extend(pull_request_brief(&format!("{key}-pr"), links, theme).filter(|_| !hides(app, "pulls")));
+    let tags = session.tags.as_deref().filter(|_| !hides(app, "tags")).unwrap_or_default();
+    let suggested = session.suggested_tag.as_deref().filter(|tag| tags.is_empty() && !tag.is_empty() && !hides(app, "tags"));
     let cache = cache_dot(&format!("{key}-cache"), session, app.sessions.now, store.preferences(), theme);
-    let first = first_line(title, marks, time(app, since.clone()), cache);
+    let status = session_status(session, seen);
     let line_said = session_line(session, seen);
+    let answers = answers::of_session(app, session);
     let (second, second_said) = match machine_offline(&format!("{key}-offline"), session, store, theme, away(app)) {
-        Some(offline) => (offline.h(19.0).items_center(), session.machine.as_deref().and_then(|id| store.machine(id)).map(|machine| machine_text(&machine.listed, away(app)))),
-        None => (says(key, &line_said, None, fitted, theme), Some(heard(&line_said, None))),
+        Some(offline) => {
+            (Some(offline.h(19.0).items_center()), session.machine.as_deref().and_then(|id| store.machine(id)).map(|machine| machine_text(&machine.listed, away(app))))
+        }
+        None if line_said.tone == LineTone::Asks => (Some(asks(key, &line_said, None, answers::reads_whole(&answers), theme)), Some(heard(&line_said, None))),
+        None if !tags.is_empty() || suggested.is_some() => (Some(tags_line(key, tags, suggested, app)), Some(heard(&line_said, None))),
+        None => (None, Some(heard(&line_said, None))),
     };
-    let tile = session_pin(&format!("{key}-pin"), session, seen, false, Some(state), true, theme);
-    let item = item(if gone { tile.opacity(0.5) } else { tile }, first, second);
-    let below = (agents_shown(app) && !agents.is_empty()).then(|| agents_drawn(app, line, session));
+    let first = first_line(title, marks, (!hides(app, "time")).then(|| time(since.clone(), status, theme)), cache);
+    let mark = status_tile(&format!("{key}-pin"), status, state, theme);
+    let buttons = (!answers.is_empty()).then(|| answers::drawn(app, key, &answers, |button, part| ringed_part(button, app, key, part)));
+    let item = item(if gone { mark.opacity(0.5) } else { mark }, line_said.tone == LineTone::Asks, [Some(first), second, buttons].into_iter().flatten());
+    let below = (agents_shown(app) && !agents.is_empty()).then(|| agents_drawn(app, line, session, answers.len() + 1));
     let card = ringed(ground(col().w_full().radius(sizes::RADIUS_MD).child(item).children(below), app, key, active(app, &session.id)), app, key, 0, 2.0);
     let id = session.id.clone();
     let area = alive(col().px(8.0).child(card), key, &session.id, move |app, alone, tx| super::pressed(app, &id, alone, tx));
@@ -468,19 +486,19 @@ fn session_row(app: &Snowkite, line: &Line, session: &Session, pinned: bool, fit
     let other = if name == session.name { "" } else { &session.name };
     let label = [name, other, state].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(", ");
     let mut said = tags.to_vec();
-    said.extend(session.suggested_tag.as_ref().filter(|tag| tags.is_empty() && !tag.is_empty()).map(|tag| format!("{tag} ?")));
+    said.extend(suggested.map(|tag| format!("{tag} ?")));
     said.extend(pinned.then(|| words.pinned.to_owned()));
     said.extend(second_said);
     said.push(since);
     (true, area.label(label).description(said.join(", ")).checked(shown(app, &session.id)).focus_selected(false))
 }
 
-fn agents_drawn(app: &Snowkite, line: &Line, session: &Session) -> El {
+fn agents_drawn(app: &Snowkite, line: &Line, session: &Session, part: usize) -> El {
     let c = &app.look.theme.colors;
     let words = &t().session.list;
     let agents = &session.subagents;
     let all = app.sessions.unfolded.contains(&session.id);
-    let mut lines = col().key(format!("{}-agents", line.key)).w_full().pl(BESIDE).pr(8.0).pb(6.0).mt(-8.0);
+    let mut lines = col().key(format!("{}-agents", line.key)).w_full().pl(BESIDE).pr(8.0).pb(6.0).mt(-3.0);
     for agent in agents.iter().take(if all { agents.len() } else { AGENTS_SHOWN }) {
         let task = agent.task.as_deref().filter(|task| !task.is_empty() && *task != agent.name);
         let font = if task.is_some() { TextStyle::new(sizes::TEXT_XS, sizes::SEMIBOLD) } else { sizes::LABEL };
@@ -493,10 +511,10 @@ fn agents_drawn(app: &Snowkite, line: &Line, session: &Session) -> El {
     if agents.len() > AGENTS_SHOWN {
         let said = if all { words.agents_less.to_owned() } else { (words.agents_more)((agents.len() - AGENTS_SHOWN) as f64) };
         let id = session.id.clone();
-        let more = row().key(part_key(&line.key, 1)).w_fit().h(21.6).items_center().radius(sizes::RADIUS_XS).cursor(Cursor::Pointer).role("button").label(said.clone());
+        let more = row().key(part_key(&line.key, part)).w_fit().h(21.6).items_center().radius(sizes::RADIUS_XS).cursor(Cursor::Pointer).role("button").label(said.clone());
         let more = more.expanded(all).hover_group().child(text(said).font(sizes::LABEL).color(c.text_muted).group_color(c.text));
         let more = more.on_press(move |app: &mut Snowkite, _: &mut Tx| super::unfold(app, &id)).focusable(false);
-        lines = lines.child(ringed(more, app, &line.key, 1, 0.0));
+        lines = lines.child(ringed(more, app, &line.key, part, 0.0));
     }
     lines
 }
@@ -511,29 +529,21 @@ fn run_row(app: &Snowkite, line: &Line, run: &str, front: &Session, pinned: bool
     let on = face.own.iter().any(|session| active(app, &session.id));
     let name = fitted.and_then(|fitted| fitted.title.clone()).unwrap_or_else(|| plain(format!("{key}-title"), &face.name, NAME, c.text_secondary));
     let since = age(app, front);
-    let goes = !face.ready.is_empty();
-    // the button that gives the go takes the place of the time and of the dots
-    let going = goes && (app.sessions.pointed.as_deref() == Some(key) || app.sessions.keys && app.sessions.focused && app.sessions.cursor.as_deref() == Some(key));
-    let hidden = |part: El| if going { part.opacity(0.0) } else { part };
+    let answers = answers::of_run(app, run, &face);
     let mut marks: Vec<El> = pin(pinned, theme).into_iter().collect();
-    marks.extend(pull_request_mark(&format!("{key}-pr"), &face.pull_requests, false, theme));
-    marks.extend(tag_dots(&format!("{key}-dots"), &face.tags, None, saved_tags(app), theme).map(hidden));
-    let first = first_line(name, marks, hidden(time(app, since.clone())), None);
-    let second = says(key, &face.line, face.who.as_deref(), fitted, theme);
-    let tile = status_pin(&format!("{key}-pin"), face.status, false, Some(&face.state), true, theme);
-    let item = item(tile, first, if going { second.pr(36.0) } else { second });
-    let mut card = ground(row().w_full().items_center().radius(sizes::RADIUS_MD).child(item), app, key, on);
-    if goes {
-        let (run, ready) = (run.to_owned(), face.ready.clone());
-        let go = icon_button(part_key(key, 1), face.go.clone(), icons::play().color(c.permission))
-            .on_press(move |app: &mut Snowkite, tx: &mut Tx| super::give_go(app, &run, &ready, tx))
-            .build(theme)
-            .focusable(false)
-            .fill(c.panel_raised)
-            .border(1.0, c.border);
-        let go = ringed(go, app, key, 1, 2.0);
-        card = card.child(row().pin(None, Some(0.0), Some(4.0), Some(0.0)).items_center().child(if going { go } else { go.opacity(0.0) }));
-    }
+    marks.extend(pull_request_brief(&format!("{key}-pr"), &face.pull_requests, theme).filter(|_| !hides(app, "pulls")));
+    let second = if face.line.tone == LineTone::Asks {
+        Some(asks(key, &face.line, face.who(), answers::reads_whole(&answers), theme))
+    } else if face.tags.is_empty() || hides(app, "tags") {
+        None
+    } else {
+        Some(tags_line(key, &face.tags, None, app))
+    };
+    let first = first_line(name, marks, (!hides(app, "time")).then(|| time(since.clone(), face.status, theme)), None);
+    let mark = status_tile(&format!("{key}-pin"), face.status, &face.state, theme);
+    let buttons = (!answers.is_empty()).then(|| answers::drawn(app, key, &answers, |button, part| ringed_part(button, app, key, part)));
+    let item = item(mark, face.line.tone == LineTone::Asks, [Some(first), second, buttons].into_iter().flatten());
+    let card = ground(row().w_full().items_center().radius(sizes::RADIUS_MD).child(item), app, key, on);
     let card = ringed(card, app, key, 0, 2.0);
     let (id, target, known) = (run.to_owned(), face.target.clone(), face.known);
     let area =
@@ -542,7 +552,7 @@ fn run_row(app: &Snowkite, line: &Line, run: &str, front: &Session, pinned: bool
     let area = if front.trigger.is_none() { carried(area, app, key, Carried::Session(front.id.clone())) } else { area };
     let mut said = face.tags.clone();
     said.extend(pinned.then(|| t().session.list.pinned.to_owned()));
-    said.extend([heard(&face.line, face.who.as_deref()), since]);
+    said.extend([heard(&face.line, face.who()), since]);
     let open = face.own.iter().any(|session| shown(app, &session.id));
     (true, area.label(format!("{}, {}", face.name, face.state)).description(said.join(", ")).checked(open).focus_selected(false))
 }
@@ -564,7 +574,7 @@ pub fn resting(app: &Snowkite, at: usize, fitted: &HashMap<String, Fitted>) -> E
     let title = title.shrink_by(1.0);
     let badge = machine_badge(&format!("{key}-machine"), session, store, false, theme, away(app)).map(|badge| badge.shrink_by(100.0));
     let item = row().w_full().h(sizes::HEIGHT).px(8.0).gap(10.0).items_center().radius(sizes::RADIUS_MD);
-    let item = item.child(title).children(badge).child(el().grow(1.0).min_w(0.0)).child(time(app, since.clone()));
+    let item = item.child(title).children(badge).child(el().grow(1.0).min_w(0.0)).child(time(since.clone(), None, theme));
     let item = ringed(ground(item, app, key, active(app, key)), app, key, 0, 2.0);
     let id = session.id.clone();
     let area = alive(col().w_full().px(8.0).pb(1.0).child(item), key, key, move |app, alone, tx| open(app, &id, alone, tx));

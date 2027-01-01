@@ -15,7 +15,7 @@ use crate::base::config::Config;
 use crate::base::environment::{Environment, build_claude_environment};
 use crate::base::launched::Before;
 use crate::base::server_log::{self, Level, MAX_SERVER_LOG, ServerLog, ServerLogOptions, Source};
-use crate::claude::asides::{AsideRunner, ResultWriter, Tagger, Titler, create_aside_runner, create_result_writer, create_tagger, create_titler};
+use crate::claude::asides::{AsideRunner, Writer, claude_writer, create_aside_runner};
 use crate::claude::process::{CatalogProbe, ClaudeBinary, ProcessFactory, create_catalog_probe, create_process_factory};
 use crate::devices::linked::computer_scope::{Caller, To, fan_out, shown_to};
 use crate::devices::push::notifier::{notify, notify_text, tell_desk};
@@ -33,9 +33,8 @@ pub struct Claude {
     pub spawn: ProcessFactory,
     pub probe: CatalogProbe,
     pub aside: AsideRunner,
-    pub tagger: Tagger,
-    pub result_writer: ResultWriter,
-    pub titler: Titler,
+    /// what writes the titles, the tags and the headlines
+    pub writer: Writer,
 }
 
 /// What a page last said of itself.
@@ -239,9 +238,7 @@ impl Hub {
             spawn: create_process_factory(binary.clone(), environment.clone()),
             probe: create_catalog_probe(binary.clone(), environment.clone()),
             aside: create_aside_runner(binary.clone(), environment.clone()),
-            tagger: create_tagger(binary.clone(), environment.clone()),
-            result_writer: create_result_writer(binary.clone(), environment.clone()),
-            titler: create_titler(binary.clone(), environment),
+            writer: claude_writer(binary.clone(), environment),
             binary,
         };
         *self.claude.borrow_mut() = Some(Rc::new(claude));

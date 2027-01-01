@@ -34,13 +34,20 @@ use crate::{MAIN, Place, Snowkite, icons};
 
 mod menu;
 mod plan;
+mod strip;
 #[cfg(test)]
 mod tests;
 
+pub use self::strip::{STRIP, in_strip, in_window, strip};
+
 /// How high the bar is, and a tab in it.
 pub const HEIGHT: f32 = sizes::HEIGHT;
-const TAB: f32 = sizes::HEIGHT_SMALL;
-const RADIUS: f32 = sizes::RADIUS_SM;
+const TAB: f32 = sizes::HEIGHT;
+const RADIUS: f32 = sizes::RADIUS_MD;
+/// The widest the tab of a page is.
+const MAX_PAGE: f32 = 190.0;
+/// How much of a name too long fades at its end.
+const FADE: f32 = 18.0;
 /// How wide the list of the tabs is.
 const LIST: f32 = 300.0;
 /// The most letters of a name.
@@ -62,6 +69,8 @@ pub struct TabBar {
     rename: Option<Box<(String, TextEdit)>>,
     /// the text of a name field that is closing: Rune asks for it once more
     blank: Box<TextEdit>,
+    /// the tab the pointer is on, whose cross is seen
+    lit: Option<String>,
 }
 
 /// Where the tab carried would land.
@@ -80,6 +89,14 @@ struct Carried(String);
 impl TabBar {
     fn room(&self, session: &str) -> f64 {
         self.rooms.get(session).copied().unwrap_or(self.last)
+    }
+
+    fn light(&mut self, tab: &str, on: bool) {
+        if on {
+            self.lit = Some(tab.to_owned());
+        } else if self.lit.as_deref() == Some(tab) {
+            self.lit = None;
+        }
     }
 }
 
@@ -179,6 +196,7 @@ fn bar_of(app: &Snowkite, id: &str) -> Option<String> {
 /// Goes to a tab. Pressed with the pointer, it hands the keyboard to its session; with the keys, it keeps it.
 fn show(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     app.show(id, tx);
+    app.act(tx, |desk| desk.show_sessions());
     follow_press(app, id, tx);
 }
 
@@ -294,7 +312,7 @@ pub fn bar(app: &Snowkite, session: &str, adding: bool, cx: &mut Cx<Snowkite>) -
         .shrink()
         .min_w(0.0)
         .h(HEIGHT)
-        .gap(6.0)
+        .gap(2.0)
         .items_center()
         .focus_group()
         // showing a tab reads it, which would take it out of what waits: Enter does
@@ -315,6 +333,9 @@ pub fn bar(app: &Snowkite, session: &str, adding: bool, cx: &mut Cx<Snowkite>) -
     }
     if !plan.hidden.is_empty() {
         bar = bar.child(more(session, &plan, theme));
+    }
+    if strip::in_strip(app) {
+        bar = bar.children(strip::page_tabs(app, cx));
     }
     if app.tab_bar.over.as_ref().is_some_and(|over| over.bar == session && over.tab.is_none()) {
         bar = bar.child(drop_line(theme));
@@ -362,15 +383,15 @@ fn shortcut(app: &Snowkite, action: ShortcutAction) -> String {
 /// The state of several tabs that says the most.
 fn together(key: &str, tabs: &[&Face], theme: &Theme) -> Option<El> {
     let status = most_telling(tabs.iter().map(|tab| tab.status))?;
-    Some(status_mark(key, status, status_label(status), theme))
+    Some(status_mark(key, Some(status), status_label(status), theme))
 }
 
 fn drop_line(theme: &Theme) -> El {
     el().w(2.0).h(20.0).radius(1.0).fill(theme.colors.text).inert().a11y_hidden()
 }
 
-fn tray_ground(theme: &Theme) -> El {
-    row().h(HEIGHT).padding(2.0).gap(2.0).items_center().radius(sizes::RADIUS_MD).fill(theme.colors.shade_2)
+fn tray_ground() -> El {
+    row().h(HEIGHT).gap(2.0).items_center()
 }
 
 fn tab_ground(theme: &Theme, shown: bool) -> El {
@@ -379,11 +400,17 @@ fn tab_ground(theme: &Theme, shown: bool) -> El {
     if shown { ground.fill(c.tint_2) } else { ground.hover_fill(c.tint_1) }
 }
 
-fn name(words: &str, shown: bool, slanted: bool, theme: &Theme) -> El {
+/// The name of a tab, keyed `key`: too long for its room, it fades at its end.
+fn fading_name(key: &str, words: &str, shown: bool, slanted: bool, theme: &Theme, cx: &Cx<Snowkite>) -> El {
     let c = &theme.colors;
-    let words = text(words.to_owned()).font(if slanted { sizes::LABEL.italic() } else { sizes::LABEL }).color(if shown { c.text } else { c.text_muted });
-    let words = if shown { words } else { words.group_color(c.text_secondary) };
-    words.truncate().grow(1.0).shrink().min_w(0.0)
+    let inner = format!("{key}-whole");
+    let width = |key: &str| cx.layout_size(key).map_or(0.0, |[width, _]| width);
+    let over = width(&inner) > width(key) + 0.5;
+    let font = TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(20.0);
+    let said = text(words.to_owned()).key(inner).font(if slanted { font.italic() } else { font }).color(if shown { c.text } else { c.text_muted }).nowrap();
+    let said = if shown { said } else { said.group_color(c.text_secondary) };
+    let line = row().key(key.to_owned()).grow(1.0).shrink().min_w(0.0).child(said);
+    if over { line.clip_fade_x_edges(0.0, FADE) } else { line }
 }
 
 /// The tabs of a section, and its name, which folds them.
@@ -395,7 +422,7 @@ fn tray(app: &Snowkite, plan: &Plan, section: &Section, cx: &mut Cx<Snowkite>) -
     if inside.is_empty() && !section.folded {
         return None;
     }
-    let mut tray = tray_ground(theme).key(format!("tab-tray-{}", section.key)).shrink().min_w(plan.least(section) as f32);
+    let mut tray = tray_ground().key(format!("tab-tray-{}", section.key)).shrink().min_w(plan.least(section) as f32);
     if let Some(called) = &section.name {
         let away: Vec<&Face> = section.tabs.iter().filter(|tab| !plan.order.contains(&tab.id)).collect();
         let chevron = if section.folded { icons::chevron_right() } else { icons::chevron_down() };
@@ -428,23 +455,17 @@ fn tray(app: &Snowkite, plan: &Plan, section: &Section, cx: &mut Cx<Snowkite>) -
     if inside.is_empty() {
         return Some(tray);
     }
-    let mut list = row()
+    let list = row()
         .role("tablist")
         .label(section.name.clone().unwrap_or_else(|| words.label.to_owned()))
         .shrink_by(40_000.0)
         .min_w(plan.least_tabs(section) as f32)
         .gap(2.0)
         .items_center();
-    let mut before = true;
-    for face in inside {
-        let shown = plan.current.as_ref() == Some(&face.id);
-        list = list.child(tab(app, plan, face, !(before || shown), cx));
-        before = shown;
-    }
-    Some(tray.child(list))
+    Some(tray.child(list.children(inside.into_iter().map(|face| tab(app, plan, face, cx)).collect::<Vec<_>>())))
 }
 
-/// What a tab says to who does not see it, or points at it: its name, its state, its computer, what is left in it.
+/// What a tab says to who does not see it: its name, its state, its computer, what is left in it.
 fn said(app: &Snowkite, face: &Face, now: i64) -> (Vec<String>, Option<String>) {
     let words = &t().focus.open_tabs;
     let session = find(app, &face.id);
@@ -455,8 +476,7 @@ fn said(app: &Snowkite, face: &Face, now: i64) -> (Vec<String>, Option<String>) 
     (parts.into_iter().flatten().collect(), face.preview.then(|| words.preview.to_owned()))
 }
 
-/// `apart`: a line tells it from the one before.
-fn tab(app: &Snowkite, plan: &Plan, face: &Face, apart: bool, cx: &mut Cx<Snowkite>) -> El {
+fn tab(app: &Snowkite, plan: &Plan, face: &Face, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().focus.open_tabs;
@@ -472,9 +492,6 @@ fn tab(app: &Snowkite, plan: &Plan, face: &Face, apart: bool, cx: &mut Cx<Snowki
             app.tab_bar.places.borrow_mut().insert(laid.clone(), (left, left + width));
             tx.live_only();
         });
-    if apart {
-        ground = ground.child(el().absolute(-1.5, 7.0).w(1.0).h(12.0).fill(c.tint_3).inert().a11y_hidden());
-    }
     if let Some(named) = app.tab_bar.rename.as_ref().filter(|named| named.0 == *id) {
         return ground.key(format!("open-tab-{id}")).child(name_field(id, &named.1, theme));
     }
@@ -482,13 +499,13 @@ fn tab(app: &Snowkite, plan: &Plan, face: &Face, apart: bool, cx: &mut Cx<Snowki
         ground = ground.opacity(0.35);
     }
 
+    let lit = app.tab_bar.lit.as_ref() == Some(id);
     let (parts, preview) = said(app, face, cx.unix_ms());
-    let hint: Vec<String> = parts.iter().cloned().chain(preview.as_ref().map(|_| words.preview_hint.to_owned())).collect();
     let label: Vec<String> = parts.into_iter().chain(preview).collect();
-    let mut body = row().key(key_of(id)).w_full().h_full().min_w(0.0).pl(10.0).pr(if shown { 26.0 } else { 10.0 }).gap(6.0).items_center().radius(RADIUS);
-    body = body.cursor(Cursor::Pointer).focus_ring(2.0, -2.0, c.focus).help(hint.join(" · "));
-    body = body.children(face.status.map(|status| status_mark(&format!("open-tab-{id}-state"), status, &face.state, theme)));
-    body = body.child(name(&face.name, shown, face.preview, theme));
+    let mut body = row().key(key_of(id)).w_full().h_full().min_w(0.0).pl(10.0).pr(if shown || lit { 27.0 } else { 10.0 }).gap(7.0).items_center().radius(RADIUS);
+    body = body.cursor(Cursor::Pointer).focus_ring(2.0, -2.0, c.focus);
+    body = body.children(face.status.map(|status| status_mark(&format!("open-tab-{id}-state"), Some(status), &face.state, theme)));
+    body = body.child(fading_name(&format!("open-tab-{id}-words"), &face.name, shown, face.preview, theme, cx));
     if face.draft {
         let pencil = icons::sized(icons::pencil(), sizes::ICON_XS).color(c.text_muted);
         body = body.child(el().key(format!("open-tab-{id}-draft")).ml(4.0).role("img").label(words.draft).child(pencil));
@@ -519,26 +536,35 @@ fn tab(app: &Snowkite, plan: &Plan, face: &Face, apart: bool, cx: &mut Cx<Snowki
         .on_payload_drag_end(|app: &mut Snowkite, _: PayloadDragOutcome, _: &mut Tx| (app.tab_bar.carried, app.tab_bar.over) = (None, None));
 
     let wheel = id.clone();
-    let mut whole =
-        ground.child(button).child(cross(id, &face.name, shown, theme)).on_middle_press(move |app: &mut Snowkite, tx: &mut Tx| close_tabs(app, std::slice::from_ref(&wheel), tx));
+    let mut whole = ground
+        .child(button)
+        .child(cross(id, &face.name, shown || lit, theme))
+        .on_middle_press(move |app: &mut Snowkite, tx: &mut Tx| close_tabs(app, std::slice::from_ref(&wheel), tx));
     if let Some(over) = app.tab_bar.over.as_ref().filter(|over| over.tab.as_ref() == Some(id)) {
         let line = drop_line(theme);
         whole = whole.child(if over.after { line.pin(None, Some(3.0), Some(-2.0), None) } else { line.pin(Some(-2.0), Some(3.0), None, None) });
     }
+    let pointed = id.clone();
+    let whole = whole.on_hover_change(move |app: &mut Snowkite, on, _| app.tab_bar.light(&pointed, on));
     let menu = id.clone();
     context_menu(format!("open-tab-{id}"), whole, move |app| menu::of(app, &menu))
 }
 
-fn cross(id: &str, called: &str, shown: bool, theme: &Theme) -> El {
+fn cross(id: &str, called: &str, seen: bool, theme: &Theme) -> El {
+    let closed = id.to_owned();
+    cross_button(&format!("open-tab-{id}"), called, seen, theme, move |app: &mut Snowkite, tx: &mut Tx| close_one(app, &closed, tx))
+}
+
+/// What closes the tab keyed `tab`, at its end: whole when it is `seen`, its name having left it the room.
+fn cross_button(tab: &str, called: &str, seen: bool, theme: &Theme, close: impl Fn(&mut Snowkite, &mut Tx) + 'static) -> El {
     let c = &theme.colors;
     let words = &t().focus.open_tabs;
-    let icon = icons::sized(icons::close(), sizes::ICON_XS).color(c.text_muted);
-    let mut body = row().key(format!("open-tab-{id}-close")).size(16.0, 16.0).center().radius(sizes::RADIUS_XS).cursor(Cursor::Pointer).help(words.close);
-    body = if shown { body.hover_fill(c.tint_4) } else { body.fill(c.work.mix(c.text, 0.12)).hover_fill(c.work.mix(c.text, 0.2)).group_opacity(0.0, 1.0) };
-    let closed = id.to_owned();
-    let cross = headless::Button::new(body.child(icon)).label((words.close_one)(called)).on_press(move |app: &mut Snowkite, tx: &mut Tx| close_one(app, &closed, tx));
+    let icon = icons::sized(icons::close(), sizes::ICON_XS).color(c.text_secondary).group_color(c.text);
+    let body = row().key(format!("{tab}-close")).size(18.0, 18.0).center().radius(5.0).hover_group().cursor(Cursor::Pointer).hover_fill(c.tint_4).help(words.close);
+    let body = if seen { body.child(icon) } else { body.child(icon).opacity(0.0) };
     // Delete does it from the keyboard
-    cross.build().focusable(false).pin(None, Some(4.0), Some(4.0), None)
+    let button = headless::Button::new(body).label((words.close_one)(called)).on_press(close).build();
+    button.focusable(false).pin(None, Some((TAB - 18.0) / 2.0), Some(5.0), None)
 }
 
 /// The tab of the session being asked for.
@@ -546,29 +572,32 @@ fn new_tab(theme: &Theme) -> El {
     let words = &t().focus.open_tabs;
     let called = t().focus.new_session;
     let icon = icons::sized(icons::close(), sizes::ICON_XS).color(theme.colors.text_muted);
-    let cross = row().key("open-tab-new-close").size(16.0, 16.0).center().radius(sizes::RADIUS_XS).cursor(Cursor::Pointer).hover_fill(theme.colors.tint_4);
+    let cross = row().key("open-tab-new-close").size(18.0, 18.0).center().radius(5.0).cursor(Cursor::Pointer).hover_fill(theme.colors.tint_4);
     let cross = cross.focus_ring(2.0, 0.0, theme.colors.focus).help(words.close).child(icon);
     let cross = headless::Button::new(cross).label((words.close_one)(called)).on_press(|app: &mut Snowkite, tx: &mut Tx| {
         app.act(tx, |desk| desk.close_launcher());
         focus_tab(app, None, tx);
     });
-    let tab = tab_ground(theme, true).key("open-tab-new").pl(10.0).pr(4.0).gap(6.0).child(name(called, true, false, theme)).child(cross.build().focus_group_item(false));
-    tray_ground(theme).shrink_by(0.0).child(tab)
+    let tab = tab_ground(theme, true)
+        .key("open-tab-new")
+        .pl(10.0)
+        .pr(5.0)
+        .gap(7.0)
+        .child(icons::sized(icons::pencil(), sizes::ICON_SM).color(theme.colors.text))
+        .child(text(called).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(20.0)).color(theme.colors.text).nowrap())
+        .child(cross.build().focus_group_item(false));
+    tray_ground().shrink_by(0.0).child(tab)
 }
 
 /// A tab in a list: its state, its name, its computer and its folder. Its own menu opens over it.
 fn listed(app: &Snowkite, face: &Face, key: String, return_to: &str) -> Item {
     let theme = &app.look.theme;
-    let c = &theme.colors;
     let session = find(app, &face.id);
     let machine = session.and_then(|session| app.state.store.machine(session.machine.as_deref()?)).map(|machine| &machine.listed);
     let away = machine.is_some_and(|machine| machine.state == snowkite_core::protocol::MachineState::Offline);
     let folder = session.filter(|_| !away).and_then(|session| session.cwd.split(['/', '\\']).rfind(|part| !part.is_empty()));
     let beside: Vec<&str> = machine.map(|machine| machine.name.as_str()).into_iter().chain(folder).collect();
-    let mark = match face.status {
-        Some(status) => status_mark(&format!("{key}-state"), status, &face.state, theme),
-        None => el().size(sizes::ICON_SM, sizes::ICON_SM).center().child(el().size(7.0, 7.0).radius(3.5).border(1.5, c.text_muted)),
-    };
+    let mark = status_mark(&format!("{key}-state"), face.status, &face.state, theme);
     let menu = face.id.clone();
     let state = face.status.map(|_| face.state.clone());
     let said: Vec<String> = [Some(face.name.clone()), state].into_iter().flatten().chain(beside.iter().map(|part| (*part).to_owned())).collect();

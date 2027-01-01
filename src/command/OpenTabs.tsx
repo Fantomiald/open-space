@@ -3,12 +3,12 @@ import type { SessionInfo } from '../../shared/protocol.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { TOUCH, useMedia, WIDE_LAYOUT } from '../lib/media.ts';
-import { homeRelative } from '../lib/format.ts';
+import { shortPath } from '../lib/format.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { draftedKeys, runDraft } from '../state/drafts.ts';
 import { stateLabel, statusLabel } from '../state/labels.ts';
 import { attentionKind, displayName, isWorking } from '../state/queue.ts';
-import { hasWindowRoom, isCalm, tabsInOrder, useSessions } from '../state/sessions.ts';
+import { hasWindowRoom, isCalm, selectSessionsCovered, tabsInOrder, useSessions } from '../state/sessions.ts';
 import { mostTelling, runStatuses, sessionStatus, type Status } from '../state/status.ts';
 import { fittingTabs, fixed, groupOf, neighbour } from '../state/tabs.ts';
 import { runProgress } from '../state/teams.ts';
@@ -20,6 +20,7 @@ import { MenuItems, type MenuItem } from './MenuItems.tsx';
 import { StatusMark } from './SessionFace.tsx';
 import { SessionMenuItems, useLeaving } from './SessionMenu.tsx';
 import { Submenu } from './Submenu.tsx';
+import { PageTabs, TabName, usePageTabs } from './TabStrip.tsx';
 import { runLabel } from './TeamSalon.tsx';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
@@ -28,7 +29,7 @@ import { useShortcutText } from './useShortcut.ts';
 const TAB_TYPE = 'application/x-snowkite-tab';
 /** a tab shrinks to this before it goes behind the button that lists the others */
 const MIN_TAB = 88;
-const MAX_TAB = 184;
+const MAX_TAB = 190;
 const CHAR = 7;
 const PADDING = 20;
 const CROSS = 16;
@@ -37,9 +38,9 @@ const GAP = 2;
 /** the button that lists the others, a state in it, and the gap before it */
 const MORE = 64;
 const MAX_SECTION = 140;
-const BUTTON = 34;
+const BUTTON = 30;
 const GROUP_GAP = 8;
-const GROUP_PADDING = 6;
+const GROUP_PADDING = 0;
 /** a tab being renamed: room to read what is typed */
 const RENAMING = 160;
 /** the tab of the session being asked for */
@@ -53,7 +54,7 @@ export function useTabbed(): boolean {
 
 /** The keyboard goes on from a tab, the one shown by default: the bar is another one once another session shows. */
 function focusTab(id = useSessions.getState().selectedId) {
-  if (id) requestAnimationFrame(() => document.querySelector<HTMLElement>(`.cp-stack__slot:not([inert]) [data-tab="${CSS.escape(id)}"] > [role='tab']`)?.focus({ preventScroll: true }));
+  if (id) requestAnimationFrame(() => document.querySelector<HTMLElement>(`:is(.cp-tab-strip, .cp-stack__slot:not([inert])) [data-tab="${CSS.escape(id)}"] > [role='tab']`)?.focus({ preventScroll: true }));
 }
 
 /** A tab with no room in the bar is shown to be renamed: the bar is another one by then. */
@@ -106,10 +107,10 @@ function SessionRow({ session, name, status, state, onOpen, onMenu }: Tab & { on
   const away = useSessions((s) => !!session.machine && s.machines[session.machine]?.state === 'offline');
   return (
     <button type="button" role="menuitem" onClick={onOpen} onContextMenu={onMenu}>
-      <span className="cp-open-tabs__mark">{status ? <StatusMark status={status} label={state} /> : <i />}</span>
+      <span className="cp-open-tabs__mark"><StatusMark status={status} label={state} /></span>
       <span className="cp-open-tabs__row-name">{name}</span>
       <MachineBadge session={session} />
-      {!away && <small title={homeRelative(session.cwd)}>{session.cwd.split(/[\\/]/).findLast(Boolean)}</small>}
+      {!away && <small title={shortPath(session.cwd)}>{session.cwd.split(/[\\/]/).findLast(Boolean)}</small>}
     </button>
   );
 }
@@ -183,8 +184,11 @@ function ClosedMenu({ ids, onMenu }: { ids: readonly string[]; onMenu?: (id: str
  * not fit behind a button. Their order changes only when one is dragged. `adding`: a new session is being asked for in
  * this window, in a tab of its own.
  */
-export function OpenTabs({ sessionId, adding = false }: { sessionId: string; adding?: boolean }) {
-  const current = adding ? undefined : sessionId;
+export function OpenTabs({ sessionId, adding = false, onTop = false }: { sessionId: string; adding?: boolean; onTop?: boolean }) {
+  const covered = useSessions(selectSessionsCovered);
+  const pages = usePageTabs();
+  const pagesWidth = onTop ? pages.reduce((sum, { name }) => sum + Math.min(MAX_TAB, name.length * CHAR + 58) + GAP, 0) : 0;
+  const current = adding || (onTop && covered) ? undefined : sessionId;
   const tabs = useSessions((s) => s.tabs);
   const sessions = useSessions((s) => s.sessions);
   const seen = useSessions((s) => s.seen);
@@ -226,7 +230,7 @@ export function OpenTabs({ sessionId, adding = false }: { sessionId: string; add
     const ids = new Set(among.flatMap((section) => section.ids));
     return fittingTabs(
       laidOut.filter((tab) => ids.has(tab.id)).map((tab) => ({ id: tab.id, need: needed(tab) + GAP, visited: tab.id === renaming ? Infinity : tabs.visited[tab.id] })), current,
-      room - chips - BUTTON * (closed.length ? 2 : 1) - (adding ? NEW_TAB : 0) - (ids.size < group.length ? MORE : 0), MORE,
+      room - chips - BUTTON * (closed.length ? 2 : 1) - (adding ? NEW_TAB : 0) - pagesWidth - (ids.size < group.length ? MORE : 0), MORE,
     );
   };
   const first = fitting(sections);
@@ -337,17 +341,17 @@ export function OpenTabs({ sessionId, adding = false }: { sessionId: string; add
         draggable={!touch && renaming !== tab.id} onDragStart={(event) => { carried = tab.id; event.dataTransfer.setData(TAB_TYPE, tab.id); event.dataTransfer.effectAllowed = 'move'; }} onDragEnd={() => { carried = null; setOver(null); }} {...others}
         onAuxClick={(event) => { if (event.button === 1) { event.preventDefault(); closeTabs([tab.id]); } }}
       >
-        {renaming === tab.id ? nameField(tab) : <Tooltip text={[tab.name, tab.status && tab.state, tab.machine, tab.draft && words.draft, tab.preview && words.previewHint].filter(Boolean).join(' · ')}><button
+        {renaming === tab.id ? nameField(tab) : <button
           type="button" role="tab" className="cp-open-tab__name" aria-selected={shown} aria-keyshortcuts="Delete" tabIndex={shown || (adding && tab.id === order[0]) ? 0 : -1}
           onClick={(event) => { if (event.metaKey || event.ctrlKey) toggleOpen(tab.id); else openHidden(tab.id, event); }} onDoubleClick={(event) => { event.stopPropagation(); keepTab(tab.id); }}
           onKeyDown={(event) => { menuKey(event); onKeyDown(tab.id)(event); }}
         >
           {tab.status && <span className="cp-open-tabs__mark"><StatusMark status={tab.status} label={tab.state} /></span>}
-          <span className="cp-open-tab__text">{tab.name}</span>
+          <TabName>{tab.name}</TabName>
           {tab.machine && <span className="cp-sr-only">{tab.machine}</span>}
           {tab.preview && <span className="cp-sr-only">{words.preview}</span>}
           {tab.draft && <span className="cp-open-tab__draft" role="img" aria-label={words.draft}><PencilIcon /></span>}
-        </button></Tooltip>}
+        </button>}
         <button type="button" className="cp-open-tab__close" tabIndex={-1} aria-label={words.closeOne(tab.name)} title={words.close} onClick={() => closeFromKeyboard(tab.id)}><CloseIcon /></button>
       </div>
     );
@@ -392,9 +396,10 @@ export function OpenTabs({ sessionId, adding = false }: { sessionId: string; add
           )}
         </BarMenu>
       )}
+      {onTop && <PageTabs />}
       {adding ? (
         <div className="cp-open-tabs__group" data-adding="true"><div className="cp-open-tab" data-shown="true">
-          <span className="cp-open-tab__name"><span className="cp-open-tab__text">{t.focus.newSession}</span></span>
+          <span className="cp-open-tab__name"><PencilIcon /><span className="cp-open-tab__text">{t.focus.newSession}</span></span>
           <button type="button" className="cp-open-tab__close" aria-label={words.closeOne(t.focus.newSession)} title={words.close} onClick={() => { closeLauncher(); focusTab(); }}><CloseIcon /></button>
         </div></div>
       ) : (

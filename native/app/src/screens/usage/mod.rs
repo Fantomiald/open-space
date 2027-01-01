@@ -1,7 +1,7 @@
 //! The usage panel of the settings (`src/command/UsagePanel.tsx`): what Claude Code used on this computer, by day, model
 //! and project, and the week told back. The sums are the core's, `state::accounts::usage`.
 
-mod days;
+pub mod days;
 mod look;
 mod overview;
 mod rewind;

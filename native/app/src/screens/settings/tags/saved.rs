@@ -82,7 +82,7 @@ fn field(app: &Snowkite, at: usize, name: bool) -> El {
 /// The colours in a line of the menu.
 const LINE: usize = 6;
 
-/// The dot of a tag, which opens the twelve colours and the automatic one, the one of its name.
+/// The dot of a tag, which opens the twelve colours and the choice of none.
 fn dot(app: &Snowkite, at: usize, tag: &SavedTag, layer: &mut Vec<El>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
@@ -91,7 +91,7 @@ fn dot(app: &Snowkite, at: usize, tag: &SavedTag, layer: &mut Vec<El>) -> El {
     let open = app.tags.is_open(&key);
     let said = (words.color_of)(&tag.name);
     let shown = tags::hue(&tag.name, std::slice::from_ref(tag));
-    let round = |hue: usize, size: f32| el().size(size, size).radius(size / 2.0).fill(theme.tag_dot(hue));
+    let round = |hue: Option<usize>, size: f32| el().size(size, size).radius(size / 2.0).fill(theme.tag_dot(hue));
     let body = row().key(key.clone()).size(24.0, 24.0).center().radius(sizes::RADIUS_SM).hover_fill(c.tint_2).cursor(Cursor::Pointer).child(round(shown, 10.0)).help(words.color);
     let body = if open { body.fill(c.tint_2) } else { body };
     let opened = key.clone();
@@ -110,17 +110,18 @@ fn dot(app: &Snowkite, at: usize, tag: &SavedTag, layer: &mut Vec<El>) -> El {
         headless::Button::new(ring(body, theme)).label(name).on_press(pick).build().role("menuitemradio").checked(checked)
     };
     let swatch = |hue: usize| {
-        let body = row().size(28.0, 28.0).center().radius(sizes::RADIUS_SM).hover_fill(c.tint_2).cursor(Cursor::Pointer).child(round(hue, 16.0));
-        let body = if hue == shown { body.border(1.5, c.text) } else { body };
-        let swatch = choice(hue.to_string(), body, (words.color_number)(hue as f64 + 1.0), u8::try_from(hue).ok(), hue == shown);
-        if hue == shown { swatch.autofocus() } else { swatch }
+        let body = row().size(28.0, 28.0).center().radius(sizes::RADIUS_SM).hover_fill(c.tint_2).cursor(Cursor::Pointer).child(round(Some(hue), 16.0));
+        let body = if Some(hue) == shown { body.border(1.5, c.text) } else { body };
+        let swatch = choice(hue.to_string(), body, (words.color_number)(hue as f64 + 1.0), u8::try_from(hue).ok(), Some(hue) == shown);
+        if Some(hue) == shown { swatch.autofocus() } else { swatch }
     };
     let content = || {
         let lines = (0..tags::COLORS.len()).step_by(LINE).map(|from| row().gap(2.0).children((from..from + LINE).map(swatch)));
-        let auto = text(words.color_auto).font(sizes::SMALL).color(c.text).grow(1.0).a11y_hidden();
-        let auto = menu_row(String::new(), c).child(auto).child(menu_check(tag.hue.is_none(), c));
-        let auto = choice("auto".to_owned(), auto, words.color_auto.to_owned(), None, tag.hue.is_none());
-        col().role("menu").label(said.clone()).directional_focus().children(lines).child(menu_line(c)).child(auto)
+        let none = text(words.color_none).font(sizes::SMALL).color(c.text).grow(1.0).a11y_hidden();
+        let none = menu_row(String::new(), c).child(none).child(menu_check(tag.hue.is_none(), c));
+        let none = choice("none".to_owned(), none, words.color_none.to_owned(), None, tag.hue.is_none());
+        let none = if shown.is_none() { none.autofocus() } else { none };
+        col().role("menu").label(said.clone()).directional_focus().children(lines).child(menu_line(c)).child(none)
     };
     Popover::new(&format!("{key}-menu"), &said, button, open).from_left().on_close(|app: &mut Snowkite, _| app.tags.open = None).content(content).build(theme, layer)
 }

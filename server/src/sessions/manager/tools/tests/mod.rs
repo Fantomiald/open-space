@@ -105,6 +105,7 @@ pub(super) struct Deps {
     pub remote_by_default: Cell<bool>,
     pub auto_tag: Cell<bool>,
     pub tagger: RefCell<Option<Tagger>>,
+    pub writers_asked: RefCell<Vec<String>>,
     pub tag_choices: RefCell<Vec<SavedTag>>,
     pub tag_fallback: RefCell<String>,
     pub result_writer: RefCell<Option<ResultWriter>>,
@@ -185,7 +186,8 @@ impl ManagerDeps for Deps {
     fn auto_tag(&self) -> bool {
         self.auto_tag.get()
     }
-    fn tagger(&self) -> Option<Tagger> {
+    fn tagger(&self, agent: &str) -> Option<Tagger> {
+        self.writers_asked.borrow_mut().push(agent.to_owned());
         self.tagger.borrow().clone()
     }
     fn tag_choices(&self) -> Vec<SavedTag> {
@@ -194,7 +196,8 @@ impl ManagerDeps for Deps {
     fn tag_fallback(&self) -> String {
         self.tag_fallback.borrow().clone()
     }
-    fn result_writer(&self) -> Option<ResultWriter> {
+    fn result_writer(&self, agent: &str) -> Option<ResultWriter> {
+        self.writers_asked.borrow_mut().push(agent.to_owned());
         self.result_writer.borrow().clone()
     }
     fn ask_aside(&self) -> Option<AsideRunner> {
@@ -288,6 +291,7 @@ impl World {
             remote_by_default: Cell::new(false),
             auto_tag: Cell::new(false),
             tagger: RefCell::default(),
+            writers_asked: RefCell::default(),
             tag_choices: RefCell::default(),
             tag_fallback: RefCell::new("set".to_owned()),
             result_writer: RefCell::default(),

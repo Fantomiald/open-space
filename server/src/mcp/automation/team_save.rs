@@ -4,8 +4,8 @@
 use crate::base::json::truthy;
 use serde_json::{Value, json};
 use shared::automation::scripts::parse_script;
-use shared::automation::teams::{new_member_id, wait_of};
-use shared::automation::triggers::{UNSET_SPAWNED, provider_of};
+use shared::automation::teams::{crew_provider_of, new_member_id, wait_of};
+use shared::automation::triggers::UNSET_SPAWNED;
 use shared::types::{Team, TeamMember, TeamRun, TeamWait};
 
 use super::rights::drops_user_rules;
@@ -47,6 +47,10 @@ pub(super) fn member_lock(args: &Json, base: Option<&Team>, session: bool) -> Op
     if drops_user_rules(args.get("lead").and_then(|lead| lead.get("restrict"))) {
         return Some(triggers.claude_md_from_page);
     }
+    let lead_provider = base.and_then(|base| base.input.lead.provider.clone());
+    if args.get("lead").and_then(|lead| lead.get("provider")).is_some_and(|given| crew_provider_of(Some(given)).ok() != Some(lead_provider)) {
+        return Some(triggers.provider_from_page);
+    }
     for member in objects(args.get("members"))? {
         let own = own_of(base, member);
         // a list, the saved one: rules written as one text are rules too
@@ -68,7 +72,7 @@ pub(super) fn member_lock(args: &Json, base: Option<&Team>, session: bool) -> Op
             return Some(triggers.claude_md_from_page);
         }
         let own_provider = own.and_then(|own| own.provider.clone());
-        if member.get("provider").is_some_and(|given| provider_of(given).ok() != Some(own_provider)) {
+        if member.get("provider").is_some_and(|given| crew_provider_of(Some(given)).ok() != Some(own_provider)) {
             return Some(triggers.provider_from_page);
         }
     }
@@ -209,7 +213,7 @@ pub(super) fn team_from_tool(args: &Json, folder: String, base: Option<&Team>) -
     if let (Some(lead), Some(base)) = (args.get("lead").and_then(Value::as_object), base) {
         // what a tool does not see on the page, or says nothing of, is kept
         let saved = json!(base.input.lead);
-        let mut merged: Json = ["uprightSpot", "restrict"].into_iter().filter_map(|key| Some((key.to_owned(), saved.get(key)?.clone()))).collect();
+        let mut merged: Json = ["uprightSpot", "restrict", "provider"].into_iter().filter_map(|key| Some((key.to_owned(), saved.get(key)?.clone()))).collect();
         merged.extend(lead.clone());
         team.insert("lead".to_owned(), merged.into());
     }

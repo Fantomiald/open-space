@@ -47,7 +47,7 @@ pub(super) fn head(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
     // drawn without its menus: those are over the whole window
     let mut layer = vec![];
     let line = chips::line(app, shown, cx, &mut layer);
-    let in_tabs = app.state.desk.tabbed() && !shown.detached;
+    let in_tabs = tabs::in_window(app) && !shown.detached;
     let width = shown.window.width;
     let narrow = width <= NARROW;
     let one_line = in_tabs && width > TWO_LINES;
@@ -101,7 +101,7 @@ pub(super) fn head(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
         rows = rows.child(first.children(line).child(status).child(controls(app, shown).key("head-controls")));
     }
 
-    let mut head = col().w_full().hover_group().py(10.0).child(rows);
+    let mut head = col().w_full().hover_group().py(6.0).child(rows);
     if let Some(why) = &shown.session.error {
         let ink = c.error;
         let words = text(why.clone()).font(sizes::SMALL.lh(sizes::TEXT_XS * 1.4)).color(ink).wrap().shrink().min_w(0.0);
@@ -140,7 +140,7 @@ pub(super) fn head(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
 
 /// No room for Git in the head: it is in the list of the tools.
 pub(super) fn git_is_a_tool(app: &Snowkite, shown: &Shown) -> bool {
-    let in_tabs = app.state.desk.tabbed() && !shown.detached;
+    let in_tabs = tabs::in_window(app) && !shown.detached;
     let agents = !shown.agents.is_empty() && shown.run.is_none();
     !in_tabs && shown.window.width < CROWDED && (agents || chips::any(app, shown))
 }
@@ -207,7 +207,7 @@ fn title(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
         .gap(sizes::SPACE_2)
         .shrink()
         .min_w(68.0)
-        .child(session_pin(&format!("pin-{id}"), session, seen, false, Some(label), false, theme))
+        .child(session_pin(&format!("pin-{id}"), session, seen, false, Some(label), theme))
         .child(name);
     if shown.window.width > NARROW {
         title = title.max_w_frac(0.45);
@@ -281,13 +281,14 @@ fn controls(app: &Snowkite, shown: &Shown) -> El {
     let tools = tools::list(app, id, git_is_a_tool(app, shown), &mut vec![]);
     let more = icon_button(format!("more-{id}"), words.more, icons::more()).build(theme);
     let closed = id.to_owned();
-    let in_tabs = app.state.desk.tabbed() && !shown.detached;
+    let in_tabs = tabs::in_window(app) && !shown.detached;
     let hides = if in_tabs { t().focus.open_tabs.close_window } else { words.hide };
     let close = icon_button(format!("close-{id}"), if shown.detached { t().common.out.close } else { hides }, icons::close());
     let close = close.on_press(move |app: &mut Snowkite, tx: &mut Tx| if in_tabs { app.act(tx, |desk| desk.close_window(&closed)) } else { super::hide(app, &closed, tx) });
     let controls = controls.child(tools).child(session_menu_under(format!("more-{id}"), more, id, actions(shown)));
     // alone in tabs, a window has no cross: each tab has its own
-    controls.children((!in_tabs || shown.several).then(|| close.build(theme)))
+    let crossed = shown.detached || shown.several || !app.state.desk.tabbed();
+    controls.children(crossed.then(|| close.build(theme)))
 }
 
 /// What the head keeps out of sight, so it has room for its name: every action of the session, then the search, showing it

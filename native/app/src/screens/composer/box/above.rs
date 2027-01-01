@@ -443,6 +443,9 @@ fn origin(app: &Snowkite, session: &Session) -> Option<El> {
 
 /// Says when a long conversation is worth compacting, with the button that does it, told what to keep.
 fn compact_hint(app: &Snowkite, session: &Session) -> Option<El> {
+    if hints::compacting(session) {
+        return None;
+    }
     let theme = &app.look.theme;
     let (level, tone) = match context_level(session.context.as_ref())? {
         ContextLevel::Calm => return None,

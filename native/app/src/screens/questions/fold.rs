@@ -68,7 +68,7 @@ pub fn summary(prompt: &PermissionPrompt) -> (String, String) {
 
 pub(super) fn of_session(app: &Snowkite, session: &Session, prompt: &PermissionPrompt) -> El {
     let theme = &app.look.theme;
-    let pin = session_pin(&format!("fold-pin-{}", session.id), session, app.state.store.seen(), false, None, false, theme);
+    let pin = session_pin(&format!("fold-pin-{}", session.id), session, app.state.store.seen(), false, None, theme);
     let (title, about) = summary(prompt);
     line(&prompt.request_id, pin, &title, &about, theme)
 }

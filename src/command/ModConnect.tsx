@@ -7,7 +7,7 @@ import { BackIcon, CheckIcon, ColumnsIcon, ExternalLinkIcon, GuardIcon, KeyIcon,
 import type { MenuItem } from './MenuItems.tsx';
 import { Modal } from './Modal.tsx';
 import { ActionMenu } from './ModWindows.tsx';
-import { ModLogo } from './ModLogo.tsx';
+import { ModLogo, originOf } from './ModLogo.tsx';
 import { Problem, Waiting } from './ToolConnections.tsx';
 import { ToolLogo, ToolMark } from './ToolLogo.tsx';
 import { connect } from './ToolsTab.tsx';
@@ -41,7 +41,7 @@ export function ModConnectDialog() {
 function Head({ mod, service }: { mod: ModInfo; service: ModService }) {
   return (
     <div className="cp-mod-connect__head">
-      <ModLogo official={mod.catalog?.id ?? null} icon={mod.icon} chosen={mod.logo} />
+      <ModLogo official={originOf(mod)} icon={mod.icon} chosen={mod.logo} />
       <p>{t.mods.connect.may[service](mod.name)}</p>
     </div>
   );

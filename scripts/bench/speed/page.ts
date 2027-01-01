@@ -50,6 +50,8 @@ export async function openPage(here: Throwaway, pair: string, sessionId: string)
       localStorage.setItem('poste:sound', 'false');
       // the news of the version would open over the page
       localStorage.setItem('poste:whats-new', '"999.0.0"');
+      localStorage.setItem('poste:tours', '["automata","pipelines","tools","mods","dashboards"]');
+      localStorage.setItem('poste:first-steps', '{"done":[],"closed":true}');
     }`);
   await chrome.page('Page.navigate', { url: pair });
   // still for 2 s: what is drawn late (the colours of the code) counts in the start

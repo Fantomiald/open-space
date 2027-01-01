@@ -319,7 +319,7 @@ pub(super) fn pane(app: &Snowkite, session: &Session, view: &View) -> El {
     }));
     let name = text(root.to_owned()).font(TextStyle { weight: sizes::MEDIUM, ..sizes::BODY }).color(c.text).truncate();
     let head = row().w_full().h(43.0).pl(sizes::SPACE_3).pr(sizes::SPACE_2).gap(sizes::SPACE_2).items_center();
-    let head = head.child(name.grow(1.0).min_w(0.0).help(session.cwd.clone())).child(tools);
+    let head = head.child(name.grow(1.0).min_w(0.0).help(snowkite_core::help::format::short_path(&session.cwd))).child(tools);
 
     let store = &app.state.store;
     let away = away_note(&format!("files-{id}-away"), session.machine.as_deref(), None, store, theme).map(|note| row().w_full().padding(sizes::SPACE_3).child(note));

@@ -1,7 +1,7 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, type Ref, useState } from 'react';
 import { addedAgent } from '../../shared/providers.ts';
 import type { AccountInfo, WorkerCli } from '../../shared/protocol.ts';
-import { agentRunner, type CatalogTool, connectedSummary, summaryOf, TOOL_CATEGORIES, type ToolRunner, type ToolSummary } from '../../shared/tools.ts';
+import { agentRunner, type CatalogTool, chooseConnection, hideServer, NO_CONNECTION, connectedSummary, summaryOf, TOOL_CATEGORIES, type ToolRunner, type ToolSummary } from '../../shared/tools.ts';
 import { language, t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
 import { catalogAgent } from '../state/agent-catalog.ts';
@@ -9,12 +9,18 @@ import { agentName } from '../state/agent-name.ts';
 import { accountsWith, githubState, isGithub, matchesTool, opensFor, shownLogo, type ShownTool, shownTools, toolName } from '../state/tools.ts';
 import { AccountBadge, accountName, useReadyAgents } from './Accounts.tsx';
 import { AgentBadge } from './AgentBadge.tsx';
-import { Group } from './Group.tsx';
+import { Group, GroupAction } from './Group.tsx';
 import { McpIcon, PlusIcon, StartingIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
+import { Switch } from './Switch.tsx';
 import { Tile } from './Tiles.tsx';
 import { ToolLogo } from './ToolLogo.tsx';
 import { ToolsMap } from './ToolsMap.tsx';
+import { DescribeField } from './DescribeField.tsx';
+import { Examples } from './Place.tsx';
+import { SearchField } from './SearchField.tsx';
+import type { Found } from './ServerDialog.tsx';
+import { toolAsk } from '../state/tool-ask.ts';
 
 export interface Runner { id: ToolRunner; name: string; badge: ReactNode; agent: WorkerCli | null; account: AccountInfo | null }
 
@@ -60,63 +66,130 @@ export const connect = (id: string, what: 'login' | 'cancel' | 'remove') => useS
 
 export const signIn = (name: string, account: string) => useSessions.getState().send({ t: 'serverLogin', name, account });
 
-export function ToolsTab({ query, open, onOpen, onAdd, onNext }: { query: string; open: string | null; onOpen: (key: string) => void; onAdd: () => void; onNext: () => void }) {
+const KINDS = ['all', 'code', 'team', 'product'] as const;
+/** What each kind holds: what a team plans and writes with is one. */
+const HELD: Record<(typeof KINDS)[number], readonly string[]> = { all: TOOL_CATEGORIES, code: ['code'], team: ['project', 'knowledge'], product: ['product'] };
+
+export function ToolsTab({ query, search, onQuery, open, onOpen, onNext, onAdd }: { query: string; search: Ref<HTMLInputElement>; onQuery: (query: string) => void; open: string | null; onOpen: (key: string) => void; onNext: () => void; onAdd: (found?: Found) => void }) {
   const { state, installed, offered, accounts, runners, summary, live, serves } = useTools();
   const claude = useSessions((s) => s.claude?.found !== false);
   const logos = useSessions((s) => s.preferences.toolLogos);
+  const [asked, setAsked] = useState('');
+  const [only, setOnly] = useState<'all' | 'on'>('all');
+  const [kind, setKind] = useState<(typeof KINDS)[number]>('all');
   const words = t.addons.tools;
   const wordsOf = (tool: CatalogTool) => [tool.name[language], tool.line[language], words.categories[tool.category]];
-  const mine = installed.filter((each) => matchesTool(query, each.tool ? [...wordsOf(each.tool), each.server?.name ?? '', ...(each.connected?.connections.map(({ label }) => label) ?? [])] : [toolName(each), words.own]));
+  const answers = (each: ShownTool) => ['on', 'some', 'connections', 'local'].includes(summary(each).is);
+  const on = (each: ShownTool) => answers(each) && (live(each) || !turns(each));
+  const mine = installed.filter((each) => (only === 'all' || on(each)) && matchesTool(query, each.tool ? [...wordsOf(each.tool), each.server?.name ?? '', ...(each.connected?.connections.map(({ label }) => label) ?? [])] : [toolName(each), words.own]));
   const preferences = useSessions((s) => s.preferences);
   const holder = (from: WorkerCli | 'claude') => (from !== 'claude' && !addedAgent(preferences, from) && catalogAgent(from)?.name) || agentName(from, preferences);
-  const found = (state?.found ?? []).filter((each) => matchesTool(query, [each.name, holder(each.from)]));
-  const others = offered.filter((tool) => matchesTool(query, wordsOf(tool)));
+  const hidden = only === 'on' && mine.length > 0;
+  const found = hidden ? [] : (state?.found ?? []).filter((each) => matchesTool(query, [each.name, holder(each.from)]));
+  const matching = hidden ? [] : offered.filter((tool) => matchesTool(query, wordsOf(tool)));
+  const others = matching.filter((tool) => query.trim() || HELD[kind].includes(tool.category));
+  const ask = () => {
+    if (!asked.trim()) return;
+    const answer = toolAsk(asked, installed.filter((each) => !each.tool).map((each) => ({ key: each.key, name: toolName(each) })));
+    if (answer.is === 'tool') onOpen(answer.key);
+    else if (answer.is === 'server') onAdd(answer);
+    else { setOnly('all'); onQuery(answer.query); }
+    setAsked('');
+  };
   return (
     <>
-      <ToolsMap tools={installed} runners={runners} live={live} serves={serves} onOpen={onOpen} onNext={onNext} />
-      {mine.length > 0 && (
-        <Group title={words.installed} count={mine.length} holds="tiles">
-          {mine.map((each) => (
-            <Tile key={each.key} name={toolName(each)} line={each.tool?.line[language] ?? (isLocal(each) ? words.ownLocal : words.ownRemote)} logo={<ToolLogo logo={shownLogo(each, logos)} local={isLocal(each)} />} open={open === each.key} onOpen={() => onOpen(each.key)}>
-              <State summary={summary(each)} github={isGithub(each.tool)} onAct={() => {
-                const { server, connected } = each;
-                if (connected?.connections.length === 1) connect(connected.connections[0].id, 'login');
-                else if (server && accounts.length < 2) signIn(server.name, accounts[0]?.id ?? '');
-                onOpen(each.key);
-              }} />
-            </Tile>
-          ))}
-        </Group>
-      )}
-      {found.length > 0 && (
-        <Group title={words.found} count={found.length} holds="tiles">
-          {found.map((each) => (
-            <Tile key={each.name} name={each.name} line={words.foundIn(holder(each.from))} logo={<ToolLogo logo={each.tool ?? each.logo ?? null} local={each.kind === 'local'} />}>
-              <button type="button" className="cp-button" aria-label={words.giveNamed(each.name)} onClick={() => useSessions.getState().send({ t: 'importServer', from: each.from, name: each.name })}>{words.give}</button>
-            </Tile>
-          ))}
-        </Group>
-      )}
-      {TOOL_CATEGORIES.map((category) => {
-        const list = others.filter((tool) => tool.category === category);
-        return list.length > 0 && (
-          <Group key={category} title={words.categories[category]} holds="tiles">
-            {list.map((tool) => (
-              <Tile key={tool.id} name={tool.name[language]} line={tool.line[language]} logo={<ToolLogo logo={tool.id} />} open={open === tool.id} onOpen={() => onOpen(tool.id)}>
-                {state?.working.includes(tool.id)
-                  ? <span className="cp-tile__state" role="status"><StartingIcon />{words.states.installing}</span>
-                  : <button type="button" className="cp-icon-button" data-variant="outlined" disabled={!claude && !!tool.claudeOnly} aria-label={`${words.install} ${tool.name[language]}`} title={`${words.install} ${tool.name[language]}`} onClick={() => { installTool(tool); onOpen(tool.id); }}><PlusIcon /></button>}
-              </Tile>
+      <div className="cp-wish">
+        <DescribeField value={asked} words={words.ask} onChange={setAsked} onSend={ask} />
+        <Examples all={words.examples} onPick={setAsked} />
+      </div>
+      <ToolsMap tools={installed} offered={offered} runners={runners} live={live} serves={serves} onOpen={onOpen} onNext={onNext} />
+      <section className="cp-mine" aria-label={words.installed}>
+        <div className="cp-mine__bar">
+          <SearchField ref={search} label={words.search} value={query} onChange={onQuery} />
+          <div className="cp-segmented" role="radiogroup" aria-label={words.filter}>
+            {(['all', 'on'] as const).map((each) => <button key={each} type="button" role="radio" aria-checked={only === each} onClick={() => setOnly(each)}>{words.filters[each]}</button>)}
+          </div>
+        </div>
+        {only === 'on' && !mine.length && !query.trim() && <p className="cp-muted">{words.noneOn}</p>}
+        {mine.length > 0 && (
+          <ul className="cp-block">
+            {mine.map((each) => (
+              <ToolRow key={each.key} off={answers(each) && !on(each)} name={toolName(each)} line={each.tool?.line[language] ?? (isLocal(each) ? words.ownLocal : words.ownRemote)} logo={<ToolLogo logo={shownLogo(each, logos)} local={isLocal(each)} />} open={open === each.key} onOpen={() => onOpen(each.key)}>
+                {answers(each) && turns(each)
+                  ? <>
+                    {!on(each) && <span className="cp-tile__state">{words.states.off}</span>}
+                    {on(each) && summary(each).is === 'some' && <ToolState summary={summary(each)} />}
+                    <Switch checked={on(each)} label={words.use(toolName(each))} onChange={(wanted) => turnTool(each, wanted, runners)} />
+                  </>
+                  : <State summary={summary(each)} github={isGithub(each.tool)} onAct={() => {
+                    const { server, connected } = each;
+                    if (connected?.connections.length === 1) connect(connected.connections[0].id, 'login');
+                    else if (server && accounts.length < 2) signIn(server.name, accounts[0]?.id ?? '');
+                    onOpen(each.key);
+                  }} />}
+              </ToolRow>
             ))}
-          </Group>
-        );
-      })}
-      {!mine.length && !others.length && !found.length && (
+          </ul>
+        )}
+      </section>
+      {found.length > 0 && (
+        <Group title={words.found} count={found.length} holds="plain">
+          <ul className="cp-block">
+            {found.map((each) => (
+              <ToolRow key={each.name} name={each.name} line={words.foundIn(holder(each.from))} logo={<ToolLogo logo={each.tool ?? each.logo ?? null} local={each.kind === 'local'} />}>
+                <button type="button" className="cp-button" aria-label={words.giveNamed(each.name)} onClick={() => useSessions.getState().send({ t: 'importServer', from: each.from, name: each.name })}>{words.give}</button>
+              </ToolRow>
+            ))}
+          </ul>
+        </Group>
+      )}
+      {matching.length > 0 && (
+        <Group title={words.connectable} holds="tiles">
+          {!query.trim() && (
+            <GroupAction>
+              <div className="cp-segmented" role="radiogroup" aria-label={words.kinds}>
+                {KINDS.map((each) => <button key={each} type="button" role="radio" aria-checked={kind === each} onClick={() => setKind(each)}>{words.kind[each]}</button>)}
+              </div>
+            </GroupAction>
+          )}
+          {others.map((tool) => (
+            <Tile key={tool.id} name={tool.name[language]} line={tool.line[language]} logo={<ToolLogo logo={tool.id} />} open={open === tool.id} onOpen={() => onOpen(tool.id)}>
+              {state?.working.includes(tool.id)
+                ? <span className="cp-tile__state" role="status"><StartingIcon />{words.states.installing}</span>
+                : <button type="button" className="cp-icon-button cp-tile__add" disabled={!claude && !!tool.claudeOnly} aria-label={`${words.install} ${tool.name[language]}`} title={`${words.install} ${tool.name[language]}`} onClick={() => { installTool(tool); onOpen(tool.id); }}><PlusIcon /></button>}
+            </Tile>
+          ))}
+        </Group>
+      )}
+      {query.trim() && !mine.length && !matching.length && !found.length && (
         <EmptyState icon={<McpIcon />} title={words.none(query.trim())} text={words.noneText}>
-          <button type="button" className="cp-button" onClick={onAdd}><PlusIcon />{t.addons.server.title}</button>
+          <button type="button" className="cp-button" onClick={() => onAdd()}><PlusIcon />{t.addons.server.title}</button>
         </EmptyState>
       )}
     </>
+  );
+}
+
+/** Whether who uses it can be turned on and off from here: a command of Claude Code's own is always there. */
+const turns = ({ tool, server, connected }: ShownTool) => !!connected || isGithub(tool) || server?.kind === 'remote';
+
+/** Gives a tool to every agent that may use it, or takes it from all of them: it stays signed in. */
+function turnTool({ tool, server, connected }: ShownTool, on: boolean, runners: readonly Runner[]) {
+  const { preferences, setPreferences, accounts } = useSessions.getState();
+  if (connected) setPreferences({ toolUses: runners.reduce((uses, { id }) => chooseConnection(uses, id, connected.name, on ? null : NO_CONNECTION), preferences.toolUses ?? {}) });
+  else if (server) setPreferences({ hiddenServers: accounts.reduce((hidden, { id }) => hideServer(hidden, id, server.name, !on), preferences.hiddenServers ?? {}) });
+  else if (isGithub(tool)) setPreferences({ forges: { ...preferences.forges, github: on } });
+}
+
+/** A tool among those at hand: it opens whole, but for what is done from it at its right. */
+function ToolRow({ name, line, logo, open, off, onOpen, children }: { name: string; off?: boolean; line: string; logo: ReactNode; open?: boolean; onOpen?: () => void; children?: ReactNode }) {
+  return (
+    <li className="cp-tool-row" data-open={open || undefined} data-off={off || undefined}>
+      {onOpen && <button type="button" className="cp-tile__open" aria-expanded={open} aria-label={name} onClick={onOpen} />}
+      {logo}
+      <span className="cp-tile__text"><strong title={name}>{name}</strong><small>{line}</small></span>
+      {children}
+    </li>
   );
 }
 

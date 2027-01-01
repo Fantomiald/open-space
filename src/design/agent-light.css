@@ -12,4 +12,3 @@
 .cp-agent-mark__light > [data-level='4'] { fill: color-mix(in srgb, var(--mark) 78%, rgb(var(--ink))); }
 .cp-agent-mark__light > [data-level='5'] { fill: color-mix(in srgb, var(--mark) 48%, rgb(var(--ink))); }
 .cp-autos__tile > .cp-agent-mark.cp-agent-mark { width: 100%; height: 100%; border-radius: inherit; }
-@media (max-width: 40rem) { .cp-autos__row[data-off] .cp-autos__tile > .cp-agent-mark { opacity: 0.5; } }

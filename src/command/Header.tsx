@@ -54,7 +54,6 @@ export function Header() {
 
   const words = t.common.header;
   const modPage = useSessions((s) => s.modPage);
-  const { railTriggers, railMenu } = useRailMenu();
   const sessionsShown = !modPage && view === 'focus' && !automataOpen && !teamsOpen && !addons && !recapOpen;
   const pages = useRailPages();
   const tabs: Record<RailPage, Omit<TabProps, 'label' | 'children'>> = {
@@ -64,6 +63,7 @@ export function Header() {
     mods: { title: modsUnread ? t.mods.news : undefined, pressed: addons === 'mods', news: modsUnread, onClick: () => openAddons('mods') },
     dashboards: { title: dashboardsNews ? words.dashboardsNews : undefined, pressed: view === 'dashboards', news: dashboardsNews, onClick: () => setView('dashboards') },
   };
+  const { railTriggers, railMenu, railMore } = useRailMenu(tabs);
   return (
     <>
       <header className="cp-header" data-rail data-tooltip-side="right" {...railTriggers}>
@@ -81,6 +81,7 @@ export function Header() {
                 <Tab label={label} {...tabs[page]}>{icon}</Tab>
               </RailPageSlot>
             ))}
+            {railMore}
           </nav>
           <RailMods />
           <RailShortcuts />

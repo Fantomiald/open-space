@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { isAbsolutePath } from '../../shared/paths.ts';
-import { folderName, formatClock, formatShortCount, homeRelative, plainText, setClockFormat, splitPath, withoutTrailingSeparator } from './format.ts';
+import { folderName, formatClock, formatShortCount, homeRelative, plainText, setClockFormat, shortPath, splitPath, withoutTrailingSeparator } from './format.ts';
 import { setLanguage } from '../i18n/index.ts';
 import { matchFolders } from '../state/folders.ts';
 
@@ -17,6 +17,9 @@ it('shows and searches Windows folders with spaces and either separator', () => 
   assert.equal(homeRelative('C:/Users/Ada/Journal'), 'C:\\Users\\Ada\\Journal');
   assert.equal(homeRelative('\\\\server\\share\\notes'), '\\\\server\\share\\notes');
   assert.equal(homeRelative('/Users/Ada/Journal'), '~/Journal');
+  assert.equal(shortPath('/Users/Ada/Journal'), '~/Journal');
+  assert.equal(shortPath('/Users/Ada/work/shop/api'), '…/shop/api');
+  assert.equal(shortPath('C:/Users/Ada/code/garden'), '…\\code\\garden');
   assert.deepEqual(matchFolders(['D:\\code\\garden', 'D:\\code\\garden-web'], 'd:/code/garden'), ['D:\\code\\garden', 'D:\\code\\garden-web']);
 });
 

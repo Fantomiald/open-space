@@ -2,7 +2,7 @@ import type { SessionInfo } from '../../shared/protocol.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { agentCopy, DEFAULT_TEAM, LEAD, nextSteps, parseTeamInput, type TeamInput, type TeamMember, type TeamRun } from '../../shared/teams.ts';
-import { addressedParts, handedIn, roomPages, FLOW_START, flowSpots, lastSentence, NODE_SIZE, runViewport, spotsBounds, uprightSpots, linkAfter, memberSpan, notHidden, outsideEndedRuns, placeMember, koTakenBy, runProgress, runState, withAgent, addAfter, insertBetween, withWait, newWait, linkKo, unlinkKo, withoutMember, newScriptStep, postOutcome, scriptEnd, scriptRuns, linkRefusal, moveKo, runUprightSpots, withRecruit, withRecruitGroups, withRecruitPlaces } from './teams.ts';
+import { addressedParts, handedIn, roomPages, FLOW_START, flowSpots, lastSentence, NODE_SIZE, runViewport, spotsBounds, uprightSpots, linkAfter, memberSpan, notHidden, outsideEndedRuns, placeMember, koTakenBy, runProgress, runState, withAgent, addAfter, addBeside, insertBetween, withWait, newWait, linkKo, unlinkKo, withoutMember, newScriptStep, postOutcome, scriptEnd, scriptRuns, linkRefusal, moveKo, runUprightSpots, withRecruit, withRecruitGroups, withRecruitPlaces } from './teams.ts';
 import { blankAgent, copyOfAgent, freeAgentName } from './agents.ts';
 import { AGENT_ID } from '../../shared/agents.ts';
 
@@ -423,4 +423,11 @@ test('an agent added during the run that failed waits for the user, a step of th
   const run = (memberId: string) => ({ id: 'r', teamId: 't', teamName: 'T', at: 1, task: '', crew, members: [{ memberId, step: 'failed' }] }) as TeamRun;
   assert.equal(runProgress(run('dev'), {}, {}).reason, 'interrupted');
   assert.equal(runProgress(run('qa'), {}, {}).reason, 'failed');
+});
+
+test('a step beside another starts with it, and is waited for with it', () => {
+  const pipeline = team([member('plan'), member('front', ['plan']), member('review', ['front'])]);
+  const next = addBeside(pipeline, 'front', member('back'));
+  assert.deepEqual(next.members.map(({ id, after }) => [id, after]), [['plan', []], ['front', ['plan']], ['review', ['front', 'back']], ['back', ['plan']]]);
+  assert.equal(addBeside(pipeline, 'gone', member('back')), pipeline);
 });

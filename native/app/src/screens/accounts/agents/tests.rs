@@ -135,9 +135,11 @@ impl Bench {
 
     /// Whether the role shown is the one of this name.
     fn shows(&self, name: &str) -> bool {
-        let [x, y, w, h] = self.rect("role-head");
+        let [x, y, w, h] = self.rect("role-title");
         let inside = |[a, b, ..]: [f32; 4]| a >= x && a < x + w && b >= y && b < y + h;
-        self.rt.elements().iter().any(|one| !one.exiting && inside(one.rect) && one.text.as_deref() == Some(name))
+        let elements = self.rt.elements();
+        let lines = elements.iter().filter(|one| !one.exiting && inside(one.rect)).filter_map(|one| Some((one.rect[1], one.text.as_deref()?)));
+        lines.min_by(|one, other| one.0.total_cmp(&other.0)).is_some_and(|(_, first)| first == name)
     }
 
     fn reads(&self, words: &str) -> bool {
@@ -500,27 +502,28 @@ fn a_role_that_could_not_be_copied_or_removed_stays_shown() {
 }
 
 #[test]
-fn the_next_role_is_shown_after_one_is_removed_and_none_after_the_last() {
+fn a_role_removed_leaves_the_others_and_none_after_the_last() {
     let mut bench = page_of((1440.0, 900.0), &["Designer", "Writer"]);
     bench.click("agent-Designer");
     bench.click("role-remove");
     bench.click("sure-yes");
     bench.hears(&library_with(&["Writer"]));
-    assert!(bench.shows("Writer"));
+    assert!(!bench.there("role") && bench.there("agent-Writer"));
+    bench.click("agent-Writer");
     bench.click("role-remove");
     bench.click("sure-yes");
     bench.hears(&library_with(&[]));
-    assert!(!bench.there("role") && bench.reads(t().teams.agents.none));
+    assert!(!bench.there("role") && !bench.there("agent-Writer") && bench.there("agent-ready-security"), "there are still some to take");
 }
 
 #[test]
-fn back_shows_the_list_of_the_roles_where_there_is_room_for_one_thing() {
+fn a_role_slides_over_the_others_and_closes() {
     let mut bench = page_of((900.0, 800.0), &["Developer", "Designer"]);
-    assert!(bench.there("role") && !bench.there("agent-Designer"));
-    bench.click("role-back");
     assert!(!bench.there("role"), "the list alone");
     bench.click("agent-Designer");
     assert!(bench.shows("Designer"));
+    bench.click("role-close");
+    assert!(!bench.there("role") && bench.there("agent-Developer"));
 }
 
 #[test]

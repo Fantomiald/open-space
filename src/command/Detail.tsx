@@ -38,6 +38,7 @@ import { AgentsButton, GitButton, ToolsButton } from './SessionHead.tsx';
 import { TeamBar } from './TeamBar.tsx';
 import { TerminalSlot } from './TerminalSlot.tsx';
 import { OpenTabs, useTabbed } from './OpenTabs.tsx';
+import { useTabsOnTop } from './TabStrip.tsx';
 import { RunFlowView, TeamSalon } from './TeamSalon.tsx';
 import { useSessionDiff } from './useSessionDiff.ts';
 import { useRoomy, useSplitShare } from './useRoomy.ts';
@@ -157,7 +158,8 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
     : () => closeOpen(sessionId);
   const several = useSessions((s) => s.openIds.length > 1);
   const zoomed = useSessions((s) => s.zoomedId === sessionId);
-  const inTabs = useTabbed() && !detached;
+  const inWindow = useTabbed(), onTop = useTabsOnTop();
+  const inTabs = inWindow && !onTop && !detached;
   const closeWindow = useSessions((s) => s.closeWindow);
   const closeLabel = detached ? t.common.out.close : inTabs ? t.focus.openTabs.closeWindow : t.session.detail.hide;
   const headMenu = useContextMenu<string>();
@@ -319,7 +321,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   const chips = [
     session.ticket ? <TicketPill key="ticket" session={session} /> : null,
     session.pullRequests?.length ? <PullRequestPill key="pr" session={session} /> : null,
-    session.worktree ? (
+    session.worktree && (several || phone) ? (
       <button key="branch" type="button" className="cp-branch-pill" title={session.worktree.settingUp ? t.branches.settingUp(session.worktree.branch) : t.branches.pill(session.worktree.branch, session.worktree.base)} aria-busy={session.worktree.settingUp} onClick={() => openBranches(session.worktree?.home ?? session.cwd, session.machine)}>
         {session.worktree.settingUp ? <span className="cp-git-spin" aria-hidden="true" /> : <BranchIcon />}<span className="cp-branch-pill__name">{session.worktree.branch}</span>
       </button>
@@ -340,7 +342,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
     <div className="cp-detail__controls">
       <ToolsButton sessionId={session.id} view={panelView} views={views} fresh={fresh} onOpen={() => setFresh(false)} />
       <SessionMenu items={headItems} />
-      {(!inTabs || several) && (
+      {(detached || several || !inWindow) && (
         <Tooltip text={closeLabel}>
           <button type="button" className="cp-icon-button cp-detail__hide" aria-label={closeLabel} onClick={inTabs ? () => closeWindow(session.id) : hide}><CloseIcon /></button>
         </Tooltip>

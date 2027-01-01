@@ -67,7 +67,7 @@ async function settings(chrome: Chrome) {
 /** From the rename leaving a client to the new name painted in the list. */
 async function rename(chrome: Chrome, send: () => void) {
   const shown = chrome.evaluate(`new Promise((done) => {
-    const there = () => [...document.querySelectorAll('.cp-list__name')].some((name) => name.textContent === ${JSON.stringify(RENAMED)});
+    const there = () => [...document.querySelectorAll(':is(.cp-list__name, .cp-listed__name)')].some((name) => name.textContent === ${JSON.stringify(RENAMED)});
     const watch = new MutationObserver(() => { if (there()) { watch.disconnect(); window.__painted().then(done); } });
     watch.observe(document.body, { subtree: true, childList: true, characterData: true });
   })`);
@@ -84,7 +84,7 @@ async function rename(chrome: Chrome, send: () => void) {
 async function openAlone(chrome: Chrome, title: string) {
   const name = JSON.stringify(title);
   const found = await chrome.evaluate(`(() => {
-    const row = [...document.querySelectorAll('.cp-list__item')].find((item) => item.querySelector('.cp-list__name')?.textContent === ${name});
+    const row = [...document.querySelectorAll(':is(.cp-list__item, .cp-listed)')].find((item) => item.querySelector(':is(.cp-list__name, .cp-listed__name)')?.textContent === ${name});
     row?.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
     return !!row;
   })()`);
@@ -184,6 +184,8 @@ async function measure(here: Throwaway, project: string, minutes: number) {
     localStorage.setItem('poste:sound', 'false');
     // the news of the version would open over the page
     localStorage.setItem('poste:whats-new', '"999.0.0"');
+    localStorage.setItem('poste:tours', '["automata","pipelines","tools","mods","dashboards"]');
+    localStorage.setItem('poste:first-steps', '{"done":[],"closed":true}');
   }`);
   const loaded = await load(chrome, server.pair);
   const start = { ...loaded, tasks: await longTasks(chrome), memory: await chrome.memory() };

@@ -1,8 +1,7 @@
 //! The page of an agent of the library: its name, its instructions, its model and its skills, saved by themselves.
 
-use rune::{Cursor, Cx, El, ScrollSpec, TextEdit, TextStyle, Tx, col, row, text};
+use rune::{Cursor, Cx, El, TextEdit, TextStyle, Tx, col, row, text};
 use rune_kit::headless;
-use snowkite_core::help::media;
 use snowkite_core::protocol::{Agent, ClientMessage, LibraryAgent, Team};
 use snowkite_core::rules::js;
 use snowkite_core::state::list::labels::models;
@@ -12,9 +11,10 @@ use snowkite_core::words::t;
 use super::{hold, stack, tell};
 use crate::icons::marks::MarkSize;
 use crate::kit::autosave::{Autosave, Saving};
-use crate::kit::{Button, Field, Opt, Tone, frames, icon_button, over, select, sheet, shown};
+use crate::kit::{Button, Field, Opt, Tone, icon_button, over, select, sheet, shown};
 use crate::screens::pipelines::page::show_agent;
 use crate::screens::shared::marks::session_face;
+use crate::screens::shared::place;
 use crate::screens::shared::sure::{self, Ask};
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
@@ -65,6 +65,37 @@ fn stored<'a>(app: &'a Snowkite, id: &str) -> Option<&'a LibraryAgent> {
     agent_of(app.state.teams.agents(), Some(id))
 }
 
+/// The key of an agent written up and not saved yet: only its button saves it.
+pub const PROPOSED: &str = ":proposed";
+
+/// Shows an agent to review, which nothing holds yet.
+pub fn propose(app: &mut Snowkite, agent: &Agent) {
+    let name = free_agent_name(app.state.teams.agents().iter().map(|each| each.agent.name.as_str()), &agent.name);
+    app.agents.roles.insert(PROPOSED.to_owned(), Role::of(&Agent { id: js::random_id(16), name, ..agent.clone() }));
+    show_agent(app, Some(PROPOSED.to_owned()));
+}
+
+/// Whether there is an agent to show for `id`.
+pub fn is_there(app: &Snowkite, id: &str) -> bool {
+    if id == PROPOSED { app.agents.roles.contains_key(id) } else { stored(app, id).is_some() }
+}
+
+fn give_up(app: &mut Snowkite, _: &mut Tx) {
+    app.agents.roles.remove(PROPOSED);
+    show_agent(app, None);
+}
+
+fn keep(app: &mut Snowkite, tx: &mut Tx) {
+    let Some(draft) = app.agents.roles.get(PROPOSED).map(|role| role.draft.clone()) else { return };
+    match save(app, &draft) {
+        Saving::Sent => {
+            app.agents.roles.remove(PROPOSED);
+            app.pipelines.saved_agent(draft.id);
+        }
+        Saving::Refused(why) | Saving::Away(why) => app.warn(&why, tx),
+    }
+}
+
 /// The agent as it is changed here, from the library's the first time.
 fn role<'a>(app: &'a mut Snowkite, id: &str) -> &'a mut Role {
     if !app.agents.roles.contains_key(id) {
@@ -77,13 +108,18 @@ fn role<'a>(app: &'a mut Snowkite, id: &str) -> &'a mut Role {
 fn edit(app: &mut Snowkite, id: &str, tx: &mut Tx, with: impl FnOnce(&mut Agent)) {
     let role = role(app, id);
     with(&mut role.draft);
-    role.autosave.changed(&role.draft, tx);
+    if id != PROPOSED {
+        role.autosave.changed(&role.draft, tx);
+    }
 }
 
 /// The library changed: what is not being changed here follows it, and what is no longer there goes.
 pub(super) fn follow(app: &mut Snowkite) {
     let agents = app.state.teams.agents();
     app.agents.roles.retain(|id, role| {
+        if id == PROPOSED {
+            return true;
+        }
         let Some(now) = agent_of(agents, Some(id)).map(|each| &each.agent) else { return false };
         if role.read != *now {
             role.read = now.clone();
@@ -127,8 +163,7 @@ fn reset(app: &mut Snowkite, id: &str, tx: &mut Tx) {
 fn remove(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     if app.act(tx, |desk| desk.send(&ClientMessage::RemoveAgent { id: id.to_owned() })) {
         app.agents.roles.remove(id);
-        let next = app.state.teams.agents().iter().map(|each| &each.agent.id).find(|each| *each != id).cloned();
-        show_agent(app, next);
+        show_agent(app, None);
     }
 }
 
@@ -159,10 +194,17 @@ fn mission(app: &mut Snowkite, team: &str, tx: &mut Tx) {
 }
 
 /// The agents of a folder, as the pipelines pick from them.
-pub fn library(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
-    let Some(stored) = stored(app, id) else { return col() };
+pub fn library(app: &Snowkite, id: &str, _: &mut Cx<Snowkite>) -> El {
+    let proposed;
+    let stored = match (app.agents.roles.get(PROPOSED), stored(app, id)) {
+        (Some(role), _) if id == PROPOSED => {
+            proposed = LibraryAgent { agent: role.read.clone(), preset: false, modified: false };
+            &proposed
+        }
+        (_, Some(stored)) => stored,
+        _ => return col(),
+    };
     let theme = &app.look.theme;
-    let small = !media::is_wide(cx.window_width());
     let fresh;
     let role = match app.agents.roles.get(id) {
         Some(role) => role,
@@ -174,26 +216,33 @@ pub fn library(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
     let missions: Vec<&Team> = app.state.teams.pipelines().teams.iter().filter(|team| team.input.members.iter().any(|member| member.agent.as_deref() == Some(id))).collect();
     let mut layer = vec![];
     let form = sheet::rows(form(id, role, theme, &mut layer), theme);
-    let used = sheet::group("role-missions", Some(t().teams.agents.missions), used(&missions, theme), theme);
-    let page = col().w_full().max_w(sheet::COLUMN).child(form).child(used);
-    let page = col().w_full().px(if small { 16.0 } else { 24.0 }).pt(24.0).pb(48.0).items_center().child(page);
-    let body = col().key("role-body").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(page);
-    over(frames::page(app, "role").key("role").child(head(app, id, stored, role, small, theme)).child(body), layer)
+    let used = (!missions.is_empty()).then(|| sheet::group("role-missions", Some(t().teams.agents.missions), used(&missions, theme), theme));
+    let body =
+        place::panel_body("role", [col().w_full().pt(if id == PROPOSED { 12.0 } else { 16.0 }).children((id == PROPOSED).then(|| review(theme))).child(form).children(used)]);
+    over(col().key("role").w_full().h_full().min_h(0.0).children(head(app, id, stored, role, theme)).child(body), layer)
 }
 
-fn head(app: &Snowkite, id: &str, stored: &LibraryAgent, role: &Role, small: bool, theme: &Theme) -> El {
-    let c = &theme.colors;
+fn review(theme: &Theme) -> El {
+    text(t().teams.agents.review).font(sizes::BODY).color(theme.colors.text_muted).wrap().w_full().pb(14.0)
+}
+
+fn head(app: &Snowkite, id: &str, stored: &LibraryAgent, role: &Role, theme: &Theme) -> [El; 2] {
     let words = &t().teams.agents;
     let name = js::trim(&role.draft.name);
     let name = if name.is_empty() { words.new_name } else { name };
-    let title = frames::page_title(name, theme).shrink().help_when_truncated(name.to_owned());
-    let about =
-        (role.draft.role != role.draft.name && !role.draft.role.is_empty()).then(|| text(role.draft.role.clone()).font(sizes::BODY).color(c.text_muted).truncate().shrink());
-    let face = session_face("role-face", &role.draft.name, &[&role.draft.role], MarkSize::Md, false, None, theme);
+    let about = if role.draft.role == role.draft.name { "" } else { role.draft.role.as_str() };
+    let face = session_face("role-face", &role.draft.name, &[&role.draft.role], MarkSize::Lg, false, None, theme);
     let press = |act: fn(&mut Snowkite, &str, &mut Tx)| {
         let id = id.to_owned();
         move |app: &mut Snowkite, tx: &mut Tx| act(app, &id, tx)
     };
+    if id == PROPOSED {
+        let buttons = [
+            Button::new("role-give-up", t().teams.cancel).tone(Tone::Quiet).on_press(give_up).build(theme),
+            Button::new("role-keep", words.save).tone(Tone::Primary).on_press(keep).build(theme),
+        ];
+        return [place::panel_head("role", give_up, buttons, theme), place::panel_title(Some(face), name, about, theme).key("role-title")];
+    }
     let mut buttons = vec![
         shown::save_note("role-saved", role.autosave.status(), role.autosave.just_saved(), theme),
         Button::new("role-duplicate", words.duplicate).icon(icons::duplicate()).on_press(press(duplicate)).build(theme),
@@ -216,10 +265,7 @@ fn head(app: &Snowkite, id: &str, stored: &LibraryAgent, role: &Role, small: boo
         let id = id.to_owned();
         buttons.push(sure::bin("role-remove", words.remove, ask, move |app, tx| remove(app, &id, tx), theme));
     }
-    let back = small.then(|| icon_button("role-back", t().settings.close, icons::back()).on_press(|app: &mut Snowkite, _: &mut Tx| show_agent(app, None)).build(theme));
-    let head = frames::page_head("role-head", theme);
-    let head = head.children(back).children((!small).then_some(face)).child(row().grow(1.0).flex_basis(0.0).min_w(0.0).gap(10.0).items_center().child(title).children(about));
-    head.child(row().gap(8.0).items_center().children(buttons))
+    [place::panel_head("role", |app, _| show_agent(app, None), buttons, theme), place::panel_title(Some(face), name, about, theme).key("role-title")]
 }
 
 /// Its name, its model, what it is told and its skills.
@@ -286,10 +332,6 @@ fn form(id: &str, role: &Role, theme: &Theme, layer: &mut Vec<El>) -> [El; 4] {
 /// The pipelines it is in.
 fn used(missions: &[&Team], theme: &Theme) -> El {
     let c = &theme.colors;
-    if missions.is_empty() {
-        let none = &t().common.empty.missions;
-        return frames::block(theme).py(16.0).child(frames::empty(icons::pipeline(), none.title, Some(none.text), theme).key("role-unused"));
-    }
     let rows = missions.iter().map(|team| {
         let (id, name, note) = (team.id.clone(), &team.input.name, &team.input.note);
         let said = col().grow(1.0).min_w(0.0).gap(2.0).child(text(name.clone()).font(TextStyle { weight: sizes::MEDIUM, ..sizes::BODY }).color(c.text).truncate().w_full());

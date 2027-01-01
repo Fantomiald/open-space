@@ -28,7 +28,7 @@ fn run_with(members: Value, fields: Value) -> shared::types::TeamRun {
     fake::run(given)
 }
 
-/// keeps the missions and the library out of reach of mission sessions and automaton runs, and their folder and mode locked
+/// keeps the missions and the library out of reach of mission sessions and automation runs, and their folder and mode locked
 #[tokio::test]
 async fn keeps_pipelines_out_of_reach_of_their_agents_and_of_runs() {
     let (api, server) = made();
@@ -41,7 +41,7 @@ async fn keeps_pipelines_out_of_reach_of_their_agents_and_of_runs() {
             ("launch_pipeline", json!({ "id": TEAM, "task": "go" })),
             ("create_agent", json!({ "name": "Domo" })),
         ] {
-            // an automaton's run may launch a pipeline
+            // an automation's run may launch a pipeline
             if name == "launch_pipeline" && caller == session_of("s5") {
                 continue;
             }
@@ -213,7 +213,7 @@ async fn launches_with_an_account_for_some_agents() {
     assert_eq!(api.launches.borrow().len(), 1, "nothing launched");
 }
 
-/// tells a launch made by an automaton's run from one made by a session the user follows
+/// tells a launch made by an automation's run from one made by a session the user follows
 #[tokio::test]
 async fn tells_a_launch_of_a_run_from_one_of_a_session() {
     let (api, server) = made();

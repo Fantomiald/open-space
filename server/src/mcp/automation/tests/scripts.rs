@@ -40,7 +40,7 @@ fn scripted() -> (Rc<FakeApi>, McpServer) {
 }
 
 fn callers() -> [(&'static str, Caller); 5] {
-    [("a session", s1()), ("an automaton's run", session_of("s5")), ("a pipeline agent", session_of("s6")), ("a bot", bot()), ("the external program", EXTERNAL)]
+    [("a session", s1()), ("an automation's run", session_of("s5")), ("a pipeline agent", session_of("s6")), ("a bot", bot()), ("the external program", EXTERNAL)]
 }
 
 /// Everything a tool could have saved.

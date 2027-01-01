@@ -343,8 +343,9 @@ impl Rows<'_> {
             c.text
         };
         let quiet = if item.danger { c.error } else { c.text_muted };
-        let small = |icon: El| icons::sized(icon, sizes::ICON_SM).color(quiet);
-        let name = text(item.label.clone()).font(sizes::SMALL).color(ink).truncate();
+        let small = |icon: El| icons::sized(icon, sizes::ICON_MD).color(quiet);
+        let chevron = |icon: El| icons::sized(icon, sizes::ICON_SM).color(quiet);
+        let name = text(item.label.clone()).font(sizes::BODY).color(ink).truncate();
         let note = item.description.clone().map(|note| text(note).font(sizes::CAPTION).color(c.text_faint).max_w(240.0).wrap());
         let mut end = vec![];
         end.extend(item.shortcut.as_ref().map(|keys| kbd(keys, false, self.theme)));
@@ -356,7 +357,7 @@ impl Rows<'_> {
         });
         if item.children.is_some() {
             let left = item.key.as_ref().and_then(|key| cx.anchor_placement(&format!("{key}-sub-menu"))).is_some_and(|(side, _)| side == Side::Left);
-            end.push(small(if left { icons::chevron_left() } else { icons::chevron_right() }));
+            end.push(chevron(if left { icons::chevron_left() } else { icons::chevron_right() }));
         }
         let lead = item.lead.clone().map(|icon| {
             if item.marked {
@@ -367,7 +368,7 @@ impl Rows<'_> {
                 small(icon)
             }
         });
-        let mut looks = row().gap(8.0).items_center().min_h(20.0).children(lead).child(col().child(name).children(note)).child(el().grow(1.0));
+        let mut looks = row().gap(10.0).items_center().min_h(20.0).children(lead).child(col().child(name).children(note)).child(el().grow(1.0));
         looks = looks.children((!end.is_empty()).then(|| row().pl(4.0).gap(8.0).items_center().children(end)));
         // Rune's own padding is 12 and 6 points, then come its empty label and its marks, unseen: 8 points on both sides
         let after = if self.slots > 0 { 8.0 + 8.0 + 24.0 * f32::from(self.slots) } else { 8.0 };

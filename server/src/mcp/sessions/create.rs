@@ -27,10 +27,29 @@ fn asked_effort(call: &ToolCall<'_>) -> Result<Option<Effort>, String> {
     }
 }
 
+/// The agent of a call that names none, None for Claude: the user's default, or the caller's own from a run or a pipeline,
+/// which chooses no other. What names something of Claude's stays on Claude while it is here.
+fn usual_agent(call: &ToolCall<'_>, calling: Option<&SessionInfo>) -> Result<Option<SessionAgent>, String> {
+    let (api, model) = (call.api, trim(call.string("model")));
+    let of_claude = ["account", "resumeId"].iter().any(|key| !call.string(key).is_empty()) || claude_model_pick(model, &api.claude_models(), None).model.is_some();
+    let on = match calling.filter(|_| from_automation(calling)) {
+        Some(calling) => calling.provider.clone().unwrap_or_else(|| "claude".to_owned()),
+        None if api.claude_found() && (of_claude || matches!(call.caller, Caller::Messenger(_))) => return Ok(None),
+        None => api.usual_agent(),
+    };
+    let agents = api.session_agents();
+    let Some(agent) = agents.iter().find(|agent| agent.cli == on) else { return Ok(None) };
+    match &agent.refusal {
+        Some(refusal) => Err((st().triggers.mcp.agent_not_ready)(refusal, &ready_agents(&agents))),
+        None if !call.string("resumeId").is_empty() => Err((st().triggers.mcp.agent_no_resume)(&agent.name)),
+        None => Ok(Some(agent.clone())),
+    }
+}
+
 /// The agent `provider` names, None for Claude; the error says why it cannot start.
 fn asked_agent(call: &ToolCall<'_>, calling: Option<&SessionInfo>) -> Result<Option<SessionAgent>, String> {
     let mcp = &st().triggers.mcp;
-    let Some(provider) = call.args.get("provider").filter(|provider| provider.as_str() != Some("")) else { return Ok(None) };
+    let Some(provider) = call.args.get("provider").filter(|provider| provider.as_str() != Some("")) else { return usual_agent(call, calling) };
     if matches!(call.caller, Caller::Messenger(_)) || from_automation(calling) {
         return Err(mcp.session_provider_from_page.to_owned());
     }

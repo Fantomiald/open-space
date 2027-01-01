@@ -89,6 +89,7 @@ impl Text {
             return match self {
                 Self::Name => team.lead.name.clone(),
                 Self::Prompt => team.lead.prompt.clone(),
+                Self::Model => team.lead.model.clone(),
                 Self::Plugins => off(&team.lead.restrict, |restrict| &restrict.plugins),
                 Self::Servers => off(&team.lead.restrict, |restrict| &restrict.mcp_servers),
                 Self::Skills => off(&team.lead.restrict, |restrict| &restrict.skills),
@@ -134,6 +135,7 @@ impl Text {
             match self {
                 Self::Name => next.lead.name = typed,
                 Self::Prompt => next.lead.prompt = typed,
+                Self::Model => next.lead.model = js::trim(&typed).to_owned(),
                 Self::Plugins | Self::Servers | Self::Skills | Self::Tools => self.put_off(&mut next.lead.restrict, lines_of(&typed)),
                 _ => {}
             }

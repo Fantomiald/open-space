@@ -472,30 +472,15 @@ fn a_tag_keeps_its_colour() {
     assert_eq!(tags::color("Pro"), tags::color("PRO"));
 }
 
-/// the tags of one session never share a colour: one falling on a colour taken takes the next free one
+/// only the colour chosen for a saved tag is one: the others are grey
 #[test]
-fn the_tags_of_a_session_are_told_apart() {
-    assert_eq!(tags::name_hue("PDF"), tags::name_hue("Facturation"), "two names that fall on the same colour");
-    let hues = tags::session_hues(&["Pro", "PDF", "Facturation"], &[]);
-    assert_eq!(hues[..2], [tags::name_hue("Pro"), tags::name_hue("PDF")], "the first ones keep their own");
-    assert_ne!(hues[2], hues[1]);
-    let five: std::collections::HashSet<_> = tags::session_hues(&["Pro", "PDF", "Facturation", "urgent", "paywall"], &[]).into_iter().collect();
-    assert_eq!(five.len(), 5);
-    assert_eq!(tags::session_hues(&["Facturation"], &[]), [tags::name_hue("Facturation")], "alone, a tag has its own colour");
-    // more tags than colours: they come back, and it ends
-    let many: Vec<String> = (0..30).map(|n| format!("tag {n}")).collect();
-    assert_eq!(tags::session_hues(&many, &[]).len(), 30);
-}
-
-/// a colour chosen for a saved tag wins, and the others stay away from it
-#[test]
-fn a_chosen_colour_wins() {
-    let chosen = tags::name_hue("api");
-    let saved = [SavedTag { name: "Checkout".into(), hint: String::new(), hue: u8::try_from(chosen).ok() }];
-    assert_eq!(tags::hue("checkout", &saved), chosen);
-    let hues = tags::session_hues(&["api", "Checkout"], &saved);
-    assert_eq!(hues[1], chosen);
-    assert_ne!(hues[0], hues[1]);
+fn a_tag_has_the_colour_chosen_for_it_or_none() {
+    let saved = [("Checkout", Some(3)), ("plain", None), ("lost", Some(40))].map(|(name, hue)| SavedTag { name: name.into(), hint: String::new(), hue });
+    assert_eq!(["checkout", "plain", "lost", "api"].map(|name| tags::hue(name, &saved)), [Some(3), None, None, None]);
+    let theme = Theme::default();
+    assert_eq!(theme.tag_dot(None), theme.colors.text_faint);
+    assert_eq!(theme.tag_ink(None), (theme.colors.text_secondary, theme.colors.tint_3));
+    assert_ne!(theme.tag_ink(Some(0)), theme.tag_ink(Some(6)));
 }
 
 /// tags spread over the colours
@@ -520,24 +505,19 @@ fn a_colour_is_darkened_under_white() {
 fn tags_have_the_colours_of_the_page() {
     let names = ["Pro", "PDF", "Facturation", "urgent", "Léa", "ÉTÉ", "日本語", "👩‍💻 dev", "", "  Straße ", "İstanbul"];
     let script = "
-        const { tagHue, tagColor, sessionTagHues, darkEnoughForWhite } = await import('./src/design/tag-colors.ts');
+        const { tagHue, tagColor, darkEnoughForWhite } = await import('./src/design/tag-colors.ts');
         const names = JSON.parse(process.argv[1]);
         const saved = [{ name: 'pdf', hint: '', hue: 9 }, { name: 'ete', hint: '', hue: 0 }];
-        console.log(JSON.stringify([names.map((name) => tagHue(name, saved)), names.map(tagColor), sessionTagHues(names, saved), names.map((name) => darkEnoughForWhite(tagColor(name)))]));";
+        console.log(JSON.stringify([names.map((name) => tagHue(name, saved) ?? null), names.map(tagColor), names.map((name) => darkEnoughForWhite(tagColor(name)))]));";
     let hex = |color: Rgb| format!("#{:02x}{:02x}{:02x}", color.0[0], color.0[1], color.0[2]);
     let saved = [("pdf", 9), ("ete", 0)].map(|(name, hue)| SavedTag { name: name.into(), hint: String::new(), hue: Some(hue) });
-    let ours = json!([
-        names.map(|name| tags::hue(name, &saved)),
-        names.map(|name| hex(tags::color(name))),
-        tags::session_hues(&names, &saved),
-        names.map(|name| hex(tags::dark_enough_for_white(tags::color(name)))),
-    ]);
+    let ours = json!([names.map(|name| tags::hue(name, &saved)), names.map(|name| hex(tags::color(name))), names.map(|name| hex(tags::dark_enough_for_white(tags::color(name)))),]);
     assert_eq!(ours, page(script, &json!(names)));
 }
 
 #[test]
 fn a_tag_dot_goes_towards_the_ink_on_a_light_style() {
-    let dot = |name: &str| Theme::of(name, &built_in(name).unwrap()).tag_dot(0);
+    let dot = |name: &str| Theme::of(name, &built_in(name).unwrap()).tag_swatch(0);
     assert_eq!(dot("nord"), Color::srgb(0xff8f8a));
     // 70 % of the tag, 30 % of #18181b
     assert_eq!(dot("light"), Color::srgb(0xba6b69));

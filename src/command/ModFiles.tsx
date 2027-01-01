@@ -4,6 +4,7 @@ import { t } from '../i18n/index.ts';
 import { filesToAsk } from '../state/mods.ts';
 import { useSessions } from '../state/sessions.ts';
 import { ModLogo } from './ModLogo.tsx';
+import { PanelPart } from './Place.tsx';
 import { useCan } from './useCan.ts';
 
 /** The answer goes with each file as it is on screen: the server refuses it when one leads elsewhere by now. */
@@ -59,8 +60,7 @@ export function ModFilesField({ mod }: { mod: ModInfo }) {
   const words = t.mods.files;
   if (!mod.fileStates.length) return null;
   return (
-    <div className="cp-field">
-      <span>{words.row}</span>
+    <PanelPart title={words.row}>
       <ul className="cp-mod-files">
         {mod.fileStates.map((file) => {
           const allowed = file.state === 'allowed', act = allowed ? words.withdraw : words.allow;
@@ -74,6 +74,6 @@ export function ModFilesField({ mod }: { mod: ModInfo }) {
           );
         })}
       </ul>
-    </div>
+    </PanelPart>
   );
 }

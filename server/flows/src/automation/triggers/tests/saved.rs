@@ -255,7 +255,7 @@ fn takes_the_triggers_its_runs_may_start() {
     assert_eq!(listed.may_start, ["worker0001", "worker0002"], "kept as given, without repeats");
     assert_eq!(parse_trigger_input(&json!({ "enabled": false }), &listed).expect("a trigger").may_start.len(), 2, "kept when not given");
     assert!(parse_trigger_input(&json!({ "mayStart": [] }), &listed).expect("a trigger").may_start.is_empty(), "an empty list clears it");
-    let many: Vec<String> = (0..51).map(|at| format!("worker{at:04}")).collect();
+    let many: Vec<String> = (0..201).map(|at| format!("worker{at:04}")).collect();
     for wrong in [json!("worker0001"), json!([42]), json!(["../escape"]), json!(["short"]), json!([""]), json!(many)] {
         assert_eq!(refusal(json!({ "mayStart": wrong })), Some(TriggerError::MayStart), "{wrong}");
     }

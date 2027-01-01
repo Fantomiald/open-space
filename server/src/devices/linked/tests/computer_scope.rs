@@ -74,6 +74,8 @@ fn starts_a_session_never_on_an_account_nor_as_a_pipeline() {
     assert!(create(json!({ "provider": "codex" })));
     assert!(!create(json!({ "account": "router" })));
     assert!(!create(json!({ "background": "pipeline" })));
+    assert!(!create(json!({ "background": "automation" })));
+    assert!(!create(json!({ "background": "dashboard" })));
 }
 
 /// gives a session only keys typed for it: no saved key of this computer, none kept in its vault

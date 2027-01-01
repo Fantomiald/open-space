@@ -5,9 +5,11 @@ use std::collections::HashSet;
 
 use rune::Tx;
 use serde_json::json;
-use snowkite_core::protocol::{PermissionMode, TriggerInput};
+use snowkite_core::protocol::{PermissionMode, RunPlace, TriggerInput, TriggerKind, WorkerSignIn};
 use snowkite_core::rules::folders::default_folder;
+use snowkite_core::rules::providers::{agent_clis, new_session_provider};
 use snowkite_core::rules::triggers::{default_trigger, parse_trigger_input};
+use snowkite_core::state::list::queue::agent_on;
 use snowkite_core::state::teams::{NotSaved, Teams};
 use snowkite_core::state::{Effects, State};
 use snowkite_core::words::t;
@@ -50,6 +52,16 @@ pub fn proposed(state: &State) -> String {
     default_folder(&state.store.home(None).roots, chosen).to_owned()
 }
 
+/// What something new works on when nobody says: the user's own choice, else an agent that is ready.
+fn usual_agent(state: &State) -> String {
+    let home = state.store.home(None);
+    let preferences = state.store.preferences().cloned().unwrap_or_default();
+    let added = preferences.agents.as_deref().unwrap_or_default();
+    let ready: Vec<String> = agent_clis(added).into_iter().filter(|cli| home.worker_status.get(cli) == Some(&WorkerSignIn::Ready) && agent_on(cli, &preferences)).collect();
+    let claude = home.claude.as_ref().is_none_or(|claude| claude.found);
+    new_session_provider(preferences.default_provider.as_deref(), added, preferences.provider_fallback_order.as_deref().unwrap_or_default(), &ready, claude)
+}
+
 /// What the server makes of an input: its texts trimmed, its numbers within bounds.
 fn tidied(input: &TriggerInput) -> TriggerInput {
     parse_trigger_input(&json!(input), &default_trigger()).unwrap_or_else(|_| input.clone())
@@ -66,14 +78,21 @@ impl Draft {
         Some(Self::holding(Some(id), trigger.input.clone(), teams.trigger_revision(id)))
     }
 
-    pub fn blank(state: &State) -> Self {
+    /// A new one, as proposed: on the agent the user works with, and as its template says when there is one.
+    pub fn blank(state: &State, from: Option<&str>) -> Self {
         let preferences = state.store.preferences().cloned().unwrap_or_default();
-        let input = TriggerInput {
-            cwd: proposed(state),
-            model: preferences.model.unwrap_or_default(),
-            permission_mode: preferences.permission_mode.unwrap_or(PermissionMode::Auto),
-            ..default_trigger()
-        };
+        let agent = Some(usual_agent(state)).filter(|agent| agent != "claude");
+        let mut input = TriggerInput { cwd: proposed(state), permission_mode: preferences.permission_mode.unwrap_or(PermissionMode::Auto), ..default_trigger() };
+        if agent.is_some() {
+            (input.provider, input.remote) = (agent, false);
+        } else {
+            input.model = preferences.model.unwrap_or_default();
+        }
+        if let Some(template) = from.and_then(|id| t().automata.board.templates.iter().find(|each| each.id == id)) {
+            (input.name, input.prompt) = (template.name.to_owned(), template.prompt.to_owned());
+            (input.kind, input.cron) = (if template.cron.is_empty() { TriggerKind::Webhook } else { TriggerKind::Cron }, template.cron.to_owned());
+            input.run_in = (template.place == "worktree").then_some(RunPlace::Worktree);
+        }
         Self::holding(None, input, 0)
     }
 

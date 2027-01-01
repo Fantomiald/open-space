@@ -4,7 +4,7 @@ import { readPreference, writePreference } from '../lib/preferences.ts';
 import { dashboardsShown } from '../state/dashboards-shown.ts';
 import { useSessions } from '../state/sessions.ts';
 import { captureOf, type MinorNotes, parseChangelog, releaseToShow, type Release } from '../state/whats-new.ts';
-import { BackIcon, ChevronRightIcon, CloseIcon, ExternalLinkIcon, MacAppsIcon, NotesIcon, PaletteIcon, ColumnsIcon, PipelineIcon } from './Icons.tsx';
+import { AgentIcon, BackIcon, ChevronRightIcon, CloseIcon, ExternalLinkIcon, MessageIcon, PipelineIcon, QuestionIcon, SparklesIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { REPOSITORY } from './SettingsDialog.tsx';
 
@@ -16,13 +16,13 @@ type Action = 'automata' | 'tools' | 'mods' | 'settings' | 'dashboards' | 'keys'
 interface Item { id: string; icon: ComponentType; action?: Action }
 
 const LOOKS: Record<Release, { items: readonly Item[] }> = {
-  '3.4': {
+  '3.5': {
     items: [
-      { id: 'notch', icon: MacAppsIcon, action: 'notch' },
-      { id: 'memory', icon: NotesIcon, action: 'memory' },
-      { id: 'recruit', icon: PipelineIcon, action: 'pipelines' },
-      { id: 'icon', icon: PaletteIcon },
-      { id: 'blocks', icon: ColumnsIcon },
+      { id: 'describe', icon: SparklesIcon, action: 'pipelines' },
+      { id: 'tours', icon: QuestionIcon, action: 'automata' },
+      { id: 'runs', icon: PipelineIcon },
+      { id: 'agents', icon: AgentIcon },
+      { id: 'answers', icon: MessageIcon },
     ],
   },
 };

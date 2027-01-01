@@ -15,6 +15,7 @@ import { boxVariables } from './boxes.ts';
 import { GridHandles } from './GridHandles.tsx';
 import { Launcher } from './Launcher.tsx';
 import { OpenTabs, useTabbed } from './OpenTabs.tsx';
+import { useTabsOnTop } from './TabStrip.tsx';
 import { useWindowDrag, WindowCompactContext, WindowDragContext, type WindowDrag } from './useWindowDrag.ts';
 
 /** The launcher's place in the grid, among the sessions' ids. */
@@ -79,7 +80,7 @@ export function Stack() {
   const zoomedId = useSessions((s) => s.zoomedId);
   const view = useSessions((s) => s.view);
   const launcherOpen = useSessions((s) => s.launcherOpen);
-  const inTabs = useTabbed();
+  const inTabs = useTabbed(), onTop = useTabsOnTop();
   const selectedId = useSessions((s) => s.selectedId);
   const closeLauncher = useSessions((s) => s.closeLauncher);
   const moveWindow = useSessions((s) => s.moveWindow);
@@ -333,8 +334,8 @@ export function Stack() {
           <div key={LAUNCHER} className="cp-stack__slot" data-zoomed="true" style={whole ? boxVariables(whole) : undefined}><Launcher onClose={closeLauncher} replacing={active} /></div>
         )}
         {asking && (
-          <div key={LAUNCHER} className="cp-stack__slot" data-asking="true" style={boxOfSlot(asking) ? boxVariables(boxOfSlot(asking)!) : undefined}>
-            <header className="cp-open-bar"><OpenTabs sessionId={asking} adding /></header>
+          <div key={LAUNCHER} className="cp-stack__slot" data-asking={onTop ? 'top' : 'window'} style={boxOfSlot(asking) ? boxVariables(boxOfSlot(asking)!) : undefined}>
+            {!onTop && <header className="cp-open-bar"><OpenTabs sessionId={asking} adding /></header>}
             <Launcher />
           </div>
         )}

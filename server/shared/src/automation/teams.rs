@@ -9,18 +9,18 @@ use serde_json::{Map, Value};
 
 use super::scripts::{parse_script, same_script};
 use super::triggers::{
-    effort_word, is_account_id, is_agent_model_name, is_restricted, is_role_name, no_restrict, parse_allow_rules, parse_restrict, permission_mode, provider_of, round,
-    spawned_policy_of,
+    effort_word, is_account_id, is_agent_model_name, is_restricted, is_role_name, no_restrict, parse_allow_rules, parse_restrict, permission_mode, round, spawned_policy_of,
 };
 use crate::accounts::messengers::is_messenger_id;
+use crate::accounts::providers::is_worker_cli;
 use crate::lists::js;
 use crate::lists::js::once;
 use crate::lists::mentions::Names;
-use crate::types::TriggerRestrict;
 use crate::types::{
     Effort, Finish, KoPolicy, LateAction, MemberStep, Num, OrEmpty, PermissionMode, PostKind, PullRequestEvent, SpawnedPolicy, TeamError, TeamInput, TeamLead, TeamLimit,
     TeamMember, TeamRecruit, TeamRun, TeamRunMember, TeamSpot, TeamWait, Verdict,
 };
+use crate::types::{Provider, TriggerRestrict};
 
 pub const MAX_TEAMS: usize = 30;
 pub const MAX_MEMBERS: usize = 12;
@@ -96,7 +96,17 @@ pub const MAX_CHATTER: u32 = 30;
 pub const MAX_SEND_BACKS: f64 = 10.0;
 
 pub fn default_lead() -> TeamLead {
-    TeamLead { name: String::new(), prompt: String::new(), model: String::new(), effort: OrEmpty(None), account: None, spot: None, upright_spot: None, restrict: None }
+    TeamLead {
+        name: String::new(),
+        prompt: String::new(),
+        model: String::new(),
+        effort: OrEmpty(None),
+        account: None,
+        spot: None,
+        upright_spot: None,
+        restrict: None,
+        provider: None,
+    }
 }
 
 pub fn default_team() -> TeamInput {
@@ -229,6 +239,30 @@ pub fn parse_team_input(raw: &Value) -> Result<TeamInput, TeamError> {
     if input.members.len() + reserved as usize > MAX_MEMBERS { Err(TeamError::TooMany) } else { Ok(input) }
 }
 
+/// The agent a pipeline names for its lead or a step: '' for the user's default agent (`None`), "claude" or an agent of
+/// shared/providers.ts, or the error when it names none.
+pub fn crew_provider_of(raw: Option<&Value>) -> Result<Option<Provider>, TeamError> {
+    match raw {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(cli)) if cli.is_empty() => Ok(None),
+        Some(Value::String(cli)) if cli == "claude" || is_worker_cli(cli) => Ok(Some(cli.clone())),
+        _ => Err(TeamError::Invalid),
+    }
+}
+
+/// Whether these choices are Claude's: it is named, or nothing else is and a model, an account or options of its own are.
+pub fn is_of_claude(provider: Option<&str>, model: &str, account: Option<&str>, restrict: Option<&TriggerRestrict>, ultracode: Option<bool>) -> bool {
+    match provider {
+        Some(provider) => provider == "claude",
+        None => !model.is_empty() || account.is_some_and(|account| !account.is_empty()) || restrict.is_some() || ultracode == Some(true),
+    }
+}
+
+/// The names a model may have there: an agent's own ids, else Claude's.
+fn model_rule(provider: Option<&str>) -> fn(&str) -> bool {
+    if provider.is_some_and(|provider| provider != "claude") { is_agent_model_name } else { is_model_name }
+}
+
 /// The crew of a run, which holds the agents added since its launch too.
 pub fn parse_crew_input(raw: &Value) -> Result<TeamInput, TeamError> {
     use TeamError as E;
@@ -246,6 +280,7 @@ pub fn parse_crew_input(raw: &Value) -> Result<TeamInput, TeamError> {
         spot: spot_of(lead_raw.get("spot")),
         upright_spot: spot_of(lead_raw.get("uprightSpot")),
         restrict: restriction_of(lead_raw.get("restrict"))?,
+        provider: crew_provider_of(lead_raw.get("provider"))?,
     };
     let mode = raw.get("permissionMode").map_or(Some(PermissionMode::Auto), |mode| mode.as_str().and_then(permission_mode)).ok_or(E::Mode)?;
     let list = raw.get("members").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
@@ -264,7 +299,7 @@ pub fn parse_crew_input(raw: &Value) -> Result<TeamInput, TeamError> {
         if member.name.is_empty() {
             return Err(E::Member);
         }
-        let fits = if member.provider.is_some() { is_agent_model_name } else { is_model_name };
+        let fits = model_rule(member.provider.as_deref());
         let models = member.recruit.iter().flat_map(|recruit| &recruit.models);
         if models.chain([&member.model]).any(|model| !model.is_empty() && !fits(model)) {
             return Err(E::Model);
@@ -316,7 +351,7 @@ pub fn parse_crew_input(raw: &Value) -> Result<TeamInput, TeamError> {
         (input.name.is_empty(), E::Name),
         (input.cwd.is_empty(), E::Folder),
         (input.lead.name.is_empty(), E::Lead),
-        (!input.lead.model.is_empty() && !is_model_name(&input.lead.model), E::Model),
+        (!input.lead.model.is_empty() && !model_rule(input.lead.provider.as_deref())(&input.lead.model), E::Model),
     ];
     match checks.into_iter().find(|(failed, _)| *failed) {
         Some((_, error)) => Err(error),
@@ -428,7 +463,7 @@ fn run_settings_of(entry: &Value, member: &mut TeamMember) -> Result<(), TeamErr
         Some(Value::String(mode)) if mode.is_empty() => None,
         Some(mode) => Some(mode.as_str().and_then(permission_mode).ok_or(E::Mode)?),
     };
-    member.provider = entry.get("provider").map_or(Ok(None), provider_of).map_err(|_| E::Invalid)?;
+    member.provider = crew_provider_of(entry.get("provider"))?;
     member.role = optional(role);
     member.cwd = optional(text_of(entry.get("cwd"), 1000));
     member.allowed_tools = Some(allowed_tools).filter(|rules| !rules.is_empty());

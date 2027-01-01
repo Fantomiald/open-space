@@ -4,9 +4,11 @@
 
 pub mod accounts;
 pub mod desk;
+pub mod first_steps;
 pub mod git;
 pub mod layout;
 pub mod list;
+pub mod page_tour;
 pub mod rewind;
 pub mod simulator;
 pub mod store;
@@ -14,6 +16,7 @@ pub mod tabs;
 pub mod teams;
 pub mod thread;
 pub mod tools;
+pub mod tour_films;
 pub mod workspace;
 
 #[cfg(test)]

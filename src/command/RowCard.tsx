@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { formatAge } from '../lib/format.ts';
 import { switchDelay } from '../state/ask-card.ts';
 import { displayName } from '../state/queue.ts';
 import { useSessions } from '../state/sessions.ts';
 import { PermissionPrompt } from './PermissionPrompt.tsx';
 import { QuestionPrompt } from './QuestionPrompt.tsx';
+import { SessionPin } from './SessionFace.tsx';
 
 const OPEN_MS = 300;
 const CLOSE_MS = 160;
@@ -76,7 +78,7 @@ export function RowCard({ card, hold, leave, keep, drop }: { card: { id: string;
   if (!session || !prompt || !shown) return null;
   return createPortal(
     <div ref={box} popover="manual" className="cp-ask" onPointerEnter={hold} onPointerLeave={leave} onPointerDown={keep} onFocus={hold} onContextMenu={(event) => event.stopPropagation()}>
-      {session.team && <p className="cp-ask__who">{displayName(session)}</p>}
+      <header className="cp-ask__who"><SessionPin session={session} /><span>{displayName(session)}</span><time>{formatAge(Date.now() - session.stateSince)}</time></header>
       {prompt.questions && <QuestionPrompt key={prompt.requestId} inCard sessionId={session.id} prompt={prompt} />}
       {!prompt.questions && <PermissionPrompt key={prompt.requestId} inCard sessionId={session.id} prompt={prompt} more={session.permissions.length - 1} />}
     </div>,

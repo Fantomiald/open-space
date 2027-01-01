@@ -20,6 +20,7 @@ use crate::kit::frames::{ResizeHandle, empty, page_title, side_head};
 use crate::kit::icon_button;
 use crate::kit::over::floats;
 use crate::kit::shown::skeleton_rows;
+use crate::screens::first_steps;
 use crate::screens::menus::{context_menu, menu_under};
 use crate::theme::sizes;
 
@@ -93,15 +94,16 @@ pub fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     lists = lists.child(scroller).children((!list.resting.is_empty()).then(|| rest(app, fitted_resting, cx)));
 
     // one stop of Tab, the list itself: above its first line the arrows go to the buttons of the head
-    let mut nav = col().w_full().h_full().min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG);
-    nav = app.look.page(nav, "list");
+    let mut nav = col().w_full().grow(1.0).min_h(0.0);
     nav = nav.role("navigation").label(words.title).focus_group().focus_group_axis(FocusGroupAxis::Vertical).focus_group_wrap(false).focus_group_active("list");
     nav = nav.child(head(app)).child(lists);
     let nav = context_menu("list-nav", nav, list_menu);
+    let page = col().w_full().h_full().min_h(0.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG);
+    let page = app.look.page(page, "list").child(nav).children(first_steps::view(app, cx));
 
-    let mut whole = el().w_full().h_full().child(nav);
+    let mut whole = el().w_full().h_full().child(page);
     if wide {
-        let now = width(app).or_else(|| cx.layout_size("list-nav").map(|size| size[0])).unwrap_or(268.0);
+        let now = width(app).or_else(|| cx.layout_size("list-nav").map(|size| size[0])).unwrap_or(300.0);
         let handle = ResizeHandle::new("list-resize", words.resize, now, WIDTH)
             .on_move(|app: &mut Snowkite, width, _| app.sessions.width = Some(width.round()))
             .on_end(|app: &mut Snowkite, tx: &mut Tx| {
@@ -113,7 +115,7 @@ pub fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
                 app.sessions.width = None;
                 keep(app, "listWidth", Value::Null, tx);
             });
-        whole = whole.child(row().pin(None, Some(0.0), Some(-5.0), Some(0.0)).child(handle.build(theme).focusable(false)));
+        whole = whole.child(row().pin(None, Some(0.0), Some(-(sizes::GAP + 9.0) / 2.0), Some(0.0)).child(handle.build(theme).focusable(false)));
     }
     whole
 }

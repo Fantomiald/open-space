@@ -72,6 +72,8 @@ pub struct FakeApi {
     pub addresses: RefCell<Vec<(String, String)>>,
     pub last_words: RefCell<String>,
     pub session_agents: RefCell<Vec<SessionAgent>>,
+    pub usual_agent: RefCell<Option<String>>,
+    pub claude_gone: Cell<bool>,
     pub account_waits: RefCell<Option<Hold>>,
     pub mods: RefCell<Vec<ModInfo>>,
     /// whether a run finds a place
@@ -129,6 +131,8 @@ impl Default for FakeApi {
             addresses: RefCell::default(),
             last_words: RefCell::default(),
             session_agents: RefCell::default(),
+            usual_agent: RefCell::default(),
+            claude_gone: Cell::default(),
             account_waits: RefCell::default(),
             mods: RefCell::default(),
             place_free: Cell::new(true),
@@ -247,6 +251,12 @@ impl OpenSpaceApi for FakeApi {
     }
     fn session_agents(&self) -> Vec<SessionAgent> {
         self.session_agents.borrow().clone()
+    }
+    fn usual_agent(&self) -> String {
+        self.usual_agent.borrow().clone().unwrap_or_else(|| "claude".to_owned())
+    }
+    fn claude_found(&self) -> bool {
+        !self.claude_gone.get()
     }
     fn claude_models(&self) -> Vec<String> {
         vec!["default".into(), "opus".into(), "sonnet".into()]

@@ -16,19 +16,21 @@ use std::time::Duration;
 use futures_util::FutureExt;
 use futures_util::future::{LocalBoxFuture, ready};
 use shared::accounts::app::shared_places;
-use shared::automation::teams::{LEAD, repo_matches};
+use shared::automation::teams::{LEAD, is_of_claude, repo_matches};
 use shared::automation::triggers::{MCP_SERVER_NAME, is_restricted};
 use shared::lists::tag_rules::home_relative_path;
 use shared::types::{
-    AttentionKind, ClientMessage, Hello, Isolate, LaunchChoice, ListSections, Messenger, Num, OrEmpty, OwnMessage, PartialPreferences, PermissionMode, PullRequestLink, RunPlace,
-    RunTune, Secret, SecretEntry, SentFile, ServerMessage, SessionInfo, SessionOptions, SessionState, TagRules, TeamRun, TeamTag, ToastKind, Trigger, TriggerAuthor, TriggerRun,
-    TriggerRunOutcome, TriggerRunSource, TriggerTag, TriggersState, TuneChange, Unreachable,
+    AttentionKind, ClientMessage, Hello, Isolate, LaunchChoice, ListSections, Messenger, Num, OrEmpty, OwnMessage, PartialPreferences, PermissionMode, Provider, PullRequestLink,
+    RunPlace, RunTune, Secret, SecretEntry, SentFile, ServerMessage, SessionInfo, SessionOptions, SessionState, TagRules, TeamRun, TeamTag, ToastKind, Trigger, TriggerAuthor,
+    TriggerRestrict, TriggerRun, TriggerRunOutcome, TriggerRunSource, TriggerTag, TriggersState, TuneChange, Unreachable, WorkerCli,
 };
 use tokio::task::{AbortHandle, spawn_local};
 use tokio::time::{MissedTickBehavior, interval};
 
 use super::{Area, Asker};
+use crate::agents::specs::labels::agent_label;
 use crate::app::App;
+use crate::app::areas::sessions::usual_agent;
 use crate::app::hub::{Hub, Page};
 use crate::automation::teams::{self, Attached, StartAsked, Teams};
 use crate::automation::triggers::keys::TriggerKeys;
@@ -818,7 +820,12 @@ impl TriggerHost for Host {
                 let moved = tune.provider.as_ref().is_some_and(|provider| provider.as_str() != own.as_ref().map_or("claude", |own| own.as_str()));
                 let model = Some(input.model.clone()).filter(|model| !model.is_empty() && (tune.model.is_some() || !moved));
                 let mut options = session_options(input.cwd.clone(), prompt, input.name.clone(), input.permission_mode.clone());
-                match input.provider {
+                // without Claude here, what was made for it runs on the default agent, with that agent's own model
+                let relay = input.provider.is_none().then(|| crew_agent(None, true, || usual_agent(&app.hub, &app), app.hub.claude().is_some())).flatten();
+                relay_refusal(relay.as_ref(), Some(&input.restrict))?;
+                let model = model.filter(|_| relay.is_none());
+                let provider = input.provider.clone().or(relay);
+                match provider {
                     Some(_) => options.provider_model = model,
                     None => options.model = model,
                 }
@@ -833,7 +840,7 @@ impl TriggerHost for Host {
                     remote: input.remote,
                     caps: Some(Caps { cost: input.max_cost.0, minutes: input.max_minutes.0 }),
                     accounts_browser: input.browser.0.clone(),
-                    provider: input.provider.clone(),
+                    provider,
                     ..Started::default()
                 };
                 // read once its place is there, before anything starts: a linked key gone since stops the run
@@ -981,6 +988,21 @@ fn session_options(cwd: String, text: String, name: String, permission_mode: Per
     options
 }
 
+/// The agent a run, a pipeline's lead or a step works on, none for Claude: the one it names, Claude when its choices are Claude's and
+/// it is here, else the user's default.
+fn crew_agent(named: Option<Provider>, of_claude: bool, usual: impl FnOnce() -> Provider, claude_found: bool) -> Option<WorkerCli> {
+    let on = named.unwrap_or_else(|| if of_claude && claude_found { "claude".to_owned() } else { usual() });
+    Some(on).filter(|agent| agent != "claude")
+}
+
+/// Why a run made for Claude does not go to another agent: that one would have the tools it is kept from.
+fn relay_refusal(relay: Option<&WorkerCli>, restrict: Option<&TriggerRestrict>) -> Result<(), String> {
+    match relay {
+        Some(agent) if restrict.is_some_and(TriggerRestrict::limits_tools) => Err((st().triggers.limits_need_claude)(&agent_label(agent))),
+        _ => Ok(()),
+    }
+}
+
 impl teams::TeamsHost for Host {
     fn start(&self, asked: StartAsked, on_wait: teams::OnWait) -> LocalBoxFuture<'static, Result<String, String>> {
         let run_id = asked.run.id.clone();
@@ -1012,9 +1034,13 @@ impl teams::TeamsHost for Host {
                         options.files = Some(attached.files).filter(|files| !files.is_empty());
                     }
                     options.fast_mode = asked.fast_mode.then_some(true);
+                    let named = asked.provider.is_some();
                     options.ultracode = asked.ultracode.then_some(true);
-                    let model = Some(asked.model).filter(|model| !model.is_empty());
-                    match asked.provider {
+                    let of_claude = is_of_claude(asked.provider.as_deref(), &asked.model, asked.account.as_deref(), asked.restrict.as_ref(), Some(asked.ultracode));
+                    let provider = crew_agent(asked.provider, of_claude, || usual_agent(&app.hub, &app), app.hub.claude().is_some());
+                    relay_refusal(provider.as_ref().filter(|_| !named), asked.restrict.as_ref())?;
+                    let model = Some(asked.model).filter(|model| !model.is_empty() && (named || provider.is_none()));
+                    match provider {
                         Some(_) => options.provider_model = model,
                         None => options.model = model.or_else(|| Some(app.hub.settings.borrow().preferences.model.clone()).filter(|model| !model.is_empty())),
                     }
@@ -1029,7 +1055,7 @@ impl teams::TeamsHost for Host {
                         allowed_tools,
                         role: asked.role,
                         restrict: asked.restrict,
-                        provider: asked.provider,
+                        provider,
                         run: Some(counted_in),
                         ..Started::default()
                     };
@@ -1419,7 +1445,7 @@ mod tests {
     use futures_util::StreamExt;
     use futures_util::future::LocalBoxFuture;
     use serde_json::{Value, json};
-    use shared::automation::teams::default_team;
+    use shared::automation::teams::{default_team, is_of_claude};
     use shared::automation::triggers::default_trigger;
     use shared::types::{ClientMessage, Secret, SecretEntry, TeamInput, TeamMember, Trigger, TriggerInput, TriggerKind, TriggerRunSource};
     use tokio::io::{DuplexStream, duplex};
@@ -1428,7 +1454,7 @@ mod tests {
     use tokio_tungstenite::tungstenite::Message;
     use tokio_tungstenite::tungstenite::protocol::Role;
 
-    use super::no_tune;
+    use super::{crew_agent, no_tune, st};
     use crate::app::App;
     use crate::app::areas::{Area, Asker};
     use crate::app::hub::Page;
@@ -1501,6 +1527,38 @@ mod tests {
     async fn saved_trigger(app: &App, from: &Asker, folder: &std::path::Path) -> Trigger {
         says(app, from, ClientMessage::SaveTrigger { id: None, trigger: Box::new(input(folder, "Chore")) }).await;
         app.automation.triggers().list().pop().unwrap()
+    }
+
+    #[test]
+    fn the_lead_and_the_steps_work_on_the_default_agent_unless_they_say_otherwise() {
+        let on = |named: Option<&str>, model: &str, usual: &str, claude: bool| {
+            let of_claude = is_of_claude(named, model, None, None, None);
+            crew_agent(named.map(str::to_owned), of_claude, || usual.to_owned(), claude)
+        };
+        let codex = Some("codex".to_owned());
+        assert_eq!([on(None, "", "codex", true), on(None, "", "claude", true)], [codex.clone(), None]);
+        assert_eq!(on(None, "opus", "codex", true), None, "it names a model of Claude");
+        assert_eq!(on(None, "opus", "codex", false), codex, "Claude is not here");
+        assert_eq!([on(Some("claude"), "", "codex", true), on(Some("claude"), "", "codex", false)], [None, None], "asked for, even missing");
+        assert_eq!(on(Some("gemini"), "", "codex", true), Some("gemini".to_owned()));
+    }
+
+    #[tokio::test]
+    async fn a_lead_on_an_agent_that_is_not_here_says_so() {
+        on_a_folder(|folder| async move {
+            let app = started(&folder).await;
+            let mut team = default_team();
+            (team.name, team.cwd, team.lead.name) = ("Ship".to_owned(), folder.to_string_lossy().into_owned(), "Nora".to_owned());
+            team.lead.provider = Some("codex".to_owned());
+            team.members = vec![
+                serde_json::from_value::<TeamMember>(json!({ "id": "m1", "name": "Ana", "job": "", "command": "", "prompt": "Go", "model": "", "effort": "", "after": [] }))
+                    .unwrap(),
+            ];
+            let team = app.automation.teams().save(None, &json!(team)).await.unwrap();
+            let run = app.automation.teams().launch(&team.id, "Go", None, &[], false, None).await.unwrap();
+            assert_eq!(run.borrow().error.as_deref(), Some((st().sessions.provider_missing)("Codex").as_str()));
+        })
+        .await;
     }
 
     fn key(value: &str) -> SecretEntry {

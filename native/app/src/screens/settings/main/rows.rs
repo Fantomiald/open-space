@@ -13,8 +13,9 @@ use snowkite_core::rules::worktrees::worktree_names;
 use snowkite_core::state::accounts::star::{ended, parse_prompt};
 use snowkite_core::state::desk::SettingsSection;
 use snowkite_core::state::list::labels::{locale, mode_label, models};
-use snowkite_core::state::list::settings_index::{SettingEntry, row_shown};
+use snowkite_core::state::list::settings_index::{SettingEntry, is_of_claude_code, row_shown};
 use snowkite_core::state::store::scope::{is_device, is_limited};
+use snowkite_core::state::teams::agents::claude_found;
 use snowkite_core::words::{language, t};
 
 use super::look;
@@ -233,7 +234,7 @@ fn is_folded(page: &Page, id: &str) -> bool {
 pub fn one(page: &mut Page, id: &str, cx: &mut Cx<Snowkite>) -> Option<El> {
     let (app, now) = (page.app, page.now);
     let scope = app.state.store.scope();
-    if !row_shown(scope, id) || is_folded(page, id) {
+    if !row_shown(scope, id) || is_folded(page, id) || (is_of_claude_code(id) && !claude_found(&app.state.store)) {
         return None;
     }
     let rows = &t().settings.prefs.rows;

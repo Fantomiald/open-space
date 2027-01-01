@@ -10,7 +10,7 @@ use snowkite_core::help::format::{Locale, capitalized, duration};
 use snowkite_core::protocol::{Absence, ClientMessage, PermissionDecision, PermissionPrompt, Question, Session, TimeFormat, Trigger, TriggerKind};
 use snowkite_core::rules::js;
 use snowkite_core::state::desk::{AddonsPage, NewSessionDraft, View};
-use snowkite_core::state::list::labels::{Words, locale, permission_title};
+use snowkite_core::state::list::labels::{Words, locale, request_title};
 use snowkite_core::state::list::queue::{AttentionKind, display_name};
 use snowkite_core::state::list::recap::{
     self, AskKind, Failure, RecapAsk, RecapFailure, RecapFinished, RecapInput, RecapWorking, RunVerdict, last_day, recap_empty, recap_of, worth_opening,
@@ -459,10 +459,9 @@ impl Page<'_> {
     fn ask(&self, ask: &RecapAsk) -> El {
         let words = &t().recap;
         let id = &ask.session.id;
-        let (icon, status) = match &ask.kind {
-            AskKind::Pending { .. } => (Some(icons::hand()), Status::Question),
-            AskKind::Permission { .. } | AskKind::Elsewhere { reason: AttentionKind::Permission, .. } => (None, Status::Permission),
-            _ => (None, Status::Question),
+        let status = match &ask.kind {
+            AskKind::Permission { .. } | AskKind::Elsewhere { reason: AttentionKind::Permission, .. } => Status::Permission,
+            _ => Status::Question,
         };
         let pending = matches!(ask.kind, AskKind::Pending { .. });
         let since = if pending { clock_of(self.app, ask.at, self.now) } else { (words.blocked)(&duration(&Words, self.now - ask.at as i64)) };
@@ -478,9 +477,9 @@ impl Page<'_> {
             let name = self.link(&format!("recap-open-{id}"), ask.name, MEDIUM.lh(sizes::TEXT_SM * 1.4), c.text, Self::opener(id));
             let why = self.said(if text.is_empty() { waits } else { text }, sizes::SMALL, c.text_muted);
             let open = Button::new(format!("recap-show-{id}"), words.open).on_press(Self::opener(id)).build(self.theme);
-            let tile = (self.width > PHONE).then(|| self.tile(icon, status));
+            let mark = (self.width > PHONE).then(|| self.mark(status));
             let said = col().grow(1.0).min_w(0.0).gap(2.0).items_start().child(name).child(why);
-            return self.guarded(&key, row().w_full().px(16.0).py(12.0).gap(12.0).items_center().children(tile).child(said).child(self.time(since)).child(open));
+            return self.guarded(&key, row().w_full().px(16.0).py(12.0).gap(12.0).items_center().children(mark).child(said).child(self.time(since)).child(open));
         }
         let from = row().w_full().gap(12.0).items_center();
         let from = from.child(self.link(&format!("recap-open-{id}"), ask.name, sizes::SMALL, c.text_secondary, Self::opener(id))).child(el().grow(1.0)).child(self.time(since));
@@ -499,22 +498,12 @@ impl Page<'_> {
             }
             AskKind::Elsewhere { .. } => body,
         };
-        let tile = (self.width > PHONE).then(|| self.tile(icon, status));
-        self.guarded(&key, row().w_full().px(16.0).py(12.0).gap(12.0).items_start().children(tile).child(body))
+        let mark = (self.width > PHONE).then(|| self.mark(status));
+        self.guarded(&key, row().w_full().px(16.0).py(12.0).gap(12.0).items_start().children(mark).child(body))
     }
 
-    /// The state of a session, or `icon` in its colour.
-    fn tile(&self, icon: Option<El>, status: Status) -> El {
-        let c = &self.theme.colors;
-        let ink = if matches!(status, Status::Error) { c.error } else { c.permission };
-        match icon {
-            None => status_pin("tile", Some(status), false, None, true, self.theme),
-            Some(icon) => {
-                let tile = el().size(36.0, 36.0).center().radius(sizes::RADIUS_MD).fill(ink.alpha(0.13)).border(1.0, ink.alpha(0.16));
-                tile.child(icons::sized(icon, sizes::ICON_MD).color(ink))
-            }
-        }
-        .a11y_hidden()
+    fn mark(&self, status: Status) -> El {
+        status_pin("mark", Some(status), false, None, self.theme).a11y_hidden()
     }
 
     fn choice(&self, id: &str, key: &str, prompt: &PermissionPrompt, question: &Question) -> Vec<El> {
@@ -576,7 +565,7 @@ impl Page<'_> {
     fn permission(&self, id: &str, key: &str, prompt: &PermissionPrompt) -> Vec<El> {
         let c = &self.theme.colors;
         let words = &t().composer.permission;
-        let tool = permission_title(&prompt.tool);
+        let tool = request_title(&prompt.tool);
         let why = prompt.reason.as_deref().filter(|why| !why.is_empty());
         let held = is_held(self.app, key);
         let decide = |name: &str, words: &str, decision: PermissionDecision| {
@@ -639,14 +628,14 @@ impl Page<'_> {
         let c = &self.theme.colors;
         let words = &t().recap;
         let filled = |said: &Option<String>| said.clone().filter(|said| !said.is_empty());
-        let (id, reason, icon, session) = match &failure.what {
+        let (id, reason, session) = match &failure.what {
             Failure::Session(session) => {
                 let why = filled(&session.error).or_else(|| filled(&Some(session.last_message.clone()))).unwrap_or_else(|| words.stopped.to_owned());
-                (&session.id, why, None, Some(session.id.clone()))
+                (&session.id, why, Some(session.id.clone()))
             }
             Failure::Run { trigger, run, session_id } => {
                 let session = session_id.and_then(|id| self.app.state.sessions().iter().find(|session| session.id == id));
-                (&trigger.id, outcome(run_status(run, session)), Some(trigger_icon(self.app, trigger)), session_id.map(str::to_owned))
+                (&trigger.id, outcome(run_status(run, session)), session_id.map(str::to_owned))
             }
         };
         let key = format!("failure:{id}");
@@ -685,7 +674,7 @@ impl Page<'_> {
             }
             None => seen(app, &own, tx),
         });
-        let line = row().w_full().px(16.0).py(12.0).gap(12.0).items_center().child(self.tile(icon, Status::Error)).child(body);
+        let line = row().w_full().px(16.0).py(12.0).gap(12.0).items_center().child(self.mark(Status::Error)).child(body);
         let ends = row().gap(6.0).items_center().children(again.map(|again| again.build(self.theme))).child(dismiss.build(self.theme));
         self.guarded(&key, line.child(ends))
     }

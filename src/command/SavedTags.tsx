@@ -1,6 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
 import { foldTag, MAX_SAVED_TAGS, MAX_TAG, MAX_TAG_HINT, TAG_HUES, usualTags, type SavedTag } from '../../shared/tags.ts';
-import { tagHue } from '../design/tag-colors.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
@@ -79,20 +78,19 @@ function HuePicker({ tag, onChange }: { tag: SavedTag; onChange: (hue: number | 
   const menu = useRef<HTMLDivElement>(null);
   useDismiss(open, box, useCallback(() => setOpen(false), []));
   useMenuBelow(open, box, menu, 'start');
-  const shown = tag.hue ?? tagHue(tag.name);
   const pick = (hue: number | undefined) => { onChange(hue); setOpen(false); };
   return (
     <span ref={box} className="cp-hue">
       <Tooltip text={words.color}>
-        <button type="button" className="cp-hue__button" aria-label={words.colorOf(tag.name)} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><i className="cp-tag-dot" data-hue={shown} /></button>
+        <button type="button" className="cp-hue__button" aria-label={words.colorOf(tag.name)} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><i className="cp-tag-dot" data-hue={tag.hue ?? 'none'} /></button>
       </Tooltip>
       {open && (
         <div ref={menu} className="cp-detail__menu cp-hue__menu" popover="manual" role="menu" aria-label={words.colorOf(tag.name)}>
           {Array.from({ length: TAG_HUES }, (_, hue) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: a colour is its place
-            <button key={hue} type="button" className="cp-hue__swatch" role="menuitemradio" aria-checked={shown === hue} aria-label={words.colorNumber(hue + 1)} onClick={() => pick(hue)}><i className="cp-tag-dot" data-hue={hue} /></button>
+            <button key={hue} type="button" className="cp-hue__swatch" role="menuitemradio" aria-checked={tag.hue === hue} aria-label={words.colorNumber(hue + 1)} onClick={() => pick(hue)}><i className="cp-tag-dot" data-hue={hue} /></button>
           ))}
-          <button type="button" className="cp-hue__auto" role="menuitemradio" aria-checked={tag.hue === undefined} onClick={() => pick(undefined)}>{words.colorAuto}</button>
+          <button type="button" className="cp-hue__none" role="menuitemradio" aria-checked={tag.hue === undefined} onClick={() => pick(undefined)}>{words.colorNone}</button>
         </div>
       )}
     </span>

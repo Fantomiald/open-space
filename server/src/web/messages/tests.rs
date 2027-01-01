@@ -193,6 +193,8 @@ fn refuses_malformed_fields() {
 #[test]
 fn takes_a_background_session() {
     kept(json!({ "t": "create", "options": { "cwd": "/a", "background": "pipeline" } }));
+    kept(json!({ "t": "create", "options": { "cwd": "/a", "background": "automation" } }));
+    kept(json!({ "t": "create", "options": { "cwd": "/a", "background": "dashboard" } }));
     refused(json!({ "t": "create", "options": { "cwd": "/a", "background": true } }));
 }
 

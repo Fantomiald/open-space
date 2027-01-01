@@ -205,6 +205,9 @@ pub trait OpenSpaceApi {
     fn accounts(&self) -> Accounts;
     /// the agents a session may run on besides Claude, each with why it cannot start one now
     fn session_agents(&self) -> Vec<SessionAgent>;
+    /// the agent something new works on when nobody says, "claude" or another
+    fn usual_agent(&self) -> String;
+    fn claude_found(&self) -> bool;
     /// the models Claude Code lists, empty until it did
     fn claude_models(&self) -> Vec<String>;
     /// the session goes on on another account (its next message starts on it); false when it cannot
@@ -356,7 +359,7 @@ pub trait OpenSpaceApi {
     fn teams(&self) -> Vec<Team>;
     fn team_runs(&self) -> Vec<TeamRun>;
     fn save_team<'a>(&'a self, id: Option<&'a str>, raw: Json) -> ApiFuture<'a, Result<Team, TeamError>>;
-    /// `auto`: an automaton's run launches it, it closes by itself once done
+    /// `auto`: an automation's run launches it, it closes by itself once done
     fn launch_team<'a>(&'a self, id: &'a str, task: &'a str, account: Option<&'a str>, choices: Vec<LaunchChoice>, by_run: Option<&'a str>) -> ApiFuture<'a, TeamRun>;
     /// the team run a session belongs to, and who it is in it (the lead, or a member id)
     fn team_of(&self, session_id: &str) -> Option<(TeamRun, String)>;

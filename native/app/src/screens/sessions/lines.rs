@@ -51,6 +51,15 @@ pub fn sections(app: &Snowkite) -> ListSections {
     app.state.store.preferences().and_then(|preferences| preferences.list_sections.clone()).unwrap_or_default()
 }
 
+/// What the user took off the lines of the list: `tags`, `pulls`, `time`.
+pub fn hidden(app: &Snowkite) -> Vec<String> {
+    app.state.desk.kept("listHides").and_then(|kept| serde_json::from_value(kept.clone()).ok()).unwrap_or_default()
+}
+
+pub fn hides(app: &Snowkite, what: &str) -> bool {
+    hidden(app).iter().any(|each| each == what)
+}
+
 pub fn sort_of(name: &str) -> ListSort {
     match name {
         "tag" => ListSort::Tag,

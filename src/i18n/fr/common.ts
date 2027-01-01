@@ -227,9 +227,9 @@ export const common = {
       images: {
         title: 'Images',
         who: 'Qui dessine les images',
-        whoHint: 'Claude ne le fait pas: il demande à cet agent.',
+        whoHint: 'Un agent qui ne sait pas dessiner demande à celui-ci.',
         none: 'Aucun',
-        noneHint: 'Claude n’a pas l’outil pour faire des images',
+        noneHint: 'Les agents n’ont pas l’outil pour faire des images',
         auto: 'Automatique',
         autoOrder: (names: string[]) => `Dans l’ordre de tes comptes: ${names.join(', puis ')}`,
         noneReady: 'Aucun agent qui dessine n’est prêt',
@@ -246,10 +246,10 @@ export const common = {
   header: {
     disconnected: 'Pas relié au serveur',
     rooms: 'Vues',
-    dashboards: 'Dashboards',
+    dashboards: 'Tableaux de bord',
     tools: 'Outils',
     mods: 'Mods',
-    dashboardsNews: 'Dashboards: du nouveau dans un mod',
+    dashboardsNews: 'Tableaux de bord: du nouveau dans un mod',
     recap: 'Aujourd’hui',
     automataTab: 'Automates',
     teamsTab: 'Pipelines',
@@ -278,7 +278,7 @@ export const common = {
     unreachablePhone: 'Ordinateur injoignable: vérifie qu’il est allumé, que Snowkite tourne et que Tailscale est connecté des deux côtés.',
     unpairedPhone: 'Ce téléphone n’est pas encore lié: sur ton ordinateur, ouvre Réglages > Appareils et scanne le code avec lui.',
     claudeMissing: 'Aucun agent prêt sur cet ordinateur: installe Claude Code, Codex ou un autre agent pour lancer des sessions.',
-    claudeMissingAgents: (names: string) => `Claude Code est introuvable sur cet ordinateur: les sessions tournent sur ${names}. Ce qui demande Claude Code (ses comptes, l’usage et les tags) reste coupé.`,
+    claudeMissingAgents: (names: string) => `Claude Code est introuvable sur cet ordinateur: les sessions tournent sur ${names}. Ses comptes et leur usage restent coupés.`,
     notConnected: 'Pas connecté au serveur: réessaie dans un instant.',
     messageBack: 'La connexion a coupé pendant l’envoi: ton message est revenu dans son champ. Vérifie qu’il n’est pas déjà parti.',
     filesNeedConnection: 'Pas de connexion: les fichiers et images ne peuvent pas attendre ici. Ton message est resté dans son champ.',
@@ -323,7 +323,7 @@ export const common = {
   },
   /** what each value of a command does, in the field's suggestions (src/state/commands.ts) */
   commandOptions: {
-    effort: { low: 'Rapide, réfléchit peu', medium: 'Équilibré', high: 'Réfléchit plus', xhigh: 'Réfléchit beaucoup', max: 'Le plus poussé', auto: 'Laisse Claude choisir' },
+    effort: { low: 'Rapide, réfléchit peu', medium: 'Équilibré', high: 'Réfléchit plus', xhigh: 'Réfléchit beaucoup', max: 'Le plus poussé', auto: 'Laisse l’agent choisir' },
     model: {
       default: 'Le modèle recommandé', opus: 'Pour le travail complexe', sonnet: 'Le plus efficace pour les tâches simples', haiku: 'Le plus rapide',
       fable: 'Pour les problèmes les plus durs', opusplan: 'Opus pour planifier, Sonnet pour exécuter', 'opus[1m]': 'Opus, contexte d’un million de jetons',
@@ -416,8 +416,6 @@ export const common = {
     automataFiltered: { title: 'Aucun automate ici', text: 'Change de filtre pour voir les autres.' },
     triggerRuns: { title: 'Pas encore de run', text: 'Chaque run, planifié ou manuel, s’affiche ici.' },
     externalRuns: 'Runs externes',
-    pipelineRuns: { title: 'Pas encore lancé', text: 'Chaque lancement s’affiche ici avec sa progression.' },
-    missions: { title: 'Dans aucun pipeline', text: 'Ajoute-le à un pipeline depuis son déroulé.' },
     branches: 'Rien à nettoyer',
     notRepo: 'Pas un repo git',
     logs: { title: 'Rien pour l’instant', text: 'Les erreurs du serveur et les notifications s’affichent ici.' },

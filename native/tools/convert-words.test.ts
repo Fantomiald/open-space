@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
-const READ = ['package.json', 'shared/i18n.ts', 'src/lib/platform.ts', 'src/i18n'];
+const READ = ['package.json', 'shared/i18n.ts', 'shared/automation-templates.ts', 'shared/pipeline-templates.ts', 'src/lib/platform.ts', 'src/i18n'];
 const NEEDED = [...READ, 'native/rustfmt.toml', 'native/tools/convert-words.ts', 'native/core/src/words'];
 
 /** As scripts/native.ts: SNOWKITE_NATIVE=skip leaves the window out, and so does a computer without Rust, except under CI. */

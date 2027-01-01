@@ -21,7 +21,7 @@ use shared::types::{CatalogMod, MachineKnown, ModAnswer, ResultCheck};
 
 use crate::agents::specs::labels::agent_label;
 use crate::app::App;
-use crate::app::areas::sessions::NotShown;
+use crate::app::areas::sessions::{NotShown, usual_agent};
 use crate::app::hub::Hub;
 use crate::automation::teams::{Lot, SendBackError, VerdictError};
 use crate::base::json::Json;
@@ -35,7 +35,7 @@ use crate::git::changes::pull_requests::Asked;
 use crate::i18n::{TriggerAuthor as Author, st};
 use crate::mcp::server::{
     Accounts, ApiFuture, Bot, BrowserSwitch, Caller, CardRefused, CreatedMod, DelegateRequest, Delegated, LostTags, MacApps, OpenSpaceApi, Places, PullRequestAsked,
-    SendBackRefusal, SessionAgent, SimulatorApi, StartOptions, TeamGone, TeamSaid, VerdictRefusal, mcp_settings,
+    SendBackRefusal, SessionAgent, SimulatorApi, StartOptions, TeamGone, TeamSaid, VerdictRefusal, mcp_settings, names_claude,
 };
 use crate::mods::ModKind;
 use crate::sessions::manager::RewindPreview;
@@ -52,6 +52,25 @@ pub(super) struct Api {
 
 fn gone() -> String {
     st().server.stopping_retry.to_owned()
+}
+
+/// A new trigger works on the agent the user works with: left out, it would be on Claude, which may not even be here. One
+/// that names something of Claude's stays on it while it can, and one kept from tools goes nowhere else.
+pub(super) fn on_usual_agent(raw: &mut Json, agent: &str, claude_found: bool) -> Result<(), String> {
+    let pipeline = raw.get("team").and_then(Value::as_str).is_some_and(|team| !team.is_empty());
+    if agent == "claude" || pipeline || raw.contains_key("provider") || (names_claude(raw) && claude_found) {
+        return Ok(());
+    }
+    let keeps_from = |key: &str| raw.get("restrict").and_then(|restrict| restrict.get(key)).and_then(Value::as_array).is_some_and(|names| !names.is_empty());
+    if keeps_from("tools") || keeps_from("mcpServers") {
+        return Err((st().triggers.limits_need_claude)(&agent_label(agent)));
+    }
+    for only_claude in ["model", "effort", "account", "restrict"] {
+        raw.shift_remove(only_claude);
+    }
+    raw.insert("provider".to_owned(), agent.into());
+    raw.insert("remote".to_owned(), false.into());
+    Ok(())
 }
 
 fn done<'a, T: 'a>(answer: Result<T, String>) -> ApiFuture<'a, T> {
@@ -91,13 +110,16 @@ impl Api {
         self.hub.tell_user(name, &notice(name, &author), "");
     }
 
-    fn save_trigger_now(&self, id: Option<&str>, raw: Json, by: &TriggerAuthor) -> Result<Result<Trigger, TriggerError>, String> {
+    fn save_trigger_now(&self, id: Option<&str>, mut raw: Json, by: &TriggerAuthor) -> Result<Result<Trigger, TriggerError>, String> {
         let triggers = self.app().automation.triggers();
         let base = id.and_then(|id| triggers.get(id));
         if id.is_some() && base.is_none() {
             return Ok(Err(TriggerError::Unknown));
         }
         let before = base.as_ref().map_or_else(default_trigger, |base| base.input.clone());
+        if base.is_none() && !matches!(by, TriggerAuthor::Page | TriggerAuthor::Restore) {
+            on_usual_agent(&mut raw, &usual_agent(&self.hub, &self.app()), self.hub.claude().is_some())?;
+        }
         let input = match parse_trigger_input(&Value::Object(raw), &before) {
             Ok(input) => input,
             Err(error) => return Ok(Err(error)),
@@ -252,6 +274,14 @@ impl OpenSpaceApi for Api {
             }
         };
         clis.into_iter().map(agent).collect()
+    }
+
+    fn usual_agent(&self) -> String {
+        usual_agent(&self.hub, &self.app())
+    }
+
+    fn claude_found(&self) -> bool {
+        self.hub.claude().is_some()
     }
 
     fn claude_models(&self) -> Vec<String> {

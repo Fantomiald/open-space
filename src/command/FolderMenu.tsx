@@ -1,17 +1,18 @@
 import { type KeyboardEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../i18n/index.ts';
-import { folderName, homeRelative } from '../lib/format.ts';
+import { folderName, homeRelative, shortPath } from '../lib/format.ts';
 import { matchFolders } from '../state/folders.ts';
 import { CheckIcon, ChevronDownIcon, FolderIcon, SearchIcon } from './Icons.tsx';
 import { followInTopLayer } from './top-layer.ts';
 import { useDismiss } from './useDismiss.ts';
+import { TOOLTIP_GAP } from '../design/tooltip-position.ts';
 
 export function useMenuUnder(open: boolean, button: RefObject<HTMLElement | null>, menu: RefObject<HTMLElement | null>, leastUnder = Infinity) {
   useLayoutEffect(() => {
     const element = menu.current, anchor = button.current;
     if (!open || !element || !anchor) return;
     return followInTopLayer(element, () => {
-      const gap = 6, screen = document.documentElement;
+      const gap = TOOLTIP_GAP, screen = document.documentElement;
       const box = anchor.getBoundingClientRect();
       const below = screen.clientHeight - box.bottom - 2 * gap, above = box.top - 2 * gap;
       element.style.removeProperty('--menu-max');
@@ -79,7 +80,7 @@ export function FolderMenu({ directories, recent, value, startFolder, quickKeys,
     <div className="cp-pick" ref={box}>
       <button
         type="button" className="cp-pick__trigger" aria-expanded={open} aria-haspopup="listbox" disabled={disabled}
-        aria-label={`${t.composer.folderPicker.label}: ${cwd}`} title={title ?? cwd} onClick={() => (open ? close() : setOpen(true))}
+        aria-label={`${t.composer.folderPicker.label}: ${cwd}`} title={title ?? shortPath(cwd)} onClick={() => (open ? close() : setOpen(true))}
       >
         <FolderIcon /><span className="cp-pick__label">{folderName(cwd)}</span><ChevronDownIcon />
       </button>

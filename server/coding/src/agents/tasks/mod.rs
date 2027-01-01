@@ -3,6 +3,7 @@
 //! An agent's program is run as it is, found on this computer; codex-acp alone is a script of Node, run by the Node found
 //! there too ([`run::find_node`]). Without one, Codex is not offered.
 
+pub mod ask;
 pub mod git;
 pub mod guard;
 pub mod registry;

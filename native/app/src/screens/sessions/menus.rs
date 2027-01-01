@@ -6,9 +6,10 @@ use snowkite_core::rules::list_sections::{remove_section, shift_section};
 use snowkite_core::state::list::list_groups::ListSort;
 use snowkite_core::words::t;
 
-use super::lines::sections;
+use super::lines::{hidden, hides, sections};
 use super::naming::{self, Named};
 use super::{actions, agents_shown, keep, new_section, new_session, new_session_in, rest_all, send_sections, session, sort};
+use crate::screens::first_steps;
 use crate::screens::menus::{Item, MenuItems, list_menu_items};
 use crate::screens::pipelines::room;
 use crate::screens::shared::marks::can_set;
@@ -88,11 +89,24 @@ pub fn options_menu(app: &Snowkite) -> MenuItems {
         let pick = move |app: &mut Snowkite, tx: &mut Tx| keep(app, "listSort", json!(name), tx);
         menu = menu.item(Item::new(label).key(format!("sort-{name}")).radio(sort == current).on_select(pick));
     }
+    menu = menu.group_label(words.shown);
+    for (what, label) in [("tags", words.shows.tags), ("pulls", words.shows.pulls), ("time", words.shows.time)] {
+        let toggle = move |app: &mut Snowkite, tx: &mut Tx| {
+            let mut hidden = hidden(app);
+            if hides(app, what) {
+                hidden.retain(|each| each != what)
+            } else {
+                hidden.push(what.to_owned())
+            }
+            keep(app, "listHides", json!(hidden), tx);
+        };
+        menu = menu.item(Item::new(label).key(format!("list-shows-{what}")).many(!hides(app, what)).close_on_select(false).on_select(toggle));
+    }
     let agents = agents_shown(app);
     let toggle = move |app: &mut Snowkite, tx: &mut Tx| keep(app, "listAgents", json!(!agents), tx);
-    menu = menu.separator().item(Item::new(words.show_agents).key("list-agents").checked(agents).on_select(toggle));
+    menu = menu.item(Item::new(words.show_agents).key("list-agents").many(agents).close_on_select(false).on_select(toggle));
     if can_set(&app.state.store, "listSections") {
         menu = menu.item(Item::new(words.new_section).key("list-options-section").icon(icons::plus()).apart(true).on_select(new_section));
     }
-    menu
+    menu.item(Item::new(t().tour.first.title).key("list-first-steps").icon(icons::plan()).on_select(first_steps::open))
 }

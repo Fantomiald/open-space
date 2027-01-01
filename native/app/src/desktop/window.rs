@@ -152,7 +152,7 @@ fn setup_in(app: App<Snowkite>, folder: Option<PathBuf>) -> App<Snowkite> {
     app.handle().set_color_scheme(ColorScheme::Dark);
     #[cfg(target_os = "macos")]
     {
-        app.chrome = Chrome { full_size_content: true, traffic_lights: Some((16.0, 7.0)), drag_regions: false };
+        app.chrome = Chrome { full_size_content: true, traffic_lights: Some((14.0, 13.0)), drag_regions: false };
     }
     app.placement.on_placement = Some(placed);
     let displays = app.handle();
@@ -671,7 +671,7 @@ mod tests {
         assert_eq!(app.color_scheme, rune::ColorScheme::Dark);
         assert!(app.placement.on_placement.is_some());
         #[cfg(target_os = "macos")]
-        assert_eq!(app.chrome.traffic_lights, Some((16.0, 7.0)));
+        assert_eq!(app.chrome.traffic_lights, Some((14.0, 13.0)));
 
         let dressed = dress_in(spec(), None);
         assert_eq!(dressed.min_size, Some(OUT_MIN));

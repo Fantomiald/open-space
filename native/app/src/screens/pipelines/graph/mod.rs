@@ -39,6 +39,7 @@ use crate::screens::window::out;
 use crate::theme::{Theme, sizes};
 use crate::{Place, Snowkite, icons};
 
+pub use board::plan;
 use board::{ADD, Aim, Board, Did, GHOST, GRID, PAUSE};
 use cards::Scene;
 pub use cards::{model_badge, wait_name};
@@ -178,6 +179,17 @@ pub fn create(app: &mut Snowkite, tx: &mut Tx) -> bool {
     let made = on(app, NEW, |board, app| board.draft.as_mut().is_some_and(|draft| draft.create(&mut app.state, &mut effects)));
     app.apply(effects, tx);
     made == Some(true)
+}
+
+/// Opens the panel of a step, or of the lead, from around the canvas.
+pub fn open_step(app: &mut Snowkite, id: &str, step: &str) {
+    open(app, id, Some(step.to_owned()));
+}
+
+/// Nothing is open nor being added on the canvas of `id`.
+pub fn close_panel(app: &mut Snowkite, id: &str, tx: &mut Tx) {
+    start_adding(app, id, None, tx);
+    open(app, id, None);
 }
 
 /// Opens the panel of a step, of the lead (`lead`), or none.
@@ -613,6 +625,10 @@ fn flow(app: &Snowkite, id: &str, board: Option<&Board>, how: Option<&Run>, foot
     let c = &theme.colors;
     let (key, run) = (id.to_owned(), how.map(|how| how.upright));
     let pane = col().key(format!("pane-{id}")).w_full().grow(1.0).min_h(0.0).fill(if theme.panes.see_through() { Color::TRANSPARENT } else { c.canvas }).clip_soft(0.0);
+    let hovered = id.to_owned();
+    let pane = pane.on_hover_change(move |app: &mut Snowkite, over, _: &mut Tx| {
+        on(app, &hovered, |board, _| board.ui.over = over);
+    });
     let pane = pane.on_layout_tx(move |app: &mut Snowkite, rect, tx| {
         let window = tx.window_key().map(str::to_owned);
         mounted(app, &key, Pane { run, rect, window }, tx);
@@ -667,10 +683,8 @@ fn flow(app: &Snowkite, id: &str, board: Option<&Board>, how: Option<&Run>, foot
             |node, ctx, _, _| {
                 let Some(spec) = specs.iter().find(|spec| spec.id == node.id.as_str()) else { return el() };
                 let card = scene.card(spec, ctx.selected && manages, cx);
-                match scene.insert(&spec.id) {
-                    Some(insert) => card.child(insert),
-                    None => card,
-                }
+                let reduced = cx.is_reduced_motion();
+                card.children(scene.backs(&spec.id, &specs, reduced)).children(scene.lights(&spec.id, &app.state, reduced)).children(scene.inserts(&spec.id))
             },
             |_, _| el(),
             |_, _| el(),
@@ -709,7 +723,7 @@ fn flow(app: &Snowkite, id: &str, board: Option<&Board>, how: Option<&Run>, foot
         pane = pane.child(standing(app, live, &team));
     }
     if manages {
-        pane = pane.child(hint(board, &team, foot, size, theme));
+        pane = pane.child(hint(board, foot, size, theme));
     }
     pane
 }
@@ -789,6 +803,7 @@ fn rows(app: &Snowkite, id: &str) -> MenuItems {
                 &step,
             ))
             .item(item(words.add_after, icons::plus(), |app, id, step, tx| start_adding(app, id, Some(AddAt::after(step)), tx), &step))
+            .item(item(t().teams.page.beside, icons::plus(), |app, id, step, tx| start_adding(app, id, Some(AddAt::beside(step)), tx), &step))
             .item(item(words.remove, icons::remove(), remove, &step).danger(true))
         }
     }
@@ -844,17 +859,15 @@ fn tools(app: &Snowkite, id: &str, board: &Board, manages: bool, foot: bool) -> 
             .build(theme),
         );
     // out of the way of the field at the foot
-    line.pin(None, foot.then_some(12.0), Some(12.0), (!foot).then_some(12.0))
+    if foot { line.pin(Some(12.0), Some(12.0), None, None) } else { line.pin(None, None, Some(12.0), Some(12.0)) }
 }
 
-/// Why the last link was not made, else what to do first.
-fn hint(board: &Board, team: &TeamInput, foot: bool, [width, _]: [f32; 2], theme: &Theme) -> El {
+/// Why the last link was not made.
+fn hint(board: &Board, foot: bool, [width, _]: [f32; 2], theme: &Theme) -> El {
     let c = &theme.colors;
-    let words = &t().teams.flow;
     let refused = board.ui.refused.map(|(why, _)| refusal_words(why));
-    let first = (team.members.len() > 1 && team.members.iter().all(|member| member.after.is_empty())).then_some(words.hint);
     let line = el().key("flow-hint").role("status").live_region(rune::LiveRegion::Polite).pin(Some(12.0), None, None, Some(if foot { 80.0 } else { 12.0 }));
-    match refused.or(first) {
+    match refused {
         Some(said) => {
             let ground = el().max_w((width - 24.0).min(352.0)).px(10.0).py(6.0).radius(sizes::RADIUS_MD).fill(c.nav).border(1.0, c.panel_line);
             line.label(said).child(ground.child(text(said).font(sizes::SMALL).color(c.text_muted).wrap().a11y_hidden()))

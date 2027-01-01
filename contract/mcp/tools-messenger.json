@@ -148,7 +148,7 @@
      },
      "provider": {
       "type": "string",
-      "description": "The agent it runs on, by id or name: claude (default), codex, gemini, kimi, opencode, or acp-<name> for one the user added in Settings > Accounts. One not ready (list_accounts) is refused. Not from a run, pipeline or chat"
+      "description": "The agent it runs on, by id or name (left out: the user's default): claude, codex, gemini, kimi, opencode, or acp-<name> for one the user added in Settings > Accounts. One not ready (list_accounts) is refused. Not from a run, pipeline or chat"
      }
     },
     "required": [

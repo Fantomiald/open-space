@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use rune::{Cursor, Cx, El, ImageMenu, SurfaceFit, TextStyle, Tx, col, el, row, text};
+use rune::{Cursor, Cx, El, ImageMenu, Pixels, SurfaceFit, TextStyle, Tx, col, el, row, text};
 use snowkite_core::help::format;
 use snowkite_core::net::files::{attachment, download as download_path};
 use snowkite_core::protocol::{ClientMessage, GeneratedPicture, ImageFailure, ImageFailureCause, Preferences, SentFile};
@@ -44,6 +44,16 @@ pub fn picture(app: &Snowkite, path: &str, name: &str, fit: SurfaceFit) -> Optio
             let menu = ImageMenu::new(&image).save_bytes(bytes).file_name(name.to_owned());
             Some(el().role("img").label(name.to_owned()).w_full().h_full().pixels_fit(image.pixels(), fit).image_menu(menu))
         }
+    }
+}
+
+/// The pixels of the picture at `path`, for who draws another from them: None until they are here, `Some(None)` when they
+/// never will be.
+pub fn pixels(app: &Snowkite, path: &str) -> Option<Option<Pixels>> {
+    match app.media.pictures.borrow_mut().get(app, path) {
+        Shown::Waiting => None,
+        Shown::Failed => Some(None),
+        Shown::Here(image, _) => Some(Some(image.pixels().clone())),
     }
 }
 

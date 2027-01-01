@@ -4,7 +4,7 @@ import { isWriting, type Writer } from '../state/team-writer.ts';
 import { Fibre } from './Fibre.tsx';
 import { SendUpIcon, SparklesIcon, StartingIcon } from './Icons.tsx';
 
-export interface DescribeWords { title: string; label?: string; send: string; busy: string; follow: string; asking: string; see: string }
+export interface DescribeWords { title: string; label?: string; send: string; busy?: string; follow?: string; asking?: string; see?: string }
 
 export function DescribeField({ value, writer, words = t.teams.describe, maxLength, named, idea, onChange, onSend }: {
   value: string; writer?: Writer | null; words?: DescribeWords; maxLength?: number; named?: boolean; idea?: { text: string; use: string }; onChange: (value: string) => void; onSend: () => void;
@@ -26,7 +26,7 @@ export function DescribeField({ value, writer, words = t.teams.describe, maxLeng
       {asking && <button type="button" className="cp-button cp-describe__see" onClick={follow}>{words.asking}</button>}
       {answered && <button type="button" className="cp-button cp-describe__see" onClick={follow}>{words.see}</button>}
       {!writing && named && <button type="button" className="cp-button" data-variant="primary" disabled={!value.trim()} onClick={onSend}>{words.send}</button>}
-      {!writing && !named && value.trim() && <button type="button" className="cp-icon-button cp-teams__send" aria-label={words.send} title={words.send} onClick={onSend}><SendUpIcon /></button>}
+      {!writing && !named && <button type="button" className="cp-icon-button cp-teams__send" data-ready={!!value.trim() || undefined} disabled={!value.trim()} aria-label={words.send} title={words.send} onClick={onSend}><SendUpIcon /></button>}
       {!writing && idea && !value && <button type="button" className="cp-describe__idea" title={idea.use} aria-label={idea.use} onClick={() => onChange(idea.text)}><kbd className="cp-kbd">Tab</kbd></button>}
       {busy && <Fibre />}
     </div>

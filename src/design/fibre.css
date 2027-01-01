@@ -18,11 +18,6 @@
 .cp-sim__progress > span > .cp-fibre-line { display: block; bottom: 0; height: 100%; opacity: 1; }
 .cp-sim__progress > span > .cp-fibre-line > .cp-fibre-line__beam { width: 45%; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--tone-work) 40%, rgb(var(--ink))) 60%, transparent); }
 
-.cp-pin[data-tile]:is([data-status='working'], [data-status='compacting']) { isolation: isolate; }
-.cp-pin[data-tile]:is([data-status='working'], [data-status='compacting']) > .cp-fibre {
-  display: block; --fibre-layer: -1;
-  --fibre-stops: transparent 0 64%, color-mix(in srgb, var(--pin) 30%, transparent) 76%, color-mix(in srgb, var(--pin) 60%, rgb(var(--ink))) 86%, transparent 94%;
-}
 
 .cp-app :is(.cp-flow__prompt, .cp-teams__content) > .cp-teams__describe { position: relative; }
 .cp-app :is(:is(.cp-flow__prompt, .cp-teams__content) > .cp-teams__describe[data-busy], .cp-dashboards__tile[data-building='true']) > .cp-fibre {

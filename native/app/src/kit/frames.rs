@@ -80,7 +80,7 @@ pub fn page_title(name: &str, theme: &Theme) -> El {
 }
 
 /// How high the head of a page is: that of a session has the same.
-pub const PAGE_HEAD: f32 = 49.0;
+pub const PAGE_HEAD: f32 = 41.0;
 const PAGE_TITLE: TextStyle = TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD).tracking(-0.01 * sizes::TEXT_MD);
 
 /// A hairline from side to side.

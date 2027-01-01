@@ -8,7 +8,6 @@ use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
 use snowkite_core::net::link::{News, Outbox};
 use snowkite_core::protocol;
-use snowkite_core::state::desk::SettingsSection;
 use snowkite_core::words::{self, t};
 
 use super::{replay, version};
@@ -477,14 +476,14 @@ fn the_news_show_once() {
         desk
     };
     let mut desk = started(&folder.0);
-    assert!(desk.shows("news-dialog") && desk.says("Your agents always in sight") && desk.says("New"));
+    assert!(desk.shows("news-dialog") && desk.says("Say what you want, it is set up") && desk.says("New"));
     // the first is told under the title, its own title naming the picture
     for item in [
-        "The notch of your Mac says who is working and who waits for you. Allow, answer or start a session without leaving your app. Without a notch, it is a small pill.",
-        "One memory for all your agents",
-        "An agent that recruits",
-        "Pick your icon",
-        "Each column in its own block",
+        "A pipeline, an automation, a dashboard or an agent: say what you want in a sentence, it is set up for you. Or start from a template.",
+        "A tour on every page",
+        "Your runs, live",
+        "Your default agent, everywhere",
+        "Answer from the list",
     ] {
         assert!(desk.says(item), "{item}");
     }
@@ -511,9 +510,13 @@ fn the_news_show_once() {
         })
     });
     desk.frame();
-    desk.click("news-action-memory");
+    // it is under the fold: the dialog keeps its height and scrolls
+    let [x, y, ..] = desk.rt.presented("news-action-tours").expect("its button").0;
+    desk.rt.wheel(x, y.min(400.0), -400.0);
+    (0..40).for_each(|_| desk.frame());
+    desk.click("news-action-tours");
     let ui = desk.rt.state.state.desk.ui();
-    assert!(!desk.shows("news-dialog") && ui.settings_open && ui.settings_section == SettingsSection::Memory);
+    assert!(!desk.shows("news-dialog") && ui.automata_open);
 }
 
 /// What the page's own code sends at the end of the first start, for the choices of this one.

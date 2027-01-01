@@ -701,7 +701,7 @@ test('a session takes no right that only the user gives', LIMIT, async (t) => {
   asks.done();
 });
 
-test('a run of an automaton and an agent of a pipeline change nothing of what runs without the user', LIMIT, async (t) => {
+test('a run of an automation and an agent of a pipeline change nothing of what runs without the user', LIMIT, async (t) => {
   const world = await office(t);
   const { server, doors, names } = world;
   const { external } = doors;

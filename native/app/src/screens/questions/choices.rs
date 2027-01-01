@@ -209,7 +209,7 @@ pub(super) fn prompt(app: &Snowkite, session: &Session, prompt: &PermissionPromp
             .items_start()
             .mb(sizes::SPACE_2)
             .pr(ARROW)
-            .child(session_pin(&format!("{base}-pin"), session, app.state.store.seen(), false, None, false, theme))
+            .child(session_pin(&format!("{base}-pin"), session, app.state.store.seen(), false, None, theme))
             .child(words(name, sizes::SMALL, c.text_muted).shrink().min_w(0.0))
     });
     let direct = spot == Spot::Card && is_direct(list);

@@ -39,7 +39,7 @@ export const recap: Dictionary['recap'] = {
   stopped: 'Stopped on an error',
   dismiss: (name) => `Remove ${name} from the recap`,
   markAllRead: 'Mark all as read',
-  quiet: (count) => (count > 1 ? `${count} automatons ran without a problem` : '1 automaton ran without a problem'),
+  quiet: (count) => (count > 1 ? `${count} automations ran without a problem` : '1 automation ran without a problem'),
   empty: 'Nothing to report',
   emptyText: 'Nothing needs you and no session finished.',
 };

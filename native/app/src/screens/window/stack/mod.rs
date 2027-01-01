@@ -23,8 +23,8 @@ use snowkite_core::state::layout::{Point, Rect, starts_drag};
 use snowkite_core::state::{Change, layout};
 
 pub use self::handles::handles;
-use self::scene::{Carry, LAUNCHER, Scene, asking, is_docked, to_fractions, wide};
-pub use self::scene::{in_a_tab, movable};
+use self::scene::{Carry, LAUNCHER, Scene, is_docked, to_fractions, wide};
+pub use self::scene::{asking, in_a_tab, movable};
 use crate::screens::new_session::NewSession;
 use crate::screens::window::session::SessionWindow;
 use crate::screens::window::tabs;
@@ -417,11 +417,15 @@ impl Stack {
 impl Stack {
     /// In tabs, a new session is asked for in the window in use, in a tab of its own: over that window, with its bar.
     fn asked_in(app: &Snowkite, scene: &Scene, id: &str, cx: &mut Cx<Snowkite>) -> El {
+        if tabs::in_strip(app) {
+            let window = framed(app, id).child(NewSession::view(app, cx));
+            return placed(el(), scene.rect(id).unwrap_or(Rect { left: 0.0, top: 0.0, ..scene.area })).key(format!("asked-in-{id}")).paint_order(ZOOMED).child(window);
+        }
         let c = &app.look.theme.colors;
-        let bar = row().w_full().h(48.0).pl(8.0).pr(10.0).items_center().child(tabs::bar(app, id, true, cx));
-        let bar = col().key("asked-in-bar").w_full().h(49.0).fill(app.look.theme.page).child(bar).child(el().w_full().h(1.0).fill(c.tint_2));
+        let bar = row().w_full().h(40.0).pl(8.0).pr(10.0).items_center().child(tabs::bar(app, id, true, cx));
+        let bar = col().key("asked-in-bar").w_full().h(41.0).fill(app.look.theme.page).child(bar).child(el().w_full().h(1.0).fill(c.tint_2));
         // the launcher is a card of its own: its top corners and its edge are under the bar
-        let launcher = el().pin(Some(-1.0), Some(32.0), Some(-1.0), Some(-1.0)).child(NewSession::view(app, cx));
+        let launcher = el().pin(Some(-1.0), Some(24.0), Some(-1.0), Some(-1.0)).child(NewSession::view(app, cx));
         let page = el().w_full().h_full().child(launcher).child(bar);
         let window = framed(app, id).child(page.fill(app.look.theme.page));
         placed(el(), scene.rect(id).unwrap_or(Rect { left: 0.0, top: 0.0, ..scene.area })).key(format!("asked-in-{id}")).paint_order(ZOOMED).child(window)

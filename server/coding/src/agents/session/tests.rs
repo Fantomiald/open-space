@@ -1796,3 +1796,33 @@ async fn refuses_a_picture_by_the_agents_name_and_writes_nothing_in_plan_mode() 
     })
     .await;
 }
+
+/// an agent that cannot be given Snowkite's tools says so, rather than work in a pipeline where nobody hears it
+#[tokio::test]
+async fn an_agent_without_snowkites_tools_does_not_start_in_a_pipeline() {
+    run(async {
+        for in_pipeline in [true, false] {
+            let (transport, sent) = scripted(build_plan(), |_, method, _| {
+                let answer = (method == "initialize").then(|| json!({ "protocolVersion": 1, "agentCapabilities": { "mcpCapabilities": { "sse": true } }, "authMethods": [] }));
+                std::future::ready(answer).boxed_local()
+            });
+            let mut launch = launch_of("opencode", PermissionMode::Auto);
+            launch.open_space_url = Some("http://127.0.0.1:4848/mcp/id/key".to_owned());
+            if in_pipeline {
+                launch.session.allowed_tools = vec!["mcp__open-space__pipeline_status".to_owned()];
+            }
+            let started = started(transport, launch, Deps::default());
+            assert!(started.handle.send("Lead.", &[]));
+            if in_pipeline {
+                started.results_are(1).await;
+                let why = (st().sessions.agent_no_pipeline)("OpenCode");
+                assert!(started.results()[0].to_string().contains(&why), "{:?}", started.results());
+                assert!(!sent.methods().contains(&"session/prompt".to_owned()));
+            } else {
+                started.until(|| sent.methods().contains(&"session/prompt".to_owned())).await;
+                assert_eq!(started.system("agent_note")[0]["text"], (st().sessions.agent_no_http)("OpenCode", &["open-space".to_owned()]));
+            }
+        }
+    })
+    .await;
+}

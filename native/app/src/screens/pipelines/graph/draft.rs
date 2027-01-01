@@ -38,7 +38,7 @@ impl Draft {
         let preferences = state.store.preferences().cloned().unwrap_or_default();
         let folder = default_folder(&state.store.home(None).roots, preferences.default_folder.as_deref().unwrap_or_default());
         let mode = preferences.permission_mode.unwrap_or(PermissionMode::Auto);
-        let input = edit::new_team_input(folder, preferences.model.as_deref().unwrap_or_default(), mode);
+        let input = edit::new_team_input(folder, mode);
         Self { id: None, save: Autosave::new(input.clone()), input, undo: Undo::default(), revision: 0, problem: None }
     }
 
@@ -170,11 +170,13 @@ pub fn duplicated(team: &TeamInput, id: &str) -> Option<(TeamInput, String)> {
     Some((next, fresh.id))
 }
 
-/// Where a step is added: after one (`from`, the launch included), on the link between two, or at a place.
+/// Where a step is added: after one (`from`, the launch included), on the link between two, beside one, or at a place.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct AddAt {
     pub from: Option<String>,
     pub to: Option<String>,
+    /// the step it works at the same time as
+    pub beside: Option<String>,
     pub spot: Option<[f32; 2]>,
 }
 
@@ -184,10 +186,17 @@ impl AddAt {
     }
 
     pub fn between(from: &str, to: &str) -> Self {
-        Self { from: Some(from.to_owned()), to: Some(to.to_owned()), spot: None }
+        Self { from: Some(from.to_owned()), to: Some(to.to_owned()), ..Self::default() }
+    }
+
+    pub fn beside(step: &str) -> Self {
+        Self { beside: Some(step.to_owned()), ..Self::default() }
     }
 
     pub fn put(&self, team: &TeamInput, mut member: TeamMember) -> TeamInput {
+        if let Some(beside) = &self.beside {
+            return edit::add_beside(team, beside, member);
+        }
         match (&self.from, &self.to) {
             (Some(from), Some(to)) => edit::insert_between(team, from, to, member),
             (Some(from), None) => edit::add_after(team, from, member),

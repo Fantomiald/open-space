@@ -1,5 +1,22 @@
 # Versions
 
+## 3.5.0
+
+- Pipelines, automates, outils, mods et tableaux de bord ont une nouvelle page: décris ce que tu veux et un agent le construit, ou pars d'un modèle prêt à lancer.
+- Une courte visite en images sur chaque page montre à quoi elle sert. Passe-la quand tu veux, le « ? » à côté du titre la rouvre.
+- Pipelines: l'onglet Lancements suit tout ce qui tourne. Ouvre un lancement pour voir ses agents travailler en direct, et donne ton feu vert d'un clic.
+- Ton agent par défaut sert partout: automates, pipelines et agents partent sur Codex, Gemini ou un autre si tu l'as choisi, et chaque session fait écrire ses titres, tags et messages de commit par son propre agent.
+- Agents: décris l'agent qu'il te faut, il arrive écrit, prêt à relire avant de l'enregistrer.
+- Liste des sessions: autorise, refuse ou réponds sans ouvrir la session. Automates, pipelines, agents et mods se rangent aussi dans des sections.
+- Les pages s'ouvrent en onglets à côté de tes sessions. Sous les pages du rail, « … » ouvre celles que tu as masquées.
+- Un début guidé propose les premières choses à faire, et se ferme pour de bon.
+- Fenêtres plus petites, menus et infobulles plus calmes, logos en couleur pour tes outils.
+- Encoche: elle s'ouvre une seule fois par demande, et reste là, repliée, quand Snowkite est devant.
+- Apps du Mac: éditeurs de code, terminaux et Réglages Système s'autorisent pour toute la session. Les gestionnaires de mots de passe demandent toujours.
+- Ce qui attend au-dessus du champ de message se replie sur une ligne.
+- Correction: le compte choisi à une limite d'usage reprend aussi une session qui a du travail en arrière-plan, et un refus est dit.
+- Correction: sur téléphone, les réglages gardent leurs marges.
+
 ## 3.4.2
 
 - Windows, avec tes projets dans WSL: Snowkite installe et lance son serveur dans ta distribution. Sessions, agents, git et dossiers sont ceux de Linux. Lance `setx SNOWKITE_WSL Ubuntu`, puis rouvre l'app.

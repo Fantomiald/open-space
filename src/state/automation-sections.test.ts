@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { NO_SECTIONS, type ListSections } from '../../shared/list-sections.ts';
-import { filedGroups, firstFiled, stepSection } from './automation-sections.ts';
+import { filedGroups, stepSection } from './automation-sections.ts';
 
 const sections: ListSections = {
   sections: [{ id: 'pro', name: 'Pro' }, { id: 'home', name: 'Home' }, { id: 'new', name: 'New' }],
@@ -26,7 +26,6 @@ describe('the sections of the pipelines and the automations', () => {
   it('keeps a place for none when all are filed, and an unknown section counts as none', () => {
     assert.deepEqual(said(filedGroups(of('p1'), sections, known).apart), [['home', []], [null, []]]);
     assert.deepEqual(said(filedGroups(of('t1', 't2'), sections, known).groups), [[null, ['t2']], ['home', ['t1']], ['new', []]]);
-    assert.equal(firstFiled(of('t1', 't2'), sections)?.id, 't2');
   });
 
   it('moves a section past the next one shown', () => {

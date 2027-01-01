@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { PermissionPrompt, SessionInfo } from '../../shared/protocol.ts';
+import { t } from '../i18n/index.ts';
 import { choiceLabel, lineAbove, rowAnswer } from './row-answer.ts';
 
 const prompt = (more: Partial<PermissionPrompt> = {}): PermissionPrompt => ({ requestId: 'r', who: 'chef', tool: 'Bash', detail: 'npm test', canAlways: true, ...more });
@@ -41,7 +42,7 @@ describe('what a session asks, answered in its row without a pointer', () => {
   it('says why above a command shown whole, and the command itself above a longer one', () => {
     const asks = (more: Partial<PermissionPrompt>) => ({ id: 'a', state: 'perm', lastMessage: '', permissions: [prompt(more)] }) as unknown as SessionInfo;
     assert.equal(lineAbove(asks({ reason: 'Runs the tests' }), {}).text, 'Runs the tests');
-    assert.equal(lineAbove(asks({}), {}).text, 'Bash');
+    assert.equal(lineAbove(asks({}), {}).text, t.session.list.wantsToRunThis);
     assert.equal(lineAbove(asks({ detail: 'npm test\nls' }), {}).text, 'npm test ls');
   });
 

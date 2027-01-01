@@ -1,8 +1,10 @@
-use serde_json::json;
+use serde_json::{Value, json};
 
-use super::read;
+use super::{read, team, with};
 use crate::protocol::{AutomataState, LibraryAgent, Logged};
+use crate::state::State;
 use crate::state::teams::agents::*;
+use crate::state::teams::graph::LEAD;
 
 /// a new agent gets an id the server takes, and a free name
 #[test]
@@ -90,4 +92,23 @@ fn each_external_run_and_sub_agent_takes_a_seat() {
     assert_eq!(seats, [("a", None), ("a", Some("x")), ("b", None)]);
     assert_eq!(all_runs(&state).count(), 3);
     assert!(role_of(&state, "qa").is_some() && role_of(&state, "no").is_none());
+}
+
+#[test]
+fn a_lead_and_a_step_follow_the_default_agent_unless_they_name_another_or_a_model_of_claude() {
+    let on = |more: Value, claude: bool| {
+        let mut state = State::default();
+        let preferences = json!({ "defaultProvider": "codex" });
+        state.hear(&read(json!({ "t": "hello", "sessions": [], "preferences": preferences, "claude": { "found": claude }, "workerStatus": { "codex": "ready" } })));
+        let mut team = team(vec![read(with(json!({ "id": "a", "name": "a" }), more.clone()))]);
+        team.lead = read(with(json!({ "name": "Nora" }), more));
+        let agents = ["a", LEAD].map(|id| crew_agent(&state.store, &[], &team, id).unwrap_or_else(|| "claude".into()));
+        assert_eq!(agents[0], agents[1]);
+        agents[0].clone()
+    };
+    assert_eq!(on(json!({}), true), "codex");
+    assert_eq!(on(json!({ "provider": "claude" }), true), "claude");
+    assert_eq!(on(json!({ "provider": "gemini" }), true), "gemini");
+    assert_eq!(on(json!({ "model": "opus" }), true), "claude");
+    assert_eq!(on(json!({ "model": "opus" }), false), "codex", "Claude is not here");
 }

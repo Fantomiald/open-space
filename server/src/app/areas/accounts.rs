@@ -9,10 +9,11 @@ use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use futures_util::FutureExt;
 use shared::accounts::api::{counts_at_end, is_free_api, runs_claude};
 use shared::accounts::claude_settings::changed_settings;
 use shared::accounts::machines::machine_of;
-use shared::accounts::providers::{account_base, account_kind, account_relay, added_agent, base_of, is_built_in};
+use shared::accounts::providers::{account_base, account_kind, account_relay, added_agent, base_of, is_built_in, new_session_provider};
 use shared::lists::list_sections::{keep_open_sessions, rename_tag_sections};
 use shared::lists::tag_rules::renamed_rules;
 use shared::lists::tags::{fold_tag, renamed_saved_tags};
@@ -32,6 +33,7 @@ use crate::agents::specs::codex_info::{codex_home, read_codex_details};
 use crate::agents::specs::labels::set_added_agents;
 use crate::agents::specs::quota::limits_of_antigravity;
 use crate::agents::specs::worker_models::{ModelMemory, OptionMemory};
+use crate::agents::tasks::ask::{ask_agent, light_model};
 use crate::agents::tasks::registry::{HostInfo, SavedImage, WorkerHost, Workers, WorkersDeps};
 use crate::agents::tasks::run::{AcpDriverOptions, codex_acp_script, create_acp_driver, find_agents, find_cli, find_node, find_node_at_least, sign_in_state};
 use crate::agents::tasks::updates::{agent_file, agent_program, antigravity_usage, update_agent as run_update_agent};
@@ -40,6 +42,7 @@ use crate::app::App;
 use crate::app::hub::{Hub, Page};
 use crate::base::environment::{Environment, build_claude_environment, without_claude_only};
 use crate::base::now_ms;
+use crate::claude::asides::Writer;
 use crate::claude::process::{ClaudeBinary, find_claude, read_account, read_claude_defaults, read_version, run_auth, run_update};
 use crate::devices::linked::computer_scope::To;
 use crate::devices::push::notifier::notify_text;
@@ -1417,16 +1420,23 @@ impl Accounts {
     /// Forgets another account of an agent, its key and its folder with it; its sessions go on on the agent's main account.
     async fn remove_agent_account(&self, cli: &str) -> Result<(), String> {
         let Some(base) = account_base(cli) else { return Ok(()) };
+        // its main account, else what else is ready
+        let to = {
+            let ready: Vec<WorkerCli> = self.center.ready_clis().into_iter().filter(|each| each != cli).collect();
+            let settings = self.hub.settings.borrow();
+            let preferences = &settings.preferences;
+            let added = preferences.agents.as_deref().unwrap_or_default();
+            new_session_provider(Some(&base), added, &preferences.provider_fallback_order, &ready, self.hub.claude().is_some())
+        };
         if let Some(app) = self.hub.app() {
-            let to = if self.center.ready_clis().contains(&base) { base.as_str() } else { "claude" };
-            app.sessions.manager.agent_account_removed(cli, to).await?;
+            app.sessions.manager.agent_account_removed(cli, &to).await?;
         }
         let changes = {
             let settings = self.hub.settings.borrow();
             let preferences = &settings.preferences;
             PartialPreferences {
                 agents: preferences.agents.as_ref().map(|agents| agents.iter().filter(|agent| agent.id != cli).cloned().collect()),
-                default_provider: (preferences.default_provider.as_deref() == Some(cli)).then(|| "claude".to_owned()),
+                default_provider: (preferences.default_provider.as_deref() == Some(cli)).then_some(to),
                 ..PartialPreferences::default()
             }
         };
@@ -1494,6 +1504,18 @@ impl Accounts {
         self.center.worker.borrow().details.clone()
     }
 
+    /// Asks an agent short questions, on the smallest of its models it lists, else the user's.
+    pub fn writer(&self, cli: &str) -> Option<Writer> {
+        let center = self.center.clone();
+        let launch = center.worker.borrow().launches.get(cli).filter(|_| center.agent_on(cli))?.clone();
+        let cli = cli.to_owned();
+        Some(Rc::new(move |system, message| {
+            let listed = center.worker.borrow().details.get(&cli).and_then(|details| light_model(&details.models).map(str::to_owned));
+            let model = listed.or_else(|| Some(center.agent_model(&cli)).filter(|model| !model.is_empty()));
+            ask_agent(spec_of(&cli), launch.agent_launch(), center.client(), model, format!("{system}\n\n{message}"), None).boxed_local()
+        }))
+    }
+
     /// The forges' CLIs, as they were last read.
     pub fn forges(&self) -> Rc<Forges> {
         self.forges.clone()
@@ -1530,6 +1552,12 @@ impl Accounts {
     pub fn spawn_agent(&self) -> Option<AcpFactory> {
         let center = self.center.clone();
         Some(Rc::new(move |launch, handlers| start_acp(center.clone(), launch, handlers)))
+    }
+
+    /// An agent found and signed in, as a look for the programs would leave it.
+    #[cfg(all(test, unix))]
+    pub(crate) fn put_agent(&self, cli: &str, file: &str) {
+        self.center.put_launch(cli, AgentLaunch { file: file.to_owned(), args: Vec::new(), env: Environment::new(), masked: Vec::new() });
     }
 
     /// The other agents found and signed in.

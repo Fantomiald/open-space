@@ -10,7 +10,7 @@ use snowkite_core::state::teams::agents::{all_runs, role_of};
 use snowkite_core::state::thread::feed::{Call, Feed, Kind, Row, Subagent, SubagentStatus, action_name, thread_of};
 use snowkite_core::words::t;
 
-use super::list::duration;
+use super::rows::duration;
 use super::runs::{MEDIUM, NAMES};
 use super::{Board, View};
 use crate::kit::{Choice, digits, frames, segmented, shown};
@@ -18,7 +18,7 @@ use crate::screens::shared::media::Prose;
 use crate::theme::sizes;
 use crate::{Snowkite, icons};
 
-const SIDE: f32 = 268.0;
+const SIDE: f32 = 240.0;
 /// What a row counts for in the scroll bar until it is built.
 const GUESS: f32 = 60.0;
 
@@ -103,13 +103,14 @@ fn failed(status: &RunStatus) -> bool {
     matches!(status, RunStatus::Failed | RunStatus::Interrupted)
 }
 
-pub(super) fn draw(board: &Board) -> El {
+/// As high as it is given: the thread of a run scrolls by itself.
+pub(super) fn draw(board: &Board, high: f32) -> El {
     let words = &t().automata.runs;
     let state = board.app.state.teams.automata();
     if state.folder != AutomataFolder::Ok {
         let folder = board.preferences().and_then(|preferences| preferences.automata_folder.as_deref()).unwrap_or_default();
         let why = if state.folder == AutomataFolder::Off { words.off.to_owned() } else { (words.missing)(&home_relative(folder)) };
-        return col().w_full().child(frames::empty(icons::folder(), t().common.empty.external_runs, Some(&why), board.theme));
+        return col().w_full().py(48.0).child(frames::empty(icons::folder(), t().common.empty.external_runs, Some(&why), board.theme));
     }
     let c = &board.theme.colors;
     let shown = current(board.app);
@@ -122,12 +123,13 @@ pub(super) fn draw(board: &Board) -> El {
     };
     let side = col().w_full().px(6.0).py(8.0).child(section(words.running, &state.running, words.none_running)).child(section(words.recent, &state.recent, words.none));
     let frame = col().key("outside-side").w(SIDE).h_full().min_h(0.0).border_sides([0.0, 1.0, 0.0, 0.0], c.tint_2).role("navigation").label(t().automata.tabs.runs);
-    let side_pane = frame.child(super::list::scrolled("outside-runs", side));
+    let side_pane = frame.child(col().key("outside-runs").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(side));
     let body = match shown {
         Some(run) => detail(board, run),
         None => col().grow(1.0).child(text(words.pick).font(sizes::READING).color(c.text_muted).wrap()),
     };
-    row().key("auto-outside").w_full().grow(1.0).min_h(0.0).child(side_pane).child(body)
+    let panes = row().key("auto-outside").w_full().h(high).min_h(0.0).child(side_pane).child(body);
+    col().w_full().pt(20.0).child(frames::block(board.theme).child(panes))
 }
 
 fn line(board: &Board, run: &AutomatonRun, on: Option<&str>) -> El {

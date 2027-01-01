@@ -1,7 +1,7 @@
 import { Fragment, lazy, Suspense, useEffect, useRef, useState, type CSSProperties, type JSX, type KeyboardEvent, type PointerEvent } from 'react';
 import type { SessionInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
-import { formatSize } from '../lib/format.ts';
+import { formatSize, shortPath } from '../lib/format.ts';
 import { IS_WINDOWS, shortcut } from '../lib/platform.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { EMPTY_EXPLORER, fileKind, parentOf, previewOf, previewUrl, treeRows, useFiles, type FileKind, type OpenFile, type Preview, type TreeRow } from '../state/files.ts';
@@ -176,7 +176,7 @@ function FileTree({ session, rows, listed, expanded, openPath, dirty, onOpened }
         </ContextMenu>
       )}
       <header className="cp-files__head">
-        <span className="cp-files__root" title={session.cwd}>{root}</span>
+        <span className="cp-files__root" title={shortPath(session.cwd)}>{root}</span>
         <span className="cp-files__tools">
           {searches && <button type="button" className="cp-icon-button" data-size="small" aria-label={t.search.project.searchFiles} title={`${t.search.project.searchFiles} (${searchKeys})`} onClick={() => { useSessions.getState().show(session.id); useSessions.getState().openProjectSearch('text'); }}><SearchIcon /></button>}
           {writes && <button type="button" className="cp-icon-button" data-size="small" aria-label={words.newFile} title={words.newFile} onClick={() => setNaming({ kind: 'newFile', folder: '' })}><NewFileIcon /></button>}

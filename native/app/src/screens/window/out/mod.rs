@@ -18,7 +18,7 @@ use snowkite_core::state::{Change, State};
 use snowkite_core::words::t;
 
 use crate::desktop::{old_data, window};
-use crate::icons::tools::{Tile, mod_logo};
+use crate::icons::tools::{Tile, mod_logo, origin_of};
 use crate::keys::Shortcuts;
 use crate::kit::buttons::{Tone, icon_button};
 use crate::kit::frames::{page_head, page_title};
@@ -376,7 +376,7 @@ fn head(app: &Snowkite, target: &OutTarget) -> El {
     let (name, logo) = match target {
         OutTarget::Mod { mod_id } => {
             let found = mod_of(&app.state, mod_id);
-            let logo = found.map(|of| mod_logo(of.catalog.as_ref().map(|origin| origin.id.as_str()), of.icon.as_str(), of.logo.as_deref(), Tile::Small, theme));
+            let logo = found.map(|of| mod_logo(origin_of(of), of.icon.as_str(), of.logo.as_deref(), Tile::Small, theme));
             (found.map(|found| found.name.clone()), logo)
         }
         OutTarget::Session { session_id } | OutTarget::Browser { session_id, .. } => (named(session_id), None),

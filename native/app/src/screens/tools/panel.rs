@@ -1,6 +1,6 @@
 //! The panel of a tool (`src/command/ToolPanel.tsx`): what it is, its sign-in, who has it, what to ask with it.
 
-use rune::{Cursor, El, ScrollSpec, Tx, col, el, row, text};
+use rune::{Cursor, El, Tx, col, el, row, text};
 use rune_kit::headless;
 use snowkite_core::protocol::{AccountInfo, ClientMessage, LoginStep, Preferences, ToolKind, ToolProblem, ToolServer, ToolStatus};
 use snowkite_core::rules::js;
@@ -11,12 +11,13 @@ use snowkite_core::state::tools::{GithubProblem, ShownTool, in_language, is_gith
 
 use super::connections::{again, connections, copies, note, trouble};
 use super::read::{Page, Runner, account_badge, account_name, preferences};
-use super::view::{among, stated, tool_state};
+use super::view::{stated, tool_state};
 use super::{close_panel, install, keep, logo, sign_in, tell, turn_github, words};
 use crate::desktop::files::open_link;
 use crate::icons::tools::{Tile, tool_logo};
 use crate::kit::shown::{copyable, waiting};
-use crate::kit::{Button, Tone, frames, icon_button, ring, switch};
+use crate::kit::{Button, Tone, icon_button, ring, switch};
+use crate::screens::shared::place;
 use crate::screens::shared::sure::{self, Ask};
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
@@ -24,9 +25,9 @@ use crate::{Snowkite, icons};
 const GITHUB_CLI: &str = "https://cli.github.com";
 const GITHUB_SIGN_IN: &str = "gh auth login";
 
-/// A button as wide as the panel.
+/// A button under what it is about.
 pub fn full(button: Button, theme: &Theme) -> El {
-    button.build(theme).w_full()
+    row().w_full().child(button.build(theme))
 }
 
 /// What there is to do first.
@@ -35,7 +36,7 @@ pub fn starts(held: impl IntoIterator<Item = El>) -> El {
 }
 
 pub fn section(key: &str, title: &str, held: impl IntoIterator<Item = El>, theme: &Theme) -> El {
-    frames::beside_group(Some(title), None, held, theme).key(key.to_owned())
+    place::panel_part(title, None, col().w_full().gap(10.0).children(held), theme).key(key.to_owned())
 }
 
 /// The panel of the tool that is open; none when there is none, or before its server is heard of.
@@ -47,29 +48,30 @@ pub fn panel(page: &Page, layer: &mut Vec<El>) -> Option<El> {
             return None;
         }
         let name = opened.strip_prefix("server:").unwrap_or(opened);
-        let mark = tool_logo(None, false, Tile::Small, theme);
-        let first = frames::beside_group(None, None, [row().child(waiting(words().tools.states.installing, theme))], theme);
-        return Some(framed(name, head(name, mark, None, None, theme), [first]));
+        let mark = tool_logo(None, false, Tile::Normal, theme);
+        let wait = row().pt(20.0).child(waiting(words().tools.states.installing, theme));
+        return Some(framed(name, head(None, None, theme), place::panel_title(Some(mark), name, "", theme), [wait]));
     };
     let name = shown.name().to_owned();
     let is_forge = is_github(shown.tool);
     let is_in = shown.server.is_some() || shown.connected.is_some() || (is_forge && page.github.problem != Some(GithubProblem::Off));
     let remove = is_in.then(|| remove(page, is_forge, shown.server_name()));
-    let head = head(&name, page.logo(&shown, Tile::Small), shown.tool.map(|tool| (tool.site, (words().panel.site)(&name))), remove, theme);
-    Some(framed(&name, head, body(page, &shown, &name, is_in, layer)))
+    let head = head(shown.tool.map(|tool| (tool.site, (words().panel.site)(&name))), remove, theme);
+    // the one of a server of the user's own is theirs to choose
+    let (logo, unreadable) = if page.known(&shown).is_some() { (page.logo(&shown, Tile::Normal), None) } else { logo::own_logo(page, &shown) };
+    let title = place::panel_title(Some(logo), &name, shown.tool.map_or(words().tools.own, |tool| in_language(&tool.line)), theme);
+    let title = col().w_full().child(title).children(unreadable.map(|why| el().w_full().px(place::PANEL_SIDE).pt(8.0).child(why)));
+    Some(framed(&name, head, title, body(page, &shown, &name, is_in, layer)))
 }
 
-fn framed(name: &str, head: El, body: impl IntoIterator<Item = El>) -> El {
-    let body = col().key("tool-panel-body").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).children(body);
-    col().key("tool-panel").w_full().h_full().min_h(0.0).role("complementary").label(name.to_owned()).child(head).child(body)
+fn framed(name: &str, head: El, title: El, body: impl IntoIterator<Item = El>) -> El {
+    let whole = col().key("tool-panel").w_full().h_full().min_h(0.0).role("complementary").label(name.to_owned());
+    whole.child(head).child(title).child(place::panel_body("tool-panel", body))
 }
 
-fn head(name: &str, mark: El, site: Option<(&'static str, String)>, remove: Option<El>, theme: &Theme) -> El {
-    let title = frames::page_title(name, theme).grow(1.0).min_w(0.0);
+fn head(site: Option<(&'static str, String)>, remove: Option<El>, theme: &Theme) -> El {
     let site = site.map(|(address, name)| icon_button("panel-site", name, icons::external_link()).on_press(goes(address)).build(theme).role("link"));
-    let close = icon_button("panel-close", words().close, icons::close()).on_press(|app: &mut Snowkite, _: &mut Tx| close_panel(app)).build(theme);
-    let ends = row().gap(2.0).items_center().children(remove).children(site).child(close);
-    frames::page_head("tool-panel-head", theme).child(mark).child(title).child(ends)
+    place::panel_head("panel", |app, _| close_panel(app), remove.into_iter().chain(site), theme)
 }
 
 fn goes(address: &'static str) -> impl Fn(&mut Snowkite, &mut Tx) + 'static {
@@ -105,16 +107,11 @@ fn body(page: &Page, one: &ShownTool, name: &str, is_in: bool, layer: &mut Vec<E
     let c = &theme.colors;
     let said = &words().panel;
     let is_forge = is_github(one.tool);
-    let line = match (&page.github.account, one.tool) {
-        (Some(account), _) if is_forge => stated(&(said.github.r#as)(account), Some(c.reply), theme),
-        (_, Some(tool)) if !is_in => stated(in_language(&tool.line), None, theme),
-        _ => row().child(tool_state(page.summary(one), theme)),
-    };
-    let kind = text(among(one.tool)).font(sizes::SMALL).color(c.text_muted).truncate().w_full();
-    // the one of a server of the user's own is theirs to choose
-    let (logo, unreadable) = if page.known(one).is_some() { (None, None) } else { Some(logo::own_logo(page, one)).map_or((None, None), |(logo, why)| (Some(logo), why)) };
-    let who = row().w_full().gap(12.0).items_center().children(logo).child(col().grow(1.0).min_w(0.0).gap(2.0).child(line).child(kind));
-    let mut all = vec![col().key("panel-who").w_full().gap(12.0).child(who).children(unreadable)];
+    let state = is_in.then(|| match &page.github.account {
+        Some(account) if is_forge => stated(&(said.github.r#as)(account), Some(c.reply), theme),
+        _ => tool_state(page.summary(one), theme),
+    });
+    let mut all: Vec<El> = state.map(|state| row().key("panel-state").child(state)).into_iter().collect();
     let mut groups = vec![];
     if let Some(tool) = one.tool {
         all.push(text(in_language(&tool.about)).key("panel-about").font(sizes::BODY.lh(sizes::TEXT_SM * 1.5)).color(c.text_secondary).wrap().w_full());
@@ -149,7 +146,7 @@ fn body(page: &Page, one: &ShownTool, name: &str, is_in: bool, layer: &mut Vec<E
             Some(_) => {}
         }
     }
-    [frames::beside_group(None, None, all, theme)].into_iter().chain(groups).collect()
+    [col().w_full().pt(12.0).gap(12.0).children(all)].into_iter().chain(groups).collect()
 }
 
 /// A tool of the catalogue that is not there yet.

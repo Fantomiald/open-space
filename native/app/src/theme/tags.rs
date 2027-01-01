@@ -1,5 +1,5 @@
-//! The colours of tags (`src/design/tag-colors.ts`): a tag has its own from its name alone, the same for everyone,
-//! unless one was chosen for it among the saved tags.
+//! The colours of tags (`src/design/tag-colors.ts`): only the one chosen for a saved tag. A name that needs a colour of
+//! its own has one of the twelve, the same for everyone.
 
 use snowkite_core::protocol::SavedTag;
 use snowkite_core::rules::tags::fold_tag;
@@ -21,46 +21,21 @@ pub const COLORS: [Rgb; 12] = [
     Rgb::hex(0xd8b894),
 ];
 
-/// Where a tag falls in the colours from its name alone (FNV-1a), whatever its case.
+/// Where a name falls in the colours (FNV-1a), whatever its case.
 pub fn name_hue(tag: &str) -> usize {
     let hash = tag.trim().to_lowercase().chars().fold(0x811c_9dc5_u32, |hash, letter| (hash ^ u32::from(letter)).wrapping_mul(0x0100_0193));
     hash as usize % COLORS.len()
 }
 
-fn chosen_hue(tag: &str, saved: &[SavedTag]) -> Option<usize> {
+/// The colour chosen for a saved tag. The others have none.
+pub fn hue(tag: &str, saved: &[SavedTag]) -> Option<usize> {
     let wanted = fold_tag(tag);
     saved.iter().find(|each| fold_tag(&each.name) == wanted)?.hue.map(usize::from).filter(|hue| *hue < COLORS.len())
 }
 
-/// The colour chosen for a saved tag, else the one of its name.
-pub fn hue(tag: &str, saved: &[SavedTag]) -> usize {
-    chosen_hue(tag, saved).unwrap_or_else(|| name_hue(tag))
-}
-
+/// The colour of a name, for what is not a tag: the driver of a browser, a session on a phone.
 pub fn color(tag: &str) -> Rgb {
     COLORS[name_hue(tag)]
-}
-
-/// Where the tags of one session fall, in their order: the colour chosen for it, else each its own, or the next one
-/// free when another tag has it.
-pub fn session_hues(tags: &[impl AsRef<str>], saved: &[SavedTag]) -> Vec<usize> {
-    let mut taken = [false; COLORS.len()];
-    for tag in tags {
-        if let Some(chosen) = chosen_hue(tag.as_ref(), saved) {
-            taken[chosen] = true;
-        }
-    }
-    tags.iter()
-        .map(|tag| {
-            if let Some(chosen) = chosen_hue(tag.as_ref(), saved) {
-                return chosen;
-            }
-            let own = name_hue(tag.as_ref());
-            let free = (0..COLORS.len()).map(|step| (own + step) % COLORS.len()).find(|hue| !taken[*hue]).unwrap_or(own);
-            taken[free] = true;
-            free
-        })
-        .collect()
 }
 
 /// `color` darkened just enough for white text on it to read, its hue and saturation kept.

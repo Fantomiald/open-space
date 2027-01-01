@@ -1,4 +1,5 @@
 import { agentClis, agentOn, type WorkerCli } from '../../shared/protocol.ts';
+import { newSessionProvider } from '../../shared/providers.ts';
 import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
 import { agentName } from '../state/agent-name.ts';
@@ -16,12 +17,35 @@ export function useOffersAgents(chosen: WorkerCli | undefined) {
   return useAgentChoices(chosen).found.length > 0;
 }
 
+/** What something new works on when nobody says: the user's own choice, else an agent that is ready. */
+export function useUsualAgent(): WorkerCli | 'claude' {
+  const workerStatus = useSessions((s) => s.workerStatus);
+  const preferences = useSessions((s) => s.preferences);
+  const claudeFound = useSessions((s) => s.claude?.found !== false);
+  return newSessionProvider(preferences, agentClis(preferences).filter((cli) => workerStatus[cli] === 'ready' && agentOn(cli, preferences)), claudeFound);
+}
+
 /** Which agent runs work on: Claude (nothing saved) or one of the agents found. */
 export function AgentSelect({ value, onChange }: { value: WorkerCli | undefined; onChange: (provider: WorkerCli | undefined) => void }) {
   const { found, name } = useAgentChoices(value);
   return (
     <select value={value ?? 'claude'} aria-label={t.composer.tune.provider} onChange={(e) => onChange(e.target.value === 'claude' ? undefined : (e.target.value as WorkerCli))}>
       {(['claude', ...found] as const).map((cli) => <option key={cli} value={cli}>{name(cli)}</option>)}
+    </select>
+  );
+}
+
+/** The agent of a pipeline's lead or step: the default one (nothing saved), Claude or another. */
+export function CrewAgentSelect({ chosen, agent, onChange }: { chosen: WorkerCli | 'claude' | undefined; /** the one it works on */ agent: WorkerCli | 'claude'; onChange: (provider: WorkerCli | 'claude' | undefined) => void }) {
+  const usual = useUsualAgent();
+  const claudeFound = useSessions((s) => s.claude?.found !== false);
+  const value = chosen ?? (agent === usual ? undefined : agent);
+  const { found, name } = useAgentChoices(value === 'claude' ? undefined : value);
+  const listed = claudeFound || value === 'claude' ? ['claude' as const, ...found] : found;
+  return (
+    <select value={value ?? ''} aria-label={t.composer.tune.provider} onChange={(e) => onChange((e.target.value || undefined) as WorkerCli | 'claude' | undefined)}>
+      <option value="">{t.composer.tune.usualAgent(name(usual))}</option>
+      {listed.map((cli) => <option key={cli} value={cli}>{name(cli)}</option>)}
     </select>
   );
 }

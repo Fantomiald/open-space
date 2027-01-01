@@ -3,25 +3,30 @@
 
 use std::collections::HashSet;
 
-use rune::{Cursor, DragPayload, El, InputBudget, Key, KeyEvent, PayloadDragOutcome, PayloadHover, TextEdit, Tx, col, el, row, text};
+use rune::{Cursor, DragPayload, El, InputBudget, Key, KeyEvent, PayloadDragOutcome, PayloadHover, TextEdit, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
 use rune_kit::headless::text_field::TextField;
 use serde_json::{Value, json};
 use snowkite_core::protocol::{ClientMessage, ListSection, ListSections, Preferences};
 use snowkite_core::rules::js;
 use snowkite_core::rules::list_sections::{MAX_SECTION_NAME, add_section, move_section, place_session, remove_section, rename_section};
-use snowkite_core::state::teams::sections::{FiledGroup, filed_groups, first_filed, place_of, step_section};
+use snowkite_core::state::teams::sections::{FiledGroup, filed_groups, place_of, step_section};
 use snowkite_core::words::t;
 
-use super::marks::can_set;
+use super::marks::{can_set, session_face};
 use super::sure::{self, Ask};
-use crate::kit::digits;
+use crate::icons::marks::MarkSize;
+use crate::kit::frames::{TILES, block, tiles};
+use crate::kit::{digits, icon_button, over};
+use crate::screens::automations::board::small_tile;
 use crate::screens::menus::{Item, MenuItems, context_menu};
-use crate::theme::sizes;
+use crate::theme::{Theme, sizes};
 use crate::{Place, Snowkite, icons};
 
 const FOLDED: &str = "automationsFolded";
 const FIELD: &str = "filed-name";
+/// How high the band over a group is.
+const HEAD: f32 = 46.0;
 
 /// What the pointer carries: a pipeline or an automation, or a section.
 #[derive(Debug, Clone, PartialEq)]
@@ -46,7 +51,7 @@ fn sections(app: &Snowkite) -> ListSections {
     app.state.store.preferences().and_then(|preferences| preferences.automation_sections.clone()).unwrap_or_default()
 }
 
-fn edits(app: &Snowkite) -> bool {
+pub fn edits(app: &Snowkite) -> bool {
     can_set(&app.state.store, "automationSections")
 }
 
@@ -103,11 +108,6 @@ fn fold(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     app.act(tx, |desk| desk.keep(FOLDED, json!(folded)));
 }
 
-/// The one a page shows first, its sections being in their order.
-pub fn first(app: &Snowkite, ids: &[&str]) -> Option<String> {
-    first_filed(ids, &sections(app)).map(str::to_owned)
-}
-
 /// The row that makes an empty section, in the menu of a page.
 pub fn new_item(app: &Snowkite) -> Option<Item> {
     let item = Item::new(t().session.list.new_section).key("filed-new").icon(icons::new_folder());
@@ -122,90 +122,161 @@ pub fn area(app: &Snowkite, key: &str, list: El, name: &'static str) -> El {
     context_menu(key, list, move |app| new_item(app).into_iter().fold(MenuItems::new(name), MenuItems::item))
 }
 
-/// The row of an item's menu that files it.
-pub fn menu_item(app: &Snowkite, id: &str) -> Option<Item> {
+/// The rows of an item's menu that file it and take it out of its section.
+pub fn filing(menu: MenuItems, app: &Snowkite, id: &str) -> MenuItems {
     if !edits(app) {
-        return None;
+        return menu;
     }
     let current = sections(app);
     let place = place_of(&current, id);
-    let choice = |name: &str, key: String, section: Option<String>| {
-        let (id, on) = (id.to_owned(), place == section.as_deref());
-        Item::new(name).key(key).radio(on).on_select(move |app: &mut Snowkite, tx: &mut Tx| file(app, &id, section.as_deref(), tx))
+    let choice = |section: &ListSection| {
+        let (id, to) = (id.to_owned(), section.id.clone());
+        let item = Item::new(section.name.clone()).key(format!("file-{to}")).radio(place == Some(to.as_str()));
+        item.on_select(move |app: &mut Snowkite, tx: &mut Tx| file(app, &id, Some(&to), tx))
     };
-    let mut choices = vec![choice(t().automata.sections.unsorted, "file-unsorted".to_owned(), None)];
-    choices.extend(current.sections.iter().map(|section| choice(&section.name, format!("file-{}", section.id), Some(section.id.clone()))));
-    let id = id.to_owned();
+    let mut choices: Vec<Item> = current.sections.iter().map(choice).collect();
+    let (id, out) = (id.to_owned(), id.to_owned());
     let new = Item::new(t().session.list.new_section).key("file-new").icon(icons::plus()).apart(true);
     choices.push(new.on_select(move |app: &mut Snowkite, tx: &mut Tx| add_new(app, Some(&id), tx)));
-    Some(Item::new(t().session.detail.file_in).key("file-in").icon(icons::inbox()).submenu(choices))
+    let menu = menu.item(Item::new(t().session.detail.file_in).key("file-in").icon(icons::inbox()).submenu(choices));
+    if place.is_none() {
+        return menu;
+    }
+    menu.item(Item::new(t().automata.sections.take_out).key("file-out").icon(icons::close()).on_select(move |app: &mut Snowkite, tx: &mut Tx| file(app, &out, None, tx)))
 }
 
-/// The rows of a page under the titles of their sections; as they are when there is none. `name`: of the rows in no
-/// section; `role`: of the rows of a section.
-pub fn draw(app: &Snowkite, ids: &[&str], name: &str, role: &'static str, mut line: impl FnMut(&str) -> El) -> Vec<El> {
-    let current = sections(app);
+/// The button that makes an empty section, beside what chooses what a page shows.
+pub fn new_button(app: &Snowkite) -> Option<El> {
+    let button = icon_button("filed-add", t().session.list.new_section, icons::new_folder()).on_press(|app: &mut Snowkite, tx: &mut Tx| add_new(app, None, tx));
+    edits(app).then(|| button.build(&app.look.theme))
+}
+
+/// Where a row is among the others.
+#[derive(Clone, Copy)]
+pub struct Spot {
+    /// none is over it in its list
+    pub first: bool,
+    /// under a head that folds it
+    pub inside: bool,
+}
+
+pub type Line<'a> = &'a dyn Fn(&str, Spot) -> El;
+pub type Loose<'a> = &'a dyn for<'l> Fn(&[&str], Line<'l>) -> El;
+
+/// What a page says of its groups: the same band on the automations, the pipelines and the agents.
+pub struct Groups<'a> {
+    /// of what is in no section
+    pub name: &'a str,
+    pub role: &'static str,
+    /// how many cards are side by side, none for rows in one block
+    pub cards: Option<usize>,
+    /// at the right of a head, by what it holds
+    pub end: &'a dyn Fn(&[&str]) -> Vec<El>,
+    /// what is in no section, when the page has groups of its own for it: only as long as there is no section
+    pub loose: Option<Loose<'a>>,
+}
+
+/// The band over a group: what folds it (`closed`, none for one that does not), its icon, its name, how many it holds, and
+/// at its right what is said of them.
+pub fn head(icon: El, name: &str, count: usize, closed: Option<bool>, end: Vec<El>, theme: &Theme) -> El {
+    let c = &theme.colors;
+    let chevron = closed.map(|closed| icons::sized(if closed { icons::chevron_right() } else { icons::chevron_down() }, sizes::ICON_XS).color(c.text_muted));
+    let name = text(name.to_owned()).font(TextStyle { weight: sizes::MEDIUM, ..sizes::BODY }).color(c.text).truncate().shrink().a11y_hidden();
+    let count = digits(text(count.to_string()).font(sizes::SMALL).color(c.text_muted).nowrap()).a11y_hidden();
+    let band = row().w_full().h(HEAD).pl(12.0).pr(14.0).gap(10.0).items_center().children(chevron).child(icons::sized(icon, sizes::ICON_SM).color(c.text_muted));
+    band.child(name).child(count).child(el().grow(1.0)).child(row().shrink().min_w(0.0).gap(4.0).clip_x().children(end))
+}
+
+/// What is under a band: rows a little darker than it, after a hairline.
+pub fn under(rows: Vec<El>, name: &str, role: &'static str, theme: &Theme) -> El {
+    let c = &theme.colors;
+    col().w_full().py(4.0).fill(c.shade_1).border_sides([1.0, 0.0, 0.0, 0.0], c.tint_2).role(role).label(name.to_owned()).children(rows)
+}
+
+/// Cards under the sections of the user, `columns` of them side by side.
+pub fn cards(app: &Snowkite, ids: &[&str], name: &str, columns: usize, line: impl FnMut(&str) -> El) -> Vec<El> {
+    let line = std::cell::RefCell::new(line);
+    groups(app, ids, &|id, _| line.borrow_mut()(id), &Groups { name, role: "group", cards: Some(columns), end: &|_| vec![], loose: None })
+}
+
+/// Whether a page that shows `ids` has sections among them, those empty everywhere included.
+pub fn sectioned(app: &Snowkite, ids: &[&str]) -> bool {
+    filed_groups(ids, &sections(app), &known(app)).0.iter().any(|group| group.section.is_some())
+}
+
+fn known(app: &Snowkite) -> HashSet<&str> {
     let teams = app.state.teams.pipelines().teams.iter().map(|team| team.id.as_str());
-    let known: HashSet<&str> = teams.chain(app.state.teams.automations().triggers.iter().map(|trigger| trigger.id.as_str())).collect();
-    let (groups, apart) = filed_groups(ids, &current, &known);
+    let triggers = app.state.teams.automations().triggers.iter().map(|trigger| trigger.id.as_str());
+    let agents = app.state.teams.agents().iter().map(|agent| agent.agent.id.as_str());
+    teams.chain(triggers).chain(agents).collect()
+}
+
+/// What a page shows: first what is in no section, without a band, then the sections of the user, in their order. Rows are
+/// for one block, cards for a column. While something of a section is carried, the top says it can go back there.
+pub fn groups(app: &Snowkite, ids: &[&str], line: Line, how: &Groups) -> Vec<El> {
+    let theme = &app.look.theme;
+    let c = &theme.colors;
+    let current = sections(app);
+    let (groups, apart) = filed_groups(ids, &current, &known(app));
     let shown: Vec<String> = groups.iter().filter_map(|group| group.section.map(|section| section.id.clone())).collect();
+    let plain = how.loose.filter(|_| shown.is_empty());
     let folded = folded(app);
     let carries = edits(app) && !current.sections.is_empty();
-    let apart = apart.into_iter().filter(|_| matches!(app.filed.carried, Some(Carried::Item(_))));
-    let mut drawn = vec![];
-    for (at, group) in groups.into_iter().chain(apart).enumerate() {
-        let closed = group.section.is_some_and(|section| folded.contains(&section.id));
-        let bare = group.section.is_none() && !group.items.is_empty();
-        let label = group.section.map_or(t().automata.sections.unsorted, |section| &section.name);
-        let mut body = col().key(format!("filed-{}", group.section.map_or("none", |section| &section.id))).w_full().gap(2.0);
-        if !bare {
-            body = body.child(title(app, &group, label, closed, at == 0, &shown));
-        }
-        if !closed {
-            let rows: Vec<El> = group.items.iter().map(|id| if carries { carried(line(id), app, Carried::Item((*id).to_owned())) } else { line(id) }).collect();
-            let empty = rows.is_empty().then(|| {
-                let words = text(t().session.list.empty_section).font(sizes::SMALL).color(app.look.theme.colors.text_faint);
-                row().w_full().pl(28.0).py(4.0).child(words)
-            });
-            body = body.child(col().w_full().gap(2.0).role(role).label(if bare { name } else { label }).children(rows).children(empty));
-        }
-        drawn.push(target(body, app, group.section.map(|section| section.id.clone())));
-    }
-    drawn
+    let drawn = |id: &str, spot| if carries { carried(line(id, spot), app, Carried::Item(id.to_owned())) } else { line(id, spot) };
+    let laid = |ids: &[&str], inside: bool| -> Vec<El> { ids.iter().enumerate().map(|(at, id)| drawn(id, Spot { first: at == 0, inside })).collect() };
+    let leaves = matches!(&app.filed.carried, Some(Carried::Item(id)) if place_of(&current, id).is_some());
+    let apart = apart.into_iter().filter(|group| matches!(app.filed.carried, Some(Carried::Item(_))) && (leaves || group.section.is_some()));
+    let (named, loose): (Vec<FiledGroup>, Vec<FiledGroup>) = groups.into_iter().chain(apart).partition(|group| group.section.is_some());
+    let framed = |band: El| if how.cards.is_some() { block(theme).child(band) } else { band };
+    let group = |(at, FiledGroup { section, items }): (usize, FiledGroup)| {
+        let body = col().key(format!("filed-{}", section.map_or("none", |section| &section.id))).w_full();
+        let body = if how.cards.is_some() { body.gap(TILES) } else { body };
+        let body = if at > 0 && how.cards.is_none() { body.border_sides([1.0, 0.0, 0.0, 0.0], c.tint_2) } else { body };
+        let Some(section) = section else {
+            let out = || row().w_full().h(HEAD).items_center().justify_center().child(text(t().automata.sections.take_out).font(sizes::SMALL).color(c.text_secondary));
+            let edge = || el().key("filed-out").absolute(0.0, 0.0).w_full().h_full().radius(sizes::RADIUS_LG).border(1.0, c.accent).inert();
+            let body = match (how.cards, plain) {
+                _ if items.is_empty() => body.child(out()),
+                (Some(columns), _) => body.child(tiles(laid(&items, false), columns).role(how.role).label(how.name.to_owned())),
+                (None, Some(loose)) => body.child(loose(&items, &drawn)),
+                (None, None) => body.child(col().w_full().role(how.role).label(how.name.to_owned()).children(laid(&items, false))),
+            };
+            return target(body.children(leaves.then(edge)), app, None);
+        };
+        let closed = folded.contains(&section.id);
+        let band = match app.filed.naming.as_ref() == Some(&section.id) {
+            true => row().w_full().h(HEAD).px(8.0).items_center().child(field(app)),
+            false => handled(app, head(icons::inbox(), &section.name, items.len(), Some(closed), (how.end)(&items), theme), section, items.len(), closed, &shown),
+        };
+        let none = || row().w_full().pl(34.0).py(6.0).child(text(t().session.list.empty_section).font(sizes::SMALL).color(c.text_faint));
+        let held = (!closed).then(|| match how.cards {
+            _ if items.is_empty() && how.cards.is_some() => none(),
+            Some(columns) => tiles(laid(&items, true), columns).role(how.role).label(section.name.clone()),
+            None if items.is_empty() => under(vec![none()], &section.name, how.role, theme),
+            None => under(laid(&items, true), &section.name, how.role, theme),
+        });
+        target(body.child(framed(band)).children(held), app, Some(section.id.clone()))
+    };
+    loose.into_iter().chain(named).enumerate().map(group).collect()
 }
 
-fn title(app: &Snowkite, group: &FiledGroup, label: &str, closed: bool, first: bool, shown: &[String]) -> El {
+/// The head of a section, which folds it and is carried, renamed and moved.
+fn handled(app: &Snowkite, head: El, section: &ListSection, count: usize, closed: bool, shown: &[String]) -> El {
     let c = &app.look.theme.colors;
     let words = &t().session.list;
-    let top = if first { 0.0 } else { 6.0 };
-    let name = text(label.to_owned()).font(sizes::LABEL).color(c.text_muted).truncate().shrink().min_w(0.0);
-    let head = row().w_full().h(sizes::HEIGHT).px(10.0).gap(6.0).items_center().radius(sizes::RADIUS_MD);
-    let Some(section) = group.section else { return col().w_full().pt(top).child(head.child(name)) };
-    if app.filed.naming.as_ref() == Some(&section.id) {
-        return col().w_full().pt(top).child(field(app));
-    }
-    let chevron = if closed { icons::chevron_right() } else { icons::chevron_down() };
-    let count = group.items.len().to_string();
     let key = format!("filed-title-{}", section.id);
-    let head = head
-        .key(key.clone())
-        .cursor(Cursor::Pointer)
-        .hover_fill(c.tint_1)
-        .focus_ring(2.0, -2.0, c.focus)
-        .child(icons::sized(chevron, sizes::ICON_XS).color(c.text_muted))
-        .child(name.a11y_hidden())
-        .child(digits(text(count.clone()).font(sizes::LABEL)).color(c.text_muted).a11y_hidden());
+    let head = head.key(key.clone()).cursor(Cursor::Pointer).hover_fill(c.tint_1).focus_ring(2.0, -2.0, c.focus);
     let id = section.id.clone();
-    let head = headless::Button::new(head).label(format!("{label}, {count}")).on_press(move |app: &mut Snowkite, tx: &mut Tx| fold(app, &id, tx)).build();
+    let head = headless::Button::new(head).label(format!("{}, {count}", section.name)).on_press(move |app: &mut Snowkite, tx: &mut Tx| fold(app, &id, tx)).build();
     let head = head.expanded(!closed);
     if !edits(app) {
-        return col().w_full().pt(top).child(head.help((words.collapse)(label)));
+        return head.help((words.collapse)(&section.name));
     }
     let named = section.clone();
     let head = head.help(words.section_title).on_double_press(move |app: &mut Snowkite, tx: &mut Tx| rename(app, &named.id, &named.name, tx));
     let head = carried(head, app, Carried::Section(section.id.clone()));
     let (section, shown) = (section.clone(), shown.to_vec());
-    col().w_full().pt(top).child(context_menu(key, head, move |_| section_menu(&section, &shown)))
+    context_menu(key, head, move |_| section_menu(&section, &shown))
 }
 
 fn section_menu(section: &ListSection, shown: &[String]) -> MenuItems {
@@ -254,11 +325,43 @@ fn field(app: &Snowkite) -> El {
     row().w_full().h(sizes::HEIGHT).px(10.0).items_center().radius(sizes::RADIUS_SM).fill(c.field).border(1.0, c.line).child(input.grow(1.0).min_w(0.0))
 }
 
+/// What follows the pointer: the picture and the name of what it carries.
+fn label(app: &Snowkite, what: &Carried) -> El {
+    let theme = &app.look.theme;
+    let c = &theme.colors;
+    let icon = |icon: El| icons::sized(icon, sizes::ICON_SM).color(c.text_secondary);
+    let teams = &app.state.teams;
+    let found = match what {
+        Carried::Section(id) => sections(app).sections.into_iter().find(|one| one.id == *id).map(|one| (icon(icons::inbox()), one.name)),
+        Carried::Item(id) => {
+            let trigger = teams.automations().triggers.iter().find(|one| one.id == *id).map(|one| (small_tile(app, one), one.input.name.clone()));
+            let team = || teams.pipelines().teams.iter().find(|one| one.id == *id).map(|one| (icon(icons::pipeline()), one.input.name.clone()));
+            let agent = || {
+                let one = &teams.agents().iter().find(|one| one.agent.id == *id)?.agent;
+                Some((session_face("filed-held-face", &one.name, &[&one.role], MarkSize::Sm, false, None, theme), one.name.clone()))
+            };
+            trigger.or_else(team).or_else(agent)
+        }
+    };
+    let (picture, name) = found.unwrap_or_else(|| (el(), String::new()));
+    let name = text(name).font(TextStyle { weight: sizes::MEDIUM, ..sizes::BODY }).color(c.text).truncate().shrink();
+    let ground = row().h(36.0).max_w(260.0).pl(8.0).pr(12.0).gap(8.0).items_center().radius(sizes::RADIUS_MD).fill(c.field).border(1.0, c.line);
+    over::floats(ground, theme).child(picture).child(name)
+}
+
+/// A button over the whole of a card: pressed first, it is what carries the card.
+pub fn cover(app: &Snowkite, button: El, id: &str) -> El {
+    if edits(app) && !sections(app).sections.is_empty() { carried(button, app, Carried::Item(id.to_owned())) } else { button }
+}
+
 /// What the pointer can carry to a section.
 fn carried(line: El, app: &Snowkite, what: Carried) -> El {
     let line = if app.filed.carried.as_ref() == Some(&what) { line.opacity(0.35) } else { line };
-    let start = what.clone();
+    let (start, held) = (what.clone(), what.clone());
     line.drag_payload(what)
+        .drag_preview(move |app: &Snowkite| label(app, &held))
+        .drag_preview_opacity(1.0)
+        .drag_ghost_offset(12.0, 12.0)
         .on_payload_drag_start(move |app: &mut Snowkite, _, _: &mut Tx| app.filed.carried = Some(start.clone()))
         .on_payload_drag_end(|app: &mut Snowkite, _: PayloadDragOutcome, _: &mut Tx| (app.filed.carried, app.filed.over) = (None, None))
 }

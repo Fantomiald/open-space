@@ -66,9 +66,10 @@ lengths! {
     DURATION: "--duration" = 0.14,
 }
 
-/// The heights of `docs/DESIGN.md`: a small control, the usual one, the button of the rail, a tag.
+/// The heights of `docs/DESIGN.md`: a small control, the usual one, the row of a menu, the button of the rail, a tag.
 pub const HEIGHT_SMALL: f32 = 24.0;
 pub const HEIGHT: f32 = 28.0;
+pub const HEIGHT_ROW: f32 = 32.0;
 pub const HEIGHT_LARGE: f32 = 36.0;
 pub const HEIGHT_TAG: f32 = 18.0;
 

@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::rc::{Rc, Weak};
 
 use rune::{Cx, El, Key, KeyEvent, KeyHandler, LiveRegion, ScrollSpec, TextEdit, TextStyle, Tx, TxHandler, col, el, row, text};
-use snowkite_core::help::format::home_relative;
+use snowkite_core::help::format::short_path;
 use snowkite_core::protocol::{ClientMessage, Forge, GitAction, GitOutcome, GitState, PrAction, PullRequestState, Session, SessionState};
 use snowkite_core::state::Change;
 use snowkite_core::state::git::places::{Place as Where, counts_of, is_ticked, places_of, tone_of};
@@ -445,7 +445,7 @@ fn head(app: &Snowkite, on: &On) -> El {
     let c = &theme.colors;
     let words = &t().git;
     let repo = on.place.repo;
-    let whole = repo.map(|repo| home_relative(&repo.root)).or(on.link.map(|link| link.repo.clone())).unwrap_or_default();
+    let whole = repo.map(|repo| short_path(&repo.root)).or(on.link.map(|link| link.repo.clone())).unwrap_or_default();
     let name = text(on.place.repo_name().to_owned()).font(sizes::BODY).color(c.text_secondary).truncate().shrink().min_w(48.0).max_w(176.0).help(whole);
     let branch = match repo {
         Some(repo) => repo.branch.clone().unwrap_or_else(|| words.detached.to_owned()),
@@ -479,7 +479,7 @@ fn picker(app: &Snowkite, on: &On) -> El {
     let mark = |place: &Where| place.link.map(|link| tone_of(link, app.state.git.pull_request(id, &link.url)));
     let picker = if on.places.len() <= 3 {
         let choices = on.places.iter().map(|place| {
-            let help = place.repo.map(|repo| home_relative(&repo.root)).or(place.link.map(|link| link.title.clone())).unwrap_or_default();
+            let help = place.repo.map(|repo| short_path(&repo.root)).or(place.link.map(|link| link.title.clone())).unwrap_or_default();
             let choice = kit::Choice::new(place.key, place.name.clone()).help(help);
             match mark(place) {
                 Some(tone) => choice.mark(parts::dot(tone, theme)),

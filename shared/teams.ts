@@ -4,9 +4,10 @@
 import { findMentions } from './mentions.ts';
 import type { TagsByHand } from './tags.ts';
 import type { Language } from './i18n.ts';
+import { isWorkerCli, type Provider } from './providers.ts';
 import { parseScript, sameScript, type Script, type ScriptOutcome } from './scripts.ts';
-import { ACCOUNT_ID, EFFORTS, isPermissionMode, type Effort, type GeneratedPicture, type PermissionMode, type ResultInfo, type SentFile, type UploadedFile, type WorkerCli } from './protocol.ts';
-import { isRestricted, parseAllowRules, parseRestrict, providerOf, ROLE_NAME, spawnedPolicyOf, type SpawnedPolicy, type TriggerRestrict } from './triggers.ts';
+import { ACCOUNT_ID, EFFORTS, isPermissionMode, type Effort, type GeneratedPicture, type PermissionMode, type ResultInfo, type SentFile, type UploadedFile } from './protocol.ts';
+import { isRestricted, parseAllowRules, parseRestrict, ROLE_NAME, spawnedPolicyOf, type SpawnedPolicy, type TriggerRestrict } from './triggers.ts';
 
 export const MAX_TEAMS = 30;
 export const MAX_MEMBERS = 12;
@@ -77,6 +78,8 @@ export interface TeamLead {
   account?: string;
   spot?: TeamSpot;
   uprightSpot?: TeamSpot;
+  /** the agent it works on, as a member's */
+  provider?: Provider;
 }
 
 export interface TeamMember {
@@ -111,8 +114,8 @@ export interface TeamMember {
   permissionMode?: PermissionMode;
   fastMode?: boolean;
   ultracode?: boolean;
-  /** the agent it works on instead of Claude Code (shared/providers.ts), over ACP, as a trigger's; absent: Claude */
-  provider?: WorkerCli;
+  /** the agent it works on, 'claude' or another (shared/providers.ts); absent: the user's default agent, see crewAgent */
+  provider?: Provider;
   recruit?: TeamRecruit;
   /** the member that added it, in a run's crew only */
   recruitedBy?: string;
@@ -359,6 +362,9 @@ export function parseTeamInput(raw: unknown): { input: TeamInput } | { error: Te
   const leadRestrict = restrictionOf(leadRaw.restrict);
   if (leadRestrict === 'restrict') return { error: 'restrict' };
   if (leadRestrict) lead.restrict = leadRestrict;
+  const leadProvider = crewProviderOf(leadRaw.provider);
+  if (leadProvider === null) return { error: 'invalid' };
+  if (leadProvider) lead.provider = leadProvider;
   const leadSpot = spotOf(leadRaw.spot);
   if (leadSpot) lead.spot = leadSpot;
   const leadUpright = spotOf(leadRaw.uprightSpot);
@@ -380,7 +386,7 @@ export function parseTeamInput(raw: unknown): { input: TeamInput } | { error: Te
     const upright = spotOf(entry.uprightSpot);
     if (upright) member.uprightSpot = upright;
     if (!member.name) return { error: 'member' };
-    if ([member.model, ...(member.recruit?.models ?? [])].some((model) => model && !(member.provider ? AGENT_MODEL_NAME : MODEL_NAME).test(model))) return { error: 'model' };
+    if ([member.model, ...(member.recruit?.models ?? [])].some((model) => model && !modelRule(member.provider).test(model))) return { error: 'model' };
     members.push(member);
   }
   if (placesTaken(members) > MAX_MEMBERS) return { error: 'tooMany' };
@@ -408,7 +414,7 @@ export function parseTeamInput(raw: unknown): { input: TeamInput } | { error: Te
   if (!input.name) return { error: 'name' };
   if (!input.cwd) return { error: 'folder' };
   if (!lead.name) return { error: 'lead' };
-  if (lead.model && !MODEL_NAME.test(lead.model)) return { error: 'model' };
+  if (lead.model && !modelRule(lead.provider).test(lead.model)) return { error: 'model' };
   return { input };
 }
 
@@ -476,6 +482,25 @@ function restrictionOf(raw: unknown): TriggerRestrict | 'restrict' | undefined {
   return isRestricted(restrict) ? restrict : undefined;
 }
 
+/** The agent a lead or a member names: undefined for the user's default one, null when there is none of that name. */
+function crewProviderOf(raw: unknown): Provider | undefined | null {
+  if (raw === undefined || raw === null || raw === '') return undefined;
+  return raw === 'claude' || isWorkerCli(raw) ? raw : null;
+}
+
+/** The names a model may have there: an agent's own ids, else Claude's. */
+const modelRule = (provider: Provider | undefined) => (provider && provider !== 'claude' ? AGENT_MODEL_NAME : MODEL_NAME);
+
+type Chosen = Partial<TeamMember> & { model: string };
+
+/** Whether these choices are Claude's: it is named, or nothing else is and a model, an account or options of its own are. */
+export const isOfClaude = ({ provider, model, account, restrict, ultracode }: Chosen): boolean =>
+  (provider ? provider === 'claude' : !!(model || account || restrict || ultracode));
+
+/** The agent a lead or a member works on: the one it names, Claude when its choices are Claude's and it is here, else the default. */
+export const crewAgent = (chosen: Chosen, usual: Provider, claudeFound: boolean): Provider =>
+  chosen.provider ?? (claudeFound && isOfClaude(chosen) ? 'claude' : usual);
+
 /** A member's own run settings, as a trigger's; each left out when empty. */
 function runSettingsOf(entry: Record<string, unknown>): { settings: Pick<TeamMember, 'role' | 'cwd' | 'allowedTools' | 'restrict' | 'account' | 'permissionMode' | 'fastMode' | 'ultracode' | 'provider'> } | { error: TeamError } {
   const role = textOf(entry.role, 64);
@@ -490,7 +515,7 @@ function runSettingsOf(entry: Record<string, unknown>): { settings: Pick<TeamMem
   const mode = entry.permissionMode;
   if (mode !== undefined && mode !== '' && !isPermissionMode(mode)) return { error: 'mode' };
   const tuned = { ...(isPermissionMode(mode) ? { permissionMode: mode } : {}), ...(entry.fastMode === true ? { fastMode: true } : {}), ...(entry.ultracode === true ? { ultracode: true } : {}) };
-  const provider = providerOf(entry.provider);
+  const provider = crewProviderOf(entry.provider);
   if (provider === null) return { error: 'invalid' };
   return { settings: { ...(role ? { role } : {}), ...(cwd ? { cwd } : {}), ...(allowedTools.length ? { allowedTools } : {}), ...(restrict ? { restrict } : {}), ...own, ...tuned, ...(provider ? { provider } : {}) } };
 }

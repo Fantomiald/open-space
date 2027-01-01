@@ -18,7 +18,7 @@ pub use self::view::stated;
 
 use std::collections::BTreeMap;
 
-use rune::{Cx, El, Key, KeyEvent, Mods, ScrollSpec, TextEdit, Transition, Tx, col, row};
+use rune::{Cx, El, Key, KeyEvent, Mods, TextEdit, Tx};
 use snowkite_core::protocol::{ClientMessage, ConnectionDo, Preferences};
 use snowkite_core::rules::tools::CatalogTool;
 use snowkite_core::state::Change;
@@ -26,14 +26,18 @@ use snowkite_core::state::desk::{AddonsPage, View};
 use snowkite_core::state::store::{Connection, scope};
 use snowkite_core::words::t;
 
-use crate::kit::sheet::{self, COLUMN_WIDE};
-use crate::kit::{Copied, frames};
-use crate::theme::sizes;
+use crate::kit::Copied;
 use crate::{MAIN, Place, Snowkite, keys};
 
 #[derive(Default)]
 pub struct ToolsPage {
     query: TextEdit,
+    /// the tool named, the address or the command pasted in the field over them
+    asked_for: TextEdit,
+    /// only those that answer
+    connected_only: bool,
+    /// of the tools to connect, by its place
+    kind: usize,
     /// the tool in the panel, by its key ([`snowkite_core::state::tools::ShownTool`])
     opened: Option<String>,
     /// it was there: the panel closes when it is not any more
@@ -55,11 +59,6 @@ pub struct ToolsPage {
 impl Place for ToolsPage {
     fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         view::page(app, cx)
-    }
-
-    fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
-        let here = cx.window_key().is_none_or(|key| key == MAIN) && shows(app);
-        app.tools_page.adding.as_ref().filter(|_| here).map(|adding| add::dialog(app, adding, cx))
     }
 
     fn changed(app: &mut Snowkite, _: &Change, tx: &mut Tx) {
@@ -94,11 +93,11 @@ impl Place for ToolsPage {
     fn key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
         let page = &app.tools_page;
         // what is over the page has its own Escape
-        if tx.window_key().is_some_and(|key| key != MAIN) || !shows(app) || page.adding.is_some() || page.choosing.is_some() || keys::dialog(app) {
+        if tx.window_key().is_some_and(|key| key != MAIN) || !shows(app) || page.choosing.is_some() || keys::dialog(app) {
             return false;
         }
         match &event.key {
-            Key::Escape if page.renaming.is_none() && page.seen => {
+            Key::Escape if page.renaming.is_none() && (page.seen || page.adding.is_some()) => {
                 close_panel(app);
                 true
             }
@@ -152,7 +151,7 @@ fn sign_in(app: &mut Snowkite, name: &str, account: &str, tx: &mut Tx) {
 }
 
 fn open_panel(app: &mut Snowkite, key: &str) {
-    if app.tools_page.opened.as_deref() != Some(key) {
+    if app.tools_page.opened.as_deref() != Some(key) || app.tools_page.adding.is_some() {
         close_panel(app);
         app.tools_page.opened = Some(key.to_owned());
         follow_panel(app);
@@ -161,7 +160,7 @@ fn open_panel(app: &mut Snowkite, key: &str) {
 
 fn close_panel(app: &mut Snowkite) {
     let page = &mut app.tools_page;
-    (page.opened, page.seen, page.renaming, page.choosing) = (None, false, None, None);
+    (page.opened, page.seen, page.renaming, page.choosing, page.adding) = (None, false, None, None, None);
     page.logo.forget_trouble();
 }
 
@@ -180,67 +179,6 @@ fn follow_panel(app: &mut Snowkite) {
     } else if app.tools_page.seen {
         close_panel(app);
     }
-}
-
-/// How wide what the page shows may be, the panel beside it left out, and whether the panel takes its place.
-#[derive(Clone, Copy)]
-pub struct Room {
-    pub width: f32,
-    pub panel: f32,
-    pub alone: bool,
-}
-
-/// The rail and what is around a page: until the page was laid out once.
-const AROUND: f32 = 72.0;
-
-pub fn room(panel: bool, cx: &Cx<Snowkite>) -> Room {
-    let window = cx.window_width();
-    let side = if window <= 1120.0 { 336.0 } else { frames::BESIDE_WIDE };
-    let alone = window <= 960.0;
-    let whole = cx.layout_size("addons").map_or(window - AROUND, |[width, _]| width);
-    let width = if panel && !alone { whole - side - sizes::GAP } else { whole };
-    Room { width, panel: side, alone }
-}
-
-impl Room {
-    /// How wide the column of the page is.
-    pub fn column(self) -> f32 {
-        (self.width - 2.0 * self.side()).min(COLUMN_WIDE)
-    }
-
-    fn side(self) -> f32 {
-        if self.narrow() { 16.0 } else { 32.0 }
-    }
-
-    /// How many tiles are side by side.
-    pub fn columns(self) -> usize {
-        match self.width {
-            width if width <= 432.0 => 1,
-            width if width <= 960.0 => 2,
-            _ => 3,
-        }
-    }
-
-    pub fn narrow(self) -> bool {
-        self.width <= 640.0
-    }
-}
-
-/// The frame of the page of the tools and of that of the mods: a page that is read, and the panel of what is picked, beside
-/// it, which Escape closes (the `key` of the page).
-pub fn shell(app: &Snowkite, title: &str, note: &str, action: Option<El>, panel: Option<El>, content: El, cx: &mut Cx<Snowkite>) -> El {
-    let theme = &app.look.theme;
-    let room = room(panel.is_some(), cx);
-    let content = sheet::column(col().child(sheet::head(title, Some(note), action, theme)).child(content), COLUMN_WIDE, room.side());
-    let content = col().key("addons-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(content);
-    let main = (!room.alone || panel.is_none()).then(|| col().key("addons-main").h_full().min_h(0.0).grow(1.0).w(0.0).child(content));
-    let panel = panel.map(|panel| {
-        let card = if room.alone { col().w_full().h_full().min_h(0.0).child(panel) } else { frames::beside(panel, room.panel, theme) }.key("addons-panel");
-        let comes = Transition::asymmetric(Transition::offset(16.0, 0.0).combined(Transition::opacity()), Transition::identity());
-        if cx.is_reduced_motion() { card.transition(Transition::identity()) } else { card.transition(comes).transition_motion(sizes::ease(0.26), sizes::ease(0.26)) }
-    });
-    let inside = row().w_full().h_full().min_h(0.0).children(main).children(panel);
-    frames::page(app, "addons").key("addons").role("region").label(title.to_owned()).child(inside)
 }
 
 /// The words of the page.

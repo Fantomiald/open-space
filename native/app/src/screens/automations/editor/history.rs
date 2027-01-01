@@ -9,9 +9,10 @@ use snowkite_core::state::teams::triggers::version_changes;
 use snowkite_core::words::t;
 
 use super::kept;
-use super::view::{Form, part};
+use super::view::Form;
 use crate::kit::{Button, ring, sheet};
 use crate::screens::automations::board::{author, restore};
+use crate::screens::shared::place;
 use crate::theme::sizes;
 use crate::{Snowkite, icons};
 
@@ -20,8 +21,9 @@ pub fn panel(form: &Form, id: &str) -> Option<El> {
     let versions = state.history.get(id).filter(|versions| !versions.is_empty())?;
     let current = &state.triggers.iter().find(|trigger| trigger.id == id)?.input;
     let words = &t().automata.triggers.history;
-    let rows = versions.iter().map(|one| version(form, id, one, &version_changes(&one.input, current))).collect();
-    Some(part("auto-history", words.title, Some(words.hint), rows, form.theme))
+    let rows: Vec<El> = versions.iter().map(|one| version(form, id, one, &version_changes(&one.input, current))).collect();
+    let hint = text(words.hint).font(sizes::SMALL).color(form.theme.colors.text_muted).wrap().w_full();
+    Some(place::panel_part(words.title, None, col().key("auto-history").w_full().gap(8.0).child(hint).child(sheet::rows(rows, form.theme)), form.theme))
 }
 
 fn version(form: &Form, id: &str, one: &TriggerVersion, changes: &[&str]) -> El {

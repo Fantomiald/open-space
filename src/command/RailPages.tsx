@@ -44,6 +44,12 @@ export function useRailPageItems(): MenuItem[] {
   return useRailPages().map(({ page, label, icon }) => ({ label, icon, checked: !hidden.includes(page), many: true, run: () => { toggleRailPage(page); } }));
 }
 
+/** The pages that are not in the rail, to open them without putting them back. */
+export function useHiddenPageItems(pages: Record<RailPage, { pressed: boolean; onClick: () => void }>): MenuItem[] {
+  const hidden = useSessions((s) => s.preferences.railHidden ?? NONE);
+  return useRailPages().filter(({ page }) => hidden.includes(page) && !pages[page].pressed).map(({ page, label, icon }) => ({ label, icon, run: pages[page].onClick }));
+}
+
 /** A page's button in the rail, with the menu that hides it. On a small screen the rail is a header without menus. */
 export function RailPageSlot({ page, label, isOpen, children }: { page: RailPage; label: string; isOpen: boolean; children: ReactNode }) {
   const hidden = useSessions((s) => s.preferences.railHidden ?? NONE);

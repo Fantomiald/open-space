@@ -298,6 +298,11 @@ pub fn section_of(row: &str) -> Option<SettingsSection> {
     ROWS.iter().find(|each| each.key == row).map(|each| each.section)
 }
 
+/// What only Claude Code reads, useless on a computer without it.
+pub fn is_of_claude_code(row: &str) -> bool {
+    matches!(row, "model" | "effort" | "gitModel") || section_of(row) == Some(SettingsSection::Claude)
+}
+
 /// Whether this window shows a row: every one on this computer, on a linked phone those it may use.
 pub fn row_shown(scope: Option<&DeviceScope>, row: &str) -> bool {
     ROWS.iter().any(|each| each.key == row && allowed(scope, each.need))

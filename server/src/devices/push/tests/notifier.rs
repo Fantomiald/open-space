@@ -51,10 +51,10 @@ fn gives_a_notice_to_the_page_in_front_else_to_the_desktop() {
     let tell = |title: &str, text: &str, in_front| {
         tell_desk(title, text, in_front, |text| told.borrow_mut().push(format!("toast {text}")), |title, body| told.borrow_mut().push(format!("banner {title} | {body}")));
     };
-    tell("Recap", "Automaton \"Recap\": it failed.", false);
-    tell("Recap", "Automaton \"Recap\": it failed.", true);
+    tell("Recap", "Automation \"Recap\": it failed.", false);
+    tell("Recap", "Automation \"Recap\": it failed.", true);
     tell("Mobile app", "Zoe: KO", true);
-    assert_eq!(*told.borrow(), ["banner Recap | Automaton \"Recap\": it failed.", "toast Automaton \"Recap\": it failed.", "toast Mobile app: Zoe: KO"]);
+    assert_eq!(*told.borrow(), ["banner Recap | Automation \"Recap\": it failed.", "toast Automation \"Recap\": it failed.", "toast Mobile app: Zoe: KO"]);
 }
 
 /// says who and what, then what they said or ask, on one short line

@@ -8,7 +8,7 @@ import { asideQuestion, nativeView, ownCommand, tuning } from '../state/commands
 import { contextLevel, isRunning, pauseTime } from '../state/labels.ts';
 import { displayName, isPaused } from '../state/queue.ts';
 import { brief } from '../state/elements.ts';
-import { closeCompact, compactClosed } from '../state/hints.ts';
+import { closeCompact, compactClosed, isCompacting } from '../state/hints.ts';
 import type { FeedItem } from '../state/feed.ts';
 import { sentMessages } from '../state/recall.ts';
 import { quotesOf, useQuotes, withQuotes } from '../state/quotes.ts';
@@ -313,7 +313,7 @@ function CompactHint({ session }: { session: SessionInfo }) {
   const [, refresh] = useState(0);
   const level = contextLevel(session.context);
   const key = `${session.conversationId ?? session.id}:${level}`;
-  if ((level !== 'rising' && level !== 'high') || compactClosed(key)) return null;
+  if ((level !== 'rising' && level !== 'high') || isCompacting(session) || compactClosed(key)) return null;
   const words = t.session.context;
   const percent = Math.min(100, Math.round((session.context!.used / session.context!.max) * 100));
   return (

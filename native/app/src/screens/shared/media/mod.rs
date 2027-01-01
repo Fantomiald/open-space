@@ -25,7 +25,7 @@ pub(in crate::screens) use shelf::{Holds, Shelf, What};
 pub(in crate::screens) use web::Web;
 
 pub use audio::audio_player;
-pub use pictures::{gallery, picture, sent_pictures, size_of, user_picture, user_picture_lost, user_pictures};
+pub use pictures::{gallery, picture, pixels, sent_pictures, size_of, user_picture, user_picture_lost, user_pictures};
 pub use prose::{Mark, Prose, copied, has_table, texts};
 pub use viewer::{Kind, Original, Source, Viewed, open, open_among};
 

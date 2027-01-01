@@ -256,7 +256,7 @@ Aucun liseré sur les cartes de session, les messages assistant ou les listes de
 | Onglet `.cp-open-tab` | height 1.75rem, radius --radius-md, max 11.5rem, au moins `--tab-min` (88 px, moins si le nom est court, 160 px pendant un renommage); texte --text-sm/500 muted, survol --tint-1, ouvert --tint-3 + text; croix 1.25rem en absolu, visible au survol; provisoire en italique |
 | Groupes `.cp-open-tabs__group`, `__tabs` | `display: contents`: tous les onglets rétrécissent dans la barre, aucun sous `--tab-min`; filet 1px × 1rem --tint-3, marge .375rem |
 | Nom de section `.cp-open-tabs__section` | --text-xs/500 muted, 8.75rem au plus, cède après les onglets; replié: nombre --text-2xs et icône d'état |
-| État `.cp-status-mark` | icône .875rem à `--status-tone` (permission, reply, error, work), muted en pause |
+| État `.cp-status-mark` | case de .875rem, point d'état `.cp-state` (.5rem, cercle de .75rem au travail, .375rem au calme) |
 | « +N » et menus `.cp-open-tabs__list` | 18.75rem, 30rem ou 70vh de haut au plus; titres --text-2xs/500 muted (la section des onglets); dossier 7rem au plus, remplacé par la machine et depuis quand si elle est hors ligne |
 
 ## 13. États vides, toasts, skeletons

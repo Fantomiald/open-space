@@ -1,8 +1,10 @@
 //! The agents: the library's (`src/state/agents.ts`), the mark and name each is shown with, what a run of one may be
 //! asked (`agent-options.ts`), and the runs of another program that take a seat (`automata.ts`).
 
-use crate::protocol::{Agent, AgentRole, AutomataState, AutomatonAgent, AutomatonRun, Effort, LibraryAgent, Logged, Preferences, WorkerOption};
-use crate::rules::providers::{Capability, provider_can, provider_name};
+use crate::protocol::{Agent, AgentRole, AutomataState, AutomatonAgent, AutomatonRun, Effort, LibraryAgent, Logged, Preferences, TeamInput, WorkerCli, WorkerOption, WorkerSignIn};
+use crate::rules::providers::{Capability, agent_clis, new_session_provider, provider_can, provider_name};
+use crate::rules::teams::is_of_claude;
+use crate::state::list::queue::agent_on;
 use crate::state::store::Store;
 use crate::words::t;
 
@@ -28,6 +30,40 @@ pub fn free_agent_name<'a>(used: impl IntoIterator<Item = &'a str>, wanted: &str
 
 pub fn blank_agent(name: &str, random: &mut impl FnMut() -> f64) -> Agent {
     Agent { id: new_agent_id(random), name: name.to_owned(), ..Agent::default() }
+}
+
+/// The agent that works when nobody says which, as the server picks it for a new session; none for Claude.
+pub fn usual_agent(store: &Store) -> Option<WorkerCli> {
+    let (home, none) = (store.home(None), Preferences::default());
+    let preferences = store.preferences().unwrap_or(&none);
+    let added = preferences.agents.as_deref().unwrap_or_default();
+    let on = |cli: &String| home.worker_status.get(cli.as_str()) == Some(&WorkerSignIn::Ready) && agent_on(cli, preferences);
+    let ready: Vec<String> = agent_clis(added).into_iter().filter(on).collect();
+    let claude = claude_found(store);
+    let order = preferences.provider_fallback_order.as_deref().unwrap_or_default();
+    Some(new_session_provider(preferences.default_provider.as_deref(), added, order, &ready, claude)).filter(|agent| agent != "claude")
+}
+
+/// Whether Claude Code is on this computer, or nobody said yet.
+pub fn claude_found(store: &Store) -> bool {
+    store.home(None).claude.as_ref().is_none_or(|claude| claude.found)
+}
+
+/// The agent the lead or a step of a pipeline works on, as the server starts it; none for Claude.
+pub fn crew_agent(store: &Store, library: &[LibraryAgent], team: &TeamInput, id: &str) -> Option<WorkerCli> {
+    let (provider, of_claude) = match team.members.iter().find(|member| member.id == id) {
+        Some(member) => {
+            let own = agent_of(library, member.agent.as_deref()).map_or("", |agent| agent.agent.model.as_str());
+            let model = if member.model.is_empty() { own } else { &member.model };
+            (&member.provider, is_of_claude(None, model, member.account.as_deref(), member.restrict.as_ref(), member.ultracode))
+        }
+        None => (&team.lead.provider, is_of_claude(None, &team.lead.model, team.lead.account.as_deref(), team.lead.restrict.as_ref(), None)),
+    };
+    match provider {
+        Some(named) => Some(named.clone()).filter(|agent| agent != "claude"),
+        None if of_claude && claude_found(store) => None,
+        None => usual_agent(store),
+    }
 }
 
 /// An agent's name on screen: an added one by the name it was given, else « Agent perso » in the language shown.

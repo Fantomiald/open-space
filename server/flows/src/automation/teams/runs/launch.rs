@@ -204,7 +204,7 @@ impl Teams {
             permission_mode: None,
             fast_mode: false,
             ultracode: false,
-            provider: None,
+            provider: lead.provider.clone(),
             team: plan.clone(),
         };
         match self.host.start(asked, on_wait).await {
@@ -407,7 +407,11 @@ impl Teams {
             run: run.borrow().clone(),
             member: own.id.clone(),
             name: own.name.clone(),
-            model: Some(&own.model).filter(|model| !model.is_empty()).or(agent.map(|agent| &agent.model)).cloned().unwrap_or_default(),
+            model: Some(&own.model)
+                .filter(|model| !model.is_empty())
+                .or(agent.filter(|_| own.provider.as_deref().is_none_or(|provider| provider == "claude")).map(|agent| &agent.model))
+                .cloned()
+                .unwrap_or_default(),
             effort: own.effort.0.clone().or_else(|| agent.and_then(|agent| agent.effort.0.clone())),
             prompt: self.member_prompt(plan, run, own),
             attached: self.attached_to(posts_to(&run.borrow().feed, &own.id)),

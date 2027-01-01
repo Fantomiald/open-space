@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { DASHBOARD_COLUMNS, DASHBOARD_ROW, hasNews, MAX_DASHBOARD_NAME, MAX_DASHBOARDS, unreadMods, type Dashboard, type DashboardTile } from '../../shared/dashboards.ts';
-import { installedFrom, MAX_MOD_REQUEST, type ModInfo } from '../../shared/mods.ts';
+import { installedFrom, type ModInfo } from '../../shared/mods.ts';
 import { language, t } from '../i18n/index.ts';
 import { formatAgo } from '../lib/format.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
@@ -10,18 +10,23 @@ import { MOD_HEAD } from '../state/mods.ts';
 import { useCan, useCanSet, useIsLimited } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { boxVariables } from './boxes.ts';
-import { CloseIcon, DashboardIcon, DownloadIcon, GripIcon, ModsIcon, PencilIcon, PlusIcon, PopOutIcon, ReadyIcon, RefreshIcon, RemoveIcon, SettingsIcon, SparklesIcon, StartingIcon, SendUpIcon } from './Icons.tsx';
+import { BackIcon, CloseIcon, DownloadIcon, GripIcon, MaximizeIcon, MinimizeIcon, ModsIcon, PencilIcon, PlusIcon, PopOutIcon, ReadyIcon, RefreshIcon, RemoveIcon, SettingsIcon, StartingIcon } from './Icons.tsx';
 import { MenuItems, type MenuItem } from './MenuItems.tsx';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
 import { ActionMenu } from './ModWindows.tsx';
 import { useRailPin } from './RailMods.tsx';
 import { Modal } from './Modal.tsx';
 import { ModSettingsView } from './ModSettings.tsx';
-import { useDismiss } from './useDismiss.ts';
+import { SlidePanel } from './Place.tsx';
+import { DashboardsHome, DescribeDashboard } from './DashboardsHome.tsx';
+import { NEW_DASHBOARD } from '../state/team-writer.ts';
 import { useModPage } from './useModPage.tsx';
 import { INTERACTIVE } from './useWindowDrag.ts';
 import { Fibre } from './Fibre.tsx';
-import { ModMark } from './ModLogo.tsx';
+import { ModLogo, ModMark, originOf } from './ModLogo.tsx';
+import { ModPicture } from './ModPicture.tsx';
+import { Group } from './Group.tsx';
+import { Tile } from './Tiles.tsx';
 
 /** under this width the grid becomes one column, tiles one under the other, not moved by hand */
 const NARROW = 640;
@@ -39,122 +44,126 @@ interface Carry { mod: string; resize: boolean; x: number; y: number; scroll: nu
 
 const newId = () => `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
+/** The dashboards, or the one open: the one left open is the one found again, from the rail and at the next start. */
 export function Dashboards() {
   const words = t.mods.dashboards;
   const saved = useSessions((s) => s.preferences.dashboards ?? NO_DASHBOARDS);
   const setPreferences = useSessions((s) => s.setPreferences);
   // a linked phone shows the dashboards as they are: making and arranging them is the computer's (server/src/devices/linked/device_scope.rs)
   const edits = useCanSet('dashboards');
+  const describes = useCan('create') && edits;
   // what was just changed here, shown until the server sends the settings back with it
   const [pending, setPending] = useState<Dashboard[] | null>(null);
   // the server's copy arrived: it is the one shown again
   useEffect(() => setPending(null), [saved]);
   const dashboards = pending ?? saved;
   const [chosen, setChosen] = useState(() => readPreference<string>('dashboard', ''));
-  const shown = dashboards.find((each) => each.id === chosen) ?? dashboards[0];
+  const shown = dashboards.find((each) => each.id === chosen);
+  const [arranging, setArranging] = useState(false);
   const [renaming, setRenaming] = useState(false);
-  const [removing, setRemoving] = useState(false);
-  const [describing, setDescribing] = useState(false);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [full, setFull] = useState(false);
   const mods = useSessions((s) => s.mods);
   const madeHere = useSessions((s) => s.madeHere);
   const unread = unreadMods(mods);
   const settingsOf = useSessions((s) => s.mods?.find((mod) => mod.id === s.modSettings));
-  const { openModSettings, openAddons, placedHere } = useSessions.getState();
+  const { openModSettings, placedHere } = useSessions.getState();
 
   const save = (next: Dashboard[]) => { setPending(next); setPreferences({ dashboards: next }); };
-  const choose = (id: string) => { setChosen(id); writePreference('dashboard', id); setRenaming(false); };
-  const change = (tiles: DashboardTile[]) => {
-    // the first mod added makes the first dashboard
-    if (!shown) { const id = newId(); save([{ id, name: words.firstName, tiles }]); choose(id); return; }
-    save(dashboards.map((each) => (each.id === shown.id ? { ...each, tiles } : each)));
-  };
-  const create = () => {
+  const choose = (id: string) => { setChosen(id); writePreference('dashboard', id); setRenaming(false); setArranging(false); };
+  const change = (tiles: DashboardTile[]) => { if (shown) save(dashboards.map((each) => (each.id === shown.id ? { ...each, tiles } : each))); };
+  const create = (name?: string, tiles: DashboardTile[] = []) => {
     const id = newId();
-    save([...dashboards, { id, name: words.newName(dashboards.length + 1), tiles: [] }]);
+    save([...dashboards, { id, name: name ?? words.newName(dashboards.length + 1), tiles }]);
     choose(id);
-    setRenaming(true);
+    if (name === undefined) { setArranging(true); setRenaming(true); }
   };
   const rename = (name: string) => {
     setRenaming(false);
     if (shown && name.trim() && name.trim() !== shown.name) save(dashboards.map((each) => (each.id === shown.id ? { ...each, name: name.trim() } : each)));
   };
-  const remove = () => {
-    setRemoving(false);
-    if (shown) save(dashboards.filter((each) => each.id !== shown.id));
+  const renameFrom = (id: string) => { if (!edits) return; choose(id); setArranging(true); setRenaming(true); };
+  const leave = () => { setFull(false); choose(''); openModSettings(null); };
+  const remove = (id: string) => {
+    setRemoving(null);
+    if (shown?.id === id) leave();
+    save(dashboards.filter((each) => each.id !== id));
   };
+  // what an agent was asked to make here is opened once it is there
+  const made = useSessions((s) => s.teamWriters[NEW_DASHBOARD]?.made);
+  const opened = useRef(made);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: opened once
+  useEffect(() => { if (made && made !== opened.current && !shown) choose(made); opened.current = made; }, [made]);
   const tiles = shown?.tiles ?? [];
   const placed = mods ? tiles.filter((tile) => mods.some((mod) => mod.id === tile.mod)) : tiles;
-  const made = madeHere ? mods?.find((mod) => mod.id === madeHere) : undefined;
+  const installed = madeHere ? mods?.find((mod) => mod.id === madeHere) : undefined;
   // biome-ignore lint/correctness/useExhaustiveDependencies: placed once, when the new mod shows up
   useEffect(() => {
-    if (!made) return;
+    if (!installed) return;
     placedHere();
-    if (!placed.some((tile) => tile.mod === made.id)) change(addTile(placed, made.id, ...cellsFor(made)));
-  }, [made]);
+    if (shown && !placed.some((tile) => tile.mod === installed.id)) change(addTile(placed, installed.id, ...cellsFor(installed)));
+  }, [installed]);
+  useEffect(() => {
+    if (!full) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open], [popover]:popover-open, .cp-slide')) { event.preventDefault(); setFull(false); } };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [full]);
   const canCreate = edits && dashboards.length < MAX_DASHBOARDS;
-  const manage: MenuItem[] = [
-    ...(canCreate ? [{ label: words.create, icon: <PlusIcon />, run: create }] : []),
-    ...(shown ? [
-      { label: words.rename, icon: <PencilIcon />, run: () => setRenaming(true) },
-      { label: words.allMods, icon: <ModsIcon />, run: () => openAddons('mods'), apart: true },
-      { label: words.remove, icon: <RemoveIcon />, run: () => setRemoving(true), danger: true },
-    ] : []),
-  ];
   const tabMenu = useContextMenu<string>();
+  const removed = dashboards.find((each) => each.id === removing);
+  const question = removed && (
+    <Modal look="question" title={words.removeQuestion(removed.name || words.firstName)} onClose={() => setRemoving(null)}>
+      <p className="cp-muted">{words.removeText}</p>
+      <div className="cp-form__actions">
+        <button type="button" className="cp-button" onClick={() => setRemoving(null)}>{words.cancel}</button>
+        <button type="button" className="cp-button" data-variant="destroy" data-autofocus onClick={() => remove(removed.id)}>{words.remove}</button>
+      </div>
+    </Modal>
+  );
+  if (!shown) return <>{question}<DashboardsHome dashboards={dashboards} onOpen={choose} onCreate={create} onRename={renameFrom} onRemove={setRemoving} /></>;
   const tabItems: MenuItem[] = [
-    { label: words.rename, icon: <PencilIcon />, run: () => setRenaming(true) },
-    ...(canCreate ? [{ label: words.create, icon: <PlusIcon />, run: create }] : []),
-    { label: words.remove, icon: <RemoveIcon />, run: () => setRemoving(true), danger: true },
+    { label: words.rename, icon: <PencilIcon />, run: () => tabMenu.menu && renameFrom(tabMenu.menu.target) },
+    ...(canCreate ? [{ label: words.create, icon: <PlusIcon />, run: () => create() }] : []),
+    { label: words.remove, icon: <RemoveIcon />, run: () => tabMenu.menu && setRemoving(tabMenu.menu.target), danger: true },
   ];
-  const renameFrom = (id: string) => { if (!edits) return; choose(id); setRenaming(true); };
 
   return (
-    <section className="cp-dashboards" aria-label={words.label} data-drawer={!!settingsOf || undefined}>
+    <section className="cp-dashboards" aria-label={words.label} data-full={full || undefined} data-arranging={arranging || undefined}>
       <div className="cp-dashboards__main">
         <header className="cp-dashboards__head">
-          {renaming && shown ? <NameField name={shown.name} onDone={rename} /> : dashboards.length > 1 ? (
+          <button type="button" className="cp-icon-button" aria-label={words.back} title={words.back} onClick={leave}><BackIcon /></button>
+          {renaming ? <NameField name={shown.name} onDone={rename} /> : dashboards.length > 1 ? (
             <div className="cp-segmented cp-dashboards__tabs" role="tablist" aria-label={words.label}>
               {dashboards.map((each) => (
                 <button
-                  key={each.id} {...(edits ? tabMenu.triggers(each.id) : {})} type="button" role="tab" aria-selected={each.id === shown?.id} data-news={hasNews(each, unread) || undefined}
-                  title={each.id !== shown?.id && hasNews(each, unread) ? words.tabNews(each.name || words.firstName) : undefined}
-                  onClick={() => choose(each.id)} onDoubleClick={() => renameFrom(each.id)}
+                  key={each.id} {...(edits ? tabMenu.triggers(each.id) : {})} type="button" role="tab" aria-selected={each.id === shown.id} data-news={hasNews(each, unread) || undefined}
+                  title={each.id !== shown.id && hasNews(each, unread) ? words.tabNews(each.name || words.firstName) : undefined}
+                  onClick={() => { if (each.id !== shown.id) choose(each.id); }} onDoubleClick={() => renameFrom(each.id)}
                 >
                   {each.name || words.firstName}
                 </button>
               ))}
             </div>
           ) : (
-            <h1 className="cp-dashboards__title" onDoubleClick={() => { if (shown) renameFrom(shown.id); }}>{shown ? shown.name || words.firstName : words.heading}</h1>
+            <h1 className="cp-dashboards__title" onDoubleClick={() => renameFrom(shown.id)}>{shown.name || words.firstName}</h1>
           )}
-          {tabMenu.menu && <ContextMenu key={tabMenu.menu.id} menu={tabMenu.menu} label={words.label} onClose={tabMenu.close}><MenuItems items={tabItems} close={() => { if (tabMenu.menu) choose(tabMenu.menu.target); tabMenu.close(); }} /></ContextMenu>}
-          {canCreate && !renaming && <button type="button" className="cp-icon-button cp-dashboards__new-tab" aria-label={words.create} title={words.create} onClick={create}><PlusIcon /></button>}
+          {arranging && !renaming && <button type="button" className="cp-icon-button" aria-label={words.rename} title={words.rename} onClick={() => setRenaming(true)}><PencilIcon /></button>}
+          {tabMenu.menu && <ContextMenu key={tabMenu.menu.id} menu={tabMenu.menu} label={words.label} onClose={tabMenu.close}><MenuItems items={tabItems} close={tabMenu.close} /></ContextMenu>}
           <span className="cp-dashboards__spacer" />
-          <NewMod open={describing} onOpen={setDescribing} />
-          {edits && !!placed.length && <AddMod placed={placed} onAdd={change} />}
-          {edits && manage.length > 0 && <ActionMenu items={manage} trigger={{ label: words.more, icon: undefined }} />}
+          {arranging && <button type="button" className="cp-icon-button" data-variant="danger" aria-label={words.remove} title={words.remove} onClick={() => setRemoving(shown.id)}><RemoveIcon /></button>}
+          <button type="button" className="cp-icon-button" aria-pressed={full} aria-label={full ? words.leaveFullScreen : words.fullScreen} title={full ? words.leaveFullScreen : words.fullScreen} onClick={() => setFull(!full)}>{full ? <MinimizeIcon /> : <MaximizeIcon />}</button>
+          {edits && <button type="button" className="cp-button" data-variant={arranging ? 'primary' : undefined} onClick={() => { setArranging(!arranging); setRenaming(false); }}>{arranging ? words.done : words.edit}</button>}
         </header>
 
         <div className="cp-dashboards__scroll">
-          <Grid key={shown?.id ?? 'none'} exists={!!shown} tiles={tiles} onChange={change} onCreate={() => setDescribing(true)} selected={settingsOf?.id ?? null} />
+          <Grid key={shown.id} tiles={tiles} onChange={change} arranging={arranging} selected={settingsOf?.id ?? null} />
+          {arranging && placed.length > 0 && <div className="cp-dashboards__add"><AddMod placed={placed} onAdd={change} /></div>}
         </div>
+        {describes && arranging && <div className="cp-dashboards__ask"><DescribeDashboard key={shown.id} id={shown.id} words={words.change} /></div>}
       </div>
-
-      {settingsOf && (
-        <aside className="cp-dashboards__drawer">
-          <ModSettingsView key={settingsOf.id} mod={settingsOf} onClose={() => openModSettings(null)} />
-        </aside>
-      )}
-
-      {removing && shown && (
-        <Modal look="question" title={words.removeQuestion(shown.name)} onClose={() => setRemoving(false)}>
-          <p className="cp-muted">{words.removeText}</p>
-          <div className="cp-form__actions">
-            <button type="button" className="cp-button" onClick={() => setRemoving(false)}>{words.cancel}</button>
-            <button type="button" className="cp-button" data-variant="destroy" data-autofocus onClick={remove}>{words.remove}</button>
-          </div>
-        </Modal>
-      )}
+      {settingsOf && <SlidePanel label={settingsOf.name} onClose={() => openModSettings(null)}><ModSettingsView key={settingsOf.id} mod={settingsOf} onClose={() => openModSettings(null)} /></SlidePanel>}
+      {question}
     </section>
   );
 }
@@ -164,7 +173,7 @@ function cellsFor(mod: ModInfo): [number, number] {
   return [cellsOf(mod.width, column), cellsOf(mod.height + MOD_HEAD, DASHBOARD_ROW)];
 }
 
-function useModMenu(mod: ModInfo, placed: boolean, onPlace?: (here: boolean) => void) {
+function useModMenu(mod: ModInfo, onTakeOff?: () => void) {
   const words = t.mods;
   const isOpen = useSessions((s) => s.openMods.includes(mod.id));
   const { openMod, closeMod, deleteMod, openModSettings } = useSessions.getState();
@@ -178,9 +187,7 @@ function useModMenu(mod: ModInfo, placed: boolean, onPlace?: (here: boolean) => 
       ? { label: words.dashboards.closeWindow, icon: <CloseIcon />, run: () => closeMod(mod.id) }
       : { label: words.dashboards.openWindow, icon: <PopOutIcon />, run: () => openMod(mod.id) },
     ...pin,
-    ...(onPlace ? [placed
-      ? { label: words.dashboards.takeOff, icon: <CloseIcon />, run: () => onPlace(false) }
-      : { label: words.dashboards.putHere, icon: <PlusIcon />, run: () => onPlace(true) }] : []),
+    ...(onTakeOff ? [{ label: words.dashboards.takeOff, icon: <CloseIcon />, run: onTakeOff }] : []),
     ...(removes ? [{ label: words.dashboards.removeMod, icon: <RemoveIcon />, run: () => setRemoving(true), danger: true }] : []),
   ];
   const confirm = removing && (
@@ -193,46 +200,6 @@ function useModMenu(mod: ModInfo, placed: boolean, onPlace?: (here: boolean) => 
     </Modal>
   );
   return { items, confirm };
-}
-
-function NewMod({ open, onOpen: setOpen }: { open: boolean; onOpen: (open: boolean) => void }) {
-  const words = t.mods;
-  const creates = useCan('createMod');
-  const building = useSessions((s) => s.mods?.some((mod) => mod.draft) ?? false);
-  const [request, setRequest] = useState('');
-  const box = useRef<HTMLDivElement>(null);
-  const close = useCallback(() => setOpen(false), [setOpen]);
-  useDismiss(open, box, close);
-  if (!creates) return null;
-  const submit = (event?: FormEvent) => {
-    event?.preventDefault();
-    if (request.trim() && useSessions.getState().createMod(request.trim())) { setRequest(''); setOpen(false); }
-  };
-  return (
-    <div className="cp-dashboards__new" ref={box}>
-      <button
-        type="button" className="cp-button" data-variant="create" aria-expanded={open} aria-haspopup="dialog" data-busy={building || undefined}
-        title={building ? words.building(null) : undefined} onClick={() => setOpen(!open)}
-      >
-        {building ? <StartingIcon /> : <PlusIcon />}<span className="cp-action-text">{words.dashboards.newMod}</span>
-        {building && <Fibre />}
-      </button>
-      {open && (
-        <form className="cp-dashboards__pop" role="dialog" aria-label={words.newHeading} onSubmit={submit}>
-          <div className="cp-dashboards__describe">
-            <SparklesIcon />
-            <input
-              autoFocus value={request} maxLength={MAX_MOD_REQUEST} placeholder={words.dashboards.describe} aria-label={words.newHeading} autoComplete="off"
-              onChange={(event) => setRequest(event.target.value)}
-              onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); close(); } }}
-            />
-            {request.trim() && <button type="submit" className="cp-icon-button" aria-label={words.create} title={words.create}><SendUpIcon /></button>}
-          </div>
-          <p className="cp-dashboards__pop-note">{words.dashboards.newModNote}</p>
-        </form>
-      )}
-    </div>
-  );
 }
 
 function NameField({ name, onDone }: { name: string; onDone: (name: string) => void }) {
@@ -251,11 +218,10 @@ function NameField({ name, onDone }: { name: string; onDone: (name: string) => v
   );
 }
 
-/** The button that puts a mod on the dashboard: the mods not on it yet, or the way to make one. */
-function AddMod({ placed, onAdd, onCreate }: { placed: readonly DashboardTile[]; onAdd: (tiles: DashboardTile[]) => void; onCreate?: () => void }) {
+/** The button that puts a mod on the dashboard: those not on it yet, then those to install. */
+function AddMod({ placed, onAdd }: { placed: readonly DashboardTile[]; onAdd: (tiles: DashboardTile[]) => void }) {
   const words = t.mods.dashboards;
   const mods = useSessions((s) => s.mods);
-  const creates = useCan('createMod');
   const left = (mods ?? []).filter((mod) => !placed.some((tile) => tile.mod === mod.id));
   const installs = useCan('installMod');
   const catalog = useSessions((s) => s.modCatalog);
@@ -263,19 +229,52 @@ function AddMod({ placed, onAdd, onCreate }: { placed: readonly DashboardTile[];
   const add = (mod: ModInfo) => onAdd(addTile(placed, mod.id, ...cellsFor(mod)));
   return (
     <ActionMenu
-      trigger={{ label: words.add, icon: <ModsIcon />, text: words.add }}
+      trigger={{ label: words.add, icon: <PlusIcon />, text: words.add }}
       items={[
         ...left.map((mod) => ({ label: mod.name, title: mod.description || undefined, icon: <ModMark mod={mod} />, run: () => add(mod) })),
         ...(mods?.length && !left.length ? [{ label: words.allPlaced, icon: <ReadyIcon />, run: () => {} }] : []),
         ...offered.map((entry, index) => ({ label: t.mods.catalog.installNamed(entry.name[language]), title: entry.description[language] || undefined, icon: <DownloadIcon />, run: () => useSessions.getState().installMod(entry.id, true), apart: index === 0 })),
-        ...(creates && onCreate ? [{ label: words.newMod, icon: <SparklesIcon />, run: onCreate, apart: true }] : []),
+        { label: words.allMods, icon: <ModsIcon />, run: () => useSessions.getState().openAddons('mods'), apart: true },
       ]}
     />
   );
 }
 
+/** What an empty dashboard may take: the mods at hand, then those to install, each put there by a press. */
+function FirstMods({ onAdd }: { onAdd: (tiles: DashboardTile[]) => void }) {
+  const mods = useSessions((s) => s.mods) ?? [];
+  const catalog = useSessions((s) => s.modCatalog);
+  const installing = useSessions((s) => s.modsInstalling);
+  const installs = useCan('installMod');
+  const offered = installs ? catalog.filter((entry) => !installedFrom(mods, entry)) : [];
+  const words = t.mods.dashboards;
+  const plus = <span className="cp-tile__state"><PlusIcon /></span>;
+  return (
+    <>
+      {mods.length > 0 && (
+        <Group title={t.addons.modsTitle} holds="tiles">
+          {mods.map((mod) => <Tile key={mod.id} name={mod.name} line={mod.description} label={words.addNamed(mod.name)} logo={<ModLogo official={originOf(mod)} icon={mod.icon} chosen={mod.logo} />} onOpen={() => onAdd(addTile([], mod.id, ...cellsFor(mod)))}>{plus}</Tile>)}
+        </Group>
+      )}
+      {offered.length > 0 && (
+        <Group title={t.addons.mods.ready} holds="plain">
+          <ul className="cp-cards">
+            {offered.map((entry) => (
+              <li key={entry.id} className="cp-show">
+                <button type="button" className="cp-tile__open" aria-label={t.mods.catalog.installNamed(entry.name[language])} disabled={installing.includes(entry.id)} onClick={() => useSessions.getState().installMod(entry.id, true)} />
+                <div className="cp-show__picture"><ModPicture entry={entry} /></div>
+                <div className="cp-show__caption"><span className="cp-tile__text"><strong><ModMark mod={{ ...entry, catalog: entry, logo: null }} />{entry.name[language]}</strong><small>{entry.description[language]}</small></span>{installing.includes(entry.id) ? <span className="cp-tile__state"><StartingIcon /></span> : plus}</div>
+              </li>
+            ))}
+          </ul>
+        </Group>
+      )}
+    </>
+  );
+}
+
 /** The grid of one dashboard: its tiles where they are, the one carried under the pointer and its spot drawn under it. */
-function Grid({ exists, tiles, onChange, onCreate, selected }: { exists: boolean; tiles: DashboardTile[]; onChange: (tiles: DashboardTile[]) => void; onCreate: () => void; selected: string | null }) {
+function Grid({ tiles, onChange, arranging, selected }: { tiles: DashboardTile[]; onChange: (tiles: DashboardTile[]) => void; arranging: boolean; selected: string | null }) {
   const words = t.mods.dashboards;
   const mods = useSessions((s) => s.mods);
   // a linked phone without full access neither makes mods nor lays them out: it is told where that is done
@@ -351,15 +350,19 @@ function Grid({ exists, tiles, onChange, onCreate, selected }: { exists: boolean
 
   if (!known.length) {
     return (
-      <div className="cp-dashboards__grid cp-autoboard__empty" ref={grid}>
-        <span className="cp-autoboard__empty-icon"><DashboardIcon /></span>
-        <h3>{exists ? words.empty : words.none}</h3>
-        <p>{onDevice ? (mods?.length ? words.placedFromComputer : t.mods.fromComputer) : mods?.length ? words.emptyText : words.noMods}</p>
-        {edits && <AddMod placed={tiles} onAdd={onChange} onCreate={onCreate} />}
+      <div className="cp-dashboards__first" ref={grid}>
+        <h3>{words.empty}</h3>
+        <p>{onDevice ? words.placedFromComputer : words.emptyText}</p>
+        {edits && <FirstMods onAdd={onChange} />}
       </div>
     );
   }
 
+  const inOrder = [...known].sort((a, b) => a.y - b.y || a.x - b.x);
+  const before = (id: string) => {
+    const previous = inOrder[inOrder.findIndex((tile) => tile.mod === id) - 1];
+    return previous && (() => onChange(moveTile(known, id, previous.x, previous.y)));
+  };
   const carried = carry?.started ? carry : null;
   const spot = carried && layout.find((tile) => tile.mod === carried.mod);
   return (
@@ -373,11 +376,12 @@ function Grid({ exists, tiles, onChange, onCreate, selected }: { exists: boolean
         // the one carried follows the pointer, from where it was
         const box = carried?.mod === tile.mod ? carriedBox(carried, column) : at;
         return (
-          <Tile
+          <PlacedMod
             key={tile.mod} mod={mod} box={box} carried={carried?.mod === tile.mod} narrow={narrow} order={layout.findIndex((each) => each.mod === tile.mod)}
-            lit={selected === tile.mod}
+            lit={selected === tile.mod} arranging={arranging && !narrow}
             onPress={(resize, event) => press(tile.mod, resize, event)} onFollow={move} onDrop={drop}
-            onPlace={edits ? (here) => { if (!here) onChange(removeTile(known, tile.mod)); } : undefined}
+            onBefore={before(tile.mod)}
+            onTakeOff={edits ? () => onChange(removeTile(known, tile.mod)) : undefined}
           />
         );
       })}
@@ -393,16 +397,16 @@ function carriedBox(carry: Carry, column: number) {
   return { ...from, width: Math.max(min.width, Math.min(from.width + carry.dx, tileBox({ x: 0, y: 0, w: DASHBOARD_COLUMNS - carry.start.x, h: 1 }, column).width)), height: Math.max(min.height, from.height + carry.dy) };
 }
 
-function Tile({ mod, box, carried, narrow, order, lit, onPress, onFollow, onDrop, onPlace }: {
-  mod: ModInfo; box: { left: number; top: number; width: number; height: number }; carried: boolean; narrow: boolean; order: number; lit: boolean;
-  onPress: (resize: boolean, event: ReactPointerEvent<HTMLElement>) => void; onFollow: (event: ReactPointerEvent<HTMLElement>) => void; onDrop: () => void; onPlace?: (here: boolean) => void;
+function PlacedMod({ mod, box, carried, narrow, order, lit, arranging, onPress, onFollow, onDrop, onTakeOff, onBefore }: {
+  mod: ModInfo; box: { left: number; top: number; width: number; height: number }; carried: boolean; narrow: boolean; order: number; lit: boolean; arranging: boolean;
+  onPress: (resize: boolean, event: ReactPointerEvent<HTMLElement>) => void; onFollow: (event: ReactPointerEvent<HTMLElement>) => void; onDrop: () => void; onTakeOff?: () => void; onBefore?: () => void;
 }) {
   const words = t.mods;
   const { page, question, fit, refreshNow, refreshing, refreshTitle } = useModPage(mod, true);
   // one column on a phone: as tall as its content, so a swipe over it scrolls the dashboards instead of a frame that eats it
   const fitted = narrow && !!fit;
   const style = { ...boxVariables(box), ...(narrow && { order }), ...(fitted && { '--fit': `${fit}px` }) } as CSSProperties;
-  const { items, confirm } = useModMenu(mod, true, onPlace);
+  const { items, confirm } = useModMenu(mod, onTakeOff);
   const headMenu = useContextMenu<string>();
   const headTriggers = headMenu.triggers('head');
   const writer = useSessions((s) => Object.values(s.sessions).find((session) => !session.machine && session.cwd === mod.folder));
@@ -415,20 +419,27 @@ function Tile({ mod, box, carried, narrow, order, lit, onPress, onFollow, onDrop
   const ago = mod.dataAt ? formatAgo(Math.max(0, now - mod.dataAt)) : null;
   const meta = [fresh ? words.unread : null, ago].filter(Boolean).join(' · ');
   return (
-    <section className="cp-mod cp-dashboards__tile" data-tile={mod.id} aria-label={words.dashboards.tileLabel(mod.name)} data-carried={carried || undefined} data-lit={lit || undefined} data-building={mod.draft} data-fitted={fitted || undefined} style={style} onPointerEnter={() => setFresh(false)}>
+    <section className="cp-mod cp-dashboards__tile" data-tile={mod.id} aria-label={words.dashboards.tileLabel(mod.name)} data-carried={carried || undefined} data-lit={lit || undefined} data-building={mod.draft} data-arranging={arranging || undefined} data-fitted={fitted || undefined} style={style} onPointerEnter={() => setFresh(false)}>
       <header className="cp-mod__head" data-fixed={narrow || undefined} onContextMenu={headTriggers.onContextMenu} onPointerDown={(event) => onPress(false, event)} {...carry}>
         <span className="cp-dashboards__badge"><ModMark mod={mod} /></span>
         <span className="cp-mod__title">{mod.name}</span>
         {fresh && <span className="cp-dashboards__news" role="img" aria-label={words.unread} title={words.unread} />}
         {meta && <span className="cp-dashboards__meta">{meta}</span>}
         <div className="cp-detail__controls">
-          {!mod.draft && <button type="button" className="cp-icon-button" aria-label={words.reload} title={refreshTitle} aria-busy={refreshing || undefined} onClick={refreshNow}><RefreshIcon /></button>}
-          <ActionMenu items={items} trigger={{ label: words.dashboards.modActions(mod.name), icon: undefined }} />
+          {arranging && onTakeOff
+            ? <>
+              {onBefore && <button type="button" className="cp-icon-button" aria-label={words.dashboards.moveBefore(mod.name)} title={words.dashboards.moveBefore(mod.name)} onClick={onBefore}><BackIcon /></button>}
+              <button type="button" className="cp-icon-button" aria-label={words.dashboards.takeOffNamed(mod.name)} title={words.dashboards.takeOff} onClick={onTakeOff}><CloseIcon /></button>
+            </>
+            : <>
+              {!mod.draft && <button type="button" className="cp-icon-button" aria-label={words.reload} title={refreshTitle} aria-busy={refreshing || undefined} onClick={refreshNow}><RefreshIcon /></button>}
+              <ActionMenu items={items} trigger={{ label: words.dashboards.modActions(mod.name), icon: undefined }} />
+            </>}
         </div>
       </header>
       {mod.draft ? (
         <div className="cp-mod__building" aria-busy="true">
-          <p className="cp-mod__building-title">{words.building(writer ? (writer.hidden ? 'Claude' : writer.name) : null)}</p>
+          <p className="cp-mod__building-title">{words.building(writer && !writer.hidden ? writer.name : null)}</p>
           <p>{words.buildingText}</p>
           {writer && <button type="button" className="cp-button" onClick={() => show(writer.id)}>{words.showSession}</button>}
         </div>

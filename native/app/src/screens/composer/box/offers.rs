@@ -605,7 +605,7 @@ pub(super) fn list(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let active = app.message_box.drafts.get(id).map_or(0, |draft| draft.offers.active).min(offer.lines.len() - 1);
-    let tiled = offer.lines.iter().any(|line| matches!(line.picture, Picture::Session(_) | Picture::Agent { .. } | Picture::Tool(_)));
+    let tiled = offer.lines.iter().any(|line| matches!(line.picture, Picture::Agent { .. } | Picture::Tool(_)));
     let beside = |icon: El| {
         let icon = icons::sized(icon, sizes::ICON_SM).color(c.text_muted);
         if tiled { el().size(TILE, TILE).center().child(icon) } else { icon }
@@ -622,9 +622,10 @@ pub(super) fn list(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
             .children(line.description.as_deref().map(|words| muted(words, sizes::SMALL, c.text_muted.alpha(0.75))));
         let picture = match &line.picture {
             Picture::None => None,
-            Picture::Session(id) => {
-                session(app, id).map(|session| session_pin(&format!("offer-pin-{at}"), session, app.state.store.seen(), session.resting, None, true, theme).size(TILE, TILE))
-            }
+            Picture::Session(id) => session(app, id).map(|session| {
+                let pin = session_pin(&format!("offer-pin-{at}"), session, app.state.store.seen(), session.resting, None, theme);
+                if tiled { pin.w(TILE) } else { pin }
+            }),
             Picture::Agent { name, job } => Some(session_face(&format!("offer-face-{at}"), name, &[job], MarkSize::Md, false, None, theme).size(TILE, TILE)),
             Picture::Tool(logo) => Some(tool_tile(logo, theme)),
             Picture::File => Some(beside(icons::file())),

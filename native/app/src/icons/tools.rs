@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 
 use rune::{Color, El, Icon, SurfaceFit, el, icon};
 
+use snowkite_core::protocol::Mod;
+
 use super::{picture, sized};
 use crate::theme::{Theme, sizes};
 
@@ -14,7 +16,7 @@ struct Logo {
     shape: &'static Icon,
     /// the colour of its mention, when it has one of its own
     tint: Option<u32>,
-    /// drawn in the colour of the text, whatever its file names
+    /// one shape, drawn in the tint of its brand, or in the colour of the text when the brand has none
     one_color: bool,
 }
 
@@ -44,7 +46,7 @@ static TOOLS: &[Logo] = logos! {
     "linear" 0x7c86f0 true;
     "notion" none false;
     "posthog" 0xf9bd2b false;
-    "sentry" 0xb07cf5 true;
+    "sentry" 0x8f6bff true;
     "stripe" 0x8f89ff false;
     "supabase" 0x3ecf8e false;
     "vercel" none true;
@@ -56,10 +58,10 @@ static TOOLS: &[Logo] = logos! {
     "brave" 0xfb542b false;
     "circleci" none true;
     "clickup" 0x7b68ee false;
-    "datadog" none true;
+    "datadog" 0x8a4fd0 true;
     "discord" 0x5865f2 false;
     "docker" 0x6172ff false;
-    "elasticsearch" none true;
+    "elasticsearch" 0x0077cc true;
     "expo" none true;
     "firebase" 0xdd2c00 false;
     "gmail" 0xea4335 false;
@@ -81,9 +83,9 @@ static TOOLS: &[Logo] = logos! {
     "mysql" 0x4479a1 false;
     "n8n" 0xff91ac false;
     "neon" 0x34d59a false;
-    "netlify" none true;
+    "netlify" 0x02807d true;
     "obsidian" 0x7c3aed false;
-    "paypal" none true;
+    "paypal" 0x0070e0 true;
     "perplexity" 0x1fb8cd false;
     "playwright" 0x2ead33 false;
     "postgresql" 0x4169e1 false;
@@ -93,7 +95,7 @@ static TOOLS: &[Logo] = logos! {
     "redis" 0xff4438 false;
     "resend" none true;
     "revenuecat" 0xf2545b false;
-    "sanity" none true;
+    "sanity" 0xf03e2f true;
     "scrapegraph" 0xa87ff8 false;
     "shopify" 0x7ab55c false;
     "slack" 0xe01e5a false;
@@ -154,10 +156,10 @@ static TOOLS: &[Logo] = logos! {
     "cypress" 0x69d3a7 false;
     "databricks" 0xff3621 false;
     "dbt" 0xff694b false;
-    "deepl" none true;
+    "deepl" 0x1a73b8 true;
     "deepseek" 0x5786fe false;
     "digitalocean" 0x0080ff false;
-    "directus" none true;
+    "directus" 0x6644ff true;
     "docusign" 0xffcc22 false;
     "dropbox" 0x0061ff false;
     "drupal" 0x0678be false;
@@ -170,8 +172,8 @@ static TOOLS: &[Logo] = logos! {
     "facebook" 0x0866ff false;
     "fal" 0xec0648 false;
     "firecrawl" 0xff4d00 false;
-    "flutter" none true;
-    "fly" none true;
+    "flutter" 0x0468d7 true;
+    "fly" 0x8650e8 true;
     "forgejo" 0xfb923c false;
     "framer" 0x0055ff false;
     "gemini" 0x8e75b2 false;
@@ -186,23 +188,23 @@ static TOOLS: &[Logo] = logos! {
     "googledocs" 0x4285f4 false;
     "googlemaps" 0x4285f4 false;
     "googlemeet" 0x00897b false;
-    "googleplay" none true;
+    "googleplay" 0x01875f true;
     "googlesearchconsole" 0x458cf5 false;
     "googlesheets" 0x34a853 false;
     "googleslides" 0xfbbc04 false;
     "googletasks" 0x2684fc false;
     "gumroad" 0xff90e8 false;
     "hasura" 0x1eb4d4 false;
-    "heroku" none true;
+    "heroku" 0x8567ab true;
     "homeassistant" 0x18bcf2 false;
     "ifttt" none true;
-    "insomnia" none true;
+    "insomnia" 0x7a45e0 true;
     "instagram" 0xff0069 false;
     "jetbrains" none true;
     "jfrog" 0x40be46 false;
-    "jina" none true;
+    "jina" 0x009191 true;
     "kafka" none true;
-    "keycloak" none true;
+    "keycloak" 0x0e86c8 true;
     "langchain" 0x7fc8ff false;
     "laravel" 0xff2d20 false;
     "launchdarkly" none true;
@@ -212,9 +214,9 @@ static TOOLS: &[Logo] = logos! {
     "loom" 0x625df5 false;
     "mailchimp" none true;
     "mailgun" 0xf06b66 false;
-    "make" none true;
+    "make" 0x9440ea true;
     "mapbox" none true;
-    "mariadb" none true;
+    "mariadb" 0x1a7f9c true;
     "meta" 0x0467df false;
     "metabase" 0x509ee3 false;
     "microsoft" 0x5e5e5e false;
@@ -232,7 +234,7 @@ static TOOLS: &[Logo] = logos! {
     "openai" none true;
     "openrouter" 0x94a3b8 false;
     "openstreetmap" 0x7ebc6f false;
-    "opentelemetry" none true;
+    "opentelemetry" 0x5570d6 true;
     "optimizely" 0xff8110 false;
     "outlook" 0x0078d4 false;
     "paddle" none true;
@@ -263,14 +265,14 @@ static TOOLS: &[Logo] = logos! {
     "sendgrid" 0x3f72ab false;
     "shadcn" none true;
     "sharepoint" 0x0078d4 false;
-    "similarweb" none true;
+    "similarweb" 0x195afe true;
     "sketch" 0xf7b500 false;
     "smithery" 0xea580c false;
-    "snyk" none true;
-    "sourcegraph" none true;
+    "snyk" 0x716fb0 true;
+    "sourcegraph" 0xf34e3f true;
     "splunk" none true;
     "spotify" 0x1ed760 false;
-    "sqlite" none true;
+    "sqlite" 0x0f80cc true;
     "square" none true;
     "squarespace" none true;
     "storybook" 0xff4785 false;
@@ -287,7 +289,7 @@ static TOOLS: &[Logo] = logos! {
     "terraform" 0x844fba false;
     "threads" none true;
     "tiktok" none true;
-    "turso" none true;
+    "turso" 0x1b9a80 true;
     "twilio" 0xf22f46 false;
     "twitch" 0x9146ff false;
     "typeform" none true;
@@ -306,7 +308,7 @@ static TOOLS: &[Logo] = logos! {
     "xcode" 0x147efb false;
     "xero" 0x13b5ea false;
     "youtube" 0xff0000 false;
-    "zendesk" none true;
+    "zendesk" 0x17807a true;
     "zoom" 0x0b5cff false;
 };
 
@@ -485,13 +487,15 @@ pub fn tool_mark(logo: &str, size: f32, small: bool, ink: Color) -> El {
     }
     let (shape, one_color) = look(logo, small);
     let mark = icon(shape, size).a11y_hidden();
-    if one_color { mark.icon_one_color().color(ink) } else { mark }
+    if one_color { mark.icon_one_color().color(tint(logo).unwrap_or(ink)) } else { mark }
 }
 
 /// How large a tile is.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Tile {
     Small,
+    /// in a line
+    Middle,
     #[default]
     Normal,
     Large,
@@ -502,6 +506,7 @@ fn tile(logo: Option<&str>, or: impl FnOnce() -> El, size: Tile, theme: &Theme) 
     let c = &theme.colors;
     let (side, radius, mark, larger) = match size {
         Tile::Small => (28.0, sizes::RADIUS_MD, 16.0, 20.0),
+        Tile::Middle => (32.0, sizes::RADIUS_MD, 18.0, 24.0),
         Tile::Normal => (40.0, sizes::RADIUS_MD, 20.0, 28.0),
         Tile::Large => (48.0, sizes::RADIUS_LG, 26.0, 34.0),
     };
@@ -518,7 +523,14 @@ pub fn tool_logo(logo: Option<&str>, local: bool, size: Tile, theme: &Theme) -> 
     tile(logo, if local { super::terminal } else { super::mcp }, size, theme)
 }
 
-/// The logo of a mod Snowkite makes, by its id in the catalogue.
+/// What gives a mod its logo: where it comes from in the catalogue, else the service it works with, unless the user chose
+/// one.
+pub fn origin_of(of: &Mod) -> Option<&str> {
+    let service = of.connection.as_ref().filter(|_| of.logo.is_none()).map(|service| service.as_str());
+    of.catalog.as_ref().map(|origin| origin.id.as_str()).or(service)
+}
+
+/// The logo of a mod Snowkite makes, by its id in the catalogue, or of the service of one.
 fn official_logo(id: &str) -> Option<&'static str> {
     match id {
         "jira" => Some("atlassian"),

@@ -72,6 +72,7 @@ pub fn panel(panel: &Panel, adding: &AddAt) -> El {
     let (words, own) = (&t().teams.flow, &t().teams.pipes.add);
     let name = |id: &str| if id == START { words.start.to_owned() } else { panel.team.members.iter().find(|each| each.id == id).map(|each| each.name.clone()).unwrap_or_default() };
     let place = match (adding.from.as_deref(), adding.to.as_deref()) {
+        _ if adding.beside.is_some() => (own.beside)(&name(adding.beside.as_deref().unwrap_or_default())),
         (Some(from), Some(to)) => (own.between)(&name(from), &name(to)),
         (Some(from), None) if from != START => (own.after)(&name(from)),
         _ => own.anywhere.to_owned(),

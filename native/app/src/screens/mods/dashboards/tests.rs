@@ -12,7 +12,7 @@ use snowkite_core::net::link::{News, Outbox, news};
 use snowkite_core::state::desk::{Click, View};
 use snowkite_core::state::workspace::modpage::{Around, TimeZone};
 use snowkite_core::state::{Change, State, store};
-use snowkite_core::words;
+use snowkite_core::words::{self, t};
 
 use crate::{Place, Snowkite, app};
 
@@ -67,7 +67,12 @@ impl Bench {
         bench.rt.window_focus(true);
         bench.draw();
         bench.hears(&hello(mods, dashboards));
-        bench.act(|desk| desk.set_view(View::Dashboards));
+        // the first one was left open
+        let open = dashboards[0]["id"].clone();
+        bench.act(|desk| {
+            desk.keep("dashboard", open);
+            desk.set_view(View::Dashboards);
+        });
         bench.said();
         bench
     }
@@ -156,7 +161,7 @@ impl Bench {
     /// What was sent to the server since last asked, but the ordinary life of the window.
     fn said(&mut self) -> Vec<Value> {
         let all: Vec<Value> = self.sent.try_iter().map(|one| serde_json::from_str(&one).expect("JSON")).collect();
-        all.into_iter().filter(|one| matches!(one["t"].as_str(), Some("preferences" | "createMod" | "deleteMod" | "installMod" | "modSeen" | "allowModFiles"))).collect()
+        all.into_iter().filter(|one| matches!(one["t"].as_str(), Some("preferences" | "create" | "deleteMod" | "installMod" | "modSeen" | "allowModFiles"))).collect()
     }
 
     /// The dashboards last asked for, and nothing else was.
@@ -497,20 +502,21 @@ fn a_narrow_window_has_one_column_as_tall_as_its_pages_that_nothing_moves() {
     assert!(bench.said().is_empty());
     bench.fits(120.0);
     let tall: Vec<f32> = ["tile-clock", "tile-coins"].iter().map(|key| bench.rect(key)[3]).collect();
-    assert!(tall.contains(&(120.0 + 46.0)), "one is as tall as its page, under its title: {tall:?}");
+    assert!(tall.contains(&(120.0 + 42.0)), "one is as tall as its page, under its title: {tall:?}");
 }
 
 #[test]
 fn an_empty_dashboard_says_so_and_takes_a_first_mod() {
-    let mut bench = Bench::sized((1500.0, 900.0), &mods(), &json!([]));
-    assert!(bench.says("No dashboards yet.") && bench.says("Add your mods, then lay them out"));
-    bench.press("dash-add-empty-trigger");
-    bench.press("dash-add-coins");
+    let mut bench = Bench::sized((1500.0, 900.0), &mods(), &json!([board("one", &[])]));
+    assert!(bench.says(t().mods.dashboards.empty) && bench.says(t().mods.dashboards.empty_text));
+    assert!(!bench.drawn("dash-add-trigger") && bench.drawn("dash-first-clock"), "they are there to be taken");
+    bench.press("dash-first-coins");
     let saved = bench.saved();
-    assert_eq!((saved[0]["name"].as_str(), saved[0]["tiles"][0]["mod"].as_str()), (Some("My dashboard"), Some("coins")));
+    assert_eq!(saved[0]["tiles"][0]["mod"], "coins");
     assert!(bench.drawn("tile-coins"));
     // another one, where there is room
     bench.told(&saved);
+    bench.press("dash-edit");
     bench.press("dash-add-trigger");
     bench.press("dash-add-clock");
     let saved = bench.saved();
@@ -518,38 +524,105 @@ fn an_empty_dashboard_says_so_and_takes_a_first_mod() {
 }
 
 #[test]
-fn with_no_mod_at_all_it_says_how_to_make_one() {
-    let mut bench = Bench::sized((1500.0, 900.0), &json!([]), &json!([]));
-    assert!(bench.says("No mods yet. Describe one"));
-    bench.press("dash-add-empty-trigger");
-    bench.press("dash-add-new");
-    assert!(bench.drawn("dash-describe"), "the field that asks for one");
+fn a_mod_being_built_says_by_whom_never_by_a_name_it_does_not_have() {
+    let draft = |more: Value| json!([a_mod("draft", json!({ "draft": true })), a_mod("coins", more)]);
+    let mut bench = Bench::sized((1500.0, 900.0), &draft(json!({})), &json!([board("one", &[tile("draft", [0, 0, 4, 6])])]));
+    assert!(bench.says("Writer is coding it") && !bench.drawn("tile-draft-reload"));
+    bench.press("tile-draft-session");
+    assert_eq!(bench.rt.state.state.opened(), Some("w"));
+    let mut bench = Bench::sized((1500.0, 900.0), &draft(json!({})), &json!([board("one", &[tile("draft", [0, 0, 4, 6])])]));
+    bench.hears(&json!({ "t": "session", "session": { "id": "w", "name": "Writer", "state": "work", "cwd": "/mods/draft", "hidden": true } }));
+    assert!(!bench.says("Claude") && bench.says(&(t().mods.building)(None)));
+}
+
+// ---- before one is open
+
+/// None was left open.
+fn home(mods: &Value, dashboards: &Value) -> Bench {
+    let mut bench = Bench::sized((1500.0, 900.0), mods, dashboards);
+    bench.act(|desk| desk.keep("dashboard", json!("")));
+    bench
 }
 
 #[test]
-fn a_mod_asked_for_here_is_added_here_once_it_is_made() {
+fn they_all_show_until_one_is_opened_and_the_way_back_leads_there() {
+    let mut bench = home(&mods(), &two());
+    assert!(bench.drawn("dash-open-one") && bench.drawn("dash-open-two") && !bench.drawn("dash-head"));
+    bench.press("dash-open-two");
+    assert!(bench.drawn("tile-coins") && !bench.drawn("dash-open-two"));
+    assert_eq!(bench.rt.state.state.desk.kept("dashboard"), Some(&json!("two")));
+    bench.act(|desk| desk.set_view(View::Focus));
+    bench.act(|desk| desk.set_view(View::Dashboards));
+    assert!(bench.drawn("tile-coins"), "the rail leads to the one left open");
+    bench.press("dash-back");
+    assert!(bench.drawn("dash-open-two") && !bench.drawn("tile-coins"));
+}
+
+#[test]
+fn its_tile_has_what_is_done_with_it() {
+    let mut bench = home(&mods(), &two());
+    assert!(!bench.drawn("dash-own-two-remove"));
+    let [x, y, w, h] = bench.rect("dash-open-two");
+    bench.rt.pointer_move(x + w / 2.0, y + h / 2.0);
+    bench.draw();
+    bench.press("dash-own-two-remove");
+    assert!(bench.says("Delete “TWO”?"));
+    bench.press("dash-remove-yes");
+    assert_eq!(bench.saved(), json!([two()[0]]));
+}
+
+#[test]
+fn one_is_described_to_the_usual_agent_and_opened_once_made() {
+    let mut bench = home(&mods(), &two());
+    bench.press("dash-describe");
+    bench.types("My errors");
+    bench.key(Key::Enter, Mods::default());
+    let asked = bench.said().remove(0);
+    let options = &asked["options"];
+    assert_eq!((&asked["t"], &options["background"]), (&json!("create"), &json!("dashboard")));
+    assert!(options["text"].as_str().is_some_and(|text| text.contains("My errors") && text.contains("save_dashboard")));
+    assert!(options.get("provider").is_none() && options.get("model").is_none(), "the settings say which agent: {options}");
+    let writer = |state: &str| json!({ "t": "session", "session": { "id": "made", "name": "Ada", "state": state, "cwd": "/work", "hidden": true, "turns": 1 } });
+    bench.hears(&writer("work"));
+    assert!(bench.says(t().mods.dashboards.ask.busy));
+    let mut more = two();
+    more.as_array_mut().expect("a list").push(board("three", &[tile("clock", [0, 0, 4, 6])]));
+    bench.told(&more);
+    bench.hears(&writer("wait"));
+    assert!(bench.drawn("tile-clock"), "it is opened");
+    assert_eq!(bench.rt.state.state.desk.kept("dashboard"), Some(&json!("three")));
+}
+
+#[test]
+fn the_one_shown_is_changed_by_its_field() {
     let mut bench = Bench::new();
-    bench.press("dash-new");
-    bench.types("A calendar");
-    bench.lost();
+    assert!(!bench.drawn("dash-change"), "nothing over it nor under it while it is only looked at");
+    bench.press("dash-edit");
+    let (bar, tiles) = (bench.rect("dash-ask"), bench.rect("dash-scroll"));
+    assert!(bar[1] >= tiles[1] + tiles[3], "under the tiles, never over one");
+    bench.press("dash-change");
+    bench.types("Add the weather");
     bench.key(Key::Enter, Mods::default());
-    assert!(bench.says("A calendar"), "the words stay when they cannot leave");
-    bench.up.store(true, Ordering::SeqCst);
-    bench.hears(&hello(&mods(), &pair()));
+    let text = bench.said().remove(0)["options"]["text"].take();
+    assert!(text.as_str().is_some_and(|text| text.contains("Add the weather") && text.contains("one")), "{text}");
+}
+
+#[test]
+fn a_ready_made_one_installs_what_it_lacks_then_opens() {
+    let entry = |id: &str| json!({ "id": id, "version": 1, "icon": "list", "name": { "en": id, "fr": id }, "description": { "en": "", "fr": "" } });
+    let held = |id: &str| a_mod(id, json!({ "catalog": { "id": id, "version": 1 } }));
+    let mut again = hello(&json!([held("sentry")]), &json!([]));
+    again["modCatalog"] = json!([entry("sentry"), entry("kanban")]);
+    let mut bench = home(&json!([held("sentry")]), &json!([]));
+    bench.hears(&again);
     bench.said();
-    bench.focus("dash-describe");
-    bench.key(Key::Enter, Mods::default());
-    assert_eq!(bench.said(), [json!({ "t": "createMod", "text": "A calendar", "background": true })]);
-    assert!(!bench.drawn("dash-describe"));
-    bench.hears(&json!({ "t": "modCreated", "id": "draft", "sessionId": "w" }));
-    bench.hears(&json!({ "t": "mods", "mods": [a_mod("clock", json!({})), a_mod("coins", json!({})), a_mod("draft", json!({ "draft": true }))] }));
+    assert!(!bench.drawn("dash-start-day"), "of mods there are");
+    bench.press("dash-start-watch");
+    assert_eq!(bench.said(), [json!({ "t": "installMod", "entry": "kanban" })]);
+    bench.hears(&json!({ "t": "mods", "mods": [held("sentry"), held("kanban")] }));
     let saved = bench.saved();
-    assert_eq!(saved[0]["tiles"][2]["mod"], "draft");
-    assert!(bench.says("Writer is coding it") && !bench.drawn("tile-draft-reload"));
-    bench.told(&saved);
-    assert!(bench.said().is_empty(), "once");
-    bench.press("tile-draft-session");
-    assert_eq!(bench.rt.state.state.opened(), Some("w"));
+    assert_eq!((saved[0]["name"].as_str(), saved[0]["tiles"].as_array().map(Vec::len)), (Some("On call"), Some(2)));
+    assert!(bench.drawn("tile-kanban"));
 }
 
 // ---- several dashboards
@@ -570,7 +643,7 @@ fn a_tab_shows_its_dashboard_which_is_there_at_the_next_start() {
 
 #[test]
 fn a_dashboard_is_made_named_and_deleted() {
-    let mut bench = Bench::new();
+    let mut bench = home(&mods(), &pair());
     bench.press("dash-create");
     let made = bench.saved();
     assert_eq!((made[1]["name"].as_str(), made[1]["tiles"].as_array().map(Vec::len)), (Some("Dashboard 2"), Some(0)));
@@ -581,12 +654,11 @@ fn a_dashboard_is_made_named_and_deleted() {
     let named = bench.saved();
     assert_eq!(named[1]["name"], "Money");
     bench.told(&named);
-    bench.press("dash-more-trigger");
-    bench.press("dash-remove");
+    bench.press("dash-delete");
     assert!(bench.says("Delete “Money”?") && bench.said().is_empty(), "asked first");
     bench.press("dash-remove-yes");
     assert_eq!(bench.saved(), pair());
-    assert!(bench.drawn("tile-clock"), "the first one is shown");
+    assert!(bench.drawn("dash-open-one"), "the others are shown");
 }
 
 #[test]
@@ -632,17 +704,42 @@ fn the_menu_of_a_tab_is_for_that_dashboard() {
 // ---- a mod of a tile
 
 #[test]
-fn its_settings_open_beside_the_dashboard() {
+fn its_settings_slide_over_the_dashboard() {
     let mut bench = Bench::new();
+    let before = bench.rect("dash-scroll");
     bench.press("tile-clock-more-trigger");
     bench.press("mod-settings");
-    let settings = bench.rect("dash-settings");
-    let [x, _, w, _] = bench.rect("dash-scroll");
-    assert_eq!((settings[2], settings[0]), (crate::kit::frames::BESIDE_WIDE, x + w), "the dashboard leaves it the room");
-    let save = bench.rect("mod-set-save");
-    assert!(settings[1] + settings[3] - save[1] - save[3] < 20.0, "its buttons are at the foot");
+    assert_eq!(bench.rect("dashboards-panel")[2], crate::screens::shared::place::PANEL);
+    assert_eq!(bench.rect("dash-scroll"), before, "the dashboard stays as it is under them");
     bench.press("mod-set-close");
-    assert!(!bench.drawn("dash-settings"));
+    assert!(!bench.drawn("dashboards-panel"));
+    bench.act(|desk| desk.open_mod_settings(Some("clock")));
+    bench.key(Key::Escape, Mods::default());
+    assert!(!bench.drawn("dashboards-panel"));
+}
+
+#[test]
+fn edited_each_tile_can_be_taken_off() {
+    let mut bench = Bench::new();
+    bench.press("dash-edit");
+    assert!(!bench.drawn("tile-clock-more-trigger"));
+    assert!(!bench.drawn("tile-clock-before"), "the first one");
+    bench.press("tile-coins-before");
+    assert_eq!(bench.saved()[0]["tiles"][1], tile("coins", [0, 0, 4, 6]));
+    bench.told(&pair());
+    bench.press("tile-clock-off");
+    assert_eq!(bench.saved(), json!([board("one", &[tile("coins", [4, 0, 4, 6])])]));
+    bench.press("dash-edit");
+    assert!(bench.drawn("tile-coins-more-trigger") && !bench.drawn("tile-coins-off"));
+}
+
+#[test]
+fn one_that_fills_the_window_gives_it_back_on_escape() {
+    let mut bench = Bench::new();
+    bench.press("dash-full");
+    assert!(bench.drawn("tile-clock") && !bench.drawn("rail-mods"));
+    bench.key(Key::Escape, Mods::default());
+    assert!(bench.drawn("tile-clock") && bench.drawn("rail-mods"));
 }
 
 #[test]
@@ -673,7 +770,7 @@ fn a_linked_device_shows_the_dashboards_as_they_are() {
     let mut bench = Bench::new();
     bench.hears(&json!({ "t": "deviceScope", "scope": { "messages": [], "preferences": [], "full": false } }));
     assert!(bench.drawn("tile-clock"));
-    for key in ["dash-new", "dash-create", "dash-add-trigger", "dash-more-trigger", "tile-clock-corner"] {
+    for key in ["dash-change", "dash-edit", "dash-add-trigger", "tile-clock-corner"] {
         assert!(!bench.drawn(key), "{key}");
     }
     let by = step(&bench) * 4.0;
@@ -707,6 +804,7 @@ fn a_mod_of_the_catalogue_is_installed_from_the_menu_and_put_there() {
     again["modCatalog"] = json!([entry("jira")]);
     bench.hears(&again);
     bench.said();
+    bench.press("dash-edit");
     bench.press("dash-add-trigger");
     assert!(bench.says("Install Jira"));
     bench.press("dash-install-jira");
@@ -720,7 +818,7 @@ fn a_mod_of_the_catalogue_is_installed_from_the_menu_and_put_there() {
 #[test]
 fn a_dashboard_with_nothing_on_it_is_not_no_dashboard() {
     let bench = Bench::sized((1500.0, 900.0), &mods(), &json!([board("one", &[])]));
-    assert!(bench.says("This dashboard is empty."));
+    assert!(bench.says(t().mods.dashboards.empty));
 }
 
 #[test]

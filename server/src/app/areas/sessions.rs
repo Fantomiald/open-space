@@ -16,8 +16,8 @@ use shared::lists::list_sections::section_tags;
 use shared::lists::session_names::display_name;
 use shared::lists::tags::is_saved_tag;
 use shared::types::{
-    AccountsBrowser, AddedAgent, AgentTurn, AttentionKind, Background, ClaudeSettings, ClientMessage, Hello, LimitQuestion, Num, OwnMessage, Relay, ResultCheck, SavedTag,
-    SendWhen, SentFile, ServerMessage, SessionInfo, SessionOptions, SpawnedPolicy, ToastKind, WorkerCli,
+    AccountsBrowser, AddedAgent, AgentTurn, AttentionKind, Background, ClaudeSettings, ClientMessage, Hello, LimitQuestion, Num, OwnMessage, Provider, Relay, ResultCheck,
+    SavedTag, SendWhen, SentFile, ServerMessage, SessionInfo, SessionOptions, SpawnedPolicy, ToastKind, WorkerCli,
 };
 use tokio::task::spawn_local;
 use tokio::time::sleep;
@@ -30,7 +30,7 @@ use crate::base::config::Config;
 use crate::base::environment::{Environment, build_claude_environment};
 use crate::base::launched::Before;
 use crate::base::text;
-use crate::claude::asides::{AsideRunner, ResultWriter, Tagger, Titler};
+use crate::claude::asides::{AsideRunner, ResultWriter, Tagger, Titler, Writer, create_result_writer, create_tagger, create_titler};
 use crate::claude::process::{CatalogProbe, ProcessFactory, Ways};
 use crate::claude::stream::normalizer::SentPath;
 use crate::claude::stream::result_card::{ResultRefusal, ResultRequest};
@@ -62,8 +62,35 @@ pub enum NotShown {
     Missing(Vec<String>),
 }
 
-/// What a page starting a pipeline in the background lets its session use without asking.
-const PIPELINE_TOOLS: [&str; 5] = ["list_pipelines", "update_pipeline", "create_pipeline", "list_agents", "create_agent"];
+/// What a page describing a pipeline, an automation or a dashboard lets the session that makes it in the background use without
+/// asking.
+fn background_tools(made: &Background) -> &'static [&'static str] {
+    match made {
+        Background::Pipeline => &["list_pipelines", "update_pipeline", "create_pipeline", "list_agents", "create_agent"],
+        Background::Automation => &["list_triggers", "create_trigger", "list_pipelines"],
+        Background::Dashboard => &["list_mods", "install_mod", "create_mod", "list_dashboards", "save_dashboard"],
+        Background::Other(_) => &[],
+    }
+}
+
+/// What works when nobody says which: the user's own choice, else an agent that is ready.
+pub fn usual_agent(hub: &Hub, app: &App) -> Provider {
+    let settings = hub.settings.borrow();
+    let preferences = &settings.preferences;
+    shared::accounts::providers::new_session_provider(
+        preferences.default_provider.as_deref(),
+        preferences.agents.as_deref().unwrap_or_default(),
+        &preferences.provider_fallback_order,
+        &app.accounts.agents_ready(),
+        hub.claude().is_some(),
+    )
+}
+
+/// What writes of a session, its title, its tag, its headline or the words of its commits: its own agent, Haiku when it is
+/// Claude. Never another one: what was said to one is not sent to the next.
+pub fn writer(hub: &Hub, app: &App, agent: &str) -> Option<Writer> {
+    if agent == "claude" { hub.claude().map(|claude| claude.writer.clone()) } else { app.accounts.writer(agent) }
+}
 
 pub struct Sessions {
     hub: Rc<Hub>,
@@ -130,7 +157,7 @@ impl Sessions {
     /// A page asks for a new session.
     async fn create(&self, options: SessionOptions, from: &Asker) -> Result<(), String> {
         let Some(app) = self.hub.app() else { return Ok(()) };
-        let background = options.background == Some(Background::Pipeline);
+        let background = options.background.clone();
         let mut options = match from.from_phone() {
             true => {
                 let accounts = app.accounts.claude_accounts();
@@ -140,15 +167,7 @@ impl Sessions {
             false => options,
         };
         if options.provider.is_none() {
-            let settings = self.hub.settings.borrow();
-            let preferences = &settings.preferences;
-            options.provider = Some(shared::accounts::providers::new_session_provider(
-                preferences.default_provider.as_deref(),
-                preferences.agents.as_deref().unwrap_or_default(),
-                &preferences.provider_fallback_order,
-                &app.accounts.agents_ready(),
-                self.hub.claude().is_some(),
-            ));
+            options.provider = Some(usual_agent(&self.hub, &app));
         }
         // an agent of the library gives its name to a session that has none
         let agent = options.agent.take().and_then(|id| self.hub.agents.borrow().get(&id));
@@ -157,15 +176,15 @@ impl Sessions {
             options.agent = Some(agent.agent.id);
         }
         let started = match background {
-            true => Started {
+            Some(made) => Started {
                 afterwards: Some(SpawnedPolicy::Hide),
                 allowed_tools: match from.from_device {
                     true => Vec::new(),
-                    false => PIPELINE_TOOLS.iter().map(|tool| format!("mcp__{}__{tool}", shared::automation::triggers::MCP_SERVER_NAME)).collect(),
+                    false => background_tools(&made).iter().map(|tool| format!("mcp__{}__{tool}", shared::automation::triggers::MCP_SERVER_NAME)).collect(),
                 },
                 ..Started::default()
             },
-            false => Started::default(),
+            None => Started::default(),
         };
         match self.start_session(options, started).await {
             Ok((session, Some(taken))) => {
@@ -411,6 +430,11 @@ impl Deps {
     fn claude_environment(&self) -> Environment {
         build_claude_environment(&self.hub.env, &self.hub.config().passthrough)
     }
+
+    fn writer(&self, agent: &str) -> Option<Writer> {
+        let app = self.app()?;
+        writer(&self.hub, &app, agent)
+    }
 }
 
 impl ManagerDeps for Deps {
@@ -610,16 +634,16 @@ impl ManagerDeps for Deps {
         self.hub.claude().map(|claude| claude.aside.clone())
     }
 
-    fn tagger(&self) -> Option<Tagger> {
-        self.hub.claude().map(|claude| claude.tagger.clone())
+    fn tagger(&self, agent: &str) -> Option<Tagger> {
+        self.writer(agent).map(create_tagger)
     }
 
-    fn result_writer(&self) -> Option<ResultWriter> {
-        self.hub.claude().map(|claude| claude.result_writer.clone())
+    fn result_writer(&self, agent: &str) -> Option<ResultWriter> {
+        self.writer(agent).map(create_result_writer)
     }
 
-    fn titler(&self) -> Option<Titler> {
-        self.hub.claude().map(|claude| claude.titler.clone())
+    fn titler(&self, agent: &str) -> Option<Titler> {
+        self.writer(agent).map(create_titler)
     }
 
     fn auto_tag(&self) -> bool {

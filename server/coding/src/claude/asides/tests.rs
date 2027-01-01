@@ -90,7 +90,6 @@ fn keeps_two_words_at_most() {
 #[test]
 fn follows_the_users_rule() {
     assert_eq!(clean_tag("PROJ-1576", true).as_deref(), Some("PROJ-1576"));
-    assert!(build_tag_args("PROJ-1576 fix the login", "the ticket key", &[]).contains(&tag_prompt("the ticket key", &[])));
     assert!(tag_prompt("the ticket key", &[]).ends_with("the ticket key"));
     assert!(!tag_prompt("", &[]).contains("rule"));
 }
@@ -102,21 +101,19 @@ fn picks_among_the_users_tags() {
     assert!(tag_prompt("", &choices).contains("\"Pro\" (work tickets), \"Acme Media\""));
     assert!(!tag_prompt("", &[]).contains("files their sessions"));
     let choices = named(&["Pro", "Acme Media"]);
-    assert!(build_tag_args("fix the paywall", "", &choices).contains(&tag_prompt("", &choices)));
-    let answered = |answer: &str| json!({ "result": answer }).to_string();
-    assert_eq!(read_tag_output(&answered("\"acme média\"."), false, &choices).as_deref(), Some("Acme Media"));
+    assert_eq!(read_tag("\"acme média\".", false, &choices).as_deref(), Some("Acme Media"));
     let long = named(&["Acme Media Digital"]);
-    assert_eq!(read_tag_output(&answered("Acme Media Digital"), false, &long).as_deref(), Some("Acme Media Digital"), "a saved tag may be longer than two words");
-    assert_eq!(read_tag_output(&answered("Paywall"), false, &named(&["Pro"])).as_deref(), Some("paywall"), "none fits: a tag of its own, lowercase");
+    assert_eq!(read_tag("Acme Media Digital", false, &long).as_deref(), Some("Acme Media Digital"), "a saved tag may be longer than two words");
+    assert_eq!(read_tag("Paywall", false, &named(&["Pro"])).as_deref(), Some("paywall"), "none fits: a tag of its own, lowercase");
 }
 
 /// reads the answer of claude -p, and nothing from an error
 #[test]
 fn reads_the_answer_of_claude_and_nothing_from_an_error() {
-    let read = |output: Value| read_tag_output(&output.to_string(), false, &[]);
+    let read = |output: Value| read_haiku_answer(&output.to_string());
     assert_eq!(read(json!({ "type": "result", "is_error": false, "result": "listagents" })).as_deref(), Some("listagents"));
     assert_eq!(read(json!({ "type": "result", "is_error": true, "result": "Not logged in" })), None);
-    assert_eq!(read_tag_output("not json", false, &[]), None);
+    assert_eq!(read_haiku_answer("not json"), None);
     assert_eq!(read_haiku_answer("[\"result\"]"), None);
     assert_eq!(read_haiku_answer("{\"result\": 4}").as_deref(), Some(""));
 }
@@ -124,7 +121,7 @@ fn reads_the_answer_of_claude_and_nothing_from_an_error() {
 /// asks Haiku without the folder's settings, MCP servers nor commands, the message after "--"
 #[test]
 fn asks_haiku_without_settings_servers_nor_commands() {
-    let args = build_tag_args("--help me with the paywall", "", &[]);
+    let args = haiku_args(&tag_prompt("", &[]), &tag_request("--help me with the paywall"), "haiku");
     assert_eq!(after(&args, "--model"), "haiku");
     for flag in ["--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands"] {
         assert!(has(&args, flag), "{flag}");
@@ -393,16 +390,16 @@ mod running {
                 let says = |result: &str| claude(folder.path(), &format!("printf '%s' \"$*\" > '{}'; echo '{}'", asked.display(), json!({ "result": result })));
                 let last_asked = || std::fs::read_to_string(&asked).unwrap();
 
-                let title = create_titler(says("\"Fil des messages.\""), environment())(&format!("{}TOO FAR", "é".repeat(4000))).await;
+                let title = create_titler(claude_writer(says("\"Fil des messages.\""), environment()))(&format!("{}TOO FAR", "é".repeat(4000))).await;
                 assert_eq!(title.as_deref(), Some("Fil des messages"));
                 assert!(last_asked().ends_with(&format!("<message>\n{}\n</message>\n\nThe title of this conversation:", "é".repeat(4000))), "the message is cut");
 
-                let tag = create_tagger(says("PROJ-1"), environment())(&format!("{}TOO FAR", "a".repeat(2000)), "the ticket key", &[]).await;
+                let tag = create_tagger(claude_writer(says("PROJ-1"), environment()))(&format!("{}TOO FAR", "a".repeat(2000)), "the ticket key", &[]).await;
                 assert_eq!(tag.as_deref(), Some("PROJ-1"));
                 assert!(last_asked().ends_with(&format!("Request:\n{}", "a".repeat(2000))));
-                assert_eq!(create_tagger(says("PROJ-1"), environment())("x", "", &[]).await.as_deref(), Some("proj-1"));
+                assert_eq!(create_tagger(claude_writer(says("PROJ-1"), environment()))("x", "", &[]).await.as_deref(), Some("proj-1"));
 
-                let result = create_result_writer(says("RESULT: Done."), environment())(&format!("TOO OLD{}", "b".repeat(6000)), &Language::En).await;
+                let result = create_result_writer(claude_writer(says("RESULT: Done."), environment()))(&format!("TOO OLD{}", "b".repeat(6000)), &Language::En).await;
                 assert_eq!(result.as_deref(), Some("Done."));
                 assert!(last_asked().ends_with(&format!("<text>\n{}\n</text>\n\nRESULT: and the headline in English, or NONE when the text holds no result.", "b".repeat(6000))));
             })

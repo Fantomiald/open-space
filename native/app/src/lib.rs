@@ -185,6 +185,8 @@ places! {
     pages: screens::pages::Pages,
     usage: screens::usage::Usage,
     board: screens::board::Board,
+    first_steps: screens::first_steps::FirstSteps,
+    tour: screens::tour::Tour,
     // after the dialogs it can be opened over
     palette: screens::palette::Palette,
     project_search: screens::project_search::ProjectFiles,

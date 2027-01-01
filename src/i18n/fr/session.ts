@@ -325,7 +325,7 @@ export const session = {
     advice: {
       calm: 'Détail du contexte',
       rising: 'Le contexte se remplit: chaque message le relit en entier et consomme tes limites. Même tâche: compacte. Sinon: vide-le.',
-      high: 'Contexte presque plein: Claude devient moins précis. Compacte, ou vide-le si la tâche change.',
+      high: 'Contexte presque plein: l’agent devient moins précis. Compacte, ou vide-le si la tâche change.',
     },
     /** sent by the Compact buttons: /compact with what the summary must keep to go on without explaining anything again */
     compactCommand: '/compact Garde ce qu’il faut pour continuer sans rien réexpliquer: où on en est (branche, fichiers non commités), chaque décision et pourquoi, ce que j’ai demandé ou refusé avec mes mots, ce qui reste à faire, les fichiers clés et les pièges déjà rencontrés.',
@@ -806,6 +806,8 @@ export const session = {
     newIn: (project: string) => `Nouvelle session dans ${project}`,
     automata: 'Automates',
     options: 'Options de la liste',
+    shown: 'Afficher',
+    shows: { tags: 'Les tags', pulls: 'Les pull requests', time: 'Depuis quand' },
     sortBy: 'Trier par',
     sorts: { state: 'État', tag: 'Tag', name: 'Nom', created: 'Date de création' },
     sectionUp: 'Monter',
@@ -814,6 +816,7 @@ export const session = {
     answer: 'Répondre',
     readAndAnswer: 'Lire et répondre',
     wantsToRun: 'Veut lancer',
+    wantsToRunThis: 'Veut lancer cette commande',
     wantsToEdit: 'Veut modifier',
     wantsKeys: (names: readonly string[]) => (names.length > 1 ? `Demande ${names.length} clés: ${names.join(', ')}` : `Demande la clé ${names[0]}`),
     emptySection: 'Vide',

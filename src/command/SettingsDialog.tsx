@@ -21,7 +21,7 @@ import { t } from '../i18n/index.ts';
 import { formatDollars, homeRelative } from '../lib/format.ts';
 import { modeLabel, models } from '../state/labels.ts';
 import { outdatedSessions, selectOutdatedCount, SETTINGS_SECTIONS, useSessions, type SettingsSection } from '../state/sessions.ts';
-import { rowShown, sectionsShown, settingEntries, type SettingRow } from '../state/settings-index.ts';
+import { isOfClaudeCode, rowShown, sectionsShown, settingEntries, type SettingRow } from '../state/settings-index.ts';
 import { changedSettings, isDevice, isLimited } from '../state/scope.ts';
 import {
   ChevronRightIcon, LayersIcon, AutomatonIcon, BranchIcon, DownloadIcon, ChartIcon, CloseIcon, FolderIcon, FolderOpenIcon, GlobeIcon, InfoIcon, ItsMeIcon, KeyIcon, KeyboardIcon, LogsIcon, NotesIcon, SearchIcon,
@@ -253,7 +253,8 @@ function SettingsEditor() {
   const onDevice = isDevice(scope);
   const limited = isLimited(scope);
   const appUpdate = useSessions((s) => s.appUpdate);
-  const sections = useMemo(() => sectionsShown(scope, SETTINGS_SECTIONS), [scope]);
+  const claudeFound = useSessions((s) => s.claude?.found !== false);
+  const sections = useMemo(() => sectionsShown(scope, SETTINGS_SECTIONS).filter((section) => claudeFound || section !== 'claude'), [scope, claudeFound]);
   const store = useSessions.getState;
   const [query, setQuery] = useState('');
   const [adding, setAdding] = useState(false);
@@ -357,7 +358,7 @@ function SettingsEditor() {
 
   const goTo = (next: SettingsSection) => { setQuery(''); store().openSettings(true, next); };
 
-  const matches = useMemo(() => (query.trim() ? settingEntries(scope).filter((entry) => matchesAll(`${entry.label} ${entry.sectionLabel} ${entry.words}`, query)) : null), [query, scope]);
+  const matches = useMemo(() => (query.trim() ? settingEntries(scope).filter((entry) => (claudeFound || !isOfClaudeCode(entry.row as SettingRow)) && matchesAll(`${entry.label} ${entry.sectionLabel} ${entry.words}`, query)) : null), [query, scope, claudeFound]);
 
   const setClaude = <K extends keyof ClaudeSettings>(key: K, value: ClaudeSettings[K]) => change({ claude: withSetting(draft.claude, key, value, claudeDefaults[key]) });
   /** Under a Claude Code row that Snowkite sets: Claude Code's own value, and the way back to it. */
@@ -367,7 +368,7 @@ function SettingsEditor() {
   const onOff = (value: boolean | undefined) => (value === false ? words.off : words.on);
 
   const row = (id: SettingRow): ReactNode => {
-    if (!rowShown(scope, id)) return null;
+    if (!rowShown(scope, id) || (!claudeFound && isOfClaudeCode(id))) return null;
     const rows = words.rows, freed = Math.round((preferences.cachesFreed ?? 0) / 1e9);
     const flash = flashRow === id;
     const hidden = !matches && !flash && ((CACHE_ROWS.has(id) && !draft.cacheTimer) || (WORKFLOW_ROWS.has(id) && !(draft.claude.enableWorkflows ?? claudeDefaults.enableWorkflows ?? true)) || (id === 'lidAwake' && !draft.keepAwake));

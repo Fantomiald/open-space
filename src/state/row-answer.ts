@@ -1,5 +1,5 @@
 import type { PermissionPrompt, Question, SessionInfo } from '../../shared/protocol.ts';
-import { permissionTitle } from './labels.ts';
+import { requestTitle } from './labels.ts';
 import type { SeenSequences } from './queue.ts';
 import { allowedHere, answeredHere } from './recap.ts';
 import { sessionLine, type SessionLine } from './session-line.ts';
@@ -24,8 +24,11 @@ export function rowAnswer(prompt: PermissionPrompt): RowAnswer | null {
   return allowedHere(prompt) && !prompt.cause && prompt.detail.length <= MAX_COMMAND ? { kind: 'permission', command: prompt.detail } : { kind: 'open', reads: true };
 }
 
+/** What the line shows is all there is to read before answering under it. */
+export const answersWhole = (prompt: PermissionPrompt) => ['choices', 'permission'].includes(rowAnswer(prompt)?.kind ?? '');
+
 export function lineAbove(session: SessionInfo, seen: SeenSequences): SessionLine {
   const prompt = session.permissions[0];
-  if (prompt && rowAnswer(prompt)?.kind === 'permission') return { tone: 'asks', text: prompt.reason || permissionTitle(prompt.tool) };
+  if (prompt && rowAnswer(prompt)?.kind === 'permission') return { tone: 'asks', text: prompt.reason || requestTitle(prompt.tool) };
   return sessionLine(session, seen);
 }

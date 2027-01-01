@@ -152,7 +152,7 @@ impl Page<'_, '_> {
     /// The face, the title and the machine of a session, which a message it holds is shown under too.
     fn session(&self, at: usize, session: &Session, active: bool) -> (Option<El>, Vec<El>) {
         let (theme, store) = (&self.app.look.theme, &self.app.state.store);
-        let pin = session_pin(&format!("palette-pin-{at}"), session, store.seen(), session.resting, None, true, theme);
+        let pin = session_pin(&format!("palette-pin-{at}"), session, store.seen(), session.resting, None, theme);
         let title = session_title(&format!("palette-title-{at}"), session, NAME, theme.colors.text, active, self.cx).help(display_name(&session.name, session.title.as_deref()));
         let machine = machine_badge(&format!("palette-machine-{at}"), session, store, true, theme, |machine| self.last_there(machine));
         (Some(pin), [Some(title), machine].into_iter().flatten().collect())

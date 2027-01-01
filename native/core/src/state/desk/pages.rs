@@ -576,7 +576,10 @@ impl Click<'_> {
         }
         let preferences = self.store.preferences();
         let extras = SessionExtras {
-            model: preferences.and_then(|preferences| preferences.model.clone()).filter(|model| !model.is_empty()),
+            model: preferences
+                .filter(|preferences| preferences.default_provider.as_deref().is_none_or(|agent| agent == "claude"))
+                .and_then(|preferences| preferences.model.clone())
+                .filter(|model| !model.is_empty()),
             permission_mode: preferences.and_then(|preferences| preferences.permission_mode.clone()),
             ..SessionExtras::default()
         };

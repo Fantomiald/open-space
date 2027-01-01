@@ -79,6 +79,21 @@ pub fn pull_request_mark(key: &str, pull_requests: &[PullRequestLink], numbered:
     )
 }
 
+/// The same in a row of the list: one icon, in the colour of the checks while it is open. Its number is in its tooltip.
+pub fn pull_request_brief(key: &str, pull_requests: &[PullRequestLink], theme: &Theme) -> Option<El> {
+    let c = &theme.colors;
+    let latest = pull_requests.last()?;
+    let said = label(pull_requests);
+    let icon = state_icon(&format!("{key}-state"), latest, sizes::ICON_SM, theme);
+    let icon = match (&latest.state, &latest.checks) {
+        (PullRequestState::Open, ChecksState::Pending) => icon.color(c.permission),
+        (PullRequestState::Open, ChecksState::Failure) => icon.color(c.error),
+        (PullRequestState::Open, ChecksState::None | ChecksState::Other(_)) => icon.color(c.text_muted),
+        _ => icon,
+    };
+    Some(row().key(key.to_owned()).shrink_by(0.0).items_center().role("img").label(said.clone()).help(said).child(icon))
+}
+
 /// The pill in a session's head. Its menu opens links and stops watching or unlinks each pull request.
 #[allow(clippy::too_many_arguments)]
 pub fn pull_request_pill<S: 'static>(

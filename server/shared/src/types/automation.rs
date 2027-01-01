@@ -80,6 +80,9 @@ pub struct TeamLead {
     pub upright_spot: Option<TeamSpot>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub restrict: Option<TriggerRestrict>,
+    /// the agent it works on, or "claude"; absent: the user's default agent
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<Provider>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -429,6 +432,13 @@ pub struct TriggerRestrict {
     /// Claude Code built-in tools they start without, by exact name; left out when there is none
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tools: Vec<String>,
+}
+
+impl TriggerRestrict {
+    /// Whether it keeps its runs from acting, which only Claude Code honours.
+    pub fn limits_tools(&self) -> bool {
+        !self.tools.is_empty() || !self.mcp_servers.is_empty()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

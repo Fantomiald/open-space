@@ -312,12 +312,12 @@ mod tests {
         let reads = |rt: &Runtime<Snowkite>, words: &str| rt.accessibility_json().to_string().contains(words);
         let mut rt = used(&["Nightly", "Checks"], &["/work/shop"]);
         let said = &t().settings.keys;
-        assert!(reads(&rt, "shop, automaton Nightly, automaton Checks"));
+        assert!(reads(&rt, "shop, automation Nightly, automation Checks"));
         click(&mut rt, "key-k1-remove");
         assert!(reads(&rt, &(said.remove_linked)(2.0)));
 
         let mut rt = used(&["A", "B", "C", "D"], &[]);
-        assert!(reads(&rt, &(said.automata)(4.0)) && !reads(&rt, "automaton A"));
+        assert!(reads(&rt, &(said.automata)(4.0)) && !reads(&rt, "automation A"));
         click(&mut rt, "key-k1-remove");
         assert!(reads(&rt, &(said.remove_linked)(4.0)));
 

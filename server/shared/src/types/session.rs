@@ -1019,7 +1019,7 @@ pub struct ModelChoice {
 }
 
 words! { enum Trust { Folder = "folder", Restricted = "restricted" } }
-words! { enum Background { Pipeline = "pipeline" } }
+words! { enum Background { Pipeline = "pipeline", Automation = "automation", Dashboard = "dashboard" } }
 
 /// On a branch of its own, from `base`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

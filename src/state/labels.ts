@@ -108,6 +108,9 @@ export function permissionTitle(tool: string): string {
   }
 }
 
+/** What a request wants, said above it: a command is not called by the name of its tool. */
+export const requestTitle = (tool: string): string => (tool === 'Bash' ? t.session.list.wantsToRunThis : permissionTitle(tool));
+
 /** What the user has to do for a session, as a to-do line ("Répondre à Lina", "Autoriser Bash pour Iris"). */
 export function todoLabel(session: SessionInfo, kind: AttentionKind): string {
   switch (kind) {

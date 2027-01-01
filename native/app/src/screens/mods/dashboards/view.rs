@@ -5,31 +5,27 @@ use rune_kit::headless;
 use snowkite_core::help::format;
 use snowkite_core::protocol::Mod;
 use snowkite_core::rules::dashboard_grid::TileBox;
-use snowkite_core::rules::js;
 use snowkite_core::rules::mods::installed_from;
 use snowkite_core::state::desk::AddonsPage;
 use snowkite_core::state::list::labels::Words;
 use snowkite_core::words::{language, t};
 
 use super::{
-    Asked, HEAD, MAX_DASHBOARD_NAME, MAX_DASHBOARDS, MAX_REQUEST, Scene, TILE, add, all, choose, create, current, describe, edits, find, hold, known, named, nudge, remove, rename,
-    scene, scrolled, take_off, windows,
+    Asked, HEAD, MAX_DASHBOARD_NAME, MAX_DASHBOARDS, Scene, TILE, add, all, choose, create, current, edits, escapes, find, hold, home, known, leave, move_before, named, nudge,
+    place_before, remove, rename, scene, scrolled, take_off, windows,
 };
 use crate::icons::fibre::fibre;
-use crate::icons::tools::{Tile as LogoTile, mod_logo, mod_mark};
-use crate::kit::frames;
-use crate::kit::over::over;
-use crate::kit::{Button, Create, Dialog, Field, Popover, Tone, digits, dot, icon_button, ring};
-use crate::screens::decoration::ground::empty_in_halo;
+use crate::icons::tools::{mod_mark, origin_of};
+use crate::kit::{Button, Dialog, Field, Tone, digits, dot, icon_button, ring};
+use crate::kit::{frames, sheet};
 use crate::screens::menus::{Item, MenuItems, context_menu, menu_under};
 use crate::screens::mods::files;
 use crate::screens::rail::pin_item;
 use crate::screens::shared::marks::{can, is_limited};
+use crate::screens::shared::place;
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
-/// Under this width of the window the buttons of the head keep their icon alone.
-const SMALL: f32 = 768.0;
 /// A tile carried this close to the top or the bottom scrolls the dashboard, at most this many points a second.
 const SCROLL_EDGE: f32 = 64.0;
 const SCROLL_SPEED: f32 = 1080.0;
@@ -41,83 +37,72 @@ fn running(theme: &Theme, radius: f32) -> El {
 }
 
 pub(super) fn page(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
-    let theme = &app.look.theme;
-    let mut layer = vec![];
-    let ui = app.state.desk.ui();
-    let set = ui.mod_settings.as_deref().and_then(|id| find(app, id));
-    let page = frames::page(app, "dashboards").role("region").label(t().mods.dashboards.label);
-    let Some(of) = set else { return over(page.child(head(app, cx, &mut layer)).child(grid(app, cx)), layer) };
-    // beside the dashboard, or in its place without the room
-    let settings = windows::settings(app, &of.id, cx);
-    if cx.window_size().0 < SMALL {
-        return over(page.child(el().key("dash-settings").w_full().h_full().child(settings)), layer);
+    if current(app).is_none() {
+        return home::page(app, cx);
     }
-    let shown = col().grow(1.0).min_w(0.0).h_full().min_h(0.0).child(head(app, cx, &mut layer)).child(grid(app, cx));
-    let settings = frames::beside(settings, frames::BESIDE_WIDE, theme).key("dash-settings");
-    over(page.child(row().w_full().h_full().min_h(0.0).child(shown).child(settings)), layer)
+    let ui = app.state.desk.ui();
+    let set = ui.mod_settings.as_deref().and_then(|id| find(app, id)).map(|of| of.id.clone());
+    let shown = col().w_full().h_full().min_h(0.0).child(head(app)).child(grid(app, set.is_some(), cx)).children(ask(app));
+    let page = frames::page(app, "dashboards").key("dashboards").role("region").label(t().mods.dashboards.label).child(shown);
+    let panel = set.map(|id| el().w_full().h_full().on_key_preview(escapes).child(windows::settings(app, &id, cx)));
+    place::slide(page, "dashboards", place::PANEL, panel, |app, tx| app.act(tx, |desk| desk.open_mod_settings(None)), &app.look.theme, cx)
+}
+
+/// The field that changes the dashboard shown while it is edited: a bar of its own under the tiles, never over one, as
+/// the page of a mod is drawn by the system over what the window paints.
+fn ask(app: &Snowkite) -> Option<El> {
+    let shown = current(app).filter(|_| app.dashboards.arranging && edits(app) && can(&app.state.store, "create", None))?;
+    let field = col().w_full().max_w(640.0).child(home::field(app, Some(&shown.id)));
+    let bar = row().w_full().px(12.0).py(10.0).justify_center().child(field);
+    Some(col().key("dash-ask").w_full().shrink_by(0.0).child(frames::line(&app.look.theme)).child(bar))
 }
 
 // ---- the head
 
-fn head(app: &Snowkite, cx: &mut Cx<Snowkite>, layer: &mut Vec<El>) -> El {
+fn head(app: &Snowkite) -> El {
     let (theme, words, me) = (&app.look.theme, &t().mods.dashboards, &app.dashboards);
-    let small = cx.window_size().0 < SMALL;
-    let shown = current(app);
-    let several = all(app).len() > 1;
-    let can_create = edits(app) && all(app).len() < MAX_DASHBOARDS;
-    let naming = me.naming.is_some() && shown.is_some();
-
-    let mut head = frames::page_head("dash-head", theme).gap(sizes::SPACE_1);
-    head = if naming {
+    let Some(shown) = current(app) else { return el() };
+    let back = icon_button("dash-back", words.back, icons::back()).on_press(leave).build(theme);
+    let mut head = frames::page_head("dash-head", theme).pl(10.0).gap(sizes::SPACE_1).child(back);
+    head = if me.naming.is_some() {
         head.child(name_field(app))
-    } else if several {
+    } else if all(app).len() > 1 {
         head.child(tabs(app))
     } else {
-        let id = shown.map(|shown| shown.id.clone());
-        let name = shown.map_or(words.heading, |shown| if shown.name.is_empty() { words.first_name } else { &shown.name });
-        let title = frames::page_title(name, theme).key("dash-title").cursor(Cursor::Default).on_double_press(move |app: &mut Snowkite, tx: &mut Tx| {
-            if let Some(id) = &id {
-                rename(app, id, tx);
-            }
-        });
-        head.child(row().min_w(0.0).shrink().child(title))
+        let id = shown.id.clone();
+        let name = if shown.name.is_empty() { words.first_name } else { &shown.name };
+        let title = frames::page_title(name, theme).key("dash-title").cursor(Cursor::Default);
+        head.child(row().min_w(0.0).shrink().child(title.on_double_press(move |app: &mut Snowkite, tx: &mut Tx| rename(app, &id, tx))))
     };
-    if can_create && !naming && !small {
-        head = head.child(icon_button("dash-create", words.create, icons::plus()).on_press(create).build(theme));
+    if me.arranging && me.naming.is_none() {
+        let id = shown.id.clone();
+        head = head.child(icon_button("dash-name-it", words.rename, icons::pencil()).on_press(move |app: &mut Snowkite, tx: &mut Tx| rename(app, &id, tx)).build(theme));
     }
-    head = head.child(el().grow(1.0).min_w(8.0)).children(new_mod(app, small, layer));
-    if edits(app) && !known(app).is_empty() {
-        head = head.child(add_mod(app, "dash-add", false, small));
+    head = head.child(el().grow(1.0).min_w(8.0));
+    if me.arranging {
+        let id = shown.id.clone();
+        let away = icon_button("dash-delete", words.remove, icons::remove());
+        head = head.child(away.on_press(move |app: &mut Snowkite, _: &mut Tx| app.dashboards.asked = Some(Asked::Remove(id.clone()))).build(theme));
     }
-    if edits(app) && (can_create || shown.is_some()) {
-        let more = icon_button("dash-more-trigger", words.more, icons::more()).build(theme);
-        head = head.child(menu_under("dash-more", more, |app| manage(app, None)));
+    let (name, icon) = if me.full { (words.leave_full_screen, icons::minimize()) } else { (words.full_screen, icons::maximize()) };
+    head = head.child(icon_button("dash-full", name, icon).on_press(|app: &mut Snowkite, _: &mut Tx| app.dashboards.full = !app.dashboards.full).build(theme));
+    if edits(app) {
+        let (name, tone) = if me.arranging { (words.done, Tone::Primary) } else { (words.edit, Tone::Secondary) };
+        let turn = |app: &mut Snowkite, _: &mut Tx| (app.dashboards.arranging, app.dashboards.naming) = (!app.dashboards.arranging, None);
+        head = head.child(el().pl(4.0).shrink_by(0.0).child(Button::new("dash-edit", name).tone(tone).on_press(turn).build(theme)));
     }
     head
 }
 
-/// What is done with a dashboard: from the head with the one shown, from a tab with its own (`of`).
-fn manage(app: &Snowkite, of: Option<&str>) -> MenuItems {
+/// What is done with the dashboard of a tab.
+fn manage(app: &Snowkite, of: &str) -> MenuItems {
     let words = &t().mods.dashboards;
-    let mut menu = MenuItems::new(if of.is_some() { words.label } else { words.more });
-    let make = (all(app).len() < MAX_DASHBOARDS).then(|| Item::new(words.create).key("dash-make").icon(icons::plus()).on_select(create));
-    let target = of.map(str::to_owned).or_else(|| current(app).map(|shown| shown.id.clone()));
-    let Some(id) = target else { return make.into_iter().fold(menu, MenuItems::item) };
-    let (renamed, removed) = (id.clone(), id);
+    let (renamed, removed) = (of.to_owned(), of.to_owned());
     let name = Item::new(words.rename).key("dash-rename").icon(icons::pencil()).on_select(move |app: &mut Snowkite, tx: &mut Tx| rename(app, &renamed, tx));
-    let away = Item::new(words.remove).key("dash-remove").icon(icons::remove()).danger(true).on_select(move |app: &mut Snowkite, tx: &mut Tx| {
-        choose(app, &removed, tx);
-        app.dashboards.asked = Some(Asked::Remove(removed.clone()));
-    });
-    if of.is_some() {
-        menu = menu.item(name);
-        menu = make.into_iter().fold(menu, MenuItems::item);
-    } else {
-        menu = make.into_iter().fold(menu, MenuItems::item).item(name);
-        let list = Item::new(words.all_mods).key("dash-mods").icon(icons::mods()).apart(true);
-        menu = menu.item(list.on_select(|app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.open_addons(Some(AddonsPage::Mods)))));
-    }
-    menu.item(away)
+    let away = Item::new(words.remove).key("dash-remove").icon(icons::remove()).danger(true);
+    let away = away.on_select(move |app: &mut Snowkite, _: &mut Tx| app.dashboards.asked = Some(Asked::Remove(removed.clone())));
+    let make = (all(app).len() < MAX_DASHBOARDS).then(|| Item::new(words.create).key("dash-make").icon(icons::plus()).on_select(create));
+    make.into_iter().fold(MenuItems::new(words.label).item(name), MenuItems::item).item(away)
 }
 
 /// One tab a dashboard. Not the kit's: a tab has a dot, a menu and a double click of its own.
@@ -145,7 +130,7 @@ fn tabs(app: &Snowkite) -> El {
         let key = format!("dash-tab-{}", each.id);
         let body = if edits(app) {
             let (id, of) = (each.id.clone(), each.id.clone());
-            context_menu(key, body.on_double_press(move |app: &mut Snowkite, tx: &mut Tx| rename(app, &id, tx)), move |app| manage(app, Some(&of)))
+            context_menu(key, body.on_double_press(move |app: &mut Snowkite, tx: &mut Tx| rename(app, &id, tx)), move |app| manage(app, &of))
         } else {
             body.key(key)
         };
@@ -170,51 +155,11 @@ fn name_field(app: &Snowkite) -> El {
     col().w(256.0).shrink().child(field.build(&app.look.theme))
 }
 
-fn open_field(app: &mut Snowkite, tx: &mut Tx) {
-    app.dashboards.describing = true;
-    tx.focus_when_shown("dash-describe", false);
-}
-
-/// The button that asks for a new mod, and its field.
-fn new_mod(app: &Snowkite, small: bool, layer: &mut Vec<El>) -> Option<El> {
-    if !can(&app.state.store, "createMod", None) {
-        return None;
-    }
-    let (theme, words, me) = (&app.look.theme, &t().mods, &app.dashboards);
-    let c = &theme.colors;
-    let building = app.state.mods().iter().any(|of| of.draft);
-    let turning = || icons::sized(icons::starting(), sizes::ICON_SM);
-    let mut body = if small {
-        let body = row().h(sizes::HEIGHT).items_center().gap(6.0).radius(sizes::RADIUS_MD).cursor(Cursor::Pointer);
-        let icon = if building { turning() } else { icons::sized(icons::plus(), sizes::ICON_MD) };
-        body.w(sizes::HEIGHT).justify_center().fill(c.accent).child(icon.color(c.accent_text)).help(words.dashboards.new_mod)
-    } else {
-        Create::new("dash-new", words.dashboards.new_mod).on(me.describing).icon(building.then(|| turning().color(c.text_secondary))).body(theme)
-    };
-    if building {
-        body = body.help((words.building)(None)).child(running(theme, sizes::RADIUS_MD));
-    }
-    let toggle = |app: &mut Snowkite, tx: &mut Tx| if app.dashboards.describing { app.dashboards.describing = false } else { open_field(app, tx) };
-    let button = headless::Button::new(ring(body, theme).key("dash-new")).label(words.dashboards.new_mod).on_press(toggle).build();
-    let content = || {
-        let mut field = Field::new("dash-describe", words.new_heading, &me.request).placeholder(words.dashboards.describe).icon(icons::sparkles());
-        field = field.on_edit(|app: &mut Snowkite| &mut app.dashboards.request).on_submit(describe);
-        field = field.on_change(|app: &mut Snowkite, _| windows::cut(&mut app.dashboards.request, MAX_REQUEST));
-        if !js::trim(&me.request.text).is_empty() {
-            field = field.after(icon_button("dash-describe-send", words.create, icons::send_up()).tone(Tone::Primary).small().on_press(describe).build(theme));
-        }
-        let note = text(words.dashboards.new_mod_note).font(sizes::SMALL.lh(sizes::TEXT_XS * 1.4)).color(c.text_muted).wrap();
-        col().w(400.0).max_w_full().gap(10.0).child(field.build(theme)).child(row().w_full().px(sizes::SPACE_3).pb(2.0).child(note))
-    };
-    let pop = Popover::new("dash-pop", words.new_heading, button, me.describing).padding(sizes::SPACE_2).content(content);
-    Some(pop.on_close(|app: &mut Snowkite, _: &mut Tx| app.dashboards.describing = false).build(theme, layer))
-}
-
-/// The button that puts a mod on the dashboard: the mods not on it yet; `makes`, the way to ask for one too.
-fn add_mod(app: &Snowkite, key: &str, makes: bool, small: bool) -> El {
+/// The button that puts a mod on the dashboard: those not on it yet, then those to install.
+fn add_mod(app: &Snowkite, key: &str) -> El {
     let name = t().mods.dashboards.add;
     let trigger = format!("{key}-trigger");
-    let button = if small { icon_button(trigger, name, icons::mods()).tone(Tone::Secondary) } else { Button::new(trigger, name).icon(icons::mods()) };
+    let button = Button::new(trigger, name).icon(icons::plus());
     menu_under(key, button.build(&app.look.theme), move |app| {
         let words = &t().mods.dashboards;
         let placed = known(app);
@@ -243,16 +188,16 @@ fn add_mod(app: &Snowkite, key: &str, makes: bool, small: bool) -> El {
             let install = if description.is_empty() { install } else { install.help(description) };
             menu = menu.item(install.on_select(move |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.install_mod(&id, true))));
         }
-        if makes && can(&app.state.store, "createMod", None) {
-            menu = menu.item(Item::new(words.new_mod).key("dash-add-new").icon(icons::sparkles()).apart(true).on_select(open_field));
-        }
+        let list = Item::new(words.all_mods).key("dash-mods").icon(icons::mods()).apart(true);
+        menu = menu.item(list.on_select(|app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.open_addons(Some(AddonsPage::Mods)))));
         menu
     })
 }
 
 // ---- the grid
 
-fn grid(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
+/// `covered`: the panel is over it, which a page that is a window of its own would hide.
+fn grid(app: &Snowkite, covered: bool, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let scene = scene(app);
     let mut grid = el().key("dash-grid").w_full().on_layout_tx(|app: &mut Snowkite, [_, _, width, _], tx| {
@@ -260,7 +205,7 @@ fn grid(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         tx.instant();
     });
     if scene.tiles.is_empty() {
-        return col().key("dash-none").w_full().grow(1.0).min_h(0.0).center().child(empty(app, cx));
+        return empty(app, cx);
     }
     if app.dashboards.width > 0.0 {
         grid = grid.h(scene.height as f32);
@@ -268,38 +213,40 @@ fn grid(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
             let spot = placed(at).key("dash-spot").a11y_hidden().radius(sizes::RADIUS_LG).fill(theme.colors.accent_soft);
             grid = grid.child(spot.border(1.0, theme.colors.accent).border_dash(3.0, 3.0).frame_motion(sizes::ease(0.12)).inert());
         }
-        let tiles: Vec<El> = scene.tiles.iter().filter_map(|(id, at)| Some(tile(app, &scene, find(app, id)?, at, cx))).collect();
+        let tiles: Vec<El> = scene.tiles.iter().filter_map(|(id, at)| Some(tile(app, &scene, find(app, id)?, at, covered && !on_mac(), cx))).collect();
         grid = grid.children(tiles);
     }
+    let add = (app.dashboards.arranging && edits(app)).then(|| {
+        let place = row().w_full().h(80.0).mt(12.0).center().radius(sizes::RADIUS_LG).border(1.0, theme.colors.tint_4).border_dash(4.0, 4.0);
+        place.child(add_mod(app, "dash-add"))
+    });
     let edges = DragAutoScroll::new(SCROLL_EDGE, SCROLL_SPEED).on_pointer_drag(app.dashboards.held.as_ref().is_some_and(|held| held.started));
     let key = format!("dash-scroll-{}", current(app).map_or("none", |shown| shown.id.as_str()));
     // each dashboard starts at its top
     let area = col().key(key).w_full().h_full().py(12.0).scroll(ScrollSpec::default()).scroll_drag_auto_scroll(edges);
-    let area = area.on_scroll_offset_state(|app: &mut Snowkite, at: ScrollPos, tx: &mut Tx| scrolled(app, at, tx)).child(grid);
+    let area = area.on_scroll_offset_state(|app: &mut Snowkite, at: ScrollPos, tx: &mut Tx| scrolled(app, at, tx)).child(grid).children(add);
     el().key("dash-scroll").w_full().grow(1.0).min_h(0.0).px(12.0).child(area)
 }
 
 /// What a mod wears, in the place of an icon.
 fn worn(of: &Mod, size: f32, ink: Color) -> El {
-    mod_mark(of.catalog.as_ref().map(|origin| origin.id.as_str()), of.icon.as_str(), of.logo.as_deref(), size, ink)
+    mod_mark(origin_of(of), of.icon.as_str(), of.logo.as_deref(), size, ink)
 }
 
 fn placed(at: &TileBox) -> El {
     el().absolute(at.left as f32, at.top as f32).size(at.width as f32, at.height as f32)
 }
 
+/// Nothing on it yet: what it may take, ready to be put there.
 fn empty(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
-    let words = &t().mods;
-    let some = !app.state.mods().is_empty();
-    let said = match (is_limited(&app.state.store), some) {
-        (true, true) => words.dashboards.placed_from_computer,
-        (true, false) => words.from_computer,
-        (false, true) => words.dashboards.empty_text,
-        (false, false) => words.dashboards.no_mods,
-    };
-    let title = if current(app).is_some() { words.dashboards.empty } else { words.dashboards.none };
-    let none = empty_in_halo(app, "dash-empty", icons::dashboard(), title, Some(said), false, cx);
-    if edits(app) { none.child(el().pt(sizes::SPACE_2).child(add_mod(app, "dash-add-empty", true, false))) } else { none }
+    let (theme, words) = (&app.look.theme, &t().mods.dashboards);
+    let c = &theme.colors;
+    let may = edits(app);
+    let said = if is_limited(&app.state.store) { words.placed_from_computer } else { words.empty_text };
+    let head = col().w_full().gap(2.0).child(text(words.empty).font(sheet::GROUP).color(c.text).role("heading")).child(text(said).font(sizes::BODY).color(c.text_muted).wrap());
+    let room = place::room("dashboards", cx);
+    let inside = col().w_full().max_w(place::COLUMN).pt(28.0).pb(40.0).child(head).children(if may { home::first(app, room) } else { vec![] });
+    col().key("dash-none").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(col().w_full().px(24.0).items_center().child(inside))
 }
 
 /// What the menu of a tile offers.
@@ -350,7 +297,7 @@ fn corner_rest(mac: bool) -> f32 {
     if mac { 0.0 } else { 1.0 }
 }
 
-fn tile(app: &Snowkite, scene: &Scene, of: &Mod, at: &TileBox, cx: &mut Cx<Snowkite>) -> El {
+fn tile(app: &Snowkite, scene: &Scene, of: &Mod, at: &TileBox, away: bool, cx: &mut Cx<Snowkite>) -> El {
     let (theme, words) = (&app.look.theme, &t().mods);
     let c = &theme.colors;
     let id = of.id.as_str();
@@ -359,7 +306,7 @@ fn tile(app: &Snowkite, scene: &Scene, of: &Mod, at: &TileBox, cx: &mut Cx<Snowk
     let inside = match of {
         _ if of.draft => building(app, of),
         _ if files::asks(app, of) => files::choice(app, of),
-        _ => windows::page(app, TILE, id, scene.shows(app, id), cx),
+        _ => windows::page(app, TILE, id, scene.shows(app, id) && !away, cx).hidden(away),
     };
     let mut panel = col().w_full().h_full().padding(1.0).radius(sizes::RADIUS_LG).clip_rounded(sizes::RADIUS_LG);
     panel = app.look.flat_pane(panel, &format!("tile-{id}"), c.work);
@@ -379,8 +326,12 @@ fn tile(app: &Snowkite, scene: &Scene, of: &Mod, at: &TileBox, cx: &mut Cx<Snowk
         let grip = icons::sized(icons::grip(), sizes::ICON_MD).color(c.text_muted).rotate(-std::f32::consts::FRAC_PI_4);
         let held = id.to_owned();
         let corner = row().key(format!("tile-{id}-corner")).pin(None, None, Some(3.0), Some(3.0)).size(20.0, 20.0).center().radius(sizes::RADIUS_SM).fill(c.work);
-        let corner =
-            corner.group_opacity(if carried { 1.0 } else { corner_rest(on_mac()) }, 1.0).cursor(Cursor::ResizeNwse).help(words.dashboards.resize).a11y_hidden().child(grip);
+        let corner = corner
+            .group_opacity(if carried || app.dashboards.arranging { 1.0 } else { corner_rest(on_mac()) }, 1.0)
+            .cursor(Cursor::ResizeNwse)
+            .help(words.dashboards.resize)
+            .a11y_hidden()
+            .child(grip);
         tile = tile.child(corner.on_drag(move |app: &mut Snowkite, drag: &mut Drag, tx| hold(app, &held, true, drag, tx)));
     }
     if of.draft {
@@ -398,8 +349,8 @@ fn title(app: &Snowkite, of: &Mod, moves: bool, carried: bool) -> El {
     let ago = of.data_at.map(|at| format::ago(&Words, (me.now - at).max(0.0) as i64));
     let meta: Vec<String> = [fresh.then(|| words.unread.to_owned()), ago].into_iter().flatten().collect();
 
-    let badge = mod_logo(of.catalog.as_ref().map(|origin| origin.id.as_str()), of.icon.as_str(), of.logo.as_deref(), LogoTile::Small, theme);
-    let mut bar = row().w_full().h((HEAD - 1.0) as f32).px(sizes::SPACE_2).gap(sizes::SPACE_2).items_center();
+    let badge = worn(of, sizes::ICON_SM, c.text_muted);
+    let mut bar = row().w_full().h((HEAD - 1.0) as f32).pl(sizes::SPACE_3).pr(sizes::SPACE_2).gap(sizes::SPACE_2).items_center();
     bar = bar.child(badge).child(text(of.name.clone()).font(sizes::STRONG).color(c.text).truncate().shrink().min_w(0.0));
     if fresh {
         bar = bar.child(dot(c.permission).key(format!("{key}-news")).role("img").label(words.unread).help(words.unread));
@@ -408,16 +359,28 @@ fn title(app: &Snowkite, of: &Mod, moves: bool, carried: bool) -> El {
     bar = bar.child(row().grow(1.0).min_w(0.0).justify_end().child(meta));
 
     let mut controls = row().items_center();
-    if !of.draft {
-        let named = app.state.teams.automations().triggers.iter().find(|each| Some(&each.id) == of.refresh_trigger.as_ref());
-        let help = named.map_or_else(|| (words.reload_title)(of.refresh as f64), |trigger| (words.rerun_title)(&trigger.input.name));
-        let again = id.to_owned();
-        let reload = icon_button(format!("{key}-reload"), words.reload, icons::refresh()).help(help).busy(windows::shown(app, TILE, id, None).refreshing);
-        controls = controls.child(reload.on_press(move |app: &mut Snowkite, tx: &mut Tx| windows::refresh(app, TILE, &again, tx)).build(theme));
+    if me.arranging && moves {
+        if place_before(app, id).is_some() {
+            let moved = id.to_owned();
+            let before = icon_button(format!("{key}-before"), (words.dashboards.move_before)(&of.name), icons::back());
+            controls = controls.child(before.on_press(move |app: &mut Snowkite, tx: &mut Tx| move_before(app, &moved, tx)).build(theme));
+        }
+        let off = id.to_owned();
+        let away = icon_button(format!("{key}-off"), (words.dashboards.take_off_named)(&of.name), icons::close()).help(words.dashboards.take_off);
+        controls = controls.child(away.on_press(move |app: &mut Snowkite, tx: &mut Tx| take_off(app, &off, tx)).build(theme));
+    } else {
+        if !of.draft {
+            let named = app.state.teams.automations().triggers.iter().find(|each| Some(&each.id) == of.refresh_trigger.as_ref());
+            let help = named.map_or_else(|| (words.reload_title)(of.refresh as f64), |trigger| (words.rerun_title)(&trigger.input.name));
+            let again = id.to_owned();
+            let reload = icon_button(format!("{key}-reload"), words.reload, icons::refresh()).help(help).busy(windows::shown(app, TILE, id, None).refreshing);
+            controls = controls.child(reload.on_press(move |app: &mut Snowkite, tx: &mut Tx| windows::refresh(app, TILE, &again, tx)).build(theme));
+        }
+        let more = icon_button(format!("{key}-more-trigger"), (words.dashboards.mod_actions)(&of.name), icons::more()).build(theme);
+        let listed = id.to_owned();
+        controls = controls.child(menu_under(format!("{key}-more"), more, move |app| items(app, &listed)));
     }
-    let more = icon_button(format!("{key}-more-trigger"), (words.dashboards.mod_actions)(&of.name), icons::more()).build(theme);
-    let listed = id.to_owned();
-    bar = bar.child(controls.child(menu_under(format!("{key}-more"), more, move |app| items(app, &listed))));
+    bar = bar.child(controls);
 
     if moves {
         let (held, moved) = (id.to_owned(), id.to_owned());
@@ -436,7 +399,7 @@ fn building(app: &Snowkite, of: &Mod) -> El {
     let (theme, words) = (&app.look.theme, &t().mods);
     let c = &theme.colors;
     let writer = app.state.sessions().iter().find(|session| session.machine.is_none() && session.cwd == of.folder);
-    let title = (words.building)(writer.map(|session| if session.hidden { "Claude" } else { session.name.as_str() }));
+    let title = (words.building)(writer.filter(|session| !session.hidden).map(|session| session.name.as_str()));
     let mut body = col().w_full().px(sizes::SPACE_3).pt(sizes::SPACE_2).pb(sizes::SPACE_3).gap(sizes::SPACE_2).busy(true);
     body = body.child(text(title).font(sizes::STRONG).color(c.text).wrap()).child(text(words.building_text).font(sizes::BODY).color(c.text_muted).wrap());
     if let Some(session) = writer {

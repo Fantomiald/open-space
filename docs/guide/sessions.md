@@ -69,13 +69,13 @@ It waits for your message instead, in error in the list, if it was cut more than
 
 When the `OFFICE_MAX_LIVE` variable is set, it wins: the page shows its number and cannot change it.
 
-**2 places are kept for the sessions you open.** Automaton runs and pipeline agents start only while 2 places would stay free after them, so at `12` they share 10. Your own sessions may take every place.
+**2 places are kept for the sessions you open.** Automation runs and pipeline agents start only while 2 places would stay free after them, so at `12` they share 10. Your own sessions may take every place.
 
 Count about 500 MB of memory for a live session with its helper processes, and several times that while it builds. The page warns when the number you chose would take more than half of this computer's memory.
 
 When a new session needs a process and the limit is reached, Snowkite releases the live session that has been waiting the longest. It never releases a session that is working, asking you something, or keeping its process (see below). If none can be released, the new session does not start: "Too many sessions at work (12 at most): none is waiting, to make room. Stop one."
 
-An automaton's run or a pipeline agent, which nobody is there to start again, waits its turn instead: the Automata panel shows the run "waiting for a place (10/10)", the pipeline's room says which agent waits, and **Settings > Sessions** names everyone waiting. A sleeping run or agent that gets a message from its pipeline, or news of a pull request, waits the same way before it wakes: the message is kept and sent then. It starts as soon as a place frees up (a session that ends its turn and can be released, a session put to rest, a run that ends), oldest first. After `OFFICE_SEAT_WAIT_MINUTES` (default `120`), it fails and a notification gives the reason.
+An automation's run or a pipeline agent, which nobody is there to start again, waits its turn instead: the Automations panel shows the run "waiting for a place (10/10)", the pipeline's room says which agent waits, and **Settings > Sessions** names everyone waiting. A sleeping run or agent that gets a message from its pipeline, or news of a pull request, waits the same way before it wakes: the message is kept and sent then. It starts as soon as a place frees up (a session that ends its turn and can be released, a session put to rest, a run that ends), oldest first. After `OFFICE_SEAT_WAIT_MINUTES` (default `120`), it fails and a notification gives the reason.
 
 A released session keeps its place and its conversation. Its next message starts a new process.
 

@@ -13,8 +13,9 @@ use snowkite_core::state::teams::board::{RunTone, needs_check, tone_of};
 use snowkite_core::state::teams::triggers::{RunAction, RunStatus, run_action};
 use snowkite_core::words::t;
 
-use super::{Board, Line, cancel, follow, list, pick, relist};
-use crate::kit::{Button, Choice, digits, frames, icon_button, segmented};
+use super::list::filter_list;
+use super::{Board, Line, cancel, follow, pick, relist};
+use crate::kit::{Button, digits, frames, icon_button};
 use crate::theme::{Colors, sizes};
 use crate::{Snowkite, icons};
 
@@ -56,7 +57,7 @@ pub(super) fn tone_color(tone: RunTone, c: &Colors) -> Color {
     }
 }
 
-fn tone_icon(tone: RunTone) -> El {
+pub(super) fn tone_icon(tone: RunTone) -> El {
     match tone {
         RunTone::Ok => icons::ready(),
         RunTone::Capped => icons::alert(),
@@ -99,8 +100,9 @@ fn action(board: &Board, run: &TriggerRun) -> Option<El> {
     Some(button.build(board.theme))
 }
 
-/// A run; `name`: that of its automation, where there are several. `bare`: no row of the list has a button. `last`: none follows.
-pub(super) fn draw(board: &Board, run: &TriggerRun, name: Option<&str>, bare: bool, last: bool) -> El {
+/// A run; `name`: that of its automation, where there are several. `bare`: no row of the list has a button. `first`: none is
+/// over it.
+pub(super) fn draw(board: &Board, run: &TriggerRun, name: Option<&str>, bare: bool, first: bool) -> El {
     let c = &board.theme.colors;
     let words = &t().automata.triggers;
     let status = board.status(run);
@@ -121,21 +123,20 @@ pub(super) fn draw(board: &Board, run: &TriggerRun, name: Option<&str>, bare: bo
     let when = if name.is_some() { board.clock.time(at) } else { board.clock.short(at) };
 
     let label = [name, Some(said.as_str()), Some(source), line_of.as_deref(), Some(when.as_str())].into_iter().flatten().collect::<Vec<_>>().join(", ");
-    let icon = icons::sized(tone_icon(tone), sizes::ICON_SM).color(tone_color(tone, c));
-    let mut line = row().w_full().min_h(if name.is_some() { 37.0 } else { 34.0 }).gap(10.0).items_center().hover_group().child(icon);
-    line = if name.is_some() { line.pl(10.0).pr(6.0).radius(sizes::RADIUS_MD).hover_fill(c.tint_1) } else { line };
+    let icon = icons::sized(tone_icon(tone), sizes::ICON_MD).color(tone_color(tone, c));
+    let mut line = row().w_full().min_h(if name.is_some() { 40.0 } else { 44.0 }).pl(14.0).pr(if bare { 14.0 } else { 8.0 }).gap(10.0).items_center().hover_group().child(icon);
     if let Some(name) = name {
         let id = run.trigger_id.clone();
         let words = text(name.to_owned()).font(NAMES).color(c.text).truncate().a11y_hidden();
         let button = row().key(format!("run-{}-name", run.id)).max_w_full().cursor(Cursor::Pointer).focus_ring(2.0, 2.0, c.focus).child(words);
         let button = headless::Button::new(button).label(name.to_owned()).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
-            super::show_view(app, super::View::List, tx);
-            pick(app, &id, true, tx);
+            pick(app, &id, tx);
         });
-        line = line.child(row().w(150.0).min_w(0.0).child(button.build().help(name.to_owned())));
+        line = line.child(row().w(192.0).shrink().min_w(0.0).child(button.build().help(name.to_owned())));
     }
     let more = text(more).font(sizes::SMALL).color(c.text_muted).truncate().shrink();
-    let mut told = row().grow(1.0).min_w(0.0).gap(4.0).items_center().child(text(said).font(sizes::SMALL).color(c.text).nowrap()).child(more);
+    let mut told =
+        row().grow(1.0).min_w(0.0).gap(4.0).items_center().child(text(said).font(if name.is_some() { sizes::SMALL } else { sizes::BODY }).color(c.text).nowrap()).child(more);
     if let Some(why) = error.or((status == RunStatus::Seat).then_some(words.seat_why)) {
         told = told.help(why.to_owned());
     }
@@ -144,9 +145,9 @@ pub(super) fn draw(board: &Board, run: &TriggerRun, name: Option<&str>, bare: bo
         line = line.child(row().w(if name.is_some() { 64.0 } else { sizes::HEIGHT }).justify_end().group_opacity(0.6, 1.0).children(action(board, run)));
     }
     let output = run.script.as_ref().filter(|_| board.app.automations.outputs.contains(&run.id) && board.session(run).is_none());
-    let output = output.map(|outcome| col().w_full().pt(4.0).pb(10.0).child(script_result(&run.id, outcome, board)));
+    let output = output.map(|outcome| col().w_full().px(14.0).pt(4.0).pb(12.0).child(script_result(&run.id, outcome, board)));
     let body = col().key(format!("run-{}", run.id)).w_full().role("listitem").label(label).child(line).children(output);
-    if name.is_some() || last { body } else { body.child(el().w_full().h(1.0).fill(c.tint_1)) }
+    if first { body } else { body.border_sides([1.0, 0.0, 0.0, 0.0], c.tint_2) }
 }
 
 /// How a run of a script ended and what it wrote, as plain text: a script's output is never read as Markdown.
@@ -201,12 +202,12 @@ pub(super) fn long_list(app: &Snowkite, key: &str, named: bool) -> El {
             Some(Line::Day { title, count }) => {
                 let title = text(title.clone()).font(NAMES).color(c.text_muted);
                 let count = digits(text(count.to_string()).font(sizes::CAPTION).color(c.text_faint));
-                row().w_full().px(10.0).pt(14.0).pb(6.0).gap(8.0).items_center().role("heading").child(title).child(count)
+                row().w_full().px(14.0).pt(if at == 0 { 12.0 } else { 22.0 }).pb(8.0).gap(8.0).items_center().role("heading").child(title).child(count)
             }
             Some(Line::Run { at: run, bare }) => match board.state.runs.get(*run) {
                 Some(run) => {
                     let name = board.state.triggers.iter().find(|trigger| trigger.id == run.trigger_id).map_or(run.trigger_id.as_str(), |trigger| trigger.input.name.as_str());
-                    draw(&board, run, named.then_some(name), *bare, at + 1 == app.automations.lines.len())
+                    draw(&board, run, named.then_some(name), *bare, at == 0 || matches!(app.automations.lines.get(at - 1), Some(Line::Day { .. })))
                 }
                 None => el(),
             },
@@ -216,24 +217,26 @@ pub(super) fn long_list(app: &Snowkite, key: &str, named: bool) -> El {
 }
 
 /// The runs of all the automations, by day.
+pub(super) fn filters(board: &Board, layer: &mut Vec<El>) -> El {
+    let words = &t().automata.board;
+    let wrong = board.state.runs.iter().filter(|run| needs_check(Some(tone_of(board.status(run))))).count();
+    let all = vec![("all", words.history.all, board.state.runs.len()), ("failed", words.history.failed, wrong)];
+    let choose = |app: &mut Snowkite, id: &str, tx: &mut Tx| {
+        app.automations.failed = id == "failed";
+        tx.scroll_to_instant("automations-scroll", 0.0, 0.0);
+        relist(app);
+    };
+    filter_list(words.views.history, all, if board.app.automations.failed { "failed" } else { "all" }, board, choose, layer)
+}
+
 pub(super) fn history(board: &Board) -> El {
     let words = &t().automata.board;
     let app = board.app;
-    let wrong = board.state.runs.iter().filter(|run| needs_check(Some(tone_of(board.status(run))))).count();
-    let choices = vec![
-        Choice::new("all", words.history.all).count(board.state.runs.len().to_string(), false),
-        Choice::new("failed", words.history.failed).count(wrong.to_string(), wrong > 0),
-    ];
-    let choice = segmented("auto-history", words.views.history, choices, Some(usize::from(app.automations.failed))).on_choose(|app: &mut Snowkite, at, tx: &mut Tx| {
-        app.automations.failed = at == 1;
-        tx.scroll_to_instant("auto-rows", 0.0, 0.0);
-        relist(app);
-    });
     let body = if app.automations.lines.is_empty() {
         let words = &t().common.empty.trigger_runs;
-        frames::empty(icons::clock(), words.title, Some(words.text), board.theme)
+        frames::empty(icons::clock(), words.title, Some(words.text), board.theme).py(32.0)
     } else {
         long_list(app, "auto-history-rows", true).role("list").label(words.views.history)
     };
-    list::part("auto-runs").child(list::filters(board).child(choice.build(board.theme))).child(list::scrolled("auto-rows", body.px(6.0).py(6.0)))
+    col().key("auto-runs").w_full().child(frames::block(board.theme).child(body))
 }

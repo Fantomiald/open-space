@@ -12,7 +12,7 @@ use snowkite_core::state::teams::agents::{MarkKind, mark_kind};
 use snowkite_core::words::t;
 
 use super::order::{List, movable};
-use super::pages::{Tab, leave_settings, may_hide, nav, page_items};
+use super::pages::{Tab, hidden_items, leave_settings, may_hide, nav, page_items};
 use super::{keep, mods, pick};
 use crate::screens::menus::{Beside, Item, MenuItems, context_menu_beside};
 use crate::screens::shared::marks::can;
@@ -173,7 +173,10 @@ pub(super) fn menu(app: &Snowkite) -> MenuItems {
         return menu;
     }
     if hides {
-        menu = menu.item(Item::new(t().mods.rail_pages).key("rail-pages").icon(icons::rail()).submenu(page_items(app)));
+        let away = hidden_items(app);
+        let apart = !away.is_empty();
+        menu = away.into_iter().fold(menu, MenuItems::item);
+        menu = menu.item(Item::new(t().mods.rail_pages).key("rail-pages").icon(icons::rail()).apart(apart).submenu(page_items(app)));
     }
     if pins {
         let known = mods::known(app);

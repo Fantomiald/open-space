@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use futures_util::future::join_all;
 use shared::lists::cuts::visible_events;
 use shared::lists::tags::is_saved_tag;
 use shared::types::{Language, OfficeEvent};
@@ -43,7 +44,7 @@ impl SessionManager {
             return;
         }
         self.state.borrow_mut().awaiting_tag.remove(&info.id);
-        let Some(tagger) = self.deps.tagger() else { return };
+        let Some(tagger) = self.deps.tagger(info.provider.as_deref().unwrap_or("claude")) else { return };
         if !self.deps.auto_tag() || info.manual.is_some_and(|manual| manual.tags) || info.auto_tag.is_some() {
             return;
         }
@@ -95,18 +96,31 @@ impl SessionManager {
 
     /// Writes what the finished sessions nobody read came to, asked at most twice a turn.
     pub async fn write_results(&self, since: f64, language: &Language) {
-        let Some(writer) = self.deps.result_writer() else { return };
         if std::mem::replace(&mut self.state.borrow_mut().writing_results, true) {
             return;
         }
         let _writing = Writing(self);
+        let mut queues: Vec<(String, Vec<Rc<Session>>)> = Vec::new();
         for session in self.all() {
+            let agent = session.snapshot().provider.as_deref().unwrap_or("claude").to_owned();
+            match queues.iter_mut().find(|(each, _)| *each == agent) {
+                Some((_, queue)) => queue.push(session),
+                None => queues.push((agent, vec![session])),
+            }
+        }
+        // a slow agent keeps only its own sessions waiting
+        join_all(queues.into_iter().map(|(_, queue)| self.write_results_of(queue, since, language))).await;
+    }
+
+    async fn write_results_of(&self, queue: Vec<Rc<Session>>, since: f64, language: &Language) {
+        for session in queue {
             let info = session.snapshot();
             let turns = info.turns.0;
             let tried = self.state.borrow().result_tries.get(&info.id).filter(|(turn, _)| *turn == turns).map_or(0, |(_, count)| *count);
             if !awaits_result(&info, since) || tried >= RESULT_TRIES {
                 continue;
             }
+            let Some(writer) = self.deps.result_writer(info.provider.as_deref().unwrap_or("claude")) else { continue };
             self.state.borrow_mut().result_tries.insert(info.id.clone(), (turns, tried + 1));
             let said = self.said_in_last_turn(&info.id);
             if said.is_empty() {

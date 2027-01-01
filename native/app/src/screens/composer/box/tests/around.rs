@@ -123,3 +123,22 @@ fn a_click_that_opens_or_folds_the_field_is_not_lost() {
     rests(&mut desk);
     assert!(folded(&desk));
 }
+
+#[test]
+fn a_full_context_is_no_longer_said_once_it_is_being_compacted() {
+    let full = json!({ "used": 950_000, "max": 1_000_000 });
+    let with = |more: Value| {
+        let mut one = session("a", &json!({ "context": full }));
+        one.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        json!({ "t": "session", "session": one })
+    };
+    let mut desk = Desk::new(&[session("a", &json!({ "context": full }))]);
+    let there = |desk: &Desk| desk.window.rt.presented("compact-a").is_some();
+    assert!(there(&desk), "{}", desk.tree());
+    desk.hears(&with(json!({ "state": "work", "queued": [{ "id": "q", "text": "/compact Keep the decisions" }] })));
+    assert!(!there(&desk), "asked for, after this turn");
+    desk.hears(&with(json!({ "state": "work", "compacting": "manual" })));
+    assert!(!there(&desk), "under way");
+    desk.hears(&with(json!({})));
+    assert!(there(&desk), "it ended without compacting");
+}

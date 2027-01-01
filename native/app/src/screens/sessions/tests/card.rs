@@ -72,7 +72,7 @@ impl Served {
     }
 
     fn button(&mut self, name: &str) {
-        if let Err(why) = self.window.rt.try_click_by_role("button", name) {
+        if let Err(why) = self.window.rt.try_click_by_role_in(CARD, "button", name) {
             panic!("{why}");
         }
     }
@@ -375,7 +375,7 @@ fn every_control_of_the_card_has_a_name() {
     let words = &t().composer.permission;
     assert!(served.window.rt.elements().iter().any(|element| element.key.as_deref() == Some(CARD) && element.label.as_deref() == Some("Title b")));
     for (role, name) in [("button", words.yes), ("button", words.no), ("button", words.always)] {
-        assert_eq!(served.window.rt.find_all_by_role(role, name).len(), 1, "{role} {name}");
+        assert_eq!(served.window.rt.find_all_by_role_in(CARD, role, name).len(), 1, "{role} {name}");
     }
 }
 

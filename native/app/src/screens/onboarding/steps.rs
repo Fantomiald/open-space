@@ -33,7 +33,7 @@ const NARROW: f32 = 52.0 * REM;
 const SHORT: f32 = 46.0 * REM;
 const SMALL: f32 = 40.0 * REM;
 /// The system's buttons are over the top of the window.
-const TITLE_BAR: f32 = 20.0;
+const TITLE_BAR: f32 = 28.0;
 /// An agent's tile.
 const TILE: f32 = 9.0 * REM;
 pub(super) const HINT: f32 = 12.5;

@@ -4,7 +4,7 @@ import { type ConnectedTool, chooseConnection, connectionFor, MAX_LABEL, NO_CONN
 import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
 import { AlertIcon, CloseIcon, PencilIcon, GuardIcon, LogoutIcon, PlusIcon, RefreshIcon, StartingIcon } from './Icons.tsx';
-import { BesideGroup } from './Beside.tsx';
+import { PanelPart } from './Place.tsx';
 import { CopyButton } from './Copyable.tsx';
 import { Switch } from './Switch.tsx';
 import { ToolMark } from './ToolLogo.tsx';
@@ -37,13 +37,13 @@ export function ToolConnections({ tool, name, runners }: { tool: ConnectedTool; 
   return (
     <>
       {!only && (
-        <BesideGroup title={words.connections}>
+        <PanelPart title={words.connections}>
           <ul className="cp-tool-accounts">{connections.map((each, at) => <Connection key={each.id} tool={tool} connection={each} name={name} at={at + 1} />)}</ul>
           {another}
-        </BesideGroup>
+        </PanelPart>
       )}
       {(!only || only.status === 'connected') && (
-        <BesideGroup title={only ? words.usedBy : words.whoOpens}>
+        <PanelPart title={only ? words.usedBy : words.whoOpens}>
           <ul className="cp-tool-accounts">
             {runners.map(({ id, name: runner, badge }) => {
               const used = connectionFor(tool, uses, id);
@@ -65,7 +65,7 @@ export function ToolConnections({ tool, name, runners }: { tool: ConnectedTool; 
           </ul>
           <p className="cp-note">{words.later}</p>
           {only && another}
-        </BesideGroup>
+        </PanelPart>
       )}
     </>
   );

@@ -5,10 +5,10 @@ import { PlusIcon } from './Icons.tsx';
 const ActionPlace = createContext<HTMLElement | null>(null);
 
 /** The top of a page that is read: its name, a line on what it is for, and what is done there at the right. */
-export function SheetHead({ title, note, children }: { title: string; note?: ReactNode; children?: ReactNode }) {
+export function SheetHead({ title, beside, note, children }: { title: string; /** right after its name */ beside?: ReactNode; note?: ReactNode; children?: ReactNode }) {
   return (
     <header className="cp-sheet__head">
-      <h2>{title}</h2>
+      {beside ? <div className="cp-sheet__name"><h2>{title}</h2>{beside}</div> : <h2>{title}</h2>}
       {children && <span className="cp-sheet__actions">{children}</span>}
       {note && <p>{note}</p>}
     </header>

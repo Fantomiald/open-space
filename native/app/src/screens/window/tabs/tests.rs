@@ -9,6 +9,7 @@ use snowkite_core::net::link::{News, Outbox};
 use snowkite_core::protocol;
 use snowkite_core::words::t;
 
+use super::STRIP;
 use crate::{Snowkite, app};
 
 struct Desk {
@@ -395,8 +396,8 @@ fn a_new_session_is_asked_for_in_a_tab_of_its_own() {
     assert!(desk.there("launcher") && desk.there("open-tab-new"));
     assert_eq!(desk.bar().len(), 2, "the tabs of the window stay in sight");
     assert!(!desk.there("launcher-close"), "its tab has the cross");
-    let (bar, launcher) = (desk.rect("asked-in-bar"), desk.rect("launcher"));
-    assert!(bar[3] < 60.0 && launcher[3] > 500.0, "the bar leaves the launcher in sight: {bar:?} {launcher:?}");
+    let (bar, launcher) = (desk.rect("tab-strip"), desk.rect("launcher"));
+    assert!(bar[1] + bar[3] <= launcher[1] && launcher[3] > 500.0, "the bar leaves the launcher in sight: {bar:?} {launcher:?}");
     desk.press("open-tab-new-close");
     assert!(!desk.rt.state.state.desk.ui().launcher_open, "closed");
     assert!(!desk.there("launcher"));
@@ -617,4 +618,71 @@ fn with_only_a_mod_docked_a_new_session_is_asked_for_beside_it() {
     assert!(desk.rect("launcher")[3] > 500.0);
     desk.press("launcher-close");
     assert!(!desk.there("launcher"));
+}
+
+#[test]
+fn a_page_opens_a_tab_beside_the_sessions_and_closing_it_gives_them_back() {
+    let mut desk = Desk::open(WIDE, &["s1", "s2"]);
+    let top = desk.rect("open-tab-s1")[1];
+    assert!(top < STRIP, "one window: its tabs are at the top of the whole window");
+    desk.press("rail-pipelines");
+    desk.press("rail-tools");
+    assert_eq!(desk.rt.state.state.desk.ui().page_tabs, ["pipelines", "tools"]);
+    assert!(desk.there("page-tab-pipelines-name") && !desk.there("page-tab-sessions"));
+
+    desk.press("page-tab-pipelines-name");
+    assert!(desk.rt.state.state.desk.ui().teams_open);
+    desk.press(&tab("s1"));
+    assert!(!desk.rt.state.state.desk.ui().sessions_covered() && desk.opened() == Some("s1"));
+
+    desk.press("page-tab-tools-name");
+    desk.press("page-tab-tools-close");
+    assert_eq!(desk.rt.state.state.desk.ui().page_tabs, ["pipelines"]);
+    assert!(!desk.rt.state.state.desk.ui().sessions_covered());
+}
+
+#[test]
+fn side_by_side_each_window_keeps_its_bar_and_the_top_has_the_pages() {
+    let mut desk = Desk::open(WIDE, &["s1", "s2"]);
+    desk.rt.update(|app, tx| app.act(tx, |desk| desk.toggle_open("s1")));
+    desk.draw();
+    assert_eq!(desk.rt.state.state.desk.shown().len(), 2);
+    assert!(desk.rect("open-tab-s1")[1] > STRIP && desk.rect("open-tab-s2")[1] > STRIP);
+    assert!(!desk.there("tab-strip"), "nothing to say there without a page");
+
+    desk.press("rail-pipelines");
+    assert!(desk.there("page-tab-sessions") && desk.there("page-tab-pipelines"));
+    desk.press("page-tab-sessions");
+    assert!(!desk.rt.state.state.desk.ui().sessions_covered());
+    assert_eq!(desk.rt.state.state.desk.shown().len(), 2);
+}
+
+#[test]
+fn without_tabs_the_top_of_the_window_stays_empty() {
+    let sessions: Vec<Value> = (1..=3).map(session).collect();
+    let mut desk = Desk::with(WIDE, &sessions, &json!({ "sessionLayout": "windows" }));
+    desk.press("rail-pipelines");
+    assert!(desk.rt.state.state.desk.ui().teams_open && !desk.there("tab-strip"));
+}
+
+#[test]
+fn the_cross_has_its_own_room_and_shows_where_the_pointer_is() {
+    let mut desk = Desk::open(WIDE, &["s1", "s2"]);
+    let room = |desk: &Desk| desk.rect("open-tab-s1-words");
+    let before = room(&desk);
+    let (x, y) = desk.at(&tab("s1"));
+    desk.rt.pointer_move(x, y);
+    desk.draw();
+    let (words, cross) = (room(&desk), desk.rect("open-tab-s1-close"));
+    assert!(words[0] + words[2] <= cross[0], "{words:?} goes under {cross:?}");
+    assert!(words[2] <= before[2] + 0.5);
+}
+
+#[test]
+fn without_the_buttons_of_the_system_the_rail_goes_up_beside_the_tabs() {
+    let desk = Desk::open(WIDE, &["s1"]);
+    let (strip, rail, list) = (desk.rect("tab-strip"), desk.rect("rail-top"), desk.rect("list-nav"));
+    let inset = desk.there("title-bar");
+    assert_eq!(rail[1], if inset { STRIP } else { 8.0 }, "{inset}");
+    assert!(list[1] >= strip[1] + strip[3], "the list stays under the tabs");
 }

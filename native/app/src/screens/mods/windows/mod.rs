@@ -30,7 +30,7 @@ use snowkite_core::words::t;
 
 pub use self::page::{Shown, page, preview, refresh, shown};
 pub use self::settings::{cut, picker, settings, takes_escape};
-use crate::icons::tools::{Tile, mod_logo};
+use crate::icons::tools::{Tile, mod_logo, origin_of};
 use crate::kit::shown::skeleton_line;
 use crate::kit::{Button, Dialog, Tone, frames, icon_button};
 use crate::screens::menus::{Item, MenuItems, context_menu, menu_under};
@@ -289,7 +289,7 @@ fn head(app: &Snowkite, of: &Mod, refreshing: bool, ends: El, cx: &mut Cx<Snowki
     controls = controls.child(menu_under(format!("{key}-more"), more, move |app| items(app, &listed))).child(ends);
     let account = connect::account(app, id, cx);
     let title = frames::page_title(&of.name, theme).min_w(0.0);
-    let logo = mod_logo(of.catalog.as_ref().map(|origin| origin.id.as_str()), of.icon.as_str(), of.logo.as_deref(), Tile::Small, theme);
+    let logo = mod_logo(origin_of(of), of.icon.as_str(), of.logo.as_deref(), Tile::Small, theme);
     // its hairline is drawn under it
     let bar = row().w_full().h(MOD_HEAD as f32 - 1.0).pl(sizes::SPACE_3).pr(10.0).gap(10.0).items_center().child(logo);
     let bar = bar.child(if account.is_some() { title.shrink() } else { title.grow(1.0) }).children(account).child(controls);
@@ -311,7 +311,7 @@ fn body(app: &Snowkite, of: &Mod, shown: bool, cx: &mut Cx<Snowkite>) -> El {
     let (words, theme) = (&t().mods, &app.look.theme);
     let c = &theme.colors;
     let writer = app.state.sessions().iter().find(|session| session.machine.is_none() && session.cwd == of.folder);
-    let title = (words.building)(writer.map(|session| if session.hidden { "Claude" } else { session.name.as_str() }));
+    let title = (words.building)(writer.filter(|session| !session.hidden).map(|session| session.name.as_str()));
     let mut body = col().w_full().px(sizes::SPACE_3).pt(sizes::SPACE_2).pb(sizes::SPACE_3).gap(sizes::SPACE_2).busy(true);
     body = body.child(text(title).font(sizes::STRONG).color(c.text).wrap()).child(text(words.building_text).font(sizes::BODY).color(c.text_muted).wrap());
     body = body.children([0.9, 0.65, 0.78].map(|width| skeleton_line(width, theme)));

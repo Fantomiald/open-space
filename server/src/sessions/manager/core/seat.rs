@@ -201,7 +201,8 @@ impl SessionDeps for Seat {
     }
 
     fn titler(&self) -> Option<Titler> {
-        self.deps.titler()
+        let info = self.manager()?.get(&self.id)?.snapshot();
+        self.deps.titler(info.provider.as_deref().unwrap_or("claude"))
     }
 
     fn claude_mods(&self) -> Option<Vec<String>> {

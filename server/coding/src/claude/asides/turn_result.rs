@@ -1,4 +1,4 @@
-//! The headline of what a finished turn came to, asked of Haiku for the sessions nobody has read.
+//! The headline of what a finished turn came to, for the sessions nobody has read.
 
 use std::rc::Rc;
 use std::sync::LazyLock;
@@ -8,11 +8,9 @@ use futures_util::future::LocalBoxFuture;
 use shared::lists::js;
 use shared::types::{Language, SessionInfo, SessionState};
 
-use crate::base::environment::Environment;
 use crate::base::text;
-use crate::claude::process::ClaudeBinary;
 
-use super::{ask_haiku, haiku_args, read_haiku_answer};
+use super::Writer;
 
 pub const RESULT_TRIES: u32 = 2;
 
@@ -75,9 +73,9 @@ pub fn awaits_result(session: &SessionInfo, since: f64) -> bool {
         && session.quiet_from.unwrap_or(session.last_seq).0 > session.seen_seq.map_or(0.0, |seen| seen.0)
 }
 
-pub fn create_result_writer(binary: ClaudeBinary, environment: Environment) -> ResultWriter {
+pub fn create_result_writer(writer: Writer) -> ResultWriter {
     Rc::new(move |said, language| {
-        let answer = ask_haiku(&binary, &environment, haiku_args(&result_prompt(language), &result_request(said, language), "haiku"));
-        Box::pin(async move { clean_result(&read_haiku_answer(&answer.await?)?) })
+        let answer = writer(&result_prompt(language), &result_request(said, language));
+        Box::pin(async move { clean_result(&answer.await?) })
     })
 }

@@ -2,9 +2,10 @@
 //! yours, those ready to install; the settings of one beside it, with the choice of its icon (`ModIconPicker.tsx`).
 
 mod describe;
-mod list;
+pub mod list;
 mod making;
 mod picker;
+pub mod picture;
 
 #[cfg(test)]
 mod tests;
@@ -23,10 +24,10 @@ use snowkite_core::words::t;
 pub use self::describe::{Asked, Describe, DescribeWords, describe, follow};
 pub use self::making::steps;
 pub use self::picker::{Picker, picker};
-use crate::kit::{frames, over};
+use crate::kit::{Button, Create, Field, Tone, frames, over};
 use crate::screens::mods::windows;
 use crate::screens::shared::marks::can;
-use crate::screens::tools::{room, shell};
+use crate::screens::shared::place::{self, Example, Said};
 use crate::{MAIN, Place, Snowkite, icons, keys};
 
 /// `MAX_MOD_REQUEST`, shared/mods.ts.
@@ -40,6 +41,9 @@ type Making<'a> = (&'a Mod, Made<'a>);
 #[derive(Default)]
 pub struct ModsPage {
     request: TextEdit,
+    query: TextEdit,
+    /// what is asked for at length, in the panel of a new one
+    wanted: Option<TextEdit>,
     /// the list of the orders is open
     sorting: bool,
     /// the mod the pointer is on, and the one that has the keyboard: their controls show
@@ -77,6 +81,32 @@ fn request(app: &mut Snowkite, tx: &mut Tx) {
     }
 }
 
+/// Closes what is over the page.
+fn close(app: &mut Snowkite, tx: &mut Tx) {
+    app.mods_page.wanted = None;
+    app.act(tx, |desk| desk.open_mod_settings(None));
+}
+
+fn ask_wanted(app: &mut Snowkite, tx: &mut Tx) {
+    let words = app.mods_page.wanted.as_ref().map(|wanted| js::trim(&wanted.text).to_owned()).unwrap_or_default();
+    // not sent, the reason is said and the words stay
+    if !words.is_empty() && app.act(tx, |desk| desk.describe_mod(&words, ModKind::Window)) {
+        close(app, tx);
+    }
+}
+
+/// Where a mod is asked for at length; the field of the page does for a line.
+fn new(app: &Snowkite, wanted: &TextEdit) -> El {
+    let (theme, words) = (&app.look.theme, &t().addons.mods);
+    let cancel = Button::new("mod-new-cancel", words.cancel).tone(Tone::Quiet).on_press(close).build(theme);
+    let send = Button::new("mod-new-send", words.describe.send).tone(Tone::Primary).disabled(js::trim(&wanted.text).is_empty()).on_press(ask_wanted).build(theme);
+    let field = Field::new("mod-wanted", words.wanted, wanted).placeholder(words.wanted_example).rows(6, 14);
+    let field = field.on_edit(|app: &mut Snowkite| app.mods_page.wanted.get_or_insert_default());
+    let field = field.on_change(|app: &mut Snowkite, _| windows::cut(app.mods_page.wanted.get_or_insert_default(), MAX_REQUEST)).build(theme);
+    let whole = col().w_full().h_full().min_h(0.0).role("form").label(words.create).child(place::panel_head("mod-new", close, [cancel, send], theme));
+    whole.child(place::panel_title(None, words.create, words.create_note, theme)).child(place::panel_body("mod-new", [place::panel_part(words.wanted, None, field, theme)]))
+}
+
 /// The card of a mod: its controls come with the pointer.
 fn looks_elsewhere(card: El, id: &str) -> El {
     let id = id.to_owned();
@@ -94,10 +124,11 @@ fn looks_elsewhere(card: El, id: &str) -> El {
 
 /// Escape closes the settings beside the page, unless something over it or in it has one of its own.
 fn escapes(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
-    let set = event.key == Key::Escape && tx.window_key().is_none_or(|key| key == MAIN) && shows(app) && app.state.desk.ui().mod_settings.is_some();
+    let set =
+        event.key == Key::Escape && tx.window_key().is_none_or(|key| key == MAIN) && shows(app) && (app.state.desk.ui().mod_settings.is_some() || app.mods_page.wanted.is_some());
     let closes = set && !app.mods_page.sorting && !windows::takes_escape(app) && !app.menus.is_open() && !keys::dialog(app);
     if closes {
-        app.act(tx, |desk| desk.open_mod_settings(None));
+        close(app, tx);
     }
     closes
 }
@@ -109,7 +140,8 @@ impl Place for ModsPage {
         let set = app.state.desk.ui().mod_settings.as_deref().filter(|id| app.state.mods().iter().any(|each| each.id == *id));
         // before the field typed in, which would only let the keyboard go
         let panel = set.map(|id| el().w_full().h_full().on_key_preview(escapes).child(windows::settings(app, id, cx)));
-        let room = room(panel.is_some(), cx);
+        let panel = panel.or_else(|| app.mods_page.wanted.as_ref().map(|wanted| el().w_full().h_full().on_key_preview(escapes).child(new(app, wanted))));
+        let room = place::room("addons", cx);
         let creates = can(&app.state.store, "createMod", None);
 
         let mut content = col().key("mods-page").w_full();
@@ -122,18 +154,29 @@ impl Place for ModsPage {
                 value: &app.mods_page.request,
                 edit: |app| &mut app.mods_page.request,
                 send: request,
-                named: true,
+                named: false,
                 most: MAX_REQUEST,
                 idea: None,
             };
-            content = content.child(field.build(app).max_w(640.0).mt(20.0));
+            let ideas: Vec<Example> = words.examples.iter().map(|each| Example { logo: Some(each.logo), words: each.words }).collect();
+            content = content.child(field.build(app).mt(22.0)).child(place::examples("mod-describe", &ideas, |app| &mut app.mods_page.request, theme));
         }
         let mut layer = vec![];
         content = content.children(list::yours(app, &being_made(app, now), room, now, &mut layer, cx)).children(list::ready(app, room));
-        if app.state.mods().is_empty() && !can(&app.state.store, "installMod", None) {
-            content = content.child(col().w_full().py(48.0).items_center().child(frames::empty(icons::mods(), words.none, Some(words.none_computer), theme)));
+        let looked_for = js::trim(&app.mods_page.query.text);
+        let found = list::offers(app).len() + app.state.mods().iter().filter(|of| list::is_wanted(app, of)).count();
+        if !looked_for.is_empty() && found == 0 {
+            let said = creates.then_some(words.none_found_text);
+            content = content.child(col().w_full().py(48.0).items_center().child(frames::empty(icons::mods(), &(words.none_found)(looked_for), said, theme)));
         }
-        over(shell(app, t().addons.mods_title, if creates { words.intro } else { words.from_computer }, None, panel, content, cx), layer)
+        let make = |app: &mut Snowkite, tx: &mut Tx| {
+            app.act(tx, |desk| desk.open_mod_settings(None));
+            app.mods_page.wanted = Some(TextEdit::default());
+            tx.focus_when_shown("mod-wanted", false);
+        };
+        let action = creates.then(|| Create::new("mods-new", words.create).on_press(make, theme));
+        let said = Said { key: "addons", title: t().addons.mods_title, note: if creates { words.intro } else { words.from_computer }, action };
+        over(place::page(app, said, panel, close, content, cx), layer)
     }
 
     fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {

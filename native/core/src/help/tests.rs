@@ -81,6 +81,9 @@ fn windows_folders() {
     assert_eq!(format::home_relative("\\\\server\\share\\notes"), "\\\\server\\share\\notes");
     assert_eq!(format::home_relative("/Users/Ada/Journal"), "~/Journal");
     assert_eq!(format::home_relative("/opt/Users/Ada"), "/opt/Users/Ada");
+    assert_eq!(format::short_path("/Users/Ada/Journal"), "~/Journal");
+    assert_eq!(format::short_path("/Users/Ada/work/shop/api"), "…/shop/api");
+    assert_eq!(format::short_path("C:/Users/Ada/code/garden"), "…\\code\\garden");
 }
 
 /// drops the separator ending a parent folder, except for a root

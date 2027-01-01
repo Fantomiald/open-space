@@ -228,7 +228,7 @@ export interface TriggersState {
 
 export const NO_TRIGGERS: TriggersState = { triggers: [], runs: [], messengers: [], keys: {}, links: {}, projects: {}, hookBase: '', hooksPort: null, externalMcp: null, history: {}, deleted: [] };
 
-export const MAX_TRIGGERS = 50;
+export const MAX_TRIGGERS = 200;
 export const MAX_TRIGGER_NAME = 60;
 export const MAX_TRIGGER_PROMPT = 20_000;
 /** The firings kept, all triggers together. */

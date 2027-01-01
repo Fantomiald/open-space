@@ -19,9 +19,6 @@ export function filedGroups<T extends { id: string }>(items: readonly T[], secti
   return { groups: all.filter(shows), apart: sections.sections.length ? all.filter((group) => !shows(group)).reverse() : [] };
 }
 
-/** What a page shows first. */
-export const firstFiled = <T extends { id: string }>(items: readonly T[], sections: ListSections): T | undefined => filedGroups(items, sections, new Set()).groups.flatMap((group) => group.items)[0];
-
 /** Moves a section past the next one shown, whatever is hidden between the two. */
 export function stepSection(sections: ListSections, shown: readonly string[], id: string, by: 1 | -1): ListSections {
   const beside = shown[shown.indexOf(id) + by];

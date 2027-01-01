@@ -395,10 +395,12 @@ fn a_server_of_the_users_own_is_added_by_its_address() {
 fn escape_closes_what_is_over_first() {
     let mut desk = Desk::new();
     desk.jira(&[connection("c1", "Acme", "connected"), connection("c2", "Nova", "connected")]);
-    desk.click("tool-atlassian");
     desk.click("tools-add");
+    assert!(desk.there("server-url"));
     desk.key(Key::Escape);
-    assert!(!desk.there("server-url") && desk.there("tool-panel"));
+    desk.key(Key::Escape);
+    assert!(!desk.there("server-url") && desk.there("tools-page"));
+    desk.click("tool-atlassian");
     desk.click("use-0-trigger");
     desk.key(Key::Escape);
     assert!(!desk.there("use-0-option-c2") && desk.there("tool-panel"));
@@ -618,7 +620,7 @@ fn the_pencil_and_the_cross_are_reached_from_the_keyboard() {
     desk.asked();
     let words = &t().addons.panel.logo;
     assert!(desk.named("button", words.change) && desk.named("button", words.reset));
-    desk.focus("panel-close");
+    desk.focus("panel-remove");
     desk.key(Key::Tab);
     assert_eq!(desk.focused(), "logo-change");
     desk.key(Key::Enter);
@@ -654,9 +656,9 @@ fn a_request_says_which_agent_has_the_tool_when_the_usual_one_does_not() {
 fn everything_is_named_and_reached_from_the_keyboard() {
     let mut desk = Desk::new();
     desk.jira(&[connection("c1", "Acme", "connected"), connection("c2", "Nova", "connected")]);
-    desk.focus("tools-search");
+    desk.focus("tools-ask");
     let mut met = vec![];
-    for _ in 0..12 {
+    for _ in 0..20 {
         desk.key(Key::Tab);
         met.push(desk.focused());
     }
@@ -674,7 +676,6 @@ fn everything_is_named_and_reached_from_the_keyboard() {
         ("button", (words.panel.forget)("Nova")),
         ("button", words.panel.remove.to_owned()),
         ("button", words.close.to_owned()),
-        ("button", words.tools.next.to_owned()),
         ("combo-box", (words.panel.opens)("Codex")),
     ] {
         assert!(desk.named(role, &name), "{role} {name}: {:?}", desk.read_out());
@@ -702,19 +703,61 @@ fn the_page_follows_its_width() {
     let left = |key: &str| wide.rect(key)[0];
     assert!((left("tool-stripe") - left("tool-figma")).abs() < 1.0, "a line that is not full keeps the columns of the others");
     wide.click("tool-linear");
-    assert!((wide.rect("tool-panel")[2] - 376.0).abs() <= 2.0, "{:?}", wide.rect("tool-panel"));
-    let mut middle = Desk::wide(1000.0, &json!({}));
-    assert_eq!(columns(&middle), 2);
-    assert!(middle.there("map-next"));
-    middle.click("tool-linear");
-    assert!((middle.rect("tool-panel")[2] - 336.0).abs() <= 2.0);
+    assert!((wide.rect("addons-panel")[2] - 600.0).abs() <= 2.0, "{:?}", wide.rect("addons-panel"));
+    assert_eq!(columns(&wide), 3, "the page stays as it is under it");
     let mut small = Desk::wide(640.0, &json!({}));
     assert_eq!((columns(&small), columns(&Desk::wide(480.0, &json!({})))), (2, 1));
-    assert!(!small.there("map-next"), "the map has no room");
+    assert!(wide.there("map-next") && !small.there("map-next"), "the map has no room");
     small.click("tool-linear");
-    assert!(small.there("tool-panel") && !small.there("tools-search"), "the panel alone");
+    assert!(small.rect("addons-panel")[2] < 640.0);
     small.click("panel-close");
-    assert!(small.there("tools-search"));
+    assert!(!small.there("tool-panel") && small.there("tools-search"));
+}
+
+#[test]
+fn the_field_leads_to_a_tool_a_server_to_add_or_a_search() {
+    let mut desk = Desk::new();
+    let asks = |desk: &mut Desk, words: &str| {
+        desk.click("tools-ask");
+        desk.types(words);
+        desk.key(Key::Enter);
+    };
+    asks(&mut desk, "Connect Stripe");
+    assert!(desk.there("tool-panel") && desk.says("Stripe"));
+    desk.click("panel-close");
+    asks(&mut desk, "https://mcp.example.com/mcp");
+    assert!(!desk.there("tool-panel") && desk.there("server-url"));
+    let adding = |desk: &Desk| desk.rt.state.tools_page.adding.as_ref().map(|adding| (adding.name.text.clone(), adding.url.text.clone()));
+    assert_eq!(adding(&desk), Some(("example".to_owned(), "https://mcp.example.com/mcp".to_owned())));
+    desk.click("server-close");
+    asks(&mut desk, "npx @playwright/mcp@latest");
+    assert!(desk.there("server-command") && adding(&desk).is_some_and(|(name, _)| name == "playwright"));
+    desk.click("server-close");
+    asks(&mut desk, "Trello");
+    assert!(desk.says(&(t().addons.tools.none)("Trello")) && !desk.there("tool-stripe"));
+}
+
+#[test]
+fn a_tool_is_taken_from_every_agent_and_given_back_from_its_line() {
+    let mut desk = Desk::new();
+    desk.jira(&[connection("c1", "", "connected")]);
+    desk.asked();
+    desk.click("tool-atlassian-use");
+    let uses = desk.asked().remove(0)["preferences"]["toolUses"].take();
+    let runners = uses.as_object().expect("by who uses it");
+    assert!(!runners.is_empty() && runners.values().all(|tools| tools.as_object().is_some_and(|tools| tools.values().all(|use_| use_ == "off"))), "{uses}");
+}
+
+#[test]
+fn only_those_that_answer_or_of_one_kind_are_shown() {
+    let mut desk = Desk::new();
+    desk.jira(&[connection("c1", "", "connected")]);
+    desk.click("tools-kind-product");
+    assert!(desk.there("tool-stripe") && !desk.there("tool-vercel") && desk.there("tool-atlassian"));
+    desk.click("tools-filter-on");
+    assert!(desk.there("tool-atlassian") && !desk.there("tool-stripe"));
+    desk.jira(&[connection("c1", "", "signedOut")]);
+    assert!(!desk.there("tool-atlassian") && desk.says(t().addons.tools.none_on) && desk.there("tool-stripe"));
 }
 
 #[test]
@@ -732,6 +775,22 @@ fn a_light_runs_along_the_wires_twice_then_rests() {
     }
     assert!(!runs(&mut desk, 1.0), "not for ever");
     assert!(!runs(&mut Desk::new(), 1.0), "never with less motion");
+}
+
+#[test]
+fn the_map_has_three_places_on_each_side_at_the_most() {
+    let mut desk = Desk::new();
+    assert!(desk.there("map-github") && desk.there("map-sentry") && desk.there("map-next"), "with none, those to connect");
+    desk.click("map-sentry");
+    assert!(desk.there("tool-panel"));
+    desk.click("panel-close");
+    let signed = |name: &str| json!({ "name": name, "tool": name, "connections": [connection(name, "", "connected")] });
+    desk.tools(&json!({ "servers": [], "working": [], "connected": [signed("linear"), signed("notion"), signed("sentry"), signed("stripe")] }));
+    let drawn = ["linear", "notion", "sentry", "stripe", "github"].iter().filter(|key| desk.there(&format!("map-{key}"))).count();
+    assert_eq!(drawn, 2);
+    assert!(desk.named("button", &(t().addons.tools.others)(2.0)));
+    desk.click("map-next");
+    assert_eq!(desk.focused(), "tools-search");
 }
 
 #[test]
@@ -803,6 +862,6 @@ fn a_server_one_agent_alone_has_is_given_to_all() {
     desk.rt.update(|app, _| super::open_panel(app, "server:mine"));
     desk.frame();
     assert!(desk.says(t().addons.panel.own_command));
-    desk.click("panel-start");
+    desk.click("panel-start-again");
     assert!(desk.said().contains(&json!({ "t": "connection", "id": "a".repeat(16), "do": "login" })));
 }
