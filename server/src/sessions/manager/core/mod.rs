@@ -117,6 +117,7 @@ impl SessionManager {
                 conversation_tags: ConversationTags::new(data_dir.join("conversation-tags.json")),
                 setups: HashMap::new(),
                 lines: HashSet::new(),
+                moves: HashMap::new(),
                 steps: Default::default(),
             }),
             deps,

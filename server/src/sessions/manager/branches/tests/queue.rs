@@ -691,3 +691,80 @@ async fn compacted_while_it_waits_it_still_gets_its_turn() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn a_check_the_repository_shares_runs_only_in_a_trusted_folder() {
+    local(async {
+        let mut project = project().await;
+        // no command of the user's own: only what the repository's file says
+        project.server.deps.choices.borrow_mut().scripts = Default::default();
+        project.check = (String::new(), None);
+        let id = project.done("Ada", 0, &[("one.ts", "1\n")]).await;
+        let ran = project.world.base.join("ran");
+        commit(&project.repo, "snowkite.json", &json!({ "check": format!("touch '{}'", ran.display()) }).to_string());
+        assert_eq!(project.server.manager.queue_branch(&id).await, Err(st().worktree.no_check.to_owned()));
+        project.server.manager.refresh_branch(&id).await;
+        assert_eq!(project.server.worktree(&id).can_check, None);
+        // and a new session there is asked about the folder first
+        let asked = project.server.manager.create(serde_json::from_value(json!({ "cwd": project.repo, "name": "Bob", "text": "go" })).expect("options"), Started::default()).await;
+        assert!(asked.is_err_and(|refused| format!("{refused:?}").contains("snowkite.json check")));
+        assert!(!exists(ran));
+        project.server.stop().await;
+    })
+    .await;
+}
+
+/// A check that commits when `file` is there, each time something else.
+fn committing_check(project: &Project, file: &str, how: &str) -> String {
+    let base = project.world.base.display();
+    format!("if [ -f {file} ]; then echo x >> '{base}/runs'; git commit -q {how} --allow-empty -m \"run $(wc -l < '{base}/runs')\"; fi")
+}
+
+#[tokio::test]
+async fn a_check_that_rewrites_the_commit_is_given_up_and_the_queue_goes_on() {
+    local(async {
+        let mut project = project().await;
+        let amending = project.done("Ada", 0, &[("one.ts", "1\n")]).await;
+        let next = project.done("Bob", 1, &[("two.ts", "2\n")]).await;
+        project.check_is(&committing_check(&project, "one.ts", "--amend"), None);
+        project.queue(&amending).await;
+        project.queue(&next).await;
+        let card = project.server.failed(&amending).await;
+        assert_eq!((card["queued"].clone(), card["problem"].clone()), (json!(true), json!({ "kind": "git", "text": st().worktree.queue_moving })));
+        assert_eq!(read(project.world.base.join("runs")).lines().count(), 3);
+        assert!(project.server.deps.attentions.borrow().contains(&AttentionKind::Error));
+        project.server.merged(&next).await;
+        assert_eq!(project.main(), ["init", "change two.ts"]);
+        assert_eq!(project.sent(0).len(), 1);
+        // pressed again, it has its three tries again
+        project.queue(&amending).await;
+        project.server.failed(&amending).await;
+        until("three more", || read(project.world.base.join("runs")).lines().count() == 6).await;
+        project.server.stop().await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_check_that_adds_a_commit_does_not_wake_its_session_for_ever() {
+    local(async {
+        let mut project = project().await;
+        let id = project.done("Ada", 0, &[("one.ts", "1\n")]).await;
+        project.check_is(&committing_check(&project, "one.ts", ""), None);
+        project.queue(&id).await;
+        let folder = project.folder(&id);
+        // the session squashes each time it is asked
+        for messages in [2, 3] {
+            project.asked(0, messages).await;
+            git(&folder, &["reset", "-q", "--soft", "main"]);
+            git(&folder, &["commit", "-q", "-m", "one"]);
+            project.server.turn(0, &id);
+        }
+        let card = project.server.failed(&id).await;
+        assert_eq!(card["problem"]["text"], st().worktree.queue_moving);
+        assert_eq!(project.sent(0).len(), 3);
+        assert_eq!(project.main(), ["init"]);
+        project.server.stop().await;
+    })
+    .await;
+}

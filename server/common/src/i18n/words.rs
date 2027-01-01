@@ -402,6 +402,8 @@ pub struct Worktree {
     pub queue_landing: &'static str,
     /// the commits a branch still holds after it was asked for one
     pub queue_commits: fn(f64) -> String,
+    /// its check was given up after the branch or the base moved under it each time
+    pub queue_moving: &'static str,
     /// the thread's note when the queue gives a branch up
     pub queue_stopped: fn(&MergeProblem) -> String,
 }

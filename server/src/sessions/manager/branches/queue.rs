@@ -25,6 +25,8 @@ pub(in crate::sessions::manager) type Line = (PathBuf, String);
 
 /// Sent back that many times, a branch leaves the queue.
 const RETURNS: f64 = 3.0;
+/// Found moved that many times after its check, it is given up: a check that commits would be run for ever.
+const MOVES: u32 = 3;
 /// The end of the check's output: what the session is told of it, and what its card keeps.
 const OUTPUT_TOLD: i64 = 4000;
 const OUTPUT_KEPT: i64 = 2000;
@@ -112,6 +114,7 @@ impl SessionManager {
             session.set_worktree(Some(WorktreeInfo { status: Some(status), merge: None, ..now }));
             return Err(st().worktree.nothing_to_merge.to_owned());
         }
+        self.state.borrow_mut().moves.remove(id);
         let merge = Some(MergeState::Queued { stage: QueueStage::Waiting, at, returns: None, why: None });
         session.set_worktree(Some(WorktreeInfo { status: Some(status), merge, ..now }));
         self.wake_queues();
@@ -352,13 +355,22 @@ impl SessionManager {
         }
         match problem {
             // the base or the branch moved: rebased and checked again
-            MergeProblem::Behind => set_place(session, place, QueueStage::Waiting),
+            MergeProblem::Behind if !self.moved_too_often(session) => set_place(session, place, QueueStage::Waiting),
+            MergeProblem::Behind => self.stop_there(session, MergeProblem::Git { text: st().worktree.queue_moving.to_owned() }),
             MergeProblem::Dirty { .. } => {
                 let prompt = (st().prompt.queue_fix)(merge, QueueFix::Left);
                 self.send_back(session, place, QueueStage::Fixing, place.why.clone(), problem, &prompt);
             }
             problem => self.stop_there(session, problem),
         }
+    }
+
+    /// Counts that the branch was found moved after its check.
+    fn moved_too_often(&self, session: &Session) -> bool {
+        let mut state = self.state.borrow_mut();
+        let times = state.moves.entry(session.id()).or_default();
+        *times += 1;
+        *times >= MOVES
     }
 
     /// Its branch is in the base: it goes home. Called with the session held.

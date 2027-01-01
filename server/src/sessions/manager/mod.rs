@@ -479,6 +479,8 @@ struct State {
     setups: HashMap<String, branches::Setup>,
     /// the queues of merges that have a runner
     lines: HashSet<branches::Line>,
+    /// how many times each queued session's branch was found moved after its check, since it was queued
+    moves: HashMap<String, u32>,
     /// how many rebases and landings of those queues are under way
     steps: tokio::sync::watch::Sender<usize>,
 }

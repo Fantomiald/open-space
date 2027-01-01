@@ -479,6 +479,7 @@ pub static FR: ServerDictionary = ServerDictionary {
         queued: |name| format!("{name} est dans la file de fusion : quitte d'abord la file."),
         queue_landing: "La branche est en cours de fusion : trop tard pour quitter la file.",
         queue_commits: |count| format!("la branche a encore {count} commits au lieu d'un seul"),
+        queue_moving: "la branche ou sa base a changé pendant chacune des 3 vérifications. Une vérification qui commite ou réécrit le commit fait cela : change-la dans Réglages > Worktrees > Projets.",
         queue_stopped: |problem| {
             let why = match problem {
                 MergeProblem::Conflict { files } => format!("conflit dans {}", files.join(", ")),

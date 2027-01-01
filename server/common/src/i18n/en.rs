@@ -461,6 +461,7 @@ pub static EN: ServerDictionary = ServerDictionary {
         queued: |name| format!("{name} is in the merge queue: leave the queue first."),
         queue_landing: "The branch is being merged: too late to leave the queue.",
         queue_commits: |count| format!("the branch still holds {count} commits instead of one"),
+        queue_moving: "the branch or its base changed during each of 3 checks. A check that commits or rewrites the commit does this: change it in Settings > Worktrees > Projects.",
         queue_stopped: |problem| {
             let why = match problem {
                 MergeProblem::Conflict { files } => format!("it conflicts in {}", files.join(", ")),
