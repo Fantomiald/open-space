@@ -382,6 +382,7 @@ pub static EN: ServerDictionary = ServerDictionary {
         empty_name: "The name can’t be empty.",
         trust_needed: "This folder runs code of its own: confirm first.",
         account_waits: |name, what| format!("The switch to {name} waits for {what} to end: until then, messages go to the account the session was on."),
+        account_refused: |name| format!("The session could not move to {name}: a turn is under way. Pick it again once it ends."),
         held_by_subagents: "the sub-agents at work",
         held_by_background: "the work running in the background",
         held_by_wakeup: "the planned wake-up",
