@@ -467,6 +467,7 @@ Refait le 31/12 d'après Agently (Julien: « bah beaucoup mieux imo »). Barre l
 - **Taille et largeur du fil, 24/12**: `--thread-text` et `--thread-width` posés par `data-thread-size` et `data-thread-width`; le champ de message et les cartes au-dessus suivent la même largeur, centrés.
 
 ### Téléphone et fenêtre étroite
+- **Réglages sur téléphone, 01/01**: la phrase d'une page prend toute la largeur et ses boutons passent dessous, à gauche; plusieurs actions d'un groupe passent sous son titre, une seule reste à sa droite. Tout ce qui est dans un bloc est à 16 px de ses bords. « Enregistré » s'affiche dans la barre du haut, à droite du titre.
 Le téléphone est **le design du bureau en responsive**: aucun mode à part, aucun JSX propre au téléphone, mêmes tailles que le bureau. Décidé le 19/12 (« si on la vire et qu'on utilise juste le responsive »).
 - **Sous 60 rem**: rail vertical gardé, une colonne: liste puis le champ « Décris la tâche » collé dessous, ou la conversation pleine largeur. Le bouton envoyer du champ replié reste dans la carte (marge de 6 px).
 - **Sous 40 rem**: le rail devient un **en-tête en haut**, carte `--float-nav` à 8 px des bords (zone sûre du haut en plus): onglets à gauche, outils (recherche, mods, compte, réglages) à droite, boutons de 40 px rayon 8. Les menus compte et quota s'ouvrent vers le bas.

@@ -967,6 +967,7 @@ function SettingsEditor() {
         <div className="cp-settings__phone-bar" data-section>
           <button type="button" className="cp-icon-button" aria-label={words.back} title={words.back} onClick={() => { setQuery(''); setStep('menu'); }}><BackIcon /></button>
           <h2>{searching ? words.search : words.sections[section]}</h2>
+          <SaveNote status={status} />
           <NoticeBand />
         </div>
         <div className="cp-sheet">

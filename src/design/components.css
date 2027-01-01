@@ -2515,14 +2515,16 @@ dl.cp-keys { gap: 0; }
 @container (max-width: 40rem) {
   .cp-keys__table thead { display: none; }
   .cp-keys__table :is(tbody, tr, td) { display: block; }
-  .cp-keys__table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-1) var(--space-2); padding: var(--space-3); border-bottom: var(--border-width) solid var(--color-border); }
+  .cp-keys__table tr { display: grid; grid-template-columns: fit-content(60%) minmax(0, 1fr) auto; align-items: center; gap: var(--space-1); padding: var(--space-3); border-bottom: var(--border-width) solid var(--color-border); }
   .cp-keys__table tbody tr:last-child { border-bottom: 0; }
   .cp-keys__table td { padding: 0; border: 0; min-width: 0; }
-  .cp-keys__name { grid-area: 1 / 1; }
-  .cp-keys__scope { grid-area: 1 / 2; justify-self: end; }
-  .cp-keys__used { grid-area: 2 / 1 / 3 / 3; }
-  .cp-keys__when { grid-area: 3 / 1; font-size: var(--text-xs); }
-  .cp-keys__actions { grid-area: 3 / 2; justify-self: end; }
+  .cp-keys__name { grid-area: 1 / 1 / 2 / 3; }
+  .cp-keys__name code { max-width: 100%; }
+  .cp-keys__scope { grid-area: 1 / 3; justify-self: end; }
+  .cp-keys__used { grid-area: 2 / 1; font-size: var(--text-xs); }
+  .cp-keys__when { grid-area: 2 / 2; font-size: var(--text-xs); }
+  .cp-keys__when::before { content: '· '; color: var(--color-text-muted); }
+  .cp-keys__actions { grid-area: 2 / 3; justify-self: end; }
 }
 
 /* Settings > Logs (LogsPanel.tsx): one line per error or toast, newest first, scrolled inside the section; the text wraps */
