@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use rune::{Cx, El, TextStyle, Tx, el, row, text};
+use rune::{Cx, El, TextEdit, TextStyle, Tx, el, row, text};
 use snowkite_core::protocol::Session;
 use snowkite_core::state::desk::ToastKind;
 use snowkite_core::state::list::worktrees::shown_folder;
@@ -16,21 +16,26 @@ use crate::{Panel, Place, Snowkite, icons};
 
 mod card;
 mod panel;
+mod queue;
 #[cfg(test)]
 mod tests;
 
 pub use card::{news, news_item};
+pub use queue::menu_item;
 
 #[derive(Default)]
 pub struct Branches {
     /// by session, what was pressed on its card and is not over
     cards: BTreeMap<String, card::Pressed>,
     panel: Option<panel::Open>,
+    asking: Option<queue::Asking>,
+    /// what the field of the dialog writes in during the frame that closes it
+    spare: TextEdit,
 }
 
 impl Place for Branches {
     fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
-        panel::overlay(app, cx)
+        queue::overlay(app, cx).or_else(|| panel::overlay(app, cx))
     }
 
     fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
@@ -39,6 +44,7 @@ impl Place for Branches {
             Change::Desk(desk::Change::Out) => panel::left(app, tx),
             Change::Desk(desk::Change::Toasts) | Change::Store(store::Change::Server | store::Change::Machines | store::Change::Sessions | store::Change::Session(_)) => {
                 card::follow(app);
+                queue::follow(app, tx);
                 panel::follow(app, tx);
             }
             _ => {}
@@ -50,7 +56,8 @@ impl Place for Branches {
     }
 
     fn poll(app: &mut Snowkite, now: f64, tx: &mut Tx) -> bool {
-        panel::poll(app, now, tx)
+        let late = queue::poll(app, now, tx);
+        panel::poll(app, now, tx) || late
     }
 }
 

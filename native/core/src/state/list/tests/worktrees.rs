@@ -159,3 +159,81 @@ fn a_branch_is_never_matched_with_a_session_of_another_computer() {
     assert_eq!(name(&[here, there.clone()], Some("abcd1234")).as_deref(), Some("There"));
     assert!(branch_lines(&rows, &[there], None)[0].session.is_none());
 }
+
+/// stays in the queue at every stage, while it works too, and whatever was put off
+#[test]
+fn stays_in_the_queue_at_every_stage() {
+    let news = status(json!({ "ahead": 1 }));
+    let queued = |stage: &str, state: &str| isolated(state, json!({ "status": news, "merge": { "step": "queued", "stage": stage, "at": 1 } }));
+    for stage in ["waiting", "preparing", "rebasing", "checking", "landing", "fixing"] {
+        assert_eq!(branch_card(&queued(stage, "wait"), None), Some(BranchCard::Queued), "{stage}");
+    }
+    for state in ["work", "perm", "starting", "error"] {
+        assert_eq!(branch_card(&queued("waiting", state), None), Some(BranchCard::Queued), "{state}");
+    }
+    assert_eq!(branch_card(&queued("waiting", "wait"), Some(&branch_signature(&read(news.clone())))), Some(BranchCard::Queued));
+}
+
+fn queued(id: &str, at: u64, more: Value, own: Value) -> Session {
+    let tree = with(worktree(json!({ "merge": { "step": "queued", "stage": "waiting", "at": at } })), more);
+    session(id, "wait", with(json!({ "worktree": tree }), own))
+}
+
+fn places(all: &[Session], of: &Session) -> Vec<String> {
+    queue_of(all, of).into_iter().map(|(each, place)| format!("{place} {}", each.id)).collect()
+}
+
+/// goes by the time each one took its place, whatever the order of the list
+#[test]
+fn the_queue_goes_by_the_time_each_took_its_place() {
+    let none = || json!({});
+    let all = [queued("Zoe", 30, none(), none()), queued("Hugo", 10, none(), none()), queued("Lina", 20, none(), none())];
+    assert_eq!(places(&all, &all[2]), ["1 Hugo", "2 Lina", "3 Zoe"]);
+    let same = [queued("b", 5, none(), none()), queued("a", 5, none(), none())];
+    assert_eq!(places(&same, &same[1]), ["1 a", "2 b"], "the same moment: one order on every screen");
+}
+
+/// keeps two bases, two repositories and two computers apart, and leaves out who is not queued
+#[test]
+fn the_queue_keeps_repositories_and_computers_apart() {
+    let none = || json!({});
+    let all = [
+        queued("Lina", 20, none(), none()),
+        queued("Dev", 1, json!({ "base": "develop" }), none()),
+        queued("Web", 2, json!({ "mainRoot": "/work/web" }), none()),
+        queued("Far", 3, none(), json!({ "machine": "studio" })),
+        session("Asked", "wait", json!({ "worktree": worktree(json!({ "merge": { "step": "asked" } })) })),
+        session("Plain", "wait", json!({})),
+        session("Failed", "wait", json!({ "worktree": worktree(json!({ "merge": { "step": "failed", "queued": true, "problem": { "kind": "noCheck" } } })) })),
+    ];
+    assert_eq!(places(&all, &all[0]), ["1 Lina"]);
+    assert_eq!(places(&all, &all[3]), ["1 Far"]);
+    assert!(places(&all, &all[5]).is_empty());
+}
+
+/// says a session waits for its turn, or for its own work to end
+#[test]
+fn says_what_a_queued_session_waits_for() {
+    let none = || json!({});
+    assert_eq!(queue_stage(&queued("Lina", 1, none(), none())), Some("waiting"));
+    for busy in [json!({ "state": "work" }), json!({ "state": "perm" }), json!({ "background": [{ "id": "t", "type": "shell", "description": "d" }] }), json!({ "queued": [{ "id": "m", "text": "t" }] })] {
+        assert_eq!(queue_stage(&queued("Lina", 1, none(), busy.clone())), Some("working"), "{busy}");
+    }
+    assert_eq!(queue_stage(&queued("Lina", 1, json!({ "settingUp": true }), none())), Some("working"));
+    let fixing = isolated("work", json!({ "merge": { "step": "queued", "stage": "fixing", "at": 1 } }));
+    assert_eq!(queue_stage(&fixing), Some("fixing"), "what it works on is what sent it back");
+    assert_eq!(queue_stage(&session("Plain", "wait", json!({}))), None);
+}
+
+/// is offered while the session works, and at rest only with something to merge
+#[test]
+fn a_place_is_offered_when_there_is_something_to_take() {
+    let at = |state: &str, more: Value| can_queue(&isolated(state, more));
+    assert!(at("work", json!({ "status": status(json!({})) })));
+    assert!(!at("wait", json!({ "status": status(json!({})) })));
+    assert!(at("wait", json!({ "status": status(json!({ "dirty": 1 })) })));
+    assert!(at("wait", json!({ "status": status(json!({ "ahead": 1 })), "merge": { "step": "failed", "problem": { "kind": "behind" } } })));
+    assert!(!at("work", json!({ "merge": { "step": "asked" } })));
+    assert!(!at("work", json!({ "merge": { "step": "queued", "stage": "waiting", "at": 1 } })));
+    assert!(!can_queue(&session("Lina", "work", json!({}))), "no branch of its own");
+}

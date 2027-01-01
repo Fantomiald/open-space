@@ -1,17 +1,17 @@
 //! What a session's branch says in its conversation: the card at the end (ready to merge, or a merge that did not go
 //! through), and a line for each thing that became of it.
 
-use rune::{Color, Cx, El, LiveRegion, Span, Tx, col, el, rich, row, text};
+use rune::{Color, Cx, El, LiveRegion, ScrollSpec, Span, TextStyle, Tx, col, el, rich, row, text};
 use snowkite_core::help::format::folder_name;
 use snowkite_core::protocol::{BranchAction, BranchNews, BranchStatus, ClientMessage, MergeProblem, Session, WorktreeInfo};
-use snowkite_core::state::list::worktrees::{BranchCard, branch_card, branch_signature, shown_files};
+use snowkite_core::state::list::worktrees::{BranchCard, branch_card, branch_signature, queue_stage, shown_files};
 use snowkite_core::state::thread::Kind;
 use snowkite_core::words::t;
 
-use super::{home, last_error, reach, session, written};
+use super::{home, last_error, queue, reach, session, written};
 use crate::kit::{Button, Tone, icon_button};
 use crate::screens::menus::{Item, MenuItems, menu_under};
-use crate::screens::shared::marks::can;
+use crate::screens::shared::marks::{can, can_set};
 use crate::screens::shared::sure::{self, Ask};
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
@@ -28,7 +28,8 @@ pub(super) struct Pressed {
 fn stamp(session: &Session) -> String {
     let worktree = session.worktree.as_ref();
     let head = worktree.and_then(|worktree| worktree.status.as_ref()).map(|status| &status.head);
-    format!("{head:?}:{:?}:{:?}", worktree.and_then(|worktree| worktree.merge.as_ref()).map(|merge| &merge.step), session.state)
+    let step = worktree.and_then(|worktree| worktree.merge.as_ref()).map(|merge| &merge.step);
+    format!("{head:?}:{step:?}:{:?}:{:?}", queue_stage(session), session.state)
 }
 
 fn press(app: &mut Snowkite, id: &str, pending: Option<BranchAction>) {
@@ -51,7 +52,11 @@ pub(super) fn follow(app: &mut Snowkite) {
     app.branches.cards = cards;
 }
 
-fn act(app: &mut Snowkite, id: &str, action: BranchAction, tx: &mut Tx) {
+pub(super) fn act(app: &mut Snowkite, id: &str, action: BranchAction, tx: &mut Tx) {
+    // no place without a check to run: its command is asked for first
+    if action == BranchAction::Queue && session(app, id).and_then(|session| session.worktree.as_ref()?.can_check) != Some(true) {
+        return queue::ask(app, id, tx);
+    }
     press(app, id, Some(action.clone()));
     let message = ClientMessage::Branch { session_id: id.to_owned(), action };
     if !app.act(tx, |desk| desk.send(&message))
@@ -69,7 +74,8 @@ fn shown<'a>(app: &'a Snowkite, id: &str) -> Option<(&'a Session, &'a WorktreeIn
     can(&app.state.store, "branch", session.machine.as_deref()).then_some((session, session.worktree.as_ref()?, card))
 }
 
-fn problem_text(problem: &MergeProblem, session: &Session, worktree: &WorktreeInfo) -> Option<String> {
+/// `place`: where the project's check command is written, as this window reaches it.
+fn problem_text(problem: &MergeProblem, session: &Session, worktree: &WorktreeInfo, place: &str) -> Option<String> {
     let words = &t().branches.card.problems;
     Some(match problem {
         MergeProblem::Dirty { count } => (words.dirty)(*count as f64),
@@ -78,13 +84,43 @@ fn problem_text(problem: &MergeProblem, session: &Session, worktree: &WorktreeIn
         MergeProblem::Elsewhere { folder } => (words.elsewhere)(&worktree.base, folder_name(folder)),
         MergeProblem::Git { text } => (words.git)(text),
         MergeProblem::Stopped => words.stopped.to_owned(),
-        MergeProblem::Conflict { .. } | MergeProblem::Red { .. } | MergeProblem::NoStart { .. } | MergeProblem::TimedOut { .. } | MergeProblem::NoCheck | MergeProblem::Other => {
-            return None;
-        }
+        MergeProblem::Conflict { files } => (words.conflict)(&worktree.base, &shown_files(files)),
+        MergeProblem::Red { code, .. } => (words.red)(*code as f64),
+        MergeProblem::NoStart { code, .. } => (words.no_start)(*code as f64, place),
+        MergeProblem::TimedOut { minutes, .. } => (words.timed_out)(*minutes as f64, place),
+        MergeProblem::NoCheck => (words.no_check)(place),
+        MergeProblem::Other => return None,
     })
 }
 
-fn frame(key: String, icon: El, tone: Color, title: String, theme: &Theme) -> El {
+/// The end of what a check wrote, which says why: its end is shown first.
+fn output(id: &str, problem: &MergeProblem, theme: &Theme) -> Option<El> {
+    let (MergeProblem::Red { output, .. } | MergeProblem::NoStart { output, .. } | MergeProblem::TimedOut { output, .. }) = problem else { return None };
+    let output = output.trim();
+    let c = &theme.colors;
+    let key = format!("branch-{id}-output");
+    let opened = key.clone();
+    let words = text(output.to_owned()).font(TextStyle::new(sizes::TEXT_XS, sizes::REGULAR).mono()).color(c.text_secondary).wrap().wrap_anywhere().w_full();
+    (!output.is_empty()).then(|| {
+        col()
+            .key(key)
+            .w_full()
+            .max_h(192.0)
+            .px(12.0)
+            .py(8.0)
+            .radius(sizes::RADIUS_MD)
+            .border(1.0, c.tint_2)
+            .scroll(ScrollSpec::default())
+            .focusable(true)
+            .focus_ring(2.0, 2.0, c.focus)
+            .role("log")
+            .label(t().branches.card.queue.output)
+            .child(words)
+            .on_mount(move |_: &mut Snowkite, tx: &mut Tx| tx.scroll_to_bottom_instant(opened.clone()))
+    })
+}
+
+pub(super) fn frame(key: String, icon: El, tone: Color, title: String, theme: &Theme) -> El {
     let c = &theme.colors;
     let name = text(title.clone()).font(sizes::STRONG.lh(sizes::TEXT_SM * 1.4)).color(c.text).wrap().shrink().min_w(0.0);
     let head = row().w_full().gap(8.0).items_center().role("heading").label(title.clone()).child(icons::sized(icon, sizes::ICON_SM).color(tone)).child(name.a11y_hidden());
@@ -145,7 +181,7 @@ fn more(id: &str, theme: &Theme) -> El {
                 let item = Item::new(words.later).key(format!("branch-{id}-later")).icon(icons::timer()).help(words.later_title);
                 menu.item(item.on_select(move |app, tx| app.act(tx, |desk| desk.snooze_branch(&later, &signature))))
             }
-            BranchCard::Failed => menu,
+            BranchCard::Queued | BranchCard::Failed => menu,
         };
         menu.item(Item::new(words.discard).key(format!("branch-{id}-discard")).icon(icons::remove()).danger(true).on_select(move |app, tx| {
             let Some(ask) = shown(app, &discard).map(|(session, worktree, _)| question(session, worktree)) else { return };
@@ -179,14 +215,29 @@ pub(super) fn view(app: &Snowkite, id: &str) -> Option<El> {
     let pending = pressed.and_then(|pressed| pressed.pending.as_ref());
     let mut buttons = vec![];
     let view = match card {
+        BranchCard::Queued => {
+            if queue_stage(session) != Some("landing") {
+                let leave = button(id, BranchAction::LeaveQueue, words.queue.leave, pending).icon(icons::close()).help(words.queue.leave_title);
+                buttons.push(leave);
+            }
+            queue::card(app, session, &worktree.base, theme)
+        }
         BranchCard::Failed => {
-            let problem = worktree.merge.as_ref().and_then(|merge| merge.problem.as_ref()).and_then(|problem| problem_text(problem, session, worktree));
-            buttons.push(button(id, BranchAction::Merge, words.retry, pending).icon(icons::refresh()).tone(Tone::Primary));
+            let merge = worktree.merge.as_ref();
+            let problem = merge.and_then(|merge| merge.problem.as_ref());
+            let writes = session.machine.is_none() && can_set(&app.state.store, "projectScripts");
+            let place = if writes { words.queue.here } else { words.queue.there };
+            let said = problem.and_then(|problem| problem_text(problem, session, worktree, place));
+            let again = if merge.is_some_and(|merge| merge.queued == Some(true)) { BranchAction::Queue } else { BranchAction::Merge };
+            buttons.push(button(id, again, words.retry, pending).icon(icons::refresh()).tone(Tone::Primary));
             buttons.push(button(id, BranchAction::Dismiss, words.dismiss, pending).tone(Tone::Quiet).help(words.dismiss_title));
-            frame(format!("branch-{id}"), icons::failed(), c.error, words.failed.to_owned(), theme).children(problem.map(|problem| paragraph(problem, theme)))
+            let told = said.map(|said| paragraph(said, theme));
+            frame(format!("branch-{id}"), icons::failed(), c.error, words.failed.to_owned(), theme).children(told).children(problem.and_then(|problem| output(id, problem, theme)))
         }
         BranchCard::Ready(status) => {
             buttons.push(button(id, BranchAction::Merge, words.merge, pending).icon(icons::merge()).tone(Tone::Primary).help((words.merge_title)(&worktree.base)));
+            let queue = button(id, BranchAction::Queue, words.queue.action, pending).icon(icons::timer()).help((words.queue.action_title)(&worktree.base));
+            buttons.push(queue);
             if worktree.can_pr == Some(true) {
                 buttons.push(button(id, BranchAction::Pr, words.pull_request, pending).icon(icons::pull_request()).help((words.pull_request_title)(&worktree.base)));
             }
@@ -200,7 +251,10 @@ pub(super) fn view(app: &Snowkite, id: &str) -> Option<El> {
     }
     // a branch of Claude Desktop's goes from Desktop too: said before anything is done
     let desktop = (worktree.borrowed == Some(true)).then(|| paragraph(words.desktop.to_owned(), theme));
-    Some(view.children(desktop).child(actions().children(buttons.into_iter().map(|button| button.build(theme))).child(more(id, theme))))
+    // in the queue, only leaving it is offered
+    let more = (!matches!(card, BranchCard::Queued)).then(|| more(id, theme));
+    let foot = (!buttons.is_empty()).then(|| actions().children(buttons.into_iter().map(|button| button.build(theme))).children(more));
+    Some(view.children(desktop).children(foot))
 }
 
 /// What happened to a branch, as a line of its conversation: the last of this session.

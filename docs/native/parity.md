@@ -142,6 +142,7 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | An app on the simulator | SimulatorApp.tsx | screens/simulator/app/ | same |
 | Sharp or light picture of a phone | SimulatorQuality.tsx | none | page only: a choice for a linked phone, this computer always has the sharp one |
 | Branches and what to clean | BranchesDialog.tsx, BranchCard.tsx | screens/branches/ | same |
+| The queue of merges: its card, its entry in the session's menu, the dialog that asks for the check | BranchCard.tsx, MergeQueue.tsx, SessionHead.tsx | screens/branches/ | same; the limit of the check is a number field that shows the usual 20 where the page's is empty |
 | Files and code editor | FilesView.tsx, CodeEditor.tsx | screens/files/ | same |
 | File viewer, markdown, pictures, audio | Viewer.tsx, Prose.tsx, Pictures.tsx, AudioPlayer.tsx | screens/shared/media/ | same |
 | A picture being drawn | PictureField.tsx | screens/decoration/ground/mod.rs | same |
