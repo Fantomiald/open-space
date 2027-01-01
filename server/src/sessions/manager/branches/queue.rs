@@ -357,7 +357,7 @@ impl SessionManager {
             base: worktree.base.clone(),
             checked: Some(head.clone()),
         };
-                let Err(problem) = land_branch(landing).await else { return self.leave_landed(session).await };
+        let Err(problem) = land_branch(landing).await else { return self.leave_landed(session).await };
         session.finish_preparing(true);
         if self.stopping() || !self.still(session, place) {
             return;
