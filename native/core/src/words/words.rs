@@ -5628,6 +5628,9 @@ pub struct SettingsPrefsRowsProjectScripts {
     pub none_text: &'static str,
     pub setup: &'static str,
     pub archive: &'static str,
+    pub check: &'static str,
+    pub check_hint: &'static str,
+    pub check_minutes: &'static str,
     pub commands: &'static str,
     pub placeholders: SettingsPrefsRowsProjectScriptsPlaceholders,
     pub remove: fn(&str) -> String,
@@ -5637,6 +5640,7 @@ pub struct SettingsPrefsRowsProjectScripts {
 pub struct SettingsPrefsRowsProjectScriptsPlaceholders {
     pub setup: &'static str,
     pub archive: &'static str,
+    pub check: &'static str,
     pub commands: &'static str,
 }
 
@@ -5646,6 +5650,7 @@ impl SettingsPrefsRowsProjectScriptsPlaceholders {
         match key {
             "setup" => Some(self.setup),
             "archive" => Some(self.archive),
+            "check" => Some(self.check),
             "commands" => Some(self.commands),
             _ => None,
         }
@@ -10818,6 +10823,7 @@ pub struct BranchesCard {
     pub dirty: fn(f64) -> String,
     pub merge: &'static str,
     pub merge_title: fn(&str) -> String,
+    pub queue: BranchesCardQueue,
     pub pull_request: &'static str,
     pub pull_request_title: fn(&str) -> String,
     pub more: &'static str,
@@ -10847,6 +10853,76 @@ pub struct BranchesCard {
     pub dismiss_title: &'static str,
 }
 
+pub struct BranchesCardQueue {
+    pub action: &'static str,
+    pub action_title: fn(&str) -> String,
+    pub title: fn(&str) -> String,
+    pub place: fn(f64, f64) -> String,
+    pub list: &'static str,
+    pub stages: BranchesCardQueueStages,
+    pub fixing: BranchesCardQueueFixing,
+    pub leave: &'static str,
+    pub leave_title: &'static str,
+    pub output: &'static str,
+    pub here: &'static str,
+    pub there: &'static str,
+    pub ask: BranchesCardQueueAsk,
+}
+
+pub struct BranchesCardQueueStages {
+    pub waiting: &'static str,
+    pub working: &'static str,
+    pub preparing: &'static str,
+    pub rebasing: &'static str,
+    pub checking: &'static str,
+    pub landing: &'static str,
+    pub fixing: &'static str,
+}
+
+impl BranchesCardQueueStages {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "waiting" => Some(self.waiting),
+            "working" => Some(self.working),
+            "preparing" => Some(self.preparing),
+            "rebasing" => Some(self.rebasing),
+            "checking" => Some(self.checking),
+            "landing" => Some(self.landing),
+            "fixing" => Some(self.fixing),
+            _ => None,
+        }
+    }
+}
+
+pub struct BranchesCardQueueFixing {
+    pub conflict: &'static str,
+    pub red: &'static str,
+}
+
+impl BranchesCardQueueFixing {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "conflict" => Some(self.conflict),
+            "red" => Some(self.red),
+            _ => None,
+        }
+    }
+}
+
+pub struct BranchesCardQueueAsk {
+    pub title: &'static str,
+    pub text: fn(&str) -> String,
+    pub field: &'static str,
+    pub found: &'static str,
+    pub save: &'static str,
+    pub saving: &'static str,
+    pub late: &'static str,
+    pub elsewhere: &'static str,
+    pub close: &'static str,
+}
+
 pub struct BranchesCardProblems {
     pub dirty: fn(f64) -> String,
     pub behind: fn(&str) -> String,
@@ -10854,6 +10930,11 @@ pub struct BranchesCardProblems {
     pub elsewhere: fn(&str, &str) -> String,
     pub git: fn(&str) -> String,
     pub stopped: &'static str,
+    pub conflict: fn(&str, &str) -> String,
+    pub red: fn(f64) -> String,
+    pub no_start: fn(f64, &str) -> String,
+    pub timed_out: fn(f64, &str) -> String,
+    pub no_check: fn(&str) -> String,
 }
 
 pub struct BranchesSwitchOff {

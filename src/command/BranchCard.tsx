@@ -3,15 +3,17 @@ import type { MergeProblem, SessionInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
 import { folderName } from '../lib/format.ts';
 import type { FeedItem } from '../state/feed.ts';
-import { useCan } from './useCan.ts';
+import { displayName } from '../state/queue.ts';
+import { useCan, useCanSet } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
-import { branchCard, branchSignature, shownFiles } from '../state/worktrees.ts';
-import { BranchIcon, CheckIcon, MergeIcon, MoreIcon, PullRequestIcon, RefreshIcon, RemoveIcon, StartingIcon, TimerIcon, FailedIcon } from './Icons.tsx';
+import { branchCard, branchSignature, queueOf, queueStage, shownFiles } from '../state/worktrees.ts';
+import { BranchIcon, CheckIcon, CloseIcon, MergeIcon, MoreIcon, PullRequestIcon, RefreshIcon, RemoveIcon, StartingIcon, TimerIcon, FailedIcon } from './Icons.tsx';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
 import { askSure } from '../state/sure.ts';
+import { queueBranch } from './MergeQueue.tsx';
 
-type CardAction = 'merge' | 'pr' | 'discard' | 'dismiss';
+type CardAction = 'merge' | 'queue' | 'leaveQueue' | 'pr' | 'discard' | 'dismiss';
 
 /** "3 commits": the number in bold, the word as it is. */
 function Count({ text }: { text: string }) {
@@ -50,7 +52,8 @@ export function BranchNewsItem({ item, sessionId }: { item: FeedItem & { kind: '
   );
 }
 
-const problemText = (problem: MergeProblem, session: SessionInfo) => {
+/** `where`: where the project's check command is written, as this page reaches it. */
+const problemText = (problem: MergeProblem, session: SessionInfo, where: string) => {
   const words = t.branches.card.problems;
   const base = session.worktree?.base ?? '';
   switch (problem.kind) {
@@ -60,9 +63,61 @@ const problemText = (problem: MergeProblem, session: SessionInfo) => {
     case 'elsewhere': return words.elsewhere(base, folderName(problem.folder));
     case 'git': return words.git(problem.text);
     case 'stopped': return words.stopped;
-    case 'conflict': case 'red': case 'noStart': case 'timedOut': case 'noCheck': return null;
+    case 'conflict': return words.conflict(base, shownFiles(problem.files));
+    case 'red': return words.red(problem.code);
+    case 'noStart': return words.noStart(problem.code, where);
+    case 'timedOut': return words.timedOut(problem.minutes, where);
+    case 'noCheck': return words.noCheck(where);
   }
 };
+
+/** The end of what a check wrote is what says why: shown first. */
+const atItsEnd = (box: HTMLPreElement | null) => { if (box) box.scrollTop = box.scrollHeight; };
+
+/** Why a merge did not go through, what to do, and the end of the check's output. */
+function Problem({ problem, session }: { problem: MergeProblem; session: SessionInfo }) {
+  const words = t.branches.card.queue;
+  const writes = useCanSet('projectScripts');
+  const output = 'output' in problem ? problem.output.trim() : '';
+  return (
+    <>
+      <p className="cp-branch-card__text">{problemText(problem, session, writes && !session.machine ? words.here : words.there)}</p>
+      {output && <pre ref={atItsEnd} className="cp-branch-card__output" role="log" aria-live="off" aria-label={words.output} tabIndex={0}>{output}</pre>}
+    </>
+  );
+}
+
+const stageText = (session: SessionInfo) => {
+  const words = t.branches.card.queue;
+  const stage = queueStage(session);
+  const merge = session.worktree?.merge;
+  if (stage === 'fixing' && merge?.step === 'queued' && merge.why) return words.fixing[merge.why];
+  return stage ? words.stages[stage] : '';
+};
+
+/** The queue the session waits in: what is being done of it, its place, and everyone in it. */
+function Queue({ session, base }: { session: SessionInfo; base: string }) {
+  const sessions = useSessions((s) => s.sessions);
+  const words = t.branches.card.queue;
+  const queue = queueOf(Object.values(sessions), session);
+  const place = queue.find((each) => each.session.id === session.id)?.place ?? 1;
+  const stage = queueStage(session);
+  return (
+    <>
+      <h3 className="cp-branch-card__title">{stage === 'waiting' || stage === 'working' ? <TimerIcon /> : <StartingIcon />}{words.title(base)}</h3>
+      <p className="cp-branch-card__facts" aria-live="polite"><strong>{stageText(session)}</strong>{queue.length > 1 && <span>{words.place(place, queue.length)}</span>}</p>
+      {queue.length > 1 && (
+        <ol className="cp-branch-card__queue" aria-label={words.list}>
+          {queue.map((each) => (
+            <li key={each.session.id} aria-current={each.session.id === session.id || undefined}>
+              <span>{each.place}</span><span>{displayName(each.session)}</span><small>{stageText(each.session)}</small>
+            </li>
+          ))}
+        </ol>
+      )}
+    </>
+  );
+}
 
 /** The other choices of a card ("⋯"): later, throw the branch away. */
 function CardMenu({ onLater, onDiscard }: { onLater?: () => void; onDiscard: () => void }) {
@@ -89,7 +144,8 @@ function CardMenu({ onLater, onDiscard }: { onLater?: () => void; onDiscard: () 
 
 /**
  * The card at the end of an isolated session's thread: ready to merge into its base (Merge, Open a PR, Later, Throw
- * the branch away, confirmed in the card itself), or a merge that did not go through (why, and Try again).
+ * the branch away, confirmed in the card itself), its place in the queue of merges, or a merge that did not go through
+ * (why, and Try again).
  */
 export function BranchCardView({ sessionId }: { sessionId: string }) {
   const session = useSessions((s) => s.sessions[sessionId]);
@@ -103,7 +159,7 @@ export function BranchCardView({ sessionId }: { sessionId: string }) {
   const refused = useSessions((s) => s.toasts.findLast((toast) => toast.kind === 'error')?.id);
   const worktree = session?.worktree;
   const card = session ? branchCard(session, snoozed) : null;
-  const stamp = worktree ? `${worktree.status?.head}:${worktree.merge?.step}:${session?.state}:${refused}` : '';
+  const stamp = worktree ? `${worktree.status?.head}:${worktree.merge?.step}:${session && queueStage(session)}:${session?.state}:${refused}` : '';
   useEffect(() => { setPending(null); }, [stamp]);
   useEffect(() => { if (connection !== 'live') setPending(null); }, [connection]);
   // merging or throwing a branch away from a phone needs the desktop's leave (Settings > Devices)
@@ -112,6 +168,7 @@ export function BranchCardView({ sessionId }: { sessionId: string }) {
   const words = t.branches.card;
   const localFiles = worktree.status?.localFiles ?? [];
   const act = (action: CardAction) => { if (send({ t: 'branch', sessionId, action })) setPending(action); };
+  const queue = () => { if (queueBranch(session)) setPending('queue'); };
   const waiting = (action: CardAction) => ({ disabled: !!pending, 'aria-busy': pending === action || undefined });
   const discarding = pending === 'discard';
   const discardable = () => askSure({
@@ -122,17 +179,34 @@ export function BranchCardView({ sessionId }: { sessionId: string }) {
   const desktop = worktree.borrowed ? <p className="cp-branch-card__text">{words.desktop}</p> : null;
   const discard = discarding ? <div className="cp-branch-card__actions"><button type="button" className="cp-button" data-size="small" disabled aria-busy="true"><StartingIcon />{words.discarding}</button></div> : null;
 
+  if (card.kind === 'queued') {
+    return (
+      <li className="cp-feed__item" data-kind="branch">
+        <section className="cp-branch-card" data-tone="quiet">
+          <Queue session={session} base={worktree.base} />
+          {desktop}
+          {queueStage(session) !== 'landing' && (
+            <div className="cp-branch-card__actions">
+              <button type="button" className="cp-button" data-size="small" title={words.queue.leaveTitle} {...waiting('leaveQueue')} onClick={() => act('leaveQueue')}>{pending === 'leaveQueue' ? <StartingIcon /> : <CloseIcon />}{words.queue.leave}</button>
+            </div>
+          )}
+        </section>
+      </li>
+    );
+  }
+
   if (card.kind === 'failed') {
-    const problem = worktree.merge?.step === 'failed' ? problemText(worktree.merge.problem, session) : null;
+    const failure = worktree.merge?.step === 'failed' ? worktree.merge : null;
+    const again = failure?.queued ? 'queue' : 'merge';
     return (
       <li className="cp-feed__item" data-kind="branch">
         <section className="cp-branch-card" data-tone="failed" aria-live="polite">
           <h3 className="cp-branch-card__title"><FailedIcon />{words.failed}</h3>
-          {problem && <p className="cp-branch-card__text">{problem}</p>}
+          {failure && <Problem problem={failure.problem} session={session} />}
           {!discard && desktop}
           {discard ?? (
             <div className="cp-branch-card__actions">
-              <button type="button" className="cp-button" data-size="small" data-variant="primary" {...waiting('merge')} onClick={() => act('merge')}>{pending === 'merge' ? <StartingIcon /> : <RefreshIcon />}{words.retry}</button>
+              <button type="button" className="cp-button" data-size="small" data-variant="primary" {...waiting(again)} onClick={failure?.queued ? queue : () => act('merge')}>{pending === again ? <StartingIcon /> : <RefreshIcon />}{words.retry}</button>
               <button type="button" className="cp-button" data-size="small" data-variant="quiet" title={words.dismissTitle} {...waiting('dismiss')} onClick={() => act('dismiss')}>{words.dismiss}</button>
               <CardMenu onDiscard={discardable} />
             </div>
@@ -157,6 +231,7 @@ export function BranchCardView({ sessionId }: { sessionId: string }) {
         {discard ?? (
           <div className="cp-branch-card__actions">
             <button type="button" className="cp-button" data-size="small" data-variant="primary" title={words.mergeTitle(worktree.base)} {...waiting('merge')} onClick={() => act('merge')}>{pending === 'merge' ? <StartingIcon /> : <MergeIcon />}{words.merge}</button>
+            <button type="button" className="cp-button" data-size="small" title={words.queue.actionTitle(worktree.base)} {...waiting('queue')} onClick={queue}>{pending === 'queue' ? <StartingIcon /> : <TimerIcon />}{words.queue.action}</button>
             {worktree.canPr && <button type="button" className="cp-button" data-size="small" title={words.pullRequestTitle(worktree.base)} {...waiting('pr')} onClick={() => act('pr')}>{pending === 'pr' ? <StartingIcon /> : <PullRequestIcon />}{words.pullRequest}</button>}
             <CardMenu onLater={() => snooze(sessionId, branchSignature(status))} onDiscard={discardable} />
           </div>

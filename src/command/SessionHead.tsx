@@ -1,13 +1,16 @@
 import { type ReactNode, useCallback, useRef, useState } from 'react';
 import { browserId } from '../../shared/browser.ts';
+import type { SessionInfo } from '../../shared/protocol.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
 import { useDevServers } from '../state/dev-servers.ts';
 import { shownUrl } from '../state/pip.ts';
 import { type PanelView, useSessions } from '../state/sessions.ts';
 import { tabsOf, useTerminals } from '../state/terminals.ts';
+import { canQueue, queueStage } from '../state/worktrees.ts';
 import { AgentFace, type Subagent } from './Feed.tsx';
-import { AgentIcon, BranchIcon, OverviewIcon, PlayIcon } from './Icons.tsx';
+import { AgentIcon, BranchIcon, CloseIcon, OverviewIcon, PlayIcon, TimerIcon } from './Icons.tsx';
+import { queueBranch } from './MergeQueue.tsx';
 import { type Tab, useToolTabs } from './useToolTabs.tsx';
 import type { WorkView } from './SessionTabs.tsx';
 import { useCan } from './useCan.ts';
@@ -66,6 +69,17 @@ export function GitButton({ sessionId, open, onToggle }: { sessionId: string; op
       </button>
     </Tooltip>
   );
+}
+
+/** The queue of merges in a session's menu: to take a place while it still works, its card being hidden then, or to leave it. */
+export function QueueItem({ session, close }: { session: SessionInfo; close: () => void }) {
+  const acts = useCan('branch', session);
+  const words = t.branches.card.queue;
+  const stage = queueStage(session);
+  if (!acts || !session.worktree) return null;
+  if (stage && stage !== 'landing') return <button type="button" role="menuitem" title={words.leaveTitle} onClick={() => { close(); useSessions.getState().send({ t: 'branch', sessionId: session.id, action: 'leaveQueue' }); }}><CloseIcon />{words.leave}</button>;
+  if (!canQueue(session)) return null;
+  return <button type="button" role="menuitem" title={words.actionTitle(session.worktree.base)} onClick={() => { close(); queueBranch(session); }}><TimerIcon />{words.action}</button>;
 }
 
 const shortAddress = (url: string) => url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');

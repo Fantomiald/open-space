@@ -34,7 +34,8 @@ import { FilesView } from './FilesView.tsx';
 import { ChipLine, PanelTabs, useWorkViews } from './SessionTabs.tsx';
 import { DevServers, useServers } from './DevServers.tsx';
 import { tasksBeside } from '../state/dev-servers.ts';
-import { AgentsButton, GitButton, ToolsButton } from './SessionHead.tsx';
+import { MergeQueueDialog } from './MergeQueue.tsx';
+import { AgentsButton, GitButton, QueueItem, ToolsButton } from './SessionHead.tsx';
 import { TeamBar } from './TeamBar.tsx';
 import { TerminalSlot } from './TerminalSlot.tsx';
 import { OpenTabs, useTabbed } from './OpenTabs.tsx';
@@ -95,6 +96,7 @@ function SessionHeadItems({ close, session, searchOpen, onSearch, onKeys, onAllo
             )}
             view={(
               <>
+                <QueueItem session={session} close={close} />
                 {zoom && <button type="button" role="menuitem" title={zoom.zoomed ? words.unzoomTitle : undefined} onClick={pick(zoom.toggle)}>{zoom.zoomed ? <MinimizeIcon /> : <MaximizeIcon />}{zoom.zoomed ? words.unzoom : words.zoom}</button>}
                 {popOut && <button type="button" role="menuitem" onClick={pick(popOut)}><PopOutIcon />{t.common.out.popOut}</button>}
                 {detached && <button type="button" role="menuitem" onClick={pick(() => putBack({ kind: 'session', sessionId: session.id }))}><PutBackIcon />{t.common.out.putBack}</button>}
@@ -397,6 +399,7 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
         </div>}
         {headMenu.menu && <ContextMenu key={headMenu.menu.id} menu={headMenu.menu} label={displayName(session)} onClose={headMenu.close}>{headItems(headMenu.close)}</ContextMenu>}
         {dialog}
+        <MergeQueueDialog sessionId={session.id} />
         {secretsOpen && <SecretsDialog session={session} name={secretsOpen.name} onClose={() => openSecrets(null)} />}
         {allowedOpen && <AllowedDialog session={session} onClose={() => setAllowedOpen(false)} />}
         {session.error && <p className="cp-detail__error" role="alert"><FailedIcon /><span>{session.error}</span></p>}

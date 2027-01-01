@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useId, useMemo, useState } from 'react';
 import { MAX_PROJECT_SCRIPTS, MAX_SCRIPT, type ProjectScripts as Scripts } from '../../shared/app-preferences.ts';
 import { isFullPath } from '../../shared/paths.ts';
 import { agentClis, PERMISSION_MODES, type WorkerCli } from '../../shared/protocol.ts';
+import { MAX_SCRIPT_MINUTES } from '../../shared/scripts.ts';
 import { seenRepos } from '../../shared/tag-rules.ts';
 import { t } from '../i18n/index.ts';
 import { agentName } from '../state/agent-name.ts';
@@ -28,6 +29,7 @@ export function ProjectScripts({ value, onChange }: { value: Projects; onChange:
   const status = useSessions((s) => s.workerStatus);
   const claudeModels = useSessions((s) => s.models);
   const modelsOf = (provider: WorkerCli | 'claude' | undefined) => (provider && provider !== 'claude' ? (details[provider]?.models ?? []).map(({ id, name }) => [id, name] as const) : claudeModels.map(({ value: id, label }) => [id, label] as const));
+  const hint = useId();
   const roots = Object.keys(value);
   const free = seen.filter((root) => !roots.includes(root));
   const add = (root: string) => { onChange({ ...value, [root]: { setup: '', archive: '' } }); setTyping(false); setOther(''); setUnfolded(root); };
@@ -58,11 +60,14 @@ export function ProjectScripts({ value, onChange }: { value: Projects; onChange:
           </header>
           {unfolded === root && <>
           <ProjectStart scripts={value[root]!} agents={agentClis(preferences).filter((cli) => status[cli] || cli === value[root]!.provider)} name={(cli) => agentName(cli, preferences)} models={modelsOf(value[root]!.provider)} onChange={(change) => onChange({ ...value, [root]: { ...value[root]!, ...change } })} />
-          {(['setup', 'archive', 'commands'] as const).map((which) => (
-            <label key={which} className="cp-scripts__field">
+          {(['setup', 'archive', 'check', 'commands'] as const).map((which) => (
+            <Fragment key={which}>
+            <label className="cp-scripts__field">
               <span>{words[which]}</span>
-              <textarea rows={1} maxLength={MAX_SCRIPT} value={value[root]![which] ?? ''} placeholder={words.placeholders[which]} spellCheck={false} autoCapitalize="none" onChange={(e) => onChange({ ...value, [root]: { ...value[root]!, [which]: e.target.value } })} />
+              <textarea rows={1} aria-describedby={which === 'check' ? hint : undefined} maxLength={MAX_SCRIPT} value={value[root]![which] ?? ''} placeholder={words.placeholders[which]} spellCheck={false} autoCapitalize="none" onChange={(e) => onChange({ ...value, [root]: { ...value[root]!, [which]: e.target.value } })} />
             </label>
+            {which === 'check' && <CheckLimit hint={hint} minutes={value[root]!.checkMinutes} onChange={(checkMinutes) => onChange({ ...value, [root]: { ...value[root]!, checkMinutes } })} />}
+            </Fragment>
           ))}
           <div className="cp-scripts__share">
             <span className="cp-row__hint">{words.shareHint}</span>
@@ -73,6 +78,28 @@ export function ProjectScripts({ value, onChange }: { value: Projects; onChange:
       ))}
       {roots.length > 0 && <p className="cp-row__hint">{words.shared}</p>}
     </div>
+  );
+}
+
+/** What the queue stops the check after when nothing is given (ProjectScripts.checkMinutes). */
+const USUAL_MINUTES = '20';
+
+/** What the check is for, and how long it may take: empty is the usual limit, a number is brought within the bounds. */
+function CheckLimit({ hint, minutes, onChange }: { hint: string; minutes: number | undefined; onChange: (minutes: number | undefined) => void }) {
+  const [typed, setTyped] = useState<string | null>(null);
+  const words = t.settings.prefs.rows.projectScripts;
+  const type = (text: string) => {
+    setTyped(text);
+    onChange(text === '' ? undefined : Math.min(Math.max(Math.round(Number(text)), 1), MAX_SCRIPT_MINUTES));
+  };
+  return (
+    <>
+      <p id={hint} className="cp-row__hint cp-scripts__hint">{words.checkHint}</p>
+      <label className="cp-scripts__field">
+        <span>{words.checkMinutes}</span>
+        <input type="number" autoComplete="off" min={1} max={MAX_SCRIPT_MINUTES} inputMode="numeric" value={typed ?? minutes ?? ''} placeholder={USUAL_MINUTES} onChange={(event) => type(event.target.value)} onBlur={() => setTyped(null)} />
+      </label>
+    </>
   );
 }
 
