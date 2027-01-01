@@ -229,10 +229,6 @@ pub struct Notch {
     known: Option<HashSet<String>>,
     /// every request and end it opened for, or that the user had before their eyes: it opens once for each
     told: HashSet<String>,
-    /// the ends the user opened from here: they no longer say they are done
-    read: HashSet<String>,
-    /// the time, in milliseconds
-    now: f64,
     /// how wide its ear is; none for a pill while the user is in Snowkite, which it would cover
     ear: f32,
     /// until when the buttons of a request answer nothing
@@ -502,11 +498,6 @@ fn poll(app: &mut Snowkite, clock: f64, tx: &mut Tx) -> bool {
     let ear = if app.notch.drawn { app.notch.ear } else { ear(app) };
     changed |= ear != app.notch.ear;
     app.notch.ear = ear;
-    app.notch.now = tx.unix_ms() as f64;
-    let lingers = every_line(app).iter().filter_map(|line| line.lingers(app)).fold(f64::INFINITY, f64::min);
-    if lingers.is_finite() {
-        tx.wake_after(Duration::from_secs_f64(lingers / 1000.0 + 0.1));
-    }
     let held = app.notch.held.len();
     app.notch.held.retain(|_, until| *until > now);
     let Notch { held: holds, answered, .. } = &mut app.notch;
@@ -568,7 +559,6 @@ fn end(status: Status, line: &Line) -> String {
 
 /// Something came: it shows by itself, unless the user is in Snowkite, uses the notch, or does not want it to.
 fn news(app: &mut Snowkite, tx: &mut Tx) {
-    app.notch.now = tx.unix_ms() as f64;
     let mut there = HashSet::new();
     let mut resumed = vec![];
     let mut new = vec![];
@@ -677,19 +667,12 @@ fn show(app: &mut Snowkite, view: View, tx: &mut Tx) {
     }
 }
 
-/// The user opened this line, or what it is of.
-fn read(app: &mut Snowkite, of: &str) {
-    let ends: Vec<String> = every_line(app).iter().filter(|line| line.id == of || line.sessions().iter().any(|session| session.id == of)).map(Line::end).collect();
-    app.notch.read.extend(ends);
-}
-
 /// What was read is seen once it is no longer in sight: it would leave the list under the eyes of the user.
 fn leave(app: &mut Snowkite, tx: &mut Tx) {
     let View::Talk(id) = std::mem::take(&mut app.notch.view) else { return };
     if !app.notch.looked_at {
         return;
     }
-    read(app, &id);
     let seen: Vec<String> = line(app, &id).iter().flat_map(Line::sessions).map(|session| session.id.clone()).collect();
     for id in seen {
         let effects = app.state.mark_seen(&id, true);
@@ -748,7 +731,6 @@ fn pointed(app: &mut Snowkite, over: bool, tx: &mut Tx) {
 fn open(app: &mut Snowkite, session: &str, tx: &mut Tx) {
     app.notch.dismissed = app.notch.hovered;
     app.notch.hovered = false;
-    read(app, session);
     close(app, tx);
     notify::bring(app, Some(session), None, tx);
 }

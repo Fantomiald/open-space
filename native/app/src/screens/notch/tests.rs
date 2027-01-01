@@ -654,32 +654,17 @@ fn open_it_covers_the_closed_one_at_every_frame() {
     }
 }
 
-/// Read at once because it was on the screen, it still says it is done, until it is opened from there or for too long.
+/// It says what the list of sessions says: read there, it is no longer done here either.
 #[test]
-fn what_ended_stays_done_for_a_while_even_read() {
-    let mut desk = Desk::new(&[session("a", "work", &json!({}))]);
-    let mut now = 0.0;
-    desk.window.rt.update(|_, tx| now = tx.unix_ms() as f64);
-    let ended = |ago: f64| session("a", "wait", &json!({ "turns": 2, "lastSeq": 4, "seenSeq": 4, "stateSince": now - ago }));
+fn what_was_read_in_snowkite_is_no_longer_done_here() {
+    let mut desk = Desk::new(&[session("a", "work", &json!({})), session("b", "work", &json!({}))]);
+    desk.becomes(&session("b", "wait", &json!({ "turns": 2, "lastSeq": 4 })));
     let counts = |desk: &Desk| super::counts(&super::lines(&desk.window.rt.state)).into_iter().map(|(status, count, _)| (status, count)).collect::<Vec<_>>();
-    desk.becomes(&ended(1_000.0));
+    assert_eq!(counts(&desk), [(Status::Finished, 1), (Status::Working, 1)]);
     desk.window.rt.update(|app, tx| {
-        let effects = app.state.mark_seen("a", true);
+        let effects = app.state.mark_seen("b", true);
         app.apply(effects, tx);
     });
     desk.settle();
-    assert_eq!(counts(&desk), [(Status::Finished, 1)]);
-    desk.show(View::Talk("a".into()));
-    desk.window.rt.update(super::close);
-    desk.settle();
-    assert_eq!(counts(&desk), [], "opened from there");
-
-    let mut desk = Desk::new(&[session("a", "work", &json!({}))]);
-    desk.becomes(&ended(660_000.0));
-    desk.window.rt.update(|app, tx| {
-        let effects = app.state.mark_seen("a", true);
-        app.apply(effects, tx);
-    });
-    desk.settle();
-    assert_eq!(counts(&desk), [], "too long ago");
+    assert_eq!(counts(&desk), [(Status::Working, 1)]);
 }
