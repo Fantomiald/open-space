@@ -74,9 +74,10 @@ pub fn queue_stage(session: &Session) -> Option<&str> {
 
 /// Whether "Merge when ready" has something to take, now or once the session has finished.
 pub fn can_queue(session: &Session) -> bool {
-    session.worktree.as_ref().is_some_and(|worktree| {
-        worktree.merge.as_ref().is_none_or(|merge| merge.step == MergeStep::Failed) && (is_busy(session) || worktree.status.as_ref().is_none_or(has_news))
-    })
+    session
+        .worktree
+        .as_ref()
+        .is_some_and(|worktree| worktree.merge.as_ref().is_none_or(|merge| merge.step == MergeStep::Failed) && (is_busy(session) || worktree.status.as_ref().is_none_or(has_news)))
 }
 
 /// The queue a session is in, or would join: the queued sessions of its computer, repository and base, the first one

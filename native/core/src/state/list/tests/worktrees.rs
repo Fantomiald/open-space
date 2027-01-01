@@ -216,7 +216,12 @@ fn the_queue_keeps_repositories_and_computers_apart() {
 fn says_what_a_queued_session_waits_for() {
     let none = || json!({});
     assert_eq!(queue_stage(&queued("Lina", 1, none(), none())), Some("waiting"));
-    for busy in [json!({ "state": "work" }), json!({ "state": "perm" }), json!({ "background": [{ "id": "t", "type": "shell", "description": "d" }] }), json!({ "queued": [{ "id": "m", "text": "t" }] })] {
+    for busy in [
+        json!({ "state": "work" }),
+        json!({ "state": "perm" }),
+        json!({ "background": [{ "id": "t", "type": "shell", "description": "d" }] }),
+        json!({ "queued": [{ "id": "m", "text": "t" }] }),
+    ] {
         assert_eq!(queue_stage(&queued("Lina", 1, none(), busy.clone())), Some("working"), "{busy}");
     }
     assert_eq!(queue_stage(&queued("Lina", 1, json!({ "settingUp": true }), none())), Some("working"));

@@ -314,7 +314,22 @@ fn project(app: &Snowkite, root: &str, typed: &[TextEdit; 4], phone: bool, layer
     });
     let hint = text(words.share_hint).font(HINT).color(c.text_muted).wrap().grow(1.0).min_w(0.0);
     let share = row().w_full().gap(12.0).items_center().child(hint).child(share.build(theme).shrink_by(0.0));
-    region.child(col().w_full().pt(8.0).pb(12.0).pl(if phone { 0.0 } else { 22.0 }).gap(8.0).children(starts).child(setup).child(archive).child(check).child(check_hint).child(minutes).child(commands).child(share))
+    region.child(
+        col()
+            .w_full()
+            .pt(8.0)
+            .pb(12.0)
+            .pl(if phone { 0.0 } else { 22.0 })
+            .gap(8.0)
+            .children(starts)
+            .child(setup)
+            .child(archive)
+            .child(check)
+            .child(check_hint)
+            .child(minutes)
+            .child(commands)
+            .child(share),
+    )
 }
 
 /// How long the check of a project may take.

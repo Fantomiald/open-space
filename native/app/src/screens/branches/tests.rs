@@ -517,7 +517,11 @@ fn in_queue(id: &str, name: &str, stage: &str, at: u64) -> Value {
 impl Bench {
     /// What left that the queue asks: about a branch (its state aside), the settings, the project's commands.
     fn left(&self) -> Vec<Value> {
-        self.sent.try_iter().map(|text| serde_json::from_str::<Value>(&text).expect("JSON")).filter(|message| message["action"] != "refresh" && ["branch", "preferences", "projectCommands"].iter().any(|kind| message["t"] == *kind)).collect()
+        self.sent
+            .try_iter()
+            .map(|text| serde_json::from_str::<Value>(&text).expect("JSON"))
+            .filter(|message| message["action"] != "refresh" && ["branch", "preferences", "projectCommands"].iter().any(|kind| message["t"] == *kind))
+            .collect()
     }
 
     fn write(&mut self, typed: &str) {
@@ -564,7 +568,13 @@ fn a_queued_card_says_its_place_and_every_stage() {
     for words in ["In the queue for main", "place 2 of 2", "Running the check", "Zoe", "The sessions of the queue, in order"] {
         assert!(bench.reads(words), "{words}: {}", bench.tree());
     }
-    for (stage, words) in [("preparing", "Putting its work in one commit"), ("rebasing", "Rebasing"), ("checking", "Running the check"), ("landing", "Merging"), ("fixing", "Sent back: the session is fixing it")] {
+    for (stage, words) in [
+        ("preparing", "Putting its work in one commit"),
+        ("rebasing", "Rebasing"),
+        ("checking", "Running the check"),
+        ("landing", "Merging"),
+        ("fixing", "Sent back: the session is fixing it"),
+    ] {
         bench.told(in_queue("a", "Lina", stage, 2));
         assert!(bench.reads(words), "{words}: {}", bench.tree());
         assert_eq!(bench.named("Leave the queue").is_some(), stage != "landing", "{stage}");

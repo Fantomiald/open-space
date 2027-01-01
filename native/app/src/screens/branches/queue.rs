@@ -22,7 +22,10 @@ const SEEN: f64 = 8.0;
 enum Step {
     Typing,
     /// sent on the connection `reach`; `due` is set at the next frame
-    Saving { due: Option<f64>, reach: Option<u64> },
+    Saving {
+        due: Option<f64>,
+        reach: Option<u64>,
+    },
     Late,
 }
 
@@ -204,7 +207,8 @@ pub(super) fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
             Button::new(format!("queue-found-{}", each.name), each.command.clone()).disabled(saving).on_press(press).build(theme).max_w_full()
         })
         .collect();
-    let found = (!found.is_empty()).then(|| col().w_full().gap(6.0).role("group").label(words.found).child(said(words.found)).child(row().w_full().flex_wrap().gap(8.0).children(found)));
+    let found =
+        (!found.is_empty()).then(|| col().w_full().gap(6.0).role("group").label(words.found).child(said(words.found)).child(row().w_full().flex_wrap().gap(8.0).children(found)));
     let late = matches!(asking.step, Step::Late).then(|| said(words.late).key("queue-late").role("status"));
     let cancel = Button::new("queue-cancel", t().branches.card.cancel).on_press(close).build(theme);
     let label = if saving { words.saving } else { words.save };
