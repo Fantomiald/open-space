@@ -12,6 +12,7 @@ pub mod code_repo;
 pub(crate) mod exec;
 mod local_files;
 pub mod pending_git;
+pub mod rebase;
 pub mod starts;
 
 use std::borrow::Cow;
@@ -113,6 +114,8 @@ pub struct Landing {
     pub worktree_root: PathBuf,
     pub branch: String,
     pub base: String,
+    /// the commit its check ran on: the branch lands only if it is still that one
+    pub checked: Option<String>,
 }
 
 /// Where a borrowed conversation goes on: `root` None, a folder is to be made for the branch.
@@ -759,7 +762,7 @@ pub fn land_branch(landing: Landing) -> impl Future<Output = Result<(), MergePro
 
 /// The outer error is git's, the inner one a reason of ours.
 async fn land(landing: &Landing) -> Result<Result<(), MergeProblem>, GitError> {
-    let Landing { main_root, worktree_root, branch, base } = landing;
+    let Landing { main_root, worktree_root, branch, base, checked } = landing;
     let dirty = uncommitted(worktree_root).await?;
     if !dirty.is_empty() {
         return Ok(Err(MergeProblem::Dirty { count: Num(dirty.len() as f64) }));
@@ -771,7 +774,7 @@ async fn land(landing: &Landing) -> Result<Result<(), MergeProblem>, GitError> {
     let refs = BaseRefs::of(main_root, base).await;
     let before = commit_of(main_root, &["--verify", refs.local().unwrap_or(refs.tip())]).await?;
     let after = commit_of(main_root, &["--verify", &local(branch)]).await?;
-    if !is_ancestor(main_root, &before, &after).await {
+    if checked.as_ref().is_some_and(|checked| *checked != after) || !is_ancestor(main_root, &before, &after).await {
         return Ok(Err(MergeProblem::Behind));
     }
     let holder = worktree_list(main_root).await?.into_iter().find(|entry| entry.branch.as_ref() == Some(base));

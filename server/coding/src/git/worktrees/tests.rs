@@ -85,7 +85,7 @@ async fn a_config_taken_for_a_moment_is_waited_for() {
 }
 
 async fn land(root: &Path, made: &NewWorktree, base: &str) -> Result<(), MergeProblem> {
-    let landing = Landing { main_root: root.to_owned(), worktree_root: made.root.clone(), branch: made.branch.clone(), base: base.to_owned() };
+    let landing = Landing { main_root: root.to_owned(), worktree_root: made.root.clone(), branch: made.branch.clone(), base: base.to_owned(), checked: None };
     LocalSet::new().run_until(async { land_branch(landing).await }).await
 }
 
@@ -427,6 +427,26 @@ async fn a_worktree_off_its_branch_is_never_landed() {
     assert!(check_on_branch(&made.root, &made.branch).await.is_err());
 }
 
+/// what was checked is what lands: a branch that is another commit by then is left alone, and the base too
+#[tokio::test]
+async fn only_the_commit_that_was_checked_lands() {
+    let scratch = scratch();
+    let root = repository(&scratch);
+    let made = make(&root, "Lina", "pay", "main", BranchNote::default()).await;
+    commit(&made.root, "pay.ts", "pay\n");
+    let head = |rev: &str| sh(&root, &["rev-parse", rev]).trim().to_owned();
+    let (base, checked) = (head("main"), head(&made.branch));
+    let landing =
+        |checked: &str| Landing { main_root: root.clone(), worktree_root: made.root.clone(), branch: made.branch.clone(), base: "main".into(), checked: Some(checked.to_owned()) };
+    commit(&made.root, "late.ts", "late\n");
+    let local = LocalSet::new();
+    assert_eq!(local.run_until(async { land_branch(landing(&checked)).await }).await, Err(MergeProblem::Behind));
+    assert_eq!(head("main"), base);
+    let now = head(&made.branch);
+    assert_eq!(local.run_until(async { land_branch(landing(&now)).await }).await, Ok(()));
+    assert_eq!(head("main"), now);
+}
+
 /// two merges into one base at once: the base never loses the commit of either
 #[tokio::test]
 async fn two_merges_into_one_base_at_once() {
@@ -437,7 +457,7 @@ async fn two_merges_into_one_base_at_once() {
     let second = make(&root, "Tom", "two", "release", BranchNote::default()).await;
     commit(&first.root, "one.ts", "one\n");
     commit(&second.root, "two.ts", "two\n");
-    let landing = |made: &NewWorktree| Landing { main_root: root.clone(), worktree_root: made.root.clone(), branch: made.branch.clone(), base: "release".into() };
+    let landing = |made: &NewWorktree| Landing { main_root: root.clone(), worktree_root: made.root.clone(), branch: made.branch.clone(), base: "release".into(), checked: None };
     let local = LocalSet::new();
     for _ in 0..3 {
         let outcomes = local.run_until(async { join_all([&first, &second].map(|made| land_branch(landing(made)))).await }).await;
@@ -461,7 +481,7 @@ async fn a_merge_goes_on_when_nobody_waits() {
     let root = repository(&scratch);
     let made = make(&root, "Lina", "pay", "main", BranchNote::default()).await;
     commit(&made.root, "pay.ts", "pay\n");
-    let landing = Landing { main_root: root.clone(), worktree_root: made.root.clone(), branch: made.branch.clone(), base: "main".into() };
+    let landing = Landing { main_root: root.clone(), worktree_root: made.root.clone(), branch: made.branch.clone(), base: "main".into(), checked: None };
     LocalSet::new()
         .run_until(async {
             drop(land_branch(landing));

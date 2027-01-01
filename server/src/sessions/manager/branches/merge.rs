@@ -66,8 +66,13 @@ impl SessionManager {
     async fn land(&self, session: Rc<Session>, worktree: WorktreeInfo, retried: bool, then_off: bool) {
         self.stop_setup(&worktree.root).await;
         let worktree = WorktreeInfo { setting_up: false, ..worktree };
-        let landing =
-            Landing { main_root: PathBuf::from(&worktree.main_root), worktree_root: PathBuf::from(&worktree.root), branch: worktree.branch.clone(), base: worktree.base.clone() };
+        let landing = Landing {
+            main_root: PathBuf::from(&worktree.main_root),
+            worktree_root: PathBuf::from(&worktree.root),
+            branch: worktree.branch.clone(),
+            base: worktree.base.clone(),
+            checked: None,
+        };
         if let Err(problem) = land_branch(landing).await {
             session.finish_preparing(true);
             if problem == MergeProblem::Behind && !retried {
@@ -96,7 +101,7 @@ impl SessionManager {
     }
 
     fn merge_failed(&self, session: &Session, worktree: WorktreeInfo, problem: MergeProblem, then_off: bool) {
-        session.set_worktree(Some(WorktreeInfo { merge: Some(MergeState::Failed { problem, then_off }), ..worktree }));
+        session.set_worktree(Some(WorktreeInfo { merge: Some(MergeState::Failed { problem, then_off, queued: false }), ..worktree }));
         self.look_again(&session.snapshot().id);
     }
 
