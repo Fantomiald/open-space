@@ -1555,7 +1555,7 @@ impl Accounts {
     }
 
     /// An agent found and signed in, as a look for the programs would leave it.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn put_agent(&self, cli: &str, file: &str) {
         self.center.put_launch(cli, AgentLaunch { file: file.to_owned(), args: Vec::new(), env: Environment::new(), masked: Vec::new() });
     }

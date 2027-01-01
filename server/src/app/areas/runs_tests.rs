@@ -16,6 +16,7 @@ use crate::app::tests::{app_from, page};
 use crate::base::environment::Environment;
 use crate::claude::process::ClaudeBinary;
 use crate::mcp::server::Caller;
+#[cfg(unix)]
 use crate::mods::ModKind;
 use crate::web::security::Principal;
 
@@ -33,6 +34,8 @@ async fn on_a_computer<F: Future<Output = ()>>(max_live: &str, claude: bool, tes
         ("OFFICE_DIR".to_owned(), data.to_string_lossy().into_owned()),
         ("OFFICE_MAX_LIVE".to_owned(), max_live.to_owned()),
         ("PATH".to_owned(), std::env::var("PATH").unwrap()),
+        // the kit of the mods, without the page built
+        ("OFFICE_DIST".to_owned(), concat!(env!("CARGO_MANIFEST_DIR"), "/../public").to_owned()),
     ]);
     env.extend(std::env::var("SystemRoot").map(|root| ("SystemRoot".to_owned(), root)));
     let app = app_from(&data, env, None, Vec::new());
