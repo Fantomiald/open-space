@@ -7,6 +7,7 @@ use shared::types::{BranchNews, MergeProblem, MergeState, Num, OfficeEvent, Work
 use tokio::task::spawn_local;
 
 use super::check_free;
+use crate::git::worktrees::rebase::put_back_left;
 use crate::git::worktrees::starts::BaseRefs;
 use crate::git::worktrees::{Landing, branch_status, land_branch};
 use crate::i18n::{Merge, PullRequest, st};
@@ -24,6 +25,7 @@ impl SessionManager {
     pub async fn merge_branch(&self, id: &str, then_off: bool) -> Result<(), String> {
         let (session, worktree) = self.isolated(id)?;
         check_free(&session)?;
+        put_back_left(Path::new(&worktree.root), &worktree.branch).await.map_err(|error| error.0)?;
         let status = branch_status(&PathBuf::from(&worktree.root), &worktree.base).await.map_err(|error| error.0)?;
         let (tip, bases) = BaseRefs::of(Path::new(&worktree.root), &worktree.base).await.named();
         // read again: another click (another tab) may have asked meanwhile

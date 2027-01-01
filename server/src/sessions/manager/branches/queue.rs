@@ -6,14 +6,14 @@
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use shared::types::{AttentionKind, BranchNews, BranchStatus, MergeProblem, MergeState, Num, OfficeEvent, QueueReturn, QueueStage, SessionInfo, SessionState, WorktreeInfo};
+use shared::types::{AttentionKind, BranchStatus, MergeProblem, MergeState, Num, OfficeEvent, QueueReturn, QueueStage, SessionInfo, SessionState, WorktreeInfo};
 use tokio::sync::watch;
 use tokio::task::spawn_local;
 
 use super::chosen::Checked;
 use super::is_busy;
 use crate::base::{random_hex, text};
-use crate::git::worktrees::rebase::{Rebased, put_back, rebase_branch};
+use crate::git::worktrees::rebase::{Rebased, put_back, put_back_left, rebase_branch};
 use crate::git::worktrees::starts::BaseRefs;
 use crate::git::worktrees::{Landing, branch_status, is_from_fork, land_branch, project_of};
 use crate::i18n::{Merge, QueueFix, st};
@@ -86,6 +86,12 @@ fn set_place(session: &Session, place: &Place, stage: QueueStage) {
     set_merge(session, Some(MergeState::Queued { stage, at, returns, why }));
 }
 
+/// The branch is still the commit that was checked, and its base has commits it lacks.
+async fn base_moved_alone(worktree: &WorktreeInfo, head: &str) -> bool {
+    let status = branch_status(Path::new(&worktree.root), &worktree.base).await;
+    status.is_ok_and(|status| status.head == head && status.behind.0 > 0.0)
+}
+
 /// What a program wrote, in a block of its own whose fence carries a random word.
 fn block(name: &str, body: &str) -> String {
     let tag = format!("{name}-{}", random_hex(6));
@@ -106,6 +112,7 @@ impl SessionManager {
         if !self.can_check(main_root) {
             return Err(st().worktree.no_check.to_owned());
         }
+        put_back_left(Path::new(&worktree.root), &worktree.branch).await.map_err(|error| error.0)?;
         let status = branch_status(Path::new(&worktree.root), &worktree.base).await.map_err(|error| error.0)?;
         // read again: another click (another tab) may have asked meanwhile, or it was switched off
         let now = self.may_queue(&session)?;
@@ -117,6 +124,8 @@ impl SessionManager {
         self.state.borrow_mut().moves.remove(id);
         let merge = Some(MergeState::Queued { stage: QueueStage::Waiting, at, returns: None, why: None });
         session.set_worktree(Some(WorktreeInfo { status: Some(status), merge, ..now }));
+        // a server killed right after the press keeps the place
+        self.save_now();
         self.wake_queues();
         Ok(())
     }
@@ -141,6 +150,7 @@ impl SessionManager {
             return Err(st().worktree.queue_landing.to_owned());
         }
         self.drop_place(&session);
+        self.save_now();
         self.wake_queues();
         Ok(())
     }
@@ -232,6 +242,9 @@ impl SessionManager {
         let info = session.snapshot();
         let (Some(place), Some(worktree)) = (place_of(&info), info.worktree) else { return };
         let (main_root, root) = (PathBuf::from(&worktree.main_root), PathBuf::from(&worktree.root));
+        if let Err(error) = put_back_left(&root, &worktree.branch).await {
+            return self.stop_there(&session, MergeProblem::Git { text: error.0 });
+        }
         let status = branch_status(&root, &worktree.base).await;
         let refs = BaseRefs::of(&root, &worktree.base).await;
         // nothing starts once Snowkite is quitting
@@ -277,11 +290,7 @@ impl SessionManager {
                 return;
             }
             match rebased {
-                Ok(Rebased::Done { head: moved }) => {
-                    head = moved;
-                    let (branch, base) = (worktree.branch.clone(), worktree.base.clone());
-                    session.announce(OfficeEvent::Branch { what: BranchNews::Moved, branch, base, behind: Some(status.behind) });
-                }
+                Ok(Rebased::Done { head: moved }) => head = moved,
                 Ok(Rebased::Conflict { files }) => {
                     let prompt = (st().prompt.queue_fix)(merge, QueueFix::Conflict) + &block("files-in-conflict", &files.join("\n"));
                     return self.send_back(&session, &place, QueueStage::Fixing, Some(QueueReturn::Conflict), MergeProblem::Conflict { files }, &prompt);
@@ -346,16 +355,17 @@ impl SessionManager {
             worktree_root: PathBuf::from(&worktree.root),
             branch: worktree.branch.clone(),
             base: worktree.base.clone(),
-            checked: Some(head),
+            checked: Some(head.clone()),
         };
-        let Err(problem) = land_branch(landing).await else { return self.leave_landed(session).await };
+                let Err(problem) = land_branch(landing).await else { return self.leave_landed(session).await };
         session.finish_preparing(true);
         if self.stopping() || !self.still(session, place) {
             return;
         }
         match problem {
-            // the base or the branch moved: rebased and checked again
-            MergeProblem::Behind if !self.moved_too_often(session) => set_place(session, place, QueueStage::Waiting),
+            // the base or the branch moved: rebased and checked again. Only what moved the branch itself is counted: other
+            // merges may move the base during every check
+            MergeProblem::Behind if base_moved_alone(worktree, &head).await || !self.moved_too_often(session) => set_place(session, place, QueueStage::Waiting),
             MergeProblem::Behind => self.stop_there(session, MergeProblem::Git { text: st().worktree.queue_moving.to_owned() }),
             MergeProblem::Dirty { .. } => {
                 let prompt = (st().prompt.queue_fix)(merge, QueueFix::Left);

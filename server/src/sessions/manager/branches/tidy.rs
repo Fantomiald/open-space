@@ -7,7 +7,7 @@ use shared::types::{BranchNews, BranchRow, CleanedBranch, FolderRepo, Num};
 
 use tokio::task::spawn_local;
 
-use super::{check_free, is_busy};
+use super::check_free;
 use crate::git::worktrees::{branch_status, check_on_branch, drop_branch, folder_repo, list_branches};
 use crate::i18n::st;
 use crate::sessions::manager::SessionManager;
@@ -65,7 +65,7 @@ impl SessionManager {
     }
 
     /// Removes branches of a folder's repository and their worktrees, as the user checked them. One a session is working
-    /// on, one still in use (a terminal's Claude Code), and one that got work since the page showed it are left alone; one
+    /// on or has in the merge queue, one still in use (a terminal's Claude Code), and one that got work since the page showed it are left alone; one
     /// a session waits or rests on takes it back to the main checkout. Returns the branches that could not go.
     pub async fn clean_branches(&self, directory: &str, chosen: &[CleanedBranch]) -> Result<Vec<String>, String> {
         let (root, rows) = self.branches(directory).await?;
@@ -77,7 +77,7 @@ impl SessionManager {
             // what the user agreed to lose is what they saw: new commits or more changes since are not part of it
             let unseen = row.local_files.iter().any(|file| !wanted.local_files.contains(file)) || (row.unread && !wanted.unread);
             let changed = !row.merged && (row.head != wanted.head || row.dirty.0 > wanted.dirty.0 || unseen);
-            if row.in_use || changed || session.as_ref().is_some_and(|session| is_busy(&session.snapshot()) || session.is_preparing()) {
+            if row.in_use || changed || session.as_ref().is_some_and(|session| check_free(session).is_err()) {
                 failed.push(name);
                 continue;
             }

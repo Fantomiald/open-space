@@ -475,19 +475,19 @@ pub static FR: ServerDictionary = ServerDictionary {
         queue_untrusted: "Cette session tourne sans les réglages du projet : la file de fusion ne lance pas son code. Utilise Fusionner.",
         queue_fork: "Cette branche vient d'un fork : la file de fusion ne lance pas son code. Utilise Fusionner.",
         queue_merging: |name| format!("La branche de {name} est déjà en cours de fusion."),
-        no_check: "Ce projet n'a pas de commande de vérification qui puisse tourner : donne-la dans Réglages > Worktrees > Projets.",
+        no_check: "Ce projet n'a pas de commande de vérification qui puisse tourner : donne-la dans Réglages > Worktrees > Par projet.",
         queued: |name| format!("{name} est dans la file de fusion : quitte d'abord la file."),
         queue_landing: "La branche est en cours de fusion : trop tard pour quitter la file.",
         queue_commits: |count| format!("la branche a encore {count} commits au lieu d'un seul"),
-        queue_moving: "la branche ou sa base a changé pendant chacune des 3 vérifications. Une vérification qui commite ou réécrit le commit fait cela : change-la dans Réglages > Worktrees > Projets.",
+        queue_moving: "la branche a changé pendant chacune des 3 vérifications. Une vérification qui commite ou réécrit le commit fait cela : change-la dans Réglages > Worktrees > Par projet.",
         queue_stopped: |problem| {
             let why = match problem {
                 MergeProblem::Conflict { files } => format!("conflit dans {}", files.join(", ")),
                 MergeProblem::Red { code, output } => format!("la vérification échoue toujours (code {})\n{}", code.0, last_lines(output)),
                 MergeProblem::NoStart { code, output } => {
-                    format!("la vérification n'a pas pu démarrer (code {}). Sa commande est dans Réglages > Worktrees > Projets.\n{}", code.0, last_lines(output))
+                    format!("la vérification n'a pas pu démarrer (code {}). Sa commande est dans Réglages > Worktrees > Par projet.\n{}", code.0, last_lines(output))
                 }
-                MergeProblem::TimedOut { minutes, .. } => format!("la vérification a dépassé {} min. Sa limite est dans Réglages > Worktrees > Projets.", minutes.0),
+                MergeProblem::TimedOut { minutes, .. } => format!("la vérification a dépassé {} min. Sa limite est dans Réglages > Worktrees > Par projet.", minutes.0),
                 MergeProblem::NoCheck => "le projet n'a pas de commande de vérification qui puisse tourner".to_owned(),
                 MergeProblem::Dirty { count } => format!("des fichiers ne sont pas commités ({})", count.0),
                 MergeProblem::Overlap { count } => format!("le dossier principal a des modifications non commitées dans des fichiers que la branche change aussi ({})", count.0),

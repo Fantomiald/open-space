@@ -140,6 +140,17 @@ impl SessionManager {
         may && !command.is_empty() && self.deps.run_shell().is_some()
     }
 
+    /// The projects' commands changed: each card says at once whether the queue takes its branch.
+    pub fn scripts_changed(&self) {
+        for session in self.all() {
+            let Some(worktree) = session.snapshot().worktree else { continue };
+            let can_check = self.can_check(Path::new(&worktree.main_root)).then_some(true);
+            if can_check != worktree.can_check {
+                session.set_worktree(Some(WorktreeInfo { can_check, ..worktree }));
+            }
+        }
+    }
+
     /// The project's check in a worktree, with no key given.
     pub(super) async fn run_check(&self, main_root: &Path, root: &Path, branch: &str, stop: watch::Receiver<bool>) -> Checked {
         let (command, may) = self.project_script(Script::Check, main_root);

@@ -1,7 +1,7 @@
 //! The rebase Snowkite does itself on a session's branch, with no agent: done whole, or the branch and its folder are put
 //! back as they were.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use shared::types::Num;
 
@@ -50,15 +50,41 @@ pub async fn rebase_branch(worktree_root: &Path, branch: &str, onto: &str) -> Re
         return Ok(Rebased::Dirty { count: Num(dirty.len() as f64) });
     }
     check_on_branch(worktree_root, branch).await?;
+    // noted while it runs: a server killed alone leaves it under way, told apart from a rebase someone else started
+    let note = marker(worktree_root).await?;
+    std::fs::write(&note, commit_of(worktree_root, &["HEAD"]).await?)?;
     let ran = plain(worktree_root, &["rebase", onto]).await;
     if ran.code == 0 {
+        std::fs::remove_file(&note)?;
         return Ok(Rebased::Done { head: commit_of(worktree_root, &["HEAD"]).await? });
     }
     // read before the rebase is put back, which takes them away
     let conflicts = git(worktree_root, &["diff", "--name-only", "--diff-filter=U", "-z"]).await;
     put_back(worktree_root, branch).await?;
+    std::fs::remove_file(&note)?;
     let files: Vec<String> = conflicts?.split('\0').filter(|file| !file.is_empty()).map(str::to_owned).collect();
     if files.is_empty() { Err(said(&ran)) } else { Ok(Rebased::Conflict { files }) }
+}
+
+/// Where a worktree's own git folder keeps the commit a rebase of Snowkite's started from.
+async fn marker(worktree_root: &Path) -> Result<PathBuf, GitError> {
+    let at = git(worktree_root, &["rev-parse", "--git-path", "snowkite-rebase"]).await?;
+    Ok(worktree_root.join(text::trim(&at)))
+}
+
+/// Puts back a rebase `rebase_branch` started and a killed server left under way; any other is left alone.
+pub async fn put_back_left(worktree_root: &Path, branch: &str) -> Result<(), GitError> {
+    let note = marker(worktree_root).await?;
+    let Some(before) = read_regular(&note) else { return Ok(()) };
+    for state in ["rebase-merge/orig-head", "rebase-apply/orig-head"] {
+        let at = git(worktree_root, &["rev-parse", "--git-path", state]).await?;
+        if read_regular(&worktree_root.join(text::trim(&at))).is_some_and(|head| text::trim(&head) == text::trim(&before)) {
+            put_back(worktree_root, branch).await?;
+            std::fs::remove_file(&note)?;
+            break;
+        }
+    }
+    Ok(())
 }
 
 /// Undoes a rebase of `branch` left under way in its folder (Snowkite stopped in the middle of it), with what it had
@@ -160,6 +186,26 @@ mod tests {
         sh(&root, &["config", "gpg.program", "no-such-program-here"]);
         assert!(rebase_branch(&folder, BRANCH, &base).await.is_err());
         assert_as_before(&folder, &before).await;
+    }
+
+    #[tokio::test]
+    async fn a_rebase_left_by_a_killed_server_is_told_apart_from_someone_elses() {
+        let scratch = scratch();
+        let (root, folder) = branch(&scratch);
+        commit(&root, "app.ts", "export const a = 3;\n");
+        let before = head(&folder, BRANCH);
+        // someone's own rebase, stopped on its conflict: nothing of it is undone
+        assert!(try_sh(&folder, &["rebase", "-q", "main"]).is_err());
+        put_back_left(&folder, BRANCH).await.unwrap();
+        assert!(check_on_branch(&folder, BRANCH).await.is_err(), "left under way");
+        put_back(&folder, BRANCH).await.unwrap();
+        // the same, noted as Snowkite's
+        std::fs::write(marker(&folder).await.unwrap(), &before).unwrap();
+        assert!(try_sh(&folder, &["rebase", "-q", "main"]).is_err());
+        put_back_left(&folder, BRANCH).await.unwrap();
+        assert_as_before(&folder, &before).await;
+        // and the note is gone with it
+        assert!(!marker(&folder).await.unwrap().exists());
     }
 
     #[tokio::test]

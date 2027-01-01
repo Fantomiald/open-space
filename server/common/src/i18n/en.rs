@@ -457,19 +457,19 @@ pub static EN: ServerDictionary = ServerDictionary {
         queue_untrusted: "This session runs without the project's settings: the merge queue does not run its code. Use Merge.",
         queue_fork: "This branch comes from a fork: the merge queue does not run its code. Use Merge.",
         queue_merging: |name| format!("{name}'s branch is already being merged."),
-        no_check: "This project has no check command that may run: give it in Settings > Worktrees > Projects.",
+        no_check: "This project has no check command that may run: give it in Settings > Worktrees > By project.",
         queued: |name| format!("{name} is in the merge queue: leave the queue first."),
         queue_landing: "The branch is being merged: too late to leave the queue.",
         queue_commits: |count| format!("the branch still holds {count} commits instead of one"),
-        queue_moving: "the branch or its base changed during each of 3 checks. A check that commits or rewrites the commit does this: change it in Settings > Worktrees > Projects.",
+        queue_moving: "the branch changed during each of 3 checks. A check that commits or rewrites the commit does this: change it in Settings > Worktrees > By project.",
         queue_stopped: |problem| {
             let why = match problem {
                 MergeProblem::Conflict { files } => format!("it conflicts in {}", files.join(", ")),
                 MergeProblem::Red { code, output } => format!("the check is still red (exit {})\n{}", code.0, last_lines(output)),
                 MergeProblem::NoStart { code, output } => {
-                    format!("the check could not start (exit {}). Its command is in Settings > Worktrees > Projects.\n{}", code.0, last_lines(output))
+                    format!("the check could not start (exit {}). Its command is in Settings > Worktrees > By project.\n{}", code.0, last_lines(output))
                 }
-                MergeProblem::TimedOut { minutes, .. } => format!("the check ran for more than {} min. Its limit is in Settings > Worktrees > Projects.", minutes.0),
+                MergeProblem::TimedOut { minutes, .. } => format!("the check ran for more than {} min. Its limit is in Settings > Worktrees > By project.", minutes.0),
                 MergeProblem::NoCheck => "the project has no check command that may run".to_owned(),
                 MergeProblem::Dirty { count } => format!("files are not committed ({})", count.0),
                 MergeProblem::Overlap { count } => format!("the main folder has uncommitted changes in files the branch also changes ({})", count.0),

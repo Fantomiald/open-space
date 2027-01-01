@@ -474,13 +474,16 @@ fn parse_worktree(raw: &Value) -> Option<WorktreeInfo> {
     })
 }
 
-/// A place in the queue of merges waits for its turn again, but a rebase or a landing cut by the stop, looked at first.
+/// A place in the queue of merges keeps its stage: a rebase or a landing cut by the stop is looked at first, a fix goes to
+/// the back once over. Only a check cut by the stop waits again.
 /// A merge asked of the session is told as stopped.
 fn parse_merge(merge: &Value) -> MergeState {
     if merge["step"] == "queued" {
         let stage = match as_string(&merge["stage"], "") {
             "rebasing" => QueueStage::Rebasing,
             "landing" => QueueStage::Landing,
+            "fixing" => QueueStage::Fixing,
+            "preparing" => QueueStage::Preparing,
             _ => QueueStage::Waiting,
         };
         let why = match as_string(&merge["why"], "") {

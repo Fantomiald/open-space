@@ -2,7 +2,7 @@
 //! test's folder: it writes down the commit it ran on, waits while `hold` is there and is red where `red.txt` is.
 
 use serde_json::{Value, json};
-use shared::types::{AttentionKind, Num, ProjectScripts};
+use shared::types::{AttentionKind, CleanedBranch, Num, ProjectScripts};
 
 use super::*;
 use crate::git::worktrees::{BranchNote, set_branch_note};
@@ -764,6 +764,101 @@ async fn a_check_that_adds_a_commit_does_not_wake_its_session_for_ever() {
         assert_eq!(card["problem"]["text"], st().worktree.queue_moving);
         assert_eq!(project.sent(0).len(), 3);
         assert_eq!(project.main(), ["init"]);
+        project.server.stop().await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_base_that_moves_during_every_check_is_checked_again_not_given_up() {
+    local(async {
+        let mut project = project().await;
+        let id = project.done("Ada", 0, &[("one.ts", "1\n")]).await;
+        let (command, repo, base) = (project.check.0.clone(), project.repo.display().to_string(), project.world.base.display().to_string());
+        let moving = format!("{command}; n=$(wc -l < '{base}/checked'); if [ $n -le 4 ]; then git -C '{repo}' commit -q --allow-empty -m \"hand $((n))\"; fi");
+        project.check_is(&moving, None);
+        project.queue(&id).await;
+        project.server.merged(&id).await;
+        assert_eq!((project.checked().len(), project.main().last().cloned()), (5, Some("change one.ts".to_owned())));
+        // rebased by the queue itself: the thread does not say the session will do it
+        assert!(!project.server.branch_news(&id, "moved"));
+        project.server.stop().await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn joining_and_leaving_are_saved_at_once() {
+    local(async {
+        let project = project().await;
+        let id = project.done("Ada", 0, &[("one.ts", "1\n")]).await;
+        let saved = || {
+            let text = read(project.world.base.join("data/sessions.json"));
+            serde_json::from_str::<Value>(&text).expect("the list")["sessions"][0]["worktree"]["merge"]["step"].clone()
+        };
+        project.hold();
+        project.queue(&id).await;
+        assert_eq!(saved(), "queued");
+        project.server.manager.leave_queue(&id).expect("left");
+        assert_eq!(saved(), Value::Null);
+        project.server.stop().await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn cleaning_branches_leaves_a_queued_one_alone() {
+    local(async {
+        let project = project().await;
+        let id = project.done("Ada", 0, &[("one.ts", "1\n")]).await;
+        project.hold();
+        project.queue(&id).await;
+        project.checks(1).await;
+        let (folder, branch) = (project.folder(&id), project.server.worktree(&id).branch);
+        let (_, rows) = project.server.manager.branches(&project.repo.display().to_string()).await.expect("rows");
+        let row = rows.into_iter().find(|row| row.branch == branch).expect("its row");
+        let chosen = CleanedBranch { branch: branch.clone(), folder: row.folder, head: row.head, dirty: row.dirty, local_files: row.local_files, unread: row.unread };
+        let failed = project.server.manager.clean_branches(&project.repo.display().to_string(), &[chosen]).await.expect("asked");
+        assert_eq!(failed, [branch]);
+        assert!(exists(folder));
+        project.let_go();
+        project.server.merged(&id).await;
+        project.server.stop().await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_check_command_removed_is_told_to_the_sessions_at_once() {
+    local(async {
+        let mut project = project().await;
+        let id = project.done("Ada", 0, &[("one.ts", "1\n")]).await;
+        assert_eq!(project.server.worktree(&id).can_check, Some(true));
+        project.check_is("", None);
+        project.server.manager.scripts_changed();
+        assert_eq!(project.server.worktree(&id).can_check, None);
+        project.server.stop().await;
+    })
+    .await;
+}
+
+/// A server killed alone leaves its rebase under way; Try again puts it back and queues the branch.
+#[tokio::test]
+async fn try_again_puts_back_the_rebase_a_killed_server_left() {
+    local(async {
+        let project = project().await;
+        let id = project.done("Ada", 0, &[("one.ts", "1\n")]).await;
+        let folder = project.folder(&id);
+        commit(&project.repo, "other.ts", "by hand\n");
+        let head = git(&folder, &["rev-parse", "HEAD"]);
+        let marker = git(&folder, &["rev-parse", "--path-format=absolute", "--git-path", "snowkite-rebase"]);
+        write(&marker, &head);
+        let cut = Command::new("git").args(["rebase", "--exec", "false", "main"]).current_dir(&folder).output().expect("git runs");
+        assert!(!cut.status.success());
+        git(&folder, &["reset", "-q", "--hard", "main"]);
+        project.queue(&id).await;
+        project.server.merged(&id).await;
+        assert_eq!(project.main(), ["init", "change other.ts", "change one.ts"]);
         project.server.stop().await;
     })
     .await;

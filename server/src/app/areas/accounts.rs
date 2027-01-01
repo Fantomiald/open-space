@@ -1149,6 +1149,7 @@ impl Accounts {
         }
         let lid_dropped = changes.lid_awake == Some(false) && lid_before;
         let refresh = changes.agents.is_some();
+        let scripts_changed = changes.project_scripts.is_some();
         let listed = changes.wallpapers.clone();
         let wallpapers_before = self.hub.settings.borrow().preferences.wallpapers.clone().unwrap_or_default();
         self.hub.settings.borrow_mut().update(changes, None).map_err(|error| error.to_string())?;
@@ -1180,6 +1181,9 @@ impl Accounts {
             (settings.preferences.claude.clone(), settings.preferences.accounts_browser.clone(), settings.preferences.forges.clone())
         };
         app.sessions.manager.apply_settings(&changed_settings(&claude_before, &claude_after)).await;
+        if scripts_changed {
+            app.sessions.manager.scripts_changed();
+        }
         if browser_after != browser_before {
             app.sessions.manager.accounts_browser_changed();
         }
