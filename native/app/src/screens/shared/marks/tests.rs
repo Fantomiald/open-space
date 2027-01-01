@@ -385,11 +385,11 @@ fn a_machine_badge_distinguishes_online_offline_and_offline_since() {
     assert!(online.find("machine-away").is_none());
 
     let offline = Bench::of(machine_desk("offline", None), cache_and_machines);
-    offline.heard("status", t().session.machine.offline);
+    offline.heard("status", &format!("Studio, {}", t().session.machine.offline));
     offline.heard("status", &(t().session.machine.away)("Studio"));
 
     let desk = machine_desk("offline", Some(0.0));
-    let expected = (t().session.machine.offline_since)("00:00");
+    let expected = format!("Studio, {}", (t().session.machine.offline_since)("00:00"));
     let bench = Bench::of(desk, cache_and_machines);
     assert!(bench.named(&expected));
     assert!(bench.find("machine-offline").is_some());

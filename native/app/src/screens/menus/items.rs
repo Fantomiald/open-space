@@ -260,7 +260,7 @@ impl MenuItems {
             menu = menu.max_width(width);
         }
         let slots = slots(self.entries.iter().filter_map(|entry| if let Entry::Item(item) = entry { Some(item.as_ref()) } else { None }));
-        let rows = Rows { width: width(&format!("{key}-menu"), cx), slots, theme };
+        let rows = Rows { width: width(&format!("{key}-menu"), cx), most: self.max_width, slots, theme };
         for entry in self.entries {
             menu = match entry {
                 Entry::Item(item) => menu.item(rows.item(*item, cx)),
@@ -291,6 +291,8 @@ fn slots<'a>(items: impl Iterator<Item = &'a Item>) -> u8 {
 /// of it, as the mark that comes before Rune's own label, which is left empty.
 struct Rows<'a> {
     width: f32,
+    /// how wide the menu may be: a longer name is cut
+    most: Option<f32>,
     slots: u8,
     theme: &'a Theme,
 }
@@ -314,7 +316,7 @@ impl Rows<'_> {
         if let Some(children) = children {
             // beside the whole menu, not just its row
             let sub = key.as_ref().map(|key| format!("{key}-sub-menu"));
-            let rows = Rows { width: sub.map_or(0.0, |sub| width(&sub, cx)), slots: slots(children.iter()), theme: self.theme };
+            let rows = Rows { width: sub.map_or(0.0, |sub| width(&sub, cx)), most: None, slots: slots(children.iter()), theme: self.theme };
             let mut entries = vec![];
             for item in children {
                 if !entries.is_empty() && item.apart.unwrap_or(item.danger) {
@@ -346,10 +348,11 @@ impl Rows<'_> {
         let small = |icon: El| icons::sized(icon, sizes::ICON_MD).color(quiet);
         let chevron = |icon: El| icons::sized(icon, sizes::ICON_SM).color(quiet);
         let name = text(item.label.clone()).font(sizes::BODY).color(ink).truncate();
+        let name = if let Some(key) = &item.key { name.key(format!("{key}-item-words")) } else { name };
         let note = item.description.clone().map(|note| text(note).font(sizes::CAPTION).color(c.text_faint).max_w(240.0).wrap());
         let mut end = vec![];
         end.extend(item.shortcut.as_ref().map(|keys| kbd(keys, false, self.theme)));
-        end.extend(item.badge.clone().map(|badge| digits(text(badge).font(sizes::SMALL)).color(c.text_muted)));
+        end.extend(item.badge.clone().map(|badge| digits(text(badge).font(sizes::SMALL)).color(c.text_muted).truncate().max_w(112.0)));
         end.extend(match item.checked {
             Some(on) if !item.radio && !item.many => Some(switch("switch", "", on).build(self.theme).inert()),
             Some(true) => Some(icons::sized(icons::check(), sizes::ICON_SM).color(ink)),
@@ -368,11 +371,12 @@ impl Rows<'_> {
                 small(icon)
             }
         });
-        let mut looks = row().gap(10.0).items_center().min_h(20.0).children(lead).child(col().child(name).children(note)).child(el().grow(1.0));
-        looks = looks.children((!end.is_empty()).then(|| row().pl(4.0).gap(8.0).items_center().children(end)));
+        let mut looks = row().gap(10.0).items_center().min_h(20.0).children(lead).child(col().shrink().min_w(0.0).child(name).children(note)).child(el().grow(1.0));
+        looks = looks.children((!end.is_empty()).then(|| row().shrink_by(0.0).pl(4.0).gap(8.0).items_center().children(end)));
         // Rune's own padding is 12 and 6 points, then come its empty label and its marks, unseen: 8 points on both sides
         let after = if self.slots > 0 { 8.0 + 8.0 + 24.0 * f32::from(self.slots) } else { 8.0 };
         let looks = looks.min_w(self.width - 16.0).ml(-4.0).mr(2.0 - after);
+        let looks = if let Some(most) = self.most { looks.max_w(most - 2.0 * 4.0 - 16.0) } else { looks };
         let Some((return_to, items)) = item.context.clone() else { return looks };
         looks.on_secondary_press(move |app: &mut Snowkite, point: PointerPress, tx: &mut Tx| Menus::open_from_row(app, point, return_to.clone(), items.clone(), tx))
     }

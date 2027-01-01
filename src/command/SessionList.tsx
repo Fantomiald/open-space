@@ -43,7 +43,7 @@ import { ListRow } from './ListRow.tsx';
 import { answersWhole, lineAbove } from '../state/row-answer.ts';
 import { askerOf, sessionLine } from '../state/session-line.ts';
 import { NameField } from './NameField.tsx';
-import { MachineBadge, MachineOffline } from './MachineBadge.tsx';
+import { MachineMark, MachineOffline } from './MachineBadge.tsx';
 import { ListSkeleton } from './Skeleton.tsx';
 import { askSure } from '../state/sure.ts';
 
@@ -240,7 +240,7 @@ export function SessionList() {
       <li key={session.id} {...entry}>
         <ListRow
           status={status} state={stateLabel(session, kind)} name={<SessionTitle session={session} className="cp-listed__name" />} age={hides.includes('time') ? '' : formatAge(elapsed)} after={<CacheDot session={session} />}
-          marks={<>{pin}<MachineBadge session={session} since={false} /></>} tags={hides.includes('tags') ? [] : session.tags ?? []} suggested={hides.includes('tags') ? undefined : session.suggestedTag}
+          marks={<>{pin}{!away(session) && <MachineMark session={session} />}</>} tags={hides.includes('tags') ? [] : session.tags ?? []} suggested={hides.includes('tags') ? undefined : session.suggestedTag}
           subagents={agentsShown ? [] : session.subagents} pullRequests={hides.includes('pulls') ? [] : session.pullRequests ?? []}
           branch={session.worktree && !session.pullRequests?.length && <BranchMark branch={session.worktree.branch} named={false} />}
           line={answersInRow ? lineAbove(session, seen) : sessionLine(session, seen)} whole={!!asking && answersWhole(asking.permissions[0])} offline={away(session) ? <MachineOffline session={session} /> : undefined}
@@ -330,7 +330,7 @@ export function SessionList() {
                   <li key={session.id} className="cp-list__entry" data-list-session={session.id} {...triggers({ kind: 'session', id: session.id })}>
                     <button type="button" className="cp-list__item" data-status="idle" data-resting="true" data-active={session.id === selectedId} data-away={away(session)} aria-current={openIds.includes(session.id)} onClick={(event) => open(session.id, event.shiftKey)}>
                       <SessionTitle session={session} className="cp-list__name" />
-                      <MachineBadge session={session} since={false} />
+                      <MachineMark session={session} />
                       <span className="cp-list__time">{formatAge(now - session.stateSince)}</span>
                     </button>
                   </li>

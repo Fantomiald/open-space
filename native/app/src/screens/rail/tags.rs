@@ -243,7 +243,7 @@ fn tiny(key: String, name: &str, icon: El, ink: Color, size: f32, press: impl Fn
 }
 
 /// A tag of the head: its name opens the field in its place, its cross, there once it is pointed at, takes it off.
-fn chip(app: &Snowkite, id: &str, at: usize, tag: &str, hue: Option<usize>) -> El {
+fn chip(app: &Snowkite, id: &str, at: usize, tag: &str, hue: usize) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.detail;
@@ -322,7 +322,7 @@ fn suggestion(app: &Snowkite, id: &str, tag: &str) -> El {
 }
 
 /// How many tags there are, in a head too narrow for them: a click lists them.
-fn pile(app: &Snowkite, id: &str, tags: &[String], hues: &[Option<usize>], first: bool) -> El {
+fn pile(app: &Snowkite, id: &str, tags: &[String], hues: &[usize], first: bool) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let open = app.rail.tags.pile.as_deref() == Some(id);
@@ -351,7 +351,7 @@ pub fn session_tags(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.detail;
-    let hues: Vec<_> = tags.iter().map(|tag| tags::hue(tag, saved(app))).collect();
+    let hues = tags::session_hues(tags, saved(app));
     // the window of a session, or of a run
     let window = [id, &run_draft(id)].into_iter().find_map(|id| cx.layout_size(&format!("s-{id}")));
     let width = window.map_or(f32::INFINITY, |[width, _]| width);
@@ -418,7 +418,7 @@ pub(super) fn pile_overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> 
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.detail;
-    let hues: Vec<_> = tags.iter().map(|tag| tags::hue(tag, saved(app))).collect();
+    let hues = tags::session_hues(tags, saved(app));
     let line = |at: usize, tag: &String| {
         let of = || (id.to_owned(), tag.clone());
         let (edits, removes) = (of(), of());

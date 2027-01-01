@@ -89,7 +89,7 @@ fn layout(section: SettingsSection) -> &'static [(&'static str, &'static [&'stat
             ("cache", &["cacheTimer", "cacheTtl", "cacheLead", "cacheCostLimit", "cacheCostStyle"]),
         ],
         S::Browser => &[("browser", &["accountsBrowser", "keptSites", "autoPip", "agentCursor"]), ("computer", COMPUTER)],
-        S::Tags => &[("rules", &["tagRules"]), ("yourTags", &["savedTags"]), ("autoTag", &["autoTag", "autoTagFallback", "autoTagRule", "sectionsByTag"])],
+        S::Tags => &[("rules", &["tagRules"]), ("yourTags", &["tagColors", "savedTags"]), ("autoTag", &["autoTag", "autoTagFallback", "autoTagRule", "sectionsByTag"])],
         S::Folders => &[("places", &["roots", "defaultFolder"]), ("files", &["journalFolder"])],
         S::Worktrees => &[("creation", &["isolate", "branchPrefix", "worktreesFolder"]), ("scripts", &["projectScripts"]), ("cleanup", &["cleanCaches", "cleanWorktreesDays"])],
         S::Git => &[("commits", &["gitSuggest", "gitModel", "gitStyle", "gitRule"]), ("pullRequests", &["gitDraft", "gitReview", "gitMerge", "gitPullRule"])],

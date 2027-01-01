@@ -23,10 +23,27 @@ use crate::screens::menus::{Item, MenuItems, context_menu};
 use crate::theme::{Theme, sizes};
 use crate::{Place, Snowkite, icons};
 
-const FOLDED: &str = "automationsFolded";
 const FIELD: &str = "filed-name";
 /// How high the band over a group is.
 const HEAD: f32 = 46.0;
+
+/// A page with the sections of the user: each keeps which are folded there.
+#[derive(Clone, Copy)]
+pub enum Page {
+    Automations,
+    Pipelines,
+    Agents,
+}
+
+impl Page {
+    fn folded(self) -> &'static str {
+        match self {
+            Page::Automations => "automationsFolded",
+            Page::Pipelines => "pipelinesFolded",
+            Page::Agents => "agentsFolded",
+        }
+    }
+}
 
 /// What the pointer carries: a pipeline or an automation, or a section.
 #[derive(Debug, Clone, PartialEq)]
@@ -93,19 +110,19 @@ fn keep_name(app: &mut Snowkite, tx: &mut Tx) {
     }
 }
 
-fn folded(app: &Snowkite) -> Vec<String> {
-    let kept = app.state.desk.kept(FOLDED).and_then(Value::as_array);
+fn folded(app: &Snowkite, page: Page) -> Vec<String> {
+    let kept = app.state.desk.kept(page.folded()).and_then(Value::as_array);
     kept.into_iter().flatten().filter_map(|id| id.as_str().map(str::to_owned)).collect()
 }
 
-fn fold(app: &mut Snowkite, id: &str, tx: &mut Tx) {
-    let mut folded = folded(app);
+fn fold(app: &mut Snowkite, page: Page, id: &str, tx: &mut Tx) {
+    let mut folded = folded(app, page);
     let before = folded.len();
     folded.retain(|each| each != id);
     if folded.len() == before {
         folded.push(id.to_owned());
     }
-    app.act(tx, |desk| desk.keep(FOLDED, json!(folded)));
+    app.act(tx, |desk| desk.keep(page.folded(), json!(folded)));
 }
 
 /// The row that makes an empty section, in the menu of a page.
@@ -165,6 +182,7 @@ pub type Loose<'a> = &'a dyn for<'l> Fn(&[&str], Line<'l>) -> El;
 
 /// What a page says of its groups: the same band on the automations, the pipelines and the agents.
 pub struct Groups<'a> {
+    pub page: Page,
     /// of what is in no section
     pub name: &'a str,
     pub role: &'static str,
@@ -194,9 +212,9 @@ pub fn under(rows: Vec<El>, name: &str, role: &'static str, theme: &Theme) -> El
 }
 
 /// Cards under the sections of the user, `columns` of them side by side.
-pub fn cards(app: &Snowkite, ids: &[&str], name: &str, columns: usize, line: impl FnMut(&str) -> El) -> Vec<El> {
+pub fn cards(app: &Snowkite, page: Page, ids: &[&str], name: &str, columns: usize, line: impl FnMut(&str) -> El) -> Vec<El> {
     let line = std::cell::RefCell::new(line);
-    groups(app, ids, &|id, _| line.borrow_mut()(id), &Groups { name, role: "group", cards: Some(columns), end: &|_| vec![], loose: None })
+    groups(app, ids, &|id, _| line.borrow_mut()(id), &Groups { page, name, role: "group", cards: Some(columns), end: &|_| vec![], loose: None })
 }
 
 /// Whether a page that shows `ids` has sections among them, those empty everywhere included.
@@ -220,7 +238,7 @@ pub fn groups(app: &Snowkite, ids: &[&str], line: Line, how: &Groups) -> Vec<El>
     let (groups, apart) = filed_groups(ids, &current, &known(app));
     let shown: Vec<String> = groups.iter().filter_map(|group| group.section.map(|section| section.id.clone())).collect();
     let plain = how.loose.filter(|_| shown.is_empty());
-    let folded = folded(app);
+    let folded = folded(app, how.page);
     let carries = edits(app) && !current.sections.is_empty();
     let drawn = |id: &str, spot| if carries { carried(line(id, spot), app, Carried::Item(id.to_owned())) } else { line(id, spot) };
     let laid = |ids: &[&str], inside: bool| -> Vec<El> { ids.iter().enumerate().map(|(at, id)| drawn(id, Spot { first: at == 0, inside })).collect() };
@@ -246,7 +264,7 @@ pub fn groups(app: &Snowkite, ids: &[&str], line: Line, how: &Groups) -> Vec<El>
         let closed = folded.contains(&section.id);
         let band = match app.filed.naming.as_ref() == Some(&section.id) {
             true => row().w_full().h(HEAD).px(8.0).items_center().child(field(app)),
-            false => handled(app, head(icons::inbox(), &section.name, items.len(), Some(closed), (how.end)(&items), theme), section, items.len(), closed, &shown),
+            false => handled(app, how.page, head(icons::inbox(), &section.name, items.len(), Some(closed), (how.end)(&items), theme), section, items.len(), closed, &shown),
         };
         let none = || row().w_full().pl(34.0).py(6.0).child(text(t().session.list.empty_section).font(sizes::SMALL).color(c.text_faint));
         let held = (!closed).then(|| match how.cards {
@@ -261,13 +279,13 @@ pub fn groups(app: &Snowkite, ids: &[&str], line: Line, how: &Groups) -> Vec<El>
 }
 
 /// The head of a section, which folds it and is carried, renamed and moved.
-fn handled(app: &Snowkite, head: El, section: &ListSection, count: usize, closed: bool, shown: &[String]) -> El {
+fn handled(app: &Snowkite, page: Page, head: El, section: &ListSection, count: usize, closed: bool, shown: &[String]) -> El {
     let c = &app.look.theme.colors;
     let words = &t().session.list;
     let key = format!("filed-title-{}", section.id);
     let head = head.key(key.clone()).cursor(Cursor::Pointer).hover_fill(c.tint_1).focus_ring(2.0, -2.0, c.focus);
     let id = section.id.clone();
-    let head = headless::Button::new(head).label(format!("{}, {count}", section.name)).on_press(move |app: &mut Snowkite, tx: &mut Tx| fold(app, &id, tx)).build();
+    let head = headless::Button::new(head).label(format!("{}, {count}", section.name)).on_press(move |app: &mut Snowkite, tx: &mut Tx| fold(app, page, &id, tx)).build();
     let head = head.expanded(!closed);
     if !edits(app) {
         return head.help((words.collapse)(&section.name));

@@ -3016,6 +3016,7 @@ pub static FR: Dictionary = Dictionary {
                 permissions: SettingsPrefsRowsPermissions { title: "Autorisations", hint: "Ce que l’agent peut faire sans te demander." },
                 agent_note: SettingsPrefsRowsAgentNote { title: "Consigne pour tous les agents", hint: "Ajoutée au début de chaque nouvelle conversation." },
                 remote_by_default: SettingsPrefsRowsRemoteByDefault { title: "Remote Control", hint: "Chaque nouvelle session est joignable depuis claude.ai et ton téléphone." },
+                tag_colors: SettingsPrefsRowsTagColors { title: "Couleur sur les tags", hint: "Chaque tag a la sienne. Clique sur son point pour la changer." },
                 saved_tags: SettingsPrefsRowsSavedTags {
                     title: "Tes tags",
                     hint: "Proposés en premier quand tu tagues (touche T). « Quand » guide le tag automatique.",
@@ -3033,7 +3034,7 @@ pub static FR: Dictionary = Dictionary {
                     color: "Couleur",
                     color_of: |tag| format!("Couleur de {tag}"),
                     color_number: |number| format!("Couleur {number}"),
-                    color_none: "Sans couleur",
+                    color_auto: "Automatique",
                     none: "Aucun tag enregistré",
                     none_text: "Crée les tiens, ou pars de ceux que tu utilises déjà.",
                 },

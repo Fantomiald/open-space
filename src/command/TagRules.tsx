@@ -6,7 +6,6 @@ import {
   MAX_RULES, RULE_ACTION_KINDS, RULE_CONDITION_KINDS, RULE_PR_STATES, RULE_PR_TARGETS, RULE_RUN_STATES, RULE_TEXT_FIELDS, ruleId, ruleReach, seenRepos, statusRowOf, statusRows,
   type RuleAction, type RuleActionKind, type RuleCondition, type RuleConditionKind, type StatusGroup, type TagRule, type TagRules as Rules,
 } from '../../shared/tag-rules.ts';
-import { tagHue } from '../design/tag-colors.ts';
 import { t } from '../i18n/index.ts';
 import { homeRelative } from '../lib/format.ts';
 import { useSessions } from '../state/sessions.ts';
@@ -14,6 +13,7 @@ import { ChevronUpIcon, FolderIcon, HandIcon, InboxIcon, PencilIcon, PlusIcon, P
 import { Switch } from './Switch.tsx';
 import { CreateButton, GroupAction } from './Group.tsx';
 import { SureButton } from './Sure.tsx';
+import { useTagHues } from './useTagHues.ts';
 
 type Draft = Pick<TagRule, 'when' | 'actions'>;
 type Editing = { at: 'new' } | { at: 'rule' | 'row'; id: string };
@@ -36,8 +36,8 @@ function ready(draft: Draft) {
 }
 
 function TagChip({ name }: { name: string }) {
-  const saved = useSessions((s) => s.preferences.savedTags);
-  return <span className="cp-tag cp-rules__tag" data-hue={tagHue(name, saved) ?? 'none'}>{name}</span>;
+  const [hue] = useTagHues()([name]);
+  return <span className="cp-tag cp-rules__tag" data-hue={hue}>{name}</span>;
 }
 
 function SectionChip({ name }: { name: string }) {

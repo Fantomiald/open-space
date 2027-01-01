@@ -18,4 +18,4 @@
 .cp-app[data-mode][data-view] .cp-hue__menu.cp-detail__menu > .cp-hue__swatch { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; min-height: 0; padding: 0; border-radius: var(--radius-md); }
 .cp-hue__swatch > .cp-tag-dot { width: 1rem; height: 1rem; }
 .cp-app[data-mode][data-view] .cp-hue__menu > .cp-hue__swatch[aria-checked='true'] { background: none; box-shadow: inset 0 0 0 1.5px var(--color-text); }
-.cp-app[data-mode][data-view] .cp-hue__menu.cp-detail__menu > .cp-hue__none { grid-column: 1 / -1; justify-content: center; margin-top: 0.25rem; }
+.cp-app[data-mode][data-view] .cp-hue__menu.cp-detail__menu > .cp-hue__auto { grid-column: 1 / -1; justify-content: center; margin-top: 0.25rem; }

@@ -36,9 +36,16 @@ export function MachineBadge({ session, since = true }: { session: Here; since?:
   );
 }
 
+/** On a row of the list: its icon, its name on hover. */
+export function MachineMark({ session }: { session: Here }) {
+  const machine = useMachine(session);
+  return machine ? <span className="cp-machine" title={machineText(machine)}><MachineIcon /></span> : null;
+}
+
 export function MachineOffline({ session }: { session: Here }) {
-  const offline = offlineText(useMachine(session));
-  return offline ? <span className="cp-list__offline">{offline}</span> : null;
+  const machine = useMachine(session);
+  const offline = offlineText(machine);
+  return machine && offline ? <span className="cp-list__offline">{machine.name}, {offline}</span> : null;
 }
 
 export function MachineAwayLine({ session }: { session: Here }) {

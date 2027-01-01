@@ -106,7 +106,7 @@ const LAYOUT: Readonly<Partial<Record<SettingsSection, readonly (readonly [Group
     ['cache', ['cacheTimer', 'cacheTtl', 'cacheLead', 'cacheCostLimit', 'cacheCostStyle']],
   ],
   browser: [['browser', ['accountsBrowser', 'keptSites', 'autoPip', 'agentCursor']], ...(IS_MAC ? [['computer', ['computerApps']] as const] : [])],
-  tags: [['rules', ['tagRules']], ['yourTags', ['savedTags']], ['autoTag', ['autoTag', 'autoTagFallback', 'autoTagRule', 'sectionsByTag']]],
+  tags: [['rules', ['tagRules']], ['yourTags', ['tagColors', 'savedTags']], ['autoTag', ['autoTag', 'autoTagFallback', 'autoTagRule', 'sectionsByTag']]],
   folders: [['places', ['roots', 'defaultFolder']], ['files', ['journalFolder']]],
   worktrees: [['creation', ['isolate', 'branchPrefix', 'worktreesFolder']], ['scripts', ['projectScripts']], ['cleanup', ['cleanCaches', 'cleanWorktreesDays']]],
   git: [['commits', ['gitSuggest', 'gitModel', 'gitStyle', 'gitRule']], ['pullRequests', ['gitDraft', 'gitReview', 'gitMerge', 'gitPullRule']]],
@@ -688,9 +688,14 @@ function SettingsEditor() {
           <TagRules value={draft.tagRules ?? NO_RULES} savedTags={draft.savedTags ?? []} onChange={change} />
         </Block>
       );
+      case 'tagColors': return (
+        <Row key={id} id={id} flash={flash} title={rows.tagColors.title} hint={rows.tagColors.hint}>
+          <Switch checked={draft.tagColors ?? true} onChange={(tagColors) => change({ tagColors })} label={rows.tagColors.title} />
+        </Row>
+      );
       case 'savedTags': return (
         <Block key={id} id={id} flash={flash} hint={matches && rows.savedTags.hint}>
-          <SavedTags value={draft.savedTags ?? []} onChange={(savedTags) => change({ savedTags })} />
+          <SavedTags value={draft.savedTags ?? []} colored={draft.tagColors ?? true} onChange={(savedTags) => change({ savedTags })} />
         </Block>
       );
       case 'autoTagFallback': return !draft.autoTag || !draft.savedTags?.length ? null : (

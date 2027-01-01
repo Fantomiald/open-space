@@ -88,6 +88,7 @@ pub fn default_preferences(home: &str) -> Preferences {
         auto_tag: false,
         auto_tag_rule: String::new(),
         saved_tags: Vec::new(),
+        tag_colors: true,
         auto_tag_fallback: TagFallback::Suggest,
         sections_by_tag: true,
         pipeline_news: true,
@@ -299,6 +300,7 @@ pub fn parse_preferences(raw: &Value, home: &str) -> PartialPreferences {
     found.reduce_motion = flag("reduceMotion");
     found.auto_tag = flag("autoTag");
     found.sections_by_tag = flag("sectionsByTag");
+    found.tag_colors = flag("tagColors");
     found.pipeline_news = flag("pipelineNews");
     found.absence_recap = flag("absenceRecap");
     found.remote_by_default = flag("remoteByDefault");
@@ -595,6 +597,7 @@ mod tests {
             json!({ "terminal": "git-bash" }),
             json!({ "threadFont": "mono" }),
             json!({ "remoteByDefault": true }),
+            json!({ "tagColors": false }),
             json!({ "detailedActions": true }),
             json!({ "promptSuggestions": false }),
             json!({ "accountsBrowser": "chrome" }),
@@ -614,7 +617,7 @@ mod tests {
             json!({ "terminal": "zsh" }),
             json!({ "windowStyle": "matrix" }),
             json!({ "remoteByDefault": "yes" }),
-            json!({ "tagColors": true }),
+            json!({ "tagColors": "yes" }),
             json!({ "detailedActions": "yes" }),
             json!({ "promptSuggestions": "no" }),
             json!({ "accountsBrowser": "firefox" }),

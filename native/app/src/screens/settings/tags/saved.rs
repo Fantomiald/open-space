@@ -82,7 +82,7 @@ fn field(app: &Snowkite, at: usize, name: bool) -> El {
 /// The colours in a line of the menu.
 const LINE: usize = 6;
 
-/// The dot of a tag, which opens the twelve colours and the choice of none.
+/// The dot of a tag, which opens the twelve colours and the automatic one, the one of its name.
 fn dot(app: &Snowkite, at: usize, tag: &SavedTag, layer: &mut Vec<El>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
@@ -91,7 +91,7 @@ fn dot(app: &Snowkite, at: usize, tag: &SavedTag, layer: &mut Vec<El>) -> El {
     let open = app.tags.is_open(&key);
     let said = (words.color_of)(&tag.name);
     let shown = tags::hue(&tag.name, std::slice::from_ref(tag));
-    let round = |hue: Option<usize>, size: f32| el().size(size, size).radius(size / 2.0).fill(theme.tag_dot(hue));
+    let round = |hue: usize, size: f32| el().size(size, size).radius(size / 2.0).fill(theme.tag_dot(hue));
     let body = row().key(key.clone()).size(24.0, 24.0).center().radius(sizes::RADIUS_SM).hover_fill(c.tint_2).cursor(Cursor::Pointer).child(round(shown, 10.0)).help(words.color);
     let body = if open { body.fill(c.tint_2) } else { body };
     let opened = key.clone();
@@ -110,18 +110,17 @@ fn dot(app: &Snowkite, at: usize, tag: &SavedTag, layer: &mut Vec<El>) -> El {
         headless::Button::new(ring(body, theme)).label(name).on_press(pick).build().role("menuitemradio").checked(checked)
     };
     let swatch = |hue: usize| {
-        let body = row().size(28.0, 28.0).center().radius(sizes::RADIUS_SM).hover_fill(c.tint_2).cursor(Cursor::Pointer).child(round(Some(hue), 16.0));
-        let body = if Some(hue) == shown { body.border(1.5, c.text) } else { body };
-        let swatch = choice(hue.to_string(), body, (words.color_number)(hue as f64 + 1.0), u8::try_from(hue).ok(), Some(hue) == shown);
-        if Some(hue) == shown { swatch.autofocus() } else { swatch }
+        let body = row().size(28.0, 28.0).center().radius(sizes::RADIUS_SM).hover_fill(c.tint_2).cursor(Cursor::Pointer).child(round(hue, 16.0));
+        let body = if hue == shown { body.border(1.5, c.text) } else { body };
+        let swatch = choice(hue.to_string(), body, (words.color_number)(hue as f64 + 1.0), u8::try_from(hue).ok(), hue == shown);
+        if hue == shown { swatch.autofocus() } else { swatch }
     };
     let content = || {
         let lines = (0..tags::COLORS.len()).step_by(LINE).map(|from| row().gap(2.0).children((from..from + LINE).map(swatch)));
-        let none = text(words.color_none).font(sizes::SMALL).color(c.text).grow(1.0).a11y_hidden();
-        let none = menu_row(String::new(), c).child(none).child(menu_check(tag.hue.is_none(), c));
-        let none = choice("none".to_owned(), none, words.color_none.to_owned(), None, tag.hue.is_none());
-        let none = if shown.is_none() { none.autofocus() } else { none };
-        col().role("menu").label(said.clone()).directional_focus().children(lines).child(menu_line(c)).child(none)
+        let auto = text(words.color_auto).font(sizes::SMALL).color(c.text).grow(1.0).a11y_hidden();
+        let auto = menu_row(String::new(), c).child(auto).child(menu_check(tag.hue.is_none(), c));
+        let auto = choice("auto".to_owned(), auto, words.color_auto.to_owned(), None, tag.hue.is_none());
+        col().role("menu").label(said.clone()).directional_focus().children(lines).child(menu_line(c)).child(auto)
     };
     Popover::new(&format!("{key}-menu"), &said, button, open).from_left().on_close(|app: &mut Snowkite, _| app.tags.open = None).content(content).build(theme, layer)
 }
@@ -157,7 +156,8 @@ fn tag_row(app: &Snowkite, at: usize, tag: &SavedTag, layer: &mut Vec<El>) -> El
         let sure = &t().common.sure;
         sure::button(remove, Ask::new((sure.delete)(&tag.name), sure.delete_yes).said(sure.tag), gone, theme)
     };
-    let name = row().w(COLUMNS[0]).gap(8.0).items_center().child(dot(app, at, tag, layer)).child(row().grow(1.0).min_w(0.0).child(field(app, at, true)));
+    let picker = theme.tag_colors.then(|| dot(app, at, tag, layer));
+    let name = row().w(COLUMNS[0]).gap(8.0).items_center().children(picker).child(row().grow(1.0).min_w(0.0).child(field(app, at, true)));
     let when = row().grow(1.0).flex_basis(0.0).min_w(0.0).child(field(app, at, false));
     let count = row().w(COLUMNS[1]).justify_end().child(digits(text(count).font(sizes::SMALL)).color(c.text_faint));
     let actions = row().w(COLUMNS[2]).gap(2.0).justify_end().children(up.map(|up| up.build(theme))).child(remove);

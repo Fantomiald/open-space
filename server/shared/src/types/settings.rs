@@ -594,6 +594,7 @@ preferences! {
         auto_tag: bool,
         auto_tag_rule: String,
         saved_tags: Vec<SavedTag>,
+        tag_colors: bool,
         auto_tag_fallback: TagFallback,
         sections_by_tag: bool,
         pipeline_news: bool,

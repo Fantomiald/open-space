@@ -58,7 +58,7 @@ impl Desk {
             self.there(|other| {
                 other.frame(1.0 / 60.0);
                 other.settle_all();
-                other.frame(1.0 / 60.0);
+                other.frame(1.0);
             });
         }
         self.window.frame();
@@ -590,4 +590,96 @@ fn what_it_showed_does_not_vanish_at_once() {
     assert!(tall > 32.0 && tall <= open && page > 0);
     desk.settle();
     assert_eq!(desk.there(|other| other.presented("notch").expect("it").0[3]), Some(32.0));
+}
+
+/// One frame after the other, with the pointer that moves in one of them as it does over the real one.
+fn glides(desk: &mut Desk, opens: bool, moves_at: usize) -> Vec<[f32; 4]> {
+    desk.there(|other| other.update(|app, tx| if opens { pointed(app, true, tx) } else { super::close(app, tx) }));
+    let mut seen = vec![];
+    for frame in 0..120 {
+        desk.window.frame();
+        desk.there(|other| {
+            if frame == moves_at {
+                let (x, y) = other.find("notch").expect("the notch");
+                other.pointer_move(x, y);
+                other.pointer_move(x + 1.0, y);
+            }
+            other.frame(1.0 / 60.0);
+            seen.push(other.presented("notch").expect("it is drawn").0);
+        });
+    }
+    seen
+}
+
+/// The pointer that opens it goes on moving: in the very frame it starts, it stayed as small as closed, all black.
+#[test]
+fn it_opens_and_closes_whole_whenever_the_pointer_moves() {
+    for at in 0..8 {
+        let mut desk = Desk::new(&[session("a", "work", &json!({}))]);
+        for opens in [true, false, true] {
+            let [_, _, width, height] = *glides(&mut desk, opens, if opens { at } else { usize::MAX }).last().expect("a frame");
+            let wants = if opens { (Scale::default().open, 32.0 + desk.notch().height) } else { (185.0 + desk.notch().ear, 32.0) };
+            assert!((width - wants.0).abs() < 1.0 && (height - wants.1).abs() < 1.0, "moved at {at}, opens {opens}: {width} by {height} instead of {wants:?}");
+        }
+    }
+}
+
+/// A number that comes or goes while it closes moves nothing: it is as wide as it says once it is closed.
+#[test]
+fn it_closes_without_a_jump_when_its_numbers_change() {
+    let mut desk = Desk::new(&[asks("a", &json!({})), session("b", "work", &json!({})), session("c", "error", &json!({ "error": "Cut" }))]);
+    glides(&mut desk, true, usize::MAX);
+    let message = json!({ "t": "session", "session": session("a", "work", &json!({})) });
+    desk.window.rt.update(|app, tx| app.hear(News::Message(Box::new(protocol::parse(&message.to_string()).expect("a message"))), tx));
+    let before = desk.there(|other| other.presented("notch").expect("it is drawn").0[2]).expect("the notch");
+    let seen = glides(&mut desk, false, usize::MAX);
+    assert!((seen[0][2] - before).abs() < 20.0, "{before} then {}", seen[0][2]);
+    assert!((seen.last().expect("a frame")[2] - 185.0 - desk.notch().ear).abs() < 1.0);
+}
+
+/// The closed one stays behind: nothing of it may stick out, at any size and with every number there is.
+#[test]
+fn open_it_covers_the_closed_one_at_every_frame() {
+    let spot = Spot { center: 600.0, top: 0.0, notch: Some((185.0, 32.0)) };
+    for size in ["small", "medium", "large"] {
+        for ear in [38.0, 92.0, 150.0, WIDEST_EAR] {
+            let notch = Notch { ear, scale: Scale::of(&serde_json::from_value(json!(size)).expect("a size")), ..Notch::default() };
+            let closed = notch.shape(spot, 0.0, 32.0);
+            for step in 0..=20 {
+                let shape = notch.shape(spot, step as f32 / 20.0, 32.0);
+                assert!(shape.inward >= 0.0 && shape.inward <= closed.inward + 0.01, "{size}, {ear}: {shape:?}");
+                assert!(shape.inward + shape.width >= closed.inward + closed.width - 0.01, "{size}, {ear}: {shape:?} ends before {closed:?}");
+            }
+        }
+    }
+}
+
+/// Read at once because it was on the screen, it still says it is done, until it is opened from there or for too long.
+#[test]
+fn what_ended_stays_done_for_a_while_even_read() {
+    let mut desk = Desk::new(&[session("a", "work", &json!({}))]);
+    let mut now = 0.0;
+    desk.window.rt.update(|_, tx| now = tx.unix_ms() as f64);
+    let ended = |ago: f64| session("a", "wait", &json!({ "turns": 2, "lastSeq": 4, "seenSeq": 4, "stateSince": now - ago }));
+    let counts = |desk: &Desk| super::counts(&super::lines(&desk.window.rt.state)).into_iter().map(|(status, count, _)| (status, count)).collect::<Vec<_>>();
+    desk.becomes(&ended(1_000.0));
+    desk.window.rt.update(|app, tx| {
+        let effects = app.state.mark_seen("a", true);
+        app.apply(effects, tx);
+    });
+    desk.settle();
+    assert_eq!(counts(&desk), [(Status::Finished, 1)]);
+    desk.show(View::Talk("a".into()));
+    desk.window.rt.update(super::close);
+    desk.settle();
+    assert_eq!(counts(&desk), [], "opened from there");
+
+    let mut desk = Desk::new(&[session("a", "work", &json!({}))]);
+    desk.becomes(&ended(660_000.0));
+    desk.window.rt.update(|app, tx| {
+        let effects = app.state.mark_seen("a", true);
+        app.apply(effects, tx);
+    });
+    desk.settle();
+    assert_eq!(counts(&desk), [], "too long ago");
 }

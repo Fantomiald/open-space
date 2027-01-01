@@ -3,8 +3,8 @@
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
-use snowkite_core::protocol::{PermissionPrompt, Question, Session, TeamRun, TeamRunMember};
-use snowkite_core::state::list::queue::{Seen, display_name, is_working};
+use snowkite_core::protocol::{PermissionPrompt, Question, Session, SessionState, TeamRun, TeamRunMember};
+use snowkite_core::state::list::queue::{Seen, display_name, is_paused, is_working};
 use snowkite_core::state::list::recap::{allowed_here, answered_here};
 use snowkite_core::state::list::session_line::{plain, session_line};
 use snowkite_core::state::list::status::{Status, outside_ended_runs, run_sessions, run_status, session_status};
@@ -14,6 +14,9 @@ use snowkite_core::words::t;
 use crate::Snowkite;
 use crate::screens::board::run_reason;
 use crate::screens::questions::held_by_a_limit;
+
+/// One that ended says so this long, even read at once: in milliseconds.
+const LINGERS: f64 = 600_000.0;
 
 #[derive(Debug)]
 pub struct Line<'a> {
@@ -79,6 +82,22 @@ impl Line<'_> {
     /// The one it is, or all those of its pipeline.
     pub fn sessions(&self) -> Vec<&Session> {
         if self.agents.is_empty() { vec![self.session] } else { self.agents.iter().filter_map(|agent| agent.session).collect() }
+    }
+
+    /// Its last end, by the turns of all that are in it.
+    pub fn end(&self) -> String {
+        format!("{} {}", self.id, self.sessions().iter().map(|session| session.turns).sum::<u64>())
+    }
+
+    /// How much longer it says it is done although it was read, in milliseconds.
+    pub fn lingers(&self, app: &Snowkite) -> Option<f64> {
+        let all = self.sessions();
+        let ended = all.iter().all(|session| session.state == SessionState::Wait && session.quiet_from.is_none() && !is_working(session) && !is_paused(session));
+        if !ended || !all.iter().any(|session| session.turns > 0) || app.notch.read.contains(&self.end()) {
+            return None;
+        }
+        let since = all.iter().map(|session| session.state_since).fold(0.0, f64::max);
+        Some(since + LINGERS - app.notch.now).filter(|left| *left > 0.0 && *left <= LINGERS + 60_000.0)
     }
 
     /// What it waits for is given in Snowkite alone.
@@ -195,6 +214,11 @@ pub fn every_line(app: &Snowkite) -> Vec<Line<'_>> {
         });
         agents.extend(theirs.filter(|agent| agent.status.is_some()));
         all.push(Line { id: &run.id, session, name: &run.team_name, agents, status, need: asked });
+    }
+    for line in &mut all {
+        if line.status.is_none() && line.need.is_none() && line.lingers(app).is_some() {
+            line.status = Some(Status::Finished);
+        }
     }
     all
 }

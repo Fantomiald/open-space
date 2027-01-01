@@ -50,10 +50,17 @@ pub fn machine_badge(key: &str, session: &Session, store: &Store, since: bool, t
     Some(badge)
 }
 
-/// The offline duration on a line of its own in the list.
+/// The other computer on a row of the list: its icon, its name on hover.
+pub fn machine_mark(key: &str, session: &Session, store: &Store, theme: &Theme, away: impl Fn(&Machine) -> Option<String>) -> Option<El> {
+    let said = machine_text(&store.machine(session.machine.as_deref()?)?.listed, away);
+    let icon = icons::sized(icons::machine(), sizes::ICON_XS).color(theme.colors.text_muted);
+    Some(row().key(key.to_owned()).shrink_by(0.0).items_center().role("status").label(said.clone()).help(said).child(icon))
+}
+
+/// Which computer is out of reach and since when, on a line of its own in the list.
 pub fn machine_offline(key: &str, session: &Session, store: &Store, theme: &Theme, away: impl Fn(&Machine) -> Option<String>) -> Option<El> {
     let machine = &store.machine(session.machine.as_deref()?)?.listed;
-    let offline = offline(machine, &away)?;
+    let offline = format!("{}, {}", machine.name, offline(machine, &away)?);
     Some(
         row()
             .key(key.to_owned())
@@ -61,7 +68,7 @@ pub fn machine_offline(key: &str, session: &Session, store: &Store, theme: &Them
             .min_w(0.0)
             .role("status")
             .label(offline.clone())
-            .child(text(offline).font(sizes::CAPTION).color(theme.colors.text_secondary).truncate().shrink()),
+            .child(text(offline).font(sizes::SMALL).color(theme.colors.text_muted).truncate().shrink()),
     )
 }
 

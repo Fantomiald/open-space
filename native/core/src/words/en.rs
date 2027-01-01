@@ -2945,6 +2945,7 @@ pub static EN: Dictionary = Dictionary {
                 permissions: SettingsPrefsRowsPermissions { title: "Permissions", hint: "What the agent may do without asking you." },
                 agent_note: SettingsPrefsRowsAgentNote { title: "Instructions for all agents", hint: "Added at the start of each new conversation." },
                 remote_by_default: SettingsPrefsRowsRemoteByDefault { title: "Remote Control", hint: "Each new session can be reached from claude.ai and your phone." },
+                tag_colors: SettingsPrefsRowsTagColors { title: "Colors on tags", hint: "Each tag has its own. Click its dot to change it." },
                 saved_tags: SettingsPrefsRowsSavedTags {
                     title: "Your tags",
                     hint: "Offered first when you tag (T key). “When” guides the automatic tag.",
@@ -2962,7 +2963,7 @@ pub static EN: Dictionary = Dictionary {
                     color: "Color",
                     color_of: |tag| format!("Color of {tag}"),
                     color_number: |number| format!("Color {number}"),
-                    color_none: "No color",
+                    color_auto: "Automatic",
                     none: "No saved tag",
                     none_text: "Create your own, or start from the ones you already use.",
                 },
