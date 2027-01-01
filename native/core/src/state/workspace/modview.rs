@@ -145,7 +145,7 @@ pub fn bridge(own: &str) -> String {
         "Object.defineProperty(window,'parent',{{value:{{postMessage:(message)=>window.ipc.postMessage(JSON.stringify(message))}}}});
         addEventListener('click',(event)=>{{
           const link=event.target.closest?.('a[href]');
-          if(event.defaultPrevented||!link||link.target==='_blank'||!/^https?:/.test(link.href)||link.href.startsWith({own}))return;
+          if(event.defaultPrevented||!link||!/^https?:/.test(link.href)||link.href.startsWith({own}))return;
           event.preventDefault();
           window.open(link.href);
         }});"
@@ -321,6 +321,13 @@ mod tests {
         for url in [URL, "file:///etc/hosts", "javascript:alert(1)", "mailto:a@example.com", "about:blank"] {
             assert!(!leaving(url, own), "{url}");
         }
+    }
+
+    #[test]
+    fn a_link_to_a_new_tab_is_opened_by_the_bridge_like_any_other() {
+        let bridge = super::bridge(base(URL));
+        assert!(bridge.contains("window.open(link.href)"));
+        assert!(!bridge.contains("_blank"), "WebKit asks `stays` about such a link first, and it is refused there");
     }
 
     const KIT: &str = include_str!("../../../../../public/mod-kit/kit.js");
