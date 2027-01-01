@@ -744,7 +744,7 @@ const catalogMod = {
   env: [{ name: 'JIRA_SITE', label: { fr: 'Adresse', en: 'Address' }, url: 'https://example.com/keys', example: 'acme.atlassian.net', plain: true as const }],
 };
 const computer = {
-  on: true, phase: 'waiting' as const, app: { bundleId: 'com.example.app', name: 'Example' }, card: { id: 'card-1', app: { bundleId: 'com.example.app', name: 'Example' }, once: true, always: true, asked: { kind: 'open' as const }, reason: 'new' as const },
+  on: true, phase: 'waiting' as const, app: { bundleId: 'com.example.app', name: 'Example' }, card: { id: 'card-1', app: { bundleId: 'com.example.app', name: 'Example' }, once: true, always: true, session: true, asked: { kind: 'open' as const }, reason: 'new' as const },
   holder: sessionId, hidden: 'password' as const, missing: ['screen' as const], host: 'Snowkite', failure: 'The driver stopped.',
 };
 const deviceScope = { messages: ['send' as const, 'log' as const], preferences: ['language' as const], full: true as const };
