@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use shared::automation::teams::{LEAD, MAX_VERDICT, MEMBER_ENDS, can_relaunch, can_send_back, held_by_ko, is_downstream, unknown_tags, waits_for_user};
+use shared::automation::teams::{LEAD, MAX_VERDICT, MEMBER_ENDS, asks_user, can_relaunch, can_send_back, held_by_ko, is_downstream, unknown_tags, waits_for_user};
 use shared::lists::js;
 use shared::lists::tags::{renamed_tags, renamed_tags_by_hand, stored_tags, tags_by_hand};
 use shared::types::{GeneratedPicture, Manual, MemberStep, Num, PostKind, PostPage, ResultInfo, SentFile, SessionState, TagsByHand, TeamMember, TeamPost, TeamRunMember, Verdict};
@@ -598,10 +598,25 @@ impl Teams {
     /// interrupted agent, a KO, or halted: only the user moves it on.
     pub fn is_working(&self, run_id: &str) -> bool {
         let Some(run) = self.going(run_id) else { return false };
-        if run.borrow().members.iter().any(|member| member.step == MemberStep::Ready) || self.has_step_running(run_id) {
-            return true;
-        }
-        sessions_of(&run).iter().any(|session| working(self.host.session_state(session)) || self.host.paused(session))
+        run.borrow().members.iter().any(|member| member.step == MemberStep::Ready) || self.somebody_works(&run)
+    }
+
+    /// Whether a run only waits for the user's go: nobody is at work in it, and no agent waits for anything else.
+    pub fn only_waits_for_go(&self, run_id: &str) -> bool {
+        let Some(run) = self.going(run_id) else { return false };
+        let plan = self.plan_of(&run);
+        let team = plan.as_ref().map(|plan| plan.crew.members.as_slice());
+        let asks = {
+            let held = run.borrow();
+            let mut ready = held.members.iter().filter(|member| member.step == MemberStep::Ready).peekable();
+            ready.peek().is_some() && ready.all(|member| asks_user(&held, member, team))
+        };
+        asks && !self.somebody_works(&run)
+    }
+
+    fn somebody_works(&self, run: &Run) -> bool {
+        let id = run.borrow().id.clone();
+        self.has_step_running(&id) || sessions_of(run).iter().any(|session| working(self.host.session_state(session)) || self.host.paused(session))
     }
 
     /// Marks a run closed and stops its scripts; its sessions.

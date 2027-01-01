@@ -83,6 +83,7 @@ fn works_while_somebody_does_or_waits_for_their_time() {
         made.turn("s2").await;
         made.state("s2", SessionState::Wait);
         assert!(made.teams.is_working(&id), "the next one");
+        assert!(!made.teams.only_waits_for_go(&id));
         made.state("s3", SessionState::Wait);
         made.fake.paused.borrow_mut().insert("s3".to_owned());
         assert!(made.teams.is_working(&id), "paused by the usage limit: it goes on by itself");
@@ -102,7 +103,11 @@ fn works_while_somebody_does_or_waits_for_their_time() {
             waits.state(session, SessionState::Wait);
         }
         assert_eq!(step_of(&waiting, "m4"), Ready);
-        assert!(waits.teams.is_working(&id_of(&waiting)), "an agent waits for its go");
+        let id = id_of(&waiting);
+        assert!(waits.teams.is_working(&id), "an agent waits for its go");
+        assert!(waits.teams.only_waits_for_go(&id), "and nobody is at work");
+        waits.state("s3", SessionState::Work);
+        assert!(!waits.teams.only_waits_for_go(&id), "another agent still works");
 
         let (restarted, run) = automated(true).await;
         let again = setup_on(&restarted.file);

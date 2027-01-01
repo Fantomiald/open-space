@@ -28,7 +28,7 @@ use tokio::sync::{Notify, watch};
 use tokio::task::{JoinHandle, spawn_local};
 use tokio::time::{Instant, MissedTickBehavior, interval_at};
 
-use self::stored::{KeptDeleted, Saved, parse_stored};
+use self::stored::{KeptDeleted, Saved, Waited, parse_stored};
 use crate::base::secrets::secrets_match;
 use crate::base::stored_file::{read_stored_json, write_whole};
 use crate::base::{json, now_ms, text};
@@ -50,11 +50,13 @@ pub struct SessionEnd {
     pub state: SessionState,
 }
 
-/// The pipeline run a trigger's run launched: still open or not, at work or not, and what its sessions spent so far.
+/// The pipeline run a trigger's run launched: still open or not, at work or not, whether it only waits for the user's go,
+/// and what its sessions spent so far.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PipelineRun {
     pub open: bool,
     pub working: bool,
+    pub only_waits_for_go: bool,
     pub spent: f64,
 }
 
@@ -234,6 +236,8 @@ struct State {
     runs: Vec<Run>,
     history: Record<Vec<TriggerVersion>>,
     deleted: Vec<KeptDeleted>,
+    /// what each pipeline run spent waiting for the user's go, by run
+    waited: Record<Waited>,
     /// the minute each cron trigger last fired in, and that minute on the local clock
     fired_in: HashMap<String, ClockMinute>,
     /// sessions being started, by trigger
@@ -324,6 +328,7 @@ impl Triggers {
         state.checked_at = stored.checked_at;
         state.history = stored.history;
         state.deleted = stored.deleted;
+        state.waited = stored.waited;
     }
 
     /// Starts the clock and the look at the queues.
@@ -795,22 +800,24 @@ impl Triggers {
         }
     }
 
-    /// A pipeline run a trigger launched is stopped past the trigger's caps: its time since the run fired, the cost of all
-    /// its sessions together. The run ends "capped", and the user is told.
+    /// A pipeline run a trigger launched is stopped past the trigger's caps: its time since the run fired, less what it spent
+    /// waiting for the user's go, and the cost of all its sessions together. The run ends "capped", and the user is told.
     fn cap_pipeline_runs(&self) -> bool {
         let mut changed = false;
         let runs = self.state.borrow().runs.clone();
         for run in runs {
-            let (trigger_id, lead, at) = {
+            let (id, trigger_id, lead, at) = {
                 let run = run.borrow();
                 let Some(lead) = run.session_id.clone().filter(|_| run.outcome == TriggerRunOutcome::Started && run.end.is_none()) else { continue };
-                (run.trigger_id.clone(), lead, run.at.0)
+                (run.id.clone(), run.trigger_id.clone(), lead, run.at.0)
             };
             let capped = |trigger: &Trigger| !trigger.input.team.is_empty() && (trigger.input.max_minutes.0 > 0.0 || trigger.input.max_cost.0 > 0.0);
             let Some(trigger) = self.get(&trigger_id).filter(capped) else { continue };
             let Some(pipeline) = self.host.pipeline_run(&lead).filter(|pipeline| pipeline.open) else { continue };
             let (minutes, cost) = (trigger.input.max_minutes.0, trigger.input.max_cost.0);
-            let late = minutes > 0.0 && self.host.now() - at >= minutes * 60_000.0;
+            let (waited, turned) = self.waited(&id, pipeline.only_waits_for_go);
+            changed |= turned;
+            let late = minutes > 0.0 && self.host.now() - at - waited >= minutes * 60_000.0;
             if !late && !(cost > 0.0 && pipeline.spent >= cost) {
                 continue;
             }
@@ -824,6 +831,19 @@ impl Triggers {
             self.host.on_run_end(&trigger, &now);
         }
         changed
+    }
+
+    /// How long a pipeline run has waited for the user's go so far, and whether such a wait just began or ended.
+    fn waited(&self, run_id: &str, waits: bool) -> (f64, bool) {
+        let now = self.host.now();
+        let mut state = self.state.borrow_mut();
+        let before = state.waited.get(run_id).copied().unwrap_or_default();
+        let total = before.total.0 + before.since.map_or(0.0, |since| (now - since.0).max(0.0));
+        let turned = waits != before.since.is_some();
+        if turned {
+            state.waited.insert(run_id.to_owned(), Waited { total: Num(total), since: waits.then_some(Num(now)) });
+        }
+        (total, turned)
     }
 
     /// Whether the run still works: its session busy, or for a pipeline, somebody in the pipeline run it launched.
@@ -1151,8 +1171,17 @@ impl Triggers {
         let text = {
             let mut state = self.state.borrow_mut();
             state.clock_saved_at = now;
-            let runs = state.runs.iter().map(|run| run.borrow().clone()).collect();
-            json::stringify_pretty(&Saved { triggers: &state.triggers, runs, checked_at: Num(state.checked_at), history: &state.history, deleted: &state.deleted })
+            let runs: Vec<TriggerRun> = state.runs.iter().map(|run| run.borrow().clone()).collect();
+            let goes_on = |id: &str| runs.iter().any(|run| run.id == id && run.end.is_none());
+            state.waited = state.waited.iter().filter(|(id, _)| goes_on(id)).map(|(id, waited)| (id.to_owned(), *waited)).collect();
+            json::stringify_pretty(&Saved {
+                triggers: &state.triggers,
+                runs,
+                checked_at: Num(state.checked_at),
+                history: &state.history,
+                deleted: &state.deleted,
+                waited: &state.waited,
+            })
         };
         write_whole(&self.file, &text).inspect_err(|error| self.host.log(&format!("cannot save the triggers: {error}")))
     }

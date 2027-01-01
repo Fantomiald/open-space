@@ -144,7 +144,7 @@ impl TriggerHost for Office {
         let id = format!("session-{}", self.count.get());
         self.states.borrow_mut().insert(id.clone(), SessionState::Work);
         if !trigger.input.team.is_empty() {
-            self.pipelines.borrow_mut().insert(id.clone(), PipelineRun { open: true, working: true, spent: 0.0 });
+            self.pipelines.borrow_mut().insert(id.clone(), PipelineRun { open: true, working: true, only_waits_for_go: false, spent: 0.0 });
         }
         self.started.borrow_mut().push((trigger, prompt, choices));
         ready(Ok(id)).boxed_local()

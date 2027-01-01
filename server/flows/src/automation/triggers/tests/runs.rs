@@ -45,7 +45,7 @@ fn runs_a_pipeline_one_run_at_a_time() {
         it.set_state("session-1", SessionState::Wait);
         assert_eq!(it.outcome(&saved.id, Cron).await, Skipped, "its lead rests, an agent is at work");
         assert_eq!(it.started(), 1);
-        it.office.pipelines.borrow_mut().insert("session-1".into(), PipelineRun { open: true, working: false, spent: 5.2 });
+        it.office.pipelines.borrow_mut().insert("session-1".into(), PipelineRun { open: true, working: false, only_waits_for_go: false, spent: 5.2 });
         it.triggers.watch_ends();
         assert_eq!(*it.office.stopped.borrow(), ["session-1"], "past its cost cap");
         assert_eq!(it.office.told.borrow().iter().map(|run| run.end.clone()).collect::<Vec<_>>(), [Some(RunEnd::Capped)]);
@@ -56,13 +56,54 @@ fn runs_a_pipeline_one_run_at_a_time() {
     });
 }
 
+/// the time cap of a pipeline leaves out what it spends waiting for the user's go, a restart included; its cost cap does not
+#[test]
+fn a_wait_for_the_go_is_not_time_worked() {
+    run(async {
+        let it = setup();
+        let saved = it.add(TriggerInput { max_minutes: Num(40.0), max_cost: Num(3.0), ..piped() });
+        assert_eq!(it.outcome(&saved.id, Cron).await, Started);
+        let goes =
+            |only_waits_for_go: bool, spent: f64| it.office.pipelines.borrow_mut().insert("session-1".into(), PipelineRun { open: true, working: true, only_waits_for_go, spent });
+        let fired = it.office.now.get();
+        let after = |minutes: f64| it.office.now.set(fired + minutes * 60_000.0);
+        after(20.0);
+        goes(true, 1.0);
+        it.triggers.watch_ends();
+        after(300.0);
+        it.triggers.watch_ends();
+        assert!(it.office.stopped.borrow().is_empty(), "20 minutes of work, then a night of waiting");
+
+        let again = Triggers::new(it.file.clone(), it.office.clone());
+        again.load();
+        after(320.0);
+        again.watch_ends();
+        assert!(it.office.stopped.borrow().is_empty(), "the wait goes on through a restart");
+        goes(false, 1.0);
+        again.watch_ends();
+        after(339.0);
+        again.watch_ends();
+        assert!(it.office.stopped.borrow().is_empty(), "39 minutes of work in all");
+        after(340.0);
+        again.watch_ends();
+        assert_eq!(*it.office.stopped.borrow(), ["session-1"], "40 minutes of work");
+        let file = fs::read_to_string(&it.file).expect("the file");
+        assert!(!file.contains("waited"), "forgotten with the run over");
+
+        assert_eq!(it.outcome(&saved.id, Manual).await, Started);
+        it.office.pipelines.borrow_mut().insert("session-2".into(), PipelineRun { open: true, working: true, only_waits_for_go: true, spent: 3.0 });
+        it.triggers.watch_ends();
+        assert!(it.office.stopped.borrow().contains(&"session-2".to_owned()), "past its cost, even while it waits");
+    });
+}
+
 /// starts the next run beside one left open where nothing goes on, and says once that a run at work holds the clock
 #[test]
 fn starts_beside_a_run_where_nothing_goes_on() {
     run(async {
         let it = setup();
         let id = it.add(piped()).id;
-        let open = |session: &str| it.office.pipelines.borrow_mut().insert(session.into(), PipelineRun { open: true, working: false, spent: 0.0 });
+        let open = |session: &str| it.office.pipelines.borrow_mut().insert(session.into(), PipelineRun { open: true, working: false, only_waits_for_go: false, spent: 0.0 });
         assert_eq!(it.outcome(&id, Cron).await, Started);
         assert_eq!(it.outcome(&id, Agent).await, Skipped);
         assert!(it.office.held.borrow().is_empty(), "an agent is answered, the user is not told");

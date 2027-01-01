@@ -23,6 +23,14 @@ pub(super) struct KeptDeleted {
     pub trigger: Trigger,
 }
 
+/// What a pipeline run spent waiting for the user's go: the waits over, in milliseconds, and when the one going on began.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+pub(super) struct Waited {
+    pub total: Num,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub since: Option<Num>,
+}
+
 #[derive(Default)]
 pub(super) struct Stored {
     pub triggers: Vec<Trigger>,
@@ -32,6 +40,7 @@ pub(super) struct Stored {
     pub history: Record<Vec<TriggerVersion>>,
     /// the triggers deleted lately, newest first
     pub deleted: Vec<KeptDeleted>,
+    pub waited: Record<Waited>,
 }
 
 /// What a trigger of the file starts from: one saved before `spawned` keeps its sessions.
@@ -121,12 +130,19 @@ fn parse_run(entry: &Value) -> Option<TriggerRun> {
     })
 }
 
+fn parse_waited(raw: &Value, runs: &[TriggerRun]) -> Record<Waited> {
+    let waited = |entry: &Value| Waited { total: Num(number(&entry["total"]).max(0.0)), since: entry["since"].as_f64().map(Num) };
+    let entries = as_json(raw).iter().filter(|(id, _)| runs.iter().any(|run| run.id == **id));
+    entries.map(|(id, entry)| (id.clone(), waited(entry))).collect()
+}
+
 pub(super) fn parse_stored(raw: &Value) -> Stored {
     let triggers: Vec<Trigger> = as_array(&raw["triggers"]).iter().filter_map(parse_stored_trigger).take(MAX_TRIGGERS).collect();
     let deleted = parse_deleted(&raw["deleted"], &triggers);
     let history = parse_history(&raw["history"], |id| triggers.iter().chain(deleted.iter().map(|entry| &entry.trigger)).any(|trigger| trigger.id == id));
-    let runs = as_array(&raw["runs"]).iter().filter_map(parse_run).take(KEPT_RUNS).collect();
-    Stored { checked_at: number(&raw["checkedAt"]), triggers, runs, history, deleted }
+    let runs: Vec<TriggerRun> = as_array(&raw["runs"]).iter().filter_map(parse_run).take(KEPT_RUNS).collect();
+    let waited = parse_waited(&raw["waited"], &runs);
+    Stored { checked_at: number(&raw["checkedAt"]), triggers, runs, history, deleted, waited }
 }
 
 /// The file's content.
@@ -138,4 +154,6 @@ pub(super) struct Saved<'a> {
     pub checked_at: Num,
     pub history: &'a Record<Vec<TriggerVersion>>,
     pub deleted: &'a [KeptDeleted],
+    #[serde(skip_serializing_if = "Record::is_empty")]
+    pub waited: &'a Record<Waited>,
 }

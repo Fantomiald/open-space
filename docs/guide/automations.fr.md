@@ -26,7 +26,7 @@ Un déclencheur lance une session tout seul, à heure fixe (cron) ou quand un au
 | Prévenir sur | Les bots Telegram qui reçoivent ce que ses runs attendent et les fichiers qu'ils envoient. | aucun |
 | Prévenir à la fin | Envoie aussi la dernière réponse de chaque run à ces bots. Désactivé, un run à qui tu as répondu depuis Telegram (message ou question) envoie quand même sa réponse suivante, sauf si Remote Control est activé pour lui. | activé |
 | Plafond de coût ($) | Le run s'arrête une fois cette somme dépensée, estimée au prix public, avec les sessions et les pipelines qu'il a lancés : tout s'arrête. 1 000 au plus. | pas de plafond |
-| Plafond de temps (min) | Le run s'arrête au bout de ces minutes, avec ce qu'il a lancé. 1 440 au plus. | pas de plafond |
+| Plafond de temps (min) | Le run s'arrête au bout de ces minutes, avec ce qu'il a lancé. Le temps où un pipeline attend seulement **Ton go** ne compte pas. 1 440 au plus. | pas de plafond |
 | Actif | Éteint, il ne part plus tout seul. | activé |
 
 Tu peux avoir 50 déclencheurs au plus.

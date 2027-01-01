@@ -923,7 +923,7 @@ impl TriggerHost for Host {
             (run.id.clone(), run.ended != Some(true))
         };
         let spent = app.sessions.manager.spent_by_run(&id);
-        Some(TriggerPipelineRun { open, working: teams.is_working(&id), spent })
+        Some(TriggerPipelineRun { open, working: teams.is_working(&id), only_waits_for_go: teams.only_waits_for_go(&id), spent })
     }
 
     fn stop_pipeline_run(&self, lead_session_id: &str) {

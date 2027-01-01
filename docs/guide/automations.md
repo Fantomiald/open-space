@@ -26,7 +26,7 @@ A trigger starts a session on its own, at a set time (cron) or when another prog
 | Tell | The Telegram bots that get what its runs wait for and the files they send. | none |
 | Tell when done | Also sends the last answer of each run to those bots. Off, a run you replied to or answered from Telegram still sends its next answer, unless Remote Control is on for it. | on |
 | Cost cap ($) | The run stops once it has spent this much, estimated at list prices, with the sessions and pipelines it started: all of them stop. 1,000 at most. | no cap |
-| Time cap (min) | The run stops after this many minutes, with what it started. 1,440 at most. | no cap |
+| Time cap (min) | The run stops after this many minutes, with what it started. The time a pipeline only waits for **Your go** does not count. 1,440 at most. | no cap |
 | On | Off, the trigger no longer starts on its own. | on |
 
 You can have 50 triggers at most.
