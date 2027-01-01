@@ -310,6 +310,23 @@ fn a_press_in_the_page_closes_the_menu() {
 }
 
 #[test]
+fn the_window_wears_the_cursor_the_page_wants_and_only_over_it() {
+    let mut bench = Bench::new();
+    bench.float("clock");
+    let (x, y) = middle(bench.rect("mod-page-clock"));
+    bench.rt.pointer_move(x, y);
+    assert_eq!(bench.rt.cursor(), rune::Cursor::Default);
+    for (said, shown) in [("pointer", rune::Cursor::Pointer), ("text", rune::Cursor::Text), ("default", rune::Cursor::Default), ("pointer", rune::Cursor::Pointer)] {
+        bench.kit("clock", &json!({ "openSpace": "cursor", "cursor": said }));
+        assert_eq!(bench.rt.cursor(), shown, "{said}");
+    }
+    let (x, y) = bar(&bench, "clock");
+    bench.rt.pointer_move(x, y);
+    bench.draw();
+    assert_eq!(bench.rt.cursor(), rune::Cursor::Grab, "the title bar keeps its own");
+}
+
+#[test]
 fn the_window_pressed_comes_to_the_front_and_no_other() {
     let mut bench = Bench::new();
     bench.float("clock");

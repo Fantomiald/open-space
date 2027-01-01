@@ -6,7 +6,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use rune::{Cx, El, NativeView, PresentedOutcome, Tx, col, el, row, text};
+use rune::{Cursor, Cx, El, NativeView, PresentedOutcome, Tx, col, el, row, text};
 use snowkite_core::state::desk::{NewSessionDraft, View};
 use snowkite_core::state::workspace::modpage::{self, Around, Question, TimeZone, Wish};
 use snowkite_core::state::workspace::modview::{ModData, answer};
@@ -59,6 +59,8 @@ struct Page {
     /// the drawing of its window that last had it
     seen: u64,
     shown: bool,
+    /// what the page wants under the pointer
+    cursor: Cursor,
     /// asked to be told when its holder is on screen
     awaited: bool,
     opened: Option<Instant>,
@@ -91,7 +93,7 @@ impl Page {
 
     /// Nothing is left of the page: the next frame makes it anew.
     fn let_go(&mut self, pages: &mut modpage::Pages) {
-        (self.web, self.opened, self.loaded, self.awaited) = (None, None, false, false);
+        (self.web, self.opened, self.loaded, self.awaited, self.cursor) = (None, None, false, false, Cursor::Default);
         if let Some(number) = self.number.take() {
             pages.close(number);
         }
@@ -153,15 +155,17 @@ pub fn page(app: &Snowkite, place: &str, id: &str, shown: bool, cx: &mut Cx<Snow
     if let Some(trouble) = &page.trouble {
         return line(app, &said(trouble));
     }
-    let slot = el().key(format!("mod-page-{id}")).w_full().grow(1.0).min_h(0.0).native_view(&page.slot).on_layout_tx(move |app: &mut Snowkite, [_, _, width, height], tx| {
-        let pixels = |points: f32| (points * tx.scale()).round() as u32;
-        if let Some(page) = app.mod_windows.pages.open.get_mut().get_mut(&key) {
-            page.size = (pixels(width), pixels(height));
-            if let Some(web) = &page.web {
-                web.resize(page.size);
+    let slot = el().key(format!("mod-page-{id}")).w_full().grow(1.0).min_h(0.0).cursor(page.cursor).native_view(&page.slot).on_layout_tx(
+        move |app: &mut Snowkite, [_, _, width, height], tx| {
+            let pixels = |points: f32| (points * tx.scale()).round() as u32;
+            if let Some(page) = app.mod_windows.pages.open.get_mut().get_mut(&key) {
+                page.size = (pixels(width), pixels(height));
+                if let Some(web) = &page.web {
+                    web.resize(page.size);
+                }
             }
-        }
-    });
+        },
+    );
     if !page.late || place == PREVIEW {
         return slot;
     }
@@ -332,12 +336,19 @@ pub(super) fn poll(app: &mut Snowkite, tx: &mut Tx) -> bool {
         if place == PREVIEW {
             looked_at.insert(number, id.clone());
         }
-        while let Some(one) = page.web.as_ref().and_then(web::Web::heard) {
+        let said = std::iter::from_fn(|| page.web.as_ref().and_then(web::Web::heard));
+        #[cfg(test)]
+        let said = said.chain(page.pretended.drain(..));
+        for one in said {
             page.loaded |= one == Heard::Loaded;
+            if let Heard::Said(message) = &one
+                && let Some(cursor) = webview::pointed(message)
+            {
+                changed |= std::mem::replace(&mut page.cursor, cursor) != cursor;
+                continue;
+            }
             heard.push((number, one));
         }
-        #[cfg(test)]
-        heard.extend(page.pretended.drain(..).map(|one| (number, one)));
         // nothing else changes when patience runs out, and the line must be drawn then
         if let Some(at) = page.opened.filter(|_| !page.loaded && !page.late) {
             tx.wake_after((PATIENCE + Duration::from_millis(100)).saturating_sub(clock.duration_since(at)));
@@ -540,7 +551,7 @@ mod web {
 
     #[cfg(target_os = "windows")]
     use crate::desktop::webview;
-    use crate::desktop::webview::{Heard, PRESS, top_only};
+    use crate::desktop::webview::{Heard, POINTS, PRESS, top_only};
 
     /// Where macOS keeps what the pages save in their own storage, apart from the pages of claude.ai. Each mod has an
     /// address of its own, so its own part of it.
@@ -575,6 +586,7 @@ mod web {
                 .with_url(url)
                 .with_initialization_script(top_only(&bridge(&own)))
                 .with_initialization_script(top_only(PRESS))
+                .with_initialization_script(top_only(POINTS))
                 .with_on_page_load_handler(move |event, _| {
                     if matches!(event, wry::PageLoadEvent::Finished) {
                         loaded(Heard::Loaded);

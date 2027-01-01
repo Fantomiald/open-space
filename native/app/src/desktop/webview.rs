@@ -22,6 +22,39 @@ impl Place for WebView {
 /// Tells the window of a mouse button going down in the page, so that the menu closes: Rune hears nothing of it.
 pub const PRESS: &str = r#"addEventListener('mousedown', () => window.ipc.postMessage('{"openSpace":"pressed"}'), true)"#;
 
+/// Tells the window which cursor the page wants under the pointer. On macOS the window lays its own over the whole of
+/// itself, pages included, so it must wear the same one.
+pub const POINTS: &str = r#"(() => {
+  let last = 'default';
+  const tell = (cursor) => {
+    if (cursor === last) return;
+    last = cursor;
+    window.ipc.postMessage(JSON.stringify({ openSpace: 'cursor', cursor }));
+  };
+  const under = ({ target }) => {
+    const wanted = getComputedStyle(target).cursor;
+    return wanted !== 'auto' ? wanted : target.matches('textarea, input:not([type=button], [type=checkbox], [type=radio], [type=range], [type=submit])') ? 'text' : 'default';
+  };
+  addEventListener('mouseover', (event) => tell(under(event)), true);
+  document.addEventListener('mouseleave', () => tell('default'));
+})()"#;
+
+/// The cursor a page says it wants ([`POINTS`]); none for any other message.
+pub fn pointed(message: &str) -> Option<rune::Cursor> {
+    use rune::Cursor;
+    let message: serde_json::Value = serde_json::from_str(message).ok()?;
+    (message["openSpace"] == "cursor").then(|| match message["cursor"].as_str() {
+        Some("pointer") => Cursor::Pointer,
+        Some("text") => Cursor::Text,
+        Some("grab") => Cursor::Grab,
+        Some("grabbing") => Cursor::Grabbing,
+        Some("not-allowed") => Cursor::NotAllowed,
+        Some("ew-resize") => Cursor::ResizeEw,
+        Some("ns-resize") => Cursor::ResizeNs,
+        _ => Cursor::Default,
+    })
+}
+
 /// `script`, each thing it sends the window begun with `key`. For WebKitGTK: wry names every message with the address of
 /// the top page, whichever frame sent it, and a frame from elsewhere cannot read a script of the page around it.
 pub fn signed(script: &str, key: &str) -> String {
