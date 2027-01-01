@@ -1,7 +1,7 @@
 // What the page shows of the sessions on a branch of their own (worktrees): when the launcher isolates a new
 // one, the card at the end of an isolated session's thread, what switching it off asks, and the cleaning panel's rows.
 // Pure functions, tested without a DOM (src/state/worktrees.test.ts).
-import type { BranchRow, BranchStatus, FolderRepo, IsolateMode, SessionInfo } from '../../shared/protocol.ts';
+import type { BranchRow, BranchStatus, FolderRepo, IsolateMode, QueueStage, SessionInfo } from '../../shared/protocol.ts';
 import { isInside, worktreeNames } from '../../shared/worktrees.ts';
 import { isWorking } from './queue.ts';
 
@@ -26,18 +26,45 @@ export const branchSignature = (status: BranchStatus) => `${status.head}:${statu
 
 /**
  * The card at the end of an isolated session's thread: ready to merge (it waits, its branch has news, not put off
- * with "Later"), or a merge that failed (with Try again); none while it works or merges.
+ * with "Later"), its place in the queue (while it works too), or a merge that failed (with Try again); none while it
+ * works or merges.
  */
-export type BranchCard = { kind: 'ready'; status: BranchStatus } | { kind: 'failed' } | null;
+export type BranchCard = { kind: 'ready'; status: BranchStatus } | { kind: 'queued' } | { kind: 'failed' } | null;
 
 export function branchCard(session: SessionInfo, snoozed: string | undefined): BranchCard {
   const worktree = session.worktree;
   if (!worktree) return null;
   if (worktree.merge?.step === 'failed') return { kind: 'failed' };
+  if (worktree.merge?.step === 'queued') return { kind: 'queued' };
   if (worktree.merge || session.state !== 'wait' || isWorking(session) || session.queued?.length) return null;
   const { status } = worktree;
   if (!status || !hasNews(status) || snoozed === branchSignature(status)) return null;
   return { kind: 'ready', status };
+}
+
+/** Busy for the queue: it works, asks something, has a message waiting, or its branch is still being set up. */
+const isBusy = (session: SessionInfo) => session.state === 'perm' || isWorking(session) || !!session.queued?.length || !!session.worktree?.settingUp;
+
+/** What the queue shows of a session, null out of it; `working`: its turn cannot come before its own work ends. */
+export function queueStage(session: SessionInfo): QueueStage | 'working' | null {
+  const merge = session.worktree?.merge;
+  if (merge?.step !== 'queued') return null;
+  return merge.stage === 'waiting' && isBusy(session) ? 'working' : merge.stage;
+}
+
+/** Whether "Merge when ready" has something to take, now or once the session has finished. */
+export const canQueue = (session: SessionInfo) => {
+  const worktree = session.worktree;
+  return !!worktree && (!worktree.merge || worktree.merge.step === 'failed') && (isBusy(session) || !worktree.status || hasNews(worktree.status));
+};
+
+/** The queue a session is in, or would join: the queued sessions of its computer, repository and base, the first one first. */
+export function queueOf(sessions: readonly SessionInfo[], { machine, worktree }: SessionInfo): { session: SessionInfo; place: number }[] {
+  const since = ({ worktree: each }: SessionInfo) => (each?.merge?.step === 'queued' ? each.merge.at : 0);
+  return sessions
+    .filter((each) => queueStage(each) && each.machine === machine && each.worktree?.mainRoot === worktree?.mainRoot && each.worktree?.base === worktree?.base)
+    .sort((a, b) => since(a) - since(b) || (a.id < b.id ? -1 : 1))
+    .map((session, index) => ({ session, place: index + 1 }));
 }
 
 /** Switching off an isolated session asks what becomes of its branch when it has work on it (or when that is not known yet); a folder that was there before it stays. */
