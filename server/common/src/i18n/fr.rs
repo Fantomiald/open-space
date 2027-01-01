@@ -1,3 +1,4 @@
+use shared::types::MergeProblem;
 use shared::types::page_element::PAGE_ELEMENT_FR;
 
 use super::words::*;
@@ -182,6 +183,29 @@ pub static FR: ServerDictionary = ServerDictionary {
         catch_up: |base, tip| {
             format!(
                 "« {base} » a encore bougé pendant ta fusion. Refais les étapes 2 et 3 (git rebase {tip}, les conflits, les vérifications), garde un seul commit et finis avec ton dossier propre."
+            )
+        },
+        queue_fix: |Merge { branch, tip, bases, root, main_root, .. }, fix| {
+            let (what, how) = match fix {
+                QueueFix::Conflict => (
+                    format!("n'a pas pu rebaser ta branche « {branch} » sur « {tip} » : conflit dans les fichiers listés ci-dessous"),
+                    format!(
+                        "Lance git rebase {tip}, règle les conflits en gardant le travail des deux côtés, puis git rebase --continue, et lance les vérifications rapides du projet."
+                    ),
+                ),
+                QueueFix::Red { command, code } => (
+                    format!(
+                        "a lancé la vérification du projet sur ta branche « {branch} » rebasée sur « {tip} », et elle a échoué ({command}, code {code}) : la fin de sa sortie est ci-dessous"
+                    ),
+                    "Corrige ce qu'elle signale.".to_owned(),
+                ),
+                QueueFix::Left => (
+                    format!("a lancé la vérification du projet sur ta branche « {branch} » : elle passe, mais laisse des fichiers non commités"),
+                    "Regarde-les avec git status : commite ce qui fait partie de ton travail, et supprime le reste ou ajoute-le au .gitignore.".to_owned(),
+                ),
+            };
+            format!(
+                "La file de fusion de Snowkite {what}.\nTravaille seulement dans ton dossier ({root}). {how}\nTermine avec un seul commit propre sur ta branche (tout commité ; git reset --soft $(git merge-base HEAD {bases}), puis un seul git commit, s'il y en a plusieurs). Ne fusionne pas, ne pousse pas et ne touche pas au dossier principal ({main_root}) : la file reprend ta branche à la fin de ton tour."
             )
         },
         pull_request: |PullRequest { branch, base, main_root }| {
@@ -447,6 +471,32 @@ pub static FR: ServerDictionary = ServerDictionary {
         merge_bubble: |base| format!("Fusionne dans {base}"),
         catch_up_bubble: |base| format!("Remets-toi à jour sur {base}"),
         pr_bubble: |base| format!("Ouvre une PR vers {base}"),
+        queue_bubble: |base| format!("Correction pour la fusion dans {base}"),
+        queue_untrusted: "Cette session tourne sans les réglages du projet : la file de fusion ne lance pas son code. Utilise Fusionner.",
+        queue_fork: "Cette branche vient d'un fork : la file de fusion ne lance pas son code. Utilise Fusionner.",
+        queue_merging: |name| format!("La branche de {name} est déjà en cours de fusion."),
+        no_check: "Ce projet n'a pas de commande de vérification qui puisse tourner : donne-la dans Réglages > Worktrees > Projets.",
+        queued: |name| format!("{name} est dans la file de fusion : quitte d'abord la file."),
+        queue_landing: "La branche est en cours de fusion : trop tard pour quitter la file.",
+        queue_commits: |count| format!("la branche a encore {count} commits au lieu d'un seul"),
+        queue_stopped: |problem| {
+            let why = match problem {
+                MergeProblem::Conflict { files } => format!("conflit dans {}", files.join(", ")),
+                MergeProblem::Red { code, output } => format!("la vérification échoue toujours (code {})\n{}", code.0, last_lines(output)),
+                MergeProblem::NoStart { code, output } => {
+                    format!("la vérification n'a pas pu démarrer (code {}). Sa commande est dans Réglages > Worktrees > Projets.\n{}", code.0, last_lines(output))
+                }
+                MergeProblem::TimedOut { minutes, .. } => format!("la vérification a dépassé {} min. Sa limite est dans Réglages > Worktrees > Projets.", minutes.0),
+                MergeProblem::NoCheck => "le projet n'a pas de commande de vérification qui puisse tourner".to_owned(),
+                MergeProblem::Dirty { count } => format!("des fichiers ne sont pas commités ({})", count.0),
+                MergeProblem::Overlap { count } => format!("le dossier principal a des modifications non commitées dans des fichiers que la branche change aussi ({})", count.0),
+                MergeProblem::Elsewhere { folder } => format!("la base est extraite dans {folder}"),
+                MergeProblem::Git { text } => text.clone(),
+                MergeProblem::Behind => "la base ne cesse de bouger".to_owned(),
+                MergeProblem::Stopped => "la session s'est arrêtée avant la fin".to_owned(),
+            };
+            format!("Sortie de la file de fusion : {why}")
+        },
     },
     normalizer: Normalizer {
         yes: "Oui",

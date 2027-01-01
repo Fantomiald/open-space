@@ -1,3 +1,4 @@
+use shared::types::MergeProblem;
 use shared::types::page_element::PAGE_ELEMENT_EN;
 
 use super::words::*;
@@ -182,6 +183,25 @@ pub static EN: ServerDictionary = ServerDictionary {
         catch_up: |base, tip| {
             format!(
                 "\"{base}\" moved again during your merge. Do steps 2 and 3 again (git rebase {tip}, the conflicts, the checks), keep a single commit and end with your folder clean."
+            )
+        },
+        queue_fix: |Merge { branch, tip, bases, root, main_root, .. }, fix| {
+            let (what, how) = match fix {
+                QueueFix::Conflict => (
+                    format!("could not rebase your branch \"{branch}\" on \"{tip}\": it conflicts in the files listed below"),
+                    format!("Run git rebase {tip}, settle the conflicts keeping the work of both sides, then git rebase --continue, and run the project's quick checks."),
+                ),
+                QueueFix::Red { command, code } => (
+                    format!("ran the project's check on your branch \"{branch}\" rebased on \"{tip}\", and it failed ({command}, exit {code}): the end of its output is below"),
+                    "Fix what it reports.".to_owned(),
+                ),
+                QueueFix::Left => (
+                    format!("ran the project's check on your branch \"{branch}\": it passed, but left files that are not committed"),
+                    "Look at them with git status: commit what belongs to your work, and remove the rest or add it to .gitignore.".to_owned(),
+                ),
+            };
+            format!(
+                "Snowkite's merge queue {what}.\nWork in your own folder only ({root}). {how}\nEnd with one clean commit on your branch (everything committed; git reset --soft $(git merge-base HEAD {bases}), then a single git commit, if there are several). Do not merge or push, and do not touch the main folder ({main_root}): the queue takes your branch again at the end of your turn."
             )
         },
         pull_request: |PullRequest { branch, base, main_root }| {
@@ -433,6 +453,32 @@ pub static EN: ServerDictionary = ServerDictionary {
         merge_bubble: |base| format!("Merge into {base}"),
         catch_up_bubble: |base| format!("Catch up with {base}"),
         pr_bubble: |base| format!("Open a PR into {base}"),
+        queue_bubble: |base| format!("Fix for the merge into {base}"),
+        queue_untrusted: "This session runs without the project's settings: the merge queue does not run its code. Use Merge.",
+        queue_fork: "This branch comes from a fork: the merge queue does not run its code. Use Merge.",
+        queue_merging: |name| format!("{name}'s branch is already being merged."),
+        no_check: "This project has no check command that may run: give it in Settings > Worktrees > Projects.",
+        queued: |name| format!("{name} is in the merge queue: leave the queue first."),
+        queue_landing: "The branch is being merged: too late to leave the queue.",
+        queue_commits: |count| format!("the branch still holds {count} commits instead of one"),
+        queue_stopped: |problem| {
+            let why = match problem {
+                MergeProblem::Conflict { files } => format!("it conflicts in {}", files.join(", ")),
+                MergeProblem::Red { code, output } => format!("the check is still red (exit {})\n{}", code.0, last_lines(output)),
+                MergeProblem::NoStart { code, output } => {
+                    format!("the check could not start (exit {}). Its command is in Settings > Worktrees > Projects.\n{}", code.0, last_lines(output))
+                }
+                MergeProblem::TimedOut { minutes, .. } => format!("the check ran for more than {} min. Its limit is in Settings > Worktrees > Projects.", minutes.0),
+                MergeProblem::NoCheck => "the project has no check command that may run".to_owned(),
+                MergeProblem::Dirty { count } => format!("files are not committed ({})", count.0),
+                MergeProblem::Overlap { count } => format!("the main folder has uncommitted changes in files the branch also changes ({})", count.0),
+                MergeProblem::Elsewhere { folder } => format!("the base is checked out in {folder}"),
+                MergeProblem::Git { text } => text.clone(),
+                MergeProblem::Behind => "the base keeps moving".to_owned(),
+                MergeProblem::Stopped => "the session stopped before it was done".to_owned(),
+            };
+            format!("Out of the merge queue: {why}")
+        },
     },
     normalizer: Normalizer {
         yes: "Yes",

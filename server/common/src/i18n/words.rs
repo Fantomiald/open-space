@@ -1,5 +1,13 @@
 //! The shape of the texts, which fr.rs and en.rs both fill: a key one of them lacks does not compile.
 
+use shared::types::MergeProblem;
+
+/// The end of what a command wrote, as a note of the thread shows it.
+pub(super) fn last_lines(output: &str) -> String {
+    let lines: Vec<&str> = output.trim().lines().collect();
+    lines[lines.len().saturating_sub(3)..].join("\n")
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct AsideExchange<'a> {
     pub question: &'a str,
@@ -24,6 +32,19 @@ pub struct Merge<'a> {
     pub bases: &'a str,
     pub root: &'a str,
     pub main_root: &'a str,
+}
+
+/// What the queue of merges sends a branch back for.
+#[derive(Clone, Copy, Debug)]
+pub enum QueueFix<'a> {
+    Conflict,
+    /// the project's check failed
+    Red {
+        command: &'a str,
+        code: f64,
+    },
+    /// the check passed and left files not committed
+    Left,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -156,6 +177,7 @@ pub struct Prompt {
     pub back_home: fn(&str) -> String,
     pub merge: fn(Merge<'_>) -> String,
     pub catch_up: fn(&str, &str) -> String,
+    pub queue_fix: fn(Merge<'_>, QueueFix<'_>) -> String,
     pub pull_request: fn(PullRequest<'_>) -> String,
     pub run_name: fn(&str) -> String,
     pub webhook_data: fn(&str) -> String,
@@ -370,6 +392,18 @@ pub struct Worktree {
     pub merge_bubble: fn(&str) -> String,
     pub catch_up_bubble: fn(&str) -> String,
     pub pr_bubble: fn(&str) -> String,
+    pub queue_bubble: fn(&str) -> String,
+    pub queue_untrusted: &'static str,
+    pub queue_fork: &'static str,
+    pub queue_merging: fn(&str) -> String,
+    pub no_check: &'static str,
+    /// Merge, Open a PR and Delete of a queued session
+    pub queued: fn(&str) -> String,
+    pub queue_landing: &'static str,
+    /// the commits a branch still holds after it was asked for one
+    pub queue_commits: fn(f64) -> String,
+    /// the thread's note when the queue gives a branch up
+    pub queue_stopped: fn(&MergeProblem) -> String,
 }
 
 pub struct Normalizer {
