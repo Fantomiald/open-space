@@ -62,6 +62,7 @@ export function TeamsPage() {
   const [opened, setOpened] = useState<Opened | null>(() => (wanted ? { id: wanted, at: 0 } : null));
   const [agent, setAgent] = useState<{ id: string; fresh: Agent | null; proposed?: boolean; at: number } | null>(null);
   const written = useSessions((s) => s.agentDraft);
+  const drafting = opened?.id === 'new';
   const open = (id: string, more: Partial<Opened> = {}) => { setWatched(null); setOpened({ id, at: Date.now(), ...more }); };
   useEffect(() => {
     if (!launch) return;
@@ -92,13 +93,13 @@ export function TeamsPage() {
   const showAgent = (id: string | null, fresh: Agent | null = null) => { setOpened(null); setView('agents'); setAgent(id ? { id, fresh, at: Date.now() } : null); };
   const propose = (made: Agent) => { setOpened(null); setWatched(null); setView('agents'); setAgent({ id: made.id, fresh: made, proposed: true, at: Date.now() }); };
   useEffect(() => {
-    if (!written) return;
+    if (!written || drafting) return;
     useSessions.setState({ agentDraft: null });
     setOpened(null);
     setWatched(null);
     setView('agents');
     setAgent({ id: written.id, fresh: written, proposed: true, at: Date.now() });
-  }, [written]);
+  }, [written, drafting]);
   const pickAgent = (id: string | 'new') => {
     if (id !== 'new') { showAgent(id); return; }
     const made = blankAgent(freeAgentName(agents, t.teams.agents.newName));

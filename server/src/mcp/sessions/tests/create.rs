@@ -128,6 +128,11 @@ async fn starts_on_the_default_agent() {
     assert_eq!(on(json!({ "model": "gpt-6.3-astra" }), json!({}), true).await, "codex");
     assert_eq!(on(json!({ "model": "opus" }), json!({}), true).await, "claude");
     assert_eq!(on(json!({ "model": "opus" }), json!({}), false).await, "codex", "Claude is not here");
+    let (api, server) = spawning(json!({}));
+    *api.usual_agent.borrow_mut() = Some("codex".to_owned());
+    api.claude_gone.set(true);
+    let (text, error) = start(&server, &careful(), json!({ "resumeId": "abc" })).await;
+    assert!(error && text.contains("resumeId"), "a conversation of Claude goes to no other agent: {text}");
     let run = json!({ "trigger": { "id": "abcdef1234", "name": "Night" } });
     assert_eq!(on(json!({}), run, true).await, "claude", "a run starts on its own agent");
 }

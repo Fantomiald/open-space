@@ -22,12 +22,13 @@ use shared::lists::tag_rules::home_relative_path;
 use shared::types::{
     AttentionKind, ClientMessage, Hello, Isolate, LaunchChoice, ListSections, Messenger, Num, OrEmpty, OwnMessage, PartialPreferences, PermissionMode, Provider, PullRequestLink,
     RunPlace, RunTune, Secret, SecretEntry, SentFile, ServerMessage, SessionInfo, SessionOptions, SessionState, TagRules, TeamRun, TeamTag, ToastKind, Trigger, TriggerAuthor,
-    TriggerRun, TriggerRunOutcome, TriggerRunSource, TriggerTag, TriggersState, TuneChange, Unreachable, WorkerCli,
+    TriggerRestrict, TriggerRun, TriggerRunOutcome, TriggerRunSource, TriggerTag, TriggersState, TuneChange, Unreachable, WorkerCli,
 };
 use tokio::task::{AbortHandle, spawn_local};
 use tokio::time::{MissedTickBehavior, interval};
 
 use super::{Area, Asker};
+use crate::agents::specs::labels::agent_label;
 use crate::app::App;
 use crate::app::areas::sessions::usual_agent;
 use crate::app::hub::{Hub, Page};
@@ -821,6 +822,7 @@ impl TriggerHost for Host {
                 let mut options = session_options(input.cwd.clone(), prompt, input.name.clone(), input.permission_mode.clone());
                 // without Claude here, what was made for it runs on the default agent, with that agent's own model
                 let relay = input.provider.is_none().then(|| crew_agent(None, true, || usual_agent(&app.hub, &app), app.hub.claude().is_some())).flatten();
+                relay_refusal(relay.as_ref(), Some(&input.restrict))?;
                 let model = model.filter(|_| relay.is_none());
                 let provider = input.provider.clone().or(relay);
                 match provider {
@@ -993,6 +995,14 @@ fn crew_agent(named: Option<Provider>, of_claude: bool, usual: impl FnOnce() -> 
     Some(on).filter(|agent| agent != "claude")
 }
 
+/// Why a run made for Claude does not go to another agent: that one would have the tools it is kept from.
+fn relay_refusal(relay: Option<&WorkerCli>, restrict: Option<&TriggerRestrict>) -> Result<(), String> {
+    match relay {
+        Some(agent) if restrict.is_some_and(TriggerRestrict::limits_tools) => Err((st().triggers.limits_need_claude)(&agent_label(agent))),
+        _ => Ok(()),
+    }
+}
+
 impl teams::TeamsHost for Host {
     fn start(&self, asked: StartAsked, on_wait: teams::OnWait) -> LocalBoxFuture<'static, Result<String, String>> {
         let run_id = asked.run.id.clone();
@@ -1028,6 +1038,7 @@ impl teams::TeamsHost for Host {
                     options.ultracode = asked.ultracode.then_some(true);
                     let of_claude = is_of_claude(asked.provider.as_deref(), &asked.model, asked.account.as_deref(), asked.restrict.as_ref(), Some(asked.ultracode));
                     let provider = crew_agent(asked.provider, of_claude, || usual_agent(&app.hub, &app), app.hub.claude().is_some());
+                    relay_refusal(provider.as_ref().filter(|_| !named), asked.restrict.as_ref())?;
                     let model = Some(asked.model).filter(|model| !model.is_empty() && (named || provider.is_none()));
                     match provider {
                         Some(_) => options.provider_model = model,

@@ -64,6 +64,37 @@ async fn gives_a_new_trigger_no_freer_mode() {
     assert_eq!(api.authors.borrow()[..2], [ada.clone(), ada]);
 }
 
+/// gives what it creates a mode that does no more on the user's agent than its own
+#[tokio::test]
+async fn gives_no_freer_mode_on_the_default_agent() {
+    let (api, server) = within("acceptEdits", Vec::new());
+    *api.usual_agent.borrow_mut() = Some("codex".to_owned());
+    let last = || api.triggers.borrow().last().unwrap().input.permission_mode.clone();
+    ok(&server, &s1(), "create_trigger", json!({ "name": "A", "prompt": "Go", "kind": "webhook" })).await;
+    assert_eq!(last(), PermissionMode::Manual, "Codex runs commands while it accepts edits");
+    ok(&server, &s1(), "create_trigger", json!({ "name": "B", "prompt": "Go", "kind": "webhook", "model": "opus" })).await;
+    assert_eq!(last(), PermissionMode::AcceptEdits, "it stays on Claude");
+    let members =
+        json!([{ "name": "Dev", "prompt": "Build", "permissionMode": "acceptEdits" }, { "name": "Kim", "prompt": "Read", "model": "opus", "permissionMode": "acceptEdits" }]);
+    ok(&server, &s1(), "create_pipeline", json!({ "name": "App", "lead": { "name": "Robin", "prompt": "Lead" }, "members": members })).await;
+    let team = api.saved_teams.borrow()[0].clone();
+    assert_eq!([&team["permissionMode"], &team["members"][0]["permissionMode"], &team["members"][1]["permissionMode"]], ["manual", "manual", "acceptEdits"]);
+}
+
+/// changes and starts an automation on the user's own agent, not one on another agent or freer there than its mode says
+#[tokio::test]
+async fn an_automation_on_the_default_agent_has_no_more_rights() {
+    for (usual, mode, allowed) in [("codex", "manual", true), ("gemini", "manual", false), ("codex", "acceptEdits", false)] {
+        let (api, server) = within("auto", Vec::new());
+        *api.usual_agent.borrow_mut() = Some(usual.to_owned());
+        *api.triggers.borrow_mut() = vec![automation("auto000001", "Nightly", json!({ "provider": "codex", "permissionMode": mode }))];
+        for (name, args) in [("update_trigger", json!({ "id": "auto000001", "prompt": "Go again" })), ("run_trigger", json!({ "id": "auto000001" }))] {
+            let (text, error) = tool(&server, &s1(), name, args).await;
+            assert_eq!(!error, allowed, "{name} with {usual} by default in {mode}: {text}");
+        }
+    }
+}
+
 /// makes no trigger for a pipeline above its mode or whose agents have rights the user gave
 #[tokio::test]
 async fn makes_no_trigger_for_a_pipeline_with_more_rights() {

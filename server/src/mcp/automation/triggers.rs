@@ -8,7 +8,7 @@ use shared::types::{PermissionMode, SessionInfo, Trigger, TriggerAuthor, Trigger
 
 use super::rights::{drops_user_rules, has_widened_rights, has_widened_team, run_may_start, team_needs_approval, trigger_needs_approval};
 use super::team_save::keeps_script;
-use super::{calling, cap_mode, filed, folder, in_team, is_run, needs_approval, string, tool_account};
+use super::{agent_for, calling, cap_mode, filed, folder, in_team, is_run, needs_approval, string, tool_account};
 use crate::base::json::{Json, stringify};
 use crate::i18n::st;
 use crate::mcp::server::{
@@ -185,7 +185,8 @@ pub(super) async fn save(call: ToolCall<'_>) -> ToolResult {
         if let Some(team) = team.filter(|team| !call.approved && team_needs_approval(calling.as_ref(), team)) {
             return Err(needs_approval(&call, &team.input.name));
         }
-        cap_mode(&mut fields, calling.as_ref(), &default_trigger().permission_mode);
+        let agent = agent_for(api, &fields);
+        cap_mode(&mut fields, calling.as_ref(), &default_trigger().permission_mode, &agent);
     }
     if let Some(account) = tool_account(&api.accounts().list, fields.get("account"))? {
         fields.insert("account".to_owned(), account.into());

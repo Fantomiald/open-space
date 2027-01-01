@@ -78,6 +78,13 @@ pub fn spawned_mode(asked: &str, calling: Option<&SessionInfo>, fallback: &Permi
     if wanted > mode_rank(&calling.permission_mode) { calling.permission_mode.as_str().to_owned() } else { asked.to_owned() }
 }
 
+/// Whether what a tool was given names something of Claude Code's: a model, an account, what its runs start without.
+pub fn names_claude(fields: &Json) -> bool {
+    ["model", "account"].iter().any(|key| fields.get(*key).and_then(Value::as_str).is_some_and(|word| !word.is_empty()))
+        || fields.get("restrict").is_some_and(Value::is_object)
+        || fields.get("ultracode").and_then(Value::as_bool) == Some(true)
+}
+
 /// The number of live sessions and of a webhook's runs at once are the user's: a session they talk to and the external
 /// program change them, never what runs without them, nor what that started.
 pub fn places_refusal(calling: Option<&SessionInfo>) -> Option<&'static str> {

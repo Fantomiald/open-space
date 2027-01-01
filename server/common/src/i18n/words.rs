@@ -740,6 +740,7 @@ pub struct Triggers {
     pub script_nothing: &'static str,
     pub script_stopped: &'static str,
     pub keys_elsewhere: &'static str,
+    pub limits_need_claude: fn(&str) -> String,
     pub trust_needed: fn(&str) -> String,
     pub errors: TriggersErrors,
     pub mcp: TriggersMcp,

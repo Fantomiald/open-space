@@ -75,8 +75,8 @@
 
 /* a new session asked for in the window in use: the window keeps its tabs, with one more */
 .cp-stack__slot[data-asking] { z-index: 50; }
-.cp-stack__slot[data-asking='window'] > .cp-open-bar { position: absolute; margin: 0; inset: var(--border-width) var(--border-width) auto; z-index: 1; box-sizing: border-box; height: calc(3rem + 1px); padding: 0 0.625rem 0 0.5rem; border-bottom: var(--border-width) solid var(--tint-2); }
-.cp-app .cp-stack__slot[data-asking='window'] > .cp-launcher.cp-launcher { box-sizing: border-box; padding-top: 3rem; }
+.cp-stack__slot[data-asking='window'] > .cp-open-bar { position: absolute; margin: 0; inset: var(--border-width) var(--border-width) auto; z-index: 1; box-sizing: border-box; height: calc(2.5rem + 1px); padding: 0 0.625rem 0 0.5rem; border-bottom: var(--border-width) solid var(--tint-2); }
+.cp-app .cp-stack__slot[data-asking='window'] > .cp-launcher.cp-launcher { box-sizing: border-box; padding-top: 2.5rem; }
 
 /* what the page says goes under the tabs, not over them */
 .cp-app[data-tabs='windows'] .cp-notices__stack { top: calc(env(safe-area-inset-top) + 4rem); }

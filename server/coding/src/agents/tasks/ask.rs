@@ -1,6 +1,7 @@
 //! One short question to an agent, answered in plain words: a process of its own, without MCP servers, in a mode that only
 //! reads, every permission refused.
 
+use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -8,13 +9,15 @@ use agent_client_protocol_schema::v1::{ContentBlock, TextContent};
 use shared::types::{PermissionMode, ToolOutput, WorkerKind, WorkerModel};
 
 use super::run::{TransportOf, transport_of};
-use crate::agents::acp::agent::{AcpAgent, AcpHost, AgentSetup, ClientInfo, OpenOptions};
+use crate::agents::acp::agent::{AcpAgent, AcpHost, AgentSetup, Call, ClientInfo, OpenOptions};
 use crate::agents::acp::options::{offered_modes, pick_mode};
 use crate::agents::acp::types::WorkerEvent;
 use crate::agents::specs::agents::{AgentLaunch, AgentSpec, forbidden_mode};
 
 /// An agent takes longer to start than `claude -p`.
 const TIME_LIMIT: Duration = Duration::from_secs(90);
+/// Codex tells the start of its own MCP servers as a call.
+const SERVER_STARTS: &str = "mcp_startup.";
 const LIGHT: [&str; 6] = ["mini", "nano", "flash", "lite", "haiku", "small"];
 
 /// The first of an agent's models that says it is a small one: enough for a title, and the cheapest.
@@ -23,22 +26,33 @@ pub fn light_model(models: &[WorkerModel]) -> Option<&str> {
     models.iter().find(is_light).map(|model| model.id.as_str())
 }
 
-/// It is refused whatever it asks, and what it does is not told.
-struct Refused;
+/// It is refused whatever it asks, and what it does is not told. Whether it did anything at all: some read files without asking.
+#[derive(Default)]
+struct Refused {
+    acted: Cell<bool>,
+}
 
 impl AcpHost for Refused {
     fn activity(&self, _event: WorkerEvent) {}
     fn output(&self, _text: &str) -> Option<ToolOutput> {
         None
     }
+    fn call(&self, id: &str, _call: &Call) {
+        if !id.starts_with(SERVER_STARTS) {
+            self.acted.set(true);
+        }
+    }
 }
 
-/// What the agent answers, None when it cannot, has no mode that only reads, or takes too long.
+/// What the agent answers, None when it cannot, has no mode that only reads, or takes too long. None too once it called a
+/// tool: the words it was given need none, and a file they had it read would end up in a title or a commit.
 pub async fn ask_agent(spec: AgentSpec, launch: AgentLaunch, client: ClientInfo, model: Option<String>, question: String, transport: Option<TransportOf>) -> Option<String> {
     let cwd = std::env::temp_dir();
     let transport = transport_of(&launch, transport.as_ref(), &cwd, spec.mode_env(&PermissionMode::Plan));
+    let host = Rc::new(Refused::default());
+    let acted = host.clone();
     // dropping the agent closes it
-    let agent = AcpAgent::new(transport, AgentSetup { cwd, client, images: None, usage: None, host: Rc::new(Refused) });
+    let agent = AcpAgent::new(transport, AgentSetup { cwd, client, images: None, usage: None, host });
     tokio::time::timeout(TIME_LIMIT, async {
         let session = agent.open(OpenOptions::default()).await.ok()?;
         let offered = offered_modes(&session);
@@ -52,7 +66,7 @@ pub async fn ask_agent(spec: AgentSpec, launch: AgentLaunch, client: ClientInfo,
             agent.set_model(&session, &model).await.ok()?;
         }
         let reason = agent.prompt(vec![ContentBlock::Text(TextContent::new(question))], false).await.ok()?;
-        (reason == "end_turn").then(|| agent.report())
+        (reason == "end_turn" && !acted.acted.get()).then(|| agent.report())
     })
     .await
     .ok()
@@ -67,15 +81,19 @@ mod tests {
     use tokio::task::LocalSet;
 
     use super::*;
-    use crate::agents::acp::replay::replay;
+    use crate::agents::acp::replay::{play, recorded};
     use crate::agents::specs::agents::spec_of;
     use crate::base::environment::Environment;
 
     /// The answer to a question of the recorded agent, and the mode and the words it was given.
     async fn asked(cli: &str, fixture: &str) -> (Option<String>, String, String) {
+        asked_as(cli, fixture, str::to_owned).await
+    }
+
+    async fn asked_as(cli: &str, fixture: &str, rewrite: impl Fn(&str) -> String) -> (Option<String>, String, String) {
         LocalSet::new()
             .run_until(async {
-                let (transport, played) = replay(fixture);
+                let (transport, played) = play(recorded(fixture, rewrite));
                 let transport = RefCell::new(Some(transport));
                 let launch = AgentLaunch { file: "unused".to_owned(), args: Vec::new(), env: Environment::new(), masked: Vec::new() };
                 let client = ClientInfo { name: "Snowkite".to_owned(), version: "test".to_owned() };
@@ -92,10 +110,16 @@ mod tests {
 
     #[tokio::test]
     async fn an_agent_answers_a_question_in_a_mode_that_only_reads() {
-        let (answer, mode, question) = asked("codex", "acp-codex-task.jsonl").await;
+        let only_starts = |line: &str| line.replace("exec-2701a01b", "mcp_startup.exec-2701a01b");
+        let (answer, mode, question) = asked_as("codex", "acp-codex-task.jsonl", only_starts).await;
         assert_eq!(answer.as_deref(), Some("Created `note.txt` containing “hi.”"));
         assert_eq!((mode.as_str(), question.as_str()), ("read-only", "Name this."));
         assert_eq!(asked("codex", "acp-codex-signed-out.jsonl").await.0, None, "signed out");
+    }
+
+    #[tokio::test]
+    async fn an_agent_that_called_a_tool_has_its_answer_left_out() {
+        assert_eq!(asked("codex", "acp-codex-task.jsonl").await, (None, "read-only".to_owned(), "Name this.".to_owned()));
     }
 
     #[tokio::test]

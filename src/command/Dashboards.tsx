@@ -162,7 +162,7 @@ export function Dashboards() {
         </div>
         {describes && arranging && <div className="cp-dashboards__ask"><DescribeDashboard key={shown.id} id={shown.id} words={words.change} /></div>}
       </div>
-      {settingsOf && <SlidePanel onClose={() => openModSettings(null)}><ModSettingsView key={settingsOf.id} mod={settingsOf} onClose={() => openModSettings(null)} /></SlidePanel>}
+      {settingsOf && <SlidePanel label={settingsOf.name} onClose={() => openModSettings(null)}><ModSettingsView key={settingsOf.id} mod={settingsOf} onClose={() => openModSettings(null)} /></SlidePanel>}
       {question}
     </section>
   );

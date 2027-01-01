@@ -15,6 +15,7 @@ import { BackIcon, KeepIcon, MessageIcon, MoreIcon, PlayIcon, ResetIcon, SearchI
 import { LiveFlow } from './LiveFlow.tsx';
 import { MenuItems, type MenuItem } from './MenuItems.tsx';
 import { useCan } from './useCan.ts';
+import { useEscape } from './useEscape.ts';
 
 const MOST_MARKS = 5;
 
@@ -123,6 +124,8 @@ export function RunView({ run, onBack }: { run: TeamRun; onBack: () => void }) {
   const { openTeams, show } = useSessions.getState();
   const words = t.teams.run, own = t.teams.page.runs;
   const task = taskOf(run);
+  const others = items.filter((item) => item.run !== talk);
+  useEscape(onBack);
   const open = (id: string) => {
     const session = run.members.find((member) => member.memberId === id)?.sessionId ?? run.leadSessionId;
     if (session && sessions[session]) { openTeams(false); show(session); }
@@ -135,8 +138,8 @@ export function RunView({ run, onBack }: { run: TeamRun; onBack: () => void }) {
         <span className="cp-run-view__team">{run.teamName}</span>
         <span className="cp-pipe__grow" />
         <span className="cp-run__state" data-kind={kind}>{own.states[kind]}</span>
-        {menu && <ContextMenu key={menu.id} menu={menu} label={task} onClose={close}><MenuItems items={items.filter((item) => item.run !== talk)} close={close} /></ContextMenu>}
-        <button type="button" className="cp-icon-button" aria-label={own.more} title={own.more} aria-haspopup="menu" onClick={(event) => openAt('view', event)}><MoreIcon /></button>
+        {menu && <ContextMenu key={menu.id} menu={menu} label={task} onClose={close}><MenuItems items={others} close={close} /></ContextMenu>}
+        <button type="button" className="cp-icon-button" aria-label={own.more} title={own.more} aria-haspopup="menu" disabled={!others.length} onClick={(event) => openAt('view', event)}><MoreIcon /></button>
         {talk && <button type="button" className="cp-button" onClick={talk}><MessageIcon />{words.conversation}</button>}
       </header>
       {run.error && <p className="cp-trigger__error cp-pipe__alert" role="alert">{run.error}</p>}

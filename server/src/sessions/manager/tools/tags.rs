@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use futures_util::future::join_all;
 use shared::lists::cuts::visible_events;
 use shared::lists::tags::is_saved_tag;
 use shared::types::{Language, OfficeEvent};
@@ -99,7 +100,20 @@ impl SessionManager {
             return;
         }
         let _writing = Writing(self);
+        let mut queues: Vec<(String, Vec<Rc<Session>>)> = Vec::new();
         for session in self.all() {
+            let agent = session.snapshot().provider.as_deref().unwrap_or("claude").to_owned();
+            match queues.iter_mut().find(|(each, _)| *each == agent) {
+                Some((_, queue)) => queue.push(session),
+                None => queues.push((agent, vec![session])),
+            }
+        }
+        // a slow agent keeps only its own sessions waiting
+        join_all(queues.into_iter().map(|(_, queue)| self.write_results_of(queue, since, language))).await;
+    }
+
+    async fn write_results_of(&self, queue: Vec<Rc<Session>>, since: f64, language: &Language) {
+        for session in queue {
             let info = session.snapshot();
             let turns = info.turns.0;
             let tried = self.state.borrow().result_tries.get(&info.id).filter(|(turn, _)| *turn == turns).map_or(0, |(_, count)| *count);

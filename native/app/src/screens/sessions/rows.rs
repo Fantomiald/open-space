@@ -47,7 +47,7 @@ pub fn need_color(need: Need, theme: &Theme) -> Color {
 pub fn guess(line: &Line) -> f32 {
     match line.kind {
         Kind::Title { .. } => 42.0,
-        Kind::Row { .. } => 45.0,
+        Kind::Row { .. } => 51.0,
         Kind::Empty => 30.0,
     }
 }

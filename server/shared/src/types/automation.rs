@@ -434,6 +434,13 @@ pub struct TriggerRestrict {
     pub tools: Vec<String>,
 }
 
+impl TriggerRestrict {
+    /// Whether it keeps its runs from acting, which only Claude Code honours.
+    pub fn limits_tools(&self) -> bool {
+        !self.tools.is_empty() || !self.mcp_servers.is_empty()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Trigger {

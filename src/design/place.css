@@ -21,6 +21,7 @@
 
 /* the panel over the page */
 .cp-slide__veil { position: absolute; inset: 0; z-index: 5; }
+.cp-slide:focus { outline: none; }
 .cp-slide { container: block / inline-size; position: absolute; inset: 0 0 0 auto; z-index: 6; box-sizing: border-box; display: flex; flex-direction: column; width: min(37.5rem, calc(100% - 3rem)); overflow: hidden; border-left: var(--border-width) solid var(--tint-3); background: var(--float-work); box-shadow: -1rem 0 2.5rem var(--shade-3); }
 .cp-slide[data-narrow] { width: min(27.5rem, calc(100% - 3rem)); }
 .cp-slide__head { flex: none; display: flex; align-items: center; gap: 0.5rem; box-sizing: border-box; height: 3.25rem; padding: 0 0.75rem 0 0.875rem; }

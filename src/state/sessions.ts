@@ -783,7 +783,7 @@ const sentTeams = new Map<string, string[]>();
 function readAgent(sessionId: string, events: readonly LoggedEvent[]) {
   const { teamWriters, agents, sessions, toast } = useSessions.getState();
   const writer = teamWriters[NEW_AGENT], session = sessions[sessionId];
-  if (!isWriting(writer) || writer.sessionId !== sessionId || !session || isWorking(session) || !events.length) return;
+  if (!isWriting(writer) || writer.sessionId !== sessionId || !session || isWorking(session) || session.state === 'perm' || !events.length) return;
   const words = t.teams.agents.describe;
   const fields = writtenAgent(lastSaid(events));
   const agentDraft = fields && { ...blankAgent(freeAgentName(agents, fields.name)), role: fields.role, prompt: fields.prompt, skills: fields.skills };
@@ -1259,10 +1259,9 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   },
   closePageTab: (tab) => {
     const s = get(), next = pageTabAfter(s.pageTabs, tab), shown = pageTabOf(s) === tab;
-    set({ pageTabs: s.pageTabs.filter((each) => each !== tab) });
-    if (!shown) return;
-    if (next && !s.selectedId) s.showPageTab(next);
-    else s.showSessions();
+    if (shown && next && !s.selectedId) s.showPageTab(next);
+    else if (shown) s.showSessions();
+    set({ pageTabs: get().pageTabs.filter((each) => each !== tab) });
   },
   showSessions: () => { if (selectSessionsCovered(get())) get().setView('focus'); },
   listHidden: readPreference<boolean>('listHidden', false),

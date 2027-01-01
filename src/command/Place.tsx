@@ -1,9 +1,11 @@
-import { type ReactNode, useEffect, useRef } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { t } from '../i18n/index.ts';
+import { isPhone } from '../lib/phone.ts';
 import { ToolMark } from './ToolLogo.tsx';
 import { CloseIcon, SparklesIcon } from './Icons.tsx';
 import { SheetHead } from './Group.tsx';
 import { TourButton } from './PageTour.tsx';
+import { useEscape } from './useEscape.ts';
 
 /**
  * What the pages share (the automations, the pipelines, the dashboards, the mods, the tools): a column with the name of
@@ -13,34 +15,31 @@ import { TourButton } from './PageTour.tsx';
 export function Place({ title, note, action, panel, onClosePanel, children }: { title: string; note: string; action?: ReactNode; panel?: ReactNode; onClosePanel: () => void; children: ReactNode }) {
   return (
     <section className="cp-shell" aria-label={title} data-panel={!!panel || undefined}>
-      <div className="cp-sheet__scroll">
+      <div className="cp-sheet__scroll" inert={!!panel}>
         <div className="cp-shell__column">
           <SheetHead title={title} beside={<TourButton />} note={note}>{action}</SheetHead>
           {children}
         </div>
       </div>
-      {panel && <SlidePanel onClose={onClosePanel}>{panel}</SlidePanel>}
+      {panel && <SlidePanel label={title} onClose={onClosePanel}>{panel}</SlidePanel>}
     </section>
   );
 }
 
 /** Square on its left, it slides over the page: pressed beside it, or by Escape, it closes. */
-export function SlidePanel({ narrow, onClose, children }: { narrow?: boolean; onClose: () => void; children: ReactNode }) {
-  const close = useRef(onClose);
-  useEffect(() => { close.current = onClose; });
+export function SlidePanel({ label, narrow, onClose, children }: { label: string; narrow?: boolean; onClose: () => void; children: ReactNode }) {
+  const side = useRef<HTMLElement>(null);
+  const [before] = useState(() => document.activeElement);
+  useEscape(onClose);
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || document.querySelector('dialog[open], [popover]:popover-open')) return;
-      event.preventDefault();
-      close.current();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+    const action = isPhone() ? null : side.current?.querySelector<HTMLElement>('[data-autofocus]');
+    (action ?? side.current)?.focus({ preventScroll: true });
+    return () => { if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true }); };
+  }, [before]);
   return (
     <>
       <div className="cp-slide__veil" aria-hidden="true" onClick={onClose} />
-      <aside className="cp-slide" data-narrow={narrow || undefined}>{children}</aside>
+      <aside ref={side} className="cp-slide" tabIndex={-1} aria-label={label} data-narrow={narrow || undefined}>{children}</aside>
     </>
   );
 }

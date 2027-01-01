@@ -27,9 +27,10 @@ use shared::automation::triggers::{APPROVED_TOOLS, WITH_APPROVAL};
 use shared::lists::list_sections::section_holding;
 use shared::types::{AccountInfo, ListSections, PermissionMode, SessionInfo};
 
+use crate::agents::specs::agents::mode_from_session;
 use crate::base::json::{Json, as_json, as_string};
 use crate::i18n::st;
-use crate::mcp::server::{Caller, OpenSpaceApi, ToolCall, ToolGroup, ToolResult, calling_session, find_account, on_agent, spawned_mode};
+use crate::mcp::server::{Caller, OpenSpaceApi, ToolCall, ToolGroup, ToolResult, calling_session, find_account, mode_rank, names_claude, on_agent, spawned_mode};
 
 pub struct AutomationTools;
 
@@ -159,10 +160,19 @@ fn needs_approval(call: &ToolCall<'_>, name: &str) -> String {
     if on_agent(call.api, call.caller) { (said.approval_in_app)(name) } else { (said.needs_approval)(name) }
 }
 
-/// A permission mode a session gives what it creates, capped at its own; left out when the default is within it.
-fn cap_mode(fields: &mut Json, calling: Option<&SessionInfo>, fallback: &PermissionMode) {
+/// The agent what a session creates works on: Claude when it names something of its own, else the user's.
+fn agent_for(api: &dyn OpenSpaceApi, fields: &Json) -> String {
+    if names_claude(fields) && api.claude_found() { "claude".to_owned() } else { api.usual_agent() }
+}
+
+/// A permission mode a session gives what it creates, capped at its own, and lower on an agent that does more in it; left
+/// out when the default is within it.
+fn cap_mode(fields: &mut Json, calling: Option<&SessionInfo>, fallback: &PermissionMode, agent: &str) {
     let Ok(asked) = fields.get("permissionMode").map_or(Ok(""), |asked| asked.as_str().ok_or(())).map(str::to_owned) else { return };
-    let mode = spawned_mode(&asked, calling, fallback);
+    let capped = spawned_mode(&asked, calling, fallback);
+    let in_effect = if capped.is_empty() { fallback.clone() } else { PermissionMode::from(capped.as_str()) };
+    let lowered = Some(mode_from_session(agent, in_effect.clone())).filter(|mode| agent != "claude" && mode_rank(&in_effect).is_some() && *mode != in_effect);
+    let mode = lowered.map_or(capped, |mode| mode.as_str().to_owned());
     if mode.is_empty() {
         fields.shift_remove("permissionMode");
     } else {

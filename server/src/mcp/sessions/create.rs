@@ -41,6 +41,7 @@ fn usual_agent(call: &ToolCall<'_>, calling: Option<&SessionInfo>) -> Result<Opt
     let Some(agent) = agents.iter().find(|agent| agent.cli == on) else { return Ok(None) };
     match &agent.refusal {
         Some(refusal) => Err((st().triggers.mcp.agent_not_ready)(refusal, &ready_agents(&agents))),
+        None if !call.string("resumeId").is_empty() => Err((st().triggers.mcp.agent_no_resume)(&agent.name)),
         None => Ok(Some(agent.clone())),
     }
 }

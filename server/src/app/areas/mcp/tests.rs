@@ -54,8 +54,7 @@ async fn a_session_is_given_the_server_unless_its_folder_is_not_trusted() {
 fn a_new_automation_works_on_the_agent_of_the_user() {
     let made = |asked: Value, agent: &str, claude: bool| {
         let mut raw = asked.as_object().unwrap().clone();
-        super::api::on_usual_agent(&mut raw, agent, claude);
-        Value::Object(raw)
+        super::api::on_usual_agent(&mut raw, agent, claude).map(|()| Value::Object(raw)).unwrap_or_default()
     };
     let plain = json!({ "name": "Nightly", "prompt": "Go" });
     assert_eq!(made(plain.clone(), "claude", true), plain);
@@ -63,6 +62,9 @@ fn a_new_automation_works_on_the_agent_of_the_user() {
     let on_claude = json!({ "name": "Nightly", "model": "opus" });
     assert_eq!(made(on_claude.clone(), "codex", true), on_claude, "it names a model of Claude");
     assert_eq!(made(on_claude, "codex", false), json!({ "name": "Nightly", "provider": "codex", "remote": false }), "Claude is not here");
+    let limited = json!({ "name": "Nightly", "restrict": { "tools": ["Bash"] } });
+    assert_eq!(made(limited.clone(), "codex", true), limited, "only Claude honours its limits");
+    assert_eq!(made(limited, "codex", false), Value::Null, "refused rather than run without them");
     let pipeline = json!({ "name": "Nightly", "team": "team00000001" });
     assert_eq!(made(pipeline.clone(), "codex", false), pipeline);
 }

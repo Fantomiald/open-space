@@ -991,6 +991,7 @@ pub static EN: ServerDictionary = ServerDictionary {
         script_nothing: "Nothing to do: the script found nothing.",
         script_stopped: "The script was stopped before it ended.",
         keys_elsewhere: "This trigger’s keys are in the Snowkite app’s vault, which this server started outside the app cannot read: start Snowkite from its app for this run.",
+        limits_need_claude: |agent| format!("{agent} cannot be kept from tools or MCP servers as Claude can: remove these limits, or sign in to Claude."),
         trust_needed: |folder| {
             format!("The folder {folder} runs code of its own (hooks, MCP servers) and was never approved: open a session in it once from Snowkite to approve it.")
         },

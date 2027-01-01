@@ -1028,6 +1028,7 @@ pub static FR: ServerDictionary = ServerDictionary {
         script_nothing: "Rien à faire: le script n’a rien trouvé.",
         script_stopped: "Le script a été arrêté avant la fin.",
         keys_elsewhere: "Les clés de ce déclencheur sont dans le coffre de l’app Snowkite, que ce serveur lancé hors de l’app ne peut pas lire: lance Snowkite depuis son app pour ce run.",
+        limits_need_claude: |agent| format!("On ne peut pas retirer des outils ou des serveurs MCP à {agent} comme à Claude: enlève ces limites, ou connecte Claude."),
         trust_needed: |folder| {
             format!(
                 "Le dossier {folder} fait tourner du code à lui (hooks, serveurs MCP) et n’a jamais été approuvé: ouvre une fois une session dans ce dossier depuis Snowkite pour l’approuver."

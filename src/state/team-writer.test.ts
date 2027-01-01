@@ -86,6 +86,9 @@ describe('a pipeline changed by Claude in the background', () => {
     says(session('w1', 'work'));
     receive({ t: 'log', sessionId: 'w1', events: [{ seq: 1, at: 1, ev: { k: 'say', who: 'chef', text: answer } }] } as unknown as ServerMessage);
     assert.equal(useSessions.getState().agentDraft, null, 'not before it is done');
+    says(session('w1', 'perm'));
+    receive({ t: 'log', sessionId: 'w1', events: [{ seq: 1, at: 1, ev: { k: 'say', who: 'chef', text: 'I ask first.' } }] } as unknown as ServerMessage);
+    assert.equal(useSessions.getState().teamWriters[NEW_AGENT].step, 'writing', 'it waits for a permission');
     says(session('w1', 'wait', { turns: 1 }));
     assert.deepEqual(sent.at(-1), { t: 'log', sessionId: 'w1', after: 0 });
     assert.equal(useSessions.getState().teamWriters[NEW_AGENT].step, 'writing');

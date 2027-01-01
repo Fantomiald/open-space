@@ -234,7 +234,7 @@ export function SessionList() {
     };
     const named = session.team && renaming === session.team.runId ? runs.find((run) => run.id === renaming) : undefined;
     if (named) return <li key={session.id} className="cp-list__entry"><NameField name={named.teamName} longest={60} label={t.session.detail.newName} onDone={saveRunName(named)} onCancel={() => setRenaming(null)} /></li>;
-    if (session.team) return <TeamEntry key={session.id} entry={entry} front={session} asking={asking} layout={layout} answersInRow={answersInRow} elapsed={elapsed} selectedId={selectedId} openIds={openIds} onOpen={open} pin={pin} />;
+    if (session.team) return <TeamEntry key={session.id} entry={entry} front={session} asking={asking} layout={layout} answersInRow={answersInRow} elapsed={elapsed} selectedId={selectedId} openIds={openIds} hides={hides} onOpen={open} pin={pin} />;
     if (renaming === session.id) return <li key={session.id} className="cp-list__entry"><NameField name={displayName(session)} label={t.session.detail.newName} onDone={saveName(session)} onCancel={() => setRenaming(null)} /></li>;
     return (
       <li key={session.id} {...entry}>
@@ -429,8 +429,8 @@ function OptionsMenu({ sort, onSort, agentsShown, onToggleAgents, hides, onToggl
   );
 }
 
-function TeamEntry({ entry, front, asking: found, layout, answersInRow, elapsed, selectedId, openIds, onOpen, pin }: {
-  entry: HTMLAttributes<HTMLLIElement>; front: SessionInfo; asking: SessionInfo | undefined; layout: string; answersInRow: boolean; elapsed: number; selectedId: string | null; openIds: readonly string[]; onOpen: (id: string, alone?: boolean) => void; pin: ReactNode;
+function TeamEntry({ entry, front, asking: found, layout, answersInRow, elapsed, selectedId, openIds, hides, onOpen, pin }: {
+  entry: HTMLAttributes<HTMLLIElement>; front: SessionInfo; asking: SessionInfo | undefined; layout: string; answersInRow: boolean; elapsed: number; selectedId: string | null; openIds: readonly string[]; hides: readonly string[]; onOpen: (id: string, alone?: boolean) => void; pin: ReactNode;
 }) {
   const run = useSessions((s) => s.teams.runs.find((each) => each.id === front.team?.runId));
   const team = useSessions((s) => s.teams.teams.find((each) => each.id === front.team?.teamId));
@@ -460,7 +460,7 @@ function TeamEntry({ entry, front, asking: found, layout, answersInRow, elapsed,
   return (
     <li {...entry} data-active={own.some((session) => session.id === selectedId) || undefined}>
       <ListRow
-        status={status} state={state} name={<ScrollingName className="cp-listed__name">{name}</ScrollingName>} age={formatAge(elapsed)} marks={pin} tags={tags} pullRequests={pullRequests}
+        status={status} state={state} name={<ScrollingName className="cp-listed__name">{name}</ScrollingName>} age={hides.includes('time') ? '' : formatAge(elapsed)} marks={pin} tags={hides.includes('tags') ? [] : tags} pullRequests={hides.includes('pulls') ? [] : pullRequests}
         line={line} who={asking && displayName(asking)} whole={!!found && answersWhole(found.permissions[0])}
         active={own.some((session) => session.id === selectedId)} open={own.some((session) => openIds.includes(session.id))}
         onClick={(event) => { if (run && !event.shiftKey) useSessions.getState().teamTab(run.id, target.id, null, target.id); else onOpen(target.id, event.shiftKey); }}

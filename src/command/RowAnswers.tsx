@@ -9,19 +9,20 @@ import { useCan } from './useCan.ts';
 
 const GIVEN_MS = 1200;
 
-interface Given { prompt: PermissionPrompt; label: string }
+interface Given { session: SessionInfo; prompt: PermissionPrompt; label: string }
 
 /** `roomy`: no card beside the list says more, the command is shown in a box of its own. */
-export function RowAnswers({ session, layout, roomy, onOpen }: { session: SessionInfo | undefined; layout: string; roomy: boolean; onOpen: (id: string) => void }) {
+export function RowAnswers({ session: asking, layout, roomy, onOpen }: { session: SessionInfo | undefined; layout: string; roomy: boolean; onOpen: (id: string) => void }) {
   const [given, setGiven] = useState<Given | null>(null);
   useEffect(() => {
     if (!given) return;
     const timer = window.setTimeout(() => setGiven(null), GIVEN_MS);
     return () => window.clearTimeout(timer);
   }, [given]);
+  const session = given?.session ?? asking;
   const prompt = given?.prompt ?? session?.permissions[0];
   if (!session || !prompt) return null;
-  return <Answers key={prompt.requestId} session={session} prompt={prompt} layout={layout} roomy={roomy} given={given?.label} onGiven={(label) => setGiven({ prompt, label })} onOpen={() => onOpen(session.id)} />;
+  return <Answers key={prompt.requestId} session={session} prompt={prompt} layout={layout} roomy={roomy} given={given?.label} onGiven={(label) => setGiven({ session, prompt, label })} onOpen={() => onOpen(session.id)} />;
 }
 
 function Answers({ session, prompt, layout, roomy, given, onGiven, onOpen }: { session: SessionInfo; prompt: PermissionPrompt; layout: string; roomy: boolean; given: string | undefined; onGiven: (label: string) => void; onOpen: () => void }) {

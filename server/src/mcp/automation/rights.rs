@@ -5,6 +5,7 @@ use std::path::{Component, PathBuf};
 use serde_json::Value;
 use shared::types::{PermissionMode, SessionInfo, Team, Trigger, TriggerRestrict};
 
+use crate::agents::specs::agents::mode_from_session;
 use crate::mcp::server::{OpenSpaceApi, mode_rank};
 
 /// Where a mode stands from the most cautious to the freest; one that is not known counts as the freest the user picks.
@@ -54,14 +55,15 @@ pub(super) fn has_widened_team(team: &Team) -> bool {
             .any(|member| member.script.is_some() || member.allowed_tools.as_ref().is_some_and(|rules| !rules.is_empty()) || member.restrict.as_ref().is_some_and(saved_drops))
 }
 
-/// Rights a trigger's runs start with: rules, a browser, keys, the user's CLAUDE.md left out, another agent, a script.
+/// Rights a trigger's runs start with: rules, a browser, keys, the user's CLAUDE.md left out, a script, another agent than
+/// the user's own or one that does more in its mode than a session would get.
 fn starts_with_rights(api: &dyn OpenSpaceApi, trigger: &Trigger) -> bool {
     let input = &trigger.input;
     !input.allowed_tools.is_empty()
         || input.browser.0.is_some()
         || api.trigger_has_keys(&trigger.id)
         || saved_drops(&input.restrict)
-        || input.provider.is_some()
+        || input.provider.as_ref().is_some_and(|agent| *agent != api.usual_agent() || mode_from_session(agent, input.permission_mode.clone()) != input.permission_mode)
         || input.script.is_some()
 }
 
