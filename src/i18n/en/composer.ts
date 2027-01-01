@@ -244,6 +244,8 @@ export const composer: Dictionary['composer'] = {
     notSent: (name: string, machine: string) => `Couldn’t send ${name || 'this file'} to ${machine}.`,
   },
   permission: {
+    fold: 'Put aside',
+    unfold: 'Show',
     label: (tool: string) => `Permission requested for ${tool}`,
     switchBrowser: 'Switch browser',
     keepSignedIn: 'Keep a site signed in',

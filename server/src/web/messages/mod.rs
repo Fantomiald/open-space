@@ -476,9 +476,11 @@ pub fn parse_client_message(raw: &Value, home: &str) -> Option<ClientMessage> {
             session_id: session()?,
             action: word::<ComputerCommand>(&raw["action"], &["on", "off", "install", "check", "askScreen", "askAccessibility", "openScreen", "openAccessibility"])?,
         },
-        "computerAnswer" => {
-            M::ComputerAnswer { session_id: session()?, card_id: identifier(&raw["cardId"])?, answer: word::<ComputerAnswer>(&raw["answer"], &["allow", "always", "refuse"])? }
-        }
+        "computerAnswer" => M::ComputerAnswer {
+            session_id: session()?,
+            card_id: identifier(&raw["cardId"])?,
+            answer: word::<ComputerAnswer>(&raw["answer"], &["allow", "always", "session", "refuse"])?,
+        },
         "computerStop" => M::ComputerStop { session_id: session()? },
         "deviceOffer" => M::DeviceOffer { via: word::<DeviceVia>(&raw["via"], &["tailscale"])?, kind: word::<DeviceKind>(&raw["kind"], &["mobile", "computer"])? },
         "deviceOfferCancel" => M::DeviceOfferCancel,

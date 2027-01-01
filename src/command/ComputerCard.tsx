@@ -55,6 +55,7 @@ export function ComputerCard({ session, card, docked }: { session: SessionInfo; 
         : (
           <div className="cp-permission__actions">
             <button type="button" className="cp-button" data-variant="primary" disabled={buttons.disabled} onClick={() => answer('allow')}>{card.once ? words.allowOnce : words.allow}</button>
+            {card.session && <button type="button" className="cp-button" title={words.allowSessionHint(card.app.name)} disabled={buttons.disabled} onClick={() => answer('session')}>{words.allowSession}</button>}
             {card.always && <button type="button" className="cp-button" title={words.alwaysHint} disabled={buttons.disabled} onClick={() => answer('always')}>{words.always}</button>}
             <button type="button" className="cp-button" disabled={buttons.disabled} onClick={() => answer('refuse')}>{words.refuse}</button>
           </div>

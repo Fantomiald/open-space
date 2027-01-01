@@ -2092,6 +2092,8 @@ pub static EN: Dictionary = Dictionary {
             not_sent: |name, machine| format!("Couldn’t send {} to {machine}.", if name.is_empty() { "this file" } else { name }),
         },
         permission: ComposerPermission {
+            fold: "Put aside",
+            unfold: "Show",
             label: |tool| format!("Permission requested for {tool}"),
             switch_browser: "Switch browser",
             keep_signed_in: "Keep a site signed in",
@@ -6966,6 +6968,8 @@ pub static EN: Dictionary = Dictionary {
             always: "Always",
             always_hint: "In all your sessions. Taken back in Settings > Browser and apps.",
             allow_once: "Allow once",
+            allow_session: "Always for this session",
+            allow_session_hint: |app| format!("The agent looks, clicks and types in {app} without asking again, in this session only."),
             refuse: "Refuse",
             at_computer: "The answer is given on the computer.",
         },

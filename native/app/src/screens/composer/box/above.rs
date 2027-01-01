@@ -27,6 +27,7 @@ use crate::screens::claude_views;
 use crate::screens::composer::dictation::{self, Dictation};
 use crate::screens::conversation::{blocks, message};
 use crate::screens::menus::{Item, MenuItems, menu_under, session_tune_menu};
+use crate::screens::questions::fold;
 use crate::screens::shared::marks::{cache_band, can};
 use crate::screens::window::{out, session as session_window, stack};
 use crate::theme::sizes;
@@ -186,9 +187,11 @@ fn plan(app: &Snowkite, id: &str) -> Option<El> {
     let chevron = icons::sized(icons::chevron_down(), sizes::ICON_SM).color(c.text_muted);
     let title = row().w_full().min_w(0.0).h(sizes::HEIGHT_SMALL).gap(sizes::SPACE_2).items_center().radius(sizes::RADIUS_SM).cursor(Cursor::Pointer).hover_group();
     let title = title
-        .child(if open { chevron } else { chevron.rotate(-std::f32::consts::FRAC_PI_2) })
         .child(text(if open { words } else { current }.to_owned()).font(sizes::LABEL).color(c.text_secondary).group_color(c.text).truncate().shrink().min_w(0.0).a11y_hidden())
-        .child(digits(text(count.clone()).font(sizes::CAPTION).color(c.text_muted)).a11y_hidden());
+        .child(digits(text(count.clone()).font(sizes::CAPTION).color(c.text_muted)).a11y_hidden())
+        .child(el().grow(1.0))
+        // under the arrows of the lines above it
+        .child(el().shrink_by(0.0).pr(5.0).child(if open { chevron } else { chevron.rotate(-std::f32::consts::FRAC_PI_2) }));
     let toggled = id.to_owned();
     let title = headless::Button::new(ring(title, theme).key(format!("plan-{id}"))).label(format!("{words}, {count}, {current}")).expanded(open);
     let title = title.on_press(move |app: &mut Snowkite, _: &mut Tx| {
@@ -210,7 +213,7 @@ fn plan(app: &Snowkite, id: &str) -> Option<El> {
         let steps = col().role("list").label(words).w_full().gap(8.0).pt(4.0).pb(6.0).children(steps);
         col().key(format!("plan-{id}-steps")).w_full().max_h(144.0).scroll(ScrollSpec::default()).child(steps)
     });
-    let strip = col().key("box-plan").role("region").label(words).w_full().pt(8.0).pr(8.0).pl(14.0).pb(if open { 6.0 } else { 8.0 });
+    let strip = col().key("box-plan").role("region").label(words).w_full().py(6.0).pr(8.0).pl(14.0);
     Some(strip.border_sides([0.0, 0.0, 1.0, 0.0], c.tint_2).child(title.build()).children(steps))
 }
 
@@ -254,6 +257,12 @@ fn queue(app: &Snowkite, session: &Session) -> Option<El> {
         _ => String::new(),
     };
     let title = text(format!("{}{when}", (words.queued)(count))).font(sizes::SMALL).color(c.text_muted).wrap().grow(1.0).flex_basis(0.0).min_w(0.0);
+    let folded = app.message_box.drafts.get(id).is_some_and(|draft| draft.queue_folded);
+    let of = id.clone();
+    let arrow = fold::arrow(&format!("queue-{id}"), folded, false, theme, move |app, _| {
+        let folded = &mut app.message_box.draft(&of).queue_folded;
+        *folded = !*folded;
+    });
     let mut head = row().w_full().min_h(sizes::HEIGHT_SMALL).items_center().gap(8.0).child(title);
     if !paused {
         let message = ClientMessage::SendNow { session_id: id.clone() };
@@ -306,8 +315,9 @@ fn queue(app: &Snowkite, session: &Session) -> Option<El> {
             .child(el().grow(1.0))
             .child(tools)
     });
-    let list = col().key(format!("queue-list-{id}")).w_full().max_h(144.0).gap(4.0).role("list").scroll(ScrollSpec::default()).children(items);
-    let inside = col().w_full().pl(14.0).pr(8.0).py(8.0).gap(4.0).role("region").label(words.queue_label).child(head).child(list);
+    let head = head.child(arrow);
+    let list = (!folded).then(|| col().key(format!("queue-list-{id}")).w_full().max_h(144.0).gap(4.0).role("list").scroll(ScrollSpec::default()).children(items));
+    let inside = col().w_full().pl(14.0).pr(8.0).py(6.0).gap(4.0).role("region").label(words.queue_label).child(head).children(list);
     Some(col().key("box-queue").w_full().child(inside).child(el().w_full().h(sizes::BORDER).fill(c.tint_2)))
 }
 
@@ -331,7 +341,7 @@ impl Banner {
         let (ground, edge) = self.tone.map_or((c.tint_1, c.tint_2), |tone| (tone.alpha(0.07), tone.alpha(0.18)));
         let says = row().grow(1.0).flex_basis(if self.long { 192.0 } else { 0.0 }).min_w(0.0).items_center().gap(8.0).role(self.role).label(self.words);
         let says = says.child(icons::sized(self.icon, sizes::ICON_SM)).child(words.shrink().min_w(0.0));
-        let line = row().w_full().min_h(34.0).pl(12.0).pr(if self.long { 8.0 } else { 4.0 }).items_center().gap(8.0).fill(ground);
+        let line = row().w_full().min_h(36.0).pl(14.0).pr(8.0).items_center().gap(8.0).fill(ground);
         let line = if self.long { line.flex_wrap().py(6.0) } else { line };
         col().key(self.key).w_full().child(line.child(says).children(actions)).child(el().w_full().h(sizes::BORDER).fill(edge))
     }

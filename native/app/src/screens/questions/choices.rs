@@ -16,7 +16,7 @@ use snowkite_core::state::thread::questions::question_answers;
 use snowkite_core::words::t;
 
 use super::permission::padded;
-use super::{Asked, Spot, asked, asked_mut, decide, give, held, key, lens_of, now, on, words};
+use super::{ARROW, Asked, Spot, asked, asked_mut, decide, give, held, key, lens_of, now, on, words};
 use crate::Snowkite;
 use crate::kit::shown::kbd;
 use crate::kit::{Button, Tone, dot, ring};
@@ -208,6 +208,7 @@ pub(super) fn prompt(app: &Snowkite, session: &Session, prompt: &PermissionPromp
             .gap(sizes::SPACE_2)
             .items_start()
             .mb(sizes::SPACE_2)
+            .pr(ARROW)
             .child(session_pin(&format!("{base}-pin"), session, app.state.store.seen(), false, None, theme))
             .child(words(name, sizes::SMALL, c.text_muted).shrink().min_w(0.0))
     });
@@ -431,7 +432,7 @@ fn foot(app: &Snowkite, id: &str, prompt: &PermissionPrompt, answers: &BTreeMap<
         }
     };
     let words = text(status.clone()).font(sizes::CAPTION).color(c.text_muted).truncate().shrink().a11y_hidden();
-    let status = row().grow(1.0).min_w(0.0).role("status").label(status).live_region(LiveRegion::Polite).child(words);
+    let status = row().grow(1.0).min_w(0.0).pl(2.0).role("status").label(status).live_region(LiveRegion::Polite).child(words);
     row()
         .w_full()
         .mt(sizes::SPACE_2)

@@ -104,7 +104,7 @@ fn says_what_the_finder_can_do() {
 
 // --- apps that ask at each action, agreed or not
 
-/// passwords, system, terminal, code, automation, snowkite: a card at each action, for this action only
+/// passwords, system, terminal, code, automation, snowkite: a card at each action, until agreed for the session; passwords and snowkite always
 #[test]
 fn asks_at_each_action_for_what_holds_too_much() {
     let groups: [(ComputerReason, &str); 6] = [
@@ -124,8 +124,11 @@ fn asks_at_each_action_for_what_holds_too_much() {
     for (reason, ids) in groups {
         for id in ids.split_whitespace() {
             let used = app(id, id);
+            let each_time = matches!(reason, ComputerReason::Passwords | ComputerReason::Snowkite);
+            let agreed = if each_time { ask(&used, true, reason.clone()) } else { Verdict::Allow };
             for action in [ComputerAction::Click, ComputerAction::Type, press(&["Return"]), ComputerAction::Look, ComputerAction::Open { app: used.clone() }] {
-                assert_eq!(judged(Some(&used), &action, Some(&reading()), std::slice::from_ref(&used), &context()), ask(&used, true, reason.clone()), "{id} {action:?}");
+                assert_eq!(judged(Some(&used), &action, Some(&reading()), &[edit()], &context()), ask(&used, true, reason.clone()), "{id} {action:?}");
+                assert_eq!(judged(Some(&used), &action, Some(&reading()), std::slice::from_ref(&used), &context()), agreed, "{id} {action:?}");
             }
         }
     }

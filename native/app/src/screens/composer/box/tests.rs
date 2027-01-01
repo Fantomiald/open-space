@@ -549,6 +549,18 @@ mod sending {
     }
 
     #[test]
+    fn what_is_queued_is_put_aside_and_brought_back() {
+        let mut desk = Desk::new(&[session("a", &json!({ "state": "work", "queued": [{ "id": "q1", "text": "first" }] }))]);
+        for there in [false, true] {
+            desk.click("fold-queue-a");
+            desk.window.frame();
+            assert_eq!(desk.window.rt.find("queue-remove-q1").is_some(), there);
+        }
+        desk.click("queue-now-a");
+        assert_eq!(desk.sent(), [json!({ "t": "sendNow", "sessionId": "a" })]);
+    }
+
+    #[test]
     fn a_queued_message_is_sent_now_changed_or_taken_out() {
         let queued =
             json!({ "state": "work", "queued": [{ "id": "q1", "text": "first" }, { "id": "q2", "text": "second", "images": 2 }, { "id": "q3", "text": "unseen", "quiet": true }] });

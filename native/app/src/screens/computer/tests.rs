@@ -321,6 +321,27 @@ fn an_app_is_agreed_to_for_good_only_where_the_server_says_it_may_be() {
 }
 
 #[test]
+fn a_card_put_aside_is_one_line() {
+    let mut bench = Bench::new();
+    bench.computer("a", asks("c1", json!({})));
+    bench.wait(READ);
+    bench.click("fold-c1");
+    assert!(!bench.there("computer-allow"));
+    bench.click("unfold-c1");
+    assert!(bench.there("computer-allow"));
+}
+
+#[test]
+fn an_app_that_asks_each_time_is_agreed_to_for_the_session() {
+    let mut bench = Bench::new();
+    bench.computer("a", asks("c1", json!({ "once": true, "reason": "code", "session": true })));
+    assert!(bench.there("computer-allow") && bench.there("computer-session") && !bench.there("computer-always"));
+    bench.wait(READ);
+    bench.click("computer-session");
+    assert_eq!(bench.sent(), [answer("c1", "session")]);
+}
+
+#[test]
 fn a_card_says_in_full_what_it_asks() {
     let mut bench = Bench::new();
     let ask = &t().computer.card.ask;

@@ -63,6 +63,8 @@ pub struct ComputerCard {
     pub reason: ComputerReason,
     /// it may be agreed to for good
     pub always: bool,
+    /// with `once`: it may be agreed to for the session instead
+    pub session: bool,
     /// none from an older server
     pub asked: Option<ComputerAsked>,
 }

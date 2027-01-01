@@ -179,7 +179,7 @@ fn it_opens_by_itself_for_what_the_settings_say() {
 }
 
 #[test]
-fn closed_it_counts_each_state_and_leaves_while_the_user_is_in_snowkite() {
+fn closed_it_counts_each_state_and_only_a_pill_leaves_while_the_user_is_in_snowkite() {
     let ended = session("d", "wait", &json!({ "turns": 2, "lastSeq": 9 }));
     let all = [asks("a", &json!({})), session("b", "error", &json!({ "error": "Lost" })), ended, session("e", "work", &json!({})), session("f", "work", &json!({}))];
     let mut desk = Desk::new(&all);
@@ -199,6 +199,9 @@ fn closed_it_counts_each_state_and_leaves_while_the_user_is_in_snowkite() {
     assert!(four > 100.0 && four < WIDEST_EAR);
     desk.window.rt.window_focus(true);
     desk.settle();
+    assert_eq!((desk.notch().ear, behind(&mut desk).1), (four, true));
+    desk.window.rt.update(|app, _| app.notch.spot = Some(Spot::at_top(0.0, 0.0, 1200.0)));
+    desk.settle();
     assert_eq!((desk.notch().ear, behind(&mut desk).1), (0.0, false));
     desk.window.rt.window_focus(false);
     desk.settle();
@@ -216,6 +219,75 @@ fn it_stays_closed_while_the_user_is_in_snowkite() {
     desk.settle();
     desk.becomes(&asks("a", &json!({ "requestId": "another" })));
     assert_eq!(desk.notch().view, View::Ask("a".into()));
+}
+
+#[test]
+fn it_does_not_open_and_close_by_turns_under_a_still_pointer() {
+    let mut desk = Desk::new(&[asks("a", &json!({})), asks("b", &json!({}))]);
+    desk.there(|other| {
+        other.pointer_move(12.0, 16.0);
+        other.frame(1.0 / 60.0);
+    });
+    desk.settle();
+    assert_eq!(desk.notch().view, View::List);
+    // its window moved its sides, not the pointer: it is not left at once
+    assert!(desk.notch().folds_at.is_none_or(|at| at > Instant::now() + 2 * super::LEFT));
+    desk.window.rt.update(super::close);
+    for _ in 0..4 {
+        desk.window.rt.update(|app, _| app.notch.turns_at = app.notch.turns_at.map(|_| Instant::now()));
+        desk.settle();
+        assert_eq!(desk.notch().view, View::Closed);
+    }
+}
+
+#[test]
+fn a_request_shows_by_itself_once() {
+    let mut desk = Desk::new(&[session("a", "work", &json!({}))]);
+    desk.becomes(&asks("a", &json!({})));
+    assert_eq!(desk.notch().view, View::Ask("a".into()));
+    desk.window.rt.update(super::close);
+    desk.settle();
+    desk.hears(&json!({ "t": "forgotten", "sessionId": "a" }));
+    desk.becomes(&asks("a", &json!({})));
+    assert_eq!(desk.notch().view, View::Closed);
+}
+
+#[test]
+fn what_the_user_left_in_snowkite_is_no_news() {
+    let prompt = |id: &str| json!({ "requestId": id, "who": "chef", "tool": "Bash", "detail": "npm test", "canAlways": false });
+    let mut desk = Desk::new(&[session("a", "work", &json!({}))]);
+    desk.window.rt.window_focus(true);
+    desk.settle();
+    desk.becomes(&session("a", "perm", &json!({ "permissions": [prompt("one"), prompt("two")] })));
+    desk.window.rt.window_focus(false);
+    desk.settle();
+    desk.becomes(&session("a", "perm", &json!({ "permissions": [prompt("two")] })));
+    assert_eq!(desk.notch().view, View::Closed);
+    desk.becomes(&session("a", "perm", &json!({ "permissions": [prompt("three")] })));
+    assert_eq!(desk.notch().view, View::Ask("a".into()));
+}
+
+#[test]
+fn an_end_shows_by_itself_once() {
+    let ended = |turns: u32, last: u32| session("a", "wait", &json!({ "turns": turns, "lastSeq": last }));
+    let mut desk = Desk::new(&[session("z", "work", &json!({})), session("a", "work", &json!({}))]);
+    desk.hears(&json!({ "t": "preferences", "onboarded": true, "preferences": { "language": "en", "notch": true, "notchOpens": "all" } }));
+    desk.window.rt.window_focus(true);
+    desk.settle();
+    desk.becomes(&ended(2, 9));
+    desk.window.rt.update(|app, tx| {
+        let effects = app.state.mark_seen("a", true);
+        app.apply(effects, tx);
+    });
+    // it ended in the window the user is in: seen at once, it never was news
+    desk.window.rt.update(|app, _| app.notch.told.clear());
+    desk.window.rt.window_focus(false);
+    desk.settle();
+    desk.becomes(&ended(2, 10));
+    assert_eq!(desk.notch().view, View::Closed);
+    desk.becomes(&session("a", "work", &json!({ "turns": 2, "lastSeq": 11 })));
+    desk.becomes(&ended(2, 12));
+    assert_eq!(desk.notch().view, View::Talk("a".into()));
 }
 
 /// What cannot be read whole, or needs more than a click, is never answered from here.

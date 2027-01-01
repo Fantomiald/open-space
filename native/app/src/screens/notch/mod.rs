@@ -168,6 +168,10 @@ pub struct Notch {
     /// what it is drawn in: always dark, as the notch is
     theme: Theme,
     hovered: bool,
+    /// it sent the user to Snowkite: the pointer has to leave it before it opens under it again
+    dismissed: bool,
+    /// its window moved its sides since the pointer last moved: where the pointer is in it is no longer known
+    shifted: bool,
     /// what it shows was asked for, or pointed at: opened by itself, it may not have been read
     looked_at: bool,
     /// it has the keyboard of the system
@@ -187,7 +191,9 @@ pub struct Notch {
     turns_at: Option<Instant>,
     /// the requests there were already; none before the server spoke
     known: Option<HashSet<String>>,
-    /// how wide its ear is; none while the user is in Snowkite, who sees it all there
+    /// every request and end it opened for, or that the user had before their eyes: it opens once for each
+    told: HashSet<String>,
+    /// how wide its ear is; none for a pill while the user is in Snowkite, which it would cover
     ear: f32,
     /// until when the buttons of a request answer nothing
     held: HashMap<String, Instant>,
@@ -260,7 +266,7 @@ impl Notch {
                 self.resize(around, now)
             }
             (true, false) if self.size.is_none_or(|size| size.0 < around.0 || size.1 < around.1) => {
-                (self.size, self.turns_at) = (Some(around), Some(now + DRAWN));
+                (self.size, self.turns_at, self.shifted) = (Some(around), Some(now + DRAWN), true);
                 self.size
             }
             (true, false) => {
@@ -344,7 +350,7 @@ fn follow_setting(app: &mut Snowkite, tx: &mut Tx) {
         if let Some(behind) = app.notch.behind.take() {
             behind.close();
         }
-        app.notch = Notch { known: app.notch.known.take(), elsewhere: app.notch.elsewhere.take(), ..Notch::default() };
+        app.notch = Notch { known: app.notch.known.take(), told: std::mem::take(&mut app.notch.told), elsewhere: app.notch.elsewhere.take(), ..Notch::default() };
     }
 }
 
@@ -439,7 +445,7 @@ fn poll(app: &mut Snowkite, _: f64, tx: &mut Tx) -> bool {
 
 /// As wide as the logo and the numbers beside it.
 fn ear(app: &Snowkite) -> f32 {
-    if app.notch.elsewhere.is_some() {
+    if app.notch.elsewhere.is_some() && app.notch.spot.is_some_and(|spot| spot.notch.is_none()) {
         return 0.0;
     }
     let all = if app.connected { counts(&lines(app)) } else { vec![] };
@@ -460,20 +466,32 @@ fn key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
     closes
 }
 
+const ENDS: [Status; 2] = [Status::Finished, Status::Error];
+
+fn end(status: Status, line: &Line) -> String {
+    format!("{status:?} {} {}", line.id, line.session.turns)
+}
+
 /// Something came: it shows by itself, unless the user is in Snowkite, uses the notch, or does not want it to.
 fn news(app: &mut Snowkite, tx: &mut Tx) {
     let mut there = HashSet::new();
+    let mut resumed = vec![];
     let mut new = vec![];
     for line in lines(app) {
-        let ended = matches!(line.status, Some(Status::Finished | Status::Error)).then(|| format!("{:?} {} {}", line.status, line.id, line.session.turns));
+        let ended = line.status.filter(|status| matches!(status, Status::Finished | Status::Error)).map(|status| end(status, &line));
+        if line.status == Some(Status::Working) {
+            resumed.extend(ENDS.map(|status| end(status, &line)));
+        }
         let request = line.session.permissions.first().map(|prompt| prompt.request_id.clone());
         for key in request.iter().chain(&ended) {
-            if app.notch.known.as_ref().is_some_and(|known| !known.contains(key)) {
+            if app.notch.known.as_ref().is_some_and(|known| !known.contains(key)) && !app.notch.told.contains(key) {
                 new.push((line.id.to_owned(), request.clone()));
             }
             there.insert(key.clone());
         }
     }
+    app.notch.told.retain(|key| !resumed.contains(key));
+    app.notch.told.extend(there.iter().cloned());
     // before the server spoke, there was nothing to compare to
     if app.notch.known.replace(there).is_none() {
         return;
@@ -510,10 +528,14 @@ pub fn window_focus(app: &mut Snowkite, focused: bool, tx: &mut Tx) {
         app.notch.elsewhere = Some(window.to_owned());
     } else if app.notch.elsewhere.as_deref() == Some(window) {
         app.notch.elsewhere = None;
+        let asked = app.state.sessions().iter().flat_map(|session| &session.permissions).map(|prompt| prompt.request_id.clone());
+        let ended = every_line(app).into_iter().filter(|line| line.status != Some(Status::Working)).flat_map(|line| ENDS.map(|status| end(status, &line)));
+        let left: Vec<String> = asked.chain(ended).collect();
+        app.notch.told.extend(left);
     } else {
         return;
     }
-    // its ear leaves, or comes back
+    // a pill leaves, or comes back
     if let Some(wake) = &app.waker {
         wake();
     }
@@ -589,12 +611,27 @@ fn next(app: &mut Snowkite, tx: &mut Tx) {
     }
 }
 
+/// It may grow under a pointer that stays still, or that is long gone: only one that moves points at it.
+fn moved(app: &mut Snowkite, tx: &mut Tx) {
+    app.notch.shifted = false;
+    if !app.notch.hovered && !app.notch.dismissed {
+        pointed(app, true, tx);
+    }
+}
+
+fn left(app: &mut Snowkite, over: bool, tx: &mut Tx) {
+    if !over {
+        app.notch.dismissed = false;
+        pointed(app, false, tx);
+    }
+}
+
 /// The pointer is on it, or left it.
 fn pointed(app: &mut Snowkite, over: bool, tx: &mut Tx) {
     app.notch.hovered = over;
     if !over {
         if app.notch.is_open() {
-            fold(app, LEFT, tx);
+            fold(app, if app.notch.shifted { SHOWN } else { LEFT }, tx);
         }
         return;
     }
@@ -607,6 +644,7 @@ fn pointed(app: &mut Snowkite, over: bool, tx: &mut Tx) {
 
 /// Snowkite comes forward on this session.
 fn open(app: &mut Snowkite, session: &str, tx: &mut Tx) {
+    app.notch.dismissed = app.notch.hovered;
     app.notch.hovered = false;
     close(app, tx);
     notify::bring(app, Some(session), None, tx);

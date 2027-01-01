@@ -15,6 +15,13 @@ fn on(info: &SessionInfo) -> &str {
     info.provider.as_deref().unwrap_or("claude")
 }
 
+/// Who moves a paused session to another account: only the user's own choice stops its sub-agents and background work.
+#[derive(Clone, Copy)]
+enum Move {
+    Automatic,
+    Chosen,
+}
+
 impl SessionManager {
     /// The usage limit paused a session: it goes on now with the first account or agent of the order that can take it,
     /// its conversation kept, else the user is asked. An account the user chose by hand is never left for another one.
@@ -26,7 +33,7 @@ impl SessionManager {
             return;
         }
         let taken = self.automatic_relays(&session.snapshot()).iter().any(|relay| match relay_account(relay) {
-            Some(account) => self.go_on_account(id, account),
+            Some(account) => self.go_on_account(id, account, Move::Automatic),
             None => self.switch_provider(id, relay, SwitchReason::Limit, false).unwrap_or_default(),
         });
         if !taken {
@@ -162,8 +169,10 @@ impl SessionManager {
             }
             if let Some(on_key) = choice_account(Some(&answer))
                 && self.other_accounts().iter().any(|account| account == on_key)
+                && !self.go_on_account(id, on_key, Move::Automatic)
             {
-                self.go_on_account(id, on_key);
+                self.ask_limit(&account, LimitDirection::Away, id, info.paused_until, limited);
+                self.limit_questions_changed();
             }
             return;
         }
@@ -238,8 +247,10 @@ impl SessionManager {
                     session.stay_on_provider();
                 }
             } else if let Some(account) = on_key {
-                if !back {
-                    self.go_on_account(id, account);
+                if !back && !self.go_on_account(id, account, Move::Chosen) {
+                    let name = self.deps.accounts().map(|accounts| accounts.name_of(account)).unwrap_or_default();
+                    session.note((st().sessions.account_refused)(&name));
+                    self.ask_limit(&open.account, LimitDirection::Away, id, open.resets_at, open.agent.as_deref());
                 }
             } else if is_worker_cli(choice) || (choice == "claude" && self.claude_can_resume(&session.snapshot())) {
                 let _ = self.switch_provider(id, choice, SwitchReason::Limit, false);
@@ -303,7 +314,7 @@ impl SessionManager {
 
     /// A paused session goes on now on this account, its conversation kept; one on an agent comes back to Claude on it.
     /// false: it cannot now.
-    fn go_on_account(&self, id: &str, account: &str) -> bool {
+    fn go_on_account(&self, id: &str, account: &str, by: Move) -> bool {
         let Some(session) = self.get(id) else { return false };
         let current = self.account_of(id);
         let moves = account != current;
@@ -314,7 +325,11 @@ impl SessionManager {
         let went = if session.get().info.provider.is_some() {
             self.switch_provider(id, "claude", SwitchReason::Limit, false).unwrap_or_default()
         } else {
-            session.resume_elsewhere(&self.goes_on_note(account))
+            let note = self.goes_on_note(account);
+            match by {
+                Move::Automatic => session.resume_elsewhere(&note),
+                Move::Chosen => session.resume_moved(&note),
+            }
         };
         if !went && moves {
             session.set_account(named(&current), false);
