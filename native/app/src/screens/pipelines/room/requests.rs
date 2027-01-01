@@ -6,6 +6,7 @@ use rune_kit::headless;
 use snowkite_core::protocol::{ClientMessage, MemberStep, Session, TeamRun};
 use snowkite_core::rules::js;
 use snowkite_core::rules::teams::MAX_RECRUIT_KOS;
+use snowkite_core::state::list::session_line::plain;
 use snowkite_core::state::teams::runs::{handed_in, script_end};
 use snowkite_core::words::t;
 
@@ -42,6 +43,23 @@ struct Request<'a> {
 }
 
 impl Request<'_> {
+    /// Another request of the same agent is another one: it is not put aside with the last.
+    fn mark(&self) -> String {
+        let asked = self.own.filter(|_| self.what == What::Ask).and_then(|own| own.permissions.first());
+        asked.map_or_else(|| self.id.clone(), |asked| asked.request_id.clone())
+    }
+
+    /// Its first words, for its line.
+    fn about(&self) -> String {
+        match self.what {
+            What::Ask => self.own.and_then(|own| own.permissions.first()).map(|prompt| questions::fold::summary(prompt).1).unwrap_or_default(),
+            What::Blocked => self.person.blocked.join(" · "),
+            What::Ko => self.person.ko.clone().unwrap_or_default(),
+            What::Go => self.person.part.clone(),
+            What::Interrupted => String::new(),
+        }
+    }
+
     /// Its title says it all: what to do about it stands on the same line, without a card.
     fn bare(&self) -> bool {
         self.what == What::Interrupted || self.what == What::Blocked && self.person.blocked.is_empty()
@@ -74,6 +92,16 @@ fn requests<'a>(app: &'a Snowkite, run: &TeamRun, view: &'a View) -> Vec<Request
     all
 }
 
+/// What was put aside and is no longer asked may be asked again.
+pub(super) fn unfold_gone(app: &mut Snowkite, id: &str) {
+    let Some(run) = app.state.teams.pipelines().runs.iter().find(|run| run.id == id) else { return };
+    let Some(view) = app.room.views.get(id).filter(|view| !view.folded.is_empty()) else { return };
+    let there: Vec<String> = requests(app, run, view).iter().map(Request::mark).collect();
+    if let Some(view) = app.room.views.get_mut(id) {
+        view.folded.retain(|mark| there.contains(mark));
+    }
+}
+
 pub(super) fn draw(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> Option<El> {
     let (run, view) = (shown.run, shown.view);
     let all = requests(app, run, view);
@@ -97,8 +125,22 @@ pub(super) fn draw(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> Opti
     };
 
     let mut whole = col().key(format!("requests-{id}")).role("region").label(words.requests).w_full().min_h(0.0).gap(4.0).px(12.0).pt(12.0).pb(10.0);
+    let mark_of = one.mark();
+    let folded = !one.bare() && view.folded.contains(&mark_of);
+    let arrow = (!one.bare()).then(|| {
+        let (run, mark) = (id.clone(), mark_of.clone());
+        questions::fold::arrow(id, folded, false, theme, move |app, _| {
+            if let Some(view) = app.room.views.get_mut(&run)
+                && !view.folded.remove(&mark)
+            {
+                view.folded.insert(mark.clone());
+            }
+        })
+    });
     // the card of a go says its own title
-    if one.what != What::Go || all.len() > 1 {
+    let titled = one.what != What::Go || all.len() > 1 || folded;
+    let mut arrow = arrow;
+    if titled {
         let ink = if matches!(one.what, What::Interrupted | What::Ko) { c.error } else { c.permission };
         let mark = match (one.what, one.own) {
             (What::Ask, Some(own)) => session_pin(&format!("ask-pin-{id}"), own, app.state.store.seen(), false, None, false, theme),
@@ -118,20 +160,26 @@ pub(super) fn draw(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> Opti
         } else {
             who.role("heading").label(title)
         };
-        let mut head = row().w_full().gap(8.0).items_center().child(who).child(el().grow(1.0));
+        let mut head = row().w_full().gap(8.0).items_center().child(who);
+        let about = folded.then(|| plain(&one.about())).filter(|about| !about.is_empty());
+        head = head.child(match about {
+            Some(about) => text(about).font(sizes::SMALL).color(c.text_muted).truncate().grow(1.0).flex_basis(0.0).min_w(0.0),
+            None => el().grow(1.0),
+        });
         if one.bare() {
             head = head.child(row().shrink_by(0.0).gap(8.0).child(act(id, one).build(theme)).children(skip(app, run, one).map(|skip| skip.build(theme))));
         }
         if all.len() > 1 {
             head = head.child(pager(app, id, &all, at));
         }
+        head = head.children(arrow.take());
         whole = whole.child(head);
     }
-    if one.bare() {
+    if one.bare() || folded {
         return Some(whole);
     }
     let body = match one.what {
-        What::Go => go_card(app, shown, one.person),
+        What::Go => go_card(app, shown, one.person, arrow),
         What::Ask => one.own.map(|own| questions::in_room(app, &own.id, cx)).unwrap_or_else(el),
         What::Blocked if one.person.blocked_again && !one.person.blocked.is_empty() => again(app, run, one, view.again.as_ref() == Some(&one.id)),
         _ => stuck_card(app, run, one),
@@ -242,7 +290,7 @@ fn stuck_card(app: &Snowkite, run: &TeamRun, one: &Request) -> El {
 }
 
 /// The user's go: what was handed in or what is to be done, a word to add, and the answer.
-fn go_card(app: &Snowkite, shown: &Shown, person: &Person) -> El {
+fn go_card(app: &Snowkite, shown: &Shown, person: &Person, arrow: Option<El>) -> El {
     let (run, view) = (shown.run, shown.view);
     let theme = &app.look.theme;
     let c = &theme.colors;
@@ -271,7 +319,7 @@ fn go_card(app: &Snowkite, shown: &Shown, person: &Person) -> El {
 
     let title = row().w_full().gap(8.0).items_center().child(face(&format!("go-mark-{id}"), person, MarkSize::Sm, theme));
     let mut card = col().role("group").label((words.go_label)(name)).w_full().gap(8.0);
-    card = card.child(title.child(text((words.go_title)(name)).font(sizes::STRONG).color(c.text).truncate().shrink()));
+    card = card.child(title.child(text((words.go_title)(name)).font(sizes::STRONG).color(c.text).truncate().shrink().min_w(0.0)).child(el().grow(1.0)).children(arrow));
     card = match (handed, previous) {
         (Some(handed), Some(previous)) => card.child(part((words.go_from)(&previous.name), handed)),
         _ if !person.part.is_empty() => card.child(part((words.go_task)(name), scrolled("task", &person.part))),

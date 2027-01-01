@@ -11,7 +11,7 @@ use snowkite_core::state::list::status::Status;
 use snowkite_core::words::t;
 
 use super::lines::{Agent, Line, Need, counts, last_words, lines};
-use super::{COUNT_GAP, EAR_SIDE, LOGO, MARK, NUMBER_GAP, SHOULDER, View, WIDEST_EAR, choose, decide, line, number_width, open, pointed, send, show, start, typed};
+use super::{COUNT_GAP, EAR_SIDE, LOGO, MARK, NUMBER_GAP, SHOULDER, View, WIDEST_EAR, choose, decide, left, line, moved, number_width, open, send, show, start, typed};
 use crate::kit::{self, Button, Field, Tone, digits, icon_button, ring};
 use crate::screens::accounts::claude::usual_usage;
 use crate::screens::new_session;
@@ -105,7 +105,12 @@ fn drawn(app: &Snowkite, shown: bool, seen: bool, cx: &mut Cx<Snowkite>) -> El {
     let whole = row().key("notch-whole").items_start().shrink_by(0.0).opacity(if seen { 1.0 } else { 0.0 }).opacity_motion(Anim::INSTANT);
     let whole = if joined { whole.ml(-SHOULDER).child(corner(&CORNER)).child(body).children(shown.then(|| corner(&OTHER_CORNER))) } else { whole.child(body) };
     let top = if spot.notch.is_none() { 4.0 } else { 0.0 };
-    let placed = row().key("notch-placed").absolute(start, top).items_start().child(inward).child(el().shrink_by(0.0).on_hover_change(pointed).child(whole));
+    let placed = row()
+        .key("notch-placed")
+        .absolute(start, top)
+        .items_start()
+        .child(inward)
+        .child(el().shrink_by(0.0).on_hover_change(left).on_pointer_move_local(|app: &mut Snowkite, _, tx: &mut Tx| moved(app, tx)).child(whole));
     el().w_full().h_full().child(placed)
 }
 

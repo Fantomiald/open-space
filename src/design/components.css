@@ -3690,7 +3690,6 @@ select:disabled { cursor: default; opacity: 0.6; }
 .cp-salon__request .cp-question__label { font-size: var(--text-sm); }
 .cp-salon__request .cp-question__description { font-size: var(--text-xs); }
 .cp-salon__request .cp-permission__detail { max-height: 8rem; overflow: auto; }
-.cp-salon__requests-head[hidden] { display: none; }
 .cp-salon__ask-who { display: inline-flex; align-items: center; gap: 0.375rem; align-self: flex-start; padding: 0; border: 0; background: none; font: inherit; font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--tone-permission); cursor: pointer; }
 .cp-salon__ended { display: flex; align-items: center; justify-content: center; gap: var(--space-3); flex: none; margin: 0; padding: var(--space-3) var(--space-4); border-top: var(--border-width) solid var(--panel-divider); text-align: center; font-size: var(--text-xs); color: var(--color-text-faint); }
 

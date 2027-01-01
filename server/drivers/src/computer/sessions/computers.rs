@@ -245,13 +245,14 @@ impl Computers {
         let Some(session) = self.session(session_id) else { return };
         let Some(Card { card, asked }) = session.borrow_mut().card.take_if(|card| card.card.id == card_id) else { return };
         // a word this server does not know is no yes
-        let allow = matches!(answer, ComputerAnswer::Allow | ComputerAnswer::Always);
+        let allow = matches!(answer, ComputerAnswer::Allow | ComputerAnswer::Always | ComputerAnswer::Session);
+        let for_session = !card.once || answer == ComputerAnswer::Session && card.session == Some(true);
         if answer == ComputerAnswer::Always && card.always == Some(true) {
             self.agree_for_good(card.app.clone());
         }
         {
             let mut session = session.borrow_mut();
-            if allow && !card.once {
+            if allow && for_session {
                 session.agreed.insert(card.app.bundle_id.clone());
             }
             session.answered = Some(Answered { asked, app: card.app, once: card.once, allow });

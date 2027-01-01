@@ -4109,6 +4109,8 @@ pub struct ComposerAttachments {
 }
 
 pub struct ComposerPermission {
+    pub fold: &'static str,
+    pub unfold: &'static str,
     pub label: fn(&str) -> String,
     pub switch_browser: &'static str,
     pub keep_signed_in: &'static str,
@@ -12904,6 +12906,8 @@ pub struct ComputerCard {
     pub always: &'static str,
     pub always_hint: &'static str,
     pub allow_once: &'static str,
+    pub allow_session: &'static str,
+    pub allow_session_hint: fn(&str) -> String,
     pub refuse: &'static str,
     pub at_computer: &'static str,
 }

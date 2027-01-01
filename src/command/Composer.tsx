@@ -22,6 +22,7 @@ import { ContextMeter } from './ClaudeViews.tsx';
 import { CommandField, useMentionable } from './CommandField.tsx';
 import { useNamedTools } from './useNamedTools.ts';
 import { DictationNote } from './Dictation.tsx';
+import { FoldArrow } from './Fold.tsx';
 import { AlertIcon, CloseIcon, FileIcon, ImageIcon, PauseIcon, PencilIcon, SendUpIcon, SquareStopIcon } from './Icons.tsx';
 import type { PlanItem } from '../../shared/protocol.ts';
 import { PlanStrip } from './PlanStrip.tsx';
@@ -79,6 +80,7 @@ export const Composer = memo(function Composer({ session, plan = NO_PLAN, items 
   const stopped = session.state === 'closed' || session.state === 'done' || session.state === 'error';
   const busy = session.state === 'starting' || session.state === 'work' || session.state === 'perm';
   const interruptible = isRunning(session);
+  const [queueFolded, setQueueFolded] = useState(false);
   const queued = (session.queued ?? []).filter((message) => !message.quiet);
   const paused = isPaused(session);
   const own = attachments.items.length ? null : ownCommand(text, session.provider);
@@ -177,8 +179,9 @@ export const Composer = memo(function Composer({ session, plan = NO_PLAN, items 
                 {busy ? words.sendNow : words.send}
               </button>
             )}
+            <FoldArrow folded={queueFolded} onToggle={() => setQueueFolded(!queueFolded)} />
           </div>
-          <ol className="cp-queue__list">
+          {!queueFolded && <ol className="cp-queue__list">
             {queued.map((message) => (
               <li key={message.id} className="cp-queue__item">
                 <span className="cp-queue__text">{message.sender ? `${message.sender.name}: ${message.text}` : brief(message.text)}</span>
@@ -192,7 +195,7 @@ export const Composer = memo(function Composer({ session, plan = NO_PLAN, items 
                 </Tooltip>
               </li>
             ))}
-          </ol>
+          </ol>}
         </section>
       )}
       <UnsentStrip sessionId={session.id} onEdit={beforeTyped} />

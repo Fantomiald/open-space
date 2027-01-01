@@ -54,6 +54,8 @@ export const computer: Dictionary['computer'] = {
     always: 'Always',
     alwaysHint: 'In all your sessions. Taken back in Settings > Browser and apps.',
     allowOnce: 'Allow once',
+    allowSession: 'Always for this session',
+    allowSessionHint: (app: string): string => `The agent looks, clicks and types in ${app} without asking again, in this session only.`,
     refuse: 'Refuse',
     atComputer: 'The answer is given on the computer.',
   },

@@ -423,6 +423,19 @@ fn an_interrupted_step_is_launched_again_but_not_while_the_run_is_stopped() {
 }
 
 #[test]
+fn a_request_put_aside_is_one_line_until_it_is_asked_again() {
+    let mut desk = Desk::new(WIDE, run(&waiting_for_a_go(), &[], json!({})));
+    desk.press(&own("fold"));
+    assert!(!desk.there(&own("go")) && desk.rect(&own("requests"))[3] <= 52.0);
+    desk.press(&own("fold"));
+    assert!(desk.there(&own("go")));
+    desk.press(&own("fold"));
+    desk.runs(run(&at_work(), &[], json!({})));
+    desk.runs(run(&waiting_for_a_go(), &[], json!({})));
+    assert!(desk.there(&own("go")));
+}
+
+#[test]
 fn several_requests_are_gone_through_one_at_a_time() {
     let mut members = waiting_for_a_go();
     members[1] = member("dev", "interrupted", json!({}));

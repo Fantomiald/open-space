@@ -45,6 +45,7 @@ import { BackIcon, BranchIcon, ChevronLeftIcon, CloseIcon, MaximizeIcon, Minimiz
 import { putBack } from '../net/out.ts';
 import { PullRequestPill, TicketPill } from './PullRequestBadge.tsx';
 
+import { Fold, summaryOf } from './Fold.tsx';
 import { PermissionPrompt } from './PermissionPrompt.tsx';
 import { NoticeBand } from './Notices.tsx';
 import { PagesView } from './PagesView.tsx';
@@ -288,10 +289,12 @@ const SessionDetail = memo(function SessionDetail({ sessionId, detached = false 
   const bottom = (
     <div className="cp-dock">
       <MachineAwayLine session={session} />
+      {first && <Fold key={`fold-${first.requestId}`} mark={<SessionPin session={session} />} {...summaryOf(first)} />}
       {first && (first.secrets ? <SecretPrompt key={first.requestId} sessionId={session.id} prompt={first} />
         : first.questions ? <QuestionPrompt key={first.requestId} sessionId={session.id} prompt={first} session={session} />
         : <PermissionPrompt key={first.requestId} sessionId={session.id} prompt={first} more={others.length} session={session} />)}
       {/* the Mac apps view holds the card itself */}
+      {computerCard && panelView !== 'computer' && <Fold key={`fold-${computerCard.id}`} title={t.computer.card.ask.use(computerCard.app.name)} about={t.computer.card.reasons[computerCard.reason]} />}
       {computerCard && panelView !== 'computer' && <ComputerCard key={computerCard.id} session={session} card={computerCard} />}
       <Composer key={session.id} session={session} plan={feed.plan} items={feed.items} attachments={attachments} />
     </div>

@@ -16,6 +16,7 @@ use crate::screens::composer::dictation::Field;
 use crate::{Panel, Place, Snowkite};
 
 mod choices;
+pub mod fold;
 mod keys;
 mod limit;
 mod permission;
@@ -30,6 +31,8 @@ const GUARD: Duration = Duration::from_millis(400);
 /// When an answer got no update back (refused by the server), the buttons come back after this long.
 const RETRY: Duration = Duration::from_secs(3);
 const MAX_REASON: usize = 2000;
+/// What the head of a card leaves to the arrow in its corner.
+const ARROW: f32 = 28.0;
 
 /// Where a request is shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,6 +54,8 @@ pub struct Questions {
     /// whose keys the window of keys is open on
     keys_of: Option<keys::Target>,
     limits: limit::Limits,
+    /// the requests put aside: a line each
+    folded: BTreeSet<String>,
 }
 
 /// A request, and what was done with it so far.
@@ -125,6 +130,9 @@ pub fn in_room(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
 fn shown(app: &Snowkite, id: &str, spot: Spot, cx: &mut Cx<Snowkite>) -> El {
     let Some(session) = session(app, id) else { return el() };
     let Some(prompt) = session.permissions.first() else { return el() };
+    if spot == Spot::Dock && fold::is_folded(app, &prompt.request_id) {
+        return fold::of_session(app, session, prompt);
+    }
     let card = if prompt.secrets.is_some() {
         keys::prompt(app, id, prompt, spot, cx)
     } else if prompt.questions.is_some() {
@@ -132,7 +140,8 @@ fn shown(app: &Snowkite, id: &str, spot: Spot, cx: &mut Cx<Snowkite>) -> El {
     } else {
         permission::prompt(app, session, prompt, spot)
     };
-    framed(id, &prompt.request_id, card, cx)
+    let card = framed(id, &prompt.request_id, card, cx);
+    if spot == Spot::Dock { fold::foldable(card, &prompt.request_id, held(app, id, &prompt.request_id), &app.look.theme) } else { card }
 }
 
 /// What this session asks, for the card of its row: without the frame nor the name, which are the card's. None for keys.

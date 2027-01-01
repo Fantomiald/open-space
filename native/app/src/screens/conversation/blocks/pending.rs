@@ -2,7 +2,7 @@
 //! of its folder. The cross removes a line for good; Later moves the session down to the ready ones until that changes,
 //! and folds the list (`src/command/PendingStrip.tsx`).
 
-use rune::{Cursor, El, ScrollSpec, TextStyle, Tx, col, row, text};
+use rune::{Cursor, El, ScrollSpec, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
 use snowkite_core::protocol::{ClientMessage, Session, SessionState};
 use snowkite_core::state::desk::PanelView;
@@ -12,6 +12,7 @@ use snowkite_core::words::t;
 
 use super::session;
 use crate::kit::{Button, digits, icon_button};
+use crate::screens::questions::fold;
 use crate::theme::sizes;
 use crate::{Snowkite, icons};
 
@@ -62,7 +63,6 @@ pub(super) fn view(app: &Snowkite, id: &str, window: f32) -> Option<El> {
     let words = &t().session.pending;
     let many = items.len() + usize::from(git.is_some());
 
-    let chevron = icons::sized(icons::chevron_down(), sizes::ICON_SM).color(c.text_muted);
     let count = digits(text(many.to_string()).font(TextStyle { weight: sizes::MEDIUM, ..sizes::CAPTION }).color(c.text_secondary));
     let visual = row()
         .key(format!("pending-{id}-title"))
@@ -73,17 +73,16 @@ pub(super) fn view(app: &Snowkite, id: &str, window: f32) -> Option<El> {
         .cursor(Cursor::Pointer)
         .hover_group()
         .focus_ring(2.0, 2.0, c.focus)
-        .child(if folded { chevron.rotate(-std::f32::consts::FRAC_PI_2) } else { chevron })
         .child(text(words.title).font(sizes::LABEL).color(c.text_secondary).group_color(c.text).a11y_hidden())
         .child(row().min_w(18.0).h(18.0).px(4.0).items_center().justify_center().radius(sizes::RADIUS_SM).fill(c.tint_2).child(count).a11y_hidden());
-    let toggled = id.to_owned();
-    let title = headless::Button::new(visual)
-        .label(format!("{} {many}", words.title))
-        .expanded(!folded)
-        .on_press(move |app: &mut Snowkite, _: &mut Tx| {
-            app.blocks.folded.get_mut().insert(toggled.clone(), !folded);
-        })
-        .build();
+    let turn = |id: &str| {
+        let id = id.to_owned();
+        move |app: &mut Snowkite, _: &mut Tx| {
+            app.blocks.folded.get_mut().insert(id.clone(), !folded);
+        }
+    };
+    let title = headless::Button::new(visual).label(format!("{} {many}", words.title)).expanded(!folded).on_press(turn(id)).build();
+    let arrow = fold::arrow(&format!("pending-{id}"), folded, false, theme, turn(id));
     let after = if app.state.list.is_put_off(session) {
         text(words.put_away).font(sizes::SMALL).color(c.text_muted)
     } else {
@@ -94,7 +93,7 @@ pub(super) fn view(app: &Snowkite, id: &str, window: f32) -> Option<El> {
             .on_press(move |app: &mut Snowkite, tx: &mut Tx| put_off(app, &later, tx))
             .build(theme)
     };
-    let head = row().w_full().h(sizes::HEIGHT_SMALL).gap(sizes::SPACE_2).items_center().justify_between().child(title).child(after);
+    let head = row().w_full().h(sizes::HEIGHT_SMALL).gap(sizes::SPACE_2).items_center().child(title).child(el().grow(1.0)).child(after).child(arrow);
 
     let list = (!folded).then(|| {
         let lines = items.iter().map(|item| {
@@ -112,6 +111,6 @@ pub(super) fn view(app: &Snowkite, id: &str, window: f32) -> Option<El> {
         let lines = col().role("list").label(words.title).w_full().children(lines).children(git);
         col().key(format!("pending-{id}-list")).w_full().mt(4.0).max_h(144.0).scroll(ScrollSpec::default()).child(lines)
     });
-    let strip = col().key(format!("pending-{id}")).role("region").label(words.title).w_full().pt(8.0).pr(8.0).pl(14.0).pb(if folded { 8.0 } else { 6.0 });
+    let strip = col().key(format!("pending-{id}")).role("region").label(words.title).w_full().py(6.0).pr(8.0).pl(14.0);
     Some(strip.border_sides([0.0, 0.0, 1.0, 0.0], c.tint_2).child(head).children(list))
 }

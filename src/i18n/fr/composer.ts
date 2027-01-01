@@ -244,6 +244,8 @@ export const composer = {
     notSent: (name: string, machine: string) => `Impossible d’envoyer ${name || 'ce fichier'} à ${machine}.`,
   },
   permission: {
+    fold: 'Replier',
+    unfold: 'Déplier',
     label: (tool: string) => `Autorisation demandée pour ${tool}`,
     switchBrowser: 'Changer de navigateur',
     keepSignedIn: 'Garder un site connecté',

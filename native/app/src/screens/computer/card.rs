@@ -12,6 +12,7 @@ use snowkite_core::words::t;
 use super::{IconSize, app_icon, in_front, on_device, send, state_of};
 use crate::Snowkite;
 use crate::kit::{Button, Tone, digits, ring};
+use crate::screens::questions::fold;
 use crate::theme::{Theme, sizes};
 
 /// The buttons of a new card do nothing for this long: a double click must not answer what was not read.
@@ -122,6 +123,17 @@ pub(super) fn foot(body: El, theme: &Theme) -> El {
     body.w_full().padding(14.0).gap(sizes::SPACE_3).border_sides([sizes::BORDER, 0.0, 0.0, 0.0], c.tint_2)
 }
 
+/// The same over the message box, where it may be put aside.
+pub(super) fn over_the_box(app: &Snowkite, session: &Session) -> Option<El> {
+    let asked = state_of(app, &session.id)?.card.as_ref()?;
+    let theme = &app.look.theme;
+    if !fold::is_folded(app, &asked.id) {
+        return card(app, session, true).map(|card| fold::foldable(card, &asked.id, app.computer.cards.get(&asked.id).is_none_or(|guard| guard.shut), theme));
+    }
+    let why = t().computer.card.reasons.get(asked.reason.as_str()).unwrap_or_default();
+    Some(fold::line(&asked.id, app_icon(app, &session.id, Some(&asked.app), IconSize::Small), &title_of(asked), why, theme))
+}
+
 pub(super) fn card(app: &Snowkite, session: &Session, joined: bool) -> Option<El> {
     let card = state_of(app, &session.id)?.card.as_ref()?;
     let (theme, words) = (&app.look.theme, &t().computer.card);
@@ -138,9 +150,11 @@ pub(super) fn card(app: &Snowkite, session: &Session, joined: bool) -> Option<El
             Button::new(key, name).disabled(shut).on_press(move |app: &mut Snowkite, tx: &mut Tx| answer(app, &session, &card, given.clone(), tx))
         };
         let allow = button("computer-allow", if card.once { words.allow_once } else { words.allow }, ComputerAnswer::Allow).tone(Tone::Primary);
+        let for_session =
+            card.session.then(|| button("computer-session", words.allow_session, ComputerAnswer::Session).help((words.allow_session_hint)(&card.app.name)).build(theme));
         let always = card.always.then(|| button("computer-always", words.always, ComputerAnswer::Always).help(words.always_hint).build(theme));
         let refuse = button("computer-refuse", words.refuse, ComputerAnswer::Refuse);
-        row().w_full().shrink_by(0.0).flex_wrap().gap(sizes::SPACE_2).child(allow.build(theme)).children(always).child(refuse.build(theme))
+        row().w_full().shrink_by(0.0).flex_wrap().gap(sizes::SPACE_2).child(allow.build(theme)).children(for_session).children(always).child(refuse.build(theme))
     };
     let body = col()
         // another card is another element: its buttons wait again

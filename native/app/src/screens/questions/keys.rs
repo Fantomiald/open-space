@@ -13,7 +13,7 @@ use snowkite_core::state::desk::SettingsSection;
 use snowkite_core::words::t;
 
 use super::permission::actions;
-use super::{Spot, asked, asked_mut, decide, give, held, key, lens_of, on, session, words};
+use super::{ARROW, Spot, asked, asked_mut, decide, give, held, key, lens_of, on, session, words};
 use crate::kit::{Button, Dialog, Tone, icon_button, ring};
 use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::screens::shared::marks::can;
@@ -496,7 +496,7 @@ pub(super) fn prompt(app: &Snowkite, id: &str, prompt: &PermissionPrompt, spot: 
         (_, true) => said.again.to_owned(),
         _ => (said.asks_count)((wanted.len() + stored.len()) as f64),
     };
-    let head = row().w_full().gap(6.0).items_center().child(icons::sized(icons::key(), sizes::ICON_MD).color(c.text_muted));
+    let head = row().w_full().pr(if spot == Spot::Dock { ARROW } else { 0.0 }).gap(6.0).items_center().child(icons::sized(icons::key(), sizes::ICON_MD).color(c.text_muted));
     let head = head.child(words(title, TextStyle::new(sizes::TEXT_XS, sizes::SEMIBOLD), c.text).shrink().min_w(0.0));
     let why = (!prompt.detail.is_empty()).then(|| words(capital(&prompt.detail), sizes::BODY, c.text_secondary).mt(-6.0));
     let refuse =
