@@ -4926,29 +4926,26 @@ pub static EN: Dictionary = Dictionary {
             close: "Close",
             reopen: "See what’s new",
             releases: ShowcaseWhatsNewReleases {
-                _3_4: ShowcaseWhatsNewReleases34 {
-                    title: "Your agents always in sight",
-                    items: ShowcaseWhatsNewReleases34Items {
-                        notch: ShowcaseWhatsNewReleases34ItemsNotch {
-                            title: "In the notch of your Mac",
-                            text: "The notch of your Mac says who is working and who waits for you. Allow, answer or start a session without leaving your app. Without a notch, it is a small pill.",
+                _3_5: ShowcaseWhatsNewReleases35 {
+                    title: "Say what you want, it is set up",
+                    items: ShowcaseWhatsNewReleases35Items {
+                        describe: ShowcaseWhatsNewReleases35ItemsDescribe {
+                            title: "Describe it, an agent builds it",
+                            text: "A pipeline, an automation, a dashboard or an agent: say what you want in a sentence, it is set up for you. Or start from a template.",
                         },
-                        memory: ShowcaseWhatsNewReleases34ItemsMemory {
-                            title: "One memory for all your agents",
-                            text: "Claude, Codex and Gemini follow the same rules and keep the same notes on a project. Read and correct them in the settings.",
+                        tours: ShowcaseWhatsNewReleases35ItemsTours {
+                            title: "A tour on every page",
+                            text: "A short tour in pictures shows what pipelines, automations, tools, mods and dashboards are for. The “?” opens it again.",
                         },
-                        recruit: ShowcaseWhatsNewReleases34ItemsRecruit {
-                            title: "An agent that recruits",
-                            text: "In a pipeline, an agent splits the work, then picks how many agents it takes and their model. What comes next waits for all of them.",
+                        runs: ShowcaseWhatsNewReleases35ItemsRuns {
+                            title: "Your runs, live",
+                            text: "One page for every pipeline you launched: who is working, what failed, and your go in one click.",
                         },
-                        icon: ShowcaseWhatsNewReleases34ItemsIcon {
-                            title: "Pick your icon",
-                            text: "On a Mac, five icons for the Dock: Dark, Light, Graphite, Midnight and Ember.",
+                        agents: ShowcaseWhatsNewReleases35ItemsAgents {
+                            title: "Your default agent, everywhere",
+                            text: "Codex, Gemini or another: automations, pipelines and titles use the agent you picked.",
                         },
-                        blocks: ShowcaseWhatsNewReleases34ItemsBlocks {
-                            title: "Each column in its own block",
-                            text: "The list, each session, the pipelines and the settings have their own frame: you see where one ends and the next begins.",
-                        },
+                        answers: ShowcaseWhatsNewReleases35ItemsAnswers { title: "Answer from the list", text: "Allow, refuse or pick an answer without opening the session." },
                     },
                 },
             },

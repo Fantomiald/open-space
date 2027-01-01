@@ -10,14 +10,14 @@ export const showcase = {
     /** the button in the settings' About that opens it again */
     reopen: 'Voir les nouveautés',
     releases: {
-      '3.4': {
-        title: 'Tes agents toujours sous les yeux',
+      '3.5': {
+        title: 'Dis ce que tu veux, c’est monté',
         items: {
-          notch: { title: 'Dans l’encoche de ton Mac', text: 'L’encoche de ton Mac dit qui travaille et qui t’attend. Autorise, réponds ou lance une session sans changer d’app. Sans encoche, c’est une petite pastille.' },
-          memory: { title: 'Une mémoire pour tous tes agents', text: 'Claude, Codex et Gemini suivent les mêmes règles et gardent les mêmes notes sur un projet. Lis-les et corrige-les dans les réglages.' },
-          recruit: { title: 'Un agent qui recrute', text: 'Dans un pipeline, un agent découpe le travail, choisit combien d’agents il lui faut et leur modèle. La suite les attend tous.' },
-          icon: { title: 'Choisis ton icône', text: 'Sur Mac, cinq icônes pour le Dock: Sombre, Claire, Graphite, Nuit et Braise.' },
-          blocks: { title: 'Chaque colonne dans son bloc', text: 'La liste, chaque session, les pipelines et les réglages ont leur propre cadre: tu vois où l’un finit et où l’autre commence.' },
+          describe: { title: 'Décris-le, un agent le construit', text: 'Un pipeline, un automate, un tableau de bord ou un agent: dis ce que tu veux en une phrase, il est monté pour toi. Ou pars d’un modèle prêt à lancer.' },
+          tours: { title: 'Une visite sur chaque page', text: 'Une courte visite en images montre à quoi servent les pipelines, les automates, les outils, les mods et les tableaux de bord. Le « ? » la rouvre.' },
+          runs: { title: 'Tes lancements en direct', text: 'Une page pour tous tes pipelines lancés: qui travaille, ce qui a échoué, et ton feu vert en un clic.' },
+          agents: { title: 'Ton agent par défaut, partout', text: 'Codex, Gemini ou un autre: les automates, les pipelines et les titres prennent l’agent que tu as choisi.' },
+          answers: { title: 'Réponds depuis la liste', text: 'Autorise, refuse ou choisis une réponse sans ouvrir la session.' },
         },
       },
     },

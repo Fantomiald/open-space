@@ -8,7 +8,7 @@ use rune::{Cursor, Cx, El, ScrollSpec, Shadow, SurfaceFit, TextStyle, Tx, col, e
 use rune_kit::headless;
 use serde_json::json;
 use snowkite_core::state::accounts::whats_new::{MinorNotes, RELEASES, capture_of, parse_changelog, release_to_show};
-use snowkite_core::state::desk::{Click, SettingsSection};
+use snowkite_core::state::desk::Click;
 use snowkite_core::state::{Change, store};
 use snowkite_core::words::t;
 
@@ -63,19 +63,18 @@ struct Release {
 /// A release of `RELEASES`: the last one only.
 fn told(release: &str) -> Option<Release> {
     let words = &t().showcase.whats_new;
-    let news = &words.releases._3_4;
+    let news = &words.releases._3_5;
     let items = &news.items;
-    let notch = Action { name: words.actions.notch, opens: |desk| desk.open_settings(true, Some(SettingsSection::General), Some("notch")) };
-    let memory = Action { name: words.actions.memory, opens: |desk| desk.open_settings(true, Some(SettingsSection::Memory), None) };
     let pipelines = Action { name: words.actions.pipelines, opens: |desk| desk.open_teams(true, None) };
-    (release == "3.4").then(|| Release {
+    let automata = Action { name: words.actions.automata, opens: |desk| desk.open_automata(true, None, None, false) };
+    (release == "3.5").then(|| Release {
         title: news.title,
         items: vec![
-            Item { id: "notch", icon: icons::mac_apps(), title: items.notch.title, text: items.notch.text, action: Some(notch) },
-            Item { id: "memory", icon: icons::notes(), title: items.memory.title, text: items.memory.text, action: Some(memory) },
-            Item { id: "recruit", icon: icons::pipeline(), title: items.recruit.title, text: items.recruit.text, action: Some(pipelines) },
-            Item { id: "icon", icon: icons::palette(), title: items.icon.title, text: items.icon.text, action: None },
-            Item { id: "blocks", icon: icons::columns(), title: items.blocks.title, text: items.blocks.text, action: None },
+            Item { id: "describe", icon: icons::sparkles(), title: items.describe.title, text: items.describe.text, action: Some(pipelines) },
+            Item { id: "tours", icon: icons::question(), title: items.tours.title, text: items.tours.text, action: Some(automata) },
+            Item { id: "runs", icon: icons::pipeline(), title: items.runs.title, text: items.runs.text, action: None },
+            Item { id: "agents", icon: icons::agent(), title: items.agents.title, text: items.agents.text, action: None },
+            Item { id: "answers", icon: icons::message(), title: items.answers.title, text: items.answers.text, action: None },
         ],
     })
 }

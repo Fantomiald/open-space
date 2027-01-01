@@ -11,14 +11,14 @@ export const showcase: Dictionary['showcase'] = {
     close: 'Close',
     reopen: 'See what’s new',
     releases: {
-      '3.4': {
-        title: 'Your agents always in sight',
+      '3.5': {
+        title: 'Say what you want, it is set up',
         items: {
-          notch: { title: 'In the notch of your Mac', text: 'The notch of your Mac says who is working and who waits for you. Allow, answer or start a session without leaving your app. Without a notch, it is a small pill.' },
-          memory: { title: 'One memory for all your agents', text: 'Claude, Codex and Gemini follow the same rules and keep the same notes on a project. Read and correct them in the settings.' },
-          recruit: { title: 'An agent that recruits', text: 'In a pipeline, an agent splits the work, then picks how many agents it takes and their model. What comes next waits for all of them.' },
-          icon: { title: 'Pick your icon', text: 'On a Mac, five icons for the Dock: Dark, Light, Graphite, Midnight and Ember.' },
-          blocks: { title: 'Each column in its own block', text: 'The list, each session, the pipelines and the settings have their own frame: you see where one ends and the next begins.' },
+          describe: { title: 'Describe it, an agent builds it', text: 'A pipeline, an automation, a dashboard or an agent: say what you want in a sentence, it is set up for you. Or start from a template.' },
+          tours: { title: 'A tour on every page', text: 'A short tour in pictures shows what pipelines, automations, tools, mods and dashboards are for. The “?” opens it again.' },
+          runs: { title: 'Your runs, live', text: 'One page for every pipeline you launched: who is working, what failed, and your go in one click.' },
+          agents: { title: 'Your default agent, everywhere', text: 'Codex, Gemini or another: automations, pipelines and titles use the agent you picked.' },
+          answers: { title: 'Answer from the list', text: 'Allow, refuse or pick an answer without opening the session.' },
         },
       },
     },

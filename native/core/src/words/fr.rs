@@ -5004,28 +5004,28 @@ pub static FR: Dictionary = Dictionary {
             close: "Fermer",
             reopen: "Voir les nouveautés",
             releases: ShowcaseWhatsNewReleases {
-                _3_4: ShowcaseWhatsNewReleases34 {
-                    title: "Tes agents toujours sous les yeux",
-                    items: ShowcaseWhatsNewReleases34Items {
-                        notch: ShowcaseWhatsNewReleases34ItemsNotch {
-                            title: "Dans l’encoche de ton Mac",
-                            text: "L’encoche de ton Mac dit qui travaille et qui t’attend. Autorise, réponds ou lance une session sans changer d’app. Sans encoche, c’est une petite pastille.",
+                _3_5: ShowcaseWhatsNewReleases35 {
+                    title: "Dis ce que tu veux, c’est monté",
+                    items: ShowcaseWhatsNewReleases35Items {
+                        describe: ShowcaseWhatsNewReleases35ItemsDescribe {
+                            title: "Décris-le, un agent le construit",
+                            text: "Un pipeline, un automate, un tableau de bord ou un agent: dis ce que tu veux en une phrase, il est monté pour toi. Ou pars d’un modèle prêt à lancer.",
                         },
-                        memory: ShowcaseWhatsNewReleases34ItemsMemory {
-                            title: "Une mémoire pour tous tes agents",
-                            text: "Claude, Codex et Gemini suivent les mêmes règles et gardent les mêmes notes sur un projet. Lis-les et corrige-les dans les réglages.",
+                        tours: ShowcaseWhatsNewReleases35ItemsTours {
+                            title: "Une visite sur chaque page",
+                            text: "Une courte visite en images montre à quoi servent les pipelines, les automates, les outils, les mods et les tableaux de bord. Le « ? » la rouvre.",
                         },
-                        recruit: ShowcaseWhatsNewReleases34ItemsRecruit {
-                            title: "Un agent qui recrute",
-                            text: "Dans un pipeline, un agent découpe le travail, choisit combien d’agents il lui faut et leur modèle. La suite les attend tous.",
+                        runs: ShowcaseWhatsNewReleases35ItemsRuns {
+                            title: "Tes lancements en direct",
+                            text: "Une page pour tous tes pipelines lancés: qui travaille, ce qui a échoué, et ton feu vert en un clic.",
                         },
-                        icon: ShowcaseWhatsNewReleases34ItemsIcon {
-                            title: "Choisis ton icône",
-                            text: "Sur Mac, cinq icônes pour le Dock: Sombre, Claire, Graphite, Nuit et Braise.",
+                        agents: ShowcaseWhatsNewReleases35ItemsAgents {
+                            title: "Ton agent par défaut, partout",
+                            text: "Codex, Gemini ou un autre: les automates, les pipelines et les titres prennent l’agent que tu as choisi.",
                         },
-                        blocks: ShowcaseWhatsNewReleases34ItemsBlocks {
-                            title: "Chaque colonne dans son bloc",
-                            text: "La liste, chaque session, les pipelines et les réglages ont leur propre cadre: tu vois où l’un finit et où l’autre commence.",
+                        answers: ShowcaseWhatsNewReleases35ItemsAnswers {
+                            title: "Réponds depuis la liste",
+                            text: "Autorise, refuse ou choisis une réponse sans ouvrir la session.",
                         },
                     },
                 },
