@@ -139,6 +139,29 @@ fn reads_the_shapes_of_older_versions() {
 }
 
 #[test]
+fn reads_a_place_in_the_queue_of_merges_and_why_it_left_it() {
+    let read = |merge: Value| {
+        let worktree = json!({ "branch": "b", "base": "main", "root": WORK, "mainRoot": WORK, "home": WORK, "merge": merge });
+        saved_again(session(json!({ "worktree": worktree })))["worktree"]["merge"].clone()
+    };
+    // a stop cut the step under way: it waits again, but for a rebase or a landing, which are looked at first
+    for (saved, read_as) in [("waiting", "waiting"), ("preparing", "waiting"), ("checking", "waiting"), ("fixing", "waiting"), ("rebasing", "rebasing"), ("landing", "landing")] {
+        let merge = json!({ "step": "queued", "stage": saved, "at": 5, "returns": 1, "why": "red" });
+        assert_eq!(read(merge), json!({ "step": "queued", "stage": read_as, "at": 5, "returns": 1, "why": "red" }), "{saved}");
+    }
+    for problem in [
+        json!({ "kind": "conflict", "files": ["a.ts", "b.ts"] }),
+        json!({ "kind": "red", "code": 1, "output": "boom" }),
+        json!({ "kind": "noStart", "code": 127, "output": "not found" }),
+        json!({ "kind": "timedOut", "minutes": 20, "output": "" }),
+        json!({ "kind": "noCheck" }),
+    ] {
+        let failed = json!({ "step": "failed", "problem": problem, "queued": true });
+        assert_eq!(read(failed.clone()), failed);
+    }
+}
+
+#[test]
 fn leaves_out_what_does_not_fit() {
     let invalid = session(json!({
         "effort": "huge", "ultracode": "yes", "fastMode": 1, "permissionMode": "bypassPermissions", "forkOf": "a b", "quietFrom": -1,

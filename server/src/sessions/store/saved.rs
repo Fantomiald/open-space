@@ -20,8 +20,8 @@ use shared::lists::session_names::is_numbered_name;
 use shared::lists::tags::{parse_tags_by_hand, stored_tags};
 use shared::types::{
     AccountsBrowser, AgentsPlace, AnswerVersion, AnswerVersions, BranchStatus, CodeRepo, ContextFill, ConversationPlace, Effort, Handoff, LimitOrigin, Manual, MergeProblem,
-    MergeState, Num, PendingItem, PendingSwitch, PermissionMode, QueuedMessage, Quota, QuotaWindow, Record, Rewound, SessionInfo, SessionResult, SessionSender, SessionState,
-    SlashCommand, SwitchReason, TeamTag, TriggerTag, WorktreeInfo,
+    MergeState, Num, PendingItem, PendingSwitch, PermissionMode, QueueReturn, QueueStage, QueuedMessage, Quota, QuotaWindow, Record, Rewound, SessionInfo, SessionResult,
+    SessionSender, SessionState, SlashCommand, SwitchReason, TeamTag, TriggerTag, WorktreeInfo,
 };
 
 use crate::base::json::{self, Value, as_array, as_json, as_number, as_string};
@@ -457,19 +457,7 @@ fn parse_worktree(raw: &Value) -> Option<WorktreeInfo> {
         local_files: status["localFiles"].as_array().into_iter().flatten().filter_map(|file| file.as_str().map(str::to_owned)).collect(),
     });
     let merge = &raw["merge"];
-    let merge = merge.is_object().then(|| {
-        let problem = &merge["problem"];
-        let count = Num(as_number(&problem["count"], 0.0));
-        let problem = match if merge["step"] == "failed" { as_string(&problem["kind"], "") } else { "" } {
-            "dirty" => MergeProblem::Dirty { count },
-            "behind" => MergeProblem::Behind,
-            "overlap" => MergeProblem::Overlap { count },
-            "elsewhere" => MergeProblem::Elsewhere { folder: as_string(&problem["folder"], "").to_owned() },
-            "git" => MergeProblem::Git { text: as_string(&problem["text"], "").to_owned() },
-            _ => MergeProblem::Stopped,
-        };
-        MergeState::Failed { problem, then_off: merge["thenOff"] == true, queued: false }
-    });
+    let merge = merge.is_object().then(|| parse_merge(merge));
     Some(WorktreeInfo {
         branch,
         base,
@@ -484,6 +472,42 @@ fn parse_worktree(raw: &Value) -> Option<WorktreeInfo> {
         setting_up: false,
         merge,
     })
+}
+
+/// A place in the queue of merges waits for its turn again, but a rebase or a landing cut by the stop, looked at first.
+/// A merge asked of the session is told as stopped.
+fn parse_merge(merge: &Value) -> MergeState {
+    if merge["step"] == "queued" {
+        let stage = match as_string(&merge["stage"], "") {
+            "rebasing" => QueueStage::Rebasing,
+            "landing" => QueueStage::Landing,
+            _ => QueueStage::Waiting,
+        };
+        let why = match as_string(&merge["why"], "") {
+            "conflict" => Some(QueueReturn::Conflict),
+            "red" => Some(QueueReturn::Red),
+            _ => None,
+        };
+        let returns = merge["returns"].as_f64().map(Num);
+        return MergeState::Queued { stage, at: Num(as_number(&merge["at"], 0.0)), returns, why };
+    }
+    let problem = &merge["problem"];
+    let number = |key: &str| Num(as_number(&problem[key], 0.0));
+    let said = |key: &str| as_string(&problem[key], "").to_owned();
+    let problem = match if merge["step"] == "failed" { as_string(&problem["kind"], "") } else { "" } {
+        "dirty" => MergeProblem::Dirty { count: number("count") },
+        "behind" => MergeProblem::Behind,
+        "overlap" => MergeProblem::Overlap { count: number("count") },
+        "elsewhere" => MergeProblem::Elsewhere { folder: said("folder") },
+        "git" => MergeProblem::Git { text: said("text") },
+        "conflict" => MergeProblem::Conflict { files: as_array(&problem["files"]).iter().filter_map(|file| file.as_str().map(str::to_owned)).collect() },
+        "red" => MergeProblem::Red { code: number("code"), output: said("output") },
+        "noStart" => MergeProblem::NoStart { code: number("code"), output: said("output") },
+        "timedOut" => MergeProblem::TimedOut { minutes: number("minutes"), output: said("output") },
+        "noCheck" => MergeProblem::NoCheck,
+        _ => MergeProblem::Stopped,
+    };
+    MergeState::Failed { problem, then_off: merge["thenOff"] == true, queued: merge["queued"] == true }
 }
 
 /// Who handed a thread over and from which event.
