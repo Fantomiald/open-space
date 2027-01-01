@@ -99,8 +99,7 @@ fn output(id: &str, problem: &MergeProblem, theme: &Theme) -> Option<El> {
     let output = output.trim();
     let c = &theme.colors;
     let key = format!("branch-{id}-output");
-    let opened = key.clone();
-    let words = text(output.to_owned()).font(TextStyle::new(sizes::TEXT_XS, sizes::REGULAR).mono()).color(c.text_secondary).wrap().wrap_anywhere().w_full();
+    let words = text(output.to_owned()).key(format!("{key}-text")).font(TextStyle::new(sizes::TEXT_XS, sizes::REGULAR).mono()).color(c.text_secondary).wrap().wrap_anywhere().w_full();
     (!output.is_empty()).then(|| {
         col()
             .key(key)
@@ -110,13 +109,12 @@ fn output(id: &str, problem: &MergeProblem, theme: &Theme) -> Option<El> {
             .py(8.0)
             .radius(sizes::RADIUS_MD)
             .border(1.0, c.tint_2)
-            .scroll(ScrollSpec::default())
+            .scroll(ScrollSpec::stick_bottom())
             .focusable(true)
             .focus_ring(2.0, 2.0, c.focus)
             .role("log")
             .label(t().branches.card.queue.output)
             .child(words)
-            .on_mount(move |_: &mut Snowkite, tx: &mut Tx| tx.scroll_to_bottom_instant(opened.clone()))
     })
 }
 

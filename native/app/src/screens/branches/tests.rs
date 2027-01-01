@@ -708,3 +708,13 @@ fn where_the_settings_cannot_be_written_the_dialog_says_where_to_go() {
     bench.click("queue-close");
     assert!(!bench.reads("Which command checks this project?"));
 }
+
+#[test]
+fn a_long_output_is_opened_on_its_end() {
+    let output = (0..80).map(|at| format!("line {at}")).collect::<Vec<_>>().join("\n");
+    let problem = json!({ "kind": "red", "code": 1, "output": output });
+    let bench = Bench::new(vec![checked("a", json!({ "merge": { "step": "failed", "queued": true, "problem": problem } }))]);
+    let [_, top, _, tall] = bench.rt.presented("branch-a-output").expect("the output").0;
+    let [_, first, _, all] = bench.rt.presented("branch-a-output-text").expect("its words").0;
+    assert!(all > tall && first < top && first + all <= top + tall + 1.0, "box {top} {tall}, words {first} {all}");
+}
