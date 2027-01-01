@@ -154,7 +154,7 @@ const bareTrigger: Bare<TriggerInput> = {
 const leanTrigger: TriggerInput = { ...bareTrigger, script: { command: './check.sh', minutes: 5, keys: [], cwd: '' } };
 
 const spot = { x: 10, y: 20 };
-const lead: Full<TeamInput['lead']> = { name: 'Robin', prompt: 'Lead the work.', model: 'opus', effort: 'high', account: 'work', spot, uprightSpot: spot, restrict };
+const lead: Full<TeamInput['lead']> = { name: 'Robin', prompt: 'Lead the work.', model: 'opus', effort: 'high', account: 'work', spot, uprightSpot: spot, restrict, provider: 'codex' };
 const bareLead: Bare<TeamInput['lead']> = { name: 'Robin', prompt: '', model: '', effort: '' };
 
 /** A member is an agent or a script step: the fields of one mean nothing to the other. */
@@ -742,7 +742,7 @@ const catalogMod = {
   env: [{ name: 'JIRA_SITE', label: { fr: 'Adresse', en: 'Address' }, url: 'https://example.com/keys', example: 'acme.atlassian.net', plain: true as const }],
 };
 const computer = {
-  on: true, phase: 'waiting' as const, app: { bundleId: 'com.example.app', name: 'Example' }, card: { id: 'card-1', app: { bundleId: 'com.example.app', name: 'Example' }, once: true, always: true, asked: { kind: 'open' as const }, reason: 'new' as const },
+  on: true, phase: 'waiting' as const, app: { bundleId: 'com.example.app', name: 'Example' }, card: { id: 'card-1', app: { bundleId: 'com.example.app', name: 'Example' }, once: true, always: true, session: true, asked: { kind: 'open' as const }, reason: 'new' as const },
   holder: sessionId, hidden: 'password' as const, missing: ['screen' as const], host: 'Snowkite', failure: 'The driver stopped.',
 };
 const deviceScope = { messages: ['send' as const, 'log' as const], preferences: ['language' as const], full: true as const };
