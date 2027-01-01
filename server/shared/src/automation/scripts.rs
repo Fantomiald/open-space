@@ -22,7 +22,7 @@ fn is_text(value: &str) -> bool {
 }
 
 /// `Number.isInteger(value)`, from 1 to `MAX_SCRIPT_MINUTES`.
-fn is_minutes(value: f64) -> bool {
+pub(crate) fn is_minutes(value: f64) -> bool {
     value.fract() == 0.0 && (1.0..=f64::from(MAX_SCRIPT_MINUTES)).contains(&value)
 }
 

@@ -29,7 +29,7 @@ export const NOTHING_TO_DO = 118;
 const record = (raw: unknown) => (typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? raw as Record<string, unknown> : null);
 const isText = (value: unknown): value is string => typeof value === 'string' && !value.includes('\0');
 const isSwitch = (value: unknown) => value === undefined || typeof value === 'boolean';
-const isMinutes = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 1 && (value as number) <= MAX_SCRIPT_MINUTES;
+export const isMinutes = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 1 && (value as number) <= MAX_SCRIPT_MINUTES;
 
 function parseKeys(raw: unknown): string[] | null {
   if (!Array.isArray(raw) || !raw.every((name) => typeof name === 'string' && isSecretName(name))) return null;

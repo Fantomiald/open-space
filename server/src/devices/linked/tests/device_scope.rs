@@ -121,6 +121,8 @@ fn opens(permission: &DevicePermission) -> Vec<ClientMessage> {
         ],
         DevicePermission::Branches => vec![
             json!({ "t": "branch", "sessionId": "s1", "action": "merge" }),
+            json!({ "t": "branch", "sessionId": "s1", "action": "queue" }),
+            json!({ "t": "branch", "sessionId": "s1", "action": "leaveQueue" }),
             json!({ "t": "cleanBranches", "cwd": "/work/app", "branches": [] }),
             json!({ "t": "forget", "sessionId": "s1", "branch": "discard" }),
             json!({ "t": "gitAct", "sessionId": "s1", "id": "a1", "action": { "kind": "review" } }),
@@ -316,7 +318,8 @@ fn never_changes_the_users_agents() {
 /// never changes where worktrees go, what runs in them nor the lid, full access included; it sets how the thread reads
 #[test]
 fn never_changes_the_scripts_the_folder_nor_the_lid() {
-    for preferences in [json!({ "projectScripts": {} }), json!({ "worktreesFolder": "/tmp/w" }), json!({ "lidAwake": true })] {
+    let check = json!({ "projectScripts": { "/code/app": { "setup": "", "archive": "", "check": "npm test", "checkMinutes": 5 } } });
+    for preferences in [json!({ "projectScripts": {} }), check, json!({ "worktreesFolder": "/tmp/w" }), json!({ "lidAwake": true })] {
         for permissions in [ALL, FULL] {
             assert!(!may(&preferences_message(preferences.clone()), &permissions), "{preferences}");
         }
@@ -328,7 +331,7 @@ fn never_changes_the_scripts_the_folder_nor_the_lid() {
 #[test]
 fn never_gets_the_projects_scripts() {
     let mut preferences = preferences_sample();
-    preferences["projectScripts"] = json!({ "/code/app": { "setup": "TOKEN=sk-live-2 make", "archive": "" } });
+    preferences["projectScripts"] = json!({ "/code/app": { "setup": "TOKEN=sk-live-2 make", "archive": "", "check": "TOKEN=sk-live-2 make check" } });
     let message = server_sample("preferences", json!({ "preferences": preferences }));
     for permissions in [NONE, ALL] {
         assert_eq!(shown(&message, &permissions)["preferences"]["projectScripts"], json!({}));
