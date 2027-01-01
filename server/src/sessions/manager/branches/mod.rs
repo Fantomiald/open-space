@@ -140,6 +140,7 @@ impl SessionManager {
             home: info.cwd,
             status: None,
             can_pr: None,
+            can_check: None,
             borrowed: false,
             own: false,
             setting_up: false,
@@ -173,6 +174,7 @@ impl SessionManager {
                 home: home.clone(),
                 status: None,
                 can_pr: None,
+                can_check: None,
                 borrowed: false,
                 own,
                 setting_up: false,
@@ -203,6 +205,7 @@ impl SessionManager {
                 home: info.cwd.clone(),
                 status: None,
                 can_pr: None,
+                can_check: None,
                 borrowed: true,
                 own: false,
                 setting_up: false,
@@ -378,7 +381,7 @@ impl SessionManager {
                 return;
             }
             // stopped by the user: no merge, the card comes back; ended on an error or gone: the card says so, with Try again
-            let merge = (how != TurnEnd::Interrupted).then_some(MergeState::Failed { problem: MergeProblem::Stopped, then_off });
+            let merge = (how != TurnEnd::Interrupted).then_some(MergeState::Failed { problem: MergeProblem::Stopped, then_off, queued: false });
             session.set_worktree(Some(WorktreeInfo { merge, ..worktree }));
         }
         if is_done_run(&session.snapshot()) {

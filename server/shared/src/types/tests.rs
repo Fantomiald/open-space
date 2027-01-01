@@ -508,8 +508,21 @@ fn the_shapes_no_message_shows_read_and_write_back() {
         json!({ "kind": "elsewhere", "folder": "/w" }),
         json!({ "kind": "git", "text": "no" }),
         json!({ "kind": "stopped" }),
+        json!({ "kind": "conflict", "files": ["a.ts"] }),
+        json!({ "kind": "red", "code": 1, "output": "1 failed" }),
+        json!({ "kind": "noStart", "code": 127, "output": "not found" }),
+        json!({ "kind": "timedOut", "minutes": 20, "output": "" }),
+        json!({ "kind": "noCheck" }),
     ] {
         same::<MergeProblem>(problem);
+    }
+    for merge in [
+        json!({ "step": "asked", "retried": false }),
+        json!({ "step": "failed", "problem": { "kind": "behind" }, "queued": true }),
+        json!({ "step": "queued", "stage": "waiting", "at": 1 }),
+        json!({ "step": "queued", "stage": "fixing", "at": 1, "returns": 2, "why": "red" }),
+    ] {
+        same::<MergeState>(merge);
     }
     for update in [
         json!({ "state": "checking" }),

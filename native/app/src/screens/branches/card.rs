@@ -78,7 +78,9 @@ fn problem_text(problem: &MergeProblem, session: &Session, worktree: &WorktreeIn
         MergeProblem::Elsewhere { folder } => (words.elsewhere)(&worktree.base, folder_name(folder)),
         MergeProblem::Git { text } => (words.git)(text),
         MergeProblem::Stopped => words.stopped.to_owned(),
-        MergeProblem::Other => return None,
+        MergeProblem::Conflict { .. } | MergeProblem::Red { .. } | MergeProblem::NoStart { .. } | MergeProblem::TimedOut { .. } | MergeProblem::NoCheck | MergeProblem::Other => {
+            return None;
+        }
     })
 }
 

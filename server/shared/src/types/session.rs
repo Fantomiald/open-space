@@ -330,7 +330,7 @@ pub struct SessionChanges {
     pub touched: Num,
 }
 
-words! { enum BranchAction { Merge = "merge", Pr = "pr", Discard = "discard", Refresh = "refresh", Dismiss = "dismiss" } }
+words! { enum BranchAction { Merge = "merge", Pr = "pr", Discard = "discard", Refresh = "refresh", Dismiss = "dismiss", Queue = "queue", LeaveQueue = "leaveQueue" } }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -344,6 +344,12 @@ pub struct BranchStatus {
     pub local_files: Vec<String>,
 }
 
+words! {
+    /// What Snowkite does of a session in the queue of its repository and base.
+    enum QueueStage { Waiting = "waiting", Preparing = "preparing", Rebasing = "rebasing", Checking = "checking", Landing = "landing", Fixing = "fixing" }
+}
+words! { enum QueueReturn { Conflict = "conflict", Red = "red" } }
+
 /// Why a merge did not go through.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -354,9 +360,14 @@ pub enum MergeProblem {
     Elsewhere { folder: String },
     Git { text: String },
     Stopped,
+    Conflict { files: Vec<String> },
+    Red { code: Num, output: String },
+    NoStart { code: Num, output: String },
+    TimedOut { minutes: Num, output: String },
+    NoCheck,
 }
 
-/// A merge under way, or failed.
+/// A merge under way, failed, or in the queue.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "step", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum MergeState {
@@ -369,6 +380,19 @@ pub enum MergeState {
         problem: MergeProblem,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         then_off: bool,
+        /// it came from the queue, where trying again takes it back
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        queued: bool,
+    },
+    Queued {
+        stage: QueueStage,
+        /// since when: its place
+        at: Num,
+        /// how many times it was sent back to its session, and why the last time
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        returns: Option<Num>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        why: Option<QueueReturn>,
     },
 }
 
@@ -385,6 +409,9 @@ pub struct WorktreeInfo {
     pub status: Option<BranchStatus>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub can_pr: Option<bool>,
+    /// the project has a check command, which the queue runs before it merges
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub can_check: Option<bool>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub borrowed: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

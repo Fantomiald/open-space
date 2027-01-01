@@ -468,7 +468,7 @@ fn parse_worktree(raw: &Value) -> Option<WorktreeInfo> {
             "git" => MergeProblem::Git { text: as_string(&problem["text"], "").to_owned() },
             _ => MergeProblem::Stopped,
         };
-        MergeState::Failed { problem, then_off: merge["thenOff"] == true }
+        MergeState::Failed { problem, then_off: merge["thenOff"] == true, queued: false }
     });
     Some(WorktreeInfo {
         branch,
@@ -478,6 +478,7 @@ fn parse_worktree(raw: &Value) -> Option<WorktreeInfo> {
         home,
         status,
         can_pr: set(&raw["canPr"]),
+        can_check: None,
         borrowed: raw["borrowed"] == true,
         own: raw["own"] == true,
         setting_up: false,

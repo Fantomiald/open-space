@@ -334,7 +334,7 @@ export interface TestCount { passed: number; failed: number }
 export interface SessionChanges { files: FileChange[]; added: number; removed: number; touched: number }
 
 /** What the page asks of an isolated session's branch (the `branch` message). */
-export const BRANCH_ACTIONS = ['merge', 'pr', 'discard', 'refresh', 'dismiss'] as const;
+export const BRANCH_ACTIONS = ['merge', 'pr', 'discard', 'refresh', 'dismiss', 'queue', 'leaveQueue'] as const;
 export type BranchAction = (typeof BRANCH_ACTIONS)[number];
 
 /** What a thread says of an isolated session's branch (the `branch` event). */
@@ -350,11 +350,16 @@ export interface BranchStatus { ahead: number; behind: number; files: number; di
 /**
  * Why a merge did not go through: the session left changes not committed, the base moved on again, the main checkout
  * has uncommitted changes in files the branch changes too (`count`), the base is checked out in another worktree, git
- * refused (`text`), or the session stopped before it was done.
+ * refused (`text`), or the session stopped before it was done. From the queue: the rebase met conflicts (`files`), the
+ * project's check is red, could not start or passed its limit (`output`: the end of what it wrote), or there is no check.
  */
 export type MergeProblem =
   | { kind: 'dirty'; count: number } | { kind: 'behind' } | { kind: 'overlap'; count: number } | { kind: 'elsewhere'; folder: string }
-  | { kind: 'git'; text: string } | { kind: 'stopped' };
+  | { kind: 'git'; text: string } | { kind: 'stopped' } | { kind: 'conflict'; files: string[] } | { kind: 'red'; code: number; output: string }
+  | { kind: 'noStart'; code: number; output: string } | { kind: 'timedOut'; minutes: number; output: string } | { kind: 'noCheck' };
+
+/** What Snowkite does of a session in the queue of its repository and base; `fixing`: the session works on what stopped it. */
+export type QueueStage = 'waiting' | 'preparing' | 'rebasing' | 'checking' | 'landing' | 'fixing';
 
 /**
  * A session working on a branch of its own, in a git worktree (server/coding/src/git/worktrees/), so it never steps on the files of
@@ -372,6 +377,8 @@ export interface WorktreeInfo {
   status?: BranchStatus;
   /** a pull request can be opened (a remote, and `gh` installed) */
   canPr?: boolean;
+  /** the project has a check command, which the queue runs before it merges */
+  canCheck?: boolean;
   /** the folder and branch are a Claude Desktop session's: removing them here takes them from Desktop too, which the page says first */
   borrowed?: true;
   /** the folder was the user's before the session worked in it: switching the session off, or merging, leaves it */
@@ -381,9 +388,11 @@ export interface WorktreeInfo {
   /**
    * a merge under way: asked of the session (it squashes, catches up, settles the conflicts), then checked and done by
    * Snowkite at the end of its turn (`retried`: asked again once because the base moved meanwhile), or failed;
-   * `thenOff`: the session switches off once merged
+   * `thenOff`: the session switches off once merged. Or in the queue, since `at`: sent back to its session `returns` times,
+   * the last one for `why`; `queued` on a failure: it came from the queue, where trying again takes it back
    */
-  merge?: { step: 'asked'; retried: boolean; thenOff?: true } | { step: 'failed'; problem: MergeProblem; thenOff?: true };
+  merge?: { step: 'asked'; retried: boolean; thenOff?: true } | { step: 'failed'; problem: MergeProblem; thenOff?: true; queued?: true }
+    | { step: 'queued'; stage: QueueStage; at: number; returns?: number; why?: 'conflict' | 'red' };
 }
 
 /** A branch of a repository in the branches panel: a worktree in .claude/worktrees (Snowkite's or Claude Code's), or an os/* branch without one. */

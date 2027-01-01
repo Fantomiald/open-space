@@ -60,6 +60,7 @@ const problemText = (problem: MergeProblem, session: SessionInfo) => {
     case 'elsewhere': return words.elsewhere(base, folderName(problem.folder));
     case 'git': return words.git(problem.text);
     case 'stopped': return words.stopped;
+    case 'conflict': case 'red': case 'noStart': case 'timedOut': case 'noCheck': return null;
   }
 };
 
@@ -122,12 +123,12 @@ export function BranchCardView({ sessionId }: { sessionId: string }) {
   const discard = discarding ? <div className="cp-branch-card__actions"><button type="button" className="cp-button" data-size="small" disabled aria-busy="true"><StartingIcon />{words.discarding}</button></div> : null;
 
   if (card.kind === 'failed') {
-    const problem = worktree.merge?.step === 'failed' ? worktree.merge.problem : null;
+    const problem = worktree.merge?.step === 'failed' ? problemText(worktree.merge.problem, session) : null;
     return (
       <li className="cp-feed__item" data-kind="branch">
         <section className="cp-branch-card" data-tone="failed" aria-live="polite">
           <h3 className="cp-branch-card__title"><FailedIcon />{words.failed}</h3>
-          {problem && <p className="cp-branch-card__text">{problemText(problem, session)}</p>}
+          {problem && <p className="cp-branch-card__text">{problem}</p>}
           {!discard && desktop}
           {discard ?? (
             <div className="cp-branch-card__actions">
